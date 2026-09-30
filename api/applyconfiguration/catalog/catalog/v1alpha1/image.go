@@ -32,6 +32,12 @@ type ImageApplyConfiguration struct {
 	Type *catalogv1alpha1.ImageType `json:"type,omitempty"`
 	// URL is where the image can be fetched.
 	URL *string `json:"url,omitempty"`
+	// Language is the ISO 639-1 language of any text in the image, empty for
+	// an image with none. The metadata gateway keeps the configured
+	// language's images and the original language's side by side, so the
+	// Plex provider can answer OriginalImage (spec 2026-09-30
+	// plex-full-metadata-response §3.2).
+	Language *string `json:"language,omitempty"`
 }
 
 // ImageApplyConfiguration constructs a declarative configuration of the Image type for use with
@@ -53,5 +59,13 @@ func (b *ImageApplyConfiguration) WithType(value catalogv1alpha1.ImageType) *Ima
 // If called multiple times, the URL field is set to the value of the last call.
 func (b *ImageApplyConfiguration) WithURL(value string) *ImageApplyConfiguration {
 	b.URL = &value
+	return b
+}
+
+// WithLanguage sets the Language field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Language field is set to the value of the last call.
+func (b *ImageApplyConfiguration) WithLanguage(value string) *ImageApplyConfiguration {
+	b.Language = &value
 	return b
 }
