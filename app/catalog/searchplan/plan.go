@@ -321,6 +321,12 @@ func Decide(v View, admit func(durable string, seq int64) dispatch.Decision, pac
 				p.Due = at
 			}
 		}
+		// And nothing but the twelve-hourly sweep woke it when its backoff
+		// ran out, so the search was made by whichever pass came first
+		// after that: the plan names the moment.
+		if at, ok := backoffDue(v, now); ok && (p.Due.IsZero() || at.Before(p.Due)) {
+			p.Due = at
+		}
 		return p
 	}
 	t := task(v, records(v, d, now), purpose, now)
@@ -417,7 +423,7 @@ func purposeDue(v View, now time.Time) *purpose {
 		}
 		return &purpose{reason: reason, live: true}
 	}
-	if v.Wanted && !waits && wantedcron.Eligible(v.Attempts, now) {
+	if v.Wanted && !waits && wantedcron.Due(v.Attempts, backoffKey(v), now) {
 		reason := v.Reason
 		if reason == "" {
 			reason = schema.SearchReasonMissing
@@ -427,7 +433,7 @@ func purposeDue(v View, now time.Time) *purpose {
 		// as it does every later one.
 		return &purpose{reason: reason, live: first && !v.NoSearchOnAdd}
 	}
-	if v.Donor != nil && wantedcron.Eligible(v.DonorAttempts, now) {
+	if v.Donor != nil && wantedcron.Due(v.DonorAttempts, donorBackoffKey(v), now) {
 		first := !searched(v.DonorAttempts, nil)
 		if first && !v.DonorBudget {
 			return nil
@@ -435,6 +441,34 @@ func purposeDue(v View, now time.Time) *purpose {
 		return &purpose{reason: schema.SearchReasonMissing, donor: true, live: first}
 	}
 	return nil
+}
+
+// backoffKey is the key the item's backoff is spread by (wantedcron.DueAt);
+// donorBackoffKey its donor search's, which has a backoff of its own.
+func backoffKey(v View) string      { return v.Item.UID }
+func donorBackoffKey(v View) string { return v.Item.UID + "/donor" }
+
+// backoffDue is the first moment after now at which a wait that only the
+// clock ends lets a search be due, and whether there is one: the item's
+// backoff, its donor search's, or the floor after a dispatch that did not
+// count. It asks purposeDue at each such moment, so whatever else holds the
+// item back then -- its season, a donor budget with no room -- leaves no
+// time to wake it at: those end with an event, which wakes it.
+func backoffDue(v View, now time.Time) (time.Time, bool) {
+	moments := []time.Time{wantedcron.DueAt(v.Attempts, backoffKey(v)), wantedcron.DueAt(v.DonorAttempts, donorBackoffKey(v))}
+	if d := v.Dispatch; d != nil {
+		moments = append(moments, d.DispatchedAt.Add(wantedcron.MinimumGap))
+	}
+	var first time.Time
+	for _, at := range moments {
+		if !at.After(now) || (!first.IsZero() && !at.Before(first)) {
+			continue
+		}
+		if purposeDue(v, at) != nil {
+			first = at
+		}
+	}
+	return first, !first.IsZero()
 }
 
 type purpose struct {

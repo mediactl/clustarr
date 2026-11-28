@@ -734,8 +734,25 @@ time for the change:
 - Four Episodes whose backoff search was dispatched. `searchplan.purposeDue` makes a
   wanted item eligible once its backoff has run out (6 h doubling to 7 d) and returns no
   due time for that moment: the twelve-hourly `wanted` sweep wakes every candidate, or any
-  other wake does, a start's among them. Awaiting the architect's ruling: the plan returns
-  the backoff's end as its due time, or the judge counts such a pass apart.
+  other wake does, a start's among them. **Ruled**: the plan returns the wait's end as
+  its due time, and reads the item due at that same moment (`wantedcron.DueAt`: the
+  backoff and a spread of up to a sixteenth of it, by item, so items searched in one sweep
+  come due apart). The same holds for the donor search's backoff and for the six-hour
+  floor after a dispatch that asked no indexer (`searchplan.backoffDue`). A search after a
+  backoff now lands at the backoff's end and not at the next sweep, up to twelve hours
+  sooner. wantedcron's sweep stays as a backstop until step 2.3's pacer exists and is
+  removed then; its second job, refilling each namespace's budget of first-time live donor
+  searches, then needs a rule of its own (a budget refilled over elapsed time, computed
+  when read) -- on 2.3's list. An item waiting for an event (its season's answer, a donor
+  budget with room) names no due time. `TestTheSearchPlanChangesOnlyAtTheDueTimeItNamed`
+  is the planner's time test.
+
+**Required before the flip** (ruled with the above): the documents of Artist, Author,
+Comic, Book and Audiobook get a refresh wake and read due at it, as Movie, Series and
+Album do; and Movie's and Series' plans return, with the refresh wake, the next moment a
+clock window their refresh state reads ("released recently", "ended recently") changes.
+The time test across the file planners, the item stages and every kind's `ReconcileItem`
+names both. `season.go`'s count of cutoff-unmet candidates still reads the bare backoff.
 
 The live heap's start peak (609 MiB at set 10, 598 at set 11, against 341 to 483 at the
 same process age in sets 6 to 9) is one sample in the first minute; from the second

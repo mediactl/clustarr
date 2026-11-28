@@ -67,7 +67,7 @@ func TestAWantedItemIsSearchedLiveAgainAfterItsReleaseDay(t *testing.T) {
 		v.LastLiveSearch = &live
 		p := searchplan.Decide(v, admitAll, pace)
 		require.Nil(t, p.Publish, "a live search since the delay is that search")
-		require.True(t, p.Due.IsZero())
+		require.Equal(t, wantedcron.DueAt(v.Attempts, v.Item.UID), p.Due, "what it is owed next is its backoff's search")
 	})
 	t.Run("behind the pace", func(t *testing.T) {
 		v := airedView("ep", searchplan.PostReleaseDelay+time.Minute)
@@ -84,7 +84,7 @@ func TestAWantedItemIsSearchedLiveAgainAfterItsReleaseDay(t *testing.T) {
 		v := airedView("ep", searchplan.PostReleaseWindow+time.Hour)
 		p := searchplan.Decide(v, admitAll, pace)
 		require.Nil(t, p.Publish, "past the window it is the backlog's")
-		require.True(t, p.Due.IsZero())
+		require.Equal(t, wantedcron.DueAt(v.Attempts, v.Item.UID), p.Due, "what it is owed next is its backoff's search")
 	})
 	t.Run("not for one added unsearched", func(t *testing.T) {
 		v := airedView("ep", searchplan.PostReleaseDelay+time.Minute)

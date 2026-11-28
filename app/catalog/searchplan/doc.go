@@ -23,7 +23,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //
 // An item is due when it is searchable, monitored (an Episode's Series
 // too), has a resolved profile, is wanted (missing or below its cutoff) and
-// its backoff has elapsed (6 h · 2^n capped at 7 d, wantedcron.Eligible), or
+// its backoff has elapsed (6 h · 2^n capped at 7 d and a spread by item,
+// wantedcron.Due, the moment the plan returns as its Due meanwhile), or
 // at once while a Failed or Blocklisted entry covering it asks a
 // redownload (ruling R25). A search is IndexOnly once the item was searched
 // before (P12, CLAUDE.md 2026-10-06: a pool of searches is never fired at

@@ -97,20 +97,36 @@ func ago(d time.Duration) *metav1.Time {
 }
 
 // TestTheSearchPlannerFollowsTheBackoffLadder is P11: an item searched n
-// times waits 6 h · 2^(n-1), capped at 7 days, from its latest attempt.
+// times waits 6 h · 2^(n-1), capped at 7 days, from its latest attempt, and
+// then its spread, up to a sixteenth of that. Until the wait is over the
+// plan names the moment it ends as its Due, the same moment whenever the
+// pass runs; at that moment it plans the search. Read at the bare backoff
+// with no Due, the search was made by whichever pass came first after the
+// backoff ran out: the twelve-hourly sweep's, or a manager start's (talos,
+// 2026-11-28: four Episodes at one start).
 func TestTheSearchPlannerFollowsTheBackoffLadder(t *testing.T) {
 	for n, wait := range map[int32]time.Duration{1: 6 * time.Hour, 2: 12 * time.Hour, 3: 24 * time.Hour, 5: 96 * time.Hour, 6: 7 * 24 * time.Hour, 40: 7 * 24 * time.Hour} {
 		t.Run(fmt.Sprintf("%d attempts wait %s", n, wait), func(t *testing.T) {
 			require.Equal(t, wait, wantedcron.Backoff(commonv1.Attempts{Count: n}))
 			v := itemView("ep", t0)
-			v.Attempts = commonv1.Attempts{Count: n, Initial: ago(30 * 24 * time.Hour), Latest: ago(wait - time.Minute)}
+			searched := metav1.NewTime(t0.Add(-30 * 24 * time.Hour))
+			v.Attempts = commonv1.Attempts{Count: n, Initial: &searched, Latest: &searched}
 			v.LastSearched = v.Attempts.Latest
-			require.Nil(t, searchplan.Decide(v, admitAll, func() time.Time { return t0 }).Publish, "a minute short of the backoff")
+			spread := wantedcron.Spread(v.Attempts, v.Item.UID)
+			require.Positive(t, spread, "setup: the item has no spread, so the bare backoff is not told from the due time")
+			require.LessOrEqual(t, spread, wait/16)
+			due := searched.Add(wait + spread)
+			require.Equal(t, due, wantedcron.DueAt(v.Attempts, v.Item.UID))
 
-			v.Attempts.Latest = ago(wait + time.Minute)
-			v.LastSearched = v.Attempts.Latest
-			p := searchplan.Decide(v, admitAll, func() time.Time { return t0 })
-			require.NotNil(t, p.Publish, "a minute past it")
+			for _, at := range []time.Duration{time.Hour, wait - time.Minute, wait, wait + spread/2, wait + spread - time.Second} {
+				v.Now = searched.Add(at)
+				p := searchplan.Decide(v, admitAll, func() time.Time { return v.Now })
+				require.Nil(t, p.Publish, "a search %s after the last, before the backoff's end at %s", at, wait+spread)
+				require.Equal(t, due, p.Due, "a pass %s after the last search does not name the backoff's end", at)
+			}
+			v.Now = due
+			p := searchplan.Decide(v, admitAll, func() time.Time { return v.Now })
+			require.NotNil(t, p.Publish, "no search when the backoff ends")
 			require.True(t, p.Publish.Payload.IndexOnly, "an item searched before searches the release index")
 		})
 	}
@@ -371,7 +387,8 @@ func TestTheEpisodeFoldsASeasonAnswerOnce(t *testing.T) {
 	again := searchplan.Decide(v, admitAll, func() time.Time { return v.Now })
 	require.EqualValues(t, 1, again.Attempts.Count, "folded once")
 
-	v = carry(v, again, answered.Add(wantedcron.MinimumGap+time.Minute))
+	require.Equal(t, wantedcron.DueAt(again.Attempts, v.Item.UID), again.Due, "the fold's backoff has no due time")
+	v = carry(v, again, again.Due)
 	next := searchplan.Decide(v, admitAll, func() time.Time { return v.Now })
 	require.NotNil(t, next.Publish)
 	require.True(t, next.Publish.Payload.IndexOnly, "the season query fed the release index")
