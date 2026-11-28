@@ -1004,7 +1004,7 @@ templ subtitlesSection(d Detail) {
 			</p>
 			for _, s := range d.Subtitles {
 				<div data-subtitle={ s.LangKey } class="flex items-start gap-3 py-1.5 pl-6">
-					<span class="w-8 shrink-0 text-subheadline font-semibold text-label-1 uppercase">{ s.LangKey }</span>
+					<span class="w-8 shrink-0 text-subheadline font-semibold text-label-1">{ strings.ToUpper(s.LangKey) }</span>
 					<div class="min-w-0 flex-1">
 						<div class="flex flex-wrap gap-x-1.5 text-subheadline text-label-1">
 							<span>{ s.State }</span>

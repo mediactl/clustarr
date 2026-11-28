@@ -1,0 +1,1337 @@
+# Clustarr UI style guide
+
+This guide is the contract for every pixel the web UI draws. It turns Apple's Human Interface Guidelines into tokens the theme already has, or names the token it should add. The theme lives in `ui/static/input.css`, `ui/static/primitives.css` and `ui/static/modal.css`. The design intent and page layouts live in the design spec. This guide covers the measurements: type, spacing, sizes, icons, radii, materials, colour and motion, plus how a test keeps them from drifting.
+
+**How to read it**
+
+- **MUST** is a rule a guard test checks (§14) or a design review rejects.
+- **SHOULD** is the default; deviating from it needs a comment in the code that says why.
+- **Touch** and **pointer** are the two input tiers (§1). Values are written `touch / pointer`. A single value applies to both.
+- A token in `code` that already exists in `input.css` is used as is. A token marked **(new)** is a proposed name; add it to the `:root` token block with the touch value, and override it in the pointer-tier block.
+- **Hook** names the `[data-slot]` or `data-*` selector the rule governs.
+
+**Sources.** Apple HIG pages: [Typography](https://developer.apple.com/design/human-interface-guidelines/typography), [Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility), [Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons), [Toggles](https://developer.apple.com/design/human-interface-guidelines/toggles), [Materials](https://developer.apple.com/design/human-interface-guidelines/materials), [Layout](https://developer.apple.com/design/human-interface-guidelines/layout), [Color](https://developer.apple.com/design/human-interface-guidelines/color), [Images › Parallax effect](https://developer.apple.com/design/human-interface-guidelines/images#Parallax-effect), [Focus and selection](https://developer.apple.com/design/human-interface-guidelines/focus-and-selection), [SF Symbols](https://developer.apple.com/design/human-interface-guidelines/sf-symbols). Also [rdev/liquid-glass-react](https://github.com/rdev/liquid-glass-react) (MIT), evaluated in §9.7. Every value taken from Apple is marked *(HIG)*. A value Apple does not publish is marked *(measured)* or *(ours)*, with the reason.
+
+---
+
+## 0. Non-negotiables
+
+Each of these is a MUST.
+
+1. Every font size, line height, weight and letter spacing comes from the type ramp (§2). Views never write `text-[Npx]`, `leading-*` or `tracking-*`.
+2. Every control takes its height, padding, label size and glyph size from its **family** (§5). A view never sets a control's height or width.
+3. Every touch target is at least **44×44** on the touch tier *(HIG: iOS/iPadOS default 44×44 pt)*. On the pointer tier it is at least **28×28**, and never under **20×20** *(HIG: macOS default 28×28 pt, minimum 20×20 pt)*.
+4. Colours are **roles** (§10), never palette steps. Gold (`--tint`) marks only actions, selection, progress and focus.
+5. Corners come from the radius scale, and nested corners are concentric (§8).
+6. **Liquid Glass** (regular in control, bar, panel and sheet sizes; clear; tinted) belongs to the functional layer. The content layer uses the **standard materials** (ultra-thin, thin, regular, thick). A platter is the regular material, pre-blurred (§9).
+7. Art moves only through the parallax rule set (§9a). No hover scale or lift utilities.
+8. Vendored components under `ui/components/` are never edited. The look comes from tokens and unlayered `[data-slot]` rules.
+
+---
+
+## 1. Size classes and input tiers
+
+Apple has exactly **two** size classes per dimension, **compact** and **regular** *(HIG Layout: "Each dimension … is represented by one of two size classes: compact or regular")*, and says to "determine layout based on size classes, not device type or orientation". We follow that: one compact layout, and a regular class that has two shell layouts for its width ranges. The names below are those classes. "Phone", "tablet" and "desktop" are only examples of where each class usually shows up.
+
+| Name | Query | Drives |
+| --- | --- | --- |
+| **compact** width | `width < 48rem` | shell: floating tab bar; gutters; layout |
+| **regular** width, narrow shell | `48rem <= width < 64rem` | shell: top tab bar and overlay sidebar (iPadOS 26's regular-width shell, portrait) |
+| **regular** width, wide shell | `width >= 64rem` | shell: persistent sidebar and the content top row (§4.4); a landscape iPad falls here, at touch sizes |
+| **compact** height | `height < 32rem` | chrome compacts: the navigation row and section strip stop being sticky; the tab bar shrinks to 44 |
+| **touch tier** | default, the `:root` values | type sizes, control sizes, row heights, hit targets |
+| **pointer tier** | `@media (pointer: fine) and (width >= 64rem)` | the same, at desktop values |
+
+- **MUST:** Type, controls, rows and hit targets switch on **the pointer-tier query and nothing else**.
+  - Today several rules size controls on `@media (pointer: coarse)` (`input.css` around lines 2009 and 3069). A narrow window driven by a mouse then gets touch type with desktop controls.
+  - Convert each `(pointer: coarse)` sizing rule into the default (touch) value, overridden inside the pointer-tier block.
+  - `(pointer: coarse)` stays allowed only for behaviour, never for size: hover-only reveals and `:hover` styles.
+- **MUST:** Layout (gutters, columns, shell) keys on size class or on container queries, never on the tier.
+
+---
+
+## 2. Typography
+
+### 2.1 Family
+
+```css
+--font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", <CJK/Arabic/Hebrew/Devanagari Noto fallbacks>, system-ui, sans-serif;
+--font-rounded: ui-rounded, "SF Pro Rounded", var(--font-sans);
+--font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+```
+
+- **MUST:** SF is used where the system provides it (Apple devices). Everywhere else the face is self-hosted Inter Variable with `font-optical-sizing: auto`, which switches to Inter's display cut at large sizes, as SF switches to SF Pro Display.
+- **MUST:** Only weights **400, 500, 600 and 700** are used *(HIG: "prefer Regular, Medium, Semibold, or Bold … avoid Ultralight, Thin, and Light")*.
+  - 800 is not in the ramp. The `--text-display--font-weight: 800` token becomes 700.
+- **MUST:** No text is smaller than **11px** *(HIG: iOS minimum 11 pt)*. The one exception is the tab bar label at **10px**, which is Apple's own tab-bar size.
+
+### 2.2 The ramp
+
+The touch tier is Apple's iOS/iPadOS ramp at the default Dynamic Type size, exactly *(HIG)*.
+
+The pointer tier is our own. macOS's ramp (Body 13, Footnote 10) *(HIG)* is too small for a browser at desktop viewing distance, and Mac Catalyst's 77% scale has the same problem. So the pointer tier is iOS × ≈0.88, rounded to whole pixels, which lands between iPadOS and macOS.
+
+Tracking is Inter's, from its dynamic-metrics curve. Under SF (`@supports (font: -apple-system-body)`) every `--ls-*` is `0`, because SF tracks itself *(HIG: "the system font dynamically adjusts tracking at every point size")*.
+
+| Style | Touch size / leading | Pointer size / leading | Weight | Tracking, Inter (touch / pointer) | Tokens | Utility |
+| --- | --- | --- | --- | --- | --- | --- |
+| Display | clamp(34px, 2.4vw + 22px, 56px) / ×1.1 | same | 700 | −0.022em | `--text-display*`, `--ls-display` | `text-display` |
+| Large Title | 34 / 41 | 30 / 36 | 700 | −0.022em | `--fs/lh/ls-large-title` | `text-large-title`, `text-3xl` |
+| Title 1 | 28 / 34 | 24 / 30 | 700 | −0.021em | `--fs/lh/ls-title-1` | `text-title-1`, `text-2xl` |
+| Title 2 | 22 / 28 | 20 / 25 | 700 | −0.018 / −0.017em | `--fs/lh/ls-title-2` | `text-title-2`, `text-xl` |
+| Title 3 | 20 / 25 | 17 / 22 | 600 | −0.017 / −0.013em | `--fs/lh/ls-title-3` | `text-title-3`, `text-lg` |
+| Headline | 17 / 22 | 15 / 20 | 600 | −0.013 / −0.009em | `--fs/lh/ls-headline` | `text-headline` |
+| Body | 17 / 22 | 15 / 20 | 400 | −0.013 / −0.009em | `--fs/lh/ls-body` | `text-body`, `text-base` |
+| Callout | 16 / 21 | 14 / 19 | 400 | −0.011 / −0.006em | `--fs/lh/ls-callout` | `text-callout` |
+| Subheadline | 15 / 20 | 13 / 18 | 400 | −0.009 / −0.003em | `--fs/lh/ls-subheadline` | `text-subheadline` |
+| Footnote | 13 / 18 | 12 / 16 | 400 | −0.003 / 0em | `--fs/lh/ls-footnote` | `text-footnote` |
+| Caption 1 | 12 / 16 | 12 / 16 | 400 | 0em | `--fs/lh-caption-1`, `--ls-caption-1` **(new)** = `0em` | `text-caption-1`, `text-xs` |
+| Caption 2 | 11 / 13 | 11 / 13 | 500 | +0.005em | `--fs/lh-caption-2`, `--ls-caption-2` **(new)** = `0.005em` | `text-caption-2` |
+| **Control** | 17 / 22 | 14 / 20 | 600 in buttons, 400 in fields | −0.013 / −0.006em | `--fs/lh-control` **(new)**, renames `--fs-sm`/`--lh-sm`; `--ls-control` **(new)** | `text-sm` |
+| **Control small** | 15 / 20 | 13 / 18 | as above | −0.009 / −0.003em | `--fs/lh/ls-control-sm` **(new)** | none; used by the theme only |
+| Tab bar label | 10 / 12 | not used | 600 | 0em | `--fs-tabbar` **(new)** = `0.625rem` | `text-tabbar` **(new)** |
+
+Notes on the table:
+
+- **Emphasis is a weight change inside a style, never a size change.** Apple's "emphasized" variants step Body to 600 and Title 1 to 700 *(HIG)*.
+  - **MUST:** an emphasized Body is `text-body font-semibold`, not `text-headline`. The two look the same, but they mean different things to a reader who changes either one.
+- **Leading variants** *(HIG: Apple's tight and loose leading)*. Only these two exist:
+  - **loose**: `--lh-body-loose` **(new)** = 24 / 22. **SHOULD** be used for running prose of more than two lines: overviews, bios, descriptions.
+  - **tight**: `--lh-footnote-tight` **(new)** = 16 / 14. **MAY** be used for two-line poster captions only.
+  - No other leading exists. `leading-relaxed`, `leading-tight`, `leading-snug`, `leading-normal`, `leading-4` and `leading-3` are banned (§14).
+- **`text-sm`** is the **control** style.
+  - Touch: 17 in a regular control, 15 in a small one (Control small); pointer: 14. It is the label of the vendored buttons, fields, menu items and tabs.
+  - **MUST:** content text never uses `text-sm`. Content uses the named styles. This is what removes today's three "secondary" sizes (§15, item 8).
+
+### 2.3 Tracking: one mechanism
+
+Today `html { letter-spacing: var(--ls-body) }` computes to px (−0.208px touch, −0.144px pointer), and every descendant inherits that px value whatever its own size.
+
+The result: 12px text on touch carries −0.208px (−0.017em, which is −1.7%), the pointer tier carries −0.144px, and elements with a `text-*` letter-spacing variable carry their own value. That is three trackings for one size (§15, item 2).
+
+**MUST:** tracking travels as an **unresolved em value in a custom property** and is resolved per element:
+
+```css
+html { letter-spacing: normal; --tracking: var(--ls-body); }
+:where(body *) { letter-spacing: var(--tracking, 0em); }   /* em is resolved against each element's own size */
+/* every text style sets the carrier as well as its size */
+.text-display { --tracking: var(--ls-display); }   .text-large-title, .text-3xl { --tracking: var(--ls-large-title); }
+.text-title-1, .text-2xl { --tracking: var(--ls-title-1); }   .text-title-2, .text-xl { --tracking: var(--ls-title-2); }
+.text-title-3, .text-lg { --tracking: var(--ls-title-3); }   .text-headline { --tracking: var(--ls-headline); }
+.text-body, .text-base { --tracking: var(--ls-body); }   .text-callout { --tracking: var(--ls-callout); }
+.text-subheadline { --tracking: var(--ls-subheadline); }   .text-footnote { --tracking: var(--ls-footnote); }
+.text-caption-1, .text-xs { --tracking: var(--ls-caption-1); }   .text-caption-2 { --tracking: var(--ls-caption-2); }
+.text-sm { --tracking: var(--ls-control); }
+```
+
+- A `[data-slot]` rule that sets a `font-size` from a token **MUST** set the matching `--tracking` in the same declaration block.
+- A literal `letter-spacing:` appears only in token blocks.
+
+### 2.4 Numerals and case
+
+- **MUST:** use `font-variant-numeric: tabular-nums` on numbers that align or change: tables, progress, counts, times, the guide, stat strips. The `:where(table, time, progress, [data-tabular])` base rule does this; **SHOULD** mark other cells `data-tabular`.
+- **SHOULD:** stat-tile numerals use `--font-rounded`. Safari renders SF Rounded; everywhere else the sans is the fallback.
+- **MUST:** case:
+  - sentence case for labels, headers, menu section labels and table heads;
+  - Title Case for buttons and menu commands *(HIG: "Using title-style capitalization … start the label with a verb")*;
+  - "…" on a command that opens a sheet or asks for confirmation.
+- **MUST:** no `uppercase` utility. The only exceptions are the guide's **LIVE** and **NEW** badges (allow-list, §14).
+
+### 2.5 Role map
+
+Each UI role uses one style. A view **MUST** use this mapping; the theme rules on these hooks already set most of it.
+
+| Role | Style | Weight | Colour | Hook |
+| --- | --- | --- | --- | --- |
+| Page title | Large Title | 700 | `--label-1` | `[data-large-title]`, the page's first `h1` |
+| Item title (detail pages) | Title 1 | 700 | `--label-1` | `[data-hero] h1` |
+| Item title, no logo, over art | Display | 700 | `#fff` | `h1[data-display]` |
+| Page subtitle | Subheadline | 400 | `--label-2` | `[data-page-subtitle]` |
+| Line under an item title (series, artist link) | Title 3 | 600 | `--tint` when a link | `[data-hero-subtitle]` **(new hook)** |
+| Hero metadata line | Callout | 400 | `rgba(255,255,255,.75)` over art, else `--label-2` | `[data-meta]` |
+| Page section header ("Files", "Clients", "Anime" in Hubs) | Title 2 | 700 | `--label-1` | `[data-section-header]` |
+| Grouped-list header ("Library", "Plex") | Footnote | 600 | `--label-2` | `[data-group-header]` |
+| Grouped-list footer, field help | Footnote | 400 | `--label-2` | `[data-group-footer]` **(new hook)**, `[data-slot="field-description"]` |
+| Card title, sheet navigation title | Headline | 600 | `--label-1` | `[data-slot="card-title"]`, `[data-slot="dialog-title"]` |
+| List-row title | Body | 400 | `--label-1` | `[data-slot="item-title"]`, `[data-row-title]` |
+| List-row secondary | Subheadline | 400 | `--label-2` | `[data-slot="item-description"]`, `[data-row-sub]`, `[data-source-line]` |
+| List-row tertiary ("·" line, speeds, sizes) | Footnote | 400 | `--label-2` | `[data-row-meta]` **(new hook)** |
+| Row value (trailing) | Body | 400 | `--label-2` | `[data-row-value]` **(new hook)** |
+| Poster caption title | Footnote | 500 | `--label-1` | `[data-card-title]`, `[data-add-title]` |
+| Poster caption meta (year) | Footnote | 400 | `--label-2` | `[data-card-meta]`, `[data-add-meta]` |
+| Fact label (Information grid) | Footnote | 600 | `--label-2` | `[data-fact] dt` |
+| Fact value | Subheadline | 400 | `--label-1` | `[data-fact] dd` |
+| Stat value | Title 3, or Title 1 in dashboard tiles | 600 / 700 | `--label-1` | `[data-stat] dd`, `[data-tile] [data-stat-value]` |
+| Stat label | Footnote | 400 | `--label-2` | `[data-stat] dt` |
+| Field label, side by side | Body | 400 | `--label-1` | `[data-slot="field-label"]` in a row field |
+| Field label, stacked | Subheadline | 500 | `--label-1` | `[data-slot="field-label"]` in a stacked field |
+| Field value | Control | 400 | `--label-1` | `[data-slot="input"]` and friends |
+| Button label | Control or Control small (by family) | 600 | by variant | `.group\/button` |
+| Cancel in a sheet bar | Control | **400** | `--tint` | `[data-sheet-cancel]` |
+| Segment label | Control small | 600 | `--label-1` | `[data-slot="tabs-trigger"]`, `[data-slot="toggle-group-item"]` |
+| Badge | Caption 1 | 600 | by tone | `[data-slot="badge"]` |
+| Menu item | Control | 400 | `--label-1` | `[data-slot$="-item"]` |
+| Menu section label | Footnote | 600 | `--label-2` | `[data-slot$="-label"]` in menus |
+| Table head | Footnote | 600 | `--label-2` | `[data-slot="table-head"]` |
+| Table cell | Body (touch), Control (pointer) | 400 | `--label-1` | `[data-slot="table-cell"]` |
+| Sidebar row | Body touch / 14 pointer | 400, 600 when current | `--label-1` | `[data-slot="sidebar-menu-button"]` |
+| Sidebar section header | Caption 2 | 600 | `--label-2` | `[data-slot="sidebar-group-label"]` |
+| Prose (overview, bio) | Body with `--lh-body-loose` | 400 | `--label-1` | `[data-overview]` |
+| Path, IDs, URLs | Footnote in `--font-mono` | 400 | `--label-1` or `--label-2` | `[data-mono]` **(new hook)** |
+
+---
+
+## 3. Spacing scale and grid
+
+- **MUST:** spacing is a **4px grid**, with 2px allowed only inside controls. The allowed steps are below; **MUST** use no others for padding, margin, gap or inset.
+
+| Token (Tailwind step) | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 5 | 6 | 8 | 10 | 12 | 16 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| px | 2 | 4 | 6 | 8 | 12 | 16 | 20 | 24 | 32 | 40 | 48 | 64 |
+
+- Values from a layout token (`p-(--page-gutter)`, `gap-(--section-gap)`) are always allowed.
+- Steps like 2.5, 3.5, 7, 9 and 11 are not spacing values. (Steps such as `size-3.5` and `size-9` are allowed for dimensions in §5 and §6; this rule is about spacing only.)
+- **SHOULD:** leave **12px between bezelled controls** and **24px around unbezelled elements** *(HIG Accessibility: "about 12 points of padding around elements that include a bezel … about 24 points … without a bezel")*. Inside a toolbar group, buttons share the group's bezel and sit 2px apart.
+
+---
+
+## 4. Layout
+
+### 4.1 Gutters and content widths
+
+| Token | compact | medium | regular | Notes |
+| --- | --- | --- | --- | --- |
+| `--page-gutter` | 16 | 24 | 32 | UIKit's minimum layout margins are 16 (compact) and 20 (regular). We go wider at desktop because the floating sidebar already insets the page by 8. |
+| `--platter-pad` | 16 | 16 | 20 | Padding inside a platter and a row's inline inset |
+| `--measure-prose` **(new)** | 68ch | 68ch | 68ch | Replaces the nine `max-w-[68ch]` |
+| `--measure-list` **(new)** | 100% | 100% | 45rem | Grouped lists that are a page's only content (Library root, Settings, a settings category) |
+| `--measure-form` **(new)** | 100% | 40rem | 40rem | Inline forms (Add, expanded) |
+| `--sheet-w` / `--sheet-w-lg` **(new)** | full minus 16 | 42.5rem / 52rem | 42.5rem / 52rem | Form sheets / sheets that hold a table |
+| `--sidebar-width` | n/a | 300 (overlay) | 260 | Floating, inset 8 |
+
+- **MUST:** no page scrolls sideways at 390px. Only a table container or a shelf scrolls, and it carries `.scroll-fade-x`.
+- **Margins.** The HIG gives no margin numbers. It says to respect "system-defined safe areas, margins, and guides". The 16 and 20 above are UIKit's defaults, and our desktop 32 is a deliberate widening.
+- **Safe areas** *(HIG Layout: "Respecting the safe area is essential")*.
+  - **MUST:** every fixed chrome element and every full-height surface pads by `env(safe-area-inset-*)`. The tab bar sits above the home indicator, and the navigation row sits below the status bar and Dynamic Island.
+  - **MUST:** content scrolls under the chrome; only controls respect the inset. Content never stops short of the bars.
+- **Readable width.** The HIG has "predefined layout guides that … restrict the width of text for optimal readability" but gives no number. UIKit's readable content guide is about 672pt at the default text size. `--measure-prose` (68ch, roughly 580–620px of Body) stays inside it.
+- **Hierarchy** *(HIG Layout)*:
+  - "Order content by relative importance" (top and leading first);
+  - "Align elements … and use indentation to convey hierarchy";
+  - "Group related items" (negative space, container shapes or separators: our platters and hairlines);
+  - "Use progressive disclosure" (our disclosures, shelves and "More").
+
+### 4.2 Vertical rhythm
+
+| Token | touch | pointer | Between |
+| --- | --- | --- | --- |
+| `--section-gap` | 32 (compact), 40 (medium) | 48 | One page section and the next |
+| `--header-gap` | 12 | 14 | A Title 2 section header and its content |
+| `--title-gap` **(new)** | 4 | 4 | Large title and subtitle |
+| `--lead-gap` **(new)** | 16 | 20 | The title block (title and subtitle) and the first content |
+| `--group-gap` **(new)** | 24 | 28 | One grouped-list platter and the next group header |
+| `--group-header-gap` **(new)** | 6 | 6 | A group header and its platter; a platter and its footer |
+
+- **MUST:** a page's vertical spacing uses only these tokens and the §3 steps.
+- **MUST:** the title block's bottom margin is `--lead-gap` on every page. Today it varies between 12 and 28 across pages.
+
+### 4.3 Chrome
+
+| Element | Size | Token |
+| --- | --- | --- |
+| Content top row, wide shell (§4.4) | top 8; controls `--toolbar-ctl-h` (36 / 34) | `--toolbar-top`, `--toolbar-ctl-h` **(new)** |
+| Narrow-shell rows | row 1 at 44 (fixed, top 8), row 2 at 44; `--chrome-top` 112, or 60 when row 2 is empty | `--chrome-top` |
+| Compact navigation row | 44 + safe-area top | `--chrome-top` |
+| Compact tab bar | capsule 58; items 50; glyph 24; label 10/12 600; search circle 58 | `--tabbar-h` **(new)** = 58px |
+| Sidebar | 260 wide, inset 8, radius 20, padding 10; rows 44 / 32 | `--sidebar-width`, `--nav-row-h` **(new)** |
+| Section strip | a full-width segmented control (§5.6) | `[data-section-strip]` |
+
+**Bars have no fill** *(HIG Layout: "Instead of applying a solid or semi-opaque background color beneath controls, use a scroll edge effect")*.
+
+- **MUST:** no bar, toolbar row or navigation row gets a background. Its controls are glass, and the scroll-edge layer (`#edge-top`, `#edge-bottom`) is the only thing behind them.
+
+**Art extends under the chrome** *(HIG Layout: "For full-screen background content, be sure to extend it underneath sidebars, toolbars, and tab bars")*.
+
+- **MUST:** the item hero art runs under the floating sidebar (wide shell), the narrow-shell rows and the compact status bar.
+- **SHOULD:** where the sidebar would cover the art's subject, draw Apple's **background extension effect** *(HIG: "flip and blur the image, mirroring it beneath adjacent components")*:
+  - a second copy of the hero art, `[data-hero-extension]` **(new)**, sits under the sidebar's footprint;
+  - its CSS is `transform: scaleX(-1); filter: blur(24px) saturate(1.2); opacity: 0.8`;
+  - it is clipped to `inset-inline-start: 0; width: calc(var(--sidebar-width) + 16px)` and masked to fade into the sharp art at its trailing edge (`mask: linear-gradient(to right, #000 70%, transparent)`).
+
+**Section strips fill the width** (revised by the owner after round 6; this replaces the centred strip):
+
+- **MUST:** on compact and narrow-shell widths, a section strip spans the content width, and its segments share that width equally, as Apple Music's "Apple Music | Library" segmented control does.
+  - Each segment is `flex: 1 0 auto`. A segment never shrinks below its own word, and spare width is shared equally.
+  - When the segments' words do not fit (the narrow-shell Library strip, with nine), the strip scrolls from its leading edge, with `.scroll-fade-x` on the cut edge and the selected segment scrolled into view.
+  - The large title stays leading-aligned below it.
+- **MUST:** on the wide shell the strip does not appear. The sidebar carries the sections (§4.4 b).
+
+### 4.4 The wide shell's content top row (width ≥ 64rem: landscape iPad and desktop)
+
+The model is Apple Music on iPadOS 26 in landscape. A glass search capsule sits at the content's leading edge, aligned with the sidebar's top, with a segmented scope control beside it, all on one line.
+
+How we adapt it, with a ruling on each question:
+
+**(a) Search moves into the content row.**
+
+- On a **sidebar destination** (Dashboard, a library kind, Collections, Hubs, Channels, Guide, Sources, Downloads, Transcodes, Subtitles, Markers, Unmatched, Import Lists, Settings), the row opens with a wide glass **search capsule**.
+- The sidebar keeps a **"Search" row** at its top (glyph `search`; trailing `/` kbd on the pointer tier). It is not a field: it focuses the toolbar's search field, expanding it first on a child page (below).
+- The sidebar no longer draws a field.
+- Results open as a **panel**-glass dropdown anchored under the capsule (§9.3): width `max(var(--search-w), 24rem)`, maximum height 60vh.
+
+**(b) The segmented control at the right is the search scope, not section navigation.**
+
+- **Scope:** `Library | Add New`. **Library** (the default) finds items you have, the current kind first. **Add New** searches the current kind's provider, as the Add page does, and lists hits with an "Add" capsule. This is Apple Music's "Apple Music | Library" scope, with the default first.
+  - On pages that are not a library kind (Live TV, Activity, Settings), Add New searches movies and series.
+- The scope **appears while the field is focused or has text**, sliding in from the field's trailing edge over `--dur-3 --ease-out`. It is hidden otherwise, so the row is not noisy at rest.
+- **Section sub-pages are not segments here.** The sidebar lists Channels · Guide · Sources, Downloads · Transcodes · Subtitles · Markers and the library kinds. A second control for the same destinations would duplicate navigation, which Apple never does beside a visible sidebar.
+
+**(c) Page actions go at the row's trailing edge.**
+
+- They are the same set as today: prev/next on child pages, then Select · [Filter · Sort · …] · "+".
+- The large-title row below carries only the title and subtitle.
+
+**(d) On scroll the row is sticky.**
+
+- `position: sticky; top: 0; padding-top: var(--toolbar-top)`. The controls are glass and the row has no fill; `#edge-top` blurs and darkens the content beneath (§9.3).
+- **Destinations show no inline title.** The search capsule holds the leading edge, and the sidebar's selected row names the page. This is how Music and TV behave on macOS 26: the sidebar selection, not the toolbar, says where you are.
+- **Child pages** (item, season, episode, album, book, import detail, a settings category) have no search capsule. Their row is:
+  - leading: back capsule, then the inline title, which fades in when the large title passes under, as today;
+  - trailing: prev/next, the page actions, and a glass **search circle**.
+  - The search circle (or `/`, or the sidebar's Search row) expands into the capsule over the title, from the circle's position leftward, over `--dur-3 --ease-out`. Esc or blur collapses it.
+
+**(e) Sizes and tokens (new):**
+
+| Token | Touch (landscape iPad) | Pointer (desktop) | Notes |
+| --- | --- | --- | --- |
+| `--toolbar-top` | 8px | 8px | Equals the sidebar's inset, so the row's top edge aligns with the sidebar panel's top |
+| `--toolbar-ctl-h` | 36px | 34px | Every control in the row: search capsule, scope segments track, circles, groups. On touch the hit region is still 44 (§5.10). Apple Music's iPad field measures about 36pt. |
+| `--search-w` | `clamp(18rem, 45%, 36rem)` | `clamp(18rem, 40%, 32rem)` | The capsule's width, as a percentage of the content row. 45% matches the reference; desktop is a little narrower, because a mouse needs less. |
+| search capsule | capsule; padding 0 12 0 36; `search` glyph 16 at inset 12; placeholder Control `--vibrant-label-3`; trailing clear circle (18) when there is text; trailing `/` kbd on pointer at rest | same | LG regular **control** glass (§9.3), not a filled field |
+| placeholder text | "Search Movies" on a kind; "Search Library" elsewhere | same | Title Case, no ellipsis |
+| scope control | the segmented family at row height: track `--toolbar-ctl-h`, segments `--toolbar-ctl-h` − 4, padding-x 14, Control small 600 | same | LG regular **control** glass track, with the lens for the selected segment |
+| `--toolbar-gap` | 16px | 16px | Between groups: capsule, scope, prev/next, actions. Within a joined group, 2. This is at least HIG's 12pt between bezelled elements. |
+| row padding-inline | `--page-gutter` | `--page-gutter` | The trailing control ends at the page margin |
+| `--chrome-top` | `calc(var(--toolbar-top) + var(--toolbar-ctl-h) + 16px)` = 60px | 58px | Where the large title starts |
+
+**Layout CSS:**
+
+```css
+@media (width >= 64rem) {
+  [data-topbar] { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: var(--toolbar-gap);
+                  padding: var(--toolbar-top) var(--page-gutter) 0; height: calc(var(--toolbar-top) + var(--toolbar-ctl-h)); background: none; }
+  [data-topbar] [data-search-field] { flex: 0 1 var(--search-w); min-width: 18rem; height: var(--toolbar-ctl-h); }
+  [data-topbar] [data-search-scope] { flex: none; }
+  [data-topbar] [data-search-scope]:not([data-open]) { display: none; }
+  [data-topbar] [data-page-actions] { margin-inline-start: auto; display: flex; gap: var(--toolbar-gap); }
+}
+```
+
+**Markup changes** **[markup]** in `layout.templ`:
+
+- Move `#header-find` from the sidebar into `[data-topbar]` as its first child on destinations.
+- Add `[data-search-scope]` (a toggle group, Library or Add New) after it, and a `[data-search-circle]` button on child pages.
+- `find.js` sets `data-open` on the scope while the field has focus or text, and expands the circle on child pages.
+
+**Compact and the narrow shell are unchanged:** the tab bar or top tab bar, a search circle opening the search sheet, and section strips per the rule above. In the search sheet, the same `Library | Add New` scope sits under the field, as a full-width strip.
+
+---
+
+## 5. Controls: size families
+
+Every interactive control belongs to one family per size. The family sets height, padding, label style, glyph size and gap. A view picks a family through the component's `Size` prop, never by writing a height.
+
+### 5.1 Family tokens (all **new** except where named)
+
+| Token | Touch | Pointer | Meaning |
+| --- | --- | --- | --- |
+| `--hit-min` | 44px | 28px | Minimum hit region (§5.10) |
+| `--ctl-h-mini` | 28px | 24px | Mini: inline, inside dense rows only |
+| `--ctl-h-sm` | 36px | 28px | Small |
+| `--ctl-h` | 44px | 34px | Regular (the default) |
+| `--ctl-h-lg` | 50px | 44px | Large: a sheet's or empty state's single call to action |
+| `--ctl-px-sm` / `--ctl-px` / `--ctl-px-lg` | 14 / 20 / 24px | 12 / 16 / 22px | Horizontal padding of a labelled capsule |
+| `--ctl-fs-sm` / `--ctl-fs` / `--ctl-fs-lg` | 15 / 17 / 17px | 13 / 14 / 15px | Label size (Control small / Control / Headline) |
+| `--ctl-icon-sm` / `--ctl-icon` / `--ctl-icon-lg` | 16 / 20 / 22px | 14 / 16 / 18px | Glyph size |
+| `--ctl-gap-sm` / `--ctl-gap` / `--ctl-gap-lg` | 4 / 6 / 8px | 4 / 6 / 8px | Glyph-to-label gap |
+
+**Why these heights:**
+
+- **Touch regular is 44**, Apple's default target *(HIG)*.
+- **Touch large is 50**: iOS's large prominent buttons are about 50pt tall *(measured; Apple does not publish iOS control heights, HIG Buttons gives them only for visionOS)*.
+- **Pointer regular is 34**, between macOS's regular control and an iPad pointer target. A 28px-tall regular control in a 1440px browser reads as cramped. 34 also matches the pointer field height, so a field and a button in one row line up.
+
+### 5.2 Buttons (`.group\/button`, i.e. `[data-slot="button"]` and every trigger spread onto a button)
+
+| Family | Vendored size | Height | Padding-x | Label | Glyph | Shape |
+| --- | --- | --- | --- | --- | --- | --- |
+| mini | `xs`, `icon-xs` (`.h-6`, `.size-6`) | `--ctl-h-mini` | 10 | Caption 1 600 (12) | 12 | capsule or circle |
+| small | `sm`, `icon-sm` (`.h-8`, `.size-8`) | `--ctl-h-sm` | `--ctl-px-sm` | `--ctl-fs-sm` 600 | `--ctl-icon-sm` | capsule or circle |
+| regular | `default`, `icon` (`.h-9`, `.size-9`) | `--ctl-h` | `--ctl-px` | `--ctl-fs` 600 | `--ctl-icon` | capsule or circle |
+| large | `lg`, `icon-lg` (`.h-10`, `.size-10`) | `--ctl-h-lg` | `--ctl-px-lg` | `--ctl-fs-lg` 600 | `--ctl-icon-lg` | capsule or circle |
+
+- **MUST:**
+  - an icon-only button is a circle with width equal to height;
+  - a labelled button is a capsule;
+  - a content cell drawn as a button (`.h-auto`: guide programmes, poster tiles) is a rounded rectangle at `--radius-sm`.
+- **MUST:** the family sets the label size, whatever the variant. Today a regular touch capsule's label is 17 in the hero and 15 in "Edit" and "Add" (§15, item 5).
+- **MUST:** one prominent (`default`, gold) button is visible per view. The bar for a second one is very high *(HIG: "Keep the number of prominent buttons to one or two per view")*.
+- **MUST:** in a sheet's navigation bar, Cancel is a plain button at weight **400** and the confirming action is **600** (Apple's convention). This is the one allowed exception to buttons being 600.
+- **MUST:** a mini button is not used on touch as a standalone target. Mini exists for dense desktop rows. On touch it renders at `--ctl-h-mini` (28, Apple's iOS minimum *(HIG)*) and takes the §5.10 hit extension.
+
+### 5.3 Text fields, search fields and pop-ups
+
+| Control | Hook | Height | Padding | Value text | Radius | Glyph |
+| --- | --- | --- | --- | --- | --- | --- |
+| Text field | `[data-slot="input"]`, `[data-slot="input-group"]` | `--field-h` **(new)** = `--ctl-h` (44 / 34) | 0 12 | Control 400, but **17px touch** so iOS does not zoom (it zooms under 16) | `--field-r` **(new)** = 12 / 10 | n/a |
+| Small field | `[data-size="sm"]`, the sidebar search | `--ctl-h-sm` (36 / 28) | 0 10 | Control small 400 | 10 / 8 | n/a |
+| Textarea | `[data-slot="textarea"]` | min 88 | 10 12 | Control 400, `--lh-body` | 12 / 10 | n/a |
+| Search field | `input[type=search]`, `[data-search-field]` | `--field-h` | start 36 / 32, end 12 | Control 400 | capsule | `search` at `--ctl-icon-sm`, inset 12, `--label-2` |
+| Large search (page's primary control, Add) | `[data-search-field="large"]` **(new)** | 44 / 44 | start 40, end 12 | Control 400 | capsule | `search` at 18, inset 14 |
+| Pop-up button | `[data-slot="select-trigger"]`, `select[data-segment-select]` | `--field-h` (in a segmented position: `--seg-h`) | 0 10 0 12 | Control 400 (600 when it stands in for a segmented control) | as a field (capsule in segment position) | trailing `chevrons-up-down` 14, `--label-2` |
+
+- **MUST:** a field, pop-up and button that share a row share one family height. Today pointer fields are 34 in Channels and 36 in Settings (§15, item 9).
+- **MUST:** a field's line-height is its style's leading (22 / 20), never 20 for a 17px value.
+- **MUST:** a read-only value is text (Body, `--label-2`), not a disabled input.
+
+### 5.4 Switch (`[data-slot="switch"]`, `[data-slot="switch-thumb"]`)
+
+**One switch per tier.** The shape is iOS 26's Liquid Glass switch: a wide track with a capsule knob.
+
+| Token **(new)** | Touch | Pointer |
+| --- | --- | --- |
+| `--switch-w` × `--switch-h` | 63 × 28 | 45 × 20 |
+| `--knob-w` × `--knob-h` | 37 × 24 | 26 × 16 |
+| inset | 2 | 2 |
+| knob travel | 22 | 15 |
+| knob while pressed | 52 × 36 clear Liquid Glass capsule, overflowing the track, centred on the knob (§9.3) *(measured)* | 37 × 26, the same |
+
+- **Touch geometry:** iOS 26 UISwitch measures 63×28 pt with a 37×24 knob *(measured; see [liquid-glass-electron #3](https://github.com/CharlExMachina/liquid-glass-electron/pull/3) and [Spenders #86](https://github.com/Ziadk7474/Spenders/pull/86); 51×31 before iOS 26)*.
+- **Pointer geometry:** the same 2.25 aspect ratio, scaled to the macOS small-control height.
+- **MUST:**
+  - `[data-size="sm"]` has **no effect** on either tier;
+  - the off track is `--fill-1` and the on track is `--tint` *(HIG: "you might want to use your app's accent color")*;
+  - the knob is white with `--shadow-1`;
+  - the switch has a 44 hit region on touch (§5.10).
+- **MUST:** a switch appears only **in a list or form row** *(HIG iOS: "Use the switch toggle style only in a list row. Outside of a list, use a button that behaves like a toggle")*. Outside a row, a boolean is a filter chip (§5.7).
+- **SHOULD:** in dense desktop tables (Hubs, Collections, Channels) the switch stays the pointer switch. Apple's macOS "mini switch in a grouped form" rationale *(HIG Toggles)* is served by the pointer size already.
+
+### 5.5 Checkbox and selection mark
+
+| Control | Hook | Size | Shape | On state |
+| --- | --- | --- | --- | --- |
+| Selection mark (Select mode) | `[data-select-box]`, `[data-channel-select]` | 22 / 18 | circle, 1.5px `--label-3` ring | `--tint` fill with an `--on-tint` check |
+| Checkbox (pointer forms only, rare) | `[data-slot="checkbox"]` | 16 | `--radius-xs` (5) | `--tint` fill with an `--on-tint` check |
+
+- **MUST:** a boolean in a form is a switch row. A checkbox stays only where macOS would keep one: a hierarchy of sub-options under a switch *(HIG Toggles)*.
+- **MUST:** the selection mark has a 44 hit region on touch.
+
+### 5.6 Segmented control (`[data-slot="tabs-list"]`, `[data-slot="toggle-group"]`, `[data-section-strip]`)
+
+| Token **(new)** | Touch | Pointer |
+| --- | --- | --- |
+| `--seg-h` (track) | 36 | 32 |
+| `--seg-item-h` (segment) | 32 | 28 |
+| track padding | 2 | 2 |
+| `--seg-px` | 14 | 14 |
+| label | Control small 600 (15) | Control small 600 (13) |
+| line-height | `--lh-control-sm` | `--lh-control-sm` |
+
+- **MUST:** a segment's line-height is the style's. Today section-strip links compute 22.5 while tabs compute 20 (§15, item 17).
+- Counts inside a segment are plain text: `--label-2`, tabular, 6px after the label, no capsule.
+- When a filter control overflows its container, it becomes a pop-up button at `--seg-h` (design spec §3.3). A section strip scrolls instead.
+
+### 5.7 Filter chip (a toggle button, `[data-chip]` **(new hook)**, today `label[data-slot]` in Channels)
+
+| Token | Touch | Pointer |
+| --- | --- | --- |
+| `--chip-h` **(new)** | 32 | 28 |
+| padding-x | 14 | 12 |
+| label | Control small 600 | Control small 600 |
+| off | `--fill-3`, `--label-1` | same |
+| on | `--tint-fill`, `--tint` label | same |
+
+- **MUST:** a chip is a capsule, has a 44 hit region on touch, and exposes `aria-pressed`. It never contains a checkbox.
+
+### 5.8 Badge (`[data-slot="badge"]`)
+
+- **Size:** 20 tall on both tiers, padding-x 8, Caption 1 600 (12/16, centred in 20), capsule, glyph 12 with a 4px gap.
+- **MUST:**
+  - a badge marks **state**, never data;
+  - a badge is never interactive;
+  - tone comes from the status roles (§10);
+  - the gold tint never fills a badge.
+- **SHOULD:** use at most two badges per row.
+
+### 5.9 Menus (`[data-slot$="-content"]` menus, `[data-slot$="-item"]`)
+
+| Token **(new)** | Touch | Pointer |
+| --- | --- | --- |
+| `--menu-item-h` | 44 | 32 |
+| item padding | 0 12 | 0 10 |
+| item label | Control 400 | Control 400 |
+| item glyph | 20, leading, gap 12 | 16, leading, gap 10 |
+| menu padding | 6 | 6 |
+| menu radius / item radius | 18 / 12 (concentric: 18 − 6) | 14 / 8 (14 − 6) |
+| separator | hairline `--separator-strong`, margin 6 4 | same |
+
+- **MUST:** a destructive item is last, after a separator, in `--red-text`, glyph included.
+- **MUST:** the menu is at least 200 wide.
+
+### 5.10 Hit regions
+
+- **MUST:** a control drawn smaller than `--hit-min` extends its hit region invisibly:
+
+```css
+:is(.group\/button, [data-slot="switch"], [data-select-box], [data-chip], [data-slot="checkbox"]) { position: relative; }
+:is(.group\/button, [data-slot="switch"], [data-select-box], [data-chip], [data-slot="checkbox"])::before {
+  content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+  width: max(100%, var(--hit-min)); height: max(100%, var(--hit-min));
+}
+```
+
+- Two extended targets **MUST NOT** overlap. Where two small controls sit side by side, the gap between them is at least `--hit-min` minus their size, or the pair sits in a group whose own size meets `--hit-min`.
+- On touch today: download Pause and More are 30, the season's Monitor and Search circles 36, the Channels "…" 36, the settings disclosure headers 24 tall, and "Show 16 editions" 30 (§15, item 4).
+
+---
+
+## 6. Icons (symbols)
+
+The UI draws lucide glyphs, which stand in for SF Symbols. Their geometry is a 24-unit viewBox with a stroke.
+
+### 6.1 Weight
+
+Apple matches a symbol's weight to the adjacent text *(HIG SF Symbols)*. In lucide, weight is `stroke-width` in viewBox units:
+
+| Adjacent text weight | `stroke-width` | Token **(new)** |
+| --- | --- | --- |
+| 400 or 500 (rows, sidebar, menu items, inline text) | 1.75 | `--symbol-regular` |
+| 600 (button labels, segment labels, toolbar) | 2 | `--symbol-semibold` |
+| 700 (titles) | 2.25 | `--symbol-bold` |
+| Empty-state illustration (44px) | 1.5 | `--symbol-light-large` |
+
+- **MUST:** the theme sets `stroke-width` by context. Views never set it, and no value outside the table appears.
+
+### 6.2 Size
+
+The glyph is about 1.15× the label's font size, rounded to the size set:
+
+| Allowed glyph sizes (px) | 12 | 14 | 16 | 18 | 20 | 22 | 24 | 28 | 44 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Tailwind | `size-3` | `size-3.5` | `size-4` | `size-4.5` | `size-5` | `size-5.5` | `size-6` | `size-7` | `size-11` |
+
+| Context | Touch | Pointer |
+| --- | --- | --- |
+| Badge, Caption line | 12 | 12 |
+| Footnote line, chevron in a row | 14 | 12 |
+| Small control | 16 | 14 |
+| Regular control, toolbar circle, hero circle | 20 | 16 |
+| Large control | 22 | 18 |
+| Sidebar row | 22 | 18 |
+| Tab bar | 24 | n/a |
+| Icon tile (white on colour) | 16 in a 28 tile; 12 in a 20 tile | same |
+| Row disclosure chevron (`chevron-right`) | 14, `--label-3`, weight 600 | 12 |
+| Empty state | 44, `--label-2` | 44 |
+
+- **MUST:** a glyph inside a control takes `--ctl-icon*` from its family through the theme. The view writes `@icon.Icon(name)()` with **no size class**.
+- **MUST:** a glyph outside a control uses a size from the set. Today `size-[18px]` and `size-[22px]` appear: use `size-4.5` and `size-5.5`.
+- **MUST:** an icon-only control's padding is `(height − glyph) / 2`, which the circle shape gives automatically: 44 − 20 = 12, 34 − 16 = 9, 28 − 14 = 7.
+- **MUST:** the glyph-to-label gap is the family's `--ctl-gap*`.
+
+### 6.3 Glyph tiles (`[data-icon-tile]`)
+
+| Tile | Size | Radius | Glyph | Use |
+| --- | --- | --- | --- | --- |
+| regular | 28 | 7 (0.25 of the side, like Apple's Settings icons) | 16 white, stroke 2 | Leading media of a list row |
+| small **(new)** | 20 | 5 | 12 white, stroke 2 | Beside a Footnote or Subheadline label: dashboard tiles, card headers |
+
+- Today the dashboard draws 24 at radius 10 (§15, item 15).
+- **MUST:** a tile's fill is a system colour token, never a palette step.
+
+---
+
+## 7. Lists and tables
+
+### 7.1 Inset grouped list (`[data-grouped]`, rows `[data-slot="item"]`)
+
+| Token | Touch | Pointer | Notes |
+| --- | --- | --- | --- |
+| platter radius | `--r-panel` 20 | 20 | One radius for every page-level platter. Today grouped lists are 14 (§15, item 7). |
+| platter radius inside a sheet | 16 | 16 | Concentric: 28 − 12 |
+| `--row-min` (one line) | 44 | 40 | Apple's default row height is 44 *(UIKit)*; our pointer rows are taller than macOS's (about 24) because web rows carry art and two lines. |
+| `--row-py` **(new)** | 10 | 8 | Block padding |
+| `--row-px` **(new)** = `--platter-pad` | 16 | 20 | **Both sides.** Today leading is 16 and trailing 14 (§15, item 12). |
+| `--row-gap` **(new)** | 12 | 12 | Leading media to text; text to trailing |
+| trailing gap | 8 | 8 | Between value, accessory and chevron |
+| separator | hairline `--separator` | same | Inset to the text's leading edge (`--row-px` + media + `--row-gap`); none after the last row |
+| hover / pressed / selected | `--pressed` on press | `--hover`, `--pressed`, `--tint-fill` | Fills, never borders |
+
+**Leading media sizes:** icon tile 28; poster 40×60 at radius 6; square art 48 at radius 8; still 112×63 at radius 8; channel logo 32 on `--fill-4` at radius 7; avatar 40 (circle).
+
+**Trailing order:** value, then status glyph, then the "…" (pointer, on row hover only), then the chevron. **MUST:** a row that opens something ends in a chevron; a row that does not, has none.
+
+### 7.2 Tables (`[data-slot="table"]`)
+
+| Token **(new)** | Touch | Pointer |
+| --- | --- | --- |
+| `--th-h` | 32 | 32 |
+| `--td-min` | 44 | 40 |
+| cell padding-x | 12; first and last `--platter-pad` | same |
+| header | Footnote 600 `--label-2`, sentence case, a hairline under it | same |
+
+- **MUST:** columns drop by **container** width (design spec §6.19), and the row's "…" never leaves the viewport.
+- **MUST:** on compact width, a table with one subject per row renders as a list (§7.1), without column heads. Today the Channels and Collections phone views show heads over a list (§15, item 18).
+- **MUST:** a data row is at least `--td-min`. Today album tracks are 38 on touch (§15, item 13).
+
+### 7.3 Grouped-list header and footer
+
+- **Header:** Footnote 600 `--label-2`, sentence case.
+  - Inset to align with the row text: `padding-inline: var(--row-px)`.
+  - `--group-header-gap` above the platter.
+- **Footer:** Footnote 400 `--label-2`, the same inset, `--group-header-gap` below the platter.
+- **MUST:** the header stands outside the platter. Column heads for a desktop switch matrix sit in the header row, right-aligned over their columns.
+
+---
+
+## 8. Radii and concentricity
+
+| Token | Value | Used for |
+| --- | --- | --- |
+| `--radius-xs` | 5 | Checkbox, kbd, 20 tile |
+| `--radius-sm` | 8 | Menu items (pointer), thumbnails ≤ 64, album art in rows, guide cells, content buttons |
+| `--radius-md` | 10 | Fields (pointer), sidebar rows, posters (`--r-poster`) |
+| `--radius-lg` | 14 | Menus (pointer), popovers, stills |
+| (new) `--radius-menu-touch` | 18 | Menus and selects on touch |
+| `--radius-xl` = `--r-panel` | 20 | Every page-level platter and card, grouped lists, the sidebar panel |
+| `--radius-2xl` = `--r-sheet` | 28 | Sheets, dialogs |
+| `--radius-3xl` | 34 | Phone floating sheet |
+| capsule | 9999px | Every button, chip, badge, segment, search field, toolbar group, tab bar, pager, switch |
+| circle | 50% | Icon-only buttons, avatars, artist and author photos, the selection mark |
+| tile | 0.25 × side | Glyph tiles |
+
+- **MUST:** a nested rounded rectangle's radius is the outer radius minus the inset: menu 14 − 6 = 8; sheet 28 − 12 = 16; sidebar 20 − 10 = 10.
+- **MUST:** views use only the named steps (`rounded-xs` … `rounded-3xl`, `rounded-full`, `rounded-none`).
+  - Bare `rounded` (Tailwind's 4px) and `rounded-[…]` are banned.
+  - A partial-corner class (`rounded-t-*`) needs an allow-list entry.
+- **MUST:** a raw `border-radius` in CSS is `9999px`, `50%`, `inherit`, or a `var(--radius-*|--r-*)`. Today `8px`, `12px`, `7px`, `22px` and `18px` appear as literals.
+
+---
+
+## 9. Materials
+
+Apple draws two kinds of material, and this section follows that split exactly *(HIG Materials)*:
+
+- **Liquid Glass** is "a distinct functional layer for controls and navigation elements … that floats above the content layer". It has two variants: **regular** ("blurs and adjusts the luminosity of background content … Use the regular variant when … components have a significant amount of text, such as alerts, sidebars, or popovers") and **clear** ("highly translucent … for components that float above media backgrounds").
+- **Standard materials** are "for elements in the content layer". iOS has four: **ultra-thin, thin, regular (default) and thick**. There is no ultra-thick on iOS. "Thicker materials … provide better contrast for text and other elements with fine features. Thinner materials … help people retain their context."
+
+Three rules follow:
+
+- **MUST NOT** use Liquid Glass in the content layer *(HIG: "Don't use Liquid Glass in the content layer")*.
+- The one exception: a content control's transient part (a switch knob while pressed) takes clear glass *(HIG: "controls … like sliders and toggles … take on a Liquid Glass appearance … when a person activates it")*.
+- **MUST** use Liquid Glass sparingly, only on the functional elements listed in §9.3 *(HIG: "Use Liquid Glass effects sparingly")*.
+
+### 9.1 Liquid Glass tokens (new; they replace `--glass-*`, `--glass-menu-*`, `--glass-thick-*`, `--glass-clear-*`, `--lens-*`)
+
+Apple's regular glass is **size-adaptive**: it "appears more opaque in larger elements like sidebars to preserve legibility" *(HIG Color, Liquid Glass color)*. So regular glass is one recipe with four size steps. The step depends on what the element is, not on which component draws it.
+
+```css
+:root {
+  /* Regular Liquid Glass, by size */
+  --lg-filter-control: blur(8px) saturate(1.9) brightness(1.02);   /* <= 60px tall: circles, capsules, toolbar groups */
+  --lg-filter-bar:     blur(12px) saturate(1.9) brightness(0.98);  /* tab bars, selection bar, pinned strip */
+  --lg-filter-panel:   blur(24px) saturate(1.8) brightness(0.94);  /* sidebar, menus, popovers, alerts, toasts */
+  --lg-tint-control: rgba(44, 44, 50, 0.30);
+  --lg-tint-bar:     rgba(36, 36, 42, 0.44);
+  --lg-tint-panel:   rgba(30, 30, 36, 0.62);
+  --lg-tint-sheet:   rgba(28, 28, 32, 0.78);   /* sheets and dialogs: forms need the most opacity */
+  --lg-sheen: linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.02) 45%, rgba(255,255,255,0.04) 100%);
+  --lg-edge:  inset 0 0 0 0.5px rgba(255,255,255,0.42), inset 0 1px 3px rgba(255,255,255,0.18), inset 0 -1px 1px rgba(255,255,255,0.06);
+  --lg-light-angle: 135deg;                       /* the light comes from the top leading corner */
+  --lg-rim: linear-gradient(var(--lg-light-angle), rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.10) 30%,
+            rgba(255,255,255,0) 50%, rgba(255,255,255,0.10) 70%, rgba(255,255,255,0.35) 100%);
+  --lg-glare: radial-gradient(120% 90% at var(--glare-x, 50%) 0%, rgba(255,255,255,0.22), rgba(255,255,255,0) 60%);
+  --lg-glare-press: radial-gradient(120% 120% at var(--glare-x, 50%) 0%, rgba(255,255,255,0.34), rgba(255,255,255,0) 75%);
+
+  /* Clear Liquid Glass */
+  --lg-clear-filter: blur(3px) saturate(1.6) brightness(1.05);
+  --lg-clear-tint: rgba(255, 255, 255, 0.06);
+  --lg-clear-dim: rgba(0, 0, 0, 0.35);            /* HIG: "a dark dimming layer of 35% opacity" over bright content */
+  --lg-clear-edge: inset 0 0 0 0.5px rgba(255,255,255,0.55), inset 0 1px 2px rgba(255,255,255,0.30);
+  --lg-clear-shadow-text: 0 1px 8px rgba(0, 0, 0, 0.45);
+
+  /* Tinted Liquid Glass: the one prominent action */
+  --lg-tinted: linear-gradient(180deg, var(--tint-hi), var(--tint));
+
+  /* The lens: the selected item inside a glass or filled container */
+  --lg-lens-bg: rgba(255, 255, 255, 0.16);
+  --lg-lens-edge: inset 0 0 0 0.5px rgba(255,255,255,0.30), inset 0 1px 0 rgba(255,255,255,0.22), 0 3px 8px rgba(0,0,0,0.14);
+}
+```
+
+### 9.2 Standard material tokens (new, content layer)
+
+```css
+:root {
+  --mat-ultrathin: rgba(28, 28, 30, 0.30);  --mat-ultrathin-filter: blur(16px) saturate(1.6);
+  --mat-thin:      rgba(28, 28, 30, 0.50);  --mat-thin-filter:      blur(20px) saturate(1.6);
+  --mat-regular:   rgba(28, 28, 30, 0.68);  --mat-regular-filter:   blur(24px) saturate(1.5);
+  --mat-thick:     rgba(28, 28, 30, 0.84);  --mat-thick-filter:     blur(30px) saturate(1.4);
+  --platter: var(--mat-regular);            /* see "pre-blurred" below */
+}
+```
+
+- Apple publishes no numeric recipe for any material. These values are ours, tuned so each step's text contrast sits where Apple describes it. Thick holds Footnote text at 4.5:1 over a white poster; ultra-thin only holds glyphs.
+- **The platter is the regular material, pre-blurred.** Behind every platter sits the canvas or the page's fixed, already-blurred art backdrop. Neither scrolls relative to the platter, so blurring it again changes nothing visible and costs a compositing layer. A platter therefore draws the regular material's tint with `backdrop-filter: none`.
+- **MUST:** a content surface that real content scrolls *under* (a sticky header or column) takes the full material, filter included.
+
+### 9.3 Which surface takes which material
+
+| Surface | Layer | Material | Hook |
+| --- | --- | --- | --- |
+| Sidebar panel (desktop; tablet overlay) | functional | LG regular, **panel** | `[data-slot="sidebar-inner"]`, `[data-mobile][data-slot="sheet-content"]` |
+| Phone tab bar and its search circle; tablet top tab bar | functional | LG regular, **bar** | `[data-tabbar]`, `[data-tabbar-search]` |
+| Toolbar groups and circles, back capsule, prev/next capsule, page actions | functional | LG regular, **control** | `[data-toolbar] [data-slot="button-group"]`, `[data-back]`, `[data-neighbours]`, `[data-page-actions] .group\/button` |
+| Section strip, pinned in the chrome | functional | LG regular, **bar** | `[data-section-strip][data-pinned]` |
+| Section strip or segmented control in content | content | none: a `--fill-3` track with the lens | `[data-slot="tabs-list"]` |
+| Menus, selects, popovers, tooltips, header search results | functional | LG regular, **panel** | `[data-slot$="menu-content"]`, `[data-slot="select-content"]`, `[data-slot="popover-content"]`, `[data-slot="tooltip-content"]`, `#library-find-results` |
+| Toasts, `#action-status` | functional | LG regular, **panel** | `[data-slot="toast"]` |
+| Alerts | functional | LG regular, **panel** *(HIG names alerts)* | `[data-slot="alert-dialog-content"]` |
+| Sheets and dialogs, including the phone bottom sheet | functional | LG regular, **sheet** | `[data-slot="dialog-content"]`, `[data-slot="sheet-content"]` |
+| Selection bar, bulk bar | functional | LG regular, **bar** | `[data-selection-bar] > *`, `[data-bulk-bar]` |
+| The one prominent action | functional | LG **tinted** (gold) | `.group\/button.bg-primary` |
+| Selected segment, tab, toolbar toggle, pager page | functional | **lens** | `[data-active]`, `[aria-pressed=true]`, `[aria-current=page]` in a glass or fill track |
+| Controls over artwork: hero circles, phone hero back and "…", poster status glyphs, rating chip | functional | LG **clear**; **plus the 35% dim** over posters and over the top of the phone hero (bright art); **no dim** over the hero's scrim (already dark) | `[data-hero] .group\/button`, `[data-glass="clear"]`, `[data-glass="clear"][data-dim]` |
+| Switch knob while pressed | content control, transient | LG **clear**, knob widens to 52×36 on touch, 37×26 on pointer *(measured)* | `[data-slot="switch"]:active [data-slot="switch-thumb"]` |
+| Cards, grouped lists, file rows, stat tiles, guide programme cells | content | standard **regular**, pre-blurred | `[data-slot="card"]`, `[data-grouped]`, `[data-platter]` |
+| Nested platter (a card in a card or sheet) | content | `--fill-4`, no edge | `[data-slot="card"] [data-slot="card"]` |
+| Live TV guide time header (sticky; programmes scroll under it) | content | standard **regular**, with filter | `[data-guide-hours]` **(new hook)** |
+| Live TV guide channel column (sticky; dense logos and numbers) | content | standard **thick**, with filter | `[data-guide-channels]` **(new hook)** |
+| Sticky table headers | content | standard **regular**, with filter | `[data-slot="table-header"][data-sticky]` |
+| Hero over art: title, metadata, overview | content | **no material**: text on the art's scrim gradient | `[data-hero]` |
+| Scroll edges under the bars | n/a | Apple's scroll-edge effect, not a material: blur 10px, fading to the canvas | `#edge-top`, `#edge-bottom` |
+| Dim behind a sheet | n/a | `rgba(0,0,0,0.45)`, **no blur** | `[data-slot$="-overlay"]` |
+
+### 9.4 Recipes (theme CSS)
+
+Every functional surface uses one rule set. The size step comes from a hook or the slot list:
+
+```css
+/* Base: zero specificity (:where), so each size step below overrides it; still unlayered, so it beats utilities. */
+:where([data-glass], [data-slot="sidebar-inner"], [data-slot$="menu-content"], [data-slot="select-content"],
+    [data-slot="popover-content"], [data-slot="tooltip-content"], [data-slot="toast"], [id="library-find-results"],
+    [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"]) {
+  --_tint: var(--lg-tint-control); --_filter: var(--lg-filter-control); --_shadow: var(--shadow-2);
+  background: var(--_glare, linear-gradient(transparent, transparent)), var(--lg-sheen), var(--_tint);
+  backdrop-filter: var(--_filter);
+  box-shadow: var(--lg-edge), var(--_shadow);
+  border: 0;
+}
+:is([data-glass="bar"], [data-tabbar], [data-selection-bar] > *, [data-bulk-bar], [data-section-strip][data-pinned]) {
+  --_tint: var(--lg-tint-bar); --_filter: var(--lg-filter-bar);
+}
+:is([data-glass="panel"], [data-slot="sidebar-inner"], [data-slot$="menu-content"], [data-slot="select-content"],
+    [data-slot="popover-content"], [data-slot="tooltip-content"], [data-slot="toast"], [id="library-find-results"],
+    [data-slot="alert-dialog-content"]) {
+  --_tint: var(--lg-tint-panel); --_filter: var(--lg-filter-panel); --_shadow: var(--shadow-3);
+}
+:is([data-glass="sheet"], [data-slot="dialog-content"], [data-slot="sheet-content"]) {
+  --_tint: var(--lg-tint-sheet); --_filter: var(--lg-filter-panel); --_shadow: var(--shadow-4);
+}
+[data-glass="clear"] {
+  background: var(--lg-clear-tint); backdrop-filter: var(--lg-clear-filter);
+  box-shadow: var(--lg-clear-edge), var(--shadow-1); color: #fff;
+}
+[data-glass="clear"][data-dim] { background: linear-gradient(var(--lg-clear-dim), var(--lg-clear-dim)), var(--lg-clear-tint); }
+[data-glass="clear"] :is(svg, span) { filter: drop-shadow(var(--lg-clear-shadow-text)); }
+
+/* Specular rim: a masked gradient border. Pure CSS; Safari 15.4+, Firefox 53+, Chromium 120+. */
+:where([data-glass]:not([data-glass="clear"]), [data-tabbar], [data-slot="sidebar-inner"])::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: var(--lg-rim);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+@layer components { :where([data-glass], [data-tabbar]) { position: relative; isolation: isolate; } }
+
+/* Glare: hover and press on interactive glass, as a background layer, so no pseudo-element is used */
+@media (hover: hover) {
+  :is([data-glass], [data-toolbar] .group\/button, [data-tabbar] a):is(a, button, [role="button"]):hover { --_glare: var(--lg-glare); }
+}
+:is([data-glass], [data-toolbar] .group\/button, [data-tabbar] a):is(a, button, [role="button"]):active { --_glare: var(--lg-glare-press); filter: brightness(1.08); }
+
+/* Lens */
+:is([data-slot="tabs-trigger"][data-active], [data-slot="toggle-group-item"][data-state="on"], [aria-pressed="true"], [data-tabbar] [aria-current="page"]) {
+  background: var(--lg-lens-bg); box-shadow: var(--lg-lens-edge);
+}
+
+/* Content-layer materials */
+[data-material="ultrathin"] { background: var(--mat-ultrathin); backdrop-filter: var(--mat-ultrathin-filter); }
+[data-material="thin"]      { background: var(--mat-thin);      backdrop-filter: var(--mat-thin-filter); }
+[data-material="regular"], [data-guide-hours], [data-slot="table-header"][data-sticky] { background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); }
+[data-material="thick"], [data-guide-channels] { background: var(--mat-thick); backdrop-filter: var(--mat-thick-filter); }
+:is([data-slot="card"], [data-grouped], [data-platter], .panel) { background: var(--platter); backdrop-filter: none; }
+```
+
+- **MUST:**
+  - the base list stays inside `:where()`, and no list uses an ID selector. `:is()` takes its most specific argument, so one `#id` in it would outrank every size step;
+  - a functional surface takes its look only from these rules;
+  - a view marks a custom functional element with `data-glass="control|bar|panel|sheet|clear"`, and a custom content surface with `data-material="ultrathin|thin|regular|thick"`.
+- **Glare.** A small script `glass.js` **(new)** sets `--glare-x` on `pointermove` over a hovered glass element (a percentage of its width; delegated, rAF-throttled, about 15 lines). Without the script, the glare sits at the top centre.
+- **SHOULD NOT** drive `--lg-light-angle` from the pointer. On macOS the light on Liquid Glass does not chase the pointer; the angle stays fixed at the top leading corner.
+
+### 9.5 Vibrancy: labels, fills and separators on materials
+
+Apple: "Regardless of the material you choose, use vibrant colors on top of it." Labels use label, secondary, tertiary and quaternary; "avoid using quaternary on top of the thin and ultraThin materials, because the contrast is too low". Fills use fill, secondary and tertiary. Separators have "a single, default vibrancy value" *(HIG Materials)*.
+
+A browser has no vibrancy blend that keeps text legible. The faithful stand-in is a set of white-based translucent colours that take their hue from the material beneath:
+
+| Token **(new)** | Value | Use on Liquid Glass and on materials |
+| --- | --- | --- |
+| `--vibrant-label-1` | `rgba(255,255,255,0.96)` | Primary text and glyphs on any glass or material |
+| `--vibrant-label-2` | `rgba(255,255,255,0.70)` | Secondary text (menu descriptions, sidebar counts, the inactive tab bar) |
+| `--vibrant-label-3` | `rgba(255,255,255,0.44)` | Tertiary: placeholders, disabled, chevrons |
+| `--vibrant-label-4` | `rgba(255,255,255,0.26)` | Decorative only. **MUST NOT** appear on clear glass, ultra-thin or thin. |
+| `--vibrant-fill-1` | `rgba(255,255,255,0.22)` | Pressed fill on glass |
+| `--vibrant-fill-2` | `rgba(255,255,255,0.16)` | Hover fill on glass; the lens |
+| `--vibrant-fill-3` | `rgba(255,255,255,0.10)` | Fields and tracks inside glass (the sidebar search, a pinned segmented track) |
+| `--vibrant-separator` | `rgba(255,255,255,0.18)` | Hairlines inside menus, sheets, sidebars and bars |
+
+- **MUST:** on any Liquid Glass or standard material, text, glyphs, fills and separators use the `--vibrant-*` tokens.
+- On platters and the canvas they use `--label-*`, `--fill-*` and `--separator`.
+- Over clear glass, symbols and text are white with `--lg-clear-shadow-text`. Apple's clear glass is meant to carry symbols, not text.
+
+### 9.6 Accessibility settings
+
+- **Reduce Transparency** *(HIG: glass appearance "can differ in response to … reduce transparency or increase contrast")*:
+  - every `--lg-tint-*` and `--mat-*` becomes opaque: `#1c1c1e` for control, bar and thin, `#2c2c2e` for panel, sheet, regular and thick;
+  - `backdrop-filter: none`;
+  - the rim becomes a 1px `--vibrant-separator`;
+  - clear glass becomes `rgba(0,0,0,0.6)` with a 1px rim.
+- **Increase Contrast:**
+  - tints gain 0.15 alpha;
+  - `--lg-edge` and the rim become `inset 0 0 0 1px rgba(255,255,255,0.5)`;
+  - `--vibrant-label-2` becomes 0.85 and `--vibrant-label-3` becomes 0.6;
+  - system colours switch to their accessible values (§10.3).
+
+### 9.7 Refraction and the liquid-glass-react techniques
+
+I read [rdev/liquid-glass-react](https://github.com/rdev/liquid-glass-react) (MIT): `src/index.tsx`, `src/shader-utils.ts`, and `src/utils.ts`, which holds the displacement maps as JPEG data URIs. How it builds its glass:
+
+- **Refraction:** a layer carrying `backdrop-filter: blur() saturate()` also carries `filter: url(#svg)`. The SVG filter loads a displacement map with `feImage` and runs `feDisplacementMap`, three times with slightly different scales, one per colour channel. `feColorMatrix` isolates the channels, `feBlend mode=screen` recombines them, and an edge mask built from the map confines this chromatic aberration to the rim.
+- **Maps and modes:** `standard`, `polar` and `prominent` are different static maps. `shader` builds a map on a canvas from a rounded-rectangle signed distance field with a smoothstep edge band.
+- **Elasticity:** pointer tracking within 200px of the glass stretches it with `scaleX`/`scaleY` and drags it toward the pointer.
+- **Specular border:** two 1.5px masked borders (`mask-composite: exclude`) with an angled linear gradient whose angle follows the pointer, blended `screen` and `overlay`, plus inset 0.5px white rims.
+- **Glare:** on hover and press, radial white highlights from the top centre, blended `overlay`.
+- **Over light:** an `overLight` mode adds a black 20% layer.
+- **Browser support:** the README says "Safari and Firefox only partially support the effect (displacement will not be visible)", and the code skips the filter on Firefox outright.
+
+| Technique | Verdict | Why |
+| --- | --- | --- |
+| Specular rim (masked gradient border) | **Adopt, all browsers** | Pure CSS (`mask-composite: exclude`), works in Safari, Firefox and Chromium. It reads as Liquid Glass's lit edge. One `::after` per surface, with a fixed angle (§9.4). The pointer-driven angle is rejected (§9.4). |
+| Inset edge highlights (0.5px white rim, 1–3px inner glow) | **Adopt, all browsers** | `--lg-edge` |
+| Hover and press glare (radial highlight) | **Adopt, all browsers** | Drawn as a background layer through `--_glare`, so it needs no blend mode and no pseudo-element (the `::before` is the hit region, §5.10). The script sets `--glare-x`. |
+| Text shadow under content on glass | **Adopt, clear glass only** | Legibility over art, as `drop-shadow(var(--lg-clear-shadow-text))` |
+| "Over light" dark layer | **Adopt, as HIG's 35% dim** | `[data-dim]` on clear glass over posters and the top of the phone hero |
+| Displacement refraction (`feDisplacementMap`) | **Adopt as a Chromium-only progressive enhancement, on small functional glass only**: the tab bars, toolbar groups and circles, back capsule, prev/next, selection bar | Safari and Firefox do not apply it, and they keep the full static recipe. The owner's desktop is Chromium on Linux, so the enhancement is seen. On small elements the per-frame cost while the page scrolls underneath is acceptable. Never on the sidebar, menus, sheets or anything carrying paragraphs: Apple keeps those legible, and their area makes the filter expensive. |
+| Shader-mode map (rounded-rectangle SDF on a canvas) | **Adopt, for the Chromium enhancement** | A static stretched map warps capsules of different aspect ratios. Generating one map per element size gives a correct edge band. |
+| Chromatic aberration (per-channel displacement) | **Reject** | Three displacement passes and two blends per frame, invisible at 34–58px controls, and Apple's UI glass shows no colour fringing at control scale |
+| `polar` and `prominent` maps | **Reject** | Stronger stylised distortions; Apple's refraction is confined to the rim |
+| Elasticity (stretching and dragging toward the pointer) | **Reject** | It moves a target while someone aims at it, which fails the 28px pointer-target rule in spirit, and no Apple desktop control does it. The press swell Apple does use is covered by the switch knob (§9.3) and the tab bar lens: `scale: 1.06` over `--dur-2 --ease-spring` while pressed. |
+
+**The Chromium enhancement, exactly:**
+
+```js
+// ui/static/glass-lens.js (new, about 60 lines). Runs once, and again on resize (debounced 150ms).
+(() => {
+  const chromium = navigator.userAgentData?.brands?.some(b => b.brand === "Chromium");
+  const reduce = matchMedia("(prefers-reduced-transparency: reduce), (prefers-reduced-motion: reduce)");
+  if (!chromium || reduce.matches) return;
+  document.documentElement.dataset.lens = "";
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("aria-hidden", "true"); svg.style.cssText = "position:absolute;width:0;height:0";
+  document.body.append(svg);
+  const made = new Map();
+  function map(w, h, r, band) {                       // rounded-rect SDF -> outward-normal displacement in R/G
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d"), img = g.createImageData(w, h), d = img.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const px = x + 0.5 - w / 2, py = y + 0.5 - h / 2;
+      const qx = Math.abs(px) - (w / 2 - r), qy = Math.abs(py) - (h / 2 - r);
+      const ox = Math.max(qx, 0), oy = Math.max(qy, 0), len = Math.hypot(ox, oy);
+      const sdf = Math.min(Math.max(qx, qy), 0) + len - r;          // < 0 inside
+      const t = Math.min(Math.max(1 + sdf / band, 0), 1), m = t * t;  // 0 in the middle, 1 at the rim
+      let nx = len > 0 ? ox / len : (qx > qy ? 1 : 0), ny = len > 0 ? oy / len : (qy >= qx ? 1 : 0);
+      nx *= Math.sign(px) || 1; ny *= Math.sign(py) || 1;
+      const i = (y * w + x) * 4;
+      d[i] = 128 + nx * m * 127; d[i + 1] = 128 + ny * m * 127; d[i + 2] = 128; d[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0); return c.toDataURL();
+  }
+  function apply(el) {
+    const b = el.getBoundingClientRect(), w = Math.round(b.width), h = Math.round(b.height);
+    if (!w || !h) return;
+    const r = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || h / 2, h / 2);
+    const key = `${w}x${h}r${Math.round(r)}`, id = `lg-lens-${key}`;
+    if (!made.has(key)) {
+      const f = document.createElementNS(NS, "filter");
+      f.id = id; f.setAttribute("x", "0"); f.setAttribute("y", "0"); f.setAttribute("width", "100%"); f.setAttribute("height", "100%");
+      f.setAttribute("color-interpolation-filters", "sRGB");
+      f.innerHTML = `<feImage href="${map(w, h, r, Math.min(h / 2, 14))}" width="${w}" height="${h}" preserveAspectRatio="none" result="m"/>`
+                  + `<feDisplacementMap in="SourceGraphic" in2="m" scale="-18" xChannelSelector="R" yChannelSelector="G"/>`;
+      svg.append(f); made.set(key, id);
+    }
+    el.style.setProperty("--lg-lens", `url(#${id})`);
+  }
+  const run = () => document.querySelectorAll("[data-lens-target]").forEach(apply);
+  run(); let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(run, 150); });
+  document.body.addEventListener("htmx:afterSettle", run);
+})();
+```
+
+```css
+html[data-lens] [data-lens-target] { backdrop-filter: var(--lg-lens) var(--_filter); }
+```
+
+- `data-lens-target` goes on: `[data-tabbar]`, `[data-tabbar-search]`, the toolbar's `[data-slot="button-group"]`, standalone toolbar circles, `[data-back]`, `[data-neighbours]` and `[data-selection-bar] > *`.
+- **MUST:** under `prefers-reduced-transparency` or `prefers-reduced-motion`, the script does nothing and the static recipe shows.
+- **MUST:** the enhancement never carries information. A page reads the same in Safari and Firefox.
+
+---
+
+## 9a. Parallax and focus lift
+
+**Apple's definition** *(HIG Images › Parallax effect; Focus and selection)*:
+
+> "Parallax is a subtle visual effect the system uses to convey depth and dynamism when an element is in focus. As an element comes into focus, the system elevates it to the foreground, gently swaying it while applying illumination that makes the element's surface appear to shine."
+
+Further rules from the same pages:
+
+- "Keep layering simple and subtle. Parallax is designed to be almost unnoticeable."
+- "Keep text in the foreground."
+- "Leave a safe zone around the foreground layers", because focused content scales and is cropped.
+- "Because focusing an item often increases its scale … make sure the larger item doesn't crowd the surrounding interface."
+- "Avoid using only color to indicate focus. Subtle scaling and responsive animation are the primary ways to denote interactivity."
+
+Apple publishes no numbers for any of this. The values below are ours, sized so the effect stays "almost unnoticeable" at desktop distance.
+
+### 9a.1 Where it applies
+
+| Surface | Parallax | Notes |
+| --- | --- | --- |
+| Library posters (Movies, TV, Anime, Comics, Audiobooks, Books) | **Yes** | `[data-library-grid] [data-slot="item"]` |
+| Artist circles (Music library) | **Yes**, with tilt limited to 4° | Circular art; the sheen is clipped by the circle |
+| Album squares and book covers in the artist and author grids | **Yes** | `[data-album-tile]`, `[data-book-tile]` |
+| Add results posters | **Yes** | `[data-add-hit]` |
+| Season posters (once the shelf ships) | **Yes** | n/a |
+| Hero art, page backdrops | **Never** | Background content stays still *(HIG Layout: background content extends under bars; it does not move with the pointer)* |
+| Large header artwork (an album's or book's own cover in its header) | **Never** | Not a navigable item |
+| List thumbnails, channel logos, glyph tiles, any art under 96px | **Never** | Too small to read as depth |
+| Glass controls, buttons, rows, cards, platters | **Never** | They have their own press and glare response (§9.4) |
+| Guide programme cells | **Never** | n/a |
+
+### 9a.2 Tokens (new)
+
+| Token | Value | Meaning |
+| --- | --- | --- |
+| `--parallax-perspective` | `800px` | Set on the tile |
+| `--parallax-tilt` | `6deg` (4deg on circles) | Maximum rotation per axis at the tile's edge |
+| `--parallax-lift` | `1.05` | Scale on hover or focus. At 184px a poster grows 9px, 4.6px per side, inside the 24px gap. tvOS leaves 40pt between 160pt posters for the same reason *(HIG Layout, tvOS grids)*. |
+| `--parallax-art-shift` | `2px` | Background layer (the art) travels against the tilt; the art scales to `1.06` while lifted, which is its 3% safe zone |
+| `--parallax-front-shift` | `4px` | Foreground layer (status glyph, rating chip, selection mark) travels with the tilt |
+| `--parallax-sheen` | `radial-gradient(120% 80% at var(--sx, 50%) var(--sy, 0%), rgba(255,255,255,0.24), rgba(255,255,255,0) 55%)` | Specular light following the pointer |
+| `--parallax-shadow` | `0 18px 36px -12px rgba(0,0,0,0.65), 0 6px 12px rgba(0,0,0,0.25)` | Grows from `--shadow-1` |
+| `--parallax-in` | `var(--dur-3) var(--ease-out)` | Lift, shadow, sheen in |
+| `--parallax-track` | `90ms linear` | Following the pointer |
+| `--parallax-out` | `var(--dur-4) var(--ease-spring)` | Settling back |
+
+There is **no idle sway**. tvOS sways a focused item because the remote rests on it. On the web the pointer moves the tile, and a self-moving poster distracts.
+
+### 9a.3 Behaviour by input
+
+- **Pointer** (`(hover: hover) and (pointer: fine)`):
+  - hover lifts the tile (scale, shadow, sheen) and tilts it toward the pointer;
+  - the art shifts against the tilt and the foreground with it;
+  - leaving settles it back with a spring.
+- **Keyboard focus:**
+  - lift, shadow, a static sheen at the top centre, and the 3px tint ring on the art;
+  - no tilt, because there is no pointer position.
+- **Touch:** no hover, tilt or lift. A press shrinks the art to `0.97` over `--dur-1`, the TV app's press response, and releases with `--ease-spring`.
+- **Select mode:** no tilt and no lift; the selection ring only.
+- **Reduced motion:** no tilt, shift or scale; hover and focus show only the shadow and the static sheen.
+
+### 9a.4 Implementation
+
+**Script.** `ui/static/parallax.js` **(new, about 35 lines)**: a delegated `pointermove` and `pointerleave` on `document` for `[data-parallax]`. It runs only when `matchMedia("(hover: hover) and (pointer: fine)")` matches and reduced motion does not.
+
+On each animation frame it sets these on the tile:
+
+- `--px` and `--py` in [−1, 1], from the pointer position within the art's rectangle;
+- `--sx` and `--sy` as percentages, for the sheen;
+- `data-tilting`.
+
+On leave it removes them.
+
+The script uses only transforms and custom properties: no layout reads beyond one `getBoundingClientRect` per frame of the hovered tile, and no WebGL.
+
+**CSS:**
+
+```css
+[data-parallax] { perspective: var(--parallax-perspective); }
+[data-parallax] [data-card-art] {
+  transform: rotateX(calc(var(--py, 0) * var(--parallax-tilt) * -1)) rotateY(calc(var(--px, 0) * var(--parallax-tilt))) scale(var(--_lift, 1));
+  transition: transform var(--parallax-out), box-shadow var(--parallax-in);
+  will-change: transform;
+}
+[data-parallax][data-tilting] [data-card-art] { transition: transform var(--parallax-track), box-shadow var(--parallax-in); }
+[data-parallax] [data-card-art] img {
+  scale: var(--_art-scale, 1);
+  translate: calc(var(--px, 0) * var(--parallax-art-shift) * -1) calc(var(--py, 0) * var(--parallax-art-shift) * -1);
+  transition: scale var(--parallax-in), translate var(--parallax-out);
+}
+[data-parallax] [data-parallax-front] {
+  translate: calc(var(--px, 0) * var(--parallax-front-shift)) calc(var(--py, 0) * var(--parallax-front-shift));
+  transition: translate var(--parallax-out);
+}
+[data-parallax] [data-card-art]::before {
+  content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none;
+  background: var(--parallax-sheen); opacity: 0; transition: opacity var(--parallax-in);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-parallax]:hover { --_lift: var(--parallax-lift); --_art-scale: 1.06; z-index: 5; }
+  [data-parallax]:hover [data-card-art] { box-shadow: var(--parallax-shadow); }
+  [data-parallax]:hover [data-card-art]::before { opacity: 1; }
+}
+[data-parallax]:has(:focus-visible) { --_lift: var(--parallax-lift); z-index: 5; }
+[data-parallax]:has(:focus-visible) [data-card-art] { box-shadow: 0 0 0 3px var(--tint), var(--parallax-shadow); }
+[data-parallax]:has(:focus-visible) [data-card-art]::before { opacity: 1; }
+@media (hover: none) {
+  [data-parallax]:active [data-card-art] { transform: scale(0.97); transition: transform var(--dur-1) var(--ease-out); }
+}
+[data-selecting] [data-parallax] { --px: 0; --py: 0; --_lift: 1; }
+@media (prefers-reduced-motion: reduce) {
+  [data-parallax] [data-card-art], [data-parallax] [data-card-art] img, [data-parallax] [data-parallax-front] {
+    transform: none; translate: none; scale: none; transition: box-shadow var(--parallax-in);
+  }
+}
+```
+
+**Replace (today's shadcn and Tailwind defaults):**
+
+- `input.css`, the `[data-library-grid] [data-slot="item"]` rules:
+  - the `transition: translate …, scale …` and the `:hover { translate: 0 -2px; scale: 1.04; z-index: 5 }` go;
+  - the `:hover [data-card-art] { box-shadow: var(--shadow-2) }` goes;
+  - the parallax rules replace them;
+  - the selected and focus-ring rules stay, folded into the parallax focus rule.
+- `ui/views/artist.templ:238` and `ui/views/author.templ:97`:
+  - remove `transition-transform group-hover/tile:scale-[1.03]` from the `<img>`;
+  - put `data-parallax` on the tile link and `data-card-art` on the art wrapper.
+- `ui/views/library.templ:249`:
+  - remove `shadow-lg shadow-black/40 ring-1 ring-white/10` from `[data-card-art]`; the theme owns the art's shadow;
+  - add `data-parallax` to the card;
+  - add `data-parallax-front` to the status glyph and the rating chip.
+- `ui/views/add.templ`: `data-parallax` on each hit tile, `data-card-art` on `[data-add-poster]`'s wrapper.
+- **MUST NOT:** any view writes `hover:scale-*`, `group-hover:scale-*`, `hover:-translate-*` or `hover:shadow-*` on art (V20).
+
+---
+
+## 10. Colour roles
+
+### 10.1 Rules *(HIG Color)*
+
+- **MUST:** one meaning per colour *(HIG: "Avoid using the same color to mean different things")*. Gold is the tint: actions, selection, progress, focus and sidebar glyphs *(HIG macOS: the accent colour customises "buttons, selection highlighting, and sidebar icons")*. Gold is never status and never decoration.
+- **MUST:** Liquid Glass carries colour sparingly *(HIG: "Apply color sparingly to the Liquid Glass material … To emphasize primary actions, apply color to the background rather than to symbols or text … Refrain from adding color to the background of multiple controls")*.
+  - The tinted gold glass is the one prominent action per view.
+  - Symbols and labels on glass are monochrome (`--vibrant-*`), except a status glyph in its tone.
+- **MUST:** state is never colour alone *(HIG: "use text labels or glyph shapes")*.
+- **MUST:** colours come from tokens.
+  - Apple says "Avoid hard-coding system color values". The web cannot read them from the system, so we keep Apple's published values in exactly one place, the `:root` token block, and nowhere else (C13).
+
+### 10.2 Backgrounds, labels, fills and separators
+
+These map to Apple's grouped hierarchy *(HIG Color, iOS: use the grouped set for grouped tables; "Primary for the overall view; Secondary for grouping content … Tertiary for grouping content within secondary elements")*:
+
+| Apple | Ours | Value (dark) |
+| --- | --- | --- |
+| systemGroupedBackground (primary) | `--canvas` | `#050507` plus the UltraBlur |
+| secondarySystemGroupedBackground | `--platter` (translucent) / `--platter-solid` | `rgba(28,28,30,0.68)` / `#1c1c1e` |
+| tertiarySystemGroupedBackground | `--fill-4` in a platter / `--platter-solid-2` | `rgba(118,118,128,0.18)` / `#2c2c2e` |
+| label | `--label-1` | `#f5f5f7` |
+| secondaryLabel | `--label-2` | `rgba(235,235,245,0.62)` |
+| tertiaryLabel, placeholderText | `--label-3` | `rgba(235,235,245,0.36)` |
+| quaternaryLabel | `--label-4` | `rgba(235,235,245,0.18)` |
+| systemFill … quaternarySystemFill | `--fill-1` … `--fill-4` | `rgba(120,120,128,.36/.32)`, `rgba(118,118,128,.24/.18)` |
+| separator | `--separator` | `rgba(255,255,255,0.10)`; 0.16 at 2x |
+| opaqueSeparator | `--separator-opaque` **(new)** | `#38383a` |
+| link | `--tint` | Links are interactive, so they take the tint |
+
+### 10.3 System colours: the iOS 26 values *(HIG Color, system colours table)*
+
+Today's tokens hold the iOS 18 values (`--red: #ff453a`, `--blue: #0a84ff`, `--indigo: #5e5ce6`, …). The HIG now publishes new defaults and separate Increase-Contrast values.
+
+- **MUST:**
+  - `--<hue>` is the **default dark** value, for fills, glyphs, tiles and chart series;
+  - `--<hue>-text` is the **accessible dark** value, for status text up to 17px;
+  - under `prefers-contrast: more`, `--<hue>` also takes the accessible value.
+
+| Token | Default dark (`--<hue>`) | Accessible dark (`--<hue>-text`, and `--<hue>` under Increase Contrast) |
+| --- | --- | --- |
+| red | `#ff4245` | `#ff6165` |
+| orange | `#ff9230` | `#ffa056` |
+| yellow | `#ffd600` | `#fedf43` |
+| green | `#30d158` | `#4ad968` |
+| mint | `#00dac3` | `#54dfcb` |
+| teal | `#00d2e0` | `#3bddec` |
+| cyan | `#3cd3fe` | `#6dd9ff` |
+| blue | `#0091ff` | `#5cb8ff` |
+| indigo | `#6d7cff` | `#a7aaff` |
+| purple | `#db34f2` | `#ea8dff` |
+| pink | `#ff375f` | `#ff8ac4` |
+| brown | `#b78a66` | `#dba679` |
+| gray | `#8e8e93` | `#aeaeb2` |
+
+- The status roles follow:
+  - `--status-ok: var(--green-text)`;
+  - `--status-busy: var(--blue-text)`;
+  - `--status-warn: var(--orange-text)`;
+  - `--status-fail: var(--red-text)`;
+  - `--status-idle: var(--gray)`.
+- The palette remap in `@theme` (the views' `*-300` / `*-500` steps) points at `--<hue>-text` / `--<hue>` until V6 empties it.
+
+### 10.4 Role utilities
+
+| Role | Utility |
+| --- | --- |
+| Labels | `text-label-1` … `text-label-4` |
+| Vibrant labels (on glass and materials) | `text-vibrant-1` … `text-vibrant-4` **(new)** |
+| Fills | `bg-fill-1` … `bg-fill-4` (**add 1 and 2**) |
+| Separators | `border-separator`, `border-separator-opaque` **(new)** |
+| Tint | `text-tint`, `bg-tint`, `bg-tint-fill` |
+| Status | `text-status-{ok,busy,warn,fail,idle}`, `bg-status-*/16` **(new: `--color-status-*` in `@theme`)** |
+| System colours for tiles and charts | `bg-sys-{red,…,gray}` **(new: `--color-sys-*`)** |
+
+### 10.5 Contrast
+
+- **MUST:** text is at least **4.5:1** up to 17pt and at least **3:1** from 18pt or bold *(HIG Accessibility)*, measured against the worst backing: a platter, or glass over a white poster.
+- **MUST:** every custom colour has an increased-contrast variant *(HIG Color: "supply … an increased contrast option for each variant")*. These are the accessible values above and the strengthened label, fill and separator tokens.
+
+## 11. Elevation
+
+| Token | Use |
+| --- | --- |
+| `--shadow-1` | Posters, art, the switch knob, clear glass |
+| `--shadow-2` | Glass controls, sidebar, tab bar |
+| `--shadow-3` | Menus, popovers, toasts |
+| `--shadow-4` | Sheets, dialogs |
+
+- **MUST:** platters have no drop shadow.
+- **MUST:** views do not write `shadow-sm|md|lg|xl|2xl|inner` or `shadow-black/*` (today `shadow-2xl` ×12 and `shadow-black` ×13). Expose `shadow-elev-1` … `shadow-elev-4` **(new: map `--shadow-elev-N` in `@theme`)**.
+
+---
+
+## 12. Motion
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--dur-1` | 100ms | Press (scale 0.96) |
+| `--dur-2` | 180ms | Hover, colour, fill |
+| `--dur-3` | 280ms | Menu open, segment change, title collapse, switch knob |
+| `--dur-4` | 420ms | Sheet, sidebar overlay |
+| `--ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | Default |
+| `--ease-in-out` | `cubic-bezier(0.65, 0, 0.35, 1)` | Scroll-to (Guide "Now") |
+| `--ease-sheet` | `cubic-bezier(0.32, 0.72, 0, 1)` | Sheets |
+| `--ease-spring` | the `linear(…)` spring | Switch knob, segment lens, toast |
+
+- **MUST:** CSS transitions and animations use only these tokens. A literal `ms` appears only in the reduced-motion guard's `1ms`.
+- **MUST:** under `prefers-reduced-motion: reduce`:
+  - no scale, lift or slide;
+  - sheets fade;
+  - the title collapse is instant;
+  - the scroll-driven fades are off.
+
+---
+
+## 13. Accessibility checklist
+
+Each line is a MUST.
+
+1. Targets meet §5.10 (44 on touch, 28 on pointer).
+2. Focus: `outline: 2px solid var(--tint); outline-offset: 2px` on every focusable element; fields use the 3px `--tint-ring` halo; posters a 3px ring on the art.
+3. Contrast meets §10. `--label-3` is never content.
+4. Reduced motion, reduced transparency and increased contrast each have a capture in every review round (`shots/rN/a11y/`).
+5. Type is in `rem`, so browser zoom and the minimum font-size setting scale it. This is the web's stand-in for Dynamic Type.
+6. Every icon-only control has an `aria-label`, plus a tooltip on the pointer tier.
+7. Every colour that carries state comes with a glyph or a word.
+
+---
+
+## 14. Enforcement: the guard tests
+
+Add a Go test, `ui/style_guard_test.go`, that scans the sources with the regexes below and fails on a match that is not in the allow-list `ui/style_allowlist.txt`. Each allow-list line is `path:pattern:count  # reason`.
+
+- A rule marked **ratchet** starts with today's count as its allow-list and only ever goes down.
+- A rule marked **ban** has an empty allow-list from day one.
+
+### 14.1 Views
+
+The views are `ui/views/**/*.templ` and `ui/views/**/*.go`, excluding `*_templ.go` and `*_test.go`. Patterns apply to class strings and to Go string literals.
+
+| # | Rule | Pattern (RE2) | Mode, today's count | Allowed exceptions |
+| --- | --- | --- | --- | --- |
+| V1 | No arbitrary type | `\btext-\[[^\]]+\]` | ban (10: `text-[13px]` ×5, `text-[10px]` ×3, `text-[15px]` ×2) | None. The tab bar label becomes `text-tabbar`. |
+| V2 | No leading utilities | `\bleading-(none\|tight\|snug\|normal\|relaxed\|loose\|\d+\|\[[^\]]+\])` | ban (31) | `leading-none` only on an element whose sole child is an icon |
+| V3 | No tracking utilities | `\btracking-[\w\[\].-]+` | ban (16 `tracking-tight`) | None |
+| V4 | Weights in the ramp | `\bfont-(thin\|extralight\|light\|extrabold\|black)\b` | ban (0) | n/a |
+| V5 | No Tailwind steps for content type | `\btext-(sm\|lg\|xl\|2xl\|3xl\|4xl\|5xl\|6xl)\b` in a view | ratchet (161) | `text-sm` only on a control that passes it to a vendored component; prefer the named styles |
+| V6 | No raw palette | `\b(bg\|text\|border\|ring\|fill\|stroke\|outline\|from\|to\|via\|divide\|decoration\|shadow)-(red\|orange\|amber\|yellow\|lime\|green\|emerald\|teal\|cyan\|sky\|blue\|indigo\|violet\|purple\|fuchsia\|pink\|rose\|slate\|gray\|zinc\|neutral\|stone)-\d{2,3}` | ratchet (98) | None once migrated to `text-status-*` / `bg-status-*/16` |
+| V7 | No white or black alphas | `\b(bg\|text\|border\|ring\|outline)-(white\|black)(/\d+)?\b` | ratchet (39) | `text-white` inside a `[data-hero]` or poster-overlay template (list each) |
+| V8 | No arbitrary dimensions | `\b(h\|w\|size\|min-h\|min-w\|max-h\|max-w)-\[[^\]]+\]` | ratchet (47) | Only token expressions: `-\[(calc\()?var\(--[a-z0-9-]+\)` or the v4 shorthand `-\(--[a-z0-9-]+\)`. `max-w-[68ch]` becomes `max-w-(--measure-prose)`. The hero art's `h-[38rem] w-[72%]` is allowed with a reason. |
+| V9 | No arbitrary spacing | `\b(p[xytrblse]?\|m[xytrblse]?\|gap(-[xy])?\|space-[xy]\|inset(-[xy])?\|top\|right\|bottom\|left\|translate-[xy])-\[[^\]]+\]` | ban (2) | Token expressions as in V8 |
+| V10 | Spacing on the grid | `\b-?(p[xytrblse]?\|m[xytrblse]?\|gap(-[xy])?)-(\d+(?:\.\d+)?)\b` where the number is not in {0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16} | ratchet (count on first run) | None |
+| V11 | Radius steps | `\brounded(-[trblse]{1,2})?(?:-\[[^\]]+\])?(?=\s\|"\|$)` (bare `rounded`) and `\brounded(-[a-z]+)?-\[[^\]]+\]` | ban (12: `rounded` ×10, `rounded-[8px]` ×2) | None |
+| V12 | No partial corners | `\brounded-(t\|b\|l\|r\|s\|e\|tl\|tr\|bl\|br\|ss\|se\|es\|ee)-` | ratchet | A joined group's end caps (list each) |
+| V13 | No control heights in views | in a `@button.Button(`, `@input.Input(`, `@selectbox.`, `@switch.`, `@toggle.` or `@tabs.Trigger(` call's `Class:` string: `\b(h\|min-h\|size\|w)-\d` | ban | `h-auto` (content cells) |
+| V14 | No icon size inside controls | inside the children of a `@button.Button(`: `icon\.Props\{[^}]*Class:\s*"[^"]*\bsize-` | ban | None; the family sets it |
+| V15 | Icon sizes in the set | `icon\.Props\{[^}]*\bsize-(?!(3\|3\.5\|4\|4\.5\|5\|5\.5\|6\|7\|11)\b)[\w.\[\]-]+` | ban (`size-[18px]` ×4 → `size-4.5`) | None |
+| V16 | No ad-hoc shadows or blur | `\bshadow-(sm\|md\|lg\|xl\|2xl\|inner\|black(/\d+)?)\b`, `\bbackdrop-(blur\|saturate\|brightness)` | ratchet (27 / 1) | None once `shadow-elev-*` exists |
+| V17 | No uppercase | `\buppercase\b` | ban | The guide's LIVE and NEW badges (two entries) |
+| V18 | No inline style sizes | `style="[^"]*(font-size\|height\|width\|padding\|margin\|border-radius)\s*:` | ban | Computed geometry from data (guide cell offsets, progress widths): list each with its reason |
+| V19 | Material hooks in the scale | `data-glass="(?!(control\|bar\|panel\|sheet\|clear\|tinted)")[^"]*"` and `data-material="(?!(ultrathin\|thin\|regular\|thick)")[^"]*"` | ban | None |
+| V20 | No hover motion on art | `\b(group-)?hover(/[\w-]+)?:(-?translate\|scale\|rotate\|shadow)-` | ban (2: `group-hover/tile:scale-[1.03]` in `artist.templ` and `author.templ`) | None. Use `data-parallax` (§9a). |
+| V21 | No legacy glass classes | `\bglass(-bar\|-pill)?\b` in a class attribute | ratchet | None once migrated to `data-glass` |
+
+### 14.2 Theme CSS
+
+The theme is `ui/static/input.css`, `primitives.css` and `modal.css`.
+
+**Token blocks** are rule blocks whose selector is `:root`, `:root, .dark`, `@theme inline`, or the same selectors inside `@media`/`@supports` that only redefine custom properties.
+
+| # | Rule | Check | Mode |
+| --- | --- | --- | --- |
+| C1 | Font sizes from tokens | Outside token blocks, `font-size:` must be followed by `var\(--(fs\|text\|ctl-fs)`, `inherit`, `1em` or `100%` | ban; today about 18 literals |
+| C2 | Weights in the ramp | `font-weight:\s*(\d+)` where the number is not in {400, 500, 600, 700}, outside `@font-face` | ban; today 800 ×2, 100 ×2 (the `@font-face` range is exempt) |
+| C3 | Leading from tokens | Outside token blocks, `line-height:` is `var\(--lh-`, `1` (glyph boxes) or `normal` | ban |
+| C4 | Tracking from tokens | Outside token blocks, `letter-spacing:` is `var\(--(tracking\|ls-)`, `0` or `normal`; and the `--tracking:` declaration follows any `font-size: var(--fs-*)` in the same block | ban; today `0.02em` ×2 |
+| C5 | Radius from tokens | `border-radius:` value is `9999px`, `50%`, `inherit`, `0` or `var\(--(radius\|r)-` | ban; today `8px` ×2, `12px` ×2, `7px`, `22px`, `18px` |
+| C6 | Control sizes from tokens | In a rule whose selector names `[data-slot=…]`, `.group\/button`, `[data-chip]`, `[data-select-box]` or `[data-icon-tile]`: `(height\|min-height\|width\|min-width\|padding(-inline\|-block)?):\s*[0-9.]+(px\|rem)` | ratchet; target 0 outside token blocks |
+| C7 | Colour literals only in tokens | `#[0-9a-fA-F]{3,8}\b\|rgba?\(` outside token blocks | ratchet (count on first run); the glass recipes move into tokens |
+| C8 | Motion from tokens | `\b\d+m?s\b` in `transition`/`animation` outside token blocks, except `1ms` in the reduced-motion block | ban |
+| C9 | One tier query | `@media[^{]*pointer:\s*coarse` must not contain `height`, `width`, `font-size`, `padding` or `min-` declarations | ban once §1 is done |
+| C10 | No blur on content | A rule whose selector includes `[data-slot="card"]`, `.panel`, `[data-platter]`, `[data-grouped]` or `[data-slot="item"]` must not set `backdrop-filter` (other than `none`) | ban |
+| C11 | Materials only from the scale | Outside token blocks, `backdrop-filter:` is `none`, `var\(--(_filter\|lg-[a-z-]*filter\|mat-[a-z]+-filter)\)` or, inside `html[data-lens]`, `var\(--lg-lens\) var\(--_filter\)` | ban |
+| C12 | Glass and material fills from tokens | In a rule whose selector names `[data-glass`, `[data-material`, or a slot in §9.3's functional list, `background(-color)?:` references only `var(--_glare`, `var(--_tint`, `var(--lg-` or `var(--mat-`, or is `none` | ban |
+| C13 | System colours defined once | The hex values in §10.3 appear only inside the `:root` token block and its `prefers-contrast` override | ban |
+| C14 | Parallax only through its tokens | `rotateX\|rotateY\|perspective` appear only in the §9a rule set | ban |
+
+### 14.3 Runtime probe
+
+`hack/ui-metrics/metrics.js` measures every element of every page at the three sizes against a running ui (Playwright and a Chromium; `node hack/ui-metrics/metrics.js <outdir>`, `BASE` the ui's URL) and groups what it finds by role, so an inconsistency shows as several signatures for one role. **Planned:** a gate (`make ui-metrics`) that fails on any value outside the allowed sets. Its config is `ui/static/style-ramp.json` **(new)**, generated from the tokens, so the guide, the CSS and the probe cannot disagree:
+
+```json
+{
+  "tiers": {
+    "touch":   { "fontSizes": [11,12,13,15,16,17,20,22,28,34], "lineHeights": {"11":[13],"12":[16],"13":[18,16],"15":[20],"16":[21],"17":[22,24],"20":[25],"22":[28],"28":[34],"34":[41]},
+                 "controlHeights": [28,32,36,44,50,58], "switch": [63,28], "iconSizes": [12,14,16,18,20,22,24,28,44], "rowMin": 44, "hitMin": 44 },
+    "pointer": { "fontSizes": [11,12,13,14,15,17,20,24,30], "lineHeights": {"11":[13],"12":[16,14],"13":[18],"14":[19,20],"15":[20,22],"17":[22],"20":[25],"24":[30],"30":[36]},
+                 "controlHeights": [24,28,32,34,44], "switch": [45,20], "iconSizes": [12,14,16,18,20,22,24,28,44], "rowMin": 40, "hitMin": 28 }
+  },
+  "weights": [400,500,600,700],
+  "radii": [0,5,6,7,8,10,12,14,16,18,20,28,34,"capsule","circle"],
+  "trackingEm": {"tolerance": 0.002},
+  "exempt": ["[data-programme]", "[data-display]", "input[type=hidden]", "svg text"]
+}
+```
+
+**Checks per element:**
+
+- the font size is in the tier's set;
+- the line height is one listed for that size;
+- the weight is in the set;
+- `letter-spacing ÷ font-size` matches the style's `--ls-*` within the tolerance (0 under SF);
+- every element with role button, switch, checkbox, link-in-row or menuitem has a box of at least `hitMin` once its `::before` is included;
+- the height of each `.group\/button`, field and segment is in `controlHeights`;
+- every `[data-slot="switch"]` measures exactly the tier's switch;
+- every `svg` inside a control has a size in `iconSizes`;
+- every list row is at least `rowMin`.
+
+---
+
+## 15. Violations from the round-6 metrics, ordered by visibility
+
+Counts are elements across the 26 pages × 3 devices. Each line gives the rule it breaks (section) and the fix, as a token or a theme rule. **Legitimate variety, not violations:**
+
+- guide programme cells (content buttons sized by time);
+- Cancel at weight 400 (Apple's convention);
+- segment counts at 22 tall (text, not capsules);
+- the 10px tab bar label;
+- mono paths at 13;
+- hidden 1×1 inputs.
+
+1. **Switches on touch are 32×20 in rows (3,009, in Collections, Hubs and Channels) and 51×31 in forms (32); the pointer tier has a third size, 40×24 (16).** Breaks §5.4. **Fix:** one switch per tier, touch 63×28 with a 37×24 knob and pointer 45×20 with 26×16, through `--switch-*`/`--knob-*`; delete the `[data-size="sm"]` rules; add the §5.10 hit extension.
+2. **Letter-spacing leaks as px from `html`:** every 12 and 13px text on touch carries −0.208px, on pointer −0.144px, and some carry `normal`. Breaks §2.3. **Fix:** the `--tracking` carrier; `html { letter-spacing: normal }`.
+3. **Hero and title type set by utilities in 9 templates** (`text-3xl leading-tight font-bold tracking-tight @2xl/hero:text-4xl @5xl/hero:text-5xl`): display titles compute line-heights of 42.5, 50 and 65 (×1.25) with −0.025em tracking. Breaks §2.2 and V2/V3. **Fix:** remove the utilities; the theme sets `[data-hero] h1` to Title 1 and `h1[data-display]` to Display (700, ×1.1). Also `downloads.templ`, `activity.templ` and the collections editor `h1` (`text-2xl font-semibold tracking-tight`) become the page-header partial's Large Title.
+4. **Touch targets under 44:**
+   - download Pause and More are 30×30, and "More" has **no radius** (a square), on Downloads;
+   - the season's Monitor and Search circles are 36;
+   - the Channels row "…" is 36 (1,498);
+   - the settings-sheet disclosure headers are 24 tall;
+   - "Show 16 editions" is 30;
+   - the activity row trigger on pointer is 24.
+
+   Breaks §5.2 and §5.10. **Fix:** small family (36 / 28) with the hit extension; disclosure headers become full-width 44 / 32 rows; set the "More" button's `border-radius` through the family rule (it lost `.group\/button`; give it the button component).
+5. **Button labels within one family:** touch regular capsules have 17 (hero primary) and 15 ("Edit", "Add", "Cancel") labels at the same 44 height; "Add as channel" and "Show 16 editions" have **12px** labels. Breaks §5.2. **Fix:** the label size comes from `--ctl-fs*` by height class; small is 15 / 13.
+6. **Prose leading:** overviews compute 17/27.6 (touch) and 15/24.4 (pointer) from `leading-relaxed` (×14). Breaks §2.2. **Fix:** `[data-overview], [data-*-overview] { line-height: var(--lh-body-loose) }`; remove `leading-relaxed`.
+7. **Two platter radii:** grouped lists are 14 (57) and cards 20 (67). Breaks §8 and §7.1. **Fix:** `[data-grouped] { border-radius: var(--r-panel) }`; in a sheet, 16.
+8. **Three sizes of row secondary text:** touch 15/22.5, 13/18 and 12/16; pointer 14/21, 13/18 and 12/16. `item-description` computes 22.5/21 leading (`leading-normal`). Breaks §2.5. **Fix:** secondary is Subheadline (15/20, 13/18) and tertiary is Footnote. `[data-slot="item-description"] { font-size: var(--fs-subheadline); line-height: var(--lh-subheadline); --tracking: var(--ls-subheadline) }`; activity `[data-row-sub]` becomes Subheadline; Channels' original-name line becomes `[data-row-meta]` (Footnote).
+9. **Field heights on pointer:** 34 (Channels pop-ups and search), 36 (Settings fields and pop-ups, the sidebar search) and 30 (read-only fields). Touch value line-height is 20 for a 17px value. Breaks §5.3. **Fix:** `--field-h` (44 / 34), `--ctl-h-sm` for the sidebar search (28 on pointer), line-height `--lh-control`; read-only values become text.
+10. **Section-header roles:**
+    - Hubs' library header ("Anime") is 20/600 touch and 17/600 pointer;
+    - "Clients" is 20/600 touch and 17/600 pointer;
+    - page sections are 22/700 and 20/700.
+
+    Breaks §2.5. **Fix:** every page section header is Title 2 700 via `[data-section-header]`; give the Hubs and Downloads headers that hook.
+11. **Row title weight and size:**
+    - activity row titles are 17/**500** and 15/500 while every other list is 400;
+    - Channels row titles are 15 / 14 (Subheadline/Control) instead of Body;
+    - Add result titles are 15/500 (touch) and 13/500 (pointer), while artist and author grid captions are `text-[13px]` on both tiers.
+
+    Breaks §2.5 and V1. **Fix:** row titles are Body 400; poster captions are Footnote 500 / Footnote 400 on both, via `[data-card-title]` and `[data-card-meta]`.
+12. **Row insets are asymmetric:** padding is 6 14 6 16 on every item row (162 / 81). Breaks §7.1. **Fix:** `padding: var(--row-py) var(--row-px)`.
+13. **Row and head heights:**
+    - album track rows are 38 on touch;
+    - table head rows are 44 (season, touch) against 32 (Hubs);
+    - phone Channels rows are 84 (three lines of a table on a phone).
+
+    Breaks §7.2. **Fix:** `--td-min`, `--th-h`; the phone Channels view as a list (§7.2).
+14. **Glyph sizes don't follow the control:**
+    - hero circles draw 20px glyphs on the pointer tier (75 elements across album, artist, author, book and episode), where 34 circles want 16;
+    - `size-[18px]` ×4 (chevrons, the collections warning);
+    - mixed 12/14/16 inside small buttons.
+
+    Breaks §6.2, V14 and V15. **Fix:** glyphs take `--ctl-icon*` from the family; `size-[18px]` becomes `size-4.5`.
+15. **Icon tiles:** the dashboard is 24 at radius 10 (12); lists are 28 at radius 7. Breaks §6.3. **Fix:** dashboard and card headers use the 20 / 5 tile.
+16. **Sidebar rows on pointer are 30.** Breaks §4.3. **Fix:** `--nav-row-h` 32.
+17. **Segment line-heights:** section-strip links are 22.5, tab triggers 20. Breaks §5.6. **Fix:** `line-height: var(--lh-control-sm)` on both.
+18. **Column heads over phone lists:** Collections shows "Library · Home · Friends" over rows that have no switches on phone; Channels shows "Active | Name". Breaks §7.2. **Fix:** hide the head row on compact width.
+19. **Display weight token is 800** while the render is 700. Breaks §2.1. **Fix:** set `--text-display--font-weight: 700`.
+20. **Raw palette and white or black alphas in views** (98 and 39). Breaks §10 and V6/V7. **Fix:** add `--color-status-*` and `--color-fill-1/2` to `@theme`; migrate `stageBadgeClass` and its kin in `helpers.go` and `series_rows.go`; ratchet.
+21. **Ad-hoc shadows and blur in views:** `shadow-2xl` ×12, `shadow-black` ×13, `backdrop-blur-xl` ×1. Breaks §11 and V16. **Fix:** `shadow-elev-*`; glass via `[data-glass]`.
+22. **Textarea minimum height is 64.** Breaks §5.3. **Fix:** 88.
+23. **Measures written as `max-w-[68ch]` ×9 and `max-h-[90vh]` ×9.** Breaks V8. **Fix:** `--measure-prose`; the dialog guard already bounds sheet height, so remove the per-view `max-h`.
+24. **`(pointer: coarse)` sizing blocks** (input.css around lines 2009 and 3069). Breaks §1 and C9. **Fix:** fold them into touch defaults with pointer-tier overrides.
+25. **The system colours are iOS 18 values** (`--red #ff453a`, `--blue #0a84ff`, `--indigo #5e5ce6`, `--purple #bf5af2`, `--mint #63e6e2`, …). Breaks §10.3. **Fix:** the iOS 26 default-dark and accessible-dark table; `--<hue>-text` takes the accessible value.
+26. **Glass is not size-adaptive:** the sidebar, a 34px toolbar circle and the tab bar share one tint (0.52) and one blur (18px); menus, sheets and clear glass each have their own ad-hoc recipe. Breaks §9.1 and §9.3. **Fix:** the `--lg-*` scale, with control, bar, panel and sheet steps; the old tokens map as in item 27.
+27. **Old-to-new token mapping:**
+    - `--glass-bg` and `--glass-filter` become `--lg-sheen`, `--lg-tint-{control,bar}` and `--lg-filter-{control,bar}`, by surface;
+    - `--glass-edge` becomes `--lg-edge`, with `--lg-rim` on `::after`;
+    - `--glass-menu-bg` and `--glass-menu-filter` become `--lg-tint-panel` and `--lg-filter-panel`;
+    - `--glass-thick-bg`, `--glass-thick-filter` and `--glass-edge-thick` become `--lg-tint-sheet`, `--lg-filter-panel` and `--lg-edge`;
+    - `--glass-clear-*` and `--glass-edge-clear` become `--lg-clear-*`;
+    - `--lens-bg` and `--lens-edge` become `--lg-lens-bg` and `--lg-lens-edge`;
+    - `--glass-highlight` is retired;
+    - `.glass`, `.glass-bar` and `.glass-pill` become `[data-glass="control"]`, `[data-glass="bar"]` and `[data-glass="control"]` respectively, with capsule radius from §8.
+
+    Keep the old names as aliases for one round, then V21 and C12 retire them.
+28. **Content-layer surfaces that content scrolls under** use the platter or a solid: the guide's time header and channel column (`--platter-solid` at 0.9). Breaks §9.2. **Fix:** `[data-guide-hours]` uses the regular material and `[data-guide-channels]` the thick material, both with their filters.
+29. **Poster hover is a Tailwind lift:** `translate: 0 -2px; scale: 1.04` on `[data-library-grid] [data-slot="item"]:hover`; `group-hover/tile:scale-[1.03]` on artist and author tiles; `shadow-lg shadow-black/40 ring-1 ring-white/10` on `library.templ`'s `[data-card-art]`. Breaks §9a. **Fix:** the parallax rule set and `parallax.js`.
+30. **The switch knob does not take glass while pressed.** Breaks §9.3 *(HIG Materials: toggles take Liquid Glass when activated)*. **Fix:** `[data-slot="switch"]:active [data-slot="switch-thumb"]` uses the clear glass recipe and widens to 52×36 on touch and 37×26 on pointer, with `--ease-spring`.
+31. **Search lives in the sidebar on the wide shell.** Breaks §4.4. **Fix:** the top row's capsule and the `Library | Add New` scope; the sidebar keeps a Search row.
