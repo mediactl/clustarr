@@ -116,6 +116,12 @@ type shadowStart struct {
 // method. A handler whose Update, Delete or Generic does more than name
 // keys may still be declared (S1's Update tells the profile wake of a
 // file's change), and the marker says nothing of those.
+//
+// The review rule (the architect, 2026-11-28): a source whose Create gains
+// a reference to a book, a ledger or a wake loses its declaration. The
+// dry run's test on the manager cannot see those -- they are built inside
+// it -- so the closed list of declared sources
+// (TestEveryReplaySourceIsListed) is where one shows.
 type pureHandler struct {
 	handlerOf
 }
