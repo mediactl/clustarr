@@ -187,6 +187,9 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 	assert.Zero(t, missed()-missedBefore, "the start-up pass wrote for a file the reckoning did not name")
 	// Let it settle: a settled start forgets what it found gone.
 	require.Eventually(t, func() bool { return settledAt() > secondBegan }, 60*time.Second, 100*time.Millisecond, "the second start never settled")
+	// Every key the reckoning held a floor for has had its pass: a hold
+	// left standing would pin its kind's floor for the life of the process.
+	assert.Zero(t, second.Held(), "a key still holds a floor after the start settled")
 	stopSecond()
 
 	// A third start, with nothing changed while no manager ran: its

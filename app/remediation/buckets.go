@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/controller/priorityqueue"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -99,22 +101,22 @@ func (w *wakeTable) resume(bucket, created string, last uint64) uint64 {
 }
 
 // behindQueue takes the keys of one bucket entry written while no manager
-// ran: each is named in the reckoning and holds the entry's revision.
+// ran: each is named in the reckoning, and queued under triggerReckon
+// holding the entry's revision, as a key woken by a live entry holds it.
+// A key that holds a floor has a pass coming (the architect, 2026-11-28):
+// the start-up pass leaves out an item it judges idle, and a hold nothing
+// passes would pin the bucket's floor for the life of the process.
 type behindQueue struct {
 	workqueue.TypedRateLimitingInterface[Key]
-	w   *wakeTable
-	src uint8
-	seq int64
+	q taggedPriorityQueue
 }
 
 func (q behindQueue) Add(k Key) {
 	metrics.StartShadowKeys.WithLabelValues("behind").Inc()
-	q.w.mu.Lock()
-	q.w.holdLocked(k, q.src, q.seq)
-	q.w.mu.Unlock()
-	if sh := q.w.shadowOf(); sh != nil {
+	if sh := q.q.w.shadowOf(); sh != nil {
 		sh.name(k)
 	}
+	q.q.AddWithOpts(priorityqueue.AddOpts{Priority: new(handler.LowPriority)}, k)
 }
 func (q behindQueue) AddAfter(k Key, _ time.Duration) { q.Add(k) }
 func (q behindQueue) AddRateLimited(k Key)            { q.Add(k) }
@@ -165,6 +167,44 @@ func (w *wakeTable) inputAt(source, name string) {
 // triggerOwed is the trigger of a pass a start queued because the key was
 // owed when the last manager stopped.
 const triggerOwed = "owed"
+
+// triggerReckon is the trigger of a pass a start queued because its
+// reckoning named the key for something that changed while no manager ran:
+// a row past its kind's floor, a bucket entry past its floor. Each such key
+// holds that floor until passed, so each is queued: the start-up pass does
+// not reach an item it judges idle. Step 2.4, with no start-up pass, makes
+// this the whole of a start's work.
+const triggerReckon = "reckon"
+
+// reckonSource queues the keys the reckoning holds floors for, as it is
+// told of them.
+type reckonSource struct{ keys <-chan []Key }
+
+var _ source.TypedSource[Key] = reckonSource{}
+
+// Start implements source.TypedSource.
+func (s reckonSource) Start(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case keys := <-s.keys:
+				if pq, ok := q.(priorityqueue.PriorityQueue[Key]); ok && len(keys) > 0 {
+					pq.AddWithOpts(priorityqueue.AddOpts{Priority: new(handler.LowPriority)}, keys...)
+					continue
+				}
+				for _, k := range keys {
+					q.Add(k)
+				}
+			}
+		}
+	}()
+	return nil
+}
+
+// String implements fmt.Stringer for the controller's logs.
+func (reckonSource) String() string { return "remediation reckoned keys" }
 
 // owedSource queues the keys the store holds as owed, once, when the
 // controller starts.
