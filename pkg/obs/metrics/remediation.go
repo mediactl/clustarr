@@ -37,6 +37,12 @@ var (
 	// and no pass running: what a start costs, 0 until it has settled.
 	RemediationStartSettledSeconds = newGaugeVec("clustarr_manager_start_settled_seconds",
 		"Seconds from the remediation loop's first pass to its queue first standing empty with no pass running; 0 until then.")
+	// RemediationStartSettledTimestamp is when that settling happened, in
+	// Unix seconds: against the moment clustarr_manager_leader became 1 it
+	// is the start from taking the lease, the cache's sync included, which
+	// the seconds above leave out (the loop's first pass comes after it).
+	RemediationStartSettledTimestamp = newGaugeVec("clustarr_manager_start_settled_timestamp_seconds",
+		"Unix time at which the remediation loop's start settled; 0 until then.")
 	// ItemAppliesTotal counts an item pass's status applies, the catalog
 	// declaration and each other manager's set, by what became of each:
 	// kept (the pass remembered this declaration left the item as it is,
