@@ -42,7 +42,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
-	"github.com/mediactl/clustarr/ui/components/inputgroup"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/pagination"
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
@@ -302,37 +301,51 @@ templ channelsActions(links []BlockLinks) {
 			@icon.Icon("check")()
 		}
 	</div>
+	// Links is a read-only sheet (design spec §6.19): a group per Plex DVR
+	// block, a row per URL with its copy button, Done alone in its bar.
 	@dialog.Dialog(dialog.Props{ID: "livetv-links"}) {
-		@dialog.Content(dialog.ContentProps{Class: "sm:max-w-3xl"}) {
+		@dialog.Content(dialog.ContentProps{Class: "sm:max-w-2xl", HideCloseButton: true, Attributes: templ.Attributes{"data-links-sheet": true}}) {
 			@dialog.Header() {
-				@dialog.Title() {
-					Links 
-				}
-				@dialog.Description() {
-					Add the HDHomeRun URL to Plex as a DVR device, or use the M3U and guide URLs with any IPTV player.
-				}
-			}
-			if len(links) == 0 {
-				@emptyNote("No block has a URL yet.", "py-3", nil)
-			}
-			<div class="space-y-3">
-				for _, l := range links {
-					@card.Card(card.Props{Size: card.SizeSm}) {
-						@card.Header() {
-							@card.Title() {
-								{ l.Provider + " " + l.Start + "+" }
-							}
-						}
-						@card.Content(card.ContentProps{Class: "gap-2"}) {
-							@linkLine("HDHR", l.HDHR)
-							@linkLine("M3U", l.M3U)
-							@linkLine("EPG", l.EPG)
-						}
+				<div data-sheet-bar class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+					<span></span>
+					@dialog.Title(dialog.TitleProps{Class: "text-center"}) {
+						Links
 					}
+					@button.Button(button.Props{Variant: button.VariantGhost, Class: "justify-self-end px-2 font-semibold text-tint hover:bg-transparent", Attributes: dialog.CloseFor("livetv-links")}) {
+						Done
+					}
+				</div>
+			}
+			<div data-modal-body>
+				if len(links) == 0 {
+					@emptyNote("No block has a URL yet.", "py-3", nil)
 				}
+				for _, l := range links {
+					<section data-links-block class="mb-5">
+						<h3 data-group-header>{ l.Provider + " · Block " + l.Start + "+" }</h3>
+						<div data-filter-rows>
+							@linkRow("HDHomeRun", l.HDHR)
+							@linkRow("M3U Playlist", l.M3U)
+							@linkRow("Guide (XMLTV)", l.EPG)
+						</div>
+					</section>
+				}
+				<p data-group-footer class="px-4 text-footnote text-label-2">Add the HDHomeRun URL to Plex as a DVR device, or use the M3U and guide URLs with any IPTV player.</p>
 			</div>
 		}
 	}
+}
+
+// linkRow is one URL of the Links sheet: its name, the URL cut in its
+// middle in mono, and its copy button.
+templ linkRow(label, value string) {
+	<div data-filter-row data-link-row>
+		<div class="min-w-0 flex-1">
+			<div class="text-body text-label-1">{ label }</div>
+			@midTruncate(value, 18, "font-mono text-footnote text-label-2")
+		</div>
+		@copyButton(value, "Copy the "+label+" URL")
+	</div>
 }
 
 // channelsFindBar is the page's search and filters (style guide §4.5.2,
@@ -530,21 +543,6 @@ func dropLabel(reason string) string {
 		return "over a DVR's limit"
 	}
 	return reason
-}
-
-// linkLine is one URL of the Links dialog: an input group (shadcn-templ's,
-// since 2026-11-04) -- the label at its start, the URL read-only and
-// selectable, the copy button at its end.
-templ linkLine(label, value string) {
-	@inputgroup.InputGroup(inputgroup.Props{Class: "h-8"}) {
-		@inputgroup.Addon() {
-			<span class="w-8 text-xs text-muted-foreground">{ label }</span>
-		}
-		@inputgroup.Input(inputgroup.InputProps{Value: value, Class: "font-mono text-xs", Attributes: templ.Attributes{"readonly": true, "aria-label": label + " URL"}})
-		@inputgroup.Addon(inputgroup.AddonProps{Align: inputgroup.AlignInlineEnd}) {
-			@copyButton(value, "Copy the "+label+" URL")
-		}
-	}
 }
 
 // ChannelsDeleteConfirm asks before a bulk delete: an alert dialog
