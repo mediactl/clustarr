@@ -115,6 +115,27 @@
   document.addEventListener("keyup", function (ev) {
     if (ev.target.closest && ev.target.closest("#channels-table")) setTimeout(tallyChannels, 0);
   });
+  // A phone's Select (2026-11-28, the designer's round 5): the selection
+  // circles show while the page selects; Done hides them and clears what
+  // they selected.
+  document.addEventListener("click", function (ev) {
+    var t = ev.target.closest && ev.target.closest("[data-channels-select-toggle]");
+    if (!t) return;
+    var scope = document.querySelector("[data-channels-scope]");
+    if (!scope) return;
+    var on = !scope.hasAttribute("data-selecting");
+    scope.toggleAttribute("data-selecting", on);
+    t.setAttribute("aria-pressed", on ? "true" : "false");
+    var sw = t.querySelector("[data-select-word]"), dw = t.querySelector("[data-done-word]");
+    if (sw) sw.hidden = on;
+    if (dw) dw.hidden = !on;
+    if (!on) {
+      channelBoxes().forEach(function (box) {
+        if (isOn(box)) box.click();
+      });
+      setTimeout(tallyChannels, 0);
+    }
+  });
   document.addEventListener("htmx:afterSettle", tallyChannels);
 
   document.addEventListener("DOMContentLoaded", function () {

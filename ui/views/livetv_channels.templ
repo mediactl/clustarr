@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
+	"strings"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -36,6 +37,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/card"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/dialog"
+	"github.com/mediactl/clustarr/ui/components/dropdownmenu"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
 	"github.com/mediactl/clustarr/ui/components/inputgroup"
@@ -44,6 +46,7 @@ import (
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/table"
+	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -184,7 +187,7 @@ templ LiveTVChannels(p ChannelsPage) {
 			</div>
 		}
 		<div class="grid gap-6 min-[1800px]:grid-cols-[minmax(0,1fr)_26rem]">
-			<div class="min-w-0 space-y-3">
+			<div data-channels-scope class="min-w-0 space-y-3">
 				@channelsFilterForm(p)
 				@channelsBulkForm()
 				@ChannelsTable(p.Rows, p.Filter)
@@ -198,6 +201,12 @@ templ LiveTVChannels(p ChannelsPage) {
 }
 
 templ channelsActions(links []BlockLinks) {
+	// A phone's rows lead with their switch alone: the selection circles
+	// show after Select (the designer's round 5; ui/static/livetv.js).
+	@button.Button(button.Props{Type: button.TypeButton, Size: button.SizeSm, Variant: button.VariantOutline, Class: "md:hidden", Attributes: templ.Attributes{"data-channels-select-toggle": true, "aria-pressed": "false"}}) {
+		<span data-select-word>Select</span>
+		<span data-done-word hidden>Done</span>
+	}
 	@button.Button(button.Props{Size: button.SizeSm, Variant: button.VariantOutline, Attributes: dialog.TriggerFor("livetv-links")}) {
 		@icon.Icon("link")(icon.Props{Class: "mr-1 size-4"})
 		Links
@@ -451,10 +460,13 @@ templ ChannelsTable(rows []projection.ChannelRow, f ChannelFilter) {
 							Category 
 						}
 					}
-					@table.Head(table.HeadProps{Class: "hidden @3xl/table:table-cell"}) {
+					// The columns drop as the table narrows (the designer's round
+					// 5): Provider under 64rem, EPG under 56rem and Category under
+					// 48rem, the last two into the name's line.
+					@table.Head(table.HeadProps{Class: "hidden @5xl/table:table-cell"}) {
 						Provider 
 					}
-					@table.Head(table.HeadProps{Class: "hidden @md/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden @4xl/table:table-cell"}) {
 						EPG 
 					}
 					if lineupColumns(rows) {
@@ -465,7 +477,7 @@ templ ChannelsTable(rows []projection.ChannelRow, f ChannelFilter) {
 					@table.Head(table.HeadProps{Class: "hidden @6xl/table:table-cell"}) {
 						Plex 
 					}
-					@table.Head(table.HeadProps{Class: "w-28"}) {
+					@table.Head(table.HeadProps{Class: "w-10"}) {
 						<span class="sr-only">Actions</span>
 					}
 				}
@@ -556,12 +568,16 @@ templ ChannelRowView(r projection.ChannelRow) {
 		}
 		@table.Cell(table.CellProps{Class: "min-w-40"}) {
 			@input.Input(input.Props{Name: "name", Value: r.DisplayName, Class: inPlaceInputClass + " w-full", Attributes: inPlaceAttrs(r, "Name", "")})
-			<div class="flex items-center gap-1 px-1 text-xs text-muted-foreground">
+			<div data-channel-line class="flex flex-wrap items-center gap-x-1.5 px-1 text-footnote text-label-2">
 				if !r.Ready && r.Reason != "Inactive" {
 					@badge.Badge(badge.Props{Variant: channelReasonVariant(r.Reason)}) {
 						{ r.Reason }
 					}
 				}
+				if r.LineupColumns && r.InLineup() {
+					<span data-line-part class="max-w-40 truncate @3xl/table:hidden">{ categoryWord(r) }</span>
+				}
+				<span data-line-part class="max-w-48 truncate font-mono @4xl/table:hidden">{ epgLabel(r.EPG) }</span>
 			</div>
 		}
 		@table.Cell(table.CellProps{Class: "hidden max-w-48 truncate text-sm @6xl/table:table-cell"}) {
@@ -570,11 +586,11 @@ templ ChannelRowView(r projection.ChannelRow) {
 		if r.LineupColumns {
 			@categoryCell(r)
 		}
-		@table.Cell(table.CellProps{Class: "hidden text-sm @3xl/table:table-cell"}) {
+		@table.Cell(table.CellProps{Class: "hidden text-sm @5xl/table:table-cell"}) {
 			{ r.Provider }
 		}
-		@table.Cell(table.CellProps{Class: "hidden @md/table:table-cell"}) {
-			@pickerButton("/livetv/channels/"+r.Namespace+"/"+r.Name+"/epg", "Change the guide") {
+		@table.Cell(table.CellProps{Class: "hidden @4xl/table:table-cell"}) {
+			@pickerLink("/livetv/channels/"+r.Namespace+"/"+r.Name+"/epg", "Change the guide", "font-mono") {
 				{ epgLabel(r.EPG) }
 			}
 		}
@@ -599,27 +615,33 @@ templ ChannelRowView(r projection.ChannelRow) {
 			}
 		}
 		@table.Cell() {
-			<div class="flex items-center justify-end gap-1">
-				@copyButton(r.StreamURL, "Copy the stream URL")
-				@button.Button(button.Props{
-					Href: "/settings/edit/iptvchannels/" + r.Namespace + "/" + r.Name + "?return=" + channelsReturnPath, Variant: button.VariantGhost, Size: button.SizeIconSm,
-					ID:         "open-iptvchannels-" + r.Namespace + "-" + r.Name,
-					Attributes: ModalOpen(templ.Attributes{"aria-label": "Edit", "title": "Edit"}),
-				}) {
-					@icon.Icon("pencil")()
+			// One "…" (the designer's round 5): the stream URL's copy, Edit
+			// and Delete, not three glyphs on every row.
+			@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "channel-menu-" + r.Name}) {
+				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "More for " + r.DisplayName, "data-row-actions": true})}) {
+					@icon.Icon("ellipsis")()
 				}
-				@button.Button(button.Props{
-					Variant: button.VariantGhost, Size: button.SizeIconSm,
-					Attributes: templ.Attributes{
-						"aria-label": "Delete", "title": "Delete",
+				@dropdownmenu.Content(dropdownmenu.ContentProps{Align: dropdownmenu.AlignEnd, Class: "w-52"}) {
+					@dropdownmenu.Item(dropdownmenu.ItemProps{Disabled: r.StreamURL == "", Attributes: templ.Attributes{"data-copy": r.StreamURL, "aria-label": "Copy the stream URL"}}) {
+						@icon.Icon("copy")()
+						Copy Stream URL
+					}
+					@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/settings/edit/iptvchannels/" + r.Namespace + "/" + r.Name + "?return=" + channelsReturnPath, Attributes: ModalOpen(templ.Attributes{"id": "open-iptvchannels-" + r.Namespace + "-" + r.Name, "aria-label": "Edit"})}) {
+						@icon.Icon("pencil")()
+						Edit…
+					}
+					@dropdownmenu.Separator()
+					@dropdownmenu.Item(dropdownmenu.ItemProps{Variant: dropdownmenu.ItemVariantDestructive, Attributes: templ.Attributes{
+						"aria-label": "Delete",
 						"hx-post":    "/livetv/channels/" + r.Namespace + "/" + r.Name + "/delete",
 						"hx-confirm": "Delete channel " + r.Number + " (" + r.DisplayName + ")?",
 						"hx-target":  "#channel-" + r.Name, "hx-swap": "outerHTML",
-					},
-				}) {
-					@icon.Icon("trash-2")()
+					}}) {
+						@icon.Icon("trash-2")()
+						Delete…
+					}
 				}
-			</div>
+			}
 		}
 	}
 }
@@ -637,38 +659,47 @@ func lineupColumns(rows []projection.ChannelRow) bool {
 templ categoryCell(r projection.ChannelRow) {
 	@table.Cell(table.CellProps{Class: "hidden text-sm @3xl/table:table-cell", Attributes: categoryCellAttrs(r)}) {
 		if r.InLineup() {
-			<div class="flex flex-col items-start gap-1">
-				<div class="flex items-center gap-1">
-					if r.Category != "" {
-						@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
-							{ r.Category }
+			// Footnote text, the category then its choice ("Excluded ·
+			// Automatic"), the rule under it (the designer's round 5).
+			<div class="flex flex-col items-start text-footnote text-label-2">
+				<div class="flex max-w-56 min-w-0 items-center gap-1">
+					// A long category ("Entertainment / Science, Nature &
+					// History") truncates, so the column cannot push the
+					// row's "…" off a tablet's table.
+					if categoryWord(r) != categoryChoice(r) {
+						<span data-category-word class="min-w-0 truncate text-label-1" title={ categoryWord(r) }>{ categoryWord(r) }</span>
+						if r.DryRun && r.LineupNumber != "" && r.LineupNumber != r.Number {
+							<span class="tabular-nums" title="The number the plan gives it">{ "→ " + r.LineupNumber }</span>
 						}
-					} else if r.DuplicateOf != "" {
-						@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
-							duplicate 
-						}
-					} else if r.Dropped != "" {
-						@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
-							{ dropLabel(r.Dropped) }
-						}
-					} else {
-						<span class="text-muted-foreground">no category</span>
+						<span aria-hidden="true">·</span>
 					}
-					if r.DryRun && r.LineupNumber != "" && r.LineupNumber != r.Number {
-						<span class="text-xs tabular-nums text-muted-foreground" title="The number the plan gives it">{ "→ " + r.LineupNumber }</span>
+					@pickerLink("/livetv/channels/"+r.Namespace+"/"+r.Name+"/category", "Change the category", "shrink-0") {
+						{ categoryChoice(r) }
 					}
 				</div>
 				if r.DuplicateOf != "" {
-					<div class="max-w-48 truncate text-xs text-muted-foreground" title={ "duplicate of " + r.DuplicateOf }>{ "duplicate of " + r.DuplicateOf }</div>
+					<div class="max-w-44 truncate" title={ "duplicate of " + r.DuplicateOf }>{ "duplicate of " + r.DuplicateOf }</div>
 				} else if r.Rule != "" {
-					<div class="max-w-48 truncate text-xs text-muted-foreground">{ ruleLabel(r.Rule) }</div>
-				}
-				@pickerButton("/livetv/channels/"+r.Namespace+"/"+r.Name+"/category", "Change the category") {
-					{ categoryChoice(r) }
+					<div class="max-w-44 truncate" title={ ruleLabel(r.Rule) }>{ ruleLabel(r.Rule) }</div>
 				}
 			</div>
 		}
 	}
+}
+
+// categoryWord is a channel's place in its lineup in a word: its category,
+// else why it is left out.
+func categoryWord(r projection.ChannelRow) string {
+	switch {
+	case r.Category != "":
+		return r.Category
+	case r.DuplicateOf != "":
+		return "Duplicate"
+	case r.Dropped != "":
+		l := dropLabel(r.Dropped)
+		return strings.ToUpper(l[:1]) + l[1:]
+	}
+	return "No category"
 }
 
 func categoryCellAttrs(r projection.ChannelRow) templ.Attributes {
@@ -823,6 +854,16 @@ func inPlaceAttrs(r projection.ChannelRow, label, mode string) templ.Attributes 
 
 // pickerButton opens a channel's guide or Plex station picker (#epg-picker)
 // from its cell: a ghost button reading the current choice.
+// pickerLink is pickerButton as a line's text: Footnote, no capsule, the
+// tint under the pointer.
+templ pickerLink(href, title, class string) {
+	<button type="button" data-picker-link class={ "max-w-40 truncate text-left text-footnote text-label-2 hover:text-tint " + class } hx-get={ href } hx-target="#epg-picker" hx-swap="innerHTML" title={ title }>
+		<span class="truncate">
+			{ children... }
+		</span>
+	</button>
+}
+
 templ pickerButton(href, title string) {
 	@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeXs, Class: "max-w-40 justify-start px-1 font-normal", Attributes: templ.Attributes{"hx-get": href, "hx-target": "#epg-picker", "hx-swap": "innerHTML", "title": title}}) {
 		<span class="truncate">
