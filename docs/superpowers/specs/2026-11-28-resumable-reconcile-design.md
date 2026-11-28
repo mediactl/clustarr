@@ -615,6 +615,14 @@ later start replayed more. A start queues them all: the owed keys under the trig
 judged against the reckoning, which names these keys). The second-start test holds that
 no key holds a floor once a start has settled.
 
+**A kind nothing was ever written to is compared** (found at set 7's start, 2026-11-28:
+`armed: false` with every cursor there but two). A settled start lifted a kind's cursor to
+its first list's version, and wrote it only when that was above 0: talos has no audiobook
+and no issue, so those two kinds never had a cursor and every start read as uncompared for
+them. A kind with no cursor whose sequence is still at 0 has had no row written, so
+nothing changed in it: the reckoning takes its floor as 0. A settled start now writes that
+cursor too.
+
 **The comparison is armed per source** (the architect, 2026-11-28). A start that cannot
 answer for a source -- a bucket with no cursor of its incarnation, the custom resources
 before a start has recorded them -- is compared for the rest and says which it could not

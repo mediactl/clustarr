@@ -297,7 +297,20 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 			return err
 		}
 		unknown += n
+		head, err := r.Head(ctx, m.kind)
+		if err != nil {
+			return err
+		}
 		c, ok := cursors[kindSource(m.kind)]
+		if !ok && head == 0 {
+			// A kind that has never had a row written (no audiobook, no
+			// issue): nothing can have changed in it, and its floor is
+			// where its sequence is, at the beginning. A settled start
+			// wrote no cursor for one until 2026-11-28 -- it lifted a
+			// kind's to its first list's version, which is 0 here -- and
+			// every start read as uncompared for it (talos' set 7).
+			ok = true
+		}
 		if !ok {
 			// Never recorded: its first floor is written when this start
 			// settles. What changed in it is unknown, and what it wakes
@@ -305,10 +318,6 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 			armed = false
 			w.uncompared(kindSource(m.kind))
 			continue
-		}
-		head, err := r.Head(ctx, m.kind)
-		if err != nil {
-			return err
 		}
 		floor := c.Floor
 		if head < floor {
