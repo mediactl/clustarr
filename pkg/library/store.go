@@ -274,6 +274,13 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
 				return fmt.Errorf("library: migrate %s: index %s: %w", sch.GVK.Kind, ix.name, err)
 			}
 		}
+		// And one over the owners each object names, so that the objects
+		// of a deleted owner are looked up (the collector's ownedBySQL).
+		stmt := `CREATE INDEX IF NOT EXISTS ` + pgx.Identifier{sch.OwnersIndexName()}.Sanitize() + ` ON library.` + sch.Table +
+			` USING gin ((` + OwnersExpr + `) jsonb_path_ops)`
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("library: migrate %s: index %s: %w", sch.GVK.Kind, sch.OwnersIndexName(), err)
+		}
 	}
 	for _, g := range []struct {
 		role  string
