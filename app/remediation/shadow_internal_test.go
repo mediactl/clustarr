@@ -811,9 +811,23 @@ func TestALoopWithNoProgressWriterSettles(t *testing.T) {
 // rebuilds those books, and the start-up pass's telling them again is not
 // work a resumable start would miss.
 func TestOnlyAnEffectThatLeavesTheProcessIsAWrite(t *testing.T) {
-	for _, e := range []any{DispatchAnswered{}, LedgerConfirm{}, LedgerRelease{}, Observation{}} {
-		assert.False(t, leavesProcess(e), "%T tells a leader-local book and was counted as a write", e)
+	// Each effect that is no write names the book it tells, and that book
+	// is one a start rebuilds from status. An effect added on a book
+	// nothing rebuilds (the backlog's grants, the grab counts, the record
+	// pacer, the donor budget) names none of these, and is a write.
+	for e, book := range map[any]string{
+		DispatchAnswered{}: bookDispatch, LedgerConfirm{}: bookAdmission, LedgerRelease{}: bookAdmission,
+	} {
+		assert.Equal(t, book, toldBook(e), "%T", e)
+		assert.True(t, rebuiltBooks[book], "%s is told by %T and is not a book a start rebuilds", book, e)
+		assert.False(t, leavesProcess(e), "%T tells a book a start rebuilds and was counted as a write", e)
 	}
+	assert.Equal(t, bookMetrics, toldBook(Observation{}))
+	assert.False(t, leavesProcess(Observation{}))
+	assert.Equal(t, map[string]bool{bookDispatch: true, bookAdmission: true, bookMetrics: true}, rebuiltBooks,
+		"a book was added to those a start rebuilds: say here where its rebuild is, and that it reads only status")
+	assert.Empty(t, toldBook(GrantSearch{}), "the backlog's grants are rebuilt by nothing: telling them is a write")
+	assert.Empty(t, toldBook(CountGrab{}), "the grab counts are rebuilt by nothing: telling them is a write")
 	for _, e := range []any{RecordWrite{}, Publish{}, Withdraw{}, History{}, CreateGraftJob{}, DeleteGraftJob{}, EnsureFinalizer{}, RemoveFinalizer{},
 		DispatchPublish{}, RPC{}, SafeRemove{}, ApplyMediaFileSpec{}, DeleteObject{}, SettleCandidate{}, GrantSearch{}, CountGrab{}, ApplyObject{}} {
 		assert.True(t, leavesProcess(e), "%T changes something outside the process and was not counted as a write", e)
