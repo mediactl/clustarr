@@ -28,7 +28,9 @@ import (
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/card"
+	"github.com/mediactl/clustarr/ui/components/collapsible"
 	"github.com/mediactl/clustarr/ui/components/icon"
+	"github.com/mediactl/clustarr/ui/components/item"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/table"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -43,140 +45,50 @@ const SourcesRefresh = "10s"
 const sourcesReturnPath = "/livetv/sources"
 
 // LiveTVSources is the M3U/EPG Manager (the direct-tuners and ui design
-// §5.5): each provider's playlist, its guide and its blocks.
+// §5.5): each provider's playlist, its guides and, behind a disclosure, its
+// blocks (2026-11-28, the Liquid Glass redesign: grouped lists of rows, the
+// blocks and categories an expert's tables).
 templ LiveTVSources(rows []projection.SourceRow) {
 	@liveTVPage("Sources", "/livetv/sources", sourcesActions()) {
 		@LiveTVSourcesTables(rows)
+		if len(rows) > 0 {
+			@sourcesBlocks(rows)
+		}
 	}
 }
 
 templ sourcesActions() {
-	@button.Button(button.Props{Href: "/settings/new/iptvproviders?return=" + sourcesReturnPath, Size: button.SizeSm, Variant: button.VariantOutline, ID: "add-iptvproviders", Attributes: ModalOpen(nil)}) {
-		@icon.Icon("plus")(icon.Props{Class: "mr-1 size-4"})
-		Add playlist
+	@button.Button(button.Props{Href: "/settings/new/iptvproviders?return=" + sourcesReturnPath, Size: button.SizeIcon, ID: "add-iptvproviders", Attributes: ModalOpen(templ.Attributes{"aria-label": "Add a playlist", "title": "Add Playlist"})}) {
+		@icon.Icon("plus")(icon.Props{Class: "size-5"})
 	}
 }
 
 // LiveTVSourcesTables is the page's live part, which replaces itself every
-// SourcesRefresh (GET /livetv/sources/tables).
+// SourcesRefresh (GET /livetv/sources/tables): the playlists and the guides.
 templ LiveTVSourcesTables(rows []projection.SourceRow) {
-	<div id="livetv-sources" hx-get="/livetv/sources/tables" hx-trigger={ pollTrigger(SourcesRefresh) } hx-swap="morph:outerHTML" class="space-y-8">
+	<div id="livetv-sources" hx-get="/livetv/sources/tables" hx-trigger={ pollTrigger(SourcesRefresh) } hx-swap="morph:outerHTML" class="space-y-7">
 		if len(rows) == 0 {
 			@settingsEmpty("No IPTV providers configured.")
 		} else {
-			@card.Card(card.Props{Class: "gap-0 py-0"}) {
-				@card.Header(card.HeaderProps{Class: "px-4 py-3"}) {
-					@card.Title(card.TitleProps{Class: "text-lg font-semibold"}) {
-						Playlists
+			<section>
+				<h2 data-group-header>Playlists</h2>
+				@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
+					for _, r := range rows {
+						@playlistRow(r)
 					}
 				}
-				@card.Content(card.ContentProps{Class: "overflow-x-auto border-t border-border p-0"}) {
-					@table.Table() {
-						@table.Header() {
-							@table.Row() {
-								@table.Head() {
-									Name 
-								}
-								@table.Head() {
-									Type 
-								}
-								@table.Head(table.HeadProps{Class: "hidden lg:table-cell"}) {
-									Server 
-								}
-								@table.Head() {
-									Status 
-								}
-								@table.Head() {
-									Tuners 
-								}
-								@table.Head() {
-									Expires 
-								}
-								@table.Head(table.HeadProps{Class: "hidden md:table-cell"}) {
-									Entries 
-								}
-								@table.Head(table.HeadProps{Class: "hidden md:table-cell"}) {
-									Candidates 
-								}
-								@table.Head() {
-									Active 
-								}
-								@table.Head(table.HeadProps{Class: "hidden lg:table-cell"}) {
-									Updated 
-								}
-								@table.Head() {
-									Enabled 
-								}
-								@table.Head(table.HeadProps{Class: "w-24"}) {
-									<span class="sr-only">Actions</span>
-								}
-							}
+			</section>
+			<section>
+				<h2 data-group-header>Guides</h2>
+				@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
+					for _, r := range rows {
+						@guideRow(r, len(rows) > 1)
+						if r.Plex != nil {
+							@plexGuideRow(r, len(rows) > 1)
 						}
-						@table.Body() {
-							for _, r := range rows {
-								@playlistRow(r)
-							}
+						if r.GuideSources != nil {
+							@guideSourcesRow(r, len(rows) > 1)
 						}
-					}
-				}
-			}
-			@card.Card(card.Props{Class: "gap-0 py-0"}) {
-				@card.Header(card.HeaderProps{Class: "px-4 py-3"}) {
-					@card.Title(card.TitleProps{Class: "text-lg font-semibold"}) {
-						Guides
-					}
-				}
-				@card.Content(card.ContentProps{Class: "overflow-x-auto border-t border-border p-0"}) {
-					@table.Table() {
-						@table.Header() {
-							@table.Row() {
-								@table.Head() {
-									Name 
-								}
-								@table.Head() {
-									Type 
-								}
-								@table.Head() {
-									Source 
-								}
-								@table.Head() {
-									Status 
-								}
-								@table.Head() {
-									Channels 
-								}
-								@table.Head() {
-									Programmes 
-								}
-								@table.Head(table.HeadProps{Class: "hidden lg:table-cell"}) {
-									Updated 
-								}
-								@table.Head(table.HeadProps{Class: "w-16"}) {
-									<span class="sr-only">Actions</span>
-								}
-							}
-						}
-						@table.Body() {
-							for _, r := range rows {
-								@guideRow(r)
-								if r.Plex != nil {
-									@plexGuideRow(r)
-								}
-								if r.GuideSources != nil {
-									@guideSourcesRow(r)
-								}
-							}
-						}
-					}
-				}
-			}
-			<section class="space-y-3">
-				<h2 class="text-lg font-semibold">Blocks</h2>
-				<p class="text-sm text-muted-foreground">Each block is one HDHomeRun device and one Plex DVR, given to Plex at its URL.</p>
-				for _, r := range rows {
-					@blocksCard(r)
-					if len(r.Categories) > 0 {
-						@categoriesCard(r)
 					}
 				}
 			</section>
@@ -184,55 +96,115 @@ templ LiveTVSourcesTables(rows []projection.SourceRow) {
 	</div>
 }
 
+// sourcesBlocks are the providers' blocks and lineup categories, closed
+// until asked for, outside the live part so a refresh never closes them.
+templ sourcesBlocks(rows []projection.SourceRow) {
+	<section class="mt-7">
+		@collapsible.Collapsible(collapsible.Props{Attributes: templ.Attributes{"data-sources-blocks": true}}) {
+			<button type="button" data-disclosure class="flex items-center gap-1 text-subheadline font-medium text-tint" { collapsible.Trigger(ctx)... }>
+				Blocks and Categories
+				@icon.Icon("chevron-down")(icon.Props{Class: "size-4"})
+			</button>
+			@collapsible.Content(collapsible.ContentProps{Class: "mt-3 space-y-4"}) {
+				<p class="text-footnote text-label-2">Each block is one HDHomeRun device and one Plex DVR, given to Plex at its URL.</p>
+				for _, r := range rows {
+					@blocksCard(r)
+					if len(r.Categories) > 0 {
+						@categoriesCard(r)
+					}
+				}
+			}
+		}
+	</section>
+}
+
+// sourceTitle is a guide row's title: its kind, and its provider's name
+// when the page lists several.
+func sourceTitle(kind string, r projection.SourceRow, many bool) string {
+	if many {
+		return kind + " · " + r.Name
+	}
+	return kind
+}
+
+// midTruncate is a long value cut in its middle, its end kept (a URL's
+// file, a path's leaf), the whole in its title.
+templ midTruncate(s string, tail int, class string) {
+	{{ stem, end := splitTail(s, tail) }}
+	<span data-mid-truncate class={ "flex min-w-0 " + class } title={ s }>
+		<span class="truncate">{ stem }</span>
+		<span class="shrink-0 whitespace-pre">{ end }</span>
+	</span>
+}
+
+// sourceState is a source's state as a word in its tone: nothing said
+// when all is well (ok), else pending, held or an error.
+templ sourceState(tone, word string) {
+	<span data-source-state={ tone }>{ word }</span>
+}
+
 templ playlistRow(r projection.SourceRow) {
-	@table.Row(table.RowProps{Attributes: templ.Attributes{"data-provider": r.Namespace + "/" + r.Name}}) {
-		@table.Cell(table.CellProps{Class: "font-medium"}) {
-			{ r.Name }
-			<div class="text-xs text-muted-foreground">{ r.Namespace }</div>
+	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-provider": r.Namespace + "/" + r.Name}}) {
+		// The row opens the playlist's sheet; its switch and refresh stay
+		// above the link.
+		<a
+			data-row-link
+			id={ "open-iptvproviders-" + r.Namespace + "-" + r.Name }
+			href={ templ.SafeURL("/settings/edit/iptvproviders/" + r.Namespace + "/" + r.Name + "?return=" + sourcesReturnPath) }
+			data-modal-open
+			aria-label={ "Edit " + r.Name }
+		></a>
+		@item.Media() {
+			<span data-icon-tile="blue">
+				@icon.Icon("list-video")()
+			</span>
 		}
-		@table.Cell() {
-			{ r.Type }
-		}
-		@table.Cell(table.CellProps{Class: "hidden max-w-56 truncate lg:table-cell"}) {
-			{ r.Server }
-		}
-		@table.Cell() {
-			@readinessBadge(r.Ready, r.Reason)
-			if r.Message != "" {
-				<div class="mt-1 max-w-72 truncate text-xs text-muted-foreground" title={ r.Message }>{ r.Message }</div>
+		@item.Content() {
+			@item.Title() {
+				{ r.Name }
 			}
-		}
-		@table.Cell(table.CellProps{Class: "tabular-nums"}) {
-			{ fmt.Sprintf("%d / %d", r.TunersInUse, r.TunersTotal) }
-		}
-		@table.Cell() {
-			if r.ExpiresSoon {
-				<span data-expires-soon class="font-semibold text-primary">
-					@liveTVTime(r.Expires)
+			@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
+				<span data-source-line>
+					{ r.Type }
+					if r.Server != "" {
+						{ " · " + r.Server }
+					}
+					{ fmt.Sprintf(" · %d / %d tuners", r.TunersInUse, r.TunersTotal) }
 				</span>
-			} else {
-				@liveTVTime(r.Expires)
+				<span data-source-line>
+					if r.Ready {
+						@sourceState("ok", "Ready")
+					} else if r.Reason == "" {
+						@sourceState("pending", "Pending")
+					} else {
+						@sourceState("error", humanize(r.Reason))
+					}
+					if r.Message != "" {
+						{ " · " + r.Message }
+					}
+				</span>
+				<span data-source-line>
+					{ thousands(int(r.Active)) } of { thousands(int(r.Candidates)) } channels active · { thousands(int(r.Entries)) } entries
+				</span>
+				<span data-source-line>
+					if r.ExpiresSoon {
+						<span data-expires-soon data-source-state="held">
+							{ "Expires " }
+							@liveTVTime(r.Expires)
+						</span>
+					} else {
+						{ "Expires " }
+						@liveTVTime(r.Expires)
+					}
+					if r.AccountStatus != "" {
+						{ " · " + r.AccountStatus }
+					}
+				</span>
 			}
-			if r.AccountStatus != "" {
-				<div class="text-xs text-muted-foreground">{ r.AccountStatus }</div>
-			}
 		}
-		@table.Cell(table.CellProps{Class: "hidden tabular-nums md:table-cell"}) {
-			{ fmt.Sprint(r.Entries) }
-		}
-		@table.Cell(table.CellProps{Class: "hidden tabular-nums md:table-cell"}) {
-			{ fmt.Sprint(r.Candidates) }
-		}
-		@table.Cell(table.CellProps{Class: "tabular-nums"}) {
-			{ fmt.Sprint(r.Active) }
-		}
-		@table.Cell(table.CellProps{Class: "hidden lg:table-cell"}) {
-			@liveTVTime(r.Updated)
-		}
-		@table.Cell() {
+		@item.Actions() {
 			@switchcomp.Switch(switchcomp.Props{
 				Checked: &r.Enabled,
-				Size:    switchcomp.SizeSm,
 				Attributes: templ.Attributes{
 					"aria-label": "Enabled",
 					"hx-post":    "/livetv/providers/" + r.Namespace + "/" + r.Name + "/enabled",
@@ -242,18 +214,12 @@ templ playlistRow(r projection.SourceRow) {
 					"hx-swap":    "innerHTML",
 				},
 			})
-		}
-		@table.Cell() {
-			<div class="flex items-center justify-end gap-1">
+			// A phone keeps the refresh to the guide rows, which post the
+			// same: the row's text needs the width.
+			<span class="contents max-sm:hidden">
 				@refreshButton(r)
-				@button.Button(button.Props{
-					Href: "/settings/edit/iptvproviders/" + r.Namespace + "/" + r.Name + "?return=" + sourcesReturnPath, Variant: button.VariantGhost, Size: button.SizeIconSm,
-					ID:         "open-iptvproviders-" + r.Namespace + "-" + r.Name,
-					Attributes: ModalOpen(templ.Attributes{"aria-label": "Edit", "title": "Edit"}),
-				}) {
-					@icon.Icon("pencil")()
-				}
-			</div>
+			</span>
+			@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
 		}
 	}
 }
@@ -266,6 +232,7 @@ templ refreshButton(r projection.SourceRow) {
 			"aria-label": "Refresh now", "title": "Refresh now",
 			"hx-post":   "/livetv/providers/" + r.Namespace + "/" + r.Name + "/refresh",
 			"hx-target": "#action-status", "hx-swap": "innerHTML",
+			"data-row-actions": true,
 		},
 	}) {
 		@icon.Icon("refresh-cw")()
@@ -274,56 +241,45 @@ templ refreshButton(r projection.SourceRow) {
 
 // plexGuideRow is a provider's Plex lineup: the guide Plex shows for its
 // paired channels (the Plex native guide design §5.7).
-templ plexGuideRow(r projection.SourceRow) {
-	@table.Row(table.RowProps{Attributes: templ.Attributes{"data-plex-guide": r.Namespace + "/" + r.Name}}) {
-		@table.Cell(table.CellProps{Class: "font-medium"}) {
-			{ r.Name }
+templ plexGuideRow(r projection.SourceRow, many bool) {
+	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-plex-guide": r.Namespace + "/" + r.Name}}) {
+		@item.Media() {
+			<span data-icon-tile="orange">
+				@icon.Icon("tv")()
+			</span>
 		}
-		@table.Cell() {
-			Plex 
-		}
-		@table.Cell(table.CellProps{Class: "max-w-96"}) {
-			<div class="truncate text-sm" title={ r.PlexLineup }>{ cmp.Or(r.Plex.Title, r.PlexLineup) }</div>
-			<div class="text-xs text-muted-foreground">
-				if r.PlexOn {
-					paired channels are on Plex's guide; the rest are off Plex
-				} else {
-					dry run: channels stay on the XMLTV guide until plexGuide.enabled
-				}
-			</div>
-		}
-		@table.Cell() {
-			if r.PlexReason == "LineupFailed" || (r.Plex.Error != "" && r.Plex.FetchedAt == nil) {
-				@badge.Badge(badge.Props{Variant: badge.VariantDestructive}) {
-					Error 
-				}
-				<div class="mt-1 max-w-72 truncate text-xs text-muted-foreground" title={ cmp.Or(r.Plex.Error, r.PlexMessage) }>{ cmp.Or(r.Plex.Error, r.PlexMessage) }</div>
-			} else if r.Plex.FetchedAt == nil {
-				@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
-					Not fetched yet 
-				}
-			} else {
-				@badge.Badge() {
-					Fetched 
-				}
+		@item.Content() {
+			@item.Title() {
+				{ sourceTitle("Plex Lineup", r, many) }
+			}
+			@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
+				<span data-source-line class="truncate" title={ r.PlexLineup }>{ cmp.Or(r.Plex.Title, r.PlexLineup) }</span>
+				<span data-source-line>
+					if r.PlexOn {
+						Paired channels are on Plex's guide; the rest are off Plex
+					} else {
+						Dry run: channels stay on the XMLTV guide until plexGuide.enabled
+					}
+				</span>
+				<span data-source-line>
+					if r.PlexReason == "LineupFailed" || (r.Plex.Error != "" && r.Plex.FetchedAt == nil) {
+						@sourceState("error", "Error")
+						{ " · " + cmp.Or(r.Plex.Error, r.PlexMessage) }
+					} else if r.Plex.FetchedAt == nil {
+						@sourceState("pending", "Not fetched yet")
+					} else {
+						{ "Updated " }
+						@liveTVTime(plexFetched(r.Plex))
+					}
+				</span>
+				<span data-source-line>
+					{ thousands(int(r.Plex.Paired)) } paired · { thousands(int(r.Plex.Stations)) } stations
+					{ fmt.Sprintf(" · %d ambiguous, %d taken, %d not in the lineup, %d off", r.Plex.Ambiguous, r.Plex.Taken, r.Plex.NotInLineup, r.Plex.Off) }
+				</span>
 			}
 		}
-		@table.Cell(table.CellProps{Class: "tabular-nums"}) {
-			<div>{ fmt.Sprint(r.Plex.Paired) } paired</div>
-			<div class="text-xs text-muted-foreground">
-				{ fmt.Sprintf("%d ambiguous, %d taken, %d not in the lineup, %d off", r.Plex.Ambiguous, r.Plex.Taken, r.Plex.NotInLineup, r.Plex.Off) }
-			</div>
-		}
-		@table.Cell(table.CellProps{Class: "tabular-nums"}) {
-			{ fmt.Sprint(r.Plex.Stations) } stations 
-		}
-		@table.Cell(table.CellProps{Class: "hidden lg:table-cell"}) {
-			@liveTVTime(plexFetched(r.Plex))
-		}
-		@table.Cell() {
-			<div class="flex justify-end">
-				@refreshButton(r)
-			</div>
+		@item.Actions() {
+			@refreshButton(r)
 		}
 	}
 }
@@ -332,58 +288,45 @@ templ plexGuideRow(r projection.SourceRow) {
 // the custom-guides design §5.7): the lineups its stations pair over, the
 // stations paired, the grids fetched, the last fetch, a rate limit's hold
 // and the last error.
-templ guideSourcesRow(r projection.SourceRow) {
+templ guideSourcesRow(r projection.SourceRow, many bool) {
 	{{ g := r.GuideSources }}
-	@table.Row(table.RowProps{Attributes: templ.Attributes{"data-guide-sources": r.Namespace + "/" + r.Name}}) {
-		@table.Cell(table.CellProps{Class: "font-medium"}) {
-			{ r.Name }
+	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-guide-sources": r.Namespace + "/" + r.Name}}) {
+		@item.Media() {
+			<span data-icon-tile="purple">
+				@icon.Icon("grid-3x3")()
+			</span>
 		}
-		@table.Cell() {
-			Plex grids 
-		}
-		@table.Cell() {
-			<div class="text-sm tabular-nums">{ fmt.Sprintf("%d lineups", g.Lineups) }</div>
-			<div class="text-xs text-muted-foreground">the stations' 14 days from Plex's guide</div>
-		}
-		@table.Cell() {
-			if r.GuideSourcesHeld {
-				@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
-					Held 
-				}
-				<div class="mt-1 text-xs text-muted-foreground">
-					held until
-					@liveTVTime(metaTime(g.HoldUntil))
-				</div>
-			} else if g.Error != "" {
-				@badge.Badge(badge.Props{Variant: badge.VariantDestructive}) {
-					Error 
-				}
-			} else if g.FetchedAt == nil {
-				@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
-					Not fetched yet 
-				}
-			} else {
-				@badge.Badge() {
-					Fetched 
-				}
+		@item.Content() {
+			@item.Title() {
+				{ sourceTitle("Plex Grids", r, many) }
 			}
-			if g.Error != "" {
-				<div class="mt-1 max-w-72 truncate text-xs text-muted-foreground" title={ g.Error }>{ g.Error }</div>
+			@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
+				<span data-source-line>{ fmt.Sprintf("%d lineups", g.Lineups) } · the stations' 14 days from Plex's guide</span>
+				<span data-source-line>
+					if r.GuideSourcesHeld {
+						@sourceState("held", "Held")
+						{ " until " }
+						@liveTVTime(metaTime(g.HoldUntil))
+						{ " · " }
+					} else if g.Error != "" {
+						@sourceState("error", "Error")
+						{ " · " }
+					} else if g.FetchedAt == nil {
+						@sourceState("pending", "Not fetched yet")
+					}
+					if g.FetchedAt != nil {
+						{ "Updated " }
+						@liveTVTime(metaTime(g.FetchedAt))
+					}
+				</span>
+				if g.Error != "" {
+					<span data-source-line data-source-state="error" class="truncate" title={ g.Error }>{ g.Error }</span>
+				}
+				<span data-source-line>{ fmt.Sprintf("%d stations · %d grids", g.Stations, g.Grids) }</span>
 			}
 		}
-		@table.Cell(table.CellProps{Class: "tabular-nums"}) {
-			{ fmt.Sprintf("%d stations", g.Stations) }
-		}
-		@table.Cell(table.CellProps{Class: "tabular-nums"}) {
-			{ fmt.Sprintf("%d grids", g.Grids) }
-		}
-		@table.Cell(table.CellProps{Class: "hidden lg:table-cell"}) {
-			@liveTVTime(metaTime(g.FetchedAt))
-		}
-		@table.Cell() {
-			<div class="flex justify-end">
-				@refreshButton(r)
-			</div>
+		@item.Actions() {
+			@refreshButton(r)
 		}
 	}
 }
@@ -405,59 +348,46 @@ func plexFetched(g *clustarrv1.PlexGuideStatus) *time.Time {
 	return &t
 }
 
-templ guideRow(r projection.SourceRow) {
-	@table.Row(table.RowProps{Attributes: templ.Attributes{"data-guide": r.Namespace + "/" + r.Name}}) {
-		@table.Cell(table.CellProps{Class: "font-medium"}) {
-			{ r.Name }
+templ guideRow(r projection.SourceRow, many bool) {
+	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-guide": r.Namespace + "/" + r.Name}}) {
+		@item.Media() {
+			<span data-icon-tile="green">
+				@icon.Icon("calendar-days")()
+			</span>
 		}
-		@table.Cell() {
-			XMLTV 
-		}
-		if r.GuideSource == "" {
-			@table.Cell(table.CellProps{Class: "text-muted-foreground"}) {
-				No guide: every channel has hourly dummy blocks 
+		@item.Content() {
+			@item.Title() {
+				{ sourceTitle("XMLTV", r, many) }
 			}
-			@table.Cell()
-			@table.Cell()
-			@table.Cell()
-			@table.Cell(table.CellProps{Class: "hidden lg:table-cell"})
-			@table.Cell()
-		} else {
-			@table.Cell(table.CellProps{Class: "max-w-96"}) {
-				<div class="truncate font-mono text-xs" title={ r.GuideSource }>{ r.GuideSource }</div>
-				if r.GuideFallback {
-					<div class="text-xs text-muted-foreground">the panel's guide fills the channels it lacks</div>
-				}
-			}
-			@table.Cell() {
-				if r.GuideError != "" {
-					@badge.Badge(badge.Props{Variant: badge.VariantDestructive}) {
-						Error 
-					}
-					<div class="mt-1 max-w-72 truncate text-xs text-muted-foreground" title={ r.GuideError }>{ r.GuideError }</div>
-				} else if r.GuideUpdated == nil {
-					@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
-						Not fetched yet 
-					}
+			@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
+				if r.GuideSource == "" {
+					<span data-source-line>No guide: every channel has hourly dummy blocks</span>
 				} else {
-					@badge.Badge() {
-						Fetched 
+					<span data-source-line data-source-url>
+						@midTruncate(r.GuideSource, 16, "font-mono text-caption-1")
+						@copyButton(r.GuideSource, "Copy the guide's URL")
+					</span>
+					if r.GuideFallback {
+						<span data-source-line>The panel's guide fills the channels it lacks</span>
 					}
+					<span data-source-line>
+						if r.GuideError != "" {
+							@sourceState("error", "Error")
+							{ " · " + r.GuideError }
+						} else if r.GuideUpdated == nil {
+							@sourceState("pending", "Not fetched yet")
+						} else {
+							{ "Updated " }
+							@liveTVTime(r.GuideUpdated)
+						}
+					</span>
+					<span data-source-line>{ thousands(int(r.GuideChannels)) } channels · { thousands(int(r.GuideProgrammes)) } programmes</span>
 				}
 			}
-			@table.Cell(table.CellProps{Class: "tabular-nums"}) {
-				{ fmt.Sprint(r.GuideChannels) }
-			}
-			@table.Cell(table.CellProps{Class: "tabular-nums"}) {
-				{ fmt.Sprint(r.GuideProgrammes) }
-			}
-			@table.Cell(table.CellProps{Class: "hidden lg:table-cell"}) {
-				@liveTVTime(r.GuideUpdated)
-			}
-			@table.Cell() {
-				<div class="flex justify-end">
-					@refreshButton(r)
-				</div>
+		}
+		if r.GuideSource != "" {
+			@item.Actions() {
+				@refreshButton(r)
 			}
 		}
 	}
@@ -523,7 +453,7 @@ templ blocksCard(r projection.SourceRow) {
 								}
 								@table.Cell() {
 									<div class="flex items-center gap-1">
-										<span class="max-w-80 truncate font-mono text-xs" title={ b.URI }>{ b.URI }</span>
+										@midTruncate(b.URI, 14, "max-w-80 font-mono text-xs")
 										@copyButton(b.URI, "Copy the device URL")
 									</div>
 								}
@@ -611,23 +541,6 @@ templ categoriesCard(r projection.SourceRow) {
 					}
 				}
 			}
-		}
-	}
-}
-
-// readinessBadge is a Ready condition: Ready, or its reason.
-templ readinessBadge(ready bool, reason string) {
-	if ready {
-		@badge.Badge() {
-			Ready 
-		}
-	} else if reason == "" {
-		@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
-			Pending 
-		}
-	} else {
-		@badge.Badge(badge.Props{Variant: badge.VariantDestructive}) {
-			{ reason }
 		}
 	}
 }

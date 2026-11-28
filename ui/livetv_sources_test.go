@@ -105,12 +105,12 @@ func TestSourcesPageListsEachProviderItsGuideAndItsBlocks(t *testing.T) {
 	body := rec.Body.String()
 	row := tagWith(t, body, `data-provider="media/argon-tv"`)
 	require.NotEmpty(t, row)
-	for _, want := range []string{"argon-tv", "Xtream", "serving 257 channels", "28527", "3120", "257", "1 / 4"} {
+	for _, want := range []string{"argon-tv", "Xtream", "serving 257 channels", "28,527", "3,120", "257", "1 / 4"} {
 		assert.Contains(t, body, want)
 	}
 	requireTag(t, body, `data-expires-soon`)
 	assert.Contains(t, body, "https://epg.example/{username}/guide.xml?key={password}", "the guide's source as written")
-	assert.Contains(t, body, "the panel's guide fills the channels it lacks")
+	assert.Contains(t, body, "The panel's guide fills the channels it lacks")
 	for _, uri := range []string{"http://" + tvAddr + "/hdhr/AAAA0001", "http://" + tvAddr + "/hdhr/AAAA0002"} {
 		requireTag(t, body, `data-copy="`+uri+`"`)
 	}
@@ -141,7 +141,7 @@ func TestAPlexGuideProviderShowsItsLineup(t *testing.T) {
 	require.NotEmpty(t, row)
 	assert.Contains(t, body, "DIRECTV Mobile (1009 channels)")
 	assert.Contains(t, body, "167 paired")
-	assert.Contains(t, body, "dry run", "enabled is false: the channels stay on the XMLTV guide")
+	assert.Contains(t, body, "Dry run", "enabled is false: the channels stay on the XMLTV guide")
 }
 
 // TestTheSourcesPageShowsTheGuideSourcesAndCategories is the custom-guides
@@ -165,8 +165,8 @@ func TestTheSourcesPageShowsTheGuideSourcesAndCategories(t *testing.T) {
 	srv, _ := tvServer(t, p)
 	body := get(t, srv, "/livetv/sources").Body.String()
 
-	row := upTo(t, from(t, body, `data-guide-sources="media/argon-tv"`), "</tr>")
-	for _, want := range []string{"2 lineups", "212 stations", "198 grids", "429 Too Many Requests", "held until", hold.UTC().Format(time.RFC3339)} {
+	row := upTo(t, from(t, body, `data-guide-sources="media/argon-tv"`), "</section>")
+	for _, want := range []string{"2 lineups", "212 stations", "198 grids", "429 Too Many Requests", "Held", " until ", hold.UTC().Format(time.RFC3339)} {
 		assert.Contains(t, row, want)
 	}
 	assert.Contains(t, row, fetched.UTC().Format(time.RFC3339), "the last fetch")
