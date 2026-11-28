@@ -257,7 +257,7 @@ func TestBookRowsAreTheSeasonTables(t *testing.T) {
 	require.Contains(t, body, `<time datetime="1974-05-01" title="1974-05-01">May 1 1974</time>`)
 	require.Contains(t, body, `hx-post="/library/default/book/left-hand/search" hx-target="#action-status"`)
 	require.Contains(t, body, `hx-post="/library/default/book/left-hand/search/interactive" hx-target="#book-modal"`)
-	requireTag(t, body, `href="/library/default/book/left-hand"`, `data-book-title`, `preload="mouseover"`)
+	requireTag(t, body[strings.Index(body, `data-book="left-hand"`):], `href="/library/default/book/left-hand"`, `data-book-title`, `preload="mouseover"`)
 	require.NotContains(t, body, `hx-get="/library/default/book/left-hand/details"`, "the title opens the book's page, not the modal (2026-11-10)")
 	require.Contains(t, body, `hx-post="/library/default/book/left-hand/monitor" hx-target="closest tr"`)
 	require.Contains(t, body, `name="return" value="/library/default/author/le-guin"`, "a plain post returns to the author's page")

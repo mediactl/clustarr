@@ -22,7 +22,8 @@ import (
 	"strings"
 
 	"github.com/mediactl/clustarr/ui/components/badge"
-	"github.com/mediactl/clustarr/ui/components/card"
+	"github.com/mediactl/clustarr/ui/components/collapsible"
+	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -64,18 +65,50 @@ templ AuthorXPage(v AuthorXView) {
 	@Shell(Chrome{Title: v.Item.Title, Crumbs: itemCrumbs(v.Item), Tab: v.Item.Tab, Prev: v.Detail.Prev, Next: v.Detail.Next}) {
 		@selectionBar(SelectionBar{Action: libraryActionURL(v.Item, "rows/bulk"), Verbs: RowVerbs()})
 		@authorXHero(v)
-		@card.Card(card.Props{Class: "mt-6 gap-0 py-0", Attributes: templ.Attributes{"data-author-books": fmt.Sprint(len(v.Books))}}) {
-			@card.Header(card.HeaderProps{Class: "px-4 py-3"}) {
-				@card.Title() {
-					Books
+		<section data-section="books" data-author-books={ fmt.Sprint(len(v.Books)) } class="space-y-3">
+			<h2 data-section-header>Books <span class="font-normal text-label-2 tabular-nums">{ fmt.Sprint(len(v.Books)) }</span></h2>
+			// The Books app's shelf (2026-11-28): a grid of covers, a missing
+			// book dimmed with its glyph, its title and year under each; the
+			// list (Select mode, the searches) behind a closed disclosure.
+			<div data-book-grid class="grid grid-cols-3 gap-x-4 gap-y-5 @2xl/page:grid-cols-5 @5xl/page:grid-cols-7">
+				for _, b := range v.Books {
+					@bookTile(b)
+				}
+			</div>
+			@collapsible.Collapsible() {
+				<button type="button" data-disclosure class="flex items-center gap-1 text-subheadline font-medium text-tint" { collapsible.Trigger(ctx)... }>
+					Manage Books
+					@icon.Icon("chevron-right")(icon.Props{Class: "size-4 transition-transform"})
+				</button>
+				@collapsible.Content(collapsible.ContentProps{Class: "children mt-2 overflow-hidden panel"}) {
+					@BookRows(v.Books)
 				}
 			}
-			@card.Content(card.ContentProps{Class: "children border-t border-border p-0"}) {
-				@BookRows(v.Books)
-			}
-		}
+		</section>
 		@bookRegions()
 	}
+}
+
+// bookTile is one book of an author's cover grid.
+templ bookTile(b BookRow) {
+	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } class={ "group/tile min-w-0", templ.KV("opacity-60", !b.HasFile) }>
+		<div class="relative aspect-[2/3] overflow-hidden rounded-[8px] bg-fill-4 shadow-[var(--shadow-1)]">
+			if b.Cover != "" {
+				<img src={ templ.URL(b.Cover) } alt="" loading="lazy" class="size-full object-cover transition-transform group-hover/tile:scale-[1.03]"/>
+			} else {
+				<div class="flex size-full items-center justify-center p-2 text-center text-footnote text-label-2">{ b.DisplayTitle() }</div>
+			}
+			if !b.HasFile {
+				<span data-glass="clear" class="absolute right-1.5 bottom-1.5 flex size-[22px] items-center justify-center rounded-full text-white" title="Missing">
+					@icon.Icon("circle-arrow-down")(icon.Props{Class: "size-3.5"})
+				</span>
+			}
+		</div>
+		<div class="mt-1.5 truncate text-[13px] leading-4 font-medium text-label-1">{ b.DisplayTitle() }</div>
+		if len(b.ReleaseDate) >= 4 {
+			<div class="truncate text-[13px] leading-4 text-label-2">{ b.ReleaseDate[:4] }</div>
+		}
+	</a>
 }
 
 // authorXHero is the movie page's header for an author: the photo, the
