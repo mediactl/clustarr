@@ -76,7 +76,7 @@ func (sh *shadowStart) name(keys ...Key) {
 // resume answers a records waker's first open of bucket: the revision to
 // open at and the queue that takes the keys of what was written while no
 // manager ran, or 0 for the bucket's end.
-func (w *wakeTable) resume(bucket, created string, first, last uint64) uint64 {
+func (w *wakeTable) resume(waker, bucket, created string, first, last uint64) uint64 {
 	sh := w.shadowOf()
 	if sh == nil {
 		return 0
@@ -86,6 +86,20 @@ func (w *wakeTable) resume(bucket, created string, first, last uint64) uint64 {
 	cursors, err := sh.cursors(ctx)
 	c, ok := cursors[bucketSource(bucket)]
 	if err != nil || !ok || c.Created != created {
+		// No cursor of this incarnation. A floor is otherwise first told
+		// when a waker deals with an entry, so a bucket nothing wrote to
+		// while a manager ran never had one (talos' image sets and NFO
+		// buckets at set 7's start). The waker opens at the bucket's end;
+		// once a start that passed every key has settled, what the bucket
+		// held when it opened is dealt with, and that is its first cursor.
+		w.mu.Lock()
+		w.opened = append(w.opened, bucketOpening{bucket: bucket, created: created, waker: waker, last: int64(last)}) //nolint:gosec // a stream sequence
+		w.mu.Unlock()
+		if last == 0 && err == nil {
+			// Nothing was ever written to it: nothing to answer for.
+			metrics.StartShadowBucketBehind.WithLabelValues(bucket).Set(0)
+			return 0
+		}
 		w.uncompared("bucket/" + bucket)
 		metrics.StartShadowBucketBehind.WithLabelValues(bucket).Set(-1)
 		return 0
@@ -105,6 +119,13 @@ func (w *wakeTable) resume(bucket, created string, first, last uint64) uint64 {
 	}
 	metrics.StartShadowBucketBehind.WithLabelValues(bucket).Set(float64(last - floor))
 	return floor + 1
+}
+
+// bucketOpening is a waker's first watch of a bucket that had no cursor:
+// opened at the bucket's end, last.
+type bucketOpening struct {
+	bucket, created, waker string
+	last                   int64
 }
 
 // uncompared notes a source this start cannot answer for: it is named

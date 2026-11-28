@@ -123,6 +123,10 @@ type wakeTable struct {
 	// gone is the objects the reckoning found recorded and no longer
 	// there, forgotten once the start has settled.
 	gone []resourceName
+	// opened is the buckets whose wakers opened at the bucket's end with
+	// no cursor to resume from: a settled start that passed every key
+	// writes their first (settledFloors).
+	opened []bucketOpening
 	// reckoned carries the keys the reckoning holds floors for to the
 	// source that queues them (reckonSource).
 	reckoned chan []Key
@@ -444,7 +448,7 @@ func (q taggedPriorityQueue) At(bucket, created string, revision uint64) workque
 // Resume says where a records waker's first watch of a bucket opens
 // (recordsource.Resumer): buckets.go.
 func (q taggedPriorityQueue) Resume(bucket, created string, first, last uint64) uint64 {
-	return q.w.resume(bucket, created, first, last)
+	return q.w.resume(q.trigger, bucket, created, first, last)
 }
 
 // CaughtUp records how much a waker's catch-up delivered and how long it
