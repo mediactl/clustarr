@@ -1197,6 +1197,29 @@ func TestNoChannelReadsMissingBeforeTheFirstFetch(t *testing.T) {
 	assert.Zero(t, s.Lineup.Missing)
 }
 
+// TestAnAccountReportIsNotASnapshotNotice: the hourly account fetch moves
+// the report's fetch time and nothing a channel or a lineup reads, so it
+// wakes the provider's controller alone. As a snapshot notice it had every
+// channel reconciled each hour (talos, 2026-11-28).
+func TestAnAccountReportIsNotASnapshotNotice(t *testing.T) {
+	p := newProvider(t)
+	cfg := config(p.srv.URL)
+	cfg.Every = 24 * time.Hour // the playlist and the guide are not due with it
+	h := start(t, newStore(t), cfg)
+	h.fetched(t)
+	time.Sleep(100 * time.Millisecond)
+	snapshots, tuners, asked := h.notifed.Load(), h.tuners.Load(), p.count("/player_api.php")
+	before, _ := h.tn.Snapshot(key)
+
+	h.clock.Add(int64(61 * time.Minute))
+	require.Eventually(t, func() bool { return p.count("/player_api.php") > asked }, 5*time.Second, 10*time.Millisecond, "the account is asked for again after its hour")
+	require.Eventually(t, func() bool { return h.tuners.Load() > tuners }, 5*time.Second, 10*time.Millisecond, "the provider is told")
+	after, _ := h.tn.Snapshot(key)
+	assert.True(t, after.Account.FetchedAt.After(before.Account.FetchedAt), "the snapshot carries the new report")
+	time.Sleep(100 * time.Millisecond)
+	assert.Equal(t, snapshots, h.notifed.Load(), "no snapshot notice for an account report")
+}
+
 func TestATunerCountChangeIsItsOwnNotice(t *testing.T) {
 	// A tune changes no channel's status: it must not wake every channel.
 	p := newProvider(t)

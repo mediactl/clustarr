@@ -272,10 +272,13 @@ func (t *Tuner) fetchAccount(ctx context.Context, p *provider, cfg Config) {
 		p.relay.SetTuners(effectiveTuners(p.cfg, p.account))
 	}
 	// The account changes no lineup and no guide, so the snapshot takes it
-	// in place and the controller is told when it moved; a render (the
-	// whole guide built again) followed every hourly fetch until 2026-11-03.
-	// Before the first render there is no snapshot to amend, so one is asked
-	// for as before.
+	// in place and the provider's controller is told when it moved; a render
+	// (the whole guide built again) followed every hourly fetch until
+	// 2026-11-03. It is the tuners' notice, not the snapshot's: the report's
+	// fetch time moves with every fetch, no channel and no lineup reads the
+	// account, and the snapshot's notice had every channel of the provider
+	// reconciled each hour (749 on talos, 2026-11-28). Before the first
+	// render there is no snapshot to amend, so one is asked for as before.
 	if p.notified == nil {
 		p.mu.Unlock()
 		t.scheduleRender(p, renderAccount)
@@ -289,7 +292,7 @@ func (t *Tuner) fetchAccount(ctx context.Context, p *provider, cfg Config) {
 	}
 	p.mu.Unlock()
 	if changed {
-		t.o.Notify(p.key)
+		t.o.NotifyTuners(p.key)
 	}
 }
 
