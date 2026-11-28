@@ -3010,6 +3010,18 @@ html[data-library-details="shown"] [data-card-details] {
 #library-page > [data-toolbar] > * {
   pointer-events: auto;
 }
+/* The section strip (a phone's and a tablet's Channels · Guide · Sources,
+   Movies · TV · …) is centred, as a segmented control under a navigation
+   bar is and on the axis of the tablet's centred tab bar (the user,
+   2026-11-28); the large title under it stays leading. A strip too wide
+   for the row still scrolls from its start: the list is the scroller. */
+[data-section-strip] {
+  justify-content: center;
+}
+[data-section-strip] > [data-slot="tabs-list"] {
+  min-width: 0;
+  max-width: 100%;
+}
 @media (width < 64rem) {
   #page-body:has([data-section-strip]) #library-page > [data-toolbar] {
     margin-top: calc(-1 * (var(--topbar-h) + 3rem + 0.5rem));
