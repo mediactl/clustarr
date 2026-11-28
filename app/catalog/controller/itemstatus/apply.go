@@ -96,7 +96,7 @@ func Apply[A k8s.CASApplyConfiguration[A]](ctx context.Context, c client.Client,
 	} else {
 		countApply(item, k8s.ManagerCatalog, applyWritten)
 		p.MarkWrote()
-		p.MarkMoved(movedFields(item, applied))
+		p.MarkMoved(MovedFields(item, applied))
 	}
 	if remembered && rv != "" {
 		p.Applies.Applied(item.GetUID(), rv, digest)
@@ -301,11 +301,12 @@ func itemKind(item client.Object) string {
 	return name
 }
 
-// movedFields names the top-level status fields that differ between the
-// item a pass read and the object its apply left, a condition by its type
-// ("conditions[Available]"): names, never values. It is computed only for
-// an apply that moved the item's version.
-func movedFields(before client.Object, after any) []string {
+// MovedFields names the top-level status fields that differ between two
+// renderings of an object -- the item a pass read and the object its apply
+// left, or anything else that marshals with a "status" -- a condition by
+// its type ("conditions[Available]"): names, never values. It is computed
+// only for an apply that moved the object's version.
+func MovedFields(before, after any) []string {
 	status := func(o any) map[string]json.RawMessage {
 		b, err := json.Marshal(o)
 		if err != nil {
