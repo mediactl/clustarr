@@ -335,6 +335,151 @@ How we adapt it, with a ruling on each question:
 
 **Compact and the narrow shell are unchanged:** the tab bar or top tab bar, a search circle opening the search sheet, and section strips per the rule above. In the search sheet, the same `Library | Add New` scope sits under the field, as a full-width strip.
 
+### 4.5 The bottom search-and-filter bar, grouped icon controls, and "select, then one Edit"
+
+These are three patterns from iOS 26 Mail and Music that are **shared components** in this app. Channels adopts all three first (design spec §6.19). §4.5.6 says where they go next.
+
+#### 4.5.1 Grouped icon controls (the page's trailing actions)
+
+Music puts its page actions in **one glass capsule of icon-only buttons**. Mail puts a separate "…" circle beside a capsule.
+
+- **MUST:** a page's secondary actions are icon-only buttons joined in **one** `[data-toolbar-group]` capsule.
+  - It is LG regular **control** glass, at row height (`--toolbar-ctl-h`: 36 / 34; 44 on the compact navigation row), with segments of 2px padding and no separators.
+  - Each button has an `aria-label`, plus a tooltip on the pointer tier.
+  - Order, from leading to trailing: create (`plus`), auxiliary views (`link`, `info`), then **Select** (`list-checks`) last, as Music puts its checklist last.
+- **MUST:** "…" (`ellipsis`) is a separate circle after the group, and only when a page has more than three secondary actions.
+- **MUST:** labelled capsules ("Select", "Links") are not used for these actions any more. A label appears only on the one prominent action and on the select-mode controls (§4.5.3).
+- **Glyphs:**
+
+  | Action | Glyph | Label for `aria-label` and tooltip |
+  | --- | --- | --- |
+  | Select | `list-checks` | "Select" |
+  | Done (select mode) | `check` | "Done" |
+  | Links | `link` | "Links" |
+  | Add or create | `plus` | "Add Channels" / "Add Movie" / … |
+  | Filter | `list-filter` (filled state: `list-filter` on the lens with the tint glyph) | "Filter" |
+  | Edit | `square-pen` | "Edit" |
+  | More | `ellipsis` | "More" |
+
+#### 4.5.2 The bottom bar (compact and narrow-shell widths)
+
+Mail's bottom bar is three separate glass pieces at one height:
+
+```
+[ filter ◯ ]  [ 🔍 Search Channels                 ⓧ ]  [ edit ◯ / Edit 12 Channels ]
+```
+
+| Token **(new)** | Value | Notes |
+| --- | --- | --- |
+| `--bottom-bar-h` | 48px | All three pieces. At least 44 *(HIG)*; Mail's bar measures about 48pt. |
+| `--bottom-bar-gap` | 8px | Between pieces |
+| `--bottom-bar-inset` | `var(--page-gutter)` | Left and right |
+| piece glyph | 20 (circles), 18 (search) | Touch regular family |
+| search placeholder | "Search Channels" (the page's noun) | Control 400, `--vibrant-label-3` |
+
+| Hook **(new)** | Element | Material |
+| --- | --- | --- |
+| `[data-bottom-bar]` | The fixed container (no fill of its own) | none |
+| `[data-bottom-filter]` | Filter circle | LG regular control; with filters on, the lens fill and a tint glyph |
+| `[data-filter-count]` | Badge on the filter circle: 18px capsule, min-width 18, Caption 2 700 tabular, `--tint` with `--on-tint`, top −2 / trailing −2, `box-shadow: 0 0 0 1.5px rgba(0,0,0,.45)` | n/a |
+| `[data-bottom-search]` | Search capsule, `flex: 1 1 auto`; `search` glyph at inset 14; text inset 40; trailing clear circle (18) with text | LG regular control |
+| `[data-bottom-edit]` | Trailing control (select mode only, §4.5.3) | LG tinted when enabled |
+
+**Placement:**
+
+- **Compact width, with the tab bar.** The bar is the tab bar's **bottom accessory** (iOS 26's pattern for Music's mini-player): it floats above the tab bar.
+  - `bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--tabbar-h) + var(--bottom-bar-gap))`.
+  - While the bar is present, the tab bar's own search circle is hidden: `body:has([data-bottom-bar]) [data-tabbar-search] { display: none }`. The capsule then spans the width, and the page's bar is that page's search.
+  - **SHOULD**, iOS 26 tab-bar minimise: on scrolling down more than 40px, the tab bar shrinks to a 48px circle holding the selected tab's glyph at the leading edge, and the bottom bar slides down into the tab bar's row, to the circle's right. On scrolling up, both return (`html[data-tabbar-min]`, toggled by `shell.js`, transitions `--dur-3 --ease-sheet`).
+- **Narrow shell (no bottom tab bar).** The bar floats at `bottom: max(16px, env(safe-area-inset-bottom))`, centred, `width: min(40rem, 100% - 2 * var(--page-gutter))`.
+- **Wide shell (≥ 64rem): no bottom bar.** The filter circle and search capsule move into the content top row (§4.4): `[filter ◯][Search Channels capsule]` at the leading edge.
+  - On a page that has a bottom bar, the top row's capsule searches **that page** ("Search Channels") with no scope. This is Mail on macOS: the toolbar's field searches the current view.
+- **Content clearance.** A page with the bar pads its scroll content by `calc(var(--bottom-bar-h) + var(--bottom-bar-gap) + <the tab bar and safe area below it> + 16px)`.
+- `#edge-bottom` grows to cover the bar and the tab bar together.
+
+**Filter states:**
+
+- **No filter:** a plain glass circle.
+- **One or more filters:** the circle takes the lens fill and a tint glyph, with the count badge.
+- **The page subtitle** reads "Showing 37 of 1,819 · No Guide · argon-tv" (`[data-filter-summary]`), with a trailing plain tint "Clear" (`[data-filter-clear]`). This is the "Filtered by …" line Mail shows, placed where it is read rather than squeezed into the bar.
+
+**The filter sheet** (touch) or **popover** (pointer), `[data-filter-panel]`:
+
+- **On touch:** a bottom sheet at medium height (the sheet glass of §9.3), titled "Filter", with **Done** at the trailing edge of the navigation bar and no Cancel. Filters apply live as they change.
+- **On pointer:** a panel-glass popover 320 wide, anchored under the filter circle, with the same content and no Done.
+- Contents are grouped lists (§7.1). Each page defines its sections; the order is:
+  1. a segmented "Show" control;
+  2. pop-up rows;
+  3. **checkmark rows** for independent toggles (Apple's idiom for a multiple selection in a list, with the tint `check` glyph trailing);
+  4. a last group with one centred plain-tint row, "Reset Filters", shown only when something is set.
+- **MUST NOT** use switches for filters: a switch is a setting, a checkmark is a selection *(HIG Toggles)*.
+
+#### 4.5.3 Select, then one Edit
+
+- **Entering select mode:**
+  - the Select icon in the top group; or
+  - on the pointer tier, Cmd- or Ctrl-click or Shift-click on a row (macOS multiple selection).
+- **In select mode:**
+  - the page carries `[data-selecting]`;
+  - selection circles slide in at each row's leading edge (§5.5), over `--dur-3 --ease-out`;
+  - row accessories (switches, chevrons) hide;
+  - tapping a row toggles it.
+- **The top group becomes** `[Select All]` (a glass text capsule, Control 600, toggling to "Deselect All") and `[✓ Done]` (a glass circle, `check`, `aria-label="Done"`). Done, or Esc, leaves select mode and clears the selection.
+- **The bottom bar becomes** `[N Selected]` (a non-interactive glass label capsule, Headline, centred, `aria-live="polite"`) and `[Edit]`. The filter circle and search capsule morph away over `--dur-3`. The selection must not change under a live filter.
+- **Wide shell:** the top row's filter and search dim to 45% and become inert. The trailing group becomes `[Select All] [Edit] [✓ Done]`.
+- **The Edit control's states** (`[data-bottom-edit]`, `[data-selection-edit]`):
+
+  | Selected | Appearance | Opens |
+  | --- | --- | --- |
+  | 0 | Capsule "Edit", `--fill-3`, 45% opacity, `aria-disabled="true"` | n/a |
+  | 1 | Capsule "Edit", LG **tinted** (gold) | That item's edit sheet |
+  | N ≥ 2 | Capsule "Edit N Channels" (the page's plural noun, tabular N), LG tinted | The bulk-edit sheet |
+
+  The capsule is `--bottom-bar-h` tall on touch and `--toolbar-ctl-h` on the wide shell, with padding-x `--ctl-px`. Its label and width change over `--dur-2`.
+- **Outside select mode** there is no Edit control. Tapping a row opens its edit sheet directly, as Mail opens a message.
+- **Row actions:**
+  - **MUST NOT** draw "…" on rows.
+  - **SHOULD** offer the row's actions as a **context menu**: long-press on touch, secondary click on pointer. It uses the menu of §5.9, with the destructive item last. This is Apple's replacement for per-row overflow buttons.
+
+#### 4.5.4 Edit sheets
+
+- **Single item:** the form sheet of design spec §3.10, "Edit Channel", with Cancel / title / Save. Destructive actions sit in the last group as a centred red row ("Delete Channel").
+- **Bulk:** "Edit N Channels".
+  - Every field starts at **"Leave As Is"** (a pop-up's first option, or a three-way segmented control `Leave As Is | On | Off`). Save sends only the fields that changed.
+  - Bulk-only commands (renumbering, copying) are rows in their own group.
+  - Delete is the last group ("Delete N Channels"), confirmed by an alert whose destructive button repeats the count.
+
+#### 4.5.5 Hooks and CSS
+
+```css
+[data-bottom-bar] {
+  position: fixed; z-index: 35; display: flex; gap: var(--bottom-bar-gap); align-items: center;
+  inset-inline: var(--bottom-bar-inset);
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--tabbar-h) + var(--bottom-bar-gap));
+}
+@media (width >= 48rem) { [data-bottom-bar] { inset-inline: 0; margin-inline: auto; width: min(40rem, 100% - 2 * var(--page-gutter));
+                                               bottom: max(16px, env(safe-area-inset-bottom)); } }
+@media (width >= 64rem) { [data-bottom-bar] { display: none; } }
+[data-bottom-bar] > * { height: var(--bottom-bar-h); }
+:is([data-bottom-filter], [data-bottom-edit]:not([data-label])) { width: var(--bottom-bar-h); border-radius: 50%; }
+[data-bottom-search] { flex: 1 1 auto; border-radius: 9999px; }
+[data-selecting] [data-bottom-bar] :is([data-bottom-filter], [data-bottom-search]) { display: none; }
+:is([data-bottom-edit], [data-selection-count]) { display: none; }
+[data-selecting] :is([data-bottom-edit], [data-selection-count]) { display: flex; }
+body:has([data-bottom-bar]) [data-tabbar-search] { display: none; }
+```
+
+#### 4.5.6 Where these patterns go
+
+| Page | Grouped icon controls | Bottom search and filter bar | Select, then one Edit |
+| --- | --- | --- | --- |
+| Live TV › Channels | **now** | **now** | **now** |
+| Collections, Hubs, Import Lists, Sources, Settings categories | **now** (Select becomes `list-checks`) | next round, where the list is longer than one screen (Collections, Hubs) | **now**: their rows are configuration, so one Edit fits |
+| Activity lists (Downloads, Transcodes, Subtitles, Markers) | **now** | next round: filter circle = state and client; search = title | no: their verbs are Pause, Retry and Remove, not edits. They keep the selection bar of design spec §5.8. |
+| Library grids (all kinds) | **now** (`plus`, `list-checks`; Filter and Sort move into the filter circle once the bar lands) | next round, on compact and narrow widths: filter circle = today's Filter and Sort; search = "Search Movies" | no: media verbs (Monitor, Search, Delete) keep the Photos-style selection bar |
+| Season, album, author lists | **now** | no (short lists) | no (selection bar) |
+| Unmatched, Dashboard, item pages | **now** | no | no |
+
 ---
 
 ## 5. Controls: size families
