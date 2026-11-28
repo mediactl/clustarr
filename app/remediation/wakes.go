@@ -158,6 +158,13 @@ func (w *wakeTable) requeued(k Key, trigger string) {
 // take is the triggers of the pass of k that begins now, in the order they
 // asked, never empty: what the sources noted, else what its last pass left,
 // else TriggerTimer.
+//
+// A note made while k's pass is already running is taken by nobody until
+// the queue runs k again, which it does (the add marked it dirty): that
+// pass has the note. But one made between the queue handing k out and this
+// call is taken by the pass now beginning, and the run the add then causes
+// reads TriggerTimer. So the timer's share holds a few passes a source
+// caused; a large share is first a source adding to the queue untagged.
 func (w *wakeTable) take(k Key) []string {
 	if w == nil {
 		return []string{TriggerTimer}
