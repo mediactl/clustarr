@@ -562,7 +562,7 @@ templ pageToolbar(c Chrome) {
 				</a>
 			}
 			if b, ok := c.back(); ok {
-				<a href={ templ.SafeURL(b.Href) } data-back class="glass inline-flex h-[2.125rem] max-w-[20ch] min-w-0 shrink-0 items-center gap-1 rounded-full pr-3.5 pl-2 text-subheadline font-semibold text-label-1 max-md:size-9 max-md:justify-center max-md:p-0" aria-label={ "Back to " + b.Label }>
+				<a href={ templ.SafeURL(b.Href) } data-back class="glass inline-flex h-(--toolbar-ctl-h) max-w-[20ch] min-w-0 shrink-0 items-center gap-1 rounded-full pr-3.5 pl-2 text-subheadline font-semibold text-label-1 max-md:size-9 max-md:justify-center max-md:p-0" aria-label={ "Back to " + b.Label }>
 					@icon.Icon("chevron-left")(icon.Props{Class: "size-4.5 shrink-0"})
 					<span class="truncate max-md:sr-only">{ b.Label }</span>
 				</a>
@@ -606,7 +606,7 @@ templ pageToolbar(c Chrome) {
 // neighbours is an item page's previous and next items as one joined glass
 // capsule of two glyphs, up and down; a side with no item is disabled.
 templ neighbours(prev, next string) {
-	<div data-neighbours class="glass flex h-[2.125rem] items-center rounded-full p-0.5 max-md:hidden">
+	<div data-neighbours class="glass flex h-(--toolbar-ctl-h) items-center rounded-full p-0.5 max-md:hidden">
 		@button.Button(button.Props{Href: prev, Disabled: prev == "", Variant: button.VariantGhost, Size: button.SizeIconSm, Class: "rounded-full", Attributes: navSide("prev", prev, "Previous")}) {
 			@icon.Icon("chevron-up")()
 		}

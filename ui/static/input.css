@@ -615,7 +615,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --row-gap: 0.75rem;
   --select-box: 1.375rem;
   --r-tile: 7px;
-  --toolbar-ctl-h: 2.25rem;
+  --toolbar-ctl-h: 2.75rem;
+  --toolbar-top: 0.5rem;
   --toolbar-gap: 1rem;
   --search-w: clamp(18rem, 45%, 36rem);
   --tabbar-h: 3.625rem;
@@ -711,7 +712,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     --td-min: 2.5rem;
     --row-py: 0.5rem;
     --select-box: 1.125rem;
-    --toolbar-ctl-h: 2.125rem;
+    --toolbar-ctl-h: 2.5rem;
     --search-w: clamp(18rem, 40%, 32rem);
     --measure-form: 40rem;
     --lead-gap: 1.25rem;
@@ -3653,6 +3654,39 @@ html[data-library-details="shown"] [data-card-details] {
     background: var(--lg-lens-bg);
     box-shadow: var(--lg-lens-edge);
     color: var(--vibrant-label-1);
+  }
+  /* The row is the sidebar's grid (the user, 2026-11-28, after Apple Music
+     on an iPad): its controls' tops on the sidebar panel's top edge, the
+     trailing group the sidebar's inset from the window's right, every
+     control the toolbar's one height -- the families inside it take
+     --toolbar-ctl-h, so a component's own Size still picks the shape. */
+  :root {
+    --topbar-h: calc(2 * var(--toolbar-top) + var(--toolbar-ctl-h));
+  }
+  :is([data-topbar], #library-page > [data-toolbar], [data-search-slot]) {
+    --ctl-h: var(--toolbar-ctl-h);
+    --ctl-h-sm: var(--toolbar-ctl-h);
+    --ctl-icon: var(--ctl-icon-lg);
+    --ctl-icon-sm: var(--ctl-icon-lg);
+    --ctl-fs: var(--fs-control);
+  }
+  [data-topbar] {
+    padding-inline-end: var(--toolbar-top);
+  }
+  #library-page > [data-toolbar] {
+    margin-inline-end: calc(var(--toolbar-top) - var(--page-gutter) - 3rem);
+  }
+  :is([data-topbar], #library-page > [data-toolbar]) :is(.glass-pill, [data-neighbours], [data-slot="toggle"]) {
+    height: var(--toolbar-ctl-h);
+  }
+  :is([data-topbar], #library-page > [data-toolbar]) [data-slot="toggle"] {
+    padding-inline: var(--ctl-px);
+    font-size: var(--fs-control);
+    --tracking: var(--ls-control);
+  }
+  :is([data-topbar], #library-page > [data-toolbar]) .glass-pill :is([data-slot="button"], .group\/button) {
+    height: calc(var(--toolbar-ctl-h) - 8px);
+    width: calc(var(--toolbar-ctl-h) - 8px);
   }
   /* A destination leaves the capsule its place and shows no inline title. */
   #page-body [data-topbar]:not(:has([data-back]:not([data-root-back]))) [data-bar-lead] {

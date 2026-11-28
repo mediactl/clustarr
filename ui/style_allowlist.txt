@@ -68,7 +68,7 @@ V8 views/episode.templ 1  # ratchet: arbitrary dimension; migrate to tokens (gui
 V8 views/episode_page.templ 1  # ratchet: arbitrary dimension; migrate to tokens (guide 14 V8)
 V8 views/issue.templ 1  # ratchet: arbitrary dimension; migrate to tokens (guide 14 V8)
 V8 views/issue_page.templ 1  # ratchet: arbitrary dimension; migrate to tokens (guide 14 V8)
-V8 views/layout.templ 5  # ratchet: arbitrary dimension; migrate to tokens (guide 14 V8)
+V8 views/layout.templ 3  # ratchet: arbitrary dimension; migrate to tokens (guide 14 V8)
 V8 views/library.templ 2  # ratchet: arbitrary dimension; migrate to tokens (guide 14 V8)
 V8 views/library_filter.templ 1  # ratchet: arbitrary dimension; migrate to tokens (guide 14 V8)
 V8 views/library_find.templ 1  # ratchet: arbitrary dimension; migrate to tokens (guide 14 V8)
