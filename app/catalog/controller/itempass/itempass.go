@@ -85,6 +85,29 @@ type Pass struct {
 	landedRV  string
 	landed    bool
 	unchanged bool
+	wrote     bool
+}
+
+// MarkWrote records that the catalog apply moved the item's version: it
+// was sent and it changed something. itemstatus.Apply calls it; a nil Pass
+// ignores it.
+func (p *Pass) MarkWrote() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.wrote = true
+}
+
+// Wrote reports that this pass's catalog apply changed the item.
+func (p *Pass) Wrote() bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.wrote
 }
 
 // Applies is the item path's memory of its own catalog applies: for each

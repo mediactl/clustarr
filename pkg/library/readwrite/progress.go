@@ -26,6 +26,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
@@ -659,4 +661,67 @@ func (p *Progress) Refs(ctx context.Context, k Key) ([]Key, error) {
 		return nil, fmt.Errorf("library: read a key's refs: %w", err)
 	}
 	return out, nil
+}
+
+// Known reports whether k has a progress row: a pass of it has been
+// recorded by a manager that records them.
+func (p *Progress) Known(ctx context.Context, k Key) (bool, error) {
+	var one int
+	err := p.DB.QueryRowContext(ctx, `SELECT 1 FROM library.progress WHERE kind = $1 AND namespace = $2 AND name = $3`,
+		k.Kind, k.Namespace, k.Name).Scan(&one)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("library: read a key's progress: %w", err)
+	}
+	return true, nil
+}
+
+// RowsSince is the rows of a library kind's table written after floor:
+// what a start replays for the kind. table is the kind's table
+// (library.Schema.Table), read through its version index.
+func (p *Progress) RowsSince(ctx context.Context, table string, floor int64) ([]Key, []int64, error) {
+	rows, err := p.DB.QueryContext(ctx, `SELECT namespace, name, version FROM library.`+pgx.Identifier{table}.Sanitize()+` WHERE version > $1 ORDER BY version`, floor)
+	if err != nil {
+		return nil, nil, fmt.Errorf("library: read the %s rows past a floor: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var (
+		keys     []Key
+		versions []int64
+	)
+	for rows.Next() {
+		var (
+			k Key
+			v int64
+		)
+		if err := rows.Scan(&k.Namespace, &k.Name, &v); err != nil {
+			return nil, nil, fmt.Errorf("library: read the %s rows past a floor: %w", table, err)
+		}
+		keys, versions = append(keys, k), append(versions, v)
+	}
+	return keys, versions, rows.Err()
+}
+
+// RowsGone is the keys of kind that have a progress row and no row in the
+// kind's table: deleted while no manager ran to see it.
+func (p *Progress) RowsGone(ctx context.Context, kind, table string) ([]Key, error) {
+	rows, err := p.DB.QueryContext(ctx, `
+SELECT g.namespace, g.name FROM library.progress g
+WHERE g.kind = $1 AND NOT EXISTS (
+	SELECT 1 FROM library.`+pgx.Identifier{table}.Sanitize()+` t WHERE t.namespace = g.namespace AND t.name = g.name)`, kind)
+	if err != nil {
+		return nil, fmt.Errorf("library: read the %s keys with no row: %w", kind, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Key
+	for rows.Next() {
+		k := Key{Kind: kind}
+		if err := rows.Scan(&k.Namespace, &k.Name); err != nil {
+			return nil, fmt.Errorf("library: read the %s keys with no row: %w", kind, err)
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
 }

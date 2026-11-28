@@ -169,7 +169,7 @@ func (m *watchMux) dealt(o client.Object, initial, deleted bool, seq int64, name
 	// This event is the object's delivery, whatever it is of: a list being
 	// delivered waits on its keys (lists.go).
 	version, _ := strconv.ParseInt(o.GetResourceVersion(), 10, 64)
-	m.w.arrived(m.src, o.GetNamespace(), o.GetName(), version, initial)
+	m.w.arrived(m.src, o.GetNamespace(), o.GetName(), version, deleted)
 	if !initial && seq > 0 {
 		m.w.seen(m.src, seq)
 	}
