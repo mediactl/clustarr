@@ -85,6 +85,15 @@ var (
 	// compared.
 	StartShadowBucketBehind = newGaugeVec("clustarr_start_shadow_bucket_behind",
 		"Revisions between a record bucket's stored floor and its end when this manager's waker opened; -1 with no cursor.", "bucket")
+	// FloorHeldKeys and FloorLag are how each ordered source's floor
+	// stands (the resumable-reconcile design §3.3): the holds its keys
+	// still have on it, and how far it is behind what the source has
+	// delivered. Both read zero long after a start has settled; a held
+	// count that stays up is a pinned floor.
+	FloorHeldKeys = newGaugeVec("clustarr_floor_held_keys",
+		"Holds that keys still have on an ordered source's floor, by source (a library kind, a record bucket).", "source")
+	FloorLag = newGaugeVec("clustarr_floor_lag",
+		"How far an ordered source's floor is behind what the source has delivered, in versions or revisions, by source.", "source")
 	// StartShadowBucketCatchUp is what a bucket's waker caught up on from
 	// its floor at this start: how many entries, and how long it took.
 	StartShadowBucketCatchUp = newGaugeVec("clustarr_start_shadow_bucket_catchup",

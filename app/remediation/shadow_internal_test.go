@@ -721,8 +721,17 @@ func TestABucketsWakerCatchesUpFromTheStoredFloor(t *testing.T) {
 		late := media(KindMovie, "late")
 		transfers.behind("a", 10, late)
 		assert.Contains(t, w.shadow.wake, late)
+		gauge := func(g *prometheus.GaugeVec) float64 {
+			var m dto.Metric
+			require.NoError(t, g.WithLabelValues(src).Write(&m))
+			return m.GetGauge().GetValue()
+		}
+		assert.InDelta(t, 1, gauge(metrics.FloorHeldKeys), 0, "the key still to pass is not counted as holding the bucket's floor")
+		assert.InDelta(t, 1, gauge(metrics.FloorLag), 0, "the floor's lag behind what the bucket delivered is not exported")
 		pass(w, p, late, reconcileResult{}, nil, false)
 		assert.Empty(t, w.seqs, "a key the catch-up named still holds a floor after its pass")
+		assert.Zero(t, gauge(metrics.FloorHeldKeys))
+		assert.Zero(t, gauge(metrics.FloorLag))
 	})
 
 	t.Run("level with its floor, no cursor, another incarnation", func(t *testing.T) {
