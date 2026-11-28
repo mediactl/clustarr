@@ -10,13 +10,12 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/alert"
-	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
-	"github.com/mediactl/clustarr/ui/components/card"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
 	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/field"
+	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	"github.com/mediactl/clustarr/ui/components/spinner"
@@ -303,9 +302,8 @@ func rootDefault(d AddResultsData) string {
 }
 
 templ AddPage(d AddPageData) {
-	@Shell(Chrome{Title: "Add " + d.Kind.Label, Tab: d.Kind.Tab, Crumbs: []Crumb{{Label: tabLabel(d.Kind.Tab), Href: "/library/" + string(d.Kind.Tab)}, {Label: "Add New"}}}) {
-		<h1 class="mb-2 text-2xl font-semibold tracking-tight">Add { d.Kind.Label }</h1>
-		<p class="mb-6 text-sm text-muted-foreground">Search by title, then choose how to add it.</p>
+	@Shell(Chrome{Title: "Add " + d.Kind.Label, Tab: d.Kind.Tab, Crumbs: []Crumb{{Label: tabLabel(d.Kind.Tab), Href: "/library/" + string(d.Kind.Tab)}, {Label: "Add " + d.Kind.Label}}}) {
+		<h1 class="mb-5">Add { d.Kind.Label }</h1>
 		if len(d.Kinds) > 1 {
 			@addKindSwitch(d)
 		}
@@ -326,14 +324,19 @@ templ AddPage(d AddPageData) {
 				}
 			</div>
 		}
-		@input.Input(input.Props{
-			Type:        "search",
-			Name:        "q",
-			Placeholder: "Search for " + withArticle(d.Kind.Label) + " by title",
-			Value:       d.Query,
-			Class:       "max-w-xl",
-			Attributes:  searchAttrs(d),
-		})
+		// The search field (2026-11-28, the Liquid Glass redesign): a 40rem
+		// capsule with its glyph, the page's one control.
+		<div data-add-search class="relative max-w-[40rem]">
+			@icon.Icon("search")(icon.Props{Class: "pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-label-2"})
+			@input.Input(input.Props{
+				Type:        "search",
+				Name:        "q",
+				Placeholder: "Search for " + withArticle(d.Kind.Label) + " by title",
+				Value:       d.Query,
+				Class:       "h-11 pl-10 text-body",
+				Attributes:  searchAttrs(d),
+			})
+		</div>
 		<p id="add-searching" class="htmx-indicator mt-2 flex items-center gap-2 text-sm text-muted-foreground">
 			@spinner.Spinner()
 			Searching…
@@ -341,6 +344,8 @@ templ AddPage(d AddPageData) {
 		<div id="add-results" class="mt-6" data-add-results>
 			if d.Results != nil {
 				@AddResults(*d.Results)
+			} else {
+				@addStart(d.Kind)
 			}
 		</div>
 	}
@@ -413,6 +418,23 @@ templ AddPending(name string) {
 	}
 }
 
+// addStart is the results' place before a search: what to do, said once.
+templ addStart(k AddKind) {
+	@empty.Empty(empty.Props{Class: "py-16", Attributes: templ.Attributes{"data-add-start": true}}) {
+		@empty.Header() {
+			@empty.Media(empty.MediaProps{Variant: empty.MediaVariantIcon}) {
+				@icon.Icon(tabIcon(k.Tab))()
+			}
+			@empty.Title() {
+				Find { withArticle(k.Label) }
+			}
+			@empty.Description() {
+				Search by title, then choose its root folder and profile and add it to the library.
+			}
+		}
+	}
+}
+
 templ AddResults(d AddResultsData) {
 	if d.Prompt {
 		<p class="text-sm text-muted-foreground">Type at least two characters.</p>
@@ -450,7 +472,10 @@ templ AddResults(d AddResultsData) {
 			}
 		}
 	} else {
-		<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+		// A poster grid (the TV app's search); a hit whose Add is open
+		// spans the row, its form beside its poster (ui/static/input.css,
+		// [data-add-hit]).
+		<div data-add-grid class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-6">
 			for _, h := range d.Hits {
 				@addHitCard(d, h)
 			}
@@ -459,60 +484,52 @@ templ AddResults(d AddResultsData) {
 }
 
 templ addHitCard(d AddResultsData, h AddHit) {
-	@card.Card(card.Props{Size: card.SizeSm, Attributes: templ.Attributes{"data-add-hit": h.ID, "data-add-source": h.Source}}) {
-		@card.Content(card.ContentProps{Class: "flex-row items-start gap-4"}) {
-			if h.Poster != "" {
-				<img src={ h.Poster } alt="" loading="lazy" class={ addThumbClass(d.Kind.Kind) }/>
-			} else {
-				<div class={ addThumbClass(d.Kind.Kind) } aria-hidden="true"></div>
-			}
-			<div class="min-w-0 flex-1">
-				<p class="font-medium">{ h.Title }</p>
-				if len(h.Authors) > 0 || len(h.Narrators) > 0 {
-					<p class="text-sm text-muted-foreground" data-hit-people>
-						if len(h.Authors) > 0 {
-							<span data-hit-authors>by { personNames(h.Authors) }</span>
-						}
-						if len(h.Authors) > 0 && len(h.Narrators) > 0 {
-							<span aria-hidden="true">· </span>
-						}
-						if len(h.Narrators) > 0 {
-							<span data-hit-narrators>narrated by { strings.Join(h.Narrators, ", ") }</span>
-						}
-					</p>
-				}
-				if hitMeta(h) {
-					<p class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-						if h.Release != "" {
-							<span data-hit-release>{ h.Release }</span>
-						} else if h.Year > 0 {
-							<span>{ fmt.Sprint(h.Year) }</span>
-						}
-						if h.Publisher != "" {
-							<span data-hit-publisher>{ h.Publisher }</span>
-						}
-						if h.IssueCount > 0 {
-							<span data-hit-issues>{ issueCountLabel(h.IssueCount) }</span>
-						}
-						if h.SourceLabel != "" {
-							@badge.Badge(badge.Props{Variant: badge.VariantOutline, Attributes: templ.Attributes{"data-hit-source": h.Source}}) {
-								{ h.SourceLabel }
-							}
-						}
-					</p>
-				}
-				if h.InLibrary != "" {
-					<a href={ templ.SafeURL(h.InLibrary) } class="mt-2 inline-block">
-						@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
-							In library
-						}
-					</a>
-				} else {
-					@addForm(d, h)
-				}
+	<div data-add-hit={ h.ID } data-add-source={ h.Source } data-square?={ squareArt(d.Kind.Kind) } class="min-w-0">
+		if h.Poster != "" {
+			<img data-add-poster src={ h.Poster } alt="" loading="lazy"/>
+		} else {
+			<div data-add-poster aria-hidden="true">
+				@icon.Icon(tabIcon(d.Kind.Tab))()
 			</div>
 		}
-	}
+		<p data-add-title>{ h.Title }</p>
+		if hitMeta(h) {
+			<p data-add-meta>
+				if h.Release != "" {
+					<span data-hit-release>{ h.Release }</span>
+				} else if h.Year > 0 {
+					<span>{ fmt.Sprint(h.Year) }</span>
+				}
+				if h.Publisher != "" {
+					<span data-hit-publisher>{ h.Publisher }</span>
+				}
+				if h.IssueCount > 0 {
+					<span data-hit-issues>{ issueCountLabel(h.IssueCount) }</span>
+				}
+				if h.SourceLabel != "" {
+					<span data-hit-source={ h.Source }>{ h.SourceLabel }</span>
+				}
+			</p>
+		}
+		if len(h.Authors) > 0 || len(h.Narrators) > 0 {
+			<p data-add-meta data-hit-people>
+				if len(h.Authors) > 0 {
+					<span data-hit-authors>by { personNames(h.Authors) }</span>
+				}
+				if len(h.Narrators) > 0 {
+					<span data-hit-narrators>narrated by { strings.Join(h.Narrators, ", ") }</span>
+				}
+			</p>
+		}
+		if h.InLibrary != "" {
+			<a data-add-in-library href={ templ.SafeURL(h.InLibrary) }>
+				@icon.Icon("circle-check")()
+				In Library
+			</a>
+		} else {
+			@addForm(d, h)
+		}
+	</div>
 }
 
 // addForm is a hit's add form behind an "Add" link (shadcn-templ's
@@ -524,8 +541,9 @@ templ addHitCard(d AddResultsData, h AddHit) {
 // audiobook's form also carries its first author's name and ASIN, hidden,
 // which the add resolves to the Author it links (design D11).
 templ addForm(d AddResultsData, h AddHit) {
-	@collapsible.Collapsible(collapsible.Props{Class: "mt-2", DefaultOpen: d.OpenID != "" && d.OpenID == h.ID}) {
-		@button.Button(button.Props{Variant: button.VariantLink, Class: "h-auto p-0 text-sm", Attributes: collapsible.Trigger(ctx)}) {
+	@collapsible.Collapsible(collapsible.Props{Class: "mt-2", DefaultOpen: d.OpenID != "" && d.OpenID == h.ID, Attributes: templ.Attributes{"data-add-collapsible": true}}) {
+		@button.Button(button.Props{Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: utils.MergeAttributes(collapsible.Trigger(ctx), templ.Attributes{"data-add-open": true})}) {
+			@icon.Icon("plus")()
 			Add
 		}
 		@collapsible.Content() {
