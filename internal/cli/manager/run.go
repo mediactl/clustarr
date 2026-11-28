@@ -287,10 +287,9 @@ func Run(ctx context.Context, o Options) error {
 // a manager that was asked to stop and still holds the lease
 // (remediationmanager.LoopEnd). A pass still finishing told its writer
 // after the writer's own last flush, and what it told -- a key owed, a
-// pass's due time -- went with the process: the next start missed the wake
-// (the Episodes a Series' last write woke, at talos' set 10 start,
-// 2026-11-28). ctx is the process's; lease reads the manager's Lease from
-// the apiserver.
+// pass's due time -- went with the process, and the next start would miss
+// the wake (found reading talos' set 10 start, 2026-11-28). ctx is the
+// process's; lease reads the manager's Lease from the apiserver.
 func (o *Options) lastWrites(ctx context.Context, lease client.Reader, applied, childSync *readwrite.Applied) {
 	o.loopEnd = &remediationmanager.LoopEnd{Process: ctx}
 	if o.LeaderElect {
