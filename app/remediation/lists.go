@@ -34,13 +34,17 @@ import (
 //
 //   - the first list of a process moves nothing (the cache's initial list
 //     never does), and once the start has settled the cursor is lifted to
-//     the highest version it carried: every key it woke has been passed;
+//     the list's version: every row at or below it was in the list, and
+//     every key the list woke has been passed;
 //   - a later list freezes the kind's cursor until every key of the list
-//     has reached the kind's one watch, in any event at any version -- both
-//     informers notify for every item of a list, a watch event merged onto
-//     a listed key is still a delivery of it, and a key deleted first
-//     arrives as a delete -- and then lets it follow the watch again from
-//     the list's version;
+//     has reached the kind's one watch at the version it was listed at or a
+//     later one, or as a delete -- both informers notify for every item of
+//     a list, and a watch event merged onto a listed key carries at least
+//     the list's data -- and then lets it follow the watch again from the
+//     list's version. An event for a listed key at an OLDER version is not
+//     its delivery: it was queued before the relist, the informer hands it
+//     on just ahead of the list's own, and a cursor let go on it would be
+//     told past the version the list is about to deliver;
 //   - a list after the kind's versions went backwards (a failover that
 //     lost commits, a table made again) starts the kind over: versions
 //     below the old floor are reused, so its cursor is written at 0 under a
@@ -87,7 +91,7 @@ func (o listObserver) ListBegan(kind string, cause library.ListCause) {
 			told = []toldFloor{{name: s.name, created: s.created, floor: 0}}
 		}
 	case s.lists > 1 && !s.restart:
-		s.frozen, s.listed, s.awaited = true, false, map[rowName]struct{}{}
+		s.frozen, s.listed, s.awaited = true, false, map[rowName]int64{}
 	}
 	progress := w.progress
 	w.mu.Unlock()
@@ -99,12 +103,12 @@ func (o listObserver) ListBegan(kind string, cause library.ListCause) {
 	}
 }
 
-func (o listObserver) ListKey(kind, namespace, name string) {
+func (o listObserver) ListKey(kind, namespace, name string, version int64) {
 	w := o.w
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if s, _, ok := w.kindOf(kind); ok && s.frozen {
-		s.awaited[rowName{namespace, name}] = struct{}{}
+		s.awaited[rowName{namespace, name}] = version
 	}
 }
 
@@ -117,6 +121,9 @@ func (o listObserver) ListEnded(kind string, version int64) {
 		return
 	}
 	s.listed, s.listVersion = true, version
+	if s.lists == 1 {
+		s.first = version // the first list: lifted to once the start has settled
+	}
 	told := w.thawLocked(s, src)
 	progress := w.progress
 	w.mu.Unlock()
@@ -137,19 +144,19 @@ func (w *wakeTable) thawLocked(s *floorSource, src uint8) []toldFloor {
 }
 
 // arrived records that the kind's watch received an event for one of its
-// objects: while a list is being delivered, that is the object's delivery.
-// first is the cache's initial list, whose highest version is kept for the
-// lift once the start has settled.
-func (w *wakeTable) arrived(src uint8, namespace, name string, seq int64, first bool) {
+// objects, at version or as a delete. While a list is being delivered that
+// is the object's delivery when it carries at least what the list does:
+// the listed version or a later one, or the object's deletion.
+func (w *wakeTable) arrived(src uint8, namespace, name string, version int64, deleted bool) {
 	w.mu.Lock()
 	s := w.sources[src]
-	if first && seq > s.first {
-		s.first = seq
-	}
 	var told []toldFloor
 	if s.frozen {
-		delete(s.awaited, rowName{namespace, name})
-		told = w.thawLocked(s, src)
+		key := rowName{namespace, name}
+		if listed, ok := s.awaited[key]; ok && (deleted || version >= listed) {
+			delete(s.awaited, key)
+			told = w.thawLocked(s, src)
+		}
 	}
 	progress := w.progress
 	w.mu.Unlock()
@@ -158,9 +165,10 @@ func (w *wakeTable) arrived(src uint8, namespace, name string, seq int64, first 
 	}
 }
 
-// settledFloors lifts each kind's cursor to the highest version its first list
-// carried: the start has passed every key that list woke. A kind that was
-// listed again meanwhile, or has started over, is left as it is.
+// settledFloors lifts each kind's cursor to its first list's version: the
+// start has passed every key that list woke, and a kind with no rows gets
+// a floor too. A kind that was listed again meanwhile, or has started
+// over, is left as it is.
 func (w *wakeTable) settledFloors() {
 	w.mu.Lock()
 	moved := map[uint8]struct{}{}

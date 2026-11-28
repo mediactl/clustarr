@@ -267,7 +267,9 @@ func (l *listsSeen) take() []string {
 func (l *listsSeen) ListBegan(kind string, cause library.ListCause) {
 	l.say(fmt.Sprintf("began %s %s", kind, cause))
 }
-func (l *listsSeen) ListKey(kind, _, name string) { l.say("key " + name) }
+func (l *listsSeen) ListKey(kind, _, name string, version int64) {
+	l.say(fmt.Sprintf("key %s@%d", name, version))
+}
 func (l *listsSeen) ListEnded(kind string, version int64) {
 	l.say(fmt.Sprintf("ended %s %d", kind, version))
 }
@@ -293,7 +295,7 @@ func TestAnInformersListsAreToldBeforeTheyAreHandedOver(t *testing.T) {
 
 	_, err := lw.ListWithContext(ctx, metav1.ListOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"began Issue first", "key a", "key b", "ended Issue 2"}, seen.take())
+	assert.Equal(t, []string{"began Issue first", "key a@1", "key b@2", "ended Issue 2"}, seen.take())
 
 	// The watch-list: each key is told before its object is sent.
 	yes := true
@@ -304,7 +306,7 @@ func TestAnInformersListsAreToldBeforeTheyAreHandedOver(t *testing.T) {
 	told := seen.take()
 	require.GreaterOrEqual(t, len(told), 2)
 	assert.Equal(t, "began Issue again", told[0])
-	assert.Equal(t, "key "+first.Object.(*catalogv1.Issue).Name, told[1], "an object was sent before its key was told")
+	assert.Equal(t, "key "+first.Object.(*catalogv1.Issue).Name+"@"+first.Object.(*catalogv1.Issue).ResourceVersion, told[1], "an object was sent before its key and version were told")
 	for e := range w.ResultChan() {
 		if e.Type == watch.Bookmark {
 			break
@@ -323,7 +325,7 @@ func TestAnInformersListsAreToldBeforeTheyAreHandedOver(t *testing.T) {
 	require.Error(t, err, "a watch behind the feed's trim was served")
 	_, err = lw.ListWithContext(ctx, metav1.ListOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"began Issue expired", "key a", "key b", "key c", "ended Issue 3"}, seen.take())
+	assert.Equal(t, []string{"began Issue expired", "key a@1", "key b@2", "key c@3", "ended Issue 3"}, seen.take())
 
 	// A list-watcher the wiring did not make.
 	own, err := st.ListerWatcher(sch, catalogScheme(t), "")
