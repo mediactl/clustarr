@@ -2226,6 +2226,17 @@ select[data-segment-select]:focus-visible {
   line-height: var(--lh-subheadline);
   --tracking: var(--ls-subheadline);
 }
+/* A named style on a row title keeps its own leading over the vendored
+   title's leading-snug (a downloads client card's Headline, round 8). */
+[data-slot="item-title"].text-headline {
+  line-height: var(--lh-headline);
+}
+[data-slot="item-title"].text-footnote {
+  line-height: var(--lh-footnote);
+}
+[data-slot="item-title"].text-subheadline {
+  line-height: var(--lh-subheadline);
+}
 /* A row title is Body unless the view names another style (a card's
    Headline title). */
 [data-slot="item-title"]:not([class*="text-"]) {
