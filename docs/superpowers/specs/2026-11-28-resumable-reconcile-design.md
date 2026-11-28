@@ -414,17 +414,26 @@ second, and only from their second start.
 
 **(c1)**
 
-- **A list freezes a kind's `seen` until the list has been delivered whole.** The store's
-  list-watcher tells the loop a list happened and at what version (for both `List` and the
-  watch-list's initial events); the kind's `seen` then stays where it was. It is unfrozen
-  by a signal the row cache's informer owns: the last `Replaced` delta of that list
-  processed, the `DeletedFinalStateUnknown` ones among them. Not by the first event past
-  the list's version: the DeltaFIFO merges a watch event into a queued `Replaced` delta of
-  the same key, so one can be delivered while other items of the list still wait. Test: a
-  watch event merged onto a key a relist replaced and has not delivered.
-- **Versions gone backwards**: at a start, and at a relist caused by the feed going
-  backwards, a kind whose head is below its stored floor starts over under a new
-  incarnation (the time of detection) and is replayed whole once.
+- **A relist freezes a kind's `seen` until every key of the list has reached the loop.**
+  The store's list-watcher tells the loop, before it hands a list to the informer (for
+  `List` and for the watch-list's initial events alike), the kind, the list's version L,
+  its keys and why it listed. The loop freezes the kind's `seen` and holds the key set; a
+  key leaves it at the first event the kind's one watch receives for it, of any sort and
+  at any version; when the set is empty `seen` follows the watch again from max(seen, L).
+  Both informers (client-go's and the row cache's) notify a handler for every item of a
+  `Replace`, unchanged ones included; a watch event merged onto a replaced key is still
+  one delivery of it; a key deleted first arrives as a delete. A key the list lacks holds
+  nothing: its delete is the start's anti-join with progress. The signal is the loop's
+  own, for all six kinds, and needs nothing of the informer. (The initial list needs none:
+  the workers start only once the watch's registration has synced, and at settle `seen`
+  is lifted to the highest version the initial list carried.) Tests: a relist in key order
+  with versions out of order and one event merged with a watch event; a relist one of
+  whose keys never arrives stays frozen. `clustarr_library_relists_total{kind,cause}`.
+- **Versions gone backwards**: at a start, a kind whose head is below its stored floor
+  starts over under a new incarnation (the time of detection) and is replayed whole once.
+  A relist whose cause is the feed going backwards does not freeze: the kind's cursor is
+  written under a new incarnation with floor 0 and `seen` held at 0 for the rest of the
+  process, since writes after a lossy failover reuse versions below the old floor.
 - **W, the keys a resumable start would wake, is computed once** at leader start, after
   the caches have synced: the owed keys; for each library kind the rows past its floor,
   each run through the kind's sources in dry mode, with its stored refs; a progress row of
