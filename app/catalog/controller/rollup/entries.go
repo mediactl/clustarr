@@ -18,10 +18,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package rollup
 
 import (
+	"encoding/json"
 	"hash/fnv"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -271,10 +273,17 @@ func MovedCoverage(oldEntries, newEntries []catalogv1alpha1.DownloadEntry, oldPe
 	return episodes, issues
 }
 
-// entrySignature is one entry as DownloadsSignature reads it.
+// entrySignature is one entry as a child's view reads it: what
+// DownloadsSignature read (phase, purpose, import phase, the numbers
+// covered) and when it was grabbed, which decides which of two covering
+// entries is the active one (ActiveEntry). The views' own tests hold this
+// to the fields they read (TestS24ComparesEveryFieldAnEpisodesViewReads):
+// a field a view comes to read is added here, or its change wakes no one.
 func entrySignature(e *catalogv1alpha1.DownloadEntry) string {
 	var b strings.Builder
 	b.WriteString(string(e.Phase))
+	b.WriteByte(0)
+	b.WriteString(e.GrabbedAt.UTC().Format(time.RFC3339Nano))
 	b.WriteByte(0)
 	b.WriteString(string(e.Purpose))
 	b.WriteByte(0)
@@ -294,21 +303,17 @@ func entrySignature(e *catalogv1alpha1.DownloadEntry) string {
 	return b.String()
 }
 
-// pendingSignature is one pending grab as DownloadsSignature reads it.
+// pendingSignature is one pending grab whole: an Episode's view copies
+// the grab covering it into its own status (all of it but the numbers), so
+// any field of one moving is a change its episodes show. DownloadsSignature
+// read only its time and numbers, and a grab whose candidate was replaced
+// at the same time woke no one (found by the field test, 2026-11-28).
 func pendingSignature(p *catalogv1alpha1.PendingGrab) string {
-	var b strings.Builder
-	b.WriteString(p.GrabAt.UTC().String())
-	b.WriteByte(0)
-	for _, n := range p.Episodes {
-		b.WriteString(strconv.Itoa(int(n.Season)) + "x" + strconv.Itoa(int(n.Number)))
-		b.WriteByte(0)
+	b, err := json.Marshal(p)
+	if err != nil {
+		return p.GrabAt.UTC().String()
 	}
-	b.WriteByte(1)
-	for _, n := range p.Issues {
-		b.WriteString(n)
-		b.WriteByte(0)
-	}
-	return b.String()
+	return string(b)
 }
 
 // CoveredIssues is every issue number the entries and pending grabs name,
