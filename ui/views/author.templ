@@ -134,7 +134,7 @@ templ authorXHero(v AuthorXView) {
 					</div>
 					if v.Overview != "" {
 						<div class="mt-5 max-w-[68ch]" data-clamp>
-							<p data-overview class="line-clamp-3 text-base leading-relaxed">{ v.Overview }</p>
+							<p data-overview class="line-clamp-3 text-base leading-relaxed whitespace-pre-line">{ plainText(v.Overview) }</p>
 							<button type="button" data-clamp-more class="mt-1 text-subheadline font-semibold text-tint">More</button>
 						</div>
 					}

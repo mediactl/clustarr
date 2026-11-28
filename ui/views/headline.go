@@ -19,6 +19,7 @@ package views
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -60,4 +61,26 @@ func headline(name string, kind commonv1.MediaKind) (string, string) {
 		sub = append(sub, p.Group)
 	}
 	return head, strings.Join(sub, " · ")
+}
+
+// markdownRef finds the residue Open Library's Markdown leaves in a plain
+// biography: a reference link "[Source][1]" (its text kept), a bare
+// "([Source][1])" citation, and a reference definition "[1]: http…".
+var (
+	mdCitation = regexp.MustCompile(`\s*\(\s*\[[^\]]*\]\[\d+\]\s*\)`)
+	mdRefLink  = regexp.MustCompile(`\[([^\]]+)\]\[\d+\]`)
+	mdRefDef   = regexp.MustCompile(`(?m)^\s*\[\d+\]:\s*\S+.*$`)
+	mdInline   = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)]+)\)`)
+	mdSpace    = regexp.MustCompile(`\n{3,}`)
+)
+
+// plainText is a provider's Markdown-flavoured text as plain prose
+// (2026-11-28: an author's bio showed "([Source][1]) [1]: http…").
+func plainText(s string) string {
+	s = mdCitation.ReplaceAllString(s, "")
+	s = mdRefDef.ReplaceAllString(s, "")
+	s = mdRefLink.ReplaceAllString(s, "$1")
+	s = mdInline.ReplaceAllString(s, "$1")
+	s = mdSpace.ReplaceAllString(s, "\n\n")
+	return strings.TrimSpace(s)
 }
