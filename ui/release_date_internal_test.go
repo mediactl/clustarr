@@ -30,6 +30,6 @@ import (
 func TestAReleaseDateReadsAtItsPrecision(t *testing.T) {
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	require.Equal(t, "1922", releaseDateLabel(time.Date(1922, 1, 1, 0, 0, 0, 0, time.UTC), now))
-	require.Equal(t, "Mar 1 1973", releaseDateLabel(time.Date(1973, 3, 1, 0, 0, 0, 0, time.UTC), now))
+	require.Equal(t, "Mar 1, 1973", releaseDateLabel(time.Date(1973, 3, 1, 0, 0, 0, 0, time.UTC), now))
 	require.Equal(t, "Yesterday", releaseDateLabel(time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC), now))
 }

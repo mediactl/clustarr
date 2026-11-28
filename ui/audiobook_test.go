@@ -161,7 +161,7 @@ func TestAudiobookPageIsTheMoviePageForARecording(t *testing.T) {
 	require.Regexp(t, `data-narrators>.*narrated by .*Rob Inglis`, body)
 	require.Contains(t, body, `data-series="Earthsea #1"`)
 	require.Contains(t, body, `<span data-runtime>3h 35m</span>`, "the parts' durations, the metadata naming none")
-	require.Contains(t, body, `<time datetime="2010-01-05" title="2010-01-05" data-released>Released Jan 5 2010</time>`)
+	require.Contains(t, body, `<time datetime="2010-01-05" title="2010-01-05" data-released>Released Jan 5, 2010</time>`)
 	requireTag(t, body, `data-abridged="false"`)
 	require.Contains(t, body, ">Unabridged<")
 	for provider, href := range map[string]string{
@@ -260,7 +260,7 @@ func TestAudiobookDetailsServesTheModalToHTMXAndThePageOtherwise(t *testing.T) {
 	require.NotContains(t, modal, "<html")
 	require.Contains(t, modal, `data-audiobook-modal="earthsea-ab"`)
 	require.Contains(t, modal, "Ursula K. Le Guin - A Wizard of Earthsea: The Earthsea Cycle, Book 1")
-	require.Contains(t, modal, "Narrated by Rob Inglis · Released Jan 5 2010 · Earthsea #1 · 3h 35m · MP3")
+	require.Contains(t, modal, "Narrated by Rob Inglis · Released Jan 5, 2010 · Earthsea #1 · 3h 35m · MP3")
 	require.Contains(t, modal, "Ged was the greatest sorcerer in Earthsea.")
 	require.Contains(t, modal, ">Fantasy<")
 	require.Contains(t, modal, `data-parts-table`)

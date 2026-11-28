@@ -263,9 +263,6 @@ templ bookXHero(v BookXView) {
 								}
 							}
 						}
-						@fact("monitored", "Monitored") {
-							{ monitoredTitle(b.Monitored) }
-						}
 						if size := totalSize(v.Files); size > 0 {
 							@fact("size", "Size") {
 								{ formatBytes(size) }

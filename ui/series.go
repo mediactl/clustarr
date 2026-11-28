@@ -235,7 +235,7 @@ func seasonRow(series *catalogv1.Series, number int32) views.SeasonRow {
 		if st.Number == number {
 			row.Monitored, row.Episodes, row.Files, row.SizeBytes = st.Monitored, st.EpisodeCount, st.EpisodeFileCount, st.SizeBytes
 			if st.NextAiring != nil {
-				row.NextAiring = st.NextAiring.UTC().Format("2006-01-02")
+				row.NextAiring = st.NextAiring.UTC().Format("Jan 2, 2006")
 			}
 		}
 	}
@@ -328,7 +328,7 @@ func episodeStatus(ep *catalogv1.Episode, monitored bool, now time.Time) views.R
 }
 
 // relativeDate is Sonarr's relative air date: Today, Yesterday or
-// Tomorrow, else its short date ("Sep 21 2022"). Both are UTC calendar
+// Tomorrow, else its short date ("Sep 21, 2022"). Both are UTC calendar
 // days, as air dates are.
 func relativeDate(t, now time.Time) string {
 	day := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
@@ -340,7 +340,7 @@ func relativeDate(t, now time.Time) string {
 	case 1:
 		return "Tomorrow"
 	}
-	return t.Format("Jan 2 2006")
+	return t.Format("Jan 2, 2006")
 }
 
 // releaseDateLabel is a release's date at its precision (2026-11-28, the

@@ -174,7 +174,7 @@ func TestEpisodeRowsAreSonarrs(t *testing.T) {
 		"a file below the cutoff is an amber quality badge")
 	require.Contains(t, body, `data-finale="midseason"`)
 	require.Contains(t, body, ">Midseason Finale<")
-	require.Contains(t, body, `<time datetime="2022-09-21" title="2022-09-21">Sep 21 2022</time>`)
+	require.Contains(t, body, `<time datetime="2022-09-21" title="2022-09-21">Sep 21, 2022</time>`)
 	require.Contains(t, body, `hx-post="/library/default/episode/andor-s01e03/search" hx-target="#action-status"`)
 	require.Contains(t, body, `hx-post="/library/default/episode/andor-s01e03/search/interactive" hx-target="#episode-modal"`)
 	require.Regexp(t, `href="/library/default/episode/andor-s01e03"\s+preload="mouseover"[^>]*data-episode-title`, body,
@@ -270,7 +270,7 @@ func TestEpisodePageShowsWhatTheMoviePageShows(t *testing.T) {
 	require.Regexp(t, `href="/library/default/series/andor/seasons/1"[^>]*data-season-link[^>]*>Season 1<`, page)
 	require.Regexp(t, `data-episode-code="S01E01"[^>]*>Episode 1<`, page, "the meta line reads Season 1, Episode 1 (2026-11-28)")
 	require.Regexp(t, `data-absolute[^>]*>\(1\)<`, page)
-	require.Contains(t, page, `<time datetime="2022-09-21" title="2022-09-21" data-airdate>Aired Sep 21 2022</time>`)
+	require.Contains(t, page, `<time datetime="2022-09-21" title="2022-09-21" data-airdate>Aired Sep 21, 2022</time>`)
 	require.Contains(t, page, "39m", "the episode's runtime over the series' 45")
 	require.Contains(t, page, ">TV-14<")
 	require.Regexp(t, `data-still src="/art/search\?[^"]+"`, page, "the still, through the art proxy")

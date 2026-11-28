@@ -206,9 +206,6 @@ templ albumHero(v AlbumView) {
 								}
 							}
 						}
-						@fact("monitored", "Monitored") {
-							<span data-monitored-fact={ fmt.Sprintf("%t", a.Monitored) }>{ monitoredFact(a.Monitored) }</span>
-						}
 						if size := totalSize(v.Files); size > 0 {
 							@fact("size", "Size") {
 								{ formatBytes(size) }
@@ -263,14 +260,6 @@ func releasedLabel(a AlbumRow) string {
 		return "Releases " + a.ReleaseDateLabel
 	}
 	return "Released " + a.ReleaseDateLabel
-}
-
-// monitoredFact is the Monitored fact's word.
-func monitoredFact(monitored bool) string {
-	if monitored {
-		return "Monitored"
-	}
-	return "Unmonitored"
 }
 
 // albumStatusLabel is the Status fact in words, as the episode page's: a
