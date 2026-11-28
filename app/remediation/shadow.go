@@ -103,6 +103,17 @@ type shadowStart struct {
 	wake   map[Key]bool
 	due    map[Key]struct{}
 	missed map[string]int // kind/planner
+	// stored is the cursors the store held when this manager started, read
+	// once (cursors). early is the keys named before the reckoning was
+	// made, by a bucket's waker catching up; blind the buckets whose
+	// cursor was missing or another incarnation's, so that what was
+	// written to them while no manager ran is unknown: with any, the start
+	// is not compared.
+	storedOnce sync.Once
+	stored     map[string]StoredCursor
+	storedErr  error
+	early      []Key
+	blind      []string
 	// wide names the resources whose replay reached more keys than refs
 	// hold: a start with any is the library's, and is counted out of the
 	// starts that show the cursors miss nothing.
@@ -242,7 +253,7 @@ func (r *Reconciler) DryRun(ctx context.Context, o client.Object) ([]Key, bool) 
 func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error), list func(ctx context.Context, m *watchMux) ([]client.Object, error)) error {
 	sh := w.shadow
 	r := sh.reader
-	cursors, err := r.Cursors(ctx)
+	cursors, err := sh.cursors(ctx)
 	if err != nil {
 		return err
 	}
@@ -401,6 +412,12 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	for _, t := range told {
 		progress.Floor(t.name, t.created, t.floor)
 	}
+	for _, k := range sh.early { // named by a bucket's waker before this was made
+		if _, ok := wake[k]; !ok {
+			wake[k] = false
+		}
+	}
+	sh.early = nil
 	sh.armed, sh.wake, sh.due, sh.wide = armed, wake, dueSet, res.wide
 	sh.mu.Unlock()
 	metrics.StartShadowKeys.WithLabelValues("fanout").Set(float64(len(res.wide)))
@@ -446,7 +463,7 @@ func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *p
 	}
 	passed, named := sh.wake[k]
 	_, due := sh.due[k]
-	armed := sh.armed
+	armed := sh.armed && len(sh.blind) == 0
 	if named {
 		sh.wake[k] = true
 	}
@@ -504,7 +521,8 @@ func (w *wakeTable) closeShadow() {
 	}
 	sh.wake, sh.due = nil, nil
 	if log := w.logger(); log != nil {
-		log.Info("remediation: the shadow start is over", "armed", sh.armed, "missed", strings.Join(summary, " "), "namedAndNeverPassed", left, "fanOuts", strings.Join(sh.wide, " "))
+		log.Info("remediation: the shadow start is over", "armed", sh.armed && len(sh.blind) == 0, "missed", strings.Join(summary, " "), "namedAndNeverPassed", left,
+			"fanOuts", strings.Join(sh.wide, " "), "bucketsWithNoCursor", strings.Join(sh.blind, " "))
 	}
 }
 

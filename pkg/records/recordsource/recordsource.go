@@ -126,6 +126,10 @@ type Source[K comparable] struct {
 	// lastRev and created belong to the run goroutine once Start returns.
 	lastRev uint64
 	created time.Time
+	// behindThrough, when set, is the revision the bucket ended at when the
+	// first watch opened behind it: the entries up to it were written
+	// while no waker watched (Resumer).
+	behindThrough uint64
 }
 
 // Sequenced is a queue that takes, with each add, the revision of the
@@ -139,6 +143,29 @@ type Sequenced[K comparable] interface {
 	At(bucket, created string, revision uint64) workqueue.TypedRateLimitingInterface[K]
 	Dealt(bucket, created string, revision uint64)
 }
+
+// Resumer is a Sequenced queue that says where a waker's first watch of a
+// bucket opens. Without one a waker opens at the bucket's end, and what was
+// written while no waker watched is never delivered: the pass each key gets
+// at a manager's start reads it. A queue that keeps the bucket's floor can
+// have the watch opened from it instead.
+type Resumer[K comparable] interface {
+	Sequenced[K]
+	// Resume is asked once, before the first watch of bucket's incarnation
+	// created, whose last revision is last. It answers the revision to
+	// open at, 0 for the bucket's end. With one, the entries from there
+	// up to last are what was written while no waker watched: each is
+	// handed to Behind in place of At, and Start returns only once they
+	// have been dealt with, so the queue's owner has them before any
+	// worker runs.
+	Resume(bucket, created string, last uint64) (from uint64)
+	// Behind is At for an entry written while no waker watched.
+	Behind(bucket, created string, revision uint64) workqueue.TypedRateLimitingInterface[K]
+}
+
+// behindDeadline bounds how long Start waits for the entries written while
+// no waker watched.
+const behindDeadline = 30 * time.Second
 
 // Bucket is the bucket the waker watches.
 func (s *Source[K]) Bucket() string { return s.bucket }
@@ -187,8 +214,9 @@ func (s *Source[K]) Start(ctx context.Context, q workqueue.TypedRateLimitingInte
 	deadline := time.Now().Add(openDeadline)
 	wait := reopenInitial
 	for {
-		w, _, err := s.open(ctx, kv, true)
+		w, _, err := s.open(ctx, kv, true, q)
 		if err == nil {
+			s.catchUp(ctx, w, q)
 			go s.run(ctx, kv, w, q)
 			return nil
 		}
@@ -212,7 +240,7 @@ func (s *Source[K]) Start(ctx context.Context, q workqueue.TypedRateLimitingInte
 // open, from lastRev+1 on a reopen, and from the start of a bucket that was
 // recreated (its creation time changed, or its last revision fell below
 // lastRev), which it reports.
-func (s *Source[K]) open(ctx context.Context, kv events.KV, first bool) (watch, bool, error) {
+func (s *Source[K]) open(ctx context.Context, kv events.KV, first bool, q workqueue.TypedRateLimitingInterface[K]) (watch, bool, error) {
 	st, err := kv.Status(ctx)
 	if err != nil {
 		return watch{}, false, err
@@ -222,8 +250,20 @@ func (s *Source[K]) open(ctx context.Context, kv events.KV, first bool) (watch, 
 	recreated := false
 	switch {
 	case first:
-		s.created, s.lastRev = st.Created, max(s.lastRev, st.LastRevision)
-		opts = append(opts, events.WatchUpdatesOnly())
+		s.created = st.Created
+		from := uint64(0)
+		if rq, ok := q.(Resumer[K]); ok {
+			from = rq.Resume(s.bucket, st.Created.UTC().Format(time.RFC3339Nano), st.LastRevision)
+		}
+		if from == 0 || from > st.LastRevision {
+			s.lastRev = max(s.lastRev, st.LastRevision)
+			opts = append(opts, events.WatchUpdatesOnly())
+			break
+		}
+		// From the queue's floor: the entries up to the bucket's end are
+		// what was written while no waker watched (catchUp).
+		s.behindThrough = st.LastRevision
+		opts = append(opts, events.WatchFromRevision(from))
 	case !st.Created.Equal(s.created) || st.LastRevision < s.lastRev:
 		recreated = true
 		s.created, s.lastRev, w.replayThrough = st.Created, 0, st.LastRevision
@@ -238,6 +278,32 @@ func (s *Source[K]) open(ctx context.Context, kv events.KV, first bool) (watch, 
 	}
 	w.ch, w.cancel = ch, cancel
 	return w, recreated, nil
+}
+
+// catchUp deals with the entries written while no waker watched, when the
+// first watch opened behind the bucket's end: it returns once the entry at
+// the revision the bucket ended at has been dealt with, or after
+// behindDeadline, and run takes the watch from there.
+func (s *Source[K]) catchUp(ctx context.Context, w watch, q workqueue.TypedRateLimitingInterface[K]) {
+	if s.behindThrough == 0 {
+		return
+	}
+	deadline := time.NewTimer(behindDeadline)
+	defer deadline.Stop()
+	for s.lastRev < s.behindThrough {
+		select {
+		case <-ctx.Done():
+			return
+		case <-deadline.C:
+			logging.FromContext(ctx).Warn("recordsource: the entries written while no waker watched were not all delivered in time; the watch goes on", "bucket", s.bucket, "at", s.lastRev, "through", s.behindThrough)
+			return
+		case e, ok := <-w.ch:
+			if !ok {
+				return
+			}
+			s.handle(e, w.replayThrough, q)
+		}
+	}
 }
 
 func (s *Source[K]) run(ctx context.Context, kv events.KV, w watch, q workqueue.TypedRateLimitingInterface[K]) {
@@ -285,7 +351,7 @@ func (s *Source[K]) reopen(ctx context.Context, kv events.KV, q workqueue.TypedR
 			return watch{}, false
 		case <-time.After(wait):
 		}
-		w, recreated, err := s.open(ctx, kv, false)
+		w, recreated, err := s.open(ctx, kv, false, q)
 		if err != nil {
 			wait = min(wait*2, reopenMax)
 			log.Warn("recordsource: could not reopen the records watch; retrying", "err", err, "in", wait)
@@ -311,7 +377,12 @@ func (s *Source[K]) handle(e events.Entry, replayThrough uint64, q workqueue.Typ
 		// bucket's floor, which may pass a revision only once this waker
 		// has dealt with it.
 		created := s.created.UTC().Format(time.RFC3339Nano)
-		q = sq.At(s.bucket, created, e.Revision)
+		if rq, ok := q.(Resumer[K]); ok && e.Revision <= s.behindThrough {
+			// Written while no waker watched.
+			q = rq.Behind(s.bucket, created, e.Revision)
+		} else {
+			q = sq.At(s.bucket, created, e.Revision)
+		}
 		defer sq.Dealt(s.bucket, created, e.Revision)
 	}
 	if e.Operation != events.KVPut {

@@ -444,3 +444,83 @@ func TestSourceHandsEveryEntrysRevisionToASequencedQueue(t *testing.T) {
 	require.Eventually(t, func() bool { return len(q.told()) >= len(want) }, 10*time.Second, 10*time.Millisecond)
 	assert.Equal(t, want, q.told())
 }
+
+// resumingQueue is a sequencedQueue that keeps a floor for the bucket
+// (Resumer): floor 0 is no floor.
+type resumingQueue struct {
+	*sequencedQueue
+	floor uint64
+}
+
+func (q *resumingQueue) Resume(bucket, created string, last uint64) uint64 {
+	q.say(fmt.Sprintf("resume %s last=%d", bucket, last))
+	if created == "" {
+		q.say("no incarnation")
+	}
+	if q.floor == 0 {
+		return 0
+	}
+	return q.floor + 1
+}
+
+func (q *resumingQueue) Behind(bucket, _ string, revision uint64) workqueue.TypedRateLimitingInterface[string] {
+	q.say(fmt.Sprintf("behind %s %d", bucket, revision))
+	return behindQueue{resumingQueue: q}
+}
+
+// behindQueue takes an entry written while no waker watched: its keys are
+// told, and never reach the queue.
+type behindQueue struct{ *resumingQueue }
+
+func (q behindQueue) Add(k string) { q.say("named " + k) }
+func (q behindQueue) AddWithOpts(_ priorityqueue.AddOpts, ks ...string) {
+	for _, k := range ks {
+		q.say("named " + k)
+	}
+}
+
+// A waker whose queue keeps the bucket's floor opens its first watch
+// there, not at the bucket's end (ADR-0025, part 3): what a worker wrote
+// while no waker watched is handed to the queue's owner, each entry as one
+// written behind, in order, before Start returns -- so before any worker of
+// the controller runs -- and what is written afterwards is an entry like
+// any other. With no floor it opens at the end, as every waker did, and
+// what was written before is never delivered.
+func TestAWakerOpensFromItsQueuesFloor(t *testing.T) {
+	bus, _ := realBus(t)
+	kv := bus.KV(events.BucketTranscodes)
+	b := events.BucketTranscodes
+	r1 := put(t, kv, "passed", records.StateAnswered) // at the floor: its wakes are passed
+	r2 := put(t, kv, "while-down", records.StateAnswered)
+	r3 := put(t, kv, "requested", records.StateRequested) // the loop's own write: no key
+	r4 := put(t, kv, "last", records.StateFailed)
+
+	q := &resumingQueue{sequencedQueue: &sequencedQueue{recordingQueue: newRecordingQueue(t)}, floor: r1}
+	require.NoError(t, New(bus, b, name).Start(t.Context(), q))
+	// Start has returned: everything written while no waker watched has
+	// been dealt with already.
+	assert.Equal(t, []string{
+		fmt.Sprintf("resume %s last=%d", b, r4),
+		fmt.Sprintf("behind %s %d", b, r2), "named media/while-down", fmt.Sprintf("dealt %s %d", b, r2),
+		fmt.Sprintf("behind %s %d", b, r3), fmt.Sprintf("dealt %s %d", b, r3),
+		fmt.Sprintf("behind %s %d", b, r4), "named media/last", fmt.Sprintf("dealt %s %d", b, r4),
+	}, q.told())
+	assert.Empty(t, q.keys(), "an entry written while no waker watched reached the queue")
+
+	r5 := put(t, kv, "live", records.StateAnswered)
+	require.Eventually(t, func() bool { return len(q.keys()) == 1 }, 10*time.Second, 10*time.Millisecond)
+	told := q.told()
+	assert.Equal(t, []string{fmt.Sprintf("at %s %d", b, r5), "add media/live", fmt.Sprintf("dealt %s %d", b, r5)}, told[len(told)-3:])
+
+	// No floor: the bucket's end, and nothing of what was written before.
+	none := &resumingQueue{sequencedQueue: &sequencedQueue{recordingQueue: newRecordingQueue(t)}}
+	require.NoError(t, New(bus, b, name).Start(t.Context(), none))
+	time.Sleep(200 * time.Millisecond)
+	assert.Equal(t, []string{fmt.Sprintf("resume %s last=%d", b, r5)}, none.told())
+	// A floor at the bucket's end: nothing was written while no waker
+	// watched, and the watch opens at the end.
+	level := &resumingQueue{sequencedQueue: &sequencedQueue{recordingQueue: newRecordingQueue(t)}, floor: r5}
+	require.NoError(t, New(bus, b, name).Start(t.Context(), level))
+	time.Sleep(200 * time.Millisecond)
+	assert.Equal(t, []string{fmt.Sprintf("resume %s last=%d", b, r5)}, level.told())
+}

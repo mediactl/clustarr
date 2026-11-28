@@ -77,7 +77,14 @@ var (
 	// the keys it named whose pass wrote nothing; StartShadowUnknownTotal
 	// would-be misses for keys no pass was ever recorded for.
 	StartShadowKeys = newGaugeVec("clustarr_start_shadow_keys",
-		"Keys in the shadow start's reckoning, by set (wake, owed, due, unknown, fanout).", "set")
+		"Keys in the shadow start's reckoning, by set (wake, owed, due, unknown, fanout, behind).", "set")
+	// StartShadowBucketBehind is, for each record bucket, how many
+	// revisions lay between its stored floor and its end when this
+	// manager's waker opened: what was written while no manager ran. -1 is
+	// a bucket with no cursor of its incarnation, whose start is not
+	// compared.
+	StartShadowBucketBehind = newGaugeVec("clustarr_start_shadow_bucket_behind",
+		"Revisions between a record bucket's stored floor and its end when this manager's waker opened; -1 with no cursor.", "bucket")
 	StartShadowMissedTotal = newCounterVec("clustarr_start_shadow_missed_total",
 		"Keys the start-up pass wrote for that a resumable start would not have woken, by key kind and what wrote.", "kind", "planner")
 	StartShadowOverwokenTotal = newCounterVec("clustarr_start_shadow_overwoken_total",
