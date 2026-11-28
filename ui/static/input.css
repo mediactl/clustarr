@@ -2311,6 +2311,48 @@ section[data-section] + section[data-section] {
     bottom: calc(3.625rem + 1.5rem + env(safe-area-inset-bottom));
   }
 }
+/* The guide (livetv_guide.templ): the channel column is the theme's width,
+   a phone's the logo over the number; the now line carries its time as a
+   tint capsule in the hours' row. */
+[data-guide-channels] {
+  width: 10rem;
+}
+@media (width < 40rem) {
+  [data-guide-channels] {
+    width: 76px;
+  }
+  [data-guide-channel] {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.25rem;
+    text-align: center;
+  }
+  [data-guide-channel] img[data-logo] {
+    width: 2.75rem;
+    height: 2rem;
+  }
+  [data-guide-channel-name] {
+    display: none;
+  }
+}
+[data-now-label] {
+  position: absolute;
+  top: 0.6875rem;
+  left: 1px;
+  translate: -50% 0;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 9999px;
+  background: var(--tint);
+  color: #000;
+  font-size: var(--fs-caption-2, 0.6875rem);
+  font-weight: 600;
+  line-height: 1.125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+[data-now-label]:empty {
+  display: none;
+}
 
 /* --- Grouped lists (Settings-style rows) ----------------------------------- */
 /* A grouped list is a platter of rows, each a hairline apart, inset from the
