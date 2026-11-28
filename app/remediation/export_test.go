@@ -63,3 +63,6 @@ func KindWatchForTest(c cache.Cache, obj client.Object, h handler.TypedEventHand
 	m.watch = &kindWatch{cache: c, mux: m}
 	return m.watch, m.watch.listed
 }
+
+// EventsOf is how many Events notes counts about o.
+func EventsOf(notes *EventNotes, o client.Object) uint64 { return notes.of(o.GetUID()) }
