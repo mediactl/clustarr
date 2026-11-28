@@ -218,7 +218,8 @@ func (k *kvHandle) Watch(ctx context.Context, pattern string, opts ...events.Wat
 		return nil, err
 	}
 	var wopts []jetstream.WatchOpt
-	switch o := events.ResolveWatchOptions(opts); {
+	o := events.ResolveWatchOptions(opts)
+	switch {
 	case o.UpdatesOnly:
 		wopts = append(wopts, jetstream.UpdatesOnly())
 	case o.FromRevision > 0:
@@ -242,6 +243,11 @@ func (k *kvHandle) Watch(ctx context.Context, pattern string, opts ...events.Wat
 					return
 				}
 				if e == nil {
+					// The watcher's own mark that the initial values are
+					// delivered.
+					if o.MarkSynced {
+						q.Push(events.Entry{Bucket: k.name, Operation: events.KVSynced})
+					}
 					continue
 				}
 				q.Push(entryOf(k.name, e))
@@ -317,5 +323,5 @@ func (k *kvHandle) Status(ctx context.Context) (events.KVStatus, error) {
 		return events.KVStatus{}, fmt.Errorf("natsbus: status %s: %T carries no stream info", k.name, st)
 	}
 	info := bs.StreamInfo()
-	return events.KVStatus{Bucket: k.name, LastRevision: info.State.LastSeq, Created: info.Created}, nil
+	return events.KVStatus{Bucket: k.name, LastRevision: info.State.LastSeq, FirstRevision: info.State.FirstSeq, Created: info.Created}, nil
 }

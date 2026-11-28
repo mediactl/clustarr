@@ -85,6 +85,22 @@ var (
 	// compared.
 	StartShadowBucketBehind = newGaugeVec("clustarr_start_shadow_bucket_behind",
 		"Revisions between a record bucket's stored floor and its end when this manager's waker opened; -1 with no cursor.", "bucket")
+	// StartShadowBucketCatchUp is what a bucket's waker caught up on from
+	// its floor at this start: how many entries, and how long it took.
+	StartShadowBucketCatchUp = newGaugeVec("clustarr_start_shadow_bucket_catchup",
+		"What a record bucket's waker caught up on from its floor at this start, by bucket and measure (entries, seconds).", "bucket", "measure")
+	// StartShadowBucketTrimmedTotal counts the starts at which a bucket's
+	// oldest revision was past its stored floor: an entry written and gone
+	// again while no manager ran would have been delivered by nothing.
+	StartShadowBucketTrimmedTotal = newCounterVec("clustarr_start_shadow_bucket_trimmed_total",
+		"Starts at which a record bucket's oldest revision was past its stored floor.", "bucket")
+	// StartShadowUncompared is how many sources this start could not
+	// answer for (a library kind or a bucket with no cursor, the custom
+	// resources before a start has recorded them): with any, the start is
+	// compared for the rest and does not count among those that show the
+	// cursors miss nothing.
+	StartShadowUncompared = newGaugeVec("clustarr_start_shadow_uncompared",
+		"Sources this start's reckoning could not answer for; 0 is a start that counts.")
 	StartShadowMissedTotal = newCounterVec("clustarr_start_shadow_missed_total",
 		"Keys the start-up pass wrote for that a resumable start would not have woken, by key kind and what wrote.", "kind", "planner")
 	StartShadowOverwokenTotal = newCounterVec("clustarr_start_shadow_overwoken_total",

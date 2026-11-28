@@ -105,10 +105,12 @@ type shadowStart struct {
 	missed map[string]int // kind/planner
 	// stored is the cursors the store held when this manager started, read
 	// once (cursors). early is the keys named before the reckoning was
-	// made, by a bucket's waker catching up; blind the buckets whose
-	// cursor was missing or another incarnation's, so that what was
-	// written to them while no manager ran is unknown: with any, the start
-	// is not compared.
+	// made, by a bucket's waker catching up. blind is the sources this
+	// start cannot answer for (uncompared): a bucket whose cursor was
+	// missing or another incarnation's, the custom resources before a
+	// start has recorded them, a library kind with no cursor. The start is
+	// compared for the rest -- but for a library kind, which disarms it --
+	// and does not count among those that show the cursors miss nothing.
 	storedOnce sync.Once
 	stored     map[string]StoredCursor
 	storedErr  error
@@ -297,7 +299,11 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 		unknown += n
 		c, ok := cursors[kindSource(m.kind)]
 		if !ok {
-			armed = false // never recorded: its first floor is written when this start settles
+			// Never recorded: its first floor is written when this start
+			// settles. What changed in it is unknown, and what it wakes
+			// is every kind's keys, so nothing is compared.
+			armed = false
+			w.uncompared(kindSource(m.kind))
 			continue
 		}
 		head, err := r.Head(ctx, m.kind)
@@ -375,7 +381,12 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 		if res, err = w.reckonResources(ctx, ws, compare, list, wake); err != nil {
 			return err
 		}
-		armed = armed && compare
+		if !compare {
+			// The rows and the buckets are compared all the same: a
+			// resource edited while no manager ran would then show as a
+			// miss, to be read by hand, and the start does not count.
+			w.uncompared(resourcesSource)
+		}
 		unknown += res.unknown
 		w.mu.Lock()
 		w.resources, w.gone = res.found, append(gone, res.gone...)
@@ -479,7 +490,7 @@ func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *p
 	}
 	passed, named := sh.wake[k]
 	_, due := sh.due[k]
-	armed := sh.armed && len(sh.blind) == 0
+	armed := sh.armed
 	if named {
 		sh.wake[k] = true
 	}
@@ -537,8 +548,8 @@ func (w *wakeTable) closeShadow() {
 	}
 	sh.wake, sh.due = nil, nil
 	if log := w.logger(); log != nil {
-		log.Info("remediation: the shadow start is over", "armed", sh.armed && len(sh.blind) == 0, "missed", strings.Join(summary, " "), "namedAndNeverPassed", left,
-			"fanOuts", strings.Join(sh.wide, " "), "bucketsWithNoCursor", strings.Join(sh.blind, " "))
+		log.Info("remediation: the shadow start is over", "armed", sh.armed, "counts", sh.armed && len(sh.blind) == 0 && len(sh.wide) == 0,
+			"missed", strings.Join(summary, " "), "namedAndNeverPassed", left, "fanOuts", strings.Join(sh.wide, " "), "uncompared", strings.Join(sh.blind, " "))
 	}
 }
 

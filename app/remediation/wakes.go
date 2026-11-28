@@ -443,8 +443,18 @@ func (q taggedPriorityQueue) At(bucket, created string, revision uint64) workque
 
 // Resume says where a records waker's first watch of a bucket opens
 // (recordsource.Resumer): buckets.go.
-func (q taggedPriorityQueue) Resume(bucket, created string, last uint64) uint64 {
-	return q.w.resume(bucket, created, last)
+func (q taggedPriorityQueue) Resume(bucket, created string, first, last uint64) uint64 {
+	return q.w.resume(bucket, created, first, last)
+}
+
+// CaughtUp records how much a waker's catch-up delivered and how long it
+// took.
+func (q taggedPriorityQueue) CaughtUp(bucket string, entries int, took time.Duration, complete bool) {
+	metrics.StartShadowBucketCatchUp.WithLabelValues(bucket, "entries").Set(float64(entries))
+	metrics.StartShadowBucketCatchUp.WithLabelValues(bucket, "seconds").Set(took.Seconds())
+	if !complete {
+		q.w.uncompared("bucket/" + bucket + " (catch-up cut short)")
+	}
 }
 
 // Behind is At for an entry written while no manager ran.

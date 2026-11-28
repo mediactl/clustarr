@@ -452,7 +452,14 @@ type resumingQueue struct {
 	floor uint64
 }
 
-func (q *resumingQueue) Resume(bucket, created string, last uint64) uint64 {
+func (q *resumingQueue) CaughtUp(bucket string, entries int, _ time.Duration, complete bool) {
+	q.say(fmt.Sprintf("caught up %s entries=%d complete=%t", bucket, entries, complete))
+}
+
+func (q *resumingQueue) Resume(bucket, created string, first, last uint64) uint64 {
+	if first > last {
+		q.say("first revision past the last")
+	}
 	q.say(fmt.Sprintf("resume %s last=%d", bucket, last))
 	if created == "" {
 		q.say("no incarnation")
@@ -504,6 +511,7 @@ func TestAWakerOpensFromItsQueuesFloor(t *testing.T) {
 		fmt.Sprintf("behind %s %d", b, r2), "named media/while-down", fmt.Sprintf("dealt %s %d", b, r2),
 		fmt.Sprintf("behind %s %d", b, r3), fmt.Sprintf("dealt %s %d", b, r3),
 		fmt.Sprintf("behind %s %d", b, r4), "named media/last", fmt.Sprintf("dealt %s %d", b, r4),
+		fmt.Sprintf("caught up %s entries=3 complete=true", b),
 	}, q.told())
 	assert.Empty(t, q.keys(), "an entry written while no waker watched reached the queue")
 
@@ -523,4 +531,32 @@ func TestAWakerOpensFromItsQueuesFloor(t *testing.T) {
 	require.NoError(t, New(bus, b, name).Start(t.Context(), level))
 	time.Sleep(200 * time.Millisecond)
 	assert.Equal(t, []string{fmt.Sprintf("resume %s last=%d", b, r5)}, level.told())
+
+	// The bucket's last revision is of an entry that is gone, as one that
+	// expired is: the catch-up ends on the watch's own mark, not on a
+	// revision that will never be delivered.
+	gone := &resumingQueue{sequencedQueue: &sequencedQueue{recordingQueue: newRecordingQueue(t)}, floor: r4}
+	began := time.Now()
+	require.NoError(t, New(endedLater{Bus: bus}, b, name).Start(t.Context(), gone))
+	assert.Less(t, time.Since(began), 5*time.Second, "the catch-up waited for a revision that was never coming")
+	told = gone.told()
+	assert.Equal(t, []string{
+		fmt.Sprintf("resume %s last=%d", b, r5+3),
+		fmt.Sprintf("behind %s %d", b, r5), "named media/live", fmt.Sprintf("dealt %s %d", b, r5),
+		fmt.Sprintf("caught up %s entries=1 complete=true", b),
+	}, told)
+}
+
+// endedLater is a bus whose buckets say they ended three revisions later
+// than anything they hold: entries written and gone again.
+type endedLater struct{ Bus }
+
+func (b endedLater) KV(bucket string) events.KV { return endedLaterKV{KV: b.Bus.KV(bucket)} }
+
+type endedLaterKV struct{ events.KV }
+
+func (k endedLaterKV) Status(ctx context.Context) (events.KVStatus, error) {
+	st, err := k.KV.Status(ctx)
+	st.LastRevision += 3
+	return st, err
 }

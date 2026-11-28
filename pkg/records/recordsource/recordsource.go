@@ -152,15 +152,18 @@ type Sequenced[K comparable] interface {
 type Resumer[K comparable] interface {
 	Sequenced[K]
 	// Resume is asked once, before the first watch of bucket's incarnation
-	// created, whose last revision is last. It answers the revision to
-	// open at, 0 for the bucket's end. With one, the entries from there
-	// up to last are what was written while no waker watched: each is
-	// handed to Behind in place of At, and Start returns only once they
-	// have been dealt with, so the queue's owner has them before any
-	// worker runs.
-	Resume(bucket, created string, last uint64) (from uint64)
+	// created, which holds revisions first to last. It answers the
+	// revision to open at, 0 for the bucket's end. With one, the entries
+	// from there up to last are what was written while no waker watched:
+	// each is handed to Behind in place of At, and Start returns only
+	// once the bucket says they have all been delivered, so the queue's
+	// owner has them before any worker runs.
+	Resume(bucket, created string, first, last uint64) (from uint64)
 	// Behind is At for an entry written while no waker watched.
 	Behind(bucket, created string, revision uint64) workqueue.TypedRateLimitingInterface[K]
+	// CaughtUp is told how many entries the catch-up delivered and how
+	// long it took; complete is false when it ended on behindDeadline.
+	CaughtUp(bucket string, entries int, took time.Duration, complete bool)
 }
 
 // behindDeadline bounds how long Start waits for the entries written while
@@ -253,7 +256,7 @@ func (s *Source[K]) open(ctx context.Context, kv events.KV, first bool, q workqu
 		s.created = st.Created
 		from := uint64(0)
 		if rq, ok := q.(Resumer[K]); ok {
-			from = rq.Resume(s.bucket, st.Created.UTC().Format(time.RFC3339Nano), st.LastRevision)
+			from = rq.Resume(s.bucket, st.Created.UTC().Format(time.RFC3339Nano), st.FirstRevision, st.LastRevision)
 		}
 		if from == 0 || from > st.LastRevision {
 			s.lastRev = max(s.lastRev, st.LastRevision)
@@ -263,7 +266,7 @@ func (s *Source[K]) open(ctx context.Context, kv events.KV, first bool, q workqu
 		// From the queue's floor: the entries up to the bucket's end are
 		// what was written while no waker watched (catchUp).
 		s.behindThrough = st.LastRevision
-		opts = append(opts, events.WatchFromRevision(from))
+		opts = append(opts, events.WatchFromRevision(from), events.WatchMarkSynced())
 	case !st.Created.Equal(s.created) || st.LastRevision < s.lastRev:
 		recreated = true
 		s.created, s.lastRev, w.replayThrough = st.Created, 0, st.LastRevision
@@ -281,16 +284,23 @@ func (s *Source[K]) open(ctx context.Context, kv events.KV, first bool, q workqu
 }
 
 // catchUp deals with the entries written while no waker watched, when the
-// first watch opened behind the bucket's end: it returns once the entry at
-// the revision the bucket ended at has been dealt with, or after
-// behindDeadline, and run takes the watch from there.
+// first watch opened behind the bucket's end: it returns once the watch
+// has marked that everything the bucket held is delivered (not at a
+// revision: the bucket's last may be of an entry that has since expired),
+// or after behindDeadline, and run takes the watch from there.
 func (s *Source[K]) catchUp(ctx context.Context, w watch, q workqueue.TypedRateLimitingInterface[K]) {
 	if s.behindThrough == 0 {
 		return
 	}
+	began, entries, complete := time.Now(), 0, false
+	defer func() {
+		if rq, ok := q.(Resumer[K]); ok {
+			rq.CaughtUp(s.bucket, entries, time.Since(began), complete)
+		}
+	}()
 	deadline := time.NewTimer(behindDeadline)
 	defer deadline.Stop()
-	for s.lastRev < s.behindThrough {
+	for {
 		select {
 		case <-ctx.Done():
 			return
@@ -301,6 +311,11 @@ func (s *Source[K]) catchUp(ctx context.Context, w watch, q workqueue.TypedRateL
 			if !ok {
 				return
 			}
+			if e.Operation == events.KVSynced {
+				complete = true
+				return
+			}
+			entries++
 			s.handle(e, w.replayThrough, q)
 		}
 	}
@@ -371,6 +386,9 @@ func (s *Source[K]) reopen(ctx context.Context, kv events.KV, q workqueue.TypedR
 // (requested, withdrawn), deletes, purges and undecodable values only move
 // lastRev.
 func (s *Source[K]) handle(e events.Entry, replayThrough uint64, q workqueue.TypedRateLimitingInterface[K]) {
+	if e.Operation == events.KVSynced {
+		return // the catch-up's mark, read late: no entry of the bucket
+	}
 	s.lastRev = max(s.lastRev, e.Revision)
 	if sq, ok := q.(Sequenced[K]); ok {
 		// Every entry, whatever becomes of it: the queue's owner keeps the
