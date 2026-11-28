@@ -22,7 +22,9 @@ import (
 	"time"
 
 	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
@@ -151,3 +153,39 @@ func (w *wakeTable) inputAt(source, name string) {
 		p.Floor(source, name, 1)
 	}
 }
+
+// The owed keys at a start. A key is owed when something that cannot be
+// replayed asked for it -- a resource's event, a book's grant, the dubs
+// list -- and stays owed until a pass of it that began afterwards. A start
+// queues them, whatever else it does: the start-up pass does not reach
+// every key (an item idle at a start is left to its watches), so a key
+// owed when the last manager stopped could wait on nothing. Queued again,
+// each is owed again until it is passed.
+
+// triggerOwed is the trigger of a pass a start queued because the key was
+// owed when the last manager stopped.
+const triggerOwed = "owed"
+
+// owedSource queues the keys the store holds as owed, once, when the
+// controller starts.
+type owedSource struct{ reader StartReader }
+
+var _ source.TypedSource[Key] = owedSource{}
+
+// Start implements source.TypedSource.
+func (s owedSource) Start(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
+	keys, err := s.reader.Owed(ctx)
+	if err != nil {
+		// Not a reason to keep the loop from starting: the keys stay owed,
+		// and the next start reads them again.
+		logging.FromContext(ctx).Warn("remediation: the owed keys could not be read; they are not queued by this start", "err", err)
+		return nil
+	}
+	for _, k := range keys {
+		q.Add(k)
+	}
+	return nil
+}
+
+// String implements fmt.Stringer for the controller's logs.
+func (owedSource) String() string { return "remediation owed keys" }

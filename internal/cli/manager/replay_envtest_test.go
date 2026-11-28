@@ -89,6 +89,7 @@ func TestEveryReplaySourceIsListed(t *testing.T) {
 	env := starttest.StartEnv(t)
 	o := testOptions()
 	o.Autoscale = false
+	withProgress(t, env.Config, &o)
 	var loop *remediation.Reconciler
 	o.loop = func(r *remediation.Reconciler) { loop = r }
 	mgr, err := newManager(t, env.Config, o)
@@ -283,6 +284,7 @@ func TestAReplaysDryRunOnlyNamesKeys(t *testing.T) {
 	env := starttest.StartEnv(t)
 	o := testOptions()
 	o.Autoscale = false
+	withProgress(t, env.Config, &o)
 	var loop *remediation.Reconciler
 	o.loop = func(r *remediation.Reconciler) { loop = r }
 	mgr, err := newManager(t, env.Config, o)
