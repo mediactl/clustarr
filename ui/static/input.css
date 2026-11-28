@@ -2226,16 +2226,23 @@ select[data-segment-select]:focus-visible {
   line-height: var(--lh-subheadline);
   --tracking: var(--ls-subheadline);
 }
-/* A named style on a row title keeps its own leading over the vendored
-   title's leading-snug (a downloads client card's Headline, round 8). */
+/* A named style on a row title is the whole style, over the vendored
+   title's text-sm and leading-snug, which the class merge keeps beside a
+   name it does not know (a downloads client card's Headline, rounds 8-9). */
 [data-slot="item-title"].text-headline {
+  font-size: var(--fs-headline);
   line-height: var(--lh-headline);
+  --tracking: var(--ls-headline);
 }
 [data-slot="item-title"].text-footnote {
+  font-size: var(--fs-footnote);
   line-height: var(--lh-footnote);
+  --tracking: var(--ls-footnote);
 }
 [data-slot="item-title"].text-subheadline {
+  font-size: var(--fs-subheadline);
   line-height: var(--lh-subheadline);
+  --tracking: var(--ls-subheadline);
 }
 /* A row title is Body unless the view names another style (a card's
    Headline title). */
@@ -2994,6 +3001,11 @@ html[data-selecting-rows] [data-toolbar-group] {
    top row does not hold Edit. */
 [data-bottom-bar][data-selection-only] {
   display: none;
+}
+/* An open sheet covers the foot bar: its gold Edit no longer glows
+   through the sheet (the designer's round 9). */
+body:has([data-slot="dialog-content"][data-open]) [data-bottom-bar] {
+  visibility: hidden;
 }
 [data-selecting] [data-bottom-bar][data-selection-only] {
   display: flex;

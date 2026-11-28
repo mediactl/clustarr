@@ -135,20 +135,34 @@ templ linksFact(links []Link) {
 	}
 }
 
-// linksInline are a few links as their marks and names in the tint.
+// linksInline are a few links as their marks and names in the tint; a
+// provider with no brand mark of its own shows its name alone, from the
+// edge (the designer's round 9: a stand-in glyph reads as an empty gap).
 templ linksInline(links []Link) {
 	<span class="flex flex-wrap gap-x-3 gap-y-1">
 		for _, l := range links {
 			<a href={ templ.URL(l.Href) } target="_blank" rel="noreferrer" class="inline-flex items-center gap-1.5 text-tint hover:opacity-80" data-provider-link={ l.Provider } title={ l.Label }>
-				if l.Provider != "" {
+				if brandMark(l.Provider) {
 					<img src={ "/static/providers/" + l.Provider + ".svg" } alt={ l.Label } class="h-3.5 w-auto"/>
+					<span aria-hidden="true">{ l.Label }</span>
 				} else {
-					@icon.Icon("external-link")(icon.Props{Class: "size-3.5"})
+					<span>{ l.Label }</span>
 				}
-				<span aria-hidden="true">{ l.Label }</span>
 			</a>
 		}
 	</span>
+}
+
+// brandMark reports whether a provider's file under static/providers is
+// its own mark (Simple Icons' CC0 marks, IMDb's badge, TMDB's and TVDB's
+// logos) rather than a glyph drawn to stand in for one.
+func brandMark(provider string) bool {
+	switch provider {
+	case ProviderIMDb, ProviderTMDB, ProviderTVDB, ProviderMusicBrainz, ProviderDiscogs, ProviderWikipedia,
+		ProviderAniList, ProviderMAL, ProviderAudible, ProviderGoodreads:
+		return true
+	}
+	return false
 }
 
 // linksMenu is an item's many links behind one "Links" pull-down

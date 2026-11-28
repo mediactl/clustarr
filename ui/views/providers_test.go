@@ -81,6 +81,9 @@ func TestProviderLinksRenderTheNewLogos(t *testing.T) {
 	html := b.String()
 	require.Contains(t, html, `<img src="/static/providers/musicbrainz.svg" alt="MusicBrainz"`)
 	require.Contains(t, html, `data-provider-link="musicbrainz"`)
-	require.Contains(t, html, `<img src="/static/providers/comicvine.svg" alt="ComicVine"`)
-	require.Contains(t, html, `lucide-external-link`, "a link naming no provider keeps the generic icon")
+	// A provider with no brand mark (ComicVine's file is a drawn stand-in),
+	// and a link naming none, show the name alone (the designer's round 9).
+	require.NotContains(t, html, `<img src="/static/providers/comicvine.svg"`)
+	require.Regexp(t, `data-provider-link="comicvine"[^>]*><span>ComicVine</span>`, html)
+	require.Regexp(t, `href="https://example.org/"[^>]*><span>Elsewhere</span>`, html)
 }
