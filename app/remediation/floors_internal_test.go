@@ -354,6 +354,27 @@ func (b *bucketWaker) Start(_ context.Context, q workqueue.TypedRateLimitingInte
 	return nil
 }
 
+// behind is one entry written while no manager ran reaching the waker as
+// it catches up from the floor the loop gave it.
+func (b *bucketWaker) behind(created string, revision uint64, keys ...Key) {
+	rq := b.q.(interface {
+		Behind(bucket, created string, revision uint64) workqueue.TypedRateLimitingInterface[Key]
+		Dealt(bucket, created string, revision uint64)
+	})
+	q := rq.Behind(b.bucket, created, revision)
+	for _, k := range keys {
+		q.Add(k)
+	}
+	rq.Dealt(b.bucket, created, revision)
+}
+
+// resume asks the loop where the waker's first watch opens.
+func (b *bucketWaker) resume(created string, last uint64) uint64 {
+	return b.q.(interface {
+		Resume(bucket, created string, last uint64) uint64
+	}).Resume(b.bucket, created, last)
+}
+
 // entry is one bucket entry reaching the waker: it adds keys, or none.
 func (b *bucketWaker) entry(created string, revision uint64, keys ...Key) {
 	sq := b.q.(interface {
