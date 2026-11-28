@@ -2123,7 +2123,7 @@ section[data-section] + section[data-section] {
   line-height: var(--lh-callout);
   color: rgba(255, 255, 255, 0.75);
 }
-[data-hero-meta] > :not(:first-child):not([data-provider-link], :has([data-provider-link]), [data-slot="badge"])::before {
+[data-hero-meta] > :not(:first-child):not([data-provider-link], :has([data-provider-link], [data-links-menu]), [data-slot="badge"], [data-slot="dropdown-menu"])::before {
   content: "·";
   margin-inline: 0.4em;
   color: var(--label-2);
