@@ -456,6 +456,31 @@ second, and only from their second start.
   `clustarr_start_shadow_keys{set="wake|due|owed|unknown"}`; the first 100 misses of a
   start are logged with their keys, then a summary by kind and planner.
 
+- **A kind's cursor opens only over what the start accounts for** (the architect's gate,
+  2026-11-28, and what building it found). The rows written while no manager ran reach a
+  start in the cache's first list, unheld, in the start-up pass's queue. Until then a live
+  event raised the kind's `seen` at once, and a relist delivered whole did too: with no
+  reckoning to hold those rows' keys (it failed, it came late, the kind had no cursor) the
+  floor was told past them, and a manager killed before its start-up pass ended would have
+  left the next start a floor above writes nothing had passed. Harmless while every start
+  passes every key; a lost wake from 2.4. So each kind's source is closed at a start
+  (`floorSource.open`) and opened by one of two things: the reckoning, in the same step
+  that places its holds, or a settled start that passed every key (`wakeTable.passesAll`,
+  true while the start-up pass exists). Closed, nothing raises `seen`; a relist delivered
+  whole only raises what the settled start lifts to. A start that neither replayed a kind
+  nor passed every key leaves it closed for the life of the process, and says so. A
+  reckoning made after the first passes stopped waiting (one minute) holds nothing and
+  opens nothing: a pass may already have run for a key it would hold, and nothing would
+  release that hold. **2.4's fallback is the old start**: a reckoning that fails or comes
+  late runs the full start-up pass, and sets `passesAll` for that start alone.
+  `TestAKindsCursorStaysUntilTheStartAccountsForIt`.
+- **`pureHandler` certifies `Create` only**: a dry run calls nothing else. S1's `Update`
+  tells the profile wake of a file's change, and the marker says nothing of it.
+- **`keys{set="unknown"}`** is the library rows no pass was ever recorded for, counted by
+  the reckoning (one anti-join a kind): the exit rule's count begins at the start that has
+  it near zero. A custom resource's keys join it with (c2).
+- **The over-woken count is an upper bound**: stored refs err towards too many keys.
+
 **(c2)**: custom resources (the stored `handled_rv` against the cache; a stub for one
 deleted while no manager ran); the in-flight phases, downloads Pending with the NoSlot
 reason among them; a bucket's floor below the revision its waker's watch opened at, counted

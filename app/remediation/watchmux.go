@@ -77,8 +77,11 @@ var libraryKinds = map[string]bool{
 // LibraryKinds is the kinds the loop treats as rows, sorted.
 func LibraryKinds() []string { return slices.Sorted(maps.Keys(libraryKinds)) }
 
+// kindSourcePrefix begins the name of a library kind's ordered source.
+const kindSourcePrefix = "kind/"
+
 // kindSource names a library kind as an ordered source.
-func kindSource(kind string) string { return "kind/" + kind }
+func kindSource(kind string) string { return kindSourcePrefix + kind }
 
 // watches collects the loop's object watches by the kind watched, in the
 // order the kinds were first named.

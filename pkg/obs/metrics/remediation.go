@@ -67,13 +67,14 @@ var (
 	// The shadow start (ADR-0025, part 1; the resumable-reconcile design
 	// §9): beside the start-up pass, the loop reckons what a start that
 	// passed only what changed would have woken. StartShadowKeys is the
-	// reckoning's sizes (wake, owed, due); StartShadowMissedTotal the keys
+	// reckoning's sizes (wake, owed, due, and unknown: the library rows no
+	// pass was ever recorded for); StartShadowMissedTotal the keys
 	// the start-up pass wrote for that the reckoning did not name and that
 	// were not due, by key kind and what wrote; StartShadowOverwokenTotal
 	// the keys it named whose pass wrote nothing; StartShadowUnknownTotal
 	// would-be misses for keys no pass was ever recorded for.
 	StartShadowKeys = newGaugeVec("clustarr_start_shadow_keys",
-		"Keys in the shadow start's reckoning, by set (wake, owed, due).", "set")
+		"Keys in the shadow start's reckoning, by set (wake, owed, due, unknown).", "set")
 	StartShadowMissedTotal = newCounterVec("clustarr_start_shadow_missed_total",
 		"Keys the start-up pass wrote for that a resumable start would not have woken, by key kind and what wrote.", "kind", "planner")
 	StartShadowOverwokenTotal = newCounterVec("clustarr_start_shadow_overwoken_total",
