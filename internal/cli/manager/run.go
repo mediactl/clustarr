@@ -494,6 +494,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				Start:               remediationmanager.StoreStart(o.progress, o.libraryStore),
 				Triggers:            o.triggers,
 				RawSources:          o.rawSources,
+				Loop:                o.loop,
 				// A standalone graft Job runs on the cpu pool's pod template
 				// (loop spec §4.12): the transcode manager's own.
 				GraftPool: transcodemanager.PoolConfig(transcodeOptions(o, ledger)),
