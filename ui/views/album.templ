@@ -299,43 +299,32 @@ func albumStatusLabel(a AlbumRow) string {
 	}
 }
 
-// tracksSection is the album's Tracks table (design §9.2): the disc and
-// number, title, duration, and the attributed file's audio cells -- codec,
-// bitrate, sample rate and bit depth, size -- with a dot saying whether a
-// file is attributed or the track is missing.
+// tracksSection is the album's track list (2026-11-28, the Liquid Glass
+// redesign, after the Music app; Lidarr's table until then): no column
+// heads, a track a row of its number, its title and its duration, a missing
+// track dimmed, the attributed file's audio (codec, bitrate, sample rate,
+// size, each keeping its data-cell) one quiet line at the row's end.
 templ tracksSection(v AlbumView) {
 	<section data-section="tracks" data-tracks={ fmt.Sprint(len(v.Tracks)) } class="mb-8">
 		@sectionTitle("Tracks")
 		if len(v.Tracks) == 0 {
-			@emptyNote("No tracks yet: they arrive with the album's metadata.", "panel rounded-xl border border-border bg-card", nil)
+			@emptyNote("No tracks yet: they arrive with the album's metadata.", "text-label-2", nil)
 		} else {
-			<div class="panel rounded-xl border border-border bg-card">
+			<div class="panel overflow-hidden">
 				@table.Table(table.Props{Attributes: templ.Attributes{"data-track-table": ""}}) {
-					@table.Header() {
+					@table.Header(table.HeaderProps{Class: "sr-only"}) {
 						@table.Row() {
-							@table.Head(table.HeadProps{Class: "w-10"}) {
-								<span class="sr-only">File</span>
-							}
-							@table.Head(table.HeadProps{Class: "w-14"}) {
+							@table.Head() {
 								#
 							}
 							@table.Head() {
 								Title
 							}
-							@table.Head(table.HeadProps{Class: "w-20 text-right"}) {
+							@table.Head() {
+								File
+							}
+							@table.Head() {
 								Duration
-							}
-							@table.Head(table.HeadProps{Class: "hidden md:table-cell"}) {
-								Codec
-							}
-							@table.Head(table.HeadProps{Class: "hidden md:table-cell"}) {
-								Bitrate
-							}
-							@table.Head(table.HeadProps{Class: "hidden lg:table-cell"}) {
-								Sample Rate
-							}
-							@table.Head(table.HeadProps{Class: "hidden text-right sm:table-cell"}) {
-								Size
 							}
 						}
 					}
@@ -346,47 +335,73 @@ templ tracksSection(v AlbumView) {
 					}
 				}
 			</div>
+			// The Music app's footer: the release, the songs and their time,
+			// the label.
+			<p data-album-footer class="mt-3 px-1 text-footnote text-label-2">
+				{ albumFooter(v) }
+			</p>
 		}
 	</section>
 }
 
-// trackRowView is one track: the status dot, its position, title (with an
-// explicit badge), duration and its file's cells, empty for a missing
-// track.
+// albumFooter is the track list's footer line: "December 12, 2025 · 15
+// songs, 48m · Epic".
+func albumFooter(v AlbumView) string {
+	var parts []string
+	if v.Row.ReleaseDate != "" {
+		parts = append(parts, releasedLabel(v.Row))
+	}
+	songs := fmt.Sprintf("%d songs", len(v.Tracks))
+	if len(v.Tracks) == 1 {
+		songs = "1 song"
+	}
+	if v.Duration != "" {
+		songs += ", " + v.Duration
+	}
+	parts = append(parts, songs)
+	if v.Label != "" {
+		parts = append(parts, v.Label)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// trackRowView is one track: its position, title (with an explicit
+// badge), its file's audio and its duration; a missing one dimmed.
 templ trackRowView(t TrackRow, discs bool) {
-	@table.Row(table.RowProps{Attributes: templ.Attributes{
+	@table.Row(table.RowProps{Class: missingTone(t), Attributes: templ.Attributes{
 		"data-track":        t.Position(discs),
 		"data-track-status": trackState(t),
+		"title":             trackTitle(t),
 	}}) {
-		@table.Cell(table.CellProps{Class: "py-1"}) {
-			<span class={ "inline-block size-2 rounded-full " + trackDot(t) } title={ trackTitle(t) } aria-label={ trackTitle(t) }></span>
-		}
-		@table.Cell(table.CellProps{Class: "tabular-nums text-muted-foreground"}) {
+		@table.Cell(table.CellProps{Class: "w-10 pr-0 text-right tabular-nums text-label-2"}) {
 			{ t.Position(discs) }
 		}
 		@table.Cell(table.CellProps{Class: "whitespace-normal"}) {
 			<span class="flex flex-wrap items-center gap-2">
-				<span class="font-medium" data-track-title>{ t.Title }</span>
+				<span class={ "text-body", templ.KV("text-label-1", t.File != nil) } data-track-title>{ t.Title }</span>
 				if t.Explicit {
-					@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "text-xs", Attributes: templ.Attributes{"data-explicit": true}}) {
-						Explicit
+					@badge.Badge(badge.Props{Variant: badge.VariantOutline, Attributes: templ.Attributes{"data-explicit": true}}) {
+						E
 					}
 				}
 			</span>
 		}
-		@table.Cell(table.CellProps{Class: "text-right tabular-nums text-muted-foreground"}) {
-			{ t.Duration }
+		@table.Cell(table.CellProps{Class: "hidden text-right text-footnote text-label-2 md:table-cell"}) {
+			if t.File != nil {
+				<span data-track-file class="inline-flex gap-x-1.5">
+					<span data-cell="codec">{ t.File.AudioCodec }</span>
+					if b := bitrateLabel(t.File.BitrateKbps); b != "" {
+						<span data-cell="bitrate">{ b }</span>
+					}
+					if r := sampleRateLabel(t.File.SampleRateHz, t.File.BitDepth); r != "" {
+						<span data-cell="sampleRate">{ r }</span>
+					}
+					<span data-cell="size" class="tabular-nums">{ formatBytes(t.File.SizeBytes) }</span>
+				</span>
+			}
 		}
-		if t.File != nil {
-			@textCell(t.File.AudioCodec, "hidden md:table-cell", dataCell("codec"))
-			@textCell(bitrateLabel(t.File.BitrateKbps), "hidden md:table-cell", dataCell("bitrate"))
-			@textCell(sampleRateLabel(t.File.SampleRateHz, t.File.BitDepth), "hidden lg:table-cell", dataCell("sampleRate"))
-			@textCell(formatBytes(t.File.SizeBytes), "hidden text-right tabular-nums sm:table-cell", dataCell("size"))
-		} else {
-			@textCell("", "hidden md:table-cell", nil)
-			@textCell("", "hidden md:table-cell", nil)
-			@textCell("", "hidden lg:table-cell", nil)
-			@textCell("", "hidden sm:table-cell", nil)
+		@table.Cell(table.CellProps{Class: "w-16 text-right tabular-nums text-label-2"}) {
+			{ t.Duration }
 		}
 	}
 }
@@ -399,16 +414,15 @@ func trackState(t TrackRow) string {
 	return "missing"
 }
 
-// trackDot colours the status dot: green for a file, red for a missing
-// track.
-func trackDot(t TrackRow) string {
-	if t.File != nil {
-		return "bg-emerald-500"
+// missingTone dims a track that has no file.
+func missingTone(t TrackRow) string {
+	if t.File == nil {
+		return "text-label-2"
 	}
-	return "bg-red-500"
+	return ""
 }
 
-// trackTitle is the dot's tooltip.
+// trackTitle is the row's tooltip.
 func trackTitle(t TrackRow) string {
 	if t.File != nil {
 		return "On disk: " + t.File.RelativePath

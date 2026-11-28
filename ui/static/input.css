@@ -2187,6 +2187,11 @@ section[data-section] + section[data-section] {
 [data-episode-meta] :is(.text-emerald-300, .text-sky-300, .text-muted-foreground) {
   color: var(--label-2);
 }
+/* A track's file parts are joined with " · ". */
+[data-track-file] > * + *::before {
+  content: "·";
+  margin-right: 0.375rem;
+}
 /* A season's header actions: glass circles. */
 [data-season-actions] :is([data-slot="button"], .group\/button) {
   width: 2.125rem;
