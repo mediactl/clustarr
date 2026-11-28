@@ -200,6 +200,30 @@ func (s storeStart) Refs(ctx context.Context, kind, namespace, name string) ([]r
 	return loopKeys(in), nil
 }
 
+func (s storeStart) Handled(ctx context.Context, kind string) (map[types.NamespacedName]string, error) {
+	in, err := s.p.HandledOf(ctx, kind)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[types.NamespacedName]string, len(in))
+	for k, rv := range in {
+		out[types.NamespacedName{Namespace: k.Namespace, Name: k.Name}] = rv
+	}
+	return out, nil
+}
+
+func (s storeStart) Passed(ctx context.Context, kind string) (map[types.NamespacedName]struct{}, error) {
+	in, err := s.p.PassedOf(ctx, kind)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[types.NamespacedName]struct{}, len(in))
+	for k := range in {
+		out[types.NamespacedName{Namespace: k.Namespace, Name: k.Name}] = struct{}{}
+	}
+	return out, nil
+}
+
 func (s storeStart) Known(ctx context.Context, k remediation.Key) (bool, error) {
 	return s.p.Known(ctx, storeKey(k))
 }

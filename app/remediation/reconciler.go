@@ -31,6 +31,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	k8sevents "k8s.io/client-go/tools/events"
@@ -38,6 +39,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -685,7 +687,36 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 				o := m.obj.DeepCopyObject().(client.Object)
 				return o, r.env.Reader.Get(ctx, nn, o)
 			}
-			if err := r.wakes.reckon(ctx, ws, get); err != nil {
+			list := func(ctx context.Context, m *watchMux) ([]client.Object, error) {
+				gvk, err := apiutil.GVKForObject(m.obj, mgr.GetScheme())
+				if err != nil {
+					return nil, err
+				}
+				gvk.Kind += "List"
+				l, err := mgr.GetScheme().New(gvk)
+				if err != nil {
+					return nil, err
+				}
+				ol, ok := l.(client.ObjectList)
+				if !ok {
+					return nil, fmt.Errorf("remediation: %s is no list", gvk.Kind)
+				}
+				if err := r.env.Reader.List(ctx, ol, client.UnsafeDisableDeepCopy); err != nil {
+					return nil, err
+				}
+				items, err := meta.ExtractList(ol)
+				if err != nil {
+					return nil, err
+				}
+				out := make([]client.Object, 0, len(items))
+				for _, it := range items {
+					if o, ok := it.(client.Object); ok {
+						out = append(out, o)
+					}
+				}
+				return out, nil
+			}
+			if err := r.wakes.reckon(ctx, ws, get, list); err != nil {
 				// No reckoning: nothing is compared, and the start-up pass
 				// runs as it always has.
 				log.Warn("remediation: the start's reckoning could not be made; this start is not compared", "err", err)

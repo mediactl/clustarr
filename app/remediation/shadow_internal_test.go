@@ -19,7 +19,9 @@ package remediation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -41,6 +43,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	subtitlev1alpha1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
@@ -56,7 +59,9 @@ type recordedStart struct {
 	head    map[string]int64
 	refs    map[string][]Key // kind/name
 	known   map[Key]bool
-	asked   map[string]int64 // the floor RowsSince was last asked from, by kind
+	asked   map[string]int64                             // the floor RowsSince was last asked from, by kind
+	handled map[string]map[types.NamespacedName]string   // a resource's handled version, by kind
+	passed  map[string]map[types.NamespacedName]struct{} // the resources a pass was recorded for, by kind
 	mu      sync.Mutex
 	unknown map[string]int // rows with no progress, by kind
 	fail    error          // what the store answers the reckoning's last read of a kind with
@@ -101,6 +106,12 @@ func (s *recordedStart) Refs(_ context.Context, kind, _, name string) ([]Key, er
 	return s.refs[kind+"/"+name], nil
 }
 func (s *recordedStart) Known(_ context.Context, k Key) (bool, error) { return s.known[k], nil }
+func (s *recordedStart) Handled(_ context.Context, kind string) (map[types.NamespacedName]string, error) {
+	return s.handled[kind], nil
+}
+func (s *recordedStart) Passed(_ context.Context, kind string) (map[types.NamespacedName]struct{}, error) {
+	return s.passed[kind], nil
+}
 func (s *recordedStart) Unknown(_ context.Context, kind string) (int, error) {
 	return s.unknown[kind], s.fail
 }
@@ -163,7 +174,7 @@ func TestTheStartsReckoningNamesWhatChanged(t *testing.T) {
 		known: map[Key]bool{},
 	}
 	w, ws, p, get := shadowHarness(t, start)
-	require.NoError(t, w.reckon(context.Background(), ws, get))
+	require.NoError(t, w.reckon(context.Background(), ws, get, nil))
 	sh := w.shadow
 	assert.True(t, sh.armed)
 	want := map[Key]bool{}
@@ -217,7 +228,7 @@ func TestTheStartUpPassIsHeldAgainstTheReckoning(t *testing.T) {
 	}
 	w, ws, _, get := shadowHarness(t, start)
 	ctx := context.Background()
-	require.NoError(t, w.reckon(ctx, ws, get))
+	require.NoError(t, w.reckon(ctx, ws, get, nil))
 	atStart, live := []string{"own/Movie" + StartSuffix, TriggerTimer}, []string{"own/Movie" + StartSuffix, "S27/clustarr-transfers"}
 	wrote := &passInfo{wrote: true, by: "status"}
 	missed := func() float64 { return counted(t, metrics.StartShadowMissedTotal, "Movie", "status") }
@@ -248,7 +259,7 @@ func TestTheStartUpPassIsHeldAgainstTheReckoning(t *testing.T) {
 
 	// A watched kind with no cursor: the first start that records them.
 	w2, ws2, _, get2 := shadowHarness(t, &recordedStart{known: map[Key]bool{media("Movie", "missed"): true}})
-	require.NoError(t, w2.reckon(ctx, ws2, get2))
+	require.NoError(t, w2.reckon(ctx, ws2, get2, nil))
 	assert.False(t, w2.shadow.armed)
 	w2.judge(ctx, media("Movie", "missed"), atStart, wrote)
 	assert.Equal(t, m0+1, missed(), "a start with nothing to reckon from counted a miss")
@@ -264,7 +275,7 @@ func TestAKindWhoseVersionsWentBackwardsIsReplayedWhole(t *testing.T) {
 		since:   map[string]map[int64]types.NamespacedName{"MediaFile": {3: {Namespace: "media", Name: "heat"}, 7: {Namespace: "media", Name: "ronin"}}},
 	}
 	w, ws, p, get := shadowHarness(t, start)
-	require.NoError(t, w.reckon(context.Background(), ws, get))
+	require.NoError(t, w.reckon(context.Background(), ws, get, nil))
 	assert.Equal(t, int64(0), start.asked["MediaFile"], "the kind was not read from the beginning")
 	assert.Contains(t, w.shadow.wake, media("Movie", "heat"))
 	assert.Contains(t, w.shadow.wake, media("Movie", "ronin"))
@@ -310,7 +321,7 @@ func TestAKindsCursorStaysUntilTheStartAccountsForIt(t *testing.T) {
 		if late {
 			w.shadow.closed = true // the first passes stopped waiting
 		}
-		err := w.reckon(ctx, ws, get)
+		err := w.reckon(ctx, ws, get, nil)
 		p.take()
 		live := func(name, rv string) {
 			mux.Update(ctx, event.TypedUpdateEvent[client.Object]{
@@ -376,7 +387,7 @@ func TestAKindsCursorStaysUntilTheStartAccountsForIt(t *testing.T) {
 		w, ws, _, get := shadowHarness(t, r)
 		lists := (&Reconciler{wakes: w}).ListObserver()
 		reckoned := make(chan error, 1)
-		go func() { reckoned <- w.reckon(ctx, ws, get) }()
+		go func() { reckoned <- w.reckon(ctx, ws, get, nil) }()
 		select {
 		case err := <-reckoned:
 			t.Fatalf("the reckoning did not wait for the kind's first list: %v", err)
@@ -479,4 +490,166 @@ func TestASourcesReplayAnswersOnlyAReplay(t *testing.T) {
 	mux.Create(context.Background(), event.TypedCreateEvent[client.Object]{Object: show}, q)
 	assert.Zero(t, q.Len(), "a live create ran the source's replay")
 	assert.Zero(t, updates)
+}
+
+// resourceHarness is a wake table watching four custom resources, each
+// through a source of the shape the manager has: a Search names the series
+// that planned it, from its spec; a SubtitleProvider wakes the files with
+// subtitles, behind a predicate that reads its type; a SubtitleProfile
+// wakes every video file, whatever it is; a Movie wakes itself.
+func resourceHarness(t *testing.T, start *recordedStart) (*wakeTable, *watches, *recordedProgress, map[string][]client.Object, func(ctx context.Context, m *watchMux) ([]client.Object, error)) {
+	t.Helper()
+	w, ws, p, _ := floorHarness(t)
+	ws.add("S31/Search", &catalogv1alpha1.Search{}, Pure(wakesFor(func(o client.Object) []Key {
+		if ref := o.(*catalogv1alpha1.Search).Spec.MediaRef.Name; ref != "" {
+			return []Key{media(KindSeries, ref)}
+		}
+		return nil
+	})))
+	ws.add("S14/SubtitleProvider", &subtitlev1alpha1.SubtitleProvider{}, Pure(wakesFor(func(client.Object) []Key {
+		return []Key{media(KindMediaFile, "subbed-1"), media(KindMediaFile, "subbed-2")}
+	})), predicate.NewPredicateFuncs(func(o client.Object) bool { return o.GetLabels()["local"] == "true" }))
+	ws.add("S13/SubtitleProfile", &subtitlev1alpha1.SubtitleProfile{}, Pure(wakesFor(func(client.Object) []Key {
+		keys := make([]Key, 0, refsCap+44)
+		for i := range refsCap + 44 {
+			keys = append(keys, media(KindMediaFile, fmt.Sprintf("video-%03d", i)))
+		}
+		return keys
+	})))
+	ws.add("own/Movie", &catalogv1alpha1.Movie{}, Pure(wakesFor(func(o client.Object) []Key {
+		return []Key{media(KindMovie, o.GetName())}
+	})))
+	w.shadow = &shadowStart{done: make(chan struct{}), reader: start, missed: map[string]int{}}
+	cached := map[string][]client.Object{}
+	list := func(_ context.Context, m *watchMux) ([]client.Object, error) { return cached[m.kind], nil }
+	return w, ws, p, cached, list
+}
+
+func at(ns, name, rv string) metav1.ObjectMeta {
+	return metav1.ObjectMeta{Namespace: ns, Name: name, ResourceVersion: rv}
+}
+
+// A start compares each custom resource the cache holds with the version
+// the store has as handled for it. One at another version, or with none
+// recorded, changed or appeared while no manager ran and is run through
+// its kind's sources; one recorded and no longer there was deleted, and
+// wakes the keys its events last woke -- or, where its last event woke more
+// than refs hold, what its kind's sources name for a stub of it. A settled
+// start that passed every key records the versions it found, unless a
+// watch event has since written a later one, forgets what is gone, and
+// leaves the cursor that says the resources are recorded; before any start
+// has, nothing is compared.
+func TestAStartComparesTheCustomResources(t *testing.T) {
+	nn := func(name string) types.NamespacedName { return types.NamespacedName{Namespace: "media", Name: name} }
+	ctx := context.Background()
+	stored := func() *recordedStart {
+		return &recordedStart{
+			cursors: map[string]StoredCursor{resourcesSource: {Floor: 1}},
+			handled: map[string]map[types.NamespacedName]string{
+				"Movie":            {nn("heat"): "7", nn("quiet"): "4"},
+				"Search":           {nn("season-two"): "5"},
+				"SubtitleProvider": {nn("embedded"): "3"},
+				"SubtitleProfile":  {nn("english"): "9"},
+			},
+			passed: map[string]map[types.NamespacedName]struct{}{"Movie": {nn("heat"): {}, nn("quiet"): {}}},
+			refs: map[string][]Key{
+				"Movie/heat":                {media(KindMediaFile, "heat-old-file")},
+				"Search/season-two":         {media(KindSeries, "show")},
+				"SubtitleProvider/embedded": {media(KindMediaFile, "subbed-1"), media(KindMediaFile, "subbed-2")},
+				"SubtitleProfile/english":   {{Kind: fanOutRef}},
+			},
+		}
+	}
+	movies := func() []client.Object {
+		return []client.Object{
+			&catalogv1alpha1.Movie{ObjectMeta: at("media", "heat", "8")},  // changed
+			&catalogv1alpha1.Movie{ObjectMeta: at("media", "quiet", "4")}, // as it was
+			&catalogv1alpha1.Movie{ObjectMeta: at("media", "new", "2")},   // appeared
+		}
+	}
+
+	t.Run("compared", func(t *testing.T) {
+		w, ws, p, cached, list := resourceHarness(t, stored())
+		cached["Movie"] = movies()
+		require.NoError(t, w.reckon(ctx, ws, nil, list))
+		sh := w.shadow
+		assert.True(t, sh.armed)
+		want := map[Key]bool{
+			media(KindMovie, "heat"): false, media(KindMediaFile, "heat-old-file"): false, // changed: named now, and by its last event
+			media(KindMovie, "new"):          false,                                          // appeared
+			media(KindSeries, "show"):        false,                                          // a deleted Search: its refs (a stub has no spec)
+			media(KindMediaFile, "subbed-1"): false, media(KindMediaFile, "subbed-2"): false, // a deleted provider: its refs (a stub fails the predicate)
+		}
+		for i := range refsCap + 44 { // a deleted profile: the marker runs its sources on a stub
+			want[media(KindMediaFile, fmt.Sprintf("video-%03d", i))] = false
+		}
+		assert.Equal(t, want, sh.wake)
+		assert.NotContains(t, sh.wake, media(KindMovie, "quiet"))
+		assert.Equal(t, []string{"SubtitleProfile/media/english (deleted)"}, sh.wide, "a replay that reached the library is not named")
+
+		// The movie that changed is written again while the start runs:
+		// that event's version is its handled one.
+		mux := ws.by[reflect.TypeOf(&catalogv1alpha1.Movie{})]
+		q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Key]())
+		t.Cleanup(q.ShutDown)
+		p.take()
+		mux.Update(ctx, event.TypedUpdateEvent[client.Object]{
+			ObjectOld: &catalogv1alpha1.Movie{ObjectMeta: at("media", "heat", "8")},
+			ObjectNew: &catalogv1alpha1.Movie{ObjectMeta: at("media", "heat", "11")},
+		}, q)
+		assert.Equal(t, []string{"owe own/Movie heat", "named Movie/heat [heat]", "handled Movie/heat 11"}, p.take())
+		w.settledResources()
+		got := p.take()
+		assert.ElementsMatch(t, []string{
+			"handled Movie/new 2", // found, and never recorded
+			"forget Search/season-two", "forget SubtitleProvider/embedded", "forget SubtitleProfile/english",
+			"floor " + resourcesSource + " 1",
+		}, got, "the settled start did not record what it found (heat's is its live event's; quiet's stands)")
+	})
+
+	t.Run("before any start has recorded them", func(t *testing.T) {
+		r := stored()
+		r.cursors = map[string]StoredCursor{}
+		w, ws, p, cached, list := resourceHarness(t, r)
+		cached["Movie"] = movies()
+		require.NoError(t, w.reckon(ctx, ws, nil, list))
+		assert.False(t, w.shadow.armed, "resources no start has recorded were compared")
+		assert.Empty(t, w.shadow.wake)
+		p.take()
+		w.settledResources()
+		assert.Contains(t, p.take(), "floor "+resourcesSource+" 1", "the settled start left no cursor for the next to compare from")
+	})
+
+	t.Run("a start that did not pass every key records nothing at its settle", func(t *testing.T) {
+		w, ws, p, cached, list := resourceHarness(t, stored())
+		cached["Movie"] = movies()
+		require.NoError(t, w.reckon(ctx, ws, nil, list))
+		w.passesAll = false
+		p.take()
+		w.settledResources()
+		assert.Empty(t, p.take())
+	})
+}
+
+// An object's refs hold at most refsCap keys: an event that woke more is
+// recorded as the one key that says so, for a resource as for a row.
+func TestRefsAreCapped(t *testing.T) {
+	w, ws, p, _, _ := resourceHarness(t, &recordedStart{})
+	_ = w
+	q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Key]())
+	t.Cleanup(q.ShutDown)
+	mux := ws.by[reflect.TypeOf(&subtitlev1alpha1.SubtitleProfile{})]
+	mux.Update(context.Background(), event.TypedUpdateEvent[client.Object]{
+		ObjectOld: &subtitlev1alpha1.SubtitleProfile{ObjectMeta: at("media", "english", "1")},
+		ObjectNew: &subtitlev1alpha1.SubtitleProfile{ObjectMeta: at("media", "english", "2")},
+	}, q)
+	var named []string
+	for _, l := range p.take() {
+		if strings.HasPrefix(l, "named ") || strings.HasPrefix(l, "handled ") {
+			named = append(named, l)
+		}
+	}
+	assert.Equal(t, []string{"named SubtitleProfile/english []", "handled SubtitleProfile/english 2"}, named, "a fan-out's refs are not the one marker (whose key has no name)")
+	assert.Equal(t, []Key{{Kind: fanOutRef}}, cappedRefs(make([]Key, refsCap+1)))
+	assert.Len(t, cappedRefs(make([]Key, refsCap)), refsCap)
 }
