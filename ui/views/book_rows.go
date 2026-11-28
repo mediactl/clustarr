@@ -25,6 +25,9 @@ import "fmt"
 type BookRow struct {
 	Namespace string
 	Name      string
+	// Cover is the book's cover through /art, or "" (the author page's
+	// grid draws its tile from it, 2026-11-28).
+	Cover string
 	// Author is the author's name, for the author's books page a form
 	// returns to; "" for a standalone book.
 	Author   string
