@@ -890,7 +890,17 @@ recorded here.
   content. A deleted item's row is never claimed again and is not removed
   yet (the audit's pacer is to, the resumable-reconcile design §3.2).
   `clustarr_item_applies_total{result="kept"}` at a start is the memory
-  answering; `unchanged` there is an apply it did not know.
+  answering; `unchanged` there is an apply it did not know. The name the
+  memory is made under also holds `library.ApplySemanticsVersion` -- **raise
+  it with any change to what `pkg/library/write.go` leaves in a row for the
+  same apply**, or items at rest keep the old code's result -- and the
+  apiserver's version. **Removing a field from another manager's set
+  (`itempass.Set`) needs one forced round of applies**: `SetEqual` compares
+  only the fields a set names, so a set that stops naming a field compares
+  equal, is not sent, and the field keeps its value and its owner where the
+  complete-declaration rule says it is released (the architect, 2026-11-28;
+  step 2.3 extends the memory to the sets, which applies a changed set
+  once).
 - **The library collector asked the apiserver for every owner every 30
   seconds (ADR-0025 wave 1, 2026-11-28).** `readwrite.Collector` read every
   owned row of every kind each sweep and sent one uncached GET per distinct
