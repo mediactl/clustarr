@@ -166,9 +166,11 @@ type Reconciler struct {
 	OnReconcile func()
 
 	// episodeSync skips a fan-out whose inputs have not moved since the
-	// last complete one in this process (the containers' one memo, design
-	// D2; syncKey).
+	// last complete one (the containers' one memo, design D2; syncKey).
 	episodeSync childsync.Memo
+	// ChildSync keeps the fan-out memo beyond the process (childsync.Store,
+	// the library store's); nil keeps it in the process alone.
+	ChildSync childsync.Store
 }
 
 // Watches is the Series' item path on the remediation loop (ADR-0019 §6.1,
@@ -860,7 +862,7 @@ func (r *Reconciler) syncEpisodes(ctx context.Context, s *catalogv1alpha1.Series
 	if !hasMetadata {
 		return done(), nil
 	}
-	if !r.episodeSync.Due(s.UID, key, true) {
+	if !r.episodeSync.Due(r.ChildSync, s.UID, key, true) {
 		// Nothing a fan-out reads has moved since the last complete one:
 		// the Episodes the List found are what it would leave.
 		out.synced = true
@@ -909,7 +911,7 @@ func (r *Reconciler) syncEpisodes(ctx context.Context, s *catalogv1alpha1.Series
 		}
 	}
 	out.synced = true
-	r.episodeSync.Synced(s.UID, key, true)
+	r.episodeSync.Synced(r.ChildSync, s.UID, key, true)
 	return done(), nil
 }
 
