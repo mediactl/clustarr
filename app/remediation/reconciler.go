@@ -120,6 +120,10 @@ type Reconciler struct {
 	// Progress, when set before SetupWithManager, is told what the loop
 	// does that a start needs to know (floors.go). Nil records nothing.
 	Progress ProgressWriter
+	// Start, when set with Progress, is what the last manager recorded: the
+	// loop reckons from it what a start that passed only what changed would
+	// wake, and holds the start-up pass against that (shadow.go).
+	Start StartReader
 }
 
 // NewReconciler binds the planners in Order and the actuators in their order.
@@ -172,6 +176,11 @@ func (r *Reconciler) PlannerNames() []PlannerName {
 // Reconcile runs one key's pass: a file key's (§3.4), or an item key's
 // through Items (§3.12).
 func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, error) {
+	// The start's reckoning holds what it would replay before any pass can
+	// release it (shadow.go): the first passes wait for it.
+	if sh := r.wakes.shadowOf(); sh != nil {
+		sh.wait(ctx)
+	}
 	var began uint64
 	if progress := r.wakes.writer(); progress != nil {
 		began = progress.Begin(k) // before the notes are taken: what asks from here on is the next pass's
@@ -187,7 +196,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	if r.Clock != nil {
 		now = r.Clock
 	}
-	r.wakes.ended(k, began, info, reconcileResult{
+	r.wakes.ended(ctx, k, began, info, reconcileResult{
 		after: res.RequeueAfter, timed: res.Priority != nil && *res.Priority == PriorityTimed,
 	}, err, now())
 	return res, err
@@ -622,7 +631,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.wakes.mu.Unlock()
 	// One watch a kind, its sources in the order registered (watchmux.go).
 	ws := newWatches(r.wakes)
-	ws.add("S1", &catalogv1alpha1.MediaFile{}, mediaFileEvents(r.SubtitleProfileWake))
+	// S1's Create adds the file's own key and nothing else (the subtitle
+	// profiles' wake is an update's and a delete's): pure for a replay.
+	ws.add("S1", &catalogv1alpha1.MediaFile{}, Pure(mediaFileEvents(r.SubtitleProfileWake)))
 	seen := map[string]bool{}
 	var watchers []Watcher
 	for _, p := range r.planners {
@@ -657,6 +668,32 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return err
 	}
 	b = ws.register(b)
+	if r.Progress != nil && r.Start != nil {
+		sh := &shadowStart{done: make(chan struct{}), reader: r.Start, missed: map[string]int{}}
+		r.wakes.mu.Lock()
+		r.wakes.shadow = sh
+		r.wakes.mu.Unlock()
+		if err := mgr.Add(k8s.LeaderOnly(func(ctx context.Context) error {
+			log := logging.FromContext(logging.Subsystem(ctx, "remediation"))
+			r.wakes.mu.Lock()
+			r.wakes.log = log
+			r.wakes.mu.Unlock()
+			get := func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error) {
+				o := m.obj.DeepCopyObject().(client.Object)
+				return o, r.env.Reader.Get(ctx, nn, o)
+			}
+			if err := r.wakes.reckon(ctx, ws, get); err != nil {
+				// No reckoning: nothing is compared, and the start-up pass
+				// runs as it always has.
+				log.Warn("remediation: the start's reckoning could not be made; this start is not compared", "err", err)
+			}
+			close(sh.done)
+			<-ctx.Done()
+			return nil
+		})); err != nil {
+			return err
+		}
+	}
 	return b.WithOptions(controller.TypedOptions[Key]{
 		MaxConcurrentReconciles: r.cfg.Concurrency,
 		RecoverPanic:            new(true),
