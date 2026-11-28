@@ -86,6 +86,7 @@ type Pass struct {
 	landed    bool
 	unchanged bool
 	wrote     bool
+	moved     []string
 }
 
 // MarkWrote records that the catalog apply moved the item's version: it
@@ -98,6 +99,28 @@ func (p *Pass) MarkWrote() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.wrote = true
+}
+
+// MarkMoved records the names of the top-level status fields the catalog
+// apply changed (names, never values): what the loop says of a pass that
+// wrote when it holds it against a start's reckoning.
+func (p *Pass) MarkMoved(fields []string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.moved = fields
+}
+
+// MovedFields is the fields MarkMoved recorded.
+func (p *Pass) MovedFields() []string {
+	if p == nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.moved
 }
 
 // Wrote reports that this pass's catalog apply changed the item.

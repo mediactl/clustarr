@@ -835,3 +835,49 @@ func TestOnlyAnEffectThatLeavesTheProcessIsAWrite(t *testing.T) {
 	assert.False(t, anyLeavesProcess([]any{DispatchAnswered{}, Observation{}}))
 	assert.True(t, anyLeavesProcess([]any{DispatchAnswered{}, Publish{}}))
 }
+
+// A pass that wrote only requests through the record pacer did work that
+// was waiting for its slot: the pacer starts empty, so the start-up pass
+// brings it forward, and a start that left the key alone writes it at the
+// key's stored due time. It is counted apart, never as a miss; anything
+// else the pass wrote makes it one. A miss names the status fields its
+// apply moved.
+func TestAPassThatWroteOnlyPacedRequestsIsNoMiss(t *testing.T) {
+	paced, plain := RecordWrite{Bucket: "clustarr-markers", Pace: "markers"}, RecordWrite{Bucket: "clustarr-markers"}
+	assert.True(t, pacedWrite(paced))
+	assert.False(t, pacedWrite(plain))
+	assert.False(t, pacedWrite(Publish{}))
+	note := func(effects ...any) *passInfo {
+		info := &passInfo{}
+		noteEffects(context.WithValue(context.Background(), passInfoKey{}, info), "markers", effects)
+		return info
+	}
+	assert.False(t, note(Observation{}, DispatchAnswered{}).wrote, "effects that leave nothing were a write")
+	assert.Equal(t, passInfo{wrote: true, by: "markers", pacedOnly: true}, *note(paced, Observation{}))
+	assert.False(t, note(paced, plain).pacedOnly, "a request written outside the pacer was taken for a paced one")
+	assert.False(t, note(Publish{}).pacedOnly)
+	// A paced request first, then the status: the status is what wrote.
+	info := &passInfo{}
+	ctx := context.WithValue(context.Background(), passInfoKey{}, info)
+	noteEffects(ctx, "markers", []any{paced})
+	notePassWrote(ctx, "status")
+	assert.Equal(t, passInfo{wrote: true, by: "status"}, *info)
+
+	start := &recordedStart{
+		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 10}},
+		head:    map[string]int64{"MediaFile": 10},
+		known:   map[Key]bool{media(KindMediaFile, "analysed"): true, media(KindMediaFile, "moved"): true},
+	}
+	w, ws, _, get := shadowHarness(t, start)
+	require.NoError(t, w.reckon(context.Background(), ws, get, nil))
+	atStart := []string{"S1" + StartSuffix}
+	missed := func() float64 { return counted(t, metrics.StartShadowMissedTotal, "MediaFile", "markers") }
+	early := func() float64 { return counted(t, metrics.StartShadowPacedTotal, "MediaFile", "markers") }
+	m0, e0 := missed(), early()
+	w.judge(context.Background(), media(KindMediaFile, "analysed"), atStart, note(paced))
+	assert.Equal(t, m0, missed(), "a pass that wrote only a paced request was a miss")
+	assert.Equal(t, e0+1, early())
+	w.judge(context.Background(), media(KindMediaFile, "moved"), atStart, note(paced, plain))
+	assert.Equal(t, m0+1, missed())
+	assert.Equal(t, e0+1, early())
+}

@@ -534,6 +534,12 @@ func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *p
 		metrics.StartShadowUnknownTotal.WithLabelValues(string(k.Kind)).Inc()
 		return
 	}
+	if info.pacedOnly {
+		// It wrote only requests that were waiting for a slot in the record
+		// pacer, which this start emptied: brought forward, not missed.
+		metrics.StartShadowPacedTotal.WithLabelValues(string(k.Kind), info.by).Inc()
+		return
+	}
 	metrics.StartShadowMissedTotal.WithLabelValues(string(k.Kind), info.by).Inc()
 	sh.mu.Lock()
 	sh.missed[string(k.Kind)+"/"+info.by]++
@@ -541,7 +547,7 @@ func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *p
 	sh.mu.Unlock()
 	if log {
 		logging.FromContext(ctx).Info("remediation: the start-up pass wrote for a key a resumable start would not have woken",
-			"kind", string(k.Kind), "namespace", k.Namespace, "name", k.Name, "wrote", info.by, "triggers", triggers)
+			"kind", string(k.Kind), "namespace", k.Namespace, "name", k.Name, "wrote", info.by, "triggers", triggers, "fields", strings.Join(info.fields, " "))
 	}
 }
 
