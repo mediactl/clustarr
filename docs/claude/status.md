@@ -661,7 +661,32 @@ poster changed). `make test` on that tree is red in 13 packages, each red
 the same way on be1771d3 alone (the deploy lineage's own state: fixtures and
 expectations main has since fixed); kind e2e was not run. What Plex for iOS
 asks for, and the owner's "By size alone", are the design's §5.4.1.
-**Not proven on kind.** Design: `docs/superpowers/specs/2026-11-27-compact-posters-design.md`;
+**Not proven on kind.**
+**`serve` is live on talos since 2026-11-28 15:24Z** (cluster-plex ed3f8ca,
+Helm rev 323 for its tag; plan
+`../cluster-plex/docs/superpowers/plans/2026-11-28-compact-posters-serve.md`):
+the Plex pod's proxy answers a poster request whose box is no wider than
+450 px with the compact rendition, scaled and headed as Plex answers it,
+and leaves every doubt to Plex (`clusterplex_poster_answers_total`). Proven
+before the restart against talos's Plex and clustarr from outside (14
+posters: every answer the size Plex gives; unpaired and season posters
+declined; an unknown token refused), and after it through the pod's own
+port. It needed `plex.clustarr.uiURL`, which talos had never set (now the
+UI's Service URL, in the proxy's values). The mode and its rule are again
+hand-set lines in ConfigMap `plex-config` (chart 0.6.19 does not render
+them; cluster-plex chart 0.6.14 does and waits for a roll that restarts
+every pod anyway): **any Helm run removes them, and Plex then starts with
+the mode off** -- re-add with the scratch `serve-lines.py` recipe (the
+lines are `plex.compactPosters.mode: "serve"`, `rules: [{maxWidth: 450}]`).
+A client keeps a poster for three days (`max-age=259200`), so a phone shows
+the change when its image cache is cleared. Not proven with a shared user's
+token. **What the first roll cost, as measured:** the sweep's fetches (a
+titled poster's full-size source decoded, two posters drawn) pegged the
+metadata agent at its 500m CPU limit, probes timing out, the queue
+draining at 7.5 items a minute while each waiting item was re-passed about
+once a second (20 passes/s, a third of a manager core); the pod was resized
+in place to 2 CPU / 2Gi at 15:41Z. A sweep of this kind wants the agent's
+limits raised first. Design: `docs/superpowers/specs/2026-11-27-compact-posters-design.md`;
 plan: `docs/superpowers/plans/2026-11-28-compact-posters-clustarr.md`. Two
 more artwork variants (`compact`, `overlay-compact`), `OverlayProfile`'s
 `spec.compactGeometry`, `/art?size=compact`, `/plex/compact-posters`,
