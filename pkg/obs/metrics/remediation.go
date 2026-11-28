@@ -53,6 +53,17 @@ var (
 	// split (ADR-0025, part 11).
 	ItemAppliesTotal = newCounterVec("clustarr_item_applies_total",
 		"Item status applies, by item kind, field manager and result (kept, unchanged, written, conflict).", "kind", "manager", "result")
+	// ItemApplyMemoryReadsTotal counts the questions put to the apply memory
+	// kept in the library store (ADR-0025, part 5), by where the answer came
+	// from: memory (held in this process), store (a row read by primary
+	// key), none (the store holds no row: the item was never applied by a
+	// manager with the memory) and error (the store could not say; the
+	// apply is sent). ItemApplyMemoryReadSeconds is the time the store,
+	// none and error answers took in all: a start asks once per item.
+	ItemApplyMemoryReadsTotal = newCounterVec("clustarr_item_apply_memory_reads_total",
+		"Questions put to the persisted apply memory, by where the answer came from (memory, store, none, error).", "result")
+	ItemApplyMemoryReadSeconds = newCounterVec("clustarr_item_apply_memory_read_seconds_total",
+		"Seconds spent reading the persisted apply memory from the library store.")
 	// RemediationPlannerFailuresTotal counts planner gather, plan and effect
 	// failures by planner and reason (transient, cas_miss, error, panic).
 	RemediationPlannerFailuresTotal = newCounterVec("clustarr_remediation_planner_failures_total",

@@ -43,6 +43,15 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+// ApplySemanticsVersion names how this package turns a write into a row:
+// the merge, pruning, defaults, validation and ownership in this file.
+// Raise it with any change to what the same apply leaves in the row. The
+// manager's memory of its applies (readwrite.Applied) is made under it, and
+// a memory made under another is forgotten, so every item is applied once
+// more; without that, an item at rest would keep what the old code left for
+// as long as its declaration stood.
+const ApplySemanticsVersion = 1
+
 // The writes below follow the apiserver's handlers for a custom resource
 // with a status subresource, step for step: decode (prune, default), field
 // ownership, the strategy's preparation (what the endpoint may not set, the

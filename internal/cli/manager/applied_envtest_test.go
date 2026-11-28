@@ -48,8 +48,13 @@ func TestTheApplyMemorysSchemasMoveWithACRD(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, env.Stop()) })
 
-	first, err := appliedSchemas(cfg)
-	require.NoError(t, err)
+	// The group's document is published a moment after the CRDs are
+	// established (the leader asks again, newApplied).
+	var first string
+	require.Eventually(t, func() bool {
+		first, err = appliedSchemas(cfg)
+		return err == nil
+	}, 30*time.Second, 200*time.Millisecond, "the apiserver never published the catalog group's document: %v", err)
 	require.NotEmpty(t, first)
 	again, err := appliedSchemas(cfg)
 	require.NoError(t, err)
