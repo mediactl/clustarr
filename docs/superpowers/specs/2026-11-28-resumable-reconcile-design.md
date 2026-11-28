@@ -556,6 +556,30 @@ the manager's guard holds two closed lists with none left over
   named by their refs, a deleted SubtitleProfile by its marker; falsified by dropping the
   refs and by ignoring the marker.
 
+**(c2), custom resources as built** (`app/remediation/resources.go`). The reckoning lists
+each watched resource kind from the cache and reads the kind's handled versions. A
+resource at another version than the one recorded, or with none, is run through its kind's
+sources and wakes its stored refs with them; one recorded and gone wakes its refs, or
+under the `fan-out` marker what the sources name for a stub of it, and its own key when
+its kind is one. Three things the comparison needed that the design did not say:
+
+- **A quiet resource has no handled version from the watch**: `Handled` is written by a
+  live event, never the initial list, so an object nothing has touched since the manager
+  started would read as new at every start. A settled start that passed every key writes
+  the version it found each resource at -- unless a watch event has since written a later
+  one -- and the cursor `resources`, which says they are recorded. Until one start has,
+  resources are not compared, and the start is not armed.
+- **A row made by an event alone is no pass**: refs and a handled version make a progress
+  row with no uid. `Known`, the unknown count and the resources' passed set read only rows
+  a pass wrote (`uid <> ''`).
+- **What is gone is forgotten at the settle**: the rows and resources the reckoning found
+  recorded and no longer there were named at every start until something forgot them; a
+  settled start that passed every key does. From 2.4 their keys are owed and passed, and
+  the pass that finds no object forgets them.
+
+`clustarr_start_shadow_keys{set="fanout"}` counts the resources whose replay reached more
+than 256 keys; the reckoning's log names them.
+
 **(c2)**: custom resources (the stored `handled_rv` against the cache; a stub for one
 deleted while no manager ran); the in-flight phases, downloads Pending with the NoSlot
 reason among them; a bucket's floor below the revision its waker's watch opened at, counted

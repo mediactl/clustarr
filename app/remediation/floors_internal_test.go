@@ -310,6 +310,9 @@ func TestAResourcesWakesAreOwedBeforeTheyAreAdded(t *testing.T) {
 	assert.Equal(t, []string{
 		"owe own/Series show-s01e01", "add show-s01e01",
 		"owe own/Series show-s01e02", "add show-s01e02",
+		// What the event woke, which a start has of the series if it is
+		// deleted while no manager runs, and then the version handled.
+		"named Series/show [show-s01e01 show-s01e02]",
 		"handled Series/show 41",
 	}, p.take())
 	// The pass the add causes settles the owe.

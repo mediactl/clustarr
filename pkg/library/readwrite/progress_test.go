@@ -243,3 +243,45 @@ func TestAnOweMadeBeforeItsAddIsSettledByThePassTheAddCauses(t *testing.T) {
 	require.Len(t, owed, 1, "an owe made before its add was not settled by the pass the add caused")
 	assert.Equal(t, late, owed[0].Key, "the owe that outlives its pass is the one made after the add")
 }
+
+// What a start reads of the custom resources: each one's handled version,
+// and which of them a pass was ever recorded for. A row an object's event
+// alone made -- its refs, its handled version -- is no pass: it carries no
+// uid, and its key reads as never passed.
+func TestAStartReadsTheResourcesHandledAndPassed(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	p := &readwrite.Progress{DB: st.DB()}
+	heat, ronin, profile := key("Movie", "heat"), key("Movie", "ronin"), key("SubtitleProfile", "english")
+
+	p.Handled(heat, "41")
+	p.Passed(heat, p.Begin(heat), readwrite.PassRecord{UID: "u-heat"})
+	p.Handled(ronin, "7") // its event was dealt with; no pass of it yet
+	p.Named(ronin, []readwrite.Key{key("MediaFile", "ronin-file")})
+	p.Named(profile, []readwrite.Key{{Kind: "fan-out"}})
+	p.Handled(profile, "3")
+	require.NoError(t, p.Flush(ctx))
+
+	next := &readwrite.Progress{DB: st.DB()}
+	handled, err := next.HandledOf(ctx, "Movie")
+	require.NoError(t, err)
+	assert.Equal(t, map[readwrite.Key]string{heat: "41", ronin: "7"}, handled)
+	passed, err := next.PassedOf(ctx, "Movie")
+	require.NoError(t, err)
+	assert.Equal(t, map[readwrite.Key]struct{}{heat: {}}, passed, "a key only an event recorded reads as passed")
+	for k, want := range map[readwrite.Key]bool{heat: true, ronin: false, key("Movie", "never"): false} {
+		known, err := next.Known(ctx, k)
+		require.NoError(t, err)
+		assert.Equal(t, want, known, k.Name)
+	}
+	refs, err := next.Refs(ctx, profile)
+	require.NoError(t, err)
+	assert.Equal(t, []readwrite.Key{{Kind: "fan-out"}}, refs, "the marker of a fan-out did not come back as it was stored")
+
+	// A deleted resource is forgotten whole.
+	next.Forget(profile)
+	require.NoError(t, next.Flush(ctx))
+	handled, err = (&readwrite.Progress{DB: st.DB()}).HandledOf(ctx, "SubtitleProfile")
+	require.NoError(t, err)
+	assert.Empty(t, handled)
+}
