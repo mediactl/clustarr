@@ -629,6 +629,15 @@ ran never had one. A waker with no cursor to resume from opens at the bucket's e
 settled start that passed every key writes that revision as the bucket's first cursor; a
 bucket nothing was ever written to (last revision 0) is not uncompared at all.
 
+**The first armed start** (set 8, 2026-11-28 19:47Z; rows, resources and all buckets but
+two compared; reckoning: wake 0, due 35, unknown 10,781) counted 10,082 misses, and 9,192
+of them were the comparison's own: a pass "wrote" when any effect ran, and the artwork
+stage tells the dispatch ledger "answered" on every pass of an item with nothing to
+fetch. An effect that only tells a leader-local book or a metric (`DispatchAnswered`,
+`LedgerConfirm`, `LedgerRelease`, `Observation`) is no longer a write
+(`leavesProcess`): a start rebuilds those books from status. What is left to read at the
+next start: MediaFile/transcode 879, Series/item 9, Movie/item 2.
+
 **Work in flight recovers through what already exists** (read against the code and ruled
 2026-11-28): the three raw sources classed in-flight need no predicate of their own.
 
