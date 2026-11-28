@@ -280,6 +280,7 @@ templ guideWindow(w GuideWindowView) {
 				Class:   "absolute h-auto flex-col items-stretch justify-start gap-0 overflow-hidden whitespace-normal bg-muted/50 px-2 py-1 text-left font-normal shadow-none hover:bg-muted data-past:opacity-50",
 				Attributes: templ.Attributes{
 					"data-programme": true,
+					"data-narrow":    b.Width < 120,
 					"data-start":     rfc3339(b.IndexProgramme.Start),
 					"data-stop":      rfc3339(b.Stop),
 					"style":          blockStyle(b),
@@ -306,14 +307,14 @@ templ guideWindow(w GuideWindowView) {
 						}
 					}
 				</div>
-				<div class="truncate text-xs text-muted-foreground">
+				<div data-programme-sub class="truncate text-xs text-muted-foreground">
 					if b.SubTitle != "" {
 						{ b.SubTitle }
 					} else {
 						{ b.Desc }
 					}
 				</div>
-				<div class="text-[10px] text-muted-foreground">
+				<div data-programme-time class="truncate text-[10px] text-muted-foreground">
 					<time data-local="time" datetime={ rfc3339(b.IndexProgramme.Start) }>{ b.IndexProgramme.Start.UTC().Format("15:04") }</time>
 					{ "–" }
 					<time data-local="time" datetime={ rfc3339(b.Stop) }>{ b.Stop.UTC().Format("15:04") }</time>

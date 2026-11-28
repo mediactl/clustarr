@@ -2349,6 +2349,14 @@ section[data-section] + section[data-section] {
     display: none;
   }
 }
+/* A programme narrower than its time (under 120px) shows its title alone:
+   a phone's half-hour cells wrapped "7:00 AM / –7:30 / AM". */
+[data-programme][data-narrow] :is([data-programme-sub], [data-programme-time]) {
+  display: none;
+}
+[data-programme-time] {
+  white-space: nowrap;
+}
 [data-now-label] {
   position: absolute;
   top: 0.6875rem;
