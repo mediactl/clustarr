@@ -215,7 +215,10 @@ func (w *wakeTable) arrived(src uint8, namespace, name string, version int64, de
 func (w *wakeTable) settledFloors() {
 	w.mu.Lock()
 	moved := map[uint8]struct{}{}
-	var left []string
+	var (
+		left []string
+		zero []toldFloor
+	)
 	for i, s := range w.sources {
 		if s.seenBy != nil || !strings.HasPrefix(s.name, kindSourcePrefix) {
 			continue
@@ -230,13 +233,23 @@ func (w *wakeTable) settledFloors() {
 		// The first list's version, and what the watch delivered since
 		// while the kind was closed.
 		to := max(s.first, s.pending)
-		if s.frozen || s.restart || to <= s.seen {
+		if s.frozen || s.restart {
 			continue
 		}
-		s.seen = to
-		moved[uint8(i)] = struct{}{} //nolint:gosec // tens of sources
+		if to > s.seen {
+			s.seen = to
+			moved[uint8(i)] = struct{}{} //nolint:gosec // tens of sources
+			continue
+		}
+		if s.seen == 0 && s.told == 0 && !s.atZero && len(s.out) == 0 {
+			// A kind with no row ever written: its floor is 0, and that
+			// is a cursor too -- without one the next start cannot say
+			// that nothing changed in it.
+			s.atZero = true
+			zero = append(zero, toldFloor{name: s.name, created: s.created, floor: 0})
+		}
 	}
-	told := w.tellLocked(moved)
+	told := append(w.tellLocked(moved), zero...)
 	progress := w.progress
 	log := w.log
 	w.mu.Unlock()
