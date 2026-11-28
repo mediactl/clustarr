@@ -48,12 +48,36 @@ var intentAnnotations = catalogv1alpha1.IntentAnnotations()
 // Source is one watch a planner or actuator adds to the loop's controller:
 // Raw for a records waker (WatchesRawSource), else Object with Handler.
 // Name dedups a source two planners both need ("S2'/Movie").
+//
+// Every source that watches an object is one a start can replay (the
+// resumable-reconcile design §9): its Handler is declared pure (Pure), or
+// it has a Replay.
 type Source struct {
 	Name       string
 	Object     client.Object
 	Handler    handler.TypedEventHandler[client.Object, Key]
 	Predicates []predicate.Predicate
 	Raw        source.TypedSource[Key]
+	// Replay answers for the source when a start replays an object that
+	// changed while no manager ran, in place of Handler and whatever its
+	// Predicates say. Given the object as it stands, it returns every key
+	// any of the source's handlers could name for this object now. More
+	// keys than needed is allowed; a key that needs the object as it was
+	// (the parent a file left) comes from the stored refs, not from here.
+	// It reads the cache and does nothing else: the manager's dry-run test
+	// holds it as it holds a pure handler. It is for a source whose
+	// handler answers only updates, by comparing old with new, and never
+	// runs for a live event -- giving such a handler a Create arm instead
+	// would change what a created object wakes.
+	Replay func(ctx context.Context, o client.Object) []Key
+}
+
+// ReplaySelf is a Replay naming the object's own key of kind: for a source
+// whose handler can name no other.
+func ReplaySelf(kind KeyKind) func(context.Context, client.Object) []Key {
+	return func(_ context.Context, o client.Object) []Key {
+		return []Key{{Kind: kind, Namespace: o.GetNamespace(), Name: o.GetName()}}
+	}
 }
 
 // Watcher is a planner or actuator with sources beyond S1.

@@ -51,6 +51,9 @@ type watchSub struct {
 	name       string
 	predicates []predicate.Predicate
 	handler    handler.TypedEventHandler[client.Object, Key]
+	// replay, when set, answers a start's replay in place of handler
+	// (Source.Replay).
+	replay func(ctx context.Context, o client.Object) []Key
 }
 
 // watchMux is the one handler of a watched kind.
@@ -93,6 +96,13 @@ type watches struct {
 
 func newWatches(w *wakeTable) *watches {
 	return &watches{w: w, by: map[reflect.Type]*watchMux{}}
+}
+
+// addSource registers s's watch of its object's kind.
+func (ws *watches) addSource(s Source) {
+	ws.add(s.Name, s.Object, s.Handler, s.Predicates...)
+	m := ws.by[reflect.TypeOf(s.Object)]
+	m.subs[len(m.subs)-1].replay = s.Replay
 }
 
 // add registers name's watch of obj's kind: h behind predicates.

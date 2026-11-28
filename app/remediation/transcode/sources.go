@@ -65,7 +65,7 @@ func (a *Adapter) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
 	return append(srcs, []remediation.Source{
 		{
 			Name: "S12/TranscodeProfile", Object: &transcodev1alpha1.TranscodeProfile{},
-			Handler: handler.TypedFuncs[client.Object, remediation.Key]{
+			Handler: remediation.Pure(handler.TypedFuncs[client.Object, remediation.Key]{
 				CreateFunc: func(ctx context.Context, _ event.TypedCreateEvent[client.Object], q workqueue.TypedRateLimitingInterface[remediation.Key]) {
 					low(ctx, q)
 				},
@@ -75,7 +75,7 @@ func (a *Adapter) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
 				DeleteFunc: func(ctx context.Context, _ event.TypedDeleteEvent[client.Object], q workqueue.TypedRateLimitingInterface[remediation.Key]) {
 					low(ctx, q)
 				},
-			},
+			}),
 			Predicates: []predicate.Predicate{k8s.GenerationChanged()},
 		},
 	}...), nil

@@ -81,10 +81,14 @@ func (s *Stage) Sources(ctrl.Manager) ([]remediation.Source, error) {
 		// grabBest, or a comic's volume search with grabBest (design D10)
 		// -- created, changed (its phase settling is the handshake) or
 		// deleted wakes the container it names, at once.
-		{Name: "S31/Search", Object: &catalogv1alpha1.Search{}, Handler: plannedSearchWakes()},
+		// Its Create names the container from the Search as it stands, and
+		// nothing else: pure for a replay.
+		{Name: "S31/Search", Object: &catalogv1alpha1.Search{}, Handler: remediation.Pure(plannedSearchWakes())},
 		// S33 (design D10): a Comic's volumeSearch phase or reason moving
 		// wakes its Issues at low priority.
-		{Name: "S33/Comic", Object: &catalogv1alpha1.Comic{}, Handler: volumeWakes(s.o.Reader)},
+		// It answers an update by the volume search's move: a replay names
+		// every Issue.
+		{Name: "S33/Comic", Object: &catalogv1alpha1.Comic{}, Handler: volumeWakes(s.o.Reader), Replay: comicIssues(s.o.Reader)},
 	}
 	// S32: a searchable item's own status write that moves what this stage
 	// reads of it wakes it (wantedWakes).
@@ -99,7 +103,8 @@ func (s *Stage) Sources(ctrl.Manager) ([]remediation.Source, error) {
 		{remediation.KindAudiobook, &catalogv1alpha1.Audiobook{}},
 		{remediation.KindIssue, &catalogv1alpha1.Issue{}},
 	} {
-		out = append(out, remediation.Source{Name: "S32/" + string(w.kind), Object: w.obj, Handler: wantedWakes(w.kind, s.o.Clock)})
+		// The item itself is the one key S32 can name.
+		out = append(out, remediation.Source{Name: "S32/" + string(w.kind), Object: w.obj, Handler: wantedWakes(w.kind, s.o.Clock), Replay: remediation.ReplaySelf(w.kind)})
 	}
 	return out, nil
 }
@@ -193,6 +198,15 @@ func plannedSearchWakes() handler.TypedEventHandler[client.Object, remediation.K
 			add(q, e.Object)
 		},
 	}
+}
+
+// comicIssues is S33's Replay: every Issue of the Comic; none for a stage
+// with no reader, as its handler wakes none.
+func comicIssues(r client.Reader) func(context.Context, client.Object) []remediation.Key {
+	if r == nil {
+		return func(context.Context, client.Object) []remediation.Key { return nil }
+	}
+	return remediation.ContainerChildren(r, remediation.KindComic)
 }
 
 // volumeWakes is S33's handler: a Comic whose volume search's phases or
