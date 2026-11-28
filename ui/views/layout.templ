@@ -425,7 +425,7 @@ templ Shell(c Chrome) {
 					@sidebar.Header(sidebar.HeaderProps{Class: "gap-3 px-3 pt-3 pb-1"}) {
 						<div class="flex h-8 items-center gap-2">
 							<a href="/" class="flex min-w-0 flex-1 items-center gap-2 px-1 text-headline text-label-1" data-brand>
-								<img src="/static/logo.svg" alt="Clustarr" width="22" height="22" class="size-[22px] shrink-0"/>
+								<img src="/static/logo.svg" alt="Clustarr" width="22" height="22" class="size-5.5 shrink-0"/>
 								<span>Clustarr</span>
 							</a>
 							@sidebar.Trigger(sidebar.TriggerProps{Class: "max-md:hidden", Target: sidebarID, Attributes: templ.Attributes{"aria-label": "Hide the sidebar"}})
@@ -518,7 +518,7 @@ templ pageToolbar(c Chrome) {
 			for _, e := range append(barTabs(), settingsEntry) {
 				<a
 					href={ templ.SafeURL(e.Href) }
-					class="flex h-9 items-center rounded-full px-3 text-[15px] font-semibold whitespace-nowrap"
+					class="flex h-9 items-center rounded-full px-3 text-subheadline font-semibold whitespace-nowrap"
 					if e.Href == c.section() {
 						data-active
 						aria-current="page"
@@ -537,16 +537,16 @@ templ pageToolbar(c Chrome) {
 	</div>
 	<header data-topbar class="sticky top-0 z-30 flex h-(--topbar-h) shrink-0 items-center gap-2 px-(--page-gutter)">
 		<div data-bar-lead class="flex min-w-0 flex-1 items-center gap-2">
-			@sidebar.Trigger(sidebar.TriggerProps{Class: "glass size-[2.125rem] rounded-full max-lg:hidden", Target: sidebarID, Attributes: templ.Attributes{"data-sidebar-show": true, "aria-label": "Show the sidebar"}})
+			@sidebar.Trigger(sidebar.TriggerProps{Class: "glass size-(--ctl-h) rounded-full max-lg:hidden", Target: sidebarID, Attributes: templ.Attributes{"data-sidebar-show": true, "aria-label": "Show the sidebar"}})
 			if c.libraryChild() {
 				// A page the phone reaches from the Library root goes back to it.
 				<a href="/library" data-back data-root-back class="glass inline-flex size-9 shrink-0 items-center justify-center rounded-full text-label-1 md:hidden" aria-label="Back to Library">
-					@icon.Icon("chevron-left")(icon.Props{Class: "size-[18px] shrink-0"})
+					@icon.Icon("chevron-left")(icon.Props{Class: "size-4.5 shrink-0"})
 				</a>
 			}
 			if b, ok := c.back(); ok {
 				<a href={ templ.SafeURL(b.Href) } data-back class="glass inline-flex h-[2.125rem] max-w-[20ch] min-w-0 shrink-0 items-center gap-1 rounded-full pr-3.5 pl-2 text-subheadline font-semibold text-label-1 max-md:size-9 max-md:justify-center max-md:p-0" aria-label={ "Back to " + b.Label }>
-					@icon.Icon("chevron-left")(icon.Props{Class: "size-[18px] shrink-0"})
+					@icon.Icon("chevron-left")(icon.Props{Class: "size-4.5 shrink-0"})
 					<span class="truncate max-md:sr-only">{ b.Label }</span>
 				</a>
 			}
@@ -630,7 +630,7 @@ templ tabBar(c Chrome) {
 			for _, e := range barTabs() {
 				<a
 					href={ templ.SafeURL(e.Href) }
-					class="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] leading-3 font-semibold"
+					class="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-tabbar font-semibold"
 					if e.Href == c.section() {
 						data-active
 						aria-current="page"
@@ -643,7 +643,7 @@ templ tabBar(c Chrome) {
 		</nav>
 		@button.Button(button.Props{
 			Variant:    button.VariantGhost,
-			Class:      "glass size-[3.625rem] shrink-0 rounded-full p-0 text-label-1",
+			Class:      "glass size-(--tabbar-h) shrink-0 rounded-full p-0 text-label-1",
 			Attributes: templ.Attributes{"data-find-open-button": true, "data-edge-light": true, "aria-label": "Search"},
 		}) {
 			@icon.Icon("search")(icon.Props{Class: "size-6"})

@@ -931,7 +931,7 @@ templ chartView(p ChartPanel, height string) {
 	} else if len(p.Data) == 0 {
 		<p class="text-sm text-muted-foreground">No data in this range.</p>
 	} else {
-		@chart.Container(chart.ContainerProps{ID: "dash-" + p.ID, Config: p.Config, Class: "aspect-auto w-full " + height}) {
+		@chart.Container(chart.ContainerProps{ID: "dash-" + p.ID, Config: p.Config, Class: "aspect-auto w-full" + height}) {
 			switch p.Kind {
 				case "bar":
 					@chart.BarChart(chart.BarChartProps{Data: p.Data, AccessibilityLayer: true}) {

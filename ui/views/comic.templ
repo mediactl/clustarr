@@ -142,7 +142,7 @@ templ comicHero(v ComicView) {
 					<div class="flex items-start justify-between gap-4">
 						<div class="flex min-w-0 items-center gap-3">
 							@monitorBookmark(li)
-							<h1 class="line-clamp-3 min-w-0 pb-1 text-3xl leading-tight font-bold tracking-tight text-balance wrap-anywhere @2xl/hero:text-4xl @5xl/hero:text-5xl">{ li.Title }</h1>
+							<h1 class="line-clamp-3 min-w-0 pb-1 text-3xl font-bold text-balance wrap-anywhere">{ li.Title }</h1>
 						</div>
 					</div>
 					<div data-hero-meta class="mt-3 flex flex-wrap items-center gap-y-1 text-muted-foreground">
@@ -172,7 +172,7 @@ templ comicHero(v ComicView) {
 					</div>
 					if v.Overview != "" {
 						<div class="mt-5 max-w-[68ch]" data-clamp>
-							<p data-overview class="line-clamp-3 text-base leading-relaxed">{ v.Overview }</p>
+							<p data-overview class="line-clamp-3 text-base">{ v.Overview }</p>
 							<button type="button" data-clamp-more class="mt-1 text-subheadline font-semibold text-tint">More</button>
 						</div>
 					}

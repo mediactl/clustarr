@@ -36,18 +36,21 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 [data-table] [data-slot="table-row"][data-state="selected"] {
   background-color: var(--tint-fill);
 }
-@media (pointer: coarse) {
-  [data-table] :is(th, td) {
-    height: 2.75rem;
-  }
+/* A data row is at least the tier's --td-min, a head row --th-h (style
+   guide §7.2). */
+[data-table] td {
+  height: var(--td-min);
+}
+[data-table] th {
+  height: var(--th-h);
 }
 
 /* --- the select mark: a button role=checkbox drawn as Apple's selection circle */
 [data-select-box] {
   display: grid;
   place-content: center;
-  width: 1.25rem;
-  height: 1.25rem;
+  width: var(--select-box);
+  height: var(--select-box);
   border: 1.5px solid var(--label-3);
   border-radius: 9999px;
   background-color: transparent;

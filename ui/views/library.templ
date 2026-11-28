@@ -139,7 +139,7 @@ const jumpLetterClass = "flex min-h-0 w-full flex-1 items-center justify-center 
 // and no link. ui/static/jump.js places the thumb (data-jump-thumb) along
 // it in proportion to the cards on screen over the whole grid and drags it
 // like a native scrollbar's thumb: a 16px grab strip (w-4) down the strip's
-// left edge drawing Plex's slim rounded bar (6px), pointer events on, the
+// left edge drawing Plex's slim rounded-xs bar (6px), pointer events on, the
 // browser's touch panning off so a touch drag moves the thumb and not the
 // page. Each letter carries data-jump for the tests and the script.
 templ jumpBar(jumpsFor []Jump) {
@@ -255,7 +255,7 @@ templ libraryCard(li projection.LibraryItem) {
 		// The card names its item (2026-11-17: a tab was a wall of unnamed
 		// posters wherever the art carries no title, the Music tab above
 		// all), then its monitored status and quality profile on one line.
-		<div class="min-w-0 px-0.5 pt-1.5 text-[13px] leading-4">
+		<div class="min-w-0 px-0.5 pt-1.5 text-footnote">
 			<div data-card-title class="truncate font-medium text-label-1">{ li.Title }</div>
 			if li.Year > 0 {
 				<div data-card-year class="truncate pt-0.5 text-label-2">{ fmt.Sprint(li.Year) }</div>
@@ -718,7 +718,7 @@ templ filterMenu(tb LibraryToolbar) {
 // cards' marks and the selection bar, whose Done turns it off again and
 // whose Select All selects every card.
 templ selectToggle() {
-	@toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Class: "glass h-9 rounded-full px-4 text-[15px] font-semibold text-label-1", Attributes: templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true}}) {
+	@toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Class: "glass h-9 rounded-full px-4 text-subheadline font-semibold text-label-1", Attributes: templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true}}) {
 		<span class="group-data-selecting/library:hidden">Select</span>
 		<span class="hidden group-data-selecting/library:inline">Done</span>
 	}
@@ -1047,7 +1047,7 @@ func CardID(li projection.LibraryItem) string {
 templ cardStatus(status string) {
 	<div data-status={ status } data-tone={ statusTone(status) } class={ "pointer-events-none absolute inset-0 " + statusDim(status) }>
 		if g := statusGlyph(status); g != "" {
-			<span data-glass="clear" class={ "absolute right-1.5 bottom-1.5 flex size-[22px] items-center justify-center rounded-full " + statusGlyphTone(status) } title={ statusWord(status) }>
+			<span data-glass="clear" class={ "absolute right-1.5 bottom-1.5 flex size-5.5 items-center justify-center rounded-full " + statusGlyphTone(status) } title={ statusWord(status) }>
 				@icon.Icon(g)(icon.Props{Class: "size-3.5"})
 			</span>
 		}

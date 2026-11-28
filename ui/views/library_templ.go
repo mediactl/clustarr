@@ -371,7 +371,7 @@ const jumpLetterClass = "flex min-h-0 w-full flex-1 items-center justify-center 
 // and no link. ui/static/jump.js places the thumb (data-jump-thumb) along
 // it in proportion to the cards on screen over the whole grid and drags it
 // like a native scrollbar's thumb: a 16px grab strip (w-4) down the strip's
-// left edge drawing Plex's slim rounded bar (6px), pointer events on, the
+// left edge drawing Plex's slim rounded-xs bar (6px), pointer events on, the
 // browser's touch panning off so a touch drag moves the thumb and not the
 // page. Each letter carries data-jump for the tests and the script.
 func jumpBar(jumpsFor []Jump) templ.Component {
@@ -780,7 +780,7 @@ func libraryCard(li projection.LibraryItem) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "</div>   <div class=\"min-w-0 px-0.5 pt-1.5 text-[13px] leading-4\"><div data-card-title class=\"truncate font-medium text-label-1\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "</div>   <div class=\"min-w-0 px-0.5 pt-1.5 text-footnote\"><div data-card-title class=\"truncate font-medium text-label-1\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -2323,7 +2323,7 @@ func selectToggle() templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Class: "glass h-9 rounded-full px-4 text-[15px] font-semibold text-label-1", Attributes: templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var91), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Class: "glass h-9 rounded-full px-4 text-subheadline font-semibold text-label-1", Attributes: templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var91), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -3682,7 +3682,7 @@ func cardStatus(status string) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				var templ_7745c5c3_Var151 = []any{"absolute right-1.5 bottom-1.5 flex size-[22px] items-center justify-center rounded-full " + statusGlyphTone(status)}
+				var templ_7745c5c3_Var151 = []any{"absolute right-1.5 bottom-1.5 flex size-5.5 items-center justify-center rounded-full " + statusGlyphTone(status)}
 				templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var151...)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -3703,7 +3703,7 @@ func cardStatus(status string) templ.Component {
 				var templ_7745c5c3_Var153 string
 				templ_7745c5c3_Var153, templ_7745c5c3_Err = templruntime.NewAttributeExpression(statusWord(status)).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1050, Col: 181}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1050, Col: 178}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var153)
 				if templ_7745c5c3_Err != nil {

@@ -804,7 +804,7 @@ func guideWindow(w GuideWindowView) templ.Component {
 						return templ_7745c5c3_Err
 					}
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "</div><div data-programme-time class=\"truncate text-[10px] text-muted-foreground\"><time data-local=\"time\" datetime=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "</div><div data-programme-time class=\"truncate text-caption-2 text-muted-foreground\"><time data-local=\"time\" datetime=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -1413,6 +1413,6 @@ func ProgrammeDialogView(d ProgrammeDialog) templ.Component {
 
 // guidePillClass sizes a programme's badges (episode, LIVE, NEW) to a
 // guide row: shadcn-templ's badge at 10px.
-const guidePillClass = "h-4 shrink-0 rounded px-1 text-[10px]"
+const guidePillClass = "h-4 shrink-0 rounded-xs px-1 text-caption-2"
 
 var _ = templruntime.GeneratedTemplate

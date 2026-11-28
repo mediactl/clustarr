@@ -292,7 +292,7 @@ templ heroBanner(backdrop, logo, title string) {
 				if logo != "" {
 					<img data-hero-logo src={ templ.URL(logo) } alt={ title } class="max-h-24 max-w-[72%] object-contain drop-shadow-[0_2px_14px_rgba(0,0,0,0.75)]"/>
 				} else {
-					<span data-hero-banner-title class="line-clamp-2 text-center text-3xl leading-tight font-bold tracking-tight text-balance drop-shadow-[0_2px_14px_rgba(0,0,0,0.75)]">{ title }</span>
+					<span data-hero-banner-title class="line-clamp-2 text-center text-3xl font-bold text-balance drop-shadow-[0_2px_14px_rgba(0,0,0,0.75)]">{ title }</span>
 				}
 			</div>
 		</div>
@@ -684,7 +684,7 @@ templ hero(d Detail) {
 							if d.Logo != "" {
 								<img data-hero-logo src={ templ.URL(d.Logo) } alt={ li.Title } class="hidden max-h-36 max-w-[min(26rem,80%)] object-contain object-left drop-shadow-[0_2px_14px_rgba(0,0,0,0.7)] @2xl/hero:block"/>
 							}
-							<h1 data-display class={ "line-clamp-3 min-w-0 pb-1 text-3xl leading-tight font-bold tracking-tight text-balance wrap-anywhere @2xl/hero:text-4xl @5xl/hero:text-5xl", templ.KV("@max-2xl/hero:sr-only", d.Backdrop != "" && d.Logo == ""), templ.KV("sr-only", d.Logo != "") }>{ li.Title }</h1>
+							<h1 data-display class={ "line-clamp-3 min-w-0 pb-1 text-3xl  font-bold  text-balance wrap-anywhere  ", templ.KV("@max-2xl/hero:sr-only", d.Backdrop != "" && d.Logo == ""), templ.KV("sr-only", d.Logo != "") }>{ li.Title }</h1>
 						</div>
 					</div>
 					// The meta line, in the Plex apps' order: year, runtime,
@@ -717,7 +717,7 @@ templ hero(d Detail) {
 					</div>
 					if d.Overview != "" {
 						<div class="mt-5 max-w-[68ch]" data-clamp>
-							<p data-overview class="line-clamp-3 text-base leading-relaxed">{ d.Overview }</p>
+							<p data-overview class="line-clamp-3 text-base">{ d.Overview }</p>
 							<button type="button" data-clamp-more class="mt-1 text-subheadline font-semibold text-tint">More</button>
 						</div>
 					}

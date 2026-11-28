@@ -215,7 +215,7 @@ templ bookTabs(d BookDetail) {
 // bookSummary is the episode summary's counterpart: the overview, the
 // genres and the file.
 templ bookSummary(d BookDetail) {
-	<p class="leading-relaxed" data-book-overview>
+	<p class="" data-book-overview>
 		if d.Overview != "" {
 			{ d.Overview }
 		} else {

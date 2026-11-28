@@ -64,7 +64,7 @@ import (
 )
 
 // The library's toolbar (owner, 2026-11-17: "The top action bar should be
-// converted into left and right justified rounded button groups with
+// converted into left and right justified rounded-xs button groups with
 // separators according to the component docs for shadcn-templ"): two
 // shadcn-templ button groups on the page itself, no panel behind them --
 // the page's actions at the left, its view menus at the right. A group is
@@ -85,7 +85,7 @@ import (
 // theme's muted fill. Below 576px of bar (its own width, a container
 // query) the word is screen-reader only and the button 44px square, so
 // both groups fit a phone.
-const toolbarButtonClass = "size-9 gap-0 rounded-full border-0 p-0 text-label-1 shadow-none hover:bg-white/10 aria-expanded:bg-white/15 dark:hover:bg-white/10 [&_svg]:size-[18px] [&>span]:sr-only"
+const toolbarButtonClass = "size-9 gap-0 rounded-full border-0 p-0 text-label-1 shadow-none hover:bg-white/10 aria-expanded:bg-white/15 dark:hover:bg-white/10 [&_svg]:size-4.5 [&>span]:sr-only"
 
 // Field is one hidden input of a toolbar action's form.
 type Field struct {
@@ -152,7 +152,7 @@ func toolbarAttrs(attrs templ.Attributes) templ.Attributes {
 	return out
 }
 
-// toolbarGroupClass is a glass pill of joined buttons: the docs' rounded
+// toolbarGroupClass is a glass pill of joined buttons: the docs' rounded-xs
 // group, the glass of a bar.
 const toolbarGroupClass = "glass-pill [--radius:9999rem]"
 

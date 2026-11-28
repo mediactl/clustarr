@@ -279,7 +279,7 @@ func Hubs(p HubsPage) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"mb-6\"><h1 class=\"text-2xl font-semibold tracking-tight\">Hubs</h1><p class=\"mt-1 max-w-4xl text-sm text-muted-foreground\">Rows on Plex's Recommended and Home screens, in order. Plex keeps the rest after these.</p></div><div class=\"space-y-8\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"mb-6\"><h1 class=\"text-2xl font-semibold\">Hubs</h1><p class=\"mt-1 max-w-4xl text-sm text-muted-foreground\">Rows on Plex's Recommended and Home screens, in order. Plex keeps the rest after these.</p></div><div class=\"space-y-8\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
