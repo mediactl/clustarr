@@ -635,8 +635,9 @@ func TestAStartComparesTheCustomResources(t *testing.T) {
 		w, ws, p, cached, list := resourceHarness(t, r)
 		cached["Movie"] = movies()
 		require.NoError(t, w.reckon(ctx, ws, nil, list))
-		assert.False(t, w.shadow.armed, "resources no start has recorded were compared")
-		assert.Empty(t, w.shadow.wake)
+		assert.Equal(t, []string{resourcesSource}, w.shadow.blind, "a start that cannot answer for the resources does not say so")
+		assert.True(t, w.shadow.armed, "the rows and buckets are compared all the same")
+		assert.Empty(t, w.shadow.wake, "resources no start has recorded were compared")
 		p.take()
 		w.settledResources()
 		assert.Contains(t, p.take(), "floor "+resourcesSource+" 1", "the settled start left no cursor for the next to compare from")
@@ -698,7 +699,7 @@ func TestABucketsWakerCatchesUpFromTheStoredFloor(t *testing.T) {
 
 	t.Run("behind its floor", func(t *testing.T) {
 		w, p, transfers, _, _ := begin(t, map[string]StoredCursor{src: {Floor: 5, Created: "a"}})
-		assert.Equal(t, uint64(6), transfers.resume("a", 9), "the watch does not open just past the stored floor")
+		assert.Equal(t, uint64(6), transfers.resume("a", 1, 9), "the watch does not open just past the stored floor")
 		// The waker catches up before the reckoning is made.
 		transfers.behind("a", 6)
 		transfers.behind("a", 7, show)
@@ -726,19 +727,14 @@ func TestABucketsWakerCatchesUpFromTheStoredFloor(t *testing.T) {
 
 	t.Run("level with its floor, no cursor, another incarnation", func(t *testing.T) {
 		w, _, transfers, searches, _ := begin(t, map[string]StoredCursor{src: {Floor: 9, Created: "a"}})
-		assert.Zero(t, transfers.resume("a", 9), "nothing was written while no manager ran: the bucket's end")
+		assert.Zero(t, transfers.resume("a", 1, 9), "nothing was written while no manager ran: the bucket's end")
 		assert.Empty(t, w.shadow.blind)
-		assert.Zero(t, searches.resume("a", 4), "a bucket with no cursor opens at its end")
-		assert.Equal(t, []string{"clustarr-searches"}, w.shadow.blind)
+		assert.Zero(t, searches.resume("a", 1, 4), "a bucket with no cursor opens at its end")
+		assert.Equal(t, []string{"bucket/clustarr-searches"}, w.shadow.blind)
 
 		w2, _, transfers2, _, _ := begin(t, map[string]StoredCursor{src: {Floor: 5, Created: "a"}})
-		assert.Zero(t, transfers2.resume("b", 9), "a bucket made again is not resumed from the old one's floor")
-		require.NoError(t, w2.reckon(ctx, newWatches(w2), nil, nil))
-		atStart := []string{"own/Movie" + StartSuffix}
-		m0 := counted(t, metrics.StartShadowMissedTotal, "Movie", "status")
-		w2.shadow.reader.(*recordedStart).known = map[Key]bool{film: true}
-		w2.judge(ctx, film, atStart, &passInfo{wrote: true, by: "status"})
-		assert.Equal(t, m0, counted(t, metrics.StartShadowMissedTotal, "Movie", "status"), "a start with a bucket it cannot answer for counted a miss")
+		assert.Zero(t, transfers2.resume("b", 1, 9), "a bucket made again is not resumed from the old one's floor")
+		assert.Equal(t, []string{"bucket/clustarr-transfers"}, w2.shadow.blind, "a start that cannot answer for a bucket does not say so")
 	})
 }
 

@@ -419,6 +419,10 @@ const (
 	KVPut    KVOp = "put"
 	KVDelete KVOp = "delete"
 	KVPurge  KVOp = "purge"
+	// KVSynced is no entry of the bucket: a watch opened with
+	// WatchMarkSynced delivers one, with no key and no revision, once it
+	// has delivered every value the bucket held when it opened.
+	KVSynced KVOp = "synced"
 )
 
 // KVOptions is the resolved effect of a list of KVOption values.
@@ -456,6 +460,12 @@ type WatchOptions struct {
 	// key's current value; 0 is the current values. A KV watch only: an
 	// object store refuses it with ErrWatchOptionUnsupported.
 	FromRevision uint64
+	// MarkSynced has a KV watch deliver one KVSynced entry after the
+	// values the bucket held when the watch opened, in order with them. A
+	// reader that waits for "everything written so far" waits for it, not
+	// for a revision: the bucket's last revision may be of an entry that
+	// has since expired and is never delivered.
+	MarkSynced bool
 }
 
 // WatchOption modifies a KV.Watch or an ObjectStore.Watch.
@@ -470,6 +480,10 @@ func WatchUpdatesOnly() WatchOption { return func(o *WatchOptions) { o.UpdatesOn
 func WatchFromRevision(rev uint64) WatchOption {
 	return func(o *WatchOptions) { o.FromRevision = rev }
 }
+
+// WatchMarkSynced has a KV watch deliver a KVSynced entry once what the
+// bucket held when it opened has been delivered.
+func WatchMarkSynced() WatchOption { return func(o *WatchOptions) { o.MarkSynced = true } }
 
 // ResolveWatchOptions folds opts into a WatchOptions value.
 func ResolveWatchOptions(opts []WatchOption) WatchOptions {
@@ -493,7 +507,10 @@ var ErrWatchOptionUnsupported = errors.New("events: watch option unsupported")
 type KVStatus struct {
 	Bucket       string
 	LastRevision uint64
-	Created      time.Time
+	// FirstRevision is the oldest revision the bucket still holds, 0 for
+	// an empty one.
+	FirstRevision uint64
+	Created       time.Time
 }
 
 // KV is a single bucket of the broker's key/value store.

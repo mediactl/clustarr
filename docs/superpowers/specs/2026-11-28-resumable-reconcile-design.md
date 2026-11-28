@@ -615,6 +615,29 @@ later start replayed more. A start queues them all: the owed keys under the trig
 judged against the reckoning, which names these keys). The second-start test holds that
 no key holds a floor once a start has settled.
 
+**The comparison is armed per source** (the architect, 2026-11-28). A start that cannot
+answer for a source -- a bucket with no cursor of its incarnation, the custom resources
+before a start has recorded them -- is compared for the rest and says which it could not
+(`clustarr_start_shadow_uncompared`, named in the log); only a library kind with no cursor
+disarms it, since what a kind's rows wake is every kind's keys. A start counts toward the
+exit rule only with none uncompared and no fan-out. The manager is not restarted only to
+measure: the exit rule's deliberate restarts (an hour's outage, a kill -9) are announced
+events, and the first fully armed start is the next real or planned roll.
+
+**A catch-up ends on the watch's own mark**, not at a revision: a bucket's last revision
+may be of an entry that has since expired and is never delivered. A KV watch opened with
+`events.WatchMarkSynced` delivers one `KVSynced` entry after what the bucket held when it
+opened (the buses' contract test holds both to it). `clustarr_start_shadow_bucket_catchup`
+is each bucket's entries and seconds. **"A floor below the stream's first sequence" is not
+a lost cursor for a KV bucket**: with one revision a key, a floor below the oldest
+revision means every entry held then was written again (delivered at its new revision) or
+is gone; what nothing delivers is an entry written and gone again while no manager ran,
+which `clustarr_start_shadow_bucket_trimmed_total` counts the chance of. The records
+buckets' limit markers stand at five minutes today (`pkg/events/records.go`): an expiry
+during a longer outage leaves no marker by the time a manager is back, and a marker
+carries no value to name the record's key from in any case -- to be settled with the
+architect before 2.4.
+
 **For 2.4's checklist**, from the review of (c2): what the reckoning finds recorded and
 gone is forgotten only after the passes of the keys its replay named (in shadow mode the
 settle does it, the start-up pass having passed everything); a bucket catch-up has a time

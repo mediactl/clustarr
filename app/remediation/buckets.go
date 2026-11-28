@@ -19,6 +19,7 @@ package remediation
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"k8s.io/client-go/util/workqueue"
@@ -75,7 +76,7 @@ func (sh *shadowStart) name(keys ...Key) {
 // resume answers a records waker's first open of bucket: the revision to
 // open at and the queue that takes the keys of what was written while no
 // manager ran, or 0 for the bucket's end.
-func (w *wakeTable) resume(bucket, created string, last uint64) uint64 {
+func (w *wakeTable) resume(bucket, created string, first, last uint64) uint64 {
 	sh := w.shadowOf()
 	if sh == nil {
 		return 0
@@ -85,9 +86,7 @@ func (w *wakeTable) resume(bucket, created string, last uint64) uint64 {
 	cursors, err := sh.cursors(ctx)
 	c, ok := cursors[bucketSource(bucket)]
 	if err != nil || !ok || c.Created != created {
-		sh.mu.Lock()
-		sh.blind = append(sh.blind, bucket)
-		sh.mu.Unlock()
+		w.uncompared("bucket/" + bucket)
 		metrics.StartShadowBucketBehind.WithLabelValues(bucket).Set(-1)
 		return 0
 	}
@@ -96,8 +95,33 @@ func (w *wakeTable) resume(bucket, created string, last uint64) uint64 {
 		metrics.StartShadowBucketBehind.WithLabelValues(bucket).Set(0)
 		return 0
 	}
+	if first > floor+1 {
+		// Every entry the bucket held at the floor has been written again
+		// or is gone. One written again is delivered at its new revision;
+		// one that was written and went (expired, deleted) while no
+		// manager ran is delivered by nothing, and is what this counts
+		// the chance of.
+		metrics.StartShadowBucketTrimmedTotal.WithLabelValues(bucket).Inc()
+	}
 	metrics.StartShadowBucketBehind.WithLabelValues(bucket).Set(float64(last - floor))
 	return floor + 1
+}
+
+// uncompared notes a source this start cannot answer for: it is named
+// when the comparison ends, and the start does not count among those that
+// show the cursors miss nothing.
+func (w *wakeTable) uncompared(source string) {
+	sh := w.shadowOf()
+	if sh == nil {
+		return
+	}
+	sh.mu.Lock()
+	if !slices.Contains(sh.blind, source) {
+		sh.blind = append(sh.blind, source)
+	}
+	n := len(sh.blind)
+	sh.mu.Unlock()
+	metrics.StartShadowUncompared.WithLabelValues().Set(float64(n))
 }
 
 // behindQueue takes the keys of one bucket entry written while no manager
