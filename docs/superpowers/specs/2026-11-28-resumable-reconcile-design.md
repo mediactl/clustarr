@@ -670,6 +670,15 @@ fan-out) had four misses, so it does not: the rule is three starts with none.
   status, with nothing in status to say which field. A miss now names the top-level
   status fields its apply moved, a condition by its type (names, never values).
 
+**Set 10's start** (20:54Z, the first under live downloads: 23 misses, so it does not count
+either) showed a hole in the writers, not in the reckoning: each of the loop's writers
+made its last write when its own runnable ended, but a manager ends its runnables
+together, so a pass still finishing or an event still being dealt with told the writer
+afterwards -- a key owed, a due time, a floor -- and that went with the process. The
+Episodes a Series' last write had woken were then missed by the next start. The manager
+now flushes the progress writer and the two memories once more after everything has
+stopped (`lastWrites`).
+
 **Work in flight recovers through what already exists** (read against the code and ruled
 2026-11-28): the three raw sources classed in-flight need no predicate of their own.
 
