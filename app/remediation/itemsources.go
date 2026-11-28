@@ -162,11 +162,12 @@ func intentWakes(kind KeyKind) handler.TypedEventHandler[client.Object, Key] {
 	}
 }
 
-// containerWakes is S24 (§6.11): a Series or Comic status change whose
-// DownloadsSignature changed enqueues every covered Episode or Issue of the
-// old and the new object, so each re-renders its view of the container's
-// entries; a Series whose SeasonSearchSignature changed (Wave S) enqueues
-// the changed seasons' Episodes at low priority.
+// containerWakes is S24 (§6.11): a Series or Comic status change that
+// moved an entry or a pending grab (rollup.MovedCoverage) enqueues the
+// Episodes or Issues that entry covers, in the old and the new object, so
+// each re-renders its view of the entries covering it; a Series whose
+// SeasonSearchSignature changed (Wave S) enqueues the changed seasons'
+// Episodes at low priority.
 func containerWakes(c client.Reader, kind KeyKind) handler.TypedEventHandler[client.Object, Key] {
 	return handler.TypedFuncs[client.Object, Key]{
 		UpdateFunc: func(ctx context.Context, e event.TypedUpdateEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
@@ -185,15 +186,9 @@ func containerWakes(c client.Reader, kind KeyKind) handler.TypedEventHandler[cli
 						addWithPriority(q, k, handler.LowPriority)
 					}
 				}
-				if rollup.DownloadsSignature(o.Status.Downloads, o.Status.PendingGrabs) == rollup.DownloadsSignature(n.Status.Downloads, n.Status.PendingGrabs) {
-					return
-				}
-				covered := rollup.CoveredEpisodes(o.Status.Downloads, o.Status.PendingGrabs)
-				for _, ep := range rollup.CoveredEpisodes(n.Status.Downloads, n.Status.PendingGrabs) {
-					if !slices.Contains(covered, ep) {
-						covered = append(covered, ep)
-					}
-				}
+				// The Episodes the entries that moved cover, old and new:
+				// an Episode reads only the entries covering it.
+				covered, _ := rollup.MovedCoverage(o.Status.Downloads, n.Status.Downloads, o.Status.PendingGrabs, n.Status.PendingGrabs)
 				for _, k := range coveredEpisodeKeys(ctx, c, n, covered) {
 					q.Add(k)
 				}
@@ -203,15 +198,7 @@ func containerWakes(c client.Reader, kind KeyKind) handler.TypedEventHandler[cli
 				if !ok1 || !ok2 {
 					return
 				}
-				if rollup.DownloadsSignature(o.Status.Downloads, o.Status.PendingGrabs) == rollup.DownloadsSignature(n.Status.Downloads, n.Status.PendingGrabs) {
-					return
-				}
-				covered := rollup.CoveredIssues(o.Status.Downloads, o.Status.PendingGrabs)
-				for _, iss := range rollup.CoveredIssues(n.Status.Downloads, n.Status.PendingGrabs) {
-					if !slices.Contains(covered, iss) {
-						covered = append(covered, iss)
-					}
-				}
+				_, covered := rollup.MovedCoverage(o.Status.Downloads, n.Status.Downloads, o.Status.PendingGrabs, n.Status.PendingGrabs)
 				for _, k := range coveredIssueKeys(ctx, c, n, covered) {
 					q.Add(k)
 				}

@@ -21,6 +21,7 @@ import (
 	"hash/fnv"
 	"slices"
 	"strconv"
+	"strings"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -203,6 +204,111 @@ func CoveredEpisodes(entries []catalogv1alpha1.DownloadEntry, pending []catalogv
 		add(pending[i].Episodes)
 	}
 	return out
+}
+
+// MovedCoverage is the episode numbers and issue numbers covered by an
+// entry or a pending grab that was added, removed or changed between two
+// readings of a container, by what DownloadsSignature reads of each (S24).
+// An Episode's or Issue's view reads only the entries and the pending grab
+// that cover it (the downloads and grab stages' views, the Episode's own
+// downloadView), so a key none of whose covering entries moved has nothing
+// to render again. Until 2026-11-28 any change woke every key any entry
+// covered: a Series with a pack over hundreds of episodes woke them all
+// each time another of its entries changed phase -- 13,849 of the 14,998
+// passes of a settled half hour on talos. An entry is known by its id; a
+// pending grab, which has none, by what it says.
+func MovedCoverage(oldEntries, newEntries []catalogv1alpha1.DownloadEntry, oldPending, newPending []catalogv1alpha1.PendingGrab) (episodes []catalogv1alpha1.EpisodeNumber, issues []string) {
+	add := func(eps []catalogv1alpha1.EpisodeNumber, iss []string) {
+		for _, n := range eps {
+			if !slices.Contains(episodes, n) {
+				episodes = append(episodes, n)
+			}
+		}
+		for _, n := range iss {
+			if !slices.Contains(issues, n) {
+				issues = append(issues, n)
+			}
+		}
+	}
+	was := make(map[string]*catalogv1alpha1.DownloadEntry, len(oldEntries))
+	for i := range oldEntries {
+		was[oldEntries[i].ID] = &oldEntries[i]
+	}
+	seen := make(map[string]struct{}, len(newEntries))
+	for i := range newEntries {
+		e := &newEntries[i]
+		seen[e.ID] = struct{}{}
+		o, had := was[e.ID]
+		switch {
+		case !had:
+			add(e.Episodes, e.Issues)
+		case entrySignature(o) != entrySignature(e):
+			add(o.Episodes, o.Issues)
+			add(e.Episodes, e.Issues)
+		}
+	}
+	for i := range oldEntries {
+		if _, kept := seen[oldEntries[i].ID]; !kept {
+			add(oldEntries[i].Episodes, oldEntries[i].Issues)
+		}
+	}
+	// Pending grabs: those said on one side and not, or not as often, on
+	// the other.
+	count := map[string]int{}
+	for i := range oldPending {
+		count[pendingSignature(&oldPending[i])]++
+	}
+	for i := range newPending {
+		count[pendingSignature(&newPending[i])]--
+	}
+	for _, side := range [][]catalogv1alpha1.PendingGrab{oldPending, newPending} {
+		for i := range side {
+			if count[pendingSignature(&side[i])] != 0 {
+				add(side[i].Episodes, side[i].Issues)
+			}
+		}
+	}
+	return episodes, issues
+}
+
+// entrySignature is one entry as DownloadsSignature reads it.
+func entrySignature(e *catalogv1alpha1.DownloadEntry) string {
+	var b strings.Builder
+	b.WriteString(string(e.Phase))
+	b.WriteByte(0)
+	b.WriteString(string(e.Purpose))
+	b.WriteByte(0)
+	if e.Import != nil {
+		b.WriteString(string(e.Import.Phase))
+	}
+	b.WriteByte(0)
+	for _, n := range e.Episodes {
+		b.WriteString(strconv.Itoa(int(n.Season)) + "x" + strconv.Itoa(int(n.Number)))
+		b.WriteByte(0)
+	}
+	b.WriteByte(1)
+	for _, n := range e.Issues {
+		b.WriteString(n)
+		b.WriteByte(0)
+	}
+	return b.String()
+}
+
+// pendingSignature is one pending grab as DownloadsSignature reads it.
+func pendingSignature(p *catalogv1alpha1.PendingGrab) string {
+	var b strings.Builder
+	b.WriteString(p.GrabAt.UTC().String())
+	b.WriteByte(0)
+	for _, n := range p.Episodes {
+		b.WriteString(strconv.Itoa(int(n.Season)) + "x" + strconv.Itoa(int(n.Number)))
+		b.WriteByte(0)
+	}
+	b.WriteByte(1)
+	for _, n := range p.Issues {
+		b.WriteString(n)
+		b.WriteByte(0)
+	}
+	return b.String()
 }
 
 // CoveredIssues is every issue number the entries and pending grabs name,
