@@ -26,6 +26,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
 	"github.com/mediactl/clustarr/ui/components/icon"
+	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/skeleton"
 	"github.com/mediactl/clustarr/ui/components/table"
@@ -105,8 +106,10 @@ const expandOnce = "collapsible-open-change[detail.open] once"
 templ expandTrigger(show, hide string) {
 	@button.Button(button.Props{
 		Variant:    button.VariantGhost,
-		Class:      "group/trigger h-auto w-full gap-1 rounded-none py-1.5 text-xs font-normal text-muted-foreground hover:bg-muted/50",
-		Attributes: collapsible.Trigger(ctx),
+		// A disclosure row (style guide §5.10): the row's height and the
+		// tint, never a 12px label in a small box.
+		Class:      "group/trigger w-full justify-start gap-1 rounded-none px-0 font-medium text-tint hover:bg-transparent",
+		Attributes: utils.MergeAttributes(collapsible.Trigger(ctx), templ.Attributes{"data-disclosure-row": true}),
 	}) {
 		<span class="group-data-[panel-open]/trigger:hidden">{ show }</span>
 		<span class="hidden group-data-[panel-open]/trigger:inline">{ hide }</span>

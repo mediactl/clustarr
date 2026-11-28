@@ -777,6 +777,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   }
   body {
     @apply bg-transparent text-foreground;
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
   }
   :where(h1, h2, h3, h4) {
     text-wrap: balance;
@@ -818,7 +820,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 /* Regular glass by size (style guide §9.3): a bar, a panel and a sheet
    re-point the glass names on themselves, so each reads more opaque the
    larger it is; a control keeps the default step. */
-:is([data-tabbar] nav, [data-toptabs], [data-selection-bar] > div, [data-glass="bar"]) {
+:is([data-tabbar] nav, [data-toptabs], [data-selection-bar] > div, [data-glass="bar"], [data-bottom-bar]) {
   --glass-bg: var(--lg-sheen), var(--lg-tint-bar);
   --glass-filter: var(--lg-filter-bar);
 }
@@ -840,7 +842,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 }
 /* Glare (§9.4): interactive glass catches the light under the pointer
    (ui/static/glass.js sets --glare-x) and brighter under a press. */
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   :is([data-toolbar], [data-page-actions], [data-tabbar], [data-selection-bar]) :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):hover {
     background: var(--lg-glare), var(--glass-bg);
   }
@@ -848,8 +850,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     background: var(--lg-glare);
   }
 }
-:is([data-toolbar], [data-page-actions], [data-tabbar], [data-selection-bar]) :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):active {
-  background: var(--lg-glare-press), var(--glass-bg);
+@media (hover: hover) and (pointer: fine) {
+  :is([data-toolbar], [data-page-actions], [data-tabbar], [data-selection-bar]) :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):active {
+    background: var(--lg-glare-press), var(--glass-bg);
+  }
 }
 /* Content materials (§9.2): a surface real content scrolls under takes the
    full material, blur included; a platter is the regular one unblurred. */
@@ -1895,6 +1899,7 @@ select[data-segment-select] {
   background-size: 0.875rem;
   color: var(--label-1);
   font-size: var(--fs-control-sm);
+  line-height: var(--lh-control-sm);
   --tracking: var(--ls-control-sm);
   font-weight: 600;
 }
@@ -1940,7 +1945,8 @@ select[data-segment-select]:focus-visible {
   line-height: var(--lh-control);
   --tracking: var(--ls-control);
 }
-[data-slot="input"]:not(td *, th *) {
+[data-slot="input"]:not(td *, th *),
+[data-slot="select-trigger"]:not([data-size="sm"], td *, th *) {
   height: var(--field-h);
 }
 [data-slot="input-group"] [data-slot="input-group-control"],
@@ -2161,13 +2167,22 @@ select[data-segment-select]:focus-visible {
   padding: 2px;
   gap: 0;
 }
+/* A pager is a segmented control (§5.6): its pages the segment height, its
+   labels Control small. */
+[data-slot="pagination-content"] {
+  height: var(--seg-h);
+}
 [data-slot="pagination-content"] :is([data-slot="button"], .group\/button),
 [data-slot="pagination-link"] {
-  min-width: 1.75rem;
-  height: 1.75rem;
+  min-width: var(--seg-item-h);
+  height: var(--seg-item-h);
+  padding-inline: var(--seg-px);
   border-radius: 9999px;
   background: transparent;
   box-shadow: none;
+  font-size: var(--fs-control-sm);
+  line-height: var(--lh-control-sm);
+  --tracking: var(--ls-control-sm);
   font-variant-numeric: tabular-nums;
 }
 [data-slot="pagination-content"] [aria-current="page"] {
@@ -2211,7 +2226,9 @@ select[data-segment-select]:focus-visible {
   line-height: var(--lh-subheadline);
   --tracking: var(--ls-subheadline);
 }
-[data-slot="item-title"] {
+/* A row title is Body unless the view names another style (a card's
+   Headline title). */
+[data-slot="item-title"]:not([class*="text-"]) {
   font-size: var(--fs-body);
   line-height: var(--lh-body);
   --tracking: var(--ls-body);
@@ -2229,6 +2246,28 @@ select[data-segment-select]:focus-visible {
   font-size: var(--fs-subheadline);
   --tracking: var(--ls-subheadline);
   font-weight: 600;
+  color: var(--label-2);
+}
+/* A field's label is Body 400 at Body's leading (style guide §2.5); its
+   help Footnote at Footnote's (the vendored snug and normal leading
+   computed 23.4 and 20). */
+[data-slot="field-label"] {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  --tracking: var(--ls-body);
+  font-weight: 400;
+}
+[data-slot="field-description"],
+[data-slot="field-description"] * {
+  line-height: var(--lh-footnote);
+}
+/* A read-only value is text, not a disabled-looking box (§5.3). */
+[data-slot="input"][readonly]:not([data-inplace]) {
+  height: auto;
+  min-height: 0;
+  padding-inline: 0;
+  background: transparent;
+  box-shadow: none;
   color: var(--label-2);
 }
 [data-slot="field-description"] {
@@ -2707,6 +2746,16 @@ section[data-section] + section[data-section] {
   background: var(--tint-fill);
   color: var(--tint);
 }
+/* A disclosure row (a settings sheet's section, "Show 16 editions"): the
+   row family's height, the body style, the tint for a link-like one. */
+:is([data-slot="button"], .group\/button)[data-disclosure-row] {
+  height: auto;
+  min-height: var(--row-min);
+  border-radius: 0;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  --tracking: var(--ls-body);
+}
 /* --- Channels (design spec §6.19; style guide §4.5) ----------------------- */
 /* A row leads with its Active switch, the selection circles showing only
    after Select; the row opens its sheet (its link under the controls). */
@@ -2864,7 +2913,7 @@ html[data-channels-selecting] [data-toolbar-group] {
   background: var(--lg-lens-bg), var(--glass-bg);
   color: var(--tint);
 }
-[data-filter-count] {
+[data-filter-badge] {
   position: absolute;
   top: -2px;
   right: -2px;
@@ -2911,6 +2960,7 @@ html[data-channels-selecting] [data-toolbar-group] {
   background: transparent;
   color: var(--vibrant-label-1);
   font-size: var(--fs-control);
+  line-height: var(--lh-control);
   --tracking: var(--ls-control);
   outline: none;
 }
@@ -2949,6 +2999,12 @@ html[data-channels-selecting] [data-toolbar-group] {
 @media (width < 48rem) {
   body:has([data-bottom-bar]) [data-tabbar] [data-find-open-button] {
     display: none;
+  }
+  /* The scroll edge covers the bar and the tab bar together (§4.5.2). */
+  body:has([data-bottom-bar]) [data-tabbar]::before {
+    height: calc(env(safe-area-inset-bottom) + var(--tabbar-h) + var(--bottom-bar-h) + 4rem);
+    background: linear-gradient(to top, rgba(5, 5, 7, 0.88) 55%, rgba(5, 5, 7, 0));
+    mask: linear-gradient(to top, #000 70%, transparent 100%);
   }
   [data-shell-page]:has([data-bottom-bar]) {
     padding-bottom: calc(var(--bottom-bar-h) + var(--bottom-bar-gap) + var(--tabbar-h) + 2.5rem);
@@ -3205,6 +3261,18 @@ html[data-filter-open] body::after {
   }
 }
 
+/* The inspector's playlist rows: the name truncates against its Add. */
+[data-playlist-entry] [data-slot="item-content"] {
+  flex: 1 1 0;
+  min-width: 0;
+}
+[data-playlist-entry] [data-slot="item-title"] {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* The rows' context menu (livetv.js places it at the pointer). */
 [data-context-menu] {
   position: fixed;
@@ -3456,7 +3524,7 @@ html[data-filter-open] body::after {
   }
 }
 @media (width < 64rem) {
-  [data-collection-heads] {
+  [data-collection-library] [data-collection-heads] {
     display: none;
   }
 }
@@ -3571,9 +3639,9 @@ tr[data-dragging] {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  font-size: var(--fs-subheadline);
-  --tracking: var(--ls-subheadline);
-  line-height: var(--lh-subheadline);
+  font-size: var(--fs-footnote);
+  --tracking: var(--ls-footnote);
+  line-height: var(--lh-footnote);
   font-weight: 500;
   color: var(--label-1);
 }

@@ -369,9 +369,11 @@ templ Collections(p CollectionsPage) {
 	@collectionsShell("Collections") {
 		<div data-page-header class="mb-5 flex flex-wrap items-end justify-between gap-3">
 			<h1>Collections</h1>
-			@button.Button(button.Props{Href: "/library/collections/new", Size: button.SizeIcon, Attributes: templ.Attributes{"data-action": "new-collection", "aria-label": "New collection", "title": "New collection"}}) {
-				@icon.Icon("plus")(icon.Props{Class: "size-5"})
-			}
+			<div data-page-head-actions>
+				@button.Button(button.Props{Href: "/library/collections/new", Size: button.SizeIcon, Attributes: templ.Attributes{"data-action": "new-collection", "aria-label": "New collection", "title": "New collection"}}) {
+					@icon.Icon("plus")()
+				}
+			</div>
 		</div>
 		@CollectionsList(p)
 	}

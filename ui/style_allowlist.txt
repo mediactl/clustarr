@@ -19,7 +19,6 @@ V5 views/book_page.templ 1  # ratchet: content type through a Tailwind step; mov
 V5 views/dashboard.templ 1  # ratchet: content type through a Tailwind step; move to the named styles (guide 2.2)
 V5 views/detail.templ 1  # ratchet: content type through a Tailwind step; move to the named styles (guide 2.2)
 V5 views/episode.templ 1  # ratchet: content type through a Tailwind step; move to the named styles (guide 2.2)
-V5 views/livetv_channels.templ 1  # ratchet: content type through a Tailwind step; move to the named styles (guide 2.2)
 V5 views/unmatched.templ 1  # ratchet: content type through a Tailwind step; move to the named styles (guide 2.2)
 V6 views/activity.templ 8  # ratchet: raw palette; migrate to status and fill roles (guide 10, 15 item 20)
 V6 views/album.templ 2  # ratchet: raw palette; migrate to status and fill roles (guide 10, 15 item 20)

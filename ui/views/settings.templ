@@ -37,6 +37,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
+	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/components/input"
 	"github.com/mediactl/clustarr/ui/components/item"
 )
@@ -203,9 +204,11 @@ templ SettingsCategory(slug string, l SettingsLists) {
 	@Shell(Chrome{Title: settingsTitle(slug), Nav: "/settings", Crumbs: []Crumb{{Label: "Settings", Href: "/settings"}, {Label: settingsTitle(slug)}}}) {
 		<div data-page-header class="mb-5 flex items-end justify-between gap-4">
 			<h1>{ settingsTitle(slug) }</h1>
-			@button.Button(button.Props{Href: "/settings/new/" + slug, Size: button.SizeIcon, ID: "add-" + slug, Attributes: ModalOpen(templ.Attributes{"data-action": "add", "aria-label": "Add to " + settingsTitle(slug), "title": "Add"})}) {
-				@icon.Icon("plus")(icon.Props{Class: "size-5"})
-			}
+			<div data-page-head-actions>
+				@button.Button(button.Props{Href: "/settings/new/" + slug, Size: button.SizeIcon, ID: "add-" + slug, Attributes: ModalOpen(templ.Attributes{"data-action": "add", "aria-label": "Add to " + settingsTitle(slug), "title": "Add"})}) {
+					@icon.Icon("plus")()
+				}
+			</div>
 		</div>
 		<div id={ slug } class="max-w-3xl" data-settings-list data-settings-kind={ slug } data-settings-count={ fmt.Sprint(len(l.names(slug))) }>
 			@settingsKindCards(slug, l)
@@ -361,8 +364,10 @@ func namesSummary(names []string) string {
 templ sectionTitleTrigger() {
 	@button.Button(button.Props{
 		Variant:    button.VariantGhost,
-		Class:      "h-auto gap-2 p-0 text-left text-base font-medium whitespace-normal hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent",
-		Attributes: collapsible.Trigger(ctx),
+		// A full-width disclosure row at the row family's height (style
+		// guide §5.10), not a 24px line.
+		Class:      "w-full justify-between gap-2 px-0 text-left font-semibold whitespace-normal hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent",
+		Attributes: utils.MergeAttributes(collapsible.Trigger(ctx), templ.Attributes{"data-disclosure-row": true}),
 	}) {
 		{ children... }
 	}
