@@ -105,7 +105,7 @@ func MetadataStale(alb *catalogv1alpha1.Album, now time.Time) (stale, outdated b
 		return true, false
 	}
 	ttl := pkgmetadata.RefreshTTL(commonv1.MediaKindAlbum, pkgmetadata.RefreshStateActive, md.RefreshedAt.Time)
-	stale = now.Sub(md.RefreshedAt.Time) >= ttl+pkgmetadata.RefreshSpread(ttl, string(alb.UID))
+	stale = pkgmetadata.RefreshDue(ttl, md.RefreshedAt.Time, now, string(alb.UID))
 	return stale, !stale && md.SchemaVersion < pkgmetadata.SchemaVersion(commonv1.MediaKindAlbum)
 }
 

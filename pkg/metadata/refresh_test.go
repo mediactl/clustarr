@@ -84,6 +84,28 @@ func TestRefreshWakeLandsJustAfterTheDocumentIsDue(t *testing.T) {
 	require.Equal(t, a, metadata.RefreshWake(ttl, refreshed, now, "uid-a"), "the same item wakes at the same time")
 }
 
+// A document is due at the moment its item is woken for it, and at no
+// moment before: a pass that comes inside the spread, for any other reason,
+// reads the document as fresh, as the pass before it did. Read as stale at
+// the bare ttl, a document was refreshed by whichever pass came first
+// inside the spread, a manager's start most often.
+func TestADocumentIsDueWhenItsWakeLandsAndNotBefore(t *testing.T) {
+	refreshed := time.Date(2026, 11, 17, 5, 47, 0, 0, time.UTC)
+	for _, ttl := range []time.Duration{6 * time.Hour, 24 * time.Hour, 7 * 24 * time.Hour} {
+		for _, key := range []string{"uid-a", "uid-b", "b6d84cdd-98d2-423a-8b3c-bdf80deaab3e"} {
+			spread := metadata.RefreshSpread(ttl, key)
+			require.Positive(t, spread, "setup: the key has no spread, so the test shows nothing")
+			for _, at := range []time.Duration{0, ttl / 2, ttl - time.Second, ttl, ttl + spread/2, ttl + spread - time.Nanosecond} {
+				now := refreshed.Add(at)
+				require.False(t, metadata.RefreshDue(ttl, refreshed, now, key), "due %s after the refresh, before the wake at %s", at, ttl+spread)
+				wake := now.Add(metadata.RefreshWake(ttl, refreshed, now, key))
+				require.True(t, metadata.RefreshDue(ttl, refreshed, wake, key), "not due when its wake lands (asked %s after the refresh)", at)
+			}
+			require.True(t, metadata.RefreshDue(ttl, refreshed, refreshed.Add(ttl+spread), key))
+		}
+	}
+}
+
 // The spread fills its sixteenth of the ttl: a library's items, refreshed
 // together, come due across the whole of it. Until 2026-11-26 the 32-bit
 // hash was taken as nanoseconds, so no two items were ever more than 4.3 s

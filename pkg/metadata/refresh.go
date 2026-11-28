@@ -68,6 +68,18 @@ func RefreshWake(ttl time.Duration, lastRefreshed, now time.Time, key string) ti
 	return max(lastRefreshed.Add(ttl+RefreshSpread(ttl, key)).Sub(now), time.Second)
 }
 
+// RefreshDue reports whether the document under key, refreshed at
+// lastRefreshed, is due a refresh at now: past its ttl and its spread, which
+// is the moment RefreshWake wakes its item and never before it. An item
+// that read its document as stale at the bare ttl was refreshed by whatever
+// pass came first inside the spread -- a manager's start, most often -- so
+// what a pass did depended on when it ran and not only on what it read
+// (talos, 2026-11-28: two Movies and a Series at two starts). Album read it
+// so first (2026-11-26), its items sharing one ttl by the thousand.
+func RefreshDue(ttl time.Duration, lastRefreshed, now time.Time, key string) bool {
+	return now.Sub(lastRefreshed) >= ttl+RefreshSpread(ttl, key)
+}
+
 // RefreshSpread is how long past its ttl the document under key is left
 // before its refresh is due: up to a sixteenth of the ttl, the same for a
 // key every time. RefreshWake wakes an item then; a kind whose items share
