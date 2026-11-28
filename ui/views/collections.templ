@@ -386,7 +386,21 @@ templ CollectionsList(p CollectionsPage) {
 		}
 		for _, lib := range p.Libraries {
 			<section data-collection-library={ lib.Title }>
-				<h2 data-group-header>{ lib.Title }</h2>
+				<div class="flex items-end justify-between gap-3">
+					<h2 data-group-header>{ lib.Title }</h2>
+					// The switches' heads, once above the platter on a
+					// desktop (the designer's round 5), over the rows'
+					// fixed-width trailing cells.
+					<div data-collection-heads aria-hidden="true" class="max-lg:hidden">
+						<span data-hub-cell>Library</span>
+						<span data-hub-cell>Home</span>
+						<span data-hub-cell>Friends</span>
+						<span data-count-cell></span>
+						<span data-sync-cell></span>
+						<span data-more-cell></span>
+						<span data-chevron-cell></span>
+					</div>
+				</div>
 				@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
 					for _, r := range lib.Rows {
 						@collectionRow(r)
@@ -415,6 +429,10 @@ templ collectionRow(r CollectionRow) {
 				<a href={ templ.URL(collectionEditPath(r.Namespace, r.Name)) } class="after:absolute after:inset-0">{ r.Title }</a>
 			}
 			@item.Description(item.DescriptionProps{Class: "line-clamp-1", Attributes: templ.Attributes{"title": r.Reading}}) {
+				// A phone's count leads the line, the title keeping its width.
+				if r.Items > 0 {
+					<span class="md:hidden">{ fmt.Sprintf("%d items · ", r.Items) }</span>
+				}
 				{ r.Reading }
 			}
 		}
@@ -422,19 +440,26 @@ templ collectionRow(r CollectionRow) {
 			<span class="max-lg:hidden">
 				@CollectionHubFlags(r.Hub, false)
 			</span>
-			if r.Items > 0 {
-				<span class="text-subheadline text-label-2 tabular-nums max-md:hidden" data-collection-items>{ fmt.Sprintf("%d items", r.Items) }</span>
-			}
-			if r.Reason != "" {
-				<span data-synced={ r.Reason } title={ syncTitle(r) } class={ syncTone(r.Synced) }>
-					if r.Synced {
-						@icon.Icon("circle-check")(icon.Props{Class: "size-[18px]"})
-					} else {
+			<span data-count-cell class="text-subheadline text-label-2 tabular-nums" data-collection-items>
+				if r.Items > 0 {
+					{ fmt.Sprintf("%d items", r.Items) }
+				}
+			</span>
+			// Only a collection out of step says so: a synced one shows
+			// nothing (the designer's round 5).
+			<span data-sync-cell>
+				if r.Reason != "" && !r.Synced {
+					<span data-synced={ r.Reason } title={ syncTitle(r) } class={ syncTone(r.Synced) }>
 						@icon.Icon("triangle-alert")(icon.Props{Class: "size-[18px]"})
-					}
-					<span class="sr-only">{ r.Reason }</span>
-				</span>
-			}
+						<span class="sr-only">{ r.Reason }</span>
+					</span>
+				} else if r.Reason != "" {
+					<span data-synced={ r.Reason } class="sr-only">{ r.Reason }</span>
+				}
+			</span>
+			// "…" on a desktop's hover alone; a touch screen's row opens the
+			// editor, whose foot holds Delete.
+			<span data-more-cell>
 			@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "collection-" + r.Name}) {
 				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "More for " + r.Title})}) {
 					@icon.Icon("ellipsis")()
@@ -459,12 +484,21 @@ templ collectionRow(r CollectionRow) {
 					}
 				}
 			}
+			</span>
 			@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
 		}
 	}
 }
 
 // syncTitle is a collection's sync glyph's tooltip: its reason and message.
+// editorName is the collection the editor holds, by its title.
+func editorName(e CollectionEditor) string {
+	if e.Spec.Title != "" {
+		return e.Spec.Title
+	}
+	return e.Name
+}
+
 func syncTitle(r CollectionRow) string {
 	if r.Message != "" {
 		return r.Reason + ": " + r.Message
@@ -559,6 +593,22 @@ templ CollectionEditorForm(e CollectionEditor) {
 				}
 				@button.Button(button.Props{Href: "/library/collections", Variant: button.VariantOutline}) {
 					Cancel
+				}
+				// Delete is the editor's (a touch screen's rows have no "…"),
+				// back to the list once done.
+				if e.Name != "" {
+					@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Class: "ml-auto text-destructive", Attributes: templ.Attributes{
+						"hx-post":             "/library/collections/" + e.Namespace + "/" + e.Name + "/delete",
+						"hx-vals":             hxVals("return", "/library/collections"),
+						"hx-target":           "#action-status",
+						"hx-swap":             "innerHTML",
+						"hx-confirm":          "Its Plex collection is deleted too.",
+						"data-confirm-title":  "Delete " + strconv.Quote(editorName(e)) + "?",
+						"data-confirm-action": "Delete",
+						"data-editor-delete":  true,
+					}}) {
+						Delete Collection…
+					}
 				}
 			</div>
 		</div>

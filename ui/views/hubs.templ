@@ -497,17 +497,17 @@ templ CollectionHubFlags(f HubFlags, oob bool) {
 			hx-swap-oob="outerHTML"
 		}
 	>
-		<span class="flex items-center gap-1" title="Library Recommended">
+		<span data-hub-cell class="flex items-center gap-1" title="Library Recommended">
 			@switchcomp.Switch(switchcomp.Props{Checked: &f.LibraryRecommended, Size: switchcomp.SizeSm, Attributes: collectionFlagSwitch(f, "libraryRecommended", "Library Recommended", f.LibraryRecommended)})
-			Library
+			<span data-hub-flag-label>Library</span>
 		</span>
-		<span class="flex items-center gap-1" title="Home">
+		<span data-hub-cell class="flex items-center gap-1" title="Home">
 			@switchcomp.Switch(switchcomp.Props{Checked: &f.Home, Size: switchcomp.SizeSm, Attributes: collectionFlagSwitch(f, "home", "Home", f.Home)})
-			Home
+			<span data-hub-flag-label>Home</span>
 		</span>
-		<span class="flex items-center gap-1" title="Friends' Home">
+		<span data-hub-cell class="flex items-center gap-1" title="Friends' Home">
 			@switchcomp.Switch(switchcomp.Props{Checked: &f.FriendsHome, Size: switchcomp.SizeSm, Attributes: collectionFlagSwitch(f, "friendsHome", "Friends' Home", f.FriendsHome)})
-			Friends
+			<span data-hub-flag-label>Friends</span>
 		</span>
 	</div>
 }

@@ -2667,6 +2667,64 @@ tr[data-dragging] {
     opacity: 1;
   }
 }
+/* Collections' rows: fixed-width trailing cells, so the switches' heads
+   stand once above the platter over their columns; a row's switches drop
+   their words, its "…" shows under the pointer. */
+[data-collection-heads] {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.375rem;
+  padding-inline-end: 0.875rem;
+  font-size: var(--fs-footnote);
+  color: var(--label-2);
+}
+:is([data-collection], [data-collection-heads]) [data-collection-hub] {
+  gap: 0.75rem;
+}
+:is([data-collection], [data-collection-heads]) [data-hub-cell] {
+  width: 3.25rem;
+  justify-content: center;
+  text-align: center;
+}
+[data-collection] [data-hub-flag-label] {
+  display: none;
+}
+:is([data-collection], [data-collection-heads]) [data-count-cell] {
+  width: 5.5rem;
+  text-align: right;
+}
+:is([data-collection], [data-collection-heads]) [data-sync-cell] {
+  display: inline-flex;
+  width: 18px;
+}
+:is([data-collection], [data-collection-heads]) [data-more-cell] {
+  display: inline-flex;
+  width: 2rem;
+}
+[data-collection-heads] [data-chevron-cell] {
+  width: 1rem;
+}
+@media (width < 64rem) {
+  :is([data-collection], [data-collection-heads]) [data-more-cell] {
+    display: none;
+  }
+}
+@media (width < 48rem) {
+  :is([data-collection], [data-collection-heads]) :is([data-count-cell], [data-sync-cell]) {
+    display: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-collection] [data-more-cell] {
+    opacity: 0;
+    transition: opacity var(--dur-2) var(--ease-out);
+  }
+  [data-collection]:is(:hover, :focus-within) [data-more-cell],
+  [data-collection] [data-more-cell]:has([aria-expanded="true"]) {
+    opacity: 1;
+  }
+}
 /* A sheet's rows of switches (the hub's sheet): one platter, hairlines. */
 [data-sheet-rows] {
   border-radius: var(--radius-xl);

@@ -19,6 +19,7 @@ package views
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -192,6 +193,7 @@ templ activityDownloads(section, tab string, rows []DownloadView, pg ListPage, n
 	if len(rows) == 0 {
 		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1"})
 	} else {
+		{{ ctx = withListTab(ctx, tab) }}
 		@activityList(section+"-"+tab, pg, "Release", lineHead(tab), true) {
 			for _, d := range rows {
 				@downloadRow(d)
@@ -206,6 +208,7 @@ templ activityTranscodes(section, tab string, rows []projection.TranscodeRow, pg
 	if len(rows) == 0 {
 		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1"})
 	} else {
+		{{ ctx = withListTab(ctx, tab) }}
 		@activityList(section+"-"+tab, pg, "File", lineHead(tab), false) {
 			for _, r := range rows {
 				@transcodeRow(r)
@@ -220,6 +223,7 @@ templ activityFiles(section, tab string, rows []projection.FileRow, pg ListPage,
 	if len(rows) == 0 {
 		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1"})
 	} else {
+		{{ ctx = withListTab(ctx, tab) }}
 		@activityList(section+"-"+tab, pg, "File", "Detail", false) {
 			for _, r := range rows {
 				@fileRow(r)
@@ -298,6 +302,11 @@ type activityRowView struct {
 	Info        templ.Component
 	Line        templ.Component
 	State       templ.Component
+	// StateKey is the state's word, which a list filtered to that state
+	// does not repeat on each row (the designer's round 5); StateIsTab is
+	// a row whose state is always its list's (a subtitle's, a marker's).
+	StateKey   string
+	StateIsTab bool
 	// Actions is the row's action button; HasActions whether the list has
 	// the column.
 	Actions    templ.Component
@@ -320,7 +329,9 @@ templ activityRow(v activityRowView) {
 			@v.Line
 		</div>
 		<div class="col-start-2 row-start-1 flex justify-end @4xl/activity:col-start-3">
-			@v.State
+			if !stateIsTabs(ctx, v) {
+				@v.State
+			}
 		</div>
 		if v.HasActions {
 			<div class="col-start-2 row-start-2 flex justify-end @4xl/activity:col-start-4 @4xl/activity:row-start-1">
@@ -328,6 +339,23 @@ templ activityRow(v activityRowView) {
 			</div>
 		}
 	</div>
+}
+
+// listTabKey carries the tab a list is filtered to, for its rows.
+type listTabKey struct{}
+
+func withListTab(ctx context.Context, tab string) context.Context {
+	return context.WithValue(ctx, listTabKey{}, tab)
+}
+
+// stateIsTabs reports a row in a list filtered to its own state, whose
+// badge would only repeat the tab's name.
+func stateIsTabs(ctx context.Context, v activityRowView) bool {
+	tab, _ := ctx.Value(listTabKey{}).(string)
+	if tab == "" {
+		return false
+	}
+	return v.StateIsTab || (v.StateKey != "" && strings.EqualFold(v.StateKey, tab))
 }
 
 // rowActionIcon is a row's first action as a glyph: a Pause circle, a
@@ -459,6 +487,7 @@ templ downloadRow(d DownloadView) {
 		Info:       downloadInfo("info-"+id, d),
 		Line:       downloadLine(d),
 		State:      stateBadge(downloadPhaseLabel(d.Row.Entry.Phase), downloadPhaseTone(d.Row.Entry.Phase)),
+		StateKey:   downloadPhaseLabel(d.Row.Entry.Phase),
 		Actions:    downloadActions("actions-"+id, d.Row),
 		HasActions: true,
 	})
@@ -709,7 +738,8 @@ templ transcodeRow(r projection.TranscodeRow) {
 		Href:  r.ItemURL,
 		Info:  transcodeInfo("info-"+rowID("transcode", r.File.Name), r),
 		Line:  transcodeLine(r),
-		State: stateBadge(string(r.Phase), stateTone(string(r.Phase))),
+		State:    stateBadge(string(r.Phase), stateTone(string(r.Phase))),
+		StateKey: string(r.Phase),
 	})
 }
 
@@ -755,7 +785,8 @@ templ fileRow(r projection.FileRow) {
 		Href:  r.ItemURL,
 		Info:  fileInfo("info-"+rowID("file", r.File.Name), r),
 		Line:  fileLine(r),
-		State: stateBadge(r.State, stateTone(r.State)),
+		State:      stateBadge(r.State, stateTone(r.State)),
+		StateIsTab: true,
 	})
 }
 

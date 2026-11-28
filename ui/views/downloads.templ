@@ -148,8 +148,8 @@ templ downloadClientsSection(clients []downloadv1.DownloadClient) {
 }
 
 // downloadClientCard renders one DownloadClient as an item: name, the
-// enabled state as a badge, the counts and free space, and the engine's
-// readiness when it has one.
+// counts and free space, and only what is out of the ordinary: "Off" when
+// disabled, the engine when it is short of ready.
 templ downloadClientCard(c downloadv1.DownloadClient) {
 	@item.Item(item.Props{
 		Variant: item.VariantOutline,
@@ -172,9 +172,11 @@ templ downloadClientCard(c downloadv1.DownloadClient) {
 				}
 				@clientStat("Free", formatBytes(c.Status.FreeBytes))
 			</dl>
-			if c.Status.Engine != nil {
+			// The engine is said only when it is short of ready: the normal
+			// state goes unsaid (the designer's round 5).
+			if e := c.Status.Engine; e != nil && e.ReadyReplicas < e.Replicas {
 				@item.Description() {
-					{ fmt.Sprintf("engine %d/%d ready", c.Status.Engine.ReadyReplicas, c.Status.Engine.Replicas) }
+					<span data-source-state="held">{ fmt.Sprintf("Engine %d of %d ready", e.ReadyReplicas, e.Replicas) }</span>
 				}
 			}
 			if via := clientProxyLabel(c); via != "" {
@@ -183,9 +185,11 @@ templ downloadClientCard(c downloadv1.DownloadClient) {
 				}
 			}
 		}
-		@item.Content(item.ContentProps{Class: "flex-none items-end"}) {
-			@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: clientEnabledTone(c)}) {
-				{ clientEnabledLabel(c) }
+		if !clientEnabled(c) {
+			@item.Content(item.ContentProps{Class: "flex-none items-end"}) {
+				@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Attributes: templ.Attributes{"data-client-off": true}}) {
+					Off
+				}
 			}
 		}
 	}
@@ -386,16 +390,4 @@ func clientEnabled(c downloadv1.DownloadClient) bool {
 	return c.Spec.Enabled == nil || *c.Spec.Enabled
 }
 
-func clientEnabledLabel(c downloadv1.DownloadClient) string {
-	if clientEnabled(c) {
-		return "enabled"
-	}
-	return "disabled"
-}
 
-func clientEnabledTone(c downloadv1.DownloadClient) string {
-	if clientEnabled(c) {
-		return "bg-emerald-500/20 text-emerald-300"
-	}
-	return "bg-slate-500/20 text-slate-300"
-}

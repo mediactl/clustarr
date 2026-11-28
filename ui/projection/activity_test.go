@@ -82,7 +82,7 @@ func TestSubtitlesSortIntoTheirTabs(t *testing.T) {
 	assert.ElementsMatch(t, []string{"errored", "blocked"}, fileNames(s.Failed))
 	assert.Equal(t, []string{"done"}, fileNames(s.Satisfied))
 
-	assert.Equal(t, "english · missing fr pending", s.Wanted.Rows[0].Detail)
+	assert.Equal(t, "French · pending", s.Wanted.Rows[0].Detail)
 	assert.Equal(t, a0.Add(time.Hour), s.Wanted.Rows[0].Since)
 	for _, r := range s.Failed.Rows {
 		switch r.File.Name {
@@ -94,7 +94,7 @@ func TestSubtitlesSortIntoTheirTabs(t *testing.T) {
 			assert.Equal(t, "NoProfile: no SubtitleProfile selects this file", r.Message)
 		}
 	}
-	assert.Equal(t, "english · en (opensubtitles)", s.Satisfied.Rows[0].Detail)
+	assert.Equal(t, "English from opensubtitles", s.Satisfied.Rows[0].Detail)
 	assert.Equal(t, "/library/media/episode/done", s.Satisfied.Rows[0].ItemURL)
 	assert.Equal(t, "done.mkv", s.Satisfied.Rows[0].Name)
 }

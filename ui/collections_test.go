@@ -322,6 +322,22 @@ func TestDeleteCollection(t *testing.T) {
 	assert.Error(t, err)
 }
 
+// TestTheEditorDeletesAndGoesBackToTheList: a touch screen's rows have no
+// "…" (2026-11-28, the designer's round 5), so the editor carries Delete,
+// which goes back to the list once done.
+func TestTheEditorDeletesAndGoesBackToTheList(t *testing.T) {
+	srv, c := collectionsServer(t, nil, plexCollection("up", refUP()))
+	body := get(t, srv, "/library/collections/"+pcolNS+"/up/edit").Body.String()
+	del := requireTag(t, body, `data-editor-delete`, `hx-post="/library/collections/`+pcolNS+`/up/delete"`, `hx-confirm=`)
+	assert.Contains(t, del, `&#34;return&#34;:&#34;/library/collections&#34;`)
+	assert.NotContains(t, get(t, srv, "/library/collections/new").Body.String(), "data-editor-delete", "a new collection has nothing to delete")
+
+	rec := postHTMX(t, srv, "/library/collections/"+pcolNS+"/up/delete", url.Values{"return": {"/library/collections"}})
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "/library/collections", rec.Header().Get("HX-Redirect"))
+	assert.Error(t, c.Get(t.Context(), client.ObjectKey{Namespace: pcolNS, Name: "up"}, &catalogv1.PlexCollection{}))
+}
+
 func TestValueSuggestions(t *testing.T) {
 	// From the library projection: the editor never lists Movies, Series
 	// or Episodes itself.
