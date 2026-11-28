@@ -171,7 +171,7 @@ templ SettingsDialogForm(p FormPage) {
 templ SettingsFormPage(p FormPage) {
 	@Shell(Chrome{Title: p.title(), Nav: "/settings", Crumbs: []Crumb{{Label: "Settings", Href: "/settings"}, {Label: p.title()}}}) {
 		<div class="mx-auto max-w-4xl space-y-6">
-			<h1 class="text-2xl font-semibold">{ p.title() }</h1>
+			<h1>{ p.title() }</h1>
 			@SettingsDialogForm(p)
 			<div class="flex items-center gap-3">
 				@button.Button(button.Props{Type: button.TypeSubmit, Form: "config-form"}) {

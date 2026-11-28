@@ -74,7 +74,7 @@ type ActivityView struct {
 // has open (ui/static/dashboard.js).
 templ Activity(v ActivityView) {
 	@Shell(Chrome{Title: v.Title, Crumbs: []Crumb{{Label: "Activity", Href: "/activity"}, {Label: v.Title}}, Activity: "/activity/" + v.Section}) {
-		<h1 class="mb-6 text-2xl font-semibold">{ v.Title }</h1>
+		<h1 class="mb-6">{ v.Title }</h1>
 		if v.Section == "downloads" {
 			@ActionStatusRegion()
 			if len(v.Clients) > 0 {
@@ -318,9 +318,9 @@ templ activityRow(v activityRowView) {
 	<div class={ activityRowClass } { v.Attrs... }>
 		<div class="col-start-1 row-start-1 flex min-w-0 items-center gap-1">
 			<span class="flex min-w-0 flex-col">
-				<a class="min-w-0 truncate text-body font-medium text-label-1 hover:opacity-80" href={ templ.SafeURL(v.Href) } title={ rowTooltip(v) } data-row-title>{ v.Title }</a>
+				<a class="min-w-0 truncate text-body text-label-1 hover:opacity-80" href={ templ.SafeURL(v.Href) } title={ rowTooltip(v) } data-row-title>{ v.Title }</a>
 				if v.Sub != "" {
-					<span class="min-w-0 truncate text-footnote text-label-2" data-row-sub>{ v.Sub }</span>
+					<span class="min-w-0 truncate text-subheadline text-label-2" data-row-sub>{ v.Sub }</span>
 				}
 			</span>
 			@v.Info

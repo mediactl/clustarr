@@ -215,7 +215,7 @@ templ Hubs(p HubsPage) {
 	}) {
 		@ActionStatusRegion()
 		<div class="mb-6">
-			<h1 class="text-2xl font-semibold">Hubs</h1>
+			<h1>Hubs</h1>
 			<p class="mt-1 max-w-4xl text-sm text-muted-foreground">
 				Rows on Plex's Recommended and Home screens, in order. Plex keeps the rest after these.
 			</p>
@@ -250,7 +250,7 @@ templ HubLibrarySection(l HubLibrary) {
 		// circle, the add row) and "…" with Reset Customization.
 		<div class="mb-2 flex items-center justify-between gap-3">
 			<div class="flex min-w-0 items-center gap-2">
-				<h2 class="text-title-3 font-semibold">{ l.Title }</h2>
+				<h2 data-section-header>{ l.Title }</h2>
 				if l.ResetPending {
 					@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Attributes: templ.Attributes{"data-hub-reset": "pending"}}) {
 						Reset pending
