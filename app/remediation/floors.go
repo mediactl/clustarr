@@ -96,6 +96,20 @@ type floorSource struct {
 	// them have. Nil for a kind, whose one watch sets seen.
 	seen   int64
 	seenBy map[string]int64
+	// A list is delivered in key order, not version order, so from a relist
+	// until every key of it has reached the kind's watch, seen is held
+	// (lists.go): frozen says so, awaited is the list's keys not yet
+	// arrived, listed whether the list has been read whole, listVersion its
+	// version. first is the highest version the process's first list
+	// carried, to which seen is lifted once the start has settled. restart
+	// holds seen at 0 for the life of the process: the kind's versions went
+	// backwards and its cursor started over.
+	frozen, listed bool
+	awaited        map[rowName]struct{}
+	listVersion    int64
+	lists          int
+	first          int64
+	restart        bool
 	// out counts the keys holding each sequence; low is a heap of the
 	// sequences in out, cleaned as it is read.
 	out  map[int64]int32
@@ -131,24 +145,32 @@ func (s *floorSource) drop(seq int64) {
 	}
 }
 
-// floor is the source's floor now.
+// floor is the source's floor now: what every watcher of it has dealt
+// with, and below the lowest sequence a key still holds. The first bound
+// matters when a key holds a sequence above it -- a bucket's faster waker
+// woke a key at a revision the slower one has not reached, or a kind's
+// list is being delivered out of order: what lies between is not yet dealt
+// with, and may wake keys of its own.
 func (s *floorSource) floor() int64 {
+	base := s.seen
+	if s.seenBy != nil {
+		any := false
+		for _, v := range s.seenBy {
+			if !any || v < base {
+				base, any = v, true
+			}
+		}
+		if !any {
+			base = 0
+		}
+	}
 	for len(s.low) > 0 {
 		if _, held := s.out[s.low[0]]; held {
-			return s.low[0] - 1
+			return min(s.low[0]-1, base)
 		}
 		heap.Pop(&s.low)
 	}
-	if s.seenBy == nil {
-		return s.seen
-	}
-	low, any := int64(0), false
-	for _, v := range s.seenBy {
-		if !any || v < low {
-			low, any = v, true
-		}
-	}
-	return low
+	return base
 }
 
 // source is name's index, given on first sight; w.mu is held or the table
@@ -312,11 +334,12 @@ func (w *wakeTable) tellLocked(sources map[uint8]struct{}) []toldFloor {
 }
 
 // seen records that source src's watch delivered seq and every source of
-// it has dealt with it.
+// it has dealt with it. While a list of the kind is being delivered, or
+// the kind has started over, it moves nothing.
 func (w *wakeTable) seen(src uint8, seq int64) {
 	w.mu.Lock()
 	s := w.sources[src]
-	if seq > s.seen {
+	if seq > s.seen && !s.frozen && !s.restart {
 		s.seen = seq
 	}
 	told := w.tellLocked(map[uint8]struct{}{src: {}})
