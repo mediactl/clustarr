@@ -309,7 +309,9 @@ func TestCollectionsEditsItsSelectedRowsTogether(t *testing.T) {
 	body := get(t, srv, "/library/collections").Body.String()
 	assert.NotContains(t, body, `aria-label="More for `, "no … on a row")
 	requireTag(t, body, `data-select-scope`, `data-select-bulk="/library/collections/bulk/edit"`)
-	requireTag(t, body, `data-ref="clustarr-system/up"`, `data-select-mark`)
+	// One selected collection's Edit is its editor, a page, not a sheet:
+	// the region once took the whole page into a sheet.
+	requireTag(t, body, `data-ref="clustarr-system/up"`, `data-select-mark`, `data-edit-page`)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/library/collections/bulk/edit?item=clustarr-system/up&item=clustarr-system/netflix", nil)

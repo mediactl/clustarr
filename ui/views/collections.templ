@@ -417,7 +417,7 @@ templ CollectionsList(p CollectionsPage) {
 // Edit's (style guide §4.5.3: no "…" on a row); Delete is the editor's.
 templ collectionRow(r CollectionRow) {
 	@item.Item(item.Props{Class: "flex-nowrap", Attributes: templ.Attributes{"data-collection": r.Namespace + "/" + r.Name}}) {
-		@listMark(r.Namespace+"/"+r.Name, collectionEditPath(r.Namespace, r.Name), r.Title)
+		@listPageMark(r.Namespace+"/"+r.Name, collectionEditPath(r.Namespace, r.Name), r.Title)
 		if r.Poster != "" {
 			@item.Media(item.MediaProps{Variant: item.MediaVariantImage}) {
 				<img src={ templ.URL(r.Poster) } alt="" loading="lazy" class="aspect-[2/3] w-8 rounded-xs object-cover"/>

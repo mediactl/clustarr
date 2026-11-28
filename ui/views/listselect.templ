@@ -87,7 +87,17 @@ templ listSelectBar() {
 // listMark is a row's selection circle: ref is the object's
 // namespace/name, edit its own sheet, label what it is called.
 templ listMark(ref, edit, label string) {
-	<span data-select-mark role="checkbox" aria-checked="false" tabindex="-1" aria-label={ "Select " + label } data-ref={ ref } data-edit-href={ edit }>
+	@selectionMark(ref, edit, label, false)
+}
+
+// listPageMark is listMark for a row whose edit is a page (a collection's
+// editor), not a sheet: one selected row's Edit goes there.
+templ listPageMark(ref, edit, label string) {
+	@selectionMark(ref, edit, label, true)
+}
+
+templ selectionMark(ref, edit, label string, page bool) {
+	<span data-select-mark role="checkbox" aria-checked="false" tabindex="-1" aria-label={ "Select " + label } data-ref={ ref } data-edit-href={ edit } data-edit-page?={ page }>
 		@icon.Icon("check")()
 	</span>
 }

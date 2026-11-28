@@ -57,6 +57,8 @@
     });
     var href = "#";
     var on = all.filter(function (m) { return chosen.has(m.getAttribute("data-ref")); });
+    // One row edits where its row opens: a sheet, or a page (a collection's editor) the link goes to.
+    var page = on.length === 1 && on[0].hasAttribute("data-edit-page");
     if (on.length === 1) {
       href = on[0].getAttribute("data-edit-href") || "#";
     } else if (on.length > 1) {
@@ -65,6 +67,7 @@
     var plural = s.getAttribute("data-select-plural") || "Items";
     document.querySelectorAll("[data-pick-edit]").forEach(function (el) {
       el.setAttribute("href", href);
+      el.toggleAttribute("data-modal-open", !page);
       el.setAttribute("aria-disabled", n === 0 ? "true" : "false");
       el.textContent = n > 1 ? "Edit " + n + " " + plural : "Edit";
     });
