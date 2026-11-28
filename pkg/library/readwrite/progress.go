@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // What lets a manager that starts pass only what changed, written by one
@@ -290,10 +291,20 @@ func (p *Progress) Flush(ctx context.Context) error {
 	if len(b.passes)+len(b.refs)+len(b.owe)+len(b.settle)+len(b.forget)+len(b.handled)+len(b.floors) == 0 {
 		return nil
 	}
+	start := time.Now()
 	err := p.write(ctx, b)
+	metrics.ProgressFlushSeconds.WithLabelValues().Add(time.Since(start).Seconds())
 	if err == nil {
+		metrics.ProgressFlushesTotal.WithLabelValues("ok").Inc()
+		for rows, n := range map[string]int{
+			"progress": len(b.passes), "refs": len(b.refs), "owed": len(b.owe), "settled": len(b.settle),
+			"forgotten": len(b.forget), "handled": len(b.handled), "cursor": len(b.floors),
+		} {
+			metrics.ProgressFlushRowsTotal.WithLabelValues(rows).Add(float64(n))
+		}
 		return nil
 	}
+	metrics.ProgressFlushesTotal.WithLabelValues("error").Inc()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for k, v := range b.passes {
