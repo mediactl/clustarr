@@ -191,7 +191,7 @@ func guideIndex(g xmltv.Guide) *xmltv.Index {
 func (t *Tuner) loadProgrammes(p *provider) (map[string][]xmltv.Programme, bool) {
 	var g cachedGuide
 	if !t.readJSON(livetvstore.GuideCacheObject(p.key), &g) {
-		logging.FromContext(t.base).Warn("livetv: the guide cache object cannot be read; the guide is built without programmes until the next fetch", "provider", label(p.key))
+		t.logger().Warn("livetv: the guide cache object cannot be read; the guide is built without programmes until the next fetch", "provider", label(p.key))
 		return nil, false
 	}
 	return g.Guide.Programmes, true

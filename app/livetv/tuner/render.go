@@ -35,7 +35,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/iptv/m3u"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
-	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
 // defaultDummyMinutes is an unmapped channel's dummy block length.
@@ -425,7 +424,7 @@ func (t *Tuner) storeGuides(p *provider, cfg Config, lineupChans []xmltv.LineupC
 	if wholeHash != prevGuideHash {
 		t.putGzip(t.base, livetvstore.GuideObject(p.key), whole, "application/xml")
 		if ix, err := livetvstore.IndexGuide(bytes.NewReader(whole), from); err != nil {
-			logging.FromContext(t.base).Warn("livetv: index the guide; the ui's TV Guide keeps the last index", "provider", label(p.key), "err", err)
+			t.logger().Warn("livetv: index the guide; the ui's TV Guide keeps the last index", "provider", label(p.key), "err", err)
 		} else {
 			t.putJSON(t.base, livetvstore.GuideIndexObject(p.key), ix)
 		}
