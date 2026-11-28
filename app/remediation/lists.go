@@ -249,6 +249,22 @@ func (w *wakeTable) settledFloors() {
 			zero = append(zero, toldFloor{name: s.name, created: s.created, floor: 0})
 		}
 	}
+	// The buckets that had no cursor: each waker opened at the bucket's
+	// end, and a start that passed every key has read what lay before it.
+	if w.passesAll {
+		for _, o := range w.opened {
+			src := w.sourceOf(bucketSource(o.bucket), o.created, w.bucketWakers[o.bucket])
+			s := w.sources[src]
+			if s.seenBy == nil {
+				s.seenBy = map[string]int64{}
+			}
+			if o.last > s.seenBy[o.waker] {
+				s.seenBy[o.waker] = o.last
+			}
+			moved[src] = struct{}{}
+		}
+		w.opened = nil
+	}
 	told := append(w.tellLocked(moved), zero...)
 	progress := w.progress
 	log := w.log
