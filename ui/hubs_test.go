@@ -19,6 +19,7 @@ package ui_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -33,6 +34,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/views"
 )
 
 func hubsServer(t *testing.T, objs ...client.Object) (*ui.Server, client.Client) {
@@ -95,7 +97,7 @@ func TestHubsPageListsEachLibrarysHubsInOrder(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Recently Released Movies", "Top Movies in (Genre)", "Library Recommended", "Friends&#39; Home",
-		"Reset customization", "Add collection", "Studio Ghibli Essentials", `hx-post="/library/hubs/clustarr-system/clustarr-movies/edit"`,
+		"Reset Customization", "Add Collection", "Studio Ghibli Essentials", `hx-post="/library/hubs/clustarr-system/clustarr-movies/edit"`,
 	} {
 		assert.Contains(t, movies, want)
 	}
@@ -106,7 +108,7 @@ func TestHubsPageListsEachLibrarysHubsInOrder(t *testing.T) {
 	tv := body[strings.Index(body, `data-hub-library="Clustarr TV"`):]
 	assert.Contains(t, tv, `data-hub-unmanaged`)
 	assert.Contains(t, tv, `action="/library/hubs/clustarr-system/clustarr-tv/edit"`)
-	assert.NotContains(t, tv, "Reset customization")
+	assert.NotContains(t, tv, "Reset Customization")
 
 	// The Library sub-menu names the page.
 	assert.Contains(t, body, `href="/library/hubs"`)
@@ -148,6 +150,46 @@ func TestAHubSwitchWritesTheLayoutAndRedrawsTheRows(t *testing.T) {
 		{Identifier: "movie.genre", LibraryRecommended: true, Home: true},
 	}, got.Spec.Hubs)
 	assert.Equal(t, moviesHubs(), got.Status.Hubs, "status is never written")
+}
+
+// TestAHubsSheetCarriesItsSwitches: a phone's row opens its hub's sheet
+// (2026-11-28, the Liquid Glass redesign), whose switches are answered with
+// the sheet's switches as written, out of band, so a second press posts
+// the right value.
+func TestAHubsSheetCarriesItsSwitches(t *testing.T) {
+	srv, _ := hubsServer(t, moviesLayout(nil), plexCollection("up", refUP()))
+	path := "/library/hubs/clustarr-system/clustarr-movies/hub?hub=" + url.QueryEscape("id:movie.genre")
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusSeeOther, rec.Code, "a navigation goes to the page, which opens the sheet")
+	assert.Equal(t, "/library/hubs#modal="+path, rec.Header().Get("Location"))
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("HX-Request", "true")
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	requireTag(t, body, `data-hub-sheet="id:movie.genre"`)
+	sw := requireTag(t, body, `data-hub-flag="home"`, `hx-post="/library/hubs/clustarr-system/clustarr-movies/edit"`)
+	assert.Contains(t, sw, `&#34;sheet&#34;:&#34;1&#34;`)
+
+	rec = postHTMX(t, srv, "/library/hubs/clustarr-system/clustarr-movies/edit", url.Values{
+		"library": {"Clustarr Movies"}, "op": {"flag"}, "hub": {"id:movie.genre"}, "flag": {"home"}, "on": {"true"}, "sheet": {"1"},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	sheet := requireTag(t, rec.Body.String(), `id="`+views.HubSheetFlagsID("clustarr-system", "clustarr-movies", "id:movie.genre")+`"`, `hx-swap-oob="outerHTML"`)
+	assert.NotContains(t, sheet, ":", "the id is a plain selector")
+	home := requireTag(t, rec.Body.String()[strings.Index(rec.Body.String(), `data-hub-sheet-flags`):], `data-hub-flag="home"`)
+	assert.Contains(t, home, `&#34;on&#34;:&#34;false&#34;`, "Home is on as written, so the next press turns it off")
+
+	req = httptest.NewRequest(http.MethodGet, "/library/hubs/clustarr-system/clustarr-movies/hub?hub=id:movie.nope", nil)
+	req.Header.Set("HX-Request", "true")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
 func TestHubMoveAndRemove(t *testing.T) {

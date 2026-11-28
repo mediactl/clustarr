@@ -296,7 +296,13 @@ func (s *Server) handleHubEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	collections, _ := s.plexCollections(r.Context())
-	view := views.HubEditAnswer(done, hubLibrary(l, "", "", "", collections))
+	lib := hubLibrary(l, "", "", "", collections)
+	// A switch in a hub's sheet is answered with the sheet's switches too.
+	var sheet *views.HubRow
+	if r.PostForm.Get("sheet") == "1" {
+		sheet = hubRowByKey(lib, e.Ref.Key())
+	}
+	view := views.HubEditAnswer(done, lib, sheet)
 	if r.PostForm.Get("view") == "collection" && e.Ref.Collection != "" {
 		pc := catalogv1.PlexCollection{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: e.Ref.Collection}}
 		pc.Spec.Library = l.Spec.Library
@@ -306,6 +312,48 @@ func (s *Server) handleHubEdit(w http.ResponseWriter, r *http.Request) {
 	if err := view.Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render a hub edit's answer", "err", err)
 	}
+}
+
+// hubRowByKey is the library's row for the hub key, nil without one.
+func hubRowByKey(l views.HubLibrary, key string) *views.HubRow {
+	for i := range l.Rows {
+		if l.Rows[i].Key == key {
+			return &l.Rows[i]
+		}
+	}
+	return nil
+}
+
+// handleHubSheet answers a hub's sheet (2026-11-28, the Liquid Glass
+// redesign): where it shows, which a phone's row opens. A navigation to it
+// goes to the Hubs page, which opens it from the hash.
+func (s *Server) handleHubSheet(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("HX-Request") != "true" {
+		redirectToModal(w, r, "/library/hubs")
+		return
+	}
+	if s.opts.Reader == nil {
+		notFound(w, r)
+		return
+	}
+	var l catalogv1.PlexHubLayout
+	key := client.ObjectKey{Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}
+	if err := s.opts.Reader.Get(r.Context(), key, &l); err != nil {
+		if apierrors.IsNotFound(err) {
+			notFound(w, r)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	collections, _ := s.plexCollections(r.Context())
+	lib := hubLibrary(&l, "", "", "", collections)
+	row := hubRowByKey(lib, r.URL.Query().Get("hub"))
+	if row == nil {
+		notFound(w, r)
+		return
+	}
+	s.renderModal(w, r, views.HubSheet(lib, *row))
 }
 
 // handleHubReset asks for Plex's "Reset Customization" of the library.

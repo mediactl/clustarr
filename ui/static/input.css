@@ -2487,6 +2487,55 @@ section[data-section] + section[data-section] {
 [data-settings-list] [data-enabled-badge="on"] {
   display: none;
 }
+/* Edit mode (ui/static/hubs.js, the Music app's Library > Edit): a scope's
+   edit-only parts show while it edits, its edit-hide parts while it does
+   not. The Hubs page's rows gain a red remove circle and a reorder handle;
+   a dragged row lifts. */
+[data-edit-scope]:not([data-editing]) [data-edit-only],
+[data-edit-scope][data-editing] :is([data-edit-hide], [data-hub-open]) {
+  display: none;
+}
+:is([data-edit-toggle], [data-select-toggle])[aria-pressed="true"] {
+  font-weight: 600;
+}
+[data-hub-remove] {
+  color: #fff;
+}
+[data-hub-remove] svg {
+  fill: var(--red);
+}
+[data-hub-remove] svg circle {
+  stroke: var(--red);
+}
+[data-hub-handle] {
+  cursor: grab;
+}
+[data-hub-handle]:active {
+  cursor: grabbing;
+}
+tr[data-dragging] {
+  position: relative;
+  z-index: 2;
+  background: var(--fill-3);
+  box-shadow: var(--shadow-2);
+}
+[data-hub-open]:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: -2px;
+}
+/* A sheet's rows of switches (the hub's sheet): one platter, hairlines. */
+[data-sheet-rows] {
+  border-radius: var(--radius-xl);
+  background: var(--platter);
+  padding-inline: 1rem;
+}
+[data-sheet-row] {
+  min-height: 2.75rem;
+  padding-block: 0.5rem;
+}
+[data-sheet-row] + [data-sheet-row] {
+  border-top: var(--hairline) solid var(--separator);
+}
 /* A card that is a link (the Import Lists' cards): its [data-card-link]
    covers it and opens its sheet; its own controls and links stay above. */
 [data-card-open] {

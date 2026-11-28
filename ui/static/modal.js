@@ -8,7 +8,7 @@
   "use strict";
   var HASH = "#modal=";
   // Dialog URLs that may be opened from the address: nothing else is fetched on a hash's word.
-  var ROUTES = [/^\/settings\/(new|edit)\/[a-z]+(\/|\?|$)/, /^\/library\/collections\/(new|[^\/?#]+\/[^\/?#]+\/edit)(\?|$)/];
+  var ROUTES = [/^\/settings\/(new|edit)\/[a-z]+(\/|\?|$)/, /^\/library\/collections\/(new|[^\/?#]+\/[^\/?#]+\/edit)(\?|$)/, /^\/library\/hubs\/[^\/?#]+\/[^\/?#]+\/hub\?/];
   var st = { opener: null, openerId: "", url: "", host: "", pushed: false, expectPop: false, closing: false, opening: false, base: null };
 
   function region() { return document.getElementById("modal"); }
