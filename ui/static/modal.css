@@ -109,3 +109,28 @@ body:has([data-slot="dialog-content"][data-open]) [data-slot="alert-dialog-overl
 /* Cancel is the bar's plain tint text. */
 [data-sheet-bar] > :first-child { background: transparent; box-shadow: none; color: var(--tint); font-weight: 400; }
 [data-sheet-bar] > :first-child:hover { background: transparent; opacity: 0.8; }
+/* The sheet's sections (2026-11-28, the designer's round 3): a section's
+   header stands outside its platter, in the group-header style; the fields
+   are the platter. From 480px of sheet a short field puts its label beside
+   its control: a read-only value, a pop-up, a number. */
+[data-settings-form] > [data-slot="card"] { background: none; box-shadow: none; padding: 0; gap: 0.375rem; }
+[data-settings-form] > [data-slot="card"] [data-slot="card-header"] { padding: 0 1rem; }
+[data-settings-form] > [data-slot="card"] [data-slot="card-title"] {
+  font-size: var(--fs-footnote); line-height: var(--lh-footnote); font-weight: 600; color: var(--label-2);
+}
+[data-settings-form] > [data-slot="card"] [data-slot="card-title"] :is([data-slot="button"], .group\/button) {
+  font-size: inherit; font-weight: inherit; color: inherit; height: auto;
+}
+[data-settings-form] > [data-slot="card"] [data-slot="card-description"] { font-size: var(--fs-footnote); }
+[data-settings-form] > [data-slot="card"] [data-slot="card-content"] {
+  background: var(--platter); border-radius: var(--radius-lg); padding: 0 1rem;
+  box-shadow: inset 0 0 0 var(--hairline) rgba(255, 255, 255, 0.07);
+}
+@container modal (width >= 30rem) {
+  [data-settings-form] [data-field]:has(> :is([data-slot="input"][readonly], [data-slot="select"], [data-slot="select-trigger"], input[type="number"])) {
+    display: grid; grid-template-columns: minmax(8rem, 38%) minmax(0, 1fr); column-gap: 1rem; align-items: center;
+  }
+  [data-settings-form] [data-field]:has(> :is([data-slot="input"][readonly], [data-slot="select"], [data-slot="select-trigger"], input[type="number"])) > [data-slot="field-description"] {
+    grid-column: 2;
+  }
+}
