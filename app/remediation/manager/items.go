@@ -57,7 +57,7 @@ import (
 //
 // sync keeps the containers' child fan-out memo beyond the process
 // (childsync.Store); nil keeps it in the process alone.
-func items(c client.Client, s *runtime.Scheme, recorder func(name string) k8sevents.EventRecorder, bus events.Bus, env *remediation.Env, sync childsync.Store) map[remediation.KeyKind]rollup.Item {
+func Items(c client.Client, s *runtime.Scheme, recorder func(name string) k8sevents.EventRecorder, bus events.Bus, env *remediation.Env, sync childsync.Store) map[remediation.KeyKind]rollup.Item {
 	return map[remediation.KeyKind]rollup.Item{
 		remediation.KindMovie:   &movie.Reconciler{Client: c, Scheme: s, Recorder: recorder("movie"), Bus: bus},
 		remediation.KindEpisode: &episode.Reconciler{Client: c, Scheme: s, Recorder: recorder("episode"), Bus: bus},
