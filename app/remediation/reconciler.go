@@ -115,8 +115,10 @@ type Reconciler struct {
 	acts                []Actuator
 	limiter             *WriteLimiter
 	keys                keyStates
-	// wakes is what asked for each queued key (wakes.go).
-	wakes *wakeTable
+	// wakes is what asked for each queued key (wakes.go); watched the
+	// loop's one watch a kind, once it is set up.
+	wakes   *wakeTable
+	watched *watches
 	// Progress, when set before SetupWithManager, is told what the loop
 	// does that a start needs to know (floors.go). Nil records nothing.
 	Progress ProgressWriter
@@ -668,6 +670,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return err
 	}
 	b = ws.register(b)
+	r.watched = ws
 	if r.Progress != nil && r.Start != nil {
 		sh := &shadowStart{done: make(chan struct{}), reader: r.Start, missed: map[string]int{}}
 		r.wakes.mu.Lock()

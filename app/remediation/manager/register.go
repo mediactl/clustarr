@@ -96,6 +96,9 @@ type Options struct {
 	// RawSources, when set, is told which of them are raw sources
 	// (remediation.Reconciler.RawSourceNames): the same test's.
 	RawSources func([]string)
+	// Loop, when set, is handed the loop once it is set up (a test's: the
+	// sources a replay dry-runs, and the dry run itself).
+	Loop func(*remediation.Reconciler)
 	// Applies remembers what the catalog apply last left on each item
 	// (itemstatus.Apply sends none that would change nothing); nil is a
 	// memory that lives as long as the process.
@@ -256,6 +259,9 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	}
 	if o.RawSources != nil {
 		o.RawSources(r.RawSourceNames())
+	}
+	if o.Loop != nil {
+		o.Loop(r)
 	}
 	return nil
 }

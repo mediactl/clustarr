@@ -179,6 +179,8 @@ type Options struct {
 	triggers func([]string)
 	// rawSources, when set, is told which of them are raw sources.
 	rawSources func([]string)
+	// loop, when set, is handed the remediation loop once it is set up.
+	loop func(*remediation.Reconciler)
 }
 
 // DefaultOptions is what an unflagged `manager` runs with.
