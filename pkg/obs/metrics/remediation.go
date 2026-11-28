@@ -59,11 +59,14 @@ var (
 	// key), none (the store holds no row: the item was never applied by a
 	// manager with the memory) and error (the store could not say; the
 	// apply is sent). ItemApplyMemoryReadSeconds is the time the store,
-	// none and error answers took in all: a start asks once per item.
+	// none and error answers took in all: a start asks once per item. Both
+	// are by the name the memory is kept under: a field manager's (catalog)
+	// for its applies, sync/children for the containers' fan-out memo,
+	// which is kept in the same table.
 	ItemApplyMemoryReadsTotal = newCounterVec("clustarr_item_apply_memory_reads_total",
-		"Questions put to the persisted apply memory, by where the answer came from (memory, store, none, error).", "result")
+		"Questions put to the persisted apply memory, by the name it is kept under and where the answer came from (memory, store, none, error).", "manager", "result")
 	ItemApplyMemoryReadSeconds = newCounterVec("clustarr_item_apply_memory_read_seconds_total",
-		"Seconds spent reading the persisted apply memory from the library store.")
+		"Seconds spent reading the persisted apply memory from the library store, by the name it is kept under.", "manager")
 	// The shadow start (ADR-0025, part 1; the resumable-reconcile design
 	// §9): beside the start-up pass, the loop reckons what a start that
 	// passed only what changed would have woken. StartShadowKeys is the

@@ -192,7 +192,10 @@ CREATE TABLE IF NOT EXISTS library.head (
 -- an object and a field manager, the digest of the declaration last applied
 -- and the version that apply left, so a manager that starts does not send
 -- every item's unchanged declaration to learn that. The row uid '' holds,
--- as its version, the schemas the memory was made under. It is the
+-- as its version, the schemas the memory was made under. digest is 32
+-- bytes whose meaning the row's manager defines: a declaration's digest
+-- for a field manager, and for sync/children (the containers' child
+-- fan-out memo, kept here too) the time the fan-out was recorded. It is the
 -- manager's alone: no other role is granted it, and it is no part of what
 -- another reader of the library may rely on. Truncate it after a restore
 -- of this database or of the apiserver's.
