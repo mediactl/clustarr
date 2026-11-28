@@ -18,6 +18,8 @@ package remediation
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -73,13 +75,39 @@ type wakeTable struct {
 	queue   workqueue.TypedRateLimitingInterface[Key]
 	running int
 	started time.Time
+	// names is every source name a handler or raw source was tagged with:
+	// with StartSuffix and the three non-source triggers, the whole set a
+	// pass can be counted under.
+	names map[string]struct{}
 	// settleQuiet and settlePoll are the quiet that ends a start and how
 	// often it is looked for; a test shortens them.
 	settleQuiet, settlePoll time.Duration
 }
 
 func newWakeTable() *wakeTable {
-	return &wakeTable{now: map[Key][]string{}, later: map[Key]string{}, settleQuiet: 5 * time.Second, settlePoll: time.Second}
+	return &wakeTable{now: map[Key][]string{}, later: map[Key]string{}, names: map[string]struct{}{}, settleQuiet: 5 * time.Second, settlePoll: time.Second}
+}
+
+// named records a source's name as one a pass can be counted under.
+func (w *wakeTable) named(name string) {
+	w.mu.Lock()
+	w.names[name] = struct{}{}
+	w.mu.Unlock()
+}
+
+// TriggerNames is every source name the loop registered, sorted: what
+// clustarr_remediation_passes_total's trigger label can read, beside each
+// with StartSuffix and TriggerTimer, TriggerRetry and TriggerError. It is
+// complete once SetupWithManager has returned. No name is built from data:
+// each is a literal, a bucket's constant or a Go kind's name, and a guard
+// test holds the set against a checked-in list.
+func (r *Reconciler) TriggerNames() []string {
+	if r.wakes == nil {
+		return nil
+	}
+	r.wakes.mu.Lock()
+	defer r.wakes.mu.Unlock()
+	return slices.Sorted(maps.Keys(r.wakes.names))
 }
 
 // done ends the pass take began.
@@ -285,6 +313,7 @@ func (w *wakeTable) tagHandler(name string, h handler.TypedEventHandler[client.O
 	if w == nil {
 		return h
 	}
+	w.named(name)
 	return taggedHandler{h: h, w: w, name: name}
 }
 
@@ -338,6 +367,7 @@ func (w *wakeTable) tagSource(name string, src source.TypedSource[Key]) source.T
 	if w == nil {
 		return src
 	}
+	w.named(name)
 	tagged := taggedSource{TypedSource: src, w: w, name: name}
 	if syncing, ok := src.(source.TypedSyncingSource[Key]); ok {
 		return taggedSyncingSource{taggedSource: tagged, syncing: syncing}
