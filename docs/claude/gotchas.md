@@ -867,6 +867,30 @@ recorded here.
   tuner now logs which configuration fields moved when a provider's
   change asks for a render (names only): 13 of 17 render requests in a
   start's first half hour were `config`, and 6 renders took 584 s.
+- **The containers' child fan-out memo is in the library store too, good
+  for a day** (ADR-0025, 2026-11-28; `app/remediation/childsync`, kept in
+  `library.applied` under the manager name `sync/children`). A Series, an
+  Artist, an Author and a Comic skip their child fan-out when its inputs
+  (spec generation, metadata refresh) have not moved since the last complete
+  one. That memo was the process's, so at every manager start each Series
+  asked the metadata gateway for its whole episode list again: 704 passes of
+  5 to 10 s each, 15 of the loop's 16 workers inside them for seven minutes,
+  5,823 worker-seconds of a start that took ten minutes to settle. A
+  complete fan-out is now recorded (the key, and when), and the next manager
+  takes a record of the same key that is under 24 hours old
+  (`childsync.StoreValidity`). **The memo is not exact**: it says the last
+  complete fan-out left every child in place, and a child removed since
+  outside a fan-out (a mistaken collector delete, a person) is put back only
+  by the next one; a restart used to be that, so a stored record expires
+  after a day, acting only when its container is next passed. Step 2.3's
+  pacer passes are to bypass the memo, and the validity goes then. **Bump
+  `childsync.Version` with any change to what a fan-out leaves** (it is the
+  name the memo is opened under; another name forgets it), and the restore
+  rule below covers it: `TRUNCATE library.applied` empties both. **Debt**: the
+  episode list is still a blocking request to the gateway inside a
+  reconcile worker (5 to 10 s, 30 s timeout); ADR-0019's shape is a task
+  answered in a record, with the pass resuming on the record -- after
+  wave 2.
 - **The item path's apply memory is in the library store, and must be
   truncated after a restore** (ADR-0025 part 5, 2026-11-28;
   `pkg/library/readwrite/applied.go`, table `library.applied`). A manager

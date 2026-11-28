@@ -157,6 +157,35 @@ func (a *Applied) Unchanged(uid types.UID, rv string, digest [sha256.Size]byte) 
 	return e.known && e.version == rv && e.digest == digest
 }
 
+// Last is what was last recorded for uid: from memory, else from the store
+// (one read by primary key, remembered). ok is false when nothing was, or
+// the memory is not usable.
+func (a *Applied) Last(uid types.UID) (version string, digest [sha256.Size]byte, ok bool) {
+	if uid == appliedSchemasUID {
+		return "", digest, false
+	}
+	a.mu.Lock()
+	if !a.usable {
+		a.mu.Unlock()
+		return "", digest, false
+	}
+	e, held := a.cache[uid]
+	a.mu.Unlock()
+	if held {
+		metrics.ItemApplyMemoryReadsTotal.WithLabelValues("memory").Inc()
+	} else {
+		e = a.read(uid)
+		a.mu.Lock()
+		if cur, raced := a.cache[uid]; raced {
+			e = cur
+		} else {
+			a.remember(uid, e)
+		}
+		a.mu.Unlock()
+	}
+	return e.version, e.digest, e.known
+}
+
 // read is uid's row; an entry not known when there is none or the store
 // cannot say.
 func (a *Applied) read(uid types.UID) appliedEntry {

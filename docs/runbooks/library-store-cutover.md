@@ -149,4 +149,6 @@ left to cut over. No backup is configured for `clustarr-postgres`, which now hol
 
 **After any restore** of `clustarr-postgres` or of the cluster's etcd, run `TRUNCATE library.applied` before
 the manager starts (`docs/claude/gotchas.md`, "The item path's apply memory"): it remembers each item's
-last apply by version, and a restored object can sit at a remembered version with other content.
+last apply by version, and a restored object can sit at a remembered version with other content. The same
+table holds the containers' child fan-out memo (manager `sync/children`), which says a Series' Episodes are as
+its last fan-out left them: restored rows are not, and the truncate has each container fan out once.

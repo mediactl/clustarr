@@ -169,6 +169,13 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	o.applies = applied
+	// The containers' child fan-out memo, kept in the store too: a Series
+	// the last manager fanned out is not asked of the gateway again.
+	childSync, err := newChildSync(mgr, store)
+	if err != nil {
+		return err
+	}
+	o.childSync = remediationmanager.ChildSyncStore(childSync)
 	// What a start needs to know of what the loop did (ADR-0025, parts 1
 	// to 3; the resumable-reconcile design's step 2.2): each key's next due
 	// time, the keys owed a pass, each source's floor. Written under the
@@ -481,6 +488,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				SubtitleProfileWake: wake.Signal,
 				Ledger:              ledger,
 				Applies:             o.applies,
+				ChildSync:           o.childSync,
 				Progress:            remediationmanager.StoreProgress(o.progress),
 				ObserveLists:        o.observeLists,
 				Start:               remediationmanager.StoreStart(o.progress, o.libraryStore),

@@ -15,12 +15,19 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Package childsync is the in-process memo a container item key -- a
-// Series, an Artist, an Author, a Comic -- keeps of its last complete child
-// fan-out (2026-11-10 design D2, D14; owner, 2026-10-28: every Series pass
-// asked the metadata gateway for its whole list). A pass that moved none of
-// the fan-out's inputs lists the children it already has instead of
-// fetching the provider's list again.
+// Package childsync is the memo a container item key -- a Series, an
+// Artist, an Author, a Comic -- keeps of its last complete child fan-out
+// (2026-11-10 design D2, D14; owner, 2026-10-28: every Series pass asked
+// the metadata gateway for its whole list). A pass that moved none of the
+// fan-out's inputs lists the children it already has instead of fetching
+// the provider's list again.
+//
+// It is kept in the process, and behind that in a Store when one is given
+// (the library store, ADR-0025): a memo that died with the process had
+// every container ask the gateway for its list again at each manager
+// start, 5 to 10 seconds a Series with the loop's workers all waiting on
+// it -- 5,823 worker-seconds of a start on talos, 2026-11-28, and most of
+// the ten minutes it took to settle.
 //
 // It is a leaf package the item packages import (app/catalog/controller/
 // series, artist, author, comic); app/remediation itself imports those
@@ -60,36 +67,93 @@ func KeyAt(generation int64, refreshedAt time.Time) Key {
 	return Key{Generation: generation, RefreshedAt: refreshedAt.UTC().Truncate(time.Second)}
 }
 
-// Memo remembers, per item UID, the Key of its last complete fan-out in
-// this process. The zero value is ready to use; a restart forgets it, so
-// each container fans out once per process.
+// Store keeps the memo's records beyond the process. It answers from what
+// the last manager wrote; a Store that cannot answer says there is none,
+// which costs one fan-out.
+type Store interface {
+	// Last is the Key of uid's last recorded fan-out and when it was
+	// recorded.
+	Last(uid types.UID) (k Key, at time.Time, ok bool)
+	// Record keeps that uid's fan-out under k was complete at at.
+	Record(uid types.UID, k Key, at time.Time)
+}
+
+// StoreValidity is how long a stored record stands in for a fan-out. The
+// memo is not exact: it says the last complete fan-out under this Key left
+// every child in place, and a child removed since, outside a fan-out, is
+// put back only by the next one. In one process that gap is as old as the
+// memo; across processes a restart used to close it, and a stored record
+// would not. So a record read from the Store is good for a day from its
+// writing, and the container's next pass after that fans out once (the
+// architect, 2026-11-28; step 2.3's pacer passes take over the repair, and
+// this validity goes with them). Expiry acts only when the container is
+// next passed, so it makes no burst.
+const StoreValidity = 24 * time.Hour
+
+// Version names the fan-outs' own code in the Store: a record made by
+// another version is forgotten (the manager opens the Store under it), so
+// a change to what a fan-out leaves reaches every container at its next
+// pass, not a day later. Bump it with such a change.
+const Version = "1"
+
+// Memo remembers, per item UID, the Key of its last complete fan-out. The
+// zero value is ready to use. What this process has not fanned out it
+// asks the Store, when its caller has one: without a Store a restart
+// forgets everything, and each container fans out once per process.
 type Memo struct {
 	mu   sync.Mutex
 	last map[types.UID]Key
 }
 
-// Due reports whether uid's children must be fetched: never fanned out in
-// this process, or an input moved since. A container with no metadata yet
-// has no Key to compare and is always due; callers pass hasMetadata false
-// for it -- or, as the Artist and Author do, list no children until the
-// metadata is cached, since D2 keys the fan-out on its refresh and the
-// first fan-out's monitor rules read it.
-func (m *Memo) Due(uid types.UID, k Key, hasMetadata bool) bool {
+// Due reports whether uid's children must be fetched: never fanned out --
+// in this process, nor by a record of store's younger than StoreValidity
+// -- or an input moved since. store may be nil. A container with no
+// metadata yet has no Key to compare and is always due; callers pass
+// hasMetadata false for it -- or, as the Artist and Author do, list no
+// children until the metadata is cached, since D2 keys the fan-out on its
+// refresh and the first fan-out's monitor rules read it.
+func (m *Memo) Due(store Store, uid types.UID, k Key, hasMetadata bool) bool {
+	return m.DueAt(store, uid, k, hasMetadata, time.Now())
+}
+
+// DueAt is Due at now.
+func (m *Memo) DueAt(store Store, uid types.UID, k Key, hasMetadata bool, now time.Time) bool {
 	if !hasMetadata {
 		return true
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	last, seen := m.last[uid]
-	return !seen || last != k
+	m.mu.Unlock()
+	if seen {
+		return last != k
+	}
+	if store == nil {
+		return true
+	}
+	stored, at, ok := store.Last(uid)
+	if !ok || stored != k || now.Sub(at) >= StoreValidity {
+		return true
+	}
+	// The last manager's fan-out stands: this process holds it from here,
+	// as it holds its own.
+	m.remember(uid, k)
+	return false
 }
 
-// Synced records a complete fan-out of uid under k. A container with no
-// metadata records nothing: its next pass is due regardless.
-func (m *Memo) Synced(uid types.UID, k Key, hasMetadata bool) {
+// Synced records a complete fan-out of uid under k, in store too when
+// there is one. A container with no metadata records nothing: its next
+// pass is due regardless.
+func (m *Memo) Synced(store Store, uid types.UID, k Key, hasMetadata bool) {
 	if !hasMetadata {
 		return
 	}
+	m.remember(uid, k)
+	if store != nil {
+		store.Record(uid, k, time.Now())
+	}
+}
+
+func (m *Memo) remember(uid types.UID, k Key) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.last == nil {
@@ -99,7 +163,8 @@ func (m *Memo) Synced(uid types.UID, k Key, hasMetadata bool) {
 }
 
 // Forget drops uid's record (a deleted item), so the memo does not grow
-// with the library's churn.
+// with the library's churn. A Store's record of it stays: a uid is never
+// another item's, and the row is small.
 func (m *Memo) Forget(uid types.UID) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
