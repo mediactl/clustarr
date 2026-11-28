@@ -22,8 +22,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -394,4 +396,82 @@ func TestGuideBuildVersionMovesWithItsOutput(t *testing.T) {
 	}
 	assert.Equal(t, want[guideBuildVersion], got,
 		"the guide build writes other bytes for the same inputs: raise guideBuildVersion and record its sum here, or every provider serves its last guide until the day turns")
+}
+
+// failingStore fails the puts of the names in fail.
+type failingStore struct {
+	events.ObjectStore
+	fail map[string]bool
+}
+
+func (s *failingStore) Put(ctx context.Context, name string, r io.Reader, meta events.ObjectMeta) (events.ObjectInfo, error) {
+	if s.fail[name] {
+		return events.ObjectInfo{}, errors.New("the store is away")
+	}
+	return s.ObjectStore.Put(ctx, name, r, meta)
+}
+
+// A record is an answer only while the store holds what it names as its
+// build left it: a guide removed, a guide replaced behind the record, or a
+// guide whose put failed each build again.
+func TestARecordThatOutlivedItsObjectsBuilds(t *testing.T) {
+	now := time.Date(2026, 11, 28, 13, 0, 0, 0, time.UTC)
+	cfg := guidedConfig()
+	block := livetvstore.GuideBlockObject(cfg.Key, "dev2")
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name   string
+		break_ func(t *testing.T, store events.ObjectStore)
+	}{
+		{"a block's guide removed", func(t *testing.T, store events.ObjectStore) {
+			require.NoError(t, store.Delete(ctx, block))
+		}},
+		{"the whole guide replaced", func(t *testing.T, store events.ObjectStore) {
+			_, err := store.Put(ctx, livetvstore.GuideObject(cfg.Key), strings.NewReader("other bytes"), objectMeta(livetvstore.GuideObject(cfg.Key), "application/xml"))
+			require.NoError(t, err)
+		}},
+		{"the index removed", func(t *testing.T, store events.ObjectStore) {
+			require.NoError(t, store.Delete(ctx, livetvstore.GuideIndexObject(cfg.Key)))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			builds := countBuilds(t)
+			store := liveTVStore(t)
+			tn := New(Options{Debounce: time.Hour, Store: store, Now: func() time.Time { return now }})
+			p := guided(t, tn, cfg, now)
+			tn.render(p)
+			tn.render(p)
+			require.Equal(t, int32(3), builds.Load(), "the second render was not at rest")
+			tc.break_(t, store)
+			tn.render(p)
+			assert.Equal(t, int32(6), builds.Load(), "a render kept an answer the store no longer holds")
+			_, err := store.Info(ctx, block)
+			assert.NoError(t, err, "the build did not put the block's guide back")
+		})
+	}
+
+	t.Run("a guide's put failed", func(t *testing.T) {
+		builds := countBuilds(t)
+		store := &failingStore{ObjectStore: liveTVStore(t), fail: map[string]bool{block: true}}
+		tn := New(Options{Debounce: time.Hour, Store: store, Now: func() time.Time { return now }})
+		p := guided(t, tn, cfg, now)
+		tn.render(p)
+		require.Equal(t, int32(3), builds.Load())
+		var rec renderRecord
+		require.True(t, tn.readJSON(RenderObject(cfg.Key), &rec))
+		assert.Empty(t, rec.Inputs, "a build whose guide was not stored recorded an answer")
+		tn.render(p)
+		assert.Equal(t, int32(6), builds.Load(), "the render after a failed put kept its guides")
+
+		// The store back: the guide the failed put left out is written,
+		// though its hash has not moved, and the render after rests.
+		store.fail = nil
+		tn.render(p)
+		_, err := store.Info(ctx, block)
+		require.NoError(t, err, "a guide whose put failed is never written while its hash stands")
+		at := builds.Load()
+		tn.render(p)
+		assert.Equal(t, at, builds.Load())
+	})
 }

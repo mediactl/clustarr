@@ -60,18 +60,24 @@ type renderRecord struct {
 	// Inputs is the build's guideInputs digest; empty for a build that
 	// could not name all it read, which nothing matches.
 	Inputs string `json:"inputs"`
-	// GuideHash is the whole guide's hash; Blocks each XMLTV block's guide
-	// object and hash, by device id.
-	GuideHash string                 `json:"guideHash,omitempty"`
-	Blocks    map[string]blockRecord `json:"blocks,omitempty"`
+	// GuideHash is the whole guide's hash; GuideDigest and IndexDigest the
+	// store's digests of the guide object and of its index, as their puts
+	// returned them; Blocks each XMLTV block's guide, by device id.
+	GuideHash   string                 `json:"guideHash,omitempty"`
+	GuideDigest string                 `json:"guideDigest,omitempty"`
+	IndexDigest string                 `json:"indexDigest,omitempty"`
+	Blocks      map[string]blockRecord `json:"blocks,omitempty"`
 	// ByNumber is the grid key whose programmes each channel took, by
 	// channel number (mergeGrids' answer).
 	ByNumber map[string]string `json:"byNumber,omitempty"`
 }
 
+// blockRecord is one block's guide: its object, the hash of its bytes, and
+// the store's digest of the object as its put returned it.
 type blockRecord struct {
 	Object string `json:"object"`
 	Hash   string `json:"hash"`
+	Digest string `json:"digest,omitempty"`
 }
 
 // guideInputs is everything the guides of one render are built from. Two
@@ -127,6 +133,50 @@ func (r *renderRecord) serves(inputs string, blocks []BlockConfig) bool {
 		}
 	}
 	return true
+}
+
+// stands reports whether the store holds what r names, as r's build left
+// it: the whole guide, its index and each XMLTV block's guide, each there
+// under the digest its put returned. A put that failed, an object another
+// path removed, or a record that outlived the bytes it names (its emptying
+// before a build failed, and the build died) each build again. One
+// metadata read an object, no content.
+func (t *Tuner) stands(p *provider, r *renderRecord, blocks []BlockConfig) bool {
+	if t.o.Store == nil {
+		return true // nothing is served from a store
+	}
+	want := map[string]string{
+		livetvstore.GuideObject(p.key):      r.GuideDigest,
+		livetvstore.GuideIndexObject(p.key): r.IndexDigest,
+	}
+	for _, b := range blocks {
+		if b.Lineup == "" {
+			want[r.Blocks[b.DeviceID].Object] = r.Blocks[b.DeviceID].Digest
+		}
+	}
+	for name, digest := range want {
+		if !t.holds(p, name, digest) {
+			t.logger().Info("livetv: the store does not hold a guide as the last build left it; the guides are built",
+				"provider", label(p.key), "object", name)
+			return false
+		}
+	}
+	return true
+}
+
+// holds reports whether the store's object name is the one a put returned
+// digest for; false for no digest, no object, or a store that cannot say.
+func (t *Tuner) holds(p *provider, name, digest string) bool {
+	if digest == "" || t.o.Store == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(t.base, gridReadTimeout)
+	defer cancel()
+	info, err := t.o.Store.Info(ctx, name)
+	if err != nil && !errors.Is(err, events.ErrObjectNotFound) {
+		t.logger().Warn("livetv: ask for a guide object's state", "provider", label(p.key), "object", name, "err", err)
+	}
+	return err == nil && info.Digest == digest
 }
 
 // identity names a stored grid: its digest, else (a store that reports

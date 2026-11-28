@@ -111,19 +111,7 @@ func (t *Tuner) render(p *provider) {
 	gen := p.renderGen
 	cfg := p.cfg
 	fetched := p.playlistFetched
-	prevGuideHash := p.storedGuideHash
-	prevBlockHash := make(map[string]string, len(p.blocks))
-	for id, sf := range p.blocks {
-		prevBlockHash[id] = sf.guideHash
-	}
 	last := p.rendered
-	if len(p.blocks) == 0 && last != nil {
-		// The first render after a start: the store holds what the record
-		// names.
-		for id, b := range last.Blocks {
-			prevBlockHash[id] = b.Hash
-		}
-	}
 
 	cands := filter.Candidates(p.entries, cfg.Filters)
 	candidate := make(map[string]m3u.Entry, len(cands))
@@ -309,7 +297,7 @@ func (t *Tuner) render(p *provider) {
 	keep := false
 	if fetched {
 		in.Grids, named = t.gridIdentities(p, wantGrids)
-		keep = named && last.serves(in.digest(), cfg.Blocks)
+		keep = named && last.serves(in.digest(), cfg.Blocks) && t.stands(p, last, cfg.Blocks)
 	}
 
 	if g := loaded[GuideName]; !keep && guideLoaded && fetched && g.Programmes == nil {
@@ -367,21 +355,19 @@ func (t *Tuner) render(p *provider) {
 			// The record stops naming the store's guides before they are
 			// replaced: a process that dies between the two, or a render
 			// dropped after its build, must not find the old answer beside
-			// the new bytes.
+			// the new bytes. (Should this put fail and the process die, the
+			// digests the record holds are not the new bytes', and the next
+			// render's check of them builds.)
 			t.putJSON(t.base, RenderObject(p.key), renderRecord{})
 			p.mu.Lock()
 			p.rendered = nil
 			p.mu.Unlock()
 		}
-		wholeHash = t.storeGuides(p, cfg, lineupChans, blockChans, loaded, from, enricher, prevGuideHash, prevBlockHash, blocks)
-		built = &renderRecord{GuideHash: wholeHash, ByNumber: gridByNumber, Blocks: map[string]blockRecord{}}
-		if named {
+		var stored bool
+		built, stored = t.storeGuides(p, cfg, lineupChans, blockChans, loaded, from, enricher, last, blocks)
+		wholeHash, built.ByNumber = built.GuideHash, gridByNumber
+		if named && stored {
 			built.Inputs = in.digest()
-		}
-		for id, sf := range blocks {
-			if sf.block.Lineup == "" {
-				built.Blocks[id] = blockRecord{Object: sf.guideObject, Hash: sf.guideHash}
-			}
 		}
 		guideBuilds.WithLabelValues(label(p.key), "built").Inc()
 	}
@@ -480,29 +466,48 @@ func (t *Tuner) render(p *provider) {
 }
 
 // storeGuides builds the provider's guide and each block's, stores the
-// ones whose hash moved (the whole guide with its index for the ui, a
-// block's under its own object unless it holds the whole lineup, which is
-// the same bytes built once), and names each block's object and hash in
-// blocks. Nothing built outlives the call: the devices serve the guides
-// from the store, and the manager keeps no rendered guide (2026-11-03: the
-// whole guide was 32 MB of its heap). It returns the whole guide's hash.
+// ones the store does not already hold (the whole guide with its index for
+// the ui, a block's under its own object unless it holds the whole lineup,
+// which is the same bytes built once), and names each block's object and
+// hash in blocks. Nothing built outlives the call: the devices serve the
+// guides from the store, and the manager keeps no rendered guide
+// (2026-11-03: the whole guide was 32 MB of its heap).
+//
+// It returns the build's record but for its inputs, and whether every
+// object the record names is in the store as built: an object is left
+// unwritten only when last, the build before, wrote those bytes and the
+// store still holds them under the digest that put returned, never because
+// a hash alone is unchanged (a put that failed moved the hash and not the
+// store). Everything read here
+// to build is in guideInputs (rendermemo.go): a new read is a new field
+// there, or a guide the render keeps when it should build.
 func (t *Tuner) storeGuides(p *provider, cfg Config, lineupChans []xmltv.LineupChannel, blockChans [][]xmltv.LineupChannel,
-	loaded map[string]xmltv.Guide, from time.Time, enricher *xmltv.Enricher, prevGuideHash string, prevBlockHash map[string]string,
-	blocks map[string]*surface,
-) string {
+	loaded map[string]xmltv.Guide, from time.Time, enricher *xmltv.Enricher, last *renderRecord, blocks map[string]*surface,
+) (*renderRecord, bool) {
 	build := func(lc []xmltv.LineupChannel) []byte {
 		var b bytes.Buffer
 		_ = buildGuide(&b, lc, loaded, from, guideDays, enricher)
 		return b.Bytes()
 	}
+	if last == nil {
+		last = &renderRecord{}
+	}
+	ok := true
 	whole := build(lineupChans)
-	wholeHash := sha(whole)
-	if wholeHash != prevGuideHash {
-		t.putGzip(t.base, livetvstore.GuideObject(p.key), whole, "application/xml")
+	rec := &renderRecord{GuideHash: sha(whole), Blocks: map[string]blockRecord{}}
+	if last.GuideHash == rec.GuideHash && t.holds(p, livetvstore.GuideObject(p.key), last.GuideDigest) &&
+		t.holds(p, livetvstore.GuideIndexObject(p.key), last.IndexDigest) {
+		rec.GuideDigest, rec.IndexDigest = last.GuideDigest, last.IndexDigest
+	} else {
+		var stored bool
+		rec.GuideDigest, stored = t.storeGzip(t.base, livetvstore.GuideObject(p.key), whole, "application/xml")
+		ok = ok && stored
 		if ix, err := livetvstore.IndexGuide(bytes.NewReader(whole), from); err != nil {
 			t.logger().Warn("livetv: index the guide; the ui's TV Guide keeps the last index", "provider", label(p.key), "err", err)
+			ok = false
 		} else {
-			t.putJSON(t.base, livetvstore.GuideIndexObject(p.key), ix)
+			rec.IndexDigest, stored = t.storeJSON(t.base, livetvstore.GuideIndexObject(p.key), ix)
+			ok = ok && stored
 		}
 	}
 	for i, b := range cfg.Blocks {
@@ -511,22 +516,29 @@ func (t *Tuner) storeGuides(p *provider, cfg Config, lineupChans []xmltv.LineupC
 			blocks[b.DeviceID] = sf // a Plex block's guide is Plex's lineup
 			continue
 		}
+		br := blockRecord{}
 		if len(blockChans[i]) == len(lineupChans) {
 			// A block's channels are the lineup's in its order (a channel
 			// no category takes is on no block), so a block as long as it
 			// holds all of it, in the same order: the same bytes, built once
 			// (the owner's one block had the guide built twice).
-			sf.guideObject, sf.guideHash = livetvstore.GuideObject(p.key), wholeHash
+			br = blockRecord{Object: livetvstore.GuideObject(p.key), Hash: rec.GuideHash, Digest: rec.GuideDigest}
 		} else {
 			g := build(blockChans[i])
-			sf.guideObject, sf.guideHash = livetvstore.GuideBlockObject(p.key, b.DeviceID), sha(g)
-			if sf.guideHash != prevBlockHash[b.DeviceID] {
-				t.putGzip(t.base, sf.guideObject, g, "application/xml")
+			br = blockRecord{Object: livetvstore.GuideBlockObject(p.key, b.DeviceID), Hash: sha(g)}
+			if was := last.Blocks[b.DeviceID]; was.Object == br.Object && was.Hash == br.Hash && t.holds(p, br.Object, was.Digest) {
+				br.Digest = was.Digest
+			} else {
+				var stored bool
+				br.Digest, stored = t.storeGzip(t.base, br.Object, g, "application/xml")
+				ok = ok && stored
 			}
 		}
+		sf.guideObject, sf.guideHash = br.Object, br.Hash
+		rec.Blocks[b.DeviceID] = br
 		blocks[b.DeviceID] = sf
 	}
-	return wholeHash
+	return rec, ok
 }
 
 // renderDone ends p's render and schedules the one asked for while it ran.
