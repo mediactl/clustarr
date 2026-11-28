@@ -33,6 +33,16 @@ func TestChangedFieldsNamesWhatMoved(t *testing.T) {
 	require.Equal(t, []string{"Password", "Tuners"}, sorted(changedFields(was, is)), "names only: never a value")
 }
 
+// changedChannels says how a channel list moved, in counts and field names
+// alone: a channel added, one removed, and each field that differs in a
+// channel both lists hold.
+func TestChangedChannelsCountsWhatMoved(t *testing.T) {
+	was := []ChannelConfig{{Object: "a", Number: "1", Name: "A"}, {Object: "b", Number: "2"}, {Object: "c", Number: "3"}}
+	require.Empty(t, changedChannels(was, was))
+	is := []ChannelConfig{{Object: "a", Number: "1", Name: "A One", Category: "News"}, {Object: "b", Number: "2", Category: "News"}, {Object: "d", Number: "4"}}
+	require.Equal(t, map[string]int{"Name": 1, "Category": 2, "added": 1, "removed": 1}, changedChannels(was, is))
+}
+
 func sorted(s []string) []string {
 	out := append([]string(nil), s...)
 	for i := range out {
