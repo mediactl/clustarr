@@ -52,7 +52,8 @@ func naming(path string) remediationtest.PlanFunc {
 // around a pass is that pass's.
 func passes(outcome string) float64 {
 	var m dto.Metric
-	if err := metrics.RemediationPassesTotal.WithLabelValues(string(remediation.KindMediaFile), outcome).Write(&m); err != nil {
+	// A pass a test runs itself was asked for by no source: the timer's.
+	if err := metrics.RemediationPassesTotal.WithLabelValues(string(remediation.KindMediaFile), outcome, remediation.TriggerTimer).Write(&m); err != nil {
 		panic(err)
 	}
 	return m.GetCounter().GetValue()

@@ -19,10 +19,24 @@ package metrics
 
 // Remediation loop telemetry (loop spec 2026-10-06 §3.19), manager only.
 var (
-	// RemediationPassesTotal counts loop passes by key kind and outcome
-	// (applied, unchanged, conflict, stale, paced, error).
+	// RemediationPassesTotal counts loop passes by key kind, outcome
+	// (applied, unchanged, conflict, stale, paced, error) and trigger: the
+	// first thing that asked for the pass since the key's last one began,
+	// a source's name as the loop registers it ("S1", "S16/clustarr-probes",
+	// "own/Series"), with "@start" for an add made from the cache's initial
+	// list, or timer, retry or error (app/remediation, wakes.go).
 	RemediationPassesTotal = newCounterVec("clustarr_remediation_passes_total",
-		"Remediation loop passes, by key kind and outcome.", "kind", "outcome")
+		"Remediation loop passes, by key kind, outcome and what woke the pass.", "kind", "outcome", "trigger")
+	// RemediationWakesTotal counts every request for a pass, by key kind
+	// and trigger: several are answered by one pass, so against the passes
+	// counter it is how much a source's requests coalesce (ADR-0025, part 11).
+	RemediationWakesTotal = newCounterVec("clustarr_remediation_wakes_total",
+		"Requests for a remediation pass, by key kind and trigger; several are answered by one pass.", "kind", "trigger")
+	// RemediationStartSettledSeconds is how long this process's loop took
+	// from its first pass to the first five seconds with nothing queued
+	// and no pass running: what a start costs, 0 until it has settled.
+	RemediationStartSettledSeconds = newGaugeVec("clustarr_manager_start_settled_seconds",
+		"Seconds from the remediation loop's first pass to its queue first standing empty with no pass running; 0 until then.")
 	// ItemAppliesTotal counts an item pass's status applies, the catalog
 	// declaration and each other manager's set, by what became of each:
 	// kept (the pass remembered this declaration left the item as it is,
