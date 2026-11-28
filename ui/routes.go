@@ -78,6 +78,7 @@ func (s *Server) routes() http.Handler {
 	// Plex hub layouts (docs/superpowers/specs/2026-11-16-plex-hub-layouts-design.md).
 	mux.HandleFunc("GET /library/hubs", s.handleHubs)
 	mux.HandleFunc("GET /library/hubs/{namespace}/{name}/section", s.handleHubSection)
+	mux.HandleFunc("GET /library/hubs/{namespace}/{name}/hub", s.handleHubSheet)
 	mux.HandleFunc("POST /library/hubs/{namespace}/{name}/edit", s.handleHubEdit)
 	mux.HandleFunc("POST /library/hubs/{namespace}/{name}/reset", s.handleHubReset)
 	mux.HandleFunc("GET /library/find", s.handleFind)
