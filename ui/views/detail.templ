@@ -98,11 +98,57 @@ func Providers() []string {
 // for a screen reader. The title says which page, as "TVDB (series)" does
 // on an episode's page beside the episode's own TVDB link.
 templ providerLinks(links []Link) {
-	if len(links) > 4 {
-		@linksMenu(links)
-	} else {
+	if heroMarks(links) {
 		@providerMarks(links)
 	}
+}
+
+// heroMarks reports whether an item's links stand in its hero as marks
+// (2026-11-28, the designer's round 3): only the few the eye knows -- TMDB,
+// IMDb, TVDB -- and only a few of them; every link is the Information
+// grid's Links cell (linksFact).
+func heroMarks(links []Link) bool {
+	if len(links) == 0 || len(links) > 3 {
+		return false
+	}
+	for _, l := range links {
+		switch l.Provider {
+		case "tmdb", "imdb", "tvdb":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// linksFact is an item's links as the Information grid's Links cell: a
+// line of names in the tint, or the Links pull-down for many.
+templ linksFact(links []Link) {
+	if len(links) > 0 {
+		@fact("links", "Links") {
+			if len(links) > 4 {
+				@linksMenu(links)
+			} else {
+				@linksInline(links)
+			}
+		}
+	}
+}
+
+// linksInline are a few links as their marks and names in the tint.
+templ linksInline(links []Link) {
+	<span class="flex flex-wrap gap-x-3 gap-y-1">
+		for _, l := range links {
+			<a href={ templ.URL(l.Href) } target="_blank" rel="noreferrer" class="inline-flex items-center gap-1.5 text-tint hover:opacity-80" data-provider-link={ l.Provider } title={ l.Label }>
+				if l.Provider != "" {
+					<img src={ "/static/providers/" + l.Provider + ".svg" } alt={ l.Label } class="h-3.5 w-auto"/>
+				} else {
+					@icon.Icon("external-link")(icon.Props{Class: "size-3.5"})
+				}
+				<span aria-hidden="true">{ l.Label }</span>
+			</a>
+		}
+	</span>
 }
 
 // linksMenu is an item's many links behind one "Links" pull-down
@@ -689,6 +735,7 @@ templ informationSection(d Detail) {
 	<section data-section="information" class="mt-(--section-gap)">
 		<h2 data-section-header>Information</h2>
 		<dl data-info-grid>
+			@linksFact(d.Links)
 			if d.Path != "" {
 				@fact("path", "Path") {
 					@pathValue(d.Path)

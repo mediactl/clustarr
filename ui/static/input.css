@@ -2123,13 +2123,29 @@ section[data-section] + section[data-section] {
   line-height: var(--lh-callout);
   color: rgba(255, 255, 255, 0.75);
 }
-[data-hero-meta] > :not(:first-child):not([data-provider-link], :has([data-provider-link], [data-links-menu]), [data-slot="badge"], [data-slot="dropdown-menu"])::before {
+[data-hero-meta] > *::before {
   content: "·";
-  margin-inline: 0.4em;
+  display: inline-block;
+  width: 1em;
+  text-align: center;
   color: var(--label-2);
 }
-[data-hero-meta] > :is([data-slot="badge"], [data-provider-link], :has([data-provider-link])) {
-  margin-left: 0.5rem;
+}
+/* A wrapped line never starts with "·": every part leads with its dot,
+   the line is pulled back by one dot's width and clipped there. */
+[data-hero-meta] {
+  margin-inline-start: -1em;
+  clip-path: inset(-1em -1em -1em 1em);
+}
+[data-hero-meta] > * {
+  white-space: nowrap;
+}
+/* A capsule keeps its dot outside itself: the gap stands in for it. */
+[data-hero-meta] > [data-slot="badge"]::before {
+  content: none;
+}
+[data-hero-meta] > [data-slot="badge"] {
+  margin-left: 1em;
 }
 /* The line under a title (an album's artist, an episode's series): Title 3,
    its link the tint. */
