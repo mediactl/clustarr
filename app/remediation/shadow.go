@@ -75,6 +75,8 @@ type StartReader interface {
 	// HasDue reports whether the store holds a due time for k, whenever
 	// it falls.
 	HasDue(ctx context.Context, k Key) (bool, error)
+	// DueOf is k's due time as the store holds it, zero for none.
+	DueOf(ctx context.Context, k Key) (time.Time, error)
 }
 
 // StoredCursor is a source's floor as the store holds it.
@@ -108,6 +110,14 @@ type shadowStart struct {
 	// before any pass can release it.
 	done   chan struct{}
 	reader StartReader
+	// given is, for a key neither named nor due whose pass in this start
+	// asked to be run again within DueHorizon, what it asked for and what
+	// the store held for it before: what a miss on a timer is read by
+	// (shortDue).
+	given map[Key]givenDue
+	// listed is how long the reckoning waits for the resource kinds'
+	// initial lists; resourcesListedWithin when zero (a test's).
+	listed time.Duration
 
 	mu sync.Mutex
 	// armed is whether every library kind the loop watches had a stored
@@ -271,6 +281,9 @@ func (r *Reconciler) DryRun(ctx context.Context, o client.Object) ([]Key, bool) 
 func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error), list func(ctx context.Context, m *watchMux) ([]client.Object, error)) error {
 	sh := w.shadow
 	r := sh.reader
+	// Whatever becomes of the reckoning, the handled versions held for it
+	// are written when it is over (resources.go).
+	defer w.releaseHandled()
 	cursors, err := sh.cursors(ctx)
 	if err != nil {
 		return err
@@ -400,12 +413,24 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	var res reckonedResources
 	if list != nil {
 		_, compare := cursors[resourcesSource]
+		// Each resource is compared at the version its kind's handler was
+		// handed in its initial list, so every such handler must have
+		// dealt with its whole list first. One that has not within the
+		// bound leaves the resources uncompared: never the version listed
+		// now, which this manager's own controllers may have written.
+		if !w.resourcesListed(ctx, ws, w.shadow.listedWithin()) {
+			logging.FromContext(ctx).Warn("remediation: a resource kind's initial list was not dealt with in time for the start's reckoning; the resources are not compared", "within", w.shadow.listedWithin().String())
+			compare = false
+		}
 		w.mu.Lock()
 		w.live = map[resourceName]struct{}{}
 		w.mu.Unlock()
 		if res, err = w.reckonResources(ctx, ws, compare, list, wake); err != nil {
 			return err
 		}
+		// The store has been read: the handled versions held for that are
+		// written, and a live event writes its own from here.
+		w.releaseHandled()
 		if !compare {
 			// The rows and the buckets are compared all the same: a
 			// resource edited while no manager ran would then show as a
@@ -554,9 +579,78 @@ func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *p
 	log := sh.missed[string(k.Kind)+"/"+info.by] <= shadowMissLog
 	sh.mu.Unlock()
 	if log {
-		logging.FromContext(ctx).Info("remediation: the start-up pass wrote for a key a resumable start would not have woken",
-			"kind", string(k.Kind), "namespace", k.Namespace, "name", k.Name, "wrote", info.by, "triggers", triggers, "fields", strings.Join(info.fields, " "))
+		args := []any{"kind", string(k.Kind), "namespace", k.Namespace, "name", k.Name, "wrote", info.by, "triggers", triggers, "fields", strings.Join(info.fields, " ")}
+		sh.mu.Lock()
+		g, ok := sh.given[k]
+		sh.mu.Unlock()
+		if ok {
+			// The pass that brought this one about, and what the last
+			// manager had left the key: whether a start that left the key
+			// alone would have run it by now.
+			args = append(args, "askedBy", g.by, "askedFor", g.at.UTC().Format(time.RFC3339), "storedDue", g.storedText())
+		}
+		logging.FromContext(ctx).Info("remediation: the start-up pass wrote for a key a resumable start would not have woken", args...)
 	}
+}
+
+// givenDue is a due time a pass of the start asked for, for a key a
+// resumable start would have left alone.
+type givenDue struct {
+	// at is when it asked to be run again; by the triggers of the pass
+	// that asked.
+	at time.Time
+	by []string
+	// stored is the due time the store held for the key before that pass,
+	// zero for none; unread when the store could not be asked.
+	stored time.Time
+	unread bool
+}
+
+func (g givenDue) storedText() string {
+	switch {
+	case g.unread:
+		return "unread"
+	case g.stored.IsZero():
+		return "none"
+	}
+	return g.stored.UTC().Format(time.RFC3339)
+}
+
+// shortDueLog bounds the keys a start keeps a given due time for.
+const shortDueLog = 500
+
+// shortDue notes that k's pass asked to be run again at at. Kept only for
+// a key the reckoning neither named nor found due, asking within
+// DueHorizon: such a key had a due time further out on record, or none,
+// and its start-up pass has brought it forward. The timer's pass that
+// follows is then no start trigger's doing but this pass's, and what it
+// writes is a miss: this is what says why. It reads the store's due time
+// for the key, which the pass's own record has not replaced yet.
+func (w *wakeTable) shortDue(ctx context.Context, k Key, at, now time.Time, triggers []string) {
+	sh := w.shadow
+	if sh == nil || at.Sub(now) > DueHorizon {
+		return
+	}
+	sh.mu.Lock()
+	_, named := sh.wake[k]
+	_, due := sh.due[k]
+	_, had := sh.given[k]
+	skip := sh.closed || sh.wake == nil || !sh.armed || named || due || had || len(sh.given) >= shortDueLog
+	sh.mu.Unlock()
+	if skip {
+		return
+	}
+	g := givenDue{at: at, by: triggers}
+	stored, err := sh.reader.DueOf(ctx, k)
+	g.stored, g.unread = stored, err != nil
+	sh.mu.Lock()
+	if sh.given == nil {
+		sh.given = map[Key]givenDue{}
+	}
+	if _, had := sh.given[k]; !had {
+		sh.given[k] = g
+	}
+	sh.mu.Unlock()
 }
 
 // closeShadow ends the comparison: the start has settled.
@@ -636,4 +730,13 @@ func (sh *shadowStart) wait(ctx context.Context) {
 		sh.closed = true // too late to hold what it would replay: not compared
 		sh.mu.Unlock()
 	}
+}
+
+// listedWithin is how long the reckoning waits for the resource kinds'
+// initial lists.
+func (sh *shadowStart) listedWithin() time.Duration {
+	if sh.listed > 0 {
+		return sh.listed
+	}
+	return resourcesListedWithin
 }

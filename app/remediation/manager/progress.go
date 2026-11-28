@@ -232,6 +232,10 @@ func (s storeStart) HasDue(ctx context.Context, k remediation.Key) (bool, error)
 	return s.p.HasDue(ctx, storeKey(k))
 }
 
+func (s storeStart) DueOf(ctx context.Context, k remediation.Key) (time.Time, error) {
+	return s.p.DueOf(ctx, storeKey(k))
+}
+
 func (s storeStart) Unknown(ctx context.Context, kind string) (int, error) {
 	sch, err := s.schemaOf(kind)
 	if err != nil {

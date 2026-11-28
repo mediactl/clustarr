@@ -683,7 +683,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err != nil {
 		return err
 	}
-	b = ws.register(b)
+	b = ws.register(b, mgr.GetCache())
 	r.watched = ws
 	if r.Progress != nil && r.Start != nil {
 		b = b.WatchesRawSource(r.wakes.tagSource(triggerOwed, owedSource{reader: r.Start}))
@@ -694,6 +694,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		r.wakes.mu.Lock()
 		r.wakes.shadow = sh
 		r.wakes.mu.Unlock()
+		// From the first event the loop keeps each resource's first
+		// version and holds its early handled versions for the reckoning.
+		r.wakes.awaitResources()
 		if err := mgr.Add(k8s.LeaderOnly(func(ctx context.Context) error {
 			log := logging.FromContext(logging.Subsystem(ctx, "remediation"))
 			r.wakes.mu.Lock()
