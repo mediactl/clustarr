@@ -34,10 +34,12 @@ import (
 	"github.com/mediactl/clustarr/ui/components/alertdialog"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
+	"github.com/mediactl/clustarr/ui/components/buttongroup"
 	"github.com/mediactl/clustarr/ui/components/card"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/dialog"
-	"github.com/mediactl/clustarr/ui/components/dropdownmenu"
+	"github.com/mediactl/clustarr/ui/components/empty"
+	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
 	"github.com/mediactl/clustarr/ui/components/inputgroup"
@@ -76,6 +78,55 @@ func (f ChannelFilter) Values() url.Values {
 	return v
 }
 
+// ChannelCounts are the page's channels before any filter: how many, and
+// how many are active.
+type ChannelCounts struct{ Total, Active int }
+
+// Active is how many filters f sets, the query aside: the filter circle's
+// badge.
+func (f ChannelFilter) Active() int {
+	n := 0
+	for _, on := range []bool{f.Provider != "", f.Group != "", f.State != "", f.NoGuide, f.NoLogo, f.OffPlex} {
+		if on {
+			n++
+		}
+	}
+	return n
+}
+
+// summaryParts are the filters f sets, in words, for the subtitle.
+func (f ChannelFilter) summaryParts(providers []ProviderOption) []string {
+	var out []string
+	switch f.State {
+	case "active":
+		out = append(out, "Active")
+	case "inactive":
+		out = append(out, "Inactive")
+	}
+	if f.Provider != "" {
+		label := f.Provider
+		for _, p := range providers {
+			if p.Value == f.Provider {
+				label = p.Label
+			}
+		}
+		out = append(out, label)
+	}
+	if f.Group != "" {
+		out = append(out, f.Group)
+	}
+	if f.NoGuide {
+		out = append(out, "No Guide")
+	}
+	if f.NoLogo {
+		out = append(out, "No Logo")
+	}
+	if f.OffPlex {
+		out = append(out, "Not on Plex")
+	}
+	return out
+}
+
 // ProviderOption is a provider in the filter's select.
 type ProviderOption struct{ Value, Label string }
 
@@ -86,6 +137,8 @@ type BlockLinks struct{ Provider, Start, HDHR, M3U, EPG string }
 type ChannelsPage struct {
 	Rows      []projection.ChannelRow
 	Filter    ChannelFilter
+	// Counts are every channel's, the filter aside: the subtitle's.
+	Counts    ChannelCounts
 	Providers []ProviderOption
 	Groups    []string
 	Links     []BlockLinks
@@ -179,6 +232,7 @@ const channelsReturnPath = "/livetv/channels"
 // right.
 templ LiveTVChannels(p ChannelsPage) {
 	@liveTVPage("Channels", "/livetv/channels", channelsActions(p.Links)) {
+		@channelsSummary(p, false)
 		if len(p.DryRuns) > 0 {
 			<div class="mb-6 space-y-3">
 				for _, b := range p.DryRuns {
@@ -186,31 +240,68 @@ templ LiveTVChannels(p ChannelsPage) {
 				}
 			</div>
 		}
-		<div class="grid gap-6 min-[1800px]:grid-cols-[minmax(0,1fr)_26rem]">
+		<div data-channels-layout class="grid gap-6">
 			<div data-channels-scope class="min-w-0 space-y-3">
-				@channelsFilterForm(p)
+				<div data-page-search-home>
+					@channelsFindBar(p)
+				</div>
 				@channelsBulkForm()
-				@ChannelsTable(p.Rows, p.Filter)
+				@ChannelsTable(p.Rows, p.Filter, p.Counts)
 			</div>
-			<aside class="min-w-0">
+			// The playlist is Apple's inspector (design spec §6.19): a trailing
+			// panel the + button shows; at 1800px it stands beside the table.
+			<aside data-channels-inspector class="min-w-0" aria-label="Add Channels">
+				<button type="button" data-inspector-close class="text-tint" aria-label="Close">Done</button>
 				@PlaylistPaneView(p.Pane)
 			</aside>
 		</div>
 		<div id="epg-picker"></div>
+		@channelContextMenu()
 	}
 }
 
+// channelsSummary is the page's subtitle: how many channels are active, or,
+// with filters on, how many show and which filters, with Clear. oob is the
+// filter form's answer (hx-select-oob).
+templ channelsSummary(p ChannelsPage, oob bool) {
+	<p id="channels-summary" data-filter-summary class="text-subheadline text-label-2 tabular-nums">
+		if p.Filter.Active() > 0 || p.Filter.Q != "" {
+			{ fmt.Sprintf("Showing %s of %s", thousands(len(p.Rows)), thousands(p.Counts.Total)) }
+			for _, part := range p.Filter.summaryParts(p.Providers) {
+				{ " · " + part }
+			}
+			<a data-filter-clear href="/livetv/channels" class="ml-2 font-semibold text-tint">Clear</a>
+		} else {
+			{ fmt.Sprintf("%s active of %s", thousands(p.Counts.Active), thousands(p.Counts.Total)) }
+		}
+	</p>
+}
+
+// channelsActions are the page's secondary actions, icon-only in one glass
+// capsule (style guide §4.5.1, after Music): Add Channels, Links, Select;
+// in select mode Select All and Done stand in their place.
 templ channelsActions(links []BlockLinks) {
-	// A phone's rows lead with their switch alone: the selection circles
-	// show after Select (the designer's round 5; ui/static/livetv.js).
-	@button.Button(button.Props{Type: button.TypeButton, Size: button.SizeSm, Variant: button.VariantOutline, Class: "md:hidden", Attributes: templ.Attributes{"data-channels-select-toggle": true, "aria-pressed": "false"}}) {
-		<span data-select-word>Select</span>
-		<span data-done-word hidden>Done</span>
+	@buttongroup.ButtonGroup(buttongroup.Props{Class: "glass-pill", Attributes: templ.Attributes{"data-toolbar-group": true, "aria-label": "Channel actions"}}) {
+		@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: templ.Attributes{"data-inspector-toggle": true, "aria-label": "Add Channels", "title": "Add Channels", "aria-pressed": "false"}}) {
+			@icon.Icon("plus")()
+		}
+		@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: utils.MergeAttributes(dialog.TriggerFor("livetv-links"), templ.Attributes{"aria-label": "Links", "title": "Links"})}) {
+			@icon.Icon("link")()
+		}
+		@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: templ.Attributes{"data-channels-select-toggle": true, "aria-label": "Select", "title": "Select", "aria-pressed": "false"}}) {
+			@icon.Icon("list-checks")()
+		}
 	}
-	@button.Button(button.Props{Size: button.SizeSm, Variant: button.VariantOutline, Attributes: dialog.TriggerFor("livetv-links")}) {
-		@icon.Icon("link")(icon.Props{Class: "mr-1 size-4"})
-		Links
-	}
+	<div data-select-controls class="flex items-center gap-2">
+		@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-select-all-button": true}}) {
+			<span data-select-all-word>Select All</span>
+			<span data-deselect-all-word hidden>Deselect All</span>
+		}
+		<a href="#" data-selection-edit data-modal-open aria-disabled="true" class="max-lg:hidden">Edit</a>
+		@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantSecondary, Size: button.SizeIcon, Attributes: templ.Attributes{"data-channels-select-done": true, "aria-label": "Done", "title": "Done"}}) {
+			@icon.Icon("check")()
+		}
+	</div>
 	@dialog.Dialog(dialog.Props{ID: "livetv-links"}) {
 		@dialog.Content(dialog.ContentProps{Class: "sm:max-w-3xl"}) {
 			@dialog.Header() {
@@ -218,7 +309,7 @@ templ channelsActions(links []BlockLinks) {
 					Links 
 				}
 				@dialog.Description() {
-					Each block's HDHomeRun device, M3U playlist and XMLTV guide on the livetv Service. 
+					Add the HDHomeRun URL to Plex as a DVR device, or use the M3U and guide URLs with any IPTV player.
 				}
 			}
 			if len(links) == 0 {
@@ -242,6 +333,127 @@ templ channelsActions(links []BlockLinks) {
 			</div>
 		}
 	}
+}
+
+// channelsFindBar is the page's search and filters (style guide §4.5.2,
+// after Mail): a filter circle, the search capsule and, in select mode, the
+// count and one Edit. It floats at the foot on a phone and a tablet and
+// stands in the top row on a wide shell. Its form redraws the table, the
+// subtitle and the filter count.
+templ channelsFindBar(p ChannelsPage) {
+	<form
+		id="channels-filter"
+		data-page-search
+		hx-get="/livetv/channels"
+		hx-select="#channels-table"
+		hx-select-oob="#channels-summary,#channels-filter-count"
+		hx-target="#channels-table"
+		hx-swap="outerHTML"
+		hx-push-url="true"
+		hx-trigger="input changed delay:300ms, change"
+	>
+		<div data-bottom-bar>
+			<button type="button" data-bottom-filter aria-label="Filter" title="Filter" aria-expanded="false" aria-controls="channels-filter-panel" data-on?={ p.Filter.Active() > 0 }>
+				@icon.Icon("list-filter")()
+				@channelsFilterCount(p.Filter)
+			</button>
+			<label data-bottom-search>
+				@icon.Icon("search")()
+				<input type="search" name="q" value={ p.Filter.Q } placeholder="Search Channels" aria-label="Search Channels" autocomplete="off" data-page-search-input/>
+			</label>
+			<span data-selection-count data-channels-selected aria-live="polite">0 Selected</span>
+			<a href="#" data-bottom-edit data-selection-edit data-modal-open aria-disabled="true">Edit</a>
+		</div>
+		@channelsFilterPanel(p)
+	</form>
+}
+
+templ channelsFilterCount(f ChannelFilter) {
+	<span id="channels-filter-count" data-filter-count hidden?={ f.Active() == 0 }>{ fmt.Sprint(f.Active()) }</span>
+}
+
+// channelsFilterPanel is the filter circle's panel (a popover on a desktop,
+// a sheet on touch; style guide §4.5.2): Show, Source, Needs Attention,
+// Reset Filters. Its fields post with the search.
+templ channelsFilterPanel(p ChannelsPage) {
+	<div id="channels-filter-panel" data-filter-panel role="dialog" aria-label="Filter" hidden>
+		<div data-filter-panel-bar>
+			<span>Filter</span>
+			<button type="button" data-filter-done class="text-tint">Done</button>
+		</div>
+		<h3 data-group-header>Show</h3>
+		<div data-filter-segments role="radiogroup" aria-label="Show">
+			@stateSegment("", "All", p.Filter.State)
+			@stateSegment("active", "Active", p.Filter.State)
+			@stateSegment("inactive", "Inactive", p.Filter.State)
+		</div>
+		<h3 data-group-header>Source</h3>
+		<div data-filter-rows>
+			<div data-filter-row>
+				<span>Provider</span>
+				@filterSelect("provider", "Provider", "Every Provider", p.Providers, p.Filter.Provider)
+			</div>
+			<div data-filter-row>
+				<span>Category</span>
+				@filterSelect("group", "Category", "Every Category", groupOptions(p.Groups), p.Filter.Group)
+			</div>
+		</div>
+		<h3 data-group-header>Needs Attention</h3>
+		<div data-filter-rows>
+			@checkRow("noguide", "No Guide", p.Filter.NoGuide)
+			@checkRow("nologo", "No Logo", p.Filter.NoLogo)
+			@checkRow("offplex", "Not on Plex", p.Filter.OffPlex)
+		</div>
+		if p.Filter.Active() > 0 {
+			<a data-filter-reset href={ templ.SafeURL(resetFiltersURL(p.Filter)) } class="text-tint">Reset Filters</a>
+		}
+	</div>
+}
+
+templ stateSegment(value, label, current string) {
+	<label data-segment>
+		<input type="radio" name="state" value={ value } checked?={ value == current }/>
+		<span>{ label }</span>
+	</label>
+}
+
+// checkRow is a filter's checkmark row: a selection, not a setting, so a
+// check rather than a switch (style guide §4.5.2).
+templ checkRow(name, label string, on bool) {
+	<label data-filter-row data-check-row data-check={ name }>
+		<span>{ label }</span>
+		<input type="checkbox" name={ name } value="1" checked?={ on }/>
+		@icon.Icon("check")()
+	</label>
+}
+
+// resetFiltersURL keeps the search and drops every filter.
+func resetFiltersURL(f ChannelFilter) string {
+	if f.Q == "" {
+		return "/livetv/channels"
+	}
+	return "/livetv/channels?q=" + url.QueryEscape(f.Q)
+}
+
+// channelContextMenu is the rows' context menu (long-press, secondary
+// click; ui/static/livetv.js fills and places it): a row's actions in place
+// of a "…" on every row.
+templ channelContextMenu() {
+	<div id="channel-context" data-context-menu role="menu" hidden>
+		<button type="button" role="menuitem" data-context="copy">
+			@icon.Icon("copy")()
+			Copy Stream URL
+		</button>
+		<button type="button" role="menuitem" data-context="edit">
+			@icon.Icon("square-pen")()
+			Edit…
+		</button>
+		<div role="separator"></div>
+		<button type="button" role="menuitem" data-context="delete" data-destructive>
+			@icon.Icon("trash-2")()
+			Delete…
+		</button>
+	</div>
 }
 
 // dryRunBanner is a provider's lineup planned and not applied: an alert
@@ -335,27 +547,6 @@ templ linkLine(label, value string) {
 	}
 }
 
-templ channelsFilterForm(p ChannelsPage) {
-	<form
-		id="channels-filter"
-		class="flex flex-wrap items-center gap-2"
-		hx-get="/livetv/channels"
-		hx-select="#channels-table"
-		hx-target="#channels-table"
-		hx-swap="outerHTML"
-		hx-push-url="true"
-		hx-trigger="input changed delay:300ms, change"
-	>
-		@input.Input(input.Props{Type: "search", Name: "q", Value: p.Filter.Q, Placeholder: "Name or number", Class: "h-8 w-48", Attributes: templ.Attributes{"aria-label": "Search"}})
-		@filterSelect("provider", "Provider", "Every provider", p.Providers, p.Filter.Provider)
-		@filterSelect("group", "Group", "Every group", groupOptions(p.Groups), p.Filter.Group)
-		@filterSelect("state", "State", "Active and inactive", []ProviderOption{{Value: "active", Label: "Active"}, {Value: "inactive", Label: "Inactive"}}, p.Filter.State)
-		@filterCheck("noguide", "No guide", p.Filter.NoGuide)
-		@filterCheck("nologo", "No logo", p.Filter.NoLogo)
-		@filterCheck("offplex", "Off Plex", p.Filter.OffPlex)
-	</form>
-}
-
 // ChannelsDeleteConfirm asks before a bulk delete: an alert dialog
 // (shadcn-templ's, since 2026-11-04) open as it lands in #action-status,
 // whose Delete posts the selected items again with confirm=yes and whose
@@ -404,27 +595,14 @@ func deleteQuestion(n int) string {
 }
 
 templ channelsBulkForm() {
-	<form
-		id="channels-bulk"
-		data-channels-bulk-bar
-		class="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
-		hx-post="/livetv/channels/bulk"
-		hx-target="#action-status"
-		hx-swap="innerHTML"
-	>
-		<span class="font-medium whitespace-nowrap text-muted-foreground tabular-nums data-[some]:text-primary" data-channels-selected aria-live="polite">0 selected</span>
-		@filterSelect("op", "Bulk action", "", []ProviderOption{{Value: "enable", Label: "Enable"}, {Value: "disable", Label: "Disable"}, {Value: "group", Label: "Assign group"}, {Value: "renumber", Label: "Renumber from"}, {Value: "delete", Label: "Delete"}}, "enable")
-		@input.Input(input.Props{Name: "value", Placeholder: "Group", Class: "h-8 w-36", Attributes: templ.Attributes{"aria-label": "Group"}})
-		@input.Input(input.Props{Name: "start", Placeholder: "Start number", Class: "h-8 w-28", Attributes: templ.Attributes{"aria-label": "Start number", "inputmode": "numeric"}})
-		@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) {
-			Apply 
-		}
-	</form>
+	// The selection's form: the rows' checkboxes belong to it (form=), and
+	// the bulk sheet posts what it gathered (ui/static/livetv.js).
+	<form id="channels-bulk" hidden></form>
 }
 
 // ChannelsTable is the channels table, which fetches itself again on
 // every channels-changed event (a bulk edit, an added channel).
-templ ChannelsTable(rows []projection.ChannelRow, f ChannelFilter) {
+templ ChannelsTable(rows []projection.ChannelRow, f ChannelFilter, c ChannelCounts) {
 	<div
 		id="channels-table"
 		class="panel @container/table overflow-x-auto rounded-xl border border-border bg-card"
@@ -477,9 +655,6 @@ templ ChannelsTable(rows []projection.ChannelRow, f ChannelFilter) {
 					@table.Head(table.HeadProps{Class: "hidden @6xl/table:table-cell"}) {
 						Plex 
 					}
-					@table.Head(table.HeadProps{Class: "w-10"}) {
-						<span class="sr-only">Actions</span>
-					}
 				}
 			}
 			@table.Body() {
@@ -489,7 +664,7 @@ templ ChannelsTable(rows []projection.ChannelRow, f ChannelFilter) {
 			}
 		}
 		if len(rows) == 0 {
-			<p class="px-4 py-6 text-center text-sm text-muted-foreground">No channel matches.</p>
+			@channelsEmpty(f, c)
 		}
 	</div>
 }
@@ -541,34 +716,42 @@ func hxVals(kv ...string) string {
 	return string(b)
 }
 
-// ChannelRowView is one channel's row.
+// ChannelRowView is one channel's row (2026-11-28, after Mail): the row
+// is the target, opening Edit Channel; its Active switch is its accessory;
+// its actions are its context menu (ui/static/livetv.js), never a "…".
 templ ChannelRowView(r projection.ChannelRow) {
-	@table.Row(table.RowProps{ID: "channel-" + r.Name, Attributes: templ.Attributes{"data-channel": r.Namespace + "/" + r.Name}}) {
+	@table.Row(table.RowProps{ID: "channel-" + r.Name, Attributes: templ.Attributes{
+		"data-channel":     r.Namespace + "/" + r.Name,
+		"data-channel-row": true,
+		"data-stream":      r.StreamURL,
+		"data-edit-href":   channelEditPath(r),
+		"data-delete-href": "/livetv/channels/" + r.Namespace + "/" + r.Name + "/delete",
+		"data-label":       "channel " + r.Number + " (" + r.DisplayName + ")",
+	}}) {
 		@table.Cell() {
-			@checkbox.Checkbox(checkbox.Props{Name: "item", Value: bulkValue(r), Form: "channels-bulk", Attributes: templ.Attributes{"aria-label": "Select", "data-channel-select": true}})
+			@checkbox.Checkbox(checkbox.Props{Name: "item", Value: bulkValue(r), Form: "channels-bulk", Attributes: templ.Attributes{"aria-label": "Select " + r.DisplayName, "data-channel-select": true}})
 		}
-		@table.Cell() {
+		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "active"}}) {
 			{{ attrs := channelPost(r, activeVals(r)) }}
 			{{ attrs["hx-trigger"] = "click" }}
 			{{ attrs["aria-label"] = "Active" }}
 			if r.LineupOn {
 				{{ attrs["title"] = "Off every DVR, or back to the lineup's rules" }}
 			}
-			@switchcomp.Switch(switchcomp.Props{Checked: &r.Active, Size: switchcomp.SizeSm, Attributes: attrs})
+			@switchcomp.Switch(switchcomp.Props{Checked: &r.Active, Attributes: attrs})
 		}
 		@table.Cell(table.CellProps{Class: "hidden @md/table:table-cell"}) {
-			if r.LineupOn {
-				@input.Input(input.Props{Name: "number", Value: r.Number, Disabled: true, Class: inPlaceInputClass + " w-20 tabular-nums", Attributes: templ.Attributes{"aria-label": "Number", "title": "Numbered by the lineup's category", "data-inplace": true}})
-			} else {
-				@input.Input(input.Props{Name: "number", Value: r.Number, Class: inPlaceInputClass + " w-20 tabular-nums", Attributes: inPlaceAttrs(r, "Number", "decimal")})
-			}
+			<span data-channel-number class="text-label-2 tabular-nums">{ r.Number }</span>
 		}
-		@table.Cell() {
+		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "logo"}}) {
 			@channelLogo(r.LogoPath, r.Number)
 		}
-		@table.Cell(table.CellProps{Class: "min-w-40"}) {
-			@input.Input(input.Props{Name: "name", Value: r.DisplayName, Class: inPlaceInputClass + " w-full", Attributes: inPlaceAttrs(r, "Name", "")})
-			<div data-channel-line class="flex flex-wrap items-center gap-x-1.5 px-1 text-footnote text-label-2">
+		@table.Cell(table.CellProps{Class: "min-w-40", Attributes: templ.Attributes{"data-cell": "name"}}) {
+			<div class="flex min-w-0 items-baseline gap-2">
+				<span class="shrink-0 text-label-2 tabular-nums @md/table:hidden">{ r.Number }</span>
+				<span data-channel-name class="min-w-0 truncate text-label-1">{ r.DisplayName }</span>
+			</div>
+			<div data-channel-line class="flex flex-wrap items-center gap-x-1.5 text-footnote text-label-2">
 				if !r.Ready && r.Reason != "Inactive" {
 					@badge.Badge(badge.Props{Variant: channelReasonVariant(r.Reason)}) {
 						{ r.Reason }
@@ -579,14 +762,17 @@ templ ChannelRowView(r projection.ChannelRow) {
 				}
 				<span data-line-part class="max-w-48 truncate font-mono @4xl/table:hidden">{ epgLabel(r.EPG) }</span>
 			</div>
+			// The row opens Edit Channel; the switch and the pickers stay
+			// above this link.
+			<a data-row-link href={ templ.SafeURL(channelEditPath(r)) } data-modal-open id={ "open-iptvchannels-" + r.Namespace + "-" + r.Name } aria-label={ "Edit " + r.DisplayName }></a>
 		}
-		@table.Cell(table.CellProps{Class: "hidden max-w-48 truncate text-sm @6xl/table:table-cell"}) {
+		@table.Cell(table.CellProps{Class: "hidden max-w-48 truncate text-subheadline @6xl/table:table-cell"}) {
 			{ r.Group }
 		}
 		if r.LineupColumns {
 			@categoryCell(r)
 		}
-		@table.Cell(table.CellProps{Class: "hidden text-sm @5xl/table:table-cell"}) {
+		@table.Cell(table.CellProps{Class: "hidden text-subheadline @5xl/table:table-cell"}) {
 			{ r.Provider }
 		}
 		@table.Cell(table.CellProps{Class: "hidden @4xl/table:table-cell"}) {
@@ -595,55 +781,173 @@ templ ChannelRowView(r projection.ChannelRow) {
 			}
 		}
 		if r.LineupColumns {
-			@table.Cell(table.CellProps{Class: "hidden text-sm @6xl/table:table-cell", Attributes: templ.Attributes{"data-channel-source": r.Source, "title": r.Guide}}) {
+			@table.Cell(table.CellProps{Class: "hidden text-subheadline @6xl/table:table-cell", Attributes: templ.Attributes{"data-channel-source": r.Source, "title": r.Guide}}) {
 				if r.Source == "" {
-					<span class="text-muted-foreground">—</span>
+					<span class="text-label-3">—</span>
 				} else {
 					{ sourceLabel(r.Source) }
 				}
 			}
 		}
-		@table.Cell(table.CellProps{Class: "hidden text-sm @6xl/table:table-cell"}) {
+		@table.Cell(table.CellProps{Class: "hidden text-subheadline @6xl/table:table-cell"}) {
 			if r.PlexGuide {
-				@pickerButton("/livetv/channels/"+r.Namespace+"/"+r.Name+"/plex", plexTitle(r)) {
+				@pickerLink("/livetv/channels/"+r.Namespace+"/"+r.Name+"/plex", plexTitle(r), "") {
 					{ plexLabel(r) }
 				}
 			}
 			if r.BlockStart != "" {
 				<div>{ r.BlockStart + "+" }</div>
-				<div class="max-w-28 truncate text-xs text-muted-foreground" title={ r.Owner }>{ r.Owner }</div>
-			}
-		}
-		@table.Cell() {
-			// One "…" (the designer's round 5): the stream URL's copy, Edit
-			// and Delete, not three glyphs on every row.
-			@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "channel-menu-" + r.Name}) {
-				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "More for " + r.DisplayName, "data-row-actions": true})}) {
-					@icon.Icon("ellipsis")()
-				}
-				@dropdownmenu.Content(dropdownmenu.ContentProps{Align: dropdownmenu.AlignEnd, Class: "w-52"}) {
-					@dropdownmenu.Item(dropdownmenu.ItemProps{Disabled: r.StreamURL == "", Attributes: templ.Attributes{"data-copy": r.StreamURL, "aria-label": "Copy the stream URL"}}) {
-						@icon.Icon("copy")()
-						Copy Stream URL
-					}
-					@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/settings/edit/iptvchannels/" + r.Namespace + "/" + r.Name + "?return=" + channelsReturnPath, Attributes: ModalOpen(templ.Attributes{"id": "open-iptvchannels-" + r.Namespace + "-" + r.Name, "aria-label": "Edit"})}) {
-						@icon.Icon("pencil")()
-						Edit…
-					}
-					@dropdownmenu.Separator()
-					@dropdownmenu.Item(dropdownmenu.ItemProps{Variant: dropdownmenu.ItemVariantDestructive, Attributes: templ.Attributes{
-						"aria-label": "Delete",
-						"hx-post":    "/livetv/channels/" + r.Namespace + "/" + r.Name + "/delete",
-						"hx-confirm": "Delete channel " + r.Number + " (" + r.DisplayName + ")?",
-						"hx-target":  "#channel-" + r.Name, "hx-swap": "outerHTML",
-					}}) {
-						@icon.Icon("trash-2")()
-						Delete…
-					}
-				}
+				<div class="max-w-28 truncate text-footnote text-label-2" title={ r.Owner }>{ r.Owner }</div>
 			}
 		}
 	}
+}
+
+// ChannelsBulkSheet is "Edit N Channels" (design spec §6.19): every field
+// starts at Leave As Is, so Save sends only what changed; the stream URLs
+// to copy; Delete, asked first. It posts to the bulk handler (op=edit).
+templ ChannelsBulkSheet(rows []projection.ChannelRow) {
+	{{ n := len(rows) }}
+	@FormDialog(FormDialogProps{
+		Title:  fmt.Sprintf("Edit %d Channels", n),
+		Size:   FormDialogSm,
+		FormID: "channels-bulk-edit",
+		Extra:  channelsBulkDelete(rows),
+		Attributes: templ.Attributes{"data-channels-bulk-sheet": fmt.Sprint(n)},
+	}) {
+		<form id="channels-bulk-edit" data-modal-form hx-post="/livetv/channels/bulk" hx-target="#action-status" hx-swap="innerHTML" data-settings-form>
+			<input type="hidden" name="op" value="edit"/>
+			<input type="hidden" name="sheet" value="1"/>
+			for _, r := range rows {
+				<input type="hidden" name="item" value={ bulkValue(r) }/>
+			}
+			<h3 data-group-header>State</h3>
+			<div data-filter-segments role="radiogroup" aria-label="State">
+				@namedSegment("state", "", "Leave As Is", true)
+				@namedSegment("state", "active", "Active", false)
+				@namedSegment("state", "inactive", "Inactive", false)
+			</div>
+			<h3 data-group-header>Group</h3>
+			@field.Field() {
+				@input.Input(input.Props{Name: "group", Placeholder: "Leave As Is", Attributes: templ.Attributes{"aria-label": "Group"}})
+			}
+			<h3 data-group-header>Numbering</h3>
+			@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "items-center", Attributes: templ.Attributes{"data-switch-row": true}}) {
+				@field.Content() {
+					@field.Label(field.LabelProps{For: "bulk-renumber"}) {
+						Renumber
+					}
+				}
+				@switchcomp.Switch(switchcomp.Props{ID: "bulk-renumber", Name: "renumber", Value: "1"})
+			}
+			@field.Field() {
+				@field.Label(field.LabelProps{For: "bulk-start"}) {
+					Start At
+				}
+				@input.Input(input.Props{ID: "bulk-start", Name: "start", Placeholder: "1001", Attributes: templ.Attributes{"inputmode": "numeric"}})
+				@field.Description() {
+					In the channels' current order.
+				}
+			}
+			<h3 data-group-header>Stream</h3>
+			<button type="button" data-copy={ streamURLs(rows) } class="text-tint">{ fmt.Sprintf("Copy %d Stream URLs", n) }</button>
+		</form>
+	}
+}
+
+templ channelsBulkDelete(rows []projection.ChannelRow) {
+	@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Class: "text-destructive", Attributes: channelsBulkDeleteAttrs(rows)}) {
+		{ fmt.Sprintf("Delete %d Channels", len(rows)) }
+	}
+}
+
+// channelsBulkDeleteAttrs post the bulk delete, which answers its own
+// question (ChannelsDeleteConfirm) into #action-status.
+func channelsBulkDeleteAttrs(rows []projection.ChannelRow) templ.Attributes {
+	items := make([]string, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, bulkValue(r))
+	}
+	b, _ := json.Marshal(map[string]any{"op": "delete", "item": items})
+	return templ.Attributes{
+		"hx-post":     "/livetv/channels/bulk",
+		"hx-vals":     string(b),
+		"hx-target":   "#action-status",
+		"hx-swap":     "innerHTML",
+		"data-action": "delete-channels",
+	}
+}
+
+// streamURLs are rows' stream URLs, one a line.
+func streamURLs(rows []projection.ChannelRow) string {
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if r.StreamURL != "" {
+			out = append(out, r.StreamURL)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+templ namedSegment(name, value, label string, on bool) {
+	<label data-segment>
+		<input type="radio" name={ name } value={ value } checked?={ on }/>
+		<span>{ label }</span>
+	</label>
+}
+
+// channelEditPath is a channel's Edit Channel sheet.
+func channelEditPath(r projection.ChannelRow) string {
+	return "/settings/edit/iptvchannels/" + r.Namespace + "/" + r.Name + "?return=" + channelsReturnPath
+}
+
+// channelsEmpty is the table with nothing to show: no channels at all, a
+// search with no match, or filters with no match.
+templ channelsEmpty(f ChannelFilter, c ChannelCounts) {
+	<div data-channels-empty class="px-4 py-12">
+		@empty.Empty() {
+			@empty.Header() {
+				if c.Total == 0 && f.Q == "" && f.Active() == 0 {
+					@empty.Media(empty.MediaProps{Variant: empty.MediaVariantIcon}) {
+						@icon.Icon("radio-tower")()
+					}
+					@empty.Title() {
+						No Channels
+					}
+					@empty.Description() {
+						Choose channels from a playlist to put them on Plex.
+					}
+				} else if f.Q != "" {
+					@empty.Media(empty.MediaProps{Variant: empty.MediaVariantIcon}) {
+						@icon.Icon("search")()
+					}
+					@empty.Title() {
+						No Results for “{ f.Q }”
+					}
+					@empty.Description() {
+						Check the spelling or try a new search.
+					}
+				} else {
+					@empty.Media(empty.MediaProps{Variant: empty.MediaVariantIcon}) {
+						@icon.Icon("list-filter")()
+					}
+					@empty.Title() {
+						No Matching Channels
+					}
+					@empty.Description() {
+						No channel matches the filters.
+					}
+				}
+			}
+			if f.Active() > 0 {
+				@empty.Content() {
+					@button.Button(button.Props{Href: resetFiltersURL(f), Variant: button.VariantSecondary, Size: button.SizeSm}) {
+						Clear Filters
+					}
+				}
+			}
+		}
+	</div>
 }
 
 // lineupColumns is the table showing the Category and Source columns: its
