@@ -1,0 +1,252 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+package remediation
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
+)
+
+// recordedStart is a StartReader over what a test says the last manager
+// left.
+type recordedStart struct {
+	cursors map[string]StoredCursor
+	owed    []Key
+	due     []Key
+	since   map[string]map[int64]types.NamespacedName // kind -> version -> row
+	gone    map[string][]types.NamespacedName
+	head    map[string]int64
+	refs    map[string][]Key // kind/name
+	known   map[Key]bool
+	asked   map[string]int64 // the floor RowsSince was last asked from, by kind
+}
+
+func (s *recordedStart) Cursors(context.Context) (map[string]StoredCursor, error) {
+	return s.cursors, nil
+}
+func (s *recordedStart) Owed(context.Context) ([]Key, error)           { return s.owed, nil }
+func (s *recordedStart) Due(context.Context, time.Time) ([]Key, error) { return s.due, nil }
+func (s *recordedStart) RowsSince(_ context.Context, kind string, floor int64) ([]types.NamespacedName, []int64, error) {
+	if s.asked == nil {
+		s.asked = map[string]int64{}
+	}
+	s.asked[kind] = floor
+	var (
+		rows     []types.NamespacedName
+		versions []int64
+	)
+	for v, nn := range s.since[kind] {
+		if v > floor {
+			rows, versions = append(rows, nn), append(versions, v)
+		}
+	}
+	return rows, versions, nil
+}
+func (s *recordedStart) RowsGone(_ context.Context, kind string) ([]types.NamespacedName, error) {
+	return s.gone[kind], nil
+}
+func (s *recordedStart) Head(_ context.Context, kind string) (int64, error) { return s.head[kind], nil }
+func (s *recordedStart) Refs(_ context.Context, kind, _, name string) ([]Key, error) {
+	return s.refs[kind+"/"+name], nil
+}
+func (s *recordedStart) Known(_ context.Context, k Key) (bool, error) { return s.known[k], nil }
+
+func counted(t *testing.T, c *prometheus.CounterVec, labels ...string) float64 {
+	t.Helper()
+	var m dto.Metric
+	require.NoError(t, c.WithLabelValues(labels...).Write(&m))
+	return m.GetCounter().GetValue()
+}
+
+// shadowHarness is a wake table watching MediaFile through one pure source
+// (a file wakes its movie) and one that is not declared (a hand-written
+// handler that fails the test if a replay runs it), with a start to reckon
+// from.
+func shadowHarness(t *testing.T, start *recordedStart) (*wakeTable, *watches, *recordedProgress, func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error)) {
+	t.Helper()
+	w, ws, p, _ := floorHarness(t)
+	ws.add("S1/items", &catalogv1alpha1.MediaFile{}, Pure(wakesFor(func(o client.Object) []Key {
+		return []Key{{Kind: "Movie", Namespace: o.GetNamespace(), Name: o.GetName()}}
+	})))
+	ws.add("hand-written", &catalogv1alpha1.MediaFile{}, handler.TypedFuncs[client.Object, Key]{
+		CreateFunc: func(ctx context.Context, _ event.TypedCreateEvent[client.Object], _ workqueue.TypedRateLimitingInterface[Key]) {
+			if IsDry(ctx) {
+				t.Error("a replay ran a source that is not declared pure")
+			}
+		},
+	})
+	w.shadow = &shadowStart{done: make(chan struct{}), reader: start, missed: map[string]int{}}
+	get := func(_ context.Context, _ *watchMux, nn types.NamespacedName) (client.Object, error) {
+		if nn.Name == "vanished" {
+			return nil, apierrors.NewNotFound(schema.GroupResource{Resource: "mediafiles"}, nn.Name)
+		}
+		return &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: nn.Namespace, Name: nn.Name}}, nil
+	}
+	return w, ws, p, get
+}
+
+func media(kind KeyKind, name string) Key { return Key{Kind: kind, Namespace: "media", Name: name} }
+
+// The reckoning names what a start that passed only what changed would
+// wake: the keys owed; for each row written since its kind's floor, what
+// the kind's pure sources name for it now and what its events last woke;
+// for a row that is gone, its own key and what its events last woke. It
+// runs no source that is not declared pure, and holds each replayed row's
+// keys at the row's version, so the kind's floor stays where the store had
+// it until they are passed.
+func TestTheStartsReckoningNamesWhatChanged(t *testing.T) {
+	start := &recordedStart{
+		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 10}},
+		head:    map[string]int64{"MediaFile": 15},
+		since: map[string]map[int64]types.NamespacedName{"MediaFile": {
+			9: {Namespace: "media", Name: "older"}, 12: {Namespace: "media", Name: "heat"},
+			14: {Namespace: "media", Name: "vanished"}, 15: {Namespace: "media", Name: "ronin"},
+		}},
+		gone:  map[string][]types.NamespacedName{"MediaFile": {{Namespace: "media", Name: "deleted"}}},
+		refs:  map[string][]Key{"MediaFile/heat": {media("Episode", "show-s01e01")}, "MediaFile/deleted": {media("Movie", "deleted")}},
+		owed:  []Key{media("Series", "show")},
+		due:   []Key{media("Movie", "due")},
+		known: map[Key]bool{},
+	}
+	w, ws, p, get := shadowHarness(t, start)
+	require.NoError(t, w.reckon(context.Background(), ws, get))
+	sh := w.shadow
+	assert.True(t, sh.armed)
+	want := map[Key]bool{}
+	for _, k := range []Key{
+		media("Series", "show"),                                 // owed
+		media("Movie", "heat"), media("Episode", "show-s01e01"), // heat: named now, and by its last event
+		media("Movie", "ronin"),                                  // ronin: named now
+		media("MediaFile", "deleted"), media("Movie", "deleted"), // a row that is gone
+	} {
+		want[k] = false
+	}
+	assert.Equal(t, want, sh.wake)
+	assert.Equal(t, map[Key]struct{}{media("Movie", "due"): {}}, sh.due)
+	assert.Equal(t, int64(10), start.asked["MediaFile"], "the rows were not read from the stored floor")
+
+	// The replayed keys hold their rows' versions: a watch event past them
+	// does not move the floor until they are passed.
+	src := kindSource("MediaFile")
+	mux := ws.by[ws.order[0]]
+	q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Key]())
+	t.Cleanup(q.ShutDown)
+	mux.Update(context.Background(), event.TypedUpdateEvent[client.Object]{
+		ObjectOld: &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "quiet", ResourceVersion: "1"}},
+		ObjectNew: &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "quiet", ResourceVersion: "20"}},
+	}, q)
+	// The lowest replayed row is heat's, at 12: the floor may come to 11,
+	// and no further, whatever the watch has delivered.
+	assert.Equal(t, []string{"named MediaFile/quiet [quiet]", "floor " + src + " 11"}, p.take(), "a floor moved past rows a start is still to replay")
+	for _, k := range []Key{media("Movie", "heat"), media("Episode", "show-s01e01"), media("Movie", "ronin"), media("Movie", "quiet")} {
+		pass(w, p, k, reconcileResult{}, nil, false)
+	}
+	got := p.take()
+	assert.Equal(t, "floor "+src+" 20", got[len(got)-1], "the floor did not follow once the replayed keys were passed")
+}
+
+// The start-up pass is held against the reckoning: a key it writes for,
+// by a pass whose every trigger is the start's, that was neither named nor
+// due is a miss when a pass of it was ever recorded, and unknown when none
+// was; a named key whose pass writes nothing was named for nothing; a pass
+// any live trigger explains is no miss; and nothing is compared once the
+// start has settled, or when a watched kind had no cursor to reckon from.
+func TestTheStartUpPassIsHeldAgainstTheReckoning(t *testing.T) {
+	start := &recordedStart{
+		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 10}},
+		head:    map[string]int64{"MediaFile": 12},
+		since:   map[string]map[int64]types.NamespacedName{"MediaFile": {12: {Namespace: "media", Name: "heat"}}},
+		due:     []Key{media("Movie", "due")},
+		known: map[Key]bool{
+			media("Movie", "missed"): true, media("Movie", "due"): true, media("Movie", "live"): true, media("Movie", "quiet"): true,
+		},
+	}
+	w, ws, _, get := shadowHarness(t, start)
+	ctx := context.Background()
+	require.NoError(t, w.reckon(ctx, ws, get))
+	atStart, live := []string{"own/Movie" + StartSuffix, TriggerTimer}, []string{"own/Movie" + StartSuffix, "S27/clustarr-transfers"}
+	wrote := &passInfo{wrote: true, by: "status"}
+	missed := func() float64 { return counted(t, metrics.StartShadowMissedTotal, "Movie", "status") }
+	over := func() float64 { return counted(t, metrics.StartShadowOverwokenTotal, "Movie") }
+	unknown := func() float64 { return counted(t, metrics.StartShadowUnknownTotal, "Movie") }
+	m0, o0, u0 := missed(), over(), unknown()
+
+	w.judge(ctx, media("Movie", "heat"), atStart, &passInfo{}) // named, wrote nothing
+	assert.Equal(t, o0+1, over())
+	w.judge(ctx, media("Movie", "heat"), atStart, wrote) // a later pass of it: named, so explained
+	assert.Equal(t, m0, missed(), "a named key's later pass was a miss")
+	assert.Equal(t, u0, unknown(), "a named key's later pass was unknown")
+	assert.Equal(t, o0+1, over(), "a named key was counted over-woken twice")
+
+	w.judge(ctx, media("Movie", "missed"), atStart, wrote)
+	assert.Equal(t, m0+1, missed(), "a key the start-up pass wrote for, not named and not due, is not a miss")
+	w.judge(ctx, media("Movie", "never-recorded"), atStart, wrote)
+	assert.Equal(t, u0+1, unknown())
+	w.judge(ctx, media("Movie", "due"), atStart, wrote)
+	w.judge(ctx, media("Movie", "live"), live, wrote)
+	w.judge(ctx, media("Movie", "quiet"), atStart, &passInfo{})
+	assert.Equal(t, m0+1, missed(), "a due key, a pass a live trigger explains, or a pass that wrote nothing was a miss")
+	assert.Equal(t, u0+1, unknown())
+
+	w.closeShadow()
+	w.judge(ctx, media("Movie", "missed"), atStart, wrote)
+	assert.Equal(t, m0+1, missed(), "a pass after the start settled was held against the reckoning")
+
+	// A watched kind with no cursor: the first start that records them.
+	w2, ws2, _, get2 := shadowHarness(t, &recordedStart{known: map[Key]bool{media("Movie", "missed"): true}})
+	require.NoError(t, w2.reckon(ctx, ws2, get2))
+	assert.False(t, w2.shadow.armed)
+	w2.judge(ctx, media("Movie", "missed"), atStart, wrote)
+	assert.Equal(t, m0+1, missed(), "a start with nothing to reckon from counted a miss")
+}
+
+// A kind whose sequence is behind its stored floor went backwards while no
+// manager ran: it starts over under a new incarnation at 0, and every row
+// of it is replayed.
+func TestAKindWhoseVersionsWentBackwardsIsReplayedWhole(t *testing.T) {
+	start := &recordedStart{
+		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 100}},
+		head:    map[string]int64{"MediaFile": 7},
+		since:   map[string]map[int64]types.NamespacedName{"MediaFile": {3: {Namespace: "media", Name: "heat"}, 7: {Namespace: "media", Name: "ronin"}}},
+	}
+	w, ws, p, get := shadowHarness(t, start)
+	require.NoError(t, w.reckon(context.Background(), ws, get))
+	assert.Equal(t, int64(0), start.asked["MediaFile"], "the kind was not read from the beginning")
+	assert.Contains(t, w.shadow.wake, media("Movie", "heat"))
+	assert.Contains(t, w.shadow.wake, media("Movie", "ronin"))
+	told := p.take()
+	require.Len(t, told, 1)
+	assert.Contains(t, told[0], "floor "+kindSource("MediaFile")+"@")
+	assert.Contains(t, told[0], " 0")
+}

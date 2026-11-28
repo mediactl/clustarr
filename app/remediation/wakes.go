@@ -18,6 +18,7 @@ package remediation
 
 import (
 	"context"
+	"log/slog"
 	"maps"
 	"slices"
 	"sync"
@@ -100,6 +101,11 @@ type wakeTable struct {
 	progress ProgressWriter
 	// bucketWakers are the wakers that read each record bucket.
 	bucketWakers map[string][]string
+	// shadow is this start's reckoning (shadow.go), nil when the loop has
+	// nothing to read one from; log the loop's logger, for what is said
+	// outside a pass.
+	shadow *shadowStart
+	log    *slog.Logger
 	// queue is the controller's queue, seen at a source's first add;
 	// running counts the passes begun and not ended; started is when the
 	// first began, which starts the watch for the start to settle.
@@ -196,6 +202,7 @@ func (w *wakeTable) settle() {
 		}
 		if quiet += w.settlePoll; quiet >= w.settleQuiet {
 			w.settledFloors()
+			w.closeShadow()
 			at := time.Now().Add(-quiet)
 			metrics.RemediationStartSettledSeconds.WithLabelValues().Set(at.Sub(started).Seconds())
 			metrics.RemediationStartSettledTimestamp.WithLabelValues().Set(float64(at.UnixMilli()) / 1000)

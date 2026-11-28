@@ -63,14 +63,15 @@ type Watcher interface {
 
 // MapFiles adapts a map function from an object to the files it concerns.
 func MapFiles(fn func(context.Context, client.Object) []types.NamespacedName) handler.TypedEventHandler[client.Object, Key] {
-	return handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []Key {
+	// A map function from the object as it stands: pure for a replay.
+	return Pure(handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []Key {
 		nns := fn(ctx, o)
 		out := make([]Key, 0, len(nns))
 		for _, nn := range nns {
 			out = append(out, Key{Kind: KindMediaFile, Namespace: nn.Namespace, Name: nn.Name})
 		}
 		return out
-	})
+	}))
 }
 
 // mediaFileEvents is S1's file arm: create and delete always; an update by
