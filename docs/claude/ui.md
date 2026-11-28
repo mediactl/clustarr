@@ -1949,3 +1949,53 @@ logged no request and served no metrics.
   `talos-values.yaml` (`ui.autoscaling`). The chart's values comment carries
   the reasoning. Raise or lower the target from the pods' own series, not
   from a guess.
+
+**The 2026-11-28 Liquid Glass redesign** (user: "Scrutinize every aspect of
+the design like this is a first party Apple application ... Apple's new
+liquid glass design system ... Plex native app adjacent ... think Apple
+Music", and "use shadcn-templ components wherever possible ... the design
+system nearly writes itself"; reviewed round by round by an Apple-UX
+designer subagent on desktop, tablet and phone captures; commits `ui: ...`
+of 2026-11-28 on main). It overrides the 2026-11-17 polish where they
+differ. What it left as rules:
+
+- **The look is the theme's, never a view's.** Tokens (Apple's label, fill
+  and system colours, the Plex gold tint `--tint`, the type scale
+  `--fs-*`/`--lh-*`/`--ls-*` in touch and desktop tiers, concentric radii,
+  the glass recipes `--glass-*`, `--lens-*`, `--platter`) and unlayered
+  `[data-slot]` rules in `ui/static/input.css` (with `primitives.css` and
+  `modal.css`) style the vendored shadcn-templ components; never edit
+  `ui/components/`. A view names a pattern with a `data-*` hook and the
+  theme draws it: `data-grouped` (a Settings-style platter of rows),
+  `data-icon-tile="<colour>"`, `data-info-grid`, `data-hero-meta`,
+  `data-action-bar`/`data-act`, `data-select-scope`/`data-selecting` and
+  `data-select-toggle` (Select mode, `rowselect.js`),
+  `data-edit-scope`/`data-editing`/`data-edit-toggle`/`data-edit-only`/
+  `data-edit-hide` (Edit mode, `hubs.js`), `data-card-open` +
+  `data-card-link` and `data-row-link` (a card or row that opens its sheet,
+  its own controls above the link), `data-settings-list`, `data-inplace`,
+  `data-filter-chip`, `data-source-state`, `data-add-hit`.
+- **Buttons are capsules** keyed on `:is([data-slot="button"],
+  .group\/button)` (a menu trigger carries `data-slot="dropdown-menu-trigger"`);
+  a content cell drawn as a button (`h-auto`) keeps a rounded rectangle.
+- **The shell**: a full-height floating glass sidebar on a desktop; on a
+  tablet an overlay sidebar and a fixed first row; on a phone a floating
+  bottom tab bar and a search circle; the page's toolbar `[data-topbar]`
+  with a scroll edge (`html[data-scrolled]`) and an inline title once the
+  large one is under it (`html[data-title-collapsed]`, `shell.js`).
+- **Sheets** (`FormDialog`) have a navigation bar: Cancel, the title, Save;
+  Delete is the body's last row (`data-modal-danger`); fields are one
+  column of hairline rows, label beside control from 30rem of sheet.
+- **A row's face keeps one or two controls**; the rest are the sheet's or
+  a "…" menu's. A menu in a live (morphed or polled) region is portaled to
+  `<body>` when open, and a morph re-inserts its content: prefer the sheet
+  or put the menu outside the live part. A disclosure (`collapsible`) in a
+  polled region is closed by every poll: render it outside (Sources'
+  Blocks and Categories).
+- **Accessibility fallbacks**: Reduce Transparency makes every glass
+  surface and scroll edge solid; Increase Contrast strengthens labels,
+  fills, separators and edges; Reduce Motion stops the transitions and the
+  scroll-fade mask.
+- Captures for review are the scratchpad's Playwright scripts against a
+  preview `bin/ui` on talos (read-only browsing: never press a control
+  that posts).
