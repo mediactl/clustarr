@@ -25,6 +25,7 @@ import (
 
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -69,6 +70,9 @@ type watchMux struct {
 	kind string
 	row  bool
 	src  uint8
+	// watch is the kind's registration with its informer, once the watches
+	// are registered (kindwatch.go).
+	watch *kindWatch
 }
 
 // libraryKinds are the kinds that are rows of the library store (ADR-0024),
@@ -141,11 +145,14 @@ func (ws *watches) add(name string, obj client.Object, h handler.TypedEventHandl
 	m.subs = append(m.subs, watchSub{name: name, predicates: predicates, handler: h})
 }
 
-// register adds one watch a kind to b.
-func (ws *watches) register(b *builder.TypedBuilder[Key]) *builder.TypedBuilder[Key] {
+// register adds one watch a kind to b, each a source of the loop's own
+// over c's informer (kindwatch.go): the controller waits for every one of
+// them as it waits for its own, and the loop keeps their registrations.
+func (ws *watches) register(b *builder.TypedBuilder[Key], c cache.Cache) *builder.TypedBuilder[Key] {
 	for _, t := range ws.order {
 		m := ws.by[t]
-		b = b.Watches(m.obj, m)
+		m.watch = &kindWatch{cache: c, mux: m}
+		b = b.WatchesRawSource(m.watch)
 	}
 	return b
 }
@@ -184,6 +191,11 @@ func (m *watchMux) dealt(o client.Object, initial, deleted bool, seq int64, name
 		case deleted:
 			progress.Forget(m.kind, o.GetNamespace(), o.GetName())
 		case initial:
+			// The version a start compares the resource at: the one this
+			// handler was handed first (resources.go).
+			if !m.row {
+				m.w.foundFirst(m.kind, o.GetNamespace(), o.GetName(), o.GetResourceVersion())
+			}
 		default:
 			// Only an event that woke something names its keys, and never
 			// the initial list: an event a predicate filtered must not erase
@@ -193,9 +205,10 @@ func (m *watchMux) dealt(o client.Object, initial, deleted bool, seq int64, name
 			if len(named) > 0 {
 				progress.Named(m.kind, o.GetNamespace(), o.GetName(), cappedRefs(named))
 			}
-			if !m.row {
+			// A resource's handled version, unless the start's reckoning
+			// has yet to read the stored ones: then it is held for it.
+			if !m.row && !m.w.handledLive(m.kind, o.GetNamespace(), o.GetName(), o.GetResourceVersion()) {
 				progress.Handled(m.kind, o.GetNamespace(), o.GetName(), o.GetResourceVersion())
-				m.w.handledLive(m.kind, o.GetNamespace(), o.GetName())
 			}
 		}
 	}

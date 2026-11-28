@@ -776,6 +776,21 @@ func (p *Progress) PassedOf(ctx context.Context, kind string) (map[Key]struct{},
 	return out, rows.Err()
 }
 
+// DueOf is when k is next due as the store holds it, zero for a key with no
+// due time or no row.
+func (p *Progress) DueOf(ctx context.Context, k Key) (time.Time, error) {
+	var due sql.NullTime
+	err := p.DB.QueryRowContext(ctx, `SELECT next_due FROM library.progress WHERE kind = $1 AND namespace = $2 AND name = $3`,
+		k.Kind, k.Namespace, k.Name).Scan(&due)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return time.Time{}, nil
+	case err != nil:
+		return time.Time{}, fmt.Errorf("library: read a key's due time: %w", err)
+	}
+	return due.Time, nil
+}
+
 // HasDue reports whether k has a due time on record, whenever it falls.
 func (p *Progress) HasDue(ctx context.Context, k Key) (bool, error) {
 	var one int

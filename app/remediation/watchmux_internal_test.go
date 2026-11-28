@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	toolscache "k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/priorityqueue"
@@ -111,4 +112,43 @@ func TestOneWatchAKindRunsEachSourceAsItsOwnWatchDid(t *testing.T) {
 	mux.Delete(ctx, event.TypedDeleteEvent[client.Object]{Object: file}, q)
 	assert.Equal(t, []string{"first"}, order)
 	drain()
+
+	// The same three events as the informer hands them to the loop's own
+	// watch of the kind (kindwatch.go), which stands where the controller's
+	// own source stood: the same sources run, behind the same predicates,
+	// with the same tags and at the same priorities.
+	w.take(fileKey)
+	in := &muxEvents{ctx: ctx, mux: mux, q: q}
+	order = nil
+	in.OnAdd(file, true)
+	assert.Equal(t, []string{"first"}, order)
+	assert.Equal(t, map[Key]int{fileKey: handler.LowPriority}, drain(), "the initial list is not told from an object that appeared")
+	assert.Equal(t, []string{"first" + StartSuffix}, w.take(fileKey))
+	order = nil
+	in.OnAdd(file, false)
+	assert.Equal(t, map[Key]int{fileKey: 0}, drain())
+	assert.Equal(t, []string{"first"}, w.take(fileKey))
+	order = nil
+	in.OnUpdate(file, newer)
+	assert.Equal(t, []string{"first", "updates"}, order)
+	assert.Equal(t, map[Key]int{fileKey: 0, episodeKey: 0}, drain())
+	assert.Equal(t, []string{"first"}, w.take(fileKey))
+	assert.Equal(t, []string{"updates"}, w.take(episodeKey))
+	order = nil
+	in.OnDelete(file)
+	assert.Equal(t, []string{"first"}, order)
+	drain()
+	// A delete the watch missed arrives as a tombstone of the object as it
+	// was last seen: it is a delete of that object all the same.
+	order = nil
+	in.OnDelete(toolscache.DeletedFinalStateUnknown{Key: "media/heat", Obj: file})
+	assert.Equal(t, []string{"first"}, order, "a tombstone's delete reached no source")
+	assert.Equal(t, map[Key]int{fileKey: 0}, drain())
+	// What carries no object reaches no source.
+	order = nil
+	in.OnAdd("not an object", false)
+	in.OnUpdate(file, 7)
+	in.OnDelete(toolscache.DeletedFinalStateUnknown{Key: "media/heat", Obj: "gone"})
+	assert.Empty(t, order)
+	assert.Empty(t, drain())
 }

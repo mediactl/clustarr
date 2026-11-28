@@ -120,6 +120,15 @@ type wakeTable struct {
 	// version is that event's. Both are nil outside a start.
 	resources []resourceAt
 	live      map[resourceName]struct{}
+	// first is each custom resource's version as the loop's own handler
+	// was handed it in its initial list: the version a start compares, and
+	// not one listed later, which this manager's own controllers may have
+	// written since. held is the handled versions of the live events dealt
+	// with before the reckoning has read the stored ones: written then,
+	// they would be what the reckoning compares against. Both are non-nil
+	// from the loop's setup until the reckoning has read the store.
+	first map[resourceName]string
+	held  map[resourceName]string
 	// gone is the objects the reckoning found recorded and no longer
 	// there, forgotten once the start has settled.
 	gone []resourceName
