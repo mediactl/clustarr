@@ -69,6 +69,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /library/collections", s.handleCollections)
 	mux.HandleFunc("GET /library/collections/list", s.handleCollectionsList)
 	mux.HandleFunc("GET /library/collections/new", s.handleCollectionNew)
+	mux.HandleFunc("GET /library/collections/bulk/edit", s.handleCollectionsBulkEdit)
+	mux.HandleFunc("POST /library/collections/bulk", s.handleCollectionsBulk)
 	mux.HandleFunc("GET /library/collections/{namespace}/{name}/edit", s.handleCollectionEdit)
 	mux.HandleFunc("POST /library/collections/editor", s.handleCollectionEditor)
 	mux.HandleFunc("GET /library/collections/members", s.handleCollectionMembers)
@@ -130,6 +132,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /settings", s.handleSettings)
 	mux.HandleFunc("GET /settings/{kind}", s.handleSettingsKind)
 	mux.HandleFunc("GET /settings/indexer-definition", s.handleSettingsDefinition)
+	// Select, then one Edit's bulk sheets (style guide §4.5.3).
+	mux.HandleFunc("GET /settings/bulk/{kind}/edit", s.handleSettingsBulkEdit)
+	mux.HandleFunc("POST /settings/bulk/{kind}", s.handleSettingsBulk)
 	mux.HandleFunc("GET /settings/new/{kind}", s.handleSettingsNew)
 	mux.HandleFunc("POST /settings/new/{kind}", s.handleSettingsCreate)
 	mux.HandleFunc("GET /settings/edit/{kind}/{namespace}/{name}", s.handleSettingsEdit)

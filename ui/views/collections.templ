@@ -29,7 +29,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
-	"github.com/mediactl/clustarr/ui/components/dropdownmenu"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
@@ -37,7 +36,6 @@ import (
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/textarea"
-	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -370,12 +368,13 @@ templ Collections(p CollectionsPage) {
 		<div data-page-header class="mb-5 flex flex-wrap items-end justify-between gap-3">
 			<h1>Collections</h1>
 			<div data-page-head-actions>
-				@button.Button(button.Props{Href: "/library/collections/new", Size: button.SizeIcon, Attributes: templ.Attributes{"data-action": "new-collection", "aria-label": "New collection", "title": "New collection"}}) {
-					@icon.Icon("plus")()
-				}
+				@listSelectActions("Collection actions", listAddButton("/library/collections/new", "New collection", templ.Attributes{"data-action": "new-collection"}))
 			</div>
 		</div>
-		@CollectionsList(p)
+		<div { ListSelect{Plural: "Collections", BulkURL: "/library/collections/bulk/edit"}.scopeAttrs()... }>
+			@CollectionsList(p)
+			@listSelectBar()
+		</div>
 	}
 }
 
@@ -399,7 +398,6 @@ templ CollectionsList(p CollectionsPage) {
 						<span data-hub-cell>Friends</span>
 						<span data-count-cell></span>
 						<span data-sync-cell></span>
-						<span data-more-cell></span>
 						<span data-chevron-cell></span>
 					</div>
 				</div>
@@ -413,8 +411,13 @@ templ CollectionsList(p CollectionsPage) {
 	</div>
 }
 
+// collectionRow is one collection: its poster, title and reading, its
+// visibility switches on a desktop, its count, a sync warning and the
+// chevron; the row opens its editor. Its actions are Select, then one
+// Edit's (style guide §4.5.3: no "…" on a row); Delete is the editor's.
 templ collectionRow(r CollectionRow) {
 	@item.Item(item.Props{Class: "flex-nowrap", Attributes: templ.Attributes{"data-collection": r.Namespace + "/" + r.Name}}) {
+		@listMark(r.Namespace+"/"+r.Name, collectionEditPath(r.Namespace, r.Name), r.Title)
 		if r.Poster != "" {
 			@item.Media(item.MediaProps{Variant: item.MediaVariantImage}) {
 				<img src={ templ.URL(r.Poster) } alt="" loading="lazy" class="aspect-[2/3] w-8 rounded-xs object-cover"/>
@@ -458,34 +461,6 @@ templ collectionRow(r CollectionRow) {
 				} else if r.Reason != "" {
 					<span data-synced={ r.Reason } class="sr-only">{ r.Reason }</span>
 				}
-			</span>
-			// "…" on a desktop's hover alone; a touch screen's row opens the
-			// editor, whose foot holds Delete.
-			<span data-more-cell>
-			@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "collection-" + r.Name}) {
-				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "More for " + r.Title})}) {
-					@icon.Icon("ellipsis")()
-				}
-				@dropdownmenu.Content(dropdownmenu.ContentProps{Align: dropdownmenu.AlignEnd, Class: "w-48"}) {
-					@dropdownmenu.Item(dropdownmenu.ItemProps{Href: collectionEditPath(r.Namespace, r.Name), Attributes: templ.Attributes{"aria-label": "Edit " + r.Title}}) {
-						@icon.Icon("pencil")()
-						Edit…
-					}
-					@dropdownmenu.Separator()
-					@dropdownmenu.Item(dropdownmenu.ItemProps{Variant: dropdownmenu.ItemVariantDestructive, Attributes: templ.Attributes{
-						"hx-post":             "/library/collections/" + r.Namespace + "/" + r.Name + "/delete",
-						"hx-target":           "#action-status",
-						"hx-swap":             "innerHTML",
-						"hx-confirm":          "Its Plex collection is deleted too.",
-						"data-confirm-title":  "Delete " + strconv.Quote(r.Title) + "?",
-						"data-confirm-action": "Delete",
-						"aria-label":          "Delete " + r.Title,
-					}}) {
-						@icon.Icon("trash-2")()
-						Delete…
-					}
-				}
-			}
 			</span>
 			@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
 		}

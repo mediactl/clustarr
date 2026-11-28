@@ -25,7 +25,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/mediactl/clustarr/ui/components/alert"
-	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/card"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
@@ -54,20 +53,21 @@ templ ImportLists(entries []projection.ImportListEntry) {
 		<div data-page-header class="mb-5 flex items-end justify-between gap-4">
 			<h1>Import Lists</h1>
 			<div data-page-head-actions>
-				@button.Button(button.Props{Href: "/settings/new/importlists?return=" + importListsReturnPath, Size: button.SizeIcon, ID: "add-importlists", Attributes: ModalOpen(templ.Attributes{"aria-label": "Add an import list", "title": "Add"})}) {
-					@icon.Icon("plus")()
-				}
+				@listSelectActions("Import list actions", listAddButton("/settings/new/importlists?return="+importListsReturnPath, "Add an import list", ModalOpen(templ.Attributes{"id": "add-importlists"})))
 			</div>
 		</div>
-		<div
-			id="import-lists-rows"
-			hx-ext="sse, morph"
-			sse-connect="/events/import-lists"
-			sse-swap="import-lists"
-			hx-swap="morph:innerHTML"
-			class="space-y-4"
-		>
-			@ImportListRows(entries)
+		<div { ListSelect{Plural: "Import Lists", BulkURL: "/settings/bulk/importlists/edit?return=" + importListsReturnPath}.scopeAttrs()... }>
+			<div
+				id="import-lists-rows"
+				hx-ext="sse, morph"
+				sse-connect="/events/import-lists"
+				sse-swap="import-lists"
+				hx-swap="morph:innerHTML"
+				class="space-y-4"
+			>
+				@ImportListRows(entries)
+			</div>
+			@listSelectBar()
 		</div>
 	}
 }
@@ -160,13 +160,16 @@ templ importListRow(e projection.ImportListEntry) {
 		// The whole card opens the list's sheet (2026-11-28, as a Settings
 		// category's rows): Edit and Delete are the sheet's, the face keeps
 		// only the Enabled switch, above the link.
+		{{ edit := fmt.Sprintf("/settings/edit/importlists/%s/%s?return=%s", importListNS(e), e.Ref.Name, importListsReturnPath) }}
 		<a
 			data-card-link
 			id={ "open-importlists-" + importListNS(e) + "-" + e.Ref.Name }
-			href={ templ.SafeURL(fmt.Sprintf("/settings/edit/importlists/%s/%s?return=%s", importListNS(e), e.Ref.Name, importListsReturnPath)) }
+			href={ templ.SafeURL(edit) }
 			data-modal-open
 			aria-label={ "Edit " + e.Ref.Name }
 		></a>
+		// Select, then one Edit (style guide §4.5.3): the card's mark.
+		@listMark(importListNS(e)+"/"+e.Ref.Name, edit, e.Ref.Name)
 	}
 }
 

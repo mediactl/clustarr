@@ -297,3 +297,43 @@ func TestTheCollectionEditorSaysTheHubSwitchesTakePrecedence(t *testing.T) {
 	body := get(t, srv, "/library/collections/clustarr-system/up/edit").Body.String()
 	assert.Contains(t, body, `data-editor-visibility-note`)
 }
+
+// Select, then one Edit on Collections (style guide §4.5.3): no "…" on a
+// row; Edit 2 Collections sets a visibility flag on each through its
+// library's layout, as the row's switch does, and leaves the others as
+// they are; Delete 2 Collections deletes them.
+func TestCollectionsEditsItsSelectedRowsTogether(t *testing.T) {
+	netflix := refNetflix()
+	srv, c := hubsServer(t, moviesLayout(nil), plexCollection("up", refUP()), plexCollection("netflix", netflix))
+
+	body := get(t, srv, "/library/collections").Body.String()
+	assert.NotContains(t, body, `aria-label="More for `, "no … on a row")
+	requireTag(t, body, `data-select-scope`, `data-select-bulk="/library/collections/bulk/edit"`)
+	requireTag(t, body, `data-ref="clustarr-system/up"`, `data-select-mark`)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/library/collections/bulk/edit?item=clustarr-system/up&item=clustarr-system/netflix", nil)
+	req.Header.Set("HX-Request", "true")
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "Edit 2 Collections")
+	requireTag(t, rec.Body.String(), `data-bulk-toggle="home"`)
+
+	rec = postHTMX(t, srv, "/library/collections/bulk", url.Values{
+		"op": {"edit"}, "item": {"clustarr-system/up", "clustarr-system/netflix"},
+		"home": {"true"}, "libraryRecommended": {""}, "friendsHome": {""},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Header().Get("HX-Trigger"), "collections-changed")
+	assert.Equal(t, []catalogv1.PlexHubEntry{{Collection: "netflix", Home: true}}, getHubLayout(t, c, "clustarr-tv").Spec.Hubs)
+	assert.Contains(t, getHubLayout(t, c, "clustarr-movies").Spec.Hubs, catalogv1.PlexHubEntry{Collection: "up", LibraryRecommended: true, Home: true},
+		"UP keeps Plex's Library Recommended and gains Home")
+
+	rec = postHTMX(t, srv, "/library/collections/bulk", url.Values{"op": {"delete"}, "item": {"clustarr-system/up", "clustarr-system/netflix"}})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var left catalogv1.PlexCollectionList
+	require.NoError(t, c.List(t.Context(), &left))
+	for _, pc := range left.Items {
+		assert.NotNil(t, pc.DeletionTimestamp, "%s is being deleted", pc.Name)
+	}
+}
