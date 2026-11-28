@@ -466,7 +466,10 @@ Mail's bottom bar is three separate glass pieces at one height:
 [data-selecting] [data-bottom-bar] :is([data-bottom-filter], [data-bottom-search]) { display: none; }
 :is([data-bottom-edit], [data-selection-count]) { display: none; }
 [data-selecting] :is([data-bottom-edit], [data-selection-count]) { display: flex; }
-body:has([data-bottom-bar]) [data-tabbar-search] { display: none; }
+/* As shipped (round 10): a selection-only foot bar hides the tab bar's search only while selecting. */
+body:has([data-bottom-bar]:not([data-selection-only]), [data-selecting] [data-bottom-bar]) [data-tabbar] [data-find-open-button] { display: none; }
+/* An open sheet hides the foot bar, so it cannot glow through. */
+body:has([data-slot="dialog-content"][data-open]) [data-bottom-bar] { visibility: hidden; }
 ```
 
 #### 4.5.6 Where these patterns go
@@ -474,7 +477,9 @@ body:has([data-bottom-bar]) [data-tabbar-search] { display: none; }
 | Page | Grouped icon controls | Bottom search and filter bar | Select, then one Edit |
 | --- | --- | --- | --- |
 | Live TV › Channels | **now** | **now** | **now** |
-| Collections, Hubs, Import Lists, Sources, Settings categories | **now** (Select becomes `list-checks`) | next round, where the list is longer than one screen (Collections, Hubs) | **now**: their rows are configuration, so one Edit fits |
+| Collections, Import Lists, Settings categories | **now** (Select becomes `list-checks`) | Collections next round (its list is longer than one screen) | **built** (round 9, `ui/static/listselect.js`, `ui/views/listselect.templ`): rows open their sheet; Select, then "Edit N Collections" / "Edit N Import Lists" / "Edit N Indexers" opens a bulk sheet. Its fields are Enabled (Leave As Is / On / Off) where the kind has it and Collections' visibility (Library Recommended, Home, Friends' Home), with Delete N last. A kind without either offers Delete N alone. |
+| Hubs | **now** | no | no: Hubs' **Edit** is reorder mode (§6.5), and selection would compete with it |
+| Sources | **now** | no (a handful of rows) | no: few rows; each opens its sheet |
 | Activity lists (Downloads, Transcodes, Subtitles, Markers) | **now** | next round: filter circle = state and client; search = title | no: their verbs are Pause, Retry and Remove, not edits. They keep the selection bar of design spec §5.8. |
 | Library grids (all kinds) | **now** (`plus`, `list-checks`; Filter and Sort move into the filter circle once the bar lands) | next round, on compact and narrow widths: filter circle = today's Filter and Sort; search = "Search Movies" | no: media verbs (Monitor, Search, Delete) keep the Photos-style selection bar |
 | Season, album, author lists | **now** | no (short lists) | no (selection bar) |
