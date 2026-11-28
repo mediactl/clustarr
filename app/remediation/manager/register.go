@@ -76,10 +76,17 @@ import (
 // Options is what the loop's registration takes.
 type Options struct {
 	k8s.Options
+	// Progress, when set, is told what the loop does that a start needs to
+	// know (the store's writer through StoreProgress): each pass's due
+	// time, the keys owed, the cursors. Nil records nothing.
+	Progress remediation.ProgressWriter
 	// Triggers, when set, is told the loop's registered trigger names once
 	// its sources are set up (remediation.Reconciler.TriggerNames): the
 	// guard test's seam.
 	Triggers func([]string)
+	// RawSources, when set, is told which of them are raw sources
+	// (remediation.Reconciler.RawSourceNames): the same test's.
+	RawSources func([]string)
 	// Applies remembers what the catalog apply last left on each item
 	// (itemstatus.Apply sends none that would change nothing); nil is a
 	// memory that lives as long as the process.
@@ -228,11 +235,15 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		// manager-only specwrite, under import-worker.
 		SpecWriter: specWriter,
 	}
+	r.Progress = o.Progress
 	if err := r.SetupWithManager(mgr); err != nil {
 		return err
 	}
 	if o.Triggers != nil {
 		o.Triggers(r.TriggerNames())
+	}
+	if o.RawSources != nil {
+		o.RawSources(r.RawSourceNames())
 	}
 	return nil
 }
