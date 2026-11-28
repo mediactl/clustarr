@@ -1,0 +1,58 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package itemstatus
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+)
+
+// movedFields names what an apply changed, by top-level status field and by
+// condition type, and never a value: a film whose phase moved, whose
+// Available condition's transition time moved, and that gained a path.
+func TestMovedFieldsNamesTheFieldsAnApplyChanged(t *testing.T) {
+	at := metav1.NewTime(time.Date(2026, 11, 28, 20, 0, 0, 0, time.UTC))
+	later := metav1.NewTime(at.Add(time.Minute))
+	before := &catalogv1alpha1.Movie{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "heat"}}
+	before.Status.Phase = catalogv1alpha1.MoviePhaseUnavailable
+	before.Status.Conditions = []metav1.Condition{
+		{Type: "Available", Status: metav1.ConditionFalse, Reason: "Pending", LastTransitionTime: at},
+		{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Reconciled", LastTransitionTime: at},
+	}
+	after := before.DeepCopy()
+	assert.Empty(t, movedFields(before, after), "an apply that changed nothing named a field")
+
+	after.Status.Phase = catalogv1alpha1.MoviePhaseTranscoded
+	after.Status.Path = "/data/media/movies/Heat (1995)"
+	after.Status.Conditions[0].LastTransitionTime = later
+	got := movedFields(before, after)
+	assert.Equal(t, []string{"conditions[Available]", "path", "phase"}, got)
+	for _, f := range got {
+		assert.NotContains(t, f, "Heat", "a value was named")
+	}
+
+	gone := before.DeepCopy()
+	gone.Status.Conditions = gone.Status.Conditions[:1]
+	gone.Status.Phase = ""
+	assert.Equal(t, []string{"conditions[Ready]", "phase"}, movedFields(before, gone), "a field or a condition an apply released is not named")
+}
