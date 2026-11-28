@@ -650,8 +650,18 @@ Deployments); on 2026-11-28 a roll of main's head was stopped for lacking
 both. Keeping each .nzb from selection (the spec's §14) is decided and not
 built.
 
-**Compact posters (2026-11-28), the clustarr half built, not deployed, not
-proven on kind.** Design: `docs/superpowers/specs/2026-11-27-compact-posters-design.md`;
+**Compact posters, the clustarr half: live on talos since 2026-11-28
+14:50Z** (owner: "roll", "Just do it now"): image sha-4c32b44, branch
+`deploy/compact-posters` = `deploy/adr25-set4` (be1771d3) + the 13
+compact-poster commits, tag `deployed/2026-11-28-compact-posters`, Helm rev
+322, chart 0.6.19, image tags only. No restart, no error in the manager or
+the agents; 1,752 compact twins listed by 15:18Z; of the listed posters
+Plex had downloaded, every one is the file Plex already held (no regular
+poster changed). `make test` on that tree is red in 13 packages, each red
+the same way on be1771d3 alone (the deploy lineage's own state: fixtures and
+expectations main has since fixed); kind e2e was not run. What Plex for iOS
+asks for, and the owner's "By size alone", are the design's §5.4.1.
+**Not proven on kind.** Design: `docs/superpowers/specs/2026-11-27-compact-posters-design.md`;
 plan: `docs/superpowers/plans/2026-11-28-compact-posters-clustarr.md`. Two
 more artwork variants (`compact`, `overlay-compact`), `OverlayProfile`'s
 `spec.compactGeometry`, `/art?size=compact`, `/plex/compact-posters`,
