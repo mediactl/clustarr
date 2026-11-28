@@ -438,45 +438,54 @@ func TestAListHoldsAKindsCursorUntilItIsDelivered(t *testing.T) {
 
 	// The first list, and the start: nothing moves until it has settled.
 	lists.ListBegan("MediaFile", library.ListFirst)
-	lists.ListKey("MediaFile", "media", "heat")
-	lists.ListKey("MediaFile", "media", "quiet")
+	lists.ListKey("MediaFile", "media", "heat", 3)
+	lists.ListKey("MediaFile", "media", "quiet", 9)
 	lists.ListEnded("MediaFile", 10)
 	mux.Create(ctx, event.TypedCreateEvent[client.Object]{Object: file("heat", "3"), IsInInitialList: true}, q)
 	mux.Create(ctx, event.TypedCreateEvent[client.Object]{Object: file("quiet", "9"), IsInInitialList: true}, q)
 	pass(w, p, item("heat"), reconcileResult{}, nil, false)
 	assert.Equal(t, []string{"add heat", "passed heat uid=uid-heat due=none"}, p.take())
 	w.settledFloors()
-	assert.Equal(t, []string{"floor " + src + " 9"}, p.take(), "the settled start did not lift the cursor to what its first list carried")
+	assert.Equal(t, []string{"floor " + src + " 10"}, p.take(), "the settled start did not lift the cursor to its first list's version")
 	update("quiet", "11")
 	assert.Equal(t, []string{"floor " + src + " 11"}, p.take())
 
-	// A relist of three keys at version 30. Its objects arrive in key
-	// order: heat at 29 first, far above the cursor, waking its movie.
+	// A relist of three keys at version 30. A watch event for heat, queued
+	// before the relist at an older version (20), is handed on first: it
+	// is not the list's delivery of heat, whatever it wakes.
 	lists.ListBegan("MediaFile", library.ListExpired)
-	for _, name := range []string{"heat", "quiet", "ronin"} {
-		lists.ListKey("MediaFile", "media", name)
-	}
+	lists.ListKey("MediaFile", "media", "heat", 29)
+	lists.ListKey("MediaFile", "media", "quiet", 25)
+	lists.ListKey("MediaFile", "media", "ronin", 15)
 	lists.ListEnded("MediaFile", 30)
+	update("heat", "20")
+	assert.Equal(t, []string{"add heat", "named MediaFile/heat [heat]"}, p.take())
+	// The list's objects arrive in key order: heat at 29, far above the
+	// cursor, waking its movie.
 	update("heat", "29")
 	assert.Equal(t, []string{"add heat", "named MediaFile/heat [heat]"}, p.take(), "the cursor followed a list's object past what the list has not delivered")
 	pass(w, p, item("heat"), reconcileResult{}, nil, false)
 	assert.Equal(t, []string{"passed heat uid=uid-heat due=none"}, p.take(), "a passed key let the cursor past the undelivered")
-	// A watch event merged onto a listed key (quiet, now at 31, above the
-	// list's version) is that key's delivery; ronin has still not arrived.
-	update("quiet", "31")
-	assert.Empty(t, p.take(), "a watch event past the list's version ended the hold with a key of the list undelivered")
-	// The last key arrives, at 15: the list is delivered whole, and the
-	// cursor is the list's version, less what a key holds.
 	update("ronin", "15")
-	assert.Equal(t, []string{"add ronin", "named MediaFile/ronin [ronin]", "floor " + src + " 14"}, p.take())
 	pass(w, p, item("ronin"), reconcileResult{}, nil, false)
-	assert.Equal(t, []string{"passed ronin uid=uid-ronin due=none", "floor " + src + " 30"}, p.take())
+	assert.Equal(t, []string{"add ronin", "named MediaFile/ronin [ronin]", "passed ronin uid=uid-ronin due=none"}, p.take(), "the hold ended with a key of the list undelivered")
+	// The last key's older event (13, queued before the relist; the list
+	// has it at 25) wakes nothing and holds nothing: let go on it, the
+	// cursor would be told the list's version with the list's own delivery
+	// of this key still to come.
+	update("quiet", "13")
+	assert.Empty(t, p.take(), "an event older than the list's version of its key ended the hold")
+	// A watch event merged onto the listed key (quiet at 31, past the
+	// list's version) carries at least the list's data: the list is
+	// delivered whole, and the cursor follows the watch again.
+	update("quiet", "31")
+	assert.Equal(t, []string{"floor " + src + " 30", "floor " + src + " 31"}, p.take())
 	update("quiet", "32")
 	assert.Equal(t, []string{"floor " + src + " 32"}, p.take(), "the cursor did not follow the watch again")
 
 	// A key of a list deleted before it was delivered arrives as a delete.
 	lists.ListBegan("MediaFile", library.ListAgain)
-	lists.ListKey("MediaFile", "media", "quiet")
+	lists.ListKey("MediaFile", "media", "quiet", 32)
 	lists.ListEnded("MediaFile", 40)
 	mux.Delete(ctx, event.TypedDeleteEvent[client.Object]{Object: file("quiet", "39")}, q)
 	got := p.take()
@@ -484,7 +493,7 @@ func TestAListHoldsAKindsCursorUntilItIsDelivered(t *testing.T) {
 
 	// The versions went backwards: the kind starts over, and stays at 0.
 	lists.ListBegan("MediaFile", library.ListBackwards)
-	lists.ListKey("MediaFile", "media", "heat")
+	lists.ListKey("MediaFile", "media", "heat", 4)
 	lists.ListEnded("MediaFile", 5)
 	got = p.take()
 	require.Len(t, got, 1)
