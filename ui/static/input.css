@@ -2058,6 +2058,17 @@ section[data-section] + section[data-section] {
   line-height: var(--lh-subheadline);
   color: var(--label-1);
 }
+/* A copy button turns green for a moment once it has copied. */
+[data-copy][data-copied] {
+  color: var(--green);
+}
+/* Artists are portraits: circles, their names centred under them. */
+[data-library-grid] [data-kind="artist"] [data-card-art] {
+  border-radius: 9999px;
+}
+[data-library-grid] [data-kind="artist"] [data-card-title] {
+  text-align: center;
+}
 /* An overview clamped to three lines with "More" (shell.js). */
 [data-clamp]:not([data-clamped]) [data-clamp-more],
 [data-clamp][data-expanded] [data-clamp-more] {

@@ -75,7 +75,7 @@ func LibraryRootRows(counts map[projection.Tab]int, unmatched int) LibraryRootVi
 // tablet's way into every library page; the desktop's sidebar lists them.
 templ LibraryRoot(v LibraryRootView) {
 	@Shell(Chrome{Title: "Library", Nav: "/library", Crumbs: []Crumb{{Label: "Library"}}}) {
-		<div class="mx-auto max-w-2xl">
+		<div class="max-w-2xl">
 			<h1 class="mb-4">Library</h1>
 			@rootGroup("", v.Libraries)
 			@rootGroup("Plex", v.Plex)

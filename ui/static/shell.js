@@ -234,4 +234,16 @@
     var t = e.target.closest && e.target.closest('[data-slot="tabs-trigger"]');
     if (t) setTimeout(fitAllSegments, 0);
   });
+
+  // A copy button copies its value and shows a check for a moment.
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-copy]");
+    if (!b || !navigator.clipboard) return;
+    navigator.clipboard.writeText(b.getAttribute("data-copy")).then(function () {
+      b.setAttribute("data-copied", "");
+      setTimeout(function () {
+        b.removeAttribute("data-copied");
+      }, 1500);
+    });
+  });
 })();
