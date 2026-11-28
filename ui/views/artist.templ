@@ -187,7 +187,7 @@ func artistStatusLabel(v ArtistView) string {
 // Lidarr's order, open as the page lands, its heading the group's label and
 // its files-of-albums badge, its panel the group's table.
 templ albumGroupsSection(v ArtistView) {
-	<section data-section="albums" data-albums={ fmt.Sprint(v.AlbumCount()) } class="mb-8 space-y-4">
+	<section data-section="albums" data-albums={ fmt.Sprint(v.AlbumCount()) } class="mb-8 space-y-8">
 		@sectionTitle("Albums")
 		if len(v.Groups) == 0 {
 			@emptyNote("No albums yet: they arrive with the artist's metadata.", "panel rounded-xl border border-border bg-card", nil)
@@ -202,14 +202,54 @@ templ albumGroupsSection(v ArtistView) {
 // collapsible open by default whose trigger is the heading row (the label,
 // the files-of-albums badge) and whose panel is the table.
 templ albumGroupComponent(g AlbumGroup) {
-	<div class="overflow-hidden panel rounded-xl border border-border bg-card" id={ "albums-" + g.Key } data-album-group={ g.Key } data-album-group-count={ fmt.Sprint(len(g.Rows)) }>
-		@collapsible.Collapsible(collapsible.Props{DefaultOpen: true}) {
-			@albumGroupTrigger(g)
-			@collapsible.Content(collapsible.ContentProps{Class: "border-t border-border"}) {
+	<div id={ "albums-" + g.Key } data-album-group={ g.Key } data-album-group-count={ fmt.Sprint(len(g.Rows)) } class="space-y-3">
+		<h3 class="flex items-baseline gap-2 text-title-3 text-label-1">
+			{ g.Label }
+			<span class="text-subheadline font-normal text-label-2 tabular-nums" data-album-group-files={ g.Count() }>{ g.Count() }</span>
+		</h3>
+		// The Music app's discography (2026-11-28): a grid of square covers,
+		// a missing album dimmed with its glyph, its title and year under it.
+		<div data-album-grid class="grid grid-cols-2 gap-x-4 gap-y-5 @2xl/page:grid-cols-4 @5xl/page:grid-cols-6">
+			for _, a := range g.Rows {
+				@albumTile(a)
+			}
+		</div>
+		// The list behind the grid: Select mode, the searches and the
+		// monitor toggles, closed until asked for.
+		@collapsible.Collapsible() {
+			<button type="button" data-disclosure class="flex items-center gap-1 text-subheadline font-medium text-tint" { collapsible.Trigger(ctx)... }>
+				Manage { g.Label }
+				@icon.Icon("chevron-right")(icon.Props{Class: "size-4 transition-transform"})
+			</button>
+			@collapsible.Content(collapsible.ContentProps{Class: "mt-2 overflow-hidden panel"}) {
 				@AlbumRows(g.Rows)
 			}
 		}
 	</div>
+}
+
+// albumTile is one album of an artist's discography grid.
+templ albumTile(a AlbumRow) {
+	<a href={ templ.URL(a.URL()) } preload="mouseover" data-album-tile={ a.Name } class={ "group/tile min-w-0", templ.KV("opacity-60", !a.HasFile) }>
+		<div class="relative aspect-square overflow-hidden rounded-[8px] bg-fill-4 shadow-[var(--shadow-1)]">
+			if a.Cover != "" {
+				<img src={ templ.URL(a.Cover) } alt="" loading="lazy" class="size-full object-cover transition-transform group-hover/tile:scale-[1.03]"/>
+			} else {
+				<div class="flex size-full items-center justify-center text-label-3">
+					@icon.Icon("music")(icon.Props{Class: "size-10"})
+				</div>
+			}
+			if !a.HasFile {
+				<span data-glass="clear" class="absolute right-1.5 bottom-1.5 flex size-[22px] items-center justify-center rounded-full text-white" title="Missing">
+					@icon.Icon("circle-arrow-down")(icon.Props{Class: "size-3.5"})
+				</span>
+			}
+		</div>
+		<div class="mt-1.5 truncate text-[13px] leading-4 font-medium text-label-1">{ a.DisplayTitle() }</div>
+		if len(a.ReleaseDate) >= 4 {
+			<div class="truncate text-[13px] leading-4 text-label-2">{ a.ReleaseDate[:4] }</div>
+		}
+	</a>
 }
 
 // albumGroupTrigger is the group's heading row and the collapsible's

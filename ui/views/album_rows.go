@@ -37,6 +37,9 @@ import (
 type AlbumRow struct {
 	Namespace string
 	Name      string
+	// Cover is the album's own cover through /art, or "" (the artist page's
+	// grid draws its tile from it, 2026-11-28).
+	Cover string
 	// Artist is the artist's name, for the artist's page a form returns to.
 	Artist string
 	Title  string
