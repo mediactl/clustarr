@@ -118,7 +118,7 @@ func (t *Tuner) storeLogo(ctx context.Context, p *provider, source string) ([]by
 			return nil, err
 		}
 		if _, err := t.o.Store.Put(t.base, name, bytes.NewReader(b), logoMeta(name, source)); err != nil {
-			logging.FromContext(t.base).Warn("livetv: cache a channel logo", "err", err)
+			t.logger().Warn("livetv: cache a channel logo", "err", err)
 		}
 		return b, nil
 	})
@@ -182,7 +182,7 @@ func (t *Tuner) prefetchLogos(p *provider, sources map[string]bool) {
 				p.mu.Lock()
 				p.logoMisses[s] = t.o.Now()
 				p.mu.Unlock()
-				logging.FromContext(t.base).Info("livetv: a channel logo could not be stored", "provider", label(p.key), "err", err.Error())
+				t.logger().Info("livetv: a channel logo could not be stored", "provider", label(p.key), "err", err.Error())
 			}
 		}()
 	}

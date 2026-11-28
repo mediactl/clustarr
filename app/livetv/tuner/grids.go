@@ -639,7 +639,7 @@ func (t *Tuner) loadGrids(p *provider, keys []string, from time.Time) map[string
 		if err != nil {
 			cancel()
 			if !errors.Is(err, events.ErrObjectNotFound) {
-				logging.FromContext(t.base).Warn("livetv: read a Plex grid", "provider", label(p.key), "object", name, "err", err)
+				t.logger().Warn("livetv: read a Plex grid", "provider", label(p.key), "object", name, "err", err)
 			}
 			continue
 		}
@@ -648,7 +648,7 @@ func (t *Tuner) loadGrids(p *provider, keys []string, from time.Time) map[string
 		_ = rc.Close()
 		cancel()
 		if err != nil {
-			logging.FromContext(t.base).Warn("livetv: decode a Plex grid", "provider", label(p.key), "object", name, "err", err)
+			t.logger().Warn("livetv: decode a Plex grid", "provider", label(p.key), "object", name, "err", err)
 			continue
 		}
 		out[k] = windowed(progs, from, to)
