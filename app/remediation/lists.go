@@ -17,6 +17,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package remediation
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -60,7 +61,34 @@ type listObserver struct{ w *wakeTable }
 
 // ListObserver is what the library store tells of its informers' lists
 // (Store.ObserveLists), which holds a kind's cursor while one is delivered.
-func (r *Reconciler) ListObserver() library.ListObserver { return listObserver{w: r.wakes} }
+func (r *Reconciler) ListObserver() library.ListObserver {
+	r.wakes.mu.Lock()
+	r.wakes.listsObserved = true
+	r.wakes.mu.Unlock()
+	return listObserver{w: r.wakes}
+}
+
+// listedFirst waits until the kind's list has been read whole, when the
+// store tells the loop of its lists. A start reads the rows past a kind's
+// floor only after it: a row written while no manager ran is then in that
+// read, and one written since reaches the watch; read before the list, a
+// row written between the two would be in neither.
+func (w *wakeTable) listedFirst(ctx context.Context, src uint8) error {
+	for {
+		w.mu.Lock()
+		s := w.sources[src]
+		ok := !w.listsObserved || s.lists > 0 && s.listed
+		w.mu.Unlock()
+		if ok {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
 
 // kindOf is kind's source, when the loop watches the kind.
 func (w *wakeTable) kindOf(kind string) (*floorSource, uint8, bool) {
@@ -199,10 +227,13 @@ func (w *wakeTable) settledFloors() {
 			}
 			s.open = true
 		}
-		if s.frozen || s.restart || s.first <= s.seen {
+		// The first list's version, and what the watch delivered since
+		// while the kind was closed.
+		to := max(s.first, s.pending)
+		if s.frozen || s.restart || to <= s.seen {
 			continue
 		}
-		s.seen = s.first
+		s.seen = to
 		moved[uint8(i)] = struct{}{} //nolint:gosec // tens of sources
 	}
 	told := w.tellLocked(moved)

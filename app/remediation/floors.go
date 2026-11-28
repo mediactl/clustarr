@@ -113,8 +113,12 @@ type floorSource struct {
 	// there would lose their wakes at a crash. So a kind's seen stays where
 	// the store has it until the start's reckoning holds those rows' keys
 	// (reckon), or a start that passed every key has settled
-	// (settledFloors). A start that did neither never opens it.
+	// (settledFloors). A start that did neither never opens it. pending is
+	// the highest version the watch delivered, and every source dealt with,
+	// while it was closed: seen rises to it on opening, the keys those
+	// events woke holding their versions as ever.
 	open           bool
+	pending        int64
 	frozen, listed bool
 	awaited        map[rowName]int64
 	listVersion    int64
@@ -351,7 +355,11 @@ func (w *wakeTable) tellLocked(sources map[uint8]struct{}) []toldFloor {
 func (w *wakeTable) seen(src uint8, seq int64) {
 	w.mu.Lock()
 	s := w.sources[src]
-	if seq > s.seen && s.open && !s.frozen && !s.restart {
+	switch {
+	case s.frozen || s.restart:
+	case !s.open:
+		s.pending = max(s.pending, seq)
+	case seq > s.seen:
 		s.seen = seq
 	}
 	told := w.tellLocked(map[uint8]struct{}{src: {}})
