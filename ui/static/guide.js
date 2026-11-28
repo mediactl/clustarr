@@ -62,7 +62,13 @@
   var line = function () {
     var g = guide();
     var el = document.getElementById("guide-now");
-    if (g && el) el.style.left = pxAt(g, Date.now()) + "px";
+    if (!g || !el) return;
+    el.style.left = pxAt(g, Date.now()) + "px";
+    var tag = el.querySelector("[data-now-label]");
+    if (tag) {
+      var text = timeFmt.format(new Date());
+      if (tag.textContent !== text) tag.textContent = text;
+    }
   };
   var cells = function () {
     var g = guide();
@@ -88,14 +94,15 @@
   };
 
   // place opens the guide on now: the now line a fifth of the way into what
-  // is on screen, and never more than half an hour of the past before it
-  // (a fixed half hour put the line at or past a phone's right edge, the
-  // guide opening on what was over). force is the Now button's.
+  // is on screen (at least 8rem, so its time clears the hour's label at the
+  // edge), and never more than half an hour of the past before it (a fixed
+  // half hour put the line at or past a phone's right edge, the guide
+  // opening on what was over). force is the Now button's.
   var place = function (force) {
     var g = guide();
     var scroller = document.getElementById("guide-scroll");
     if (!g || !scroller || (!force && scroller.hasAttribute("data-placed"))) return;
-    var lead = Math.min(pxAt(g, Date.now()) - pxAt(g, Date.now() - 30 * 60000), scroller.clientWidth * 0.2);
+    var lead = Math.min(pxAt(g, Date.now()) - pxAt(g, Date.now() - 30 * 60000), Math.max(scroller.clientWidth * 0.2, 128));
     var left = Math.max(0, pxAt(g, Date.now()) - lead);
     if (force && scroller.scrollTo) scroller.scrollTo({ left: left, behavior: "smooth" });
     else scroller.scrollLeft = left;
@@ -105,10 +112,55 @@
     if (e.target.closest && e.target.closest("[data-guide-jump-now]")) place(true);
   });
 
+  // edge keeps a programme that began off screen readable (the TV app's
+  // guide): the one cell of each row on screen that straddles the guide's
+  // left edge is padded by what is scrolled past, so its title starts at the
+  // edge and truncates against what is visible. Found by a point probe per
+  // row, not a walk of every cell, so it can run on every scroll frame.
+  var ROW_PX = 90;
+  var HEADER_PX = 40;
+  var edged = [];
+  var edge = function () {
+    var scroller = document.getElementById("guide-scroll");
+    if (!scroller) return;
+    var r = scroller.getBoundingClientRect();
+    var next = [];
+    var first = r.top + HEADER_PX;
+    var from = Math.max(0, Math.floor((0 - first) / ROW_PX));
+    for (var i = from; ; i++) {
+      var y = first + i * ROW_PX + ROW_PX / 2;
+      if (y > Math.min(r.bottom, window.innerHeight)) break;
+      var hit = document.elementFromPoint(r.left + 1, y);
+      var cell = hit && hit.closest && hit.closest("[data-programme]");
+      if (!cell || !scroller.contains(cell)) continue;
+      var shift = r.left - cell.getBoundingClientRect().left;
+      if (shift <= 0) continue;
+      cell.style.paddingInlineStart = "calc(0.5rem + " + Math.round(shift) + "px)";
+      next.push(cell);
+    }
+    edged.forEach(function (c) {
+      if (next.indexOf(c) < 0) c.style.paddingInlineStart = "";
+    });
+    edged = next;
+  };
+  var edgeQueued = false;
+  var queueEdge = function () {
+    if (edgeQueued) return;
+    edgeQueued = true;
+    requestAnimationFrame(function () {
+      edgeQueued = false;
+      edge();
+    });
+  };
+  // Capture: #guide-scroll's own scroll does not bubble to the document.
+  document.addEventListener("scroll", queueEdge, { passive: true, capture: true });
+  window.addEventListener("resize", queueEdge);
+
   document.addEventListener("DOMContentLoaded", function () {
     label(document);
     place(false);
     tick();
+    queueEdge();
   });
   // The whole document: a programme's dialog is moved to <body> before
   // htmx settles it (ui/static/portals.js).
@@ -117,6 +169,7 @@
     place(false);
     var t = e.target;
     if (t && t.closest && t.closest("[data-guide]")) tick();
+    queueEdge();
   });
   setInterval(line, 15000);
   setInterval(cells, 60000);

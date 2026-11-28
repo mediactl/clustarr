@@ -36,7 +36,6 @@ import (
 const (
 	GuideMinutePx  = 7.5
 	GuideRowPx     = 90
-	GuideChannelPx = 120
 	GuideHeaderPx  = 40
 	GuideWindow    = 6 * time.Hour
 	GuideWindows   = 28
@@ -135,6 +134,10 @@ func windowStyle(w GuideWindowView) string {
 	return fmt.Sprintf("left:%s;width:%s;height:%s", px(float64(w.K)*windowPx), px(windowPx), canvasHeight(w.Rows))
 }
 
+func hourStyle(i int) string {
+	return fmt.Sprintf("left:%s;width:%s", px(float64(i)*60*GuideMinutePx), px(60*GuideMinutePx))
+}
+
 func blockStyle(b GuideBlock) string {
 	return fmt.Sprintf("left:%s;top:%s;width:%s;height:%dpx", px(b.Left), px(float64(GuideHeaderPx+b.Row*GuideRowPx)), px(b.Width), GuideRowPx-4)
 }
@@ -204,21 +207,27 @@ templ guideBody(p GuidePage) {
 		@emptyNote("The guide is not built yet: the tuner writes it after the provider's first guide fetch.", "", nil)
 	} else {
 		<div class="panel flex overflow-hidden rounded-xl border border-border bg-card" data-guide data-from={ rfc3339(p.From) }>
-			<div class="sticky left-0 z-10 shrink-0 border-r border-border bg-card" style={ "width:" + px(GuideChannelPx) }>
+			// The channel column's width is the theme's (ui/static/input.css,
+			// [data-guide-channels]): a phone's is the logo over the number.
+			<div data-guide-channels class="sticky left-0 z-10 shrink-0 border-r border-border bg-card">
 				<div style={ "height:" + px(GuideHeaderPx) } class="border-b border-border"></div>
 				for _, c := range p.Rows {
 					<div data-guide-channel={ c.Number } class="flex items-center gap-2 border-b border-border px-2" style={ "height:" + px(GuideRowPx) }>
 						@channelLogo(c.LogoPath, c.Number)
 						<div class="min-w-0">
-							<div class="text-xs tabular-nums text-muted-foreground">{ c.Number }</div>
-							<div class="truncate text-sm font-medium" title={ c.Name }>{ c.Name }</div>
+							<div data-guide-channel-number class="text-xs tabular-nums text-muted-foreground">{ c.Number }</div>
+							<div data-guide-channel-name class="truncate text-sm font-medium" title={ c.Name }>{ c.Name }</div>
 						</div>
 					</div>
 				}
 			</div>
 			<div id="guide-scroll" class="min-w-0 flex-1 overflow-x-auto">
 				<div id="guide-canvas" class="relative" style={ fmt.Sprintf("width:%s;height:%s", px(GuideWindows*windowPx), canvasHeight(len(p.Rows))) }>
-					<div id="guide-now" class="pointer-events-none absolute top-0 z-20 w-0.5 bg-primary" style={ "height:" + canvasHeight(len(p.Rows)) }></div>
+					// The now line, its time a capsule in the hours' row
+					// (ui/static/guide.js keeps both).
+					<div id="guide-now" class="pointer-events-none absolute top-0 z-20 w-0.5 bg-primary" style={ "height:" + canvasHeight(len(p.Rows)) }>
+						<span data-now-label></span>
+					</div>
 					if p.Before != nil {
 						@guideSentinel(*p.Before)
 					}
@@ -258,8 +267,10 @@ templ guideWindow(w GuideWindowView) {
 	<div data-window={ strconv.Itoa(w.K) } class="absolute top-0" style={ windowStyle(w) }>
 		<div class="absolute inset-x-0 top-0 border-b border-border" style={ "height:" + px(GuideHeaderPx) }>
 			for i, h := range w.Hours {
-				<div class="absolute top-0 flex h-full items-center border-l border-border px-2 text-xs text-muted-foreground" style={ "left:" + px(float64(i)*60*GuideMinutePx) }>
-					<time data-local="hour" datetime={ rfc3339(h) }>{ h.UTC().Format("15:04") }</time>
+				// An hour is as wide as its hour so its label can stay at the
+				// visible edge while any of the hour is on screen.
+				<div class="absolute top-0 flex h-full items-center border-l border-border px-2 text-xs text-muted-foreground" style={ hourStyle(i) }>
+					<time data-local="hour" datetime={ rfc3339(h) } class="sticky left-2">{ h.UTC().Format("15:04") }</time>
 				</div>
 			}
 		</div>
