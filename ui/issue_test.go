@@ -56,7 +56,7 @@ func TestIssuePageShowsWhatTheEpisodePageShows(t *testing.T) {
 	require.Regexp(t, `data-backdrop src="/art/comic/uid-saga/fanart\?v=f4n4rt"`, page, "the comic's background")
 	require.Regexp(t, `data-cover src="/art/search\?[^"]*"`, page, "the issue's ComicVine cover, through the signed proxy (comicvine.gamespot.com is an allow-listed host since 2026-11-10)")
 	require.Contains(t, page, `href="https://comicvine.gamespot.com/issue/4000-12345/"`, "the issue's own ComicVine page")
-	require.Contains(t, page, `<img src="/static/providers/comicvine.svg" alt="ComicVine"`)
+	require.Regexp(t, `data-provider-link="comicvine"[^>]*><span>ComicVine</span>`, page, "a drawn stand-in is no mark: the name alone")
 	comic := section(t, page, `data-comic-links`)
 	require.Contains(t, comic, ">Comic<")
 	require.Contains(t, comic, `href="https://comicvine.gamespot.com/volume/4050-56582/"`)

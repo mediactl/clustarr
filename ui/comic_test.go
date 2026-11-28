@@ -193,11 +193,11 @@ func TestComicPageIsMylarsIssuesTable(t *testing.T) {
 	require.Regexp(t, `data-issue-count[^>]*>72 issues<`, page)
 	require.Regexp(t, `data-comic-kind="comic"[^>]*data-manga="no"[^>]*>Comic<`, page)
 	require.Contains(t, page, `href="https://comicvine.gamespot.com/volume/4050-56582/"`, "the source's own page")
-	require.Contains(t, page, `<img src="/static/providers/comicvine.svg" alt="ComicVine"`)
+	require.Regexp(t, `data-provider-link="comicvine"[^>]*><span>ComicVine</span>`, page, "a drawn stand-in is no mark: the name alone")
 	require.Contains(t, page, `href="https://anilist.co/manga/98765"`)
 	require.Contains(t, page, `<img src="/static/providers/anilist.svg" alt="AniList"`)
 	require.Contains(t, page, `href="https://metron.cloud/series/saga-2012/"`, "the metadata's links entry of type metron, the slug page the client recorded")
-	require.Contains(t, page, `<img src="/static/providers/metron.svg" alt="Metron"`)
+	require.Regexp(t, `data-provider-link="metron"[^>]*><span>Metron</span>`, page)
 	require.NotContains(t, page, "metron.cloud/series/1", "the Metron id alone builds no page")
 	require.Contains(t, page, "Two soldiers from opposite sides of a galactic war fall in love.")
 	for fact, want := range map[string]string{
