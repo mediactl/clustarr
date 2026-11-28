@@ -406,6 +406,7 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 		if ok {
 			ks.remember(mf.UID, rendered, now.Time)
 			appliedStatus, outcomeLabel = rendered, passApplied
+			notePassWrote(ctx, "status")
 			r.countRecords(results)
 			r.emitDrops(&mf, drops)
 		}
@@ -426,6 +427,9 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 			continue
 		}
 		eo := r.runEffects(ctx, string(mf.UID), p, results[i].Effects)
+		if !eo.failed.failed() {
+			notePassWrote(ctx, string(p.Name())) // its effects ran
+		}
 		casMissed = casMissed || eo.casMiss
 		transient = transient || eo.transient
 		withdrew = withdrew || eo.withdrew

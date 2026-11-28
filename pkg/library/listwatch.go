@@ -196,7 +196,8 @@ func (sel selection) matches(sch *Schema, raw Raw, obj client.Object) (bool, err
 
 // ListObserver is told of every list the list-watcher of a kind's typed
 // informer serves, before any of the list reaches the informer: that one is
-// beginning and why, each object's key, and the version the list is of.
+// beginning and why, each object's key and the version it is listed at, and
+// the version the list is of.
 // The remediation loop keeps a cursor a kind (ADR-0025, part 1) that
 // follows the kind's watch, which delivers in version order; a list does
 // not -- an informer hands its objects on in key order -- so the loop holds
@@ -204,7 +205,7 @@ func (sel selection) matches(sch *Schema, raw Raw, obj client.Object) (bool, err
 // A list that fails is followed by another ListBegan.
 type ListObserver interface {
 	ListBegan(kind string, cause ListCause)
-	ListKey(kind, namespace, name string)
+	ListKey(kind, namespace, name string, version int64)
 	ListEnded(kind string, version int64)
 }
 
@@ -284,7 +285,8 @@ func (lw *ListerWatcher) ListWithContext(ctx context.Context, opts metav1.ListOp
 	if observer != nil {
 		for _, item := range items {
 			if o, ok := item.(metav1.Object); ok {
-				observer.ListKey(lw.sch.GVK.Kind, o.GetNamespace(), o.GetName())
+				at, _ := strconv.ParseInt(o.GetResourceVersion(), 10, 64)
+				observer.ListKey(lw.sch.GVK.Kind, o.GetNamespace(), o.GetName(), at)
 			}
 		}
 		observer.ListEnded(lw.sch.GVK.Kind, version)
@@ -455,7 +457,7 @@ func (w *watcher) sendInitial(ctx context.Context) (int64, bool) {
 		}
 		read++
 		if observer != nil {
-			observer.ListKey(sch.GVK.Kind, raw.Namespace, raw.Name) // before the object is sent
+			observer.ListKey(sch.GVK.Kind, raw.Namespace, raw.Name, raw.Version) // before the object is sent
 		}
 		if !w.emit(ctx, watch.Added, raw) {
 			return 0, false

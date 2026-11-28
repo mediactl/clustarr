@@ -93,6 +93,7 @@ func Apply[A k8s.CASApplyConfiguration[A]](ctx context.Context, c client.Client,
 		countApply(item, k8s.ManagerCatalog, applyUnchanged)
 	} else {
 		countApply(item, k8s.ManagerCatalog, applyWritten)
+		p.MarkWrote()
 	}
 	if remembered && rv != "" {
 		p.Applies.Applied(item.GetUID(), rv, digest)

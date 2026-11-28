@@ -99,13 +99,13 @@ type floorSource struct {
 	// A list is delivered in key order, not version order, so from a relist
 	// until every key of it has reached the kind's watch, seen is held
 	// (lists.go): frozen says so, awaited is the list's keys not yet
-	// arrived, listed whether the list has been read whole, listVersion its
-	// version. first is the highest version the process's first list
-	// carried, to which seen is lifted once the start has settled. restart
-	// holds seen at 0 for the life of the process: the kind's versions went
-	// backwards and its cursor started over.
+	// arrived with the version each is listed at, listed whether the list
+	// has been read whole, listVersion its version. first is the version of
+	// the process's first list, to which seen is lifted once the start has
+	// settled. restart holds seen at 0 for the life of the process: the
+	// kind's versions went backwards and its cursor started over.
 	frozen, listed bool
-	awaited        map[rowName]struct{}
+	awaited        map[rowName]int64
 	listVersion    int64
 	lists          int
 	first          int64
@@ -365,6 +365,13 @@ func (w *wakeTable) writer() ProgressWriter {
 type passInfo struct {
 	uid  string
 	gone bool
+	// wrote is whether the pass changed anything: a status apply of it
+	// moved its object's version, or it ran an effect (a record written, a
+	// task published). An apply that was sent and left the version where
+	// it was is not a write. by is what wrote first: the planner or stage
+	// whose effect ran, a field manager's set, or the status itself.
+	wrote bool
+	by    string
 }
 
 type passInfoKey struct{}
@@ -373,6 +380,13 @@ type passInfoKey struct{}
 func notePassObject(ctx context.Context, uid string) {
 	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok {
 		p.uid = uid
+	}
+}
+
+// notePassWrote records that a pass changed something, and what did.
+func notePassWrote(ctx context.Context, by string) {
+	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok && !p.wrote {
+		p.wrote, p.by = true, by
 	}
 }
 
