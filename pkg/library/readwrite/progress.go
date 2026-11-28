@@ -667,7 +667,7 @@ func (p *Progress) Refs(ctx context.Context, k Key) ([]Key, error) {
 // recorded by a manager that records them.
 func (p *Progress) Known(ctx context.Context, k Key) (bool, error) {
 	var one int
-	err := p.DB.QueryRowContext(ctx, `SELECT 1 FROM library.progress WHERE kind = $1 AND namespace = $2 AND name = $3`,
+	err := p.DB.QueryRowContext(ctx, `SELECT 1 FROM library.progress WHERE kind = $1 AND namespace = $2 AND name = $3 AND uid <> ''`,
 		k.Kind, k.Namespace, k.Name).Scan(&one)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -733,9 +733,29 @@ func (p *Progress) RowsUnknown(ctx context.Context, kind, table string) (int, er
 	err := p.DB.QueryRowContext(ctx, `
 SELECT count(*) FROM library.`+pgx.Identifier{table}.Sanitize()+` t
 WHERE NOT EXISTS (
-	SELECT 1 FROM library.progress g WHERE g.kind = $1 AND g.namespace = t.namespace AND g.name = t.name)`, kind).Scan(&n)
+	SELECT 1 FROM library.progress g WHERE g.kind = $1 AND g.namespace = t.namespace AND g.name = t.name AND g.uid <> '')`, kind).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("library: count the %s rows with no progress: %w", kind, err)
 	}
 	return n, nil
+}
+
+// PassedOf is the keys of kind a pass was ever recorded for: a row made by
+// a pass carries the uid of the object it read, where one made only by an
+// object's event (its refs, its handled version) carries none.
+func (p *Progress) PassedOf(ctx context.Context, kind string) (map[Key]struct{}, error) {
+	rows, err := p.DB.QueryContext(ctx, `SELECT namespace, name FROM library.progress WHERE kind = $1 AND uid <> ''`, kind)
+	if err != nil {
+		return nil, fmt.Errorf("library: read the %s keys with a pass: %w", kind, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[Key]struct{}{}
+	for rows.Next() {
+		k := Key{Kind: kind}
+		if err := rows.Scan(&k.Namespace, &k.Name); err != nil {
+			return nil, fmt.Errorf("library: read the %s keys with a pass: %w", kind, err)
+		}
+		out[k] = struct{}{}
+	}
+	return out, rows.Err()
 }
