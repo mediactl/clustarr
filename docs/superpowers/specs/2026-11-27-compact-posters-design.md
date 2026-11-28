@@ -301,6 +301,24 @@ What follows from it:
 
 Not yet observed: Plex Web, a TV client, Android.
 
+**The owner's ruling on it (2026-11-28): "By size alone".** A rule is a
+size and nothing else; any client that asks for a poster in a box no wider
+than `maxWidth` gets the compact one. This replaces `platforms` in the
+rules above:
+
+```yaml
+plex:
+  compactPosters:
+    mode: serve
+    rules:
+      - maxWidth: 450      # the box asked for, in pixels
+```
+
+Step 1's parameters gain `format` (`jpeg` answered, any other declined).
+`observe`'s counter keeps its platform label for the clients that send one.
+Plex Web's grid is expected to fall under the rule too and a TV's not;
+that is what the comparison on each client is for.
+
 ### 5.5 Order
 
 1. **Mock renderings.** A throwaway program draws the compact rendition of
