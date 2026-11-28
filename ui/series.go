@@ -343,6 +343,17 @@ func relativeDate(t, now time.Time) string {
 	return t.Format("Jan 2 2006")
 }
 
+// releaseDateLabel is a release's date at its precision (2026-11-28, the
+// designer's round 3): a provider that knows only the year (Open Library,
+// often MusicBrainz) files it as January 1, which reads "1922", never
+// "Jan 1 1922"; any other date is relativeDate's.
+func releaseDateLabel(t, now time.Time) string {
+	if t.Month() == time.January && t.Day() == 1 {
+		return t.Format("2006")
+	}
+	return relativeDate(t, now)
+}
+
 // monitoredOrDefault reads a spec.monitored pointer as the CRD default
 // would: nil is true.
 func monitoredOrDefault(m *bool) bool { return m == nil || *m }

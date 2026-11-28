@@ -156,7 +156,7 @@ func bookRow(b *catalogv1.Book, now time.Time) views.BookRow {
 		row.Title, row.Subtitle, row.Series = md.Title, md.Subtitle, bookSeries(md.SeriesLinks)
 		if md.ReleaseDate != nil {
 			row.ReleaseDate = md.ReleaseDate.UTC().Format(time.DateOnly)
-			row.ReleaseDateLabel = relativeDate(md.ReleaseDate.UTC(), now)
+			row.ReleaseDateLabel = releaseDateLabel(md.ReleaseDate.UTC(), now)
 		}
 	}
 	row.Status = bookStatus(b, row.Monitored, now)
