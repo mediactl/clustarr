@@ -45,8 +45,19 @@ const (
 	grantBackoffMin = time.Minute
 	// admissionBackstop is the longest an admission pass waits for the next.
 	admissionBackstop = time.Minute
-	// ledgerResync is how often the quorum read and the task sweep repeat.
-	ledgerResync = 5 * time.Minute
+	// ledgerResync is about how often the quorum read repeats (each due
+	// time is jittered by a tenth). It is the backstop for an observation
+	// the ledger missed: every correction it makes is counted
+	// (clustarr_transcode_ledger_corrections_total), and a missed
+	// observation can hold a window place or a slot until the next one. It
+	// was five minutes and read every video file each time (about 400 MB
+	// allocated a run on talos, 2026-11-28); an hour until the pacer of
+	// ADR-0025 audits every file and it goes.
+	ledgerResync = time.Hour
+	// taskSweepEvery is how often the task sweep runs between resyncs: it
+	// withdraws a task no file answers for, which a pool would otherwise
+	// pick up and encode.
+	taskSweepEvery = 5 * time.Minute
 )
 
 // Options configures a Ledger.
@@ -134,11 +145,51 @@ func NewLedger(o Options) *Ledger {
 // slot. A view whose UID differs from the one recorded under its key
 // retires the old UID's entry (a file deleted and recreated under its name;
 // the task sweep withdraws whatever the old UID left).
+//
+// It wakes a pass only when it gave one something to read (ADR-0025, part
+// 4). Every file pass of the loop observes its file, whether or not the
+// file moved, and each wake was a pass over every file in the ledger: on
+// talos (2026-11-28) 1,590 passes in a settled 30 minutes, a fifth of the
+// settled manager's CPU, nearly all of them answering an observation
+// identical to the one before it. A pass reads the views and the grants,
+// directives, waits and failure marks an observation can clear; when none
+// of those changed there is nothing a pass would decide differently, and
+// what changes with time alone is the pass's own next wake.
+//
+// A pass also reads things that are neither in the ledger nor watched:
+// the encoders' health in clustarr-progress (Reconciler.devices). Those
+// used to be re-read about once a second on the back of these wakes; they
+// are now re-read at the next pass anything else causes, at most
+// admissionBackstop later. ADR-0025's wave 2 owes each a cursor.
 func (l *Ledger) Observe(v FileView) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	cur, had := l.files[v.UID]
+	var before FileView
+	if had {
+		before = cur.view
+	}
+	held := l.heldLocked()
 	l.observeLocked(v, l.clock.Now())
-	l.signalLocked()
+	now, has := l.files[v.UID]
+	if had != has || (has && !now.view.same(before)) || held != l.heldLocked() {
+		l.signalLocked()
+	}
+}
+
+// ledgerHeld is how much of each thing an observation can add or clear the
+// ledger holds: equal before and after one, with the file's view equal too,
+// the observation changed nothing a pass reads.
+type ledgerHeld struct {
+	files, keys, grants, directives, waits, leaseMissing, publishFailed, withdrawFailed int
+}
+
+func (l *Ledger) heldLocked() ledgerHeld {
+	return ledgerHeld{
+		files: len(l.files), keys: len(l.byKey), grants: len(l.grants), directives: len(l.directives),
+		waits: len(l.waits), leaseMissing: len(l.leaseMissingSince),
+		publishFailed: len(l.publishFailed), withdrawFailed: len(l.withdrawFailed),
+	}
 }
 
 func (l *Ledger) observeLocked(v FileView, now time.Time) bool {

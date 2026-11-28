@@ -841,6 +841,32 @@ recorded here.
   hours unblocked, then the same release again. Tests:
   `TestAFilePostedInPiecesIsJoinedByPar2` (real par2, falsified),
   `TestAPar2FileIsNotHeldToItsDeclaredSize`.
+- **Every file pass woke an admission pass, changed or not (ADR-0025 wave
+  1, 2026-11-28).** `Ledger.Observe` signalled unconditionally and the
+  loop observes its file on every pass, so each settled file pass bought a
+  walk of every file in the ledger: 1,590 passes in a settled 30 minutes
+  on talos, a fifth of the settled manager's CPU, throttled only by
+  `passMinInterval`. It now wakes a pass only when the observation changed
+  something a pass reads: the file's stored view, whether the entry
+  exists, or how many grants, directives, waits and failure marks the
+  ledger holds (`ledgerHeld`). Views are compared by `FileView.same`,
+  times as instants: under `==` a time carries its location and monotonic
+  reading (`TestFileViewSameCoversEveryTime` holds the list of time
+  fields). What a pass reads that is neither in the ledger nor watched --
+  the encoders' health in `clustarr-progress` -- is now re-read at the next
+  pass anything else causes, at most `admissionBackstop` (a minute) later.
+  In the same commit the ledger's quorum resync goes from every 5 minutes
+  to about every hour, jittered (it read every video file each time,
+  about 400 MB allocated a run); the task sweep keeps its own 5 minutes
+  (`taskSweepEvery`), and `clustarr_transcode_ledger_corrections_total`
+  above zero means an observation was missed, the signal that decides
+  when the resync can go. Still owed (ADR-0025 part 4): counts and
+  candidate order kept as events arrive, so the minute backstop is not a
+  full walk. Tests: `TestAnObservationWakesAPassOnlyWhenItChangedSomething`,
+  `TestTheSameStatusDecodedTwiceIsTheSameView` (both falsified). The
+  tuner now logs which configuration fields moved when a provider's
+  change asks for a render (names only): 13 of 17 render requests in a
+  start's first half hour were `config`, and 6 renders took 584 s.
 - **The library collector asked the apiserver for every owner every 30
   seconds (ADR-0025 wave 1, 2026-11-28).** `readwrite.Collector` read every
   owned row of every kind each sweep and sent one uncached GET per distinct
