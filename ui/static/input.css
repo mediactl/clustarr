@@ -2567,6 +2567,94 @@ tr[data-dragging] {
 [data-source-url] [data-slot="button"] {
   flex-shrink: 0;
 }
+/* Add New's hits (add.templ): a poster grid, the poster's corners and
+   shadow the library's, its title two lines, its facts a gray line each.
+   A hit whose Add is open spans the row, its form beside its poster. */
+[data-add-poster] {
+  display: flex;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  background: var(--fill-4);
+  color: var(--label-3);
+  object-fit: cover;
+  box-shadow: var(--shadow-1);
+}
+[data-add-hit][data-square] [data-add-poster] {
+  aspect-ratio: 1;
+}
+[data-add-poster] svg {
+  width: 2rem;
+  height: 2rem;
+}
+[data-add-title] {
+  display: -webkit-box;
+  margin-top: 0.5rem;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--fs-subheadline);
+  line-height: var(--lh-subheadline);
+  font-weight: 500;
+  color: var(--label-1);
+}
+[data-add-meta] {
+  margin-top: 0.125rem;
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--label-2);
+}
+[data-add-meta] > * + *::before {
+  content: " · ";
+}
+[data-add-in-library] {
+  display: inline-flex;
+  margin-top: 0.5rem;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: var(--fs-footnote);
+  font-weight: 500;
+  color: var(--label-2);
+}
+[data-add-in-library] svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--green);
+}
+[data-add-hit]:has(> [data-add-collapsible][data-open]) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 9rem minmax(0, 30rem);
+  column-gap: 1.25rem;
+  align-content: start;
+  padding: 1rem;
+  border-radius: var(--radius-xl);
+  background: var(--platter);
+}
+[data-add-hit]:has(> [data-add-collapsible][data-open]) > [data-add-poster] {
+  grid-row: 1 / span 8;
+}
+[data-add-hit]:has(> [data-add-collapsible][data-open]) > :not([data-add-poster]) {
+  grid-column: 2;
+}
+[data-add-hit]:has(> [data-add-collapsible][data-open]) [data-add-title] {
+  margin-top: 0;
+  font-size: var(--fs-title-3);
+  line-height: var(--lh-title-3);
+  font-weight: 600;
+  -webkit-line-clamp: 3;
+}
+[data-add-collapsible][data-open] [data-add-open] {
+  display: none;
+}
+@media (width < 40rem) {
+  [data-add-hit]:has(> [data-add-collapsible][data-open]) {
+    grid-template-columns: 6rem minmax(0, 1fr);
+    column-gap: 1rem;
+  }
+}
 /* A sheet's rows of switches (the hub's sheet): one platter, hairlines. */
 [data-sheet-rows] {
   border-radius: var(--radius-xl);

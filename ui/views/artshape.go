@@ -49,10 +49,3 @@ func artThumbClass(kind commonv1.MediaKind) string {
 	return "h-12 w-8 rounded-sm bg-muted"
 }
 
-// addThumbClass is an Add New hit's image box for kind.
-func addThumbClass(kind commonv1.MediaKind) string {
-	if squareArt(kind) {
-		return "aspect-square w-20 shrink-0 rounded bg-muted object-cover"
-	}
-	return "aspect-[2/3] w-20 shrink-0 rounded bg-muted object-cover"
-}

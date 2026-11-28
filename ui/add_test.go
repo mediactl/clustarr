@@ -111,7 +111,7 @@ func TestAddSearchRendersHitsAndMarksWhatIsInTheLibrary(t *testing.T) {
 	require.Contains(t, body, "Heat 2")
 	require.NotContains(t, body, "No TMDB id", "a hit that cannot key the kind is dropped")
 	require.Contains(t, body, `href="/library/media/movie/heat-x"`, "the film in the library links to it")
-	require.Contains(t, body, "In library")
+	require.Contains(t, body, "In Library")
 	require.Contains(t, body, "/art/search?src=", "an allowed poster goes through the proxy")
 	require.NotContains(t, body, "image.tmdb.org/t/p", "never a provider URL in the page")
 	require.NotContains(t, body, "evil.example")

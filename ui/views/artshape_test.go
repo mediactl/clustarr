@@ -65,6 +65,8 @@ func TestMusicPagesAndThumbnailsAreSquare(t *testing.T) {
 	}
 	assert.Contains(t, artThumbClass(commonv1.MediaKindArtist), "w-12")
 	assert.Contains(t, artThumbClass(commonv1.MediaKindMovie), "w-8")
-	assert.Contains(t, addThumbClass(commonv1.MediaKindAudiobook), "aspect-square")
-	assert.Contains(t, addThumbClass(commonv1.MediaKindMovie), "aspect-[2/3]")
+	// An Add New hit's poster is square for square art (data-square, the
+	// theme's [data-add-hit][data-square]).
+	assert.True(t, squareArt(commonv1.MediaKindAudiobook))
+	assert.False(t, squareArt(commonv1.MediaKindMovie))
 }
