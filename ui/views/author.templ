@@ -139,6 +139,7 @@ templ authorXHero(v AuthorXView) {
 						</div>
 					}
 					<dl data-info-grid class="mt-6 max-w-4xl">
+						@linksFact(v.Links)
 						if v.Path != "" {
 							@fact("path", "Path") {
 								@pathValue(v.Path)

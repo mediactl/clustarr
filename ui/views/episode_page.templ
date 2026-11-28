@@ -189,7 +189,6 @@ templ episodeHero(v EpisodeView) {
 						if len(v.SeriesLinks) > 0 {
 							<span class="inline-flex items-center gap-3" data-series-links>
 								<span class="text-sm">Series</span>
-								@providerLinks(v.SeriesLinks)
 							</span>
 						}
 					</div>
@@ -205,6 +204,7 @@ templ episodeHero(v EpisodeView) {
 						</div>
 					}
 					<dl data-info-grid class="mt-6 max-w-4xl">
+						@linksFact(append(append([]Link{}, v.Links...), v.SeriesLinks...))
 						if v.Path != "" {
 							@fact("path", "Path") {
 								@pathValue(v.Path)

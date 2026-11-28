@@ -140,12 +140,6 @@ templ issueHero(v IssueView) {
 							<time datetime={ iss.StoreDate } title={ iss.StoreDate } data-store-date>{ shopsLabel(iss) }</time>
 						}
 						@providerLinks(v.Links)
-						if len(v.ComicLinks) > 0 {
-							<span class="inline-flex items-center gap-3" data-comic-links>
-								<span class="text-sm">Comic</span>
-								@providerLinks(v.ComicLinks)
-							</span>
-						}
 					</div>
 					// The item's actions, under the title's lines, then what it is
 					// about, then its facts (the Plex apps' order).
@@ -159,6 +153,15 @@ templ issueHero(v IssueView) {
 						</div>
 					}
 					<dl data-info-grid class="mt-6 max-w-4xl">
+						@linksFact(v.Links)
+						if len(v.ComicLinks) > 0 {
+							<div data-fact="comiclinks" data-comic-links class="contents">
+								<dt>Comic</dt>
+								<dd class="min-w-0">
+									@linksInline(v.ComicLinks)
+								</dd>
+							</div>
+						}
 						if v.Path != "" {
 							@fact("path", "Path") {
 								@pathValue(v.Path)
