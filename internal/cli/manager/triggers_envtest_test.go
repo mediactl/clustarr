@@ -22,10 +22,13 @@ import (
 	"github.com/jonboulle/clockwork"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/rest"
 
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events/membus"
+	"github.com/mediactl/clustarr/pkg/library/readwrite"
+	"github.com/mediactl/clustarr/test/librarytest"
 	"github.com/mediactl/clustarr/test/starttest"
 )
 
@@ -43,7 +46,7 @@ var passTriggers = []string{
 	"S27/clustarr-transfers", "S28/clustarr-imports", "S29/clustarr-searches", "S3'/Episode", "S30", "S31/Search", "S32/Album", "S32/Audiobook",
 	"S32/Book", "S32/Episode", "S32/Issue", "S32/Movie", "S33/Comic", "S33/MetadataProvider", "S4'/Series", "S40/clustarr-nfo", "S41/OverlayProfile",
 	"backlog", "delivery", "dubs", "engines/clustarr-engines", "intent/Album", "intent/Audiobook", "intent/Book", "intent/Comic", "intent/Movie",
-	"intent/Series", "ledger", "own/Album", "own/Artist", "own/Audiobook", "own/Author", "own/Book", "own/Comic", "own/Episode", "own/Issue",
+	"intent/Series", "ledger", "owed", "own/Album", "own/Artist", "own/Audiobook", "own/Author", "own/Book", "own/Comic", "own/Episode", "own/Issue",
 	"own/Movie", "own/QualityProfile", "own/RootFolder", "own/Series", "seed/clustarr-transfers", "slots/wake", "wanted",
 }
 
@@ -51,6 +54,7 @@ func TestEveryPassTriggerIsListed(t *testing.T) {
 	env := starttest.StartEnv(t)
 	o := testOptions()
 	o.Autoscale = false
+	withProgress(t, env.Config, &o)
 	var got []string
 	o.triggers = func(names []string) { got = names }
 	mgr, err := newManager(t, env.Config, o)
@@ -72,6 +76,7 @@ func TestEveryRawSourceSaysHowARestartRecoversItsWakes(t *testing.T) {
 	env := starttest.StartEnv(t)
 	o := testOptions()
 	o.Autoscale = false
+	withProgress(t, env.Config, &o)
 	var raw []string
 	o.rawSources = func(names []string) { raw = names }
 	mgr, err := newManager(t, env.Config, o)
@@ -88,10 +93,19 @@ func TestEveryRawSourceSaysHowARestartRecoversItsWakes(t *testing.T) {
 		}
 	}
 	// The books nothing replays, and the slots' wake where it is registered.
-	for _, name := range []string{"backlog", "dubs", "wanted"} {
+	for _, name := range []string{"backlog", "dubs", "wanted", "owed"} {
 		assert.Contains(t, owed, name, "a book whose wakes nothing replays is not written down as owed")
 	}
 	for _, name := range owed {
-		assert.Contains(t, []string{"backlog", "dubs", "wanted", "slots/wake"}, name, "a raw source is owed that this test does not know: say here why nothing else recovers its wakes")
+		assert.Contains(t, []string{"backlog", "dubs", "wanted", "slots/wake", "owed"}, name, "a raw source is owed that this test does not know: say here why nothing else recovers its wakes")
 	}
+}
+
+// withProgress gives o the loop's progress writer and the library store
+// run hands it, so that register builds the loop as the manager does: with
+// what a start reads, and the sources that exist only then.
+func withProgress(t testing.TB, cfg *rest.Config, o *Options) {
+	t.Helper()
+	store := librarytest.For(t, cfg)
+	o.progress, o.libraryStore = &readwrite.Progress{DB: store.DB()}, store
 }
