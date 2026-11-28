@@ -203,7 +203,9 @@ func TestAKindsFloorFollowsWhatIsNotYetPassed(t *testing.T) {
 	// The start settles, having passed every key: the kind's cursor is free
 	// to follow its watch (floorSource.open).
 	w.settledFloors()
-	assert.Empty(t, p.take())
+	assert.Equal(t, []string{"floor " + src + " 0"}, p.take(), "a settled start left a kind nothing has been written to without a cursor")
+	w.settledFloors()
+	assert.Empty(t, p.take(), "the cursor at 0 was written twice")
 
 	// Version 5 wakes heat: the floor stops below it.
 	update("heat", "5")
@@ -262,6 +264,7 @@ func TestAKeyHoldsEverySourceThatAskedForIt(t *testing.T) {
 		srcs = append(srcs, w.source(fmt.Sprintf("kind/K%d", i)))
 	}
 	w.settledFloors() // a settled start: the kinds' cursors follow their watches
+	p.take()
 	for i, src := range srcs {
 		w.noteAt(k, "S", wakeAt{hasSeq: true, src: src, seq: int64(10 + i)}, false)
 		w.noteAt(k, "S", wakeAt{hasSeq: true, src: src, seq: int64(20 + i)}, false) // a later one: the lowest stands
