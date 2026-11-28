@@ -584,8 +584,10 @@ func (t *Tuner) fetchGrids(ctx context.Context, p *provider, cfg Config) {
 		return
 	}
 	// Nothing stored, so the guide is the one rendered: the snapshot takes
-	// the loop's state in place, as the account's does (fetchAccount). Before
-	// the first render there is none; that render takes it.
+	// the loop's state in place, as the account's does (fetchAccount), and
+	// like it tells the provider's controller alone: only the provider's
+	// status shows the guide sources' state. Before the first render there
+	// is none; that render takes it.
 	changed := false
 	if p.notified != nil {
 		p.snap.GuideSources = p.guideSourcesSnapshot(p.cfg)
@@ -596,7 +598,7 @@ func (t *Tuner) fetchGrids(ctx context.Context, p *provider, cfg Config) {
 	}
 	p.mu.Unlock()
 	if changed {
-		t.o.Notify(p.key)
+		t.o.NotifyTuners(p.key)
 	}
 }
 
