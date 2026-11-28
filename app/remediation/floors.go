@@ -440,22 +440,51 @@ func notePassObject(ctx context.Context, uid string) {
 	}
 }
 
-// leavesProcess reports whether an effect changes anything outside this
-// process: a record, a message, an object, a file. The four that do not
-// tell a leader-local book or a metric -- the dispatch ledger that an
-// answer was incorporated, the admission ledger of a grant confirmed or
-// given back, an observation -- and a start rebuilds those books from
-// status, so a pass whose only effects are these wrote nothing a start
-// that left it out would miss. The artwork stage tells the ledger "answered"
-// on every pass of an item with nothing to fetch: counted as writes, they
-// were 9,192 of the 10,082 misses of the first armed start (talos,
-// 2026-11-28).
-func leavesProcess(e any) bool {
+// The leader-local books a start rebuilds from status: an effect that only
+// tells one of them is no write, because the next manager has the book
+// again without being told.
+const (
+	// bookDispatch is the dispatch ledger, rebuilt from the indexes of
+	// dispatches in flight (dispatch.Ledger.Start).
+	bookDispatch = "dispatch ledger"
+	// bookAdmission is the admission ledger, rebuilt from lists by the
+	// transcode and graft phases (admission's rebuild).
+	bookAdmission = "admission ledger"
+	// bookMetrics is the process's metrics: nothing a start owes anyone.
+	bookMetrics = "metrics"
+)
+
+// rebuiltBooks is the books of that kind. A leader-local book that is not
+// here is rebuilt by nothing -- the backlog's grants, the indexers' grab
+// counts, the record pacer, the donor budget -- and an effect that tells
+// one is a write: what it told is gone with the process.
+var rebuiltBooks = map[string]bool{bookDispatch: true, bookAdmission: true, bookMetrics: true}
+
+// toldBook is the leader-local book an effect tells and nothing else, ""
+// for an effect that changes anything outside the process or tells no
+// such book.
+func toldBook(e any) string {
 	switch e.(type) {
-	case DispatchAnswered, LedgerConfirm, LedgerRelease, Observation:
-		return false
+	case DispatchAnswered:
+		return bookDispatch
+	case LedgerConfirm, LedgerRelease:
+		return bookAdmission
+	case Observation:
+		return bookMetrics
 	}
-	return true
+	return ""
+}
+
+// leavesProcess reports whether an effect is a write: whether it changes
+// anything a start that left its pass out would miss. All but one kind do
+// -- a record, a message, an object, a file, a book nothing rebuilds. The
+// exception is an effect that only tells a metric, or a leader-local book
+// a start rebuilds from status (rebuiltBooks): being told again is no
+// work. The artwork stage tells the dispatch ledger "answered" on every
+// pass of an item with nothing to fetch; counted as writes, they were
+// 9,192 of the 10,082 misses of the first armed start (talos, 2026-11-28).
+func leavesProcess(e any) bool {
+	return !rebuiltBooks[toldBook(e)]
 }
 
 // anyLeavesProcess reports whether any of a planner's effects does.

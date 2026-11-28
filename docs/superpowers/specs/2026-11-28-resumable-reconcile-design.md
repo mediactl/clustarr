@@ -635,8 +635,15 @@ of them were the comparison's own: a pass "wrote" when any effect ran, and the a
 stage tells the dispatch ledger "answered" on every pass of an item with nothing to
 fetch. An effect that only tells a leader-local book or a metric (`DispatchAnswered`,
 `LedgerConfirm`, `LedgerRelease`, `Observation`) is no longer a write
-(`leavesProcess`): a start rebuilds those books from status. What is left to read at the
-next start: MediaFile/transcode 879, Series/item 9, Movie/item 2.
+(`leavesProcess`): a start rebuilds those books from status. The rule, as the architect
+tightened it: an effect is no write only if all it does is tell a metric or a
+leader-local book a start rebuilds from status, and each such effect names its book
+(`toldBook`, `rebuiltBooks`: the dispatch ledger, the admission ledger); the backlog's
+grants and the indexers' grab counts are rebuilt by nothing, so `GrantSearch` and
+`CountGrab` are writes. The 879 transcode misses were read from the logged sample: all
+hundred are files with no transcode block, passed before, their next due time a day out
+-- the planner took an admission grant and gave it back, a `LedgerRelease`. What is left
+to read at the next start: Series/item 9, Movie/item 2.
 
 **Work in flight recovers through what already exists** (read against the code and ruled
 2026-11-28): the three raw sources classed in-flight need no predicate of their own.
