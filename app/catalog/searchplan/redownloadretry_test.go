@@ -25,6 +25,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/controller/wantedcron"
 	"github.com/mediactl/clustarr/app/catalog/searchplan"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 )
@@ -68,7 +69,7 @@ func TestARedownloadThatAskedNoIndexerIsOwedAgain(t *testing.T) {
 	done.Record = answer(second, retry.Now.Add(30*time.Second), false)
 	p = searchplan.Decide(done, admitAll, func() time.Time { return done.Now })
 	require.Nil(t, p.Publish)
-	require.True(t, p.Due.IsZero())
+	require.Equal(t, wantedcron.DueAt(p.Attempts, done.Item.UID), p.Due, "the failure owes no retry: what is owed next is the backoff's search")
 	after := carry(done, p, done.Now.Add(2*time.Hour))
 	after.Record, after.InFlight = nil, nil
 	require.False(t, searchplan.RedownloadDue(after, after.Now), "a search that asked the indexers is the failure's")
