@@ -21,10 +21,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
-	"reflect"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -187,6 +185,7 @@ func Run(ctx context.Context, o Options) error {
 	if err := mgr.Add(k8s.LeaderOnly(o.progress.Run)); err != nil {
 		return fmt.Errorf("manager: add the loop's progress writer: %w", err)
 	}
+	o.lastWrites(ctx, mgr.GetAPIReader(), applied, childSync)
 	o.observeLists, o.libraryStore = store.ObserveLists, store
 
 	// 5. The bus.
@@ -272,38 +271,34 @@ func Run(ctx context.Context, o Options) error {
 
 	// 10, 11.
 	log.Info("starting", "components", components, "lease", LeaderElectionID, "leaderElection", o.LeaderElect)
+	// What the loop recorded last is written by its writers before the
+	// lease is released, never here: once Start has returned the next
+	// leader may hold the lease, and a progress row written now could
+	// replace the one it has written since (loopEnd).
 	err = mgr.Start(ctx)
-	// The last write of what the loop recorded, once everything has
-	// stopped. Each writer flushes when its own runnable ends, but the
-	// manager ends its runnables together: a pass still finishing, or an
-	// event still being dealt with, tells the writer after that flush, and
-	// what it told -- a key owed, a pass's due time, a floor -- went with
-	// the process. The next start then missed the wake (the Episodes a
-	// Series' last write woke, at talos' set 10 start, 2026-11-28).
-	lastWrites(context.WithoutCancel(ctx), log, o.progress, applied, childSync)
 	if err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}
 	return nil
 }
 
-// flusher is a writer with something left to write.
-type flusher interface {
-	Flush(ctx context.Context) error
-}
-
-// lastWrites flushes each writer once more, within ten seconds in all; a
-// nil writer is skipped.
-func lastWrites(ctx context.Context, log *slog.Logger, writers ...flusher) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	for _, w := range writers {
-		if w == nil || reflect.ValueOf(w).IsNil() {
-			continue
-		}
-		if err := w.Flush(ctx); err != nil {
-			log.Warn("manager: the last write of what the loop recorded failed; the next start passes what it does not know to be passed", "writer", fmt.Sprintf("%T", w), "err", err)
-		}
+// lastWrites gives the loop's three writers -- its progress, the apply
+// memory, the child fan-out memo -- their last write as the manager stops:
+// after the loop's last pass and before the lease is released, and only by
+// a manager that was asked to stop and still holds the lease
+// (remediationmanager.LoopEnd). A pass still finishing told its writer
+// after the writer's own last flush, and what it told -- a key owed, a
+// pass's due time -- went with the process: the next start missed the wake
+// (the Episodes a Series' last write woke, at talos' set 10 start,
+// 2026-11-28). ctx is the process's; lease reads the manager's Lease from
+// the apiserver.
+func (o *Options) lastWrites(ctx context.Context, lease client.Reader, applied, childSync *readwrite.Applied) {
+	o.loopEnd = &remediationmanager.LoopEnd{Process: ctx}
+	if o.LeaderElect {
+		o.loopEnd.Leads = k8s.HoldsLease(lease, o.LeaseNamespace(), LeaderElectionID, remediationmanager.LoopEndLeaseMargin)
+	}
+	for _, last := range []*func() bool{&o.progress.LastWrite, &applied.LastWrite, &childSync.LastWrite} {
+		*last = o.loopEnd.LastWrite
 	}
 }
 
@@ -533,7 +528,14 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				Start:               remediationmanager.StoreStart(o.progress, o.libraryStore),
 				Triggers:            o.triggers,
 				RawSources:          o.rawSources,
-				Loop:                o.loop,
+				Loop: func(r *remediation.Reconciler) {
+					if o.loopEnd != nil {
+						o.loopEnd.Loop(r)
+					}
+					if o.loop != nil {
+						o.loop(r)
+					}
+				},
 				// A standalone graft Job runs on the cpu pool's pod template
 				// (loop spec §4.12): the transcode manager's own.
 				GraftPool: transcodemanager.PoolConfig(transcodeOptions(o, ledger)),
