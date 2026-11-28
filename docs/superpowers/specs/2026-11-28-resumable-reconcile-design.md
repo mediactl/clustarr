@@ -604,6 +604,24 @@ list, or no cursor, wakes every anime as before. This one is not shadow-only: it
 those passes off every start from the build that carries it, and is safe while the
 start-up pass exists because that pass reaches every anime after the list is read.
 
+**A key that holds a floor has a pass coming** (the architect, 2026-11-28, generalising
+the owed keys' fix). The start-up pass does not pass every key: an item its kind's own
+watch judges idle (`SkipInitial`: an unmonitored Episode, a transcoded one with nothing in
+flight) is left to its watches. A key owed when the last manager stopped, a key a replayed
+row or its refs named, a key a bucket's catch-up named -- each holds a floor or stands
+owed until passed, and an idle one would hold it for the life of the process, so every
+later start replayed more. A start queues them all: the owed keys under the trigger
+`owed`, the reckoning's under `reckon`, at low priority. Misses are unaffected (they are
+judged against the reckoning, which names these keys). The second-start test holds that
+no key holds a floor once a start has settled.
+
+**For 2.4's checklist**, from the review of (c2): what the reckoning finds recorded and
+gone is forgotten only after the passes of the keys its replay named (in shadow mode the
+settle does it, the start-up pass having passed everything); a bucket catch-up has a time
+budget (60 s), and one that exceeds it, like a lost cursor, falls back to the full
+start-up pass, never to the bucket's end; no cap on how far behind a floor may be falls
+back to the end either, which would lose the wakes between.
+
 **(c2)**: custom resources (the stored `handled_rv` against the cache; a stub for one
 deleted while no manager ran); the in-flight phases, downloads Pending with the NoSlot
 reason among them; a bucket's floor below the revision its waker's watch opened at, counted

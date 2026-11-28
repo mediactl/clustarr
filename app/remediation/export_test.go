@@ -39,3 +39,11 @@ func (r *Reconciler) Reckoned() (made, armed bool, wake []Key) {
 	defer sh.mu.Unlock()
 	return true, sh.armed, slices.Collect(maps.Keys(sh.wake))
 }
+
+// Held is how many keys hold a floor: none once a start has settled and
+// every key its reckoning named has been passed.
+func (r *Reconciler) Held() int {
+	r.wakes.mu.Lock()
+	defer r.wakes.mu.Unlock()
+	return len(r.wakes.seqs)
+}
