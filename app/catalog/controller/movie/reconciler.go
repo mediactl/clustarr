@@ -504,8 +504,13 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, m *catalogv1alpha1.Mov
 		if !availableAt.IsZero() {
 			statusAC = statusAC.WithAvailableAt(metav1.NewTime(availableAt))
 		}
-		k8s.MarkTrue(m, &conditions, catalogv1alpha1.MovieConditionAvailable, k8s.ReasonReconciled, "available=%t", available)
-		if !available {
+		// One mark, by what it is: marked True and then False, a movie not
+		// yet available had its condition's transition time moved by every
+		// pass, and so a status write from every pass (two movies on talos
+		// wrote at each manager start, 2026-11-28).
+		if available {
+			k8s.MarkTrue(m, &conditions, catalogv1alpha1.MovieConditionAvailable, k8s.ReasonReconciled, "available=%t", available)
+		} else {
 			k8s.MarkFalse(m, &conditions, catalogv1alpha1.MovieConditionAvailable, k8s.ReasonPending, "not yet available")
 		}
 	}
