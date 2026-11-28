@@ -8,7 +8,7 @@
   "use strict";
   var HASH = "#modal=";
   // Dialog URLs that may be opened from the address: nothing else is fetched on a hash's word.
-  var ROUTES = [/^\/settings\/(new|edit|bulk)\/[a-z]+(\/|\?|$)/, /^\/library\/collections\/(new|bulk\/edit|[^\/?#]+\/[^\/?#]+\/edit)(\?|$)/, /^\/library\/hubs\/[^\/?#]+\/[^\/?#]+\/hub\?/, /^\/livetv\/channels\/[^\/?#]+\/[^\/?#]+\/edit$/];
+  var ROUTES = [/^\/settings\/(new|edit|bulk)\/[a-z]+(\/|\?|$)/, /^\/library\/collections\/bulk\/edit(\?|$)/, /^\/library\/hubs\/[^\/?#]+\/[^\/?#]+\/hub\?/, /^\/livetv\/channels\/[^\/?#]+\/[^\/?#]+\/edit$/];
   var st = { opener: null, openerId: "", url: "", host: "", pushed: false, expectPop: false, closing: false, opening: false, base: null };
 
   function region() { return document.getElementById("modal"); }
@@ -88,6 +88,15 @@
       }
     }, done);
   }
+
+  // A route that answers a whole document is a page, not a sheet: go there instead of putting a
+  // document in the region (a collection's editor once landed inside it, its second sidebar and all).
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var d = e.detail;
+    if (!d || d.target !== region() || !/^\s*<!doctype/i.test(d.serverResponse || "")) return;
+    d.shouldSwap = false;
+    location.assign((d.pathInfo && d.pathInfo.requestPath) || st.url || "/");
+  });
 
   document.addEventListener("click", function (e) {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

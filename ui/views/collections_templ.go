@@ -662,7 +662,7 @@ func collectionRow(r CollectionRow) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = listMark(r.Namespace+"/"+r.Name, collectionEditPath(r.Namespace, r.Name), r.Title).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = listPageMark(r.Namespace+"/"+r.Name, collectionEditPath(r.Namespace, r.Name), r.Title).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
