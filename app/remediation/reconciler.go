@@ -45,6 +45,7 @@ import (
 
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/controller/itemstatus"
 	"github.com/mediactl/clustarr/app/remediation/mediafilestatus"
 	"github.com/mediactl/clustarr/app/transcode/admission"
 	"github.com/mediactl/clustarr/app/transcode/grafttask"
@@ -420,6 +421,9 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 			ks.remember(mf.UID, rendered, now.Time)
 			appliedStatus, outcomeLabel = rendered, passApplied
 			notePassWrote(ctx, "status")
+			// Which blocks of the file's status moved, by name: what a miss
+			// held against a start's reckoning is read by.
+			notePassFields(ctx, itemstatus.MovedFields(statusOf{v.Prev}, statusOf{rendered}))
 			r.countRecords(results)
 			r.emitDrops(&mf, drops)
 		}
@@ -804,4 +808,10 @@ func (r *Reconciler) forgetTranscode(ctx context.Context, nn types.NamespacedNam
 				"uid", string(uid), "err", err)
 		}
 	}
+}
+
+// statusOf marshals a file's status as an object's, for
+// itemstatus.MovedFields.
+type statusOf struct {
+	Status *catalogv1alpha1.MediaFileStatus `json:"status"`
 }

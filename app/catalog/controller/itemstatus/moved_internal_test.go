@@ -40,12 +40,12 @@ func TestMovedFieldsNamesTheFieldsAnApplyChanged(t *testing.T) {
 		{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Reconciled", LastTransitionTime: at},
 	}
 	after := before.DeepCopy()
-	assert.Empty(t, movedFields(before, after), "an apply that changed nothing named a field")
+	assert.Empty(t, MovedFields(before, after), "an apply that changed nothing named a field")
 
 	after.Status.Phase = catalogv1alpha1.MoviePhaseTranscoded
 	after.Status.Path = "/data/media/movies/Heat (1995)"
 	after.Status.Conditions[0].LastTransitionTime = later
-	got := movedFields(before, after)
+	got := MovedFields(before, after)
 	assert.Equal(t, []string{"conditions[Available]", "path", "phase"}, got)
 	for _, f := range got {
 		assert.NotContains(t, f, "Heat", "a value was named")
@@ -54,5 +54,5 @@ func TestMovedFieldsNamesTheFieldsAnApplyChanged(t *testing.T) {
 	gone := before.DeepCopy()
 	gone.Status.Conditions = gone.Status.Conditions[:1]
 	gone.Status.Phase = ""
-	assert.Equal(t, []string{"conditions[Ready]", "phase"}, movedFields(before, gone), "a field or a condition an apply released is not named")
+	assert.Equal(t, []string{"conditions[Ready]", "phase"}, MovedFields(before, gone), "a field or a condition an apply released is not named")
 }
