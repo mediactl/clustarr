@@ -249,6 +249,7 @@ CREATE OR REPLACE TRIGGER stamp BEFORE INSERT OR UPDATE OR DELETE ON library.%[1
 `
 
 func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
+	start := time.Now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
@@ -293,6 +294,9 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
 	}
+	// A start that makes an index builds it here, with writes to its table
+	// held: how long says whether one did.
+	logging.FromContext(ctx).Info("the library store is migrated", "seconds", time.Since(start).Seconds())
 	return nil
 }
 
