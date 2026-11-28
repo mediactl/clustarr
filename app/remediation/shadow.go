@@ -80,6 +80,18 @@ type StoredCursor struct {
 	Created string
 }
 
+// DueHorizon is how far ahead of a start a key's stored due time still
+// counts as due in the reckoning. Work in flight recovers through its due
+// time: a waiter the dispatch ledger refused retries in a minute or two, a
+// graft in flight rechecks every minute, a search unanswered for a quarter
+// of an hour is given up and asked again. The start-up pass reaches such a
+// key at once, where a start that passed only what changed reaches it when
+// it falls due; what it writes then is not missed, only later. The horizon
+// is the longest of those intervals (TestTheDueHorizonCoversTheInFlightRetries).
+// A key due in twenty hours whose start-up pass writes is still a miss:
+// that is work a resumable start would leave for twenty hours.
+const DueHorizon = 15 * time.Minute
+
 // shadowMissLog is how many of a start's misses are logged one by one.
 const shadowMissLog = 100
 
@@ -263,7 +275,7 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	if err != nil {
 		return err
 	}
-	due, err := r.Due(ctx, time.Now())
+	due, err := r.Due(ctx, time.Now().Add(DueHorizon))
 	if err != nil {
 		return err
 	}

@@ -629,6 +629,39 @@ ran never had one. A waker with no cursor to resume from opens at the bucket's e
 settled start that passed every key writes that revision as the bucket's first cursor; a
 bucket nothing was ever written to (last revision 0) is not uncompared at all.
 
+**Work in flight recovers through what already exists** (read against the code and ruled
+2026-11-28): the three raw sources classed in-flight need no predicate of their own.
+
+- A waiter the dispatch ledger refused is registered in memory only, and a first-time
+  waiter writes nothing to status; but every refused pass returns a `Due` (a minute or
+  two), which a pass persists as `next_due`, and the ledger's slots are rebuilt at a start
+  from the indexed dispatches in flight. A waiter is a due key.
+- A file waiting for transcode admission (`status.transcode.phase` Planned) has no timer.
+  The admission ledger rebuilds at a start from lists by that selectable field, grants
+  nothing until it has, and a grant or a changed wait reason queues the file through S22.
+- The graft Jobs' watch drops creates, so its first list wakes nothing even today; a graft
+  in flight rechecks every minute, again a `next_due`.
+- A lost answer is acted on in a pass: a search unanswered for 15 minutes is withdrawn and
+  asked again, a missing probe record is requested at once, a queued transcode re-writes
+  its request every minute.
+
+**Required before the flip**: four proofs -- a ledger waiter's pass leaves a `next_due`
+and the due loader wakes it after a restart; a graft in flight likewise; a Planned file is
+granted and woken after a restart with no pass of its own; a search answer written and
+expired while no manager ran is dispatched again after the timeout -- and the structural
+guard that makes a fifth unnecessary: the per-planner time test, extended to the item
+stages (the same inputs at t and t+Δ plan the same unless t+Δ is past the due time the
+planner returned), which an in-flight branch that times out with no `Due` fails. Idle
+(`SkipInitial`) must stay a class with no timed work: an idle item has no `next_due`
+until the pacer has visited it.
+
+**The reckoning's due set has a horizon** (`DueHorizon`, 15 minutes): a key due within it
+counts as due, since a resumable start passes it then and what the start-up pass writes
+for it now is only earlier. A test holds the horizon to the longest in-flight retry or
+timeout (the search timeout sets it). The **unknown count** stays high in shadow mode
+(10,781 at set 7's start): items idle at a start have never been passed since progress
+was recorded; they cannot be misses, and the pacer's second lane (2.3) passes them once.
+
 **The comparison is armed per source** (the architect, 2026-11-28). A start that cannot
 answer for a source -- a bucket with no cursor of its incarnation, the custom resources
 before a start has recorded them -- is compared for the rest and says which it could not
