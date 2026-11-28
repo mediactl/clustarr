@@ -45,6 +45,33 @@ import (
 
 // handleSettings renders the Settings page from the current cluster state,
 // read directly through Options.Reader for every kind the page shows.
+// handleSettingsKind renders one Settings category's page (2026-11-28,
+// the Liquid Glass redesign: the Settings page lists the categories, each
+// opening its own page of cards and Add).
+func (s *Server) handleSettingsKind(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	if !views.SettingsKind(kind) {
+		notFound(w, r)
+		return
+	}
+	ctx := r.Context()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	l := views.SettingsLists{
+		RootFolders:       s.listRootFolders(ctx),
+		QualityProfiles:   s.listQualityProfiles(ctx),
+		Indexers:          s.listIndexers(ctx),
+		IndexerProxies:    s.listIndexerProxies(ctx),
+		DownloadClients:   s.downloadClients(ctx),
+		MetadataProviders: s.listMetadataProviders(ctx),
+		SubtitleProviders: s.listSubtitleProviders(ctx),
+		SubtitleProfiles:  s.listSubtitleProfiles(ctx),
+		TranscodeProfiles: s.listTranscodeProfiles(ctx),
+	}
+	if err := views.SettingsCategory(kind, l).Render(ctx, w); err != nil {
+		logging.FromContext(ctx).Error("render settings category", "kind", kind, "err", err)
+	}
+}
+
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

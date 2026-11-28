@@ -38,6 +38,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
+	"github.com/mediactl/clustarr/ui/components/item"
 )
 
 // settingsReturnPath is every Settings-page form's "return" field: back to
@@ -71,97 +72,213 @@ templ Settings(
 	subtitleProfiles []subtitlev1.SubtitleProfile,
 	transcodeProfiles []transcodev1.TranscodeProfile,
 ) {
+	{{ l := SettingsLists{rootFolders, qualityProfiles, indexers, indexerProxies, downloadClients, metadataProviders, subtitleProviders, subtitleProfiles, transcodeProfiles} }}
 	@Layout("Settings") {
-		<h1 class="mx-auto mb-6 max-w-5xl">Settings</h1>
-		<div class="mx-auto max-w-5xl space-y-7" data-settings-sections>
-			<h2 data-group-header class="-mb-5">Library</h2>
-			<div data-settings-group>
-			@settingsSection("Root Folders", "rootfolders", objectNames(rootFolders)) {
-				if len(rootFolders) == 0 {
-					@settingsEmpty("No root folders configured.")
-				}
-				for _, rf := range rootFolders {
-					@rootFolderCard(rf)
-				}
+		<h1 class="mb-6">Settings</h1>
+		<div class="max-w-2xl space-y-7" data-settings-sections>
+			for _, g := range settingsGroups {
+				<section>
+					<h2 data-group-header>{ g.Label }</h2>
+					@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": g.Label}}) {
+						for _, slug := range g.Slugs {
+							@settingsRow(slug, l.names(slug))
+						}
+					}
+				</section>
 			}
-			@settingsSection("Quality Profiles", "qualityprofiles", objectNames(qualityProfiles)) {
-				if len(qualityProfiles) == 0 {
-					@settingsEmpty("No quality profiles configured.")
-				}
-				for _, qp := range qualityProfiles {
-					@qualityProfileCard(qp)
-				}
-			}
-			</div>
-			<h2 data-group-header class="-mb-5">Sources</h2>
-			<div data-settings-group>
-			@settingsSection("Indexers", "indexers", objectNames(indexers)) {
-				if len(indexers) == 0 {
-					@settingsEmpty("No indexers configured.")
-				}
-				for _, idx := range indexers {
-					@indexerCard(idx)
-				}
-			}
-			@settingsSection("Indexer Proxies", "indexerproxies", objectNames(indexerProxies)) {
-				if len(indexerProxies) == 0 {
-					@settingsEmpty("No indexer proxies configured.")
-				}
-				for _, p := range indexerProxies {
-					@indexerProxyCard(p)
-				}
-			}
-			@settingsSection("Download Clients", "downloadclients", objectNames(downloadClients)) {
-				if len(downloadClients) == 0 {
-					@settingsEmpty("No download clients configured.")
-				}
-				for _, dc := range downloadClients {
-					@downloadClientSettingsCard(dc)
-				}
-			}
-			</div>
-			<h2 data-group-header class="-mb-5">Metadata</h2>
-			<div data-settings-group>
-			@settingsSection("Metadata Providers", "metadataproviders", objectNames(metadataProviders)) {
-				if len(metadataProviders) == 0 {
-					@settingsEmpty("No metadata providers configured.")
-				}
-				for _, mp := range metadataProviders {
-					@metadataProviderCard(mp)
-				}
-			}
-			</div>
-			<h2 data-group-header class="-mb-5">Subtitles</h2>
-			<div data-settings-group>
-			@settingsSection("Subtitle Providers", "subtitleproviders", objectNames(subtitleProviders)) {
-				if len(subtitleProviders) == 0 {
-					@settingsEmpty("No subtitle providers configured.")
-				}
-				for _, sp := range subtitleProviders {
-					@subtitleProviderCard(sp)
-				}
-			}
-			@settingsSection("Subtitle Profiles", "subtitleprofiles", objectNames(subtitleProfiles)) {
-				if len(subtitleProfiles) == 0 {
-					@settingsEmpty("No subtitle profiles configured.")
-				}
-				for _, sp := range subtitleProfiles {
-					@subtitleProfileCard(sp)
-				}
-			}
-			</div>
-			<h2 data-group-header class="-mb-5">Transcoding</h2>
-			<div data-settings-group>
-			@settingsSection("Transcode Profiles", "transcodeprofiles", objectNames(transcodeProfiles)) {
-				if len(transcodeProfiles) == 0 {
-					@settingsEmpty("No transcode profiles configured.")
-				}
-				for _, tp := range transcodeProfiles {
-					@transcodeProfileCard(tp)
-				}
-			}
-			</div>
 		</div>
+	}
+}
+
+// SettingsLists are every settings kind's objects.
+type SettingsLists struct {
+	RootFolders       []catalogv1.RootFolder
+	QualityProfiles   []catalogv1.QualityProfile
+	Indexers          []indexv1.Indexer
+	IndexerProxies    []indexv1.IndexerProxy
+	DownloadClients   []downloadv1.DownloadClient
+	MetadataProviders []catalogv1.MetadataProvider
+	SubtitleProviders []subtitlev1.SubtitleProvider
+	SubtitleProfiles  []subtitlev1.SubtitleProfile
+	TranscodeProfiles []transcodev1.TranscodeProfile
+}
+
+// names are a kind's objects' names, for its row's count and summary.
+func (l SettingsLists) names(slug string) []string {
+	switch slug {
+	case "rootfolders":
+		return objectNames(l.RootFolders)
+	case "qualityprofiles":
+		return objectNames(l.QualityProfiles)
+	case "indexers":
+		return objectNames(l.Indexers)
+	case "indexerproxies":
+		return objectNames(l.IndexerProxies)
+	case "downloadclients":
+		return objectNames(l.DownloadClients)
+	case "metadataproviders":
+		return objectNames(l.MetadataProviders)
+	case "subtitleproviders":
+		return objectNames(l.SubtitleProviders)
+	case "subtitleprofiles":
+		return objectNames(l.SubtitleProfiles)
+	case "transcodeprofiles":
+		return objectNames(l.TranscodeProfiles)
+	}
+	return nil
+}
+
+// settingsGroups are Settings' categories by group (2026-11-28, the Liquid
+// Glass redesign, after iOS Settings).
+var settingsGroups = []struct {
+	Label string
+	Slugs []string
+}{
+	{"Library", []string{"rootfolders", "qualityprofiles"}},
+	{"Sources", []string{"indexers", "indexerproxies", "downloadclients"}},
+	{"Metadata", []string{"metadataproviders"}},
+	{"Subtitles", []string{"subtitleproviders", "subtitleprofiles"}},
+	{"Transcoding", []string{"transcodeprofiles"}},
+}
+
+// SettingsKind reports whether slug is one of the Settings categories.
+func SettingsKind(slug string) bool {
+	return settingsTitle(slug) != ""
+}
+
+// settingsTitle is a category's name.
+func settingsTitle(slug string) string {
+	switch slug {
+	case "rootfolders":
+		return "Root Folders"
+	case "qualityprofiles":
+		return "Quality Profiles"
+	case "indexers":
+		return "Indexers"
+	case "indexerproxies":
+		return "Indexer Proxies"
+	case "downloadclients":
+		return "Download Clients"
+	case "metadataproviders":
+		return "Metadata Providers"
+	case "subtitleproviders":
+		return "Subtitle Providers"
+	case "subtitleprofiles":
+		return "Subtitle Profiles"
+	case "transcodeprofiles":
+		return "Transcode Profiles"
+	}
+	return ""
+}
+
+// settingsRow is one category on the Settings page: its glyph tile, name
+// and what it holds, its count and a chevron, opening its page.
+templ settingsRow(slug string, names []string) {
+	@item.Item(item.Props{Href: "/settings/" + slug, Size: item.SizeSm, Attributes: templ.Attributes{"data-settings-kind": slug, "data-settings-count": fmt.Sprint(len(names))}}) {
+		@item.Media() {
+			<span data-icon-tile={ settingsTile(slug) }>
+				@icon.Icon(settingsGlyph(slug))()
+			</span>
+		}
+		@item.Content() {
+			@item.Title() {
+				{ settingsTitle(slug) }
+			}
+			if len(names) > 0 {
+				@item.Description(item.DescriptionProps{Class: "line-clamp-1", Attributes: templ.Attributes{"data-settings-summary": true}}) {
+					{ namesSummary(names) }
+				}
+			}
+		}
+		@item.Actions() {
+			<span class="text-subheadline text-label-2 tabular-nums">{ fmt.Sprint(len(names)) }</span>
+			@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
+		}
+	}
+}
+
+// SettingsCategory is one category's page (2026-11-28): its large title
+// with Add, then its objects' cards.
+templ SettingsCategory(slug string, l SettingsLists) {
+	@Shell(Chrome{Title: settingsTitle(slug), Nav: "/settings", Crumbs: []Crumb{{Label: "Settings", Href: "/settings"}, {Label: settingsTitle(slug)}}}) {
+		<div data-page-header class="mb-5 flex items-end justify-between gap-4">
+			<h1>{ settingsTitle(slug) }</h1>
+			@button.Button(button.Props{Href: "/settings/new/" + slug, Size: button.SizeIcon, ID: "add-" + slug, Attributes: ModalOpen(templ.Attributes{"data-action": "add", "aria-label": "Add to " + settingsTitle(slug), "title": "Add"})}) {
+				@icon.Icon("plus")(icon.Props{Class: "size-5"})
+			}
+		</div>
+		<div id={ slug } class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-settings-kind={ slug } data-settings-count={ fmt.Sprint(len(l.names(slug))) }>
+			@settingsKindCards(slug, l)
+		</div>
+	}
+}
+
+// settingsKindCards are a category's objects as cards.
+templ settingsKindCards(slug string, l SettingsLists) {
+	switch slug {
+		case "rootfolders":
+			if len(l.RootFolders) == 0 {
+				@settingsEmpty("No root folders configured.")
+			}
+			for _, rf := range l.RootFolders {
+				@rootFolderCard(rf)
+			}
+		case "qualityprofiles":
+			if len(l.QualityProfiles) == 0 {
+				@settingsEmpty("No quality profiles configured.")
+			}
+			for _, qp := range l.QualityProfiles {
+				@qualityProfileCard(qp)
+			}
+		case "indexers":
+			if len(l.Indexers) == 0 {
+				@settingsEmpty("No indexers configured.")
+			}
+			for _, idx := range l.Indexers {
+				@indexerCard(idx)
+			}
+		case "indexerproxies":
+			if len(l.IndexerProxies) == 0 {
+				@settingsEmpty("No indexer proxies configured.")
+			}
+			for _, p := range l.IndexerProxies {
+				@indexerProxyCard(p)
+			}
+		case "downloadclients":
+			if len(l.DownloadClients) == 0 {
+				@settingsEmpty("No download clients configured.")
+			}
+			for _, dc := range l.DownloadClients {
+				@downloadClientSettingsCard(dc)
+			}
+		case "metadataproviders":
+			if len(l.MetadataProviders) == 0 {
+				@settingsEmpty("No metadata providers configured.")
+			}
+			for _, mp := range l.MetadataProviders {
+				@metadataProviderCard(mp)
+			}
+		case "subtitleproviders":
+			if len(l.SubtitleProviders) == 0 {
+				@settingsEmpty("No subtitle providers configured.")
+			}
+			for _, sp := range l.SubtitleProviders {
+				@subtitleProviderCard(sp)
+			}
+		case "subtitleprofiles":
+			if len(l.SubtitleProfiles) == 0 {
+				@settingsEmpty("No subtitle profiles configured.")
+			}
+			for _, sp := range l.SubtitleProfiles {
+				@subtitleProfileCard(sp)
+			}
+		case "transcodeprofiles":
+			if len(l.TranscodeProfiles) == 0 {
+				@settingsEmpty("No transcode profiles configured.")
+			}
+			for _, tp := range l.TranscodeProfiles {
+				@transcodeProfileCard(tp)
+			}
 	}
 }
 
@@ -235,57 +352,6 @@ func namesSummary(names []string) string {
 		return strings.Join(names, ", ")
 	}
 	return fmt.Sprintf("%s and %d more", strings.Join(names[:show], ", "), len(names)-show)
-}
-
-// settingsSection is one kind's objects as an accordion area (owner,
-// 2026-11-16: "Consider making each section an accordion area to simplify
-// the page"; "The Add button ... should be right aligned and follow
-// standard shadcn styling patterns"): a Card that is a collapsible. Its
-// header is shadcn's own -- the title (the kind and a count), the
-// description (the first objects' names) and, in the action slot at the
-// header's end, Add and the chevron -- and its content is the cards, three
-// or four to a row on a wide screen ("condense the cards into 3 or 4
-// columns instead of the existing two"). The title and the chevron both
-// toggle it. Every section starts closed; settings.js reopens the ones the
-// reader left open, and the one the address names (/settings#indexers).
-// (shadcn-templ's own accordion was tried first: under the pinned CLI its
-// script is bundled ahead of the runtime it needs and stops every
-// component's.)
-templ settingsSection(title, slug string, names []string) {
-	// scroll-mt: an address naming the section leaves room for the top bar
-	@card.Card(card.Props{ID: slug, Class: "scroll-mt-16", Attributes: templ.Attributes{"data-settings-kind": slug, "data-settings-count": fmt.Sprint(len(names))}}) {
-		@collapsible.Collapsible(collapsible.Props{Class: "flex flex-col gap-(--card-spacing)"}) {
-			@card.Header() {
-				@card.Title(card.TitleProps{Class: "flex items-center gap-3"}) {
-					<span data-icon-tile={ settingsTile(slug) } class="shrink-0">
-						@icon.Icon(settingsGlyph(slug))()
-					</span>
-					@sectionTitleTrigger() {
-						{ title }
-						<span data-settings-n class="font-normal text-label-2 tabular-nums">{ fmt.Sprint(len(names)) }</span>
-					}
-				}
-				if len(names) > 0 {
-					@card.Description(card.DescriptionProps{Class: "min-w-0 truncate", Attributes: templ.Attributes{"data-settings-summary": true}}) {
-						{ namesSummary(names) }
-					}
-				}
-				@card.Action(card.ActionProps{Class: "flex items-center gap-2 self-center"}) {
-					@button.Button(button.Props{Href: "/settings/new/" + slug, Size: button.SizeIconSm, Variant: button.VariantSecondary, ID: "add-" + slug, Attributes: ModalOpen(templ.Attributes{"data-action": "add", "aria-label": "Add to " + title, "title": "Add"})}) {
-						@icon.Icon("plus")()
-					}
-					@sectionChevron(title)
-				}
-			}
-			@collapsible.Content() {
-				@card.Content() {
-					<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-						{ children... }
-					</div>
-				}
-			}
-		}
-	}
 }
 
 // sectionTitleTrigger is an accordion area's title as its collapsible's

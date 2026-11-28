@@ -206,31 +206,34 @@ func TestSavingAnIndexerRecordsItsDefinitionSettings(t *testing.T) {
 // "condense the cards into 3 or 4 columns instead of the existing two";
 // "Consider making each section an accordion area"; "The Add button ...
 // should be right aligned and follow standard shadcn styling patterns").
-func TestTheSettingsPageIsAccordionAreasOfDenseCards(t *testing.T) {
+// TestTheSettingsPageListsItsCategoriesAndEachHasAPage: Settings is iOS
+// Settings (2026-11-28, the Liquid Glass redesign; accordion areas of cards
+// from 2026-11-16 until then): its categories as grouped rows, each its
+// glyph tile, name, what it holds and its count, opening its own page; a
+// category's page is its large title with Add, then its objects' cards.
+func TestTheSettingsPageListsItsCategoriesAndEachHasAPage(t *testing.T) {
 	srv, _ := settingsServer(t, usenetClient())
 	rec := get(t, srv, "/settings")
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-
-	// each kind a card that is a collapsible, closed as the page lands
-	requireTag(t, body, `data-settings-kind="downloadclients"`, `id="downloadclients"`, `data-slot="card"`, `data-settings-count="1"`)
+	row := requireTag(t, body, `data-settings-kind="downloadclients"`, `href="/settings/downloadclients"`, `data-settings-count="1"`)
+	require.NotEmpty(t, row)
 	section := body[strings.Index(body, `data-settings-kind="downloadclients"`):]
 	section = section[:strings.Index(section, `data-settings-kind="metadataproviders"`)]
-	requireTag(t, section, `data-slot="collapsible"`, `data-closed`)
-	requireTag(t, section, `data-slot="collapsible-content"`, `hidden`)
-	// shadcn's header: the title, the names as its description, and Add in
-	// the action slot, which the header's own layout puts at its end
-	header := section[strings.Index(section, `data-slot="card-header"`):strings.Index(section, `data-slot="collapsible-content"`)]
-	require.Contains(t, header, `data-slot="card-title"`)
-	require.Contains(t, header, "Download Clients")
-	requireTag(t, header, `data-slot="card-description"`, `data-settings-summary`)
-	require.Contains(t, header, "eweka")
-	action := header[strings.Index(header, `data-slot="card-action"`):]
-	requireTag(t, action, `href="/settings/new/downloadclients"`, `data-action="add"`)
-	require.Equal(t, 2, strings.Count(header, `data-templ-controls=`), "the title and the chevron both open the section")
-	// three or four cards to a row on a wide screen
-	require.Contains(t, section, `xl:grid-cols-3 2xl:grid-cols-4`)
-	requireTag(t, section, `data-download-client="media/eweka"`, `data-slot="card"`)
+	require.Contains(t, section, "Download Clients")
+	requireTag(t, section, `data-settings-summary`)
+	require.Contains(t, section, "eweka")
+	require.NotContains(t, body, `data-download-client="media/eweka"`, "the cards are the category's page's")
+	require.NotContains(t, body, `href="/settings/new/downloadclients"`, "Add is the category's page's")
+
+	rec = get(t, srv, "/settings/downloadclients")
+	require.Equal(t, http.StatusOK, rec.Code)
+	page := rec.Body.String()
+	require.Regexp(t, `<h1[^>]*>Download Clients</h1>`, page)
+	requireTag(t, page, `href="/settings/new/downloadclients"`, `data-action="add"`)
+	requireTag(t, page, `data-download-client="media/eweka"`, `data-slot="card"`)
+	requireTag(t, page, `data-back`, `href="/settings"`)
+	require.Equal(t, http.StatusNotFound, get(t, srv, "/settings/nosuchkind").Code)
 }
 
 func TestAFormsAdvancedSectionsStartClosed(t *testing.T) {

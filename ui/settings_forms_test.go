@@ -89,14 +89,27 @@ func post(t *testing.T, srv *ui.Server, path string, form url.Values) *httptest.
 	return rec
 }
 
+// settingsPages is every Settings category's page, one after another: what
+// the Settings page itself held until its categories had pages of their own
+// (2026-11-28, the Liquid Glass redesign).
+func settingsPages(t *testing.T, srv *ui.Server) string {
+	t.Helper()
+	var b strings.Builder
+	for _, k := range []string{"rootfolders", "qualityprofiles", "indexers", "indexerproxies", "downloadclients",
+		"metadataproviders", "subtitleproviders", "subtitleprofiles", "transcodeprofiles"} {
+		rec := get(t, srv, "/settings/"+k)
+		require.Equal(t, http.StatusOK, rec.Code, k)
+		b.WriteString(rec.Body.String())
+	}
+	return b.String()
+}
+
 func TestSettingsPageLinksAddEditAndDelete(t *testing.T) {
 	qp := &catalogv1.QualityProfile{ObjectMeta: metav1.ObjectMeta{Name: "hd-1080p"}, Spec: catalogv1.QualityProfileSpec{
 		MediaKind: catalogv1.ProfileMediaKindVideo, Tiers: []catalogv1.Tier{{Name: "hd", Qualities: []string{"WEBDL-1080p"}}}, Cutoff: "hd",
 	}}
 	srv, _ := settingsServer(t, usenetClient(), qp)
-	rec := get(t, srv, "/settings")
-	require.Equal(t, http.StatusOK, rec.Code)
-	body := rec.Body.String()
+	body := settingsPages(t, srv)
 	for _, k := range actions.ConfigKinds() {
 		if k.Slug == "importlists" {
 			// managed on the Import Lists page (TestImportListsPageHasAddEditAndDelete), not here

@@ -50,7 +50,7 @@ func TestSettingsPageRendersWithoutACluster(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/settings", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 
-	body := rec.Body.String()
+	body := settingsPages(t, srv)
 	for _, want := range []string{
 		"No root folders configured.",
 		"No quality profiles configured.",
@@ -124,7 +124,7 @@ func TestSettingsPageRendersEachKindWithDataAttributes(t *testing.T) {
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/settings", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
-	body := rec.Body.String()
+	body := settingsPages(t, srv)
 
 	require.Contains(t, body, `data-root-folder="default/movies"`)
 	require.Contains(t, body, `action="/settings/rootfolders/default/movies"`)
