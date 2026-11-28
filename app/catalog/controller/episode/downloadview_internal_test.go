@@ -20,6 +20,7 @@ package episode
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,6 +28,8 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
+	"github.com/mediactl/clustarr/app/catalog/controller/rollup/rolluptest"
 )
 
 // The Episode's own view of its Series' entries, read off the Series in
@@ -61,4 +64,49 @@ func TestTheEpisodesDownloadViewIsOfTheEntriesCoveringIt(t *testing.T) {
 		assert.Equal(t, active, a, name)
 		assert.Equal(t, donor, d, name)
 	}
+}
+
+// What S24 compares of an entry is what the Episode reads of one, here
+// off the Series in hand: for each field of a download entry, changed
+// alone on a covering entry beside a second one, a view that moved means
+// rollup.MovedCoverage says the episode's coverage moved.
+func TestS24ComparesEveryFieldTheEpisodesDownloadViewReads(t *testing.T) {
+	number := catalogv1alpha1.EpisodeNumber{Season: 1, Number: 2}
+	ep := &catalogv1alpha1.Episode{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "show-s01e02"},
+		Spec:       catalogv1alpha1.EpisodeSpec{SeriesRef: "show", SeasonNumber: 1, EpisodeNumber: 2},
+	}
+	at := metav1.NewTime(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))
+	later := metav1.NewTime(at.Add(30 * time.Minute))
+	base := catalogv1alpha1.DownloadEntry{ID: "first", UID: "uid-first", Phase: commonv1.DownloadPhaseDownloading, GrabbedAt: at, Episodes: []catalogv1alpha1.EpisodeNumber{number}}
+	other := catalogv1alpha1.DownloadEntry{ID: "second", UID: "uid-second", Phase: commonv1.DownloadPhaseQueued, GrabbedAt: later, Episodes: []catalogv1alpha1.EpisodeNumber{number}}
+	type view struct {
+		active    string
+		phase     catalogv1alpha1.EpisodePhase
+		overlaid  bool
+		donorOpen bool
+	}
+	render := func(entry catalogv1alpha1.DownloadEntry) view {
+		s := &catalogv1alpha1.Series{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "show"}}
+		s.Status.Downloads = []catalogv1alpha1.DownloadEntry{entry, other}
+		dl, donor := downloadView(context.Background(), ep, s)
+		v := view{donorOpen: donor}
+		if dl != nil {
+			v.active = dl.ID
+		}
+		v.phase, v.overlaid = DownloadOverlay(dl)
+		return v
+	}
+	was := render(base)
+	require.Equal(t, "first", was.active)
+	checked := 0
+	for field, changed := range rolluptest.EachFieldChanged(base, func(e catalogv1alpha1.DownloadEntry) catalogv1alpha1.DownloadEntry { return *e.DeepCopy() }) {
+		if was == render(changed) {
+			continue
+		}
+		checked++
+		moved, _ := rollup.MovedCoverage([]catalogv1alpha1.DownloadEntry{base, other}, []catalogv1alpha1.DownloadEntry{changed, other}, nil, nil)
+		assert.Contains(t, moved, number, "the Episode reads an entry's %s, and S24 does not wake it when that alone changes", field)
+	}
+	assert.GreaterOrEqual(t, checked, 2, "the view moved for too few fields for this to be a test of anything (the phase and the grab time at least)")
 }
