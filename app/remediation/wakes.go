@@ -89,6 +89,15 @@ type wakeTable struct {
 	triggers []string
 	index    map[string]uint8
 	peak     int
+	// The sources' sequences (floors.go): seqs and moreSeqs are what each
+	// queued key holds, flying what each running pass took; sources the
+	// ordered sources by index; progress the writer, nil for none.
+	seqs     map[Key]seqNote
+	moreSeqs map[Key][]srcSeq
+	flying   map[Key][]srcSeq
+	sources  []*floorSource
+	srcIndex map[string]uint8
+	progress ProgressWriter
 	// queue is the controller's queue, seen at a source's first add;
 	// running counts the passes begun and not ended; started is when the
 	// first began, which starts the watch for the start to settle.
@@ -97,8 +106,9 @@ type wakeTable struct {
 	started time.Time
 	// names is every source name a handler or raw source was tagged with:
 	// with StartSuffix and the three non-source triggers, the whole set a
-	// pass can be counted under.
+	// pass can be counted under. raw is those of them that are raw sources.
 	names map[string]struct{}
+	raw   map[string]struct{}
 	// settleQuiet and settlePoll are the quiet that ends a start and how
 	// often it is looked for; a test shortens them.
 	settleQuiet, settlePoll time.Duration
@@ -106,7 +116,8 @@ type wakeTable struct {
 
 func newWakeTable() *wakeTable {
 	w := &wakeTable{
-		now: map[Key]wakeNote{}, later: map[Key]uint8{}, names: map[string]struct{}{}, index: map[string]uint8{},
+		now: map[Key]wakeNote{}, later: map[Key]uint8{}, names: map[string]struct{}{}, raw: map[string]struct{}{}, index: map[string]uint8{},
+		seqs: map[Key]seqNote{}, moreSeqs: map[Key][]srcSeq{}, flying: map[Key][]srcSeq{}, srcIndex: map[string]uint8{},
 		settleQuiet: 5 * time.Second, settlePoll: time.Second,
 	}
 	// Index 0 is the timer's: a note that cannot be indexed reads as it.
@@ -189,36 +200,61 @@ func (w *wakeTable) settle() {
 	}
 }
 
+// wakeAt is what an add carries beside its trigger (floors.go): the
+// sequence of the ordered source whose event it answers, whether it is
+// owed (asked for by something no floor replays), and where the keys one
+// event added are gathered.
+type wakeAt struct {
+	hasSeq bool
+	src    uint8
+	seq    int64
+	owe    bool
+	named  *[]Key
+}
+
 // note records that trigger asked for k now.
-func (w *wakeTable) note(k Key, trigger string) {
+func (w *wakeTable) note(k Key, trigger string) { w.noteAt(k, trigger, wakeAt{}, false) }
+
+// delayed counts an add made with a delay: it is a request, but the pass
+// it leads to runs when the queue fires it, which nothing here sees, so it
+// reads TriggerTimer.
+func (w *wakeTable) delayed(k Key, trigger string) { w.noteAt(k, trigger, wakeAt{}, true) }
+
+// noteAt records a request for k before its add reaches the queue: the
+// trigger (unless the add is delayed), the source's sequence it holds, and
+// the owe when nothing replays what asked. The owe is told to the writer
+// here, before the add: an add made first lets a pass begin, and end,
+// before the owe exists, and nothing would settle it.
+func (w *wakeTable) noteAt(k Key, trigger string, at wakeAt, delayed bool) {
 	if w == nil {
 		return
 	}
 	metrics.RemediationWakesTotal.WithLabelValues(string(k.Kind), trigger).Inc()
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	id, note := w.id(trigger), w.now[k]
-	for _, have := range note.ids[:note.n] {
-		if have == id {
-			return
+	if !delayed {
+		id, note := w.id(trigger), w.now[k]
+		seen := false
+		for _, have := range note.ids[:note.n] {
+			seen = seen || have == id
+		}
+		if !seen && note.n < wakeNotesMax {
+			note.ids[note.n] = id
+			note.n++
+			w.now[k] = note
+			w.peak = max(w.peak, len(w.now))
 		}
 	}
-	if note.n < wakeNotesMax {
-		note.ids[note.n] = id
-		note.n++
-		w.now[k] = note
-		w.peak = max(w.peak, len(w.now))
+	if at.hasSeq {
+		w.holdLocked(k, at.src, at.seq)
 	}
-}
-
-// delayed counts an add made with a delay: it is a request, but the pass
-// it leads to runs when the queue fires it, which nothing here sees, so it
-// reads TriggerTimer.
-func (w *wakeTable) delayed(k Key, trigger string) {
-	if w == nil {
-		return
+	progress := w.progress
+	w.mu.Unlock()
+	if at.named != nil {
+		*at.named = append(*at.named, k)
 	}
-	metrics.RemediationWakesTotal.WithLabelValues(string(k.Kind), trigger).Inc()
+	if at.owe && progress != nil {
+		progress.Owe(trigger, k)
+	}
 }
 
 // requeued records what the pass that just ended left k: TriggerRetry or
@@ -255,6 +291,7 @@ func (w *wakeTable) take(k Key) []string {
 	note, later := w.now[k], w.later[k]
 	delete(w.now, k)
 	delete(w.later, k)
+	w.takeSeqsLocked(k)
 	if len(w.now) == 0 && w.peak > wakeTableShrink {
 		w.now, w.peak = map[Key]wakeNote{}, 0
 	}
@@ -270,6 +307,12 @@ func (w *wakeTable) take(k Key) []string {
 
 // tag is q for one source: every add through it is noted under trigger.
 func (w *wakeTable) tag(q workqueue.TypedRateLimitingInterface[Key], trigger string) workqueue.TypedRateLimitingInterface[Key] {
+	return w.tagAt(q, trigger, wakeAt{})
+}
+
+// tagAt is tag for the adds answering one event, or a source whose adds
+// are owed.
+func (w *wakeTable) tagAt(q workqueue.TypedRateLimitingInterface[Key], trigger string, at wakeAt) workqueue.TypedRateLimitingInterface[Key] {
 	if w == nil {
 		return q
 	}
@@ -279,9 +322,9 @@ func (w *wakeTable) tag(q workqueue.TypedRateLimitingInterface[Key], trigger str
 	}
 	w.mu.Unlock()
 	if pq, ok := q.(priorityqueue.PriorityQueue[Key]); ok {
-		return taggedPriorityQueue{PriorityQueue: pq, w: w, trigger: trigger}
+		return taggedPriorityQueue{PriorityQueue: pq, w: w, trigger: trigger, at: at}
 	}
-	return taggedQueue{TypedRateLimitingInterface: q, w: w, trigger: trigger}
+	return taggedQueue{TypedRateLimitingInterface: q, w: w, trigger: trigger, at: at}
 }
 
 // taggedQueue notes a source's adds to a queue with no priorities (a
@@ -290,24 +333,21 @@ type taggedQueue struct {
 	workqueue.TypedRateLimitingInterface[Key]
 	w       *wakeTable
 	trigger string
+	at      wakeAt
 }
 
 func (q taggedQueue) Add(k Key) {
-	q.w.note(k, q.trigger)
+	q.w.noteAt(k, q.trigger, q.at, false)
 	q.TypedRateLimitingInterface.Add(k)
 }
 
 func (q taggedQueue) AddAfter(k Key, d time.Duration) {
-	if d > 0 {
-		q.w.delayed(k, q.trigger)
-	} else {
-		q.w.note(k, q.trigger)
-	}
+	q.w.noteAt(k, q.trigger, q.at, d > 0)
 	q.TypedRateLimitingInterface.AddAfter(k, d)
 }
 
 func (q taggedQueue) AddRateLimited(k Key) {
-	q.w.note(k, q.trigger)
+	q.w.noteAt(k, q.trigger, q.at, false)
 	q.TypedRateLimitingInterface.AddRateLimited(k)
 }
 
@@ -318,34 +358,27 @@ type taggedPriorityQueue struct {
 	priorityqueue.PriorityQueue[Key]
 	w       *wakeTable
 	trigger string
+	at      wakeAt
 }
 
 func (q taggedPriorityQueue) Add(k Key) {
-	q.w.note(k, q.trigger)
+	q.w.noteAt(k, q.trigger, q.at, false)
 	q.PriorityQueue.Add(k)
 }
 
 func (q taggedPriorityQueue) AddAfter(k Key, d time.Duration) {
-	if d > 0 {
-		q.w.delayed(k, q.trigger)
-	} else {
-		q.w.note(k, q.trigger)
-	}
+	q.w.noteAt(k, q.trigger, q.at, d > 0)
 	q.PriorityQueue.AddAfter(k, d)
 }
 
 func (q taggedPriorityQueue) AddRateLimited(k Key) {
-	q.w.note(k, q.trigger)
+	q.w.noteAt(k, q.trigger, q.at, false)
 	q.PriorityQueue.AddRateLimited(k)
 }
 
 func (q taggedPriorityQueue) AddWithOpts(o priorityqueue.AddOpts, keys ...Key) {
 	for _, k := range keys {
-		if o.After > 0 {
-			q.w.delayed(k, q.trigger)
-		} else {
-			q.w.note(k, q.trigger)
-		}
+		q.w.noteAt(k, q.trigger, q.at, o.After > 0)
 	}
 	q.PriorityQueue.AddWithOpts(o, keys...)
 }
@@ -396,8 +429,73 @@ type taggedSource struct {
 	name string
 }
 
+// How a restart recovers the wakes a raw source had made and the loop had
+// not yet passed (the resumable-reconcile design §3.3). A source the loop
+// registers as a watch of a kind needs no entry: a library kind's events
+// are replayed from the kind's floor, and a resource's are written down as
+// owed with its handled resourceVersion (watchmux.go).
+const (
+	// RecoverFloor is a records waker: its bucket is replayed from the
+	// bucket's floor.
+	RecoverFloor = "floor"
+	// RecoverInFlight wakes only keys with work in flight, which a start
+	// enqueues from the indexed status phases.
+	RecoverInFlight = "in-flight"
+	// RecoverRedelivery is a consumer whose unacknowledged messages come
+	// again.
+	RecoverRedelivery = "redelivery"
+	// RecoverOwed is a leader-local book nothing replays: each of its adds
+	// is written down as owed until the key's pass.
+	RecoverOwed = "owed"
+)
+
+// rawRecovery is every raw source the loop registers and how its wakes
+// are recovered. A raw source with no entry fails
+// TestEveryRawSourceSaysHowARestartRecoversItsWakes: a new one declares it.
+var rawRecovery = map[string]string{
+	"S15/graft-jobs":             RecoverInFlight,
+	"S16/clustarr-probes":        RecoverFloor,
+	"S17/clustarr-transcodes":    RecoverFloor,
+	"S18/clustarr-grafts":        RecoverFloor,
+	"S19/clustarr-subtitles":     RecoverFloor,
+	"S20/clustarr-markers":       RecoverFloor,
+	"S21/clustarr-segments":      RecoverFloor,
+	"S22/admission":              RecoverInFlight,
+	"S25/clustarr-item-metadata": RecoverFloor,
+	"S26/clustarr-artwork":       RecoverFloor,
+	"S27/clustarr-image-sets":    RecoverFloor,
+	"S27/clustarr-transfers":     RecoverFloor,
+	"S28/clustarr-imports":       RecoverFloor,
+	"S29/clustarr-searches":      RecoverFloor,
+	"S30":                        RecoverRedelivery,
+	"S40/clustarr-nfo":           RecoverFloor,
+	"backlog":                    RecoverOwed,
+	"delivery":                   RecoverRedelivery,
+	"dubs":                       RecoverOwed,
+	"engines/clustarr-engines":   RecoverFloor,
+	"ledger":                     RecoverInFlight,
+	"seed/clustarr-transfers":    RecoverFloor,
+	"slots/wake":                 RecoverInFlight,
+	"wanted":                     RecoverOwed,
+}
+
+// SourceRecovery is how a restart recovers raw source name's wakes; false
+// for a name with no entry.
+func SourceRecovery(name string) (string, bool) {
+	r, ok := rawRecovery[name]
+	return r, ok
+}
+
+// RawSourceNames is the raw sources the loop registered, sorted; complete
+// once SetupWithManager has returned.
+func (r *Reconciler) RawSourceNames() []string {
+	r.wakes.mu.Lock()
+	defer r.wakes.mu.Unlock()
+	return slices.Sorted(maps.Keys(r.wakes.raw))
+}
+
 func (s taggedSource) Start(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
-	return s.TypedSource.Start(ctx, s.w.tag(q, s.name))
+	return s.TypedSource.Start(ctx, s.w.tagAt(q, s.name, wakeAt{owe: rawRecovery[s.name] == RecoverOwed}))
 }
 
 func (s taggedSource) String() string { return s.name }
@@ -419,6 +517,9 @@ func (w *wakeTable) tagSource(name string, src source.TypedSource[Key]) source.T
 		return src
 	}
 	w.named(name)
+	w.mu.Lock()
+	w.raw[name] = struct{}{}
+	w.mu.Unlock()
 	tagged := taggedSource{TypedSource: src, w: w, name: name}
 	if syncing, ok := src.(source.TypedSyncingSource[Key]); ok {
 		return taggedSyncingSource{taggedSource: tagged, syncing: syncing}

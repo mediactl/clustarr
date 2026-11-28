@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/test/starttest"
@@ -58,4 +59,33 @@ func TestEveryPassTriggerIsListed(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, got, "the loop reported no trigger names")
 	assert.Equal(t, passTriggers, got, "the remediation loop's sources are not the listed ones: list a new source's name here, and in docs/observability.md if it is a new kind of wake")
+}
+
+// TestEveryRawSourceSaysHowARestartRecoversItsWakes: a raw source's adds
+// are not events of a watched kind, which the loop replays from a floor or
+// writes down as owed by itself; each declares how the wakes it made and
+// the loop had not passed come back after a restart (a records waker's
+// bucket from its floor, a consumer's by redelivery, keys with work in
+// flight from the status phases a start enqueues) or is written down as
+// owed. A new raw source fails this until it says which.
+func TestEveryRawSourceSaysHowARestartRecoversItsWakes(t *testing.T) {
+	env := starttest.StartEnv(t)
+	o := testOptions()
+	o.Autoscale = false
+	var raw []string
+	o.rawSources = func(names []string) { raw = names }
+	mgr, err := newManager(t, env.Config, o)
+	require.NoError(t, err)
+	_, err = register(t.Context(), newRecordingManager(mgr), membus.New(clockwork.NewRealClock()), o, dubs.NewIndex())
+	require.NoError(t, err)
+	require.NotEmpty(t, raw, "the loop reported no raw sources")
+	owed := 0
+	for _, name := range raw {
+		how, ok := remediation.SourceRecovery(name)
+		assert.True(t, ok, "raw source %q does not say how a restart recovers its wakes (app/remediation, rawRecovery)", name)
+		if how == remediation.RecoverOwed {
+			owed++
+		}
+	}
+	assert.Equal(t, 3, owed, "the books whose wakes are written down as owed: backlog, dubs, wanted")
 }

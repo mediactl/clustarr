@@ -1,0 +1,335 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+package remediation
+
+import (
+	"container/heap"
+	"context"
+	"time"
+)
+
+// Floors (ADR-0025, parts 1 and 3; the resumable-reconcile design §3.3,
+// step 2.2). An ordered source of events -- a library kind's versions, a
+// record bucket's stream -- has a floor: every event at or below it has
+// had its wakes passed, or written down as owed. A manager that starts
+// replays each source from its floor and so passes only what it does not
+// know to be passed.
+//
+// The wake table keeps, beside each queued key's triggers, the lowest
+// sequence of each source that asked for it. A source's floor is one less
+// than its lowest sequence still held by a key, or, when no key holds one,
+// the highest sequence its watch has delivered and every one of its
+// sources has dealt with. A key's holdings are released when its pass ends
+// with nothing more owed at once, or when what it is owed is written down
+// (a failed pass, one that asks to run again): the floor follows work that
+// is not yet durable, and a key that keeps failing does not hold it.
+
+// ProgressWriter is what the loop records as it works: the store's writer
+// (pkg/library/readwrite.Progress, behind the manager's adapter). All of it
+// is written behind the passes; a nil writer records nothing.
+type ProgressWriter interface {
+	// Begin is called as a pass of k begins; its answer goes to Passed.
+	Begin(k Key) uint64
+	// Passed records a pass of k that ended owing nothing at once: its
+	// object's uid, and when it is next due (zero: no due time).
+	Passed(k Key, began uint64, uid string, nextDue time.Time)
+	// Owe records that trigger asked for keys in a way no floor replays.
+	// It is called before the add it accompanies.
+	Owe(trigger string, keys ...Key)
+	// Handled records that the wakes of the event carrying the
+	// resourceVersion rv of the custom resource kind/namespace/name are
+	// durable; it is called after that event's Owe calls and adds.
+	Handled(kind, namespace, name, rv string)
+	// Named records the keys an object's event woke.
+	Named(kind, namespace, name string, keys []Key)
+	// Floor records a source's floor.
+	Floor(source string, floor int64)
+	// Forget drops what is recorded of an object that is gone.
+	Forget(kind, namespace, name string)
+}
+
+// seqSlots is how many sources' sequences a key's entry holds in place; a
+// key asked for by more holds the rest in the table's side map.
+const seqSlots = 3
+
+// srcSeq is the lowest sequence of one source that asked for a key.
+type srcSeq struct {
+	src uint8
+	seq int64
+}
+
+// seqNote is what a key holds of the sources' sequences.
+type seqNote struct {
+	n uint8
+	s [seqSlots]srcSeq
+}
+
+// floorSource is one ordered source: what its keys still hold, and how far
+// its watch has been dealt with.
+type floorSource struct {
+	name string
+	// seen is the highest sequence the watch delivered and every source of
+	// it dealt with. Initial-list events do not move it: what changed
+	// while no manager ran is the start's replay, not the watch's.
+	seen int64
+	// out counts the keys holding each sequence; low is a heap of the
+	// sequences in out, cleaned as it is read.
+	out  map[int64]int32
+	low  seqHeap
+	told int64
+}
+
+type seqHeap []int64
+
+func (h seqHeap) Len() int           { return len(h) }
+func (h seqHeap) Less(i, j int) bool { return h[i] < h[j] }
+func (h seqHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *seqHeap) Push(x any)        { *h = append(*h, x.(int64)) }
+func (h *seqHeap) Pop() any {
+	old := *h
+	x := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return x
+}
+
+func (s *floorSource) hold(seq int64) {
+	if s.out[seq] == 0 {
+		heap.Push(&s.low, seq)
+	}
+	s.out[seq]++
+}
+
+func (s *floorSource) drop(seq int64) {
+	if n := s.out[seq]; n <= 1 {
+		delete(s.out, seq)
+	} else {
+		s.out[seq] = n - 1
+	}
+}
+
+// floor is the source's floor now.
+func (s *floorSource) floor() int64 {
+	for len(s.low) > 0 {
+		if _, held := s.out[s.low[0]]; held {
+			return s.low[0] - 1
+		}
+		heap.Pop(&s.low)
+	}
+	return s.seen
+}
+
+// source is name's index, given on first sight; w.mu is held or the table
+// is not yet shared.
+func (w *wakeTable) source(name string) uint8 {
+	if i, ok := w.srcIndex[name]; ok {
+		return i
+	}
+	i := uint8(len(w.sources)) //nolint:gosec // a library kind or a bucket: tens
+	w.sources = append(w.sources, &floorSource{name: name, out: map[int64]int32{}})
+	w.srcIndex[name] = i
+	return i
+}
+
+// holdLocked records that source src asked for k at seq, keeping the
+// lowest; w.mu is held.
+func (w *wakeTable) holdLocked(k Key, src uint8, seq int64) {
+	s := w.sources[src]
+	note := w.seqs[k]
+	for i := range note.s[:note.n] {
+		if note.s[i].src != src {
+			continue
+		}
+		if seq < note.s[i].seq {
+			s.drop(note.s[i].seq)
+			s.hold(seq)
+			note.s[i].seq = seq
+			w.seqs[k] = note
+		}
+		return
+	}
+	for i, m := range w.moreSeqs[k] {
+		if m.src != src {
+			continue
+		}
+		if seq < m.seq {
+			s.drop(m.seq)
+			s.hold(seq)
+			w.moreSeqs[k][i].seq = seq
+		}
+		return
+	}
+	s.hold(seq)
+	if note.n < seqSlots {
+		note.s[note.n] = srcSeq{src: src, seq: seq}
+		note.n++
+		w.seqs[k] = note
+		return
+	}
+	w.moreSeqs[k] = append(w.moreSeqs[k], srcSeq{src: src, seq: seq})
+}
+
+// takeSeqsLocked moves what k holds to its running pass; w.mu is held.
+func (w *wakeTable) takeSeqsLocked(k Key) {
+	note, ok := w.seqs[k]
+	more := w.moreSeqs[k]
+	if !ok && len(more) == 0 {
+		return
+	}
+	delete(w.seqs, k)
+	delete(w.moreSeqs, k)
+	held := append(w.flying[k], note.s[:note.n]...) // a pass's holdings, with any an earlier pass of k left
+	w.flying[k] = append(held, more...)
+}
+
+// release drops what k's pass that just ended held, and tells the writer
+// the floors that moved. It is called once what the pass leaves owed, if
+// anything, has been told to the writer: a floor is told after what it
+// stands on.
+func (w *wakeTable) release(k Key) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	held := w.flying[k]
+	delete(w.flying, k)
+	moved := map[uint8]struct{}{}
+	for _, h := range held {
+		w.sources[h.src].drop(h.seq)
+		moved[h.src] = struct{}{}
+	}
+	told := w.tellLocked(moved)
+	progress := w.progress
+	w.mu.Unlock()
+	for _, t := range told {
+		progress.Floor(t.name, t.floor)
+	}
+}
+
+type toldFloor struct {
+	name  string
+	floor int64
+}
+
+// tellLocked is the floors of sources that moved forward since they were
+// last told; w.mu is held.
+func (w *wakeTable) tellLocked(sources map[uint8]struct{}) []toldFloor {
+	if w.progress == nil {
+		return nil
+	}
+	var out []toldFloor
+	for i := range sources {
+		s := w.sources[i]
+		if f := s.floor(); f > s.told {
+			s.told = f
+			out = append(out, toldFloor{name: s.name, floor: f})
+		}
+	}
+	return out
+}
+
+// seen records that source src's watch delivered seq and every source of
+// it has dealt with it.
+func (w *wakeTable) seen(src uint8, seq int64) {
+	w.mu.Lock()
+	s := w.sources[src]
+	if seq > s.seen {
+		s.seen = seq
+	}
+	told := w.tellLocked(map[uint8]struct{}{src: {}})
+	progress := w.progress
+	w.mu.Unlock()
+	for _, t := range told {
+		progress.Floor(t.name, t.floor)
+	}
+}
+
+// writer is the table's progress writer; nil for none.
+func (w *wakeTable) writer() ProgressWriter {
+	if w == nil {
+		return nil // a loop built without a table (a test's)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.progress
+}
+
+// passInfo is what a pass tells the loop of its key's object, for the
+// progress the loop records when it ends.
+type passInfo struct {
+	uid  string
+	gone bool
+}
+
+type passInfoKey struct{}
+
+// notePassObject records the uid of the object a pass read.
+func notePassObject(ctx context.Context, uid string) {
+	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok {
+		p.uid = uid
+	}
+}
+
+// notePassGone records that a pass found its key's object gone.
+func notePassGone(ctx context.Context) {
+	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok {
+		p.gone = true
+	}
+}
+
+// ended records what the pass of k that just ended leaves, and releases
+// what it held: an error or a pass asked for again at once is written down
+// as owed (so a key that keeps failing does not hold a floor, and its next
+// pass is not lost with the process); a key whose object is gone is
+// forgotten; any other pass records when the key is next due. The owe and
+// the progress are told to the writer before the floors they free.
+func (w *wakeTable) ended(k Key, began uint64, info *passInfo, res reconcileResult, err error, now time.Time) {
+	if w == nil {
+		return
+	}
+	retry := res.after > 0 && !res.timed
+	switch {
+	case err != nil:
+		w.requeued(k, TriggerError)
+	case retry:
+		w.requeued(k, TriggerRetry)
+	}
+	if progress := w.writer(); progress != nil {
+		switch {
+		case err != nil:
+			progress.Owe(TriggerError, k)
+		case retry:
+			progress.Owe(TriggerRetry, k)
+		case info.gone:
+			progress.Forget(string(k.Kind), k.Namespace, k.Name)
+		default:
+			var due time.Time
+			if res.after > 0 {
+				due = now.Add(res.after)
+			}
+			progress.Passed(k, began, info.uid, due)
+		}
+	}
+	w.release(k)
+}
+
+// reconcileResult is what the loop reads of a pass's result: how long
+// until it asks to run again, and whether that is a due time (the timed
+// priority) or a pass asked for at once.
+type reconcileResult struct {
+	after time.Duration
+	timed bool
+}

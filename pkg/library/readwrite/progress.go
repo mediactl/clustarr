@@ -60,8 +60,6 @@ type PassRecord struct {
 	// NextDue is the earliest time a planner asked to be run again; zero is
 	// none.
 	NextDue time.Time
-	// Refs are the keys the key's map functions named at this pass.
-	Refs []Key
 	// PlannersVersion names the planners that passed it.
 	PlannersVersion string
 	// Audited marks the pacer's pass: the key's audited_at is this flush's
@@ -100,6 +98,7 @@ type Progress struct {
 
 	mu      sync.Mutex
 	passes  map[Key]PassRecord
+	refs    map[Key][]Key    // the keys an object's events wake, as last seen
 	owe     map[Key]string   // owed rows to write, by trigger
 	settle  map[Key]struct{} // owed rows to delete
 	forget  map[Key]struct{} // keys whose rows go: the object is gone
@@ -118,8 +117,21 @@ func (p *Progress) init() {
 		return
 	}
 	p.passes, p.owe, p.settle, p.forget = map[Key]PassRecord{}, map[Key]string{}, map[Key]struct{}{}, map[Key]struct{}{}
-	p.handled, p.floors, p.live = map[Key]string{}, map[string]Cursor{}, map[Key]uint64{}
+	p.handled, p.floors, p.live, p.refs = map[Key]string{}, map[string]Cursor{}, map[Key]uint64{}, map[Key][]Key{}
 	p.wake = make(chan struct{}, 1)
+}
+
+// Named records the keys k's events wake, as its sources named them for
+// the event just dealt with: what a replay of k with no old object -- a
+// delete seen only as a missing row, a file moved to another item while no
+// manager ran -- wakes beside what the object names now.
+func (p *Progress) Named(k Key, refs []Key) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.init()
+	p.refs[k] = refs
+	delete(p.forget, k)
+	p.signal()
 }
 
 func (p *Progress) signal() {
@@ -211,6 +223,7 @@ func (p *Progress) Forget(k Key) {
 	defer p.mu.Unlock()
 	p.init()
 	delete(p.passes, k)
+	delete(p.refs, k)
 	delete(p.owe, k)
 	delete(p.settle, k)
 	delete(p.handled, k)
@@ -255,6 +268,7 @@ func (p *Progress) Run(ctx context.Context) error {
 // progressBatchState is one flush's share of what the writer holds.
 type progressBatchState struct {
 	passes  map[Key]PassRecord
+	refs    map[Key][]Key
 	owe     map[Key]string
 	settle  map[Key]struct{}
 	forget  map[Key]struct{}
@@ -269,11 +283,11 @@ type progressBatchState struct {
 func (p *Progress) Flush(ctx context.Context) error {
 	p.mu.Lock()
 	p.init()
-	b := progressBatchState{passes: p.passes, owe: p.owe, settle: p.settle, forget: p.forget, handled: p.handled, floors: p.floors}
+	b := progressBatchState{passes: p.passes, refs: p.refs, owe: p.owe, settle: p.settle, forget: p.forget, handled: p.handled, floors: p.floors}
 	p.passes, p.owe, p.settle, p.forget = map[Key]PassRecord{}, map[Key]string{}, map[Key]struct{}{}, map[Key]struct{}{}
-	p.handled, p.floors = map[Key]string{}, map[string]Cursor{}
+	p.handled, p.floors, p.refs = map[Key]string{}, map[string]Cursor{}, map[Key][]Key{}
 	p.mu.Unlock()
-	if len(b.passes)+len(b.owe)+len(b.settle)+len(b.forget)+len(b.handled)+len(b.floors) == 0 {
+	if len(b.passes)+len(b.refs)+len(b.owe)+len(b.settle)+len(b.forget)+len(b.handled)+len(b.floors) == 0 {
 		return nil
 	}
 	err := p.write(ctx, b)
@@ -286,6 +300,12 @@ func (p *Progress) Flush(ctx context.Context) error {
 		_, newer := p.passes[k]
 		if _, gone := p.forget[k]; !newer && !gone {
 			p.passes[k] = v
+		}
+	}
+	for k, v := range b.refs {
+		_, newer := p.refs[k]
+		if _, gone := p.forget[k]; !newer && !gone {
+			p.refs[k] = v
 		}
 	}
 	for k, v := range b.owe {
@@ -304,7 +324,8 @@ func (p *Progress) Flush(ctx context.Context) error {
 	for k := range b.forget {
 		_, passed := p.passes[k]
 		_, handled := p.handled[k]
-		if !passed && !handled {
+		_, named := p.refs[k]
+		if !passed && !handled && !named {
 			p.forget[k] = struct{}{}
 		}
 	}
@@ -359,14 +380,10 @@ func (p *Progress) write(ctx context.Context, b progressBatchState) error {
 	}
 	if err := chunked(passed, func(keys []Key) error {
 		var stmt strings.Builder
-		stmt.WriteString(`INSERT INTO library.progress (kind, namespace, name, uid, next_due, audited_at, planners_version, refs) VALUES `)
-		args := make([]any, 0, 8*len(keys))
+		stmt.WriteString(`INSERT INTO library.progress (kind, namespace, name, uid, next_due, audited_at, planners_version) VALUES `)
+		args := make([]any, 0, 7*len(keys))
 		for i, k := range keys {
 			r := b.passes[k]
-			refs, err := json.Marshal(r.Refs)
-			if err != nil {
-				return fmt.Errorf("library: write the loop's progress: refs: %w", err)
-			}
 			var due, audited any
 			if !r.NextDue.IsZero() {
 				due = r.NextDue.UTC()
@@ -378,13 +395,38 @@ func (p *Progress) write(ctx context.Context, b progressBatchState) error {
 				stmt.WriteString(", ")
 			}
 			n := len(args)
-			fmt.Fprintf(&stmt, "($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d::jsonb)", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8)
-			args = append(args, k.Kind, k.Namespace, k.Name, r.UID, due, audited, r.PlannersVersion, string(refs))
+			fmt.Fprintf(&stmt, "($%d, $%d, $%d, $%d, $%d, $%d, $%d)", n+1, n+2, n+3, n+4, n+5, n+6, n+7)
+			args = append(args, k.Kind, k.Namespace, k.Name, r.UID, due, audited, r.PlannersVersion)
 		}
 		stmt.WriteString(` ON CONFLICT (kind, namespace, name) DO UPDATE SET uid = EXCLUDED.uid, next_due = EXCLUDED.next_due,
 			audited_at = COALESCE(EXCLUDED.audited_at, library.progress.audited_at),
-			planners_version = EXCLUDED.planners_version, refs = EXCLUDED.refs`)
+			planners_version = EXCLUDED.planners_version`)
 		return exec("progress", stmt.String(), args...)
+	}); err != nil {
+		return err
+	}
+	named := make([]Key, 0, len(b.refs))
+	for k := range b.refs {
+		named = append(named, k)
+	}
+	if err := chunked(named, func(keys []Key) error {
+		var stmt strings.Builder
+		stmt.WriteString(`INSERT INTO library.progress (kind, namespace, name, refs) VALUES `)
+		args := make([]any, 0, 4*len(keys))
+		for i, k := range keys {
+			refs, err := json.Marshal(b.refs[k])
+			if err != nil {
+				return fmt.Errorf("library: write the loop's progress: refs: %w", err)
+			}
+			if i > 0 {
+				stmt.WriteString(", ")
+			}
+			n := len(args)
+			fmt.Fprintf(&stmt, "($%d, $%d, $%d, $%d::jsonb)", n+1, n+2, n+3, n+4)
+			args = append(args, k.Kind, k.Namespace, k.Name, string(refs))
+		}
+		stmt.WriteString(` ON CONFLICT (kind, namespace, name) DO UPDATE SET refs = EXCLUDED.refs`)
+		return exec("refs", stmt.String(), args...)
 	}); err != nil {
 		return err
 	}
@@ -589,8 +631,8 @@ WHERE next_due IS NOT NULL AND next_due <= $1 ORDER BY next_due LIMIT $2`, until
 	return keys, due, rows.Err()
 }
 
-// Refs is the keys k's map functions named at its last pass; none for a
-// key with no row.
+// Refs is the keys k's events woke as last recorded (Named); none for a key
+// with no row.
 func (p *Progress) Refs(ctx context.Context, k Key) ([]Key, error) {
 	var raw []byte
 	err := p.DB.QueryRowContext(ctx, `SELECT COALESCE(refs, '[]'::jsonb) FROM library.progress WHERE kind = $1 AND namespace = $2 AND name = $3`,

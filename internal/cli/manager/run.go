@@ -170,6 +170,14 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	o.applies = applied
+	// What a start needs to know of what the loop did (ADR-0025, parts 1
+	// to 3; the resumable-reconcile design's step 2.2): each key's next due
+	// time, the keys owed a pass, each source's floor. Written under the
+	// lease, behind the passes; nothing reads it yet.
+	o.progress = &readwrite.Progress{DB: store.DB()}
+	if err := mgr.Add(k8s.LeaderOnly(o.progress.Run)); err != nil {
+		return fmt.Errorf("manager: add the loop's progress writer: %w", err)
+	}
 
 	// 5. The bus.
 	bus, nc, err := busconn.Connect(o.NATSURL, "manager", busconn.WithHooks(obs.BusHooks()),
@@ -480,7 +488,9 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				DownloadClientWake:  clientWake.Signal,
 				Ledger:              ledger,
 				Applies:             o.applies,
+				Progress:            remediationmanager.StoreProgress(o.progress),
 				Triggers:            o.triggers,
+				RawSources:          o.rawSources,
 				// A standalone graft Job runs on the cpu pool's pod template
 				// (loop spec §4.12): the transcode manager's own.
 				GraftPool: transcodemanager.PoolConfig(transcodeOptions(o, ledger)),
