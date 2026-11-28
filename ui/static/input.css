@@ -2523,6 +2523,50 @@ tr[data-dragging] {
   outline: 2px solid var(--tint);
   outline-offset: -2px;
 }
+/* Live TV's Sources rows (livetv_sources.templ): a description of lines in
+   footnote gray, a state a word in its tone (nothing said of a good one but
+   "Ready"); a playlist row opens its sheet through [data-row-link], its
+   switch and refresh above it. */
+[data-source-line] {
+  display: block;
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+}
+[data-source-line]:first-child {
+  font-size: var(--fs-subheadline);
+  line-height: var(--lh-subheadline);
+}
+[data-source-state="ok"] {
+  color: var(--green);
+}
+[data-source-state="pending"] {
+  color: var(--label-2);
+}
+[data-source-state="held"] {
+  color: var(--orange);
+  font-weight: 600;
+}
+[data-source-state="error"] {
+  color: var(--red);
+}
+[data-row-link] {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+[data-row-link]:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: -2px;
+}
+[data-source-line][data-source-url] {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.25rem;
+}
+[data-source-url] [data-slot="button"] {
+  flex-shrink: 0;
+}
 /* A sheet's rows of switches (the hub's sheet): one platter, hairlines. */
 [data-sheet-rows] {
   border-radius: var(--radius-xl);
