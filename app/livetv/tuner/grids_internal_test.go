@@ -313,8 +313,10 @@ func gridTuner(t *testing.T, answer gridTransport, notified *atomic.Int32) (*Tun
 	require.NoError(t, bus.Ensure(context.Background(), events.Default().ForSingleNode()))
 	tn := New(Options{
 		Store: bus.ObjectStore(events.BucketLiveTV), Debounce: time.Hour, Now: func() time.Time { return day },
-		Fetch:  &http.Client{Transport: answer},
-		Notify: func(types.NamespacedName) { notified.Add(1) },
+		Fetch: &http.Client{Transport: answer},
+		// The guide sources' state is the provider's alone to show: its
+		// notice is the tuners', not the snapshot's.
+		NotifyTuners: func(types.NamespacedName) { notified.Add(1) },
 	})
 	cfg := Config{
 		Key: types.NamespacedName{Namespace: "media", Name: "grids"}, Tuners: 1, Every: time.Hour,
