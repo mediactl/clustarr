@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // The manager's memory of its own status applies, kept in the library
@@ -140,7 +141,9 @@ func (a *Applied) Unchanged(uid types.UID, rv string, digest [sha256.Size]byte) 
 	}
 	e, ok := a.cache[uid]
 	a.mu.Unlock()
-	if !ok {
+	if ok {
+		metrics.ItemApplyMemoryReadsTotal.WithLabelValues("memory").Inc()
+	} else {
 		e = a.read(uid)
 		a.mu.Lock()
 		// What was applied meanwhile is newer than what was read.
@@ -163,10 +166,18 @@ func (a *Applied) read(uid types.UID) appliedEntry {
 		e      appliedEntry
 		digest []byte
 	)
+	start := time.Now()
 	err := a.DB.QueryRowContext(ctx, `SELECT version, digest FROM library.applied WHERE uid = $1 AND manager = $2`, string(uid), a.Manager).Scan(&e.version, &digest)
-	if err != nil || len(digest) != sha256.Size {
+	metrics.ItemApplyMemoryReadSeconds.WithLabelValues().Add(time.Since(start).Seconds())
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		metrics.ItemApplyMemoryReadsTotal.WithLabelValues("none").Inc()
+		return appliedEntry{}
+	case err != nil || len(digest) != sha256.Size:
+		metrics.ItemApplyMemoryReadsTotal.WithLabelValues("error").Inc()
 		return appliedEntry{}
 	}
+	metrics.ItemApplyMemoryReadsTotal.WithLabelValues("store").Inc()
 	copy(e.digest[:], digest)
 	e.known = true
 	return e

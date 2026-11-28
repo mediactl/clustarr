@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
@@ -39,6 +40,13 @@ import (
 // Comic): their schemas are the cluster's CRDs, not this build's files.
 var crdSchemaGroups = []string{"catalog.clustarr.io"}
 
+// How often, and how far apart, the leader tries to open the apply memory
+// before it runs without one.
+const (
+	appliedOpenAttempts = 6
+	appliedOpenRetry    = 5 * time.Second
+)
+
 // newApplied is the catalog manager's memory of its own status applies,
 // kept in the library store so that a manager that starts knows what the
 // last one's applies left (ADR-0025, part 5). It is opened and written
@@ -49,10 +57,23 @@ func newApplied(mgr ctrl.Manager, store *library.Store, cfg *rest.Config) (*read
 	a := &readwrite.Applied{DB: store.DB(), Manager: string(k8s.ManagerCatalog)}
 	err := mgr.Add(k8s.LeaderOnly(func(ctx context.Context) error {
 		log := logging.FromContext(ctx)
-		schemas, err := appliedSchemas(cfg)
-		if err == nil {
-			a.Schemas = schemas
-			err = a.Open(ctx)
+		var err error
+		// The apiserver publishes a group's OpenAPI document a moment after
+		// its CRDs are established: a manager started with them asks again.
+		for attempt := 0; attempt < appliedOpenAttempts; attempt++ {
+			var schemas string
+			if schemas, err = appliedSchemas(cfg); err == nil {
+				a.Schemas = schemas
+				err = a.Open(ctx)
+			}
+			if err == nil {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(appliedOpenRetry):
+			}
 		}
 		if err != nil {
 			log.Warn("the apply memory is not used by this manager: every item's apply is sent, as before there was one", "err", err)
@@ -67,9 +88,10 @@ func newApplied(mgr ctrl.Manager, store *library.Store, cfg *rest.Config) (*read
 	return a, nil
 }
 
-// appliedSchemas names the schemas an apply is made under: this build's
-// library schemas, and the cluster's CRDs of crdSchemaGroups as the
-// apiserver publishes them. The apiserver names each group version's
+// appliedSchemas names what an apply's result depends on beside its
+// declaration: this build's library schemas and the version of the store's
+// write code (library.ApplySemanticsVersion), the apiserver's version, and
+// the cluster's CRDs of crdSchemaGroups as the apiserver publishes them. The apiserver names each group version's
 // OpenAPI document by a hash of its content, so one request tells whether
 // any CRD of the group has changed since the memory was made; the manager
 // needs no right to read a CustomResourceDefinition for it.
@@ -98,6 +120,13 @@ func appliedSchemas(cfg *rest.Config) (string, error) {
 		return "", fmt.Errorf("manager: the apply memory's schemas: the apiserver publishes no OpenAPI document for %v", crdSchemaGroups)
 	}
 	sort.Strings(crds)
-	sum := sha256.Sum256([]byte(lib + "\n" + strings.Join(crds, "\n")))
+	// How an apply's result is computed, beside the schemas: this build's
+	// store code for a library kind, and the apiserver's for a custom
+	// resource (an upgrade can change server-side apply).
+	server, err := dc.ServerVersion()
+	if err != nil {
+		return "", fmt.Errorf("manager: the apply memory's schemas: %w", err)
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\nstore-apply=%d\napiserver=%s\n%s", lib, library.ApplySemanticsVersion, server.GitVersion, strings.Join(crds, "\n")))
 	return hex.EncodeToString(sum[:]), nil
 }
