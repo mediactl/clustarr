@@ -210,6 +210,7 @@ func albumTableRow(a *catalogv1.Album, now time.Time) views.AlbumRow {
 		row.Quality = q.Name
 	}
 	row.Status = albumStatus(a, row.Monitored, now)
+	row.Cover, _ = albumCover(a)
 	return row
 }
 
