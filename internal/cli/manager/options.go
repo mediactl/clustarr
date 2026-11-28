@@ -41,6 +41,7 @@ import (
 	livetvmanager "github.com/mediactl/clustarr/app/livetv/manager"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/childsync"
+	remediationmanager "github.com/mediactl/clustarr/app/remediation/manager"
 	"github.com/mediactl/clustarr/app/transcode/controller/pool"
 	"github.com/mediactl/clustarr/app/transcode/graftplan"
 	transcodemanager "github.com/mediactl/clustarr/app/transcode/manager"
@@ -185,6 +186,9 @@ type Options struct {
 	rawSources func([]string)
 	// loop, when set, is handed the remediation loop once it is set up.
 	loop func(*remediation.Reconciler)
+	// loopEnd decides the last write of the loop's writers as the manager
+	// stops; Run sets it with the writers.
+	loopEnd *remediationmanager.LoopEnd
 }
 
 // DefaultOptions is what an unflagged `manager` runs with.

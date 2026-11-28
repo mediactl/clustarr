@@ -44,6 +44,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
+	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/test/librarytest"
 	"github.com/mediactl/clustarr/test/starttest"
 )
@@ -94,9 +95,19 @@ func TestEveryReplaySourceIsListed(t *testing.T) {
 	o.loop = func(r *remediation.Reconciler) { loop = r }
 	mgr, err := newManager(t, env.Config, o)
 	require.NoError(t, err)
+	// The writers' last write, wired as Run wires it: register hands it
+	// the loop whose passes it waits for.
+	applied, childSync := &readwrite.Applied{}, &readwrite.Applied{}
+	o.LeaderElect = true
+	o.lastWrites(t.Context(), mgr.GetAPIReader(), applied, childSync)
+	for name, last := range map[string]func() bool{"progress": o.progress.LastWrite, "the apply memory": applied.LastWrite, "the child fan-out memo": childSync.LastWrite} {
+		assert.NotNil(t, last, "%s makes its last write without asking whether the passes have ended and the lease is held", name)
+	}
+	assert.NotNil(t, o.loopEnd.Leads, "a manager that elects a leader makes its last write without reading its lease")
 	_, err = register(t.Context(), newRecordingManager(mgr), membus.New(clockwork.NewRealClock()), o, dubs.NewIndex())
 	require.NoError(t, err)
 	require.NotNil(t, loop, "the loop was not handed over")
+	assert.True(t, o.loopEnd.HasLoop(), "the writers' last write was not handed the loop: it would not wait for the passes")
 	pure, rules, undeclared := loop.ReplaySources()
 	require.NotEmpty(t, pure, "the loop reported no source a replay runs")
 	assert.Equal(t, replayPure, pure, "the sources a replay dry-runs are not the listed ones: a handler declared pure is listed here once its Create is seen to do nothing but name keys")
