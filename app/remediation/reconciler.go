@@ -122,6 +122,9 @@ type Reconciler struct {
 	// loop's one watch a kind, once it is set up.
 	wakes   *wakeTable
 	watched *watches
+	// passes counts the passes running and refuses them once the loop is
+	// stopping (stop.go).
+	passes passGate
 	// Progress, when set before SetupWithManager, is told what the loop
 	// does that a start needs to know (floors.go). Nil records nothing.
 	Progress ProgressWriter
@@ -181,6 +184,11 @@ func (r *Reconciler) PlannerNames() []PlannerName {
 // Reconcile runs one key's pass: a file key's (§3.4), or an item key's
 // through Items (§3.12).
 func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, error) {
+	// A stopping loop begins no pass (stop.go): the key keeps what it held.
+	if !r.passes.enter() {
+		return reconcile.Result{}, nil
+	}
+	defer r.passes.leave()
 	// The start's reckoning holds what it would replay before any pass can
 	// release it (shadow.go): the first passes wait for it.
 	if sh := r.wakes.shadowOf(); sh != nil {
