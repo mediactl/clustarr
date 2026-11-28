@@ -91,9 +91,9 @@ type Options struct {
 	Debounce time.Duration
 	// Notify is told a provider's snapshot changed.
 	Notify func(types.NamespacedName)
-	// NotifyTuners is told a provider's tuners in use changed, at most every
-	// TunersDebounce (default 5s). Only the provider's status shows it, so
-	// it is not a snapshot change.
+	// NotifyTuners is told what only the provider's status shows changed:
+	// its tuners in use, at most every TunersDebounce (default 5s), and its
+	// account's report. Neither is a snapshot change.
 	NotifyTuners   func(types.NamespacedName)
 	TunersDebounce time.Duration
 	// Search asks the metadata gateway for a programme title's movies and

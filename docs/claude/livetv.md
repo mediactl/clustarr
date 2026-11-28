@@ -49,7 +49,11 @@ The tuner fetches three things from the panel:
   failed list keeps the last ids; the playlist cache carries them;
 - the account, `player_api.php`. Its `max_connections` is the tuner limit
   unless `tuners` overrides it; `status.account` shows its status, expiry
-  and connections.
+  and connections. It is fetched every hour, and a report that moved is the
+  tuners' notice (the provider's controller alone), never the snapshot's:
+  its fetch time moves every hour, and as a snapshot notice it had every
+  channel of the provider reconciled hourly (749 on talos, 2026-11-28;
+  `TestAnAccountReportIsNotASnapshotNotice`).
 
 The playlist and guide are fetched every `refresh` (default 24h). Both are
 cached in the `clustarr-livetv` object store, and a restart serves the
