@@ -277,6 +277,15 @@ func TestAStartReadsTheResourcesHandledAndPassed(t *testing.T) {
 	refs, err := next.Refs(ctx, profile)
 	require.NoError(t, err)
 	assert.Equal(t, []readwrite.Key{{Kind: "fan-out"}}, refs, "the marker of a fan-out did not come back as it was stored")
+	// A due time on record, whenever it falls: heat was passed with none.
+	due := key("Movie", "due")
+	next.Passed(due, next.Begin(due), readwrite.PassRecord{UID: "u-due", NextDue: time.Now().Add(40 * time.Hour)})
+	require.NoError(t, next.Flush(ctx))
+	for k, want := range map[readwrite.Key]bool{due: true, heat: false, key("Movie", "never"): false} {
+		has, err := next.HasDue(ctx, k)
+		require.NoError(t, err)
+		assert.Equal(t, want, has, k.Name)
+	}
 
 	// A deleted resource is forgotten whole.
 	next.Forget(profile)
