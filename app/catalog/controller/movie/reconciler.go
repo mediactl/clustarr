@@ -300,7 +300,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, m *catalogv1alpha1.Mov
 		return ctrl.Result{}, reconcile.TerminalError(err)
 	}
 	if controllerutil.ContainsFinalizer(m, name) {
-		r.publishItem(ctx, m, events.ActionDeleted, time.Now().UTC())
+		r.publishItem(ctx, m, events.ActionDeleted, itempass.Now(ctx))
 	}
 	if _, err := k8s.RemoveFinalizer(ctx, r.Client, m, name); err != nil {
 		return ctrl.Result{}, err
@@ -332,7 +332,7 @@ func withEntries(ctx context.Context, ac *catalogac.MovieStatusApplyConfiguratio
 // when needed, availability/path/phase computed from whatever metadata is
 // cached, and the MediaFile/Download rollup folded in.
 func (r *Reconciler) reconcileNormal(ctx context.Context, m *catalogv1alpha1.Movie) (ctrl.Result, error) {
-	now := time.Now().UTC()
+	now := itempass.Now(ctx)
 	monitored := ptr.Deref(m.Spec.Monitored, true)
 	conditions := append([]metav1.Condition(nil), m.Status.Conditions...)
 	// Folded first, on the one slice every apply below declares -- the two

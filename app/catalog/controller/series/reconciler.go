@@ -330,7 +330,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, s *catalogv1alpha1.Ser
 		return ctrl.Result{}, reconcile.TerminalError(err)
 	}
 	if controllerutil.ContainsFinalizer(s, name) {
-		r.publishItem(ctx, s, events.ActionDeleted, time.Now().UTC())
+		r.publishItem(ctx, s, events.ActionDeleted, itempass.Now(ctx))
 	}
 	if _, err := k8s.RemoveFinalizer(ctx, r.Client, s, name); err != nil {
 		return ctrl.Result{}, err
@@ -347,7 +347,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, s *catalogv1alpha1.Ser
 // RPC failure surfaces on EpisodesSynced/Phase but never blocks the rest of
 // this same status patch from landing.
 func (r *Reconciler) reconcileNormal(ctx context.Context, s *catalogv1alpha1.Series) (ctrl.Result, error) {
-	now := time.Now().UTC()
+	now := itempass.Now(ctx)
 	monitored := ptr.Deref(s.Spec.Monitored, true)
 	conditions := append([]metav1.Condition(nil), s.Status.Conditions...)
 	// Folded first, on the one slice every apply below declares (the two
@@ -856,7 +856,7 @@ func (r *Reconciler) syncEpisodes(ctx context.Context, s *catalogv1alpha1.Series
 	if !hasMetadata {
 		return done(), nil
 	}
-	if !r.episodeSync.Due(r.ChildSync, s.UID, key, true) {
+	if !r.episodeSync.Due(r.ChildSync, s.UID, key, true, now) {
 		// Nothing a fan-out reads has moved since the last complete one:
 		// the Episodes the List found are what it would leave.
 		out.synced = true
@@ -905,7 +905,7 @@ func (r *Reconciler) syncEpisodes(ctx context.Context, s *catalogv1alpha1.Series
 		}
 	}
 	out.synced = true
-	r.episodeSync.Synced(r.ChildSync, s.UID, key, true)
+	r.episodeSync.Synced(r.ChildSync, s.UID, key, true, now)
 	return done(), nil
 }
 

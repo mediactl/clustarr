@@ -79,6 +79,10 @@ type Pass struct {
 	// View is the item the stages planned on, which the kind's own pass
 	// starts from (Read): nil outside a staged pass.
 	View client.Object
+	// Now is the pass's moment, read once from the loop's clock when the
+	// pass begins: every stage and the kind's own pass plan at the same
+	// one (Now). Zero outside a staged pass.
+	Now time.Time
 
 	mu        sync.Mutex
 	retry     time.Duration
@@ -183,6 +187,21 @@ func Read(ctx context.Context, r client.Reader, key client.ObjectKey, out client
 		}
 	}
 	return r.Get(ctx, key, out)
+}
+
+// Now is the moment the pass on ctx plans at, in UTC: the loop's clock as
+// it read when the pass began, or the process's clock outside a staged
+// pass (a test's direct call, a watch's map function). A kind's pass reads
+// the time here and nowhere else (TestThePassesReadOneClock): what a pass
+// plans must be a function of what it read and this one moment, so that
+// the same item read at a later moment plans the same until the due time
+// it named (the resumable-reconcile design §5, the time test), and a test
+// can move the moment.
+func Now(ctx context.Context) time.Time {
+	if p := From(ctx); p != nil && !p.Now.IsZero() {
+		return p.Now.UTC()
+	}
+	return time.Now().UTC()
 }
 
 // From is the pass ctx carries; nil outside a staged pass (tests, F4's
