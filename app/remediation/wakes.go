@@ -123,6 +123,9 @@ type wakeTable struct {
 	// gone is the objects the reckoning found recorded and no longer
 	// there, forgotten once the start has settled.
 	gone []resourceName
+	// reckoned carries the keys the reckoning holds floors for to the
+	// source that queues them (reckonSource).
+	reckoned chan []Key
 	// listsObserved is whether the library store tells the loop of its
 	// lists (Reconciler.ListObserver was asked for).
 	listsObserved bool
@@ -160,6 +163,7 @@ func newWakeTable() *wakeTable {
 		bucketWakers: map[string][]string{},
 		settleQuiet:  5 * time.Second, settlePoll: time.Second,
 		passesAll: StartUpPass,
+		reckoned:  make(chan []Key, 1),
 	}
 	// Index 0 is the timer's: a note that cannot be indexed reads as it.
 	for _, t := range []string{TriggerTimer, TriggerRetry, TriggerError} {
@@ -445,7 +449,9 @@ func (q taggedPriorityQueue) Resume(bucket, created string, last uint64) uint64 
 
 // Behind is At for an entry written while no manager ran.
 func (q taggedPriorityQueue) Behind(bucket, created string, revision uint64) workqueue.TypedRateLimitingInterface[Key] {
-	return behindQueue{w: q.w, src: q.w.bucketAt(bucket, created), seq: int64(revision)} //nolint:gosec // a stream sequence
+	at := q.at
+	at.hasSeq, at.src, at.seq = true, q.w.bucketAt(bucket, created), int64(revision) //nolint:gosec // a stream sequence
+	return behindQueue{q: taggedPriorityQueue{PriorityQueue: q.PriorityQueue, w: q.w, trigger: triggerReckon, at: at}}
 }
 
 // Dealt records that this queue's waker has dealt with one entry.
@@ -525,7 +531,10 @@ const (
 var rawRecovery = map[string]string{
 	// The keys owed when the last manager stopped, queued by a start: owed
 	// again until each is passed.
-	triggerOwed:                  RecoverOwed,
+	triggerOwed: RecoverOwed,
+	// The keys a start's reckoning names: found again from the floors
+	// they hold, at the next start.
+	triggerReckon:                RecoverFloor,
 	"S15/graft-jobs":             RecoverInFlight,
 	"S16/clustarr-probes":        RecoverFloor,
 	"S17/clustarr-transcodes":    RecoverFloor,

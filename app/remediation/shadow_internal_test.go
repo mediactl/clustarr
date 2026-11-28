@@ -38,6 +38,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/priorityqueue"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -208,6 +209,27 @@ func TestTheStartsReckoningNamesWhatChanged(t *testing.T) {
 	}
 	got := p.take()
 	assert.Equal(t, "floor "+src+" 20", got[len(got)-1], "the floor did not follow once the replayed keys were passed")
+	assert.Empty(t, w.seqs, "a replayed key still holds its row's version after its pass")
+
+	// Every key that holds a floor is queued, whatever the start-up pass
+	// makes of it: an item idle at a start is left out of that pass, and a
+	// hold nothing passes would pin its kind's floor for good.
+	select {
+	case held := <-w.reckoned:
+		assert.ElementsMatch(t, []Key{media("Movie", "heat"), media("Episode", "show-s01e01"), media("Movie", "ronin")}, held)
+		lq := loggedQueue{PriorityQueue: priorityqueue.New[Key]("reckoned-test"), p: p}
+		t.Cleanup(lq.ShutDown)
+		w.reckoned <- held
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		require.NoError(t, w.tagSource(triggerReckon, reckonSource{keys: w.reckoned}).Start(ctx, lq))
+		var added []string
+		require.Eventually(t, func() bool { added = append(added, p.take()...); return len(added) == 3 }, 5*time.Second, 5*time.Millisecond, "the keys the reckoning holds were not queued")
+		assert.ElementsMatch(t, []string{"add heat", "add show-s01e01", "add ronin"}, added)
+		assert.Equal(t, []string{triggerReckon}, w.take(media("Movie", "ronin")))
+	default:
+		t.Fatal("the reckoning held keys and told no one to queue them")
+	}
 }
 
 // The start-up pass is held against the reckoning: a key it writes for,
@@ -681,9 +703,11 @@ func TestABucketsWakerCatchesUpFromTheStoredFloor(t *testing.T) {
 		transfers.behind("a", 6)
 		transfers.behind("a", 7, show)
 		transfers.behind("a", 9, film)
-		got := p.take()
-		assert.NotContains(t, got, "add show", "a key of an entry written while no manager ran was queued")
-		assert.Equal(t, []string{"floor " + src + "@a 6"}, got, "the floor is not held below the first entry whose key is still to pass")
+		// Each is queued, holding its entry's revision: an item the
+		// start-up pass leaves out as idle is passed all the same.
+		assert.Equal(t, []string{"floor " + src + "@a 6", "add show", "add heat"}, p.take(), "the floor is not held below the first entry whose key is still to pass, or a key that holds it was not queued")
+		assert.Equal(t, []string{triggerReckon}, w.take(show), "the pass is not counted under the reckoning")
+		w.done()
 		require.NoError(t, w.reckon(ctx, newWatches(w), nil, nil))
 		assert.Equal(t, map[Key]bool{show: false, film: false}, w.shadow.wake, "the keys of what was written while no manager ran are not in the reckoning")
 		assert.True(t, w.shadow.armed)
@@ -696,6 +720,8 @@ func TestABucketsWakerCatchesUpFromTheStoredFloor(t *testing.T) {
 		late := media(KindMovie, "late")
 		transfers.behind("a", 10, late)
 		assert.Contains(t, w.shadow.wake, late)
+		pass(w, p, late, reconcileResult{}, nil, false)
+		assert.Empty(t, w.seqs, "a key the catch-up named still holds a floor after its pass")
 	})
 
 	t.Run("level with its floor, no cursor, another incarnation", func(t *testing.T) {

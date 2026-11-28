@@ -412,6 +412,22 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	for _, t := range told {
 		progress.Floor(t.name, t.created, t.floor)
 	}
+	// Every key that holds a floor is queued: the start-up pass leaves out
+	// an item it judges idle, and its hold would stand for good.
+	if len(holds) > 0 {
+		held := make([]Key, 0, len(holds))
+		seen := make(map[Key]struct{}, len(holds))
+		for _, h := range holds {
+			if _, ok := seen[h.k]; !ok {
+				seen[h.k] = struct{}{}
+				held = append(held, h.k)
+			}
+		}
+		select {
+		case w.reckoned <- held:
+		default: // one reckoning a process
+		}
+	}
 	for _, k := range sh.early { // named by a bucket's waker before this was made
 		if _, ok := wake[k]; !ok {
 			wake[k] = false
