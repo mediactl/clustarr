@@ -593,6 +593,17 @@ is the revisions caught up on; a bucket with no cursor, or another incarnation's
 its end and leaves the start uncompared (`-1`). 2.4's change here is one line: the
 entries written behind go to the queue, at low priority.
 
+**(c2), the MAL-Dubs list's cursor as built** (`app/remediation/buckets.go`,
+`dubs.Index.Take`). The index's first read in a process moved every anime from "not
+known": 16,937 passes of a start, though the list was the one the last manager's items
+were planned under. Its cursor is the list's name -- a digest of its ids, kept as the
+incarnation of the cursor `input/dubs` -- written after the adds a change caused, each
+owed before it was made. A first read of a list of that name wakes only the anime this
+process asked the index about before the read (they were answered "not known"); any other
+list, or no cursor, wakes every anime as before. This one is not shadow-only: it takes
+those passes off every start from the build that carries it, and is safe while the
+start-up pass exists because that pass reaches every anime after the list is read.
+
 **(c2)**: custom resources (the stored `handled_rv` against the cache; a stub for one
 deleted while no manager ran); the in-flight phases, downloads Pending with the NoSlot
 reason among them; a bucket's floor below the revision its waker's watch opened at, counted

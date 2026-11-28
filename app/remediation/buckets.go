@@ -116,3 +116,38 @@ func (q behindQueue) Add(k Key) {
 }
 func (q behindQueue) AddAfter(k Key, _ time.Duration) { q.Add(k) }
 func (q behindQueue) AddRateLimited(k Key)            { q.Add(k) }
+
+// An input's cursor. A shared input that is no object and no record -- the
+// MAL-Dubs list -- moved every item it governs at its first read in a
+// process: 16,937 passes of a start on talos (2026-11-28), though the list
+// was the one the last manager's items were planned under. The loop keeps
+// the name of the input whose wakes are durable (its content's digest, as
+// the cursor's incarnation), written after the adds a change caused, each
+// owed before it was made; a first read of the same input wakes only what
+// this process asked of it before the read.
+
+// dubsInput is the MAL-Dubs list's cursor.
+const dubsInput = "input/dubs"
+
+// inputIs reports whether the store holds name as the input source's.
+func (w *wakeTable) inputIs(source, name string) bool {
+	sh := w.shadowOf()
+	if sh == nil || name == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cursors, err := sh.cursors(ctx)
+	if err != nil {
+		return false
+	}
+	c, ok := cursors[source]
+	return ok && c.Created == name
+}
+
+// inputAt records name as the input whose wakes are durable.
+func (w *wakeTable) inputAt(source, name string) {
+	if p := w.writer(); p != nil && name != "" {
+		p.Floor(source, name, 1)
+	}
+}
