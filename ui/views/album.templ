@@ -168,9 +168,12 @@ templ albumHero(v AlbumView) {
 						@albumToolbar(v)
 					</div>
 					if v.Overview != "" {
-						<p data-overview class="mt-5 max-w-3xl text-base leading-relaxed">{ v.Overview }</p>
+						<div class="mt-5 max-w-[68ch]" data-clamp>
+							<p data-overview class="line-clamp-3 text-base leading-relaxed">{ v.Overview }</p>
+							<button type="button" data-clamp-more class="mt-1 text-subheadline font-semibold text-tint">More</button>
+						</div>
 					}
-					<dl class="mt-6 grid max-w-3xl grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-8 gap-y-2.5 text-base">
+					<dl data-info-grid class="mt-6 max-w-4xl">
 						if v.Path != "" {
 							@fact("path", "Path") {
 								@pathValue(v.Path)
@@ -178,7 +181,7 @@ templ albumHero(v AlbumView) {
 						}
 						@fact("status", "Status") {
 							<span class="flex items-center gap-2">
-								<span data-status={ episodeStripe(a.Status) } class={ "inline-block h-5 w-1 rounded-sm " + stripeColour(episodeStripe(a.Status)) }></span>
+								<span data-status={ episodeStripe(a.Status) } class={ "inline-block size-2 shrink-0 rounded-full " + stripeColour(episodeStripe(a.Status)) }></span>
 								{ albumPageStatusLabel(v) }
 							</span>
 							if li.DeleteError != "" {

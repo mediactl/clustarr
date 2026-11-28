@@ -2058,6 +2058,16 @@ section[data-section] + section[data-section] {
   line-height: var(--lh-subheadline);
   color: var(--label-1);
 }
+/* An artist's or an author's photo is a circle. */
+[data-hero] [data-portrait] {
+  border-radius: 9999px;
+  aspect-ratio: 1;
+}
+[data-hero] [data-portrait] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 /* A copy button turns green for a moment once it has copied. */
 [data-copy][data-copied] {
   color: var(--green);
