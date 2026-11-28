@@ -88,9 +88,97 @@
   function input() {
     return document.querySelector("#header-find [data-find-input]");
   }
+  // A wide shell (style guide §4.4, after Apple Music on a landscape iPad)
+  // puts the search in the content's top row: this one element moves into
+  // [data-search-slot], outside #page-body so no page swap takes it,
+  // and back into the sidebar where the sidebar carries it.
+  var wide = window.matchMedia("(min-width: 64rem)");
+  function home() {
+    var box = document.getElementById("header-find");
+    var slot = document.querySelector("[data-search-slot]");
+    var nest = document.querySelector("[data-header-find-home]");
+    if (!box || !slot || !nest) return;
+    var to = wide.matches ? slot : nest;
+    if (box.parentElement !== to) to.appendChild(box);
+  }
+  home();
+  if (wide.addEventListener) wide.addEventListener("change", home);
+  // A child page's search is collapsed to a circle; opening it expands the
+  // capsule over the title until it is left empty.
+  function childPage() {
+    return !!document.querySelector("#page-body [data-topbar] [data-back]:not([data-root-back])");
+  }
+  function collapse() {
+    document.documentElement.removeAttribute("data-find-expanded");
+  }
+  document.addEventListener("focusout", function (e) {
+    var box = document.getElementById("header-find");
+    if (!box || !box.contains(e.target)) return;
+    setTimeout(function () {
+      var i = input();
+      if (box.contains(document.activeElement) || (i && i.value)) return;
+      collapse();
+    }, 0);
+  });
+
+  // The scope: Library asks the find handler; Add New offers the kind's Add
+  // page with what was typed.
+  function scopeOf(el) {
+    var box = el && el.closest ? el.closest("[data-find]") : null;
+    var sc = box ? box.querySelector("[data-search-scope]") : null;
+    var on = sc ? sc.querySelector("[data-scope][data-active]") : null;
+    return { el: sc, mode: on ? on.getAttribute("data-scope") : "library" };
+  }
+  function addRow(p) {
+    var sc = scopeOf(p.input);
+    var q = p.input.value.trim();
+    if (!q || !sc.el) {
+      close(p);
+      return;
+    }
+    var a = document.createElement("a");
+    a.setAttribute("role", "option");
+    a.setAttribute("data-find-ref", "add");
+    a.setAttribute("href", sc.el.getAttribute("data-add-href") + "?q=" + encodeURIComponent(q));
+    a.className = "flex items-center gap-2 px-3 py-2";
+    a.textContent = "Search for \u201c" + q + "\u201d to add";
+    p.results.replaceChildren(a);
+    p.input.setAttribute("aria-expanded", "true");
+    place(p);
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-search-scope] [data-scope]");
+    if (!b) return;
+    var sc = b.closest("[data-search-scope]");
+    sc.querySelectorAll("[data-scope]").forEach(function (x) {
+      var on = x === b;
+      x.toggleAttribute("data-active", on);
+      x.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    var p = parts(b);
+    if (!p) return;
+    p.input.focus();
+    if (b.getAttribute("data-scope") === "add") addRow(p);
+    else if (p.input.value.trim()) htmx.trigger(p.input, "search");
+  });
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var el = e.detail && e.detail.elt;
+    if (!el || !el.matches || !el.matches("[data-find-input]")) return;
+    if (scopeOf(el).mode !== "add") return;
+    e.preventDefault();
+    var p = parts(el);
+    if (p) addRow(p);
+  });
+
   function openPhone() {
     var i = input();
     if (!i) return null;
+    if (wide.matches) {
+      home();
+      if (childPage()) document.documentElement.setAttribute("data-find-expanded", "");
+      i.focus();
+      return i;
+    }
     // A phone's search circle opens the sheet as a search sheet: the box
     // and its results, not the navigation (input.css, data-search-mode).
     if (window.matchMedia("(max-width: 767.98px)").matches) document.documentElement.setAttribute("data-search-mode", "");
@@ -141,7 +229,11 @@
         window.location.assign(opts[Math.max(i, 0)].getAttribute("href"));
         break;
       case "Escape":
-        if (e.target.value === "") closePhone();
+        if (e.target.value === "") {
+          closePhone();
+          collapse();
+          e.target.blur();
+        }
         close(p);
         break;
     }
@@ -183,7 +275,11 @@
 
   // A page swap ends the phone's search.
   document.addEventListener("htmx:afterSettle", function (e) {
-    if (e.detail && e.detail.target && e.detail.target.id === "page-body") closePhone();
+    if (e.detail && e.detail.target && e.detail.target.id === "page-body") {
+      closePhone();
+      collapse();
+    }
+    home();
   });
 
   // "/" focuses the search from anywhere a key is not being typed and no

@@ -615,6 +615,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --row-gap: 0.75rem;
   --select-box: 1.375rem;
   --r-tile: 7px;
+  --toolbar-ctl-h: 2.25rem;
+  --toolbar-gap: 1rem;
+  --search-w: clamp(18rem, 45%, 36rem);
   --tabbar-h: 3.625rem;
   --symbol-regular: 1.75;
   --symbol-semibold: 2;
@@ -708,6 +711,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     --td-min: 2.5rem;
     --row-py: 0.5rem;
     --select-box: 1.125rem;
+    --toolbar-ctl-h: 2.125rem;
+    --search-w: clamp(18rem, 40%, 32rem);
     --measure-form: 40rem;
     --lead-gap: 1.25rem;
     --group-gap: 1.75rem;
@@ -3571,6 +3576,127 @@ html[data-library-details="shown"] [data-card-details] {
   }
   #page-body:focus {
     outline: none;
+  }
+}
+
+/* --- The wide shell's top row (style guide §4.4) ------------------------- */
+/* From 64rem, after Apple Music on a landscape iPad: the search is a glass
+   capsule at the content's leading edge, in the toolbar's row; its scope
+   (Library | Add New) shows beside it while it is in use; page actions keep
+   the trailing edge. find.js moves the one #header-find into the slot; the
+   sidebar keeps a Search row. A destination shows no inline title (the
+   sidebar's selection names it); a child page's search is a circle that
+   opens the capsule over its title. */
+[data-search-slot],
+[data-search-scope] {
+  display: none;
+}
+@media (width >= 64rem) {
+  [data-search-slot] {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 31;
+    height: 0;
+  }
+  [data-search-slot] > #header-find {
+    position: absolute;
+    top: calc((var(--topbar-h) - var(--toolbar-ctl-h)) / 2);
+    left: var(--page-gutter);
+    right: var(--page-gutter);
+    pointer-events: none;
+  }
+  [data-search-slot] [data-find] {
+    width: auto;
+    gap: var(--toolbar-gap);
+    pointer-events: none;
+  }
+  [data-search-slot] :is([data-search-field], [data-search-scope]) {
+    pointer-events: auto;
+  }
+  [data-search-slot] [data-search-field] {
+    flex: 0 1 var(--search-w);
+    min-width: 18rem;
+    height: var(--toolbar-ctl-h);
+    min-height: var(--toolbar-ctl-h);
+    border-radius: 9999px;
+    background: var(--glass-bg);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--glass-edge), var(--shadow-2);
+  }
+  [data-search-slot] [data-search-field] [data-find-input]::placeholder {
+    color: var(--vibrant-label-3);
+  }
+  [data-search-slot] #header-find:is(:focus-within, :has([data-find-input]:not(:placeholder-shown))) [data-search-scope] {
+    display: inline-flex;
+  }
+  [data-search-scope] {
+    flex: none;
+    height: var(--toolbar-ctl-h);
+    padding: 2px;
+    border-radius: 9999px;
+    background: var(--glass-bg);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--glass-edge), var(--shadow-2);
+    animation: scope-in var(--dur-3) var(--ease-out);
+  }
+  [data-search-scope] [data-scope] {
+    padding-inline: var(--seg-px);
+    border-radius: 9999px;
+    color: var(--vibrant-label-2);
+    font-size: var(--fs-control-sm);
+    line-height: var(--lh-control-sm);
+    --tracking: var(--ls-control-sm);
+    font-weight: 600;
+  }
+  [data-search-scope] [data-scope][data-active] {
+    background: var(--lg-lens-bg);
+    box-shadow: var(--lg-lens-edge);
+    color: var(--vibrant-label-1);
+  }
+  /* A destination leaves the capsule its place and shows no inline title. */
+  #page-body [data-topbar]:not(:has([data-back]:not([data-root-back]))) [data-bar-lead] {
+    padding-inline-start: calc(var(--search-w) + var(--toolbar-gap));
+  }
+  #page-body [data-topbar]:not(:has([data-back]:not([data-root-back]))) [data-inline-title] {
+    display: none;
+  }
+  /* A child page: the capsule only while opened, over the title. */
+  html:not([data-find-expanded]):has(#page-body [data-topbar] [data-back]:not([data-root-back])) [data-search-slot] > #header-find {
+    display: none;
+  }
+  html[data-find-expanded] #page-body [data-topbar] [data-bar-lead] {
+    visibility: hidden;
+  }
+  /* The sidebar's Search row stands where the field was. */
+  [data-sidebar-search] {
+    display: flex;
+    min-height: var(--nav-row-h);
+    align-items: center;
+    gap: 0.625rem;
+    padding-inline: 0.625rem;
+    border-radius: var(--radius-md);
+    background: var(--vibrant-fill-3);
+    color: var(--vibrant-label-2);
+    font-size: var(--fs-control);
+    --tracking: var(--ls-control);
+  }
+  [data-sidebar-search]:hover {
+    background: var(--vibrant-fill-2);
+  }
+  [data-sidebar-search] svg {
+    width: var(--ctl-icon-sm);
+    height: var(--ctl-icon-sm);
+    stroke-width: var(--symbol-regular);
+  }
+  [data-sidebar-search] [data-slot="kbd"] {
+    margin-inline-start: auto;
+  }
+}
+@keyframes scope-in {
+  from {
+    opacity: 0;
+    translate: -0.5rem 0;
   }
 }
 
