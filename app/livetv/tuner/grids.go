@@ -82,8 +82,9 @@ type gridState struct {
 	// value, a new token), each until it is stored again, so a pass a hold
 	// or a failure cut short leaves the rest forced.
 	forceAt time.Time
-	// fetchedAt is when the last pass ran; err is its last failure, "" for
-	// a clean pass.
+	// fetchedAt is when the last pass that asked for a grid ran or, until
+	// one has since the start, when the newest stored grid was stored; err
+	// is the last asking pass's failure, "" for a clean pass.
 	fetchedAt time.Time
 	err       string
 	// byNumber is the grid key whose programmes each channel took in the
@@ -565,6 +566,17 @@ func (t *Tuner) fetchGrids(ctx context.Context, p *provider, cfg Config) {
 		// A pass that asked nothing (every grid fresh, or waiting on a
 		// retry) fetched nothing and judged nothing.
 		g.fetchedAt, g.err = start, clamp(lastErr)
+	} else if g.fetchedAt.IsZero() {
+		// A start's pass that finds every grid fresh in the store asks
+		// nothing, yet the grids were fetched: the loop last ran when the
+		// newest of them was stored. Without this GuideSourcesReady read
+		// Pending after every manager start until a grid aged past the
+		// refresh, a day, while the grids served all along (2026-11-28).
+		for _, o := range g.fetched {
+			if o.at.After(g.fetchedAt) {
+				g.fetchedAt = o.at
+			}
+		}
 	}
 	if len(stored) > 0 {
 		p.mu.Unlock()
