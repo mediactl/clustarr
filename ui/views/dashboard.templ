@@ -435,7 +435,7 @@ templ dashboardTiles(v DashboardSummaryView, oob bool) {
 		for _, t := range dashTiles(v.Summary) {
 			<a href={ templ.SafeURL(t.Href) } data-tile={ t.Key } class="panel flex flex-col gap-2 p-(--platter-pad) transition-colors hover:bg-[var(--platter-hover)]">
 				<span class="flex items-center gap-2 text-footnote font-semibold text-label-2">
-					<span data-icon-tile={ t.Tile } class="size-6! rounded-md! [&_svg]:size-3.5!">
+					<span data-icon-tile={ t.Tile } data-tile-size="sm">
 						@icon.Icon(t.Icon)()
 					</span>
 					{ t.Label }

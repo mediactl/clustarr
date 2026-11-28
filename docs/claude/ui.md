@@ -1999,3 +1999,11 @@ differ. What it left as rules:
 - Captures for review are the scratchpad's Playwright scripts against a
   preview `bin/ui` on talos (read-only browsing: never press a control
   that posts).
+- **The style guide is the contract for every measurement**:
+  `docs/design/style-guide.md` (type ramp and tracking, control families,
+  icons, lists, radii, materials, colour, motion, parallax), built into the
+  theme's tokens. `ui/style_guard_test.go` holds the views and the theme
+  to it: ban rules allow only `ui/style_allowlist.txt`'s reasoned
+  exceptions, ratchet rules its counts, which only go down (lower the count
+  when you fix one). `hack/ui-metrics/metrics.js` measures the rendered
+  pages by role.

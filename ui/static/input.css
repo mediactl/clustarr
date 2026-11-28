@@ -476,6 +476,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --fs-tabbar: 0.625rem;
   --lh-tabbar: 0.75rem;
   --lh-body-loose: 1.5rem;
+  --lh-display: 1.1;
   --lh-footnote-tight: 1rem;
   --ls-display: -0.022em;
   --ls-large-title: -0.022em;
@@ -2383,7 +2384,7 @@ section[data-section] + section[data-section] {
 }
 [data-hero] h1[data-display]:not(.sr-only) {
   font-size: var(--text-display);
-  line-height: 1.1;
+  line-height: var(--lh-display);
   --tracking: var(--ls-display);
   font-weight: 700;
 }
@@ -3143,7 +3144,18 @@ tr[data-dragging] {
 [data-icon-tile] svg {
   width: 1rem;
   height: 1rem;
-  stroke-width: 2;
+  stroke-width: var(--symbol-semibold);
+}
+/* The small tile (style guide §6.3): 20 at radius 5, a 12 glyph, beside a
+   Footnote or Subheadline label (the dashboard's tiles). */
+[data-icon-tile][data-tile-size="sm"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: var(--radius-xs);
+}
+[data-icon-tile][data-tile-size="sm"] svg {
+  width: 0.75rem;
+  height: 0.75rem;
 }
 [data-icon-tile="blue"] {
   background: var(--blue);
