@@ -715,3 +715,18 @@ func TestABucketsWakerCatchesUpFromTheStoredFloor(t *testing.T) {
 		assert.Equal(t, m0, counted(t, metrics.StartShadowMissedTotal, "Movie", "status"), "a start with a bucket it cannot answer for counted a miss")
 	})
 }
+
+// A start queues the keys the store holds as owed: the start-up pass does
+// not reach every key (an item idle at a start is left to its watches), so
+// a key owed when the last manager stopped would wait on nothing. Queued,
+// each is owed again until its pass.
+func TestAStartQueuesTheOwedKeys(t *testing.T) {
+	w, _, p, q := floorHarness(t)
+	show, film := media(KindSeries, "show"), media(KindMovie, "heat")
+	require.NoError(t, w.tagSource(triggerOwed, owedSource{reader: &recordedStart{owed: []Key{show, film}}}).Start(context.Background(), q))
+	assert.Equal(t, []string{"owe owed show", "add show", "owe owed heat", "add heat"}, p.take())
+	assert.Equal(t, []string{triggerOwed}, w.take(show), "the pass is not counted under what queued it")
+	how, ok := SourceRecovery(triggerOwed)
+	assert.True(t, ok)
+	assert.Equal(t, RecoverOwed, how)
+}
