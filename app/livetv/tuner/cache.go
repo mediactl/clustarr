@@ -48,9 +48,26 @@ type cachedGuide struct {
 	// Source is the guide's guideFingerprint; a cache from another source
 	// is served but fetched again at once. Empty (before 2026-10-27) is the
 	// panel's.
-	Source string      `json:"source,omitempty"`
-	Wanted []string    `json:"wanted"`
-	Guide  xmltv.Guide `json:"guide"`
+	Source string   `json:"source,omitempty"`
+	Wanted []string `json:"wanted"`
+	// Programmes counts Guide's programmes, so a start reads the object's
+	// channels alone (cachedGuideHead). Absent before 2026-11-28.
+	Programmes *int        `json:"programmes,omitempty"`
+	Guide      xmltv.Guide `json:"guide"`
+}
+
+// cachedGuideHead is cachedGuide without its programmes, which are most of
+// it: a start decoded them all (88 MB of the manager's heap at +3 minutes
+// on talos, 2026-11-28) for a first render that, with nothing changed,
+// builds no guide; a render that builds reads them back (loadProgrammes).
+type cachedGuideHead struct {
+	FetchedAt  time.Time `json:"fetchedAt"`
+	Source     string    `json:"source,omitempty"`
+	Wanted     []string  `json:"wanted"`
+	Programmes *int      `json:"programmes,omitempty"`
+	Guide      struct {
+		Channels []xmltv.Channel
+	} `json:"guide"`
 }
 
 // accountFingerprint names the account a cache belongs to without
@@ -161,21 +178,42 @@ func (t *Tuner) loadCache(p *provider, c Config) {
 		}
 		p.mu.Unlock()
 	}
-	var g cachedGuide
-	if t.readJSON(livetvstore.GuideCacheObject(p.key), &g) {
-		wanted := make(map[string]bool, len(g.Wanted))
-		for _, id := range g.Wanted {
+	var h cachedGuideHead
+	if t.readJSON(livetvstore.GuideCacheObject(p.key), &h) {
+		g := xmltv.Guide{Channels: h.Guide.Channels}
+		state := GuideState{Channels: len(g.Channels), FetchedAt: h.FetchedAt}
+		if h.Programmes != nil {
+			state.Programmes = *h.Programmes
+		} else {
+			// An object written before it carried its count: read whole
+			// once more, until the next fetch writes it again.
+			var whole cachedGuide
+			if t.readJSON(livetvstore.GuideCacheObject(p.key), &whole) {
+				state.Programmes = guideState(whole.Guide, h.FetchedAt).Programmes
+			}
+		}
+		wanted := make(map[string]bool, len(h.Wanted))
+		for _, id := range h.Wanted {
 			wanted[id] = true
 		}
-		next := g.FetchedAt.Add(c.Every)
-		ix := guideIndex(g.Guide)
+		next := h.FetchedAt.Add(c.Every)
+		ix := guideIndex(g)
 		p.mu.Lock()
-		source := g.Source
+		source := h.Source
 		if source == "" {
 			source = guideFingerprint(Config{Server: c.Server, Username: c.Username})
 		}
 		due := !next.After(now) || source != guideFingerprint(c)
-		p.guide = guide{g: g.Guide, loaded: true, index: ix, wanted: wanted, next: next, due: due, state: guideState(g.Guide, g.FetchedAt)}
+		p.guide = guide{g: g, loaded: true, index: ix, wanted: wanted, next: next, due: due, state: state}
+		p.mu.Unlock()
+	}
+	// The last guide build: the first render takes its answer when nothing
+	// the guides are built from has changed (rendermemo.go), and the store
+	// holds the guide it names.
+	var rec renderRecord
+	if t.readJSON(RenderObject(p.key), &rec) && rec.Inputs != "" && rec.GuideHash != "" {
+		p.mu.Lock()
+		p.rendered, p.storedGuideHash = &rec, rec.GuideHash
 		p.mu.Unlock()
 	}
 }
@@ -248,5 +286,6 @@ func (t *Tuner) putGuideCache(ctx context.Context, p *provider, cfg Config, g xm
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	t.putJSON(ctx, livetvstore.GuideCacheObject(p.key), cachedGuide{FetchedAt: fetchedAt, Source: guideFingerprint(cfg), Wanted: ids, Guide: g})
+	n := guideState(g, fetchedAt).Programmes
+	t.putJSON(ctx, livetvstore.GuideCacheObject(p.key), cachedGuide{FetchedAt: fetchedAt, Source: guideFingerprint(cfg), Wanted: ids, Programmes: &n, Guide: g})
 }

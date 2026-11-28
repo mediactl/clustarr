@@ -613,9 +613,23 @@ func (t *Tuner) putGrid(ctx context.Context, key types.NamespacedName, gridKey s
 // object, or one that cannot be read, is left out: its channel keeps its
 // next source.
 func (t *Tuner) loadGrids(p *provider, keys []string, from time.Time) map[string][]xmltv.Programme {
+	out, _, _ := t.loadGridsSeen(p, keys, from)
+	return out
+}
+
+// loadGridsSeen is loadGrids with what each grid read was: its stored
+// identity, "" for one with no object. ok is false when a grid that may
+// exist could not be read, so what was built from the answer is not what
+// the identities name.
+func (t *Tuner) loadGridsSeen(p *provider, keys []string, from time.Time) (map[string][]xmltv.Programme, map[string]string, bool) {
 	out := make(map[string][]xmltv.Programme, len(keys))
+	ids := make(map[string]string, len(keys))
+	ok := true
 	if t.o.Store == nil || len(keys) == 0 {
-		return out
+		for _, k := range keys {
+			ids[k] = ""
+		}
+		return out, ids, ok
 	}
 	to := from.AddDate(0, 0, guideDays)
 	p.mu.Lock()
@@ -630,7 +644,11 @@ func (t *Tuner) loadGrids(p *provider, keys []string, from time.Time) map[string
 
 	seen := map[string]gridObject{}
 	for _, k := range keys {
-		if _, done := out[k]; done || absent[k] {
+		if _, done := ids[k]; done {
+			continue
+		}
+		ids[k] = ""
+		if absent[k] {
 			continue
 		}
 		name := livetvstore.GridObject(p.key, k)
@@ -639,6 +657,7 @@ func (t *Tuner) loadGrids(p *provider, keys []string, from time.Time) map[string
 		if err != nil {
 			cancel()
 			if !errors.Is(err, events.ErrObjectNotFound) {
+				ok = false
 				t.logger().Warn("livetv: read a Plex grid", "provider", label(p.key), "object", name, "err", err)
 			}
 			continue
@@ -648,11 +667,13 @@ func (t *Tuner) loadGrids(p *provider, keys []string, from time.Time) map[string
 		_ = rc.Close()
 		cancel()
 		if err != nil {
+			ok = false
 			t.logger().Warn("livetv: decode a Plex grid", "provider", label(p.key), "object", name, "err", err)
 			continue
 		}
 		out[k] = windowed(progs, from, to)
 		seen[k] = gridObject{at: info.ModTime, digest: info.Digest}
+		ids[k] = seen[k].identity()
 	}
 
 	p.mu.Lock()
@@ -662,12 +683,12 @@ func (t *Tuner) loadGrids(p *provider, keys []string, from time.Time) map[string
 	for k, o := range seen {
 		// A read found an object the pass has not seen yet (a restart): its
 		// age decides the pass's next ask.
-		if f, ok := p.grids.fetched[k]; !ok || f.digest == "" {
+		if f, known := p.grids.fetched[k]; !known || f.digest == "" {
 			p.grids.fetched[k] = o
 		}
 	}
 	p.mu.Unlock()
-	return out
+	return out, ids, ok
 }
 
 // windowed is progs in [from, to), as the guide's programmes.
@@ -699,10 +720,9 @@ func mergeGrids(chans []xmltv.LineupChannel, objOf, gridOf map[string]string, gr
 		if k == "" || len(progs) == 0 || lc.TimeshiftMinutes != 0 {
 			continue
 		}
-		if lc.Map == nil {
+		if ontoGrid(lc, k, objOf, states) {
 			mapped++
 		}
-		lc.Map, lc.DummyMinutes = &xmltv.Mapping{Guide: plexGuideName, ChannelID: lc.Number}, 0
 		own := make([]xmltv.Programme, len(progs))
 		for j, pr := range progs {
 			pr.Channel = lc.Number
@@ -710,13 +730,37 @@ func mergeGrids(chans []xmltv.LineupChannel, objOf, gridOf map[string]string, gr
 		}
 		g.Programmes[lc.Number] = own
 		byNumber[lc.Number] = k
-		if obj, ok := objOf[lc.Number]; ok {
-			st := states[obj]
-			st.Guide = plexGuideName + "/" + k
-			states[obj] = st
-		}
 	}
 	return g, byNumber, mapped
+}
+
+// ontoGrid moves lc onto its station's grid k: the "plex" guide by its
+// number, its status plex/<k>. It reports whether lc had no mapping, a
+// dummy channel now mapped.
+func ontoGrid(lc *xmltv.LineupChannel, k string, objOf map[string]string, states map[string]ChannelState) bool {
+	dummy := lc.Map == nil
+	lc.Map, lc.DummyMinutes = &xmltv.Mapping{Guide: plexGuideName, ChannelID: lc.Number}, 0
+	if obj, ok := objOf[lc.Number]; ok {
+		st := states[obj]
+		st.Guide = plexGuideName + "/" + k
+		states[obj] = st
+	}
+	return dummy
+}
+
+// keepGrids is mergeGrids' answer for a render that builds no guide: each
+// channel the last build moved onto a grid (byNumber, the render record's)
+// is moved onto it again, with no grid read. It returns how many dummy
+// channels that mapped.
+func keepGrids(chans []xmltv.LineupChannel, objOf, byNumber map[string]string, states map[string]ChannelState) int {
+	mapped := 0
+	for i := range chans {
+		lc := &chans[i]
+		if k := byNumber[lc.Number]; k != "" && ontoGrid(lc, k, objOf, states) {
+			mapped++
+		}
+	}
+	return mapped
 }
 
 // plexGuide is the "plex" guide of chans as the last render merged them,
