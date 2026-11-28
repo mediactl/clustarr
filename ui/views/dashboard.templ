@@ -661,8 +661,15 @@ func transcodeDetail(r projection.TranscodeRow) string {
 	switch {
 	case running && r.Plan != "":
 		// A running transcode's message carries its dispatch's attempt id;
-		// the plan says what it is doing.
-		parts = append(parts, r.Plan)
+		// the plan says what it is doing, in a word ("Encoding · Intel").
+		parts = append(parts, humanPlan(r.Plan))
+		if r.Class != "" {
+			parts = append(parts, classWord(string(r.Class)))
+		}
+		if !r.Since.IsZero() {
+			parts = append(parts, sinceLabel(time.Since(r.Since)))
+		}
+		return joinDot(parts)
 	case r.Message != "":
 		msg, saysClass := humanTranscodeMessage(r.Message, string(r.Class))
 		parts = append(parts, msg)
@@ -701,6 +708,35 @@ func humanTranscodeMessage(msg, class string) (string, bool) {
 		return "Waiting for " + encoderWord(c), true
 	}
 	return msg, false
+}
+
+// humanPlan is a transcode plan in a word: "encode with hevc_qsv" is
+// Encoding, a remux Remuxing.
+func humanPlan(plan string) string {
+	switch {
+	case strings.HasPrefix(plan, "encode"):
+		return "Encoding"
+	case strings.HasPrefix(plan, "remux"):
+		return "Remuxing"
+	case strings.HasPrefix(plan, "copy"):
+		return "Copying"
+	}
+	return plan
+}
+
+// classWord names an encoder class on its own: "Intel".
+func classWord(class string) string {
+	switch strings.ToLower(class) {
+	case "intel":
+		return "Intel"
+	case "nvidia":
+		return "NVIDIA"
+	case "amd":
+		return "AMD"
+	case "cpu", "software":
+		return "CPU"
+	}
+	return class
 }
 
 // encoderWord names an encoder class in a sentence: "an Intel encoder".

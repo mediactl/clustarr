@@ -1802,9 +1802,16 @@ select[data-segment-select]:focus-visible {
 [data-slot="item-content"] {
   min-width: 0;
 }
-[data-slot="item-title"],
+[data-slot="item-title"] {
+  overflow-wrap: break-word;
+}
 [data-slot="item-description"] {
   overflow-wrap: anywhere;
+}
+/* A link's mark in the Information grid is a light silhouette, whatever
+   its own colours (a dark logo read as an empty box). */
+:is([data-fact="links"], [data-series-links], [data-comic-links]) img {
+  filter: brightness(0) invert(0.85);
 }
 [data-slot="item-description"] {
   color: var(--label-2);
@@ -2292,6 +2299,72 @@ section[data-section] + section[data-section] {
 }
 [data-settings-group] [data-slot="card-description"] {
   padding-left: 2.5rem;
+}
+/* A Settings category's objects (2026-11-28, the designer's round 4): one
+   platter of rows, a row its name, its first detail line in gray, "Off"
+   when disabled and a chevron, the whole row opening the object's sheet;
+   the card's quick-edit forms and Delete are the sheet's. */
+[data-settings-list] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--platter);
+  box-shadow: inset 0 0 0 var(--hairline) rgba(255, 255, 255, 0.07);
+}
+[data-settings-list] > [data-slot="card"] {
+  position: relative;
+  gap: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+[data-settings-list] > [data-slot="card"] + [data-slot="card"] {
+  background-image: linear-gradient(var(--separator), var(--separator));
+  background-size: calc(100% - 1rem) var(--hairline);
+  background-position: right top;
+  background-repeat: no-repeat;
+}
+[data-settings-list] > [data-slot="card"]:hover {
+  background-color: var(--hover);
+}
+[data-settings-list] > [data-slot="card"] > [data-slot="card-header"] {
+  padding: 0.75rem 2.5rem 0.75rem 1rem;
+  background: no-repeat right 1rem center / 1rem
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ebebf5' stroke-opacity='0.36' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
+}
+[data-settings-list] [data-slot="card-title"] {
+  font-size: var(--fs-body);
+  font-weight: 400;
+}
+[data-settings-list] [data-slot="card-description"] :is(br, br ~ *) {
+  display: none;
+}
+[data-settings-list] [data-slot="card-description"] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+[data-settings-list] > [data-slot="card"] > :is([data-slot="card-content"], form) {
+  display: none;
+}
+[data-settings-list] [data-slot="card-footer"] {
+  display: contents;
+}
+[data-settings-list] [data-slot="card-footer"] > :not([data-row-open]) {
+  display: none;
+}
+[data-settings-list] [data-row-open] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  height: auto;
+  border-radius: 0;
+  opacity: 0;
+}
+[data-settings-list] [data-enabled-badge="on"] {
+  display: none;
 }
 /* A row that is a link (its title's ::after covers it) keeps its own
    controls above the link. */
