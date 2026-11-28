@@ -397,6 +397,40 @@ func TestAPassThatStoresNothingRendersNothing(t *testing.T) {
 	assert.True(t, renderPending(p), "a stored grid asks for a render")
 }
 
+// A start finds its grids fresh in the store and asks for none, yet they
+// were fetched: the snapshot says when the newest was stored, so
+// GuideSourcesReady reads Fetched, not Pending for a day after every
+// manager start (2026-11-28). A later pass that asks nothing leaves it.
+func TestAStartWhoseGridsAreFreshSaysWhenTheyWereFetched(t *testing.T) {
+	var asked, notified atomic.Int32
+	tn, p, cfg := gridTuner(t, func(string) *http.Response {
+		asked.Add(1)
+		return gridAnswer(http.StatusBadGateway, "down")
+	}, &notified)
+	ctx := context.Background()
+	for _, k := range []string{"a", "b"} {
+		_, err := tn.putGrid(ctx, cfg.Key, k, fixtureGrid(t))
+		require.NoError(t, err)
+	}
+	newest, err := tn.o.Store.Info(ctx, livetvstore.GridObject(cfg.Key, "b"))
+	require.NoError(t, err)
+	require.False(t, newest.ModTime.IsZero())
+
+	pass(tn, p, cfg, "a", "b")
+	require.Zero(t, asked.Load(), "fresh stored grids are not asked for")
+	p.mu.Lock()
+	s := p.guideSourcesSnapshot(p.cfg)
+	p.mu.Unlock()
+	assert.Equal(t, newest.ModTime, s.FetchedAt, "when the newest grid was stored")
+	assert.Equal(t, 2, s.Grids)
+	assert.Empty(t, s.Error)
+
+	pass(tn, p, cfg, "a", "b")
+	p.mu.Lock()
+	assert.Equal(t, newest.ModTime, p.grids.fetchedAt, "a pass that asked nothing moves nothing")
+	p.mu.Unlock()
+}
+
 // A pass whose configuration is replaced while it runs keeps nothing: the
 // guide sources gone (or the provider removed) mid-pass, its 429 writes no
 // hold, no grid, and no series back.
