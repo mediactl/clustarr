@@ -523,6 +523,9 @@ const (
 // are recovered. A raw source with no entry fails
 // TestEveryRawSourceSaysHowARestartRecoversItsWakes: a new one declares it.
 var rawRecovery = map[string]string{
+	// The keys owed when the last manager stopped, queued by a start: owed
+	// again until each is passed.
+	triggerOwed:                  RecoverOwed,
 	"S15/graft-jobs":             RecoverInFlight,
 	"S16/clustarr-probes":        RecoverFloor,
 	"S17/clustarr-transcodes":    RecoverFloor,
