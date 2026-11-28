@@ -482,6 +482,13 @@ second, and only from their second start.
   ended** (`listedFirst`): a row written while no manager ran is then in that read, and a
   row written since reaches the watch; read before the list, a row written between the
   two is in neither, which is a lost wake once no start-up pass covers it.
+  The ordering argument, as the architect confirmed it (F the stored floor, L the list's
+  version): rows in (F, L] are in the read; rows above L reach the watch, which starts at
+  L, and hold their versions; a row written between L and the read is in both, which is
+  harmless; a row deleted between the list and the read is a delete event above L; a row
+  deleted at or below L with a progress row is in `RowsGone`, and one with none was never
+  passed and named nothing, so nothing is owed for it. Read before the list, a row
+  written between the read and L is in neither.
   `TestASecondStartReckonsFromWhatTheFirstRecorded` runs two managers one after the
   other on one store, through the store's own writer and reader: a file changed, one
   created and one deleted while none ran are the second start's reckoning, exactly.
@@ -500,6 +507,18 @@ second, and only from their second start.
   sequence can come back behind its stored floor. The backwards handling (a relist's, and
   the reckoning's `head < floor`) is therefore needed and stays; it is not a path to
   remove on the strength of the cluster's settings.
+
+- **The dry run's test has a limit, accepted with a review rule.** The books (wanted,
+  backlog, dubs, the admission ledger) are built inside `register`, so the test on the
+  manager cannot make them fail on a call; no declared-pure handler holds one. A source
+  whose `Create` gains a reference to a book, a ledger or a wake loses its declaration,
+  and the closed list (`TestEveryReplaySourceIsListed`) is where that is seen.
+- **For 2.4: a reckoning that fails, or comes late, runs the full start-up pass** (the
+  fallback, with `passesAll` set for that start). Leaving its kinds closed for the life
+  of the process is shadow mode's behaviour only: once restarts are rare it would bring
+  back the long replay rejected for the relist freeze. 2.4 ships the fallback with the
+  flip, and its test is a start whose reckoning is made to fail: every key is passed, and
+  the settled start lifts every kind.
 
 **(c2)**: custom resources (the stored `handled_rv` against the cache; a stub for one
 deleted while no manager ran); the in-flight phases, downloads Pending with the NoSlot
