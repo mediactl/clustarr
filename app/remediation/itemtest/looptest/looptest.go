@@ -104,9 +104,24 @@ type Published struct {
 // made to fail its reads (FailKV).
 type Bus struct {
 	*membus.Bus
+	// Answer, when set, answers a Request in place of the bus: the
+	// metadata gateway's lookup, which no agent here serves. It reports
+	// whether the request was its to answer.
+	Answer func(subject string, in, out any) (bool, error)
+
 	mu    sync.Mutex
 	pubs  []Published
 	fails map[string]error
+}
+
+// Request is the bus's, unless Answer takes it.
+func (b *Bus) Request(ctx context.Context, subject string, in, out any) error {
+	if b.Answer != nil {
+		if mine, err := b.Answer(subject, in, out); mine {
+			return err
+		}
+	}
+	return b.Bus.Request(ctx, subject, in, out)
 }
 
 // KV is the bucket, its reads failing while FailKV holds an error for it.

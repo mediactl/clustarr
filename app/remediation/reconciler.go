@@ -75,6 +75,10 @@ type Env struct {
 	IO        *IOExecutor
 	Pacer     *records.Pacer
 	DataDir   string
+	// Events counts the Events recorded about each item, by the recorders
+	// the kinds are given (noted.go): an Event a pass emits is a write of
+	// that pass. Nil counts none.
+	Events *EventNotes
 }
 
 // Config is the loop's tuning (--remediation-*).

@@ -57,7 +57,18 @@ import (
 //
 // sync keeps the containers' child fan-out memo beyond the process
 // (childsync.Store); nil keeps it in the process alone.
+//
+// Every handle a kind is given here notes its writes in the record of the
+// pass that makes them (remediation.NotedClient, NotedBus, EventNotes): a
+// start's comparison and the time test hold a pass to that record, and a
+// kind handed a plain client or bus could write unseen.
 func Items(c client.Client, s *runtime.Scheme, recorder func(name string) k8sevents.EventRecorder, bus events.Bus, env *remediation.Env, sync childsync.Store) map[remediation.KeyKind]rollup.Item {
+	if env.Events == nil {
+		env.Events = remediation.NewEventNotes()
+	}
+	c, bus = remediation.NotedClient(c), remediation.NotedBus(bus)
+	plain := recorder
+	recorder = func(name string) k8sevents.EventRecorder { return env.Events.Recorder(plain(name)) }
 	return map[remediation.KeyKind]rollup.Item{
 		remediation.KindMovie:   &movie.Reconciler{Client: c, Scheme: s, Recorder: recorder("movie"), Bus: bus},
 		remediation.KindEpisode: &episode.Reconciler{Client: c, Scheme: s, Recorder: recorder("episode"), Bus: bus},
