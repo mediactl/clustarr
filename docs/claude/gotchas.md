@@ -867,6 +867,30 @@ recorded here.
   tuner now logs which configuration fields moved when a provider's
   change asks for a render (names only): 13 of 17 render requests in a
   start's first half hour were `config`, and 6 renders took 584 s.
+- **The item path's apply memory is in the library store, and must be
+  truncated after a restore** (ADR-0025 part 5, 2026-11-28;
+  `pkg/library/readwrite/applied.go`, table `library.applied`). A manager
+  remembered what its catalog apply last left on each item only as long as
+  it ran, so every start sent every item's unchanged declaration: 26,240
+  applies merged to no write in a start that changed 200 rows. The memory is
+  now a row per item uid and field manager (the declaration's digest and the
+  version that apply left), read by primary key when an item is first
+  passed and written about once a second behind the passes; a row is
+  written only after its apply landed, so the memory is behind at worst
+  (one apply sent), never ahead. It is opened and written under the lease
+  alone. **It is forgotten whenever the schemas move**: the row with uid
+  `''` holds a name made of this build's library schema files and of the
+  hash the apiserver publishes for the catalog group's OpenAPI document
+  (`internal/cli/manager/applied.go`: no right to read a CRD is needed), and
+  a start that finds another name deletes the manager's rows, since the same
+  declaration under another schema can leave another object (a field pruned
+  then is kept now). **After a restore of either store -- this database, or
+  etcd -- run `TRUNCATE library.applied` before the manager starts**: a
+  restored object can sit at a version the memory names for another
+  content. A deleted item's row is never claimed again and is not removed
+  yet (the audit's pacer is to, the resumable-reconcile design §3.2).
+  `clustarr_item_applies_total{result="kept"}` at a start is the memory
+  answering; `unchanged` there is an apply it did not know.
 - **The library collector asked the apiserver for every owner every 30
   seconds (ADR-0025 wave 1, 2026-11-28).** `readwrite.Collector` read every
   owned row of every kind each sweep and sent one uncached GET per distinct

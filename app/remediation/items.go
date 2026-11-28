@@ -98,7 +98,7 @@ type ItemReconciler struct {
 	// Applies remembers each item's last catalog apply, so a pass that
 	// would apply the same declaration to an item nothing has written since
 	// sends none (itemstatus.Apply). Nil sends every apply.
-	Applies *ApplyMemo
+	Applies itempass.Applies
 	// Client writes the item's finalizer, the other managers' sets and the
 	// effects' objects.
 	Client client.Client
