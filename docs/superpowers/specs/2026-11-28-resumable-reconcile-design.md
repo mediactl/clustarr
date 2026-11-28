@@ -674,8 +674,10 @@ fan-out) had four misses, so it does not: the rule is three starts with none.
 either) showed a hole in the writers, not in the reckoning: each of the loop's writers
 made its last write when its own runnable ended, but a manager ends its runnables
 together, so a pass still finishing or an event still being dealt with told the writer
-afterwards -- a key owed, a due time, a floor -- and that went with the process. The
-Episodes a Series' last write had woken were then missed by the next start.
+afterwards -- a key owed, a due time, a floor -- and that went with the process. (The
+start's eight Episode misses were first laid to this. Set 11's start showed the same
+label to be the wanted backoff below; the hole is real in the code, and no miss has been
+pinned on it.)
 
 **The last write is made under the lease** (the architect's ruling on the first fix, which
 flushed once more after `mgr.Start` had returned; 2026-11-28). controller-runtime 0.25.1
@@ -714,6 +716,31 @@ test holds the stop procedure open with a lease runnable of its own and reads th
 there: the due time, the failed pass's owed row, the lease still held, the stored cursor
 below the unanswered event) and `TestAManagerThatLostItsLeaseWritesNothingMore` (the
 lease is taken by another holder while a pass runs).
+
+**Set 11's start** (21:40Z; 6 misses, so it does not count; the manager that stopped was
+still set 10's build, so the last write under the lease is first exercised by the start
+after it). Both kinds of miss were a plan that changes with the clock and names no due
+time for the change:
+
+- Two Movies whose `MetadataReady`, `Ready` and phase moved, a day before the wake on
+  record. Movie and Series read their document stale at the bare ttl and asked to be woken
+  at ttl plus the spread (up to a sixteenth of the ttl), so any pass inside the spread
+  refreshed it. Set 10's Series was the same. Both now read it due when the wake lands
+  (`metadata.RefreshDue`), as Album did. Still open, for the time test: Artist, Author,
+  Comic, Book and Audiobook read stale at the bare ttl and have no refresh wake at all
+  (their refresh rides an unrelated wake, a start's most often); and Movie's and Series'
+  refresh state is itself read from the clock, so a ttl can shorten at a moment no due
+  time names.
+- Four Episodes whose backoff search was dispatched. `searchplan.purposeDue` makes a
+  wanted item eligible once its backoff has run out (6 h doubling to 7 d) and returns no
+  due time for that moment: the twelve-hourly `wanted` sweep wakes every candidate, or any
+  other wake does, a start's among them. Awaiting the architect's ruling: the plan returns
+  the backoff's end as its due time, or the judge counts such a pass apart.
+
+The live heap's start peak (609 MiB at set 10, 598 at set 11, against 341 to 483 at the
+same process age in sets 6 to 9) is one sample in the first minute; from the second
+sample on every start reads 445 to 475 MiB. Not yet attributed: the next start takes heap
+profiles at 40, 55, 70 and 90 s.
 
 **Work in flight recovers through what already exists** (read against the code and ruled
 2026-11-28): the three raw sources classed in-flight need no predicate of their own.
