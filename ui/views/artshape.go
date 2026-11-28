@@ -48,4 +48,3 @@ func artThumbClass(kind commonv1.MediaKind) string {
 	}
 	return "h-12 w-8 rounded-sm bg-muted"
 }
-
