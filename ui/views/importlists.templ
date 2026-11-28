@@ -111,7 +111,7 @@ templ importListRow(e projection.ImportListEntry) {
 		// page being too narrow for them side by side.
 		@card.Content(card.ContentProps{Class: "flex-1 space-y-3"}) {
 			// The stat strip (2026-11-28): a value over its label, aligned.
-			<dl data-list-stats class="grid grid-cols-4 gap-x-3">
+			<dl data-list-stats class="flex flex-wrap gap-x-6 gap-y-2">
 				@clientStat("Items", thousands(int(e.ItemCount)))
 				@clientStat("Added", thousands(int(e.AddedCount)))
 				@clientStat("Excluded", thousands(int(e.ExcludedCount)))

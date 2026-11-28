@@ -498,7 +498,12 @@ templ transcodeRows(list string, rows []projection.TranscodeRow, pg ListPage, no
 // page, which ui/static/dashboard.js turns into a refresh of the page's
 // lists on it (data-dashboard-goto).
 templ listPager(base, list string, pg ListPage) {
-	@pagerOf(list, pg, func(n int) string { return listPageHref(base, list, n) })
+	// The Dashboard's cards show their first rows and See All, never pages
+	// (2026-11-28, the designer's round 3); the pager stays for the poller's
+	// page memory, hidden. The Activity pages page.
+	<div hidden data-dashboard-pager>
+		@pagerOf(list, pg, func(n int) string { return listPageHref(base, list, n) })
+	</div>
 }
 
 // pagerOf is a list's pages, each linking where href says.
@@ -659,7 +664,14 @@ func transcodeDetail(r projection.TranscodeRow) string {
 		// the plan says what it is doing.
 		parts = append(parts, r.Plan)
 	case r.Message != "":
-		parts = append(parts, r.Message)
+		msg, saysClass := humanTranscodeMessage(r.Message, string(r.Class))
+		parts = append(parts, msg)
+		if saysClass {
+			if !r.Since.IsZero() {
+				parts = append(parts, sinceLabel(time.Since(r.Since)))
+			}
+			return joinDot(parts)
+		}
 	case r.Plan != "":
 		parts = append(parts, r.Plan)
 	case r.Reason != "":
@@ -672,6 +684,40 @@ func transcodeDetail(r projection.TranscodeRow) string {
 		parts = append(parts, sinceLabel(time.Since(r.Since)))
 	}
 	return joinDot(parts)
+}
+
+// humanTranscodeMessage is a transcode's status message as a person reads
+// it (2026-11-28, the designer's round 3: "attempt 1795866762000 dispatched
+// to transcode-pool-hevc-mkv-intel-972b…" leaked the dispatcher's words);
+// the raw message stays the row's info popover's. It reports whether the
+// words already name the encoder class.
+func humanTranscodeMessage(msg, class string) (string, bool) {
+	encoder := encoderWord(class)
+	switch {
+	case strings.HasPrefix(msg, "attempt ") && strings.Contains(msg, "dispatched to"):
+		return "Dispatched to " + encoder, true
+	case strings.HasPrefix(msg, "waiting for a free ") && strings.HasSuffix(msg, " slot"):
+		c := strings.TrimSuffix(strings.TrimPrefix(msg, "waiting for a free "), " slot")
+		return "Waiting for " + encoderWord(c), true
+	}
+	return msg, false
+}
+
+// encoderWord names an encoder class in a sentence: "an Intel encoder".
+func encoderWord(class string) string {
+	switch strings.ToLower(class) {
+	case "intel":
+		return "an Intel encoder"
+	case "nvidia":
+		return "an NVIDIA encoder"
+	case "amd":
+		return "an AMD encoder"
+	case "cpu", "software":
+		return "a CPU encoder"
+	case "":
+		return "an encoder"
+	}
+	return "a " + class + " encoder"
 }
 
 func sinceLabel(d time.Duration) string {

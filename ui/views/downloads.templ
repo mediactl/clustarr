@@ -164,7 +164,7 @@ templ downloadClientCard(c downloadv1.DownloadClient) {
 				{ c.Name }
 			}
 			// The stat strip (2026-11-28): a value over its label, aligned.
-			<dl data-client-stats class="mt-2 grid grid-cols-4 gap-x-3">
+			<dl data-client-stats class="mt-2 flex flex-wrap gap-x-6 gap-y-2">
 				@clientStat("Active", fmt.Sprint(c.Status.Active))
 				@clientStat("Queued", fmt.Sprint(c.Status.Queued))
 				if c.Spec.Protocol == commonv1.ProtocolTorrent {
@@ -194,7 +194,7 @@ templ downloadClientCard(c downloadv1.DownloadClient) {
 // clientStat is one cell of a client's stat strip.
 templ clientStat(label, value string) {
 	<div class="flex min-w-0 flex-col">
-		<dd class="order-1 truncate text-title-3 font-semibold text-label-1 tabular-nums">{ value }</dd>
+		<dd class="order-1 text-title-3 font-semibold whitespace-nowrap text-label-1 tabular-nums">{ value }</dd>
 		<dt class="order-2 text-footnote text-label-2">{ label }</dt>
 	</div>
 }

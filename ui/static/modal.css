@@ -66,7 +66,7 @@ body:has([data-slot="dialog-content"][data-open]) [data-slot="alert-dialog-overl
   }
   [data-slot="dialog-content"][data-form-dialog="md"],
   [data-slot="dialog-content"][data-form-dialog="lg"] { height: calc(100dvh - 3.5rem - env(safe-area-inset-top)); }
-  [data-form-dialog] > [data-slot="dialog-header"] { padding: 1.25rem 3.5rem 0.875rem 1rem; }
+  [data-form-dialog] > [data-slot="dialog-header"] { padding: 1.25rem 0.75rem 0.75rem; }
   [data-form-dialog] > [data-modal-body] { padding: 1rem; }
   [data-form-dialog] > [data-slot="dialog-footer"] { padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom)); }
 }
