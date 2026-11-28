@@ -21,7 +21,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -283,7 +282,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, iss *catalogv1alpha1.I
 	// removal re-announces it under the same envelope id rather than losing
 	// it; an object that never held the finalizer never reaches here.
 	if controllerutil.ContainsFinalizer(iss, name) {
-		r.publishItem(ctx, iss, events.ActionDeleted, time.Now().UTC())
+		r.publishItem(ctx, iss, events.ActionDeleted, itempass.Now(ctx))
 	}
 	if _, err := k8s.RemoveFinalizer(ctx, r.Client, iss, name); err != nil {
 		return ctrl.Result{}, err
@@ -296,7 +295,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, iss *catalogv1alpha1.I
 // grab entry overlaid, and patches status. It never sets
 // SourceID/Title/Date -- those belong to the Comic reconciler.
 func (r *Reconciler) reconcileNormal(ctx context.Context, iss *catalogv1alpha1.Issue) (ctrl.Result, error) {
-	now := time.Now().UTC()
+	now := itempass.Now(ctx)
 	// The Issue's own flag and its Comic's (design D3): an Issue of an
 	// unmonitored Comic is unmonitored, as the search path reads it.
 	monitored, err := itemread.Monitored(ctx, r.Client, iss)

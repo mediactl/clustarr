@@ -363,7 +363,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, ep *catalogv1alpha1.Ep
 // Title/Overview/AirDate/TvdbID/AbsoluteNumber/RuntimeMinutes -- those
 // belong to the Series reconciler.
 func (r *Reconciler) reconcileNormal(ctx context.Context, ep *catalogv1alpha1.Episode) (ctrl.Result, error) {
-	now := time.Now().UTC()
+	now := itempass.Now(ctx)
 	monitored := ptr.Deref(ep.Spec.Monitored, true)
 	// Ready and DeadLettered are the episode's conditions; the four retired
 	// on 2026-11-03 are dropped from an episode still carrying them, since

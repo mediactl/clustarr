@@ -197,17 +197,17 @@ func (r *Reconciler) idleAtStart(ctx context.Context, o client.Object) bool {
 	if err != nil {
 		return false
 	}
-	return rollup.LeafIdleAtStart(IdleInputs(alb, monitored, time.Now().UTC()))
+	return rollup.LeafIdleAtStart(IdleInputs(alb, monitored, itempass.Now(ctx)))
 }
 
 // idleWake is the Album watch's IdleWake: an Album left out of a manager's
 // start is still woken when its document comes due (RefreshIn).
-func (r *Reconciler) idleWake(_ context.Context, o client.Object) time.Duration {
+func (r *Reconciler) idleWake(ctx context.Context, o client.Object) time.Duration {
 	alb, ok := o.(*catalogv1alpha1.Album)
 	if !ok {
 		return 0
 	}
-	return RefreshIn(alb, time.Now().UTC())
+	return RefreshIn(alb, itempass.Now(ctx))
 }
 
 func (r *Reconciler) reporter() rollup.Reporter { return rollup.Reporter{Recorder: r.Recorder} }
@@ -376,7 +376,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, alb *catalogv1alpha1.A
 	// removal re-announces it under the same envelope id rather than losing
 	// it; an object that never held the finalizer never reaches here.
 	if controllerutil.ContainsFinalizer(alb, name) {
-		r.publishItem(ctx, alb, events.ActionDeleted, time.Now().UTC())
+		r.publishItem(ctx, alb, events.ActionDeleted, itempass.Now(ctx))
 	}
 	if _, err := k8s.RemoveFinalizer(ctx, r.Client, alb, name); err != nil {
 		return ctrl.Result{}, err
@@ -391,7 +391,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, alb *catalogv1alpha1.A
 // either of those last two surfaces on a condition without blocking the
 // rest of this same status patch, per §8.1's ordering.
 func (r *Reconciler) reconcileNormal(ctx context.Context, alb *catalogv1alpha1.Album) (ctrl.Result, error) {
-	now := time.Now().UTC()
+	now := itempass.Now(ctx)
 	// The Album's own flag, and its Artist's once design W1.3 lands in
 	// itemread.Monitored (D3).
 	monitored, err := itemread.Monitored(ctx, r.Client, alb)
@@ -643,7 +643,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, alb *catalogv1alpha1.A
 	// track listing that failed.
 	res := ctrl.Result{RequeueAfter: RefreshIn(alb, now)}
 	if ts.err != nil {
-		res.RequeueAfter = min(res.RequeueAfter, max(time.Until(ts.retryAt), time.Second))
+		res.RequeueAfter = min(res.RequeueAfter, max(ts.retryAt.Sub(now), time.Second))
 	}
 	return res, nil
 }
@@ -780,14 +780,14 @@ func (r *Reconciler) syncTracks(ctx context.Context, alb *catalogv1alpha1.Album,
 		// A failed lookup holds the next one back (ReleaseCache.Failed):
 		// every wake of the Album runs this pass, not only its requeue, so
 		// the hold is kept here, where the gateway is asked.
-		if hold, held := cache.Held(alb, time.Now()); held {
+		if hold, held := cache.Held(alb, itempass.Now(ctx)); held {
 			ts := kept(hold.Err)
 			ts.retryAt = hold.Until
 			return ts
 		}
 		failed := func(err error) trackSync {
 			ts := kept(err)
-			ts.retryAt = cache.Failed(alb, time.Now(), err).Until
+			ts.retryAt = cache.Failed(alb, itempass.Now(ctx), err).Until
 			return ts
 		}
 		req := schema.MetadataRequest{

@@ -62,9 +62,9 @@ func TestTheMemoIsDueOnlyWhenAFanOutInputMoved(t *testing.T) {
 			var m childsync.Memo
 			uid := types.UID("u-1")
 			if tc.synced != nil {
-				m.Synced(nil, uid, *tc.synced, true)
+				m.Synced(nil, uid, *tc.synced, true, time.Now())
 			}
-			assert.Equal(t, tc.wantDue, m.Due(nil, uid, tc.now, true))
+			assert.Equal(t, tc.wantDue, m.Due(nil, uid, tc.now, true, time.Now()))
 		})
 	}
 }
@@ -75,21 +75,21 @@ func TestAContainerWithoutMetadataIsAlwaysDue(t *testing.T) {
 	var m childsync.Memo
 	uid := types.UID("u-2")
 	k := childsync.KeyAt(1, time.Time{})
-	assert.True(t, m.Due(nil, uid, k, false))
-	m.Synced(nil, uid, k, false)
-	assert.True(t, m.Due(nil, uid, k, false), "a sync without metadata records nothing")
-	assert.True(t, m.Due(nil, uid, k, true), "and the first pass with metadata is due")
+	assert.True(t, m.Due(nil, uid, k, false, time.Now()))
+	m.Synced(nil, uid, k, false, time.Now())
+	assert.True(t, m.Due(nil, uid, k, false, time.Now()), "a sync without metadata records nothing")
+	assert.True(t, m.Due(nil, uid, k, true, time.Now()), "and the first pass with metadata is due")
 }
 
 // Each UID is remembered on its own, and Forget drops one.
 func TestTheMemoIsPerUIDAndForgets(t *testing.T) {
 	var m childsync.Memo
 	k := childsync.KeyAt(1, time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC))
-	m.Synced(nil, "a", k, true)
-	assert.False(t, m.Due(nil, "a", k, true))
-	assert.True(t, m.Due(nil, "b", k, true), "another UID never synced")
+	m.Synced(nil, "a", k, true, time.Now())
+	assert.False(t, m.Due(nil, "a", k, true, time.Now()))
+	assert.True(t, m.Due(nil, "b", k, true, time.Now()), "another UID never synced")
 	m.Forget("a")
-	assert.True(t, m.Due(nil, "a", k, true), "forgotten: due again")
+	assert.True(t, m.Due(nil, "a", k, true, time.Now()), "forgotten: due again")
 	m.Forget("never-seen")
 }
 
@@ -122,9 +122,9 @@ func TestAStoredFanOutStandsForTheNextManager(t *testing.T) {
 	k := childsync.KeyAt(3, at)
 	store := recorded{}
 	var first childsync.Memo
-	first.Synced(store, "series", k, true)
+	first.Synced(store, "series", k, true, at)
 	written := store["series"].at
-	require.False(t, written.IsZero(), "the fan-out was not recorded in the store")
+	require.Equal(t, at, written, "the fan-out was not recorded in the store at the pass's moment")
 
 	for name, tc := range map[string]struct {
 		key     childsync.Key
@@ -139,18 +139,18 @@ func TestAStoredFanOutStandsForTheNextManager(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var next childsync.Memo // another process
-			assert.Equal(t, tc.wantDue, next.DueAt(store, "series", tc.key, true, tc.now))
+			assert.Equal(t, tc.wantDue, next.Due(store, "series", tc.key, true, tc.now))
 		})
 	}
 
 	var next childsync.Memo
-	assert.True(t, next.DueAt(store, "never", k, true, written), "a container the store has no record of is due")
-	assert.True(t, next.DueAt(nil, "series", k, true, written), "with no store a new process is due, as it always was")
-	assert.True(t, next.DueAt(store, "series", k, false, written), "a container with no metadata is due whatever is stored")
+	assert.True(t, next.Due(store, "never", k, true, written), "a container the store has no record of is due")
+	assert.True(t, next.Due(nil, "series", k, true, written), "with no store a new process is due, as it always was")
+	assert.True(t, next.Due(store, "series", k, false, written), "a container with no metadata is due whatever is stored")
 
 	// Once taken from the store the record is this process's own: it does
 	// not expire under it, as its own fan-outs never did.
-	require.False(t, next.DueAt(store, "series", k, true, written.Add(time.Hour)))
+	require.False(t, next.Due(store, "series", k, true, written.Add(time.Hour)))
 	delete(store, "series")
-	assert.False(t, next.DueAt(store, "series", k, true, written.Add(48*time.Hour)))
+	assert.False(t, next.Due(store, "series", k, true, written.Add(48*time.Hour)))
 }
