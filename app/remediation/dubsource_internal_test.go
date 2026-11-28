@@ -19,9 +19,12 @@ package remediation
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -90,4 +93,72 @@ func TestTheMALDubsSourceWakesTheAnimeAChangeMoved(t *testing.T) {
 		{Kind: KindSeries, Namespace: ns, Name: "seventh-loop"}, {Kind: KindEpisode, Namespace: ns, Name: "seventh-loop-s01e01"},
 	}, s.keys(ctx, false, map[int]struct{}{56352: {}}), "a later change wakes only what moved")
 	assert.Empty(t, s.keys(ctx, false, map[int]struct{}{99: {}}))
+}
+
+// The MAL-Dubs list has a cursor: the name of the list whose wakes are
+// durable, written after the adds its change caused. A first read of that
+// same list, in a manager that has just started, wakes only the anime this
+// process asked the index about before the read; a first read of another
+// list, or with no cursor, wakes every anime as it always did. Until
+// 2026-11-28 every start's first read woke them all: 16,937 passes.
+func TestAFirstReadOfTheListTheLastManagerFinishedWithWakesOnlyWhatWasAsked(t *testing.T) {
+	const ns = "media"
+	anime := func(name, mal string) *catalogv1alpha1.Series {
+		s := &catalogv1alpha1.Series{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+		s.Spec.SeriesType = catalogv1alpha1.SeriesTypeAnime
+		s.Status.Metadata = &catalogv1alpha1.SeriesMetadata{ExternalIDs: map[string]string{"mal": mal}}
+		return s
+	}
+	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).
+		WithIndex(&catalogv1alpha1.Episode{}, series.EpisodeBySeriesRefIndex, func(o client.Object) []string {
+			return []string{o.(*catalogv1alpha1.Episode).Spec.SeriesRef}
+		}).
+		WithIndex(&catalogv1alpha1.Series{}, itemread.AnimeIndex, itemread.AnimeValues).
+		WithIndex(&catalogv1alpha1.Series{}, itemread.MALIndex, itemread.MALValues).
+		WithIndex(&catalogv1alpha1.Movie{}, itemread.AnimeIndex, itemread.AnimeValues).
+		WithIndex(&catalogv1alpha1.Movie{}, itemread.MALIndex, itemread.MALValues).
+		WithObjects(anime("eighty-six", "41457"), anime("seventh-loop", "56352")).Build()
+	list := dubs.Record{Dubbed: []int{41457}, Incomplete: []int{56352}}
+	named := dubs.NewIndex()
+	named.Set(list)
+	digest := named.Take().Digest
+
+	run := func(t *testing.T, cursors map[string]StoredCursor, ask string) []string {
+		w, _, p, q := floorHarness(t)
+		w.shadow = &shadowStart{done: make(chan struct{}), reader: &recordedStart{cursors: cursors}, missed: map[string]int{}}
+		ix := dubs.NewIndex()
+		src := &dubSource{ix: ix, c: c, w: w}
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		require.NoError(t, w.tagSource("dubs", src).Start(ctx, q))
+		if ask != "" {
+			ix.Lookup(ask) // a pass before the list is read
+		}
+		ix.Set(list)
+		var got []string
+		require.Eventually(t, func() bool {
+			got = append(got, p.take()...)
+			return len(got) > 0 && strings.HasPrefix(got[len(got)-1], "floor ")
+		}, 5*time.Second, 5*time.Millisecond, "the source never recorded the list it had dealt with")
+		return got
+	}
+	cursor := "floor " + dubsInput + "@" + digest + " 1"
+
+	t.Run("the list the last manager finished with", func(t *testing.T) {
+		got := run(t, map[string]StoredCursor{dubsInput: {Floor: 1, Created: digest}}, "")
+		assert.Equal(t, []string{cursor}, got, "a first read of the same list woke an item at rest")
+	})
+	t.Run("the same list, and an anime asked about before it was read", func(t *testing.T) {
+		got := run(t, map[string]StoredCursor{dubsInput: {Floor: 1, Created: digest}}, "56352")
+		assert.Equal(t, []string{"owe dubs seventh-loop", "add seventh-loop", cursor}, got)
+	})
+	t.Run("another list", func(t *testing.T) {
+		got := run(t, map[string]StoredCursor{dubsInput: {Floor: 1, Created: "another"}}, "")
+		assert.ElementsMatch(t, []string{"owe dubs eighty-six", "add eighty-six", "owe dubs seventh-loop", "add seventh-loop", cursor}, got)
+		assert.Equal(t, cursor, got[len(got)-1], "the cursor was written before the adds it stands for")
+	})
+	t.Run("no cursor", func(t *testing.T) {
+		got := run(t, map[string]StoredCursor{}, "")
+		assert.Len(t, got, 5)
+	})
 }

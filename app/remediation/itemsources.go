@@ -324,6 +324,9 @@ func coveredIssueKeys(ctx context.Context, c client.Reader, co *catalogv1alpha1.
 type dubSource struct {
 	ix *dubs.Index
 	c  client.Reader
+	// w keeps the list's cursor (buckets.go); nil keeps none, and every
+	// first read wakes every anime.
+	w *wakeTable
 }
 
 var _ source.TypedSource[Key] = (*dubSource)(nil)
@@ -336,15 +339,26 @@ func (s *dubSource) Start(ctx context.Context, q workqueue.TypedRateLimitingInte
 			case <-ctx.Done():
 				return
 			case <-s.ix.Changes():
-				all, ids := s.ix.TakeChange()
+				ch := s.ix.Take()
+				all, ids := ch.All, ch.IDs
+				if all && s.w.inputIs(dubsInput, ch.Digest) {
+					// The first read, of the list the last manager had
+					// finished with: no item at rest was planned under
+					// another. What this process asked before the read
+					// was answered "not known", and is planned again.
+					all, ids = ch.UnreadNoID, ch.Unread
+				}
 				keys := s.keys(ctx, all, ids)
 				if pq, ok := q.(priorityqueue.PriorityQueue[Key]); ok && len(keys) > 0 {
 					pq.AddWithOpts(priorityqueue.AddOpts{Priority: new(handler.LowPriority)}, keys...)
-					continue
+				} else {
+					for _, k := range keys {
+						q.Add(k)
+					}
 				}
-				for _, k := range keys {
-					q.Add(k)
-				}
+				// After the adds, each owed before it was made: the list
+				// whose wakes are durable.
+				s.w.inputAt(dubsInput, ch.Digest)
 			}
 		}
 	}()

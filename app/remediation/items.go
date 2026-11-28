@@ -497,6 +497,9 @@ func (ir *ItemReconciler) watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], 
 			continue
 		}
 		seen[s.Name] = true
+		if d, ok := s.Raw.(*dubSource); ok {
+			d.w = wakes
+		}
 		if s.Raw != nil {
 			b = b.WatchesRawSource(wakes.tagSource(s.Name, s.Raw))
 			continue
