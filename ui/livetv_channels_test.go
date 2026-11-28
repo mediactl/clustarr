@@ -161,7 +161,18 @@ func TestChannelsPageListsChannelsByNumberWithTheirResolvedFields(t *testing.T) 
 	assert.Contains(t, cnn, "Dummy")
 	gone := body[strings.Index(body, `id="channel-acme-tv-gone"`):strings.Index(body, `id="channel-acme-tv-hbo"`)]
 	assert.Contains(t, gone, "Missing")
-	requireTag(t, body, `href="/settings/edit/iptvchannels/media/acme-tv-espn?return=/livetv/channels"`)
+	// A row opens Edit Channel, whose All Settings is the generic form.
+	requireTag(t, body, `data-row-link`, `href="/livetv/channels/media/acme-tv-espn/edit"`)
+	sheetRec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/livetv/channels/media/acme-tv-espn/edit", nil)
+	req.Header.Set("HX-Request", "true")
+	srv.Handler().ServeHTTP(sheetRec, req)
+	require.Equal(t, http.StatusOK, sheetRec.Code)
+	sheet := sheetRec.Body.String()
+	requireTag(t, sheet, `data-channel-sheet="media/acme-tv-espn"`)
+	requireTag(t, sheet, `href="/settings/edit/iptvchannels/media/acme-tv-espn?return=/livetv/channels"`, `data-modal-open`)
+	requireTag(t, sheet, `hx-post="/livetv/channels/media/acme-tv-espn"`, `hx-target="#channel-acme-tv-espn"`)
+	requireTag(t, sheet, `data-action="delete-channel"`, `hx-confirm=`)
 	assert.Equal(t, "private, max-age=10", rec.Header().Get("Cache-Control"))
 	// Bulk editing (2026-11-17): the head's mark selects every row on the
 	// page and the bulk form says how many are; ui/static/livetv.js drives
@@ -762,7 +773,7 @@ func TestSelectThenOneEditOpensTheBulkSheetAndAppliesItsChanges(t *testing.T) {
 	row := rowOf(t, page, "acme-tv-espn")
 	assert.NotContains(t, row, `data-row-actions`, "no … on a row")
 	assert.NotContains(t, row, `name="name"`, "no in-place name")
-	requireTag(t, row, `data-row-link`, `data-modal-open`, `href="/settings/edit/iptvchannels/media/acme-tv-espn?return=/livetv/channels"`)
+	requireTag(t, row, `data-row-link`, `data-modal-open`, `href="/livetv/channels/media/acme-tv-espn/edit"`)
 	requireTag(t, page, `data-toolbar-group`)
 	requireTag(t, page, `data-bottom-filter`)
 	requireTag(t, page, `data-selection-edit`)

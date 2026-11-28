@@ -156,6 +156,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /livetv/channels/bulk/edit", s.handleChannelsBulkEdit)
 	mux.HandleFunc("POST /livetv/channels/{namespace}/{name}", s.handleEditChannel)
 	mux.HandleFunc("POST /livetv/channels/{namespace}/{name}/delete", s.handleDeleteChannel)
+	mux.HandleFunc("GET /livetv/channels/{namespace}/{name}/edit", s.handleChannelSheet)
 	mux.HandleFunc("GET /livetv/channels/{namespace}/{name}/epg", s.handleChannelEPG)
 	mux.HandleFunc("GET /livetv/channels/{namespace}/{name}/plex", s.handleChannelPlex)
 	mux.HandleFunc("GET /livetv/channels/{namespace}/{name}/category", s.handleChannelCategory)

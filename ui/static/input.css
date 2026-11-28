@@ -2882,7 +2882,8 @@ html[data-channels-selecting] [data-toolbar-group] {
    in select mode, the count and Edit; three glass pieces at one height. */
 [data-bottom-bar] {
   position: fixed;
-  z-index: 35;
+  /* Over the tab bar's scroll edge, which spans it (§4.5.2). */
+  z-index: 41;
   display: flex;
   align-items: center;
   gap: var(--bottom-bar-gap);
@@ -3261,6 +3262,34 @@ html[data-filter-open] body::after {
   }
 }
 
+/* Edit Channel's groups: a platter of fields, headers a group apart. */
+[data-channel-sheet] [data-group-header] {
+  margin-top: var(--group-gap);
+}
+[data-sheet-group] {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-lg);
+  background: var(--vibrant-fill-3);
+}
+/* Edit Channel's guide rows: a picker's name, its value, a chevron. */
+[data-sheet-picker] {
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+}
+[data-sheet-picker] [data-picker-value] {
+  max-width: 60%;
+}
+[data-sheet-picker]:hover {
+  background: var(--vibrant-fill-2);
+}
+[data-channel-sheet-head] :is(img[data-logo], [data-logo-tile]) {
+  width: 4rem;
+  height: 4rem;
+  border-radius: var(--radius-lg);
+}
 /* The inspector's playlist rows: the name truncates against its Add. */
 [data-playlist-entry] [data-slot="item-content"] {
   flex: 1 1 0;
