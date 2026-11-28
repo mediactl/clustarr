@@ -19,7 +19,10 @@ package remediation
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,8 +56,9 @@ type recordedStart struct {
 	refs    map[string][]Key // kind/name
 	known   map[Key]bool
 	asked   map[string]int64 // the floor RowsSince was last asked from, by kind
-	unknown map[string]int   // rows with no progress, by kind
-	fail    error            // what the store answers the reckoning's last read of a kind with
+	mu      sync.Mutex
+	unknown map[string]int // rows with no progress, by kind
+	fail    error          // what the store answers the reckoning's last read of a kind with
 }
 
 func (s *recordedStart) Cursors(context.Context) (map[string]StoredCursor, error) {
@@ -63,10 +67,12 @@ func (s *recordedStart) Cursors(context.Context) (map[string]StoredCursor, error
 func (s *recordedStart) Owed(context.Context) ([]Key, error)           { return s.owed, nil }
 func (s *recordedStart) Due(context.Context, time.Time) ([]Key, error) { return s.due, nil }
 func (s *recordedStart) RowsSince(_ context.Context, kind string, floor int64) ([]types.NamespacedName, []int64, error) {
+	s.mu.Lock()
 	if s.asked == nil {
 		s.asked = map[string]int64{}
 	}
 	s.asked[kind] = floor
+	s.mu.Unlock()
 	var (
 		rows     []types.NamespacedName
 		versions []int64
@@ -78,6 +84,14 @@ func (s *recordedStart) RowsSince(_ context.Context, kind string, floor int64) (
 	}
 	return rows, versions, nil
 }
+
+// askedOf is the kinds RowsSince has been asked for.
+func (s *recordedStart) askedOf() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Collect(maps.Keys(s.asked))
+}
+
 func (s *recordedStart) RowsGone(_ context.Context, kind string) ([]types.NamespacedName, error) {
 	return s.gone[kind], nil
 }
@@ -341,6 +355,42 @@ func TestAKindsCursorStaysUntilTheStartAccountsForIt(t *testing.T) {
 		live("quiet", "31")
 		pass(w, p, media("Movie", "quiet"), reconcileResult{}, nil, false)
 		assert.Equal(t, []string{"floor " + src + " 31"}, floors(p), "the cursor does not follow the watch after the start settled")
+	})
+
+	t.Run("what the watch delivered while the kind was closed", func(t *testing.T) {
+		r := stored()
+		r.fail = errors.New("the store is away")
+		w, p, live, _ := start(t, r, false)
+		live("quiet", "20")
+		for _, k := range []Key{media("Movie", "heat"), media("Movie", "quiet")} {
+			pass(w, p, k, reconcileResult{}, nil, false)
+		}
+		assert.Empty(t, floors(p))
+		w.settledFloors()
+		assert.Equal(t, []string{"floor " + src + " 20"}, floors(p), "the settled start left the cursor below an event the loop had dealt with: the next start replays its row for nothing")
+	})
+
+	t.Run("the rows past the floor are read after the kind's list", func(t *testing.T) {
+		r := stored()
+		w, ws, _, get := shadowHarness(t, r)
+		lists := (&Reconciler{wakes: w}).ListObserver()
+		reckoned := make(chan error, 1)
+		go func() { reckoned <- w.reckon(ctx, ws, get) }()
+		select {
+		case err := <-reckoned:
+			t.Fatalf("the reckoning did not wait for the kind's first list: %v", err)
+		case <-time.After(150 * time.Millisecond):
+		}
+		assert.NotContains(t, r.askedOf(), "MediaFile", "the rows were read before the list")
+		lists.ListBegan("MediaFile", library.ListFirst)
+		lists.ListEnded("MediaFile", 15)
+		select {
+		case err := <-reckoned:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the reckoning never ended after the list did")
+		}
+		assert.Contains(t, r.askedOf(), "MediaFile")
 	})
 
 	t.Run("a reckoning made after the first passes began", func(t *testing.T) {

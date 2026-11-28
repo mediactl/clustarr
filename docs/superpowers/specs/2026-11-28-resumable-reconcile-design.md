@@ -473,7 +473,18 @@ second, and only from their second start.
   opens nothing: a pass may already have run for a key it would hold, and nothing would
   release that hold. **2.4's fallback is the old start**: a reckoning that fails or comes
   late runs the full start-up pass, and sets `passesAll` for that start alone.
-  `TestAKindsCursorStaysUntilTheStartAccountsForIt`.
+  `TestAKindsCursorStaysUntilTheStartAccountsForIt`. Two things the end-to-end test of a
+  second start found in the gate's first form. Closed, a kind keeps the highest version
+  its watch delivered and every source dealt with (`pending`), and opens at it: without
+  that a settled start left its cursor at the first list's version, below the manager's
+  own writes of that start, and the next start replayed every row the last one had
+  written. And **the rows past a floor are read only after the kind's first list has
+  ended** (`listedFirst`): a row written while no manager ran is then in that read, and a
+  row written since reaches the watch; read before the list, a row written between the
+  two is in neither, which is a lost wake once no start-up pass covers it.
+  `TestASecondStartReckonsFromWhatTheFirstRecorded` runs two managers one after the
+  other on one store, through the store's own writer and reader: a file changed, one
+  created and one deleted while none ran are the second start's reckoning, exactly.
 - **`pureHandler` certifies `Create` only**: a dry run calls nothing else. S1's `Update`
   tells the profile wake of a file's change, and the marker says nothing of it.
 - **`keys{set="unknown"}`** is the library rows no pass was ever recorded for, counted by

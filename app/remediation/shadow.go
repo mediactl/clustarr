@@ -281,6 +281,9 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 		if floor == 0 && c.Floor != 0 {
 			w.progress.Floor(s.name, c.Created, 0)
 		}
+		if err := w.listedFirst(ctx, m.src); err != nil {
+			return err
+		}
 		rows, versions, err := r.RowsSince(ctx, m.kind, floor)
 		if err != nil {
 			return err
@@ -337,10 +340,21 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	for _, h := range holds {
 		w.holdLocked(h.k, h.src, h.seq)
 	}
+	opened := map[uint8]struct{}{}
 	for _, src := range replayed {
-		w.sources[src].open = true
+		s := w.sources[src]
+		s.open = true
+		if !s.frozen && !s.restart {
+			s.seen = max(s.seen, s.pending)
+		}
+		opened[src] = struct{}{}
 	}
+	told := w.tellLocked(opened)
+	progress := w.progress
 	w.mu.Unlock()
+	for _, t := range told {
+		progress.Floor(t.name, t.created, t.floor)
+	}
 	sh.armed, sh.wake, sh.due = armed, wake, dueSet
 	sh.mu.Unlock()
 	metrics.StartShadowKeys.WithLabelValues("unknown").Set(float64(unknown))
