@@ -64,6 +64,18 @@ var (
 		"Questions put to the persisted apply memory, by where the answer came from (memory, store, none, error).", "result")
 	ItemApplyMemoryReadSeconds = newCounterVec("clustarr_item_apply_memory_read_seconds_total",
 		"Seconds spent reading the persisted apply memory from the library store.")
+	// ProgressFlushesTotal counts the flushes of the loop's progress writer
+	// (pkg/library/readwrite.Progress: passes, owed keys, cursors), by
+	// result (ok, error); ProgressFlushRowsTotal the rows they carried, by
+	// what they are (progress, refs, owed, settled, forgotten, handled,
+	// cursor); ProgressFlushSeconds the time the flushes took. A start
+	// writes a row per pass until it passes only what changed.
+	ProgressFlushesTotal = newCounterVec("clustarr_progress_flushes_total",
+		"Flushes of the remediation loop's progress writer, by result (ok, error).", "result")
+	ProgressFlushRowsTotal = newCounterVec("clustarr_progress_flush_rows_total",
+		"Rows the progress writer's flushes carried, by what they are (progress, refs, owed, settled, forgotten, handled, cursor).", "rows")
+	ProgressFlushSeconds = newCounterVec("clustarr_progress_flush_seconds_total",
+		"Seconds the progress writer's flushes took.")
 	// RemediationPlannerFailuresTotal counts planner gather, plan and effect
 	// failures by planner and reason (transient, cas_miss, error, panic).
 	RemediationPlannerFailuresTotal = newCounterVec("clustarr_remediation_planner_failures_total",
