@@ -374,6 +374,18 @@ func TestS24WakesOnlyTheCoveredEpisodes(t *testing.T) {
 	assert.Equal(t, map[Key]int{key(KindEpisode, "show-s01e01"): 0, key(KindEpisode, "show-s01e02"): 0, key(KindEpisode, "show-s02e01"): 0}, q.added,
 		"entries that went wake the episodes they covered")
 
+	// A pack over a season and a single in another: the single's phase
+	// moving wakes the single's episode and none of the pack's (talos,
+	// 2026-11-28: every episode any entry covered was woken, 13,849 passes
+	// in a settled half hour).
+	q = newRecordingQueue()
+	pack := catalogv1alpha1.DownloadEntry{ID: "pack", Phase: commonv1.DownloadPhaseDownloading, Episodes: []catalogv1alpha1.EpisodeNumber{ep(1, 1), ep(1, 2), ep(1, 3)}}
+	h.Update(context.Background(), update(
+		show(pack, catalogv1alpha1.DownloadEntry{ID: "single", Phase: commonv1.DownloadPhaseQueued, Episodes: []catalogv1alpha1.EpisodeNumber{ep(2, 1)}}),
+		show(pack, catalogv1alpha1.DownloadEntry{ID: "single", Phase: commonv1.DownloadPhaseDownloading, Episodes: []catalogv1alpha1.EpisodeNumber{ep(2, 1)}}),
+	), q)
+	assert.Equal(t, map[Key]int{key(KindEpisode, "show-s02e01"): 0}, q.added, "an entry that moved woke episodes only another, unmoved entry covers")
+
 	q = newRecordingQueue()
 	same := cur.DeepCopy()
 	same.Status.EpisodeCount = 9
