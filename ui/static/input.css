@@ -136,6 +136,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-tint: var(--tint);
+  --color-status-ok: var(--status-ok);
+  --color-status-busy: var(--status-busy);
+  --color-status-warn: var(--status-warn);
+  --color-status-fail: var(--status-fail);
+  --color-status-idle: var(--status-idle);
+  --color-fill-1: var(--fill-1);
+  --color-fill-2: var(--fill-2);
   --color-label-1: var(--label-1);
   --color-label-2: var(--label-2);
   --color-label-3: var(--label-3);
@@ -145,36 +152,36 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --color-separator: var(--separator);
 
   /* The status palette, Apple dark (the views write bg-<hue>-500/20 text-<hue>-300). */
-  --color-emerald-300: #30d158;
-  --color-emerald-400: #30d158;
-  --color-emerald-500: #30d158;
-  --color-green-300: #30d158;
-  --color-green-400: #30d158;
-  --color-green-500: #30d158;
-  --color-red-300: #ff6961;
-  --color-red-400: #ff6961;
-  --color-red-500: #ff453a;
-  --color-rose-300: #ff6961;
-  --color-rose-500: #ff453a;
-  --color-sky-300: #64d2ff;
-  --color-sky-400: #409cff;
-  --color-sky-500: #0a84ff;
-  --color-blue-300: #409cff;
-  --color-blue-400: #409cff;
-  --color-blue-500: #0a84ff;
-  --color-blue-700: #0060df;
-  --color-amber-300: #ffb340;
-  --color-amber-400: #ff9f0a;
-  --color-amber-500: #ff9f0a;
-  --color-amber-600: #e08a00;
-  --color-orange-300: #ffb340;
-  --color-orange-500: #ff9f0a;
-  --color-yellow-300: #ffd60a;
-  --color-yellow-500: #ffd60a;
-  --color-violet-300: #bf5af2;
-  --color-violet-500: #bf5af2;
-  --color-purple-300: #da8fff;
-  --color-purple-500: #bf5af2;
+  --color-emerald-300: var(--green-text);
+  --color-emerald-400: var(--green-text);
+  --color-emerald-500: var(--green);
+  --color-green-300: var(--green-text);
+  --color-green-400: var(--green-text);
+  --color-green-500: var(--green);
+  --color-red-300: var(--red-text);
+  --color-red-400: var(--red-text);
+  --color-red-500: var(--red);
+  --color-rose-300: var(--red-text);
+  --color-rose-500: var(--red);
+  --color-sky-300: var(--blue-text);
+  --color-sky-400: var(--blue-text);
+  --color-sky-500: var(--blue);
+  --color-blue-300: var(--blue-text);
+  --color-blue-400: var(--blue-text);
+  --color-blue-500: var(--blue);
+  --color-blue-700: var(--blue);
+  --color-amber-300: var(--orange-text);
+  --color-amber-400: var(--orange-text);
+  --color-amber-500: var(--orange);
+  --color-amber-600: var(--orange);
+  --color-orange-300: var(--orange-text);
+  --color-orange-500: var(--orange);
+  --color-yellow-300: var(--yellow-text);
+  --color-yellow-500: var(--yellow);
+  --color-violet-300: var(--purple-text);
+  --color-violet-500: var(--purple);
+  --color-purple-300: var(--purple-text);
+  --color-purple-500: var(--purple);
   --color-slate-300: #c7c7cc;
   --color-slate-400: #aeaeb2;
   --color-slate-500: #8e8e93;
@@ -301,25 +308,38 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --tint-ring: rgba(229, 160, 13, 0.32);
 
   /* System colours, Apple dark. */
-  --red: #ff453a;
-  --red-text: #ff6961;
-  --orange: #ff9f0a;
-  --orange-text: #ffb340;
-  --yellow: #ffd60a;
+  /* System colours, iOS 26 (HIG Color): the default dark value for fills,
+     glyphs, tiles and charts; -text the accessible dark value, for status
+     text (style guide §10.3). */
+  --red: #ff4245;
+  --red-text: #ff6165;
+  --orange: #ff9230;
+  --orange-text: #ffa056;
+  --yellow: #ffd600;
+  --yellow-text: #fedf43;
   --green: #30d158;
-  --mint: #63e6e2;
-  --teal: #40c8e0;
-  --cyan: #64d2ff;
-  --blue: #0a84ff;
-  --blue-text: #409cff;
-  --indigo: #5e5ce6;
-  --purple: #bf5af2;
+  --green-text: #4ad968;
+  --mint: #00dac3;
+  --mint-text: #54dfcb;
+  --teal: #00d2e0;
+  --teal-text: #3bddec;
+  --cyan: #3cd3fe;
+  --cyan-text: #6dd9ff;
+  --blue: #0091ff;
+  --blue-text: #5cb8ff;
+  --indigo: #6d7cff;
+  --indigo-text: #a7aaff;
+  --purple: #db34f2;
+  --purple-text: #ea8dff;
   --pink: #ff375f;
-  --brown: #ac8e68;
+  --pink-text: #ff8ac4;
+  --brown: #b78a66;
+  --brown-text: #dba679;
   --gray: #8e8e93;
+  --gray-text: #aeaeb2;
 
   /* Status: exceptions in colour with a glyph or a word; the normal state is quiet. */
-  --status-ok: var(--green);
+  --status-ok: var(--green-text);
   --status-busy: var(--blue-text);
   --status-warn: var(--orange-text);
   --status-fail: var(--red-text);
@@ -1538,11 +1558,11 @@ html[data-cq] [data-shell-page] {
   opacity: 0.8;
 }
 :is([data-slot="button"], .group\/button).bg-destructive\/10 {
-  background: rgba(255, 69, 58, 0.16);
+  background: color-mix(in srgb, var(--red) 16%, transparent);
   color: var(--red-text);
 }
 :is([data-slot="button"], .group\/button).bg-destructive\/10:hover {
-  background: rgba(255, 69, 58, 0.24);
+  background: color-mix(in srgb, var(--red) 24%, transparent);
 }
 /* Families (style guide §5.2): the vendored size classes pick a family;
    the family sets height, padding, label and glyph from the tier's tokens.
@@ -1830,7 +1850,7 @@ select[data-segment-select]:focus-visible {
 }
 :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[aria-invalid="true"] {
   border-color: var(--red);
-  box-shadow: 0 0 0 3px rgba(255, 69, 58, 0.28);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 28%, transparent);
 }
 [data-slot="textarea"] {
   min-height: 5.5rem;
@@ -1925,7 +1945,7 @@ select[data-segment-select]:focus-visible {
   color: var(--label-2);
 }
 [data-slot="badge"][data-variant="destructive"] {
-  background: rgba(255, 69, 58, 0.18);
+  background: color-mix(in srgb, var(--red) 18%, transparent);
   color: var(--red-text);
 }
 [data-slot="badge"] svg {
@@ -3453,6 +3473,19 @@ html[data-library-details="shown"] [data-card-details] {
 }
 @media (prefers-contrast: more) {
   :root {
+    --red: var(--red-text);
+    --orange: var(--orange-text);
+    --yellow: var(--yellow-text);
+    --green: var(--green-text);
+    --mint: var(--mint-text);
+    --teal: var(--teal-text);
+    --cyan: var(--cyan-text);
+    --blue: var(--blue-text);
+    --indigo: var(--indigo-text);
+    --purple: var(--purple-text);
+    --pink: var(--pink-text);
+    --brown: var(--brown-text);
+    --gray: var(--gray-text);
     --label-2: rgba(235, 235, 245, 0.8);
     --label-3: rgba(235, 235, 245, 0.62);
     --separator: rgba(255, 255, 255, 0.3);
