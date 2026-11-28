@@ -121,8 +121,11 @@ type floorSource struct {
 	// the highest version the watch delivered, and every source dealt with,
 	// while it was closed: seen rises to it on opening, the keys those
 	// events woke holding their versions as ever.
-	open           bool
-	pending        int64
+	open    bool
+	pending int64
+	// atZero is that a settled start has written the cursor of a kind
+	// with no row ever written, at 0.
+	atZero         bool
 	frozen, listed bool
 	awaited        map[rowName]int64
 	listVersion    int64

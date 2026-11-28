@@ -279,9 +279,11 @@ func TestTheStartUpPassIsHeldAgainstTheReckoning(t *testing.T) {
 	w.judge(ctx, media("Movie", "missed"), atStart, wrote)
 	assert.Equal(t, m0+1, missed(), "a pass after the start settled was held against the reckoning")
 
-	// A watched kind with no cursor: the first start that records them.
-	w2, ws2, _, get2 := shadowHarness(t, &recordedStart{known: map[Key]bool{media("Movie", "missed"): true}})
+	// A watched kind with rows and no cursor: the first start that records
+	// them.
+	w2, ws2, _, get2 := shadowHarness(t, &recordedStart{head: map[string]int64{"MediaFile": 5}, known: map[Key]bool{media("Movie", "missed"): true}})
 	require.NoError(t, w2.reckon(ctx, ws2, get2, nil))
+	assert.Equal(t, []string{kindSource("MediaFile")}, w2.shadow.blind)
 	assert.False(t, w2.shadow.armed)
 	w2.judge(ctx, media("Movie", "missed"), atStart, wrote)
 	assert.Equal(t, m0+1, missed(), "a start with nothing to reckon from counted a miss")
@@ -760,4 +762,17 @@ func TestAStartQueuesTheOwedKeys(t *testing.T) {
 	how, ok := SourceRecovery(triggerOwed)
 	assert.True(t, ok)
 	assert.Equal(t, RecoverOwed, how)
+}
+
+// A library kind nothing has ever been written to has no cursor to find,
+// and needs none to be compared: its sequence is at the beginning, so
+// nothing changed in it. Talos has two (no audiobook, no issue); until
+// 2026-11-28 each left every start uncompared.
+func TestAKindNeverWrittenToIsCompared(t *testing.T) {
+	start := &recordedStart{head: map[string]int64{"MediaFile": 0}}
+	w, ws, _, get := shadowHarness(t, start)
+	require.NoError(t, w.reckon(context.Background(), ws, get, nil))
+	assert.True(t, w.shadow.armed, "a kind with no row ever written left the start uncompared")
+	assert.Empty(t, w.shadow.blind)
+	assert.Equal(t, int64(0), start.asked["MediaFile"])
 }
