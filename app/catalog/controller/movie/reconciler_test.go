@@ -1925,6 +1925,28 @@ func TestMovieReconcilerAvailabilityAndPath(t *testing.T) {
 		got := waitForPhase(t, ctx, c, "avail-ns", "unknown-release")
 		assert.False(t, got.Status.Available)
 		assert.Equal(t, catalogv1alpha1.MoviePhaseUnavailable, got.Status.Phase)
+
+		// A second pass of a film not yet available writes nothing: its
+		// Available condition was marked True and then False in each pass,
+		// which moved the condition's transition time, and with it the
+		// object, every time (found by the shadow start: two films on talos
+		// wrote at every manager start, 2026-11-28).
+		was := k8s.FindCondition(got.Status.Conditions, catalogv1alpha1.MovieConditionAvailable)
+		require.NotNil(t, was)
+		require.Equal(t, metav1.ConditionFalse, was.Status)
+		time.Sleep(1100 * time.Millisecond) // a transition time is kept to the second
+		_, err = r.ReconcileItem(ctx, req.NamespacedName)
+		require.NoError(t, err)
+		// The cache follows a write a moment later: the object is watched
+		// for one, not read once.
+		assert.Never(t, func() bool {
+			var again catalogv1alpha1.Movie
+			if err := c.Get(ctx, req.NamespacedName, &again); err != nil {
+				return false
+			}
+			now := k8s.FindCondition(again.Status.Conditions, catalogv1alpha1.MovieConditionAvailable)
+			return again.ResourceVersion != got.ResourceVersion || now == nil || !now.LastTransitionTime.Equal(&was.LastTransitionTime)
+		}, 3*time.Second, 50*time.Millisecond, "a pass of a film not yet available wrote its status again, its Available condition's transition time moved")
 	})
 }
 
