@@ -750,7 +750,12 @@ store's `render/<ns>/<name>` object, so the first render after a start is
 one of these, and a start no longer decodes the cached guide's programmes
 (`cachedGuideHead`; the object carries its programme count). The record is
 emptied before a build replaces the guides and written after, so a build cut
-short leaves no answer. **Raise `guideBuildVersion` with any change to what
+short leaves no answer; it carries the store's digest of each guide object
+as its put returned it, a render about to keep asks the store for each
+(`stands`), and a build whose put failed records no answer. Any change
+under `app/livetv/tuner` that touches the build is reviewed against
+`guideInputs`: a read the build gains and the inputs do not name is a guide
+kept when it should be built. **Raise `guideBuildVersion` with any change to what
 the build writes for the same inputs** (`xmltv.BuildGuideWith`, its
 Enricher, `livetvstore.IndexGuide`): `TestGuideBuildVersionMovesWithItsOutput`
 fails when the bytes move and it has not, and a miss serves the last guide
