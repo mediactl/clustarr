@@ -18,7 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package library
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -98,6 +100,26 @@ func Embedded() (Schemas, error) {
 		out[s.GVK.GroupKind()] = s
 	}
 	return out, nil
+}
+
+// EmbeddedDigest names the library kinds' schemas of this build: the hash
+// of every embedded schema file, by name. What was applied under one set of
+// schemas is not known unchanged under another (pruning, defaults).
+func EmbeddedDigest() (string, error) {
+	entries, err := fs.ReadDir(schemaFiles, "schemas")
+	if err != nil {
+		return "", fmt.Errorf("library: %w", err)
+	}
+	h := sha256.New()
+	for _, e := range entries { // ReadDir sorts by name
+		raw, err := fs.ReadFile(schemaFiles, "schemas/"+e.Name())
+		if err != nil {
+			return "", fmt.Errorf("library: %w", err)
+		}
+		fmt.Fprintf(h, "%s\x00%d\x00", e.Name(), len(raw))
+		h.Write(raw)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // IsResource reports whether group's resource (its plural, as RBAC names

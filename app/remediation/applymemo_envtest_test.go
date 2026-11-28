@@ -35,6 +35,8 @@ import (
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/itemtest"
 	"github.com/mediactl/clustarr/app/remediation/remediationtest"
+	"github.com/mediactl/clustarr/pkg/library/readwrite"
+	"github.com/mediactl/clustarr/test/librarytest"
 )
 
 // TestAnItemApplyThatWouldChangeNothingIsNotSent: with an ApplyMemo, a pass
@@ -112,4 +114,55 @@ func TestAnItemApplyThatWouldChangeNothingIsNotSent(t *testing.T) {
 			require.Zero(t, sent(t, "at rest again"))
 		})
 	}
+}
+
+// TestTheNextManagerSendsNoUnchangedApply: with the memory kept in the
+// library store (readwrite.Applied), a manager that starts sends no catalog
+// apply for an item at rest -- the last manager's apply of that declaration
+// is what left it -- where one with a memory of its own sends every item's
+// once to learn that: 26,240 applies sent and merged to no write in a start
+// that changed 200 rows (talos, 2026-11-28; ADR-0025, part 5).
+func TestTheNextManagerSendsNoUnchangedApply(t *testing.T) {
+	e := remediationtest.Start(t)
+	bus := &fullQueueBus{Bus: e.Bus}
+	e.Loop.Bus = bus
+	scheme := e.Admin.Scheme()
+	st := librarytest.Start(t).Store(t, nil)
+	ok := ownerKinds()[0]
+	ns := "next-" + strings.ToLower(string(ok.kind))
+	remediationtest.MustNamespace(t, t.Context(), e.Admin, ns)
+	require.NoError(t, e.Admin.Create(t.Context(), ok.obj(ns, "owner")))
+
+	manager := func(applies itempass.Applies) func(t *testing.T) int {
+		ir := &remediation.ItemReconciler{
+			Items: map[remediation.KeyKind]rollup.Item{ok.kind: ok.item(e.Client(), scheme, bus)},
+			Stages: []remediation.ItemStage{&stubStage{name: remediation.StageDownloads, plan: func(*remediation.ItemView) (remediation.ItemResult, error) {
+				return remediation.ItemResult{}, nil
+			}}},
+			Env: e.Loop, Client: e.Client(), Applies: applies,
+		}
+		return func(t *testing.T) int {
+			t.Helper()
+			before := appliesTo(e, ok.kind, "owner")
+			_, err := ir.Reconcile(t.Context(), remediation.Key{Kind: ok.kind, Namespace: ns, Name: "owner"})
+			require.NoError(t, err)
+			return appliesTo(e, ok.kind, "owner") - before
+		}
+	}
+	stored := func() *readwrite.Applied {
+		a := &readwrite.Applied{DB: st.DB(), Manager: "catalog", Schemas: "these"}
+		require.NoError(t, a.Open(t.Context()))
+		return a
+	}
+
+	// The first manager brings the item to rest and writes what it applied.
+	first := stored()
+	sent := manager(first)
+	require.Eventually(t, func() bool { return sent(t) == 0 }, 20*time.Second, 50*time.Millisecond, "the item never came to rest")
+	require.NoError(t, first.Flush(t.Context()))
+
+	// The next one, with the store's memory: nothing is sent.
+	assert.Zero(t, manager(stored())(t), "the next manager sent an apply the last one's had already made")
+	// With a memory of its own, as before: the same declaration, sent once.
+	assert.Equal(t, 1, manager(remediation.NewApplyMemo())(t), "setup: a manager with no memory of the last applies once")
 }
