@@ -19,6 +19,7 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -72,6 +73,9 @@ import (
 	"github.com/mediactl/clustarr/pkg/release"
 	"github.com/mediactl/clustarr/pkg/segments/fingerprintmeta"
 	"github.com/mediactl/clustarr/pkg/version"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 )
 
 // Run starts the manager (spec §3.4.2, in order) and blocks until ctx is
@@ -124,6 +128,18 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("manager: %w", err)
 	}
 	defer func() { _ = store.Close() }()
+	// The store's connection pool, as database/sql counts it (go_sql_*,
+	// db_name="library"): connections in use and idle, and how often and
+	// how long a caller waited for one. Sixteen pass workers, the feeds, the
+	// collector and the apply memory share ManagerMaxConns, and a pass that
+	// waits for a connection looks like a slow store (the Album passes of
+	// the 14:50Z start, 2026-11-28).
+	if err := ctrlmetrics.Registry.Register(collectors.NewDBStatsCollector(store.DB(), "library")); err != nil {
+		var already prometheus.AlreadyRegisteredError
+		if !errors.As(err, &already) {
+			return fmt.Errorf("manager: the library store's pool metrics: %w", err)
+		}
+	}
 	opts, err := libraryOptions(o, store)
 	if err != nil {
 		return fmt.Errorf("manager: %w", err)

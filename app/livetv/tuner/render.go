@@ -498,10 +498,18 @@ func (t *Tuner) storeGuides(p *provider, cfg Config, lineupChans []xmltv.LineupC
 	ok := true
 	whole := build(lineupChans, true)
 	rec := &renderRecord{GuideHash: whole.hash, Blocks: map[string]blockRecord{}}
-	if last.GuideHash == rec.GuideHash && t.holds(p, livetvstore.GuideObject(p.key), last.GuideDigest) &&
-		t.holds(p, livetvstore.GuideIndexObject(p.key), last.IndexDigest) {
+	switch {
+	case whole.err != nil:
+		// Cut short: nothing is stored, the devices keep the guide the
+		// store holds, and no record names this build, so the next render
+		// builds again.
+		t.logger().Warn("livetv: build the guide; the last guide stays", "provider", label(p.key), "err", whole.err)
+		rec.GuideHash, rec.GuideDigest, rec.IndexDigest = last.GuideHash, last.GuideDigest, last.IndexDigest
+		ok = false
+	case last.GuideHash == rec.GuideHash && t.holds(p, livetvstore.GuideObject(p.key), last.GuideDigest) &&
+		t.holds(p, livetvstore.GuideIndexObject(p.key), last.IndexDigest):
 		rec.GuideDigest, rec.IndexDigest = last.GuideDigest, last.IndexDigest
-	} else {
+	default:
 		var stored bool
 		rec.GuideDigest, stored = t.storeGzipped(t.base, livetvstore.GuideObject(p.key), whole.gz, "application/xml")
 		ok = ok && stored
@@ -529,7 +537,10 @@ func (t *Tuner) storeGuides(p *provider, cfg Config, lineupChans []xmltv.LineupC
 		} else {
 			g := build(blockChans[i], false)
 			br = blockRecord{Object: livetvstore.GuideBlockObject(p.key, b.DeviceID), Hash: g.hash}
-			if was := last.Blocks[b.DeviceID]; was.Object == br.Object && was.Hash == br.Hash && t.holds(p, br.Object, was.Digest) {
+			if was := last.Blocks[b.DeviceID]; g.err != nil {
+				t.logger().Warn("livetv: build a block's guide; its last guide stays", "provider", label(p.key), "device", b.DeviceID, "err", g.err)
+				br, ok = was, false
+			} else if was.Object == br.Object && was.Hash == br.Hash && t.holds(p, br.Object, was.Digest) {
 				br.Digest = was.Digest
 			} else {
 				var stored bool
@@ -551,6 +562,10 @@ type builtGuide struct {
 	gz       []byte
 	index    livetvstore.GuideIndex
 	indexErr error
+	// err is the first failure of the build itself: the builder's, or the
+	// stream's. A guide with one is cut short: it is not stored and no
+	// record names it.
+	err error
 }
 
 // streamGuide runs write, which writes one guide, straight into the hash,
@@ -575,18 +590,29 @@ func streamGuide(index bool, from time.Time, write func(io.Writer) error) builtG
 		done = make(chan struct{})
 		go func() {
 			defer close(done)
-			out.index, out.indexErr = livetvstore.IndexGuide(pr, from)
-			// An indexer that stopped early must not stall the build.
-			_, _ = io.Copy(io.Discard, pr)
+			// An indexer that stopped early, or panicked, must not stall
+			// the build, whose writes it is the reader of; and it is on
+			// its own goroutine, outside the render's recover.
+			defer func() { _, _ = io.Copy(io.Discard, pr) }()
+			defer func() {
+				if r := recover(); r != nil {
+					out.indexErr = fmt.Errorf("index the guide: panic: %v", r)
+				}
+			}()
+			out.index, out.indexErr = indexGuide(pr, from)
 		}()
 		w = io.MultiWriter(h, zw, pw)
 	}
 	// One buffer in front of the three: the builder writes in small pieces,
 	// and each write through a pipe is a hand-off to the indexer.
 	bw := bufio.NewWriterSize(w, 256<<10)
-	_ = write(bw)
-	_ = bw.Flush()
-	_ = zw.Close()
+	out.err = write(bw)
+	if err := bw.Flush(); out.err == nil {
+		out.err = err
+	}
+	if err := zw.Close(); out.err == nil {
+		out.err = err
+	}
 	if index {
 		_ = pw.Close()
 		<-done
@@ -594,6 +620,9 @@ func streamGuide(index bool, from time.Time, write func(io.Writer) error) builtG
 	out.hash, out.gz = hex.EncodeToString(h.Sum(nil)), zb.Bytes()
 	return out
 }
+
+// indexGuide is livetvstore.IndexGuide; a test holds it.
+var indexGuide = livetvstore.IndexGuide
 
 // renderDone ends p's render and schedules the one asked for while it ran.
 func (t *Tuner) renderDone(p *provider) {
