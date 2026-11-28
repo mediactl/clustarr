@@ -28,6 +28,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/card"
 	"github.com/mediactl/clustarr/ui/components/icon"
+	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -105,13 +106,14 @@ templ importListRow(e projection.ImportListEntry) {
 		"data-last-sync":  importListTimeAttr(e.LastSyncAt),
 		"data-next-sync":  importListTimeAttr(e.NextSyncAt),
 		"data-auth-state": importListAuthState(e),
-	}, templ.NopComponent, importListDetails(e)) {
+		"data-card-open":  true,
+	}, importListSwitch(e), importListDetails(e)) {
 		// The content grows so a card's actions sit at its foot, the cards of
 		// a row being as tall as the tallest; the facts stack, a quarter of a
 		// page being too narrow for them side by side.
-		@card.Content(card.ContentProps{Class: "flex-1 space-y-3"}) {
+		@card.Content(card.ContentProps{Class: "@container flex-1 space-y-3"}) {
 			// The stat strip (2026-11-28): a value over its label, aligned.
-			<dl data-list-stats class="flex flex-wrap gap-x-6 gap-y-2">
+			<dl data-list-stats class="grid grid-cols-2 gap-x-3 gap-y-2 @[18rem]:grid-cols-4">
 				@clientStat("Items", thousands(int(e.ItemCount)))
 				@clientStat("Added", thousands(int(e.AddedCount)))
 				@clientStat("Excluded", thousands(int(e.ExcludedCount)))
@@ -153,29 +155,58 @@ templ importListRow(e projection.ImportListEntry) {
 				}
 			}
 		}
-		@configActionsTo("importlists", e.Ref.Namespace, e.Ref.Name, importListsReturnPath)
+		// The whole card opens the list's sheet (2026-11-28, as a Settings
+		// category's rows): Edit and Delete are the sheet's, the face keeps
+		// only the Enabled switch, above the link.
+		<a
+			data-card-link
+			id={ "open-importlists-" + importListNS(e) + "-" + e.Ref.Name }
+			href={ templ.SafeURL(fmt.Sprintf("/settings/edit/importlists/%s/%s?return=%s", importListNS(e), e.Ref.Name, importListsReturnPath)) }
+			data-modal-open
+			aria-label={ "Edit " + e.Ref.Name }
+		></a>
 	}
 }
 
-// importListDetails is a list's description: its badges, then the kinds it
-// adds. The badges sit under the name rather than beside it, a card a
-// quarter of the page wide having no room for both (2026-11-10).
+// importListSwitch is a list's Enabled switch, in its card's header.
+templ importListSwitch(e projection.ImportListEntry) {
+	@switchcomp.Switch(switchcomp.Props{
+		Checked: &e.Enabled,
+		Attributes: templ.Attributes{
+			"aria-label":        "Enabled",
+			"data-list-enabled": true,
+			"hx-post":           "/import-lists/" + importListNS(e) + "/" + e.Ref.Name + "/enabled",
+			"hx-vals":           hxVals("enabled", fmt.Sprint(!e.Enabled)),
+			"hx-trigger":        "click",
+			"hx-target":         "#action-status",
+			"hx-swap":           "innerHTML",
+		},
+	})
+}
+
+func importListNS(e projection.ImportListEntry) string {
+	if e.Ref.Namespace == "" {
+		return "-"
+	}
+	return e.Ref.Namespace
+}
+
+// importListDetails is a list's description, one gray line: its provider,
+// its sync level and the kinds it adds (2026-11-28: the badges, "enabled"
+// among them, were chrome; the switch says whether it is on).
 templ importListDetails(e projection.ImportListEntry) {
-	<div class="mt-1 flex flex-wrap gap-1.5">
-		@importListBadges(e)
-	</div>
-	if kinds := strings.Join(e.Kinds, ", "); kinds != "" {
-		<div class="mt-2 break-all">{ kinds }</div>
-	}
+	<span data-list-meta>{ importListMeta(e) }</span>
 }
 
-// importListBadges are a list's state, provider and sync level.
-templ importListBadges(e projection.ImportListEntry) {
-	@enabledBadge(e.Enabled)
-	@kindBadge(humanize(e.SourceType))
+func importListMeta(e projection.ImportListEntry) string {
+	parts := []string{humanize(e.SourceType)}
 	if e.SyncLevel != "" {
-		@kindBadge(humanize(e.SyncLevel))
+		parts = append(parts, humanize(e.SyncLevel))
 	}
+	for _, k := range e.Kinds {
+		parts = append(parts, humanize(k))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // syncedLabel is when a list last synced, in words relative to now.

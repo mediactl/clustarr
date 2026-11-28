@@ -366,6 +366,20 @@ func TestCreateAndEditAnImportListFromTheForm(t *testing.T) {
 	require.Contains(t, body, `name="return" value="/import-lists"`, "the edit form goes back to the Import Lists page")
 	require.Regexp(t, `name="__choice.provider"[^>]*value="plex"`, body, "the fixed provider rides a hidden input")
 	require.NotContains(t, body, "plex-token")
+	// Delete is the sheet's (2026-11-28: the card's face keeps only its
+	// Enabled switch), and comes back to the Import Lists page too.
+	del := requireTag(t, body, `hx-post="/settings/delete/importlists/media/plex-watch"`, `data-action="delete"`)
+	require.Contains(t, del, `&#34;return&#34;:&#34;/import-lists&#34;`)
+
+	// The card's Enabled switch patches spec.enabled, as the providers' does.
+	rec = postHTMX(t, srv, "/import-lists/media/plex-watch/enabled", url.Values{"enabled": {"false"}})
+	require.Equal(t, http.StatusOK, rec.Code)
+	requireTag(t, rec.Body.String(), `data-action-status="ok"`)
+	require.NoError(t, c.Get(context.Background(), types.NamespacedName{Namespace: "media", Name: "plex-watch"}, &il))
+	require.NotNil(t, il.Spec.Enabled)
+	require.False(t, *il.Spec.Enabled)
+	rec = postHTMX(t, srv, "/import-lists/media/plex-watch/enabled", url.Values{"enabled": {"maybe"}})
+	requireTag(t, rec.Body.String(), `data-action-error="invalid"`)
 	rec = post(t, srv, "/settings/edit/importlists/media/plex-watch", url.Values{
 		"__choice.provider": {"plex"}, "return": {"/import-lists"}, "kinds": {"movie"}, "syncLevel": {"disabled"},
 		"defaults.qualityProfileRef": {"hd"}, "defaults.rootFolderRef": {"movies"}, "secretRef.name": {"plex-watch-credentials"},
