@@ -814,8 +814,51 @@ that source's mapping).
 compared at their initial-list versions) had no miss: armed, every source compared, no
 fan-out, 375 Episodes downloading at the roll, settled in 153 s. The RootFolder
 controller made the same write it made at set 12's start, fourteen seconds before the
-reckoning, and nothing read as changed. It is the first start of the three the exit rule
-asks for.
+reckoning, and nothing read as changed. **It does not count** (ruled the same night): the
+judge that measured it could not see a class of writes, below. What it proved stands --
+the reckoning, the resource comparison, no held key after the settle under live work.
+
+**The judge's blind spot, and the count restarted** (found by the item-level time test on
+its first run, 2026-11-28). A kind awaiting its metadata publishes its refresh task on
+every pass (the task's Msg-Id is absorbed inside the work stream's one-hour duplicate
+window, and the retry is set just past it), and the judge's record of a pass said it
+wrote nothing: the record is told of status applies that moved a version and of stage
+and planner effects, and of nothing a kind's own code does. Ruled:
+
+- **P1, a complete record.** Every handle the loop gives the kinds and stages -- the bus,
+  a KV bucket, an object store, the client (create, apply, patch, delete: the child
+  fan-out included), the event recorder -- notes each write in the record of the pass
+  that made it, from the context it is called with. A noted write leaves the process;
+  `leavesProcess` still says which effects only tell a rebuilt book. Events count: a pass
+  that emits one at every start is making a transition or making noise, and either
+  should show. The time test then reads the pass's record alone.
+- **P2b, the ask is on record.** `status.metadataDispatch` (the existing `Dispatch`
+  type) on the ten kinds: a kind asks for its document once and records when and with
+  which inputs; until `RefreshRetry` has passed it publishes nothing and its due time is
+  the retry. The dispatch ledger's rebuild from status covers metadata dispatches as it
+  covers searches. An absent block reads as not asked, so each item asks once and
+  settles; no migration. Rejected: answering from the ledger alone (the restart case is
+  the one this work is about), and ruling an absorbed publish no work (the judge cannot
+  tell it from one that lands). Every other per-pass publish P1 shows gets the same:
+  the ask recorded in status, a due time, nothing published until it.
+- **P3, the count.** It restarts with the first start judged under P1 that is clean,
+  which in practice also needs P2b.
+
+**The item-level time test** (`app/remediation/itemtest/timetest`, on `looptest`): an
+item is passed at the clock's moment until two passes in a row write nothing; the last
+pass's requeue is its due time; it is then read again at moments spread from a second on
+and at every edge -- each moment stored in the item and its parents, shifted by each
+window the kind's rules use, a second either side -- up to the due time, or 400 days on
+when it named none. At each, by the judge's own record (`remediation.PassReport`): no
+write, and the same due time as a moment (within a second: the stages plan at the pass's
+moment cut to the second). At the due time it passes once more and reports, without
+asserting, whether that pass wrote. One clock moves it all: a pass plans at one moment
+(`itempass.Now`), and `test/guards` `TestThePassesReadOneClock` lists every other read
+of the process's clock in the loop and the kinds, with its reason. First findings, open:
+a kind with no document publishes each pass (P2b); a Series that ended a day short of
+the recent window's end names another due time once the window has passed (its ttl is
+read from the clock: the plan must return the next moment a window it reads changes);
+the five kinds with no refresh wake.
 
 **Work in flight recovers through what already exists** (read against the code and ruled
 2026-11-28): the three raw sources classed in-flight need no predicate of their own.
