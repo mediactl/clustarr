@@ -69,6 +69,17 @@ func parseChannelFilter(q url.Values) views.ChannelFilter {
 	return f
 }
 
+// channelCounts are rows' totals before any filter: the subtitle's.
+func channelCounts(rows []projection.ChannelRow) views.ChannelCounts {
+	c := views.ChannelCounts{Total: len(rows)}
+	for _, r := range rows {
+		if r.Active {
+			c.Active++
+		}
+	}
+	return c
+}
+
 // filterChannels is rows narrowed by f: q over the name and the number's
 // prefix; "no guide" a channel on no guide or a dummy; "no logo" one with
 // none.
@@ -188,7 +199,7 @@ func (s *Server) channelsPage(ctx context.Context, f views.ChannelFilter, pane u
 			groups[r.Group] = true
 		}
 	}
-	p := views.ChannelsPage{Rows: filterChannels(rows, f), Filter: f}
+	p := views.ChannelsPage{Rows: filterChannels(rows, f), Filter: f, Counts: channelCounts(rows)}
 	for g := range groups {
 		p.Groups = append(p.Groups, g)
 	}
@@ -232,7 +243,8 @@ func (s *Server) handleLiveTVChannelsTable(w http.ResponseWriter, r *http.Reques
 	f := parseChannelFilter(r.URL.Query())
 	in := s.liveTVInputs(r.Context())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.ChannelsTable(filterChannels(s.channelRows(r.Context(), in), f), f).Render(r.Context(), w); err != nil {
+	rows := s.channelRows(r.Context(), in)
+	if err := views.ChannelsTable(filterChannels(rows, f), f, channelCounts(rows)).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render the channels table", "err", err)
 	}
 }
@@ -371,8 +383,16 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 	}
 	op := r.PostForm.Get("op")
 	providers := projection.LiveTVInputs{Providers: s.listIPTVProviders(r.Context())}
+	// The bulk sheet (op=edit, 2026-11-28) sends several changes at once:
+	// a state, a group, a renumbering, applied in that order to each.
+	state := r.PostForm.Get("state")
+	renumber := op == "renumber" || (op == "edit" && r.PostForm.Get("renumber") == "1")
+	if op == "edit" && state != "" && state != "active" && state != "inactive" {
+		s.finishActionWith(w, r, fmt.Errorf("%w: state %q", actions.ErrInvalid, state), "")
+		return
+	}
 	var start int
-	if op == "renumber" {
+	if renumber {
 		n, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("start")))
 		if err != nil || n < 1 || n+len(items) > 99999 {
 			s.finishActionWith(w, r, fmt.Errorf("%w: renumber from %q: a whole number", actions.ErrInvalid, r.PostForm.Get("start")), "")
@@ -391,6 +411,27 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 	var nsOrder []string
 	for i, it := range items {
 		e := actions.ChannelEdit{Name: it.ch.Name, Generation: it.gen}
+		if op == "edit" {
+			if state != "" {
+				s.bulkActive(&e, providers, it.ch, state == "active")
+			}
+			if g := strings.TrimSpace(r.PostForm.Get("group")); g != "" {
+				e.Group = &g
+			}
+			if renumber {
+				v := strconv.Itoa(start + i)
+				e.Number = &v
+			}
+			if e.Active == nil && e.Category == nil && e.Group == nil && e.Number == nil {
+				s.finishActionWith(w, r, fmt.Errorf("%w: nothing to change", actions.ErrInvalid), "")
+				return
+			}
+			if _, seen := byNS[it.ch.Namespace]; !seen {
+				nsOrder = append(nsOrder, it.ch.Namespace)
+			}
+			byNS[it.ch.Namespace] = append(byNS[it.ch.Namespace], e)
+			continue
+		}
 		switch op {
 		case "enable", "disable":
 			// An enabled lineup writes spec.active: the category override
@@ -447,10 +488,62 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	done := fmt.Sprintf("%d channels updated", len(items))
+	if err == nil && r.PostForm.Get("sheet") == "1" && isHTMX(r) {
+		// The bulk sheet closes and the table redraws.
+		modalSaved(w, "channels-changed")
+		if renderErr := views.ActionStatus(done).Render(r.Context(), w); renderErr != nil {
+			logging.FromContext(r.Context()).Error("render action status", "err", renderErr)
+		}
+		return
+	}
 	if err == nil {
 		w.Header().Set("HX-Trigger", "channels-changed")
 	}
-	s.finishActionWith(w, r, err, fmt.Sprintf("%d channels updated", len(items)))
+	s.finishActionWith(w, r, err, done)
+}
+
+// bulkActive sets a channel active or not: spec.active, or, under an
+// enabled lineup, which writes spec.active, the category override that
+// turns it off every DVR (Off) or back to the rules (Automatic).
+func (s *Server) bulkActive(e *actions.ChannelEdit, providers projection.LiveTVInputs, ch *clustarrv1.IPTVChannel, on bool) {
+	if lineupEnabled(providers, ch) {
+		c := actions.CategoryOff
+		if on {
+			c = actions.CategoryAutomatic
+		}
+		e.Category = &c
+		return
+	}
+	e.Active = &on
+}
+
+// handleChannelsBulkEdit is the bulk sheet, "Edit N Channels" (2026-11-28,
+// select-then-one-Edit): the selected items, a state, a group, a
+// renumbering, their stream URLs to copy, and Delete. A navigation to it
+// goes to the Channels page.
+func (s *Server) handleChannelsBulkEdit(w http.ResponseWriter, r *http.Request) {
+	if !isHTMX(r) {
+		http.Redirect(w, r, "/livetv/channels", http.StatusSeeOther)
+		return
+	}
+	in := s.liveTVInputs(r.Context())
+	want := map[string]bool{}
+	for _, it := range r.URL.Query()["item"] {
+		ref, _, _ := strings.Cut(it, "@")
+		want[ref] = true
+	}
+	var rows []projection.ChannelRow
+	for _, row := range s.channelRows(r.Context(), in) {
+		if want[row.Namespace+"/"+row.Name] {
+			rows = append(rows, row)
+		}
+	}
+	if len(rows) == 0 {
+		notFound(w, r)
+		return
+	}
+	s.renderModal(w, r, views.ChannelsBulkSheet(rows))
 }
 
 // providerOf is the provider a "namespace/name" value names; false for none.

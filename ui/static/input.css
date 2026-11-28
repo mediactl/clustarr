@@ -617,6 +617,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --r-tile: 7px;
   --toolbar-ctl-h: 2.75rem;
   --toolbar-top: 0.5rem;
+  --bottom-bar-h: 3rem;
+  --bottom-bar-gap: 0.5rem;
   --toolbar-gap: 1rem;
   --search-w: clamp(18rem, 45%, 36rem);
   --tabbar-h: 3.625rem;
@@ -816,7 +818,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 /* Regular glass by size (style guide §9.3): a bar, a panel and a sheet
    re-point the glass names on themselves, so each reads more opaque the
    larger it is; a control keeps the default step. */
-:is([data-tabbar] nav, [data-toptabs], [data-selection-bar] > div, [data-channels-bulk-bar], [data-glass="bar"]) {
+:is([data-tabbar] nav, [data-toptabs], [data-selection-bar] > div, [data-glass="bar"]) {
   --glass-bg: var(--lg-sheen), var(--lg-tint-bar);
   --glass-filter: var(--lg-filter-bar);
 }
@@ -2675,6 +2677,11 @@ section[data-section] + section[data-section] {
   border: 1.5px solid var(--label-3);
   background: transparent;
 }
+[data-channel-select][data-slot="checkbox"]:is([data-checked], [aria-checked="true"]) {
+  border-color: var(--tint);
+  background: var(--tint);
+  color: var(--on-tint);
+}
 /* A filter's on/off option is a toggle chip, not a checkbox. */
 [data-filter-chip] {
   position: relative;
@@ -2700,33 +2707,548 @@ section[data-section] + section[data-section] {
   background: var(--tint-fill);
   color: var(--tint);
 }
-/* The channels' bulk bar floats at the foot once a channel is selected. */
-[data-channels-bulk-bar] {
+/* --- Channels (design spec §6.19; style guide §4.5) ----------------------- */
+/* A row leads with its Active switch, the selection circles showing only
+   after Select; the row opens its sheet (its link under the controls). */
+[data-channels-scope]:not([data-selecting]) :is(th, td):has(> [data-channel-select], > [data-channel-select-all]) {
+  display: none;
+}
+[data-channel-row] {
+  position: relative;
+  cursor: pointer;
+}
+[data-channel-row]:hover {
+  background: var(--hover);
+}
+[data-channel-row] [data-row-link] {
+  z-index: 0;
+}
+[data-channel-row] :is([data-slot="switch"], [data-picker-link], [data-channel-select], [data-slot="badge"]) {
+  position: relative;
+  z-index: 1;
+}
+[data-selecting] [data-channel-row] [data-row-link] {
+  pointer-events: none;
+}
+[data-selecting] [data-channel-row] [data-cell="active"] [data-slot="switch"] {
+  visibility: hidden;
+}
+/* A phone's row is a list row: the logo, the number and name over the gray
+   line, the switch trailing (style guide §7.1). */
+@media (width < 48rem) {
+  #channels-table tr[data-channel-row] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--row-gap);
+    padding: var(--row-py) var(--platter-pad);
+  }
+  #channels-table tr[data-channel-row] > td {
+    display: none;
+    padding: 0;
+    height: auto;
+  }
+  #channels-table tr[data-channel-row] > td:is([data-cell="logo"], [data-cell="name"], [data-cell="active"]) {
+    display: block;
+  }
+  [data-selecting] #channels-table tr[data-channel-row] {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+  [data-selecting] #channels-table tr[data-channel-row] > td:has(> [data-channel-select]) {
+    display: block;
+    order: -1;
+  }
+  [data-selecting] #channels-table tr[data-channel-row] > td[data-cell="active"] {
+    display: none;
+  }
+  #channels-table tr[data-channel-row] > td[data-cell="active"] {
+    order: 9;
+  }
+  #channels-table tr[data-channel-row] > td[data-cell="logo"] img[data-logo],
+  #channels-table tr[data-channel-row] > td[data-cell="logo"] [data-logo-tile] {
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--radius-sm);
+  }
+}
+
+/* A page's trailing actions stand in the wide shell's top row, at the
+   sidebar's inset from the window's top-right corner. */
+@media (width >= 64rem) {
+  [data-page-head-actions] {
+    position: fixed;
+    z-index: 32;
+    top: var(--toolbar-top);
+    right: var(--toolbar-top);
+  }
+}
+/* The grouped icon capsule (style guide §4.5.1) and, in select mode, Select
+   All, Edit and Done in its place. */
+[data-select-controls] {
+  display: none !important;
+}
+html[data-channels-selecting] [data-select-controls] {
+  display: flex !important;
+}
+html[data-channels-selecting] [data-toolbar-group] {
+  display: none;
+}
+[data-toolbar-group] :is([data-slot="button"], .group\/button)[aria-pressed="true"] {
+  background: var(--lg-lens-bg);
+  box-shadow: var(--lg-lens-edge);
+  color: var(--tint);
+}
+
+/* The Edit control: disabled with nothing selected, gold for one or many. */
+[data-selection-edit] {
+  display: inline-flex;
+  height: var(--ctl-h);
+  align-items: center;
+  justify-content: center;
+  padding-inline: var(--ctl-px);
+  border-radius: 9999px;
+  background: linear-gradient(180deg, var(--tint-hi), var(--tint));
+  color: var(--on-tint);
+  font-size: var(--fs-control);
+  line-height: var(--lh-control);
+  --tracking: var(--ls-control);
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--dur-2) var(--ease-out), opacity var(--dur-2);
+}
+@media (width < 64rem) {
+  [data-select-controls] [data-selection-edit] {
+    display: none;
+  }
+}
+[data-selection-edit][aria-disabled="true"] {
+  background: var(--fill-3);
+  color: var(--label-1);
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* The bottom bar (style guide §4.5.2): filter circle, search capsule and,
+   in select mode, the count and Edit; three glass pieces at one height. */
+[data-bottom-bar] {
   position: fixed;
-  left: 50%;
-  bottom: 1.5rem;
-  z-index: 40;
-  translate: -50% 0;
-  max-width: calc(100% - 2rem);
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: var(--bottom-bar-gap);
+  inset-inline: var(--page-gutter);
+  bottom: calc(max(0.75rem, env(safe-area-inset-bottom, 0px)) + var(--tabbar-h) + var(--bottom-bar-gap));
+}
+[data-bottom-bar] > * {
+  height: var(--bottom-bar-h);
+  flex: none;
+}
+[data-bottom-filter] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--bottom-bar-h);
+  border-radius: 9999px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-edge), var(--shadow-2);
+  color: var(--vibrant-label-1);
+}
+[data-bottom-filter] svg {
+  width: var(--ctl-icon);
+  height: var(--ctl-icon);
+  stroke-width: var(--symbol-semibold);
+}
+[data-bottom-filter][data-on] {
+  background: var(--lg-lens-bg), var(--glass-bg);
+  color: var(--tint);
+}
+[data-filter-count] {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  padding-inline: 0.3125rem;
+  border-radius: 9999px;
+  background: var(--tint);
+  color: var(--on-tint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-caption-2);
+  line-height: var(--lh-caption-2);
+  --tracking: var(--ls-caption-2);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.45);
+}
+[data-bottom-search] {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto !important;
+  min-width: 0;
+  align-items: center;
   border-radius: 9999px;
   background: var(--glass-bg);
   backdrop-filter: var(--glass-filter);
   box-shadow: var(--glass-edge), var(--shadow-2);
 }
-[data-channels-bulk-bar]:not(:has([data-channels-selected][data-some])) {
+[data-bottom-search] svg {
+  position: absolute;
+  left: 0.875rem;
+  width: var(--ctl-icon-sm);
+  height: var(--ctl-icon-sm);
+  color: var(--vibrant-label-2);
+  pointer-events: none;
+}
+[data-bottom-search] input {
+  width: 100%;
+  height: 100%;
+  padding: 0 0.875rem 0 2.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--vibrant-label-1);
+  font-size: var(--fs-control);
+  --tracking: var(--ls-control);
+  outline: none;
+}
+[data-bottom-search] input::placeholder {
+  color: var(--vibrant-label-3);
+}
+[data-bottom-search]:focus-within {
+  box-shadow: var(--glass-edge), 0 0 0 3px var(--tint-ring), var(--shadow-2);
+}
+[data-selection-count] {
+  display: none;
+  flex: 1 1 auto !important;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-edge), var(--shadow-2);
+  font-size: var(--fs-headline);
+  --tracking: var(--ls-headline);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+[data-bottom-bar] [data-bottom-edit] {
+  display: none;
+  height: var(--bottom-bar-h);
+}
+[data-selecting] [data-bottom-bar] :is([data-bottom-filter], [data-bottom-search]) {
   display: none;
 }
-@media (width < 48rem) {
-  [data-channels-bulk-bar] {
-    bottom: calc(3.625rem + 1.5rem + env(safe-area-inset-bottom));
-  }
+[data-selecting] [data-bottom-bar] :is([data-selection-count], [data-bottom-edit]) {
+  display: flex;
 }
-/* Channels on a phone: a row leads with its Active switch alone, the
-   selection circles showing only after Select (livetv.js). */
+/* The page's bar is its search: the tab bar's own search circle steps
+   aside; the list clears the bar and the tab bar. */
 @media (width < 48rem) {
-  [data-channels-scope]:not([data-selecting]) :is(th, td):has(> [data-channel-select], > [data-channel-select-all]) {
+  body:has([data-bottom-bar]) [data-tabbar] [data-find-open-button] {
     display: none;
   }
+  [data-shell-page]:has([data-bottom-bar]) {
+    padding-bottom: calc(var(--bottom-bar-h) + var(--bottom-bar-gap) + var(--tabbar-h) + 2.5rem);
+  }
+}
+@media (width >= 48rem) {
+  [data-bottom-bar] {
+    inset-inline: 0;
+    width: min(40rem, 100% - 2 * var(--page-gutter));
+    margin-inline: auto;
+    bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  }
+  [data-shell-page]:has([data-bottom-bar]) {
+    padding-bottom: calc(var(--bottom-bar-h) + 2.5rem);
+  }
+}
+/* A wide shell: the bar stands in the top row (livetv.js moves its form
+   into the toolbar's slot), at the toolbar's height, in place of the
+   global search capsule; select mode dims it. */
+@media (width >= 64rem) {
+  html:has([data-search-slot] > form[data-page-search]) [data-search-slot] > #header-find {
+    display: none;
+  }
+  [data-search-slot] > form[data-page-search] {
+    position: absolute;
+    top: var(--toolbar-top);
+    left: var(--page-gutter);
+    width: var(--search-w);
+  }
+  [data-search-slot] [data-bottom-bar] {
+    position: static;
+    width: 100%;
+    margin: 0;
+  }
+  [data-search-slot] [data-bottom-bar] > * {
+    height: var(--toolbar-ctl-h);
+  }
+  [data-search-slot] [data-bottom-filter] {
+    width: var(--toolbar-ctl-h);
+  }
+  html[data-channels-selecting] [data-search-slot] [data-bottom-bar] {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  [data-search-slot] [data-bottom-bar] :is([data-selection-count], [data-bottom-edit]) {
+    display: none !important;
+  }
+  [data-search-slot] [data-bottom-bar] :is([data-bottom-filter], [data-bottom-search]) {
+    display: flex;
+  }
+  [data-shell-page]:has([data-page-search-home]) {
+    padding-bottom: var(--page-gutter);
+  }
+}
+
+/* The filter panel: a popover under the circle on a wide shell, a sheet on
+   touch; grouped rows, segments, checkmark rows (style guide §4.5.2). */
+[data-filter-panel] {
+  position: fixed;
+  z-index: 60;
+  inset: auto 0 0 0;
+  max-height: 80dvh;
+  overflow-y: auto;
+  padding: 0.75rem 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  border-radius: var(--radius-3xl) var(--radius-3xl) 0 0;
+  background: var(--lg-sheen), var(--lg-tint-sheet);
+  backdrop-filter: var(--lg-filter-panel);
+  box-shadow: var(--lg-edge), var(--shadow-4);
+}
+html[data-filter-open] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(0, 0, 0, 0.45);
+}
+@media (width >= 64rem) {
+  [data-filter-panel] {
+    position: absolute;
+    inset: calc(var(--toolbar-ctl-h) + 0.5rem) auto auto 0;
+    width: 20rem;
+    max-height: 70vh;
+    padding: 0.5rem 0.75rem 0.75rem;
+    border-radius: var(--menu-r);
+    background: var(--lg-sheen), var(--lg-tint-panel);
+    box-shadow: var(--lg-edge), var(--shadow-3);
+  }
+  html[data-filter-open] body::after {
+    background: transparent;
+  }
+}
+[data-filter-panel-bar] {
+  display: flex;
+  height: 2.75rem;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-headline);
+  --tracking: var(--ls-headline);
+  font-weight: 600;
+}
+[data-filter-panel-bar] [data-filter-done] {
+  font-weight: 600;
+}
+@media (width >= 64rem) {
+  [data-filter-panel-bar] [data-filter-done] {
+    display: none;
+  }
+}
+[data-filter-panel] [data-group-header] {
+  margin: 0.75rem 0.25rem 0.375rem;
+}
+[data-filter-segments] {
+  display: flex;
+  height: var(--seg-h);
+  padding: 2px;
+  border-radius: 9999px;
+  background: var(--vibrant-fill-3);
+}
+[data-segment] {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: var(--vibrant-label-2);
+  font-size: var(--fs-control-sm);
+  --tracking: var(--ls-control-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+[data-segment] input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-segment]:has(input:checked) {
+  background: var(--lg-lens-bg);
+  box-shadow: var(--lg-lens-edge);
+  color: var(--vibrant-label-1);
+}
+[data-segment]:has(input:focus-visible) {
+  outline: 2px solid var(--tint);
+  outline-offset: -2px;
+}
+[data-filter-rows] {
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--vibrant-fill-3);
+}
+[data-filter-row] {
+  display: flex;
+  min-height: var(--row-min);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--row-gap);
+  padding: 0.25rem 0.75rem 0.25rem 1rem;
+}
+[data-filter-row] + [data-filter-row] {
+  border-top: var(--hairline) solid var(--vibrant-separator);
+}
+[data-filter-row] [data-slot="select-trigger"] {
+  min-height: 0;
+  height: var(--ctl-h-sm);
+  background: transparent;
+  color: var(--vibrant-label-2);
+}
+[data-check-row] {
+  cursor: pointer;
+}
+[data-check-row] input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-check-row] svg {
+  width: var(--ctl-icon-sm);
+  height: var(--ctl-icon-sm);
+  color: var(--tint);
+  stroke-width: var(--symbol-semibold);
+  visibility: hidden;
+}
+[data-check-row]:has(input:checked) svg {
+  visibility: visible;
+}
+[data-check-row]:has(input:focus-visible) {
+  outline: 2px solid var(--tint);
+  outline-offset: -2px;
+}
+[data-filter-reset] {
+  display: block;
+  margin-top: 1rem;
+  padding: 0.625rem;
+  border-radius: var(--radius-lg);
+  background: var(--vibrant-fill-3);
+  text-align: center;
+  font-weight: 500;
+}
+
+/* The playlist inspector (design spec §6.19): at 1800px beside the table
+   unless hidden; below, the + button shows it as a trailing panel (a sheet
+   on touch). */
+[data-channels-inspector] {
+  display: none;
+}
+[data-inspector-close] {
+  display: none;
+}
+@media (min-width: 1800px) {
+  [data-channels-layout] {
+    grid-template-columns: minmax(0, 1fr) 22.5rem;
+  }
+  [data-channels-inspector] {
+    display: block;
+  }
+  html[data-inspector-hidden] [data-channels-layout] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-inspector-hidden] [data-channels-inspector] {
+    display: none;
+  }
+}
+@media (max-width: 1799.98px) {
+  html[data-inspector-open] [data-channels-inspector] {
+    position: fixed;
+    z-index: 50;
+    top: var(--toolbar-top);
+    right: var(--toolbar-top);
+    bottom: var(--toolbar-top);
+    display: block;
+    width: min(22.5rem, 100% - 2 * var(--toolbar-top));
+    overflow-y: auto;
+    padding: 0.75rem;
+    border-radius: var(--radius-xl);
+    background: var(--lg-sheen), var(--lg-tint-panel);
+    backdrop-filter: var(--lg-filter-panel);
+    box-shadow: var(--lg-edge), var(--shadow-3);
+  }
+  html[data-inspector-open] [data-inspector-close] {
+    display: block;
+    margin: 0 0 0.5rem auto;
+    font-weight: 600;
+  }
+  html[data-inspector-open] [data-channels-inspector] #playlist-pane {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+@media (width < 48rem) {
+  html[data-inspector-open] [data-channels-inspector] {
+    inset: 8dvh 0 0 0;
+    width: 100%;
+    border-radius: var(--radius-3xl) var(--radius-3xl) 0 0;
+    background: var(--lg-sheen), var(--lg-tint-sheet);
+  }
+}
+
+/* The rows' context menu (livetv.js places it at the pointer). */
+[data-context-menu] {
+  position: fixed;
+  z-index: 70;
+  min-width: 12.5rem;
+  padding: 6px;
+  border-radius: var(--menu-r);
+  background: var(--glass-menu-bg);
+  backdrop-filter: var(--glass-menu-filter);
+  box-shadow: var(--glass-edge), var(--shadow-3);
+}
+[data-context-menu] [data-context] {
+  display: flex;
+  width: 100%;
+  min-height: var(--menu-item-h);
+  align-items: center;
+  gap: var(--row-gap);
+  padding-inline: var(--menu-item-px);
+  border-radius: var(--menu-item-r);
+  color: var(--vibrant-label-1);
+  font-size: var(--fs-control);
+  --tracking: var(--ls-control);
+  text-align: start;
+}
+[data-context-menu] [data-context]:is(:hover, :focus-visible) {
+  background: var(--vibrant-fill-2);
+  outline: none;
+}
+[data-context-menu] [data-context] svg {
+  width: var(--menu-icon);
+  height: var(--menu-icon);
+  stroke-width: var(--symbol-regular);
+}
+[data-context-menu] [data-destructive] {
+  color: var(--red-text);
+}
+[data-context-menu] [role="separator"] {
+  height: var(--hairline);
+  margin: 6px 4px;
+  background: var(--vibrant-separator);
+}
+[data-filter-summary] {
+  margin-top: -1rem;
+  margin-bottom: 1.25rem;
 }
 [data-picker-link] {
   cursor: pointer;
@@ -3663,7 +4185,7 @@ html[data-library-details="shown"] [data-card-details] {
   :root {
     --topbar-h: calc(2 * var(--toolbar-top) + var(--toolbar-ctl-h));
   }
-  :is([data-topbar], #library-page > [data-toolbar], [data-search-slot]) {
+  :is([data-topbar], #library-page > [data-toolbar], [data-search-slot], [data-page-head-actions]) {
     --ctl-h: var(--toolbar-ctl-h);
     --ctl-h-sm: var(--toolbar-ctl-h);
     --ctl-icon: var(--ctl-icon-lg);
@@ -3676,7 +4198,7 @@ html[data-library-details="shown"] [data-card-details] {
   #library-page > [data-toolbar] {
     margin-inline-end: calc(var(--toolbar-top) - var(--page-gutter) - 3rem);
   }
-  :is([data-topbar], #library-page > [data-toolbar]) :is(.glass-pill, [data-neighbours], [data-slot="toggle"]) {
+  :is([data-topbar], #library-page > [data-toolbar], [data-page-head-actions]) :is(.glass-pill, [data-neighbours], [data-slot="toggle"]) {
     height: var(--toolbar-ctl-h);
   }
   :is([data-topbar], #library-page > [data-toolbar]) [data-slot="toggle"] {
@@ -3684,7 +4206,7 @@ html[data-library-details="shown"] [data-card-details] {
     font-size: var(--fs-control);
     --tracking: var(--ls-control);
   }
-  :is([data-topbar], #library-page > [data-toolbar]) .glass-pill :is([data-slot="button"], .group\/button) {
+  :is([data-topbar], #library-page > [data-toolbar], [data-page-head-actions]) .glass-pill :is([data-slot="button"], .group\/button) {
     height: calc(var(--toolbar-ctl-h) - 8px);
     width: calc(var(--toolbar-ctl-h) - 8px);
   }

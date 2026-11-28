@@ -199,7 +199,7 @@ func TestAnInPlaceEditPatchesTheChannelAndAnswersItsRow(t *testing.T) {
 	assert.Empty(t, rec.Header().Get("HX-Retarget"))
 	body := rec.Body.String()
 	assert.Equal(t, []string{"argon-tv-espn"}, channelRowIDs(body), "the row alone")
-	assert.Contains(t, body, `value="1005"`)
+	assert.Regexp(t, `data-channel-number[^>]*>1005<`, body, "the row reads the new number")
 	assert.Equal(t, "1005", getChannel(t, c, "argon-tv-espn").Spec.Number)
 
 	rec = postTo(t, srv, "/livetv/channels/media/argon-tv-espn", "channel-argon-tv-espn", url.Values{"gen": {"1"}, "epg": {""}})
@@ -431,7 +431,9 @@ func TestTheEPGPickerRanksTheGuidesChannels(t *testing.T) {
 func TestCopyStreamURLIsTheTunersNeverTheProviders(t *testing.T) {
 	srv, _ := channelsFixture(t)
 	body := get(t, srv, "/livetv/channels").Body.String()
-	requireTag(t, body, `data-copy="http://`+tvAddr+`/hdhr/AAAA0001/stream/1001"`)
+	// A row's Copy Stream URL is its context menu's (2026-11-28, no "…"),
+	// copying the row's data-stream.
+	requireTag(t, body, `data-channel-row`, `data-stream="http://`+tvAddr+`/hdhr/AAAA0001/stream/1001"`)
 	assert.NotContains(t, body, "provider.example")
 	assert.NotContains(t, body, "panel.example")
 	requireTag(t, body, `data-copy="http://`+tvAddr+`/hdhr/AAAA0001/playlist.m3u"`)
@@ -523,7 +525,7 @@ func TestTheChannelsPageShowsCategoryAndSource(t *testing.T) {
 	assert.Contains(t, espn, "rule Sports[1]", "the rule that placed it")
 	assert.Contains(t, tagWith(t, espn, `data-channel-source`), `data-channel-source="plex"`)
 	assert.Contains(t, espn, "Plex", "the guide source in use")
-	requireTag(t, espn, `name="name"`, `value="ESPN"`) // the lineup's trimmed name, which the tuner serves, not the playlist's "ESPN HD"
+	assert.Regexp(t, `data-channel-name[^>]*>ESPN<`, espn) // the lineup's trimmed name, which the tuner serves, not the playlist's "ESPN HD"
 	// The override is a trigger loading its picker on demand: no select,
 	// no component script, in a row.
 	trigger := requireTag(t, espn, `hx-get="/livetv/channels/media/argon-tv-espn/category"`, `hx-target="#epg-picker"`)
@@ -654,9 +656,9 @@ func TestTheActiveSwitchIsTheCategoryUnderAnAutomaticLineup(t *testing.T) {
 func TestANumberCannotBeEditedUnderAnAutomaticLineup(t *testing.T) {
 	srv, c := lineupFixture(t, true, nil)
 	body := get(t, srv, "/livetv/channels").Body.String()
-	number := tagWith(t, rowOf(t, body, "argon-tv-espn"), `name="number"`)
-	assert.Regexp(t, disabledAttr, number, "the lineup numbers it")
-	assert.NotContains(t, number, "hx-post", "and nothing posts it")
+	// The row reads its number; Edit Channel is where one changes, and
+	// the handler refuses a posted number under the lineup.
+	assert.NotContains(t, rowOf(t, body, "argon-tv-espn"), `name="number"`, "no in-place number (2026-11-28)")
 
 	rec := postTo(t, srv, "/livetv/channels/media/argon-tv-espn", "channel-argon-tv-espn", url.Values{"gen": {"1"}, "number": {"2005"}})
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -677,7 +679,7 @@ func TestANumberCannotBeEditedUnderAnAutomaticLineup(t *testing.T) {
 	// A dry run numbers nothing: the number is the person's still.
 	dry, dc := lineupFixture(t, false, nil)
 	body = get(t, dry, "/livetv/channels").Body.String()
-	assert.NotRegexp(t, disabledAttr, tagWith(t, rowOf(t, body, "argon-tv-espn"), `name="number"`))
+	assert.Contains(t, rowOf(t, body, "argon-tv-espn"), `data-channel-number`)
 	rec = postTo(t, dry, "/livetv/channels/media/argon-tv-espn", "channel-argon-tv-espn", url.Values{"gen": {"1"}, "number": {"2005"}})
 	require.Empty(t, rec.Header().Get("HX-Retarget"), rec.Body.String())
 	assert.Equal(t, "2005", getChannel(t, dc, "argon-tv-espn").Spec.Number)
@@ -711,7 +713,7 @@ func TestTheDryRunBannerCountsTheCategories(t *testing.T) {
 	assert.NotContains(t, banner, `data-dry-run-dropped="excluded"`, "a reason nothing was dropped for is not named")
 
 	espn := rowOf(t, body, "argon-tv-espn")
-	assert.NotRegexp(t, disabledAttr, tagWith(t, espn, `name="number"`), "a dry run numbers nothing")
+	assert.Contains(t, espn, `data-channel-number`, "a dry run numbers nothing: the row keeps its own number")
 	// The category picker offers the plan's categories while the
 	// provider's status has none.
 	picker := get(t, srv, "/livetv/channels/media/argon-tv-espn/category").Body.String()
@@ -748,4 +750,47 @@ func entryOf(t *testing.T, body, key string) string {
 		return body[i:]
 	}
 	return body[i : i+1+end]
+}
+
+// TestSelectThenOneEditOpensTheBulkSheetAndAppliesItsChanges: several
+// selected channels open "Edit N Channels" (2026-11-28, select-then-one-
+// Edit), whose Save sends a state, a group and a renumbering at once and
+// closes the sheet; the rows carry no "…" and no in-place inputs.
+func TestSelectThenOneEditOpensTheBulkSheetAndAppliesItsChanges(t *testing.T) {
+	srv, c := channelsFixture(t)
+	page := get(t, srv, "/livetv/channels").Body.String()
+	row := rowOf(t, page, "argon-tv-espn")
+	assert.NotContains(t, row, `data-row-actions`, "no … on a row")
+	assert.NotContains(t, row, `name="name"`, "no in-place name")
+	requireTag(t, row, `data-row-link`, `data-modal-open`, `href="/settings/edit/iptvchannels/media/argon-tv-espn?return=/livetv/channels"`)
+	requireTag(t, page, `data-toolbar-group`)
+	requireTag(t, page, `data-bottom-filter`)
+	requireTag(t, page, `data-selection-edit`)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/livetv/channels/bulk/edit?item=media/argon-tv-espn@1&item=media/argon-tv-cnn@1", nil)
+	req.Header.Set("HX-Request", "true")
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	sheet := rec.Body.String()
+	requireTag(t, sheet, `data-channels-bulk-sheet="2"`)
+	assert.Contains(t, sheet, "Edit 2 Channels")
+	assert.Contains(t, sheet, "Copy 2 Stream URLs")
+	assert.Contains(t, sheet, "Delete 2 Channels")
+
+	rec = postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{
+		"op": {"edit"}, "sheet": {"1"}, "item": {"media/argon-tv-espn@1", "media/argon-tv-cnn@1"},
+		"state": {"inactive"}, "group": {"Favourites"}, "renumber": {"1"}, "start": {"3001"},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Header().Get("HX-Trigger"), "modal-close", "the sheet closes")
+	assert.Contains(t, rec.Header().Get("HX-Trigger"), "channels-changed", "the table redraws")
+	espn, cnn := getChannel(t, c, "argon-tv-espn"), getChannel(t, c, "argon-tv-cnn")
+	assert.False(t, espn.Spec.Active)
+	assert.False(t, cnn.Spec.Active)
+	assert.Equal(t, "Favourites", espn.Spec.Group)
+	assert.Equal(t, []string{"3001", "3002"}, []string{espn.Spec.Number, cnn.Spec.Number}, "renumbered in their order")
+
+	rec = postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{"op": {"edit"}, "item": {"media/argon-tv-hbo@1"}})
+	requireTag(t, rec.Body.String(), `data-action-error="invalid"`)
 }
