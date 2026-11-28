@@ -234,7 +234,7 @@ func TestAnUnmatchedFoldersAddNewStartsFromTheRootsDefaults(t *testing.T) {
 	require.Equal(t, "Nirvana", *artist.Spec.Folder)
 
 	plain := browserPost(t, get(t, srv, "/library/music/add/search?q=nirvana").Body.String())
-	require.Empty(t, plain.Get("qualityProfile"), "two profiles and no folder: a person picks")
+	require.Equal(t, "lossless", plain.Get("qualityProfile"), "two profiles and no folder: the root's default, never \"—\" (the designer's round 8)")
 	require.Equal(t, "all", plain.Get("monitorNewItems"))
 	require.Equal(t, []string{"false", "true"}, plain["monitored"])
 	require.Equal(t, []string{"false", "true"}, plain["searchOnAdd"])

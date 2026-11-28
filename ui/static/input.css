@@ -2410,6 +2410,9 @@ select[data-segment-select]:focus-visible {
 /* A label drawn as the capsule's word or a menu row's, not as a tooltip. */
 :is([data-action-bar] [data-act="primary"], [data-act-menu]) :is([data-slot="button"], .group\/button) > span {
   position: static;
+  /* A flex item's z-index stacks even unpositioned: the tooltip's would
+     lift the word over the scroll edge (round 8, reduced transparency). */
+  z-index: auto;
   translate: none;
   margin: 0;
   padding: 0;
@@ -2673,13 +2676,35 @@ section[data-section] + section[data-section] {
   content: "·";
   margin-right: 0.375rem;
 }
-/* A season's header actions: glass circles. */
+/* A season's header actions: glass circles of the regular family (44 on
+   touch, 34 on pointer; round 8). */
 [data-season-actions] :is([data-slot="button"], .group\/button) {
-  width: 2.125rem;
-  height: 2.125rem;
+  width: var(--ctl-h);
+  height: var(--ctl-h);
   background: var(--glass-bg);
   backdrop-filter: var(--glass-filter);
   box-shadow: var(--glass-edge), var(--shadow-2);
+}
+
+/* An episode row's trailing glyphs (monitor, the two searches): a touch
+   row ends in its chevron alone; a pointer's row keeps the place and shows
+   them on hover or focus, as Music's track rows do (round 8). */
+@media not ((hover: hover) and (pointer: fine)) {
+  [data-hover-actions] {
+    display: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-row-chevron] {
+    display: none;
+  }
+  [data-hover-actions] > * {
+    opacity: 0;
+    transition: opacity var(--dur-2) var(--ease-out);
+  }
+  tr:is(:hover, :focus-within) > [data-hover-actions] > * {
+    opacity: 1;
+  }
 }
 
 /* A row's actions are two circles: its first action's glyph and "…". */
@@ -3767,6 +3792,27 @@ tr[data-dragging] {
     z-index: 65;
     background: rgba(0, 0, 0, 0.5);
   }
+}
+/* An opened hit's navigation bar (Cancel, "Add Movie", Add) stands across
+   its top, as every sheet's does (the designer's round 8). */
+@media (width >= 40rem) {
+  /* The opened hit is a form sheet in the grid: the sheet's width, its bar
+     spanning the poster and the fields. */
+  [data-add-hit]:has(> [data-add-collapsible][data-open]) {
+    position: relative;
+    max-width: 42.5rem;
+  }
+}
+[data-add-hit]:has(> [data-add-collapsible][data-open]) {
+  padding-top: calc(var(--ctl-h) + 1.5rem);
+}
+[data-add-bar] {
+  position: absolute;
+  top: 0.75rem;
+  inset-inline: 0.75rem;
+}
+[data-add-collapsible]:not([data-open]) [data-add-bar] {
+  display: none;
 }
 /* A season row's searches show under the pointer or the focus where there
    is a pointer to hover with (a touch screen keeps them); a search under
