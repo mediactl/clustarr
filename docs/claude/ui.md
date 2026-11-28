@@ -2007,3 +2007,18 @@ differ. What it left as rules:
   exceptions, ratchet rules its counts, which only go down (lower the count
   when you fix one). `hack/ui-metrics/metrics.js` measures the rendered
   pages by role.
+- **The spacing round (owner, 2026-11-28, after sign-off: "zone in on the
+  minor details ... I wonder if the margin between the sidebar as well as
+  the search/right aligned buttons is too small ... I also am suspicious of
+  the episode numbers and their spacing/relation to the row and corner").**
+  The wide shell's trailing top-row controls stand on the page margin
+  (`--page-gutter`), not 8 from the window's right: this **reverses** the
+  earlier same-day ruling that put them at the sidebar's inset, because a
+  browser viewport has no rounded window corner to be concentric with and
+  the content below ends at the margin. The sidebar's own 8 inset, the
+  row's top of 8 and the 40 from the sidebar panel to the content stay
+  (macOS 26 Music). Every table's first and last cell take the platter's
+  inset, also beside a hidden select or edit-only column; a leading number
+  column is `[data-num-cell]` (style guide §7.2). Large titles stand at one
+  height per width on every page (64 wide shell, 60 phone, 108 under a
+  phone strip).

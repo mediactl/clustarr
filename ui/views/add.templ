@@ -326,7 +326,7 @@ func firstValue(opts []AddOption) string {
 
 templ AddPage(d AddPageData) {
 	@Shell(Chrome{Title: "Add " + d.Kind.Label, Tab: d.Kind.Tab, Crumbs: []Crumb{{Label: tabLabel(d.Kind.Tab), Href: "/library/" + string(d.Kind.Tab)}, {Label: "Add " + d.Kind.Label}}}) {
-		<h1 class="mb-5">Add { d.Kind.Label }</h1>
+		<h1 class="mb-(--lead-gap)">Add { d.Kind.Label }</h1>
 		if len(d.Kinds) > 1 {
 			@addKindSwitch(d)
 		}

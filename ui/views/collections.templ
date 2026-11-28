@@ -365,7 +365,7 @@ templ collectionsShell(title string) {
 
 templ Collections(p CollectionsPage) {
 	@collectionsShell("Collections") {
-		<div data-page-header class="mb-5 flex flex-wrap items-end justify-between gap-3">
+		<div data-page-header class="mb-(--lead-gap) flex flex-wrap items-end justify-between gap-3">
 			<h1>Collections</h1>
 			<div data-page-head-actions>
 				@listSelectActions("Collection actions", listAddButton("/library/collections/new", "New collection", templ.Attributes{"data-action": "new-collection"}))

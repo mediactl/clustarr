@@ -21,25 +21,28 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 [data-table] :is(th, td) {
   height: 2.5rem;
 }
-[data-table] :is(th, td):first-child {
-  padding-left: var(--card-spacing, 1rem);
+/* Every table's first and last cell take the platter's inset (style guide
+   §7.2): 16 compact, 20 regular. */
+[data-slot="table"] :is(th, td):first-child {
+  padding-inline-start: var(--card-spacing, var(--platter-pad));
 }
-[data-table] :is(th, td):last-child {
-  padding-right: var(--card-spacing, 1rem);
+[data-slot="table"] :is(th, td):last-child {
+  padding-inline-end: var(--card-spacing, var(--platter-pad));
 }
 /* The select column: the 16px box, not the 32px button, lines up with the
    card's title. */
 [data-table] :is(th, td):has(> [data-select-all], > [data-select-row]) {
   width: 1px;
-  padding: 0 0 0 calc(var(--card-spacing, 1rem) - 0.5rem);
+  padding: 0 0 0 calc(var(--card-spacing, var(--platter-pad)) - (var(--ctl-h-sm) - var(--select-box)) / 2);
 }
 [data-table] [data-slot="table-row"][data-state="selected"] {
   background-color: var(--tint-fill);
 }
 /* A data row is at least the tier's --td-min, a head row --th-h (style
    guide §7.2). */
-[data-table] td {
+[data-slot="table-body"] td {
   height: var(--td-min);
+  padding-block: var(--row-py);
 }
 [data-table] th {
   height: var(--th-h);
@@ -135,6 +138,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 /* --- Select mode: the marks show only while a list is selecting ---------- */
 [data-select-scope]:not([data-selecting]) :is(th, td):has(> [data-select-all], > [data-select-row]) {
   display: none;
+}
+/* With the select column hidden, the next cell leads the row. */
+[data-select-scope]:not([data-selecting]) :is(th, td):first-child:has(> [data-select-all], > [data-select-row]) + :is(th, td) {
+  padding-inline-start: var(--card-spacing, var(--platter-pad));
 }
 [data-select-scope]:not(:has([data-select-row])) > [data-select-bar] {
   display: none;

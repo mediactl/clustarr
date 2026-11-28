@@ -75,8 +75,8 @@ func LibraryRootRows(counts map[projection.Tab]int, unmatched int) LibraryRootVi
 // tablet's way into every library page; the desktop's sidebar lists them.
 templ LibraryRoot(v LibraryRootView) {
 	@Shell(Chrome{Title: "Library", Nav: "/library", Crumbs: []Crumb{{Label: "Library"}}}) {
-		<div class="max-w-2xl">
-			<h1 class="mb-4">Library</h1>
+		<div class="max-w-(--measure-list)">
+			<h1 class="mb-(--lead-gap)">Library</h1>
 			@rootGroup("", v.Libraries)
 			@rootGroup("Plex", v.Plex)
 			@rootGroup("Library Health", v.Health)
@@ -89,7 +89,7 @@ templ rootGroup(label string, rows []RootRow) {
 		if label != "" {
 			<h2 data-group-header>{ label }</h2>
 		}
-		@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
+		@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-library-root": true}}) {
 			for _, r := range rows {
 				@item.Item(item.Props{Href: r.Href, Size: item.SizeSm, Class: rootRowClass(r), Attributes: templ.Attributes{"data-root-row": r.Label}}) {
 					@item.Media() {

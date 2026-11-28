@@ -41,7 +41,7 @@ func liveTVChrome(title, path string) Chrome {
 templ liveTVPage(title, path string, actions templ.Component) {
 	@Shell(liveTVChrome(title, path)) {
 		@ActionStatusRegion()
-		<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+		<div data-page-header class="mb-(--lead-gap) flex flex-wrap items-center justify-between gap-3">
 			<h1>{ title }</h1>
 			if actions != nil {
 				<div data-page-head-actions class="flex flex-wrap items-center gap-2">

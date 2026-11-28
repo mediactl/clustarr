@@ -47,7 +47,7 @@ templ dataTable(attrs templ.Attributes) {
 // (panel, its class).
 templ dataTableHeaded(title, panel string) {
 	<section data-table data-select-scope class="@container/table">
-		<div data-select-bar data-select-bar-headed class="mb-2 flex items-end justify-between gap-3">
+		<div data-select-bar data-select-bar-headed class="mb-(--header-gap) flex items-center justify-between gap-3">
 			<h2 data-section-header>{ title }</h2>
 			<button type="button" data-select-toggle aria-pressed="false" aria-label="Select" title="Select" class="inline-flex h-(--ctl-h-sm) min-w-(--ctl-h-sm) items-center justify-center rounded-full px-2 text-subheadline font-semibold text-tint hover:opacity-80">
 				<span data-select-word class="inline-flex">

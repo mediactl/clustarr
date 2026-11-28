@@ -558,19 +558,19 @@ templ pageToolbar(c Chrome) {
 			@sidebar.Trigger(sidebar.TriggerProps{Class: "glass size-(--ctl-h) rounded-full max-lg:hidden", Target: sidebarID, Attributes: templ.Attributes{"data-sidebar-show": true, "aria-label": "Show the sidebar"}})
 			if c.libraryChild() {
 				// A page the phone reaches from the Library root goes back to it.
-				<a href="/library" data-back data-root-back class="glass inline-flex size-9 shrink-0 items-center justify-center rounded-full text-label-1 md:hidden" aria-label="Back to Library">
+				<a href="/library" data-back data-root-back class="glass inline-flex size-11 shrink-0 items-center justify-center rounded-full text-label-1 md:hidden" aria-label="Back to Library">
 					@icon.Icon("chevron-left")(icon.Props{Class: "size-4.5 shrink-0"})
 				</a>
 			}
 			if b, ok := c.back(); ok {
-				<a href={ templ.SafeURL(b.Href) } data-back class="glass inline-flex h-(--toolbar-ctl-h) max-w-[20ch] min-w-0 shrink-0 items-center gap-1 rounded-full pr-3.5 pl-2 text-subheadline font-semibold text-label-1 max-md:size-9 max-md:justify-center max-md:p-0" aria-label={ "Back to " + b.Label }>
+				<a href={ templ.SafeURL(b.Href) } data-back class="glass inline-flex h-(--toolbar-ctl-h) max-w-[20ch] min-w-0 shrink-0 items-center gap-1 rounded-full pr-3.5 pl-2 text-subheadline font-semibold text-label-1 max-md:size-11 max-md:justify-center max-md:p-0" aria-label={ "Back to " + b.Label }>
 					@icon.Icon("chevron-left")(icon.Props{Class: "size-4.5 shrink-0"})
 					<span class="truncate max-md:sr-only">{ b.Label }</span>
 				</a>
 			}
 			<div data-inline-title class="min-w-0 truncate text-headline text-label-1" aria-hidden="true">{ c.pageName() }</div>
 		</div>
-		<div data-page-actions class="flex shrink-0 items-center justify-end gap-2">
+		<div data-page-actions class="flex shrink-0 items-center justify-end gap-(--toolbar-gap)">
 			if c.Prev != "" || c.Next != "" {
 				@neighbours(c.Prev, c.Next)
 			}

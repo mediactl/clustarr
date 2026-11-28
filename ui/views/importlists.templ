@@ -50,7 +50,7 @@ const importListsReturnPath = "/import-lists"
 
 templ ImportLists(entries []projection.ImportListEntry) {
 	@Layout("Import Lists") {
-		<div data-page-header class="mb-5 flex items-end justify-between gap-4">
+		<div data-page-header class="mb-(--lead-gap) flex items-end justify-between gap-4">
 			<h1>Import Lists</h1>
 			<div data-page-head-actions>
 				@listSelectActions("Import list actions", listAddButton("/settings/new/importlists?return="+importListsReturnPath, "Add an import list", ModalOpen(templ.Attributes{"id": "add-importlists"})))

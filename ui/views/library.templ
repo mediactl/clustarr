@@ -71,7 +71,7 @@ templ Library(tab projection.Tab, items []projection.LibraryItem, tb LibraryTool
 			@libraryToolbar(tab, tb, rootFolders)
 			// The large title and the count under it (2026-11-28, the
 			// Liquid Glass redesign: "1,294 movies", the noun the tab's).
-			<header data-page-header class="mb-3">
+			<header data-page-header class="mb-(--lead-gap)">
 				<h1>{ tabLabel(tab) }</h1>
 				<p data-page-subtitle class="text-subheadline text-label-2"><span data-filter-count class="tabular-nums" title={ countTitle(tb) } data-noun={ countNoun(tab, 2) }>{ thousands(tb.Shown) }</span> { countNoun(tab, tb.Shown) }</p>
 			</header>
@@ -173,7 +173,7 @@ templ LibraryRows(items []projection.LibraryItem, filtered bool) {
 	}
 	// The column width is the Options menu's poster size
 	// (--library-poster-width, set on <html> by ui/static/library.js).
-	@item.Group(item.GroupProps{Class: "grid grid-cols-3 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-4", Attributes: templ.Attributes{"data-library-grid": true}}) {
+	@item.Group(item.GroupProps{Class: "grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true}}) {
 		@LibraryCards(items)
 	}
 }
@@ -256,7 +256,7 @@ templ libraryCard(li projection.LibraryItem) {
 		// The card names its item (2026-11-17: a tab was a wall of unnamed
 		// posters wherever the art carries no title, the Music tab above
 		// all), then its monitored status and quality profile on one line.
-		<div class="min-w-0 px-0.5 pt-1.5 text-footnote">
+		<div class="min-w-0 pt-2 text-footnote">
 			<div data-card-title class="truncate font-medium text-label-1">{ li.Title }</div>
 			if li.Year > 0 {
 				<div data-card-year class="truncate pt-0.5 text-label-2">{ fmt.Sprint(li.Year) }</div>

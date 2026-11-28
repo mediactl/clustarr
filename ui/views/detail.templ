@@ -681,9 +681,9 @@ templ hero(d Detail) {
 		<div class="relative @container/hero">
 			@heroArt(d.Backdrop)
 			@heroBanner(d.Backdrop, d.Logo, li.Title)
-			<div class={ "relative flex flex-col gap-6 p-4 @2xl/hero:flex-row @2xl/hero:gap-10 @2xl/hero:p-8", templ.KV("@2xl/hero:pt-24", d.Backdrop != "") }>
+			<div class={ "relative flex flex-col gap-6 px-(--page-gutter) pt-2 pb-4 @2xl/hero:flex-row @2xl/hero:gap-(--head-gap) @2xl/hero:pb-8", templ.KV("@2xl/hero:pt-24", d.Backdrop != "") }>
 				<div class={ "w-40 shrink-0 @2xl/hero:w-56", templ.KV("hidden", d.Backdrop != "") }>
-					<div class="overflow-hidden rounded-xl shadow-2xl shadow-black/60 ring-1 ring-white/10">
+					<div class="overflow-hidden rounded-md shadow-2xl shadow-black/60 ring-1 ring-white/10">
 						@poster(li.Poster, li.Title, li.ArtKey)
 					</div>
 				</div>

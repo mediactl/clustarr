@@ -75,8 +75,8 @@ templ Settings(
 ) {
 	{{ l := SettingsLists{rootFolders, qualityProfiles, indexers, indexerProxies, downloadClients, metadataProviders, subtitleProviders, subtitleProfiles, transcodeProfiles} }}
 	@Layout("Settings") {
-		<h1 class="mb-6">Settings</h1>
-		<div class="max-w-2xl space-y-7" data-settings-sections>
+		<h1 class="mb-(--lead-gap)">Settings</h1>
+		<div class="max-w-(--measure-list) space-y-7" data-settings-sections>
 			for _, g := range settingsGroups {
 				<section>
 					<h2 data-group-header>{ g.Label }</h2>
@@ -202,7 +202,7 @@ templ settingsRow(slug string, names []string) {
 // with Add, then its objects' cards.
 templ SettingsCategory(slug string, l SettingsLists) {
 	@Shell(Chrome{Title: settingsTitle(slug), Nav: "/settings", Crumbs: []Crumb{{Label: "Settings", Href: "/settings"}, {Label: settingsTitle(slug)}}}) {
-		<div data-page-header class="mb-5 flex items-end justify-between gap-4">
+		<div data-page-header class="mb-(--lead-gap) flex items-end justify-between gap-4">
 			<h1>{ settingsTitle(slug) }</h1>
 			// + and Select, then Select All, Edit and Done (style guide
 			// §4.5.3, the designer's round 8).
@@ -211,7 +211,7 @@ templ SettingsCategory(slug string, l SettingsLists) {
 			</div>
 		</div>
 		<div { ListSelect{Plural: settingsTitle(slug), BulkURL: "/settings/bulk/" + slug + "/edit"}.scopeAttrs()... }>
-			<div id={ slug } class="max-w-3xl" data-settings-list data-settings-kind={ slug } data-settings-count={ fmt.Sprint(len(l.names(slug))) }>
+			<div id={ slug } class="max-w-(--measure-list)" data-settings-list data-settings-kind={ slug } data-settings-count={ fmt.Sprint(len(l.names(slug))) }>
 				@settingsKindCards(slug, l)
 			</div>
 			@listSelectBar()

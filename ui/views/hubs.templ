@@ -214,7 +214,7 @@ templ Hubs(p HubsPage) {
 		Tab:    HubsTab,
 	}) {
 		@ActionStatusRegion()
-		<div class="mb-6">
+		<div class="mb-(--lead-gap)">
 			<h1>Hubs</h1>
 			<p class="mt-1 max-w-4xl text-sm text-muted-foreground">
 				Rows on Plex's Recommended and Home screens, in order. Plex keeps the rest after these.
@@ -364,16 +364,16 @@ templ HubRows(l HubLibrary, oob bool) {
 							@table.Head(table.HeadProps{Class: "w-px", Attributes: templ.Attributes{"data-edit-only": true}}) {
 								<span class="sr-only">Remove</span>
 							}
-							@table.Head(table.HeadProps{Class: "w-full"}) {
+							@table.Head() {
 								Hub
 							}
-							@table.Head(table.HeadProps{Class: "px-2 text-center"}) {
+							@table.Head(table.HeadProps{Class: "w-40 min-w-40 px-2 text-center"}) {
 								Library Recommended
 							}
-							@table.Head(table.HeadProps{Class: "px-2 text-center"}) {
+							@table.Head(table.HeadProps{Class: "w-40 min-w-40 px-2 text-center"}) {
 								Home
 							}
-							@table.Head(table.HeadProps{Class: "px-2 text-center"}) {
+							@table.Head(table.HeadProps{Class: "w-40 min-w-40 px-2 text-center"}) {
 								Friends' Home
 							}
 							@table.Head(table.HeadProps{Class: "w-px", Attributes: templ.Attributes{"data-edit-only": true}}) {
@@ -401,7 +401,7 @@ templ hubRow(l HubLibrary, r HubRow, i int) {
 				}
 			}
 		}
-		@table.Cell(table.CellProps{Class: "w-full min-w-28 whitespace-normal"}) {
+		@table.Cell(table.CellProps{Class: "min-w-28 whitespace-normal"}) {
 			<div class="font-medium wrap-anywhere">{ r.Title }</div>
 			<div data-hub-kind class="text-footnote text-label-2">
 				{ hubKind(l, r) }
@@ -416,13 +416,13 @@ templ hubRow(l HubLibrary, r HubRow, i int) {
 				aria-label={ "Where " + r.Title + " shows" }
 			></a>
 		}
-		@table.Cell(table.CellProps{Class: "px-2 text-center @max-xl/table:hidden"}) {
+		@table.Cell(table.CellProps{Class: "w-40 min-w-40 px-2 text-center @max-xl/table:hidden"}) {
 			@switchcomp.Switch(switchcomp.Props{Checked: &r.LibraryRecommended, Size: switchcomp.SizeSm, Attributes: hubFlagSwitch(l, r, "libraryRecommended", "Library Recommended", r.LibraryRecommended)})
 		}
-		@table.Cell(table.CellProps{Class: "px-2 text-center @max-xl/table:hidden"}) {
+		@table.Cell(table.CellProps{Class: "w-40 min-w-40 px-2 text-center @max-xl/table:hidden"}) {
 			@switchcomp.Switch(switchcomp.Props{Checked: &r.Home, Size: switchcomp.SizeSm, Attributes: hubFlagSwitch(l, r, "home", "Home", r.Home)})
 		}
-		@table.Cell(table.CellProps{Class: "px-2 text-center @max-xl/table:hidden"}) {
+		@table.Cell(table.CellProps{Class: "w-40 min-w-40 px-2 text-center @max-xl/table:hidden"}) {
 			@switchcomp.Switch(switchcomp.Props{Checked: &r.FriendsHome, Size: switchcomp.SizeSm, Attributes: hubFlagSwitch(l, r, "friendsHome", "Friends' Home", r.FriendsHome)})
 		}
 		@table.Cell(table.CellProps{Class: "w-px pl-0 @xl/table:hidden", Attributes: templ.Attributes{"data-edit-hide": true}}) {

@@ -147,7 +147,7 @@ func dataTableHeaded(title, panel string) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		templ_7745c5c3_Var2 := templ.GetChildren(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<section data-table data-select-scope class=\"@container/table\"><div data-select-bar data-select-bar-headed class=\"mb-2 flex items-end justify-between gap-3\"><h2 data-section-header>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<section data-table data-select-scope class=\"@container/table\"><div data-select-bar data-select-bar-headed class=\"mb-(--header-gap) flex items-center justify-between gap-3\"><h2 data-section-header>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -156,7 +156,7 @@ templ Dashboard(v DashboardView) {
 		// between cards, so the hierarchy reads in the spacing (owner,
 		// 2026-11-04: "based on swiss design principles and proportions";
 		// 3rem was "too much").
-		<div data-page-header class="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+		<div data-page-header class="mb-(--lead-gap) flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
 			<div class="min-w-0">
 				<h1>Dashboard</h1>
 				@dashboardStatus(v.Summary, false)
