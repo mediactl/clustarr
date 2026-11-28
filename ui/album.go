@@ -203,7 +203,7 @@ func albumTableRow(a *catalogv1.Album, now time.Time) views.AlbumRow {
 		row.Type, row.SecondaryTypes = strings.ToLower(md.AlbumType), md.SecondaryTypes
 		if md.ReleaseDate != nil {
 			row.ReleaseDate = md.ReleaseDate.UTC().Format(time.DateOnly)
-			row.ReleaseDateLabel = relativeDate(md.ReleaseDate.UTC(), now)
+			row.ReleaseDateLabel = releaseDateLabel(md.ReleaseDate.UTC(), now)
 		}
 	}
 	if q := a.Status.FileQuality; q != nil {

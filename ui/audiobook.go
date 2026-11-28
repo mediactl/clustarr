@@ -152,7 +152,7 @@ func (s *Server) audiobookView(ctx context.Context, ns, name string) (views.Audi
 		}
 		if md.ReleaseDate != nil {
 			v.ReleaseDate = md.ReleaseDate.UTC().Format(time.DateOnly)
-			v.ReleaseDateLabel = relativeDate(md.ReleaseDate.UTC(), now)
+			v.ReleaseDateLabel = releaseDateLabel(md.ReleaseDate.UTC(), now)
 		}
 		v.RuntimeMinutes = md.RuntimeMinutes
 		chapters = md.Chapters
