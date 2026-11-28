@@ -653,3 +653,65 @@ func TestRefsAreCapped(t *testing.T) {
 	assert.Equal(t, []Key{{Kind: fanOutRef}}, cappedRefs(make([]Key, refsCap+1)))
 	assert.Len(t, cappedRefs(make([]Key, refsCap)), refsCap)
 }
+
+// A bucket's waker opens where the store's floor says, when the floor is of
+// the bucket's own incarnation and below its end: the entries between were
+// written while no manager ran. Their keys are named in the reckoning --
+// made before or after the waker caught up -- and are not queued; each
+// holds its entry's revision, so the floor does not pass what the start-up
+// pass has not reached. A bucket with no cursor, or another incarnation's,
+// opens at its end and leaves the start uncompared.
+func TestABucketsWakerCatchesUpFromTheStoredFloor(t *testing.T) {
+	ctx := context.Background()
+	show, film := media(KindSeries, "show"), media(KindMovie, "heat")
+	src := "bucket/clustarr-transfers"
+	begin := func(t *testing.T, cursors map[string]StoredCursor) (*wakeTable, *recordedProgress, *bucketWaker, *bucketWaker, loggedQueue) {
+		w, _, p, q := floorHarness(t)
+		w.shadow = &shadowStart{done: make(chan struct{}), reader: &recordedStart{cursors: cursors}, missed: map[string]int{}}
+		transfers, searches := &bucketWaker{bucket: "clustarr-transfers"}, &bucketWaker{bucket: "clustarr-searches"}
+		require.NoError(t, w.tagSource("S27/clustarr-transfers", transfers).Start(ctx, q))
+		require.NoError(t, w.tagSource("S29/clustarr-searches", searches).Start(ctx, q))
+		return w, p, transfers, searches, q
+	}
+
+	t.Run("behind its floor", func(t *testing.T) {
+		w, p, transfers, _, _ := begin(t, map[string]StoredCursor{src: {Floor: 5, Created: "a"}})
+		assert.Equal(t, uint64(6), transfers.resume("a", 9), "the watch does not open just past the stored floor")
+		// The waker catches up before the reckoning is made.
+		transfers.behind("a", 6)
+		transfers.behind("a", 7, show)
+		transfers.behind("a", 9, film)
+		got := p.take()
+		assert.NotContains(t, got, "add show", "a key of an entry written while no manager ran was queued")
+		assert.Equal(t, []string{"floor " + src + "@a 6"}, got, "the floor is not held below the first entry whose key is still to pass")
+		require.NoError(t, w.reckon(ctx, newWatches(w), nil, nil))
+		assert.Equal(t, map[Key]bool{show: false, film: false}, w.shadow.wake, "the keys of what was written while no manager ran are not in the reckoning")
+		assert.True(t, w.shadow.armed)
+		// The start-up pass reaches them: the floor follows.
+		pass(w, p, show, reconcileResult{}, nil, false)
+		assert.Contains(t, p.take(), "floor "+src+"@a 8")
+		pass(w, p, film, reconcileResult{}, nil, false)
+		assert.Contains(t, p.take(), "floor "+src+"@a 9")
+		// A waker that catches up after the reckoning names its keys too.
+		late := media(KindMovie, "late")
+		transfers.behind("a", 10, late)
+		assert.Contains(t, w.shadow.wake, late)
+	})
+
+	t.Run("level with its floor, no cursor, another incarnation", func(t *testing.T) {
+		w, _, transfers, searches, _ := begin(t, map[string]StoredCursor{src: {Floor: 9, Created: "a"}})
+		assert.Zero(t, transfers.resume("a", 9), "nothing was written while no manager ran: the bucket's end")
+		assert.Empty(t, w.shadow.blind)
+		assert.Zero(t, searches.resume("a", 4), "a bucket with no cursor opens at its end")
+		assert.Equal(t, []string{"clustarr-searches"}, w.shadow.blind)
+
+		w2, _, transfers2, _, _ := begin(t, map[string]StoredCursor{src: {Floor: 5, Created: "a"}})
+		assert.Zero(t, transfers2.resume("b", 9), "a bucket made again is not resumed from the old one's floor")
+		require.NoError(t, w2.reckon(ctx, newWatches(w2), nil, nil))
+		atStart := []string{"own/Movie" + StartSuffix}
+		m0 := counted(t, metrics.StartShadowMissedTotal, "Movie", "status")
+		w2.shadow.reader.(*recordedStart).known = map[Key]bool{film: true}
+		w2.judge(ctx, film, atStart, &passInfo{wrote: true, by: "status"})
+		assert.Equal(t, m0, counted(t, metrics.StartShadowMissedTotal, "Movie", "status"), "a start with a bucket it cannot answer for counted a miss")
+	})
+}
