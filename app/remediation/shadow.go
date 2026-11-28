@@ -21,6 +21,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -164,6 +166,48 @@ func (m *watchMux) dry(ctx context.Context, o client.Object) (keys []Key, skippe
 		}
 	}
 	return keys, skipped
+}
+
+// ReplaySources is the sources of each library kind the loop watches, as
+// "Kind: source": the ones a start's replay dry-runs (declared pure), and
+// the ones it does not, whose keys at a replay are those their objects'
+// events last woke. Nil before the loop is set up.
+func (r *Reconciler) ReplaySources() (pure, undeclared []string) {
+	if r.watched == nil {
+		return nil, nil
+	}
+	for _, t := range r.watched.order {
+		m := r.watched.by[t]
+		if !m.row {
+			continue
+		}
+		for i := range m.subs {
+			name := m.kind + ": " + m.subs[i].name
+			if _, ok := m.subs[i].handler.(pureHandler); ok {
+				pure = append(pure, name)
+			} else {
+				undeclared = append(undeclared, name)
+			}
+		}
+	}
+	slices.Sort(pure)
+	slices.Sort(undeclared)
+	return pure, undeclared
+}
+
+// DryRun runs o, an object of a library kind, through its kind's sources
+// as a start's replay does, and returns the keys they name; false when the
+// loop does not watch o's kind as rows.
+func (r *Reconciler) DryRun(ctx context.Context, o client.Object) ([]Key, bool) {
+	if r.watched == nil {
+		return nil, false
+	}
+	m, ok := r.watched.by[reflect.TypeOf(o)]
+	if !ok || !m.row {
+		return nil, false
+	}
+	keys, _ := m.dry(ctx, o)
+	return keys, true
 }
 
 // reckon makes the start's reckoning: what a start that passed only what

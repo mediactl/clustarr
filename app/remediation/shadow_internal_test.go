@@ -378,3 +378,20 @@ func TestAKindsCursorStaysUntilTheStartAccountsForIt(t *testing.T) {
 		assert.Empty(t, floors(p), "nothing was left to lift")
 	})
 }
+
+// S1 is declared pure as the loop builds it, with the subtitle profiles'
+// wake behind it: a replay's dry run of a file names the file and never
+// tells the wake, which is for a file's change and its deletion.
+func TestS1sDryRunDoesNotTellTheProfileWake(t *testing.T) {
+	w := newWakeTable()
+	ws := newWatches(w)
+	told := 0
+	ws.add("S1", &catalogv1alpha1.MediaFile{}, Pure(mediaFileEvents(func() { told++ })))
+	mux := ws.by[ws.order[0]]
+	file := &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "heat"}}
+	file.Status.Subtitles = &catalogv1alpha1.SubtitlesStatus{Profile: "english"}
+	keys, skipped := mux.dry(context.Background(), file)
+	assert.Equal(t, []Key{media(KindMediaFile, "heat")}, keys)
+	assert.Empty(t, skipped)
+	assert.Zero(t, told, "a dry run told the subtitle profiles' wake")
+}
