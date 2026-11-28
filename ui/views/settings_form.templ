@@ -683,7 +683,7 @@ templ configActionsTo(slug, namespace, name, returnTo string) {
 		{{ edit += "?return=" + returnTo }}
 	}
 	@card.Footer(card.FooterProps{Class: "gap-2 border-t"}) {
-		@button.Button(button.Props{Href: edit, Size: button.SizeXs, Variant: button.VariantOutline, ID: "open-" + slug + "-" + ns + "-" + name, Attributes: ModalOpen(nil)}) {
+		@button.Button(button.Props{Href: edit, Size: button.SizeXs, Variant: button.VariantOutline, ID: "open-" + slug + "-" + ns + "-" + name, Attributes: ModalOpen(templ.Attributes{"data-row-open": true, "aria-label": "Edit " + name})}) {
 			Edit
 		}
 		// Delete asks through the layout's one confirm (2026-11-17): a card's

@@ -423,7 +423,7 @@ templ collectionRow(r CollectionRow) {
 				@CollectionHubFlags(r.Hub, false)
 			</span>
 			if r.Items > 0 {
-				<span class="text-subheadline text-label-2 tabular-nums" data-collection-items>{ fmt.Sprintf("%d items", r.Items) }</span>
+				<span class="text-subheadline text-label-2 tabular-nums max-md:hidden" data-collection-items>{ fmt.Sprintf("%d items", r.Items) }</span>
 			}
 			if r.Reason != "" {
 				<span data-synced={ r.Reason } title={ syncTitle(r) } class={ syncTone(r.Synced) }>
