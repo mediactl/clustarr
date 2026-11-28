@@ -662,7 +662,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 				b = b.WatchesRawSource(r.wakes.tagSource(s.Name, s.Raw))
 				continue
 			}
-			ws.add(s.Name, s.Object, s.Handler, s.Predicates...)
+			ws.addSource(s)
 		}
 	}
 	b, err := r.Items.watch(mgr, b, seen, ws)

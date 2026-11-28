@@ -524,6 +524,38 @@ second, and only from their second start.
   flip, and its test is a start whose reckoning is made to fail: every key is passed, and
   the settled start lifts every kind.
 
+**(c2), its replay rules as ruled (2026-11-28).** The 23 sources that were not declared
+pure were read one by one. The rule: **every source of a watched kind, a library kind or a
+custom resource, is declared pure or has a `Replay`** (`remediation.Source.Replay`), and
+the manager's guard holds two closed lists with none left over
+(`TestEveryReplaySourceIsListed`: 50 pure, 16 with a replay function).
+
+- `Replay`, given the object as it stands, returns every key any of the source's handlers
+  could name for it now. More than needed is allowed; a key that needs the object as it was
+  comes from the stored refs. It reads the cache and does nothing else, runs in place of the
+  handler and whatever its predicates say, and never for a live event: a real Create arm on
+  an update-only handler would change what a created object wakes.
+- **Own key** (`intent/<Kind>`, `S32/<Kind>`, twelve): `ReplaySelf`. Not a "covered by the
+  kind's own watch" table, which would break silently when that watch's map changed.
+- **A container's delta** (`S24/Series`, `S24/Comic`, `S33/Comic`): every child, through
+  the child's index. A container changes while no manager runs only by a person's edit.
+- **`S41/OverlayProfile`**: the namespace's Movies and Series; whether the compact template
+  alone moved cannot be told without the profile as it was.
+- **Declared pure**: `S31/Search`, `S33/MetadataProvider`, `S13/SubtitleProfile`,
+  `S12/TranscodeProfile`, `S14/SubtitleProvider`, `S10'/QualityProfile`, `S12/MediaFile`
+  (its stored refs cover the audiobook a part left). S13 and S12 name every video file:
+  in shadow mode they land in the reckoning, from 2.4 in the pacer's first lane.
+- **A start where a profile was edited while no manager ran is counted out of the exit
+  rule**, and reported: the reckoning is the library, so it can show no miss and is no
+  evidence of the cursors' precision.
+- **A resource deleted while no manager ran**: refs are recorded for resource events by
+  the rows' rule (an event whose sources added keys, never the initial list), capped at
+  256 keys; a fan-out past the cap stores the marker `fan-out`. A replay of the deleted
+  resource wakes its stored refs, or under the marker runs its kind's sources on a stub
+  carrying its namespace and name. Tests: a deleted Search and a deleted SubtitleProvider
+  named by their refs, a deleted SubtitleProfile by its marker; falsified by dropping the
+  refs and by ignoring the marker.
+
 **(c2)**: custom resources (the stored `handled_rv` against the cache; a stub for one
 deleted while no manager ran); the in-flight phases, downloads Pending with the NoSlot
 reason among them; a bucket's floor below the revision its waker's watch opened at, counted

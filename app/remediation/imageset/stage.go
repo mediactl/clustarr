@@ -251,7 +251,7 @@ func (s *Stage) Sources(ctrl.Manager) ([]remediation.Source, error) {
 		// dispatch ledger admits the lookups a few at a time anyway.
 		{
 			Name: "S33/MetadataProvider", Object: &catalogv1alpha1.MetadataProvider{},
-			Handler: handler.TypedFuncs[client.Object, remediation.Key]{
+			Handler: remediation.Pure(handler.TypedFuncs[client.Object, remediation.Key]{
 				CreateFunc: func(ctx context.Context, e event.TypedCreateEvent[client.Object], q workqueue.TypedRateLimitingInterface[remediation.Key]) {
 					wake(ctx, e.Object, q)
 				},
@@ -261,7 +261,7 @@ func (s *Stage) Sources(ctrl.Manager) ([]remediation.Source, error) {
 				DeleteFunc: func(ctx context.Context, e event.TypedDeleteEvent[client.Object], q workqueue.TypedRateLimitingInterface[remediation.Key]) {
 					wake(ctx, e.Object, q)
 				},
-			},
+			}),
 			Predicates: []predicate.Predicate{k8s.And(predicate.NewPredicateFuncs(isMediux), k8s.Or(k8s.GenerationChanged(), k8s.StatusFieldChanged(providerReady)))},
 		},
 	}, nil

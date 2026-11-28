@@ -71,6 +71,12 @@ func (s *OverlayStage) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
 			GenericFunc: func(event.GenericEvent) bool { return false },
 			UpdateFunc:  func(e event.UpdateEvent) bool { return compactAloneChanged(e.ObjectOld, e.ObjectNew) },
 		}},
+		// A profile edited while no manager ran: whether the compact
+		// template alone moved cannot be told without the profile as it
+		// was, so a replay names what an edit of it can reach.
+		Replay: func(ctx context.Context, o client.Object) []remediation.Key {
+			return overlaidItems(ctx, c, o.GetNamespace())
+		},
 	}}, nil
 }
 
