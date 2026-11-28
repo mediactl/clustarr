@@ -50,10 +50,10 @@ const importListsReturnPath = "/import-lists"
 
 templ ImportLists(entries []projection.ImportListEntry) {
 	@Layout("Import Lists") {
-		<div class="mb-6 flex items-center justify-between">
-			<h1 class="text-2xl font-semibold tracking-tight">Import Lists</h1>
-			@button.Button(button.Props{Href: "/settings/new/importlists?return=" + importListsReturnPath, Size: button.SizeSm, Variant: button.VariantOutline, ID: "add-importlists", Attributes: ModalOpen(nil)}) {
-				Add
+		<div data-page-header class="mb-5 flex items-end justify-between gap-4">
+			<h1>Import Lists</h1>
+			@button.Button(button.Props{Href: "/settings/new/importlists?return=" + importListsReturnPath, Size: button.SizeIcon, ID: "add-importlists", Attributes: ModalOpen(templ.Attributes{"aria-label": "Add an import list", "title": "Add"})}) {
+				@icon.Icon("plus")(icon.Props{Class: "size-5"})
 			}
 		</div>
 		<div
@@ -110,12 +110,20 @@ templ importListRow(e projection.ImportListEntry) {
 		// a row being as tall as the tallest; the facts stack, a quarter of a
 		// page being too narrow for them side by side.
 		@card.Content(card.ContentProps{Class: "flex-1 space-y-3"}) {
-			<dl class="grid gap-y-1 text-xs text-muted-foreground">
-				<div><dt class="inline">last sync </dt><dd class="inline text-foreground">{ importListTimeLabel(e.LastSyncAt) }</dd></div>
-				<div><dt class="inline">next sync </dt><dd class="inline text-foreground">{ importListTimeLabel(e.NextSyncAt) }</dd></div>
-				<div><dt class="inline">items </dt><dd class="inline text-foreground">{ fmt.Sprintf("%d", e.ItemCount) }</dd></div>
-				<div>{ fmt.Sprintf("added %d · excluded %d · removed %d", e.AddedCount, e.ExcludedCount, e.RemovedCount) }</div>
+			// The stat strip (2026-11-28): a value over its label, aligned.
+			<dl data-list-stats class="grid grid-cols-4 gap-x-3">
+				@clientStat("Items", thousands(int(e.ItemCount)))
+				@clientStat("Added", thousands(int(e.AddedCount)))
+				@clientStat("Excluded", thousands(int(e.ExcludedCount)))
+				@clientStat("Removed", thousands(int(e.RemovedCount)))
 			</dl>
+			<p data-list-sync class="text-footnote text-label-2">
+				<span title={ importListTimeLabel(e.LastSyncAt) }>{ syncedLabel(e.LastSyncAt) }</span>
+				if e.NextSyncAt != nil {
+					<span aria-hidden="true"> · </span>
+					<span title={ importListTimeLabel(e.NextSyncAt) }>{ nextSyncLabel(e.NextSyncAt) }</span>
+				}
+			</p>
 			if e.Auth != nil && e.Auth.State == "pending" {
 				@alert.Alert() {
 					@icon.KeyRound()
@@ -164,9 +172,32 @@ templ importListDetails(e projection.ImportListEntry) {
 // importListBadges are a list's state, provider and sync level.
 templ importListBadges(e projection.ImportListEntry) {
 	@enabledBadge(e.Enabled)
-	@kindBadge(e.SourceType)
+	@kindBadge(humanize(e.SourceType))
 	if e.SyncLevel != "" {
-		@kindBadge("sync: " + e.SyncLevel)
+		@kindBadge(humanize(e.SyncLevel))
+	}
+}
+
+// syncedLabel is when a list last synced, in words relative to now.
+func syncedLabel(t *metav1.Time) string {
+	if t == nil {
+		return "Never synced"
+	}
+	return "Synced " + sinceLabel(time.Since(t.Time))
+}
+
+// nextSyncLabel is when a list syncs next, in words relative to now.
+func nextSyncLabel(t *metav1.Time) string {
+	d := time.Until(t.Time)
+	switch {
+	case d <= time.Minute:
+		return "next any moment"
+	case d < time.Hour:
+		return fmt.Sprintf("next in %dm", int(d/time.Minute))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("next in %dh", int(d/time.Hour))
+	default:
+		return fmt.Sprintf("next in %dd", int(d/(24*time.Hour)))
 	}
 }
 
