@@ -72,6 +72,9 @@ type StartReader interface {
 	// counts a library kind's rows that no pass was ever recorded for.
 	Known(ctx context.Context, k Key) (bool, error)
 	Unknown(ctx context.Context, kind string) (int, error)
+	// HasDue reports whether the store holds a due time for k, whenever
+	// it falls.
+	HasDue(ctx context.Context, k Key) (bool, error)
 }
 
 // StoredCursor is a source's floor as the store holds it.
@@ -536,9 +539,14 @@ func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *p
 	}
 	if info.pacedOnly {
 		// It wrote only requests that were waiting for a slot in the record
-		// pacer, which this start emptied: brought forward, not missed.
-		metrics.StartShadowPacedTotal.WithLabelValues(string(k.Kind), info.by).Inc()
-		return
+		// pacer, which this start emptied: brought forward, not missed --
+		// provided the store holds the due time a start that left the key
+		// alone would write them at. A paced key with none is stranded
+		// once nothing passes it at a start, and that is a miss.
+		if has, err := sh.reader.HasDue(ctx, k); err == nil && has {
+			metrics.StartShadowPacedTotal.WithLabelValues(string(k.Kind), info.by).Inc()
+			return
+		}
 	}
 	metrics.StartShadowMissedTotal.WithLabelValues(string(k.Kind), info.by).Inc()
 	sh.mu.Lock()
