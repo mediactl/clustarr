@@ -272,6 +272,9 @@ func (w *wakeTable) settledFloors() {
 	if len(left) > 0 && log != nil {
 		log.Warn("remediation: the start neither replayed these kinds nor passed every key; their cursors stay where the store has them", "sources", strings.Join(left, " "))
 	}
+	if progress == nil {
+		return // a loop that records nothing (no library store): nothing to tell
+	}
 	for _, t := range told {
 		progress.Floor(t.name, t.created, t.floor)
 	}

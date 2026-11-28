@@ -789,3 +789,19 @@ func TestAKindNeverWrittenToIsCompared(t *testing.T) {
 	assert.Empty(t, w.shadow.blind)
 	assert.Equal(t, int64(0), start.asked["MediaFile"])
 }
+
+// A loop that records no progress (one built with no library store, as the
+// planners' own harnesses build it) settles like any other and tells no
+// one: set 8's first tree wrote a never-written kind's cursor at 0 to a
+// writer that was not there.
+func TestALoopWithNoProgressWriterSettles(t *testing.T) {
+	w := newWakeTable()
+	ws := newWatches(w)
+	ws.add("S1", &catalogv1alpha1.MediaFile{}, Pure(mediaFileEvents(nil)))
+	require.Nil(t, w.progress)
+	assert.NotPanics(t, func() {
+		w.settledFloors()
+		w.settledResources()
+		w.closeShadow()
+	})
+}
