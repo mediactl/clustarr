@@ -315,9 +315,13 @@ func (t *Tuner) Apply(c Config) {
 	p.mu.Lock()
 	same := p.relay != nil && reflect.DeepEqual(p.cfg, c)
 	first := p.relay == nil
-	var changed []string
+	var (
+		changed  []string
+		channels map[string]int
+	)
 	if !same && !first {
 		changed = changedFields(p.cfg, c)
+		channels = changedChannels(p.cfg.Channels, c.Channels)
 	}
 	p.mu.Unlock()
 	if same {
@@ -328,7 +332,7 @@ func (t *Tuner) Apply(c Config) {
 		// again: 13 of the 17 requests in one start's first half hour on
 		// talos were this (2026-11-28), with nothing saying what moved.
 		t.logger().Info("livetv: a provider's configuration changed; a render is asked for",
-			"provider", label(c.Key), "fields", changed)
+			"provider", label(c.Key), "fields", changed, "channels", channels, "count", len(c.Channels))
 	}
 	if first {
 		t.loadCache(p, c)
@@ -716,6 +720,38 @@ func changedFields(was, is Config) []string {
 		if !reflect.DeepEqual(a.Field(i).Interface(), b.Field(i).Interface()) {
 			out = append(out, a.Type().Field(i).Name)
 		}
+	}
+	return out
+}
+
+// changedChannels counts what differs between two channel lists: channels
+// added, channels removed, and for those in both, how many differ in each
+// field of ChannelConfig, by the field's name. A start's configuration
+// changes were all "Channels" (talos, 2026-11-28), which says nothing of
+// whether a lineup grew or a status-derived field moved.
+func changedChannels(was, is []ChannelConfig) map[string]int {
+	out := map[string]int{}
+	old := make(map[string]ChannelConfig, len(was))
+	for _, c := range was {
+		old[c.Object] = c
+	}
+	typ := reflect.TypeFor[ChannelConfig]()
+	for _, c := range is {
+		o, ok := old[c.Object]
+		if !ok {
+			out["added"]++
+			continue
+		}
+		delete(old, c.Object)
+		a, b := reflect.ValueOf(o), reflect.ValueOf(c)
+		for i := range typ.NumField() {
+			if !reflect.DeepEqual(a.Field(i).Interface(), b.Field(i).Interface()) {
+				out[typ.Field(i).Name]++
+			}
+		}
+	}
+	if len(old) > 0 {
+		out["removed"] = len(old)
 	}
 	return out
 }
