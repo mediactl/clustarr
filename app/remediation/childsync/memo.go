@@ -91,9 +91,15 @@ type Store interface {
 const StoreValidity = 24 * time.Hour
 
 // Version names the fan-outs' own code in the Store: a record made by
-// another version is forgotten (the manager opens the Store under it), so
-// a change to what a fan-out leaves reaches every container at its next
-// pass, not a day later. Bump it with such a change.
+// another version is forgotten (the manager opens the Store under it).
+//
+// RAISE IT with any change to what a container's fan-out writes for the
+// same inputs: a new field on a child, another name for one, another rule
+// for which children exist. The fan-out's code is an input the Key does not
+// name. While the memo was the process's, a deploy restarted the process,
+// emptied it, and so every container fanned out under the new code; stored,
+// such a change reaches a container only when its Key moves or its record
+// passes StoreValidity, unless this moves (the architect, 2026-11-28).
 const Version = "1"
 
 // Memo remembers, per item UID, the Key of its last complete fan-out. The
