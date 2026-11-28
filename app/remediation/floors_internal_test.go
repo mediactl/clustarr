@@ -369,10 +369,10 @@ func (b *bucketWaker) behind(created string, revision uint64, keys ...Key) {
 }
 
 // resume asks the loop where the waker's first watch opens.
-func (b *bucketWaker) resume(created string, last uint64) uint64 {
+func (b *bucketWaker) resume(created string, first, last uint64) uint64 {
 	return b.q.(interface {
-		Resume(bucket, created string, last uint64) uint64
-	}).Resume(b.bucket, created, last)
+		Resume(bucket, created string, first, last uint64) uint64
+	}).Resume(b.bucket, created, first, last)
 }
 
 // entry is one bucket entry reaching the waker: it adds keys, or none.
