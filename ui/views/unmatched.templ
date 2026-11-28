@@ -54,7 +54,7 @@ import (
 // exactly what UnmatchedRows renders.
 templ Unmatched(p paging.Page, entries []projection.UnmatchedEntry) {
 	@Layout("Unmatched") {
-		<header data-page-header class="mb-5">
+		<header data-page-header class="mb-(--lead-gap)">
 			<h1>Unmatched</h1>
 			<p data-page-subtitle class="text-subheadline text-label-2">Files the scanner could not attribute</p>
 		</header>

@@ -116,7 +116,7 @@ func ImportLists(entries []projection.ImportListEntry) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div data-page-header class=\"mb-5 flex items-end justify-between gap-4\"><h1>Import Lists</h1><div data-page-head-actions>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div data-page-header class=\"mb-(--lead-gap) flex items-end justify-between gap-4\"><h1>Import Lists</h1><div data-page-head-actions>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

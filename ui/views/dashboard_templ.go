@@ -217,7 +217,7 @@ func Dashboard(v DashboardView) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "     <div data-page-header class=\"mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-2\"><div class=\"min-w-0\"><h1>Dashboard</h1>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "     <div data-page-header class=\"mb-(--lead-gap) flex flex-wrap items-end justify-between gap-x-4 gap-y-2\"><div class=\"min-w-0\"><h1>Dashboard</h1>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -74,7 +74,7 @@ type ActivityView struct {
 // has open (ui/static/dashboard.js).
 templ Activity(v ActivityView) {
 	@Shell(Chrome{Title: v.Title, Crumbs: []Crumb{{Label: "Activity", Href: "/activity"}, {Label: v.Title}}, Activity: "/activity/" + v.Section}) {
-		<h1 class="mb-6">{ v.Title }</h1>
+		<h1 class="mb-(--lead-gap)">{ v.Title }</h1>
 		if v.Section == "downloads" {
 			@ActionStatusRegion()
 			if len(v.Clients) > 0 {
@@ -690,7 +690,9 @@ templ downloadActions(id string, r projection.DownloadRow) {
 	{{ acts := downloadActionList(r) }}
 	if len(acts) > 0 {
 		@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: id}) {
-			@buttongroup.ButtonGroup(buttongroup.Props{Attributes: templ.Attributes{"data-row-actions": true}}) {
+			// Two circles, not a joined capsule: the group's important
+			// trailing corner is the circle's too.
+			@buttongroup.ButtonGroup(buttongroup.Props{Class: "[&>[data-slot]:not(:has(~[data-slot]))]:rounded-r-full! [&>[data-slot]~[data-slot]]:rounded-l-full!", Attributes: templ.Attributes{"data-row-actions": true}}) {
 				@button.Button(button.Props{Variant: button.VariantOutline, Size: button.SizeIconSm, Attributes: utils.MergeAttributes(downloadActionAttrs(r, acts[0].Action, acts[0].Label, acts[0].Vals), templ.Attributes{"title": acts[0].Label})}) {
 					@icon.Icon(rowActionIcon(acts[0]))()
 					<span class="sr-only">{ acts[0].Label }</span>

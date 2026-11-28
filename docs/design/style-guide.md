@@ -204,10 +204,12 @@ Each UI role uses one style. A view **MUST** use this mapping; the theme rules o
 | `--page-gutter` | 16 | 24 | 32 | UIKit's minimum layout margins are 16 (compact) and 20 (regular). We go wider at desktop because the floating sidebar already insets the page by 8. |
 | `--platter-pad` | 16 | 16 | 20 | Padding inside a platter and a row's inline inset |
 | `--measure-prose` **(new)** | 68ch | 68ch | 68ch | Replaces the nine `max-w-[68ch]` |
-| `--measure-list` **(new)** | 100% | 100% | 45rem | Grouped lists that are a page's only content (Library root, Settings, a settings category) |
+| `--measure-list` | 100% | 100% | 42rem | Grouped lists that are a page's only content (Library root, Settings, a settings category) |
 | `--measure-form` **(new)** | 100% | 40rem | 40rem | Inline forms (Add, expanded) |
 | `--sheet-w` / `--sheet-w-lg` **(new)** | full minus 16 | 42.5rem / 52rem | 42.5rem / 52rem | Form sheets / sheets that hold a table |
 | `--sidebar-width` | n/a | 300 (overlay) | 260 | Floating, inset 8 |
+| `--head-gap` **(new)** | 20 | 24 | 24 | An item head's art to its title block (season, album, book, movie); the art's top is the chrome's bottom + 16 |
+| `--num-col` **(new)** | 2ch | 2ch | 2ch | A leading number column's minimum width (§7.2) |
 
 - **MUST:** no page scrolls sideways at 390px. Only a table container or a shelf scrolls, and it carries `.scroll-fade-x`.
 - **Margins.** The HIG gives no margin numbers. It says to respect "system-defined safe areas, margins, and guides". The 16 and 20 above are UIKit's defaults, and our desktop 32 is a deliberate widening.
@@ -310,8 +312,8 @@ How we adapt it, with a ruling on each question:
 | search capsule | capsule; padding 0 12 0 36; `search` glyph 16 at inset 12; placeholder Control `--vibrant-label-3`; trailing clear circle (18) when there is text; trailing `/` kbd on pointer at rest | same | LG regular **control** glass (§9.3), not a filled field |
 | placeholder text | "Search Movies" on a kind; "Search Library" elsewhere | same | Title Case, no ellipsis |
 | scope control | the segmented family at row height: track `--toolbar-ctl-h`, segments `--toolbar-ctl-h` − 4, padding-x 14, Control small 600 | same | LG regular **control** glass track, with the lens for the selected segment |
-| `--toolbar-gap` | 16px | 16px | Between groups: capsule, scope, prev/next, actions. Within a joined group, 2. This is at least HIG's 12pt between bezelled elements. |
-| row padding-inline | `--page-gutter` | `--page-gutter` | The trailing control ends at the page margin |
+| `--toolbar-gap` | 12px | 12px | Between groups: capsule, scope, prev/next, actions. Within a joined group, 2. HIG's 12pt between bezelled elements (16 until the spacing round, 2026-11-28). |
+| row padding-inline | `--page-gutter` | `--page-gutter` | `--page-gutter` on both sides; the trailing control ends at the page margin, over the content's trailing edge. The top stays `--toolbar-top`, aligned with the sidebar panel's top. A browser viewport has no rounded corner to be concentric with, so the row does not hug the window's edge (the 8px trailing inset of 2026-11-28 is withdrawn). |
 | `--chrome-top` | `calc(var(--toolbar-top) + var(--toolbar-ctl-h) + 16px)` = 60px | 58px | Where the large title starts |
 
 **Layout CSS:**
@@ -716,6 +718,8 @@ The glyph is about 1.15× the label's font size, rounded to the size set:
 | separator | hairline `--separator` | same | Inset to the text's leading edge (`--row-px` + media + `--row-gap`); none after the last row |
 | hover / pressed / selected | `--pressed` on press | `--hover`, `--pressed`, `--tint-fill` | Fills, never borders |
 
+- **MUST:** leading media centres on the row when the text is one or two lines; in a taller row it aligns its top with the title (the Sources rows).
+
 **Leading media sizes:** icon tile 28; poster 40×60 at radius 6; square art 48 at radius 8; still 112×63 at radius 8; channel logo 32 on `--fill-4` at radius 7; avatar 40 (circle).
 
 **Trailing order:** value, then status glyph, then the "…" (pointer, on row hover only), then the chevron. **MUST:** a row that opens something ends in a chevron; a row that does not, has none.
@@ -731,6 +735,8 @@ The glyph is about 1.15× the label's font size, rounded to the size set:
 
 - **MUST:** columns drop by **container** width (design spec §6.19), and the row's "…" never leaves the viewport.
 - **MUST:** on compact width, a table with one subject per row renders as a list (§7.1), without column heads. Today the Channels and Collections phone views show heads over a list (§15, item 18).
+- **MUST:** a leading number column (`[data-num-cell]`: episodes, tracks) is at least `--num-col` (2ch), right-aligned, tabular, `--label-2` at Body size, `--row-gap` before the text, on the first line's baseline. The row's separator starts at the text.
+- **MUST:** a hidden leading or trailing column (select, edit-only) hands the platter inset to the cell beside it.
 - **MUST:** a data row is at least `--td-min`. Today album tracks are 38 on touch (§15, item 13).
 
 ### 7.3 Grouped-list header and footer

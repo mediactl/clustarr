@@ -57,7 +57,7 @@ templ selectMark(hook, label string) {
 		Type:       button.TypeButton,
 		Variant:    button.VariantGhost,
 		Size:       button.SizeIconSm,
-		Class:      "hover:bg-transparent" + rowButton,
+		Class:      "hover:bg-transparent " + rowButton,
 		Attributes: templ.Attributes{hook: true, "role": "checkbox", "aria-checked": "false", "aria-label": label},
 	}) {
 		<span data-select-box></span>

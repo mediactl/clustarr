@@ -619,7 +619,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --toolbar-top: 0.5rem;
   --bottom-bar-h: 3rem;
   --bottom-bar-gap: 0.5rem;
-  --toolbar-gap: 1rem;
+  --toolbar-gap: 0.75rem;
   --search-w: clamp(18rem, 45%, 36rem);
   --tabbar-h: 3.625rem;
   --symbol-regular: 1.75;
@@ -628,18 +628,28 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --symbol-light-large: 1.5;
   --measure-prose: 68ch;
   --measure-form: 100%;
+  /* A grouped list that is a page's only content (Library root, Settings,
+     a settings category): the column's width until the wide shell. */
+  --measure-list: 100%;
   --lead-gap: 1rem;
   --group-gap: 1.5rem;
   --group-header-gap: 0.375rem;
+  /* A leading number column (episodes, tracks): one width for 1 and 10,
+     so a title stands at one x (the designer's spacing round). */
+  --num-col: 2ch;
+  /* Item head: the art and the title block beside it. */
+  --head-gap: 1.25rem;
 }
 @media (width >= 48rem) {
   :root {
     --page-gutter: 1.5rem;
     --section-gap: 2.5rem;
+    --head-gap: 1.5rem;
   }
 }
 @media (width >= 64rem) {
   :root {
+    --measure-list: 42rem;
     --page-gutter: 2rem;
     --section-gap: 3rem;
     --header-gap: 0.875rem;
@@ -905,7 +915,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   border-radius: var(--r-panel);
   box-shadow: inset 0 0 0 var(--hairline) rgba(255, 255, 255, 0.07);
 }
-[data-slot="card"] {
+[data-slot="card"],
+.panel,
+[data-platter] {
   --card-spacing: var(--platter-pad);
 }
 [data-slot="card"] [data-slot="card"],
@@ -2132,6 +2144,41 @@ select[data-segment-select]:focus-visible {
 [data-slot="table-body"] [data-slot="table-row"]:last-child {
   background-image: none;
 }
+/* A leading number column (episodes, tracks; style guide §7.2, the
+   designer's spacing round): one width for 1 and 10, so a title stands at
+   one x; right-aligned, tabular, gray, the row's gap before the title, on
+   the title's first baseline. The separator starts at the title. */
+[data-num-cell] {
+  width: var(--num-col);
+  box-sizing: content-box;
+  padding-inline-end: var(--row-gap);
+  text-align: end;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  --tracking: var(--ls-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--label-2);
+  vertical-align: baseline;
+}
+/* Its width is the content's (2ch), so its height is the row's, not the
+   minimum's plus padding. */
+[data-slot="table-body"] td[data-num-cell] {
+  height: auto;
+}
+[data-num-cell] + td {
+  padding-inline-start: 0;
+  vertical-align: baseline;
+}
+/* A track is one line: its number, title and duration share a centre. */
+[data-track-table] :is([data-num-cell], [data-num-cell] + td) {
+  vertical-align: middle;
+}
+[data-slot="table-body"] [data-slot="table-row"]:has(> [data-num-cell]) {
+  background-image: none;
+}
+[data-slot="table-body"] [data-slot="table-row"]:has(> [data-num-cell]):not(:last-child) > [data-num-cell] ~ td {
+  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--separator);
+}
 [data-slot="table-body"] [data-slot="table-row"]:hover {
   background-color: var(--hover);
 }
@@ -2194,8 +2241,12 @@ select[data-segment-select]:focus-visible {
 [data-slot="item"] {
   border-radius: var(--radius-lg);
 }
+/* A page-level card (a download client, an unmatched folder): the
+   platter's radius and inset (style guide §8). */
 [data-slot="item"][data-variant="outline"] {
   border-color: transparent;
+  border-radius: var(--r-panel);
+  padding: var(--platter-pad);
   background: var(--platter);
   box-shadow: inset 0 0 0 var(--hairline) rgba(255, 255, 255, 0.07);
 }
@@ -2384,7 +2435,7 @@ select[data-segment-select]:focus-visible {
    "…" popover's rows. */
 [data-action-bar] {
   flex-wrap: nowrap;
-  gap: 0.625rem;
+  gap: 0.75rem;
 }
 /* The action row is the regular family (style guide §5.2): its capsule
    and circles take the tier's --ctl-h, their glyphs --ctl-icon. */
@@ -2707,9 +2758,19 @@ section[data-section] + section[data-section] {
 /* An episode row's trailing glyphs (monitor, the two searches): a touch
    row ends in its chevron alone; a pointer's row keeps the place and shows
    them on hover or focus, as Music's track rows do (round 8). */
+/* While selecting, a row's tap selects it: its chevron and hover glyphs
+   rest (UIKit hides the disclosure accessory in editing), their cells
+   keeping the row's trailing inset. */
+[data-selecting] :is([data-row-chevron], [data-hover-actions]) > * {
+  visibility: hidden;
+}
 @media not ((hover: hover) and (pointer: fine)) {
   [data-hover-actions] {
     display: none;
+  }
+  /* The chevron ends the row there: the platter's inset. */
+  [data-slot="table"] td[data-row-chevron] {
+    padding-inline-end: var(--card-spacing, var(--platter-pad));
   }
 }
 @media (hover: hover) and (pointer: fine) {
@@ -2732,8 +2793,8 @@ section[data-section] + section[data-section] {
 /* The small family's circles (style guide §5.2), each its own circle, the
    group's joined corners undone; the hit region extends them to the tier's
    minimum. */
-[data-slot="button-group"][data-row-actions] > :is([data-slot="button"], .group\/button),
-[data-slot="button-group"][data-row-actions] > :is([data-slot="button"], .group\/button):is(:first-child, :last-child):not(:only-child) {
+[data-slot="button-group"][data-row-actions] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-row-actions-more]),
+[data-slot="button-group"][data-row-actions] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-row-actions-more]):is(:first-child, :last-child):not(:only-child) {
   width: var(--ctl-h-sm);
   height: var(--ctl-h-sm);
   border-radius: 9999px;
@@ -2805,6 +2866,9 @@ section[data-section] + section[data-section] {
 [data-channels-scope]:not([data-selecting]) :is(th, td):has(> [data-channel-select], > [data-channel-select-all]) {
   display: none;
 }
+[data-channels-scope]:not([data-selecting]) :is(th, td):first-child:has(> [data-channel-select], > [data-channel-select-all]) + :is(th, td) {
+  padding-inline-start: var(--card-spacing, var(--platter-pad));
+}
 [data-channel-row] {
   position: relative;
   cursor: pointer;
@@ -2865,13 +2929,14 @@ section[data-section] + section[data-section] {
 }
 
 /* A page's trailing actions stand in the wide shell's top row, at the
-   sidebar's inset from the window's top-right corner. */
+   page margin (a browser viewport has no rounded corner to be concentric
+   with; the designer's spacing round, 2026-11-28). */
 @media (width >= 64rem) {
   [data-page-head-actions] {
     position: fixed;
     z-index: 32;
     top: var(--toolbar-top);
-    right: var(--toolbar-top);
+    right: var(--page-gutter);
   }
   /* They hold the corner: a child page's search circle, which stood there,
      steps aside (the sidebar's search is the wide shell's). */
@@ -2980,11 +3045,11 @@ html[data-selecting-rows] [data-toolbar-group] {
 [data-settings-list] [data-select-mark] {
   position: absolute;
   top: 50%;
-  left: 1rem;
+  left: var(--platter-pad);
   translate: 0 -50%;
 }
 [data-selecting] [data-settings-list] > [data-slot="card"] > [data-slot="card-header"] {
-  padding-left: calc(1rem + var(--select-box) + var(--row-gap));
+  padding-left: calc(var(--platter-pad) + var(--select-box) + var(--row-gap));
   background-image: none;
 }
 /* An import list's card: the mark stands where its switch was. */
@@ -3419,6 +3484,11 @@ html[data-filter-open] body::after {
 }
 /* While selecting, a Collections library's switch heads go with the
    switches. */
+/* A headed table's Select stands on its header's centre line; the header
+   row, not the header, keeps the gap to the platter. */
+[data-select-bar-headed] > [data-section-header] {
+  margin-bottom: 0;
+}
 [data-selecting] [data-collection-heads] {
   visibility: hidden;
 }
@@ -3646,7 +3716,7 @@ html[data-filter-open] body::after {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: var(--radius-lg);
+  border-radius: var(--r-panel);
   background: var(--platter);
   box-shadow: inset 0 0 0 var(--hairline) rgba(255, 255, 255, 0.07);
 }
@@ -3660,7 +3730,7 @@ html[data-filter-open] body::after {
 }
 [data-settings-list] > [data-slot="card"] + [data-slot="card"] {
   background-image: linear-gradient(var(--separator), var(--separator));
-  background-size: calc(100% - 1rem) var(--hairline);
+  background-size: calc(100% - var(--platter-pad)) var(--hairline);
   background-position: right top;
   background-repeat: no-repeat;
 }
@@ -3668,8 +3738,8 @@ html[data-filter-open] body::after {
   background-color: var(--hover);
 }
 [data-settings-list] > [data-slot="card"] > [data-slot="card-header"] {
-  padding: 0.75rem 2.5rem 0.75rem 1rem;
-  background: no-repeat right 1rem center / 1rem
+  padding: 0.75rem calc(var(--platter-pad) + 1.5rem) 0.75rem var(--platter-pad);
+  background: no-repeat right var(--platter-pad) center / 1rem
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ebebf5' stroke-opacity='0.36' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
 }
 [data-settings-list] [data-slot="card-title"] {
@@ -3725,6 +3795,14 @@ html[data-filter-open] body::after {
 [data-edit-scope]:not([data-editing]) [data-edit-only],
 [data-edit-scope][data-editing] :is([data-edit-hide], [data-hub-open]) {
   display: none;
+}
+/* With an edit-only column hidden, the cell beside it takes the
+   platter's inset (style guide §7.2). */
+[data-edit-scope]:not([data-editing]) :is(th, td)[data-edit-only]:first-child + :is(th, td) {
+  padding-inline-start: var(--card-spacing, var(--platter-pad));
+}
+[data-edit-scope]:not([data-editing]) :is(th, td):is(:has(+ [data-edit-only]:last-child), :has(+ [data-edit-hide] + [data-edit-only]:last-child)) {
+  padding-inline-end: var(--card-spacing, var(--platter-pad));
 }
 :is([data-edit-toggle], [data-select-toggle])[aria-pressed="true"] {
   font-weight: 600;
@@ -3970,7 +4048,7 @@ tr[data-dragging] {
   align-items: center;
   gap: 0.75rem;
   margin-bottom: 0.375rem;
-  padding-inline-end: 0.875rem;
+  padding-inline-end: var(--platter-pad);
   font-size: var(--fs-footnote);
   --tracking: var(--ls-footnote);
   color: var(--label-2);
@@ -4063,11 +4141,17 @@ tr[data-dragging] {
   position: relative;
   z-index: 1;
 }
+/* Leading media centres on a row of one or two lines (Settings, Music);
+   a taller row (a source's) keeps it on the title line (style guide §7.1). */
+:is([data-settings-group], [data-collection], [data-library-root]) [data-slot="item-media"] {
+  align-self: center;
+  translate: none;
+}
 [data-season-count][data-tone="missing"] {
   color: var(--label-1);
 }
 [data-group-header] {
-  margin: 0 1rem 0.375rem;
+  margin: 0 var(--platter-pad) var(--group-header-gap);
   font-size: var(--fs-footnote);
   --tracking: var(--ls-footnote);
   line-height: var(--lh-footnote);
@@ -4320,11 +4404,32 @@ html[data-library-details="shown"] [data-card-details] {
   margin-top: calc(-1 * (var(--topbar-h) + 0.5rem));
   margin-bottom: 0.25rem;
   justify-content: flex-end;
-  gap: 0.5rem;
+  gap: var(--toolbar-gap);
   pointer-events: none;
 }
 #library-page > [data-toolbar] > * {
   pointer-events: auto;
+}
+/* A joined group of bar buttons is a bar button's height at every width
+   (iOS 26: one glass height in a bar; it stood 52 beside 44 circles below
+   the wide shell): the group --ctl-h, its buttons 8 less. */
+:is([data-topbar], #library-page > [data-toolbar], [data-page-head-actions]) .glass-pill[data-slot="button-group"] {
+  height: var(--ctl-h);
+}
+:is([data-topbar], #library-page > [data-toolbar], [data-page-head-actions]) .glass-pill[data-slot="button-group"] :is([data-slot="button"], .group\/button) {
+  height: calc(var(--ctl-h) - 8px);
+  width: calc(var(--ctl-h) - 8px);
+}
+/* Below the wide shell the page's actions stand beside the large title:
+   centred on its line and no taller than it, so a page with actions puts
+   its title where a page without them does. */
+@media (width < 64rem) {
+  [data-page-header]:has(> [data-page-head-actions]) {
+    align-items: center;
+  }
+  [data-page-header] > [data-page-head-actions] {
+    margin-block: calc((var(--lh-large-title) - var(--ctl-h)) / 2);
+  }
 }
 /* The section strip (a phone's and a tablet's Channels · Guide · Sources,
    Movies · TV · …) spans the row, its segments sharing the width, as the
@@ -4344,7 +4449,7 @@ html[data-library-details="shown"] [data-card-details] {
 @media (width < 64rem) {
   #page-body:has([data-section-strip]) #library-page > [data-toolbar] {
     margin-top: calc(-1 * (var(--topbar-h) + 3rem + 0.5rem));
-    margin-bottom: 3.75rem;
+    margin-bottom: 3.5rem;
   }
 }
 /* Select becomes Done, prominent, while the page is selecting. */
@@ -4458,7 +4563,9 @@ html[data-library-details="shown"] [data-card-details] {
   }
   /* The row is the sidebar's grid (the user, 2026-11-28, after Apple Music
      on an iPad): its controls' tops on the sidebar panel's top edge, the
-     trailing group the sidebar's inset from the window's right, every
+     trailing group on the page margin (it stood at the sidebar's 8 from
+     the window's right until the designer's spacing round: a viewport has
+     no rounded corner, and the content below ends at the margin), every
      control the toolbar's one height -- the families inside it take
      --toolbar-ctl-h, so a component's own Size still picks the shape. */
   :root {
@@ -4471,11 +4578,11 @@ html[data-library-details="shown"] [data-card-details] {
     --ctl-icon-sm: var(--ctl-icon-lg);
     --ctl-fs: var(--fs-control);
   }
-  [data-topbar] {
-    padding-inline-end: var(--toolbar-top);
-  }
+  /* The row adds nothing to the page's height, so a library kind's large
+     title stands where every other destination's does. */
   #library-page > [data-toolbar] {
-    margin-inline-end: calc(var(--toolbar-top) - var(--page-gutter) - 3rem);
+    margin-inline-end: -3rem;
+    margin-bottom: 0.5rem;
   }
   :is([data-topbar], #library-page > [data-toolbar], [data-page-head-actions]) :is(.glass-pill, [data-neighbours], [data-slot="toggle"]) {
     height: var(--toolbar-ctl-h);
@@ -4520,8 +4627,8 @@ html[data-library-details="shown"] [data-card-details] {
     background: var(--vibrant-fill-2);
   }
   [data-sidebar-search] svg {
-    width: var(--ctl-icon-sm);
-    height: var(--ctl-icon-sm);
+    width: 1.125rem;
+    height: 1.125rem;
     stroke-width: var(--symbol-regular);
   }
   [data-sidebar-search] [data-slot="kbd"] {
@@ -4533,6 +4640,15 @@ html[data-library-details="shown"] [data-card-details] {
     opacity: 0;
     translate: -0.5rem 0;
   }
+}
+
+/* The sidebar's rows sit 10 inside its panel, so their radius (10) is the
+   panel's (20) less the inset (style guide §8); the Search row on the
+   same inset, its glyph the rows' 18. */
+[data-slot="sidebar-group"],
+[data-slot="sidebar-header"],
+[data-slot="sidebar-footer"] {
+  padding-inline: 0.625rem;
 }
 
 /* --- Touch ----------------------------------------------------------------- */

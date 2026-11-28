@@ -288,11 +288,11 @@ templ seasonHead(d Detail, season SeasonRow) {
 		<img data-backdrop src={ templ.URL(d.Backdrop) } alt="" loading="lazy" class="page-backdrop"/>
 		<div class="page-backdrop-shade" aria-hidden="true"></div>
 	}
-	<header data-season-head class="mb-6 flex items-end gap-5 pt-2">
+	<header data-season-head class="mb-6 flex items-end gap-(--head-gap) pt-2">
 		<div class="w-28 shrink-0 overflow-hidden rounded-md shadow-[var(--shadow-1)] @2xl/page:w-36">
 			@poster(d.Item.Poster, d.Item.Title, d.Item.ArtKey)
 		</div>
-		<div class="min-w-0 pb-1">
+		<div class="min-w-0">
 			<a href={ templ.URL(libraryDetailPath(d.Item)) } class="text-title-3 font-semibold text-tint hover:opacity-80">{ d.Item.Title }</a>
 			<h1>{ season.Label() }</h1>
 			<p class="text-subheadline text-label-2">
@@ -301,7 +301,7 @@ templ seasonHead(d Detail, season SeasonRow) {
 					{ " · " + formatBytes(season.SizeBytes) }
 				}
 			</p>
-			<div data-season-actions data-season={ fmt.Sprint(season.Number) } data-monitored={ fmt.Sprintf("%t", season.Monitored) } data-episodes={ fmt.Sprint(season.Episodes) } data-files={ fmt.Sprint(season.Files) } class="mt-3 flex items-center gap-2">
+			<div data-season-actions data-season={ fmt.Sprint(season.Number) } data-monitored={ fmt.Sprintf("%t", season.Monitored) } data-episodes={ fmt.Sprint(season.Episodes) } data-files={ fmt.Sprint(season.Files) } class="mt-3 flex items-center gap-3">
 				// A page header's circles are the regular family (round 8).
 				@seasonSearchButtons(season, button.SizeIcon)
 				if season.Search.Label != "" {
@@ -357,7 +357,7 @@ templ episodeTable(episodes []EpisodeRow) {
 		@table.Header(table.HeaderProps{Class: "sr-only"}) {
 			@table.Row() {
 				@selectHead("Select every episode of this season")
-				@table.Head(table.HeadProps{Class: "w-px" + colNum}) {
+				@table.Head(table.HeadProps{Class: "w-px " + colNum}) {
 					# 
 				}
 				@table.Head() {
@@ -400,7 +400,7 @@ templ EpisodeRowView(ep EpisodeRow) {
 		}),
 	}) {
 		@selectCell("Select episode " + fmt.Sprint(ep.Number))
-		@table.Cell(table.CellProps{Class: "w-px pr-0 align-top text-label-2 tabular-nums" + colNum}) {
+		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-num-cell": true}}) {
 			{ fmt.Sprint(ep.Number) }
 		}
 		@table.Cell(table.CellProps{Class: "min-w-0 whitespace-normal"}) {

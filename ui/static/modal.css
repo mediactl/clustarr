@@ -108,6 +108,9 @@ body:has([data-slot="dialog-content"][data-open]) [data-slot="alert-dialog-overl
 [data-settings-form] [data-switch-row] [data-slot="switch"] { flex: none; }
 /* Cancel is the bar's plain tint text. */
 [data-sheet-bar] > :first-child { background: transparent; box-shadow: none; color: var(--tint); font-weight: 400; }
+/* Cancel takes Save's capsule box, so the bar's two ends mirror (the
+   designer's spacing round). */
+[data-sheet-bar] > :first-child:is([data-slot="button"], .group\/button) { height: var(--ctl-h); padding-inline: var(--ctl-px-sm); }
 [data-sheet-bar] > :first-child:hover { background: transparent; opacity: 0.8; }
 /* The sheet's sections (2026-11-28, the designer's round 3): a section's
    header stands outside its platter, in the group-header style; the fields
@@ -120,6 +123,22 @@ body:has([data-slot="dialog-content"][data-open]) [data-slot="alert-dialog-overl
 }
 [data-settings-form] > [data-slot="card"] [data-slot="card-title"] :is([data-slot="button"], .group\/button) {
   font-size: inherit; line-height: inherit; --tracking: var(--ls-footnote); font-weight: inherit; color: inherit; height: auto;
+  padding: 0; width: 100%; justify-content: space-between;
+}
+/* A disclosure section's header reads as a group header (the designer's
+   spacing round): its row-height hit region overhangs the line instead of
+   spacing it, the header sits --group-header-gap over its platter, the
+   chevron ends at the fields' inset, and the sections stand --group-gap
+   apart. */
+[data-settings-form] { row-gap: var(--group-gap); }
+[data-settings-form] > [data-slot="card"] [data-slot="collapsible"] { gap: var(--group-header-gap); }
+[data-settings-form] > [data-slot="card"] [data-slot="card-title"] [data-disclosure-row] {
+  margin-block: calc((var(--lh-footnote) - var(--row-min)) / 2);
+}
+[data-settings-form] > [data-slot="card"] [data-slot="card-action"] { display: flex; }
+[data-settings-form] > [data-slot="card"] [data-slot="card-header"]:not(:has([data-slot="card-description"])) { row-gap: 0; }
+[data-settings-form] > [data-slot="card"] [data-slot="card-action"] :is([data-slot="button"], .group\/button) {
+  width: auto; height: var(--lh-footnote); padding: 0;
 }
 [data-settings-form] > [data-slot="card"] [data-slot="card-description"] {
   font-size: var(--fs-footnote); line-height: var(--lh-footnote); --tracking: var(--ls-footnote);

@@ -106,10 +106,10 @@ templ albumHero(v AlbumView) {
 			<div hidden hx-ext="sse" sse-connect={ albumArtStreamURL(v) } hx-trigger="sse:art"></div>
 		}
 		<div class="@container/hero">
-			<div class="relative flex flex-col gap-6 p-4 @2xl/hero:flex-row @2xl/hero:gap-10 @2xl/hero:p-8">
+			<div class="relative flex flex-col gap-6 px-(--page-gutter) pt-2 pb-4 @2xl/hero:flex-row @2xl/hero:gap-(--head-gap) @2xl/hero:pb-8">
 				if v.Cover != "" {
 					<div class="w-40 shrink-0 @2xl/hero:w-56">
-						@aspectratio.AspectRatio(aspectratio.Props{Ratio: "1/1", Class: "overflow-hidden rounded-xl bg-muted shadow-2xl shadow-black/60 ring-1 ring-white/10"}) {
+						@aspectratio.AspectRatio(aspectratio.Props{Ratio: "1/1", Class: "overflow-hidden rounded-lg bg-muted shadow-2xl shadow-black/60 ring-1 ring-white/10"}) {
 							<img data-cover src={ templ.URL(v.Cover) } data-art={ v.CoverKey } alt={ a.DisplayTitle() } loading="lazy" class="size-full object-cover"/>
 						}
 					</div>
@@ -366,7 +366,7 @@ templ trackRowView(t TrackRow, discs bool) {
 		"data-track-status": trackState(t),
 		"title":             trackTitle(t),
 	}}) {
-		@table.Cell(table.CellProps{Class: "w-10 pr-0 text-right tabular-nums text-label-2"}) {
+		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-num-cell": true}}) {
 			{ t.Position(discs) }
 		}
 		@table.Cell(table.CellProps{Class: "whitespace-normal"}) {

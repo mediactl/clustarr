@@ -120,7 +120,7 @@ func Unmatched(p paging.Page, entries []projection.UnmatchedEntry) templ.Compone
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<header data-page-header class=\"mb-5\"><h1>Unmatched</h1><p data-page-subtitle class=\"text-subheadline text-label-2\">Files the scanner could not attribute</p></header><div id=\"unmatched-rows\" hx-ext=\"sse, morph\" sse-connect=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<header data-page-header class=\"mb-(--lead-gap)\"><h1>Unmatched</h1><p data-page-subtitle class=\"text-subheadline text-label-2\">Files the scanner could not attribute</p></header><div id=\"unmatched-rows\" hx-ext=\"sse, morph\" sse-connect=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
