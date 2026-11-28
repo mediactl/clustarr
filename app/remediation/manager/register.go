@@ -67,6 +67,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/probestore"
 	"github.com/mediactl/clustarr/pkg/records"
@@ -80,6 +81,10 @@ type Options struct {
 	// know (the store's writer through StoreProgress): each pass's due
 	// time, the keys owed, the cursors. Nil records nothing.
 	Progress remediation.ProgressWriter
+	// ObserveLists, when set, is handed the loop's observer of the library
+	// informers' lists (library.Store.ObserveLists): a kind's cursor is
+	// held while a list of it is delivered. Nil leaves the store unobserved.
+	ObserveLists func(library.ListObserver)
 	// Triggers, when set, is told the loop's registered trigger names once
 	// its sources are set up (remediation.Reconciler.TriggerNames): the
 	// guard test's seam.
@@ -241,6 +246,9 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		SpecWriter: specWriter,
 	}
 	r.Progress = o.Progress
+	if o.ObserveLists != nil {
+		o.ObserveLists(r.ListObserver())
+	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		return err
 	}
