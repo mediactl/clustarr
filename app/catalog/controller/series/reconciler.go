@@ -387,13 +387,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, s *catalogv1alpha1.Ser
 	// either moment.
 	refreshIn := metadata.RefreshRetry
 	if !stale {
-		state := seriesRefreshState(s, now)
-		refreshed := s.Status.Metadata.RefreshedAt.Time
-		ttl := metadata.RefreshTTL(commonv1.MediaKindSeries, state, refreshed)
-		stale = now.Sub(refreshed) >= ttl
-		if !stale {
-			refreshIn = metadata.RefreshWake(ttl, refreshed, now, string(s.UID))
-		}
+		stale, refreshIn = documentDue(s, now)
 	}
 	metaReady := !stale
 	// A recent document the gateway wrote before it learned a field is
@@ -1054,6 +1048,19 @@ func (r *Reconciler) ensureEpisode(ctx context.Context, s *catalogv1alpha1.Serie
 // the "how long ago did it end" signal: SeriesMetadata carries no
 // last-aired/ended-at field, and PreviousAiring's own doc comment ("when the
 // most recent episode aired") is exactly what "recently ended" needs.
+// documentDue reports whether s's metadata document, which it has, is due
+// a refresh at now, and how long until this pass is owed again for the
+// document's sake (movie's documentDue): due at the moment its wake lands,
+// not at the bare ttl.
+func documentDue(s *catalogv1alpha1.Series, now time.Time) (due bool, in time.Duration) {
+	refreshed := s.Status.Metadata.RefreshedAt.Time
+	ttl := metadata.RefreshTTL(commonv1.MediaKindSeries, seriesRefreshState(s, now), refreshed)
+	if metadata.RefreshDue(ttl, refreshed, now, string(s.UID)) {
+		return true, metadata.RefreshRetry
+	}
+	return false, metadata.RefreshWake(ttl, refreshed, now, string(s.UID))
+}
+
 func seriesRefreshState(s *catalogv1alpha1.Series, now time.Time) string {
 	switch s.Status.Metadata.Status {
 	case catalogv1alpha1.SeriesRunStatusEnded:

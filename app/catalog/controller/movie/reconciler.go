@@ -372,13 +372,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, m *catalogv1alpha1.Mov
 	// them only at a manager start.
 	refreshIn := metadata.RefreshRetry
 	if !stale {
-		state := movieRefreshState(m.Status.Metadata, now)
-		refreshed := m.Status.Metadata.RefreshedAt.Time
-		ttl := metadata.RefreshTTL(commonv1.MediaKindMovie, state, refreshed)
-		stale = now.Sub(refreshed) >= ttl
-		if !stale {
-			refreshIn = metadata.RefreshWake(ttl, refreshed, now, string(m.UID))
-		}
+		stale, refreshIn = documentDue(m, now)
 	}
 	metaReady := !stale
 	// A recent document the gateway wrote before it learned a field is
@@ -825,6 +819,21 @@ func classificationAC(c *catalogv1alpha1.MovieClassification) *catalogac.MovieCl
 // Movie's own cached metadata, per pkg/metadata/refresh.go's bucket names
 // (not docs/research/quality.md's unrelated 90-day Sonarr "Recent"
 // episode-monitor window).
+// documentDue reports whether m's metadata document, which it has, is due
+// a refresh at now, and how long until this pass is owed again for the
+// document's sake: until it comes due, or, once it has, until a second ask
+// is no longer a duplicate. It is due at the moment its wake lands
+// (metadata.RefreshDue), not at the bare ttl: a pass inside the spread
+// reads the document as the pass before it did.
+func documentDue(m *catalogv1alpha1.Movie, now time.Time) (due bool, in time.Duration) {
+	refreshed := m.Status.Metadata.RefreshedAt.Time
+	ttl := metadata.RefreshTTL(commonv1.MediaKindMovie, movieRefreshState(m.Status.Metadata, now), refreshed)
+	if metadata.RefreshDue(ttl, refreshed, now, string(m.UID)) {
+		return true, metadata.RefreshRetry
+	}
+	return false, metadata.RefreshWake(ttl, refreshed, now, string(m.UID))
+}
+
 func movieRefreshState(meta *catalogv1alpha1.MovieMetadata, now time.Time) string {
 	switch meta.Status {
 	case catalogv1alpha1.MovieReleaseStatusTBA, catalogv1alpha1.MovieReleaseStatusAnnounced:
