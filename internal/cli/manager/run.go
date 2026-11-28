@@ -146,6 +146,14 @@ func Run(ctx context.Context, o Options) error {
 	if err := mgr.Add(k8s.LeaderOnly(collector.Run)); err != nil {
 		return fmt.Errorf("manager: add the library's collector: %w", err)
 	}
+	// What the catalog manager's status applies left on each item, kept in
+	// the store: a start sends no item's unchanged declaration to learn it
+	// is unchanged (ADR-0025, part 5).
+	applied, err := newApplied(mgr, store, cfg)
+	if err != nil {
+		return err
+	}
+	o.applies = applied
 
 	// 5. The bus.
 	bus, nc, err := busconn.Connect(o.NATSURL, "manager", busconn.WithHooks(obs.BusHooks()),
@@ -455,6 +463,8 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				SubtitleProfileWake: wake.Signal,
 				DownloadClientWake:  clientWake.Signal,
 				Ledger:              ledger,
+				Applies:             o.applies,
+				Triggers:            o.triggers,
 				// A standalone graft Job runs on the cpu pool's pod template
 				// (loop spec §4.12): the transcode manager's own.
 				GraftPool: transcodemanager.PoolConfig(transcodeOptions(o, ledger)),

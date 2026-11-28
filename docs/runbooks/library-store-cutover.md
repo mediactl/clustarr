@@ -146,3 +146,7 @@ settling under b12001fe.
 for byte) and `chart_version = "0.6.18"` are uncommitted in its working tree, and
 `~/src/tfc/cluster` holds the same two, uncommitted too (cluster-bootstrap-31, 12:05Z). `hack/librarycopy` and `Store.CopyIn` go once no install is
 left to cut over. No backup is configured for `clustarr-postgres`, which now holds the library.
+
+**After any restore** of `clustarr-postgres` or of the cluster's etcd, run `TRUNCATE library.applied` before
+the manager starts (`docs/claude/gotchas.md`, "The item path's apply memory"): it remembers each item's
+last apply by version, and a restored object can sit at a remembered version with other content.

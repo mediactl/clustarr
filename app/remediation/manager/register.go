@@ -34,6 +34,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	catalogartwork "github.com/mediactl/clustarr/app/catalog/artwork"
 	"github.com/mediactl/clustarr/app/catalog/backlog"
+	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
 	"github.com/mediactl/clustarr/app/catalog/controller/mediafile"
 	"github.com/mediactl/clustarr/app/catalog/history"
 	"github.com/mediactl/clustarr/app/catalog/history/replay"
@@ -75,6 +76,14 @@ import (
 // Options is what the loop's registration takes.
 type Options struct {
 	k8s.Options
+	// Triggers, when set, is told the loop's registered trigger names once
+	// its sources are set up (remediation.Reconciler.TriggerNames): the
+	// guard test's seam.
+	Triggers func([]string)
+	// Applies remembers what the catalog apply last left on each item
+	// (itemstatus.Apply sends none that would change nothing); nil is a
+	// memory that lives as long as the process.
+	Applies             itempass.Applies
 	DataDir             string
 	Concurrency         int // --remediation-concurrency
 	BulkWritesPerSecond int // --remediation-bulk-writes-per-second
@@ -197,6 +206,13 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	if o.Clock != nil {
 		r.Clock = o.Clock
 	}
+	// The memory of what the catalog apply last left on each item: the
+	// manager's, kept in the library store (ADR-0025, part 5), else one that
+	// lives as long as this process.
+	var applies itempass.Applies = remediation.NewApplyMemo()
+	if o.Applies != nil {
+		applies = o.Applies
+	}
 	// mgr.GetEventRecorder returns controller-runtime's recorder.EventRecorder,
 	// which embeds the events.k8s.io EventRecorder the item reconcilers hold.
 	recorder := func(name string) k8sevents.EventRecorder { return mgr.GetEventRecorder(name) }
@@ -212,12 +228,18 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Client:       mgr.GetClient(),
 		Recorder:     recorder,
 		// An item apply that would change nothing is not sent.
-		Applies: remediation.NewApplyMemo(),
+		Applies: applies,
 		// The import materialisation's MediaFile spec writer (A3.8): the
 		// manager-only specwrite, under import-worker.
 		SpecWriter: specWriter,
 	}
-	return r.SetupWithManager(mgr)
+	if err := r.SetupWithManager(mgr); err != nil {
+		return err
+	}
+	if o.Triggers != nil {
+		o.Triggers(r.TriggerNames())
+	}
+	return nil
 }
 
 // specWriter applies a placed file's MediaFile spec through

@@ -181,6 +181,22 @@ CREATE TABLE IF NOT EXISTS library.head (
 	floor bigint NOT NULL DEFAULT 0
 );
 
+-- The manager's memory of its own status applies (ADR-0025, part 5): for
+-- an object and a field manager, the digest of the declaration last applied
+-- and the version that apply left, so a manager that starts does not send
+-- every item's unchanged declaration to learn that. The row uid '' holds,
+-- as its version, the schemas the memory was made under. It is the
+-- manager's alone: no other role is granted it, and it is no part of what
+-- another reader of the library may rely on. Truncate it after a restore
+-- of this database or of the apiserver's.
+CREATE TABLE IF NOT EXISTS library.applied (
+	uid     text  NOT NULL,
+	manager text  NOT NULL,
+	version text  NOT NULL,
+	digest  bytea NOT NULL,
+	PRIMARY KEY (uid, manager)
+);
+
 -- The change feed: one entry per write. body is the object as it was, kept
 -- for a delete only (the row is gone).
 CREATE TABLE IF NOT EXISTS library.change (

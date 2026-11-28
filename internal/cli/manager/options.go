@@ -36,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
 	"github.com/mediactl/clustarr/app/grab/controller/downloadclient"
 	livetvmanager "github.com/mediactl/clustarr/app/livetv/manager"
 	"github.com/mediactl/clustarr/app/remediation"
@@ -160,6 +161,14 @@ type Options struct {
 	// twice (controller names are process-global).
 	RESTConfig         *rest.Config
 	SkipNameValidation bool
+
+	// applies is the item path's memory of its catalog applies, which Run
+	// builds on the library store; nil (a test's register) is a memory that
+	// lives as long as the process.
+	applies itempass.Applies
+	// triggers, when set, is told the remediation loop's registered trigger
+	// names (a test's).
+	triggers func([]string)
 }
 
 // DefaultOptions is what an unflagged `manager` runs with.
