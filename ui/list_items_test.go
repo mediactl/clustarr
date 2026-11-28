@@ -84,7 +84,7 @@ func TestDownloadRowsAreItems(t *testing.T) {
 	require.Contains(t, body, `data-slot="progress-label"`, "the dashboard's bar: its label and its value over it")
 	require.Contains(t, body, `data-slot="progress-value"`)
 	requireTag(t, body, `data-client="qbittorrent"`, `data-slot="item"`, `data-protocol="torrent"`)
-	require.Regexp(t, `data-slot="badge"[^>]*>enabled<`, body, "the client's enabled state is a badge")
+	require.NotContains(t, body, `data-client-off`, "an enabled client says nothing of it (round 5: exceptions only)")
 }
 
 func TestUnmatchedRowsAreItems(t *testing.T) {

@@ -397,5 +397,7 @@ func (s *Server) handleCollectionDelete(w http.ResponseWriter, r *http.Request) 
 	if err == nil {
 		w.Header().Set("HX-Trigger", "collections-changed")
 	}
-	s.finishActionWith(w, r, err, "Collection deleted")
+	// From the editor (return set) the page goes back to the list; from a
+	// row's menu the list redraws itself (collections-changed).
+	s.finish(w, r, err, "Collection deleted", r.FormValue("return") != "")
 }

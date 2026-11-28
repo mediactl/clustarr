@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/text/language"
+	"golang.org/x/text/language/display"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -130,33 +132,63 @@ func buildSubtitles(files []*catalogv1.MediaFile) SubtitleSummary {
 	}
 }
 
-// subtitleDetail is a subtitles block's line: the languages missing, else
-// the ones present with their providers.
+// subtitleDetail is a subtitles block's line in words (2026-11-28, the
+// designer's round 5): each language missing and why ("English · pending",
+// "French · not yet available"), else the ones present with their
+// providers ("English from opensubtitles"). The profile's name is left out:
+// it is the language again more often than not.
 func subtitleDetail(st *catalogv1.SubtitlesStatus) string {
 	var missing, present []string
 	for _, it := range st.Items {
+		lang := subtitleLanguage(it.LangKey)
 		switch it.State {
 		case catalogv1.SubtitleStateDownloaded, catalogv1.SubtitleStateUpgradable:
-			p := it.LangKey
 			if it.Provider != "" {
-				p += " (" + it.Provider + ")"
+				lang += " from " + it.Provider
 			}
-			present = append(present, p)
+			present = append(present, lang)
 		default:
-			missing = append(missing, it.LangKey+" "+string(it.State))
+			missing = append(missing, lang+" · "+subtitleStateWords(it.State))
 		}
 	}
-	parts := make([]string, 0, 3)
-	if st.Profile != "" {
-		parts = append(parts, st.Profile)
-	}
 	if len(missing) > 0 {
-		parts = append(parts, "missing "+strings.Join(missing, ", "))
+		return strings.Join(missing, ", ")
 	}
-	if len(present) > 0 {
-		parts = append(parts, strings.Join(present, ", "))
+	return strings.Join(present, ", ")
+}
+
+// subtitleLanguage is a subtitle LangKey ("en", "pt-BR:hi", "ja:forced")
+// as its language's English name, forced and HI said after it.
+func subtitleLanguage(key string) string {
+	code, mark, _ := strings.Cut(key, ":")
+	name := code
+	if tag, err := language.Parse(code); err == nil {
+		if n := display.English.Languages().Name(tag); n != "" {
+			name = n
+		}
 	}
-	return strings.Join(parts, " · ")
+	switch mark {
+	case "forced":
+		name += " (forced)"
+	case "hi":
+		name += " (SDH)"
+	}
+	return name
+}
+
+// subtitleStateWords is why a language is missing, in words.
+func subtitleStateWords(s catalogv1.SubtitleState) string {
+	switch s {
+	case catalogv1.SubtitleStateUnavailable:
+		return "not yet available"
+	case catalogv1.SubtitleStateFailed:
+		return "failed"
+	case catalogv1.SubtitleStateSearching:
+		return "searching"
+	case catalogv1.SubtitleStatePending, "":
+		return "pending"
+	}
+	return strings.ToLower(string(s))
 }
 
 // buildMarkers sorts every probed movie or episode file into its markers

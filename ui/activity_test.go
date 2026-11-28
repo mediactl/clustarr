@@ -157,7 +157,7 @@ func TestActivityRowsAreOneRowWithAnInfoPopover(t *testing.T) {
 	require.Contains(t, tagWith(t, body, `data-file="a"`), "grid-cols-subgrid", "a row takes its list's columns")
 	requireTag(t, row, `data-row-info`, `data-slot="popover-trigger"`, `aria-label="Details"`, `data-templ-controls="info-file-a"`)
 	requireTag(t, row, `id="info-file-a"`, `data-slot="popover-content"`)
-	require.Regexp(t, `data-slot="badge"[^>]*bg-sky-500/20[^>]*>Searching<`, row, "the state badge is toned")
+	require.NotRegexp(t, `data-slot="badge"[^>]*>Searching<`, row, "a list filtered to a state does not repeat it on each row (round 5)")
 	require.NotContains(t, row, `data-row-actions`, "a file row has no actions")
 
 	// The poll waits while a row's menu or popover is open, and a redraw
