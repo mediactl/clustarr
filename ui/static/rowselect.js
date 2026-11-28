@@ -169,4 +169,20 @@
   document.addEventListener("htmx:afterSettle", resync);
   document.addEventListener("htmx:oobAfterSwap", resync);
   document.addEventListener("rows-bulk-done", clear);
+
+  // Select mode: a list's Select shows its rows' marks and reads Done;
+  // Done hides them and clears what they selected.
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest && e.target.closest("[data-select-toggle]");
+    if (!t) return;
+    var scope = t.closest("[data-select-scope]");
+    if (!scope) return;
+    var on = !scope.hasAttribute("data-selecting");
+    scope.toggleAttribute("data-selecting", on);
+    t.setAttribute("aria-pressed", on ? "true" : "false");
+    var sw = t.querySelector("[data-select-word]"), dw = t.querySelector("[data-done-word]");
+    if (sw) sw.hidden = on;
+    if (dw) dw.hidden = !on;
+    if (!on) clear();
+  });
 })();

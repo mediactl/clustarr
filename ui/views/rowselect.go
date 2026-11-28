@@ -50,7 +50,7 @@ type SelectionBar struct {
 
 // selectionBarClass is the bar's look, the library's bulk bar's too: the
 // page bar's glass, its rim gold (primitives.css), across the content.
-const selectionBarClass = "glass-bar absolute inset-x-0 top-0 flex h-14 items-center gap-2 px-4"
+const selectionBarClass = "glass-bar flex h-[3.25rem] w-full items-center gap-2 pr-2 pl-5"
 
 func verbClass(v SelectionVerb) string {
 	if v.Destructive {

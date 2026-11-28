@@ -100,7 +100,7 @@ func dataTable(attrs templ.Attributes) templ.Component {
 			}
 			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, ">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "><div data-select-bar class=\"flex justify-end px-(--card-spacing,1rem) pt-2\"><button type=\"button\" data-select-toggle aria-pressed=\"false\" class=\"h-7 rounded-full px-2 text-subheadline font-medium text-tint hover:opacity-80\"><span data-select-word>Select</span> <span data-done-word hidden>Done</span></button></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
