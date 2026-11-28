@@ -2130,7 +2130,6 @@ section[data-section] + section[data-section] {
   text-align: center;
   color: var(--label-2);
 }
-}
 /* A wrapped line never starts with "·": every part leads with its dot,
    the line is pulled back by one dot's width and clipped there. */
 [data-hero-meta] {
