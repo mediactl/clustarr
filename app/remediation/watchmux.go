@@ -80,6 +80,24 @@ var libraryKinds = map[string]bool{
 // LibraryKinds is the kinds the loop treats as rows, sorted.
 func LibraryKinds() []string { return slices.Sorted(maps.Keys(libraryKinds)) }
 
+// refsCap is the most keys an object's refs name. An event that woke more
+// (a profile's edit reaching every file) is recorded as the one key
+// fanOutRef: at a replay of the object, its kind's sources are run on it,
+// or on a stub of it when it is gone, in place of a list of the library.
+const refsCap = 256
+
+// fanOutRef is the kind of the key that stands in a stored refs for "more
+// than refsCap keys".
+const fanOutRef KeyKind = "fan-out"
+
+// cappedRefs is keys as an object's refs are stored.
+func cappedRefs(keys []Key) []Key {
+	if len(keys) > refsCap {
+		return []Key{{Kind: fanOutRef}}
+	}
+	return keys
+}
+
 // kindSourcePrefix begins the name of a library kind's ordered source.
 const kindSourcePrefix = "kind/"
 
@@ -165,15 +183,20 @@ func (m *watchMux) dealt(o client.Object, initial, deleted bool, seq int64, name
 		switch {
 		case deleted:
 			progress.Forget(m.kind, o.GetNamespace(), o.GetName())
-		case m.row && !initial && len(named) > 0:
+		case initial:
+		default:
 			// Only an event that woke something names its keys, and never
 			// the initial list: an event a predicate filtered must not erase
 			// what the object's events wake, and a stale key costs a wake
-			// at a replay where a missing one loses it.
-			progress.Named(m.kind, o.GetNamespace(), o.GetName(), named)
-		case m.row:
-		case !initial:
-			progress.Handled(m.kind, o.GetNamespace(), o.GetName(), o.GetResourceVersion())
+			// at a replay where a missing one loses it. A resource's are
+			// what a start has of one deleted while no manager ran.
+			if len(named) > 0 {
+				progress.Named(m.kind, o.GetNamespace(), o.GetName(), cappedRefs(named))
+			}
+			if !m.row {
+				progress.Handled(m.kind, o.GetNamespace(), o.GetName(), o.GetResourceVersion())
+				m.w.handledLive(m.kind, o.GetNamespace(), o.GetName())
+			}
 		}
 	}
 	if !m.row {

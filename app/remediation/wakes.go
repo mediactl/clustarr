@@ -113,6 +113,16 @@ type wakeTable struct {
 	// start that falls back to one, when the reckoning failed or came too
 	// late.
 	passesAll bool
+	// resources is the custom resources the start's reckoning found in the
+	// cache, with the versions it found them at: what a settled start that
+	// passed every key writes down as handled (resources.go). live is
+	// those a watch event has been dealt with for since, whose handled
+	// version is that event's. Both are nil outside a start.
+	resources []resourceAt
+	live      map[resourceName]struct{}
+	// gone is the objects the reckoning found recorded and no longer
+	// there, forgotten once the start has settled.
+	gone []resourceName
 	// listsObserved is whether the library store tells the loop of its
 	// lists (Reconciler.ListObserver was asked for).
 	listsObserved bool
@@ -213,6 +223,7 @@ func (w *wakeTable) settle() {
 		}
 		if quiet += w.settlePoll; quiet >= w.settleQuiet {
 			w.settledFloors()
+			w.settledResources()
 			w.closeShadow()
 			at := time.Now().Add(-quiet)
 			metrics.RemediationStartSettledSeconds.WithLabelValues().Set(at.Sub(started).Seconds())

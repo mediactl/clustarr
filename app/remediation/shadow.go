@@ -63,6 +63,11 @@ type StartReader interface {
 	Head(ctx context.Context, kind string) (int64, error)
 	// Refs is the keys an object's events last woke.
 	Refs(ctx context.Context, kind, namespace, name string) ([]Key, error)
+	// Handled is, for each custom resource of kind the store has one for,
+	// the resourceVersion whose event's wakes are durable; Passed the
+	// resources of kind a pass was ever recorded for.
+	Handled(ctx context.Context, kind string) (map[types.NamespacedName]string, error)
+	Passed(ctx context.Context, kind string) (map[types.NamespacedName]struct{}, error)
 	// Known reports whether a pass of k has ever been recorded; Unknown
 	// counts a library kind's rows that no pass was ever recorded for.
 	Known(ctx context.Context, k Key) (bool, error)
@@ -95,9 +100,13 @@ type shadowStart struct {
 	armed, closed bool
 	// wake is the keys the reckoning named, each with whether its first
 	// pass has been seen: a named key stays named for the whole start.
-	wake     map[Key]bool
-	due      map[Key]struct{}
-	missed   map[string]int // kind/planner
+	wake   map[Key]bool
+	due    map[Key]struct{}
+	missed map[string]int // kind/planner
+	// wide names the resources whose replay reached more keys than refs
+	// hold: a start with any is the library's, and is counted out of the
+	// starts that show the cursors miss nothing.
+	wide     []string
 	logged   int
 	deadline time.Time
 }
@@ -230,7 +239,7 @@ func (r *Reconciler) DryRun(ctx context.Context, o client.Object) ([]Key, bool) 
 // at the row's version so that no floor passes them before they are
 // passed. It sets each kind's cursor to what the store holds. get reads an
 // object of a watched kind from the cache.
-func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error)) error {
+func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error), list func(ctx context.Context, m *watchMux) ([]client.Object, error)) error {
 	sh := w.shadow
 	r := sh.reader
 	cursors, err := r.Cursors(ctx)
@@ -263,12 +272,18 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 		holds    []hold
 		replayed []uint8
 		unknown  int
+		gone     []resourceName
 	)
 	for _, t := range ws.order {
 		m := ws.by[t]
 		if !m.row {
 			continue
 		}
+		n, err := r.Unknown(ctx, m.kind)
+		if err != nil {
+			return err
+		}
+		unknown += n
 		c, ok := cursors[kindSource(m.kind)]
 		if !ok {
 			armed = false // never recorded: its first floor is written when this start settles
@@ -322,16 +337,12 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 			}
 		}
 		replayed = append(replayed, m.src)
-		n, err := r.Unknown(ctx, m.kind)
+		rowsGone, err := r.RowsGone(ctx, m.kind)
 		if err != nil {
 			return err
 		}
-		unknown += n
-		gone, err := r.RowsGone(ctx, m.kind)
-		if err != nil {
-			return err
-		}
-		for _, nn := range gone {
+		for _, nn := range rowsGone {
+			gone = append(gone, resourceName{m.kind, nn.Namespace, nn.Name})
 			wake[Key{Kind: KeyKind(m.kind), Namespace: nn.Namespace, Name: nn.Name}] = false
 			refs, err := r.Refs(ctx, m.kind, nn.Namespace, nn.Name)
 			if err != nil {
@@ -341,6 +352,26 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 				wake[k] = false
 			}
 		}
+	}
+	// The custom resources (resources.go). A watch event dealt with from
+	// here on is the later word on its object than what is found now.
+	var res reckonedResources
+	if list != nil {
+		_, compare := cursors[resourcesSource]
+		w.mu.Lock()
+		w.live = map[resourceName]struct{}{}
+		w.mu.Unlock()
+		if res, err = w.reckonResources(ctx, ws, compare, list, wake); err != nil {
+			return err
+		}
+		armed = armed && compare
+		unknown += res.unknown
+		w.mu.Lock()
+		w.resources, w.gone = res.found, append(gone, res.gone...)
+		if w.resources == nil {
+			w.resources = []resourceAt{} // found, and none: the cursor is still written
+		}
+		w.mu.Unlock()
 	}
 	// The holds, and the kinds' cursors opened over them, in one step with
 	// the check that no pass has begun: a pass that stopped waiting
@@ -370,13 +401,15 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	for _, t := range told {
 		progress.Floor(t.name, t.created, t.floor)
 	}
-	sh.armed, sh.wake, sh.due = armed, wake, dueSet
+	sh.armed, sh.wake, sh.due, sh.wide = armed, wake, dueSet, res.wide
 	sh.mu.Unlock()
+	metrics.StartShadowKeys.WithLabelValues("fanout").Set(float64(len(res.wide)))
 	metrics.StartShadowKeys.WithLabelValues("unknown").Set(float64(unknown))
 	metrics.StartShadowKeys.WithLabelValues("wake").Set(float64(len(wake)))
 	metrics.StartShadowKeys.WithLabelValues("owed").Set(float64(len(owed)))
 	metrics.StartShadowKeys.WithLabelValues("due").Set(float64(len(dueSet)))
-	logging.FromContext(ctx).Info("remediation: the start's reckoning", "armed", armed, "wake", len(wake), "owed", len(owed), "due", len(dueSet), "unknown", unknown)
+	logging.FromContext(ctx).Info("remediation: the start's reckoning", "armed", armed, "wake", len(wake), "owed", len(owed), "due", len(dueSet), "unknown", unknown,
+		"resourcesChanged", res.changed, "resourcesDeleted", res.deleted, "fanOuts", strings.Join(res.wide, " "))
 	return nil
 }
 
@@ -471,7 +504,7 @@ func (w *wakeTable) closeShadow() {
 	}
 	sh.wake, sh.due = nil, nil
 	if log := w.logger(); log != nil {
-		log.Info("remediation: the shadow start is over", "armed", sh.armed, "missed", strings.Join(summary, " "), "namedAndNeverPassed", left)
+		log.Info("remediation: the shadow start is over", "armed", sh.armed, "missed", strings.Join(summary, " "), "namedAndNeverPassed", left, "fanOuts", strings.Join(sh.wide, " "))
 	}
 }
 
