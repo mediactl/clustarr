@@ -492,6 +492,15 @@ second, and only from their second start.
   it near zero. A custom resource's keys join it with (c2).
 - **The over-woken count is an upper bound**: stored refs err towards too many keys.
 
+- **talos' library cluster replicates synchronously, when it can** (read 2026-11-28:
+  `clustarr-postgres`, three instances, `postgresql.synchronous` method `any`, number 1,
+  `dataDurability: preferred`). A commit waits for one standby while one is there, so an
+  ordinary failover loses nothing a cursor was told of; `preferred` lets commits go on
+  alone when no standby is, so a failover after that can lose them, and the kind's
+  sequence can come back behind its stored floor. The backwards handling (a relist's, and
+  the reckoning's `head < floor`) is therefore needed and stays; it is not a path to
+  remove on the strength of the cluster's settings.
+
 **(c2)**: custom resources (the stored `handled_rv` against the cache; a stub for one
 deleted while no manager ran); the in-flight phases, downloads Pending with the NoSlot
 reason among them; a bucket's floor below the revision its waker's watch opened at, counted
