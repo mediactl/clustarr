@@ -288,6 +288,9 @@ const (
 	LiveTVMetaKindGuide         = "guide"
 	LiveTVMetaKindGuideBlock    = "guide-block"
 	LiveTVMetaKindGuideIndex    = "guide-index"
+	// LiveTVMetaKindRender is a provider's last guide build: what it was
+	// built from and the hashes it stored (app/livetv/tuner, rendermemo.go).
+	LiveTVMetaKindRender = "render"
 )
 
 // ArtworkVariant is "original" or "overlay", the last token of an

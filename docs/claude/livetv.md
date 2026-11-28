@@ -734,6 +734,30 @@ measured on talos. A grid programme with a Plex guid counts as described, so
 no art lookup runs for it. Metrics: `clustarr_livetv_grid_calls_total` and
 `clustarr_livetv_grid_hold_seconds`. Grids of unpaired stations or removed
 providers are never swept (a maintenance sweep is a follow-up).
+**A render builds its guides only when what they are built from has changed**
+(ADR-0025 part 8, 2026-11-28; `app/livetv/tuner/rendermemo.go`). Of a
+start's first render on talos the build was all the CPU (32 of 40 s sampled,
+the enricher 27) and reading the grids and the cached programmes back was
+170 MB of the manager's heap, for bytes the store held. A render names its
+`guideInputs` before it reads any of them -- the lineup's channels before a
+grid is merged, the blocks, the XMLTV guide's fetch time, each wanted grid's
+stored digest (the store's word, a metadata read a grid at every render:
+what the fetch pass believes it stored is not the store), the day, the
+programme artwork's posters, and `guideBuildVersion` -- and when their
+digest is the last build's it takes that build's answer (the guide hashes,
+the channels a grid fed) and reads and builds nothing. The answer is the
+store's `render/<ns>/<name>` object, so the first render after a start is
+one of these, and a start no longer decodes the cached guide's programmes
+(`cachedGuideHead`; the object carries its programme count). The record is
+emptied before a build replaces the guides and written after, so a build cut
+short leaves no answer. **Raise `guideBuildVersion` with any change to what
+the build writes for the same inputs** (`xmltv.BuildGuideWith`, its
+Enricher, `livetvstore.IndexGuide`): `TestGuideBuildVersionMovesWithItsOutput`
+fails when the bytes move and it has not, and a miss serves the last guide
+until the day turns. A poster's expiry (30 days) and a new read in the build
+that is not in `guideInputs` are the two ways a guide can lag; the day's
+turn bounds both. Metric: `clustarr_livetv_guide_builds_total{result}`
+(`built`, `kept`).
 **The XMLTV profile** (`pkg/iptv/xmltv.Listing`, `Programme.Listing()` its
 inverse; the one format for PMS's loader, the ui's TV Guide index and
 cluster-plex's builder): every programme in XMLTV's DTD order
