@@ -91,7 +91,7 @@ func (*Adapter) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
 			// An audiobook part's siblings, whose numbers its appearing,
 			// going or re-keying moves (partwake.go); a status write bumps
 			// no generation and wakes none.
-			Name: "S12/MediaFile", Object: &catalogv1alpha1.MediaFile{}, Handler: audiobookPartWakes(c),
+			Name: "S12/MediaFile", Object: &catalogv1alpha1.MediaFile{}, Handler: remediation.Pure(audiobookPartWakes(c)),
 			Predicates: []predicate.Predicate{predicate.GenerationChangedPredicate{}},
 		},
 		{

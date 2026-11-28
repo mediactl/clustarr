@@ -501,7 +501,7 @@ func (ir *ItemReconciler) watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], 
 			b = b.WatchesRawSource(wakes.tagSource(s.Name, s.Raw))
 			continue
 		}
-		ws.add(s.Name, s.Object, s.Handler, s.Predicates...)
+		ws.addSource(s)
 	}
 	return b, nil
 }

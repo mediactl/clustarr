@@ -55,12 +55,15 @@ func (ir *ItemReconciler) sources(mgr ctrl.Manager) ([]Source, error) {
 	}
 	c := mgr.GetClient()
 	out = append(out,
-		Source{Name: "S24/Series", Object: &catalogv1alpha1.Series{}, Handler: containerWakes(c, KindSeries)},
-		Source{Name: "S24/Comic", Object: &catalogv1alpha1.Comic{}, Handler: containerWakes(c, KindComic)},
+		// S24 answers an update by what moved between the old object and
+		// the new: a replay, which has no old object, names every child.
+		Source{Name: "S24/Series", Object: &catalogv1alpha1.Series{}, Handler: containerWakes(c, KindSeries), Replay: ContainerChildren(c, KindSeries)},
+		Source{Name: "S24/Comic", Object: &catalogv1alpha1.Comic{}, Handler: containerWakes(c, KindComic), Replay: ContainerChildren(c, KindComic)},
 	)
 	for _, kind := range []KeyKind{KindMovie, KindSeries, KindAlbum, KindBook, KindAudiobook, KindComic} {
 		obj, _ := newItemObject(kind)
-		out = append(out, Source{Name: "intent/" + string(kind), Object: obj, Handler: intentWakes(kind)})
+		// The owner itself is the one key an intent can name.
+		out = append(out, Source{Name: "intent/" + string(kind), Object: obj, Handler: intentWakes(kind), Replay: ReplaySelf(kind)})
 	}
 	if ir.Inbox != nil {
 		out = append(out, Source{Name: "S30", Raw: &chanSource[schema.ItemRef]{
@@ -214,6 +217,37 @@ func containerWakes(c client.Reader, kind KeyKind) handler.TypedEventHandler[cli
 				}
 			}
 		},
+	}
+}
+
+// ContainerChildren is a Replay (Source.Replay) for a source that wakes a
+// container's children by what moved in the container: every Episode of a
+// Series, every Issue of a Comic, through the child's index. One
+// container's children, for a container that changed while no manager ran.
+func ContainerChildren(c client.Reader, kind KeyKind) func(context.Context, client.Object) []Key {
+	return func(ctx context.Context, o client.Object) []Key {
+		var out []Key
+		switch kind {
+		case KindSeries:
+			var list catalogv1alpha1.EpisodeList
+			if err := c.List(ctx, &list, client.InNamespace(o.GetNamespace()), client.MatchingFields{series.EpisodeBySeriesRefIndex: o.GetName()}); err != nil {
+				logging.FromContext(ctx).Warn("remediation: a replay could not list a series' episodes", "series", o.GetName(), "err", err)
+				return nil
+			}
+			for i := range list.Items {
+				out = append(out, Key{Kind: KindEpisode, Namespace: list.Items[i].Namespace, Name: list.Items[i].Name})
+			}
+		case KindComic:
+			var list catalogv1alpha1.IssueList
+			if err := c.List(ctx, &list, client.InNamespace(o.GetNamespace()), client.MatchingFields{comic.IssueByComicRefIndex: o.GetName()}); err != nil {
+				logging.FromContext(ctx).Warn("remediation: a replay could not list a comic's issues", "comic", o.GetName(), "err", err)
+				return nil
+			}
+			for i := range list.Items {
+				out = append(out, Key{Kind: KindIssue, Namespace: list.Items[i].Namespace, Name: list.Items[i].Name})
+			}
+		}
+		return out
 	}
 }
 

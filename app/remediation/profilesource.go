@@ -67,7 +67,7 @@ func QualityProfileSource(c client.Reader) Source {
 	}
 	return Source{
 		Name: "S10'/QualityProfile", Object: &catalogv1alpha1.QualityProfile{},
-		Handler: handler.TypedFuncs[client.Object, Key]{
+		Handler: Pure(handler.TypedFuncs[client.Object, Key]{
 			CreateFunc: func(ctx context.Context, e event.TypedCreateEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
 				enqueue(ctx, e.Object, q)
 			},
@@ -77,7 +77,7 @@ func QualityProfileSource(c client.Reader) Source {
 			DeleteFunc: func(ctx context.Context, e event.TypedDeleteEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
 				enqueue(ctx, e.Object, q)
 			},
-		},
+		}),
 		Predicates: []predicate.Predicate{languagePolicyChanged()},
 	}
 }

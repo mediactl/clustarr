@@ -56,7 +56,7 @@ func (a *Adapter) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
 	return []remediation.Source{
 		{
 			Name: "S13/SubtitleProfile", Object: &subtitlev1alpha1.SubtitleProfile{},
-			Handler: handler.TypedFuncs[client.Object, remediation.Key]{
+			Handler: remediation.Pure(handler.TypedFuncs[client.Object, remediation.Key]{
 				CreateFunc: func(ctx context.Context, _ event.TypedCreateEvent[client.Object], q workqueue.TypedRateLimitingInterface[remediation.Key]) {
 					low(ctx, q)
 				},
@@ -66,14 +66,14 @@ func (a *Adapter) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
 				DeleteFunc: func(ctx context.Context, _ event.TypedDeleteEvent[client.Object], q workqueue.TypedRateLimitingInterface[remediation.Key]) {
 					low(ctx, q)
 				},
-			},
+			}),
 			Predicates: []predicate.Predicate{k8s.Or(k8s.GenerationChanged(), k8s.StatusFieldChanged(subtitleProfileInvalid))},
 		},
 		{
 			Name: "S14/SubtitleProvider", Object: &subtitlev1alpha1.SubtitleProvider{},
-			Handler: handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []remediation.Key {
+			Handler: remediation.Pure(handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []remediation.Key {
 				return filesWithSubtitles(ctx, c, o)
-			}),
+			})),
 			Predicates: []predicate.Predicate{k8s.And(predicate.NewPredicateFuncs(isLocalProvider), k8s.GenerationChanged())},
 		},
 		{Name: "S19/clustarr-subtitles", Raw: recordsource.New(a.bus(), events.BucketSubtitles, remediation.FileKey)},
