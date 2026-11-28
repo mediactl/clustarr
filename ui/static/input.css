@@ -3091,12 +3091,31 @@ html[data-library-details="shown"] [data-card-details] {
   html {
     background-image: none;
   }
+  /* The scroll edges are solid bars, not a blur fading out. */
+  [data-topbar]::before,
+  [data-tablet-bar]::before {
+    background: rgb(5, 5, 7);
+    backdrop-filter: none;
+    mask: none;
+  }
+  [data-tabbar]::before {
+    backdrop-filter: none;
+  }
 }
 @media (prefers-contrast: more) {
   :root {
     --label-2: rgba(235, 235, 245, 0.8);
+    --label-3: rgba(235, 235, 245, 0.62);
     --separator: rgba(255, 255, 255, 0.3);
+    --fill-4: rgba(118, 118, 128, 0.32);
+    --hover: rgba(255, 255, 255, 0.12);
     --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+    --lens-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.4), 0 3px 8px rgba(0, 0, 0, 0.14);
+  }
+  /* A platter and a poster keep an edge against the page. */
+  [data-slot="item-group"][data-grouped],
+  [data-slot="card"] {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
   }
 }
 /* A landscape phone: page bars scroll away instead of holding a quarter of
