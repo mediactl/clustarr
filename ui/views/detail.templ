@@ -29,6 +29,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
+	"github.com/mediactl/clustarr/ui/components/dropdownmenu"
 	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/popover"
@@ -97,6 +98,44 @@ func Providers() []string {
 // for a screen reader. The title says which page, as "TVDB (series)" does
 // on an episode's page beside the episode's own TVDB link.
 templ providerLinks(links []Link) {
+	if len(links) > 4 {
+		@linksMenu(links)
+	} else {
+		@providerMarks(links)
+	}
+}
+
+// linksMenu is an item's many links behind one "Links" pull-down
+// (2026-11-28, the Liquid Glass redesign: fourteen like glyphs in a row
+// read as noise), each its provider's mark and name.
+templ linksMenu(links []Link) {
+	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "provider-links"}) {
+		@button.Button(button.Props{
+			Variant:    button.VariantSecondary,
+			Size:       button.SizeSm,
+			Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"data-links-menu": true}),
+		}) {
+			@icon.Icon("link")()
+			Links
+			@icon.Icon("chevron-down")(icon.Props{Class: "size-3.5 opacity-60"})
+		}
+		@dropdownmenu.Content(dropdownmenu.ContentProps{Align: dropdownmenu.AlignStart, Class: "w-60"}) {
+			for _, l := range links {
+				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: l.Href, Attributes: templ.Attributes{"target": "_blank", "rel": "noreferrer", "data-provider-link": l.Provider, "title": l.Label}}) {
+					if l.Provider != "" {
+						<img src={ "/static/providers/" + l.Provider + ".svg" } alt="" class="h-4 w-6 object-contain"/>
+					} else {
+						@icon.Icon("external-link")()
+					}
+					<span>{ l.Label }</span>
+				}
+			}
+		}
+	}
+}
+
+// providerMarks are a few links as their providers' marks in a row.
+templ providerMarks(links []Link) {
 	for _, l := range links {
 		<a href={ templ.URL(l.Href) } target="_blank" rel="noreferrer" title={ l.Label } data-provider-link={ l.Provider } class="inline-flex items-center opacity-90 transition-opacity hover:text-foreground hover:opacity-100 [&_svg]:size-5">
 			if l.Provider != "" {
@@ -666,7 +705,7 @@ templ informationSection(d Detail) {
 			}
 			@fact("status", "Status") {
 				<span class="flex items-center gap-2">
-					<span data-status={ projection.LibraryStatus(li) } class={ "inline-block h-5 w-1 rounded-sm " + stripeColour(projection.LibraryStatus(li)) }></span>
+					<span data-status={ projection.LibraryStatus(li) } class={ "inline-block size-2 shrink-0 rounded-full " + stripeColour(projection.LibraryStatus(li)) }></span>
 					{ statusLabel(li) }
 				</span>
 				if li.DeleteError != "" {

@@ -107,7 +107,7 @@ templ authorXHero(v AuthorXView) {
 		<div class="@container/hero">
 			<div class="relative flex flex-col gap-6 p-4 @2xl/hero:flex-row @2xl/hero:gap-10 @2xl/hero:p-8">
 				<div class="w-40 shrink-0 @2xl/hero:w-56">
-					<div class="overflow-hidden rounded-xl shadow-2xl shadow-black/60 ring-1 ring-white/10">
+					<div data-portrait class="overflow-hidden rounded-xl shadow-2xl shadow-black/60 ring-1 ring-white/10">
 						@poster(li.Poster, li.Title, li.ArtKey)
 					</div>
 				</div>
@@ -133,9 +133,12 @@ templ authorXHero(v AuthorXView) {
 						@ItemActions(v.Detail, AuthorXActions())
 					</div>
 					if v.Overview != "" {
-						<p data-overview class="mt-5 max-w-3xl text-base leading-relaxed">{ v.Overview }</p>
+						<div class="mt-5 max-w-[68ch]" data-clamp>
+							<p data-overview class="line-clamp-3 text-base leading-relaxed">{ v.Overview }</p>
+							<button type="button" data-clamp-more class="mt-1 text-subheadline font-semibold text-tint">More</button>
+						</div>
 					}
-					<dl class="mt-6 grid max-w-3xl grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-8 gap-y-2.5 text-base">
+					<dl data-info-grid class="mt-6 max-w-4xl">
 						if v.Path != "" {
 							@fact("path", "Path") {
 								@pathValue(v.Path)
@@ -143,7 +146,7 @@ templ authorXHero(v AuthorXView) {
 						}
 						@fact("status", "Status") {
 							<span class="flex items-center gap-2">
-								<span data-status={ projection.LibraryStatus(li) } class={ "inline-block h-5 w-1 rounded-sm " + stripeColour(projection.LibraryStatus(li)) }></span>
+								<span data-status={ projection.LibraryStatus(li) } class={ "inline-block size-2 shrink-0 rounded-full " + stripeColour(projection.LibraryStatus(li)) }></span>
 								{ statusLabel(li) }
 							</span>
 							if li.DeleteError != "" {
