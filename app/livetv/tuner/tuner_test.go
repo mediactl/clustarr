@@ -1247,6 +1247,7 @@ func TestEveryStoredObjectDescribesItself(t *testing.T) {
 		events.LiveTVMetaKindPlaylist: true, events.LiveTVMetaKindGuideCache: true,
 		events.LiveTVMetaKindGuideChannels: true, events.LiveTVMetaKindGuide: true, events.LiveTVMetaKindGuideIndex: true,
 		events.LiveTVMetaKindGuideBlock: true, // the second block's guide (the first holds the whole lineup)
+		events.LiveTVMetaKindRender:     true,
 	}, kinds)
 }
 

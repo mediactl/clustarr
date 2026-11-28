@@ -117,8 +117,9 @@ func TestARenderAskedForDuringARenderFollowsIt(t *testing.T) {
 	assert.Equal(t, int32(1), builds.Load(), "the second render built nothing while the first ran")
 	close(release)
 	<-done
-	require.Eventually(t, func() bool { return builds.Load() == 2 }, 2*time.Second, time.Millisecond, "the queued render ran after the first")
+	require.Eventually(t, func() bool { return renderGen(p) == 2 }, 2*time.Second, time.Millisecond, "the queued render ran after the first")
 	assert.Equal(t, int32(1), peak.Load(), "two renders built guides at once")
+	assert.Equal(t, int32(1), builds.Load(), "the queued render, of the same inputs, built the guide again")
 }
 
 // A block holding the whole lineup takes the whole provider's guide: the

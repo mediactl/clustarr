@@ -396,6 +396,10 @@ func (t *Tuner) fetchGuide(ctx context.Context, p *provider, cfg Config) {
 		ix = guideIndex(parsed) // outside the lock: 13,000 display names normalised
 	}
 
+	// One time names the fetch, in the state and in the cache object: the
+	// guides' inputs carry it (guideInputs.GuideAt), and a start reads it
+	// back from the object.
+	at := t.o.Now()
 	p.mu.Lock()
 	delete(p.fetching, "guide")
 	if p.removed {
@@ -410,13 +414,13 @@ func (t *Tuner) fetchGuide(ctx context.Context, p *provider, cfg Config) {
 		g.next = t.o.Now().Add(g.backoff)
 	} else {
 		g.g, g.loaded, g.wanted, g.index = parsed, true, want, ix
-		g.state = guideState(parsed, t.o.Now())
+		g.state = guideState(parsed, at)
 		g.backoff = 0
 		g.next = t.o.Now().Add(cfg.Every)
 	}
 	p.mu.Unlock()
 	if err == nil {
-		t.putGuideCache(ctx, p, cfg, parsed, want, t.o.Now())
+		t.putGuideCache(ctx, p, cfg, parsed, want, at)
 		t.putGuideChannels(ctx, p, parsed.Channels)
 	}
 	t.scheduleRender(p, renderGuide)
