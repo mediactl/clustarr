@@ -64,6 +64,22 @@ var (
 		"Questions put to the persisted apply memory, by where the answer came from (memory, store, none, error).", "result")
 	ItemApplyMemoryReadSeconds = newCounterVec("clustarr_item_apply_memory_read_seconds_total",
 		"Seconds spent reading the persisted apply memory from the library store.")
+	// The shadow start (ADR-0025, part 1; the resumable-reconcile design
+	// §9): beside the start-up pass, the loop reckons what a start that
+	// passed only what changed would have woken. StartShadowKeys is the
+	// reckoning's sizes (wake, owed, due); StartShadowMissedTotal the keys
+	// the start-up pass wrote for that the reckoning did not name and that
+	// were not due, by key kind and what wrote; StartShadowOverwokenTotal
+	// the keys it named whose pass wrote nothing; StartShadowUnknownTotal
+	// would-be misses for keys no pass was ever recorded for.
+	StartShadowKeys = newGaugeVec("clustarr_start_shadow_keys",
+		"Keys in the shadow start's reckoning, by set (wake, owed, due).", "set")
+	StartShadowMissedTotal = newCounterVec("clustarr_start_shadow_missed_total",
+		"Keys the start-up pass wrote for that a resumable start would not have woken, by key kind and what wrote.", "kind", "planner")
+	StartShadowOverwokenTotal = newCounterVec("clustarr_start_shadow_overwoken_total",
+		"Keys a resumable start would have woken whose pass wrote nothing, by key kind.", "kind")
+	StartShadowUnknownTotal = newCounterVec("clustarr_start_shadow_unknown_total",
+		"Would-be misses of the shadow start for keys no pass was ever recorded for, by key kind.", "kind")
 	// ProgressFlushesTotal counts the flushes of the loop's progress writer
 	// (pkg/library/readwrite.Progress: passes, owed keys, cursors), by
 	// result (ok, error); ProgressFlushRowsTotal the rows they carried, by

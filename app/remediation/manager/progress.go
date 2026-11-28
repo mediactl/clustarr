@@ -17,9 +17,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package manager
 
 import (
+	"context"
+	"fmt"
 	"time"
 
+	"k8s.io/apimachinery/pkg/types"
+
 	"github.com/mediactl/clustarr/app/remediation"
+	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 )
 
@@ -71,4 +76,125 @@ func (s storeProgress) Floor(source, created string, floor int64) {
 
 func (s storeProgress) Forget(kind, namespace, name string) {
 	s.p.Forget(readwrite.Key{Kind: kind, Namespace: namespace, Name: name})
+}
+
+// storeStart is the loop's StartReader over the library store: what the
+// last manager recorded, and the store's own answers about its rows.
+type storeStart struct {
+	p     *readwrite.Progress
+	store *library.Store
+}
+
+// StoreStart is what a start reads, from p and store; nil for a nil p.
+func StoreStart(p *readwrite.Progress, store *library.Store) remediation.StartReader {
+	if p == nil || store == nil {
+		return nil
+	}
+	return storeStart{p: p, store: store}
+}
+
+func loopKeys(in []readwrite.Key) []remediation.Key {
+	out := make([]remediation.Key, 0, len(in))
+	for _, k := range in {
+		out = append(out, remediation.Key{Kind: remediation.KeyKind(k.Kind), Namespace: k.Namespace, Name: k.Name})
+	}
+	return out
+}
+
+func (s storeStart) Cursors(ctx context.Context) (map[string]remediation.StoredCursor, error) {
+	in, err := s.p.Cursors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]remediation.StoredCursor, len(in))
+	for source, c := range in {
+		out[source] = remediation.StoredCursor{Floor: c.Floor, Created: c.Created}
+	}
+	return out, nil
+}
+
+func (s storeStart) Owed(ctx context.Context) ([]remediation.Key, error) {
+	in, err := s.p.Owed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]remediation.Key, 0, len(in))
+	for _, o := range in {
+		out = append(out, remediation.Key{Kind: remediation.KeyKind(o.Kind), Namespace: o.Namespace, Name: o.Name})
+	}
+	return out, nil
+}
+
+// startDuePage bounds one read of the due keys at a start: every key of a
+// library many times this one's size.
+const startDuePage = 1 << 20
+
+func (s storeStart) Due(ctx context.Context, until time.Time) ([]remediation.Key, error) {
+	keys, _, err := s.p.Due(ctx, until, startDuePage)
+	if err != nil {
+		return nil, err
+	}
+	return loopKeys(keys), nil
+}
+
+// schemaOf is kind's schema in the store.
+func (s storeStart) schemaOf(kind string) (*library.Schema, error) {
+	for gk, sch := range s.store.Schemas() {
+		if gk.Kind == kind {
+			return sch, nil
+		}
+	}
+	return nil, fmt.Errorf("remediation: %s is not a library kind", kind)
+}
+
+func (s storeStart) RowsSince(ctx context.Context, kind string, floor int64) ([]types.NamespacedName, []int64, error) {
+	sch, err := s.schemaOf(kind)
+	if err != nil {
+		return nil, nil, err
+	}
+	keys, versions, err := s.p.RowsSince(ctx, sch.Table, floor)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]types.NamespacedName, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, types.NamespacedName{Namespace: k.Namespace, Name: k.Name})
+	}
+	return out, versions, nil
+}
+
+func (s storeStart) RowsGone(ctx context.Context, kind string) ([]types.NamespacedName, error) {
+	sch, err := s.schemaOf(kind)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := s.p.RowsGone(ctx, kind, sch.Table)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]types.NamespacedName, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, types.NamespacedName{Namespace: k.Namespace, Name: k.Name})
+	}
+	return out, nil
+}
+
+func (s storeStart) Head(ctx context.Context, kind string) (int64, error) {
+	sch, err := s.schemaOf(kind)
+	if err != nil {
+		return 0, err
+	}
+	return s.store.Head(ctx, sch)
+}
+
+func (s storeStart) Refs(ctx context.Context, kind, namespace, name string) ([]remediation.Key, error) {
+	in, err := s.p.Refs(ctx, readwrite.Key{Kind: kind, Namespace: namespace, Name: name})
+	if err != nil {
+		return nil, err
+	}
+	return loopKeys(in), nil
+}
+
+func (s storeStart) Known(ctx context.Context, k remediation.Key) (bool, error) {
+	return s.p.Known(ctx, storeKey(k))
 }

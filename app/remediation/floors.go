@@ -403,11 +403,12 @@ func notePassGone(ctx context.Context) {
 // pass is not lost with the process); a key whose object is gone is
 // forgotten; any other pass records when the key is next due. The owe and
 // the progress are told to the writer before the floors they free.
-func (w *wakeTable) ended(k Key, began uint64, info *passInfo, res reconcileResult, err error, now time.Time) {
+func (w *wakeTable) ended(ctx context.Context, k Key, began uint64, info *passInfo, res reconcileResult, err error, now time.Time) {
 	if w == nil {
 		return
 	}
 	retry := res.after > 0 && !res.timed
+	w.judge(ctx, k, Triggers(ctx), info)
 	switch {
 	case err != nil:
 		w.requeued(k, TriggerError)

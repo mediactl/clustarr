@@ -476,13 +476,16 @@ func (ir *ItemReconciler) watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], 
 		return b, nil
 	}
 	wakes := ws.w
-	ws.add(triggerFileItems, &catalogv1alpha1.MediaFile{}, ir.fileWakes())
+	// The item arm's Create names the items the file covers: pure.
+	ws.add(triggerFileItems, &catalogv1alpha1.MediaFile{}, Pure(ir.fileWakes()))
 	for _, kind := range slices.Sorted(maps.Keys(ir.Items)) {
 		for _, w := range ir.Items[kind].Watches() {
 			// A kind's own watch: named by what it watches ("own/Series"
 			// on an Episode key is the Episode path's watch of Series).
 			name := "own/" + reflect.TypeOf(w.Object).Elem().Name()
-			ws.add(name, w.Object, watchHandler(kind, w), w.Predicates...)
+			// A kind's own watch is a map function from the object to the
+			// kind's keys: pure.
+			ws.add(name, w.Object, Pure(watchHandler(kind, w)), w.Predicates...)
 		}
 	}
 	srcs, err := ir.sources(mgr)
