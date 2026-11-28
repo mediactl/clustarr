@@ -2655,6 +2655,18 @@ tr[data-dragging] {
     column-gap: 1rem;
   }
 }
+/* A season row's searches show under the pointer or the focus where there
+   is a pointer to hover with (a touch screen keeps them); a search under
+   way keeps its word. */
+@media (hover: hover) and (pointer: fine) {
+  .season-header [data-slot="item-actions"] form {
+    opacity: 0;
+    transition: opacity var(--dur-2) var(--ease-out);
+  }
+  .season-header:is(:hover, :focus-within) [data-slot="item-actions"] form {
+    opacity: 1;
+  }
+}
 /* A sheet's rows of switches (the hub's sheet): one platter, hairlines. */
 [data-sheet-rows] {
   border-radius: var(--radius-xl);
