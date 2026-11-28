@@ -128,3 +128,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     mask-clip: no-clip;
   }
 }
+
+/* --- Select mode: the marks show only while a list is selecting ---------- */
+[data-select-scope]:not([data-selecting]) :is(th, td):has(> [data-select-all], > [data-select-row]) {
+  display: none;
+}
+[data-select-scope]:not(:has([data-select-row])) > [data-select-bar] {
+  display: none;
+}
+[data-selection-bar] > div {
+  max-width: min(44rem, 100%);
+}

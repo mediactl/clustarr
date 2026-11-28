@@ -24,6 +24,15 @@ package views
 // with an audio note, at 1440) and the scope of its select-all.
 templ dataTable(attrs templ.Attributes) {
 	<div data-table data-select-scope class="@container/table" { attrs... }>
+		// Select mode (2026-11-28, the Liquid Glass redesign, after Photos
+		// and Files): the rows' selection marks show only after Select,
+		// which reads Done while the list is selecting (ui/static/rowselect.js).
+		<div data-select-bar class="flex justify-end px-(--card-spacing,1rem) pt-2">
+			<button type="button" data-select-toggle aria-pressed="false" class="h-7 rounded-full px-2 text-subheadline font-medium text-tint hover:opacity-80">
+				<span data-select-word>Select</span>
+				<span data-done-word hidden>Done</span>
+			</button>
+		</div>
 		{ children... }
 	</div>
 }
