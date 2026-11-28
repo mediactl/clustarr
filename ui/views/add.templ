@@ -484,9 +484,11 @@ templ AddResults(d AddResultsData) {
 }
 
 templ addHitCard(d AddResultsData, h AddHit) {
-	<div data-add-hit={ h.ID } data-add-source={ h.Source } data-square?={ squareArt(d.Kind.Kind) } class="min-w-0">
+	<div data-add-hit={ h.ID } data-add-source={ h.Source } data-square?={ squareArt(d.Kind.Kind) } data-parallax class="min-w-0">
 		if h.Poster != "" {
-			<img data-add-poster src={ h.Poster } alt="" loading="lazy"/>
+			<div data-card-art data-add-poster>
+				<img src={ h.Poster } alt="" loading="lazy" class="size-full object-cover"/>
+			</div>
 		} else {
 			<div data-add-poster aria-hidden="true">
 				@icon.Icon(tabIcon(d.Kind.Tab))()

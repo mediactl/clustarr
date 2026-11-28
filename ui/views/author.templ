@@ -91,10 +91,10 @@ templ AuthorXPage(v AuthorXView) {
 
 // bookTile is one book of an author's cover grid.
 templ bookTile(b BookRow) {
-	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } class={ "group/tile min-w-0", templ.KV("opacity-60", !b.HasFile) }>
-		<div class="relative aspect-[2/3] overflow-hidden rounded-sm bg-fill-4 shadow-[var(--shadow-1)]">
+	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } data-parallax class={ "group/tile min-w-0", templ.KV("opacity-60", !b.HasFile) }>
+		<div data-card-art class="relative aspect-[2/3] overflow-hidden rounded-sm bg-fill-4 shadow-[var(--shadow-1)]">
 			if b.Cover != "" {
-				<img src={ templ.URL(b.Cover) } alt="" loading="lazy" class="size-full object-cover transition-transform group-hover/tile:scale-[1.03]"/>
+				<img src={ templ.URL(b.Cover) } alt="" loading="lazy" class="size-full object-cover"/>
 			} else {
 				<div class="flex size-full items-center justify-center p-2 text-center text-footnote text-label-2">{ b.DisplayTitle() }</div>
 			}
