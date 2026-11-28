@@ -17,6 +17,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package remediation
 
 import (
+	"strings"
 	"time"
 
 	"github.com/mediactl/clustarr/pkg/library"
@@ -139,6 +140,13 @@ func (w *wakeTable) thawLocked(s *floorSource, src uint8) []toldFloor {
 		return nil
 	}
 	s.frozen, s.awaited = false, nil
+	if !s.open {
+		// Delivered whole, in a start that holds nothing of what changed
+		// while no manager ran: the list's version is where the kind's
+		// cursor is lifted to once the start has settled, not before.
+		s.first = max(s.first, s.listVersion)
+		return nil
+	}
 	s.seen = max(s.seen, s.listVersion)
 	return w.tellLocked(map[uint8]struct{}{src: {}})
 }
@@ -169,11 +177,29 @@ func (w *wakeTable) arrived(src uint8, namespace, name string, version int64, de
 // start has passed every key that list woke, and a kind with no rows gets
 // a floor too. A kind that was listed again meanwhile, or has started
 // over, is left as it is.
+//
+// It lifts only what the start accounts for (the architect's gate,
+// 2026-11-28): a kind the reckoning opened, whose changed rows' keys were
+// held and are now passed, or any kind when the start passed every key
+// (wakeTable.passesAll), which opens it here. A kind of a start that
+// neither replayed it nor passed everything stays at its stored floor, and
+// closed, for the life of the process: the next start replays from there.
 func (w *wakeTable) settledFloors() {
 	w.mu.Lock()
 	moved := map[uint8]struct{}{}
+	var left []string
 	for i, s := range w.sources {
-		if s.seenBy != nil || s.frozen || s.restart || s.first <= s.seen {
+		if s.seenBy != nil || !strings.HasPrefix(s.name, kindSourcePrefix) {
+			continue
+		}
+		if !s.open {
+			if !w.passesAll {
+				left = append(left, s.name)
+				continue
+			}
+			s.open = true
+		}
+		if s.frozen || s.restart || s.first <= s.seen {
 			continue
 		}
 		s.seen = s.first
@@ -181,7 +207,11 @@ func (w *wakeTable) settledFloors() {
 	}
 	told := w.tellLocked(moved)
 	progress := w.progress
+	log := w.log
 	w.mu.Unlock()
+	if len(left) > 0 && log != nil {
+		log.Warn("remediation: the start neither replayed these kinds nor passed every key; their cursors stay where the store has them", "sources", strings.Join(left, " "))
+	}
 	for _, t := range told {
 		progress.Floor(t.name, t.created, t.floor)
 	}

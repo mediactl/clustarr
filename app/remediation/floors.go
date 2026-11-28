@@ -104,6 +104,17 @@ type floorSource struct {
 	// the process's first list, to which seen is lifted once the start has
 	// settled. restart holds seen at 0 for the life of the process: the
 	// kind's versions went backwards and its cursor started over.
+	//
+	// open is whether a kind's seen may rise at all (a bucket's is always
+	// so: its watch replays it in order, each woken key holding its
+	// revision). The rows written while no manager ran reach a start in the
+	// cache's first list, unheld, and wait in the start-up pass's queue; a
+	// live event's version, or a relist's, lies above them, and a floor told
+	// there would lose their wakes at a crash. So a kind's seen stays where
+	// the store has it until the start's reckoning holds those rows' keys
+	// (reckon), or a start that passed every key has settled
+	// (settledFloors). A start that did neither never opens it.
+	open           bool
 	frozen, listed bool
 	awaited        map[rowName]int64
 	listVersion    int64
@@ -334,12 +345,13 @@ func (w *wakeTable) tellLocked(sources map[uint8]struct{}) []toldFloor {
 }
 
 // seen records that source src's watch delivered seq and every source of
-// it has dealt with it. While a list of the kind is being delivered, or
-// the kind has started over, it moves nothing.
+// it has dealt with it. While a list of the kind is being delivered, the
+// kind has started over, or the kind is not yet open (floorSource.open), it
+// moves nothing.
 func (w *wakeTable) seen(src uint8, seq int64) {
 	w.mu.Lock()
 	s := w.sources[src]
-	if seq > s.seen && !s.frozen && !s.restart {
+	if seq > s.seen && s.open && !s.frozen && !s.restart {
 		s.seen = seq
 	}
 	told := w.tellLocked(map[uint8]struct{}{src: {}})
