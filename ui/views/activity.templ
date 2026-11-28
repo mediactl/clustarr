@@ -262,8 +262,8 @@ templ activityPager(section, tab string, pg ListPage) {
 // own width; narrower, it is the dashboard's row: the name and the state,
 // then the bar and the actions.
 const (
-	activityGrid        = "grid grid-cols-[minmax(0,1fr)_auto] @3xl/activity:grid-cols-[minmax(0,1fr)_minmax(0,20rem)_auto]"
-	activityGridActions = "grid grid-cols-[minmax(0,1fr)_auto] @3xl/activity:grid-cols-[minmax(0,1fr)_minmax(0,20rem)_auto_auto]"
+	activityGrid        = "grid grid-cols-[minmax(0,1fr)_auto] @4xl/activity:grid-cols-[minmax(0,1fr)_minmax(0,20rem)_auto]"
+	activityGridActions = "grid grid-cols-[minmax(0,1fr)_auto] @4xl/activity:grid-cols-[minmax(0,1fr)_minmax(0,20rem)_auto_auto]"
 	activityRowClass    = "col-span-full grid grid-cols-subgrid items-center gap-x-4 gap-y-1.5 border-b border-border px-(--platter-pad) py-3 last:border-b-0 hover:bg-[var(--hover)]"
 	activityHeadClass   = "sr-only"
 )
@@ -316,18 +316,34 @@ templ activityRow(v activityRowView) {
 			</span>
 			@v.Info
 		</div>
-		<div class={ "col-start-1 row-start-2 min-w-0 @3xl/activity:col-start-2 @3xl/activity:row-start-1", templ.KV("col-span-2 @3xl/activity:col-span-1", !v.HasActions) }>
+		<div class={ "col-start-1 row-start-2 min-w-0 @4xl/activity:col-start-2 @4xl/activity:row-start-1", templ.KV("col-span-2 @4xl/activity:col-span-1", !v.HasActions) }>
 			@v.Line
 		</div>
-		<div class="col-start-2 row-start-1 flex justify-end @3xl/activity:col-start-3">
+		<div class="col-start-2 row-start-1 flex justify-end @4xl/activity:col-start-3">
 			@v.State
 		</div>
 		if v.HasActions {
-			<div class="col-start-2 row-start-2 flex justify-end @3xl/activity:col-start-4 @3xl/activity:row-start-1">
+			<div class="col-start-2 row-start-2 flex justify-end @4xl/activity:col-start-4 @4xl/activity:row-start-1">
 				@v.Actions
 			</div>
 		}
 	</div>
+}
+
+// rowActionIcon is a row's first action as a glyph: a Pause circle, a
+// Play to unpause or resume, a retry, a trash.
+func rowActionIcon(a rowAction) string {
+	switch {
+	case a.Action == "pause" && a.Label == "Pause":
+		return "pause"
+	case a.Action == "pause", a.Action == "resume":
+		return "play"
+	case a.Action == "retry-import":
+		return "rotate-ccw"
+	case a.Action == "remove":
+		return "trash-2"
+	}
+	return "ellipsis"
 }
 
 // rowTooltip is a row title's tooltip: the raw name it was read from.
@@ -646,8 +662,9 @@ templ downloadActions(id string, r projection.DownloadRow) {
 	if len(acts) > 0 {
 		@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: id}) {
 			@buttongroup.ButtonGroup(buttongroup.Props{Attributes: templ.Attributes{"data-row-actions": true}}) {
-				@button.Button(button.Props{Variant: button.VariantOutline, Size: button.SizeSm, Attributes: downloadActionAttrs(r, acts[0].Action, acts[0].Label, acts[0].Vals)}) {
-					{ acts[0].Label }
+				@button.Button(button.Props{Variant: button.VariantOutline, Size: button.SizeIconSm, Attributes: utils.MergeAttributes(downloadActionAttrs(r, acts[0].Action, acts[0].Label, acts[0].Vals), templ.Attributes{"title": acts[0].Label})}) {
+					@icon.Icon(rowActionIcon(acts[0]))()
+					<span class="sr-only">{ acts[0].Label }</span>
 				}
 				if len(acts) > 1 {
 					@button.Button(button.Props{
@@ -655,7 +672,7 @@ templ downloadActions(id string, r projection.DownloadRow) {
 						Size:       button.SizeIconSm,
 						Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "More actions", "data-row-actions-more": true}),
 					}) {
-						@icon.Icon("chevron-down")()
+						@icon.Icon("ellipsis")()
 					}
 				}
 			}

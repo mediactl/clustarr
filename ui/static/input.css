@@ -2233,6 +2233,18 @@ section[data-section] + section[data-section] {
   box-shadow: var(--glass-edge), var(--shadow-2);
 }
 
+/* A row's actions are two circles: its first action's glyph and "…". */
+[data-row-actions] {
+  gap: 0.375rem;
+}
+[data-row-actions] > :is([data-slot="button"], .group\/button),
+[data-row-actions] > :is([data-slot="button"], .group\/button):first-child:not(:only-child),
+[data-row-actions] > :is([data-slot="button"], .group\/button):last-child:not(:only-child) {
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 9999px;
+}
+
 /* --- Grouped lists (Settings-style rows) ----------------------------------- */
 /* A grouped list is a platter of rows, each a hairline apart, inset from the
    leading edge past the row's glyph tile; a row lifts under the pointer. */
