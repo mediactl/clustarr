@@ -759,3 +759,17 @@ func (p *Progress) PassedOf(ctx context.Context, kind string) (map[Key]struct{},
 	}
 	return out, rows.Err()
 }
+
+// HasDue reports whether k has a due time on record, whenever it falls.
+func (p *Progress) HasDue(ctx context.Context, k Key) (bool, error) {
+	var one int
+	err := p.DB.QueryRowContext(ctx, `SELECT 1 FROM library.progress WHERE kind = $1 AND namespace = $2 AND name = $3 AND next_due IS NOT NULL`,
+		k.Kind, k.Namespace, k.Name).Scan(&one)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("library: read a key's due time: %w", err)
+	}
+	return true, nil
+}

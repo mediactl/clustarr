@@ -658,7 +658,14 @@ fan-out) had four misses, so it does not: the rule is three starts with none.
   empty, so a start gives every waiting key a slot at once. Deferred work brought forward:
   a start that leaves the key alone writes the same request at the key's stored due time.
   A pass that wrote only paced requests (`RecordWrite.Pace`) is counted apart
-  (`clustarr_start_shadow_paced_total`), not as a miss.
+  (`clustarr_start_shadow_paced_total`), not as a miss -- when the store holds a due time
+  for the key (the architect's condition): a paced key with none would be stranded once
+  no start passes it, and stays a miss. **For 2.4, known and accepted**: the pacer is not
+  seeded from stored due times at a start (that would be a read across the paced backlog
+  at every start), so for as long as the backlog's stored slots are spread, new requests
+  take slots from now beside them and the pacer's rate is not strictly kept across a
+  restart; the work queues' own limits bound it, and today every restart releases the
+  whole backlog at once.
 - One Series whose second pass, on a timer seventy seconds into the start, moved its
   status, with nothing in status to say which field. A miss now names the top-level
   status fields its apply moved, a condition by its type (names, never values).
