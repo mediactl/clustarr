@@ -153,7 +153,7 @@ func (p *seenProgress) Named(kind, _, name string, keys []remediation.Key) {
 	p.named[kind+"/"+name] = keys
 	p.mu.Unlock()
 }
-func (p *seenProgress) Floor(source string, floor int64) {
+func (p *seenProgress) Floor(source, _ string, floor int64) {
 	p.mu.Lock()
 	p.floors[source] = max(p.floors[source], floor)
 	p.mu.Unlock()

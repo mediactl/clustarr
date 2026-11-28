@@ -105,8 +105,13 @@ func (p *recordedProgress) Named(kind, _, name string, keys []Key) {
 	}
 	p.say("named %s/%s %v", kind, name, names)
 }
-func (p *recordedProgress) Floor(source string, floor int64) { p.say("floor %s %d", source, floor) }
-func (p *recordedProgress) Forget(kind, _, name string)      { p.say("forget %s/%s", kind, name) }
+func (p *recordedProgress) Floor(source, created string, floor int64) {
+	if created != "" {
+		source += "@" + created
+	}
+	p.say("floor %s %d", source, floor)
+}
+func (p *recordedProgress) Forget(kind, _, name string) { p.say("forget %s/%s", kind, name) }
 
 // loggedQueue writes each add into the progress's log, so a test reads
 // what was told to the writer before and after it.
@@ -323,4 +328,70 @@ func TestAResourcesWakesAreOwedBeforeTheyAreAdded(t *testing.T) {
 		}
 		assert.Equal(t, want, p.take(), name)
 	}
+}
+
+// bucketWaker is a raw source that reads a record bucket, as a records
+// waker is: it names its bucket, and hands the queue it was started with
+// each entry it is fed.
+type bucketWaker struct {
+	bucket string
+	q      workqueue.TypedRateLimitingInterface[Key]
+}
+
+func (b *bucketWaker) Bucket() string { return b.bucket }
+func (b *bucketWaker) Start(_ context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
+	b.q = q
+	return nil
+}
+
+// entry is one bucket entry reaching the waker: it adds keys, or none.
+func (b *bucketWaker) entry(created string, revision uint64, keys ...Key) {
+	sq := b.q.(interface {
+		At(bucket, created string, revision uint64) workqueue.TypedRateLimitingInterface[Key]
+		Dealt(bucket, created string, revision uint64)
+	})
+	q := sq.At(b.bucket, created, revision)
+	for _, k := range keys {
+		q.Add(k)
+	}
+	sq.Dealt(b.bucket, created, revision)
+}
+
+// A record bucket's floor waits on every waker that reads it, each on a
+// consumer of its own, and on every key an entry woke: it passes a
+// revision only once all of them have dealt with it and its keys are
+// passed. A bucket made again is another source: its floor starts over
+// under the new incarnation.
+func TestABucketsFloorWaitsOnEveryWakerThatReadsIt(t *testing.T) {
+	w, _, p, q := floorHarness(t)
+	transfers, seed := &bucketWaker{bucket: "clustarr-transfers"}, &bucketWaker{bucket: "clustarr-transfers"}
+	ctx := context.Background()
+	require.NoError(t, w.tagSource("S27/clustarr-transfers", transfers).Start(ctx, q))
+	require.NoError(t, w.tagSource("seed/clustarr-transfers", seed).Start(ctx, q))
+	show := Key{Kind: "Series", Namespace: "media", Name: "show"}
+	src := "bucket/clustarr-transfers@a"
+
+	// The first waker deals with 7 and 8, waking nothing: the floor waits
+	// for the second, which has seen nothing yet.
+	transfers.entry("a", 7)
+	transfers.entry("a", 8)
+	assert.Empty(t, p.take(), "a bucket's floor passed entries one of its wakers had not seen")
+	// The second deals with 7, waking a key: the floor is below it.
+	seed.entry("a", 7, show)
+	assert.Equal(t, []string{"add show", "floor " + src + " 6"}, p.take())
+	seed.entry("a", 8)
+	assert.Empty(t, p.take())
+	// The key's pass ends: the floor is what both wakers have dealt with.
+	pass(w, p, show, reconcileResult{}, nil, false)
+	assert.Equal(t, []string{"passed show uid=uid-show due=none", "floor " + src + " 8"}, p.take())
+	// One waker ahead of the other: the floor follows the slower.
+	transfers.entry("a", 9)
+	transfers.entry("a", 10)
+	seed.entry("a", 9)
+	assert.Equal(t, []string{"floor " + src + " 9"}, p.take())
+
+	// The bucket is made again: revisions start over under another incarnation.
+	transfers.entry("b", 1)
+	seed.entry("b", 1)
+	assert.Equal(t, []string{"floor bucket/clustarr-transfers@b 1"}, p.take())
 }

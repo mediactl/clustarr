@@ -98,6 +98,8 @@ type wakeTable struct {
 	sources  []*floorSource
 	srcIndex map[string]uint8
 	progress ProgressWriter
+	// bucketWakers are the wakers that read each record bucket.
+	bucketWakers map[string][]string
 	// queue is the controller's queue, seen at a source's first add;
 	// running counts the passes begun and not ended; started is when the
 	// first began, which starts the watch for the start to settle.
@@ -118,7 +120,8 @@ func newWakeTable() *wakeTable {
 	w := &wakeTable{
 		now: map[Key]wakeNote{}, later: map[Key]uint8{}, names: map[string]struct{}{}, raw: map[string]struct{}{}, index: map[string]uint8{},
 		seqs: map[Key]seqNote{}, moreSeqs: map[Key][]srcSeq{}, flying: map[Key][]srcSeq{}, srcIndex: map[string]uint8{},
-		settleQuiet: 5 * time.Second, settlePoll: time.Second,
+		bucketWakers: map[string][]string{},
+		settleQuiet:  5 * time.Second, settlePoll: time.Second,
 	}
 	// Index 0 is the timer's: a note that cannot be indexed reads as it.
 	for _, t := range []string{TriggerTimer, TriggerRetry, TriggerError} {
@@ -383,6 +386,21 @@ func (q taggedPriorityQueue) AddWithOpts(o priorityqueue.AddOpts, keys ...Key) {
 	q.PriorityQueue.AddWithOpts(o, keys...)
 }
 
+// At is the queue for the adds answering one entry of a record bucket: a
+// records waker started with this queue hands every entry to it
+// (recordsource.Sequenced), and the adds hold the entry's revision until
+// their keys are passed.
+func (q taggedPriorityQueue) At(bucket, created string, revision uint64) workqueue.TypedRateLimitingInterface[Key] {
+	at := q.at
+	at.hasSeq, at.src, at.seq = true, q.w.bucketAt(bucket, created), int64(revision) //nolint:gosec // a stream sequence
+	return taggedPriorityQueue{PriorityQueue: q.PriorityQueue, w: q.w, trigger: q.trigger, at: at}
+}
+
+// Dealt records that this queue's waker has dealt with one entry.
+func (q taggedPriorityQueue) Dealt(bucket, created string, revision uint64) {
+	q.w.seenBy(q.w.bucketAt(bucket, created), q.trigger, int64(revision)) //nolint:gosec // a stream sequence
+}
+
 // taggedHandler hands h the queue tagged with its source's name, with
 // StartSuffix for the cache's initial list. It adds nothing of its own to
 // what h does with the queue.
@@ -523,6 +541,9 @@ func (w *wakeTable) tagSource(name string, src source.TypedSource[Key]) source.T
 	w.mu.Lock()
 	w.raw[name] = struct{}{}
 	w.mu.Unlock()
+	if b, ok := src.(interface{ Bucket() string }); ok {
+		w.watching(b.Bucket(), name) // a records waker: its bucket's floor waits on it
+	}
 	tagged := taggedSource{TypedSource: src, w: w, name: name}
 	if syncing, ok := src.(source.TypedSyncingSource[Key]); ok {
 		return taggedSyncingSource{taggedSource: tagged, syncing: syncing}
