@@ -20,6 +20,7 @@ package views
 import (
 	"cmp"
 	"fmt"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -143,6 +144,9 @@ templ sourceState(tone, word string) {
 	<span data-source-state={ tone }>{ word }</span>
 }
 
+// playlistRow is a provider's playlist: three lines at most (the designer's
+// round 5), the normal state unsaid -- a Ready provider's message and an
+// account's "Active" are left out.
 templ playlistRow(r projection.SourceRow) {
 	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-provider": r.Namespace + "/" + r.Name}}) {
 		// The row opens the playlist's sheet; its switch and refresh stay
@@ -169,24 +173,7 @@ templ playlistRow(r projection.SourceRow) {
 					if r.Server != "" {
 						{ " · " + r.Server }
 					}
-					{ fmt.Sprintf(" · %d / %d tuners", r.TunersInUse, r.TunersTotal) }
-				</span>
-				<span data-source-line>
-					if r.Ready {
-						@sourceState("ok", "Ready")
-					} else if r.Reason == "" {
-						@sourceState("pending", "Pending")
-					} else {
-						@sourceState("error", humanize(r.Reason))
-					}
-					if r.Message != "" {
-						{ " · " + r.Message }
-					}
-				</span>
-				<span data-source-line>
-					{ thousands(int(r.Active)) } of { thousands(int(r.Candidates)) } channels active · { thousands(int(r.Entries)) } entries
-				</span>
-				<span data-source-line>
+					{ " · " }
 					if r.ExpiresSoon {
 						<span data-expires-soon data-source-state="held">
 							{ "Expires " }
@@ -196,9 +183,23 @@ templ playlistRow(r projection.SourceRow) {
 						{ "Expires " }
 						@liveTVTime(r.Expires)
 					}
-					if r.AccountStatus != "" {
+					if r.AccountStatus != "" && r.AccountStatus != "Active" {
 						{ " · " + r.AccountStatus }
 					}
+				</span>
+				<span data-source-line>
+					if r.Ready {
+						@sourceState("ok", "Ready")
+					} else if r.Reason == "" {
+						@sourceState("pending", "Pending")
+					} else {
+						@sourceState("error", humanize(r.Reason))
+						if r.Message != "" {
+							{ " · " + r.Message }
+						}
+					}
+					{ " · " + thousands(int(r.Active)) } of { thousands(int(r.Candidates)) } channels active · { thousands(int(r.Entries)) } entries
+					{ fmt.Sprintf(" · %d / %d tuners", r.TunersInUse, r.TunersTotal) }
 				</span>
 			}
 		}
@@ -251,30 +252,27 @@ templ plexGuideRow(r projection.SourceRow, many bool) {
 		@item.Content() {
 			@item.Title() {
 				{ sourceTitle("Plex Lineup", r, many) }
+				// A lineup not yet on Plex's guide is a preview; what that
+				// means is the word's tooltip, never a config key.
+				if !r.PlexOn {
+					<span data-plex-preview class="ml-1.5 text-footnote font-normal text-label-2" title="Paired channels stay on the XMLTV guide until the Plex guide is turned on in the playlist's settings.">Preview</span>
+				}
 			}
 			@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
 				<span data-source-line class="truncate" title={ r.PlexLineup }>{ cmp.Or(r.Plex.Title, r.PlexLineup) }</span>
 				<span data-source-line>
-					if r.PlexOn {
-						Paired channels are on Plex's guide; the rest are off Plex
-					} else {
-						Dry run: channels stay on the XMLTV guide until plexGuide.enabled
-					}
-				</span>
-				<span data-source-line>
 					if r.PlexReason == "LineupFailed" || (r.Plex.Error != "" && r.Plex.FetchedAt == nil) {
 						@sourceState("error", "Error")
-						{ " · " + cmp.Or(r.Plex.Error, r.PlexMessage) }
+						{ " · " + cmp.Or(r.Plex.Error, r.PlexMessage) + " · " }
 					} else if r.Plex.FetchedAt == nil {
 						@sourceState("pending", "Not fetched yet")
+						{ " · " }
 					} else {
 						{ "Updated " }
 						@liveTVTime(plexFetched(r.Plex))
+						{ " · " }
 					}
-				</span>
-				<span data-source-line>
-					{ thousands(int(r.Plex.Paired)) } paired · { thousands(int(r.Plex.Stations)) } stations
-					{ fmt.Sprintf(" · %d ambiguous, %d taken, %d not in the lineup, %d off", r.Plex.Ambiguous, r.Plex.Taken, r.Plex.NotInLineup, r.Plex.Off) }
+					{ plexGuideCounts(r.Plex) }
 				</span>
 			}
 		}
@@ -282,6 +280,21 @@ templ plexGuideRow(r projection.SourceRow, many bool) {
 			@refreshButton(r)
 		}
 	}
+}
+
+// plexGuideCounts are a Plex lineup's pairing counts, the exceptions only:
+// a zero says nothing.
+func plexGuideCounts(g *clustarrv1.PlexGuideStatus) string {
+	parts := []string{thousands(int(g.Paired)) + " paired", thousands(int(g.Stations)) + " stations"}
+	for _, c := range []struct {
+		n    int32
+		word string
+	}{{g.Ambiguous, "ambiguous"}, {g.Taken, "taken"}, {g.NotInLineup, "not in the lineup"}, {g.Off, "off"}} {
+		if c.n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %s", thousands(int(c.n)), c.word))
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 // guideSourcesRow is a provider's Plex grid source (spec.guideSources.plex,
@@ -301,8 +314,8 @@ templ guideSourcesRow(r projection.SourceRow, many bool) {
 				{ sourceTitle("Plex Grids", r, many) }
 			}
 			@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
-				<span data-source-line>{ fmt.Sprintf("%d lineups", g.Lineups) } · the stations' 14 days from Plex's guide</span>
-				<span data-source-line>
+				<span data-source-line>{ fmt.Sprintf("%d lineups · %d stations · %d grids", g.Lineups, g.Stations, g.Grids) }</span>
+				<span data-source-line class="truncate">
 					if r.GuideSourcesHeld {
 						@sourceState("held", "Held")
 						{ " until " }
@@ -318,11 +331,10 @@ templ guideSourcesRow(r projection.SourceRow, many bool) {
 						{ "Updated " }
 						@liveTVTime(metaTime(g.FetchedAt))
 					}
+					if g.Error != "" {
+						<span data-source-state="error" title={ g.Error }>{ " · " + g.Error }</span>
+					}
 				</span>
-				if g.Error != "" {
-					<span data-source-line data-source-state="error" class="truncate" title={ g.Error }>{ g.Error }</span>
-				}
-				<span data-source-line>{ fmt.Sprintf("%d stations · %d grids", g.Stations, g.Grids) }</span>
 			}
 		}
 		@item.Actions() {
@@ -367,21 +379,20 @@ templ guideRow(r projection.SourceRow, many bool) {
 						@midTruncate(r.GuideSource, 16, "font-mono text-caption-1")
 						@copyButton(r.GuideSource, "Copy the guide's URL")
 					</span>
-					if r.GuideFallback {
-						<span data-source-line>The panel's guide fills the channels it lacks</span>
-					}
 					<span data-source-line>
 						if r.GuideError != "" {
 							@sourceState("error", "Error")
-							{ " · " + r.GuideError }
+							{ " · " + r.GuideError + " · " }
 						} else if r.GuideUpdated == nil {
 							@sourceState("pending", "Not fetched yet")
+							{ " · " }
 						} else {
 							{ "Updated " }
 							@liveTVTime(r.GuideUpdated)
+							{ " · " }
 						}
+						{ thousands(int(r.GuideChannels)) } channels · { thousands(int(r.GuideProgrammes)) } programmes
 					</span>
-					<span data-source-line>{ thousands(int(r.GuideChannels)) } channels · { thousands(int(r.GuideProgrammes)) } programmes</span>
 				}
 			}
 		}

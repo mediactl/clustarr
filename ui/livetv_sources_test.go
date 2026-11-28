@@ -105,12 +105,12 @@ func TestSourcesPageListsEachProviderItsGuideAndItsBlocks(t *testing.T) {
 	body := rec.Body.String()
 	row := tagWith(t, body, `data-provider="media/argon-tv"`)
 	require.NotEmpty(t, row)
-	for _, want := range []string{"argon-tv", "Xtream", "serving 257 channels", "28,527", "3,120", "257", "1 / 4"} {
+	for _, want := range []string{"argon-tv", "Xtream", "28,527", "3,120", "257", "1 / 4 tuners"} {
 		assert.Contains(t, body, want)
 	}
 	requireTag(t, body, `data-expires-soon`)
 	assert.Contains(t, body, "https://epg.example/{username}/guide.xml?key={password}", "the guide's source as written")
-	assert.Contains(t, body, "The panel's guide fills the channels it lacks")
+	assert.NotContains(t, body, "serving 257 channels", "a Ready provider's message is the normal state, unsaid (round 5)")
 	for _, uri := range []string{"http://" + tvAddr + "/hdhr/AAAA0001", "http://" + tvAddr + "/hdhr/AAAA0002"} {
 		requireTag(t, body, `data-copy="`+uri+`"`)
 	}
@@ -141,7 +141,7 @@ func TestAPlexGuideProviderShowsItsLineup(t *testing.T) {
 	require.NotEmpty(t, row)
 	assert.Contains(t, body, "DIRECTV Mobile (1009 channels)")
 	assert.Contains(t, body, "167 paired")
-	assert.Contains(t, body, "Dry run", "enabled is false: the channels stay on the XMLTV guide")
+	assert.Contains(t, body, "Preview", "enabled is false: the channels stay on the XMLTV guide")
 }
 
 // TestTheSourcesPageShowsTheGuideSourcesAndCategories is the custom-guides
