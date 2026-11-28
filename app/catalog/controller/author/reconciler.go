@@ -330,7 +330,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, a *catalogv1alpha1.Aut
 	// removal re-announces it under the same envelope id rather than losing
 	// it; an object that never held the finalizer never reaches here.
 	if controllerutil.ContainsFinalizer(a, name) {
-		r.publishItem(ctx, a, events.ActionDeleted, time.Now().UTC())
+		r.publishItem(ctx, a, events.ActionDeleted, itempass.Now(ctx))
 	}
 	if _, err := k8s.RemoveFinalizer(ctx, r.Client, a, name); err != nil {
 		return ctrl.Result{}, err
@@ -347,7 +347,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, a *catalogv1alpha1.Aut
 // as the last steps: an RPC failure surfaces on BooksSynced/Ready/Phase but
 // never blocks the rest of this same status apply from landing.
 func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Author) (ctrl.Result, error) {
-	now := time.Now().UTC()
+	now := itempass.Now(ctx)
 	monitored := ptr.Deref(a.Spec.Monitored, true)
 	conditions := append([]metav1.Condition(nil), a.Status.Conditions...)
 	// The DLQ projector's clustarr.io/dead-lettered annotation becomes the
@@ -674,7 +674,7 @@ func (r *Reconciler) syncBooks(ctx context.Context, a *catalogv1alpha1.Author, n
 	if !hasMetadata {
 		return out, nil
 	}
-	if !r.childSync.Due(r.ChildSync, a.UID, key, true) {
+	if !r.childSync.Due(r.ChildSync, a.UID, key, true, now) {
 		// Nothing a fan-out reads has moved since the last complete one:
 		// the Books the List found are what it would leave.
 		out.synced = true
@@ -719,7 +719,7 @@ func (r *Reconciler) syncBooks(ctx context.Context, a *catalogv1alpha1.Author, n
 		}
 	}
 	out.synced = true
-	r.childSync.Synced(r.ChildSync, a.UID, key, true)
+	r.childSync.Synced(r.ChildSync, a.UID, key, true, now)
 	return out, nil
 }
 

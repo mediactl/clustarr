@@ -198,10 +198,16 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	if o.SearchLivePerMinute > 0 {
 		rates[records.PaceSearch] = o.SearchLivePerMinute
 	}
+	// One clock for the loop and what paces it: a test that moves the
+	// pass's moment moves the pacer and the backlog gate with it.
+	clock := o.Clock
+	if clock == nil {
+		clock = time.Now
+	}
 	env := &remediation.Env{
 		Reader: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Bus: bus,
 		IO:    remediation.NewIOExecutor(max(o.IOWorkers, 1)),
-		Pacer: records.NewPacer(rates, time.Now), DataDir: o.DataDir,
+		Pacer: records.NewPacer(rates, clock), DataDir: o.DataDir,
 	}
 	if o.Dispatch != nil {
 		// catalog-search-normal's outstanding searches, rebuilt from the
@@ -215,7 +221,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	if !ok {
 		return errors.New("remediation: the subtitle backlog gate needs a bus with a StreamAdmin")
 	}
-	backlog := remediation.NewCaptionBacklog(admin, time.Now)
+	backlog := remediation.NewCaptionBacklog(admin, clock)
 	if err := mgr.Add(backlog); err != nil {
 		return fmt.Errorf("remediation: subtitle backlog gate: %w", err)
 	}

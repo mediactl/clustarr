@@ -296,7 +296,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, c *catalogv1alpha1.Com
 	// removal re-announces it under the same envelope id rather than losing
 	// it; an object that never held the finalizer never reaches here.
 	if controllerutil.ContainsFinalizer(c, name) {
-		r.publishItem(ctx, c, events.ActionDeleted, time.Now().UTC())
+		r.publishItem(ctx, c, events.ActionDeleted, itempass.Now(ctx))
 	}
 	if _, err := k8s.RemoveFinalizer(ctx, r.Client, c, name); err != nil {
 		return ctrl.Result{}, err
@@ -312,7 +312,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, c *catalogv1alpha1.Com
 // from landing. A ComicVine and a MangaDex Comic take the same path; only
 // the id the issue listing is keyed by differs (sourceIDs).
 func (r *Reconciler) reconcileNormal(ctx context.Context, c *catalogv1alpha1.Comic) (ctrl.Result, error) {
-	now := time.Now().UTC()
+	now := itempass.Now(ctx)
 	monitored := ptr.Deref(c.Spec.Monitored, true)
 	conditions := append([]metav1.Condition(nil), c.Status.Conditions...)
 	// The DLQ projector's clustarr.io/dead-lettered annotation becomes the
@@ -600,7 +600,7 @@ func (r *Reconciler) syncIssues(ctx context.Context, c *catalogv1alpha1.Comic, n
 	// before the flip's apply reaches the cache, where a key read as false
 	// missed the recorded one and fetched the issue list again to create
 	// nothing.
-	if !r.issueSync.Due(r.ChildSync, c.UID, issueSyncKey(c), true) {
+	if !r.issueSync.Due(r.ChildSync, c.UID, issueSyncKey(c), true, now) {
 		// Nothing a fan-out reads has moved since the last complete one:
 		// the Issues the List found are what it would leave.
 		return true, done(), nil
@@ -643,7 +643,7 @@ func (r *Reconciler) syncIssues(ctx context.Context, c *catalogv1alpha1.Comic, n
 	// The pass that completes the first fan-out also flips the flag, which
 	// is no input to the key, so the next pass's key matches and the flip
 	// costs no second fetch.
-	r.issueSync.Synced(r.ChildSync, c.UID, issueSyncKey(c), true)
+	r.issueSync.Synced(r.ChildSync, c.UID, issueSyncKey(c), true, now)
 	return true, done(), nil
 }
 

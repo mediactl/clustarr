@@ -159,7 +159,7 @@ func (r *Reconciler) idleAtStart(ctx context.Context, o client.Object) bool {
 	if err != nil {
 		return false
 	}
-	return rollup.LeafIdleAtStart(IdleInputs(m, monitored, time.Now().UTC()))
+	return rollup.LeafIdleAtStart(IdleInputs(m, monitored, itempass.Now(ctx)))
 }
 
 func (r *Reconciler) reporter() rollup.Reporter { return rollup.Reporter{Recorder: r.Recorder} }
@@ -278,7 +278,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, m *catalogv1alpha1.Aud
 	// removal re-announces it under the same envelope id rather than losing
 	// it; an object that never held the finalizer never reaches here.
 	if controllerutil.ContainsFinalizer(m, name) {
-		r.publishItem(ctx, m, events.ActionDeleted, time.Now().UTC())
+		r.publishItem(ctx, m, events.ActionDeleted, itempass.Now(ctx))
 	}
 	if _, err := k8s.RemoveFinalizer(ctx, r.Client, m, name); err != nil {
 		return ctrl.Result{}, err
@@ -292,7 +292,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, m *catalogv1alpha1.Aud
 // whatever metadata is cached, the MediaFile/Download rollup folded in and
 // the phase decided (PhaseInputs over rollup.LeafPhase).
 func (r *Reconciler) reconcileNormal(ctx context.Context, m *catalogv1alpha1.Audiobook) (ctrl.Result, error) {
-	now := time.Now().UTC()
+	now := itempass.Now(ctx)
 	// The Audiobook's own flag, and its Author's once design W1.3 lands in
 	// itemread.Monitored (D3).
 	monitored, err := itemread.Monitored(ctx, r.Client, m)

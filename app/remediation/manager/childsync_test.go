@@ -66,8 +66,8 @@ func TestTheChildSyncMemoOutlivesTheManager(t *testing.T) {
 
 	// The memo of the last manager decides the next one's fan-out.
 	var memo childsync.Memo
-	assert.False(t, memo.DueAt(second, "series", k, true, at.Add(time.Hour)))
-	assert.True(t, new(childsync.Memo).DueAt(second, "series", k, true, at.Add(childsync.StoreValidity)))
+	assert.False(t, memo.Due(second, "series", k, true, at.Add(time.Hour)))
+	assert.True(t, new(childsync.Memo).Due(second, "series", k, true, at.Add(childsync.StoreValidity)))
 
 	_, _, ok = ChildSyncStore(open("v2")).Last("series")
 	assert.False(t, ok, "a record made by another version of the fan-outs was kept")

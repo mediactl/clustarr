@@ -117,13 +117,10 @@ type Memo struct {
 // metadata yet has no Key to compare and is always due; callers pass
 // hasMetadata false for it -- or, as the Artist and Author do, list no
 // children until the metadata is cached, since D2 keys the fan-out on its
-// refresh and the first fan-out's monitor rules read it.
-func (m *Memo) Due(store Store, uid types.UID, k Key, hasMetadata bool) bool {
-	return m.DueAt(store, uid, k, hasMetadata, time.Now())
-}
-
-// DueAt is Due at now.
-func (m *Memo) DueAt(store Store, uid types.UID, k Key, hasMetadata bool, now time.Time) bool {
+// refresh and the first fan-out's monitor rules read it. now is the pass's
+// moment (itempass.Now): a stored record is read against it, never against
+// the process's clock.
+func (m *Memo) Due(store Store, uid types.UID, k Key, hasMetadata bool, now time.Time) bool {
 	if !hasMetadata {
 		return true
 	}
@@ -149,13 +146,13 @@ func (m *Memo) DueAt(store Store, uid types.UID, k Key, hasMetadata bool, now ti
 // Synced records a complete fan-out of uid under k, in store too when
 // there is one. A container with no metadata records nothing: its next
 // pass is due regardless.
-func (m *Memo) Synced(store Store, uid types.UID, k Key, hasMetadata bool) {
+func (m *Memo) Synced(store Store, uid types.UID, k Key, hasMetadata bool, now time.Time) {
 	if !hasMetadata {
 		return
 	}
 	m.remember(uid, k)
 	if store != nil {
-		store.Record(uid, k, time.Now())
+		store.Record(uid, k, now)
 	}
 }
 
