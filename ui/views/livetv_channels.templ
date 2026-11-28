@@ -369,7 +369,7 @@ templ channelsFindBar(p ChannelsPage) {
 }
 
 templ channelsFilterCount(f ChannelFilter) {
-	<span id="channels-filter-count" data-filter-count hidden?={ f.Active() == 0 }>{ fmt.Sprint(f.Active()) }</span>
+	<span id="channels-filter-count" data-filter-badge hidden?={ f.Active() == 0 }>{ fmt.Sprint(f.Active()) }</span>
 }
 
 // channelsFilterPanel is the filter circle's panel (a popover on a desktop,
@@ -1017,9 +1017,12 @@ func categoryCellAttrs(r projection.ChannelRow) templ.Attributes {
 // override, or the category rule that matched.
 func ruleLabel(rule string) string {
 	if rule == "override" {
-		return "by its override"
+		return "Chosen by hand"
 	}
-	return "rule " + rule
+	// "Sports[1]" is the category's first rule: the page says which
+	// category's rules, not the config's index (the designer's round 7).
+	name, _, _ := strings.Cut(rule, "[")
+	return "Rule: " + name
 }
 
 // CategoryPicker is a channel's category picker (spec.category), loaded on
@@ -1249,30 +1252,24 @@ func channelReasonVariant(reason string) badge.Variant {
 templ PlaylistPaneView(p PlaylistPane) {
 	@card.Card(card.Props{ID: "playlist-pane", Size: card.SizeSm}) {
 		@card.Header() {
-			@card.Title(card.TitleProps{Class: "text-lg font-semibold"}) {
-				Playlist
+			@card.Title() {
+				Add Channels
 			}
 			if p.Loaded {
-				@card.Action() {
-					<span class="text-xs text-muted-foreground">{ fmt.Sprint(p.Total) } entries</span>
+				@card.Description() {
+					{ thousands(p.Total) } entries in the playlist
 				}
 			}
 		}
 		@card.Content() {
-			if len(p.Filters) > 0 {
-				<div class="flex flex-wrap gap-1">
-					for _, f := range p.Filters {
-						@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
-							{ f }
-						}
-					}
-				</div>
-			}
 			// The search redraws the entries alone (#playlist-results),
 			// never itself (2026-11-17): replacing the pane took the box
 			// and what was typed into it while a request was out.
+			// The search on its own row, the narrowing under it (design spec
+			// §6.19: a phone squeezed the field to "Nai…" beside two pop-ups).
 			<form
-				class="flex flex-wrap items-center gap-2"
+				data-playlist-form
+				class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2"
 				hx-get="/livetv/channels/playlist"
 				hx-target="#playlist-results"
 				hx-select="#playlist-results"
@@ -1280,7 +1277,7 @@ templ PlaylistPaneView(p PlaylistPane) {
 				hx-trigger="input changed delay:300ms, change"
 			>
 				<input type="hidden" name="provider" value={ p.Provider }/>
-				@input.Input(input.Props{ID: "playlist-q", Type: "search", Name: "q", Value: p.Q, Placeholder: "Name, tvg-id or group", Class: "h-8 min-w-0 flex-1", Attributes: templ.Attributes{"aria-label": "Search the playlist"}})
+				@input.Input(input.Props{ID: "playlist-q", Type: "search", Name: "q", Value: p.Q, Placeholder: "Search Playlist", Class: "col-span-2 min-w-0", Attributes: templ.Attributes{"aria-label": "Search the playlist"}})
 				@filterSelect("group", "Group", "Every group", groupOptions(p.Groups), p.Group)
 				@filterCheck("all", "Every entry", p.All)
 			</form>
@@ -1322,51 +1319,56 @@ func playlistPageAttrs(p PlaylistPane, n int) templ.Attributes {
 // PlaylistEntryRow is one playlist entry: its channel's number, or Add as
 // channel when the provider's filters admit it.
 templ PlaylistEntryRow(e PlaylistPaneEntry) {
-	@item.Item(item.Props{ID: e.ID, Size: item.SizeXs, Class: "rounded-none px-0", Attributes: templ.Attributes{"data-playlist-entry": e.Key}}) {
+	@item.Item(item.Props{ID: e.ID, Size: item.SizeXs, Class: "flex-nowrap rounded-none px-0", Attributes: templ.Attributes{"data-playlist-entry": e.Key}}) {
 		@item.Media() {
 			@channelLogo(e.LogoPath, "")
 		}
 		@item.Content() {
-			@item.Title(item.TitleProps{Class: "truncate text-sm font-normal"}) {
+			@item.Title(item.TitleProps{Class: "truncate"}) {
 				{ e.Name }
 			}
-			@item.Description(item.DescriptionProps{Class: "truncate text-xs"}) {
-				{ e.Group }
-				if e.TvgID != "" {
-					{ " · " + e.TvgID }
+			// Its status in its gray line: the lineup's category or why it
+			// is left out, the channel it already is, or why it cannot be
+			// added; then its group.
+			@item.Description(item.DescriptionProps{Class: "truncate"}) {
+				if e.PlanCategory != "" {
+					<span data-plan-category={ e.PlanCategory } title="The lineup's category">{ e.PlanCategory + " · " }</span>
+				} else if e.PlanDropped != "" {
+					<span data-plan-dropped={ e.PlanDropped } title={ planDroppedTitle(e) }>{ capitalise(dropLabel(e.PlanDropped)) + " · " }</span>
 				}
+				if e.Number != "" {
+					<span data-playlist-added class="text-status-ok">{ "Channel " + e.Number + " · " }</span>
+				} else if !e.Candidate {
+					<span title="Add a filter that admits it in the provider's settings">{ "Not in the filters · " }</span>
+				}
+				{ e.Group }
 			}
 		}
-		@item.Actions() {
-			if e.PlanCategory != "" {
-				@badge.Badge(badge.Props{Variant: badge.VariantOutline, Attributes: templ.Attributes{"data-plan-category": e.PlanCategory, "title": "The lineup's category"}}) {
-					{ e.PlanCategory }
-				}
-			} else if e.PlanDropped != "" {
-				@badge.Badge(badge.Props{Variant: badge.VariantGhost, Attributes: templ.Attributes{"data-plan-dropped": e.PlanDropped, "title": planDroppedTitle(e)}}) {
-					{ dropLabel(e.PlanDropped) }
-				}
-			}
-			if e.Number != "" {
-				@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
-					{ "Channel " + e.Number }
-				}
-			} else if e.Candidate {
+		if e.Number == "" && e.Candidate {
+			@item.Actions() {
 				@button.Button(button.Props{
-					Size: button.SizeXs, Variant: button.VariantOutline,
+					Size: button.SizeXs, Variant: button.VariantSecondary,
 					Attributes: templ.Attributes{
-						"hx-post":   "/livetv/channels/add",
-						"hx-vals":   hxVals("provider", e.Provider, "key", e.Key, "name", e.Name),
-						"hx-target": "#" + e.ID, "hx-swap": "outerHTML",
+						"hx-post":    "/livetv/channels/add",
+						"hx-vals":    hxVals("provider", e.Provider, "key", e.Key, "name", e.Name),
+						"hx-target":  "#" + e.ID, "hx-swap": "outerHTML",
+						"aria-label": "Add " + e.Name,
 					},
 				}) {
-					Add as channel
+					Add
 				}
-			} else {
-				<span class="text-xs text-muted-foreground" title="Add a filter that admits it in the provider's settings">not in the filters</span>
 			}
 		}
 	}
+}
+
+// capitalise is s with its first letter upper-cased, for a word that
+// starts a line.
+func capitalise(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // planDroppedTitle is a playlist entry's drop reason in full.

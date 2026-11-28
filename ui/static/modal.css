@@ -92,7 +92,7 @@ body:has([data-slot="dialog-content"][data-open]) [data-slot="alert-dialog-overl
 [data-modal-danger] :is([data-slot="button"], .group\/button):hover { background: var(--platter-hover); }
 [data-modal-danger] :is([data-slot="button"], .group\/button) svg { display: none; }
 /* The navigation bar's Save is a compact prominent capsule. */
-[data-sheet-bar] [type="submit"] { height: 2rem; padding-inline: 1rem; }
+[data-sheet-bar] [type="submit"] { height: var(--ctl-h); padding-inline: var(--ctl-px-sm); }
 
 /* The form body (2026-11-28): a section is a grouped platter, its fields one
    column, a hairline between; a read-only value reads as text; a switch row

@@ -375,7 +375,7 @@ func TestThePlaylistPanePagesAndSearchesServerSide(t *testing.T) {
 	assert.Zero(t, strings.Count(body, "data-playlist-entry="), "not a candidate: the provider's filters leave it out")
 	body = get(t, srv, "/livetv/channels/playlist?provider=media%2Fargon-tv&all=1&q=hbo").Body.String()
 	assert.Contains(t, body, "1010")
-	assert.Contains(t, body, "sports", "the provider's filters as chips")
+	requireTag(t, body, `data-playlist-added`) // an entry that is a channel says so in its gray line (no wall of filter chips, 2026-11-28)
 }
 
 func TestAddAsChannelTakesTheNextFreeNumber(t *testing.T) {
@@ -522,7 +522,7 @@ func TestTheChannelsPageShowsCategoryAndSource(t *testing.T) {
 
 	espn := rowOf(t, body, "argon-tv-espn")
 	assert.Contains(t, tagWith(t, espn, `data-channel-category`), `data-channel-category="Sports"`, "the category the lineup gave it")
-	assert.Contains(t, espn, "rule Sports[1]", "the rule that placed it")
+	assert.Contains(t, espn, "Rule: Sports", "the rules that placed it, without the config's index")
 	assert.Contains(t, tagWith(t, espn, `data-channel-source`), `data-channel-source="plex"`)
 	assert.Contains(t, espn, "Plex", "the guide source in use")
 	assert.Regexp(t, `data-channel-name[^>]*>ESPN<`, espn) // the lineup's trimmed name, which the tuner serves, not the playlist's "ESPN HD"
@@ -537,7 +537,7 @@ func TestTheChannelsPageShowsCategoryAndSource(t *testing.T) {
 	cnn := rowOf(t, body, "argon-tv-cnn")
 	trigger = requireTag(t, cnn, `hx-get="/livetv/channels/media/argon-tv-cnn/category"`)
 	assert.Contains(t, from(t, cnn, trigger), ">News<", "the override's category")
-	assert.Contains(t, cnn, "by its override", "a person's category, not a rule's")
+	assert.Contains(t, cnn, "Chosen by hand", "a person's category, not a rule's")
 	assert.Contains(t, tagWith(t, cnn, `data-channel-source`), `data-channel-source="xmltv"`)
 
 	dup := rowOf(t, body, "argon-tv-espn2")
