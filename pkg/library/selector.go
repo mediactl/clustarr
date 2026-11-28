@@ -151,6 +151,10 @@ const OwnersExpr = `body->'metadata'->'ownerReferences'`
 // jsonb_path_ops: containment and nothing else, at about a third the size).
 func (s *Schema) OwnersIndexName() string { return s.Table + "_owners" }
 
+// VersionIndexName names the kind's index over its rows' versions, which a
+// read of the rows written since a floor uses (Store.Since).
+func (s *Schema) VersionIndexName() string { return s.Table + "_version" }
+
 // sqlArgs numbers a statement's arguments.
 type sqlArgs struct{ args []any }
 

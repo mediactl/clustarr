@@ -18,6 +18,7 @@ package remediation
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -77,6 +78,17 @@ func TestAPassTakesWhatAskedForIt(t *testing.T) {
 	assert.Len(t, w.take(k), wakeNotesMax)
 	assert.Empty(t, w.now)
 	assert.Empty(t, w.later)
+
+	// A start queues every key; once they are passed the table gives the
+	// room back.
+	for i := range 2 * wakeTableShrink {
+		w.note(Key{Kind: KindMediaFile, Namespace: "media", Name: fmt.Sprint(i)}, "S1"+StartSuffix)
+	}
+	require.Equal(t, 2*wakeTableShrink, w.peak)
+	for i := range 2 * wakeTableShrink {
+		require.Equal(t, []string{"S1" + StartSuffix}, w.take(Key{Kind: KindMediaFile, Namespace: "media", Name: fmt.Sprint(i)}))
+	}
+	assert.Zero(t, w.peak, "the table kept the room of a start's queue")
 
 	var none *wakeTable
 	none.note(k, "S1")
