@@ -429,6 +429,13 @@ type passInfo struct {
 	// whose effect ran, a field manager's set, or the status itself.
 	wrote bool
 	by    string
+	// pacedOnly is whether all the pass wrote was paced requests
+	// (pacedWrite): such a pass did work that was waiting for its slot in
+	// the record pacer, which a start empties.
+	pacedOnly bool
+	// fields names the top-level status fields the pass's own apply moved,
+	// when it moved any (names, never values): what a miss is read by.
+	fields []string
 }
 
 type passInfoKey struct{}
@@ -499,8 +506,60 @@ func anyLeavesProcess[E any](effects []E) bool {
 
 // notePassWrote records that a pass changed something, and what did.
 func notePassWrote(ctx context.Context, by string) {
+	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok {
+		if !p.wrote || p.pacedOnly {
+			p.by = by // what wrote first, a paced request giving way to anything else
+		}
+		p.wrote, p.pacedOnly = true, false
+	}
+}
+
+// notePassPaced records that a pass wrote a paced request and, so far,
+// nothing else.
+func notePassPaced(ctx context.Context, by string) {
 	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok && !p.wrote {
-		p.wrote, p.by = true, by
+		p.wrote, p.by, p.pacedOnly = true, by, true
+	}
+}
+
+// notePassFields records the status fields the pass's own apply moved.
+func notePassFields(ctx context.Context, fields []string) {
+	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok {
+		p.fields = fields
+	}
+}
+
+// pacedWrite reports a request written through the record pacer: the
+// planner reserved a slot for it, and returned the slot as its due time
+// for as long as the slot was ahead (the probe's low lane, the markers'
+// requests). The pacer is the leader's and starts empty, so a manager's
+// start hands every such key a slot at once: the start-up pass writes
+// early what a start that left the key alone writes at its stored due
+// time. Deferred work brought forward, not work missed.
+func pacedWrite(e any) bool {
+	w, ok := e.(RecordWrite)
+	return ok && w.Pace != ""
+}
+
+// noteEffects records what a batch of effects that ran wrote: nothing when
+// none leaves the process, a paced request when all that do are, else a
+// write.
+func noteEffects[E any](ctx context.Context, by string, effects []E) {
+	wrote, unpaced := false, false
+	for _, e := range effects {
+		if !leavesProcess(e) {
+			continue
+		}
+		wrote = true
+		if !pacedWrite(e) {
+			unpaced = true
+		}
+	}
+	switch {
+	case unpaced:
+		notePassWrote(ctx, by)
+	case wrote:
+		notePassPaced(ctx, by)
 	}
 }
 

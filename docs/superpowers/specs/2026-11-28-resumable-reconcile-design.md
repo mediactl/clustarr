@@ -645,6 +645,24 @@ hundred are files with no transcode block, passed before, their next due time a 
 -- the planner took an admission grant and gave it back, a `LedgerRelease`. What is left
 to read at the next start: Series/item 9, Movie/item 2.
 
+**The first start that could count** (set 9, 20:18Z: armed, every source compared, no
+fan-out) had four misses, so it does not: the rule is three starts with none.
+
+- Two films not yet available: their `Available` condition was marked True and then False
+  in every pass, so its transition time, and the object, moved every time. A pass that is
+  not idempotent, fixed at the source. The per-planner time test, extended to every kind's
+  own `ReconcileItem`, is what catches the class (a prerequisite for the flip).
+- One file whose markers analysis was requested by the start-up pass. Read against the
+  planner: the request goes through the record pacer, which hands out a slot and makes it
+  the planner's due time while the slot is ahead. The pacer is the leader's and starts
+  empty, so a start gives every waiting key a slot at once. Deferred work brought forward:
+  a start that leaves the key alone writes the same request at the key's stored due time.
+  A pass that wrote only paced requests (`RecordWrite.Pace`) is counted apart
+  (`clustarr_start_shadow_paced_total`), not as a miss.
+- One Series whose second pass, on a timer seventy seconds into the start, moved its
+  status, with nothing in status to say which field. A miss now names the top-level
+  status fields its apply moved, a condition by its type (names, never values).
+
 **Work in flight recovers through what already exists** (read against the code and ruled
 2026-11-28): the three raw sources classed in-flight need no predicate of their own.
 
