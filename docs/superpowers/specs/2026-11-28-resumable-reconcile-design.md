@@ -1,0 +1,364 @@
+# Resumable reconciliation: the design for ADR-0025's wave 2
+
+**Status: reviewed by the architect 2026-11-28; steps 2.0 and 2.1 approved to build, 2.2
+onward as amended here (§3.3-§3.6 carry the review's five required changes). Nothing here
+is built.** It amends ADR-0025's parts 1, 2 and 5 (§6).
+Parts 1, 2, 3, 5 and 11 of [ADR-0025](../../adr/0025-manager-work-proportional-to-change.md).
+The measurements and the cursor table this starts from are in
+[the load design](2026-11-28-manager-load-design.md) (§1, §4). File and line references are
+to the tree as read on 2026-11-28.
+
+## 1. What a start costs today, and the target
+
+A start with almost nothing changed, on 2 CPU (sha-28702aa, 12:46Z):
+
+| | Measured | ADR-0025 acceptance |
+| --- | --- | --- |
+| Passes in the first 30 minutes | 62,960 (54,020 NAS stats) | at most 1% of keys in 10 minutes |
+| Until the queue drained | about 15 minutes | settled within 60 seconds |
+| Writes | about 200 rows changed; 26,240 applies sent and merged to no change | at most 50 writes |
+| CPU, live heap, RSS | 0.54 cores average, 740 MiB, 1,121 MiB | peak RSS at most 1.25 times settled |
+| Scheduler latency p99 | 55-65 ms | at most 5 ms, starts included |
+
+Settled, the manager is already inside its garbage-collection and allocation lines
+(0.014 cores, 1.5 cycles a minute, 1.8 MB/s). About 1,500 passes still run per settled half
+hour against about 485 real changes, and nothing says what woke the other thousand.
+
+## 2. What the code does today (the seams this design uses)
+
+- **One queue.** The controller `mediafile` keys on `Key{Kind,Namespace,Name}`
+  (`app/remediation/key.go:27`), 16 workers, controller-runtime's priority queue, no rate
+  limiter. A wake carries no reason: the key is the whole payload.
+- **The start-up pass is the file arm's `CreateFunc`** (`sources.go:88`), which enqueues
+  every MediaFile in the initial list at low priority. Other code relies on it and says so:
+  the QualityProfile source skips its own initial list because "the files' initial list
+  already wakes every file at start" (`profilesource.go:84-89`); `recordsource` opens with
+  `WatchUpdatesOnly` because what was written before "is read by the pass the informer's
+  initial list enqueues" (`recordsource.go:166-169`); the naming and search sources the
+  same (`naming/partwake.go:50`, `search/sources.go:118`).
+- **Two sources fan a start out further**: a TranscodeProfile's or SubtitleProfile's
+  initial-list create enqueues every video file (`transcode/sources.go:69`,
+  `subtitles/sources.go:60`), and the first read of the MAL-Dubs list enqueues every anime
+  item (`itemsources.go:284`).
+- **A start is already partly suppressed for leaf items**: `rollup.Watch.SkipInitial` with
+  `LeafIdleAtStart` and Episode's `idleAtStart` decide idleness from status
+  (`rollup/leaf.go:72`, `episode/reconciler.go:160`). It is a heuristic over status, not a
+  cursor.
+- **Timers live in the queue.** Every due time a planner returns (the 24-hour file recheck,
+  `plan_probe.go:290`; the next subtitle search; a search plan's due) is a `RequeueAfter`,
+  so the queue holds one timer per key (21.6 MB plus 9 MB of metrics, settled) and a
+  restart loses all of them. Only a pass can put one back.
+- **No single place sees what a pass read.** Objects go through `passReader`
+  (`passreader.go:34`), which memoises `Get` and passes `List` through, and which actuators,
+  effects and `ownerGone` do not use. Records are read through a `records.Reader` each
+  stage builds for itself (the common point is `records.store.get`, `pkg/records/records.go:194`).
+  NAS calls go through `IOExecutor.run` (`io.go:104`). Nine leader-local books (the
+  admission and dispatch ledgers, the delivery book, the inbox, the backlog book, the
+  record pacer, the donor budget, the artwork index, the dubs and release-group indexes)
+  are read directly and none has a generation counter. `records.Pacer.Reserve` takes a slot
+  while gathering, so a pass is not read-only before it plans. Item stages read as they
+  plan: there is no gather step to hash before planning.
+- **The apply memo is in memory and partial.** `ApplyMemo` (`applymemo.go:34`) holds, per
+  item uid, the resourceVersion and the digest of the catalog manager's declaration; it is
+  consulted in `itemstatus.Apply` (`apply.go:76`). The other managers' sets (`ApplySet`) and
+  the file's status apply have none. A restart empties it, which is the 26,240 applies.
+- **Rows carry an ordered version.** A library row's `version` is its kind's sequence
+  number, set by the `stamp` trigger, which also drops an update that changes nothing
+  (`pkg/library/store.go:202`). `library.change` is the feed, trimmed to an hour. There is
+  no migration version: the DDL is idempotent, and a new table is a statement in `baseDDL`
+  with its grant.
+- **NATS.** The candidate and scan consumers are durable and ack after the decision
+  (`intake/candidates.go:81`, `scans.go:73`). Task events are acked after an in-memory
+  `DeliveryBook` call, not after status (`advisory/intake.go:140`). A record bucket's watch
+  remembers its last revision in memory and reopens from it after a disconnect
+  (`recordsource.go:216`). `ResetConsumer` is used nowhere. Leader-only runnables start
+  concurrently, in no order.
+
+## 3. The design
+
+### 3.1 Every wake has a trigger (part 11) — the first deliverable
+
+A **wake table** beside the queue: `map[Key]wake`, where a wake is the set of triggers that
+asked for the key since its last pass began, and (§3.3) the lowest sequence number per
+source among them. Every enqueue goes through one function, `wake(q, key, trigger, opts)`,
+and a source is registered wrapped (`tagged(src, trigger)`) so that the queue it is handed
+records its trigger; a handler with several reasons (the file arm: its own spec, a user's
+intent, a delete) names each. A pass takes and clears its key's entry when it begins, and a
+`RequeueAfter` it returns records its own trigger (`due`, `again`, `backoff`) the same way.
+
+The triggers are a closed list, a literal each, checked by a test as the logging subsystems
+are: `initial`, `start`, `inflight`, `spec`, `user`, `delete`, `file` (an item woken by its
+file), `parent` (naming), `own` (a kind's own watch), `profile`, `job`, `admission`,
+`record-<bucket>`, `book-<name>`, `dubs`, `due`, `again`, `backoff`, `pacer`.
+
+- `clustarr_remediation_wakes_total{kind,trigger}` counts every request, coalesced or not.
+- `clustarr_remediation_passes_total{kind,outcome,trigger}` gains the label: the first
+  trigger of the requests the pass answers.
+- `clustarr_manager_start_settled_seconds`: from taking the lease to the first moment the
+  start's work is drained (queue depth zero after the start sequence of §3.6 has finished).
+
+This changes no behaviour and ships alone. It answers the thousand unexplained settled
+passes and gives every later step its before and after.
+
+### 3.2 An unchanged apply is decided before it is sent (part 5)
+
+The memo becomes: for each `(object uid, field manager)`, the digest of the declaration
+last applied (the schema's digest in it) and the resourceVersion that apply produced. The
+same digest against the same resourceVersion is not sent. It is sound for the reason the
+in-memory one is: at that version the object is exactly what the last apply of that
+declaration left.
+
+- It covers every status apply the loop makes: the item's catalog declaration, the other
+  managers' sets, and the file's status. `pkg/k8s.PatchStatus` and `k8s.Apply` stay the only
+  writers; the memo is consulted by their callers in the loop, as `itemstatus.Apply` does.
+- It is persisted in `library.applied(uid, manager, version, digest)` and written by a
+  batch writer that flushes about once a second, after the apply has landed. A crash loses a second of entries: those
+  applies are sent once more and merge to nothing.
+- For a row, "version" is the row's version; for a custom resource, its resourceVersion.
+  Both stores are in the one table: the memo is the manager's, not the store's.
+
+**Ruled (review, 2026-11-28): the manager's memo, checked before the store, is part 5.**
+The ADR's wording was that *the store* keeps the hash and that custom resources keep theirs
+in `library.progress`; one table the manager writes leaves `Store.mutate` untouched (its
+equality check at `write.go:466` stays as the second line). The conditions:
+
+- the digest includes the field manager and the schema's digest (the library kind's, or the
+  CRD's);
+- after a restore of either store, `library.applied` is truncated (the restore runbooks say
+  so);
+- a deleted uid's rows are removed, by the collector or at the pacer's visit;
+- a lazy point read behind a bounded cache is preferred to loading every row at start (a
+  start touches few keys, and 110,000 rows are about 13 MB held for the life of the
+  process). Not blocking.
+
+### 3.3 Each source of events has a floor (parts 1 and 3)
+
+The ADR's cursor for a library row is per key (`passed_version`). That has a hole. A file's
+pass writes its row and then its progress; the write's event would wake the file's item; the
+manager dies before the item's pass. At the next start the file's row is not past its own
+`passed_version`, the item's row has not changed, and the item is not woken until the audit.
+
+A **floor per source** closes it and needs no per-key record:
+
+- A source is anything with an ordered sequence: each library kind's version sequence, each
+  record bucket's stream sequence, the MAL-Dubs and release-group buckets.
+- When an event at sequence `s` of source `S` wakes keys, each key's wake-table entry keeps
+  the lowest `s` per source, and `S` counts `s` as outstanding.
+- A pass that began after the event and ended without asking to be run again releases what
+  its entry held. A pass that fails, or returns `again`, keeps it.
+- `floor(S)` is one less than the lowest outstanding sequence, or the last sequence seen
+  when nothing is outstanding. Floors only move forward. They are written to
+  `library.cursor(source, floor, created)` every few seconds and before the client drains.
+- At a start, each source is replayed from its floor through the same handlers a live event
+  goes through, with the trigger `start`:
+  - a library kind: `SELECT namespace, name, version FROM library.<kind> WHERE version > $floor`,
+    which the primary key's order does not serve; it needs an index on `version` (one per
+    kind, in the same migration). It is exact however long the manager was down, because the
+    row carries its version. Deletes come from `library.change` while the floor is inside
+    the feed's hour; beyond it, from the keys in `library.progress` (§3.4) that have no row.
+  - a record bucket: the watch opens with `ResumeFromRevision(floor + 1)` instead of
+    `WatchUpdatesOnly`. A lost cursor is detected as the ADR says (the bucket's `Created`
+    differs from the stored one, or the floor is below the stream's first sequence) and
+    repaired by passing that domain's in-flight keys.
+- A handler that today compares the old object with the new has no old object in a replay.
+  It treats a replayed change as "anything may have changed": the key itself and every key
+  its map functions name. The count is what changed while no manager ran, plus what was
+  outstanding when the last one stopped.
+- Custom resources (about 3,500) have no ordered sequence the manager may rely on. Each
+  keeps `handled_rv` in `library.progress`, compared for equality with the cached object at
+  start. A shared input (a profile, a root folder, a provider) that differs fans out
+  through its existing map function into the pacer's first lane (§3.5), not the queue.
+
+**The rule the review set: a cursor advances only past events whose wakes are durable** --
+replayable from a floor, or written down as owed keys.
+
+- **Owed keys.** `library.owed(kind, namespace, name, trigger, since)`: a key that has been
+  asked for and whose wake could not be replayed. A custom resource has no floor, so the
+  hole of this section exists for it too (a Series' status write wakes its Episodes; a
+  crash before their passes loses the wake if the Series' `handled_rv` already names that
+  write). So `handled_rv` is written when the informer delivers the event carrying it, in
+  the same batch as owed rows for the keys that event woke, and never at the end of the
+  pass. The leader-local books and channel sources whose wakes neither consumer redelivery
+  nor the in-flight index covers (the backlog's grants, the dubs index) write owed rows the
+  same way; the inbox and task events are covered and write none. At a start the owed keys
+  are enqueued; a key's pass clears its own owed row.
+- **A straggler does not pin a floor.** A key that keeps failing, or keeps returning
+  `again`, would hold its source's floor back for days and make the next start replay them.
+  An outstanding sequence is released when the key's pass completes **or** when its
+  progress has a persisted `next_due` (a backoff, or an owed pass): the floor tracks only
+  work not yet made durable.
+- **Deletes and re-parenting.** A replay has no old object: a deleted MediaFile's feed
+  entry and progress row hold only its key and cannot wake its item, and a file moved from
+  item A to item B would wake only B. Progress carries `refs`, the keys this key's map
+  functions named at its last pass; a replay wakes the union of the stored refs and the
+  current object's, and a delete wakes the stored refs.
+- **Flush order.** A floor or a `handled_rv` is persisted only after the progress and owed
+  rows of the passes that released it: one transaction per flush. Otherwise a crash can
+  lose a `next_due` behind an advanced floor.
+
+### 3.4 Progress is small: due times and the audit's place (part 1)
+
+`library.progress(kind, namespace, name, uid, next_due, audited_at, planners_version,
+handled_rv, refs)`, one row per reconciled key, written by the same batch writer after the
+pass's own writes and effects have landed (`handled_rv` excepted, §3.3). It has an index on
+`next_due`.
+
+- **`next_due`** is the earliest due time the pass returned. A **due loader** reads, once a
+  minute, the keys due within the next two minutes and gives them to the queue with the
+  trigger `due`, at the timed priority. The queue then holds timers for two minutes of the
+  library, not all of it, and a restart loses none. A due time is no longer a
+  `RequeueAfter` beyond that window. After a long outage the overdue keys come as one
+  burst; that is accepted.
+- **The 24-hour file recheck moves to the pacer.** It is the same visit: every key once a
+  day. The probe planner stops returning `RecheckInterval` as a due time.
+- **`planners_version`** is a hash of one version constant per planner; a row whose value
+  differs is the pacer's second lane.
+- **`audited_at`** is when the pacer last passed the key (§3.5).
+
+**Ruled (review, 2026-11-28): no `inputs_digest`.** The ADR gave the digest two jobs: ending
+a woken pass whose inputs have not changed, and detecting drift. This design does both
+without it, and the inventory in §2 is why. It also removes the risk the review raised at
+the ADR's sign-off, an incomplete digest skipping a pass that was needed.
+
+- Drift is **a pass whose only trigger was the pacer, on a key whose `next_due` has not
+  passed, and which wrote**. If every input has a floor or a due time, a change has already
+  woken the key and the pass after it converged; a pacer pass that still writes names an
+  input with no cursor or a planner that is not deterministic.
+  `clustarr_audit_drift_total{kind,planner}` counts it, the planner being the one whose
+  output moved, and each count is logged with the status fields that moved: a change whose
+  event is still in flight (up to the feed's 15-second poll) can show as drift, so the
+  acceptance line reads "zero unexplained drift for 7 days" and each count is triaged by
+  its planner and fields. The wake table keeps the full set of triggers for this test; the
+  metric's label is the first.
+- A woken pass whose inputs have not changed is a spurious wake. §3.1 makes those visible
+  by trigger, and the fix is the source's predicate. Such a pass plans and, with §3.2,
+  sends nothing.
+- The digest in production needs a recorder at four read points and in nine books, a
+  generation counter on each book, the item stages split into gather and plan, and the
+  record pacer's reservation moved out of gathering. That is most of the loop rewritten to
+  save the planning of passes that §3.1 should remove at the source.
+- `TestEveryPassInputHasACursor` stays, and is where the recorder lives: in the test's
+  wiring, the pass reader, the records store, the IO executor and each book record what a
+  pass read, and an input with no registered floor, due time or version fails the test.
+
+### 3.5 One pacer (part 2)
+
+A leader-only runnable with three lanes, taken in order, at the lowest priority. The first
+drains at the live fan-out's rate (the existing bulk limiter, 25 a second): a profile
+edited a second before a roll must not take hours where the same edit a second after takes
+minutes. The second and third share the audit's rate, at most one key a second.
+
+1. keys named by a shared input's change at start (§3.3);
+2. keys whose `planners_version` differs, or that have no progress row;
+3. the audit: `ORDER BY audited_at NULLS FIRST`, a page at a time. At 72,000 keys a full
+   turn is about 24 hours at 0.83 keys a second.
+
+A pacer pass is an ordinary pass with the trigger `pacer`: it gathers (the NAS stat that
+was the 24-hour recheck), plans, and applies through the memo of §3.2. Metrics:
+`clustarr_pacer_passes_total{lane}`, `clustarr_audit_oldest_seconds`,
+`clustarr_audit_drift_total{kind,planner}`. The informers' `SyncPeriod` is set to 0, and a
+guard test holds the closed list of tickers (the inventory's list, with the admission
+controller's one-minute backstop named on it).
+
+### 3.6 A start, in order (parts 1 and 3)
+
+Leader-only runnables start in no order today. One **start sequence** runs on taking the
+lease, and everything that wakes a key waits for it: the controller's sources, the intake
+consumers, the advisory intake and every record source.
+
+1. Load `library.cursor`, `library.owed` and the custom resources' progress.
+2. Reset the two intake consumers and the task-event consumer, so what the last leader held
+   unacknowledged returns now and not after `AckWait`. This is used only if it passes a
+   test against a work-queue stream on the server fork; otherwise the 30 seconds stand.
+3. Rebuild the leader-local books from status: the dispatch ledger as it does today
+   (`ledger.go:205`), the admission ledger from the indexed transcode phases (one list by a
+   selectable field, instead of observing every file).
+4. Enqueue, with the trigger `inflight`, the keys whose status says work is in flight (the
+   indexed phases: searches, transfers, imports, transcodes, grafts, subtitles), because
+   the inbox, the delivery book and the record pacer are empty.
+5. Enqueue the owed keys; replay each source from its floor; compare the custom resources
+   (§3.3).
+6. Start the due loader and the pacer; release the consumers.
+
+**Initial-list events wake nothing**: the file arm's `CreateFunc`, the two profile
+fan-outs, every kind's own watch and the first read of the dubs list return at once for an
+initial-list event. `SkipInitial`, `LeafIdleAtStart` and `idleAtStart` go; the start
+sequence is the only source of a start's work.
+
+A task event is acked after its delivery is in status: the handler parks the event, wakes
+the key and waits for the pass to settle it, as the candidate consumer waits for the inbox
+(`candidates.go:81`), with `Retry` on a timeout.
+
+### 3.7 What the first start does
+
+There are no progress rows and no floors. Floors are set to each source's head; every key
+has no `planners_version` and enters the pacer's second lane, one turn of about a day;
+in-flight keys are passed at once. This is the ADR's cutover, which the owner accepted with
+the ADR. What changed while no manager ran during that one roll is seen when the pacer
+reaches it.
+
+## 4. Delivery: five rolls, each measured
+
+Each is its own deploy branch and tag, reviewed against the base it deploys on.
+
+| Step | What | Proves |
+| --- | --- | --- |
+| 2.0 | The wake table and the trigger label; the start-settled metric (§3.1). No behaviour changes. | What the settled thousand passes are; the make-up of a start by trigger. |
+| 2.1 | The persisted apply memo, for every manager and the file's status (§3.2). | The 26,240 sent-and-unchanged applies of a start become kept; the merge CPU and its allocation go. |
+| 2.2 | Floors and `library.cursor`; owed keys; `recordsource` resumes from its floor; `library.progress` (with `refs`) and the due loader, written but not yet relied on (§3.3, §3.4). The start-up pass still runs. **Shadow mode**: the start sequence computes what it would have woken, and every key the start-up pass writes that the start sequence did not name is counted (`clustarr_start_shadow_missed_total{kind,planner}`). | That the start query misses nothing, on real starts with real changes, before anything depends on it. |
+| 2.3 | The pacer and the audit; the 24-hour recheck moves to it; `SyncPeriod` 0; the ticker guard (§3.5). | Drift is zero; the audit's age holds under 36 hours. |
+| 2.4 | The flip: initial-list events wake nothing; the start sequence orders the start; task events ack after status; the consumer reset if its test passed (§3.6). Shadow mode is removed. | The restart line of the acceptance table. |
+
+2.4 ships only after shadow mode has counted zero misses over at least three starts,
+among them one after an outage of an hour or more during which agents wrote records and
+downloads ran, and one after a `kill -9` during settled activity (the hole of §3.3 itself).
+A key whose `next_due` had passed is not a miss. Shadow mode also reports the keys the
+start sequence named that the start-up pass found unchanged, the measure of over-waking.
+
+`transcodeprofile.overlap` (10% of settled CPU: every video file's labels per profile on a
+5-minute TTL) and `transcodeprofile.writeStatus`'s uncached read on every reconcile are
+their own small diff, shipped with the Live TV render change and not in 2.0, which stays
+behaviour-neutral for a clean before and after.
+
+## 5. Tests and guards
+
+- `TestEveryPassInputHasACursor` (§3.4), built through the real loop, falsified by adding a
+  read of a book with no registration.
+- `TestAStartWithNothingChangedPassesNothing`: a store and an apiserver with files and
+  items at rest, progress and floors written by a first manager; a second manager's start
+  passes no key. Falsified by restoring the file arm's initial-list enqueue.
+- `TestAWakeLostToACrashIsReplayed`: the hole of §3.3, by stopping the first manager
+  between a file's write and its item's pass. Falsified by persisting the floor at the
+  source's head instead of the lowest outstanding sequence.
+- A lost cursor per kind of source: a bucket made again, a floor below the stream's first
+  sequence, a floor beyond the feed's hour with a delete in between.
+- The closed list of triggers and the closed list of tickers.
+- A time test per planner: the same inputs at `t` and `t+Δ` plan the same unless `t+Δ` is
+  past the due time it returned.
+- The reset of a work-queue consumer on the server fork (an embedded server), before §3.6
+  step 2 is relied on.
+- Each step is proven on the kind cluster (`test/e2e`) before talos.
+
+## 6. What this amends
+
+ADR-0016 (the start-up pass and the 24-hour recheck go; the pacer is the backstop),
+ADR-0019 (a dropped wake is bounded by a floor, then by the audit), ADR-0020 (floors are
+written before the drain; limit markers on the record buckets), ADR-0024 §3.3 (two tables
+and one index per kind beside the contract with cluster-plex, which reads none of them),
+and ADR-0025 itself, by the review's ruling: part 1 loses `inputs_digest`,
+`passed_version` and `passed_generation` in favour of floors per source and owed keys;
+part 2's drift rule is the pacer-only pass that wrote, and its acceptance line "zero
+unexplained drift"; part 5's memo is the manager's.
+
+## 7. The review's rulings (2026-11-28)
+
+1. The memo checked by the manager before the store: accepted, with §3.2's conditions.
+2. Floors and the drift rule in place of `inputs_digest`: accepted, with the refinements in
+   §3.4 and the five changes in §3.3 to §3.6.
+3. The 24-hour recheck as the pacer's visit: accepted. The cycle lengthens as the library
+   grows, which is already one of ADR-0025's revisit triggers.
+4. A change mask in `library.change`: not in wave 2, where the live path still has
+   informers and so the old objects. It is required in wave 5, when the feed consumer
+   replaces them (generation, labels, annotations, status-only, writer).
+5. Shadow mode's exit rule: strengthened as §4 now reads.
+6. `transcodeprofile.overlap` and `writeStatus`: their own diff, in the render roll.
