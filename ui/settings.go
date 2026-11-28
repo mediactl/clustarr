@@ -19,6 +19,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -28,6 +29,7 @@ import (
 	subtitlev1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
 	transcodev1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -360,4 +362,25 @@ func (s *Server) handleImportLists(w http.ResponseWriter, r *http.Request) {
 	if err := views.ImportLists(entries).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render import lists page", "err", err)
 	}
+}
+
+// handleSetImportListEnabled is a list card's Enabled switch (2026-11-28,
+// the Liquid Glass redesign): spec.enabled through the settings forms' one
+// patch, as the Live TV providers' switch.
+func (s *Server) handleSetImportListEnabled(w http.ResponseWriter, r *http.Request) {
+	var enabled bool
+	switch v := r.FormValue("enabled"); v {
+	case "true", "false":
+		enabled = v == "true"
+	default:
+		s.finishActionWith(w, r, fmt.Errorf("%w: enabled %q is neither true nor false", actions.ErrInvalid, v), "")
+		return
+	}
+	k, _ := actions.ConfigKindBySlug("importlists")
+	_, err := s.opts.Actions.UpdateConfig(r.Context(), k, r.PathValue("namespace"), r.PathValue("name"), map[string]any{"enabled": enabled})
+	done := "Disabled"
+	if enabled {
+		done = "Enabled"
+	}
+	s.finishActionWith(w, r, err, done)
 }

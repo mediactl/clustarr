@@ -158,8 +158,9 @@ func TestImportListsNoAuthRendersNoAuthState(t *testing.T) {
 
 // TestImportListsPageHasAddEditAndDelete: the Import Lists page manages
 // its lists (2026-09-24) through the settings forms -- Add above the rows,
-// Edit and Delete on each row, every link returning to this page -- and
-// the row actions ride the SSE-swapped rows, so they survive a refresh.
+// each card opening its list's sheet (whose Delete is the sheet's,
+// 2026-11-28), every link returning to this page -- and the cards' links
+// and switches ride the SSE-swapped rows, so they survive a refresh.
 func TestImportListsPageHasAddEditAndDelete(t *testing.T) {
 	entry := projection.ImportListEntry{
 		Ref: types.NamespacedName{Namespace: "media", Name: "trakt-watchlist"}, Kinds: []string{"movie"}, SourceType: "trakt",
@@ -175,9 +176,7 @@ func TestImportListsPageHasAddEditAndDelete(t *testing.T) {
 	rows := strings.Index(body, `id="import-lists-rows"`)
 	edit := strings.Index(body, `href="/settings/edit/importlists/media/trakt-watchlist?return=/import-lists"`)
 	require.Greater(t, edit, rows, "Edit sits in the swapped rows")
-	// Delete asks through the layout's confirm and posts by htmx, its return
-	// the Import Lists page: a card's own alert dialog sat in the live
-	// stream and was torn down by the next frame.
-	del := requireTag(t, body, `hx-post="/settings/delete/importlists/media/trakt-watchlist"`, `data-action="delete"`, `hx-confirm=`, `hx-target="#action-status"`)
-	require.Contains(t, del, `&#34;return&#34;:&#34;/import-lists&#34;`)
+	requireTag(t, body, `data-card-link`, `data-modal-open`, `href="/settings/edit/importlists/media/trakt-watchlist?return=/import-lists"`)
+	requireTag(t, body, `data-list-enabled`, `hx-post="/import-lists/media/trakt-watchlist/enabled"`)
+	require.NotContains(t, body, `hx-post="/settings/delete/importlists/`, "Delete is the sheet's, not the card's face")
 }

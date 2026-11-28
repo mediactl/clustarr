@@ -2487,6 +2487,29 @@ section[data-section] + section[data-section] {
 [data-settings-list] [data-enabled-badge="on"] {
   display: none;
 }
+/* A card that is a link (the Import Lists' cards): its [data-card-link]
+   covers it and opens its sheet; its own controls and links stay above. */
+[data-card-open] {
+  position: relative;
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+[data-card-open]:has(> [data-card-link]:hover) {
+  background-image: linear-gradient(var(--hover), var(--hover));
+}
+[data-card-link] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+[data-card-link]:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+[data-card-open] :is(a, button, [role="switch"], [data-slot="alert"]):not([data-card-link]) {
+  position: relative;
+  z-index: 2;
+}
 /* A row that is a link (its title's ::after covers it) keeps its own
    controls above the link. */
 [data-grouped] > [data-slot="item"] :is(form, [data-slot="item-actions"], [data-slot="item-media"]) {

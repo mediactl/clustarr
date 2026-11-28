@@ -125,6 +125,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /library-scans/{namespace}/{name}", s.handleLibraryScanDetail)
 	mux.HandleFunc("GET /import-lists", s.handleImportLists)
 	mux.HandleFunc("GET /events/import-lists", s.handleImportListsEvents)
+	mux.HandleFunc("POST /import-lists/{namespace}/{name}/enabled", s.handleSetImportListEnabled)
 	mux.HandleFunc("GET /settings", s.handleSettings)
 	mux.HandleFunc("GET /settings/{kind}", s.handleSettingsKind)
 	mux.HandleFunc("GET /settings/indexer-definition", s.handleSettingsDefinition)
