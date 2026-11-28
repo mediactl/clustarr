@@ -92,8 +92,10 @@ type StoredCursor struct {
 // that is work a resumable start would leave for twenty hours.
 const DueHorizon = 15 * time.Minute
 
-// shadowMissLog is how many of a start's misses are logged one by one.
-const shadowMissLog = 100
+// shadowMissLog is how many of a start's misses are logged one by one, for
+// each kind and what wrote: the first armed start's hundred were all one
+// planner's, and the eleven worth reading were not among them.
+const shadowMissLog = 20
 
 // shadowStart is one start's reckoning and what the start-up pass did
 // against it.
@@ -132,7 +134,6 @@ type shadowStart struct {
 	// hold: a start with any is the library's, and is counted out of the
 	// starts that show the cursors miss nothing.
 	wide     []string
-	logged   int
 	deadline time.Time
 }
 
@@ -536,8 +537,7 @@ func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *p
 	metrics.StartShadowMissedTotal.WithLabelValues(string(k.Kind), info.by).Inc()
 	sh.mu.Lock()
 	sh.missed[string(k.Kind)+"/"+info.by]++
-	log := sh.logged < shadowMissLog
-	sh.logged++
+	log := sh.missed[string(k.Kind)+"/"+info.by] <= shadowMissLog
 	sh.mu.Unlock()
 	if log {
 		logging.FromContext(ctx).Info("remediation: the start-up pass wrote for a key a resumable start would not have woken",
