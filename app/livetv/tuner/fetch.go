@@ -608,26 +608,42 @@ func (t *Tuner) putGuideChannels(ctx context.Context, p *provider, chans []xmltv
 
 // putJSON stores v as gzip JSON.
 func (t *Tuner) putJSON(ctx context.Context, name string, v any) {
+	_, _ = t.storeJSON(ctx, name, v)
+}
+
+// storeJSON is putJSON with the stored object's digest; false when it was
+// not stored.
+func (t *Tuner) storeJSON(ctx context.Context, name string, v any) (string, bool) {
 	var raw bytes.Buffer
 	if err := json.NewEncoder(&raw).Encode(v); err != nil {
 		logging.FromContext(ctx).Error("livetv: encode object", "object", name, "err", err)
-		return
+		return "", false
 	}
-	t.putGzip(ctx, name, raw.Bytes(), "application/json")
+	return t.storeGzip(ctx, name, raw.Bytes(), "application/json")
 }
 
 // putGzip stores b gzipped.
 func (t *Tuner) putGzip(ctx context.Context, name string, b []byte, contentType string) {
+	_, _ = t.storeGzip(ctx, name, b, contentType)
+}
+
+// storeGzip is putGzip with the stored object's digest, as the store
+// returned it; false when it was not stored. A tuner with no store stores
+// nothing and fails nothing.
+func (t *Tuner) storeGzip(ctx context.Context, name string, b []byte, contentType string) (string, bool) {
 	if t.o.Store == nil {
-		return
+		return "", true
 	}
 	var zb bytes.Buffer
 	zw := gzip.NewWriter(&zb)
 	_, _ = zw.Write(b)
 	_ = zw.Close()
-	if _, err := t.o.Store.Put(ctx, name, &zb, objectMeta(name, contentType)); err != nil {
+	info, err := t.o.Store.Put(ctx, name, &zb, objectMeta(name, contentType))
+	if err != nil {
 		logging.FromContext(ctx).Warn("livetv: store object", "object", name, "err", err)
+		return "", false
 	}
+	return info.Digest, true
 }
 
 // clamp cuts s to the CRD's error bound on a rune boundary.
