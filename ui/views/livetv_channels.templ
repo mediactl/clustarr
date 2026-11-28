@@ -18,7 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
-	"strings"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -134,8 +134,8 @@ type BlockLinks struct{ Provider, Start, HDHR, M3U, EPG string }
 
 // ChannelsPage is the Channels page's view.
 type ChannelsPage struct {
-	Rows      []projection.ChannelRow
-	Filter    ChannelFilter
+	Rows   []projection.ChannelRow
+	Filter ChannelFilter
 	// Counts are every channel's, the filter aside: the subtitle's.
 	Counts    ChannelCounts
 	Providers []ProviderOption
@@ -807,10 +807,10 @@ templ ChannelRowView(r projection.ChannelRow) {
 templ ChannelsBulkSheet(rows []projection.ChannelRow) {
 	{{ n := len(rows) }}
 	@FormDialog(FormDialogProps{
-		Title:  fmt.Sprintf("Edit %d Channels", n),
-		Size:   FormDialogSm,
-		FormID: "channels-bulk-edit",
-		Extra:  channelsBulkDelete(rows),
+		Title:      fmt.Sprintf("Edit %d Channels", n),
+		Size:       FormDialogSm,
+		FormID:     "channels-bulk-edit",
+		Extra:      channelsBulkDelete(rows),
 		Attributes: templ.Attributes{"data-channels-bulk-sheet": fmt.Sprint(n)},
 	}) {
 		<form id="channels-bulk-edit" data-modal-form hx-post="/livetv/channels/bulk" hx-target="#action-status" hx-swap="innerHTML" data-settings-form>
@@ -896,7 +896,116 @@ templ namedSegment(name, value, label string, on bool) {
 
 // channelEditPath is a channel's Edit Channel sheet.
 func channelEditPath(r projection.ChannelRow) string {
+	return "/livetv/channels/" + r.Namespace + "/" + r.Name + "/edit"
+}
+
+// channelSettingsPath is every setting of a channel, the generic form.
+func channelSettingsPath(r projection.ChannelRow) string {
 	return "/settings/edit/iptvchannels/" + r.Namespace + "/" + r.Name + "?return=" + channelsReturnPath
+}
+
+// ChannelSheet is Edit Channel (design spec §6.19): a header of the logo,
+// the name and where it comes from; General (number, name, active); Guide
+// (category, guide channel, Plex lineup: their pickers); Stream (the URL
+// and Copy); All Settings; Delete Channel. Save posts the changed fields to
+// the channel's edit, which answers its row and closes the sheet.
+templ ChannelSheet(r projection.ChannelRow) {
+	@FormDialog(FormDialogProps{
+		Title:      "Edit Channel",
+		Size:       FormDialogSm,
+		FormID:     "channel-sheet",
+		Extra:      channelSheetDelete(r),
+		Attributes: templ.Attributes{"data-channel-sheet": r.Namespace + "/" + r.Name},
+	}) {
+		<div data-channel-sheet-head class="mb-5 flex flex-col items-center gap-2 text-center">
+			@channelLogo(r.LogoPath, r.Number)
+			<div class="text-headline text-label-1">{ r.DisplayName }</div>
+			<div class="text-footnote text-label-2">{ r.Provider + " · " + cmp.Or(r.Group, "No group") }</div>
+		</div>
+		<form id="channel-sheet" data-modal-form hx-post={ "/livetv/channels/" + r.Namespace + "/" + r.Name } hx-target={ "#channel-" + r.Name } hx-swap="outerHTML" data-settings-form>
+			<input type="hidden" name="gen" value={ strconv.FormatInt(r.Generation, 10) }/>
+			<input type="hidden" name="sheet" value="1"/>
+			<h3 data-group-header>General</h3>
+			<div data-sheet-group>
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "channel-number"}) {
+						Number
+					}
+					if r.LineupOn {
+						<div class="text-body text-label-2 tabular-nums">{ r.Number }</div>
+						@field.Description() {
+							Numbered by the lineup's category.
+						}
+					} else {
+						@input.Input(input.Props{ID: "channel-number", Name: "number", Value: r.Number, Attributes: templ.Attributes{"inputmode": "decimal", "autocomplete": "off"}})
+					}
+				}
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "channel-name"}) {
+						Name
+					}
+					@input.Input(input.Props{ID: "channel-name", Name: "name", Value: r.DisplayName, Attributes: templ.Attributes{"autocomplete": "off"}})
+				}
+				if !r.LineupOn {
+					@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "items-center", Attributes: templ.Attributes{"data-switch-row": true}}) {
+						<input type="hidden" name="active" value="false"/>
+						@field.Content() {
+							@field.Label(field.LabelProps{For: "channel-active"}) {
+								Active
+							}
+						}
+						@switchcomp.Switch(switchcomp.Props{ID: "channel-active", Name: "active", Value: "true", DefaultChecked: r.Active})
+					}
+				}
+			</div>
+			<h3 data-group-header>Guide</h3>
+			<div data-filter-rows>
+				if r.LineupColumns && r.InLineup() {
+					@sheetPickerRow("Category", categoryChoice(r), "/livetv/channels/"+r.Namespace+"/"+r.Name+"/category", "")
+				}
+				@sheetPickerRow("Guide Channel", epgLabel(r.EPG), "/livetv/channels/"+r.Namespace+"/"+r.Name+"/epg", "font-mono")
+				if r.PlexGuide {
+					@sheetPickerRow("Plex Lineup", plexLabel(r), "/livetv/channels/"+r.Namespace+"/"+r.Name+"/plex", "")
+				}
+			</div>
+			<h3 data-group-header>Stream</h3>
+			<div data-filter-rows>
+				<div data-filter-row data-link-row>
+					<div class="min-w-0 flex-1">
+						@midTruncate(cmp.Or(r.StreamURL, "Not served yet"), 18, "font-mono text-footnote text-label-2")
+					</div>
+					@copyButton(r.StreamURL, "Copy Stream URL")
+				</div>
+			</div>
+			<a href={ templ.SafeURL(channelSettingsPath(r)) } data-modal-open class="mt-5 block text-tint" data-channel-all-settings>All Settings…</a>
+		</form>
+	}
+}
+
+// sheetPickerRow is one of Edit Channel's guide rows: its name, its value
+// and a chevron, loading its picker over the sheet.
+templ sheetPickerRow(label, value, href, class string) {
+	<button type="button" data-filter-row data-sheet-picker hx-get={ href } hx-target="#epg-picker" hx-swap="innerHTML">
+		<span class="text-body text-label-1">{ label }</span>
+		<span data-picker-value class={ "ml-auto min-w-0 truncate text-label-2 " + class }>{ value }</span>
+		@icon.Icon("chevron-right")(icon.Props{Class: "size-3.5 text-label-3"})
+	</button>
+}
+
+templ channelSheetDelete(r projection.ChannelRow) {
+	@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Class: "text-destructive", Attributes: channelSheetDeleteAttrs(r)}) {
+		Delete Channel
+	}
+}
+
+func channelSheetDeleteAttrs(r projection.ChannelRow) templ.Attributes {
+	a := confirmAttrs(fmt.Sprintf("Delete channel %s (%s)?", r.Number, r.DisplayName), "Its number, name and guide mapping go with it.", "Delete")
+	a["hx-post"] = "/livetv/channels/" + r.Namespace + "/" + r.Name + "/delete"
+	a["hx-vals"] = hxVals("sheet", "1")
+	a["hx-target"] = "#channel-" + r.Name
+	a["hx-swap"] = "outerHTML"
+	a["data-action"] = "delete-channel"
+	return a
 }
 
 // channelsEmpty is the table with nothing to show: no channels at all, a
@@ -1347,9 +1456,9 @@ templ PlaylistEntryRow(e PlaylistPaneEntry) {
 				@button.Button(button.Props{
 					Size: button.SizeXs, Variant: button.VariantSecondary,
 					Attributes: templ.Attributes{
-						"hx-post":    "/livetv/channels/add",
-						"hx-vals":    hxVals("provider", e.Provider, "key", e.Key, "name", e.Name),
-						"hx-target":  "#" + e.ID, "hx-swap": "outerHTML",
+						"hx-post":   "/livetv/channels/add",
+						"hx-vals":   hxVals("provider", e.Provider, "key", e.Key, "name", e.Name),
+						"hx-target": "#" + e.ID, "hx-swap": "outerHTML",
 						"aria-label": "Add " + e.Name,
 					},
 				}) {

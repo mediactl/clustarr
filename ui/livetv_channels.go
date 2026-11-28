@@ -310,6 +310,10 @@ func (s *Server) handleEditChannel(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if r.PostForm.Get("sheet") == "1" {
+		// Edit Channel's Save: the sheet closes; the row answers in place.
+		w.Header().Set("HX-Trigger", `{"modal-close":true}`)
+	}
 	for _, row := range s.channelRows(r.Context(), in) {
 		if row.Namespace == ns && row.Name == name {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -346,7 +350,30 @@ func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {
 		s.answerInPlace(w, r, err)
 		return
 	}
+	if r.FormValue("sheet") == "1" {
+		// From Edit Channel: the sheet closes and the table redraws.
+		w.Header().Set("HX-Trigger", `{"modal-close":true,"channels-changed":true}`)
+	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// handleChannelSheet is Edit Channel (design spec §6.19): the channel's
+// header, its number, name and state, its category and guides, its stream
+// URL to copy, a way to every setting, and Delete. A navigation to it goes
+// to the Channels page, which opens it from the hash.
+func (s *Server) handleChannelSheet(w http.ResponseWriter, r *http.Request) {
+	if !isHTMX(r) {
+		redirectToModal(w, r, "/livetv/channels")
+		return
+	}
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	for _, row := range s.channelRows(r.Context(), s.liveTVInputs(r.Context())) {
+		if row.Namespace == ns && row.Name == name {
+			s.renderModal(w, r, views.ChannelSheet(row))
+			return
+		}
+	}
+	notFound(w, r)
 }
 
 // bulkItem is one selected channel: the channel and the generation the
