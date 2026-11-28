@@ -248,3 +248,36 @@ func TestTheIndexNotesWhatMoved(t *testing.T) {
 	assert.False(t, Moved(all, ids, ""), "an anime without a MAL id moves only with the first list")
 	assert.True(t, Moved(true, nil, ""))
 }
+
+// What the index says of a first read, for a reader that knows whether the
+// list is the one its items were planned under: the list's name, the same
+// for the same ids in any order, and the ids asked of the index before it
+// had read anything -- the anime this process answered "not known" for.
+func TestTakeNamesTheListAndWhatWasAskedBeforeItWasRead(t *testing.T) {
+	ix := NewIndex()
+	assert.Equal(t, Ungoverned, ix.Lookup("41457"))
+	assert.Equal(t, Ungoverned, ix.Lookup("41457"))
+	assert.Equal(t, Ungoverned, ix.Lookup("")) // an anime with no MAL id
+	ix.Set(Record{Dubbed: []int{47, 41457}, Incomplete: []int{56352}})
+	assert.Equal(t, Dubbed, ix.Lookup("41457"), "asked after the read")
+
+	c := ix.Take()
+	assert.True(t, c.All)
+	assert.Equal(t, map[int]struct{}{41457: {}}, c.Unread)
+	assert.True(t, c.UnreadNoID)
+	require.NotEmpty(t, c.Digest)
+
+	again := ix.Take()
+	assert.False(t, again.All)
+	assert.Nil(t, again.Unread, "what was asked before the read was told twice")
+	assert.Equal(t, c.Digest, again.Digest)
+
+	other := NewIndex()
+	other.Set(Record{Dubbed: []int{41457, 47}, Incomplete: []int{56352}})
+	assert.Equal(t, c.Digest, other.Take().Digest, "the same list in another order has another name")
+	other.Set(Record{Dubbed: []int{41457}, Incomplete: []int{56352, 47}})
+	moved := other.Take()
+	assert.NotEqual(t, c.Digest, moved.Digest, "an id moved between the two lists and the name stood")
+	assert.False(t, moved.All)
+	assert.Nil(t, moved.Unread)
+}

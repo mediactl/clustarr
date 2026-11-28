@@ -34,11 +34,14 @@ package dubs
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -159,6 +162,11 @@ type Index struct {
 	pendingAll bool
 	pending    map[int]struct{}
 	signal     chan struct{}
+	// unread is the MAL ids asked of the index before it had read a list,
+	// unreadNoID whether an anime with no usable id was: the items a first
+	// read moves from "not known" whatever the list says (Take).
+	unread     map[int]struct{}
+	unreadNoID bool
 }
 
 // NewIndex is an Index that has read no list: every item Ungoverned.
@@ -229,6 +237,55 @@ func (ix *Index) TakeChange() (all bool, ids map[int]struct{}) {
 	return all, ids
 }
 
+// Change is what the index has to say since it was last asked.
+type Change struct {
+	// All is the first list read: every anime moved from Ungoverned. IDs
+	// are the MAL ids whose State moved since.
+	All bool
+	IDs map[int]struct{}
+	// Digest names the list the index holds now.
+	Digest string
+	// Unread is the MAL ids asked before the first read, UnreadNoID
+	// whether an anime with no usable id was: with All, the anime this
+	// process planned as "not known". A reader that knows the list is the
+	// one its items at rest were planned under wakes these in place of
+	// every anime.
+	Unread     map[int]struct{}
+	UnreadNoID bool
+}
+
+// Take is TakeChange with the list's name and what was asked before the
+// first read, all as of one moment.
+func (ix *Index) Take() Change {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	c := Change{All: ix.pendingAll, IDs: ix.pending, Digest: digestOf(ix.dubbed, ix.incomplete)}
+	ix.pendingAll, ix.pending = false, nil
+	if c.All {
+		c.Unread, c.UnreadNoID = ix.unread, ix.unreadNoID
+		ix.unread, ix.unreadNoID = nil, false
+	}
+	return c
+}
+
+// digestOf names a list by its content, whatever order it came in.
+func digestOf(dubbed, incomplete map[int]struct{}) string {
+	h := sha256.New()
+	for _, set := range []map[int]struct{}{dubbed, incomplete} {
+		ids := make([]int, 0, len(set))
+		for id := range set {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		for _, id := range ids {
+			_, _ = h.Write([]byte(strconv.Itoa(id)))
+			_, _ = h.Write([]byte{','})
+		}
+		_, _ = h.Write([]byte{';'})
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16])
+}
+
 // Moved reports whether malID's State is among a change TakeChange
 // returned.
 func Moved(all bool, ids map[int]struct{}, malID string) bool {
@@ -251,10 +308,28 @@ func (ix *Index) Lookup(malID string) State {
 		return Ungoverned
 	}
 	ix.mu.RLock()
-	defer ix.mu.RUnlock()
-	if !ix.loaded {
-		return Ungoverned
+	loaded := ix.loaded
+	ix.mu.RUnlock()
+	if !loaded {
+		// Asked before the list was read: remembered, so the first read
+		// can wake exactly these (Take).
+		ix.mu.Lock()
+		if !ix.loaded {
+			if id, err := strconv.Atoi(malID); err == nil {
+				if ix.unread == nil {
+					ix.unread = map[int]struct{}{}
+				}
+				ix.unread[id] = struct{}{}
+			} else {
+				ix.unreadNoID = true
+			}
+			ix.mu.Unlock()
+			return Ungoverned
+		}
+		ix.mu.Unlock()
 	}
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
 	id, err := strconv.Atoi(malID)
 	if err != nil {
 		return NotDubbed
