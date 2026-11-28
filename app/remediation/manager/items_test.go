@@ -19,6 +19,7 @@ package manager
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -50,7 +51,10 @@ import (
 // and Album's track sync goes through its cache.
 func TestItemsRunEveryItemKind(t *testing.T) {
 	var names []string
-	recorder := func(name string) k8sevents.EventRecorder { names = append(names, name); return nil }
+	recorder := func(name string) k8sevents.EventRecorder {
+		names = append(names, name)
+		return k8sevents.NewFakeRecorder(1)
+	}
 	bus := membus.New(nil)
 	t.Cleanup(func() { _ = bus.Close() })
 	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).Build()
@@ -63,46 +67,49 @@ func TestItemsRunEveryItemKind(t *testing.T) {
 	},
 		slices.Collect(maps.Keys(got)))
 
-	mov, ok := got[remediation.KindMovie].(*movie.Reconciler)
+	// Every kind is on the bus, and every handle it is given notes its
+	// writes in the pass's record: a kind handed a plain client, bus or
+	// recorder writes where neither a start's comparison nor the time test
+	// can see (the kind awaiting its document, publishing its refresh task
+	// on every pass, 2026-11-28).
+	for kind, it := range got {
+		v := reflect.ValueOf(it).Elem()
+		for _, field := range []string{"Client", "Bus", "Recorder"} {
+			f := v.FieldByName(field)
+			require.True(t, f.IsValid(), "%s has no %s", kind, field)
+			assert.True(t, remediation.Noted(f.Interface()), "%s is handed a %s that does not note its writes (%T)", kind, field, f.Interface())
+		}
+	}
+
+	_, ok := got[remediation.KindMovie].(*movie.Reconciler)
 	require.True(t, ok)
-	assert.Same(t, bus, mov.Bus)
-	ep, ok := got[remediation.KindEpisode].(*episode.Reconciler)
+	_, ok = got[remediation.KindEpisode].(*episode.Reconciler)
 	require.True(t, ok)
-	assert.Same(t, bus, ep.Bus)
 	alb, ok := got[remediation.KindAlbum].(*album.Reconciler)
 	require.True(t, ok)
 	assert.NotNil(t, alb.Releases, "the loop's Album path caches its releases")
-	assert.Same(t, bus, alb.Bus, "Album asks the metadata gateway for its tracks over the bus")
-	bk, ok := got[remediation.KindBook].(*book.Reconciler)
+	_, ok = got[remediation.KindBook].(*book.Reconciler)
 	require.True(t, ok)
-	assert.Same(t, bus, bk.Bus)
-	ab, ok := got[remediation.KindAudiobook].(*audiobook.Reconciler)
+	_, ok = got[remediation.KindAudiobook].(*audiobook.Reconciler)
 	require.True(t, ok)
-	assert.Same(t, bus, ab.Bus)
-	is, ok := got[remediation.KindIssue].(*issue.Reconciler)
+	_, ok = got[remediation.KindIssue].(*issue.Reconciler)
 	require.True(t, ok)
-	assert.Same(t, bus, is.Bus)
 	ser, ok := got[remediation.KindSeries].(*series.Reconciler)
 	require.True(t, ok)
-	assert.Same(t, bus, ser.Bus)
 	// The folder scan a series' first episodes ask for (smoke finding O8)
 	// reads /data through the loop's own executor.
 	assert.Equal(t, folderscan.Probe{IO: env.IO, DataDir: "/data"}, ser.Folders)
-	com, ok := got[remediation.KindComic].(*comic.Reconciler)
+	_, ok = got[remediation.KindComic].(*comic.Reconciler)
 	require.True(t, ok)
-	assert.Same(t, bus, com.Bus)
 	// The containers of albums and books (2026-11-10 design D2) ask the
 	// gateway for their children over the bus and scan their folder once
 	// the first are listed, as a Series does.
 	art, ok := got[remediation.KindArtist].(*artist.Reconciler)
 	require.True(t, ok)
-	assert.Same(t, bus, art.Bus)
 	assert.Equal(t, folderscan.Probe{IO: env.IO, DataDir: "/data"}, art.Folders)
 	aut, ok := got[remediation.KindAuthor].(*author.Reconciler)
 	require.True(t, ok)
-	assert.Same(t, bus, aut.Bus)
 	assert.Equal(t, folderscan.Probe{IO: env.IO, DataDir: "/data"}, aut.Folders)
-	assert.Same(t, c, mov.Client, "every kind reads and writes through the manager's client")
 
 	assert.ElementsMatch(t, []string{"movie", "episode", "album", "book", "audiobook", "issue", "series", "comic", "artist", "author"}, names)
 }
