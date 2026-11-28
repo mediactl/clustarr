@@ -328,6 +328,9 @@ func (k *kvHandle) Watch(ctx context.Context, pattern string, opts ...events.Wat
 			w.q.Push(e)
 		}
 	}
+	if o.MarkSynced {
+		w.q.Push(events.Entry{Bucket: b.spec.Name, Operation: events.KVSynced})
+	}
 	b.watchers = append(b.watchers, w)
 	b.mu.Unlock()
 
@@ -420,5 +423,11 @@ func (k *kvHandle) Status(ctx context.Context) (events.KVStatus, error) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return events.KVStatus{Bucket: b.spec.Name, LastRevision: b.rev, Created: b.created}, nil
+	first := uint64(0)
+	for _, v := range b.vals {
+		if first == 0 || v.rev < first {
+			first = v.rev
+		}
+	}
+	return events.KVStatus{Bucket: b.spec.Name, LastRevision: b.rev, FirstRevision: first, Created: b.created}, nil
 }

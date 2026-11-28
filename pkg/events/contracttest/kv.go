@@ -192,6 +192,65 @@ func testKVWatchFromRevision(t *testing.T, newBus func() events.Bus) {
 	}
 }
 
+// testKVWatchMarkSynced: a watch opened with WatchMarkSynced delivers one
+// KVSynced entry after every value the bucket held when it opened and
+// before any written since, from a revision and from the current values
+// alike, and for a watch with nothing to deliver; a watch without the
+// option delivers none. The bucket's status names the oldest and the
+// newest revision it holds.
+func testKVWatchMarkSynced(t *testing.T, newBus func() events.Bus) {
+	ctx, bus := setup(t, newBus)
+	kv := bus.KV(events.BucketTranscodes)
+	revs := map[string]uint64{}
+	for _, k := range []string{"a", "b", "c"} {
+		rev, err := kv.Put(ctx, k, []byte(k))
+		if err != nil {
+			t.Fatalf("Put: %v", err)
+		}
+		revs[k] = rev
+	}
+	st, err := kv.Status(ctx)
+	if err != nil || st.FirstRevision != revs["a"] || st.LastRevision != revs["c"] {
+		t.Fatalf("Status = %+v, %v; want revisions %d to %d", st, err, revs["a"], revs["c"])
+	}
+	watchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	for name, tc := range map[string]struct {
+		opts []events.WatchOption
+		want []string
+	}{
+		"from a revision":        {[]events.WatchOption{events.WatchFromRevision(revs["b"]), events.WatchMarkSynced()}, []string{"b", "c"}},
+		"the current values":     {[]events.WatchOption{events.WatchMarkSynced()}, []string{"a", "b", "c"}},
+		"past the last revision": {[]events.WatchOption{events.WatchFromRevision(revs["c"] + 1), events.WatchMarkSynced()}, nil},
+	} {
+		ch, err := kv.Watch(watchCtx, ">", tc.opts...)
+		if err != nil {
+			t.Fatalf("%s: Watch: %v", name, err)
+		}
+		for _, want := range tc.want {
+			if e := nextEntry(t, ch); e.Key != want || e.Operation != events.KVPut {
+				t.Fatalf("%s: delivery = %q (%s); want %q", name, e.Key, e.Operation, want)
+			}
+		}
+		if e := nextEntry(t, ch); e.Operation != events.KVSynced || e.Key != "" || e.Revision != 0 {
+			t.Fatalf("%s: delivery = %+v; want the synced mark after what the bucket held", name, e)
+		}
+	}
+	plain, err := kv.Watch(watchCtx, ">")
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+	for range 3 {
+		nextEntry(t, plain)
+	}
+	if _, err := kv.Put(ctx, "d", []byte("d")); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	if e := nextEntry(t, plain); e.Key != "d" {
+		t.Fatalf("delivery = %+v; a watch that did not ask for the synced mark was sent one", e)
+	}
+}
+
 func testKVKeys(t *testing.T, newBus func() events.Bus) {
 	ctx, bus := setup(t, newBus)
 	kv := bus.KV(events.BucketTranscodes)
