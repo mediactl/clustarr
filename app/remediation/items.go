@@ -250,7 +250,15 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 	if ir.Applies != nil {
 		pass.Applies = ir.Applies
 	}
+	// What the kind's own code writes beside its status apply -- a task it
+	// publishes, a child it creates -- its handles note in the pass's
+	// record themselves (noted.go). An Event has no context to be noted
+	// by: it is laid to this pass by the item it is about.
+	eventsBefore := ir.Env.Events.of(item.GetUID())
 	res, err := it.ReconcileItem(itempass.With(ctx, pass), nn)
+	if ir.Env.Events.of(item.GetUID()) != eventsBefore {
+		notePassWrote(ctx, "event")
+	}
 	observePhase(k.Kind, PassPhaseItem, phaseStart)
 	*unchanged = pass.Unchanged()
 	if pass.Wrote() {
