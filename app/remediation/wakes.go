@@ -475,8 +475,11 @@ var rawRecovery = map[string]string{
 	"engines/clustarr-engines":   RecoverFloor,
 	"ledger":                     RecoverInFlight,
 	"seed/clustarr-transfers":    RecoverFloor,
-	"slots/wake":                 RecoverInFlight,
-	"wanted":                     RecoverOwed,
+	// A download waiting for a slot is Pending with the NoSlot reason, which
+	// is not among the phases a start enqueues, and an engine scaled to
+	// zero sends no record to wake it by: owed, until that phase is.
+	"slots/wake": RecoverOwed,
+	"wanted":     RecoverOwed,
 }
 
 // SourceRecovery is how a restart recovers raw source name's wakes; false

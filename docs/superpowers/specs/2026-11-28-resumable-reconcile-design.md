@@ -362,3 +362,48 @@ unexplained drift"; part 5's memo is the manager's.
    replaces them (generation, labels, annotations, status-only, writer).
 5. Shadow mode's exit rule: strengthened as §4 now reads.
 6. `transcodeprofile.overlap` and `writeStatus`: their own diff, in the render roll.
+
+## 8. Step 2.2 as built, and what its review left for (c) and 2.4 (2026-11-28)
+
+Parts (a) and (b) are built (`pkg/library/readwrite/progress.go`,
+`app/remediation/watchmux.go`, `floors.go`); nothing reads what they write.
+
+- **One watch a kind.** A floor needs a moment at which every source has dealt with an
+  event, and ten handlers on ten goroutines have none, so the loop registers one handler a
+  watched kind that runs the kind's sources in order. Its costs are to be measured at the
+  first start that carries it: a slow map function delays the kind's other sources, and
+  the workers start only once the one handler has run every source over the initial list.
+- **Refs are an event's, not a pass's**: the keys an object's event woke, recorded only for
+  an event that woke something and never from the initial list (a stale key costs a wake at
+  a replay; a missing one loses it). None for a custom resource: in (c), one with a
+  progress row and no object at a start was deleted while no manager ran, and its kind's
+  map functions are run on a stub carrying its namespace and name; what cannot be found
+  that way is the audit's, and is listed.
+- **Owed before the add**, in the tagged queue itself; a failed or retrying pass is owed
+  and frees its floor.
+- **Every raw source declares its recovery** (`rawRecovery`): a floor, the in-flight
+  phases, redelivery, or owed. `slots/wake` is owed until downloads Pending with the NoSlot
+  reason are among the phases a start enqueues.
+
+For (c), where the checks live:
+
+1. **A relist must not advance a floor past what it has not delivered.** A relist's
+   objects arrive in key order, not sequence order; the kind's floor holds at its
+   pre-relist value until the relist has been delivered whole. Test: a relist out of
+   sequence order, a crash halfway, the next start replays the rest.
+2. **A store whose versions went backwards has lost its floors.** At a start, and at a
+   relist caused by the sequence going backwards, a kind whose head is below its stored
+   floor starts over: a new incarnation and one full replay of that kind. Whether
+   `postgres.cluster.synchronous` is on for talos' Cluster decides how likely that is; it
+   is to be checked and recorded.
+3. **The record buckets' floors (b3) are valid only while the start-up pass runs**: the
+   first open is still `UpdatesOnly`, so revisions written while no manager ran are never
+   delivered, yet the floor moves past them. 2.4 ships opening from the floor and removing
+   the start-up pass together, neither alone, and the shadow start counts a bucket floor
+   below the revision this process's watch opened at as a miss.
+4. The shadow start silences, when 2.4 flips: the ten fan-outs onto the file arm
+   (RootFolder, the three profile kinds, SubtitleProvider, Episode, Series, Album, Artist,
+   Movie), every `own/*`, S33/MetadataProvider and the dubs index's first read, which gets
+   its own cursor. A guard test, written with (c) and expected to fail until 2.4: a start
+   with nothing changed shows no wake whose trigger ends in `@start`.
+
