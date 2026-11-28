@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -54,6 +55,12 @@ type Store struct {
 	// PollInterval is how often a watcher reads the feed with no
 	// notification to prompt it; zero is DefaultPollInterval.
 	PollInterval time.Duration
+
+	// lists is told of the informers' lists (ObserveLists); expired is why
+	// each kind's feed last refused a cursor, for the list that follows.
+	listMu  sync.Mutex
+	lists   ListObserver
+	expired map[string]ListCause
 }
 
 // EnvDSN names the environment variable holding the store's Postgres

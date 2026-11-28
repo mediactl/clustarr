@@ -64,6 +64,11 @@ type ListerWatcher struct {
 	// cache that would strip them (every clustarr cache does): they are
 	// then never read from the database at all.
 	omitManaged bool
+	// observed marks the list-watcher of an informer the wiring made, whose
+	// lists the store's ListObserver is told of; listed is whether it has
+	// listed before (listing).
+	observed bool
+	listed   bool
 }
 
 // WithoutManagedFields is the list-watcher answering objects without their
@@ -189,15 +194,100 @@ func (sel selection) matches(sch *Schema, raw Raw, obj client.Object) (bool, err
 	return sel.fields.Matches(set), nil
 }
 
+// ListObserver is told of every list the list-watcher of a kind's typed
+// informer serves, before any of the list reaches the informer: that one is
+// beginning and why, each object's key, and the version the list is of.
+// The remediation loop keeps a cursor a kind (ADR-0025, part 1) that
+// follows the kind's watch, which delivers in version order; a list does
+// not -- an informer hands its objects on in key order -- so the loop holds
+// the cursor from ListBegan until every key ListKey named has reached it.
+// A list that fails is followed by another ListBegan.
+type ListObserver interface {
+	ListBegan(kind string, cause ListCause)
+	ListKey(kind, namespace, name string)
+	ListEnded(kind string, version int64)
+}
+
+// ListCause is why a list-watcher listed.
+type ListCause string
+
+const (
+	// ListFirst is the list-watcher's first list.
+	ListFirst ListCause = "first"
+	// ListExpired is a list after the watch's cursor fell behind the feed's
+	// trim.
+	ListExpired ListCause = "expired"
+	// ListBackwards is a list after the kind's sequence was found behind
+	// the watch's cursor: the table was made again, or a failover lost
+	// commits the watch had seen. Versions may now be reused.
+	ListBackwards ListCause = "backwards"
+	// ListAgain is any other list after the first (a watch that ended).
+	ListAgain ListCause = "again"
+)
+
+// ObserveLists has o told of the typed list-watchers' lists. It is set
+// before any informer starts.
+func (s *Store) ObserveLists(o ListObserver) {
+	s.listMu.Lock()
+	s.lists = o
+	s.listMu.Unlock()
+}
+
+// noteExpiry records why kind's feed last refused a cursor, for the list
+// that follows.
+func (s *Store) noteExpiry(kind string, cause ListCause) {
+	s.listMu.Lock()
+	if s.expired == nil {
+		s.expired = map[string]ListCause{}
+	}
+	s.expired[kind] = cause
+	s.listMu.Unlock()
+}
+
+// listing is the observer to tell of a list lw is about to serve, and why
+// it lists; nil for a list-watcher that is not an informer's of the kind's
+// own type (the loop's watch is that one) or a store nothing observes.
+func (lw *ListerWatcher) listing() (ListObserver, ListCause) {
+	s := lw.store
+	s.listMu.Lock()
+	defer s.listMu.Unlock()
+	if s.lists == nil || !lw.observed {
+		return nil, ""
+	}
+	kind := lw.sch.GVK.Kind
+	cause := ListAgain
+	switch c, refused := s.expired[kind]; {
+	case !lw.listed:
+		cause = ListFirst
+	case refused:
+		cause = c
+	}
+	delete(s.expired, kind)
+	lw.listed = true
+	return s.lists, cause
+}
+
 // ListWithContext implements cache.ListerWithContext.
 func (lw *ListerWatcher) ListWithContext(ctx context.Context, opts metav1.ListOptions) (runtime.Object, error) {
 	sel, err := lw.selection(opts)
 	if err != nil {
 		return nil, err
 	}
+	observer, cause := lw.listing()
+	if observer != nil {
+		observer.ListBegan(lw.sch.GVK.Kind, cause)
+	}
 	items, version, err := lw.store.listObjects(ctx, lw.sch, lw.namespace, sel, !lw.omitManaged, lw.object)
 	if err != nil {
 		return nil, err
+	}
+	if observer != nil {
+		for _, item := range items {
+			if o, ok := item.(metav1.Object); ok {
+				observer.ListKey(lw.sch.GVK.Kind, o.GetNamespace(), o.GetName())
+			}
+		}
+		observer.ListEnded(lw.sch.GVK.Kind, version)
 	}
 	list := lw.newList()
 	if err := meta.SetList(list, items); err != nil {
@@ -353,6 +443,10 @@ func (w *watcher) sendInitial(ctx context.Context) (int64, bool) {
 	defer func() { _ = rows.Close() }()
 	read := 0
 	defer func() { metrics.LibraryListRows.WithLabelValues(sch.GVK.Kind).Add(float64(read)) }()
+	observer, cause := w.lw.listing()
+	if observer != nil {
+		observer.ListBegan(sch.GVK.Kind, cause)
+	}
 	for rows.Next() {
 		var raw Raw
 		if err := rows.Scan(&raw.Namespace, &raw.Name, &raw.Version, &raw.Body, &raw.Managed); err != nil {
@@ -360,6 +454,9 @@ func (w *watcher) sendInitial(ctx context.Context) (int64, bool) {
 			return 0, false
 		}
 		read++
+		if observer != nil {
+			observer.ListKey(sch.GVK.Kind, raw.Namespace, raw.Name) // before the object is sent
+		}
 		if !w.emit(ctx, watch.Added, raw) {
 			return 0, false
 		}
@@ -367,6 +464,9 @@ func (w *watcher) sendInitial(ctx context.Context) (int64, bool) {
 	if err := rows.Err(); err != nil {
 		w.fail(ctx, fmt.Errorf("library: list %s: %w", sch.GVK.Kind, err))
 		return 0, false
+	}
+	if observer != nil {
+		observer.ListEnded(sch.GVK.Kind, head)
 	}
 	b, err := w.bookmark(head, true)
 	if err != nil {

@@ -114,12 +114,14 @@ ORDER BY w.seq`, sch.GVK.Kind, cursor, feedWindow)
 		return nil, 0, fmt.Errorf("library: read the %s feed: %w", sch.GVK.Kind, err)
 	}
 	if cursor < floor {
+		s.noteExpiry(sch.GVK.Kind, ListExpired)
 		return nil, 0, apierrors.NewResourceExpired(fmt.Sprintf("library: the %s feed is trimmed up to %d; %d is too old", sch.GVK.Kind, floor, cursor))
 	}
 	next = min(head, cursor+feedWindow)
 	if next < cursor {
 		// The kind's sequence is behind the reader: the table was made
 		// again, or a failover lost commits the reader had seen.
+		s.noteExpiry(sch.GVK.Kind, ListBackwards)
 		return nil, 0, apierrors.NewResourceExpired(fmt.Sprintf("library: the %s feed is at %d, behind the reader's %d", sch.GVK.Kind, head, cursor))
 	}
 	return changes, next, nil

@@ -195,6 +195,7 @@ func (w *wakeTable) settle() {
 			continue
 		}
 		if quiet += w.settlePoll; quiet >= w.settleQuiet {
+			w.settledFloors()
 			at := time.Now().Add(-quiet)
 			metrics.RemediationStartSettledSeconds.WithLabelValues().Set(at.Sub(started).Seconds())
 			metrics.RemediationStartSettledTimestamp.WithLabelValues().Set(float64(at.UnixMilli()) / 1000)
