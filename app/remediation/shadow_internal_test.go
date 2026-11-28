@@ -61,6 +61,7 @@ type recordedStart struct {
 	refs     map[string][]Key // kind/name
 	known    map[Key]bool
 	asked    map[string]int64                             // the floor RowsSince was last asked from, by kind
+	hasDue   map[Key]bool                                 // the keys with a due time on record, whenever it falls
 	handled  map[string]map[types.NamespacedName]string   // a resource's handled version, by kind
 	passed   map[string]map[types.NamespacedName]struct{} // the resources a pass was recorded for, by kind
 	mu       sync.Mutex
@@ -112,7 +113,8 @@ func (s *recordedStart) Head(_ context.Context, kind string) (int64, error) { re
 func (s *recordedStart) Refs(_ context.Context, kind, _, name string) ([]Key, error) {
 	return s.refs[kind+"/"+name], nil
 }
-func (s *recordedStart) Known(_ context.Context, k Key) (bool, error) { return s.known[k], nil }
+func (s *recordedStart) Known(_ context.Context, k Key) (bool, error)  { return s.known[k], nil }
+func (s *recordedStart) HasDue(_ context.Context, k Key) (bool, error) { return s.hasDue[k], nil }
 func (s *recordedStart) Handled(_ context.Context, kind string) (map[types.NamespacedName]string, error) {
 	return s.handled[kind], nil
 }
@@ -866,7 +868,8 @@ func TestAPassThatWroteOnlyPacedRequestsIsNoMiss(t *testing.T) {
 	start := &recordedStart{
 		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 10}},
 		head:    map[string]int64{"MediaFile": 10},
-		known:   map[Key]bool{media(KindMediaFile, "analysed"): true, media(KindMediaFile, "moved"): true},
+		known:   map[Key]bool{media(KindMediaFile, "analysed"): true, media(KindMediaFile, "moved"): true, media(KindMediaFile, "stranded"): true},
+		hasDue:  map[Key]bool{media(KindMediaFile, "analysed"): true, media(KindMediaFile, "moved"): true},
 	}
 	w, ws, _, get := shadowHarness(t, start)
 	require.NoError(t, w.reckon(context.Background(), ws, get, nil))
@@ -879,5 +882,11 @@ func TestAPassThatWroteOnlyPacedRequestsIsNoMiss(t *testing.T) {
 	assert.Equal(t, e0+1, early())
 	w.judge(context.Background(), media(KindMediaFile, "moved"), atStart, note(paced, plain))
 	assert.Equal(t, m0+1, missed())
+	assert.Equal(t, e0+1, early())
+	// A paced request for a key with no due time on record: nothing would
+	// pass that key once a start leaves it alone. That is the stranded
+	// case, and it shows as a miss.
+	w.judge(context.Background(), media(KindMediaFile, "stranded"), atStart, note(paced))
+	assert.Equal(t, m0+2, missed(), "a paced request with no stored due time to be written at was not a miss")
 	assert.Equal(t, e0+1, early())
 }
