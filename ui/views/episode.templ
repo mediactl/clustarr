@@ -104,7 +104,7 @@ templ episodeTabs(d EpisodeDetail) {
 // episodeSummary is Sonarr's EpisodeSummary: the overview, the audio note
 // and the file.
 templ episodeSummary(d EpisodeDetail) {
-	<p class="leading-relaxed" data-episode-overview>
+	<p class="" data-episode-overview>
 		if d.Overview != "" {
 			{ d.Overview }
 		} else {

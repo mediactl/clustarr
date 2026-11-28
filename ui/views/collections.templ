@@ -415,7 +415,7 @@ templ collectionRow(r CollectionRow) {
 	@item.Item(item.Props{Class: "flex-nowrap", Attributes: templ.Attributes{"data-collection": r.Namespace + "/" + r.Name}}) {
 		if r.Poster != "" {
 			@item.Media(item.MediaProps{Variant: item.MediaVariantImage}) {
-				<img src={ templ.URL(r.Poster) } alt="" loading="lazy" class="aspect-[2/3] w-8 rounded-[5px] object-cover"/>
+				<img src={ templ.URL(r.Poster) } alt="" loading="lazy" class="aspect-[2/3] w-8 rounded-xs object-cover"/>
 			}
 		} else {
 			@item.Media() {
@@ -450,7 +450,7 @@ templ collectionRow(r CollectionRow) {
 			<span data-sync-cell>
 				if r.Reason != "" && !r.Synced {
 					<span data-synced={ r.Reason } title={ syncTitle(r) } class={ syncTone(r.Synced) }>
-						@icon.Icon("triangle-alert")(icon.Props{Class: "size-[18px]"})
+						@icon.Icon("triangle-alert")(icon.Props{Class: "size-4.5"})
 						<span class="sr-only">{ r.Reason }</span>
 					</span>
 				} else if r.Reason != "" {
@@ -523,7 +523,7 @@ func syncedVariant(synced bool) badge.Variant {
 
 templ CollectionEditorPage(e CollectionEditor) {
 	@collectionsShell(editorTitle(e)) {
-		<h1 class="mb-6 text-2xl font-semibold tracking-tight">{ editorTitle(e) }</h1>
+		<h1 class="mb-6 text-2xl font-semibold">{ editorTitle(e) }</h1>
 		@CollectionEditorForm(e)
 	}
 }
@@ -851,9 +851,9 @@ templ editorMembers(e CollectionEditor) {
 
 templ memberPoster(m CollectionMember) {
 	if m.Poster != "" {
-		<img src={ templ.URL(m.Poster) } alt="" loading="lazy" class="aspect-[2/3] w-8 shrink-0 rounded bg-muted object-cover"/>
+		<img src={ templ.URL(m.Poster) } alt="" loading="lazy" class="aspect-[2/3] w-8 shrink-0 rounded-xs bg-muted object-cover"/>
 	} else {
-		<div class="aspect-[2/3] w-8 shrink-0 rounded bg-muted"></div>
+		<div class="aspect-[2/3] w-8 shrink-0 rounded-xs bg-muted"></div>
 	}
 }
 
@@ -902,7 +902,7 @@ templ editorImage(name, label, value, preview, size string) {
 		if preview != "" {
 			// In a div: the field stretches its own children (*:w-full).
 			<div>
-				<img src={ templ.URL(preview) } alt="" loading="lazy" class={ "rounded bg-muted object-cover " + size } data-image-preview={ name }/>
+				<img src={ templ.URL(preview) } alt="" loading="lazy" class={ "rounded-xs bg-muted object-cover " + size } data-image-preview={ name }/>
 			</div>
 		}
 	}

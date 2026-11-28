@@ -124,7 +124,7 @@ templ issueHero(v IssueView) {
 					<div class="flex items-start justify-between gap-4">
 						<div class="flex min-w-0 items-center gap-3">
 							@issueBookmark(iss)
-							<h1 class="line-clamp-3 min-w-0 pb-1 text-3xl leading-tight font-bold tracking-tight text-balance wrap-anywhere @2xl/hero:text-4xl @5xl/hero:text-5xl">{ iss.DisplayTitle() }</h1>
+							<h1 class="line-clamp-3 min-w-0 pb-1 text-3xl font-bold text-balance wrap-anywhere">{ iss.DisplayTitle() }</h1>
 						</div>
 					</div>
 					<div data-hero-sub class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -148,7 +148,7 @@ templ issueHero(v IssueView) {
 					</div>
 					if v.Overview != "" {
 						<div class="mt-5 max-w-[68ch]" data-clamp>
-							<p data-overview class="line-clamp-3 text-base leading-relaxed">{ v.Overview }</p>
+							<p data-overview class="line-clamp-3 text-base">{ v.Overview }</p>
 							<button type="button" data-clamp-more class="mt-1 text-subheadline font-semibold text-tint">More</button>
 						</div>
 					}

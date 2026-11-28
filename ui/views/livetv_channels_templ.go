@@ -3133,7 +3133,7 @@ func channelLogo(path, number string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 103, "\" alt=\"\" loading=\"lazy\" class=\"size-8 rounded object-contain\"> <span data-logo-tile hidden class=\"flex size-8 items-center justify-center rounded-[7px] bg-fill-4 text-label-3\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 103, "\" alt=\"\" loading=\"lazy\" class=\"size-8 rounded-xs object-contain\"> <span data-logo-tile hidden class=\"flex size-8 items-center justify-center rounded-(--r-tile) bg-fill-4 text-label-3\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -3146,7 +3146,7 @@ func channelLogo(path, number string) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 105, "<span data-logo-tile class=\"flex size-8 items-center justify-center rounded-[7px] bg-fill-4 text-label-3\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 105, "<span data-logo-tile class=\"flex size-8 items-center justify-center rounded-(--r-tile) bg-fill-4 text-label-3\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -314,7 +314,7 @@ templ guideWindow(w GuideWindowView) {
 						{ b.Desc }
 					}
 				</div>
-				<div data-programme-time class="truncate text-[10px] text-muted-foreground">
+				<div data-programme-time class="truncate text-caption-2 text-muted-foreground">
 					<time data-local="time" datetime={ rfc3339(b.IndexProgramme.Start) }>{ b.IndexProgramme.Start.UTC().Format("15:04") }</time>
 					{ "–" }
 					<time data-local="time" datetime={ rfc3339(b.Stop) }>{ b.Stop.UTC().Format("15:04") }</time>
@@ -399,4 +399,4 @@ templ ProgrammeDialogView(d ProgrammeDialog) {
 
 // guidePillClass sizes a programme's badges (episode, LIVE, NEW) to a
 // guide row: shadcn-templ's badge at 10px.
-const guidePillClass = "h-4 shrink-0 rounded px-1 text-[10px]"
+const guidePillClass = "h-4 shrink-0 rounded-xs px-1 text-caption-2"

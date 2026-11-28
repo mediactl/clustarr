@@ -286,7 +286,7 @@ templ seasonHead(d Detail, season SeasonRow) {
 		<div class="page-backdrop-shade" aria-hidden="true"></div>
 	}
 	<header data-season-head class="mb-6 flex items-end gap-5 pt-2">
-		<div class="w-28 shrink-0 overflow-hidden rounded-[10px] shadow-[var(--shadow-1)] @2xl/page:w-36">
+		<div class="w-28 shrink-0 overflow-hidden rounded-md shadow-[var(--shadow-1)] @2xl/page:w-36">
 			@poster(d.Item.Poster, d.Item.Title, d.Item.ArtKey)
 		</div>
 		<div class="min-w-0 pb-1">
@@ -353,7 +353,7 @@ templ episodeTable(episodes []EpisodeRow) {
 		@table.Header(table.HeaderProps{Class: "sr-only"}) {
 			@table.Row() {
 				@selectHead("Select every episode of this season")
-				@table.Head(table.HeadProps{Class: "w-px " + colNum}) {
+				@table.Head(table.HeadProps{Class: "w-px" + colNum}) {
 					# 
 				}
 				@table.Head() {
@@ -396,7 +396,7 @@ templ EpisodeRowView(ep EpisodeRow) {
 		}),
 	}) {
 		@selectCell("Select episode " + fmt.Sprint(ep.Number))
-		@table.Cell(table.CellProps{Class: "w-px pr-0 align-top text-label-2 tabular-nums " + colNum}) {
+		@table.Cell(table.CellProps{Class: "w-px pr-0 align-top text-label-2 tabular-nums" + colNum}) {
 			{ fmt.Sprint(ep.Number) }
 		}
 		@table.Cell(table.CellProps{Class: "min-w-0 whitespace-normal"}) {

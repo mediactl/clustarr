@@ -195,8 +195,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   /* Tailwind's steps as Apple's text styles. */
   --text-xs: var(--fs-caption-1);
   --text-xs--line-height: var(--lh-caption-1);
-  --text-sm: var(--fs-sm);
-  --text-sm--line-height: var(--lh-sm);
+  --text-sm: var(--fs-control);
+  --text-sm--line-height: var(--lh-control);
   --text-base: var(--fs-body);
   --text-base--line-height: var(--lh-body);
   --text-lg: var(--fs-title-3);
@@ -214,9 +214,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
   /* The named styles (text-large-title, text-headline, ...). */
   --text-display: clamp(2.125rem, 2.4vw + 1.375rem, 3.5rem);
-  --text-display--line-height: 1.05;
+  --text-display--line-height: 1.1;
   --text-display--letter-spacing: var(--ls-display);
-  --text-display--font-weight: 800;
+  --text-display--font-weight: 700;
   --text-large-title: var(--fs-large-title);
   --text-large-title--line-height: var(--lh-large-title);
   --text-large-title--letter-spacing: var(--ls-large-title);
@@ -254,6 +254,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --text-caption-2: var(--fs-caption-2);
   --text-caption-2--line-height: var(--lh-caption-2);
   --text-caption-2--font-weight: 500;
+  --text-tabbar: var(--fs-tabbar);
+  --text-tabbar--line-height: var(--lh-tabbar);
+  --text-tabbar--font-weight: 600;
 }
 
 /* --- Tokens ---------------------------------------------------------------- */
@@ -461,8 +464,19 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --lh-caption-1: 1rem;
   --fs-caption-2: 0.6875rem;
   --lh-caption-2: 0.8125rem;
-  --fs-sm: 0.9375rem;
-  --lh-sm: 1.25rem;
+  /* The control styles (docs/design/style-guide.md §2.2): a regular
+     control's label and value, and a small one's. --fs-sm is their old
+     name, kept as an alias. */
+  --fs-control: 1.0625rem;
+  --lh-control: 1.375rem;
+  --fs-control-sm: 0.9375rem;
+  --lh-control-sm: 1.25rem;
+  --fs-sm: var(--fs-control);
+  --lh-sm: var(--lh-control);
+  --fs-tabbar: 0.625rem;
+  --lh-tabbar: 0.75rem;
+  --lh-body-loose: 1.5rem;
+  --lh-footnote-tight: 1rem;
   --ls-display: -0.022em;
   --ls-large-title: -0.022em;
   --ls-title-1: -0.021em;
@@ -473,6 +487,64 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --ls-callout: -0.011em;
   --ls-subheadline: -0.009em;
   --ls-footnote: -0.003em;
+  --ls-caption-1: 0em;
+  --ls-caption-2: 0.005em;
+  --ls-control: -0.013em;
+  --ls-control-sm: -0.009em;
+
+  /* Control families (style guide §5): touch values here, the pointer
+     tier's below. A view picks a family by the component's Size, never by
+     a height. */
+  --hit-min: 2.75rem;
+  --ctl-h-mini: 1.75rem;
+  --ctl-h-sm: 2.25rem;
+  --ctl-h: 2.75rem;
+  --ctl-h-lg: 3.125rem;
+  --ctl-px-mini: 0.625rem;
+  --ctl-px-sm: 0.875rem;
+  --ctl-px: 1.25rem;
+  --ctl-px-lg: 1.5rem;
+  --ctl-icon-mini: 0.75rem;
+  --ctl-icon-sm: 1rem;
+  --ctl-icon: 1.25rem;
+  --ctl-icon-lg: 1.375rem;
+  --ctl-gap-sm: 0.25rem;
+  --ctl-gap: 0.375rem;
+  --ctl-gap-lg: 0.5rem;
+  --field-h: var(--ctl-h);
+  --field-r: 12px;
+  --switch-w: 3.9375rem;
+  --switch-h: 1.75rem;
+  --knob-w: 2.3125rem;
+  --knob-h: 1.5rem;
+  --knob-press-w: 2.8125rem;
+  --seg-h: 2.25rem;
+  --seg-item-h: 2rem;
+  --seg-px: 0.875rem;
+  --chip-h: 2rem;
+  --chip-px: 0.875rem;
+  --menu-item-h: 2.75rem;
+  --menu-item-px: 0.75rem;
+  --menu-icon: 1.25rem;
+  --menu-r: 18px;
+  --menu-item-r: 12px;
+  --nav-row-h: 2.75rem;
+  --th-h: 2rem;
+  --td-min: 2.75rem;
+  --row-py: 0.625rem;
+  --row-gap: 0.75rem;
+  --select-box: 1.375rem;
+  --r-tile: 7px;
+  --tabbar-h: 3.625rem;
+  --symbol-regular: 1.75;
+  --symbol-semibold: 2;
+  --symbol-bold: 2.25;
+  --symbol-light-large: 1.5;
+  --measure-prose: 68ch;
+  --measure-form: 100%;
+  --lead-gap: 1rem;
+  --group-gap: 1.5rem;
+  --group-header-gap: 0.375rem;
 }
 @media (width >= 48rem) {
   :root {
@@ -509,8 +581,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     --lh-subheadline: 1.125rem;
     --fs-footnote: 0.75rem;
     --lh-footnote: 1rem;
-    --fs-sm: 0.875rem;
-    --lh-sm: 1.25rem;
+    --fs-control: 0.875rem;
+    --lh-control: 1.25rem;
+    --fs-control-sm: 0.8125rem;
+    --lh-control-sm: 1.125rem;
+    --lh-body-loose: 1.375rem;
+    --lh-footnote-tight: 0.875rem;
+    --ls-control: -0.006em;
+    --ls-control-sm: -0.003em;
     --ls-title-2: -0.017em;
     --ls-title-3: -0.013em;
     --ls-headline: -0.009em;
@@ -519,6 +597,40 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     --ls-subheadline: -0.003em;
     --ls-footnote: 0em;
     --row-min: 2.5rem;
+    --hit-min: 1.75rem;
+    --ctl-h-mini: 1.5rem;
+    --ctl-h-sm: 1.75rem;
+    --ctl-h: 2.125rem;
+    --ctl-h-lg: 2.75rem;
+    --ctl-px-mini: 0.5rem;
+    --ctl-px-sm: 0.75rem;
+    --ctl-px: 1rem;
+    --ctl-px-lg: 1.375rem;
+    --ctl-icon-sm: 0.875rem;
+    --ctl-icon: 1rem;
+    --ctl-icon-lg: 1.125rem;
+    --field-r: 10px;
+    --switch-w: 2.8125rem;
+    --switch-h: 1.25rem;
+    --knob-w: 1.625rem;
+    --knob-h: 1rem;
+    --knob-press-w: 1.9375rem;
+    --seg-h: 2rem;
+    --seg-item-h: 1.75rem;
+    --chip-h: 1.75rem;
+    --chip-px: 0.75rem;
+    --menu-item-h: 2rem;
+    --menu-item-px: 0.625rem;
+    --menu-icon: 1rem;
+    --menu-r: 14px;
+    --menu-item-r: 8px;
+    --nav-row-h: 2rem;
+    --td-min: 2.5rem;
+    --row-py: 0.5rem;
+    --select-box: 1.125rem;
+    --measure-form: 40rem;
+    --lead-gap: 1.25rem;
+    --group-gap: 1.75rem;
   }
 }
 /* Safari sets SF with its own optical tracking; Inter's is ours. */
@@ -534,6 +646,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     --ls-callout: 0em;
     --ls-subheadline: 0em;
     --ls-footnote: 0em;
+    --ls-caption-2: 0em;
+    --ls-control: 0em;
+    --ls-control-sm: 0em;
   }
 }
 @media (min-resolution: 2dppx) {
@@ -566,7 +681,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
-    letter-spacing: var(--ls-body);
+    /* Tracking travels unresolved (style guide §2.3): each text style sets
+       --tracking in em, and every element resolves it against its own
+       size, never a px value inherited from html. */
+    letter-spacing: normal;
+    --tracking: var(--ls-body);
   }
   body {
     @apply bg-transparent text-foreground;
@@ -687,9 +806,23 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     [data-slot="select-item"],
     [data-slot="menubar-item"]
   ) {
-  min-height: 2rem;
-  border-radius: var(--radius-sm);
+  min-height: var(--menu-item-h);
+  padding-inline: var(--menu-item-px);
+  border-radius: var(--menu-item-r);
+  gap: var(--row-gap);
+  font-size: var(--fs-control);
+  line-height: var(--lh-control);
+  --tracking: var(--ls-control);
   color: var(--label-1);
+}
+:is([data-slot="dropdown-menu-item"], [data-slot="select-item"], [data-slot="menubar-item"]) svg {
+  width: var(--menu-icon);
+  height: var(--menu-icon);
+  stroke-width: var(--symbol-regular);
+}
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="menubar-content"], [data-slot="select-content"]) {
+  min-width: 12.5rem;
+  border-radius: var(--menu-r);
 }
 :is(
     [data-slot="dropdown-menu-item"],
@@ -709,6 +842,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 }
 :is([data-slot="dropdown-menu-label"], [data-slot="select-label"], [data-slot="menubar-label"]) {
   font-size: var(--fs-caption-1);
+  --tracking: var(--ls-caption-1);
   line-height: var(--lh-caption-1);
   font-weight: 600;
   color: var(--label-2);
@@ -720,7 +854,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 }
 [data-slot="dropdown-menu-shortcut"] {
   color: var(--label-2);
-  letter-spacing: 0.02em;
+  --tracking: var(--ls-caption-2);
 }
 /* A menu rises out of its trigger. */
 :is([data-slot="dropdown-menu-content"], [data-slot="popover-content"], [data-slot="select-content"])[data-open] {
@@ -739,10 +873,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   backdrop-filter: var(--glass-menu-filter);
   color: var(--label-1);
   border-color: transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 5px 9px;
-  font-size: 0.75rem;
-  line-height: 1rem;
+  font-size: var(--fs-caption-1);
+  line-height: var(--lh-caption-1);
+  --tracking: var(--ls-caption-1);
   font-weight: 500;
   box-shadow: var(--glass-edge), var(--shadow-2);
 }
@@ -757,7 +892,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   backdrop-filter: var(--glass-filter);
   color: var(--label-1);
   border-color: transparent;
-  border-radius: 22px;
+  border-radius: var(--radius-xl);
   box-shadow: var(--glass-edge), var(--shadow-3);
 }
 [data-slot="toast"]:focus-visible {
@@ -803,12 +938,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 }
 [data-slot="dialog-title"] {
   font-size: var(--fs-headline);
+  --tracking: var(--ls-headline);
   line-height: var(--lh-headline);
   letter-spacing: var(--ls-headline);
   font-weight: 600;
 }
 [data-slot="dialog-description"] {
   font-size: var(--fs-footnote);
+  --tracking: var(--ls-footnote);
   line-height: var(--lh-footnote);
   color: var(--label-2);
 }
@@ -854,11 +991,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 }
 [data-slot="alert-dialog-title"] {
   font-size: var(--fs-headline);
+  --tracking: var(--ls-headline);
   line-height: var(--lh-headline);
   font-weight: 600;
 }
 [data-slot="alert-dialog-description"] {
   font-size: var(--fs-footnote);
+  --tracking: var(--ls-footnote);
   line-height: var(--lh-footnote);
   color: var(--label-1);
 }
@@ -981,7 +1120,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   padding-inline: 0.625rem;
   border-radius: var(--radius-md);
   color: var(--label-1);
-  font-size: 0.875rem;
+  font-size: var(--fs-control);
+  line-height: var(--lh-control);
+  --tracking: var(--ls-control);
+  min-height: var(--nav-row-h);
 }
 [data-slot="sidebar-menu-button"] svg {
   width: 1.125rem;
@@ -999,14 +1141,15 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 [data-slot="sidebar-group-label"] {
   height: auto;
   padding: 0.75rem 0.625rem 0.25rem;
-  font-size: 0.6875rem;
-  line-height: 0.8125rem;
+  font-size: var(--fs-caption-2);
+  line-height: var(--lh-caption-2);
+  --tracking: var(--ls-caption-2);
   font-weight: 600;
-  letter-spacing: 0.02em;
   color: var(--label-2);
 }
 [data-slot="sidebar-menu-badge"] {
-  font-size: 0.75rem;
+  font-size: var(--fs-caption-1);
+  --tracking: var(--ls-caption-1);
   font-weight: 600;
   color: var(--label-2);
   font-variant-numeric: tabular-nums;
@@ -1229,6 +1372,7 @@ html[data-search-mode] [data-mobile="true"][data-slot="sheet-content"] :is(#app-
    item page's title is its hero's). */
 [data-shell-page] h1:not([data-hero] h1, [data-slot="dialog-content"] h1) {
   font-size: var(--fs-large-title);
+  --tracking: var(--ls-large-title);
   line-height: var(--lh-large-title);
   letter-spacing: var(--ls-large-title);
   font-weight: 700;
@@ -1280,6 +1424,50 @@ html[data-cq] [data-shell-page] {
 #library-find-results {
   max-height: var(--find-max-h, 70vh);
   overflow-y: auto;
+}
+
+/* --- Tracking (style guide §2.3) ------------------------------------------ */
+:where(body *) {
+  letter-spacing: var(--tracking, 0em);
+}
+.text-display {
+  --tracking: var(--ls-display);
+}
+:is(.text-large-title, .text-3xl) {
+  --tracking: var(--ls-large-title);
+}
+:is(.text-title-1, .text-2xl) {
+  --tracking: var(--ls-title-1);
+}
+:is(.text-title-2, .text-xl) {
+  --tracking: var(--ls-title-2);
+}
+:is(.text-title-3, .text-lg) {
+  --tracking: var(--ls-title-3);
+}
+.text-headline {
+  --tracking: var(--ls-headline);
+}
+:is(.text-body, .text-base) {
+  --tracking: var(--ls-body);
+}
+.text-callout {
+  --tracking: var(--ls-callout);
+}
+.text-subheadline {
+  --tracking: var(--ls-subheadline);
+}
+.text-footnote {
+  --tracking: var(--ls-footnote);
+}
+:is(.text-caption-1, .text-xs) {
+  --tracking: var(--ls-caption-1);
+}
+.text-caption-2 {
+  --tracking: var(--ls-caption-2);
+}
+.text-sm {
+  --tracking: var(--ls-control);
 }
 
 /* --- Components ------------------------------------------------------------ */
@@ -1355,30 +1543,82 @@ html[data-cq] [data-shell-page] {
 :is([data-slot="button"], .group\/button).bg-destructive\/10:hover {
   background: rgba(255, 69, 58, 0.24);
 }
-/* Desktop sizes (macOS): small 28, regular 34. */
-:is([data-slot="button"], .group\/button).h-8 {
-  height: 1.75rem;
-  padding-inline: 0.75rem;
+/* Families (style guide §5.2): the vendored size classes pick a family;
+   the family sets height, padding, label and glyph from the tier's tokens.
+   mini = h-6/h-7/size-6/size-7, small = h-8/size-8, regular = h-9/size-9,
+   large = h-10/size-10. An icon-only button is a circle. */
+:is([data-slot="button"], .group\/button):is(.h-6, .h-7, .size-6, .size-7) {
+  height: var(--ctl-h-mini);
+  padding-inline: var(--ctl-px-mini);
+  gap: var(--ctl-gap-sm);
+  font-size: var(--fs-caption-1);
+  line-height: var(--lh-caption-1);
+  --tracking: var(--ls-caption-1);
+  --ctl-glyph: var(--ctl-icon-mini);
 }
-:is([data-slot="button"], .group\/button).h-9 {
-  height: 2.125rem;
-  padding-inline: 1rem;
+:is([data-slot="button"], .group\/button):is(.h-8, .size-8) {
+  height: var(--ctl-h-sm);
+  padding-inline: var(--ctl-px-sm);
+  gap: var(--ctl-gap-sm);
+  font-size: var(--fs-control-sm);
+  line-height: var(--lh-control-sm);
+  --tracking: var(--ls-control-sm);
+  --ctl-glyph: var(--ctl-icon-sm);
 }
-:is([data-slot="button"], .group\/button).h-10 {
-  height: 2.75rem;
-  padding-inline: 1.375rem;
+:is([data-slot="button"], .group\/button):is(.h-9, .size-9) {
+  height: var(--ctl-h);
+  padding-inline: var(--ctl-px);
+  gap: var(--ctl-gap);
+  font-size: var(--fs-control);
+  line-height: var(--lh-control);
+  --tracking: var(--ls-control);
+  --ctl-glyph: var(--ctl-icon);
+}
+:is([data-slot="button"], .group\/button):is(.h-10, .size-10) {
+  height: var(--ctl-h-lg);
+  padding-inline: var(--ctl-px-lg);
+  gap: var(--ctl-gap-lg);
+  font-size: var(--fs-headline);
+  line-height: var(--lh-headline);
+  --tracking: var(--ls-headline);
+  --ctl-glyph: var(--ctl-icon-lg);
+}
+:is([data-slot="button"], .group\/button):is(.size-6, .size-7) {
+  width: var(--ctl-h-mini);
+  padding: 0;
 }
 :is([data-slot="button"], .group\/button).size-8 {
-  width: 1.75rem;
-  height: 1.75rem;
+  width: var(--ctl-h-sm);
+  padding: 0;
 }
 :is([data-slot="button"], .group\/button).size-9 {
-  width: 2.125rem;
-  height: 2.125rem;
+  width: var(--ctl-h);
+  padding: 0;
 }
 :is([data-slot="button"], .group\/button).size-10 {
-  width: 2.75rem;
-  height: 2.75rem;
+  width: var(--ctl-h-lg);
+  padding: 0;
+}
+/* A glyph in a control takes its family's size and the weight of a 600
+   label (§6); a view never sizes it. */
+:is([data-slot="button"], .group\/button) svg {
+  width: var(--ctl-glyph, var(--ctl-icon));
+  height: var(--ctl-glyph, var(--ctl-icon));
+  stroke-width: var(--symbol-semibold);
+}
+/* The hit region (§5.10): a control drawn under the tier's minimum takes
+   the minimum invisibly. */
+:is(.group\/button, [data-slot="switch"], [data-select-box], [data-chip], [data-slot="checkbox"], [data-channel-select]):not(.h-auto) {
+  position: relative;
+}
+:is(.group\/button, [data-slot="switch"], [data-select-box], [data-chip], [data-slot="checkbox"], [data-channel-select]):not(.h-auto)::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, var(--hit-min));
+  height: max(100%, var(--hit-min));
+  translate: -50% -50%;
 }
 /* In the navigation layer a gray button is glass; over artwork, clear glass. */
 :is([data-toolbar], [data-page-actions], [data-tabbar], [data-selection-bar]) :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs) {
@@ -1439,7 +1679,7 @@ html[data-cq] [data-shell-page] {
 [data-slot="tabs-list"],
 [data-slot="toggle-group"] {
   display: inline-flex;
-  height: 2rem;
+  height: var(--seg-h);
   padding: 2px;
   gap: 0;
   border: 0;
@@ -1459,12 +1699,14 @@ html[data-cq] [data-shell-page] {
 [data-slot="toggle-group-item"] {
   height: 100%;
   flex: 0 0 auto;
-  padding-inline: 0.875rem;
+  padding-inline: var(--seg-px);
   border: 0;
   border-radius: 9999px;
   background: transparent;
   color: var(--label-1);
-  font-size: 0.8125rem;
+  font-size: var(--fs-control-sm);
+  line-height: var(--lh-control-sm);
+  --tracking: var(--ls-control-sm);
   font-weight: 600;
   white-space: nowrap;
   scroll-snap-align: start;
@@ -1505,7 +1747,7 @@ html[data-cq] [data-shell-page] {
 select[data-segment-select] {
   appearance: none;
   align-self: flex-start;
-  height: 2.25rem;
+  height: var(--seg-h);
   max-width: 100%;
   padding: 0 2.25rem 0 1rem;
   border: 0;
@@ -1516,7 +1758,8 @@ select[data-segment-select] {
   background-position: right 0.75rem center;
   background-size: 0.875rem;
   color: var(--label-1);
-  font-size: 0.9375rem;
+  font-size: var(--fs-control-sm);
+  --tracking: var(--ls-control-sm);
   font-weight: 600;
 }
 select[data-segment-select]:focus-visible {
@@ -1550,8 +1793,19 @@ select[data-segment-select]:focus-visible {
     box-shadow var(--dur-2),
     background-color var(--dur-2);
 }
-:is([data-slot="input"], [data-slot="select-trigger"]):not(td *, th *) {
-  min-height: 2.125rem;
+/* Fields (§5.3): the family's height and the control style, 17px on touch
+   (iOS zooms into a field under 16px). */
+:is([data-slot="input"], [data-slot="select-trigger"], [data-slot="input-group"]):not(td *, th *) {
+  min-height: var(--field-h);
+  border-radius: var(--field-r);
+}
+:is([data-slot="input"], [data-slot="input-group-control"], [data-slot="textarea"], [data-slot="select-trigger"]) {
+  font-size: var(--fs-control);
+  line-height: var(--lh-control);
+  --tracking: var(--ls-control);
+}
+[data-slot="input"]:not(td *, th *) {
+  height: var(--field-h);
 }
 [data-slot="input-group"] [data-slot="input-group-control"],
 [data-slot="input-group"] [data-slot="input"] {
@@ -1578,7 +1832,8 @@ select[data-segment-select]:focus-visible {
   box-shadow: 0 0 0 3px rgba(255, 69, 58, 0.28);
 }
 [data-slot="textarea"] {
-  border-radius: 12px;
+  min-height: 5.5rem;
+  border-radius: var(--field-r);
 }
 [data-slot="input-group"]:has(input[type="search"]),
 [data-slot="input"][type="search"],
@@ -1602,9 +1857,12 @@ select[data-segment-select]:focus-visible {
 }
 
 /* Switch: Apple's. A white thumb always, the tint track when on, a spring. */
-[data-slot="switch"] {
-  width: 2.5rem;
-  height: 1.5rem;
+/* Switch (§5.4): one per tier, iOS 26's wide track and capsule knob; a
+   small size changes nothing. */
+[data-slot="switch"],
+[data-slot="switch"][data-size] {
+  width: var(--switch-w);
+  height: var(--switch-h);
   padding: 2px;
   border: 0;
   border-radius: 9999px;
@@ -1615,39 +1873,25 @@ select[data-segment-select]:focus-visible {
 [data-slot="switch"][data-checked] {
   background: var(--tint);
 }
-[data-slot="switch-thumb"] {
-  width: 1.25rem;
-  height: 1.25rem;
+[data-slot="switch"] [data-slot="switch-thumb"] {
+  width: var(--knob-w);
+  height: var(--knob-h);
   border-radius: 9999px;
   background: #fff;
-  box-shadow:
-    0 3px 8px rgba(0, 0, 0, 0.15),
-    0 3px 1px rgba(0, 0, 0, 0.06),
-    0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-1);
   translate: 0 0;
   transition:
     translate var(--dur-3) var(--ease-spring),
     width var(--dur-2) var(--ease-out);
 }
-[data-slot="switch-thumb"][data-checked] {
-  translate: 1rem 0;
+[data-slot="switch"] [data-slot="switch-thumb"][data-checked] {
+  translate: calc(var(--switch-w) - 4px - var(--knob-w)) 0;
 }
 [data-slot="switch"]:active [data-slot="switch-thumb"] {
-  width: 1.5625rem;
+  width: var(--knob-press-w);
 }
 [data-slot="switch"]:active [data-slot="switch-thumb"][data-checked] {
-  translate: 0.6875rem 0;
-}
-[data-slot="switch"][data-size="sm"] {
-  width: 2rem;
-  height: 1.25rem;
-}
-[data-slot="switch"][data-size="sm"] [data-slot="switch-thumb"] {
-  width: 1rem;
-  height: 1rem;
-}
-[data-slot="switch"][data-size="sm"] [data-slot="switch-thumb"][data-checked] {
-  translate: 0.75rem 0;
+  translate: calc(var(--switch-w) - 4px - var(--knob-press-w)) 0;
 }
 [data-slot="switch"]:focus-visible {
   outline: 2px solid var(--tint);
@@ -1665,10 +1909,10 @@ select[data-segment-select]:focus-visible {
   border-color: transparent;
   border-radius: 9999px;
   box-shadow: none;
-  font-size: 0.75rem;
-  line-height: 1.25rem;
+  font-size: var(--fs-caption-1);
+  line-height: var(--lh-caption-1);
+  --tracking: var(--ls-caption-1);
   font-weight: 600;
-  letter-spacing: 0;
   white-space: nowrap;
 }
 [data-slot="badge"]:is([data-variant="default"], [data-variant="secondary"]) {
@@ -1691,12 +1935,14 @@ select[data-segment-select]:focus-visible {
 /* Card parts. */
 [data-slot="card-title"] {
   font-size: var(--fs-headline);
+  --tracking: var(--ls-headline);
   line-height: var(--lh-headline);
   letter-spacing: var(--ls-headline);
   font-weight: 600;
 }
 [data-slot="card-description"] {
   font-size: var(--fs-subheadline);
+  --tracking: var(--ls-subheadline);
   line-height: var(--lh-subheadline);
   color: var(--label-2);
 }
@@ -1711,8 +1957,9 @@ select[data-segment-select]:focus-visible {
 }
 [data-slot="table-head"] {
   height: 2rem;
-  font-size: 0.75rem;
-  line-height: 1rem;
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+  --tracking: var(--ls-footnote);
   font-weight: 600;
   color: var(--label-2);
   text-transform: none;
@@ -1813,8 +2060,21 @@ select[data-segment-select]:focus-visible {
 :is([data-fact="links"], [data-series-links], [data-comic-links]) img {
   filter: brightness(0) invert(0.85);
 }
+/* A row's secondary line is Subheadline (style guide §2.5). */
 [data-slot="item-description"] {
   color: var(--label-2);
+  font-size: var(--fs-subheadline);
+  line-height: var(--lh-subheadline);
+  --tracking: var(--ls-subheadline);
+}
+[data-slot="item-title"] {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  --tracking: var(--ls-body);
+}
+/* Prose runs at Body's loose leading (§2.2). */
+:is([data-overview], [data-bio], [data-description]) {
+  line-height: var(--lh-body-loose);
 }
 [data-slot="item-media"][data-variant="image"] {
   border-radius: var(--radius-sm);
@@ -1823,16 +2083,19 @@ select[data-segment-select]:focus-visible {
 /* Field. */
 [data-slot="field-legend"] {
   font-size: var(--fs-subheadline);
+  --tracking: var(--ls-subheadline);
   font-weight: 600;
   color: var(--label-2);
 }
 [data-slot="field-description"] {
   font-size: var(--fs-footnote);
+  --tracking: var(--ls-footnote);
   line-height: var(--lh-footnote);
   color: var(--label-2);
 }
 [data-slot="field-error"] {
   font-size: var(--fs-footnote);
+  --tracking: var(--ls-footnote);
   color: var(--red-text);
 }
 
@@ -1854,12 +2117,14 @@ select[data-segment-select]:focus-visible {
 }
 [data-slot="empty-title"] {
   font-size: var(--fs-title-2);
+  --tracking: var(--ls-title-2);
   line-height: var(--lh-title-2);
   letter-spacing: var(--ls-title-2);
   font-weight: 700;
 }
 [data-slot="empty-description"] {
   font-size: var(--fs-body);
+  --tracking: var(--ls-body);
   line-height: var(--lh-body);
   color: var(--label-2);
   max-width: 36ch;
@@ -1889,7 +2154,8 @@ select[data-segment-select]:focus-visible {
   background: var(--fill-3);
   color: var(--label-2);
   font-family: var(--font-rounded);
-  font-size: 0.6875rem;
+  font-size: var(--fs-caption-2);
+  --tracking: var(--ls-caption-2);
   font-weight: 600;
   box-shadow: none;
 }
@@ -1919,11 +2185,16 @@ select[data-segment-select]:focus-visible {
   flex-wrap: nowrap;
   gap: 0.625rem;
 }
+/* The action row is the regular family (style guide §5.2): its capsule
+   and circles take the tier's --ctl-h, their glyphs --ctl-icon. */
 [data-action-bar] [data-act="primary"] :is([data-slot="button"], .group\/button) {
   width: auto;
-  height: 2.125rem;
-  gap: 0.375rem;
-  padding-inline: 0.875rem 1.125rem;
+  height: var(--ctl-h);
+  gap: var(--ctl-gap);
+  padding-inline: var(--ctl-px);
+  font-size: var(--fs-control);
+  line-height: var(--lh-control);
+  --tracking: var(--ls-control);
 }
 /* Search, when it is the primary action, is the view's one prominent button. */
 [data-hero] [data-action-bar] [data-act="primary"][data-act-search] :is([data-slot="button"], .group\/button) {
@@ -1937,20 +2208,21 @@ select[data-segment-select]:focus-visible {
     0 6px 16px -6px rgba(229, 160, 13, 0.45);
 }
 [data-action-bar] [data-act="primary"] :is([data-slot="button"], .group\/button) svg {
-  width: 1.125rem !important;
-  height: 1.125rem !important;
+  width: var(--ctl-icon) !important;
+  height: var(--ctl-icon) !important;
 }
 [data-action-bar] :is([data-act="circle"] :is([data-slot="button"], .group\/button), [data-act-more]) {
-  width: 2.125rem;
-  height: 2.125rem;
+  width: var(--ctl-h);
+  height: var(--ctl-h);
+  padding: 0;
   background: var(--glass-clear-bg);
   backdrop-filter: var(--glass-clear-filter);
   box-shadow: var(--glass-edge-clear), var(--shadow-1);
   color: #fff;
 }
 [data-action-bar] :is([data-act="circle"] :is([data-slot="button"], .group\/button), [data-act-more]) svg {
-  width: 1.125rem !important;
-  height: 1.125rem !important;
+  width: var(--ctl-icon) !important;
+  height: var(--ctl-icon) !important;
 }
 /* A label drawn as the capsule's word or a menu row's, not as a tooltip. */
 :is([data-action-bar] [data-act="primary"], [data-act-menu]) :is([data-slot="button"], .group\/button) > span {
@@ -1972,7 +2244,7 @@ select[data-segment-select]:focus-visible {
   background: var(--glass-menu-bg);
   backdrop-filter: var(--glass-menu-filter);
   box-shadow: var(--glass-edge), var(--shadow-2);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--label-1);
   font-weight: 500;
 }
@@ -1989,6 +2261,7 @@ select[data-segment-select]:focus-visible {
   box-shadow: none;
   color: var(--label-1);
   font-size: var(--fs-sm);
+  --tracking: var(--ls-control);
 }
 [data-act-menu] :is([data-slot="button"], .group\/button):hover {
   background: rgba(255, 255, 255, 0.12);
@@ -2006,21 +2279,7 @@ select[data-segment-select]:focus-visible {
 [data-act-menu] [data-action*="delete"] {
   margin-top: 0.25rem;
 }
-@media (pointer: coarse) {
-  [data-action-bar] [data-act="primary"] :is([data-slot="button"], .group\/button) {
-    height: 2.75rem;
-    padding-inline: 1.125rem 1.375rem;
-    font-size: 1.0625rem;
-  }
-  [data-action-bar] :is([data-act="circle"] :is([data-slot="button"], .group\/button), [data-act-more]) {
-    width: 2.75rem;
-    height: 2.75rem;
-  }
-  [data-act-menu] :is([data-slot="button"], .group\/button) {
-    height: 2.75rem;
-    font-size: 1.0625rem;
-  }
-}
+
 
 /* --- Sections and the Information grid ------------------------------------ */
 /* A section's header (Title 2, no rule under it) and an item's facts as a
@@ -2028,6 +2287,7 @@ select[data-segment-select]:focus-visible {
 [data-section-header] {
   margin-bottom: var(--header-gap);
   font-size: var(--fs-title-2);
+  --tracking: var(--ls-title-2);
   line-height: var(--lh-title-2);
   letter-spacing: var(--ls-title-2);
   font-weight: 700;
@@ -2052,16 +2312,19 @@ section[data-section] + section[data-section] {
 }
 [data-info-grid] [data-fact="path"] dd {
   font-family: var(--font-mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-footnote);
+  --tracking: 0em;
 }
 [data-info-grid] dt {
   font-size: var(--fs-footnote);
+  --tracking: var(--ls-footnote);
   line-height: var(--lh-footnote);
   font-weight: 600;
   color: var(--label-2);
 }
 [data-info-grid] dd {
   font-size: var(--fs-subheadline);
+  --tracking: var(--ls-subheadline);
   line-height: var(--lh-subheadline);
   color: var(--label-1);
 }
@@ -2113,20 +2376,22 @@ section[data-section] + section[data-section] {
    style, an album's, a book's or an episode's Title 1. */
 [data-hero] h1:not(.sr-only) {
   font-size: var(--fs-title-1);
+  --tracking: var(--ls-title-1);
   line-height: var(--lh-title-1);
   letter-spacing: var(--ls-title-1);
   font-weight: 700;
 }
 [data-hero] h1[data-display]:not(.sr-only) {
   font-size: var(--text-display);
-  line-height: 1.05;
-  letter-spacing: var(--ls-display);
-  font-weight: 800;
+  line-height: 1.1;
+  --tracking: var(--ls-display);
+  font-weight: 700;
 }
 /* A hero's metadata: one Callout line, its parts joined with " · ". */
 [data-hero-meta] {
   column-gap: 0;
   font-size: var(--fs-callout);
+  --tracking: var(--ls-callout);
   line-height: var(--lh-callout);
   color: rgba(255, 255, 255, 0.75);
 }
@@ -2157,6 +2422,7 @@ section[data-section] + section[data-section] {
    its link the tint. */
 [data-hero-sub] {
   font-size: var(--fs-title-3);
+  --tracking: var(--ls-title-3);
   line-height: var(--lh-title-3);
   font-weight: 600;
 }
@@ -2366,9 +2632,13 @@ section[data-section] + section[data-section] {
   border-radius: 9999px;
   background: var(--tint);
   color: #000;
-  font-size: var(--fs-caption-2, 0.6875rem);
+  font-size: var(--fs-caption-2);
+  --tracking: var(--ls-caption-2);
   font-weight: 600;
-  line-height: 1.125rem;
+  display: flex;
+  height: 1.125rem;
+  align-items: center;
+  line-height: var(--lh-caption-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -2382,7 +2652,7 @@ section[data-section] + section[data-section] {
 [data-slot="item-group"][data-grouped] {
   gap: 0;
   overflow: hidden;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   background: var(--platter);
   box-shadow: inset 0 0 0 var(--hairline) rgba(255, 255, 255, 0.07);
 }
@@ -2391,9 +2661,8 @@ section[data-section] + section[data-section] {
   min-height: var(--row-min);
   border: 0;
   border-radius: 0;
-  padding-block: 0.375rem;
-  padding-inline: 1rem 0.875rem;
-  gap: 0.75rem;
+  padding: var(--row-py) var(--platter-pad);
+  gap: var(--row-gap);
   background: transparent;
 }
 [data-grouped] > [data-slot="item"]:hover {
@@ -2404,12 +2673,13 @@ section[data-section] + section[data-section] {
   position: absolute;
   right: 0;
   bottom: 0;
-  left: calc(1rem + 1.75rem + 0.75rem);
+  left: calc(var(--platter-pad) + 1.75rem + var(--row-gap));
   height: var(--hairline);
   background: var(--separator);
 }
 [data-grouped] [data-slot="item-title"] {
   font-size: var(--fs-body);
+  --tracking: var(--ls-body);
   line-height: var(--lh-body);
   font-weight: 400;
 }
@@ -2438,6 +2708,7 @@ section[data-section] + section[data-section] {
 }
 [data-settings-group] [data-slot="card-title"] {
   font-size: var(--fs-body);
+  --tracking: var(--ls-body);
   font-weight: 400;
 }
 [data-settings-group] [data-slot="card-description"] {
@@ -2479,6 +2750,7 @@ section[data-section] + section[data-section] {
 }
 [data-settings-list] [data-slot="card-title"] {
   font-size: var(--fs-body);
+  --tracking: var(--ls-body);
   font-weight: 400;
 }
 [data-settings-list] [data-slot="card-description"] :is(br, br ~ *) {
@@ -2552,10 +2824,12 @@ tr[data-dragging] {
 [data-source-line] {
   display: block;
   font-size: var(--fs-footnote);
+  --tracking: var(--ls-footnote);
   line-height: var(--lh-footnote);
 }
 [data-source-line]:first-child {
   font-size: var(--fs-subheadline);
+  --tracking: var(--ls-subheadline);
   line-height: var(--lh-subheadline);
 }
 [data-source-state="ok"] {
@@ -2618,6 +2892,7 @@ tr[data-dragging] {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   font-size: var(--fs-subheadline);
+  --tracking: var(--ls-subheadline);
   line-height: var(--lh-subheadline);
   font-weight: 500;
   color: var(--label-1);
@@ -2625,6 +2900,7 @@ tr[data-dragging] {
 [data-add-meta] {
   margin-top: 0.125rem;
   font-size: var(--fs-footnote);
+  --tracking: var(--ls-footnote);
   line-height: var(--lh-footnote);
   color: var(--label-2);
 }
@@ -2637,6 +2913,7 @@ tr[data-dragging] {
   align-items: center;
   gap: 0.25rem;
   font-size: var(--fs-footnote);
+  --tracking: var(--ls-footnote);
   font-weight: 500;
   color: var(--label-2);
 }
@@ -2664,6 +2941,7 @@ tr[data-dragging] {
 [data-add-hit]:has(> [data-add-collapsible][data-open]) [data-add-title] {
   margin-top: 0;
   font-size: var(--fs-title-3);
+  --tracking: var(--ls-title-3);
   line-height: var(--lh-title-3);
   font-weight: 600;
   -webkit-line-clamp: 3;
@@ -2735,6 +3013,7 @@ tr[data-dragging] {
   margin-bottom: 0.375rem;
   padding-inline-end: 0.875rem;
   font-size: var(--fs-footnote);
+  --tracking: var(--ls-footnote);
   color: var(--label-2);
 }
 :is([data-collection], [data-collection-heads]) [data-collection-hub] {
@@ -2831,6 +3110,7 @@ tr[data-dragging] {
 [data-group-header] {
   margin: 0 1rem 0.375rem;
   font-size: var(--fs-footnote);
+  --tracking: var(--ls-footnote);
   line-height: var(--lh-footnote);
   font-weight: 600;
   color: var(--label-2);
@@ -2841,7 +3121,7 @@ tr[data-dragging] {
   place-items: center;
   width: 1.75rem;
   height: 1.75rem;
-  border-radius: 7px;
+  border-radius: var(--r-tile);
   background: var(--gray);
   color: #fff;
 }
@@ -2887,8 +3167,12 @@ tr[data-dragging] {
   border-radius: 9999px;
   background: var(--red);
   color: #fff;
-  font-size: 0.8125rem;
-  line-height: 1.375rem;
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+  --tracking: var(--ls-footnote);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-weight: 600;
   text-align: center;
 }
@@ -3011,16 +3295,19 @@ html[data-library-details="shown"] [data-card-details] {
   pointer-events: auto;
 }
 /* The section strip (a phone's and a tablet's Channels · Guide · Sources,
-   Movies · TV · …) is centred, as a segmented control under a navigation
-   bar is and on the axis of the tablet's centred tab bar (the user,
-   2026-11-28); the large title under it stays leading. A strip too wide
-   for the row still scrolls from its start: the list is the scroller. */
-[data-section-strip] {
-  justify-content: center;
-}
+   Movies · TV · …) spans the row, its segments sharing the width, as the
+   Music app's Apple Music | Library control does (the user, 2026-11-28);
+   a strip with more segments than fit keeps each at its word and scrolls
+   from its start. The large title under it stays leading. */
 [data-section-strip] > [data-slot="tabs-list"] {
+  display: flex;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
+}
+[data-section-strip] > [data-slot="tabs-list"] > [data-slot="tabs-trigger"] {
+  flex: 1 0 auto;
+  justify-content: center;
 }
 @media (width < 64rem) {
   #page-body:has([data-section-strip]) #library-page > [data-toolbar] {
@@ -3063,130 +3350,25 @@ html[data-library-details="shown"] [data-card-details] {
 }
 
 /* --- Touch ----------------------------------------------------------------- */
-/* A coarse pointer gets iOS's sizes: 44px controls, 17px fields (iOS zooms
-   into a field under 16px). A table's cells, a toolbar group, input and
-   button groups, tab lists and the sidebar keep their own. */
+/* Sizes are the tokens' (touch by default, the pointer tier's on a desktop:
+   style guide §1). A coarse pointer keeps only behaviour: the sidebar row's
+   action always shown, and its position on the taller row. */
 @media (pointer: coarse) {
-  [data-slot="sidebar-menu-button"]:not([data-collapsible="icon"] *) {
-    min-height: 2.75rem;
-    font-size: 1.0625rem;
-  }
-  [data-slot="sidebar-menu-sub-button"] {
-    min-height: 2.75rem;
-    font-size: 1.0625rem;
-  }
   [data-slot="sidebar-menu-action"] {
     top: 0.625rem;
   }
   [data-slot="sidebar-menu-action"]::after {
     display: block;
   }
-  [data-slot="sidebar-trigger"] {
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-  }
-  :is(
-      :is([data-slot="button"], .group\/button),
-      [data-slot="select-trigger"],
-      [data-slot="dropdown-menu-trigger"],
-      [data-slot="dialog-trigger"],
-      [data-slot="alert-dialog-trigger"],
-      [data-slot="collapsible-trigger"],
-      [data-slot="input"],
-      [data-slot="input-group"],
-      [data-slot="pagination-link"]
-    ):not(
-      .h-auto,
-      :where(
-          td,
-          th,
-          [data-toolbar],
-          [data-card-actions],
-          [data-slot="input-group"],
-          [data-slot="button-group"],
-          [data-slot="tabs-list"],
-          [data-slot="toggle-group"],
-          [data-slot="pagination-content"],
-          [data-slot="sidebar"]
-        )
-        *
-    ) {
-    min-height: 2.75rem;
-  }
-  :is(:is([data-slot="button"], .group\/button), [data-slot="collapsible-trigger"], [data-slot="dialog-close"]):is(
-      .size-6,
-      .size-7,
-      .size-8,
-      .size-9
-    ):not(
-      :where(
-          td,
-          th,
-          [data-toolbar],
-          [data-card-actions],
-          [data-slot="input-group"],
-          [data-slot="button-group"],
-          [data-slot="sidebar"]
-        )
-        *
-    ) {
-    min-width: 2.75rem;
-  }
-  :is([data-slot="button"], .group\/button).h-8 {
-    height: 2.25rem;
-  }
-  :is([data-slot="button"], .group\/button).h-9 {
-    height: 2.75rem;
-  }
-  :is([data-slot="button"], .group\/button).size-8 {
-    width: 2.25rem;
-    height: 2.25rem;
-  }
-  :is([data-slot="button"], .group\/button).size-9 {
-    width: 2.75rem;
-    height: 2.75rem;
-  }
-  [data-slot="input"],
-  [data-slot="input-group-control"],
-  [data-slot="textarea"],
-  [data-slot="select-trigger"] {
-    font-size: 1.0625rem;
-  }
-  :is([data-slot="input"], [data-slot="select-trigger"], [data-slot="input-group"]):not(td *, th *) {
-    border-radius: 12px;
-  }
-  [data-slot="tabs-list"],
-  [data-slot="toggle-group"] {
-    height: 2.25rem;
-  }
-  [data-slot="tabs-trigger"],
-  [data-slot="toggle-group-item"] {
-    font-size: 0.9375rem;
-  }
-  :is([data-slot="dropdown-menu-item"], [data-slot="select-item"], [data-slot="menubar-item"]) {
-    min-height: 2.75rem;
-    font-size: 1.0625rem;
-  }
-  :is([data-slot="dropdown-menu-content"], [data-slot="select-content"]) {
-    border-radius: 18px;
-  }
-  [data-slot="switch"]:not([data-size="sm"]) {
-    width: 3.1875rem;
-    height: 1.9375rem;
-  }
-  [data-slot="switch"]:not([data-size="sm"]) [data-slot="switch-thumb"] {
-    width: 1.6875rem;
-    height: 1.6875rem;
-  }
-  [data-slot="switch"]:not([data-size="sm"]) [data-slot="switch-thumb"][data-checked] {
-    translate: 1.25rem 0;
-  }
-  [data-slot="switch"]:not([data-size="sm"]):active [data-slot="switch-thumb"] {
-    width: 2rem;
-  }
-  [data-slot="switch"]:not([data-size="sm"]):active [data-slot="switch-thumb"][data-checked] {
-    translate: 0.9375rem 0;
-  }
+}
+[data-slot="sidebar-menu-sub-button"] {
+  min-height: var(--nav-row-h);
+  font-size: var(--fs-control);
+  --tracking: var(--ls-control);
+}
+[data-slot="sidebar-trigger"] {
+  min-width: var(--ctl-h);
+  min-height: var(--ctl-h);
 }
 
 /* --- Motion, transparency, contrast ---------------------------------------- */

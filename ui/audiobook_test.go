@@ -181,7 +181,7 @@ func TestAudiobookPageIsTheMoviePageForARecording(t *testing.T) {
 	require.Regexp(t, `data-fact="publisher"[^>]*>.*Recorded Books`, oneLine(body))
 	require.Regexp(t, `data-fact="language"[^>]*>.*English`, oneLine(body))
 	require.Regexp(t, `data-fact="genres"[^>]*>.*Fantasy`, oneLine(body))
-	require.Contains(t, body, `data-overview class="line-clamp-3 text-base leading-relaxed">Ged was the greatest sorcerer in Earthsea.</p>`)
+	require.Contains(t, body, `data-overview class="line-clamp-3 text-base">Ged was the greatest sorcerer in Earthsea.</p>`)
 	require.NotContains(t, body, `data-audio=`, "an audiobook has no dub state, so no audio note")
 
 	// The action bar: Refresh & Scan, Search, Interactive, Rename, Edit,

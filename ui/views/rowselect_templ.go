@@ -203,7 +203,7 @@ func selectMark(hook, label string) templ.Component {
 			Type:       button.TypeButton,
 			Variant:    button.VariantGhost,
 			Size:       button.SizeIconSm,
-			Class:      "hover:bg-transparent " + rowButton,
+			Class:      "hover:bg-transparent" + rowButton,
 			Attributes: templ.Attributes{hook: true, "role": "checkbox", "aria-checked": "false", "aria-label": label},
 		}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var6), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
