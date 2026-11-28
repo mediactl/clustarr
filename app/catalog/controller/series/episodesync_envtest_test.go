@@ -19,6 +19,7 @@ package series_test
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,6 +34,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/series"
+	"github.com/mediactl/clustarr/app/remediation/childsync"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/metadata"
 )
@@ -175,6 +177,80 @@ func TestTwoSeriesPassesWithNothingMovedFetchTheListOnce(t *testing.T) {
 	_, err = r.ReconcileItem(ctx, nn)
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, rpc.calls.Load(), "a metadata refresh is a moved input")
+}
+
+// memoStore is a childsync.Store in memory: what the library store keeps of
+// the fan-outs between managers.
+type memoStore struct {
+	mu   sync.Mutex
+	last map[types.UID]childsync.Key
+	at   map[types.UID]time.Time
+}
+
+func (m *memoStore) Last(uid types.UID) (childsync.Key, time.Time, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k, ok := m.last[uid]
+	return k, m.at[uid], ok
+}
+
+func (m *memoStore) Record(uid types.UID, k childsync.Key, at time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.last == nil {
+		m.last, m.at = map[types.UID]childsync.Key{}, map[types.UID]time.Time{}
+	}
+	m.last[uid], m.at[uid] = k, at
+}
+
+// A Series the last manager fanned out is not asked for again by the next
+// (ADR-0025): the memo was the process's, so every manager start had every
+// Series ask the gateway for its whole list, 5 to 10 seconds each with the
+// loop's workers waiting on it (talos, 2026-11-28: 704 of them, most of a
+// ten-minute start). With the memo kept in a store, a new reconciler -- a
+// new process -- that finds the fan-out recorded under the same inputs
+// lists the Episodes it has; one with no store asks once, as before; and a
+// metadata refresh still asks.
+func TestASeriesTheLastManagerFannedOutIsNotAskedForAgain(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c, r, rpc, pub, nn := episodeSyncFixture(t, ctx, "episodesync-store-ns", "the-wire", catalogv1alpha1.SeriesMonitorAll, pilotOnly)
+	store := &memoStore{}
+	r.ChildSync = store
+	refreshed := time.Now().Add(-time.Minute)
+	cacheMetadata(t, ctx, c, nn.Namespace, nn.Name, "The Wire", refreshed)
+	_, err := r.ReconcileItem(ctx, nn)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rpc.calls.Load())
+	var got catalogv1alpha1.Series
+	require.Eventually(t, func() bool {
+		return c.Get(ctx, nn, &got) == nil && got.Status.AddOptionsApplied && got.Status.EpisodeCount == 1
+	}, 5*time.Second, 10*time.Millisecond, "the first pass never landed")
+
+	next := func(s childsync.Store) *series.Reconciler {
+		return &series.Reconciler{
+			Client: c, Scheme: k8s.MustNewScheme(), Recorder: k8sevents.NewFakeRecorder(32),
+			Bus: combinedBus{Publisher: pub, requester: rpc}, ChildSync: s,
+		}
+	}
+	second := next(store)
+	_, err = second.ReconcileItem(ctx, nn)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, rpc.calls.Load(), "the next manager asked the gateway for a list the last one's fan-out left in place")
+	require.NoError(t, c.Get(ctx, nn, &got))
+	cond := k8s.FindCondition(got.Status.Conditions, catalogv1alpha1.SeriesConditionEpisodesSynced)
+	require.NotNil(t, cond)
+	assert.Equal(t, metav1.ConditionTrue, cond.Status, "a pass the stored memo skips still reads synced")
+	assert.EqualValues(t, 1, got.Status.EpisodeCount)
+
+	_, err = next(nil).ReconcileItem(ctx, nn)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, rpc.calls.Load(), "a manager with no store asks once, as every manager did")
+
+	cacheMetadata(t, ctx, c, nn.Namespace, nn.Name, "The Wire", refreshed.Add(time.Second))
+	_, err = second.ReconcileItem(ctx, nn)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, rpc.calls.Load(), "a metadata refresh is a moved input, whatever is stored")
 }
 
 // The first fan-out applies the add-time monitor mode though it runs a pass

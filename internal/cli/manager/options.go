@@ -40,6 +40,7 @@ import (
 	"github.com/mediactl/clustarr/app/grab/controller/downloadclient"
 	livetvmanager "github.com/mediactl/clustarr/app/livetv/manager"
 	"github.com/mediactl/clustarr/app/remediation"
+	"github.com/mediactl/clustarr/app/remediation/childsync"
 	"github.com/mediactl/clustarr/app/transcode/controller/pool"
 	"github.com/mediactl/clustarr/app/transcode/graftplan"
 	transcodemanager "github.com/mediactl/clustarr/app/transcode/manager"
@@ -166,6 +167,9 @@ type Options struct {
 	// builds on the library store; nil (a test's register) is a memory that
 	// lives as long as the process.
 	applies itempass.Applies
+	// childSync keeps the containers' child fan-out memo in the library
+	// store; nil keeps it in the process.
+	childSync childsync.Store
 	// progress is the loop's record of its passes, owed keys and cursors
 	// in the library store, which Run builds; nil (a test's register)
 	// records nothing.

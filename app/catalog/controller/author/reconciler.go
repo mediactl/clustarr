@@ -130,8 +130,11 @@ type Reconciler struct {
 	OnReconcile func()
 
 	// childSync skips a fan-out whose inputs have not moved since the last
-	// complete one in this process (design D2's memo).
+	// complete one (design D2's memo).
 	childSync childsync.Memo
+	// ChildSync keeps the fan-out memo beyond the process (childsync.Store,
+	// the library store's); nil keeps it in the process alone.
+	ChildSync childsync.Store
 }
 
 // RegisterIndexes registers the Book-by-spec.authorRef index under its
@@ -671,7 +674,7 @@ func (r *Reconciler) syncBooks(ctx context.Context, a *catalogv1alpha1.Author, n
 	if !hasMetadata {
 		return out, nil
 	}
-	if !r.childSync.Due(a.UID, key, true) {
+	if !r.childSync.Due(r.ChildSync, a.UID, key, true) {
 		// Nothing a fan-out reads has moved since the last complete one:
 		// the Books the List found are what it would leave.
 		out.synced = true
@@ -716,7 +719,7 @@ func (r *Reconciler) syncBooks(ctx context.Context, a *catalogv1alpha1.Author, n
 		}
 	}
 	out.synced = true
-	r.childSync.Synced(a.UID, key, true)
+	r.childSync.Synced(r.ChildSync, a.UID, key, true)
 	return out, nil
 }
 

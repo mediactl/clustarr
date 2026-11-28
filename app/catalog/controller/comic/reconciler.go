@@ -144,9 +144,12 @@ type Reconciler struct {
 	// It is nil-checked so production callers never need to set it.
 	OnReconcile func()
 
-	// issueSync remembers each Comic's last complete fan-out in this
-	// process; its zero value is ready to use.
+	// issueSync remembers each Comic's last complete fan-out; its zero
+	// value is ready to use.
 	issueSync childsync.Memo
+	// ChildSync keeps the fan-out memo beyond the process (childsync.Store,
+	// the library store's); nil keeps it in the process alone.
+	ChildSync childsync.Store
 }
 
 // RegisterIndexes registers the Issue-by-spec.comicRef index under its
@@ -597,7 +600,7 @@ func (r *Reconciler) syncIssues(ctx context.Context, c *catalogv1alpha1.Comic, n
 	// before the flip's apply reaches the cache, where a key read as false
 	// missed the recorded one and fetched the issue list again to create
 	// nothing.
-	if !r.issueSync.Due(c.UID, issueSyncKey(c), true) {
+	if !r.issueSync.Due(r.ChildSync, c.UID, issueSyncKey(c), true) {
 		// Nothing a fan-out reads has moved since the last complete one:
 		// the Issues the List found are what it would leave.
 		return true, done(), nil
@@ -640,7 +643,7 @@ func (r *Reconciler) syncIssues(ctx context.Context, c *catalogv1alpha1.Comic, n
 	// The pass that completes the first fan-out also flips the flag, which
 	// is no input to the key, so the next pass's key matches and the flip
 	// costs no second fetch.
-	r.issueSync.Synced(c.UID, issueSyncKey(c), true)
+	r.issueSync.Synced(r.ChildSync, c.UID, issueSyncKey(c), true)
 	return true, done(), nil
 }
 
