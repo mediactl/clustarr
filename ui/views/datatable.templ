@@ -37,6 +37,24 @@ templ dataTable(attrs templ.Attributes) {
 	</div>
 }
 
+// dataTableHeaded is dataTable under a section header (a season page's
+// "Episodes"): the header row carries Select, the table its own platter
+// (panel, its class).
+templ dataTableHeaded(title, panel string) {
+	<section data-table data-select-scope class="@container/table">
+		<div data-select-bar data-select-bar-headed class="mb-2 flex items-end justify-between gap-3">
+			<h2 data-section-header>{ title }</h2>
+			<button type="button" data-select-toggle aria-pressed="false" class="h-7 rounded-full px-2 text-subheadline font-medium text-tint hover:opacity-80">
+				<span data-select-word>Select</span>
+				<span data-done-word hidden>Done</span>
+			</button>
+		</div>
+		<div class={ panel }>
+			{ children... }
+		</div>
+	</section>
+}
+
 // rowMeta is the second line of a title cell: what the folded columns
 // held, each piece hidden again from the width its column shows at.
 templ rowMeta() {

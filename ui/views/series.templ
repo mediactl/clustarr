@@ -316,9 +316,17 @@ templ SeasonPage(d Detail, season SeasonRow, episodes []EpisodeRow) {
 	@Shell(Chrome{Title: fmt.Sprintf("%s · %s", d.Item.Title, season.Label()), Crumbs: childCrumbs(d.Item, season.Label()), Tab: d.Item.Tab}) {
 		@selectionBar(SelectionBar{Action: libraryActionURL(d.Item, "rows/bulk"), Verbs: RowVerbs()})
 		@seasonHead(d, season)
-		<div class="episodes overflow-hidden panel">
-			@EpisodeRows(episodes)
-		</div>
+		// Select belongs in the section's header row, not a band of its own
+		// at the top of the card (the designer's round 5).
+		if len(episodes) == 0 {
+			<div class="episodes overflow-hidden panel">
+				@EpisodeRows(episodes)
+			</div>
+		} else {
+			@dataTableHeaded("Episodes", "episodes overflow-hidden panel") {
+				@episodeTable(episodes)
+			}
+		}
 		@episodeRegions()
 	}
 }
@@ -333,29 +341,35 @@ templ EpisodeRows(episodes []EpisodeRow) {
 		@emptyNote("No episodes in this season yet.", "py-3", nil)
 	} else {
 		@dataTable(nil) {
-			@table.Table(table.Props{Attributes: templ.Attributes{"data-episode-table": ""}}) {
-				@table.Header(table.HeaderProps{Class: "sr-only"}) {
-					@table.Row() {
-						@selectHead("Select every episode of this season")
-						@table.Head(table.HeadProps{Class: "w-px " + colNum}) {
-							# 
-						}
-						@table.Head() {
-							Title 
-						}
-						@table.Head(table.HeadProps{Class: colP2}) {
-							Status 
-						}
-						@table.Head(table.HeadProps{Class: "w-px"}) {
-							<span class="sr-only">Actions</span>
-						}
-					}
+			@episodeTable(episodes)
+		}
+	}
+}
+
+// episodeTable is a season's episodes table, inside EpisodeRows' data table
+// or the season page's headed one.
+templ episodeTable(episodes []EpisodeRow) {
+	@table.Table(table.Props{Attributes: templ.Attributes{"data-episode-table": ""}}) {
+		@table.Header(table.HeaderProps{Class: "sr-only"}) {
+			@table.Row() {
+				@selectHead("Select every episode of this season")
+				@table.Head(table.HeadProps{Class: "w-px " + colNum}) {
+					# 
 				}
-				@table.Body() {
-					for _, ep := range episodes {
-						@EpisodeRowView(ep)
-					}
+				@table.Head() {
+					Title 
 				}
+				@table.Head(table.HeadProps{Class: colP2}) {
+					Status 
+				}
+				@table.Head(table.HeadProps{Class: "w-px"}) {
+					<span class="sr-only">Actions</span>
+				}
+			}
+		}
+		@table.Body() {
+			for _, ep := range episodes {
+				@EpisodeRowView(ep)
 			}
 		}
 	}
