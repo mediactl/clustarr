@@ -1131,6 +1131,23 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   ) {
   z-index: 90;
 }
+/* A popup's positioner (Base UI's `isolate z-50`) is the stacking context
+   the popup's own z-index lives in: it takes the popup's layer, or a select
+   or menu opened inside a sheet (81) draws behind the sheet (the library's
+   custom filter, 2026-11-28). */
+div:has(
+    > :is(
+        [data-slot="dropdown-menu-content"],
+        [data-slot="dropdown-menu-sub-content"],
+        [data-slot="menubar-content"],
+        [data-slot="select-content"],
+        [data-slot="popover-content"],
+        [data-slot="combobox-content"],
+        [data-slot="tooltip-content"]
+      )
+  ) {
+  z-index: 90;
+}
 /* The alert: a compact centred card with two capsules side by side. */
 [data-slot="alert-dialog-content"] {
   width: min(20rem, calc(100% - 3rem));
