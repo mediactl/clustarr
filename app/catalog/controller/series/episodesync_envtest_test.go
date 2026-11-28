@@ -87,6 +87,21 @@ func episodesOf(t *testing.T, ctx context.Context, c client.Client, nn types.Nam
 	return len(episodesByNumber(t, ctx, c, nn))
 }
 
+// episodesReach waits for the series to have n Episodes in the cache, and
+// returns them by number. A fan-out creates them through the store and the
+// cache learns of them a few milliseconds later: read at once, the list
+// was sometimes empty, and the two tests that did so failed by turns
+// (2026-11-28).
+func episodesReach(t *testing.T, ctx context.Context, c client.Client, nn types.NamespacedName, n int) map[[2]int32]catalogv1alpha1.Episode {
+	t.Helper()
+	var eps map[[2]int32]catalogv1alpha1.Episode
+	require.Eventually(t, func() bool {
+		eps = episodesByNumber(t, ctx, c, nn)
+		return len(eps) == n
+	}, 10*time.Second, 10*time.Millisecond, "the series never had %d Episodes in the cache (it has %d)", n, len(eps))
+	return eps
+}
+
 // episodesByNumber is the series' Episodes by {season, episode}.
 func episodesByNumber(t *testing.T, ctx context.Context, c client.Client, nn types.NamespacedName) map[[2]int32]catalogv1alpha1.Episode {
 	t.Helper()
@@ -139,7 +154,7 @@ func TestASeriesWithoutMetadataAsksForNoEpisodeList(t *testing.T) {
 		cond := k8s.FindCondition(got.Status.Conditions, catalogv1alpha1.SeriesConditionEpisodesSynced)
 		return cond != nil && cond.Status == metav1.ConditionTrue
 	}, 5*time.Second, 10*time.Millisecond, "EpisodesSynced never turned True")
-	assert.Equal(t, 1, episodesOf(t, ctx, c, nn))
+	episodesReach(t, ctx, c, nn, 1)
 }
 
 // Two passes with nothing moved fetch the list once (design D2; owner,
@@ -290,8 +305,7 @@ func TestTheFirstEpisodeFanOutAppliesTheAddTimeMonitorMode(t *testing.T) {
 		return c.Get(ctx, nn, &got) == nil && got.Status.AddOptionsApplied
 	}, 5*time.Second, 10*time.Millisecond, "the first complete fan-out records addOptionsApplied")
 
-	eps := episodesByNumber(t, ctx, c, nn)
-	require.Len(t, eps, 2)
+	eps := episodesReach(t, ctx, c, nn, 2)
 	special, pilot := eps[[2]int32{0, 1}], eps[[2]int32{1, 1}]
 	require.NotNil(t, special.Spec.Monitored, "the first fan-out sets spec.monitored on every Episode it creates")
 	assert.False(t, *special.Spec.Monitored, "unmonitorSpecials: the special starts unmonitored")
