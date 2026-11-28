@@ -109,7 +109,7 @@ func TestLayoutHasASidebarAndTheComponentScripts(t *testing.T) {
 	require.Greater(t, find, 0, "the search is in the sidebar")
 	group := sidebarHTML[find:]
 	require.Contains(t, group, `data-slot="input-group"`)
-	requireTag(t, group, `data-find-input`, `data-slot="input-group-control"`, `hx-get="/library/find"`, `placeholder="Search library…"`)
+	requireTag(t, group, `data-find-input`, `data-slot="input-group-control"`, `hx-get="/library/find"`, `placeholder="Search Library"`)
 	require.Contains(t, group, `lucide-search`)
 	requireTag(t, group, `id="library-find-count"`)
 
@@ -166,7 +166,7 @@ func TestLibraryPageHasSidebarRowsASectionStripAndAJumpBar(t *testing.T) {
 
 	require.NotContains(t, body, `data-slot="breadcrumb"`)
 	// On a tab the sidebar's search is the tab's.
-	requireTag(t, body, `data-find-input`, `hx-get="/library/tv/find"`, `placeholder="Search TV…"`)
+	requireTag(t, body, `data-find-input`, `hx-get="/library/tv/find"`, `placeholder="Search TV"`)
 	// The tab offers its own Add among its actions, not the every-library menu.
 	requireTag(t, body, `data-action="add-new"`, `href="/library/tv/add"`, `group/button`)
 	require.NotContains(t, body, `data-nav="add-new"`)

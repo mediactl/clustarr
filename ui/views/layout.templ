@@ -29,6 +29,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/dropdownmenu"
 	"github.com/mediactl/clustarr/ui/components/icon"
+	"github.com/mediactl/clustarr/ui/components/kbd"
 	"github.com/mediactl/clustarr/ui/components/sidebar"
 	"github.com/mediactl/clustarr/ui/components/toast"
 	"github.com/mediactl/clustarr/ui/components/utils"
@@ -440,9 +441,22 @@ templ Shell(c Chrome) {
 								@icon.Icon("x")()
 							}
 						</div>
-						<div id="header-find">
-							@headerFind(findTab(c.Tab))
+						// The search lives here on a phone and a tablet; a wide shell
+						// moves this one element into the content's top row
+						// ([data-search-slot], ui/static/find.js) and keeps a
+						// Search row in its place (style guide §4.4).
+						<div data-header-find-home>
+							<div id="header-find">
+								@headerFind(findTab(c.Tab))
+							</div>
 						</div>
+						<button type="button" data-find-open-button data-sidebar-search class="hidden">
+							@icon.Icon("search")()
+							<span>Search</span>
+							@kbd.Kbd() {
+								/
+							}
+						</button>
 					}
 					@sidebar.Content(sidebar.ContentProps{Class: "gap-0"}) {
 						<nav id="app-nav" aria-label="Main" class="flex flex-col">
@@ -472,6 +486,7 @@ templ Shell(c Chrome) {
 				}
 				@shellBoot()
 				@sidebar.Inset() {
+					<div data-search-slot></div>
 					<div id="page-body" tabindex="-1" class="flex flex-1 flex-col">
 						@pageToolbar(c)
 						if c.sectionPage() {
@@ -557,6 +572,18 @@ templ pageToolbar(c Chrome) {
 		<div data-page-actions class="flex shrink-0 items-center justify-end gap-2">
 			if c.Prev != "" || c.Next != "" {
 				@neighbours(c.Prev, c.Next)
+			}
+			// A child page's search is a circle that opens the capsule over
+			// the title (a wide shell; style guide §4.4).
+			if _, child := c.back(); child {
+				@button.Button(button.Props{
+					Variant:    button.VariantSecondary,
+					Size:       button.SizeIcon,
+					Class:      "hidden lg:inline-flex",
+					Attributes: templ.Attributes{"data-find-open-button": true, "data-search-circle": true, "aria-label": "Search"},
+				}) {
+					@icon.Icon("search")()
+				}
 			}
 			if c.Title == "Dashboard" {
 				@button.Button(button.Props{
