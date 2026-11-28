@@ -142,6 +142,15 @@ func (s *Schema) selectableIndexes() []selectableIndex {
 	return out
 }
 
+// OwnersExpr is the owners an object names, as the owners index holds them:
+// a condition `<OwnersExpr> @> '[{"uid": "..."}]'` is answered from that
+// index only while it is this expression to the letter.
+const OwnersExpr = `body->'metadata'->'ownerReferences'`
+
+// OwnersIndexName names the kind's index over OwnersExpr (a GIN index with
+// jsonb_path_ops: containment and nothing else, at about a third the size).
+func (s *Schema) OwnersIndexName() string { return s.Table + "_owners" }
+
 // sqlArgs numbers a statement's arguments.
 type sqlArgs struct{ args []any }
 
