@@ -1,0 +1,230 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+package remediation
+
+import (
+	"context"
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+
+	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+)
+
+// One watch a kind (the resumable-reconcile design §3.3, step 2.2). The
+// loop's sources each watched the kinds they read, so a MediaFile's event
+// reached ten handlers on ten of the informer's goroutines, in no order
+// and with no moment at which all of them had dealt with it. A floor needs
+// that moment: a kind's cursor may pass an event only once every source
+// has added what the event wakes. So the loop registers one handler a
+// watched kind, which hands each event to that kind's sources in the order
+// they were registered, each behind its own predicates and with the queue
+// tagged with its name; when it returns, the event is dealt with.
+//
+// Nothing a source does with an event changes: the same predicates decide,
+// the same handler runs with the same queue behind the same tag. What
+// changes is that a kind's sources run one after another on one goroutine
+// where they ran side by side.
+
+// watchSub is one source's watch of a kind.
+type watchSub struct {
+	name       string
+	predicates []predicate.Predicate
+	handler    handler.TypedEventHandler[client.Object, Key]
+}
+
+// watchMux is the one handler of a watched kind.
+type watchMux struct {
+	w    *wakeTable
+	obj  client.Object
+	subs []watchSub
+	// kind is the watched kind's name. row says it is a library kind, whose
+	// rows carry their kind's sequence as their version: its watch events
+	// are an ordered source (src, floors.go). Any other kind is a resource
+	// with no sequence to rely on: what its events wake is written down as
+	// owed, and then the resourceVersion as handled.
+	kind string
+	row  bool
+	src  uint8
+}
+
+// libraryKinds are the kinds that are rows of the library store (ADR-0024),
+// by name; TestTheLoopKnowsTheLibraryKinds holds it to the store's schemas.
+var libraryKinds = map[string]bool{
+	"MediaFile": true, "Episode": true, "Album": true, "Book": true, "Audiobook": true, "Issue": true,
+}
+
+// LibraryKinds is the kinds the loop treats as rows, sorted.
+func LibraryKinds() []string { return slices.Sorted(maps.Keys(libraryKinds)) }
+
+// kindSource names a library kind as an ordered source.
+func kindSource(kind string) string { return "kind/" + kind }
+
+// watches collects the loop's object watches by the kind watched, in the
+// order the kinds were first named.
+type watches struct {
+	w     *wakeTable
+	order []reflect.Type
+	by    map[reflect.Type]*watchMux
+}
+
+func newWatches(w *wakeTable) *watches {
+	return &watches{w: w, by: map[reflect.Type]*watchMux{}}
+}
+
+// add registers name's watch of obj's kind: h behind predicates.
+func (ws *watches) add(name string, obj client.Object, h handler.TypedEventHandler[client.Object, Key], predicates ...predicate.Predicate) {
+	t := reflect.TypeOf(obj)
+	m, ok := ws.by[t]
+	if !ok {
+		m = &watchMux{w: ws.w, obj: obj, kind: t.Elem().Name()}
+		if m.row = libraryKinds[m.kind]; m.row && ws.w != nil {
+			m.src = ws.w.source(kindSource(m.kind))
+		}
+		ws.by[t] = m
+		ws.order = append(ws.order, t)
+	}
+	if ws.w != nil {
+		ws.w.named(name)
+	}
+	m.subs = append(m.subs, watchSub{name: name, predicates: predicates, handler: h})
+}
+
+// register adds one watch a kind to b.
+func (ws *watches) register(b *builder.TypedBuilder[Key]) *builder.TypedBuilder[Key] {
+	for _, t := range ws.order {
+		m := ws.by[t]
+		b = b.Watches(m.obj, m)
+	}
+	return b
+}
+
+// at is what the adds answering one event of o carry. The cache's initial
+// list carries nothing: what changed while no manager ran is the start's
+// to replay from the floor, and the stored cursors stand until it has.
+func (m *watchMux) at(o client.Object, initial bool, named *[]Key) (wakeAt, int64) {
+	at := wakeAt{named: named}
+	if m.w == nil || initial {
+		return at, 0
+	}
+	if !m.row {
+		at.owe = true
+		return at, 0
+	}
+	seq, err := strconv.ParseInt(o.GetResourceVersion(), 10, 64)
+	if err != nil {
+		return at, 0
+	}
+	at.hasSeq, at.src, at.seq = true, m.src, seq
+	return at, seq
+}
+
+// dealt records that every source has dealt with one event of o: the keys
+// it woke, and the cursor that may now pass it -- the kind's sequence for
+// a row, the resourceVersion for a resource -- after the adds, which held
+// the sequence or were written down as owed before they were made.
+func (m *watchMux) dealt(o client.Object, initial, deleted bool, seq int64, named []Key) {
+	if m.w == nil {
+		return
+	}
+	progress := m.w.writer()
+	if progress != nil {
+		switch {
+		case deleted:
+			progress.Forget(m.kind, o.GetNamespace(), o.GetName())
+		case m.row:
+			progress.Named(m.kind, o.GetNamespace(), o.GetName(), named)
+		case !initial:
+			progress.Handled(m.kind, o.GetNamespace(), o.GetName(), o.GetResourceVersion())
+		}
+	}
+	if m.row && !initial && seq > 0 {
+		m.w.seen(m.src, seq)
+	}
+}
+
+// Create hands an object that appeared, or the cache's initial list of one,
+// to each source whose predicates pass it.
+func (m *watchMux) Create(ctx context.Context, e event.TypedCreateEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
+	var named []Key
+	at, seq := m.at(e.Object, e.IsInInitialList, &named)
+	for i := range m.subs {
+		s := &m.subs[i]
+		if !passes(s.predicates, func(p predicate.Predicate) bool { return p.Create(e) }) {
+			continue
+		}
+		name := s.name
+		if e.IsInInitialList {
+			name += StartSuffix
+		}
+		s.handler.Create(ctx, e, m.w.tagAt(q, name, at))
+	}
+	m.dealt(e.Object, e.IsInInitialList, false, seq, named)
+}
+
+// Update hands a changed object to each source whose predicates pass it.
+func (m *watchMux) Update(ctx context.Context, e event.TypedUpdateEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
+	var named []Key
+	at, seq := m.at(e.ObjectNew, false, &named)
+	for i := range m.subs {
+		s := &m.subs[i]
+		if passes(s.predicates, func(p predicate.Predicate) bool { return p.Update(e) }) {
+			s.handler.Update(ctx, e, m.w.tagAt(q, s.name, at))
+		}
+	}
+	m.dealt(e.ObjectNew, false, false, seq, named)
+}
+
+// Delete hands an object that went to each source whose predicates pass it.
+func (m *watchMux) Delete(ctx context.Context, e event.TypedDeleteEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
+	var named []Key
+	at, seq := m.at(e.Object, false, &named)
+	for i := range m.subs {
+		s := &m.subs[i]
+		if passes(s.predicates, func(p predicate.Predicate) bool { return p.Delete(e) }) {
+			s.handler.Delete(ctx, e, m.w.tagAt(q, s.name, at))
+		}
+	}
+	m.dealt(e.Object, false, true, seq, named)
+}
+
+// Generic hands a generic event to each source whose predicates pass it.
+func (m *watchMux) Generic(ctx context.Context, e event.TypedGenericEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
+	for i := range m.subs {
+		s := &m.subs[i]
+		if passes(s.predicates, func(p predicate.Predicate) bool { return p.Generic(e) }) {
+			s.handler.Generic(ctx, e, m.w.tag(q, s.name))
+		}
+	}
+}
+
+// passes is controller-runtime's rule for a watch's predicates: every one
+// must pass the event.
+func passes(predicates []predicate.Predicate, ok func(predicate.Predicate) bool) bool {
+	for _, p := range predicates {
+		if !ok(p) {
+			return false
+		}
+	}
+	return true
+}

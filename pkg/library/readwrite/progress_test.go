@@ -43,8 +43,10 @@ func TestProgressOutlivesTheManager(t *testing.T) {
 	p := &readwrite.Progress{DB: st.DB(), Now: func() time.Time { return now }}
 	heat, ronin, show := key("MediaFile", "heat"), key("MediaFile", "ronin"), key("Series", "show")
 
-	p.Passed(heat, p.Begin(heat), readwrite.PassRecord{UID: "u-heat", NextDue: now.Add(time.Hour), Refs: []readwrite.Key{key("Movie", "heat")}, PlannersVersion: "p1"})
-	p.Passed(heat, p.Begin(heat), readwrite.PassRecord{UID: "u-heat", NextDue: now.Add(2 * time.Hour), Refs: []readwrite.Key{key("Movie", "heat-1995")}, PlannersVersion: "p2"})
+	p.Named(heat, []readwrite.Key{key("Movie", "heat")})
+	p.Passed(heat, p.Begin(heat), readwrite.PassRecord{UID: "u-heat", NextDue: now.Add(time.Hour), PlannersVersion: "p1"})
+	p.Named(heat, []readwrite.Key{key("Movie", "heat-1995")})
+	p.Passed(heat, p.Begin(heat), readwrite.PassRecord{UID: "u-heat", NextDue: now.Add(2 * time.Hour), PlannersVersion: "p2"})
 	p.Passed(ronin, p.Begin(ronin), readwrite.PassRecord{UID: "u-ronin", NextDue: now.Add(30 * time.Minute)})
 	p.Passed(show, p.Begin(show), readwrite.PassRecord{UID: "u-show", Audited: true}) // no due time
 	require.NoError(t, p.Flush(ctx))
@@ -59,7 +61,13 @@ func TestProgressOutlivesTheManager(t *testing.T) {
 	assert.Equal(t, []readwrite.Key{ronin}, keys)
 	refs, err := next.Refs(ctx, heat)
 	require.NoError(t, err)
-	assert.Equal(t, []readwrite.Key{key("Movie", "heat-1995")}, refs, "the latest pass's refs")
+	assert.Equal(t, []readwrite.Key{key("Movie", "heat-1995")}, refs, "the keys the object's last event woke")
+	// A pass leaves the refs as they are: they are the events', not its.
+	next.Passed(heat, next.Begin(heat), readwrite.PassRecord{UID: "u-heat", NextDue: now.Add(2 * time.Hour), PlannersVersion: "p2"})
+	require.NoError(t, next.Flush(ctx))
+	refs, err = next.Refs(ctx, heat)
+	require.NoError(t, err)
+	assert.Equal(t, []readwrite.Key{key("Movie", "heat-1995")}, refs, "a pass overwrote the keys its object's events wake")
 	refs, err = next.Refs(ctx, key("MediaFile", "none"))
 	require.NoError(t, err)
 	assert.Empty(t, refs)

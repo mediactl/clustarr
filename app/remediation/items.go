@@ -178,8 +178,10 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 		if !apierrors.IsNotFound(err) {
 			return reconcile.Result{RequeueAfter: itemEffectRetry, Priority: new(0)}, nil
 		}
+		notePassGone(ctx)
 		return ir.ownerGone(ctx, k)
 	}
+	notePassObject(ctx, string(item.GetUID()))
 
 	// 2. Stages, in StageOrder, each in isolation.
 	phaseStart := time.Now()
@@ -451,22 +453,29 @@ func newItemObject(kind KeyKind) (client.Object, bool) {
 // sources (S24, S30, the delivery wakes and each Watcher stage's own),
 // deduplicated by name against seen.
 func (ir *ItemReconciler) Watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], seen map[string]bool) (*builder.TypedBuilder[Key], error) {
-	return ir.watch(mgr, b, seen, nil)
+	ws := newWatches(nil)
+	b, err := ir.watch(mgr, b, seen, ws)
+	if err != nil {
+		return nil, err
+	}
+	return ws.register(b), nil
 }
 
-// watch is Watch with each source's adds noted in wakes under its name
-// (wakes.go); nil notes nothing.
-func (ir *ItemReconciler) watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], seen map[string]bool, wakes *wakeTable) (*builder.TypedBuilder[Key], error) {
+// watch is Watch into ws, the loop's one watch a kind (watchmux.go), which
+// its caller registers; the raw sources go to b, their adds noted in ws's
+// wake table.
+func (ir *ItemReconciler) watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], seen map[string]bool, ws *watches) (*builder.TypedBuilder[Key], error) {
 	if len(ir.Items) == 0 {
 		return b, nil
 	}
-	b = b.Watches(&catalogv1alpha1.MediaFile{}, wakes.tagHandler(triggerFileItems, ir.fileWakes()))
+	wakes := ws.w
+	ws.add(triggerFileItems, &catalogv1alpha1.MediaFile{}, ir.fileWakes())
 	for _, kind := range slices.Sorted(maps.Keys(ir.Items)) {
 		for _, w := range ir.Items[kind].Watches() {
 			// A kind's own watch: named by what it watches ("own/Series"
 			// on an Episode key is the Episode path's watch of Series).
 			name := "own/" + reflect.TypeOf(w.Object).Elem().Name()
-			b = b.Watches(w.Object, wakes.tagHandler(name, watchHandler(kind, w)), builder.WithPredicates(w.Predicates...))
+			ws.add(name, w.Object, watchHandler(kind, w), w.Predicates...)
 		}
 	}
 	srcs, err := ir.sources(mgr)
@@ -482,7 +491,7 @@ func (ir *ItemReconciler) watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], 
 			b = b.WatchesRawSource(wakes.tagSource(s.Name, s.Raw))
 			continue
 		}
-		b = b.Watches(s.Object, wakes.tagHandler(s.Name, s.Handler), builder.WithPredicates(s.Predicates...))
+		ws.add(s.Name, s.Object, s.Handler, s.Predicates...)
 	}
 	return b, nil
 }
