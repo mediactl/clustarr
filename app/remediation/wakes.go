@@ -106,6 +106,13 @@ type wakeTable struct {
 	// outside a pass.
 	shadow *shadowStart
 	log    *slog.Logger
+	// passesAll is whether this start passes every key: the caches' first
+	// lists wake them all (the start-up pass). It is what lets a settled
+	// start lift a kind's cursor that no reckoning opened (settledFloors).
+	// Step 2.4 removes the start-up pass: from then it is set only for a
+	// start that falls back to one, when the reckoning failed or came too
+	// late.
+	passesAll bool
 	// queue is the controller's queue, seen at a source's first add;
 	// running counts the passes begun and not ended; started is when the
 	// first began, which starts the watch for the start to settle.
@@ -128,6 +135,7 @@ func newWakeTable() *wakeTable {
 		seqs: map[Key]seqNote{}, moreSeqs: map[Key][]srcSeq{}, flying: map[Key][]srcSeq{}, srcIndex: map[string]uint8{},
 		bucketWakers: map[string][]string{},
 		settleQuiet:  5 * time.Second, settlePoll: time.Second,
+		passesAll: true,
 	}
 	// Index 0 is the timer's: a note that cannot be indexed reads as it.
 	for _, t := range []string{TriggerTimer, TriggerRetry, TriggerError} {

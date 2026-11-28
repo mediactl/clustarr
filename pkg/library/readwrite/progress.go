@@ -725,3 +725,17 @@ WHERE g.kind = $1 AND NOT EXISTS (
 	}
 	return out, rows.Err()
 }
+
+// RowsUnknown counts the rows of a library kind's table that have no
+// progress row: keys no pass was ever recorded for.
+func (p *Progress) RowsUnknown(ctx context.Context, kind, table string) (int, error) {
+	var n int
+	err := p.DB.QueryRowContext(ctx, `
+SELECT count(*) FROM library.`+pgx.Identifier{table}.Sanitize()+` t
+WHERE NOT EXISTS (
+	SELECT 1 FROM library.progress g WHERE g.kind = $1 AND g.namespace = t.namespace AND g.name = t.name)`, kind).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("library: count the %s rows with no progress: %w", kind, err)
+	}
+	return n, nil
+}

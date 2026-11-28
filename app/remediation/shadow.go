@@ -18,6 +18,7 @@ package remediation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -60,8 +61,10 @@ type StartReader interface {
 	Head(ctx context.Context, kind string) (int64, error)
 	// Refs is the keys an object's events last woke.
 	Refs(ctx context.Context, kind, namespace, name string) ([]Key, error)
-	// Known reports whether a pass of k has ever been recorded.
+	// Known reports whether a pass of k has ever been recorded; Unknown
+	// counts a library kind's rows that no pass was ever recorded for.
 	Known(ctx context.Context, k Key) (bool, error)
+	Unknown(ctx context.Context, kind string) (int, error)
 }
 
 // StoredCursor is a source's floor as the store holds it.
@@ -106,6 +109,11 @@ type shadowStart struct {
 // refs). A source whose keys depend on what the object WAS (it answers
 // only updates, by comparing old with new) is not pure for a replay,
 // however side-effect free: it must not be declared.
+//
+// The declaration covers Create and nothing else: a dry run calls no other
+// method. A handler whose Update, Delete or Generic does more than name
+// keys may still be declared (S1's Update tells the profile wake of a
+// file's change), and the marker says nothing of those.
 type pureHandler struct {
 	handlerOf
 }
@@ -192,7 +200,11 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 		src uint8
 		seq int64
 	}
-	var holds []hold
+	var (
+		holds    []hold
+		replayed []uint8
+		unknown  int
+	)
 	for _, t := range ws.order {
 		m := ws.by[t]
 		if !m.row {
@@ -247,6 +259,12 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 				holds = append(holds, hold{k: k, src: m.src, seq: versions[i]})
 			}
 		}
+		replayed = append(replayed, m.src)
+		n, err := r.Unknown(ctx, m.kind)
+		if err != nil {
+			return err
+		}
+		unknown += n
 		gone, err := r.RowsGone(ctx, m.kind)
 		if err != nil {
 			return err
@@ -262,20 +280,36 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 			}
 		}
 	}
+	// The holds, and the kinds' cursors opened over them, in one step with
+	// the check that no pass has begun: a pass that stopped waiting
+	// (shadowStart.wait) may already have passed a replayed key, whose hold
+	// placed now nothing would release.
+	sh.mu.Lock()
+	if sh.closed {
+		sh.mu.Unlock()
+		return errReckonedLate
+	}
 	w.mu.Lock()
 	for _, h := range holds {
 		w.holdLocked(h.k, h.src, h.seq)
 	}
+	for _, src := range replayed {
+		w.sources[src].open = true
+	}
 	w.mu.Unlock()
-	sh.mu.Lock()
 	sh.armed, sh.wake, sh.due = armed, wake, dueSet
 	sh.mu.Unlock()
+	metrics.StartShadowKeys.WithLabelValues("unknown").Set(float64(unknown))
 	metrics.StartShadowKeys.WithLabelValues("wake").Set(float64(len(wake)))
 	metrics.StartShadowKeys.WithLabelValues("owed").Set(float64(len(owed)))
 	metrics.StartShadowKeys.WithLabelValues("due").Set(float64(len(dueSet)))
-	logging.FromContext(ctx).Info("remediation: the start's reckoning", "armed", armed, "wake", len(wake), "owed", len(owed), "due", len(dueSet))
+	logging.FromContext(ctx).Info("remediation: the start's reckoning", "armed", armed, "wake", len(wake), "owed", len(owed), "due", len(dueSet), "unknown", unknown)
 	return nil
 }
+
+// errReckonedLate is a reckoning made after the loop's first passes stopped
+// waiting for it: nothing of it is held, and no kind is opened by it.
+var errReckonedLate = errors.New("the reckoning was made after the first passes began")
 
 // startPass reports whether every trigger of a pass is the start's: an add
 // from a cache's initial list, or the timer (an idle item's delayed wake).
