@@ -32,6 +32,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
 	"github.com/mediactl/clustarr/app/catalog/controller/series"
+	"github.com/mediactl/clustarr/app/catalog/controller/wantedcron"
 	"github.com/mediactl/clustarr/pkg/k8s"
 )
 
@@ -65,6 +66,17 @@ func TestASeasonOfReplaceableFilesHoldsItsEpisodesForAPack(t *testing.T) {
 	require.True(t, replacesAsPack(e2, now))
 	require.True(t, replacesAsPack(ep(3, 1, rollup.ReasonTruncated, week), now), "a file cut short is a whole release's to replace")
 	require.False(t, replacesAsPack(notDue, now), "not due on its backoff")
+	// Due when the Episode's own search plan reads it due, the backoff and
+	// its spread by uid, and not at the bare backoff: counted before that,
+	// the Series planned its season at a moment no due time named.
+	spread := ep(1, 5, rollup.ReasonMissingAudio, 0)
+	spread.UID = "e25133b1-9cb6-4bfb-826a-0e3276e2cd30"
+	due := wantedcron.DueAt(spread.Status.SearchAttempts, string(spread.UID))
+	bare := wantedcron.NextEligible(spread.Status.SearchAttempts)
+	require.Greater(t, due.Sub(bare), time.Hour, "setup: the episode has no spread to be inside")
+	require.False(t, replacesAsPack(spread, bare.Add(time.Minute)), "counted inside its spread, where its own plan still waits")
+	require.False(t, replacesAsPack(spread, due.Add(-time.Second)))
+	require.True(t, replacesAsPack(spread, due), "not counted when its own plan reads it due")
 	require.False(t, replacesAsPack(quality, now), "a quality cutoff is no pack's to answer")
 
 	reader := func(s *catalogv1alpha1.Series) client.Reader {
