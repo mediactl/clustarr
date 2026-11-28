@@ -77,6 +77,10 @@ type programmeArt struct {
 	entries map[string]artEntry
 	pending map[string]xmltv.ArtQuery
 	running bool
+	// gen counts the answers recorded; digestSum is the entries' digest as
+	// of digestOf (rendermemo.go).
+	gen, digestOf uint64
+	digestSum     string
 }
 
 func artKey(q xmltv.ArtQuery) string { return release.TitleNorm(q.Title) + "|" + strconv.Itoa(q.Year) }
@@ -136,6 +140,7 @@ func (a *programmeArt) record(k string, e artEntry) {
 		a.entries = map[string]artEntry{}
 	}
 	a.entries[k] = e
+	a.gen++
 }
 
 // snapshot is a copy of the cache for the store.

@@ -73,13 +73,16 @@ var (
 	renderSeconds = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "clustarr_livetv_render_seconds_total", Help: "Seconds spent rendering lineups and guides, per provider.",
 	}, []string{"provider"})
+	guideBuilds = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "clustarr_livetv_guide_builds_total", Help: "Renders by what became of their guides, per provider: built, or kept because nothing they are built from had changed since the last build.",
+	}, []string{"provider", "result"})
 
 	metricsOnce sync.Once
 )
 
 func registerMetrics() {
 	metricsOnce.Do(func() {
-		ctrlmetrics.Registry.MustRegister(tunersInUse, viewers, streamBytes, upstreamErrors, viewersDropped, streamsDry, upstreamFirstByte, fetchDuration, gridCalls, gridHold, renders, renderSeconds, renderRequests)
+		ctrlmetrics.Registry.MustRegister(tunersInUse, viewers, streamBytes, upstreamErrors, viewersDropped, streamsDry, upstreamFirstByte, fetchDuration, gridCalls, gridHold, renders, renderSeconds, renderRequests, guideBuilds)
 	})
 }
 
@@ -90,6 +93,7 @@ func forgetMetrics(key types.NamespacedName) {
 	renders.DeletePartialMatch(l)
 	renderRequests.DeletePartialMatch(l)
 	renderSeconds.DeletePartialMatch(l)
+	guideBuilds.DeletePartialMatch(l)
 	viewers.DeletePartialMatch(l)
 	streamBytes.DeletePartialMatch(l)
 	upstreamErrors.DeletePartialMatch(l)

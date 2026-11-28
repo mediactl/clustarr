@@ -197,6 +197,9 @@ type provider struct {
 
 	storedPlaylistHash string
 	storedGuideHash    string
+	// rendered is the last guide build, as the store's render object holds
+	// it: a render of the same inputs takes its answer and builds nothing.
+	rendered *renderRecord
 
 	// plex is the Plex lineup held for Config.Plex.
 	plex plexState

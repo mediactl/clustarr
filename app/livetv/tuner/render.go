@@ -116,6 +116,14 @@ func (t *Tuner) render(p *provider) {
 	for id, sf := range p.blocks {
 		prevBlockHash[id] = sf.guideHash
 	}
+	last := p.rendered
+	if len(p.blocks) == 0 && last != nil {
+		// The first render after a start: the store holds what the record
+		// names.
+		for id, b := range last.Blocks {
+			prevBlockHash[id] = b.Hash
+		}
+	}
 
 	cands := filter.Candidates(p.entries, cfg.Filters)
 	candidate := make(map[string]m3u.Entry, len(cands))
@@ -278,28 +286,58 @@ func (t *Tuner) render(p *provider) {
 	plexSnap := p.plexSnapshot()
 	from := guideFrom(t.o.Now())
 	enricher := t.enricher(p)
+	// What the guides are built from, named before any of it is read
+	// (rendermemo.go): the lineup as it stands here, before a channel is
+	// moved onto a grid.
+	in := guideInputs{
+		Version: guideBuildVersion, From: from.Unix(), Days: guideDays,
+		Channels: slices.Clone(lineupChans), Blocks: cfg.Blocks,
+		GuideLoaded: guideLoaded, GuideAt: p.guide.state.FetchedAt.UnixNano(), GridOf: gridOf,
+	}
+	if p.art != nil && t.o.Search != nil {
+		in.Art = p.art.digest()
+	}
 	p.mu.Unlock()
 
 	if newGrid {
 		t.poke() // a station's grid to fetch
 	}
 
-	if g := loaded[GuideName]; guideLoaded && fetched && g.Programmes == nil {
-		if programmes, ok := t.loadProgrammes(p); ok {
+	// The same inputs as the last build's are the same guides: nothing is
+	// read back and nothing built, and the render takes the record's answer.
+	named := false // whether in names all the build reads
+	keep := false
+	if fetched {
+		in.Grids, named = t.gridIdentities(p, wantGrids)
+		keep = named && last.serves(in.digest(), cfg.Blocks)
+	}
+
+	if g := loaded[GuideName]; !keep && guideLoaded && fetched && g.Programmes == nil {
+		programmes, ok := t.loadProgrammes(p)
+		if ok {
 			g.Programmes = programmes
 			loaded[GuideName] = g
 		}
+		named = named && ok
 	}
 	// A channel's programmes come from its first source with any: its
 	// station's grid, else its XMLTV mapping, else its dummy guide (the
 	// custom-guides design §5.3). Sources are never mixed in a channel.
 	var gridByNumber map[string]string
-	if fetched && len(wantGrids) > 0 {
+	switch {
+	case keep:
+		gridByNumber = last.ByNumber
+		unmapped -= keepGrids(lineupChans, objOf, gridByNumber, states)
+	case fetched && len(wantGrids) > 0:
 		var (
 			plexG     xmltv.Guide
 			gridAdded int
 		)
-		plexG, gridByNumber, gridAdded = mergeGrids(lineupChans, objOf, gridOf, t.loadGrids(p, wantGrids, from), states)
+		grids, seen, ok := t.loadGridsSeen(p, wantGrids, from)
+		// The record names the grids as the build read them: one stored
+		// again between the naming and the read is in the guide.
+		in.Grids, named = seen, named && ok
+		plexG, gridByNumber, gridAdded = mergeGrids(lineupChans, objOf, gridOf, grids, states)
 		unmapped -= gridAdded
 		if len(plexG.Programmes) > 0 {
 			loaded[plexGuideName] = plexG
@@ -312,8 +350,40 @@ func (t *Tuner) render(p *provider) {
 	var wholeHash string
 	blocks := make(map[string]*surface, len(cfg.Blocks))
 	blockStates := make([]BlockState, len(cfg.Blocks))
-	if fetched {
+	var built *renderRecord
+	switch {
+	case keep:
+		wholeHash = last.GuideHash
+		for _, b := range cfg.Blocks {
+			sf := &surface{block: b}
+			if b.Lineup == "" {
+				sf.guideObject, sf.guideHash = last.Blocks[b.DeviceID].Object, last.Blocks[b.DeviceID].Hash
+			}
+			blocks[b.DeviceID] = sf
+		}
+		guideBuilds.WithLabelValues(label(p.key), "kept").Inc()
+	case fetched:
+		if last != nil && last.Inputs != "" {
+			// The record stops naming the store's guides before they are
+			// replaced: a process that dies between the two, or a render
+			// dropped after its build, must not find the old answer beside
+			// the new bytes.
+			t.putJSON(t.base, RenderObject(p.key), renderRecord{})
+			p.mu.Lock()
+			p.rendered = nil
+			p.mu.Unlock()
+		}
 		wholeHash = t.storeGuides(p, cfg, lineupChans, blockChans, loaded, from, enricher, prevGuideHash, prevBlockHash, blocks)
+		built = &renderRecord{GuideHash: wholeHash, ByNumber: gridByNumber, Blocks: map[string]blockRecord{}}
+		if named {
+			built.Inputs = in.digest()
+		}
+		for id, sf := range blocks {
+			if sf.block.Lineup == "" {
+				built.Blocks[id] = blockRecord{Object: sf.guideObject, Hash: sf.guideHash}
+			}
+		}
+		guideBuilds.WithLabelValues(label(p.key), "built").Inc()
 	}
 	for i, b := range cfg.Blocks {
 		sf := blocks[b.DeviceID]
@@ -353,6 +423,9 @@ func (t *Tuner) render(p *provider) {
 	}
 	if wholeHash != "" {
 		p.storedGuideHash = wholeHash
+	}
+	if built != nil {
+		p.rendered = built
 	}
 	p.lineup, p.lineupChans, p.guideFrom = entries, lineupChans, from
 	p.guide.g.Programmes = nil // the store's copy serves the next render
@@ -395,6 +468,9 @@ func (t *Tuner) render(p *provider) {
 	}
 	p.mu.Unlock()
 
+	if built != nil {
+		t.putJSON(t.base, RenderObject(p.key), built)
+	}
 	if putPlaylist {
 		t.putPlaylistCache(t.base, p, cfg, plHash, plFetched, playlistEntries)
 	}
