@@ -79,13 +79,19 @@ func TestEveryRawSourceSaysHowARestartRecoversItsWakes(t *testing.T) {
 	_, err = register(t.Context(), newRecordingManager(mgr), membus.New(clockwork.NewRealClock()), o, dubs.NewIndex())
 	require.NoError(t, err)
 	require.NotEmpty(t, raw, "the loop reported no raw sources")
-	owed := 0
+	var owed []string
 	for _, name := range raw {
 		how, ok := remediation.SourceRecovery(name)
 		assert.True(t, ok, "raw source %q does not say how a restart recovers its wakes (app/remediation, rawRecovery)", name)
 		if how == remediation.RecoverOwed {
-			owed++
+			owed = append(owed, name)
 		}
 	}
-	assert.Equal(t, 3, owed, "the books whose wakes are written down as owed: backlog, dubs, wanted")
+	// The books nothing replays, and the slots' wake where it is registered.
+	for _, name := range []string{"backlog", "dubs", "wanted"} {
+		assert.Contains(t, owed, name, "a book whose wakes nothing replays is not written down as owed")
+	}
+	for _, name := range owed {
+		assert.Contains(t, []string{"backlog", "dubs", "wanted", "slots/wake"}, name, "a raw source is owed that this test does not know: say here why nothing else recovers its wakes")
+	}
 }
