@@ -638,7 +638,11 @@ func replacesAsPack(ep *catalogv1alpha1.Episode, now time.Time) bool {
 		return false
 	}
 	cand, _ := wantedcron.CandidateOf(ep, now)
-	return cand.Reason == schema.SearchReasonCutoffUnmet && wantedcron.Eligible(cand.Attempts, now)
+	// Due at the moment the Episode's own plan reads it due (searchplan's
+	// backoffKey: the backoff and its spread, by uid), never at the bare
+	// backoff: the Series would count it, and plan its season, inside a
+	// spread in which the Episode itself still waits and names its Due.
+	return cand.Reason == schema.SearchReasonCutoffUnmet && wantedcron.Due(cand.Attempts, string(ep.UID), now)
 }
 
 // seasonReplaces reports an Episode that waits for its season's pack query
