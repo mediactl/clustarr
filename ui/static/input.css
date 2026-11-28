@@ -2245,6 +2245,73 @@ section[data-section] + section[data-section] {
   border-radius: 9999px;
 }
 
+/* An in-place input reads as plain text until the pointer or the focus
+   reaches it (Live TV's channel numbers and names). */
+[data-slot="input"][data-inplace]:not(:hover, :focus-visible, :disabled) {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+}
+[data-slot="input"][data-inplace]:disabled {
+  background: transparent;
+  opacity: 1;
+  color: var(--label-2);
+}
+/* A channel's selection mark is the list's one shape, a circle. */
+[data-channel-select][data-slot="checkbox"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 9999px;
+  border: 1.5px solid var(--label-3);
+  background: transparent;
+}
+/* A filter's on/off option is a toggle chip, not a checkbox. */
+[data-filter-chip] {
+  position: relative;
+  height: 2rem;
+  padding: 0 0.875rem;
+  border-radius: 9999px;
+  background: var(--fill-3);
+  align-items: center;
+}
+[data-filter-chip] [data-slot="checkbox"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+[data-filter-chip] [data-slot="field-label"] {
+  font-weight: 600;
+  white-space: nowrap;
+}
+[data-filter-chip]:has([data-slot="checkbox"]:is([data-checked], [aria-checked="true"])) {
+  background: var(--tint-fill);
+  color: var(--tint);
+}
+/* The channels' bulk bar floats at the foot once a channel is selected. */
+[data-channels-bulk-bar] {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  z-index: 40;
+  translate: -50% 0;
+  max-width: calc(100% - 2rem);
+  border-radius: 9999px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-edge), var(--shadow-2);
+}
+[data-channels-bulk-bar]:not(:has([data-channels-selected][data-some])) {
+  display: none;
+}
+@media (width < 48rem) {
+  [data-channels-bulk-bar] {
+    bottom: calc(3.625rem + 1.5rem + env(safe-area-inset-bottom));
+  }
+}
+
 /* --- Grouped lists (Settings-style rows) ----------------------------------- */
 /* A grouped list is a platter of rows, each a hairline apart, inset from the
    leading edge past the row's glyph tile; a row lifts under the pointer. */

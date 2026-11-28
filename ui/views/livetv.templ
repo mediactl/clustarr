@@ -129,7 +129,7 @@ func groupOptions(groups []string) []ProviderOption {
 // filterCheck is a Live TV filter form's checkbox with its label, a
 // horizontal field (shadcn-templ's, since 2026-11-04).
 templ filterCheck(name, label string, checked bool) {
-	@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "w-auto gap-1.5"}) {
+	@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "w-auto gap-1.5", Attributes: templ.Attributes{"data-filter-chip": name}}) {
 		@checkbox.Checkbox(checkbox.Props{ID: "filter-" + name, Name: name, Value: "1", DefaultChecked: checked})
 		@field.Label(field.LabelProps{For: "filter-" + name, Class: "text-sm font-normal"}) {
 			{ label }

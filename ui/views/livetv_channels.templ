@@ -397,7 +397,8 @@ func deleteQuestion(n int) string {
 templ channelsBulkForm() {
 	<form
 		id="channels-bulk"
-		class="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm"
+		data-channels-bulk-bar
+		class="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
 		hx-post="/livetv/channels/bulk"
 		hx-target="#action-status"
 		hx-swap="innerHTML"
@@ -545,7 +546,7 @@ templ ChannelRowView(r projection.ChannelRow) {
 		}
 		@table.Cell(table.CellProps{Class: "hidden @md/table:table-cell"}) {
 			if r.LineupOn {
-				@input.Input(input.Props{Name: "number", Value: r.Number, Disabled: true, Class: inPlaceInputClass + " w-20 tabular-nums", Attributes: templ.Attributes{"aria-label": "Number", "title": "Numbered by the lineup's category"}})
+				@input.Input(input.Props{Name: "number", Value: r.Number, Disabled: true, Class: inPlaceInputClass + " w-20 tabular-nums", Attributes: templ.Attributes{"aria-label": "Number", "title": "Numbered by the lineup's category", "data-inplace": true}})
 			} else {
 				@input.Input(input.Props{Name: "number", Value: r.Number, Class: inPlaceInputClass + " w-20 tabular-nums", Attributes: inPlaceAttrs(r, "Number", "decimal")})
 			}
@@ -556,10 +557,7 @@ templ ChannelRowView(r projection.ChannelRow) {
 		@table.Cell(table.CellProps{Class: "min-w-40"}) {
 			@input.Input(input.Props{Name: "name", Value: r.DisplayName, Class: inPlaceInputClass + " w-full", Attributes: inPlaceAttrs(r, "Name", "")})
 			<div class="flex items-center gap-1 px-1 text-xs text-muted-foreground">
-				if r.NameOverridden {
-					<span title="Named here, not by the playlist">renamed</span>
-				}
-				if !r.Ready {
+				if !r.Ready && r.Reason != "Inactive" {
 					@badge.Badge(badge.Props{Variant: channelReasonVariant(r.Reason)}) {
 						{ r.Reason }
 					}
@@ -816,6 +814,7 @@ func inPlaceAttrs(r projection.ChannelRow, label, mode string) templ.Attributes 
 	attrs := channelPost(r, genVals(r))
 	attrs["hx-trigger"] = "change"
 	attrs["aria-label"] = label
+	attrs["data-inplace"] = true
 	if mode != "" {
 		attrs["inputmode"] = mode
 	}
@@ -837,9 +836,13 @@ templ pickerButton(href, title string) {
 templ channelLogo(path, number string) {
 	if path != "" {
 		<img data-logo src={ path } alt="" loading="lazy" class="size-8 rounded object-contain"/>
-		<span data-logo-tile hidden class="flex size-8 items-center justify-center rounded bg-muted text-[10px] tabular-nums text-muted-foreground">{ number }</span>
+		<span data-logo-tile hidden class="flex size-8 items-center justify-center rounded-[7px] bg-fill-4 text-label-3">
+			@icon.Icon("tv")(icon.Props{Class: "size-4"})
+		</span>
 	} else {
-		<span data-logo-tile class="flex size-8 items-center justify-center rounded bg-muted text-[10px] tabular-nums text-muted-foreground">{ number }</span>
+		<span data-logo-tile class="flex size-8 items-center justify-center rounded-[7px] bg-fill-4 text-label-3">
+			@icon.Icon("tv")(icon.Props{Class: "size-4"})
+		</span>
 	}
 }
 
