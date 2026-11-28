@@ -268,7 +268,7 @@ func TestEpisodePageShowsWhatTheMoviePageShows(t *testing.T) {
 	require.Regexp(t, `<h1[^>]*>Kassa</h1>`, page)
 	require.Regexp(t, `href="/library/default/series/andor"[^>]*data-series-link[^>]*>Andor<`, page)
 	require.Regexp(t, `href="/library/default/series/andor/seasons/1"[^>]*data-season-link[^>]*>Season 1<`, page)
-	require.Regexp(t, `data-episode-code[^>]*>S01E01<`, page)
+	require.Regexp(t, `data-episode-code="S01E01"[^>]*>Episode 1<`, page, "the meta line reads Season 1, Episode 1 (2026-11-28)")
 	require.Regexp(t, `data-absolute[^>]*>\(1\)<`, page)
 	require.Contains(t, page, `<time datetime="2022-09-21" title="2022-09-21" data-airdate>Aired Sep 21 2022</time>`)
 	require.Contains(t, page, "39m", "the episode's runtime over the series' 45")

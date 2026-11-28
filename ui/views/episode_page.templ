@@ -159,38 +159,34 @@ templ episodeHero(v EpisodeView) {
 						</div>
 					</div>
 					<div data-hero-sub class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-						<a href={ templ.URL(libraryDetailPath(li)) } data-series-link class="font-medium hover:underline">{ li.Title }</a>
-						<span class="text-muted-foreground" aria-hidden="true">·</span>
-						<a href={ templ.URL(ep.ReturnURL()) } data-season-link class="hover:underline">{ v.SeasonLabel }</a>
-						<span class="text-muted-foreground" aria-hidden="true">·</span>
-						<span data-episode-code>{ ep.SeasonEpisode() }</span>
-						if v.Absolute > 0 {
-							<span data-absolute class="text-muted-foreground">{ fmt.Sprintf("(%d)", v.Absolute) }</span>
-						}
+						<a href={ templ.URL(libraryDetailPath(li)) } data-series-link>{ li.Title }</a>
 					</div>
+					// One line (2026-11-28, §6.10): "Season 1, Episode 1 · Aired
+					// Sep 21 2022 · 39m · TV-14".
 					<div data-hero-meta class="mt-3 flex flex-wrap items-center gap-y-1 text-muted-foreground">
-						if v.Certification != "" {
-							@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "text-base"}) {
-								{ v.Certification }
+						<span>
+							<a href={ templ.URL(ep.ReturnURL()) } data-season-link class="hover:text-label-1">{ v.SeasonLabel }</a>, <span data-episode-code={ ep.SeasonEpisode() }>{ fmt.Sprintf("Episode %d", ep.Number) }</span>
+							if v.Absolute > 0 {
+								<span data-absolute>{ fmt.Sprintf("(%d)", v.Absolute) }</span>
 							}
-						}
+						</span>
 						if ep.AirDate != "" {
 							<time datetime={ ep.AirDate } title={ ep.AirDate } data-airdate>{ airedLabel(ep) }</time>
 						}
 						if v.Runtime != "" {
 							<span>{ v.Runtime }</span>
 						}
+						if v.Certification != "" {
+							@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
+								{ v.Certification }
+							}
+						}
 						if ep.FinaleLabel() != "" {
-							@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "border-sky-500/40 text-base text-sky-300", Attributes: templ.Attributes{"data-finale": ep.FinaleType}}) {
+							@badge.Badge(badge.Props{Variant: badge.VariantOutline, Attributes: templ.Attributes{"data-finale": ep.FinaleType}}) {
 								{ ep.FinaleLabel() }
 							}
 						}
 						@providerLinks(v.Links)
-						if len(v.SeriesLinks) > 0 {
-							<span class="inline-flex items-center gap-3" data-series-links>
-								<span class="text-sm">Series</span>
-							</span>
-						}
 					</div>
 					// The item's actions, under the title's lines, then what it is
 					// about, then its facts (the Plex apps' order).
@@ -204,7 +200,15 @@ templ episodeHero(v EpisodeView) {
 						</div>
 					}
 					<dl data-info-grid class="mt-6 max-w-4xl">
-						@linksFact(append(append([]Link{}, v.Links...), v.SeriesLinks...))
+						@linksFact(v.Links)
+						if len(v.SeriesLinks) > 0 {
+							<div data-fact="serieslinks" data-series-links class="contents">
+								<dt>Series</dt>
+								<dd class="min-w-0">
+									@linksInline(v.SeriesLinks)
+								</dd>
+							</div>
+						}
 						if v.Path != "" {
 							@fact("path", "Path") {
 								@pathValue(v.Path)
