@@ -18,6 +18,8 @@ package remediation
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +37,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
@@ -50,6 +53,8 @@ type recordedStart struct {
 	refs    map[string][]Key // kind/name
 	known   map[Key]bool
 	asked   map[string]int64 // the floor RowsSince was last asked from, by kind
+	unknown map[string]int   // rows with no progress, by kind
+	fail    error            // what the store answers the reckoning's last read of a kind with
 }
 
 func (s *recordedStart) Cursors(context.Context) (map[string]StoredCursor, error) {
@@ -81,6 +86,9 @@ func (s *recordedStart) Refs(_ context.Context, kind, _, name string) ([]Key, er
 	return s.refs[kind+"/"+name], nil
 }
 func (s *recordedStart) Known(_ context.Context, k Key) (bool, error) { return s.known[k], nil }
+func (s *recordedStart) Unknown(_ context.Context, kind string) (int, error) {
+	return s.unknown[kind], s.fail
+}
 
 func counted(t *testing.T, c *prometheus.CounterVec, labels ...string) float64 {
 	t.Helper()
@@ -249,4 +257,124 @@ func TestAKindWhoseVersionsWentBackwardsIsReplayedWhole(t *testing.T) {
 	require.Len(t, told, 1)
 	assert.Contains(t, told[0], "floor "+kindSource("MediaFile")+"@")
 	assert.Contains(t, told[0], " 0")
+}
+
+// A kind's cursor stays where the store has it until the start accounts
+// for what changed while no manager ran: the reckoning holds the changed
+// rows' keys, or the start passes every key and settles. A live event, or
+// a relist delivered whole, lifts nothing before that; a reckoning that
+// fails, or is made after the first passes stopped waiting, holds nothing
+// and opens nothing; and a start that neither replayed a kind nor passed
+// every key never lifts it (the architect's gate, 2026-11-28).
+func TestAKindsCursorStaysUntilTheStartAccountsForIt(t *testing.T) {
+	src := kindSource("MediaFile")
+	ctx := context.Background()
+	stored := func() *recordedStart {
+		return &recordedStart{
+			cursors: map[string]StoredCursor{src: {Floor: 10}},
+			head:    map[string]int64{"MediaFile": 15},
+			since:   map[string]map[int64]types.NamespacedName{"MediaFile": {12: {Namespace: "media", Name: "heat"}}},
+		}
+	}
+	// start is a table that has had the cache's first list (version 15,
+	// heat changed at 12 while no manager ran) and whose reckoning ended as
+	// reckoned says; live hands it a watch event of name at version rv.
+	start := func(t *testing.T, r *recordedStart, late bool) (*wakeTable, *recordedProgress, func(name, rv string), error) {
+		w, ws, p, get := shadowHarness(t, r)
+		lists := listObserver{w: w}
+		lists.ListBegan("MediaFile", library.ListFirst)
+		lists.ListKey("MediaFile", "media", "heat", 12)
+		lists.ListEnded("MediaFile", 15)
+		mux := ws.by[ws.order[0]]
+		q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Key]())
+		t.Cleanup(q.ShutDown)
+		mux.Create(ctx, event.TypedCreateEvent[client.Object]{
+			Object:          &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "heat", ResourceVersion: "12"}},
+			IsInInitialList: true,
+		}, q)
+		if late {
+			w.shadow.closed = true // the first passes stopped waiting
+		}
+		err := w.reckon(ctx, ws, get)
+		p.take()
+		live := func(name, rv string) {
+			mux.Update(ctx, event.TypedUpdateEvent[client.Object]{
+				ObjectOld: &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name, ResourceVersion: "1"}},
+				ObjectNew: &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name, ResourceVersion: rv}},
+			}, q)
+		}
+		return w, p, live, err
+	}
+	floors := func(p *recordedProgress) []string {
+		var out []string
+		for _, l := range p.take() {
+			if strings.HasPrefix(l, "floor ") {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+
+	t.Run("a failed reckoning, then a settled start that passed every key", func(t *testing.T) {
+		r := stored()
+		r.fail = errors.New("the store is away")
+		w, p, live, err := start(t, r, false)
+		require.Error(t, err)
+		assert.Empty(t, w.seqs, "a failed reckoning held something")
+		// heat's start-up pass has not run. A live event at 20 wakes quiet:
+		// a floor told at 19 would pass heat's row at 12, unheld.
+		live("quiet", "20")
+		assert.Empty(t, floors(p), "a live event lifted the cursor of a kind whose changed rows nothing holds")
+		// A relist delivered whole lifts nothing either.
+		lists := listObserver{w: w}
+		lists.ListBegan("MediaFile", library.ListExpired)
+		lists.ListKey("MediaFile", "media", "heat", 12)
+		lists.ListEnded("MediaFile", 30)
+		live("heat", "12")
+		assert.Empty(t, floors(p), "a relist lifted the cursor of a kind whose changed rows nothing holds")
+		for _, k := range []Key{media("Movie", "heat"), media("Movie", "quiet")} {
+			pass(w, p, k, reconcileResult{}, nil, false)
+		}
+		assert.Empty(t, floors(p))
+		w.settledFloors()
+		assert.Equal(t, []string{"floor " + src + " 30"}, floors(p), "the settled start did not lift the cursor to the last list it was delivered")
+		live("quiet", "31")
+		pass(w, p, media("Movie", "quiet"), reconcileResult{}, nil, false)
+		assert.Equal(t, []string{"floor " + src + " 31"}, floors(p), "the cursor does not follow the watch after the start settled")
+	})
+
+	t.Run("a reckoning made after the first passes began", func(t *testing.T) {
+		w, p, live, err := start(t, stored(), true)
+		require.ErrorIs(t, err, errReckonedLate)
+		assert.Empty(t, w.seqs, "a late reckoning held keys no pass is left to release")
+		assert.Nil(t, w.shadow.wake)
+		live("quiet", "20")
+		assert.Empty(t, floors(p), "a late reckoning opened the kind's cursor")
+	})
+
+	t.Run("a start that neither replayed nor passed every key", func(t *testing.T) {
+		r := stored()
+		r.fail = errors.New("the store is away")
+		w, p, live, _ := start(t, r, false)
+		w.passesAll = false
+		w.settledFloors()
+		live("quiet", "20")
+		pass(w, p, media("Movie", "quiet"), reconcileResult{}, nil, false)
+		assert.Empty(t, floors(p), "a start that accounts for nothing lifted a cursor")
+	})
+
+	t.Run("a reckoned start that did not pass every key", func(t *testing.T) {
+		w, p, live, err := start(t, stored(), false)
+		require.NoError(t, err)
+		w.passesAll = false
+		// The reckoning holds heat's movie at 12: the cursor follows the
+		// watch, below it.
+		live("quiet", "20")
+		assert.Equal(t, []string{"floor " + src + " 11"}, floors(p))
+		pass(w, p, media("Movie", "heat"), reconcileResult{}, nil, false)
+		pass(w, p, media("Movie", "quiet"), reconcileResult{}, nil, false)
+		assert.Equal(t, []string{"floor " + src + " 19", "floor " + src + " 20"}, floors(p))
+		w.settledFloors()
+		assert.Empty(t, floors(p), "nothing was left to lift")
+	})
 }

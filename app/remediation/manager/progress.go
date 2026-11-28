@@ -198,3 +198,11 @@ func (s storeStart) Refs(ctx context.Context, kind, namespace, name string) ([]r
 func (s storeStart) Known(ctx context.Context, k remediation.Key) (bool, error) {
 	return s.p.Known(ctx, storeKey(k))
 }
+
+func (s storeStart) Unknown(ctx context.Context, kind string) (int, error) {
+	sch, err := s.schemaOf(kind)
+	if err != nil {
+		return 0, err
+	}
+	return s.p.RowsUnknown(ctx, kind, sch.Table)
+}
