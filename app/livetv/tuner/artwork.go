@@ -30,7 +30,6 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
-	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/release"
 )
 
@@ -195,7 +194,7 @@ func (t *Tuner) startArtLookups(p *provider) {
 // guide rebuilt when anything was found; a pass that leaves titles waiting
 // starts the next.
 func (t *Tuner) lookupArt(p *provider, art *programmeArt, batch map[string]xmltv.ArtQuery) {
-	log := logging.FromContext(t.base)
+	log := t.logger()
 	for {
 		found, failed := 0, 0
 		for k, q := range batch {

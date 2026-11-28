@@ -35,6 +35,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"k8s.io/apimachinery/pkg/types"
@@ -102,8 +103,14 @@ type Options struct {
 
 // Tuner serves every provider.
 type Tuner struct {
-	o          Options
-	base       context.Context
+	o    Options
+	base context.Context
+	// log is the logger Start was given. base is built in New from no
+	// context, so a logger read from it is the discarding one: until
+	// 2026-11-28 every warning the tuner raised outside Start's own
+	// goroutines (a guide cache that cannot be read, a Plex grid that does
+	// not decode, a logo that cannot be stored) went nowhere.
+	log        atomic.Pointer[slog.Logger]
 	cancelBase context.CancelFunc
 	wake       chan struct{}
 
@@ -317,7 +324,7 @@ func (t *Tuner) Apply(c Config) {
 		// Each of these asks for a render, the whole lineup and guide built
 		// again: 13 of the 17 requests in one start's first half hour on
 		// talos were this (2026-11-28), with nothing saying what moved.
-		logging.FromContext(t.base).Info("livetv: a provider's configuration changed; a render is asked for",
+		t.logger().Info("livetv: a provider's configuration changed; a render is asked for",
 			"provider", label(c.Key), "fields", changed)
 	}
 	if first {
@@ -498,6 +505,7 @@ func (t *Tuner) Channel(key types.NamespacedName, object string) (ChannelView, b
 // then ends every stream.
 func (t *Tuner) Start(ctx context.Context) error {
 	ctx = logging.Subsystem(ctx, "livetv.tuner")
+	t.log.Store(logging.FromContext(ctx))
 	log := logging.FromContext(ctx)
 	var srv *http.Server
 	if t.o.BindAddress != "" {
@@ -707,4 +715,12 @@ func changedFields(was, is Config) []string {
 		}
 	}
 	return out
+}
+
+// logger is the tuner's logger: Start's, or one that discards before Start.
+func (t *Tuner) logger() *slog.Logger {
+	if l := t.log.Load(); l != nil {
+		return l
+	}
+	return logging.FromContext(t.base)
 }
