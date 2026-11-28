@@ -275,7 +275,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
   /* Canvas and content. A platter is content, translucent and never blurred. */
   --canvas: #050507;
-  --platter: rgba(30, 30, 34, 0.68);
+  --platter: var(--mat-regular);
   --platter-hover: rgba(44, 44, 50, 0.74);
   --platter-solid: #1c1c1e;
   --platter-solid-2: #2c2c2e;
@@ -387,28 +387,87 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --ultrablur-bottom-right: rgba(74, 44, 12, 0.42);
   --ultrablur-bottom-left: rgba(26, 31, 63, 0.5);
 
-  /* Liquid Glass. Regular: the navigation layer. Menu: floating lists.
-     Thick: sheets and dialogs. Clear: small controls over artwork. Lens: the
-     selected item in a glass or gray container. */
-  --glass-bg:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.05) 100%),
-    rgba(32, 32, 38, 0.52);
-  --glass-filter: blur(18px) saturate(1.8) brightness(0.92);
-  --glass-edge:
-    inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(255, 255, 255, 0.05),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.09);
-  --glass-menu-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 40%), rgba(36, 36, 42, 0.74);
-  --glass-menu-filter: blur(30px) saturate(1.8);
-  --glass-thick-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 30%), rgba(28, 28, 32, 0.84);
-  --glass-thick-filter: blur(40px) saturate(1.6);
-  --glass-edge-thick: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  --glass-clear-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04)), rgba(0, 0, 0, 0.22);
-  --glass-clear-filter: blur(8px) saturate(1.7) brightness(1.02);
-  --glass-edge-clear:
-    inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 -1px 0 rgba(255, 255, 255, 0.1),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.16);
-  --lens-bg: rgba(255, 255, 255, 0.16);
-  --lens-edge: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 8px rgba(0, 0, 0, 0.14), 0 1px 1px rgba(0, 0, 0, 0.06);
+  /* Liquid Glass (style guide §9.1): the functional layer only. Regular
+     glass is size-adaptive, more opaque the larger the element (HIG Color:
+     "more opaque in larger elements like sidebars"): control, bar, panel,
+     sheet. Clear glass floats over media; the lens marks the selected item. */
+  --lg-filter-control: blur(8px) saturate(1.9) brightness(1.02);
+  --lg-filter-bar: blur(12px) saturate(1.9) brightness(0.98);
+  --lg-filter-panel: blur(24px) saturate(1.8) brightness(0.94);
+  --lg-tint-control: rgba(44, 44, 50, 0.3);
+  --lg-tint-bar: rgba(36, 36, 42, 0.44);
+  --lg-tint-panel: rgba(30, 30, 36, 0.62);
+  --lg-tint-sheet: rgba(28, 28, 32, 0.78);
+  --lg-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.02) 45%, rgba(255, 255, 255, 0.04) 100%);
+  --lg-edge: inset 0 0 0 0.5px rgba(255, 255, 255, 0.42), inset 0 1px 3px rgba(255, 255, 255, 0.18), inset 0 -1px 1px rgba(255, 255, 255, 0.06);
+  --lg-light-angle: 135deg;
+  --lg-rim: linear-gradient(
+    var(--lg-light-angle),
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(255, 255, 255, 0.1) 30%,
+    rgba(255, 255, 255, 0) 50%,
+    rgba(255, 255, 255, 0.1) 70%,
+    rgba(255, 255, 255, 0.35) 100%
+  );
+  --lg-glare: radial-gradient(120% 90% at var(--glare-x, 50%) 0%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 60%);
+  --lg-glare-press: radial-gradient(120% 120% at var(--glare-x, 50%) 0%, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 75%);
+  --lg-clear-filter: blur(3px) saturate(1.6) brightness(1.05);
+  --lg-clear-tint: rgba(255, 255, 255, 0.06);
+  --lg-clear-dim: rgba(0, 0, 0, 0.35);
+  --lg-clear-edge: inset 0 0 0 0.5px rgba(255, 255, 255, 0.55), inset 0 1px 2px rgba(255, 255, 255, 0.3);
+  --lg-clear-shadow-text: 0 1px 8px rgba(0, 0, 0, 0.45);
+  --lg-lens-bg: rgba(255, 255, 255, 0.16);
+  --lg-lens-edge: inset 0 0 0 0.5px rgba(255, 255, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 8px rgba(0, 0, 0, 0.14);
+
+  /* Standard materials (§9.2): the content layer. The platter is the
+     regular material drawn without its own blur: what is behind it (the
+     canvas, the page's fixed blurred art) does not scroll under it. */
+  --mat-ultrathin: rgba(28, 28, 30, 0.3);
+  --mat-ultrathin-filter: blur(16px) saturate(1.6);
+  --mat-thin: rgba(28, 28, 30, 0.5);
+  --mat-thin-filter: blur(20px) saturate(1.6);
+  --mat-regular: rgba(28, 28, 30, 0.68);
+  --mat-regular-filter: blur(24px) saturate(1.5);
+  --mat-thick: rgba(28, 28, 30, 0.84);
+  --mat-thick-filter: blur(30px) saturate(1.4);
+
+  /* Vibrant labels, fills and separators on glass and materials (§9.5). */
+  --vibrant-label-1: rgba(255, 255, 255, 0.96);
+  --vibrant-label-2: rgba(255, 255, 255, 0.7);
+  --vibrant-label-3: rgba(255, 255, 255, 0.44);
+  --vibrant-label-4: rgba(255, 255, 255, 0.26);
+  --vibrant-fill-1: rgba(255, 255, 255, 0.22);
+  --vibrant-fill-2: rgba(255, 255, 255, 0.16);
+  --vibrant-fill-3: rgba(255, 255, 255, 0.1);
+  --vibrant-separator: rgba(255, 255, 255, 0.18);
+
+  /* The older names, now the scale's steps: the control step by default;
+     a bar, panel or sheet re-points them on itself (below). */
+  --glass-bg: var(--lg-sheen), var(--lg-tint-control);
+  --glass-filter: var(--lg-filter-control);
+  --glass-edge: var(--lg-edge);
+  --glass-menu-bg: var(--lg-sheen), var(--lg-tint-panel);
+  --glass-menu-filter: var(--lg-filter-panel);
+  --glass-thick-bg: var(--lg-sheen), var(--lg-tint-sheet);
+  --glass-thick-filter: var(--lg-filter-panel);
+  --glass-edge-thick: var(--lg-edge);
+  --glass-clear-bg: var(--lg-clear-tint);
+  --glass-clear-filter: var(--lg-clear-filter);
+  --glass-edge-clear: var(--lg-clear-edge);
+  --lens-bg: var(--lg-lens-bg);
+  --lens-edge: var(--lg-lens-edge);
+
+  /* Parallax (§9a): posters, album and book tiles, Add results. */
+  --parallax-perspective: 800px;
+  --parallax-tilt: 6deg;
+  --parallax-lift: 1.05;
+  --parallax-art-shift: 2px;
+  --parallax-front-shift: 4px;
+  --parallax-sheen: radial-gradient(120% 80% at var(--sx, 50%) var(--sy, 0%), rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0) 55%);
+  --parallax-shadow: 0 18px 36px -12px rgba(0, 0, 0, 0.65), 0 6px 12px rgba(0, 0, 0, 0.25);
+  --parallax-in: var(--dur-3) var(--ease-out);
+  --parallax-track: 90ms linear;
+  --parallax-out: var(--dur-4) var(--ease-spring);
 
   /* Elevation: art and glass have it, platters do not. */
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 14px -4px rgba(0, 0, 0, 0.35);
@@ -748,6 +807,61 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   backdrop-filter: var(--glass-clear-filter);
   box-shadow: var(--glass-edge-clear), var(--shadow-1);
 }
+/* Regular glass by size (style guide §9.3): a bar, a panel and a sheet
+   re-point the glass names on themselves, so each reads more opaque the
+   larger it is; a control keeps the default step. */
+:is([data-tabbar] nav, [data-toptabs], [data-selection-bar] > div, [data-channels-bulk-bar], [data-glass="bar"]) {
+  --glass-bg: var(--lg-sheen), var(--lg-tint-bar);
+  --glass-filter: var(--lg-filter-bar);
+}
+:is([data-slot="sidebar-inner"], [data-mobile="true"][data-slot="sheet-content"], [data-slot="toast"], [data-slot="tooltip-content"], [data-glass="panel"]) {
+  --glass-bg: var(--lg-sheen), var(--lg-tint-panel);
+  --glass-filter: var(--lg-filter-panel);
+}
+:is([data-slot="dialog-content"], [data-slot="sheet-content"]:not([data-mobile="true"]), [data-glass="sheet"]) {
+  --glass-bg: var(--lg-sheen), var(--lg-tint-sheet);
+  --glass-filter: var(--lg-filter-panel);
+}
+/* Clear glass over bright art takes Apple's 35% dimming layer; its symbols
+   and words carry a shadow (§9.3). */
+[data-glass="clear"][data-dim] {
+  background: linear-gradient(var(--lg-clear-dim), var(--lg-clear-dim)), var(--lg-clear-tint);
+}
+[data-glass="clear"] :is(svg, span) {
+  filter: drop-shadow(var(--lg-clear-shadow-text));
+}
+/* Glare (§9.4): interactive glass catches the light under the pointer
+   (ui/static/glass.js sets --glare-x) and brighter under a press. */
+@media (hover: hover) {
+  :is([data-toolbar], [data-page-actions], [data-tabbar], [data-selection-bar]) :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):hover {
+    background: var(--lg-glare), var(--glass-bg);
+  }
+  :is([data-tabbar], [data-toptabs]) a:hover:not([data-active]) {
+    background: var(--lg-glare);
+  }
+}
+:is([data-toolbar], [data-page-actions], [data-tabbar], [data-selection-bar]) :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):active {
+  background: var(--lg-glare-press), var(--glass-bg);
+}
+/* Content materials (§9.2): a surface real content scrolls under takes the
+   full material, blur included; a platter is the regular one unblurred. */
+[data-material="ultrathin"] {
+  background: var(--mat-ultrathin);
+  backdrop-filter: var(--mat-ultrathin-filter);
+}
+[data-material="thin"] {
+  background: var(--mat-thin);
+  backdrop-filter: var(--mat-thin-filter);
+}
+[data-material="regular"] {
+  background: var(--mat-regular);
+  backdrop-filter: var(--mat-regular-filter);
+}
+[data-material="thick"],
+[data-guide] [data-guide-channels] {
+  background: var(--mat-thick);
+  backdrop-filter: var(--mat-thick-filter);
+}
 /* Edge light: Liquid Glass catches light on the diagonal. Only on elements
    whose markup is the shell's own (a component's ::after is the component's). */
 [data-edge-light] {
@@ -760,14 +874,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   border-radius: inherit;
   padding: 1px;
   pointer-events: none;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.5),
-    rgba(255, 255, 255, 0.1) 28%,
-    rgba(255, 255, 255, 0) 50%,
-    rgba(255, 255, 255, 0.08) 72%,
-    rgba(255, 255, 255, 0.3)
-  );
+  background: var(--lg-rim);
   mask:
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
@@ -1908,11 +2015,19 @@ select[data-segment-select]:focus-visible {
 [data-slot="switch"] [data-slot="switch-thumb"][data-checked] {
   translate: calc(var(--switch-w) - 4px - var(--knob-w)) 0;
 }
+/* Pressed, the knob is clear Liquid Glass and swells past the track
+   (HIG Materials: a toggle takes the glass appearance while activated). */
 [data-slot="switch"]:active [data-slot="switch-thumb"] {
-  width: var(--knob-press-w);
+  scale: 1.4;
+  background: var(--lg-clear-tint);
+  backdrop-filter: var(--lg-clear-filter);
+  box-shadow: var(--lg-clear-edge), var(--shadow-1);
 }
-[data-slot="switch"]:active [data-slot="switch-thumb"][data-checked] {
-  translate: calc(var(--switch-w) - 4px - var(--knob-press-w)) 0;
+[data-slot="switch"] [data-slot="switch-thumb"] {
+  transition:
+    translate var(--dur-3) var(--ease-spring),
+    scale var(--dur-2) var(--ease-spring),
+    background-color var(--dur-2) var(--ease-out);
 }
 [data-slot="switch"]:focus-visible {
   outline: 2px solid var(--tint);
@@ -2905,6 +3020,7 @@ tr[data-dragging] {
 [data-add-poster] {
   display: flex;
   width: 100%;
+  overflow: hidden;
   aspect-ratio: 2 / 3;
   align-items: center;
   justify-content: center;
@@ -3261,20 +3377,81 @@ tr[data-dragging] {
   border-radius: var(--r-poster);
   box-shadow: var(--shadow-1);
 }
-[data-library-grid] [data-slot="item"] {
-  transition:
-    translate var(--dur-2) var(--ease-out),
-    scale var(--dur-2) var(--ease-out);
+/* Parallax (style guide §9a, after tvOS's): a pointer lifts and tilts the
+   art toward itself, the art shifting against the tilt and its status
+   glyph with it, a sheen following; the keyboard's focus lifts without a
+   tilt; a touch presses in. ui/static/parallax.js sets --px/--py/--sx/--sy. */
+[data-parallax] {
+  perspective: var(--parallax-perspective);
 }
-@media (hover: hover) {
-  [data-library-grid] [data-slot="item"]:hover {
-    translate: 0 -2px;
-    scale: 1.04;
+[data-parallax] [data-card-art] {
+  position: relative;
+  transform: rotateX(calc(var(--py, 0) * var(--parallax-tilt) * -1)) rotateY(calc(var(--px, 0) * var(--parallax-tilt))) scale(var(--_lift, 1));
+  transition:
+    transform var(--parallax-out),
+    box-shadow var(--parallax-in);
+  will-change: transform;
+}
+[data-parallax][data-tilting] [data-card-art] {
+  transition:
+    transform var(--parallax-track),
+    box-shadow var(--parallax-in);
+}
+[data-parallax] [data-card-art] img {
+  scale: var(--_art-scale, 1);
+  translate: calc(var(--px, 0) * var(--parallax-art-shift) * -1) calc(var(--py, 0) * var(--parallax-art-shift) * -1);
+  transition:
+    scale var(--parallax-in),
+    translate var(--parallax-out);
+}
+[data-parallax] [data-parallax-front] {
+  translate: calc(var(--px, 0) * var(--parallax-front-shift)) calc(var(--py, 0) * var(--parallax-front-shift));
+  transition: translate var(--parallax-out);
+}
+[data-parallax] [data-card-art]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--parallax-sheen);
+  opacity: 0;
+  transition: opacity var(--parallax-in);
+}
+[data-parallax][data-circle] {
+  --parallax-tilt: 4deg;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-parallax]:hover {
+    --_lift: var(--parallax-lift);
+    --_art-scale: 1.06;
     z-index: 5;
   }
-  [data-library-grid] [data-slot="item"]:hover [data-card-art] {
-    box-shadow: var(--shadow-2);
+  [data-parallax]:hover [data-card-art] {
+    box-shadow: var(--parallax-shadow);
   }
+  [data-parallax]:hover [data-card-art]::before {
+    opacity: 1;
+  }
+}
+[data-parallax]:has(:focus-visible) {
+  --_lift: var(--parallax-lift);
+  z-index: 5;
+}
+[data-parallax]:has(:focus-visible) [data-card-art]::before {
+  opacity: 1;
+}
+@media (hover: none) {
+  [data-parallax]:active [data-card-art] {
+    transform: scale(0.97);
+    transition: transform var(--dur-1) var(--ease-out);
+  }
+}
+[data-selecting] [data-parallax] {
+  --px: 0;
+  --py: 0;
+  --_lift: 1;
 }
 [data-library-grid] [data-slot="item"][data-selected] [data-card-art] {
   box-shadow:
@@ -3284,10 +3461,11 @@ tr[data-dragging] {
 [data-library-grid] [data-slot="item"]:has([data-card-link]:focus-visible) {
   z-index: 5;
 }
-[data-library-grid] [data-slot="item"]:has([data-card-link]:focus-visible) [data-card-art] {
+[data-library-grid] [data-slot="item"]:has([data-card-link]:focus-visible) [data-card-art],
+[data-parallax]:has(:focus-visible) [data-card-art] {
   box-shadow:
     0 0 0 3px var(--tint),
-    var(--shadow-2);
+    var(--parallax-shadow);
 }
 
 /* A poster card has no surface of its own: the art, then its lines. */
@@ -3443,6 +3621,13 @@ html[data-library-details="shown"] [data-card-details] {
   [data-library-grid] [data-slot="item"]:hover {
     scale: none;
     translate: none;
+  }
+  [data-parallax] [data-card-art],
+  [data-parallax] [data-card-art] img,
+  [data-parallax] [data-parallax-front] {
+    transform: none;
+    translate: none;
+    scale: none;
   }
 }
 @media (prefers-reduced-transparency: reduce) {

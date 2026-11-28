@@ -229,6 +229,7 @@ templ libraryCard(li projection.LibraryItem) {
 			"data-profile":   li.QualityProfileRef,
 			"data-poster":    posterState(li.Poster),
 			"data-fp":        CardFingerprint(li),
+			"data-parallax":  true,
 		},
 	}) {
 		<a
@@ -246,7 +247,7 @@ templ libraryCard(li projection.LibraryItem) {
 		// foot, and the title and a line under it on the page itself, no
 		// surface around them. The ring and the lift are the art's
 		// (input.css).
-		<div data-card-art class="relative overflow-hidden rounded-lg shadow-lg shadow-black/40 ring-1 ring-white/10">
+		<div data-card-art class="relative overflow-hidden rounded-lg">
 			@aspectratio.AspectRatio(aspectratio.Props{Ratio: artRatio(li.Kind), Class: "w-full bg-muted", Attributes: templ.Attributes{"data-card-poster": true}}) {
 				@posterFill(li.Poster, li.Title, li.ArtKey)
 			}
@@ -1047,7 +1048,7 @@ func CardID(li projection.LibraryItem) string {
 templ cardStatus(status string) {
 	<div data-status={ status } data-tone={ statusTone(status) } class={ "pointer-events-none absolute inset-0 " + statusDim(status) }>
 		if g := statusGlyph(status); g != "" {
-			<span data-glass="clear" class={ "absolute right-1.5 bottom-1.5 flex size-5.5 items-center justify-center rounded-full " + statusGlyphTone(status) } title={ statusWord(status) }>
+			<span data-glass="clear" data-dim data-parallax-front class={ "absolute right-1.5 bottom-1.5 flex size-5.5 items-center justify-center rounded-full " + statusGlyphTone(status) } title={ statusWord(status) }>
 				@icon.Icon(g)(icon.Props{Class: "size-3.5"})
 			</span>
 		}
