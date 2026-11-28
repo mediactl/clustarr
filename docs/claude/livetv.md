@@ -343,9 +343,8 @@ WireGuard clients `clustarr-livetv-1..3` on the "UDM Home" server, and SNAT
 rules mapping them to .25/.26/.27. It rested on the belief that argon-tv
 allowed one stream per IP, from a test whose streams all sent one
 User-Agent. An architect review the same day had also found its keys gave
-WAN-reachable access to the whole LAN. A drafted ipvlan relay
-(docs/superpowers/specs/2026-11-28-livetv-stream-relay-design.md, never
-committed) is moot too. Every stream now leaves as the house's .25, so a
+WAN-reachable access to the whole LAN. A drafted ipvlan relay, never
+built, is moot too. Every stream now leaves as the house's .25, so a
 device in the house playing argon-tv with one of the pool's User-Agents
 would knock that stream off.
 
