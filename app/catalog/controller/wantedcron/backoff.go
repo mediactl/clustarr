@@ -21,6 +21,7 @@ import (
 	"time"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/metadata"
 )
 
 // The backoff constants from spec §6.1: "per-item >=6h gap and Attempts
@@ -81,4 +82,34 @@ func NextEligible(a commonv1.Attempts) time.Time {
 func Eligible(a commonv1.Attempts, now time.Time) bool {
 	next := NextEligible(a)
 	return next.IsZero() || !next.After(now)
+}
+
+// Spread is how long past its backoff the item under key is left before its
+// search is due: up to a sixteenth of the backoff, the same for a key every
+// time (metadata.RefreshSpread, the documents' rule). Items searched in one
+// sweep have backoffs that end together; spread, they come due apart, and
+// the ledger's admission does not have to do it.
+func Spread(a commonv1.Attempts, key string) time.Duration {
+	return metadata.RefreshSpread(Backoff(a), key)
+}
+
+// DueAt is when the item under key, whose search Attempts are a, is
+// searched again: NextEligible and its Spread, zero for an item never
+// searched. It is the moment the search plan both reads the item as due and
+// asks to be woken for it (searchplan.Decide), so that what a pass plans
+// does not depend on when it happens to run. Until 2026-11-28 the plan read
+// the bare backoff and named no time: the twelve-hourly sweep performed the
+// search, or whichever pass came first, a manager's start among them.
+func DueAt(a commonv1.Attempts, key string) time.Time {
+	next := NextEligible(a)
+	if next.IsZero() {
+		return next
+	}
+	return next.Add(Spread(a, key))
+}
+
+// Due reports whether the item under key may be searched at now: DueAt has
+// come.
+func Due(a commonv1.Attempts, key string, now time.Time) bool {
+	return !DueAt(a, key).After(now)
 }
