@@ -99,6 +99,9 @@
     return !!s && s.hasAttribute("data-selecting");
   }
   function tallyChannels() {
+    // Only the Channels page's; a configuration list's select mode is
+    // listselect.js's.
+    if (!scope()) return;
     var boxes = channelBoxes();
     var on = boxes.filter(isOn);
     var n = on.length;
@@ -137,7 +140,7 @@
     var s = scope();
     if (!s) return;
     s.toggleAttribute("data-selecting", on);
-    document.documentElement.toggleAttribute("data-channels-selecting", on);
+    document.documentElement.toggleAttribute("data-selecting-rows", on);
     document.querySelectorAll("[data-channels-select-toggle]").forEach(function (t) {
       t.setAttribute("aria-pressed", on ? "true" : "false");
     });

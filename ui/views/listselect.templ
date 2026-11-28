@@ -1,0 +1,192 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package views
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/mediactl/clustarr/ui/components/button"
+	"github.com/mediactl/clustarr/ui/components/buttongroup"
+	"github.com/mediactl/clustarr/ui/components/icon"
+	"github.com/mediactl/clustarr/ui/components/utils"
+)
+
+// Select, then one Edit (style guide §4.5.3), for a configuration list:
+// Collections, Import Lists and the Settings categories. A row carries a
+// selection mark (listMark); the page's trailing group holds Select (the
+// list-checks icon) beside its +, and select mode puts Select All, Edit and
+// Done in its place; on compact widths the count and Edit float at the
+// foot (listSelectBar). ui/static/listselect.js drives it: one selected
+// opens that row's sheet, more the list's bulk sheet (ListSelect.BulkURL
+// with an item=namespace/name per row).
+
+// ListSelect names a list's select mode: its plural noun for "Edit 3
+// Indexers" and its bulk sheet's URL.
+type ListSelect struct {
+	Plural, BulkURL string
+}
+
+func (l ListSelect) scopeAttrs() templ.Attributes {
+	return templ.Attributes{"data-select-scope": true, "data-select-plural": l.Plural, "data-select-bulk": l.BulkURL}
+}
+
+// listSelectActions are a configuration list's trailing group: its + (add)
+// and Select, then the select-mode controls that stand in its place.
+templ listSelectActions(label string, add templ.Component) {
+	@buttongroup.ButtonGroup(buttongroup.Props{Class: "glass-pill", Attributes: templ.Attributes{"data-toolbar-group": true, "aria-label": label}}) {
+		@add
+		@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: templ.Attributes{"data-pick-toggle": true, "aria-label": "Select", "title": "Select", "aria-pressed": "false"}}) {
+			@icon.Icon("list-checks")()
+		}
+	}
+	<div data-select-controls class="flex items-center gap-2">
+		@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-pick-all": true}}) {
+			<span data-select-all-word>Select All</span>
+			<span data-deselect-all-word hidden>Deselect All</span>
+		}
+		<a href="#" data-selection-edit data-pick-edit data-modal-open aria-disabled="true" class="max-lg:hidden">Edit</a>
+		@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantSecondary, Size: button.SizeIcon, Attributes: templ.Attributes{"data-pick-done": true, "aria-label": "Done", "title": "Done"}}) {
+			@icon.Icon("check")()
+		}
+	</div>
+}
+
+// listAddButton is a list's + in its trailing group: a sheet's link.
+templ listAddButton(href, label string, attrs templ.Attributes) {
+	@button.Button(button.Props{Href: href, Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: utils.MergeAttributes(templ.Attributes{"aria-label": label, "title": label}, attrs)}) {
+		@icon.Icon("plus")()
+	}
+}
+
+// listSelectBar is select mode's foot on a phone and a tablet: the count
+// and the one Edit.
+templ listSelectBar() {
+	<div data-bottom-bar data-selection-only>
+		<span data-selection-count data-pick-count aria-live="polite">0 Selected</span>
+		<a href="#" data-selection-edit data-pick-edit data-bottom-edit data-label data-modal-open aria-disabled="true">Edit</a>
+	</div>
+}
+
+// listMark is a row's selection circle: ref is the object's
+// namespace/name, edit its own sheet, label what it is called.
+templ listMark(ref, edit, label string) {
+	<span data-select-mark role="checkbox" aria-checked="false" tabindex="-1" aria-label={ "Select " + label } data-ref={ ref } data-edit-href={ edit }>
+		@icon.Icon("check")()
+	</span>
+}
+
+// BulkSheet is a configuration list's "Edit N Things" (style guide §4.5.4):
+// every field starts at Leave As Is and Save sends only what changed;
+// Delete N is the last group, asked first.
+type BulkSheet struct {
+	// Plural names what is edited ("Indexers"); Action is where Save and
+	// Delete post; Items are the selected rows' namespace/name; Return is
+	// the page the sheet goes back to.
+	Plural, Action, Return string
+	Items                  []string
+	// Toggles are the three-way fields: Enabled, or a collection's
+	// visibility, under Group ("General" when empty). None leaves Delete
+	// alone.
+	Toggles []BulkToggle
+	Group   string
+}
+
+// group is the toggles' group header: "Show In" for a visibility set,
+// else "General".
+func (b BulkSheet) group() string {
+	if b.Group != "" {
+		return b.Group
+	}
+	return "General"
+}
+
+// BulkToggle is a Leave As Is | On | Off field: its form name and label.
+type BulkToggle struct {
+	Name, Label string
+}
+
+// SettingsBulkSheet renders b.
+templ SettingsBulkSheet(b BulkSheet) {
+	{{ n := len(b.Items) }}
+	@FormDialog(FormDialogProps{
+		Title:      fmt.Sprintf("Edit %d %s", n, b.Plural),
+		FormID:     "bulk-edit",
+		HideSubmit: len(b.Toggles) == 0,
+		Extra:      bulkDelete(b),
+		Attributes: templ.Attributes{"data-bulk-sheet": fmt.Sprint(n)},
+	}) {
+		<form id="bulk-edit" data-modal-form hx-post={ b.Action } hx-target="#action-status" hx-swap="innerHTML" data-settings-form>
+			<input type="hidden" name="op" value="edit"/>
+			<input type="hidden" name="return" value={ b.Return }/>
+			for _, it := range b.Items {
+				<input type="hidden" name="item" value={ it }/>
+			}
+			if len(b.Toggles) == 0 {
+				<p class="px-4 text-footnote text-label-2">{ "Choose one to change its settings. " + b.Plural + " are deleted together here." }</p>
+			}
+			if len(b.Toggles) > 0 {
+				// One platter, a row per field: its name, then Leave As Is,
+				// On and Off (beside it on a sheet's width, under it on a
+				// phone's).
+				<h3 data-group-header>{ b.group() }</h3>
+				<div data-filter-rows>
+					for _, t := range b.Toggles {
+						<div data-filter-row data-bulk-row>
+							<span class="text-body text-label-1">{ t.Label }</span>
+							<div data-filter-segments role="radiogroup" aria-label={ t.Label } data-bulk-toggle={ t.Name }>
+								@namedSegment(t.Name, "", "Leave As Is", true)
+								@namedSegment(t.Name, "true", "On", false)
+								@namedSegment(t.Name, "false", "Off", false)
+							</div>
+						</div>
+					}
+				</div>
+			}
+		</form>
+	}
+}
+
+// bulkDelete is the sheet's last group: "Delete 3 Indexers", asked with
+// the count again.
+templ bulkDelete(b BulkSheet) {
+	{{ what := fmt.Sprintf("Delete %d %s", len(b.Items), b.Plural) }}
+	@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Class: "text-destructive", Attributes: bulkDeleteAttrs(b, what)}) {
+		{ what }
+	}
+}
+
+func bulkDeleteAttrs(b BulkSheet, what string) templ.Attributes {
+	vals, _ := json.Marshal(map[string]any{"op": "delete", "item": b.Items, "return": b.Return})
+	out := confirmAttrs(what+"?", "This cannot be undone.", what)
+	out["hx-post"] = b.Action
+	out["hx-vals"] = string(vals)
+	out["hx-target"] = "#action-status"
+	out["hx-swap"] = "innerHTML"
+	out["data-action"] = "bulk-delete"
+	return out
+}
+
+// BulkPlural is n of a list's things in words: "1 indexer", "3 indexers".
+func BulkPlural(n int, singular, plural string) string {
+	if n == 1 {
+		return "1 " + strings.ToLower(singular)
+	}
+	return fmt.Sprintf("%d %s", n, strings.ToLower(plural))
+}

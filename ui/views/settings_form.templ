@@ -683,6 +683,8 @@ templ configActionsTo(slug, namespace, name, returnTo string) {
 		{{ edit += "?return=" + returnTo }}
 	}
 	@card.Footer(card.FooterProps{Class: "gap-2 border-t"}) {
+		// The row's mark for Select, then one Edit (style guide §4.5.3).
+		@listMark(ns+"/"+name, edit, name)
 		@button.Button(button.Props{Href: edit, Size: button.SizeXs, Variant: button.VariantOutline, ID: "open-" + slug + "-" + ns + "-" + name, Attributes: ModalOpen(templ.Attributes{"data-row-open": true, "aria-label": "Edit " + name})}) {
 			Edit
 		}

@@ -204,14 +204,17 @@ templ SettingsCategory(slug string, l SettingsLists) {
 	@Shell(Chrome{Title: settingsTitle(slug), Nav: "/settings", Crumbs: []Crumb{{Label: "Settings", Href: "/settings"}, {Label: settingsTitle(slug)}}}) {
 		<div data-page-header class="mb-5 flex items-end justify-between gap-4">
 			<h1>{ settingsTitle(slug) }</h1>
+			// + and Select, then Select All, Edit and Done (style guide
+			// §4.5.3, the designer's round 8).
 			<div data-page-head-actions>
-				@button.Button(button.Props{Href: "/settings/new/" + slug, Size: button.SizeIcon, ID: "add-" + slug, Attributes: ModalOpen(templ.Attributes{"data-action": "add", "aria-label": "Add to " + settingsTitle(slug), "title": "Add"})}) {
-					@icon.Icon("plus")()
-				}
+				@listSelectActions(settingsTitle(slug)+" actions", listAddButton("/settings/new/"+slug, "Add to "+settingsTitle(slug), ModalOpen(templ.Attributes{"data-action": "add", "id": "add-" + slug})))
 			</div>
 		</div>
-		<div id={ slug } class="max-w-3xl" data-settings-list data-settings-kind={ slug } data-settings-count={ fmt.Sprint(len(l.names(slug))) }>
-			@settingsKindCards(slug, l)
+		<div { ListSelect{Plural: settingsTitle(slug), BulkURL: "/settings/bulk/" + slug + "/edit"}.scopeAttrs()... }>
+			<div id={ slug } class="max-w-3xl" data-settings-list data-settings-kind={ slug } data-settings-count={ fmt.Sprint(len(l.names(slug))) }>
+				@settingsKindCards(slug, l)
+			</div>
+			@listSelectBar()
 		</div>
 	}
 }

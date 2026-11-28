@@ -2855,16 +2855,21 @@ section[data-section] + section[data-section] {
     top: var(--toolbar-top);
     right: var(--toolbar-top);
   }
+  /* They hold the corner: a child page's search circle, which stood there,
+     steps aside (the sidebar's search is the wide shell's). */
+  body:has([data-page-head-actions]) [data-search-circle] {
+    display: none;
+  }
 }
 /* The grouped icon capsule (style guide §4.5.1) and, in select mode, Select
    All, Edit and Done in its place. */
 [data-select-controls] {
   display: none !important;
 }
-html[data-channels-selecting] [data-select-controls] {
+html[data-selecting-rows] [data-select-controls] {
   display: flex !important;
 }
-html[data-channels-selecting] [data-toolbar-group] {
+html[data-selecting-rows] [data-toolbar-group] {
   display: none;
 }
 [data-toolbar-group] :is([data-slot="button"], .group\/button)[aria-pressed="true"] {
@@ -2901,6 +2906,91 @@ html[data-channels-selecting] [data-toolbar-group] {
   color: var(--label-1);
   opacity: 0.45;
   cursor: default;
+}
+
+/* --- Select, then one Edit on a configuration list (style guide §4.5.3;
+   ui/static/listselect.js): Collections, Import Lists, the Settings
+   categories. A row's mark is the list's one shape, a circle, sliding in
+   at its leading edge (a grid card's at its trailing corner, where its
+   switch was); its accessories step aside; the row toggles. --- */
+[data-select-mark] {
+  display: none;
+  flex: none;
+  width: var(--select-box);
+  height: var(--select-box);
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1.5px solid var(--label-3);
+  color: transparent;
+  transition: background-color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+}
+[data-select-mark] svg {
+  width: 72%;
+  height: 72%;
+  stroke-width: 3;
+}
+[data-select-mark][aria-checked="true"] {
+  border-color: var(--tint);
+  background: var(--tint);
+  color: var(--on-tint);
+}
+[data-selecting] [data-select-mark] {
+  display: inline-flex;
+}
+[data-selecting] :is([data-slot="card"], [data-slot="item"]):has([data-select-mark]) {
+  cursor: pointer;
+}
+/* The row's own opener and controls rest while selecting. */
+[data-selecting] :is([data-row-open], [data-card-link], [data-row-link]) {
+  pointer-events: none;
+}
+[data-selecting] :is([data-slot="card"], [data-slot="item"]):has([data-select-mark]) :is([data-slot="switch"], [data-collection-hub]) {
+  visibility: hidden;
+}
+[data-selecting] [data-slot="item"]:has([data-select-mark]) [data-slot="item-title"] a::after {
+  pointer-events: none;
+}
+[data-selecting] [data-slot="item"]:has([data-select-mark]) > [data-slot="item-actions"] > svg:last-child {
+  display: none;
+}
+[data-selecting] [data-slot="item"]:has([data-select-mark]) [data-select-mark] {
+  order: -1;
+}
+/* A Settings category's row: the mark leads, the row's text moves over;
+   the chevron goes. */
+[data-settings-list] [data-select-mark] {
+  position: absolute;
+  top: 50%;
+  left: 1rem;
+  translate: 0 -50%;
+}
+[data-selecting] [data-settings-list] > [data-slot="card"] > [data-slot="card-header"] {
+  padding-left: calc(1rem + var(--select-box) + var(--row-gap));
+  background-image: none;
+}
+/* An import list's card: the mark stands where its switch was. */
+[data-import-lists-grid] [data-select-mark] {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  z-index: 3;
+}
+[data-selecting] [data-import-lists-grid] [data-slot="card"]:has([data-select-mark][aria-checked="true"]) {
+  box-shadow: inset 0 0 0 2px var(--tint);
+}
+/* The foot's count and Edit show only while selecting, and only where the
+   top row does not hold Edit. */
+[data-bottom-bar][data-selection-only] {
+  display: none;
+}
+[data-selecting] [data-bottom-bar][data-selection-only] {
+  display: flex;
+}
+@media (width >= 64rem) {
+  [data-selecting] [data-bottom-bar][data-selection-only] {
+    display: none;
+  }
 }
 
 /* The bottom bar (style guide §4.5.2): filter circle, search capsule and,
@@ -3023,16 +3113,16 @@ html[data-channels-selecting] [data-toolbar-group] {
 /* The page's bar is its search: the tab bar's own search circle steps
    aside; the list clears the bar and the tab bar. */
 @media (width < 48rem) {
-  body:has([data-bottom-bar]) [data-tabbar] [data-find-open-button] {
+  body:has([data-bottom-bar]:not([data-selection-only]), [data-selecting] [data-bottom-bar]) [data-tabbar] [data-find-open-button] {
     display: none;
   }
   /* The scroll edge covers the bar and the tab bar together (§4.5.2). */
-  body:has([data-bottom-bar]) [data-tabbar]::before {
+  body:has([data-bottom-bar]:not([data-selection-only]), [data-selecting] [data-bottom-bar]) [data-tabbar]::before {
     height: calc(env(safe-area-inset-bottom) + var(--tabbar-h) + var(--bottom-bar-h) + 4rem);
     background: linear-gradient(to top, rgba(5, 5, 7, 0.88) 55%, rgba(5, 5, 7, 0));
     mask: linear-gradient(to top, #000 70%, transparent 100%);
   }
-  [data-shell-page]:has([data-bottom-bar]) {
+  [data-shell-page]:has([data-bottom-bar]:not([data-selection-only]), [data-selecting] [data-bottom-bar]) {
     padding-bottom: calc(var(--bottom-bar-h) + var(--bottom-bar-gap) + var(--tabbar-h) + 2.5rem);
   }
 }
@@ -3043,7 +3133,7 @@ html[data-channels-selecting] [data-toolbar-group] {
     margin-inline: auto;
     bottom: max(1rem, env(safe-area-inset-bottom, 0px));
   }
-  [data-shell-page]:has([data-bottom-bar]) {
+  [data-shell-page]:has([data-bottom-bar]:not([data-selection-only]), [data-selecting] [data-bottom-bar]) {
     padding-bottom: calc(var(--bottom-bar-h) + 2.5rem);
   }
 }
@@ -3071,7 +3161,7 @@ html[data-channels-selecting] [data-toolbar-group] {
   [data-search-slot] [data-bottom-filter] {
     width: var(--toolbar-ctl-h);
   }
-  html[data-channels-selecting] [data-search-slot] [data-bottom-bar] {
+  html[data-selecting-rows] [data-search-slot] [data-bottom-bar] {
     opacity: 0.45;
     pointer-events: none;
   }
@@ -3285,6 +3375,29 @@ html[data-filter-open] body::after {
     border-radius: var(--radius-3xl) var(--radius-3xl) 0 0;
     background: var(--lg-sheen), var(--lg-tint-sheet);
   }
+}
+
+/* A bulk sheet's three-way rows (style guide §4.5.4): the field's name,
+   then Leave As Is | On | Off at the trailing edge; under it on a phone. */
+[data-bulk-row] {
+  flex-wrap: wrap;
+  padding-block: 0.5rem;
+}
+[data-bulk-row] [data-filter-segments] {
+  flex: 0 1 18rem;
+}
+@media (width < 40rem) {
+  [data-bulk-row] [data-filter-segments] {
+    flex-basis: 100%;
+  }
+}
+[data-bulk-sheet] [data-group-header] {
+  margin-top: 0.5rem;
+}
+/* While selecting, a Collections library's switch heads go with the
+   switches. */
+[data-selecting] [data-collection-heads] {
+  visibility: hidden;
 }
 
 /* Edit Channel's groups: a platter of fields, headers a group apart. */
@@ -3555,7 +3668,7 @@ html[data-filter-open] body::after {
 [data-settings-list] [data-slot="card-footer"] {
   display: contents;
 }
-[data-settings-list] [data-slot="card-footer"] > :not([data-row-open]) {
+[data-settings-list] [data-slot="card-footer"] > :not([data-row-open], [data-select-mark]) {
   display: none;
 }
 [data-settings-list] [data-row-open] {
