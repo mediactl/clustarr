@@ -52,27 +52,33 @@ import (
 // recordedStart is a StartReader over what a test says the last manager
 // left.
 type recordedStart struct {
-	cursors map[string]StoredCursor
-	owed    []Key
-	due     []Key
-	since   map[string]map[int64]types.NamespacedName // kind -> version -> row
-	gone    map[string][]types.NamespacedName
-	head    map[string]int64
-	refs    map[string][]Key // kind/name
-	known   map[Key]bool
-	asked   map[string]int64                             // the floor RowsSince was last asked from, by kind
-	handled map[string]map[types.NamespacedName]string   // a resource's handled version, by kind
-	passed  map[string]map[types.NamespacedName]struct{} // the resources a pass was recorded for, by kind
-	mu      sync.Mutex
-	unknown map[string]int // rows with no progress, by kind
-	fail    error          // what the store answers the reckoning's last read of a kind with
+	cursors  map[string]StoredCursor
+	owed     []Key
+	due      []Key
+	since    map[string]map[int64]types.NamespacedName // kind -> version -> row
+	gone     map[string][]types.NamespacedName
+	head     map[string]int64
+	refs     map[string][]Key // kind/name
+	known    map[Key]bool
+	asked    map[string]int64                             // the floor RowsSince was last asked from, by kind
+	handled  map[string]map[types.NamespacedName]string   // a resource's handled version, by kind
+	passed   map[string]map[types.NamespacedName]struct{} // the resources a pass was recorded for, by kind
+	mu       sync.Mutex
+	dueUntil time.Time      // how far ahead the reckoning last asked for the due keys
+	unknown  map[string]int // rows with no progress, by kind
+	fail     error          // what the store answers the reckoning's last read of a kind with
 }
 
 func (s *recordedStart) Cursors(context.Context) (map[string]StoredCursor, error) {
 	return s.cursors, nil
 }
-func (s *recordedStart) Owed(context.Context) ([]Key, error)           { return s.owed, nil }
-func (s *recordedStart) Due(context.Context, time.Time) ([]Key, error) { return s.due, nil }
+func (s *recordedStart) Owed(context.Context) ([]Key, error) { return s.owed, nil }
+func (s *recordedStart) Due(_ context.Context, until time.Time) ([]Key, error) {
+	s.mu.Lock()
+	s.dueUntil = until
+	s.mu.Unlock()
+	return s.due, nil
+}
 func (s *recordedStart) RowsSince(_ context.Context, kind string, floor int64) ([]types.NamespacedName, []int64, error) {
 	s.mu.Lock()
 	if s.asked == nil {
@@ -189,6 +195,7 @@ func TestTheStartsReckoningNamesWhatChanged(t *testing.T) {
 	}
 	assert.Equal(t, want, sh.wake)
 	assert.Equal(t, map[Key]struct{}{media("Movie", "due"): {}}, sh.due)
+	assert.WithinDuration(t, time.Now().Add(DueHorizon), start.dueUntil, time.Minute, "the due keys were not asked for as far ahead as the horizon")
 	assert.Equal(t, int64(10), start.asked["MediaFile"], "the rows were not read from the stored floor")
 
 	// The replayed keys hold their rows' versions: a watch event past them
