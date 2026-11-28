@@ -1,0 +1,236 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package remediation
+
+import (
+	"context"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+)
+
+// listedWhen is a handler's registration with its informer whose initial
+// list the test says is dealt with.
+type listedWhen struct{ dealt atomic.Bool }
+
+func (l *listedWhen) HasSynced() bool { return l.dealt.Load() }
+
+// handledOf is the handled versions told since the last take, in order.
+func handledOf(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		if strings.HasPrefix(l, "handled ") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// firstVersionHarness is resourceHarness as the loop sets a start up: it
+// keeps each resource's first version and holds early handled versions,
+// and every kind's watch says whether its initial list is dealt with.
+func firstVersionHarness(t *testing.T, start *recordedStart) (*wakeTable, *watches, *recordedProgress, map[string][]client.Object, func(ctx context.Context, m *watchMux) ([]client.Object, error), *listedWhen) {
+	t.Helper()
+	w, ws, p, cached, list := resourceHarness(t, start)
+	w.awaitResources()
+	listed := &listedWhen{}
+	for _, typ := range ws.order {
+		ws.by[typ].watch = &kindWatch{reg: listed}
+	}
+	return w, ws, p, cached, list, listed
+}
+
+// TestAStartComparesAResourceAtTheVersionItsInitialListCarried is set 12's
+// start on talos (2026-11-28). The manager's own RootFolder controller
+// rewrote each RootFolder's free space ten seconds into the start, after
+// the loop's watch had been handed its initial list and before the
+// reckoning; the loop's handler was still busy with that list. The
+// reckoning listed the resources again, found them at the new version
+// against the old one in the store, and replayed four RootFolders to
+// 35,510 files as changed while no manager ran.
+//
+// A start compares a resource at the version its kind's handler was
+// handed in the initial list. It waits for every such handler to have
+// dealt with its list. What a live event before the reckoning leaves as
+// handled is held until the reckoning has read the store, and written
+// then.
+func TestAStartComparesAResourceAtTheVersionItsInitialListCarried(t *testing.T) {
+	nn := func(name string) types.NamespacedName { return types.NamespacedName{Namespace: "media", Name: name} }
+	ctx := context.Background()
+	stored := func() *recordedStart {
+		return &recordedStart{
+			cursors: map[string]StoredCursor{resourcesSource: {Floor: 1}},
+			handled: map[string]map[types.NamespacedName]string{"Movie": {nn("heat"): "7", nn("quiet"): "4"}},
+			passed:  map[string]map[types.NamespacedName]struct{}{"Movie": {nn("heat"): {}, nn("quiet"): {}}},
+			refs:    map[string][]Key{},
+		}
+	}
+	movie := func(name, rv string) *catalogv1alpha1.Movie {
+		return &catalogv1alpha1.Movie{ObjectMeta: at("media", name, rv)}
+	}
+	queue := func(t *testing.T) workqueue.TypedRateLimitingInterface[Key] {
+		q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Key]())
+		t.Cleanup(q.ShutDown)
+		return q
+	}
+	initial := func(mux *watchMux, q workqueue.TypedRateLimitingInterface[Key], objs ...client.Object) {
+		for _, o := range objs {
+			mux.Create(ctx, event.TypedCreateEvent[client.Object]{Object: o, IsInInitialList: true}, q)
+		}
+	}
+
+	t.Run("a resource the manager itself wrote before the reckoning has not changed", func(t *testing.T) {
+		w, ws, p, cached, list, listed := firstVersionHarness(t, stored())
+		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.Movie{})], queue(t)
+		done := make(chan error, 1)
+		go func() { done <- w.reckon(ctx, ws, nil, list) }()
+		select {
+		case <-done:
+			t.Fatal("the reckoning was made before the handlers had dealt with their initial lists")
+		case <-time.After(150 * time.Millisecond):
+		}
+
+		// The initial list, as the store last knew both; then the manager's
+		// own controller writes one of them.
+		initial(mux, q, movie("heat", "7"), movie("quiet", "4"))
+		p.take()
+		mux.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: movie("quiet", "4"), ObjectNew: movie("quiet", "5")}, q)
+		assert.Empty(t, handledOf(p.take()), "a live event before the reckoning wrote its handled version: the reckoning reads it as the stored one")
+		// The cache holds the new version by the time the reckoning lists.
+		cached["Movie"] = []client.Object{movie("heat", "7"), movie("quiet", "5")}
+		listed.dealt.Store(true)
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			t.Fatal("the reckoning was never made")
+		}
+
+		sh := w.shadow
+		assert.True(t, sh.armed)
+		assert.Empty(t, sh.blind)
+		assert.Empty(t, sh.wake, "a resource written after its initial list was replayed as changed while no manager ran")
+		assert.Equal(t, []string{"handled Movie/quiet 5"}, handledOf(p.take()), "the handled version held for the reckoning was not written once it had read the store")
+
+		// From here a live event writes its own.
+		mux.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: movie("quiet", "5"), ObjectNew: movie("quiet", "6")}, q)
+		assert.Equal(t, []string{"handled Movie/quiet 6"}, handledOf(p.take()))
+		// And the settled start does not put the version it found back.
+		w.settledResources()
+		assert.Empty(t, handledOf(p.take()), "the settled start wrote an older handled version over a live event's")
+	})
+
+	t.Run("one that changed while no manager ran is still replayed, at the version its initial list carried", func(t *testing.T) {
+		w, ws, p, cached, list, listed := firstVersionHarness(t, stored())
+		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.Movie{})], queue(t)
+		initial(mux, q, movie("heat", "8"), movie("quiet", "4")) // heat was edited while no manager ran
+		cached["Movie"] = []client.Object{movie("heat", "8"), movie("quiet", "4")}
+		listed.dealt.Store(true)
+		require.NoError(t, w.reckon(ctx, ws, nil, list))
+		assert.Equal(t, map[Key]bool{media(KindMovie, "heat"): false}, w.shadow.wake)
+		p.take()
+		w.settledResources()
+		assert.Contains(t, handledOf(p.take()), "handled Movie/heat 8", "the settled start did not record the version it found")
+	})
+
+	t.Run("one that appeared after the initial list is its live event's, not the reckoning's", func(t *testing.T) {
+		w, ws, p, cached, list, listed := firstVersionHarness(t, stored())
+		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.Movie{})], queue(t)
+		initial(mux, q, movie("heat", "7"), movie("quiet", "4"))
+		mux.Create(ctx, event.TypedCreateEvent[client.Object]{Object: movie("added", "2")}, q)
+		cached["Movie"] = []client.Object{movie("heat", "7"), movie("quiet", "4"), movie("added", "2")}
+		p.take()
+		listed.dealt.Store(true)
+		require.NoError(t, w.reckon(ctx, ws, nil, list))
+		assert.Empty(t, w.shadow.wake)
+		assert.Equal(t, []string{"handled Movie/added 2"}, handledOf(p.take()))
+	})
+
+	t.Run("a kind whose initial list is not dealt with in time leaves the resources uncompared", func(t *testing.T) {
+		w, ws, p, cached, list, _ := firstVersionHarness(t, stored())
+		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.Movie{})], queue(t)
+		w.shadow.listed = 50 * time.Millisecond
+		initial(mux, q, movie("heat", "7"))
+		mux.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: movie("heat", "7"), ObjectNew: movie("heat", "9")}, q)
+		cached["Movie"] = []client.Object{movie("heat", "9"), movie("quiet", "5")}
+		p.take()
+		require.NoError(t, w.reckon(ctx, ws, nil, list))
+		assert.Equal(t, []string{resourcesSource}, w.shadow.blind, "a start that could not wait for the initial lists compared the resources all the same")
+		assert.Empty(t, w.shadow.wake, "the version listed at the reckoning was compared")
+		assert.Equal(t, []string{"handled Movie/heat 9"}, handledOf(p.take()), "what was held is written whatever became of the comparison")
+	})
+}
+
+// A pass of the start that asks to be run again within the due horizon,
+// for a key the reckoning neither named nor found due, is kept with what
+// the store held for the key before it: the timer's pass it brings about
+// is the start-up pass's doing, and if that writes it is a miss whose log
+// says which pass asked, for when, and against what stored due time (the
+// Series with downloads in flight at set 12's start on talos, 2026-11-28,
+// which nothing explained).
+func TestAMissOnATimerSaysWhichPassAskedForItAndWhatWasStored(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 28, 22, 10, 0, 0, time.UTC)
+	far := now.Add(20 * time.Hour)
+	asked, named, due, idle, later := media(KindSeries, "asked"), media(KindSeries, "named"), media(KindSeries, "due"), media(KindSeries, "idle"), media(KindSeries, "later")
+	start := &recordedStart{
+		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 10}},
+		head:    map[string]int64{"MediaFile": 10},
+		owed:    []Key{named},
+		due:     []Key{due},
+		dueOf:   map[Key]time.Time{asked: far},
+	}
+	w, ws, _, get := shadowHarness(t, start)
+	require.NoError(t, w.reckon(ctx, ws, get, nil))
+	end := func(k Key, after time.Duration) {
+		w.ended(ctx, k, 0, &passInfo{}, reconcileResult{after: after, timed: true}, nil, now)
+	}
+	end(asked, time.Minute)
+	end(named, time.Minute)                                         // the reckoning named it: its passes are explained
+	end(due, time.Minute)                                           // due anyway
+	end(later, 2*DueHorizon)                                        // asks for later than a resumable start would run it anyway
+	w.ended(ctx, idle, 0, &passInfo{}, reconcileResult{}, nil, now) // asks for nothing
+
+	sh := w.shadow
+	sh.mu.Lock()
+	given := sh.given
+	sh.mu.Unlock()
+	require.Len(t, given, 1, "only the key a resumable start would have left alone, brought forward by its pass, is kept")
+	g := given[asked]
+	assert.Equal(t, now.Add(time.Minute), g.at)
+	assert.Equal(t, far, g.stored, "the due time the store held before the pass")
+	assert.Equal(t, far.UTC().Format(time.RFC3339), g.storedText())
+	assert.Equal(t, "none", givenDue{}.storedText())
+	assert.Equal(t, "unread", givenDue{unread: true}.storedText())
+	// A second pass of the key does not replace the first's word.
+	w.ended(ctx, asked, 0, &passInfo{}, reconcileResult{after: 5 * time.Minute, timed: true}, nil, now.Add(time.Minute))
+	sh.mu.Lock()
+	assert.Equal(t, now.Add(time.Minute), sh.given[asked].at)
+	sh.mu.Unlock()
+}

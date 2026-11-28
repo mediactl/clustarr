@@ -61,6 +61,7 @@ type recordedStart struct {
 	refs     map[string][]Key // kind/name
 	known    map[Key]bool
 	asked    map[string]int64                             // the floor RowsSince was last asked from, by kind
+	dueOf    map[Key]time.Time                            // each key's due time on record
 	hasDue   map[Key]bool                                 // the keys with a due time on record, whenever it falls
 	handled  map[string]map[types.NamespacedName]string   // a resource's handled version, by kind
 	passed   map[string]map[types.NamespacedName]struct{} // the resources a pass was recorded for, by kind
@@ -115,6 +116,9 @@ func (s *recordedStart) Refs(_ context.Context, kind, _, name string) ([]Key, er
 }
 func (s *recordedStart) Known(_ context.Context, k Key) (bool, error)  { return s.known[k], nil }
 func (s *recordedStart) HasDue(_ context.Context, k Key) (bool, error) { return s.hasDue[k], nil }
+func (s *recordedStart) DueOf(_ context.Context, k Key) (time.Time, error) {
+	return s.dueOf[k], nil
+}
 func (s *recordedStart) Handled(_ context.Context, kind string) (map[types.NamespacedName]string, error) {
 	return s.handled[kind], nil
 }

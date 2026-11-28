@@ -466,7 +466,7 @@ func (ir *ItemReconciler) Watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], 
 	if err != nil {
 		return nil, err
 	}
-	return ws.register(b), nil
+	return ws.register(b, mgr.GetCache()), nil
 }
 
 // watch is Watch into ws, the loop's one watch a kind (watchmux.go), which
