@@ -35,6 +35,7 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
 	"github.com/mediactl/clustarr/app/catalog/controller/series"
 	"github.com/mediactl/clustarr/app/remediation"
+	"github.com/mediactl/clustarr/app/remediation/childsync"
 	"github.com/mediactl/clustarr/pkg/events"
 )
 
@@ -53,7 +54,10 @@ import (
 // episodes ask for a scan of it (folderscan, smoke finding O8); an Artist
 // and an Author, the containers of their albums and books (2026-11-10
 // design D2), do the same for their first children.
-func items(c client.Client, s *runtime.Scheme, recorder func(name string) k8sevents.EventRecorder, bus events.Bus, env *remediation.Env) map[remediation.KeyKind]rollup.Item {
+//
+// sync keeps the containers' child fan-out memo beyond the process
+// (childsync.Store); nil keeps it in the process alone.
+func items(c client.Client, s *runtime.Scheme, recorder func(name string) k8sevents.EventRecorder, bus events.Bus, env *remediation.Env, sync childsync.Store) map[remediation.KeyKind]rollup.Item {
 	return map[remediation.KeyKind]rollup.Item{
 		remediation.KindMovie:   &movie.Reconciler{Client: c, Scheme: s, Recorder: recorder("movie"), Bus: bus},
 		remediation.KindEpisode: &episode.Reconciler{Client: c, Scheme: s, Recorder: recorder("episode"), Bus: bus},
@@ -69,20 +73,23 @@ func items(c client.Client, s *runtime.Scheme, recorder func(name string) k8seve
 		// keep the names.
 		remediation.KindSeries: &series.Reconciler{
 			Client: c, Scheme: s, Recorder: recorder("series"), Bus: bus,
-			Folders: folderscan.Probe{IO: env.IO, DataDir: env.DataDir},
+			Folders:   folderscan.Probe{IO: env.IO, DataDir: env.DataDir},
+			ChildSync: sync,
 		},
-		remediation.KindComic: &comic.Reconciler{Client: c, Scheme: s, Recorder: recorder("comic"), Bus: bus},
+		remediation.KindComic: &comic.Reconciler{Client: c, Scheme: s, Recorder: recorder("comic"), Bus: bus, ChildSync: sync},
 		// The containers of albums and books (2026-11-10 design D2): their
 		// metadata and artwork run as the loop's stages, their child
 		// fan-out behind the child-sync memo, their folder scanned once
 		// their first children are listed.
 		remediation.KindArtist: &artist.Reconciler{
 			Client: c, Scheme: s, Recorder: recorder("artist"), Bus: bus,
-			Folders: folderscan.Probe{IO: env.IO, DataDir: env.DataDir},
+			Folders:   folderscan.Probe{IO: env.IO, DataDir: env.DataDir},
+			ChildSync: sync,
 		},
 		remediation.KindAuthor: &author.Reconciler{
 			Client: c, Scheme: s, Recorder: recorder("author"), Bus: bus,
-			Folders: folderscan.Probe{IO: env.IO, DataDir: env.DataDir},
+			Folders:   folderscan.Probe{IO: env.IO, DataDir: env.DataDir},
+			ChildSync: sync,
 		},
 	}
 }

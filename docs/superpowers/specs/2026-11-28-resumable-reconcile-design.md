@@ -254,7 +254,11 @@ minutes. The second and third share the audit's rate, at most one key a second.
    turn is about 24 hours at 0.83 keys a second.
 
 A pacer pass is an ordinary pass with the trigger `pacer`: it gathers (the NAS stat that
-was the 24-hour recheck), plans, and applies through the memo of §3.2. Metrics:
+was the 24-hour recheck), plans, and applies through the memo of §3.2. A container's pacer
+pass bypasses its child fan-out memo (`childsync`, kept in the store since 2026-11-28 with
+a 24-hour validity that stands in for this): one list asked of the gateway a container a
+day, within the pacer's rate, repairs a child removed outside a fan-out, and the validity
+is removed with it. Metrics:
 `clustarr_pacer_passes_total{lane}`, `clustarr_audit_oldest_seconds`,
 `clustarr_audit_drift_total{kind,planner}`. The informers' `SyncPeriod` is set to 0, and a
 guard test holds the closed list of tickers (the inventory's list, with the admission

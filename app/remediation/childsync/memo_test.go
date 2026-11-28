@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/app/remediation/childsync"
@@ -61,9 +62,9 @@ func TestTheMemoIsDueOnlyWhenAFanOutInputMoved(t *testing.T) {
 			var m childsync.Memo
 			uid := types.UID("u-1")
 			if tc.synced != nil {
-				m.Synced(uid, *tc.synced, true)
+				m.Synced(nil, uid, *tc.synced, true)
 			}
-			assert.Equal(t, tc.wantDue, m.Due(uid, tc.now, true))
+			assert.Equal(t, tc.wantDue, m.Due(nil, uid, tc.now, true))
 		})
 	}
 }
@@ -74,20 +75,82 @@ func TestAContainerWithoutMetadataIsAlwaysDue(t *testing.T) {
 	var m childsync.Memo
 	uid := types.UID("u-2")
 	k := childsync.KeyAt(1, time.Time{})
-	assert.True(t, m.Due(uid, k, false))
-	m.Synced(uid, k, false)
-	assert.True(t, m.Due(uid, k, false), "a sync without metadata records nothing")
-	assert.True(t, m.Due(uid, k, true), "and the first pass with metadata is due")
+	assert.True(t, m.Due(nil, uid, k, false))
+	m.Synced(nil, uid, k, false)
+	assert.True(t, m.Due(nil, uid, k, false), "a sync without metadata records nothing")
+	assert.True(t, m.Due(nil, uid, k, true), "and the first pass with metadata is due")
 }
 
 // Each UID is remembered on its own, and Forget drops one.
 func TestTheMemoIsPerUIDAndForgets(t *testing.T) {
 	var m childsync.Memo
 	k := childsync.KeyAt(1, time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC))
-	m.Synced("a", k, true)
-	assert.False(t, m.Due("a", k, true))
-	assert.True(t, m.Due("b", k, true), "another UID never synced")
+	m.Synced(nil, "a", k, true)
+	assert.False(t, m.Due(nil, "a", k, true))
+	assert.True(t, m.Due(nil, "b", k, true), "another UID never synced")
 	m.Forget("a")
-	assert.True(t, m.Due("a", k, true), "forgotten: due again")
+	assert.True(t, m.Due(nil, "a", k, true), "forgotten: due again")
 	m.Forget("never-seen")
+}
+
+// recorded is a Store in memory.
+type recorded map[types.UID]struct {
+	k  childsync.Key
+	at time.Time
+}
+
+func (r recorded) Last(uid types.UID) (childsync.Key, time.Time, bool) {
+	e, ok := r[uid]
+	return e.k, e.at, ok
+}
+
+func (r recorded) Record(uid types.UID, k childsync.Key, at time.Time) {
+	r[uid] = struct {
+		k  childsync.Key
+		at time.Time
+	}{k, at}
+}
+
+// A fan-out a manager recorded stands for the next one: a memo that has
+// not fanned a container out in its own process asks the Store, and takes
+// a record of the same Key that is younger than StoreValidity. An older
+// one, one of another Key, or none is a fan-out due; and what this process
+// has itself fanned out is never asked of the Store again (ADR-0025: every
+// Series asked the gateway for its list at each manager start).
+func TestAStoredFanOutStandsForTheNextManager(t *testing.T) {
+	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	k := childsync.KeyAt(3, at)
+	store := recorded{}
+	var first childsync.Memo
+	first.Synced(store, "series", k, true)
+	written := store["series"].at
+	require.False(t, written.IsZero(), "the fan-out was not recorded in the store")
+
+	for name, tc := range map[string]struct {
+		key     childsync.Key
+		now     time.Time
+		wantDue bool
+	}{
+		"nothing moved, an hour on":          {k, written.Add(time.Hour), false},
+		"nothing moved, a day on":            {k, written.Add(childsync.StoreValidity), true},
+		"the metadata was refreshed":         {childsync.KeyAt(3, at.Add(time.Minute)), written.Add(time.Hour), true},
+		"the spec moved":                     {childsync.KeyAt(4, at), written.Add(time.Hour), true},
+		"nothing moved, just short of a day": {k, written.Add(childsync.StoreValidity - time.Second), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var next childsync.Memo // another process
+			assert.Equal(t, tc.wantDue, next.DueAt(store, "series", tc.key, true, tc.now))
+		})
+	}
+
+	var next childsync.Memo
+	assert.True(t, next.DueAt(store, "never", k, true, written), "a container the store has no record of is due")
+	assert.True(t, next.DueAt(nil, "series", k, true, written), "with no store a new process is due, as it always was")
+	assert.True(t, next.DueAt(store, "series", k, false, written), "a container with no metadata is due whatever is stored")
+
+	// Once taken from the store the record is this process's own: it does
+	// not expire under it, as its own fan-outs never did.
+	require.False(t, next.DueAt(store, "series", k, true, written.Add(time.Hour)))
+	delete(store, "series")
+	assert.False(t, next.DueAt(store, "series", k, true, written.Add(48*time.Hour)))
 }

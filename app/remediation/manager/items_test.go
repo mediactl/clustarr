@@ -55,7 +55,7 @@ func TestItemsRunEveryItemKind(t *testing.T) {
 	t.Cleanup(func() { _ = bus.Close() })
 	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).Build()
 	env := &remediation.Env{IO: remediation.NewIOExecutor(1), DataDir: "/data"}
-	got := items(c, k8s.MustNewScheme(), recorder, bus, env)
+	got := items(c, k8s.MustNewScheme(), recorder, bus, env, nil)
 	assert.ElementsMatch(t, []remediation.KeyKind{
 		remediation.KindMovie, remediation.KindEpisode, remediation.KindAlbum,
 		remediation.KindBook, remediation.KindAudiobook, remediation.KindIssue, remediation.KindSeries, remediation.KindComic,

@@ -29,6 +29,8 @@ import (
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 
+	"github.com/mediactl/clustarr/app/remediation/childsync"
+	remediationmanager "github.com/mediactl/clustarr/app/remediation/manager"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
@@ -84,6 +86,30 @@ func newApplied(mgr ctrl.Manager, store *library.Store, cfg *rest.Config) (*read
 	}))
 	if err != nil {
 		return nil, fmt.Errorf("manager: add the apply memory: %w", err)
+	}
+	return a, nil
+}
+
+// newChildSync is the containers' child fan-out memo (childsync) kept in
+// the library store: a Series, an Artist, an Author or a Comic the last
+// manager fanned out is not asked of the metadata gateway again by this
+// one (ADR-0025; 5,823 worker-seconds of a start on talos, 2026-11-28). It
+// is the apply memory's table under a name of its own, opened under
+// childsync.Version and written under the lease, as that memory is; until
+// it is open, or if it cannot be opened, each container fans out once in
+// this process, as before there was one.
+func newChildSync(mgr ctrl.Manager, store *library.Store) (*readwrite.Applied, error) {
+	a := &readwrite.Applied{DB: store.DB(), Manager: remediationmanager.ChildSyncManager, Schemas: "childsync/" + childsync.Version}
+	err := mgr.Add(k8s.LeaderOnly(func(ctx context.Context) error {
+		if err := a.Open(ctx); err != nil {
+			logging.FromContext(ctx).Warn("the child fan-out memo is not kept by this manager: each container asks for its list once, as before there was one", "err", err)
+			<-ctx.Done()
+			return nil
+		}
+		return a.Run(ctx)
+	}))
+	if err != nil {
+		return nil, fmt.Errorf("manager: add the child fan-out memo: %w", err)
 	}
 	return a, nil
 }

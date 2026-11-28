@@ -18,12 +18,17 @@ package manager
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/app/remediation"
+	"github.com/mediactl/clustarr/app/remediation/childsync"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 )
@@ -205,4 +210,45 @@ func (s storeStart) Unknown(ctx context.Context, kind string) (int, error) {
 		return 0, err
 	}
 	return s.p.RowsUnknown(ctx, kind, sch.Table)
+}
+
+// ChildSyncManager is the name the containers' fan-out memo is kept under
+// in the library store's memory of what the manager last did
+// (library.applied): no field manager's, so no apply's.
+const ChildSyncManager = "sync/children"
+
+// childSyncStore is the containers' fan-out memo (childsync.Store) in the
+// library store's memory of what the manager last did (readwrite.Applied,
+// under a manager name of its own): an entry's version is the fan-out's
+// Key, and where an apply's entry holds a digest this one holds when it
+// was recorded.
+type childSyncStore struct{ a *readwrite.Applied }
+
+// ChildSyncStore is a as the containers' childsync.Store; nil for a nil a.
+func ChildSyncStore(a *readwrite.Applied) childsync.Store {
+	if a == nil {
+		return nil
+	}
+	return childSyncStore{a: a}
+}
+
+func (s childSyncStore) Last(uid types.UID) (childsync.Key, time.Time, bool) {
+	version, stamp, ok := s.a.Last(uid)
+	if !ok {
+		return childsync.Key{}, time.Time{}, false
+	}
+	gen, refreshed, cut := strings.Cut(version, "/")
+	g, err1 := strconv.ParseInt(gen, 10, 64)
+	r, err2 := strconv.ParseInt(refreshed, 10, 64)
+	if !cut || err1 != nil || err2 != nil {
+		return childsync.Key{}, time.Time{}, false
+	}
+	at := time.Unix(int64(binary.BigEndian.Uint64(stamp[:8])), 0) //nolint:gosec // a time this code wrote
+	return childsync.KeyAt(g, time.Unix(r, 0)), at, true
+}
+
+func (s childSyncStore) Record(uid types.UID, k childsync.Key, at time.Time) {
+	var stamp [sha256.Size]byte
+	binary.BigEndian.PutUint64(stamp[:8], uint64(at.Unix())) //nolint:gosec // after 1970
+	s.a.Applied(uid, strconv.FormatInt(k.Generation, 10)+"/"+strconv.FormatInt(k.RefreshedAt.Unix(), 10), stamp)
 }
