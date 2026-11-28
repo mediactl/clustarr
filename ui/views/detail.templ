@@ -684,7 +684,7 @@ templ hero(d Detail) {
 							if d.Logo != "" {
 								<img data-hero-logo src={ templ.URL(d.Logo) } alt={ li.Title } class="hidden max-h-36 max-w-[min(26rem,80%)] object-contain object-left drop-shadow-[0_2px_14px_rgba(0,0,0,0.7)] @2xl/hero:block"/>
 							}
-							<h1 data-display class={ "line-clamp-3 min-w-0 pb-1 text-3xl  font-bold  text-balance wrap-anywhere  ", templ.KV("@max-2xl/hero:sr-only", d.Backdrop != "" && d.Logo == ""), templ.KV("sr-only", d.Logo != "") }>{ li.Title }</h1>
+							<h1 data-display class={ "line-clamp-3 min-w-0 pb-1 text-balance wrap-anywhere ", templ.KV("@max-2xl/hero:sr-only", d.Backdrop != "" && d.Logo == ""), templ.KV("sr-only", d.Logo != "") }>{ li.Title }</h1>
 						</div>
 					</div>
 					// The meta line, in the Plex apps' order: year, runtime,

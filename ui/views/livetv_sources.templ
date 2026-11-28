@@ -198,8 +198,10 @@ templ playlistRow(r projection.SourceRow) {
 							{ " · " + r.Message }
 						}
 					}
-					{ " · " + thousands(int(r.Active)) } of { thousands(int(r.Candidates)) } channels active · { thousands(int(r.Entries)) } entries
-					{ fmt.Sprintf(" · %d / %d tuners", r.TunersInUse, r.TunersTotal) }
+					{ " · " + thousands(int(r.Active)) } of { thousands(int(r.Candidates)) } channels active
+					// A phone's row keeps to three lines: the entries and tuners are
+					// the sheet's and a wider screen's.
+					<span class="max-sm:hidden">{ " · " + thousands(int(r.Entries)) } entries{ fmt.Sprintf(" · %d / %d tuners", r.TunersInUse, r.TunersTotal) }</span>
 				</span>
 			}
 		}

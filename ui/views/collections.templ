@@ -523,7 +523,7 @@ func syncedVariant(synced bool) badge.Variant {
 
 templ CollectionEditorPage(e CollectionEditor) {
 	@collectionsShell(editorTitle(e)) {
-		<h1 class="mb-6 text-2xl font-semibold">{ editorTitle(e) }</h1>
+		<h1 class="mb-6">{ editorTitle(e) }</h1>
 		@CollectionEditorForm(e)
 	}
 }
