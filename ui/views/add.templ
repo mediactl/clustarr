@@ -11,7 +11,6 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/button"
-	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
 	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/field"
@@ -19,6 +18,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/input"
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	"github.com/mediactl/clustarr/ui/components/spinner"
+	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/togglegroup"
 	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -590,9 +590,13 @@ templ addForm(d AddResultsData, h AddHit) {
 				if d.Kind.SearchOnAdd != "" {
 					@addCheck("searchOnAdd", h.ID, d.Kind.SearchOnAdd, postedCheck(d, h, "searchOnAdd", searchOnAddDefault(d)))
 				}
-				<div>
-					@button.Button(button.Props{Type: "submit", Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "add"}}) {
-						Add { h.Title }
+				<div class="flex flex-wrap items-center gap-2">
+					@button.Button(button.Props{Type: "submit", Attributes: templ.Attributes{"data-action": "add"}}) {
+						Add { d.Kind.Label }
+					}
+					// Cancel closes the form (a phone's sheet) as Add opened it.
+					@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Class: "text-tint", Attributes: utils.MergeAttributes(collapsible.Trigger(ctx), templ.Attributes{"data-add-cancel": true})}) {
+						Cancel
 					}
 				</div>
 			</form>
@@ -657,13 +661,18 @@ templ addSelect(name, hitID, label string, opts []AddOption, def string) {
 	}
 }
 
+// addCheck is an add option's boolean: a switch row, its label leading
+// (2026-11-28, the designer's round 5: switches, not checkboxes), as the
+// settings forms draw one.
 templ addCheck(name, hitID, label string, on bool) {
-	@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
+	@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "items-center", Attributes: templ.Attributes{"data-switch-row": true}}) {
 		<input type="hidden" name={ name } value="false"/>
-		@checkbox.Checkbox(checkbox.Props{ID: "add-" + name + "-" + hitID, Name: name, Value: "true", Checked: &on})
-		@field.Label(field.LabelProps{For: "add-" + name + "-" + hitID}) {
-			{ label }
+		@field.Content() {
+			@field.Label(field.LabelProps{For: "add-" + name + "-" + hitID}) {
+				{ label }
+			}
 		}
+		@switchcomp.Switch(switchcomp.Props{ID: "add-" + name + "-" + hitID, Name: name, Value: "true", DefaultChecked: on})
 	}
 }
 
