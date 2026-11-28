@@ -18,11 +18,13 @@ package tuner
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"reflect"
 	"strings"
@@ -474,4 +476,62 @@ func TestARecordThatOutlivedItsObjectsBuilds(t *testing.T) {
 		tn.render(p)
 		assert.Equal(t, at, builds.Load())
 	})
+}
+
+// A guide built as a stream is the guide built into a buffer: the same
+// hash, the same gzipped bytes and the same index, whatever sizes the
+// builder writes in; and an indexer that stops early does not stall it.
+func TestAStreamedGuideIsTheBufferedGuide(t *testing.T) {
+	from := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	var doc bytes.Buffer
+	doc.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<tv generator-info-name="clustarr">` + "\n")
+	for i := range 4000 {
+		fmt.Fprintf(&doc, `<channel id="%d"><display-name>Channel %d</display-name></channel>`+"\n", i, i)
+	}
+	for i := range 20000 {
+		fmt.Fprintf(&doc, `<programme start="20261128%02d0000 +0000" stop="20261128%02d0000 +0000" channel="%d"><title>Show %d</title></programme>`+"\n", i%23, i%23+1, i%4000, i)
+	}
+	doc.WriteString("</tv>\n")
+	raw := doc.Bytes()
+
+	// The buffered build, as it was: the bytes, then hashed, gzipped, indexed.
+	var zb bytes.Buffer
+	zw := gzip.NewWriter(&zb)
+	_, _ = zw.Write(raw)
+	require.NoError(t, zw.Close())
+	wantIndex, err := livetvstore.IndexGuide(bytes.NewReader(raw), from)
+	require.NoError(t, err)
+
+	for _, chunk := range []int{1 << 20, 4096, 37} {
+		got := streamGuide(true, from, func(w io.Writer) error {
+			for b := raw; len(b) > 0; {
+				n := min(chunk, len(b))
+				if _, err := w.Write(b[:n]); err != nil {
+					return err
+				}
+				b = b[n:]
+			}
+			return nil
+		})
+		require.NoError(t, got.indexErr)
+		assert.Equal(t, sha(raw), got.hash, "chunk %d", chunk)
+		assert.True(t, bytes.Equal(zb.Bytes(), got.gz), "chunk %d: the gzipped bytes differ from the buffered build's", chunk)
+		assert.Equal(t, wantIndex, got.index, "chunk %d", chunk)
+	}
+
+	// Not a guide: the indexer gives up at once, and the build still ends.
+	done := make(chan builtGuide, 1)
+	go func() {
+		done <- streamGuide(true, from, func(w io.Writer) error {
+			_, err := w.Write(bytes.Repeat([]byte("<<<not xml "), 200000))
+			return err
+		})
+	}()
+	select {
+	case got := <-done:
+		assert.Error(t, got.indexErr)
+		assert.NotEmpty(t, got.hash)
+	case <-time.After(10 * time.Second):
+		t.Fatal("a build whose indexer stopped early never ended")
+	}
 }
