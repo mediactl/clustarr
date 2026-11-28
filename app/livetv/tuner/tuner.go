@@ -305,9 +305,20 @@ func (t *Tuner) Apply(c Config) {
 	p.mu.Lock()
 	same := p.relay != nil && reflect.DeepEqual(p.cfg, c)
 	first := p.relay == nil
+	var changed []string
+	if !same && !first {
+		changed = changedFields(p.cfg, c)
+	}
 	p.mu.Unlock()
 	if same {
 		return
+	}
+	if !first {
+		// Each of these asks for a render, the whole lineup and guide built
+		// again: 13 of the 17 requests in one start's first half hour on
+		// talos were this (2026-11-28), with nothing saying what moved.
+		logging.FromContext(t.base).Info("livetv: a provider's configuration changed; a render is asked for",
+			"provider", label(c.Key), "fields", changed)
 	}
 	if first {
 		t.loadCache(p, c)
@@ -682,4 +693,18 @@ func cloneConfig(c Config) Config {
 	// the same channels the same configuration whatever order they came in.
 	slices.SortStableFunc(c.Channels, func(a, b ChannelConfig) int { return strings.Compare(a.Object, b.Object) })
 	return c
+}
+
+// changedFields names the top-level fields of a provider's configuration
+// that differ between was and is: what a log line can say about a change
+// without printing a credential or a channel's name.
+func changedFields(was, is Config) []string {
+	var out []string
+	a, b := reflect.ValueOf(was), reflect.ValueOf(is)
+	for i := range a.NumField() {
+		if !reflect.DeepEqual(a.Field(i).Interface(), b.Field(i).Interface()) {
+			out = append(out, a.Type().Field(i).Name)
+		}
+	}
+	return out
 }

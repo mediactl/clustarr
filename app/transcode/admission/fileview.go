@@ -60,6 +60,20 @@ type FileView struct {
 	VerdictHolds    bool // a Skipped or Failed block for the current (tag, probe)
 }
 
+// same reports whether o is this view: every field equal, its times as
+// instants. Compared with ==, a time carries its location and monotonic
+// reading, so the same status decoded twice, or a time taken from the
+// clock, would never be the same view (TestFileViewSameCoversEveryTime
+// holds the list of time fields).
+func (v FileView) same(o FileView) bool {
+	if !v.PlannedAt.Equal(o.PlannedAt) || !v.NextAttemptAt.Equal(o.NextAttemptAt) || !v.DonorImportedAt.Equal(o.DonorImportedAt) {
+		return false
+	}
+	v.PlannedAt, v.NextAttemptAt, v.DonorImportedAt = time.Time{}, time.Time{}, time.Time{}
+	o.PlannedAt, o.NextAttemptAt, o.DonorImportedAt = time.Time{}, time.Time{}, time.Time{}
+	return v == o
+}
+
 // rank orders observations of one seq (§5.5): Queued < Running < the rest.
 func rank(p catalogv1alpha1.TranscodePhase) int {
 	switch p {

@@ -28,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	utilwait "k8s.io/apimachinery/pkg/util/wait"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -108,6 +109,8 @@ type Reconciler struct {
 	videoRecheck time.Time
 	// nextPassAt is the earliest the next pass may run (passMinInterval).
 	nextPassAt time.Time
+	// nextSweep is when the task sweep is next due (taskSweepEvery).
+	nextSweep time.Time
 }
 
 // passMinInterval is the least time between two passes. Every observation
@@ -143,14 +146,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 		if err := r.Ledger.Rebuild(ctx, r.rebuildInputs()); err != nil {
 			return reconcile.Result{}, err
 		}
-		r.nextResync = r.now().Add(ledgerResync)
-		r.logSweep(ctx)
+		r.nextResync = r.now().Add(utilwait.Jitter(ledgerResync, 0.1))
+		r.sweepNow(ctx)
 	} else if r.now().After(r.nextResync) {
 		if err := r.Ledger.Resync(ctx, r.rebuildInputs()); err != nil {
 			return reconcile.Result{}, err
 		}
-		r.nextResync = r.now().Add(ledgerResync)
-		r.logSweep(ctx)
+		r.nextResync = r.now().Add(utilwait.Jitter(ledgerResync, 0.1))
+		r.sweepNow(ctx)
+	} else if r.now().After(r.nextSweep) {
+		r.sweepNow(ctx)
 	}
 	if wait, ok := r.throttled(r.now()); ok {
 		return reconcile.Result{RequeueAfter: wait}, nil
@@ -162,7 +167,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	res := r.Ledger.Pass(in)
 	r.publishIntelWork(ctx, res)
 	r.nextPassAt = r.now().Add(passMinInterval)
-	after := min(res.RequeueAfter, time.Until(r.nextResync))
+	after := min(res.RequeueAfter, r.nextResync.Sub(r.now()), r.nextSweep.Sub(r.now()))
 	if in.VideoStreams > 0 {
 		after = min(after, r.videoRecheck.Sub(r.now()))
 	}
@@ -178,11 +183,12 @@ func (r *Reconciler) throttled(now time.Time) (time.Duration, bool) {
 	return r.nextPassAt.Sub(now), true
 }
 
-// logSweep runs the task sweep; a failure is logged, and the next resync
-// sweeps again.
-func (r *Reconciler) logSweep(ctx context.Context) {
+// sweepNow runs the task sweep and sets when the next is due; a failure is
+// logged, and the next sweep tries again.
+func (r *Reconciler) sweepNow(ctx context.Context) {
+	r.nextSweep = r.now().Add(taskSweepEvery)
 	if err := r.sweep(ctx); err != nil {
-		logging.FromContext(ctx).WarnContext(ctx, "admission: the task sweep failed; the next resync sweeps again", "err", err)
+		logging.FromContext(ctx).WarnContext(ctx, "admission: the task sweep failed; the next sweep tries again", "err", err)
 	}
 }
 
