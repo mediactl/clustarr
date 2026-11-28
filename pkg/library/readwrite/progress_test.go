@@ -204,3 +204,34 @@ func TestProgressIsWrittenBehindThePasses(t *testing.T) {
 	require.NoError(t, <-done)
 	assert.True(t, stored("two"), "what was passed as the manager stopped was not written")
 }
+
+// TestAnOweMadeBeforeItsAddIsSettledByThePassTheAddCauses: the order Owe's
+// documentation demands. The owe, then the add, then the pass the add
+// causes beginning at once: that pass settles it. Made after the pass has
+// begun, the same owe outlives the pass with nothing queued to settle it.
+func TestAnOweMadeBeforeItsAddIsSettledByThePassTheAddCauses(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	p := &readwrite.Progress{DB: st.DB()}
+	k, late := key("Episode", "in-order"), key("Episode", "add-first")
+	queue := make(chan readwrite.Key, 2)
+
+	// In order: owe, add; a worker takes the key at once.
+	p.Owe("backlog", k)
+	queue <- k
+	got := <-queue
+	p.Passed(got, p.Begin(got), readwrite.PassRecord{})
+
+	// Out of order: add, the worker begins, then the owe lands.
+	queue <- late
+	got = <-queue
+	began := p.Begin(got)
+	p.Owe("backlog", late)
+	p.Passed(got, began, readwrite.PassRecord{})
+
+	require.NoError(t, p.Flush(ctx))
+	owed, err := (&readwrite.Progress{DB: st.DB()}).Owed(ctx)
+	require.NoError(t, err)
+	require.Len(t, owed, 1, "an owe made before its add was not settled by the pass the add caused")
+	assert.Equal(t, late, owed[0].Key, "the owe that outlives its pass is the one made after the add")
+}
