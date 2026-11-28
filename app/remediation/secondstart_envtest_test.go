@@ -137,6 +137,11 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 		require.NoError(t, metrics.StartShadowKeys.WithLabelValues(set).Write(&m))
 		return m.GetGauge().GetValue()
 	}
+	settledAt := func() float64 {
+		var m dto.Metric
+		require.NoError(t, metrics.RemediationStartSettledTimestamp.WithLabelValues().Write(&m))
+		return m.GetGauge().GetValue()
+	}
 	missed := func() float64 {
 		var m dto.Metric
 		require.NoError(t, metrics.StartShadowMissedTotal.WithLabelValues("MediaFile", "status").Write(&m))
@@ -165,7 +170,8 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 	missedBefore := missed()
 
 	// The second manager.
-	second, p2, _ := run()
+	secondBegan := float64(time.Now().Unix())
+	second, p2, stopSecond := run()
 	require.Eventually(t, func() bool { made, _, _ := second.Reckoned(); return made }, 30*time.Second, 20*time.Millisecond, "the second start made no reckoning")
 	_, armed, wake := second.Reckoned()
 	assert.True(t, armed, "the second start had the first's cursor and was not compared")
@@ -179,4 +185,34 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 	require.Eventually(t, func() bool { return e.Get(t, created).Status.ProbeHash == "h1" }, 30*time.Second, 20*time.Millisecond, "the second manager never passed the new file")
 	assert.Greater(t, settled(p2, floor), floor, "the second start's settled cursor is not past the first's")
 	assert.Zero(t, missed()-missedBefore, "the start-up pass wrote for a file the reckoning did not name")
+	// Let it settle: a settled start forgets what it found gone.
+	require.Eventually(t, func() bool { return settledAt() > secondBegan }, 60*time.Second, 100*time.Millisecond, "the second start never settled")
+	stopSecond()
+
+	// A third start, with nothing changed while no manager ran: its
+	// reckoning names nothing -- the file that was deleted was forgotten
+	// when the second start settled -- and no library row is unknown.
+	startWakes := func() float64 {
+		var m dto.Metric
+		require.NoError(t, metrics.RemediationWakesTotal.WithLabelValues("MediaFile", "S1"+remediation.StartSuffix).Write(&m))
+		return m.GetCounter().GetValue()
+	}
+	wakesBefore := startWakes()
+	third, _, _ := run()
+	require.Eventually(t, func() bool { made, _, _ := third.Reckoned(); return made }, 30*time.Second, 20*time.Millisecond, "the third start made no reckoning")
+	_, armed, wake = third.Reckoned()
+	assert.True(t, armed)
+	assert.Empty(t, wake, "a start with nothing changed reckons that something is to be woken")
+	assert.InDelta(t, 0, gauge("unknown"), 0)
+	// The guard of step 2.4, which holds whichever way StartUpPass says:
+	// while the start-up pass exists the caches' first lists wake every
+	// file whatever changed; once it is removed, a start with nothing
+	// changed makes no wake whose trigger is the start's.
+	if remediation.StartUpPass {
+		require.Eventually(t, func() bool { return startWakes() > wakesBefore }, 30*time.Second, 20*time.Millisecond,
+			"a start with nothing changed made no wake from the cache's first list, yet remediation.StartUpPass says the start-up pass exists: step 2.4 sets it false")
+	} else {
+		time.Sleep(3 * time.Second)
+		assert.Zero(t, startWakes()-wakesBefore, "a start with nothing changed woke files from the cache's first list")
+	}
 }
