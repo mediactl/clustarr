@@ -197,6 +197,51 @@ CREATE TABLE IF NOT EXISTS library.applied (
 	PRIMARY KEY (uid, manager)
 );
 
+-- What lets a manager that starts pass only what changed (ADR-0025, parts
+-- 1 to 3; the resumable-reconcile design §3.3, §3.4). All three are the
+-- manager's alone, as library.applied is.
+--
+-- cursor: for each ordered source of events (a library kind's versions, a
+-- record bucket's stream), the floor below which every event's wakes have
+-- been passed or written down as owed; created names the source's
+-- incarnation (a bucket made again starts over).
+CREATE TABLE IF NOT EXISTS library.cursor (
+	source  text   PRIMARY KEY,
+	floor   bigint NOT NULL,
+	created text   NOT NULL DEFAULT ''
+);
+
+-- owed: a key that was asked for by something that cannot be replayed from
+-- a floor (a custom resource's event, a leader-local book), until its pass
+-- has run.
+CREATE TABLE IF NOT EXISTS library.owed (
+	kind      text NOT NULL,
+	namespace text NOT NULL,
+	name      text NOT NULL,
+	trigger   text NOT NULL,
+	since     timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (kind, namespace, name)
+);
+
+-- progress: one row per reconciled key. next_due is the earliest time a
+-- planner asked to be run again; audited_at when the pacer last passed it;
+-- handled_rv, for a custom resource, the resourceVersion whose event's
+-- wakes are durable; refs the keys its map functions named at its last
+-- pass, which a replay with no old object wakes too.
+CREATE TABLE IF NOT EXISTS library.progress (
+	kind             text NOT NULL,
+	namespace        text NOT NULL,
+	name             text NOT NULL,
+	uid              text NOT NULL DEFAULT '',
+	next_due         timestamptz,
+	audited_at       timestamptz,
+	planners_version text NOT NULL DEFAULT '',
+	handled_rv       text NOT NULL DEFAULT '',
+	refs             jsonb,
+	PRIMARY KEY (kind, namespace, name)
+);
+CREATE INDEX IF NOT EXISTS progress_next_due ON library.progress (next_due) WHERE next_due IS NOT NULL;
+
 -- The change feed: one entry per write. body is the object as it was, kept
 -- for a delete only (the row is gone).
 CREATE TABLE IF NOT EXISTS library.change (
@@ -290,6 +335,12 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {
 				return fmt.Errorf("library: migrate %s: index %s: %w", sch.GVK.Kind, ix.name, err)
 			}
+		}
+		// One over the kind's versions: a start reads the rows written
+		// since its floor (WHERE version > $1), however long ago that was.
+		vstmt := `CREATE INDEX IF NOT EXISTS ` + pgx.Identifier{sch.VersionIndexName()}.Sanitize() + ` ON library.` + sch.Table + ` (version)`
+		if _, err := tx.ExecContext(ctx, vstmt); err != nil {
+			return fmt.Errorf("library: migrate %s: index %s: %w", sch.GVK.Kind, sch.VersionIndexName(), err)
 		}
 		// And one over the owners each object names, so that the objects
 		// of a deleted owner are looked up (the collector's ownedBySQL).
