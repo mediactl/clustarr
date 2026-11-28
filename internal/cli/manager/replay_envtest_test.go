@@ -20,6 +20,8 @@ package manager
 import (
 	"context"
 	"fmt"
+	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -35,6 +37,8 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	subtitlev1alpha1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
+	transcodev1alpha1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/remediationtest"
 	"github.com/mediactl/clustarr/pkg/dubs"
@@ -44,38 +48,43 @@ import (
 	"github.com/mediactl/clustarr/test/starttest"
 )
 
-// replayPure is every source of a library kind's watch that a start's
-// replay dry-runs: its handler's Create is declared to do nothing but name
-// keys from the object as it stands (remediation.Pure). Adding a name here
-// is a claim a reviewer checks: the handler's Create reads, and adds keys,
-// and nothing else -- no book, ledger or wake told, nothing written.
+// replayPure is every source of a watched kind, a library kind or a custom
+// resource, whose handler a start's replay dry-runs: its Create is declared
+// to do nothing but name keys from the object as it stands
+// (remediation.Pure), and those are every key the handler could name for
+// the object now. Adding a name here is a claim a reviewer checks: the
+// handler's Create reads, and adds keys, and nothing else -- no book,
+// ledger or wake told, nothing written -- and a source whose Create gains
+// a reference to one loses its place here.
 var replayPure = []string{
-	"Album: S12/Album", "Album: own/Album", "Album: own/Album",
-	"Audiobook: S12/Audiobook", "Audiobook: own/Audiobook", "Audiobook: own/Audiobook",
-	"Book: S12/Book", "Book: own/Book", "Book: own/Book", "Book: own/Book",
-	"Episode: S3'/Episode", "Episode: own/Episode", "Episode: own/Episode",
-	"Issue: S12/Issue", "Issue: own/Issue", "Issue: own/Issue",
-	"MediaFile: S1", "MediaFile: S1/items",
+	"Album: S12/Album", "Album: own/Album", "Album: own/Album", "Artist: S12/Artist", "Artist: own/Artist", "Artist: own/Artist",
+	"Audiobook: S12/Audiobook", "Audiobook: own/Audiobook", "Audiobook: own/Audiobook", "Author: S12/Author", "Author: own/Author",
+	"Author: own/Author", "Book: S12/Book", "Book: own/Book", "Book: own/Book", "Book: own/Book", "Comic: S12/Comic", "Comic: own/Comic",
+	"Comic: own/Comic", "Episode: S3'/Episode", "Episode: own/Episode", "Episode: own/Episode", "Issue: S12/Issue", "Issue: own/Issue",
+	"Issue: own/Issue", "MediaFile: S1", "MediaFile: S1/items", "MediaFile: S12/MediaFile", "MetadataProvider: S33/MetadataProvider",
+	"Movie: S2'/Movie", "Movie: own/Movie", "QualityProfile: S10'/QualityProfile", "QualityProfile: own/QualityProfile",
+	"QualityProfile: own/QualityProfile", "QualityProfile: own/QualityProfile", "QualityProfile: own/QualityProfile",
+	"QualityProfile: own/QualityProfile", "QualityProfile: own/QualityProfile", "RootFolder: S11/RootFolder", "RootFolder: own/RootFolder",
+	"RootFolder: own/RootFolder", "RootFolder: own/RootFolder", "RootFolder: own/RootFolder", "Search: S31/Search", "Series: S4'/Series",
+	"Series: own/Series", "Series: own/Series", "SubtitleProfile: S13/SubtitleProfile", "SubtitleProvider: S14/SubtitleProvider",
+	"TranscodeProfile: S12/TranscodeProfile",
 }
 
-// replayUndeclared is the rest: sources of a library kind's watch that a
-// replay does not run, by name. At a replay their keys are the ones their
-// objects' events last woke (the stored refs), which costs wakes and
-// loses none. A source lands here by default; it moves to replayPure only
-// with its declaration. (A name twice is two kinds' watches of the one
-// kind: an Album's own, and its Artist's.)
-var replayUndeclared = []string{
-	"Album: S32/Album", "Album: intent/Album",
-	"Audiobook: S32/Audiobook", "Audiobook: intent/Audiobook",
-	"Book: S32/Book", "Book: intent/Book",
-	"Episode: S32/Episode",
-	"Issue: S32/Issue",
-	"MediaFile: S12/MediaFile",
+// replayRules is every source with a replay function of its own
+// (remediation.Source.Replay): its handler answers only updates, by
+// comparing old with new, so a replay names what an update could.
+var replayRules = []string{
+	"Album: S32/Album", "Album: intent/Album", "Audiobook: S32/Audiobook", "Audiobook: intent/Audiobook", "Book: S32/Book", "Book: intent/Book",
+	"Comic: S24/Comic", "Comic: S33/Comic", "Comic: intent/Comic", "Episode: S32/Episode", "Issue: S32/Issue", "Movie: S32/Movie",
+	"Movie: intent/Movie", "OverlayProfile: S41/OverlayProfile", "Series: S24/Series", "Series: intent/Series",
 }
 
 // TestEveryReplaySourceIsListed holds the two lists to what the manager
-// registers (the resumable-reconcile design §9): a new source of a library
-// kind's watch is listed by name, on the side its handler was declared.
+// registers (the resumable-reconcile design §9): every source of a watched
+// kind is declared pure or has a replay function, by name, and none is
+// neither. A library row has stored refs to answer for a source a replay
+// does not run; a custom resource has nothing, and a source left out is a
+// wake a start loses.
 func TestEveryReplaySourceIsListed(t *testing.T) {
 	env := starttest.StartEnv(t)
 	o := testOptions()
@@ -87,10 +96,11 @@ func TestEveryReplaySourceIsListed(t *testing.T) {
 	_, err = register(t.Context(), newRecordingManager(mgr), membus.New(clockwork.NewRealClock()), o, dubs.NewIndex())
 	require.NoError(t, err)
 	require.NotNil(t, loop, "the loop was not handed over")
-	pure, undeclared := loop.ReplaySources()
+	pure, rules, undeclared := loop.ReplaySources()
 	require.NotEmpty(t, pure, "the loop reported no source a replay runs")
 	assert.Equal(t, replayPure, pure, "the sources a replay dry-runs are not the listed ones: a handler declared pure is listed here once its Create is seen to do nothing but name keys")
-	assert.Equal(t, replayUndeclared, undeclared, "the sources a replay does not run are not the listed ones: list a new source of a library kind's watch here")
+	assert.Equal(t, replayRules, rules, "the sources with a replay function are not the listed ones")
+	assert.Empty(t, undeclared, "a source of a watched kind is neither declared pure nor given a Replay: a start cannot replay what it wakes")
 }
 
 // guard is what a dry run may not touch: while it is armed every call on
@@ -318,6 +328,32 @@ func TestAReplaysDryRunOnlyNamesKeys(t *testing.T) {
 		&catalogv1alpha1.Book{ObjectMeta: named(ns, "book")},
 		&catalogv1alpha1.Audiobook{ObjectMeta: named(ns, "audiobook")},
 		&catalogv1alpha1.Issue{ObjectMeta: named(ns, "issue")},
+		// The custom resources: a start replays one that changed while no
+		// manager ran through the same sources.
+		read(&catalogv1alpha1.Movie{}, "heat"),
+		read(&catalogv1alpha1.Series{}, "show"),
+		&catalogv1alpha1.Artist{ObjectMeta: named(ns, "artist")},
+		&catalogv1alpha1.Author{ObjectMeta: named(ns, "author")},
+		&catalogv1alpha1.Comic{ObjectMeta: named(ns, "comic")},
+		&catalogv1alpha1.RootFolder{ObjectMeta: named(ns, "root")},
+		&catalogv1alpha1.QualityProfile{ObjectMeta: named(ns, "quality")},
+		&catalogv1alpha1.MetadataProvider{ObjectMeta: named(ns, "provider")},
+		&catalogv1alpha1.OverlayProfile{ObjectMeta: named(ns, "overlay")},
+		&catalogv1alpha1.Search{ObjectMeta: named(ns, "search")},
+		&subtitlev1alpha1.SubtitleProfile{ObjectMeta: named(ns, "subtitles")},
+		&subtitlev1alpha1.SubtitleProvider{ObjectMeta: named(ns, "embedded")},
+		&transcodev1alpha1.TranscodeProfile{ObjectMeta: named(ns, "transcode")},
+	}
+	_, _, undeclared := loop.ReplaySources()
+	require.Empty(t, undeclared, "a source is not replayed: this test would not run it")
+	kinds := map[string]bool{}
+	for _, obj := range objects {
+		kinds[reflect.TypeOf(obj).Elem().Name()] = true
+	}
+	pure, rules, _ := loop.ReplaySources()
+	for _, name := range append(pure, rules...) {
+		kind, _, _ := strings.Cut(name, ": ")
+		assert.True(t, kinds[kind], "the loop watches %s and this test dry-runs no object of it", kind)
 	}
 	got := map[string][]remediation.Key{}
 	for _, obj := range objects {
@@ -326,7 +362,7 @@ func TestAReplaysDryRunOnlyNamesKeys(t *testing.T) {
 			watched bool
 		)
 		touched := g.during(func() { keys, watched = loop.DryRun(ctx, obj) })
-		assert.True(t, watched, "%T is not a kind the loop watches as rows", obj)
+		assert.True(t, watched, "%T is not a kind the loop watches", obj)
 		assert.Empty(t, touched, "the dry run of %T %s touched something besides the keys it named", obj, obj.GetName())
 		got[obj.GetName()] = keys
 	}
@@ -340,4 +376,18 @@ func TestAReplaysDryRunOnlyNamesKeys(t *testing.T) {
 	assert.Contains(t, got["show-file"], key(remediation.KindEpisode, "show-s01e01"))
 	assert.Contains(t, got["show-s01e01"], key(remediation.KindMediaFile, "show-file"))
 	assert.Contains(t, got["show-s01e01"], key(remediation.KindSeries, "show"))
+	// A movie names itself and its file; a series itself, its file, and by
+	// its replay function every episode; a subtitle or transcode profile
+	// every video file; an overlay profile, by its replay function, the
+	// namespace's movies and series.
+	assert.Contains(t, got["heat"], key(remediation.KindMovie, "heat"))
+	assert.Contains(t, got["heat"], key(remediation.KindMediaFile, "heat-file"))
+	assert.Contains(t, got["show"], key(remediation.KindSeries, "show"))
+	assert.Contains(t, got["show"], key(remediation.KindEpisode, "show-s01e01"))
+	for _, profile := range []string{"subtitles", "transcode"} {
+		assert.Contains(t, got[profile], key(remediation.KindMediaFile, "heat-file"), profile)
+		assert.Contains(t, got[profile], key(remediation.KindMediaFile, "show-file"), profile)
+	}
+	assert.Contains(t, got["overlay"], key(remediation.KindMovie, "heat"))
+	assert.Contains(t, got["overlay"], key(remediation.KindSeries, "show"))
 }

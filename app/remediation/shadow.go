@@ -163,6 +163,10 @@ func (m *watchMux) dry(ctx context.Context, o client.Object) (keys []Key, skippe
 	q := collectingQueue{keys: &keys}
 	for i := range m.subs {
 		s := &m.subs[i]
+		if s.replay != nil {
+			keys = append(keys, s.replay(ctx, o)...)
+			continue
+		}
 		if _, pure := s.handler.(pureHandler); !pure {
 			skipped = append(skipped, s.name)
 			continue
@@ -174,42 +178,47 @@ func (m *watchMux) dry(ctx context.Context, o client.Object) (keys []Key, skippe
 	return keys, skipped
 }
 
-// ReplaySources is the sources of each library kind the loop watches, as
-// "Kind: source": the ones a start's replay dry-runs (declared pure), and
-// the ones it does not, whose keys at a replay are those their objects'
-// events last woke. Nil before the loop is set up.
-func (r *Reconciler) ReplaySources() (pure, undeclared []string) {
+// ReplaySources is every source of a kind the loop watches, a library kind
+// or a custom resource, as "Kind: source", by how a start's replay runs it:
+// its handler declared pure (Pure), a replay function of its own
+// (Source.Replay), or neither. A source that is neither is not replayed: a
+// library row's stored refs answer for it, and a custom resource has
+// nothing that does, so the manager's guard holds that list empty. Nil
+// before the loop is set up.
+func (r *Reconciler) ReplaySources() (pure, replayed, undeclared []string) {
 	if r.watched == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	for _, t := range r.watched.order {
 		m := r.watched.by[t]
-		if !m.row {
-			continue
-		}
 		for i := range m.subs {
 			name := m.kind + ": " + m.subs[i].name
-			if _, ok := m.subs[i].handler.(pureHandler); ok {
+			_, declared := m.subs[i].handler.(pureHandler)
+			switch {
+			case m.subs[i].replay != nil:
+				replayed = append(replayed, name)
+			case declared:
 				pure = append(pure, name)
-			} else {
+			default:
 				undeclared = append(undeclared, name)
 			}
 		}
 	}
 	slices.Sort(pure)
+	slices.Sort(replayed)
 	slices.Sort(undeclared)
-	return pure, undeclared
+	return pure, replayed, undeclared
 }
 
-// DryRun runs o, an object of a library kind, through its kind's sources
-// as a start's replay does, and returns the keys they name; false when the
-// loop does not watch o's kind as rows.
+// DryRun runs o, an object of a kind the loop watches, through its kind's
+// sources as a start's replay does, and returns the keys they name; false
+// when the loop does not watch o's kind.
 func (r *Reconciler) DryRun(ctx context.Context, o client.Object) ([]Key, bool) {
 	if r.watched == nil {
 		return nil, false
 	}
 	m, ok := r.watched.by[reflect.TypeOf(o)]
-	if !ok || !m.row {
+	if !ok {
 		return nil, false
 	}
 	keys, _ := m.dry(ctx, o)

@@ -38,6 +38,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/library"
@@ -444,4 +445,38 @@ func TestS1sDryRunDoesNotTellTheProfileWake(t *testing.T) {
 	assert.Equal(t, []Key{media(KindMediaFile, "heat")}, keys)
 	assert.Empty(t, skipped)
 	assert.Zero(t, told, "a dry run told the subtitle profiles' wake")
+}
+
+// A source with a replay function is answered by it at a replay, whatever
+// its handler and its predicates say of a create, and never for a live
+// event: its handler answers only updates, by comparing old with new, and a
+// created object wakes through it what it always did -- nothing.
+func TestASourcesReplayAnswersOnlyAReplay(t *testing.T) {
+	w := newWakeTable()
+	ws := newWatches(w)
+	updates := 0
+	ws.addSource(Source{
+		Name: "S24/Series", Object: &catalogv1alpha1.Series{},
+		Handler: handler.TypedFuncs[client.Object, Key]{
+			UpdateFunc: func(_ context.Context, _ event.TypedUpdateEvent[client.Object], _ workqueue.TypedRateLimitingInterface[Key]) {
+				updates++
+			},
+		},
+		// A predicate that passes no create: the replay does not ask it.
+		Predicates: []predicate.Predicate{predicate.Funcs{CreateFunc: func(event.CreateEvent) bool { return false }}},
+		Replay: func(_ context.Context, o client.Object) []Key {
+			return []Key{media(KindEpisode, o.GetName()+"-s01e01")}
+		},
+	})
+	mux := ws.by[ws.order[0]]
+	show := &catalogv1alpha1.Series{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "show"}}
+	keys, skipped := mux.dry(context.Background(), show)
+	assert.Equal(t, []Key{media(KindEpisode, "show-s01e01")}, keys)
+	assert.Empty(t, skipped)
+
+	q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Key]())
+	t.Cleanup(q.ShutDown)
+	mux.Create(context.Background(), event.TypedCreateEvent[client.Object]{Object: show}, q)
+	assert.Zero(t, q.Len(), "a live create ran the source's replay")
+	assert.Zero(t, updates)
 }
