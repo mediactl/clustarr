@@ -737,11 +737,17 @@ func TestABucketsWakerCatchesUpFromTheStoredFloor(t *testing.T) {
 	})
 
 	t.Run("level with its floor, no cursor, another incarnation", func(t *testing.T) {
-		w, _, transfers, searches, _ := begin(t, map[string]StoredCursor{src: {Floor: 9, Created: "a"}})
+		w, p, transfers, searches, _ := begin(t, map[string]StoredCursor{src: {Floor: 9, Created: "a"}})
 		assert.Zero(t, transfers.resume("a", 1, 9), "nothing was written while no manager ran: the bucket's end")
 		assert.Empty(t, w.shadow.blind)
 		assert.Zero(t, searches.resume("a", 1, 4), "a bucket with no cursor opens at its end")
 		assert.Equal(t, []string{"bucket/clustarr-searches"}, w.shadow.blind)
+		// Its first cursor is where its watch opened, once a start that
+		// passed every key has settled: nothing need be written to the
+		// bucket for it to have one.
+		p.take()
+		w.settledFloors()
+		assert.Contains(t, p.take(), "floor bucket/clustarr-searches@a 4", "a bucket nothing was written to while the manager ran was left with no cursor")
 
 		w2, _, transfers2, _, _ := begin(t, map[string]StoredCursor{src: {Floor: 5, Created: "a"}})
 		assert.Zero(t, transfers2.resume("b", 1, 9), "a bucket made again is not resumed from the old one's floor")

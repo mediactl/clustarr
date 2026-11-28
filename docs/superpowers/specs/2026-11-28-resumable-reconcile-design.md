@@ -623,6 +623,12 @@ them. A kind with no cursor whose sequence is still at 0 has had no row written,
 nothing changed in it: the reckoning takes its floor as 0. A settled start now writes that
 cursor too.
 
+The same start showed two buckets with no cursor (image sets, NFO): a bucket's floor was
+first told when a waker dealt with an entry, so a bucket nothing wrote to while a manager
+ran never had one. A waker with no cursor to resume from opens at the bucket's end, and a
+settled start that passed every key writes that revision as the bucket's first cursor; a
+bucket nothing was ever written to (last revision 0) is not uncompared at all.
+
 **The comparison is armed per source** (the architect, 2026-11-28). A start that cannot
 answer for a source -- a bucket with no cursor of its incarnation, the custom resources
 before a start has recorded them -- is compared for the rest and says which it could not
