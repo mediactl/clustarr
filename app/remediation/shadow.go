@@ -1,0 +1,419 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+package remediation
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+
+	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
+)
+
+// The shadow start (the resumable-reconcile design §4 step 2.2, §9). A
+// start still passes every key, woken by the caches' initial lists. Beside
+// it, the loop works out what a start that passed only what changed would
+// have woken -- the keys owed a pass, and for each library kind the rows
+// written since the kind's floor, run through the kind's sources, with the
+// keys their events last woke -- and then watches the start-up pass: a key
+// it writes for, that the reckoning did not name and that was not due, is
+// a miss, counted and logged. Nothing depends on the reckoning until it has
+// missed nothing over starts that had something to miss.
+
+// StartReader is what a start reads of what the last manager recorded.
+type StartReader interface {
+	// Cursors is every source's stored floor and incarnation.
+	Cursors(ctx context.Context) (map[string]StoredCursor, error)
+	// Owed is the keys asked for and not yet passed.
+	Owed(ctx context.Context) ([]Key, error)
+	// Due is the keys whose next due time is at or before until.
+	Due(ctx context.Context, until time.Time) ([]Key, error)
+	// RowsSince is the rows of a library kind written after floor, with
+	// their versions; RowsGone the kind's keys that have progress and no
+	// row; Head the kind's last sequence.
+	RowsSince(ctx context.Context, kind string, floor int64) ([]types.NamespacedName, []int64, error)
+	RowsGone(ctx context.Context, kind string) ([]types.NamespacedName, error)
+	Head(ctx context.Context, kind string) (int64, error)
+	// Refs is the keys an object's events last woke.
+	Refs(ctx context.Context, kind, namespace, name string) ([]Key, error)
+	// Known reports whether a pass of k has ever been recorded.
+	Known(ctx context.Context, k Key) (bool, error)
+}
+
+// StoredCursor is a source's floor as the store holds it.
+type StoredCursor struct {
+	Floor   int64
+	Created string
+}
+
+// shadowMissLog is how many of a start's misses are logged one by one.
+const shadowMissLog = 100
+
+// shadowStart is one start's reckoning and what the start-up pass did
+// against it.
+type shadowStart struct {
+	// done is closed when the reckoning is made, or has failed: the loop's
+	// first passes wait on it, so that what the reckoning holds is held
+	// before any pass can release it.
+	done   chan struct{}
+	reader StartReader
+
+	mu sync.Mutex
+	// armed is whether every library kind the loop watches had a stored
+	// cursor: with one missing (the first start that has the tables) the
+	// reckoning cannot say what it would have woken, and nothing is
+	// compared. closed ends the comparison: the start has settled.
+	armed, closed bool
+	// wake is the keys the reckoning named, each with whether its first
+	// pass has been seen: a named key stays named for the whole start.
+	wake     map[Key]bool
+	due      map[Key]struct{}
+	missed   map[string]int // kind/planner
+	logged   int
+	deadline time.Time
+}
+
+// pureHandler marks a source's handler whose Create does nothing but name
+// keys from the object it is handed: one a replay may run on an object's
+// current state, with no queue behind it and nothing else stirred. A
+// handler built by the loop's own constructors over a map function is one
+// (pure); a hand-written handler is not until it is declared so, and at a
+// replay its keys are the ones its object's events last woke (the stored
+// refs). A source whose keys depend on what the object WAS (it answers
+// only updates, by comparing old with new) is not pure for a replay,
+// however side-effect free: it must not be declared.
+type pureHandler struct {
+	handlerOf
+}
+
+// handlerOf is the event handler type the loop's sources share.
+type handlerOf = interface {
+	Create(context.Context, event.TypedCreateEvent[client.Object], workqueue.TypedRateLimitingInterface[Key])
+	Update(context.Context, event.TypedUpdateEvent[client.Object], workqueue.TypedRateLimitingInterface[Key])
+	Delete(context.Context, event.TypedDeleteEvent[client.Object], workqueue.TypedRateLimitingInterface[Key])
+	Generic(context.Context, event.TypedGenericEvent[client.Object], workqueue.TypedRateLimitingInterface[Key])
+}
+
+// Pure declares h a handler a replay may dry-run (pureHandler).
+func Pure(h handlerOf) handlerOf { return pureHandler{handlerOf: h} }
+
+// dryKey marks a context as a dry run's.
+type dryKey struct{}
+
+// IsDry reports whether ctx is a dry run of a source: its handler names
+// keys and does nothing else.
+func IsDry(ctx context.Context) bool { return ctx.Value(dryKey{}) != nil }
+
+// collectingQueue gathers the keys a dry-run handler adds. It is no
+// priority queue: a handler that asks for one adds plainly.
+type collectingQueue struct {
+	workqueue.TypedRateLimitingInterface[Key]
+	keys *[]Key
+}
+
+func (q collectingQueue) Add(k Key)                       { *q.keys = append(*q.keys, k) }
+func (q collectingQueue) AddAfter(k Key, _ time.Duration) { *q.keys = append(*q.keys, k) }
+func (q collectingQueue) AddRateLimited(k Key)            { *q.keys = append(*q.keys, k) }
+
+// dry is the keys the kind's pure sources name for o as it stands now, as
+// if it had just appeared, and the names of the sources that were not run.
+func (m *watchMux) dry(ctx context.Context, o client.Object) (keys []Key, skipped []string) {
+	ctx = context.WithValue(ctx, dryKey{}, true)
+	e := event.TypedCreateEvent[client.Object]{Object: o}
+	q := collectingQueue{keys: &keys}
+	for i := range m.subs {
+		s := &m.subs[i]
+		if _, pure := s.handler.(pureHandler); !pure {
+			skipped = append(skipped, s.name)
+			continue
+		}
+		if passes(s.predicates, func(p predicate.Predicate) bool { return p.Create(e) }) {
+			s.handler.Create(ctx, e, q)
+		}
+	}
+	return keys, skipped
+}
+
+// reckon makes the start's reckoning: what a start that passed only what
+// changed would wake (shadowStart.wake), holding each replayed row's keys
+// at the row's version so that no floor passes them before they are
+// passed. It sets each kind's cursor to what the store holds. get reads an
+// object of a watched kind from the cache.
+func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error)) error {
+	sh := w.shadow
+	r := sh.reader
+	cursors, err := r.Cursors(ctx)
+	if err != nil {
+		return err
+	}
+	owed, err := r.Owed(ctx)
+	if err != nil {
+		return err
+	}
+	due, err := r.Due(ctx, time.Now())
+	if err != nil {
+		return err
+	}
+	wake := make(map[Key]bool, len(owed))
+	for _, k := range owed {
+		wake[k] = false
+	}
+	dueSet := make(map[Key]struct{}, len(due))
+	for _, k := range due {
+		dueSet[k] = struct{}{}
+	}
+	armed := true
+	type hold struct {
+		k   Key
+		src uint8
+		seq int64
+	}
+	var holds []hold
+	for _, t := range ws.order {
+		m := ws.by[t]
+		if !m.row {
+			continue
+		}
+		c, ok := cursors[kindSource(m.kind)]
+		if !ok {
+			armed = false // never recorded: its first floor is written when this start settles
+			continue
+		}
+		head, err := r.Head(ctx, m.kind)
+		if err != nil {
+			return err
+		}
+		floor := c.Floor
+		if head < floor {
+			// The kind's versions went backwards while no manager ran (a
+			// failover that lost commits, a restore): the stored floor is
+			// above writes still to come. The kind starts over, and every
+			// row of it is replayed, once.
+			logging.FromContext(ctx).Warn("remediation: a library kind's sequence is behind its stored floor; the kind is replayed whole", "kind", m.kind, "head", head, "floor", floor)
+			floor = 0
+			c.Created = time.Now().UTC().Format(time.RFC3339Nano)
+			metrics.LibraryRelistsTotal.WithLabelValues(m.kind, "backwards-at-start").Inc()
+		}
+		w.mu.Lock()
+		s := w.sources[m.src]
+		s.created, s.seen, s.told = c.Created, floor, floor
+		w.mu.Unlock()
+		if floor == 0 && c.Floor != 0 {
+			w.progress.Floor(s.name, c.Created, 0)
+		}
+		rows, versions, err := r.RowsSince(ctx, m.kind, floor)
+		if err != nil {
+			return err
+		}
+		for i, nn := range rows {
+			o, err := get(ctx, m, nn)
+			if client.IgnoreNotFound(err) != nil {
+				return err
+			}
+			var keys []Key
+			if err == nil {
+				keys, _ = m.dry(ctx, o)
+			}
+			refs, err := r.Refs(ctx, m.kind, nn.Namespace, nn.Name)
+			if err != nil {
+				return err
+			}
+			for _, k := range append(keys, refs...) {
+				wake[k] = false
+				holds = append(holds, hold{k: k, src: m.src, seq: versions[i]})
+			}
+		}
+		gone, err := r.RowsGone(ctx, m.kind)
+		if err != nil {
+			return err
+		}
+		for _, nn := range gone {
+			wake[Key{Kind: KeyKind(m.kind), Namespace: nn.Namespace, Name: nn.Name}] = false
+			refs, err := r.Refs(ctx, m.kind, nn.Namespace, nn.Name)
+			if err != nil {
+				return err
+			}
+			for _, k := range refs {
+				wake[k] = false
+			}
+		}
+	}
+	w.mu.Lock()
+	for _, h := range holds {
+		w.holdLocked(h.k, h.src, h.seq)
+	}
+	w.mu.Unlock()
+	sh.mu.Lock()
+	sh.armed, sh.wake, sh.due = armed, wake, dueSet
+	sh.mu.Unlock()
+	metrics.StartShadowKeys.WithLabelValues("wake").Set(float64(len(wake)))
+	metrics.StartShadowKeys.WithLabelValues("owed").Set(float64(len(owed)))
+	metrics.StartShadowKeys.WithLabelValues("due").Set(float64(len(dueSet)))
+	logging.FromContext(ctx).Info("remediation: the start's reckoning", "armed", armed, "wake", len(wake), "owed", len(owed), "due", len(dueSet))
+	return nil
+}
+
+// startPass reports whether every trigger of a pass is the start's: an add
+// from a cache's initial list, or the timer (an idle item's delayed wake).
+func startPass(triggers []string) bool {
+	for _, t := range triggers {
+		if t != TriggerTimer && !strings.HasSuffix(t, StartSuffix) {
+			return false
+		}
+	}
+	return true
+}
+
+// judge holds one ended pass against the reckoning. A key the reckoning
+// named is explained by it for the whole start; if its first pass wrote
+// nothing it was named for nothing (over-woken). A pass of the start-up pass that wrote,
+// for a key neither named nor due, is a miss -- unless no pass of the key
+// was ever recorded (unknown: the first start that records them). A pass
+// with any live trigger is explained by it.
+func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *passInfo) {
+	sh := w.shadow
+	if sh == nil {
+		return
+	}
+	sh.mu.Lock()
+	if sh.closed || sh.wake == nil {
+		sh.mu.Unlock()
+		return
+	}
+	passed, named := sh.wake[k]
+	_, due := sh.due[k]
+	armed := sh.armed
+	if named {
+		sh.wake[k] = true
+	}
+	sh.mu.Unlock()
+	switch {
+	case named:
+		if !passed && !info.wrote {
+			metrics.StartShadowOverwokenTotal.WithLabelValues(string(k.Kind)).Inc()
+		}
+		return
+	case !armed || !info.wrote || due || !startPass(triggers):
+		return
+	}
+	known, err := sh.reader.Known(ctx, k)
+	if err != nil {
+		return
+	}
+	if !known {
+		metrics.StartShadowUnknownTotal.WithLabelValues(string(k.Kind)).Inc()
+		return
+	}
+	metrics.StartShadowMissedTotal.WithLabelValues(string(k.Kind), info.by).Inc()
+	sh.mu.Lock()
+	sh.missed[string(k.Kind)+"/"+info.by]++
+	log := sh.logged < shadowMissLog
+	sh.logged++
+	sh.mu.Unlock()
+	if log {
+		logging.FromContext(ctx).Info("remediation: the start-up pass wrote for a key a resumable start would not have woken",
+			"kind", string(k.Kind), "namespace", k.Namespace, "name", k.Name, "wrote", info.by, "triggers", triggers)
+	}
+}
+
+// closeShadow ends the comparison: the start has settled.
+func (w *wakeTable) closeShadow() {
+	sh := w.shadow
+	if sh == nil {
+		return
+	}
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if sh.closed {
+		return
+	}
+	sh.closed = true
+	left := 0
+	for _, passed := range sh.wake {
+		if !passed {
+			left++
+		}
+	}
+	summary := make([]string, 0, len(sh.missed))
+	for by, n := range sh.missed {
+		summary = append(summary, fmt.Sprintf("%s=%d", by, n))
+	}
+	sh.wake, sh.due = nil, nil
+	if log := w.logger(); log != nil {
+		log.Info("remediation: the shadow start is over", "armed", sh.armed, "missed", strings.Join(summary, " "), "namedAndNeverPassed", left)
+	}
+}
+
+// shadowOf is the start's reckoning, nil when there is none.
+func (w *wakeTable) shadowOf() *shadowStart {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.shadow
+}
+
+func (w *wakeTable) logger() *slog.Logger {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.log
+}
+
+// shadowWait bounds how long the loop's first passes wait for the start's
+// reckoning: the loop must never stand still on a comparison.
+const shadowWait = time.Minute
+
+// wait blocks until the reckoning is made, has failed, or shadowWait has
+// passed since the first pass asked; after that the start is not compared
+// and no pass waits again.
+func (sh *shadowStart) wait(ctx context.Context) {
+	select {
+	case <-sh.done:
+		return
+	default:
+	}
+	sh.mu.Lock()
+	if sh.deadline.IsZero() {
+		sh.deadline = time.Now().Add(shadowWait)
+	}
+	left := time.Until(sh.deadline)
+	sh.mu.Unlock()
+	if left <= 0 {
+		return
+	}
+	t := time.NewTimer(left)
+	defer t.Stop()
+	select {
+	case <-sh.done:
+	case <-ctx.Done():
+	case <-t.C:
+		sh.mu.Lock()
+		sh.closed = true // too late to hold what it would replay: not compared
+		sh.mu.Unlock()
+	}
+}

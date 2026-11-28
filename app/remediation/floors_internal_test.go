@@ -166,7 +166,7 @@ func pass(w *wakeTable, p *recordedProgress, k Key, res reconcileResult, err err
 	began := p.Begin(k)
 	w.take(k)
 	w.done()
-	w.ended(k, began, &passInfo{uid: "uid-" + k.Name, gone: gone}, res, err, time.Date(2026, 11, 28, 16, 0, 0, 0, time.UTC))
+	w.ended(context.Background(), k, began, &passInfo{uid: "uid-" + k.Name, gone: gone}, res, err, time.Date(2026, 11, 28, 16, 0, 0, 0, time.UTC))
 }
 
 // A library kind's floor is one less than the lowest of its versions a key

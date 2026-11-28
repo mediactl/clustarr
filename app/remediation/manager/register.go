@@ -81,6 +81,10 @@ type Options struct {
 	// know (the store's writer through StoreProgress): each pass's due
 	// time, the keys owed, the cursors. Nil records nothing.
 	Progress remediation.ProgressWriter
+	// Start, when set with Progress, is what the last manager recorded
+	// (StoreStart): the loop reckons a resumable start from it and holds
+	// the start-up pass against that.
+	Start remediation.StartReader
 	// ObserveLists, when set, is handed the loop's observer of the library
 	// informers' lists (library.Store.ObserveLists): a kind's cursor is
 	// held while a list of it is delivered. Nil leaves the store unobserved.
@@ -245,7 +249,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		// manager-only specwrite, under import-worker.
 		SpecWriter: specWriter,
 	}
-	r.Progress = o.Progress
+	r.Progress, r.Start = o.Progress, o.Start
 	if o.ObserveLists != nil {
 		o.ObserveLists(r.ListObserver())
 	}
