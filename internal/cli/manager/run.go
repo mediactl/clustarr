@@ -21,8 +21,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
+	"reflect"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -269,10 +271,39 @@ func Run(ctx context.Context, o Options) error {
 
 	// 10, 11.
 	log.Info("starting", "components", components, "lease", LeaderElectionID, "leaderElection", o.LeaderElect)
-	if err := mgr.Start(ctx); err != nil {
+	err = mgr.Start(ctx)
+	// The last write of what the loop recorded, once everything has
+	// stopped. Each writer flushes when its own runnable ends, but the
+	// manager ends its runnables together: a pass still finishing, or an
+	// event still being dealt with, tells the writer after that flush, and
+	// what it told -- a key owed, a pass's due time, a floor -- went with
+	// the process. The next start then missed the wake (the Episodes a
+	// Series' last write woke, at talos' set 10 start, 2026-11-28).
+	lastWrites(context.WithoutCancel(ctx), log, o.progress, applied, childSync)
+	if err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}
 	return nil
+}
+
+// flusher is a writer with something left to write.
+type flusher interface {
+	Flush(ctx context.Context) error
+}
+
+// lastWrites flushes each writer once more, within ten seconds in all; a
+// nil writer is skipped.
+func lastWrites(ctx context.Context, log *slog.Logger, writers ...flusher) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for _, w := range writers {
+		if w == nil || reflect.ValueOf(w).IsNil() {
+			continue
+		}
+		if err := w.Flush(ctx); err != nil {
+			log.Warn("manager: the last write of what the loop recorded failed; the next start passes what it does not know to be passed", "writer", fmt.Sprintf("%T", w), "err", err)
+		}
+	}
 }
 
 // processChecks is the manager's process-level probe set (spec §3.3):
