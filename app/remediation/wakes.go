@@ -59,16 +59,36 @@ const (
 	// triggerFileItems is the item arm of S1: an item woken by its file.
 	triggerFileItems = "S1/items"
 	// wakeNotesMax bounds the triggers kept for one key between passes.
-	wakeNotesMax = 8
+	wakeNotesMax = 6
+	// wakeTableShrink is the size past which the table, once empty again,
+	// is made anew: a Go map keeps the room of its largest size, and a
+	// start queues every key.
+	wakeTableShrink = 4096
 )
+
+// wakeNote is the triggers noted against one key, in the order they asked,
+// as indices into the table's names: a start notes four to six triggers
+// against each of 63,000 queued keys, which as strings was 15 MB of the
+// manager's heap (talos, 2026-11-28).
+type wakeNote struct {
+	n   uint8
+	ids [wakeNotesMax]uint8
+}
 
 // wakeTable is the triggers noted against each key since its last pass
 // began, and the retry a pass left for its next. Its size is the queue's:
 // a key's entry goes when its pass begins. A nil table notes nothing.
 type wakeTable struct {
 	mu    sync.Mutex
-	now   map[Key][]string
-	later map[Key]string
+	now   map[Key]wakeNote
+	later map[Key]uint8
+	// triggers are the trigger strings by index, and index their indices:
+	// the registered source names, each with StartSuffix, and the three
+	// non-source triggers. peak is the table's largest size since it was
+	// last made.
+	triggers []string
+	index    map[string]uint8
+	peak     int
 	// queue is the controller's queue, seen at a source's first add;
 	// running counts the passes begun and not ended; started is when the
 	// first began, which starts the watch for the start to settle.
@@ -85,7 +105,31 @@ type wakeTable struct {
 }
 
 func newWakeTable() *wakeTable {
-	return &wakeTable{now: map[Key][]string{}, later: map[Key]string{}, names: map[string]struct{}{}, settleQuiet: 5 * time.Second, settlePoll: time.Second}
+	w := &wakeTable{
+		now: map[Key]wakeNote{}, later: map[Key]uint8{}, names: map[string]struct{}{}, index: map[string]uint8{},
+		settleQuiet: 5 * time.Second, settlePoll: time.Second,
+	}
+	// Index 0 is the timer's: a note that cannot be indexed reads as it.
+	for _, t := range []string{TriggerTimer, TriggerRetry, TriggerError} {
+		w.id(t)
+	}
+	return w
+}
+
+// id is trigger's index, given on first sight; w.mu is held, or the table
+// is not yet shared. The triggers are a closed set (TriggerNames) well
+// under what a byte holds; past that a trigger reads as the timer's.
+func (w *wakeTable) id(trigger string) uint8 {
+	if i, ok := w.index[trigger]; ok {
+		return i
+	}
+	if len(w.triggers) > 255 {
+		return 0
+	}
+	i := uint8(len(w.triggers)) //nolint:gosec // bounded above
+	w.triggers = append(w.triggers, trigger)
+	w.index[trigger] = i
+	return i
 }
 
 // named records a source's name as one a pass can be counted under.
@@ -153,14 +197,17 @@ func (w *wakeTable) note(k Key, trigger string) {
 	metrics.RemediationWakesTotal.WithLabelValues(string(k.Kind), trigger).Inc()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	ts := w.now[k]
-	for _, t := range ts {
-		if t == trigger {
+	id, note := w.id(trigger), w.now[k]
+	for _, have := range note.ids[:note.n] {
+		if have == id {
 			return
 		}
 	}
-	if len(ts) < wakeNotesMax {
-		w.now[k] = append(ts, trigger)
+	if note.n < wakeNotesMax {
+		note.ids[note.n] = id
+		note.n++
+		w.now[k] = note
+		w.peak = max(w.peak, len(w.now))
 	}
 }
 
@@ -181,7 +228,7 @@ func (w *wakeTable) requeued(k Key, trigger string) {
 		return
 	}
 	w.mu.Lock()
-	w.later[k] = trigger
+	w.later[k] = w.id(trigger)
 	w.mu.Unlock()
 }
 
@@ -205,16 +252,20 @@ func (w *wakeTable) take(k Key) []string {
 		w.started = time.Now()
 		go w.settle()
 	}
-	ts, later := w.now[k], w.later[k]
+	note, later := w.now[k], w.later[k]
 	delete(w.now, k)
 	delete(w.later, k)
-	switch {
-	case len(ts) > 0:
-		return ts
-	case later != "":
-		return []string{later}
+	if len(w.now) == 0 && w.peak > wakeTableShrink {
+		w.now, w.peak = map[Key]wakeNote{}, 0
 	}
-	return []string{TriggerTimer}
+	if note.n == 0 {
+		return []string{w.triggers[later]} // index 0, the zero value, is the timer's
+	}
+	ts := make([]string, note.n)
+	for i, id := range note.ids[:note.n] {
+		ts[i] = w.triggers[id]
+	}
+	return ts
 }
 
 // tag is q for one source: every add through it is noted under trigger.

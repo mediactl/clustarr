@@ -1,0 +1,602 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+package readwrite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mediactl/clustarr/pkg/obs/logging"
+)
+
+// What lets a manager that starts pass only what changed, written by one
+// writer (ADR-0025, parts 1 to 3; the resumable-reconcile design §3.3,
+// §3.4). Three things are recorded as the loop works, and all of one flush
+// are one transaction:
+//
+//   - progress: what a key's pass left -- when it is next due, the keys its
+//     map functions named (its refs, which a replay with no old object wakes
+//     too), the planners it was passed by;
+//   - owed: a key asked for by something that cannot be replayed from a
+//     floor (a custom resource's event, a leader-local book), until a pass
+//     of it that began after the asking has ended;
+//   - cursor: each ordered source's floor, and for a custom resource the
+//     resourceVersion whose event's wakes are durable (handled_rv).
+//
+// The rule the one transaction keeps (the architect's, 2026-11-28): a
+// cursor advances only past events whose wakes are durable. A floor or a
+// handled_rv is told to the writer after the progress and owed rows it
+// stands on, so it is written with them or after them, never before; a
+// flush that fails writes none of it and all of it stays owed to the next.
+
+// Key names one reconciled key: the remediation loop's, without its type.
+type Key struct{ Kind, Namespace, Name string }
+
+// PassRecord is what a key's pass left.
+type PassRecord struct {
+	// UID is the object's, so a row can be told from one of an object made
+	// again under its name.
+	UID string
+	// NextDue is the earliest time a planner asked to be run again; zero is
+	// none.
+	NextDue time.Time
+	// Refs are the keys the key's map functions named at this pass.
+	Refs []Key
+	// PlannersVersion names the planners that passed it.
+	PlannersVersion string
+	// Audited marks the pacer's pass: the key's audited_at is this flush's
+	// time.
+	Audited bool
+}
+
+// Cursor is one source's floor: every event at or below it has had its
+// wakes passed or written down. Created names the source's incarnation.
+type Cursor struct {
+	Floor   int64
+	Created string
+}
+
+// OwedKey is a key asked for and not yet passed, and what asked.
+type OwedKey struct {
+	Key
+	Trigger string
+}
+
+// progressFlushEvery is the least time between two flushes; progressBatch
+// the rows one statement carries.
+const (
+	progressFlushEvery = time.Second
+	progressBatch      = 200
+)
+
+// Progress is that writer. Run flushes what it is told; the reads are for
+// a start.
+type Progress struct {
+	// DB is the library store's database.
+	DB *sql.DB
+	// FlushEvery is progressFlushEvery when zero; Now time.Now when nil.
+	FlushEvery time.Duration
+	Now        func() time.Time
+
+	mu      sync.Mutex
+	passes  map[Key]PassRecord
+	owe     map[Key]string   // owed rows to write, by trigger
+	settle  map[Key]struct{} // owed rows to delete
+	forget  map[Key]struct{} // keys whose rows go: the object is gone
+	handled map[Key]string
+	floors  map[string]Cursor
+	// live is the generation of each key's standing owe, written or about
+	// to be; gen the last one given. A pass settles an owe only when the
+	// owe's generation is the one the pass began with.
+	live map[Key]uint64
+	gen  uint64
+	wake chan struct{}
+}
+
+func (p *Progress) init() {
+	if p.passes != nil {
+		return
+	}
+	p.passes, p.owe, p.settle, p.forget = map[Key]PassRecord{}, map[Key]string{}, map[Key]struct{}{}, map[Key]struct{}{}
+	p.handled, p.floors, p.live = map[Key]string{}, map[string]Cursor{}, map[Key]uint64{}
+	p.wake = make(chan struct{}, 1)
+}
+
+func (p *Progress) signal() {
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Begin is called as a pass of k begins: its answer is handed to Passed,
+// which settles k's owe only if nothing has asked for k since.
+func (p *Progress) Begin(k Key) uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.init()
+	return p.live[k]
+}
+
+// Passed records the end of a pass of k that asks for no pass at once (one
+// that failed, or asks to run again, records nothing: what it was owed
+// stands). began is Begin's answer for this pass.
+func (p *Progress) Passed(k Key, began uint64, r PassRecord) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.init()
+	p.passes[k] = r
+	delete(p.forget, k)
+	if gen, owed := p.live[k]; owed && gen == began {
+		delete(p.live, k)
+		delete(p.owe, k)
+		p.settle[k] = struct{}{}
+	}
+	p.signal()
+}
+
+// Owe records that trigger asked for each of keys in a way no floor
+// replays. It stands until a pass that began after this call has ended.
+func (p *Progress) Owe(trigger string, keys ...Key) {
+	if len(keys) == 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.init()
+	for _, k := range keys {
+		p.gen++
+		p.live[k] = p.gen
+		p.owe[k] = trigger
+		delete(p.settle, k)
+	}
+	p.signal()
+}
+
+// Handled records that the wakes of the event that carried a custom
+// resource's resourceVersion rv are durable: call it after the Owe of the
+// keys that event woke. It is written with them or after them.
+func (p *Progress) Handled(k Key, rv string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.init()
+	p.handled[k] = rv
+	delete(p.forget, k)
+	p.signal()
+}
+
+// Floor records a source's floor. A floor only moves forward within one
+// incarnation; another created starts the source over.
+func (p *Progress) Floor(source string, c Cursor) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.init()
+	if cur, ok := p.floors[source]; ok && cur.Created == c.Created && cur.Floor >= c.Floor {
+		return
+	}
+	p.floors[source] = c
+	p.signal()
+}
+
+// Forget drops everything recorded of k: its object is gone.
+func (p *Progress) Forget(k Key) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.init()
+	delete(p.passes, k)
+	delete(p.owe, k)
+	delete(p.settle, k)
+	delete(p.handled, k)
+	delete(p.live, k)
+	p.forget[k] = struct{}{}
+	p.signal()
+}
+
+// Run flushes what the writer is told, at most once every FlushEvery and
+// only when there is something, until ctx ends, and then once more.
+func (p *Progress) Run(ctx context.Context) error {
+	p.mu.Lock()
+	p.init()
+	p.mu.Unlock()
+	every := p.FlushEvery
+	if every <= 0 {
+		every = progressFlushEvery
+	}
+	log := logging.FromContext(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			if err := p.Flush(last); err != nil {
+				log.Warn("the loop's progress was not written as the manager stopped; the next start passes what it does not know to be passed", "err", err)
+			}
+			return nil
+		case <-p.wake:
+		}
+		if err := p.Flush(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("the loop's progress was not written; it is tried again", "err", err)
+			p.signal()
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(every):
+		}
+	}
+}
+
+// progressBatchState is one flush's share of what the writer holds.
+type progressBatchState struct {
+	passes  map[Key]PassRecord
+	owe     map[Key]string
+	settle  map[Key]struct{}
+	forget  map[Key]struct{}
+	handled map[Key]string
+	floors  map[string]Cursor
+}
+
+// Flush writes everything told since the last flush in one transaction:
+// progress and owed rows, then the cursors that stand on them. If it fails
+// nothing is written and everything stays owed, but for what was told again
+// meanwhile, which is newer.
+func (p *Progress) Flush(ctx context.Context) error {
+	p.mu.Lock()
+	p.init()
+	b := progressBatchState{passes: p.passes, owe: p.owe, settle: p.settle, forget: p.forget, handled: p.handled, floors: p.floors}
+	p.passes, p.owe, p.settle, p.forget = map[Key]PassRecord{}, map[Key]string{}, map[Key]struct{}{}, map[Key]struct{}{}
+	p.handled, p.floors = map[Key]string{}, map[string]Cursor{}
+	p.mu.Unlock()
+	if len(b.passes)+len(b.owe)+len(b.settle)+len(b.forget)+len(b.handled)+len(b.floors) == 0 {
+		return nil
+	}
+	err := p.write(ctx, b)
+	if err == nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k, v := range b.passes {
+		_, newer := p.passes[k]
+		if _, gone := p.forget[k]; !newer && !gone {
+			p.passes[k] = v
+		}
+	}
+	for k, v := range b.owe {
+		// Still standing: neither settled nor asked again since.
+		_, newer := p.owe[k]
+		_, settled := p.settle[k]
+		if _, gone := p.forget[k]; !newer && !settled && !gone {
+			p.owe[k] = v
+		}
+	}
+	for k := range b.settle {
+		if _, asked := p.owe[k]; !asked {
+			p.settle[k] = struct{}{}
+		}
+	}
+	for k := range b.forget {
+		_, passed := p.passes[k]
+		_, handled := p.handled[k]
+		if !passed && !handled {
+			p.forget[k] = struct{}{}
+		}
+	}
+	for k, v := range b.handled {
+		_, newer := p.handled[k]
+		if _, gone := p.forget[k]; !newer && !gone {
+			p.handled[k] = v
+		}
+	}
+	for s, c := range b.floors {
+		if cur, ok := p.floors[s]; !ok || (cur.Created == c.Created && cur.Floor < c.Floor) {
+			p.floors[s] = c
+		}
+	}
+	return err
+}
+
+func (p *Progress) write(ctx context.Context, b progressBatchState) error {
+	now := time.Now
+	if p.Now != nil {
+		now = p.Now
+	}
+	at := now().UTC()
+	tx, err := p.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("library: write the loop's progress: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	exec := func(what, stmt string, args ...any) error {
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+			return fmt.Errorf("library: write the loop's progress: %s: %w", what, err)
+		}
+		return nil
+	}
+
+	// Keys whose objects are gone, first: a key forgotten and then seen
+	// again in this batch is written below.
+	if err := chunked(keysOf(b.forget), func(keys []Key) error {
+		where, args := keyTuples(keys, 0)
+		if err := exec("forget", `DELETE FROM library.progress WHERE (kind, namespace, name) IN (`+where+`)`, args...); err != nil {
+			return err
+		}
+		return exec("forget", `DELETE FROM library.owed WHERE (kind, namespace, name) IN (`+where+`)`, args...)
+	}); err != nil {
+		return err
+	}
+
+	// Progress and owed rows, before any cursor that stands on them.
+	passed := make([]Key, 0, len(b.passes))
+	for k := range b.passes {
+		passed = append(passed, k)
+	}
+	if err := chunked(passed, func(keys []Key) error {
+		var stmt strings.Builder
+		stmt.WriteString(`INSERT INTO library.progress (kind, namespace, name, uid, next_due, audited_at, planners_version, refs) VALUES `)
+		args := make([]any, 0, 8*len(keys))
+		for i, k := range keys {
+			r := b.passes[k]
+			refs, err := json.Marshal(r.Refs)
+			if err != nil {
+				return fmt.Errorf("library: write the loop's progress: refs: %w", err)
+			}
+			var due, audited any
+			if !r.NextDue.IsZero() {
+				due = r.NextDue.UTC()
+			}
+			if r.Audited {
+				audited = at
+			}
+			if i > 0 {
+				stmt.WriteString(", ")
+			}
+			n := len(args)
+			fmt.Fprintf(&stmt, "($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d::jsonb)", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8)
+			args = append(args, k.Kind, k.Namespace, k.Name, r.UID, due, audited, r.PlannersVersion, string(refs))
+		}
+		stmt.WriteString(` ON CONFLICT (kind, namespace, name) DO UPDATE SET uid = EXCLUDED.uid, next_due = EXCLUDED.next_due,
+			audited_at = COALESCE(EXCLUDED.audited_at, library.progress.audited_at),
+			planners_version = EXCLUDED.planners_version, refs = EXCLUDED.refs`)
+		return exec("progress", stmt.String(), args...)
+	}); err != nil {
+		return err
+	}
+	if err := chunked(keysOf(b.settle), func(keys []Key) error {
+		where, args := keyTuples(keys, 0)
+		return exec("settle owed", `DELETE FROM library.owed WHERE (kind, namespace, name) IN (`+where+`)`, args...)
+	}); err != nil {
+		return err
+	}
+	owed := make([]Key, 0, len(b.owe))
+	for k := range b.owe {
+		owed = append(owed, k)
+	}
+	if err := chunked(owed, func(keys []Key) error {
+		var stmt strings.Builder
+		stmt.WriteString(`INSERT INTO library.owed (kind, namespace, name, trigger, since) VALUES `)
+		args := make([]any, 0, 5*len(keys))
+		for i, k := range keys {
+			if i > 0 {
+				stmt.WriteString(", ")
+			}
+			n := len(args)
+			fmt.Fprintf(&stmt, "($%d, $%d, $%d, $%d, $%d)", n+1, n+2, n+3, n+4, n+5)
+			args = append(args, k.Kind, k.Namespace, k.Name, b.owe[k], at)
+		}
+		// The first asking stands: since is how long the key has been owed.
+		stmt.WriteString(` ON CONFLICT (kind, namespace, name) DO NOTHING`)
+		return exec("owed", stmt.String(), args...)
+	}); err != nil {
+		return err
+	}
+
+	// The cursors, last.
+	handled := make([]Key, 0, len(b.handled))
+	for k := range b.handled {
+		handled = append(handled, k)
+	}
+	if err := chunked(handled, func(keys []Key) error {
+		var stmt strings.Builder
+		stmt.WriteString(`INSERT INTO library.progress (kind, namespace, name, handled_rv) VALUES `)
+		args := make([]any, 0, 4*len(keys))
+		for i, k := range keys {
+			if i > 0 {
+				stmt.WriteString(", ")
+			}
+			n := len(args)
+			fmt.Fprintf(&stmt, "($%d, $%d, $%d, $%d)", n+1, n+2, n+3, n+4)
+			args = append(args, k.Kind, k.Namespace, k.Name, b.handled[k])
+		}
+		stmt.WriteString(` ON CONFLICT (kind, namespace, name) DO UPDATE SET handled_rv = EXCLUDED.handled_rv`)
+		return exec("handled", stmt.String(), args...)
+	}); err != nil {
+		return err
+	}
+	for source, c := range b.floors {
+		// Forward only within an incarnation; another incarnation starts over.
+		if err := exec("cursor", `
+INSERT INTO library.cursor (source, floor, created) VALUES ($1, $2, $3)
+ON CONFLICT (source) DO UPDATE SET
+	floor = CASE WHEN library.cursor.created = EXCLUDED.created THEN GREATEST(library.cursor.floor, EXCLUDED.floor) ELSE EXCLUDED.floor END,
+	created = EXCLUDED.created`, source, c.Floor, c.Created); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("library: write the loop's progress: %w", err)
+	}
+	return nil
+}
+
+func keysOf(m map[Key]struct{}) []Key {
+	out := make([]Key, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+// chunked calls fn with keys in runs of at most progressBatch.
+func chunked(keys []Key, fn func([]Key) error) error {
+	for len(keys) > 0 {
+		n := min(len(keys), progressBatch)
+		if err := fn(keys[:n]); err != nil {
+			return err
+		}
+		keys = keys[n:]
+	}
+	return nil
+}
+
+// keyTuples is keys as a list of row values, numbered after skip
+// arguments, and their arguments.
+func keyTuples(keys []Key, skip int) (string, []any) {
+	var b strings.Builder
+	args := make([]any, 0, 3*len(keys))
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		n := skip + len(args)
+		fmt.Fprintf(&b, "($%d, $%d, $%d)", n+1, n+2, n+3)
+		args = append(args, k.Kind, k.Namespace, k.Name)
+	}
+	return b.String(), args
+}
+
+// Cursors is every source's stored floor.
+func (p *Progress) Cursors(ctx context.Context) (map[string]Cursor, error) {
+	rows, err := p.DB.QueryContext(ctx, `SELECT source, floor, created FROM library.cursor`)
+	if err != nil {
+		return nil, fmt.Errorf("library: read the cursors: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]Cursor{}
+	for rows.Next() {
+		var (
+			source string
+			c      Cursor
+		)
+		if err := rows.Scan(&source, &c.Floor, &c.Created); err != nil {
+			return nil, fmt.Errorf("library: read the cursors: %w", err)
+		}
+		out[source] = c
+	}
+	return out, rows.Err()
+}
+
+// Owed is every key asked for and not yet passed. A start calls it once,
+// before anything is told to the writer: each row is then a standing owe,
+// which a pass of its key settles.
+func (p *Progress) Owed(ctx context.Context) ([]OwedKey, error) {
+	rows, err := p.DB.QueryContext(ctx, `SELECT kind, namespace, name, trigger FROM library.owed ORDER BY since, kind, namespace, name`)
+	if err != nil {
+		return nil, fmt.Errorf("library: read the owed keys: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []OwedKey
+	for rows.Next() {
+		var o OwedKey
+		if err := rows.Scan(&o.Kind, &o.Namespace, &o.Name, &o.Trigger); err != nil {
+			return nil, fmt.Errorf("library: read the owed keys: %w", err)
+		}
+		out = append(out, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.init()
+	for _, o := range out {
+		if _, standing := p.live[o.Key]; !standing {
+			p.gen++
+			p.live[o.Key] = p.gen
+		}
+	}
+	return out, nil
+}
+
+// HandledOf is every custom resource of kind's handled resourceVersion.
+func (p *Progress) HandledOf(ctx context.Context, kind string) (map[Key]string, error) {
+	rows, err := p.DB.QueryContext(ctx, `SELECT namespace, name, handled_rv FROM library.progress WHERE kind = $1 AND handled_rv <> ''`, kind)
+	if err != nil {
+		return nil, fmt.Errorf("library: read the handled versions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[Key]string{}
+	for rows.Next() {
+		k, rv := Key{Kind: kind}, ""
+		if err := rows.Scan(&k.Namespace, &k.Name, &rv); err != nil {
+			return nil, fmt.Errorf("library: read the handled versions: %w", err)
+		}
+		out[k] = rv
+	}
+	return out, rows.Err()
+}
+
+// Due is up to limit keys whose next_due is at or before until, earliest
+// first, with when each is due.
+func (p *Progress) Due(ctx context.Context, until time.Time, limit int) ([]Key, []time.Time, error) {
+	rows, err := p.DB.QueryContext(ctx, `
+SELECT kind, namespace, name, next_due FROM library.progress
+WHERE next_due IS NOT NULL AND next_due <= $1 ORDER BY next_due LIMIT $2`, until.UTC(), limit)
+	if err != nil {
+		return nil, nil, fmt.Errorf("library: read the due keys: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var (
+		keys []Key
+		due  []time.Time
+	)
+	for rows.Next() {
+		var (
+			k Key
+			d time.Time
+		)
+		if err := rows.Scan(&k.Kind, &k.Namespace, &k.Name, &d); err != nil {
+			return nil, nil, fmt.Errorf("library: read the due keys: %w", err)
+		}
+		keys, due = append(keys, k), append(due, d)
+	}
+	return keys, due, rows.Err()
+}
+
+// Refs is the keys k's map functions named at its last pass; none for a
+// key with no row.
+func (p *Progress) Refs(ctx context.Context, k Key) ([]Key, error) {
+	var raw []byte
+	err := p.DB.QueryRowContext(ctx, `SELECT COALESCE(refs, '[]'::jsonb) FROM library.progress WHERE kind = $1 AND namespace = $2 AND name = $3`,
+		k.Kind, k.Namespace, k.Name).Scan(&raw)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("library: read a key's refs: %w", err)
+	}
+	var out []Key
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("library: read a key's refs: %w", err)
+	}
+	return out, nil
+}

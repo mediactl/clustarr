@@ -1,0 +1,206 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+package readwrite_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/mediactl/clustarr/pkg/library/readwrite"
+	"github.com/mediactl/clustarr/test/librarytest"
+)
+
+func key(kind, name string) readwrite.Key {
+	return readwrite.Key{Kind: kind, Namespace: "media", Name: name}
+}
+
+// TestProgressOutlivesTheManager: what a pass left -- when its key is next
+// due, the keys it named, the planners that passed it -- is there for the
+// next manager, the latest pass's; a key whose object is gone leaves
+// nothing; the due keys come earliest first.
+func TestProgressOutlivesTheManager(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	now := time.Date(2026, 11, 28, 15, 0, 0, 0, time.UTC)
+	p := &readwrite.Progress{DB: st.DB(), Now: func() time.Time { return now }}
+	heat, ronin, show := key("MediaFile", "heat"), key("MediaFile", "ronin"), key("Series", "show")
+
+	p.Passed(heat, p.Begin(heat), readwrite.PassRecord{UID: "u-heat", NextDue: now.Add(time.Hour), Refs: []readwrite.Key{key("Movie", "heat")}, PlannersVersion: "p1"})
+	p.Passed(heat, p.Begin(heat), readwrite.PassRecord{UID: "u-heat", NextDue: now.Add(2 * time.Hour), Refs: []readwrite.Key{key("Movie", "heat-1995")}, PlannersVersion: "p2"})
+	p.Passed(ronin, p.Begin(ronin), readwrite.PassRecord{UID: "u-ronin", NextDue: now.Add(30 * time.Minute)})
+	p.Passed(show, p.Begin(show), readwrite.PassRecord{UID: "u-show", Audited: true}) // no due time
+	require.NoError(t, p.Flush(ctx))
+
+	next := &readwrite.Progress{DB: st.DB()}
+	keys, due, err := next.Due(ctx, now.Add(3*time.Hour), 10)
+	require.NoError(t, err)
+	assert.Equal(t, []readwrite.Key{ronin, heat}, keys, "the due keys, earliest first; a key with no due time is not due")
+	assert.Equal(t, []time.Time{now.Add(30 * time.Minute), now.Add(2 * time.Hour)}, []time.Time{due[0].UTC(), due[1].UTC()})
+	keys, _, err = next.Due(ctx, now.Add(time.Hour), 10)
+	require.NoError(t, err)
+	assert.Equal(t, []readwrite.Key{ronin}, keys)
+	refs, err := next.Refs(ctx, heat)
+	require.NoError(t, err)
+	assert.Equal(t, []readwrite.Key{key("Movie", "heat-1995")}, refs, "the latest pass's refs")
+	refs, err = next.Refs(ctx, key("MediaFile", "none"))
+	require.NoError(t, err)
+	assert.Empty(t, refs)
+
+	var planners string
+	var audited *time.Time
+	require.NoError(t, st.DB().QueryRowContext(ctx, `SELECT planners_version FROM library.progress WHERE name = 'heat'`).Scan(&planners))
+	assert.Equal(t, "p2", planners)
+	require.NoError(t, st.DB().QueryRowContext(ctx, `SELECT audited_at FROM library.progress WHERE name = 'show'`).Scan(&audited))
+	require.NotNil(t, audited)
+	// A later pass that is not the pacer's leaves when the key was audited.
+	next.Passed(show, next.Begin(show), readwrite.PassRecord{UID: "u-show"})
+	require.NoError(t, next.Flush(ctx))
+	audited = nil
+	require.NoError(t, st.DB().QueryRowContext(ctx, `SELECT audited_at FROM library.progress WHERE name = 'show'`).Scan(&audited))
+	assert.NotNil(t, audited, "a pass that was not the pacer's forgot when the key was audited")
+
+	next.Forget(heat)
+	require.NoError(t, next.Flush(ctx))
+	refs, err = next.Refs(ctx, heat)
+	require.NoError(t, err)
+	assert.Empty(t, refs, "a key whose object is gone kept its progress")
+}
+
+// TestAnOwedKeyStandsUntilAPassThatBeganAfterIt: a key asked for by
+// something no floor replays is written down, and is settled only by a
+// pass that began after the asking -- one that was already running may not
+// have seen what asked. The next manager finds what still stands, and a
+// pass of its settles that too.
+func TestAnOwedKeyStandsUntilAPassThatBeganAfterIt(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	p := &readwrite.Progress{DB: st.DB()}
+	a, b, c := key("Episode", "a"), key("Episode", "b"), key("Episode", "c")
+	owed := func(w *readwrite.Progress) []readwrite.OwedKey {
+		t.Helper()
+		out, err := w.Owed(ctx)
+		require.NoError(t, err)
+		return out
+	}
+
+	// a: asked, then passed by a pass that began after: settled.
+	p.Owe("own/Series", a)
+	p.Passed(a, p.Begin(a), readwrite.PassRecord{})
+	// b: a pass was running when it was asked for: it stands.
+	began := p.Begin(b)
+	p.Owe("own/Series", b)
+	p.Passed(b, began, readwrite.PassRecord{})
+	// c: asked, not passed.
+	p.Owe("dubs", c)
+	require.NoError(t, p.Flush(ctx))
+
+	next := &readwrite.Progress{DB: st.DB()}
+	got := owed(next)
+	require.Len(t, got, 2)
+	assert.ElementsMatch(t, []readwrite.OwedKey{{Key: b, Trigger: "own/Series"}, {Key: c, Trigger: "dubs"}}, got)
+
+	// The next manager passes b: settled. c is asked for again while its
+	// pass runs: it stands.
+	next.Passed(b, next.Begin(b), readwrite.PassRecord{})
+	began = next.Begin(c)
+	next.Owe("backlog", c)
+	next.Passed(c, began, readwrite.PassRecord{})
+	require.NoError(t, next.Flush(ctx))
+	got = owed(&readwrite.Progress{DB: st.DB()})
+	require.Len(t, got, 1)
+	assert.Equal(t, c, got[0].Key)
+	assert.Equal(t, "dubs", got[0].Trigger, "the first asking is the one recorded")
+}
+
+// TestACursorIsWrittenWithWhatItStandsOn: one flush is one transaction, so
+// a floor or a handled resourceVersion is never stored without the
+// progress and owed rows told before it; a floor only moves forward within
+// a source's incarnation, and another incarnation starts it over.
+func TestACursorIsWrittenWithWhatItStandsOn(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	p := &readwrite.Progress{DB: st.DB()}
+	show, ep := key("Series", "show"), key("Episode", "show-s01e01")
+	count := func(table string) int {
+		var n int
+		require.NoError(t, st.DB().QueryRowContext(context.Background(), `SELECT count(*) FROM library.`+table).Scan(&n))
+		return n
+	}
+
+	// The cursors' table refuses writes: nothing of the flush is stored,
+	// and all of it is written once the table takes them again.
+	_, err := st.DB().ExecContext(ctx, `ALTER TABLE library.cursor ADD CONSTRAINT refuse CHECK (floor < 0) NOT VALID`)
+	require.NoError(t, err)
+	p.Owe("own/Series", ep)
+	p.Handled(show, "41")
+	p.Passed(key("MediaFile", "heat"), p.Begin(key("MediaFile", "heat")), readwrite.PassRecord{})
+	p.Floor("MediaFile", readwrite.Cursor{Floor: 7, Created: "a"})
+	require.Error(t, p.Flush(ctx))
+	assert.Zero(t, count("owed"), "an owed row was stored by a flush whose cursor was not")
+	assert.Zero(t, count("progress"), "progress was stored by a flush whose cursor was not")
+	_, err = st.DB().ExecContext(ctx, `ALTER TABLE library.cursor DROP CONSTRAINT refuse`)
+	require.NoError(t, err)
+	require.NoError(t, p.Flush(ctx))
+	assert.Equal(t, 1, count("owed"))
+	handled, err := p.HandledOf(ctx, "Series")
+	require.NoError(t, err)
+	assert.Equal(t, map[readwrite.Key]string{show: "41"}, handled)
+	cursors, err := p.Cursors(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]readwrite.Cursor{"MediaFile": {Floor: 7, Created: "a"}}, cursors)
+
+	// Forward only, whoever writes; another incarnation starts over.
+	p.Floor("MediaFile", readwrite.Cursor{Floor: 5, Created: "a"})
+	require.NoError(t, p.Flush(ctx))
+	late := &readwrite.Progress{DB: st.DB()} // a writer that does not know the stored floor
+	late.Floor("MediaFile", readwrite.Cursor{Floor: 6, Created: "a"})
+	late.Floor("clustarr-probes", readwrite.Cursor{Floor: 100, Created: "x"})
+	require.NoError(t, late.Flush(ctx))
+	cursors, err = p.Cursors(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int64(7), cursors["MediaFile"].Floor, "a floor moved back")
+	late.Floor("clustarr-probes", readwrite.Cursor{Floor: 3, Created: "y"})
+	require.NoError(t, late.Flush(ctx))
+	cursors, err = p.Cursors(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, readwrite.Cursor{Floor: 3, Created: "y"}, cursors["clustarr-probes"], "a source made again kept its old floor")
+}
+
+// TestProgressIsWrittenBehindThePasses: Run flushes what it is told, and
+// once more as the manager stops.
+func TestProgressIsWrittenBehindThePasses(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	p := &readwrite.Progress{DB: st.DB(), FlushEvery: 10 * time.Millisecond}
+	stored := func(name string) bool {
+		var n int
+		require.NoError(t, st.DB().QueryRowContext(context.Background(), `SELECT count(*) FROM library.progress WHERE name = $1`, name).Scan(&n))
+		return n == 1
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- p.Run(ctx) }()
+	p.Passed(key("MediaFile", "one"), 0, readwrite.PassRecord{})
+	require.Eventually(t, func() bool { return stored("one") }, 5*time.Second, 5*time.Millisecond, "Run never wrote a pass")
+	p.Passed(key("MediaFile", "two"), 0, readwrite.PassRecord{})
+	stop()
+	require.NoError(t, <-done)
+	assert.True(t, stored("two"), "what was passed as the manager stopped was not written")
+}
