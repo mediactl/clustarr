@@ -260,6 +260,47 @@ only: local path, `images.plex.tv`, other public host). The `cloud` and
 cluster-plex pod"): together with Hubble's flows from the pod they say
 which client action makes Plex call its cloud.
 
+### 5.4.1 What Plex for iOS asks for (observed on talos, 2026-11-28)
+
+The owner's phone (Plex for iOS, build 2211) on the TV Shows
+library, Home, two shows' pages and their season lists, read from
+`observe`'s counter and from PMS's own request lines (`logDebug` and
+`LogVerbose` on for ten minutes, no restart):
+
+| Screen | `url` | `width` x `height` | `minSize` | `format` |
+| --- | --- | --- | --- | --- |
+| Library grid, Home rows | `/library/metadata/<id>/thumb/<ts>` | 360 x 360 | 1 | jpeg |
+| Collections in the grid | `/library/collections/<id>/composite/<ts>` | 360 x 360 | 1 | jpeg |
+| A show's season list | `/library/metadata/<id>/thumb/<ts>` | 360 x 360 | 0 | jpeg |
+| A show's page | `.../art/<ts>` and `.../clearLogo/<ts>` | 1280 x 1280 | 0 | jpeg, png |
+| A show's page (episode stills) | `/library/metadata/<id>/thumb/<ts>` | 720 x 720 | 0 | jpeg |
+
+What follows from it:
+
+- **The phone never asks for a poster larger than 360.** A show's page draws
+  the background art and the logo, not the poster. Every poster the phone
+  shows is a small one, and each is asked for in the same square box
+  (120 points at 3x). `minSize=1` is "cover the box" (a poster comes back
+  360 wide), `minSize=0` "fit inside it" (240 wide).
+- **An image request does not say what the client is.** It carries
+  `User-Agent: Plex/2211 CFNetwork/... Darwin/...`, `X-Plex-Source: image`
+  and `X-Plex-Token` (a header), over TLS, and no `X-Plex-Platform`,
+  `X-Plex-Product` or `X-Plex-Client-Identifier`, in a header or in the
+  query. The app's other requests carry all of them with the same token.
+  So a rule's `platforms` cannot be read from the request it judges.
+- **`format` is a parameter the diverter must understand**: `jpeg` is
+  answered, any other value declined.
+- **`thumb` is not only a poster**: an episode's still has the same path.
+  Step 3's pairing declines it (a still is not a poster clustarr drew).
+- **A request's box is not a poster's shape**, so "a request whose shape is
+  not a poster's is declined" is about `minSize`, not the box: cover or fit
+  the box as PMS does, the poster's shape kept.
+- Search: no search request reached PMS in the window, so it is not
+  observed.
+- No request named `images.plex.tv`.
+
+Not yet observed: Plex Web, a TV client, Android.
+
 ### 5.5 Order
 
 1. **Mock renderings.** A throwaway program draws the compact rendition of
