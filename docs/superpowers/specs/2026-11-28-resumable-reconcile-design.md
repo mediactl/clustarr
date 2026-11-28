@@ -675,9 +675,45 @@ either) showed a hole in the writers, not in the reckoning: each of the loop's w
 made its last write when its own runnable ended, but a manager ends its runnables
 together, so a pass still finishing or an event still being dealt with told the writer
 afterwards -- a key owed, a due time, a floor -- and that went with the process. The
-Episodes a Series' last write had woken were then missed by the next start. The manager
-now flushes the progress writer and the two memories once more after everything has
-stopped (`lastWrites`).
+Episodes a Series' last write had woken were then missed by the next start.
+
+**The last write is made under the lease** (the architect's ruling on the first fix, which
+flushed once more after `mgr.Start` had returned; 2026-11-28). controller-runtime 0.25.1
+releases the lease inside its stop procedure: after every runnable has stopped and before
+`Start` returns. A write after `Start` is therefore one the next leader may already be
+writing beside. Floors (forward only within an incarnation), owed rows and handled
+versions (each only adds a wake) survive that; a progress row does not -- an older
+`next_due` replaces a newer, sooner one and that timer is lost, and older refs can lack a
+key the new leader added. So:
+
+- Each of the three writers (progress, the apply memory, the child fan-out memo) is a
+  runnable under the lease, and the stop procedure waits for every such runnable, up to
+  the 60 s graceful shutdown, before the lease goes. When its context ends a writer asks
+  `LastWrite` (`remediationmanager.LoopEnd`) before its last flush. That stops the loop
+  (`Reconciler.Stop`: no pass begins from then on -- its context has ended, it could write
+  nothing -- and a key so refused keeps its floor and its owed row) and returns when the
+  last pass running has ended, or after 40 s. The flush then holds what those passes told.
+- Nothing is written after `Start` returns. There is no backstop.
+- An event a handler deals with after that flush is safe because nothing durable has
+  moved past it: a library kind's floor stands where it was written, so the next start
+  replays the event; a resource's handled version stands, so it reads as changed; and a
+  dropped add has no cursor ahead of its wake, since a flush puts owed rows before cursors.
+- A process that lost the lease writes nothing more. `LastWrite` answers false, without
+  waiting, when the manager's runnables end while the process's own context still runs
+  (the lease lost, or a runnable failed: controller-runtime ends the runnables the same
+  way), and false when the Lease, read from the apiserver after the passes have ended,
+  does not name this host as holder for at least 15 s more (`k8s.HoldsLease`; the second
+  check covers a lease lost during a stop that was asked for). Its last second of records
+  is then a crash's, which the design already absorbs: progress behind, never ahead.
+- Passes that outlast the 40 s are not waited for: the flush is made without what they
+  record (set 10's condition, for those keys only), and the next start passes them again.
+
+Proven by `TestWhatThePassesRecordAsTheManagerStopsIsWrittenUnderTheLease` (a manager
+under a real lease, two passes held across the stop and an event arriving after it; the
+test holds the stop procedure open with a lease runnable of its own and reads the store
+there: the due time, the failed pass's owed row, the lease still held, the stored cursor
+below the unanswered event) and `TestAManagerThatLostItsLeaseWritesNothingMore` (the
+lease is taken by another holder while a pass runs).
 
 **Work in flight recovers through what already exists** (read against the code and ruled
 2026-11-28): the three raw sources classed in-flight need no predicate of their own.

@@ -98,6 +98,12 @@ type Progress struct {
 	// FlushEvery is progressFlushEvery when zero; Now time.Now when nil.
 	FlushEvery time.Duration
 	Now        func() time.Time
+	// LastWrite, when set, is asked once Run's context has ended, before the
+	// last write. It returns when what tells the writer has stopped, and
+	// says whether that write is still this process's to make: a process
+	// that no longer leads writes nothing, since another may be writing
+	// the same rows.
+	LastWrite func() bool
 
 	mu      sync.Mutex
 	passes  map[Key]PassRecord
@@ -235,8 +241,14 @@ func (p *Progress) Forget(k Key) {
 	p.signal()
 }
 
+// lastWriteWithin bounds a writer's last write as the manager stops.
+const lastWriteWithin = 10 * time.Second
+
 // Run flushes what the writer is told, at most once every FlushEvery and
-// only when there is something, until ctx ends, and then once more.
+// only when there is something, until ctx ends, and then once more if
+// LastWrite allows it. It is a runnable under the lease, which the manager waits for
+// before it releases the lease: the last write is made while this process
+// still leads.
 func (p *Progress) Run(ctx context.Context) error {
 	p.mu.Lock()
 	p.init()
@@ -249,7 +261,11 @@ func (p *Progress) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			if p.LastWrite != nil && !p.LastWrite() {
+				log.Info("the loop's progress is not written as the manager stops: the write is no longer this process's to make; the next start passes what it does not know to be passed")
+				return nil
+			}
+			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), lastWriteWithin)
 			defer cancel()
 			if err := p.Flush(last); err != nil {
 				log.Warn("the loop's progress was not written as the manager stopped; the next start passes what it does not know to be passed", "err", err)

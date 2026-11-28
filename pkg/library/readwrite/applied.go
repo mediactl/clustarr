@@ -80,6 +80,9 @@ type Applied struct {
 	Schemas string
 	// FlushEvery is appliedFlushEvery when zero.
 	FlushEvery time.Duration
+	// LastWrite, when set, is asked once Run's context has ended, before the
+	// last write, as Progress.LastWrite is.
+	LastWrite func() bool
 
 	mu      sync.Mutex
 	cache   map[types.UID]appliedEntry
@@ -249,7 +252,8 @@ func (a *Applied) Applied(uid types.UID, rv string, digest [sha256.Size]byte) {
 }
 
 // Run writes what Applied is told, at most once every FlushEvery and only
-// when there is something to write, until ctx ends, and then once more.
+// when there is something to write, until ctx ends, and then once more if
+// LastWrite allows it.
 func (a *Applied) Run(ctx context.Context) error {
 	every := a.FlushEvery
 	if every <= 0 {
@@ -259,7 +263,11 @@ func (a *Applied) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			if a.LastWrite != nil && !a.LastWrite() {
+				log.Info("the apply memory's last write is not made: it is no longer this process's to make; those applies are sent once more by the next manager", "manager", a.Manager)
+				return nil
+			}
+			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), lastWriteWithin)
 			defer cancel()
 			if err := a.Flush(last); err != nil {
 				log.Warn("the apply memory's last write failed; those applies are sent once more by the next manager", "err", err)
