@@ -285,6 +285,13 @@ var (
 		"Rows the library database returned to lists and initial watch events, by kind.",
 		"kind",
 	)
+	// LibraryRelistsTotal counts the lists a library kind's informer made
+	// after its first, by kind and cause (expired: the watch fell behind
+	// the feed's trim; backwards: the kind's sequence was behind the watch,
+	// a failover that lost commits; again: any other). Each holds the
+	// kind's cursor until it is delivered; backwards starts the kind over.
+	LibraryRelistsTotal = newCounterVec("clustarr_library_relists_total",
+		"Lists a library kind's informer made after its first, by kind and cause (expired, backwards, again).", "kind", "cause")
 	// The library collector (ADR-0025, part 4): what made it look, how it
 	// learned whether each owner is there, and what it deleted. Its
 	// apiserver checks were 24 a second on talos before it worked from

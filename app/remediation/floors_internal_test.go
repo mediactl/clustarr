@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/library"
 )
 
 // recordedProgress is a ProgressWriter that writes down, in order, what it
@@ -390,8 +392,107 @@ func TestABucketsFloorWaitsOnEveryWakerThatReadsIt(t *testing.T) {
 	seed.entry("a", 9)
 	assert.Equal(t, []string{"floor " + src + " 9"}, p.take())
 
+	// The faster waker wakes a key at a revision the slower has not reached:
+	// what lies between may wake keys of its own, so the floor stays where
+	// the slower one is, and follows it, below the held revision.
+	transfers.entry("a", 11, show)
+	assert.Equal(t, []string{"add show"}, p.take(), "a bucket's floor passed revisions its slower waker had not dealt with")
+	seed.entry("a", 10)
+	seed.entry("a", 11)
+	assert.Equal(t, []string{"floor " + src + " 10"}, p.take())
+	pass(w, p, show, reconcileResult{}, nil, false)
+	assert.Equal(t, []string{"passed show uid=uid-show due=none", "floor " + src + " 11"}, p.take())
+
 	// The bucket is made again: revisions start over under another incarnation.
 	transfers.entry("b", 1)
 	seed.entry("b", 1)
 	assert.Equal(t, []string{"floor bucket/clustarr-transfers@b 1"}, p.take())
+}
+
+// A list reaches the loop in key order, not version order: from a relist
+// until every key of it has arrived at the kind's watch, the kind's cursor
+// stays where it was, whatever versions arrive and whatever they wake; then
+// it follows the watch again from the list's version. The first list moves
+// nothing until the start has settled, when the cursor is lifted to the
+// highest version that list carried. A list after the kind's versions went
+// backwards starts the kind over at 0, and holds it there.
+func TestAListHoldsAKindsCursorUntilItIsDelivered(t *testing.T) {
+	w, ws, p, q := floorHarness(t)
+	item := func(name string) Key { return Key{Kind: "Movie", Namespace: "media", Name: name} }
+	ws.add("S1/items", &catalogv1alpha1.MediaFile{}, wakesFor(func(o client.Object) []Key {
+		if o.GetName() == "quiet" {
+			return nil
+		}
+		return []Key{item(o.GetName())}
+	}))
+	mux := ws.by[ws.order[0]]
+	lists := listObserver{w: w}
+	file := func(name, rv string) client.Object {
+		return &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name, ResourceVersion: rv}}
+	}
+	ctx := context.Background()
+	update := func(name, rv string) {
+		mux.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: file(name, "0"), ObjectNew: file(name, rv)}, q)
+	}
+	src := kindSource("MediaFile")
+
+	// The first list, and the start: nothing moves until it has settled.
+	lists.ListBegan("MediaFile", library.ListFirst)
+	lists.ListKey("MediaFile", "media", "heat")
+	lists.ListKey("MediaFile", "media", "quiet")
+	lists.ListEnded("MediaFile", 10)
+	mux.Create(ctx, event.TypedCreateEvent[client.Object]{Object: file("heat", "3"), IsInInitialList: true}, q)
+	mux.Create(ctx, event.TypedCreateEvent[client.Object]{Object: file("quiet", "9"), IsInInitialList: true}, q)
+	pass(w, p, item("heat"), reconcileResult{}, nil, false)
+	assert.Equal(t, []string{"add heat", "passed heat uid=uid-heat due=none"}, p.take())
+	w.settledFloors()
+	assert.Equal(t, []string{"floor " + src + " 9"}, p.take(), "the settled start did not lift the cursor to what its first list carried")
+	update("quiet", "11")
+	assert.Equal(t, []string{"floor " + src + " 11"}, p.take())
+
+	// A relist of three keys at version 30. Its objects arrive in key
+	// order: heat at 29 first, far above the cursor, waking its movie.
+	lists.ListBegan("MediaFile", library.ListExpired)
+	for _, name := range []string{"heat", "quiet", "ronin"} {
+		lists.ListKey("MediaFile", "media", name)
+	}
+	lists.ListEnded("MediaFile", 30)
+	update("heat", "29")
+	assert.Equal(t, []string{"add heat", "named MediaFile/heat [heat]"}, p.take(), "the cursor followed a list's object past what the list has not delivered")
+	pass(w, p, item("heat"), reconcileResult{}, nil, false)
+	assert.Equal(t, []string{"passed heat uid=uid-heat due=none"}, p.take(), "a passed key let the cursor past the undelivered")
+	// A watch event merged onto a listed key (quiet, now at 31, above the
+	// list's version) is that key's delivery; ronin has still not arrived.
+	update("quiet", "31")
+	assert.Empty(t, p.take(), "a watch event past the list's version ended the hold with a key of the list undelivered")
+	// The last key arrives, at 15: the list is delivered whole, and the
+	// cursor is the list's version, less what a key holds.
+	update("ronin", "15")
+	assert.Equal(t, []string{"add ronin", "named MediaFile/ronin [ronin]", "floor " + src + " 14"}, p.take())
+	pass(w, p, item("ronin"), reconcileResult{}, nil, false)
+	assert.Equal(t, []string{"passed ronin uid=uid-ronin due=none", "floor " + src + " 30"}, p.take())
+	update("quiet", "32")
+	assert.Equal(t, []string{"floor " + src + " 32"}, p.take(), "the cursor did not follow the watch again")
+
+	// A key of a list deleted before it was delivered arrives as a delete.
+	lists.ListBegan("MediaFile", library.ListAgain)
+	lists.ListKey("MediaFile", "media", "quiet")
+	lists.ListEnded("MediaFile", 40)
+	mux.Delete(ctx, event.TypedDeleteEvent[client.Object]{Object: file("quiet", "39")}, q)
+	got := p.take()
+	assert.Equal(t, "floor "+src+" 40", got[len(got)-1], "a delete was not taken as its key's delivery")
+
+	// The versions went backwards: the kind starts over, and stays at 0.
+	lists.ListBegan("MediaFile", library.ListBackwards)
+	lists.ListKey("MediaFile", "media", "heat")
+	lists.ListEnded("MediaFile", 5)
+	got = p.take()
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], "floor "+src+"@")
+	assert.True(t, strings.HasSuffix(got[0], " 0"), "a kind whose versions went backwards kept its floor: %s", got[0])
+	update("heat", "6")
+	pass(w, p, item("heat"), reconcileResult{}, nil, false)
+	for _, line := range p.take() {
+		assert.NotContains(t, line, "floor", "a kind that started over moved its cursor again in the same process")
+	}
 }

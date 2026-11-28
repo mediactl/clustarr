@@ -177,6 +177,7 @@ func Run(ctx context.Context, o Options) error {
 	if err := mgr.Add(k8s.LeaderOnly(o.progress.Run)); err != nil {
 		return fmt.Errorf("manager: add the loop's progress writer: %w", err)
 	}
+	o.observeLists = store.ObserveLists
 
 	// 5. The bus.
 	bus, nc, err := busconn.Connect(o.NATSURL, "manager", busconn.WithHooks(obs.BusHooks()),
@@ -481,6 +482,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				Ledger:              ledger,
 				Applies:             o.applies,
 				Progress:            remediationmanager.StoreProgress(o.progress),
+				ObserveLists:        o.observeLists,
 				Triggers:            o.triggers,
 				RawSources:          o.rawSources,
 				// A standalone graft Job runs on the cpu pool's pod template

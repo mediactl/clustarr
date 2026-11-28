@@ -95,6 +95,7 @@ func (w *Wiring) Source(obj runtime.Object, lw toolscache.ListerWatcher) toolsca
 		// informer reports at its first list.
 		return failingListerWatcher{err}
 	}
+	own.observed = true // the informer a controller's typed watch is served by
 	return w.shaped(own)
 }
 

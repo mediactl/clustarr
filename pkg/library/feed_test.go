@@ -243,3 +243,92 @@ func TestAWatchSendsItsInitialEventsThenFollows(t *testing.T) {
 	assert.Equal(t, "b", gone.Object.(*catalogv1.Issue).Name)
 	assert.Equal(t, "4", gone.Object.(*catalogv1.Issue).ResourceVersion, "a deleted object carries the delete's sequence number")
 }
+
+// listsSeen is a library.ListObserver that writes down what it is told.
+type listsSeen struct {
+	mu  sync.Mutex
+	log []string
+}
+
+func (l *listsSeen) say(s string) {
+	l.mu.Lock()
+	l.log = append(l.log, s)
+	l.mu.Unlock()
+}
+
+func (l *listsSeen) take() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := l.log
+	l.log = nil
+	return out
+}
+
+func (l *listsSeen) ListBegan(kind string, cause library.ListCause) {
+	l.say(fmt.Sprintf("began %s %s", kind, cause))
+}
+func (l *listsSeen) ListKey(kind, _, name string) { l.say("key " + name) }
+func (l *listsSeen) ListEnded(kind string, version int64) {
+	l.say(fmt.Sprintf("ended %s %d", kind, version))
+}
+
+// TestAnInformersListsAreToldBeforeTheyAreHandedOver: the store tells its
+// observer of each list the wiring's typed informer is served -- that it
+// begins and why, every key before the object is sent, and the version it
+// is of -- for a list and for a watch's initial events alike; a list that
+// follows a watch refused as behind the feed's trim says so. A list-watcher
+// the wiring did not make (a client's own watch) is not told of.
+func TestAnInformersListsAreToldBeforeTheyAreHandedOver(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	sch := issueSchema(t, st)
+	ctx := t.Context()
+	for _, n := range []string{"a", "b"} {
+		_, err := st.Create(ctx, newIssue(n), "clustarr")
+		require.NoError(t, err)
+	}
+	seen := &listsSeen{}
+	st.ObserveLists(seen)
+	wiring := &library.Wiring{Store: st, Scheme: catalogScheme(t)}
+	lw := wiring.Source(&catalogv1.Issue{}, nil).(*library.ListerWatcher)
+
+	_, err := lw.ListWithContext(ctx, metav1.ListOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"began Issue first", "key a", "key b", "ended Issue 2"}, seen.take())
+
+	// The watch-list: each key is told before its object is sent.
+	yes := true
+	w, err := lw.WatchWithContext(ctx, metav1.ListOptions{SendInitialEvents: &yes, AllowWatchBookmarks: true})
+	require.NoError(t, err)
+	first := <-w.ResultChan()
+	require.Equal(t, watch.Added, first.Type)
+	told := seen.take()
+	require.GreaterOrEqual(t, len(told), 2)
+	assert.Equal(t, "began Issue again", told[0])
+	assert.Equal(t, "key "+first.Object.(*catalogv1.Issue).Name, told[1], "an object was sent before its key was told")
+	for e := range w.ResultChan() {
+		if e.Type == watch.Bookmark {
+			break
+		}
+	}
+	w.Stop()
+	rest := seen.take()
+	assert.Equal(t, "ended Issue 2", rest[len(rest)-1])
+
+	// A watch whose cursor is behind the feed's trim is refused; the list
+	// that follows says why it lists.
+	_, err = st.Create(ctx, newIssue("c"), "clustarr")
+	require.NoError(t, err)
+	require.NoError(t, st.Trim(ctx, 0))
+	_, err = lw.WatchWithContext(ctx, metav1.ListOptions{ResourceVersion: "1"})
+	require.Error(t, err, "a watch behind the feed's trim was served")
+	_, err = lw.ListWithContext(ctx, metav1.ListOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"began Issue expired", "key a", "key b", "key c", "ended Issue 3"}, seen.take())
+
+	// A list-watcher the wiring did not make.
+	own, err := st.ListerWatcher(sch, catalogScheme(t), "")
+	require.NoError(t, err)
+	_, err = own.ListWithContext(ctx, metav1.ListOptions{})
+	require.NoError(t, err)
+	assert.Empty(t, seen.take(), "a list no informer asked for was told of")
+}
