@@ -56,8 +56,9 @@ type ProgressWriter interface {
 	Handled(kind, namespace, name, rv string)
 	// Named records the keys an object's event woke.
 	Named(kind, namespace, name string, keys []Key)
-	// Floor records a source's floor.
-	Floor(source string, floor int64)
+	// Floor records a source's floor; created names the source's
+	// incarnation ("" for a library kind, which has one).
+	Floor(source, created string, floor int64)
 	// Forget drops what is recorded of an object that is gone.
 	Forget(kind, namespace, name string)
 }
@@ -81,11 +82,20 @@ type seqNote struct {
 // floorSource is one ordered source: what its keys still hold, and how far
 // its watch has been dealt with.
 type floorSource struct {
-	name string
+	// name is the source as its cursor is stored ("kind/MediaFile",
+	// "bucket/clustarr-probes"); created its incarnation, a bucket's
+	// creation time: a bucket made again is another source here.
+	name, created string
 	// seen is the highest sequence the watch delivered and every source of
 	// it dealt with. Initial-list events do not move it: what changed
 	// while no manager ran is the start's replay, not the watch's.
-	seen int64
+	//
+	// A bucket is watched by one waker a source that reads it (two read
+	// clustarr-transfers), each on a consumer of its own: seenBy is how far
+	// each has dealt with the bucket, and the source has seen what all of
+	// them have. Nil for a kind, whose one watch sets seen.
+	seen   int64
+	seenBy map[string]int64
 	// out counts the keys holding each sequence; low is a heap of the
 	// sequences in out, cleaned as it is read.
 	out  map[int64]int32
@@ -129,19 +139,79 @@ func (s *floorSource) floor() int64 {
 		}
 		heap.Pop(&s.low)
 	}
-	return s.seen
+	if s.seenBy == nil {
+		return s.seen
+	}
+	low, any := int64(0), false
+	for _, v := range s.seenBy {
+		if !any || v < low {
+			low, any = v, true
+		}
+	}
+	return low
 }
 
 // source is name's index, given on first sight; w.mu is held or the table
 // is not yet shared.
 func (w *wakeTable) source(name string) uint8 {
-	if i, ok := w.srcIndex[name]; ok {
+	return w.sourceOf(name, "", nil)
+}
+
+// sourceOf is the index of one incarnation of a source; watchers, when
+// given, are the wakers that read it.
+func (w *wakeTable) sourceOf(name, created string, watchers []string) uint8 {
+	id := name + "\x00" + created
+	if i, ok := w.srcIndex[id]; ok {
 		return i
 	}
-	i := uint8(len(w.sources)) //nolint:gosec // a library kind or a bucket: tens
-	w.sources = append(w.sources, &floorSource{name: name, out: map[int64]int32{}})
-	w.srcIndex[name] = i
+	i := uint8(len(w.sources)) //nolint:gosec // a library kind or a bucket's incarnation: tens
+	s := &floorSource{name: name, created: created, out: map[int64]int32{}}
+	if watchers != nil {
+		s.seenBy = make(map[string]int64, len(watchers))
+		for _, name := range watchers {
+			s.seenBy[name] = 0
+		}
+	}
+	w.sources = append(w.sources, s)
+	w.srcIndex[id] = i
 	return i
+}
+
+// bucketSource names a record bucket as an ordered source.
+func bucketSource(bucket string) string { return "bucket/" + bucket }
+
+// watching registers waker as one that reads bucket, before any of them
+// starts: a bucket's floor waits on every waker that reads it, the ones
+// that have not yet seen an entry among them.
+func (w *wakeTable) watching(bucket, waker string) {
+	w.mu.Lock()
+	w.bucketWakers[bucket] = append(w.bucketWakers[bucket], waker)
+	w.mu.Unlock()
+}
+
+// bucketAt is the source of bucket's incarnation created.
+func (w *wakeTable) bucketAt(bucket, created string) uint8 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.sourceOf(bucketSource(bucket), created, w.bucketWakers[bucket])
+}
+
+// seenBy records that waker has dealt with source src's entry seq.
+func (w *wakeTable) seenBy(src uint8, waker string, seq int64) {
+	w.mu.Lock()
+	s := w.sources[src]
+	if s.seenBy == nil {
+		s.seenBy = map[string]int64{}
+	}
+	if seq > s.seenBy[waker] {
+		s.seenBy[waker] = seq
+	}
+	told := w.tellLocked(map[uint8]struct{}{src: {}})
+	progress := w.progress
+	w.mu.Unlock()
+	for _, t := range told {
+		progress.Floor(t.name, t.created, t.floor)
+	}
 }
 
 // holdLocked records that source src asked for k at seq, keeping the
@@ -215,13 +285,13 @@ func (w *wakeTable) release(k Key) {
 	progress := w.progress
 	w.mu.Unlock()
 	for _, t := range told {
-		progress.Floor(t.name, t.floor)
+		progress.Floor(t.name, t.created, t.floor)
 	}
 }
 
 type toldFloor struct {
-	name  string
-	floor int64
+	name, created string
+	floor         int64
 }
 
 // tellLocked is the floors of sources that moved forward since they were
@@ -235,7 +305,7 @@ func (w *wakeTable) tellLocked(sources map[uint8]struct{}) []toldFloor {
 		s := w.sources[i]
 		if f := s.floor(); f > s.told {
 			s.told = f
-			out = append(out, toldFloor{name: s.name, floor: f})
+			out = append(out, toldFloor{name: s.name, created: s.created, floor: f})
 		}
 	}
 	return out
@@ -253,7 +323,7 @@ func (w *wakeTable) seen(src uint8, seq int64) {
 	progress := w.progress
 	w.mu.Unlock()
 	for _, t := range told {
-		progress.Floor(t.name, t.floor)
+		progress.Floor(t.name, t.created, t.floor)
 	}
 }
 

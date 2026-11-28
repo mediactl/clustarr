@@ -65,8 +65,8 @@ func (s storeProgress) Named(kind, namespace, name string, keys []remediation.Ke
 	s.p.Named(readwrite.Key{Kind: kind, Namespace: namespace, Name: name}, out)
 }
 
-func (s storeProgress) Floor(source string, floor int64) {
-	s.p.Floor(source, readwrite.Cursor{Floor: floor})
+func (s storeProgress) Floor(source, created string, floor int64) {
+	s.p.Floor(source, readwrite.Cursor{Floor: floor, Created: created})
 }
 
 func (s storeProgress) Forget(kind, namespace, name string) {

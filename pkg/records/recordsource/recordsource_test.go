@@ -20,6 +20,7 @@ package recordsource
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -366,4 +367,80 @@ func TestNewItemsEnqueuesEveryKeyAndSkipsDeletes(t *testing.T) {
 	require.Eventually(t, func() bool { return len(q.keys()) >= len(want) }, 10*time.Second, 10*time.Millisecond)
 	time.Sleep(200 * time.Millisecond)
 	assert.Equal(t, want, q.keys(), "every key of each worker write, in revision order, and nothing else")
+}
+
+// sequencedQueue is a recordingQueue that takes each entry's revision
+// (Sequenced), and writes down what it was told, in order.
+type sequencedQueue struct {
+	*recordingQueue
+	mu  sync.Mutex
+	log []string
+}
+
+func (q *sequencedQueue) say(s string) {
+	q.mu.Lock()
+	q.log = append(q.log, s)
+	q.mu.Unlock()
+}
+
+func (q *sequencedQueue) told() []string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return append([]string(nil), q.log...)
+}
+
+func (q *sequencedQueue) At(bucket, created string, revision uint64) workqueue.TypedRateLimitingInterface[string] {
+	q.say(fmt.Sprintf("at %s %d", bucket, revision))
+	if created == "" {
+		q.say("no incarnation")
+	}
+	return entryQueue{sequencedQueue: q}
+}
+
+func (q *sequencedQueue) Dealt(bucket, _ string, revision uint64) {
+	q.say(fmt.Sprintf("dealt %s %d", bucket, revision))
+}
+
+// entryQueue is the queue At hands back for one entry's adds.
+type entryQueue struct{ *sequencedQueue }
+
+func (q entryQueue) Add(k string) { q.say("add " + k); q.recordingQueue.Add(k) }
+func (q entryQueue) AddWithOpts(o priorityqueue.AddOpts, ks ...string) {
+	for _, k := range ks {
+		q.say("add " + k)
+	}
+	q.recordingQueue.AddWithOpts(o, ks...)
+}
+
+// A waker started with a queue that takes revisions hands it every entry
+// it is delivered, in order, whatever becomes of the entry: the revision
+// before the entry's adds and "dealt" after them, for a worker's write, the
+// loop's own, garbage and a delete alike. The queue's owner keeps the
+// bucket's floor on that (ADR-0025, part 3), and a floor that waited only
+// on entries that woke something would never pass the others.
+func TestSourceHandsEveryEntrysRevisionToASequencedQueue(t *testing.T) {
+	bus, _ := realBus(t)
+	kv := bus.KV(events.BucketTranscodes)
+	q := &sequencedQueue{recordingQueue: newRecordingQueue(t)}
+	src := New(bus, events.BucketTranscodes, name)
+	assert.Equal(t, events.BucketTranscodes, src.Bucket())
+	require.NoError(t, src.Start(t.Context(), q))
+
+	r1 := put(t, kv, "requested", records.StateRequested)
+	r2 := put(t, kv, "answered", records.StateAnswered)
+	r3, err := kv.Put(t.Context(), events.RecordKey("garbage"), []byte("{not json"))
+	require.NoError(t, err)
+	require.NoError(t, kv.Delete(t.Context(), events.RecordKey("garbage")))
+	r5 := put(t, kv, "failed", records.StateFailed)
+
+	b := events.BucketTranscodes
+	want := []string{
+		fmt.Sprintf("at %s %d", b, r1), fmt.Sprintf("dealt %s %d", b, r1),
+		fmt.Sprintf("at %s %d", b, r2), "add media/answered", fmt.Sprintf("dealt %s %d", b, r2),
+		fmt.Sprintf("at %s %d", b, r3), fmt.Sprintf("dealt %s %d", b, r3),
+		fmt.Sprintf("at %s %d", b, r3+1), fmt.Sprintf("dealt %s %d", b, r3+1),
+		fmt.Sprintf("at %s %d", b, r5), "add media/failed", fmt.Sprintf("dealt %s %d", b, r5),
+	}
+	require.Eventually(t, func() bool { return len(q.told()) >= len(want) }, 10*time.Second, 10*time.Millisecond)
+	assert.Equal(t, want, q.told())
 }

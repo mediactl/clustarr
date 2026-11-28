@@ -128,6 +128,21 @@ type Source[K comparable] struct {
 	created time.Time
 }
 
+// Sequenced is a queue that takes, with each add, the revision of the
+// bucket entry the add answers (ADR-0025, part 3): the remediation loop's
+// queue, which keeps a floor per bucket -- the revision up to which every
+// entry's wakes have been passed -- so that a manager that starts can
+// replay the bucket from there. A waker started with one hands every entry
+// to it: At before the entry's adds, Dealt once it has dealt with the
+// entry, added anything or not. created names the bucket's incarnation.
+type Sequenced[K comparable] interface {
+	At(bucket, created string, revision uint64) workqueue.TypedRateLimitingInterface[K]
+	Dealt(bucket, created string, revision uint64)
+}
+
+// Bucket is the bucket the waker watches.
+func (s *Source[K]) Bucket() string { return s.bucket }
+
 // New is bucket's waker: toKey maps a record's file to the loop's key, false
 // to skip it.
 func New[K comparable](bus Bus, bucket string, toKey func(schema.Ref) (K, bool), opts ...Option[K]) *Source[K] {
@@ -291,6 +306,14 @@ func (s *Source[K]) reopen(ctx context.Context, kv events.KV, q workqueue.TypedR
 // lastRev.
 func (s *Source[K]) handle(e events.Entry, replayThrough uint64, q workqueue.TypedRateLimitingInterface[K]) {
 	s.lastRev = max(s.lastRev, e.Revision)
+	if sq, ok := q.(Sequenced[K]); ok {
+		// Every entry, whatever becomes of it: the queue's owner keeps the
+		// bucket's floor, which may pass a revision only once this waker
+		// has dealt with it.
+		created := s.created.UTC().Format(time.RFC3339Nano)
+		q = sq.At(s.bucket, created, e.Revision)
+		defer sq.Dealt(s.bucket, created, e.Revision)
+	}
 	if e.Operation != events.KVPut {
 		return
 	}
