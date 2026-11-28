@@ -805,3 +805,19 @@ func TestALoopWithNoProgressWriterSettles(t *testing.T) {
 		w.closeShadow()
 	})
 }
+
+// A pass wrote when it changed something outside the process. An effect
+// that only tells a leader-local book or a metric is no write: a start
+// rebuilds those books, and the start-up pass's telling them again is not
+// work a resumable start would miss.
+func TestOnlyAnEffectThatLeavesTheProcessIsAWrite(t *testing.T) {
+	for _, e := range []any{DispatchAnswered{}, LedgerConfirm{}, LedgerRelease{}, Observation{}} {
+		assert.False(t, leavesProcess(e), "%T tells a leader-local book and was counted as a write", e)
+	}
+	for _, e := range []any{RecordWrite{}, Publish{}, Withdraw{}, History{}, CreateGraftJob{}, DeleteGraftJob{}, EnsureFinalizer{}, RemoveFinalizer{},
+		DispatchPublish{}, RPC{}, SafeRemove{}, ApplyMediaFileSpec{}, DeleteObject{}, SettleCandidate{}, GrantSearch{}, CountGrab{}, ApplyObject{}} {
+		assert.True(t, leavesProcess(e), "%T changes something outside the process and was not counted as a write", e)
+	}
+	assert.False(t, anyLeavesProcess([]any{DispatchAnswered{}, Observation{}}))
+	assert.True(t, anyLeavesProcess([]any{DispatchAnswered{}, Publish{}}))
+}

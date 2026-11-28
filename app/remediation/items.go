@@ -287,7 +287,9 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 		for _, eff := range results[name].Effects {
 			o := ir.isolateEffect(ctx, name, item, eff)
 			if !o.failed() {
-				notePassWrote(ctx, string(name)) // an effect ran: a record written, a task published
+				if leavesProcess(eff) {
+					notePassWrote(ctx, string(name)) // an effect ran: a record written, a task published
+				}
 				continue
 			}
 			if o.transient() || o.casMiss() {

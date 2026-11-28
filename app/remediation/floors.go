@@ -440,6 +440,34 @@ func notePassObject(ctx context.Context, uid string) {
 	}
 }
 
+// leavesProcess reports whether an effect changes anything outside this
+// process: a record, a message, an object, a file. The four that do not
+// tell a leader-local book or a metric -- the dispatch ledger that an
+// answer was incorporated, the admission ledger of a grant confirmed or
+// given back, an observation -- and a start rebuilds those books from
+// status, so a pass whose only effects are these wrote nothing a start
+// that left it out would miss. The artwork stage tells the ledger "answered"
+// on every pass of an item with nothing to fetch: counted as writes, they
+// were 9,192 of the 10,082 misses of the first armed start (talos,
+// 2026-11-28).
+func leavesProcess(e any) bool {
+	switch e.(type) {
+	case DispatchAnswered, LedgerConfirm, LedgerRelease, Observation:
+		return false
+	}
+	return true
+}
+
+// anyLeavesProcess reports whether any of a planner's effects does.
+func anyLeavesProcess[E any](effects []E) bool {
+	for _, e := range effects {
+		if leavesProcess(e) {
+			return true
+		}
+	}
+	return false
+}
+
 // notePassWrote records that a pass changed something, and what did.
 func notePassWrote(ctx context.Context, by string) {
 	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok && !p.wrote {
