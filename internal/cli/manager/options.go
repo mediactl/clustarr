@@ -166,9 +166,15 @@ type Options struct {
 	// builds on the library store; nil (a test's register) is a memory that
 	// lives as long as the process.
 	applies itempass.Applies
+	// progress is the loop's record of its passes, owed keys and cursors
+	// in the library store, which Run builds; nil (a test's register)
+	// records nothing.
+	progress *readwrite.Progress
 	// triggers, when set, is told the remediation loop's registered trigger
 	// names (a test's).
 	triggers func([]string)
+	// rawSources, when set, is told which of them are raw sources.
+	rawSources func([]string)
 }
 
 // DefaultOptions is what an unflagged `manager` runs with.

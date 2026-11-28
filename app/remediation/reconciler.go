@@ -117,6 +117,9 @@ type Reconciler struct {
 	keys                keyStates
 	// wakes is what asked for each queued key (wakes.go).
 	wakes *wakeTable
+	// Progress, when set before SetupWithManager, is told what the loop
+	// does that a start needs to know (floors.go). Nil records nothing.
+	Progress ProgressWriter
 }
 
 // NewReconciler binds the planners in Order and the actuators in their order.
@@ -169,17 +172,24 @@ func (r *Reconciler) PlannerNames() []PlannerName {
 // Reconcile runs one key's pass: a file key's (§3.4), or an item key's
 // through Items (§3.12).
 func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, error) {
-	ctx = withTriggers(logging.Subsystem(ctx, "remediation"), r.wakes.take(k))
+	var began uint64
+	if progress := r.wakes.writer(); progress != nil {
+		began = progress.Begin(k) // before the notes are taken: what asks from here on is the next pass's
+	}
+	info := &passInfo{}
+	ctx = context.WithValue(withTriggers(logging.Subsystem(ctx, "remediation"), r.wakes.take(k)), passInfoKey{}, info)
 	defer r.wakes.done()
 	res, err := r.pass(ctx, k)
-	// What this pass leaves its next, read when no source asks meanwhile:
-	// a due time's requeue is the timer's, anything sooner a retry.
-	switch {
-	case err != nil:
-		r.wakes.requeued(k, TriggerError)
-	case res.RequeueAfter > 0 && (res.Priority == nil || *res.Priority != PriorityTimed):
-		r.wakes.requeued(k, TriggerRetry)
+	// What this pass leaves its next (read when no source asks meanwhile: a
+	// due time's requeue is the timer's, anything sooner a retry), and what
+	// it leaves on record (floors.go).
+	now := time.Now
+	if r.Clock != nil {
+		now = r.Clock
 	}
+	r.wakes.ended(k, began, info, reconcileResult{
+		after: res.RequeueAfter, timed: res.Priority != nil && *res.Priority == PriorityTimed,
+	}, err, now())
 	return res, err
 }
 
@@ -236,10 +246,12 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 			r.keys.forget(nn)
 			r.forgetTranscode(ctx, nn)
 			r.forgetGraftJobs(ctx, nn)
+			notePassGone(ctx)
 			return reconcile.Result{}, nil
 		}
 		return r.count(ctx, passError, reconcile.Result{RequeueAfter: ks.transientBackoff(), Priority: new(0)}), nil
 	}
+	notePassObject(ctx, string(mf.UID))
 	if k8s.IsDeleting(&mf) {
 		return reconcile.Result{}, nil
 	}
@@ -600,8 +612,13 @@ func (r *Reconciler) gate() []bool {
 // then the item path's sources (the item arm of the MediaFile source and
 // each item kind's Watches, §3.12).
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
-	b := builder.TypedControllerManagedBy[Key](mgr).Named(ControllerName).
-		Watches(&catalogv1alpha1.MediaFile{}, r.wakes.tagHandler("S1", mediaFileEvents(r.SubtitleProfileWake)))
+	b := builder.TypedControllerManagedBy[Key](mgr).Named(ControllerName)
+	r.wakes.mu.Lock()
+	r.wakes.progress = r.Progress
+	r.wakes.mu.Unlock()
+	// One watch a kind, its sources in the order registered (watchmux.go).
+	ws := newWatches(r.wakes)
+	ws.add("S1", &catalogv1alpha1.MediaFile{}, mediaFileEvents(r.SubtitleProfileWake))
 	seen := map[string]bool{}
 	var watchers []Watcher
 	for _, p := range r.planners {
@@ -628,13 +645,14 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 				b = b.WatchesRawSource(r.wakes.tagSource(s.Name, s.Raw))
 				continue
 			}
-			b = b.Watches(s.Object, r.wakes.tagHandler(s.Name, s.Handler), builder.WithPredicates(s.Predicates...))
+			ws.add(s.Name, s.Object, s.Handler, s.Predicates...)
 		}
 	}
-	b, err := r.Items.watch(mgr, b, seen, r.wakes)
+	b, err := r.Items.watch(mgr, b, seen, ws)
 	if err != nil {
 		return err
 	}
+	b = ws.register(b)
 	return b.WithOptions(controller.TypedOptions[Key]{
 		MaxConcurrentReconciles: r.cfg.Concurrency,
 		RecoverPanic:            new(true),
