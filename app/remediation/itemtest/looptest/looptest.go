@@ -49,15 +49,6 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"github.com/mediactl/clustarr/app/catalog/controller/album"
-	"github.com/mediactl/clustarr/app/catalog/controller/audiobook"
-	"github.com/mediactl/clustarr/app/catalog/controller/book"
-	"github.com/mediactl/clustarr/app/catalog/controller/comic"
-	"github.com/mediactl/clustarr/app/catalog/controller/episode"
-	"github.com/mediactl/clustarr/app/catalog/controller/issue"
-	"github.com/mediactl/clustarr/app/catalog/controller/movie"
-	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
-	"github.com/mediactl/clustarr/app/catalog/controller/series"
 	"github.com/mediactl/clustarr/app/catalog/searchplan"
 	"github.com/mediactl/clustarr/app/dispatch"
 	"github.com/mediactl/clustarr/app/intake"
@@ -84,6 +75,16 @@ func (c *Clock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.now
+}
+
+// Set moves the clock to at, which is not before where it stands: the
+// loop's clock does not run backwards.
+func (c *Clock) Set(at time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if at.After(c.now) {
+		c.now = at
+	}
 }
 
 // Advance moves the clock on by d.
@@ -278,7 +279,8 @@ func Start(t *testing.T, cfg *rest.Config, o Options) *Loop {
 	}
 	recorder := func(name string) k8sevents.EventRecorder { return mgr.GetEventRecorder(name) }
 	l.IR = &remediation.ItemReconciler{
-		Items:  Items(mgr.GetClient(), recorder, bus),
+		// The kinds as the manager builds them, every one (rmanager.Items).
+		Items:  rmanager.Items(mgr.GetClient(), mgr.GetScheme(), recorder, bus, env, nil),
 		Stages: rmanager.Stages(rmanager.Deps{Env: env, Options: opts, Manager: mgr}),
 		Env:    env, Dispatch: l.Ledger, Book: opts.Book, Inbox: l.Inbox,
 		Client: mgr.GetClient(), Recorder: recorder, Clock: clock.Now,
@@ -296,23 +298,15 @@ func Start(t *testing.T, cfg *rest.Config, o Options) *Loop {
 	return l
 }
 
-// Items are the eight item kinds the manager runs (the manager's own
-// items(), restated: it is unexported).
-func Items(c client.Client, recorder func(string) k8sevents.EventRecorder, bus events.Bus) map[remediation.KeyKind]rollup.Item {
-	s := c.Scheme()
-	return map[remediation.KeyKind]rollup.Item{
-		remediation.KindMovie:   &movie.Reconciler{Client: c, Scheme: s, Recorder: recorder("movie"), Bus: bus},
-		remediation.KindEpisode: &episode.Reconciler{Client: c, Scheme: s, Recorder: recorder("episode"), Bus: bus},
-		remediation.KindAlbum: &album.Reconciler{
-			Client: c, Scheme: s, Recorder: recorder("album"), Bus: bus,
-			Releases: album.NewReleaseCache(album.DefaultReleaseCacheSize),
-		},
-		remediation.KindBook:      &book.Reconciler{Client: c, Scheme: s, Recorder: recorder("book"), Bus: bus},
-		remediation.KindAudiobook: &audiobook.Reconciler{Client: c, Scheme: s, Recorder: recorder("audiobook"), Bus: bus},
-		remediation.KindIssue:     &issue.Reconciler{Client: c, Scheme: s, Recorder: recorder("issue"), Bus: bus},
-		remediation.KindSeries:    &series.Reconciler{Client: c, Scheme: s, Recorder: recorder("series"), Bus: bus},
-		remediation.KindComic:     &comic.Reconciler{Client: c, Scheme: s, Recorder: recorder("comic"), Bus: bus},
-	}
+// PassReported runs one item pass of kind/ns/name as Pass does, and
+// returns with its result the loop's own account of whether it wrote
+// (remediation.PassReport): what a start's comparison holds a pass to.
+func (l *Loop) PassReported(t *testing.T, kind remediation.KeyKind, ns, name string) (reconcile.Result, remediation.PassReport) {
+	t.Helper()
+	ctx, report := remediation.Reported(l.Ctx)
+	res, err := l.IR.Reconcile(ctx, remediation.Key{Kind: kind, Namespace: ns, Name: name})
+	require.NoError(t, err)
+	return res, report()
 }
 
 // Pass runs one item pass of kind/ns/name, as the loop's worker would.
