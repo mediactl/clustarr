@@ -176,7 +176,7 @@ templ SeasonHeader(season SeasonRow) {
 					{ season.Search.Label }
 				}
 			}
-			@seasonSearchButtons(season)
+			@seasonSearchButtons(season, button.SizeIconSm)
 		}
 	}
 }
@@ -186,16 +186,16 @@ templ SeasonHeader(season SeasonRow) {
 // grabbing the best release for each wanted episode -- answered into
 // #action-status; and the person, an interactive season search whose
 // results open in the season's modal.
-templ seasonSearchButtons(season SeasonRow) {
+templ seasonSearchButtons(season SeasonRow, size button.Size) {
 	<form hx-post={ season.SearchURL() } hx-target="#action-status" method="post" action={ templ.URL(season.SearchURL()) } class="contents">
 		<input type="hidden" name="return" value={ season.URL() }/>
-		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeIconSm,
+		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: size,
 			Attributes: templ.Attributes{"data-action": "season-search", "aria-label": "Search Season", "title": "Search Season"}}) {
 			@icon.Icon("search")()
 		}
 	</form>
 	<form hx-post={ season.InteractiveSearchURL() } hx-target="#episode-modal" hx-swap="innerHTML" method="post" action={ templ.URL(season.InteractiveSearchURL()) } class="contents">
-		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeIconSm,
+		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: size,
 			Attributes: templ.Attributes{"data-action": "season-interactive-search", "aria-label": "Interactive Season Search", "title": "Interactive Season Search"}}) {
 			@icon.Icon("user-search")()
 		}
@@ -302,7 +302,8 @@ templ seasonHead(d Detail, season SeasonRow) {
 				}
 			</p>
 			<div data-season-actions data-season={ fmt.Sprint(season.Number) } data-monitored={ fmt.Sprintf("%t", season.Monitored) } data-episodes={ fmt.Sprint(season.Episodes) } data-files={ fmt.Sprint(season.Files) } class="mt-3 flex items-center gap-2">
-				@seasonSearchButtons(season)
+				// A page header's circles are the regular family (round 8).
+				@seasonSearchButtons(season, button.SizeIcon)
 				if season.Search.Label != "" {
 					@badge.Badge(badge.Props{Variant: badge.VariantOutline, Attributes: templ.Attributes{"data-season-search": season.Search.Phase, "title": season.Search.Title}}) {
 						{ season.Search.Label }
@@ -469,12 +470,14 @@ templ EpisodeRowView(ep EpisodeRow) {
 				@statusCell(ep.Status)
 			}
 		}
-		@table.Cell(table.CellProps{Class: "w-px py-1 md:hidden"}) {
+		// Touch rows end in the chevron alone; a pointer's show their
+		// actions on hover or focus only (the designer's round 8).
+		@table.Cell(table.CellProps{Class: "w-px py-1", Attributes: templ.Attributes{"data-row-chevron": true}}) {
 			<a href={ templ.URL(ep.URL()) } class="flex text-label-3" aria-label={ "Open episode " + fmt.Sprint(ep.Number) }>
 				@icon.Icon("chevron-right")(icon.Props{Class: "size-4"})
 			</a>
 		}
-		@table.Cell(table.CellProps{Class: "w-px py-1 max-md:hidden"}) {
+		@table.Cell(table.CellProps{Class: "w-px py-1", Attributes: templ.Attributes{"data-hover-actions": true}}) {
 			<span class="flex items-center justify-end gap-0.5">
 				<form hx-post={ ep.MonitorURL() } hx-target="closest tr" hx-swap="outerHTML" method="post" action={ templ.URL(ep.MonitorURL()) } class="contents">
 					<input type="hidden" name="return" value={ ep.ReturnURL() }/>

@@ -246,12 +246,16 @@ func seriesAddKind(tab projection.Tab, label string, types ...views.AddOption) v
 // addChoices lists the root folders of k's own kind -- a book root for an
 // Author, never an audiobook or comic one, which the rescan would read as
 // its own kind -- each valued "namespace/name" so the item is created
-// beside its root folder, and the quality profiles of k's media kind.
-func (s *Server) addChoices(ctx context.Context, k views.AddKind) (roots, profiles []views.AddOption) {
+// beside its root folder, and the quality profiles of k's media kind; and
+// each root's default profile, by its value.
+func (s *Server) addChoices(ctx context.Context, k views.AddKind) (roots, profiles []views.AddOption, rootProfiles map[string]string) {
+	rootProfiles = map[string]string{}
 	for _, rf := range s.listRootFolders(ctx) {
 		// Of k's kind and on its tab: a series folder is TV's or Anime's.
 		if rf.Spec.Kind == k.RootKind && projection.RootFolderOnTab(&rf, k.Tab) {
-			roots = append(roots, views.AddOption{Value: rf.Namespace + "/" + rf.Name, Label: rf.Name + " (" + rf.Spec.Path + ")"})
+			v := rf.Namespace + "/" + rf.Name
+			roots = append(roots, views.AddOption{Value: v, Label: rf.Name + " (" + rf.Spec.Path + ")"})
+			rootProfiles[v] = rf.Spec.Defaults.QualityProfileRef
 		}
 	}
 	for _, qp := range s.listQualityProfiles(ctx) {
@@ -259,7 +263,7 @@ func (s *Server) addChoices(ctx context.Context, k views.AddKind) (roots, profil
 			profiles = append(profiles, views.AddOption{Value: qp.Name, Label: qp.Name})
 		}
 	}
-	return roots, profiles
+	return roots, profiles, rootProfiles
 }
 
 // addRegion is the Audible marketplace an audiobook search asks in and an
@@ -440,7 +444,7 @@ func (s *Server) addSearch(ctx context.Context, k views.AddKind, q string, res *
 	switch {
 	case answered:
 		res.Hits = hits
-		res.RootFolders, res.Profiles = s.addChoices(ctx, k)
+		res.RootFolders, res.Profiles, res.RootProfiles = s.addChoices(ctx, k)
 	case firstFail == nil:
 		res.NoProvider = true
 	case firstFail.err != nil && (errors.Is(firstFail.err, context.DeadlineExceeded) || errors.Is(firstFail.err, events.ErrNoResponders) || searchCtx.Err() != nil):
@@ -555,7 +559,7 @@ func (s *Server) handleAddCreate(w http.ResponseWriter, r *http.Request) {
 	// this page offers: a hand-made POST cannot pick any namespace, or a
 	// root folder of another kind.
 	posted := r.PostFormValue("rootFolder")
-	roots, _ := s.addChoices(r.Context(), k)
+	roots, _, _ := s.addChoices(r.Context(), k)
 	if !slices.ContainsFunc(roots, func(o views.AddOption) bool { return o.Value == posted }) {
 		s.rejectAdd(w, r, k, fmt.Errorf("%w: %q is not a %s root folder", actions.ErrInvalid, posted, k.Label))
 		return
@@ -973,7 +977,7 @@ func (s *Server) rejectAdd(w http.ResponseWriter, r *http.Request, k views.AddKi
 		Kind: k, Query: q, OpenID: id, Posted: r.PostForm, Region: s.addRegion(r.Context(), k),
 		Hits: []views.AddHit{hit}, Folder: folder, Root: root,
 	}
-	res.RootFolders, res.Profiles = s.addChoices(r.Context(), k)
+	res.RootFolders, res.Profiles, res.RootProfiles = s.addChoices(r.Context(), k)
 	s.folderFormDefaults(r.Context(), k, res)
 	s.renderAddPage(w, r, k, status, views.AddPageData{ErrorCode: code, Error: err.Error(), Query: q, Results: res, Folder: folder, Root: root})
 }

@@ -808,7 +808,7 @@ templ ChannelsBulkSheet(rows []projection.ChannelRow) {
 	{{ n := len(rows) }}
 	@FormDialog(FormDialogProps{
 		Title:      fmt.Sprintf("Edit %d Channels", n),
-		Size:       FormDialogSm,
+		Size:       FormDialogMd,
 		FormID:     "channels-bulk-edit",
 		Extra:      channelsBulkDelete(rows),
 		Attributes: templ.Attributes{"data-channels-bulk-sheet": fmt.Sprint(n)},
@@ -912,7 +912,7 @@ func channelSettingsPath(r projection.ChannelRow) string {
 templ ChannelSheet(r projection.ChannelRow) {
 	@FormDialog(FormDialogProps{
 		Title:      "Edit Channel",
-		Size:       FormDialogSm,
+		Size:       FormDialogMd,
 		FormID:     "channel-sheet",
 		Extra:      channelSheetDelete(r),
 		Attributes: templ.Attributes{"data-channel-sheet": r.Namespace + "/" + r.Name},
@@ -927,16 +927,23 @@ templ ChannelSheet(r projection.ChannelRow) {
 			<input type="hidden" name="sheet" value="1"/>
 			<h3 data-group-header>General</h3>
 			<div data-sheet-group>
-				@field.Field() {
-					@field.Label(field.LabelProps{For: "channel-number"}) {
-						Number
-					}
-					if r.LineupOn {
-						<div class="text-body text-label-2 tabular-nums">{ r.Number }</div>
-						@field.Description() {
-							Numbered by the lineup's category.
+				if r.LineupOn {
+					// Read-only, the number is a value beside its label (the
+					// designer's round 8), as Settings shows one.
+					@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "items-center", Attributes: templ.Attributes{"data-switch-row": true}}) {
+						@field.Content() {
+							<span class="text-body text-label-1">Number</span>
+							@field.Description() {
+								Numbered by the lineup's category.
+							}
 						}
-					} else {
+						<span data-channel-number class="text-body text-label-2 tabular-nums">{ r.Number }</span>
+					}
+				} else {
+					@field.Field() {
+						@field.Label(field.LabelProps{For: "channel-number"}) {
+							Number
+						}
 						@input.Input(input.Props{ID: "channel-number", Name: "number", Value: r.Number, Attributes: templ.Attributes{"inputmode": "decimal", "autocomplete": "off"}})
 					}
 				}
@@ -974,10 +981,19 @@ templ ChannelSheet(r projection.ChannelRow) {
 					<div class="min-w-0 flex-1">
 						@midTruncate(cmp.Or(r.StreamURL, "Not served yet"), 18, "font-mono text-footnote text-label-2")
 					</div>
-					@copyButton(r.StreamURL, "Copy Stream URL")
+					if r.StreamURL != "" {
+						@copyButton(r.StreamURL, "Copy Stream URL")
+					}
 				</div>
 			</div>
-			<a href={ templ.SafeURL(channelSettingsPath(r)) } data-modal-open class="mt-5 block text-tint" data-channel-all-settings>All Settings…</a>
+			// Every setting, the generic form: a row of its own group, above
+			// Delete (the designer's round 8).
+			<div data-filter-rows class="mt-5">
+				<a href={ templ.SafeURL(channelSettingsPath(r)) } data-modal-open data-filter-row data-sheet-picker data-channel-all-settings>
+					<span class="text-body text-label-1">All Settings</span>
+					@icon.Icon("chevron-right")(icon.Props{Class: "ml-auto size-3.5 text-label-3"})
+				</a>
+			</div>
 		</form>
 	}
 }
