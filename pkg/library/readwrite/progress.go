@@ -157,6 +157,13 @@ func (p *Progress) Passed(k Key, began uint64, r PassRecord) {
 
 // Owe records that trigger asked for each of keys in a way no floor
 // replays. It stands until a pass that began after this call has ended.
+//
+// Owe is called BEFORE the add it accompanies, as a wake-table note is. An
+// add made first lets a worker begin the key's pass before the owe lands:
+// that pass began with no owe to settle, the owe that follows outlives it,
+// and nothing queues another pass, so the row sits until the next start
+// passes the key for nothing. Rows left that way over a settled week undo
+// what a resumable start is for.
 func (p *Progress) Owe(trigger string, keys ...Key) {
 	if len(keys) == 0 {
 		return
