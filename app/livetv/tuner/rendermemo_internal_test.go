@@ -535,3 +535,78 @@ func TestAStreamedGuideIsTheBufferedGuide(t *testing.T) {
 		t.Fatal("a build whose indexer stopped early never ended")
 	}
 }
+
+// An indexer that panics mid-stream is on a goroutine of its own, outside
+// the render's recover: the build still ends, its guide is stored with no
+// index, and no record names it, so the next render builds again.
+func TestAnIndexerThatPanicsDoesNotTakeTheBuildWithIt(t *testing.T) {
+	orig := indexGuide
+	t.Cleanup(func() { indexGuide = orig })
+	indexGuide = func(r io.Reader, _ time.Time) (livetvstore.GuideIndex, error) {
+		_, _ = r.Read(make([]byte, 16))
+		panic("an index nobody expected")
+	}
+	now := time.Date(2026, 11, 28, 13, 0, 0, 0, time.UTC)
+	cfg := guidedConfig()
+	store := liveTVStore(t)
+	tn := New(Options{Debounce: time.Hour, Store: store, Now: func() time.Time { return now }})
+	p := guided(t, tn, cfg, now)
+	done := make(chan struct{})
+	go func() { tn.render(p); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a build whose indexer panicked never ended")
+	}
+	_, err := store.Info(context.Background(), livetvstore.GuideObject(cfg.Key))
+	require.NoError(t, err, "the guide was not stored")
+	_, err = store.Info(context.Background(), livetvstore.GuideIndexObject(cfg.Key))
+	assert.Error(t, err, "an index was stored from an indexer that panicked")
+	var rec renderRecord
+	require.True(t, tn.readJSON(RenderObject(cfg.Key), &rec))
+	assert.Empty(t, rec.Inputs, "a build with no index recorded an answer")
+}
+
+// A build that fails partway stores nothing and records no answer: the
+// devices keep the guide the store holds, and the next render builds again.
+// Recorded, its truncated guide would be kept across starts until an input
+// changed.
+func TestABuildCutShortByItsBuilderStoresNothing(t *testing.T) {
+	now := time.Date(2026, 11, 28, 13, 0, 0, 0, time.UTC)
+	cfg := guidedConfig()
+	store := liveTVStore(t)
+	tn := New(Options{Debounce: time.Hour, Store: store, Now: func() time.Time { return now }})
+	p := guided(t, tn, cfg, now)
+	tn.render(p)
+	whole, blocks, _ := surfaces(p)
+	before, ok := tn.readGzip(context.Background(), livetvstore.GuideObject(cfg.Key))
+	require.True(t, ok)
+
+	orig := buildGuide
+	t.Cleanup(func() { buildGuide = orig })
+	buildGuide = func(w io.Writer, lc []xmltv.LineupChannel, g map[string]xmltv.Guide, from time.Time, days int, e *xmltv.Enricher) error {
+		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><tv><channel id="1">`)
+		return errors.New("the builder gave up")
+	}
+	p.mu.Lock()
+	p.guide.state.FetchedAt = p.guide.state.FetchedAt.Add(time.Minute) // an input moved: this render builds
+	p.mu.Unlock()
+	tn.render(p)
+
+	after, ok := tn.readGzip(context.Background(), livetvstore.GuideObject(cfg.Key))
+	require.True(t, ok)
+	assert.Equal(t, string(before), string(after), "a guide cut short replaced the stored one")
+	whole2, blocks2, _ := surfaces(p)
+	assert.Equal(t, whole, whole2, "the devices are told of a guide that was not stored")
+	assert.Equal(t, blocks, blocks2)
+	var rec renderRecord
+	require.True(t, tn.readJSON(RenderObject(cfg.Key), &rec))
+	assert.Empty(t, rec.Inputs, "a build cut short recorded an answer")
+
+	// The builder back: the next render builds and records.
+	buildGuide = orig
+	tn.render(p)
+	rec = renderRecord{}
+	require.True(t, tn.readJSON(RenderObject(cfg.Key), &rec))
+	assert.NotEmpty(t, rec.Inputs)
+}
