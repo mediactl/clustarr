@@ -185,4 +185,7 @@ func TestAStartSettlesAtItsFirstQuiet(t *testing.T) {
 	w.done()
 	require.Eventually(t, func() bool { return settled() > 0 }, 2*time.Second, 5*time.Millisecond, "the start never settled")
 	assert.InDelta(t, 0.3, settled(), 0.15, "the time to settle is from the first pass to the start of the quiet")
+	var m dto.Metric
+	require.NoError(t, metrics.RemediationStartSettledTimestamp.WithLabelValues().Write(&m))
+	assert.InDelta(t, float64(time.Now().Unix()), m.GetGauge().GetValue(), 5, "when it settled is not exported")
 }

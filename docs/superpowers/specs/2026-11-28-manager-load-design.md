@@ -255,6 +255,18 @@ For the owner: accepting the one-day first cycle at wave 2's cutover; accepting 
 missed input or a planner fix takes up to a day to reach the whole library, or allowing a
 prioritised backfill for one planner; whether bulk bytes as files gets its ADR.
 
+For wave 3's design (the architect, 2026-11-28, on the render's "config" requests at a
+start, which the tuner's own log showed are `Channels` moving after its first render): the
+executor's configuration comes from spec and from the executor's own reported state, not
+from status the controllers wrote in answer to the executor's previous render. `PlexPrev`
+is a legitimate input (it keeps pairings stable); a channel's Category, and its Name and
+Group written back when the lineup is applied, are the echo, and are designed out of the
+executor's input. Until then each echo is a render that keeps its guides (about a second),
+and `clustarr_livetv_render_requests_total` over a quiet hour must be near zero: a status
+that moves on every write would render without end. The guide build should also stream into
+the gzip writer and the hash instead of a growing buffer (84 to 99 MB held per build,
+measured at set 3's start), after step 2.1.
+
 ## 8. Measuring it again
 
 - Metrics: `kubectl get --raw
