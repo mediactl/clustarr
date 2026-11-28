@@ -134,3 +134,6 @@ body:has([data-slot="dialog-content"][data-open]) [data-slot="alert-dialog-overl
     grid-column: 2;
   }
 }
+
+/* A read-only sheet's Done (Links) is plain tint text, as Cancel is. */
+[data-links-sheet] [data-sheet-bar] > :last-child { background: transparent; box-shadow: none; color: var(--tint); font-weight: 600; }

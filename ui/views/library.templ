@@ -719,9 +719,11 @@ templ filterMenu(tb LibraryToolbar) {
 // cards' marks and the selection bar, whose Done turns it off again and
 // whose Select All selects every card.
 templ selectToggle() {
-	@toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Class: "glass h-9 rounded-full px-4 text-subheadline font-semibold text-label-1", Attributes: templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true}}) {
-		<span class="group-data-selecting/library:hidden">Select</span>
-		<span class="hidden group-data-selecting/library:inline">Done</span>
+	// Select is an icon (style guide §4.5.1, after Music): list-checks.
+	@toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Class: "glass size-9 rounded-full p-0 text-label-1", Attributes: templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true, "aria-label": "Select", "title": "Select"}}) {
+		@icon.Icon("list-checks")()
+		<span class="sr-only group-data-selecting/library:hidden">Select</span>
+		<span class="hidden group-data-selecting/library:inline sr-only">Done</span>
 	}
 }
 

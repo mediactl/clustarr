@@ -18,6 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package views
 
+import "github.com/mediactl/clustarr/ui/components/icon"
+
 // dataTable wraps one table.Table: the query container its columns fold by
 // (the room the table has, not the window: the sidebar takes 256px of the
 // window, which is why the episode table overflowed its card at 1280 and,
@@ -28,8 +30,11 @@ templ dataTable(attrs templ.Attributes) {
 		// and Files): the rows' selection marks show only after Select,
 		// which reads Done while the list is selecting (ui/static/rowselect.js).
 		<div data-select-bar class="flex justify-end px-(--card-spacing,1rem) pt-2">
-			<button type="button" data-select-toggle aria-pressed="false" class="h-7 rounded-full px-2 text-subheadline font-medium text-tint hover:opacity-80">
-				<span data-select-word>Select</span>
+			<button type="button" data-select-toggle aria-pressed="false" aria-label="Select" title="Select" class="inline-flex h-(--ctl-h-sm) min-w-(--ctl-h-sm) items-center justify-center rounded-full px-2 text-subheadline font-semibold text-tint hover:opacity-80">
+				<span data-select-word class="inline-flex">
+					@icon.Icon("list-checks")(icon.Props{Class: "size-5"})
+					<span class="sr-only">Select</span>
+				</span>
 				<span data-done-word hidden>Done</span>
 			</button>
 		</div>
@@ -44,8 +49,11 @@ templ dataTableHeaded(title, panel string) {
 	<section data-table data-select-scope class="@container/table">
 		<div data-select-bar data-select-bar-headed class="mb-2 flex items-end justify-between gap-3">
 			<h2 data-section-header>{ title }</h2>
-			<button type="button" data-select-toggle aria-pressed="false" class="h-7 rounded-full px-2 text-subheadline font-medium text-tint hover:opacity-80">
-				<span data-select-word>Select</span>
+			<button type="button" data-select-toggle aria-pressed="false" aria-label="Select" title="Select" class="inline-flex h-(--ctl-h-sm) min-w-(--ctl-h-sm) items-center justify-center rounded-full px-2 text-subheadline font-semibold text-tint hover:opacity-80">
+				<span data-select-word class="inline-flex">
+					@icon.Icon("list-checks")(icon.Props{Class: "size-5"})
+					<span class="sr-only">Select</span>
+				</span>
 				<span data-done-word hidden>Done</span>
 			</button>
 		</div>
