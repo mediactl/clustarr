@@ -440,8 +440,8 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 			continue
 		}
 		eo := r.runEffects(ctx, string(mf.UID), p, results[i].Effects)
-		if !eo.failed.failed() && anyLeavesProcess(results[i].Effects) {
-			notePassWrote(ctx, string(p.Name())) // its effects ran
+		if !eo.failed.failed() {
+			noteEffects(ctx, string(p.Name()), results[i].Effects) // its effects ran
 		}
 		casMissed = casMissed || eo.casMiss
 		transient = transient || eo.transient

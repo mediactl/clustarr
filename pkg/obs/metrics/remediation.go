@@ -112,6 +112,12 @@ var (
 		"Sources this start's reckoning could not answer for; 0 is a start that counts.")
 	StartShadowMissedTotal = newCounterVec("clustarr_start_shadow_missed_total",
 		"Keys the start-up pass wrote for that a resumable start would not have woken, by key kind and what wrote.", "kind", "planner")
+	// StartShadowPacedTotal counts the keys the start-up pass wrote for
+	// that the reckoning did not name, where all it wrote was a request
+	// through the record pacer: the pacer starts empty, so the start
+	// brought forward what was waiting for its slot.
+	StartShadowPacedTotal = newCounterVec("clustarr_start_shadow_paced_total",
+		"Keys the start-up pass wrote only paced requests for, which a resumable start writes at their stored due time, by key kind and planner.", "kind", "planner")
 	StartShadowOverwokenTotal = newCounterVec("clustarr_start_shadow_overwoken_total",
 		"Keys a resumable start would have woken whose pass wrote nothing, by key kind.", "kind")
 	StartShadowUnknownTotal = newCounterVec("clustarr_start_shadow_unknown_total",

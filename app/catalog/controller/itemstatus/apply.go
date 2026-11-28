@@ -25,10 +25,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package itemstatus
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,6 +96,7 @@ func Apply[A k8s.CASApplyConfiguration[A]](ctx context.Context, c client.Client,
 	} else {
 		countApply(item, k8s.ManagerCatalog, applyWritten)
 		p.MarkWrote()
+		p.MarkMoved(movedFields(item, applied))
 	}
 	if remembered && rv != "" {
 		p.Applies.Applied(item.GetUID(), rv, digest)
@@ -296,4 +299,63 @@ func itemKind(item client.Object) string {
 		name = name[i+1:]
 	}
 	return name
+}
+
+// movedFields names the top-level status fields that differ between the
+// item a pass read and the object its apply left, a condition by its type
+// ("conditions[Available]"): names, never values. It is computed only for
+// an apply that moved the item's version.
+func movedFields(before client.Object, after any) []string {
+	status := func(o any) map[string]json.RawMessage {
+		b, err := json.Marshal(o)
+		if err != nil {
+			return nil
+		}
+		var m struct {
+			Status map[string]json.RawMessage `json:"status"`
+		}
+		if json.Unmarshal(b, &m) != nil {
+			return nil
+		}
+		return m.Status
+	}
+	was, now := status(before), status(after)
+	var out []string
+	for name := range now {
+		if name == "conditions" || bytes.Equal(was[name], now[name]) {
+			continue
+		}
+		out = append(out, name)
+	}
+	for name := range was {
+		if _, kept := now[name]; !kept && name != "conditions" {
+			out = append(out, name)
+		}
+	}
+	conditions := func(raw json.RawMessage) map[string]string {
+		var cs []map[string]any
+		if json.Unmarshal(raw, &cs) != nil {
+			return nil
+		}
+		m := map[string]string{}
+		for _, c := range cs {
+			t, _ := c["type"].(string)
+			b, _ := json.Marshal(c)
+			m[t] = string(b)
+		}
+		return m
+	}
+	wc, nc := conditions(was["conditions"]), conditions(now["conditions"])
+	for t, c := range nc {
+		if wc[t] != c {
+			out = append(out, "conditions["+t+"]")
+		}
+	}
+	for t := range wc {
+		if _, kept := nc[t]; !kept {
+			out = append(out, "conditions["+t+"]")
+		}
+	}
+	slices.Sort(out)
+	return out
 }

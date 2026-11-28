@@ -252,6 +252,7 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 	*unchanged = pass.Unchanged()
 	if pass.Wrote() {
 		notePassWrote(ctx, "item")
+		notePassFields(ctx, pass.MovedFields())
 	}
 	rv, landed := pass.LandedRV()
 	if err != nil || !landed {
@@ -287,9 +288,7 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 		for _, eff := range results[name].Effects {
 			o := ir.isolateEffect(ctx, name, item, eff)
 			if !o.failed() {
-				if leavesProcess(eff) {
-					notePassWrote(ctx, string(name)) // an effect ran: a record written, a task published
-				}
+				noteEffects(ctx, string(name), []any{eff}) // an effect ran: a record written, a task published
 				continue
 			}
 			if o.transient() || o.casMiss() {
