@@ -2311,6 +2311,20 @@ section[data-section] + section[data-section] {
     bottom: calc(3.625rem + 1.5rem + env(safe-area-inset-bottom));
   }
 }
+/* Channels on a phone: a row leads with its Active switch alone, the
+   selection circles showing only after Select (livetv.js). */
+@media (width < 48rem) {
+  [data-channels-scope]:not([data-selecting]) :is(th, td):has(> [data-channel-select], > [data-channel-select-all]) {
+    display: none;
+  }
+}
+[data-picker-link] {
+  cursor: pointer;
+}
+/* A channel's line under its name: the parts shown, a dot between. */
+[data-channel-line] [data-line-part]:has(~ [data-line-part])::after {
+  content: " ·";
+}
 /* The guide (livetv_guide.templ): the channel column is the theme's width,
    a phone's the logo over the number; the now line carries its time as a
    tint capsule in the hours' row. */
