@@ -140,7 +140,7 @@ func (m *watchMux) at(o client.Object, initial bool, named *[]Key) (wakeAt, int6
 }
 
 // dealt records that every source has dealt with one event of o: the keys
-// it woke, and the cursor that may now pass it -- the kind's sequence for
+// it woke, if any, and the cursor that may now pass it -- the kind's sequence for
 // a row, the resourceVersion for a resource -- after the adds, which held
 // the sequence or were written down as owed before they were made.
 func (m *watchMux) dealt(o client.Object, initial, deleted bool, seq int64, named []Key) {
@@ -152,8 +152,13 @@ func (m *watchMux) dealt(o client.Object, initial, deleted bool, seq int64, name
 		switch {
 		case deleted:
 			progress.Forget(m.kind, o.GetNamespace(), o.GetName())
-		case m.row:
+		case m.row && !initial && len(named) > 0:
+			// Only an event that woke something names its keys, and never
+			// the initial list: an event a predicate filtered must not erase
+			// what the object's events wake, and a stale key costs a wake
+			// at a replay where a missing one loses it.
 			progress.Named(m.kind, o.GetNamespace(), o.GetName(), named)
+		case m.row:
 		case !initial:
 			progress.Handled(m.kind, o.GetNamespace(), o.GetName(), o.GetResourceVersion())
 		}

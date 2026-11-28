@@ -190,7 +190,7 @@ func TestAKindsFloorFollowsWhatIsNotYetPassed(t *testing.T) {
 
 	// The initial list: its keys are added and named, and no cursor moves.
 	mux.Create(ctx, event.TypedCreateEvent[client.Object]{Object: file("heat", "3"), IsInInitialList: true}, q)
-	assert.Equal(t, []string{"add heat", "named MediaFile/heat [heat]"}, p.take())
+	assert.Equal(t, []string{"add heat"}, p.take(), "the initial list wrote a cursor, or the keys it woke")
 	pass(w, p, item("heat"), reconcileResult{}, nil, false)
 	assert.Equal(t, []string{"passed heat uid=uid-heat due=none"}, p.take(), "the initial list moved a floor")
 
@@ -200,7 +200,7 @@ func TestAKindsFloorFollowsWhatIsNotYetPassed(t *testing.T) {
 	// Version 6 wakes nothing, 7 wakes ronin: the floor waits on heat.
 	update("quiet-one", "6")
 	update("ronin", "7")
-	assert.Equal(t, []string{"named MediaFile/quiet-one []", "add ronin", "named MediaFile/ronin [ronin]"}, p.take())
+	assert.Equal(t, []string{"add ronin", "named MediaFile/ronin [ronin]"}, p.take(), "an event that woke nothing erased the keys its object's events wake")
 	// Heat is asked for again at 8 before its pass: it holds 5 still.
 	update("heat", "8")
 	p.take()
@@ -310,7 +310,7 @@ func TestAResourcesWakesAreOwedBeforeTheyAreAdded(t *testing.T) {
 	assert.Contains(t, got, "owe own/Series show-s01e01")
 
 	// The books.
-	for name, owed := range map[string]bool{"backlog": true, "dubs": true, "wanted": true, "S30": false, "delivery": false, "ledger": false} {
+	for name, owed := range map[string]bool{"backlog": true, "dubs": true, "wanted": true, "slots/wake": true, "S30": false, "delivery": false, "ledger": false} {
 		k := episode("from-" + name)
 		src := w.tagSource(name, sourceFunc(func(_ context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
 			q.Add(k)
