@@ -638,7 +638,16 @@ func (t *Tuner) storeGzip(ctx context.Context, name string, b []byte, contentTyp
 	zw := gzip.NewWriter(&zb)
 	_, _ = zw.Write(b)
 	_ = zw.Close()
-	info, err := t.o.Store.Put(ctx, name, &zb, objectMeta(name, contentType))
+	return t.storeGzipped(ctx, name, zb.Bytes(), contentType)
+}
+
+// storeGzipped stores gz, bytes already gzipped, and returns the stored
+// object's digest; false when it was not stored.
+func (t *Tuner) storeGzipped(ctx context.Context, name string, gz []byte, contentType string) (string, bool) {
+	if t.o.Store == nil {
+		return "", true
+	}
+	info, err := t.o.Store.Put(ctx, name, bytes.NewReader(gz), objectMeta(name, contentType))
 	if err != nil {
 		logging.FromContext(ctx).Warn("livetv: store object", "object", name, "err", err)
 		return "", false
