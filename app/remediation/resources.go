@@ -19,6 +19,8 @@ package remediation
 
 import (
 	"context"
+	"maps"
+	"time"
 
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -46,6 +48,17 @@ import (
 // Until one start has (resourcesSource has no cursor), every resource
 // would read as new, and resources are not compared.
 
+//
+// The version a start compares is the one the kind's handler was handed in
+// the informer's initial list (foundFirst), and the reckoning waits for
+// every such handler to have dealt with its list (resourcesListed,
+// kindwatch.go). A second list made at reckoning time carried what this
+// manager's own controllers had written since the lease, whose live events
+// the handlers had not reached yet, and those resources read as changed
+// while no manager ran (talos, set 12's start, 2026-11-28). For the same
+// reason a live event dealt with before the reckoning has read the store
+// holds its handled version until it has (handledLive, releaseHandled).
+
 // resourcesSource is the cursor a settled start leaves to say the custom
 // resources' handled versions are recorded.
 const resourcesSource = "resources"
@@ -61,15 +74,102 @@ type resourceAt struct {
 	recorded bool
 }
 
-// handledLive notes that a watch event of a resource has been dealt with
-// during a start: its handled version is that event's, not the one the
-// start found it at.
-func (w *wakeTable) handledLive(kind, namespace, name string) {
+// foundFirst notes the version of a resource as the loop's handler was
+// handed it in its initial list.
+func (w *wakeTable) foundFirst(kind, namespace, name, version string) {
 	w.mu.Lock()
-	if w.live != nil {
-		w.live[resourceName{kind, namespace, name}] = struct{}{}
+	if w.first != nil {
+		w.first[resourceName{kind, namespace, name}] = version
 	}
 	w.mu.Unlock()
+}
+
+// handledLive notes that a watch event of a resource carrying version has
+// been dealt with during a start: its handled version is that event's,
+// not the one the start found it at. It reports whether it holds the
+// version back: until the start's reckoning has read the stored handled
+// versions, a live event's is kept here and written by the reckoning
+// (releaseHandled). Written at once it would be what the reckoning reads,
+// and the resource would read as changed against the version its initial
+// list carried. Holding a handled version back is safe whenever: the
+// event's owed rows are written first as ever, and a resource whose
+// handled version is behind reads as changed, one wake more.
+func (w *wakeTable) handledLive(kind, namespace, name, version string) (held bool) {
+	n := resourceName{kind, namespace, name}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.live != nil {
+		w.live[n] = struct{}{}
+	}
+	if w.held == nil {
+		return false
+	}
+	w.held[n] = version
+	return true
+}
+
+// awaitResources makes the loop keep each resource's first version and
+// hold its early handled versions for a start's reckoning.
+func (w *wakeTable) awaitResources() {
+	w.mu.Lock()
+	w.first, w.held = map[resourceName]string{}, map[resourceName]string{}
+	w.mu.Unlock()
+}
+
+// releaseHandled ends the hold: the handled versions held for the
+// reckoning are written, and from here a live event writes its own. The
+// reckoning calls it once it has read the store, or cannot.
+func (w *wakeTable) releaseHandled() {
+	w.mu.Lock()
+	held, progress := w.held, w.progress
+	w.first, w.held = nil, nil
+	if w.live != nil {
+		for n := range held {
+			w.live[n] = struct{}{}
+		}
+	}
+	w.mu.Unlock()
+	if progress == nil {
+		return
+	}
+	for n, version := range held {
+		progress.Handled(n.kind, n.namespace, n.name, version)
+	}
+}
+
+// resourcesListedWithin is how long a start's reckoning waits for the
+// loop's handlers to have dealt with the initial list of every resource
+// kind. A kind's handler runs its sources on each object of the list, and
+// a source that maps a root folder to its files waits for the files' rows
+// first: tens of seconds on a real library. Once the start-up pass is
+// gone an initial list adds nothing and this is over at once.
+const resourcesListedWithin = 2 * time.Minute
+
+// resourcesListed waits until the handler of every resource kind has
+// dealt with its initial list, and reports whether all had within the
+// bound.
+func (w *wakeTable) resourcesListed(ctx context.Context, ws *watches, within time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, within)
+	defer cancel()
+	t := time.NewTicker(20 * time.Millisecond)
+	defer t.Stop()
+	for {
+		all := true
+		for _, typ := range ws.order {
+			if m := ws.by[typ]; !m.row && m.watch != nil && !m.watch.listed() {
+				all = false
+				break
+			}
+		}
+		if all {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+		}
+	}
 }
 
 // reckoned is what the reckoning found of the custom resources.
@@ -95,6 +195,9 @@ type reckonedResources struct {
 func (w *wakeTable) reckonResources(ctx context.Context, ws *watches, compare bool, list func(ctx context.Context, m *watchMux) ([]client.Object, error), wake map[Key]bool) (reckonedResources, error) {
 	var out reckonedResources
 	r := w.shadow.reader
+	w.mu.Lock()
+	first := maps.Clone(w.first)
+	w.mu.Unlock()
 	for _, t := range ws.order {
 		m := ws.by[t]
 		if m.row {
@@ -124,7 +227,19 @@ func (w *wakeTable) reckonResources(ctx context.Context, ws *watches, compare bo
 					out.unknown++
 				}
 			}
-			at := resourceAt{resourceName: resourceName{m.kind, nn.Namespace, nn.Name}, version: o.GetResourceVersion()}
+			// The version the kind's handler was handed in its initial
+			// list, not the one listed now: what was written since is a
+			// live event's, dealt with behind its sources' predicates. An
+			// object with none appeared after that list, and is a live
+			// event's whole.
+			version, listed := o.GetResourceVersion(), true
+			if first != nil {
+				version, listed = first[resourceName{m.kind, nn.Namespace, nn.Name}]
+			}
+			if !listed {
+				continue
+			}
+			at := resourceAt{resourceName: resourceName{m.kind, nn.Namespace, nn.Name}, version: version}
 			at.recorded = handled[nn] == at.version
 			out.found = append(out.found, at)
 			if at.recorded || !compare {

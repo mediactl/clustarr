@@ -759,6 +759,57 @@ same process age in sets 6 to 9) is one sample in the first minute; from the sec
 sample on every start reads 445 to 475 MiB. Not yet attributed: the next start takes heap
 profiles at 40, 55, 70 and 90 s.
 
+**Set 12's start** (22:10Z) did not count: the reckoning named a fan-out, four RootFolders
+replayed to 35,510 keys. Nothing had changed while no manager ran. The manager's own
+RootFolder controller rewrote each one's free space ten seconds into the start (their
+versions, calibrated against objects of known time, were written about 22:10:10-13, after
+the lease and before the reckoning), and the reckoning, which listed the resources again
+when it was made, found them at the new version against the old one in the store. The
+loop's handler had those writes as live events, queued behind its initial list: its
+RootFolder source maps each folder to its files, which waits for the files' rows.
+
+**What a start compares a resource with** (ruled 2026-11-28, "D-full"): the version its
+kind's handler was handed in the informer's initial list, never one listed later. What
+is written after that list is a live event, dealt with behind its sources' predicates,
+and not the reckoning's to replay; a write that beats the loop's initial list still
+reads as changed, the safe way. Three parts:
+
+- The loop's watch of a kind is a source of its own (`kindWatch`, in place of the
+  controller's `Kind` source, which keeps its handler's registration to itself): it asks
+  the cache for the informer, hands it the kind's one handler, has the controller wait for
+  the registration to have synced as the controller's own source does, and keeps the
+  registration. Every watched kind goes through it, rows included.
+- The reckoning waits, up to two minutes, until every resource kind's handler has dealt
+  with its whole initial list (`resourcesListed`). A kind that has not leaves the
+  resources uncompared, so the start does not count, and under 2.4 the full start-up pass
+  is the fallback. There is no fallback to the version listed at reckoning time. After
+  2.4 an initial list adds nothing and the wait is over at once.
+- A live resource event dealt with before the reckoning has read the store keeps its
+  handled version in memory, and the reckoning writes it once it has read (or cannot):
+  written at once it would be what the reckoning compares against. Holding a handled
+  version back is always safe (its owed rows are written first; behind, it costs a wake).
+
+The larger rule is **deferred, not rejected**: a replay ignores predicates, so a
+status-only change to a resource while no manager runs fans out through every source of
+its kind. A source could declare what of an object it reads and the store keep the
+generation beside the version. Today every watched resource's status is written only by
+the manager, which the above covers; it is built only if 2.4's fan-out log shows replays
+from status changes alone.
+
+The same start's first real stop under the last-write change: the stopping manager's log
+shows the passes ended (none ran), the lease read, the last write, then the release, in
+30 ms. `owed` was 0 again at the next reckoning: owed rows are rare at any instant, and
+their absence was never evidence of loss.
+
+**A miss on a timer names the pass that asked for it** (for the Series with downloads
+moving that set 12's start left unexplained): a pass of the start that asks to be run
+again within the due horizon, for a key the reckoning neither named nor found due, is
+kept with what the store held as the key's due time before it (`shortDue`). The timer's
+pass it brings about is the start-up pass's doing, and its miss is logged with `askedBy`,
+`askedFor` and `storedDue`. Required before any start counts: each such miss is either a
+plan that depends on the clock (the time test's) or a change no source named (a fix to
+that source's mapping).
+
 **Work in flight recovers through what already exists** (read against the code and ruled
 2026-11-28): the three raw sources classed in-flight need no predicate of their own.
 
