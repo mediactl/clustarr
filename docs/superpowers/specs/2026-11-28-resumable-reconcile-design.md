@@ -810,6 +810,13 @@ pass it brings about is the start-up pass's doing, and its miss is logged with `
 plan that depends on the clock (the time test's) or a change no source named (a fix to
 that source's mapping).
 
+**Set 13's start** (22:53Z; the backoff's due time, the season count, the resources
+compared at their initial-list versions) had no miss: armed, every source compared, no
+fan-out, 375 Episodes downloading at the roll, settled in 153 s. The RootFolder
+controller made the same write it made at set 12's start, fourteen seconds before the
+reckoning, and nothing read as changed. It is the first start of the three the exit rule
+asks for.
+
 **Work in flight recovers through what already exists** (read against the code and ruled
 2026-11-28): the three raw sources classed in-flight need no predicate of their own.
 
