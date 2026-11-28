@@ -18,6 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package admission
 
 import (
+	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -279,4 +281,116 @@ func TestWaitReasonEnqueuesOnlyOnChange(t *testing.T) {
 	assert.Len(t, woken, 2, "the reason changed once: a gpu file waits for a GPU slot")
 	assert.Equal(t, WaitingForGPU, l.Snapshot("a").WaitReason)
 	assert.Equal(t, transcodeplan.ReasonWaitingForGPU, l.Snapshot("a").WaitCause)
+}
+
+// woken reports whether a pass is owed, and takes the wake.
+func (l *Ledger) woken() bool {
+	select {
+	case <-l.wake:
+		return true
+	default:
+		return false
+	}
+}
+
+// An observation wakes a pass when it gave one something to read, and not
+// otherwise. Every file pass of the loop observes its file whether or not
+// the file moved, and each wake was a pass over every file in the ledger:
+// 1,590 in a settled 30 minutes on talos (2026-11-28), a fifth of the
+// settled manager's CPU, nearly all answering an observation identical to
+// the one before (ADR-0025, part 4).
+func TestAnObservationWakesAPassOnlyWhenItChangedSomething(t *testing.T) {
+	l, _ := newTestLedger(t, map[string]int32{"cpu": 1}, 4)
+	v := fv("a", 1, catalogv1alpha1.TranscodePhasePlanned)
+
+	l.Observe(v)
+	require.True(t, l.woken(), "a file the ledger has not seen is news")
+	l.Observe(v)
+	require.False(t, l.woken(), "the same view again is not")
+
+	moved := v
+	moved.Seq, moved.Phase = 2, catalogv1alpha1.TranscodePhaseQueued
+	l.Observe(moved)
+	require.True(t, l.woken(), "a view that moved is")
+	l.Observe(v)
+	require.False(t, l.woken(), "a stale view changes nothing")
+	require.Equal(t, catalogv1alpha1.TranscodePhaseQueued, l.phaseOf("a"))
+
+	t.Log("an observation that clears a grant is news though the view is the same")
+	w := fv("b", 1, catalogv1alpha1.TranscodePhasePlanned)
+	l.Observe(w)
+	require.True(t, l.woken())
+	l.mu.Lock()
+	l.grants["b"] = &grant{kind: transcodeplan.GrantDispatch, expires: t0.Add(time.Minute)}
+	l.mu.Unlock()
+	l.Observe(w)
+	require.True(t, l.woken(), "the grant it held is gone: a pass has a slot to give")
+	l.Observe(w)
+	require.False(t, l.woken())
+
+	t.Log("a file made again under its name retires the old one")
+	again := fv("c", 1, catalogv1alpha1.TranscodePhasePlanned)
+	again.Key = w.Key
+	l.Observe(again)
+	require.True(t, l.woken())
+}
+
+// The wake rule compares views as the loop really builds them: from a
+// MediaFile's status, decoded. The same status decoded twice gives times
+// that are the same instant and not the same value (a decode sets its own
+// location), and compared with == every observation would look like news
+// and every one would wake a pass, as before the rule.
+func TestTheSameStatusDecodedTwiceIsTheSameView(t *testing.T) {
+	stored := []byte(`{
+	  "apiVersion": "catalog.clustarr.io/v1alpha1", "kind": "MediaFile",
+	  "metadata": {"name": "a", "namespace": "media", "uid": "uid-a"},
+	  "status": {"lastSeq": 7, "transcode": {
+	    "phase": "Planned", "plannedAt": "2026-11-28T10:00:00Z", "nextAttemptAt": "2026-11-28T12:00:00+00:00",
+	    "profile": "hevc", "class": "cpu", "pool": "hevc-cpu"},
+	    "graft": {"phase": "Queued", "donorImportedAt": "2026-11-27T22:15:03-06:00"}}}`)
+	view := func() FileView {
+		var mf catalogv1alpha1.MediaFile
+		require.NoError(t, json.Unmarshal(stored, &mf))
+		return FileViewOf(&mf, &mf.Status, nil)
+	}
+	first, second := view(), view()
+	require.False(t, first.NextAttemptAt.IsZero(), "the fixture must carry the times the rule has to compare")
+	require.False(t, first.PlannedAt.IsZero())
+	require.True(t, first.same(second))
+
+	l, _ := newTestLedger(t, map[string]int32{"cpu": 1}, 4)
+	l.Observe(first)
+	require.True(t, l.woken())
+	l.Observe(second)
+	require.False(t, l.woken(), "the same status, decoded again, is not news")
+
+	// The same instants in another location, as a view built from the
+	// clock or from a store that keeps UTC would carry them.
+	elsewhere := second
+	elsewhere.PlannedAt = elsewhere.PlannedAt.In(time.FixedZone("", 3600))
+	elsewhere.NextAttemptAt = elsewhere.NextAttemptAt.UTC()
+	elsewhere.DonorImportedAt = elsewhere.DonorImportedAt.In(time.FixedZone("", -7200))
+	require.NotEqual(t, second, elsewhere, "the fixture must differ under ==, or it proves nothing")
+	l.Observe(elsewhere)
+	require.False(t, l.woken(), "the same instants in another location are not news")
+
+	later := second
+	later.NextAttemptAt = later.NextAttemptAt.Add(time.Minute)
+	require.False(t, second.same(later))
+	l.Observe(later)
+	require.True(t, l.woken(), "a later attempt time is")
+}
+
+// same compares the view's times as instants by name, so a time field
+// added to FileView has to be added to it: this holds the list.
+func TestFileViewSameCoversEveryTime(t *testing.T) {
+	var times []string
+	typ := reflect.TypeOf(FileView{})
+	for i := range typ.NumField() {
+		if typ.Field(i).Type == reflect.TypeOf(time.Time{}) {
+			times = append(times, typ.Field(i).Name)
+		}
+	}
+	require.Equal(t, []string{"PlannedAt", "NextAttemptAt", "DonorImportedAt"}, times,
+		"FileView.same compares exactly these as instants; add a new time field there and here")
 }
