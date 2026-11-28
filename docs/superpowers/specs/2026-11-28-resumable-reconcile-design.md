@@ -407,3 +407,49 @@ For (c), where the checks live:
    its own cursor. A guard test, written with (c) and expected to fail until 2.4: a start
    with nothing changed shows no wake whose trigger ends in `@start`.
 
+## 9. The shadow start, as ruled before it is written (2026-11-28)
+
+Two commits, each reviewed. The exit rule for 2.4 is read only on builds that have the
+second, and only from their second start.
+
+**(c1)**
+
+- **A list freezes a kind's `seen` until the list has been delivered whole.** The store's
+  list-watcher tells the loop a list happened and at what version (for both `List` and the
+  watch-list's initial events); the kind's `seen` then stays where it was. It is unfrozen
+  by a signal the row cache's informer owns: the last `Replaced` delta of that list
+  processed, the `DeletedFinalStateUnknown` ones among them. Not by the first event past
+  the list's version: the DeltaFIFO merges a watch event into a queued `Replaced` delta of
+  the same key, so one can be delivered while other items of the list still wait. Test: a
+  watch event merged onto a key a relist replaced and has not delivered.
+- **Versions gone backwards**: at a start, and at a relist caused by the feed going
+  backwards, a kind whose head is below its stored floor starts over under a new
+  incarnation (the time of detection) and is replayed whole once.
+- **W, the keys a resumable start would wake, is computed once** at leader start, after
+  the caches have synced: the owed keys; for each library kind the rows past its floor,
+  each run through the kind's sources in dry mode, with its stored refs; a progress row of
+  a library kind with no row, with its stored refs. D is the keys whose `next_due` has
+  passed. A kind with no stored cursor is unarmed: nothing is compared for it, and its
+  floor is first written when the start has settled.
+- **Dry mode is pure**: a source that does more than add keys (the file arm signals the
+  subtitle profiles' wake; a book or a ledger may observe events) either gates that behind
+  the dry flag or is declared impure, and an impure source's keys come from stored refs.
+  Test: every book, ledger and wake wired as a fake that fails on any call in dry mode,
+  and every registered source dry-run.
+- **Replayed keys are held at their row versions** until the start-up pass has passed
+  them; at settle each armed kind's `seen` is lifted to max(seen, the list's version),
+  never lowered.
+- **A miss** is a pass that wrote (a status apply that moved the object's version, or an
+  effect executed), whose every trigger ends in `@start` or is `timer`, for a key in
+  neither W nor D. A pass with any live trigger is explained by it. A key with no progress
+  row is `unknown`, counted apart. `clustarr_start_shadow_missed_total{kind,planner}`,
+  `clustarr_start_shadow_overwoken_total{kind}`,
+  `clustarr_start_shadow_keys{set="wake|due|owed|unknown"}`; the first 100 misses of a
+  start are logged with their keys, then a summary by kind and planner.
+
+**(c2)**: custom resources (the stored `handled_rv` against the cache; a stub for one
+deleted while no manager ran); the in-flight phases, downloads Pending with the NoSlot
+reason among them; a bucket's floor below the revision its waker's watch opened at, counted
+as a miss when the waker opens; the dubs index's cursor; the guard test that a start with
+nothing changed shows no `@start` wake, expected to fail until 2.4.
+
