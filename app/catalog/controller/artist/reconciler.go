@@ -311,7 +311,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, a *catalogv1alpha1.Art
 	// removal re-announces it under the same envelope id rather than losing
 	// it; an object that never held the finalizer never reaches here.
 	if controllerutil.ContainsFinalizer(a, name) {
-		r.publishItem(ctx, a, events.ActionDeleted, time.Now().UTC())
+		r.publishItem(ctx, a, events.ActionDeleted, itempass.Now(ctx))
 	}
 	if _, err := k8s.RemoveFinalizer(ctx, r.Client, a, name); err != nil {
 		return ctrl.Result{}, err
@@ -329,7 +329,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, a *catalogv1alpha1.Art
 // AlbumsSynced/Ready/Phase but never blocks the rest of this same status
 // apply from landing.
 func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Artist) (ctrl.Result, error) {
-	now := time.Now().UTC()
+	now := itempass.Now(ctx)
 	monitored := ptr.Deref(a.Spec.Monitored, true)
 	conditions := append([]metav1.Condition(nil), a.Status.Conditions...)
 	// The DLQ projector's clustarr.io/dead-lettered annotation becomes the
@@ -548,7 +548,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Art
 	if syncErr != nil {
 		after := albumSyncRPCBackoff
 		if !fan.retryAt.IsZero() {
-			after = max(time.Until(fan.retryAt), time.Second)
+			after = max(fan.retryAt.Sub(now), time.Second)
 		}
 		return ctrl.Result{RequeueAfter: soonest(after, folderScan.Retry)}, nil
 	}
@@ -670,7 +670,7 @@ func (r *Reconciler) syncAlbums(ctx context.Context, a *catalogv1alpha1.Artist, 
 	if !hasMetadata {
 		return out, nil
 	}
-	if !r.childSync.Due(r.ChildSync, a.UID, key, true) {
+	if !r.childSync.Due(r.ChildSync, a.UID, key, true, now) {
 		// Nothing a fan-out reads has moved since the last complete one:
 		// the Albums the List found are what it would leave.
 		out.synced = true
@@ -686,7 +686,7 @@ func (r *Reconciler) syncAlbums(ctx context.Context, a *catalogv1alpha1.Artist, 
 	}
 	failed := func(err error) (fanOut, error) {
 		since := lookuphold.Since(a.Status.Conditions, catalogv1alpha1.ArtistConditionAlbumsSynced, now, "MetadataPending")
-		out.retryAt = r.holds.Failed(hk, time.Now(), since, err).Until
+		out.retryAt = r.holds.Failed(hk, now, since, err).Until
 		return out, err
 	}
 
@@ -729,7 +729,7 @@ func (r *Reconciler) syncAlbums(ctx context.Context, a *catalogv1alpha1.Artist, 
 		}
 	}
 	out.synced = true
-	r.childSync.Synced(r.ChildSync, a.UID, key, true)
+	r.childSync.Synced(r.ChildSync, a.UID, key, true, now)
 	return out, nil
 }
 

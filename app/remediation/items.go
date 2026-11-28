@@ -185,7 +185,10 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 
 	// 2. Stages, in StageOrder, each in isolation.
 	phaseStart := time.Now()
-	v := &ItemView{Key: k, Item: item.DeepCopyObject().(client.Object), Now: metav1.NewTime(clock().UTC().Truncate(time.Second))}
+	// The pass's one moment: the stages plan at it, to the second, and the
+	// kind's own pass at the same reading (itempass.Now).
+	moment := clock().UTC()
+	v := &ItemView{Key: k, Item: item.DeepCopyObject().(client.Object), Now: metav1.NewTime(moment.Truncate(time.Second))}
 	var (
 		merged         itempass.Contribution
 		sets           = map[k8s.FieldManager]itempass.Set{}
@@ -243,7 +246,7 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 	// that did not land (a conflict, an error, a path that returned before
 	// applying) stops here: no set, no effect.
 	phaseStart = time.Now()
-	pass := &itempass.Pass{Contribution: merged, Admitter: ir.admitterFor(k), View: item}
+	pass := &itempass.Pass{Contribution: merged, Admitter: ir.admitterFor(k), View: item, Now: moment}
 	if ir.Applies != nil {
 		pass.Applies = ir.Applies
 	}

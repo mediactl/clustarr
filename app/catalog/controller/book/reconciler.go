@@ -162,7 +162,7 @@ func (r *Reconciler) idleAtStart(ctx context.Context, o client.Object) bool {
 	if err != nil {
 		return false
 	}
-	return rollup.LeafIdleAtStart(IdleInputs(bk, monitored, time.Now().UTC()))
+	return rollup.LeafIdleAtStart(IdleInputs(bk, monitored, itempass.Now(ctx)))
 }
 
 func (r *Reconciler) reporter() rollup.Reporter { return rollup.Reporter{Recorder: r.Recorder} }
@@ -352,7 +352,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, bk *catalogv1alpha1.Bo
 	// removal re-announces it under the same envelope id rather than losing
 	// it; an object that never held the finalizer never reaches here.
 	if controllerutil.ContainsFinalizer(bk, name) {
-		r.publishItem(ctx, bk, events.ActionDeleted, time.Now().UTC())
+		r.publishItem(ctx, bk, events.ActionDeleted, itempass.Now(ctx))
 	}
 	if _, err := k8s.RemoveFinalizer(ctx, r.Client, bk, name); err != nil {
 		return ctrl.Result{}, err
@@ -374,7 +374,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, bk *catalogv1alpha1.Bo
 // (2026-11-10 design D4), since it cannot be searched until the gateway has
 // named it.
 func (r *Reconciler) reconcileNormal(ctx context.Context, bk *catalogv1alpha1.Book) (ctrl.Result, error) {
-	now := time.Now().UTC()
+	now := itempass.Now(ctx)
 	// The Book's own flag, and its Author's once design W1.3 lands in
 	// itemread.Monitored (D3).
 	monitored, err := itemread.Monitored(ctx, r.Client, bk)
