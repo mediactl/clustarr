@@ -20,6 +20,10 @@ import (
 	"container/heap"
 	"context"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // Floors (ADR-0025, parts 1 and 3; the resumable-reconcile design §3.3,
@@ -130,6 +134,10 @@ type floorSource struct {
 	out  map[int64]int32
 	low  seqHeap
 	told int64
+	// held is how many holds stand (the sum of out); the gauges are the
+	// source's own (observe).
+	held                int
+	heldGauge, lagGauge prometheus.Gauge
 }
 
 type seqHeap []int64
@@ -150,14 +158,38 @@ func (s *floorSource) hold(seq int64) {
 		heap.Push(&s.low, seq)
 	}
 	s.out[seq]++
+	s.held++
 }
 
 func (s *floorSource) drop(seq int64) {
-	if n := s.out[seq]; n <= 1 {
+	n, ok := s.out[seq]
+	if !ok {
+		return
+	}
+	s.held--
+	if n <= 1 {
 		delete(s.out, seq)
 	} else {
 		s.out[seq] = n - 1
 	}
+}
+
+// observe exports how the source's floor stands: the keys still holding
+// it, and how far it is behind what the source has delivered. Long after
+// a start has settled both read zero; a held count that stays up is a
+// floor some key pins, and from step 2.4 the warning that a start would
+// replay more than changed.
+func (s *floorSource) observe(floor int64) {
+	if s.heldGauge == nil {
+		s.heldGauge = metrics.FloorHeldKeys.WithLabelValues(s.name)
+		s.lagGauge = metrics.FloorLag.WithLabelValues(s.name)
+	}
+	head := max(s.seen, s.pending)
+	for _, v := range s.seenBy {
+		head = max(head, v)
+	}
+	s.heldGauge.Set(float64(s.held))
+	s.lagGauge.Set(float64(max(head-floor, 0)))
 }
 
 // floor is the source's floor now: what every watcher of it has dealt
@@ -340,7 +372,9 @@ func (w *wakeTable) tellLocked(sources map[uint8]struct{}) []toldFloor {
 	var out []toldFloor
 	for i := range sources {
 		s := w.sources[i]
-		if f := s.floor(); f > s.told {
+		f := s.floor()
+		s.observe(f)
+		if f > s.told {
 			s.told = f
 			out = append(out, toldFloor{name: s.name, created: s.created, floor: f})
 		}
