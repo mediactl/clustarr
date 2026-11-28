@@ -412,30 +412,52 @@ templ EpisodeRowView(ep EpisodeRow) {
 				if ep.AirDate != "" {
 					<time datetime={ ep.AirDate } title={ ep.AirDate }>{ ep.AirDateLabel }</time>
 				}
+				if ep.Quality != "" {
+					<span data-episode-quality>{ ep.Quality }</span>
+				}
 				if ep.File != nil {
+					// Only what is the matter (2026-11-28, the designer's round 3):
+					// a transcode, subtitles or markers that warn or failed.
+					@metaException(ep.File.Transcode, "data-transcode")
+					@metaException(ep.File.Subtitles, "data-subtitles")
+					@metaException(ep.File.Markers, "data-markers")
+				}
+			</span>
+			if ep.File != nil {
+				// The file's facts stay on the row for scripts and tests, not
+				// on its face: its video, audio, languages and score.
+				<span hidden data-file-facts>
 					@metaPart(ep.File.VideoCodec, "data-video")
 					@metaPart(ep.File.AudioCodec, "data-audio-codec")
 					if len(ep.File.Languages) > 0 {
 						<span data-languages={ strings.Join(ep.File.Languages, ",") }>
-							{ strings.Join(ep.File.Languages[:min(len(ep.File.Languages), LanguagesShown)], ", ") }
 							if more := ep.File.MoreLanguages(); len(more) > 0 {
-								<span title={ strings.Join(more, ", ") } data-more-languages={ fmt.Sprint(len(more)) }>{ fmt.Sprintf(" +%d", len(more)) }</span>
+								<span title={ strings.Join(more, ", ") } data-more-languages={ fmt.Sprint(len(more)) }></span>
 							}
 						</span>
 					}
 					if ep.File.Score != 0 {
-						<span data-score={ signed(ep.File.Score) }>Score { signed(ep.File.Score) }</span>
+						<span data-score={ signed(ep.File.Score) }></span>
 					}
-					@metaPart(ep.File.Transcode, "data-transcode")
-					@metaPart(ep.File.Subtitles, "data-subtitles")
-					@metaPart(ep.File.Markers, "data-markers")
-				}
-			</span>
+					@metaQuiet(ep.File.Transcode, "data-transcode")
+					@metaQuiet(ep.File.Subtitles, "data-subtitles")
+					@metaQuiet(ep.File.Markers, "data-markers")
+				</span>
+			}
 		}
 		@table.Cell(table.CellProps{Class: colP2}) {
-			@statusCell(ep.Status)
+			// The status only when it is not the plain "has its file": the
+			// quality is the meta line's.
+			if ep.Status.Kind != "file" || ep.Status.Warn {
+				@statusCell(ep.Status)
+			}
 		}
-		@table.Cell(table.CellProps{Class: "w-px py-1"}) {
+		@table.Cell(table.CellProps{Class: "w-px py-1 md:hidden"}) {
+			<a href={ templ.URL(ep.URL()) } class="flex text-label-3" aria-label={ "Open episode " + fmt.Sprint(ep.Number) }>
+				@icon.Icon("chevron-right")(icon.Props{Class: "size-4"})
+			</a>
+		}
+		@table.Cell(table.CellProps{Class: "w-px py-1 max-md:hidden"}) {
 			<span class="flex items-center justify-end gap-0.5">
 				<form hx-post={ ep.MonitorURL() } hx-target="closest tr" hx-swap="outerHTML" method="post" action={ templ.URL(ep.MonitorURL()) } class="contents">
 					<input type="hidden" name="return" value={ ep.ReturnURL() }/>
@@ -446,6 +468,28 @@ templ EpisodeRowView(ep EpisodeRow) {
 			</span>
 		}
 	}
+}
+
+// metaException is a file's cell on the meta line when it warns or failed,
+// in orange or red; nothing otherwise.
+templ metaException(c Cell, attr string) {
+	if c.Label != "" && (c.Tone == "warn" || c.Tone == "fail") {
+		<span class={ "whitespace-nowrap " + exceptionTone(c.Tone) } title={ c.Title } data-exception={ attr }>{ c.Label }</span>
+	}
+}
+
+// metaQuiet carries a file's cell for scripts and tests, off the row's face.
+templ metaQuiet(c Cell, attr string) {
+	if c.Label != "" {
+		<span title={ c.Title } { templ.Attributes{attr: c.Label}... }></span>
+	}
+}
+
+func exceptionTone(tone string) string {
+	if tone == "fail" {
+		return "text-red-300"
+	}
+	return "text-amber-300"
 }
 
 // metaPart is one part of an episode's meta line: its label in its tone,

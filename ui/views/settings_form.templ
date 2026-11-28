@@ -66,6 +66,21 @@ func (p FormPage) title() string {
 	return "Edit " + p.Form.Kind.Singular + " " + p.Name
 }
 
+// sheetTitle is the sheet's navigation-bar title: the action and the kind
+// in title case ("Edit Indexer", "New Root Folder"), the object's name its
+// General section's (2026-11-28: the name truncated the bar on a phone).
+func (p FormPage) sheetTitle() string {
+	words := strings.Fields(p.Form.Kind.Singular)
+	for i, w := range words {
+		words[i] = strings.ToUpper(w[:1]) + w[1:]
+	}
+	verb := "Edit"
+	if p.Form.Mode == forms.ModeNew {
+		verb = "New"
+	}
+	return verb + " " + strings.Join(words, " ")
+}
+
 // SettingsDialog is a kind's form in the modal region (owner, 2026-11-17:
 // "Modifying or adding configuration from the settings page should be done
 // within a modal"; until then a page of its own). The form (2026-09-29: shadcn-templ's
@@ -83,7 +98,7 @@ func (p FormPage) title() string {
 // input a submit was refused for.
 templ SettingsDialog(p FormPage) {
 	@FormDialog(FormDialogProps{
-		Title:       p.title(),
+		Title:       p.sheetTitle(),
 		Description: p.Form.Kind.Help,
 		Size:        FormDialogLg,
 		FormID:      "config-form",

@@ -172,8 +172,16 @@
     var p = popup();
     if (!p || !p.hasAttribute("data-modal-fresh") || !p.contains(e.target)) return;
     p.removeAttribute("data-modal-fresh");
-    if (matchMedia("(pointer: coarse)").matches && e.target.matches("input:not([type=checkbox]):not([type=radio]), textarea")) {
+    var coarse = matchMedia("(pointer: coarse)").matches;
+    if (coarse && e.target.matches("input:not([type=checkbox]):not([type=radio]), textarea")) {
       p.focus({ preventScroll: true });
+      return;
+    }
+    // The sheet's navigation bar is never where it starts (2026-11-28): the
+    // first editable field takes the focus, or on a touch screen the sheet.
+    if (e.target.closest("[data-sheet-bar]")) {
+      var first = coarse ? null : p.querySelector('[data-modal-body] :is(input:not([type=hidden]):not([readonly]):not([disabled]):not([tabindex="-1"]), textarea:not([readonly]), [data-slot="select-trigger"]:not([disabled]))');
+      (first || p).focus({ preventScroll: true });
     }
   });
 
