@@ -1,0 +1,182 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package remediation_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/config"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/remediation"
+	remediationmanager "github.com/mediactl/clustarr/app/remediation/manager"
+	"github.com/mediactl/clustarr/app/remediation/remediationtest"
+	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library/readwrite"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
+	"github.com/mediactl/clustarr/pkg/records"
+	"github.com/mediactl/clustarr/test/librarytest"
+)
+
+// TestASecondStartReckonsFromWhatTheFirstRecorded runs the loop twice on
+// one library store, as two managers one after the other, each recording
+// through the store's own writer and reading its start through the store's
+// own reader (the resumable-reconcile design §9). The first passes every
+// file and, settled, leaves the kind's cursor and each file's progress.
+// While no manager runs, one file's spec is changed, one is created and
+// one is deleted. The second start's reckoning names those three and no
+// other, counts the new one as never passed, and its start-up pass --
+// which still passes every file -- writes for nothing the reckoning missed.
+func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
+	e := remediationtest.Start(t)
+	store := librarytest.For(t, e.Config)
+	ctx := t.Context()
+	const ns = "second-start"
+	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	file := func(name string) types.NamespacedName {
+		remediationtest.ImportCreatesMediaFileFor(t, ctx, e.Admin, ns, name, commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "heat"},
+			"/data/movies/Heat (1995)/"+name+".mkv", 1000, at, remediationtest.Bluray1080p)
+		return types.NamespacedName{Namespace: ns, Name: name}
+	}
+	changed := e.File(t, ns, "changed", "/data/movies/Heat (1995)/changed.mkv")
+	gone, quiet := file("gone"), file("quiet")
+
+	probe := remediationtest.ProbeFake(func(v *remediation.View, _ int, out *catalogv1alpha1.MediaFileStatus) (remediation.Result, error) {
+		out.ProbeHash, out.MediaInfo = "h1", &commonv1.MediaInfo{Container: "mkv", VideoCodec: "h264", Audio: []commonv1.AudioStream{{Language: "eng"}}}
+		k8s.MarkTrue(v.File, &out.Conditions, catalogv1alpha1.MediaFileConditionProbed, "Probed", "probed")
+		return remediation.Result{}, nil
+	})
+	// run starts a manager with the loop on it, as cmd/manager wires the
+	// loop to the store, and returns the loop, its writer and its stop.
+	run := func() (*remediation.Reconciler, *readwrite.Progress, func()) {
+		opts := ctrl.Options{
+			Scheme:                 k8s.MustNewScheme(),
+			Metrics:                metricsserver.Options{BindAddress: "0"},
+			HealthProbeBindAddress: "0",
+			Controller:             config.Controller{SkipNameValidation: new(true)},
+			Cache:                  cache.Options{DefaultTransform: cache.TransformStripManagedFields()},
+		}
+		opts.Client.FieldOwner = k8s.DefaultFieldOwner
+		mgr, err := librarytest.NewManager(e.Config, opts)
+		require.NoError(t, err)
+		require.NoError(t, remediation.RegisterIndexes(ctx, mgr.GetFieldIndexer()))
+		loop := &remediation.Env{
+			Reader: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Bus: e.Bus,
+			IO: remediation.NewIOExecutor(2), Pacer: records.NewPacer(records.DefaultRates(), time.Now),
+		}
+		r, err := remediation.NewReconciler(mgr.GetClient(), loop, nil, remediation.Config{Concurrency: 2}, []remediation.Bound{remediation.Bind[int](probe)})
+		require.NoError(t, err)
+		p := &readwrite.Progress{DB: store.DB(), FlushEvery: 20 * time.Millisecond}
+		r.Progress, r.Start = remediationmanager.StoreProgress(p), remediationmanager.StoreStart(p, store)
+		store.ObserveLists(r.ListObserver())
+		require.NoError(t, r.SetupWithManager(mgr))
+		require.NoError(t, mgr.Add(manager.RunnableFunc(p.Run)))
+		mctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- mgr.Start(mctx) }()
+		stopped := false
+		stop := func() {
+			if stopped {
+				return
+			}
+			stopped = true
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil && !errors.Is(err, context.Canceled) {
+					t.Errorf("manager: %v", err)
+				}
+			case <-time.After(30 * time.Second):
+				t.Errorf("manager did not stop")
+			}
+			require.NoError(t, p.Flush(context.Background()))
+		}
+		t.Cleanup(stop)
+		return r, p, stop
+	}
+	source := "kind/MediaFile"
+	settled := func(p *readwrite.Progress, above int64) int64 {
+		var floor int64
+		require.Eventually(t, func() bool {
+			cs, err := p.Cursors(ctx)
+			floor = cs[source].Floor
+			return err == nil && floor > above
+		}, 60*time.Second, 100*time.Millisecond, "the settled start never wrote the kind's cursor above %d", above)
+		return floor
+	}
+	gauge := func(set string) float64 {
+		var m dto.Metric
+		require.NoError(t, metrics.StartShadowKeys.WithLabelValues(set).Write(&m))
+		return m.GetGauge().GetValue()
+	}
+	missed := func() float64 {
+		var m dto.Metric
+		require.NoError(t, metrics.StartShadowMissedTotal.WithLabelValues("MediaFile", "status").Write(&m))
+		return m.GetCounter().GetValue()
+	}
+
+	// The first manager: every file is passed, and the settled start leaves
+	// the kind's cursor.
+	first, p1, stop := run()
+	for _, nn := range []types.NamespacedName{changed, gone, quiet} {
+		require.Eventually(t, func() bool { return e.Get(t, nn).Status.ProbeHash == "h1" }, 30*time.Second, 20*time.Millisecond, "the first manager never passed %s", nn.Name)
+	}
+	floor := settled(p1, 0)
+	made, armed, _ := first.Reckoned()
+	assert.True(t, made)
+	assert.False(t, armed, "a start with no stored cursor was compared")
+	stop()
+
+	// While no manager runs.
+	e.Annotate(t, changed, "clustarr.io/test-second-start", "1")
+	mf := &catalogv1alpha1.MediaFile{}
+	mf.Namespace, mf.Name = gone.Namespace, gone.Name
+	require.NoError(t, e.Admin.Delete(ctx, mf))
+	require.True(t, apierrors.IsNotFound(e.Admin.Get(ctx, gone, &catalogv1alpha1.MediaFile{})), "setup: the deleted file's row is still there")
+	created := file("created")
+	missedBefore := missed()
+
+	// The second manager.
+	second, p2, _ := run()
+	require.Eventually(t, func() bool { made, _, _ := second.Reckoned(); return made }, 30*time.Second, 20*time.Millisecond, "the second start made no reckoning")
+	_, armed, wake := second.Reckoned()
+	assert.True(t, armed, "the second start had the first's cursor and was not compared")
+	key := func(nn types.NamespacedName) remediation.Key {
+		return remediation.Key{Kind: remediation.KindMediaFile, Namespace: nn.Namespace, Name: nn.Name}
+	}
+	assert.ElementsMatch(t, []remediation.Key{key(changed), key(gone), key(created)}, wake,
+		"the reckoning is not the file changed, the file deleted and the file created while no manager ran (%s was left alone)", quiet.Name)
+	assert.InDelta(t, 3, gauge("wake"), 0)
+	assert.InDelta(t, 1, gauge("unknown"), 0, "the file created while no manager ran is the one no pass was recorded for")
+	require.Eventually(t, func() bool { return e.Get(t, created).Status.ProbeHash == "h1" }, 30*time.Second, 20*time.Millisecond, "the second manager never passed the new file")
+	assert.Greater(t, settled(p2, floor), floor, "the second start's settled cursor is not past the first's")
+	assert.Zero(t, missed()-missedBefore, "the start-up pass wrote for a file the reckoning did not name")
+}

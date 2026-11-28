@@ -113,6 +113,9 @@ type wakeTable struct {
 	// start that falls back to one, when the reckoning failed or came too
 	// late.
 	passesAll bool
+	// listsObserved is whether the library store tells the loop of its
+	// lists (Reconciler.ListObserver was asked for).
+	listsObserved bool
 	// queue is the controller's queue, seen at a source's first add;
 	// running counts the passes begun and not ended; started is when the
 	// first began, which starts the watch for the start to settle.
