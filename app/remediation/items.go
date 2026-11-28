@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -148,7 +149,7 @@ func (ir *ItemReconciler) Reconcile(ctx context.Context, k Key) (reconcile.Resul
 	case unchanged:
 		outcome = passUnchanged
 	}
-	metrics.RemediationPassesTotal.WithLabelValues(string(k.Kind), outcome).Inc()
+	metrics.RemediationPassesTotal.WithLabelValues(string(k.Kind), outcome, Triggers(ctx)[0]).Inc()
 	if res.RequeueAfter > 0 && res.Priority == nil {
 		res.Priority = new(PriorityTimed)
 	}
@@ -450,13 +451,22 @@ func newItemObject(kind KeyKind) (client.Object, bool) {
 // sources (S24, S30, the delivery wakes and each Watcher stage's own),
 // deduplicated by name against seen.
 func (ir *ItemReconciler) Watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], seen map[string]bool) (*builder.TypedBuilder[Key], error) {
+	return ir.watch(mgr, b, seen, nil)
+}
+
+// watch is Watch with each source's adds noted in wakes under its name
+// (wakes.go); nil notes nothing.
+func (ir *ItemReconciler) watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], seen map[string]bool, wakes *wakeTable) (*builder.TypedBuilder[Key], error) {
 	if len(ir.Items) == 0 {
 		return b, nil
 	}
-	b = b.Watches(&catalogv1alpha1.MediaFile{}, ir.fileWakes())
+	b = b.Watches(&catalogv1alpha1.MediaFile{}, wakes.tagHandler(triggerFileItems, ir.fileWakes()))
 	for _, kind := range slices.Sorted(maps.Keys(ir.Items)) {
 		for _, w := range ir.Items[kind].Watches() {
-			b = b.Watches(w.Object, watchHandler(kind, w), builder.WithPredicates(w.Predicates...))
+			// A kind's own watch: named by what it watches ("own/Series"
+			// on an Episode key is the Episode path's watch of Series).
+			name := "own/" + reflect.TypeOf(w.Object).Elem().Name()
+			b = b.Watches(w.Object, wakes.tagHandler(name, watchHandler(kind, w)), builder.WithPredicates(w.Predicates...))
 		}
 	}
 	srcs, err := ir.sources(mgr)
@@ -469,10 +479,10 @@ func (ir *ItemReconciler) Watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], 
 		}
 		seen[s.Name] = true
 		if s.Raw != nil {
-			b = b.WatchesRawSource(s.Raw)
+			b = b.WatchesRawSource(wakes.tagSource(s.Name, s.Raw))
 			continue
 		}
-		b = b.Watches(s.Object, s.Handler, builder.WithPredicates(s.Predicates...))
+		b = b.Watches(s.Object, wakes.tagHandler(s.Name, s.Handler), builder.WithPredicates(s.Predicates...))
 	}
 	return b, nil
 }

@@ -115,6 +115,8 @@ type Reconciler struct {
 	acts                []Actuator
 	limiter             *WriteLimiter
 	keys                keyStates
+	// wakes is what asked for each queued key (wakes.go).
+	wakes *wakeTable
 }
 
 // NewReconciler binds the planners in Order and the actuators in their order.
@@ -144,6 +146,7 @@ func NewReconciler(c client.Client, env *Env, rec k8sevents.EventRecorder, cfg C
 	return &Reconciler{
 		Clock: time.Now, c: c, env: env, recorder: rec, cfg: cfg, planners: sorted, acts: acts,
 		limiter: NewWriteLimiter(cfg.BulkWritesPerSecond, cfg.BulkBurst),
+		wakes:   newWakeTable(),
 	}, nil
 }
 
@@ -166,7 +169,21 @@ func (r *Reconciler) PlannerNames() []PlannerName {
 // Reconcile runs one key's pass: a file key's (§3.4), or an item key's
 // through Items (§3.12).
 func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, error) {
-	ctx = logging.Subsystem(ctx, "remediation")
+	ctx = withTriggers(logging.Subsystem(ctx, "remediation"), r.wakes.take(k))
+	defer r.wakes.done()
+	res, err := r.pass(ctx, k)
+	// What this pass leaves its next, read when no source asks meanwhile:
+	// a due time's requeue is the timer's, anything sooner a retry.
+	switch {
+	case err != nil:
+		r.wakes.requeued(k, TriggerError)
+	case res.RequeueAfter > 0 && (res.Priority == nil || *res.Priority != PriorityTimed):
+		r.wakes.requeued(k, TriggerRetry)
+	}
+	return res, err
+}
+
+func (r *Reconciler) pass(ctx context.Context, k Key) (reconcile.Result, error) {
 	if k.Kind != KindMediaFile {
 		return r.Items.Reconcile(ctx, k)
 	}
@@ -198,8 +215,8 @@ const (
 	passError     = "error"
 )
 
-func (r *Reconciler) count(outcome string, res reconcile.Result) reconcile.Result {
-	metrics.RemediationPassesTotal.WithLabelValues(string(KindMediaFile), outcome).Inc()
+func (r *Reconciler) count(ctx context.Context, outcome string, res reconcile.Result) reconcile.Result {
+	metrics.RemediationPassesTotal.WithLabelValues(string(KindMediaFile), outcome, Triggers(ctx)[0]).Inc()
 	return res
 }
 
@@ -221,7 +238,7 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 			r.forgetGraftJobs(ctx, nn)
 			return reconcile.Result{}, nil
 		}
-		return r.count(passError, reconcile.Result{RequeueAfter: ks.transientBackoff(), Priority: new(0)}), nil
+		return r.count(ctx, passError, reconcile.Result{RequeueAfter: ks.transientBackoff(), Priority: new(0)}), nil
 	}
 	if k8s.IsDeleting(&mf) {
 		return reconcile.Result{}, nil
@@ -330,9 +347,9 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 		applied, err := k8s.Apply(ctx, r.c, k8s.ManagerCatalog, mac.WithResourceVersion(mf.ResourceVersion))
 		switch {
 		case apierrors.IsConflict(err):
-			return r.count(passConflict, reconcile.Result{RequeueAfter: ks.conflictBackoff(), Priority: new(0)}), nil
+			return r.count(ctx, passConflict, reconcile.Result{RequeueAfter: ks.conflictBackoff(), Priority: new(0)}), nil
 		case err != nil && IsTransient(err):
-			return r.count(passError, reconcile.Result{RequeueAfter: ks.transientBackoff(), Priority: new(0)}), nil
+			return r.count(ctx, passError, reconcile.Result{RequeueAfter: ks.transientBackoff(), Priority: new(0)}), nil
 		case err != nil:
 			return reconcile.Result{}, fmt.Errorf("remediation: main apply: %w", err)
 		}
@@ -347,7 +364,7 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 	changed := carried || !equality.Semantic.DeepEqual(normalize(rendered), normalize(v.Prev))
 	if changed && !anyUnpaced(results) {
 		if wait := r.limiter.Admit(mf.UID, now.Time); wait > 0 {
-			return r.count(passPaced, reconcile.Result{RequeueAfter: wait, Priority: new(PriorityTimed)}), nil
+			return r.count(ctx, passPaced, reconcile.Result{RequeueAfter: wait, Priority: new(PriorityTimed)}), nil
 		}
 	}
 	outcomeLabel := passUnchanged
@@ -367,9 +384,9 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 			}, 1)
 		switch {
 		case apierrors.IsConflict(err):
-			return r.count(passConflict, reconcile.Result{RequeueAfter: ks.conflictBackoff(), Priority: new(0)}), nil
+			return r.count(ctx, passConflict, reconcile.Result{RequeueAfter: ks.conflictBackoff(), Priority: new(0)}), nil
 		case err != nil && IsTransient(err):
-			return r.count(passError, reconcile.Result{RequeueAfter: ks.transientBackoff(), Priority: new(0)}), nil
+			return r.count(ctx, passError, reconcile.Result{RequeueAfter: ks.transientBackoff(), Priority: new(0)}), nil
 		case err != nil:
 			return reconcile.Result{}, fmt.Errorf("remediation: status apply: %w", err)
 		}
@@ -383,7 +400,7 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 	} else if v.Stale {
 		// The cache has not caught up with this process's last apply: a
 		// quiet pass now would end on a view that is behind (§3.7).
-		return r.count(passStale, reconcile.Result{RequeueAfter: ks.conflictBackoff(), Priority: new(0)}), nil
+		return r.count(ctx, passStale, reconcile.Result{RequeueAfter: ks.conflictBackoff(), Priority: new(0)}), nil
 	}
 
 	// The admission ledger counts the file from the status that is stored
@@ -437,7 +454,7 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 	if !casMissed && !transient && !slices.ContainsFunc(fails, outcome.failed) {
 		ks.clean()
 	}
-	return r.count(outcomeLabel, res), nil
+	return r.count(ctx, outcomeLabel, res), nil
 }
 
 // result is §3.11: the earliest Due and actuator wake, floored at 1 s;
@@ -584,7 +601,7 @@ func (r *Reconciler) gate() []bool {
 // each item kind's Watches, §3.12).
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	b := builder.TypedControllerManagedBy[Key](mgr).Named(ControllerName).
-		Watches(&catalogv1alpha1.MediaFile{}, mediaFileEvents(r.SubtitleProfileWake))
+		Watches(&catalogv1alpha1.MediaFile{}, r.wakes.tagHandler("S1", mediaFileEvents(r.SubtitleProfileWake)))
 	seen := map[string]bool{}
 	var watchers []Watcher
 	for _, p := range r.planners {
@@ -608,13 +625,13 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			}
 			seen[s.Name] = true
 			if s.Raw != nil {
-				b = b.WatchesRawSource(s.Raw)
+				b = b.WatchesRawSource(r.wakes.tagSource(s.Name, s.Raw))
 				continue
 			}
-			b = b.Watches(s.Object, s.Handler, builder.WithPredicates(s.Predicates...))
+			b = b.Watches(s.Object, r.wakes.tagHandler(s.Name, s.Handler), builder.WithPredicates(s.Predicates...))
 		}
 	}
-	b, err := r.Items.Watch(mgr, b, seen)
+	b, err := r.Items.watch(mgr, b, seen, r.wakes)
 	if err != nil {
 		return err
 	}
