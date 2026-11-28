@@ -188,8 +188,10 @@ func artistStatusLabel(v ArtistView) string {
 // its files-of-albums badge, its panel the group's table.
 templ albumGroupsSection(v ArtistView) {
 	<section data-section="albums" data-albums={ fmt.Sprint(v.AlbumCount()) } class="mb-8 space-y-8">
-		@sectionTitle("Albums")
+		// Each type's heading is a section's ("Albums 3/7", "Singles"), so no
+		// "Albums" stands over the first (2026-11-28, the designer's round 5).
 		if len(v.Groups) == 0 {
+			@sectionTitle("Albums")
 			@emptyNote("No albums yet: they arrive with the artist's metadata.", "panel rounded-xl border border-border bg-card", nil)
 		}
 		for _, g := range v.Groups {
@@ -203,10 +205,10 @@ templ albumGroupsSection(v ArtistView) {
 // the files-of-albums badge) and whose panel is the table.
 templ albumGroupComponent(g AlbumGroup) {
 	<div id={ "albums-" + g.Key } data-album-group={ g.Key } data-album-group-count={ fmt.Sprint(len(g.Rows)) } class="space-y-3">
-		<h3 class="flex items-baseline gap-2 text-title-3 text-label-1">
+		<h2 data-section-header class="flex items-baseline gap-2">
 			{ g.Label }
 			<span class="text-subheadline font-normal text-label-2 tabular-nums" data-album-group-files={ g.Count() }>{ g.Count() }</span>
-		</h3>
+		</h2>
 		// The Music app's discography (2026-11-28): a grid of square covers,
 		// a missing album dimmed with its glyph, its title and year under it.
 		<div data-album-grid class="grid grid-cols-2 gap-x-4 gap-y-5 @2xl/page:grid-cols-4 @5xl/page:grid-cols-6">

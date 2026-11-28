@@ -133,7 +133,7 @@ func TestAlbumTableRowReadsTheMetadata(t *testing.T) {
 	assert.Equal(t, "Album", row.TypeLabel())
 	assert.Equal(t, []string{"Live"}, row.SecondaryTypes)
 	assert.Equal(t, "1973-03-01", row.ReleaseDate)
-	assert.Equal(t, "Mar 1 1973", row.ReleaseDateLabel)
+	assert.Equal(t, "Mar 1, 1973", row.ReleaseDateLabel)
 	assert.Equal(t, "remaster", row.Disambiguation)
 	assert.Equal(t, "pink-floyd", row.Artist)
 	assert.Equal(t, "/library/default/artist/pink-floyd", row.ReturnURL())

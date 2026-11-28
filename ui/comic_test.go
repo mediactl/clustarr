@@ -257,8 +257,8 @@ func TestComicPageIsMylarsIssuesTable(t *testing.T) {
 	require.Regexp(t, `href="/library/default/issue/saga-001.0"[^>]*preload="mouseover"[^>]*data-issue-title[^>]*>\s*Chapter One\s*<`, page,
 		"the title opens the issue's page and preloads it")
 	require.Regexp(t, `data-issue-title[^>]*>\s*#7\s*<`, page, "an untitled issue is its number")
-	require.Contains(t, page, `<time datetime="2012-03-14" title="2012-03-14" data-cover-date>Mar 14 2012</time>`)
-	require.Contains(t, page, `<time datetime="2012-03-14" title="2012-03-14" data-store-date>Mar 14 2012</time>`)
+	require.Contains(t, page, `<time datetime="2012-03-14" title="2012-03-14" data-cover-date>Mar 14, 2012</time>`)
+	require.Contains(t, page, `<time datetime="2012-03-14" title="2012-03-14" data-store-date>Mar 14, 2012</time>`)
 	require.Contains(t, page, `hx-post="/library/default/issue/saga-004.0/search" hx-target="#action-status"`)
 	require.Contains(t, page, `hx-post="/library/default/issue/saga-004.0/search/interactive" hx-target="#issue-modal"`)
 	require.Contains(t, page, `hx-post="/library/default/issue/saga-004.0/monitor" hx-target="closest tr"`)

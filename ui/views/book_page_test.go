@@ -72,6 +72,6 @@ func TestBookXCrumbsAndTitle(t *testing.T) {
 	assert.Equal(t, "The Dispossessed: An Ambiguous Utopia", bookXPageTitle(v))
 
 	assert.Equal(t, "Releases Tomorrow", bookXReleasedLabel(BookRow{ReleaseDateLabel: "Tomorrow", Status: RowStatus{Kind: "unreleased"}}))
-	assert.Equal(t, "Released May 1 1974", bookXReleasedLabel(BookRow{ReleaseDateLabel: "May 1 1974", Status: RowStatus{Kind: "file"}}))
+	assert.Equal(t, "Released May 1, 1974", bookXReleasedLabel(BookRow{ReleaseDateLabel: "May 1, 1974", Status: RowStatus{Kind: "file"}}))
 	assert.Equal(t, "https://openlibrary.org/books/OL7353617M", BookXEdition{ID: "OL7353617M"}.URL())
 }

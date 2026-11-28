@@ -254,7 +254,7 @@ func TestBookRowsAreTheSeasonTables(t *testing.T) {
 	require.Regexp(t, `class="[^"]*bg-amber-500/20[^"]*"[^>]*title="Quality cutoff has not been met"[^>]*>EPUB<`, body,
 		"a file below the cutoff is an amber format badge")
 	require.Contains(t, body, `data-book-series="Earthsea #1"`, "the primary reading order, with its position")
-	require.Contains(t, body, `<time datetime="1974-05-01" title="1974-05-01">May 1 1974</time>`)
+	require.Contains(t, body, `<time datetime="1974-05-01" title="1974-05-01">May 1, 1974</time>`)
 	require.Contains(t, body, `hx-post="/library/default/book/left-hand/search" hx-target="#action-status"`)
 	require.Contains(t, body, `hx-post="/library/default/book/left-hand/search/interactive" hx-target="#book-modal"`)
 	requireTag(t, body[strings.Index(body, `data-book="left-hand"`):], `href="/library/default/book/left-hand"`, `data-book-title`, `preload="mouseover"`)
@@ -312,7 +312,7 @@ func TestBookDetailsServesTheModalToHTMXAndAPageOtherwise(t *testing.T) {
 	require.NotContains(t, modal, "<html")
 	require.Contains(t, modal, `data-book-modal="dispossessed"`)
 	require.Contains(t, modal, "Ursula K. Le Guin - The Dispossessed: An Ambiguous Utopia")
-	require.Contains(t, modal, "Released May 1 1974")
+	require.Contains(t, modal, "Released May 1, 1974")
 	require.Contains(t, modal, "Shevek, a physicist, travels from Anarres to Urras.")
 	require.Contains(t, modal, ">Science fiction<")
 	requireTag(t, modal, `data-book-file="dispossessed-file"`)
