@@ -59,6 +59,14 @@ const (
 
 // Applied is that memory for one field manager. It is an itempass.Applies.
 // Run writes what Applied was told; without Run nothing is persisted.
+//
+// The table also keeps, under a name that is no field manager's
+// (sync/children), the containers' child fan-out memo
+// (app/remediation/childsync): the same rows by uid, written behind and
+// read by primary key. What a row's 32 bytes mean is its manager's to say:
+// a declaration's digest for a field manager's applies, the time a fan-out
+// was recorded for sync/children. Nothing reads the column but through
+// this type.
 type Applied struct {
 	// DB is the library store's database.
 	DB *sql.DB
@@ -142,7 +150,7 @@ func (a *Applied) Unchanged(uid types.UID, rv string, digest [sha256.Size]byte) 
 	e, ok := a.cache[uid]
 	a.mu.Unlock()
 	if ok {
-		metrics.ItemApplyMemoryReadsTotal.WithLabelValues("memory").Inc()
+		metrics.ItemApplyMemoryReadsTotal.WithLabelValues(a.Manager, "memory").Inc()
 	} else {
 		e = a.read(uid)
 		a.mu.Lock()
@@ -172,7 +180,7 @@ func (a *Applied) Last(uid types.UID) (version string, digest [sha256.Size]byte,
 	e, held := a.cache[uid]
 	a.mu.Unlock()
 	if held {
-		metrics.ItemApplyMemoryReadsTotal.WithLabelValues("memory").Inc()
+		metrics.ItemApplyMemoryReadsTotal.WithLabelValues(a.Manager, "memory").Inc()
 	} else {
 		e = a.read(uid)
 		a.mu.Lock()
@@ -197,16 +205,16 @@ func (a *Applied) read(uid types.UID) appliedEntry {
 	)
 	start := time.Now()
 	err := a.DB.QueryRowContext(ctx, `SELECT version, digest FROM library.applied WHERE uid = $1 AND manager = $2`, string(uid), a.Manager).Scan(&e.version, &digest)
-	metrics.ItemApplyMemoryReadSeconds.WithLabelValues().Add(time.Since(start).Seconds())
+	metrics.ItemApplyMemoryReadSeconds.WithLabelValues(a.Manager).Add(time.Since(start).Seconds())
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		metrics.ItemApplyMemoryReadsTotal.WithLabelValues("none").Inc()
+		metrics.ItemApplyMemoryReadsTotal.WithLabelValues(a.Manager, "none").Inc()
 		return appliedEntry{}
 	case err != nil || len(digest) != sha256.Size:
-		metrics.ItemApplyMemoryReadsTotal.WithLabelValues("error").Inc()
+		metrics.ItemApplyMemoryReadsTotal.WithLabelValues(a.Manager, "error").Inc()
 		return appliedEntry{}
 	}
-	metrics.ItemApplyMemoryReadsTotal.WithLabelValues("store").Inc()
+	metrics.ItemApplyMemoryReadsTotal.WithLabelValues(a.Manager, "store").Inc()
 	copy(e.digest[:], digest)
 	e.known = true
 	return e
