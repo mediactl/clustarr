@@ -426,6 +426,17 @@ func (q taggedPriorityQueue) At(bucket, created string, revision uint64) workque
 	return taggedPriorityQueue{PriorityQueue: q.PriorityQueue, w: q.w, trigger: q.trigger, at: at}
 }
 
+// Resume says where a records waker's first watch of a bucket opens
+// (recordsource.Resumer): buckets.go.
+func (q taggedPriorityQueue) Resume(bucket, created string, last uint64) uint64 {
+	return q.w.resume(bucket, created, last)
+}
+
+// Behind is At for an entry written while no manager ran.
+func (q taggedPriorityQueue) Behind(bucket, created string, revision uint64) workqueue.TypedRateLimitingInterface[Key] {
+	return behindQueue{w: q.w, src: q.w.bucketAt(bucket, created), seq: int64(revision)} //nolint:gosec // a stream sequence
+}
+
 // Dealt records that this queue's waker has dealt with one entry.
 func (q taggedPriorityQueue) Dealt(bucket, created string, revision uint64) {
 	q.w.seenBy(q.w.bucketAt(bucket, created), q.trigger, int64(revision)) //nolint:gosec // a stream sequence

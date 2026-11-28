@@ -580,6 +580,19 @@ its kind is one. Three things the comparison needed that the design did not say:
 `clustarr_start_shadow_keys{set="fanout"}` counts the resources whose replay reached more
 than 256 keys; the reckoning's log names them.
 
+**(c2), record buckets as built** (`app/remediation/buckets.go`,
+`recordsource.Resumer`). Counting a floor below the watch's opening revision as a miss
+would have made every start with an agent at work a miss, so the shadow start does what
+2.4 will, short of queueing: a waker asks the loop where its first watch opens, and with a
+stored floor of the bucket's own incarnation below the bucket's end it opens there. The
+entries up to the end are what was written while no manager ran; `Start` returns only once
+they are dealt with, so before any worker runs. Each one's keys are named in the
+reckoning, not queued, and hold the entry's revision until passed, so a manager killed
+before its start-up pass ended leaves a floor below them. `clustarr_start_shadow_bucket_behind{bucket}`
+is the revisions caught up on; a bucket with no cursor, or another incarnation's, opens at
+its end and leaves the start uncompared (`-1`). 2.4's change here is one line: the
+entries written behind go to the queue, at low priority.
+
 **(c2)**: custom resources (the stored `handled_rv` against the cache; a stub for one
 deleted while no manager ran); the in-flight phases, downloads Pending with the NoSlot
 reason among them; a bucket's floor below the revision its waker's watch opened at, counted
