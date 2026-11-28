@@ -142,13 +142,24 @@ type wakeTable struct {
 	settleQuiet, settlePoll time.Duration
 }
 
+// StartUpPass says that a manager's start passes every key: the caches'
+// first lists wake them all, whatever changed. It is what a settled start
+// stands on when no reckoning accounts for a kind (wakeTable.passesAll).
+// The resumable-reconcile design's step 2.4 removes that pass and sets
+// this false in the same change -- initial-list events then wake nothing,
+// and a start's work is what its reckoning names -- and the guard that a
+// start with nothing changed makes no "@start" wake
+// (TestASecondStartReckonsFromWhatTheFirstRecorded's third start) turns
+// with it: it holds whichever this says.
+const StartUpPass = true
+
 func newWakeTable() *wakeTable {
 	w := &wakeTable{
 		now: map[Key]wakeNote{}, later: map[Key]uint8{}, names: map[string]struct{}{}, raw: map[string]struct{}{}, index: map[string]uint8{},
 		seqs: map[Key]seqNote{}, moreSeqs: map[Key][]srcSeq{}, flying: map[Key][]srcSeq{}, srcIndex: map[string]uint8{},
 		bucketWakers: map[string][]string{},
 		settleQuiet:  5 * time.Second, settlePoll: time.Second,
-		passesAll: true,
+		passesAll: StartUpPass,
 	}
 	// Index 0 is the timer's: a note that cannot be indexed reads as it.
 	for _, t := range []string{TriggerTimer, TriggerRetry, TriggerError} {
