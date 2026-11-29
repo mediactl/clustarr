@@ -57,12 +57,15 @@ type gateway struct {
 func (g *gateway) answer(subject string, in, out any) (bool, error) {
 	req, ok := in.(schema.MetadataRequest)
 	resp, okOut := out.(*schema.MetadataResponse)
-	if subject != events.RPCMetadataLookup || !ok || !okOut || req.Kind != commonv1.MediaKindEpisode {
+	if subject != events.RPCMetadataLookup || !ok || !okOut {
 		return false, nil
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	resp.Kind = commonv1.MediaKindEpisode
+	resp.Kind = req.Kind
+	if req.Kind != commonv1.MediaKindEpisode {
+		return true, nil // a container's children: none listed
+	}
 	for _, ep := range g.episodes[req.IDs["tvdb"]] {
 		raw, err := json.Marshal(ep)
 		if err != nil {
