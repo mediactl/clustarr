@@ -86,3 +86,30 @@ func TestDLQProjectorMarksAnItemThatExists(t *testing.T) {
 	assert.Equal(t, "me", got.Annotations["keep"])
 	assert.NotContains(t, got.Annotations, cataloghistory.AnnotationDeadLetterSeq)
 }
+
+// Every dead letter whose object resolves is told to the release hook with
+// the durable that gave up on it, a deleted item's too: the stream has
+// given up on the task whatever becomes of the annotation, and a dispatch
+// ledger frees its slot by it.
+func TestEveryResolvedDeadLetterIsReleased(t *testing.T) {
+	movie := &catalogv1alpha1.Movie{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "films", Name: "heat"},
+		Spec:       catalogv1alpha1.MovieSpec{TmdbID: 949, QualityProfileRef: "hd", RootFolderRef: "movies", Monitored: new(true)},
+	}
+	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(movie).Build()
+	type released struct {
+		consumer string
+		target   cataloghistory.Target
+	}
+	var got []released
+	proj := history.NewDLQProjector(history.DLQDeps{Client: c, Recorder: &fakeRecorder{}, Release: func(consumer string, tg cataloghistory.Target) {
+		got = append(got, released{consumer, tg})
+	}})
+	require.NoError(t, proj.Handle(context.Background(), deadLetter(t, "films", commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "heat"})))
+	require.NoError(t, proj.Handle(context.Background(), deadLetter(t, "books", commonv1.MediaRef{Kind: commonv1.MediaKindBook, Name: "the-idiot"})))
+	require.Len(t, got, 2, "a dead letter was not released")
+	assert.Equal(t, "catalog-search-normal", got[0].consumer)
+	assert.Equal(t, "Movie", got[0].target.Kind)
+	assert.Equal(t, "heat", got[0].target.Name)
+	assert.Equal(t, "Book", got[1].target.Kind, "a deleted item's dead letter was not released")
+}

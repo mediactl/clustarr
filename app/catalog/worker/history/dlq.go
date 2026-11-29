@@ -60,6 +60,15 @@ type DLQDeps struct {
 	// in-memory bus has no stream to read) just leaves the sequence out.
 	DLQ cataloghistory.DLQReader
 
+	// Release, when set, is told of every dead letter whose object resolves,
+	// with the durable that gave up on it (Clustarr-DLQ-Consumer): a
+	// dispatch ledger frees the task's slot by it. Every task a stream gives
+	// up on lands here -- a handler's term copies it first, and a final
+	// delivery that lapsed is copied from its MAX_DELIVERIES advisory -- so
+	// it is the one place both are seen. Called again when Handle is
+	// retried; a release is idempotent.
+	Release func(consumer string, t cataloghistory.Target)
+
 	// Owners resolves a grab entry to its owner (the manager's
 	// remediation.item.download, ADR-0019 §8.5), so a Download-keyed dead
 	// letter lands on the owner. nil resolves as before.
@@ -253,6 +262,11 @@ func (p *DLQProjector) handle(ctx context.Context, m events.Message) error {
 	// Before the outcome: a copy whose annotation fails is still a copy, so
 	// the advisory intake must not annotate it a second way.
 	p.reportSeen(env.Header(events.HeaderDLQMsgID))
+	// Whatever becomes of the annotation (a deleted item has none), the
+	// stream has given up on the task: its slot goes.
+	if p.Deps.Release != nil && target.KindKnown() {
+		p.Deps.Release(consumer, target)
+	}
 
 	switch {
 	case target.KindKnown():
