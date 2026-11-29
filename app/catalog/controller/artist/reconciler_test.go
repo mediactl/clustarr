@@ -239,7 +239,7 @@ func TestAFailedAlbumListingHoldsTheArtistsNextLookup(t *testing.T) {
 	refresh := func(at time.Time) {
 		t.Helper()
 		metaAC := catalogac.Artist(a.Name, a.Namespace).WithStatus(catalogac.ArtistStatus().WithMetadata(
-			catalogac.ArtistMetadata().WithName("Cher").WithRefreshedAt(metav1.NewTime(at)).WithSchemaVersion(pkgmetadata.SchemaVersion(commonv1.MediaKindArtist))))
+			currentDocument().WithName("Cher").WithRefreshedAt(metav1.NewTime(at)).WithSchemaVersion(pkgmetadata.SchemaVersion(commonv1.MediaKindArtist))))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
@@ -354,7 +354,7 @@ func TestArtistReconcilerNeverClaimsStatusMetadata(t *testing.T) {
 	// own apply has something to (not) collide with.
 	metaAC := catalogac.Artist(a.Name, a.Namespace).WithStatus(
 		catalogac.ArtistStatus().WithMetadata(
-			catalogac.ArtistMetadata().WithName("Radiohead").WithRefreshedAt(metav1.Now()),
+			currentDocument().WithName("Radiohead").WithRefreshedAt(metav1.Now()),
 		),
 	)
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
@@ -421,7 +421,7 @@ func TestArtistReconcilerCreatesAlbumsFilteredByProfile(t *testing.T) {
 
 	metaAC := catalogac.Artist(a.Name, a.Namespace).WithStatus(
 		catalogac.ArtistStatus().WithMetadata(
-			catalogac.ArtistMetadata().WithName("Radiohead").WithRefreshedAt(metav1.Now()),
+			currentDocument().WithName("Radiohead").WithRefreshedAt(metav1.Now()),
 		),
 	)
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
@@ -513,7 +513,7 @@ func TestArtistReconcilerNeverTouchesAnExistingAlbumsSpec(t *testing.T) {
 	refreshMetadata := func(refreshedAt metav1.Time) {
 		t.Helper()
 		metaAC := catalogac.Artist(a.Name, a.Namespace).WithStatus(catalogac.ArtistStatus().WithMetadata(
-			catalogac.ArtistMetadata().WithName("Radiohead").WithRefreshedAt(refreshedAt)))
+			currentDocument().WithName("Radiohead").WithRefreshedAt(refreshedAt)))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
@@ -612,7 +612,7 @@ func TestArtistReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		require.NoError(t, c.Create(ctx, a))
 
 		metaAC := catalogac.Artist(a.Name, a.Namespace).WithStatus(catalogac.ArtistStatus().WithMetadata(
-			catalogac.ArtistMetadata().WithName("Steady State").WithRefreshedAt(metav1.Now())))
+			currentDocument().WithName("Steady State").WithRefreshedAt(metav1.Now())))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
@@ -677,7 +677,7 @@ func TestArtistReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 
 		oldRefresh := metav1.NewTime(time.Now().Add(-10 * 24 * time.Hour))
 		staleAC := catalogac.Artist(before.Name, before.Namespace).WithStatus(catalogac.ArtistStatus().WithMetadata(
-			catalogac.ArtistMetadata().WithName("Steady State").WithRefreshedAt(oldRefresh)))
+			currentDocument().WithName("Steady State").WithRefreshedAt(oldRefresh)))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, staleAC)
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
@@ -808,7 +808,7 @@ func TestArtistReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		rename := func(t *testing.T, name string) {
 			t.Helper()
 			ac := catalogac.Artist(req.Name, req.Namespace).WithStatus(catalogac.ArtistStatus().WithMetadata(
-				catalogac.ArtistMetadata().WithName(name).WithRefreshedAt(metav1.Now())))
+				currentDocument().WithName(name).WithRefreshedAt(metav1.Now())))
 			_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, ac)
 			require.NoError(t, err)
 			require.Eventually(t, func() bool {

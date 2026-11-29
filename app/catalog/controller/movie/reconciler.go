@@ -288,6 +288,10 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, m *catalogv1alpha1.Mov
 			WithAddOptionsApplied(m.Status.AddOptionsApplied)
 		statusAC = reassertKnownStatus(statusAC, m)
 		statusAC = statusAC.WithConditions(k8s.ConditionACs(m.Status.Conditions)...)
+		// A deleting item keeps its ask for its document as it stands: an
+		// apply that released it would move the version under the finalizer's
+		// removal.
+		statusAC.MetadataDispatch = metadatainputs.DispatchAC(m.Status.MetadataDispatch)
 		if conflicted, err := itemstatus.Apply(ctx, r.Client, m, catalogac.Movie(m.Name, m.Namespace).WithStatus(withEntries(ctx, statusAC, m))); err != nil || conflicted {
 			return itemstatus.Requeue(conflicted), err
 		}
@@ -380,18 +384,34 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, m *catalogv1alpha1.Mov
 	// item in an upgraded library would otherwise drop to Pending together.
 	outdated := !stale && m.Status.Metadata.SchemaVersion < metadata.SchemaVersion(commonv1.MediaKindMovie)
 
+	var dispatch *catalogv1alpha1.MetadataDispatch
 	if stale || outdated {
+		// The ask is on record (status.metadataDispatch): the item asks
+		// once, and until the retry has passed since, or its inputs move,
+		// a pass publishes nothing and is owed again at the retry
+		// (metadatainputs.PlanAsk). Asked on every pass, as it was until
+		// 2026-11-28, no pass of an item awaiting its document wrote
+		// nothing.
+		in := metadatainputs.For(m)
+		ask := metadatainputs.PlanAsk(m.Status.MetadataDispatch, metadatainputs.Hash(in), now)
+		dispatch = m.Status.MetadataDispatch
+		// What the pass's applies carry of the ask from here: the one on
+		// record, until this pass makes its own (an early return keeps it).
+		statusAC.MetadataDispatch = metadatainputs.DispatchAC(dispatch)
+		refreshIn = min(refreshIn, ask.In)
+		if stale {
+			refreshIn = ask.In
+		}
 		// The task carries what the refresh asks for -- the item and its
 		// inputs, answered in clustarr-item-metadata (ADR-0019 §7.1) -- under
-		// Msg-Id metadata/<uid>/<inputsHash>.
-		subject, env, err := metadatainputs.Task(m, metadatainputs.For(m), events.PriorityNormal, now)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		// Admitted by the dispatch ledger (ruling R23): a refusal publishes
+		// Msg-Id metadata/<uid>/<inputsHash>. Admitted by the dispatch
+		// ledger (ruling R23): a refusal publishes nothing, records
 		// nothing, and the item path requeues the pass after the wait.
-		seq := metadatainputs.Seq(now)
-		if itempass.Admit(itempass.From(ctx), metadatainputs.Durable, seq) {
+		if seq := ask.Dispatch.Seq; ask.Publish && itempass.Admit(itempass.From(ctx), metadatainputs.Durable, seq) {
+			subject, env, err := metadatainputs.Task(m, in, events.PriorityNormal, now)
+			if err != nil {
+				return ctrl.Result{}, err
+			}
 			_, pubErr := r.Bus.Publish(ctx, subject, env)
 			if pubErr != nil {
 				if errors.Is(pubErr, events.ErrQueueFull) {
@@ -410,6 +430,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, m *catalogv1alpha1.Mov
 			}
 			itempass.Published(itempass.From(ctx), metadatainputs.Durable, seq)
 			k8s.MarkFalse(m, &conditions, catalogv1alpha1.MovieConditionQueueFull, "Published", "metadata task published")
+			dispatch = ask.Dispatch
 		}
 		if outdated {
 			k8s.MarkTrue(m, &conditions, catalogv1alpha1.MovieConditionMetadataReady, "Upgrading",
@@ -420,6 +441,10 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, m *catalogv1alpha1.Mov
 	} else {
 		k8s.MarkTrue(m, &conditions, catalogv1alpha1.MovieConditionMetadataReady, k8s.ReasonReconciled, "metadata is fresh")
 	}
+	// The ask stands on every apply from here while the document is
+	// awaited; a document that has landed leaves none to send, which
+	// releases the block -- on an early return too.
+	statusAC.MetadataDispatch = metadatainputs.DispatchAC(dispatch)
 
 	var available bool
 	var availableAt time.Time
@@ -815,37 +840,40 @@ func classificationAC(c *catalogv1alpha1.MovieClassification) *catalogac.MovieCl
 	return ac
 }
 
-// movieRefreshState derives the metadata.RefreshTTL state bucket from a
-// Movie's own cached metadata, per pkg/metadata/refresh.go's bucket names
-// (not docs/research/quality.md's unrelated 90-day Sonarr "Recent"
-// episode-monitor window).
 // documentDue reports whether m's metadata document, which it has, is due
 // a refresh at now, and how long until this pass is owed again for the
 // document's sake: until it comes due, or, once it has, until a second ask
 // is no longer a duplicate. It is due at the moment its wake lands
 // (metadata.RefreshDue), not at the bare ttl: a pass inside the spread
 // reads the document as the pass before it did.
-func documentDue(m *catalogv1alpha1.Movie, now time.Time) (due bool, in time.Duration) {
-	refreshed := m.Status.Metadata.RefreshedAt.Time
-	ttl := metadata.RefreshTTL(commonv1.MediaKindMovie, movieRefreshState(m.Status.Metadata, now), refreshed)
-	if metadata.RefreshDue(ttl, refreshed, now, string(m.UID)) {
-		return true, metadata.RefreshRetry
-	}
-	return false, metadata.RefreshWake(ttl, refreshed, now, string(m.UID))
+func documentDue(m *catalogv1alpha1.Movie, now time.Time) (bool, time.Duration) {
+	// The due moment is the film's own, whatever moment it is asked at:
+	// its refresh state is read where it changes (metadata.DueAt), so the
+	// wake a pass names does not move when the recent window closes.
+	due := metadata.DueAt(commonv1.MediaKindMovie, m.Status.Metadata.RefreshedAt.Time, string(m.UID), func(at time.Time) (string, time.Time) {
+		return movieRefreshStateAt(m.Status.Metadata, at)
+	})
+	return metadata.DocumentDueAt(due, now)
 }
 
-func movieRefreshState(meta *catalogv1alpha1.MovieMetadata, now time.Time) string {
+// movieRefreshStateAt derives the metadata.RefreshTTL state bucket from a
+// Movie's own cached metadata, per pkg/metadata/refresh.go's bucket names
+// (not docs/research/quality.md's unrelated 90-day Sonarr "Recent"
+// episode-monitor window): the film's refresh state at a moment, and the
+// moment it next changes by the clock alone (zero: never): a released film
+// is "recent" until ReleasedRecentWindow after its latest release date.
+func movieRefreshStateAt(meta *catalogv1alpha1.MovieMetadata, at time.Time) (string, time.Time) {
 	switch meta.Status {
 	case catalogv1alpha1.MovieReleaseStatusTBA, catalogv1alpha1.MovieReleaseStatusAnnounced:
-		return metadata.RefreshStateAnnounced
+		return metadata.RefreshStateAnnounced, time.Time{}
 	case catalogv1alpha1.MovieReleaseStatusInCinemas:
-		return metadata.RefreshStateInCinemas
+		return metadata.RefreshStateInCinemas, time.Time{}
 	default: // released
 		latest := latestReleaseDate(meta)
-		if !latest.IsZero() && now.Sub(latest) < ReleasedRecentWindow {
-			return metadata.RefreshStateReleasedRecent
+		if !latest.IsZero() && at.Sub(latest) < ReleasedRecentWindow {
+			return metadata.RefreshStateReleasedRecent, latest.Add(ReleasedRecentWindow)
 		}
-		return metadata.RefreshStateReleasedOld
+		return metadata.RefreshStateReleasedOld, time.Time{}
 	}
 }
 

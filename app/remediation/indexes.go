@@ -119,6 +119,16 @@ func RegisterIndexes(ctx context.Context, idx client.FieldIndexer) error {
 			return fmt.Errorf("remediation: register %s on %T: %w", itemread.SeasonSearchInFlightIndex, obj, err)
 		}
 	}
+	// The asks for a metadata document on record: the dispatch ledger
+	// rebuilds the metadata durable's slots from them (metadata.LedgerSource).
+	for _, obj := range []client.Object{
+		&catalogv1alpha1.Movie{}, &catalogv1alpha1.Series{}, &catalogv1alpha1.Album{}, &catalogv1alpha1.Artist{},
+		&catalogv1alpha1.Author{}, &catalogv1alpha1.Book{}, &catalogv1alpha1.Audiobook{}, &catalogv1alpha1.Comic{},
+	} {
+		if err := idx.IndexField(ctx, obj, itemread.MetadataAskedIndex, itemread.MetadataAskedValues); err != nil {
+			return fmt.Errorf("remediation: register %s on %T: %w", itemread.MetadataAskedIndex, obj, err)
+		}
+	}
 	for _, obj := range []client.Object{&catalogv1alpha1.Series{}, &catalogv1alpha1.Movie{}} {
 		if err := idx.IndexField(ctx, obj, itemread.AnimeIndex, itemread.AnimeValues); err != nil {
 			return fmt.Errorf("remediation: register %s on %T: %w", itemread.AnimeIndex, obj, err)

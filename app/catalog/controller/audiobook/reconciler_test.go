@@ -633,7 +633,7 @@ func TestAudiobookReconcilerRealController(t *testing.T) {
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata,
 			catalogac.Audiobook(m.Name, m.Namespace).WithStatus(
 				catalogac.AudiobookStatus().WithMetadata(
-					catalogac.AudiobookMetadata().WithTitle("Guards! Guards!").WithRefreshedAt(metav1.Now()),
+					currentDocument().WithTitle("Guards! Guards!").WithRefreshedAt(metav1.Now()),
 				),
 			))
 		require.NoError(t, err)
@@ -682,7 +682,7 @@ func TestAudiobookReconcilerRealController(t *testing.T) {
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata,
 			catalogac.Audiobook(m.Name, m.Namespace).WithStatus(
 				catalogac.AudiobookStatus().WithMetadata(
-					catalogac.AudiobookMetadata().WithTitle("Guards! Guards!").WithRefreshedAt(metav1.Now()),
+					currentDocument().WithTitle("Guards! Guards!").WithRefreshedAt(metav1.Now()),
 				),
 			))
 		require.NoError(t, err)
@@ -868,7 +868,7 @@ func TestAudiobookReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 
 		metaAC := catalogac.Audiobook(m.Name, m.Namespace).WithStatus(
 			catalogac.AudiobookStatus().WithMetadata(
-				catalogac.AudiobookMetadata().WithTitle("Steady State").WithRefreshedAt(metav1.Now()),
+				currentDocument().WithTitle("Steady State").WithRefreshedAt(metav1.Now()),
 			),
 		)
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
@@ -919,7 +919,7 @@ func TestAudiobookReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		oldRefresh := metav1.NewTime(time.Now().Add(-40 * 24 * time.Hour))
 		staleAC := catalogac.Audiobook(before.Name, before.Namespace).WithStatus(
 			catalogac.AudiobookStatus().WithMetadata(
-				catalogac.AudiobookMetadata().WithTitle("Steady State").WithRefreshedAt(oldRefresh),
+				currentDocument().WithTitle("Steady State").WithRefreshedAt(oldRefresh),
 			),
 		)
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, staleAC)
@@ -1029,7 +1029,7 @@ func TestAudiobookReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 			t.Helper()
 			ac := catalogac.Audiobook(before.Name, before.Namespace).WithStatus(
 				catalogac.AudiobookStatus().WithMetadata(
-					catalogac.AudiobookMetadata().WithTitle(title).WithRefreshedAt(metav1.Now()),
+					currentDocument().WithTitle(title).WithRefreshedAt(metav1.Now()),
 				),
 			)
 			_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, ac)

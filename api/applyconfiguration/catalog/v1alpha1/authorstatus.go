@@ -32,6 +32,11 @@ import (
 type AuthorStatusApplyConfiguration struct {
 	// ObservedGeneration is the generation of the spec this status reflects.
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
+	// MetadataDispatch is the outstanding ask for the metadata document:
+	// when the item asked the gateway, and with which inputs. While it
+	// stands and the retry has not passed the item asks nothing more.
+	// Written under catalog; absent once the document has landed.
+	MetadataDispatch *MetadataDispatchApplyConfiguration `json:"metadataDispatch,omitempty"`
 	// Conditions represent the latest available observations of the author's state.
 	Conditions []v1.ConditionApplyConfiguration `json:"conditions,omitempty"`
 	// Metadata is the cached provider metadata.
@@ -67,6 +72,14 @@ func AuthorStatus() *AuthorStatusApplyConfiguration {
 // If called multiple times, the ObservedGeneration field is set to the value of the last call.
 func (b *AuthorStatusApplyConfiguration) WithObservedGeneration(value int64) *AuthorStatusApplyConfiguration {
 	b.ObservedGeneration = &value
+	return b
+}
+
+// WithMetadataDispatch sets the MetadataDispatch field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the MetadataDispatch field is set to the value of the last call.
+func (b *AuthorStatusApplyConfiguration) WithMetadataDispatch(value *MetadataDispatchApplyConfiguration) *AuthorStatusApplyConfiguration {
+	b.MetadataDispatch = value
 	return b
 }
 

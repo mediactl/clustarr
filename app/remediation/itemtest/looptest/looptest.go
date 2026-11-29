@@ -54,6 +54,7 @@ import (
 	"github.com/mediactl/clustarr/app/intake"
 	"github.com/mediactl/clustarr/app/remediation"
 	rmanager "github.com/mediactl/clustarr/app/remediation/manager"
+	metadatastage "github.com/mediactl/clustarr/app/remediation/metadata"
 	searchstage "github.com/mediactl/clustarr/app/remediation/search"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
@@ -280,6 +281,7 @@ func Start(t *testing.T, cfg *rest.Config, o Options) *Loop {
 	require.NoError(t, err)
 	l.Ledger.Register(searchstage.LedgerSource{})
 	l.Ledger.Register(searchstage.SeasonLedgerSource{})
+	l.Ledger.Register(metadatastage.LedgerSource{})
 	require.NoError(t, mgr.Add(l.Ledger))
 	if o.Intake {
 		require.NoError(t, mgr.Add(&intake.CandidateConsumer{Bus: bus, Inbox: l.Inbox, Topology: events.Default(), Now: clock.Now}))

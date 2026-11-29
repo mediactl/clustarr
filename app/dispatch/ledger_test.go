@@ -411,3 +411,47 @@ func TestABudgetRefusalOnASearchLaneWaitsForAWake(t *testing.T) {
 	l.Answered(meta.Name, dispatch.Key{Kind: "Movie", Namespace: "media", Name: "meta-0"}, 1)
 	assert.Empty(t, l.Wakes(), "and never wakes")
 }
+
+// lapsingSource is a source whose slots still lapse (dispatch.LapsingSource).
+type lapsingSource struct{ source }
+
+func (lapsingSource) Lapses() bool { return true }
+
+// TestALapsingSourcesSlotsLapseFromTheAsk: a durable whose asks status
+// records (the metadata asks) is rebuilt after a leader change, and its
+// slots still lapse after AckWait × MaxDeliver, counted from each ask: one
+// already past it while no leader held the ledger is not restored, and one
+// published after the rebuild lapses as an unrebuilt durable's does. As a
+// plain rebuildable durable a lost answer held its slot until the item asked
+// again at its retry.
+func TestALapsingSourcesSlotsLapseFromTheAsk(t *testing.T) {
+	const durable = events.ConsumerCatalogMetadata
+	clk := clockwork.NewFakeClockAt(t0)
+	spec, ok := events.Default().Consumer(durable)
+	require.True(t, ok)
+	lapse := spec.AckWait * time.Duration(spec.MaxDeliver)
+	require.Positive(t, lapse)
+	key := func(name string) dispatch.Key { return dispatch.Key{Kind: "Movie", Namespace: "media", Name: name} }
+	l := newLedger(clk, dispatch.Options{})
+	l.Register(&lapsingSource{source{durable: durable, outs: []dispatch.Outstanding{
+		{Key: key("recent"), Seq: 10, At: t0.Add(-time.Minute)},
+		{Key: key("long-ago"), Seq: 11, At: t0.Add(-lapse - time.Minute)},
+		{Key: key("unstamped"), Seq: 12},
+	}}})
+	require.NoError(t, l.Rebuild(t.Context()))
+	assert.Equal(t, 2, l.Outstanding(durable), "an ask that lapsed while no leader held the ledger was restored")
+	assert.True(t, l.Holds(durable, key("recent"), 10))
+	assert.False(t, l.Holds(durable, key("long-ago"), 11))
+
+	// Half a minute short of a lapse counted from the rebuild, and past
+	// the one counted from the ask a minute before it.
+	clk.Advance(lapse - 30*time.Second)
+	l.Admit(durable, key("other"), 1) // admission lapses what is due
+	assert.True(t, l.Holds(durable, key("unstamped"), 12), "an ask with no moment lapsed before its time from the rebuild")
+	assert.False(t, l.Holds(durable, key("recent"), 10), "the recent ask did not lapse counted from when it was made")
+
+	l.Published(durable, key("other"), 1)
+	clk.Advance(lapse + time.Second)
+	l.Admit(durable, key("later"), 1)
+	assert.False(t, l.Holds(durable, key("other"), 1), "a slot published after the rebuild never lapsed")
+}

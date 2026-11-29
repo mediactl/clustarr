@@ -78,7 +78,10 @@ func MetadataStale(m *catalogv1alpha1.Audiobook, now time.Time) (stale, outdated
 		return true, false
 	}
 	ttl := metadata.RefreshTTL(commonv1.MediaKindAudiobook, metadata.RefreshStateActive, md.RefreshedAt.Time)
-	stale = now.Sub(md.RefreshedAt.Time) >= ttl
+	// Due when the item's own wake for it lands (RefreshIn), not at the
+	// bare ttl: a pass inside the spread reads the document as the pass
+	// before it did.
+	stale = metadata.RefreshDue(ttl, md.RefreshedAt.Time, now, string(m.UID))
 	return stale, !stale && md.SchemaVersion < metadata.SchemaVersion(commonv1.MediaKindAudiobook)
 }
 
@@ -101,4 +104,20 @@ func IdleInputs(m *catalogv1alpha1.Audiobook, monitored bool, now time.Time) rol
 		SearchInFlight:     m.Status.SearchDispatch.InFlight(),
 		Conditions:         m.Status.Conditions,
 	}
+}
+
+// RefreshIn is how long from now the Audiobook's pass is owed again for its
+// document's sake (Movie's refreshIn, Album's RefreshIn): when the document
+// comes due (MetadataStale), or, while a refresh is asked for, once a
+// second ask is no longer a duplicate -- the reconcile names its own ask's
+// retry in that case. Nothing else wakes a Audiobook at either moment: until
+// 2026-11-28 it had no such wake, and its document was refreshed by
+// whatever pass came first after the ttl, a manager's start most often.
+func RefreshIn(m *catalogv1alpha1.Audiobook, now time.Time) time.Duration {
+	if stale, _ := MetadataStale(m, now); stale {
+		return metadata.RefreshRetry
+	}
+	refreshed := m.Status.Metadata.RefreshedAt.Time
+	ttl := metadata.RefreshTTL(commonv1.MediaKindAudiobook, metadata.RefreshStateActive, refreshed)
+	return metadata.RefreshWake(ttl, refreshed, now, string(m.UID))
 }

@@ -57,12 +57,20 @@ func TestRefreshTTLPortsTheArrHeuristics(t *testing.T) {
 	}
 }
 
+// A record untouched for longer than the hard cap is due whatever its
+// bucket, and the ttl is a function of the record alone: the same answer at
+// any moment it is asked (it read the process's clock until 2026-11-28).
 func TestRefreshTTLForcesAnImmediateRefreshPastTheHardCap(t *testing.T) {
-	stale := time.Now().Add(-200 * 24 * time.Hour) // past the 180-day hard cap
-
-	got := metadata.RefreshTTL(commonv1.MediaKindMovie, metadata.RefreshStateReleasedOld, stale)
-
-	require.Zero(t, got, "a record untouched for 200 days must refresh immediately regardless of its bucket")
+	refreshed := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	now := refreshed.Add(200 * 24 * time.Hour) // past the 180-day hard cap
+	for _, kind := range []commonv1.MediaKind{commonv1.MediaKindMovie, commonv1.MediaKindSeries, commonv1.MediaKindArtist, commonv1.MediaKindAuthor, commonv1.MediaKindComic} {
+		for _, state := range []string{"", metadata.RefreshStateReleasedOld, metadata.RefreshStateEndedOld, metadata.RefreshStateCrosswalk, metadata.RefreshStateCompleted} {
+			ttl := metadata.RefreshTTL(kind, state, refreshed)
+			require.LessOrEqual(t, ttl, 180*24*time.Hour, "%s %q: a ttl past the hard cap", kind, state)
+			require.True(t, metadata.RefreshDue(ttl, refreshed, now, "uid-a"), "%s %q: a record untouched for 200 days must refresh regardless of its bucket", kind, state)
+			require.Equal(t, ttl, metadata.RefreshTTL(kind, state, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)), "%s %q: the ttl depends on when the record was refreshed", kind, state)
+		}
+	}
 }
 
 // A document is looked at again once its ttl has run out, no more than a
@@ -157,4 +165,49 @@ func TestSchemaVersionIsEachKindsOwn(t *testing.T) {
 	require.Equal(t, "metadata-schema10", metadata.RefreshPurpose(commonv1.MediaKindSeries, true))
 	require.Equal(t, "metadata-schema9", metadata.RefreshPurpose(commonv1.MediaKindAlbum, true))
 	require.Equal(t, "metadata", metadata.RefreshPurpose(commonv1.MediaKindSeries, false))
+}
+
+// A document whose refresh state is read from the clock comes due at one
+// moment, whatever moment it is asked at (DueAt): its state is read where
+// it changes. A series whose "ended recently" window closes before its day
+// ttl has run is due a month on, as an old series, from the first pass;
+// one whose window outlasts the day is due a day on, and every pass before
+// that names that moment. Read from the state at the asking moment, a
+// series that ended 29 days ago named a wake a day on and, once the window
+// had closed, one a month on (the time test, 2026-11-28).
+func TestADocumentsDueMomentDoesNotMoveWhenAWindowCloses(t *testing.T) {
+	refreshed := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	windowEnds := refreshed.Add(12 * time.Hour)
+	state := func(at time.Time) (string, time.Time) {
+		if at.Before(windowEnds) {
+			return metadata.RefreshStateEndedRecent, windowEnds
+		}
+		return metadata.RefreshStateEndedOld, time.Time{}
+	}
+	const key = "uid-a"
+	due := metadata.DueAt(commonv1.MediaKindSeries, refreshed, key, state)
+	day := 24 * time.Hour
+	// The recent ttl runs past the window's end: the state at the due
+	// moment is "old", whose ttl is a month.
+	require.Equal(t, refreshed.Add(30*day+metadata.RefreshSpread(30*day, key)), due)
+
+	// A window that closes after the recent ttl's end: due at the recent
+	// one.
+	windowEnds = refreshed.Add(3 * day)
+	due = metadata.DueAt(commonv1.MediaKindSeries, refreshed, key, state)
+	require.Equal(t, refreshed.Add(day+metadata.RefreshSpread(day, key)), due)
+	for _, at := range []time.Duration{time.Hour, 20 * time.Hour, day - time.Second} {
+		dueNow, in := metadata.DocumentDueAt(due, refreshed.Add(at))
+		require.False(t, dueNow, "%s on", at)
+		require.Equal(t, due, refreshed.Add(at).Add(in), "read %s on, another due moment", at)
+	}
+	dueNow, in := metadata.DocumentDueAt(due, refreshed.Add(2*day))
+	require.True(t, dueNow, "past its due moment and the window, not due")
+	require.Equal(t, metadata.RefreshRetry, in)
+
+	// A state that never changes is read once.
+	calls := 0
+	never := func(time.Time) (string, time.Time) { calls++; return metadata.RefreshStateContinuing, time.Time{} }
+	require.Equal(t, refreshed.Add(6*time.Hour+metadata.RefreshSpread(6*time.Hour, key)), metadata.DueAt(commonv1.MediaKindSeries, refreshed, key, never))
+	require.Equal(t, 1, calls)
 }

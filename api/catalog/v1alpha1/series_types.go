@@ -542,6 +542,13 @@ type SeriesStatus struct {
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 
+	// MetadataDispatch is the outstanding ask for the metadata document:
+	// when the item asked the gateway, and with which inputs. While it
+	// stands and the retry has not passed the item asks nothing more.
+	// Written under catalog; absent once the document has landed.
+	// +optional
+	MetadataDispatch *MetadataDispatch `json:"metadataDispatch,omitempty"`
+
 	// Conditions represent the latest available observations of the series' state.
 	// +optional
 	// +listType=map
