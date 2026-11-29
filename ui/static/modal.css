@@ -183,5 +183,29 @@ body:has([data-slot="dialog-content"][data-open]) [data-slot="alert-dialog-overl
   }
 }
 
-/* A read-only sheet's Done (Links) is plain tint text, as Cancel is. */
-[data-links-sheet] [data-sheet-bar] > :last-child { background: transparent; box-shadow: none; color: var(--tint); font-weight: 600; }
+/* A read-only sheet's Done is plain tint text, weight 600 (Sheet's
+   details kind). */
+[data-sheet-bar] > [data-sheet-done] { background: transparent; box-shadow: none; color: var(--tint); font-weight: 600; height: var(--ctl-h); padding-inline: var(--ctl-px-sm); }
+[data-sheet-bar] > [data-sheet-done]:hover { background: transparent; opacity: 0.8; }
+
+/* A picker's rows (style guide §4.5.4): a choice per row, its hint under
+   it, the current one's check trailing; a press fills the row. */
+[data-picker-row] {
+  display: flex; width: 100%; min-height: var(--row-min); align-items: center; gap: var(--row-gap);
+  margin-inline: -1rem; padding-inline: 1rem; width: calc(100% + 2rem); text-align: start; cursor: pointer;
+}
+[data-picker-row]:hover { background: var(--hover); }
+[data-picker-row]:active { background: var(--pressed); }
+[data-picker-list] { overflow: hidden; }
+[data-picker-row][hidden] { display: none; }
+
+/* A sheet's tabs are a full-width segmented control, its body's first row. */
+[data-form-dialog] [data-slot="tabs-list"] { display: flex; width: 100%; margin-bottom: var(--group-gap); }
+[data-form-dialog] [data-slot="tabs-trigger"] { flex: 1 1 0; justify-content: center; }
+
+/* A table in a sheet is a platter (filled, the platter radius), not an
+   outlined box. */
+[data-form-dialog] [data-slot="table-container"] {
+  background: var(--platter); border: 0; border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 var(--hairline) rgba(255, 255, 255, 0.07); --card-spacing: 1rem;
+}

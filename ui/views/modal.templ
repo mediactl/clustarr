@@ -91,6 +91,9 @@ type SheetProps struct {
 	// context goes in Subtitle ("Arrival (2016)"), centred under it.
 	Title    string
 	Subtitle string
+	// SubtitleNode is a subtitle with markup (a programme's localized
+	// times), in Subtitle's place.
+	SubtitleNode templ.Component
 	// Size defaults to FormDialogMd.
 	Size FormDialogSize
 	// FormID is the edit's form, which the verb submits; Submit is the
@@ -172,7 +175,11 @@ templ Sheet(p SheetProps) {
 							<span></span>
 					}
 				</div>
-				if p.Subtitle != "" {
+				if p.SubtitleNode != nil {
+					@dialog.Description(dialog.DescriptionProps{Class: "line-clamp-2 text-center"}) {
+						@p.SubtitleNode
+					}
+				} else if p.Subtitle != "" {
 					@dialog.Description(dialog.DescriptionProps{Class: "line-clamp-2 text-center"}) {
 						{ p.Subtitle }
 					}
