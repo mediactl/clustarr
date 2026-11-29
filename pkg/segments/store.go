@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
@@ -93,6 +94,20 @@ func (s *Store) Update(ctx context.Context, uid string, fn func(cur *Record) (Re
 		return err == nil, err
 	}
 	return false, records.ErrRaced
+}
+
+// WakeStamp is S21's recordsource.Stamp: when the loop asked for the
+// analysis a v2 record answers; false for a record written before workers
+// carried it.
+func WakeStamp(value []byte) (time.Time, bool) {
+	var r struct {
+		Schema      string    `json:"schema"`
+		RequestedAt time.Time `json:"requestedAt"`
+	}
+	if json.Unmarshal(value, &r) != nil || r.Schema != RecordSchema || r.RequestedAt.IsZero() {
+		return time.Time{}, false
+	}
+	return r.RequestedAt, true
 }
 
 // WakeRef is S21's recordsource.Decoder: a v2 record's file ref and no state

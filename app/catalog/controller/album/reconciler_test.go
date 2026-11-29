@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -824,6 +825,24 @@ func TestAlbumReconcilerSelectsAReleaseAndAttributesTracks(t *testing.T) {
 	blip, kept := got.Status.DeepCopy(), steady.Status.DeepCopy()
 	blip.Conditions, kept.Conditions = nil, nil
 	assert.Equal(t, kept, blip, "an RPC blip moved the Album's status beyond the conditions that report it")
+
+	// An agent outage across the Album's wake writes nothing at all: no
+	// agent is no answer (set 15's start, where every Album the start
+	// passed while the metadata agent pulled its image read NoAgent and
+	// showed not-Ready). Synced again first, then asked with nothing to
+	// answer.
+	reconcileWith(fakeAlbumLookupRPC{album: fetched})
+	require.Eventually(t, func() bool {
+		return c.Get(ctx, key, &got) == nil && k8s.IsConditionTrue(got.Status.Conditions, "TracksSynced")
+	}, 5*time.Second, 10*time.Millisecond)
+	synced := got.DeepCopy()
+	reconcileWith(fakeAlbumLookupRPC{err: fmt.Errorf("nats: %w", events.ErrNoResponders)})
+	// The cache lags a write by milliseconds: a second without one is none.
+	assert.Never(t, func() bool {
+		return c.Get(ctx, key, &got) == nil && got.ResourceVersion != synced.ResourceVersion
+	}, time.Second, 20*time.Millisecond, "a lookup no agent answered wrote the Album")
+	assert.True(t, k8s.IsConditionTrue(got.Status.Conditions, "TracksSynced"))
+	assert.True(t, k8s.IsConditionTrue(got.Status.Conditions, k8s.ConditionReady))
 
 	// An early return (QueueFull on a stale-metadata publish) in the same
 	// steady state reasserts the selection rather than releasing it.

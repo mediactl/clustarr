@@ -271,6 +271,10 @@ type wakeAt struct {
 	seq    int64
 	owe    bool
 	named  *[]Key
+	// requested is when the request a record bucket's live entry answers
+	// was made, by the record's own stamp; zero for every other add
+	// (livewake.go's R1b).
+	requested time.Time
 }
 
 // note records that trigger asked for k now.
@@ -290,7 +294,7 @@ func (w *wakeTable) noteAt(k Key, trigger string, at wakeAt, delayed bool) {
 	if w == nil {
 		return
 	}
-	w.liveWake(k, trigger)
+	w.liveWake(k, trigger, at)
 	metrics.RemediationWakesTotal.WithLabelValues(string(k.Kind), trigger).Inc()
 	w.mu.Lock()
 	if !delayed {
@@ -453,6 +457,19 @@ func (q taggedPriorityQueue) At(bucket, created string, revision uint64) workque
 	at := q.at
 	at.hasSeq, at.src, at.seq = true, q.w.bucketAt(bucket, created), int64(revision) //nolint:gosec // a stream sequence
 	return taggedPriorityQueue{PriorityQueue: q.PriorityQueue, w: q.w, trigger: q.trigger, at: at}
+}
+
+// Requested is the queue At returned, its adds stamped with when the
+// request the live entry answers was made (recordsource.Stamped).
+func (q taggedPriorityQueue) Requested(at time.Time) workqueue.TypedRateLimitingInterface[Key] {
+	q.at.requested = at
+	return q
+}
+
+// Requested is taggedPriorityQueue's, for a test's queue.
+func (q taggedQueue) Requested(at time.Time) workqueue.TypedRateLimitingInterface[Key] {
+	q.at.requested = at
+	return q
 }
 
 // Resume says where a records waker's first watch of a bucket opens

@@ -121,11 +121,14 @@ func plannerClient(objs ...client.Object) client.Client {
 		WithIndex(mfindex.Index.Object, mfindex.Index.Name, mfindex.Index.Extract).Build()
 }
 
+// planAsked is when every test plan was published: the loop's ask.
+var planAsked = time.Date(2026, 11, 29, 2, 26, 0, 0, time.UTC)
+
 func planMsg(t *testing.T, task schema.SegmentsPlanTask) events.Message {
 	t.Helper()
 	s, data, err := schema.Encode(task)
 	require.NoError(t, err)
-	return planMessage{&events.Envelope{Key: "media/plan", Schema: s, Data: data}}
+	return planMessage{&events.Envelope{Key: "media/plan", Schema: s, Data: data, Time: planAsked}}
 }
 
 type planMessage struct{ env *events.Envelope }
@@ -161,6 +164,7 @@ func TestPlannerBuildsTheSeasonTask(t *testing.T) {
 		t.Fatal("no analysis task")
 	}
 	assert.Equal(t, "episode", task.Kind)
+	assert.Equal(t, planAsked, task.RequestedAt, "the analysis task carries when the loop asked, its plan's publish time")
 	require.Len(t, task.Files, 2)
 	assert.Equal(t, "e1", task.Files[0].MediaFile, "episode order")
 	assert.False(t, task.Files[0].Due, "analyzed already: a comparison only")

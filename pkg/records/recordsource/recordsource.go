@@ -94,8 +94,28 @@ var ItemHeaderDecoder ItemDecoder = func(value []byte) (schema.ItemRef, string, 
 	return *h.Item, h.State, true
 }
 
+// Stamp reads when the request a record answers was made; false when the
+// record carries no such stamp.
+type Stamp func(value []byte) (time.Time, bool)
+
+// HeaderStamp reads schema.RecordHeader's requestedAt: the moment the loop
+// wrote the request every header bucket's record answers.
+func HeaderStamp(value []byte) (time.Time, bool) {
+	var h struct {
+		RequestedAt time.Time `json:"requestedAt"`
+	}
+	if err := json.Unmarshal(value, &h); err != nil || h.RequestedAt.IsZero() {
+		return time.Time{}, false
+	}
+	return h.RequestedAt, true
+}
+
 // Option configures a Source.
 type Option[K comparable] func(*Source[K])
+
+// WithStamp replaces HeaderStamp: a bucket whose records name their request
+// another way (clustarr-segments).
+func WithStamp[K comparable](s Stamp) Option[K] { return func(src *Source[K]) { src.stamp = s } }
 
 // WithDecoder replaces HeaderDecoder.
 func WithDecoder[K comparable](d Decoder) Option[K] { return func(s *Source[K]) { s.decode = d } }
@@ -118,6 +138,7 @@ type Source[K comparable] struct {
 	bucket    string
 	toKey     func(schema.Ref) (K, bool)
 	decode    Decoder
+	stamp     Stamp
 	recreated func(ctx context.Context, enqueue func(K))
 	// toKeys and decodeItem replace toKey and decode on a NewItems source.
 	toKeys     func(item schema.ItemRef, value []byte) []K
@@ -166,6 +187,15 @@ type Resumer[K comparable] interface {
 	CaughtUp(bucket string, entries int, took time.Duration, complete bool)
 }
 
+// Stamped is a Sequenced queue that also takes, with an entry delivered
+// live, when the request the entry answers was made (the record's own
+// stamp, Stamp): the remediation loop's, whose start tells a worker's
+// answer to a request made before it from one its own passes asked for.
+// Requested is called on the queue At returned.
+type Stamped[K comparable] interface {
+	Requested(at time.Time) workqueue.TypedRateLimitingInterface[K]
+}
+
 // behindDeadline bounds how long Start waits for the entries written while
 // no waker watched.
 const behindDeadline = 30 * time.Second
@@ -176,7 +206,7 @@ func (s *Source[K]) Bucket() string { return s.bucket }
 // New is bucket's waker: toKey maps a record's file to the loop's key, false
 // to skip it.
 func New[K comparable](bus Bus, bucket string, toKey func(schema.Ref) (K, bool), opts ...Option[K]) *Source[K] {
-	s := &Source[K]{bus: bus, bucket: bucket, toKey: toKey, decode: HeaderDecoder}
+	s := &Source[K]{bus: bus, bucket: bucket, toKey: toKey, decode: HeaderDecoder, stamp: HeaderStamp}
 	for _, o := range opts {
 		o(s)
 	}
@@ -190,7 +220,7 @@ func New[K comparable](bus Bus, bucket string, toKey func(schema.Ref) (K, bool),
 // Episode wakes the Episode and its Series. A record with no item enqueues
 // nothing.
 func NewItems[K comparable](bus Bus, bucket string, toKeys func(item schema.ItemRef, value []byte) []K, opts ...Option[K]) *Source[K] {
-	s := &Source[K]{bus: bus, bucket: bucket, toKeys: toKeys, decodeItem: ItemHeaderDecoder}
+	s := &Source[K]{bus: bus, bucket: bucket, toKeys: toKeys, decodeItem: ItemHeaderDecoder, stamp: HeaderStamp}
 	for _, o := range opts {
 		o(s)
 	}
@@ -400,6 +430,12 @@ func (s *Source[K]) handle(e events.Entry, replayThrough uint64, q workqueue.Typ
 			q = rq.Behind(s.bucket, created, e.Revision)
 		} else {
 			q = sq.At(s.bucket, created, e.Revision)
+			// Delivered live: with the stamp of the request it answers.
+			if st, ok := q.(Stamped[K]); ok && s.stamp != nil && e.Operation == events.KVPut {
+				if at, ok := s.stamp(e.Value); ok {
+					q = st.Requested(at)
+				}
+			}
 		}
 		defer sq.Dealt(s.bucket, created, e.Revision)
 	}

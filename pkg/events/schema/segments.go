@@ -17,7 +17,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package schema
 
-import commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+import (
+	"time"
+
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+)
 
 // SegmentsPlanTask asks catalog's planner to build one analysis task:
 // a season's (Series and Season) or a movie's file (Movie, the MediaFile's
@@ -60,6 +64,10 @@ type AnalyzeTask struct {
 	Key       string        `json:"key"`
 	Kind      string        `json:"kind"`
 	Files     []AnalyzeFile `json:"files"`
+	// RequestedAt is when the loop asked for the analysis: the plan task's
+	// publish time, which the worker writes into each file's record (a
+	// manager's start tells an answer to a request made before it).
+	RequestedAt time.Time `json:"requestedAt,omitzero"`
 }
 
 // Schema implements Payload.

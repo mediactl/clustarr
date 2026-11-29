@@ -547,6 +547,59 @@ func TestAWakerOpensFromItsQueuesFloor(t *testing.T) {
 	}, told)
 }
 
+// putAt is put with the request's time on record.
+func putAt(t *testing.T, kv events.KV, uid, state string, requested time.Time) uint64 {
+	t.Helper()
+	b, err := json.Marshal(struct{ schema.RecordHeader }{schema.RecordHeader{
+		MediaFile: schema.Ref{Namespace: "media", Name: uid, UID: uid}, Seq: 1, State: state, RequestedAt: requested,
+	}})
+	require.NoError(t, err)
+	rev, err := kv.Put(context.Background(), events.RecordKey(uid), b)
+	require.NoError(t, err)
+	return rev
+}
+
+// Requested makes the queue At hands back a Stamped one.
+func (q entryQueue) Requested(at time.Time) workqueue.TypedRateLimitingInterface[string] {
+	q.say("requested " + at.UTC().Format(time.RFC3339))
+	return q
+}
+
+// An entry delivered live hands the queue the time its record says the
+// request it answers was made, before its adds: what a manager's start
+// tells a worker's answer to a request made before it by (the architect's
+// R1b). An entry the catch-up delivers carries none (the reckoning's own),
+// nor does a record with no stamp, nor a delete.
+func TestALiveEntryCarriesItsRequestsStamp(t *testing.T) {
+	bus, _ := realBus(t)
+	kv := bus.KV(events.BucketTranscodes)
+	b := events.BucketTranscodes
+	asked := time.Date(2026, 11, 29, 2, 26, 0, 0, time.UTC)
+	r1 := put(t, kv, "passed", records.StateAnswered)
+	r2 := putAt(t, kv, "while-down", records.StateAnswered, asked)
+
+	q := &resumingQueue{sequencedQueue: &sequencedQueue{recordingQueue: newRecordingQueue(t)}, floor: r1}
+	require.NoError(t, New(bus, b, name).Start(t.Context(), q))
+	r3 := putAt(t, kv, "live", records.StateAnswered, asked)
+	r4 := put(t, kv, "unstamped", records.StateAnswered)
+	require.Eventually(t, func() bool { return len(q.keys()) == 2 }, 10*time.Second, 10*time.Millisecond)
+	assert.Equal(t, []string{
+		fmt.Sprintf("resume %s last=%d", b, r2),
+		fmt.Sprintf("behind %s %d", b, r2), "named media/while-down", fmt.Sprintf("dealt %s %d", b, r2),
+		fmt.Sprintf("caught up %s entries=1 complete=true", b),
+		fmt.Sprintf("at %s %d", b, r3), "requested 2026-11-29T02:26:00Z", "add media/live", fmt.Sprintf("dealt %s %d", b, r3),
+		fmt.Sprintf("at %s %d", b, r4), "add media/unstamped", fmt.Sprintf("dealt %s %d", b, r4),
+	}, q.told())
+
+	// A bucket whose records name their request another way reads it so.
+	src := New(bus, b, name, WithStamp[string](func([]byte) (time.Time, bool) { return asked.Add(time.Hour), true }))
+	other := &sequencedQueue{recordingQueue: newRecordingQueue(t)}
+	require.NoError(t, src.Start(t.Context(), other))
+	r5 := put(t, kv, "own-stamp", records.StateAnswered)
+	require.Eventually(t, func() bool { return len(other.keys()) == 1 }, 10*time.Second, 10*time.Millisecond)
+	assert.Equal(t, []string{fmt.Sprintf("at %s %d", b, r5), "requested 2026-11-29T03:26:00Z", "add media/own-stamp", fmt.Sprintf("dealt %s %d", b, r5)}, other.told())
+}
+
 // endedLater is a bus whose buckets say they ended three revisions later
 // than anything they hold: entries written and gone again.
 type endedLater struct{ Bus }
