@@ -23,18 +23,21 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 )
 
-// KeptThroughNoAgent reports a listing lookup that failed for want of an
-// agent -- nothing served the verb (NoAgent) -- on an item whose listing an
-// earlier pass synced: its synced condition stands True. Such a failure
-// changes nothing on the item (the architect's ruling on set 15's start,
-// 2026-11-29): an unavailable agent is not an answer, and status moves
-// only on one -- a listing that changed, or one that is missing. The item
-// keeps the synced condition and its Ready as they were, writes nothing,
-// and asks again at its retry. Set 15's roll left the metadata agent
-// pulling its image for 6.5 minutes; every Album the start passed read
-// NoAgent and showed not-Ready until it came back.
-func KeptThroughNoAgent(conds []metav1.Condition, synced string, err error) bool {
-	if err == nil || events.ClassifyRequestError(err) != events.RequestNoResponders {
+// KeptWithoutAgent reports a listing lookup that failed for want of an
+// agent -- nothing served the verb (NoAgent), or the agent refused it as
+// busy (AgentBusy) -- on an item whose listing an earlier pass synced: its
+// synced condition stands True. Such a failure changes nothing on the item
+// (the architect's rulings on sets 15 and 16, 2026-11-29): an unavailable
+// agent is not an answer, and status moves only on one -- a listing that
+// changed, or one that is missing. The item keeps the synced condition and
+// its Ready as they were, writes nothing, and asks again at its retry. A
+// timeout still reports: it can be an item that really fails. Set 15's roll
+// left the metadata agent pulling its image for 6.5 minutes; every Album
+// the start passed read NoAgent and showed not-Ready until it came back.
+func KeptWithoutAgent(conds []metav1.Condition, synced string, err error) bool {
+	switch events.ClassifyRequestError(err) {
+	case events.RequestNoResponders, events.RequestBusy:
+	default:
 		return false
 	}
 	for i := range conds {

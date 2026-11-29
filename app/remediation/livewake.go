@@ -21,6 +21,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
@@ -75,6 +76,19 @@ var liveExcusers = map[string]map[string]string{
 // (a catch-up's entry is the reckoning's own, under its trigger); and every
 // moved field is in the block that bucket feeds.
 
+// A file planned on admission's own window grant (R1c, the architect's
+// ruling on set 15's start, 2026-11-29): transcodes finished in the start,
+// admission granted the window places they freed to the best files of its
+// backlog, and the start-up pass wrote the plans ahead of the grants' own
+// wakes. A resumable start rebuilds admission from the indexed phases and its
+// scan of the backlog -- status and profiles, not passes -- so the same
+// completions free the same places, the same grants follow and the same
+// plans are written. Excused: a write whose only moved field is the
+// transcode block, moved from none into Planned and no further, when
+// admission granted that file a window place after the lease. Planned to
+// Running, and every other move, stays a miss.
+const sourceWindowGrant = "S22/admission/window"
+
 // bucketFeeds are the record buckets whose live wake may excuse a write,
 // each with the status fields its answers feed (itemstatus.MovedFields'
 // names: a block, or a condition as conditions[Type]).
@@ -121,6 +135,9 @@ func excusers(fields []string) []string {
 			out = append(out, source)
 		}
 	}
+	if len(fields) == 1 && newlyPlanned(fields[0]) {
+		out = append(out, sourceWindowGrant)
+	}
 	for source, feeds := range bucketFeeds {
 		all := true
 		for _, f := range fields {
@@ -164,6 +181,28 @@ func rewordedInWait(field string, blocks map[string]string) bool {
 	return inWait && reworded
 }
 
+// newlyPlanned reports a moved transcode block whose only lifecycle move is
+// its phase, from none into Planned (transcode{phase:->Planned,...}).
+func newlyPlanned(field string) bool {
+	name, values, ok := strings.Cut(field, "{")
+	if !ok || name != "transcode" {
+		return false
+	}
+	planned := false
+	for _, v := range strings.Split(strings.TrimSuffix(values, "}"), ",") {
+		key, change, _ := strings.Cut(v, ":")
+		switch {
+		case !strings.Contains(change, ">"):
+			// Context: something that did not move.
+		case key == "phase" && change == "->Planned":
+			planned = true
+		case lifecycle(key):
+			return false
+		}
+	}
+	return planned
+}
+
 // lifecycle reports a key naming a phase or a state.
 func lifecycle(key string) bool {
 	k := strings.ToLower(key)
@@ -182,6 +221,9 @@ func (w *wakeTable) liveWake(k Key, source string, at wakeAt) {
 	_, bucket := bucketFeeds[source]
 	if !ledger && !bucket {
 		return
+	}
+	if ledger && at.windowGrant {
+		w.windowGranted(k)
 	}
 	if bucket && (!at.hasSeq || at.requested.IsZero()) {
 		return
@@ -208,6 +250,31 @@ func (w *wakeTable) liveWake(k Key, source string, at wakeAt) {
 	if h, ok := sh.held[k]; ok && slices.Contains(h.sources, source) {
 		delete(sh.held, k)
 		sh.countLiveLocked(k, source)
+	}
+}
+
+// windowGranted notes admission's window grant of k, made once this manager
+// held the lease (R1c): before it, no admission of this process granted.
+func (w *wakeTable) windowGranted(k Key) {
+	sh := w.shadowOf()
+	if sh == nil {
+		return
+	}
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if sh.closed || sh.leased.IsZero() || time.Now().Before(sh.leased) {
+		return
+	}
+	if sh.woke == nil {
+		sh.woke = map[Key]map[string]bool{}
+	}
+	if sh.woke[k] == nil {
+		sh.woke[k] = map[string]bool{}
+	}
+	sh.woke[k][sourceWindowGrant] = true
+	if h, ok := sh.held[k]; ok && slices.Contains(h.sources, sourceWindowGrant) {
+		delete(sh.held, k)
+		sh.countLiveLocked(k, sourceWindowGrant)
 	}
 }
 

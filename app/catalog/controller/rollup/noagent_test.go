@@ -30,11 +30,11 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 )
 
-// Only a lookup no agent answered, on an item whose listing an earlier pass
-// synced, changes nothing: any other failure is an answer of a kind (busy,
-// slow, refused) and reports, and an item never synced has no listing to
-// keep.
-func TestOnlyNoAgentOverASyncedListingIsKept(t *testing.T) {
+// Only a lookup no agent answered or a busy one refused, on an item whose
+// listing an earlier pass synced, changes nothing: a timeout or a refusal
+// reports (the item may really fail), and an item never synced has no
+// listing to keep.
+func TestOnlyAnAbsentAgentOverASyncedListingIsKept(t *testing.T) {
 	synced := []metav1.Condition{{Type: "TracksSynced", Status: metav1.ConditionTrue}}
 	failing := []metav1.Condition{{Type: "TracksSynced", Status: metav1.ConditionFalse}}
 	noAgent := fmt.Errorf("no responder serves the lookup: %w", events.ErrNoResponders)
@@ -47,13 +47,13 @@ func TestOnlyNoAgentOverASyncedListingIsKept(t *testing.T) {
 		{"no agent over a synced listing", synced, noAgent, true},
 		{"no error", synced, nil, false},
 		{"a timeout", synced, fmt.Errorf("lookup: %w", context.DeadlineExceeded), false},
-		{"a busy agent", synced, fmt.Errorf("lookup: %w", events.ErrResponderBusy), false},
+		{"a busy agent over a synced listing", synced, fmt.Errorf("lookup: %w", events.ErrResponderBusy), true},
 		{"a gateway's refusal", synced, errors.New("metadata gateway: not found"), false},
 		{"no agent, never synced", nil, noAgent, false},
 		{"no agent, already failing", failing, noAgent, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			assert.Equal(t, c.want, rollup.KeptThroughNoAgent(c.conds, "TracksSynced", c.err))
+			assert.Equal(t, c.want, rollup.KeptWithoutAgent(c.conds, "TracksSynced", c.err))
 		})
 	}
 }
