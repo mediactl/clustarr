@@ -68,6 +68,7 @@ func (s *Server) authorXPage(ctx context.Context, item projection.LibraryItem) v
 	if s.getObject(ctx, item.Ref, &a) {
 		v.Links = authorXLinks(&a)
 		v.BookCount, v.BookFileCount = a.Status.BookCount, a.Status.BookFileCount
+		v.BookTracked = a.Status.BookFileCount + a.Status.MissingChildCount + a.Status.DownloadingChildCount
 		if md := a.Status.Metadata; md != nil {
 			v.Born, v.Died = md.Born, md.Died
 		}

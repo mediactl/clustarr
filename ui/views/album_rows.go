@@ -179,16 +179,20 @@ func AlbumGroups(rows []AlbumRow) []AlbumGroup {
 	return groups
 }
 
-// Count is the group's heading badge, "files / albums": how many of its
-// albums have a file.
+// Count is the group's heading badge, "files / albums": how many of the
+// albums it tracks have a file -- on disk, in flight, or wanted and
+// missing (owner, 2026-11-28: only monitored releases are tracked), as
+// the tiles' bars count them; the albums alone while none is tracked.
 func (g AlbumGroup) Count() string {
-	files := 0
+	var have, tracked int32
 	for _, r := range g.Rows {
-		if r.HasFile {
-			files++
-		}
+		a := projection.LeafAvail(r.HasFile, r.Monitored, r.Phase)
+		have, tracked = have+a.Have, tracked+a.Total
 	}
-	return fmt.Sprintf("%d / %d", files, len(g.Rows))
+	if tracked == 0 {
+		return fmt.Sprint(len(g.Rows))
+	}
+	return fmt.Sprintf("%d / %d", have, tracked)
 }
 
 // ArtistView is everything an artist's page shows (design §9.2): the
@@ -315,4 +319,3 @@ type AlbumSearchPanel struct {
 	Album       AlbumRow
 	ArtistTitle string
 }
-

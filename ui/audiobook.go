@@ -273,7 +273,9 @@ func audiobookStatus(a *catalogv1.Audiobook, monitored bool, now time.Time) view
 		return s
 	case st.Metadata != nil && st.Metadata.ReleaseDate != nil && st.Metadata.ReleaseDate.After(now):
 		return views.RowStatus{Kind: "unreleased", Label: "Unreleased", Title: "Audiobook has not been released"}
-	case !monitored:
+	case !monitored || st.Phase == catalogv1.AudiobookPhaseUnmonitored:
+		// Its own flag, or its container's (itemread.Monitored), which
+		// the phase carries: never searched, so never missing.
 		return views.RowStatus{Kind: "unmonitored", Label: "Unmonitored", Title: "Audiobook is not monitored"}
 	default:
 		return views.RowStatus{Kind: "missing", Label: "Missing", Title: "Audiobook missing from disk"}

@@ -62,11 +62,13 @@ func TestAuthorPageIsTheSeriesPageWithItsBooksInline(t *testing.T) {
 	require.NotContains(t, page, `data-provider-link="hardcover"`)
 
 	// The facts: the Status from the rollup (nothing missing or in flight
-	// on the card, one file: downloaded), the profile, the book counts.
+	// on the card, one file: downloaded), the profile, the book counts --
+	// of the books it tracks (owner, 2026-11-28: only monitored releases):
+	// the one on disk, the rollup wanting none of the other eight.
 	requireTag(t, page, `data-fact="status"`)
 	require.Contains(t, page, `data-status="downloaded"`)
-	requireTag(t, page, `data-book-count="1 / 9"`)
-	require.Contains(t, page, ">1 / 9<")
+	requireTag(t, page, `data-book-count="1 / 1"`)
+	require.Contains(t, page, ">1 / 1<")
 
 	// The action bar: Refresh & Scan, Search Monitored Books, Rename, Edit
 	// and Delete; an author has no interactive search of its own.

@@ -170,9 +170,11 @@ templ SeasonHeader(season SeasonRow) {
 			@actionFailure(season.Error)
 		}
 		@item.Actions(item.ActionsProps{Class: "shrink-0 gap-1"}) {
-			// The season's availability (style guide §7.4): its episodes on
-			// disk; the count says it in words.
-			@rowAvailBar(projection.Avail{Have: season.Files, Flight: season.Downloading, Missing: season.Missing, Total: max(season.Episodes, season.Files+season.Downloading+season.Missing)})
+			// The season's availability (style guide §7.4): its tracked
+			// episodes, while they were read; the count says it in words.
+			if season.Counted {
+				@rowAvailBar(projection.Avail{Have: season.Files, Flight: season.Downloading, Missing: season.Missing, Total: season.Tracked()})
+			}
 			if season.Search.Label != "" {
 				@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: seasonSearchTone(season.Search.Phase), Attributes: templ.Attributes{
 					"data-season-search": season.Search.Phase, "title": season.Search.Title,

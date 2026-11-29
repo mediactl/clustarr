@@ -262,7 +262,9 @@ func issueStatus(iss *catalogv1.Issue, monitored bool, now time.Time) views.RowS
 		return views.RowStatus{Kind: "tba", Label: "TBA", Title: "Release date to be announced"}
 	case st.Phase == catalogv1.IssuePhaseUnavailable || released.After(now):
 		return views.RowStatus{Kind: "unreleased", Label: "Unreleased", Title: "Issue is not out yet"}
-	case !monitored:
+	case !monitored || st.Phase == catalogv1.IssuePhaseUnmonitored:
+		// Its own flag, or its container's (itemread.Monitored), which
+		// the phase carries: never searched, so never missing.
 		return views.RowStatus{Kind: "unmonitored", Label: "Unmonitored", Title: "Issue is not monitored"}
 	default:
 		return views.RowStatus{Kind: "missing", Label: "Missing", Title: "Issue missing from disk"}

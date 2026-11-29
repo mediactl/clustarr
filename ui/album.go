@@ -256,7 +256,9 @@ func albumStatus(a *catalogv1.Album, monitored bool, now time.Time) views.RowSta
 		return s
 	case st.Metadata != nil && st.Metadata.ReleaseDate != nil && st.Metadata.ReleaseDate.After(now):
 		return views.RowStatus{Kind: "unreleased", Label: "Unreleased", Title: "Album has not been released"}
-	case !monitored:
+	case !monitored || st.Phase == catalogv1.AlbumPhaseUnmonitored:
+		// Its own flag, or its container's (itemread.Monitored), which
+		// the phase carries: never searched, so never missing.
 		return views.RowStatus{Kind: "unmonitored", Label: "Unmonitored", Title: "Album is not monitored"}
 	default:
 		return views.RowStatus{Kind: "missing", Label: "Missing", Title: "Album missing from disk"}

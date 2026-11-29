@@ -220,7 +220,9 @@ func TestSeriesPageListsSeasonsThatLoadTheirEpisodesLazily(t *testing.T) {
 	// then): its count in words, no episode on the series' page.
 	require.Contains(t, body, `href="/library/default/series/andor/seasons/1"`)
 	require.Contains(t, body, `href="/library/default/series/andor/seasons/2"`)
-	require.Contains(t, body, `>8 of 12 episodes<`)
+	// The count is of the episodes the season tracks (owner, 2026-11-28):
+	// the rollup's eight on disk, and no listed episode of it missing.
+	require.Contains(t, body, `>8 of 8 episodes<`)
 	require.NotContains(t, body, `collapsible-open-change[detail.open] once`)
 	require.NotContains(t, body, `data-episode=`, "the episodes are the season page's")
 }

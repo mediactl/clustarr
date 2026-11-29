@@ -186,7 +186,11 @@ func TestEpisodeRowsAreSonarrs(t *testing.T) {
 	page := getPath(t, srv, "/library/default/series/andor", false).Body.String()
 	require.Contains(t, page, `id="episode-modal"`)
 	require.Contains(t, page, `id="action-status"`)
-	requireTag(t, page, `data-season-count="1 / 6"`, `data-tone="missing"`)
+	// The season's count is of the episodes it tracks (owner, 2026-11-28:
+	// only monitored releases; Sonarr's season episodeCount): on disk, in
+	// flight, or monitored, aired and missing -- not the unmonitored, the
+	// unaired or the undated.
+	requireTag(t, page, `data-season-count="1 / 3"`, `data-tone="missing"`)
 	require.Contains(t, page, "3.00 GiB")
 }
 

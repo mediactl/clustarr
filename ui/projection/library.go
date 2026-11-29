@@ -88,13 +88,10 @@ type LibraryItem struct {
 	// below the cutoff; zero for every other kind. A container's status is
 	// read from them as a Series' is from its episodes ([containerStatus]).
 	MissingChildren, DownloadingChildren, CutoffUnmetChildren int32
-	// ChildCount and ChildFileCount are a container's children and those
-	// with a file (an Artist's albums, an Author's books, a Comic's
-	// issues), the availability mark's units ([Availability]).
-	ChildCount, ChildFileCount int32
-	// ChildMonitoredCount is a container's monitored children: a container
-	// is wanted while it, or any child of it, is monitored ([Avail.Wanted]).
-	ChildMonitoredCount int32
+	// ChildFileCount is a container's children with a file (an Artist's
+	// albums, an Author's books, a Comic's issues), the availability mark's
+	// on-disk units ([Availability]).
+	ChildFileCount int32
 
 	// DeleteMode is the item's catalog.clustarr.io/delete ("files" or
 	// "records"), "" when no delete is pending; DeleteExclude its
@@ -480,17 +477,10 @@ func folderOf(o client.Object) (root string, pin *string, at string, ok bool) {
 // reads the item alone, puts every Series on TV.
 func buildLibraryItems(items []client.Object, entries []pipeline.Entry, fileOf func(client.Object) *catalogv1.MediaFile, animeRoots map[types.NamespacedName]bool) []LibraryItem {
 	out := make([]LibraryItem, 0, len(items))
-	children := tallyChildren(items)
 	for i, item := range items {
 		card, ok := describeLibraryItem(item)
 		if !ok {
 			continue
-		}
-		// A container's missing and in-flight children as its children's
-		// own tiles read them (the rollup on talos counted none for an
-		// unmonitored artist), and whether any is monitored.
-		if t, ok := children[types.NamespacedName{Namespace: item.GetNamespace(), Name: item.GetName()}]; ok && IsContainer(entries[i].Kind) {
-			card.item.ChildMonitoredCount, card.item.MissingChildren, card.item.DownloadingChildren = t.monitored, t.missing, t.flight
 		}
 		ann := item.GetAnnotations()
 		li := card.item
@@ -514,46 +504,6 @@ func buildLibraryItems(items []client.Object, entries []pipeline.Entry, fileOf f
 		}
 		return out[i].Ref.Name < out[j].Ref.Name
 	})
-	return out
-}
-
-// childTally is a container's children as their tiles read them.
-type childTally struct{ monitored, missing, flight int32 }
-
-// tallyChildren reads each container's children -- an Artist's albums, an
-// Author's books, a Comic's issues -- by the container's namespace and
-// name (a child names its parent in its own namespace), each as its own
-// tile does (LeafAvail).
-func tallyChildren(items []client.Object) map[types.NamespacedName]childTally {
-	out := map[types.NamespacedName]childTally{}
-	for _, it := range items {
-		var parent, phase string
-		var mon *bool
-		var hasFile bool
-		switch v := it.(type) {
-		case *catalogv1.Album:
-			parent, mon, phase, hasFile = v.Spec.ArtistRef, v.Spec.Monitored, string(v.Status.Phase), v.Status.HasFile || v.Status.TrackFileCount > 0
-		case *catalogv1.Book:
-			if v.Spec.AuthorRef != nil {
-				parent = *v.Spec.AuthorRef
-			}
-			mon, phase, hasFile = v.Spec.Monitored, string(v.Status.Phase), v.Status.HasFile
-		case *catalogv1.Issue:
-			parent, mon, phase, hasFile = v.Spec.ComicRef, v.Spec.Monitored, string(v.Status.Phase), v.Status.HasFile
-		}
-		if parent == "" {
-			continue
-		}
-		key := types.NamespacedName{Namespace: it.GetNamespace(), Name: parent}
-		t := out[key]
-		a := LeafAvail(hasFile, monitoredOrDefault(mon), phase)
-		if a.Wanted {
-			t.monitored++
-		}
-		t.missing += a.Missing
-		t.flight += a.Flight
-		out[key] = t
-	}
 	return out
 }
 
@@ -666,9 +616,9 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 		li := LibraryItem{
 			Tab: TabMusic, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.AlbumFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
-			ChildCount: v.Status.AlbumCount, ChildFileCount: v.Status.AlbumFileCount,
-			Poster:     posterArt(commonv1.MediaKindArtist, v.GetUID(), v.Status.Artwork, nil),
-			ProviderID: v.Spec.MusicBrainzID, Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
+			ChildFileCount: v.Status.AlbumFileCount,
+			Poster:         posterArt(commonv1.MediaKindArtist, v.GetUID(), v.Status.Artwork, nil),
+			ProviderID:     v.Spec.MusicBrainzID, Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
 		}
 		withRollup(&li, v.Status.ContainerRollup)
 		if md := v.Status.Metadata; md != nil {
@@ -683,9 +633,9 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 		li := LibraryItem{
 			Tab: TabBooks, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.BookFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
-			ChildCount: v.Status.BookCount, ChildFileCount: v.Status.BookFileCount,
-			Poster:     posterArt(commonv1.MediaKindAuthor, v.GetUID(), v.Status.Artwork, nil),
-			ProviderID: v.Spec.OpenLibraryID, Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
+			ChildFileCount: v.Status.BookFileCount,
+			Poster:         posterArt(commonv1.MediaKindAuthor, v.GetUID(), v.Status.Artwork, nil),
+			ProviderID:     v.Spec.OpenLibraryID, Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
 		}
 		withRollup(&li, v.Status.ContainerRollup)
 		if md := v.Status.Metadata; md != nil {
@@ -745,12 +695,11 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 			Tab: TabComics, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.IssueFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
 			ChildFileCount: v.Status.IssueFileCount,
-			Poster:     posterArt(commonv1.MediaKindComic, v.GetUID(), v.Status.Artwork, nil),
-			ProviderID: prefixedID(string(v.Spec.Source), v.Spec.SourceID), Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
+			Poster:         posterArt(commonv1.MediaKindComic, v.GetUID(), v.Status.Artwork, nil),
+			ProviderID:     prefixedID(string(v.Spec.Source), v.Spec.SourceID), Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
 		}
 		withRollup(&li, v.Status.ContainerRollup)
 		if md := v.Status.Metadata; md != nil {
-			li.ChildCount = md.IssueCount
 			li.Year = md.Year
 			li.Genres, li.Ratings, li.Certification = md.Genres, md.Ratings, md.AgeRating
 			li.ReleaseStatus = string(md.Status)

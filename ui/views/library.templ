@@ -297,7 +297,7 @@ func cardName(li projection.LibraryItem) string {
 }
 
 // cardDetails is the card's details line: "Unmonitored" when it is,
-// the profile, a parent's count ("41 of 62 episodes").
+// the profile, a parent's count ("41 of 44 episodes", of what is tracked).
 func cardDetails(li projection.LibraryItem) string {
 	var parts []string
 	if !li.Monitored {
@@ -306,9 +306,8 @@ func cardDetails(li projection.LibraryItem) string {
 	if li.QualityProfileRef != "" {
 		parts = append(parts, li.QualityProfileRef)
 	}
-	a := projection.Availability(li)
-	if n := unitNoun(li.Kind, a.Total); n != "" {
-		parts = append(parts, fmt.Sprintf("%d of %d %s", a.Have, a.Total, n))
+	if c := availCount(li.Kind, projection.Availability(li)); c != "" {
+		parts = append(parts, c)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -1206,8 +1205,8 @@ func availWords(li projection.LibraryItem, a projection.Avail) string {
 	if a.Deleting {
 		return "Deleting"
 	}
-	if n := unitNoun(li.Kind, a.Total); n != "" {
-		parts = append(parts, fmt.Sprintf("%d of %d %s", a.Have, a.Total, n))
+	if c := availCount(li.Kind, a); c != "" {
+		parts = append(parts, c)
 	} else if a.Have > 0 && !a.Cutoff {
 		parts = append(parts, "Complete")
 	}
@@ -1224,6 +1223,17 @@ func availWords(li projection.LibraryItem, a projection.Avail) string {
 		parts = append(parts, "Unmonitored")
 	}
 	return strings.Join(parts, ", ")
+}
+
+// availCount is the mark's count in words, "41 of 44 episodes": what is
+// on disk of what is tracked (monitored releases, and what is here); ""
+// for a one-unit kind, or with nothing tracked.
+func availCount(kind commonv1.MediaKind, a projection.Avail) string {
+	n := unitNoun(kind, a.Total)
+	if n == "" || a.Total == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d of %d %s", a.Have, a.Total, n)
 }
 
 func plural(n int32, word string) string {

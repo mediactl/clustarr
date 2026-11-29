@@ -509,15 +509,15 @@ func JumpLetter(title string) string {
 // Avail is a library item's availability mark (style guide §7.4, the
 // designer's ruling, 2026-11-28): how much of it is here, in units -- a
 // movie's one, a series' episodes, a container's children -- as on disk,
-// in flight and wanted-but-missing, the rest neither (unaired, or not
-// wanted); whether what is on disk is below its cutoff, and whether the
-// item is being deleted.
+// in flight and wanted-but-missing; Total is their sum, the monitored
+// releases tracked (owner, 2026-11-28), so an unaired or unwanted unit is
+// not counted at all; whether what is on disk is below its cutoff, and
+// whether the item is being deleted.
 type Avail struct {
 	Have, Flight, Missing, Total int32
-	// Wanted is the item, or (a container) any child of it, monitored:
-	// what is not wanted draws dimmed (style guide §7.4: the dim means
-	// nothing here is wanted; an Artist's own flag only follows new
-	// releases).
+	// Wanted is the item monitored as the controllers read it (a leaf's
+	// container gating it, [LeafWanted]): what is not wanted draws dimmed
+	// (style guide §7.4).
 	Wanted bool
 	// Cutoff is on disk below the cutoff with an upgrade wanted (the item
 	// monitored): the on-disk segment is orange, its glyph an up arrow.
@@ -527,17 +527,21 @@ type Avail struct {
 
 // Availability is li's mark. A movie (and every kind with one file) is
 // one unit; a Series' units are its episodes, a container's its children.
+// It tracks monitored releases only (owner, 2026-11-28; Sonarr's and
+// Lidarr's progress rule): the units on disk, in flight, or monitored,
+// released and missing, as the controllers count them -- an unmonitored
+// or unreleased one is not on the bar at all. A container's children are
+// monitored only while it is (itemread.Monitored), so an unmonitored
+// artist wants none of its albums however their own flags are set.
 func Availability(li LibraryItem) Avail {
 	status := LibraryStatus(li)
 	a := Avail{Deleting: status == "deleting", Cutoff: status == "cutoff-unmet" && li.Monitored, Wanted: li.Monitored}
 	switch {
 	case li.Kind == commonv1.MediaKindSeries:
-		a.Have, a.Flight, a.Missing, a.Total = li.EpisodeFileCount, li.DownloadingEpisodes, li.MissingEpisodes, li.EpisodeCount
+		a.Have, a.Flight, a.Missing = li.EpisodeFileCount, li.DownloadingEpisodes, li.MissingEpisodes
 	case IsContainer(li.Kind):
-		a.Have, a.Flight, a.Missing, a.Total = li.ChildFileCount, li.DownloadingChildren, li.MissingChildren, li.ChildCount
-		a.Wanted = li.Monitored || li.ChildMonitoredCount > 0
+		a.Have, a.Flight, a.Missing = li.ChildFileCount, li.DownloadingChildren, li.MissingChildren
 	default:
-		a.Total = 1
 		switch status {
 		case "downloaded", "cutoff-unmet":
 			a.Have = 1
@@ -547,10 +551,7 @@ func Availability(li LibraryItem) Avail {
 			a.Missing = 1
 		}
 	}
-	// A count the rollup has not caught up with never overflows the bar.
-	if sum := a.Have + a.Flight + a.Missing; sum > a.Total {
-		a.Total = sum
-	}
+	a.Total = a.Have + a.Flight + a.Missing
 	return a
 }
 
@@ -570,20 +571,31 @@ func (a Avail) Glyph() string {
 	return ""
 }
 
-// LeafAvail is a one-file item's mark from its own state -- an album's,
-// a book's, an issue's -- as its tile draws it and as its container
-// counts it: on disk (below the cutoff while monitored), in flight, or,
-// monitored and released, missing; an unreleased one is none of these.
+// LeafWanted is whether a leaf -- an album, a book, an issue -- is
+// monitored as the controllers read it: its own flag and its container's
+// (itemread.Monitored), which its phase carries. An album of an
+// unmonitored artist reads Unmonitored however its own flag is set, and
+// is never searched.
+func LeafWanted(monitored bool, phase string) bool {
+	return monitored && phase != string(commonv1.LeafPhaseUnmonitored)
+}
+
+// LeafAvail is a one-file item's mark from its own state, as its tile
+// draws it: on disk (below the cutoff while wanted), in flight, or missing
+// while the controllers want it (phase Wanted: monitored, released, no
+// file); an unmonitored or unreleased one is not on the bar.
 func LeafAvail(hasFile, monitored bool, phase string) Avail {
-	a := Avail{Total: 1, Wanted: monitored}
+	wanted := LeafWanted(monitored, phase)
+	a := Avail{Wanted: wanted}
 	switch {
 	case hasFile:
 		a.Have = 1
-		a.Cutoff = monitored && (phase == string(commonv1.LeafPhaseCutoffUnmet) || phase == string(commonv1.LeafPhaseCutoffUnevaluated))
+		a.Cutoff = wanted && (phase == string(commonv1.LeafPhaseCutoffUnmet) || phase == string(commonv1.LeafPhaseCutoffUnevaluated))
 	case phase == string(commonv1.LeafPhaseDownloading) || phase == string(commonv1.LeafPhaseDelayed) || phase == "Grabbed":
 		a.Flight = 1
-	case monitored && phase != string(commonv1.LeafPhaseUnavailable):
+	case phase == string(commonv1.LeafPhaseWanted):
 		a.Missing = 1
 	}
+	a.Total = a.Have + a.Flight + a.Missing
 	return a
 }

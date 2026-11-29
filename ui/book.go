@@ -191,7 +191,9 @@ func bookStatus(b *catalogv1.Book, monitored bool, now time.Time) views.RowStatu
 		return s
 	case st.Metadata != nil && st.Metadata.ReleaseDate != nil && st.Metadata.ReleaseDate.After(now):
 		return views.RowStatus{Kind: "unreleased", Label: "Unreleased", Title: "Book has not been released"}
-	case !monitored:
+	case !monitored || st.Phase == catalogv1.BookPhaseUnmonitored:
+		// Its own flag, or its container's (itemread.Monitored), which
+		// the phase carries: never searched, so never missing.
 		return views.RowStatus{Kind: "unmonitored", Label: "Unmonitored", Title: "Book is not monitored"}
 	default:
 		return views.RowStatus{Kind: "missing", Label: "Missing", Title: "Book missing from disk"}

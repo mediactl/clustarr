@@ -30,11 +30,14 @@ import (
 func TestAlbumGroupsAreInLidarrsOrder(t *testing.T) {
 	rows := []AlbumRow{
 		{Name: "s1", Type: "single"},
-		{Name: "a1", Type: "album"},
+		{Name: "a1", Type: "album", Monitored: true, Phase: "Wanted"},
 		{Name: "o1", Type: "mixtape"},
 		{Name: "e1", Type: "ep", HasFile: true},
 		{Name: "a2", Type: "Album", HasFile: true},
 		{Name: "u1"},
+		// Its own flag on, its artist's off: the controllers read it
+		// Unmonitored, and the count tracks monitored releases only.
+		{Name: "a3", Type: "album", Monitored: true, Phase: "Unmonitored"},
 	}
 	groups := AlbumGroups(rows)
 	keys := make([]string, 0, len(groups))
@@ -43,8 +46,8 @@ func TestAlbumGroupsAreInLidarrsOrder(t *testing.T) {
 	}
 	assert.Equal(t, []string{"album", "ep", "single", "other"}, keys)
 	assert.Equal(t, "Albums", groups[0].Label)
-	assert.Equal(t, []string{"a1", "a2"}, names(groups[0].Rows), "a group keeps the rows' order")
-	assert.Equal(t, "1 / 2", groups[0].Count())
+	assert.Equal(t, []string{"a1", "a2", "a3"}, names(groups[0].Rows), "a group keeps the rows' order")
+	assert.Equal(t, "1 / 2", groups[0].Count(), "a2 on disk of a1 wanted and a2; never a3, which nothing wants")
 	assert.Equal(t, "1 / 1", groups[1].Count())
 	assert.Equal(t, []string{"o1", "u1"}, names(groups[3].Rows), "an unknown type and none at all fall under Other")
 	assert.Empty(t, AlbumGroups(nil))

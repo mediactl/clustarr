@@ -1087,9 +1087,9 @@ func albumTile(a AlbumRow) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var52 string
-		templ_7745c5c3_Var52, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("%t", a.Monitored)).Resolve(ctx)
+		templ_7745c5c3_Var52, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("%t", projection.LeafWanted(a.Monitored, a.Phase))).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/artist.templ`, Line: 235, Col: 126}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/artist.templ`, Line: 235, Col: 158}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var52)
 		if templ_7745c5c3_Err != nil {
@@ -1131,7 +1131,7 @@ func albumTile(a AlbumRow) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = tileStatus(projection.LeafAvail(a.HasFile, a.Monitored, a.Phase), tileWords(a.HasFile, a.Monitored)).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = tileStatus(projection.LeafAvail(a.HasFile, a.Monitored, a.Phase), tileWords(a.HasFile, projection.LeafWanted(a.Monitored, a.Phase))).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -48,9 +48,12 @@ type AuthorXView struct {
 	// Books are the author's books, in the table's order.
 	Books []BookRow
 	// BookCount and BookFileCount are status.bookCount and
-	// status.bookFileCount, the "Books" fact.
+	// status.bookFileCount, the "Books" fact; BookTracked is the books it
+	// tracks (owner, 2026-11-28: only monitored releases), on disk, in
+	// flight or wanted and missing as the rollup counts them.
 	BookCount     int32
 	BookFileCount int32
+	BookTracked   int32
 }
 
 // AuthorXActions are the author page's action bar: Refresh & Scan, Search
@@ -91,14 +94,14 @@ templ AuthorXPage(v AuthorXView) {
 
 // bookTile is one book of an author's cover grid.
 templ bookTile(b BookRow) {
-	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } data-monitored={ fmt.Sprintf("%t", b.Monitored) } data-parallax class="group/tile min-w-0">
+	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } data-monitored={ fmt.Sprintf("%t", projection.LeafWanted(b.Monitored, b.Phase)) } data-parallax class="group/tile min-w-0">
 		<div data-card-art class="relative aspect-[2/3] overflow-hidden rounded-sm bg-fill-4 shadow-[var(--shadow-1)]">
 			if b.Cover != "" {
 				<img src={ templ.URL(b.Cover) } alt="" loading="lazy" class="size-full object-cover"/>
 			} else {
 				<div class="flex size-full items-center justify-center p-2 text-center text-footnote text-label-2">{ b.DisplayTitle() }</div>
 			}
-			@tileStatus(projection.LeafAvail(b.HasFile, b.Monitored, b.Phase), tileWords(b.HasFile, b.Monitored))
+			@tileStatus(projection.LeafAvail(b.HasFile, b.Monitored, b.Phase), tileWords(b.HasFile, projection.LeafWanted(b.Monitored, b.Phase)))
 		</div>
 		<div class="mt-1.5 truncate text-footnote font-medium text-label-1">{ b.DisplayTitle() }</div>
 		if len(b.ReleaseDate) >= 4 {
@@ -210,8 +213,12 @@ templ authorXHero(v AuthorXView) {
 	</section>
 }
 
-// authorXBookCount is the Books fact, "files / books" as a season header
-// counts its episodes.
+// authorXBookCount is the Books fact, "files / books" of the books it
+// tracks as a season header counts its episodes; its books alone while
+// none is tracked.
 func authorXBookCount(v AuthorXView) string {
-	return fmt.Sprintf("%d / %d", v.BookFileCount, v.BookCount)
+	if v.BookTracked == 0 {
+		return fmt.Sprint(v.BookCount)
+	}
+	return fmt.Sprintf("%d / %d", v.BookFileCount, v.BookTracked)
 }
