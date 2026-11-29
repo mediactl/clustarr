@@ -355,7 +355,17 @@ func (s *Server) handleDownloadAction(w http.ResponseWriter, r *http.Request) {
 		}
 		done = "Priority set"
 	case "resume":
-		err, done = s.opts.Actions.ResumeDownload(ctx, ns, kind, owner, entry), "Resume queued"
+		// A paused row's one Resume: the person's pause cleared, and a
+		// health hold released (the command re-issued with its override).
+		var cur actions.Standing
+		cur, err = s.standing(ctx, ns, kind, owner, catalogv1.AnnotationDownloadPaused)
+		if err == nil {
+			err = s.opts.Actions.PauseDownload(ctx, ns, kind, owner, entry, false, cur)
+		}
+		if err == nil {
+			err = s.opts.Actions.ResumeDownload(ctx, ns, kind, owner, entry)
+		}
+		done = "Resumed"
 	case "remove":
 		err = s.opts.Actions.RemoveDownload(ctx, ns, kind, owner, entry,
 			r.FormValue("data") == "true", r.FormValue("blocklist") == "true")

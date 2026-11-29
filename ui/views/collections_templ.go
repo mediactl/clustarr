@@ -1468,8 +1468,8 @@ func CollectionEditorForm(e CollectionEditor) templ.Component {
 				"hx-target":           "#action-status",
 				"hx-swap":             "innerHTML",
 				"hx-confirm":          "Its Plex collection is deleted too.",
-				"data-confirm-title":  "Delete " + strconv.Quote(editorName(e)) + "?",
-				"data-confirm-action": "Delete",
+				"data-confirm-title":  "Delete “" + editorName(e) + "”?",
+				"data-confirm-action": "Delete Collection",
 				"data-editor-delete":  true,
 			}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var47), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {

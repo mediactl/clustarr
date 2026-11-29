@@ -281,10 +281,13 @@
     // The menu opens at the press, kept 16px inside the window (it is at
     // least 250 wide on touch): shifted, never shrunk.
     var x = Math.max(16, Math.min(e.clientX, window.innerWidth - 16 - 250)), y = e.clientY, el = e.target;
+    var pressed = rowOf(el, scope);
     press = { x: x, y: y, timer: setTimeout(function () {
       press = null;
-      var row = rowOf(el, scope);
-      if (!row) return;
+      // A live list may have redrawn the row under the finger.
+      var row = el.isConnected ? rowOf(el, scope) : live(pressed);
+      if (!row || !row.isConnected) return;
+      if (!el.isConnected) el = row;
       row._rmTouch = true;
       swallow = Date.now() + 800;
       el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }));

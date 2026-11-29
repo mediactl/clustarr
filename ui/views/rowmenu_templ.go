@@ -779,11 +779,7 @@ func downloadRowMenu() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = rmItem("pause", "Pause", rmAct("proxy", "data-rm-target", `[data-download-action="pause"][aria-label="Pause"]`)).Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = rmItem("play", "Unpause", rmAct("proxy", "data-rm-target", `[data-download-action="pause"][aria-label="Unpause"]`)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = rmItem("pause", "Pause", rmAct("proxy", "data-rm-target", `[data-download-action="pause"]`)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

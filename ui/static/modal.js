@@ -99,9 +99,11 @@
       if (!el.hasAttribute("data-open") || !el.matches('[data-slot="dialog-content"], [data-slot="alert-dialog-content"]')) return;
       requestAnimationFrame(function () {
         requestAnimationFrame(function () {
+          // A phone's keyboard would cover a picker's list: a touch screen
+          // keeps the focus on the sheet, its field a tap away.
           var field = el.querySelector("[autofocus]");
-          if (field) { field.focus(); return; }
-          if (el.contains(document.activeElement) && document.activeElement !== el && !document.activeElement.matches(":focus-visible")) return;
+          if (field && window.matchMedia("(pointer: fine)").matches) { field.focus(); return; }
+          if (!field && el.contains(document.activeElement) && document.activeElement !== el && !document.activeElement.matches(":focus-visible")) return;
           if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
           el.focus({ preventScroll: true, focusVisible: false });
         });

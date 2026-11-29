@@ -1998,16 +1998,17 @@ type rowAction struct {
 // again once it has, else remove. A removal is always last.
 func downloadActionList(r projection.DownloadRow) []rowAction {
 	var out []rowAction
+	// Only the action the row's state calls for (the designer's component
+	// round, 2026-11-28, as Monitor or Unmonitor): a running transfer
+	// pauses, a paused one resumes -- whether a person paused it or a
+	// health action held it, Resume clears both (handleDownloadAction).
 	switch r.Entry.Phase {
 	case commonv1.DownloadPhaseRemoving:
 		return nil
 	case commonv1.DownloadPhasePaused:
-		out = append(out, rowAction{Action: "pause", Label: "Unpause", Vals: `{"paused":"false"}`})
+		out = append(out, rowAction{Action: "resume", Label: "Resume"})
 	case commonv1.DownloadPhaseQueued, commonv1.DownloadPhaseDownloading, commonv1.DownloadPhaseAssigned:
 		out = append(out, rowAction{Action: "pause", Label: "Pause", Vals: `{"paused":"true"}`})
-	}
-	if r.Entry.Phase == commonv1.DownloadPhasePaused || r.Entry.Phase == commonv1.DownloadPhaseDownloading {
-		out = append(out, rowAction{Action: "resume", Label: "Resume"})
 	}
 	if r.Entry.Phase == commonv1.DownloadPhaseCompleted {
 		out = append(out, rowAction{Action: "retry-import", Label: "Import Again", Vals: `{"override":"true"}`})
@@ -2093,7 +2094,7 @@ func downloadActions(id string, r projection.DownloadRow) templ.Component {
 						var templ_7745c5c3_Var75 string
 						templ_7745c5c3_Var75, templ_7745c5c3_Err = templ.JoinStringErrs(acts[0].Label)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 705, Col: 42}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 706, Col: 42}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var75))
 						if templ_7745c5c3_Err != nil {
@@ -2172,7 +2173,7 @@ func downloadActions(id string, r projection.DownloadRow) templ.Component {
 								var templ_7745c5c3_Var79 string
 								templ_7745c5c3_Var79, templ_7745c5c3_Err = templ.JoinStringErrs(a.Label)
 								if templ_7745c5c3_Err != nil {
-									return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 721, Col: 16}
+									return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 722, Col: 16}
 								}
 								_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var79))
 								if templ_7745c5c3_Err != nil {
@@ -2507,7 +2508,7 @@ func fileInfo(id string, r projection.FileRow) templ.Component {
 					var templ_7745c5c3_Var90 string
 					templ_7745c5c3_Var90, templ_7745c5c3_Err = templ.JoinStringErrs(r.Message)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 820, Col: 66}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 821, Col: 66}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var90))
 					if templ_7745c5c3_Err != nil {
