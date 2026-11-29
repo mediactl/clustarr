@@ -22,8 +22,10 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strconv"
+	"strings"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/aspectratio"
 	"github.com/mediactl/clustarr/ui/components/alertdialog"
@@ -224,6 +226,7 @@ templ libraryCard(li projection.LibraryItem) {
 		Attributes: templ.Attributes{
 			"data-ref":       li.Ref.String(),
 			"data-rm-row":    true,
+			"data-rm-title":  cardLabel(li),
 			"data-kind":      string(li.Kind),
 			"data-monitored": fmt.Sprintf("%t", li.Monitored),
 			"data-phase":     li.Phase,
@@ -239,7 +242,8 @@ templ libraryCard(li projection.LibraryItem) {
 			data-card-link
 			preload="mouseover"
 			href={ templ.SafeURL(libraryDetailPath(li)) }
-			aria-label={ cardLabel(li) }
+			aria-label={ cardName(li) }
+			data-card-name={ cardLabel(li) }
 			class="absolute inset-0 z-[1] rounded-[inherit] outline-none"
 		></a>
 		<span data-select-mark aria-hidden="true" class="absolute top-2 left-2 z-10 hidden size-6 items-center justify-center rounded-full border-2 border-white/80 bg-black/40 text-primary-foreground shadow group-data-selecting/library:flex group-data-selected/card:border-primary group-data-selected/card:bg-primary">
@@ -254,7 +258,7 @@ templ libraryCard(li projection.LibraryItem) {
 			@aspectratio.AspectRatio(aspectratio.Props{Ratio: artRatio(li.Kind), Class: "w-full bg-muted", Attributes: templ.Attributes{"data-card-poster": true}}) {
 				@posterFill(li.Poster, li.Title, li.ArtKey)
 			}
-			@cardStatus(projection.LibraryStatus(li))
+			@cardStatus(li)
 		</div>
 		// The card names its item (2026-11-17: a tab was a wall of unnamed
 		// posters wherever the art carries no title, the Music tab above
@@ -264,12 +268,10 @@ templ libraryCard(li projection.LibraryItem) {
 			if li.Year > 0 {
 				<div data-card-year class="truncate pt-0.5 text-label-2">{ fmt.Sprint(li.Year) }</div>
 			}
+			// Monitored is drawn (the art undimmed), so the line says only
+			// Unmonitored, then the profile, then a parent's count.
 			<div data-card-details class="truncate pt-0.5 text-label-2">
-				<span>{ monitoredTitle(li.Monitored) }</span>
-				if li.QualityProfileRef != "" {
-					<span aria-hidden="true">·</span>
-					<span>{ li.QualityProfileRef }</span>
-				}
+				{ cardDetails(li) }
 			</div>
 		</div>
 	}
@@ -282,6 +284,32 @@ func cardLabel(li projection.LibraryItem) string {
 		return fmt.Sprintf("%s (%d)", li.Title, li.Year)
 	}
 	return li.Title
+}
+
+// cardName is the card link's accessible name: its title and year, then
+// its availability in words (VoiceOver reads what the mark draws).
+func cardName(li projection.LibraryItem) string {
+	if w := availWords(li, projection.Availability(li)); w != "" {
+		return cardLabel(li) + ", " + w
+	}
+	return cardLabel(li)
+}
+
+// cardDetails is the card's details line: "Unmonitored" when it is,
+// the profile, a parent's count ("41 of 62 episodes").
+func cardDetails(li projection.LibraryItem) string {
+	var parts []string
+	if !li.Monitored {
+		parts = append(parts, "Unmonitored")
+	}
+	if li.QualityProfileRef != "" {
+		parts = append(parts, li.QualityProfileRef)
+	}
+	a := projection.Availability(li)
+	if n := unitNoun(li.Kind, a.Total); n != "" {
+		parts = append(parts, fmt.Sprintf("%d of %d %s", a.Have, a.Total, n))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // cardTooltip is the cards' title tooltip, which no card renders (owner,
@@ -404,7 +432,7 @@ func CardFingerprint(li projection.LibraryItem) string {
 	for _, part := range []string{
 		li.Ref.String(), string(li.Kind), li.Title, fmt.Sprint(li.Year), fmt.Sprint(li.Monitored),
 		li.Phase, fmt.Sprint(li.HasFile), li.QualityProfileRef, li.Poster, li.ArtKey,
-		projection.LibraryStatus(li),
+		projection.LibraryStatus(li), fmt.Sprint(projection.Availability(li)),
 	} {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
@@ -448,14 +476,6 @@ templ posterFill(url, title, artKey string) {
 	} else {
 		<div class="absolute inset-0 flex items-center justify-center p-3 text-center text-sm font-medium text-muted-foreground">{ title }</div>
 	}
-}
-
-// monitoredTitle is the footer's first line, Radarr's capitalisation.
-func monitoredTitle(monitored bool) string {
-	if monitored {
-		return "Monitored"
-	}
-	return "Unmonitored"
 }
 
 // monitoredBadge is the monitored mark every card and header shows: the
@@ -1061,20 +1081,120 @@ func CardID(li projection.LibraryItem) string {
 	return "card-" + string(li.Kind) + "-" + li.Ref.Namespace + "-" + li.Ref.Name
 }
 
-// cardStatus is a poster's status, shown only when something is the
-// matter (2026-11-28, the Liquid Glass redesign: a complete item is quiet):
-// a clear-glass circle at the art's foot with the state's glyph -- missing,
-// in flight, below its cutoff, unmonitored -- and the art dimmed when the
-// item has no file. data-status names the state for the tests and the
-// stream's fingerprint either way.
-templ cardStatus(status string) {
-	<div data-status={ status } data-tone={ statusTone(status) } class={ "pointer-events-none absolute inset-0 " + statusDim(status) }>
-		if g := statusGlyph(status); g != "" {
-			<span data-glass="clear" data-dim data-parallax-front class={ "absolute right-1.5 bottom-1.5 flex size-5.5 items-center justify-center rounded-full " + statusGlyphTone(status) } title={ statusWord(status) }>
-				@icon.Icon(g)(icon.Props{Class: "size-3.5"})
-			</span>
-		}
+// cardStatus is a poster's availability mark (style guide §7.4, the
+// designer's ruling, 2026-11-28, after the owner's "complete, missing,
+// unmonitored, monitored like we had before"): a bar along the art's foot,
+// its segments how much is here -- on disk (orange below the cutoff), in
+// flight, wanted and missing, the bare track for the rest -- and at its end
+// one glyph when something needs attention. Monitoring is the art's dim
+// (input.css), never the bar. data-status and data-tone name the state for
+// the tests and the stream's fingerprint.
+templ cardStatus(li projection.LibraryItem) {
+	{{ status := projection.LibraryStatus(li) }}
+	{{ a := projection.Availability(li) }}
+	<div data-status={ status } data-tone={ statusTone(status) } data-avail data-avail-glyph?={ a.Glyph() != "" } class="pointer-events-none absolute inset-0">
+		@availMark(a, availWords(li, a))
 	</div>
+}
+
+// availMark is the mark's bar and glyph, words its tooltip.
+templ availMark(a projection.Avail, words string) {
+	if !a.Deleting {
+		<div data-avail-bar aria-hidden="true">
+			if a.Have > 0 {
+				<span data-seg={ haveSeg(a) } style={ grow(a.Have) }></span>
+			}
+			if a.Flight > 0 {
+				<span data-seg="flight" style={ grow(a.Flight) }></span>
+			}
+			if a.Missing > 0 {
+				<span data-seg="missing" style={ grow(a.Missing) }></span>
+			}
+			if r := a.Total - a.Have - a.Flight - a.Missing; r > 0 {
+				<span data-seg="rest" style={ grow(r) }></span>
+			}
+		</div>
+	}
+	if g := a.Glyph(); g != "" {
+		<span data-avail-mark={ g } data-glass="clear" title={ words }>
+			switch g {
+				case "flight":
+					<span data-avail-ring></span>
+				case "missing":
+					@icon.Icon("circle-arrow-down")()
+				case "cutoff":
+					@icon.Icon("circle-arrow-up")()
+				case "deleting":
+					@icon.Icon("trash-2")()
+			}
+		</span>
+	}
+}
+
+// leafAvail is a one-file item's mark from its own state (an album's or
+// a book's tile on its parent's page): on disk, in flight, or wanted and
+// missing.
+func leafAvail(hasFile, monitored bool, phase string) projection.Avail {
+	a := projection.Avail{Total: 1}
+	switch {
+	case hasFile:
+		a.Have = 1
+		a.Cutoff = monitored && (phase == "CutoffUnmet" || phase == "CutoffUnevaluated")
+	case phase == "Downloading" || phase == "Delayed" || phase == "Grabbed":
+		a.Flight = 1
+	case monitored:
+		a.Missing = 1
+	}
+	return a
+}
+
+// tileWords is a tile's state in words, its glyph's tooltip.
+func tileWords(hasFile, monitored bool) string {
+	switch {
+	case hasFile:
+		return "On disk"
+	case monitored:
+		return "Missing"
+	}
+	return "Unmonitored"
+}
+
+// tileStatus is an album's or a book's tile mark, as a poster's.
+templ tileStatus(a projection.Avail, words string) {
+	<div data-avail data-avail-glyph?={ a.Glyph() != "" } class="pointer-events-none absolute inset-0">
+		@availMark(a, words)
+	</div>
+}
+
+// rowAvailBar is a list row's mark (a season's): the bar alone, 64 wide,
+// a trailing accessory; the row's count says it in words.
+templ rowAvailBar(a projection.Avail) {
+	<span data-avail-bar data-avail-row aria-hidden="true">
+		if a.Have > 0 {
+			<span data-seg={ haveSeg(a) } style={ grow(a.Have) }></span>
+		}
+		if a.Flight > 0 {
+			<span data-seg="flight" style={ grow(a.Flight) }></span>
+		}
+		if a.Missing > 0 {
+			<span data-seg="missing" style={ grow(a.Missing) }></span>
+		}
+		if r := a.Total - a.Have - a.Flight - a.Missing; r > 0 {
+			<span data-seg="rest" style={ grow(r) }></span>
+		}
+	</span>
+}
+
+func haveSeg(a projection.Avail) string {
+	if a.Cutoff {
+		return "cutoff"
+	}
+	return "have"
+}
+
+// grow is a segment's share of the bar.
+func grow(n int32) templ.SafeCSS {
+	return templ.SafeCSS(fmt.Sprintf("flex-grow:%d", n))
 }
 
 // statusTone is what a projection.LibraryStatus means (the theme's status
@@ -1094,54 +1214,64 @@ func statusTone(status string) string {
 	return "idle"
 }
 
-func statusGlyph(status string) string {
-	switch status {
-	case "missing":
-		return "circle-arrow-down"
-	case "downloading":
-		return "loader"
-	case "cutoff-unmet":
-		return "triangle-alert"
-	case "unmonitored":
-		return "bookmark-x"
-	case "deleting":
-		return "trash-2"
-	}
-	return ""
-}
-
-func statusGlyphTone(status string) string {
-	switch status {
-	case "downloading":
-		return "text-sky-400"
-	case "cutoff-unmet":
-		return "text-amber-300"
-	}
-	return "text-white"
-}
-
-func statusWord(status string) string {
-	switch status {
-	case "missing":
-		return "Missing"
-	case "downloading":
-		return "Downloading"
-	case "cutoff-unmet":
-		return "Below the cutoff"
-	case "unmonitored":
-		return "Unmonitored"
-	case "deleting":
+// availWords is a card's state in words: the glyph's tooltip and part of
+// the card's accessible name ("41 of 62 episodes, 2 downloading, missing
+// 19", "Complete", "Below cutoff", "Unmonitored").
+func availWords(li projection.LibraryItem, a projection.Avail) string {
+	var parts []string
+	if a.Deleting {
 		return "Deleting"
 	}
-	return ""
+	if n := unitNoun(li.Kind, a.Total); n != "" {
+		parts = append(parts, fmt.Sprintf("%d of %d %s", a.Have, a.Total, n))
+	} else if a.Have > 0 && !a.Cutoff {
+		parts = append(parts, "Complete")
+	}
+	if a.Cutoff {
+		parts = append(parts, "Below cutoff")
+	}
+	if a.Flight > 0 {
+		parts = append(parts, plural(a.Flight, "downloading"))
+	}
+	if a.Missing > 0 {
+		parts = append(parts, plural(a.Missing, "missing"))
+	}
+	if !li.Monitored {
+		parts = append(parts, "Unmonitored")
+	}
+	return strings.Join(parts, ", ")
 }
 
-// statusDim dims a poster whose item has no file yet.
-func statusDim(status string) string {
-	if status == "missing" {
-		return "bg-black/35"
+func plural(n int32, word string) string {
+	if n == 1 && word != "missing" {
+		return word
 	}
-	return ""
+	if word == "missing" {
+		return fmt.Sprintf("missing %d", n)
+	}
+	return fmt.Sprintf("%d %s", n, word)
+}
+
+// unitNoun names a parent's units for its count ("episodes"); "" for a
+// kind that is one unit.
+func unitNoun(kind commonv1.MediaKind, n int32) string {
+	one, many := "", ""
+	switch kind {
+	case commonv1.MediaKindSeries:
+		one, many = "episode", "episodes"
+	case commonv1.MediaKindArtist:
+		one, many = "album", "albums"
+	case commonv1.MediaKindAuthor:
+		one, many = "book", "books"
+	case commonv1.MediaKindComic:
+		one, many = "issue", "issues"
+	default:
+		return ""
+	}
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // countNoun is the tab's noun for a count of n.

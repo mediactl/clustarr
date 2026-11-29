@@ -89,7 +89,9 @@ func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
 	require.True(t, strings.HasPrefix(card, "<div "), "the card holds its link and its actions: %s", card)
 	require.Contains(t, card, `data-slot="item"`)
 	at := strings.Index(body, `data-ref="default/arrival"`)
-	link := requireTag(t, body[at:], `data-card-link`, `href="/library/default/movie/arrival"`, `aria-label="Arrival (2016)"`, "absolute", "inset-0")
+	// Its accessible name says what the availability mark draws; its
+	// plain name is the tooltip's and the delete question's.
+	link := requireTag(t, body[at:], `data-card-link`, `href="/library/default/movie/arrival"`, `aria-label="Arrival (2016), Complete"`, `data-card-name="Arrival (2016)"`, "absolute", "inset-0")
 	require.True(t, strings.HasPrefix(link, "<a "), link)
 	for _, attr := range []string{
 		`data-kind="movie"`, `data-monitored="true"`, `data-phase="Imported"`, `data-hasfile="true"`,
@@ -123,16 +125,23 @@ func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
 	end := strings.Index(footer, `data-ref=`) // the next card
 	require.GreaterOrEqual(t, end, 0)
 	footer = footer[:end]
-	require.Contains(t, footer, ">Monitored<")
-	require.Contains(t, footer, ">hd-bluray-web<")
+	// The availability mark (style guide §7.4): on disk, a full green
+	// bar and no glyph; monitored is drawn (the art undimmed), so the
+	// details line says only the profile.
+	require.Contains(t, footer, `data-seg="have"`)
+	require.NotContains(t, footer, `data-avail-mark`)
+	require.NotContains(t, footer, "Monitored")
+	require.Contains(t, footer, "hd-bluray-web")
 
 	heatCard := tagWith(t, body, `data-ref="default/heat"`)
 	require.Contains(t, heatCard, `data-poster="none"`)
 	require.NotContains(t, body, `alt="Heat"`, "no art means no image tag, a placeholder with the title instead")
 	require.Regexp(t, regexp.MustCompile(`data-slot="aspect-ratio"[^>]*>\s*<div[^>]*>[^<]*Heat`), body, "the placeholder names the film")
-	requireTag(t, body, `data-status="missing"`, `data-tone="missing"`)
+	requireTag(t, body, `data-status="missing"`, `data-tone="missing"`, `data-avail-glyph`)
+	requireTag(t, body, `data-avail-mark="missing"`)
+	requireTag(t, body, `data-seg="missing"`)
 	requireTag(t, body, `data-status="unmonitored"`, `data-tone="idle"`)
-	require.Contains(t, body, ">Unmonitored<")
+	require.Contains(t, body, "Unmonitored", "the details line says it")
 }
 
 // TestLibraryStripeColourFollowsState pins the card's status semantics

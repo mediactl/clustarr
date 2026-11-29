@@ -787,6 +787,30 @@ The glyph is about 1.15× the label's font size, rounded to the size set:
 
 ---
 
+### 7.4 Availability mark (the owner and the designer, 2026-11-28)
+
+The owner: "some kind of indicator we can cleanly add to show complete, missing, unmonitored, monitored like we had before" (a 4px status stripe until the Liquid Glass redesign). It is `projection.Availability` and `views.cardStatus`.
+
+- **The bar:** every library poster carries one along the art's foot.
+  - Inset `--status-inset` (4 compact, 6 regular); `--status-bar-h` (4) tall, capsule ends.
+  - Seated on a 2.5rem scrim, on a `rgba(0,0,0,.55)` track with a 0.5px light edge.
+  - Its segments run leading to trailing with 1px gaps: on disk `--green` (`--orange` when below the cutoff and an upgrade is wanted), in flight `--blue`, wanted and missing `--red`, and the bare track for the rest.
+  - Any segment is at least 3px.
+  - The pointer's hover bar replaces the mark.
+- **Units:** a movie (and every one-file kind) is one unit; a series' units are its episodes, a container's its children. **MUST:** unaired or unwanted units are the bare track, never red.
+- **The glyph:** one at most, a `--status-glyph` (18 or 20) clear-glass circle at the bar's end, by priority:
+  - deleting: trash, and the card at 40%;
+  - in flight: a turning quarter ring, still under Reduce Motion;
+  - missing: ↓ red;
+  - below cutoff: ↑ orange.
+- **Monitoring is the dim.** **MUST:** an unmonitored item's art is `saturate(0) brightness(.65)` (`.75` under Increase Contrast), its mark at full strength above it. The dim means unmonitored, never missing; monitored draws nothing extra.
+- **Never colour alone:** length says how much is here, the glyph which exception applies, the dim whether it is wanted. The card's accessible name says it in words ("41 of 62 episodes, 2 downloading, missing 19, Unmonitored"); the details line says "Unmonitored" only when it is, and a parent's count.
+- **Where:**
+  - library posters, and the album and book tiles on an artist's and an author's page;
+  - a portrait's bar under its circle at 60% of its width, the glyph at the circle's 45° point;
+  - season rows: a 64×4 bar as a trailing accessory, no glyph, the title `--label-2` when the season is unmonitored.
+  - **None** on episode and track rows, the Library root, an item's hero, the season head or search results: they say their status in words.
+
 ## 8. Radii and concentricity
 
 | Token | Value | Used for |
