@@ -51,6 +51,7 @@ import (
 	"github.com/mediactl/clustarr/app/maintenance"
 	"github.com/mediactl/clustarr/app/remediation"
 	remediationmanager "github.com/mediactl/clustarr/app/remediation/manager"
+	metadatastage "github.com/mediactl/clustarr/app/remediation/metadata"
 	"github.com/mediactl/clustarr/app/transcode/admission"
 	transcodemanager "github.com/mediactl/clustarr/app/transcode/manager"
 	"github.com/mediactl/clustarr/internal/cli/librarycli"
@@ -411,6 +412,9 @@ func newPlanes(mgr ctrl.Manager, bus events.Bus, o Options) (planes, error) {
 	// Its second net annotates through the DLQ projector the catalog step
 	// consumes with (§8.5).
 	p.projector = catalogmanager.NewDLQProjector(mgr, bus)
+	// A metadata ask the stream gave up on frees its slot in the dispatch
+	// ledger at once, ahead of its day-long lapse.
+	p.projector.Deps.Release = metadatastage.ReleaseDeadLetters(p.ledger)
 	p.book = dispatch.NewDeliveryBook()
 	p.tasks = &advisory.Intake{
 		Bus: bus, Admin: admin, Book: p.book, Topology: top, Projector: p.projector,
