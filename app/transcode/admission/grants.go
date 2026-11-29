@@ -110,7 +110,7 @@ func (l *Ledger) grantLocked(uid types.UID, key types.NamespacedName, kind trans
 	class transcodev1alpha1.Hardware, profile string, now time.Time,
 ) {
 	l.grants[uid] = &grant{kind: kind, class: class, profile: profile, expires: now.Add(grantTTL)}
-	l.enqueueLocked(key, GrantPriority)
+	l.enqueueGrantLocked(key, kind)
 }
 
 // NoteLeaseMissing records whether uid's lease was found missing at now,

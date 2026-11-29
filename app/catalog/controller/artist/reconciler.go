@@ -516,8 +516,8 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Art
 	// the flip's apply or a conflicted apply included (syncKey).
 	// No agent answered, and the listing an earlier pass synced is kept:
 	// AlbumsSynced and Ready stay as they were, and the pass asks again at its
-	// retry (rollup.KeptThroughNoAgent).
-	synced := fan.synced || rollup.KeptThroughNoAgent(a.Status.Conditions, catalogv1alpha1.ArtistConditionAlbumsSynced, syncErr)
+	// retry (rollup.KeptWithoutAgent).
+	synced := fan.synced || rollup.KeptWithoutAgent(a.Status.Conditions, catalogv1alpha1.ArtistConditionAlbumsSynced, syncErr)
 	statusAC = statusAC.WithAddOptionsApplied(a.Status.AddOptionsApplied || fan.synced)
 	switch {
 	case synced && syncErr != nil:

@@ -561,7 +561,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, alb *catalogv1alpha1.A
 	ts := r.syncTracks(ctx, alb, artistObj.Spec.MetadataProfile, files)
 	tracksSynced := false
 	switch {
-	case rollup.KeptThroughNoAgent(alb.Status.Conditions, conditionTracksSynced, ts.err):
+	case rollup.KeptWithoutAgent(alb.Status.Conditions, conditionTracksSynced, ts.err):
 		// No agent answered, and the listing an earlier pass synced is
 		// kept: TracksSynced and Ready stay as they were, and the pass asks
 		// again at its retry (ts.retryAt).
