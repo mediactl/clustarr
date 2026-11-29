@@ -429,7 +429,7 @@ func TestALapsingSourcesSlotsLapseFromTheAsk(t *testing.T) {
 	clk := clockwork.NewFakeClockAt(t0)
 	spec, ok := events.Default().Consumer(durable)
 	require.True(t, ok)
-	lapse := spec.AckWait * time.Duration(spec.MaxDeliver)
+	lapse := dispatch.StreamHoldsFor(spec)
 	require.Positive(t, lapse)
 	key := func(name string) dispatch.Key { return dispatch.Key{Kind: "Movie", Namespace: "media", Name: name} }
 	l := newLedger(clk, dispatch.Options{})
@@ -451,7 +451,35 @@ func TestALapsingSourcesSlotsLapseFromTheAsk(t *testing.T) {
 	assert.False(t, l.Holds(durable, key("recent"), 10), "the recent ask did not lapse counted from when it was made")
 
 	l.Published(durable, key("other"), 1)
+	// Still held past AckWait × MaxDeliver: the stream may still deliver it.
+	clk.Advance(spec.AckWait*time.Duration(spec.MaxDeliver) + time.Minute)
+	l.Admit(durable, key("later"), 1)
+	assert.True(t, l.Holds(durable, key("other"), 1), "a slot published after the rebuild lapsed while the stream could still deliver its task")
 	clk.Advance(lapse + time.Second)
 	l.Admit(durable, key("later"), 1)
 	assert.False(t, l.Holds(durable, key("other"), 1), "a slot published after the rebuild never lapsed")
+}
+
+// How long a task can stay in a stream is read from the durable's own
+// configuration -- its BackOff schedule when it has one, which overrides
+// AckWait -- and follows it when it changes. catalog-metadata's schedule
+// holds a task about 25 hours across eight deliveries; AckWait × MaxDeliver
+// said 8 minutes.
+func TestTheLapseIsWhatTheDurablesConfigurationHoldsATaskFor(t *testing.T) {
+	spec, ok := events.Default().Consumer(events.ConsumerCatalogMetadata)
+	require.True(t, ok)
+	require.NotEmpty(t, spec.BackOff, "setup: catalog-metadata has no backoff schedule")
+	var want time.Duration
+	for i := range spec.MaxDeliver {
+		want += spec.BackOff[min(i, len(spec.BackOff)-1)]
+	}
+	assert.Equal(t, want, dispatch.StreamHoldsFor(spec))
+	assert.Greater(t, dispatch.StreamHoldsFor(spec), 24*time.Hour, "catalog-metadata's schedule holds a task a day and more")
+
+	c := events.ConsumerSpec{AckWait: time.Minute, MaxDeliver: 3, BackOff: []time.Duration{time.Minute, 5 * time.Minute}}
+	assert.Equal(t, 11*time.Minute, dispatch.StreamHoldsFor(c), "1 m, then the last entry, 5 m, for each later delivery")
+	c.MaxDeliver = 2
+	assert.Equal(t, 6*time.Minute, dispatch.StreamHoldsFor(c))
+	c.BackOff = nil
+	assert.Equal(t, 2*time.Minute, dispatch.StreamHoldsFor(c), "with no schedule, AckWait for each delivery")
 }
