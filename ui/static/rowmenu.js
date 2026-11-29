@@ -225,15 +225,32 @@
     menuRow = row;
     row.setAttribute("data-context-open", "");
     keep.disconnect();
-    keep.observe(row, { attributes: true, attributeFilter: ["data-context-open"] });
+    keep.observe(scope, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-context-open"] });
     menu.toggleAttribute("data-rm-touch", !!row._rmTouch);
     row._rmTouch = false;
   }, true);
 
+  // A row of a live list, found again when a redraw replaced it.
+  function live(row) {
+    if (!row || row.isConnected) return row;
+    var ref = refOf(row);
+    if (!ref) return row;
+    var q = CSS.escape(ref);
+    var hit = document.querySelector('[data-ref="' + q + '"], [data-row-ref="' + q + '"], [data-channel="' + q + '"], [data-hub="' + q + '"]');
+    var scope = hit && scopeOf(hit);
+    return (scope && rowOf(hit, scope)) || row;
+  }
+
   // A live list redrawn under an open menu (a morph drops attributes the
-  // server did not send) keeps its row ringed.
+  // server did not send, a swap replaces the row) keeps its row ringed.
   var keep = new MutationObserver(function () {
-    if (current && !current.hasAttribute("data-context-open")) current.setAttribute("data-context-open", "");
+    if (!current) return;
+    var row = live(current);
+    if (row !== current) {
+      current = row;
+      menuRow = row;
+    }
+    if (!current.hasAttribute("data-context-open")) current.setAttribute("data-context-open", "");
   });
 
   document.addEventListener("contextmenu-open-change", function (e) {
@@ -250,7 +267,7 @@
     var item = e.target.closest && e.target.closest("[data-rm-menu] [data-rm-act]");
     if (!item || !menuRow) return;
     var row = menuRow;
-    setTimeout(function () { run(item, row); }, 0);
+    setTimeout(function () { run(item, live(row)); }, 0);
   }, true);
 
   // A long-press on touch (500 ms, cancelled by 10px of movement) is a
