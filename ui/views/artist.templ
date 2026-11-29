@@ -241,7 +241,7 @@ templ albumTile(a AlbumRow) {
 					@icon.Icon("music")(icon.Props{Class: "size-10"})
 				</div>
 			}
-			@tileStatus(leafAvail(a.HasFile, a.Monitored, a.Phase), tileWords(a.HasFile, a.Monitored))
+			@tileStatus(projection.LeafAvail(a.HasFile, a.Monitored, a.Phase), tileWords(a.HasFile, a.Monitored))
 		</div>
 		<div class="mt-1.5 truncate text-footnote font-medium text-label-1">{ a.DisplayTitle() }</div>
 		if len(a.ReleaseDate) >= 4 {

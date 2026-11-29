@@ -569,3 +569,21 @@ func (a Avail) Glyph() string {
 	}
 	return ""
 }
+
+// LeafAvail is a one-file item's mark from its own state -- an album's,
+// a book's, an issue's -- as its tile draws it and as its container
+// counts it: on disk (below the cutoff while monitored), in flight, or,
+// monitored and released, missing; an unreleased one is none of these.
+func LeafAvail(hasFile, monitored bool, phase string) Avail {
+	a := Avail{Total: 1, Wanted: monitored}
+	switch {
+	case hasFile:
+		a.Have = 1
+		a.Cutoff = monitored && (phase == string(commonv1.LeafPhaseCutoffUnmet) || phase == string(commonv1.LeafPhaseCutoffUnevaluated))
+	case phase == string(commonv1.LeafPhaseDownloading) || phase == string(commonv1.LeafPhaseDelayed) || phase == "Grabbed":
+		a.Flight = 1
+	case monitored && phase != string(commonv1.LeafPhaseUnavailable):
+		a.Missing = 1
+	}
+	return a
+}

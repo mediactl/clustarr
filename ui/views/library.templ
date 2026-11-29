@@ -1132,23 +1132,6 @@ templ availMark(a projection.Avail, words string) {
 	}
 }
 
-// leafAvail is a one-file item's mark from its own state (an album's or
-// a book's tile on its parent's page): on disk, in flight, or wanted and
-// missing.
-func leafAvail(hasFile, monitored bool, phase string) projection.Avail {
-	a := projection.Avail{Total: 1, Wanted: monitored}
-	switch {
-	case hasFile:
-		a.Have = 1
-		a.Cutoff = monitored && (phase == "CutoffUnmet" || phase == "CutoffUnevaluated")
-	case phase == "Downloading" || phase == "Delayed" || phase == "Grabbed":
-		a.Flight = 1
-	case monitored:
-		a.Missing = 1
-	}
-	return a
-}
-
 // tileWords is a tile's state in words, its glyph's tooltip.
 func tileWords(hasFile, monitored bool) string {
 	switch {
