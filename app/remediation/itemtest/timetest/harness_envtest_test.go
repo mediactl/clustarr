@@ -85,7 +85,11 @@ func start(t *testing.T, ns string) *looptest.Loop {
 	if err != nil && !apierrors.IsAlreadyExists(err) {
 		require.NoError(t, err)
 	}
-	for name, kind := range map[string]catalogv1alpha1.RootFolderKind{"movies": catalogv1alpha1.RootFolderKindMovie, "tv": catalogv1alpha1.RootFolderKindSeries} {
+	for name, kind := range map[string]catalogv1alpha1.RootFolderKind{
+		"movies": catalogv1alpha1.RootFolderKindMovie, "tv": catalogv1alpha1.RootFolderKindSeries,
+		"music": catalogv1alpha1.RootFolderKindMusic, "books": catalogv1alpha1.RootFolderKindBook,
+		"audiobooks": catalogv1alpha1.RootFolderKindAudiobook, "comics": catalogv1alpha1.RootFolderKindComic,
+	} {
 		rf := &catalogv1alpha1.RootFolder{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: catalogv1alpha1.RootFolderSpec{Path: "/data/media/" + name, Kind: kind}}
 		require.NoError(t, l.API.Create(l.Ctx, rf))
 		l.Synced(t, rf)
@@ -185,19 +189,22 @@ func moments(from, until time.Time, written []time.Time, windows []time.Duration
 func holds(t *testing.T, l *looptest.Loop, kind remediation.KeyKind, obj client.Object, windows []time.Duration, parents ...client.Object) {
 	t.Helper()
 	ns, name := obj.GetNamespace(), obj.GetName()
-	var after time.Duration
+	var (
+		after time.Duration
+		last  remediation.PassReport
+	)
 	quiet := 0
 	for i := 0; i < 12 && quiet < 2; i++ {
 		l.Synced(t, obj)
 		res, report := l.PassReported(t, kind, ns, name)
-		after = res.RequeueAfter
+		after, last = res.RequeueAfter, report
 		if report.Wrote {
 			quiet = 0
 			continue
 		}
 		quiet++
 	}
-	require.Equal(t, 2, quiet, "setup: the item never came to rest: every pass of it wrote")
+	require.Equal(t, 2, quiet, "the item never comes to rest: every pass of it writes (the last: %s, fields %v)", last.By, last.Fields)
 	l.Synced(t, obj)
 
 	from := l.Clock.Now()
