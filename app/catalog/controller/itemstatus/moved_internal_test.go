@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package itemstatus
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -78,4 +79,21 @@ func TestMovedFieldsNamesABlocksEnumsAndNoText(t *testing.T) {
 	text := before.DeepCopy()
 	text.Status.Transcode.Message = "something else entirely"
 	assert.Equal(t, []string{"transcode"}, MovedFields(before, text), "a block whose text alone moved names no value")
+}
+
+// A top-level flag or count is named with its direction (an Album's hasFile
+// and trackFileCount at set 15's start could not be read as a correction or
+// a regression); its text siblings are not.
+func TestMovedFieldsNamesAFlagsAndACountsDirection(t *testing.T) {
+	before := &catalogv1alpha1.Album{ObjectMeta: metav1.ObjectMeta{Namespace: "music", Name: "midland"}}
+	before.Status.HasFile, before.Status.TrackFileCount, before.Status.Path = true, 14, "/data/media/music/Midland"
+	after := before.DeepCopy()
+	after.Status.HasFile, after.Status.TrackFileCount, after.Status.Path = false, 0, "/data/media/music/Midland (Deluxe)"
+	got := MovedFields(before, after)
+	slices.Sort(got)
+	// false and 0 are omitted from the stored status, and read as "-".
+	assert.Equal(t, []string{"hasFile{true>-}", "path", "trackFileCount{14>-}"}, got)
+	assert.Equal(t, []string{"hasFile{->true}"}, MovedFields(after, &catalogv1alpha1.Album{
+		ObjectMeta: after.ObjectMeta, Status: catalogv1alpha1.AlbumStatus{HasFile: true, Path: after.Status.Path},
+	}))
 }

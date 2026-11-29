@@ -933,6 +933,26 @@ The time test now holds every kind with a document of its own (Movie, Series, Bo
 Audiobook, Comic, Artist, Author). Its first run on the last five found the NFO stage
 asking again on every pass: its request record carried no request time.
 
+**Set 15's start** (02:46Z, 2026-11-29; R1 tightened, R2) was judged complete -- armed,
+every source compared, no fan-out -- and does not count: 13,643 Album applies, 55
+MediaFile and 1 Series miss; 28 transcode rewordings were excused as woken live by
+admission (S22). The Albums: the metadata agent's Deployment is `Recreate` at one
+replica, and its new pod pulled the native image for 6m36s, so no metadata agent
+answered from 02:44:30 to 02:51:18. The start-up pass passed every Album (6,891), and
+the release cache is leader-local and empty at a start, so every Album asked the
+gateway, read NoAgent (TracksSynced Kept>NoAgent, Ready True>False), and at 02:51:19
+read back -- two applies each. The first apply also moved `hasFile`, `trackFileCount`,
+`cutoffMet`, `fileFormatScore`, `tracks` and `metadata`, whose direction the judge did
+not name; with the same files and profile a failed lookup moves only the two conditions
+(`TestAlbumReconcilerSelectsAReleaseAndAttributesTracks`, now holding the whole status),
+and the store reads consistent after (1,189 Albums with files, all `hasFile`; none
+without). `MovedFields` now names a top-level flag or count with its direction
+(`hasFile{true>-}`; false and 0 are omitted and read `-`). Of the MediaFiles, the
+`markers` ones are analyses requested before the start (probed 02:26) and answered
+during it (02:47), taken in by the start-up pass ahead of the segments bucket's wake;
+the `transcode{phase:->Planned}` ones are newly planned, a miss under the tightened R1.
+The tuner rendered once at this start (`Channels`), against three at set 14's.
+
 **Owed, from the review of the tightening** (the architect, 2026-11-29):
 
 - A waiting block whose message moved and whose reason did not is a miss: the judge never
