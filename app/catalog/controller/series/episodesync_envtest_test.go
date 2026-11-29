@@ -178,6 +178,11 @@ func TestTwoSeriesPassesWithNothingMovedFetchTheListOnce(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return c.Get(ctx, nn, &got) == nil && got.Status.AddOptionsApplied && got.Status.EpisodeCount == 1
 	}, 5*time.Second, 10*time.Millisecond, "the first pass never landed")
+	// The pass the memo skips counts the Episodes through the cache, which
+	// learns of the one the first pass created a moment later: read before
+	// that it counted none and wrote so, and the test failed by turns
+	// (2026-11-29).
+	episodesReach(t, ctx, c, nn, 1)
 
 	_, err = r.ReconcileItem(ctx, nn)
 	require.NoError(t, err)
@@ -241,6 +246,9 @@ func TestASeriesTheLastManagerFannedOutIsNotAskedForAgain(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return c.Get(ctx, nn, &got) == nil && got.Status.AddOptionsApplied && got.Status.EpisodeCount == 1
 	}, 5*time.Second, 10*time.Millisecond, "the first pass never landed")
+	// As above: the passes the memo skips count the Episodes through the
+	// cache.
+	episodesReach(t, ctx, c, nn, 1)
 
 	next := func(s childsync.Store) *series.Reconciler {
 		return &series.Reconciler{
