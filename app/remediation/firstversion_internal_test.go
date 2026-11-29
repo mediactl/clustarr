@@ -251,6 +251,8 @@ func TestAWriteALedgersOwnWakeMakesIsNoMiss(t *testing.T) {
 		known: map[Key]bool{
 			media(KindMediaFile, "waiting"): true, media(KindMediaFile, "woken-first"): true, media(KindMediaFile, "unwoken"): true,
 			media(KindMediaFile, "also-path"): true, media(KindMediaFile, "by-bucket"): true, media(KindMediaFile, "other-ledger"): true,
+			media(KindMediaFile, "newly-planned"): true, media(KindMediaFile, "running"): true, media(KindMediaFile, "no-value"): true,
+			media(KindMediaFile, "state-moved"): true,
 		},
 	}
 	w, ws, _, get := shadowHarness(t, start)
@@ -262,31 +264,47 @@ func TestAWriteALedgersOwnWakeMakesIsNoMiss(t *testing.T) {
 	m0, l0 := missed(), live()
 
 	// Written first, woken by the ledger after.
-	w.judge(ctx, media(KindMediaFile, "waiting"), atStart, wrote("transcode{reason:WaitingForSlot>PoolDraining}"))
+	reworded := "transcode{phase:Planned,reason:WaitingForSlot>PoolDraining}"
+	w.judge(ctx, media(KindMediaFile, "waiting"), atStart, wrote(reworded))
 	assert.Equal(t, m0, missed(), "a write the ledger's wake makes too was counted at once")
 	w.noteAt(media(KindMediaFile, "waiting"), "S22/admission", wakeAt{}, false)
 	assert.Equal(t, l0+1, live())
 	// Woken by the ledger before the start-up pass wrote.
 	w.noteAt(media(KindMediaFile, "woken-first"), "S22/admission", wakeAt{}, false)
-	w.judge(ctx, media(KindMediaFile, "woken-first"), atStart, wrote("transcode"))
+	w.judge(ctx, media(KindMediaFile, "woken-first"), atStart, wrote(reworded))
 	assert.Equal(t, l0+2, live())
 	// Never woken by the ledger: a miss, at the settle.
-	w.judge(ctx, media(KindMediaFile, "unwoken"), atStart, wrote("transcode"))
+	w.judge(ctx, media(KindMediaFile, "unwoken"), atStart, wrote(reworded))
 	// Another block moved too: a miss at once.
-	w.judge(ctx, media(KindMediaFile, "also-path"), atStart, wrote("path", "transcode"))
+	w.judge(ctx, media(KindMediaFile, "also-path"), atStart, wrote("path", reworded))
 	assert.Equal(t, m0+1, missed(), "a write beyond the ledger's block was held")
 	// A record bucket's wake excuses nothing.
-	w.judge(ctx, media(KindMediaFile, "by-bucket"), atStart, wrote("transcode"))
+	w.judge(ctx, media(KindMediaFile, "by-bucket"), atStart, wrote(reworded))
 	w.noteAt(media(KindMediaFile, "by-bucket"), "S16/clustarr-probes", wakeAt{}, false)
 	assert.Equal(t, m0+1, missed())
 	// Nor does another ledger's: a dispatch block is the dispatch ledger's
 	// to reword, not admission's.
-	w.judge(ctx, media(KindMediaFile, "other-ledger"), atStart, wrote("searchDispatch"))
+	w.judge(ctx, media(KindMediaFile, "other-ledger"), atStart, wrote("searchDispatch{delivery.reason:Budget>Rebuilding,delivery.state:waiting}"))
 	w.noteAt(media(KindMediaFile, "other-ledger"), "S22/admission", wakeAt{}, false)
 	assert.Equal(t, l0+2, live(), "a ledger excused a write to another ledger's block")
 
+	// A file the start-up pass newly planned, then woken by the ledger
+	// that pass told: a phase moved, so no wait was reworded -- a miss at
+	// once, however the ledger answers.
+	w.judge(ctx, media(KindMediaFile, "newly-planned"), atStart, wrote("transcode{phase:->Planned,reason:->WaitingForSlot}"))
+	w.noteAt(media(KindMediaFile, "newly-planned"), "S22/admission", wakeAt{}, false)
+	assert.Equal(t, m0+2, missed(), "a new plan was excused by the wake it caused")
+	// Nor is a block whose wait was not the ledger's (a Running file), or
+	// one whose change names no value.
+	w.judge(ctx, media(KindMediaFile, "running"), atStart, wrote("transcode{phase:Running,reason:Encoding>Lost}"))
+	w.judge(ctx, media(KindMediaFile, "no-value"), atStart, wrote("transcode"))
+	// Nor one still Planned whose nested state moved: something beside
+	// the wait's reason went on.
+	w.judge(ctx, media(KindMediaFile, "state-moved"), atStart, wrote("transcode{dispatch.delivery.state:waiting>published,phase:Planned,reason:WaitingForSlot>NoSlot}"))
+	assert.Equal(t, m0+5, missed())
+
 	w.closeShadow()
-	assert.Equal(t, m0+4, missed(), "the held misses no ledger wake excused were not counted at the settle")
+	assert.Equal(t, m0+8, missed(), "the held misses no ledger wake excused were not counted at the settle")
 	assert.Equal(t, l0+2, live())
 	// After the settle a wake excuses nothing.
 	w.noteAt(media(KindMediaFile, "unwoken"), "S22/admission", wakeAt{}, false)

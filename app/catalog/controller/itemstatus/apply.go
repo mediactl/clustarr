@@ -384,6 +384,16 @@ func enumKey(block, key string) bool {
 	return false
 }
 
+// lifecycleKey reports a key naming where a block is in its life: a phase
+// or a state.
+func lifecycleKey(key string) bool {
+	k := strings.ToLower(key)
+	if i := strings.LastIndex(k, "."); i >= 0 {
+		k = k[i+1:]
+	}
+	return strings.HasSuffix(k, "phase") || strings.HasSuffix(k, "state")
+}
+
 // identifier is what an enumerated value is: one word, no space, no path.
 var identifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`)
 
@@ -432,8 +442,14 @@ func enumChanges(block string, was, now json.RawMessage) string {
 	a, b := values(was), values(now)
 	var moved []string
 	for k := range b {
-		if a[k] != b[k] {
+		switch {
+		case a[k] != b[k]:
 			moved = append(moved, change(k, a[k], b[k]))
+		case k != "" && lifecycleKey(k):
+			// The block's phase or state where it did not move: the
+			// position a reworded wait was in ("phase:Planned"), which a
+			// start's comparison reads (remediation's livewake.go).
+			moved = append(moved, k+":"+b[k])
 		}
 	}
 	for k := range a {
@@ -441,7 +457,7 @@ func enumChanges(block string, was, now json.RawMessage) string {
 			moved = append(moved, change(k, a[k], ""))
 		}
 	}
-	if len(moved) == 0 {
+	if len(moved) == 0 || !anyMoved(moved) {
 		return ""
 	}
 	slices.Sort(moved)
@@ -459,4 +475,14 @@ func change(key, before, after string) string {
 		return before + ">" + after
 	}
 	return key + ":" + before + ">" + after
+}
+
+// anyMoved reports whether one of the entries is a change, not context.
+func anyMoved(entries []string) bool {
+	for _, e := range entries {
+		if strings.Contains(e, ">") {
+			return true
+		}
+	}
+	return false
 }

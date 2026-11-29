@@ -45,10 +45,20 @@ import (
 // own (TestAPlannedFileIsWokenAfterARestartWithNoPassOfItsOwn).
 
 // liveExcusers are the sources whose wake may excuse a start-up pass's
-// write, each with the status blocks it owns.
-var liveExcusers = map[string][]string{
-	"S22/admission": {"transcode"},
-	"ledger":        {"searchDispatch", "seasonSearch", "volumeSearch", "metadataDispatch"},
+// write: each with the status blocks it owns, and for each block the
+// position a wait of that ledger's is in. Only a rewording inside such a
+// wait is excused (the architect's tightening of R1, 2026-11-29): the
+// block's phase or state did not move and was that waiting one, and what
+// moved is a reason. A file the start-up pass newly planned is observed by
+// the ledger through that very pass and woken by it; excused, that new plan
+// -- which a start that passed only what changed would never have made --
+// would hide behind its own consequence.
+var liveExcusers = map[string]map[string]string{
+	"S22/admission": {"transcode": "phase:Planned"},
+	"ledger": {
+		"searchDispatch": "delivery.state:waiting", "seasonSearch": "delivery.state:waiting",
+		"volumeSearch": "delivery.state:waiting", "metadataDispatch": "delivery.state:waiting",
+	},
 }
 
 // heldMiss is a miss a live wake may yet excuse.
@@ -60,7 +70,11 @@ type heldMiss struct {
 }
 
 // excusedBy is the source that could excuse a write confined to fields,
-// "" when none can: every moved field must be a block that source owns.
+// "" when none can. Every moved field must be a block that source owns,
+// reworded inside its wait: its enumerated changes (itemstatus.MovedFields)
+// hold the waiting position as unchanged context, and every change is a
+// reason, never a phase or a state. A block whose change names no value
+// (only a number or a text moved) is not excused: nothing says what moved.
 func excusedBy(fields []string) string {
 	if len(fields) == 0 {
 		return ""
@@ -68,21 +82,51 @@ func excusedBy(fields []string) string {
 	for source, blocks := range liveExcusers {
 		all := true
 		for _, f := range fields {
-			name := f
-			if i := strings.IndexAny(name, "{["); i >= 0 {
-				name = name[:i]
-			}
-			owned := false
-			for _, b := range blocks {
-				owned = owned || name == b
-			}
-			all = all && owned
+			all = all && rewordedInWait(f, blocks)
 		}
 		if all {
 			return source
 		}
 	}
 	return ""
+}
+
+// rewordedInWait reports a moved field, as MovedFields names it, that is a
+// block of blocks reworded inside the wait blocks names for it.
+func rewordedInWait(field string, blocks map[string]string) bool {
+	name, values, ok := strings.Cut(field, "{")
+	if !ok {
+		return false
+	}
+	wait, owned := blocks[name]
+	if !owned {
+		return false
+	}
+	values = strings.TrimSuffix(values, "}")
+	inWait, reworded := false, false
+	for _, v := range strings.Split(values, ",") {
+		key, change, _ := strings.Cut(v, ":")
+		switch {
+		case v == wait:
+			inWait = true
+		case !strings.Contains(change, ">"):
+			// Other context: a phase or state that did not move.
+		case lifecycle(key):
+			return false // a phase or a state moved: no wait reworded
+		default:
+			reworded = true
+		}
+	}
+	return inWait && reworded
+}
+
+// lifecycle reports a key naming a phase or a state.
+func lifecycle(key string) bool {
+	k := strings.ToLower(key)
+	if i := strings.LastIndex(k, "."); i >= 0 {
+		k = k[i+1:]
+	}
+	return strings.HasSuffix(k, "phase") || strings.HasSuffix(k, "state")
 }
 
 // liveWake notes that source woke k during the start: a miss held for that
