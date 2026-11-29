@@ -25,15 +25,20 @@ import (
 
 // KeptWithoutAgent reports a listing lookup that failed for want of an
 // agent -- nothing served the verb (NoAgent), or the agent refused it as
-// busy (AgentBusy) -- on an item whose listing an earlier pass synced: its
-// synced condition stands True. Such a failure changes nothing on the item
-// (the architect's rulings on sets 15 and 16, 2026-11-29): an unavailable
-// agent is not an answer, and status moves only on one -- a listing that
-// changed, or one that is missing. The item keeps the synced condition and
-// its Ready as they were, writes nothing, and asks again at its retry. A
-// timeout still reports: it can be an item that really fails. Set 15's roll
-// left the metadata agent pulling its image for 6.5 minutes; every Album
-// the start passed read NoAgent and showed not-Ready until it came back.
+// busy (AgentBusy) -- on an item that has a synced condition at all. Such a
+// failure changes nothing on the item (the architect's rulings on sets 15,
+// 16 and 16b, 2026-11-29): an unavailable agent is not an answer, and
+// status moves only on one -- a listing that changed, or one that is
+// missing. The item keeps the synced condition as stored, whatever its
+// status or reason -- an answer (synced, no accepted release) or an earlier
+// failure, which one failure's reason rewritten as another's would only
+// churn -- with Ready and its rollups read from it, writes nothing, and
+// asks again at its retry. Only an item with no synced condition yet writes
+// the failure. A timeout still reports: it can be an item that really
+// fails. Set 15's roll left the metadata agent pulling its image for 6.5
+// minutes; every Album the start passed read NoAgent and showed not-Ready
+// until it came back, and set 16b's turned 200 Albums' "no accepted
+// release" into NoAgent.
 func KeptWithoutAgent(conds []metav1.Condition, synced string, err error) bool {
 	switch events.ClassifyRequestError(err) {
 	case events.RequestNoResponders, events.RequestBusy:
@@ -42,7 +47,7 @@ func KeptWithoutAgent(conds []metav1.Condition, synced string, err error) bool {
 	}
 	for i := range conds {
 		if conds[i].Type == synced {
-			return conds[i].Status == metav1.ConditionTrue
+			return true
 		}
 	}
 	return false

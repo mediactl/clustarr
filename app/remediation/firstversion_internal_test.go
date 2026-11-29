@@ -330,7 +330,7 @@ func TestAWorkersAnswerToARequestBeforeTheStartIsNoMiss(t *testing.T) {
 	ctx := context.Background()
 	names := []string{
 		"answered", "woken-first", "asked-in-start", "unstamped", "caught-up", "beyond-block", "other-bucket",
-		"either-bucket", "probed", "probed-and-ready",
+		"either-bucket", "probed", "probed-and-ready", "probed-ready-and-more", "ready-alone",
 	}
 	start := &recordedStart{
 		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 10}},
@@ -383,12 +383,19 @@ func TestAWorkersAnswerToARequestBeforeTheStartIsNoMiss(t *testing.T) {
 	w.judge(ctx, media(KindMediaFile, "probed"), atStart, wrote("mediaInfo", "probeHash", "probedAt", "conditions[Probed]{status:False>True}"))
 	w.noteAt(media(KindMediaFile, "probed"), "S16/clustarr-probes", live(before), false)
 	assert.Equal(t, 1.0, counted(t, metrics.StartShadowLiveTotal, "MediaFile", "S16/clustarr-probes"))
+	// Ready, the rollup of what moved, rides along; nothing else does, and
+	// it alone is no answer's.
 	w.judge(ctx, media(KindMediaFile, "probed-and-ready"), atStart, wrote("mediaInfo", "conditions[Probed]{status:False>True}", "conditions[Ready]{status:False>True}"))
 	w.noteAt(media(KindMediaFile, "probed-and-ready"), "S16/clustarr-probes", live(before), false)
-	assert.Equal(t, m0+2, missed())
+	assert.Equal(t, 2.0, counted(t, metrics.StartShadowLiveTotal, "MediaFile", "S16/clustarr-probes"))
+	w.judge(ctx, media(KindMediaFile, "probed-ready-and-more"), atStart, wrote("mediaInfo", "conditions[Probed]{status:False>True}", "conditions[Ready]{status:False>True}", "conditions[Imported]{status:False>True}"))
+	w.noteAt(media(KindMediaFile, "probed-ready-and-more"), "S16/clustarr-probes", live(before), false)
+	w.judge(ctx, media(KindMediaFile, "ready-alone"), atStart, wrote("conditions[Ready]{status:False>True}"))
+	w.noteAt(media(KindMediaFile, "ready-alone"), "S16/clustarr-probes", live(before), false)
+	assert.Equal(t, m0+3, missed())
 
 	w.closeShadow()
-	assert.Equal(t, m0+6, missed(), "asked-in-start, unstamped, caught-up and other-bucket are misses at the settle")
+	assert.Equal(t, m0+7, missed(), "asked-in-start, unstamped, caught-up and other-bucket are misses at the settle")
 }
 
 // A file the start-up pass newly planned on a window place admission

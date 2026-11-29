@@ -562,10 +562,9 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, alb *catalogv1alpha1.A
 	tracksSynced := false
 	switch {
 	case rollup.KeptWithoutAgent(alb.Status.Conditions, conditionTracksSynced, ts.err):
-		// No agent answered, and the listing an earlier pass synced is
-		// kept: TracksSynced and Ready stay as they were, and the pass asks
-		// again at its retry (ts.retryAt).
-		tracksSynced = true
+		// No agent answered: TracksSynced stays as stored, Ready reads it,
+		// and the pass asks again at its retry (ts.retryAt).
+		tracksSynced = k8s.IsConditionTrue(alb.Status.Conditions, conditionTracksSynced)
 	case ts.err != nil:
 		reason := events.ClassifyRequestError(ts.err).Reason()
 		r.reporter().WarnEdge(alb, alb.Status.Conditions, conditionTracksSynced, metav1.ConditionFalse, reason, "track listing RPC failed: %s", ts.err.Error())
