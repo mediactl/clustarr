@@ -187,8 +187,12 @@ func mergedFiles(prev *catalogv1alpha1.NFOStatus, folder string, written []strin
 	return out
 }
 
-// Record is the clustarr-nfo request for t.
-func Record(t *schema.NFOWriteTask) *schema.NFORecord {
+// Record is the clustarr-nfo request for t, made at the pass's moment at:
+// its RequestedAt is what Plan waits on (RequestTimeout). Until 2026-11-29
+// it carried none, so Plan read every outstanding request as timed out and
+// a pass of an item whose NFO the agent had not written yet wrote the
+// request again and republished it, every pass (the item-level time test).
+func Record(t *schema.NFOWriteTask, at time.Time) *schema.NFORecord {
 	rec := &schema.NFORecord{Request: schema.NFOWriteRequest{Folder: t.Folder, Hash: t.Hash}}
 	for _, f := range t.Files {
 		rec.Request.Files = append(rec.Request.Files, f.Name)
@@ -198,6 +202,7 @@ func Record(t *schema.NFOWriteTask) *schema.NFORecord {
 	}
 	h := rec.Header()
 	h.Schema, h.Item, h.Seq, h.State = schema.NFORecord{}.Schema(), &t.Item, t.Seq, records.StateRequested
+	h.RequestedAt = at.UTC().Truncate(time.Second)
 	return rec
 }
 
