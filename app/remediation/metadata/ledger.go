@@ -20,11 +20,13 @@ package metadata
 import (
 	"context"
 	"fmt"
+	"math"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	cataloghistory "github.com/mediactl/clustarr/app/catalog/history"
 	"github.com/mediactl/clustarr/app/catalog/itemread"
 	"github.com/mediactl/clustarr/app/catalog/metadatainputs"
 	"github.com/mediactl/clustarr/app/dispatch"
@@ -161,4 +163,23 @@ func objectsOf(l client.ObjectList) ([]client.Object, error) {
 		return nil, fmt.Errorf("metadata: no items of %T", l)
 	}
 	return out, nil
+}
+
+// ReleaseDeadLetters is the dead-letter projector's release for the
+// metadata asks (historyworker.DLQDeps.Release): a metadata task the stream
+// gave up on frees its item's slot at once. The slot would otherwise stand
+// until it lapsed, and a metadata task's lapse is the stream's whole
+// delivery schedule (dispatch.StreamHoldsFor, about 25 hours), so a few
+// failing asks could hold the durable's budget for a day. Dead letters of
+// other durables are not this release's: their ledger keys follow other
+// conventions.
+func ReleaseDeadLetters(l *dispatch.Ledger) func(consumer string, t cataloghistory.Target) {
+	return func(consumer string, t cataloghistory.Target) {
+		if l == nil || consumer != metadatainputs.Durable {
+			return
+		}
+		// Every slot of the item's: the task carries no sequence of its own,
+		// and an ask made since is a retry of the same document.
+		l.Answered(metadatainputs.Durable, dispatch.Key{Kind: t.Kind, Namespace: t.Namespace, Name: t.Name}, math.MaxInt64)
+	}
 }
