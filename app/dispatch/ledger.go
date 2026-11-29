@@ -90,13 +90,13 @@ type Outstanding struct {
 	At time.Time
 }
 
-// LapsingSource is a Source whose durable's slots lapse all the same,
-// after AckWait × MaxDeliver, as an unrebuilt durable's do: status records
+// LapsingSource is a Source whose durable's slots lapse all the same, once
+// the stream can no longer hold the task (StreamHoldsFor): status records
 // the ask (so a leader change rebuilds it), not that the task is still in
-// the stream. The metadata asks are one (status.metadataDispatch): a lost
-// answer holds a slot until the stream has given up on the task, not until
-// the item asks again at its retry (65 minutes against 8), which a refresh
-// wave of a library could fill the durable's budget with.
+// the stream. The metadata asks are one (status.metadataDispatch): a
+// lost answer holds its slot while the stream may still deliver it, and no
+// longer, where a plain rebuildable durable holds it until the item's own
+// status says the ask is over.
 type LapsingSource interface {
 	Source
 	Lapses() bool
@@ -282,7 +282,7 @@ func (l *Ledger) rebuild(ctx context.Context) error {
 				if at.IsZero() {
 					at = l.now()
 				}
-				sl.expires = at.Add(lapseAfter(spec))
+				sl.expires = at.Add(StreamHoldsFor(spec))
 				if !sl.expires.After(l.now()) {
 					continue // lapsed while no leader held it
 				}
@@ -420,6 +420,25 @@ func budgetOf(c events.ConsumerSpec) int { return 2 * max(c.MaxAckPending, 1) }
 
 // lapseAfter is how long a published dispatch of a durable with no Source
 // is remembered (ruling R23): AckWait × MaxDeliver of its spec.
+// StreamHoldsFor is the longest a task can stay in c's stream unanswered:
+// each of MaxDeliver deliveries redelivered after its ack deadline, which
+// with a BackOff schedule is that schedule's entry for the delivery (its
+// last for every later one: BackOff overrides AckWait), else AckWait. A
+// LapsingSource's slots lapse after it: a slot stands for a task the
+// consumer may still hold, and until then the stream has not given up on
+// it. catalog-metadata's schedule holds a task about 25 hours across its
+// eight deliveries, where AckWait × MaxDeliver says 8 minutes.
+func StreamHoldsFor(c events.ConsumerSpec) time.Duration {
+	if len(c.BackOff) == 0 {
+		return lapseAfter(c)
+	}
+	var total time.Duration
+	for i := range max(c.MaxDeliver, 1) {
+		total += c.BackOff[min(i, len(c.BackOff)-1)]
+	}
+	return total
+}
+
 func lapseAfter(c events.ConsumerSpec) time.Duration {
 	ackWait := c.AckWait
 	if ackWait <= 0 {
@@ -438,9 +457,13 @@ func (l *Ledger) Published(durable string, k Key, seq int64) {
 		return
 	}
 	s := &slot{seq: seq, state: published, at: l.now()} // the superseded dispatch is answered by this one
-	if src, rebuildable := l.sources[durable]; !rebuildable || lapses(src) {
+	if src, rebuildable := l.sources[durable]; !rebuildable {
 		if c, ok := l.spec(durable); ok {
 			s.expires = l.now().Add(lapseAfter(c))
+		}
+	} else if lapses(src) {
+		if c, ok := l.spec(durable); ok {
+			s.expires = l.now().Add(StreamHoldsFor(c))
 		}
 	}
 	book[k] = s
