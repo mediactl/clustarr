@@ -472,8 +472,8 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, c *catalogv1alpha1.Com
 	issuesSynced, issues, syncErr := r.syncIssues(ctx, c, now)
 	// No agent answered, and the listing an earlier pass synced is kept:
 	// IssuesSynced and Ready stay as they were, and the pass asks again at its
-	// retry (rollup.KeptThroughNoAgent).
-	kept := rollup.KeptThroughNoAgent(c.Status.Conditions, catalogv1alpha1.ComicConditionIssuesSynced, syncErr)
+	// retry (rollup.KeptWithoutAgent).
+	kept := rollup.KeptWithoutAgent(c.Status.Conditions, catalogv1alpha1.ComicConditionIssuesSynced, syncErr)
 	switch {
 	case kept:
 	case syncErr != nil:

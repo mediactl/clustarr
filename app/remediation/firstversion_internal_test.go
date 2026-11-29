@@ -390,3 +390,54 @@ func TestAWorkersAnswerToARequestBeforeTheStartIsNoMiss(t *testing.T) {
 	w.closeShadow()
 	assert.Equal(t, m0+6, missed(), "asked-in-start, unstamped, caught-up and other-bucket are misses at the settle")
 }
+
+// A file the start-up pass newly planned on a window place admission
+// granted it after the lease is no miss (the architect's R1c on set 15's
+// start, where transcodes finished in the start and admission granted the
+// places they freed): a resumable start rebuilds admission from status and
+// would make the same grant and the same plan. Without the grant, with a
+// grant made before the lease, for a move past Planned, or with another
+// field moved beside it, it is a miss.
+func TestAPlanOnAdmissionsOwnWindowGrantIsNoMiss(t *testing.T) {
+	ctx := context.Background()
+	names := []string{"granted", "granted-first", "ungranted", "granted-early", "running", "also-path"}
+	start := &recordedStart{
+		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 10}},
+		head:    map[string]int64{"MediaFile": 10},
+		known:   map[Key]bool{},
+	}
+	for _, n := range names {
+		start.known[media(KindMediaFile, n)] = true
+	}
+	w, ws, _, get := shadowHarness(t, start)
+	grant := wakeAt{windowGrant: true}
+	// Granted before this manager held the lease: no admission of its own.
+	w.noteAt(media(KindMediaFile, "granted-early"), "S22/admission", grant, false)
+	require.NoError(t, w.reckon(ctx, ws, get, nil))
+	atStart := []string{"S1" + StartSuffix}
+	wrote := func(fields ...string) *passInfo { return &passInfo{wrote: true, by: "status", fields: fields} }
+	missed := func() float64 { return counted(t, metrics.StartShadowMissedTotal, "MediaFile", "status") }
+	window := func() float64 { return counted(t, metrics.StartShadowLiveTotal, "MediaFile", sourceWindowGrant) }
+	m0, g0 := missed(), window()
+	planned := "transcode{phase:->Planned,reason:->WaitingForSlot}"
+
+	w.judge(ctx, media(KindMediaFile, "granted"), atStart, wrote(planned))
+	w.noteAt(media(KindMediaFile, "granted"), "S22/admission", grant, false)
+	assert.Equal(t, g0+1, window(), "a plan on admission's own window grant was not excused")
+	w.noteAt(media(KindMediaFile, "granted-first"), "S22/admission", grant, false)
+	w.judge(ctx, media(KindMediaFile, "granted-first"), atStart, wrote(planned))
+	assert.Equal(t, g0+2, window())
+	// Admission's wake with no window grant, a grant before the lease, a
+	// move past Planned, another field beside the plan.
+	w.judge(ctx, media(KindMediaFile, "ungranted"), atStart, wrote(planned))
+	w.noteAt(media(KindMediaFile, "ungranted"), "S22/admission", wakeAt{}, false)
+	w.judge(ctx, media(KindMediaFile, "granted-early"), atStart, wrote(planned))
+	w.judge(ctx, media(KindMediaFile, "running"), atStart, wrote("transcode{phase:Planned>Running,reason:WaitingForSlot>-}"))
+	w.noteAt(media(KindMediaFile, "running"), "S22/admission", grant, false)
+	w.judge(ctx, media(KindMediaFile, "also-path"), atStart, wrote("path", planned))
+	w.noteAt(media(KindMediaFile, "also-path"), "S22/admission", grant, false)
+	assert.Equal(t, g0+2, window())
+
+	w.closeShadow()
+	assert.Equal(t, m0+4, missed(), "ungranted, granted-early, running and also-path are misses")
+}

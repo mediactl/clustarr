@@ -119,6 +119,10 @@ type Ledger struct {
 	dispatched        map[pool.Key]int32
 	rebuilt           bool
 	waker             func(types.NamespacedName, int) // LoopSource's; nil until the loop starts
+	// windowWaker is waker for a window grant's wake, marked as one (the
+	// loop's start tells a file planned on admission's own grant from one
+	// its start-up pass planned); nil falls back to waker.
+	windowWaker func(types.NamespacedName, int)
 	wake              chan event.GenericEvent         // the admission pass, buffer 1
 	profileWake       chan event.GenericEvent         // the slim TranscodeProfile reconciler, buffer 64
 }
@@ -335,6 +339,24 @@ func (l *Ledger) enqueueLocked(key types.NamespacedName, prio int) {
 	if l.waker != nil {
 		l.waker(key, prio)
 	}
+}
+
+// setWindowWaker installs the loop queue's add for a window grant's wake
+// (LoopSource).
+func (l *Ledger) setWindowWaker(f func(types.NamespacedName, int)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.windowWaker = f
+}
+
+// enqueueGrantLocked wakes a granted file: a window grant through
+// windowWaker when there is one, marked as admission's own grant.
+func (l *Ledger) enqueueGrantLocked(key types.NamespacedName, kind transcodeplan.GrantKind) {
+	if kind == transcodeplan.GrantWindow && l.windowWaker != nil {
+		l.windowWaker(key, GrantPriority)
+		return
+	}
+	l.enqueueLocked(key, GrantPriority)
 }
 
 // signalLocked wakes the admission pass (non-blocking, buffer 1).
