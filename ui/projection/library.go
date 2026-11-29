@@ -88,6 +88,10 @@ type LibraryItem struct {
 	// below the cutoff; zero for every other kind. A container's status is
 	// read from them as a Series' is from its episodes ([containerStatus]).
 	MissingChildren, DownloadingChildren, CutoffUnmetChildren int32
+	// ChildCount and ChildFileCount are a container's children and those
+	// with a file (an Artist's albums, an Author's books, a Comic's
+	// issues), the availability mark's units ([Availability]).
+	ChildCount, ChildFileCount int32
 
 	// DeleteMode is the item's catalog.clustarr.io/delete ("files" or
 	// "records"), "" when no delete is pending; DeleteExclude its
@@ -612,6 +616,7 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 		li := LibraryItem{
 			Tab: TabMusic, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.AlbumFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
+			ChildCount: v.Status.AlbumCount, ChildFileCount: v.Status.AlbumFileCount,
 			Poster:     posterArt(commonv1.MediaKindArtist, v.GetUID(), v.Status.Artwork, nil),
 			ProviderID: v.Spec.MusicBrainzID, Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
 		}
@@ -628,6 +633,7 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 		li := LibraryItem{
 			Tab: TabBooks, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.BookFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
+			ChildCount: v.Status.BookCount, ChildFileCount: v.Status.BookFileCount,
 			Poster:     posterArt(commonv1.MediaKindAuthor, v.GetUID(), v.Status.Artwork, nil),
 			ProviderID: v.Spec.OpenLibraryID, Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
 		}
@@ -688,11 +694,13 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 		li := LibraryItem{
 			Tab: TabComics, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.IssueFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
+			ChildFileCount: v.Status.IssueFileCount,
 			Poster:     posterArt(commonv1.MediaKindComic, v.GetUID(), v.Status.Artwork, nil),
 			ProviderID: prefixedID(string(v.Spec.Source), v.Spec.SourceID), Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
 		}
 		withRollup(&li, v.Status.ContainerRollup)
 		if md := v.Status.Metadata; md != nil {
+			li.ChildCount = md.IssueCount
 			li.Year = md.Year
 			li.Genres, li.Ratings, li.Certification = md.Genres, md.Ratings, md.AgeRating
 			li.ReleaseStatus = string(md.Status)

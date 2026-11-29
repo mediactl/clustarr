@@ -91,18 +91,14 @@ templ AuthorXPage(v AuthorXView) {
 
 // bookTile is one book of an author's cover grid.
 templ bookTile(b BookRow) {
-	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } data-parallax class={ "group/tile min-w-0", templ.KV("opacity-60", !b.HasFile) }>
+	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } data-monitored={ fmt.Sprintf("%t", b.Monitored) } data-parallax class="group/tile min-w-0">
 		<div data-card-art class="relative aspect-[2/3] overflow-hidden rounded-sm bg-fill-4 shadow-[var(--shadow-1)]">
 			if b.Cover != "" {
 				<img src={ templ.URL(b.Cover) } alt="" loading="lazy" class="size-full object-cover"/>
 			} else {
 				<div class="flex size-full items-center justify-center p-2 text-center text-footnote text-label-2">{ b.DisplayTitle() }</div>
 			}
-			if !b.HasFile {
-				<span data-glass="clear" class="absolute right-1.5 bottom-1.5 flex size-5.5 items-center justify-center rounded-full text-white" title="Missing">
-					@icon.Icon("circle-arrow-down")(icon.Props{Class: "size-3.5"})
-				</span>
-			}
+			@tileStatus(leafAvail(b.HasFile, b.Monitored, b.Phase), tileWords(b.HasFile, b.Monitored))
 		</div>
 		<div class="mt-1.5 truncate text-footnote font-medium text-label-1">{ b.DisplayTitle() }</div>
 		if len(b.ReleaseDate) >= 4 {

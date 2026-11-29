@@ -123,7 +123,7 @@
         var owner = cardDelete.closest("[data-ref]");
         single = owner ? itemOf(owner) : null;
         var link = owner && owner.querySelector("[data-card-link]");
-        deleteSubject(link ? link.getAttribute("aria-label") : single);
+        deleteSubject(link ? link.getAttribute("data-card-name") || link.getAttribute("aria-label") : single);
         return;
       }
       if (e.target.closest('[data-bulk-action="delete"]')) {
@@ -290,7 +290,7 @@
     var label = tip.querySelector("[data-card-tooltip-label]");
     if (!content || !label) return;
     content.id = id;
-    label.textContent = link.getAttribute("aria-label") || "";
+    label.textContent = link.getAttribute("data-card-name") || link.getAttribute("aria-label") || "";
     link.setAttribute("data-slot", "tooltip-trigger");
     link.setAttribute("data-base-ui-tooltip-trigger", "");
     link.setAttribute("data-templ-tooltip-trigger", id);

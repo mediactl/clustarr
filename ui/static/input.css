@@ -2585,6 +2585,142 @@ select[data-segment-select]:focus-visible {
   color: var(--label-1);
   font-weight: 500;
 }
+/* --- The availability mark (style guide §7.4, library.templ cardStatus) ----- */
+:root {
+  --status-bar-h: 4px;
+  --status-inset: 4px;
+  --status-glyph: 18px;
+}
+@media (width >= 48rem) {
+  :root {
+    --status-inset: 6px;
+    --status-glyph: 20px;
+  }
+}
+/* A scrim seats the bar on any art; the pointer's hover bar replaces the
+   mark. */
+[data-avail] {
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.45), transparent 2.5rem);
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .group\/card:is(:hover, :has(:focus-visible)) [data-avail] {
+    opacity: 0;
+  }
+}
+[data-avail-bar] {
+  position: absolute;
+  left: var(--status-inset);
+  right: var(--status-inset);
+  bottom: calc(var(--status-inset) + (var(--status-glyph) - var(--status-bar-h)) / 2);
+  display: flex;
+  gap: 1px;
+  height: var(--status-bar-h);
+  overflow: hidden;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22);
+}
+[data-avail-glyph] [data-avail-bar] {
+  right: calc(var(--status-inset) + var(--status-glyph) + 4px);
+}
+[data-avail-bar] > span {
+  flex-basis: 0;
+  min-width: 3px;
+}
+[data-seg="have"] {
+  background: var(--green);
+}
+[data-seg="cutoff"] {
+  background: var(--orange);
+}
+[data-seg="flight"] {
+  background: var(--blue);
+}
+[data-seg="missing"] {
+  background: var(--red);
+}
+[data-seg="rest"] {
+  background: transparent;
+}
+[data-avail-mark] {
+  position: absolute;
+  right: var(--status-inset);
+  bottom: var(--status-inset);
+  display: flex;
+  width: var(--status-glyph);
+  height: var(--status-glyph);
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+}
+[data-avail-mark] svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  stroke-width: var(--symbol-semibold);
+}
+[data-avail-mark="missing"] {
+  color: var(--red);
+}
+[data-avail-mark="cutoff"] {
+  color: var(--orange);
+}
+[data-avail-mark="deleting"] {
+  color: var(--label-2);
+}
+/* In flight: a quarter arc turning once a second (still under Reduce
+   Motion). */
+[data-avail-ring] {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid transparent;
+  border-top-color: var(--blue);
+  border-radius: 9999px;
+  animation: avail-spin 1s linear infinite;
+}
+@keyframes avail-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+/* Monitoring is the art's dim: an unmonitored item is grey, its mark at
+   full strength above it; a deleting one fades whole. */
+:is([data-ref][data-monitored="false"] [data-card-poster], :is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-card-art] > :not([data-avail])) {
+  filter: saturate(0) brightness(0.65);
+}
+/* A list row's bar (a season's): 64 wide, a trailing accessory, no glyph. */
+[data-avail-bar][data-avail-row] {
+  position: static;
+  width: 4rem;
+  flex: none;
+  align-self: center;
+}
+[data-ref]:has([data-avail-mark="deleting"]) {
+  opacity: 0.4;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-avail-ring] {
+    animation: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-avail-mark] {
+    background: #2c2c2e;
+    backdrop-filter: none;
+  }
+  [data-avail-bar] {
+    background: rgba(0, 0, 0, 0.8);
+  }
+}
+@media (prefers-contrast: more) {
+  [data-avail-bar] {
+    box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.5);
+  }
+  :is([data-ref][data-monitored="false"] [data-card-poster], :is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-card-art] > :not([data-avail])) {
+    filter: saturate(0) brightness(0.75);
+  }
+}
+
 /* A sheet or an alert holding the focus itself draws no ring (modal.js). */
 :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):focus {
   outline: none;
@@ -2726,6 +2862,31 @@ section[data-section] + section[data-section] {
 /* Artists are portraits: circles, their names centred under them. */
 [data-library-grid] [data-kind="artist"] [data-card-art] {
   border-radius: 9999px;
+}
+/* A portrait's availability mark (style guide §7.4): the circle clips the
+   photo alone; the bar stands under the circle at 60% of its width, the
+   glyph at the circle's 45° point, no scrim over the face. */
+[data-library-grid] [data-kind="artist"] [data-card-art] {
+  overflow: visible;
+}
+[data-library-grid] [data-kind="artist"] [data-card-poster] {
+  overflow: hidden;
+  border-radius: 9999px;
+}
+[data-library-grid] [data-kind="artist"] [data-avail] {
+  background: none;
+}
+[data-library-grid] [data-kind="artist"] [data-avail] [data-avail-bar] {
+  left: 20%;
+  right: 20%;
+  bottom: calc(-6px - var(--status-bar-h));
+}
+[data-library-grid] [data-kind="artist"] [data-avail-mark] {
+  right: calc(14.6% - var(--status-glyph) / 2);
+  bottom: calc(14.6% - var(--status-glyph) / 2);
+}
+[data-library-grid] [data-kind="artist"] [data-card-art] + div {
+  padding-top: 1rem;
 }
 [data-library-grid] [data-kind="artist"] [data-card-title] {
   text-align: center;

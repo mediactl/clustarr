@@ -232,7 +232,7 @@ templ albumGroupComponent(g AlbumGroup) {
 
 // albumTile is one album of an artist's discography grid.
 templ albumTile(a AlbumRow) {
-	<a href={ templ.URL(a.URL()) } preload="mouseover" data-album-tile={ a.Name } data-parallax class={ "group/tile min-w-0", templ.KV("opacity-60", !a.HasFile) }>
+	<a href={ templ.URL(a.URL()) } preload="mouseover" data-album-tile={ a.Name } data-monitored={ fmt.Sprintf("%t", a.Monitored) } data-parallax class="group/tile min-w-0">
 		<div data-card-art class="relative aspect-square overflow-hidden rounded-sm bg-fill-4 shadow-[var(--shadow-1)]">
 			if a.Cover != "" {
 				<img src={ templ.URL(a.Cover) } alt="" loading="lazy" class="size-full object-cover"/>
@@ -241,11 +241,7 @@ templ albumTile(a AlbumRow) {
 					@icon.Icon("music")(icon.Props{Class: "size-10"})
 				</div>
 			}
-			if !a.HasFile {
-				<span data-glass="clear" class="absolute right-1.5 bottom-1.5 flex size-5.5 items-center justify-center rounded-full text-white" title="Missing">
-					@icon.Icon("circle-arrow-down")(icon.Props{Class: "size-3.5"})
-				</span>
-			}
+			@tileStatus(leafAvail(a.HasFile, a.Monitored, a.Phase), tileWords(a.HasFile, a.Monitored))
 		</div>
 		<div class="mt-1.5 truncate text-footnote font-medium text-label-1">{ a.DisplayTitle() }</div>
 		if len(a.ReleaseDate) >= 4 {

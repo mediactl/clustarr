@@ -505,3 +505,61 @@ func JumpLetter(title string) string {
 	}
 	return "#"
 }
+
+// Avail is a library item's availability mark (style guide §7.4, the
+// designer's ruling, 2026-11-28): how much of it is here, in units -- a
+// movie's one, a series' episodes, a container's children -- as on disk,
+// in flight and wanted-but-missing, the rest neither (unaired, or not
+// wanted); whether what is on disk is below its cutoff, and whether the
+// item is being deleted.
+type Avail struct {
+	Have, Flight, Missing, Total int32
+	// Cutoff is on disk below the cutoff with an upgrade wanted (the item
+	// monitored): the on-disk segment is orange, its glyph an up arrow.
+	Cutoff   bool
+	Deleting bool
+}
+
+// Availability is li's mark. A movie (and every kind with one file) is
+// one unit; a Series' units are its episodes, a container's its children.
+func Availability(li LibraryItem) Avail {
+	status := LibraryStatus(li)
+	a := Avail{Deleting: status == "deleting", Cutoff: status == "cutoff-unmet" && li.Monitored}
+	switch {
+	case li.Kind == commonv1.MediaKindSeries:
+		a.Have, a.Flight, a.Missing, a.Total = li.EpisodeFileCount, li.DownloadingEpisodes, li.MissingEpisodes, li.EpisodeCount
+	case IsContainer(li.Kind):
+		a.Have, a.Flight, a.Missing, a.Total = li.ChildFileCount, li.DownloadingChildren, li.MissingChildren, li.ChildCount
+	default:
+		a.Total = 1
+		switch status {
+		case "downloaded", "cutoff-unmet":
+			a.Have = 1
+		case "downloading":
+			a.Flight = 1
+		case "missing":
+			a.Missing = 1
+		}
+	}
+	// A count the rollup has not caught up with never overflows the bar.
+	if sum := a.Have + a.Flight + a.Missing; sum > a.Total {
+		a.Total = sum
+	}
+	return a
+}
+
+// Glyph is the mark's one exception, by priority: deleting, in flight,
+// missing (wanted), below the cutoff (an upgrade wanted); "" for none.
+func (a Avail) Glyph() string {
+	switch {
+	case a.Deleting:
+		return "deleting"
+	case a.Flight > 0:
+		return "flight"
+	case a.Missing > 0:
+		return "missing"
+	case a.Cutoff:
+		return "cutoff"
+	}
+	return ""
+}
