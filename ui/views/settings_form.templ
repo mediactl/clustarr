@@ -50,7 +50,9 @@ func (p FormPage) returnTo() string {
 // deleteAttrs post the object's delete from the dialog's footer.
 func (p FormPage) deleteAttrs() templ.Attributes {
 	vals, _ := json.Marshal(map[string]string{"return": p.returnTo()})
-	out := confirmAttrs(fmt.Sprintf("Delete %s %q?", p.Form.Kind.Singular, p.Name), "This cannot be undone.", "Delete")
+	// One wording for every delete (the designer's component round): the
+	// name in curly quotes, the button the verb and the kind.
+	out := confirmAttrs("Delete “"+p.Name+"”?", "This cannot be undone.", "Delete "+configNoun(p.Form.Kind.Slug))
 	out["hx-post"] = p.DeleteAction
 	out["hx-vals"] = string(vals)
 	out["hx-target"] = "#action-status"
@@ -661,7 +663,7 @@ templ configActions(slug, namespace, name string) {
 // confirm; the answer is a toast and the page redrawn in place.
 func configDeleteAttrs(slug, ns, name, returnTo string) templ.Attributes {
 	vals, _ := json.Marshal(map[string]string{"return": returnTo})
-	out := confirmAttrs(fmt.Sprintf("Delete %q?", name), "This cannot be undone.", "Delete")
+	out := confirmAttrs("Delete “"+name+"”?", "This cannot be undone.", "Delete "+configNoun(slug))
 	out["hx-post"] = fmt.Sprintf("/settings/delete/%s/%s/%s", slug, ns, name)
 	out["hx-vals"] = string(vals)
 	out["hx-target"] = "#action-status"

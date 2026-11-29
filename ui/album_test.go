@@ -332,7 +332,9 @@ func TestAlbumPageShowsTracksFilesAndFacts(t *testing.T) {
 	bar := section(t, body, `data-toolbar`)
 	bar = beforeFacts(t, bar)
 	requireTag(t, bar, `id="refresh-dsotm"`, `action="/library/default/album/dsotm/refresh"`)
-	require.Regexp(t, `data-action="refresh-metadata"[^>]*>(?s:.*?)Refresh Album</div>`, bar)
+	// The item itself's refresh reads one word in the "…" menu, as the
+	// context menus say it; its button keeps the whole action.
+	require.Regexp(t, `data-action="refresh-metadata"[^>]*>(?s:.*?)Refresh</div>`, bar)
 	requireTag(t, bar, `id="search-dsotm"`, `action="/library/default/album/dsotm/search"`)
 	requireTag(t, bar, `id="interactive-search-dsotm"`, `hx-post="/library/default/album/dsotm/search/interactive"`, `hx-target="#album-modal"`)
 	require.Contains(t, bar, `data-action="album-interactive-search"`)

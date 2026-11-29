@@ -2010,11 +2010,11 @@ func downloadActionList(r projection.DownloadRow) []rowAction {
 		out = append(out, rowAction{Action: "resume", Label: "Resume"})
 	}
 	if r.Entry.Phase == commonv1.DownloadPhaseCompleted {
-		out = append(out, rowAction{Action: "retry-import", Label: "Import again", Vals: `{"override":"true"}`})
+		out = append(out, rowAction{Action: "retry-import", Label: "Import Again", Vals: `{"override":"true"}`})
 	}
 	return append(out,
-		rowAction{Action: "remove", Label: "Remove", Destructive: true},
-		rowAction{Action: "remove", Label: "Remove and blocklist", Vals: `{"data":"true","blocklist":"true"}`, Destructive: true},
+		rowAction{Action: "remove", Label: "Remove…", Destructive: true},
+		rowAction{Action: "remove", Label: "Remove and Blocklist…", Vals: `{"data":"true","blocklist":"true"}`, Destructive: true},
 	)
 }
 

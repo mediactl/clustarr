@@ -1456,7 +1456,7 @@ func itemAction(d Detail, a Action) templ.Component {
 			}
 		case ActionRename:
 			if d.HasFolder {
-				templ_7745c5c3_Err = actionForm("rename-dry-run-"+name, libraryActionURL(d.Item, "rename"), []Field{{"return", here}, {"rename", "dryRun"}}, "eye", "Preview", "Preview Rename (dry run)", "rename-dry-run", nil).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = actionForm("rename-dry-run-"+name, libraryActionURL(d.Item, "rename"), []Field{{"return", here}, {"rename", "dryRun"}}, "eye", "Preview", "Preview Rename…", "rename-dry-run", nil).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

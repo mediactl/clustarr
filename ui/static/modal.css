@@ -190,12 +190,20 @@ body:has([data-slot="dialog-content"][data-open]) [data-slot="alert-dialog-overl
 
 /* A picker's rows (style guide §4.5.4): a choice per row, its hint under
    it, the current one's check trailing; a press fills the row. */
-[data-picker-row] {
-  display: flex; width: 100%; min-height: var(--row-min); align-items: center; gap: var(--row-gap);
-  margin-inline: -1rem; padding-inline: 1rem; width: calc(100% + 2rem); text-align: start; cursor: pointer;
+[data-sheet-group][data-picker-list] > [data-picker-row] {
+  display: flex; min-height: var(--row-min); align-items: center; gap: var(--row-gap);
+  margin: 0 -1rem; width: calc(100% + 2rem); height: auto; padding: var(--row-py) 1rem;
+  border: 0; border-radius: 0; background-color: transparent; box-shadow: none;
+  text-align: start; font-weight: 400; color: var(--label-1); cursor: pointer;
 }
-[data-picker-row]:hover { background: var(--hover); }
-[data-picker-row]:active { background: var(--pressed); }
+/* The rows' hairlines start at their words, none after the last. */
+[data-picker-list] > [data-picker-row] ~ [data-picker-row] {
+  box-shadow: none;
+  background-image: linear-gradient(var(--separator), var(--separator));
+  background-size: calc(100% - 1rem) var(--hairline); background-position: right top; background-repeat: no-repeat;
+}
+[data-picker-list] > [data-picker-row]:hover { background-color: var(--hover); }
+[data-picker-list] > [data-picker-row]:active { background-color: var(--pressed); }
 [data-picker-list] { overflow: hidden; }
 [data-picker-row][hidden] { display: none; }
 

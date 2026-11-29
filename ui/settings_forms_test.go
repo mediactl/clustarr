@@ -125,7 +125,7 @@ func TestSettingsPageLinksAddEditAndDelete(t *testing.T) {
 	}
 	require.Contains(t, body, `href="/settings/edit/downloadclients/media/eweka"`, "a namespaced kind's Edit link")
 	require.Contains(t, body, `href="/settings/edit/qualityprofiles/-/hd-1080p"`, "a cluster-scoped kind's Edit link has no namespace")
-	requireTag(t, body, `hx-post="/settings/delete/downloadclients/media/eweka"`, `data-action="delete"`, `hx-confirm=`, `data-confirm-action="Delete"`)
+	requireTag(t, body, `hx-post="/settings/delete/downloadclients/media/eweka"`, `data-action="delete"`, `hx-confirm=`, `data-confirm-action="Delete Download Client"`, `data-confirm-title="Delete “eweka”?"`)
 	require.Contains(t, body, `data-slot="alert-dialog-content"`, "a delete asks first, through the layout's confirm")
 	require.Contains(t, body, `hx-post="/settings/delete/qualityprofiles/-/hd-1080p"`)
 }
@@ -196,7 +196,7 @@ func TestEditSettingsFormIsPrefilledAndNeverShowsASecret(t *testing.T) {
 	require.NotContains(t, pw, "value=")
 	require.NotContains(t, body, "hunter2", "a Secret's contents never reach a page")
 	// Delete is in the dialog's footer and asks through the layout's confirm.
-	requireTag(t, body, `hx-post="/settings/delete/downloadclients/media/eweka"`, `data-action="delete"`, `hx-confirm="This cannot be undone."`, `data-confirm-action="Delete"`)
+	requireTag(t, body, `hx-post="/settings/delete/downloadclients/media/eweka"`, `data-action="delete"`, `hx-confirm="This cannot be undone."`, `data-confirm-action="Delete Download Client"`)
 
 	require.Equal(t, http.StatusNotFound, get(t, srv, "/settings/edit/downloadclients/media/nope").Code)
 }

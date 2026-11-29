@@ -223,7 +223,7 @@ templ downloadRowMenu() {
 		@rmItem("play", "Resume", rmAct("proxy", "data-rm-target", `[data-download-action="resume"]`))
 		@rmItem("rotate-ccw", "Import Again", rmAct("proxy", "data-rm-target", `[data-download-action="retry-import"]`))
 		@contextmenu.Separator()
-		@rmItem("trash-2", "Remove…", rmDanger(rmAct("proxy", "data-rm-target", `[data-download-action="remove"][aria-label="Remove"]`)))
-		@rmItem("ban", "Remove and Blocklist…", rmDanger(rmAct("proxy", "data-rm-target", `[data-download-action="remove"][aria-label="Remove and blocklist"]`)))
+		@rmItem("trash-2", "Remove…", rmDanger(rmAct("proxy", "data-rm-target", `[data-download-action="remove"][aria-label="Remove…"]`)))
+		@rmItem("ban", "Remove and Blocklist…", rmDanger(rmAct("proxy", "data-rm-target", `[data-download-action="remove"][aria-label="Remove and Blocklist…"]`)))
 	}
 }

@@ -278,7 +278,9 @@
     if (e.pointerType !== "touch") return;
     var scope = scopeOf(e.target);
     if (!scope || !rowOf(e.target, scope)) return;
-    var x = e.clientX, y = e.clientY, el = e.target;
+    // The menu opens at the press, kept 16px inside the window (it is at
+    // least 250 wide on touch): shifted, never shrunk.
+    var x = Math.max(16, Math.min(e.clientX, window.innerWidth - 16 - 250)), y = e.clientY, el = e.target;
     press = { x: x, y: y, timer: setTimeout(function () {
       press = null;
       var row = rowOf(el, scope);

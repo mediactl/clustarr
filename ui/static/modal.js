@@ -89,6 +89,26 @@
     }, done);
   }
 
+  // A sheet or an alert opens with the focus on itself (style guide
+  // §4.5.4, the designer's component round): no button wears a ring it was
+  // not given, the focus ring a menu item had passing to the sheet's first
+  // button; a sheet whose purpose is one text entry focuses that field.
+  new MutationObserver(function (records) {
+    records.forEach(function (r) {
+      var el = r.target;
+      if (!el.hasAttribute("data-open") || !el.matches('[data-slot="dialog-content"], [data-slot="alert-dialog-content"]')) return;
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          var field = el.querySelector("[autofocus]");
+          if (field) { field.focus(); return; }
+          if (el.contains(document.activeElement) && document.activeElement !== el && !document.activeElement.matches(":focus-visible")) return;
+          if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+          el.focus({ preventScroll: true, focusVisible: false });
+        });
+      });
+    });
+  }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
+
   // A route that answers a whole document is a page, not a sheet: go there instead of putting a
   // document in the region (a collection's editor once landed inside it, its second sidebar and all).
   document.addEventListener("htmx:beforeSwap", function (e) {

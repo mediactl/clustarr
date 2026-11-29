@@ -799,11 +799,11 @@ func downloadRowMenu() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = rmItem("trash-2", "Remove…", rmDanger(rmAct("proxy", "data-rm-target", `[data-download-action="remove"][aria-label="Remove"]`))).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = rmItem("trash-2", "Remove…", rmDanger(rmAct("proxy", "data-rm-target", `[data-download-action="remove"][aria-label="Remove…"]`))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = rmItem("ban", "Remove and Blocklist…", rmDanger(rmAct("proxy", "data-rm-target", `[data-download-action="remove"][aria-label="Remove and blocklist"]`))).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = rmItem("ban", "Remove and Blocklist…", rmDanger(rmAct("proxy", "data-rm-target", `[data-download-action="remove"][aria-label="Remove and Blocklist…"]`))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

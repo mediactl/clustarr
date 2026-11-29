@@ -626,7 +626,7 @@ templ itemAction(d Detail, a Action) {
 			}
 		case ActionRename:
 			if d.HasFolder {
-				@actionForm("rename-dry-run-"+name, libraryActionURL(d.Item, "rename"), []Field{{"return", here}, {"rename", "dryRun"}}, "eye", "Preview", "Preview Rename (dry run)", "rename-dry-run", nil)
+				@actionForm("rename-dry-run-"+name, libraryActionURL(d.Item, "rename"), []Field{{"return", here}, {"rename", "dryRun"}}, "eye", "Preview", "Preview Rename…", "rename-dry-run", nil)
 				@actionForm("rename-"+name, libraryActionURL(d.Item, "rename"), []Field{{"return", here}, {"rename", "apply"}}, "file-symlink", "Rename", "Rename", "rename-apply", nil)
 			}
 		case ActionEdit:
