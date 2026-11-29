@@ -69,7 +69,7 @@ func TestMovedFieldsNamesABlocksEnumsAndNoText(t *testing.T) {
 	after := before.DeepCopy()
 	after.Status.Transcode.Reason, after.Status.Transcode.Message = "PoolDraining", "the pool for One Piece is draining at /data/media/tv"
 	got := MovedFields(before, after)
-	assert.Equal(t, []string{"transcode{reason:WaitingForSlot>PoolDraining}"}, got)
+	assert.Equal(t, []string{"transcode{phase:Planned,reason:WaitingForSlot>PoolDraining}"}, got, "the block's phase, which did not move, is named as where the wait stood")
 	for _, f := range got {
 		assert.NotContains(t, f, "One Piece")
 		assert.NotContains(t, f, "/data")
