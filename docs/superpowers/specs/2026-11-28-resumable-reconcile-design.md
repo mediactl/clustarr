@@ -906,7 +906,14 @@ no item was awaiting its document, so P2b was not exercised. Ruled (2026-11-29):
   dispatch blocks -- is held until the start settles, and counted apart
   (`clustarr_start_shadow_live_total`) if that ledger's own source names the key in the
   start; otherwise it is a miss at the settle. No other source excuses: a record bucket's
-  or the transfers' wake can follow from the start-up pass's own writes. The rule stands
+  or the transfers' wake can follow from the start-up pass's own writes. **Only a
+  rewording inside a wait that already existed** (tightened the same night): the block's
+  phase or state did not move and was the ledger's waiting one (`transcode` Planned; a
+  dispatch whose delivery is `waiting`), and only a reason moved. A file the start-up pass
+  newly planned is observed by the ledger through that pass and woken by it; excused,
+  the new plan would hide behind its own consequence. `MovedFields` names a moved
+  block's unchanged phase or state as context (`transcode{phase:Planned,reason:A>B}`) so
+  the judge can tell. The rule stands
   on the in-flight proof `TestAPlannedFileIsWokenAfterARestartWithNoPassOfItsOwn`: a
   ledger rebuilt from the apiserver wakes every waiting file on its first pass, with no
   pass of any file.
