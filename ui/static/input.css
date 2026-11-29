@@ -2597,10 +2597,12 @@ select[data-segment-select]:focus-visible {
     --status-glyph: 20px;
   }
 }
-/* A scrim seats the bar on any art; the pointer's hover bar replaces the
-   mark. */
+/* The bar is the art's foot, where a selected card's ring shows (owner,
+   2026-11-28: "the color on the posters should be in the same location as
+   the selected item highlight on the bottom"): full width, flush with the
+   bottom edge, the art's rounded corners clipping it. The pointer's hover
+   bar replaces the mark. */
 [data-avail] {
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.45), transparent 2.5rem);
   transition: opacity var(--dur-2) var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
@@ -2610,19 +2612,14 @@ select[data-segment-select]:focus-visible {
 }
 [data-avail-bar] {
   position: absolute;
-  left: var(--status-inset);
-  right: var(--status-inset);
-  bottom: calc(var(--status-inset) + (var(--status-glyph) - var(--status-bar-h)) / 2);
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   gap: 1px;
   height: var(--status-bar-h);
   overflow: hidden;
-  border-radius: 9999px;
   background: rgba(0, 0, 0, 0.55);
-  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22);
-}
-[data-avail-glyph] [data-avail-bar] {
-  right: calc(var(--status-inset) + var(--status-glyph) + 4px);
 }
 [data-avail-bar] > span {
   flex-basis: 0;
@@ -2648,7 +2645,7 @@ select[data-segment-select]:focus-visible {
 [data-avail-mark] {
   position: absolute;
   right: var(--status-inset);
-  bottom: var(--status-inset);
+  bottom: calc(var(--status-bar-h) + var(--status-inset));
   display: flex;
   width: var(--status-glyph);
   height: var(--status-glyph);
@@ -2699,6 +2696,8 @@ select[data-segment-select]:focus-visible {
   width: 4rem;
   flex: none;
   align-self: center;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22);
 }
 [data-ref]:has([data-avail-mark="deleting"]) {
   opacity: 0.4;
@@ -2878,13 +2877,12 @@ section[data-section] + section[data-section] {
   overflow: hidden;
   border-radius: 9999px;
 }
-[data-library-grid] [data-kind="artist"] [data-avail] {
-  background: none;
-}
 [data-library-grid] [data-kind="artist"] [data-avail] [data-avail-bar] {
   left: 20%;
   right: 20%;
   bottom: calc(-6px - var(--status-bar-h));
+  border-radius: 9999px;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22);
 }
 [data-library-grid] [data-kind="artist"] [data-avail-mark] {
   right: calc(14.6% - var(--status-glyph) / 2);
