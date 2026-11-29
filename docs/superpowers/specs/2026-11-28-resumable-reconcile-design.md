@@ -844,6 +844,40 @@ and planner effects, and of nothing a kind's own code does. Ruled:
 - **P3, the count.** It restarts with the first start judged under P1 that is clean,
   which in practice also needs P2b.
 
+**As built** (2026-11-28/29):
+
+- P1: the manager's `Items` hands every kind a client, a bus and an event recorder that
+  note their writes in the pass's record (`remediation.NotedClient`, `NotedBus`,
+  `EventNotes`): a create or delete; an update, patch or apply that left the object at
+  another version (the version before taken from the call, else the cache); a publish; a
+  bucket's or an object store's write. An Event has no context: it is laid to the pass by
+  the item it is about, counted either side of the kind's own pass. `TestItemsRunEveryItemKind`
+  fails if any kind is handed a plain handle.
+- P2b: `status.metadataDispatch` on the eight kinds with a document of their own (Movie,
+  Series, Album, Artist, Author, Book, Audiobook, Comic; Episode and Issue have none). The
+  rule is one function, `metadatainputs.PlanAsk`: ask when there is no ask on record, its
+  inputs moved, or `RefreshRetry` has passed since it; else publish nothing and name the
+  retry. The block rides the pass's applies from the moment the pass reads it, so a pass
+  whose publish failed keeps it and one whose document has landed releases it, early
+  returns included. The ledger rebuilds the metadata durable from status
+  (`metadata.LedgerSource`, through a marker index), and **its slots still lapse** after
+  AckWait × MaxDeliver (8 minutes), counted from the ask (`dispatch.LapsingSource`): as a
+  plain rebuildable durable a lost answer held one of its 32 slots until the item asked
+  again at 65 minutes, which a refresh wave could fill the budget with.
+- **A document's due moment is the item's own.** Movie's and Series' refresh state is read
+  from the clock ("released recently", "ended recently"); read at the asking moment, a
+  series that ended 29 days ago named a wake a day on and, once the window had closed, a
+  month on. `metadata.DueAt` reads the state at the refresh and again wherever it changes
+  before the ttl it implies has run, and the item is due at that one moment. The five kinds
+  with no refresh wake (Artist, Author, Comic, Book, Audiobook) now read their document due
+  when its wake lands and name that wake (`metadata.DocumentDue`, `RefreshIn`).
+- `metadata.RefreshTTL` read the process's clock for its 180-day hard cap (ttl 0 past it).
+  The cap is now a cap on the ttl: the same decisions, from the record alone; and the
+  gateway no longer caches its fresh answer for a long-unrefreshed item with no ttl. The
+  clock guard covers `pkg/metadata/refresh.go` and `app/catalog/metadatainputs`.
+- The item-level time test holds every Movie and Series case, the ask on record included;
+  the five other kinds are next.
+
 **The item-level time test** (`app/remediation/itemtest/timetest`, on `looptest`): an
 item is passed at the clock's moment until two passes in a row write nothing; the last
 pass's requeue is its due time; it is then read again at moments spread from a second on

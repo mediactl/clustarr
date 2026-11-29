@@ -249,6 +249,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: metadata
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.AlbumMetadata
+    - name: metadataDispatch
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MetadataDispatch
     - name: nfo
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.NFOStatus
@@ -535,6 +538,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: metadata
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ArtistMetadata
+    - name: metadataDispatch
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MetadataDispatch
     - name: missingChildCount
       type:
         scalar: numeric
@@ -919,6 +925,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: metadata
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.AudiobookMetadata
+    - name: metadataDispatch
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MetadataDispatch
     - name: nfo
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.NFOStatus
@@ -1144,6 +1153,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: metadata
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.AuthorMetadata
+    - name: metadataDispatch
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MetadataDispatch
     - name: missingChildCount
       type:
         scalar: numeric
@@ -1598,6 +1610,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: metadata
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.BookMetadata
+    - name: metadataDispatch
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MetadataDispatch
     - name: observedGeneration
       type:
         scalar: numeric
@@ -1946,6 +1961,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: metadata
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ComicMetadata
+    - name: metadataDispatch
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MetadataDispatch
     - name: missingChildCount
       type:
         scalar: numeric
@@ -3659,6 +3677,30 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: refresh
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.MetadataDispatch
+  map:
+    fields:
+    - name: answeredSeq
+      type:
+        scalar: numeric
+    - name: delivery
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.DeliveryState
+    - name: destination
+      type:
+        scalar: string
+    - name: dispatchedAt
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+    - name: inputs
+      type:
+        scalar: string
+    - name: seq
+      type:
+        scalar: numeric
+    - name: withdrawn
+      type:
+        scalar: boolean
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.MetadataProvider
   map:
     fields:
@@ -4126,6 +4168,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: metadata
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MovieMetadata
+    - name: metadataDispatch
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MetadataDispatch
     - name: observedGeneration
       type:
         scalar: numeric
@@ -6035,6 +6080,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: metadata
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.SeriesMetadata
+    - name: metadataDispatch
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MetadataDispatch
     - name: missingEpisodeCount
       type:
         scalar: numeric

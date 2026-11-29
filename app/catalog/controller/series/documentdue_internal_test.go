@@ -40,7 +40,7 @@ func TestASeriesDocumentIsDueAtItsWakeNotAtTheBareTTL(t *testing.T) {
 	s := &catalogv1alpha1.Series{}
 	s.UID = "e25133b1-9cb6-4bfb-826a-0e3276e2cd30"
 	s.Status.Metadata = &catalogv1alpha1.SeriesMetadata{RefreshedAt: metav1.NewTime(refreshed)}
-	ttl := metadata.RefreshTTL(commonv1.MediaKindSeries, seriesRefreshState(s, refreshed), refreshed)
+	ttl := metadata.RefreshTTL(commonv1.MediaKindSeries, first(seriesRefreshStateAt(s, refreshed)), refreshed)
 	spread := metadata.RefreshSpread(ttl, string(s.UID))
 	require.Greater(t, spread, time.Minute, "setup: the series has no spread to be inside")
 	wake := refreshed.Add(ttl + spread)
@@ -55,3 +55,5 @@ func TestASeriesDocumentIsDueAtItsWakeNotAtTheBareTTL(t *testing.T) {
 	assert.True(t, due, "the document is not due when its wake lands")
 	assert.Equal(t, metadata.RefreshRetry, in)
 }
+
+func first(state string, _ time.Time) string { return state }

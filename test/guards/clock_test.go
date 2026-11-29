@@ -46,8 +46,12 @@ import (
 	"github.com/mediactl/clustarr/test/installtest"
 )
 
-// clockScanDirs are the trees whose code plans a pass.
-var clockScanDirs = []string{"app/remediation", "app/catalog/controller", "app/catalog/searchplan", "app/catalog/grabplan"}
+// clockScanDirs are the trees whose code plans a pass, and the shared rules
+// those plans call (a file walks as itself).
+var clockScanDirs = []string{
+	"app/remediation", "app/catalog/controller", "app/catalog/searchplan", "app/catalog/grabplan",
+	"pkg/metadata/refresh.go", "app/catalog/metadatainputs",
+}
 
 // clockTestSupport are directories under them no binary links.
 var clockTestSupport = []string{"app/remediation/remediationtest", "app/remediation/itemtest"}

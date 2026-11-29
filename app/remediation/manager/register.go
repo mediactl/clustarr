@@ -211,6 +211,9 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		// catalog-search-high's outstanding season tasks, rebuilt from
 		// every Series' seasonSearch.dispatch (Wave S).
 		o.Dispatch.Register(searchstage.SeasonLedgerSource{})
+		// The metadata asks on record (status.metadataDispatch), whose
+		// slots still lapse.
+		o.Dispatch.Register(metadatastage.LedgerSource{})
 	}
 	admin, ok := bus.(events.StreamAdmin)
 	if !ok {

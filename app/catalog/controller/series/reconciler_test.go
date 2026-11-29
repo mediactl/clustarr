@@ -227,7 +227,7 @@ func cacheMetadata(t *testing.T, ctx context.Context, c client.Client, ns, name,
 	t.Helper()
 	at := metav1.NewTime(refreshedAt.UTC().Truncate(time.Second))
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, catalogac.Series(name, ns).WithStatus(
-		catalogac.SeriesStatus().WithMetadata(catalogac.SeriesMetadata().WithTitle(title).WithYear(2020).
+		catalogac.SeriesStatus().WithMetadata(currentDocument().WithTitle(title).WithYear(2020).
 			WithStatus(catalogv1alpha1.SeriesRunStatusContinuing).WithRefreshedAt(at))))
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
@@ -337,7 +337,7 @@ func TestSeriesReconcilerRealController(t *testing.T) {
 
 		metaAC := catalogac.Series(s.Name, s.Namespace).WithStatus(
 			catalogac.SeriesStatus().WithMetadata(
-				catalogac.SeriesMetadata().WithTitle("One Piece").WithYear(1999).
+				currentDocument().WithTitle("One Piece").WithYear(1999).
 					WithStatus(catalogv1alpha1.SeriesRunStatusContinuing).WithRefreshedAt(metav1.Now()),
 			),
 		)
@@ -443,7 +443,7 @@ func TestSeriesReconcilerRealController(t *testing.T) {
 
 		metaAC := catalogac.Series(s.Name, s.Namespace).WithStatus(
 			catalogac.SeriesStatus().WithMetadata(
-				catalogac.SeriesMetadata().WithTitle("RPC Error Series").WithYear(2020).
+				currentDocument().WithTitle("RPC Error Series").WithYear(2020).
 					WithStatus(catalogv1alpha1.SeriesRunStatusContinuing).WithRefreshedAt(metav1.Now()),
 			),
 		)
@@ -590,7 +590,7 @@ func TestSeriesReconcilerRealController(t *testing.T) {
 
 		metaAC := catalogac.Series(s.Name, s.Namespace).WithStatus(
 			catalogac.SeriesStatus().WithMetadata(
-				catalogac.SeriesMetadata().WithTitle("Self Loop Series").WithYear(2020).
+				currentDocument().WithTitle("Self Loop Series").WithYear(2020).
 					WithStatus(catalogv1alpha1.SeriesRunStatusContinuing).WithRefreshedAt(metav1.Now()),
 			),
 		)
@@ -629,7 +629,7 @@ func TestSeriesReconcilerRealController(t *testing.T) {
 			Spec:       catalogv1alpha1.SeriesSpec{TvdbID: 74796, QualityProfileRef: "web-1080p", RootFolderRef: "late-root"},
 		}))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, catalogac.Series("bleach", "series-ns").WithStatus(
-			catalogac.SeriesStatus().WithMetadata(catalogac.SeriesMetadata().WithTitle("Bleach").WithGenres("Anime").
+			catalogac.SeriesStatus().WithMetadata(currentDocument().WithTitle("Bleach").WithGenres("Anime").
 				WithStatus(catalogv1alpha1.SeriesRunStatusEnded).WithRefreshedAt(metav1.Now()).WithSchemaVersion(metadata.SchemaVersion(commonv1.MediaKindSeries)))))
 		require.NoError(t, err)
 		key := types.NamespacedName{Namespace: "series-ns", Name: "bleach"}
@@ -916,7 +916,7 @@ func TestSeriesReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 
 		metaAC := catalogac.Series(s.Name, s.Namespace).WithStatus(
 			catalogac.SeriesStatus().WithMetadata(
-				catalogac.SeriesMetadata().WithTitle("Steady State").WithYear(2020).
+				currentDocument().WithTitle("Steady State").WithYear(2020).
 					WithStatus(catalogv1alpha1.SeriesRunStatusContinuing).WithRefreshedAt(metav1.Now()),
 			),
 		)
@@ -1009,7 +1009,7 @@ func TestSeriesReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		oldRefresh := metav1.NewTime(time.Now().Add(-10 * 24 * time.Hour))
 		staleAC := catalogac.Series(before.Name, before.Namespace).WithStatus(
 			catalogac.SeriesStatus().WithMetadata(
-				catalogac.SeriesMetadata().WithTitle("Steady State").WithYear(2020).
+				currentDocument().WithTitle("Steady State").WithYear(2020).
 					WithStatus(catalogv1alpha1.SeriesRunStatusContinuing).
 					WithRefreshedAt(oldRefresh),
 			),

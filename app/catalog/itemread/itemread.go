@@ -668,6 +668,9 @@ const (
 	// dispatch, or a Comic whose status.volumeSearch dispatch, is in flight,
 	// with IndexTrue.
 	SeasonSearchInFlightIndex = "remediation.series.seasonSearchInFlight"
+	// MetadataAskedIndex marks an item whose ask for its metadata document
+	// is on record (status.metadataDispatch), with IndexTrue.
+	MetadataAskedIndex = "remediation.item.metadataAsked"
 	// AnimeIndex marks an anime Series or Movie with IndexTrue.
 	AnimeIndex = "remediation.item.anime"
 	// MALIndex is an anime Series' or Movie's MAL id.
@@ -873,6 +876,38 @@ func SearchDispatch(o client.Object) *catalogv1alpha1.Dispatch {
 		return t.Status.SearchDispatch
 	case *catalogv1alpha1.Issue:
 		return t.Status.SearchDispatch
+	}
+	return nil
+}
+
+// MetadataDispatch is o's ask for its metadata document as status records
+// it, nil for none or a kind with no document of its own.
+func MetadataDispatch(o client.Object) *catalogv1alpha1.MetadataDispatch {
+	switch t := o.(type) {
+	case *catalogv1alpha1.Movie:
+		return t.Status.MetadataDispatch
+	case *catalogv1alpha1.Series:
+		return t.Status.MetadataDispatch
+	case *catalogv1alpha1.Album:
+		return t.Status.MetadataDispatch
+	case *catalogv1alpha1.Artist:
+		return t.Status.MetadataDispatch
+	case *catalogv1alpha1.Author:
+		return t.Status.MetadataDispatch
+	case *catalogv1alpha1.Book:
+		return t.Status.MetadataDispatch
+	case *catalogv1alpha1.Audiobook:
+		return t.Status.MetadataDispatch
+	case *catalogv1alpha1.Comic:
+		return t.Status.MetadataDispatch
+	}
+	return nil
+}
+
+// MetadataAskedValues is MetadataAskedIndex's extractor.
+func MetadataAskedValues(o client.Object) []string {
+	if MetadataDispatch(o) != nil {
+		return []string{IndexTrue}
 	}
 	return nil
 }

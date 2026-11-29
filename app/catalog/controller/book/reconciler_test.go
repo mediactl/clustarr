@@ -45,6 +45,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	authorctrl "github.com/mediactl/clustarr/app/catalog/controller/author"
 	"github.com/mediactl/clustarr/app/catalog/controller/book"
+	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
@@ -254,7 +255,7 @@ func createBookProfile(t *testing.T, ctx context.Context, c client.Client, name 
 func seedMetadata(t *testing.T, ctx context.Context, c client.Client, bk *catalogv1alpha1.Book, title string, schemaVersion int32) {
 	t.Helper()
 	ac := catalogac.Book(bk.Name, bk.Namespace).WithStatus(catalogac.BookStatus().WithMetadata(
-		catalogac.BookMetadata().WithTitle(title).WithRefreshedAt(metav1.Now()).WithSchemaVersion(schemaVersion)))
+		currentDocument().WithTitle(title).WithRefreshedAt(metav1.Now()).WithSchemaVersion(schemaVersion)))
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, ac)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
@@ -478,7 +479,7 @@ func TestBookReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 
 	r := &book.Reconciler{Client: c, Scheme: k8s.MustNewScheme(), Recorder: k8sevents.NewFakeRecorder(10), Bus: fakePublisher{}}
 	req := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: "book-transient-ns", Name: "steady-book"}}
-	_, err := r.ReconcileItem(ctx, req.NamespacedName)
+	_, err := r.ReconcileItem(itempass.With(ctx, &itempass.Pass{Admitter: noSlot{}}), req.NamespacedName)
 	require.NoError(t, err)
 
 	var before catalogv1alpha1.Book
@@ -489,6 +490,11 @@ func TestBookReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		return before.Status.Phase != ""
 	}, 5*time.Second, 10*time.Millisecond)
 	require.Equal(t, "/data/media/books", before.Status.Path)
+
+	// A Book asks for its document once and records the ask, so the first
+	// pass above was refused admission (below): it reached its steady state
+	// with no ask on record, and this pass is the one that asks.
+	require.Nil(t, before.Status.MetadataDispatch, "setup: the first pass recorded an ask; the second would publish nothing")
 
 	r2 := &book.Reconciler{Client: c, Scheme: k8s.MustNewScheme(), Recorder: k8sevents.NewFakeRecorder(10), Bus: fakePublisher{err: events.ErrQueueFull}}
 	res, err := r2.ReconcileItem(ctx, req.NamespacedName)
@@ -810,3 +816,10 @@ type authorCombinedBus struct {
 func (c authorCombinedBus) Request(ctx context.Context, subject string, in, out any) error {
 	return c.requester.Request(ctx, subject, in, out)
 }
+
+// noSlot is a dispatch ledger with no slot to give: a pass under it asks
+// for nothing and records no ask.
+type noSlot struct{}
+
+func (noSlot) Admit(string, int64) (bool, time.Duration) { return false, time.Minute }
+func (noSlot) Published(string, int64)                   {}

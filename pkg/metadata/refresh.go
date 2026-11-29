@@ -46,7 +46,10 @@ const (
 // hardRefreshAfter caps how long any cached record may go without a
 // refresh, regardless of state, so a record that stops matching any bucket
 // (a caller bug, a provider that stopped sending updates) still eventually
-// refreshes rather than going stale forever.
+// refreshes rather than going stale forever. It caps the ttl: until
+// 2026-11-28 RefreshTTL read the process's clock and answered 0 past it,
+// which made a plan depend on when it ran rather than on what it read, and
+// gave the gateway's fresh answer for such an item a cache entry of no ttl.
 const hardRefreshAfter = 180 * 24 * time.Hour
 
 // RefreshRetry is how long an item whose refresh is asked for and not yet
@@ -80,6 +83,55 @@ func RefreshDue(ttl time.Duration, lastRefreshed, now time.Time, key string) boo
 	return now.Sub(lastRefreshed) >= ttl+RefreshSpread(ttl, key)
 }
 
+// DocumentDue is RefreshDue with how long until the item's pass is owed
+// again for the document's sake: until it comes due (RefreshWake), or,
+// once it has, RefreshRetry -- a kind that has asked names the retry of
+// its own ask in its place. Every kind with a document reads staleness
+// and its wake here, so that none is refreshed by a pass that only
+// happened to come (until 2026-11-28 five kinds had no wake at all: their
+// documents were refreshed at a manager's start).
+func DocumentDue(ttl time.Duration, lastRefreshed, now time.Time, key string) (due bool, in time.Duration) {
+	if RefreshDue(ttl, lastRefreshed, now, key) {
+		return true, RefreshRetry
+	}
+	return false, RefreshWake(ttl, lastRefreshed, now, key)
+}
+
+// DueAt is the moment the document under key, refreshed at lastRefreshed,
+// comes due, for a kind whose refresh state is read from the clock (a film
+// "released recently", a series "ended recently"). state gives the state
+// at a moment and the moment it next changes, zero for never. The ttl is
+// the one of the state that holds when the document comes due: a state
+// that changes before then is read again where it changes.
+//
+// It is a function of the item alone, never of the moment it is asked at.
+// Read from the state "now", the due time a pass named moved when a window
+// closed: a series that ended 29 days ago named a wake a day on, and from
+// the next day one a month on (the time test, 2026-11-28).
+func DueAt(kind commonv1.MediaKind, lastRefreshed time.Time, key string, state func(at time.Time) (string, time.Time)) time.Time {
+	at := lastRefreshed
+	var due time.Time
+	for range 8 { // a state changes a handful of times at most
+		s, until := state(at)
+		ttl := RefreshTTL(kind, s, lastRefreshed)
+		due = lastRefreshed.Add(ttl + RefreshSpread(ttl, key))
+		if until.IsZero() || !until.After(at) || due.Before(until) {
+			return due
+		}
+		at = until
+	}
+	return due
+}
+
+// DocumentDueAt is DocumentDue for a document whose due moment is known
+// (DueAt): due once now has reached it.
+func DocumentDueAt(due, now time.Time) (bool, time.Duration) {
+	if !now.Before(due) {
+		return true, RefreshRetry
+	}
+	return false, max(due.Sub(now), time.Second)
+}
+
 // RefreshSpread is how long past its ttl the document under key is left
 // before its refresh is due: up to a sixteenth of the ttl, the same for a
 // key every time. RefreshWake wakes an item then; a kind whose items share
@@ -102,11 +154,14 @@ func RefreshSpread(ttl time.Duration, key string) time.Duration {
 // RefreshTTL ports Radarr/Sonarr's ShouldRefresh heuristics: callers derive
 // state from the entity's own fields (release status, air status,
 // publication status) before calling RefreshTTL -- this package does not
-// know about CRDs and does not compute state itself.
+// know about CRDs and does not compute state itself. lastRefreshed no
+// longer moves the answer (hardRefreshAfter); it is kept for its callers.
 func RefreshTTL(kind commonv1.MediaKind, state string, lastRefreshed time.Time) time.Duration {
-	if !lastRefreshed.IsZero() && time.Since(lastRefreshed) >= hardRefreshAfter {
-		return 0
-	}
+	return min(stateTTL(kind, state), hardRefreshAfter)
+}
+
+// stateTTL is RefreshTTL's table, before the hard cap.
+func stateTTL(kind commonv1.MediaKind, state string) time.Duration {
 	switch state {
 	case RefreshStateSearch:
 		return time.Hour

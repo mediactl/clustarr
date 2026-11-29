@@ -90,7 +90,7 @@ func TestTheFirstBookFanOutAppliesTheAddTimeMonitorMode(t *testing.T) {
 	// its write wakes: the one fetch, the Book under the add-time mode, and
 	// the flag recorded with that first complete fan-out.
 	metaAC := catalogac.Author(a.Name, a.Namespace).WithStatus(catalogac.AuthorStatus().WithMetadata(
-		catalogac.AuthorMetadata().WithName("J. R. R. Tolkien").WithRefreshedAt(metav1.Now()).WithSchemaVersion(metadata.SchemaVersion(commonv1.MediaKindAuthor))))
+		currentDocument().WithName("J. R. R. Tolkien").WithRefreshedAt(metav1.Now()).WithSchemaVersion(metadata.SchemaVersion(commonv1.MediaKindAuthor))))
 	_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {

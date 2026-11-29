@@ -245,6 +245,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.MediumApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("MediuxSpec"):
 		return &catalogv1alpha1.MediuxSpecApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("MetadataDispatch"):
+		return &catalogv1alpha1.MetadataDispatchApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("MetadataProvider"):
 		return &catalogv1alpha1.MetadataProviderApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("MetadataProviderSpec"):
