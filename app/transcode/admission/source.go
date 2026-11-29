@@ -32,14 +32,30 @@ import (
 // app/remediation (which imports admission for FileView).
 func LoopSource[K comparable](l *Ledger, toKey func(types.NamespacedName) K) source.TypedSource[K] {
 	return source.TypedFunc[K](func(_ context.Context, q workqueue.TypedRateLimitingInterface[K]) error {
-		pq, isPQ := q.(priorityqueue.PriorityQueue[K])
-		l.setWaker(func(nn types.NamespacedName, prio int) {
-			if isPQ {
-				pq.AddWithOpts(priorityqueue.AddOpts{Priority: new(prio)}, toKey(nn))
-				return
-			}
-			q.Add(toKey(nn))
-		})
+		l.setWaker(adder(q, toKey))
+		if w, ok := q.(WindowGranted[K]); ok {
+			l.setWindowWaker(adder(w.WindowGrant(), toKey))
+		}
 		return nil
 	})
+}
+
+// WindowGranted is a queue that marks the adds of the queue it hands back as
+// the wakes of admission's window grants: the remediation loop's, whose
+// start tells a file planned on admission's own grant -- one a resumable
+// start would make the same -- from one its start-up pass planned.
+type WindowGranted[K comparable] interface {
+	WindowGrant() workqueue.TypedRateLimitingInterface[K]
+}
+
+// adder is the waker that adds to q, at prio when it is a priority queue.
+func adder[K comparable](q workqueue.TypedRateLimitingInterface[K], toKey func(types.NamespacedName) K) func(types.NamespacedName, int) {
+	pq, isPQ := q.(priorityqueue.PriorityQueue[K])
+	return func(nn types.NamespacedName, prio int) {
+		if isPQ {
+			pq.AddWithOpts(priorityqueue.AddOpts{Priority: new(prio)}, toKey(nn))
+			return
+		}
+		q.Add(toKey(nn))
+	}
 }

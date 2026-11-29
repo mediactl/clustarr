@@ -275,6 +275,9 @@ type wakeAt struct {
 	// was made, by the record's own stamp; zero for every other add
 	// (livewake.go's R1b).
 	requested time.Time
+	// windowGrant marks admission's wake of a file it granted a window
+	// place (admission.WindowGranted; livewake.go's R1c).
+	windowGrant bool
 }
 
 // note records that trigger asked for k now.
@@ -469,6 +472,19 @@ func (q taggedPriorityQueue) Requested(at time.Time) workqueue.TypedRateLimiting
 // Requested is taggedPriorityQueue's, for a test's queue.
 func (q taggedQueue) Requested(at time.Time) workqueue.TypedRateLimitingInterface[Key] {
 	q.at.requested = at
+	return q
+}
+
+// WindowGrant is the queue whose adds are admission's wakes of a window
+// grant (admission.WindowGranted).
+func (q taggedPriorityQueue) WindowGrant() workqueue.TypedRateLimitingInterface[Key] {
+	q.at.windowGrant = true
+	return q
+}
+
+// WindowGrant is taggedPriorityQueue's, for a test's queue.
+func (q taggedQueue) WindowGrant() workqueue.TypedRateLimitingInterface[Key] {
+	q.at.windowGrant = true
 	return q
 }
 

@@ -596,8 +596,8 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, s *catalogv1alpha1.Ser
 	// the flip's apply or a conflicted apply included (syncKey).
 	// No agent answered, and the listing an earlier pass synced is kept:
 	// EpisodesSynced and Ready stay as they were, and the pass asks again at its
-	// retry (rollup.KeptThroughNoAgent).
-	synced := fan.synced || rollup.KeptThroughNoAgent(s.Status.Conditions, catalogv1alpha1.SeriesConditionEpisodesSynced, syncErr)
+	// retry (rollup.KeptWithoutAgent).
+	synced := fan.synced || rollup.KeptWithoutAgent(s.Status.Conditions, catalogv1alpha1.SeriesConditionEpisodesSynced, syncErr)
 	statusAC = statusAC.WithAddOptionsApplied(s.Status.AddOptionsApplied || fan.synced)
 	switch {
 	case synced && syncErr != nil:

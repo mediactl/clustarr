@@ -963,7 +963,7 @@ Ruled on set 15 (the architect, 2026-11-29):
   condition and Ready stand, nothing is written, the pass asks again at its retry. Status
   moves only on an answer. Built for every kind that keeps a listing -- Album
   (TracksSynced), Artist (AlbumsSynced), Series (EpisodesSynced), Author (BooksSynced),
-  Comic (IssuesSynced) -- as `rollup.KeptThroughNoAgent`; tested on the Album (a lookup no
+  Comic (IssuesSynced) -- as `rollup.KeptWithoutAgent`; tested on the Album (a lookup no
   agent answered leaves its version; falsified by flipping on NoAgent). The test found a
   write on every kept pass besides: the kept listing (`TracksFromStatus`, and its copy in
   `reassertKnownStatus`) claimed `explicit: false` on each track where a synced listing
@@ -987,6 +987,20 @@ Ruled on set 15 (the architect, 2026-11-29):
   (One Piece s13e19-24) were probed at 02:26 and planned at 02:54:47, on admission's
   window grants once four transcodes finished between 02:52:51 and 02:54:59 and freed the
   window. A grant wakes its file through S22.
+- **R1c, a plan on admission's own window grant** (ruled on set 16's review): talos
+  transcodes all the time, so completions inside a start are likely, and a start would be
+  lost to them. A write whose only moved field is the transcode block, moved from none into
+  Planned and no further, is excused when admission granted that file a window place after
+  the lease: a resumable start rebuilds admission from status and profiles, so the same
+  completions free the same places and the same grants and plans follow. Planned to
+  Running, or anything beside the block, stays a miss. As built: admission wakes a window
+  grant's file through a marked queue the loop hands it (`admission.WindowGranted`), and
+  the shadow notes the grant only once the lease is held. Tested (a grant before and after
+  the write, none, one before the lease, Planned to Running, another field beside; the
+  mark on admission's side), falsified (any admission wake as a grant, no lease check, a
+  move past Planned, the grant's wake unmarked).
+- **AgentBusy is no answer either** (the same review): a busy agent's refusal leaves a
+  synced listing as NoAgent does. A timeout still reports.
 - **Republish on evidence, not on a timer.** No leader-local tick memory: it is empty at
   every start, so the start-up pass would republish a tick for every requested, unclaimed
   task. The plan records the task's stream sequence in the request record it writes
