@@ -887,4 +887,18 @@ func TestAlbumReconcilerSelectsAReleaseAndAttributesTracks(t *testing.T) {
 	assert.Empty(t, got.Status.Metadata.SelectedReleaseID)
 	assert.Equal(t, "OK Computer (Remastered)", got.Status.Metadata.Title)
 	assert.False(t, k8s.IsConditionTrue(got.Status.Conditions, k8s.ConditionReady))
+
+	// That answer stands through an absent agent and a busy one: no write
+	// (set 16b's start turned 200 Albums' "no accepted release" into
+	// NoAgent).
+	answered := got.DeepCopy()
+	for _, err := range []error{fmt.Errorf("nats: %w", events.ErrNoResponders), fmt.Errorf("nats: %w", events.ErrResponderBusy)} {
+		reconcileWith(fakeAlbumLookupRPC{err: err})
+		assert.Never(t, func() bool {
+			return c.Get(ctx, key, &got) == nil && got.ResourceVersion != answered.ResourceVersion
+		}, time.Second, 20*time.Millisecond, "a lookup no agent answered (%v) wrote over the Album's answer", err)
+	}
+	cond = k8s.FindCondition(got.Status.Conditions, "TracksSynced")
+	require.NotNil(t, cond)
+	assert.Equal(t, string(album.SelectionNoAcceptedRelease), cond.Reason)
 }

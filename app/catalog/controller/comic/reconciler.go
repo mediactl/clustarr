@@ -470,10 +470,14 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, c *catalogv1alpha1.Com
 	// (DesiredIssues): the add-time monitor mode until one complete fan-out
 	// has applied it.
 	issuesSynced, issues, syncErr := r.syncIssues(ctx, c, now)
-	// No agent answered, and the listing an earlier pass synced is kept:
-	// IssuesSynced and Ready stay as they were, and the pass asks again at its
+	// No agent answered: IssuesSynced stays as stored, whatever it
+	// says, Ready and the rollups read it, and the pass asks again at its
 	// retry (rollup.KeptWithoutAgent).
 	kept := rollup.KeptWithoutAgent(c.Status.Conditions, catalogv1alpha1.ComicConditionIssuesSynced, syncErr)
+	synced := issuesSynced
+	if kept {
+		synced = k8s.IsConditionTrue(c.Status.Conditions, catalogv1alpha1.ComicConditionIssuesSynced)
+	}
 	switch {
 	case kept:
 	case syncErr != nil:
@@ -513,13 +517,13 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, c *catalogv1alpha1.Com
 	// The ContainerRollup (2026-11-10 design §4.1, §5.2): the Series'
 	// rollup for the Comic, Pending while its metadata or its issue list is
 	// not in yet, as series.Phase reads it.
-	cr := rollup.Container(monitored, metaReady && (issuesSynced || kept), children, now)
+	cr := rollup.Container(monitored, metaReady && synced, children, now)
 	statusAC = withContainerRollup(statusAC, cr)
 	if next := NextPullDate(issues, now); next != nil {
 		statusAC = statusAC.WithNextPullDate(*next)
 	}
 
-	k8s.MarkReady(c, &conditions, metaReady && (issuesSynced || kept), k8s.ReasonReconciled, "metadataReady=%t issuesSynced=%t", metaReady, issuesSynced || kept)
+	k8s.MarkReady(c, &conditions, metaReady && synced, k8s.ReasonReconciled, "metadataReady=%t issuesSynced=%t", metaReady, synced)
 	statusAC = statusAC.WithConditions(k8s.ConditionACs(conditions)...)
 
 	if conflicted, err := itemstatus.Apply(ctx, r.Client, c, catalogac.Comic(c.Name, c.Namespace).WithStatus(withEntries(ctx, statusAC, c))); err != nil || conflicted {

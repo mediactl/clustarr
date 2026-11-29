@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 )
 
@@ -96,4 +97,22 @@ func TestMovedFieldsNamesAFlagsAndACountsDirection(t *testing.T) {
 	assert.Equal(t, []string{"hasFile{->true}"}, MovedFields(after, &catalogv1alpha1.Album{
 		ObjectMeta: after.ObjectMeta, Status: catalogv1alpha1.AlbumStatus{HasFile: true, Path: after.Status.Path},
 	}))
+}
+
+// What the apply answered is compared in the item's own type: an apply
+// configuration keeps the zeros it was sent (false, 0) that the typed item
+// omits, and compared as it came every such field read as moved -- sets 15
+// and 16b logged hasFile{->false} on every file-less Album a start wrote.
+func TestTheAnswerIsComparedInTheItemsOwnType(t *testing.T) {
+	item := &catalogv1alpha1.Album{ObjectMeta: metav1.ObjectMeta{Namespace: "music", Name: "midland"}}
+	item.Status.Path = "/data/media/music/Midland"
+	applied := catalogac.Album("midland", "music").WithStatus(catalogac.AlbumStatus().
+		WithPath("/data/media/music/Midland").WithHasFile(false).WithTrackFileCount(0).WithFileFormatScore(0).WithCutoffMet(false))
+	assert.NotEmpty(t, MovedFields(item, applied), "setup: the apply configuration as it came reads its zeros as moved")
+	assert.Empty(t, MovedFields(item, typedLike(item, applied)))
+	moved := catalogac.Album("midland", "music").WithStatus(catalogac.AlbumStatus().
+		WithPath("/data/media/music/Midland").WithHasFile(true).WithTrackFileCount(3))
+	got := MovedFields(item, typedLike(item, moved))
+	slices.Sort(got)
+	assert.Equal(t, []string{"hasFile{->true}", "trackFileCount{->3}"}, got)
 }
