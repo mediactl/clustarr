@@ -273,10 +273,11 @@ func TestDownloadsPageListsTheProjectionsRows(t *testing.T) {
 	require.NotNil(t, menu, "the menu's button names its menu")
 	require.Equal(t, "actions-movie-arrival-arrival", menu[1], "an id a redraw keeps")
 	requireTag(t, running, `id="`+menu[1]+`"`, `data-slot="dropdown-menu-content"`)
-	for _, action := range []string{"resume", "remove"} {
-		requireTag(t, running, `data-download-action="`+action+`"`, `data-slot="dropdown-menu-item"`, `hx-post="/downloads/default/movie/arrival/arrival/`+action+`"`)
-	}
-	require.Equal(t, 4, strings.Count(running, `data-download-action="`), "pause, and in the menu resume and the two removals")
+	requireTag(t, running, `data-download-action="remove"`, `data-slot="dropdown-menu-item"`, `hx-post="/downloads/default/movie/arrival/arrival/remove"`)
+	// Only the action the row's state calls for (the designer's component
+	// round): a running transfer pauses; it is not also offered Resume.
+	require.NotContains(t, running, `data-download-action="resume"`)
+	require.Equal(t, 3, strings.Count(running, `data-download-action="`), "pause, and in the menu the two removals")
 	failedRows := body[failedAt:]
 	requireTag(t, failedRows, `data-download-action="remove"`, `data-slot="button"`)
 	require.Equal(t, 2, strings.Count(failedRows, `data-download-action="`), "a failed entry can only be removed")
