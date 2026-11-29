@@ -792,19 +792,25 @@ The glyph is about 1.15× the label's font size, rounded to the size set:
 The owner: "some kind of indicator we can cleanly add to show complete, missing, unmonitored, monitored like we had before" (a 4px status stripe until the Liquid Glass redesign). It is `projection.Availability` and `views.cardStatus`.
 
 - **The bar:** every library poster carries one along the art's foot.
-  - Flush with the bottom edge and full width, where a selected card's ring shows (the owner, 2026-11-28: "the color on the posters should be in the same location as the selected item highlight on the bottom"). The art's rounded corners clip it; no scrim. `--status-bar-h` (4) tall, on a `rgba(0,0,0,.55)` track.
+  - Flush with the bottom edge and full width (the owner, 2026-11-28: "the color on the posters should be in the same location as the selected item highlight on the bottom"; the designer ruled it the art's own foot, the selection ring standing outside it). The art's rounded corners clip it; no scrim. On a `rgba(0,0,0,.55)` track with a keyline above it (`0 -1px 0 rgba(0,0,0,.4)`), so red reads on red art.
+  - **Quiet** (the owner: "a bit less vibrant and more subtle"): `--status-bar-h` 3 tall, each status colour taken `--avail-mute` (35%) toward the dark canvas in oklch. Increase Contrast restores the full colours at 4.
   - A portrait's bar and a season row's are capsules with a 0.5px light edge: a circle has no foot, and a row's bar is an accessory.
-  - Its segments run leading to trailing with 1px gaps: on disk `--green` (`--orange` when below the cutoff and an upgrade is wanted), in flight `--blue`, wanted and missing `--red`. With nothing tracked the bar is the bare track.
+  - Its segments run leading to trailing with 1px gaps: on disk `--green` (`--orange` when below the cutoff and an upgrade is wanted), in flight `--blue`, wanted and missing `--red`. With nothing tracked, one `--gray` segment (70%) the bar's width: the bare black track drew nothing on dark or black-and-white art, and grey is the unmonitored bar the owner remembers.
   - Any segment is at least 3px.
-  - The pointer's hover bar replaces the mark.
+  - **Hover:** the pointer's action bar stands on the stripe (`bottom: --status-bar-h`), which stays; only the glyph gives way. Marks blinking out as the pointer crosses a row are noise.
+- **Selection and focus stand outside the art:**
+  - Selected: `outline: 3px solid --tint`, `outline-offset: 2px`, whole round the art and concentric with its corner; the mark (§5.5) in the art's top-trailing corner at 8, its `--on-tint` check drawn (the rating tab, part of the poster image, holds the top-leading corner).
+  - Keyboard focus: the app's 2px `--tint` outline at 2px, on the lifted art; the card's link draws none of its own.
+  - The grid's paint containment (`content-visibility: auto`) clips at a card's box, so each card keeps `--ring-room` (8 phone, 12 from 40rem) round its art: the ring and the 5% focus lift paint whole, never reaching a neighbour's art across the gap.
+  - The stripe stays visible while selected: people select by state.
 - **Units:** a movie (and every one-file kind) is one unit; a series' units are its episodes, a container's its children.
   - **MUST:** only monitored releases are tracked (the owner, 2026-11-28: "we should only track monitored releases"; Sonarr's and Lidarr's progress rule). A unit is on the bar only when it is on disk, in flight, or monitored, released and missing. An unaired, unreleased or unwanted unit is not counted at all, so a series with every aired episode on disk is a full bar.
   - **MUST:** monitored means as the controllers read it (`itemread.Monitored`): an album is monitored only while its artist is, a book its author, an issue its comic, an episode its series. The child's phase carries the gate (`Unmonitored`; `projection.LeafWanted`), and a container's counts are its rollup's. The fan-out creates every child with its own flag on, so a child's own flag alone is never the reading.
-- **The glyph:** one at most, a `--status-glyph` (18 or 20) circle in the art's trailing corner, `--status-inset` (4 compact, 6 regular) above the bar, by priority:
+- **The glyph:** one at most, a `--status-glyph` (18 or 20) circle in the art's bottom-trailing corner, `--status-inset` (4 compact, 6 regular) above the bar, at the full status colour, by priority:
   - deleting: trash, and the card at 40%;
   - in flight: a turning quarter ring, still under Reduce Motion;
-  - missing: ↓ red;
-  - below cutoff: ↑ orange.
+  - missing: a plain ↓ (`arrow-down`, 12) red;
+  - below cutoff: a plain ↑ (`arrow-up`, 12) orange. Never `circle-arrow-*` in the backed circle: a ring inside a ring.
 - **Monitoring is the dim.**
   - **MUST:** the dim means nothing here is wanted, never missing.
   - The art of an item nothing in which is wanted is `saturate(0) brightness(.65)` (`.75` under Increase Contrast), its mark at full strength above it; monitored draws nothing extra.
@@ -814,8 +820,8 @@ The owner: "some kind of indicator we can cleanly add to show complete, missing,
   - A row's status cell reads "Unmonitored", never "Missing", for a child its container gates.
 - **Where:**
   - library posters, and the album and book tiles on an artist's and an author's page;
-  - a portrait's bar under its circle at 60% of its width, the glyph at the circle's 45° point;
-  - season rows: a 64×4 bar as a trailing accessory, no glyph, the title `--label-2` when the season is unmonitored. Its segments are the poster's: files, in flight, missing (monitored, its series too, aired), read from the season's episodes within the bound a container's page reads its children to. Over the bound a season has no bar, and its count is of all its episodes.
+  - a portrait's bar: the portrait's base, not an underline of its name. 40% of the circle (at least 48), centred, its top 8 under the circle, the name 12 under it; the glyph at the circle's 45° point;
+  - season rows: a 64-wide capsule as a trailing accessory in one column, 12 before the first button; a passing badge ("Searched: 5 approved") stands before it, 8 off, never between it and the buttons; no glyph, the title `--label-2` when the season is unmonitored. Its segments are the poster's: files, in flight, missing (monitored, its series too, aired), read from the season's episodes within the bound a container's page reads its children to. Over the bound a season has no bar, and its count is of all its episodes.
 - **The glyph's circle** is backed as the track is (`rgba(0,0,0,.55)`, `blur(8px)`, a 0.5px edge), never clear glass: a red glyph must read on red art.
   - **None** on episode and track rows, the Library root, an item's hero, the season head or search results: they say their status in words.
 

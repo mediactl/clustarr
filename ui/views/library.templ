@@ -247,7 +247,7 @@ templ libraryCard(li projection.LibraryItem) {
 			data-card-name={ cardLabel(li) }
 			class="absolute inset-0 z-[1] rounded-[inherit] outline-none"
 		></a>
-		<span data-select-mark aria-hidden="true" class="absolute top-2 left-2 z-10 hidden size-6 items-center justify-center rounded-full border-2 border-white/80 bg-black/40 text-primary-foreground shadow group-data-selecting/library:flex group-data-selected/card:border-primary group-data-selected/card:bg-primary">
+		<span data-select-mark aria-hidden="true" class="absolute top-2 right-2 z-10 hidden size-6 items-center justify-center rounded-full border-2 border-white/80 bg-black/40 text-primary-foreground shadow group-data-selecting/library:flex group-data-selected/card:border-primary group-data-selected/card:bg-primary">
 			@icon.Icon("check")(icon.Props{Class: "hidden size-4 group-data-selected/card:block"})
 		</span>
 		// The art is the card (owner, 2026-11-17, after the Plex apps'
@@ -1101,18 +1101,7 @@ templ cardStatus(li projection.LibraryItem) {
 templ availMark(a projection.Avail, words string) {
 	if !a.Deleting {
 		<div data-avail-bar aria-hidden="true">
-			if a.Have > 0 {
-				<span data-seg={ haveSeg(a) } style={ grow(a.Have) }></span>
-			}
-			if a.Flight > 0 {
-				<span data-seg="flight" style={ grow(a.Flight) }></span>
-			}
-			if a.Missing > 0 {
-				<span data-seg="missing" style={ grow(a.Missing) }></span>
-			}
-			if r := a.Total - a.Have - a.Flight - a.Missing; r > 0 {
-				<span data-seg="rest" style={ grow(r) }></span>
-			}
+			@availSegs(a)
 		</div>
 	}
 	if g := a.Glyph(); g != "" {
@@ -1121,9 +1110,9 @@ templ availMark(a projection.Avail, words string) {
 				case "flight":
 					<span data-avail-ring></span>
 				case "missing":
-					@icon.Icon("circle-arrow-down")()
+					@icon.Icon("arrow-down")()
 				case "cutoff":
-					@icon.Icon("circle-arrow-up")()
+					@icon.Icon("arrow-up")()
 				case "deleting":
 					@icon.Icon("trash-2")()
 			}
@@ -1153,19 +1142,28 @@ templ tileStatus(a projection.Avail, words string) {
 // a trailing accessory; the row's count says it in words.
 templ rowAvailBar(a projection.Avail) {
 	<span data-avail-bar data-avail-row aria-hidden="true">
-		if a.Have > 0 {
-			<span data-seg={ haveSeg(a) } style={ grow(a.Have) }></span>
-		}
-		if a.Flight > 0 {
-			<span data-seg="flight" style={ grow(a.Flight) }></span>
-		}
-		if a.Missing > 0 {
-			<span data-seg="missing" style={ grow(a.Missing) }></span>
-		}
-		if r := a.Total - a.Have - a.Flight - a.Missing; r > 0 {
-			<span data-seg="rest" style={ grow(r) }></span>
-		}
+		@availSegs(a)
 	</span>
+}
+
+// availSegs are a bar's segments: on disk, in flight, missing, each its
+// share; with nothing tracked, one grey segment the bar's width (the
+// designer, 2026-11-28: the bare black track drew nothing on dark or
+// black-and-white art, and grey is the unmonitored bar the owner
+// remembers).
+templ availSegs(a projection.Avail) {
+	if a.Total == 0 {
+		<span data-seg="none" style={ grow(1) }></span>
+	}
+	if a.Have > 0 {
+		<span data-seg={ haveSeg(a) } style={ grow(a.Have) }></span>
+	}
+	if a.Flight > 0 {
+		<span data-seg="flight" style={ grow(a.Flight) }></span>
+	}
+	if a.Missing > 0 {
+		<span data-seg="missing" style={ grow(a.Missing) }></span>
+	}
 }
 
 func haveSeg(a projection.Avail) string {

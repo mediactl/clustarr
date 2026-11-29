@@ -1503,8 +1503,11 @@ html[data-title-collapsed] [data-inline-title] {
   html[data-scrolled] [data-topbar]::before {
     opacity: 0;
   }
-  #library-page > [data-toolbar] {
-    top: 3.75rem;
+  /* The navigation row sticks under the first row, the library's actions
+     with it ([data-toolbar] below reads it; a rule here alone lost to that
+     later one, and the actions rode up over the sections' tab bar). */
+  :root {
+    --nav-row-top: 3.75rem;
   }
   /* A navigation row with nothing in it collapses; the page starts under
      the first row. */
@@ -2586,10 +2589,14 @@ select[data-segment-select]:focus-visible {
   font-weight: 500;
 }
 /* --- The availability mark (style guide §7.4, library.templ cardStatus) ----- */
+/* The stripe is quiet (owner, 2026-11-28: "a bit less vibrant and more
+   subtle"): 3 tall, each status colour taken 35% toward the dark canvas;
+   Increase Contrast restores the full colours at 4. */
 :root {
-  --status-bar-h: 4px;
+  --status-bar-h: 3px;
   --status-inset: 4px;
   --status-glyph: 18px;
+  --avail-mute: 35%;
 }
 @media (width >= 48rem) {
   :root {
@@ -2597,18 +2604,22 @@ select[data-segment-select]:focus-visible {
     --status-glyph: 20px;
   }
 }
-/* The bar is the art's foot, where a selected card's ring shows (owner,
-   2026-11-28: "the color on the posters should be in the same location as
-   the selected item highlight on the bottom"): full width, flush with the
-   bottom edge, the art's rounded corners clipping it. The pointer's hover
-   bar replaces the mark. */
-[data-avail] {
+/* The bar is the art's foot (owner, 2026-11-28: "the color on the posters
+   should be in the same location as the selected item highlight on the
+   bottom"; the designer's ruling): full width, flush with the bottom edge,
+   the art's rounded corners clipping it, a keyline above it so red reads on
+   red art. It stays under the pointer's hover bar, which stands on it; only
+   the glyph gives way to the bar's buttons. */
+[data-avail-mark] {
   transition: opacity var(--dur-2) var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
-  .group\/card:is(:hover, :has(:focus-visible)) [data-avail] {
+  .group\/card:is(:hover, :has(:focus-visible)) [data-avail-mark] {
     opacity: 0;
   }
+}
+[data-card-actions] {
+  bottom: var(--status-bar-h);
 }
 [data-avail-bar] {
   position: absolute;
@@ -2620,25 +2631,27 @@ select[data-segment-select]:focus-visible {
   height: var(--status-bar-h);
   overflow: hidden;
   background: rgba(0, 0, 0, 0.55);
+  box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.4);
 }
 [data-avail-bar] > span {
   flex-basis: 0;
   min-width: 3px;
 }
 [data-seg="have"] {
-  background: var(--green);
+  background: color-mix(in oklch, var(--green), #1c1c1e var(--avail-mute));
 }
 [data-seg="cutoff"] {
-  background: var(--orange);
+  background: color-mix(in oklch, var(--orange), #1c1c1e var(--avail-mute));
 }
 [data-seg="flight"] {
-  background: var(--blue);
+  background: color-mix(in oklch, var(--blue), #1c1c1e var(--avail-mute));
 }
 [data-seg="missing"] {
-  background: var(--red);
+  background: color-mix(in oklch, var(--red), #1c1c1e var(--avail-mute));
 }
-[data-seg="rest"] {
-  background: transparent;
+/* Nothing tracked: one grey segment, the unmonitored bar. */
+[data-seg="none"] {
+  background: color-mix(in srgb, var(--gray) 70%, transparent);
 }
 /* The glyph's circle is backed as the track is: a red glyph reads on red
    art (clear glass took the art's colour). */
@@ -2696,6 +2709,7 @@ select[data-segment-select]:focus-visible {
   width: 4rem;
   flex: none;
   align-self: center;
+  margin-inline: 0.25rem 0.5rem;
   border-radius: 9999px;
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22);
 }
@@ -2717,6 +2731,10 @@ select[data-segment-select]:focus-visible {
   }
 }
 @media (prefers-contrast: more) {
+  :root {
+    --status-bar-h: 4px;
+    --avail-mute: 0%;
+  }
   [data-avail-bar] {
     box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.5);
   }
@@ -2877,10 +2895,14 @@ section[data-section] + section[data-section] {
   overflow: hidden;
   border-radius: 9999px;
 }
+/* The portrait's base, not an underline of its name: 40% of the circle (at
+   least 48), 8 under it, the name 12 under the bar. */
 [data-library-grid] [data-kind="artist"] [data-avail] [data-avail-bar] {
-  left: 20%;
-  right: 20%;
-  bottom: calc(-6px - var(--status-bar-h));
+  left: 50%;
+  right: auto;
+  width: max(40%, 48px);
+  translate: -50% 0;
+  bottom: calc(-8px - var(--status-bar-h));
   border-radius: 9999px;
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22);
 }
@@ -2889,7 +2911,7 @@ section[data-section] + section[data-section] {
   bottom: calc(14.6% - var(--status-glyph) / 2);
 }
 [data-library-grid] [data-kind="artist"] [data-card-art] + div {
-  padding-top: 1rem;
+  padding-top: 1.5rem;
 }
 [data-library-grid] [data-kind="artist"] [data-card-title] {
   text-align: center;
@@ -4641,19 +4663,36 @@ a:not([data-slot]):focus-visible {
   --py: 0;
   --_lift: 1;
 }
+/* Selection is a whole ring, 3 wide, 2 off the art, concentric with its
+   corner; the keyboard's focus the app's 2-wide outline (the designer,
+   2026-11-28). Both stand clear of the availability bar, which is the
+   art's own foot, so the two never read as one bar. */
 [data-library-grid] [data-slot="item"][data-selected] [data-card-art] {
-  box-shadow:
-    0 0 0 3px var(--tint),
-    var(--shadow-2);
+  outline: 3px solid var(--tint);
+  outline-offset: 2px;
+  box-shadow: var(--shadow-2);
 }
 [data-library-grid] [data-slot="item"]:has([data-card-link]:focus-visible) {
   z-index: 5;
 }
 [data-library-grid] [data-slot="item"]:has([data-card-link]:focus-visible) [data-card-art],
 [data-parallax]:has(:focus-visible) [data-card-art] {
-  box-shadow:
-    0 0 0 3px var(--tint),
-    var(--parallax-shadow);
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+  box-shadow: var(--parallax-shadow);
+}
+/* A grid card's selection mark: the trailing corner (the rating tab, part
+   of the poster image, holds the leading one), the tint and its check when
+   ticked -- the list mark's own fill, which reads aria-checked. */
+[data-library-grid] > [data-ref] > [data-select-mark] {
+  top: calc(var(--ring-room) + 0.5rem);
+  right: calc(var(--ring-room) + 0.5rem);
+  left: auto;
+}
+[data-library-grid] > [data-ref][data-selected] > [data-select-mark] {
+  border-color: var(--tint);
+  background: var(--tint);
+  color: var(--on-tint);
 }
 
 /* A poster card has no surface of its own: the art, then its lines. */
@@ -4664,10 +4703,34 @@ a:not([data-slot]):focus-visible {
 }
 
 /* The library renders every card of a tab (2026-11-10, no pages): the
-   browser lays out and paints only the ones near the screen. */
+   browser lays out and paints only the ones near the screen. That paint
+   containment clips at the card's box, so the card keeps --ring-room
+   round its art for the selection ring (3 + 2 off) and the focus outline
+   (2 + 2 off) on the art focus lifts by 5% to paint whole: up to 8 of lift
+   a side on a poster under 320 wide, 3 on a phone's three columns, never
+   reaching a neighbour's art across the gap (12 phone, 16 wider). The
+   card's link covers the art alone. */
+[data-library-grid] {
+  --ring-room: 8px;
+}
+@media (width >= 40rem) {
+  [data-library-grid] {
+    --ring-room: 12px;
+  }
+}
 [data-library-grid] > [data-ref] {
   content-visibility: auto;
-  contain-intrinsic-block-size: auto calc(var(--library-poster-width, 160px) * 1.5 + 3.5rem);
+  contain-intrinsic-block-size: auto calc(var(--library-poster-width, 160px) * 1.5 + 3.5rem + 2 * var(--ring-room));
+  width: auto;
+  padding: var(--ring-room);
+  margin: calc(var(--ring-room) * -1);
+}
+[data-library-grid] > [data-ref] > [data-card-link] {
+  inset: var(--ring-room);
+}
+/* The art carries the card's focus; its link draws none of its own. */
+[data-library-grid] > [data-ref] > [data-card-link]:focus-visible {
+  outline: none;
 }
 
 /* The library hides the document's native scrollbar from 1024px, where the
@@ -4695,7 +4758,7 @@ html[data-library-details="shown"] [data-card-details] {
    holds the back button and the title on the left). */
 #library-page > [data-toolbar] {
   position: sticky;
-  top: 0;
+  top: var(--nav-row-top, 0);
   z-index: 31;
   height: var(--topbar-h);
   margin-top: calc(-1 * (var(--topbar-h) + 0.5rem));
