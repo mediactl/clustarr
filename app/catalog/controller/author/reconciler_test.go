@@ -174,7 +174,7 @@ func (c combinedBus) Request(ctx context.Context, subject string, in, out any) e
 func seedMetadata(t *testing.T, ctx context.Context, c client.Client, a *catalogv1alpha1.Author, name string) {
 	t.Helper()
 	metaAC := catalogac.Author(a.Name, a.Namespace).WithStatus(catalogac.AuthorStatus().WithMetadata(
-		catalogac.AuthorMetadata().WithName(name).WithRefreshedAt(metav1.Now())))
+		currentDocument().WithName(name).WithRefreshedAt(metav1.Now())))
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
@@ -354,7 +354,7 @@ func TestAuthorReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 	// exercise.
 	metaAC := catalogac.Author(a.Name, a.Namespace).WithStatus(
 		catalogac.AuthorStatus().WithMetadata(
-			catalogac.AuthorMetadata().WithName("Steady State Author").WithRefreshedAt(metav1.Now()),
+			currentDocument().WithName("Steady State Author").WithRefreshedAt(metav1.Now()),
 		),
 	)
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
@@ -414,7 +414,7 @@ func TestAuthorReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		// staleness decision, exactly as series' identical test does.
 		oldAC := catalogac.Author(a.Name, a.Namespace).WithStatus(
 			catalogac.AuthorStatus().WithMetadata(
-				catalogac.AuthorMetadata().WithName("Steady State Author").
+				currentDocument().WithName("Steady State Author").
 					WithRefreshedAt(metav1.NewTime(time.Now().Add(-40 * 24 * time.Hour))),
 			),
 		)
@@ -453,7 +453,7 @@ func TestAuthorReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		// same steady state "before" was captured from.
 		freshAC := catalogac.Author(a.Name, a.Namespace).WithStatus(
 			catalogac.AuthorStatus().WithMetadata(
-				catalogac.AuthorMetadata().WithName("Steady State Author").WithRefreshedAt(metav1.Now()),
+				currentDocument().WithName("Steady State Author").WithRefreshedAt(metav1.Now()),
 			),
 		)
 		_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, freshAC)
@@ -576,7 +576,7 @@ func TestAuthorReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 			t.Helper()
 			ac := catalogac.Author(a.Name, a.Namespace).WithStatus(
 				catalogac.AuthorStatus().WithMetadata(
-					catalogac.AuthorMetadata().WithName(name).WithRefreshedAt(metav1.Now()),
+					currentDocument().WithName(name).WithRefreshedAt(metav1.Now()),
 				),
 			)
 			_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, ac)

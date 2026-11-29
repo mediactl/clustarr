@@ -91,7 +91,7 @@ func TestTheFirstAlbumFanOutAppliesTheAddTimeMonitorMode(t *testing.T) {
 	// its write wakes: the one fetch, the Album under the add-time mode,
 	// and the flag recorded with that first complete fan-out.
 	metaAC := catalogac.Artist(a.Name, a.Namespace).WithStatus(catalogac.ArtistStatus().WithMetadata(
-		catalogac.ArtistMetadata().WithName("Radiohead").WithRefreshedAt(metav1.Now()).WithSchemaVersion(pkgmetadata.SchemaVersion(commonv1.MediaKindArtist))))
+		currentDocument().WithName("Radiohead").WithRefreshedAt(metav1.Now()).WithSchemaVersion(pkgmetadata.SchemaVersion(commonv1.MediaKindArtist))))
 	_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {

@@ -267,7 +267,7 @@ func TestAlbumReconcilerArtistNotFound(t *testing.T) {
 	require.NoError(t, c.Create(ctx, alb))
 
 	metaAC := catalogac.Album(alb.Name, alb.Namespace).WithStatus(catalogac.AlbumStatus().WithMetadata(
-		catalogac.AlbumMetadata().WithTitle("OK Computer").WithRefreshedAt(metav1.Now())))
+		currentDocument().WithTitle("OK Computer").WithRefreshedAt(metav1.Now())))
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 	require.NoError(t, err)
 
@@ -304,7 +304,7 @@ func TestAlbumReconcilerNeverClaimsStatusMetadata(t *testing.T) {
 	require.NoError(t, c.Create(ctx, alb))
 
 	metaAC := catalogac.Album(alb.Name, alb.Namespace).WithStatus(catalogac.AlbumStatus().WithMetadata(
-		catalogac.AlbumMetadata().WithTitle("OK Computer").WithReleaseDate(metav1.NewTime(time.Date(1997, 6, 16, 0, 0, 0, 0, time.UTC))).WithRefreshedAt(metav1.Now())))
+		currentDocument().WithTitle("OK Computer").WithReleaseDate(metav1.NewTime(time.Date(1997, 6, 16, 0, 0, 0, 0, time.UTC))).WithRefreshedAt(metav1.Now())))
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
@@ -363,7 +363,7 @@ func TestAlbumReconcilerBuildsTracksFromTheExistingSingleLookupRPC(t *testing.T)
 	}
 	require.NoError(t, c.Create(ctx, alb))
 	metaAC := catalogac.Album(alb.Name, alb.Namespace).WithStatus(catalogac.AlbumStatus().WithMetadata(
-		catalogac.AlbumMetadata().WithTitle("OK Computer").WithRefreshedAt(metav1.Now())))
+		currentDocument().WithTitle("OK Computer").WithRefreshedAt(metav1.Now())))
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
@@ -447,7 +447,7 @@ func TestAFailedTrackListingHoldsTheAlbumsNextLookup(t *testing.T) {
 	refresh := func(at time.Time) {
 		t.Helper()
 		metaAC := catalogac.Album(alb.Name, alb.Namespace).WithStatus(catalogac.AlbumStatus().WithMetadata(
-			catalogac.AlbumMetadata().WithTitle("Border Wars").WithRefreshedAt(metav1.NewTime(at))))
+			currentDocument().WithTitle("Border Wars").WithRefreshedAt(metav1.NewTime(at))))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
@@ -534,7 +534,7 @@ func TestAlbumReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		}
 		require.NoError(t, c.Create(ctx, alb))
 		metaAC := catalogac.Album(alb.Name, alb.Namespace).WithStatus(catalogac.AlbumStatus().WithMetadata(
-			catalogac.AlbumMetadata().WithTitle("Steady State").WithRefreshedAt(metav1.Now())))
+			currentDocument().WithTitle("Steady State").WithRefreshedAt(metav1.Now())))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
@@ -569,7 +569,7 @@ func TestAlbumReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 
 		oldRefresh := metav1.NewTime(time.Now().Add(-10 * 24 * time.Hour))
 		staleAC := catalogac.Album(before.Name, before.Namespace).WithStatus(catalogac.AlbumStatus().WithMetadata(
-			catalogac.AlbumMetadata().WithTitle("Steady State").WithRefreshedAt(oldRefresh)))
+			currentDocument().WithTitle("Steady State").WithRefreshedAt(oldRefresh)))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, staleAC)
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
@@ -619,7 +619,7 @@ func TestAlbumReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		}
 		require.NoError(t, c.Create(ctx, alb))
 		metaAC := catalogac.Album(alb.Name, alb.Namespace).WithStatus(catalogac.AlbumStatus().WithMetadata(
-			catalogac.AlbumMetadata().WithTitle("Steady State").WithRefreshedAt(metav1.Now())))
+			currentDocument().WithTitle("Steady State").WithRefreshedAt(metav1.Now())))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
@@ -715,7 +715,7 @@ func TestAlbumReconcilerSelectsAReleaseAndAttributesTracks(t *testing.T) {
 	gatewayApply := func(title string) {
 		t.Helper()
 		metaAC := catalogac.Album(alb.Name, alb.Namespace).WithStatus(catalogac.AlbumStatus().WithMetadata(
-			catalogac.AlbumMetadata().WithTitle(title).WithRefreshedAt(metav1.Now())))
+			currentDocument().WithTitle(title).WithRefreshedAt(metav1.Now())))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 		require.NoError(t, err)
 	}
@@ -819,7 +819,7 @@ func TestAlbumReconcilerSelectsAReleaseAndAttributesTracks(t *testing.T) {
 	// An early return (QueueFull on a stale-metadata publish) in the same
 	// steady state reasserts the selection rather than releasing it.
 	staleAC := catalogac.Album(alb.Name, alb.Namespace).WithStatus(catalogac.AlbumStatus().WithMetadata(
-		catalogac.AlbumMetadata().WithTitle("OK Computer (Remastered)").WithRefreshedAt(metav1.NewTime(time.Now().Add(-30 * 24 * time.Hour)))))
+		currentDocument().WithTitle("OK Computer (Remastered)").WithRefreshedAt(metav1.NewTime(time.Now().Add(-30 * 24 * time.Hour)))))
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, staleAC)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {

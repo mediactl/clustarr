@@ -85,6 +85,27 @@ func (k Key) String() string {
 type Outstanding struct {
 	Key Key
 	Seq int64
+	// At is when the dispatch was made, for a LapsingSource's slot: it
+	// lapses counted from then. Zero is the rebuild's moment.
+	At time.Time
+}
+
+// LapsingSource is a Source whose durable's slots lapse all the same,
+// after AckWait × MaxDeliver, as an unrebuilt durable's do: status records
+// the ask (so a leader change rebuilds it), not that the task is still in
+// the stream. The metadata asks are one (status.metadataDispatch): a lost
+// answer holds a slot until the stream has given up on the task, not until
+// the item asks again at its retry (65 minutes against 8), which a refresh
+// wave of a library could fill the durable's budget with.
+type LapsingSource interface {
+	Source
+	Lapses() bool
+}
+
+// lapses reports that s's slots lapse.
+func lapses(s Source) bool {
+	ls, ok := s.(LapsingSource)
+	return ok && ls.Lapses()
 }
 
 // Source rebuilds one durable's outstanding dispatches from the cache.
@@ -136,7 +157,8 @@ type slot struct {
 	seq   int64
 	state slotState
 	// expires is when the slot lapses; zero never (a rebuildable durable's
-	// published dispatch is removed by Answered or Forget only).
+	// published dispatch is removed by Answered or Forget only, unless its
+	// Source is a LapsingSource).
 	expires time.Time
 	// prev is the dispatch a reservation supersedes: when the reservation
 	// lapses unpublished, the older dispatch is still in flight and comes
@@ -249,11 +271,23 @@ func (l *Ledger) rebuild(ctx context.Context) error {
 			return fmt.Errorf("rebuild %s: %w", s.Durable(), err)
 		}
 		book := map[Key]*slot{}
+		spec, hasSpec := l.spec(s.Durable())
 		for _, o := range outs {
 			if cur, ok := book[o.Key]; ok && cur.seq >= o.Seq {
 				continue
 			}
-			book[o.Key] = &slot{seq: o.Seq, state: published, at: l.now()}
+			sl := &slot{seq: o.Seq, state: published, at: l.now()}
+			if lapses(s) && hasSpec {
+				at := o.At
+				if at.IsZero() {
+					at = l.now()
+				}
+				sl.expires = at.Add(lapseAfter(spec))
+				if !sl.expires.After(l.now()) {
+					continue // lapsed while no leader held it
+				}
+			}
+			book[o.Key] = sl
 		}
 		books[s.Durable()] = book
 	}
@@ -404,7 +438,7 @@ func (l *Ledger) Published(durable string, k Key, seq int64) {
 		return
 	}
 	s := &slot{seq: seq, state: published, at: l.now()} // the superseded dispatch is answered by this one
-	if _, rebuildable := l.sources[durable]; !rebuildable {
+	if src, rebuildable := l.sources[durable]; !rebuildable || lapses(src) {
 		if c, ok := l.spec(durable); ok {
 			s.expires = l.now().Add(lapseAfter(c))
 		}

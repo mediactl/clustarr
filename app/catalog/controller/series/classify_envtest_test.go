@@ -70,7 +70,7 @@ func TestSeriesClassifiesAnimeOnce(t *testing.T) {
 			Spec:       catalogv1alpha1.SeriesSpec{TvdbID: 79824, QualityProfileRef: "web-1080p", RootFolderRef: root},
 		}))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, catalogac.Series(name, ns).WithStatus(
-			catalogac.SeriesStatus().WithMetadata(catalogac.SeriesMetadata().WithTitle(name).WithGenres(genres...).
+			catalogac.SeriesStatus().WithMetadata(currentDocument().WithTitle(name).WithGenres(genres...).
 				WithStatus(catalogv1alpha1.SeriesRunStatusEnded).WithRefreshedAt(metav1.Now()).WithSchemaVersion(metadata.SchemaVersion(commonv1.MediaKindSeries)))))
 		require.NoError(t, err)
 		key := types.NamespacedName{Namespace: ns, Name: name}
@@ -195,7 +195,7 @@ func TestAnAnimeIsRoutedToTheAnimeRoot(t *testing.T) {
 			Spec:       catalogv1alpha1.SeriesSpec{TvdbID: 79824, QualityProfileRef: "web-1080p", RootFolderRef: "tv"},
 		}))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, catalogac.Series(name, ns).WithStatus(
-			catalogac.SeriesStatus().WithMetadata(catalogac.SeriesMetadata().WithTitle(name).WithGenres(genres...).
+			catalogac.SeriesStatus().WithMetadata(currentDocument().WithTitle(name).WithGenres(genres...).
 				WithStatus(catalogv1alpha1.SeriesRunStatusEnded).WithRefreshedAt(metav1.Now()).WithSchemaVersion(metadata.SchemaVersion(commonv1.MediaKindSeries)))))
 		require.NoError(t, err)
 		key := types.NamespacedName{Namespace: ns, Name: name}
@@ -292,7 +292,7 @@ func TestAnAnimeIsRoutedToTheAnimeRoot(t *testing.T) {
 		},
 	}))
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, catalogac.Series("between-writes", ns).WithStatus(
-		catalogac.SeriesStatus().WithMetadata(catalogac.SeriesMetadata().WithTitle("between-writes").WithGenres("Drama").
+		catalogac.SeriesStatus().WithMetadata(currentDocument().WithTitle("between-writes").WithGenres("Drama").
 			WithStatus(catalogv1alpha1.SeriesRunStatusEnded).WithRefreshedAt(metav1.Now()).WithSchemaVersion(metadata.SchemaVersion(commonv1.MediaKindSeries)))))
 	require.NoError(t, err)
 	between := types.NamespacedName{Namespace: ns, Name: "between-writes"}

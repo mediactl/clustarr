@@ -303,7 +303,7 @@ func TestComicReconcilerRealController(t *testing.T) {
 
 		metaAC := catalogac.Comic(cm.Name, cm.Namespace).WithStatus(
 			catalogac.ComicStatus().WithMetadata(
-				catalogac.ComicMetadata().WithTitle("Hellboy").WithRefreshedAt(metav1.Now()),
+				currentDocument().WithTitle("Hellboy").WithRefreshedAt(metav1.Now()),
 			),
 		)
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
@@ -421,7 +421,13 @@ func TestComicReconcilerRealController(t *testing.T) {
 
 		assert.Equal(t, map[string]string{"mangadex": uuid}, mdRequester.requestedIDs(),
 			"a MangaDex comic's issue listing is keyed by its manga UUID, never filed under comicvine")
-		assert.Positive(t, pub.calls.Load(), "a MangaDex comic publishes its MetadataTask like any other")
+		// It asks for its document like any other, and the ask is on record:
+		// by this pass, or by the controller's own if that came first (an
+		// item asks once, so the second of the two publishes nothing).
+		require.Eventually(t, func() bool {
+			var asked catalogv1alpha1.Comic
+			return mangaClient.Get(ctx, req.NamespacedName, &asked) == nil && asked.Status.MetadataDispatch != nil
+		}, 5*time.Second, 10*time.Millisecond, "a MangaDex comic asked for no document")
 
 		var got catalogv1alpha1.Comic
 		require.Eventually(t, func() bool {
@@ -586,7 +592,7 @@ func TestComicReconcilerRealController(t *testing.T) {
 		require.NoError(t, c.Create(ctx, cm))
 		metaAC := catalogac.Comic(cm.Name, cm.Namespace).WithStatus(
 			catalogac.ComicStatus().WithMetadata(
-				catalogac.ComicMetadata().WithTitle("Pull List").WithRefreshedAt(metav1.Now()),
+				currentDocument().WithTitle("Pull List").WithRefreshedAt(metav1.Now()),
 			),
 		)
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
@@ -779,7 +785,7 @@ func TestComicReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 
 		metaAC := catalogac.Comic(cm.Name, cm.Namespace).WithStatus(
 			catalogac.ComicStatus().WithMetadata(
-				catalogac.ComicMetadata().WithTitle("Steady State").WithRefreshedAt(metav1.Now()),
+				currentDocument().WithTitle("Steady State").WithRefreshedAt(metav1.Now()),
 			),
 		)
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
@@ -855,7 +861,7 @@ func TestComicReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		oldRefresh := metav1.NewTime(time.Now().Add(-10 * 24 * time.Hour))
 		staleAC := catalogac.Comic(before.Name, before.Namespace).WithStatus(
 			catalogac.ComicStatus().WithMetadata(
-				catalogac.ComicMetadata().WithTitle("Steady State").WithRefreshedAt(oldRefresh),
+				currentDocument().WithTitle("Steady State").WithRefreshedAt(oldRefresh),
 			),
 		)
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, staleAC)
@@ -944,7 +950,7 @@ func TestComicReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 			t.Helper()
 			ac := catalogac.Comic(before.Name, before.Namespace).WithStatus(
 				catalogac.ComicStatus().WithMetadata(
-					catalogac.ComicMetadata().WithTitle(title).WithRefreshedAt(metav1.Now()),
+					currentDocument().WithTitle(title).WithRefreshedAt(metav1.Now()),
 				),
 			)
 			_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, ac)
