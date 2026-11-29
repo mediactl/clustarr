@@ -32,6 +32,6 @@ func (a *Adapter) Sources(ctrl.Manager) ([]remediation.Source, error) {
 	return []remediation.Source{
 		{Name: "S20/clustarr-markers", Raw: recordsource.New(a.bus, events.BucketMarkers, remediation.FileKey)},
 		{Name: "S21/clustarr-segments", Raw: recordsource.New(a.bus, events.BucketSegments, remediation.FileKey,
-			recordsource.WithDecoder[remediation.Key](segments.WakeRef))},
+			recordsource.WithDecoder[remediation.Key](segments.WakeRef), recordsource.WithStamp[remediation.Key](segments.WakeStamp))},
 	}, nil
 }

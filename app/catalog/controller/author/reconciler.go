@@ -528,8 +528,13 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 	// a pass the memo skips reads synced because a complete fan-out of this
 	// process stands behind it, so the flip it sends is owed, a cache behind
 	// the flip's apply or a conflicted apply included (syncKey).
+	// No agent answered, and the listing an earlier pass synced is kept:
+	// BooksSynced and Ready stay as they were, and the pass asks again at its
+	// retry (rollup.KeptThroughNoAgent).
+	synced := fan.synced || rollup.KeptThroughNoAgent(a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced, syncErr)
 	statusAC = statusAC.WithAddOptionsApplied(a.Status.AddOptionsApplied || fan.synced)
 	switch {
+	case synced && syncErr != nil:
 	case syncErr != nil:
 		reason := events.ClassifyRequestError(syncErr).Reason()
 		if rollup.Transitioned(a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced, metav1.ConditionFalse, reason) {
@@ -556,7 +561,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 	// the metadata is fetched and the books listed (the Series' rule),
 	// Unmonitored, else Ready; the counts and the release dates from the
 	// books' phases.
-	roll := rollup.Container(monitored, metaReady && fan.synced, Children(fan.books), now)
+	roll := rollup.Container(monitored, metaReady && synced, Children(fan.books), now)
 	statusAC = withContainerRollup(statusAC, roll)
 
 	// Readarr's RefreshAuthor, then RescanAuthor (smoke finding O8, design
@@ -580,7 +585,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 		r.normal(a, "FolderScanRequested", "LibraryScan %s scans the author's folder for the files its first books awaited", folderScan.Scan)
 	}
 
-	k8s.MarkReady(a, &conditions, metaReady && fan.synced, k8s.ReasonReconciled, "metadataReady=%t booksSynced=%t phase=%s", metaReady, fan.synced, roll.Phase)
+	k8s.MarkReady(a, &conditions, metaReady && synced, k8s.ReasonReconciled, "metadataReady=%t booksSynced=%t phase=%s", metaReady, synced, roll.Phase)
 	statusAC = statusAC.WithConditions(k8s.ConditionACs(conditions)...)
 
 	if conflicted, err := itemstatus.Apply(ctx, r.Client, a, catalogac.Author(a.Name, a.Namespace).WithStatus(statusAC)); err != nil || conflicted {

@@ -118,7 +118,9 @@ func (p *Planner) Handle(ctx context.Context, m events.Message) error {
 			return err
 		}
 	}
-	out := schema.AnalyzeTask{Namespace: task.Namespace, Key: key, Kind: kind}
+	// The plan's publish time is when the loop asked: each file's record
+	// carries it (schema.AnalyzeTask.RequestedAt).
+	out := schema.AnalyzeTask{Namespace: task.Namespace, Key: key, Kind: kind, RequestedAt: env.Time.UTC()}
 	due := sha256.New()
 	for _, mf := range files {
 		if !analyzable(mf) {

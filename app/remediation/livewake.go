@@ -19,6 +19,7 @@ package remediation
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -38,11 +39,13 @@ import (
 // (clustarr_start_shadow_live_total), else it is a miss.
 //
 // Narrowly: only these sources excuse, and only a write confined to the
-// block each owns. A record bucket, the transfers and the engines may not:
-// their wakes can follow from the start-up pass's own writes (an agent
-// answering a task that pass published). The rule stands on the in-flight
-// proof that a waiting file is woken after a restart with no pass of its
-// own (TestAPlannedFileIsWokenAfterARestartWithNoPassOfItsOwn).
+// block each owns. A record bucket's wake excuses only under R1b below: its
+// wakes can follow from the start-up pass's own writes (an agent answering
+// a task that pass published), so only an answer to a request its record
+// stamps before the lease may. The transfers and the engines may not. The
+// rule stands on the in-flight proof that a waiting file is woken after a
+// restart with no pass of its own
+// (TestAPlannedFileIsWokenAfterARestartWithNoPassOfItsOwn).
 
 // liveExcusers are the sources whose wake may excuse a start-up pass's
 // write: each with the status blocks it owns, and for each block the
@@ -61,34 +64,75 @@ var liveExcusers = map[string]map[string]string{
 	},
 }
 
-// heldMiss is a miss a live wake may yet excuse.
+// A worker's answer to a request made before the start (R1b, the
+// architect's ruling on set 15's start, 2026-11-29): set 15's start-up pass
+// took in markers analyses of files probed before the roll, answered while
+// it ran, ahead of the segments bucket's own wake. Such an answer is no
+// consequence of the start-up pass, and its bucket's live wake excuses the
+// write, when all three hold: the request predates the lease, by the
+// record's own stamp (a bucket whose records carry none excuses nothing);
+// the entry was delivered live, above the floor the reckoning opened from
+// (a catch-up's entry is the reckoning's own, under its trigger); and every
+// moved field is in the block that bucket feeds.
+
+// bucketFeeds are the record buckets whose live wake may excuse a write,
+// each with the status fields its answers feed (itemstatus.MovedFields'
+// names: a block, or a condition as conditions[Type]).
+var bucketFeeds = map[string]map[string]bool{
+	"S16/clustarr-probes": {
+		"probeHash": true, "probedAt": true, "probeVersion": true, "formerProbeHashes": true, "mediaInfo": true,
+		"conditions[Probed]": true,
+	},
+	"S17/clustarr-transcodes": {"transcode": true},
+	"S18/clustarr-grafts":     {"graft": true, "graftTag": true, "graftedAt": true},
+	"S19/clustarr-subtitles":  {"subtitles": true, "sidecars": true},
+	"S20/clustarr-markers":    {"markers": true},
+	"S21/clustarr-segments":   {"markers": true},
+}
+
+// heldMiss is a miss a live wake may yet excuse: any of sources.
 type heldMiss struct {
 	by       string
-	source   string
+	sources  []string
 	triggers []string
 	fields   []string
 }
 
-// excusedBy is the source that could excuse a write confined to fields,
-// "" when none can. Every moved field must be a block that source owns,
-// reworded inside its wait: its enumerated changes (itemstatus.MovedFields)
-// hold the waiting position as unchanged context, and every change is a
-// reason, never a phase or a state. A block whose change names no value
-// (only a number or a text moved) is not excused: nothing says what moved.
-func excusedBy(fields []string) string {
+// excusers are the sources that could excuse a write confined to fields,
+// none when none can. For a ledger, every moved field must be a block that
+// ledger owns, reworded inside its wait: its enumerated changes
+// (itemstatus.MovedFields) hold the waiting position as unchanged context,
+// and every change is a reason, never a phase or a state. A block whose
+// change names no value (only a number or a text moved) is not excused by
+// a ledger: nothing says what moved. For a record bucket, every moved field
+// must be one the bucket feeds; its wake itself must still carry a stamp
+// from before the lease (liveWake).
+func excusers(fields []string) []string {
 	if len(fields) == 0 {
-		return ""
+		return nil
 	}
+	var out []string
 	for source, blocks := range liveExcusers {
 		all := true
 		for _, f := range fields {
 			all = all && rewordedInWait(f, blocks)
 		}
 		if all {
-			return source
+			out = append(out, source)
 		}
 	}
-	return ""
+	for source, feeds := range bucketFeeds {
+		all := true
+		for _, f := range fields {
+			name, _, _ := strings.Cut(f, "{")
+			all = all && feeds[name]
+		}
+		if all {
+			out = append(out, source)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // rewordedInWait reports a moved field, as MovedFields names it, that is a
@@ -130,9 +174,16 @@ func lifecycle(key string) bool {
 }
 
 // liveWake notes that source woke k during the start: a miss held for that
-// source is excused, and a later one will be.
-func (w *wakeTable) liveWake(k Key, source string) {
-	if _, ok := liveExcusers[source]; !ok {
+// source is excused, and a later one will be. A record bucket's wake counts
+// only when it was delivered live (at carries its entry's revision, not the
+// catch-up's trigger) with a stamp from before the lease.
+func (w *wakeTable) liveWake(k Key, source string, at wakeAt) {
+	_, ledger := liveExcusers[source]
+	_, bucket := bucketFeeds[source]
+	if !ledger && !bucket {
+		return
+	}
+	if bucket && (!at.hasSeq || at.requested.IsZero()) {
 		return
 	}
 	sh := w.shadowOf()
@@ -144,6 +195,9 @@ func (w *wakeTable) liveWake(k Key, source string) {
 	if sh.closed {
 		return
 	}
+	if bucket && (sh.leased.IsZero() || !at.requested.Before(sh.leased)) {
+		return // asked for in this start, perhaps by the start-up pass itself
+	}
 	if sh.woke == nil {
 		sh.woke = map[Key]map[string]bool{}
 	}
@@ -151,31 +205,33 @@ func (w *wakeTable) liveWake(k Key, source string) {
 		sh.woke[k] = map[string]bool{}
 	}
 	sh.woke[k][source] = true
-	if h, ok := sh.held[k]; ok && h.source == source {
+	if h, ok := sh.held[k]; ok && slices.Contains(h.sources, source) {
 		delete(sh.held, k)
 		sh.countLiveLocked(k, source)
 	}
 }
 
-// holdMiss holds a miss that source may excuse, or excuses it at once if
-// source has already woken k in this start. It reports whether the miss is
-// held or excused (not to be counted now).
+// holdMiss holds a miss that one of the sources able to excuse it may yet
+// excuse, or excuses it at once if one has already woken k in this start.
+// It reports whether the miss is held or excused (not to be counted now).
 func (sh *shadowStart) holdMiss(k Key, info *passInfo, triggers []string) bool {
-	source := excusedBy(info.fields)
-	if source == "" {
+	sources := excusers(info.fields)
+	if len(sources) == 0 {
 		return false
 	}
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
-	if sh.woke[k][source] {
-		sh.countLiveLocked(k, source)
-		return true
+	for _, source := range sources {
+		if sh.woke[k][source] {
+			sh.countLiveLocked(k, source)
+			return true
+		}
 	}
 	if sh.held == nil {
 		sh.held = map[Key]heldMiss{}
 	}
 	if _, ok := sh.held[k]; !ok {
-		sh.held[k] = heldMiss{by: info.by, source: source, triggers: triggers, fields: info.fields}
+		sh.held[k] = heldMiss{by: info.by, sources: sources, triggers: triggers, fields: info.fields}
 	}
 	return true
 }
@@ -201,7 +257,7 @@ func (sh *shadowStart) releaseHeldLocked(ctx context.Context) {
 		if sh.missed[string(k.Kind)+"/"+h.by] <= shadowMissLog {
 			logging.FromContext(ctx).Info("remediation: the start-up pass wrote for a key a resumable start would not have woken",
 				"kind", string(k.Kind), "namespace", k.Namespace, "name", k.Name, "wrote", h.by, "triggers", h.triggers,
-				"fields", strings.Join(h.fields, " "), "unexcused", h.source)
+				"fields", strings.Join(h.fields, " "), "unexcused", strings.Join(h.sources, ","))
 		}
 	}
 	sh.held = nil

@@ -146,4 +146,8 @@ type Record struct {
 	// later) made to this analysis.
 	Amend     int32    `json:"amend,omitempty"`
 	LastError *Attempt `json:"lastError,omitempty"`
+	// RequestedAt is when the loop asked for the analysis this record
+	// answers (schema.AnalyzeTask.RequestedAt); zero from a worker before
+	// it was written.
+	RequestedAt time.Time `json:"requestedAt,omitzero"`
 }

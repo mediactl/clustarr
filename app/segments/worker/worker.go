@@ -214,7 +214,7 @@ func (h *Handler) Handle(ctx context.Context, m events.Message) (err error) {
 			continue
 		}
 		analyzedTotal.WithLabelValues(res.Result, strongestSource(res)).Inc()
-		if err := h.store(ctx, task.Namespace, f, res, amend); err != nil {
+		if err := h.store(ctx, task.Namespace, task.RequestedAt, f, res, amend); err != nil {
 			return events.Retry(time.Minute, err)
 		}
 		t.count(res, amend)
@@ -238,7 +238,7 @@ func (h *Handler) Handle(ctx context.Context, m events.Message) (err error) {
 			continue
 		}
 		analyzedTotal.WithLabelValues(d.res.Result, strongestSource(d.res)).Inc()
-		if err := h.store(ctx, task.Namespace, d.f, d.res, false); err != nil {
+		if err := h.store(ctx, task.Namespace, task.RequestedAt, d.f, d.res, false); err != nil {
 			return events.Retry(time.Minute, err)
 		}
 		t.deferred--
@@ -487,8 +487,9 @@ func analysis(k segments.Kind, startS, endS float64, conf int32) segments.Segmen
 // store writes res as f's record by CAS (loop spec §4.12): an analysis
 // replaces the record; an amendment (withIntro) adds the intro and counts
 // one more Amend; an Error keeps the segments of the same probe and version
-// and records the attempt.
-func (h *Handler) store(ctx context.Context, ns string, f *file, res analysisResult, amend bool) error {
+// and records the attempt. Every write carries requested, when the loop
+// asked for the analysis it answers.
+func (h *Handler) store(ctx context.Context, ns string, requested time.Time, f *file, res analysisResult, amend bool) error {
 	if h.Records == nil {
 		return nil
 	}
@@ -516,6 +517,7 @@ func (h *Handler) store(ctx context.Context, ns string, f *file, res analysisRes
 		case res.Result == segments.ResultError:
 			next.LastError = &segments.Attempt{ProbeHash: f.ProbeHash, Version: segments.AnalyzerVersion, Message: res.Message, At: now}
 		}
+		next.RequestedAt = requested
 		return next, true
 	})
 	if err != nil {
