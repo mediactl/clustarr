@@ -104,6 +104,12 @@ var bucketFeeds = map[string]map[string]bool{
 	"S21/clustarr-segments":   {"markers": true},
 }
 
+// readyRollup is the one field that may move beside a bucket's fed fields
+// (the architect, on set 16b's start): Ready is computed from the rest of
+// the status, and any other cause of its moving would itself be a moved
+// field outside the feeds. A first probe answer moves Probed and Ready.
+const readyRollup = "conditions[Ready]"
+
 // heldMiss is a miss a live wake may yet excuse: any of sources.
 type heldMiss struct {
 	by       string
@@ -139,12 +145,20 @@ func excusers(fields []string) []string {
 		out = append(out, sourceWindowGrant)
 	}
 	for source, feeds := range bucketFeeds {
-		all := true
+		fed, all := false, true
 		for _, f := range fields {
 			name, _, _ := strings.Cut(f, "{")
-			all = all && feeds[name]
+			switch {
+			case feeds[name]:
+				fed = true
+			case name == readyRollup:
+				// Ready is computed from the rest of the status: beside
+				// only fed fields, only they can have moved it.
+			default:
+				all = false
+			}
 		}
-		if all {
+		if all && fed {
 			out = append(out, source)
 		}
 	}
