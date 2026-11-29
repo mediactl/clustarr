@@ -30,6 +30,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -304,8 +305,15 @@ func itemKind(item client.Object) string {
 // MovedFields names the top-level status fields that differ between two
 // renderings of an object -- the item a pass read and the object its apply
 // left, or anything else that marshals with a "status" -- a condition by
-// its type ("conditions[Available]"): names, never values. It is computed
-// only for an apply that moved the object's version.
+// its type ("conditions[Available]"), each with the enumerated values in it
+// that moved, before and after ("transcode{reason:WaitingForSlot>PoolDraining}",
+// "conditions[Ready]{status:True>False}"): a phase, a reason, a state, a
+// cause, a condition's status, and only a bare identifier, so a message, a
+// title or a path is never named (enumChanges). It is computed only for an
+// apply that moved the object's version: a start's comparison logs it with
+// a miss, which must say what moved without inferring it (the architect's
+// R2, 2026-11-29: set 14's start had 35 transcode moves whose reasons only
+// a guess could name).
 func MovedFields(before, after any) []string {
 	status := func(o any) map[string]json.RawMessage {
 		b, err := json.Marshal(o)
@@ -326,37 +334,129 @@ func MovedFields(before, after any) []string {
 		if name == "conditions" || bytes.Equal(was[name], now[name]) {
 			continue
 		}
-		out = append(out, name)
+		out = append(out, name+enumChanges(name, was[name], now[name]))
 	}
 	for name := range was {
 		if _, kept := now[name]; !kept && name != "conditions" {
-			out = append(out, name)
+			out = append(out, name+enumChanges(name, was[name], nil))
 		}
 	}
-	conditions := func(raw json.RawMessage) map[string]string {
-		var cs []map[string]any
+	conditions := func(raw json.RawMessage) map[string]json.RawMessage {
+		var cs []json.RawMessage
 		if json.Unmarshal(raw, &cs) != nil {
 			return nil
 		}
-		m := map[string]string{}
+		m := map[string]json.RawMessage{}
 		for _, c := range cs {
-			t, _ := c["type"].(string)
-			b, _ := json.Marshal(c)
-			m[t] = string(b)
+			var head struct {
+				Type string `json:"type"`
+			}
+			_ = json.Unmarshal(c, &head)
+			m[head.Type] = c
 		}
 		return m
 	}
 	wc, nc := conditions(was["conditions"]), conditions(now["conditions"])
 	for t, c := range nc {
-		if wc[t] != c {
-			out = append(out, "conditions["+t+"]")
+		if !bytes.Equal(wc[t], c) {
+			out = append(out, "conditions["+t+"]"+enumChanges("conditions", wc[t], c))
 		}
 	}
 	for t := range wc {
 		if _, kept := nc[t]; !kept {
-			out = append(out, "conditions["+t+"]")
+			out = append(out, "conditions["+t+"]"+enumChanges("conditions", wc[t], nil))
 		}
 	}
 	slices.Sort(out)
 	return out
+}
+
+// enumKey reports a key whose value is an enumeration: a phase, a reason, a
+// state, a cause, and a condition's status (block is "conditions").
+func enumKey(block, key string) bool {
+	k := strings.ToLower(key)
+	switch {
+	case strings.HasSuffix(k, "phase"), strings.HasSuffix(k, "reason"), strings.HasSuffix(k, "state"), k == "cause":
+		return true
+	case block == "conditions" && k == "status":
+		return true
+	}
+	return false
+}
+
+// identifier is what an enumerated value is: one word, no space, no path.
+var identifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`)
+
+// enumChanges is the enumerated values of block that moved between was and
+// now, sorted, as "{key:before>after,...}" ("" when none moved); a value
+// absent on one side reads "-". It looks through nested objects to three
+// levels, naming a nested key by its path ("plan.reason"). A value that is
+// not an identifier is never named.
+func enumChanges(block string, was, now json.RawMessage) string {
+	values := func(raw json.RawMessage) map[string]string {
+		out := map[string]string{}
+		var v any
+		if len(raw) == 0 || json.Unmarshal(raw, &v) != nil {
+			return out
+		}
+		if s, ok := v.(string); ok {
+			if enumKey(block, block) && identifier.MatchString(s) {
+				out[""] = s
+			}
+			return out
+		}
+		var walk func(prefix string, v any, depth int)
+		walk = func(prefix string, v any, depth int) {
+			m, ok := v.(map[string]any)
+			if !ok || depth > 3 {
+				return
+			}
+			for k, val := range m {
+				path := k
+				if prefix != "" {
+					path = prefix + "." + k
+				}
+				switch t := val.(type) {
+				case string:
+					if enumKey(block, k) && identifier.MatchString(t) {
+						out[path] = t
+					}
+				case map[string]any:
+					walk(path, t, depth+1)
+				}
+			}
+		}
+		walk("", v, 0)
+		return out
+	}
+	a, b := values(was), values(now)
+	var moved []string
+	for k := range b {
+		if a[k] != b[k] {
+			moved = append(moved, change(k, a[k], b[k]))
+		}
+	}
+	for k := range a {
+		if _, kept := b[k]; !kept {
+			moved = append(moved, change(k, a[k], ""))
+		}
+	}
+	if len(moved) == 0 {
+		return ""
+	}
+	slices.Sort(moved)
+	return "{" + strings.Join(moved, ",") + "}"
+}
+
+func change(key, before, after string) string {
+	if before == "" {
+		before = "-"
+	}
+	if after == "" {
+		after = "-"
+	}
+	if key == "" {
+		return before + ">" + after
+	}
+	return key + ":" + before + ">" + after
 }

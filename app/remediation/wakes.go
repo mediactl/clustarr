@@ -290,6 +290,7 @@ func (w *wakeTable) noteAt(k Key, trigger string, at wakeAt, delayed bool) {
 	if w == nil {
 		return
 	}
+	w.liveWake(k, trigger)
 	metrics.RemediationWakesTotal.WithLabelValues(string(k.Kind), trigger).Inc()
 	w.mu.Lock()
 	if !delayed {

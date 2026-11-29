@@ -894,6 +894,38 @@ the recent window's end names another due time once the window has passed (its t
 read from the clock: the plan must return the next moment a window it reads changes);
 the five kinds with no refresh wake.
 
+**Set 14's start** (01:53Z; P1, P2b, `DueAt`; the five CRDs applied first) did not count:
+35 misses, every one a MediaFile whose `transcode` block alone moved. The roll changed the
+agents' image, so the Intel pool was drained and recreated (01:53:38-40); the admission
+ledger, rebuilt at the start, reworded the waiting files' block, and the start-up pass
+wrote that ahead of the ledger's own wake (S22), which followed. P1 saw no other writer;
+no item was awaiting its document, so P2b was not exercised. Ruled (2026-11-29):
+
+- **R1, woken live, narrowly.** A start-up pass's write confined to the block a
+  leader-local ledger owns -- S22/admission: `transcode`; the dispatch ledger: the
+  dispatch blocks -- is held until the start settles, and counted apart
+  (`clustarr_start_shadow_live_total`) if that ledger's own source names the key in the
+  start; otherwise it is a miss at the settle. No other source excuses: a record bucket's
+  or the transfers' wake can follow from the start-up pass's own writes. The rule stands
+  on the in-flight proof `TestAPlannedFileIsWokenAfterARestartWithNoPassOfItsOwn`: a
+  ledger rebuilt from the apiserver wakes every waiting file on its first pass, with no
+  pass of any file.
+- **R2, the miss names what moved.** `MovedFields` carries each moved block's enumerated
+  values before and after (`transcode{reason:WaitingForSlot>PoolDraining}`,
+  `conditions[Ready]{status:True>False}`): phases, reasons, states, causes and condition
+  statuses, and only bare identifiers, so no message, title or path. The miss log's cap
+  is 200 a writer (it was 20; set 14's 15 unlogged misses could not be read).
+- **R3.** A counting start is judged live, under R1 and R2. Set 14's does not count. The
+  kill -9 and the outage keep the image, so no pool drains: the cleanest candidates.
+- The metadata durable's long lapse is backed by a release: every task a stream gives up
+  on lands in the dead-letter stream, and the dead-letter projector frees a metadata
+  ask's slot there. Applying `StreamHoldsFor` to every lapsing durable waits for the
+  same release for each of them.
+
+The time test now holds every kind with a document of its own (Movie, Series, Book,
+Audiobook, Comic, Artist, Author). Its first run on the last five found the NFO stage
+asking again on every pass: its request record carried no request time.
+
 **Work in flight recovers through what already exists** (read against the code and ruled
 2026-11-28): the three raw sources classed in-flight need no predicate of their own.
 

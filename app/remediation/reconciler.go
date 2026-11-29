@@ -694,7 +694,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		b = b.WatchesRawSource(r.wakes.tagSource(triggerReckon, reckonSource{keys: r.wakes.reckoned}))
 	}
 	if r.Progress != nil && r.Start != nil {
-		sh := &shadowStart{done: make(chan struct{}), reader: r.Start, missed: map[string]int{}}
+		sh := &shadowStart{done: make(chan struct{}), reader: r.Start, missed: map[string]int{}, live: map[string]int{}}
 		r.wakes.mu.Lock()
 		r.wakes.shadow = sh
 		r.wakes.mu.Unlock()
