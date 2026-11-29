@@ -792,15 +792,15 @@ The glyph is about 1.15× the label's font size, rounded to the size set:
 The owner: "some kind of indicator we can cleanly add to show complete, missing, unmonitored, monitored like we had before" (a 4px status stripe until the Liquid Glass redesign). It is `projection.Availability` and `views.cardStatus`.
 
 - **The bar:** every library poster carries one along the art's foot.
-  - Inset `--status-inset` (4 compact, 6 regular); `--status-bar-h` (4) tall, capsule ends.
-  - Seated on a 2.5rem scrim, on a `rgba(0,0,0,.55)` track with a 0.5px light edge.
+  - Flush with the bottom edge and full width, where a selected card's ring shows (the owner, 2026-11-28: "the color on the posters should be in the same location as the selected item highlight on the bottom"). The art's rounded corners clip it; no scrim. `--status-bar-h` (4) tall, on a `rgba(0,0,0,.55)` track.
+  - A portrait's bar and a season row's are capsules with a 0.5px light edge: a circle has no foot, and a row's bar is an accessory.
   - Its segments run leading to trailing with 1px gaps: on disk `--green` (`--orange` when below the cutoff and an upgrade is wanted), in flight `--blue`, wanted and missing `--red`. With nothing tracked the bar is the bare track.
   - Any segment is at least 3px.
   - The pointer's hover bar replaces the mark.
 - **Units:** a movie (and every one-file kind) is one unit; a series' units are its episodes, a container's its children.
   - **MUST:** only monitored releases are tracked (the owner, 2026-11-28: "we should only track monitored releases"; Sonarr's and Lidarr's progress rule). A unit is on the bar only when it is on disk, in flight, or monitored, released and missing. An unaired, unreleased or unwanted unit is not counted at all, so a series with every aired episode on disk is a full bar.
   - **MUST:** monitored means as the controllers read it (`itemread.Monitored`): an album is monitored only while its artist is, a book its author, an issue its comic, an episode its series. The child's phase carries the gate (`Unmonitored`; `projection.LeafWanted`), and a container's counts are its rollup's. The fan-out creates every child with its own flag on, so a child's own flag alone is never the reading.
-- **The glyph:** one at most, a `--status-glyph` (18 or 20) clear-glass circle at the bar's end, by priority:
+- **The glyph:** one at most, a `--status-glyph` (18 or 20) circle in the art's trailing corner, `--status-inset` (4 compact, 6 regular) above the bar, by priority:
   - deleting: trash, and the card at 40%;
   - in flight: a turning quarter ring, still under Reduce Motion;
   - missing: ↓ red;
