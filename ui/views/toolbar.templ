@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
+	"strings"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/buttongroup"
 	"github.com/mediactl/clustarr/ui/components/icon"
@@ -150,12 +151,18 @@ func actionButtonProps(attrs templ.Attributes) button.Props {
 // actionTitle is the hover title of a button whose word does not say the
 // whole action ("Refresh" for Refresh & Scan): title when it adds to
 // label, else nothing, so a button never repeats its own word.
-// menuLabel is an action's words in the "…" menu: the whole action.
+// menuLabel is an action's words in the "…" menu: the whole action, but
+// a search or refresh of the item itself is the one word ("Search Movie"
+// reads "Search", as the context menus say it; "Search Monitored Albums"
+// stays).
 func menuLabel(label, title string) string {
-	if title != "" {
-		return title
+	if title == "" {
+		return label
 	}
-	return label
+	if w := strings.Fields(title); len(w) == 2 && (w[0] == "Search" || w[0] == "Refresh") {
+		return w[0]
+	}
+	return title
 }
 
 func actionTitle(label, title string) templ.Attributes {

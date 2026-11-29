@@ -1121,7 +1121,7 @@ func downloadActionAttrs(r projection.DownloadRow, action, label, vals string) t
 	// import for a person.
 	switch {
 	case action == "remove" && vals != "":
-		for k, v := range confirmAttrs("Remove and blocklist this download?", "The transfer and its data are removed, and this release is not grabbed for this item again.", "Remove") {
+		for k, v := range confirmAttrs("Remove and blocklist this download?", "The transfer and its data are removed, and this release is not grabbed for this item again.", "Remove and Blocklist") {
 			attrs[k] = v
 		}
 	case action == "remove":
@@ -1129,7 +1129,7 @@ func downloadActionAttrs(r projection.DownloadRow, action, label, vals string) t
 			attrs[k] = v
 		}
 	case action == "retry-import":
-		for k, v := range confirmAttrs("Import again?", "The import runs again as your own, past whatever held it back.", "Import again") {
+		for k, v := range confirmAttrs("Import again?", "The import runs again as your own, past whatever held it back.", "Import Again") {
 			attrs[k] = v
 		}
 		attrs["data-confirm-variant"] = "default"

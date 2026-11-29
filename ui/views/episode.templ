@@ -119,9 +119,11 @@ templ fileTable(kind string, f *FileRow, warn bool) {
 		// round, 2026-11-28: a six-column table wrapped letter by letter on
 		// a phone).
 		<div data-sheet-group data-file-facts { templ.Attributes{"data-" + kind + "-file": f.Name}... }>
-			@fileFact("Path") {
-				<span class="break-all">{ f.RelativePath }</span>
-			}
+			// A path is long: its value under its label, left-aligned.
+			<div class="flex flex-col gap-0.5">
+				<span class="text-body text-label-2">Path</span>
+				<span class="text-body text-label-1 [overflow-wrap:anywhere]">{ f.RelativePath }</span>
+			</div>
 			@fileFact("Size") {
 				<span class="tabular-nums">{ formatBytes(f.SizeBytes) }</span>
 			}

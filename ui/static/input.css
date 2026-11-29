@@ -2585,6 +2585,22 @@ select[data-segment-select]:focus-visible {
   color: var(--label-1);
   font-weight: 500;
 }
+/* A sheet or an alert holding the focus itself draws no ring (modal.js). */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):focus {
+  outline: none;
+}
+/* A menu's labels never wrap (a two-line row stood 52 to 56 tall): the menu
+   is its content's width, up to 20rem, and a longer label ends in "…". */
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="context-menu-content"]) {
+  width: max-content;
+  max-width: min(20rem, calc(100vw - 2rem));
+}
+:is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"], [data-slot="dropdown-menu-sub-trigger"], [data-slot="menubar-item"], [data-slot="menubar-checkbox-item"], [data-slot="menubar-radio-item"], [data-slot="menubar-sub-trigger"], [data-slot="context-menu-item"]) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* --- Context menus on rows (style guide §4.5.7, rowmenu.js) --------------- */
 [data-slot="context-menu-content"] {
   min-width: 12.5rem;
@@ -2634,8 +2650,9 @@ select[data-segment-select]:focus-visible {
   }
 }
 @media not ((hover: hover) and (pointer: fine)) {
-  [data-context-open] {
-    background-color: var(--pressed);
+  /* Over whatever fill the row has (a platter card's own). */
+  [data-row-menu] [data-context-open] {
+    background-image: linear-gradient(var(--pressed), var(--pressed));
   }
 }
 /* A row with a menu keeps iOS's own long-press callout and selection out. */

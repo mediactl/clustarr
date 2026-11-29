@@ -260,7 +260,7 @@ func TestDownloadsPageListsTheProjectionsRows(t *testing.T) {
 	// What cannot be taken back asks first, through the layout's confirm
 	// (2026-11-17); pausing does not.
 	requireTag(t, running, `data-download-action="remove"`, `hx-confirm="The transfer is removed from its client; its data is kept."`, `data-confirm-title="Remove this download?"`, `data-confirm-action="Remove"`)
-	requireTag(t, running, `aria-label="Remove and blocklist"`, `hx-confirm="`, `data-confirm-title="Remove and blocklist this download?"`)
+	requireTag(t, running, `aria-label="Remove and Blocklist…"`, `hx-confirm="`, `data-confirm-title="Remove and blocklist this download?"`, `data-confirm-action="Remove and Blocklist"`)
 	require.NotContains(t, tagWith(t, running, `data-download-action="pause"`), `hx-confirm`)
 
 	// The actions are one button (owner, 2026-11-27: "consolidated into a

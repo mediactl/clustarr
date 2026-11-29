@@ -1002,7 +1002,7 @@ templ channelSheetDelete(r projection.ChannelRow) {
 }
 
 func channelSheetDeleteAttrs(r projection.ChannelRow) templ.Attributes {
-	a := confirmAttrs(fmt.Sprintf("Delete channel %s (%s)?", r.Number, r.DisplayName), "Its number, name and guide mapping go with it.", "Delete")
+	a := confirmAttrs("Delete “"+r.DisplayName+"”?", "Channel "+r.Number+"'s number, name and guide mapping go with it.", "Delete Channel")
 	a["hx-post"] = "/livetv/channels/" + r.Namespace + "/" + r.Name + "/delete"
 	a["hx-vals"] = hxVals("sheet", "1")
 	a["hx-target"] = "#channel-" + r.Name
@@ -1176,8 +1176,10 @@ func pickerChoiceAttrs(id, ns, name string, gen int64, extra templ.Attributes) t
 		"hx-target": "#channel-" + name,
 		"hx-swap":   "outerHTML",
 	}
+	// The close's behaviour, not its look: its slot would draw the row as
+	// the stock close button's filled capsule.
 	for k, v := range dialog.CloseFor(id) {
-		if k != "type" {
+		if k != "type" && k != "data-slot" {
 			attrs[k] = v
 		}
 	}

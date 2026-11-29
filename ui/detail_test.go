@@ -245,7 +245,7 @@ func TestMoviePageToolbarHasRadarrsActions(t *testing.T) {
 	// submits the same hidden form and reads the whole action.
 	requireTag(t, bar, `data-action="search-now"`, `data-slot="dropdown-menu-item"`, `data-submit-form="search-nerve"`)
 	requireTag(t, bar, `id="search-nerve"`, `action="/library/default/movie/nerve/search"`, `hidden`)
-	require.Regexp(t, `data-submit-form="search-nerve"[^>]*>(?s:.*?)Search Movie</div>`, bar)
+	require.Regexp(t, `data-submit-form="search-nerve"[^>]*>(?s:.*?)Search</div>`, bar, "the item's own search reads one word in a menu")
 	require.NotContains(t, bar, `data-action="rescan"`, "the RootFolder rescan is the library page's, not the movie's")
 	requireTag(t, bar, `data-action="set-monitored"`, `type="submit"`)
 	require.Less(t, strings.Index(bar, `data-action="set-monitored"`), strings.Index(bar, `data-act-menu`), "monitoring is a circle of the action row (2026-11-28)")
@@ -255,7 +255,7 @@ func TestMoviePageToolbarHasRadarrsActions(t *testing.T) {
 	// The rename's two actions are rows of the "…" menu, each submitting
 	// its hidden form and reading the whole action.
 	requireTag(t, bar, `data-action="rename-dry-run"`, `data-slot="dropdown-menu-item"`, `data-submit-form="rename-dry-run-nerve"`)
-	requireAction(t, bar, "rename-dry-run", "Preview Rename (dry run)")
+	requireAction(t, bar, "rename-dry-run", "Preview Rename…")
 	require.Contains(t, bar, `action="/library/default/movie/nerve/rename"`)
 	require.Contains(t, bar, `name="rename" value="dryRun"`)
 	requireTag(t, bar, `data-action="rename-apply"`, `data-slot="dropdown-menu-item"`, `data-submit-form="rename-nerve"`)
@@ -476,7 +476,7 @@ func TestSeriesPageHeroReadsTheSeriesMetadata(t *testing.T) {
 	srv, _ := seriesFixture(t)
 	body := detailPage(t, srv, "/library/default/series/andor")
 	requireTag(t, body, `data-hero`, `data-ref="default/andor"`, `data-kind="series"`)
-	require.Contains(t, section(t, body, `data-toolbar`), "Search Series")
+	requireAction(t, section(t, body, `data-toolbar`), "search-now", "Search")
 	require.Contains(t, section(t, body, `data-toolbar`), "Refresh &amp; Scan")
 	require.Regexp(t, regexp.MustCompile(`<h1[^>]*>[^<]*Andor`), body)
 	require.Contains(t, body, ">2022<")
