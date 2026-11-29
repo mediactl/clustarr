@@ -202,7 +202,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	if progress := r.wakes.writer(); progress != nil {
 		began = progress.Begin(k) // before the notes are taken: what asks from here on is the next pass's
 	}
-	info := &passInfo{}
+	// The pass's record; one a caller already made (Reported: a test that
+	// reads the pass's own account) is the one this pass fills.
+	info, _ := ctx.Value(passInfoKey{}).(*passInfo)
+	if info == nil {
+		info = &passInfo{}
+	}
 	ctx = context.WithValue(withTriggers(logging.Subsystem(ctx, "remediation"), r.wakes.take(k)), passInfoKey{}, info)
 	defer r.wakes.done()
 	res, err := r.pass(ctx, k)
