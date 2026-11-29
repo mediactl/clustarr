@@ -118,6 +118,10 @@ var (
 	// brought forward what was waiting for its slot.
 	StartShadowPacedTotal = newCounterVec("clustarr_start_shadow_paced_total",
 		"Keys the start-up pass wrote only paced requests for, which a resumable start writes at their stored due time, by key kind and planner.", "kind", "planner")
+	// StartShadowLiveTotal counts the start-up pass's writes a
+	// leader-local ledger's own wake made too, before the start settled.
+	StartShadowLiveTotal = newCounterVec("clustarr_start_shadow_live_total",
+		"Keys the start-up pass wrote for first whose write a leader-local ledger's own wake also asked for before the start settled, by key kind and source.", "kind", "source")
 	StartShadowOverwokenTotal = newCounterVec("clustarr_start_shadow_overwoken_total",
 		"Keys a resumable start would have woken whose pass wrote nothing, by key kind.", "kind")
 	StartShadowUnknownTotal = newCounterVec("clustarr_start_shadow_unknown_total",

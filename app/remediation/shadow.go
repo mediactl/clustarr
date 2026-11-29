@@ -100,7 +100,7 @@ const DueHorizon = 15 * time.Minute
 // shadowMissLog is how many of a start's misses are logged one by one, for
 // each kind and what wrote: the first armed start's hundred were all one
 // planner's, and the eleven worth reading were not among them.
-const shadowMissLog = 20
+const shadowMissLog = 200
 
 // shadowStart is one start's reckoning and what the start-up pass did
 // against it.
@@ -130,6 +130,12 @@ type shadowStart struct {
 	wake   map[Key]bool
 	due    map[Key]struct{}
 	missed map[string]int // kind/planner
+	// held is the misses a live wake may yet excuse, woke the excusing
+	// sources' wakes seen in this start, live the excused by kind/source
+	// (livewake.go).
+	held map[Key]heldMiss
+	woke map[Key]map[string]bool
+	live map[string]int
 	// stored is the cursors the store held when this manager started, read
 	// once (cursors). early is the keys named before the reckoning was
 	// made, by a bucket's waker catching up. blind is the sources this
@@ -573,6 +579,11 @@ func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *p
 			return
 		}
 	}
+	// A write a leader-local ledger's own wake would have made: held until
+	// the start settles, and counted apart if that wake comes (livewake.go).
+	if sh.holdMiss(k, info, triggers) {
+		return
+	}
 	metrics.StartShadowMissedTotal.WithLabelValues(string(k.Kind), info.by).Inc()
 	sh.mu.Lock()
 	sh.missed[string(k.Kind)+"/"+info.by]++
@@ -665,6 +676,12 @@ func (w *wakeTable) closeShadow() {
 		return
 	}
 	sh.closed = true
+	// The misses no live wake excused are misses after all.
+	ctx := context.Background()
+	if log := w.logger(); log != nil {
+		ctx = logging.NewContext(ctx, log)
+	}
+	sh.releaseHeldLocked(ctx)
 	left := 0
 	for _, passed := range sh.wake {
 		if !passed {
@@ -675,10 +692,16 @@ func (w *wakeTable) closeShadow() {
 	for by, n := range sh.missed {
 		summary = append(summary, fmt.Sprintf("%s=%d", by, n))
 	}
-	sh.wake, sh.due = nil, nil
+	slices.Sort(summary)
+	live := make([]string, 0, len(sh.live))
+	for by, n := range sh.live {
+		live = append(live, fmt.Sprintf("%s=%d", by, n))
+	}
+	slices.Sort(live)
+	sh.wake, sh.due, sh.woke = nil, nil, nil
 	if log := w.logger(); log != nil {
 		log.Info("remediation: the shadow start is over", "armed", sh.armed, "counts", sh.armed && len(sh.blind) == 0 && len(sh.wide) == 0,
-			"missed", strings.Join(summary, " "), "namedAndNeverPassed", left, "fanOuts", strings.Join(sh.wide, " "), "uncompared", strings.Join(sh.blind, " "))
+			"missed", strings.Join(summary, " "), "wokenLive", strings.Join(live, " "), "namedAndNeverPassed", left, "fanOuts", strings.Join(sh.wide, " "), "uncompared", strings.Join(sh.blind, " "))
 	}
 }
 

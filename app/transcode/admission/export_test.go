@@ -19,6 +19,7 @@ package admission
 
 import (
 	transcodev1alpha1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // InFlight is the files of class whose block holds a slot (Queued or
@@ -35,3 +36,6 @@ func (l *Ledger) InFlight(class transcodev1alpha1.Hardware) int {
 	}
 	return n
 }
+
+// SetWaker installs f as the loop queue's add, as LoopSource does.
+func (l *Ledger) SetWaker(f func(types.NamespacedName, int)) { l.setWaker(f) }
