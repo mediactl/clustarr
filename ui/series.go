@@ -237,11 +237,13 @@ func seasonRows(series *catalogv1.Series) []views.SeasonRow {
 }
 
 // withSeasonCounts fills each season's missing and in-flight episodes
-// from the series' episodes, read by episodeStatus as their rows are.
+// from the series' episodes, read by episodeStatus as their rows are, and
+// marks every season Counted.
 func withSeasonCounts(seasons []views.SeasonRow, episodes []catalogv1.Episode, now time.Time) {
 	at := map[int32]int{}
 	for i, s := range seasons {
 		at[s.Number] = i
+		seasons[i].Counted = true
 	}
 	for i := range episodes {
 		ep := &episodes[i]
@@ -351,7 +353,9 @@ func episodeStatus(ep *catalogv1.Episode, monitored bool, now time.Time) views.R
 		return views.RowStatus{Kind: "tba", Label: "TBA", Title: "Air date to be announced"}
 	case st.Phase == catalogv1.EpisodePhaseUnaired || st.AirDate.After(now):
 		return views.RowStatus{Kind: "unaired", Label: "Unaired", Title: "Episode has not aired"}
-	case !monitored:
+	case !monitored || st.Phase == catalogv1.EpisodePhaseUnmonitored:
+		// Its own flag, or its series' (itemread.Monitored), which the
+		// phase carries: an unmonitored series' episodes are never searched.
 		return views.RowStatus{Kind: "unmonitored", Label: "Unmonitored", Title: "Episode is not monitored"}
 	default:
 		return views.RowStatus{Kind: "missing", Label: "Missing", Title: "Episode missing from disk"}

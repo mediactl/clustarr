@@ -34,7 +34,6 @@ import (
 // patch per object through the same actions a single object's sheet uses;
 // Delete N deletes each. The first failure stops the run and is said.
 
-
 // bulkItems are a bulk request's namespace/name refs, deduplicated, the
 // malformed dropped.
 func bulkItems(vs []string) []string {

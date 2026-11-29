@@ -15,68 +15,74 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package projection
+package projection_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/pipeline"
+	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
+	"github.com/mediactl/clustarr/app/catalog/itemread"
+	"github.com/mediactl/clustarr/ui/projection"
 )
 
-// An artist's bar agrees with its albums' tiles (the designer's
-// availability round, 2026-11-28: the grid read 21 Savage as nothing
-// missing while its page showed four albums missing): its missing and
-// in-flight albums are counted as each album's tile reads itself
-// (LeafAvail), whatever the rollup says, an unreleased album never
-// missing; and the artist is wanted while any album is monitored, though
-// it follows no new releases itself.
-func TestAnArtistsBarAgreesWithItsAlbumTiles(t *testing.T) {
-	off, on := false, true
-	artist := &catalogv1.Artist{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "savage", UID: "a"}}
-	artist.Spec.Monitored = &off
-	artist.Status.AlbumCount, artist.Status.AlbumFileCount = 4, 1
-	album := func(name string, mon *bool, phase commonv1.LeafPhase, file bool) *catalogv1.Album {
-		al := &catalogv1.Album{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name, UID: types.UID(name)}}
-		al.Spec.ArtistRef, al.Spec.Monitored, al.Status.Phase, al.Status.HasFile = "savage", mon, phase, file
-		return al
+// The mark tracks monitored releases only, as the controllers want them
+// (owner, 2026-11-28: "we should only track monitored releases"). An
+// album is monitored only while its artist is (itemread.Monitored, D3), so
+// an unmonitored artist's albums -- their own flags on, as the fan-out
+// creates every one -- read Unmonitored: no tile is red, none is wanted,
+// and only the album on disk is on its bar. Under a monitored artist the
+// same albums read as wanted, the released one without a file missing and
+// the unreleased one not counted. The phases are the controllers' own
+// (itemread.Monitored, rollup.LeafPhase), never written by hand.
+func TestAnAlbumIsWantedOnlyWhileItsArtistIs(t *testing.T) {
+	type album struct {
+		name     string
+		hasFile  bool
+		released bool
 	}
-	albums := []*catalogv1.Album{
-		album("on-disk", &on, commonv1.LeafPhaseImported, true),
-		album("missing", &on, commonv1.LeafPhaseWanted, false),
-		album("unwanted", &off, commonv1.LeafPhaseUnmonitored, false),
-		album("unreleased", &on, commonv1.LeafPhaseUnavailable, false),
-	}
-	items := []client.Object{artist}
-	entries := []pipeline.Entry{{Ref: types.NamespacedName{Namespace: "media", Name: "savage"}, Kind: commonv1.MediaKindArtist, Title: "Savage"}}
-	var tiles Avail
-	for _, al := range albums {
-		items = append(items, al)
-		entries = append(entries, pipeline.Entry{Ref: types.NamespacedName{Namespace: "media", Name: al.Name}, Kind: commonv1.MediaKindAlbum})
-		a := LeafAvail(al.Status.HasFile, monitoredOrDefault(al.Spec.Monitored), string(al.Status.Phase))
-		tiles.Have, tiles.Flight, tiles.Missing = tiles.Have+a.Have, tiles.Flight+a.Flight, tiles.Missing+a.Missing
+	albums := []album{{"on-disk", true, true}, {"missing", false, true}, {"unreleased", false, false}}
+	tiles := func(artistMonitored bool) map[string]projection.Avail {
+		artist := &catalogv1.Artist{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "savage"}}
+		artist.Spec.Monitored = ptr.To(artistMonitored)
+		c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(artist).Build()
+		out := map[string]projection.Avail{}
+		for _, a := range albums {
+			al := &catalogv1.Album{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: a.name}}
+			al.Spec.ArtistRef, al.Spec.Monitored = "savage", ptr.To(true)
+			monitored, err := itemread.Monitored(context.Background(), c, al)
+			require.NoError(t, err)
+			phase, _ := rollup.LeafPhase(rollup.LeafInputs{Monitored: monitored, MetadataReady: true, Released: a.released, HasFile: a.hasFile, CutoffEvaluated: a.hasFile, CutoffMet: a.hasFile})
+			out[a.name] = projection.LeafAvail(a.hasFile, ptr.Deref(al.Spec.Monitored, true), string(phase))
+		}
+		return out
 	}
 
-	var got *LibraryItem
-	lib := buildLibraryItems(items, entries, nil, nil)
-	for i := range lib {
-		if lib[i].Kind == commonv1.MediaKindArtist {
-			got = &lib[i]
-		}
+	off := tiles(false)
+	assert.Equal(t, projection.Avail{Have: 1, Total: 1}, off["on-disk"], "on disk, not wanted")
+	assert.Equal(t, projection.Avail{}, off["missing"], "an unmonitored artist's album is never missing")
+	assert.Equal(t, projection.Avail{}, off["unreleased"])
+	for name, a := range off {
+		assert.False(t, a.Wanted, name)
+		assert.Empty(t, a.Glyph(), name)
 	}
-	require.NotNil(t, got)
-	a := Availability(*got)
-	assert.Equal(t, tiles.Have, a.Have, "on disk: the albums' tiles")
-	assert.Equal(t, tiles.Missing, a.Missing, "missing: the albums' tiles")
-	assert.Equal(t, int32(1), a.Missing, "the monitored, released album without a file; never the unreleased one")
-	assert.Equal(t, int32(4), a.Total)
-	assert.True(t, a.Wanted, "an album is monitored")
-	assert.Equal(t, "missing", a.Glyph())
+
+	on := tiles(true)
+	assert.Equal(t, projection.Avail{Have: 1, Total: 1, Wanted: true}, on["on-disk"])
+	assert.Equal(t, projection.Avail{Missing: 1, Total: 1, Wanted: true}, on["missing"])
+	assert.Equal(t, projection.Avail{Wanted: true}, on["unreleased"], "monitored, not released: not on the bar")
+	assert.Equal(t, "missing", on["missing"].Glyph())
+
+	// The artist's own card reads the rollup the controllers keep, which
+	// counts its albums by the same gate; its flag is its want.
+	card := projection.LibraryItem{Kind: commonv1.MediaKindArtist, ChildFileCount: 1, HasFile: true}
+	assert.Equal(t, projection.Avail{Have: 1, Total: 1}, projection.Availability(card))
 }

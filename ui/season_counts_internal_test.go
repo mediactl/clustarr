@@ -31,7 +31,8 @@ import (
 // A season's availability bar reads its episodes as their rows do (style
 // guide §7.4): aired, monitored and not on disk is missing; a grab in
 // flight or waiting is in flight; unaired and unmonitored are neither, so
-// they are the bare track, never red.
+// they are not counted, never red; nor is an episode its series does not
+// want (owner, 2026-11-28: only monitored releases are tracked).
 func TestSeasonCountsReadTheEpisodesAsTheirRows(t *testing.T) {
 	now := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
 	aired := metav1.NewTime(now.AddDate(0, -1, 0))
@@ -49,10 +50,17 @@ func TestSeasonCountsReadTheEpisodesAsTheirRows(t *testing.T) {
 		ep(1, catalogv1.EpisodeStatus{AirDate: &future}, nil),
 		ep(1, catalogv1.EpisodeStatus{AirDate: &aired}, &off),
 		ep(2, catalogv1.EpisodeStatus{AirDate: &aired}, nil),
+		// Its own flag on, its series' off: the controllers read it
+		// Unmonitored (itemread.Monitored) and never search it.
+		ep(3, catalogv1.EpisodeStatus{AirDate: &aired, Phase: catalogv1.EpisodePhaseUnmonitored}, nil),
 	}
-	seasons := []views.SeasonRow{{Number: 1, Episodes: 5, Files: 1}, {Number: 2, Episodes: 1}}
+	seasons := []views.SeasonRow{{Number: 1, Episodes: 5, Files: 1}, {Number: 2, Episodes: 1}, {Number: 3, Episodes: 1}}
 	withSeasonCounts(seasons, episodes, now)
 	assert.Equal(t, int32(1), seasons[0].Missing, "the aired, monitored episode without a file")
 	assert.Equal(t, int32(1), seasons[0].Downloading)
+	assert.Equal(t, int32(3), seasons[0].Tracked(), "on disk, in flight and missing; never the unaired or the unmonitored")
 	assert.Equal(t, int32(1), seasons[1].Missing)
+	assert.Equal(t, int32(0), seasons[2].Missing, "an unmonitored series' episode is never missing")
+	assert.Equal(t, "idle", seasons[2].CountState())
+	assert.Equal(t, "1 episode", seasons[2].CountWords(), "nothing tracked: its episodes alone")
 }

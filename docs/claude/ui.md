@@ -2022,3 +2022,25 @@ differ. What it left as rules:
   column is `[data-num-cell]` (style guide §7.2). Large titles stand at one
   height per width on every page (64 wide shell, 60 phone, 108 under a
   phone strip).
+- **Only monitored releases are tracked (owner, 2026-11-28: "I really
+  don't want to download all the artists albums - just monitored. Really,
+  we should only track monitored releases").** The availability mark's
+  first pass (d4a6a16b, 3c76f11c) read each album's own flag without its
+  artist's gate (`itemread.Monitored`). On talos every artist is
+  unmonitored and every album's own flag is on (the fan-out's default), so
+  the controllers search none of the 6,891 albums (all phase
+  `Unmonitored`). The grid still drew them wanted and red, and the
+  write-up wrongly called the controllers' rollup a bug. Corrected: a
+  leaf is wanted only while its phase is not `Unmonitored`
+  (`projection.LeafWanted`). A container's counts are its rollup's again
+  (the UI's own child tally is gone), and a container is wanted by its
+  own flag. Every count beside the mark (the bar, a card's words, a
+  season's, an album group's, an author's Books fact) is of what is
+  tracked: on disk, in flight, or monitored, released and missing
+  (Sonarr's and Lidarr's progress rule). An unaired, unreleased or
+  unwanted unit is not counted. The album, book, issue, audiobook and
+  episode rows read "Unmonitored", not "Missing", for a child its
+  container gates (`TestARowItsContainerGatesIsUnmonitoredNotMissing`,
+  `TestAnAlbumIsWantedOnlyWhileItsArtistIs`, both falsified). A UI
+  reading of "monitored" is the controllers' (the child's phase, or
+  `itemread.Monitored`), never a child's own flag alone. Style guide §7.4.

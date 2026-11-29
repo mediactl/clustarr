@@ -38,9 +38,13 @@ type SeasonRow struct {
 	Episodes  int32
 	Files     int32
 	// Missing and Downloading are the season's episodes wanted and not on
-	// disk (monitored, aired), and with a grab in flight or waiting: its
-	// availability bar's red and blue (style guide §7.4).
+	// disk (monitored, its series too, and aired), and with a grab in
+	// flight or waiting: its availability bar's red and blue (style guide
+	// §7.4). Counted is whether they were read from the episodes (within
+	// the bound a container's page reads its children to); a season
+	// without them has no bar, and its count is of all its episodes.
 	Missing, Downloading int32
+	Counted              bool
 	// SizeBytes is the season's files' size on disk.
 	SizeBytes int64
 	// NextAiring is the next air date as YYYY-MM-DD, or "".
@@ -87,8 +91,19 @@ func (r SeasonRow) URL() string {
 	return fmt.Sprintf("/library/%s/series/%s/seasons/%d", r.Namespace, r.Series, r.Number)
 }
 
+// Tracked is the season's episodes as its bar counts them (owner,
+// 2026-11-28: only monitored releases are tracked): on disk, in flight,
+// or monitored, aired and missing -- Sonarr's season episodeCount; all
+// its episodes while the season is not Counted.
+func (r SeasonRow) Tracked() int32 {
+	if r.Counted {
+		return r.Files + r.Downloading + r.Missing
+	}
+	return r.Episodes
+}
+
 // CountLabel is the season's badge, Sonarr's "files / episodes".
-func (r SeasonRow) CountLabel() string { return fmt.Sprintf("%d / %d", r.Files, r.Episodes) }
+func (r SeasonRow) CountLabel() string { return fmt.Sprintf("%d / %d", r.Files, r.Tracked()) }
 
 // CountTone colours the badge as Sonarr does: green when every episode
 // has its file, amber for an unmonitored season, red when a monitored one
@@ -105,25 +120,34 @@ func (r SeasonRow) CountTone() string {
 }
 
 // CountState is what the season's count means: complete, missing (a
-// monitored season short of files) or idle (unmonitored).
+// monitored season short of files) or idle (unmonitored, or nothing of it
+// tracked yet: every episode unaired or unwanted).
 func (r SeasonRow) CountState() string {
+	of := r.Tracked()
 	switch {
-	case r.Episodes > 0 && r.Files >= r.Episodes:
+	case of > 0 && r.Files >= of:
 		return "ok"
-	case !r.Monitored:
+	case !r.Monitored, of == 0 && r.Counted:
 		return "idle"
 	default:
 		return "missing"
 	}
 }
 
-// CountWords is the season's count in words: "9 of 9 episodes".
+// CountWords is the season's count in words: "9 of 9 episodes", or its
+// episodes alone ("10 episodes") while none is tracked.
 func (r SeasonRow) CountWords() string {
-	noun := "episodes"
-	if r.Episodes == 1 {
-		noun = "episode"
+	if of := r.Tracked(); of > 0 {
+		return fmt.Sprintf("%d of %d %s", r.Files, of, episodeNoun(of))
 	}
-	return fmt.Sprintf("%d of %d %s", r.Files, r.Episodes, noun)
+	return fmt.Sprintf("%d %s", r.Episodes, episodeNoun(r.Episodes))
+}
+
+func episodeNoun(n int32) string {
+	if n == 1 {
+		return "episode"
+	}
+	return "episodes"
 }
 
 // Label is the season's heading; season 0 is the specials.
