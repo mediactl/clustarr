@@ -804,6 +804,11 @@ func TestAlbumReconcilerSelectsAReleaseAndAttributesTracks(t *testing.T) {
 
 	// A transient RPC failure in this steady state keeps the listing, the
 	// attribution and the selection.
+	reconcileWith(fakeAlbumLookupRPC{album: fetched}) // the new title's path
+	var steady catalogv1alpha1.Album
+	require.Eventually(t, func() bool {
+		return c.Get(ctx, key, &steady) == nil && strings.HasSuffix(steady.Status.Path, "(Remastered)")
+	}, 5*time.Second, 10*time.Millisecond)
 	reconcileWith(fakeAlbumLookupRPC{err: errors.New("nats: timeout")})
 	require.Eventually(t, func() bool {
 		if c.Get(ctx, key, &got) != nil {
@@ -815,6 +820,10 @@ func TestAlbumReconcilerSelectsAReleaseAndAttributesTracks(t *testing.T) {
 	assert.Len(t, got.Status.Tracks, 2, "an RPC blip released status.tracks")
 	assert.EqualValues(t, 1, got.Status.TrackFileCount, "an RPC blip released status.trackFileCount")
 	assert.Equal(t, "official", got.Status.Metadata.SelectedReleaseID, "an RPC blip released selectedReleaseID")
+	// Nothing else moves: only the conditions that report the failure.
+	blip, kept := got.Status.DeepCopy(), steady.Status.DeepCopy()
+	blip.Conditions, kept.Conditions = nil, nil
+	assert.Equal(t, kept, blip, "an RPC blip moved the Album's status beyond the conditions that report it")
 
 	// An early return (QueueFull on a stale-metadata publish) in the same
 	// steady state reasserts the selection rather than releasing it.
