@@ -289,24 +289,104 @@ func TestAWriteALedgersOwnWakeMakesIsNoMiss(t *testing.T) {
 	assert.Equal(t, l0+2, live(), "a ledger excused a write to another ledger's block")
 
 	// A file the start-up pass newly planned, then woken by the ledger
-	// that pass told: a phase moved, so no wait was reworded -- a miss at
-	// once, however the ledger answers.
+	// that pass told: a phase moved, so no wait was reworded -- never the
+	// ledger's to excuse, however it answers. (A transcode-only write is
+	// held all the same: the transcodes bucket's answer to a request made
+	// before the start may yet excuse it, R1b; none comes here.)
 	w.judge(ctx, media(KindMediaFile, "newly-planned"), atStart, wrote("transcode{phase:->Planned,reason:->WaitingForSlot}"))
 	w.noteAt(media(KindMediaFile, "newly-planned"), "S22/admission", wakeAt{}, false)
-	assert.Equal(t, m0+2, missed(), "a new plan was excused by the wake it caused")
+	assert.Equal(t, l0+2, live(), "a new plan was excused by the wake it caused")
 	// Nor is a block whose wait was not the ledger's (a Running file), or
 	// one whose change names no value.
 	w.judge(ctx, media(KindMediaFile, "running"), atStart, wrote("transcode{phase:Running,reason:Encoding>Lost}"))
+	w.noteAt(media(KindMediaFile, "running"), "S22/admission", wakeAt{}, false)
 	w.judge(ctx, media(KindMediaFile, "no-value"), atStart, wrote("transcode"))
+	w.noteAt(media(KindMediaFile, "no-value"), "S22/admission", wakeAt{}, false)
 	// Nor one still Planned whose nested state moved: something beside
 	// the wait's reason went on.
 	w.judge(ctx, media(KindMediaFile, "state-moved"), atStart, wrote("transcode{dispatch.delivery.state:waiting>published,phase:Planned,reason:WaitingForSlot>NoSlot}"))
-	assert.Equal(t, m0+5, missed())
+	w.noteAt(media(KindMediaFile, "state-moved"), "S22/admission", wakeAt{}, false)
+	assert.Equal(t, l0+2, live())
+	assert.Equal(t, m0+1, missed())
 
 	w.closeShadow()
-	assert.Equal(t, m0+8, missed(), "the held misses no ledger wake excused were not counted at the settle")
+	assert.Equal(t, m0+8, missed(), "the held misses no wake excused were not counted at the settle")
 	assert.Equal(t, l0+2, live())
 	// After the settle a wake excuses nothing.
 	w.noteAt(media(KindMediaFile, "unwoken"), "S22/admission", wakeAt{}, false)
 	assert.Equal(t, l0+2, live())
+}
+
+// A worker's answer to a request made before the start, taken in by the
+// start-up pass ahead of its bucket's live wake, is no miss (the
+// architect's R1b on set 15's start, where markers analyses of files
+// probed before the roll were answered while the start-up pass ran): when
+// the record's own stamp predates the lease, the entry was delivered live,
+// and every moved field is in the block that bucket feeds. A request made
+// in the start -- perhaps by the start-up pass itself -- a record with no
+// stamp, a catch-up's entry, another bucket and a field beyond the block
+// are misses.
+func TestAWorkersAnswerToARequestBeforeTheStartIsNoMiss(t *testing.T) {
+	ctx := context.Background()
+	names := []string{
+		"answered", "woken-first", "asked-in-start", "unstamped", "caught-up", "beyond-block", "other-bucket",
+		"either-bucket", "probed", "probed-and-ready",
+	}
+	start := &recordedStart{
+		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 10}},
+		head:    map[string]int64{"MediaFile": 10},
+		known:   map[Key]bool{},
+	}
+	for _, n := range names {
+		start.known[media(KindMediaFile, n)] = true
+	}
+	w, ws, _, get := shadowHarness(t, start)
+	require.NoError(t, w.reckon(ctx, ws, get, nil))
+	leased := w.shadow.leased
+	require.False(t, leased.IsZero(), "the reckoning did not note when the lease was held")
+	before, after := leased.Add(-time.Hour), leased.Add(time.Minute)
+	live := func(requested time.Time) wakeAt { return wakeAt{hasSeq: true, seq: 42, requested: requested} }
+	atStart := []string{"S1" + StartSuffix}
+	wrote := func(fields ...string) *passInfo { return &passInfo{wrote: true, by: "status", fields: fields} }
+	missed := func() float64 { return counted(t, metrics.StartShadowMissedTotal, "MediaFile", "status") }
+	segments := func() float64 { return counted(t, metrics.StartShadowLiveTotal, "MediaFile", "S21/clustarr-segments") }
+	m0, s0 := missed(), segments()
+	segs := "S21/clustarr-segments"
+
+	// Taken in first, its bucket's live wake after; and the wake first.
+	w.judge(ctx, media(KindMediaFile, "answered"), atStart, wrote("markers"))
+	assert.Equal(t, m0, missed(), "a write a bucket's wake may yet excuse was counted at once")
+	w.noteAt(media(KindMediaFile, "answered"), segs, live(before), false)
+	assert.Equal(t, s0+1, segments())
+	w.noteAt(media(KindMediaFile, "woken-first"), segs, live(before), false)
+	w.judge(ctx, media(KindMediaFile, "woken-first"), atStart, wrote("markers"))
+	assert.Equal(t, s0+2, segments())
+	// Asked for in this start, with no stamp, or delivered by the catch-up.
+	w.judge(ctx, media(KindMediaFile, "asked-in-start"), atStart, wrote("markers"))
+	w.noteAt(media(KindMediaFile, "asked-in-start"), segs, live(after), false)
+	w.judge(ctx, media(KindMediaFile, "unstamped"), atStart, wrote("markers"))
+	w.noteAt(media(KindMediaFile, "unstamped"), segs, wakeAt{hasSeq: true, seq: 43}, false)
+	w.judge(ctx, media(KindMediaFile, "caught-up"), atStart, wrote("markers"))
+	w.noteAt(media(KindMediaFile, "caught-up"), triggerReckon, live(before), false)
+	w.noteAt(media(KindMediaFile, "caught-up"), segs, wakeAt{requested: before}, false)
+	assert.Equal(t, s0+2, segments())
+	// Beyond the block the bucket feeds: a miss at once.
+	w.judge(ctx, media(KindMediaFile, "beyond-block"), atStart, wrote("markers", "transcode{phase:->Planned}"))
+	assert.Equal(t, m0+1, missed(), "a write beyond the bucket's block was held")
+	// Another bucket feeds another block; both markers buckets feed this one.
+	w.judge(ctx, media(KindMediaFile, "other-bucket"), atStart, wrote("markers"))
+	w.noteAt(media(KindMediaFile, "other-bucket"), "S19/clustarr-subtitles", live(before), false)
+	w.judge(ctx, media(KindMediaFile, "either-bucket"), atStart, wrote("markers"))
+	w.noteAt(media(KindMediaFile, "either-bucket"), "S20/clustarr-markers", live(before), false)
+	assert.Equal(t, 1.0, counted(t, metrics.StartShadowLiveTotal, "MediaFile", "S20/clustarr-markers")-0)
+	// A probe's answer: its fields and its condition, not Ready beside them.
+	w.judge(ctx, media(KindMediaFile, "probed"), atStart, wrote("mediaInfo", "probeHash", "probedAt", "conditions[Probed]{status:False>True}"))
+	w.noteAt(media(KindMediaFile, "probed"), "S16/clustarr-probes", live(before), false)
+	assert.Equal(t, 1.0, counted(t, metrics.StartShadowLiveTotal, "MediaFile", "S16/clustarr-probes"))
+	w.judge(ctx, media(KindMediaFile, "probed-and-ready"), atStart, wrote("mediaInfo", "conditions[Probed]{status:False>True}", "conditions[Ready]{status:False>True}"))
+	w.noteAt(media(KindMediaFile, "probed-and-ready"), "S16/clustarr-probes", live(before), false)
+	assert.Equal(t, m0+2, missed())
+
+	w.closeShadow()
+	assert.Equal(t, m0+6, missed(), "asked-in-start, unstamped, caught-up and other-bucket are misses at the settle")
 }

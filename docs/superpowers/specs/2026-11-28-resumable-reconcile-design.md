@@ -953,6 +953,51 @@ during it (02:47), taken in by the start-up pass ahead of the segments bucket's 
 the `transcode{phase:->Planned}` ones are newly planned, a miss under the tightened R1.
 The tuner rendered once at this start (`Channels`), against three at set 14's.
 
+Ruled on set 15 (the architect, 2026-11-29):
+
+- **A start during which a dependency was down is not representative**, and no judge rule
+  exempts its writes: the judge cannot tell lost work from harmful work. The kill and the
+  outage keep every image, so no agent restarts: they are the clean candidates.
+- **No agent is no answer.** A listing lookup that fails because nothing serves it
+  (NoAgent) leaves an item whose listing an earlier pass synced as it was: the synced
+  condition and Ready stand, nothing is written, the pass asks again at its retry. Status
+  moves only on an answer. Built for every kind that keeps a listing -- Album
+  (TracksSynced), Artist (AlbumsSynced), Series (EpisodesSynced), Author (BooksSynced),
+  Comic (IssuesSynced) -- as `rollup.KeptThroughNoAgent`; tested on the Album (a lookup no
+  agent answered leaves its version; falsified by flipping on NoAgent). The test found a
+  write on every kept pass besides: the kept listing (`TracksFromStatus`, and its copy in
+  `reassertKnownStatus`) claimed `explicit: false` on each track where a synced listing
+  claims nothing, which moved the catalog manager's fields; both now claim it only when
+  set (falsified by claiming it again). The empty release cache at a start (about 6,900
+  lookups a start-up pass) is recorded, not persisted: 2.4 removes the burst.
+- **R1b, a worker's answer to a request made before the start.** A record bucket's live
+  wake excuses a start-up pass's write when the request predates the lease, by the
+  record's own stamp; the entry was delivered live, above the reckoning's floor; and every
+  moved field is in the block that bucket feeds (probes: the probe fields and the Probed
+  condition; transcodes: `transcode`; grafts: `graft`; subtitles: `subtitles`, `sidecars`;
+  markers and segments: `markers`). A bucket whose records carry no stamp excuses nothing.
+  As built: the record source hands a live entry's stamp (`requestedAt`, the header's) to
+  the loop's queue with the entry's adds (`recordsource.Stamped`), never a catch-up's; the
+  shadow notes when the lease was held. A segments record had no stamp: the plan's publish
+  time now rides the analysis task (`AnalyzeTask.RequestedAt`) into every record the
+  worker writes. Tested in the shadow (stamped before and after the lease, none, a
+  catch-up's, another bucket, beyond the block; falsified four ways), the source (a live
+  entry's stamp, a catch-up's none), the planner and the worker.
+- **The newly planned transcodes** were not a probe answered after the lease: the six
+  (One Piece s13e19-24) were probed at 02:26 and planned at 02:54:47, on admission's
+  window grants once four transcodes finished between 02:52:51 and 02:54:59 and freed the
+  window. A grant wakes its file through S22.
+- **Republish on evidence, not on a timer.** No leader-local tick memory: it is empty at
+  every start, so the start-up pass would republish a tick for every requested, unclaimed
+  task. The plan records the task's stream sequence in the request record it writes
+  anyway; the due time is a tick from what is on record (RequestedAt + k x
+  republishEvery); at each tick a pass reads the stream for that sequence (a read) and
+  republishes only when the task is gone and the request unclaimed. A Resume publishes once
+  per recorded reset. The segment plan gets an ask on record in `status.markers` (when,
+  for which probe hash and analyzer version), published when none stands for this hash and
+  version, due at the ask plus a timeout and the same evidence rule after. The file time
+  test stays out of the tree until these land.
+
 **Owed, from the review of the tightening** (the architect, 2026-11-29):
 
 - A waiting block whose message moved and whose reason did not is a miss: the judge never

@@ -302,8 +302,13 @@ func TracksFromStatus(existing []catalogv1alpha1.Track, files map[string]string)
 			WithNumber(tr.Number).
 			WithAbsoluteNumber(tr.AbsoluteNumber).
 			WithTitle(tr.Title).
-			WithDurationMs(tr.DurationMs).
-			WithExplicit(tr.Explicit)
+			WithDurationMs(tr.DurationMs)
+		// explicit is claimed only when set: BuildTracks never sets it, and a
+		// kept listing that claimed false where a synced one claims nothing
+		// moved the catalog manager's fields -- a write on every kept pass.
+		if tr.Explicit {
+			tc = tc.WithExplicit(true)
+		}
 		if f := files[tr.RecordingID]; f != "" {
 			tc = tc.WithFileRef(f)
 		}

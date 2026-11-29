@@ -561,6 +561,11 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, alb *catalogv1alpha1.A
 	ts := r.syncTracks(ctx, alb, artistObj.Spec.MetadataProfile, files)
 	tracksSynced := false
 	switch {
+	case rollup.KeptThroughNoAgent(alb.Status.Conditions, conditionTracksSynced, ts.err):
+		// No agent answered, and the listing an earlier pass synced is
+		// kept: TracksSynced and Ready stay as they were, and the pass asks
+		// again at its retry (ts.retryAt).
+		tracksSynced = true
 	case ts.err != nil:
 		reason := events.ClassifyRequestError(ts.err).Reason()
 		r.reporter().WarnEdge(alb, alb.Status.Conditions, conditionTracksSynced, metav1.ConditionFalse, reason, "track listing RPC failed: %s", ts.err.Error())
@@ -703,8 +708,13 @@ func reassertKnownStatus(statusAC *catalogac.AlbumStatusApplyConfiguration, alb 
 				WithNumber(tr.Number).
 				WithAbsoluteNumber(tr.AbsoluteNumber).
 				WithTitle(tr.Title).
-				WithDurationMs(tr.DurationMs).
-				WithExplicit(tr.Explicit)
+				WithDurationMs(tr.DurationMs)
+			// explicit is claimed only when set: BuildTracks never sets it, and a
+			// kept listing that claimed false where a synced one claims nothing
+			// moved the catalog manager's fields -- a write on every kept pass.
+			if tr.Explicit {
+				tc = tc.WithExplicit(true)
+			}
 			if tr.FileRef != nil {
 				tc = tc.WithFileRef(*tr.FileRef)
 			}

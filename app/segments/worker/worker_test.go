@@ -205,9 +205,12 @@ func (m message) Nak(context.Context, time.Duration) error { return nil }
 func (m message) Term(context.Context, string) error       { return nil }
 func (m message) InProgress(context.Context) error         { return nil }
 
+// taskAsked is when the loop asked for every test task's analysis.
+var taskAsked = time.Date(2026, 11, 29, 2, 26, 0, 0, time.UTC)
+
 func taskOf(t *testing.T, kind string, files ...string) events.Message {
 	t.Helper()
-	task := schema.AnalyzeTask{Namespace: "media", Key: "show-s01", Kind: kind}
+	task := schema.AnalyzeTask{Namespace: "media", Key: "show-s01", Kind: kind, RequestedAt: taskAsked}
 	for _, f := range files {
 		task.Files = append(task.Files, schema.AnalyzeFile{
 			MediaFile: f, UID: "uid-" + f, Path: f, ProbeHash: "hash-" + f, DurationMs: duration * 1000, Due: true,
@@ -259,6 +262,7 @@ func TestASeasonGetsIntrosAndCredits(t *testing.T) {
 		cr := kinds(r)["credits"]
 		assert.InDelta(t, (duration-30)*1000, cr.StartMs, 2000, "%s credits", f)
 		assert.Equal(t, segments.SourceAnalysis, cr.Source)
+		assert.Equal(t, taskAsked, r.RequestedAt, "%s: the record carries when the loop asked", f)
 	}
 }
 
@@ -283,6 +287,7 @@ func TestADecodeFailureIsThatFilesError(t *testing.T) {
 	assert.Equal(t, "Error", got["e2"].Result)
 	require.NotNil(t, got["e2"].LastError)
 	assert.Contains(t, got["e2"].LastError.Message, "Invalid data")
+	assert.Equal(t, taskAsked, got["e2"].RequestedAt, "an Error answers the request too")
 	assert.Equal(t, "Found", got["e1"].Result, "its siblings go on")
 	assert.Contains(t, kinds(got["e1"]), "intro", "two decodable files still share an intro")
 }
