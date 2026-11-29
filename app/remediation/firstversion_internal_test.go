@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // listedWhen is a handler's registration with its informer whose initial
@@ -233,4 +234,61 @@ func TestAMissOnATimerSaysWhichPassAskedForItAndWhatWasStored(t *testing.T) {
 	sh.mu.Lock()
 	assert.Equal(t, now.Add(time.Minute), sh.given[asked].at)
 	sh.mu.Unlock()
+}
+
+// A start-up pass's write confined to the block a leader-local ledger owns
+// is held until the start settles, and is no miss if that ledger's own
+// source wakes the key first or later in the start: the admission ledger
+// is rebuilt at every start and rewords a waiting file's transcode block
+// itself (set 14's start on talos). Only that source excuses, and only
+// that block: a write that moved another block too, or one woken by a
+// record bucket, is a miss.
+func TestAWriteALedgersOwnWakeMakesIsNoMiss(t *testing.T) {
+	ctx := context.Background()
+	start := &recordedStart{
+		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 10}},
+		head:    map[string]int64{"MediaFile": 10},
+		known: map[Key]bool{
+			media(KindMediaFile, "waiting"): true, media(KindMediaFile, "woken-first"): true, media(KindMediaFile, "unwoken"): true,
+			media(KindMediaFile, "also-path"): true, media(KindMediaFile, "by-bucket"): true, media(KindMediaFile, "other-ledger"): true,
+		},
+	}
+	w, ws, _, get := shadowHarness(t, start)
+	require.NoError(t, w.reckon(ctx, ws, get, nil))
+	atStart := []string{"S1" + StartSuffix}
+	wrote := func(fields ...string) *passInfo { return &passInfo{wrote: true, by: "status", fields: fields} }
+	missed := func() float64 { return counted(t, metrics.StartShadowMissedTotal, "MediaFile", "status") }
+	live := func() float64 { return counted(t, metrics.StartShadowLiveTotal, "MediaFile", "S22/admission") }
+	m0, l0 := missed(), live()
+
+	// Written first, woken by the ledger after.
+	w.judge(ctx, media(KindMediaFile, "waiting"), atStart, wrote("transcode{reason:WaitingForSlot>PoolDraining}"))
+	assert.Equal(t, m0, missed(), "a write the ledger's wake makes too was counted at once")
+	w.noteAt(media(KindMediaFile, "waiting"), "S22/admission", wakeAt{}, false)
+	assert.Equal(t, l0+1, live())
+	// Woken by the ledger before the start-up pass wrote.
+	w.noteAt(media(KindMediaFile, "woken-first"), "S22/admission", wakeAt{}, false)
+	w.judge(ctx, media(KindMediaFile, "woken-first"), atStart, wrote("transcode"))
+	assert.Equal(t, l0+2, live())
+	// Never woken by the ledger: a miss, at the settle.
+	w.judge(ctx, media(KindMediaFile, "unwoken"), atStart, wrote("transcode"))
+	// Another block moved too: a miss at once.
+	w.judge(ctx, media(KindMediaFile, "also-path"), atStart, wrote("path", "transcode"))
+	assert.Equal(t, m0+1, missed(), "a write beyond the ledger's block was held")
+	// A record bucket's wake excuses nothing.
+	w.judge(ctx, media(KindMediaFile, "by-bucket"), atStart, wrote("transcode"))
+	w.noteAt(media(KindMediaFile, "by-bucket"), "S16/clustarr-probes", wakeAt{}, false)
+	assert.Equal(t, m0+1, missed())
+	// Nor does another ledger's: a dispatch block is the dispatch ledger's
+	// to reword, not admission's.
+	w.judge(ctx, media(KindMediaFile, "other-ledger"), atStart, wrote("searchDispatch"))
+	w.noteAt(media(KindMediaFile, "other-ledger"), "S22/admission", wakeAt{}, false)
+	assert.Equal(t, l0+2, live(), "a ledger excused a write to another ledger's block")
+
+	w.closeShadow()
+	assert.Equal(t, m0+4, missed(), "the held misses no ledger wake excused were not counted at the settle")
+	assert.Equal(t, l0+2, live())
+	// After the settle a wake excuses nothing.
+	w.noteAt(media(KindMediaFile, "unwoken"), "S22/admission", wakeAt{}, false)
+	assert.Equal(t, l0+2, live())
 }

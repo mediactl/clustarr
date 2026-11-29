@@ -28,8 +28,9 @@ import (
 )
 
 // movedFields names what an apply changed, by top-level status field and by
-// condition type, and never a value: a film whose phase moved, whose
-// Available condition's transition time moved, and that gained a path.
+// condition type, with the enumerated values that moved and never another:
+// a film whose phase moved, whose Available condition's transition time
+// moved, and that gained a path.
 func TestMovedFieldsNamesTheFieldsAnApplyChanged(t *testing.T) {
 	at := metav1.NewTime(time.Date(2026, 11, 28, 20, 0, 0, 0, time.UTC))
 	later := metav1.NewTime(at.Add(time.Minute))
@@ -46,7 +47,7 @@ func TestMovedFieldsNamesTheFieldsAnApplyChanged(t *testing.T) {
 	after.Status.Path = "/data/media/movies/Heat (1995)"
 	after.Status.Conditions[0].LastTransitionTime = later
 	got := MovedFields(before, after)
-	assert.Equal(t, []string{"conditions[Available]", "path", "phase"}, got)
+	assert.Equal(t, []string{"conditions[Available]", "path", "phase{Unavailable>Transcoded}"}, got)
 	for _, f := range got {
 		assert.NotContains(t, f, "Heat", "a value was named")
 	}
@@ -54,5 +55,27 @@ func TestMovedFieldsNamesTheFieldsAnApplyChanged(t *testing.T) {
 	gone := before.DeepCopy()
 	gone.Status.Conditions = gone.Status.Conditions[:1]
 	gone.Status.Phase = ""
-	assert.Equal(t, []string{"conditions[Ready]", "phase"}, MovedFields(before, gone), "a field or a condition an apply released is not named")
+	assert.Equal(t, []string{"conditions[Ready]{reason:Reconciled>-,status:True>-}", "phase{Unavailable>-}"}, MovedFields(before, gone), "a field or a condition an apply released is not named")
+}
+
+// A block's enumerated values are named before and after -- the transcode
+// block's reason -- and its free text never is: the message, the profile's
+// path, a title.
+func TestMovedFieldsNamesABlocksEnumsAndNoText(t *testing.T) {
+	before := &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "one-piece-s14e26"}}
+	before.Status.Transcode = &catalogv1alpha1.TranscodeState{
+		Phase: catalogv1alpha1.TranscodePhasePlanned, Reason: "WaitingForSlot", Message: "waiting for a free intel slot",
+	}
+	after := before.DeepCopy()
+	after.Status.Transcode.Reason, after.Status.Transcode.Message = "PoolDraining", "the pool for One Piece is draining at /data/media/tv"
+	got := MovedFields(before, after)
+	assert.Equal(t, []string{"transcode{reason:WaitingForSlot>PoolDraining}"}, got)
+	for _, f := range got {
+		assert.NotContains(t, f, "One Piece")
+		assert.NotContains(t, f, "/data")
+		assert.NotContains(t, f, "waiting")
+	}
+	text := before.DeepCopy()
+	text.Status.Transcode.Message = "something else entirely"
+	assert.Equal(t, []string{"transcode"}, MovedFields(before, text), "a block whose text alone moved names no value")
 }
