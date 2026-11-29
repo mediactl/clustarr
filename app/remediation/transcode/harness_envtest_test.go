@@ -84,6 +84,9 @@ type harness struct {
 	clock   *clockwork.FakeClock
 	dir     string
 	profile *transcodev1alpha1.TranscodeProfile
+	// r is the loop; cache the client its passes read through.
+	r     *remediation.Reconciler
+	cache client.Client
 
 	publishes atomic.Int32 // task publishes the loop made
 	down      atomic.Bool  // task publishes fail while set (NATS down)
@@ -125,6 +128,9 @@ type harnessOptions struct {
 	// seed creates objects before the manager starts, so the loop's
 	// applied-status memo (§3.7) never sees a write it did not make.
 	seed func(h *harness)
+	// direct leaves the loop off the manager: no watch or timer passes a
+	// file, only the test (h.pass), so what a pass did is that pass's own.
+	direct bool
 }
 
 // newHarness starts the manager. Seeded objects exist when it returns.
@@ -154,7 +160,7 @@ func newHarness(t *testing.T, o harnessOptions) *harness {
 		env := &remediation.Env{
 			Reader: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Bus: h.bus,
 			IO:    remediation.NewIOExecutorFuncs(4, h.stat, h.readDir),
-			Pacer: records.NewPacer(records.DefaultRates(), time.Now), DataDir: h.dir,
+			Pacer: records.NewPacer(records.DefaultRates(), h.clock.Now), DataDir: h.dir,
 		}
 		d := remediationmanager.Deps{
 			Env: env, Manager: mgr,
@@ -166,8 +172,11 @@ func newHarness(t *testing.T, o harnessOptions) *harness {
 			return err
 		}
 		r.Ledger, r.Clock = h.ledger, h.clock.Now
-		if err := r.SetupWithManager(mgr); err != nil {
-			return err
+		h.r, h.cache = r, mgr.GetClient()
+		if !o.direct {
+			if err := r.SetupWithManager(mgr); err != nil {
+				return err
+			}
 		}
 		h.probeAgent(t)
 		return transcodemanager.Register(mgr, h.bus, transcodemanager.Options{
@@ -277,7 +286,14 @@ func (h *harness) outputTag(t *testing.T) string {
 // returns its logical path.
 func (h *harness) write(t *testing.T, name string) string {
 	t.Helper()
-	logical := "/data/media/movies/" + name + "/" + name + ".mkv"
+	return h.writeAs(t, name, ".mkv")
+}
+
+// writeAs is write with the file's extension (".mp4" probes as a transcode
+// of the harness's profile).
+func (h *harness) writeAs(t *testing.T, name, ext string) string {
+	t.Helper()
+	logical := "/data/media/movies/" + name + "/" + name + ext
 	require.NoError(t, os.MkdirAll(filepath.Dir(h.local(logical)), 0o755))
 	require.NoError(t, os.WriteFile(h.local(logical), []byte("source "+name), 0o644))
 	// A whole second, as spec.modTime carries it: the probe hash of the
@@ -291,8 +307,14 @@ func (h *harness) write(t *testing.T, name string) string {
 // domain does (spec only), and returns the file.
 func (h *harness) create(t *testing.T, name string) *catalogv1alpha1.MediaFile {
 	t.Helper()
+	return h.createAs(t, name, ".mkv")
+}
+
+// createAs is create with the file's extension.
+func (h *harness) createAs(t *testing.T, name, ext string) *catalogv1alpha1.MediaFile {
+	t.Helper()
 	ctx := context.Background()
-	logical := h.write(t, name)
+	logical := h.writeAs(t, name, ext)
 	fi, err := os.Stat(h.local(logical))
 	require.NoError(t, err)
 	remediationtest.MustMovie(t, ctx, h.c, ns, name, "hd")

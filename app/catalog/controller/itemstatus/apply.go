@@ -30,8 +30,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -409,9 +411,21 @@ func enumChanges(block string, was, now json.RawMessage) string {
 		if len(raw) == 0 || json.Unmarshal(raw, &v) != nil {
 			return out
 		}
-		if s, ok := v.(string); ok {
+		switch s := v.(type) {
+		case string:
 			if enumKey(block, block) && identifier.MatchString(s) {
 				out[""] = s
+			}
+			return out
+		case bool:
+			// A top-level flag or count (hasFile, trackFileCount) says no
+			// more than a phase does, and its direction is what a start's
+			// comparison needs to tell a correction from a regression.
+			out[""] = strconv.FormatBool(s)
+			return out
+		case float64:
+			if s == math.Trunc(s) && math.Abs(s) < 1e15 {
+				out[""] = strconv.FormatInt(int64(s), 10)
 			}
 			return out
 		}

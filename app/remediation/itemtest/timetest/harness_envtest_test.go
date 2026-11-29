@@ -19,10 +19,7 @@ package timetest_test
 
 import (
 	"context"
-	"encoding/json"
 	"os"
-	"regexp"
-	"sort"
 	"testing"
 	"time"
 
@@ -39,6 +36,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/itemtest/looptest"
+	"github.com/mediactl/clustarr/app/remediation/remediationtest"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/quality"
 	"github.com/mediactl/clustarr/pkg/quality/catalogue"
@@ -115,64 +113,20 @@ func seed(t *testing.T, l *looptest.Loop, obj client.Object, manager k8s.FieldMa
 
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 
-// far is how far past its last word an item with no due time is read: past
-// every backoff, window and ttl a rule here uses.
-const far = 400 * 24 * time.Hour
+// far is how far past its last word an item with no due time is read.
+const far = remediationtest.Far
 
 // stamps is every moment written in the objects, as they are stored.
-var stampRE = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z`)
-
 func stamps(t *testing.T, l *looptest.Loop, objs ...client.Object) []time.Time {
 	t.Helper()
-	var out []time.Time
-	for _, o := range objs {
-		fresh := o.DeepCopyObject().(client.Object)
-		require.NoError(t, l.API.Get(l.Ctx, client.ObjectKeyFromObject(o), fresh))
-		raw, err := json.Marshal(fresh)
-		require.NoError(t, err)
-		for _, s := range stampRE.FindAllString(string(raw), -1) {
-			if at, err := time.Parse(time.RFC3339Nano, s); err == nil {
-				out = append(out, at)
-			}
-		}
-	}
+	out, err := remediationtest.Stamps(l.Ctx, l.API, objs...)
+	require.NoError(t, err)
 	return out
 }
 
-// moments are the moments after from and before until at which an item is
-// read again: spread from a second on, each half as far again as the last,
-// and at every edge a rule could have -- each moment written in the item
-// and its parents, shifted by each window the kind's rules use, a second
-// before, on, and a second after. Bugs live at the edges, and a spread
-// alone steps over them.
+// moments are the moments the item is read again at (remediationtest.Moments).
 func moments(from, until time.Time, written []time.Time, windows []time.Duration) []time.Time {
-	var out []time.Time
-	add := func(at time.Time) {
-		if at.After(from) && at.Before(until) {
-			out = append(out, at)
-		}
-	}
-	for d := time.Second; from.Add(d).Before(until); d += d/2 + time.Second {
-		add(from.Add(d))
-	}
-	shifts := append([]time.Duration{0}, windows...)
-	for _, w := range written {
-		for _, s := range shifts {
-			for _, edge := range []time.Duration{-time.Second, 0, time.Second} {
-				add(w.Add(s + edge))
-				add(w.Add(-s + edge))
-			}
-		}
-	}
-	add(until.Add(-time.Second))
-	sort.Slice(out, func(i, j int) bool { return out[i].Before(out[j]) })
-	uniq := out[:0]
-	for i, at := range out {
-		if i == 0 || !at.Equal(out[i-1]) {
-			uniq = append(uniq, at)
-		}
-	}
-	return uniq
+	return remediationtest.Moments(from, until, written, windows)
 }
 
 // holds is the time test of one item at rest. It passes the item at the
