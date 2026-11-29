@@ -46,10 +46,10 @@ func TestImageSetDialogAppliesASetToASeries(t *testing.T) {
 	srv, c := movieFixture(t, true)
 	page := detailPage(t, srv, "/library/default/movie/nerve")
 	bar := section(t, page, `data-toolbar`)
-	requireTag(t, bar, `data-action="image-set"`, `data-toolbar-button`, `title="Image Set"`)
-	require.Regexp(t, `>\s*Images\s*<`, bar, "the button reads one word; the dialog's name is its title")
+	requireTag(t, bar, `data-action="image-set"`, `data-slot="dropdown-menu-item"`, `data-open-dialog="imageset-nerve"`)
+	require.Contains(t, bar, "Images…", "a row that opens a sheet ends in …")
 	dlg := section(t, page, `data-imageset-dialog="nerve"`)
-	require.Contains(t, dlg, "Image Set - Nerve")
+	require.Contains(t, dlg, ">Images<", "the sheet's title")
 	require.Contains(t, dlg, `name="yaml"`)
 	require.Contains(t, dlg, `action="/library/default/movie/nerve/imageset"`)
 
@@ -105,7 +105,9 @@ func TestImageSetDialogPinsASetAndOptsOut(t *testing.T) {
 	srv, c := seriesFixtureWithActions(t)
 	page := detailPage(t, srv, "/library/default/series/andor")
 	dlg := section(t, page, `data-imageset-dialog="andor"`)
-	require.Contains(t, dlg, `action="/library/default/series/andor/imageset/policy"`)
+	// One sheet, one Save: the MediUX choice posts with the set.
+	require.Contains(t, dlg, `action="/library/default/series/andor/imageset"`)
+	require.Contains(t, dlg, `name="policy"`)
 	require.Contains(t, dlg, `data-imageset-auto`)
 	require.Contains(t, dlg, ` checked`, "auto by default")
 
@@ -129,4 +131,12 @@ func TestImageSetDialogPinsASetAndOptsOut(t *testing.T) {
 
 	rec = postForm(t, srv, "/library/default/series/andor/imageset/policy", url.Values{"return": {"/library/default/series/andor"}, "auto": {"true"}, "set": {"sharivari"}}, false)
 	require.NotEqual(t, http.StatusSeeOther, rec.Code, "neither an id nor a set URL")
+
+	// The sheet's one Save: the choice with no set pasted applies the
+	// choice alone.
+	rec = postForm(t, srv, "/library/default/series/andor/imageset", url.Values{"return": {"/library/default/series/andor"}, "policy": {"true"}, "yaml": {""}, "set": {"41471"}}, false)
+	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "andor"}, &sr))
+	require.Equal(t, "41471", sr.Spec.ImageSetID, "the sheet's Save pins the set")
+	require.Equal(t, catalogv1.ImageSetNone, sr.Spec.ImageSet, "its switch off opts out")
 }

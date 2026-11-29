@@ -41,6 +41,21 @@ import (
 
 // requireTag finds the one element carrying anchor and asserts every other
 // attribute is on that same element, whatever order templ wrote them in.
+// requireAction requires the element carrying data-action=action to say
+// words: a bar button's title, or a "…" menu row's own text (a row has no
+// tooltip; it reads the whole action). words are as the HTML escapes them.
+func requireAction(t *testing.T, body, action, words string) {
+	t.Helper()
+	anchor := `data-action="` + action + `"`
+	if strings.Contains(tagWith(t, body, anchor), `title="`+words+`"`) {
+		return
+	}
+	rest := body[strings.Index(body, anchor):]
+	end := strings.Index(rest, "</div>")
+	require.GreaterOrEqual(t, end, 0, "the element carrying %s", anchor)
+	require.Contains(t, rest[:end], words, "the element carrying %s reads its action", anchor)
+}
+
 func requireTag(t *testing.T, body, anchor string, attrs ...string) string {
 	t.Helper()
 	tag := tagWith(t, body, anchor)

@@ -138,16 +138,34 @@ func deleteFilesLine(d Detail) string {
 // checkboxes, both off. It is shadcn-templ's alert dialog (since
 // 2026-11-04): a destructive question that a click beside it does not
 // dismiss.
+//
+// In the bar's "…" menu (actionMode) it is the last row, red, after a
+// separator, and the alert stands beside the menu (the designer's
+// component round, 2026-11-28): its title the question, its button the
+// verb and the kind ("Delete Movie").
 templ deleteDialog(d Detail) {
+	switch actionMode(ctx) {
+		case actionMenu:
+			@actionMenuItem("trash-2", "Delete…", templ.Attributes{"data-open-dialog": "delete-" + d.Item.Ref.Name, "data-action": "delete"}, true)
+		case actionHost:
+			@deleteAlert(d, false)
+		default:
+			@deleteAlert(d, true)
+	}
+}
+
+templ deleteAlert(d Detail, trigger bool) {
 	@alertdialog.AlertDialog(alertdialog.Props{ID: "delete-" + d.Item.Ref.Name}) {
-		@button.Button(actionButtonProps(deleteTriggerAttrs(ctx))) {
-			@icon.Icon("trash-2")()
-			<span>Delete</span>
+		if trigger {
+			@button.Button(actionButtonProps(deleteTriggerAttrs(ctx))) {
+				@icon.Icon("trash-2")()
+				<span>Delete</span>
+			}
 		}
 		@alertdialog.Content() {
 			@alertdialog.Header() {
 				@alertdialog.Title() {
-					{ "Delete " + d.Item.Title }
+					{ "Delete “" + d.Item.Title + "”?" }
 				}
 				@alertdialog.Description() {
 					if dir := DeleteFolder(d); dir != "" {
@@ -188,7 +206,7 @@ templ deleteDialog(d Detail) {
 						Cancel 
 					}
 					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Attributes: templ.Attributes{"data-action": "delete-confirm"}}) {
-						Delete 
+						{ "Delete " + kindLabel(d.Item.Kind) }
 					}
 				}
 			</form>

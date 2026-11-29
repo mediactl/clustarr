@@ -218,7 +218,7 @@ func TestStandaloneBookPageNamesNoAuthor(t *testing.T) {
 	// offers the import list exclusion, keyed by the book's Open Library
 	// work (catalogv1.ExclusionKindFor, since 2026-11-10).
 	requireTag(t, page, `data-action="delete"`)
-	require.Contains(t, page, "Delete A Standalone Book")
+	require.Contains(t, page, "Delete “A Standalone Book”?", "the alert asks, naming the book")
 	requireTag(t, page, `action="/library/default/book/standalone/delete"`)
 	requireTag(t, page, `name="files"`, `value="true"`)
 	requireTag(t, page, `name="exclude"`, `value="true"`)

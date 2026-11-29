@@ -70,8 +70,8 @@ func TestAuthorPageIsTheSeriesPageWithItsBooksInline(t *testing.T) {
 
 	// The action bar: Refresh & Scan, Search Monitored Books, Rename, Edit
 	// and Delete; an author has no interactive search of its own.
-	requireTag(t, page, `data-action="refresh-metadata"`, `title="Refresh &amp; Scan"`)
-	requireTag(t, page, `data-action="search-now"`, `title="Search Monitored Books"`)
+	requireAction(t, page, "refresh-metadata", "Refresh &amp; Scan")
+	requireAction(t, page, "search-now", "Search Monitored Books")
 	require.Contains(t, page, `data-action="rename-dry-run"`)
 	require.Contains(t, page, `data-action="rename-apply"`)
 	require.Contains(t, page, `data-edit-dialog="le-guin"`)

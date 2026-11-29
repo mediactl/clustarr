@@ -440,6 +440,16 @@
       }, 0);
       return;
     }
+    // A menu row that submits a form beside the menu (an item's "…").
+    var submitter = e.target.closest("[data-submit-form]");
+    if (submitter) {
+      e.preventDefault();
+      var form = document.getElementById(submitter.getAttribute("data-submit-form"));
+      setTimeout(function () {
+        if (form && form.requestSubmit) form.requestSubmit();
+      }, 0);
+      return;
+    }
     var remove = e.target.closest("[data-filter-remove]");
     if (remove) {
       e.preventDefault();

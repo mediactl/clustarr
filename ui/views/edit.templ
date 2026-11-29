@@ -192,19 +192,35 @@ func lazyEditFields(kind commonv1.MediaKind) bool {
 // ui/actions.EditItem), which patches those spec leaves and returns to the
 // page. A book's and an album's profile is in its block (profileInBlock),
 // since each is an override of its parent's.
+//
+// It is an edit sheet ("Cancel | Edit Movie | Save", the item under the
+// title); the bar's "…" menu opens it (actionMode), the sheet standing
+// beside the menu.
 templ editDialog(d Detail) {
-	@dialog.Dialog(dialog.Props{ID: "edit-" + d.Item.Ref.Name}) {
-		@button.Button(actionButtonProps(editTriggerAttrs(ctx))) {
-			@icon.Icon("wrench")()
-			<span>Edit</span>
-		}
-		@dialog.Content(dialog.ContentProps{Attributes: templ.Attributes{"data-edit-dialog": d.Item.Ref.Name}}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					{ "Edit - " + d.Item.Title }
-				}
-			}
-			<form method="post" action={ templ.URL(libraryActionURL(d.Item, "edit")) } class="space-y-4" data-edit-form>
+	switch actionMode(ctx) {
+		case actionMenu:
+			@actionMenuItem("wrench", "Edit…", templ.Attributes{"data-open-dialog": "edit-" + d.Item.Ref.Name, "data-action": "edit-item"}, false)
+		case actionHost:
+			@editSheet(d, nil)
+		default:
+			@editSheet(d, editTrigger())
+	}
+}
+
+// editTrigger is the sheet's own button, inside its root (dialog.Trigger).
+templ editTrigger() {
+	@button.Button(actionButtonProps(editTriggerAttrs(ctx))) {
+		@icon.Icon("wrench")()
+		<span>Edit</span>
+	}
+}
+
+templ editSheet(d Detail, trigger templ.Component) {
+	@Sheet(SheetProps{ID: "edit-" + d.Item.Ref.Name, Kind: SheetEdit, Title: "Edit " + kindLabel(d.Item.Kind), Subtitle: d.Item.Title, Size: FormDialogSm,
+		FormID: "edit-form-" + d.Item.Ref.Name, SubmitAttrs: templ.Attributes{"data-action": "edit-save"}, Trigger: trigger,
+		Attributes: templ.Attributes{"data-edit-dialog": d.Item.Ref.Name}}) {
+		<form id={ "edit-form-" + d.Item.Ref.Name } method="post" action={ templ.URL(libraryActionURL(d.Item, "edit")) } data-edit-form>
+			<div data-sheet-group>
 				<input type="hidden" name="return" value={ libraryDetailPath(d.Item) }/>
 				<input type="hidden" name="monitored" value="false"/>
 				@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
@@ -229,16 +245,8 @@ templ editDialog(d Detail) {
 				if lazyEditFields(d.Item.Kind) {
 					@editFieldsPlaceholder(d)
 				}
-				@dialog.Footer() {
-					@button.Button(button.Props{Variant: button.VariantOutline, Attributes: dialog.Close(ctx)}) {
-						Cancel 
-					}
-					@button.Button(button.Props{Type: button.TypeSubmit, Attributes: templ.Attributes{"data-action": "edit-save"}}) {
-						Save 
-					}
-				}
-			</form>
-		}
+			</div>
+		</form>
 	}
 }
 

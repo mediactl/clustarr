@@ -61,6 +61,7 @@ import (
 
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/dialog"
+	"github.com/mediactl/clustarr/ui/components/utils"
 )
 
 // The app's one modal region (owner, 2026-11-17: "Modifying or adding
@@ -88,71 +89,96 @@ func ModalOpen(extra templ.Attributes) templ.Attributes {
 	return out
 }
 
-// FormDialogSize is a form dialog's width.
+// FormDialogSize is a sheet's width.
 type FormDialogSize string
 
 const (
-	// FormDialogSm is 32rem, one column: an item's edit, an add form.
+	// FormDialogSm is 32rem, one column: an item's edit, an add form, a
+	// picker.
 	FormDialogSm FormDialogSize = "sm"
-	// FormDialogMd is 48rem, two columns: most settings kinds.
+	// FormDialogMd is 42.5rem, two columns: most settings kinds.
 	FormDialogMd FormDialogSize = "md"
-	// FormDialogLg is 64rem: settings kinds with row editors.
+	// FormDialogLg is 52rem: settings kinds with row editors.
 	FormDialogLg FormDialogSize = "lg"
+	// FormDialogXl is 72rem: a sheet that holds a results table (an
+	// interactive search, an item's details and files).
+	FormDialogXl FormDialogSize = "xl"
 )
 
-// FormDialogProps is one form in the modal region.
-type FormDialogProps struct {
-	// Title is the action: "Edit indexer nyaasi", "New root folder".
-	Title string
-	// Description is clamped to two lines.
-	Description string
+// SheetKind is what a sheet does (style guide §4.5.4, the designer's
+// component round, 2026-11-28), which picks its bar: an edit's "Cancel |
+// title | the verb", a read-only sheet's "| title | Done", a picker's
+// "Cancel | title |" (a row chosen closes it).
+type SheetKind string
+
+const (
+	SheetEdit    SheetKind = "edit"
+	SheetDetails SheetKind = "details"
+	SheetPicker  SheetKind = "picker"
+)
+
+// SheetProps is one sheet: every sheet in the app is this frame, the
+// settings forms' (FormDialog) and the inline ones alike.
+type SheetProps struct {
+	// ID is the dialog's; a trigger elsewhere opens it with
+	// dialog.TriggerFor(ID) or [data-open-dialog=ID].
+	ID   string
+	Kind SheetKind
+	// Title is the short name ("Edit Movie", "Interactive Search"); the
+	// context goes in Subtitle ("Arrival (2016)"), centred under it.
+	Title    string
+	Subtitle string
 	// Size defaults to FormDialogMd.
 	Size FormDialogSize
-	// FormID is the id of the <form data-modal-form> in the body, which the
-	// footer's submit submits.
-	FormID string
-	// Submit is the submit's word, "Save" by default.
+	// FormID is the edit's form, which the verb submits; Submit is the
+	// verb, "Save" by default.
+	FormID      string
 	Submit      string
 	SubmitAttrs templ.Attributes
-	// HideSubmit is a read-only view: the footer's one button reads Close.
-	HideSubmit bool
-	// Guard has a changed form ask before the dialog closes.
-	Guard bool
-	// Extra are the footer's leading actions (Delete); nil for none.
+	// DefaultOpen opens a sheet as it lands (a swap into a page's region).
+	DefaultOpen bool
+	// DisablePointerDismissal keeps a half-filled form from a stray press
+	// on the backdrop.
+	DisablePointerDismissal bool
+	// Trigger renders inside the dialog's root, before the content.
+	Trigger templ.Component
+	// Extra is the body's last row: Delete, centred, in red.
 	Extra templ.Component
-	// Attributes are data-* hooks on the dialog's content.
+	// Attributes are data-* hooks on the content.
 	Attributes templ.Attributes
 }
 
-func (p FormDialogProps) size() string {
+func (p SheetProps) size() string {
 	if p.Size == "" {
 		return string(FormDialogMd)
 	}
 	return string(p.Size)
 }
 
-func (p FormDialogProps) submit() string {
+func (p SheetProps) kind() SheetKind {
+	if p.Kind == "" {
+		return SheetEdit
+	}
+	return p.Kind
+}
+
+func (p SheetProps) submit() string {
 	if p.Submit == "" {
 		return "Save"
 	}
 	return p.Submit
 }
 
-func (p FormDialogProps) contentAttrs() templ.Attributes {
-	out := templ.Attributes{"data-form-dialog": p.size(), "data-modal-fresh": true}
-	if p.Guard {
-		out["data-modal-guard"] = true
-	}
+func (p SheetProps) contentAttrs() templ.Attributes {
+	out := templ.Attributes{"data-form-dialog": p.size(), "data-sheet": string(p.kind())}
 	maps.Copy(out, p.Attributes)
 	return out
 }
 
-// FormDialog is the one shell for a form in the modal region; its children
-// are the body, which holds exactly one <form id=FormID data-modal-form>.
-// It is open as it lands. A press outside never closes it (a half-filled
-// form is not lost to a stray click); Escape, the X and Cancel do, after
-// asking when Guard is set and the form changed.
-func FormDialog(p FormDialogProps) templ.Component {
+// Sheet is the one frame of a sheet: its bar (the kind's), the subtitle
+// under the title, a scrolling body and the danger row last; no X and no
+// footer -- Escape, Back and the bar's leading or trailing word close it.
+func Sheet(p SheetProps) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -182,6 +208,16 @@ func FormDialog(p FormDialogProps) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
+			if p.Trigger != nil {
+				templ_7745c5c3_Err = p.Trigger.Render(ctx, templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, " ")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 			templ_7745c5c3_Var3 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 				templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 				templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
@@ -194,10 +230,6 @@ func FormDialog(p FormDialogProps) templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "  ")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
 				templ_7745c5c3_Var4 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 					templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 					templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
@@ -214,34 +246,34 @@ func FormDialog(p FormDialogProps) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Var5 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-						templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-						templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-						if !templ_7745c5c3_IsBuffer {
-							defer func() {
-								templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-								if templ_7745c5c3_Err == nil {
-									templ_7745c5c3_Err = templ_7745c5c3_BufErr
-								}
-							}()
+					if p.kind() == SheetDetails {
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<span></span>")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
 						}
-						ctx = templ.InitializeContext(ctx)
-						if p.HideSubmit {
-							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "Close")
-							if templ_7745c5c3_Err != nil {
-								return templ_7745c5c3_Err
+					} else {
+						templ_7745c5c3_Var5 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+							templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+							templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+							if !templ_7745c5c3_IsBuffer {
+								defer func() {
+									templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+									if templ_7745c5c3_Err == nil {
+										templ_7745c5c3_Err = templ_7745c5c3_BufErr
+									}
+								}()
 							}
-						} else {
+							ctx = templ.InitializeContext(ctx)
 							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "Cancel")
 							if templ_7745c5c3_Err != nil {
 								return templ_7745c5c3_Err
 							}
+							return nil
+						})
+						templ_7745c5c3_Err = button.Button(button.Props{Variant: button.VariantGhost, Class: "justify-self-start px-2 text-tint hover:bg-transparent hover:opacity-80", Attributes: utils.MergeAttributes(dialog.Close(ctx), templ.Attributes{"data-sheet-cancel": true})}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var5), templ_7745c5c3_Buffer)
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
 						}
-						return nil
-					})
-					templ_7745c5c3_Err = button.Button(button.Props{Variant: button.VariantGhost, Class: "justify-self-start px-2 text-tint hover:bg-transparent hover:opacity-80", Attributes: dialog.CloseFor(ModalDialogID)}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var5), templ_7745c5c3_Buffer)
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
 					}
 					templ_7745c5c3_Var6 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 						templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -258,7 +290,7 @@ func FormDialog(p FormDialogProps) templ.Component {
 						var templ_7745c5c3_Var7 string
 						templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(p.Title)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 132, Col: 15}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 159, Col: 15}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 						if templ_7745c5c3_Err != nil {
@@ -270,7 +302,8 @@ func FormDialog(p FormDialogProps) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					if !p.HideSubmit {
+					switch p.kind() {
+					case SheetEdit:
 						templ_7745c5c3_Var8 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 							templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 							templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
@@ -286,7 +319,7 @@ func FormDialog(p FormDialogProps) templ.Component {
 							var templ_7745c5c3_Var9 string
 							templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(p.submit())
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 136, Col: 19}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 164, Col: 20}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 							if templ_7745c5c3_Err != nil {
@@ -298,17 +331,7 @@ func FormDialog(p FormDialogProps) templ.Component {
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-					} else {
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<span></span>")
-						if templ_7745c5c3_Err != nil {
-							return templ_7745c5c3_Err
-						}
-					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</div>")
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					if p.Description != "" {
+					case SheetDetails:
 						templ_7745c5c3_Var10 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 							templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 							templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
@@ -321,18 +344,51 @@ func FormDialog(p FormDialogProps) templ.Component {
 								}()
 							}
 							ctx = templ.InitializeContext(ctx)
-							var templ_7745c5c3_Var11 string
-							templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(p.Description)
-							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 144, Col: 21}
-							}
-							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
+							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "Done")
 							if templ_7745c5c3_Err != nil {
 								return templ_7745c5c3_Err
 							}
 							return nil
 						})
-						templ_7745c5c3_Err = dialog.Description(dialog.DescriptionProps{Class: "line-clamp-2 text-center"}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var10), templ_7745c5c3_Buffer)
+						templ_7745c5c3_Err = button.Button(button.Props{Variant: button.VariantGhost, Class: "justify-self-end px-2 font-semibold text-tint hover:bg-transparent hover:opacity-80", Attributes: utils.MergeAttributes(dialog.Close(ctx), templ.Attributes{"data-sheet-done": true})}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var10), templ_7745c5c3_Buffer)
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+					default:
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<span></span>")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+					}
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</div>")
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					if p.Subtitle != "" {
+						templ_7745c5c3_Var11 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+							templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+							templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+							if !templ_7745c5c3_IsBuffer {
+								defer func() {
+									templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+									if templ_7745c5c3_Err == nil {
+										templ_7745c5c3_Err = templ_7745c5c3_BufErr
+									}
+								}()
+							}
+							ctx = templ.InitializeContext(ctx)
+							var templ_7745c5c3_Var12 string
+							templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(p.Subtitle)
+							if templ_7745c5c3_Err != nil {
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 176, Col: 18}
+							}
+							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
+							if templ_7745c5c3_Err != nil {
+								return templ_7745c5c3_Err
+							}
+							return nil
+						})
+						templ_7745c5c3_Err = dialog.Description(dialog.DescriptionProps{Class: "line-clamp-2 text-center"}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var11), templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
@@ -343,7 +399,7 @@ func FormDialog(p FormDialogProps) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<div data-modal-body>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<div data-modal-body>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -352,7 +408,7 @@ func FormDialog(p FormDialogProps) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				if p.Extra != nil {
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<div data-modal-extra data-modal-danger>")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<div data-modal-extra data-modal-danger>")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -360,12 +416,12 @@ func FormDialog(p FormDialogProps) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "</div>")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "</div>")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "</div>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "</div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -377,7 +433,97 @@ func FormDialog(p FormDialogProps) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = dialog.Dialog(dialog.Props{ID: ModalDialogID, DefaultOpen: true, DisablePointerDismissal: true}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = dialog.Dialog(dialog.Props{ID: p.ID, DefaultOpen: p.DefaultOpen, DisablePointerDismissal: p.DisablePointerDismissal}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+// FormDialogProps is one form in the modal region.
+type FormDialogProps struct {
+	// Title is the action: "Edit indexer nyaasi", "New root folder".
+	Title string
+	// Description is clamped to two lines.
+	Description string
+	// Size defaults to FormDialogMd.
+	Size FormDialogSize
+	// FormID is the id of the <form data-modal-form> in the body, which the
+	// bar's verb submits.
+	FormID string
+	// Submit is the submit's word, "Save" by default.
+	Submit      string
+	SubmitAttrs templ.Attributes
+	// HideSubmit is a read-only view: the bar's one word is Done.
+	HideSubmit bool
+	// Guard has a changed form ask before the dialog closes.
+	Guard bool
+	// Extra is the body's last row (Delete); nil for none.
+	Extra templ.Component
+	// Attributes are data-* hooks on the dialog's content.
+	Attributes templ.Attributes
+}
+
+func (p FormDialogProps) sheet() SheetProps {
+	attrs := templ.Attributes{"data-modal-fresh": true}
+	if p.Guard {
+		attrs["data-modal-guard"] = true
+	}
+	maps.Copy(attrs, p.Attributes)
+	kind := SheetEdit
+	if p.HideSubmit {
+		kind = SheetDetails
+	}
+	return SheetProps{
+		ID: ModalDialogID, Kind: kind, Title: p.Title, Subtitle: p.Description, Size: p.Size,
+		FormID: p.FormID, Submit: p.Submit, SubmitAttrs: p.SubmitAttrs,
+		DefaultOpen: true, DisablePointerDismissal: true, Extra: p.Extra, Attributes: attrs,
+	}
+}
+
+// FormDialog is the one shell for a form in the modal region: a Sheet, its
+// children the body, which holds exactly one <form id=FormID
+// data-modal-form>. It is open as it lands. A press outside never closes
+// it (a half-filled form is not lost to a stray click); Escape and Cancel
+// do, after asking when Guard is set and the form changed.
+func FormDialog(p FormDialogProps) templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		templ_7745c5c3_Var13 := templ.GetChildren(ctx)
+		ctx = templ.ClearChildren(ctx)
+		templ_7745c5c3_Var14 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+			templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+			if !templ_7745c5c3_IsBuffer {
+				defer func() {
+					templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err == nil {
+						templ_7745c5c3_Err = templ_7745c5c3_BufErr
+					}
+				}()
+			}
+			ctx = templ.InitializeContext(ctx)
+			templ_7745c5c3_Err = templ_7745c5c3_Var13.Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			return nil
+		})
+		templ_7745c5c3_Err = Sheet(p.sheet()).Render(templ.WithChildren(ctx, templ_7745c5c3_Var14), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -404,7 +550,7 @@ func FormError(code, message string) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<div data-form-error tabindex=\"-1\" class=\"mb-5 outline-none\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<div data-form-error tabindex=\"-1\" class=\"mb-5 outline-none\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -412,7 +558,7 @@ func FormError(code, message string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "</div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

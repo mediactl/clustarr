@@ -241,22 +241,25 @@ func TestMoviePageToolbarHasRadarrsActions(t *testing.T) {
 	require.Contains(t, bar, `name="scan" value="true"`, "Refresh & Scan asks for the folder scan too")
 	require.Regexp(t, `>\s*Refresh\s*<`, bar, "the button reads one word")
 	require.NotContains(t, bar, "Refresh &amp; Scan</span>")
-	requireTag(t, bar, `data-action="search-now"`, `data-slot="button"`, `data-toolbar-button`, `form="search-nerve"`, `title="Search Movie"`)
-	require.Regexp(t, `>\s*Search\s*<`, bar)
+	// Search, not the primary action here, is a row of the "…" menu: it
+	// submits the same hidden form and reads the whole action.
+	requireTag(t, bar, `data-action="search-now"`, `data-slot="dropdown-menu-item"`, `data-submit-form="search-nerve"`)
+	requireTag(t, bar, `id="search-nerve"`, `action="/library/default/movie/nerve/search"`, `hidden`)
+	require.Regexp(t, `data-submit-form="search-nerve"[^>]*>(?s:.*?)Search Movie</div>`, bar)
 	require.NotContains(t, bar, `data-action="rescan"`, "the RootFolder rescan is the library page's, not the movie's")
 	requireTag(t, bar, `data-action="set-monitored"`, `type="submit"`)
 	require.Less(t, strings.Index(bar, `data-action="set-monitored"`), strings.Index(bar, `data-act-menu`), "monitoring is a circle of the action row (2026-11-28)")
 	require.Contains(t, bar, `<svg`, "every toolbar button has its icon")
 	require.NotContains(t, bar, `data-slot="menubar"`, "an item page's bar has no menus")
 
-	dryRun := requireTag(t, bar, `data-action="rename-dry-run"`, `data-slot="button"`, `type="submit"`, `form="rename-dry-run-nerve"`, `title="Preview Rename (dry run)"`)
-	require.Contains(t, dryRun, `data-toolbar-button`)
+	// The rename's two actions are rows of the "…" menu, each submitting
+	// its hidden form and reading the whole action.
+	requireTag(t, bar, `data-action="rename-dry-run"`, `data-slot="dropdown-menu-item"`, `data-submit-form="rename-dry-run-nerve"`)
+	requireAction(t, bar, "rename-dry-run", "Preview Rename (dry run)")
 	require.Contains(t, bar, `action="/library/default/movie/nerve/rename"`)
 	require.Contains(t, bar, `name="rename" value="dryRun"`)
-	require.Regexp(t, `>\s*Preview\s*<`, bar)
-	apply := requireTag(t, bar, `data-action="rename-apply"`, `data-slot="button"`, `type="submit"`, `form="rename-nerve"`)
-	require.Contains(t, apply, `data-toolbar-button`)
-	require.NotContains(t, apply, `title=`, "Rename says the whole action itself")
+	requireTag(t, bar, `data-action="rename-apply"`, `data-slot="dropdown-menu-item"`, `data-submit-form="rename-nerve"`)
+	requireAction(t, bar, "rename-apply", "Rename")
 	require.Contains(t, bar, `name="rename" value="apply"`)
 	require.Regexp(t, `>\s*Rename\s*<`, bar, "the apply button reads plain \"Rename\"")
 	for _, id := range []string{"search-nerve", "rename-dry-run-nerve", "rename-nerve"} {

@@ -23,6 +23,7 @@ import (
 
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/dialog"
+	"github.com/mediactl/clustarr/ui/components/utils"
 )
 
 // The app's one modal region (owner, 2026-11-17: "Modifying or adding
@@ -50,98 +51,129 @@ func ModalOpen(extra templ.Attributes) templ.Attributes {
 	return out
 }
 
-// FormDialogSize is a form dialog's width.
+// FormDialogSize is a sheet's width.
 type FormDialogSize string
 
 const (
-	// FormDialogSm is 32rem, one column: an item's edit, an add form.
+	// FormDialogSm is 32rem, one column: an item's edit, an add form, a
+	// picker.
 	FormDialogSm FormDialogSize = "sm"
-	// FormDialogMd is 48rem, two columns: most settings kinds.
+	// FormDialogMd is 42.5rem, two columns: most settings kinds.
 	FormDialogMd FormDialogSize = "md"
-	// FormDialogLg is 64rem: settings kinds with row editors.
+	// FormDialogLg is 52rem: settings kinds with row editors.
 	FormDialogLg FormDialogSize = "lg"
+	// FormDialogXl is 72rem: a sheet that holds a results table (an
+	// interactive search, an item's details and files).
+	FormDialogXl FormDialogSize = "xl"
 )
 
-// FormDialogProps is one form in the modal region.
-type FormDialogProps struct {
-	// Title is the action: "Edit indexer nyaasi", "New root folder".
-	Title string
-	// Description is clamped to two lines.
-	Description string
+// SheetKind is what a sheet does (style guide §4.5.4, the designer's
+// component round, 2026-11-28), which picks its bar: an edit's "Cancel |
+// title | the verb", a read-only sheet's "| title | Done", a picker's
+// "Cancel | title |" (a row chosen closes it).
+type SheetKind string
+
+const (
+	SheetEdit    SheetKind = "edit"
+	SheetDetails SheetKind = "details"
+	SheetPicker  SheetKind = "picker"
+)
+
+// SheetProps is one sheet: every sheet in the app is this frame, the
+// settings forms' (FormDialog) and the inline ones alike.
+type SheetProps struct {
+	// ID is the dialog's; a trigger elsewhere opens it with
+	// dialog.TriggerFor(ID) or [data-open-dialog=ID].
+	ID   string
+	Kind SheetKind
+	// Title is the short name ("Edit Movie", "Interactive Search"); the
+	// context goes in Subtitle ("Arrival (2016)"), centred under it.
+	Title    string
+	Subtitle string
 	// Size defaults to FormDialogMd.
 	Size FormDialogSize
-	// FormID is the id of the <form data-modal-form> in the body, which the
-	// footer's submit submits.
-	FormID string
-	// Submit is the submit's word, "Save" by default.
+	// FormID is the edit's form, which the verb submits; Submit is the
+	// verb, "Save" by default.
+	FormID      string
 	Submit      string
 	SubmitAttrs templ.Attributes
-	// HideSubmit is a read-only view: the footer's one button reads Close.
-	HideSubmit bool
-	// Guard has a changed form ask before the dialog closes.
-	Guard bool
-	// Extra are the footer's leading actions (Delete); nil for none.
+	// DefaultOpen opens a sheet as it lands (a swap into a page's region).
+	DefaultOpen bool
+	// DisablePointerDismissal keeps a half-filled form from a stray press
+	// on the backdrop.
+	DisablePointerDismissal bool
+	// Trigger renders inside the dialog's root, before the content.
+	Trigger templ.Component
+	// Extra is the body's last row: Delete, centred, in red.
 	Extra templ.Component
-	// Attributes are data-* hooks on the dialog's content.
+	// Attributes are data-* hooks on the content.
 	Attributes templ.Attributes
 }
 
-func (p FormDialogProps) size() string {
+func (p SheetProps) size() string {
 	if p.Size == "" {
 		return string(FormDialogMd)
 	}
 	return string(p.Size)
 }
 
-func (p FormDialogProps) submit() string {
+func (p SheetProps) kind() SheetKind {
+	if p.Kind == "" {
+		return SheetEdit
+	}
+	return p.Kind
+}
+
+func (p SheetProps) submit() string {
 	if p.Submit == "" {
 		return "Save"
 	}
 	return p.Submit
 }
 
-func (p FormDialogProps) contentAttrs() templ.Attributes {
-	out := templ.Attributes{"data-form-dialog": p.size(), "data-modal-fresh": true}
-	if p.Guard {
-		out["data-modal-guard"] = true
-	}
+func (p SheetProps) contentAttrs() templ.Attributes {
+	out := templ.Attributes{"data-form-dialog": p.size(), "data-sheet": string(p.kind())}
 	maps.Copy(out, p.Attributes)
 	return out
 }
 
-// FormDialog is the one shell for a form in the modal region; its children
-// are the body, which holds exactly one <form id=FormID data-modal-form>.
-// It is open as it lands. A press outside never closes it (a half-filled
-// form is not lost to a stray click); Escape, the X and Cancel do, after
-// asking when Guard is set and the form changed.
-templ FormDialog(p FormDialogProps) {
-	@dialog.Dialog(dialog.Props{ID: ModalDialogID, DefaultOpen: true, DisablePointerDismissal: true}) {
+// Sheet is the one frame of a sheet: its bar (the kind's), the subtitle
+// under the title, a scrolling body and the danger row last; no X and no
+// footer -- Escape, Back and the bar's leading or trailing word close it.
+templ Sheet(p SheetProps) {
+	@dialog.Dialog(dialog.Props{ID: p.ID, DefaultOpen: p.DefaultOpen, DisablePointerDismissal: p.DisablePointerDismissal}) {
+		if p.Trigger != nil {
+			@p.Trigger
+		}
 		@dialog.Content(dialog.ContentProps{HideCloseButton: true, Attributes: p.contentAttrs()}) {
-			// The sheet's navigation bar (2026-11-28, the Liquid Glass
-			// redesign, after iOS's form sheets): Cancel, the title, Save.
 			@dialog.Header() {
 				<div data-sheet-bar class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-					@button.Button(button.Props{Variant: button.VariantGhost, Class: "justify-self-start px-2 text-tint hover:bg-transparent hover:opacity-80", Attributes: dialog.CloseFor(ModalDialogID)}) {
-						if p.HideSubmit {
-							Close
-						} else {
+					if p.kind() == SheetDetails {
+						<span></span>
+					} else {
+						@button.Button(button.Props{Variant: button.VariantGhost, Class: "justify-self-start px-2 text-tint hover:bg-transparent hover:opacity-80", Attributes: utils.MergeAttributes(dialog.Close(ctx), templ.Attributes{"data-sheet-cancel": true})}) {
 							Cancel
 						}
 					}
 					@dialog.Title(dialog.TitleProps{Class: "min-w-0 truncate text-center"}) {
 						{ p.Title }
 					}
-					if !p.HideSubmit {
-						@button.Button(button.Props{Type: button.TypeSubmit, Form: p.FormID, Class: "justify-self-end", Attributes: p.SubmitAttrs}) {
-							{ p.submit() }
-						}
-					} else {
-						<span></span>
+					switch p.kind() {
+						case SheetEdit:
+							@button.Button(button.Props{Type: button.TypeSubmit, Form: p.FormID, Class: "justify-self-end", Attributes: p.SubmitAttrs}) {
+								{ p.submit() }
+							}
+						case SheetDetails:
+							@button.Button(button.Props{Variant: button.VariantGhost, Class: "justify-self-end px-2 font-semibold text-tint hover:bg-transparent hover:opacity-80", Attributes: utils.MergeAttributes(dialog.Close(ctx), templ.Attributes{"data-sheet-done": true})}) {
+								Done
+							}
+						default:
+							<span></span>
 					}
 				</div>
-				if p.Description != "" {
+				if p.Subtitle != "" {
 					@dialog.Description(dialog.DescriptionProps{Class: "line-clamp-2 text-center"}) {
-						{ p.Description }
+						{ p.Subtitle }
 					}
 				}
 			}
@@ -155,6 +187,58 @@ templ FormDialog(p FormDialogProps) {
 				}
 			</div>
 		}
+	}
+}
+
+// FormDialogProps is one form in the modal region.
+type FormDialogProps struct {
+	// Title is the action: "Edit indexer nyaasi", "New root folder".
+	Title string
+	// Description is clamped to two lines.
+	Description string
+	// Size defaults to FormDialogMd.
+	Size FormDialogSize
+	// FormID is the id of the <form data-modal-form> in the body, which the
+	// bar's verb submits.
+	FormID string
+	// Submit is the submit's word, "Save" by default.
+	Submit      string
+	SubmitAttrs templ.Attributes
+	// HideSubmit is a read-only view: the bar's one word is Done.
+	HideSubmit bool
+	// Guard has a changed form ask before the dialog closes.
+	Guard bool
+	// Extra is the body's last row (Delete); nil for none.
+	Extra templ.Component
+	// Attributes are data-* hooks on the dialog's content.
+	Attributes templ.Attributes
+}
+
+func (p FormDialogProps) sheet() SheetProps {
+	attrs := templ.Attributes{"data-modal-fresh": true}
+	if p.Guard {
+		attrs["data-modal-guard"] = true
+	}
+	maps.Copy(attrs, p.Attributes)
+	kind := SheetEdit
+	if p.HideSubmit {
+		kind = SheetDetails
+	}
+	return SheetProps{
+		ID: ModalDialogID, Kind: kind, Title: p.Title, Subtitle: p.Description, Size: p.Size,
+		FormID: p.FormID, Submit: p.Submit, SubmitAttrs: p.SubmitAttrs,
+		DefaultOpen: true, DisablePointerDismissal: true, Extra: p.Extra, Attributes: attrs,
+	}
+}
+
+// FormDialog is the one shell for a form in the modal region: a Sheet, its
+// children the body, which holds exactly one <form id=FormID
+// data-modal-form>. It is open as it lands. A press outside never closes
+// it (a half-filled form is not lost to a stray click); Escape and Cancel
+// do, after asking when Guard is set and the form changed.
+templ FormDialog(p FormDialogProps) {
+	@Sheet(p.sheet()) {
+		{ children... }
 	}
 }
 

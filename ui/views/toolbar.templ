@@ -150,6 +150,14 @@ func actionButtonProps(attrs templ.Attributes) button.Props {
 // actionTitle is the hover title of a button whose word does not say the
 // whole action ("Refresh" for Refresh & Scan): title when it adds to
 // label, else nothing, so a button never repeats its own word.
+// menuLabel is an action's words in the "…" menu: the whole action.
+func menuLabel(label, title string) string {
+	if title != "" {
+		return title
+	}
+	return label
+}
+
 func actionTitle(label, title string) templ.Attributes {
 	if title == "" || title == label {
 		return nil
@@ -164,17 +172,28 @@ func actionTitle(label, title string) templ.Attributes {
 // submits the form all the same, and htmx attributes in formAttrs still
 // catch the submit. label is the button's word, title the whole action
 // (actionTitle), dataAction what the tests key on.
+//
+// In the "…" menu (actionMode) it is the menu's row, which submits the
+// form, and the form itself beside the menu.
 templ actionForm(id, action string, fields []Field, iconName, label, title, dataAction string, formAttrs templ.Attributes) {
-	<form id={ id } method="post" action={ templ.URL(action) } hidden { actionFormAttrs(action, formAttrs)... }>
-		for _, f := range fields {
-			<input type="hidden" name={ f.Name } value={ f.Value }/>
-		}
-	</form>
-	{{ p := actionButtonProps(actionAttrs(dataAction, actionTitle(label, title))) }}
-	{{ p.Type, p.Form = button.TypeSubmit, id }}
-	@button.Button(p) {
-		@icon.Icon(iconName)()
-		<span>{ label }</span>
+	if actionMode(ctx) != actionMenu {
+		<form id={ id } method="post" action={ templ.URL(action) } hidden { actionFormAttrs(action, formAttrs)... }>
+			for _, f := range fields {
+				<input type="hidden" name={ f.Name } value={ f.Value }/>
+			}
+		</form>
+	}
+	switch actionMode(ctx) {
+		case actionMenu:
+			@actionMenuItem(iconName, menuLabel(label, title), templ.Attributes{"data-submit-form": id, "data-action": dataAction}, false)
+		case actionHost:
+		default:
+			{{ p := actionButtonProps(actionAttrs(dataAction, actionTitle(label, title))) }}
+			{{ p.Type, p.Form = button.TypeSubmit, id }}
+			@button.Button(p) {
+				@icon.Icon(iconName)()
+				<span>{ label }</span>
+			}
 	}
 }
 
