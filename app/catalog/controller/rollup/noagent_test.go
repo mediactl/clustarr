@@ -30,30 +30,29 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 )
 
-// Only a lookup no agent answered or a busy one refused, on an item whose
-// listing an earlier pass synced, changes nothing: a timeout or a refusal
-// reports (the item may really fail), and an item never synced has no
-// listing to keep.
-func TestOnlyAnAbsentAgentOverASyncedListingIsKept(t *testing.T) {
-	synced := []metav1.Condition{{Type: "TracksSynced", Status: metav1.ConditionTrue}}
-	failing := []metav1.Condition{{Type: "TracksSynced", Status: metav1.ConditionFalse}}
-	noAgent := fmt.Errorf("no responder serves the lookup: %w", events.ErrNoResponders)
-	for _, c := range []struct {
-		name  string
-		conds []metav1.Condition
-		err   error
-		want  bool
-	}{
-		{"no agent over a synced listing", synced, noAgent, true},
-		{"no error", synced, nil, false},
-		{"a timeout", synced, fmt.Errorf("lookup: %w", context.DeadlineExceeded), false},
-		{"a busy agent over a synced listing", synced, fmt.Errorf("lookup: %w", events.ErrResponderBusy), true},
-		{"a gateway's refusal", synced, errors.New("metadata gateway: not found"), false},
-		{"no agent, never synced", nil, noAgent, false},
-		{"no agent, already failing", failing, noAgent, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			assert.Equal(t, c.want, rollup.KeptWithoutAgent(c.conds, "TracksSynced", c.err))
-		})
+// A lookup no agent answered or a busy one refused changes nothing on an
+// item with a synced condition, whatever it says: synced, an answer that
+// lists nothing (no accepted release), or an earlier failure. Only an item
+// never synced writes it; a timeout or any other failure reports.
+func TestAnAbsentAgentKeepsWhateverIsStored(t *testing.T) {
+	cond := func(status metav1.ConditionStatus, reason string) []metav1.Condition {
+		return []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue}, {Type: "TracksSynced", Status: status, Reason: reason}}
 	}
+	noAgent := fmt.Errorf("no responder serves the lookup: %w", events.ErrNoResponders)
+	busy := fmt.Errorf("lookup: %w", events.ErrResponderBusy)
+	stored := map[string][]metav1.Condition{
+		"synced":              cond(metav1.ConditionTrue, "Kept"),
+		"no accepted release": cond(metav1.ConditionFalse, "NoAcceptedRelease"),
+		"an earlier failure":  cond(metav1.ConditionFalse, "RPCTimeout"),
+	}
+	for name, conds := range stored {
+		for errName, err := range map[string]error{"no agent": noAgent, "busy": busy} {
+			assert.True(t, rollup.KeptWithoutAgent(conds, "TracksSynced", err), "%s through %s", name, errName)
+		}
+		assert.False(t, rollup.KeptWithoutAgent(conds, "TracksSynced", nil), "%s with no error", name)
+		assert.False(t, rollup.KeptWithoutAgent(conds, "TracksSynced", fmt.Errorf("lookup: %w", context.DeadlineExceeded)), "%s through a timeout", name)
+		assert.False(t, rollup.KeptWithoutAgent(conds, "TracksSynced", errors.New("metadata gateway: not found")), "%s through a refusal", name)
+	}
+	assert.False(t, rollup.KeptWithoutAgent([]metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue}}, "TracksSynced", noAgent), "never synced")
+	assert.False(t, rollup.KeptWithoutAgent(nil, "TracksSynced", busy), "never synced")
 }

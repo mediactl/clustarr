@@ -1395,8 +1395,10 @@ func TestSeriesRollupIsPostFanOut(t *testing.T) {
 	// fan-out reads, not the empty List alone.
 	requester.episodes = nil
 	var eps catalogv1alpha1.EpisodeList
-	require.NoError(t, c.List(ctx, &eps, client.InNamespace(ns)))
-	require.Len(t, eps.Items, 3)
+	// The pass created them; the cache lists them a moment later.
+	require.Eventually(t, func() bool {
+		return c.List(ctx, &eps, client.InNamespace(ns)) == nil && len(eps.Items) == 3
+	}, 5*time.Second, 10*time.Millisecond, "the cache never listed the three Episodes")
 	for i := range eps.Items {
 		require.NoError(t, c.Delete(ctx, &eps.Items[i]))
 	}

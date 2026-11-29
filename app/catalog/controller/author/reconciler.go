@@ -528,13 +528,17 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 	// a pass the memo skips reads synced because a complete fan-out of this
 	// process stands behind it, so the flip it sends is owed, a cache behind
 	// the flip's apply or a conflicted apply included (syncKey).
-	// No agent answered, and the listing an earlier pass synced is kept:
-	// BooksSynced and Ready stay as they were, and the pass asks again at its
+	// No agent answered: BooksSynced stays as stored, whatever it
+	// says, Ready and the rollups read it, and the pass asks again at its
 	// retry (rollup.KeptWithoutAgent).
-	synced := fan.synced || rollup.KeptWithoutAgent(a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced, syncErr)
+	kept := rollup.KeptWithoutAgent(a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced, syncErr)
+	synced := fan.synced
+	if kept {
+		synced = k8s.IsConditionTrue(a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced)
+	}
 	statusAC = statusAC.WithAddOptionsApplied(a.Status.AddOptionsApplied || fan.synced)
 	switch {
-	case synced && syncErr != nil:
+	case kept:
 	case syncErr != nil:
 		reason := events.ClassifyRequestError(syncErr).Reason()
 		if rollup.Transitioned(a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced, metav1.ConditionFalse, reason) {

@@ -31,6 +31,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -99,7 +100,7 @@ func Apply[A k8s.CASApplyConfiguration[A]](ctx context.Context, c client.Client,
 	} else {
 		countApply(item, k8s.ManagerCatalog, applyWritten)
 		p.MarkWrote()
-		p.MarkMoved(MovedFields(item, applied))
+		p.MarkMoved(MovedFields(item, typedLike(item, applied)))
 	}
 	if remembered && rv != "" {
 		p.Applies.Applied(item.GetUID(), rv, digest)
@@ -302,6 +303,25 @@ func itemKind(item client.Object) string {
 		name = name[i+1:]
 	}
 	return name
+}
+
+// typedLike is applied -- the apply configuration the apiserver or the
+// store answered with -- decoded into item's own type, the form MovedFields
+// compares it in. The apply configuration keeps a zero it was sent (false,
+// 0, an empty list) that the typed object omits, so compared as they came,
+// every such field read as moved: sets 15 and 16b logged hasFile{->false}
+// and trackFileCount{->0} on every file-less Album a start wrote, where
+// nothing but a condition had moved.
+func typedLike(item client.Object, applied any) any {
+	b, err := json.Marshal(applied)
+	if err != nil {
+		return applied
+	}
+	out, ok := reflect.New(reflect.TypeOf(item).Elem()).Interface().(client.Object)
+	if !ok || json.Unmarshal(b, out) != nil {
+		return applied
+	}
+	return out
 }
 
 // MovedFields names the top-level status fields that differ between two
