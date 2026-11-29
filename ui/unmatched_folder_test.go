@@ -192,7 +192,7 @@ func TestTheUnmatchedPageConfirmsAFolder(t *testing.T) {
 	require.False(t, *artist.Spec.Monitored, "the root's defaults.monitored")
 	require.Equal(t, catalogv1.MonitorNewItemsNew, artist.Spec.MonitorNewItems, "the root's defaults.monitorNewItems")
 	require.False(t, *artist.Spec.AddOptions.SearchForMissing, "a confirmation starts no search")
-	require.Empty(t, artist.Spec.AddOptions.Monitor, "the CRD's default, all")
+	require.Equal(t, catalogv1.ArtistMonitorNone, artist.Spec.AddOptions.Monitor, "an unmonitored root's albums are opt-in, as a scan creates them (owner, 2026-11-28)")
 
 	action, form, markup = folderAddForm(t, body, "B002V1OF70")
 	require.Equal(t, "/library/audiobooks/add", action)

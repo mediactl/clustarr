@@ -207,8 +207,12 @@ func browserPost(t *testing.T, body string) url.Values {
 // root's profile and monitor-new mode, monitored as the root says, and no
 // search -- so a root set unmonitored before an existing library's first
 // scan (D16) is neither monitored nor searched by a box ticked from the
-// start. Posted untouched, the form adds the artist "Add as" would. Add New
-// without a folder starts as it always has.
+// start, and none of its albums monitored (owner, 2026-11-28: under a root
+// not monitored by default, albums are opt-in). Posted untouched, the form
+// adds the artist "Add as" would. Add New without a folder starts on the
+// root's album and monitor-new modes too, its boxes ticked: a deliberate
+// add monitors the artist and wants none of its albums until one is
+// opted into.
 func TestAnUnmatchedFoldersAddNewStartsFromTheRootsDefaults(t *testing.T) {
 	flacOnly := losslessProfile.DeepCopy()
 	flacOnly.Name = "flac-only"
@@ -219,6 +223,7 @@ func TestAnUnmatchedFoldersAddNewStartsFromTheRootsDefaults(t *testing.T) {
 	form := browserPost(t, res)
 	require.Equal(t, "lossless", form.Get("qualityProfile"), "the root's profile, of two")
 	require.Equal(t, "new", form.Get("monitorNewItems"), "the root's monitor-new mode")
+	require.Equal(t, "none", form.Get("monitor"), "an unmonitored root's albums are opt-in")
 	require.Equal(t, []string{"false"}, form["monitored"], "the root's defaults.monitored")
 	require.Equal(t, []string{"false"}, form["searchOnAdd"], "confirming a folder starts no search")
 	require.Equal(t, "Nirvana", form.Get("folder"))
@@ -230,12 +235,14 @@ func TestAnUnmatchedFoldersAddNewStartsFromTheRootsDefaults(t *testing.T) {
 	require.Equal(t, "lossless", artist.Spec.QualityProfileRef)
 	require.False(t, *artist.Spec.Monitored)
 	require.Equal(t, catalogv1.MonitorNewItemsNew, artist.Spec.MonitorNewItems)
+	require.Equal(t, catalogv1.ArtistMonitorNone, artist.Spec.AddOptions.Monitor)
 	require.False(t, *artist.Spec.AddOptions.SearchForMissing)
 	require.Equal(t, "Nirvana", *artist.Spec.Folder)
 
 	plain := browserPost(t, get(t, srv, "/library/music/add/search?q=nirvana").Body.String())
 	require.Equal(t, "lossless", plain.Get("qualityProfile"), "two profiles and no folder: the root's default, never \"—\" (the designer's round 8)")
-	require.Equal(t, "all", plain.Get("monitorNewItems"))
+	require.Equal(t, "new", plain.Get("monitorNewItems"), "the root's monitor-new mode")
+	require.Equal(t, "none", plain.Get("monitor"), "the root's albums are opt-in")
 	require.Equal(t, []string{"false", "true"}, plain["monitored"])
 	require.Equal(t, []string{"false", "true"}, plain["searchOnAdd"])
 	require.Empty(t, plain.Get("folder"))

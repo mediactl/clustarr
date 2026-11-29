@@ -248,14 +248,14 @@ func seriesAddKind(tab projection.Tab, label string, types ...views.AddOption) v
 // its own kind -- each valued "namespace/name" so the item is created
 // beside its root folder, and the quality profiles of k's media kind; and
 // each root's default profile, by its value.
-func (s *Server) addChoices(ctx context.Context, k views.AddKind) (roots, profiles []views.AddOption, rootProfiles map[string]string) {
-	rootProfiles = map[string]string{}
+func (s *Server) addChoices(ctx context.Context, k views.AddKind) (roots, profiles []views.AddOption, rootDefs map[string]views.AddFormDefaults) {
+	rootDefs = map[string]views.AddFormDefaults{}
 	for _, rf := range s.listRootFolders(ctx) {
 		// Of k's kind and on its tab: a series folder is TV's or Anime's.
 		if rf.Spec.Kind == k.RootKind && projection.RootFolderOnTab(&rf, k.Tab) {
 			v := rf.Namespace + "/" + rf.Name
 			roots = append(roots, views.AddOption{Value: v, Label: rf.Name + " (" + rf.Spec.Path + ")"})
-			rootProfiles[v] = rf.Spec.Defaults.QualityProfileRef
+			rootDefs[v] = formDefaults(k, rf.Spec.Defaults)
 		}
 	}
 	for _, qp := range s.listQualityProfiles(ctx) {
@@ -263,7 +263,17 @@ func (s *Server) addChoices(ctx context.Context, k views.AddKind) (roots, profil
 			profiles = append(profiles, views.AddOption{Value: qp.Name, Label: qp.Name})
 		}
 	}
-	return roots, profiles, rootProfiles
+	return roots, profiles, rootDefs
+}
+
+// formDefaults are a root's defaults as a form starts from them, the
+// values rootDefaults gives a post that leaves them all out.
+func formDefaults(k views.AddKind, d catalogv1.RootDefaults) views.AddFormDefaults {
+	var req actions.AddRequest
+	rootDefaults(&req, k, url.Values{}, d)
+	return views.AddFormDefaults{
+		Profile: req.QualityProfileRef, Monitored: req.Monitored, Monitor: req.Monitor, MonitorNew: req.MonitorNewItems, Region: req.Region,
+	}
 }
 
 // addRegion is the Audible marketplace an audiobook search asks in and an
@@ -444,7 +454,7 @@ func (s *Server) addSearch(ctx context.Context, k views.AddKind, q string, res *
 	switch {
 	case answered:
 		res.Hits = hits
-		res.RootFolders, res.Profiles, res.RootProfiles = s.addChoices(ctx, k)
+		res.RootFolders, res.Profiles, res.RootDefaults = s.addChoices(ctx, k)
 	case firstFail == nil:
 		res.NoProvider = true
 	case firstFail.err != nil && (errors.Is(firstFail.err, context.DeadlineExceeded) || errors.Is(firstFail.err, events.ErrNoResponders) || searchCtx.Err() != nil):
@@ -709,8 +719,10 @@ func (s *Server) rootFolderNamed(ctx context.Context, ns, name string) *catalogv
 // posted empty -- from the root folder's defaults, which RootFolderSpec
 // says are applied to the items added under it: the quality profile
 // (defaults.qualityProfileRef), monitored (defaults.monitored, unset
-// true), the monitor-new mode (defaults.monitorNewItems, when it is one k
-// offers), an audiobook's region (defaults.region) and, on the three kinds
+// true), the monitor mode (none under a root not monitored by default,
+// when k offers it: its children are opt-in, owner 2026-11-28, as a root
+// scan creates them), the monitor-new mode (defaults.monitorNewItems, when
+// it is one k offers), an audiobook's region (defaults.region) and, on the three kinds
 // a root scan creates from their folders (an Artist, an Author, an
 // Audiobook), the root's tags (defaults.tags, which the scan and an import
 // list give the items they create). The Add New form posts every one of
@@ -729,6 +741,9 @@ func rootDefaults(req *actions.AddRequest, k views.AddKind, form url.Values, d c
 	}
 	if absent("monitored") {
 		req.Monitored = d.Monitored == nil || *d.Monitored
+	}
+	if absent("monitor") && d.Monitored != nil && !*d.Monitored && slices.ContainsFunc(k.Monitor, func(o views.AddOption) bool { return o.Value == "none" }) {
+		req.Monitor = "none"
 	}
 	if absent("monitorNewItems") && slices.ContainsFunc(k.MonitorNew, func(o views.AddOption) bool { return o.Value == string(d.MonitorNewItems) }) {
 		req.MonitorNewItems = string(d.MonitorNewItems)
@@ -772,11 +787,8 @@ func (s *Server) folderFormDefaults(ctx context.Context, k views.AddKind, res *v
 	if rf == nil {
 		return
 	}
-	var req actions.AddRequest
-	rootDefaults(&req, k, url.Values{}, rf.Spec.Defaults)
-	res.FolderDefaults = &views.AddFormDefaults{
-		Profile: req.QualityProfileRef, Monitored: req.Monitored, MonitorNew: req.MonitorNewItems, Region: req.Region,
-	}
+	fd := formDefaults(k, rf.Spec.Defaults)
+	res.FolderDefaults = &fd
 }
 
 // audiobookAuthorRef is the Author an added audiobook is linked to
@@ -977,7 +989,7 @@ func (s *Server) rejectAdd(w http.ResponseWriter, r *http.Request, k views.AddKi
 		Kind: k, Query: q, OpenID: id, Posted: r.PostForm, Region: s.addRegion(r.Context(), k),
 		Hits: []views.AddHit{hit}, Folder: folder, Root: root,
 	}
-	res.RootFolders, res.Profiles, res.RootProfiles = s.addChoices(r.Context(), k)
+	res.RootFolders, res.Profiles, res.RootDefaults = s.addChoices(r.Context(), k)
 	s.folderFormDefaults(r.Context(), k, res)
 	s.renderAddPage(w, r, k, status, views.AddPageData{ErrorCode: code, Error: err.Error(), Query: q, Results: res, Folder: folder, Root: root})
 }

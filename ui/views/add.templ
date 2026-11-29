@@ -153,21 +153,25 @@ type AddResultsData struct {
 	// Add New's own (ui/add.go's folderFormDefaults): the folder is added as
 	// the Unmatched page's "Add as" adds it (D20).
 	FolderDefaults *AddFormDefaults
-	// RootProfiles are each offered root folder's default quality profile,
-	// by its value, which the form's profile starts on (the designer's
-	// round 8: "—" is not a choice).
-	RootProfiles map[string]string
+	// RootDefaults are each offered root folder's defaults, by its value:
+	// the form's profile starts on the starting root's default profile
+	// (the designer's round 8: "—" is not a choice), and its monitor and
+	// monitor-new modes on the root's (owner, 2026-11-28: under a root not
+	// monitored by default, albums are opt-in). Its Monitored is not read:
+	// Add New's box starts ticked, a deliberate add.
+	RootDefaults map[string]AddFormDefaults
 }
 
 // AddFormDefaults are the values an Unmatched folder's hit forms start
 // from, its root's defaults as the Unmatched page's "Add as" takes them:
-// the quality profile, monitored, the monitor-new mode ("" when the root's
-// is not one the kind offers) and an audiobook's Audible region ("" for
-// the CRD's default, us). The search box starts unticked: confirming a
-// folder starts no search (D16).
+// the quality profile, monitored, the monitor mode ("none" under a root
+// not monitored by default, else "" for the kind's first), the
+// monitor-new mode ("" when the root's is not one the kind offers) and an
+// audiobook's Audible region ("" for the CRD's default, us). The search
+// box starts unticked: confirming a folder starts no search (D16).
 type AddFormDefaults struct {
-	Profile, MonitorNew, Region string
-	Monitored                   bool
+	Profile, Monitor, MonitorNew, Region string
+	Monitored                            bool
 }
 
 // profileDefault is the profile a hit's form starts on: an Unmatched
@@ -184,18 +188,48 @@ func profileDefault(d AddResultsData) string {
 	}
 	root := rootDefault(d)
 	for _, o := range d.RootFolders {
-		if p := d.RootProfiles[o.Value]; (root == "" || o.Value == root) && offered(p) {
+		if p := d.RootDefaults[o.Value].Profile; (root == "" || o.Value == root) && offered(p) {
 			return p
 		}
 	}
 	return firstValue(d.Profiles)
 }
 
+// startDefaults are the starting root's defaults: the chosen root's, else
+// the first offered's, as profileDefault reads them.
+func startDefaults(d AddResultsData) AddFormDefaults {
+	root := rootDefault(d)
+	for _, o := range d.RootFolders {
+		if root == "" || o.Value == root {
+			return d.RootDefaults[o.Value]
+		}
+	}
+	return AddFormDefaults{}
+}
+
+// monitorDefault is the monitor mode a hit's form starts on: an Unmatched
+// folder's root's, else the starting root's, when it names one ("none"
+// under a root not monitored by default: albums are opt-in), else the
+// kind's first.
+func monitorDefault(d AddResultsData) string {
+	if fd := d.FolderDefaults; fd != nil && fd.Monitor != "" {
+		return fd.Monitor
+	}
+	if m := startDefaults(d).Monitor; m != "" {
+		return m
+	}
+	return d.Kind.Monitor[0].Value
+}
+
 // monitorNewDefault is the monitor-new mode a hit's form starts on: an
-// Unmatched folder's root's, when it names one, else the kind's first.
+// Unmatched folder's root's, else the starting root's, when it names one
+// the kind offers, else the kind's first.
 func monitorNewDefault(d AddResultsData) string {
 	if fd := d.FolderDefaults; fd != nil && fd.MonitorNew != "" {
 		return fd.MonitorNew
+	}
+	if m := startDefaults(d).MonitorNew; m != "" {
+		return m
 	}
 	return d.Kind.MonitorNew[0].Value
 }
@@ -605,7 +639,7 @@ templ addForm(d AddResultsData, h AddHit) {
 				@addSelect("rootFolder", h.ID, "Root folder", d.RootFolders, posted(d, h, "rootFolder", rootDefault(d)))
 				@addSelect("qualityProfile", h.ID, "Quality profile", d.Profiles, posted(d, h, "qualityProfile", profileDefault(d)))
 				if len(d.Kind.Monitor) > 0 {
-					@addSelect("monitor", h.ID, "Monitor", d.Kind.Monitor, posted(d, h, "monitor", d.Kind.Monitor[0].Value))
+					@addSelect("monitor", h.ID, "Monitor", d.Kind.Monitor, posted(d, h, "monitor", monitorDefault(d)))
 				}
 				switch d.Kind.Kind {
 					case commonv1.MediaKindMovie:

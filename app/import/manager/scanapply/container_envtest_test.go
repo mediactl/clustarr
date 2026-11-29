@@ -206,7 +206,9 @@ func artistAt(root string) *schema.ScanAttribution {
 // A root scan creates the Artist its folder names (the 2026-11-10 non-video
 // libraries design's D16; plan W7.3): named by names.Artist, pinned to the
 // folder its files are in, with the root's default profile, monitored flag,
-// monitorNewItems and tags, every album monitored and no search on add, its
+// monitorNewItems and tags, no album monitored under a root not monitored
+// by default (owner, 2026-11-28: albums are opt-in; the author's test holds
+// the monitored root's every book) and no search on add, its
 // metadata profile defaulted by the apiserver (album and ep, studio,
 // official: an Artist without them lists no album), written under
 // import-worker; the observation records no MediaFile, since the file
@@ -231,7 +233,7 @@ func TestAScanCreatesTheArtistItsFolderNamesOnce(t *testing.T) {
 	assert.Equal(t, ptr.To(false), ar.Spec.Monitored, "the root's defaults.monitored")
 	assert.Equal(t, catalogv1alpha1.MonitorNewItemsNew, ar.Spec.MonitorNewItems, "the root's defaults.monitorNewItems")
 	assert.Equal(t, []string{"scanned"}, ar.Spec.Tags, "the root's defaults.tags")
-	assert.Equal(t, catalogv1alpha1.ArtistMonitorAll, ar.Spec.AddOptions.Monitor)
+	assert.Equal(t, catalogv1alpha1.ArtistMonitorNone, ar.Spec.AddOptions.Monitor, "an unmonitored root's albums are opt-in")
 	assert.Equal(t, ptr.To(false), ar.Spec.AddOptions.SearchForMissing, "a scan never starts a search on add")
 	assert.Equal(t, []string{"album", "ep"}, ar.Spec.MetadataProfile.PrimaryTypes, "the metadata profile's defaults")
 	assert.Equal(t, []string{"studio"}, ar.Spec.MetadataProfile.SecondaryTypes)
@@ -369,7 +371,7 @@ func TestAScanCreatesTheAuthorItsFolderNames(t *testing.T) {
 	assert.Equal(t, ptr.To(true), au.Spec.Monitored, "the root's defaults.monitored, true by default")
 	assert.Equal(t, catalogv1alpha1.MonitorNewChildrenAll, au.Spec.MonitorNewItems)
 	assert.Equal(t, []string{"en"}, au.Spec.MetadataProfile.AllowedLanguages)
-	assert.Equal(t, catalogv1alpha1.AuthorMonitorAll, au.Spec.AddOptions.Monitor)
+	assert.Equal(t, catalogv1alpha1.AuthorMonitorAll, au.Spec.AddOptions.Monitor, "a monitored root's books are all monitored")
 	assert.Equal(t, ptr.To(false), au.Spec.AddOptions.SearchForMissing)
 	assert.Empty(t, e.mediaFiles(), "an author's file awaits its books")
 }
