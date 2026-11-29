@@ -933,6 +933,32 @@ The time test now holds every kind with a document of its own (Movie, Series, Bo
 Audiobook, Comic, Artist, Author). Its first run on the last five found the NFO stage
 asking again on every pass: its request record carried no request time.
 
+**Owed, from the review of the tightening** (the architect, 2026-11-29):
+
+- A waiting block whose message moved and whose reason did not is a miss: the judge never
+  names a message, so it cannot see that only the message moved. That is the strict side
+  and stands. If a counting start shows `transcode{phase:Planned}` with no reason change,
+  `MovedFields` names which keys moved inside a block (names only: `moved:[message]`) and
+  a move of reason and message inside the waiting position is excused. Not before.
+- The start's peak against the settled line (part 8): set 14's RSS was 1,106 MiB against
+  about 790 MiB settled, 1.4x, over the 1.25x line. The tuner is not a pass of the loop,
+  so it makes no miss and does not hold the counting starts; its two causes are part 8
+  debt owned by the Live TV work. (a) Three guide renders at one start: a channel's
+  `status.plex` moved when the tuner first notified, and fed back into the provider's
+  `PlexPrev` (01:53:19, 01:56:47, 01:56:48). `PlexPrev` keeps pairings stable and is a
+  fair input, but nothing changed: the IPTVChannel controller writes nothing unchanged,
+  proved by `clustarr_livetv_render_requests_total{reason}` over a start and a quiet hour
+  (one render, or none where the guide is kept). (b) 92 MiB held by `encoding/xml`'s
+  decoder under `xmltv` `repeats.count` -> `splitElements`: no XMLTV element is that
+  large, so the decoder is held across the document. Count with a decoder scoped to each
+  element, or in the build's streamed pass; proved by the heap at the build.
+- `make test` is a clean signal before 2.4: `app/transcode/admission`
+  `TestSweepWithdrawsADeletedFilesTaskAfterRestart` fails on its embedded JetStream's
+  storage (`err_code=10047`, on set 13's tree too; give the test server a storage limit
+  that fits the topology, or smaller object-store maximums in a test topology), and the
+  kinds' `TransientFailures` tests and `TestSeedBuiltins` flake under the full parallel
+  run.
+
 **Work in flight recovers through what already exists** (read against the code and ruled
 2026-11-28): the three raw sources classed in-flight need no predicate of their own.
 
