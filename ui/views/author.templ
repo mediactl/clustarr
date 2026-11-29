@@ -98,7 +98,7 @@ templ bookTile(b BookRow) {
 			} else {
 				<div class="flex size-full items-center justify-center p-2 text-center text-footnote text-label-2">{ b.DisplayTitle() }</div>
 			}
-			@tileStatus(leafAvail(b.HasFile, b.Monitored, b.Phase), tileWords(b.HasFile, b.Monitored))
+			@tileStatus(projection.LeafAvail(b.HasFile, b.Monitored, b.Phase), tileWords(b.HasFile, b.Monitored))
 		</div>
 		<div class="mt-1.5 truncate text-footnote font-medium text-label-1">{ b.DisplayTitle() }</div>
 		if len(b.ReleaseDate) >= 4 {
