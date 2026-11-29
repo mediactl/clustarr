@@ -142,7 +142,8 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
   `applyArtist`, `applyAuthor`, `applyAudiobook`, modelled on `applySeries`)
   creates it with the root's `defaults.qualityProfileRef` (required),
   `monitored`, `monitorNewItems` and `tags`, `addOptions{monitor: all,
-  searchForMissing: false}`, an Author's `allowedLanguages: [en]`, an
+  searchForMissing: false}` (`monitor: none` under a root not monitored by
+  default, since 2026-11-28, below), an Author's `allowedLanguages: [en]`, an
   Audiobook's `authorRef` to the one Author of the name, under one lock per
   item; an ImportExclusion of kind `artist` or `author` (the delete dialog
   writes them now) refuses it, and a refused folder is listed as a folder
@@ -257,6 +258,19 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
   owner's call before the first music scan is `defaults.monitored` on the
   music root (spec Q9: every created artist's albums are monitored, so the
   wanted sweep eventually searches every missing album of 390 artists).
+  **Albums are opt-in under an unmonitored root (owner, 2026-11-28:
+  "I really don't want to download all the artists albums - just
+  monitored").** A root whose `defaults.monitored` is false creates its
+  artists and authors with `addOptions.monitor: none`
+  (`scanapply.childrenMonitoredByDefault`). The Unmatched page's "Add as"
+  and both Add New forms start on the same mode and on the root's
+  `monitorNewItems` (`ui/add.go` `rootDefaults`, `formDefaults`).
+  Until then every scanned artist was created with `monitor: all`: on
+  talos all 6,872 albums' own flags are on, gated only by their
+  unmonitored artists, so monitoring an artist wanted its whole
+  discography. An album is wanted only while its artist is too
+  (`itemread.Monitored`), so opting in is: monitor the artist (harmless
+  once its albums are off and `monitorNewItems` is none), then each album.
 - **A supplementary provider's own page** (§9.3, §9.4, 2026-11-10):
   `metadata.PageProvider` (`Page(ctx, kind, ids)`, a Link of the provider's
   own type -- Hardcover's for an Author or Book Open Library answered,
