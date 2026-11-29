@@ -56,7 +56,8 @@ templ ImportLists(entries []projection.ImportListEntry) {
 				@listSelectActions("Import list actions", listAddButton("/settings/new/importlists?return="+importListsReturnPath, "Add an import list", ModalOpen(templ.Attributes{"id": "add-importlists"})))
 			</div>
 		</div>
-		<div { ListSelect{Plural: "Import Lists", BulkURL: "/settings/bulk/importlists/edit?return=" + importListsReturnPath}.scopeAttrs()... }>
+		<div { ListSelect{Plural: "Import Lists", BulkURL: "/settings/bulk/importlists/edit?return=" + importListsReturnPath}.scopeAttrs()... } data-row-menu="menu-importlists">
+			@configRowMenu("menu-importlists", "/settings/bulk/importlists", "Import List", true)
 			<div
 				id="import-lists-rows"
 				hx-ext="sse, morph"

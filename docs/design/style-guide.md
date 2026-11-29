@@ -511,6 +511,17 @@ body:has([data-slot="dialog-content"][data-open]) [data-bottom-bar] { visibility
 
 ---
 
+#### 4.5.7 Context menus (the owner and the designer, 2026-11-28)
+
+A right-click on a pointer, or a 500ms long-press on touch (cancelled by 10px of movement), opens a row's menu. **MUST:** a context menu is an accelerator, never the only path to an action: everything in it is also a tap away (the item's page or sheet), on a visible "…", or in Select.
+
+- **Beside Select:** a tap opens; a right-click or long-press opens the menu for that one row; Select is for several. While a list is selecting (or Hubs is editing) there is no menu: a press toggles the row.
+- **The mirror rule:** a row's menu holds exactly the actions the item already has, with the same labels, in this order: Open (and Open in New Tab, pointer only), the item's actions, Select, then a separator and the destructive action in red, ending in "…". An item that opens a sheet or asks first ends in "…". Items that do not apply to the row are hidden.
+- **Where:** library posters, a season's episode rows, Collections, Settings category rows, Import List cards, Channels, Hubs and Downloads. **None** on album tracks, the sidebar, the Library and Settings roots, Dashboard tiles, Guide cells, search results, or an item page's hero (it has "…").
+- **Look:** the menu family (§5.9), 200 to 280 wide (at least 250 on touch). On touch a header names the row (Caption 600 `--label-2`); there is no lift preview on the web. The row a menu is open on takes the focus ring at its own shape on a pointer, the pressed fill on touch.
+- **Destructive items** open the same alert as everywhere else; nothing is deleted from the menu itself.
+- **Build:** shadcn-templ's context menu. A list renders one menu (`views.rowMenu`) and names it on its scope (`data-row-menu`); `ui/static/rowmenu.js` fills it for the row pressed and moves the trigger marker onto that row. An item says what it does (`data-rm-act`: open, open-tab, edit, proxy a row's own control, post through the list's bulk route, delete, copy, select) and when it shows (`data-rm-when`).
+
 ## 5. Controls: size families
 
 Every interactive control belongs to one family per size. The family sets height, padding, label style, glyph size and gap. A view picks a family through the component's `Size` prop, never by writing a height.

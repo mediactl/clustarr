@@ -77,6 +77,9 @@ templ Activity(v ActivityView) {
 		<h1 class="mb-(--lead-gap)">{ v.Title }</h1>
 		if v.Section == "downloads" {
 			@ActionStatusRegion()
+			// The rows' one context menu (style guide §4.5.7), outside the
+			// polled lists.
+			@downloadRowMenu()
 			if len(v.Clients) > 0 {
 				<div class="mb-6">
 					@downloadClientsSection(v.Clients)
@@ -194,11 +197,13 @@ templ activityDownloads(section, tab string, rows []DownloadView, pg ListPage, n
 		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1"})
 	} else {
 		{{ ctx = withListTab(ctx, tab) }}
-		@activityList(section+"-"+tab, pg, "Release", lineHead(tab), true) {
-			for _, d := range rows {
-				@downloadRow(d)
+		<div data-row-menu="downloads-menu">
+			@activityList(section+"-"+tab, pg, "Release", lineHead(tab), true) {
+				for _, d := range rows {
+					@downloadRow(d)
+				}
 			}
-		}
+		</div>
 	}
 	@activityPager(section, tab, pg)
 }
@@ -475,6 +480,8 @@ templ downloadRow(d DownloadView) {
 	@activityRow(activityRowView{
 		Attrs: templ.Attributes{
 			"data-download": d.Row.Entry.ID,
+			"data-rm-row":   true,
+			"data-rm-title": head,
 			"data-entry":    d.Row.Entry.UID,
 			"data-owner":    string(d.Row.OwnerKind) + "/" + d.Row.Owner.Name,
 			"data-phase":    string(d.Row.Entry.Phase),

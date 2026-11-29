@@ -109,7 +109,7 @@
   // lists' poll waits while one is open (views.activityPollTrigger), and a
   // redraw first takes away every one the old rows own: the morph draws each
   // row's again where it is declared, from what the row now is.
-  var FLOAT = '[data-slot="dropdown-menu-content"][data-open], [data-slot="popover-content"][data-open]';
+  var FLOAT = '[data-slot="dropdown-menu-content"][data-open], [data-slot="popover-content"][data-open], [data-slot="context-menu-content"][data-open]';
 
   window.activityFloatOpen = function () {
     return !!document.querySelector("[data-activity]") && !!document.querySelector(FLOAT);

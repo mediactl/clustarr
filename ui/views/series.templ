@@ -330,6 +330,7 @@ templ SeasonPage(d Detail, season SeasonRow, episodes []EpisodeRow) {
 			@dataTableHeaded("Episodes", "episodes overflow-hidden panel") {
 				@episodeTable(episodes)
 			}
+			@episodeRowMenu()
 		}
 		@episodeRegions()
 	}
@@ -353,7 +354,7 @@ templ EpisodeRows(episodes []EpisodeRow) {
 // episodeTable is a season's episodes table, inside EpisodeRows' data table
 // or the season page's headed one.
 templ episodeTable(episodes []EpisodeRow) {
-	@table.Table(table.Props{Attributes: templ.Attributes{"data-episode-table": ""}}) {
+	@table.Table(table.Props{Attributes: templ.Attributes{"data-episode-table": "", "data-row-menu": "episodes-menu"}}) {
 		@table.Header(table.HeaderProps{Class: "sr-only"}) {
 			@table.Row() {
 				@selectHead("Select every episode of this season")
