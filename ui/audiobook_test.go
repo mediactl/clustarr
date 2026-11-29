@@ -186,8 +186,8 @@ func TestAudiobookPageIsTheMoviePageForARecording(t *testing.T) {
 
 	// The action bar: Refresh & Scan, Search, Interactive, Rename, Edit,
 	// Delete; no Images.
-	requireTag(t, body, `data-action="refresh-metadata"`, `title="Refresh &amp; Scan"`)
-	requireTag(t, body, `data-action="search-now"`, `title="Search Audiobook"`)
+	requireAction(t, body, "refresh-metadata", "Refresh &amp; Scan")
+	requireAction(t, body, "search-now", "Search Audiobook")
 	requireTag(t, body, `hx-post="/library/default/audiobook/earthsea-ab/search/interactive"`, `hx-target="#audiobook-modal"`)
 	require.Contains(t, body, `data-action="audiobook-interactive-search"`)
 	require.Contains(t, body, `data-action="rename-dry-run"`)

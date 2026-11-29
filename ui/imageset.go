@@ -55,6 +55,14 @@ func (s *Server) handleImageSet(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
+	// The Images sheet posts its MediUX choice with the set (policy): the
+	// choice is applied, and the set only when one is pasted.
+	if r.FormValue("policy") != "" {
+		if err := s.applyImageSetPolicy(r, ns, kind, name); err != nil || strings.TrimSpace(r.FormValue("yaml")) == "" {
+			s.finishAction(w, r, err)
+			return
+		}
+	}
 	entries, err := imageset.Parse(r.FormValue("yaml"))
 	if err != nil {
 		s.finishAction(w, r, fmt.Errorf("%w: %w", actions.ErrInvalid, err))
@@ -181,15 +189,20 @@ func (s *Server) handleImageSetPolicy(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
+	s.finishAction(w, r, s.applyImageSetPolicy(r, ns, kind, name))
+}
+
+// applyImageSetPolicy writes the form's MediUX choice: automatic or not,
+// and the pinned set.
+func (s *Server) applyImageSetPolicy(r *http.Request, ns string, kind commonv1.MediaKind, name string) error {
 	setID, err := ParseSetID(r.FormValue("set"))
 	if err != nil {
-		s.finishAction(w, r, err)
-		return
+		return err
 	}
 	mode := catalogv1.ImageSetNone
 	if r.FormValue("auto") != "" {
 		mode = catalogv1.ImageSetAuto
 	}
 	_, err = s.opts.Actions.SetImageSetPolicy(r.Context(), ns, kind, name, mode, setID)
-	s.finishAction(w, r, err)
+	return err
 }

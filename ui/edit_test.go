@@ -43,12 +43,14 @@ func TestEditDialogChangesTheQualityProfile(t *testing.T) {
 	}
 	page := detailPage(t, srv, "/library/default/movie/nerve")
 	bar := section(t, page, `data-toolbar`)
-	requireTag(t, bar, `data-action="edit-item"`, `data-toolbar-button`)
-	require.Contains(t, bar, "Edit")
+	// A row of the "…" menu opens the sheet, which stands beside the menu.
+	requireTag(t, bar, `data-action="edit-item"`, `data-slot="dropdown-menu-item"`, `data-open-dialog="edit-nerve"`)
+	require.Contains(t, bar, "Edit…")
 	require.Less(t, strings.Index(page, `data-action="edit-item"`), strings.Index(page, `data-action="delete-confirm"`),
 		"Edit comes before Delete, as in Radarr")
 	dlg := section(t, page, `data-edit-dialog="nerve"`)
-	require.Contains(t, dlg, "Edit - Nerve")
+	require.Contains(t, dlg, ">Edit Movie<", "the sheet's title is the short name")
+	require.Contains(t, dlg, "Nerve", "the item under it")
 	require.Contains(t, dlg, `action="/library/default/movie/nerve/edit"`)
 	require.Contains(t, dlg, `name="qualityProfile"`)
 	for _, name := range []string{"any", "hd-bluray-web", "uhd-bluray-web"} {

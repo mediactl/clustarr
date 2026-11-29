@@ -32,7 +32,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/dropdownmenu"
 	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/icon"
-	"github.com/mediactl/clustarr/ui/components/popover"
 	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -526,8 +525,12 @@ func primaryAction(d Detail, actions []Action) Action {
 }
 
 // actionRow lays the bar's parts out: the primary capsule (gold when it is
-// Search, glass when it is Refresh), the circles and the "…" popover, each
-// marked (data-act) for the theme's shapes.
+// Search, glass when it is Refresh), the circles and the "…" menu, each
+// marked (data-act) for the theme's shapes. The menu's items (actionMenu)
+// drive what is rendered beside it (actionHost): a hidden form an item
+// submits, a sheet or an alert an item opens -- never inside the menu, so
+// a sheet does not open under the menu it came from (the designer's
+// component round, 2026-11-28; a popover of the same buttons until then).
 templ actionRow(name string, search bool, face, circles, more templ.Component, hasMore bool) {
 	<div
 		data-act="primary"
@@ -542,20 +545,65 @@ templ actionRow(name string, search bool, face, circles, more templ.Component, h
 		@circles
 	</div>
 	if hasMore {
-		@popover.Popover(popover.Props{ID: "more-" + name}) {
+		@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "more-" + name}) {
 			@button.Button(button.Props{
 				Variant:    button.VariantGhost,
 				Class:      actionButtonClass,
-				Attributes: utils.MergeAttributes(popover.Trigger(ctx), templ.Attributes{"data-act-more": true, "aria-label": "More actions", "title": "More"}),
+				Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"data-act-more": true, "aria-label": "More actions", "title": "More"}),
 			}) {
 				@icon.Icon("ellipsis")()
 				<span>More</span>
 			}
-			@popover.Content(popover.ContentProps{Align: popover.AlignStart, SideOffset: 8, Class: "w-64 gap-0.5 p-1.5", Attributes: templ.Attributes{"data-act-menu": true}}) {
-				@more
+			@dropdownmenu.Content(dropdownmenu.ContentProps{Align: dropdownmenu.AlignStart, Attributes: templ.Attributes{"data-act-menu": true}}) {
+				@inActionMode(actionMenu, more)
 			}
 		}
+		<div data-act-host hidden>
+			@inActionMode(actionHost, more)
+		</div>
 	}
+}
+
+// actionModeKey carries how an action of the bar's "…" renders: "" as
+// the bar's button (the face, the circles), actionMenu as the menu's item,
+// actionHost as what that item drives.
+type actionModeKey struct{}
+
+const (
+	actionMenu = "menu"
+	actionHost = "host"
+)
+
+func actionMode(ctx context.Context) string {
+	m, _ := ctx.Value(actionModeKey{}).(string)
+	return m
+}
+
+func inActionMode(mode string, c templ.Component) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		return c.Render(context.WithValue(ctx, actionModeKey{}, mode), w)
+	})
+}
+
+// actionMenuItem is a "…" menu row: its glyph in the menu's leading
+// column, its words, and what it does -- submit the form it names
+// (data-submit-form) or open the sheet it names (data-open-dialog); a
+// sheet's words end in "…".
+templ actionMenuItem(iconName, label string, attrs templ.Attributes, danger bool) {
+	if danger {
+		@dropdownmenu.Separator()
+	}
+	@dropdownmenu.Item(dropdownmenu.ItemProps{Variant: menuItemVariant(danger), Attributes: attrs}) {
+		@icon.Icon(iconName)()
+		{ label }
+	}
+}
+
+func menuItemVariant(danger bool) dropdownmenu.ItemVariant {
+	if danger {
+		return dropdownmenu.ItemVariantDestructive
+	}
+	return dropdownmenu.ItemVariantDefault
 }
 
 // itemAction is one of the bar's slots: the action's button (and its

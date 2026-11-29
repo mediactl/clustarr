@@ -2494,7 +2494,7 @@ select[data-segment-select]:focus-visible {
   height: var(--ctl-icon) !important;
 }
 /* A label drawn as the capsule's word or a menu row's, not as a tooltip. */
-:is([data-action-bar] [data-act="primary"], [data-act-menu]) :is([data-slot="button"], .group\/button) > span {
+[data-action-bar] [data-act="primary"] :is([data-slot="button"], .group\/button) > span {
   position: static;
   /* A flex item's z-index stacks even unpositioned: the tooltip's would
      lift the word over the scroll edge (round 8, reduced transparency). */
@@ -2520,39 +2520,6 @@ select[data-segment-select]:focus-visible {
   color: var(--label-1);
   font-weight: 500;
 }
-/* The "…" popover: the remaining actions as menu rows, Delete in red. */
-[data-act-menu] :is([data-slot="button"], .group\/button) {
-  width: 100%;
-  height: 2.25rem;
-  justify-content: flex-start;
-  gap: 0.625rem;
-  padding-inline: 0.625rem;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  backdrop-filter: none;
-  box-shadow: none;
-  color: var(--label-1);
-  font-size: var(--fs-sm);
-  --tracking: var(--ls-control);
-}
-[data-act-menu] :is([data-slot="button"], .group\/button):hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-[data-act-menu] :is([data-slot="button"], .group\/button) svg {
-  width: 1.125rem !important;
-  height: 1.125rem !important;
-  color: var(--label-2);
-}
-[data-act-menu] [data-action*="delete"],
-[data-act-menu] [data-action*="delete"] svg {
-  color: var(--red-text);
-}
-[data-act-menu] > :last-child:has([data-action*="delete"]),
-[data-act-menu] [data-action*="delete"] {
-  margin-top: 0.25rem;
-}
-
-
 /* --- Sections and the Information grid ------------------------------------ */
 /* A section's header (Title 2, no rule under it) and an item's facts as a
    grid of labelled values, the path across the whole row. */

@@ -139,9 +139,10 @@ func TestItemActionsComposeByName(t *testing.T) {
 		names = append(names, m[1])
 	}
 	require.Equal(t, []string{"search-now", "audiobook-interactive-search", "set-monitored", "refresh-metadata", "rename-dry-run", "rename-apply", "delete", "delete-confirm"}, names,
-		"the primary action first (Search, the audiobook has no file), the interactive search's and Monitor's circles, then the rest in the order asked; "+
-			"no Images for an audiobook (the dialog knows movies and series), Delete (its trigger and its dialog's confirm) for a deletable kind")
-	require.Contains(t, html, `title="Refresh &amp; Scan"`)
+		"the primary action first (Search, the audiobook has no file), the interactive search's and Monitor's circles, then the rest in the order asked "+
+			"(the \"…\" menu's rows, then what they drive beside it: Delete's alert, its confirm); "+
+			"no Images for an audiobook (the dialog knows movies and series), Delete (its row and its alert's confirm) for a deletable kind")
+	require.Contains(t, html, `> Refresh &amp; Scan</div>`, "a menu row reads the whole action")
 	require.Contains(t, html, `title="Search Audiobook"`)
 	require.Contains(t, html, `action="/library/media/audiobook/dune/search/interactive"`)
 	require.Contains(t, html, `hx-target="#audiobook-modal"`)

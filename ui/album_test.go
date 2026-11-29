@@ -221,7 +221,8 @@ func TestArtistPageGroupsAlbumsByTypeWithStatusCellsAndSearches(t *testing.T) {
 	}
 	require.Contains(t, bar, `data-edit-dialog="pink-floyd"`)
 	require.NotContains(t, bar, `interactive-search`, "an artist's interactive searches are its albums'")
-	require.Regexp(t, `data-action="search-now"[^>]*title="Search Monitored Albums"`, bar)
+	// The "…" menu's rows read the whole action and submit its form.
+	require.Regexp(t, `data-action="search-now"[^>]*data-submit-form="search-pink-floyd"[^>]*>(?s:.*?)Search Monitored Albums</div>`, bar)
 
 	albums := section(t, body, `data-section="albums"`)
 	require.Contains(t, albums, `data-albums="7"`)
@@ -331,7 +332,7 @@ func TestAlbumPageShowsTracksFilesAndFacts(t *testing.T) {
 	bar := section(t, body, `data-toolbar`)
 	bar = beforeFacts(t, bar)
 	requireTag(t, bar, `id="refresh-dsotm"`, `action="/library/default/album/dsotm/refresh"`)
-	require.Regexp(t, `data-action="refresh-metadata"[^>]*title="Refresh Album"`, bar)
+	require.Regexp(t, `data-action="refresh-metadata"[^>]*>(?s:.*?)Refresh Album</div>`, bar)
 	requireTag(t, bar, `id="search-dsotm"`, `action="/library/default/album/dsotm/search"`)
 	requireTag(t, bar, `id="interactive-search-dsotm"`, `hx-post="/library/default/album/dsotm/search/interactive"`, `hx-target="#album-modal"`)
 	require.Contains(t, bar, `data-action="album-interactive-search"`)
@@ -343,7 +344,8 @@ func TestAlbumPageShowsTracksFilesAndFacts(t *testing.T) {
 	// as the dialog opens, and no profile select beside Monitored (the
 	// profile is in the block, an override of the artist's).
 	requireTag(t, bar, `data-edit-dialog="dsotm"`)
-	require.Contains(t, bar, "Edit - The Dark Side of the Moon")
+	require.Contains(t, bar, ">Edit Album<", "the sheet's title is the short name")
+	require.Contains(t, bar, "The Dark Side of the Moon")
 	requireTag(t, bar, `data-edit-form`, `action="/library/default/album/dsotm/edit"`)
 	require.Contains(t, bar, `name="return" value="/library/default/album/dsotm"`)
 	requireTag(t, bar, `data-edit-fields="album"`, `hx-get="/library/default/album/dsotm/edit/fields"`, `hx-trigger="intersect once"`)
@@ -357,7 +359,7 @@ func TestAlbumPageShowsTracksFilesAndFacts(t *testing.T) {
 	// honours one, since a deleted album of a listed release group comes
 	// back at the artist's next fan-out whatever the exclusion says.
 	requireTag(t, bar, `data-action="delete"`)
-	require.Contains(t, bar, "Delete The Dark Side of the Moon")
+	require.Contains(t, bar, "Delete “The Dark Side of the Moon”?", "the alert asks, naming the album")
 	requireTag(t, bar, `action="/library/default/album/dsotm/delete"`)
 	require.Contains(t, section(t, bar, `data-delete-folder`), "/data/music/Pink Floyd/The Dark Side of the Moon (1973)")
 	require.Regexp(t, `data-delete-files>[^<]*2 file\(s\)`, bar)
