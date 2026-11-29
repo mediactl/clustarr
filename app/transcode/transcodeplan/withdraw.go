@@ -65,7 +65,7 @@ func rewithdraw(in Inputs, b *catalogv1alpha1.TranscodeState) Decision {
 	if msg := in.Ledger.WithdrawFailed; msg != "" {
 		b.Message = truncate(withdrawalFailedPrefix+msg, maxMessage)
 	}
-	return Decision{Block: b, Withdraw: b.Dispatch.Seq, Due: in.Now.Add(inflightRecheck)}
+	return Decision{Block: b, Withdraw: b.Dispatch.Seq, Due: recheck(in, b)}
 }
 
 // finishWithdrawal is pass 2: the record is withdrawn at S (answered or

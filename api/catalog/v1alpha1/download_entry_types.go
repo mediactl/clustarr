@@ -128,6 +128,14 @@ type DownloadEntry struct {
 	// (loop spec §2.3, with ADR-0019 §8.3's Delivery). A Pending entry
 	// carries seq 1 from creation; nothing is published until Assigned.
 	Dispatch Dispatch `json:"dispatch"`
+	// CommandHash is the hash of the desired state the engine was
+	// commanded at Dispatch.Seq: what tells a desired state that changed
+	// since from one that did not across a manager's start, when nothing
+	// in memory says what was last commanded (the resumable-reconcile
+	// design §9). Empty for a command issued before it was recorded.
+	// +optional
+	// +kubebuilder:validation:MaxLength=64
+	CommandHash string `json:"commandHash,omitempty"`
 	// +optional
 	// +kubebuilder:validation:MaxLength=1024
 	Message string `json:"message,omitempty"`

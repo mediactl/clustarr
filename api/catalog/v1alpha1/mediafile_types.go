@@ -437,6 +437,27 @@ type FileMarkers struct {
 	// are merged into Segments under TheIntroDB's and the chapters'.
 	// +optional
 	Analysis *SegmentAnalysis `json:"analysis,omitempty"`
+
+	// PlanAsk is the loop's ask for this file's segment analysis, on
+	// record: when it published the segment plan, and for which probe and
+	// analyzer version. The plan is published again only once no ask stands
+	// for them, or the ask is older than its timeout and the stream holds
+	// neither the plan nor its analysis task (the resumable-reconcile
+	// design §9: a pass at rest publishes nothing).
+	// +optional
+	PlanAsk *SegmentPlanAsk `json:"planAsk,omitempty"`
+}
+
+// SegmentPlanAsk is a segment plan the loop published for a file.
+type SegmentPlanAsk struct {
+	// At is when the plan was published.
+	At metav1.Time `json:"at"`
+	// ForProbeHash is status.probeHash when it was asked.
+	// +kubebuilder:validation:MaxLength=128
+	ForProbeHash string `json:"forProbeHash"`
+	// Version is the analyzer version it was asked for.
+	// +kubebuilder:validation:Minimum=0
+	Version int32 `json:"version"`
 }
 
 // MarkerSegment is one skip segment, in milliseconds from the file's start.

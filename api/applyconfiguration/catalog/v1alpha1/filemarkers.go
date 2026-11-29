@@ -50,6 +50,13 @@ type FileMarkersApplyConfiguration struct {
 	// Analysis is clustarr's own analysis of the file; segments it found
 	// are merged into Segments under TheIntroDB's and the chapters'.
 	Analysis *SegmentAnalysisApplyConfiguration `json:"analysis,omitempty"`
+	// PlanAsk is the loop's ask for this file's segment analysis, on
+	// record: when it published the segment plan, and for which probe and
+	// analyzer version. The plan is published again only once no ask stands
+	// for them, or the ask is older than its timeout and the stream holds
+	// neither the plan nor its analysis task (the resumable-reconcile
+	// design §9: a pass at rest publishes nothing).
+	PlanAsk *SegmentPlanAskApplyConfiguration `json:"planAsk,omitempty"`
 }
 
 // FileMarkersApplyConfiguration constructs a declarative configuration of the FileMarkers type for use with
@@ -124,5 +131,13 @@ func (b *FileMarkersApplyConfiguration) WithNotFoundSince(value v1.Time) *FileMa
 // If called multiple times, the Analysis field is set to the value of the last call.
 func (b *FileMarkersApplyConfiguration) WithAnalysis(value *SegmentAnalysisApplyConfiguration) *FileMarkersApplyConfiguration {
 	b.Analysis = value
+	return b
+}
+
+// WithPlanAsk sets the PlanAsk field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the PlanAsk field is set to the value of the last call.
+func (b *FileMarkersApplyConfiguration) WithPlanAsk(value *SegmentPlanAskApplyConfiguration) *FileMarkersApplyConfiguration {
+	b.PlanAsk = value
 	return b
 }

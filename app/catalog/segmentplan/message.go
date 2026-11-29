@@ -27,22 +27,30 @@ import (
 	"github.com/mediactl/clustarr/pkg/segments"
 )
 
+// Key is the plan key of mf's analysis -- its season's (ep non-nil) or its
+// own as a movie -- which names its plan's and its analysis task's subjects
+// (events.WorkSegmentsPlanSubject, events.WorkSegmentsAnalyzeSubject).
+func Key(mf *catalogv1alpha1.MediaFile, ep *catalogv1alpha1.Episode) string {
+	if ep != nil {
+		return seasonKey(mf.Namespace, ep.Spec.SeriesRef, ep.Spec.SeasonNumber)
+	}
+	return mf.Namespace + "/" + mf.Name
+}
+
 // PlanMessage is the plan PublishPlan sends for mf: its season's (ep
 // non-nil), scheduled at the end of the current 5-minute bucket (at) and
 // deduplicated within it, or its own as a movie (at zero, at once). The
 // remediation loop's markers planner publishes it as an effect.
 func PlanMessage(mf *catalogv1alpha1.MediaFile, ep *catalogv1alpha1.Episode, now time.Time) (subject, msgID string, env *events.Envelope, at time.Time, err error) {
 	task := schema.SegmentsPlanTask{Namespace: mf.Namespace}
-	var key string
+	key := Key(mf, ep)
 	if ep != nil {
 		task.Series, task.Season = ep.Spec.SeriesRef, ep.Spec.SeasonNumber
-		key = seasonKey(mf.Namespace, task.Series, task.Season)
 		bucket := now.Truncate(planDelay)
 		msgID = "segments-plan-" + key + "-" + strconv.FormatInt(bucket.Unix(), 10)
 		at = bucket.Add(planDelay)
 	} else {
 		task.Movie = mf.Name
-		key = mf.Namespace + "/" + mf.Name
 		msgID = events.MsgIDForObject(string(mf.UID), 0,
 			"segments-plan-"+mf.Status.ProbeHash+"-v"+strconv.Itoa(int(segments.AnalyzerVersion)))
 	}

@@ -764,4 +764,19 @@ var (
 		"Engine commands the manager published, by desired state and outcome.",
 		"desired", "outcome",
 	)
+	// EngineCommandAdoptionsTotal counts download entries whose command was
+	// issued before the command hash was recorded (set 17) and that a
+	// manager took as issued with their current desired state, each once
+	// a process.
+	EngineCommandAdoptionsTotal = newCounterVec(
+		"clustarr_engine_command_adoptions_total",
+		"Download entries issued before their command hash was recorded, taken as issued with their current desired state, once each a process.",
+	)
+	// EngineCommandsUnhashed is the live download entries a manager has
+	// adopted that still carry no command hash: when it stays at zero, the
+	// adoption path can come out.
+	EngineCommandsUnhashed = newGaugeVec(
+		"clustarr_engine_commands_unhashed",
+		"Live download entries adopted without a recorded command hash that still carry none.",
+	)
 )

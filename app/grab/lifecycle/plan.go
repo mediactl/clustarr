@@ -30,6 +30,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 )
 
@@ -457,7 +458,33 @@ func (d *decider) issue(e *catalogv1alpha1.DownloadEntry) {
 	e.Dispatch.DispatchedAt = metav1.NewTime(d.now)
 	e.Dispatch.Destination = e.Engine
 	e.Dispatch.Delivery = &catalogv1alpha1.DeliveryState{State: catalogv1alpha1.DeliveryPublished}
+	// What was commanded at seq, on record: across a manager's start it is
+	// what tells a desired state that changed from one that did not.
+	e.CommandHash = hashOf(d.desired(e))
 	d.emit(e, rec, false)
+}
+
+// OwedCommand names the stored command an entry's evidence is read for:
+// its engine subject and the Msg-Id of its seq, when the entry has an
+// engine and an unanswered seq inside RepublishWindow (rec is its transfer
+// record, nil for none). ok is false when nothing is owed.
+func OwedCommand(e *catalogv1alpha1.DownloadEntry, rec *schema.TransferRecord, now time.Time) (subject, msgID string, ok bool) {
+	client, ordinal, split := splitEngine(e.Engine)
+	if !split || e.Dispatch.Seq == 0 || (rec != nil && rec.Seq >= e.Dispatch.Seq) ||
+		now.Sub(e.Dispatch.DispatchedAt.Time) >= RepublishWindow {
+		return "", "", false
+	}
+	return events.WorkEngineSubject(client, ordinal, e.UID), events.MsgIDForEngineCommand(e.UID, e.Dispatch.Seq), true
+}
+
+// commandTick is when an owed command is next looked at: the next whole
+// RepublishEvery from its dispatch, a moment every pass of it names alike.
+func commandTick(e *catalogv1alpha1.DownloadEntry, now time.Time) time.Time {
+	from := e.Dispatch.DispatchedAt.Time
+	if from.IsZero() || now.Before(from) {
+		return now.Add(RepublishEvery)
+	}
+	return from.Add((now.Sub(from)/RepublishEvery + 1) * RepublishEvery)
 }
 
 // emit renders e's command at its dispatch seq.
@@ -472,7 +499,7 @@ func (d *decider) emit(e *catalogv1alpha1.DownloadEntry, rec *schema.TransferRec
 	}
 	d.plan.Commands = append(d.plan.Commands, c)
 	d.plan.Issued[types.UID(e.UID)] = IssuedCommand{Seq: cmd.Seq, Hash: hashOf(cmd), At: d.now}
-	d.at(d.now.Add(RepublishEvery))
+	d.at(commandTick(e, d.now))
 }
 
 // owe keeps e's command delivered (§6.4, "Every effect is owed until the
@@ -491,6 +518,22 @@ func (d *decider) owe(e *catalogv1alpha1.DownloadEntry) {
 		return // issued this pass
 	}
 	answered := rec != nil && rec.Seq >= e.Dispatch.Seq
+	if !known && e.Dispatch.Seq > 0 {
+		// After a manager's start the book is read from status: the seq
+		// and the hash of what was commanded at it. A command issued
+		// before the hash was recorded, which the engine has answered,
+		// is taken as the current desired state's (no write for it; the
+		// next issue records the hash).
+		switch {
+		case e.CommandHash != "":
+			book, known = IssuedCommand{Seq: e.Dispatch.Seq, Hash: e.CommandHash}, true
+		case answered:
+			// TRANSITIONAL (set 17): out once no live entry is without a
+			// hash (clustarr_engine_commands_unhashed at zero).
+			book, known = IssuedCommand{Seq: e.Dispatch.Seq, Hash: hash}, true
+			d.plan.Adopted = append(d.plan.Adopted, types.UID(e.UID))
+		}
+	}
 	switch {
 	case !known || book.Seq != e.Dispatch.Seq:
 		if answered && !live(e) && rec.State == schema.TransferStateRemoved {
@@ -502,10 +545,11 @@ func (d *decider) owe(e *catalogv1alpha1.DownloadEntry) {
 	case answered:
 		d.plan.Issued[types.UID(e.UID)] = book
 	case d.now.Sub(e.Dispatch.DispatchedAt.Time) < RepublishWindow:
-		if !book.At.IsZero() && d.now.Sub(book.At) < RepublishEvery {
-			// Published within RepublishEvery: the stream holds it.
+		if held, read := d.v.CommandHeld[types.UID(e.UID)]; !read || held {
+			// Held by the stream (or dead-lettered), or not read: not
+			// lost. Looked at again at the next tick.
 			d.plan.Issued[types.UID(e.UID)] = book
-			d.at(book.At.Add(RepublishEvery))
+			d.at(commandTick(e, d.now))
 			return
 		}
 		d.emit(e, rec, false)

@@ -478,9 +478,13 @@ func TestImportplanCarriesEveryRuleOfFileimport(t *testing.T) {
 		first := g.decide()
 		seq := first.Dispatch.Seq
 
-		// Unanswered inside the window: republished under its Msg-Id.
+		// Unanswered inside the window: republished under its Msg-Id once
+		// the stream lost the task, and not while it holds it.
 		wd.now = wd.now.Add(10 * time.Minute)
-		dec := g.decide()
+		held := g.decide(func(in *importplan.Input) { in.TaskStored = new(true) })
+		assert.Equal(t, lifecycle.ImportNone, held.Verdict)
+		assert.Nil(t, held.Dispatch, "the stream holds the task: not published again")
+		dec := g.decide(func(in *importplan.Input) { in.TaskStored = new(false) })
 		assert.Equal(t, lifecycle.ImportNone, dec.Verdict)
 		require.NotNil(t, dec.Dispatch)
 		assert.True(t, dec.Dispatch.Republish)

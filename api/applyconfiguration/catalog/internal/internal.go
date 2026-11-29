@@ -2191,6 +2191,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: client
       type:
         scalar: string
+    - name: commandHash
+      type:
+        scalar: string
     - name: completedAt
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
@@ -2636,6 +2639,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: notFoundSince
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+    - name: planAsk
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.SegmentPlanAsk
     - name: result
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MarkersResult
@@ -5680,6 +5686,18 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: result
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MarkersResult
+    - name: version
+      type:
+        scalar: numeric
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.SegmentPlanAsk
+  map:
+    fields:
+    - name: at
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+    - name: forProbeHash
+      type:
+        scalar: string
     - name: version
       type:
         scalar: numeric

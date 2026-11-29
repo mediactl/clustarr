@@ -57,9 +57,10 @@ func TestThePlanCropsToTheShapeTheSeriesIsKeptIn(t *testing.T) {
 // encode the whole frame into a final file of the wrong shape.
 func TestTheTaskCarriesTheCropTarget(t *testing.T) {
 	in := queuedIn(t)
+	in.TaskStored = new(false) // lost: published again
 	in.CropAspectMilli = 1778
 	d := pass(in)
-	require.NotNil(t, d.Publish, "a requested seq inside the window is republished")
+	require.NotNil(t, d.Publish, "a requested seq lost inside the window is republished")
 	assert.Equal(t, int32(1778), d.Publish.CropAspectMilli)
 
 	in = dispatchIn(t)
