@@ -37,6 +37,10 @@ type SeasonRow struct {
 	Monitored bool
 	Episodes  int32
 	Files     int32
+	// Missing and Downloading are the season's episodes wanted and not on
+	// disk (monitored, aired), and with a grab in flight or waiting: its
+	// availability bar's red and blue (style guide §7.4).
+	Missing, Downloading int32
 	// SizeBytes is the season's files' size on disk.
 	SizeBytes int64
 	// NextAiring is the next air date as YYYY-MM-DD, or "".

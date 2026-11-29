@@ -92,6 +92,9 @@ type LibraryItem struct {
 	// with a file (an Artist's albums, an Author's books, a Comic's
 	// issues), the availability mark's units ([Availability]).
 	ChildCount, ChildFileCount int32
+	// ChildMonitoredCount is a container's monitored children: a container
+	// is wanted while it, or any child of it, is monitored ([Avail.Wanted]).
+	ChildMonitoredCount int32
 
 	// DeleteMode is the item's catalog.clustarr.io/delete ("files" or
 	// "records"), "" when no delete is pending; DeleteExclude its
@@ -477,11 +480,13 @@ func folderOf(o client.Object) (root string, pin *string, at string, ok bool) {
 // reads the item alone, puts every Series on TV.
 func buildLibraryItems(items []client.Object, entries []pipeline.Entry, fileOf func(client.Object) *catalogv1.MediaFile, animeRoots map[types.NamespacedName]bool) []LibraryItem {
 	out := make([]LibraryItem, 0, len(items))
+	monitored := monitoredChildren(items)
 	for i, item := range items {
 		card, ok := describeLibraryItem(item)
 		if !ok {
 			continue
 		}
+		card.item.ChildMonitoredCount = monitored[types.NamespacedName{Namespace: item.GetNamespace(), Name: item.GetName()}]
 		ann := item.GetAnnotations()
 		li := card.item
 		if li.Tab == TabTV && animeRoots[types.NamespacedName{Namespace: item.GetNamespace(), Name: li.RootFolder}] {
@@ -504,6 +509,33 @@ func buildLibraryItems(items []client.Object, entries []pipeline.Entry, fileOf f
 		}
 		return out[i].Ref.Name < out[j].Ref.Name
 	})
+	return out
+}
+
+// monitoredChildren counts each container's monitored children -- an
+// Artist's albums, an Author's books, a Comic's issues -- by the
+// container's namespace and name (a child names its parent in its own
+// namespace).
+func monitoredChildren(items []client.Object) map[types.NamespacedName]int32 {
+	out := map[types.NamespacedName]int32{}
+	for _, it := range items {
+		var parent string
+		var mon *bool
+		switch v := it.(type) {
+		case *catalogv1.Album:
+			parent, mon = v.Spec.ArtistRef, v.Spec.Monitored
+		case *catalogv1.Book:
+			if v.Spec.AuthorRef != nil {
+				parent = *v.Spec.AuthorRef
+			}
+			mon = v.Spec.Monitored
+		case *catalogv1.Issue:
+			parent, mon = v.Spec.ComicRef, v.Spec.Monitored
+		}
+		if parent != "" && monitoredOrDefault(mon) {
+			out[types.NamespacedName{Namespace: it.GetNamespace(), Name: parent}]++
+		}
+	}
 	return out
 }
 

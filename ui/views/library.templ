@@ -227,6 +227,7 @@ templ libraryCard(li projection.LibraryItem) {
 			"data-ref":       li.Ref.String(),
 			"data-rm-row":    true,
 			"data-rm-title":  cardLabel(li),
+			"data-wanted":    fmt.Sprintf("%t", projection.Availability(li).Wanted),
 			"data-kind":      string(li.Kind),
 			"data-monitored": fmt.Sprintf("%t", li.Monitored),
 			"data-phase":     li.Phase,
@@ -1116,7 +1117,7 @@ templ availMark(a projection.Avail, words string) {
 		</div>
 	}
 	if g := a.Glyph(); g != "" {
-		<span data-avail-mark={ g } data-glass="clear" title={ words }>
+		<span data-avail-mark={ g } title={ words }>
 			switch g {
 				case "flight":
 					<span data-avail-ring></span>
@@ -1135,7 +1136,7 @@ templ availMark(a projection.Avail, words string) {
 // a book's tile on its parent's page): on disk, in flight, or wanted and
 // missing.
 func leafAvail(hasFile, monitored bool, phase string) projection.Avail {
-	a := projection.Avail{Total: 1}
+	a := projection.Avail{Total: 1, Wanted: monitored}
 	switch {
 	case hasFile:
 		a.Have = 1
@@ -1236,7 +1237,7 @@ func availWords(li projection.LibraryItem, a projection.Avail) string {
 	if a.Missing > 0 {
 		parts = append(parts, plural(a.Missing, "missing"))
 	}
-	if !li.Monitored {
+	if !a.Wanted {
 		parts = append(parts, "Unmonitored")
 	}
 	return strings.Join(parts, ", ")
