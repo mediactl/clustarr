@@ -1368,7 +1368,7 @@ func rowInfo(id, title string) templ.Component {
 			})
 			templ_7745c5c3_Err = button.Button(button.Props{
 				Variant:    button.VariantGhost,
-				Size:       button.SizeIconXs,
+				Size:       button.SizeIconSm,
 				Class:      "flex-none text-muted-foreground",
 				Attributes: utils.MergeAttributes(popover.Trigger(ctx), templ.Attributes{"aria-label": "Details", "data-row-info": true}),
 			}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var50), templ_7745c5c3_Buffer)

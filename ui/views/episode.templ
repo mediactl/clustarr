@@ -109,74 +109,67 @@ templ episodeSummary(d EpisodeDetail) {
 // item's folder, size, languages, quality (amber below the cutoff when
 // warn), formats and score.
 templ fileTable(kind string, f *FileRow, warn bool) {
+	<h3 data-sheet-group-header>File</h3>
 	if f == nil {
-		@emptyNote("No file on disk.", "rounded-md border border-border py-3", templ.Attributes{"data-" + kind + "-file": ""})
+		<div data-sheet-group { templ.Attributes{"data-" + kind + "-file": ""}... }>
+			<p class="text-body text-label-2">No file on disk.</p>
+		</div>
 	} else {
-		<div class="rounded-md border border-border" { templ.Attributes{"data-" + kind + "-file": f.Name}... }>
-			@table.Table() {
-				@table.Header() {
-					@table.Row() {
-						@table.Head() {
-							Path 
-						}
-						@table.Head() {
-							Size 
-						}
-						@table.Head() {
-							Languages 
-						}
-						@table.Head() {
-							Quality 
-						}
-						@table.Head() {
-							Formats 
-						}
-						@table.Head(table.HeadProps{Class: "text-right"}) {
-							Score 
-						}
-					}
-				}
-				@table.Body() {
-					@table.Row() {
-						@table.Cell(table.CellProps{Class: "max-w-md break-all whitespace-normal"}) {
-							{ f.RelativePath }
-						}
-						@table.Cell() {
-							{ formatBytes(f.SizeBytes) }
-						}
-						@table.Cell() {
-							<span class="flex flex-wrap gap-1">
-								for _, l := range f.Languages {
-									@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
-										{ l }
-									}
-								}
-							</span>
-						}
-						@table.Cell() {
-							if f.Quality != "" {
-								@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: fileTone(warn)}) {
-									{ f.Quality }
-								}
+		// The file's facts as a sheet group's rows (the designer's component
+		// round, 2026-11-28: a six-column table wrapped letter by letter on
+		// a phone).
+		<div data-sheet-group data-file-facts { templ.Attributes{"data-" + kind + "-file": f.Name}... }>
+			@fileFact("Path") {
+				<span class="break-all">{ f.RelativePath }</span>
+			}
+			@fileFact("Size") {
+				<span class="tabular-nums">{ formatBytes(f.SizeBytes) }</span>
+			}
+			if len(f.Languages) > 0 {
+				@fileFact("Languages") {
+					<span class="flex flex-wrap justify-end gap-1">
+						for _, l := range f.Languages {
+							@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+								{ l }
 							}
 						}
-						@table.Cell(table.CellProps{Class: "whitespace-normal"}) {
-							<span class="flex flex-wrap gap-1">
-								for _, format := range f.Formats {
-									@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
-										{ format }
-									}
-								}
-							</span>
-						}
-						@table.Cell(table.CellProps{Class: "text-right tabular-nums"}) {
-							{ signed(f.Score) }
-						}
+					</span>
+				}
+			}
+			if f.Quality != "" {
+				@fileFact("Quality") {
+					@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: fileTone(warn)}) {
+						{ f.Quality }
 					}
 				}
 			}
+			if len(f.Formats) > 0 {
+				@fileFact("Formats") {
+					<span class="flex flex-wrap justify-end gap-1">
+						for _, format := range f.Formats {
+							@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
+								{ format }
+							}
+						}
+					</span>
+				}
+			}
+			@fileFact("Score") {
+				<span class="tabular-nums">{ signed(f.Score) }</span>
+			}
 		</div>
 	}
+}
+
+// fileFact is one row of a file's facts: its label leading, the value
+// trailing.
+templ fileFact(label string) {
+	<div class="flex items-baseline justify-between gap-4">
+		<span class="shrink-0 text-body text-label-2">{ label }</span>
+		<span class="min-w-0 text-right text-body text-label-1">
+			{ children... }
+		</span>
+	</div>
 }
 
 // EpisodeSearchTab is Sonarr's EpisodeSearch on the episode's modal.

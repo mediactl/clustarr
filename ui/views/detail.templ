@@ -859,7 +859,7 @@ templ informationSection(d Detail) {
 templ pathValue(path string) {
 	<span class="flex min-w-0 items-center gap-2">
 		<span data-path class="block min-w-0 truncate text-left [direction:rtl]" title={ path }><bdi>{ path }</bdi></span>
-		@button.Button(button.Props{Variant: button.VariantSecondary, Size: button.SizeIconXs, Class: "size-7 shrink-0", Attributes: templ.Attributes{"data-copy": path, "aria-label": "Copy the path", "title": "Copy"}}) {
+		@button.Button(button.Props{Variant: button.VariantSecondary, Size: button.SizeIconSm, Class: "shrink-0", Attributes: templ.Attributes{"data-copy": path, "aria-label": "Copy the path", "title": "Copy"}}) {
 			@icon.Icon("copy")()
 		}
 	</span>
