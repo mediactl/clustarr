@@ -803,12 +803,16 @@ The owner: "some kind of indicator we can cleanly add to show complete, missing,
   - in flight: a turning quarter ring, still under Reduce Motion;
   - missing: ↓ red;
   - below cutoff: ↑ orange.
-- **Monitoring is the dim.** **MUST:** an unmonitored item's art is `saturate(0) brightness(.65)` (`.75` under Increase Contrast), its mark at full strength above it. The dim means unmonitored, never missing; monitored draws nothing extra.
+- **Monitoring is the dim.**
+  - **MUST:** the dim means nothing here is wanted, never missing.
+  - The art of an item nothing in which is wanted is `saturate(0) brightness(.65)` (`.75` under Increase Contrast), its mark at full strength above it; monitored draws nothing extra.
+  - A container (artist, author, comic) is wanted while it or any child of it is monitored (`Avail.Wanted`): an artist's own flag only follows new releases.
 - **Never colour alone:** length says how much is here, the glyph which exception applies, the dim whether it is wanted. The card's accessible name says it in words ("41 of 62 episodes, 2 downloading, missing 19, Unmonitored"); the details line says "Unmonitored" only when it is, and a parent's count.
 - **Where:**
   - library posters, and the album and book tiles on an artist's and an author's page;
   - a portrait's bar under its circle at 60% of its width, the glyph at the circle's 45° point;
-  - season rows: a 64×4 bar as a trailing accessory, no glyph, the title `--label-2` when the season is unmonitored.
+  - season rows: a 64×4 bar as a trailing accessory, no glyph, the title `--label-2` when the season is unmonitored. Its segments are the poster's: files, in flight, missing (monitored, aired), read from the season's episodes within the bound a container's page reads its children to.
+- **The glyph's circle** is backed as the track is (`rgba(0,0,0,.55)`, `blur(8px)`, a 0.5px edge), never clear glass: a red glyph must read on red art.
   - **None** on episode and track rows, the Library root, an item's hero, the season head or search results: they say their status in words.
 
 ## 8. Radii and concentricity

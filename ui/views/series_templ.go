@@ -739,7 +739,7 @@ func SeasonHeader(season SeasonRow) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = rowAvailBar(projection.Avail{Have: season.Files, Total: max(season.Episodes, season.Files)}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = rowAvailBar(projection.Avail{Have: season.Files, Flight: season.Downloading, Missing: season.Missing, Total: max(season.Episodes, season.Files+season.Downloading+season.Missing)}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

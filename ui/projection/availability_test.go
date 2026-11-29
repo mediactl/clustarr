@@ -38,16 +38,18 @@ func TestAvailabilityCountsWhatIsHere(t *testing.T) {
 		want  Avail
 		glyph string
 	}{
-		{"movie on disk", with(movie, func(l *LibraryItem) { l.HasFile = true; l.Phase = "Imported" }), Avail{Have: 1, Total: 1}, ""},
-		{"movie below the cutoff, monitored", with(movie, func(l *LibraryItem) { l.HasFile = true; l.Phase = "CutoffUnmet" }), Avail{Have: 1, Total: 1, Cutoff: true}, "cutoff"},
+		{"movie on disk", with(movie, func(l *LibraryItem) { l.HasFile = true; l.Phase = "Imported" }), Avail{Have: 1, Total: 1, Wanted: true}, ""},
+		{"movie below the cutoff, monitored", with(movie, func(l *LibraryItem) { l.HasFile = true; l.Phase = "CutoffUnmet" }), Avail{Have: 1, Total: 1, Cutoff: true, Wanted: true}, "cutoff"},
 		{"movie below the cutoff, unmonitored: nothing will upgrade it", with(movie, func(l *LibraryItem) { l.HasFile = true; l.Phase = "CutoffUnmet"; l.Monitored = false }), Avail{Have: 1, Total: 1}, ""},
-		{"movie downloading", with(movie, func(l *LibraryItem) { l.Phase = "Downloading" }), Avail{Flight: 1, Total: 1}, "flight"},
-		{"movie missing", movie, Avail{Missing: 1, Total: 1}, "missing"},
+		{"movie downloading", with(movie, func(l *LibraryItem) { l.Phase = "Downloading" }), Avail{Flight: 1, Total: 1, Wanted: true}, "flight"},
+		{"movie missing", movie, Avail{Missing: 1, Total: 1, Wanted: true}, "missing"},
 		{"movie unmonitored, not on disk: the bare track", with(movie, func(l *LibraryItem) { l.Monitored = false }), Avail{Total: 1}, ""},
-		{"series: the unaired rest is never red", LibraryItem{Kind: commonv1.MediaKindSeries, Monitored: true, EpisodeCount: 62, EpisodeFileCount: 41, DownloadingEpisodes: 2, MissingEpisodes: 3}, Avail{Have: 41, Flight: 2, Missing: 3, Total: 62}, "flight"},
-		{"artist: its albums", LibraryItem{Kind: commonv1.MediaKindArtist, Monitored: true, ChildCount: 20, ChildFileCount: 19, MissingChildren: 1, HasFile: true}, Avail{Have: 19, Missing: 1, Total: 20}, "missing"},
-		{"a rollup ahead of the count never overflows", LibraryItem{Kind: commonv1.MediaKindSeries, Monitored: true, EpisodeCount: 2, EpisodeFileCount: 3}, Avail{Have: 3, Total: 3}, ""},
-		{"deleting", with(movie, func(l *LibraryItem) { l.HasFile = true; l.DeleteMode = "files" }), Avail{Total: 1, Deleting: true}, "deleting"},
+		{"series: the unaired rest is never red", LibraryItem{Kind: commonv1.MediaKindSeries, Monitored: true, EpisodeCount: 62, EpisodeFileCount: 41, DownloadingEpisodes: 2, MissingEpisodes: 3}, Avail{Have: 41, Flight: 2, Missing: 3, Total: 62, Wanted: true}, "flight"},
+		{"artist: its albums", LibraryItem{Kind: commonv1.MediaKindArtist, Monitored: true, ChildCount: 20, ChildFileCount: 19, MissingChildren: 1, HasFile: true}, Avail{Have: 19, Missing: 1, Total: 20, Wanted: true}, "missing"},
+		{"a rollup ahead of the count never overflows", LibraryItem{Kind: commonv1.MediaKindSeries, Monitored: true, EpisodeCount: 2, EpisodeFileCount: 3}, Avail{Have: 3, Total: 3, Wanted: true}, ""},
+		{"an artist not following new releases is wanted while an album is monitored", LibraryItem{Kind: commonv1.MediaKindArtist, ChildCount: 3, ChildFileCount: 3, ChildMonitoredCount: 1, HasFile: true}, Avail{Have: 3, Total: 3, Wanted: true}, ""},
+		{"an artist with nothing monitored is not wanted", LibraryItem{Kind: commonv1.MediaKindArtist, ChildCount: 3, ChildFileCount: 3, HasFile: true}, Avail{Have: 3, Total: 3}, ""},
+		{"deleting", with(movie, func(l *LibraryItem) { l.HasFile = true; l.DeleteMode = "files" }), Avail{Total: 1, Deleting: true, Wanted: true}, "deleting"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

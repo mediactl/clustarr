@@ -514,6 +514,11 @@ func JumpLetter(title string) string {
 // item is being deleted.
 type Avail struct {
 	Have, Flight, Missing, Total int32
+	// Wanted is the item, or (a container) any child of it, monitored:
+	// what is not wanted draws dimmed (style guide §7.4: the dim means
+	// nothing here is wanted; an Artist's own flag only follows new
+	// releases).
+	Wanted bool
 	// Cutoff is on disk below the cutoff with an upgrade wanted (the item
 	// monitored): the on-disk segment is orange, its glyph an up arrow.
 	Cutoff   bool
@@ -524,12 +529,13 @@ type Avail struct {
 // one unit; a Series' units are its episodes, a container's its children.
 func Availability(li LibraryItem) Avail {
 	status := LibraryStatus(li)
-	a := Avail{Deleting: status == "deleting", Cutoff: status == "cutoff-unmet" && li.Monitored}
+	a := Avail{Deleting: status == "deleting", Cutoff: status == "cutoff-unmet" && li.Monitored, Wanted: li.Monitored}
 	switch {
 	case li.Kind == commonv1.MediaKindSeries:
 		a.Have, a.Flight, a.Missing, a.Total = li.EpisodeFileCount, li.DownloadingEpisodes, li.MissingEpisodes, li.EpisodeCount
 	case IsContainer(li.Kind):
 		a.Have, a.Flight, a.Missing, a.Total = li.ChildFileCount, li.DownloadingChildren, li.MissingChildren, li.ChildCount
+		a.Wanted = li.Monitored || li.ChildMonitoredCount > 0
 	default:
 		a.Total = 1
 		switch status {

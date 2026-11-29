@@ -2643,6 +2643,8 @@ select[data-segment-select]:focus-visible {
 [data-seg="rest"] {
   background: transparent;
 }
+/* The glyph's circle is backed as the track is: a red glyph reads on red
+   art (clear glass took the art's colour). */
 [data-avail-mark] {
   position: absolute;
   right: var(--status-inset);
@@ -2653,6 +2655,9 @@ select[data-segment-select]:focus-visible {
   align-items: center;
   justify-content: center;
   border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22);
 }
 [data-avail-mark] svg {
   width: 0.75rem;
@@ -2685,7 +2690,7 @@ select[data-segment-select]:focus-visible {
 }
 /* Monitoring is the art's dim: an unmonitored item is grey, its mark at
    full strength above it; a deleting one fades whole. */
-:is([data-ref][data-monitored="false"] [data-card-poster], :is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-card-art] > :not([data-avail])) {
+:is([data-ref][data-wanted="false"] [data-card-poster], :is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-card-art] > :not([data-avail])) {
   filter: saturate(0) brightness(0.65);
 }
 /* A list row's bar (a season's): 64 wide, a trailing accessory, no glyph. */
@@ -2716,7 +2721,7 @@ select[data-segment-select]:focus-visible {
   [data-avail-bar] {
     box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.5);
   }
-  :is([data-ref][data-monitored="false"] [data-card-poster], :is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-card-art] > :not([data-avail])) {
+  :is([data-ref][data-wanted="false"] [data-card-poster], :is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-card-art] > :not([data-avail])) {
     filter: saturate(0) brightness(0.75);
   }
 }

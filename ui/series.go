@@ -53,6 +53,15 @@ func (s *Server) renderSeriesPage(w http.ResponseWriter, r *http.Request, item p
 	var seasons []views.SeasonRow
 	if series, ok := s.getSeries(r.Context(), item.Ref); ok {
 		seasons = seasonRows(series)
+		// Each season's bar reads its episodes as their rows do: missing
+		// (monitored, aired, no file) and in flight -- within the bound a
+		// container's page reads its children to (maxContainerFiles);
+		// over it the bars keep what is on disk, the counts say the rest.
+		if max(series.Status.EpisodeCount, series.Status.EpisodeFileCount, item.EpisodeFileCount) <= maxContainerFiles {
+			if episodes, err := s.listEpisodes(r.Context(), series.Namespace, series.Name); err == nil {
+				withSeasonCounts(seasons, episodes, time.Now())
+			}
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.SeriesDetail(s.itemDetail(r.Context(), item), seasons).Render(r.Context(), w); err != nil {
@@ -225,6 +234,28 @@ func seasonRows(series *catalogv1.Series) []views.SeasonRow {
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Number < rows[j].Number })
 	return rows
+}
+
+// withSeasonCounts fills each season's missing and in-flight episodes
+// from the series' episodes, read by episodeStatus as their rows are.
+func withSeasonCounts(seasons []views.SeasonRow, episodes []catalogv1.Episode, now time.Time) {
+	at := map[int32]int{}
+	for i, s := range seasons {
+		at[s.Number] = i
+	}
+	for i := range episodes {
+		ep := &episodes[i]
+		j, ok := at[ep.Spec.SeasonNumber]
+		if !ok {
+			continue
+		}
+		switch episodeStatus(ep, monitoredOrDefault(ep.Spec.Monitored), now).Kind {
+		case "missing":
+			seasons[j].Missing++
+		case "downloading", "pending":
+			seasons[j].Downloading++
+		}
+	}
 }
 
 // seasonRow is one season of series, by number; a season the rollup does
