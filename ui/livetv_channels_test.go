@@ -577,29 +577,29 @@ func TestTheChannelsPageShowsCategoryAndSource(t *testing.T) {
 }
 
 // TestTheCategoryPickerListsTheChoices is a channel's category override
-// loaded on demand (GET .../category, into #epg-picker): shadcn-templ's
-// select holding the current choice, offering Automatic, Off and the
-// provider's categories, and a Save posting it with the generation read,
-// answered by the row and closing the dialog.
+// loaded on demand (GET .../category, into #epg-picker): a picker sheet
+// (the designer's component round, 2026-11-28; a select and a Save until
+// then) whose rows are Automatic, Off and the provider's categories, the
+// current one checked, each posting its choice with the generation read,
+// answered by the row and closing the sheet.
 func TestTheCategoryPickerListsTheChoices(t *testing.T) {
 	srv, _ := lineupFixture(t, true, nil)
 	rec := get(t, srv, "/livetv/channels/media/argon-tv-cnn/category")
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-	requireTag(t, body, `data-slot="dialog-content"`)
-	requireTag(t, body, `name="category"`, `value="News"`)
+	requireTag(t, body, `data-slot="dialog-content"`, `data-sheet="picker"`)
 	var choices []string
-	for _, m := range regexp.MustCompile(`data-slot="select-item" data-templ-value="([^"]*)"`).FindAllStringSubmatch(body, -1) {
+	for _, m := range regexp.MustCompile(`data-category-choice="([^"]*)"`).FindAllStringSubmatch(body, -1) {
 		choices = append(choices, m[1])
 	}
 	assert.Equal(t, []string{"Automatic", "Off", "News", "Sports"}, choices)
-	save := requireTag(t, body, `data-category-save`, `hx-post="/livetv/channels/media/argon-tv-cnn"`, `hx-include="closest form"`,
+	requireTag(t, body, `data-category-choice="News"`, `aria-pressed="true"`)
+	save := requireTag(t, body, `data-category-choice="Sports"`, `aria-pressed="false"`, `hx-post="/livetv/channels/media/argon-tv-cnn"`,
 		`hx-target="#channel-argon-tv-cnn"`, `hx-swap="outerHTML"`, `data-templ-dialog-close="category-picker-argon-tv-cnn"`)
-	assert.Contains(t, html.UnescapeString(save), `{"gen":"1"}`)
-	requireTag(t, body, `data-category-form`)
+	assert.Contains(t, html.UnescapeString(save), `{"category":"Sports","gen":"1"}`)
 
 	espn := get(t, srv, "/livetv/channels/media/argon-tv-espn/category").Body.String()
-	requireTag(t, espn, `name="category"`, `value="Automatic"`)
+	requireTag(t, espn, `data-category-choice="Automatic"`, `aria-pressed="true"`)
 
 	plain, _ := channelsFixture(t)
 	assert.Equal(t, http.StatusNotFound, get(t, plain, "/livetv/channels/media/argon-tv-espn/category").Code, "no lineup, no category")
@@ -728,8 +728,8 @@ func TestTheDryRunBannerCountsTheCategories(t *testing.T) {
 	// The category picker offers the plan's categories while the
 	// provider's status has none.
 	picker := get(t, srv, "/livetv/channels/media/argon-tv-espn/category").Body.String()
-	requireTag(t, picker, `data-templ-value="Sports"`)
-	requireTag(t, picker, `data-templ-value="News"`)
+	requireTag(t, picker, `data-category-choice="Sports"`)
+	requireTag(t, picker, `data-category-choice="News"`)
 
 	// The playlist pane shows where the plan puts each entry, or why not.
 	pane := get(t, srv, "/livetv/channels/playlist?provider=media%2Fargon-tv&all=1").Body.String()

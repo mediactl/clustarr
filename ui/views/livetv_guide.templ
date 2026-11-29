@@ -25,7 +25,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
-	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
 )
@@ -96,15 +95,6 @@ type ProgrammeDialog struct {
 	Backdrop, PlexURL                      string
 }
 
-// programmeContentClass is the dialog's content, clipping its backdrop
-// when it has one.
-func programmeContentClass(d ProgrammeDialog) string {
-	if d.Backdrop != "" {
-		return "sm:max-w-2xl overflow-hidden"
-	}
-	return "sm:max-w-2xl"
-}
-
 // programmeBodyClass is the dialog's body, over its backdrop when it has
 // one.
 func programmeBodyClass(d ProgrammeDialog) string {
@@ -115,15 +105,6 @@ func programmeBodyClass(d ProgrammeDialog) string {
 		return "relative flex min-w-0 flex-col gap-4 sm:flex-row"
 	}
 	return "flex min-w-0 flex-col gap-4 sm:flex-row"
-}
-
-// overBackdrop positions a part of the dialog over its backdrop, which is
-// positioned before it: "" without one.
-func overBackdrop(d ProgrammeDialog) string {
-	if d.Backdrop != "" {
-		return "relative"
-	}
-	return ""
 }
 
 func px(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) + "px" }
@@ -329,23 +310,11 @@ templ guideWindow(w GuideWindowView) {
 // ProgrammeDialogView is a programme's details, open as it lands in
 // #guide-dialog.
 templ ProgrammeDialogView(d ProgrammeDialog) {
-	@dialog.Dialog(dialog.Props{DefaultOpen: true}) {
-		@dialog.Content(dialog.ContentProps{Class: programmeContentClass(d)}) {
-			if d.Backdrop != "" {
-				<img data-programme-backdrop src={ d.Backdrop } alt="" class="pointer-events-none absolute inset-0 size-full object-cover opacity-40"/>
-				<div aria-hidden="true" class="pointer-events-none absolute inset-0 bg-background/70"></div>
-			}
-			@dialog.Header(dialog.HeaderProps{Class: overBackdrop(d)}) {
-				@dialog.Title() {
-					{ d.Title }
-				}
-				@dialog.Description() {
-					{ d.Channel + " " + d.ChannelName + " · " }
-					<time data-local="datetime" datetime={ rfc3339(d.Start) }>{ d.Start.UTC().Format("Mon 15:04 UTC") }</time>
-					{ " – " }
-					<time data-local="time" datetime={ rfc3339(d.Stop) }>{ d.Stop.UTC().Format("15:04") }</time>
-				}
-			}
+	@Sheet(SheetProps{ID: "programme-details", Kind: SheetDetails, Title: d.Title, SubtitleNode: programmeWhen(d), Size: FormDialogMd, DefaultOpen: true, Attributes: templ.Attributes{"data-programme-sheet": true}}) {
+		if d.Backdrop != "" {
+			<img data-programme-backdrop src={ d.Backdrop } alt="" class="pointer-events-none absolute inset-0 -z-10 size-full object-cover opacity-40"/>
+			<div aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 bg-background/70"></div>
+		}
 			<div class={ programmeBodyClass(d) }>
 				if d.Image != "" {
 					<img data-programme-image src={ d.Image } alt="" class="w-32 shrink-0 rounded-md object-cover"/>
@@ -393,8 +362,16 @@ templ ProgrammeDialogView(d ProgrammeDialog) {
 					}
 				</div>
 			</div>
-		}
 	}
+}
+
+// programmeWhen is the programme sheet's subtitle: the channel and when,
+// in the viewer's time (data-local).
+templ programmeWhen(d ProgrammeDialog) {
+	{ d.Channel + " " + d.ChannelName + " · " }
+	<time data-local="datetime" datetime={ rfc3339(d.Start) }>{ d.Start.UTC().Format("Mon 15:04 UTC") }</time>
+	{ " – " }
+	<time data-local="time" datetime={ rfc3339(d.Stop) }>{ d.Stop.UTC().Format("15:04") }</time>
 }
 
 // guidePillClass sizes a programme's badges (episode, LIVE, NEW) to a

@@ -7,6 +7,19 @@
 // the document, so rows htmx swaps in need nothing more. (A bulk delete's
 // question is an alert dialog since 2026-11-04, whose Cancel is its own.)
 (function () {
+  // A picker's search over choices it already holds (the category
+  // picker): rows whose words miss the query hide.
+  document.addEventListener("input", function (e) {
+    var q = e.target && e.target.closest && e.target.closest("[data-picker-filter]");
+    if (!q) return;
+    var list = document.getElementById(q.getAttribute("data-picker-filter"));
+    if (!list) return;
+    var needle = q.value.trim().toLowerCase();
+    list.querySelectorAll("[data-picker-row]").forEach(function (row) {
+      row.hidden = needle !== "" && row.textContent.toLowerCase().indexOf(needle) < 0;
+    });
+  });
+
   "use strict";
 
   document.addEventListener("click", function (ev) {

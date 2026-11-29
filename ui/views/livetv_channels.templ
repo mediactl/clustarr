@@ -42,9 +42,9 @@ import (
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
+	"github.com/mediactl/clustarr/ui/components/inputgroup"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/pagination"
-	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/table"
 	"github.com/mediactl/clustarr/ui/components/utils"
@@ -303,20 +303,7 @@ templ channelsActions(links []BlockLinks) {
 	</div>
 	// Links is a read-only sheet (design spec §6.19): a group per Plex DVR
 	// block, a row per URL with its copy button, Done alone in its bar.
-	@dialog.Dialog(dialog.Props{ID: "livetv-links"}) {
-		@dialog.Content(dialog.ContentProps{Class: "sm:max-w-2xl", HideCloseButton: true, Attributes: templ.Attributes{"data-links-sheet": true}}) {
-			@dialog.Header() {
-				<div data-sheet-bar class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-					<span></span>
-					@dialog.Title(dialog.TitleProps{Class: "text-center"}) {
-						Links
-					}
-					@button.Button(button.Props{Variant: button.VariantGhost, Class: "justify-self-end px-2 font-semibold text-tint hover:bg-transparent", Attributes: dialog.CloseFor("livetv-links")}) {
-						Done
-					}
-				</div>
-			}
-			<div data-modal-body>
+	@Sheet(SheetProps{ID: "livetv-links", Kind: SheetDetails, Title: "Links", Size: FormDialogMd, Attributes: templ.Attributes{"data-links-sheet": true}}) {
 				if len(links) == 0 {
 					@emptyNote("No block has a URL yet.", "py-3", nil)
 				}
@@ -331,8 +318,6 @@ templ channelsActions(links []BlockLinks) {
 					</section>
 				}
 				<p data-group-footer class="px-4 text-footnote text-label-2">Add the HDHomeRun URL to Plex as a DVR device, or use the M3U and guide URLs with any IPTV player.</p>
-			</div>
-		}
 	}
 }
 
@@ -1168,50 +1153,62 @@ func NewCategoryPicker(r projection.ChannelRow) CategoryPicker {
 // the choice in place (the channel's row answers), closing the dialog.
 templ CategoryPickerDialog(p CategoryPicker) {
 	{{ id := "category-picker-" + p.Name }}
-	@dialog.Dialog(dialog.Props{ID: id, DefaultOpen: true}) {
-		@dialog.Content(dialog.ContentProps{Class: "sm:max-w-md"}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					Category
-				}
-				@dialog.Description() {
-					The lineup category this channel's DVR follows: automatic by the lineup's rules, off every DVR, or one chosen here.
-				}
+	@Sheet(SheetProps{ID: id, Kind: SheetPicker, Title: "Category", Size: FormDialogSm, DefaultOpen: true,
+		Subtitle: "The lineup category this channel's DVR follows: automatic by the lineup's rules, off every DVR, or one chosen here."}) {
+		if len(p.Options) > 10 {
+			@pickerSearch("Search categories", templ.Attributes{"data-picker-filter": "category-choices-" + p.Name})
+		}
+		<div id={ "category-choices-" + p.Name } data-sheet-group data-picker-list>
+			for _, o := range p.Options {
+				@pickerRow(o.Label, "", o.Value == p.Value, pickerChoiceAttrs(id, p.Namespace, p.Name, p.Generation, templ.Attributes{"data-category-choice": o.Value, "hx-vals": hxVals("gen", strconv.FormatInt(p.Generation, 10), "category", o.Value)}))
 			}
-			<form data-category-form class="flex items-center gap-2">
-				@selectcomp.Select(selectcomp.Props{Name: "category", DefaultValue: p.Value, Items: selectItems("", p.Options)}) {
-					@selectcomp.Trigger(selectcomp.TriggerProps{Size: selectcomp.SizeSm, Class: "min-w-48", Attributes: templ.Attributes{"aria-label": "Category"}}) {
-						@selectcomp.Value()
-					}
-					@selectcomp.Content() {
-						for _, o := range p.Options {
-							@selectcomp.Item(selectcomp.ItemProps{Value: o.Value}) {
-								{ o.Label }
-							}
-						}
-					}
-				}
-				{{
-					attrs := templ.Attributes{
-						"data-category-save": true,
-						"hx-post":            "/livetv/channels/" + p.Namespace + "/" + p.Name,
-						"hx-vals":            hxVals("gen", strconv.FormatInt(p.Generation, 10)),
-						"hx-include":         "closest form",
-						"hx-target":          "#channel-" + p.Name,
-						"hx-swap":            "outerHTML",
-					}
-				}}
-				{{
-					for k, v := range dialog.CloseFor(id) {
-						if k != "type" {
-							attrs[k] = v
-						}
-					}
-				}}
-				@button.Button(button.Props{Size: button.SizeSm, Attributes: attrs}) {
-					Save
-				}
-			</form>
+		</div>
+	}
+}
+
+// pickerChoiceAttrs post a picker row's choice to the channel in place
+// (its row answers) and close the picker.
+func pickerChoiceAttrs(id, ns, name string, gen int64, extra templ.Attributes) templ.Attributes {
+	attrs := templ.Attributes{
+		"hx-post":   "/livetv/channels/" + ns + "/" + name,
+		"hx-target": "#channel-" + name,
+		"hx-swap":   "outerHTML",
+	}
+	for k, v := range dialog.CloseFor(id) {
+		if k != "type" {
+			attrs[k] = v
+		}
+	}
+	for k, v := range extra {
+		attrs[k] = v
+	}
+	return attrs
+}
+
+// pickerRow is one choice of a picker sheet (style guide §4.5.4): its
+// words, a hint in gray under them, the current one's check trailing; a
+// tap chooses it and closes the sheet.
+templ pickerRow(label, hint string, current bool, attrs templ.Attributes) {
+	<button type="button" data-picker-row aria-pressed={ fmt.Sprintf("%t", current) } { attrs... }>
+		<span class="min-w-0 flex-1">
+			<span class="block truncate text-body text-label-1">{ label }</span>
+			if hint != "" {
+				<span class="block truncate text-subheadline text-label-2">{ hint }</span>
+			}
+		</span>
+		if current {
+			@icon.Icon("check")(icon.Props{Class: "size-4.5 shrink-0 text-tint"})
+		}
+	</button>
+}
+
+// pickerSearch is a picker's search capsule: the search field of the
+// rest of the app (its glyph leading), its own behaviour in attrs.
+templ pickerSearch(placeholder string, attrs templ.Attributes) {
+	@inputgroup.InputGroup(inputgroup.Props{Class: "mb-(--group-header-gap)", Attributes: templ.Attributes{"data-search-field": true}}) {
+		@inputgroup.Input(inputgroup.InputProps{Type: "search", Name: "q", Placeholder: placeholder, Attributes: utils.MergeAttributes(templ.Attributes{"aria-label": placeholder, "autocomplete": "off", "autofocus": true}, attrs)})
+		@inputgroup.Addon() {
+			@icon.Icon("search")()
 		}
 	}
 }
@@ -1506,62 +1503,35 @@ func planDroppedTitle(e PlaylistPaneEntry) string {
 // #epg-picker: automatic, dummy, or a guide channel matching the search.
 templ EPGPickerDialog(p EPGPicker) {
 	{{ id := "epg-picker-" + p.Name }}
-	@dialog.Dialog(dialog.Props{ID: id, DefaultOpen: true}) {
-		@dialog.Content(dialog.ContentProps{Class: "sm:max-w-xl"}) {
-			@dialog.Header() {
-				if p.Plex {
-					@dialog.Title() {
-						Plex guide 
-					}
-					@dialog.Description() {
-						Which station of the Plex lineup this channel is on; Plex shows its programmes and its number. 
-					}
-				} else {
-					@dialog.Title() {
-						Guide 
-					}
-					@dialog.Description() {
-						Which guide channel this channel takes its programmes from. 
-					}
-				}
+	@Sheet(SheetProps{ID: id, Kind: SheetPicker, Title: pickerTitle(p.Plex), Subtitle: pickerSubtitle(p.Plex), Size: FormDialogSm, DefaultOpen: true}) {
+		@pickerSearch(pickerPlaceholder(p.Plex), templ.Attributes{
+			"value":      p.Q,
+			"hx-get":     "/livetv/channels/" + p.Namespace + "/" + p.Name + "/" + pickerRoute(p.Plex),
+			"hx-trigger": "input changed delay:250ms",
+			"hx-target":  "#epg-choices-" + p.Name,
+			"hx-select":  "#epg-choices-" + p.Name,
+			"hx-swap":    "outerHTML",
+		})
+		<div id={ "epg-choices-" + p.Name } data-sheet-group data-picker-list>
+			for _, c := range p.Choices {
+				@pickerRow(c.Label, c.Hint, false, pickerChoiceAttrs(id, p.Namespace, p.Name, p.Generation, templ.Attributes{"data-epg-choice": c.Value, "hx-vals": hxVals("gen", strconv.FormatInt(p.Generation, 10), pickerRoute(p.Plex), c.Value)}))
 			}
-			@input.Input(input.Props{
-				Type: "search", Name: "q", Value: p.Q, Placeholder: pickerPlaceholder(p.Plex),
-				Attributes: templ.Attributes{
-					"aria-label": pickerPlaceholder(p.Plex),
-					"hx-get":     "/livetv/channels/" + p.Namespace + "/" + p.Name + "/" + pickerRoute(p.Plex),
-					"hx-trigger": "input changed delay:250ms",
-					"hx-target":  "#epg-choices-" + p.Name,
-					"hx-select":  "#epg-choices-" + p.Name,
-					"hx-swap":    "outerHTML",
-				},
-			})
-			<div id={ "epg-choices-" + p.Name } class="max-h-96 divide-y divide-border overflow-y-auto">
-				for _, c := range p.Choices {
-					{{
-						attrs := templ.Attributes{
-							"data-epg-choice": c.Value,
-							"hx-post":         "/livetv/channels/" + p.Namespace + "/" + p.Name,
-							"hx-vals":         hxVals("gen", strconv.FormatInt(p.Generation, 10), pickerRoute(p.Plex), c.Value),
-							"hx-target":       "#channel-" + p.Name,
-							"hx-swap":         "outerHTML",
-						}
-					}}
-					{{
-						for k, v := range dialog.CloseFor(id) {
-							if k != "type" {
-								attrs[k] = v
-							}
-						}
-					}}
-					@button.Button(button.Props{Variant: button.VariantGhost, Class: "h-auto w-full justify-between gap-3 rounded-none px-2 py-2 font-normal", Attributes: attrs}) {
-						<span class="truncate">{ c.Label }</span>
-						<span class="truncate font-mono text-xs text-muted-foreground">{ c.Hint }</span>
-					}
-				}
-			</div>
-		}
+		</div>
 	}
+}
+
+func pickerTitle(plex bool) string {
+	if plex {
+		return "Plex Station"
+	}
+	return "Guide Channel"
+}
+
+func pickerSubtitle(plex bool) string {
+	if plex {
+		return "The station of the Plex lineup this channel is on; Plex shows its programmes and its number."
+	}
+	return "The guide channel this channel takes its programmes from."
 }
 
 // pickerRoute is the picker's path segment and the field its choices post:
