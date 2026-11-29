@@ -380,9 +380,16 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 	statusAC = statusAC.WithAddOptionsApplied(a.Status.AddOptionsApplied)
 
 	stale := a.Status.Metadata == nil
+	// refreshIn is when this pass is owed again for the document's sake:
+	// when it comes due, which is also the moment it reads as stale
+	// (metadata.DocumentDue), or, while a refresh is asked for, at the ask's
+	// retry. Nothing else wakes the item at either moment: until
+	// 2026-11-28 it had no such wake and its document was refreshed by
+	// whatever pass came first after the ttl, a manager's start most often.
+	refreshIn := metadata.RefreshRetry
 	if !stale {
 		ttl := metadata.RefreshTTL(commonv1.MediaKindAuthor, "", a.Status.Metadata.RefreshedAt.Time)
-		stale = now.Sub(a.Status.Metadata.RefreshedAt.Time) >= ttl
+		stale, refreshIn = metadata.DocumentDue(ttl, a.Status.Metadata.RefreshedAt.Time, now, string(a.UID))
 	}
 	metaReady := !stale
 	// A recent document the gateway wrote before it learned a field is
@@ -392,18 +399,38 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 	// schemaVersion).
 	outdated := !stale && a.Status.Metadata.SchemaVersion < metadata.SchemaVersion(commonv1.MediaKindAuthor)
 
+	// The ask for the document, on record (status.metadataDispatch;
+	// metadatainputs.PlanAsk): what this pass's status carries of it, and
+	// how long until the pass is owed again for it.
+	var dispatch *catalogv1alpha1.MetadataDispatch
+	var askIn time.Duration
 	if stale || outdated {
 		// The task carries what the refresh asks for -- the item and its
 		// inputs, answered in clustarr-item-metadata (ADR-0019 §7.1) -- under
 		// Msg-Id metadata/<uid>/<inputsHash>.
-		subject, env, err := metadatainputs.Task(a, metadatainputs.For(a), events.PriorityNormal, now)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		// Admitted by the dispatch ledger (ruling R23): a refusal publishes
+		// The item asks once and records it: until the retry has passed
+		// since, or its inputs move, a pass publishes nothing. Asked on
+		// every pass, as it was until 2026-11-28, no pass of an item
+		// awaiting its document wrote nothing. Admitted by the dispatch
+		// ledger (ruling R23): a refusal publishes nothing, records
 		// nothing, and the item path requeues the pass after the wait.
-		seq := metadatainputs.Seq(now)
-		if itempass.Admit(itempass.From(ctx), metadatainputs.Durable, seq) {
+		in := metadatainputs.For(a)
+		ask := metadatainputs.PlanAsk(a.Status.MetadataDispatch, metadatainputs.Hash(in), now)
+		dispatch, askIn = a.Status.MetadataDispatch, ask.In
+		// What the pass's applies carry of the ask from here: the one on
+		// record, until this pass makes its own (an early return keeps it).
+		statusAC.MetadataDispatch = metadatainputs.DispatchAC(dispatch)
+		// Owed again at the ask's retry while the document is awaited; an
+		// outdated one is ready meanwhile and owed at the sooner of that
+		// and its own wake.
+		if refreshIn = min(refreshIn, askIn); stale {
+			refreshIn = askIn
+		}
+		if seq := ask.Dispatch.Seq; ask.Publish && itempass.Admit(itempass.From(ctx), metadatainputs.Durable, seq) {
+			subject, env, err := metadatainputs.Task(a, in, events.PriorityNormal, now)
+			if err != nil {
+				return ctrl.Result{}, err
+			}
 			_, pubErr := r.Bus.Publish(ctx, subject, env)
 			if pubErr != nil {
 				if errors.Is(pubErr, events.ErrQueueFull) {
@@ -422,7 +449,12 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 			}
 			itempass.Published(itempass.From(ctx), metadatainputs.Durable, seq)
 			k8s.MarkFalse(a, &conditions, conditionQueueFull, "Published", "metadata task published")
+			dispatch = ask.Dispatch
 		}
+		// The ask stands on every apply of this pass from here; a document
+		// that has landed leaves none to send, which releases the block --
+		// on an early return too.
+		statusAC.MetadataDispatch = metadatainputs.DispatchAC(dispatch)
 		if outdated {
 			k8s.MarkTrue(a, &conditions, catalogv1alpha1.AuthorConditionMetadataReady, "Upgrading",
 				"metadata schema %d is older than %d; refreshing once", a.Status.Metadata.SchemaVersion, metadata.SchemaVersion(commonv1.MediaKindAuthor))
@@ -559,14 +591,14 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 	}
 
 	if syncErr != nil {
-		return ctrl.Result{RequeueAfter: soonest(bookSyncRPCBackoff, folderScan.Retry)}, nil
+		return ctrl.Result{RequeueAfter: soonest(soonest(bookSyncRPCBackoff, folderScan.Retry), refreshIn)}, nil
 	}
 	// nextReleaseDate moves when a book is published, and nothing else
 	// wakes this item then, so come back just after it.
 	if roll.NextReleaseDate != nil {
-		return ctrl.Result{RequeueAfter: soonest(roll.NextReleaseDate.Sub(now)+time.Second, folderScan.Retry)}, nil
+		return ctrl.Result{RequeueAfter: soonest(soonest(roll.NextReleaseDate.Sub(now)+time.Second, folderScan.Retry), refreshIn)}, nil
 	}
-	return ctrl.Result{RequeueAfter: folderScan.Retry}, nil
+	return ctrl.Result{RequeueAfter: soonest(folderScan.Retry, refreshIn)}, nil
 }
 
 // soonest is the earlier of two requeue delays, zero meaning none.

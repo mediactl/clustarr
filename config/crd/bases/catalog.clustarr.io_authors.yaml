@@ -540,6 +540,99 @@ spec:
                     description: SortName is the name used for sorting.
                     type: string
                 type: object
+              metadataDispatch:
+                description: |-
+                  MetadataDispatch is the outstanding ask for the metadata document:
+                  when the item asked the gateway, and with which inputs. While it
+                  stands and the retry has not passed the item asks nothing more.
+                  Written under catalog; absent once the document has landed.
+                properties:
+                  answeredSeq:
+                    description: |-
+                      AnsweredSeq is the Seq of the last dispatch closed: by an incorporated
+                      answer, a withdrawal or a timeout. A task is in flight while
+                      Seq > AnsweredSeq.
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  delivery:
+                    description: |-
+                      Delivery is what the manager knows about the task between publish
+                      and answer. Written on transitions only (ADR-0019 §8.3), never per
+                      nak.
+                    properties:
+                      attempts:
+                        description: Attempts is the deliveries count of the last
+                          nak the manager recorded.
+                        format: int32
+                        type: integer
+                      deadLetteredAt:
+                        format: date-time
+                        type: string
+                      lastNakAt:
+                        format: date-time
+                        type: string
+                      message:
+                        maxLength: 256
+                        type: string
+                      reason:
+                        description: |-
+                          Reason when waiting or retrying: Budget, Paced, NoAgent,
+                          NoCapableAgent, EngineNotReady, NoSlot, Rebuilding, Nak.
+                        maxLength: 64
+                        type: string
+                      state:
+                        description: |-
+                          DeliveryPhase is where a dispatched task is between its publish and its
+                          answer (ADR-0019 §8.3).
+                        enum:
+                        - waiting
+                        - published
+                        - claimed
+                        - retrying
+                        - deadLettered
+                        type: string
+                    required:
+                    - state
+                    type: object
+                  destination:
+                    description: |-
+                      Destination is the durable, pool or engine instance the task went to
+                      (ADR-0019 §8.3).
+                    maxLength: 253
+                    type: string
+                  dispatchedAt:
+                    description: |-
+                      DispatchedAt is when Seq was issued; the republish window and the
+                      request timeout run from it.
+                    format: date-time
+                    type: string
+                  inputs:
+                    description: |-
+                      Inputs is the hash of the inputs the document was asked with
+                      (the task's Msg-Id suffix): an item whose inputs moved asks again at
+                      once, whatever the retry.
+                    maxLength: 64
+                    type: string
+                  seq:
+                    description: Seq is the sequence of the last task issued for this
+                      remediation.
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  withdrawn:
+                    description: |-
+                      Withdrawn is true when the dispatch at Seq was closed by a withdrawal,
+                      not by an answer. For transcode and graft a fact (a change already
+                      made on disk) can still land after that: the planner keeps reading
+                      the record while Withdrawn is true and now < DispatchedAt +
+                      records.FactWindow, and incorporates a fact at Seq whatever the phase
+                      (§4.10, §5.9). Incorporating it clears Withdrawn.
+                    type: boolean
+                required:
+                - dispatchedAt
+                - seq
+                type: object
               missingChildCount:
                 description: |-
                   MissingChildCount counts the monitored, released children without a

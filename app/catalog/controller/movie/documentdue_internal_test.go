@@ -41,7 +41,7 @@ func TestAMoviesDocumentIsDueAtItsWakeNotAtTheBareTTL(t *testing.T) {
 	m := &catalogv1alpha1.Movie{}
 	m.UID = "b6d84cdd-98d2-423a-8b3c-bdf80deaab3e"
 	m.Status.Metadata = &catalogv1alpha1.MovieMetadata{RefreshedAt: metav1.NewTime(refreshed)}
-	ttl := metadata.RefreshTTL(commonv1.MediaKindMovie, movieRefreshState(m.Status.Metadata, refreshed), refreshed)
+	ttl := metadata.RefreshTTL(commonv1.MediaKindMovie, first(movieRefreshStateAt(m.Status.Metadata, refreshed)), refreshed)
 	spread := metadata.RefreshSpread(ttl, string(m.UID))
 	require.Greater(t, spread, time.Minute, "setup: the film has no spread to be inside")
 	wake := refreshed.Add(ttl + spread)
@@ -55,4 +55,30 @@ func TestAMoviesDocumentIsDueAtItsWakeNotAtTheBareTTL(t *testing.T) {
 	due, in := documentDue(m, wake)
 	assert.True(t, due, "the document is not due when its wake lands")
 	assert.Equal(t, metadata.RefreshRetry, in)
+}
+
+func first(state string, _ time.Time) string { return state }
+
+// A film released 29½ days before its document was refreshed is "released
+// recently" (a day's ttl) for twelve hours more, and an old release (a
+// week's) by the time that day has run: it is due a week on, and every
+// pass before then names that moment, on either side of the window's end.
+// Read from the state at the asking moment, a pass inside the window named
+// a day on and one after it a week on.
+func TestAMoviesDueMomentDoesNotMoveWhenItsRecentWindowCloses(t *testing.T) {
+	refreshed := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	released := metav1.NewTime(refreshed.Add(-ReleasedRecentWindow + 12*time.Hour))
+	m := &catalogv1alpha1.Movie{}
+	m.UID = "b6d84cdd-98d2-423a-8b3c-bdf80deaab3e"
+	m.Status.Metadata = &catalogv1alpha1.MovieMetadata{
+		Status: catalogv1alpha1.MovieReleaseStatusReleased, DigitalRelease: &released, RefreshedAt: metav1.NewTime(refreshed),
+	}
+	week := 7 * 24 * time.Hour
+	want := refreshed.Add(week + metadata.RefreshSpread(week, string(m.UID)))
+	for _, at := range []time.Duration{time.Hour, 11 * time.Hour, 13 * time.Hour, 25 * time.Hour, 6 * 24 * time.Hour} {
+		now := refreshed.Add(at)
+		due, in := documentDue(m, now)
+		require.False(t, due, "%s on", at)
+		assert.Equal(t, want, now.Add(in), "read %s on, the pass names another due moment", at)
+	}
 }

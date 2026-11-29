@@ -173,6 +173,14 @@ func startCacheOnly(t *testing.T, ctx context.Context, cfg *rest.Config) client.
 // resourceVersion older than what the server already has, and this
 // reconciler's finalizer-add (a plain, optimistic-concurrency Update) then
 // fails with a 409 that has nothing to do with the behaviour under test.
+// currentDocument is a metadata document as the gateway writes one today:
+// at the kind's current schema version. A fixture without it is an
+// outdated document, which the Movie asks to have refreshed once and is
+// owed again for at the retry -- not what a test of anything else means.
+func currentDocument() *catalogac.MovieMetadataApplyConfiguration {
+	return catalogac.MovieMetadata().WithSchemaVersion(metadata.SchemaVersion(commonv1.MediaKindMovie))
+}
+
 func waitForCachedMetadata(t *testing.T, ctx context.Context, c client.Client, ns, name string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
@@ -335,7 +343,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata,
 			catalogac.Movie(m.Name, m.Namespace).WithStatus(
 				catalogac.MovieStatus().WithMetadata(
-					catalogac.MovieMetadata().WithTitle("Weekend").WithYear(2011).
+					currentDocument().WithTitle("Weekend").WithYear(2011).
 						WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()).
 						WithSchemaVersion(metadata.SchemaVersion(commonv1.MediaKindMovie)-1),
 				),
@@ -390,7 +398,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata,
 			catalogac.Movie(m.Name, m.Namespace).WithStatus(
 				catalogac.MovieStatus().WithMetadata(
-					catalogac.MovieMetadata().WithTitle("Inception").WithYear(2010).
+					currentDocument().WithTitle("Inception").WithYear(2010).
 						WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()),
 				),
 			))
@@ -596,7 +604,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		require.NoError(t, c.Create(ctx, m))
 		metaAC := catalogac.Movie(m.Name, m.Namespace).WithStatus(
 			catalogac.MovieStatus().WithMetadata(
-				catalogac.MovieMetadata().WithTitle("Heat").WithYear(1995).
+				currentDocument().WithTitle("Heat").WithYear(1995).
 					WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()),
 			),
 		)
@@ -744,7 +752,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		require.NoError(t, c.Create(ctx, m))
 		metaAC := catalogac.Movie(m.Name, m.Namespace).WithStatus(
 			catalogac.MovieStatus().WithMetadata(
-				catalogac.MovieMetadata().WithTitle("Tenet").WithYear(2020).
+				currentDocument().WithTitle("Tenet").WithYear(2020).
 					WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()),
 			),
 		)
@@ -809,7 +817,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 			require.NoError(t, c.Create(ctx, m))
 			_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata,
 				catalogac.Movie(m.Name, m.Namespace).WithStatus(catalogac.MovieStatus().WithMetadata(
-					catalogac.MovieMetadata().WithTitle("Dune").WithYear(2021).
+					currentDocument().WithTitle("Dune").WithYear(2021).
 						WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()))))
 			require.NoError(t, err)
 			waitForPhase(t, ctx, c, "avail-ns", name)
@@ -925,7 +933,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		require.NoError(t, c.Create(ctx, m))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata,
 			catalogac.Movie(m.Name, m.Namespace).WithStatus(catalogac.MovieStatus().WithMetadata(
-				catalogac.MovieMetadata().WithTitle("The Drama").WithYear(2026).WithRuntimeMinutes(105).
+				currentDocument().WithTitle("The Drama").WithYear(2026).WithRuntimeMinutes(105).
 					WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()))))
 		require.NoError(t, err)
 		waitForPhase(t, ctx, c, "avail-ns", m.Name)
@@ -1060,7 +1068,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		require.NoError(t, c.Create(ctx, m))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata,
 			catalogac.Movie(m.Name, m.Namespace).WithStatus(catalogac.MovieStatus().WithMetadata(
-				catalogac.MovieMetadata().WithTitle("Prisoners").WithYear(2013).
+				currentDocument().WithTitle("Prisoners").WithYear(2013).
 					WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()))))
 		require.NoError(t, err)
 
@@ -1229,7 +1237,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 
 		metaAC := catalogac.Movie(m.Name, m.Namespace).WithStatus(
 			catalogac.MovieStatus().WithMetadata(
-				catalogac.MovieMetadata().WithTitle("Inception").WithYear(2010).
+				currentDocument().WithTitle("Inception").WithYear(2010).
 					WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()),
 			),
 		)
@@ -1272,7 +1280,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		}
 		require.NoError(t, c.Create(ctx, m))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogWorker, catalogac.Movie(m.Name, m.Namespace).WithStatus(
-			catalogac.MovieStatus().WithMetadata(catalogac.MovieMetadata().WithTitle("Spirited Away").WithYear(2001).
+			catalogac.MovieStatus().WithMetadata(currentDocument().WithTitle("Spirited Away").WithYear(2001).
 				WithOriginalLanguage("ja").WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()))))
 		require.NoError(t, err)
 		waitForPhase(t, ctx, c, "avail-ns", "spirited-away")
@@ -1350,7 +1358,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		}
 		require.NoError(t, c.Create(ctx, m))
 		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogWorker, catalogac.Movie(m.Name, m.Namespace).WithStatus(
-			catalogac.MovieStatus().WithMetadata(catalogac.MovieMetadata().WithTitle("Perfect Blue").WithYear(1997).
+			catalogac.MovieStatus().WithMetadata(currentDocument().WithTitle("Perfect Blue").WithYear(1997).
 				WithOriginalLanguage("ja").WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()))))
 		require.NoError(t, err)
 		waitForPhase(t, ctx, c, "avail-ns", "perfect-blue")
@@ -1524,7 +1532,7 @@ func TestMovieReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 
 		metaAC := catalogac.Movie(m.Name, m.Namespace).WithStatus(
 			catalogac.MovieStatus().WithMetadata(
-				catalogac.MovieMetadata().WithTitle("Steady State").WithYear(2020).
+				currentDocument().WithTitle("Steady State").WithYear(2020).
 					WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).
 					WithDigitalRelease(yesterday).WithRefreshedAt(metav1.Now()),
 			),
@@ -1582,7 +1590,7 @@ func TestMovieReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		oldRefresh := metav1.NewTime(time.Now().Add(-10 * 24 * time.Hour))
 		staleAC := catalogac.Movie(before.Name, before.Namespace).WithStatus(
 			catalogac.MovieStatus().WithMetadata(
-				catalogac.MovieMetadata().WithTitle("Steady State").WithYear(2020).
+				currentDocument().WithTitle("Steady State").WithYear(2020).
 					WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).
 					WithDigitalRelease(metav1.NewTime(time.Now().Add(-24 * time.Hour))).
 					WithRefreshedAt(oldRefresh),
@@ -1791,7 +1799,7 @@ func TestMovieReconcilerAvailabilityAndPath(t *testing.T) {
 
 		metaAC := catalogac.Movie(m.Name, m.Namespace).WithStatus(
 			catalogac.MovieStatus().WithMetadata(
-				catalogac.MovieMetadata().
+				currentDocument().
 					WithTitle("Inception").WithYear(2010).
 					WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).
 					WithDigitalRelease(yesterday).
@@ -1839,7 +1847,7 @@ func TestMovieReconcilerAvailabilityAndPath(t *testing.T) {
 
 		metaAC := catalogac.Movie(m.Name, m.Namespace).WithStatus(
 			catalogac.MovieStatus().WithMetadata(
-				catalogac.MovieMetadata().
+				currentDocument().
 					WithTitle("Dune Part Three").WithYear(2027).
 					WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).
 					WithDigitalRelease(future).
@@ -1876,7 +1884,7 @@ func TestMovieReconcilerAvailabilityAndPath(t *testing.T) {
 
 		metaAC := catalogac.Movie(m.Name, m.Namespace).WithStatus(
 			catalogac.MovieStatus().WithMetadata(
-				catalogac.MovieMetadata().
+				currentDocument().
 					WithTitle("Out Tonight").WithYear(2026).
 					WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).
 					WithDigitalRelease(soon).
@@ -1904,7 +1912,7 @@ func TestMovieReconcilerAvailabilityAndPath(t *testing.T) {
 
 		metaAC := catalogac.Movie(m.Name, m.Namespace).WithStatus(
 			catalogac.MovieStatus().WithMetadata(
-				catalogac.MovieMetadata().
+				currentDocument().
 					WithTitle("Unknown Release").
 					WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).
 					WithRefreshedAt(metav1.Now()),
@@ -2018,7 +2026,7 @@ func TestMovieReconcilerPublishesCatalogEvents(t *testing.T) {
 	}
 	require.NoError(t, c.Create(ctx, m))
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, catalogac.Movie(m.Name, ns).WithStatus(
-		catalogac.MovieStatus().WithMetadata(catalogac.MovieMetadata().WithTitle("Heat").WithYear(1995).
+		catalogac.MovieStatus().WithMetadata(currentDocument().WithTitle("Heat").WithYear(1995).
 			WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()))))
 	require.NoError(t, err)
 	waitForCachedMetadata(t, ctx, c, ns, "heat")

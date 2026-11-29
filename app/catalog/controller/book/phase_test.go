@@ -87,13 +87,17 @@ func TestMetadataStaleIsTheBooksRefreshRule(t *testing.T) {
 	}{
 		{"no document", nil, true, false},
 		{"fresh", md(time.Hour, metadata.SchemaVersion(commonv1.MediaKindBook)), false, false},
-		{"past its TTL", md(ttl+time.Minute, metadata.SchemaVersion(commonv1.MediaKindBook)), true, false},
+		// Due when the item's wake for it lands, the ttl and its spread (up
+		// to a sixteenth of it), not at the bare ttl: a pass inside the
+		// spread reads the document as the pass before it did.
+		{"past its TTL, inside its spread", md(ttl+time.Minute, metadata.SchemaVersion(commonv1.MediaKindBook)), false, false},
+		{"past its TTL and its spread", md(ttl+ttl/16+time.Minute, metadata.SchemaVersion(commonv1.MediaKindBook)), true, false},
 		{"recent but written before the gateway learned a field", md(time.Hour, metadata.SchemaVersion(commonv1.MediaKindBook)-1), false, true},
-		{"past its TTL and old: stale alone, the refresh covers both", md(ttl+time.Minute, metadata.SchemaVersion(commonv1.MediaKindBook)-1), true, false},
+		{"past its TTL and its spread, and old: stale alone, the refresh covers both", md(ttl+ttl/16+time.Minute, metadata.SchemaVersion(commonv1.MediaKindBook)-1), true, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			stale, outdated := book.MetadataStale(&catalogv1alpha1.Book{Status: catalogv1alpha1.BookStatus{Metadata: c.md}}, now)
+			stale, outdated := book.MetadataStale(&catalogv1alpha1.Book{ObjectMeta: metav1.ObjectMeta{UID: "b6d84cdd-98d2-423a-8b3c-bdf80deaab3e"}, Status: catalogv1alpha1.BookStatus{Metadata: c.md}}, now)
 			assert.Equal(t, c.stale, stale, "stale")
 			assert.Equal(t, c.outdated, outdated, "outdated")
 		})

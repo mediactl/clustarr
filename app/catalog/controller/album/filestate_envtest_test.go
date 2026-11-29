@@ -64,7 +64,7 @@ func TestAlbumReconcilerRanksByEveryTrackFile(t *testing.T) {
 	}
 	require.NoError(t, c.Create(ctx, alb))
 	metaAC := catalogac.Album(alb.Name, alb.Namespace).WithStatus(catalogac.AlbumStatus().WithMetadata(
-		catalogac.AlbumMetadata().WithTitle("OK Computer").WithRefreshedAt(metav1.Now())))
+		currentDocument().WithTitle("OK Computer").WithRefreshedAt(metav1.Now())))
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
 	require.NoError(t, err)
 

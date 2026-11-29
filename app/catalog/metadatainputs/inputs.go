@@ -40,7 +40,10 @@ import (
 
 // Durable is the consumer a metadata task is admitted on (ruling R23: the
 // ledger admits it and forgets it on the answer or after AckWait ×
-// MaxDeliver; no status block records it).
+// MaxDeliver). Since 2026-11-28 status records the ask
+// (status.metadataDispatch), and the ledger rebuilds the slots from it
+// after a leader change (app/remediation/metadata.LedgerSource); they
+// still lapse as before.
 const Durable = events.ConsumerCatalogMetadata
 
 // keyMangaDex and keyHardcover are pkg/metadata/clients/extid's KeyMangaDex

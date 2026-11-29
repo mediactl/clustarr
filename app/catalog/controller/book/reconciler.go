@@ -337,6 +337,10 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, bk *catalogv1alpha1.Bo
 	if itempass.HasContribution(itempass.From(ctx)) {
 		statusAC := reassertKnownStatus(catalogac.BookStatus().WithObservedGeneration(bk.Status.ObservedGeneration), bk)
 		statusAC = statusAC.WithConditions(k8s.ConditionACs(bk.Status.Conditions)...)
+		// A deleting item keeps its ask for its document as it stands: an
+		// apply that released it would move the version under the finalizer's
+		// removal.
+		statusAC.MetadataDispatch = metadatainputs.DispatchAC(bk.Status.MetadataDispatch)
 		if conflicted, err := itemstatus.Apply(ctx, r.Client, bk, catalogac.Book(bk.Name, bk.Namespace).WithStatus(withEntries(ctx, statusAC, bk))); err != nil || conflicted {
 			return itemstatus.Requeue(conflicted), err
 		}
@@ -406,18 +410,32 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, bk *catalogv1alpha1.Bo
 	stale, outdated := MetadataStale(bk, now)
 	metaReady := !stale
 
+	// The ask for the document, on record (status.metadataDispatch;
+	// metadatainputs.PlanAsk): what this pass's status carries of it, and
+	// how long until the pass is owed again for it.
+	var dispatch *catalogv1alpha1.MetadataDispatch
+	var askIn time.Duration
 	if stale || outdated {
 		// The task carries what the refresh asks for -- the item and its
 		// inputs, answered in clustarr-item-metadata (ADR-0019 §7.1) -- under
 		// Msg-Id metadata/<uid>/<inputsHash>.
-		subject, env, err := metadatainputs.Task(bk, metadatainputs.For(bk), events.PriorityNormal, now)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		// Admitted by the dispatch ledger (ruling R23): a refusal publishes
+		// The item asks once and records it: until the retry has passed
+		// since, or its inputs move, a pass publishes nothing. Asked on
+		// every pass, as it was until 2026-11-28, no pass of an item
+		// awaiting its document wrote nothing. Admitted by the dispatch
+		// ledger (ruling R23): a refusal publishes nothing, records
 		// nothing, and the item path requeues the pass after the wait.
-		seq := metadatainputs.Seq(now)
-		if itempass.Admit(itempass.From(ctx), metadatainputs.Durable, seq) {
+		in := metadatainputs.For(bk)
+		ask := metadatainputs.PlanAsk(bk.Status.MetadataDispatch, metadatainputs.Hash(in), now)
+		dispatch, askIn = bk.Status.MetadataDispatch, ask.In
+		// What the pass's applies carry of the ask from here: the one on
+		// record, until this pass makes its own (an early return keeps it).
+		statusAC.MetadataDispatch = metadatainputs.DispatchAC(dispatch)
+		if seq := ask.Dispatch.Seq; ask.Publish && itempass.Admit(itempass.From(ctx), metadatainputs.Durable, seq) {
+			subject, env, err := metadatainputs.Task(bk, in, events.PriorityNormal, now)
+			if err != nil {
+				return ctrl.Result{}, err
+			}
 			_, pubErr := r.Bus.Publish(ctx, subject, env)
 			if pubErr != nil {
 				if errors.Is(pubErr, events.ErrQueueFull) {
@@ -434,7 +452,12 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, bk *catalogv1alpha1.Bo
 			}
 			itempass.Published(itempass.From(ctx), metadatainputs.Durable, seq)
 			k8s.MarkFalse(bk, &conditions, conditionQueueFull, "Published", "metadata task published")
+			dispatch = ask.Dispatch
 		}
+		// The ask stands on every apply of this pass from here; a document
+		// that has landed leaves none to send, which releases the block --
+		// on an early return too.
+		statusAC.MetadataDispatch = metadatainputs.DispatchAC(dispatch)
 		// An outdated document is still a fresh one: the condition stays
 		// True while the once-only refresh is in flight (Movie's and Series'
 		// "Upgrading"), as metaReady above already reads it, so the Book
@@ -569,7 +592,17 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, bk *catalogv1alpha1.Bo
 	}
 	// After the apply, so a phase that never landed is never announced.
 	r.reporter().PhaseEdge(bk, string(bk.Status.Phase), string(phase))
-	return ctrl.Result{}, nil
+	// Owed again for the document's sake when it comes due, or, while a
+	// refresh is asked for, at that ask's retry (an outdated document is
+	// ready meanwhile: the sooner of the two). Nothing else wakes the item
+	// at either moment.
+	refreshIn := RefreshIn(bk, now)
+	if stale {
+		refreshIn = askIn
+	} else if outdated {
+		refreshIn = min(refreshIn, askIn)
+	}
+	return ctrl.Result{RequeueAfter: refreshIn}, nil
 }
 
 // resolveContext resolves the RootFolder a Book stores under, and the

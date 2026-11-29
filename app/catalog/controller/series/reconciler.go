@@ -318,6 +318,10 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, s *catalogv1alpha1.Ser
 		statusAC := reassertKnownStatus(catalogac.SeriesStatus().WithObservedGeneration(s.Status.ObservedGeneration).
 			WithAddOptionsApplied(s.Status.AddOptionsApplied), s)
 		statusAC = statusAC.WithConditions(k8s.ConditionACs(s.Status.Conditions)...)
+		// A deleting item keeps its ask for its document as it stands: an
+		// apply that released it would move the version under the finalizer's
+		// removal.
+		statusAC.MetadataDispatch = metadatainputs.DispatchAC(s.Status.MetadataDispatch)
 		if conflicted, err := itemstatus.Apply(ctx, r.Client, s, catalogac.Series(s.Name, s.Namespace).WithStatus(withEntries(ctx, statusAC, s))); err != nil || conflicted {
 			return itemstatus.Requeue(conflicted), err
 		}
@@ -395,18 +399,38 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, s *catalogv1alpha1.Ser
 	// item in an upgraded library would otherwise drop to Pending together.
 	outdated := !stale && s.Status.Metadata.SchemaVersion < metadata.SchemaVersion(commonv1.MediaKindSeries)
 
+	// The ask for the document, on record (status.metadataDispatch;
+	// metadatainputs.PlanAsk): what this pass's status carries of it, and
+	// how long until the pass is owed again for it.
+	var dispatch *catalogv1alpha1.MetadataDispatch
+	var askIn time.Duration
 	if stale || outdated {
 		// The task carries what the refresh asks for -- the item and its
 		// inputs, answered in clustarr-item-metadata (ADR-0019 §7.1) -- under
 		// Msg-Id metadata/<uid>/<inputsHash>.
-		subject, env, err := metadatainputs.Task(s, metadatainputs.For(s), events.PriorityNormal, now)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		// Admitted by the dispatch ledger (ruling R23): a refusal publishes
+		// The item asks once and records it: until the retry has passed
+		// since, or its inputs move, a pass publishes nothing. Asked on
+		// every pass, as it was until 2026-11-28, no pass of an item
+		// awaiting its document wrote nothing. Admitted by the dispatch
+		// ledger (ruling R23): a refusal publishes nothing, records
 		// nothing, and the item path requeues the pass after the wait.
-		seq := metadatainputs.Seq(now)
-		if itempass.Admit(itempass.From(ctx), metadatainputs.Durable, seq) {
+		in := metadatainputs.For(s)
+		ask := metadatainputs.PlanAsk(s.Status.MetadataDispatch, metadatainputs.Hash(in), now)
+		dispatch, askIn = s.Status.MetadataDispatch, ask.In
+		// What the pass's applies carry of the ask from here: the one on
+		// record, until this pass makes its own (an early return keeps it).
+		statusAC.MetadataDispatch = metadatainputs.DispatchAC(dispatch)
+		// Owed again at the ask's retry while the document is awaited; an
+		// outdated one is ready meanwhile and owed at the sooner of that
+		// and its own wake.
+		if refreshIn = min(refreshIn, askIn); stale {
+			refreshIn = askIn
+		}
+		if seq := ask.Dispatch.Seq; ask.Publish && itempass.Admit(itempass.From(ctx), metadatainputs.Durable, seq) {
+			subject, env, err := metadatainputs.Task(s, in, events.PriorityNormal, now)
+			if err != nil {
+				return ctrl.Result{}, err
+			}
 			_, pubErr := r.Bus.Publish(ctx, subject, env)
 			if pubErr != nil {
 				if errors.Is(pubErr, events.ErrQueueFull) {
@@ -425,7 +449,12 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, s *catalogv1alpha1.Ser
 			}
 			itempass.Published(itempass.From(ctx), metadatainputs.Durable, seq)
 			k8s.MarkFalse(s, &conditions, conditionQueueFull, "Published", "metadata task published")
+			dispatch = ask.Dispatch
 		}
+		// The ask stands on every apply of this pass from here; a document
+		// that has landed leaves none to send, which releases the block --
+		// on an early return too.
+		statusAC.MetadataDispatch = metadatainputs.DispatchAC(dispatch)
 		if outdated {
 			k8s.MarkTrue(s, &conditions, catalogv1alpha1.SeriesConditionMetadataReady, "Upgrading",
 				"metadata schema %d is older than %d; refreshing once", s.Status.Metadata.SchemaVersion, metadata.SchemaVersion(commonv1.MediaKindSeries))
@@ -1036,7 +1065,21 @@ func (r *Reconciler) ensureEpisode(ctx context.Context, s *catalogv1alpha1.Serie
 	return ep, created, nil
 }
 
-// seriesRefreshState derives the metadata.RefreshTTL state bucket from a
+// documentDue reports whether s's metadata document, which it has, is due
+// a refresh at now, and how long until this pass is owed again for the
+// document's sake (movie's documentDue): due at the moment its wake lands,
+// not at the bare ttl.
+func documentDue(s *catalogv1alpha1.Series, now time.Time) (bool, time.Duration) {
+	// The due moment is the series' own, whatever moment it is asked at:
+	// its refresh state is read where it changes (metadata.DueAt), so the
+	// wake a pass names does not move when the recent window closes.
+	due := metadata.DueAt(commonv1.MediaKindSeries, s.Status.Metadata.RefreshedAt.Time, string(s.UID), func(at time.Time) (string, time.Time) {
+		return seriesRefreshStateAt(s, at)
+	})
+	return metadata.DocumentDueAt(due, now)
+}
+
+// seriesRefreshStateAt derives the metadata.RefreshTTL state bucket from a
 // Series' own cached metadata and rollup status, per
 // pkg/metadata/refresh.go's bucket names: continuing/upcoming map to
 // RefreshStateContinuing (pkg/metadata/refresh.go has no "upcoming" bucket
@@ -1048,28 +1091,19 @@ func (r *Reconciler) ensureEpisode(ctx context.Context, s *catalogv1alpha1.Serie
 // the "how long ago did it end" signal: SeriesMetadata carries no
 // last-aired/ended-at field, and PreviousAiring's own doc comment ("when the
 // most recent episode aired") is exactly what "recently ended" needs.
-// documentDue reports whether s's metadata document, which it has, is due
-// a refresh at now, and how long until this pass is owed again for the
-// document's sake (movie's documentDue): due at the moment its wake lands,
-// not at the bare ttl.
-func documentDue(s *catalogv1alpha1.Series, now time.Time) (due bool, in time.Duration) {
-	refreshed := s.Status.Metadata.RefreshedAt.Time
-	ttl := metadata.RefreshTTL(commonv1.MediaKindSeries, seriesRefreshState(s, now), refreshed)
-	if metadata.RefreshDue(ttl, refreshed, now, string(s.UID)) {
-		return true, metadata.RefreshRetry
-	}
-	return false, metadata.RefreshWake(ttl, refreshed, now, string(s.UID))
-}
-
-func seriesRefreshState(s *catalogv1alpha1.Series, now time.Time) string {
+//
+// It returns the state at a moment and the moment it next changes by the
+// clock alone (zero: never): an ended series is "recent" until
+// EndedRecentWindow after its last episode aired.
+func seriesRefreshStateAt(s *catalogv1alpha1.Series, at time.Time) (string, time.Time) {
 	switch s.Status.Metadata.Status {
 	case catalogv1alpha1.SeriesRunStatusEnded:
-		if s.Status.PreviousAiring != nil && now.Sub(s.Status.PreviousAiring.Time) < EndedRecentWindow {
-			return metadata.RefreshStateEndedRecent
+		if s.Status.PreviousAiring != nil && at.Sub(s.Status.PreviousAiring.Time) < EndedRecentWindow {
+			return metadata.RefreshStateEndedRecent, s.Status.PreviousAiring.Add(EndedRecentWindow)
 		}
-		return metadata.RefreshStateEndedOld
+		return metadata.RefreshStateEndedOld, time.Time{}
 	default: // continuing, upcoming
-		return metadata.RefreshStateContinuing
+		return metadata.RefreshStateContinuing, time.Time{}
 	}
 }
 

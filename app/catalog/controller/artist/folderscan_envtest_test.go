@@ -228,7 +228,7 @@ func TestAScannedArtistScansItsFolderOnlyOnceEveryAlbumListsItsTracks(t *testing
 	// The gateway's document wakes the artist, whose fan-out lists its
 	// three albums.
 	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, catalogac.Artist(a.Name, ns).WithStatus(catalogac.ArtistStatus().WithMetadata(
-		catalogac.ArtistMetadata().WithName("Muse").WithRefreshedAt(metav1.Now()).WithSchemaVersion(pkgmetadata.SchemaVersion(commonv1.MediaKindArtist)))))
+		currentDocument().WithName("Muse").WithRefreshedAt(metav1.Now()).WithSchemaVersion(pkgmetadata.SchemaVersion(commonv1.MediaKindArtist)))))
 	require.NoError(t, err)
 
 	albumKeys := make([]types.NamespacedName, len(groups))
