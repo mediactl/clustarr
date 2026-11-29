@@ -432,7 +432,7 @@ type BulkSheet struct {
 	Group   string
 }
 
-// group is the toggles' group header: "Show In" for a visibility set,
+// group is the toggles' group header: "Show in" for a visibility set,
 // else "General".
 func (b BulkSheet) group() string {
 	if b.Group != "" {

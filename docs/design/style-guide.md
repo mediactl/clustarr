@@ -443,13 +443,35 @@ Mail's bottom bar is three separate glass pieces at one height:
   - **MUST NOT** draw "…" on rows.
   - **SHOULD** offer the row's actions as a **context menu**: long-press on touch, secondary click on pointer. It uses the menu of §5.9, with the destructive item last. This is Apple's replacement for per-row overflow buttons.
 
-#### 4.5.4 Edit sheets
+#### 4.5.4 Sheets: one frame for every sheet
+
+The designer's component round (2026-11-28) found two sheet systems: the settings forms' iOS bar, and 21 stock dialogs with a left-aligned title, a footer and an X. Every sheet is now **`views.Sheet`** (`ui/views/modal.templ`); `FormDialog` is a Sheet in the modal region. **MUST:** no view draws a sheet with `dialog.Header`, `dialog.Footer` or the stock X.
+
+- **Frame:** sheet glass, radius 28, the phone's bottom sheet at 34. The hook is `data-form-dialog={size}` (sm 32rem, md 42.5rem, lg 52rem, xl 72rem for a sheet holding a results table) plus `data-sheet={kind}`.
+- **Bar** (`[data-sheet-bar]`): a `1fr auto 1fr` grid.
+  - The title is Headline 600, centred, one line, and the **short name** ("Edit Movie", "Interactive Search", "Kassa"). **MUST NOT** chain context with " - ".
+  - The context goes in the subtitle under it, centred, Footnote `--label-2`, at most 2 lines ("Andor · 1x01 · Aired Feb 18, 2022"); `sheetLine` joins its parts with " · ".
+- **Kinds:**
+
+| Kind | Leading | Trailing | Body |
+| --- | --- | --- | --- |
+| Edit (`SheetEdit`) | Cancel: tint, 400 | the verb (Save, Apply, Move) as the prominent capsule, no glyph | groups; a delete is the last row, centred and red, confirmed by the alert |
+| Details (`SheetDetails`) | empty | Done: tint text, 600, no capsule | groups or a table platter; tabs are a full-width segmented control, the body's first row |
+| Picker (`SheetPicker`) | Cancel | empty | the app's search capsule when there are more than about 10 choices, then one group of rows; a tap chooses and closes; the current one has a tint check |
+
+- **Body:** groups (`[data-sheet-group-header]` then `[data-sheet-group]`): a Footnote 600 header inset by `--platter-pad`, a platter of hairline rows; a switch row's label leads and its switch trails; a pop-up stands beside its label from 30rem of sheet. A table in a sheet is a filled platter, never an outlined box. No button in the body commits the sheet.
+- **Closing:** no X, no footer. Escape, Back and the bar's word close it, asking first when the form changed.
+- **Focus on open:** the sheet itself; a sheet whose purpose is one text entry (Save Filter's name, a picker's search) autofocuses that field.
+
+**Edit sheets, in particular:**
 
 - **Single item:** the form sheet of design spec §3.10, "Edit Channel", with Cancel / title / Save. Destructive actions sit in the last group as a centred red row ("Delete Channel").
 - **Bulk:** "Edit N Channels".
   - Every field starts at **"Leave As Is"** (a pop-up's first option, or a three-way segmented control `Leave As Is | On | Off`). Save sends only the fields that changed.
   - Bulk-only commands (renumbering, copying) are rows in their own group.
   - Delete is the last group ("Delete N Channels"), confirmed by an alert whose destructive button repeats the count.
+
+**The destructive confirm is the alert, and only the alert** (`alertdialog`, panel glass): 320 wide, centred, no X; the title a centred question naming the object or the count ("Delete “Arrival”?", "Delete 3 Movies?"); the message Footnote; options as checkbox rows under it; Cancel and the destructive button side by side at `--ctl-h`, the destructive one red text on `--fill-2`, repeating the object ("Delete Movie", "Delete 3 Movies").
 
 #### 4.5.5 Hooks and CSS
 
@@ -617,6 +639,11 @@ Every interactive control belongs to one family per size. The family sets height
 
 ### 5.9 Menus (`[data-slot$="-content"]` menus, `[data-slot$="-item"]`)
 
+- **MUST (2026-11-28):** one menu family for every dropdown, menubar menu, "…" menu, select list and the find's results: panel padding 6, items at `--menu-item-h`, `--menu-item-r` and `--menu-item-px`, Control size at weight 400.
+- **MUST:** one leading column. Every select's items, and every item and label of a menu in which any item has a check or a glyph, keep 20px at the leading edge; checks and glyphs both stand in it, so every title starts at one x.
+- An item that opens a sheet or asks for confirmation ends in "…", and the menu closes before the sheet opens. A destructive item is last, in red, after a separator.
+- An item page's "…" is a dropdown menu whose rows drive what stands beside the menu: a hidden form (`data-submit-form`) or a sheet or alert (`data-open-dialog`), never a sheet nested in the menu.
+
 | Token **(new)** | Touch | Pointer |
 | --- | --- | --- |
 | `--menu-item-h` | 44 | 32 |
@@ -709,7 +736,7 @@ The glyph is about 1.15× the label's font size, rounded to the size set:
 | Token | Touch | Pointer | Notes |
 | --- | --- | --- | --- |
 | platter radius | `--r-panel` 20 | 20 | One radius for every page-level platter. Today grouped lists are 14 (§15, item 7). |
-| platter radius inside a sheet | 16 | 16 | Concentric: 28 − 12 |
+| platter radius inside a sheet | 14 | 14 | `--radius-lg`. The sheet body is inset 24, so concentricity does not apply (the component round, 2026-11-28) |
 | `--row-min` (one line) | 44 | 40 | Apple's default row height is 44 *(UIKit)*; our pointer rows are taller than macOS's (about 24) because web rows carry art and two lines. |
 | `--row-py` **(new)** | 10 | 8 | Block padding |
 | `--row-px` **(new)** = `--platter-pad` | 16 | 20 | **Both sides.** Today leading is 16 and trailing 14 (§15, item 12). |

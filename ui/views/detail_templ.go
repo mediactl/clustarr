@@ -2556,7 +2556,7 @@ func pathValue(path string) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = button.Button(button.Props{Variant: button.VariantSecondary, Size: button.SizeIconXs, Class: "size-7 shrink-0", Attributes: templ.Attributes{"data-copy": path, "aria-label": "Copy the path", "title": "Copy"}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var98), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = button.Button(button.Props{Variant: button.VariantSecondary, Size: button.SizeIconSm, Class: "shrink-0", Attributes: templ.Attributes{"data-copy": path, "aria-label": "Copy the path", "title": "Copy"}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var98), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

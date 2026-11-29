@@ -186,7 +186,7 @@ func (s *Server) handleCollectionsBulkEdit(w http.ResponseWriter, r *http.Reques
 	}
 	s.renderModal(w, r, views.SettingsBulkSheet(views.BulkSheet{
 		Plural: "Collections", Action: "/library/collections/bulk", Return: "/library/collections",
-		Items: items, Toggles: collectionToggles, Group: "Show In",
+		Items: items, Toggles: collectionToggles, Group: "Show in",
 	}))
 }
 

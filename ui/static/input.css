@@ -834,7 +834,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --glass-bg: var(--lg-sheen), var(--lg-tint-bar);
   --glass-filter: var(--lg-filter-bar);
 }
-:is([data-slot="sidebar-inner"], [data-mobile="true"][data-slot="sheet-content"], [data-slot="toast"], [data-slot="tooltip-content"], [data-glass="panel"]) {
+:is([data-slot="sidebar-inner"], [data-mobile="true"][data-slot="sheet-content"], [data-slot="toast"], [data-slot="tooltip-content"], [data-slot="alert-dialog-content"], [data-glass="panel"]) {
   --glass-bg: var(--lg-sheen), var(--lg-tint-panel);
   --glass-filter: var(--lg-filter-panel);
 }
@@ -956,9 +956,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     [data-slot="dropdown-menu-radio-item"],
     [data-slot="dropdown-menu-sub-trigger"],
     [data-slot="select-item"],
-    [data-slot="menubar-item"]
+    [data-slot="menubar-item"],
+    [data-slot="menubar-checkbox-item"],
+    [data-slot="menubar-radio-item"],
+    [data-slot="menubar-sub-trigger"]
   ) {
   min-height: var(--menu-item-h);
+  font-weight: 400;
   padding-inline: var(--menu-item-px);
   border-radius: var(--menu-item-r);
   gap: var(--row-gap);
@@ -971,6 +975,35 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   width: var(--menu-icon);
   height: var(--menu-icon);
   stroke-width: var(--symbol-regular);
+}
+/* One leading column (the designer's component round, 2026-11-28): every
+   select's items, and every item and label of a menu where any item has a
+   check or a glyph, keep 20px at the leading edge; the checks and glyphs
+   stand in it, so every title starts at one x. */
+[data-slot="select-item"],
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"]):has(:is([data-slot$="-item"], [data-slot$="-sub-trigger"]) > svg:first-child, [data-slot$="-item-indicator"], [data-slot="menubar-checkbox-item"], [data-slot="menubar-radio-item"])
+  :is([data-slot$="-item"], [data-slot$="-sub-trigger"], [data-slot$="-label"]) {
+  position: relative;
+  padding-inline-start: calc(var(--menu-item-px) + 1.25rem + 0.375rem);
+}
+:is(
+    [data-slot="select-item"] > span[data-selected],
+    [data-slot="dropdown-menu-checkbox-item-indicator"],
+    [data-slot="dropdown-menu-radio-item-indicator"],
+    :is([data-slot="menubar-checkbox-item"], [data-slot="menubar-radio-item"]) > span.absolute,
+    :is([data-slot$="-item"], [data-slot$="-sub-trigger"]) > svg:first-child
+  ) {
+  position: absolute;
+  inset-inline-start: var(--menu-item-px);
+  inset-inline-end: auto;
+  top: 50%;
+  translate: 0 -50%;
+  width: 1.25rem;
+  justify-content: center;
+}
+:is([data-slot$="-item"], [data-slot$="-sub-trigger"]) > svg:first-child {
+  width: var(--menu-icon);
+  margin-inline-start: calc((1.25rem - var(--menu-icon)) / 2);
 }
 :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="menubar-content"], [data-slot="select-content"]) {
   min-width: 12.5rem;
@@ -1053,6 +1086,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 }
 [data-slot="toast-viewport"] {
   z-index: 100;
+}
+/* On a phone a toast stands above the tab bar, as the selection bar does. */
+@media (width < 48rem) {
+  [data-slot="toast-viewport"] {
+    bottom: calc(var(--tabbar-h) + 1.5rem + env(safe-area-inset-bottom));
+  }
 }
 [data-slot="toast-title"] {
   font-weight: 600;
@@ -1148,8 +1187,11 @@ div:has(
   ) {
   z-index: 90;
 }
-/* The alert: a compact centred card with two capsules side by side. */
+/* The alert: a compact centred card with two capsules side by side, on
+   panel glass (§9.3). */
 [data-slot="alert-dialog-content"] {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-filter);
   width: min(20rem, calc(100% - 3rem));
   padding: 1.25rem 1rem 1rem;
   text-align: center;
@@ -1593,6 +1635,19 @@ html[data-cq] [data-shell-page] {
 #library-find-results {
   max-height: var(--find-max-h, 70vh);
   overflow-y: auto;
+  padding: 6px;
+}
+/* The find's results are the menu family's rows (2026-11-28): the item
+   metrics, the poster at 2:3. */
+#library-find-results [role="option"] {
+  min-height: var(--menu-item-h);
+  border-radius: var(--menu-item-r);
+  padding-inline: var(--menu-item-px);
+}
+#library-find-results [role="option"] [data-slot="item-media"] {
+  width: 1.25rem;
+  height: 1.875rem;
+  border-radius: var(--radius-xs);
 }
 
 /* --- Tracking (style guide §2.3) ------------------------------------------ */
@@ -4112,6 +4167,11 @@ tr[data-dragging] {
   inset: 0;
   z-index: 1;
   border-radius: inherit;
+}
+a:not([data-slot]):focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
 }
 [data-card-link]:focus-visible {
   outline: 2px solid var(--tint);
