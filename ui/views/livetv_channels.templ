@@ -240,7 +240,8 @@ templ LiveTVChannels(p ChannelsPage) {
 			</div>
 		}
 		<div data-channels-layout class="grid gap-6">
-			<div data-channels-scope class="min-w-0 space-y-3">
+			<div data-channels-scope data-row-menu="channels-menu" class="min-w-0 space-y-3">
+				@channelRowMenu()
 				<div data-page-search-home>
 					@channelsFindBar(p)
 				</div>
@@ -707,6 +708,7 @@ templ ChannelRowView(r projection.ChannelRow) {
 		"data-channel":     r.Namespace + "/" + r.Name,
 		"data-channel-row": true,
 		"data-stream":      r.StreamURL,
+		"data-active":      fmt.Sprintf("%t", r.Active),
 		"data-edit-href":   channelEditPath(r),
 		"data-delete-href": "/livetv/channels/" + r.Namespace + "/" + r.Name + "/delete",
 		"data-label":       "channel " + r.Number + " (" + r.DisplayName + ")",

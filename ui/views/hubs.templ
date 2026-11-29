@@ -220,7 +220,8 @@ templ Hubs(p HubsPage) {
 				Rows on Plex's Recommended and Home screens, in order. Plex keeps the rest after these.
 			</p>
 		</div>
-		<div class="space-y-8">
+		<div class="space-y-8" data-row-menu="hubs-menu">
+			@hubRowMenu()
 			if len(p.Libraries) == 0 {
 				@emptyState("layout-list", "No libraries yet", "A library appears here once a PlexHubLayout or a collection names it.", nil)
 			}
@@ -393,7 +394,7 @@ templ HubRows(l HubLibrary, oob bool) {
 }
 
 templ hubRow(l HubLibrary, r HubRow, i int) {
-	@table.Row(table.RowProps{Class: "relative", Attributes: templ.Attributes{"data-hub": r.Key, "data-hub-listed": strconv.FormatBool(r.Listed)}}) {
+	@table.Row(table.RowProps{Class: "relative", Attributes: templ.Attributes{"data-hub": r.Key, "data-hub-listed": strconv.FormatBool(r.Listed), "data-rm-title": r.Title}}) {
 		@table.Cell(table.CellProps{Class: "w-px pr-0", Attributes: templ.Attributes{"data-edit-only": true}}) {
 			if r.Listed {
 				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: hubRemove(l, r)}) {

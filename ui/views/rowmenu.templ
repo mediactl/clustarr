@@ -1,0 +1,229 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package views
+
+import (
+	"strings"
+
+	"github.com/mediactl/clustarr/ui/components/contextmenu"
+	"github.com/mediactl/clustarr/ui/components/icon"
+	"github.com/mediactl/clustarr/ui/forms"
+)
+
+// Context menus on rows (style guide §4.5.7; the owner and the designer,
+// 2026-11-28): a right-click, or a long-press on touch, opens a row's menu
+// of the actions that row already has -- an accelerator, never the only
+// path to one. A list renders one menu (rowMenu) and names it on its scope
+// (data-row-menu); ui/static/rowmenu.js fills it for the row pressed. Its
+// items mirror the row's and its page's, in their order: open, the item's
+// actions, Select, then Delete… in red.
+
+// ConfigEnables says a settings kind's spec carries enabled: its bulk
+// sheet sets it On or Off and its rows' menus Enable or Disable it.
+func ConfigEnables(slug string) bool {
+	switch slug {
+	case "indexers", "downloadclients", "metadataproviders", "subtitleproviders", "importlists":
+		return true
+	}
+	return false
+}
+
+// configNoun is a settings kind's one object in title case ("Indexer",
+// "Root Folder"), for its Delete's button.
+func configNoun(slug string) string {
+	k, ok := forms.Lookup(slug)
+	if !ok {
+		return ""
+	}
+	words := strings.Fields(k.Singular)
+	for i, w := range words {
+		if strings.ToUpper(w) != w {
+			words[i] = strings.ToUpper(w[:1]) + w[1:]
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// rowMenu is a list's one context menu: on touch a header names the row
+// it acts on (there is no lift preview on the web).
+templ rowMenu(id string) {
+	@contextmenu.ContextMenu(contextmenu.Props{ID: id}) {
+		@contextmenu.Content(contextmenu.ContentProps{Attributes: templ.Attributes{"data-rm-menu": id}}) {
+			<div data-rm-header></div>
+			{ children... }
+		}
+	}
+}
+
+// rmItem is one item: its glyph in the menu's leading column, its words,
+// and what it does (attrs, rowmenu.js's data-rm-*).
+templ rmItem(iconName, label string, attrs templ.Attributes) {
+	@contextmenu.Item(contextmenu.ItemProps{Variant: rmVariant(attrs), Attributes: attrs}) {
+		if iconName != "" {
+			@icon.Icon(iconName)()
+		}
+		{ label }
+	}
+}
+
+func rmVariant(attrs templ.Attributes) contextmenu.ItemVariant {
+	if attrs["data-rm-act"] == "delete" || attrs["data-rm-danger"] == true {
+		return contextmenu.ItemVariantDestructive
+	}
+	return contextmenu.ItemVariantDefault
+}
+
+func rmAct(act string, kv ...string) templ.Attributes {
+	a := templ.Attributes{"data-rm-act": act}
+	for i := 0; i+1 < len(kv); i += 2 {
+		a[kv[i]] = kv[i+1]
+	}
+	return a
+}
+
+// rmWhen shows an item only on rows whose attr is value.
+func rmWhen(a templ.Attributes, attr, value string) templ.Attributes {
+	a["data-rm-when"] = attr + "=" + value
+	return a
+}
+
+func rmDanger(a templ.Attributes) templ.Attributes {
+	a["data-rm-danger"] = true
+	return a
+}
+
+// rmOpenTab is "Open in New Tab", on a pointer only.
+func rmOpenTab() templ.Attributes {
+	a := rmAct("open-tab")
+	a["data-rm-pointer"] = true
+	return a
+}
+
+// configRowMenu is a configuration list's menu (a Settings category, the
+// Import Lists): Edit…, Enable or Disable where the kind has the switch,
+// Select, Delete… -- the last two through the list's bulk route.
+templ configRowMenu(id, bulkURL, noun string, enable bool) {
+	@rowMenu(id) {
+		@rmItem("pencil", "Edit…", rmAct("edit"))
+		if enable {
+			@rmItem("circle-check", "Enable", rmWhen(rmAct("post", "data-rm-url", bulkURL, "data-rm-vals", `{"op":"edit","enabled":"true"}`), "data-enabled", "false"))
+			@rmItem("circle-slash", "Disable", rmWhen(rmAct("post", "data-rm-url", bulkURL, "data-rm-vals", `{"op":"edit","enabled":"false"}`), "data-enabled", "true"))
+		}
+		@contextmenu.Separator()
+		@rmItem("list-checks", "Select", rmAct("select", "data-rm-toggle", "[data-pick-toggle]", "data-rm-mark", "[data-select-mark]"))
+		@contextmenu.Separator()
+		@rmItem("trash-2", "Delete…", rmAct("delete", "data-rm-url", bulkURL, "data-rm-noun", noun))
+	}
+}
+
+// collectionRowMenu is Collections': Edit… (its editor, a page), Select,
+// Delete….
+templ collectionRowMenu() {
+	@rowMenu("collections-menu") {
+		@rmItem("pencil", "Edit…", rmAct("edit"))
+		@contextmenu.Separator()
+		@rmItem("list-checks", "Select", rmAct("select", "data-rm-toggle", "[data-pick-toggle]", "data-rm-mark", "[data-select-mark]"))
+		@contextmenu.Separator()
+		@rmItem("trash-2", "Delete…", rmAct("delete", "data-rm-url", "/library/collections/bulk", "data-rm-noun", "Collection"))
+	}
+}
+
+// posterRowMenu is a library grid's: Open in New Tab, the card's own
+// actions (Search, Monitor or Unmonitor, Refresh & Scan), Select, Delete…
+// (the card's, its alert).
+templ posterRowMenu() {
+	@rowMenu("posters-menu") {
+		@rmItem("square-arrow-out-up-right", "Open in New Tab", rmOpenTab())
+		@contextmenu.Separator()
+		@rmItem("search", "Search", rmAct("proxy", "data-rm-target", `[data-card-action="search"]`))
+		@rmItem("bookmark-check", "Monitor", rmWhen(rmAct("proxy", "data-rm-target", `[data-card-action="monitor"][hx-vals*="true"]`), "data-monitored", "false"))
+		@rmItem("bookmark-x", "Unmonitor", rmWhen(rmAct("proxy", "data-rm-target", `[data-card-action="monitor"][hx-vals*="false"]`), "data-monitored", "true"))
+		@rmItem("refresh-cw", "Refresh & Scan", rmAct("proxy", "data-rm-target", `[data-card-action="refresh"]`))
+		@contextmenu.Separator()
+		@rmItem("list-checks", "Select", rmAct("select", "data-rm-toggle", `[data-action="select-toggle"]`))
+		@contextmenu.Separator()
+		@rmItem("trash-2", "Delete…", rmDanger(rmAct("proxy", "data-rm-target", `[data-card-delete]`)))
+	}
+}
+
+// episodeRowMenu is a season's episode rows': Open in New Tab, the row's
+// searches and its monitor toggle, Select (no Delete: the episode page has
+// none).
+templ episodeRowMenu() {
+	@rowMenu("episodes-menu") {
+		@rmItem("square-arrow-out-up-right", "Open in New Tab", rmOpenTab())
+		@contextmenu.Separator()
+		@rmItem("search", "Search", rmAct("proxy", "data-rm-target", `[data-action="episode-search"]`))
+		@rmItem("user-search", "Interactive Search…", rmAct("proxy", "data-rm-target", `[data-action="episode-interactive-search"]`))
+		@rmItem("bookmark-check", "Monitor", rmWhen(rmAct("proxy", "data-rm-target", `[data-action="set-monitored"]`), "data-monitored", "false"))
+		@rmItem("bookmark-x", "Unmonitor", rmWhen(rmAct("proxy", "data-rm-target", `[data-action="set-monitored"]`), "data-monitored", "true"))
+		@contextmenu.Separator()
+		@rmItem("list-checks", "Select", rmAct("select", "data-rm-toggle", "[data-select-toggle]", "data-rm-mark", "[data-select-row]"))
+	}
+}
+
+// channelRowMenu is Channels': Edit…, Activate or Deactivate (the row's
+// switch), Copy Stream URL, Select.
+templ channelRowMenu() {
+	@rowMenu("channels-menu") {
+		@rmItem("pencil", "Edit…", rmAct("edit"))
+		@rmItem("power", "Activate", rmWhen(rmAct("proxy", "data-rm-target", `[data-cell="active"] [data-slot="switch"]`), "data-active", "false"))
+		@rmItem("power-off", "Deactivate", rmWhen(rmAct("proxy", "data-rm-target", `[data-cell="active"] [data-slot="switch"]`), "data-active", "true"))
+		@rmItem("copy", "Copy Stream URL", rmAct("copy", "data-rm-value", "data-stream"))
+		@contextmenu.Separator()
+		@rmItem("list-checks", "Select", rmAct("select", "data-rm-toggle", "[data-channels-select-toggle]", "data-rm-mark", "[data-channel-select]"))
+	}
+}
+
+// hubRowMenu is Hubs': Edit… (the hub's sheet), then its three visibility
+// switches as checkable items, mirroring the row.
+templ hubRowMenu() {
+	@rowMenu("hubs-menu") {
+		@rmItem("pencil", "Edit…", rmAct("proxy", "data-rm-target", "[data-hub-open]"))
+		@contextmenu.Separator()
+		@rmCheck("Library Recommended", `[data-hub-flag="libraryRecommended"]`)
+		@rmCheck("Home", `[data-hub-flag="home"]`)
+		@rmCheck("Friends' Home", `[data-hub-flag="friendsHome"]`)
+	}
+}
+
+// rmCheck is a checkable item: the row's switch it presses, its check
+// standing in the leading column while the switch is on.
+templ rmCheck(label, target string) {
+	@contextmenu.Item(contextmenu.ItemProps{Attributes: templ.Attributes{"data-rm-act": "proxy", "data-rm-target": target, "data-rm-checked": target}}) {
+		@icon.Icon("check")()
+		{ label }
+	}
+}
+
+// downloadRowMenu is Downloads': Show Details, Open Item, then the row's
+// own "…" items unchanged.
+templ downloadRowMenu() {
+	@rowMenu("downloads-menu") {
+		@rmItem("info", "Show Details", rmAct("proxy", "data-rm-target", "[data-row-info]"))
+		@rmItem("square-arrow-out-up-right", "Open Item", rmAct("open"))
+		@contextmenu.Separator()
+		@rmItem("pause", "Pause", rmAct("proxy", "data-rm-target", `[data-download-action="pause"][aria-label="Pause"]`))
+		@rmItem("play", "Unpause", rmAct("proxy", "data-rm-target", `[data-download-action="pause"][aria-label="Unpause"]`))
+		@rmItem("play", "Resume", rmAct("proxy", "data-rm-target", `[data-download-action="resume"]`))
+		@rmItem("rotate-ccw", "Import Again", rmAct("proxy", "data-rm-target", `[data-download-action="retry-import"]`))
+		@contextmenu.Separator()
+		@rmItem("trash-2", "Remove…", rmDanger(rmAct("proxy", "data-rm-target", `[data-download-action="remove"][aria-label="Remove"]`)))
+		@rmItem("ban", "Remove and Blocklist…", rmDanger(rmAct("proxy", "data-rm-target", `[data-download-action="remove"][aria-label="Remove and blocklist"]`)))
+	}
+}

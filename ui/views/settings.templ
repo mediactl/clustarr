@@ -210,11 +210,12 @@ templ SettingsCategory(slug string, l SettingsLists) {
 				@listSelectActions(settingsTitle(slug)+" actions", listAddButton("/settings/new/"+slug, "Add to "+settingsTitle(slug), ModalOpen(templ.Attributes{"data-action": "add", "id": "add-" + slug})))
 			</div>
 		</div>
-		<div { ListSelect{Plural: settingsTitle(slug), BulkURL: "/settings/bulk/" + slug + "/edit"}.scopeAttrs()... }>
+		<div { ListSelect{Plural: settingsTitle(slug), BulkURL: "/settings/bulk/" + slug + "/edit"}.scopeAttrs()... } data-row-menu={ "menu-" + slug }>
 			<div id={ slug } class="max-w-(--measure-list)" data-settings-list data-settings-kind={ slug } data-settings-count={ fmt.Sprint(len(l.names(slug))) }>
 				@settingsKindCards(slug, l)
 			</div>
 			@listSelectBar()
+			@configRowMenu("menu-"+slug, "/settings/bulk/"+slug, configNoun(slug), ConfigEnables(slug))
 		</div>
 	}
 }

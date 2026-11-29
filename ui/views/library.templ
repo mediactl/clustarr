@@ -174,9 +174,10 @@ templ LibraryRows(items []projection.LibraryItem, filtered bool) {
 	}
 	// The column width is the Options menu's poster size
 	// (--library-poster-width, set on <html> by ui/static/library.js).
-	@item.Group(item.GroupProps{Class: "grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true}}) {
+	@item.Group(item.GroupProps{Class: "grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true, "data-row-menu": "posters-menu"}}) {
 		@LibraryCards(items)
 	}
+	@posterRowMenu()
 }
 
 // LibraryCards are the cards alone, what POST /library/{tab}/cards
@@ -222,6 +223,7 @@ templ libraryCard(li projection.LibraryItem) {
 		Class:   "group/card relative flex-col flex-nowrap items-stretch gap-0 rounded-lg border-0 bg-transparent p-0 hover:bg-transparent",
 		Attributes: templ.Attributes{
 			"data-ref":       li.Ref.String(),
+			"data-rm-row":    true,
 			"data-kind":      string(li.Kind),
 			"data-monitored": fmt.Sprintf("%t", li.Monitored),
 			"data-phase":     li.Phase,

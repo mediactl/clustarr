@@ -34,12 +34,6 @@ import (
 // patch per object through the same actions a single object's sheet uses;
 // Delete N deletes each. The first failure stops the run and is said.
 
-// bulkEnabledKinds are the settings kinds whose spec carries enabled, which
-// their bulk sheet sets On or Off.
-var bulkEnabledKinds = map[string]bool{
-	"indexers": true, "downloadclients": true, "metadataproviders": true,
-	"subtitleproviders": true, "importlists": true,
-}
 
 // bulkItems are a bulk request's namespace/name refs, deduplicated, the
 // malformed dropped.
@@ -108,7 +102,7 @@ func (s *Server) handleSettingsBulkEdit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	b := views.BulkSheet{Plural: titleWords(k.Title), Action: "/settings/bulk/" + k.Slug, Return: ret, Items: items}
-	if bulkEnabledKinds[k.Slug] {
+	if views.ConfigEnables(k.Slug) {
 		b.Toggles = []views.BulkToggle{{Name: "enabled", Label: "Enabled"}}
 	}
 	s.renderModal(w, r, views.SettingsBulkSheet(b))
@@ -146,7 +140,7 @@ func (s *Server) handleSettingsBulk(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case v == "":
 			done = "Nothing changed"
-		case !bulkEnabledKinds[k.Slug] || (v != "true" && v != "false"):
+		case !views.ConfigEnables(k.Slug) || (v != "true" && v != "false"):
 			err = fmt.Errorf("%w: enabled %q", actions.ErrInvalid, v)
 		default:
 			for _, it := range items {
