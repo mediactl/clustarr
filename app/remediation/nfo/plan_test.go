@@ -45,7 +45,7 @@ func base() nfo.Input {
 }
 
 func answered(req *schema.NFOWriteTask, files []string, at time.Time) *schema.NFORecord {
-	rec := nfo.Record(req)
+	rec := nfo.Record(req, at)
 	rec.State = records.StateAnswered
 	t := at
 	rec.AnsweredAt = &t
@@ -78,9 +78,11 @@ func TestAFreshItemIsRequestedOnce(t *testing.T) {
 	assert.Nil(t, d.Status)
 	assert.False(t, d.Answered)
 
-	// The request outstanding and young: wait, no second request.
-	in.Record, in.RecordOK = nfo.Record(d.Request), true
-	in.Record.RequestedAt = now
+	// The request outstanding and young: wait, no second request. The
+	// record is the one the stage writes (Record at the pass's moment): it
+	// was set by hand here, over a record that carried no request time, and
+	// every pass asked again.
+	in.Record, in.RecordOK = nfo.Record(d.Request, in.Now), true
 	in.Now = now.Add(time.Minute)
 	d2 := nfo.Plan(in)
 	assert.Nil(t, d2.Request)
@@ -141,7 +143,7 @@ func TestAMovedFolderOwnsNothingThere(t *testing.T) {
 func TestAFailureWaitsThenRetries(t *testing.T) {
 	in := base()
 	req := nfo.Plan(in).Request
-	rec := nfo.Record(req)
+	rec := nfo.Record(req, now)
 	rec.State, rec.Failure, rec.Transient = records.StateFailed, "nfo: write: disk full", true
 	at := now.Add(time.Minute)
 	rec.AnsweredAt = &at

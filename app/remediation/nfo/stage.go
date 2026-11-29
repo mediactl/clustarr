@@ -143,7 +143,7 @@ func (s *Stage) Plan(ctx context.Context, _ *remediation.Env, v *remediation.Ite
 				return res, nil
 			}
 		}
-		value, err := json.Marshal(Record(d.Request))
+		value, err := json.Marshal(Record(d.Request, v.Now.Time))
 		if err != nil {
 			return res, err
 		}
