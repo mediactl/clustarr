@@ -58,7 +58,10 @@ func TestASettledFileIsLookedAtAgainADayOn(t *testing.T) {
 			out := mf.Status.DeepCopy()
 			o := PlanProbe(ProbeInput{File: mf, Prev: &mf.Status, Path: path, Info: statInfo{size, mod}, Now: now}, out)
 			require.Nil(t, o.Request, "setup: a settled file is asked nothing")
-			assert.Equal(t, now.Add(RecheckInterval), o.Due)
+			assert.Equal(t, mod.Add(RecheckInterval), o.Due, "a day from its probe: the same moment every pass names")
+			later := metav1.NewTime(now.Add(5 * time.Hour))
+			o = PlanProbe(ProbeInput{File: mf, Prev: &mf.Status, Path: path, Info: statInfo{size, mod}, Now: later}, mf.Status.DeepCopy())
+			assert.Equal(t, mod.Add(RecheckInterval), o.Due, "a pass five hours on names the same moment")
 
 			out = mf.Status.DeepCopy()
 			o = PlanProbe(ProbeInput{File: mf, Prev: &mf.Status, Path: path, Missing: fs.ErrNotExist, Now: now}, out)

@@ -40,6 +40,7 @@ type Options struct{ Bus events.Bus }
 // Adapter is the markers planner.
 type Adapter struct {
 	bus      events.Bus
+	admin    events.StreamAdmin // nil when the bus reads no stream: no evidence, no republish
 	records  *catalogmarkers.Records
 	segments *segments.Store
 }
@@ -47,14 +48,25 @@ type Adapter struct {
 // New is the markers planner over o.Bus's clustarr-markers and
 // clustarr-segments buckets.
 func New(o Options) *Adapter {
-	return &Adapter{bus: o.Bus, records: catalogmarkers.NewRecords(o.Bus), segments: segments.NewStore(o.Bus.KV(events.BucketSegments))}
+	admin, _ := o.Bus.(events.StreamAdmin)
+	return &Adapter{bus: o.Bus, admin: admin, records: catalogmarkers.NewRecords(o.Bus), segments: segments.NewStore(o.Bus.KV(events.BucketSegments))}
 }
+
+// planAskTimeout is how long an ask for a file's segment analysis stands
+// before the stream is read for its plan and its analysis task: the
+// analysis backlog drains season by season, and while either is stored
+// the ask is not lost.
+const planAskTimeout = time.Hour
 
 // Input is what Gather read.
 type Input struct {
 	catalogmarkers.Input
 	Episode *catalogv1alpha1.Episode
 	Read    bool
+	// PlanStored is whether the stream holds the plan or the analysis
+	// task of the file's standing segment ask, read once the ask is past
+	// planAskTimeout; nil when not read.
+	PlanStored *bool
 }
 
 // Name implements remediation.Planner.
@@ -86,6 +98,9 @@ func (a *Adapter) Gather(ctx context.Context, env *remediation.Env, v *remediati
 		return in, remediation.Transient(err)
 	}
 	in.Query, in.Episode = q, ep
+	if err := a.gatherPlan(ctx, v, &in); err != nil {
+		return in, remediation.Transient(err)
+	}
 	if !due || q.NotAsked != "" {
 		return in, nil
 	}
@@ -93,6 +108,9 @@ func (a *Adapter) Gather(ctx context.Context, env *remediation.Env, v *remediati
 		return in, remediation.Transient(err)
 	}
 	in.RecordRead = true
+	if err := a.gatherTask(ctx, v, &in); err != nil {
+		return in, remediation.Transient(err)
+	}
 	if env.Pacer != nil {
 		// Reserve only when this pass would write a new request: an
 		// incorporation or an outstanding request spends no slot (§4.7).
@@ -104,6 +122,80 @@ func (a *Adapter) Gather(ctx context.Context, env *remediation.Env, v *remediati
 		}
 	}
 	return in, nil
+}
+
+// gatherTask reads whether the stream still holds the record's task, for a
+// requested, unclaimed record and a deferral whose reset has come: the
+// evidence a republish or a resume is owed on (catalogmarkers.Input.TaskStored).
+func (a *Adapter) gatherTask(ctx context.Context, v *remediation.View, in *Input) error {
+	rec := in.Record
+	if a.admin == nil || !in.RecordOK || rec == nil {
+		return nil
+	}
+	requested := rec.State == records.StateRequested && rec.ClaimedAt == nil
+	reset := rec.State == records.StateDeferred && rec.DeferredUntil != nil && !v.Now.Time.Before(*rec.DeferredUntil)
+	if !requested && !reset {
+		return nil
+	}
+	subject, msgID, _, err := catalogmarkers.TaskMessage(*rec, v.Now.Time)
+	if reset {
+		subject, msgID, _, err = catalogmarkers.ResumeMessage(*rec, v.Now.Time)
+	}
+	if err != nil {
+		return err
+	}
+	in.TaskStored, err = remediation.TaskStored(ctx, a.admin, events.StreamWorkMarkers, subject, msgID)
+	return err
+}
+
+// gatherPlan reads, for a file whose segment analysis is due with an ask
+// standing for its probe past planAskTimeout, whether the stream holds its
+// plan or its analysis task.
+func (a *Adapter) gatherPlan(ctx context.Context, v *remediation.View, in *Input) error {
+	if a.admin == nil || !segmentplan.Due(v.File, v.Now.Time) {
+		return nil
+	}
+	ask := standingAsk(v.Prev)
+	if ask == nil || v.Now.Time.Before(ask.At.Add(planAskTimeout)) {
+		return nil
+	}
+	if v.File.Spec.MediaRef.Kind != commonv1.MediaKindMovie && in.Episode == nil {
+		return nil
+	}
+	key := segmentplan.Key(v.File, in.Episode)
+	// The plan the ask published carries the ask's own Msg-Id -- its
+	// season's five-minute bucket of the ask's time, or the file's probe and
+	// analyzer version -- so a plan the stream gave up on is read in the dead
+	// letters, and held: never published again every hour for good.
+	_, msgID, _, _, err := segmentplan.PlanMessage(v.File, in.Episode, ask.At.Time)
+	if err != nil {
+		return err
+	}
+	held, ok, err := remediation.TaskHeld(ctx, a.admin, events.StreamWorkMarkers, events.WorkSegmentsPlanSubject(key), msgID)
+	if err != nil || !ok {
+		return err
+	}
+	if !held {
+		stored, err := a.admin.Subjects(ctx, events.StreamWorkMarkers, events.WorkSegmentsAnalyzeSubject(key))
+		if err != nil {
+			return err
+		}
+		held = len(stored) > 0
+	}
+	in.PlanStored = new(held)
+	return nil
+}
+
+// standingAsk is s's segment ask for its own probe and the analyzer's
+// version, nil when none stands.
+func standingAsk(s *catalogv1alpha1.MediaFileStatus) *catalogv1alpha1.SegmentPlanAsk {
+	if s == nil || s.Markers == nil || s.Markers.PlanAsk == nil {
+		return nil
+	}
+	if ask := s.Markers.PlanAsk; ask.ForProbeHash == s.ProbeHash && ask.Version == segments.AnalyzerVersion {
+		return ask
+	}
+	return nil
 }
 
 // input is the pure planner's input from what Gather read and the status s
@@ -174,11 +266,36 @@ func (a *Adapter) Plan(v *remediation.View, in Input, out *catalogv1alpha1.Media
 	planned := v.File.DeepCopy()
 	planned.Status = *out
 	if segmentplan.Due(planned, v.Now.Time) && (v.File.Spec.MediaRef.Kind == commonv1.MediaKindMovie || in.Episode != nil) {
-		subject, id, env, at, err := segmentplan.PlanMessage(planned, in.Episode, v.Now.Time)
-		if err != nil {
-			return res, err
+		// The ask is on record (status.markers.planAsk): published once for
+		// this probe and analyzer version, and again only once the ask is
+		// past its timeout and the stream holds neither its plan nor its
+		// analysis task -- a pass at rest publishes nothing (the
+		// architect's ruling on set 16b's start).
+		now := v.Now.Time
+		ask := standingAsk(out)
+		var due time.Time
+		switch {
+		case ask != nil && now.Before(ask.At.Add(planAskTimeout)):
+			due = ask.At.Add(planAskTimeout)
+		case ask != nil && (in.PlanStored == nil || *in.PlanStored):
+			// Past its timeout, and not lost (or not read): looked at
+			// again a timeout on, counted from the ask.
+			due = ask.At.Add((now.Sub(ask.At.Time)/planAskTimeout + 1) * planAskTimeout)
+		default:
+			subject, id, env, at, err := segmentplan.PlanMessage(planned, in.Episode, now)
+			if err != nil {
+				return res, err
+			}
+			res.Effects = append(res.Effects, remediation.Publish{Subject: subject, MsgID: id, Envelope: env, At: at})
+			if out.Markers == nil {
+				out.Markers = &catalogv1alpha1.FileMarkers{}
+			}
+			out.Markers.PlanAsk = &catalogv1alpha1.SegmentPlanAsk{At: v.Now, ForProbeHash: out.ProbeHash, Version: segments.AnalyzerVersion}
+			due = now.Add(planAskTimeout)
 		}
-		res.Effects = append(res.Effects, remediation.Publish{Subject: subject, MsgID: id, Envelope: env, At: at})
+		if res.Due.IsZero() || due.Before(res.Due) {
+			res.Due = due
+		}
 	}
 	return res, nil
 }

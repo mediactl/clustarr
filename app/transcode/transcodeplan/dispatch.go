@@ -35,9 +35,6 @@ import (
 
 // The dispatch timings (loop spec §5.3).
 const (
-	// republishEvery is how often a requested, unclaimed dispatch is
-	// published again under its Msg-Id while records.RepublishWindow lasts.
-	republishEvery = time.Minute
 	// leaseLostGrace is how long a Running dispatch's lease may be gone
 	// before the stream is asked whether its task is still stored.
 	leaseLostGrace = LeaseLostGrace
@@ -83,7 +80,7 @@ func planDispatch(in Inputs) Decision {
 		// result: a new request would replace the record it reads (§5.13).
 		b := prev.DeepCopy()
 		b.Message = truncate(fmt.Sprintf("waiting for the joined graft of attempt %d to be recorded", s), maxMessage)
-		return Decision{Block: b, Grant: GrantRelease, Due: in.Now.Add(inflightRecheck)}
+		return Decision{Block: b, Grant: GrantRelease, Due: recheck(in, b)}
 	}
 	e := in.Eligibility
 	b := prev.DeepCopy()
@@ -142,7 +139,7 @@ func planDispatch(in Inputs) Decision {
 		Block: b, Grant: GrantConfirm, ConfirmSeq: seq,
 		Request: requested(in.File, seq, t.Inputs, in.Now.Time), RequestRev: in.RecordRev, Publish: &t,
 		History: []HistoryEvent{{Action: events.ActionQueued, Seq: seq}},
-		Due:     in.Now.Add(republishEvery), Unpaced: true,
+		Due:     recheck(in, b), Unpaced: true,
 		Events: []Event{{Type: "Normal", Reason: "Dispatched", Message: b.Message}},
 	}
 }

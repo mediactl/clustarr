@@ -28,6 +28,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/imagesets"
+	"github.com/mediactl/clustarr/app/remediation/remediationtest"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/records"
 )
@@ -68,8 +69,15 @@ func TestAnItemWithNoChoiceIsAskedOnce(t *testing.T) {
 	in.Now = now.Add(time.Minute)
 	d = imagesets.Plan(in)
 	assert.Nil(t, d.Request)
-	assert.NotNil(t, d.Republish, "an unclaimed request is published again inside the window")
+	assert.Nil(t, d.Republish, "not read: no evidence the task is lost")
 	assert.Equal(t, now.Add(imagesets.RequestTimeout), d.Due)
+	in.TaskStored = new(true)
+	assert.Nil(t, imagesets.Plan(in).Republish, "the stream holds the task: not published again")
+	in.TaskStored = new(false)
+	d = imagesets.Plan(in)
+	assert.NotNil(t, d.Republish, "an unclaimed request the stream lost is published again inside the window")
+	assert.Equal(t, now.Add(imagesets.RequestTimeout), d.Due)
+	in.TaskStored = nil
 
 	in.Now = now.Add(imagesets.RequestTimeout + time.Second)
 	d = imagesets.Plan(in)
@@ -225,6 +233,9 @@ func TestADeferredRecordWaitsForItsResetThenResumes(t *testing.T) {
 	assert.Equal(t, until, d.Due, "wait for MediUX's reset")
 
 	in.Now = until.Add(time.Minute)
+	in.TaskStored = new(true)
+	assert.Nil(t, imagesets.Plan(in).Resume, "the stream holds a resumed task: not published again")
+	in.TaskStored = new(false) // the deferral acknowledged the first task
 	d = imagesets.Plan(in)
 	assert.Nil(t, d.Request)
 	require.NotNil(t, d.Resume, "the reset has come: the task is published again")
@@ -260,4 +271,23 @@ func TestAPinnedSetIsAskedForByItselfAndAChangedPinAsksAgain(t *testing.T) {
 	assert.False(t, d.Answered)
 	require.NotNil(t, d.Request, "another pin is another item to the record")
 	assert.Equal(t, "41471", d.Request.Inputs.SetID)
+}
+
+// The image set's time test: a request in flight that the stream holds
+// plans the same, publishing nothing, at every moment up to the due time
+// it named (the architect's ruling on set 16b's start).
+func TestAnImageSetRequestInFlightPlansTheSameUntilItsDueTime(t *testing.T) {
+	in := seriesInput()
+	first := imagesets.Plan(in)
+	require.NotNil(t, first.Request, "setup: a first ask")
+	from := in.Now.Add(time.Second)
+	plan := func(at time.Time) (bool, time.Time) {
+		in := in
+		in.Record, in.RecordOK, in.Now, in.TaskStored = first.Request, true, at, new(true)
+		d := imagesets.Plan(in)
+		return d.Republish != nil || d.Resume != nil || d.Request != nil, d.Due
+	}
+	n, err := remediationtest.HoldsAcross(from, []time.Time{first.Request.RequestedAt}, []time.Duration{imagesets.RequestTimeout, records.RepublishWindow}, plan)
+	require.NoError(t, err)
+	t.Logf("read %d times", n)
 }

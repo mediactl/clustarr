@@ -61,6 +61,12 @@ type Input struct {
 	RecordRev     uint64
 	RecordOK      bool
 	Now           time.Time
+	// TaskStored is whether the stream still holds the record's task, read
+	// for a requested, unclaimed record and a deferral whose reset has
+	// come; nil when not read. The task is published again only on
+	// evidence it is lost (false), never on every pass (the architect's
+	// ruling on set 16b's start).
+	TaskStored *bool
 }
 
 // Decision is what Plan decided.
@@ -97,6 +103,9 @@ func Askable(in schema.ImageSetInputs) bool {
 	}
 	return false
 }
+
+// lost reports evidence that the record's task is gone from the stream.
+func lost(in Input) bool { return in.TaskStored != nil && !*in.TaskStored }
 
 // Plan decides one pass: an opted-out item's status is cleared; with no
 // provider nothing is asked and a stored choice stands; an answer for the
@@ -139,7 +148,7 @@ func Plan(in Input) Decision {
 	if in.RecordOK && rec.Inputs.SameItem(in.Inputs) && rec.State == records.StateRequested &&
 		in.Now.Before(rec.RequestedAt.Add(RequestTimeout)) {
 		d.Due = rec.RequestedAt.Add(RequestTimeout)
-		if rec.ClaimedAt == nil && in.Now.Sub(rec.RequestedAt) < records.RepublishWindow {
+		if rec.ClaimedAt == nil && in.Now.Sub(rec.RequestedAt) < records.RepublishWindow && lost(in) {
 			r := rec
 			d.Republish = &r
 		}
@@ -153,7 +162,7 @@ func Plan(in Input) Decision {
 		switch until := *rec.DeferredUntil; {
 		case in.Now.Before(until):
 			d.Due = until
-		case in.Now.Sub(until) < records.RepublishWindow:
+		case in.Now.Sub(until) < records.RepublishWindow && lost(in):
 			r := rec
 			d.Resume = &r
 		}

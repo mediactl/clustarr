@@ -1012,6 +1012,61 @@ Ruled on set 15 (the architect, 2026-11-29):
   version, due at the ask plus a timeout and the same evidence rule after. The file time
   test stays out of the tree until these land.
 
+**Set 16b's start** (04:00Z; R1b, R1c, AgentBusy; not counting, the agents restarted)
+was judged complete: Album 502, MediaFile 99, Series 2 misses; 28 rewordings and 2
+segments answers excused live. With directions named it showed: the Albums'
+`hasFile{->false}` was a comparison artifact (set 15's too); 200 Albums' stored answer
+"no accepted release" turned into NoAgent; and every request in flight was published
+again by its start-up pass or by a timer that pass began -- transcode, markers, the
+segment plan, a probe, the downloads commands.
+
+**Set 17, as built** (the architect's rulings on set 16b, 2026-11-29; manager only):
+
+- **A1.** A start's miss compares what the apply answered decoded into the item's own
+  type (`itemstatus.typedLike`).
+- **A2.** An absent or busy agent keeps whatever synced condition an item has, an answer
+  or an earlier failure; only an item never synced writes the failure
+  (`rollup.KeptWithoutAgent`).
+- **C.** `conditions[Ready]`, and only it, rides beside a record bucket's fed fields.
+- **Republish on evidence, everywhere.** A request in flight is published again only when
+  the work stream holds its task no more and no dead letter stands for its Msg-Id
+  (`remediation.TaskHeld`: the stream's subjects, then `CLUSTARR_DLQ`'s); a dead letter
+  is held, so the planner's own timeout or retry takes it. Its due time is a tick from
+  what is on record, never now plus an interval. Transcode (`owe`, every in-flight row:
+  `recheck`, DispatchedAt + k minutes; a lost lease's grace end), markers (Republish and
+  Resume), the probe (pending request; and a settled file's recheck, ProbedAt + k days,
+  was now plus a day), import (inspect and execute), item and season search, image sets
+  (Republish and Resume), the downloads commands. Subtitles already read its stored tasks.
+- **The segment plan's ask is on record**, `status.markers.planAsk{at, forProbeHash,
+  version}`: published once for a probe and analyzer version, due an hour on; past that
+  only if neither its plan nor its analysis task is stored, looked at again hourly from
+  the ask.
+- **The downloads command book is read from status** after a start:
+  `status.downloads[].commandHash` (beside the shared dispatch block, which every
+  dispatch carries) records what was commanded at the entry's seq. Nothing changed is
+  reissued nothing; a desired state changed while no manager ran is reissued once; a
+  command the stream lost is republished at the same seq; a dead letter waits and past
+  the window takes the retry path. A command issued before the hash was recorded and
+  answered by the engine is taken as the current desired state's, without a write, until
+  its next issue records the hash (accepted by the architect: a backfill could only make
+  the same assumption, and reissuing every live entry costs a start for a risk that needs
+  a person's edit inside a roll). Each adoption is counted
+  (`clustarr_engine_command_adoptions_total`, a log line an entry) and the live entries
+  still without a hash are a gauge (`clustarr_engine_commands_unhashed`), logged when it
+  empties: the path is marked TRANSITIONAL, out once it holds at zero at every start.
+  CRDs: Movie, Series, Comic (applied before the roll); the library kinds' schemas ship
+  in the image.
+- **The segment plan's dead letters are read too** (the architect's condition): its
+  Msg-Id is the ask's own (the season's five-minute bucket of the ask's time, or the
+  file's probe and analyzer version), so past the ask's hour a plan the stream gave up on
+  is held, never published again every hour for good.
+- **The time tests hold one in-flight case per request type**: the file time test
+  (transcode waiting, queued, running, backing off, transcoded; the segment ask in each),
+  and a planner time test each for the probe, markers, image sets, item and season search,
+  import inspect and execute, and the downloads command (`remediationtest.HoldsAcross`:
+  plan the in-flight view at every moment up to the due time it named; nothing published,
+  the same due time).
+
 **Owed, from the review of the tightening** (the architect, 2026-11-29):
 
 - A waiting block whose message moved and whose reason did not is a miss: the judge never
@@ -1031,6 +1086,11 @@ Ruled on set 15 (the architect, 2026-11-29):
   decoder under `xmltv` `repeats.count` -> `splitElements`: no XMLTV element is that
   large, so the decoder is held across the document. Count with a decoder scoped to each
   element, or in the build's streamed pass; proved by the heap at the build.
+- The status size budget guard, before 2.4: `pkg/crdcheck/budget.go` names
+  `TestMediaFileAtEveryCapFitsTheBudget`, which was never written. Fill every capped list
+  on a Series and a MediaFile to its cap, every string at its maximum length
+  (`commandHash` and `planAsk` included), marshal it, and hold it under the object
+  budget.
 - `make test` is a clean signal before 2.4: `app/transcode/admission`
   `TestSweepWithdrawsADeletedFilesTaskAfterRestart` fails on its embedded JetStream's
   storage (`err_code=10047`, on set 13's tree too; give the test server a storage limit

@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package probe_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +36,7 @@ import (
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/graft"
 	"github.com/mediactl/clustarr/app/remediation/remediationtest"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/mediainfo"
@@ -308,8 +310,10 @@ func TestAGraftIsIncorporatedOnlyFromARecordOfItsNewBytes(t *testing.T) {
 
 // TestAProbeRequestIsRepublishedOnlyInsideTheDedupWindow (W4.13, on the
 // loop): an outstanding request is published again under its Msg-Id while
-// the stream's dedup window still covers it -- a lost first publish is
-// healed, a delivered one absorbed -- and never after.
+// the stream's dedup window still covers it -- and only on evidence the
+// task is lost, the stream holding it no more (the architect's ruling on
+// set 16b's start): a pass while it is stored publishes nothing -- and
+// never after the window.
 func TestAProbeRequestIsRepublishedOnlyInsideTheDedupWindow(t *testing.T) {
 	f := newQueuedFile(t, "probe-republish")
 	h := newProbeHarness(t)
@@ -322,12 +326,17 @@ func TestAProbeRequestIsRepublishedOnlyInsideTheDedupWindow(t *testing.T) {
 	require.Len(t, h.Sent(), 1)
 	assert.False(t, h.Sent()[0].Duplicate)
 
-	clk.Add(10 * time.Minute)
+	clk.Add(5 * time.Minute)
+	reconcileOnce(t, r, f.key)
+	require.Len(t, h.Sent(), 1, "the stream holds the task: not published again")
+
+	require.NoError(t, h.Bus.PurgeSubject(context.Background(), events.StreamWorkProbe, h.Sent()[0].Subject))
+	clk.Add(5 * time.Minute)
 	reconcileOnce(t, r, f.key)
 	sent := h.Sent()
-	require.Len(t, sent, 2, "republished inside the window: it covers a publish that failed")
+	require.Len(t, sent, 2, "republished inside the window: the task is lost")
 	assert.Equal(t, sent[0].MsgID, sent[1].MsgID)
-	assert.True(t, sent[1].Duplicate, "the stream absorbs the republish")
+	assert.True(t, sent[1].Duplicate, "the stream's dedup still knows the Msg-Id")
 
 	clk.Add(mediafile.ProbeRepublishWindow) // 60 m after the request
 	reconcileOnce(t, r, f.key)

@@ -54,9 +54,10 @@ func TestThePlanReadsTheItemsOriginalLanguage(t *testing.T) {
 // manager did.
 func TestTheTaskCarriesTheOriginalLanguage(t *testing.T) {
 	in := queuedIn(t)
+	in.TaskStored = new(false) // lost: published again
 	in.OriginalLanguage = "ja"
 	d := pass(in)
-	require.NotNil(t, d.Publish, "a requested seq inside the window is republished")
+	require.NotNil(t, d.Publish, "a requested seq lost inside the window is republished")
 	assert.Equal(t, "ja", d.Publish.OriginalLanguage)
 }
 
@@ -76,7 +77,9 @@ func TestTheFirstDispatchCarriesTheOriginalLanguage(t *testing.T) {
 // republish alike, so the worker names an untagged audio track as the
 // manager's plan did (standard.nameUntagged; FileLanguages).
 func TestTheTaskCarriesTheFilesLanguages(t *testing.T) {
-	for name, in := range map[string]Inputs{"republish": queuedIn(t), "first dispatch": dispatchIn(t)} {
+	lost := queuedIn(t)
+	lost.TaskStored = new(false)
+	for name, in := range map[string]Inputs{"republish": lost, "first dispatch": dispatchIn(t)} {
 		in.File.Spec.Languages = []string{"Japanese", "English"}
 		d := pass(in)
 		require.NotNil(t, d.Publish, name)

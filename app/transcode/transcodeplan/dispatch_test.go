@@ -81,7 +81,7 @@ func TestADispatchRendersQueuedThenOwesTheRecordAndThePublish(t *testing.T) {
 	assert.Equal(t, []string{events.ActionQueued}, actions(d.History))
 	assert.Equal(t, int64(42), d.History[0].Seq)
 	assert.True(t, d.Unpaced, "a dispatch is exempt from the status-write limiter")
-	assert.Equal(t, t0.Add(republishEvery), d.Due)
+	assert.Equal(t, t0.Add(inflightRecheck), d.Due, "the next tick from the dispatch")
 	assert.Equal(t, []string{"Dispatched"}, reasons(d.Events))
 }
 
@@ -128,16 +128,27 @@ func TestADispatchRewritesTheDroppedSubtitles(t *testing.T) {
 
 // TestRepublishStopsAtTheWindow is §5.8 "Republish": a Queued block whose
 // record shows no claim re-runs the publish with the same seq while under
-// RepublishWindow, then is withdrawn as Unclaimed instead.
+// RepublishWindow -- only on evidence the task is lost, the stream holding
+// it no more (the architect's ruling on set 16b's start) -- then is
+// withdrawn as Unclaimed instead. Every pass between two ticks names the
+// next tick from the dispatch.
 func TestRepublishStopsAtTheWindow(t *testing.T) {
 	in := queuedIn(t)
-	in.Now = metav1.NewTime(t0.Add(10 * time.Minute))
+	in.Now = metav1.NewTime(t0.Add(10*time.Minute + 30*time.Second))
+	for name, stored := range map[string]*bool{"held by the stream": new(true), "not read": nil} {
+		in.TaskStored = stored
+		d := pass(in)
+		assert.Nil(t, d.Publish, "%s: a task not lost is not published again", name)
+		assert.Equal(t, t0.Add(11*time.Minute), d.Due, "%s: the next tick from the dispatch", name)
+		assert.Equal(t, in.Prev, d.Block, name)
+	}
+	in.TaskStored = new(false)
 	d := pass(in)
 	require.NotNil(t, d.Publish, "republished")
 	assert.True(t, d.Republish)
 	assert.Equal(t, int64(42), d.Publish.Seq)
 	assert.Nil(t, d.Request, "the record already says requested at 42")
-	assert.Equal(t, in.Now.Add(republishEvery), d.Due)
+	assert.Equal(t, t0.Add(11*time.Minute), d.Due)
 	assert.Equal(t, in.Prev, d.Block, "a republish writes nothing")
 
 	in.Ledger.PublishFailed = "nats: connection closed"

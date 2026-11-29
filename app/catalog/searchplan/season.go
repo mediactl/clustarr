@@ -169,6 +169,8 @@ type SeasonView struct {
 	// InFlight is the task the stage last published for the dispatch in
 	// flight; nil after a leader change (the task is rebuilt).
 	InFlight *Task
+	// TaskStored is View.TaskStored for the season dispatch in flight.
+	TaskStored *bool
 	// Key is the season dispatch's ledger key.
 	Key dispatch.Key
 }
@@ -323,14 +325,10 @@ func (p *SeasonPlan) step(v SeasonView, st *catalogv1alpha1.SeasonSearchState, n
 		}
 	}
 
-	// In flight: republish an unanswered task now and then.
+	// In flight: republish an unanswered task once it is lost.
 	if d.InFlight() && cur != nil {
 		p.Due = d.DispatchedAt.Add(Timeout)
-		last := time.Time{}
-		if v.InFlight != nil {
-			last = v.InFlight.At
-		}
-		if last.IsZero() || now.Sub(last) >= RepublishEvery {
+		if v.TaskStored != nil && !*v.TaskStored {
 			var t *Task
 			if v.InFlight != nil {
 				cp := *v.InFlight
@@ -340,9 +338,8 @@ func (p *SeasonPlan) step(v SeasonView, st *catalogv1alpha1.SeasonSearchState, n
 			}
 			t.Republish, t.At = true, now
 			p.Publish = t
-			last = now
 		}
-		if next := last.Add(RepublishEvery); next.Before(p.Due) {
+		if next := NextTick(d.DispatchedAt.Time, now); next.Before(p.Due) {
 			p.Due = next
 		}
 		dispatch.Render(d, SeasonDurable, nil, nil, v.Key)
@@ -623,6 +620,11 @@ func seasonTask(v SeasonView, season int32, seq int64, now time.Time, automatic 
 		MsgID:   events.MsgIDForSeasonSearch(v.Series.UID, season, seq),
 		Payload: payload, Live: true, At: now,
 	}
+}
+
+// StoredFilter is the subject filter of v's season tasks on every lane.
+func (v SeasonView) StoredFilter() string {
+	return searchFilter(events.MediaKey(string(v.kind()), v.Series.Namespace, v.Series.Name))
 }
 
 // SeasonPaceKey is a season task's key in the namespace's live-search pace

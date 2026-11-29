@@ -202,6 +202,13 @@ type View struct {
 	Removed map[string]bool
 	// Issued is the stage's command book.
 	Issued map[types.UID]IssuedCommand
+	// CommandHeld is, for an entry whose command is owed (unanswered,
+	// inside RepublishWindow), whether the engine stream still holds it or
+	// a dead letter stands for it (remediation.TaskHeld); an entry absent
+	// was not read. The command is published again only on evidence it is
+	// lost (false): the book's last-publish time is empty at every start
+	// (the architect's ruling on set 16b's start).
+	CommandHeld map[types.UID]bool
 	// StillWants is the grab planner's (A4); nil is A3's default.
 	StillWants func(schema.TransferClaim) (bool, string)
 	// IndexerClient is each Indexer's spec.downloadClientRef.
@@ -265,6 +272,12 @@ type Plan struct {
 	// Finalizer: true ensures FinalizerTransfers, false removes it, nil
 	// leaves it.
 	Finalizer *bool
+	// Adopted is the entries whose command was issued before the command
+	// hash was recorded and whose seq the engine answered: taken as issued
+	// with their current desired state, without a write. TRANSITIONAL (set
+	// 17): out once no live entry is without a hash
+	// (clustarr_engine_commands_unhashed at zero).
+	Adopted []types.UID
 	// Issued is the command book's update.
 	Issued map[types.UID]IssuedCommand
 	Due    time.Time

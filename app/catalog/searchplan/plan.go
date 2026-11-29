@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package searchplan
 
 import (
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -110,6 +111,13 @@ type View struct {
 	// HasFile: the item holds a file (status.hasFile); with Wanted false it
 	// wants nothing, and owes no redownload.
 	HasFile bool
+	// TaskStored is whether the stream still holds the in-flight
+	// dispatch's task (StoredFilter), read while it is in flight; nil when
+	// not read. The task is published again only on evidence it is lost
+	// (false): the stage's memory of its last publish (InFlight.At) is
+	// empty at every start, so a start republished every search in flight
+	// (the architect's ruling on set 16b's start).
+	TaskStored *bool
 	// InFlight is the task the stage last published for the dispatch in
 	// flight, and when; nil after a leader change (the task is rebuilt).
 	InFlight *Task
@@ -267,14 +275,10 @@ func Decide(v View, admit func(durable string, seq int64) dispatch.Decision, pac
 		p.Answered, p.AnsweredSeq = true, d.Seq
 	}
 
-	// 3. In flight: republish an unanswered task now and then.
+	// 3. In flight: republish an unanswered task once it is lost.
 	if d.InFlight() {
 		p.Due = d.DispatchedAt.Add(Timeout)
-		last := time.Time{}
-		if v.InFlight != nil {
-			last = v.InFlight.At
-		}
-		if last.IsZero() || now.Sub(last) >= RepublishEvery {
+		if v.TaskStored != nil && !*v.TaskStored {
 			var t *Task
 			if v.InFlight != nil {
 				cp := *v.InFlight
@@ -284,9 +288,8 @@ func Decide(v View, admit func(durable string, seq int64) dispatch.Decision, pac
 			}
 			t.Republish, t.At = true, now
 			p.Publish = t
-			last = now
 		}
-		if next := last.Add(RepublishEvery); next.Before(p.Due) {
+		if next := NextTick(d.DispatchedAt.Time, now); next.Before(p.Due) {
 			p.Due = next
 		}
 		dispatch.Render(d, Durable, nil, nil, v.Key)
@@ -588,6 +591,26 @@ func task(v View, seq int64, pu *purpose, now time.Time) *Task {
 		MsgID:   events.MsgIDForSearch(v.Item.UID, seq),
 		Payload: payload, Live: pu.live, FirstLiveDonor: pu.donor && pu.live, Backlog: pu.backlog, At: now,
 	}
+}
+
+// NextTick is the next whole RepublishEvery from a dispatch at from: when
+// an in-flight task's evidence is read again, a moment every pass of it
+// names alike.
+func NextTick(from, now time.Time) time.Time {
+	if now.Before(from) {
+		return from.Add(RepublishEvery)
+	}
+	return from.Add((now.Sub(from)/RepublishEvery + 1) * RepublishEvery)
+}
+
+// StoredFilter is the subject filter of v's search tasks on every lane:
+// the stream is read with it for the evidence a republish is owed on.
+func (v View) StoredFilter() string {
+	return searchFilter(events.MediaKey(string(v.MediaRef.Kind), v.Item.Namespace, v.Item.Name))
+}
+
+func searchFilter(mediaKey string) string {
+	return strings.Replace(events.WorkSearchSubject(events.PriorityNormal, mediaKey), ".search.normal.", ".search.*.", 1)
 }
 
 // bump counts one attempt at at.

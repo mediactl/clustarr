@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package downloads
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -25,6 +26,8 @@ import (
 
 	"github.com/mediactl/clustarr/app/grab/lifecycle"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // BlockBook records the release index's replies to the owed blocklist
@@ -253,4 +256,57 @@ func (b *bootBook) reattachedAt(engine, bootID string) time.Time {
 		return cur.reattachedAt
 	}
 	return time.Time{}
+}
+
+// adoptionBook is the live entries this process took as issued without a
+// recorded command hash (lifecycle.Plan.Adopted; TRANSITIONAL, set 17):
+// each is counted and logged once, and leaves when an issue records its
+// hash or the entry goes. When it empties after holding any, no live entry
+// this process has seen is without a hash, and the adoption path can come
+// out once that holds at every start.
+type adoptionBook struct {
+	mu       sync.Mutex
+	unhashed map[types.UID]bool
+}
+
+func newAdoptionBook() *adoptionBook { return &adoptionBook{unhashed: map[types.UID]bool{}} }
+
+// note records one pass's plan for ow.
+func (b *adoptionBook) note(ctx context.Context, ow owner, plan lifecycle.Plan) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	before := len(b.unhashed)
+	for _, uid := range plan.Adopted {
+		if b.unhashed[uid] {
+			continue
+		}
+		b.unhashed[uid] = true
+		metrics.EngineCommandAdoptionsTotal.WithLabelValues().Inc()
+		logging.FromContext(ctx).Info("downloads: an entry commanded before its command hash was recorded is taken as issued with its current desired state",
+			"namespace", ow.ref.Namespace, "owner", ow.ref.Name, "entry", string(uid))
+	}
+	for i := range plan.Entries {
+		if plan.Entries[i].CommandHash != "" {
+			delete(b.unhashed, types.UID(plan.Entries[i].UID))
+		}
+	}
+	b.settleLocked(ctx, before)
+}
+
+// forget drops entries that went.
+func (b *adoptionBook) forget(ctx context.Context, uids []types.UID) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	before := len(b.unhashed)
+	for _, uid := range uids {
+		delete(b.unhashed, uid)
+	}
+	b.settleLocked(ctx, before)
+}
+
+func (b *adoptionBook) settleLocked(ctx context.Context, before int) {
+	metrics.EngineCommandsUnhashed.WithLabelValues().Set(float64(len(b.unhashed)))
+	if before > 0 && len(b.unhashed) == 0 {
+		logging.FromContext(ctx).Info("downloads: every adopted entry now carries its command hash; the adoption path can come out once this holds at every start")
+	}
 }

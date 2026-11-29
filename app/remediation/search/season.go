@@ -323,6 +323,17 @@ func (s *Stage) gatherContainer(ctx context.Context, v *remediation.ItemView, no
 		}
 		if d := st.Dispatch; d.InFlight() {
 			sv.InFlight = s.published.get(sv.Key, d.Seq)
+			msgID := ""
+			for _, se := range st.Seasons {
+				if se.Phase == catalogv1alpha1.SeasonSearchSearching {
+					msgID = events.MsgIDForSeasonSearch(string(sv.Series.UID), se.Number, d.Seq)
+				}
+			}
+			stored, err := remediation.TaskStored(ctx, s.o.Bus, events.StreamWorkCatalog, sv.StoredFilter(), msgID)
+			if err != nil {
+				return sv, served, fmt.Errorf("search: %w", err)
+			}
+			sv.TaskStored = stored
 		}
 	}
 	return sv, served, nil

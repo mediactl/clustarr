@@ -310,19 +310,26 @@ func TestDecideSeasonsAnswersANoIndexerSeasonForNoEpisode(t *testing.T) {
 // TestDecideSeasonsTimesOutAndGoesOn is design §4.4 step 2: a season no
 // record answers within Timeout fails TimedOut, the ledger is told, and the
 // next season is dispatched in the same pass; in between, the task is
-// republished under its Msg-Id.
+// republished under its Msg-Id once the stream has lost it, and not while
+// it holds it (the architect's ruling on set 16b's start).
 func TestDecideSeasonsTimesOutAndGoesOn(t *testing.T) {
 	v := seasonView(t0, request("s12", nil, t0))
 	v.Seasons = v.Seasons[:3]
 	p := searchplan.DecideSeasons(v, admitAll, paceNow(t0))
 	first := p.Publish
 
-	now := t0.Add(searchplan.RepublishEvery)
+	now := t0.Add(searchplan.RepublishEvery + time.Minute)
 	v = next(v, p, now)
+	v.TaskStored = new(true)
+	held := searchplan.DecideSeasons(v, admitAll, paceNow(now))
+	require.Nil(t, held.Publish, "the stream holds the task: not published again")
+	require.Equal(t, t0.Add(2*searchplan.RepublishEvery), held.Due, "the next tick from the dispatch")
+	v.TaskStored = new(false)
 	rep := searchplan.DecideSeasons(v, admitAll, paceNow(now))
 	require.NotNil(t, rep.Publish)
 	require.True(t, rep.Publish.Republish)
 	require.Equal(t, first.MsgID, rep.Publish.MsgID)
+	v.TaskStored = nil
 
 	now = t0.Add(searchplan.Timeout)
 	v = next(v, rep, now)
@@ -338,6 +345,9 @@ func TestDecideSeasonsTimesOutAndGoesOn(t *testing.T) {
 	t.Run("a republish after a leader change rebuilds the task", func(t *testing.T) {
 		v := next(seasonView(t0, request("s12", nil, t0)), searchplan.DecideSeasons(seasonView(t0, request("s12", nil, t0)), admitAll, paceNow(t0)), t0.Add(time.Minute))
 		v.InFlight = nil
+		v.TaskStored = new(true)
+		require.Nil(t, searchplan.DecideSeasons(v, admitAll, paceNow(v.Now)).Publish, "a leader change alone is no loss")
+		v.TaskStored = new(false)
 		p := searchplan.DecideSeasons(v, admitAll, paceNow(v.Now))
 		require.NotNil(t, p.Publish)
 		require.Equal(t, first.MsgID, p.Publish.MsgID)

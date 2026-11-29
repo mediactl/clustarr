@@ -123,8 +123,8 @@ type Ledger struct {
 	// loop's start tells a file planned on admission's own grant from one
 	// its start-up pass planned); nil falls back to waker.
 	windowWaker func(types.NamespacedName, int)
-	wake              chan event.GenericEvent         // the admission pass, buffer 1
-	profileWake       chan event.GenericEvent         // the slim TranscodeProfile reconciler, buffer 64
+	wake        chan event.GenericEvent // the admission pass, buffer 1
+	profileWake chan event.GenericEvent // the slim TranscodeProfile reconciler, buffer 64
 }
 
 // NewLedger is an empty ledger: it grants nothing until Rebuild has run.

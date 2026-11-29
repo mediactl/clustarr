@@ -43,6 +43,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/records"
 	"github.com/mediactl/clustarr/pkg/records/recordsource"
 )
 
@@ -112,6 +113,9 @@ func (s *Stage) Plan(ctx context.Context, _ *remediation.Env, v *remediation.Ite
 			return remediation.ItemResult{}, remediation.Transient(err)
 		}
 		pin.Record, pin.RecordRev, pin.RecordOK = rec, rev, ok
+		if err := s.taskStored(ctx, &pin); err != nil {
+			return remediation.ItemResult{}, remediation.Transient(err)
+		}
 	}
 	d := catalogimagesets.Plan(pin)
 	var res remediation.ItemResult
@@ -227,6 +231,33 @@ func inputsOf(obj client.Object) (in schema.ImageSetInputs, mode catalogv1alpha1
 		return in, o.Spec.ImageSet, o.Status.ImageSet, true
 	}
 	return in, "", nil, false
+}
+
+// taskStored reads whether the stream still holds the record's task, for a
+// requested, unclaimed record and a deferral whose reset has come: the
+// evidence a republish or a resume is owed on.
+func (s *Stage) taskStored(ctx context.Context, in *catalogimagesets.Input) error {
+	rec := in.Record
+	admin, ok := s.o.Bus.(interface {
+		Subjects(ctx context.Context, stream, filter string) ([]string, error)
+	})
+	if !ok || !in.RecordOK || rec == nil {
+		return nil
+	}
+	requested := rec.State == records.StateRequested && rec.ClaimedAt == nil
+	reset := rec.State == records.StateDeferred && rec.DeferredUntil != nil && !in.Now.Before(*rec.DeferredUntil)
+	if !requested && !reset {
+		return nil
+	}
+	subject, msgID, _, err := catalogimagesets.TaskMessage(*rec, in.Now)
+	if reset {
+		subject, msgID, _, err = catalogimagesets.ResumeMessage(*rec, in.Now)
+	}
+	if err != nil {
+		return err
+	}
+	in.TaskStored, err = remediation.TaskStored(ctx, admin, events.StreamWorkCatalog, subject, msgID)
+	return err
 }
 
 // Sources implements remediation.Watcher: a worker's clustarr-image-sets
