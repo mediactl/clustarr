@@ -20,6 +20,7 @@ package transcodeplan
 import (
 	"cmp"
 	"fmt"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -42,7 +43,7 @@ import (
 func planInFlight(in Inputs) Decision {
 	b := in.Prev.DeepCopy()
 	if b.Dispatch == nil {
-		return Decision{Block: b, Due: in.Now.Add(inflightRecheck)}
+		return Decision{Block: b, Due: recheck(in, b)}
 	}
 	seq, rec := b.Dispatch.Seq, in.Record
 	queued := b.Phase == catalogv1alpha1.TranscodePhaseQueued
@@ -85,7 +86,7 @@ func planInFlight(in Inputs) Decision {
 		return running(in, b, Decision{})
 	case rec.Seq > seq:
 		// A newer request owns the key: nothing the block dispatched.
-		return Decision{Block: b, Due: in.Now.Add(inflightRecheck)}
+		return Decision{Block: b, Due: recheck(in, b)}
 	}
 	switch rec.State {
 	case records.StateAnswered, records.StateFailed:
@@ -98,7 +99,7 @@ func planInFlight(in Inputs) Decision {
 			}
 			return d
 		}
-		return Decision{Block: b, Due: in.Now.Add(inflightRecheck)} // withdrawCause took it, Unclaimed
+		return Decision{Block: b, Due: recheck(in, b)} // withdrawCause took it, Unclaimed
 	case records.StateClaimed:
 		var d Decision
 		if b.Phase != catalogv1alpha1.TranscodePhaseRunning {
@@ -127,7 +128,7 @@ func planInFlight(in Inputs) Decision {
 		}
 		return running(in, b, d)
 	}
-	return Decision{Block: b, Due: in.Now.Add(inflightRecheck)}
+	return Decision{Block: b, Due: recheck(in, b)}
 }
 
 // running is the lease row of §5.9 for a Running block: a worker whose
@@ -148,7 +149,13 @@ func running(in Inputs, b *catalogv1alpha1.TranscodeState, d Decision) Decision 
 		d.Events = append(d.Events, Event{Type: "Warning", Reason: ReasonWorkerLost, Message: a.Message})
 		d.Unpaced, d.Records, d.Dispatched = true, []string{"lost"}, "lost"
 	}
-	d.Block, d.Due = b, in.Now.Add(inflightRecheck)
+	d.Block, d.Due = b, recheck(in, b)
+	if in.Lease.Missing && !in.Lease.MissingSince.IsZero() {
+		// The grace's end, when the lease's absence makes the worker lost.
+		if g := in.Lease.MissingSince.Add(leaseLostGrace + time.Second); g.After(in.Now.Time) && g.Before(d.Due) {
+			d.Due = g
+		}
+	}
 	return d
 }
 
@@ -160,16 +167,26 @@ func lost(in Inputs) bool {
 		in.TaskStored != nil && !*in.TaskStored
 }
 
-// owe is the owed effects of b's dispatch (§4.7): the request when write
-// is set (the record is absent or older), and the publish under the same
-// Msg-Id, every republishEvery.
+// owe is the owed effects of b's dispatch (§4.7): the request and its
+// publish when write is set (the record is absent or older), and else the
+// publish again under the same Msg-Id only on evidence that the task is
+// lost -- the stream no longer holds it (in.TaskStored), read at every
+// pass of a requested, unclaimed dispatch -- never on a timer: a task the
+// stream holds is pending or being delivered, and one a worker answered
+// has its record past requested (the architect's ruling on set 16b's
+// start, where two unclaimed dispatches republished every minute). Its due
+// time is the next tick from the dispatch (recheck): every pass of it
+// names the same moment.
 func owe(in Inputs, b *catalogv1alpha1.TranscodeState, write bool) Decision {
-	d := Decision{Block: b, Due: in.Now.Add(republishEvery)}
+	d := Decision{Block: b, Due: recheck(in, b)}
 	t, err := taskFor(in, b)
 	if err != nil {
 		// Its profile is gone or its RootFolder unreadable: F6.5's orphan
 		// and withdrawal rows take it.
-		d.Due = in.Now.Add(inflightRecheck)
+		return d
+	}
+	lost := in.TaskStored != nil && !*in.TaskStored
+	if !write && !lost {
 		return d
 	}
 	if write {
@@ -183,6 +200,21 @@ func owe(in Inputs, b *catalogv1alpha1.TranscodeState, write bool) Decision {
 	}
 	d.Publish, d.Republish = t, !write
 	return d
+}
+
+// recheck is when an in-flight block is next looked at with nothing else
+// due: the next whole inflightRecheck from its dispatch, so every pass of
+// it, wherever it falls between two, names the same moment (a due time of
+// now plus a minute moved with every pass, and a start-up pass's own began
+// a chain of timer passes, set 16b's start); a minute on for a block with
+// no dispatch.
+func recheck(in Inputs, b *catalogv1alpha1.TranscodeState) time.Time {
+	now := in.Now.Time
+	if b == nil || b.Dispatch == nil || b.Dispatch.DispatchedAt.IsZero() || now.Before(b.Dispatch.DispatchedAt.Time) {
+		return now.Add(inflightRecheck)
+	}
+	from := b.Dispatch.DispatchedAt.Time
+	return from.Add((now.Sub(from)/inflightRecheck + 1) * inflightRecheck)
 }
 
 // incorporate is the answered and failed rows of §5.9: Decide over the

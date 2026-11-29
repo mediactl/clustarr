@@ -20,6 +20,7 @@ package remediationtest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"sort"
 	"time"
@@ -95,4 +96,35 @@ func Moments(from, until time.Time, written []time.Time, windows []time.Duration
 		}
 	}
 	return uniq
+}
+
+// HoldsAcross is a planner's time test over one in-flight request: plan
+// is asked at from and then at every moment up to its due time (Moments,
+// from the written stamps and the planner's windows), and must name the
+// same due time each time -- within a second -- and publish nothing
+// before it. A republish on every pass, or a due time that moves with the
+// pass, fails it. It returns how many moments were read.
+func HoldsAcross(from time.Time, written []time.Time, windows []time.Duration,
+	plan func(at time.Time) (published bool, due time.Time),
+) (int, error) {
+	published, due := plan(from)
+	if published {
+		return 0, fmt.Errorf("setup: the first pass at %s publishes", from.Format(time.RFC3339))
+	}
+	if due.IsZero() || !due.After(from) {
+		return 0, fmt.Errorf("setup: the first pass names no due time after %s", from.Format(time.RFC3339))
+	}
+	read := Moments(from, due, written, windows)
+	for _, at := range read {
+		p, d := plan(at)
+		on := at.Sub(from).Round(time.Second)
+		if p {
+			return len(read), fmt.Errorf("planned again %s on, it publishes -- before the due time it had named (%s on)", on, due.Sub(from).Round(time.Second))
+		}
+		if drift := d.Sub(due); drift < -time.Second || drift > time.Second {
+			return len(read), fmt.Errorf("planned again %s on, it names another due time: %s on, where it had named %s on",
+				on, d.Sub(from).Round(time.Second), due.Sub(from).Round(time.Second))
+		}
+	}
+	return len(read), nil
 }

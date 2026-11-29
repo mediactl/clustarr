@@ -768,6 +768,35 @@ spec:
                       it is asked again (markers.Due).
                     format: date-time
                     type: string
+                  planAsk:
+                    description: |-
+                      PlanAsk is the loop's ask for this file's segment analysis, on
+                      record: when it published the segment plan, and for which probe and
+                      analyzer version. The plan is published again only once no ask stands
+                      for them, or the ask is older than its timeout and the stream holds
+                      neither the plan nor its analysis task (the resumable-reconcile
+                      design §9: a pass at rest publishes nothing).
+                    properties:
+                      at:
+                        description: At is when the plan was published.
+                        format: date-time
+                        type: string
+                      forProbeHash:
+                        description: ForProbeHash is status.probeHash when it was
+                          asked.
+                        maxLength: 128
+                        type: string
+                      version:
+                        description: Version is the analyzer version it was asked
+                          for.
+                        format: int32
+                        minimum: 0
+                        type: integer
+                    required:
+                    - at
+                    - forProbeHash
+                    - version
+                    type: object
                   result:
                     description: |-
                       Result is TheIntroDB's: Found, NotFound or Error. Empty while only

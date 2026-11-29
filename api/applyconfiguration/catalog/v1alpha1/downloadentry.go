@@ -85,7 +85,13 @@ type DownloadEntryApplyConfiguration struct {
 	// (loop spec §2.3, with ADR-0019 §8.3's Delivery). A Pending entry
 	// carries seq 1 from creation; nothing is published until Assigned.
 	Dispatch *DispatchApplyConfiguration `json:"dispatch,omitempty"`
-	Message  *string                     `json:"message,omitempty"`
+	// CommandHash is the hash of the desired state the engine was
+	// commanded at Dispatch.Seq: what tells a desired state that changed
+	// since from one that did not across a manager's start, when nothing
+	// in memory says what was last commanded (the resumable-reconcile
+	// design §9). Empty for a command issued before it was recorded.
+	CommandHash *string `json:"commandHash,omitempty"`
+	Message     *string `json:"message,omitempty"`
 	// Block is the blocklist write this entry owes the release index
 	// (§6.14): set on the Blocklisted transition; ConfirmedAt when the
 	// index answered. A Blocklisted entry is dropped only after its transfer
@@ -316,6 +322,14 @@ func (b *DownloadEntryApplyConfiguration) WithImport(value *DownloadImportSummar
 // If called multiple times, the Dispatch field is set to the value of the last call.
 func (b *DownloadEntryApplyConfiguration) WithDispatch(value *DispatchApplyConfiguration) *DownloadEntryApplyConfiguration {
 	b.Dispatch = value
+	return b
+}
+
+// WithCommandHash sets the CommandHash field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the CommandHash field is set to the value of the last call.
+func (b *DownloadEntryApplyConfiguration) WithCommandHash(value string) *DownloadEntryApplyConfiguration {
+	b.CommandHash = &value
 	return b
 }
 

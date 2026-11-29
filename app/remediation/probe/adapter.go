@@ -88,6 +88,18 @@ func (a *Adapter) Gather(ctx context.Context, env *remediation.Env, v *remediati
 		return in, remediation.Transient(err)
 	}
 	in.Read = true
+	if rec := in.Record.Record; in.Record.OK && rec.State == schema.ProbeRequested {
+		// A pending request is published again only on evidence its task
+		// is lost: the stream holds it no more (the architect's ruling on
+		// set 16b's start, whose start-up pass republished one).
+		subject, msgID, _, err := probestore.TaskMessage(rec, v.Now.Time)
+		if err != nil {
+			return in, err
+		}
+		if in.TaskStored, err = remediation.TaskStored(ctx, env.Bus, events.StreamWorkProbe, subject, msgID); err != nil {
+			return in, remediation.Transient(err)
+		}
+	}
 	if low && env.Pacer != nil {
 		// Reserve only when this pass would write a new low-lane request:
 		// an incorporation or an outstanding request spends no slot (§4.7).

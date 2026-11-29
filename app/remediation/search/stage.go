@@ -343,6 +343,9 @@ func (s *Stage) gather(ctx context.Context, item client.Object, v *remediation.I
 	}
 	if d := sv.Dispatch; d.InFlight() {
 		sv.InFlight = s.published.get(sv.Key, d.Seq)
+		if sv.TaskStored, err = remediation.TaskStored(ctx, s.o.Bus, events.StreamWorkCatalog, sv.StoredFilter(), events.MsgIDForSearch(string(sv.Item.UID), d.Seq)); err != nil {
+			return sv, fmt.Errorf("search: %w", err)
+		}
 	}
 	return sv, nil
 }

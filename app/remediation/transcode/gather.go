@@ -39,6 +39,7 @@ import (
 	"github.com/mediactl/clustarr/app/transcode/transcodeplan"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/records"
 )
 
 // Gather takes the file's window or dispatch grant when it holds one (an
@@ -117,6 +118,18 @@ func (a *Adapter) gatherDispatch(ctx context.Context, env *remediation.Env, v *r
 			return fmt.Errorf("transcode: list RootFolders: %w", err)
 		}
 		in.Folders = roots.Items
+	}
+	if b != nil && b.Phase == catalogv1alpha1.TranscodePhaseQueued && b.Dispatch != nil && a.o.Admin != nil &&
+		in.Record != nil && in.Record.Seq == b.Dispatch.Seq && in.Record.State == records.StateRequested {
+		// A requested, unclaimed dispatch is published again only on
+		// evidence its task is lost: the stream holds it no more, and no
+		// dead letter stands for it (owe; remediation.TaskHeld).
+		stored, err := remediation.TaskStored(ctx, a.o.Admin, events.StreamWorkTranscode,
+			events.WorkTranscodeTaskSubjectAnyPool(string(uid)), events.MsgIDForTranscodeTask(string(uid), b.Dispatch.Seq))
+		if err != nil {
+			return fmt.Errorf("transcode: %w", err)
+		}
+		in.TaskStored = stored
 	}
 	if b == nil || b.Phase != catalogv1alpha1.TranscodePhaseRunning || a.o.Leases == nil {
 		if a.o.Ledger != nil {

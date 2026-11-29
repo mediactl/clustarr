@@ -276,8 +276,36 @@ func (s *Stage) importInput(
 	}
 	if e.Import != nil {
 		in.Published = s.importsPublished.get(types.UID(e.UID), e.Import.Dispatch.Seq)
+		if err := s.importStored(ctx, e, &in); err != nil {
+			return in, err
+		}
 	}
 	return in, nil
+}
+
+// importStored reads whether the stream still holds the entry's import
+// task -- its inspection's or its execution's -- the evidence a republish
+// is owed on (importplan.Input.TaskStored).
+func (s *Stage) importStored(ctx context.Context, e *catalogv1alpha1.DownloadEntry, in *importplan.Input) error {
+	seq := e.Import.Dispatch.Seq
+	if seq == 0 {
+		return nil
+	}
+	for _, t := range []struct{ subject, phase string }{
+		{events.WorkImportInspectSubject(e.UID), schema.ImportSubInspect},
+		{events.WorkImportExecuteSubject(e.UID), schema.ImportSubExecute},
+	} {
+		held, ok, err := remediation.TaskHeld(ctx, s.o.Bus, events.StreamWorkImport, t.subject, events.MsgIDForImport(e.UID, t.phase, seq))
+		if err != nil || !ok {
+			return err
+		}
+		if held {
+			in.TaskStored = new(true)
+			return nil
+		}
+	}
+	in.TaskStored = new(false)
+	return nil
 }
 
 // ownerProfileRef is the quality profile an owner (or its Artist or

@@ -110,6 +110,7 @@ var bounds = map[string]bound{
 	"markers.message":               {512, keep},
 	"markers.analysis.forProbeHash": {128, keep},
 	"markers.analysis.message":      {512, keep},
+	"markers.planAsk.forProbeHash":  {128, keep},
 
 	"subtitles.reason":             {64, keep},
 	"subtitles.message":            {1024, keep},

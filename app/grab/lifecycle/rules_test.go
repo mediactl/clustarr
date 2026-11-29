@@ -453,8 +453,20 @@ func TestAnOwedCommandIsRepublishedWithTheSameMsgIDInsideTheWindow(t *testing.T)
 		e.Dispatch.DispatchedAt = metav1.NewTime(now.Add(-age))
 		return view([]catalogv1alpha1.DownloadEntry{e}, record(e, seq0, commonv1.DownloadStageTransferring))
 	}
-	t.Run("inside the window: the same seq and boot", func(t *testing.T) {
-		p := lifecycle.Decide(owed(5 * time.Minute))
+	t.Run("inside the window: the same seq and boot, once lost", func(t *testing.T) {
+		// Held by the engine stream, or not read: nothing is sent, and the
+		// next tick from the dispatch is due (the architect's ruling on
+		// set 16b's start: a republish only on evidence).
+		for name, held := range map[string]map[types.UID]bool{"not read": nil, "held": {entryUID: true}} {
+			v := owed(5 * time.Minute)
+			v.CommandHeld = held
+			p := lifecycle.Decide(v)
+			assert.Empty(t, p.Commands, name)
+			assert.Equal(t, now.Add(lifecycle.RepublishEvery), p.Due, "%s: the next tick from the dispatch", name)
+		}
+		lost := owed(5 * time.Minute)
+		lost.CommandHeld = map[types.UID]bool{entryUID: false}
+		p := lifecycle.Decide(lost)
 		require.Len(t, p.Commands, 1)
 		c := p.Commands[0]
 		assert.Equal(t, seq0+500, c.Cmd.Seq)
@@ -462,21 +474,7 @@ func TestAnOwedCommandIsRepublishedWithTheSameMsgIDInsideTheWindow(t *testing.T)
 		assert.False(t, c.Retry)
 		assert.NotContains(t, reasons(p), lifecycle.ReasonCommandRetrying)
 		assert.Equal(t, seq0+500, only(p).Dispatch.Seq, "status keeps the seq")
-
-		// A pass inside RepublishEvery sends nothing and asks again at it
-		// (owner, 2026-10-28: 1,430 commands waiting on an indexer's grab
-		// limit were republished, each owner passing, every 30 s).
-		assert.Equal(t, 5*time.Minute, lifecycle.RepublishEvery)
-		soon := lifecycle.Decide(next(owed(5*time.Minute), p))
-		assert.Empty(t, soon.Commands, "sent a second ago")
-		require.False(t, soon.Due.IsZero())
-		assert.False(t, soon.Due.After(now.Add(lifecycle.RepublishEvery)), "asks again when RepublishEvery has passed")
-
-		later := next(owed(5*time.Minute), p)
-		later.Now = now.Add(lifecycle.RepublishEvery)
-		again := lifecycle.Decide(later)
-		require.Len(t, again.Commands, 1)
-		assert.Equal(t, c.Cmd.Seq, again.Commands[0].Cmd.Seq, "a pass RepublishEvery later republishes the same seq")
+		assert.Equal(t, now.Add(lifecycle.RepublishEvery), p.Due, "the next tick from the dispatch, not a minute from now")
 	})
 	t.Run("past the window: a new seq, CommandRetrying", func(t *testing.T) {
 		p := lifecycle.Decide(owed(lifecycle.RepublishWindow + time.Minute))

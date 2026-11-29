@@ -89,6 +89,10 @@ type ProbeInput struct {
 	PacedUntil    time.Time // a low-lane request waits for this pacer slot
 	Version       int32     // the wanted probe version; 0 is mediainfo.ProbeVersion
 	Now           metav1.Time
+	// TaskStored is whether the stream still holds a requested record's
+	// task, read while the request is pending; nil when not read. The
+	// task is published again only on evidence it is lost (false).
+	TaskStored *bool
 }
 
 // Takeover is the spec this pass's incorporation hands catalog.
@@ -276,7 +280,9 @@ func PlanProbe(in ProbeInput, out *catalogv1alpha1.MediaFileStatus) ProbeOutcome
 			}
 			o.Unpaced = in.Prev.ProbeHash == ""
 		case verdictPending:
-			if j.republish {
+			// Published again only on evidence the task is lost: the
+			// stream holds it no more (TaskStored), never on every pass.
+			if j.republish && in.TaskStored != nil && !*in.TaskStored {
 				rec := in.Record.Record
 				o.Republish = &rec
 			}
@@ -287,8 +293,21 @@ func PlanProbe(in ProbeInput, out *catalogv1alpha1.MediaFileStatus) ProbeOutcome
 			}
 		}
 	}
-	o.Due = earliest(o.Due, now.Add(RecheckInterval))
+	o.Due = earliest(o.Due, recheckAt(out, now.Time))
 	return o
+}
+
+// recheckAt is when a file is looked at again with nothing else due: the
+// next whole RecheckInterval from when s -- the status this pass leaves, so
+// a pass that takes in a probe counts from it -- was probed, so every pass
+// of a settled file names the same moment (now plus a day moved with every
+// pass: the file time test, 2026-11-29); a day on for a file never probed.
+func recheckAt(s *catalogv1alpha1.MediaFileStatus, now time.Time) time.Time {
+	if s == nil || s.ProbedAt == nil || s.ProbedAt.IsZero() || now.Before(s.ProbedAt.Time) {
+		return now.Add(RecheckInterval)
+	}
+	from := s.ProbedAt.Time
+	return from.Add((now.Sub(from)/RecheckInterval + 1) * RecheckInterval)
 }
 
 // incorporateProbe folds mi -- a summary of in.Path's current bytes by probe
