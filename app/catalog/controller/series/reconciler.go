@@ -594,8 +594,13 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, s *catalogv1alpha1.Ser
 	// a pass the memo skips reads synced because a complete fan-out of this
 	// process stands behind it, so the flip it sends is owed, a cache behind
 	// the flip's apply or a conflicted apply included (syncKey).
+	// No agent answered, and the listing an earlier pass synced is kept:
+	// EpisodesSynced and Ready stay as they were, and the pass asks again at its
+	// retry (rollup.KeptThroughNoAgent).
+	synced := fan.synced || rollup.KeptThroughNoAgent(s.Status.Conditions, catalogv1alpha1.SeriesConditionEpisodesSynced, syncErr)
 	statusAC = statusAC.WithAddOptionsApplied(s.Status.AddOptionsApplied || fan.synced)
 	switch {
+	case synced && syncErr != nil:
 	case syncErr != nil:
 		reason := events.ClassifyRequestError(syncErr).Reason()
 		if rollup.Transitioned(s.Status.Conditions, catalogv1alpha1.SeriesConditionEpisodesSynced, metav1.ConditionFalse, reason) {
@@ -658,10 +663,10 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, s *catalogv1alpha1.Ser
 		r.normal(s, "FolderScanRequested", "LibraryScan %s scans the series' folder for the files its first episodes awaited", folderScan.Scan)
 	}
 
-	phase := Phase(monitored, metaReady, fan.synced)
+	phase := Phase(monitored, metaReady, synced)
 	statusAC = statusAC.WithPhase(phase)
 
-	k8s.MarkReady(s, &conditions, metaReady && fan.synced && phase != catalogv1alpha1.SeriesPhasePending, k8s.ReasonReconciled, "phase=%s", phase)
+	k8s.MarkReady(s, &conditions, metaReady && synced && phase != catalogv1alpha1.SeriesPhasePending, k8s.ReasonReconciled, "phase=%s", phase)
 	statusAC = statusAC.WithConditions(k8s.ConditionACs(conditions)...)
 	if classification != nil {
 		statusAC = statusAC.WithClassification(classificationAC(classification))

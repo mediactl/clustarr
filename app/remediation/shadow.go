@@ -136,6 +136,10 @@ type shadowStart struct {
 	held map[Key]heldMiss
 	woke map[Key]map[string]bool
 	live map[string]int
+	// leased is when this manager came to hold the lease: a worker's
+	// answer to a request made before it is no consequence of the start-up
+	// pass (livewake.go's R1b).
+	leased time.Time
 	// stored is the cursors the store held when this manager started, read
 	// once (cursors). early is the keys named before the reckoning was
 	// made, by a bucket's waker catching up. blind is the sources this
@@ -287,6 +291,7 @@ func (r *Reconciler) DryRun(ctx context.Context, o client.Object) ([]Key, bool) 
 func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error), list func(ctx context.Context, m *watchMux) ([]client.Object, error)) error {
 	sh := w.shadow
 	r := sh.reader
+	sh.leaseHeld(time.Now())
 	// Whatever becomes of the reckoning, the handled versions held for it
 	// are written when it is over (resources.go).
 	defer w.releaseHandled()
@@ -724,6 +729,16 @@ func (w *wakeTable) logger() *slog.Logger {
 // shadowWait bounds how long the loop's first passes wait for the start's
 // reckoning: the loop must never stand still on a comparison.
 const shadowWait = time.Minute
+
+// leaseHeld records when this manager came to hold the lease: the first
+// word stands (the leader-only start's, before the reckoning's own).
+func (sh *shadowStart) leaseHeld(at time.Time) {
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if sh.leased.IsZero() {
+		sh.leased = at
+	}
+}
 
 // wait blocks until the reckoning is made, has failed, or shadowWait has
 // passed since the first pass asked; after that the start is not compared

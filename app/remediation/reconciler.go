@@ -707,6 +707,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// version and holds its early handled versions for the reckoning.
 		r.wakes.awaitResources()
 		if err := mgr.Add(k8s.LeaderOnly(func(ctx context.Context) error {
+			sh.leaseHeld(time.Now()) // a leader-only runnable starts once the lease is held
 			log := logging.FromContext(logging.Subsystem(ctx, "remediation"))
 			r.wakes.mu.Lock()
 			r.wakes.log = log
