@@ -80,12 +80,14 @@ func TestTheCardsShareOneActionBar(t *testing.T) {
 	requireTag(t, home, `data-card-action="delete"`, `data-card-delete`, `data-templ-controls="library-bulk-delete"`, `aria-label="Delete"`)
 
 	requireTag(t, body, `id="action-status"`, `aria-live="polite"`)
-	requireTag(t, body, `data-delete-subject`, `data-default="the selected movies"`)
+	// The alert's question names the selection's count or the card
+	// (library.js), its words the tab's: "Delete 3 Movies?".
+	requireTag(t, body, `data-delete-subject`, `data-singular="Movie"`, `data-plural="Movies"`)
 
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/library.js", nil))
 	for _, hook := range []string{
-		"data-card-delete", "data-delete-subject", "data-delete-count", "data-card-link", "action-status",
+		"data-card-delete", "data-delete-subject", "data-delete-verb", "data-card-link", "action-status",
 		"data-card-actions-home", "data-card-poster", "htmx:configRequest", `"/library/" + it + "/"`,
 	} {
 		require.Contains(t, rec.Body.String(), hook)

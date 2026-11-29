@@ -25,7 +25,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/aspectratio"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
-	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/table"
 	"github.com/mediactl/clustarr/ui/components/tabs"
@@ -428,31 +427,9 @@ func trackTitle(t TrackRow) string {
 // swapped into the page's #album-modal and opens as it lands; the next one
 // swapped in retires it.
 templ AlbumModal(d AlbumDetail) {
-	@dialog.Dialog(dialog.Props{DefaultOpen: true}) {
-		@dialog.Content(dialog.ContentProps{
-			Class:      "max-h-[90vh] overflow-y-auto sm:max-w-6xl",
-			Attributes: templ.Attributes{"data-album-modal": d.Row.Name},
-		}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					{ albumHeading(d) }
-				}
-				@dialog.Description() {
-					{ albumFacts(d) }
-				}
-			}
-			@albumTabs(d)
-		}
+	@Sheet(SheetProps{ID: "album-details", Kind: SheetDetails, Title: d.Row.DisplayTitle(), Subtitle: sheetLine(d.ArtistTitle, albumFacts(d)), Size: FormDialogXl, DefaultOpen: true, Attributes: templ.Attributes{"data-album-modal": d.Row.Name}}) {
+		@albumTabs(d)
 	}
-}
-
-// albumHeading is the modal's title: the artist, then the album's title.
-func albumHeading(d AlbumDetail) string {
-	title := d.Row.DisplayTitle()
-	if d.ArtistTitle == "" {
-		return title
-	}
-	return d.ArtistTitle + " - " + title
 }
 
 // albumFacts is the line under the title: release date, type, tracks,
@@ -544,19 +521,9 @@ templ AlbumSearchTab(d AlbumDetail) {
 // lands. The panel sits in #album-search-body, so the details modal's
 // Interactive Search button (searchTab's hx-select) takes it too.
 templ AlbumSearchModal(p AlbumSearchPanel) {
-	@dialog.Dialog(dialog.Props{DefaultOpen: true}) {
-		@dialog.Content(dialog.ContentProps{
-			Class:      "max-h-[90vh] overflow-y-auto sm:max-w-6xl",
-			Attributes: templ.Attributes{"data-album-search-modal": p.Album.Name},
-		}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					{ p.Heading() }
-				}
-			}
-			<div id="album-search-body" data-album-search={ p.Album.Name }>
-				@SearchPanelView(p.SearchPanel)
-			</div>
-		}
+	@Sheet(SheetProps{ID: "album-search", Kind: SheetDetails, Title: "Interactive Search", Subtitle: sheetLine(p.ArtistTitle, p.Album.DisplayTitle()), Size: FormDialogXl, DefaultOpen: true, Attributes: templ.Attributes{"data-album-search-modal": p.Album.Name}}) {
+		<div id="album-search-body" data-album-search={ p.Album.Name }>
+			@SearchPanelView(p.SearchPanel)
+		</div>
 	}
 }

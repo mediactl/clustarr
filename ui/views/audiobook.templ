@@ -23,7 +23,6 @@ import (
 
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
-	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/table"
 	"github.com/mediactl/clustarr/ui/components/tabs"
 )
@@ -346,21 +345,8 @@ templ audiobookChaptersSection(v AudiobookView) {
 // it lands; the next one swapped in retires it. The bar's Interactive
 // Search answers it on its Search tab with the results panel polling.
 templ AudiobookModal(v AudiobookView) {
-	@dialog.Dialog(dialog.Props{DefaultOpen: true}) {
-		@dialog.Content(dialog.ContentProps{
-			Class:      "max-h-[90vh] overflow-y-auto sm:max-w-6xl",
-			Attributes: templ.Attributes{"data-audiobook-modal": v.Item.Ref.Name},
-		}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					{ audiobookHeading(v) }
-				}
-				@dialog.Description() {
-					{ audiobookFacts(v) }
-				}
-			}
-			@audiobookTabs(v)
-		}
+	@Sheet(SheetProps{ID: "audiobook-details", Kind: SheetDetails, Title: audiobookHeading(v), Subtitle: sheetLine(audiobookAuthor(v), audiobookFacts(v)), Size: FormDialogXl, DefaultOpen: true, Attributes: templ.Attributes{"data-audiobook-modal": v.Item.Ref.Name}}) {
+		@audiobookTabs(v)
 	}
 }
 

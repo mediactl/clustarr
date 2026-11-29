@@ -24,7 +24,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
-	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/spinner"
@@ -39,31 +38,17 @@ import (
 // Details and Search tabs. It is swapped into the page's #episode-modal and
 // opens as it lands; the next one swapped in retires it.
 templ EpisodeModal(d EpisodeDetail) {
-	@dialog.Dialog(dialog.Props{DefaultOpen: true}) {
-		@dialog.Content(dialog.ContentProps{
-			Class:      "max-h-[90vh] overflow-y-auto sm:max-w-6xl",
-			Attributes: templ.Attributes{"data-episode-modal": d.Row.Name},
-		}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					{ episodeHeading(d) }
-				}
-				@dialog.Description() {
-					{ episodeFacts(d) }
-				}
-			}
-			@episodeTabs(d)
-		}
+	@Sheet(SheetProps{ID: "episode-details", Kind: SheetDetails, Title: episodeSheetTitle(d), Subtitle: sheetLine(d.SeriesTitle, d.Row.Code(), episodeFacts(d)), Size: FormDialogXl, DefaultOpen: true, Attributes: templ.Attributes{"data-episode-modal": d.Row.Name}}) {
+		@episodeTabs(d)
 	}
 }
 
-// episodeHeading is Sonarr's modal title.
-func episodeHeading(d EpisodeDetail) string {
-	title := d.Row.Title
-	if title == "" {
-		title = "TBA"
+// episodeSheetTitle is the details sheet's title: the episode's name.
+func episodeSheetTitle(d EpisodeDetail) string {
+	if d.Row.Title == "" {
+		return "TBA"
 	}
-	return fmt.Sprintf("%s - %s - %s", d.SeriesTitle, d.Row.Code(), title)
+	return d.Row.Title
 }
 
 // episodeFacts is the line under the title: air date, runtime, status.

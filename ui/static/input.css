@@ -3337,12 +3337,14 @@ html[data-filter-open] body::after {
   outline: 2px solid var(--tint);
   outline-offset: -2px;
 }
-[data-filter-rows] {
+/* Channels' and the bulk sheets' toggle rows; the library's Custom Filter
+   rows (data-field-type) are a sheet group's rows instead. */
+[data-filter-rows]:not([data-filter-form] [data-filter-rows]) {
   overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--vibrant-fill-3);
 }
-[data-filter-row] {
+[data-filter-row]:not([data-field-type]) {
   display: flex;
   min-height: var(--row-min);
   align-items: center;
@@ -3350,10 +3352,10 @@ html[data-filter-open] body::after {
   gap: var(--row-gap);
   padding: 0.25rem 0.75rem 0.25rem 1rem;
 }
-[data-filter-row] + [data-filter-row] {
+[data-filter-row]:not([data-field-type]) + [data-filter-row] {
   border-top: var(--hairline) solid var(--vibrant-separator);
 }
-[data-filter-row] [data-slot="select-trigger"] {
+[data-filter-row]:not([data-field-type]) [data-slot="select-trigger"] {
   min-height: 0;
   height: var(--ctl-h-sm);
   background: transparent;

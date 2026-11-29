@@ -26,6 +26,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/aspectratio"
+	"github.com/mediactl/clustarr/ui/components/alertdialog"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
@@ -384,7 +385,7 @@ func cardActionAttrs(action, label, vals string) templ.Attributes {
 // cardDeleteAttrs make the bar's Delete the page's delete dialog's
 // trigger for the card it is in.
 func cardDeleteAttrs() templ.Attributes {
-	attrs := dialog.TriggerFor("library-bulk-delete")
+	attrs := alertdialog.TriggerFor("library-bulk-delete")
 	attrs["data-card-action"] = "delete"
 	attrs["data-card-delete"] = true
 	attrs["aria-label"] = "Delete"
@@ -804,48 +805,35 @@ templ bulkBar(tab projection.Tab, moves []AddOption) {
 				<span class="max-lg:sr-only">Select All</span>
 			}
 			if len(moves) > 0 {
-				@dialog.Dialog(dialog.Props{ID: "library-bulk-move"}) {
-					@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeSm, Disabled: true, Attributes: bulkMoveTrigger(ctx)}) {
-						@icon.Icon("folder-input")()
-						<span class="max-lg:sr-only">Move</span>
-					}
-					@dialog.Content() {
-						@dialog.Header() {
-							@dialog.Title() {
-								Move the selected series
-							}
-							@dialog.Description() {
-								The root folder a series is stored under decides its library. Its files follow, one at a time, keeping their names.
-							}
-						}
-						<form method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form class="space-y-3">
-							<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
-							<input type="hidden" name="action" value="move"/>
+				// An edit sheet, "Cancel | Move N Series | Move" (the
+				// designer's component round, 2026-11-28).
+				@Sheet(SheetProps{ID: "library-bulk-move", Kind: SheetEdit, Title: "Move " + nounTitle(tab, 2), Size: FormDialogSm,
+					Subtitle: "The root folder a title is stored under decides its library. Its files follow, one at a time, keeping their names.",
+					FormID: "library-bulk-move-form", Submit: "Move", SubmitAttrs: templ.Attributes{"data-action": "bulk-move-confirm"}, Trigger: bulkMoveButton()}) {
+					<form id="library-bulk-move-form" method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form>
+						<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
+						<input type="hidden" name="action" value="move"/>
+						<div data-sheet-group>
 							@addSelect("rootFolder", "bulk-move", "Move to", moves, moves[0].Value)
-							@dialog.Footer() {
-								@button.Button(button.Props{Variant: button.VariantOutline, Attributes: dialog.Close(ctx)}) {
-									Cancel 
-								}
-								@button.Button(button.Props{Type: button.TypeSubmit, Attributes: templ.Attributes{"data-action": "bulk-move-confirm"}}) {
-									Move 
-								}
-							}
-						</form>
-					}
+						</div>
+					</form>
 				}
 			}
-			@dialog.Dialog(dialog.Props{ID: "library-bulk-delete"}) {
+			// The destructive confirm (style guide §4.5.4): the question
+			// names what it deletes -- the selection's count, or a card's
+			// title (ui/static/library.js) -- and the button repeats it.
+			@alertdialog.AlertDialog(alertdialog.Props{ID: "library-bulk-delete"}) {
 				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeSm, Class: "text-destructive", Disabled: true, Attributes: bulkDeleteTrigger(ctx)}) {
 					@icon.Icon("trash-2")()
 					<span class="max-lg:sr-only">Delete</span>
 				}
-				@dialog.Content() {
-					@dialog.Header() {
-						@dialog.Title() {
-							Delete <span data-delete-subject data-default={ "the selected " + findNoun(tab) }>{ "the selected " + findNoun(tab) }</span>
+				@alertdialog.Content() {
+					@alertdialog.Header() {
+						@alertdialog.Title() {
+							Delete <span data-delete-subject data-singular={ nounTitle(tab, 1) } data-plural={ nounTitle(tab, 2) }>{ nounTitle(tab, 2) }</span>?
 						}
-						@dialog.Description() {
-							<span data-delete-count>0</span> selected
+						@alertdialog.Description() {
+							Their folders stay on disk unless you delete them too.
 						}
 					}
 					<form method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form class="space-y-3">
@@ -868,12 +856,12 @@ templ bulkBar(tab projection.Tab, moves []AddOption) {
 								Add import list exclusions
 							}
 						}
-						@dialog.Footer() {
-							@button.Button(button.Props{Variant: button.VariantOutline, Attributes: dialog.Close(ctx)}) {
-								Cancel 
+						@alertdialog.Footer() {
+							@alertdialog.Cancel() {
+								Cancel
 							}
 							@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Attributes: templ.Attributes{"data-action": "bulk-delete-confirm"}}) {
-								Delete 
+								Delete <span data-delete-verb>{ nounTitle(tab, 2) }</span>
 							}
 						}
 					</form>
@@ -898,9 +886,39 @@ templ bulkButton(action, iconName, label string) {
 // bulkDeleteTrigger is the bulk Delete's dialog trigger, a bulk action
 // like the others for library.js' enabling.
 func bulkDeleteTrigger(ctx context.Context) templ.Attributes {
-	attrs := dialog.Trigger(ctx)
+	attrs := alertdialog.Trigger(ctx)
 	attrs["data-bulk-action"] = "delete"
 	return attrs
+}
+
+// bulkMoveButton is the bulk Move's button, inside its sheet's root.
+templ bulkMoveButton() {
+	@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeSm, Disabled: true, Attributes: bulkMoveTrigger(ctx)}) {
+		@icon.Icon("folder-input")()
+		<span class="max-lg:sr-only">Move</span>
+	}
+}
+
+// nounTitle is what a tab's items are called, one or several: "Movie",
+// "Movies", "Series".
+func nounTitle(tab projection.Tab, n int) string {
+	one, many := "Movie", "Movies"
+	switch tab {
+	case projection.TabTV, projection.TabAnime:
+		one, many = "Series", "Series"
+	case projection.TabMusic:
+		one, many = "Artist", "Artists"
+	case projection.TabBooks:
+		one, many = "Author", "Authors"
+	case projection.TabComics:
+		one, many = "Comic", "Comics"
+	case projection.TabAudiobooks:
+		one, many = "Audiobook", "Audiobooks"
+	}
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // bulkMoveTrigger is the bulk Move's dialog trigger, a bulk action like

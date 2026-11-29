@@ -166,7 +166,7 @@ func TestLibraryPageHasTheMassEditor(t *testing.T) {
 		b := requireTag(t, body, `data-bulk-action="`+action+`"`, `name="action"`, `value="`+action+`"`, `type="submit"`)
 		require.Regexp(t, regexp.MustCompile(`\sdisabled(\s|>)`), b, "%s waits for a selection", action)
 	}
-	del := requireTag(t, body, `data-bulk-action="delete"`, `data-slot="dialog-trigger"`)
+	del := requireTag(t, body, `data-bulk-action="delete"`, `data-slot="alert-dialog-trigger"`)
 	require.Regexp(t, regexp.MustCompile(`\sdisabled(\s|>)`), del)
 	// Delete asks first, in its own form: the dialog moves to <body>.
 	require.Regexp(t, regexp.MustCompile(`<input type="hidden" name="action" value="delete">`), body)

@@ -66,7 +66,8 @@ func TestMovieToolbarOpensRadarrsInteractiveSearch(t *testing.T) {
 	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "nerve"}, created.Spec.MediaRef)
 	require.False(t, created.Spec.GrabBest, "an interactive search grabs only what a person picks")
 	require.Contains(t, modal, `data-movie-search-modal="nerve"`)
-	require.Contains(t, modal, "Interactive Search - Nerve")
+	require.Contains(t, modal, ">Interactive Search<")
+	require.Contains(t, modal, "Nerve", "the movie under the title")
 	requireTag(t, modal, `data-search-panel="`+created.Name+`"`,
 		`hx-get="/searches/default/`+created.Name+`"`, `hx-trigger="load delay:2s"`)
 	require.Contains(t, modal, "Searching indexers")

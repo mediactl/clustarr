@@ -24,7 +24,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/buttongroup"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
-	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
@@ -164,52 +163,40 @@ func viewSwap(href string, attrs templ.Attributes) templ.Attributes {
 // changes, and whose submit asks /library/{tab}/filter for the view. A
 // plain navigation, not an htmx swap: the dialog is portaled to <body>
 // while open, and the new page closes it.
+//
+// It is an edit sheet, "Cancel | Custom Filter | Apply" (the designer's
+// component round, 2026-11-28): the conditions one group of rows, each
+// row's three pop-ups and its remove circle, Add Condition the group's
+// last row.
 templ filterDialog(b FilterBuilder) {
-	@dialog.Dialog(dialog.Props{ID: filterDialogID}) {
-		@dialog.Content(dialog.ContentProps{Class: "sm:max-w-3xl"}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					Custom Filter
-				}
-				@dialog.Description() {
-					Every row must match; a row's values match any of them.
-				}
+	@Sheet(SheetProps{ID: filterDialogID, Kind: SheetEdit, Title: "Custom Filter", Subtitle: "Every row must match; a row's values match any of them.", Size: FormDialogLg,
+		FormID: "library-filter-form", Submit: "Apply", SubmitAttrs: templ.Attributes{"data-action": "apply-filter"}}) {
+		<form id="library-filter-form" method="get" action={ templ.URL("/library/" + b.Tab + "/filter") } data-filter-form>
+			<input type="hidden" name="sort" value={ b.Sort }/>
+			if b.Desc {
+				<input type="hidden" name="dir" value="desc"/>
 			}
-			<form method="get" action={ templ.URL("/library/" + b.Tab + "/filter") } data-filter-form class="space-y-4">
-				<input type="hidden" name="sort" value={ b.Sort }/>
-				if b.Desc {
-					<input type="hidden" name="dir" value="desc"/>
-				}
-				<input type="hidden" name="filter" value={ b.Filter }/>
-				<div data-filter-rows class="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
+			<input type="hidden" name="filter" value={ b.Filter }/>
+			<h3 data-sheet-group-header>Conditions</h3>
+			<div data-sheet-group data-filter-group>
+				<div data-filter-rows class="contents">
 					for _, r := range b.Rows {
 						@FilterRowView(b.Tab, r)
 					}
 				</div>
-				@button.Button(button.Props{
-					Variant: button.VariantOutline,
-					Size:    button.SizeSm,
-					Attributes: templ.Attributes{
-						"data-filter-add": true,
-						"hx-get":          "/library/" + b.Tab + "/filter/row",
-						"hx-target":       "previous [data-filter-rows]",
-						"hx-swap":         "beforeend",
-					},
-				}) {
-					@icon.Icon("plus")()
-					Add condition
-				}
-				@dialog.Footer() {
-					@button.Button(button.Props{Variant: button.VariantOutline, Attributes: dialog.Close(ctx)}) {
-						Cancel
-					}
-					@button.Button(button.Props{Type: button.TypeSubmit, Attributes: templ.Attributes{"data-action": "apply-filter"}}) {
-						@icon.Icon("funnel")()
-						Apply
-					}
-				}
-			</form>
-		}
+				<button
+					type="button"
+					data-filter-add
+					hx-get={ "/library/" + b.Tab + "/filter/row" }
+					hx-target="previous [data-filter-rows]"
+					hx-swap="beforeend"
+					class="flex min-h-(--row-min) w-full items-center gap-2 text-left text-body text-tint hover:opacity-80"
+				>
+					@icon.Icon("plus")(icon.Props{Class: "size-4.5"})
+					Add Condition
+				</button>
+			</div>
+		</form>
 	}
 }
 
@@ -224,7 +211,7 @@ templ FilterRowView(tab string, r FilterRow) {
 	<div
 		data-filter-row={ r.Index }
 		data-field-type={ r.Type }
-		class="grid grid-cols-1 items-start gap-2 rounded-lg border border-border p-2 sm:grid-cols-[11rem_10rem_1fr_auto]"
+		class="grid grid-cols-1 items-center gap-2 sm:grid-cols-[11rem_10rem_1fr_auto]"
 		hx-get={ "/library/" + tab + "/filter/row" }
 		hx-trigger={ fmt.Sprintf("change[target.name==='field.%[1]s'||target.name==='op.%[1]s']", r.Index) }
 		hx-include="this"
@@ -238,8 +225,8 @@ templ FilterRowView(tab string, r FilterRow) {
 		<div class="min-w-0">
 			@filterValue(r)
 		</div>
-		@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: templ.Attributes{"data-filter-remove": true, "aria-label": "Remove condition", "title": "Remove condition"}}) {
-			@icon.Icon("trash-2")()
+		@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Class: "text-destructive hover:bg-transparent hover:opacity-80", Attributes: templ.Attributes{"data-filter-remove": true, "aria-label": "Remove condition", "title": "Remove condition"}}) {
+			@icon.Icon("circle-minus")()
 		}
 	</div>
 }
@@ -250,7 +237,7 @@ templ FilterRowView(tab string, r FilterRow) {
 templ conditionSelect(name, label string, choices []Choice, value string) {
 	@selectcomp.Select(selectcomp.Props{ID: "filter-" + name, Name: name, DefaultValue: value, Items: choiceItems(choices)}) {
 		@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: templ.Attributes{"aria-label": label}}) {
-			@selectcomp.Value()
+			@selectcomp.Value(selectcomp.ValueProps{Placeholder: label})
 		}
 		@selectcomp.Content() {
 			@selectcomp.Group() {
@@ -284,7 +271,7 @@ templ filterValue(r FilterRow) {
 			if len(r.Options) == 0 {
 				<p class="py-2 text-sm text-muted-foreground">No item on this tab has a value for this field.</p>
 			} else {
-				<div data-filter-options class="grid max-h-48 grid-cols-1 gap-x-4 gap-y-1.5 overflow-y-auto rounded-md border border-border p-2 sm:grid-cols-2">
+				<div data-filter-options class="grid max-h-48 grid-cols-1 gap-x-4 gap-y-1.5 overflow-y-auto py-1 sm:grid-cols-2">
 					for i, o := range r.Options {
 						@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
 							@checkbox.Checkbox(checkbox.Props{ID: fmt.Sprintf("filter-value-%s-%d", r.Index, i), Name: "value." + r.Index, Value: o.Value, Checked: &o.Checked})
@@ -320,33 +307,17 @@ templ filterValue(r FilterRow) {
 // ui/static/library.js stores the name with data-query, the page's own
 // query, per tab, in localStorage.
 templ filterSaveDialog(tb LibraryToolbar) {
-	@dialog.Dialog(dialog.Props{ID: filterSaveDialogID}) {
-		@dialog.Content(dialog.ContentProps{Class: "sm:max-w-md"}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					Save Custom Filter
-				}
-				@dialog.Description() {
-					Keeps this view in the Filter menu, in this browser.
-				}
-			}
-			<form data-filter-save-form data-tab={ tb.Tab } data-query={ tb.Query } class="space-y-4">
+	@Sheet(SheetProps{ID: filterSaveDialogID, Kind: SheetEdit, Title: "Save Filter", Subtitle: "Keeps this view in the Filter menu, in this browser.", Size: FormDialogSm,
+		FormID: "library-filter-save-form", SubmitAttrs: templ.Attributes{"data-action": "save-filter"}}) {
+		<form id="library-filter-save-form" data-filter-save-form data-tab={ tb.Tab } data-query={ tb.Query }>
+			<div data-sheet-group>
 				@field.Field() {
 					@field.Label(field.LabelProps{For: "filter-save-name"}) {
 						Name
 					}
-					@input.Input(input.Props{ID: "filter-save-name", Name: "name", Required: true, Placeholder: "Anime without English audio"})
+					@input.Input(input.Props{ID: "filter-save-name", Name: "name", Required: true, Placeholder: "Anime without English audio", Attributes: templ.Attributes{"autofocus": true}})
 				}
-				@dialog.Footer() {
-					@button.Button(button.Props{Variant: button.VariantOutline, Attributes: dialog.Close(ctx)}) {
-						Cancel
-					}
-					@button.Button(button.Props{Type: button.TypeSubmit, Attributes: templ.Attributes{"data-action": "save-filter"}}) {
-						@icon.Icon("bookmark-plus")()
-						Save
-					}
-				}
-			</form>
-		}
+			</div>
+		</form>
 	}
 }

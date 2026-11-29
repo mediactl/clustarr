@@ -168,17 +168,22 @@ func audiobookStatusLabel(v AudiobookView) string {
 	}
 }
 
-// audiobookHeading is the modal's title: the first author, then the title
-// and subtitle.
+// audiobookHeading is the details sheet's title: the title and subtitle;
+// the first author goes under it (audiobookAuthor).
 func audiobookHeading(v AudiobookView) string {
 	title := v.Item.Title
 	if v.Subtitle != "" {
 		title += ": " + v.Subtitle
 	}
+	return title
+}
+
+// audiobookAuthor is the sheet's subtitle's first part: the first author.
+func audiobookAuthor(v AudiobookView) string {
 	if len(v.Authors) == 0 {
-		return title
+		return ""
 	}
-	return v.Authors[0] + " - " + title
+	return v.Authors[0]
 }
 
 // audiobookChaptersLabel is the Chapters collapsible's trigger while
