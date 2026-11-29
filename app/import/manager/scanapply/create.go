@@ -446,13 +446,25 @@ func monitoredByDefault(d catalogv1alpha1.RootDefaults) bool {
 	return d.Monitored == nil || *d.Monitored
 }
 
+// childrenMonitoredByDefault is whether a container a scan creates under
+// the root starts with its children monitored (addOptions.monitor all) or
+// none (owner, 2026-11-28: "new albums start unmonitored so you can opt in
+// one at a time"): a root not monitored by default wants nothing until a
+// person opts in, album by album, so its containers' children start off
+// as well. Until then every album of an unmonitored artist was created
+// monitored, gated only by the artist, and monitoring the artist to get
+// one album wanted its whole discography.
+func childrenMonitoredByDefault(d catalogv1alpha1.RootDefaults) bool {
+	return monitoredByDefault(d)
+}
+
 // applyArtist creates the Artist a scan found by its folder (D16), under
 // import-worker: pinned to the folder its files are in (spec.folder), with
 // the root's defaults -- qualityProfileRef, monitored, monitorNewItems when
-// set and tags -- every album monitored (addOptions.monitor all; a root
-// whose missing albums are not wanted sets defaults.monitored false before
-// its first scan, and the Artist gates its Albums) and no add-time search,
-// so a scan never starts a search storm. metadataProfile is sent empty so
+// set and tags -- its albums monitored as the root is by default
+// (addOptions.monitor all, or none under a root not monitored by default:
+// [childrenMonitoredByDefault]) and no add-time search, so a scan never
+// starts a search storm. metadataProfile is sent empty so
 // the apiserver defaults its types and statuses (album and ep, studio,
 // official): its nested defaults apply only to an object that is present,
 // and an Artist without them lists no album at all.
@@ -465,7 +477,7 @@ func (a *Applier) applyArtist(ctx context.Context, ns, name, mbid string, root *
 		WithQualityProfileRef(d.QualityProfileRef).
 		WithRootFolderRef(root.Name).
 		WithAddOptions(catalogac.ArtistAddOptions().
-			WithMonitor(catalogv1alpha1.ArtistMonitorAll).
+			WithMonitor(artistMonitor(d)).
 			WithSearchForMissing(false))
 	if d.MonitorNewItems != "" {
 		spec = spec.WithMonitorNewItems(d.MonitorNewItems)
@@ -484,7 +496,7 @@ func (a *Applier) applyArtist(ctx context.Context, ns, name, mbid string, root *
 
 // applyAuthor creates the Author a scan found by its folder (D16), as
 // applyArtist does the Artist: the pinned folder, the root's defaults,
-// every book monitored and no add-time search, and works listed in English
+// its books monitored as the root is by default and no add-time search, and works listed in English
 // alone (metadataProfile.allowedLanguages [en], as Add New's author). An
 // Author's monitorNewItems is all or none: the root's "new", which only an
 // artist has, leaves it to the CRD's default, all.
@@ -497,7 +509,7 @@ func (a *Applier) applyAuthor(ctx context.Context, ns, name, olid string, root *
 		WithQualityProfileRef(d.QualityProfileRef).
 		WithRootFolderRef(root.Name).
 		WithAddOptions(catalogac.AuthorAddOptions().
-			WithMonitor(catalogv1alpha1.AuthorMonitorAll).
+			WithMonitor(authorMonitor(d)).
 			WithSearchForMissing(false))
 	switch mode := catalogv1alpha1.MonitorNewChildrenMode(d.MonitorNewItems); mode {
 	case catalogv1alpha1.MonitorNewChildrenAll, catalogv1alpha1.MonitorNewChildrenNone:
@@ -513,6 +525,22 @@ func (a *Applier) applyAuthor(ctx context.Context, ns, name, olid string, root *
 		return fmt.Errorf("scanapply: create author %s: %w", name, err)
 	}
 	return nil
+}
+
+// artistMonitor and authorMonitor are a scanned container's add-time
+// monitor mode under the root's defaults ([childrenMonitoredByDefault]).
+func artistMonitor(d catalogv1alpha1.RootDefaults) catalogv1alpha1.ArtistMonitorMode {
+	if childrenMonitoredByDefault(d) {
+		return catalogv1alpha1.ArtistMonitorAll
+	}
+	return catalogv1alpha1.ArtistMonitorNone
+}
+
+func authorMonitor(d catalogv1alpha1.RootDefaults) catalogv1alpha1.AuthorMonitorMode {
+	if childrenMonitoredByDefault(d) {
+		return catalogv1alpha1.AuthorMonitorAll
+	}
+	return catalogv1alpha1.AuthorMonitorNone
 }
 
 // scannedAuthorLanguage is the one language a scanned author lists works in
