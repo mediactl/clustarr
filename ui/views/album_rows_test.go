@@ -88,6 +88,6 @@ func TestAlbumStatusLabelAndPanelRoutes(t *testing.T) {
 		Album:       AlbumRow{Namespace: "default", Name: "wish", Title: "Wish You Were Here"},
 		ArtistTitle: "Pink Floyd",
 	}
-	assert.Equal(t, "Interactive Search - Pink Floyd - Wish You Were Here", p.Heading())
+	assert.Equal(t, "Pink Floyd · Wish You Were Here", sheetLine(p.ArtistTitle, p.Album.DisplayTitle()), "the sheet's subtitle")
 	assert.Equal(t, "/searches/default/wish-abc12", p.URL(), "the shared panel's page is still the Search's")
 }

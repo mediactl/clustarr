@@ -22,7 +22,6 @@ import (
 	"strings"
 
 	"github.com/mediactl/clustarr/ui/components/badge"
-	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/tabs"
 )
 
@@ -38,32 +37,25 @@ import (
 // search or its details route. It is swapped into the page's #issue-modal
 // and opens as it lands; the next one swapped in retires it.
 templ IssueModal(d IssueDetail) {
-	@dialog.Dialog(dialog.Props{DefaultOpen: true}) {
-		@dialog.Content(dialog.ContentProps{
-			Class:      "max-h-[90vh] overflow-y-auto sm:max-w-6xl",
-			Attributes: templ.Attributes{"data-issue-modal": d.Row.Name},
-		}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					{ issueHeading(d) }
-				}
-				@dialog.Description() {
-					{ issueFacts(d) }
-				}
-			}
-			@issueTabs(d)
-		}
+	@Sheet(SheetProps{ID: "issue-details", Kind: SheetDetails, Title: issueSheetTitle(d), Subtitle: sheetLine(d.ComicTitle, issueSheetLabel(d), issueFacts(d)), Size: FormDialogXl, DefaultOpen: true, Attributes: templ.Attributes{"data-issue-modal": d.Row.Name}}) {
+		@issueTabs(d)
 	}
 }
 
-// issueHeading is the modal's title: the comic, the issue's number and
-// its title when it has one.
-func issueHeading(d IssueDetail) string {
-	heading := d.ComicTitle + " - " + d.Row.Label()
+// issueSheetTitle is the details sheet's title: the issue's name, else
+// its number; issueSheetLabel is the number when the name is the title.
+func issueSheetTitle(d IssueDetail) string {
 	if d.Row.Title != "" {
-		heading += " - " + d.Row.Title
+		return d.Row.Title
 	}
-	return heading
+	return d.Row.Label()
+}
+
+func issueSheetLabel(d IssueDetail) string {
+	if d.Row.Title != "" {
+		return d.Row.Label()
+	}
+	return ""
 }
 
 // issueFacts is the line under the title: the cover date, the store date,

@@ -124,6 +124,9 @@ body:has([data-slot="dialog-content"][data-open]) [data-slot="alert-dialog-overl
 [data-sheet-group] > :not(input[type="hidden"]) { padding-block: 0.75rem; }
 [data-sheet-group] > :not(input[type="hidden"]) ~ :not(input[type="hidden"]) { box-shadow: inset 0 var(--hairline) 0 var(--separator); }
 [data-sheet-group] [data-slot="field"][data-orientation="horizontal"]:has(> [data-slot="switch"]) { flex-direction: row-reverse; justify-content: space-between; }
+/* Custom Filter's conditions stand in its group as the group's rows. */
+[data-filter-group] [data-filter-rows] > [data-filter-row] { padding-block: 0.75rem; }
+[data-filter-group] [data-filter-rows] > [data-filter-row] + [data-filter-row] { box-shadow: inset 0 var(--hairline) 0 var(--separator); }
 [data-sheet-note] { margin: var(--group-header-gap) var(--platter-pad) 0; font-size: var(--fs-footnote); line-height: var(--lh-footnote); color: var(--label-2); }
 @container modal (width >= 30rem) {
   [data-sheet-group] [data-slot="field"]:not([data-orientation="horizontal"]):has(> [data-slot="select"], > [data-slot="select-trigger"], > input[type="number"]) {

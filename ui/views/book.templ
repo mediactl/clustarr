@@ -22,7 +22,6 @@ import (
 	"strings"
 
 	"github.com/mediactl/clustarr/ui/components/badge"
-	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/table"
 	"github.com/mediactl/clustarr/ui/components/tabs"
 )
@@ -143,37 +142,19 @@ templ BookRowView(b BookRow) {
 // It is swapped into the page's #book-modal and opens as it lands; the
 // next one swapped in retires it.
 templ BookModal(d BookDetail) {
-	@dialog.Dialog(dialog.Props{DefaultOpen: true}) {
-		@dialog.Content(dialog.ContentProps{
-			Class:      "max-h-[90vh] overflow-y-auto sm:max-w-6xl",
-			Attributes: templ.Attributes{"data-book-modal": d.Row.Name},
-		}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					{ bookHeading(d) }
-				}
-				@dialog.Description() {
-					{ bookFacts(d) }
-				}
-			}
-			@bookTabs(d)
-		}
+	@Sheet(SheetProps{ID: "book-details", Kind: SheetDetails, Title: bookSheetTitle(d), Subtitle: sheetLine(d.AuthorTitle, bookFacts(d)), Size: FormDialogXl, DefaultOpen: true, Attributes: templ.Attributes{"data-book-modal": d.Row.Name}}) {
+		@bookTabs(d)
 	}
 }
 
-// bookHeading is the modal's title: the author, then the book's title and
-// subtitle. (A browser without JavaScript gets the book's page, BookXPage,
-// from the details route since 2026-11-10; the modal's tabs were its page
-// before.)
-func bookHeading(d BookDetail) string {
+// bookSheetTitle is the details sheet's title: the book's, with its
+// subtitle; its author goes under it.
+func bookSheetTitle(d BookDetail) string {
 	title := d.Row.DisplayTitle()
 	if d.Row.Subtitle != "" {
 		title += ": " + d.Row.Subtitle
 	}
-	if d.AuthorTitle == "" {
-		return title
-	}
-	return d.AuthorTitle + " - " + title
+	return title
 }
 
 // bookFacts is the line under the title: release date, reading order,

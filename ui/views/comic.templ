@@ -23,7 +23,6 @@ import (
 
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/card"
-	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/table"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -85,21 +84,8 @@ templ comicActions(v ComicView) {
 // is the volume, every release listed, since a volume release is no season
 // pack and the panel's pack filter would hide them all.
 templ VolumeSearchModal(comic Detail, p SearchPanel) {
-	@dialog.Dialog(dialog.Props{DefaultOpen: true}) {
-		@dialog.Content(dialog.ContentProps{
-			Class:      "max-h-[90vh] overflow-y-auto sm:max-w-6xl",
-			Attributes: templ.Attributes{"data-volume-search-modal": comic.Item.Ref.Name},
-		}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					{ comic.Item.Title + " - Volume" }
-				}
-				@dialog.Description() {
-					Interactive volume search 
-				}
-			}
-			@SearchPanelView(p)
-		}
+	@Sheet(SheetProps{ID: "volume-search", Kind: SheetDetails, Title: "Interactive Search", Subtitle: comic.Item.Title + " · Volume", Size: FormDialogXl, DefaultOpen: true, Attributes: templ.Attributes{"data-volume-search-modal": comic.Item.Ref.Name}}) {
+		@SearchPanelView(p)
 	}
 }
 

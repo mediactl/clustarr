@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
-	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -28,17 +27,7 @@ import (
 // It is swapped into the page's #movie-modal and opens as it lands; the
 // next one swapped in retires it.
 templ MovieSearchModal(movie projection.LibraryItem, p SearchPanel) {
-	@dialog.Dialog(dialog.Props{DefaultOpen: true}) {
-		@dialog.Content(dialog.ContentProps{
-			Class:      "max-h-[90vh] overflow-y-auto sm:max-w-6xl",
-			Attributes: templ.Attributes{"data-movie-search-modal": movie.Ref.Name},
-		}) {
-			@dialog.Header() {
-				@dialog.Title() {
-					{ "Interactive Search - " + movie.Title }
-				}
-			}
-			@SearchPanelView(p)
-		}
+	@Sheet(SheetProps{ID: "movie-search", Kind: SheetDetails, Title: "Interactive Search", Subtitle: movie.Title, Size: FormDialogXl, DefaultOpen: true, Attributes: templ.Attributes{"data-movie-search-modal": movie.Ref.Name}}) {
+		@SearchPanelView(p)
 	}
 }

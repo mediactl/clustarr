@@ -20,6 +20,7 @@ package views
 
 import (
 	"maps"
+	"strings"
 
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/dialog"
@@ -188,6 +189,18 @@ templ Sheet(p SheetProps) {
 			</div>
 		}
 	}
+}
+
+// sheetLine joins a sheet's context into its subtitle: "Severance ·
+// 1x01 · Aired Feb 18, 2022"; empty parts are left out.
+func sheetLine(parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, " · ")
 }
 
 // FormDialogProps is one form in the modal region.

@@ -81,11 +81,7 @@
     document.querySelectorAll("[data-selected-noun]").forEach(function (el) {
       el.textContent = selected.size === 1 ? "item" : "items";
     });
-    if (!single) {
-      document.querySelectorAll("[data-delete-count]").forEach(function (el) {
-        el.textContent = String(selected.size);
-      });
-    }
+    if (!single) deleteSubject(null);
     document.querySelectorAll("[data-bulk-action]").forEach(function (el) {
       el.disabled = selected.size === 0;
       el.toggleAttribute("data-disabled", selected.size === 0);
@@ -105,12 +101,16 @@
 
   // deleteSubject names what the delete dialog deletes: the card's title
   // for a card's Delete, else its default, the selection.
+  // The alert asks "Delete 3 Movies?" or "Delete “Arrival”?", and its
+  // button says "Delete 3 Movies" or "Delete Movie" (style guide §4.5.4).
   function deleteSubject(text) {
     document.querySelectorAll("[data-delete-subject]").forEach(function (el) {
-      el.textContent = text || el.getAttribute("data-default") || "";
-    });
-    document.querySelectorAll("[data-delete-count]").forEach(function (el) {
-      el.textContent = String(text ? 1 : selected.size);
+      var one = el.getAttribute("data-singular") || "Item", many = el.getAttribute("data-plural") || "Items";
+      var n = selected.size;
+      el.textContent = text ? "\u201c" + text + "\u201d" : n + " " + (n === 1 ? one : many);
+      document.querySelectorAll("[data-delete-verb]").forEach(function (v) {
+        v.textContent = text ? one : n + " " + (n === 1 ? one : many);
+      });
     });
   }
 

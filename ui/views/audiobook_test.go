@@ -70,7 +70,8 @@ func TestAudiobookLabels(t *testing.T) {
 	v.Subtitle = "Book One"
 	assert.Equal(t, "Dune: Book One", audiobookHeading(v))
 	v.Authors = []string{"Frank Herbert", "Someone Else"}
-	assert.Equal(t, "Frank Herbert - Dune: Book One", audiobookHeading(v))
+	assert.Equal(t, "Dune: Book One", audiobookHeading(v), "the title alone; the author goes under it")
+	assert.Equal(t, "Frank Herbert", audiobookAuthor(v))
 
 	assert.Equal(t, "Show 1 chapter", audiobookChaptersLabel(1))
 	assert.Equal(t, "Show 12 chapters", audiobookChaptersLabel(12))

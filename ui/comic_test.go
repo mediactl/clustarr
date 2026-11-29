@@ -322,7 +322,8 @@ func TestComicInteractiveVolumeSearchOpensTheVolumeModal(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
 	require.Contains(t, body, `data-volume-search-modal="saga"`)
-	require.Contains(t, body, "Saga - Volume")
+	require.Contains(t, body, ">Interactive Search<")
+	require.Contains(t, body, "Saga · Volume")
 	require.NotContains(t, body, `data-season-search-modal`, "the volume's own modal, not a season's")
 
 	var list catalogv1.SearchList

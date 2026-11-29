@@ -428,7 +428,8 @@ func TestAlbumDetailsServesTheModalToHTMXAndAPageOtherwise(t *testing.T) {
 	modal := rec.Body.String()
 	require.NotContains(t, modal, "<html")
 	require.Contains(t, modal, `data-album-modal="dsotm"`)
-	require.Contains(t, modal, "Pink Floyd - The Dark Side of the Moon")
+	require.Contains(t, modal, ">The Dark Side of the Moon<", "the sheet's title is the album")
+	require.Contains(t, modal, "Pink Floyd · ", "its artist under it")
 	require.Contains(t, modal, "Released Mar 1, 1973 · Album · 2/3 tracks · FLAC · 2/3")
 	require.Contains(t, modal, "The eighth studio album by Pink Floyd.")
 	require.Contains(t, modal, ">Progressive Rock<")
@@ -483,7 +484,8 @@ func TestAlbumInteractiveSearchOpensLidarrsColumnsThroughTheSharedPanel(t *testi
 	require.False(t, created.Spec.GrabBest, "an interactive search grabs only what a person picks")
 
 	require.Contains(t, body, `data-album-search-modal="wish"`)
-	require.Contains(t, body, "Interactive Search - Pink Floyd - Wish You Were Here")
+	require.Contains(t, body, ">Interactive Search<")
+	require.Contains(t, body, "Pink Floyd · Wish You Were Here", "the album under the title")
 	requireTag(t, body, `id="album-search-body"`, `data-album-search="wish"`)
 	requireTag(t, body, `data-search-panel="`+created.Name+`"`,
 		`hx-get="/searches/default/`+created.Name+`"`, `hx-trigger="load delay:2s"`, `hx-swap="outerHTML"`)

@@ -316,11 +316,3 @@ type AlbumSearchPanel struct {
 	ArtistTitle string
 }
 
-// Heading is the modal's title: "Interactive Search - Artist - Album".
-func (p AlbumSearchPanel) Heading() string {
-	title := p.Album.DisplayTitle()
-	if p.ArtistTitle != "" {
-		title = p.ArtistTitle + " - " + title
-	}
-	return "Interactive Search - " + title
-}
