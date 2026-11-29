@@ -103,9 +103,17 @@ recorded here.
   store clustarr-artwork: ... err_code=10047 insufficient storage resources
   available": the test's embedded JetStream, not the host (12 GB free); fix
   with a storage limit that fits the topology or a test topology with smaller
-  object-store maximums. The kinds' `TransientFailures` tests and
-  `qualityprofile` `TestSeedBuiltins` fail only under the full parallel run
-  and pass alone. Re-run a red alone before reading it as a regression.
+  object-store maximums. The same storage error fails the real-NATS tests
+  of `app/transcode/worker` (lease, progress keys, telemetry) and
+  `app/grab/engine` (progress key, publisher). `pkg/crdcheck`'s
+  `TestAdmission` MediaFile rows, `TestAMediaFilesTrackMayBeCorrectedButNotItsItem`
+  and `TestNamingStatusRoundTripsAndScanRenameIsAnEnum` ask the apiserver for
+  a MediaFile, which is a library row since ADR-0024 ("the server could not
+  find the requested resource"): they need the library store. The kinds'
+  `TransientFailures` tests, `qualityprofile` `TestSeedBuiltins` and
+  `app/transcode/worker/inprocess` fail only under the full parallel run
+  and pass alone. Re-run a red alone, and on the last deployed tree, before
+  reading it as a regression (all of these fail on set 16b's tree too).
 - **`go test ./...` passing does not mean the CRDs are valid.** `pkg/crdcheck`
   and the envtest suites skip silently when `KUBEBUILDER_ASSETS` is unset. Only
   `make test` (or exporting the assets path) compiles the CEL rules against a real

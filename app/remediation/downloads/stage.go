@@ -66,6 +66,7 @@ type Stage struct {
 	blocks    *BlockBook
 	removed   *removalBook
 	issued    *commandBook
+	adoptions *adoptionBook
 	unclaimed *Unclaimed
 	boots     *bootBook
 	// importsPublished is the import tasks' publish book (A3.8).
@@ -95,6 +96,7 @@ func New(o Options) *Stage {
 		blocks:    NewBlockBook(),
 		removed:   newRemovalBook(),
 		issued:    newCommandBook(),
+		adoptions: newAdoptionBook(),
 		unclaimed: NewUnclaimed(),
 		boots:     newBootBook(),
 
@@ -148,6 +150,7 @@ func (s *Stage) Plan(ctx context.Context, _ *remediation.Env, v *remediation.Ite
 	}
 	plan := lifecycle.Decide(lv)
 	s.issued.set(plan.Issued)
+	s.adoptions.note(ctx, ow, plan)
 	res := s.result(ctx, ow, lv, plan)
 	if ow.kind == commonv1.MediaKindMovie {
 		// A Movie's donors are its own entries' (an Episode's are read in its
@@ -292,6 +295,7 @@ func (s *Stage) result(ctx context.Context, ow owner, v lifecycle.View, plan lif
 		}
 	}
 	s.issued.forget(dropped)
+	s.adoptions.forget(ctx, dropped)
 	logging.FromContext(ctx).Debug("downloads: planned", "entries", len(entries), "commands", len(plan.Commands), "phase", phase)
 	return res
 }

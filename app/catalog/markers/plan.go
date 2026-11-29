@@ -50,6 +50,12 @@ type Input struct {
 	SegmentsOK bool
 	PacedUntil time.Time
 	Now        time.Time
+	// TaskStored is whether the stream still holds the record's task, read
+	// for a requested, unclaimed record and for a deferral whose reset has
+	// come; nil when not read. The task is published again only on
+	// evidence it is lost (false): a task the stream holds is pending or
+	// being delivered (the architect's ruling on set 16b's start).
+	TaskStored *bool
 }
 
 // Query is the TheIntroDB query, or why the loop answers it NotFound itself.
@@ -79,6 +85,9 @@ type Decision struct {
 	Unpaced bool
 	Notes   []Note
 }
+
+// lost reports evidence that the record's task is gone from the stream.
+func lost(in Input) bool { return in.TaskStored != nil && !*in.TaskStored }
 
 // Plan is the markers planner (loop spec §4.12): it incorporates TheIntroDB's
 // answer and the segment analysis into status.markers, asks TheIntroDB when
@@ -141,7 +150,7 @@ func Plan(in Input) Decision {
 	case in.RecordOK && rec.Inputs.ProbeHash == in.ProbeHash && rec.State == records.StateRequested &&
 		in.Now.Before(rec.RequestedAt.Add(markersRequestTimeout)):
 		d.Due = rec.RequestedAt.Add(markersRequestTimeout)
-		if rec.ClaimedAt == nil && in.Now.Sub(rec.RequestedAt) < records.RepublishWindow {
+		if rec.ClaimedAt == nil && in.Now.Sub(rec.RequestedAt) < records.RepublishWindow && lost(in) {
 			r := rec
 			d.Republish = &r
 		}
@@ -154,7 +163,7 @@ func Plan(in Input) Decision {
 		switch until := *rec.DeferredUntil; {
 		case in.Now.Before(until):
 			d.Due = until
-		case in.Now.Sub(until) < records.RepublishWindow:
+		case in.Now.Sub(until) < records.RepublishWindow && lost(in):
 			r := rec
 			d.Resume = &r
 		}

@@ -36,7 +36,9 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/wantedcron"
 	"github.com/mediactl/clustarr/app/catalog/itemread"
 	"github.com/mediactl/clustarr/app/grab/lifecycle"
+	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/mfindex"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/records/agentrecords"
 )
@@ -192,7 +194,39 @@ func (s *Stage) gather(ctx context.Context, ow owner, now time.Time) (lifecycle.
 	v.Blocks, v.Unblocked = s.blocks.replies(uids)
 	v.Removed = s.removed.snapshot(outputs)
 	v.Issued = s.issued.get(uids)
+	if err := s.commandsHeld(ctx, ow, &v); err != nil {
+		return v, err
+	}
 	return v, nil
+}
+
+// commandsHeld reads, for each entry whose command is owed, whether the
+// engine stream still holds it or a dead letter stands for it: the
+// evidence a republish is owed on (lifecycle.View.CommandHeld).
+func (s *Stage) commandsHeld(ctx context.Context, ow owner, v *lifecycle.View) error {
+	for i := range ow.entries {
+		e := &ow.entries[i]
+		var rec *schema.TransferRecord
+		if t, ok := v.Transfers[types.UID(e.UID)]; ok {
+			rec = &t.Record
+		}
+		subject, msgID, owed := lifecycle.OwedCommand(e, rec, v.Now)
+		if !owed {
+			continue
+		}
+		held, ok, err := remediation.TaskHeld(ctx, s.o.Bus, events.StreamWorkEngine, subject, msgID)
+		if err != nil {
+			return fmt.Errorf("downloads: %w", err)
+		}
+		if !ok {
+			return nil
+		}
+		if v.CommandHeld == nil {
+			v.CommandHeld = map[types.UID]bool{}
+		}
+		v.CommandHeld[types.UID(e.UID)] = held
+	}
+	return nil
 }
 
 // clients is the namespace's DownloadClients as lifecycle reads them, with

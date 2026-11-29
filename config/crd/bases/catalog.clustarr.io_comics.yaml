@@ -470,6 +470,15 @@ spec:
                         transfer (<client>-<ordinal>); both pinned once, at admission.
                       maxLength: 253
                       type: string
+                    commandHash:
+                      description: |-
+                        CommandHash is the hash of the desired state the engine was
+                        commanded at Dispatch.Seq: what tells a desired state that changed
+                        since from one that did not across a manager's start, when nothing
+                        in memory says what was last commanded (the resumable-reconcile
+                        design §9). Empty for a command issued before it was recorded.
+                      maxLength: 64
+                      type: string
                     completedAt:
                       format: date-time
                       type: string

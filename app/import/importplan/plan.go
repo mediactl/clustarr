@@ -126,8 +126,16 @@ type Input struct {
 	// Admit asks the dispatch ledger for seq; nil admits.
 	Admit func(seq int64) dispatch.Decision
 	// Published is when the stage last published the in-flight seq (its
-	// leader-local book), zero when it does not know.
+	// leader-local book), zero when it does not know. No longer a republish
+	// gate (TaskStored is): kept for the stage's book.
 	Published time.Time
+	// TaskStored is whether the stream still holds the in-flight seq's
+	// task, read while it is outstanding; nil when not read. The task is
+	// published again only on evidence it is lost (false): leader-local
+	// memory of the last publish is empty at every start, so a start
+	// republished every outstanding import (the architect's ruling on
+	// set 16b's start).
+	TaskStored *bool
 }
 
 // PartInput is one more part of a set an import joins.
@@ -486,9 +494,14 @@ func (p *planner) owe(phase string) {
 	}
 	p.at(d.DispatchedAt.UTC().Add(records.RepublishWindow))
 	waiting := d.Delivery != nil && d.Delivery.State == catalogv1alpha1.DeliveryWaiting
-	if !waiting && !p.in.Published.IsZero() && p.now.Sub(p.in.Published) < RepublishEvery {
-		p.at(p.in.Published.Add(RepublishEvery))
-		return
+	if !waiting {
+		// Looked at again at the next tick from the dispatch, a moment
+		// every pass of it names alike; republished only once lost.
+		from := d.DispatchedAt.UTC()
+		p.at(from.Add((p.now.Sub(from)/RepublishEvery + 1) * RepublishEvery))
+		if p.in.TaskStored == nil || *p.in.TaskStored {
+			return
+		}
 	}
 	if phase == schema.ImportSubInspect {
 		p.publish(phase, p.inspectTask(d.Seq), true)

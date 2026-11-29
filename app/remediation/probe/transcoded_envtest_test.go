@@ -94,7 +94,7 @@ func TestTranscodedFileBytesChangedOnDisk(t *testing.T) {
 	reconcileOnce(t, r, f.key)
 	h.Answer(t, f.uid(t), fakeMediaInfo())
 	res := reconcileOnce(t, r, f.key)
-	assert.Equal(t, mediafile.RecheckInterval, res.RequeueAfter,
+	assertRecheck(t, f.get(t), clk.Now(), res.RequeueAfter,
 		"an untranscoded file's bytes are the rescan's to watch, but only this timer's stat finds the file gone")
 
 	// The transcode's swap: new bytes at the same path.
@@ -103,7 +103,7 @@ func TestTranscodedFileBytesChangedOnDisk(t *testing.T) {
 	require.NoError(t, os.WriteFile(f.path, encoded, 0o644))
 	require.NoError(t, os.Chtimes(f.path, base.Add(10*time.Minute), base.Add(10*time.Minute)))
 	after, mf := incorporateSwap(t, h, r, f, clk, f.path, int64(len(encoded)))
-	assert.Equal(t, mediafile.RecheckInterval, after, "a transcoded file is rechecked on a timer")
+	assertRecheck(t, mf, clk.Now(), after, "a transcoded file is rechecked on a timer")
 	require.NotNil(t, mf.Spec.Original)
 	require.False(t, *mf.Spec.Original, "setup: the swap was incorporated")
 	swappedHash := mf.Status.ProbeHash
@@ -111,9 +111,11 @@ func TestTranscodedFileBytesChangedOnDisk(t *testing.T) {
 	// Nothing changed: nothing is asked and nothing reported.
 	remediationtest.Drain(f.e.Recorder)
 	sent := len(h.Sent())
+	due := clk.Now().Truncate(time.Second).Add(after)
 	clk.Add(time.Minute)
 	res = reconcileOnce(t, r, f.key)
-	assert.Equal(t, mediafile.RecheckInterval, res.RequeueAfter)
+	assertRecheck(t, f.get(t), clk.Now(), res.RequeueAfter)
+	assert.Equal(t, due, clk.Now().Truncate(time.Second).Add(res.RequeueAfter), "a pass a minute on names the same moment")
 	assert.Equal(t, swappedHash, f.get(t).Status.ProbeHash)
 	assert.Len(t, h.Sent(), sent)
 	assert.Empty(t, remediationtest.Drain(f.e.Recorder), "an unchanged file reports nothing")
@@ -127,7 +129,7 @@ func TestTranscodedFileBytesChangedOnDisk(t *testing.T) {
 	assert.Len(t, h.Sent(), sent+1, "the changed file is probed again")
 	h.Answer(t, f.uid(t), encodeOf(f.path))
 	res = reconcileOnce(t, r, f.key)
-	assert.Equal(t, mediafile.RecheckInterval, res.RequeueAfter)
+	assertRecheck(t, f.get(t), clk.Now(), res.RequeueAfter)
 
 	mf = f.get(t)
 	assert.NotEqual(t, swappedHash, mf.Status.ProbeHash, "the changed file is re-probed")
@@ -263,7 +265,7 @@ func TestContainerChangeMovesSpecPath(t *testing.T) {
 	require.NoError(t, os.WriteFile(output, encoded, 0o644))
 	require.NoError(t, os.Remove(f.path))
 	after, mf := incorporateSwap(t, h, r, f, clk, output, int64(len(encoded)))
-	assert.Equal(t, mediafile.RecheckInterval, after)
+	assertRecheck(t, mf, clk.Now(), after)
 
 	assert.Equal(t, output, mf.Spec.Path, "the MediaFile must follow the file to its new name")
 	assert.EqualValues(t, len(encoded), mf.Spec.SizeBytes)
@@ -312,7 +314,7 @@ func TestReplaceSourceFalseIsNotASwap(t *testing.T) {
 	sent := len(h.Sent())
 
 	res := reconcileOnce(t, r, f.key)
-	assert.Equal(t, mediafile.RecheckInterval, res.RequeueAfter,
+	assertRecheck(t, f.get(t), clk.Now(), res.RequeueAfter,
 		"the MediaFile is still an untranscoded original: nothing sooner than the day's recheck")
 	mf := f.get(t)
 	assert.Equal(t, f.path, mf.Spec.Path, "the kept source stays the MediaFile's file")
@@ -330,4 +332,19 @@ func TestReplaceSourceFalseIsNotASwap(t *testing.T) {
 	mf = f.get(t)
 	assert.Equal(t, f.path, mf.Spec.Path, "the derived copy is never adopted")
 	assert.Equal(t, "FileMissing", reasonOf(mf, catalogv1alpha1.MediaFileConditionReady))
+}
+
+// assertRecheck holds got to a settled file's recheck as of now: the next
+// whole RecheckInterval from its probe, a moment every pass of it names
+// alike (a day from now moved with every pass; the file time test,
+// 2026-11-29). The loop plans at its clock cut to the second.
+func assertRecheck(t *testing.T, mf catalogv1alpha1.MediaFile, now time.Time, got time.Duration, msgAndArgs ...any) {
+	t.Helper()
+	require.NotNil(t, mf.Status.ProbedAt, "setup: a probed file")
+	now = now.Truncate(time.Second)
+	want := mf.Status.ProbedAt.Add(mediafile.RecheckInterval)
+	for !want.After(now) {
+		want = want.Add(mediafile.RecheckInterval)
+	}
+	assert.Equal(t, want.Sub(now), got, msgAndArgs...)
 }
