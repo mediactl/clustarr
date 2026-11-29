@@ -97,6 +97,15 @@ recorded here.
   rather than as a missing local artifact. This cost a false red on a merge
   gate run in a throwaway worktree; the branch was fine. `make test` runs
   `make chart-deps` first; by hand, `helm dependency build charts/clustarr`.
+- **Known reds in a full `make test` (2026-11-29; owed before ADR-0025's
+  flip, a gate that flakes stops being read).** `app/transcode/admission`
+  `TestSweepWithdrawsADeletedFilesTaskAfterRestart` fails with "ensure object
+  store clustarr-artwork: ... err_code=10047 insufficient storage resources
+  available": the test's embedded JetStream, not the host (12 GB free); fix
+  with a storage limit that fits the topology or a test topology with smaller
+  object-store maximums. The kinds' `TransientFailures` tests and
+  `qualityprofile` `TestSeedBuiltins` fail only under the full parallel run
+  and pass alone. Re-run a red alone before reading it as a regression.
 - **`go test ./...` passing does not mean the CRDs are valid.** `pkg/crdcheck`
   and the envtest suites skip silently when `KUBEBUILDER_ASSETS` is unset. Only
   `make test` (or exporting the assets path) compiles the CEL rules against a real
