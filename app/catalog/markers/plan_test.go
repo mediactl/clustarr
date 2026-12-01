@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -231,4 +232,27 @@ func TestAStoredColdOpenIsMergedAgain(t *testing.T) {
 		},
 	}
 	require.Same(t, six.Prev, markers.Plan(six).Markers)
+}
+
+// The pass that takes TheIntroDB's answer in names when it is due again --
+// FoundTTL from the answer -- and every pass after it names the same moment
+// (the stranded-due audit's F2, 2026-12-01: the TTL was read over the block
+// the pass began with, so the answer's own pass named none, and only a
+// later pass, if any came, did).
+func TestTheIntroDBsAnswerNamesItsTTL(t *testing.T) {
+	now := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
+	in := probedInput(commonv1.MediaKindMovie, now)
+	in.Record, in.RecordOK, in.RecordRead = theIntroDBAnswer(now), true, true
+	took := markers.Plan(in)
+	require.NotNil(t, took.Markers)
+	require.Equal(t, catalogv1alpha1.MarkersFound, took.Markers.Result)
+	want := took.Markers.FetchedAt.Add(markers.FoundTTL)
+	assert.Equal(t, want, took.Due, "the answer's own pass names its TTL")
+	for _, after := range []time.Duration{time.Second, time.Hour, 24 * time.Hour, markers.FoundTTL - 2*time.Minute} {
+		later := in
+		later.Now, later.Prev = now.Add(after), took.Markers
+		d := markers.Plan(later)
+		assert.Same(t, took.Markers, d.Markers, "%s on: nothing to write", after)
+		assert.Equal(t, want, d.Due, "%s on", after)
+	}
 }
