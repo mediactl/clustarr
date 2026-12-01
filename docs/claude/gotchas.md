@@ -2960,3 +2960,35 @@ recorded here.
   such a batch from one episode's Search brings that one episode.
   "Yozakura Quartet - Hana no Uta" (no tags at all) is read too and then
   refused for its quality, Unknown.
+- **A title that names one season's scene name and nothing else is that
+  season's pack, whatever number of seasons the series has (2026-12-01,
+  owner, of Lupin III's season 4).** "[Golumpa] LUPIN THE 3rd PART4
+  (Batch) [English Dub] [FuniDub 720p x264 AAC] [MKV]" was UnableToParse in
+  every search: TheXEM names "Lupin the 3rd Part 4" as season 4, but the
+  rule above took a series' titles only, and only for a one-season series.
+  A season search now also matches the searched season's scene names
+  (`decision.batchNames`), the words run together (`release.BatchKey`:
+  "PART4" is "Part 4"). A scene name that says no one season is left out:
+  one whose key another season's name, a name for every season, or the
+  series' primary title has -- a year is dropped, so TheXEM's season 4
+  "Lupin III (2015)" is the series' "Lupin III". What this does not read:
+  "[Pixel] (2015) Lupin III Part 4/Part IV [Dual Audio] [...]", whose
+  "Lupin III Part 4" is a TheTVDB alias of the series and no scene name.
+  Tests: `TestATitleNamingOneSeasonsSceneNameAloneIsItsPack` (both halves
+  falsified), `TestASceneNameThatIsTheSeriesNameIsNoSeasonsPack`.
+- **An English-only donor cannot be aligned for every show (2026-12-01,
+  measured, not built).** The design left dub-only donors out of phase 4
+  ("they look feasible": Monster's English against Netflix's Japanese
+  covered 0.69). Lupin III Part IV's English dub against its Japanese
+  covers 0.13 across releases and 0.15 inside one dual-audio file (Pixel's
+  BD), against `MinCoverage` 0.6: the dub's mix shares too little with the
+  original (a re-scored dub release says "w/ Yuji Ohno Score"), so no
+  English-only release (Golumpa's FuniDub) can be its donor. The anchored
+  control, Pixel's Japanese against the library's HDTV S04E03, aligned at
+  0.99 (rate 1/1.001, two segments) and still failed `audioalign.Verify`
+  (median 120 ms, 40% within 80 ms; a constant shift does not fix it, the
+  inverted rate is worse); on talos no graft had failed verify (62
+  grafted, 3 AlignmentRejected). Not built either: a single-episode donor
+  search approves a multi-episode release ("- 01-06"), whose import rejects
+  a several-episode target and otherwise keeps only its largest file
+  (`fileimport.donorFile`).

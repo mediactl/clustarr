@@ -58,12 +58,12 @@ func SeriesBatchTitle(title string, titles []string, season int) string {
 	rest := title[len(lead):]
 	tail := batchTailRegex.FindString(rest)
 	core := rest[:len(rest)-len(tail)]
-	key := batchKey(core)
+	key := BatchKey(core)
 	if len(key) < 3 {
 		return ""
 	}
 	for _, t := range titles {
-		if key != batchKey(t) && key != batchKey(dropNonASCII(t)) {
+		if key != BatchKey(t) && key != BatchKey(dropNonASCII(t)) {
 			continue
 		}
 		written := strings.TrimSpace(batchYearRegex.ReplaceAllString(t, " "))
@@ -76,11 +76,12 @@ func SeriesBatchTitle(title string, titles []string, season int) string {
 	return ""
 }
 
-// batchKey is a title as SeriesBatchTitle compares it: separators read as
-// spaces, a year dropped, cleaned.
-func batchKey(s string) string {
+// BatchKey is a title as SeriesBatchTitle compares it: separators read as
+// spaces, a year dropped, cleaned, and the words run together, so a group
+// writing "LUPIN THE 3rd PART4" names TheXEM's "Lupin the 3rd Part 4".
+func BatchKey(s string) string {
 	s = strings.NewReplacer(".", " ", "_", " ").Replace(s)
-	return CleanTitle(batchYearRegex.ReplaceAllString(s, " "))
+	return strings.ReplaceAll(CleanTitle(batchYearRegex.ReplaceAllString(s, " ")), " ", "")
 }
 
 // dropNonASCII is s without its runes outside ASCII.
