@@ -93,6 +93,16 @@ func (d *decider) coverage(c Candidate) []Covered {
 		}
 		if c.Season != nil {
 			seasonFacts(c.Release.Parsed, *c.Season, d.v.Covered, add)
+			if len(out) == 0 && c.Manual && c.Override && unnumbered(c.Release.Parsed) {
+				// A person's override pick from a season search of a
+				// release whose title names no episode -- a batch no
+				// pattern reads, "[Pixel] (2015) Lupin III Part 4/Part IV
+				// [Dual Audio] [HEVC-QAAC BD 1080p]" -- is the season the
+				// person picked it for; the importer files each of its
+				// files by its own name, in that season (owner,
+				// 2026-12-01).
+				seasonFacts(schema.ParsedFacts{FullSeason: true}, *c.Season, d.v.Covered, add)
+			}
 			return out
 		}
 	}
@@ -158,4 +168,10 @@ func numbers(items []Covered) ([]catalogv1alpha1.EpisodeNumber, []string) {
 		}
 	}
 	return eps, issues
+}
+
+// unnumbered reports a release's facts name no season, episode, absolute
+// number or air date: its title said nothing a season search could read.
+func unnumbered(p schema.ParsedFacts) bool {
+	return len(p.Seasons) == 0 && len(p.Episodes) == 0 && len(p.Absolute) == 0 && p.AirDate == "" && !p.FullSeason && p.Coverage == nil
 }
