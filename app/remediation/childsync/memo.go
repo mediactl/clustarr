@@ -78,16 +78,19 @@ type Store interface {
 	Record(uid types.UID, k Key, at time.Time)
 }
 
-// StoreValidity is how long a stored record stands in for a fan-out. The
-// memo is not exact: it says the last complete fan-out under this Key left
-// every child in place, and a child removed since, outside a fan-out, is
-// put back only by the next one. In one process that gap is as old as the
-// memo; across processes a restart used to close it, and a stored record
-// would not. So a record read from the Store is good for a day from its
-// writing, and the container's next pass after that fans out once (the
+// StoreValidity is how long a fan-out stands in for the next one. The memo
+// is not exact: it says the last complete fan-out under this Key left every
+// child in place, and a child removed since, outside a fan-out, is put back
+// only by the next one. So a fan-out is good for a day from its making,
+// whether this process made it or the Store holds the last manager's (the
 // architect, 2026-11-28; step 2.3's pacer passes take over the repair, and
-// this validity goes with them). Expiry acts only when the container is
-// next passed, so it makes no burst.
+// this validity goes with them), and the container names its end as a due
+// time (In): the architect's ruling on set 17's kill start, 2026-12-01,
+// where a manager up 2.5 days held no record younger than a day, a start
+// fanned every container out at once -- the burst MusicBrainz's limiter
+// turned away -- and no due time had said so. A process and a start now
+// plan the same: each container fans out a day after its last, at its own
+// moment.
 const StoreValidity = 24 * time.Hour
 
 // Version names the fan-outs' own code in the Store: a record made by
@@ -108,12 +111,18 @@ const Version = "1"
 // forgets everything, and each container fans out once per process.
 type Memo struct {
 	mu   sync.Mutex
-	last map[types.UID]Key
+	last map[types.UID]fanned
+}
+
+// fanned is a remembered fan-out: its Key and when it was made.
+type fanned struct {
+	k  Key
+	at time.Time
 }
 
 // Due reports whether uid's children must be fetched: never fanned out --
-// in this process, nor by a record of store's younger than StoreValidity
-// -- or an input moved since. store may be nil. A container with no
+// in this process, nor by a record of store's -- an input moved since, or
+// the last fan-out is StoreValidity old. store may be nil. A container with no
 // metadata yet has no Key to compare and is always due; callers pass
 // hasMetadata false for it -- or, as the Artist and Author do, list no
 // children until the metadata is cached, since D2 keys the fan-out on its
@@ -128,7 +137,7 @@ func (m *Memo) Due(store Store, uid types.UID, k Key, hasMetadata bool, now time
 	last, seen := m.last[uid]
 	m.mu.Unlock()
 	if seen {
-		return last != k
+		return last.k != k || now.Sub(last.at) >= StoreValidity
 	}
 	if store == nil {
 		return true
@@ -138,9 +147,23 @@ func (m *Memo) Due(store Store, uid types.UID, k Key, hasMetadata bool, now time
 		return true
 	}
 	// The last manager's fan-out stands: this process holds it from here,
-	// as it holds its own.
-	m.remember(uid, k)
+	// as it holds its own, until the day from its making ends.
+	m.remember(uid, k, at)
 	return false
+}
+
+// In is how long until uid's last fan-out stops standing in for the next
+// (StoreValidity from its making), at least a second; zero when the memo
+// holds none for uid. The container's pass is owed then, and returns it
+// beside its other due times.
+func (m *Memo) In(uid types.UID, now time.Time) time.Duration {
+	m.mu.Lock()
+	last, seen := m.last[uid]
+	m.mu.Unlock()
+	if !seen {
+		return 0
+	}
+	return max(last.at.Add(StoreValidity).Sub(now), time.Second)
 }
 
 // Synced records a complete fan-out of uid under k, in store too when
@@ -150,19 +173,19 @@ func (m *Memo) Synced(store Store, uid types.UID, k Key, hasMetadata bool, now t
 	if !hasMetadata {
 		return
 	}
-	m.remember(uid, k)
+	m.remember(uid, k, now)
 	if store != nil {
 		store.Record(uid, k, now)
 	}
 }
 
-func (m *Memo) remember(uid types.UID, k Key) {
+func (m *Memo) remember(uid types.UID, k Key, at time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.last == nil {
-		m.last = map[types.UID]Key{}
+		m.last = map[types.UID]fanned{}
 	}
-	m.last[uid] = k
+	m.last[uid] = fanned{k: k, at: at}
 }
 
 // Forget drops uid's record (a deleted item), so the memo does not grow

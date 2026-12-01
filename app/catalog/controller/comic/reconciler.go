@@ -534,7 +534,11 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, c *catalogv1alpha1.Com
 	rollup.Reporter{Recorder: r.Recorder}.PhaseEdge(c, string(c.Status.Phase), string(cr.Phase))
 
 	// Owed again for the document's sake (refreshIn) beside the issue
-	// list's retry.
+	// list's retry, and when the issues' fan-out stops standing for the
+	// next (childsync.In).
+	if in := r.issueSync.In(c.UID, now); in > 0 {
+		refreshIn = min(refreshIn, in)
+	}
 	if syncErr != nil {
 		return ctrl.Result{RequeueAfter: min(issueSyncRPCBackoff, refreshIn)}, nil
 	}
