@@ -550,3 +550,40 @@ func cleanupAfterUnpack(ctx context.Context, dir string, files []nzbFile, remove
 	}
 	return nil
 }
+
+// carryPlainFiles moves every file of content that is no archive volume and
+// no par2 file into unpackDir, beside what the archives held, and answers
+// how many it moved. A download whose payload is part archive and part
+// plain files is published from unpackDir alone, and content is removed
+// after it: without this its plain files went with the scratch copy (talos,
+// 2026-12-01: "[PrinceOtaku] Lupin III - Part IV [Dual Audio] [1080p]"
+// posts its 26 episodes as .mkv and its extras as a .7z, and only the four
+// extras were published). A name an archive already gave a file keeps the
+// archive's file. Both directories are the job's scratch, so a move is a
+// rename.
+func carryPlainFiles(content, unpackDir string) (int, error) {
+	ents, err := os.ReadDir(content)
+	if err != nil {
+		return 0, fmt.Errorf("usenet: read %s: %w", content, err)
+	}
+	moved := 0
+	for _, e := range ents {
+		if !e.Type().IsRegular() || classify(e.Name()) != kindContent {
+			continue
+		}
+		dst := filepath.Join(unpackDir, e.Name())
+		if _, err := os.Lstat(dst); err == nil {
+			continue
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return moved, fmt.Errorf("usenet: stat %s: %w", dst, err)
+		}
+		if err := os.MkdirAll(unpackDir, 0o755); err != nil {
+			return moved, fmt.Errorf("usenet: create %s: %w", unpackDir, err)
+		}
+		if err := os.Rename(filepath.Join(content, e.Name()), dst); err != nil {
+			return moved, fmt.Errorf("usenet: carry %s beside the unpacked files: %w", e.Name(), err)
+		}
+		moved++
+	}
+	return moved, nil
+}
