@@ -299,6 +299,9 @@ func DecideContext(ctx context.Context, v View) Plan {
 			d.plan.Due = at
 		}
 	}
+	if at := d.landingEnd; !at.IsZero() && (d.plan.Due.IsZero() || at.Before(d.plan.Due)) {
+		d.plan.Due = at
+	}
 	return d.plan
 }
 
@@ -307,6 +310,9 @@ func DecideContext(ctx context.Context, v View) Plan {
 var parseForItemState = decision.ParseForItemState
 
 type decider struct {
+	// landingEnd is the earliest end of a landing grace that held an
+	// item this pass (landing): the plan is due then.
+	landingEnd time.Time
 	// ctx is DecideContext's: the pass's logger, read at each settle.
 	ctx     context.Context
 	v       View
@@ -1450,7 +1456,19 @@ func (d *decider) landing(e *catalogv1alpha1.DownloadEntry, it Covered) bool {
 	case commonv1.DownloadPhaseFailed, commonv1.DownloadPhaseBlocklisted:
 		return false
 	}
-	return imp.ImportedAt == nil || d.now.Sub(imp.ImportedAt.Time) < LandingGrace
+	if imp.ImportedAt == nil {
+		return true
+	}
+	end := imp.ImportedAt.Add(LandingGrace)
+	if !d.now.Before(end) {
+		return false
+	}
+	// Held until the grace ends, which nothing else wakes the item for (the
+	// stranded-due audit's I5, 2026-12-01).
+	if d.landingEnd.IsZero() || end.Before(d.landingEnd) {
+		d.landingEnd = end
+	}
+	return true
 }
 
 // refusedByItem reports a download whose import is held because the item
