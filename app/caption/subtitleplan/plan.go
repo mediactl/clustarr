@@ -318,6 +318,9 @@ func (p *pass) plan() {
 			it.State = catalogv1alpha1.SubtitleStateDownloaded
 			if upgradeCandidate(now, *it, p.cad) {
 				it.State = catalogv1alpha1.SubtitleStateUpgradable
+				// Upgradable until the lookback ends, which nothing else
+				// wakes the file for (the stranded-due audit's F5).
+				p.at(it.DownloadedAt.Add(p.cad.lookback))
 			}
 		case inFlight(*it):
 			it.State = catalogv1alpha1.SubtitleStateSearching
@@ -483,8 +486,12 @@ func (p *pass) incorporate(it *catalogv1alpha1.SubtitleItemStatus) {
 	case now.Sub(d.DispatchedAt.Time) < records.RepublishWindow:
 		// Absent, withdrawn or requested below d.Seq, or an older answer
 		// already incorporated: owed (§4.7). A crash or a CAS miss between
-		// the apply and the record write heals here.
+		// the apply and the record write heals here. Owed no longer once the
+		// window ends: the request is lost then, and the item searched
+		// afresh -- a moment named, which nothing else wakes the file for
+		// (the stranded-due audit's F4, 2026-12-01).
 		p.owe(it, e, d.AnsweredSeq)
+		p.at(d.DispatchedAt.Add(records.RepublishWindow))
 	default:
 		d.AnsweredSeq, it.LastError = d.Seq, "request lost"
 	}

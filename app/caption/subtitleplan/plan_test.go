@@ -140,3 +140,49 @@ func TestAnAnsweredMissIsStillDroppedOnceUnwanted(t *testing.T) {
 	d := Plan(in, func(int64) int64 { return 8 })
 	assert.Empty(t, d.Block.Items, "a hand-placed sidecar satisfies the language; the unanswered search leaves no item")
 }
+
+// A request whose record is missing is owed for the republish window, and
+// the pass names the window's end: then the request is lost and the item is
+// searched afresh, where it waited for the 26 h timeout (the stranded-due
+// audit's F4, 2026-12-01).
+func TestAnOwedRequestNamesItsWindowsEnd(t *testing.T) {
+	in, _ := answeredDownload(t)
+	in.Records, in.Listing = map[string]subtitlestore.Entry{"en": {}}, nil // read, and absent
+	dispatched := in.File.Status.Subtitles.Items[0].Dispatch.DispatchedAt.Time
+	d := Plan(in, func(int64) int64 { return 8 })
+	assert.Equal(t, dispatched.Add(records.RepublishWindow), d.Wake, "the window's end")
+	require.Len(t, d.Block.Items, 1)
+	require.NotNil(t, d.Block.Items[0].Dispatch)
+	assert.Equal(t, int64(0), d.Block.Items[0].Dispatch.AnsweredSeq, "still owed")
+
+	lost := in
+	lost.Now = dispatched.Add(records.RepublishWindow)
+	l := Plan(lost, func(int64) int64 { return 8 })
+	require.Len(t, l.Block.Items, 1)
+	assert.Equal(t, "request lost", l.Block.Items[0].LastError, "at the window's end the request is lost")
+}
+
+// A downloaded subtitle a better one could replace reads Upgradable until
+// the lookback ends, and the pass names that end -- here past the next
+// upgrade check, which is not scheduled -- where the label waited for
+// whatever woke the file next (the stranded-due audit's F5, 2026-12-01).
+func TestAnUpgradableSubtitleNamesItsLookbacksEnd(t *testing.T) {
+	in, rec := answeredDownload(t)
+	in.Profiles[0].Spec.Upgrade = subtitlev1alpha1.UpgradeSpec{
+		Enabled: new(true), Interval: metav1.Duration{Duration: 48 * time.Hour}, LookbackDays: 1, MinDeltaPoints: 10,
+	}
+	d := Plan(in, func(int64) int64 { return 8 })
+	require.Len(t, d.Block.Items, 1)
+	require.Equal(t, catalogv1alpha1.SubtitleStateUpgradable, d.Block.Items[0].State, "setup: 77 of 120 leaves room")
+	end := rec.AnsweredAt.Add(24 * time.Hour)
+	assert.Equal(t, end, d.Wake, "the lookback's end")
+
+	next := in
+	f := *in.File
+	f.Status.Subtitles, f.Status.Sidecars = d.Block, d.Sidecars
+	next.File, next.Listing = &f, nil
+	next.Now = end
+	after := Plan(next, func(int64) int64 { return 9 })
+	require.Len(t, after.Block.Items, 1)
+	assert.Equal(t, catalogv1alpha1.SubtitleStateDownloaded, after.Block.Items[0].State, "past the lookback")
+}
