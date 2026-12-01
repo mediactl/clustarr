@@ -306,6 +306,20 @@ var (
 		"Rows the library database returned to lists and initial watch events, by kind.",
 		"kind",
 	)
+	// The ownership observer (the native-columns design, §3.4): beside every
+	// write the store makes with server-side apply, what static ownership
+	// would have made of it. A violation is a write outside its writer's
+	// share; a divergence is a write whose result differs from server-side
+	// apply's; checked is every write, so a share that never wrote is seen.
+	// They change nothing that is written.
+	LibraryOwnershipViolations = newCounterVec("clustarr_library_ownership_violations_total",
+		"Library writes that static ownership would refuse, by kind, manager and subresource (main or status).", "kind", "manager", "subresource")
+	LibraryOwnershipDivergences = newCounterVec("clustarr_library_ownership_divergences_total",
+		"Library writes whose result under static ownership differs from server-side apply's, by kind, manager and subresource.", "kind", "manager", "subresource")
+	LibraryOwnershipChecked = newCounterVec("clustarr_library_ownership_checked_total",
+		"Library writes the ownership observer checked, by kind, manager and subresource.", "kind", "manager", "subresource")
+	LibraryOwnershipErrors = newCounterVec("clustarr_library_ownership_errors_total",
+		"Library writes the ownership observer could not check (an unreadable ownership record, a panic), by kind.", "kind")
 	// LibraryRelistsTotal counts the lists a library kind's informer made
 	// after its first, by kind and cause (expired: the watch fell behind
 	// the feed's trim; backwards: the kind's sequence was behind the watch,

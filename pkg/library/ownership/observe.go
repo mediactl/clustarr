@@ -1,0 +1,164 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package ownership
+
+import (
+	"context"
+	"sort"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
+)
+
+// observer is observe mode (the native-columns design, §3.4): beside each
+// write today's store makes with server-side apply, it composes the same
+// write under the table and counts what would be refused and where the
+// two results differ. It refuses nothing and changes nothing.
+type observer struct{ t *Table }
+
+// NewObserver is observe mode over t, for library.Options.Observer.
+func NewObserver(t *Table) library.Observer { return &observer{t: t} }
+
+func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.ObservedWrite, live, result *unstructured.Unstructured) {
+	kind := sch.GVK.Kind
+	share := Share{Manager: w.Manager}
+	sub := "main"
+	if w.Status {
+		share.Subresource, sub = "status", "status"
+	}
+	metrics.LibraryOwnershipChecked.WithLabelValues(kind, w.Manager, sub).Inc()
+	if w.Op == library.WriteCreate || live == nil {
+		return // a create may set any field
+	}
+	log := logging.FromContext(logging.Subsystem(ctx, "library.ownership"))
+	fail := func(msg string, err error) {
+		metrics.LibraryOwnershipErrors.WithLabelValues(kind).Inc()
+		log.Warn(msg, "kind", kind, "manager", w.Manager, "subresource", sub, "err", err)
+	}
+	h, err := HoldersFromManaged(o.t, kind, live.GetManagedFields())
+	if err != nil {
+		fail("library: the ownership observer could not read the live object's records", err)
+		return
+	}
+	out, _, refused, err := Compose(o.t, kind, live, h, Write{Op: opOf(w.Op), Share: share, Body: w.Body})
+	if err != nil {
+		fail("library: the ownership observer could not compose the write", err)
+		return
+	}
+	if len(refused) > 0 {
+		paths := make([]string, len(refused))
+		for i, r := range refused {
+			paths[i] = r.Path
+		}
+		metrics.LibraryOwnershipViolations.WithLabelValues(kind, w.Manager, sub).Inc()
+		log.Info("library: a write outside its share", "kind", kind, "manager", w.Manager, "subresource", sub,
+			"name", live.GetName(), "paths", strings.Join(paths, " "))
+	}
+	sch.Normalize(out)
+	want := result.DeepCopy()
+	sch.Normalize(want)
+	if diff := differing(out.Object, want.Object, w.Status); len(diff) > 0 {
+		metrics.LibraryOwnershipDivergences.WithLabelValues(kind, w.Manager, sub).Inc()
+		log.Info("library: static ownership composes a write differently from server-side apply",
+			"kind", kind, "manager", w.Manager, "subresource", sub, "name", live.GetName(), "paths", strings.Join(diff, " "))
+	}
+}
+
+func opOf(op library.WriteOp) Op {
+	switch op {
+	case library.WriteApply:
+		return OpApply
+	case library.WriteMergePatch:
+		return OpMergePatch
+	case library.WriteUpdate:
+		return OpUpdate
+	}
+	return OpCreate
+}
+
+// differing are the leaf paths where a and b differ in what a write of the
+// subresource writes: status, or the spec and the keyed metadata.
+func differing(a, b map[string]any, status bool) []string {
+	var out []string
+	if status {
+		diffPaths(a["status"], b["status"], "status", &out)
+	} else {
+		diffPaths(a["spec"], b["spec"], "spec", &out)
+		am, _ := a["metadata"].(map[string]any)
+		bm, _ := b["metadata"].(map[string]any)
+		for _, f := range []string{"labels", "annotations"} {
+			ak, _ := am[f].(map[string]any)
+			bk, _ := bm[f].(map[string]any)
+			keys := map[string]bool{}
+			for k := range ak {
+				keys[k] = true
+			}
+			for k := range bk {
+				keys[k] = true
+			}
+			for k := range keys {
+				if !equalJSON(ak[k], bk[k]) {
+					out = append(out, keyPath(f, k))
+				}
+			}
+		}
+		if !equalJSON(am["finalizers"], bm["finalizers"]) {
+			out = append(out, "metadata.finalizers")
+		}
+		if !equalJSON(am["ownerReferences"], bm["ownerReferences"]) {
+			out = append(out, "metadata.ownerReferences")
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func diffPaths(a, b any, path string, out *[]string) {
+	am, aIsMap := a.(map[string]any)
+	bm, bIsMap := b.(map[string]any)
+	if aIsMap && bIsMap {
+		keys := map[string]bool{}
+		for k := range am {
+			keys[k] = true
+		}
+		for k := range bm {
+			keys[k] = true
+		}
+		for k := range keys {
+			diffPaths(am[k], bm[k], path+"."+k, out)
+		}
+		return
+	}
+	if !equalJSON(runtime.DeepCopyJSONValue(nilIfEmpty(a)), runtime.DeepCopyJSONValue(nilIfEmpty(b))) {
+		*out = append(*out, path)
+	}
+}
+
+// nilIfEmpty reads an empty map as absent: the two stores may leave an
+// emptied container in place or remove it, and neither is a value.
+func nilIfEmpty(v any) any {
+	if m, ok := v.(map[string]any); ok && len(m) == 0 {
+		return nil
+	}
+	return v
+}
