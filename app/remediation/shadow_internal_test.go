@@ -45,6 +45,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	subtitlev1alpha1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/controller/itemstatus"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
@@ -840,6 +841,63 @@ func TestOnlyAnEffectThatLeavesTheProcessIsAWrite(t *testing.T) {
 	}
 	assert.False(t, anyLeavesProcess([]any{DispatchAnswered{}, Observation{}}))
 	assert.True(t, anyLeavesProcess([]any{DispatchAnswered{}, Publish{}}))
+}
+
+// A paced request is its record and its task: the subtitles, probe and
+// markers adapters mark both, and the status the request moves -- its
+// planner's block and the dispatch's lastSeq -- is the request's too. Set
+// 17's kill start (2026-12-01) read three such subtitle dispatches as
+// misses: the task's publish was counted unpaced, and the status apply,
+// noted first, hid the pacing (the architect's paced rule). The fields are
+// MovedFields' own, over the two statuses the subtitle planner moves
+// between.
+func TestAPacedRequestAndTheStatusItMovesAreNoMiss(t *testing.T) {
+	record, task := RecordWrite{Bucket: "clustarr-subtitles", Pace: "subtitles"}, Publish{Subject: "clustarr.work.caption.fetch", Paced: true}
+	left, all := pacedEffects([]any{record, task, DispatchAnswered{}})
+	assert.True(t, left && all, "the paced request's record and task")
+	left, all = pacedEffects([]any{record, Publish{Subject: "clustarr.work.caption.fetch"}})
+	assert.True(t, left)
+	assert.False(t, all, "a task published apart from a paced record is a write")
+
+	wanted := &catalogv1alpha1.MediaFileStatus{LastSeq: 1796021108000, Subtitles: &catalogv1alpha1.SubtitlesStatus{Phase: catalogv1alpha1.SubtitlesPhaseWanted}}
+	searching := wanted.DeepCopy()
+	searching.LastSeq, searching.Subtitles.Phase = 1796154705000, catalogv1alpha1.SubtitlesPhaseSearching
+	dispatched := itemstatus.MovedFields(statusOf{wanted}, statusOf{searching})
+	require.Equal(t, []string{"lastSeq{1796021108000>1796154705000}", "subtitles{phase:Wanted>Searching}"}, dispatched)
+	withTranscode := searching.DeepCopy()
+	withTranscode.Transcode = &catalogv1alpha1.TranscodeState{Phase: catalogv1alpha1.TranscodePhasePlanned}
+	beside := itemstatus.MovedFields(statusOf{wanted}, statusOf{withTranscode})
+
+	pass := func(fields []string, effects map[PlannerName][]any) passInfo {
+		info := &passInfo{}
+		ctx := context.WithValue(context.Background(), passInfoKey{}, info)
+		notePassWrote(ctx, "status") // the reconciler's order: the status apply, then the effects
+		notePassFields(ctx, fields)
+		var paced []PlannerName
+		unpaced := false
+		for _, name := range []PlannerName{PlannerProbe, PlannerTranscode, PlannerSubtitles, PlannerMarkers} {
+			effs, ok := effects[name]
+			if !ok {
+				continue
+			}
+			noteEffects(ctx, string(name), effs)
+			if left, all := pacedEffects(effs); left && all {
+				paced = append(paced, name)
+			} else if left {
+				unpaced = true
+			}
+		}
+		notePacedStatus(ctx, paced, unpaced)
+		return *info
+	}
+	got := pass(dispatched, map[PlannerName][]any{PlannerSubtitles: {record, task}})
+	assert.True(t, got.pacedOnly, "a subtitle dispatch through the pacer")
+	assert.Equal(t, "subtitles", got.by)
+	assert.False(t, pass(beside, map[PlannerName][]any{PlannerSubtitles: {record, task}}).pacedOnly, "the transcode block moved beside it")
+	assert.False(t, pass(dispatched, map[PlannerName][]any{PlannerSubtitles: {record, Publish{}}}).pacedOnly, "its task unpaced: a republish")
+	assert.False(t, pass(dispatched, map[PlannerName][]any{PlannerSubtitles: {record, task}, PlannerTranscode: {Publish{}}}).pacedOnly, "another planner published")
+	assert.False(t, pass(dispatched, nil).pacedOnly, "a status write with no paced request")
+	assert.False(t, pass(dispatched, map[PlannerName][]any{PlannerMarkers: {RecordWrite{Pace: "markers"}, Publish{Paced: true}}}).pacedOnly, "the subtitles block is no markers request's")
 }
 
 // A pass that wrote only requests through the record pacer did work that

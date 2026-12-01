@@ -252,7 +252,9 @@ func (a *Adapter) Plan(v *remediation.View, in Input, out *catalogv1alpha1.Media
 		if err != nil {
 			return res, err
 		}
-		res.Effects = append(res.Effects, remediation.Publish{Subject: subject, MsgID: id, ExpectStream: events.StreamWorkMarkers, Envelope: env})
+		// The request's task is its paced record's (Pace above); a
+		// republish is not paced.
+		res.Effects = append(res.Effects, remediation.Publish{Subject: subject, MsgID: id, ExpectStream: events.StreamWorkMarkers, Envelope: env, Paced: rec == d.Request})
 	}
 	if d.Resume != nil {
 		// A deferral's reset: the worker deferred and acked; the loop
