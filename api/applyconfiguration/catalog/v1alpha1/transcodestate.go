@@ -74,6 +74,14 @@ type TranscodeStateApplyConfiguration struct {
 	WorkerPod  *string                     `json:"workerPod,omitempty"`
 	StartedAt  *v1.Time                    `json:"startedAt,omitempty"`
 	FinishedAt *v1.Time                    `json:"finishedAt,omitempty"`
+	// SwappingSince is when the loop took in the worker's success and the
+	// block became Swapping, by the manager's own clock: the swap's probe is
+	// the first one the loop takes in at or after it
+	// (transcodeplan.SwapIncorporated). finishedAt is the worker's clock and
+	// is never compared with the manager's: a worker's node running ahead
+	// held a swap in Swapping until some later pass (the architect's ruling,
+	// 2026-12-01).
+	SwappingSince *v1.Time `json:"swappingSince,omitempty"`
 	// Result stays until the swap is incorporated, and for good for a
 	// replaceSource=false copy (the rescan protects result.outputPath).
 	Result *TranscodeOutputApplyConfiguration `json:"result,omitempty"`
@@ -262,6 +270,14 @@ func (b *TranscodeStateApplyConfiguration) WithStartedAt(value v1.Time) *Transco
 // If called multiple times, the FinishedAt field is set to the value of the last call.
 func (b *TranscodeStateApplyConfiguration) WithFinishedAt(value v1.Time) *TranscodeStateApplyConfiguration {
 	b.FinishedAt = &value
+	return b
+}
+
+// WithSwappingSince sets the SwappingSince field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the SwappingSince field is set to the value of the last call.
+func (b *TranscodeStateApplyConfiguration) WithSwappingSince(value v1.Time) *TranscodeStateApplyConfiguration {
+	b.SwappingSince = &value
 	return b
 }
 

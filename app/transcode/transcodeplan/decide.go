@@ -138,6 +138,9 @@ func applyAnswer(b *catalogv1alpha1.TranscodeState, a task.Answer, n Next, now t
 		b.Message = truncate(fmt.Sprintf("attempt %d failed (%s): %s; requeued", b.Attempts, n.Reason, n.Message), maxMessage)
 	case n.Phase == catalogv1alpha1.TranscodePhaseSwapping:
 		b.Phase, b.Reason, b.FinishedAt = n.Phase, "", &metav1.Time{Time: at}
+		// The swap is timed by this manager's clock from here, never by the
+		// worker's finishedAt (SwapIncorporated).
+		b.SwappingSince = &metav1.Time{Time: now}
 		b.Result = outputOf(a.Result)
 		b.Message = "transcode succeeded; waiting for the output's probe"
 		if k := keptVideo(b, a.Result); k != "" {

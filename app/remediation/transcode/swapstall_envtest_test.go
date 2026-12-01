@@ -63,7 +63,10 @@ func TestASwapWhoseProbeIsAnsweredLaterIsIncorporated(t *testing.T) {
 
 // The same with what a live process holds: the file is planned, dispatched,
 // transcoded and swapped in this manager, each step leaving its timers,
-// wakes and ledger entries, before its swap's probe is answered late.
+// wakes and ledger entries, before its swap's probe is answered late -- and
+// with the worker's clock ahead of the manager's, which held the swap in
+// Swapping for good while finishedAt, the worker's stamp, was compared with
+// probedAt, the manager's (the architect's ruling, 2026-12-01).
 func TestATranscodeRunHereWhoseSwapProbeIsAnsweredLaterIsIncorporated(t *testing.T) {
 	delay := 3 * time.Second
 	if d, err := time.ParseDuration(os.Getenv("SWAPSTALL_DELAY")); err == nil {
@@ -71,12 +74,12 @@ func TestATranscodeRunHereWhoseSwapProbeIsAnsweredLaterIsIncorporated(t *testing
 	}
 	h := newHarness(t, harnessOptions{slots: map[string]int32{"cpu": 1}, probeDelay: delay})
 	h.worker(t, "cpu", func(_ context.Context, tk task.Task, _ worker.Options) worker.Outcome {
-		// The worker stamps finishedAt from the wall clock: the loop's
-		// clock is brought up to it, as time passes on one cluster's synced
-		// clocks, so the swap's probe is the first one after the finish.
-		if lag := time.Now().Add(2 * time.Second).Sub(h.clock.Now()); lag > 0 {
-			h.clock.Advance(lag)
-		}
+		// The worker stamps finishedAt from the wall clock, seconds ahead of
+		// the loop's (the harness's clock started at its creation): a
+		// worker's node running ahead of the manager's. The loop's clock
+		// moves on a second, past the source's own probe, and stays behind
+		// the worker's.
+		h.clock.Advance(time.Second)
 		if err := os.WriteFile(h.local(tk.OutputPath), []byte("encoded"), 0o644); err != nil {
 			return worker.Outcome{Code: worker.ExitRetriable, Err: err}
 		}
@@ -84,7 +87,9 @@ func TestATranscodeRunHereWhoseSwapProbeIsAnsweredLaterIsIncorporated(t *testing
 	})
 	taken, stalled := answerChecks("clustarr-probes", "taken"), answerChecks("clustarr-probes", "stalled")
 	mf := h.file(t, "heat-1995")
-	waitFile(t, h.c, mf, "Swapping", phase(catalogv1alpha1.TranscodePhaseSwapping))
+	swapping := waitFile(t, h.c, mf, "Swapping", phase(catalogv1alpha1.TranscodePhaseSwapping))
+	require.True(t, swapping.Status.Transcode.FinishedAt.After(h.clock.Now()), "setup: the worker's clock runs ahead of the loop's")
+	require.NotNil(t, swapping.Status.Transcode.SwappingSince, "the swap is timed by the loop's own clock")
 	got := waitFile(t, h.c, mf, "the swap is incorporated after a late probe answer", phase(catalogv1alpha1.TranscodePhaseSucceeded))
 	require.True(t, strings.HasSuffix(got.Spec.Path, ".mp4"), "the path takeover")
 	// The stall detector saw the probe answers taken in by their own wakes.

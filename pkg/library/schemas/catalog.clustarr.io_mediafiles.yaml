@@ -1884,6 +1884,17 @@ spec:
                     description: Suspended is the transcode.clustarr.io/suspend annotation
                       in force.
                     type: boolean
+                  swappingSince:
+                    description: |-
+                      SwappingSince is when the loop took in the worker's success and the
+                      block became Swapping, by the manager's own clock: the swap's probe is
+                      the first one the loop takes in at or after it
+                      (transcodeplan.SwapIncorporated). finishedAt is the worker's clock and
+                      is never compared with the manager's: a worker's node running ahead
+                      held a swap in Swapping until some later pass (the architect's ruling,
+                      2026-12-01).
+                    format: date-time
+                    type: string
                   workerPod:
                     maxLength: 253
                     type: string
