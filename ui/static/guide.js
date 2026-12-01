@@ -143,6 +143,69 @@
     });
     edged = next;
   };
+  // The guide is tiles, one six-hour window by twenty channels
+  // (livetv_guide.templ, the owner's crash report of 2026-12-01): a tile's
+  // programmes are fetched as it nears the view -- with the tile before it
+  // in its band, which holds what began in the window before and airs on
+  // into the view -- and dropped once it is far away, so the page holds the
+  // programmes around the view, never the guide's 8,949 (1.8 GB on a
+  // phone). Which tiles is arithmetic on the two scrolls (the guide's own
+  // sideways, the page's down): an IntersectionObserver sees one of them,
+  // since the guide's scroller clips what its margins would reach.
+  var WINDOW_PX = 6 * 60 * PX_PER_MINUTE;
+  var BAND_PX = 20 * ROW_PX;
+  var load = function (t) {
+    if (t.hasAttribute("data-loaded") || t.hasAttribute("data-loading") || !window.htmx) return;
+    t.setAttribute("data-loading", "");
+    htmx.ajax("GET", t.getAttribute("data-src"), { source: t, target: t, swap: "innerHTML" }).then(
+      function () {
+        t.removeAttribute("data-loading");
+        t.setAttribute("data-loaded", "");
+      },
+      function () {
+        t.removeAttribute("data-loading");
+      },
+    );
+  };
+  var unload = function (t) {
+    if (!t.hasAttribute("data-loaded")) return;
+    t.removeAttribute("data-loaded");
+    t.textContent = "";
+  };
+  var span = function (a0, a1, size, pad) {
+    return [Math.floor((a0 - pad) / size), Math.floor((a1 + pad) / size)];
+  };
+  var tiles = function () {
+    var scroller = document.getElementById("guide-scroll");
+    var canvas = document.getElementById("guide-canvas");
+    if (!scroller || !canvas) return;
+    var top = canvas.getBoundingClientRect().top + HEADER_PX;
+    var x0 = scroller.scrollLeft;
+    var x1 = x0 + scroller.clientWidth;
+    var y0 = -top;
+    var y1 = window.innerHeight - top;
+    var nearK = span(x0, x1, WINDOW_PX, WINDOW_PX / 3);
+    var nearB = span(y0, y1, BAND_PX, BAND_PX / 2);
+    var farK = span(x0, x1, WINDOW_PX, WINDOW_PX * 1.5);
+    var farB = span(y0, y1, BAND_PX, BAND_PX * 1.5);
+    canvas.querySelectorAll("[data-guide-tile]").forEach(function (t) {
+      var k = +t.getAttribute("data-k");
+      var b = +t.getAttribute("data-b");
+      if (k >= nearK[0] - 1 && k <= nearK[1] && b >= nearB[0] && b <= nearB[1]) load(t);
+      else if (k < farK[0] - 1 || k > farK[1] || b < farB[0] || b > farB[1]) unload(t);
+    });
+    // The channel column's logos by band, as the tiles: a far band's
+    // logos drop their source, and the decoded image with it.
+    document.querySelectorAll("[data-guide-channels] img[data-logo-src]").forEach(function (img) {
+      var b = +img.getAttribute("data-b");
+      if (b >= nearB[0] && b <= nearB[1]) {
+        if (!img.hasAttribute("src")) img.setAttribute("src", img.getAttribute("data-logo-src"));
+      } else if ((b < farB[0] || b > farB[1]) && img.hasAttribute("src") && !img.hidden) {
+        img.removeAttribute("src");
+      }
+    });
+  };
+
   var edgeQueued = false;
   var queueEdge = function () {
     if (edgeQueued) return;
@@ -150,6 +213,7 @@
     requestAnimationFrame(function () {
       edgeQueued = false;
       edge();
+      tiles();
     });
   };
   // Capture: #guide-scroll's own scroll does not bubble to the document.

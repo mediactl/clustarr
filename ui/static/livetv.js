@@ -78,7 +78,9 @@
     true
   );
   var sweep = function (root) {
-    root.querySelectorAll("img[data-logo]").forEach(function (img) {
+    // Only an image with a source: the guide's column leaves a far band's
+    // logos without one (guide.js), which is not a failure.
+    root.querySelectorAll("img[data-logo][src]").forEach(function (img) {
       if (img.complete && img.naturalWidth === 0) {
         toTile(img);
       }

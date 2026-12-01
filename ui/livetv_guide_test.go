@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -70,14 +71,17 @@ func guideFixture(t *testing.T, withIndex bool) (*ui.Server, client.Client) {
 	return tvServerWith(t, store, tvProvider(), espn, cnn)
 }
 
-// windowOf is window k's layer in body.
-func windowOf(t *testing.T, body string, k int) string {
+// tileOf is tile (k, b)'s placeholder in body, opening tag to its body's
+// end (the next tile's placeholder, or the canvas's end).
+func tileOf(t *testing.T, body string, k, b int) string {
 	t.Helper()
-	i := strings.Index(body, fmt.Sprintf(`data-window="%d"`, k))
-	require.GreaterOrEqual(t, i, 0, "window %d", k)
-	end := strings.Index(body[i:], `data-window-end`)
-	require.Greater(t, end, 0)
-	return body[i : i+end]
+	i := strings.Index(body, fmt.Sprintf(`data-guide-tile data-k="%d" data-b="%d"`, k, b))
+	require.GreaterOrEqual(t, i, 0, "tile %d,%d", k, b)
+	end := strings.Index(body[i+1:], `data-guide-tile `)
+	if end < 0 {
+		return body[i:]
+	}
+	return body[i : i+1+end]
 }
 
 // block is the programme titled title in s: its opening tag.
@@ -90,30 +94,40 @@ func block(t *testing.T, s, title string) string {
 	return s[start : start+strings.Index(s[start:], ">")+1]
 }
 
-func TestGuidePageRendersTheWindowAroundNow(t *testing.T) {
+// The guide is tiles (the owner, 2026-12-01: the installed app "appears to
+// periodically crash"; the whole guide was 8,949 programmes, 21.6 MB and
+// 1.8 GB on a phone): every window's hours and a placeholder for every
+// tile, with the first band of the window around now and the one before
+// it drawn; guide.js fetches the rest near the view.
+func TestGuidePageDrawsTheTilesAroundNow(t *testing.T) {
 	srv, _ := guideFixture(t, true)
 	rec := get(t, srv, "/livetv/guide")
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
 	assert.Equal(t, "private, max-age=10", rec.Header().Get("Cache-Control"))
-	w3 := windowOf(t, body, 3)
-	_ = windowOf(t, body, 2)
-	_ = windowOf(t, body, 4)
-	assert.NotContains(t, body, `data-window="1"`, "the window around now, the one before it and the next")
-	assert.NotContains(t, body, `data-window="5"`)
-	nfl := block(t, w3, "NFL Football")
+	assert.Equal(t, 28, strings.Count(body, `data-guide-tile `), "a placeholder per window, the two channels one band")
+	assert.Equal(t, 28, strings.Count(body, `data-window="`), "every window's hours")
+	t3 := tileOf(t, body, 3, 0)
+	assert.Contains(t, t3, "data-loaded", "the window around now, drawn")
+	assert.Contains(t, tileOf(t, body, 2, 0), "data-loaded", "and the one before it")
+	for _, k := range []int{1, 4, 27} {
+		tile := tileOf(t, body, k, 0)
+		assert.NotContains(t, tile, "data-loaded", k)
+		assert.NotContains(t, tile, "data-programme", k)
+		assert.Contains(t, tile, fmt.Sprintf(`data-src="/livetv/guide/tile?k=%d&amp;b=0&amp;provider=`, k), k)
+	}
+	assert.Contains(t, t3, "left:8100px;top:40px;width:2700px;height:180px", "window 3 at 6 h a window, under the header, two rows tall")
+	nfl := block(t, t3, "NFL Football")
 	assert.Contains(t, nfl, "left:450px", "19:00 is 60 minutes into 18:00-24:00, at 7.5 px a minute")
 	assert.Contains(t, nfl, "width:448px")
-	assert.Contains(t, nfl, "top:40px", "the first row, under the time header")
-	news := block(t, w3, "News")
+	assert.Contains(t, nfl, "top:0px", "the band's first row")
+	news := block(t, t3, "News")
 	assert.Contains(t, news, "left:0px")
-	assert.Contains(t, news, "top:130px", "the second row")
-	for _, s := range []string{"S01E02", "LIVE", "NEW"} {
-		assert.Contains(t, w3, s)
+	assert.Contains(t, news, "top:90px", "the second row")
+	for _, s := range []string{"S01E02", `data-guide-pill="live"`, `data-guide-pill="new"`} {
+		assert.Contains(t, t3, s)
 	}
-	for _, k := range []string{"1", "5"} {
-		requireTag(t, body, `k=`+k+`&amp;`, `hx-get="/livetv/guide/window?`, `hx-trigger="intersect once root:#guide-scroll"`)
-	}
+	assert.NotContains(t, t3, `data-slot="button"`, "a programme is plain markup, not the vendored button")
 	rows := regexp.MustCompile(`data-guide-channel="([0-9.]+)"`).FindAllStringSubmatch(body, -1)
 	require.Len(t, rows, 2)
 	assert.Equal(t, []string{"1001", "1002"}, []string{rows[0][1], rows[1][1]})
@@ -149,31 +163,53 @@ func TestTheGuideOpensWithWhatIsAiringThoughItStartedBeforeTheWindow(t *testing.
 	assert.Equal(t, 1, strings.Count(body, ">Marathon<"), "drawn at the now line on load, once")
 }
 
-func TestAProgrammeBelongsToTheWindowItStartsIn(t *testing.T) {
+func TestAProgrammeBelongsToTheTileOfTheWindowItStartsIn(t *testing.T) {
 	srv, _ := guideFixture(t, true)
-	w2 := get(t, srv, "/livetv/guide/window?k=2&dir=-1").Body.String()
-	pre := block(t, w2, "Pregame")
+	t2 := get(t, srv, "/livetv/guide/tile?k=2&b=0").Body.String()
+	pre := block(t, t2, "Pregame")
 	assert.Contains(t, pre, "left:2475px", "17:30 is 330 minutes into 12:00-18:00")
 	assert.Contains(t, pre, "width:448px", "drawn whole, across the window's edge")
-	w3 := get(t, srv, "/livetv/guide/window?k=3&dir=1").Body.String()
-	assert.NotContains(t, w3, ">Pregame<", "once, in the window it starts in")
+	t3 := get(t, srv, "/livetv/guide/tile?k=3&b=0").Body.String()
+	assert.NotContains(t, t3, ">Pregame<", "once, in the window it starts in")
+	assert.Contains(t, t3, ">NFL Football<")
 }
 
-func TestGuideWindowClampsItsInputs(t *testing.T) {
+func TestGuideTileClampsItsInputs(t *testing.T) {
 	srv, _ := guideFixture(t, true)
-	for _, k := range []string{"-1", "28"} {
-		rec := get(t, srv, "/livetv/guide/window?k="+k+"&dir=1")
-		require.Equal(t, http.StatusOK, rec.Code, k)
-		assert.NotContains(t, rec.Body.String(), "data-programme", k)
-		assert.NotContains(t, rec.Body.String(), "intersect once", k)
+	for _, q := range []string{"k=-1&b=0", "k=28&b=0", "k=3&b=1", "k=3&b=-1"} {
+		rec := get(t, srv, "/livetv/guide/tile?"+q)
+		require.Equal(t, http.StatusOK, rec.Code, q)
+		assert.NotContains(t, rec.Body.String(), "data-programme", q)
 	}
-	assert.Equal(t, http.StatusBadRequest, get(t, srv, "/livetv/guide/window?k=x").Code)
-	w0 := get(t, srv, "/livetv/guide/window?k=0&dir=-1").Body.String()
-	assert.NotContains(t, w0, "intersect once", "nothing before the guide's first window")
-	w27 := get(t, srv, "/livetv/guide/window?k=27&dir=1").Body.String()
-	assert.NotContains(t, w27, "intersect once", "nothing after its last")
-	w2 := get(t, srv, "/livetv/guide/window?k=2&dir=-1").Body.String()
-	requireTag(t, w2, `k=1&amp;`, `hx-trigger="intersect once root:#guide-scroll"`, `dir=-1`)
+	assert.Equal(t, http.StatusBadRequest, get(t, srv, "/livetv/guide/tile?k=x&b=0").Code)
+	assert.Equal(t, http.StatusBadRequest, get(t, srv, "/livetv/guide/tile?k=3").Code)
+}
+
+// Twenty channels a band: the twenty-first channel's programme is the
+// second band's, on its first row, and the last band is as tall as the
+// channels left.
+func TestGuideBandsAreTwentyChannelsTall(t *testing.T) {
+	store := liveTVStore(t)
+	var chans []livetvstore.IndexChannel
+	var progs []livetvstore.IndexProgramme
+	var crs []client.Object
+	for i := range 25 {
+		n := strconv.Itoa(1001 + i)
+		chans = append(chans, livetvstore.IndexChannel{Number: n, Name: "Channel " + n})
+		progs = append(progs, livetvstore.IndexProgramme{Channel: n, Start: guideFrom.Add(19 * time.Hour), Stop: guideFrom.Add(20 * time.Hour), Title: "Show " + n})
+		crs = append(crs, tvChannel("argon-tv-"+n, "n:"+n, n, true, "Active", "xmltv/US-"+n))
+	}
+	putObject(t, store, livetvstore.GuideIndexObject(tvKey), livetvstore.GuideIndex{From: guideFrom, Channels: chans, Programmes: progs})
+	srv, _ := tvServerWith(t, store, append([]client.Object{tvProvider()}, crs...)...)
+	body := get(t, srv, "/livetv/guide").Body.String()
+	assert.Equal(t, 56, strings.Count(body, `data-guide-tile `), "28 windows, two bands")
+	assert.Contains(t, tileOf(t, body, 3, 1), "left:8100px;top:1840px;width:2700px;height:450px", "under the first band's 20 rows, five rows tall")
+	first := tileOf(t, body, 3, 0)
+	assert.Contains(t, first, ">Show 1020<", "the twentieth channel, the first band")
+	assert.NotContains(t, first, ">Show 1021<")
+	second := get(t, srv, "/livetv/guide/tile?k=3&b=1").Body.String()
+	assert.Contains(t, block(t, second, "Show 1021"), "top:0px", "the second band's first row")
+	assert.Contains(t, block(t, second, "Show 1025"), "top:360px")
 }
 
 func TestGuideWithNoIndexSaysTheGuideIsNotBuiltYet(t *testing.T) {

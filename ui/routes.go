@@ -168,7 +168,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /livetv/channels/{namespace}/{name}/plex", s.handleChannelPlex)
 	mux.HandleFunc("GET /livetv/channels/{namespace}/{name}/category", s.handleChannelCategory)
 	mux.HandleFunc("GET /livetv/guide", s.handleLiveTVGuide)
-	mux.HandleFunc("GET /livetv/guide/window", s.handleLiveTVGuideWindow)
+	mux.HandleFunc("GET /livetv/guide/tile", s.handleLiveTVGuideTile)
 	mux.HandleFunc("GET /livetv/guide/programme", s.handleLiveTVProgramme)
 	mux.HandleFunc("GET /livetv/logo/{namespace}/{name}/{hash}", s.handleLiveTVLogo)
 	mux.HandleFunc("GET /{$}", s.handleIndex)

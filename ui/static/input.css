@@ -4040,6 +4040,91 @@ html[data-filter-open] body::after {
     display: none;
   }
 }
+/* A guide programme (livetv_guide.templ GuideTileView): plain markup on
+   these hooks, drawn as the vendored outline button and badges drew it;
+   their class lists were 3.8 KB a programme, 21.6 MB a guide. */
+[data-programme] {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  overflow: hidden;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--muted) 50%, transparent);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+[data-programme]:hover {
+  background: var(--muted);
+}
+[data-programme][data-past] {
+  opacity: 0.5;
+}
+[data-programme]:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+[data-programme-head] {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+[data-programme-title] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-footnote);
+  font-weight: 500;
+}
+[data-programme-sub],
+[data-programme-time] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+[data-programme-sub] {
+  font-size: var(--fs-caption-1);
+}
+[data-programme-time] {
+  font-size: var(--fs-caption-2);
+}
+[data-programme] [data-progress] {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--primary);
+}
+[data-guide-pill] {
+  flex-shrink: 0;
+  height: 1rem;
+  padding-inline: 0.25rem;
+  border-radius: var(--radius-xs);
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  font-size: var(--fs-caption-2);
+  line-height: var(--lh-caption-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+[data-guide-pill="live"] {
+  background: color-mix(in srgb, var(--destructive) 20%, transparent);
+  color: var(--destructive);
+  font-weight: 600;
+}
+[data-guide-pill="new"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
 /* A programme narrower than its time (under 120px) shows its title alone:
    a phone's half-hour cells wrapped "7:00 AM / –7:30 / AM". */
 [data-programme][data-narrow] :is([data-programme-sub], [data-programme-time]) {

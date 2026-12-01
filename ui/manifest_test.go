@@ -98,6 +98,7 @@ func TestTheUIInstallsAsAnApp(t *testing.T) {
 		`<meta name="apple-mobile-web-app-status-bar-style"`,
 		`<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png"`,
 		`viewport-fit=cover`,
+		`localStorage.getItem("clustarr:resume")`, // an installed app reopens where it was
 	} {
 		assert.Contains(t, page, tag)
 	}

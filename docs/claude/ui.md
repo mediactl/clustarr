@@ -2060,3 +2060,22 @@ differ. What it left as rules:
   `Emulation.setSafeAreaInsetsOverride` over CDP (iPhone 59/34, iPad 24/20):
   `display-mode` emulation does not take, and nothing keys on it.
   Style guide §4.4 ("Bars have no fill"), §4.6, §9.3.
+- **An installed app reopens where it was (2026-12-01, "the screen goes
+  black and returns to the dashboard").** iOS relaunches a Home Screen app
+  at its start URL (`/`, so the Dashboard) after evicting a backgrounded
+  app or killing one over its memory budget; the black is the launch image.
+  - `layout.templ`'s `appResume` (inline in the head, standalone only) sends
+    a fresh launch landing on the Dashboard to the page `shell.js` last
+    saved, with its scroll, once.
+  - The save is consumed, and re-written only when a page is left or has
+    lived 10 s, so a page that crashes sooner never loops.
+  - No leak was found: a page left open for six minutes kept its heap and
+    nodes flat.
+  - Page weight is the risk; the guide was the outlier (see
+    `docs/claude/livetv.md`).
+  - Movies is about 30k nodes and 1,295 posters (500x750). WebKit drops
+    off-screen decoded images, so it was left as is.
+  - Measure a page's weight with Playwright on Chromium: renderer RSS from
+    the browser's process tree (`ps` by ppid from the launch's `--class=`
+    marker) after scrolling it end to end. Chromium keeps RSS at its peak,
+    and raster caches grow with content.
