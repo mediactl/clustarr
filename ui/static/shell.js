@@ -87,8 +87,50 @@
     titleObserver.observe(h);
   }
   watchTitle();
+
+  // A hero's actions give way as their row slides under the chrome (the
+  // designer, 2026-12-01: its gold capsule and circles glowed through the
+  // bar, glass under glass): html's --chrome-top, measured, is where the
+  // row's top edge crosses into the bar; it fades out there and back on the
+  // way down (input.css, [data-under-chrome]).
+  var heroObserver = null;
+  function chromeTop() {
+    var probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;top:0;height:var(--chrome-top);visibility:hidden;pointer-events:none";
+    document.body.appendChild(probe);
+    var h = probe.getBoundingClientRect().height;
+    probe.remove();
+    return h || 52;
+  }
+  function watchHeroActions() {
+    if (heroObserver) heroObserver.disconnect();
+    var row = document.querySelector("[data-hero] [data-action-bar]");
+    if (!row || !("IntersectionObserver" in window)) return;
+    var top = chromeTop();
+    heroObserver = new IntersectionObserver(
+      function (entries) {
+        var e = entries[0];
+        row.toggleAttribute("data-under-chrome", e.intersectionRatio < 1 && e.boundingClientRect.top < top);
+      },
+      { rootMargin: "-" + top + "px 0px 0px 0px", threshold: [1] },
+    );
+    heroObserver.observe(row);
+  }
+  watchHeroActions();
+  var resizeQueued = false;
+  window.addEventListener("resize", function () {
+    if (resizeQueued) return;
+    resizeQueued = true;
+    requestAnimationFrame(function () {
+      resizeQueued = false;
+      watchHeroActions();
+    });
+  });
   document.addEventListener("htmx:afterSettle", function (e) {
-    if (e.detail && e.detail.target && e.detail.target.id === "page-body") watchTitle();
+    if (e.detail && e.detail.target && e.detail.target.id === "page-body") {
+      watchTitle();
+      watchHeroActions();
+    }
   });
 
   // From 768 to 1023px the sidebar is an overlay: a press outside it or a

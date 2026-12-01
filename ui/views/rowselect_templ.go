@@ -243,7 +243,7 @@ func selectionBar(b SelectionBar) templ.Component {
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 			templ_7745c5c3_Buffer := templ.GetBuffer()
 			var templ_7745c5c3_ElementScripts []templ.ComponentScript
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<div data-selection-bar hidden role=\"region\" aria-label=\"Bulk actions\" class=\"fixed inset-x-0 bottom-6 z-40 flex justify-center px-4 max-md:bottom-[calc(3.625rem+1.5rem+env(safe-area-inset-bottom))]\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<div data-selection-bar hidden role=\"region\" aria-label=\"Bulk actions\" class=\"fixed inset-x-0 bottom-6 z-40 flex justify-center px-4 max-md:bottom-[calc(var(--tabbar-bottom)+var(--tabbar-h)+0.75rem)]\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

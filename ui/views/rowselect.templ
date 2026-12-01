@@ -74,7 +74,7 @@ templ selectMark(hook, label string) {
 // under it -- so showing it moves nothing. The first child of the page's
 // content.
 templ selectionBar(b SelectionBar) {
-	<div data-selection-bar hidden role="region" aria-label="Bulk actions" class="fixed inset-x-0 bottom-6 z-40 flex justify-center px-4 max-md:bottom-[calc(3.625rem+1.5rem+env(safe-area-inset-bottom))]" { b.Attrs... }>
+	<div data-selection-bar hidden role="region" aria-label="Bulk actions" class="fixed inset-x-0 bottom-6 z-40 flex justify-center px-4 max-md:bottom-[calc(var(--tabbar-bottom)+var(--tabbar-h)+0.75rem)]" { b.Attrs... }>
 		<div class={ selectionBarClass }>
 			<span class="flex min-w-0 items-center gap-2 text-headline whitespace-nowrap text-label-1" aria-live="polite">
 				<span><span data-rows-count>0</span> <span class="max-sm:hidden" data-rows-noun>items</span> Selected</span>
