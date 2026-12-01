@@ -2927,8 +2927,12 @@ recorded here.
   profile". Now a title that does not parse has its tags read on their own
   (`release.TitleTags`: quality, revision, group). Such a release is still
   refused at search as UnableToParse; a person takes it by an **episode**
-  Search's pick with `spec.override` (a season Search's pick of an unparsed
-  release covers nothing and is refused).
+  Search's pick with `spec.override`, or, since 2026-12-01, by a **season**
+  Search's pick with `spec.override`, which covers the searched season when
+  the title names no number at all (`grabplan.unnumbered`; owner, of
+  Pixel's Lupin III Part IV Blu-ray batch: the importer files each file by
+  its own name in the download's season). Without the override such a
+  season pick still covers nothing and is refused.
 
 - **A release that names a one-season series and nothing else is that
   season's pack (2026-11-27, owner: "Yes - do it").** A fansub batch is
