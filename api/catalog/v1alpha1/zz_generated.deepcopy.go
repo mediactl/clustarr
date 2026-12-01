@@ -6806,6 +6806,10 @@ func (in *TranscodeState) DeepCopyInto(out *TranscodeState) {
 		in, out := &in.FinishedAt, &out.FinishedAt
 		*out = (*in).DeepCopy()
 	}
+	if in.SwappingSince != nil {
+		in, out := &in.SwappingSince, &out.SwappingSince
+		*out = (*in).DeepCopy()
+	}
 	if in.Result != nil {
 		in, out := &in.Result, &out.Result
 		*out = new(TranscodeOutput)

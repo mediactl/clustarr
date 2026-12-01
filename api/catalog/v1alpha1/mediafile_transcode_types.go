@@ -158,6 +158,15 @@ type TranscodeState struct {
 	StartedAt *metav1.Time `json:"startedAt,omitempty"`
 	// +optional
 	FinishedAt *metav1.Time `json:"finishedAt,omitempty"`
+	// SwappingSince is when the loop took in the worker's success and the
+	// block became Swapping, by the manager's own clock: the swap's probe is
+	// the first one the loop takes in at or after it
+	// (transcodeplan.SwapIncorporated). finishedAt is the worker's clock and
+	// is never compared with the manager's: a worker's node running ahead
+	// held a swap in Swapping until some later pass (the architect's ruling,
+	// 2026-12-01).
+	// +optional
+	SwappingSince *metav1.Time `json:"swappingSince,omitempty"`
 	// Result stays until the swap is incorporated, and for good for a
 	// replaceSource=false copy (the rescan protects result.outputPath).
 	// +optional
