@@ -162,11 +162,18 @@ func NewReconciler(c client.Client, env *Env, rec k8sevents.EventRecorder, cfg C
 	if cfg.BulkBurst <= 0 {
 		cfg.BulkBurst = DefaultBulkBurst
 	}
-	return &Reconciler{
+	r := &Reconciler{
 		Clock: time.Now, c: c, env: env, recorder: rec, cfg: cfg, planners: sorted, acts: acts,
 		limiter: NewWriteLimiter(cfg.BulkWritesPerSecond, cfg.BulkBurst),
 		wakes:   newWakeTable(),
-	}, nil
+	}
+	r.wakes.clock = func() time.Time { // the passes' clock, which a test may set after this
+		if r.Clock != nil {
+			return r.Clock()
+		}
+		return time.Now()
+	}
+	return r, nil
 }
 
 func orderIndex(n PlannerName) int {
