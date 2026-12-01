@@ -711,6 +711,13 @@ func (w *wakeTable) closeShadow() {
 }
 
 // shadowOf is the start's reckoning, nil when there is none.
+// over reports whether the shadow start has ended.
+func (sh *shadowStart) over() bool {
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	return sh.closed
+}
+
 func (w *wakeTable) shadowOf() *shadowStart {
 	if w == nil {
 		return nil
