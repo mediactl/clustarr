@@ -81,7 +81,11 @@ func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.O
 	// The holder sets static ownership would keep after the write, against
 	// the ones server-side apply recorded: the shared paths' rule is proved
 	// write by write, not only through the object.
-	if after, err := HoldersFromManaged(o.t, kind, result.GetManagedFields()); err == nil {
+	after, err := HoldersFromManaged(o.t, kind, result.GetManagedFields())
+	if err != nil {
+		// Unread, the holders are unchecked: counted, as the live side is.
+		fail("library: the ownership observer could not read the written object's records", err)
+	} else {
 		diff = append(diff, holdersDiffer(next, after)...)
 	}
 	if len(diff) > 0 {

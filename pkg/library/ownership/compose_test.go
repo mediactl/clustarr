@@ -185,19 +185,29 @@ func TestAKeyedApplyReplacesItsPrefixesKeys(t *testing.T) {
 }
 
 // A merge patch names keys and null removes one; a consumer may remove a
-// key it does not own and may not set one.
+// key it does not own and may not set one; an intent no handler consumes
+// is the person's alone.
 func TestAMergePatchOfAnnotationsNamesKeys(t *testing.T) {
-	live := obj("MediaFile", map[string]any{"metadata": map[string]any{"annotations": map[string]any{
-		"transcode.clustarr.io/retry": "n1", "other": "y"}}})
-	out, _, refused := compose(t, "MediaFile", live, nil, ownership.Write{Op: ownership.OpMergePatch, Share: owner,
-		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"transcode.clustarr.io/retry": nil}}}})
-	assert.Empty(t, refused, "the default owner consumes the person's intent")
+	live := obj("Album", map[string]any{"metadata": map[string]any{"annotations": map[string]any{
+		"clustarr.io/refresh-metadata": "n1", "other": "y"}}})
+	out, _, refused := compose(t, "Album", live, nil, ownership.Write{Op: ownership.OpMergePatch, Share: owner,
+		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"clustarr.io/refresh-metadata": nil}}}})
+	assert.Empty(t, refused, "the default owner consumes the person's refresh")
 	assert.Equal(t, map[string]string{"other": "y"}, out.GetAnnotations())
 
-	_, _, refused = compose(t, "MediaFile", live, nil, ownership.Write{Op: ownership.OpMergePatch, Share: owner,
-		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"transcode.clustarr.io/retry": "n2"}}}})
+	_, _, refused = compose(t, "Album", live, nil, ownership.Write{Op: ownership.OpMergePatch, Share: owner,
+		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"clustarr.io/refresh-metadata": "n2"}}}})
 	require.Len(t, refused, 1, "a consumer may not set the key")
-	assert.Equal(t, "metadata.annotations[transcode.clustarr.io/retry]", refused[0].Path)
+	assert.Equal(t, "metadata.annotations[clustarr.io/refresh-metadata]", refused[0].Path)
+
+	mf := obj("MediaFile", map[string]any{"metadata": map[string]any{"annotations": map[string]any{"transcode.clustarr.io/retry": "n1"}}})
+	_, _, refused = compose(t, "MediaFile", mf, nil, ownership.Write{Op: ownership.OpMergePatch, Share: owner,
+		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"transcode.clustarr.io/retry": nil}}}})
+	require.Len(t, refused, 1, "a transcode intent has no consumer: its handled nonce is recorded in status")
+
+	_, _, refused = compose(t, "MediaFile", mf, nil, ownership.Write{Op: ownership.OpMergePatch, Share: ui,
+		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"someone.example/new": "x"}}}})
+	require.Len(t, refused, 1, "a key no rule names is refused, the ui's write included")
 }
 
 // Finalizers are judged per element: the default owner removes its own.

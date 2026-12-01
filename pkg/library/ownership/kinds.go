@@ -17,6 +17,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package ownership
 
+import catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+
 // The shares, by the field managers pkg/k8s/fieldmanager.go declares.
 var (
 	catalogMain    = Share{Manager: "catalog"}
@@ -46,22 +48,50 @@ func keyed(path string, setters []Share, consumers ...Share) Rule {
 	return Rule{Path: path, Class: Keyed, Shares: setters, Consumers: consumers}
 }
 
+// The annotation keys the application defines outside api/ (pkg/ may not
+// import app/): held equal to their constants by test/guards
+// (TestTheOwnershipTablesKeysAreTheApplications).
+const (
+	// AnnotationReplay is app/catalog/history.AnnotationReplay.
+	AnnotationReplay = "clustarr.io/replay"
+	// AnnotationImportTarget and AnnotationImportOverride are
+	// app/import/importtarget's.
+	AnnotationImportTarget   = "catalog.clustarr.io/import-target"
+	AnnotationImportOverride = "catalog.clustarr.io/import-override"
+	// AnnotationObservedFingerprint is app/import/mediafilespec's.
+	AnnotationObservedFingerprint = "catalog.clustarr.io/observed-fingerprint"
+)
+
 // metadataRules are every kind's: the default owner creates an object with
 // its owner references and its finalizers and removes a finalizer when its
-// work is done (pkg/k8s.RemoveFinalizer, an update); a person's labels and
-// annotations are the ui's, an intent consumed by its handler under the
-// default owner (a JSON patch that tests the value it handled); the
-// dead-letter projector marks an object it could not deliver for, which a
-// retry clears.
+// work is done (pkg/k8s.RemoveFinalizer, an update). A person's labels are
+// free-form and the ui's. Annotations are declared key by key (the
+// architect, 2026-12-01: a week measured against "any key" could not show
+// an unexpected writer): a person's intents are the ui's, whatever tool
+// sets them for a person, and an intent its handler consumes (a JSON patch
+// that tests the value it handled) names the default owner its consumer;
+// the dead-letter projector marks an object it could not deliver for, which
+// a retry clears; the delete controller records why a delete failed, which
+// the ui clears to retry. A key no rule names is refused.
 func metadataRules() []Rule {
-	return []Rule{
+	rules := []Rule{
 		exclusive("metadata.ownerReferences", defaultOwner),
 		keyed("metadata.finalizers[*]", []Share{defaultOwner}),
 		keyed("metadata.labels[*]", []Share{ui}),
-		keyed("metadata.annotations[*]", []Share{ui}, defaultOwner),
+		keyed("metadata.annotations["+catalogv1alpha1.AnnotationRefreshMetadata+"]", []Share{ui}, defaultOwner),
+		keyed("metadata.annotations["+AnnotationReplay+"]", []Share{ui}, defaultOwner),
+		keyed("metadata.annotations["+catalogv1alpha1.AnnotationSearchNow+"]", []Share{ui}, defaultOwner),
+		keyed("metadata.annotations["+catalogv1alpha1.AnnotationDelete+"]", []Share{ui}),
+		keyed("metadata.annotations["+catalogv1alpha1.AnnotationDeleteAddExclusion+"]", []Share{ui}),
+		keyed("metadata.annotations["+catalogv1alpha1.AnnotationDeleteError+"]", []Share{defaultOwner}, ui),
+		keyed("metadata.annotations["+AnnotationImportTarget+"]", []Share{ui}),
+		keyed("metadata.annotations["+AnnotationImportOverride+"]", []Share{ui}),
 		keyed("metadata.annotations[clustarr.io/dead-letter*]", []Share{dlqProjector}, ui, defaultOwner),
-		keyed("metadata.annotations[catalog.clustarr.io/delete-error]", []Share{defaultOwner}, ui),
 	}
+	for _, k := range append(catalogv1alpha1.IntentAnnotations(), catalogv1alpha1.DownloadIntentAnnotations()...) {
+		rules = append(rules, keyed("metadata.annotations["+k+"]", []Share{ui}))
+	}
+	return rules
 }
 
 // itemStatusRules are the item kinds' status: catalog's, the kind's own
@@ -117,7 +147,7 @@ func Default() *Table {
 			exclusive("spec.sourceSizeBytes", catalogMain),
 			exclusive("status", catalogStatus),
 			keyed("metadata.labels[catalog.clustarr.io/*]", []Share{catalogMain}),
-			keyed("metadata.annotations[catalog.clustarr.io/observed-fingerprint]", []Share{importMain}),
+			keyed("metadata.annotations["+AnnotationObservedFingerprint+"]", []Share{importMain}),
 		}),
 		// Episode: the Series' fan-out writes what the provider says of
 		// it; monitored is set by the fan-out the first time and is the
