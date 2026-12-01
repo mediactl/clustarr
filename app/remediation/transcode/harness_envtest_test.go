@@ -88,11 +88,12 @@ type harness struct {
 	r     *remediation.Reconciler
 	cache client.Client
 
-	publishes atomic.Int32 // task publishes the loop made
-	down      atomic.Bool  // task publishes fail while set (NATS down)
-	failPurge atomic.Bool  // subject purges fail while set
-	pokes     atomic.Int32
-	swapTag   atomic.Value // string: the CLUSTARR_PROFILE an .mp4 probes with; "" is outputTag
+	publishes  atomic.Int32 // task publishes the loop made
+	down       atomic.Bool  // task publishes fail while set (NATS down)
+	failPurge  atomic.Bool  // subject purges fail while set
+	pokes      atomic.Int32
+	swapTag    atomic.Value // string: the CLUSTARR_PROFILE an .mp4 probes with; "" is outputTag
+	probeDelay time.Duration
 }
 
 // harnessBus counts and optionally fails the loop's task publishes, and
@@ -131,12 +132,14 @@ type harnessOptions struct {
 	// direct leaves the loop off the manager: no watch or timer passes a
 	// file, only the test (h.pass), so what a pass did is that pass's own.
 	direct bool
+	// probeDelay holds each probe answer this long, as a busy agent does.
+	probeDelay time.Duration
 }
 
 // newHarness starts the manager. Seeded objects exist when it returns.
 func newHarness(t *testing.T, o harnessOptions) *harness {
 	t.Helper()
-	h := &harness{dir: t.TempDir(), clock: clockwork.NewFakeClockAt(time.Now().UTC().Truncate(time.Second))}
+	h := &harness{dir: t.TempDir(), clock: clockwork.NewFakeClockAt(time.Now().UTC().Truncate(time.Second)), probeDelay: o.probeDelay}
 	window := o.window
 	if window == 0 {
 		window = 32
@@ -243,6 +246,9 @@ func (h *harness) probeAgent(t *testing.T) {
 		}
 		if sup, err := store.Superseded(ctx, pt); err != nil || sup {
 			return err
+		}
+		if h.probeDelay > 0 {
+			time.Sleep(h.probeDelay)
 		}
 		rec := schema.ProbeRecord{Path: pt.Path, ProbeHash: pt.ProbeHash, ProbeVersion: mediainfo.ProbeVersion, Prober: "transcode-test"}
 		fi, err := os.Stat(h.local(pt.Path))
