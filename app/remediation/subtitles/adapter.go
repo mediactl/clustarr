@@ -343,6 +343,7 @@ func effectsOf(d subtitleplan.Decision, now time.Time) []remediation.Effect {
 	}
 	for _, x := range d.Dispatches {
 		uid := x.Task.MediaFile.UID
+		paced := x.Record && x.New && !x.Task.Forced // a forced dispatch took no pacer slot
 		if x.Record {
 			rec := subtitlestore.Requested(x.Task, now)
 			b, _ := json.Marshal(rec) // strings, ints, times and a map of strings: Marshal cannot fail
@@ -350,7 +351,7 @@ func effectsOf(d subtitleplan.Decision, now time.Time) []remediation.Effect {
 				Bucket: events.BucketSubtitles, Key: subtitlestore.Key(uid, x.LangKey), Revision: x.Revision, Value: b,
 				Remediation: subtitlestore.Remediation, Lane: string(x.Priority),
 			}
-			if x.New && !x.Task.Forced { // a forced dispatch took no pacer slot
+			if paced {
 				rw.Pace = subtitlestore.Remediation
 			}
 			out = append(out, rw)
@@ -370,6 +371,7 @@ func effectsOf(d subtitleplan.Decision, now time.Time) []remediation.Effect {
 				ID: id, Type: schema.FetchTaskType, Schema: name,
 				Source: "catalog@" + version.String(), Key: x.Task.MediaFile.Key(), Time: now, Data: data,
 			},
+			Paced: paced,
 		})
 	}
 	return out
