@@ -46,7 +46,7 @@ func TestReaperAgainstARealAPIServer(t *testing.T) {
 	require.NoError(t, c.Create(ctx, live))
 	book := &catalogv1alpha1.Book{
 		ObjectMeta: metav1.ObjectMeta{Name: "dune", Namespace: "reap"},
-		Spec:       catalogv1alpha1.BookSpec{WorkID: "OL893415W"},
+		Spec:       catalogv1alpha1.BookSpec{WorkID: "OL893415W", QualityProfileRef: new("lossless"), RootFolderRef: new("books")}, // a book with no author names both (its CEL rule)
 	}
 	require.NoError(t, c.Create(ctx, book))
 
