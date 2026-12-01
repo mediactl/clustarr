@@ -689,6 +689,9 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, s *catalogv1alpha1.Ser
 	if syncErr != nil {
 		return ctrl.Result{RequeueAfter: soonest(episodeSyncRPCBackoff, folderScan.Retry)}, nil
 	}
+	// The episodes' fan-out stands for a day: owed again then
+	// (childsync.In).
+	refreshIn = soonest(refreshIn, r.episodeSync.In(s.UID, now))
 	// nextAiring moves when an episode airs, and nothing else wakes this
 	// controller then (the Owns() watch fires on HasFile only), so come back
 	// just after it.

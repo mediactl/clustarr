@@ -30,6 +30,7 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/wantedcron"
 	"github.com/mediactl/clustarr/app/catalog/searchplan"
 	"github.com/mediactl/clustarr/app/remediation"
+	"github.com/mediactl/clustarr/app/remediation/childsync"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/metadata"
 )
@@ -40,6 +41,7 @@ var otherWindows = []time.Duration{
 	searchplan.PostReleaseDelay, searchplan.PostReleaseWindow, searchplan.Timeout, searchplan.RepublishEvery,
 	wantedcron.MinimumGap, wantedcron.MaximumGap, metadata.RefreshRetry,
 	24 * time.Hour, 7 * 24 * time.Hour, 30 * 24 * time.Hour,
+	childsync.StoreValidity, // a container's fan-out stands a day (childsync.In)
 }
 
 // TestTheOtherKindsPlanTheSameUntilTheirDueTime is the time test of the

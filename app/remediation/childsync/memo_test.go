@@ -148,9 +148,37 @@ func TestAStoredFanOutStandsForTheNextManager(t *testing.T) {
 	assert.True(t, next.Due(nil, "series", k, true, written), "with no store a new process is due, as it always was")
 	assert.True(t, next.Due(store, "series", k, false, written), "a container with no metadata is due whatever is stored")
 
-	// Once taken from the store the record is this process's own: it does
-	// not expire under it, as its own fan-outs never did.
+	// Once taken from the store the record is this process's own, and
+	// stands until a day from its making -- not from its taking -- as the
+	// process's own fan-outs do (the architect's ruling on set 17's kill
+	// start, 2026-12-01).
 	require.False(t, next.Due(store, "series", k, true, written.Add(time.Hour)))
 	delete(store, "series")
-	assert.False(t, next.Due(store, "series", k, true, written.Add(48*time.Hour)))
+	assert.False(t, next.Due(store, "series", k, true, written.Add(childsync.StoreValidity-time.Second)), "the store is not asked again")
+	assert.Equal(t, time.Second, next.In("series", written.Add(childsync.StoreValidity-time.Second)))
+	assert.True(t, next.Due(store, "series", k, true, written.Add(childsync.StoreValidity)), "a day from its making, held in this process")
+}
+
+// A process plans what a start plans: its own fan-out stands for a day from
+// its making, as a stored one does, and In names the end of that day as the
+// container's due time, so no pass between plans anything else and none
+// after is left to a start (set 17's kill start fanned out every container
+// a manager up 2.5 days held, at once).
+func TestAFanOutStandsADayAndNamesItsEnd(t *testing.T) {
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	k := childsync.KeyAt(3, at)
+	var m childsync.Memo
+	assert.Zero(t, m.In("u", at), "nothing fanned out: no due time")
+	m.Synced(nil, "u", k, true, at)
+	assert.Equal(t, childsync.StoreValidity, m.In("u", at))
+	assert.Equal(t, time.Hour, m.In("u", at.Add(childsync.StoreValidity-time.Hour)))
+	for _, d := range []time.Duration{0, time.Second, time.Hour, childsync.StoreValidity - time.Second} {
+		assert.False(t, m.Due(nil, "u", k, true, at.Add(d)), "%s on", d)
+	}
+	assert.True(t, m.Due(nil, "u", k, true, at.Add(childsync.StoreValidity)), "a day on")
+	assert.Equal(t, time.Second, m.In("u", at.Add(48*time.Hour)), "past due: at once, never a past moment")
+
+	m.Synced(nil, "u", k, true, at.Add(childsync.StoreValidity))
+	assert.False(t, m.Due(nil, "u", k, true, at.Add(childsync.StoreValidity+time.Hour)), "the fan-out a day on stands for the next day")
+	assert.Equal(t, childsync.StoreValidity-time.Hour, m.In("u", at.Add(childsync.StoreValidity+time.Hour)))
 }
