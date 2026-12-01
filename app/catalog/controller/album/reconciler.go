@@ -680,6 +680,10 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, alb *catalogv1alpha1.A
 	if ts.err != nil {
 		res.RequeueAfter = min(res.RequeueAfter, max(ts.retryAt.Sub(now), time.Second))
 	}
+	// And on its release, when it turns Wanted (itemread.ReleaseIn).
+	if in := itemread.ReleaseIn(alb, now); in > 0 {
+		res.RequeueAfter = min(res.RequeueAfter, in)
+	}
 	return res, nil
 }
 
