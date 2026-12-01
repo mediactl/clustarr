@@ -436,8 +436,12 @@ type passInfo struct {
 	// the record pacer, which a start empties.
 	pacedOnly bool
 	// fields names the top-level status fields the pass's own apply moved,
-	// when it moved any (names, never values): what a miss is read by.
+	// when it moved any (names, never values): what a miss is read by. An
+	// item pass adds the fields its sets moved.
 	fields []string
+	// writers is every write's by, in order: the status, a set's manager,
+	// a stage or planner whose effect ran unpaced, an event.
+	writers []string
 }
 
 type passInfoKey struct{}
@@ -513,6 +517,16 @@ func notePassWrote(ctx context.Context, by string) {
 			p.by = by // what wrote first, a paced request giving way to anything else
 		}
 		p.wrote, p.pacedOnly = true, false
+		if !slices.Contains(p.writers, by) {
+			p.writers = append(p.writers, by)
+		}
+	}
+}
+
+// notePassSetFields adds the fields a set of an item pass moved.
+func notePassSetFields(ctx context.Context, fields []string) {
+	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok {
+		p.fields = append(p.fields, fields...)
 	}
 }
 
@@ -544,6 +558,8 @@ func pacedWrite(e any) bool {
 		return w.Pace != ""
 	case Publish:
 		return w.Paced // the paced request's own task
+	case DispatchPublish:
+		return w.Paced // a live search through the namespace's pace
 	}
 	return false
 }
@@ -613,6 +629,31 @@ func notePacedStatus(ctx context.Context, paced []PlannerName, unpaced bool) {
 			continue
 		}
 		if !slices.ContainsFunc(paced, func(pl PlannerName) bool { return pacedFields[pl][name] }) {
+			return
+		}
+	}
+	p.by, p.pacedOnly = string(paced[0]), true
+}
+
+// notePacedItem is notePacedStatus for an item pass: noted paced when its
+// only writes were sets (setManagers) whose moved fields (moved) all belong
+// to stages whose effects that pass were all paced requests (paced; owner
+// names each set field's stage), no effect leaving the process unpaced --
+// the kind's own status, an event, a child written are writes of their own
+// (the architect's paced rule, for items: a start's empty pacer releases
+// the live searches the last leader's held, as it did the subtitles).
+func notePacedItem(ctx context.Context, paced []ItemStageName, unpaced bool, setManagers map[string]bool, moved []string, owner map[string]ItemStageName) {
+	p, ok := ctx.Value(passInfoKey{}).(*passInfo)
+	if !ok || unpaced || len(paced) == 0 || !p.wrote || p.pacedOnly || len(moved) == 0 {
+		return
+	}
+	for _, w := range p.writers {
+		if !setManagers[w] {
+			return
+		}
+	}
+	for _, f := range moved {
+		if !slices.Contains(paced, owner[f]) {
 			return
 		}
 	}

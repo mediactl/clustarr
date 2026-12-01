@@ -273,10 +273,13 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 	// 5. Every other manager's set, CAS-chained, skipped when equal at its
 	// own paths.
 	phaseStart = time.Now()
+	setManagers := map[string]bool{}
+	var setMoved []string
 	for _, s := range orderedSets(sets) {
 		if skipSets[s.Manager] || itemstatus.SetEqual(item, s) {
 			continue
 		}
+		moved := itemstatus.SetMoved(item, s)
 		next, conflicted, err := itemstatus.ApplySet(ctx, ir.Client, item, rv, s)
 		if err != nil {
 			return reconcile.Result{}, fmt.Errorf("remediation: %s set: %w", s.Manager, err)
@@ -286,6 +289,8 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 		}
 		if next != rv {
 			notePassWrote(ctx, string(s.Manager)) // the set moved the version
+			notePassSetFields(ctx, moved)
+			setManagers[string(s.Manager)], setMoved = true, append(setMoved, moved...)
 		}
 		rv = next
 	}
@@ -295,11 +300,15 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 	// failure stops that stage's batch. Then the Events.
 	phaseStart = time.Now()
 	transient, effectFailed := false, false
+	var paced []ItemStageName // stages every effect of which that ran was a paced request
+	unpaced := false
 	for _, name := range order {
+		ran := make([]any, 0, len(results[name].Effects))
 		for _, eff := range results[name].Effects {
 			o := ir.isolateEffect(ctx, name, item, eff)
 			if !o.failed() {
 				noteEffects(ctx, string(name), []any{eff}) // an effect ran: a record written, a task published
+				ran = append(ran, eff)
 				continue
 			}
 			if o.transient() || o.casMiss() {
@@ -310,7 +319,21 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 			}
 			break
 		}
+		if left, all := pacedEffects(ran); left && all {
+			paced = append(paced, name)
+		} else if left {
+			unpaced = true
+		}
 	}
+	owner := map[string]ItemStageName{}
+	for _, name := range order {
+		for _, set := range results[name].Sets {
+			for f := range set.Fields {
+				owner[f] = name
+			}
+		}
+	}
+	notePacedItem(ctx, paced, unpaced, setManagers, setMoved, owner)
 	for _, name := range order {
 		ir.emitItemEvents(item, k, results[name].Events)
 	}

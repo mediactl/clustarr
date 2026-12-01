@@ -34,6 +34,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -231,6 +232,30 @@ func SetEqual(item client.Object, s itempass.Set) bool {
 		}
 	}
 	return true
+}
+
+// SetMoved is the names of s's fields that differ from item's stored status,
+// by SetEqual's reading; sorted. A set that moves none is SetEqual.
+func SetMoved(item client.Object, s itempass.Set) []string {
+	obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(item)
+	if err != nil {
+		return nil
+	}
+	status, _ := obj["status"].(map[string]any)
+	var out []string
+	for name, want := range s.Fields {
+		var have any
+		if status != nil {
+			have = status[name]
+		}
+		hv, herr := jsonValue(have)
+		wv, werr := jsonValue(want)
+		if herr != nil || werr != nil || !equality.Semantic.DeepEqual(hv, wv) {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // jsonValue is v as encoding/json decodes it into an interface: maps,
