@@ -23,6 +23,15 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
     (`pkg/library/ctrlwire`, `test/librarytest` in a test), and a statement of
     the caller's own cannot see one, or write one without its rules.
     `TestAManagerServesAKindThatHasNoCRD`.
+  - **Each field manager writes only its share** (`pkg/library/ownership`,
+    the native-columns design §3, 2026-12-01): the table declares, per kind,
+    which `(manager, subresource)` writes which paths. In observe mode until
+    the cutover: every write is composed under the table beside server-side
+    apply and counted (`clustarr_library_ownership_{violations,divergences,
+    checked}_total`); nothing is refused yet. A repair or a tool writes as the
+    manager that owns the fields, a person's intent annotation as
+    `clustarr-ui`, never under a name of its own (`hack/transcoderetry`).
+    `TestEveryCensusPathHasItsWritersShare`, `TestEverySchemaPathHasAnOwner`.
   - **A write follows the apiserver's rules by running its code**: defaults,
     pruning and value checks from the kind's schema, field ownership by
     `k8s.io/apimachinery/pkg/util/managedfields`, the status subresource's
