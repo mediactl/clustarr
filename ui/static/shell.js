@@ -59,6 +59,34 @@
     if (body) body.focus({ preventScroll: true });
   });
 
+  // The installed app's resume point (layout.templ's appResume): this page
+  // and its scroll, saved when it is left or has lived 10 s; and the scroll
+  // a resume brought it back to.
+  if (navigator.standalone === true || matchMedia("(display-mode: standalone)").matches) {
+    var saveResume = function () {
+      try {
+        localStorage.setItem(
+          "clustarr:resume",
+          JSON.stringify({ url: location.pathname + location.search + location.hash, y: Math.round(window.scrollY), at: Date.now() }),
+        );
+      } catch (e) {}
+    };
+    setTimeout(saveResume, 10000);
+    window.addEventListener("pagehide", saveResume);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") saveResume();
+    });
+    try {
+      var resumeY = sessionStorage.getItem("clustarr:resume-y");
+      if (resumeY !== null) {
+        sessionStorage.removeItem("clustarr:resume-y");
+        window.addEventListener("load", function () {
+          window.scrollTo(0, +resumeY);
+        });
+      }
+    } catch (e) {}
+  }
+
   // The Liquid Glass shell (2026-11-28). html[data-scrolled] fades the
   // scroll-edge layer in under the toolbar once the page has moved;
   // html[data-title-collapsed] shows the page's name in the toolbar once its

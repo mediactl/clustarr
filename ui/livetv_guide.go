@@ -116,14 +116,26 @@ func (g guide) windowOf(t time.Time) int {
 	return int(t.Sub(g.from) / views.GuideWindow)
 }
 
-// window is window k's layer: its hours and the programmes starting in it.
-func (g guide) window(k int) views.GuideWindowView {
+// header is window k's time header: its hours.
+func (g guide) header(k int) views.GuideHeader {
 	start := g.from.Add(time.Duration(k) * views.GuideWindow)
-	w := views.GuideWindowView{K: k, Start: start, Rows: len(g.rows)}
-	for h := range int(views.GuideWindow / time.Hour) {
-		w.Hours = append(w.Hours, start.Add(time.Duration(h)*time.Hour))
+	h := views.GuideHeader{K: k}
+	for i := range int(views.GuideWindow / time.Hour) {
+		h.Hours = append(h.Hours, start.Add(time.Duration(i)*time.Hour))
 	}
-	for i, c := range g.rows {
+	return h
+}
+
+// tile is tile (k, b): the programmes starting in window k on the
+// channels of band b. A programme belongs to the window it starts in, so
+// one that began earlier and airs on into window k is the tile before's;
+// guide.js loads that tile with this one.
+func (g guide) tile(k, b int) views.GuideTile {
+	start := g.from.Add(time.Duration(k) * views.GuideWindow)
+	t := views.GuideTile{K: k, B: b}
+	last := min((b+1)*views.GuideBandRows, len(g.rows))
+	for i := b * views.GuideBandRows; i < last; i++ {
+		c := g.rows[i]
 		for _, p := range g.view.ByChannel[c.Number] {
 			at := p.Start
 			if at.Before(g.from) {
@@ -132,7 +144,7 @@ func (g guide) window(k int) views.GuideWindowView {
 			if g.windowOf(at) != k || !p.Stop.After(at) {
 				continue
 			}
-			w.Blocks = append(w.Blocks, views.GuideBlock{
+			t.Blocks = append(t.Blocks, views.GuideBlock{
 				IndexProgramme: p, Row: i, Start: at,
 				Left:  views.GuideMinutePx * at.Sub(start).Minutes(),
 				Width: max(views.GuideMinutePx*p.Stop.Sub(at).Minutes()-2, 1),
@@ -143,40 +155,30 @@ func (g guide) window(k int) views.GuideWindowView {
 			})
 		}
 	}
-	return w
+	return t
 }
 
-// sentinel is the element that loads window k when it scrolls into view,
-// nil outside the guide.
-func (g guide) sentinel(k, dir int) *views.GuideSentinel {
-	if k < 0 || k >= views.GuideWindows {
-		return nil
-	}
-	q := url.Values{}
-	for key, v := range g.query {
-		q[key] = v
-	}
-	q.Set("k", strconv.Itoa(k))
-	q.Set("dir", strconv.Itoa(dir))
-	return &views.GuideSentinel{K: k, Dir: dir, URL: "/livetv/guide/window?" + q.Encode()}
-}
-
-// handleLiveTVGuide renders the TV Guide: the window holding now - 30 min,
-// the one before it and the next, with a sentinel each way. The window
-// before is drawn because a programme belongs to the window it starts in:
-// without it, what began before the window's start and airs now (a game
-// from 19:00 at 20:45, past 00:00 UTC) was missing at the now line, and
-// the sentinel that loads it sat left of the view, which opens at now.
+// handleLiveTVGuide renders the TV Guide: every window's time header, a
+// placeholder for every tile, and drawn with the page the first band's
+// tiles of the window holding now - 30 min and the one before it (what
+// began before the window's start and airs now -- a game from 17:00 at
+// 19:10 -- is the window before's). guide.js fetches every other tile as
+// it nears the screen.
 func (s *Server) handleLiveTVGuide(w http.ResponseWriter, r *http.Request) {
 	g := s.loadGuide(r.Context(), r.URL.Query())
 	p := g.page
 	if g.view != nil {
 		p.Built, p.From, p.Rows = true, g.from, g.rows
-		k := min(max(g.windowOf(s.now().Add(-30*time.Minute)), 0), views.GuideWindows-1)
-		for i := max(k-1, 0); i <= min(k+1, views.GuideWindows-1); i++ {
-			p.Windows = append(p.Windows, g.window(i))
+		p.TileQuery = g.query.Encode()
+		for k := range views.GuideWindows {
+			p.Headers = append(p.Headers, g.header(k))
 		}
-		p.Before, p.After = g.sentinel(k-2, -1), g.sentinel(k+2, 1)
+		if len(g.rows) > 0 {
+			k := min(max(g.windowOf(s.now().Add(-30*time.Minute)), 0), views.GuideWindows-1)
+			for i := max(k-1, 0); i <= k; i++ {
+				p.Tiles = append(p.Tiles, g.tile(i, 0))
+			}
+		}
 	}
 	preloadable(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -185,27 +187,23 @@ func (s *Server) handleLiveTVGuide(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleLiveTVGuideWindow renders window k and the sentinel past it in its
-// direction: nothing for a window outside the guide.
-func (s *Server) handleLiveTVGuideWindow(w http.ResponseWriter, r *http.Request) {
+// handleLiveTVGuideTile renders tile (k, b)'s programmes, the body of its
+// placeholder: nothing for a tile outside the guide.
+func (s *Server) handleLiveTVGuideTile(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	k, err := strconv.Atoi(q.Get("k"))
-	if err != nil {
-		http.Error(w, "k is a window number", http.StatusBadRequest)
+	k, errK := strconv.Atoi(q.Get("k"))
+	b, errB := strconv.Atoi(q.Get("b"))
+	if errK != nil || errB != nil {
+		http.Error(w, "k and b are a window and a band", http.StatusBadRequest)
 		return
 	}
-	dir, _ := strconv.Atoi(q.Get("dir"))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	g := s.loadGuide(r.Context(), q)
-	if g.view == nil || k < 0 || k >= views.GuideWindows {
+	if g.view == nil || k < 0 || k >= views.GuideWindows || b < 0 || b >= views.GuideBands(len(g.rows)) {
 		return
 	}
-	var next *views.GuideSentinel
-	if dir == -1 || dir == 1 {
-		next = g.sentinel(k+dir, dir)
-	}
-	if err := views.GuideWindowPart(g.window(k), next).Render(r.Context(), w); err != nil {
-		logging.FromContext(r.Context()).Error("render a TV Guide window", "err", err)
+	if err := views.GuideTileView(g.tile(k, b)).Render(r.Context(), w); err != nil {
+		logging.FromContext(r.Context()).Error("render a TV Guide tile", "err", err)
 	}
 }
 

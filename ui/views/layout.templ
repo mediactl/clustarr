@@ -407,6 +407,7 @@ templ Shell(c Chrome) {
 				<link rel="apple-touch-startup-image" media={ l.Media(false) } href={ l.Href(false) }/>
 				<link rel="apple-touch-startup-image" media={ l.Media(true) } href={ l.Href(true) }/>
 			}
+			@appResume()
 			<link rel="stylesheet" href="/static/app.css"/>
 			<script src="/static/htmx.min.js"></script>
 			<script src="/static/htmx-ext-sse.js"></script>
@@ -700,6 +701,34 @@ templ tabBar(c Chrome) {
 // be seen.
 templ actionStatusRegion() {
 	<div id="action-status" aria-live="polite" class="fixed top-[calc(env(safe-area-inset-top)+0.75rem)] left-1/2 z-[60] w-max max-w-[90vw] -translate-x-1/2 empty:hidden"></div>
+}
+
+// appResume reopens an installed app where it was (the owner, 2026-12-01:
+// "the screen goes black and returns to the dashboard"). iOS relaunches a
+// Home Screen app at its start -- the Dashboard -- whenever it has evicted
+// or lost the app's process, which it does to a backgrounded app within
+// minutes and to one over its memory budget at once. On a fresh launch
+// (a new session) landing on the Dashboard, it goes to the page shell.js
+// last saved, once: the save is consumed, and shell.js writes it again only
+// when that page is left or has lived 10 s, so a page that crashes sooner
+// is never reopened twice. A browser tab is left alone.
+templ appResume() {
+	<script>
+(function () {
+  if (!(navigator.standalone === true || matchMedia("(display-mode: standalone)").matches)) return;
+  try {
+    var fresh = !sessionStorage.getItem("clustarr:session");
+    sessionStorage.setItem("clustarr:session", "1");
+    if (!fresh || location.pathname !== "/dashboard" || location.search) return;
+    var saved = JSON.parse(localStorage.getItem("clustarr:resume") || "null");
+    localStorage.removeItem("clustarr:resume");
+    if (!saved || typeof saved.url !== "string" || saved.url.charAt(0) !== "/" || saved.url.charAt(1) === "/") return;
+    if (saved.url.split("?")[0] === "/dashboard" || Date.now() - saved.at > 7 * 86400000) return;
+    sessionStorage.setItem("clustarr:resume-y", String(saved.y || 0));
+    location.replace(saved.url);
+  } catch (e) {}
+})();
+	</script>
 }
 
 // shellBoot runs before the page body is parsed, which a deferred script

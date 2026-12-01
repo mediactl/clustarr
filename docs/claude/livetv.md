@@ -799,3 +799,21 @@ out with `exclude`. **The cluster-plex half** (builder from this XMLTV, the
 first PMS load imported and later ones refused) is `plex.liveTV.xmltvGuide:
 pms | manager` there; clustarr's contract is the profile above.
 
+- **The TV Guide is tiles (2026-12-01, the owner's report that the
+  installed app "appears to periodically crash" on iOS).** The whole guide
+  in one page was 8,949 programmes, 21.6 MB of HTML, 414k nodes, 33 s to
+  load and 1.8-2.0 GB of renderer memory on a phone-sized Chromium, past
+  what iOS lets a web app keep. Now a tile is one six-hour window by
+  `views.GuideBandRows` (20) channels: the page draws every window's hours,
+  a placeholder per tile and the first band of the window around now and the
+  one before it (`/livetv/guide/tile?k=&b=` serves the rest).
+  - `guide.js` loads a tile near the view, with the tile before it in its
+    band (a programme belongs to the window it starts in, so what airs on
+    from the window before is that tile's), and empties it far away.
+  - The channel column's logos come and go by band the same way.
+  - Which tiles is arithmetic on the two scrolls: an IntersectionObserver
+    sees only one, since `#guide-scroll` clips what its margins would reach.
+  - A programme is plain markup on `[data-programme]` and `[data-guide-pill]`
+    hooks, not the vendored button and badge (3.8 KB of classes each).
+  - Measured: 0.9 MB, 0.7-1.7 s, 297 programmes at load, at most 1,512
+    after walking every channel and a day sideways (62k nodes).
