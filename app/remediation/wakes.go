@@ -156,6 +156,10 @@ type wakeTable struct {
 	// settleQuiet and settlePoll are the quiet that ends a start and how
 	// often it is looked for; a test shortens them.
 	settleQuiet, settlePoll time.Duration
+	// answers are the live record answers not yet seen taken in
+	// (answercheck.go), timed by clock: the passes' own.
+	answers map[Key]*answerCheck
+	clock   func() time.Time
 }
 
 // StartUpPass says that a manager's start passes every key: the caches'
@@ -298,6 +302,7 @@ func (w *wakeTable) noteAt(k Key, trigger string, at wakeAt, delayed bool) {
 		return
 	}
 	w.liveWake(k, trigger, at)
+	w.armAnswerCheck(k, trigger, at)
 	metrics.RemediationWakesTotal.WithLabelValues(string(k.Kind), trigger).Inc()
 	w.mu.Lock()
 	if !delayed {

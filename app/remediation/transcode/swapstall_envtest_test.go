@@ -24,12 +24,15 @@ import (
 	"testing"
 	"time"
 
+	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/transcode/task"
 	"github.com/mediactl/clustarr/app/transcode/worker"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // A swap whose probe the agent answers some seconds after the request --
@@ -79,8 +82,21 @@ func TestATranscodeRunHereWhoseSwapProbeIsAnsweredLaterIsIncorporated(t *testing
 		}
 		return worker.Outcome{Code: worker.ExitOK, Result: &task.Result{OutputPath: tk.OutputPath, OutputSizeBytes: int64(len("encoded"))}}
 	})
+	taken, stalled := answerChecks("clustarr-probes", "taken"), answerChecks("clustarr-probes", "stalled")
 	mf := h.file(t, "heat-1995")
 	waitFile(t, h.c, mf, "Swapping", phase(catalogv1alpha1.TranscodePhaseSwapping))
 	got := waitFile(t, h.c, mf, "the swap is incorporated after a late probe answer", phase(catalogv1alpha1.TranscodePhaseSucceeded))
 	require.True(t, strings.HasSuffix(got.Spec.Path, ".mp4"), "the path takeover")
+	// The stall detector saw the probe answers taken in by their own wakes.
+	assert.Greater(t, answerChecks("clustarr-probes", "taken"), taken, "no probe answer was checked: the detector is not wired")
+	assert.Equal(t, stalled, answerChecks("clustarr-probes", "stalled"))
+}
+
+// answerChecks reads clustarr_remediation_answer_checks_total.
+func answerChecks(bucket, result string) float64 {
+	var m dto.Metric
+	if err := metrics.RemediationAnswerChecksTotal.WithLabelValues(bucket, result).Write(&m); err != nil {
+		return -1
+	}
+	return m.GetCounter().GetValue()
 }
