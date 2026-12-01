@@ -267,7 +267,12 @@ func Decide(v View, admit func(durable string, seq int64) dispatch.Decision, pac
 	// Due-ness is decided on the bookkeeping this pass writes: a fold is
 	// the Episode's search, so its backoff starts at the season's answer and
 	// its next search is IndexOnly -- not a live search in the same pass.
-	v.Attempts, v.LastSearched = p.Attempts, p.LastSearchedAt
+	// The donor's attempts too: read stale, a donor search just answered
+	// was judged never searched, a first one, and with the leader's donor
+	// budget spent its next moment was dropped -- no due time, and nothing
+	// else wakes an Episode for its donorSearchAttempts (talos, 2026-12-01:
+	// eight second donor searches ran only when a restart passed them).
+	v.Attempts, v.LastSearched, v.DonorAttempts = p.Attempts, p.LastSearchedAt, p.DonorAttempts
 
 	// 2. A dispatch nobody answered closes as timed out, uncounted.
 	if d.InFlight() && now.Sub(d.DispatchedAt.Time) >= Timeout {
