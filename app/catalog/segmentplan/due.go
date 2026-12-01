@@ -55,3 +55,27 @@ func Due(mf *catalogv1alpha1.MediaFile, now time.Time) bool {
 	}
 	return false
 }
+
+// DueAt is when mf becomes Due with nothing else moving: an analysis
+// Error's analysisErrorTTL end. Zero when mf is Due now, or when only a new
+// probe or analyzer would make it so. The planner names it as its due time:
+// until set 17's kill start (2026-12-01) nothing did, and a failed
+// analysis's retry waited for whatever woke the file next -- there, the
+// start-up pass, hours late.
+func DueAt(mf *catalogv1alpha1.MediaFile, now time.Time) time.Time {
+	if Due(mf, now) {
+		return time.Time{}
+	}
+	switch mf.Spec.MediaRef.Kind {
+	case commonv1.MediaKindMovie, commonv1.MediaKindEpisode:
+	default:
+		return time.Time{}
+	}
+	if mf.Status.MediaInfo == nil || mf.Status.ProbeHash == "" || mf.Status.Markers == nil || mf.Status.Markers.Analysis == nil {
+		return time.Time{}
+	}
+	if a := mf.Status.Markers.Analysis; a.Result == catalogv1alpha1.MarkersError {
+		return a.AnalyzedAt.Add(analysisErrorTTL)
+	}
+	return time.Time{}
+}

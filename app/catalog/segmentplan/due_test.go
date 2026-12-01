@@ -68,4 +68,21 @@ func TestDue(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) { assert.Equal(t, tt.due, segmentplan.Due(tt.mf, now)) })
 	}
+
+	// DueAt names the moment a file not due becomes due with nothing else
+	// moving -- an Error's day -- and nothing where no time does, or where
+	// the file is due already; Due holds from that moment on (set 17's
+	// kill start: no planner named it, and a failed analysis waited for the
+	// start-up pass).
+	at := map[string]time.Time{"an error an hour ago": now.Add(23 * time.Hour)}
+	for _, tt := range tests {
+		t.Run("DueAt/"+tt.name, func(t *testing.T) {
+			want := at[tt.name]
+			assert.Equal(t, want, segmentplan.DueAt(tt.mf, now))
+			if !want.IsZero() {
+				assert.False(t, segmentplan.Due(tt.mf, want.Add(-time.Second)))
+				assert.True(t, segmentplan.Due(tt.mf, want))
+			}
+		})
+	}
 }
