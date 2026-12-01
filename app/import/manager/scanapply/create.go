@@ -29,8 +29,8 @@ import (
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	metav1ac "k8s.io/client-go/applyconfigurations/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -632,22 +632,27 @@ func (a *Applier) audiobookAuthor(ctx context.Context, ns, folder string) (strin
 // Artist its controller), and unmonitored, since it is there for the files
 // on disk and never to be searched. The Album reconciler lists its tracks,
 // and the next scan of the artist's folder attributes its files.
+//
+// It is a create, and an album that exists already is left as it is: a
+// second find of it sends nothing, so a person who monitored it since
+// keeps it monitored (the native-columns design, §3.2: this write only ever
+// meant to create, and an apply that finds a live object is judged as a
+// write to its fields).
 func (a *Applier) applyAlbum(
 	ctx context.Context, ns, name string, c *schema.ItemCreate, artist *catalogv1alpha1.Artist,
 ) error {
-	ac := catalogac.Album(name, ns).
-		WithOwnerReferences(metav1ac.OwnerReference().
-			WithAPIVersion(catalogv1alpha1.GroupVersion.String()).
-			WithKind("Artist").
-			WithName(artist.Name).
-			WithUID(artist.UID).
-			WithController(true).
-			WithBlockOwnerDeletion(true)).
-		WithSpec(catalogac.AlbumSpec().
-			WithArtistRef(artist.Name).
-			WithReleaseGroupID(c.ReleaseGroupID).
-			WithMonitored(false))
-	if _, err := k8s.Apply(ctx, a.Client, mediafilespec.FieldManager, ac); err != nil {
+	al := &catalogv1alpha1.Album{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: name, Namespace: ns,
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: catalogv1alpha1.GroupVersion.String(), Kind: "Artist",
+				Name: artist.Name, UID: artist.UID,
+				Controller: new(true), BlockOwnerDeletion: new(true),
+			}},
+		},
+		Spec: catalogv1alpha1.AlbumSpec{ArtistRef: artist.Name, ReleaseGroupID: c.ReleaseGroupID, Monitored: new(false)},
+	}
+	if err := a.Client.Create(ctx, al, client.FieldOwner(string(mediafilespec.FieldManager))); err != nil && !apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("scanapply: create album %s: %w", name, err)
 	}
 	return nil

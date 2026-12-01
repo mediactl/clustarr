@@ -24,7 +24,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // of the profile's current hash); nothing else of a row is written.
 //
 // It reads and prints by default. With --apply it writes, through the
-// store's own Patch, as the field manager "transcoderetry".
+// store's own merge patch, as the field manager "clustarr-ui": a person's
+// intent annotation is the ui's share of the object (the native-columns
+// design, §3.2), whichever tool sets it.
 //
 //	CLUSTARR_LIBRARY_DSN=... go run ./hack/transcoderetry --namespace clustarr-system \
 //	    --match 'output is ' [--reason VerifyFailed] [--apply]
@@ -118,7 +120,7 @@ func run(ctx context.Context) error {
 		if !*apply {
 			continue
 		}
-		if _, err := store.Patch(ctx, sch, r.Namespace, r.Name, patch, "transcoderetry", false); err != nil {
+		if _, err := store.Patch(ctx, sch, r.Namespace, r.Name, patch, "clustarr-ui", false); err != nil {
 			return fmt.Errorf("%s: %w (%d written before it)", r.Name, err, written)
 		}
 		written++
