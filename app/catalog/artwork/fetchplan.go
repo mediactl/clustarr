@@ -166,6 +166,11 @@ func PlanFetch(sources map[catalogv1alpha1.ImageType]Source, objects map[catalog
 			// fetched. A poster stored plain has none and wants none.
 			(t == catalogv1alpha1.ImageTypePoster && obj.Titled && obj.Compact != src.CompactMark())
 		if !need {
+			// Fetched again at RefetchAge, which nothing else wakes the
+			// item for (the stranded-due audit's I4, 2026-12-01).
+			if next := obj.UpdatedAt.Add(RefetchAge); p.Due.IsZero() || next.Before(p.Due) {
+				p.Due = next
+			}
 			continue
 		}
 		if f, failed := failures[t]; failed && f.URL == src.URL && now.Before(f.At.Add(FailureRetry)) {
