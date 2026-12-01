@@ -320,7 +320,7 @@ func mapAudiobook(raw *audiobookResponse, region string) *metadata.Audiobook {
 // errors. A 200 body is read through metadata.DecodeJSON's cap; every other
 // status is answered from the status alone, its body never read.
 func (c *Client) doGet(ctx context.Context, path string, out any) error {
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)

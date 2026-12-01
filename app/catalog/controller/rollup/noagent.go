@@ -18,14 +18,18 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package rollup
 
 import (
+	"fmt"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/events/schema"
 )
 
 // KeptWithoutAgent reports a listing lookup that failed for want of an
 // agent -- nothing served the verb (NoAgent), or the agent refused it as
-// busy (AgentBusy) -- on an item that has a synced condition at all. Such a
+// busy (AgentBusy), its own rate limiter's refusal included (GatewayError)
+// -- on an item that has a synced condition at all. Such a
 // failure changes nothing on the item (the architect's rulings on sets 15,
 // 16 and 16b, 2026-11-29): an unavailable agent is not an answer, and
 // status moves only on one -- a listing that changed, or one that is
@@ -51,4 +55,21 @@ func KeptWithoutAgent(conds []metav1.Condition, synced string, err error) bool {
 		}
 	}
 	return false
+}
+
+// GatewayError is a metadata lookup's in-body failure as an error, nil when
+// the gateway answered. A lookup its own rate limiter turned away
+// (resp.Busy) reads as a busy agent, events.ErrResponderBusy: unanswered,
+// not failed, so KeptWithoutAgent keeps the synced condition an item
+// stores (the architect's A3 on set 17's kill start, 2026-12-01, where
+// MusicBrainz's one request a second turned 121 Artists' listings away and
+// each stored RPCError over albums it had synced).
+func GatewayError(resp schema.MetadataResponse) error {
+	switch {
+	case resp.Error == "":
+		return nil
+	case resp.Busy:
+		return fmt.Errorf("metadata gateway: %s: %w", resp.Error, events.ErrResponderBusy)
+	}
+	return fmt.Errorf("metadata gateway: %s", resp.Error)
 }

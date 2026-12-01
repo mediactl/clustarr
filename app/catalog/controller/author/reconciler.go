@@ -735,8 +735,8 @@ func (r *Reconciler) syncBooks(ctx context.Context, a *catalogv1alpha1.Author, n
 	if rpcErr := r.Bus.Request(rpcCtx, events.RPCMetadataLookup, req, &resp); rpcErr != nil {
 		return out, events.DescribeRequestError(events.RPCMetadataLookup, rpcErr)
 	}
-	if resp.Error != "" {
-		return out, fmt.Errorf("metadata gateway: %s", resp.Error)
+	if err := rollup.GatewayError(resp); err != nil {
+		return out, err
 	}
 
 	fetched := make([]metadata.Book, 0, len(resp.Results))

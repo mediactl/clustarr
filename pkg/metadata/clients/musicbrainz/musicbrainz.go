@@ -172,7 +172,7 @@ func (c *Client) SearchArtists(ctx context.Context, q string) ([]metadata.Search
 	defer span.End()
 	logger := logging.FromContext(ctx)
 
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
@@ -210,7 +210,7 @@ func (c *Client) Artist(ctx context.Context, mbArtistID string) (*metadata.Artis
 	defer span.End()
 	logger := logging.FromContext(ctx)
 
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func (c *Client) Albums(ctx context.Context, mbArtistID string) ([]metadata.Albu
 	defer span.End()
 	logger := logging.FromContext(ctx)
 
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
@@ -249,7 +249,7 @@ func (c *Client) Albums(ctx context.Context, mbArtistID string) ([]metadata.Albu
 	offset := 0
 	for page := 0; page < maxReleaseGroupPages; page++ {
 		if page > 0 {
-			if err := c.limiter.Wait(ctx); err != nil {
+			if err := metadata.Wait(ctx, c.limiter); err != nil {
 				tracing.RecordError(span, err)
 				return nil, err
 			}
@@ -293,7 +293,7 @@ func (c *Client) Album(ctx context.Context, mbReleaseGroupID string) (*metadata.
 	defer span.End()
 	logger := logging.FromContext(ctx)
 
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
@@ -331,7 +331,7 @@ func (c *Client) releases(ctx context.Context, mbReleaseGroupID string) ([]metad
 	var out []metadata.AlbumRelease
 	offset := 0
 	for page := 0; page < maxReleasePages; page++ {
-		if err := c.limiter.Wait(ctx); err != nil {
+		if err := metadata.Wait(ctx, c.limiter); err != nil {
 			return nil, err
 		}
 		pageCtx, outcome := withOutcome(ctx)

@@ -842,8 +842,8 @@ func (r *Reconciler) syncTracks(ctx context.Context, alb *catalogv1alpha1.Album,
 		if rpcErr := r.Bus.Request(rpcCtx, events.RPCMetadataLookup, req, &resp); rpcErr != nil {
 			return failed(events.DescribeRequestError(events.RPCMetadataLookup, rpcErr))
 		}
-		if resp.Error != "" {
-			return failed(fmt.Errorf("metadata gateway: %s", resp.Error))
+		if err := rollup.GatewayError(resp); err != nil {
+			return failed(err)
 		}
 		var fetched pkgmetadata.Album
 		if len(resp.Result) > 0 {

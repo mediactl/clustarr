@@ -33,6 +33,11 @@ var (
 	// ErrRateLimited means the provider is throttling this client.
 	// RateLimitedError wraps it with a Retry-After hint.
 	ErrRateLimited = errors.New("metadata: rate limited")
+	// ErrLimiterRefused means this process's own rate limiter would not
+	// admit the call before the caller's deadline (Wait): the provider was
+	// not asked. It is not the provider throttling (ErrRateLimited); asked
+	// again later, the call can succeed.
+	ErrLimiterRefused = errors.New("metadata: the rate limiter cannot admit the call before the deadline")
 	// ErrAuth means the provider rejected the client's credentials (an
 	// HTTP 401/403, or an authentication flow -- TVDB's login -- failing
 	// outright).

@@ -38,7 +38,7 @@ func (c *Client) Collection(ctx context.Context, id string) (*metadata.Collectio
 		tracing.RecordError(span, err)
 		return nil, err
 	}
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
