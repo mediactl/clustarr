@@ -21,12 +21,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/controller/wantedcron"
 	"github.com/mediactl/clustarr/app/catalog/searchplan"
 	"github.com/mediactl/clustarr/app/remediation/remediationtest"
+	"github.com/mediactl/clustarr/pkg/events/schema"
 )
 
 // The search's time test, an item's and a season's: a task in flight that
@@ -62,4 +65,49 @@ func TestASearchInFlightPlansTheSameUntilItsTick(t *testing.T) {
 		require.NoError(t, err)
 		t.Logf("read %d times", n)
 	})
+}
+
+// A donor search's answer names the next donor search as its due time,
+// though the leader's donor budget is spent (talos, 2026-12-01: eight
+// episodes' second donor searches, due 18:04-18:20, ran only when a
+// restart passed them). The pass that took the first answer in judged the
+// donor search from the attempts it had read -- never searched, so a first
+// one -- and with the sweep's budget spent minutes after the 12:00 refill,
+// dropped the moment: no due time, and nothing else wakes an Episode for
+// its own donorSearchAttempts. Read at every moment up to the due time.
+func TestADonorSearchsAnswerNamesTheNextOne(t *testing.T) {
+	v := itemView("s01e08", t0)
+	v.Wanted = false // the video is had; its audio is not
+	v.Donor = &schema.DonorWant{Languages: []string{"en"}, Anchor: "ja"}
+	v.DonorBudget = true
+	first := searchplan.Decide(v, admitAll, func() time.Time { return t0 })
+	require.NotNil(t, first.Publish)
+	require.True(t, first.Publish.FirstLiveDonor, "setup: the first donor search, on the sweep's budget")
+
+	from := t0.Add(time.Minute)
+	answered := carry(v, first, from)
+	answered.Record = answer(first, t0.Add(30*time.Second), false)
+	answered.Record.Purpose = schema.SearchPurposeAudioDonor
+	answered.DonorBudget = false // the sweep's twenty spent
+	took := searchplan.Decide(answered, admitAll, func() time.Time { return from })
+	require.True(t, took.Answered)
+	require.EqualValues(t, 1, took.DonorAttempts.Count)
+
+	plan := func(at time.Time) (bool, time.Time) {
+		if at.Equal(from) {
+			p := searchplan.Decide(answered, admitAll, func() time.Time { return at })
+			return p.Publish != nil, p.Due
+		}
+		p := searchplan.Decide(carry(answered, took, at), admitAll, func() time.Time { return at })
+		return p.Publish != nil, p.Due
+	}
+	_, due := plan(from)
+	assert.Equal(t, wantedcron.DueAt(took.DonorAttempts, "uid-s01e08/donor"), due, "the taking-in pass names the next donor search")
+	n, err := remediationtest.HoldsAcross(from, []time.Time{t0, from}, []time.Duration{wantedcron.MinimumGap, searchplan.Timeout, searchplan.RepublishEvery}, plan)
+	require.NoError(t, err)
+	t.Logf("read %d times", n)
+	next := searchplan.Decide(carry(answered, took, due), admitAll, func() time.Time { return due })
+	require.NotNil(t, next.Publish, "at its due time the second donor search goes")
+	assert.Equal(t, schema.SearchPurposeAudioDonor, next.Publish.Payload.Purpose)
+	assert.False(t, next.Publish.FirstLiveDonor, "a second donor search spends no budget")
 }
