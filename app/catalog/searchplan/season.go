@@ -125,6 +125,14 @@ type SeasonFacts struct {
 	// 2026-11-03): two or more ask for the season, and they wait for it
 	// (View.SeasonReplaces).
 	ReplaceDue int
+	// ReplaceAt is when ReplaceDue reaches two with nothing else moving:
+	// the later of the next such episodes' own due times; zero when it
+	// already has, or never will by time alone. The Series names it as its
+	// due time while it asks for no season (the stranded-due audit's I3,
+	// 2026-12-01): episodes overdue together -- as a start finds them --
+	// wait for their season and name nothing, and a Series not due then
+	// would ask for it only when something else woke it.
+	ReplaceAt time.Time
 	// BacklogDue counts the Wanted episodes, no live grab covering them,
 	// that hold a backlog grant (backlog search design): two or more ask
 	// for the season, and they wait for it (View.SeasonBacklog).
@@ -259,6 +267,8 @@ func DecideSeasons(v SeasonView, admit func(durable string, seq int64) dispatch.
 			before = nil
 		} else if !wait.IsZero() {
 			p.Due = wait
+		} else if at := replaceAt(v, now); !at.IsZero() {
+			p.Due = at
 		}
 	}
 
@@ -451,6 +461,24 @@ func start(v SeasonView, req SeasonRequest, now time.Time) *catalogv1alpha1.Seas
 		st.Seasons = st.Seasons[:maxSeasons]
 	}
 	return st
+}
+
+// replaceAt is the earliest moment a season of v would be asked for by
+// ReplaceDue reaching two (SeasonFacts.ReplaceAt), zero for none.
+func replaceAt(v SeasonView, now time.Time) time.Time {
+	var at time.Time
+	if !v.Monitored {
+		return at
+	}
+	for _, f := range v.Seasons {
+		if f.Number == 0 || !f.Monitored || f.Downloading != 0 || !f.ReplaceAt.After(now) {
+			continue
+		}
+		if at.IsZero() || f.ReplaceAt.Before(at) {
+			at = f.ReplaceAt
+		}
+	}
+	return at
 }
 
 // automaticSeasons are the seasons the automatic season search asks for:
