@@ -225,7 +225,7 @@ The table ships first, in **today's** store, with `ownership.Compose(live, write
 
 Beside every write, today's store records:
 - **violations:** writes that would be refused, in `clustarr_library_ownership_violations_total{kind,manager,subresource}`;
-- **divergences:** the composed object differs from what server-side apply produced, in `clustarr_library_ownership_divergences_total{kind,manager,subresource}`, with a log line naming the path (never a value);
+- **divergences:** the composed object differs from what server-side apply produced, or the holder sets static ownership would keep after the write differ from the ones server-side apply recorded (`holders(<path>)`), in `clustarr_library_ownership_divergences_total{kind,manager,subresource}`, with a log line naming the path (never a value). The holder comparison proves the shared paths' rule write by write: observe mode reads the holders before each write from server-side apply's records, so a wrong join or take shows only there;
 - **coverage:** writes checked per share, in `clustarr_library_ownership_checked_total{kind,manager,subresource}`.
 
 It refuses nothing, and changes nothing that is written.
