@@ -50,8 +50,10 @@ const (
 	StageArtwork   ItemStageName = "artwork"
 	StageOverlay   ItemStageName = "overlay"
 	// StageImageSet chooses a Movie's or Series' MediUX image set into
-	// status.imageSet (spec 2026-10-22), before artwork so a chosen poster
-	// is fetched on the pass that sees it.
+	// status.imageSet (spec 2026-10-22). Every stage plans from the view
+	// the pass began with, so a set that moves the artwork asks the item
+	// passed again (Again), and the artwork stage fetches what it names
+	// on that pass.
 	StageImageSet ItemStageName = "imageset"
 	// StageNFO writes an Artist's, Album's, Author's or Audiobook's
 	// artist.nfo/album.nfo and images beside its files through the import
