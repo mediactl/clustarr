@@ -272,25 +272,25 @@ func TestTheStartUpPassIsHeldAgainstTheReckoning(t *testing.T) {
 	unknown := func() float64 { return counted(t, metrics.StartShadowUnknownTotal, "Movie") }
 	m0, o0, u0 := missed(), over(), unknown()
 
-	w.judge(ctx, media("Movie", "heat"), atStart, &passInfo{}) // named, wrote nothing
+	w.judge(ctx, media("Movie", "heat"), atStart, &passInfo{}, time.Now()) // named, wrote nothing
 	assert.Equal(t, o0+1, over())
-	w.judge(ctx, media("Movie", "heat"), atStart, wrote) // a later pass of it: named, so explained
+	w.judge(ctx, media("Movie", "heat"), atStart, wrote, time.Now()) // a later pass of it: named, so explained
 	assert.Equal(t, m0, missed(), "a named key's later pass was a miss")
 	assert.Equal(t, u0, unknown(), "a named key's later pass was unknown")
 	assert.Equal(t, o0+1, over(), "a named key was counted over-woken twice")
 
-	w.judge(ctx, media("Movie", "missed"), atStart, wrote)
+	w.judge(ctx, media("Movie", "missed"), atStart, wrote, time.Now())
 	assert.Equal(t, m0+1, missed(), "a key the start-up pass wrote for, not named and not due, is not a miss")
-	w.judge(ctx, media("Movie", "never-recorded"), atStart, wrote)
+	w.judge(ctx, media("Movie", "never-recorded"), atStart, wrote, time.Now())
 	assert.Equal(t, u0+1, unknown())
-	w.judge(ctx, media("Movie", "due"), atStart, wrote)
-	w.judge(ctx, media("Movie", "live"), live, wrote)
-	w.judge(ctx, media("Movie", "quiet"), atStart, &passInfo{})
+	w.judge(ctx, media("Movie", "due"), atStart, wrote, time.Now())
+	w.judge(ctx, media("Movie", "live"), live, wrote, time.Now())
+	w.judge(ctx, media("Movie", "quiet"), atStart, &passInfo{}, time.Now())
 	assert.Equal(t, m0+1, missed(), "a due key, a pass a live trigger explains, or a pass that wrote nothing was a miss")
 	assert.Equal(t, u0+1, unknown())
 
 	w.closeShadow()
-	w.judge(ctx, media("Movie", "missed"), atStart, wrote)
+	w.judge(ctx, media("Movie", "missed"), atStart, wrote, time.Now())
 	assert.Equal(t, m0+1, missed(), "a pass after the start settled was held against the reckoning")
 
 	// A watched kind with rows and no cursor: the first start that records
@@ -299,7 +299,7 @@ func TestTheStartUpPassIsHeldAgainstTheReckoning(t *testing.T) {
 	require.NoError(t, w2.reckon(ctx, ws2, get2, nil))
 	assert.Equal(t, []string{kindSource("MediaFile")}, w2.shadow.blind)
 	assert.False(t, w2.shadow.armed)
-	w2.judge(ctx, media("Movie", "missed"), atStart, wrote)
+	w2.judge(ctx, media("Movie", "missed"), atStart, wrote, time.Now())
 	assert.Equal(t, m0+1, missed(), "a start with nothing to reckon from counted a miss")
 }
 
@@ -939,16 +939,16 @@ func TestAPassThatWroteOnlyPacedRequestsIsNoMiss(t *testing.T) {
 	missed := func() float64 { return counted(t, metrics.StartShadowMissedTotal, "MediaFile", "markers") }
 	early := func() float64 { return counted(t, metrics.StartShadowPacedTotal, "MediaFile", "markers") }
 	m0, e0 := missed(), early()
-	w.judge(context.Background(), media(KindMediaFile, "analysed"), atStart, note(paced))
+	w.judge(context.Background(), media(KindMediaFile, "analysed"), atStart, note(paced), time.Now())
 	assert.Equal(t, m0, missed(), "a pass that wrote only a paced request was a miss")
 	assert.Equal(t, e0+1, early())
-	w.judge(context.Background(), media(KindMediaFile, "moved"), atStart, note(paced, plain))
+	w.judge(context.Background(), media(KindMediaFile, "moved"), atStart, note(paced, plain), time.Now())
 	assert.Equal(t, m0+1, missed())
 	assert.Equal(t, e0+1, early())
 	// A paced request for a key with no due time on record: nothing would
 	// pass that key once a start leaves it alone. That is the stranded
 	// case, and it shows as a miss.
-	w.judge(context.Background(), media(KindMediaFile, "stranded"), atStart, note(paced))
+	w.judge(context.Background(), media(KindMediaFile, "stranded"), atStart, note(paced), time.Now())
 	assert.Equal(t, m0+2, missed(), "a paced request with no stored due time to be written at was not a miss")
 	assert.Equal(t, e0+1, early())
 }

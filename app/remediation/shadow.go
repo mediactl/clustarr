@@ -136,6 +136,9 @@ type shadowStart struct {
 	held map[Key]heldMiss
 	woke map[Key]map[string]bool
 	live map[string]int
+	// timers are the due times passes of this start asked for, each key's
+	// in order, with whether the pass that asked was explained (T1).
+	timers map[Key][]askedTimer
 	// leased is when this manager came to hold the lease: a worker's
 	// answer to a request made before it is no consequence of the start-up
 	// pass (livewake.go's R1b).
@@ -539,15 +542,19 @@ func startPass(triggers []string) bool {
 // for a key neither named nor due, is a miss -- unless no pass of the key
 // was ever recorded (unknown: the first start that records them). A pass
 // with any live trigger is explained by it.
-func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *passInfo) {
+//
+// It reports whether the pass was explained -- named, due, woken by a live
+// trigger, or run on a timer an explained pass of the key asked for (T1)
+// -- for the timer the pass may ask for in its turn (askedTimer).
+func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *passInfo, now time.Time) (explained bool) {
 	sh := w.shadow
 	if sh == nil {
-		return
+		return false
 	}
 	sh.mu.Lock()
 	if sh.closed || sh.wake == nil {
 		sh.mu.Unlock()
-		return
+		return false
 	}
 	passed, named := sh.wake[k]
 	_, due := sh.due[k]
@@ -555,23 +562,25 @@ func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *p
 	if named {
 		sh.wake[k] = true
 	}
+	timed := timerOnly(triggers) && sh.firedTimerLocked(k, now)
 	sh.mu.Unlock()
+	explained = named || due || !startPass(triggers) || timed
 	switch {
 	case named:
 		if !passed && !info.wrote {
 			metrics.StartShadowOverwokenTotal.WithLabelValues(string(k.Kind)).Inc()
 		}
-		return
-	case !armed || !info.wrote || due || !startPass(triggers):
-		return
+		return explained
+	case !armed || !info.wrote || explained:
+		return explained
 	}
 	known, err := sh.reader.Known(ctx, k)
 	if err != nil {
-		return
+		return false
 	}
 	if !known {
 		metrics.StartShadowUnknownTotal.WithLabelValues(string(k.Kind)).Inc()
-		return
+		return false
 	}
 	if info.pacedOnly {
 		// It wrote only requests that were waiting for a slot in the record
@@ -581,13 +590,13 @@ func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *p
 		// once nothing passes it at a start, and that is a miss.
 		if has, err := sh.reader.HasDue(ctx, k); err == nil && has {
 			metrics.StartShadowPacedTotal.WithLabelValues(string(k.Kind), info.by).Inc()
-			return
+			return false
 		}
 	}
 	// A write a leader-local ledger's own wake would have made: held until
 	// the start settles, and counted apart if that wake comes (livewake.go).
 	if sh.holdMiss(k, info, triggers) {
-		return
+		return false
 	}
 	metrics.StartShadowMissedTotal.WithLabelValues(string(k.Kind), info.by).Inc()
 	sh.mu.Lock()
@@ -607,6 +616,73 @@ func (w *wakeTable) judge(ctx context.Context, k Key, triggers []string, info *p
 		}
 		logging.FromContext(ctx).Info("remediation: the start-up pass wrote for a key a resumable start would not have woken", args...)
 	}
+	return false
+}
+
+// askedTimer is a due time a pass of the start asked for (T1): explained
+// when the pass that asked was.
+type askedTimer struct {
+	due       time.Time
+	explained bool
+}
+
+// timerOnly reports a pass the queue's timer alone asked for.
+func timerOnly(triggers []string) bool {
+	if len(triggers) == 0 {
+		return false
+	}
+	for _, t := range triggers {
+		if t != TriggerTimer {
+			return false
+		}
+	}
+	return true
+}
+
+// askedTimer records the due time the pass of k that just ended asked for,
+// and whether that pass was explained (the architect's T1 on set 18's kill
+// start, 2026-12-01: a live wake of an Episode during the start asked for a
+// retry, and the retry, triggered by the timer alone, was judged as the
+// start-up pass's own).
+func (w *wakeTable) askedTimer(k Key, due time.Time, explained bool) {
+	sh := w.shadow
+	if sh == nil {
+		return
+	}
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if sh.closed || sh.wake == nil {
+		return
+	}
+	if sh.timers == nil {
+		sh.timers = map[Key][]askedTimer{}
+	}
+	sh.timers[k] = append(sh.timers[k], askedTimer{due: due, explained: explained})
+}
+
+// firedTimerLocked reports whether the timer that fired a timer-only pass
+// of k at now was asked for by an explained pass (T1). The queue keeps a
+// key's earliest pending due time, so the timer that fired is the earliest
+// asked for that has come (a second's slack; a pass runs late, never
+// early, under a start's backlog); every timer that has come fired with
+// it, and is spent. None that has come is a timer of unknown origin --
+// one asked for before the start -- and explains nothing. sh.mu is held.
+func (sh *shadowStart) firedTimerLocked(k Key, now time.Time) bool {
+	ts := sh.timers[k]
+	if len(ts) == 0 {
+		return false
+	}
+	slices.SortStableFunc(ts, func(a, b askedTimer) int { return a.due.Compare(b.due) })
+	n := 0
+	for n < len(ts) && !ts[n].due.After(now.Add(time.Second)) {
+		n++
+	}
+	if n == 0 {
+		return false
+	}
+	explained := ts[0].explained
+	sh.timers[k] = ts[n:]
+	return explained
 }
 
 // givenDue is a due time a pass of the start asked for, for a key a

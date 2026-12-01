@@ -678,10 +678,11 @@ func (w *wakeTable) ended(ctx context.Context, k Key, began uint64, info *passIn
 		return
 	}
 	retry := res.after > 0 && !res.timed
-	w.judge(ctx, k, Triggers(ctx), info)
+	explained := w.judge(ctx, k, Triggers(ctx), info, now)
 	w.checkAnswer(ctx, k, info, Triggers(ctx), res, err, now)
 	if res.timed && res.after > 0 && err == nil {
 		w.shortDue(ctx, k, now.Add(res.after), now, Triggers(ctx))
+		w.askedTimer(k, now.Add(res.after), explained)
 	}
 	switch {
 	case err != nil:
