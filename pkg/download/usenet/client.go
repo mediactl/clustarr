@@ -1497,6 +1497,14 @@ func (j *job) postProcess(ctx context.Context) error {
 		}
 		log.InfoContext(ctx, "usenet: unpacked", "download", j.id, "files", res.Extracted,
 			"bytes", progress.Written(), "duration", time.Since(started).Round(time.Second))
+		carried, err := carryPlainFiles(content, unpackDir)
+		if err != nil {
+			return err
+		}
+		if carried > 0 {
+			log.InfoContext(ctx, "usenet: published the files posted outside the archives beside them",
+				"download", j.id, "files", carried)
+		}
 		publishFrom = unpackDir
 	}
 
