@@ -181,7 +181,7 @@ Every column, child table and key prefix has exactly one class:
   - the column clears when the set is empty;
   - a merge patch of the field takes it alone.
 
-  The shared columns are MediaFile `spec.path`, `spec.sizeBytes`, `spec.modTime` and `spec.original`, held by import-worker's and catalog's main shares, and Episode and Book `spec.monitored`, held by catalog-series and clustarr-ui. The conversion seeds the initial sets from each object's ownership records.
+  The shared columns are MediaFile `spec.path`, `spec.sizeBytes`, `spec.modTime` and `spec.original`, held by import-worker's and catalog's main shares, and Episode `spec.monitored`, held by catalog-series and clustarr-ui. (Book's has one writer after its create, the ui, so it is exclusive: the census, 2026-12-01.) The conversion seeds the initial sets from each object's ownership records.
 - **Keyed:** labels, annotations and finalizers are owned by key or key prefix.
   - An owner's apply replaces every key under its prefixes, so a key it omits is removed. The loop's labels depend on this (`MirrorLabels` against `LoopLabelKeys`).
   - A merge patch names keys, and `null` removes one.

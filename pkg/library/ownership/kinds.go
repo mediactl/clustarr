@@ -1,0 +1,169 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package ownership
+
+// The shares, by the field managers pkg/k8s/fieldmanager.go declares.
+var (
+	catalogMain    = Share{Manager: "catalog"}
+	catalogStatus  = Share{Manager: "catalog", Subresource: "status"}
+	grabStatus     = Share{Manager: "catalog-grab", Subresource: "status"}
+	metadataStatus = Share{Manager: "catalog-metadata", Subresource: "status"}
+	seriesMain     = Share{Manager: "catalog-series"}
+	seriesStatus   = Share{Manager: "catalog-series", Subresource: "status"}
+	fanoutStatus   = Share{Manager: "catalog-fanout", Subresource: "status"}
+	nfoStatus      = Share{Manager: "catalog-nfo", Subresource: "status"}
+	importMain     = Share{Manager: "import"}
+	importWorker   = Share{Manager: "import-worker"}
+	ui             = Share{Manager: "clustarr-ui"}
+	dlqProjector   = Share{Manager: "clustarr-dlq-projector"}
+	defaultOwner   = Share{Manager: DefaultOwner}
+)
+
+func exclusive(path string, owner Share) Rule {
+	return Rule{Path: path, Class: Exclusive, Shares: []Share{owner}}
+}
+
+func shared(path string, holders ...Share) Rule {
+	return Rule{Path: path, Class: Shared, Shares: holders}
+}
+
+func keyed(path string, setters []Share, consumers ...Share) Rule {
+	return Rule{Path: path, Class: Keyed, Shares: setters, Consumers: consumers}
+}
+
+// metadataRules are every kind's: the default owner creates an object with
+// its owner references and its finalizers and removes a finalizer when its
+// work is done (pkg/k8s.RemoveFinalizer, an update); a person's labels and
+// annotations are the ui's, an intent consumed by its handler under the
+// default owner (a JSON patch that tests the value it handled); the
+// dead-letter projector marks an object it could not deliver for, which a
+// retry clears.
+func metadataRules() []Rule {
+	return []Rule{
+		exclusive("metadata.ownerReferences", defaultOwner),
+		keyed("metadata.finalizers[*]", []Share{defaultOwner}),
+		keyed("metadata.labels[*]", []Share{ui}),
+		keyed("metadata.annotations[*]", []Share{ui}, defaultOwner),
+		keyed("metadata.annotations[clustarr.io/dead-letter*]", []Share{dlqProjector}, ui, defaultOwner),
+		keyed("metadata.annotations[catalog.clustarr.io/delete-error]", []Share{defaultOwner}, ui),
+	}
+}
+
+// itemStatusRules are the item kinds' status: catalog's, the kind's own
+// pass, apart from the search and grab bookkeeping catalog-grab declares
+// (the grab and search stages, one set a pass) and the provider document
+// the metadata gateway writes.
+func itemStatusRules() []Rule {
+	return []Rule{
+		exclusive("status", catalogStatus),
+		exclusive("status.pendingGrab", grabStatus),
+		exclusive("status.searchDispatch", grabStatus),
+		exclusive("status.lastSearchedAt", grabStatus),
+		exclusive("status.lastLiveSearchAt", grabStatus),
+		exclusive("status.searchAttempts", grabStatus),
+		exclusive("status.donorSearchAttempts", grabStatus),
+	}
+}
+
+// documentRules are the kinds the metadata gateway fills a document of
+// their own for (Album, Book, Audiobook).
+func documentRules() []Rule {
+	return []Rule{
+		exclusive("status.metadata", metadataStatus),
+		exclusive("status.artwork", metadataStatus),
+	}
+}
+
+func join(groups ...[]Rule) []Rule {
+	var out []Rule
+	for _, g := range groups {
+		out = append(out, g...)
+	}
+	return out
+}
+
+// Default is the table of the six library kinds, from talos's census
+// (testdata/census-2026-12-01.tsv) and fieldmanager.go's declared sets.
+func Default() *Table {
+	return &Table{kinds: map[string][]Rule{
+		// MediaFile: import observes the file (spec), the remediation loop
+		// keeps its status and its mirror labels; after a transcode or a
+		// graft swaps the bytes, catalog takes the file's identity over,
+		// so path, size, time and the original flag are shared with
+		// import, which observes the same values at its next rescan
+		// (app/remediation/main.go, renderMain). The source size is
+		// catalog's alone: an apply without it releases it on a re-point.
+		"MediaFile": join(metadataRules(), []Rule{
+			exclusive("spec", importWorker),
+			shared("spec.path", importWorker, catalogMain),
+			shared("spec.sizeBytes", importWorker, catalogMain),
+			shared("spec.modTime", importWorker, catalogMain),
+			shared("spec.original", importWorker, catalogMain),
+			exclusive("spec.sourceSizeBytes", catalogMain),
+			exclusive("status", catalogStatus),
+			keyed("metadata.labels[catalog.clustarr.io/*]", []Share{catalogMain}),
+			keyed("metadata.annotations[catalog.clustarr.io/observed-fingerprint]", []Share{importMain}),
+		}),
+		// Episode: the Series' fan-out writes what the provider says of
+		// it; monitored is set by the fan-out the first time and is the
+		// person's after that.
+		"Episode": join(metadataRules(), itemStatusRules(), []Rule{
+			exclusive("spec", ui),
+			shared("spec.monitored", seriesMain, ui),
+			exclusive("status.title", seriesStatus),
+			exclusive("status.overview", seriesStatus),
+			exclusive("status.airDate", seriesStatus),
+			exclusive("status.tvdbID", seriesStatus),
+			exclusive("status.runtimeMinutes", seriesStatus),
+			exclusive("status.absoluteNumber", seriesStatus),
+			exclusive("status.plexID", seriesStatus),
+			exclusive("status.images", seriesStatus),
+			exclusive("status.finaleType", seriesStatus),
+			exclusive("status.sceneNumbering", seriesStatus),
+		}),
+		// Album: its own document from the gateway, bar the release
+		// catalog chose of it; its NFO files' record.
+		"Album": join(metadataRules(), itemStatusRules(), documentRules(), []Rule{
+			exclusive("spec", ui),
+			exclusive("status.metadata.selectedReleaseID", catalogStatus),
+			exclusive("status.nfo", nfoStatus),
+		}),
+		"Book": join(metadataRules(), itemStatusRules(), documentRules(), []Rule{
+			exclusive("spec", ui),
+		}),
+		"Audiobook": join(metadataRules(), itemStatusRules(), documentRules(), []Rule{
+			exclusive("spec", ui),
+			exclusive("status.nfo", nfoStatus),
+		}),
+		// Issue: the Comic's fan-out writes what the provider says of it,
+		// as the Series' does an Episode's (fieldmanager.go,
+		// ManagerCatalogFanout).
+		"Issue": join(metadataRules(), itemStatusRules(), []Rule{
+			exclusive("spec", ui),
+			exclusive("status.sourceID", fanoutStatus),
+			exclusive("status.sourceIDs", fanoutStatus),
+			exclusive("status.title", fanoutStatus),
+			exclusive("status.date", fanoutStatus),
+			exclusive("status.storeDate", fanoutStatus),
+			exclusive("status.overview", fanoutStatus),
+			exclusive("status.coverURL", fanoutStatus),
+			exclusive("status.credits", fanoutStatus),
+			exclusive("status.volume", fanoutStatus),
+		}),
+	}}
+}

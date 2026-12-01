@@ -1,0 +1,411 @@
+Album	catalog	status	status.conditions[]
+Album	catalog	status	status.conditions[].lastTransitionTime
+Album	catalog	status	status.conditions[].message
+Album	catalog	status	status.conditions[].observedGeneration
+Album	catalog	status	status.conditions[].reason
+Album	catalog	status	status.conditions[].status
+Album	catalog	status	status.conditions[].type
+Album	catalog	status	status.cutoffMet
+Album	catalog	status	status.cutoffReason
+Album	catalog	status	status.fileFormatScore
+Album	catalog	status	status.fileQuality.name
+Album	catalog	status	status.hasFile
+Album	catalog	status	status.metadata.selectedReleaseID
+Album	catalog	status	status.observedGeneration
+Album	catalog	status	status.path
+Album	catalog	status	status.phase
+Album	catalog	status	status.trackFileCount
+Album	catalog	status	status.trackSummary
+Album	catalog	status	status.tracks[]
+Album	catalog	status	status.tracks[].absoluteNumber
+Album	catalog	status	status.tracks[].durationMs
+Album	catalog	status	status.tracks[].fileRef
+Album	catalog	status	status.tracks[].medium
+Album	catalog	status	status.tracks[].number
+Album	catalog	status	status.tracks[].recordingID
+Album	catalog	status	status.tracks[].title
+Album	catalog-grab	status	status.lastLiveSearchAt
+Album	catalog-grab	status	status.lastSearchedAt
+Album	catalog-grab	status	status.searchAttempts.count
+Album	catalog-grab	status	status.searchAttempts.initial
+Album	catalog-grab	status	status.searchAttempts.latest
+Album	catalog-grab	status	status.searchDispatch.answeredSeq
+Album	catalog-grab	status	status.searchDispatch.destination
+Album	catalog-grab	status	status.searchDispatch.dispatchedAt
+Album	catalog-grab	status	status.searchDispatch.seq
+Album	catalog-grab	status	status.searchDispatch.withdrawn
+Album	catalog-metadata	status	status.artwork[]
+Album	catalog-metadata	status	status.artwork[].digest
+Album	catalog-metadata	status	status.artwork[].sizeBytes
+Album	catalog-metadata	status	status.artwork[].source
+Album	catalog-metadata	status	status.artwork[].sourceURL
+Album	catalog-metadata	status	status.artwork[].type
+Album	catalog-metadata	status	status.artwork[].updatedAt
+Album	catalog-metadata	status	status.metadata.albumType
+Album	catalog-metadata	status	status.metadata.catalogNumber
+Album	catalog-metadata	status	status.metadata.disambiguation
+Album	catalog-metadata	status	status.metadata.externalIDs.mb-release-group
+Album	catalog-metadata	status	status.metadata.genres
+Album	catalog-metadata	status	status.metadata.images
+Album	catalog-metadata	status	status.metadata.label
+Album	catalog-metadata	status	status.metadata.labels
+Album	catalog-metadata	status	status.metadata.language
+Album	catalog-metadata	status	status.metadata.overview
+Album	catalog-metadata	status	status.metadata.ratings[]
+Album	catalog-metadata	status	status.metadata.ratings[].source
+Album	catalog-metadata	status	status.metadata.ratings[].valueCentis
+Album	catalog-metadata	status	status.metadata.ratings[].votes
+Album	catalog-metadata	status	status.metadata.refreshedAt
+Album	catalog-metadata	status	status.metadata.releaseDate
+Album	catalog-metadata	status	status.metadata.releases[]
+Album	catalog-metadata	status	status.metadata.releases[].catalogNumber
+Album	catalog-metadata	status	status.metadata.releases[].country
+Album	catalog-metadata	status	status.metadata.releases[].disambiguation
+Album	catalog-metadata	status	status.metadata.releases[].id
+Album	catalog-metadata	status	status.metadata.releases[].label
+Album	catalog-metadata	status	status.metadata.releases[].media
+Album	catalog-metadata	status	status.metadata.releases[].releaseDate
+Album	catalog-metadata	status	status.metadata.releases[].status
+Album	catalog-metadata	status	status.metadata.releases[].title
+Album	catalog-metadata	status	status.metadata.releases[].trackCount
+Album	catalog-metadata	status	status.metadata.schemaVersion
+Album	catalog-metadata	status	status.metadata.secondaryTypes
+Album	catalog-metadata	status	status.metadata.title
+Album	catalog-nfo	status	status.nfo.files
+Album	catalog-nfo	status	status.nfo.hash
+Album	catalog-nfo	status	status.nfo.path
+Album	catalog-nfo	status	status.nfo.writtenAt
+Album	clustarr		metadata.finalizers
+Album	clustarr		metadata.finalizers[catalog.clustarr.io/album]
+Album	clustarr		metadata.ownerReferences
+Album	clustarr		metadata.ownerReferences[]
+Album	clustarr		spec
+Album	clustarr		spec.anyReleaseOk
+Album	clustarr		spec.artistRef
+Album	clustarr		spec.monitored
+Album	clustarr		spec.releaseGroupID
+Album	clustarr-dlq-projector		metadata.annotations
+Album	clustarr-dlq-projector		metadata.annotations[clustarr.io/dead-letter-seq]
+Album	clustarr-dlq-projector		metadata.annotations[clustarr.io/dead-lettered]
+Album	import-worker		metadata.ownerReferences[]
+Album	import-worker		spec.artistRef
+Album	import-worker		spec.monitored
+Album	import-worker		spec.releaseGroupID
+Book	catalog	status	status.conditions[]
+Book	catalog	status	status.conditions[].lastTransitionTime
+Book	catalog	status	status.conditions[].message
+Book	catalog	status	status.conditions[].observedGeneration
+Book	catalog	status	status.conditions[].reason
+Book	catalog	status	status.conditions[].status
+Book	catalog	status	status.conditions[].type
+Book	catalog	status	status.cutoffMet
+Book	catalog	status	status.cutoffReason
+Book	catalog	status	status.fileFormat
+Book	catalog	status	status.fileFormatScore
+Book	catalog	status	status.fileQuality.name
+Book	catalog	status	status.fileRef
+Book	catalog	status	status.hasFile
+Book	catalog	status	status.observedGeneration
+Book	catalog	status	status.path
+Book	catalog	status	status.phase
+Book	catalog-grab	status	status.lastLiveSearchAt
+Book	catalog-grab	status	status.lastSearchedAt
+Book	catalog-grab	status	status.searchAttempts.count
+Book	catalog-grab	status	status.searchAttempts.initial
+Book	catalog-grab	status	status.searchAttempts.latest
+Book	catalog-grab	status	status.searchDispatch.answeredSeq
+Book	catalog-grab	status	status.searchDispatch.destination
+Book	catalog-grab	status	status.searchDispatch.dispatchedAt
+Book	catalog-grab	status	status.searchDispatch.seq
+Book	catalog-metadata	status	status.artwork[]
+Book	catalog-metadata	status	status.artwork[].digest
+Book	catalog-metadata	status	status.artwork[].sizeBytes
+Book	catalog-metadata	status	status.artwork[].source
+Book	catalog-metadata	status	status.artwork[].sourceURL
+Book	catalog-metadata	status	status.artwork[].type
+Book	catalog-metadata	status	status.artwork[].updatedAt
+Book	catalog-metadata	status	status.metadata.editions[]
+Book	catalog-metadata	status	status.metadata.editions[].asin
+Book	catalog-metadata	status	status.metadata.editions[].format
+Book	catalog-metadata	status	status.metadata.editions[].id
+Book	catalog-metadata	status	status.metadata.editions[].isbn13
+Book	catalog-metadata	status	status.metadata.editions[].language
+Book	catalog-metadata	status	status.metadata.editions[].pageCount
+Book	catalog-metadata	status	status.metadata.editions[].publisher
+Book	catalog-metadata	status	status.metadata.editions[].releaseDate
+Book	catalog-metadata	status	status.metadata.editions[].title
+Book	catalog-metadata	status	status.metadata.externalIDs.olwork
+Book	catalog-metadata	status	status.metadata.images
+Book	catalog-metadata	status	status.metadata.language
+Book	catalog-metadata	status	status.metadata.links[]
+Book	catalog-metadata	status	status.metadata.links[].type
+Book	catalog-metadata	status	status.metadata.links[].url
+Book	catalog-metadata	status	status.metadata.overview
+Book	catalog-metadata	status	status.metadata.pageCount
+Book	catalog-metadata	status	status.metadata.publisher
+Book	catalog-metadata	status	status.metadata.ratings[]
+Book	catalog-metadata	status	status.metadata.ratings[].source
+Book	catalog-metadata	status	status.metadata.ratings[].valueCentis
+Book	catalog-metadata	status	status.metadata.ratings[].votes
+Book	catalog-metadata	status	status.metadata.refreshedAt
+Book	catalog-metadata	status	status.metadata.releaseDate
+Book	catalog-metadata	status	status.metadata.schemaVersion
+Book	catalog-metadata	status	status.metadata.subjects
+Book	catalog-metadata	status	status.metadata.title
+Book	clustarr		metadata.finalizers
+Book	clustarr		metadata.finalizers[catalog.clustarr.io/book]
+Book	clustarr		metadata.ownerReferences
+Book	clustarr		metadata.ownerReferences[]
+Book	clustarr		spec
+Book	clustarr		spec.anyEditionOk
+Book	clustarr		spec.authorRef
+Book	clustarr		spec.monitored
+Book	clustarr		spec.workID
+Book	clustarr-ui		spec.monitored
+Episode	catalog	status	status.audio.donor.downloadRef
+Episode	catalog	status	status.audio.donor.importedAt
+Episode	catalog	status	status.audio.donor.path
+Episode	catalog	status	status.audio.donor.release
+Episode	catalog	status	status.audio.graft
+Episode	catalog	status	status.audio.missing
+Episode	catalog	status	status.audio.present
+Episode	catalog	status	status.audio.reason
+Episode	catalog	status	status.audio.rejectedReleases
+Episode	catalog	status	status.audio.wanted
+Episode	catalog	status	status.conditions[]
+Episode	catalog	status	status.conditions[].lastTransitionTime
+Episode	catalog	status	status.conditions[].message
+Episode	catalog	status	status.conditions[].observedGeneration
+Episode	catalog	status	status.conditions[].reason
+Episode	catalog	status	status.conditions[].status
+Episode	catalog	status	status.conditions[].type
+Episode	catalog	status	status.cutoffMet
+Episode	catalog	status	status.cutoffReason
+Episode	catalog	status	status.fileFormatScore
+Episode	catalog	status	status.fileQuality.modifier
+Episode	catalog	status	status.fileQuality.name
+Episode	catalog	status	status.fileQuality.resolution
+Episode	catalog	status	status.fileQuality.source
+Episode	catalog	status	status.fileRef
+Episode	catalog	status	status.hasFile
+Episode	catalog	status	status.observedGeneration
+Episode	catalog	status	status.phase
+Episode	catalog	status	status.wrongLanguage
+Episode	catalog-grab	status	status
+Episode	catalog-grab	status	status.donorSearchAttempts.count
+Episode	catalog-grab	status	status.donorSearchAttempts.initial
+Episode	catalog-grab	status	status.donorSearchAttempts.latest
+Episode	catalog-grab	status	status.lastLiveSearchAt
+Episode	catalog-grab	status	status.lastSearchedAt
+Episode	catalog-grab	status	status.searchAttempts.count
+Episode	catalog-grab	status	status.searchAttempts.initial
+Episode	catalog-grab	status	status.searchAttempts.latest
+Episode	catalog-grab	status	status.searchDispatch.answeredSeq
+Episode	catalog-grab	status	status.searchDispatch.destination
+Episode	catalog-grab	status	status.searchDispatch.dispatchedAt
+Episode	catalog-grab	status	status.searchDispatch.seq
+Episode	catalog-grab	status	status.searchDispatch.withdrawn
+Episode	catalog-series		spec.monitored
+Episode	catalog-series	status	status.absoluteNumber
+Episode	catalog-series	status	status.airDate
+Episode	catalog-series	status	status.images
+Episode	catalog-series	status	status.overview
+Episode	catalog-series	status	status.plexID
+Episode	catalog-series	status	status.runtimeMinutes
+Episode	catalog-series	status	status.title
+Episode	catalog-series	status	status.tvdbID
+Episode	clustarr		metadata.finalizers
+Episode	clustarr		metadata.finalizers[catalog.clustarr.io/episode]
+Episode	clustarr		metadata.ownerReferences
+Episode	clustarr		metadata.ownerReferences[]
+Episode	clustarr		spec
+Episode	clustarr		spec.episodeNumber
+Episode	clustarr		spec.monitored
+Episode	clustarr		spec.seasonNumber
+Episode	clustarr		spec.seriesRef
+Episode	clustarr-ui		spec.monitored
+MediaFile	catalog		metadata.labels[catalog.clustarr.io/hdr]
+MediaFile	catalog		metadata.labels[catalog.clustarr.io/kind]
+MediaFile	catalog		metadata.labels[catalog.clustarr.io/modifier]
+MediaFile	catalog		metadata.labels[catalog.clustarr.io/original]
+MediaFile	catalog		metadata.labels[catalog.clustarr.io/resolution]
+MediaFile	catalog		metadata.labels[catalog.clustarr.io/source]
+MediaFile	catalog		metadata.labels[catalog.clustarr.io/video-codec]
+MediaFile	catalog		spec.modTime
+MediaFile	catalog		spec.original
+MediaFile	catalog		spec.path
+MediaFile	catalog		spec.sizeBytes
+MediaFile	catalog		spec.sourceSizeBytes
+MediaFile	catalog	status	status.conditions[]
+MediaFile	catalog	status	status.conditions[].lastTransitionTime
+MediaFile	catalog	status	status.conditions[].message
+MediaFile	catalog	status	status.conditions[].observedGeneration
+MediaFile	catalog	status	status.conditions[].reason
+MediaFile	catalog	status	status.conditions[].status
+MediaFile	catalog	status	status.conditions[].type
+MediaFile	catalog	status	status.formerProbeHashes
+MediaFile	catalog	status	status.graft.completedAt
+MediaFile	catalog	status	status.graft.coveragePercent
+MediaFile	catalog	status	status.graft.dispatch.answeredSeq
+MediaFile	catalog	status	status.graft.dispatch.dispatchedAt
+MediaFile	catalog	status	status.graft.dispatch.seq
+MediaFile	catalog	status	status.graft.donorFault
+MediaFile	catalog	status	status.graft.donorImportedAt
+MediaFile	catalog	status	status.graft.donorRelease
+MediaFile	catalog	status	status.graft.joinedTranscodeSeq
+MediaFile	catalog	status	status.graft.languages
+MediaFile	catalog	status	status.graft.message
+MediaFile	catalog	status	status.graft.phase
+MediaFile	catalog	status	status.graft.probeHash
+MediaFile	catalog	status	status.graft.rateMarginMilli
+MediaFile	catalog	status	status.graft.rateMicros
+MediaFile	catalog	status	status.graft.rateName
+MediaFile	catalog	status	status.graft.reason
+MediaFile	catalog	status	status.graft.residualMillis
+MediaFile	catalog	status	status.graft.segments
+MediaFile	catalog	status	status.graft.startedAt
+MediaFile	catalog	status	status.graft.tag
+MediaFile	catalog	status	status.graft.within80Percent
+MediaFile	catalog	status	status.graftTag
+MediaFile	catalog	status	status.graftedAt
+MediaFile	catalog	status	status.handledNonces.reprobe
+MediaFile	catalog	status	status.handledNonces.subtitleSearch
+MediaFile	catalog	status	status.handledNonces.transcodeCancel
+MediaFile	catalog	status	status.handledNonces.transcodeRetry
+MediaFile	catalog	status	status.lastSeq
+MediaFile	catalog	status	status.markers.analysis.analyzedAt
+MediaFile	catalog	status	status.markers.analysis.forProbeHash
+MediaFile	catalog	status	status.markers.analysis.message
+MediaFile	catalog	status	status.markers.analysis.result
+MediaFile	catalog	status	status.markers.analysis.version
+MediaFile	catalog	status	status.markers.durationMs
+MediaFile	catalog	status	status.markers.fetchedAt
+MediaFile	catalog	status	status.markers.forProbeHash
+MediaFile	catalog	status	status.markers.message
+MediaFile	catalog	status	status.markers.notFoundSince
+MediaFile	catalog	status	status.markers.planAsk.at
+MediaFile	catalog	status	status.markers.planAsk.forProbeHash
+MediaFile	catalog	status	status.markers.planAsk.version
+MediaFile	catalog	status	status.markers.result
+MediaFile	catalog	status	status.markers.segments
+MediaFile	catalog	status	status.mediaInfo.attachments
+MediaFile	catalog	status	status.mediaInfo.audio
+MediaFile	catalog	status	status.mediaInfo.chapterList
+MediaFile	catalog	status	status.mediaInfo.chapters
+MediaFile	catalog	status	status.mediaInfo.container
+MediaFile	catalog	status	status.mediaInfo.displayAspectMilli
+MediaFile	catalog	status	status.mediaInfo.doviBLCompatID
+MediaFile	catalog	status	status.mediaInfo.doviProfile
+MediaFile	catalog	status	status.mediaInfo.fpsMilli
+MediaFile	catalog	status	status.mediaInfo.hdr
+MediaFile	catalog	status	status.mediaInfo.height
+MediaFile	catalog	status	status.mediaInfo.pixelFormat
+MediaFile	catalog	status	status.mediaInfo.runtimeMillis
+MediaFile	catalog	status	status.mediaInfo.subtitles
+MediaFile	catalog	status	status.mediaInfo.tags.album
+MediaFile	catalog	status	status.mediaInfo.tags.albumArtist
+MediaFile	catalog	status	status.mediaInfo.tags.artist
+MediaFile	catalog	status	status.mediaInfo.tags.date
+MediaFile	catalog	status	status.mediaInfo.tags.discNumber
+MediaFile	catalog	status	status.mediaInfo.tags.discTotal
+MediaFile	catalog	status	status.mediaInfo.tags.musicBrainzArtistID
+MediaFile	catalog	status	status.mediaInfo.tags.musicBrainzRecordingID
+MediaFile	catalog	status	status.mediaInfo.tags.musicBrainzReleaseGroupID
+MediaFile	catalog	status	status.mediaInfo.tags.musicBrainzReleaseID
+MediaFile	catalog	status	status.mediaInfo.tags.title
+MediaFile	catalog	status	status.mediaInfo.tags.trackNumber
+MediaFile	catalog	status	status.mediaInfo.tags.trackTotal
+MediaFile	catalog	status	status.mediaInfo.transcodeProfile
+MediaFile	catalog	status	status.mediaInfo.transcodeVideo
+MediaFile	catalog	status	status.mediaInfo.videoBitDepth
+MediaFile	catalog	status	status.mediaInfo.videoBitrateKbps
+MediaFile	catalog	status	status.mediaInfo.videoCodec
+MediaFile	catalog	status	status.mediaInfo.videoEncoder
+MediaFile	catalog	status	status.mediaInfo.videoProfile
+MediaFile	catalog	status	status.mediaInfo.width
+MediaFile	catalog	status	status.naming.current
+MediaFile	catalog	status	status.naming.expectedPath
+MediaFile	catalog	status	status.naming.quality.modifier
+MediaFile	catalog	status	status.naming.quality.name
+MediaFile	catalog	status	status.naming.quality.resolution
+MediaFile	catalog	status	status.naming.quality.source
+MediaFile	catalog	status	status.naming.reason
+MediaFile	catalog	status	status.observedGeneration
+MediaFile	catalog	status	status.probeHash
+MediaFile	catalog	status	status.probeVersion
+MediaFile	catalog	status	status.probedAt
+MediaFile	catalog	status	status.sidecars
+MediaFile	catalog	status	status.subtitles.cutoffMet
+MediaFile	catalog	status	status.subtitles.items
+MediaFile	catalog	status	status.subtitles.phase
+MediaFile	catalog	status	status.subtitles.probeHash
+MediaFile	catalog	status	status.subtitles.profile
+MediaFile	catalog	status	status.subtitles.wanted
+MediaFile	catalog	status	status.transcode.attempts
+MediaFile	catalog	status	status.transcode.blocked
+MediaFile	catalog	status	status.transcode.class
+MediaFile	catalog	status	status.transcode.compliant
+MediaFile	catalog	status	status.transcode.dispatch.answeredSeq
+MediaFile	catalog	status	status.transcode.dispatch.dispatchedAt
+MediaFile	catalog	status	status.transcode.dispatch.seq
+MediaFile	catalog	status	status.transcode.finishedAt
+MediaFile	catalog	status	status.transcode.hardware
+MediaFile	catalog	status	status.transcode.joinedGraft.donorImportedAt
+MediaFile	catalog	status	status.transcode.joinedGraft.donorRelease
+MediaFile	catalog	status	status.transcode.joinedGraft.languages
+MediaFile	catalog	status	status.transcode.joinedGraft.probeHash
+MediaFile	catalog	status	status.transcode.message
+MediaFile	catalog	status	status.transcode.phase
+MediaFile	catalog	status	status.transcode.plan.decode
+MediaFile	catalog	status	status.transcode.plan.dropped
+MediaFile	catalog	status	status.transcode.plan.encoder
+MediaFile	catalog	status	status.transcode.plan.hdrMode
+MediaFile	catalog	status	status.transcode.plan.mode
+MediaFile	catalog	status	status.transcode.plan.planHash
+MediaFile	catalog	status	status.transcode.plan.videoAction
+MediaFile	catalog	status	status.transcode.plannedAt
+MediaFile	catalog	status	status.transcode.pool
+MediaFile	catalog	status	status.transcode.priority
+MediaFile	catalog	status	status.transcode.probeHash
+MediaFile	catalog	status	status.transcode.profile
+MediaFile	catalog	status	status.transcode.profileHash
+MediaFile	catalog	status	status.transcode.profileTag
+MediaFile	catalog	status	status.transcode.reason
+MediaFile	catalog	status	status.transcode.result.outputPath
+MediaFile	catalog	status	status.transcode.result.outputSizeBytes
+MediaFile	catalog	status	status.transcode.result.outputToSourcePercent
+MediaFile	catalog	status	status.transcode.startedAt
+MediaFile	catalog	status	status.transcode.stderrTail
+MediaFile	catalog	status	status.transcode.workerPod
+MediaFile	clustarr-dlq-projector		metadata.annotations
+MediaFile	clustarr-dlq-projector		metadata.annotations[clustarr.io/dead-letter-seq]
+MediaFile	clustarr-dlq-projector		metadata.annotations[clustarr.io/dead-lettered]
+MediaFile	import		metadata.annotations[catalog.clustarr.io/observed-fingerprint]
+MediaFile	import-worker		spec.edition
+MediaFile	import-worker		spec.formatScore
+MediaFile	import-worker		spec.importedFrom.downloadRef
+MediaFile	import-worker		spec.importedFrom.importedAt
+MediaFile	import-worker		spec.importedFrom.indexerName
+MediaFile	import-worker		spec.importedFrom.manual
+MediaFile	import-worker		spec.importedFrom.protocol
+MediaFile	import-worker		spec.importedFrom.releaseTitle
+MediaFile	import-worker		spec.languages
+MediaFile	import-worker		spec.matchedFormats
+MediaFile	import-worker		spec.mediaRef.keys
+MediaFile	import-worker		spec.mediaRef.kind
+MediaFile	import-worker		spec.mediaRef.name
+MediaFile	import-worker		spec.mediaRef.track
+MediaFile	import-worker		spec.modTime
+MediaFile	import-worker		spec.original
+MediaFile	import-worker		spec.path
+MediaFile	import-worker		spec.profileHash
+MediaFile	import-worker		spec.quality.modifier
+MediaFile	import-worker		spec.quality.name
+MediaFile	import-worker		spec.quality.resolution
+MediaFile	import-worker		spec.quality.source
+MediaFile	import-worker		spec.releaseGroup
+MediaFile	import-worker		spec.releaseType
+MediaFile	import-worker		spec.revision.real
+MediaFile	import-worker		spec.revision.repack
+MediaFile	import-worker		spec.revision.version
+MediaFile	import-worker		spec.sizeBytes

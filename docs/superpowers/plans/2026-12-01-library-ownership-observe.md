@@ -37,7 +37,7 @@
   - Ownership is judged on the paths sent, before defaults.
 - **The shared columns:**
   - MediaFile `spec.path`, `spec.sizeBytes`, `spec.modTime` and `spec.original`, held by `import-worker` and `catalog` (main).
-  - Episode and Book `spec.monitored`, held by `catalog-series` and `clustarr-ui` (main).
+  - Episode `spec.monitored`, held by `catalog-series` and `clustarr-ui` (main). Book's is the ui's alone (one writer after its create, per the census).
   - MediaFile `spec.sourceSizeBytes` is exclusive to `catalog` (main).
 - Retired writers, which are census entries with no share: `kubectl-annotate`, `kubectl-patch`, `hand-repair`, `transcoderetry`, `kill-staging`, `adr25-staged-kill`.
 - The usual rules: the GPL header; `logging.Subsystem` with a literal in `logging.Subsystems` (`library.ownership`); commits by pathspec on `main`; no push from a subagent.
