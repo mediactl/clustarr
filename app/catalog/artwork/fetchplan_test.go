@@ -110,3 +110,20 @@ func TestPlanFetchReplacesTheProviderImageWhenACustomOverrideIsRemoved(t *testin
 	assert.Equal(t, []schema.ArtworkFetch{{Type: "poster", URL: providerURL, Kind: "provider"}}, plan.Fetch)
 	assert.Empty(t, plan.Drop)
 }
+
+// A stored original is fetched again RefetchAge after it was, and the plan
+// names that moment as its due time: until it, nothing is fetched; at it,
+// the original is (the stranded-due audit's I4, 2026-12-01: only a failure's
+// retry was named, so the refetch waited for whatever woke the item next).
+func TestPlanFetchNamesTheRefetch(t *testing.T) {
+	objects := map[catalogv1alpha1.ImageType]artwork.Object{catalogv1alpha1.ImageTypePoster: stored(providerURL, catalogv1alpha1.ArtworkSourceProvider)}
+	sources := artwork.ResolveSources(nil, posterImages())
+	refetch := planNow.Add(artwork.RefetchAge)
+	for _, at := range []time.Duration{time.Hour, 24 * time.Hour, artwork.RefetchAge - time.Second} {
+		plan := artwork.PlanFetch(sources, objects, nil, planNow.Add(at))
+		assert.Empty(t, plan.Fetch, "%s on", at)
+		assert.Equal(t, refetch, plan.Due, "%s on: the refetch", at)
+	}
+	plan := artwork.PlanFetch(sources, objects, nil, refetch.Add(time.Second))
+	assert.Equal(t, []schema.ArtworkFetch{{Type: "poster", URL: providerURL, Kind: "provider"}}, plan.Fetch, "past RefetchAge it is fetched again")
+}
