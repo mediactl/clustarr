@@ -765,6 +765,19 @@ recorded here.
   **Raise `backlog.SearchVersion` with any change to how indexers are
   asked or how their answers are judged that can turn up a release an
   earlier search missed**; a fix that only refuses more needs none.
+- **A download that is part archive and part plain files lost its plain
+  files (found 2026-12-01).** The engine published only the unpack folder
+  whenever the NZB held any archive, then removed the scratch content
+  folder with it. "[PrinceOtaku] Lupin III - Part IV [Dual Audio] [1080p]"
+  posts its 26 episodes as plain .mkv (each with its own par2) and its
+  extras as one .7z: 14.1 GB downloaded whole (health 100%, easynews
+  chased frugal's 102 missing articles), the four extras were published,
+  and the import held it "no importable files found". Now every file of
+  the content folder that is no archive volume and no par2 is moved beside
+  the unpacked files before publishing (`usenet.carryPlainFiles`; an
+  archive's file of the same name wins). Test:
+  `TestAPlainFileBesideAnArchiveIsPublished` (falsified). Only the usenet
+  engine unpacks.
 - **A 7-Zip archive posted in parts was renamed out from under its par2
   set: the cause of "the transfer's scratch files are gone or altered"
   (found 2026-11-28; the failure had been open since October).** A post of
