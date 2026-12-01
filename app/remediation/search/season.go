@@ -761,6 +761,9 @@ func publishTask(t *searchplan.Task, key dispatch.Key, item schema.ItemRef, dura
 	}
 	if t.Live {
 		eff.Pace, eff.PaceKey = paceClass, paceKey
+		// A new live search is a paced request (remediation.pacedWrite); a
+		// republish is not, though it spends what its reservation holds.
+		eff.Paced = !t.Republish
 	}
 	return eff, true
 }

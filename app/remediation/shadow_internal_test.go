@@ -925,7 +925,7 @@ func TestAPassThatWroteOnlyPacedRequestsIsNoMiss(t *testing.T) {
 	ctx := context.WithValue(context.Background(), passInfoKey{}, info)
 	noteEffects(ctx, "markers", []any{paced})
 	notePassWrote(ctx, "status")
-	assert.Equal(t, passInfo{wrote: true, by: "status"}, *info)
+	assert.Equal(t, passInfo{wrote: true, by: "status", writers: []string{"status"}}, *info)
 
 	start := &recordedStart{
 		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 10}},
