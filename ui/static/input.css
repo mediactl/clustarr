@@ -622,6 +622,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --toolbar-gap: 0.75rem;
   --search-w: clamp(18rem, 45%, 36rem);
   --tabbar-h: 3.625rem;
+  /* In iOS 26 the tab bar rides into the home indicator's safe area,
+     clearing the indicator by about 8 (22 on a Face ID iPhone). */
+  --tabbar-bottom: max(0.75rem, calc(env(safe-area-inset-bottom, 0px) - 0.75rem));
   --symbol-regular: 1.75;
   --symbol-semibold: 2;
   --symbol-bold: 2.25;
@@ -1098,7 +1101,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 /* On a phone a toast stands above the tab bar, as the selection bar does. */
 @media (width < 48rem) {
   [data-slot="toast-viewport"] {
-    bottom: calc(var(--tabbar-h) + 1.5rem + env(safe-area-inset-bottom));
+    bottom: calc(var(--tabbar-bottom) + var(--tabbar-h) + 0.75rem);
   }
 }
 [data-slot="toast-title"] {
@@ -1127,7 +1130,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   border-radius: var(--radius-2xl);
   box-shadow: var(--glass-edge-thick), var(--shadow-4);
   width: calc(100% - 2rem);
-  max-height: calc(100dvh - 2rem);
+  max-height: calc(100dvh - 2rem - var(--sat));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -1394,31 +1397,139 @@ div:has(
   overflow-x: clip;
 }
 
-/* The toolbar: no fill of its own. The scroll edge behind it fades in once
-   the page has moved, darkening and blurring what scrolls under it; the
-   page's name fades in once its large title has gone under the bar. */
+/* The toolbar: no fill of its own, ever (the owner, 2026-12-01: "the
+   background for the entire element doesn't change"; the designer's V4).
+   The scroll edge behind it only blurs, never tints: a strong layer at full
+   blur to the controls' centre line, fading out by the bar's foot, and a
+   soft tail that catches what the strong one fades out of. It comes in
+   with the scroll, over its first 24px, never switched on. What adapts to
+   the content under the bar is the glass (below). The page's name fades in
+   once its large title has gone under the bar, haloed, not barred.
+   --sat and --sab are the installed app's status bar and home indicator
+   (0 in a browser tab). */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --edge-strong: blur(20px) saturate(1.2);
+  --edge-soft: blur(6px);
+  --edge-tail: 1rem;
+  --edge-h: calc(var(--sat) + var(--topbar-h));
+  --edge-mid: calc(var(--sat) + var(--topbar-h) / 2);
+  --bar-title-shadow: 0 0 2px rgba(0, 0, 0, 0.35), 0 1px 12px rgba(0, 0, 0, 0.55);
+}
 [data-topbar] {
   background: transparent;
   border: 0;
 }
-[data-topbar]::before {
+:is([data-topbar], [data-tablet-bar])::before,
+:is([data-topbar], [data-tablet-bar])::after {
   content: "";
   position: absolute;
-  inset: 0 0 -1.25rem 0;
+  inset: 0 0 auto 0;
   z-index: -1;
   pointer-events: none;
   opacity: 0;
-  background: linear-gradient(to bottom, rgba(5, 5, 7, 0.82) 0%, rgba(5, 5, 7, 0.55) 60%, rgba(5, 5, 7, 0) 100%);
-  backdrop-filter: blur(10px) saturate(1.4);
-  mask: linear-gradient(to bottom, #000 60%, transparent 100%);
-  transition: opacity var(--dur-3) var(--ease-out);
+  background: none;
 }
-html[data-scrolled] [data-topbar]::before {
-  opacity: 1;
+:is([data-topbar], [data-tablet-bar])::before {
+  height: var(--edge-h);
+  backdrop-filter: var(--edge-strong);
+  mask: linear-gradient(to bottom, #000 var(--edge-mid), transparent 100%);
+}
+:is([data-topbar], [data-tablet-bar])::after {
+  height: calc(var(--edge-h) + var(--edge-tail));
+  backdrop-filter: var(--edge-soft);
+  mask: linear-gradient(to bottom, #000 calc(100% - var(--edge-tail) - 0.5rem), transparent 100%);
+}
+@keyframes edge-in {
+  to {
+    opacity: 1;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  :is([data-topbar], [data-tablet-bar])::before,
+  :is([data-topbar], [data-tablet-bar])::after {
+    animation: edge-in linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0px 24px;
+  }
+}
+@supports not (animation-timeline: scroll()) {
+  :is([data-topbar], [data-tablet-bar])::before,
+  :is([data-topbar], [data-tablet-bar])::after {
+    transition: opacity var(--dur-3) var(--ease-out);
+  }
+  html[data-scrolled] :is([data-topbar], [data-tablet-bar])::before,
+  html[data-scrolled] :is([data-topbar], [data-tablet-bar])::after {
+    opacity: 1;
+  }
+}
+/* Chrome glass over content takes the HIG's 35% dim, flattened into its
+   tint so the colour can ease: whenever content is under the bar -- the
+   page scrolled, or a hero's art bleeding up under it at rest. Over the
+   dark canvas the change is invisible; over white art a glyph goes from
+   about 1.75:1 to 3.9:1. The gold + keeps its fill. */
+:root {
+  --lg-tint-control-dim: rgba(24, 24, 28, 0.55);
+  --lg-tint-bar-dim: rgba(25, 25, 29, 0.64);
+}
+:is([data-topbar], [data-tablet-bar], #library-page > [data-toolbar], [data-page-head-actions]) :is(.glass, .glass-pill, .glass-bar, [data-glass]:not([data-glass="clear"]), :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):not(.bg-primary)),
+[data-sidebar-show] {
+  --_chrome-tint: var(--lg-tint-control);
+  background-image: var(--lg-sheen);
+  background-color: var(--_chrome-tint);
+}
+:is([data-topbar], [data-tablet-bar], #library-page > [data-toolbar], [data-page-head-actions]) :is(.glass, .glass-pill, .glass-bar, [data-glass]):not([data-slot="button"], .group\/button) {
+  transition: background-color var(--dur-3) var(--ease-out);
+}
+[data-tablet-bar] [data-toptabs] {
+  --_chrome-tint: var(--lg-tint-bar);
+}
+:is(html[data-scrolled], html:has(#page-body :is([data-hero-art], [data-hero-banner]))) :is([data-topbar], [data-tablet-bar], #library-page > [data-toolbar], [data-page-head-actions]) :is(.glass, .glass-pill, .glass-bar, [data-glass]:not([data-glass="clear"]), :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):not(.bg-primary)),
+:is(html[data-scrolled], html:has(#page-body :is([data-hero-art], [data-hero-banner]))) [data-sidebar-show] {
+  --_chrome-tint: var(--lg-tint-control-dim);
+}
+:is(html[data-scrolled], html:has(#page-body :is([data-hero-art], [data-hero-banner]))) [data-tablet-bar] [data-toptabs] {
+  --_chrome-tint: var(--lg-tint-bar-dim);
+}
+/* A season row on a phone: its bar under the one-line subtitle, the
+   subtitle's parts spaced as the wider row's gap spaces them. */
+[data-season-meter] [data-avail-row] {
+  margin-inline: 0;
+}
+@media (width < 48rem) {
+  [data-season-desc] > span[aria-hidden] {
+    margin-inline: 0.375rem;
+  }
+}
+/* A hero's actions fade as their row slides under the chrome (shell.js). */
+[data-hero] [data-action-bar] {
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+[data-hero] [data-action-bar][data-under-chrome] {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The installed app's status bar draws white glyphs that cannot adapt: the
+   one tint anywhere, always on, the height of the status bar (0 in a tab). */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--sat);
+  z-index: 29;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgba(5, 5, 7, 0.5) 0 50%, rgba(5, 5, 7, 0) 100%);
+}
+/* An installed iPhone in landscape lands in the tablet shell: the page's
+   gutters clear the sensor housing and the rounded corners (0 elsewhere). */
+.px-\(--page-gutter\) {
+  padding-inline: calc(var(--page-gutter) + env(safe-area-inset-left, 0px)) calc(var(--page-gutter) + env(safe-area-inset-right, 0px));
 }
 [data-inline-title] {
   flex: 0 1 auto;
   padding-left: 0.25rem;
+  text-shadow: var(--bar-title-shadow);
   opacity: 0;
   translate: 0 4px;
   transition:
@@ -1434,7 +1545,8 @@ html[data-title-collapsed] [data-inline-title] {
    artwork (an album's square, a book's cover, an episode's still) starts
    below the chrome. --chrome-top is the chrome's height per size class. */
 :root {
-  --chrome-top: var(--topbar-h);
+  --chrome-top: calc(var(--topbar-h) + var(--sat));
+  --nav-row-top: var(--sat);
 }
 #page-body:has([data-hero-art], [data-hero-banner]) > [data-topbar] {
   margin-bottom: calc(-1 * var(--topbar-h));
@@ -1478,36 +1590,36 @@ html[data-title-collapsed] [data-inline-title] {
    sidebar, the sections, the search) and the sticky navigation row under it. */
 @media (width >= 48rem) and (width < 64rem) {
   :root {
-    --chrome-top: calc(3.75rem + var(--topbar-h));
+    --chrome-top: calc(3.75rem + var(--topbar-h) + var(--sat));
+    --edge-h: calc(var(--sat) + 3.75rem + var(--topbar-h));
+    --edge-mid: calc(var(--sat) + 3.75rem + var(--topbar-h) / 2);
+  }
+  [data-tablet-bar] {
+    top: calc(0.5rem + var(--sat));
   }
   [data-topbar] {
-    top: 3.75rem;
-    margin-top: 3.75rem;
+    top: calc(3.75rem + var(--sat));
+    margin-top: calc(3.75rem + var(--sat));
   }
-  [data-tablet-bar]::before {
-    content: "";
+  /* One edge spans both rows, from the window's top: the first row's. */
+  [data-tablet-bar]::before,
+  [data-tablet-bar]::after {
     position: fixed;
-    inset: 0 0 auto 0;
-    height: calc(var(--chrome-top) + 1.5rem);
-    z-index: -1;
-    pointer-events: none;
-    opacity: 0;
-    background: linear-gradient(to bottom, rgba(5, 5, 7, 0.82) 0%, rgba(5, 5, 7, 0.55) 60%, rgba(5, 5, 7, 0) 100%);
-    backdrop-filter: blur(10px) saturate(1.4);
-    mask: linear-gradient(to bottom, #000 65%, transparent 100%);
-    transition: opacity var(--dur-3) var(--ease-out);
   }
-  html[data-scrolled] [data-tablet-bar]::before {
-    opacity: 1;
-  }
-  html[data-scrolled] [data-topbar]::before {
-    opacity: 0;
+  [data-topbar]::before,
+  [data-topbar]::after {
+    display: none;
   }
   /* The navigation row sticks under the first row, the library's actions
      with it ([data-toolbar] below reads it; a rule here alone lost to that
      later one, and the actions rode up over the sections' tab bar). */
   :root {
-    --nav-row-top: 3.75rem;
+    --nav-row-top: calc(3.75rem + var(--sat));
+  }
+  /* With the navigation row collapsed, the edge is the first row's. */
+  html:has(#page-body:not(:has(#library-page)) > [data-topbar]:not(:has([data-back]:not([data-root-back]), [data-page-actions] > *))) {
+    --edge-h: calc(var(--sat) + 3.75rem);
+    --edge-mid: calc(var(--sat) + 1.875rem);
   }
   /* A navigation row with nothing in it collapses; the page starts under
      the first row. */
@@ -1557,11 +1669,14 @@ html[data-search-mode] [data-mobile="true"][data-slot="sheet-content"] :is(#app-
     position: fixed;
     left: 1rem;
     right: 1rem;
-    bottom: max(0.75rem, env(safe-area-inset-bottom));
+    bottom: var(--tabbar-bottom);
     z-index: 40;
     display: flex;
     gap: 0.625rem;
   }
+  /* The tab bar's edge blurs as the top bar's does, no tint: solid from the
+     screen's foot to the capsule's centre line, gone 1rem above it. Content
+     is always under the tab bar, so its glass is always dimmed. */
   [data-tabbar]::before {
     content: "";
     position: fixed;
@@ -1569,9 +1684,11 @@ html[data-search-mode] [data-mobile="true"][data-slot="sheet-content"] :is(#app-
     height: calc(env(safe-area-inset-bottom) + 6rem);
     z-index: -1;
     pointer-events: none;
-    background: linear-gradient(to top, rgba(5, 5, 7, 0.8), rgba(5, 5, 7, 0));
-    backdrop-filter: blur(6px);
-    mask: linear-gradient(to top, #000 50%, transparent 100%);
+    backdrop-filter: blur(12px) saturate(1.2);
+    mask: linear-gradient(to top, #000 calc(var(--tabbar-bottom) + var(--tabbar-h) / 2), transparent calc(var(--tabbar-bottom) + var(--tabbar-h) + 1rem));
+  }
+  [data-tabbar] :is(nav, [data-find-open-button]) {
+    --glass-bg: var(--lg-sheen), var(--lg-tint-bar-dim);
   }
   [data-tabbar] nav a {
     color: rgba(255, 255, 255, 0.82);
@@ -1585,11 +1702,11 @@ html[data-search-mode] [data-mobile="true"][data-slot="sheet-content"] :is(#app-
     stroke-width: 1.75;
   }
   [data-shell-page] {
-    padding-bottom: calc(3.625rem + 2rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--tabbar-bottom) + var(--tabbar-h) + 1.25rem);
   }
   [data-topbar] {
-    padding-top: env(safe-area-inset-top);
-    height: calc(var(--topbar-h) + env(safe-area-inset-top));
+    padding-top: var(--sat);
+    height: calc(var(--topbar-h) + var(--sat));
   }
 }
 /* A page's large title: the first heading of a page that has no hero (an
@@ -3247,8 +3364,8 @@ section[data-section] + section[data-section] {
   [data-page-head-actions] {
     position: fixed;
     z-index: 32;
-    top: var(--toolbar-top);
-    right: var(--page-gutter);
+    top: calc(var(--toolbar-top) + var(--sat));
+    right: calc(var(--page-gutter) + env(safe-area-inset-right, 0px));
   }
   /* They hold the corner: a child page's search circle, which stood there,
      steps aside (the sidebar's search is the wide shell's). */
@@ -3403,7 +3520,7 @@ body:has([data-slot="dialog-content"][data-open]) [data-bottom-bar] {
   align-items: center;
   gap: var(--bottom-bar-gap);
   inset-inline: var(--page-gutter);
-  bottom: calc(max(0.75rem, env(safe-area-inset-bottom, 0px)) + var(--tabbar-h) + var(--bottom-bar-gap));
+  bottom: calc(var(--tabbar-bottom) + var(--tabbar-h) + var(--bottom-bar-gap));
 }
 [data-bottom-bar] > * {
   height: var(--bottom-bar-h);
@@ -4868,7 +4985,7 @@ html[data-library-details="shown"] [data-card-details] {
   }
   [data-search-slot] > #header-find {
     position: absolute;
-    top: calc((var(--topbar-h) - var(--toolbar-ctl-h)) / 2);
+    top: calc(var(--sat) + (var(--topbar-h) - var(--toolbar-ctl-h)) / 2);
     left: var(--page-gutter);
     right: var(--page-gutter);
     pointer-events: none;
@@ -4930,6 +5047,16 @@ html[data-library-details="shown"] [data-card-details] {
      --toolbar-ctl-h, so a component's own Size still picks the shape. */
   :root {
     --topbar-h: calc(2 * var(--toolbar-top) + var(--toolbar-ctl-h));
+    --edge-h: calc(var(--sat) + var(--toolbar-top) + var(--toolbar-ctl-h));
+    --edge-mid: calc(var(--sat) + var(--toolbar-top) + var(--toolbar-ctl-h) / 2);
+  }
+  [data-topbar] {
+    padding-top: var(--sat);
+    height: calc(var(--topbar-h) + var(--sat));
+  }
+  [data-slot="sidebar-container"] {
+    padding-top: calc(0.5rem + var(--sat));
+    padding-bottom: max(0.5rem, var(--sab));
   }
   :is([data-topbar], #library-page > [data-toolbar], [data-search-slot], [data-page-head-actions]) {
     --ctl-h: var(--toolbar-ctl-h);
@@ -5089,12 +5216,18 @@ html[data-library-details="shown"] [data-card-details] {
     backdrop-filter: none;
     mask: none;
   }
+  [data-topbar]::after,
+  [data-tablet-bar]::after {
+    display: none;
+  }
   [data-tabbar]::before {
     backdrop-filter: none;
   }
 }
 @media (prefers-contrast: more) {
   :root {
+    --lg-tint-control-dim: rgba(24, 24, 28, 0.7);
+    --lg-tint-bar-dim: rgba(25, 25, 29, 0.79);
     --red: var(--red-text);
     --orange: var(--orange-text);
     --yellow: var(--yellow-text);

@@ -175,6 +175,14 @@ css: ## Build ui/static/app.css with the standalone Tailwind CLI (downloads it i
 	fi
 	$(TAILWINDCSS) -i ui/static/input.css -o ui/static/app.css -m
 
+.PHONY: icons
+icons: ## Render the installed app's icons (ui/static/icons/*.png, the apple-touch-icon) from their SVGs with rsvg-convert.
+	@command -v rsvg-convert >/dev/null || { echo "rsvg-convert (librsvg) is required"; exit 1; }
+	rsvg-convert -w 192 -h 192 ui/static/icons/app-icon.svg -o ui/static/icons/icon-192.png
+	rsvg-convert -w 512 -h 512 ui/static/icons/app-icon.svg -o ui/static/icons/icon-512.png
+	rsvg-convert -w 512 -h 512 ui/static/icons/app-icon-maskable.svg -o ui/static/icons/icon-maskable-512.png
+	rsvg-convert -w 180 -h 180 ui/static/icons/app-icon.svg -o ui/static/apple-touch-icon.png
+
 .PHONY: manifests
 manifests: ## Generate CRDs and one RBAC ClusterRole per identity (RBAC_ROLES).
 	$(CONTROLLER_GEN) crd paths="$(API_PATHS)" output:crd:artifacts:config=$(CRD_DIR)

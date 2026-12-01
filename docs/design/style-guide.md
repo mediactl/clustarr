@@ -250,7 +250,19 @@ Each UI role uses one style. A view **MUST** use this mapping; the theme rules o
 
 **Bars have no fill** *(HIG Layout: "Instead of applying a solid or semi-opaque background color beneath controls, use a scroll edge effect")*.
 
-- **MUST:** no bar, toolbar row or navigation row gets a background. Its controls are glass, and the scroll-edge layer (`#edge-top`, `#edge-bottom`) is the only thing behind them.
+- **MUST:** no bar, toolbar row or navigation row gets a background, at rest or scrolled (the owner, 2026-12-01: "the background for the entire element doesn't change"). Its controls are glass, and the scroll edge is the only thing behind them.
+- **The scroll edge blurs, never tints** (the designer's V4, 2026-12-01). It has two layers on the bar's `::before` and `::after`, with `background: none`:
+  - **strong:** `blur(20px) saturate(1.2)`, solid to the controls' centre line (`--edge-mid`), gone by the bar's foot (`--edge-h`);
+  - **soft tail:** `blur(6px)`, `--edge-tail` (1rem) longer, catching what the strong layer fades out of.
+  - It comes in with the scroll over its first 24px (`animation-timeline: scroll(root block)`), never switched on; without scroll timelines it fades in on `html[data-scrolled]`.
+  - On a tablet one edge spans both rows, from the window's top. Under Reduce Transparency it is a solid bar and the tail is gone.
+- **What adapts is the glass:** chrome controls over content take the HIG's 35% dim, flattened into the tint so it eases (`--lg-tint-control-dim` `rgba(24,24,28,.55)`; the tablet tab bar `--lg-tint-bar-dim` `rgba(25,25,29,.64)`).
+  - It applies whenever content is under the bar: the page scrolled, or a bleeding hero at rest.
+  - The gold + keeps its fill. Increase Contrast adds 0.15 alpha.
+  - The phone's tab bar and its search circle always take the bar dim: content is always under them.
+- **The inline title is haloed, not barred:** `--bar-title-shadow`.
+- **The phone tab bar's edge blurs the same way:** `blur(12px) saturate(1.2)`, no tint, solid from the screen's foot to the capsule's centre line and gone 1rem above it.
+- **A hero's actions give way:** as their row's top crosses `--chrome-top` they fade out over `--dur-2` (`[data-under-chrome]`, shell.js), and come back on the way down. Glass under glass glowed through the bar.
 
 **Art extends under the chrome** *(HIG Layout: "For full-screen background content, be sure to extend it underneath sidebars, toolbars, and tab bars")*.
 
@@ -521,6 +533,30 @@ A right-click on a pointer, or a 500ms long-press on touch (cancelled by 10px of
 - **Look:** the menu family (§5.9), 200 to 280 wide (at least 250 on touch). On touch a header names the row (Caption 600 `--label-2`); there is no lift preview on the web. The row a menu is open on takes the focus ring at its own shape on a pointer, the pressed fill on touch.
 - **Destructive items** open the same alert as everywhere else; nothing is deleted from the menu itself.
 - **Build:** shadcn-templ's context menu. A list renders one menu (`views.rowMenu`) and names it on its scope (`data-row-menu`); `ui/static/rowmenu.js` fills it for the row pressed and moves the trigger marker onto that row. An item says what it does (`data-rm-act`: open, open-tab, edit, proxy a row's own control, post through the list's bulk route, delete, copy, select) and when it shows (`data-rm-when`).
+
+### 4.6 The installed app (iOS and iPadOS; the owner, 2026-12-01: "make the UI a PWA")
+
+Safari's Add to Home Screen opens the ui standalone. It reads `/manifest.webmanifest` (`ui/manifest.go`) and Apple's web-app tags in every page's head (`ui/views/layout.templ`). There is no service worker: the ui is live data, and a cache would only serve it stale.
+
+- **Status bar:** `black-translucent`. The page draws under it, as art extends under the chrome; `default` and `black` reserve an opaque strip.
+  - Behind it is the one tint anywhere (§9.3), always on, so it never "changes".
+- **Every top-anchored value is its browser value + `--sat`** (`env(safe-area-inset-top)`, 0 in a tab). That covers:
+  - the phone's navigation row and the library's actions (sticky at `--nav-row-top`);
+  - the tablet's first row (`.5rem + sat`) and its navigation row (`3.75rem + sat`);
+  - the wide shell's row, its fixed trailing actions, the header search, and the sidebar panel (`.5rem + sat` top, `max(.5rem, sab)` foot);
+  - `--chrome-top`, the edge's `--edge-h` and `--edge-mid`, and sheets' max-height.
+  - Acceptance: the library's actions stand level with the back control, at rest and stuck, on every device.
+- **The tab bar rides into the home indicator's safe area:** `--tabbar-bottom: max(.75rem, sab − .75rem)`, which is 22 on a Face ID iPhone.
+  - Everything stacked on it derives from it: the bottom bar, the selection bar, toasts, the page's foot padding.
+  - Nothing is drawn for the home indicator, which adapts its own colour.
+- **Landscape iPhone** lands in the tablet shell; the page gutters add `env(safe-area-inset-left/right)`. Art, the backdrop and the edges stay full-bleed.
+- **Icon:** the mark (hub and satellites, no disc or ring: a circle in the squircle is a non-concentric nested shape) at 80% on a full-bleed `#2b3034 → #131618` gradient, opaque so iOS fills no corner black.
+  - The maskable icon has the mark at 66% on the same gradient.
+  - Sources: `ui/static/icons/*.svg`; `make icons` renders the 180 touch icon and the 192, 512 and maskable 512.
+  - The favicon keeps the disc: favicons are not masked.
+- **Launch screens:** the canvas `#050507` alone, no mark and no text (HIG). Safari ignores the manifest's `background_color`, so without them an installed app flashes white.
+  - One per listed iPhone and iPad screen, each orientation (`views.LaunchScreens`), drawn on first request and cached.
+- **Colours:** `background_color` and `theme_color` are the canvas, `#050507`.
 
 ## 5. Controls: size families
 
@@ -932,7 +968,8 @@ Apple's regular glass is **size-adaptive**: it "appears more opaque in larger el
 | Selection bar, bulk bar | functional | LG regular, **bar** | `[data-selection-bar] > *`, `[data-bulk-bar]` |
 | The one prominent action | functional | LG **tinted** (gold) | `.group\/button.bg-primary` |
 | Selected segment, tab, toolbar toggle, pager page | functional | **lens** | `[data-active]`, `[aria-pressed=true]`, `[aria-current=page]` in a glass or fill track |
-| Controls over artwork: hero circles, phone hero back and "…", poster status glyphs, rating chip | functional | LG **clear**; **plus the 35% dim** over posters and over the top of the phone hero (bright art); **no dim** over the hero's scrim (already dark) | `[data-hero] .group\/button`, `[data-glass="clear"]`, `[data-glass="clear"][data-dim]` |
+| Controls over artwork: hero circles, poster status glyphs, rating chip | functional | LG **clear**; **plus the 35% dim** over posters (bright art); **no dim** over the hero's scrim (already dark) | `[data-hero] .group\/button`, `[data-glass="clear"]`, `[data-glass="clear"][data-dim]` |
+| Chrome controls over content: the bar's circles, groups, back capsule, prev/next and search, the tablet tab bar, the sidebar toggle | functional | LG **regular + the 35% dim**, whenever content is under the bar (scrolled, or a bleeding hero at rest). Never clear + dim: that measured 2.2:1 on white art (the designer, 2026-12-01) | `--lg-tint-control-dim`, `--lg-tint-bar-dim` |
 | Switch knob while pressed | content control, transient | LG **clear**, knob widens to 52×36 on touch, 37×26 on pointer *(measured)* | `[data-slot="switch"]:active [data-slot="switch-thumb"]` |
 | Cards, grouped lists, file rows, stat tiles, guide programme cells | content | standard **regular**, pre-blurred | `[data-slot="card"]`, `[data-grouped]`, `[data-platter]` |
 | Nested platter (a card in a card or sheet) | content | `--fill-4`, no edge | `[data-slot="card"] [data-slot="card"]` |
@@ -940,7 +977,8 @@ Apple's regular glass is **size-adaptive**: it "appears more opaque in larger el
 | Live TV guide channel column (sticky; dense logos and numbers) | content | standard **thick**, with filter | `[data-guide-channels]` **(new hook)** |
 | Sticky table headers | content | standard **regular**, with filter | `[data-slot="table-header"][data-sticky]` |
 | Hero over art: title, metadata, overview | content | **no material**: text on the art's scrim gradient | `[data-hero]` |
-| Scroll edges under the bars | n/a | Apple's scroll-edge effect, not a material: blur 10px, fading to the canvas | `#edge-top`, `#edge-bottom` |
+| Scroll edges under the bars | n/a | Apple's scroll-edge effect, not a material: **blur only, never a tint**. The top bar has a 20px strong layer and a 6px tail; the tab bar 12px (§4.4, "Bars have no fill") | `[data-topbar]`, `[data-tablet-bar]`, `[data-tabbar]` `::before`/`::after` |
+| Behind the installed app's status bar | n/a | the one tint: `rgba(5,5,7,.5)` fading to clear over the status bar's height (`--sat`), always on; white status-bar glyphs cannot adapt | `body::before` |
 | Dim behind a sheet | n/a | `rgba(0,0,0,0.45)`, **no blur** | `[data-slot$="-overlay"]` |
 
 ### 9.4 Recipes (theme CSS)

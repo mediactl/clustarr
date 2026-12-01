@@ -2044,3 +2044,19 @@ differ. What it left as rules:
   `TestAnAlbumIsWantedOnlyWhileItsArtistIs`, both falsified). A UI
   reading of "monitored" is the controllers' (the child's phase, or
   `itemread.Monitored`), never a child's own flag alone. Style guide §7.4.
+- **The bar's scroll edge and the installed app (owner, 2026-12-01: "the
+  background for the entire element doesn't change, but possibly the button
+  elements if the UX designer approves"; "make the UI a PWA so it can be
+  installed on iOS and iPadOS").** The designer's V4: the scroll edge only
+  blurs, never tints (two layers on the bars' `::before`/`::after`, scroll-
+  driven over the first 24px), and the chrome's glass takes the 35% dim
+  whenever content is under the bar, a bleeding hero at rest included. The
+  installed app: `/manifest.webmanifest` (`ui/manifest.go`, no service
+  worker), Apple's web-app tags, `black-translucent`, every top-anchored
+  value + `--sat`, the tab bar on `--tabbar-bottom`, the icon from
+  `ui/static/icons/*.svg` (`make icons`), and launch images drawn per screen
+  in `views.LaunchScreens` (`/launch/{w}x{h}.png`; Safari ignores the
+  manifest's colours). Check it in Chromium with
+  `Emulation.setSafeAreaInsetsOverride` over CDP (iPhone 59/34, iPad 24/20):
+  `display-mode` emulation does not take, and nothing keys on it.
+  Style guide §4.4 ("Bars have no fill"), §4.6, §9.3.

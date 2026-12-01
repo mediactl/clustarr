@@ -134,13 +134,20 @@ func (r SeasonRow) CountState() string {
 	}
 }
 
-// CountWords is the season's count in words: "9 of 9 episodes", or its
+// CountWords is the season's count in words: "12 episodes" when every
+// tracked episode is here, "9 of 12 episodes" while some are not, or its
 // episodes alone ("10 episodes") while none is tracked.
 func (r SeasonRow) CountWords() string {
-	if of := r.Tracked(); of > 0 {
-		return fmt.Sprintf("%d of %d %s", r.Files, of, episodeNoun(of))
+	of := r.Tracked()
+	switch {
+	case of == 0:
+		return fmt.Sprintf("%d %s", r.Episodes, episodeNoun(r.Episodes))
+	case r.Files >= of:
+		// Complete: "12 episodes", not "12 of 12" (the designer,
+		// 2026-12-01).
+		return fmt.Sprintf("%d %s", r.Files, episodeNoun(r.Files))
 	}
-	return fmt.Sprintf("%d %s", r.Episodes, episodeNoun(r.Episodes))
+	return fmt.Sprintf("%d of %d %s", r.Files, of, episodeNoun(of))
 }
 
 func episodeNoun(n int32) string {

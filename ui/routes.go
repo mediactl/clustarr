@@ -48,6 +48,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /readyz", s.handleReadyz)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", staticHandler()))
+	mux.HandleFunc("GET /manifest.webmanifest", handleManifest)
+	mux.HandleFunc("GET /launch/{file}", handleLaunchImage)
 	mux.HandleFunc("GET /art/{kind}/{uid}/{type}", s.handleArt)
 	mux.Handle("GET /art/search", s.searchArt)
 	mux.HandleFunc("GET /dashboard", s.handleDashboard)

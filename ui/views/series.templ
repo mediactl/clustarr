@@ -156,7 +156,10 @@ templ SeasonHeader(season SeasonRow) {
 					<span class="font-normal text-label-2" data-season-title>{ season.Title }</span>
 				}
 			}
-			@item.Description(item.DescriptionProps{Class: "flex flex-wrap gap-x-1.5"}) {
+			// On a phone the subtitle is one line, ellipsised, and the bar
+			// stands under it (the designer, 2026-12-01: a wrapped count made
+			// each row three lines).
+			@item.Description(item.DescriptionProps{Class: "flex flex-wrap gap-x-1.5 max-md:block max-md:truncate", Attributes: templ.Attributes{"data-season-desc": true}}) {
 				<span data-season-count={ season.CountLabel() } data-tone={ season.CountState() }>{ season.CountWords() }</span>
 				if season.SizeBytes > 0 {
 					<span aria-hidden="true">·</span>
@@ -166,6 +169,11 @@ templ SeasonHeader(season SeasonRow) {
 					<span aria-hidden="true">·</span>
 					<span>Next airing { season.NextAiring }</span>
 				}
+			}
+			if season.Counted {
+				<div data-season-meter class="mt-1.5 md:hidden">
+					@rowAvailBar(projection.Avail{Have: season.Files, Flight: season.Downloading, Missing: season.Missing, Total: season.Tracked()})
+				</div>
 			}
 			@actionFailure(season.Error)
 		}
@@ -182,7 +190,9 @@ templ SeasonHeader(season SeasonRow) {
 			// The season's availability (style guide §7.4): its tracked
 			// episodes, while they were read; the count says it in words.
 			if season.Counted {
-				@rowAvailBar(projection.Avail{Have: season.Files, Flight: season.Downloading, Missing: season.Missing, Total: season.Tracked()})
+				<span class="contents max-md:hidden">
+					@rowAvailBar(projection.Avail{Have: season.Files, Flight: season.Downloading, Missing: season.Missing, Total: season.Tracked()})
+				</span>
 			}
 			@seasonSearchButtons(season, button.SizeIconSm)
 		}
