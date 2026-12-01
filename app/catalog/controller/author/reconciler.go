@@ -599,6 +599,8 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 		r.normal(a, string(roll.Phase), "phase %s -> %s", a.Status.Phase, roll.Phase)
 	}
 
+	// The books' fan-out stands for a day: owed again then (childsync.In).
+	refreshIn = soonest(refreshIn, r.childSync.In(a.UID, now))
 	if syncErr != nil {
 		return ctrl.Result{RequeueAfter: soonest(soonest(bookSyncRPCBackoff, folderScan.Retry), refreshIn)}, nil
 	}

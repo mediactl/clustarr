@@ -26,6 +26,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -33,6 +34,7 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/wantedcron"
 	"github.com/mediactl/clustarr/app/catalog/searchplan"
 	"github.com/mediactl/clustarr/app/remediation"
+	"github.com/mediactl/clustarr/app/remediation/childsync"
 	"github.com/mediactl/clustarr/app/remediation/itemtest/looptest"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
@@ -46,6 +48,7 @@ var seriesWindows = []time.Duration{
 	searchplan.PostReleaseDelay, searchplan.PostReleaseWindow, searchplan.Timeout, searchplan.RepublishEvery,
 	wantedcron.MinimumGap, wantedcron.MaximumGap,
 	metadata.RefreshRetry,
+	childsync.StoreValidity, // the episodes' fan-out stands a day (childsync.In)
 }
 
 // gateway answers the containers' child lookups, by the id asked for.
@@ -132,6 +135,53 @@ func TestASeriesPlansTheSameUntilItsDueTime(t *testing.T) {
 			holds(t, l, remediation.KindSeries, s, seriesWindows)
 		})
 	}
+
+	// An episode removed outside a fan-out is put back by the next one,
+	// which comes a day after the last (childsync.StoreValidity): the Series
+	// names that day as its due time, and no pass before it fans out. Until
+	// set 17's kill start (2026-12-01) the day was no due time: a process
+	// never fanned out again, and a start fanned out every container at
+	// once.
+	t.Run("an episode removed outside a fan-out", func(t *testing.T) {
+		tvdb := int64(81900)
+		g.mu.Lock()
+		g.episodes[strconv.FormatInt(tvdb, 10)] = []metadata.Episode{
+			{SeasonNumber: 1, EpisodeNumber: 1, Title: "Pilot", AirDate: aired(900 * day)},
+			{SeasonNumber: 1, EpisodeNumber: 2, Title: "Two", AirDate: aired(893 * day)},
+		}
+		g.mu.Unlock()
+		s := &catalogv1alpha1.Series{
+			ObjectMeta: metav1.ObjectMeta{Name: "series-removed", Namespace: ns},
+			Spec:       catalogv1alpha1.SeriesSpec{TvdbID: tvdb, QualityProfileRef: profile, RootFolderRef: "tv"},
+		}
+		require.NoError(t, l.API.Create(l.Ctx, s))
+		l.Synced(t, s)
+		seed(t, l, s, k8s.ManagerCatalogMetadata, map[string]any{"metadata": map[string]any{
+			"title": "A Series", "year": 2020, "status": "ended", "refreshedAt": stamp(l.Clock.Now()),
+			"schemaVersion": metadata.SchemaVersion(commonv1.MediaKindSeries),
+		}})
+		var eps catalogv1alpha1.EpisodeList
+		require.Eventually(t, func() bool {
+			l.Synced(t, s)
+			l.PassReported(t, remediation.KindSeries, ns, s.Name)
+			eps = catalogv1alpha1.EpisodeList{}
+			require.NoError(t, l.API.List(l.Ctx, &eps, client.InNamespace(ns)))
+			n := 0
+			for _, e := range eps.Items {
+				if e.Spec.SeriesRef == s.Name {
+					n++
+				}
+			}
+			return n == 2
+		}, 30*time.Second, 100*time.Millisecond, "the fan-out creates the two episodes")
+		for i := range eps.Items {
+			if e := &eps.Items[i]; e.Spec.SeriesRef == s.Name && e.Spec.EpisodeNumber == 2 {
+				require.NoError(t, l.API.Delete(l.Ctx, e))
+				break
+			}
+		}
+		holds(t, l, remediation.KindSeries, s, seriesWindows)
+	})
 }
 
 var _ = looptest.Options{}

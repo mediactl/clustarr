@@ -586,6 +586,8 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Art
 		r.normal(a, string(roll.Phase), "phase %s -> %s", a.Status.Phase, roll.Phase)
 	}
 
+	// The albums' fan-out stands for a day: owed again then (childsync.In).
+	refreshIn = soonest(refreshIn, r.childSync.In(a.UID, now))
 	if syncErr != nil {
 		after := albumSyncRPCBackoff
 		if !fan.retryAt.IsZero() {
