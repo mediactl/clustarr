@@ -152,6 +152,14 @@ func TestAFinishedImportHoldsAnEpisodeThatDoesNotShowItsFileYet(t *testing.T) {
 			require.Empty(t, grabplan.Decide(v).NewEntries)
 		})
 	}
+	t.Run("the grace's end is the plan's due time", func(t *testing.T) {
+		// Held until LandingGrace from the import, and the plan names that
+		// moment, which nothing else wakes the item for (the stranded-due
+		// audit's I5, 2026-12-01).
+		v := seriesView(t, landed(), named(t, cands, other))
+		v.Entries = []catalogv1alpha1.DownloadEntry{imported(commonv1.DownloadPhaseImported, &recent)}
+		assert.Equal(t, recent.Add(grabplan.LandingGrace), grabplan.Decide(v).Due)
+	})
 	t.Run("an episode with no file long after the import has lost it", func(t *testing.T) {
 		v := seriesView(t, landed(), named(t, cands, other))
 		v.Entries = []catalogv1alpha1.DownloadEntry{imported(commonv1.DownloadPhaseSeeding, &old)}
