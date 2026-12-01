@@ -377,3 +377,35 @@ func TestAPackIsGrabbedOverSinglesDownloadingButNotOverDualAudio(t *testing.T) {
 	plain.Entries = jp
 	require.Equal(t, []string{jpPack}, titles(grabplan.Decide(plain)), "without completeFirst any pack is grabbed over the single")
 }
+
+// A person's override pick from a season search of a release whose title
+// names no episode covers the searched season (owner, 2026-12-01, of
+// "[Pixel] (2015) Lupin III Part 4/Part IV [Dual Audio] [HEVC-QAAC BD
+// 1080p]", Lupin III's season 4 on Blu-ray with both languages, which no
+// release pattern reads): the person says what it is, and the importer
+// files each of its files by its own name. Without the override, and for a
+// release whose numbers name another season, it covers nothing as before.
+func TestAnOverrideSeasonPickOfAnUnnumberedReleaseCoversTheSeason(t *testing.T) {
+	const batch = "[Pixel] (2015) Breaking Bad Part 1/Part I [Dual Audio] [HEVC-QAAC BD 1080p]"
+	pick := func(title string, s int32, override bool) grabplan.Candidate {
+		rec := record(t, seasonSearch(int(s), 7, nil), rel(title))
+		require.Len(t, rec.Candidates, 1)
+		c := grabplan.Candidate{Release: rec.Candidates[0], Season: &s}
+		return parked(bbRef, "pick-"+title, c, true, override)
+	}
+	unparsed := pick(batch, 1, true)
+	require.False(t, unparsed.Release.Decision.Approved, "the agent cannot read the title")
+	require.Nil(t, unparsed.Release.Parsed.Coverage)
+
+	p := grabplan.Decide(seriesView(t, append(season(1, 7), season(2, 7)...), unparsed))
+	require.Len(t, p.NewEntries, 1, "%+v", p.Refusals)
+	require.Equal(t, episodesOf(1, 1, 7), p.NewEntries[0].Episodes)
+	require.True(t, p.NewEntries[0].Manual)
+
+	without := grabplan.Decide(seriesView(t, append(season(1, 7), season(2, 7)...), pick(batch, 1, false)))
+	require.Empty(t, without.NewEntries, "no override, no season")
+
+	other := grabplan.Decide(seriesView(t, append(season(1, 7), season(2, 7)...), pick("Breaking.Bad.S02.720p.HDTV.x264-GRP", 1, true)))
+	require.Len(t, other.NewEntries, 1)
+	require.Equal(t, episodesOf(2, 1, 7), other.NewEntries[0].Episodes, "a release that names season 2 is season 2's, not the searched season's")
+}
