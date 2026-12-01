@@ -143,6 +143,10 @@ func (f fakePublisher) Publish(_ context.Context, _ string, _ *events.Envelope, 
 type fakeAlbumLookupRPC struct {
 	album *pkgmetadata.Album
 	err   error
+	// gateway is an in-body failure the gateway answers with, busy its
+	// limiter's refusal (schema.MetadataResponse.Busy).
+	gateway string
+	busy    bool
 }
 
 func (f fakeAlbumLookupRPC) Request(_ context.Context, _ string, _, out any) error {
@@ -154,6 +158,10 @@ func (f fakeAlbumLookupRPC) Request(_ context.Context, _ string, _, out any) err
 		panic("unexpected out type")
 	}
 	resp.Kind = commonv1.MediaKindAlbum
+	if f.gateway != "" {
+		resp.Error, resp.Busy = f.gateway, f.busy
+		return nil
+	}
 	if f.album != nil {
 		b, err := json.Marshal(f.album)
 		if err != nil {
@@ -841,6 +849,17 @@ func TestAlbumReconcilerSelectsAReleaseAndAttributesTracks(t *testing.T) {
 	assert.Never(t, func() bool {
 		return c.Get(ctx, key, &got) == nil && got.ResourceVersion != synced.ResourceVersion
 	}, time.Second, 20*time.Millisecond, "a lookup no agent answered wrote the Album")
+	assert.True(t, k8s.IsConditionTrue(got.Status.Conditions, "TracksSynced"))
+	assert.True(t, k8s.IsConditionTrue(got.Status.Conditions, k8s.ConditionReady))
+
+	// Nor is a lookup the gateway's own limiter turned away (A3: set 17's
+	// kill start asked every listing at once, MusicBrainz's one request a
+	// second turned most away, and each stored RPCError over synced albums).
+	refusal := "metadata: the rate limiter cannot admit the call before the deadline: rate: Wait(n=1) would exceed context deadline"
+	reconcileWith(fakeAlbumLookupRPC{gateway: refusal, busy: true})
+	assert.Never(t, func() bool {
+		return c.Get(ctx, key, &got) == nil && got.ResourceVersion != synced.ResourceVersion
+	}, time.Second, 20*time.Millisecond, "a lookup the gateway's limiter turned away wrote the Album")
 	assert.True(t, k8s.IsConditionTrue(got.Status.Conditions, "TracksSynced"))
 	assert.True(t, k8s.IsConditionTrue(got.Status.Conditions, k8s.ConditionReady))
 

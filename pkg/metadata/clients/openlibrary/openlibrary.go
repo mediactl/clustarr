@@ -844,7 +844,7 @@ func (c *Client) doGetURL(ctx context.Context, rawURL string, out any) error {
 	if u, err := url.Parse(rawURL); err == nil {
 		path = u.Path // errors name the path, never a query
 	}
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)

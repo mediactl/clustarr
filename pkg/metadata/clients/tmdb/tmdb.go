@@ -206,7 +206,7 @@ func (c *Client) Movie(ctx context.Context, tmdbID string, region string) (*meta
 		tracing.RecordError(span, err)
 		return nil, err
 	}
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
@@ -272,7 +272,7 @@ func (c *Client) FindMovie(ctx context.Context, ids metadata.ExternalIDs) (*meta
 		tracing.RecordError(span, err)
 		return nil, err
 	}
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
@@ -363,7 +363,7 @@ func (c *Client) SearchMovies(ctx context.Context, q string, year int) ([]metada
 		tracing.RecordError(span, err)
 		return nil, err
 	}
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
@@ -651,7 +651,7 @@ func (c *Client) SeriesExtras(ctx context.Context, ids metadata.ExternalIDs) (me
 	if err != nil {
 		return metadata.SeriesExtras{}, fmt.Errorf("tmdb: invalid tv id %q: %w", raw, err)
 	}
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		tracing.RecordError(span, err)
 		return metadata.SeriesExtras{}, err
 	}
@@ -705,7 +705,7 @@ func appendKeyword(keywords []string, name string) []string {
 // OriginalImage. It is an enrichment: a failure keeps the first result.
 func (c *Client) addOriginalLanguage(ctx context.Context, id int, lang string, m *metadata.Movie) {
 	logger := logging.FromContext(ctx)
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		return
 	}
 	d, err := c.raw.GetMovieDetails(id, map[string]string{
@@ -926,7 +926,7 @@ func (c *Client) Trailers(ctx context.Context, kind commonv1.MediaKind, ids meta
 	if err != nil {
 		return nil, fmt.Errorf("tmdb: invalid id %q: %w", raw, err)
 	}
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}

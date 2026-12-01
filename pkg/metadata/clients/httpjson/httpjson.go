@@ -113,7 +113,7 @@ type Response struct {
 // cancelled wait, or metadata.ErrResponseTooLarge.
 func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 	if c.Limiter != nil {
-		if err := c.Limiter.Wait(ctx); err != nil {
+		if err := metadata.Wait(ctx, c.Limiter); err != nil {
 			return nil, fmt.Errorf("metadata: %s: wait for rate limiter: %w", c.Provider, err)
 		}
 	}
