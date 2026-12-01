@@ -412,6 +412,7 @@ func (s *Stage) seasonFacts(ctx context.Context, ser *catalogv1alpha1.Series, v 
 		entries = v.Downloads.Entries
 	}
 	facts := map[int32]*searchplan.SeasonFacts{}
+	replaceAts := map[int32][]time.Time{} // the next due times of replaceable episodes not yet due
 	fact := func(n int32) *searchplan.SeasonFacts {
 		f, ok := facts[n]
 		if !ok {
@@ -449,6 +450,8 @@ func (s *Stage) seasonFacts(ctx context.Context, ser *catalogv1alpha1.Series, v 
 		}
 		if !live && replacesAsPack(ep, now) {
 			f.ReplaceDue++
+		} else if at, ok := replacesAsPackAt(ep, now); !live && ok {
+			replaceAts[ep.Spec.SeasonNumber] = append(replaceAts[ep.Spec.SeasonNumber], at)
 		}
 		if _, granted := s.o.Backlog.Granted(string(ep.UID), now); !live && granted {
 			f.BacklogDue++
@@ -463,6 +466,14 @@ func (s *Stage) seasonFacts(ctx context.Context, ser *catalogv1alpha1.Series, v 
 	}
 	sv.Seasons = sv.Seasons[:0]
 	for _, f := range facts {
+		// ReplaceDue reaches two at the (2 - ReplaceDue)th next due time.
+		if need := 2 - f.ReplaceDue; need > 0 {
+			ats := replaceAts[f.Number]
+			slices.SortFunc(ats, func(a, b time.Time) int { return a.Compare(b) })
+			if len(ats) >= need {
+				f.ReplaceAt = ats[need-1]
+			}
+		}
 		sv.Seasons = append(sv.Seasons, *f)
 	}
 	slices.SortFunc(sv.Seasons, func(a, b searchplan.SeasonFacts) int { return int(a.Number) - int(b.Number) })
@@ -654,6 +665,21 @@ func replacesAsPack(ep *catalogv1alpha1.Episode, now time.Time) bool {
 	// backoff: the Series would count it, and plan its season, inside a
 	// spread in which the Episode itself still waits and names its Due.
 	return cand.Reason == schema.SearchReasonCutoffUnmet && wantedcron.Due(cand.Attempts, string(ep.UID), now)
+}
+
+// replacesAsPackAt is when ep will replace as a pack with nothing else
+// moving -- its own search's due time, by the same key replacesAsPack reads
+// -- and whether it will: a replaceable episode below its cutoff not yet due.
+func replacesAsPackAt(ep *catalogv1alpha1.Episode, now time.Time) (time.Time, bool) {
+	if !itemread.Replaceable(ep) {
+		return time.Time{}, false
+	}
+	cand, _ := wantedcron.CandidateOf(ep, now)
+	if cand.Reason != schema.SearchReasonCutoffUnmet {
+		return time.Time{}, false
+	}
+	at := wantedcron.DueAt(cand.Attempts, string(ep.UID))
+	return at, at.After(now)
 }
 
 // seasonReplaces reports an Episode that waits for its season's pack query
