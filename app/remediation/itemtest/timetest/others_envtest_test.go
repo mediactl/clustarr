@@ -18,9 +18,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package timetest_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -101,6 +103,28 @@ func TestTheOtherKindsPlanTheSameUntilTheirDueTime(t *testing.T) {
 			})
 		}
 	}
+
+	// A Book, Album or Audiobook not yet released reads Unavailable until
+	// its date and Wanted from it, and names the date as its due time, as
+	// an Episode names its air date: no pass before it writes, and the one
+	// at it turns the item Wanted (the stranded-due audit's I2, 2026-12-01:
+	// the date was named by nothing, so a new release went unsearched until
+	// something else woke the item).
+	t.Run("Book released in three days", func(t *testing.T) {
+		b := &catalogv1alpha1.Book{ObjectMeta: metav1.ObjectMeta{Name: "book-unreleased", Namespace: ns},
+			Spec: catalogv1alpha1.BookSpec{WorkID: "OL2W", QualityProfileRef: new(profile), RootFolderRef: new("books")}}
+		require.NoError(t, l.API.Create(l.Ctx, b))
+		l.Synced(t, b)
+		release := l.Clock.Now().Add(3 * 24 * time.Hour)
+		seed(t, l, b, k8s.ManagerCatalogMetadata, map[string]any{"metadata": map[string]any{
+			"title": "The Silmarillion", "schemaVersion": metadata.SchemaVersion(commonv1.MediaKindBook),
+			"refreshedAt": stamp(l.Clock.Now()), "releaseDate": stamp(release),
+		}})
+		holds(t, l, remediation.KindBook, b, append(slices.Clone(otherWindows), 3*24*time.Hour))
+		var got catalogv1alpha1.Book
+		require.NoError(t, l.API.Get(l.Ctx, client.ObjectKeyFromObject(b), &got))
+		assert.Equal(t, catalogv1alpha1.BookPhaseWanted, got.Status.Phase, "released: wanted")
+	})
 }
 
 func fmtName(kind remediation.KeyKind, withDoc bool) string {
