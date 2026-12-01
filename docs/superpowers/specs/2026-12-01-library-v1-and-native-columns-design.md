@@ -102,9 +102,9 @@ Enums are `text`, with no `CHECK`: validation stays in Go.
 
 **Every read of more than one statement runs in one `REPEATABLE READ READ ONLY` transaction.** That covers Get, List, the watch's children, and cluster-plex's list and its feed. A parent row and its children must be read at one version. A batch alone does not give that.
 
-**Get** is one round trip: a pgx batch of the parent and every child table by `uid`, in the snapshot. Empty tables answer nothing.
+**Get** is one statement: the parent row with one `ARRAY(SELECT ROW(...) FROM <child> c WHERE c.uid = p.uid ORDER BY ord)` per child table. A single statement has one snapshot even under READ COMMITTED, with no transaction and one round trip.
 
-**A full List** streams one ordered query per table (`ORDER BY uid, ord`) and merges them by `uid` in one snapshot, so the heap stays flat however large the kind is. **A selector List** reads the parent's matching uids, then the children `WHERE uid = ANY($1)`.
+**A full List** declares a cursor per table (`DECLARE ... CURSOR FOR SELECT ... ORDER BY uid, ord`) inside one repeatable-read transaction, fetches each in pages, and merges them by `uid`. The heap stays flat however large the kind is. **A selector List** reads the parent's matching uids, then the children `WHERE uid = ANY($1)`.
 
 **Selectors:**
 - A field selector on any scalar path compiles to its column.
@@ -165,36 +165,83 @@ Not in the ownership table, and gone at the cutover:
 
 ### 3.2 The table
 
-`pkg/k8s/ownership.go` sits beside `fieldmanager.go`. For each kind it maps each manager to its share. Every column, child table and key prefix has exactly one class:
+`pkg/k8s/ownership` sits beside `fieldmanager.go`. **A share belongs to `(kind, manager, subresource)`**, where the subresource is `""` for the object itself or `status`.
 
-- **Exclusive:** one manager. Its apply is a complete declaration. A column it does not send becomes absent, and then column defaults apply. Its child rows are replaced. Almost all of status is exclusive: `catalog` owns phase and conditions, `catalog-grab` the search fields, `catalog-metadata` the document, and so on.
-- **Shared:** a named set of managers. A write sets what it sends and never clears what it leaves out. Last write wins. This covers 3.1's items 1 and 2.
-- **Keyed:** labels, annotations and finalizers are owned by key or key prefix. For example, `catalog` owns `mediafile.clustarr.io/*` labels, and the dead-letter projector owns `clustarr.io/dead-lettered`. A key nobody declared is refused.
+That keying is required: on a MediaFile, `catalog` writes twice and neither write may clear the other's fields:
+- a main apply with the loop's labels and the swap's spec takeover (`reconciler.go:397`);
+- a status apply (`PatchStatus`).
 
-**Three rules sit alongside the table:**
-- **A create may set initial values of any field.** That is how `ensureEpisode` and the fan-outs make objects. Ownership governs every write after it.
-- **A merge patch writes only the fields it names.** The ui's spec patches are merge patches.
-- **One declaring function per manager per kind,** as `SetDeclarer` and `WorkerFields` do today, held by a guard test. Two call sites sending parts of one manager's set would still clear each other.
+Every column, child table and key prefix has exactly one class:
 
-**A guard test holds the table** disjoint per kind (shared columns excepted), complete (every column has an owner), and in agreement with `fieldmanager.go`.
+- **Exclusive:** one share. Its apply is a complete declaration within its subresource. A column it does not send becomes absent, then column defaults apply, and its child rows are replaced. Almost all of status is exclusive. So is MediaFile `spec.sourceSizeBytes`: catalog is its one writer (`main.go:68`), and its release is relied on (`main.go:83-87`).
+- **Shared:** a column held by a **holder set**, a `text[]` beside the column (`<column>__holders`) naming the shares holding it. Server-side apply's rule is kept for these columns only:
+  - an apply that sends the field **with the same value** joins the set;
+  - one that sends a **different** value takes the field alone;
+  - one that **omits** it leaves the set;
+  - the column clears when the set is empty;
+  - a merge patch of the field takes it alone.
+
+  The shared columns are MediaFile `spec.path`, `spec.sizeBytes`, `spec.modTime` and `spec.original`, held by import-worker's and catalog's main shares, and Episode and Book `spec.monitored`, held by catalog-series and clustarr-ui. The conversion seeds the initial sets from each object's ownership records.
+- **Keyed:** labels, annotations and finalizers are owned by key or key prefix.
+  - An owner's apply replaces every key under its prefixes, so a key it omits is removed. The loop's labels depend on this (`MirrorLabels` against `LoopLabelKeys`).
+  - A merge patch names keys, and `null` removes one.
+  - `finalizers` are judged per element.
+  - A key nobody declared is refused.
+  - Examples: catalog's main share owns the loop's label keys; the dead-letter projector owns `clustarr.io/dead-lettered`; clustarr-ui owns the intent annotations.
+
+**The rules beside the table:**
+- **A create may set initial values of any field,** under its own name. Ownership governs every write after it.
+- **An apply that finds no live row is a create.** One that finds a live row is judged by the table.
+  - `applyAlbum` (`scanapply/create.go:638`) is an apply used as a create. It sends `monitored: false`, which against a live Album would be refused.
+  - It becomes a Create that tolerates AlreadyExists. The observe week shows whether it ever finds a live row.
+- **A merge patch writes only the fields it names,** and takes a shared field alone. The ui's spec patches are merge patches.
+- **An update** (a whole-object PUT) is judged on the paths it changes.
+- **Ownership is judged on the paths a writer sent, before defaults.** Defaults then apply to the composed object.
+  - Today's `Apply` already merges before defaulting.
+  - It matters because `spec.original` has `default: true` and is shared: a defaulted incoming apply would write `true` over a swap.
+- **One declaring function per `(manager, kind, subresource)`,** as `SetDeclarer` and `WorkerFields` do today, held by a guard test. Two call sites sending parts of one share would still clear each other.
+- **People and tools.**
+  - A person's intent annotation, set from the ui or by `hack/transcoderetry`, is written as `clustarr-ui`.
+  - A repair is a merge patch under the owning manager's name.
+  - The ADR-0025 kill-staging tools write the same way, before Deploy 1's counting starts.
+  - The hand-repair recipes in the records are updated to match.
+
+**A guard test holds the table:**
+- disjoint per kind and subresource, shared columns excepted;
+- complete: every column has an owner;
+- in agreement with `fieldmanager.go`.
 
 ### 3.3 Refusal
 
-A write by a manager to something outside its share fails whole:
-- It returns `ErrNotOwner{Manager, Kind, Path}` from `PatchStatus` and the client.
-- It is counted in `clustarr_library_ownership_refusals_total{kind,manager}`.
+A write outside its share fails whole:
+- It returns `ErrNotOwner{Manager, Kind, Subresource, Path}` from `PatchStatus` and the client.
+- It is counted in `clustarr_library_ownership_refusals_total{kind,manager,subresource}`.
 - The pass fails and backs off.
 - Nothing is partly written.
 
-### 3.4 Observe first
+### 3.4 Observe first: violations, divergences, coverage
 
-The table and its checker ship first, in **today's** store. The checker counts each write that would be refused (`clustarr_library_ownership_violations_total{kind,manager}`, plus a log line naming the path) and refuses nothing.
+The table ships first, in **today's** store, with `ownership.Compose(live, write, share) (*unstructured.Unstructured, error)`. Compose computes the static rules' result for a write on unstructured objects; step 2 uses it before `rows.Encode`.
 
-The cutover waits for **zero violations over a full week on talos**, so the daily and periodic paths have all run.
+Beside every write, today's store records:
+- **violations:** writes that would be refused, in `clustarr_library_ownership_violations_total{kind,manager,subresource}`;
+- **divergences:** the composed object differs from what server-side apply produced, in `clustarr_library_ownership_divergences_total{kind,manager,subresource}`, with a log line naming the path (never a value);
+- **coverage:** writes checked per share, in `clustarr_library_ownership_checked_total{kind,manager,subresource}`.
+
+It refuses nothing, and changes nothing that is written.
+
+**The exit, before the cutover:**
+- a full week on talos with zero violations;
+- zero divergences, except releases the census predicted, each listed;
+- every table entry either seen writing or exercised by a named test. Audiobook and Issue have no objects on talos, and the ui's edits are rare.
 
 ### 3.5 Proved equivalent once
 
-Until the cutover, the differential suites keep running against a real apiserver. On any sequence of legal writes, the static store must produce the apiserver's object, and an illegal write must be refused. After the cutover they become tests of our own semantics.
+Until the cutover, the differential suites keep running against a real apiserver. They include `main.go`'s sequences: swap, re-point, graft start and graft end.
+- On any sequence of legal writes, the static rules must produce the apiserver's object.
+- An illegal write must be refused.
+
+After the cutover they become tests of our own semantics.
 
 `ApplySemanticsVersion` is raised and `library.applied` dropped at the cutover. Whether `ApplyMemo` still pays for itself is measured afterwards (§8), because an unchanged apply is now a diff of rows in Go.
 
@@ -304,13 +351,21 @@ Every check must hold before anything starts:
 
 **Cleanup:** `library_json` is dropped by a later runbook step, after a day of normal running.
 
+### 5.6b Ownership and keys at the conversion
+
+- **Owner of the schema.** The Job creates the new `library`, and everything in it, owned by the manager's role. The views' owner rights and the trigger's `SECURITY DEFINER` depend on that.
+- **Who connects during the fence.** The checks and the seed bridge run as the conversion's own role, the only one with `CONNECT`.
+- **Keys without an owner.** Every label, annotation and finalizer key in the data must have a declared owner. The script lists each one without, such as `kubectl-annotate`'s 1,671 values, and removes them.
+- **The shared columns' holder sets** are seeded from each object's ownership records (§3.2).
+- **`ContractRole`'s connection limit.** cluster-plex's pool maximum is set below `ContractRole`'s `CONNECTION LIMIT`, counting the LISTEN connection and a roll's two leaders.
+
 ### 5.7 Rehearsal
 
 First on kind:
 - with a dump of talos's library and both repositories' new images;
 - cluster-plex against a scratch Plex database, never the pinned production identity.
 
-It times the window, runs e2e, and counts what the first start writes.
+It times the window, runs e2e, and counts what the first start writes. It also rehearses the rollback: rename back, start the old images, restore the seed keys. The rollback is the only safety if a check fails in the window.
 
 ## 6. Writes, in order
 
@@ -367,5 +422,5 @@ Writes run at READ COMMITTED, under the parent row's lock.
 
 ## 9. For the owner
 
-1. **The shared fields (§3.1, items 1 to 4):** confirm that they stay shared rather than being given a single owner.
+1. **The shared fields (§3.2):** with holder sets, keeping them shared carries no risk, so this is a product question only. The default is to keep them shared, as they are today.
 2. **The cutover window:** to be timed by the rehearsal. The first estimate is 20 to 30 minutes with the checks.
