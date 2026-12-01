@@ -65,6 +65,19 @@ func keepFact(in Inputs) *catalogv1alpha1.TranscodeState {
 	return nil
 }
 
+// keepFactDecision is keepFact's block with the fact window's end as its
+// due time while it keeps one: past it the block clears, which nothing else
+// wakes the file for (the stranded-due audit, 2026-12-01; graftplan names
+// the same moment).
+func keepFactDecision(in Inputs) Decision {
+	b := keepFact(in)
+	d := Decision{Block: b}
+	if b != nil {
+		d.Due = b.Dispatch.DispatchedAt.Add(FactWindow(in.deadlineOf(b)))
+	}
+	return d
+}
+
 // factAfterWithdrawal reports a succeeded answer at a withdrawn dispatch's
 // seq inside the fact window: incorporated as Swapping whatever the phase
 // the withdrawal left, clearing withdrawn (§4.10, D41).

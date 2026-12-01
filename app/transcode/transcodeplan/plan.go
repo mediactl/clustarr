@@ -211,7 +211,7 @@ func plan(in Inputs) Decision {
 		return Decision{Block: b}
 	case prev != nil && prev.Reason == ReasonProfileGone && prev.Dispatch != nil && prev.Dispatch.Withdrawn:
 		// Kept only while a late fact may land, then cleared (§5.9).
-		return Decision{Block: keepFact(in)}
+		return keepFactDecision(in)
 	}
 	return Decision{Block: prev.DeepCopy()} // verdicts and Succeeded stay untouched (§5.11)
 }
@@ -299,7 +299,9 @@ func planWindow(in Inputs) Decision {
 		return Decision{Block: in.Prev.DeepCopy(), Grant: GrantRelease}
 	}
 	if !e.Eligible && e.Pending == "" {
-		return Decision{Block: keepFact(in), Grant: GrantRelease}
+		d := keepFactDecision(in)
+		d.Grant = GrantRelease
+		return d
 	}
 	if e.Pending != "" {
 		return Decision{Block: pendingBlock(in), Grant: GrantConfirm}
@@ -364,7 +366,7 @@ func planInWindow(in Inputs) Decision {
 	e := in.Eligibility
 	switch {
 	case !e.Eligible && e.Pending == "":
-		return Decision{Block: keepFact(in)}
+		return keepFactDecision(in)
 	case in.Prev.Phase == catalogv1alpha1.TranscodePhasePending && e.Eligible:
 		d := planWindow(in)
 		d.Grant = GrantKeep // it already holds its place
