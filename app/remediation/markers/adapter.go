@@ -267,7 +267,14 @@ func (a *Adapter) Plan(v *remediation.View, in Input, out *catalogv1alpha1.Media
 	}
 	planned := v.File.DeepCopy()
 	planned.Status = *out
-	if segmentplan.Due(planned, v.Now.Time) && (v.File.Spec.MediaRef.Kind == commonv1.MediaKindMovie || in.Episode != nil) {
+	analysable := v.File.Spec.MediaRef.Kind == commonv1.MediaKindMovie || in.Episode != nil
+	if at := segmentplan.DueAt(planned, v.Now.Time); !at.IsZero() && (res.Due.IsZero() || at.Before(res.Due)) {
+		// A failed analysis is asked again a day on: the pass is owed
+		// then, or the ask waits for whatever wakes the file next. A file
+		// not due yet reads no episode (Gather), so the kind alone decides.
+		res.Due = at
+	}
+	if segmentplan.Due(planned, v.Now.Time) && analysable {
 		// The ask is on record (status.markers.planAsk): published once for
 		// this probe and analyzer version, and again only once the ask is
 		// past its timeout and the stream holds neither its plan nor its
