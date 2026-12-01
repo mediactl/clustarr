@@ -148,6 +148,7 @@ func (a *Adapter) Plan(v *remediation.View, in mediafile.ProbeInput, out *catalo
 		if err != nil {
 			return res, err
 		}
+		pub.Paced = write.Pace != "" // the paced request's own task
 		res.Effects = append(res.Effects, pub)
 	}
 	if o.Republish != nil {

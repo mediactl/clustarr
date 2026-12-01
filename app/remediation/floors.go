@@ -19,6 +19,8 @@ package remediation
 import (
 	"container/heap"
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -537,8 +539,13 @@ func notePassFields(ctx context.Context, fields []string) {
 // early what a start that left the key alone writes at its stored due
 // time. Deferred work brought forward, not work missed.
 func pacedWrite(e any) bool {
-	w, ok := e.(RecordWrite)
-	return ok && w.Pace != ""
+	switch w := e.(type) {
+	case RecordWrite:
+		return w.Pace != ""
+	case Publish:
+		return w.Paced // the paced request's own task
+	}
+	return false
 }
 
 // noteEffects records what a batch of effects that ran wrote: nothing when
@@ -561,6 +568,55 @@ func noteEffects[E any](ctx context.Context, by string, effects []E) {
 	case wrote:
 		notePassPaced(ctx, by)
 	}
+}
+
+// pacedEffects reports whether any of effects left the process, and
+// whether every one that did was a paced request (pacedWrite).
+func pacedEffects[E any](effects []E) (left, all bool) {
+	all = true
+	for _, e := range effects {
+		if !leavesProcess(e) {
+			continue
+		}
+		left = true
+		all = all && pacedWrite(e)
+	}
+	return left, all
+}
+
+// pacedFields are the status fields of the file planners that write paced
+// requests: the blocks their records answer into (bucketFeeds).
+var pacedFields = map[PlannerName]map[string]bool{
+	PlannerProbe:     bucketFeeds["S16/clustarr-probes"],
+	PlannerSubtitles: bucketFeeds["S19/clustarr-subtitles"],
+	PlannerMarkers:   bucketFeeds["S20/clustarr-markers"],
+}
+
+// notePacedStatus notes a pass paced whose status apply was its only other
+// write and moved only lastSeq and the fields of planners whose effects that
+// pass were all paced requests (paced), no effect leaving the process
+// unpaced (the architect's paced rule on set 17's kill start, 2026-12-01).
+// A paced request moves status with it -- the subtitles block to Searching,
+// the dispatch's lastSeq -- and that apply, noted first, hid its pacing from
+// the start's judge: three wanted subtitles the last leader's pacer held
+// for the next morning were dispatched at once by the empty pacer of the
+// new one, brought forward, and read as misses. The judge still asks that
+// the store holds the key's due time (judge's pacedOnly).
+func notePacedStatus(ctx context.Context, paced []PlannerName, unpaced bool) {
+	p, ok := ctx.Value(passInfoKey{}).(*passInfo)
+	if !ok || unpaced || len(paced) == 0 || !p.wrote || p.pacedOnly || p.by != "status" || len(p.fields) == 0 {
+		return
+	}
+	for _, f := range p.fields {
+		name, _, _ := strings.Cut(f, "{")
+		if name == "lastSeq" {
+			continue
+		}
+		if !slices.ContainsFunc(paced, func(pl PlannerName) bool { return pacedFields[pl][name] }) {
+			return
+		}
+	}
+	p.by, p.pacedOnly = string(paced[0]), true
 }
 
 // notePassGone records that a pass found its key's object gone.
