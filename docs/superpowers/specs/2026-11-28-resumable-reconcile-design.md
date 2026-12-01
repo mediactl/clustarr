@@ -1167,3 +1167,72 @@ reason among them; a bucket's floor below the revision its waker's watch opened 
 as a miss when the waker opens; the dubs index's cursor; the guard test that a start with
 nothing changed shows no `@start` wake, expected to fail until 2.4.
 
+
+## 10. The time inputs, a closed list (2026-12-01)
+
+A resumable start wakes only what is due or changed, so **every moment at which a key's
+plan would change with nothing else moving must be a due time some planner returns**. Set
+17's kill start found three copies where none was (donor searches, image sets, a failed
+analysis's retry), and the architect ruled the rest found by an audit: every comparison of
+the pass's moment with a stored time, in the planners, stages and kinds, with the due time
+it feeds or why it needs none (an event wakes the key). New planners and stages are
+reviewed against this list; the time tests and 2.3's drift line (an audit-only pass that
+writes) keep it honest after.
+
+**Fixed (set 18), each with a time-test case falsified by naming nothing:**
+
+| | What | Due time now named | Commit |
+| --- | --- | --- | --- |
+| c | donor search's next moment, dropped while the donor budget was spent | the donor attempts refreshed before due-ness (searchplan) | 9e425bc5 |
+| d | an image set that moved the artwork, read by artwork's stage from the stored block | `Again` from the image-set stage | 7736b4bb |
+| — | a failed segment analysis's 24 h retry | `segmentplan.DueAt` (markers) | 1b62fa3e |
+| — | a container's fan-out validity (24 h) | `childsync.Memo.In` (Series, Artist, Author, Comic) | 714c9540 |
+| F1 | a withdrawn transcode's kept fact | `DispatchedAt + FactWindow` (transcodeplan, as graftplan) | e726ec51 |
+| F2 | TheIntroDB's TTL on the pass that takes its answer in | DueAt over the block written | 697bb7c4 |
+| F4 | a subtitle request owed while its record is missing | `DispatchedAt + RepublishWindow` | c6e6072e |
+| F5 | an upgradable subtitle's lookback end | `DownloadedAt + lookback` | c6e6072e |
+| I2 | an Album's, Book's, Audiobook's release | `itemread.ReleaseIn` | a383cc0c |
+| I3 | the moment two episodes come due to replace as a pack | `SeasonFacts.ReplaceAt` on the Series | aaa80f21 |
+| I4 | an artwork original's refetch | `UpdatedAt + RefetchAge` | 80582d8b |
+| I5 | a finished import's landing grace | `ImportedAt + LandingGrace` | 1663436b |
+| — | the swap's probe timed by the worker's clock | `transcode.swappingSince`, the manager's | d5efc45d |
+
+**Covered, by area** (the audit's OK rows, file:line as of 2026-12-01):
+
+- *Probe*: every probed file's recheck at the next 24 h tick from `probedAt`
+  (`plan_probe.go recheckAt`), so a file's due time is never more than a day out; the swap's
+  unseen stat (15 s), FileMissing (1 min), skew and failure retries, the request timeout and
+  the pacer slot each name their moment.
+- *Transcode and graft*: in flight, a one-minute recheck counted from `dispatchedAt`;
+  the lease grace from `MissingSince`; admission's grants, backoffs and marks are the
+  admission controller's own timers (`nextWakeLocked`, a one-minute backstop); graft's fact
+  window, failure backoff, job grace and join wait.
+- *Subtitles*: `schedule()` feeds the check and the wake from one computation; the request
+  timeout, backlog retry, pacer slot, provider throttle and disk retries.
+- *Markers*: the TTL while not due, the request timeout, deferral and pacer, the plan ask's
+  hour; actuators' waits (rename's scan and changed-file rechecks, replay) are actuator wakes,
+  which feed the pass's due time.
+- *Search and grab*: the backoff ladder with its spread, the dispatch timeout, the
+  post-release delay, redownload retries, pace and admission retries, the season cooldown;
+  the grab delay, limits and capacity retry; the downloads lifecycle's settle, republish,
+  stall, timeout, slow-check, holds and windows; import's retention, attempts, republish and
+  materialise rechecks.
+- *Kinds*: an Episode's air date, an Issue's cover date, a Movie's availability; the
+  containers' next airing or release, document refresh and fan-out day; lookup holds.
+- *Image sets, artwork, NFO*: refresh, request timeouts, deferral, failure retries, ledger
+  waits.
+
+**Known and accepted:**
+
+- **F3, a rename's collision hold**: in memory, deliberately without a pass of its own
+  (a permanent collision would cost a pass a minute for good). Its clearing wakes the
+  waiting file only for audiobook parts (`naming/partwake.go`); two unrelated files have
+  no such wake, and the waiting rename retries at its next wake (in practice the probe's
+  daily recheck). Owed: a wake, not a timer -- the actuator's waiting files indexed by
+  target path, woken when the file holding it moves or goes. Not before the kill unless the
+  judge shows it.
+- **I6, `downloads/slots.go` `slotBook.recent`**: a one-minute leader-local pin of an
+  engine's slot; the engines' records wake the waiters at the queue's head, and late
+  binding is not active on talos's single engine.
+- **The donor budget** (`DonorBudget`, first-time live donor searches): refilled at the
+  12-hourly sweep, an event input (`wantedcron` sweep wake).
