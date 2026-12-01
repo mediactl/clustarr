@@ -240,11 +240,22 @@ func legacy(p *catalogv1alpha1.TranscodeState) *catalogv1alpha1.TranscodeState {
 }
 
 // SwapIncorporated reports whether the draft holds the probe of a Swapping
-// block's output: probed no earlier than the worker finished (catalog's
-// !finishedAt.After(probedAt), never the worker's strict After, §8.6 F6.3),
-// and whether that probe's CLUSTARR_PROFILE is not the dispatched tag.
+// block's output: taken in no earlier than the block became Swapping
+// (!swappingSince.After(probedAt), never a strict After, §8.6 F6.3), and
+// whether that probe's CLUSTARR_PROFILE is not the dispatched tag. Both
+// times are this manager's: probedAt is the pass that took the probe in,
+// swappingSince the pass that took in the worker's success. Until
+// 2026-12-01 the block's finishedAt -- the worker's clock -- stood in for
+// swappingSince, so a worker's node running ahead of the manager's held a
+// swap in Swapping until a pass came later than the worker's clock (the
+// architect's ruling). A block that became Swapping before swappingSince
+// is read by its finishedAt: TRANSITIONAL, until no such block remains.
 func SwapIncorporated(prev *catalogv1alpha1.TranscodeState, draft *catalogv1alpha1.MediaFileStatus) (done, mismatch bool) {
-	if prev.FinishedAt == nil || draft.ProbedAt == nil || prev.FinishedAt.After(draft.ProbedAt.Time) {
+	since := prev.SwappingSince
+	if since == nil {
+		since = prev.FinishedAt
+	}
+	if since == nil || draft.ProbedAt == nil || since.After(draft.ProbedAt.Time) {
 		return false, false
 	}
 	tag := Tag(prev.Profile, prev.ProfileHash)
@@ -261,7 +272,7 @@ func planSwap(in Inputs) Decision {
 	case !done:
 		return Decision{Block: b}
 	case mismatch:
-		b.Phase, b.Blocked, b.Reason = catalogv1alpha1.TranscodePhaseFailed, true, ReasonInvalidSource
+		b.Phase, b.Blocked, b.Reason, b.SwappingSince = catalogv1alpha1.TranscodePhaseFailed, true, ReasonInvalidSource, nil
 		b.Message = truncate(fmt.Sprintf("the swapped file carries CLUSTARR_PROFILE %q, not %q; the takeover was refused",
 			mediaTag(in.Draft), Tag(b.Profile, b.ProfileHash)), maxMessage)
 		return Decision{Block: b, Events: []Event{{Type: "Warning", Reason: ReasonInvalidSource, Message: b.Message}}}
@@ -275,7 +286,7 @@ func planSwap(in Inputs) Decision {
 		b.Plan = keptPlan(b.Plan, "")
 		b.Message = "transcode incorporated: its encode was no smaller than the source, so its video was kept"
 	}
-	b.Compliant, b.ProfileTag, b.Result, b.ProbeHash = true, Tag(b.Profile, b.ProfileHash), nil, in.Draft.ProbeHash
+	b.Compliant, b.ProfileTag, b.Result, b.ProbeHash, b.SwappingSince = true, Tag(b.Profile, b.ProfileHash), nil, in.Draft.ProbeHash, nil
 	return Decision{Block: b, Events: []Event{{Type: "Normal", Reason: "Succeeded", Message: "incorporated " + b.ProfileTag}}}
 }
 
