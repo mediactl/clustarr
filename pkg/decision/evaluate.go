@@ -118,12 +118,22 @@ func ItemStateRejections(ctx context.Context, t Target, p quality.Profile, d Dec
 // only complete release was "[GERMini] Rozen Maiden 2013 Zurückspulen
 // [BD.1080p.x265.HEVC][Dual Audio]", refused as unparseable in every
 // search.
+//
+// A title that names one of the searched season's own scene names and
+// nothing else is that season's pack too, whatever number of seasons the
+// series has (batchNames): a scene name says which season it is
+// ("[Golumpa] LUPIN THE 3rd PART4 (Batch) [English Dub] [...]", TheXEM's
+// "Lupin the 3rd Part 4", season 4 of Lupin III; owner, 2026-12-01).
 func seriesBatch(t Target, title string) *release.ParsedRelease {
 	if (t.Kind != common.MediaKindSeries && t.Kind != common.MediaKindEpisode) ||
-		!t.Identity.SeasonSearch || !t.Identity.OnlySeason || t.Identity.Season < 1 {
+		!t.Identity.SeasonSearch || t.Identity.Season < 1 {
 		return nil
 	}
-	alt := release.SeriesBatchTitle(title, t.Identity.Titles, t.Identity.Season)
+	names := batchNames(t.Identity)
+	if len(names) == 0 {
+		return nil
+	}
+	alt := release.SeriesBatchTitle(title, names, t.Identity.Season)
 	if alt == "" {
 		return nil
 	}
@@ -132,6 +142,35 @@ func seriesBatch(t Target, title string) *release.ParsedRelease {
 		return nil
 	}
 	return p
+}
+
+// batchNames are the names a title may carry alone and be read as the pack
+// of id's season: the series' titles when that season is its only one
+// (Identity.OnlySeason), and the scene names of that season. A scene name
+// that says no one season is left out: one whose key (release.BatchKey,
+// which drops a year) another season's name has ("New Game!" and "New
+// Game!!"), or a name for every season, or the series' primary title has
+// (TheXEM's season 4 "Lupin III (2015)" is the series' "Lupin III").
+func batchNames(id Identity) []string {
+	var out []string
+	if id.OnlySeason {
+		out = append(out, id.Titles...)
+	}
+	others := map[string]bool{}
+	for _, n := range id.SceneSeasonNames {
+		if n.Season != id.Season {
+			others[release.BatchKey(n.Title)] = true
+		}
+	}
+	if len(id.Titles) > 0 {
+		others[release.BatchKey(id.Titles[0])] = true
+	}
+	for _, n := range id.SceneSeasonNames {
+		if n.Season >= 1 && n.Season == id.Season && !others[release.BatchKey(n.Title)] {
+			out = append(out, n.Title)
+		}
+	}
+	return out
 }
 
 // parseTitle is release.Parse, swapped by the test of a read that fails.

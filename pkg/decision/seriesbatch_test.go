@@ -126,3 +126,87 @@ func TestABatchTheSearchReadIsJudgedAgainstTheItemsState(t *testing.T) {
 	_, err = decision.ParseForItemState(context.Background(), common.MediaKindEpisode, "ja", common.ReleaseInfo{Title: "Rozen Maiden (2013)"})
 	assert.Error(t, err)
 }
+
+// lupinScene is Lupin III's scene table as TheXEM had it on 2026-12-01:
+// each Part numbered from one (scene absolute restarting with it), TVDB
+// counting on through the series, and the Parts' scene names.
+func lupinScene() ([]decision.SceneMapping, []decision.SceneSeasonName) {
+	tvdbFirst := map[int]int{1: 1, 2: 24, 3: 179, 4: 229, 5: 255, 6: 279}
+	var rows []decision.SceneMapping
+	for s := 1; s <= 6; s++ {
+		for e := 1; e <= 26; e++ {
+			rows = append(rows, decision.SceneMapping{
+				Scene: decision.EpisodeNumbering{Season: s, Episode: e, Absolute: e},
+				TVDB:  decision.EpisodeNumbering{Season: s, Episode: e, Absolute: tvdbFirst[s] + e - 1},
+			})
+		}
+	}
+	names := []decision.SceneSeasonName{
+		{Title: "Lupin III: Part 1", Season: 1}, {Title: "Lupin III: Part 2", Season: 2},
+		{Title: "Lupin the Third: Part 3", Season: 3},
+		{Title: "Lupin III (2015)", Season: 4}, {Title: "Lupin the 3rd Part 4", Season: 4}, {Title: "Lupin the Third (2015)", Season: 4},
+		{Title: "Lupin III: Part 5", Season: 5}, {Title: "Lupin the 3rd Part 5", Season: 5},
+		{Title: "Lupin the Third"}, {Title: "Lupin III"},
+	}
+	return rows, names
+}
+
+// A title naming one season's scene name and nothing else is that season's
+// pack in a search of that season, however many seasons the series has
+// (owner, 2026-12-01, of "[Golumpa] LUPIN THE 3rd PART4 (Batch) [English
+// Dub] [FuniDub 720p x264 AAC] [MKV]", refused as unparseable in every
+// search of Lupin III's season 4).
+func TestATitleNamingOneSeasonsSceneNameAloneIsItsPack(t *testing.T) {
+	p, cat := builtin(t, "anime-remux-1080p")
+	rows, names := lupinScene()
+	season := func(n int) decision.Target {
+		// The titles are some of TheTVDB's aliases for the series, which
+		// talos' Series carries: the identity check reads those, not the
+		// scene names.
+		tg := seasonTarget([]string{"Lupin III", "Lupin the 3rd", "Lupin the 3rd Part 4", "Lupin III Part 4"}, n, seq(1, 26), nil, rows)
+		tg.Monitored, tg.Anime, tg.OriginalLanguageTag = true, true, "ja"
+		tg.Identity.SceneSeasonNames = names
+		return tg
+	}
+	const batch = "[Golumpa] LUPIN THE 3rd PART4 (Batch) [English Dub] [FuniDub 720p x264 AAC] [MKV]"
+	d := decide(t, p, cat, season(4), batch)
+	require.False(t, hasRejection(d, decision.ReasonUnableToParse), "%v", reasons(d))
+	assert.False(t, hasRejection(d, decision.ReasonWrongItem), "%v", reasons(d))
+	assert.Equal(t, batch, d.Release.Title)
+	assert.Equal(t, common.ReleaseTypeSeasonPack, d.Release.ReleaseType)
+	assert.Equal(t, "Golumpa", d.Release.ReleaseGroup)
+	require.NotNil(t, d.Coverage)
+	var want []decision.SeasonEpisode
+	for e := 1; e <= 26; e++ {
+		want = append(want, decision.SeasonEpisode{Season: 4, Episode: e})
+	}
+	assert.Equal(t, want, d.Coverage.Episodes, "season 4's every episode")
+
+	// Not in a search of another season, and not for a name two seasons
+	// share once cleaned.
+	other := decide(t, p, cat, season(5), batch)
+	assert.True(t, hasRejection(other, decision.ReasonUnableToParse), "%v", reasons(other))
+	shared := season(4)
+	shared.Identity.SceneSeasonNames = append(shared.Identity.SceneSeasonNames, decision.SceneSeasonName{Title: "Lupin the 3rd: Part 4", Season: 5})
+	amb := decide(t, p, cat, shared, batch)
+	assert.True(t, hasRejection(amb, decision.ReasonUnableToParse), "%v", reasons(amb))
+}
+
+// A season's scene name that is the series' own name once its year is
+// dropped says no one season: TheXEM's season 4 "Lupin III (2015)" is
+// "Lupin III", the series, to a batch title.
+func TestASceneNameThatIsTheSeriesNameIsNoSeasonsPack(t *testing.T) {
+	p, cat := builtin(t, "anime-remux-1080p")
+	rows, names := lupinScene()
+	tg := seasonTarget([]string{"Lupin III", "Lupin the 3rd", "Lupin the Third"}, 4, seq(1, 26), nil, rows)
+	tg.Monitored, tg.Anime, tg.OriginalLanguageTag = true, true, "ja"
+	tg.Identity.SceneSeasonNames = names
+	for _, title := range []string{
+		"[Group] Lupin III (2015) [BD 1080p x265][Dual Audio]",
+		"[Group] Lupin III [BD 1080p x265][Dual Audio]",
+		"[Group] Lupin the Third (2015) [BD 1080p x265][Dual Audio]",
+	} {
+		d := decide(t, p, cat, tg, title)
+		assert.True(t, hasRejection(d, decision.ReasonUnableToParse), "%s: %v", title, reasons(d))
+	}
+}
