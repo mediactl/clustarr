@@ -60,7 +60,7 @@ func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.O
 		fail("library: the ownership observer could not read the live object's records", err)
 		return
 	}
-	out, _, refused, err := Compose(o.t, kind, live, h, Write{Op: opOf(w.Op), Share: share, Body: w.Body})
+	out, next, refused, err := Compose(o.t, kind, live, h, Write{Op: opOf(w.Op), Share: share, Body: w.Body})
 	if err != nil {
 		fail("library: the ownership observer could not compose the write", err)
 		return
@@ -77,11 +77,54 @@ func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.O
 	sch.Normalize(out)
 	want := result.DeepCopy()
 	sch.Normalize(want)
-	if diff := differing(out.Object, want.Object, w.Status); len(diff) > 0 {
+	diff := differing(out.Object, want.Object, w.Status)
+	// The holder sets static ownership would keep after the write, against
+	// the ones server-side apply recorded: the shared paths' rule is proved
+	// write by write, not only through the object.
+	if after, err := HoldersFromManaged(o.t, kind, result.GetManagedFields()); err == nil {
+		diff = append(diff, holdersDiffer(next, after)...)
+	}
+	if len(diff) > 0 {
 		metrics.LibraryOwnershipDivergences.WithLabelValues(kind, w.Manager, sub).Inc()
 		log.Info("library: static ownership composes a write differently from server-side apply",
 			"kind", kind, "manager", w.Manager, "subresource", sub, "name", live.GetName(), "paths", strings.Join(diff, " "))
 	}
+}
+
+// holdersDiffer are the shared paths whose holder sets differ, as
+// "holders(<path>)".
+func holdersDiffer(a, b Holders) []string {
+	paths := map[string]bool{}
+	for p := range a {
+		paths[p] = true
+	}
+	for p := range b {
+		paths[p] = true
+	}
+	var out []string
+	for p := range paths {
+		if !sameShares(a[p], b[p]) {
+			out = append(out, "holders("+p+")")
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sameShares(a, b []Share) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, s := range a {
+		found := false
+		for _, t := range b {
+			found = found || s == t
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 func opOf(op library.WriteOp) Op {
