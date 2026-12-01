@@ -181,6 +181,15 @@ func Plan(in Input) Decision {
 			d.Notes = append(d.Notes, Note{TimedOut: true})
 		}
 	}
+	// An outcome taken in this pass -- TheIntroDB's answer, or not asked --
+	// starts its own TTL: the pass that writes it names when it is due again
+	// (DueAt over the block it writes, not the one it read: the stranded-due
+	// audit's F2, 2026-12-01, where only a later pass named it).
+	if _, left := DueAt(in.Kind, in.ProbeHash, in.Probed, m, in.Now); left > 0 {
+		if at := in.Now.Add(left); d.Due.IsZero() || at.Before(d.Due) {
+			d.Due = at
+		}
+	}
 	// A stored segment past the probe's runtime -- merged before the merge
 	// held segments to it (smoke finding 6) -- is merged again, though
 	// nothing else changed, and so are stored TheIntroDB credits the merge
