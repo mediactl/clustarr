@@ -475,7 +475,7 @@ type envelope struct {
 // envelope: an HTTP 401 carries status_code 100, and a 200 can carry any
 // non-1 code. See mapStatusCode.
 func (c *Client) doGet(ctx context.Context, resource string, query url.Values, out any) error {
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		return err
 	}
 	q := url.Values{}

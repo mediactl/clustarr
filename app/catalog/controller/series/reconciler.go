@@ -918,8 +918,8 @@ func (r *Reconciler) syncEpisodes(ctx context.Context, s *catalogv1alpha1.Series
 	if rpcErr := r.Bus.Request(rpcCtx, events.RPCMetadataLookup, req, &resp); rpcErr != nil {
 		return done(), events.DescribeRequestError(events.RPCMetadataLookup, rpcErr)
 	}
-	if resp.Error != "" {
-		return done(), fmt.Errorf("metadata gateway: %s", resp.Error)
+	if err := rollup.GatewayError(resp); err != nil {
+		return done(), err
 	}
 
 	fetched := make([]metadata.Episode, 0, len(resp.Results))

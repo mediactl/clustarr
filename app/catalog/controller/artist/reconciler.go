@@ -744,8 +744,8 @@ func (r *Reconciler) syncAlbums(ctx context.Context, a *catalogv1alpha1.Artist, 
 	if rpcErr := r.Bus.Request(rpcCtx, events.RPCMetadataLookup, req, &resp); rpcErr != nil {
 		return failed(events.DescribeRequestError(events.RPCMetadataLookup, rpcErr))
 	}
-	if resp.Error != "" {
-		return failed(fmt.Errorf("metadata gateway: %s", resp.Error))
+	if err := rollup.GatewayError(resp); err != nil {
+		return failed(err)
 	}
 
 	fetched := make([]pkgmetadata.Album, 0, len(resp.Results))

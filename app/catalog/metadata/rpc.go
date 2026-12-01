@@ -183,14 +183,14 @@ func lookupWith(ctx context.Context, reg *pkgmetadata.Registry, cache pkgmetadat
 		tracing.RecordError(fetchSpan, err)
 		fetchSpan.End()
 		tracing.RecordError(span, err)
-		return schema.MetadataResponse{Kind: req.Kind, Error: err.Error()}
+		return failure(req.Kind, err, false)
 	}
 	fetchSpan.End()
 
 	result, err := json.Marshal(v)
 	if err != nil {
 		tracing.RecordError(span, err)
-		return schema.MetadataResponse{Kind: req.Kind, Error: err.Error()}
+		return failure(req.Kind, err, false)
 	}
 	return schema.MetadataResponse{Kind: req.Kind, IDs: idsOf(v), Result: result}
 }
@@ -246,10 +246,11 @@ func lookupEpisodes(ctx context.Context, reg *pkgmetadata.Registry, req schema.M
 	if !ok {
 		err := fmt.Errorf("metadata: episode lookup requires %q in ids", pkgmetadata.KeyTVDB)
 		tracing.RecordError(span, err)
-		return schema.MetadataResponse{Kind: req.Kind, Error: err.Error()}
+		return failure(req.Kind, err, false)
 	}
 	order := req.IDs["order"]
 	var lastErr error
+	refused := false // a provider this gateway's limiter turned away
 	for _, p := range reg.Series {
 		epCtx, epSpan := tracing.Start(ctx, "metadata.SeriesProvider.Episodes")
 		episodes, err := p.Episodes(epCtx, tvdbID, order)
@@ -257,6 +258,7 @@ func lookupEpisodes(ctx context.Context, reg *pkgmetadata.Registry, req schema.M
 			tracing.RecordError(epSpan, err)
 			epSpan.End()
 			lastErr = err
+			refused = refused || errors.Is(err, pkgmetadata.ErrLimiterRefused)
 			continue
 		}
 		epSpan.End()
@@ -267,7 +269,7 @@ func lookupEpisodes(ctx context.Context, reg *pkgmetadata.Registry, req schema.M
 		lastErr = pkgmetadata.ErrNotFound
 	}
 	tracing.RecordError(span, lastErr)
-	return schema.MetadataResponse{Kind: req.Kind, Error: lastErr.Error()}
+	return failure(req.Kind, lastErr, refused)
 }
 
 // lookupIssues is lookupEpisodes' counterpart for Comic->Issue: Kind=
@@ -304,7 +306,7 @@ func lookupIssues(ctx context.Context, reg *pkgmetadata.Registry, req schema.Met
 	if key == "" {
 		err := fmt.Errorf("metadata: issue lookup requires %q or %q in ids", pkgmetadata.KeyComicVine, extid.KeyMangaDex)
 		tracing.RecordError(span, err)
-		return schema.MetadataResponse{Kind: req.Kind, Error: err.Error()}
+		return failure(req.Kind, err, false)
 	}
 	numbering := pkgmetadata.IssueNumbering(req.Numbering)
 	var errs []error
@@ -334,7 +336,7 @@ func lookupIssues(ctx context.Context, reg *pkgmetadata.Registry, req schema.Met
 		err = fmt.Errorf("metadata: no comic provider looks issues up by %q: %w", key, pkgmetadata.ErrNotFound)
 	}
 	tracing.RecordError(span, err)
-	return schema.MetadataResponse{Kind: req.Kind, Error: err.Error()}
+	return failure(req.Kind, err, false)
 }
 
 // comicSourceID returns the key and value of the comic source id in ids:
@@ -378,6 +380,7 @@ func lookupAlbums(ctx context.Context, reg *pkgmetadata.Registry, cache pkgmetad
 		}
 	}
 	var lastErr error
+	refused := false // a provider this gateway's limiter turned away
 	for _, p := range reg.Artists {
 		aCtx, aSpan := tracing.Start(ctx, "metadata.ArtistProvider.Albums")
 		albums, err := p.Albums(aCtx, mbArtistID)
@@ -385,6 +388,7 @@ func lookupAlbums(ctx context.Context, reg *pkgmetadata.Registry, cache pkgmetad
 			tracing.RecordError(aSpan, err)
 			aSpan.End()
 			lastErr = err
+			refused = refused || errors.Is(err, pkgmetadata.ErrLimiterRefused)
 			continue
 		}
 		aSpan.End()
@@ -399,7 +403,7 @@ func lookupAlbums(ctx context.Context, reg *pkgmetadata.Registry, cache pkgmetad
 		lastErr = pkgmetadata.ErrNotFound
 	}
 	tracing.RecordError(span, lastErr)
-	return schema.MetadataResponse{Kind: req.Kind, Error: lastErr.Error()}
+	return failure(req.Kind, lastErr, refused)
 }
 
 // albumListKind keys an artist's album list in the gateway's cache
@@ -441,6 +445,7 @@ func lookupBooks(ctx context.Context, reg *pkgmetadata.Registry, req schema.Meta
 	defer span.End()
 
 	var lastErr error
+	refused := false // a provider this gateway's limiter turned away
 	asked := 0
 	for _, p := range reg.Books {
 		authorID := bookListAuthorID(p, req.IDs)
@@ -454,6 +459,7 @@ func lookupBooks(ctx context.Context, reg *pkgmetadata.Registry, req schema.Meta
 			tracing.RecordError(bSpan, err)
 			bSpan.End()
 			lastErr = err
+			refused = refused || errors.Is(err, pkgmetadata.ErrLimiterRefused)
 			continue
 		}
 		bSpan.End()
@@ -466,7 +472,7 @@ func lookupBooks(ctx context.Context, reg *pkgmetadata.Registry, req schema.Meta
 		}
 	}
 	tracing.RecordError(span, lastErr)
-	return schema.MetadataResponse{Kind: req.Kind, Error: lastErr.Error()}
+	return failure(req.Kind, lastErr, refused)
 }
 
 // lookupAudiobookAuthor answers an Audible author by ASIN: Kind=
@@ -494,7 +500,7 @@ func lookupAudiobookAuthor(ctx context.Context, reg *pkgmetadata.Registry, req s
 	if asin == "" {
 		err := fmt.Errorf("metadata: audiobook author lookup requires %q in ids", pkgmetadata.KeyASIN)
 		tracing.RecordError(span, err)
-		return schema.MetadataResponse{Kind: req.Kind, Error: err.Error()}
+		return failure(req.Kind, err, false)
 	}
 	region := req.IDs["region"]
 	if region == "" {
@@ -503,7 +509,7 @@ func lookupAudiobookAuthor(ctx context.Context, reg *pkgmetadata.Registry, req s
 	if len(reg.AudiobookAuthors) == 0 {
 		err := errors.New("metadata: no audiobook author metadata provider is configured")
 		tracing.RecordError(span, err)
-		return schema.MetadataResponse{Kind: req.Kind, Error: err.Error()}
+		return failure(req.Kind, err, false)
 	}
 	var errs []error
 	for _, p := range reg.AudiobookAuthors {
@@ -519,7 +525,7 @@ func lookupAudiobookAuthor(ctx context.Context, reg *pkgmetadata.Registry, req s
 		result, err := json.Marshal(author)
 		if err != nil {
 			tracing.RecordError(span, err)
-			return schema.MetadataResponse{Kind: req.Kind, Error: err.Error()}
+			return failure(req.Kind, err, false)
 		}
 		return schema.MetadataResponse{Kind: req.Kind, Provider: p.Name(), IDs: idsOf(author), Result: result}
 	}
@@ -530,7 +536,7 @@ func lookupAudiobookAuthor(ctx context.Context, reg *pkgmetadata.Registry, req s
 		err = pkgmetadata.ErrNotFound
 	}
 	tracing.RecordError(span, err)
-	return schema.MetadataResponse{Kind: req.Kind, Error: err.Error()}
+	return failure(req.Kind, err, false)
 }
 
 // bookListAuthorID is the author id p lists works by, from the request's
@@ -735,4 +741,16 @@ func stopConcurrently(stops ...func()) {
 		wg.Go(s)
 	}
 	wg.Wait()
+}
+
+// failure is the reply to a lookup the gateway could not answer. It is
+// Busy when this gateway's own rate limiter turned the call away
+// (pkgmetadata.ErrLimiterRefused), or turned away one of the providers a
+// lookup tries in turn (refused): unanswered, not failed, so the caller
+// keeps what it stores and asks again (schema.MetadataResponse.Busy).
+// 2026-12-01's kill start asked every Artist's album listing at once;
+// MusicBrainz's one request a second turned most away, and each was
+// stored as an RPCError on an Artist whose albums were synced.
+func failure(kind commonv1.MediaKind, err error, refused bool) schema.MetadataResponse {
+	return schema.MetadataResponse{Kind: kind, Error: err.Error(), Busy: refused || errors.Is(err, pkgmetadata.ErrLimiterRefused)}
 }

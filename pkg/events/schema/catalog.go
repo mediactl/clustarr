@@ -433,6 +433,12 @@ type MetadataResponse struct {
 
 	// Error is the failure message when the gateway could not answer.
 	Error string `json:"error,omitempty"`
+
+	// Busy, beside Error, is a lookup the gateway's own rate limiter turned
+	// away (metadata.ErrLimiterRefused): unanswered, not failed. A caller
+	// reads it as an agent too busy to answer (events.ErrResponderBusy),
+	// which changes nothing it stores, and asks again at its retry.
+	Busy bool `json:"busy,omitempty"`
 }
 
 // Schema implements Payload.

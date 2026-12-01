@@ -25,10 +25,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jonboulle/clockwork"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -39,7 +41,9 @@ import (
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	pkgmetadata "github.com/mediactl/clustarr/pkg/metadata"
+	"github.com/mediactl/clustarr/pkg/metadata/clients/musicbrainz"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/tmdb"
+	"golang.org/x/time/rate"
 )
 
 func newTestBus(t *testing.T) events.Bus {
@@ -1001,4 +1005,45 @@ func TestServeRPCLookupAuthorByASINAsksTheAudiobookAuthors(t *testing.T) {
 	resp = lookup(context.Background(), &pkgmetadata.Registry{}, schema.MetadataRequest{Kind: commonv1.MediaKindAuthor, IDs: map[string]string{pkgmetadata.KeyASIN: "B000AQ1S22"}})
 	require.Contains(t, resp.Error, "no audiobook author metadata provider is configured")
 	require.NotEqual(t, pkgmetadata.ErrNotFound.Error(), resp.Error)
+}
+
+// A lookup the gateway's own rate limiter turns away is Busy, and asks no
+// provider; one a provider fails is not (the architect's A3 on set 17's
+// kill start, 2026-12-01: the start asked every Artist's album listing at
+// once, MusicBrainz's one request a second turned most away, and each was
+// stored as an RPCError over synced albums). The real MusicBrainz client,
+// its limiter's token spent with the next an hour away, against a server
+// that counts what reaches it.
+func TestServeRPCLookupALimiterRefusalIsBusy(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		http.Error(w, `{"error":"Not Found"}`, http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+	ask := func(t *testing.T, lim *rate.Limiter) schema.MetadataResponse {
+		t.Helper()
+		mb, err := musicbrainz.New("clustarr-test/1.0 (test@example.invalid)", srv.Client(), srv.URL, lim)
+		require.NoError(t, err)
+		bus := newTestBus(t)
+		mustServeRPC(t, bus, &pkgmetadata.Registry{Artists: []pkgmetadata.ArtistProvider{mb}})
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		var resp schema.MetadataResponse
+		req := schema.MetadataRequest{Kind: commonv1.MediaKindAlbum, IDs: map[string]string{pkgmetadata.KeyMBArtist: "5b11f4ce-a62d-471e-81fc-a69a8278c7da"}}
+		require.NoError(t, bus.Request(ctx, events.RPCMetadataLookup, req, &resp))
+		return resp
+	}
+
+	spent := rate.NewLimiter(rate.Every(time.Hour), 1)
+	require.True(t, spent.Allow())
+	refused := ask(t, spent)
+	assert.NotEmpty(t, refused.Error)
+	assert.True(t, refused.Busy, "the limiter turned the lookup away: %s", refused.Error)
+	assert.Zero(t, hits.Load(), "no provider was asked")
+
+	failed := ask(t, rate.NewLimiter(rate.Inf, 1))
+	assert.NotEmpty(t, failed.Error)
+	assert.False(t, failed.Busy, "the provider answered, with a failure: %s", failed.Error)
+	assert.NotZero(t, hits.Load())
 }
