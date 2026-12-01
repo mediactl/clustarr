@@ -196,6 +196,8 @@ Every column, child table and key prefix has exactly one class:
   - It becomes a Create that tolerates AlreadyExists. The observe week shows whether it ever finds a live row.
 - **A merge patch writes only the fields it names,** and takes a shared field alone. The ui's spec patches are merge patches.
 - **An update** (a whole-object PUT) is judged on the paths it changes.
+- **A delete is outside the table:** any writer may delete an object, and finalizers protect it (the architect, 2026-12-01).
+- **Annotations are declared key by key**, never `[*]`, so a writer of an undeclared key shows during observe mode (the architect, 2026-12-01). Labels stay `[*]` for the ui: a person's labels are free-form.
 - **Ownership is judged on the paths a writer sent, before defaults.** Defaults then apply to the composed object.
   - Today's `Apply` already merges before defaulting.
   - It matters because `spec.original` has `default: true` and is shared: a defaulted incoming apply would write `true` over a swap.
