@@ -1,329 +1,371 @@
-# The library's storage goes private: the `library_v1` contract, then native columns
+# The library's storage goes private: native columns, static ownership, and the `library_v1` contract
 
-**Status:** Draft, 2026-12-01, for the architect's review. This is ADR-0026's design.
+**Status:** Revised 2026-12-01 after the architect's review of the first draft (2cf12893), which was approved with changes. This is ADR-0026's design.
 
 **Owner's direction (2026-12-01):**
-- "Can we implement the sql schema changes first and design everything around that? When we re-design the schema, can we move all json based postgresql to native postgresql columns?"
-- Then, of the read path: "Views contract first", the architect's recommendation against the manager serving reads over gRPC.
-
-**Supersedes:** ADR-0024's "the tables are a contract with cluster-plex" and its object-per-row storage. ADR-0024's "a library kind is a row read and written through the manager's seams" stands.
-
-**The order:** Part 1 ships first, over today's JSON storage. Part 2 then changes the storage behind it. The ADR-0025 batch, paused after A1 to A3, is re-cut around Part 2 (§3).
-
-## 0. What the two surveys found (2026-12-01)
-
-**The six library kinds hold no free-form JSON** (from the schemas in `pkg/library/schemas/`):
-
-| Kind | Scalar leaves | Object lists | Scalar lists | Maps |
-|---|---|---|---|---|
-| MediaFile | 247 | 8 | 8 | 0 |
-| Album | 241 | 11 | 10 | 1 |
-| Audiobook | 237 | 10 | 12 | 1 |
-| Book | 233 | 12 | 9 | 1 |
-| Episode | 104 | 3 | 7 | 0 |
-| Issue | 86 | 3 | 3 | 1 |
-
-**JSON in the `library` schema today:**
-- each kind table's `body`, `status` and `managed` columns;
-- `library.change.body`, written only on a delete (the trigger copies `OLD.body ‖ status`);
-- `library.progress.refs`.
-
-**Inside clustarr:**
-- The manager and the ui link `pkg/library` and `readwrite`. The ui writes spec under column grants that exclude `status`.
-- The agents link `pkg/library` read-only, through informers fed by `Store.ListerWatcher`.
-- markers and transcode link neither.
-- Outside `pkg/library`, only `hack/librarycopy` and `hack/transcoderetry` read `Raw.Body`.
-
-**cluster-plex** reads with direct SQL, from one file (`pkg/clustarrlib/clustarrlib.go`):
-- It lists, then follows `library.change` (LISTEN, plus a 15 s poll), for MediaFile and Episode, on its leader only.
-- Of those kinds it uses about 30 fields (`pkg/clustarrobj/object.go` `FieldPaths`).
-- It persists a seed key per file in Plex's database (`cp:seedKey`, `plexproject/media.go:21`). The key is a SHA-256 of the JSON of `spec.{path,sizeBytes}` and `status.{probeHash,mediaInfo,markers,sidecars}`, so a change of that key re-seeds every file once.
-- Its `MetadataHash` is compared only in memory, so its form is free to change.
-- For a delete it reads the last state from `change.body`: `spec.path`, `spec.mediaRef.*` and `metadata.uid`.
-
-## Part 1: the `library_v1` contract
-
-### 1.1 What it is
-
-The `library_v1` schema holds views and nothing else. It is the only part of the database a reader outside the module may see. cluster-plex is the only such reader today. It is versioned: a change a reader would notice is a `library_v2`, served beside v1 until no reader is left on v1.
-
-**The views over MediaFile:**
-- `library_v1.mediafile`: one row per live MediaFile.
-  - Columns:
-    - `namespace`, `name`, `uid`, `version`, `created_at`;
-    - `path`, `media_kind`, `media_name`, `size_bytes`, `mod_time`, `edition`, `probe_hash`;
-    - `media_info`, a boolean: the file has been probed;
-    - mediaInfo's scalars: `container`, `video_codec`, `video_profile`, `pixel_format`, `video_bit_depth`, `width`, `height`, `fps_milli`, `video_bitrate_kbps`, `runtime_millis`, `hdr`;
-    - markers: `markers`, a boolean (a block exists), plus `markers_result` and `markers_analysis_result`.
-  - Types are Postgres-native: `text`, `bigint`, `boolean`, `timestamptz`, `uuid`.
-- Child views, keyed by `(uid, ord)`, with `ord` the position in clustarr's list:
-  - `library_v1.mediafile_key (uid, ord, key)`;
-  - `library_v1.mediafile_audio (uid, ord, index, codec, profile, language, title, channels, channel_layout, bitrate_kbps, is_default, commentary)`;
-  - `library_v1.mediafile_subtitle (uid, ord, index, codec, language, title, forced, hearing_impaired, bitmap)`;
-  - `library_v1.mediafile_segment (uid, ord, kind, start_ms, end_ms, source, confidence)`;
-  - `library_v1.mediafile_sidecar (uid, ord, name, language, forced, hi)`.
-- `library_v1.mediafile_gone`: one row per MediaFile deleted within the feed's window, with its last state. The columns are those of `mediafile` plus `deleted_seq`. The child views answer a gone file's `uid` as they answer a live one's.
-
-**The views over Episode:**
-- `library_v1.episode`: `namespace`, `name`, `uid`, `version`, `created_at`, `series_ref`, `season_number`, `episode_number`, `plex_id`, `title`, `overview`, `air_date`.
-- `library_v1.episode_gone`: the same columns plus `deleted_seq`.
-
-**The feed:**
-- `library_v1.head (kind, seq, floor)`.
-- `library_v1.change (kind, seq, namespace, name, uid, op)`. `op` is `A`, `M` or `D`. It is today's feed without its body.
-- The `library` NOTIFY channel, carrying the kind as its payload, stays part of the contract.
-
-### 1.2 What the contract promises
-
-1. **Commit order.** A kind's changes commit in `seq` order. A row's `version` is the `seq` of its last change. `floor` is the oldest `seq` still in `change`, and a reader below it re-lists.
-2. **Values.** Each column holds the value clustarr's API object holds at that path, as its Go type marshals it. An absent value is NULL, and a list or block that is absent has no rows. A guard test (§1.4) holds this for every column against objects written through the store.
-3. **Deletes.** A delete's last state stays readable in the `*_gone` views, children included, for as long as its `change` row stays in the window.
-4. **Stability.** Part 2, the storage change, leaves every value of every view as it was. The conversion checks this for every row on talos before the store opens (§2.9).
-
-### 1.3 Over today's storage
-
-The views read `body` and `status`:
-- `->>` with casts gives the scalars.
-- `jsonb_array_elements(...) WITH ORDINALITY` gives the lists.
-- The `*_gone` views read `library.change.body` where `op = 'D'`, taking the latest row per object that is no longer live.
-
-They are created by `migrate`, under its advisory lock, in the same transaction as the tables.
-
-**Roles:**
-- A new role option, `Options.ContractRole` (`--library-contract-role`), is granted `USAGE` on `library_v1` and `SELECT` on its views, and nothing in `library`.
-- The views run with their owner's rights, so the role needs no grant on the tables.
-- cluster-plex's Secret moves to that role in Part 1's step 4 (§3).
-- `ReadRole` and `UIRole` stay, inside the module.
-
-### 1.4 Tests (clustarr)
-
-- **`TestTheViewsAreTheContractClusterPlexReads`** replaces `TestTheTablesAreTheContractClusterPlexReads`. It copies cluster-plex's v1 statements word for word, runs them on a store, and checks every column's name and type.
-- **`TestEveryViewValueIsTheObjects`** writes MediaFiles and Episodes through the store and checks each view column against the typed object's field.
-  - The objects are built with `FillToCaps` (A1), plus a sparse variant with every optional field absent.
-  - It covers a gone row after a delete, and a re-create under the same name while the gone row is in the window.
-- **`TestTheContractRoleSeesOnlyTheViews`**: the role can select every view, and is refused on every `library` table.
-
-### 1.5 cluster-plex
-
-`pkg/clustarrlib` reads `library_v1`:
-- **List.** `head`, then `mediafile` and its child views, in one repeatable-read snapshot: one query per view, children selected `WHERE uid = ANY(...)` in pages.
-- **Feed.** `change` joined to the live view for `A` and `M`, and to the `_gone` view for `D`. The window and compaction rules stay as today.
-- **Decoding.** Rows decode straight into `clustarrobj.Object`, with no unstructured step.
-  - `Probe`, `Markers` and `Sidecars` become typed fields, built from the child rows, in place of raw JSON.
-  - `Of(*unstructured.Unstructured)` stays for Movie and Series, which are still custom resources read from the apiserver.
-- **Hashes.**
-  - The seed key is computed in Go from the v1 values: the same inputs as today's `seedKey`, encoded from the typed fields.
-  - Its form changes once, at the switch. **The owner chooses between:**
-    - **(a)** one re-seed of every file (about 14,600 on talos), announced and run in a quiet hour. The architect accepted this.
-    - **(b)** a `--rebaseline-seed-keys` run that rewrites the stored keys without seeding. It is cheap, but a real change made during the switch would wait for the file's next change.
-  - The metadata hash moves in memory only, and needs no step.
-- **The apiserver fallback** for MediaFile and Episode is removed: they have not been custom resources since 2026-11-26.
-- **`pkg/clustarrobj/contract_test.go`** holds `FieldPaths` to the v1 columns (read from clustarr's `pkg/library/contract/v1.sql`, §1.6) instead of the CRD schemas.
+- "implement the sql schema changes first and design everything around that ... move all json based postgresql to native postgresql columns".
+- "Views contract first", the architect's recommendation over the manager serving reads.
+- "Can we do the migration as if the original CRDs never existed? There is only a single instance deployed of this application - the talos cluster. We don't need to work around any backwards compatibility besides moving talos in-place with whatever custom temporary scripts we need in the interim."
 
-The two repositories deploy in order, not together:
-1. clustarr adds the views. This is additive; nothing reads them yet.
-2. cluster-plex switches to them.
-3. The role is narrowed.
-
-**A digest in SQL is not built** (the architect's suggestion). The v1 values are themselves the contract, and the conversion proves every value unchanged (§2.9), which is stronger than a digest. A seed key computed by cluster-plex from those values is therefore stable across any storage change. If the architect still wants it, it is one SQL function over the views.
+**Supersedes:**
+- ADR-0024's object-per-row storage.
+- ADR-0024's "the tables are a contract with cluster-plex"; the `library_v1` views are the contract now.
+- Server-side apply on library kinds.
+- The manager-load design's L§6 refusal of "server-side apply rewritten as writer documents". The architect withdrew that refusal on 2026-12-01, because parity with the apiserver is no longer a goal.
 
-### 1.6 Where the contract lives
-
-`pkg/library/contract/v1.sql` holds the view definitions over the current storage. `migrate` runs it. Part 2 replaces the file's bodies, never its column lists.
-
-cluster-plex's tests read the file from the sibling checkout, as its contract test reads the schemas today.
-
-## Part 2: native columns
+**Stands:**
+- "A library kind is a row, read and written through the manager's seams".
+- The manager as the only writer of status.
+- The ui's spec writes.
 
-### 2.1 The layout, generated from the structural schema
+**The order (§8):**
+1. the census, which is done (§3.1);
+2. observe mode on talos for a week;
+3. the build;
+4. a rehearsal on kind with a dump of talos;
+5. one cold cutover;
+6. the ADR-0025 batch, re-cut.
 
-Each kind's layout is derived from the schema `NewSchema` already loads, so `make manifests` remains the one source. A golden file per kind, `pkg/library/schemas/ddl/<kind>.sql`, makes every layout change visible in review.
+## 1. What changes, in one paragraph
 
-**The parent table, `library.<table>`, one row per object:**
-- Keys and metadata:
-  - `uid uuid PRIMARY KEY`;
-  - `namespace`, `name`, `generate_name`;
-  - `version bigint`, `generation bigint`;
-  - `creation_timestamp`, `deletion_timestamp` and `deletion_grace_period_seconds`;
-  - `finalizers text[]`;
-  - `deleted_seq bigint`;
-  - `UNIQUE (namespace, name) WHERE deleted_seq IS NULL`.
-- **A scalar leaf** reached through objects, not through a list or map, is a column. Its name is the path in snake case: `spec.mediaRef.kind` becomes `spec_media_ref_kind`. A name over 63 bytes is cut, and an 8-hex FNV suffix is added, as the selectable indexes' names are today.
-  - `string` becomes `text`.
-  - `integer` becomes `integer` (`int32`) or `bigint` (`int64`).
-  - `boolean` becomes `boolean`.
-  - `date-time` becomes `timestamptz`.
-  - int-or-string becomes `text`.
-  - An enum is `text`, with no `CHECK`: validation stays in Go, and L§6 refuses Go rules repeated in SQL.
-- **An optional object** gets a `boolean` presence column named by its path, so `{}` and absent stay apart.
-- **A scalar list** is an array column (`text[]`, `bigint[]`, `boolean[]`). NULL is absent, and `'{}'` is an empty list.
+Each library kind becomes typed Postgres tables generated from its CRD schema, with no `jsonb` anywhere in the `library` schema:
+- A parent row per object, keyed by `uid`.
+- A child table per list of objects.
+- Arrays for lists of scalars.
+- Key/value tables for maps, labels and annotations.
 
-**Child tables:**
-- **An object list** is a child table, `library.<table>__<path>`, holding `(uid, ord, <its leaves>)`, with `PRIMARY KEY (uid, ord)` and `REFERENCES` the parent `ON DELETE CASCADE`.
-  - A list inside a list item is a grandchild keyed `(uid, ord, ord2)`, and so on to the deepest list.
-  - The list's length is an `integer` column where the list sits. NULL is absent, 0 is empty. It also tells a read which children to fetch.
-- **A map** is a child table `(uid, key, <value leaves>)`.
-- **Labels and annotations** are `library.<table>__labels` and `__annotations`, each `(uid, key, value)`. Labels are indexed on `(key, value)`.
-- **Owner references** are `__owner_references (uid, ord, api_version, kind, name, owner_uid, controller, block_owner_deletion)`, indexed on `owner_uid`. This replaces the GIN index the collector uses.
-- **`__managed`** holds `(uid, ord, manager, operation, api_version, time, subresource, fields_type, fields bytea)`.
+Writes stop emulating server-side apply. Each field manager owns a set of columns declared once, and an apply sets exactly that set. Reads scan rows straight into the Go types, with no JSON.
 
-**The one opaque value, for the owner to confirm:**
-- `FieldsV1` is structured-merge-diff's own encoding of the field set an owner holds. Only server-side apply reads it. No query reads it.
-- Made relational, it would be a row per owned path per manager per object. That is roughly 100 to 300 paths, times 2 to 4 managers, times 72,000 objects: tens of millions of rows.
-- It is therefore kept as `bytea`, compared as bytes.
+cluster-plex reads a small relational view contract, `library_v1`, and never the tables. Talos moves in place, once, cold, by a conversion script with every value checked. Nothing is kept for compatibility.
 
-`library.progress.refs` becomes `refs text[]`, each element `kind/namespace/name`. `library.change` loses `body`.
+## 2. The layout
 
-### 2.2 One codec
+### 2.1 Generated from the structural schema
 
-`pkg/library/rows` is the store's one definition of the layout.
+`pkg/library/layout` derives each kind's tables from the schema `NewSchema` loads, so `make manifests` stays the one source. A golden file per kind, `pkg/library/schemas/ddl/<kind>.sql`, shows every layout change in review.
 
-**`Encode(sch, *unstructured.Unstructured) (Rows, error)` and `Decode(sch, Rows) (*unstructured.Unstructured, error)`** are exact. Presence, empty against absent, list order and every value round-trip, with one exception: a `date-time` comes back in Go's RFC 3339 form. That is the form every writer in the module sends; a hand-written object with another offset is normalised, which the differential tests record.
+**The parent table, `library.<table>`:**
+- `uid uuid PRIMARY KEY`.
+- `namespace`, `name`, `generate_name`.
+- `version bigint`, `generation bigint`.
+- `creation_timestamp`, `deletion_timestamp` and `deletion_grace_period_seconds`.
+- `finalizers text[]`.
+- `deleted_seq bigint`.
+- `UNIQUE (namespace, name) WHERE deleted_seq IS NULL`.
 
-**`pkg/library/rows/typed` is generated** by `make generate` from the `api/` types and the layout. It scans rows straight into the Go structs, with no JSON and no unstructured step. It is the hot read path: `GetInto`, `ListInto` and the ListerWatcher's typed decode. It is proven equal to `json.Unmarshal` of the codec's output for every kind, over `FillToCaps` objects and seeded random ones (§2.8).
+**A scalar leaf** reached through objects becomes a column named by its path in snake case: `spec.mediaRef.kind` becomes `spec_media_ref_kind`. A name over 63 bytes is cut and given an 8-hex FNV suffix. The types:
 
-### 2.3 Writes
+| Schema type | Column type |
+|---|---|
+| `string` | `text` |
+| `integer` | `integer` (`int32`) or `bigint` (`int64`) |
+| `boolean` | `boolean` |
+| `format: date-time` | `timestamptz` |
+| `format: date` | `text` |
+| int-or-string | `text` |
 
-Every step up to `split` stays as it is:
-- `decode`: prune, `pruneNulls`, `applyDefaults`;
-- the structured-merge-diff merge and the ownership records;
-- `prepare`;
-- the validators and the Go-coded rules.
+Enums are `text`, with no `CHECK`: validation stays in Go.
 
-`split` becomes `rows.Encode`. `mutate` compares the new rows with the live rows it read under `FOR UPDATE`, and writes only what changed:
-- the parent's changed columns;
-- each changed list's child rows, replaced (delete, then insert, for that `uid` and path);
-- a parent row whose only change is in its children is touched (`SET version = version`) so its version moves.
+**A field with a schema default** gets the default as the column's `DEFAULT`. Adding the column is metadata-only in Postgres 11 and later, so old rows read the default instead of absent.
 
-Today the trigger decides that an update is unchanged. In Go, `mutate` already decides it before any statement is sent.
+**An optional object** gets a `boolean` presence column, so `{}` and absent stay apart.
 
-**The `stamp` trigger** stays on the parent table:
-- It takes the head row's lock (commit order is version order).
-- It sets `version`, writes the `change` row (without a body) and notifies.
+**A scalar list** is an array column (`text[]`, `bigint[]`, `boolean[]`). NULL is absent and `'{}'` is empty.
 
-**A delete is soft:** `deleted_seq` is set, and the trigger writes op `D`. The row and its children stay until `Trim` raises the feed's floor past `deleted_seq`; then they are deleted, and a purge writes no `change` row.
+**An object list** is a child table `library.<table>__<path>`:
+- `(uid, ord, <leaves>)`, with `PRIMARY KEY (uid, ord)` and `REFERENCES` the parent `ON DELETE CASCADE`.
+- A list inside a list item is keyed `(uid, ord, ord2)`, and so on to the deepest list.
+- A length column where the list sits records absent (NULL) against empty (0). It is not used to decide which children to fetch.
 
-**A re-create under the same name** gets a new `uid` beside the gone row. The partial unique key allows this.
+**Maps and metadata:**
+- A map is `(uid, key, <value leaves>)`.
+- Labels and annotations are `__labels` and `__annotations` (`uid, key, value`). Labels are indexed on `(key, value)`.
+- Owner references are `__owner_references (uid, ord, api_version, kind, name, owner_uid, controller, block_owner_deletion)`, indexed on `owner_uid`.
 
-**Compare-and-swap** stays as it is: `FOR UPDATE`, then the version compared in Go.
+**The generator refuses** a construct it does not map: `number`, `x-kubernetes-preserve-unknown-fields`, an embedded resource, or a list or map nested in a map. Today's six schemas contain none (§0 of the first draft).
 
-### 2.4 Reads
+**Other tables:**
+- `library.progress.refs` becomes `text[]`, each element `kind/namespace/name`.
+- `library.change` loses `body` and gains `uid`.
+- `library.applied` is dropped at the cutover (§5.4).
 
-- **Get** is one round trip: a pgx batch of the parent row, plus each child table whose length column says it has rows.
-- **List** is the parent query, then one query per child table with rows: `WHERE uid = ANY($1)`, in pages of 1,000. The number of round trips is fixed, whatever the list's size.
-- **Field selectors:** every scalar leaf is a column, so a field selector on any scalar path compiles to SQL. `narrow` loses its JSON expressions and its "filter after a decode" case for scalars.
-- **Label selectors** become `EXISTS` on `__labels`, for every operator, negations included.
-- **The collector** reads `__owner_references`.
-- **The watch** (`changes`) joins `change` to the parent for `A` and `M`, and to the soft-deleted row for `D`, then reads the children of the rows it returns.
-- **Every read filters** `deleted_seq IS NULL`, except the feed's delete branch and the gone views.
+### 2.2 One codec, and a typed reader
 
-### 2.5 Indexes
+**`pkg/library/rows`:**
+- `Encode(sch, *unstructured.Unstructured) (Rows, error)` and `Decode(sch, Rows) (*unstructured.Unstructured, error)` are exact. Presence, empty against absent, list order and every value round-trip.
+- A `date-time` comes back in Go's RFC 3339 form. The conversion counts the values it canonicalises, and expects zero.
+- `timestamptz` keeps microseconds. The tests include sub-second and nanosecond times, so a truncation is seen.
 
-- **A selectable field** gets a btree on its column. The expression indexes go.
-- **`version`** gets a btree, as today.
-- **`owner_uid`** gets a btree.
-- **The computed indexes** (`searchInFlight`, `backlog`, `replaceable`, `metadataAsked`, the MediaFile item, probe-hash and profile/phase extractors, `missingfile.marked`, `dlindex`) stay in the leader-maintained `_ix` tables of the batch's D-2. **Every index whose extractor is a plain path becomes a column index instead.** The re-cut batch lists them (§3).
+**`pkg/library/rows/typed`** is generated by `make generate` from the `api/` types and the layout. It scans rows straight into the Go structs. It is used by `GetInto`, `ListInto` and the ListerWatcher. It is proven equal to `json.Unmarshal` of the codec's output.
 
-### 2.6 Grants
+### 2.3 Reads
 
-The grants are generated per column:
-- **`UIRole`**: `INSERT`, `UPDATE` and `DELETE` on the parent's metadata and `spec_*` columns and on the metadata and spec child tables. Nothing on a `status_*` column or a status child table.
-- **`ReadRole`**: `SELECT` on `library`.
-- **`ContractRole`**: `library_v1` only.
+**Every read of more than one statement runs in one `REPEATABLE READ READ ONLY` transaction.** That covers Get, List, the watch's children, and cluster-plex's list and its feed. A parent row and its children must be read at one version. A batch alone does not give that.
 
-`roles_test.go` checks every grant against the layout.
+**Get** is one round trip: a pgx batch of the parent and every child table by `uid`, in the snapshot. Empty tables answer nothing.
 
-### 2.7 Evolution: expand, then contract
+**A full List** streams one ordered query per table (`ORDER BY uid, ord`) and merges them by `uid` in one snapshot, so the heap stays flat however large the kind is. **A selector List** reads the parent's matching uids, then the children `WHERE uid = ANY($1)`.
 
-`migrate` compares the generated layout with `information_schema`.
+**Selectors:**
+- A field selector on any scalar path compiles to its column.
+- A label selector, negations included, becomes `EXISTS` on `__labels`.
 
-**It adds** what is missing: tables, columns, indexes, and the views' bodies. This is the expand step.
+**Every read filters `deleted_seq IS NULL`,** except the watch's delete branch and the `*_gone` views.
 
-**A column the schema no longer has stays.** It is logged at start and counted in `clustarr_library_orphan_columns`. A runbook drops it one release later: the contract step.
+### 2.4 The feed and deletes
 
-**A column whose type changed refuses the start,** naming the column. A type change needs its own conversion.
+The **`stamp` trigger** stays on the parent table:
+- It takes the head row's lock, so commit order is version order.
+- It sets `version`.
+- It writes `change (kind, seq, namespace, name, uid, op)`.
+- It notifies the `library` channel with the kind as payload.
 
-**The guard `TestASchemaChangeOnlyExpands`:**
-- It compares the generated layout with `pkg/library/schemas/ddl/deployed/<kind>.sql`, the layout of the last deployed release, which the deploy step copies.
-- A removed, renamed or retyped column fails it, unless the deployed golden file says the contraction is due.
-- It holds the rule that a migration never removes what the previous release reads, so a rolling deploy's old pods read a new schema.
+**A delete is soft:** `deleted_seq` is set, the trigger writes op `D`, and the row and its children stay readable.
 
-### 2.8 Tests (clustarr)
+**The trigger refuses any write to a soft-deleted row.**
 
-**New:**
-- **The codec round trip, for every kind:** `FillToCaps`, a sparse variant, and seeded random objects, through Encode, Decode, and JSON equality.
-- **The typed reader against `json.Unmarshal`**, over the same objects.
-- **The golden layout per kind.**
-- **`TestASchemaChangeOnlyExpands`.**
-- **Migration from a layout with a field missing:** the column is added, and existing rows read the field as absent.
-- **A soft delete, a purge at the trim, and a re-create during the window.**
-- **One round trip per Get,** counted through the driver's tracer.
+**`Trim` purges** the rows whose `deleted_seq` falls below the new floor, in the same transaction that raises the floor. A purge writes no `change` row, and this is coded, not assumed: today `stamp` writes a `D` on every `DELETE`.
 
-**Rewritten:**
-- `contract_test.go` (it becomes §1.4's test);
-- `roles_test.go`;
-- `owners_index_test.go`, which uses the `owner_uid` btree;
-- `feed_test.go`'s raw `UPDATE`;
-- `selector_test.go`'s `EXPLAIN`s, which use the column btrees.
+**A re-create under the same name** gets a new `uid` beside the gone row. The feed joins by `uid`, never by name.
 
-**Unchanged, and the safety net:**
-- the two differential suites against an apiserver: `TestIssueWritesMatchTheAPIServer` and `TestEveryKindsWritesMatchTheAPIServer`;
-- `TestSelectorListsMatchTheAPIServer`;
-- `wire_envtest_test.go`;
-- `feed_test.go`'s other tests;
-- the 127 packages that build a store through `test/librarytest`.
+### 2.5 Indexes and grants
 
-**Removed:**
+**Indexes:**
+- A btree on each selectable field's column, on `version` and on `owner_uid`.
+- The computed indexes stay in the leader-maintained `_ix` tables of the ADR-0025 batch's D-2, for the extractors that are truly computed. Every plain-path extractor becomes a column index (§8).
+
+**Grants are generated from the ownership table (§3):**
+- `UIRole` gets column grants for exactly the ui's set.
+- `ReadRole` gets `SELECT` on `library`.
+- `ContractRole` gets `library_v1` only.
+
+## 3. Ownership: declared once, per field manager
+
+### 3.1 The census (talos, 2026-12-01, read from the `managed` column of a replica)
+
+Owners by kind (objects; A is apply, U is update or create):
+
+| Kind | Owners |
+|---|---|
+| MediaFile (35,618) | `import-worker` A spec; `catalog` A, the loop's labels and the swap's spec takeover; `catalog` A/status |
+| Episode (27,975) | `clustarr` U (create); `catalog`, `catalog-series` and `catalog-grab` A/status; `catalog-series` U spec.monitored (2,075); `clustarr-ui` U (186) |
+| Album (6,897) | `clustarr` U (create); `catalog`, `catalog-metadata`, `catalog-nfo` and `catalog-grab` A/status; `import-worker` A (15); `clustarr-dlq-projector` U (33) |
+| Book (148) | `clustarr` U (create); `catalog`, `catalog-metadata` and `catalog-grab` A/status; `clustarr-ui` U (4) |
+| Audiobook, Issue | none on talos |
+
+Not in the ownership table, and gone at the cutover:
+- One-off writers: `kubectl-annotate` (1,671), `kubectl-patch`, `hand-repair` (60), `transcoderetry` (133), `kill-staging` and `adr25-staged-kill`.
+- `clustarr`, the client's default field owner, used for creates. It becomes each creator's own name.
+
+**Shared by design, so the table must model them:**
+1. **MediaFile `spec.path`, `sizeBytes`, `modTime`, `original` and `sourceSizeBytes`:** import observes them, and catalog takes them over after a transcode or graft swap (`app/remediation/main.go:41-90`, about 18,000 files).
+2. **Episode and Book `spec.monitored`:** the Series' first fan-out (`InitialEpisodeMonitored`), then the person, through the ui.
+3. **Album spec at creation:** the Artist's fan-out, plus `import-worker` creating an album it found on disk.
+4. **MediaFile annotations:** the dead-letter projector (`dead-lettered`), and the ui's and tools' intents (`retry`, `cancel`, `reprobe`, `search`), each a different key.
+
+### 3.2 The table
+
+`pkg/k8s/ownership.go` sits beside `fieldmanager.go`. For each kind it maps each manager to its share. Every column, child table and key prefix has exactly one class:
+
+- **Exclusive:** one manager. Its apply is a complete declaration. A column it does not send becomes absent, and then column defaults apply. Its child rows are replaced. Almost all of status is exclusive: `catalog` owns phase and conditions, `catalog-grab` the search fields, `catalog-metadata` the document, and so on.
+- **Shared:** a named set of managers. A write sets what it sends and never clears what it leaves out. Last write wins. This covers 3.1's items 1 and 2.
+- **Keyed:** labels, annotations and finalizers are owned by key or key prefix. For example, `catalog` owns `mediafile.clustarr.io/*` labels, and the dead-letter projector owns `clustarr.io/dead-lettered`. A key nobody declared is refused.
+
+**Three rules sit alongside the table:**
+- **A create may set initial values of any field.** That is how `ensureEpisode` and the fan-outs make objects. Ownership governs every write after it.
+- **A merge patch writes only the fields it names.** The ui's spec patches are merge patches.
+- **One declaring function per manager per kind,** as `SetDeclarer` and `WorkerFields` do today, held by a guard test. Two call sites sending parts of one manager's set would still clear each other.
+
+**A guard test holds the table** disjoint per kind (shared columns excepted), complete (every column has an owner), and in agreement with `fieldmanager.go`.
+
+### 3.3 Refusal
+
+A write by a manager to something outside its share fails whole:
+- It returns `ErrNotOwner{Manager, Kind, Path}` from `PatchStatus` and the client.
+- It is counted in `clustarr_library_ownership_refusals_total{kind,manager}`.
+- The pass fails and backs off.
+- Nothing is partly written.
+
+### 3.4 Observe first
+
+The table and its checker ship first, in **today's** store. The checker counts each write that would be refused (`clustarr_library_ownership_violations_total{kind,manager}`, plus a log line naming the path) and refuses nothing.
+
+The cutover waits for **zero violations over a full week on talos**, so the daily and periodic paths have all run.
+
+### 3.5 Proved equivalent once
+
+Until the cutover, the differential suites keep running against a real apiserver. On any sequence of legal writes, the static store must produce the apiserver's object, and an illegal write must be refused. After the cutover they become tests of our own semantics.
+
+`ApplySemanticsVersion` is raised and `library.applied` dropped at the cutover. Whether `ApplyMemo` still pays for itself is measured afterwards (§8), because an unchanged apply is now a diff of rows in Go.
+
+## 4. The `library_v1` contract
+
+`library_v1` holds views and nothing else. Each view names its columns, never `*`. A change a reader would notice is a `library_v2`, served beside v1 until no reader is left on v1. A column a v1 view reads is never dropped without that.
+
+**The views:**
+- **`library_v1.mediafile`:**
+  - Identity: `namespace`, `name`, `uid`, `version`, `created_at`.
+  - Spec: `path`, `media_kind`, `media_name`, `size_bytes`, `mod_time`, `edition`, `probe_hash`.
+  - mediaInfo: a `media_info` presence boolean, then `container`, `video_codec`, `video_profile`, `pixel_format`, `video_bit_depth`, `width`, `height`, `fps_milli`, `video_bitrate_kbps`, `runtime_millis`, `hdr`.
+  - Markers: a `markers` presence boolean, `markers_result`, `markers_analysis_result`.
+- **The child views,** keyed `(uid, ord)`:
+  - `mediafile_key (key)`;
+  - `mediafile_audio (index, codec, profile, language, title, channels, channel_layout, bitrate_kbps, is_default, commentary)`;
+  - `mediafile_subtitle (index, codec, language, title, forced, hearing_impaired, bitmap)`;
+  - `mediafile_segment (kind, start_ms, end_ms, source, confidence)`;
+  - `mediafile_sidecar (name, language, forced, hi)`.
+- **`library_v1.episode`:** `namespace`, `name`, `uid`, `version`, `created_at`, `series_ref`, `season_number`, `episode_number`, `plex_id`, `title`, `overview`, `air_date`.
+- **`library_v1.mediafile_gone` and `library_v1.episode_gone`:** the same columns plus `deleted_seq`, for soft-deleted rows still in the window. The child views answer a gone file's `uid` too.
+- **The feed:**
+  - `library_v1.head (kind, seq, floor)`;
+  - `library_v1.change (kind, seq, namespace, name, uid, op)`;
+  - the `library` NOTIFY channel, carrying the kind.
+
+**What the contract promises:**
+- Changes commit in `seq` order.
+- A row's `version` is its last change's `seq`.
+- A reader below `floor` re-lists.
+- Each column holds the API object's value at its path. Absent is NULL; an absent list has no rows.
+- A delete's last state stays readable in `*_gone`, children included, while its change row is in the window.
+
+**`ContractRole`** (`--library-contract-role`):
+- `USAGE` on `library_v1` and `SELECT` on its views, nothing in `library`.
+- `CONNECTION LIMIT` 4.
+- `statement_timeout` 60 s.
+- `idle_in_transaction_session_timeout` 120 s: a held repeatable-read snapshot holds back vacuum for the whole database.
+- `default_transaction_read_only`.
+
+**Tests:**
+- `TestTheViewsAreTheContractClusterPlexReads` copies cluster-plex's statements and checks every column's name and type.
+- `TestEveryViewValueIsTheObjects` covers capped and sparse objects, a gone row, and a re-create in the window.
+- `TestTheContractRoleSeesOnlyTheViews`.
+- The view definitions live in `pkg/library/contract/v1.sql`. cluster-plex's tests read that file from the sibling checkout.
+
+**cluster-plex** (`pkg/clustarrlib`, same cutover):
+- **List:** `head`, then `mediafile` and its child views, in one repeatable-read snapshot.
+- **Feed:** `change` joined by `uid` to the live views for A and M, and to `*_gone` for D. Its window and compaction stay as today.
+- **Decoding:** rows decode straight into `clustarrobj.Object`. `Probe`, `Markers` and `Sidecars` become typed. `Of(unstructured)` stays for Movie and Series, which come from the apiserver.
+- **Removed:** the apiserver fallback for MediaFile and Episode.
+- **The seed key** is computed in Go from the v1 values, in a tagged canonical form: `v2:` plus SHA-256 of a fixed-order encoding, not `json.Marshal` of a struct. A golden test pins it.
+- **At the cutover, an exact bridge** (the architect's refinement of the owner's options) runs for each Plex row:
+  - It computes the old-form key from `library_json` with today's code.
+  - Where that equals the stored `cp:seedKey`, it writes the new-form key.
+  - Otherwise it leaves the row, for Reconcile to seed.
+  - The old keys are saved to a file. A rollback of cluster-plex costs a full re-seed.
+
+## 5. The cutover (cold, in place, by script)
+
+### 5.1 The fence
+
+1. Announce it and choose a quiet hour (the ADR-0025 outage ruling).
+2. Scale the manager, the ui, every agent and cluster-plex to 0. That includes the ui, which writes spec, and the agents, which re-list.
+3. `REVOKE CONNECT` on the database from the library roles, and `pg_terminate_backend` their sessions. Without this, an old pod could commit into the old tables after the conversion has read them, and the write would be lost silently.
+
+### 5.2 A copy proven restorable
+
+1. `pg_dump -n library -Fc` to the NAS. `clustarr-postgres` has no backup.
+2. Restore it into a scratch database and compare the counts.
+3. Check that the volume has room for two copies of the library plus WAL until §5.6.
+
+### 5.3 Convert (`hack/libraryconvert`, an in-cluster Job)
+
+1. `ALTER SCHEMA library RENAME TO library_json`.
+2. Move `progress`, `cursor` and `owed` into a new, empty `library` schema with `ALTER TABLE ... SET SCHEMA`, **before** `migrate` runs, so `migrate` finds them. Drop `applied`. Rewrite `progress.refs` to `text[]`.
+3. Run the new release's `migrate`, which creates the layout and `library_v1`.
+4. Convert each kind in one transaction:
+   - Decode each `library_json` row.
+   - `rows.Encode` it, keeping uid, version, generation, timestamps, finalizers, owner references, labels and annotations. Nothing is defaulted, validated or merged.
+   - Ownership records are not carried over: their content is now the table.
+   - Copy `head.seq`, and set `floor = seq`. Every reader re-lists; cluster-plex's informer does on `ResourceExpired`, and the manager's first start reads `cursor_lost` and is not counted.
+5. Create v1's JSON-bodied views temporarily in `library_json`, for the checks.
+6. `ANALYZE` the new tables.
+
+### 5.4 Checks
+
+Every check must hold before anything starts:
+- Each object read back through `rows.Decode` equals its `library_json` original. Canonicalised dates are counted, and expected to be 0.
+- The typed reader equals `json.Unmarshal` of the original.
+- Every length column equals its child count. uid and version per row, `head.seq` and the counts match.
+- The `library_v1` views give the same values, row for row, over `library_json` (the temporary views) and over the new tables.
+- cluster-plex's seed-key bridge (§4) has run, and its counts are logged.
+
+### 5.5 Start
+
+1. Restore `CONNECT`.
+2. Start the manager, then the ui and the agents, then cluster-plex on `ContractRole`.
+3. If the read role's password was ever in cluster-plex's Secret, rotate it.
+4. Watch the first start: count the rows it writes. Anything beyond what the census predicts is a finding.
+
+### 5.6 Rollback and cleanup
+
+**Rollback:**
+- Until the manager's first start: drop the new `library`, rename `library_json` back, and run the old images and the saved seed keys.
+- **The manager's first start is the point of no return.** After it, the way back is the dump, losing what was written since.
+
+**Cleanup:** `library_json` is dropped by a later runbook step, after a day of normal running.
+
+### 5.7 Rehearsal
+
+First on kind:
+- with a dump of talos's library and both repositories' new images;
+- cluster-plex against a scratch Plex database, never the pinned production identity.
+
+It times the window, runs e2e, and counts what the first start writes.
+
+## 6. Writes, in order
+
+Unchanged:
+- `decode`'s pruning, null removal and defaulting;
+- `prepare`'s protected metadata;
+- the validators and the Go-coded rules;
+- `FOR UPDATE` and the version compare.
+
+Gone:
+- the structured-merge-diff merge;
+- the type converter;
+- `managedFields`;
 - `CopyIn`;
-- `copyin_test.go`;
-- `hack/librarycopy`. The ADR-0024 runbook already says it goes.
+- `hack/librarycopy`.
 
-`hack/transcoderetry` reads typed objects.
+**An apply** computes the manager's share from the table (§3.2), applies the class rules, then runs `rows.Encode`.
 
-### 2.9 The conversion on talos (cold, by runbook)
+**`mutate`** diffs the new rows against the live rows it read under the lock, and writes only what changed:
+- the changed parent columns;
+- each changed list's child rows, replaced;
+- a parent touched (`SET version = version`) when only its children changed.
 
-The ADR-0024 runbook is the model. The tool is `hack/libraryconvert`, run as an in-cluster Job. The `port-forward` used for the November copy died under that copy's connections.
+Writes run at READ COMMITTED, under the parent row's lock.
 
-1. Announce it. Stop the manager. Stop cluster-plex's library watcher, by scaling its leader or with a flag.
-2. `pg_dump -n library -Fc` to the NAS. `clustarr-postgres` has no backup.
-3. `ALTER SCHEMA library RENAME TO library_json`. Run the new release's `migrate` (`libraryconvert --migrate`) to create `library` and `library_v1`.
-4. **Convert each kind** in one transaction:
-   - Read each `library_json` row and decode its JSON.
-   - `rows.Encode` it, keeping uid, version, generation, timestamps and the ownership records as they are. Like `CopyIn`, nothing is defaulted, validated or merged.
-   - Insert the rows.
-   - Copy `head.seq`, and set `floor = seq`. Every reader's cursor is then expired, and it re-lists.
-5. Carry over `progress`, `cursor`, `owed` and `applied` with `ALTER TABLE ... SET SCHEMA library`. Rewrite `progress.refs` to `text[]`.
-6. **Verify, with every check required to hold before step 7:**
-   - Every object read back through `rows.Decode` equals its `library_json` original, with `date-time` canonicalised.
-   - The `library_v1` views give the same values over `library_json`, through a copy of v1's JSON bodies created in that schema for the check, as over `library`, for every row.
-   - The counts match.
-7. Start the manager, then cluster-plex.
-8. Drop `library_json` by a later runbook step, after a day of normal running.
+## 7. Evolution
 
-Sizing: talos has 33,814 MediaFiles, 27,693 Episodes, 6,890 Albums and 148 Books. The November copy took 5 minutes for 68,000 rows over the network.
+**`migrate` only adds:** tables, columns, indexes, view bodies. It runs under `lock_timeout` 5 s, retried. `ADD COLUMN` and `CREATE OR REPLACE VIEW` take an exclusive lock, and queued behind a long reader they would queue every other reader behind them.
 
-## 3. The order of work, and what it does to the paused batch
+**Every binary that links `pkg/library` checks at start** that each table and column its layout reads exists, with its type. It refuses to start otherwise. A pod left on an old image after a destructive change fails loudly instead of misreading.
 
-| Step | What | Deploys |
+**A destructive change** (a drop, a rename, a type change) ships as that deploy's script, with every library-reading pod rolled together. A guard test makes a store built from the previous schema write over the new tables, and the new columns must survive. That covers a writer left on an old image through a roll.
+
+## 8. The order of work
+
+| Step | What | Lands |
 |---|---|---|
-| 1 | Part 1: `library_v1` over JSON; `ContractRole`; the §1.4 tests | clustarr, additive; it rides the next manager roll |
-| 2 | cluster-plex onto `library_v1`, with the owner's choice (a) or (b) | cluster-plex |
-| 3 | The contract role into cluster-plex's Secret; the read role off its Secret | Secrets, then a cluster-plex restart |
-| 4 | Part 2: layout generator, codec, typed reader, writes, reads, indexes, grants, evolution, the §2.8 tests | clustarr, with the conversion (§2.9) |
+| 0 | The census (§3.1) | done |
+| 1 | The ownership table, its guards, and the observe-mode checker in today's store (§3.4) | the next manager roll, then a week of zero violations |
+| 2 | The layout generator, the codec, the typed reader, reads, writes with static ownership, the feed, soft deletes, grants, `migrate`'s checks, `library_v1`, cluster-plex's reader, the conversion script and checks, and the tests | built together, held behind the cutover |
+| 3 | The rehearsal on kind (§5.7) | kind |
+| 4 | The cutover (§5) | talos, cold |
 | 5 | The ADR-0025 batch, re-cut | as the batch plans |
 
-**The re-cut batch (step 5):**
-- **A1 to A3** stand. A1's budget ceilings now bound rows as well as objects.
-- **Phase B:** B1, keys without bodies, is the parent table's columns. B2 and B3, the `_ix` tables, keep only the truly computed extractors.
-- **Wave 5 (phase E):** reads query the columns, through the typed reader. The "bounded byte cache" is reconsidered once a Get is measured at one round trip. With no JSON to decode, the cache may not pay for itself, and the decision is taken on the measurement.
-- **Phases C and D** (the pacer, the start sequence) barely depend on storage and are unchanged.
+**What the re-cut batch (step 5) contains:**
+- **A1 to A3** stand.
+- **B1** becomes column reads.
+- **B2 and B3** keep only the truly computed extractors. The plain ones (`spec.seriesRef`, `spec.artistRef`, `spec.comicRef`, `spec.authorRef`, `spec.qualityProfileRef`, `spec.bookRef`, `spec.importedFrom.downloadRef`, `metadata.uid`, `spec.mediaRef.kind`) become column indexes.
+- **Wave 5's byte cache and `ApplyMemo`** are each decided by a rule fixed before measuring: Get p99, allocations per pass, and settled heap, against ADR-0025's targets.
+- **C and D** are unchanged.
+- **Deploy 1's three counting starts** begin after the cutover.
 
-## 4. For the owner
+**Not in this design:** a read service. The triggers are a reader outside the module that views cannot serve, or a rule that no database credential leaves the control plane. Either leads to a separate read service over NATS, never to the manager.
 
-1. **cluster-plex's seed key at the switch:** (a) one announced re-seed, or (b) a rebaseline run (§1.5).
-2. **`FieldsV1` as `bytea`** (§2.1). It is the one value that stays opaque.
-3. **The conversion's downtime:** the manager and cluster-plex's watcher stop for the conversion, estimated at 10 to 20 minutes for talos's library. It runs in a quiet hour, as the ADR-0025 outage ruling allows.
+## 9. For the owner
 
-## 5. What would change this
-
-**A reader outside the module that views cannot serve** (pushed delivery, filtered subscriptions), **or a rule that no database credential may leave the control plane,** leads to the architect's option (3): a read service over NATS, separate from the manager. Those were the architect's triggers.
+1. **The shared fields (§3.1, items 1 to 4):** confirm that they stay shared rather than being given a single owner.
+2. **The cutover window:** to be timed by the rehearsal. The first estimate is 20 to 30 minutes with the checks.
