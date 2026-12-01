@@ -122,6 +122,13 @@ var (
 	// leader-local ledger's own wake made too, before the start settled.
 	StartShadowLiveTotal = newCounterVec("clustarr_start_shadow_live_total",
 		"Keys the start-up pass wrote for first whose write a leader-local ledger's own wake also asked for before the start settled, by key kind and source.", "kind", "source")
+	// RemediationAnswerChecksTotal counts the live record answers the loop
+	// checked were taken in (app/remediation answercheck.go): taken within
+	// the check's five minutes, stalled (first taken in by the check's own
+	// pass or later; each is logged with the key's passes since), or idle
+	// (nothing to take in).
+	RemediationAnswerChecksTotal = newCounterVec("clustarr_remediation_answer_checks_total",
+		"Live record answers checked for being taken in, by bucket and result (taken, stalled, idle).", "bucket", "result")
 	StartShadowOverwokenTotal = newCounterVec("clustarr_start_shadow_overwoken_total",
 		"Keys a resumable start would have woken whose pass wrote nothing, by key kind.", "kind")
 	StartShadowUnknownTotal = newCounterVec("clustarr_start_shadow_unknown_total",
