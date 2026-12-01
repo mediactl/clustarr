@@ -139,7 +139,11 @@ func (s *Store) Create(ctx context.Context, obj *unstructured.Unstructured, mana
 	if !ok {
 		return nil, fmt.Errorf("library: create %s: field ownership answered no object", sch.GVK.Kind)
 	}
-	return s.insertNew(ctx, sch, created)
+	out, err := s.insertNew(ctx, sch, created)
+	if err == nil {
+		s.observe(ctx, sch, ObservedWrite{Op: WriteCreate, Manager: manager, Body: out.Object}, nil, out)
+	}
+	return out, err
 }
 
 // insertNew finishes a create: the strategy's preparation, validation, the
@@ -195,7 +199,8 @@ func (s *Store) Update(ctx context.Context, obj *unstructured.Unstructured, mana
 	}
 	obj = obj.DeepCopy()
 	decode(sch, obj)
-	return s.mutate(ctx, sch, obj.GetNamespace(), obj.GetName(), status, func(live *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	w := &ObservedWrite{Op: WriteUpdate, Manager: manager, Status: status, Body: obj.DeepCopy().Object}
+	return s.mutate(ctx, sch, obj.GetNamespace(), obj.GetName(), status, w, func(live *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 		return fieldManager(sch, status).UpdateNoErrors(live, obj, manager).(*unstructured.Unstructured), nil
 	})
 }
@@ -211,7 +216,8 @@ func (s *Store) Patch(ctx context.Context, sch *Schema, namespace, name string, 
 	if !ok {
 		return nil, apierrors.NewBadRequest("library: a merge patch of an object is an object")
 	}
-	return s.mutate(ctx, sch, namespace, name, status, func(live *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	w := &ObservedWrite{Op: WriteMergePatch, Manager: manager, Status: status, Body: runtime.DeepCopyJSON(patchMap)}
+	return s.mutate(ctx, sch, namespace, name, status, w, func(live *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 		patched := &unstructured.Unstructured{Object: mergeJSON(runtime.DeepCopyJSON(live.Object), patchMap).(map[string]any)}
 		if patched.GetName() != name || patched.GetNamespace() != namespace || patched.GroupVersionKind() != sch.GVK {
 			return nil, apierrors.NewBadRequest("library: a patch may not change an object's kind, namespace or name")
@@ -231,7 +237,8 @@ func (s *Store) PatchJSON(ctx context.Context, sch *Schema, namespace, name stri
 	if err != nil {
 		return nil, apierrors.NewBadRequest(fmt.Sprintf("library: the JSON patch does not decode: %v", err))
 	}
-	return s.mutate(ctx, sch, namespace, name, status, func(live *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	w := &ObservedWrite{Op: WriteUpdate, Manager: manager, Status: status}
+	return s.mutate(ctx, sch, namespace, name, status, w, func(live *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 		doc, err := json.Marshal(live.Object)
 		if err != nil {
 			return nil, fmt.Errorf("library: encode %s: %w", name, err)
@@ -248,6 +255,7 @@ func (s *Store) PatchJSON(ctx context.Context, sch *Schema, namespace, name stri
 			return nil, apierrors.NewBadRequest("library: a patch may not change an object's kind, namespace or name")
 		}
 		decode(sch, patched)
+		w.Body = patched.DeepCopy().Object
 		return fieldManager(sch, status).UpdateNoErrors(live, patched, manager).(*unstructured.Unstructured), nil
 	})
 }
@@ -300,8 +308,9 @@ func (s *Store) Apply(ctx context.Context, applied *unstructured.Unstructured, m
 	}
 	// An apply to an object that is not there creates it; another writer may
 	// create it first, and then this one applies to that.
+	w := &ObservedWrite{Op: WriteApply, Manager: manager, Status: status, Body: applied.DeepCopy().Object}
 	for range 3 {
-		out, err := s.mutate(ctx, sch, applied.GetNamespace(), applied.GetName(), status, apply)
+		out, err := s.mutate(ctx, sch, applied.GetNamespace(), applied.GetName(), status, w, apply)
 		if !apierrors.IsNotFound(err) || status {
 			return out, err
 		}
@@ -316,6 +325,9 @@ func (s *Store) Apply(ctx context.Context, applied *unstructured.Unstructured, m
 			return nil, err
 		}
 		out, err = s.insertNew(ctx, sch, created)
+		if err == nil {
+			s.observe(ctx, sch, ObservedWrite{Op: WriteCreate, Manager: manager, Body: w.Body}, nil, out)
+		}
 		if !apierrors.IsAlreadyExists(err) {
 			return out, err
 		}
@@ -407,7 +419,7 @@ func fieldManager(sch *Schema, status bool) *managedfields.FieldManager {
 // resourceVersion it names, validates it and writes it. A write that
 // changes nothing but the times in the ownership records writes nothing and
 // answers the object as it stands.
-func (s *Store) mutate(ctx context.Context, sch *Schema, namespace, name string, status bool,
+func (s *Store) mutate(ctx context.Context, sch *Schema, namespace, name string, status bool, w *ObservedWrite,
 	next func(live *unstructured.Unstructured) (*unstructured.Unstructured, error),
 ) (*unstructured.Unstructured, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -449,6 +461,9 @@ func (s *Store) mutate(ctx context.Context, sch *Schema, namespace, name string,
 	errs = append(errs, validateRules(sch.structural, obj.Object, live.Object)...)
 	if len(errs) > 0 {
 		return nil, invalid(sch, name, errs)
+	}
+	if w != nil {
+		s.observe(ctx, sch, *w, live, obj)
 	}
 
 	if live.GetDeletionTimestamp() != nil && len(obj.GetFinalizers()) == 0 {

@@ -43,10 +43,11 @@ import (
 
 // Store is the library database.
 type Store struct {
-	db      *sql.DB
-	dsn     string
-	schemas Schemas
-	now     func() time.Time
+	db       *sql.DB
+	dsn      string
+	schemas  Schemas
+	now      func() time.Time
+	observer Observer
 
 	// closing ends with the store: the feed's listener runs under it.
 	closing context.Context
@@ -87,6 +88,9 @@ const ManagerMaxConns = 24
 type Options struct {
 	// Schemas are the library kinds; nil is [Embedded].
 	Schemas Schemas
+	// Observer is told of every write before it is made (observe.go); nil
+	// is none.
+	Observer Observer
 	// Migrate creates the schema, the tables and the triggers. Only the
 	// manager's role may: every other process opens what the manager made.
 	Migrate bool
@@ -138,7 +142,7 @@ func Open(ctx context.Context, dsn string, o Options) (*Store, error) {
 	db.SetMaxOpenConns(maxConns)
 	db.SetMaxIdleConns(min(maxConns, 4))
 	db.SetConnMaxIdleTime(5 * time.Minute)
-	s := &Store{db: db, dsn: dsn, schemas: schemas, now: time.Now}
+	s := &Store{db: db, dsn: dsn, schemas: schemas, now: time.Now, observer: o.Observer}
 	// The store outlives the context it was opened under; Close ends it.
 	s.closing, s.close = context.WithCancel(context.WithoutCancel(ctx))
 	if o.Lazy {

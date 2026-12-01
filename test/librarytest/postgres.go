@@ -100,7 +100,14 @@ func (s *Server) DSN(t testing.TB) string {
 // when the test ends. A nil schemas is the embedded kinds.
 func (s *Server) Store(t testing.TB, schemas library.Schemas) *library.Store {
 	t.Helper()
-	st, err := library.Open(t.Context(), s.DSN(t), library.Options{Schemas: schemas, Migrate: true})
+	return s.StoreWith(t, library.Options{Schemas: schemas})
+}
+
+// StoreWith is Store with the store's options given; it always migrates.
+func (s *Server) StoreWith(t testing.TB, o library.Options) *library.Store {
+	t.Helper()
+	o.Migrate = true
+	st, err := library.Open(t.Context(), s.DSN(t), o)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	return st
