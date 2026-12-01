@@ -17,7 +17,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package metadata
 
-import "golang.org/x/time/rate"
+import (
+	"context"
+	"fmt"
+
+	"golang.org/x/time/rate"
+)
 
 // Limits holds the sustained rate and burst size this package defaults to
 // for each provider (docs/research/metadata.md §4.5). The gateway overrides
@@ -61,4 +66,16 @@ func DefaultLimits() Limits {
 // and burst size.
 func NewLimiter(l rate.Limit, burst int) *rate.Limiter {
 	return rate.NewLimiter(l, burst)
+}
+
+// Wait is l.Wait(ctx) with its refusal marked ErrLimiterRefused: the limiter
+// cannot admit the call before ctx's deadline (rate's "would exceed context
+// deadline"), or ctx ended while it waited. Either way the provider was not
+// asked for this call. Every client waits through it, so a gateway can tell
+// a lookup its own limiter turned away from one a provider failed.
+func Wait(ctx context.Context, l *rate.Limiter) error {
+	if err := l.Wait(ctx); err != nil {
+		return fmt.Errorf("%w: %w", ErrLimiterRefused, err)
+	}
+	return nil
 }

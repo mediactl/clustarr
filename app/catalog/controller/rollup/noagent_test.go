@@ -28,6 +28,7 @@ import (
 
 	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/events/schema"
 )
 
 // A lookup no agent answered or a busy one refused changes nothing on an
@@ -55,4 +56,23 @@ func TestAnAbsentAgentKeepsWhateverIsStored(t *testing.T) {
 	}
 	assert.False(t, rollup.KeptWithoutAgent([]metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue}}, "TracksSynced", noAgent), "never synced")
 	assert.False(t, rollup.KeptWithoutAgent(nil, "TracksSynced", busy), "never synced")
+}
+
+// The gateway's in-body failure: a lookup its own limiter turned away
+// (Busy) reads as a busy agent, so the stored synced condition stands; any
+// other failure reports; an answer is no error (A3, 2026-12-01).
+func TestAGatewayLimiterRefusalIsABusyAgent(t *testing.T) {
+	synced := []metav1.Condition{{Type: "AlbumsSynced", Status: metav1.ConditionTrue, Reason: "Reconciled"}}
+	assert.NoError(t, rollup.GatewayError(schema.MetadataResponse{}))
+
+	refused := rollup.GatewayError(schema.MetadataResponse{Error: "metadata: the rate limiter cannot admit the call before the deadline: rate: Wait(n=1) would exceed context deadline", Busy: true})
+	assert.ErrorIs(t, refused, events.ErrResponderBusy)
+	assert.Equal(t, events.RequestBusy, events.ClassifyRequestError(refused))
+	assert.True(t, rollup.KeptWithoutAgent(synced, "AlbumsSynced", refused))
+	assert.False(t, rollup.KeptWithoutAgent(nil, "AlbumsSynced", refused), "never synced: the failure is written")
+
+	failed := rollup.GatewayError(schema.MetadataResponse{Error: "metadata: not found"})
+	assert.Error(t, failed)
+	assert.Equal(t, events.RequestOther, events.ClassifyRequestError(failed))
+	assert.False(t, rollup.KeptWithoutAgent(synced, "AlbumsSynced", failed))
 }

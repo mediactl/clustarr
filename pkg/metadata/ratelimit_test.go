@@ -18,7 +18,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package metadata_test
 
 import (
+	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/time/rate"
@@ -42,4 +45,27 @@ func TestNewLimiterUsesTheGivenRateAndBurst(t *testing.T) {
 
 	require.Equal(t, rate.Limit(1), limiter.Limit())
 	require.Equal(t, 1, limiter.Burst())
+}
+
+// Wait marks a call its limiter turns away, so a gateway can tell its own
+// refusal from a provider's failure: the limiter's "would exceed context
+// deadline", and a context that ends while it waits. An admitted call waits
+// and returns nil.
+func TestWaitMarksTheLimitersRefusal(t *testing.T) {
+	lim := rate.NewLimiter(rate.Every(time.Hour), 1)
+	require.NoError(t, metadata.Wait(context.Background(), lim), "the burst admits the first call")
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	err := metadata.Wait(ctx, lim)
+	require.ErrorIs(t, err, metadata.ErrLimiterRefused, "the next token is an hour away, past the deadline")
+	require.Contains(t, err.Error(), "would exceed context deadline")
+
+	gone, stop := context.WithCancel(context.Background())
+	stop()
+	spent := rate.NewLimiter(rate.Every(time.Hour), 1)
+	require.True(t, spent.Allow())
+	err = metadata.Wait(gone, spent)
+	require.ErrorIs(t, err, metadata.ErrLimiterRefused)
+	require.True(t, errors.Is(err, context.Canceled), "the context's own error is kept")
 }

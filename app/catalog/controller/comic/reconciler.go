@@ -668,8 +668,8 @@ func (r *Reconciler) syncIssues(ctx context.Context, c *catalogv1alpha1.Comic, n
 	if rpcErr := r.Bus.Request(rpcCtx, events.RPCMetadataLookup, req, &resp); rpcErr != nil {
 		return false, done(), events.DescribeRequestError(events.RPCMetadataLookup, rpcErr)
 	}
-	if resp.Error != "" {
-		return false, done(), fmt.Errorf("metadata gateway: %s", resp.Error)
+	if err := rollup.GatewayError(resp); err != nil {
+		return false, done(), err
 	}
 
 	fetched := make([]metadata.ComicIssue, 0, len(resp.Results))

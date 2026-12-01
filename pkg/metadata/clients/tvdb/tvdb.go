@@ -54,7 +54,7 @@ const defaultBaseURL = "https://api4.thetvdb.com/v4"
 // retry after a 401 -- without this package's public constructor growing a
 // test-only seam.
 var waitOnLimiter = func(ctx context.Context, l *rate.Limiter) error {
-	return l.Wait(ctx)
+	return metadata.Wait(ctx, l)
 }
 
 // Client is a metadata.SeriesProvider backed by TheTVDB v4.
