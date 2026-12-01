@@ -246,3 +246,19 @@ func natsDiscard(d DiscardPolicy) jetstream.DiscardPolicy {
 	}
 	return jetstream.DiscardOld
 }
+
+// ResetConsumer makes consumer on stream deliver again, at once, what it
+// had delivered and not had acknowledged: a new leader takes up what the
+// last one held without waiting out AckWait (the resumable-reconcile
+// design §3.6 step 2). The consumer is reset to its ack floor; nothing
+// acknowledged is delivered again.
+func ResetConsumer(ctx context.Context, js jetstream.JetStream, stream, consumer string) error {
+	s, err := js.Stream(ctx, stream)
+	if err != nil {
+		return fmt.Errorf("events: reset consumer %s: stream %s: %w", consumer, stream, err)
+	}
+	if _, err := s.ResetConsumer(ctx, consumer); err != nil {
+		return fmt.Errorf("events: reset consumer %s on %s: %w", consumer, stream, err)
+	}
+	return nil
+}
