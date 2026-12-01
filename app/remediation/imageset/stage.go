@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -124,8 +125,10 @@ func (s *Stage) Plan(ctx context.Context, _ *remediation.Env, v *remediation.Ite
 	switch {
 	case d.Clear:
 		res.Sets = []itempass.Set{{Manager: k8s.ManagerCatalogImageSet, Fields: map[string]any{"imageSet": nil}}}
+		res.Again = artworkMoved(prev, nil)
 	case d.ImageSet != nil:
 		res.Sets = []itempass.Set{{Manager: k8s.ManagerCatalogImageSet, Fields: map[string]any{"imageSet": d.ImageSet}}}
+		res.Again = artworkMoved(prev, d.ImageSet)
 	}
 	if d.Answered {
 		res.Effects = append(res.Effects, remediation.DispatchAnswered{Durable: Durable, Ledger: key, Seq: math.MaxInt64})
@@ -171,6 +174,24 @@ func (s *Stage) Plan(ctx context.Context, _ *remediation.Env, v *remediation.Ite
 		})
 	}
 	return res, nil
+}
+
+// artworkMoved reports whether the set this pass applies moves the
+// artwork the artwork stage reads from it (catalogartwork.WithImageSet).
+// That stage planned this pass from the stored block, and no watch of the
+// item wakes it for status.imageSet, so the item is passed again once the
+// set lands; else a newly chosen set's poster and background waited for
+// the provider's next check or another wake (2026-12-01: the kill start's
+// pass fetched four movies' sets that the morning's checks had moved).
+func artworkMoved(prev, next *catalogv1alpha1.ImageSetStatus) bool {
+	var was, is []catalogv1alpha1.ArtworkOverride
+	if prev != nil {
+		was = prev.Artwork
+	}
+	if next != nil {
+		is = next.Artwork
+	}
+	return !equality.Semantic.DeepEqual(was, is)
 }
 
 // provider reports whether a mediux MetadataProvider in ns is enabled and

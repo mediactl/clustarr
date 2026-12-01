@@ -20,6 +20,7 @@ package imageset_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -141,6 +142,63 @@ func TestTheStageIncorporatesTheAnswerUnderItsOwnManager(t *testing.T) {
 	_, ok = res.Effects[0].(remediation.DispatchAnswered)
 	assert.True(t, ok, "the dispatch is done")
 	assert.Equal(t, at.Add(48*time.Hour), res.Due, "the provider's refresh")
+	assert.True(t, res.Again, "the artwork stage planned from the block before the set: pass again once it lands")
+}
+
+// putAnswer stores an answered record for the series at seq, answered at
+// at, with images.
+func putAnswer(t *testing.T, bus events.Bus, s *catalogv1alpha1.Series, seq int64, at time.Time, images []schema.ImageSetImage) {
+	t.Helper()
+	rec := schema.ImageSetRecord{
+		Inputs: schema.ImageSetInputs{Kind: "series", TMDBID: "105248", TVDBID: "384541", Seasons: []int32{1}, Episodes: map[string]int32{"1": 10}},
+		Answer: &schema.ImageSetAnswer{Provider: "mediux", SetID: "41471", Creator: "sharivari", CheckedAt: at, Images: images},
+	}
+	rec.RecordHeader.Schema, rec.Item, rec.Seq, rec.State, rec.RequestedAt, rec.AnsweredAt =
+		catalogimagesets.RecordSchema, &schema.ItemRef{Kind: "Series", Ref: schema.Ref{Namespace: "media", Name: s.Name, UID: "u1"}}, seq, records.StateAnswered, at.Add(-time.Minute), &at
+	b, err := json.Marshal(rec)
+	require.NoError(t, err)
+	_, err = bus.KV(events.BucketImageSets).Put(context.Background(), agentrecords.ImageSetKey("u1"), b)
+	require.NoError(t, err)
+}
+
+// The set's artwork is an input of the artwork stage, which plans in the
+// same pass from the stored block and is woken by no watch of
+// status.imageSet: a check that moves it asks the item passed again, so the
+// poster it names is fetched then and not at the provider's next check
+// (the kill start of 2026-12-01 fetched four movies' moved sets); a check
+// that moves only its own stamps asks nothing.
+func TestACheckThatMovesTheSetsArtworkPassesTheItemAgain(t *testing.T) {
+	poster := []schema.ImageSetImage{{Type: "poster", URL: "https://images.mediux.io/assets/p?v=1&key=jpg"}}
+	first := func(t *testing.T) (*imageset.Stage, events.Bus, *catalogv1alpha1.Series) {
+		s := series()
+		st, bus, _ := harness(t, s, provider(true))
+		putAnswer(t, bus, s, 5, now.Add(-49*time.Hour), poster)
+		res, err := st.Plan(context.Background(), &remediation.Env{}, view(s))
+		require.NoError(t, err)
+		require.Len(t, res.Sets, 1)
+		s.Status.ImageSet = res.Sets[0].Fields["imageSet"].(*catalogv1alpha1.ImageSetStatus)
+		return st, bus, s
+	}
+	cases := []struct {
+		name   string
+		images []schema.ImageSetImage
+		again  bool
+	}{
+		{"the same artwork, checked again", poster, false},
+		{"the poster's asset moved", []schema.ImageSetImage{{Type: "poster", URL: "https://images.mediux.io/assets/p?v=2&key=jpg"}}, true},
+		{"a background added", append(slices.Clone(poster), schema.ImageSetImage{Type: "backdrop", URL: "https://images.mediux.io/assets/b?key=jpg"}), true},
+		{"only a season's poster", append(slices.Clone(poster), schema.ImageSetImage{Type: "poster", Scope: schema.ImageScopeSeason, Season: 1, URL: "https://images.mediux.io/assets/s1?key=jpg"}), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st, bus, s := first(t)
+			putAnswer(t, bus, s, 6, now.Add(-time.Minute), tc.images)
+			res, err := st.Plan(context.Background(), &remediation.Env{}, view(s))
+			require.NoError(t, err)
+			require.Len(t, res.Sets, 1, "the check is incorporated")
+			assert.Equal(t, tc.again, res.Again)
+		})
+	}
 }
 
 func TestOptOutClearsAndNoReadyProviderAsksNothing(t *testing.T) {
