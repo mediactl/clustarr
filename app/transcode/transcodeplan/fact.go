@@ -93,7 +93,8 @@ func recoverSwap(in Inputs) Decision {
 	seq := b.Dispatch.Seq
 	b.Phase, b.Reason, b.Blocked, b.WorkerPod = catalogv1alpha1.TranscodePhaseSwapping, "", false, ""
 	b.Result = &catalogv1alpha1.TranscodeOutput{OutputPath: in.Record.Inputs.OutputPath, OutputSizeBytes: in.OutputSize}
-	b.FinishedAt = &in.Now
+	finished, since := in.Now, in.Now
+	b.FinishedAt, b.SwappingSince = &finished, &since
 	b.Dispatch.AnsweredSeq, b.Dispatch.Withdrawn = seq, false
 	b.Message = truncate(fmt.Sprintf("%s is gone and attempt %d's output %s exists: probing it", in.File.Spec.Path, seq, in.Record.Inputs.OutputPath), maxMessage)
 	return Decision{
