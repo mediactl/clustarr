@@ -71,6 +71,10 @@ type Publish struct {
 	Envelope                     *events.Envelope
 	At                           time.Time
 	Result                       func(error)
+	// Paced marks the task of a request whose record write took a pacer
+	// slot (RecordWrite.Pace): one paced request, its record then its task
+	// (pacedWrite). A republish is never paced.
+	Paced bool
 }
 
 // Withdraw closes one remediation's dispatch at Seq through the emitting

@@ -456,6 +456,8 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 
 	// 8. Effects, in Order, after the status that owes them landed.
 	var casMissed, transient, withdrew bool
+	var paced []PlannerName // planners every effect of which that ran was a paced request
+	unpaced := false
 	for i, p := range r.planners {
 		if len(results[i].Effects) == 0 {
 			continue
@@ -463,6 +465,11 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 		eo := r.runEffects(ctx, string(mf.UID), p, results[i].Effects)
 		if !eo.failed.failed() {
 			noteEffects(ctx, string(p.Name()), results[i].Effects) // its effects ran
+			if left, all := pacedEffects(results[i].Effects); left && all {
+				paced = append(paced, p.Name())
+			} else if left {
+				unpaced = true
+			}
 		}
 		casMissed = casMissed || eo.casMiss
 		transient = transient || eo.transient
@@ -473,6 +480,7 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 			delete(ks.effectFailures, p.Name())
 		}
 	}
+	notePacedStatus(ctx, paced, unpaced)
 	r.emitEvents(&mf, appliedStatus, results)
 
 	// 9. Actuators, against the applied status.
