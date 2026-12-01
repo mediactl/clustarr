@@ -504,6 +504,34 @@ func Available(item client.Object, now time.Time) bool {
 
 func releasedBy(d *metav1.Time, now time.Time) bool { return d == nil || !d.After(now) }
 
+// ReleaseIn is how long until an Album, Book or Audiobook is released --
+// when Available turns true with nothing else moving -- zero when it is
+// already, has no date, or is another kind. The kind names it as a due time,
+// as an Episode names its air date (the stranded-due audit's I2,
+// 2026-12-01: a leaf read Unavailable past its release until something
+// else woke it, so a new release went unsearched).
+func ReleaseIn(item client.Object, now time.Time) time.Duration {
+	var d *metav1.Time
+	switch t := item.(type) {
+	case *catalogv1alpha1.Album:
+		if t.Status.Metadata != nil {
+			d = t.Status.Metadata.ReleaseDate
+		}
+	case *catalogv1alpha1.Book:
+		if t.Status.Metadata != nil {
+			d = t.Status.Metadata.ReleaseDate
+		}
+	case *catalogv1alpha1.Audiobook:
+		if t.Status.Metadata != nil {
+			d = t.Status.Metadata.ReleaseDate
+		}
+	}
+	if d == nil || !d.After(now) {
+		return 0
+	}
+	return d.Sub(now)
+}
+
 // OriginalLanguage is item's original language tag, BCP-47 verbatim: a
 // Movie's metadata, an Episode's or Series' Series metadata; "" otherwise.
 func OriginalLanguage(ctx context.Context, r client.Reader, item client.Object) string {

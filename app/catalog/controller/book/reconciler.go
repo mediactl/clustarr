@@ -602,6 +602,10 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, bk *catalogv1alpha1.Bo
 	} else if outdated {
 		refreshIn = min(refreshIn, askIn)
 	}
+	// And on its release, when it turns Wanted (itemread.ReleaseIn).
+	if in := itemread.ReleaseIn(bk, now); in > 0 {
+		refreshIn = min(refreshIn, in)
+	}
 	return ctrl.Result{RequeueAfter: refreshIn}, nil
 }
 
