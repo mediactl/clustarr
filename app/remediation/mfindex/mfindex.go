@@ -58,6 +58,20 @@ const MediaKind = "remediation.mediafile.kind"
 // (fingerprintmeta.ReapStore), as keys, without decoding a file.
 const ProbeHash = "remediation.mediafile.probehash"
 
+// Path is a MediaFile's spec.path: the duplicate_path invariant reads it
+// from the library's index rows (the ADR-0025 batch, C4; A1-11) -- one file
+// on disk, one MediaFile.
+const Path = "remediation.mediafile.path"
+
+// PathValues is Path's extractor.
+func PathValues(o client.Object) []string {
+	mf, ok := o.(*catalogv1alpha1.MediaFile)
+	if !ok || mf.Spec.Path == "" {
+		return nil
+	}
+	return []string{mf.Spec.Path}
+}
+
 // Register registers the loop's MediaFile indexes on idx: UID, Item,
 // DownloadRef, Subtitles, MediaKind and ProbeHash. A
 // second registration on one cache is an "indexer conflict", so only
@@ -98,6 +112,9 @@ func Register(ctx context.Context, idx client.FieldIndexer) error {
 	}
 	if err := idx.IndexField(ctx, &catalogv1alpha1.MediaFile{}, ProbeHash, ProbeHashValues); err != nil {
 		return fmt.Errorf("mfindex: register %s: %w", ProbeHash, err)
+	}
+	if err := idx.IndexField(ctx, &catalogv1alpha1.MediaFile{}, Path, PathValues); err != nil {
+		return fmt.Errorf("mfindex: register %s: %w", Path, err)
 	}
 	return nil
 }

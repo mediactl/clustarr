@@ -29,6 +29,7 @@ import (
 
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/childsync"
+	"github.com/mediactl/clustarr/app/remediation/mfindex"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 )
@@ -184,6 +185,25 @@ func (s storeStart) AuditNext(ctx context.Context, limit int) ([]remediation.Key
 // AuditStats is the pacer's counts.
 func (s storeStart) AuditStats(ctx context.Context) (time.Time, int, error) {
 	return s.p.AuditStats(ctx)
+}
+
+// Invariant is a structural invariant's keys (remediation.InvariantReader).
+func (s storeStart) Invariant(ctx context.Context, reason string, limit int) ([]remediation.Key, error) {
+	keys, err := s.p.Invariant(ctx, s.store.Schemas(), reason, readwrite.InvariantIndexes{Item: mfindex.Item, Path: mfindex.Path}, limit)
+	if err != nil {
+		return nil, err
+	}
+	return loopKeys(keys), nil
+}
+
+// RepairIndexOrphans drops the index rows of objects gone, every kind.
+func (s storeStart) RepairIndexOrphans(ctx context.Context) error {
+	for _, sch := range s.store.Schemas() {
+		if err := s.store.IndexOrphans(ctx, sch); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // schemaOf is kind's schema in the store.

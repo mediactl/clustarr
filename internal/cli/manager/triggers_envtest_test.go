@@ -46,7 +46,7 @@ var passTriggers = []string{
 	"S27/clustarr-transfers", "S28/clustarr-imports", "S29/clustarr-searches", "S3'/Episode", "S30", "S31/Search", "S32/Album", "S32/Audiobook",
 	"S32/Book", "S32/Episode", "S32/Issue", "S32/Movie", "S33/Comic", "S33/MetadataProvider", "S4'/Series", "S40/clustarr-nfo", "S41/OverlayProfile",
 	"backlog", "delivery", "dubs", "due", "engines/clustarr-engines", "intent/Album", "intent/Audiobook", "intent/Book", "intent/Comic", "intent/Movie",
-	"intent/Series", "ledger", "owed", "own/Album", "own/Artist", "own/Audiobook", "own/Author", "own/Book", "own/Comic", "own/Episode", "own/Issue",
+	"intent/Series", "invariant", "ledger", "owed", "own/Album", "own/Artist", "own/Audiobook", "own/Author", "own/Book", "own/Comic", "own/Episode", "own/Issue",
 	"own/Movie", "own/QualityProfile", "own/RootFolder", "own/Series", "pacer", "reckon", "seed/clustarr-transfers", "slots/wake", "version", "wanted",
 }
 

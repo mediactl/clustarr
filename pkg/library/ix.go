@@ -64,8 +64,8 @@ CREATE TABLE IF NOT EXISTS library.ix_version (
 // IxTable is the kind's index table, unqualified.
 func (s *Schema) IxTable() string { return s.Table + "_ix" }
 
-// ixvTable is the kind's index-version table, unqualified.
-func (s *Schema) ixvTable() string { return s.Table + "_ixv" }
+// IxvTable is the kind's index-version table, unqualified.
+func (s *Schema) IxvTable() string { return s.Table + "_ixv" }
 
 // ixDDL is the statements that make the kind's index tables. A value
 // compares bytewise (collation "C"), so a prefix range and a read in value
@@ -81,7 +81,7 @@ func (s *Schema) ixDDL() []string {
 	PRIMARY KEY (namespace, name, ix, value)
 )`,
 		`CREATE INDEX IF NOT EXISTS ` + pgx.Identifier{s.IxTable() + "_lookup"}.Sanitize() + ` ON ` + t + ` (ix, value)`,
-		`CREATE TABLE IF NOT EXISTS library.` + pgx.Identifier{s.ixvTable()}.Sanitize() + ` (
+		`CREATE TABLE IF NOT EXISTS library.` + pgx.Identifier{s.IxvTable()}.Sanitize() + ` (
 	namespace text   NOT NULL,
 	name      text   NOT NULL,
 	version   bigint NOT NULL,
@@ -102,7 +102,7 @@ func (s *Store) ixQualified(sch *Schema) (ix, ixv string, err error) {
 	if s.storage == StorageNative {
 		return "", "", ErrIndexNative
 	}
-	return `library.` + pgx.Identifier{sch.IxTable()}.Sanitize(), `library.` + pgx.Identifier{sch.ixvTable()}.Sanitize(), nil
+	return `library.` + pgx.Identifier{sch.IxTable()}.Sanitize(), `library.` + pgx.Identifier{sch.IxvTable()}.Sanitize(), nil
 }
 
 // ixStatements counts the statements the index writes sent, for the test

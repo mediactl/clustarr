@@ -41,7 +41,13 @@ const (
 // mapping to fix. TestEveryDriftReasonNamesItsEventMapping holds every
 // countDrift call to a row here.
 var driftReasons = map[string]string{
-	driftAuditWrote: "the wake-table rows (wakes.go) whose events feed the planner the count names: one of them should have woken the key before the audit came",
+	driftAuditWrote:       "the wake-table rows (wakes.go) whose events feed the planner the count names: one of them should have woken the key before the audit came",
+	driftIndexOrphan:      "a kind's delete reaching the leader's indexer through the change feed (libindex.Indexer): it left the deleted object's index rows",
+	driftProgressOrphan:   "a kind's delete waking its key, whose pass finds the object gone and forgets it (floors.go, ended: Forget)",
+	driftOwedOrphan:       "the same delete: an owed key's pass of a gone object forgets it",
+	driftMediaRefDangling: "an item's delete waking its files (the item kinds' file maps, E2's parentRef projections)",
+	driftDuplicatePath:    "import's path claim (scanapply): one file on disk is one MediaFile",
+	driftIndexStale:       "a kind's update reaching the leader's indexer through the change feed: the indexer is past the object's version and its rows are older",
 }
 
 // driftOf reports whether a pass drifted, and the planner it is counted

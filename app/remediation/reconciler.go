@@ -745,6 +745,10 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		pacer := NewPacer(pr, r.AuditPeriod, r.fanOut)
 		pacer.w = r.wakes
 		b = b.WatchesRawSource(pacer)
+		if inv, ok := r.Start.(InvariantReader); ok {
+			r.wakes.named(TriggerInvariant)
+			b = b.WatchesRawSource(&invariantRunner{reader: inv, fanOut: r.fanOut})
+		}
 	}
 	if r.Progress != nil && r.Start != nil {
 		b = b.WatchesRawSource(r.wakes.tagSource(triggerOwed, owedSource{reader: r.Start}))
