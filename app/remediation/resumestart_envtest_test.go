@@ -36,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/remediation"
@@ -67,6 +68,10 @@ type resumeRig struct {
 	done map[string]int
 	seen map[string][]string
 	slow time.Duration
+	// due is each pass's Result.Due by file name; block holds a file's
+	// passes until its channel closes.
+	due   func(name string) time.Time
+	block map[string]chan struct{}
 }
 
 func newResumeRig(t *testing.T) *resumeRig {
@@ -93,7 +98,24 @@ func (r *resumeRig) passes(name string) int {
 // run starts a manager with the loop in mode and returns the loop and its
 // stop, which flushes its progress.
 func (r *resumeRig) run(mode remediation.StartMode) (*remediation.Reconciler, func()) {
+	loopR, _, stop := r.runWith(runOpts{mode: mode, flushEvery: 20 * time.Millisecond, flushAtStop: true})
+	return loopR, stop
+}
+
+// runOpts shape one manager of the rig: how often its progress is flushed
+// and whether its stop flushes it (a crash does not), and how long its stop
+// waits for passes in flight.
+type runOpts struct {
+	mode        remediation.StartMode
+	flushEvery  time.Duration
+	flushAtStop bool
+	shutdown    time.Duration
+}
+
+// runWith is run as o says, with the progress writer.
+func (r *resumeRig) runWith(o runOpts) (*remediation.Reconciler, *readwrite.Progress, func()) {
 	t := r.t
+	mode := o.mode
 	probe := remediationtest.ProbeFake(func(v *remediation.View, _ int, out *catalogv1alpha1.MediaFileStatus) (remediation.Result, error) {
 		r.mu.Lock()
 		r.passed[v.File.Name]++
@@ -108,7 +130,17 @@ func (r *resumeRig) run(mode remediation.StartMode) (*remediation.Reconciler, fu
 		}()
 		out.ProbeHash, out.MediaInfo = "h1", &commonv1.MediaInfo{Container: "mkv", VideoCodec: "h264", Audio: []commonv1.AudioStream{{Language: "eng"}}}
 		k8s.MarkTrue(v.File, &out.Conditions, catalogv1alpha1.MediaFileConditionProbed, "Probed", "probed")
-		return remediation.Result{}, nil
+		var res remediation.Result
+		r.mu.Lock()
+		if r.due != nil {
+			res.Due = r.due(v.File.Name)
+		}
+		block := r.block[v.File.Name]
+		r.mu.Unlock()
+		if block != nil {
+			<-block
+		}
+		return res, nil
 	})
 	opts := ctrl.Options{
 		Scheme:                 k8s.MustNewScheme(),
@@ -118,6 +150,9 @@ func (r *resumeRig) run(mode remediation.StartMode) (*remediation.Reconciler, fu
 		Cache:                  cache.Options{DefaultTransform: cache.TransformStripManagedFields()},
 	}
 	opts.Client.FieldOwner = k8s.DefaultFieldOwner
+	if o.shutdown > 0 {
+		opts.GracefulShutdownTimeout = &o.shutdown
+	}
 	mgr, err := librarytest.NewManager(r.e.Config, opts)
 	require.NoError(t, err)
 	require.NoError(t, remediation.RegisterIndexes(r.ctx, mgr.GetFieldIndexer()))
@@ -128,7 +163,10 @@ func (r *resumeRig) run(mode remediation.StartMode) (*remediation.Reconciler, fu
 	}
 	loopR, err := remediation.NewReconciler(mgr.GetClient(), loop, nil, remediation.Config{Concurrency: 2}, []remediation.Bound{remediation.Bind[int](probe)})
 	require.NoError(t, err)
-	p := &readwrite.Progress{DB: r.store.DB(), FlushEvery: 20 * time.Millisecond}
+	p := &readwrite.Progress{DB: r.store.DB(), FlushEvery: o.flushEvery}
+	if !o.flushAtStop {
+		p.LastWrite = func() bool { return false } // a crash: nothing written at the stop
+	}
 	loopR.Progress, loopR.Start = remediationmanager.StoreProgress(p), remediationmanager.StoreStart(p, r.store)
 	loopR.Library = r.store
 	r.store.ObserveLists(loopR.ListObserver())
@@ -152,10 +190,12 @@ func (r *resumeRig) run(mode remediation.StartMode) (*remediation.Reconciler, fu
 		case <-time.After(30 * time.Second):
 			t.Errorf("manager did not stop")
 		}
-		require.NoError(t, p.Flush(context.Background()))
+		if o.flushAtStop {
+			require.NoError(t, p.Flush(context.Background()))
+		}
 	}
 	t.Cleanup(stop)
-	return loopR, stop
+	return loopR, p, stop
 }
 
 // settled waits for a start that began at began to settle.
@@ -381,4 +421,103 @@ func TestASettledPeriodReadsNoList(t *testing.T) {
 	before := rows()
 	time.Sleep(20 * time.Second)
 	assert.Equal(t, before, rows(), "a settled loop read library rows by a list")
+}
+
+// TestADueLostBeforeItsFlushIsPassedAgain (D10, moved from C2; Review
+// Focus 2): a timer-only pass writes status and the process stops before
+// its progress is flushed; the next, resumed, start's due loader wakes the
+// key from its old, overdue next_due -- the pass carries the trigger due
+// and the start's plan did not name the key. Falsify by turning the loader
+// off.
+func TestADueLostBeforeItsFlushIsPassedAgain(t *testing.T) {
+	r := newResumeRig(t)
+	const ns = "due-lost"
+	nn := r.file(ns, "timed")
+	r.mu.Lock()
+	r.due = func(name string) time.Time { return time.Now().Add(3 * time.Second) }
+	r.mu.Unlock()
+	_, p, crash := r.runWith(runOpts{mode: remediation.StartFull, flushEvery: time.Hour, shutdown: time.Second})
+	require.Eventually(t, func() bool { return r.passes(nn.Name) >= 1 }, 30*time.Second, 20*time.Millisecond)
+	require.NoError(t, p.Flush(r.ctx)) // the start pass's due, +3 s, is written
+	require.Eventually(t, func() bool { return r.passes(nn.Name) >= 2 }, 30*time.Second, 20*time.Millisecond,
+		"the timer-only pass never ran")
+	crash() // its new due is never flushed
+
+	r.mu.Lock()
+	r.due = func(string) time.Time { return time.Now().Add(time.Hour) }
+	r.mu.Unlock()
+	before := r.passes(nn.Name)
+	dues := passesOf(t, string(remediation.KindMediaFile))[remediation.TriggerDue]
+	second, _ := r.run(remediation.StartResume)
+	require.Eventually(t, func() bool { return r.passes(nn.Name) > before }, 30*time.Second, 20*time.Millisecond,
+		"the resumed start never passed the key whose due was lost")
+	assert.Greater(t, passesOf(t, string(remediation.KindMediaFile))[remediation.TriggerDue], dues, "the pass was not the due loader's")
+	_, _, plan := second.Reckoned()
+	assert.NotContains(t, plan, remediation.Key{Kind: remediation.KindMediaFile, Namespace: ns, Name: nn.Name},
+		"the start's plan named the key: the loader proved nothing")
+}
+
+// TestAWakeLostToACrashIsReplayed (D10): a manager that stops between a
+// file's change and the pass it wakes -- the pass never finishes and the
+// stop writes nothing -- leaves the source's floor below the change, so the
+// next, resumed, start replays it. Falsify by persisting the floor at the
+// head.
+func TestAWakeLostToACrashIsReplayed(t *testing.T) {
+	r := newResumeRig(t)
+	const ns = "crash-replay"
+	nn := r.file(ns, "x")
+	r.file(ns, "y")
+	began := time.Now()
+	_, _, crash := r.runWith(runOpts{mode: remediation.StartFull, flushEvery: 20 * time.Millisecond, shutdown: time.Second})
+	r.settled(began)
+
+	hold := make(chan struct{})
+	r.mu.Lock()
+	r.block = map[string]chan struct{}{nn.Name: hold}
+	r.mu.Unlock()
+	before := r.passes(nn.Name)
+	r.e.Annotate(t, nn, catalogv1alpha1.AnnotationUpgradeable, "true")
+	require.Eventually(t, func() bool { return r.passes(nn.Name) > before }, 30*time.Second, 20*time.Millisecond, "the change woke no pass")
+	time.Sleep(500 * time.Millisecond) // the floors are flushed meanwhile
+	crash()
+	r.mu.Lock()
+	r.block = nil
+	r.mu.Unlock()
+	close(hold)
+
+	second, _ := r.run(remediation.StartResume)
+	require.Eventually(t, func() bool { made, _, _ := second.Reckoned(); return made }, 30*time.Second, 20*time.Millisecond)
+	_, _, plan := second.Reckoned()
+	assert.Contains(t, plan, remediation.Key{Kind: remediation.KindMediaFile, Namespace: ns, Name: nn.Name},
+		"the change whose pass the crash lost was not replayed")
+}
+
+// TestAResumedStartDuringAnIndexRebuildWaits (the architect's review,
+// envtest 4): a resumed start whose MediaFile indexes are being rebuilt --
+// a rebuild left unfinished, which the next indexer starts again -- plans
+// from the rebuilt index, not an emptied one: a file in flight is in the
+// plan. Falsify by answering IndexUsable without the leader's Ready.
+func TestAResumedStartDuringAnIndexRebuildWaits(t *testing.T) {
+	r := newResumeRig(t)
+	const ns = "rebuild"
+	for i := range 60 {
+		r.file(ns, fmt.Sprintf("r%02d", i))
+	}
+	inflight := r.file(ns, "inflight")
+	began := time.Now()
+	_, stop := r.run(remediation.StartFull)
+	r.settled(began)
+	stop()
+
+	_, err := k8s.PatchStatus(r.ctx, r.e.Admin, k8s.ManagerCatalog, catalogac.MediaFile(inflight.Name, ns).WithStatus(
+		catalogac.MediaFileStatus().WithTranscode(catalogac.TranscodeState().WithPhase(catalogv1alpha1.TranscodePhaseRunning))))
+	require.NoError(t, err)
+	_, err = r.store.DB().ExecContext(r.ctx, `UPDATE library.ix_version SET rebuilding = true WHERE kind = 'MediaFile'`)
+	require.NoError(t, err)
+
+	second, _ := r.run(remediation.StartResume)
+	require.Eventually(t, func() bool { made, _, _ := second.Reckoned(); return made }, 60*time.Second, 50*time.Millisecond)
+	_, _, plan := second.Reckoned()
+	assert.Contains(t, plan, remediation.Key{Kind: remediation.KindMediaFile, Namespace: ns, Name: inflight.Name},
+		"the plan read the in-flight index while it was being rebuilt")
 }
