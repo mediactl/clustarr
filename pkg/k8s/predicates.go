@@ -19,6 +19,7 @@ package k8s
 
 import (
 	"fmt"
+	"strconv"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -42,7 +43,9 @@ import (
 // from one place, and so a create is explicitly included (§10's first row reads
 // "changed or created").
 func GenerationChanged() predicate.Predicate {
-	return predicate.GenerationChangedPredicate{}
+	return projected(predicate.GenerationChangedPredicate{}, "generation", func(o client.Object) string {
+		return strconv.FormatInt(o.GetGeneration(), 10)
+	})
 }
 
 // StatusFieldChanged passes an update only when extract returns a different
@@ -62,6 +65,10 @@ func GenerationChanged() predicate.Predicate {
 //	    return mf.Status.ProbeHash
 //	})
 func StatusFieldChanged[T comparable](extract func(client.Object) T) predicate.Predicate {
+	return projected(statusFieldChanged(extract), "field", func(o client.Object) string { return valueOf(extract(o)) })
+}
+
+func statusFieldChanged[T comparable](extract func(client.Object) T) predicate.Predicate {
 	return predicate.Funcs{
 		CreateFunc:  func(event.CreateEvent) bool { return true },
 		DeleteFunc:  func(event.DeleteEvent) bool { return true },
@@ -168,10 +175,14 @@ func AnnotationsChanged(keys ...string) predicate.Predicate {
 }
 
 // And passes when every p passes.
-func And(ps ...predicate.Predicate) predicate.Predicate { return predicate.And(ps...) }
+func And(ps ...predicate.Predicate) predicate.Predicate {
+	return combine(predicate.And(ps...), ps, true)
+}
 
 // Or passes when any p passes.
-func Or(ps ...predicate.Predicate) predicate.Predicate { return predicate.Or(ps...) }
+func Or(ps ...predicate.Predicate) predicate.Predicate {
+	return combine(predicate.Or(ps...), ps, false)
+}
 
 // Not inverts p.
 func Not(p predicate.Predicate) predicate.Predicate { return predicate.Not(p) }
