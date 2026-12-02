@@ -206,6 +206,9 @@ func (c *composer) prune(parent map[string]any, key string, body any, bodyHas bo
 	if !has {
 		return
 	}
+	if bm, ok := body.(map[string]any); bodyHas && ok && len(bm) == 0 {
+		bodyHas = false // an applied empty object is no field (set does the same)
+	}
 	if bodyHas {
 		vm, isMap := v.(map[string]any)
 		bm, bIsMap := body.(map[string]any)
@@ -221,7 +224,11 @@ func (c *composer) prune(parent map[string]any, key string, body any, bodyHas bo
 		for _, k := range sortedKeys(vm) {
 			c.prune(vm, k, nil, false, path+"."+k)
 		}
-		if r, ok := c.rule(path); ok && len(vm) == 0 && r.Class == Exclusive && r.Shares[0] == c.w.Share {
+		if hollow(vm) {
+			// Left empty where the apply wrote nothing: no field holds it
+			// up (server-side apply removes a container its applier held
+			// through a child once the child is released; an empty list or
+			// map in it is owned by no one and goes with it).
 			delete(parent, key)
 		}
 		return
@@ -261,9 +268,7 @@ func (c *composer) set(parent map[string]any, key string, body any, path string)
 		return
 	}
 	if bm, ok := body.(map[string]any); ok && len(bm) == 0 {
-		if _, has := parent[key]; has {
-			return // an empty object sent where one stands writes nothing
-		}
+		return // an applied empty object is no field, as server-side apply has it
 	}
 	c.leaf(parent, key, body, path)
 }
@@ -288,10 +293,14 @@ func (c *composer) leaf(parent map[string]any, key string, value any, path strin
 		}
 		cur, has := parent[key]
 		switch {
-		case c.w.Op == OpApply && has && equalJSON(cur, value):
+		case has && equalJSON(cur, value) && c.w.Op == OpApply:
+			// An apply of the value that stands joins the holders.
 			if !slices.Contains(c.holders[r.Path], c.w.Share) {
 				c.holders[r.Path] = append(c.holders[r.Path], c.w.Share)
 			}
+		case has && equalJSON(cur, value):
+			// A patch or an update that changes nothing moves no one's
+			// ownership.
 		default:
 			c.holders[r.Path] = []Share{c.w.Share}
 		}
@@ -403,9 +412,7 @@ func (c *composer) patch(parent map[string]any, key string, pv any, path string)
 		for _, k := range sortedKeys(pm) {
 			c.patch(child, k, pm[k], path+"."+k)
 		}
-		if len(child) > 0 || isMap {
-			parent[key] = child
-		}
+		parent[key] = child // RFC 7386: a patched object stands, empty or not
 		return
 	}
 	c.leaf(parent, key, pv, path)
@@ -589,6 +596,23 @@ func (c *composer) diff(parent map[string]any, key string, lv any, lh bool, bv a
 
 // --- helpers ---
 
+// hollow reports whether v holds no value: an empty map, an empty list, or
+// a map of only hollow values.
+func hollow(v any) bool {
+	switch t := v.(type) {
+	case map[string]any:
+		for _, x := range t {
+			if !hollow(x) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		return len(t) == 0
+	}
+	return false
+}
+
 func keyPath(field, key string) string { return "metadata." + field + "[" + key + "]" }
 
 func metaMap(obj map[string]any) map[string]any {
@@ -651,4 +675,46 @@ func equalJSON(a, b any) bool {
 	x, err1 := json.Marshal(a)
 	y, err2 := json.Marshal(b)
 	return err1 == nil && err2 == nil && bytes.Equal(x, y)
+}
+
+// TakeDefaulted settles the shared fields a merge patch's or an update's
+// defaults brought back: a field absent from composed (what the write
+// made, before defaults) and present in defaulted (after them) is the
+// writer's alone when its value differs from live's (server-side apply's
+// update owns what changed, defaults included), and keeps live's holders
+// when the default restored live's value (nothing changed, so no one's
+// ownership moved). An apply owns what it sent; defaults are no one's.
+func TakeDefaulted(t *Table, kind string, w Write, live, composed, defaulted *unstructured.Unstructured, before, next Holders) Holders {
+	if w.Op != OpMergePatch && w.Op != OpUpdate {
+		return next
+	}
+	for _, r := range t.kinds[kind] {
+		if r.Class != Shared {
+			continue
+		}
+		segs := strings.Split(r.Path, ".")
+		_, inComposed, _ := unstructured.NestedFieldNoCopy(composed.Object, segs...)
+		after, inDefaulted, _ := unstructured.NestedFieldNoCopy(defaulted.Object, segs...)
+		if inComposed || !inDefaulted {
+			continue
+		}
+		if next == nil {
+			next = Holders{}
+		}
+		var was any
+		inLive := false
+		if live != nil {
+			was, inLive, _ = unstructured.NestedFieldNoCopy(live.Object, segs...)
+		}
+		if inLive && equalJSON(was, after) {
+			if h := before[r.Path]; len(h) > 0 {
+				next[r.Path] = slices.Clone(h)
+			} else {
+				delete(next, r.Path)
+			}
+			continue
+		}
+		next[r.Path] = []Share{w.Share}
+	}
+	return next
 }

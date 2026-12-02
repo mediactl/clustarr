@@ -83,7 +83,9 @@ func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.O
 		log.Info("library: a write outside its share", "kind", kind, "manager", w.Manager, "subresource", sub,
 			"name", live.GetName(), "paths", strings.Join(paths, " "))
 	}
+	composed := out.DeepCopy()
 	sch.Normalize(out)
+	next = ownership.TakeDefaulted(o.t, kind, ownership.Write{Op: opOf(w.Op), Share: share, Body: w.Body}, live, composed, out, h, next)
 	want := result.DeepCopy()
 	sch.Normalize(want)
 	diff := differing(out.Object, want.Object, w.Status)

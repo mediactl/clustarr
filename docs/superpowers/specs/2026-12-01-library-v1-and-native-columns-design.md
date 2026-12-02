@@ -196,6 +196,12 @@ Every column, child table and key prefix has exactly one class:
   - It becomes a Create that tolerates AlreadyExists. The observe week shows whether it ever finds a live row.
 - **A merge patch writes only the fields it names,** and takes a shared field alone. The ui's spec patches are merge patches.
 - **An update** (a whole-object PUT) is judged on the paths it changes.
+- **The finer rules, found by the randomized equivalence test** (`TestStaticOwnershipEqualsServerSideApply`, 2026-12-01; each is server-side apply's own behaviour, kept so that nothing the conversion carries over changes meaning):
+  - **One share per (manager, subresource).** Server-side apply keeps a record per operation, so a field a manager merge-patched survives its own apply's omission. Static ownership does not: the census found no share that writes one subresource both ways (the ui and the Series' monitored flag patch, every other share applies), and the store refuses nothing for it.
+  - **An applied empty object, list or map is no field.** A container that an apply's omissions leave holding nothing (or only empty lists and maps) goes.
+  - **A merge patch follows RFC 7386:** a patched object stands, even emptied by its nulls, and defaults then fill it.
+  - **A write of the value that stands moves no ownership,** except an apply's, which joins the holders.
+  - **Defaults:** an apply owns what it sent, and its defaults are no one's. A merge patch or an update owns the shared fields its defaults bring in when they change the value, and leaves the holders as they were when a default restores the value that stood (`ownership.TakeDefaulted`).
 - **A delete is outside the table:** any writer may delete an object, and finalizers protect it (the architect, 2026-12-01).
 - **Annotations are declared key by key**, never `[*]`, so a writer of an undeclared key shows during observe mode (the architect, 2026-12-01). Labels stay `[*]` for the ui: a person's labels are free-form.
 - **Ownership is judged on the paths a writer sent, before defaults.** Defaults then apply to the composed object.
