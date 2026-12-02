@@ -1,8 +1,36 @@
 # Live TV cutover: the tuner leaves the manager for the executor
 
-**Status:** not run. Written 2026-12-02 with the build (ADR-0025 part 8;
+**Status:** run on talos on 2026-12-02 at 20:21:45Z (Helm rev 345, chart
+0.6.24, images `sha-3b15561`, cluster-bootstrap 99ea819), on the owner's
+"roll talos", after the three Live TV scenarios passed on kind. Written the
+same day with the build (ADR-0025 part 8;
 `docs/superpowers/specs/2026-12-02-livetv-executor-design.md`; the record is
-`docs/claude/livetv.md`'s first section).
+`docs/claude/livetv.md`'s first section). What the run showed:
+
+- **50 seconds from the patch to the executor ready**, with nobody watching
+  (0 of 3 tuners in use). The Service's selector and the executor's pod
+  appeared within 15 s; the executor waited, not ready, for its first plan
+  (the plans bucket did not exist until the new manager's leader made it,
+  20 s in: two "bucket not found" warnings, then the watch held); the plan
+  arrived 34 s in, and the pod was ready once its render landed.
+- **Plex saw no change:** thirteen blocks, the same device ids, lineup hashes
+  and guide hashes as before the roll, byte for byte. `ExecutorReporting`,
+  `Ready` and every other condition True.
+- **Step 6 mattered:** the leader's slice (`clustarr-livetv`, 35 days old,
+  ready, at the old manager's address) was still there beside the selector's
+  new one, and was deleted 20 s after the patch.
+- **The plan settled in six writes** over the first eleven seconds, each a
+  channel's remembered Plex pairing (`PlexPrev`) coming back through the
+  channels' status, and none since; the tuner rendered twice.
+- **The path Plex takes:** a pod labelled as Plex's got 200 for a block's
+  `discover.json` and the guide through the Service; an unlabelled pod got
+  no answer (the NetworkPolicy now selects the executor). The Plex container
+  has no shell or curl, so step 9 is a labelled probe pod.
+- **First measurements** (kubelet, seven minutes in, nothing streaming): the
+  executor 65 MiB and 2m, 6.1 CPU-seconds since its start; the manager
+  212 MiB and 47m with 1.5% of its periods throttled. The plan record is
+  72 KiB. The executor exports no Go runtime or process series yet, so its
+  heap is not in the metrics store: add the collectors before E2 measures.
 
 Every step that writes to the cluster needs the owner's explicit OK and an
 announcement to the other sessions first.

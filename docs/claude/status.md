@@ -767,8 +767,12 @@ releases), the poster in `test/e2e` with a stand-in receiver, the cutover
 on talos, then the deletion of cluster-plex's watch, `CLUSTARR_LIBRARY_DSN`
 and its read-only role.
 
-**The Live TV executor (ADR-0025 part 8, E1; 2026-12-02): built, not
-deployed, not proven on kind.** Owner, asked whether to raise the manager's
+**The Live TV executor (ADR-0025 part 8, E1; 2026-12-02): live on talos
+since 20:21:45Z (Helm rev 345, chart 0.6.24, images `sha-3b15561`), proven
+on kind first (`TestLiveTVExecutorServesWhatPlexReadsAcrossItsRestart`); the
+run is recorded in `docs/runbooks/livetv-executor-cutover.md`. What follows
+is the build's record; "left" below is now the five timing tests to explain
+and E2.** Owner, asked whether to raise the manager's
 CPU limit: "avoid heavy work in the manager ... the Live TV tuner and relay
 should likely be moved". `cmd/livetv` is a sixth binary on the clustarr image
 holding the tuner, its relay and its renders; the manager keeps the three
