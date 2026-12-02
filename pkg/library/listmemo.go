@@ -19,8 +19,14 @@ package library
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"reflect"
+	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -55,6 +61,79 @@ type listMemo struct {
 	mu    sync.Mutex
 	done  bool
 	lists map[listMemoKey]reflect.Value
+	// kept is each kept list's digest and the caller that listed it, while
+	// CheckListMemos is on.
+	kept map[listMemoKey]keptList
+}
+
+type keptList struct {
+	kind, caller string
+	digest       [sha256.Size]byte
+}
+
+// The memo's check (the architect, 2026-12-02): what a pass's lists share
+// beneath their item structs must never be written. With CheckListMemos on
+// (librarytest turns it on; production never does), the memo keeps each
+// kept list's digest and compares it when the pass's lists are dropped -- a
+// write through the store or the pass's end -- recording each that changed
+// with the kind and the caller that listed it.
+var (
+	listMemoCheck      atomic.Bool
+	listMemoViolations struct {
+		mu    sync.Mutex
+		found []string
+	}
+)
+
+// CheckListMemos turns the memo's check on for the process.
+func CheckListMemos() { listMemoCheck.Store(true) }
+
+// ListMemoViolations is every kept list found changed since the last call,
+// which it forgets.
+func ListMemoViolations() []string {
+	listMemoViolations.mu.Lock()
+	defer listMemoViolations.mu.Unlock()
+	found := listMemoViolations.found
+	listMemoViolations.found = nil
+	return found
+}
+
+// digestOf is v's JSON's digest.
+func digestOf(v reflect.Value) [sha256.Size]byte {
+	data, err := json.Marshal(v.Interface())
+	if err != nil {
+		return [sha256.Size]byte{}
+	}
+	return sha256.Sum256(data)
+}
+
+// listCaller is the first frame outside this package and controller-runtime:
+// what listed.
+func listCaller() string {
+	pcs := make([]uintptr, 32)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(3, pcs)])
+	for {
+		f, more := frames.Next()
+		if !strings.Contains(f.Function, "mediactl/clustarr/pkg/library.") && !strings.Contains(f.Function, "controller-runtime") {
+			return fmt.Sprintf("%s (%s:%d)", f.Function, f.File, f.Line)
+		}
+		if !more {
+			return "unknown"
+		}
+	}
+}
+
+// verify records each kept list whose digest moved; m.mu is held.
+func (m *listMemo) verify() {
+	for k, kl := range m.kept {
+		if v, ok := m.lists[k]; ok && digestOf(v) != kl.digest {
+			listMemoViolations.mu.Lock()
+			listMemoViolations.found = append(listMemoViolations.found,
+				fmt.Sprintf("a %s list kept for a pass was written beneath its items before the pass let it go; listed by %s", kl.kind, kl.caller))
+			listMemoViolations.mu.Unlock()
+		}
+	}
+	clear(m.kept)
 }
 
 type listMemoCtxKey struct{}
@@ -86,6 +165,7 @@ func listMemoOf(ctx context.Context) *listMemo {
 func (m *listMemo) close() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.verify()
 	m.done, m.lists = true, nil
 }
 
@@ -93,6 +173,7 @@ func (m *listMemo) close() {
 func forgetLists(ctx context.Context) {
 	if m := listMemoOf(ctx); m != nil {
 		m.mu.Lock()
+		m.verify()
 		clear(m.lists)
 		m.mu.Unlock()
 	}
@@ -139,16 +220,28 @@ func (m *listMemo) get(kind string, k listMemoKey, list client.ObjectList) bool 
 	return true
 }
 
-// put keeps a copy of list under k.
-func (m *listMemo) put(k listMemoKey, list client.ObjectList) {
+// put keeps a copy of list, a kind's, under k.
+func (m *listMemo) put(kind string, k listMemoKey, list client.ObjectList) {
 	src := reflect.ValueOf(list).Elem()
 	v := reflect.New(src.Type()).Elem()
 	v.Set(src)
 	ownItems(v)
+	var kl keptList
+	check := listMemoCheck.Load()
+	if check {
+		kl = keptList{kind: kind, caller: listCaller(), digest: digestOf(v)}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.done {
-		m.lists[k] = v
+	if m.done {
+		return
+	}
+	m.lists[k] = v
+	if check {
+		if m.kept == nil {
+			m.kept = map[listMemoKey]keptList{}
+		}
+		m.kept[k] = kl
 	}
 }
 
