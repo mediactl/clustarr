@@ -7,7 +7,7 @@
 **Architecture:**
 - `pkg/library` gains a second storage, `native`, built beside today's JSON storage behind `Options.Storage`. The shared checkout stays green while it is built, and the store's own tests run against both storages.
 - The layout comes from the structural schema (`layout.go`). One exact codec maps unstructured objects to rows and back (`rows.go`). Writes compose under `pkg/library/ownership` and then diff rows. Reads are single statements or cursors in one snapshot.
-- The cutover commit makes `native` the only storage, deletes the JSON storage, and ships with `hack/libraryconvert` and cluster-plex's new reader.
+- The cutover is a runtime setting, not a commit: `library.storage: json|native`, a chart value read by every pod that links `pkg/library`, defaulting to `json` until the window. The window deploys the image the rehearsal ran, with the value `native`. The JSON storage, the structured-merge-diff field managers, `CopyIn`, `hack/librarycopy` and the observer are deleted a day after a clean window (N14), in the runbook step that drops `library_json`. This is the architect's review of 2026-12-01: main stays deployable to talos throughout, and a rollback before the first start needs no image change.
 - The typed reader is generated code, and comes last: until it lands, typed reads decode through the codec and the runtime converter.
 
 **Tech Stack:** Go, PostgreSQL 18 (pgx v5 through `database/sql`), the structural schema (`k8s.io/apiextensions-apiserver`), `pkg/library/ownership` (step 1), testify, and the embedded Postgres (`CLUSTARR_PG_ASSETS`).
@@ -70,18 +70,37 @@
   - The shared tree stays green: `go build ./...` and today's store tests pass after every commit until the cutover commit.
 - **Tests:**
   - Store tests run per task on embedded Postgres.
-  - Apiserver envtests run once, in N12.
+  - The apiserver envtests run once, in N12, except N5's one targeted package (`TestTheNativeStoreMatchesTheApiserverOnLegalWrites`), which runs at the end of N5. The architect: the full runs are the owner's "one final run"; one targeted package is not.
   - Each test is falsified once.
 
 ## Review Focus
 
-1. **A parent and its children read at two versions.** A Get or List racing a write must never return a parent at version v with children at v+1. Test: `TestAReadNeverTearsAcrossTables` (N6).
+1. **A parent and its children read at two versions.** A Get or List racing a write must never return a parent at version v with children at v+1. Test: `TestAReadNeverTearsAcrossTables` (N4).
 2. **A re-create during the window.** The gone row and the new row coexist, the feed joins by uid, and the gone views show only the old one. Test: `TestARecreateDuringTheWindowKeepsBothRows` (N5).
 3. **A rolling deploy with an old writer.** A store built from a schema with one field fewer writes over the new tables, and the new column's values survive. Test: `TestAnOldWriterLeavesNewColumnsAlone` (N8).
 4. **A date-time with an offset or nanoseconds.** It comes back canonical, with microseconds, and the codec counts the canonicalisation. Test: in N2's round trip.
 5. **A write outside its share after the cutover.** `ErrNotOwner`, nothing written, counted. Test: `TestAWriteOutsideItsShareIsRefusedWhole` (N5).
 
 ---
+
+### N0: A strict observer on every test store, and randomized equivalence
+
+These replace the waived observation weeks: the architect, 2026-12-01, point 1 before N5, and point 2.
+
+**Files:**
+- Modify: `test/librarytest/shared.go`, `postgres.go`. Every store a test builds attaches step 1's observer in strict mode: a violation, a divergence or an observer error fails the test in `t.Cleanup`, with its paths.
+- Create: `test/librarytest/foreign.go`. The tests that deliberately write as a foreign manager, each with its reason.
+- Create: `pkg/library/ownership/observe/strict.go`. `NewStrict(t testing.TB, tab *ownership.Table) library.Observer`.
+- Create: `pkg/library/ownership/random_test.go`. Seeded random sequences of legal writes per kind, drawn from the table: a share, an op, a random subset of its paths, random values, re-sends of the same value, omissions, merge-patch nulls and keyed omissions. Each step runs through today's store and through `Compose`, and the objects *and* the holder sets must be equal at every step.
+  - 300 steps per kind run in the suite.
+  - `-ownership.steps=100000 -ownership.seed=<n>` is the long run before the window, with its seed recorded.
+
+**The full run's timing:** the strict observer's findings over the 127 packages come at N12's single envtest run (the owner's one-run rule). Each finding is a table or call-site fix, made before the window. The cost of finding them late is a data edit.
+
+- [ ] **Step 1:** Write `NewStrict`, and a test that a violation fails a store test.
+- [ ] **Step 2:** Wire it into librarytest.
+- [ ] **Step 3:** Write the randomized test. Run it at 300 steps, then once at 10,000. Falsify it by never joining.
+- [ ] **Step 4:** Commit.
 
 ### N1: The layout
 
@@ -159,8 +178,8 @@
 
 - [ ] **Step 1: Write the tests.**
   - `TestANativeGetIsOneStatement`, counted through a pgx tracer on the store's connection.
-  - `TestANativeListStreams`: a 5,000-object kind is listed with peak heap bounded, measured with `runtime.ReadMemStats` before and after.
-  - `TestAReadNeverTearsAcrossTables`: a writer goroutine flips a list's length while readers Get and List. Every object read is consistent: its length column equals its child count, and its version is a committed one.
+  - `TestANativeListStreams`: the merge never holds more than (tables × 500) rows, counted inside the merge (a deterministic bound, not `ReadMemStats`).
+  - `TestAReadNeverTearsAcrossTables`: a writer goroutine stamps a counter into a parent leaf and into every child row of a list on each write, while readers Get and List. A read is consistent only if every stamp it returns is equal: a check on the length alone misses a tear between two versions whose child counts are equal.
   - `TestSelectorsMatchTheJSONStorage`: the same objects and selectors on both storages give equal results.
 - [ ] **Step 2:** Implement and commit.
 
@@ -177,6 +196,7 @@
   - `TestARecreateDuringTheWindowKeepsBothRows`.
   - `TestTheNativeStoreMatchesTheApiserverOnLegalWrites`: the existing differential suites' legal sequences run against the native storage. Their illegal writes now assert `ErrNotOwner`.
 - [ ] **Step 2:** Implement and commit.
+- [ ] **Step 3:** Run `TestTheNativeStoreMatchesTheApiserverOnLegalWrites`'s envtest package (with `KUBEBUILDER_ASSETS`). It is the main proof now; it runs here, not first at N12.
 
 ### N6: The feed, the collector, the trim
 
@@ -198,7 +218,7 @@
 - Modify: `internal/cli/manager/command.go` (`--library-contract-role`)
 - Test: `pkg/library/contract_test.go`, rewritten as `TestTheViewsAreTheContractClusterPlexReads`; `TestEveryViewValueIsTheObjects`; `TestTheContractRoleSeesOnlyTheViews`; `roles_test.go`, which checks the ui's grants are exactly its share's columns.
 
-- [ ] **Step 1:** Write the tests, implement, and commit.
+- [ ] **Step 1:** Write the tests, implement, and commit. Column grants enforce the ui's columns. Its keyed annotations stay enforced in Go, because the ui is granted every row of `__annotations`. If `ui/actions` deletes library rows, the ui's grant includes `deleted_seq`.
 
 ### N8: Evolution
 
@@ -237,20 +257,20 @@
 **Files:**
 - Create: `hack/libraryconvert/main.go`. It runs the steps of spec §5.1 to §5.6b: the fence checks, the move of `progress`, `cursor` and `owed`, `migrate --native`, a transaction per kind, holder seeding from `managed`, orphan keys listed and removed, the head copy with `floor = seq`, the checks, and `ANALYZE`.
 - Create: `docs/runbooks/library-native-columns-cutover.md`, the window step by step, with the rollback and the point of no return.
-- Test: `hack/libraryconvert/convert_test.go`. A JSON store is filled through today's writes (the census sequences and a FillToCaps object per kind), converted, and every check of spec §5.4 must hold. Falsify by corrupting one row before conversion: the check names it.
+- `--reverse`: native rows back to JSON rows, with empty ownership records, so nothing written since the first start is lost. Server-side apply with `ForceOwnership` then re-learns ownership as each manager applies. The point of no return moves from the manager's first start to dropping `library_json`.
+- Test: `hack/libraryconvert/convert_test.go`. A JSON store is filled through today's writes (the census sequences and a FillToCaps object per kind) and converted, and every check of spec §5.4 must hold. It is then converted back with `--reverse`, and equals the original apart from the ownership records. Falsify by corrupting one row before conversion: the check names it.
 
 - [ ] **Step 1:** Write the test, implement, and commit.
 
-### N12: The cutover commit, and the one test run
+### N12: The storage setting, and the one test run
 
-- [ ] **Step 1:** One commit:
-  - native becomes the only storage;
-  - the JSON storage, `CopyIn`, `hack/librarycopy`, `managedFields` handling, the structured-merge-diff field managers and `typeConverter` are deleted;
-  - `ApplySemanticsVersion` is raised;
-  - the differential suites become semantics tests;
-  - the observer is deleted, its job done by enforcement.
-- [ ] **Step 2:** `make generate manifests`, `make test` (envtests included), and `make e2e`. Fix the reds. The red list holds only what is explained.
-- [ ] **Step 3:** Send the architect the diff, the test results and N4's and N5's measurements for review.
+- [ ] **Step 1:** `library.storage: json|native`:
+  - the `--library-storage` flag, with `CLUSTARR_LIBRARY_STORAGE`, on every binary that links `pkg/library`;
+  - the chart value, defaulting to `json`;
+  - under `native`, `ApplySemanticsVersion` is raised;
+  - the alert `clustarr_library_ownership_refusals_total` on its first increment.
+- [ ] **Step 2:** `make generate manifests`, `make test` under both settings, and `make e2e` under `native`. The strict observer's findings (N0) are fixed in the table or at the call sites. The red list holds only what is explained.
+- [ ] **Step 3:** Send the architect the diff, the test results, the long randomized run's seed and result, and N4's and N5's measurements.
 
 ### N13: The rehearsal on kind, then the window on talos
 
@@ -258,6 +278,17 @@
   - A `pg_dump` of talos's library, restored into kind's Postgres.
   - Both repositories' new images.
   - cluster-plex against a scratch Plex database.
-  - Run the conversion, time it, run e2e, count the first start's writes, and rehearse the rollback.
-- [ ] **Step 2:** Send the architect the rehearsal's figures.
+  - Run the conversion, time it, run e2e, count the first start's writes, and rehearse the rollback: the setting flipped back, the schema renamed, and `--reverse`.
+  - Expect the first native start to send every apply again, because `ApplySemanticsVersion` is raised and `applied` dropped: a CPU burst with almost no writes. It is no counting start; time it.
+- [ ] **Step 2:** Send the architect the rehearsal's figures. Write the go/no-go list into the runbook:
+  - every check of §5.4;
+  - the rehearsal's first-start writes within the census's prediction;
+  - zero refusals in its e2e;
+  - set 20's counters, if any roll carried it;
+  - the long randomized run green, with its seed.
 - [ ] **Step 3: The window on talos, with the owner's word.** Run the runbook. After it, measure ADR-0025's acceptance lines against set 18b: settled heap, the start's CPU and settle time, `mutate` p99 and Get p99.
+
+### N14: A day after a clean window
+
+- [ ] **Step 1:** In the runbook step that drops `library_json`, delete the JSON storage and the setting, the structured-merge-diff field managers and `typeConverter`, `CopyIn`, `hack/librarycopy`, the observer and the JSON branches of the tests. The differential suites become semantics tests.
+- [ ] **Step 2:** `make test`, then commit.
