@@ -29,6 +29,7 @@ import (
 
 	coordinationv1 "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
@@ -71,6 +72,9 @@ type plan struct {
 	// and unplanned when its plan was refused. A planned block is published
 	// in status only once the executor's render of this plan serves it.
 	planned string
+	// executor is ExecutorReporting as this pass found it; its zero value
+	// says nothing, and the condition the status has stands.
+	executor metav1.Condition
 }
 
 // unplanned stands for a plan no record carries: no render is ever of it.

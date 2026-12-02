@@ -167,6 +167,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Client: mgr.GetClient(), SecretReader: mgr.GetAPIReader(), Tuner: status, Synced: status.WaitForSync,
 		Plans:   &tunerconfig.Planner{W: records.NewWriter(bus.KV(events.BucketLiveTVPlans), tunerconfig.PlanSpec(), pod, version.String())},
 		Address: ServiceAddress(o.Service, o.Namespace), Events: providerEvents,
+		ExecutorService: o.Service, ExecutorNamespace: o.Namespace,
 		PlanReader: readLineupPlan(bus.ObjectStore(events.BucketLiveTV)),
 	}
 	if err := provider.SetupWithManager(mgr); err != nil {

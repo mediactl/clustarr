@@ -35,6 +35,14 @@ const (
 	ConditionLineupApplied = "LineupApplied"
 	// ConditionGuideSourcesReady is whether spec.guideSources is fetched.
 	ConditionGuideSourcesReady = "GuideSourcesReady"
+	// ConditionExecutorReporting is whether the Live TV executor, which
+	// serves the provider and reports the rest of this status, is reachable
+	// and serving the provider as planned (ADR-0025 part 8): False with
+	// ReasonNoReadyEndpoints once it has had no ready endpoint for two
+	// minutes -- the rest of the status is then as it last reported -- and
+	// with ReasonPlanNotApplied while it could not apply the provider's
+	// plan.
+	ConditionExecutorReporting = "ExecutorReporting"
 )
 
 // LabelOrigin marks an object a clustarr component created; OriginUI is
@@ -60,6 +68,9 @@ const (
 	ReasonMissing          = "Missing"
 	ReasonDuplicateNumber  = "DuplicateNumber"
 	ReasonProviderNotFound = "ProviderNotFound"
+
+	ReasonNoReadyEndpoints = "NoReadyEndpoints"
+	ReasonPlanNotApplied   = "PlanNotApplied"
 
 	ReasonDisabled           = "Disabled"
 	ReasonSecretNotFound     = "SecretNotFound"

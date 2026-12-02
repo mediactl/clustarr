@@ -31,6 +31,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
@@ -194,6 +196,24 @@ func TestAProviderIsServedThroughItsPlanAndItsStatusRecord(t *testing.T) {
 		}
 		return false
 	}, 30*time.Second, 100*time.Millisecond, "the channel never read as in the lineup")
+
+	// The executor's endpoint behind the livetv Service: with none, and
+	// inside the grace, the provider says nothing of the executor; a ready
+	// one wakes the provider and reads ExecutorReporting=True.
+	require.NoError(t, direct.Get(ctx, key, &got))
+	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, clustarrv1.ConditionExecutorReporting), "an executor inside its grace was reported on")
+	require.NoError(t, direct.Create(ctx, &discoveryv1.EndpointSlice{
+		ObjectMeta:  metav1.ObjectMeta{Namespace: ns, Name: "clustarr-livetv-test", Labels: map[string]string{discoveryv1.LabelServiceName: "clustarr-livetv"}},
+		AddressType: discoveryv1.AddressTypeIPv4,
+		Endpoints:   []discoveryv1.Endpoint{{Addresses: []string{"10.0.0.7"}, Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(true)}}},
+	}))
+	require.Eventually(t, func() bool {
+		if err := direct.Get(ctx, key, &got); err != nil {
+			return false
+		}
+		c := meta.FindStatusCondition(got.Status.Conditions, clustarrv1.ConditionExecutorReporting)
+		return c != nil && c.Status == metav1.ConditionTrue
+	}, 30*time.Second, 100*time.Millisecond, "a ready executor endpoint was never reported")
 
 	// Disabled, its plan is withdrawn: the executor stops serving it.
 	require.NoError(t, direct.Get(ctx, key, &got))
