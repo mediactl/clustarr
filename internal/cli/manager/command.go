@@ -157,6 +157,10 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.IntVar(&d.RemediationConcurrency, "remediation-concurrency", d.RemediationConcurrency,
 		"MediaFile remediation passes run at once (1 to 64): the loop's MaxConcurrentReconciles. A pass is "+
 			"mostly cache reads; the /data calls run on --remediation-io-workers.")
+	fs.DurationVar(&d.AuditPeriod, "audit-period", d.AuditPeriod,
+		"How often the remediation pacer audits every key (at least an hour): the audit-age line is 1.5 periods. "+
+			"Lengthened only by the owner's rule: at most doubling, after two whole periods with no unexplained "+
+			"drift and a clean on-demand audit (the chart's manager.remediation.auditPeriod).")
 	fs.IntVar(&d.RemediationBulkWritesPerSecond, "remediation-bulk-writes-per-second", d.RemediationBulkWritesPerSecond,
 		"MediaFile status writes per second that no worker answer, admission grant, user intent or first probe "+
 			"caused -- a profile edit, a ProbeVersion raise, a preset change -- paced so a library-wide change "+

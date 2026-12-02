@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -141,6 +142,10 @@ type Options struct {
 	// The remediation loop's tuning (loop spec §3.1, §3.7, §3.17).
 	RemediationConcurrency         int
 	RemediationBulkWritesPerSecond int
+	// AuditPeriod is the remediation pacer's audit period (the ADR-0025
+	// batch, A1-14): every key once per period. Lengthened only by the
+	// owner's rule (docs/superpowers/plans/2026-12-01-adr25-batch.md, C3).
+	AuditPeriod time.Duration
 	RemediationIOWorkers           int
 	// SearchLivePerMinute paces live automatic searches per namespace
 	// (ADR-0019 §5.4, the Pacer's search class); index-only ones are not
@@ -213,6 +218,7 @@ func DefaultOptions() Options {
 	o.FacadeAPIKeySecret = DefaultFacadeAPIKeySecret
 	o.RemediationConcurrency = remediation.DefaultConcurrency
 	o.RemediationBulkWritesPerSecond = remediation.DefaultBulkWritesPerSecond
+	o.AuditPeriod = remediation.DefaultAuditPeriod
 	o.RemediationIOWorkers = remediation.DefaultIOWorkers
 	o.SearchLivePerMinute = records.DefaultRates()[records.PaceSearch]
 	o.BalanceNATSLeaders = true
@@ -296,6 +302,9 @@ func (o Options) Validate() error {
 	}
 	if o.SearchLivePerMinute < 1 {
 		errs = append(errs, fmt.Errorf("--search-live-per-minute %d: must be 1 or more", o.SearchLivePerMinute))
+	}
+	if o.AuditPeriod < time.Hour {
+		errs = append(errs, fmt.Errorf("--audit-period %s: must be an hour or more", o.AuditPeriod))
 	}
 	if o.RemediationBulkWritesPerSecond < 0 {
 		errs = append(errs, fmt.Errorf("--remediation-bulk-writes-per-second %d: must be 0 (off) or more", o.RemediationBulkWritesPerSecond))

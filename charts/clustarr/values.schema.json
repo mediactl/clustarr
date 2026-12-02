@@ -419,7 +419,8 @@
           "properties": {
             "concurrency": { "type": "integer", "minimum": 1, "maximum": 64, "description": "MediaFiles and items the remediation loop reconciles at once (--remediation-concurrency)." },
             "bulkWritesPerSecond": { "type": "integer", "minimum": 0, "description": "MediaFile status applies per second that no grant, answer, intent or first probe caused (--remediation-bulk-writes-per-second); 0 disables the pacing." },
-            "ioWorkers": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Goroutines for the loop's /data calls (--remediation-io-workers)." }
+            "ioWorkers": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Goroutines for the loop's /data calls (--remediation-io-workers)." },
+            "auditPeriod": { "type": "string", "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$", "minLength": 2, "description": "How often the pacer audits every key (--audit-period, a Go duration of at least 1h); rendered only when not 24h." }
           }
         },
         "resources": { "$ref": "#/$defs/resources" },

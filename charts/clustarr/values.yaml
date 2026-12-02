@@ -674,6 +674,12 @@ manager:
     bulkWritesPerSecond: 25
     # Goroutines for the loop's /data calls (--remediation-io-workers, 1-64).
     ioWorkers: 8
+    # How often the pacer audits every key (--audit-period, a Go duration,
+    # at least 1h; the ADR-0025 batch, A1-14): the audit-age line is 1.5
+    # periods. Rendered only when not 24h. Lengthen it only by the owner's
+    # rule: at most doubling, after two whole periods with no unexplained
+    # drift and a clean on-demand audit.
+    auditPeriod: 24h
   # The memory includes 128Mi for the Live TV tuner's stream buffers (each
   # streaming channel holds its provider's spec.stream.buffer, 64 MiB by
   # default, so two streams at once; Live TV spec 2026-10-07 §5.0.1),

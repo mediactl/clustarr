@@ -86,6 +86,9 @@ type Options struct {
 	// (StoreStart): the loop reckons a resumable start from it and holds
 	// the start-up pass against that.
 	Start remediation.StartReader
+	// AuditPeriod is the pacer's audit period (--audit-period); zero is
+	// remediation.DefaultAuditPeriod.
+	AuditPeriod time.Duration
 	// ObserveLists, when set, is handed the loop's observer of the library
 	// informers' lists (library.Store.ObserveLists): a kind's cursor is
 	// held while a list of it is delivered. Nil leaves the store unobserved.
@@ -267,7 +270,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		// manager-only specwrite, under import-worker.
 		SpecWriter: specWriter,
 	}
-	r.Progress, r.Start = o.Progress, o.Start
+	r.Progress, r.Start, r.AuditPeriod = o.Progress, o.Start, o.AuditPeriod
 	if o.ObserveLists != nil {
 		o.ObserveLists(r.ListObserver())
 	}

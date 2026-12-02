@@ -365,3 +365,42 @@ func TestTheDueReadIsAnIndexRange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, keys, 10)
 }
+
+// TestThePacersLanesReadInTheirOrder (the ADR-0025 batch, C3): the version
+// lane pages, in key order after a cursor, the passed keys whose version is
+// not their own kind's (a row only an event made has no pass to redo); the
+// audit lane reads the never-audited first, then the oldest audit; the
+// stats answer the oldest audit and the progress rows' size.
+func TestThePacersLanesReadInTheirOrder(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	at := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	_, err := st.DB().ExecContext(ctx, `INSERT INTO library.progress (kind, namespace, name, uid, planners_version, audited_at) VALUES
+		('Episode', 'media', 'a', 'u', 'old', $1),
+		('Episode', 'media', 'b', 'u', 'ep2', NULL),
+		('Episode', 'media', 'c', 'u', 'old', $2),
+		('Episode', 'media', 'd', '', 'old', NULL),
+		('MediaFile', 'media', 'f', 'u', 'old', $3),
+		('Album', 'media', 'z', 'u', 'old', $3)`, at.Add(-2*time.Hour), at.Add(-time.Hour), at.Add(-30*time.Minute))
+	require.NoError(t, err)
+	p := &readwrite.Progress{DB: st.DB()}
+	versions := map[string]string{"Episode": "ep2", "MediaFile": "mf2"}
+
+	behind, err := p.VersionBehind(ctx, versions, readwrite.Key{}, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []readwrite.Key{key("Episode", "a"), key("Episode", "c"), key("MediaFile", "f")}, behind,
+		"behind their own kind's version, in key order; d only an event made, b current, Album not asked")
+	page, err := p.VersionBehind(ctx, versions, key("Episode", "a"), 1)
+	require.NoError(t, err)
+	assert.Equal(t, []readwrite.Key{key("Episode", "c")}, page, "a page after the cursor")
+
+	next, err := p.AuditNext(ctx, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []readwrite.Key{key("Episode", "b"), key("Episode", "a"), key("Episode", "c")}, next[:3], "never audited first, then the oldest")
+	assert.Len(t, next, 5, "every passed key; d had no pass")
+
+	oldest, keys, err := p.AuditStats(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, at.Add(-2*time.Hour), oldest.UTC())
+	assert.Equal(t, 6, keys, "an unanalysed table is counted once")
+}
