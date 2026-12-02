@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -341,8 +342,10 @@ func processChecks(mgr ctrl.Manager, nc *nats.Conn, bus *natsbus.Bus) (ready, li
 // §5.4, §8.1), built once by register before any component and handed to
 // the components that dispatch or decide.
 type planes struct {
-	// gate is the start gate the loop opens and the intake waits on (D3).
-	gate *remediation.StartGate
+	// gate is the start gate the loop opens and the intake waits on (D3);
+	// resetConsumers resets the consumers it holds, before it opens (D7).
+	gate           *remediation.StartGate
+	resetConsumers func(context.Context) error
 	// states is the one 5 s consumer-state read path: the queue gauge, the
 	// External Metrics API and the ledger share it.
 	states *extmetrics.StateCache
@@ -412,6 +415,24 @@ func newPlanes(mgr ctrl.Manager, bus events.Bus, o Options) (planes, error) {
 	// binds once the loop's start has queued its plan; under full it is
 	// open at once.
 	p.gate = remediation.NewStartGate()
+	// Step 2 of a resumed start (D7, A3): the consumers the gate holds are
+	// reset before it opens, so what the last leader held unacknowledged is
+	// redelivered at once instead of after its AckWait.
+	if jb, ok := bus.(interface{ JetStream() jetstream.JetStream }); ok {
+		p.resetConsumers = func(ctx context.Context) error {
+			var errs []error
+			for _, name := range []string{events.ConsumerIntakeCandidate, events.ConsumerIntakeScan, events.ConsumerTaskEvents} {
+				spec, ok := top.Consumer(name)
+				if !ok {
+					continue
+				}
+				if err := events.ResetConsumer(ctx, jb.JetStream(), spec.Stream, name); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			return errors.Join(errs...)
+		}
+	}
 	if err := mgr.Add(&intake.CandidateConsumer{Bus: bus, Inbox: p.inbox, Topology: top, Gate: p.gate}); err != nil {
 		return planes{}, fmt.Errorf("manager: add the candidate intake: %w", err)
 	}
@@ -523,7 +544,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 			return remediationmanager.Register(mgr, bus, remediationmanager.Options{
 				Options: o.Options, DataDir: o.DataDir,
 				Concurrency: o.RemediationConcurrency, BulkWritesPerSecond: o.RemediationBulkWritesPerSecond,
-				AuditPeriod: o.AuditPeriod, StartMode: o.RemediationStart, StartGate: p.gate,
+				AuditPeriod: o.AuditPeriod, StartMode: o.RemediationStart, StartGate: p.gate, ResetConsumers: p.resetConsumers,
 				IndexCheck: remediationmanager.StoreIndexCheck(o.libraryStore, libindex.Default, mgr.GetScheme()),
 				IOWorkers:  o.RemediationIOWorkers,
 				// The planes the item stages admit, settle and wake through

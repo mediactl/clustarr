@@ -91,8 +91,9 @@ type Options struct {
 	// StartMode is how the start finds its work (--remediation-start, D1).
 	StartMode remediation.StartMode
 	// StartGate is the start gate shared with the intake (D3); nil is the
-	// loop's own.
-	StartGate *remediation.StartGate
+	// loop's own. ResetConsumers resets the consumers it holds (D7).
+	StartGate      *remediation.StartGate
+	ResetConsumers func(context.Context) error
 	// IndexCheck holds an audit pass's object to its index rows (C4).
 	IndexCheck remediation.IndexChecker
 	// ObserveLists, when set, is handed the loop's observer of the library
@@ -272,6 +273,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		SpecWriter: specWriter,
 	}
 	r.Progress, r.Start, r.AuditPeriod, r.IndexCheck = o.Progress, o.Start, o.AuditPeriod, o.IndexCheck
+	r.ResetConsumers = o.ResetConsumers
 	if o.Book != nil {
 		// The loop's passes render the delivery book into status: an
 		// advisory it recorded is acked once its object's pass has (D6).
