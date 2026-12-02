@@ -130,15 +130,7 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   scaled integers for machine telemetry: `Milli` (thousandths, 23.976 fps →
   `23976`), `Centis` (hundredths), `Percent` (whole 0-100).
 - **The manager couples through Kubernetes watches; agents couple through NATS
-  only** (ADR-0019). The manager's one other outbound call is the Plex items
-  push (ADR-0027, 2026-12-02): `app/catalog/controller/plexitems` tells
-  cluster-plex's `PUT /api/v1/items` what Plex holds of a Movie and a Series
-  that no metadata agent can set, through `pkg/plexitems`, to the one URL
-  `--plex-items-url` names (off when empty). It reads the manager's cache,
-  writes no Kubernetes object and runs no ticker. A new kind of data for Plex
-  is a field of that document, never a resource cluster-plex reads; no agent
-  and no ui code links `pkg/plexitems`'s client (the ui takes only its
-  provider identifiers). An agent reads Kubernetes through a read-only cache, takes
+  only** (ADR-0019). An agent reads Kubernetes through a read-only cache, takes
   its tasks from JetStream and answers in records, on `CLUSTARR_INTAKE` (grab
   candidates, scan observations) and in RPC replies; JetStream's nak and term
   advisories reach the manager on `CLUSTARR_TASK_EVENTS`. NATS otherwise carries

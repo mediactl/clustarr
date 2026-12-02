@@ -27,11 +27,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/mediactl/clustarr/app/catalog/artwork"
@@ -41,7 +38,6 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/metadataprovider"
 	"github.com/mediactl/clustarr/app/catalog/controller/metadatarefresh"
 	"github.com/mediactl/clustarr/app/catalog/controller/overlayprofile"
-	"github.com/mediactl/clustarr/app/catalog/controller/plexitems"
 	"github.com/mediactl/clustarr/app/catalog/controller/qualityprofile"
 	"github.com/mediactl/clustarr/app/catalog/controller/rootfolder"
 	searchctl "github.com/mediactl/clustarr/app/catalog/controller/search"
@@ -58,7 +54,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
-	pkgplexitems "github.com/mediactl/clustarr/pkg/plexitems"
 	"github.com/mediactl/clustarr/pkg/quality/catalogue"
 )
 
@@ -88,12 +83,6 @@ type Options struct {
 	// Inbox is the candidate inbox, which the Search controller asks how
 	// an owner settled a pick.
 	Inbox *intake.Inbox
-	// PlexItemsURL, when set, is the API of the Plex deployment the manager
-	// tells what Plex holds of a Movie and a Series that no metadata agent
-	// can set (ADR-0027), and PlexTokenSecret the Secret in Namespace whose
-	// "token" key is the Plex token that API checks.
-	PlexItemsURL    string
-	PlexTokenSecret string
 }
 
 // Register adds every catalog reconciler and manager-side runnable.
@@ -110,52 +99,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	if err := registerRowIndexes(mgr); err != nil {
 		return err
 	}
-	if err := registerPlexItems(mgr, o); err != nil {
-		return err
-	}
 	return registerReplay(mgr, bus, o.Library)
-}
-
-// plexItemsSource names the manager's set of items at the receiver: a
-// replace forgets only what this source told.
-const plexItemsSource = "clustarr"
-
-// plexTokenKey is the key of the Plex token in PlexTokenSecret, as
-// cluster-plex writes it.
-const plexTokenKey = "token"
-
-// registerPlexItems adds the push of item documents to Plex (ADR-0027):
-// the Movie and the Series controller over one Pusher, under the manager's
-// lease. Without a URL nothing is told. The token is read from its Secret
-// at each push, uncached, so a token cluster-plex rotates is the next
-// push's.
-func registerPlexItems(mgr ctrl.Manager, o Options) error {
-	if o.PlexItemsURL == "" {
-		return nil
-	}
-	if o.PlexTokenSecret == "" {
-		return errors.New("catalog: the Plex items push needs the Plex token's Secret (--plex-token-secret)")
-	}
-	secrets := mgr.GetAPIReader()
-	key := types.NamespacedName{Namespace: o.Namespace, Name: o.PlexTokenSecret}
-	receiver := &pkgplexitems.Client{
-		BaseURL: o.PlexItemsURL, Source: plexItemsSource,
-		Token: func(ctx context.Context) (string, error) {
-			var s corev1.Secret
-			if err := secrets.Get(ctx, key, &s); err != nil {
-				return "", fmt.Errorf("the Plex token Secret %s: %w", key, err)
-			}
-			token := strings.TrimSpace(string(s.Data[plexTokenKey]))
-			if token == "" {
-				return "", fmt.Errorf("the Plex token Secret %s has no %q", key, plexTokenKey)
-			}
-			return token, nil
-		},
-	}
-	if err := plexitems.Setup(mgr, &plexitems.Pusher{Reader: mgr.GetClient(), Namespace: o.Namespace, Receiver: receiver, Now: time.Now}); err != nil {
-		return fmt.Errorf("catalog: plex items: %w", err)
-	}
-	return nil
 }
 
 // NewDLQProjector is the manager's DLQ projector: recorder

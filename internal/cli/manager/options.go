@@ -64,10 +64,6 @@ import (
 // the six <svc>.clustarr.io leases became this one.
 const LeaderElectionID = "manager.clustarr.io"
 
-// DefaultPlexTokenSecret is the Secret cluster-plex keeps the server's
-// plex.tv account token in (its chart's plex.clustarr.tokenSecret).
-const DefaultPlexTokenSecret = "plex-token"
-
 // DefaultFacadeAPIKeySecret is the Torznab facade's API-key Secret the
 // manager creates when absent: the index agent's default name, so an
 // unflagged pair agrees.
@@ -131,15 +127,6 @@ type Options struct {
 	// lives in the manager's own namespace (checkIntelWorkLease). Zero
 	// publishes nothing.
 	IntelWorkLease types.NamespacedName
-
-	// PlexItemsURL is --plex-items-url: the API of the Plex deployment the
-	// manager tells what Plex holds of a Movie and a Series that no
-	// metadata agent can set (ADR-0027; cluster-plex's PUT /api/v1/items).
-	// Empty tells nothing. PlexTokenSecret is --plex-token-secret: the
-	// Secret in --namespace whose "token" key is the Plex token the
-	// receiver checks.
-	PlexItemsURL    string
-	PlexTokenSecret string
 
 	CardigannDefinitionsDir string
 	CardigannBundled        bool
@@ -230,7 +217,6 @@ func DefaultOptions() Options {
 	o.GraftConcurrency = graftplan.DefaultConcurrency
 	o.CardigannBundled = true
 	o.FacadeAPIKeySecret = DefaultFacadeAPIKeySecret
-	o.PlexTokenSecret = DefaultPlexTokenSecret
 	o.RemediationConcurrency = remediation.DefaultConcurrency
 	o.RemediationBulkWritesPerSecond = remediation.DefaultBulkWritesPerSecond
 	o.AuditPeriod = remediation.DefaultAuditPeriod
