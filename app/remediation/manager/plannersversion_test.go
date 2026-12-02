@@ -53,8 +53,8 @@ type versionsManager struct {
 	c client.Client
 }
 
-func (m versionsManager) GetClient() client.Client                      { return m.c }
-func (m versionsManager) GetAPIReader() client.Reader                   { return m.c }
+func (m versionsManager) GetClient() client.Client                       { return m.c }
+func (m versionsManager) GetAPIReader() client.Reader                    { return m.c }
 func (m versionsManager) GetEventRecorder(string) recorder.EventRecorder { return nil }
 
 // TestEveryPlannerHasAVersion (the ADR-0025 batch, C1): every planner,
