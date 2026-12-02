@@ -182,6 +182,7 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 		return ir.ownerGone(ctx, k)
 	}
 	notePassObject(ctx, string(item.GetUID()))
+	notePassParents(ctx, ir.parentsOf(ctx, item))
 
 	// 2. Stages, in StageOrder, each in isolation.
 	phaseStart := time.Now()
@@ -719,4 +720,26 @@ func SignatureOf(mf *catalogv1alpha1.MediaFile) FileSignature {
 func asMediaFile(o client.Object) *catalogv1alpha1.MediaFile {
 	mf, _ := o.(*catalogv1alpha1.MediaFile)
 	return mf
+}
+
+// parentsOf is the keys the item kinds' watches wake for obj -- its
+// containers and dependants (a Series for an Episode, an Author for a Book,
+// the Audiobooks of a Book) -- each once: what a delete of obj must wake
+// once its body is gone (Pass.Parents).
+func (ir *ItemReconciler) parentsOf(ctx context.Context, obj client.Object) []Key {
+	var keys []Key
+	for _, kind := range slices.Sorted(maps.Keys(ir.Items)) {
+		for _, w := range ir.Items[kind].Watches() {
+			if w.Object == nil || w.Map == nil || reflect.TypeOf(w.Object) != reflect.TypeOf(obj) {
+				continue
+			}
+			for _, r := range w.Map(ctx, obj) {
+				k := Key{Kind: kind, Namespace: r.Namespace, Name: r.Name}
+				if !slices.Contains(keys, k) {
+					keys = append(keys, k)
+				}
+			}
+		}
+	}
+	return keys
 }

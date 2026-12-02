@@ -277,6 +277,10 @@ CREATE TABLE IF NOT EXISTS library.progress (
 	PRIMARY KEY (kind, namespace, name)
 );
 CREATE INDEX IF NOT EXISTS progress_next_due ON library.progress (next_due) WHERE next_due IS NOT NULL;
+-- The ADR-0025 batch, C1: the keys the loop wakes for an object (a delete
+-- found by an anti-join wakes them), and the audit lane's order.
+ALTER TABLE library.progress ADD COLUMN IF NOT EXISTS parents text[] NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS progress_audited ON library.progress (audited_at NULLS FIRST);
 
 -- The change feed: one entry per write. body is the object as it was, kept
 -- for a delete only (the row is gone).

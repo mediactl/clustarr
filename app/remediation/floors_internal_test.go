@@ -67,7 +67,8 @@ func (p *recordedProgress) Begin(k Key) uint64 {
 	return p.live[k]
 }
 
-func (p *recordedProgress) Passed(k Key, began uint64, uid string, due time.Time) {
+func (p *recordedProgress) Passed(k Key, began uint64, pass Pass) {
+	uid, due := pass.UID, pass.NextDue
 	p.mu.Lock()
 	settled := ""
 	if gen, owed := p.live[k]; owed && gen == began {
@@ -79,7 +80,18 @@ func (p *recordedProgress) Passed(k Key, began uint64, uid string, due time.Time
 	if !due.IsZero() {
 		d = due.UTC().Format("15:04:05")
 	}
-	p.say("passed %s uid=%s due=%s%s", k.Name, uid, d, settled)
+	extra := ""
+	if pass.Audited {
+		extra += " audited"
+	}
+	if len(pass.Parents) > 0 {
+		var parents []string
+		for _, k := range pass.Parents {
+			parents = append(parents, string(k.Kind)+"/"+k.Name)
+		}
+		extra += " parents=" + strings.Join(parents, ",")
+	}
+	p.say("passed %s uid=%s due=%s%s%s", k.Name, uid, d, extra, settled)
 }
 
 func (p *recordedProgress) Owe(trigger string, keys ...Key) {

@@ -294,3 +294,37 @@ func TestAStartReadsTheResourcesHandledAndPassed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, handled)
 }
+
+// TestAPacerPassStampsAuditedAt (the ADR-0025 batch, C1): a pass in the
+// pacer's lanes sets its key's audited_at to the flush's time; a later pass
+// of another trigger leaves audited_at where it was and records the planners
+// that passed it and the keys it wakes for the object (its parents, A1-2).
+func TestAPacerPassStampsAuditedAt(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	first := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	now := first
+	p := &readwrite.Progress{DB: st.DB(), Now: func() time.Time { return now }}
+	ep := key("Episode", "s01e01")
+	read := func() (audited time.Time, planners, parents string) {
+		t.Helper()
+		require.NoError(t, st.DB().QueryRowContext(ctx, `SELECT audited_at, planners_version, array_to_string(parents, ',')
+			FROM library.progress WHERE kind = $1 AND namespace = $2 AND name = $3`, ep.Kind, ep.Namespace, ep.Name).Scan(&audited, &planners, &parents))
+		return audited.UTC(), planners, parents
+	}
+
+	p.Passed(ep, p.Begin(ep), readwrite.PassRecord{UID: "u", PlannersVersion: "p1", Audited: true, Parents: []string{"Series/media/dune"}})
+	require.NoError(t, p.Flush(ctx))
+	audited, planners, parents := read()
+	assert.Equal(t, first, audited, "the pacer's pass stamps the flush's time")
+	assert.Equal(t, "p1", planners)
+	assert.Equal(t, "Series/media/dune", parents)
+
+	now = first.Add(time.Hour)
+	p.Passed(ep, p.Begin(ep), readwrite.PassRecord{UID: "u", PlannersVersion: "p2", Parents: []string{"Series/media/dune", "Series/media/dune-2021"}})
+	require.NoError(t, p.Flush(ctx))
+	audited, planners, parents = read()
+	assert.Equal(t, first, audited, "another trigger's pass leaves audited_at alone")
+	assert.Equal(t, "p2", planners, "and records the planners that passed it")
+	assert.Equal(t, "Series/media/dune,Series/media/dune-2021", parents)
+}

@@ -286,6 +286,7 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 		return r.count(ctx, passError, reconcile.Result{RequeueAfter: ks.transientBackoff(), Priority: new(0)}), nil
 	}
 	notePassObject(ctx, string(mf.UID))
+	notePassParents(ctx, ItemKeys(&mf))
 	if k8s.IsDeleting(&mf) {
 		return reconcile.Result{}, nil
 	}

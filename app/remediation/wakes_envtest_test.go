@@ -131,9 +131,9 @@ func newSeenProgress() *seenProgress {
 }
 
 func (p *seenProgress) Begin(remediation.Key) uint64 { return 0 }
-func (p *seenProgress) Passed(k remediation.Key, _ uint64, uid string, _ time.Time) {
+func (p *seenProgress) Passed(k remediation.Key, _ uint64, pass remediation.Pass) {
 	p.mu.Lock()
-	p.passed[k] = uid
+	p.passed[k] = pass.UID
 	p.mu.Unlock()
 }
 func (p *seenProgress) Owe(trigger string, keys ...remediation.Key) {
