@@ -1792,3 +1792,26 @@ func TestTheWholeGuideIsServedFromTheStoreUnderItsHash(t *testing.T) {
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusNotModified, resp.StatusCode)
 }
+
+// TestASnapshotNamesThePlanItsRenderWasBuiltFrom (ADR-0025 part 8): the
+// provider controller publishes a planned block only once the render of
+// that plan serves it, so the snapshot says which plan its render was built
+// from -- the one applied when the render began, and the next only once a
+// render of the next has ended. Falsify by leaving the plan out of the
+// snapshot a render sets.
+func TestASnapshotNamesThePlanItsRenderWasBuiltFrom(t *testing.T) {
+	p := newProvider(t)
+	cfg := config(p.srv.URL)
+	cfg.Plan = "plan-1"
+	h := start(t, newStore(t), cfg)
+	assert.Equal(t, "plan-1", h.fetched(t).Plan)
+
+	// The same Config under another plan (a Secret rewritten in place) is
+	// rendered again, and the snapshot then names it.
+	cfg.Plan = "plan-2"
+	h.tn.Apply(cfg)
+	require.Eventually(t, func() bool {
+		s, ok := h.tn.Snapshot(key)
+		return ok && s.Plan == "plan-2" && len(s.Blocks) == 2
+	}, 5*time.Second, 10*time.Millisecond, "the render of the next plan never named it")
+}

@@ -101,48 +101,49 @@ func (g *rig) stored(t *testing.T) []byte {
 func TestASnapshotIsPublishedOnlyWhenItChanges(t *testing.T) {
 	g := newRig(t)
 	s := snapshot(3)
-	written, err := g.pub.Publish(t.Context(), provider, s)
+	written, err := g.pub.Publish(t.Context(), provider, livetvstatus.Report{Snapshot: s})
 	require.NoError(t, err)
 	assert.True(t, written, "the first snapshot is written")
 
-	written, err = g.pub.Publish(t.Context(), provider, snapshot(3))
+	written, err = g.pub.Publish(t.Context(), provider, livetvstatus.Report{Snapshot: snapshot(3)})
 	require.NoError(t, err)
 	assert.False(t, written, "the same snapshot is not written again")
 
 	// An executor that has just started remembers nothing, and still writes
 	// nothing for the snapshot the bucket already holds.
-	written, err = g.publisher().Publish(t.Context(), provider, snapshot(3))
+	written, err = g.publisher().Publish(t.Context(), provider, livetvstatus.Report{Snapshot: snapshot(3)})
 	require.NoError(t, err)
 	assert.False(t, written, "a restarted executor rewrote the snapshot on record")
 
 	s.TunersInUse = 1
-	written, err = g.pub.Publish(t.Context(), provider, s)
+	written, err = g.pub.Publish(t.Context(), provider, livetvstatus.Report{Snapshot: s})
 	require.NoError(t, err)
 	assert.True(t, written, "a stream starting is a change")
 }
 
-// TestAQuietSnapshotIsRewrittenBeforeItsRecordExpires: a records bucket
-// retires a record a week after its last write, so a snapshot that does not
-// change is written again once its record is a day old. Falsify by never
-// rewriting an unchanged snapshot.
-func TestAQuietSnapshotIsRewrittenBeforeItsRecordExpires(t *testing.T) {
+// TestAPlanErrorIsAChange: a plan the executor could not apply is said in
+// the record though the snapshot of what it still serves holds still, and
+// said once. Falsify by leaving the plan error out of the digest.
+func TestAPlanErrorIsAChange(t *testing.T) {
 	g := newRig(t)
-	_, err := g.pub.Publish(t.Context(), provider, snapshot(3))
+	_, err := g.pub.Publish(t.Context(), provider, livetvstatus.Report{Snapshot: snapshot(3)})
 	require.NoError(t, err)
 
-	g.now = g.now.Add(livetvstatus.Refresh - time.Minute)
-	written, err := g.pub.Publish(t.Context(), provider, snapshot(3))
+	refused := livetvstatus.Report{Snapshot: snapshot(3), PlanError: "the Secret media/argon-account does not exist"}
+	written, err := g.pub.Publish(t.Context(), provider, refused)
 	require.NoError(t, err)
-	assert.False(t, written, "inside the refresh nothing is written")
-
-	g.now = g.now.Add(2 * time.Minute)
-	written, err = g.pub.Publish(t.Context(), provider, snapshot(3))
+	assert.True(t, written, "a plan that could not be applied is a change")
+	written, err = g.pub.Publish(t.Context(), provider, refused)
 	require.NoError(t, err)
-	assert.True(t, written, "a day-old record is written again")
+	assert.False(t, written, "the same refusal is said once")
 	rec, ok, err := livetvstatus.Read(t.Context(), g.r, uid)
 	require.NoError(t, err)
 	require.True(t, ok)
-	assert.Equal(t, g.now, rec.ObservedAt)
+	assert.Equal(t, refused.PlanError, rec.PlanError)
+
+	written, err = g.pub.Publish(t.Context(), provider, livetvstatus.Report{Snapshot: snapshot(3)})
+	require.NoError(t, err)
+	assert.True(t, written, "a plan applied after all clears the refusal")
 }
 
 // TestARecordFitsItsBudget (the plan's review focus 3): a provider with
@@ -152,7 +153,7 @@ func TestAQuietSnapshotIsRewrittenBeforeItsRecordExpires(t *testing.T) {
 func TestARecordFitsItsBudget(t *testing.T) {
 	g := newRig(t)
 	big := snapshot(5000)
-	written, err := g.pub.Publish(t.Context(), provider, big)
+	written, err := g.pub.Publish(t.Context(), provider, livetvstatus.Report{Snapshot: big})
 	require.NoError(t, err, "a large lineup's write was refused")
 	require.True(t, written)
 	assert.LessOrEqual(t, len(g.stored(t)), livetvstatus.MaxValue)
@@ -166,12 +167,12 @@ func TestARecordFitsItsBudget(t *testing.T) {
 	assert.Len(t, big.Channels, 5000, "the caller's snapshot is not cut")
 
 	// The same large snapshot again is still no change.
-	written, err = g.pub.Publish(t.Context(), provider, snapshot(5000))
+	written, err = g.pub.Publish(t.Context(), provider, livetvstatus.Report{Snapshot: snapshot(5000)})
 	require.NoError(t, err)
 	assert.False(t, written)
 
 	other := schema.Ref{Namespace: "media", Name: "talos", UID: "7d1b8f6e-52a4-4a8e-8f0e-3f1f6f3f9a20"}
-	_, err = g.pub.Publish(t.Context(), other, snapshot(469))
+	_, err = g.pub.Publish(t.Context(), other, livetvstatus.Report{Snapshot: snapshot(469)})
 	require.NoError(t, err)
 	rec, ok, err = livetvstatus.Read(t.Context(), g.r, other.UID)
 	require.NoError(t, err)
@@ -189,8 +190,8 @@ func TestARecordRoundTrips(t *testing.T) {
 	s.Account = livetvstatus.AccountState{Status: "Active", ExpiresAt: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), MaxConnections: 2, Active: 1}
 	s.Plex = livetvstatus.PlexState{LineupID: "lineup-a", Title: "A", Stations: 400, Loaded: true}
 	s.GuideSources = livetvstatus.GuideSourcesState{Lineups: 1, Stations: 400, Grids: 4, Error: "held"}
-	s.GuideHash = "cc"
-	_, err := g.pub.Publish(t.Context(), provider, s)
+	s.GuideHash, s.Plan = "cc", "plan-digest"
+	_, err := g.pub.Publish(t.Context(), provider, livetvstatus.Report{Snapshot: s})
 	require.NoError(t, err)
 
 	rec, ok, err := livetvstatus.Read(t.Context(), g.r, uid)

@@ -99,6 +99,11 @@ const (
 	// it changes and read by the manager's IPTV controllers (ADR-0025 part
 	// 8; pkg/iptv/livetvstatus).
 	BucketLiveTVStatus = "clustarr-livetv-status"
+	// BucketLiveTVPlans holds one plan record per IPTVProvider namespace
+	// and name: the tuner's whole Config for the provider, credentials left
+	// out, written by the manager's provider controller when it changes and
+	// read by the Live TV executor (app/livetv/tunerconfig).
+	BucketLiveTVPlans = "clustarr-livetv-plans"
 )
 
 // Each agent-written records bucket's caps (design §4.3). The reservations
@@ -130,6 +135,11 @@ const (
 	// the channel map to the value limit (livetvstatus.Publisher).
 	LiveTVStatusMaxBytes     = 64 * MiB
 	LiveTVStatusMaxValueSize = 256 * KiB
+	// A provider's plan is its Config gzipped: about 60 KiB for talos' 749
+	// channels, and about 9,000 channels at the limit, under the broker's
+	// 1 MiB payload.
+	LiveTVPlansMaxBytes     = 64 * MiB
+	LiveTVPlansMaxValueSize = 768 * KiB
 )
 
 // recordBucket is one records bucket's spec: Durable, History 1, file
@@ -159,7 +169,11 @@ func agentRecordBuckets() []BucketSpec {
 		r(BucketIndexerHealth, "One health record per Indexer, written by the index agent.", IndexerHealthMaxBytes, IndexerHealthMaxValueSize),
 		r(BucketImageSets, "One image-set record per Movie or Series, written by the metadata agent's image-set worker.", ImageSetsMaxBytes, ImageSetsMaxValueSize),
 		r(BucketNFO, "One NFO write record per Artist, Album, Author or Audiobook, written by the import agent.", NFOMaxBytes, NFOMaxValueSize),
-		r(BucketLiveTVStatus, "One status record per IPTVProvider, written by the Live TV executor.", LiveTVStatusMaxBytes, LiveTVStatusMaxValueSize),
+		// The Live TV records are each written when they change and never
+		// on a timer, so nothing retires one: a provider whose lineup holds
+		// still for a week keeps its plan and its status.
+		withTTL(r(BucketLiveTVStatus, "One status record per IPTVProvider, written by the Live TV executor.", LiveTVStatusMaxBytes, LiveTVStatusMaxValueSize), 0),
+		withTTL(r(BucketLiveTVPlans, "One plan record per IPTVProvider, the tuner's Config without credentials, written by the provider controller.", LiveTVPlansMaxBytes, LiveTVPlansMaxValueSize), 0),
 	}
 }
 
