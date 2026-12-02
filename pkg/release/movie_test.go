@@ -100,3 +100,37 @@ func TestATitleWordIsNoEdition(t *testing.T) {
 		assert.Equal(t, want, p.Edition, name)
 	}
 }
+
+// A fansub group names its films as it names its episodes, with the group
+// in brackets in front: "[Kulot] Dead Leaves (2004)" was read as the title
+// "[Kulot] Dead Leaves", which no Movie is called, so the release index
+// matched it to nothing (2026-12-01). The group comes off the title; a
+// bracket that is the whole title stays.
+func TestParseMovieTakesAFansubGroupOffTheTitle(t *testing.T) {
+	tests := []struct {
+		title, wantTitle, wantGroup, wantEdition string
+		wantYear                                 int
+	}{
+		{"[Kulot] Dead Leaves (2004) [BD 1080p HEVC FLAC] [Dual-Audio]", "Dead Leaves", "Kulot", "", 2004},
+		{"[Kulot] Dead Leaves (2004)", "Dead Leaves", "Kulot", "", 2004},
+		{"[Kulot].Dead.Leaves.2004.BD.1080p.HEVC.FLAC", "Dead Leaves", "Kulot", "", 2004},
+		{"Dead Leaves (2004) [Kulot]", "Dead Leaves", "Kulot", "", 2004},
+		{"[Kulot] Uncut Gems (2019) [BD 1080p]", "Uncut Gems", "Kulot", "", 2019},
+		{"[Kulot] Blade Runner (1982) Directors Cut [BD 1080p]", "Blade Runner", "Kulot", "Director's Cut", 1982},
+		// The group read off this one is a question for parseGroup, not
+		// asserted here.
+		{"[REC] (2007) 1080p BluRay x264-GRP", "[REC]", "", "", 2007},
+	}
+	for _, tt := range tests {
+		t.Run(tt.title, func(t *testing.T) {
+			p, err := release.ParseKind(tt.title, commonv1.MediaKindMovie)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantTitle, p.Title)
+			assert.Equal(t, tt.wantYear, p.Year)
+			if tt.wantGroup != "" {
+				assert.Equal(t, tt.wantGroup, p.Group)
+			}
+			assert.Equal(t, tt.wantEdition, p.Edition)
+		})
+	}
+}

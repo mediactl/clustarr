@@ -66,6 +66,27 @@ func cleanTitleSeparators(s string) string {
 	return strings.TrimSpace(strings.Join(strings.Fields(s), " "))
 }
 
+// movieWithoutSubgroup is title past a leading "[Group]" fansub prefix
+// (animeGroupRegex, the prefix parseGroup reads the group from), when a
+// movie title and year still follow it; otherwise title as it is. An anime
+// film from a fansub group is named "[Kulot] Dead Leaves (2004) [BD 1080p
+// HEVC FLAC] [Dual-Audio]", and read whole its title was "[Kulot] Dead
+// Leaves", which no Movie is called (2026-12-01). Radarr's "Anime
+// [Subgroup] and Year" pattern takes the same prefix off. A bracket that is
+// the whole title ("[REC] (2007)") leaves no title behind it and is kept.
+func movieWithoutSubgroup(title string) (string, error) {
+	g, err := animeGroupRegex.FindStringMatch(title)
+	if err != nil || g == nil {
+		return title, err
+	}
+	rest := string([]rune(title)[g.Index+g.Length:])
+	m, err := movieTitleYearRegex.FindStringMatch(rest)
+	if err != nil || m == nil || cleanTitleSeparators(groupString(m, "title")) == "" {
+		return title, err
+	}
+	return rest, nil
+}
+
 // parseMovie parses a movie release title: title, year, quality, revision,
 // release group, hash, edition, hints and languages. Season/episode fields
 // stay at their zero values.
@@ -76,7 +97,11 @@ func cleanTitleSeparators(s string) string {
 // this function (like parseSeries, parseMusic, ...) neither knows nor
 // cares about either concern.
 func parseMovie(title string) (*ParsedRelease, error) {
-	m, err := movieTitleYearRegex.FindStringMatch(title)
+	work, err := movieWithoutSubgroup(title)
+	if err != nil {
+		return nil, fmt.Errorf("release: movie: subgroup prefix: %w", err)
+	}
+	m, err := movieTitleYearRegex.FindStringMatch(work)
 	if err != nil {
 		return nil, fmt.Errorf("release: movie: title/year match: %w", err)
 	}
@@ -98,7 +123,7 @@ func parseMovie(title string) (*ParsedRelease, error) {
 	// the whole name, "Uncut Gems (2019)" was frozen as the Uncut edition,
 	// which Plex showed once the projection wrote editions (talos,
 	// 2026-10-27).
-	edition := parseEdition(afterGroup(title, m, "title"))
+	edition := parseEdition(afterGroup(work, m, "title"))
 
 	langs, unknown, dual, original := languagesOf(title)
 	return &ParsedRelease{

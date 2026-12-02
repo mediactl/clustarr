@@ -104,9 +104,10 @@ func matchesAll(title string, res ...*regexp2.Regexp) bool {
 }
 
 // ClassifyKind guesses the MediaKind of a release title when the caller
-// doesn't already know it. It is a heuristic, not a parse: Parse still runs
-// the real per-kind regex family and returns an error if the guess was
-// wrong for the actual title shape.
+// doesn't already know it. It is a heuristic: Parse still runs the real
+// per-kind regex family and returns an error if the guess was wrong for the
+// actual title shape. The one place it parses is a leading "[Group]" with no
+// SxxEyy, which fansub groups put on films as on episodes (bracketedKind).
 //
 // Dispatch order matters: comics and audiobooks are checked before the
 // season/episode check, since a comic filename's issue number or an
@@ -123,9 +124,31 @@ func ClassifyKind(title string) commonv1.MediaKind {
 		return commonv1.MediaKindBook
 	case matchesAll(title, musicFormatBracketRegex, artistAlbumYearShapeRegex):
 		return commonv1.MediaKindAlbum
-	case matchesAny(title, episodeTokenRegex, animeBracketPrefixRegex):
+	case matchesAny(title, episodeTokenRegex):
 		return commonv1.MediaKindEpisode
+	case matchesAny(title, animeBracketPrefixRegex):
+		return bracketedKind(title)
 	default:
 		return commonv1.MediaKindMovie
 	}
+}
+
+// bracketedKind is the kind of a title with a leading "[Group]" and no
+// SxxEyy token: an episode when the series parsers read one, else a movie
+// when the movie pattern reads a title and year past the group, else an
+// episode still (so a title neither reads fails with the anime parser's
+// error, as before). The prefix says a fansub group named it, not that it is
+// an episode: "[Kulot] Dead Leaves (2004) [BD 1080p HEVC FLAC]" is a film,
+// and classified an episode it was refused by every series pattern and
+// indexed with no title to match on (2026-12-01). A series batch named only
+// "[Group] Title (Year) [BD]" reads as a film here; refused as an episode it
+// matched nothing either. A timeout is no answer, so the episode stands.
+func bracketedKind(title string) commonv1.MediaKind {
+	if _, err := parseSeries(title, Options{}); err == nil || isRegexTimeout(err) {
+		return commonv1.MediaKindEpisode
+	}
+	if _, err := parseMovie(title); err == nil {
+		return commonv1.MediaKindMovie
+	}
+	return commonv1.MediaKindEpisode
 }

@@ -22,10 +22,14 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/indexer/worker/rss"
 	"github.com/mediactl/clustarr/pkg/release"
+	"github.com/mediactl/clustarr/pkg/torznab"
 )
 
 // TestTitleYearKey pins the equality form: CleanTitle, not Normalize.
@@ -174,4 +178,21 @@ func TestSameDay(t *testing.T) {
 	// And across zones, compared in UTC.
 	east := time.FixedZone("UTC+2", 2*60*60)
 	assert.True(t, sameDay(a, time.Date(2026, 9, 18, 4, 0, 0, 0, east)))
+}
+
+// A fansub group's film reaches the matcher with its title and year as the
+// Movie's title key, the release built by the index's own projection: it was
+// classified an episode for its "[Kulot]" prefix, refused by every series
+// pattern and indexed with no title at all (2026-12-01).
+func TestAFansubFilmCarriesItsMoviesTitleKey(t *testing.T) {
+	rel := rss.ProjectRelease(torznab.Release{
+		Title: "[Kulot] Dead Leaves (2004) [BD 1080p HEVC FLAC] [Dual-Audio]",
+		GUID:  "g",
+	}, "idx", "torrent")
+	require.Equal(t, commonv1.MediaKindMovie, rel.Kind)
+
+	movie := &catalogv1alpha1.Movie{Status: catalogv1alpha1.MovieStatus{
+		Metadata: &catalogv1alpha1.MovieMetadata{Title: "Dead Leaves", Year: 2004},
+	}}
+	assert.Contains(t, movieTitleYearKeys(movie), TitleYearKey(rel.ParsedTitle, rel.Year))
 }
