@@ -334,6 +334,11 @@ var (
 	// hide inside a start (the ADR-0025 batch, A1-21).
 	LibraryIndexRebuildSeconds = newGaugeVec("clustarr_library_index_rebuild_seconds",
 		"Duration of the last rebuild of a library kind's changed field indexes, in seconds, by kind.", "kind")
+	// LibraryIndexDrift counts, per kind and index, an audit pass's object
+	// whose stored index rows differ from what the index's extractor answers
+	// for it (the ADR-0025 batch, C4): the indexer missed a change.
+	LibraryIndexDrift = newCounterVec("clustarr_library_index_drift_total",
+		"Audited library objects whose stored index rows differ from their extractor's answer, by kind and index.", "kind", "ix")
 	LibraryIndexRowsWritten = newCounterVec("clustarr_library_index_rows_written_total",
 		"Objects whose library index rows the indexer wrote, by kind.", "kind")
 	LibraryOwnershipErrors = newCounterVec("clustarr_library_ownership_errors_total",

@@ -183,6 +183,7 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 	}
 	notePassObject(ctx, string(item.GetUID()))
 	notePassParents(ctx, ir.parentsOf(ctx, item))
+	notePassRead(ctx, item)
 
 	// 2. Stages, in StageOrder, each in isolation.
 	phaseStart := time.Now()

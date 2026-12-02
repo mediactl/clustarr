@@ -21,6 +21,8 @@ import (
 	"context"
 	"time"
 
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
@@ -76,4 +78,20 @@ func countDrift(ctx context.Context, k Key, planner, reason string, fields []str
 // whose due before the pass the drift line needs.
 func auditOnly(triggers []string) bool {
 	return len(triggers) == 1 && triggers[0] == TriggerPacer
+}
+
+// IndexChecker holds an object an audit pass read to its index rows: each
+// index whose stored values differ from what its extractor answers for the
+// object is counted (clustarr_library_index_drift_total{kind,ix}) and
+// logged with the kind, the index and the key, never the values.
+type IndexChecker interface {
+	CheckIndex(ctx context.Context, obj client.Object)
+}
+
+// auditIndex checks the index rows of the object an audit-lane pass read.
+func (r *Reconciler) auditIndex(ctx context.Context, info *passInfo) {
+	if r.IndexCheck == nil || info == nil || info.obj == nil || !auditOnly(Triggers(ctx)) {
+		return
+	}
+	r.IndexCheck.CheckIndex(ctx, info.obj)
 }

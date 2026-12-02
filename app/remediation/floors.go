@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
@@ -446,6 +447,8 @@ type passInfo struct {
 	uid     string
 	parents []Key
 	gone    bool
+	// obj is the object the pass read, for the audit's index check (C4).
+	obj client.Object
 	// wrote is whether the pass changed anything: a status apply of it
 	// moved its object's version, or it ran an effect (a record written, a
 	// task published). An apply that was sent and left the version where
@@ -472,6 +475,13 @@ type passInfoKey struct{}
 func notePassObject(ctx context.Context, uid string) {
 	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok {
 		p.uid = uid
+	}
+}
+
+// notePassRead records the object a pass read.
+func notePassRead(ctx context.Context, obj client.Object) {
+	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok {
+		p.obj = obj
 	}
 }
 
