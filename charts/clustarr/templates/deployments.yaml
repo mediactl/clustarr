@@ -42,6 +42,16 @@ creates those at runtime, owned by the object that asked for them.
 {{- with .Values.manager.intelWorkLease }}
 {{- $managerArgs = append $managerArgs (printf "--intel-work-lease=%s" .) }}
 {{- end }}
+{{- /* What Plex holds of a Movie and a Series that no metadata agent can set
+       (ADR-0027): the manager tells cluster-plex's items route, on the
+       subchart's workers Service unless another URL is named. */}}
+{{- $plex := index .Values "cluster-plex" }}
+{{- $plexItems := .Values.manager.plexItems }}
+{{- if and $plexItems.enabled (or $plexItems.url $plex.enabled) }}
+{{- $plexName := default .Release.Name $plex.fullnameOverride }}
+{{- $managerArgs = append $managerArgs (printf "--plex-items-url=%s" (default (printf "http://%s-workers.%s.svc:8080" $plexName .Release.Namespace) $plexItems.url)) }}
+{{- $managerArgs = append $managerArgs (printf "--plex-token-secret=%s" (default (dig "plex" "clustarr" "tokenSecret" "plex-token" $plex) $plexItems.tokenSecret)) }}
+{{- end }}
 {{- /* The facade's API-key Secret: the manager creates it when absent, the
        index agent only reads it, so both name the same one. */}}
 {{- $managerEnv := list
