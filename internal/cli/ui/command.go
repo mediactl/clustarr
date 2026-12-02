@@ -28,6 +28,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mediactl/clustarr/internal/cli"
+	"github.com/mediactl/clustarr/internal/cli/librarycli"
 	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/trailers"
@@ -76,7 +77,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	var bindAddress string
 	var namespace string
 	var authMode string
-	var natsURL, libraryDSN string
+	var natsURL, libraryDSN, libraryStorage string
 	var plexProvider bool
 	var plexGUIDs bool
 	var plexMusicProvider bool
@@ -111,6 +112,8 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"Postgres address of the library store, which holds the kinds a controller creates (ADR-0024). "+
 			"It carries a password: prefer $"+library.EnvDSN+", which is read when this is empty. "+
 			"Unset or unreachable, ui serves empty pages and refuses every action, as with no cluster.")
+	fs.StringVar(&libraryStorage, "library-storage", "",
+		"How the library store keeps its kinds: json or native, as the manager has it. Empty reads $"+library.EnvStorage+", else json.")
 	fs.BoolVar(&plexProvider, "plex-provider", true,
 		"Serve the Plex Custom Metadata Provider at /plex/movies and /plex/tv (design spec §D). "+
 			"Unauthenticated by protocol: it must not sit behind a public ingress.")
@@ -160,7 +163,11 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		if libraryDSN == "" {
 			libraryDSN = os.Getenv(library.EnvDSN)
 		}
-		reader, waitForSync, acts, closeCluster := buildCluster(ctx, libraryDSN)
+		storage, err := librarycli.StorageOf(libraryStorage)
+		if err != nil {
+			return err
+		}
+		reader, waitForSync, acts, closeCluster := buildCluster(ctx, libraryDSN, storage)
 		defer closeCluster()
 		b := buildBus(ctx, natsURL)
 		defer b.close()
