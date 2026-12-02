@@ -30,27 +30,43 @@ import (
 	"fmt"
 	"os"
 
+	"k8s.io/apimachinery/pkg/runtime"
+
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/library"
 )
 
 func main() {
 	var (
 		dsn      = flag.String("dsn", os.Getenv("CLUSTARR_LIBRARY_DSN"), "the library database, as its superuser")
+		owner    = flag.String("owner", os.Getenv("CLUSTARR_LIBRARY_OWNER_ROLE"), "the manager's role: the new schema and everything in it are its")
 		reverse  = flag.Bool("reverse", false, "put a native library back to the JSON storage (every live object at its version, with empty ownership records)")
-		dump     = flag.String("dump", "library-native.jsonl", "-reverse: where the native objects are written before the schemas move")
+		abort    = flag.Bool("abort", false, "undo a conversion before the manager's first start (completed or failed): the JSON library back, the manager's memory kept")
+		unfence  = flag.Bool("unfence", false, "open the database again to PUBLIC and the library's roles (the runbook's start step)")
+		dump     = flag.String("dump", "library-native", "-reverse: the file prefix each kind's native objects are written to before the schemas move")
 		uiRole   = flag.String("ui-role", os.Getenv("CLUSTARR_LIBRARY_UI_ROLE"), "the ui's role, granted its share")
 		readRole = flag.String("read-role", os.Getenv("CLUSTARR_LIBRARY_READ_ROLE"), "the read role, granted every table")
 		contract = flag.String("contract-role", os.Getenv("CLUSTARR_LIBRARY_CONTRACT_ROLE"), "the role cluster-plex reads library_v1 as: its views, its limits")
 	)
 	flag.Parse()
-	o := library.ConvertOptions{UIRole: *uiRole, ReadRole: *readRole, ContractRole: *contract}
+	scheme := runtime.NewScheme()
+	if err := catalogv1alpha1.AddToScheme(scheme); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	o := library.ConvertOptions{Owner: *owner, UIRole: *uiRole, ReadRole: *readRole, ContractRole: *contract, Scheme: scheme}
 	var (
 		report *library.ConvertReport
 		err    error
 	)
-	if *reverse {
+	switch {
+	case *unfence:
+		err = library.Unfence(context.Background(), *dsn, o)
+	case *abort:
+		err = library.Abort(context.Background(), *dsn, o)
+	case *reverse:
 		report, err = library.Reverse(context.Background(), *dsn, *dump, o)
-	} else {
+	default:
 		report, err = library.Convert(context.Background(), *dsn, o)
 	}
 	if report != nil {

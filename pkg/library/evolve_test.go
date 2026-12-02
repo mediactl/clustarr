@@ -20,6 +20,7 @@ package library_test
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -329,4 +330,23 @@ func TestMigrateBuildsIndexesWithoutHoldingReaders(t *testing.T) {
 	var valid bool
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT indisvalid FROM pg_index WHERE indexrelid = 'library.episode_version'::regclass`).Scan(&valid))
 	assert.True(t, valid)
+}
+
+// TestAStoreRefusesAStampThatIsOff: under either storage, a kind's table
+// whose stamp trigger is disabled (a conversion or a reverse that failed
+// between turning it off and on) refuses every process's start: a write
+// would take no version and the feed would tell nothing.
+func TestAStoreRefusesAStampThatIsOff(t *testing.T) {
+	for _, storage := range []library.Storage{library.StorageJSON, library.StorageNative} {
+		t.Run(fmt.Sprintf("%q", storage), func(t *testing.T) {
+			dsn := librarytest.Start(t).DSN(t)
+			st, err := library.Open(t.Context(), dsn, library.Options{Migrate: true, Storage: storage})
+			require.NoError(t, err)
+			defer func() { _ = st.Close() }()
+			_, err = st.DB().ExecContext(t.Context(), `ALTER TABLE library.issue DISABLE TRIGGER stamp`)
+			require.NoError(t, err)
+			_, err = library.Open(t.Context(), dsn, library.Options{Storage: storage})
+			require.ErrorContains(t, err, "the stamp trigger of issue is missing or disabled")
+		})
+	}
 }

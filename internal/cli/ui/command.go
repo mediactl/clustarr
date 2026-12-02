@@ -28,7 +28,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mediactl/clustarr/internal/cli"
-	"github.com/mediactl/clustarr/internal/cli/librarycli"
 	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/trailers"
@@ -163,7 +162,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		if libraryDSN == "" {
 			libraryDSN = os.Getenv(library.EnvDSN)
 		}
-		storage, err := librarycli.StorageOf(libraryStorage)
+		storage, err := library.StorageFrom(libraryStorage)
 		if err != nil {
 			return err
 		}

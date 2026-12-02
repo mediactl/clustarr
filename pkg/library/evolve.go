@@ -123,6 +123,9 @@ func (s *Store) layoutProblems(live liveColumns) ([]string, error) {
 // an old image after a destructive change refuses to start rather than
 // misread. Columns the layouts do not read (a newer binary's) are fine.
 func (s *Store) CheckLayout(ctx context.Context) error {
+	if err := s.checkStamps(ctx); err != nil {
+		return err
+	}
 	if s.storage != StorageNative {
 		return nil
 	}
@@ -136,6 +139,44 @@ func (s *Store) CheckLayout(ctx context.Context) error {
 	}
 	if len(problems) > 0 {
 		return fmt.Errorf("library: the database does not hold this binary's layout (%d): %s", len(problems), strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// checkStamps refuses a kind's table that is there without its stamp
+// trigger enabled, under either storage: without it a write takes no
+// version and the feed tells nothing, and nothing else shows it (a
+// conversion or a reverse that failed between turning it off and on).
+func (s *Store) checkStamps(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT c.relname, coalesce(t.tgenabled::text, '')
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'library'
+LEFT JOIN pg_trigger t ON t.tgrelid = c.oid AND t.tgname = 'stamp'
+WHERE c.relkind = 'r'`)
+	if err != nil {
+		return fmt.Errorf("library: check the stamps: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	stamp := map[string]string{}
+	for rows.Next() {
+		var table, enabled string
+		if err := rows.Scan(&table, &enabled); err != nil {
+			return fmt.Errorf("library: check the stamps: %w", err)
+		}
+		stamp[table] = enabled
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var off []string
+	for _, sch := range s.schemas.Sorted() {
+		if enabled, there := stamp[sch.Table]; there && enabled != "O" {
+			off = append(off, sch.Table)
+		}
+	}
+	if len(off) > 0 {
+		return fmt.Errorf("library: the stamp trigger of %s is missing or disabled: a write would take no version", strings.Join(off, ", "))
 	}
 	return nil
 }

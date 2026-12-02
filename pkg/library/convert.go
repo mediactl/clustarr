@@ -23,6 +23,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"reflect"
 	"sort"
@@ -32,6 +33,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 
 	"github.com/mediactl/clustarr/pkg/library/ownership"
@@ -44,8 +46,15 @@ import (
 // ConvertOptions are a conversion's: the kinds (nil, every library kind)
 // and the roles the native migration grants.
 type ConvertOptions struct {
-	Schemas                        Schemas
+	Schemas Schemas
+	// Owner is the manager's role: the new schema and everything in it are
+	// its, as the manager's own migrations need (the superuser only raises
+	// the fence and sets the contract role's limits).
+	Owner                          string
 	UIRole, ReadRole, ContractRole string
+	// Scheme, when set, holds the kinds' Go types: each converted object
+	// must convert into its own.
+	Scheme *runtime.Scheme
 	// mutate, for a test, changes an object as it is converted: the
 	// checks must name it.
 	mutate func(*unstructured.Unstructured)
@@ -70,6 +79,13 @@ type KindReport struct {
 	// OrphanKeys are the label, annotation and finalizer keys no share
 	// owns (design 5.6b), removed: "<namespace>/<name> <path>".
 	OrphanKeys []string
+	// OrphanCounts are how many objects each orphan key (its path) was
+	// removed from: the list a person reads before the window.
+	OrphanCounts map[string]int
+	// DeletingUnheld are the objects marked deleted whose last finalizer
+	// was an orphan: with none left, their deletion completes at their next
+	// write.
+	DeletingUnheld []string
 	// NullMetadata is the objects whose labels or annotations were a null
 	// an apply's release left, which read as absent.
 	NullMetadata int
@@ -98,8 +114,126 @@ func (r *ConvertReport) problems() []string {
 func otherSessions(ctx context.Context, db *sql.DB) (int, error) {
 	var n int
 	err := db.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
-		WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'`).Scan(&n)
+		WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'
+		AND application_name <> $1`, convertApp).Scan(&n)
 	return n, err
+}
+
+// convertApp names the conversion's own sessions, which the fence lets in.
+const convertApp = "libraryconvert"
+
+// withParams is dsn with the connection parameters params set: a URL's
+// query, or a keyword/value string's pairs.
+func withParams(dsn string, params map[string]string) (string, error) {
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		u, err := url.Parse(dsn)
+		if err != nil {
+			return "", err
+		}
+		q := u.Query()
+		for _, k := range keys {
+			q.Set(k, params[k])
+		}
+		// A space as %20: pgx does not read "+" in a query as one.
+		u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
+		return u.String(), nil
+	}
+	out := dsn
+	for _, k := range keys {
+		out += " " + k + "='" + strings.ReplaceAll(params[k], "'", `\'`) + "'"
+	}
+	return out, nil
+}
+
+// asOwner is dsn as the conversion's session acting as owner: what it
+// creates is owner's.
+func asOwner(dsn, owner string) (string, error) {
+	return withParams(dsn, map[string]string{"application_name": convertApp, "options": "-c role=" + owner})
+}
+
+// fenceRoles are the roles the fence closes the database to.
+func (o ConvertOptions) fenceRoles() []string {
+	var out []string
+	for _, r := range []string{o.Owner, o.UIRole, o.ReadRole, o.ContractRole} {
+		if r != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// raiseFence closes the database to PUBLIC and the library's roles, ends
+// their sessions, and checks that no other session is left.
+func raiseFence(ctx context.Context, db *sql.DB, o ConvertOptions) error {
+	var dbname string
+	if err := db.QueryRowContext(ctx, `SELECT current_database()`).Scan(&dbname); err != nil {
+		return err
+	}
+	stmt := `REVOKE CONNECT ON DATABASE ` + pgx.Identifier{dbname}.Sanitize() + ` FROM PUBLIC`
+	for _, r := range o.fenceRoles() {
+		stmt += `, ` + pgx.Identifier{r}.Sanitize()
+	}
+	if _, err := db.ExecContext(ctx, stmt); err != nil {
+		return fmt.Errorf("library: raise the fence: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+		WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'
+		AND application_name <> $1 AND usename = ANY($2)`, convertApp, o.fenceRoles()); err != nil {
+		return fmt.Errorf("library: raise the fence: %w", err)
+	}
+	return checkFence(ctx, db)
+}
+
+// checkFence fails while any session but the conversion's own is
+// connected: one that came in during a conversion fails it.
+func checkFence(ctx context.Context, db *sql.DB) error {
+	n, err := otherSessions(ctx, db)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("library: %d other sessions are connected through the fence", n)
+	}
+	return nil
+}
+
+// Unfence opens the database at dsn again to PUBLIC and the library's
+// roles: the runbook's start step, after the checks.
+func Unfence(ctx context.Context, dsn string, o ConvertOptions) error {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	var dbname string
+	if err := db.QueryRowContext(ctx, `SELECT current_database()`).Scan(&dbname); err != nil {
+		return err
+	}
+	stmt := `GRANT CONNECT ON DATABASE ` + pgx.Identifier{dbname}.Sanitize() + ` TO PUBLIC`
+	for _, r := range o.fenceRoles() {
+		stmt += `, ` + pgx.Identifier{r}.Sanitize()
+	}
+	_, err = db.ExecContext(ctx, stmt)
+	return err
+}
+
+// superuser opens dsn as the conversion's own superuser session.
+func superuser(dsn string) (*sql.DB, error) {
+	own, err := withParams(dsn, map[string]string{"application_name": convertApp})
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("pgx", own)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
 }
 
 // Convert moves the JSON library at dsn to the native storage: the schema
@@ -109,22 +243,24 @@ func otherSessions(ctx context.Context, db *sql.DB) (int, error) {
 // floor at its sequence (every reader lists again), the checks, ANALYZE.
 // It fails, before anything starts, on any problem the checks find.
 func Convert(ctx context.Context, dsn string, o ConvertOptions) (*ConvertReport, error) {
-	db, err := sql.Open("pgx", dsn)
+	if o.Owner == "" {
+		return nil, fmt.Errorf("library: convert: name the manager's role (ConvertOptions.Owner): the new schema is its")
+	}
+	db, err := superuser(dsn)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
-	db.SetMaxOpenConns(1)
-	if n, err := otherSessions(ctx, db); err != nil || n > 0 {
-		return nil, fmt.Errorf("library: convert: %d other sessions are connected; raise the fence first (%v)", n, err)
+	if err := raiseFence(ctx, db, o); err != nil {
+		return nil, err
 	}
+	owner := pgx.Identifier{o.Owner}.Sanitize()
 	for _, stmt := range []string{
 		`ALTER SCHEMA library RENAME TO library_json`,
-		`CREATE SCHEMA library`,
+		`CREATE SCHEMA library AUTHORIZATION ` + owner,
 		`ALTER TABLE library_json.progress SET SCHEMA library`,
 		`ALTER TABLE library_json.cursor SET SCHEMA library`,
 		`ALTER TABLE library_json.owed SET SCHEMA library`,
-		`DROP TABLE IF EXISTS library_json.applied`,
 		`CREATE FUNCTION pg_temp.jsonb_texts(jsonb) RETURNS text[] LANGUAGE sql IMMUTABLE AS
 			$$ SELECT CASE WHEN jsonb_typeof($1) = 'array' THEN ARRAY(SELECT jsonb_array_elements_text($1)) END $$`,
 		`ALTER TABLE library.progress ALTER COLUMN refs TYPE text[] USING pg_temp.jsonb_texts(refs)`,
@@ -133,11 +269,14 @@ func Convert(ctx context.Context, dsn string, o ConvertOptions) (*ConvertReport,
 			return nil, fmt.Errorf("library: convert: %s: %w", stmt, err)
 		}
 	}
-	_ = db.Close()
-	st, err := Open(ctx, dsn, Options{Migrate: true, Storage: StorageNative, Schemas: o.Schemas,
+	ownerDSN, err := asOwner(dsn, o.Owner)
+	if err != nil {
+		return nil, err
+	}
+	st, err := Open(ctx, ownerDSN, Options{Migrate: true, Storage: StorageNative, Schemas: o.Schemas,
 		UIRole: o.UIRole, ReadRole: o.ReadRole, ContractRole: o.ContractRole, MaxConns: 2})
 	if err != nil {
-		return nil, fmt.Errorf("library: convert: migrate the native layout: %w", err)
+		return nil, fmt.Errorf("library: convert: migrate the native layout as %s: %w", o.Owner, err)
 	}
 	defer func() { _ = st.Close() }()
 	report := &ConvertReport{}
@@ -147,17 +286,57 @@ func Convert(ctx context.Context, dsn string, o ConvertOptions) (*ConvertReport,
 		if err := st.convertKind(ctx, sch, o, k); err != nil {
 			return report, err
 		}
-		if err := st.checkKind(ctx, sch, k); err != nil {
+		if err := st.checkKind(ctx, sch, o, k); err != nil {
 			return report, err
 		}
 	}
 	if _, err := st.db.ExecContext(ctx, `ANALYZE`); err != nil {
 		return report, fmt.Errorf("library: convert: analyze: %w", err)
 	}
+	// The contract role's limits: ALTER ROLE ... SET is the superuser's.
+	if o.ContractRole != "" {
+		for _, limit := range contractLimits {
+			if _, err := db.ExecContext(ctx, `ALTER ROLE `+pgx.Identifier{o.ContractRole}.Sanitize()+` `+limit); err != nil {
+				return report, fmt.Errorf("library: convert: limit %s: %w", o.ContractRole, err)
+			}
+		}
+	}
 	if p := report.problems(); len(p) > 0 {
 		return report, fmt.Errorf("library: convert: the checks found %d problems: %s", len(p), strings.Join(p, "; "))
 	}
+	if err := checkFence(ctx, db); err != nil {
+		return report, fmt.Errorf("library: convert: %w", err)
+	}
 	return report, nil
+}
+
+// Abort undoes a conversion that has not started anything, completed or
+// failed partway: the manager's memory (progress, cursor, owed) moves back
+// into library_json, refs to jsonb, the new library is dropped and
+// library_json is library again. It reads no native row. The fence stays
+// up: the runbook lowers it.
+func Abort(ctx context.Context, dsn string, o ConvertOptions) error {
+	db, err := superuser(dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	if err := raiseFence(ctx, db, o); err != nil {
+		return err
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE library.progress ALTER COLUMN refs TYPE jsonb USING to_jsonb(refs)`,
+		`ALTER TABLE library.progress SET SCHEMA library_json`,
+		`ALTER TABLE library.cursor SET SCHEMA library_json`,
+		`ALTER TABLE library.owed SET SCHEMA library_json`,
+		`DROP SCHEMA library CASCADE`,
+		`ALTER SCHEMA library_json RENAME TO library`,
+	} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("library: abort: %s: %w", stmt, err)
+		}
+	}
+	return nil
 }
 
 // jsonRow is one row of a JSON kind table.
@@ -272,6 +451,18 @@ func (s *Store) convertKind(ctx context.Context, sch *Schema, o ConvertOptions, 
 			}
 			for _, p := range orphans {
 				k.OrphanKeys = append(k.OrphanKeys, r.namespace+"/"+r.name+" "+p)
+				if k.OrphanCounts == nil {
+					k.OrphanCounts = map[string]int{}
+				}
+				k.OrphanCounts[p]++
+			}
+			if u.GetDeletionTimestamp() != nil && len(u.GetFinalizers()) == 0 {
+				for _, p := range orphans {
+					if strings.HasPrefix(p, "metadata.finalizers[") {
+						k.DeletingUnheld = append(k.DeletingUnheld, r.namespace+"/"+r.name)
+						break
+					}
+				}
 			}
 			if o.mutate != nil {
 				o.mutate(u)
@@ -446,7 +637,7 @@ func firstDifference(x, y any, path string) string {
 // each object reads back natively as the original reads (normalised and
 // defaulted as a reader sees it) at its version; the counts and the head
 // match; every list's length column equals its rows.
-func (s *Store) checkKind(ctx context.Context, sch *Schema, k *KindReport) error {
+func (s *Store) checkKind(ctx context.Context, sch *Schema, o ConvertOptions, k *KindReport) error {
 	l, err := sch.Layout()
 	if err != nil {
 		return err
@@ -471,6 +662,17 @@ func (s *Store) checkKind(ctx context.Context, sch *Schema, k *KindReport) error
 		}
 		if d, err := differenceAsRead(defaulted, got); err != nil || d != "" {
 			k.Problems = append(k.Problems, fmt.Sprintf("%s/%s reads back otherwise (at %s)", r.namespace, r.name, d))
+		}
+		if o.Scheme != nil {
+			// It converts into its Go type: real data shapes random
+			// objects may not reach.
+			typed, err := o.Scheme.New(sch.GVK)
+			if err == nil {
+				err = runtime.DefaultUnstructuredConverter.FromUnstructured(got.Object, typed)
+			}
+			if err != nil {
+				k.Problems = append(k.Problems, fmt.Sprintf("%s/%s does not convert to its Go type: %v", r.namespace, r.name, err))
+			}
 		}
 		return nil
 	})
@@ -515,105 +717,120 @@ func (s *Store) checkKind(ctx context.Context, sch *Schema, k *KindReport) error
 // live object, at its version, with empty ownership records -- server-side
 // apply learns ownership again as each manager applies -- so nothing
 // written since the conversion is lost. The native schema is kept as
-// library_native. dump is a file it writes the objects to first.
+// library_native; the JSON tables are the owner's, each kind loaded in one
+// transaction (its stamp off and on again inside it). dump is the file
+// prefix it writes each kind's objects to first.
 func Reverse(ctx context.Context, dsn, dump string, o ConvertOptions) (*ConvertReport, error) {
-	st, err := Open(ctx, dsn, Options{Storage: StorageNative, Schemas: o.Schemas, MaxConns: 2})
+	if o.Owner == "" {
+		return nil, fmt.Errorf("library: reverse: name the manager's role (ConvertOptions.Owner): the new schema is its")
+	}
+	db, err := superuser(dsn)
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Create(dump)
-	if err != nil {
-		_ = st.Close()
+	defer func() { _ = db.Close() }()
+	if err := raiseFence(ctx, db, o); err != nil {
 		return nil, err
 	}
-	w := bufio.NewWriter(f)
-	enc := json.NewEncoder(w)
-	heads := map[string]int64{}
+	ownerDSN, err := asOwner(dsn, o.Owner)
+	if err != nil {
+		return nil, err
+	}
+	st, err := Open(ctx, ownerDSN, Options{Storage: StorageNative, Schemas: o.Schemas, MaxConns: 2})
+	if err != nil {
+		return nil, err
+	}
 	kinds := st.schemas.Sorted()
+	heads := map[string]int64{}
+	files := map[string]string{}
 	for _, sch := range kinds {
-		if _, err := st.listNative(ctx, sch, "", selection{}, func(u *unstructured.Unstructured) error {
-			return enc.Encode(map[string]any{"kind": sch.GVK.Kind, "object": u.Object})
-		}); err != nil {
-			_ = st.Close()
-			return nil, fmt.Errorf("library: reverse: dump %s: %w", sch.GVK.Kind, err)
-		}
-		head, err := st.Head(ctx, sch)
+		files[sch.GVK.Kind] = dump + "." + sch.Table + ".jsonl"
+		f, err := os.Create(files[sch.GVK.Kind])
 		if err != nil {
 			_ = st.Close()
 			return nil, err
 		}
-		heads[sch.GVK.Kind] = head
+		w := bufio.NewWriter(f)
+		enc := json.NewEncoder(w)
+		_, err = st.listNative(ctx, sch, "", selection{}, func(u *unstructured.Unstructured) error { return enc.Encode(u.Object) })
+		if err == nil {
+			err = w.Flush()
+		}
+		_ = f.Close()
+		if err != nil {
+			_ = st.Close()
+			return nil, fmt.Errorf("library: reverse: dump %s: %w", sch.GVK.Kind, err)
+		}
+		if heads[sch.GVK.Kind], err = st.Head(ctx, sch); err != nil {
+			_ = st.Close()
+			return nil, err
+		}
 	}
-	if err := w.Flush(); err != nil {
-		return nil, err
-	}
-	_ = f.Close()
 	_ = st.Close()
 
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	if n, err := otherSessions(ctx, db); err != nil || n > 0 {
-		_ = db.Close()
-		return nil, fmt.Errorf("library: reverse: %d other sessions are connected; raise the fence first (%v)", n, err)
-	}
+	owner := pgx.Identifier{o.Owner}.Sanitize()
 	for _, stmt := range []string{
 		`ALTER SCHEMA library RENAME TO library_native`,
-		`CREATE SCHEMA library`,
+		`CREATE SCHEMA library AUTHORIZATION ` + owner,
 		`ALTER TABLE library_native.progress SET SCHEMA library`,
 		`ALTER TABLE library_native.cursor SET SCHEMA library`,
 		`ALTER TABLE library_native.owed SET SCHEMA library`,
 		`ALTER TABLE library.progress ALTER COLUMN refs TYPE jsonb USING to_jsonb(refs)`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			_ = db.Close()
 			return nil, fmt.Errorf("library: reverse: %s: %w", stmt, err)
 		}
 	}
-	_ = db.Close()
-	js, err := Open(ctx, dsn, Options{Migrate: true, Storage: StorageJSON, Schemas: o.Schemas,
+	js, err := Open(ctx, ownerDSN, Options{Migrate: true, Storage: StorageJSON, Schemas: o.Schemas,
 		UIRole: o.UIRole, ReadRole: o.ReadRole, MaxConns: 2})
 	if err != nil {
-		return nil, fmt.Errorf("library: reverse: migrate the JSON layout: %w", err)
+		return nil, fmt.Errorf("library: reverse: migrate the JSON layout as %s: %w", o.Owner, err)
 	}
 	defer func() { _ = js.Close() }()
 	report := &ConvertReport{}
-	byKind := map[string]*KindReport{}
 	for _, sch := range kinds {
 		k := &KindReport{Kind: sch.GVK.Kind, Head: heads[sch.GVK.Kind]}
-		byKind[sch.GVK.Kind] = k
 		report.Kinds = append(report.Kinds, k)
-		if _, err := js.db.ExecContext(ctx, `ALTER TABLE library.`+sch.Table+` DISABLE TRIGGER stamp`); err != nil {
+		if err := js.loadJSONKind(ctx, sch, files[sch.GVK.Kind], heads[sch.GVK.Kind], k); err != nil {
 			return report, err
 		}
 	}
-	in, err := os.Open(dump)
+	if err := checkFence(ctx, db); err != nil {
+		return report, fmt.Errorf("library: reverse: %w", err)
+	}
+	return report, nil
+}
+
+// loadJSONKind writes a kind's dumped objects as JSON rows at their
+// versions and its head with its floor at its sequence, in one
+// transaction, the stamp off inside it: a failure leaves the trigger on.
+func (s *Store) loadJSONKind(ctx context.Context, sch *Schema, file string, head int64, k *KindReport) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return report, err
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE library.`+sch.Table+` DISABLE TRIGGER stamp`); err != nil {
+		return err
+	}
+	in, err := os.Open(file)
+	if err != nil {
+		return err
 	}
 	defer func() { _ = in.Close() }()
 	dec := json.NewDecoder(bufio.NewReader(in))
-	tables := map[string]string{}
-	for _, sch := range kinds {
-		tables[sch.GVK.Kind] = sch.Table
-	}
 	for dec.More() {
-		var line struct {
-			Kind   string          `json:"kind"`
-			Object json.RawMessage `json:"object"`
-		}
-		if err := dec.Decode(&line); err != nil {
-			return report, fmt.Errorf("library: reverse: read the dump: %w", err)
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return fmt.Errorf("library: reverse: read the dump: %w", err)
 		}
 		u := &unstructured.Unstructured{}
-		if err := utiljson.Unmarshal(line.Object, &u.Object); err != nil { // int64 kept whole
-			return report, fmt.Errorf("library: reverse: read the dump: %w", err)
+		if err := utiljson.Unmarshal(raw, &u.Object); err != nil { // int64 kept whole
+			return fmt.Errorf("library: reverse: read the dump: %w", err)
 		}
 		version, err := strconv.ParseInt(u.GetResourceVersion(), 10, 64)
 		if err != nil {
-			return report, err
+			return err
 		}
 		status, hasStatus := u.Object["status"]
 		body := u.DeepCopy()
@@ -622,29 +839,27 @@ func Reverse(ctx context.Context, dsn, dump string, o ConvertOptions) (*ConvertR
 		unstructured.RemoveNestedField(body.Object, "metadata", "managedFields")
 		bodyJSON, err := json.Marshal(body.Object)
 		if err != nil {
-			return report, err
+			return err
 		}
 		var statusJSON any
 		if hasStatus && status != nil {
 			b, err := json.Marshal(status)
 			if err != nil {
-				return report, err
+				return err
 			}
 			statusJSON = string(b)
 		}
-		if _, err := js.db.ExecContext(ctx, `INSERT INTO library.`+tables[line.Kind]+` (namespace, name, version, body, status, managed)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO library.`+sch.Table+` (namespace, name, version, body, status, managed)
 			VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, '[]'::jsonb)`, u.GetNamespace(), u.GetName(), version, string(bodyJSON), statusJSON); err != nil {
-			return report, fmt.Errorf("library: reverse %s %s/%s: %w", line.Kind, u.GetNamespace(), u.GetName(), err)
+			return fmt.Errorf("library: reverse %s %s/%s: %w", sch.GVK.Kind, u.GetNamespace(), u.GetName(), err)
 		}
-		byKind[line.Kind].Objects++
+		k.Objects++
 	}
-	for _, sch := range kinds {
-		if _, err := js.db.ExecContext(ctx, `UPDATE library.head SET seq = $2, floor = $2 WHERE kind = $1`, sch.GVK.Kind, heads[sch.GVK.Kind]); err != nil {
-			return report, err
-		}
-		if _, err := js.db.ExecContext(ctx, `ALTER TABLE library.`+sch.Table+` ENABLE TRIGGER stamp`); err != nil {
-			return report, err
-		}
+	if _, err := tx.ExecContext(ctx, `UPDATE library.head SET seq = $2, floor = $2 WHERE kind = $1`, sch.GVK.Kind, head); err != nil {
+		return err
 	}
-	return report, nil
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE library.`+sch.Table+` ENABLE TRIGGER stamp`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
