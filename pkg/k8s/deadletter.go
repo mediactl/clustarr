@@ -149,6 +149,16 @@ func MarkDeadLettered(obj client.Object, conditions *[]metav1.Condition) bool {
 //	For(&v1alpha1.Movie{}, builder.WithPredicates(
 //	    k8s.Or(k8s.GenerationChanged(), k8s.DeadLetteredAnnotationChanged())))
 func DeadLetteredAnnotationChanged() predicate.Predicate {
+	return projected(deadLetteredAnnotationChanged(), "deadLettered", func(o client.Object) string {
+		v, ok := o.GetAnnotations()[AnnotationDeadLettered]
+		if !ok {
+			return "\x00"
+		}
+		return v
+	})
+}
+
+func deadLetteredAnnotationChanged() predicate.Predicate {
 	value := func(o client.Object) (string, bool) {
 		if o == nil {
 			return "", false
