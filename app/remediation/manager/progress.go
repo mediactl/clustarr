@@ -21,10 +21,12 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/app/remediation"
@@ -226,6 +228,34 @@ func (s storeStart) RepairIndexOrphans(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// KeysWhere is kind's keys whose selectable field equals value
+// (remediation.InflightReader): a key read, no body decoded.
+func (s storeStart) KeysWhere(ctx context.Context, kind, field, value string) ([]types.NamespacedName, error) {
+	sch, err := s.schemaOf(kind)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.Keys(ctx, sch, "", fields.OneTermEqualSelector(field, value), nil)
+}
+
+// IndexedKeys is kind's keys indexed under ix with a value that starts
+// with prefix (remediation.InflightReader), from the index rows; an index
+// the leader's indexer is still building is remediation.ErrIndexNotReady.
+func (s storeStart) IndexedKeys(ctx context.Context, kind, ix, prefix string) ([]types.NamespacedName, error) {
+	sch, err := s.schemaOf(kind)
+	if err != nil {
+		return nil, err
+	}
+	usable, err := s.store.IndexUsable(ctx, sch, ix)
+	if err != nil {
+		return nil, err
+	}
+	if !usable {
+		return nil, fmt.Errorf("%s %s: %w", kind, ix, remediation.ErrIndexNotReady)
+	}
+	return s.store.IndexFirst(ctx, sch, "", ix, prefix, math.MaxInt32)
 }
 
 // schemaOf is kind's schema in the store.

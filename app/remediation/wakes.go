@@ -173,6 +173,9 @@ type wakeTable struct {
 	// (answercheck.go), timed by clock: the passes' own.
 	answers map[Key]*answerCheck
 	clock   func() time.Time
+	// inflight reads the keys with work in flight (D2), nil when the loop
+	// has no store to read them from.
+	inflight func(ctx context.Context) ([]Key, error)
 }
 
 // StartMode is how a manager's start finds its work (--remediation-start;
@@ -681,10 +684,11 @@ var rawRecovery = map[string]string{
 	"engines/clustarr-engines":   RecoverFloor,
 	"ledger":                     RecoverInFlight,
 	"seed/clustarr-transfers":    RecoverFloor,
-	// A download waiting for a slot is Pending with the NoSlot reason, which
-	// is not among the phases a start enqueues, and an engine scaled to
-	// zero sends no record to wake it by: owed, until that phase is.
-	"slots/wake": RecoverOwed,
+	// A download waiting for a slot is Pending with the NoSlot reason: the
+	// start reads it through the download index's slotwait values (D2,
+	// InflightKeys), since an engine scaled to zero sends no record to wake
+	// it by.
+	"slots/wake": RecoverInFlight,
 }
 
 // SourceRecovery is how a restart recovers raw source name's wakes; false
