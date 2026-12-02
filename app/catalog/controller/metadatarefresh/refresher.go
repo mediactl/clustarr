@@ -48,6 +48,8 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/metadatainputs"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
@@ -81,6 +83,9 @@ type RefreshDeps struct {
 	// Client reads the annotated object's metadata and patches the
 	// annotation away. It never writes spec or status.
 	Client client.Client
+	// Library, when set, watches the library kinds' requests through their
+	// change feeds (the ADR-0025 batch, E3).
+	Library *library.Store
 	// Bus publishes the forced task.
 	Bus events.Publisher
 	// Recorder writes events.k8s.io/v1 Events on the object.
@@ -104,15 +109,53 @@ func NewRefresher(d RefreshDeps) *Refresher { return &Refresher{Deps: d} }
 
 // SetupWithManager registers one metadata-only controller per kind.
 func (r *Refresher) SetupWithManager(mgr ctrl.Manager) error {
+	if err := RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
+		return err
+	}
 	for gvk, kind := range refreshKinds {
-		obj := &metav1.PartialObjectMetadata{}
-		obj.SetGroupVersionKind(gvk)
-		if err := ctrl.NewControllerManagedBy(mgr).
-			Named("metadata-refresh-"+strings.ToLower(gvk.Kind)).
-			For(obj, builder.WithPredicates(refreshRequested())).
-			WithOptions(controller.Options{RecoverPanic: new(true), ReconciliationTimeout: time.Minute}).
+		b := ctrl.NewControllerManagedBy(mgr).Named("metadata-refresh-" + strings.ToLower(gvk.Kind))
+		var sch *library.Schema
+		if r.Deps.Library != nil {
+			sch = r.Deps.Library.Schemas().For(gvk)
+		}
+		if sch != nil {
+			// A library kind: its requests from its change feed, and those
+			// made while no manager ran from its index (E3).
+			newObj := func() client.Object { o, _ := mgr.GetScheme().New(gvk); return o.(client.Object) }
+			b = b.WatchesRawSource(libfeed.Marked(libfeed.MarkedOptions{
+				Store: r.Deps.Library, Schema: sch, New: newObj, Consumer: "metadata-refresh",
+				Marker: func(o client.Object) (string, bool) { v, ok := o.GetAnnotations()[AnnotationRefresh]; return v, ok },
+				Index:  RefreshIndex, Value: "true",
+			}))
+		} else {
+			obj := &metav1.PartialObjectMetadata{}
+			obj.SetGroupVersionKind(gvk)
+			b = b.For(obj, builder.WithPredicates(refreshRequested()))
+		}
+		if err := b.WithOptions(controller.Options{RecoverPanic: new(true), ReconciliationTimeout: time.Minute}).
 			Complete(&refreshKind{r: r, gvk: gvk, kind: kind}); err != nil {
 			return fmt.Errorf("metadata: refresh controller for %s: %w", gvk.Kind, err)
+		}
+	}
+	return nil
+}
+
+// RefreshIndex indexes the library kinds' objects carrying the refresh
+// annotation: what a start reads of the requests made while no manager ran
+// (E3).
+const RefreshIndex = "metadata.refresh.requested"
+
+// RegisterIndexes registers RefreshIndex on the library kinds with metadata
+// of their own.
+func RegisterIndexes(ctx context.Context, idx client.FieldIndexer) error {
+	for _, obj := range []client.Object{&catalogv1alpha1.Album{}, &catalogv1alpha1.Book{}, &catalogv1alpha1.Audiobook{}} {
+		if err := idx.IndexField(ctx, obj, RefreshIndex, func(o client.Object) []string {
+			if _, ok := o.GetAnnotations()[AnnotationRefresh]; ok {
+				return []string{"true"}
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("metadata: register %s: %w", RefreshIndex, err)
 		}
 	}
 	return nil

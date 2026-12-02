@@ -52,6 +52,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/lastrun"
+	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/quality/catalogue"
 )
 
@@ -60,6 +61,9 @@ import (
 // wanted sweep, both from the embedded k8s.Options.
 type Options struct {
 	k8s.Options
+	// Library, when set, feeds history replay and metadata refresh from the
+	// library kinds' change feeds (the ADR-0025 batch, E3).
+	Library *library.Store
 	// DLQProjector is the manager's one DLQ projector, which cmd/manager
 	// shares with its advisory intake (the second net, ADR-0019 §8.5); nil
 	// builds one (NewDLQProjector).
@@ -91,7 +95,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	if err := registerHistory(mgr, bus, o.DLQProjector); err != nil {
 		return err
 	}
-	return registerReplay(mgr, bus)
+	return registerReplay(mgr, bus, o.Library)
 }
 
 // NewDLQProjector is the manager's DLQ projector: recorder
@@ -135,13 +139,13 @@ func registerHistory(mgr ctrl.Manager, bus events.Bus, proj *historyworker.DLQPr
 // the lease (R9): a metadata-only controller per annotatable kind that reads
 // a dead letter back off CLUSTARR_DLQ and republishes it. Without a
 // JetStream DLQ reader nothing is registered.
-func registerReplay(mgr ctrl.Manager, bus events.Bus) error {
+func registerReplay(mgr ctrl.Manager, bus events.Bus, lib *library.Store) error {
 	reader, replayable := history.DLQReaderFor(bus)
 	if !replayable {
 		return nil
 	}
 	if err := replay.NewReplayer(replay.ReplayDeps{
-		Client: mgr.GetClient(), Bus: bus, DLQ: reader, Recorder: mgr.GetEventRecorder("clustarr-replay"),
+		Client: mgr.GetClient(), Bus: bus, DLQ: reader, Recorder: mgr.GetEventRecorder("clustarr-replay"), Library: lib,
 	}).SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("catalog: dlq replay: %w", err)
 	}
@@ -270,7 +274,7 @@ func registerControllers(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	// one metadata-only controller per kind with metadata of its own, beside
 	// the reconcilers that publish the scheduled refreshes.
 	if err := metadatarefresh.NewRefresher(metadatarefresh.RefreshDeps{
-		Client: c, Bus: bus, Recorder: mgr.GetEventRecorder("metadata-refresh"),
+		Client: c, Bus: bus, Recorder: mgr.GetEventRecorder("metadata-refresh"), Library: o.Library,
 	}).SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("catalog: metadata refresh: %w", err)
 	}

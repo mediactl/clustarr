@@ -3,6 +3,8 @@ kind: Issue
 metadata:
   name: saga-1-rich
   namespace: media
+  annotations:
+    clustarr.io/replay: "2026-12-02T12:00:00Z"
 spec:
   comicRef: saga
 status:

@@ -41,6 +41,8 @@ import (
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mediactl/clustarr/app/catalog/controller/metadatarefresh"
+	"github.com/mediactl/clustarr/app/catalog/history/replay"
 	"github.com/mediactl/clustarr/app/import/controller/librarydelete"
 	"github.com/mediactl/clustarr/app/import/controller/missingfile"
 	"github.com/mediactl/clustarr/app/remediation"
@@ -76,6 +78,8 @@ func libraryIndexes(t *testing.T, scheme *runtime.Scheme) (*libindex.Registry, l
 	require.NoError(t, librarydelete.RegisterIndexes(ctx, idx))
 	require.NoError(t, mfindex.RegisterTranscodeProfile(ctx, idx))
 	require.NoError(t, mfindex.RegisterSubtitleProfile(ctx, idx))
+	require.NoError(t, replay.RegisterIndexes(ctx, idx))
+	require.NoError(t, metadatarefresh.RegisterIndexes(ctx, idx))
 	return reg, schemas
 }
 

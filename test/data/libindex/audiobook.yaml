@@ -3,6 +3,9 @@ kind: Audiobook
 metadata:
   name: guards-guards-rich
   namespace: media
+  annotations:
+    clustarr.io/replay: "2026-12-02T12:00:00Z"
+    clustarr.io/refresh-metadata: "2026-12-02T12:00:00Z"
 spec:
   bookRef: guards-guards-book
   qualityProfileRef: audio
