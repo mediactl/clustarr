@@ -19,12 +19,14 @@ package itemtest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/uuid"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
@@ -66,7 +68,7 @@ func Entry(id string, phase commonv1.DownloadPhase) catalogv1alpha1.DownloadEntr
 }
 
 // SeedEntries applies entries as obj's whole status.downloads under
-// k8s.ManagerGrab -- a test's stand-in for the grab and downloads stages,
+// k8s.ManagerCatalog -- a test's stand-in for the grab and downloads stages,
 // whose entries ride the item's own catalog apply in production
 // (itempass). An item reconciler re-sends the entries it reads, so its next
 // apply co-owns them. No item watch wakes on this write (the stages decide
@@ -86,6 +88,16 @@ func SeedEntries(ctx context.Context, c client.Client, obj client.Object, entrie
 		}
 		list = append(list, m)
 	}
+	// A merge patch under the owner, not an apply: an apply as catalog with
+	// downloads alone would release the rest of catalog's status.
+	var downloads any = list
+	if len(list) == 0 {
+		downloads = nil
+	}
+	body, err := json.Marshal(map[string]any{"status": map[string]any{"downloads": downloads}})
+	if err != nil {
+		return err
+	}
 	u := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": gvk.GroupVersion().String(),
 		"kind":       gvk.Kind,
@@ -93,8 +105,7 @@ func SeedEntries(ctx context.Context, c client.Client, obj client.Object, entrie
 			"name":      obj.GetName(),
 			"namespace": obj.GetNamespace(),
 		},
-		"status": map[string]any{"downloads": list},
 	}}
-	_, err = k8s.PatchStatusUnstructured(ctx, c, k8s.ManagerGrab, u)
-	return err
+	return c.Status().Patch(ctx, u, client.RawPatch(types.MergePatchType, body), //nolint:forbidigo // a test's stand-in for catalog's downloads write
+		client.FieldOwner(k8s.ManagerCatalog.String()))
 }

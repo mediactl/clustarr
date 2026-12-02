@@ -122,7 +122,7 @@ func TestTheItemArmWakesTheItemsAFileCovers(t *testing.T) {
 
 	// A label alone wakes no item.
 	before = movies.count("arm", "heat")
-	require.NoError(t, c.Patch(ctx, heat.DeepCopy(), client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"labels":{"tier":"hd"}}}`))))
+	require.NoError(t, e.As(k8s.ManagerUI.String()).Patch(ctx, heat.DeepCopy(), client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"labels":{"tier":"hd"}}}`))))
 	require.Never(t, func() bool { return movies.count("arm", "heat") > before }, 2*time.Second, 50*time.Millisecond, "a label woke the movie")
 
 	// A file going wakes every item it covered.
@@ -200,11 +200,12 @@ func TestAnEpisodeHasFileFlipWakesItsSeriesKey(t *testing.T) {
 	require.Eventually(t, func() bool { return shows.count("flip", "show") > 0 }, 10*time.Second, 20*time.Millisecond, "setup: the phase change woke the series")
 	before, other := shows.count("flip", "show"), shows.count("flip", "other")
 
-	apply("show-s01e01", catalogac.EpisodeStatus().WithPhase(catalogv1alpha1.EpisodePhaseWanted).WithTitle("Pilot"))
+	_, err := k8s.PatchStatus(ctx, e.Admin, k8s.ManagerCatalogSeries, catalogac.Episode("show-s01e01", "flip").WithStatus(catalogac.EpisodeStatus().WithTitle("Pilot")))
+	require.NoError(t, err)
 	require.Never(t, func() bool { return shows.count("flip", "show") > before }, 2*time.Second, 50*time.Millisecond,
 		"a title write woke the series")
 
-	apply("show-s01e01", catalogac.EpisodeStatus().WithPhase(catalogv1alpha1.EpisodePhaseWanted).WithTitle("Pilot").WithHasFile(true))
+	apply("show-s01e01", catalogac.EpisodeStatus().WithPhase(catalogv1alpha1.EpisodePhaseWanted).WithHasFile(true))
 	require.Eventually(t, func() bool { return shows.count("flip", "show") > before }, 10*time.Second, 20*time.Millisecond,
 		"a hasFile flip did not wake its series")
 	assert.Equal(t, other, shows.count("flip", "other"), "another series woke")

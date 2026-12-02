@@ -78,6 +78,7 @@ const ns = "default"
 type harness struct {
 	cfg     *rest.Config
 	c       client.Client // uncached, field owner "transcode-test"
+	ui      client.Client // the same, as the ui's field owner: a person's labels and intents
 	raw     *membus.Bus
 	bus     *harnessBus // what the loop and admission publish through
 	ledger  *admission.Ledger
@@ -153,6 +154,7 @@ func newHarness(t *testing.T, o harnessOptions) *harness {
 			return err
 		}
 		h.c = client.WithFieldOwner(c, "transcode-test")
+		h.ui = client.WithFieldOwner(c, k8s.ManagerUI.String())
 		h.fixtures(t)
 		if o.seed != nil {
 			o.seed(h)
@@ -419,14 +421,14 @@ func seedStatus(t *testing.T, c client.Client, mf *catalogv1alpha1.MediaFile, st
 func (h *harness) poke(t *testing.T, mf *catalogv1alpha1.MediaFile) {
 	t.Helper()
 	patch := fmt.Appendf(nil, `{"metadata":{"labels":{"test.clustarr.io/poke":"%d"}}}`, h.pokes.Add(1))
-	require.NoError(t, h.c.Patch(context.Background(), mf.DeepCopy(), client.RawPatch(types.MergePatchType, patch)))
+	require.NoError(t, h.ui.Patch(context.Background(), mf.DeepCopy(), client.RawPatch(types.MergePatchType, patch)))
 }
 
 // annotate sets one annotation on mf.
 func (h *harness) annotate(t *testing.T, mf *catalogv1alpha1.MediaFile, key, v string) {
 	t.Helper()
 	patch := fmt.Appendf(nil, `{"metadata":{"annotations":{%q:%q}}}`, key, v)
-	require.NoError(t, h.c.Patch(context.Background(), mf.DeepCopy(), client.RawPatch(types.MergePatchType, patch)))
+	require.NoError(t, h.ui.Patch(context.Background(), mf.DeepCopy(), client.RawPatch(types.MergePatchType, patch)))
 }
 
 // worker serves the profile's class pool with a stub Process, through the

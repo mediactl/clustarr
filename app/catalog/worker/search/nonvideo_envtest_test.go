@@ -78,9 +78,10 @@ func createKidA(t *testing.T, ctx context.Context, c client.Client, ns, profile 
 	}))
 	released := metav1.NewTime(time.Date(2000, 10, 2, 0, 0, 0, 0, time.UTC))
 	_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalog, catalogac.Album("radiohead-kid-a", ns).WithStatus(
-		catalogac.AlbumStatus().
-			WithPhase(catalogv1alpha1.AlbumPhaseWanted).
-			WithMetadata(catalogac.AlbumMetadata().WithTitle("Kid A").WithReleaseDate(released))))
+		catalogac.AlbumStatus().WithPhase(catalogv1alpha1.AlbumPhaseWanted)))
+	require.NoError(t, err)
+	_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, catalogac.Album("radiohead-kid-a", ns).WithStatus(
+		catalogac.AlbumStatus().WithMetadata(catalogac.AlbumMetadata().WithTitle("Kid A").WithReleaseDate(released))))
 	require.NoError(t, err)
 
 	eventually(t, 10*time.Second, "the artist's and album's metadata to reach the cache", func() bool {

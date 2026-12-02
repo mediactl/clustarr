@@ -47,7 +47,7 @@ func TestADeadLetteredAnnotationFoldsIntoTheLoopsCondition(t *testing.T) {
 	assert.Equal(t, k8s.ReasonDeadLettered, c.Reason)
 	assert.Equal(t, time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC), c.LastTransitionTime.UTC(), "dated from the dead letter")
 	assert.Contains(t, c.Message, "clustarr.work.markers.normal.x")
-	assert.ElementsMatch(t, []string{"catalog/status", "import-worker/", "remediationtest/"}, remediationtest.FieldManagerNames(got.ManagedFields))
+	assert.ElementsMatch(t, []string{"catalog/status", "import-worker/", "clustarr-dlq-projector/"}, remediationtest.FieldManagerNames(got.ManagedFields))
 	assert.True(t, remediationtest.ManagesField(got.ManagedFields, "catalog", "status"))
 	e.Annotate(t, nn, k8s.AnnotationDeadLettered, "")
 	e.Pass(t, r, nn)

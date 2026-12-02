@@ -89,10 +89,12 @@ func TestWorkerReadsASeasonOneNumberThroughAnAnimesCount(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Name: ep, Namespace: ns},
 				Spec:       catalogv1alpha1.EpisodeSpec{SeriesRef: s.name, SeasonNumber: p.season, EpisodeNumber: p.number},
 			}))
-			_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalog, catalogac.Episode(ep, ns).WithStatus(
+			_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalogSeries, catalogac.Episode(ep, ns).WithStatus(
 				catalogac.EpisodeStatus().WithAbsoluteNumber(p.absolute).
-					WithAirDate(metav1.NewTime(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))).
-					WithPhase(catalogv1alpha1.EpisodePhaseWanted)))
+					WithAirDate(metav1.NewTime(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)))))
+			require.NoError(t, err)
+			_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalog, catalogac.Episode(ep, ns).WithStatus(
+				catalogac.EpisodeStatus().WithPhase(catalogv1alpha1.EpisodePhaseWanted)))
 			require.NoError(t, err)
 		}
 	}

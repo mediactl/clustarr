@@ -31,6 +31,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/remediationtest"
+	"github.com/mediactl/clustarr/pkg/k8s"
 )
 
 // carryRig is the file loop over four planners that read their blocks the
@@ -121,7 +122,7 @@ func (g *carryRig) move(t *testing.T, to string) {
 	t.Helper()
 	mf := g.e.Get(t, g.nn)
 	mf.Spec.Path = to
-	require.NoError(t, g.e.Admin.Update(context.Background(), mf))
+	require.NoError(t, g.e.As(k8s.ManagerCatalog.String()).Update(context.Background(), mf))
 }
 
 func (g *carryRig) started(t *testing.T) map[remediation.PlannerName]int32 {
@@ -193,7 +194,7 @@ func TestABlockInFlightIsLeftToItsStage(t *testing.T) {
 	// The transcode is queued: written as the stage would have.
 	mf := g.e.Get(t, g.nn)
 	mf.Status.Transcode.Phase = catalogv1alpha1.TranscodePhaseQueued
-	require.NoError(t, g.e.Admin.Status().Update(context.Background(), mf)) //nolint:forbidigo // seeds a stage's stored block
+	require.NoError(t, g.e.As(k8s.ManagerCatalog.String()).Status().Update(context.Background(), mf)) //nolint:forbidigo // seeds a stage's stored block
 	g.e.Pass(t, g.r, g.nn)
 	require.Equal(t, catalogv1alpha1.TranscodePhaseQueued, g.e.Get(t, g.nn).Status.Transcode.Phase, "setup")
 
@@ -217,7 +218,7 @@ func TestALaggingBlockIsCarriedAndStored(t *testing.T) {
 	mf.Status.FormerProbeHashes = []string{hashOf(tv)}
 	mf.Status.Subtitles.ProbeHash = hashOf(tv)
 	mf.Status.Markers.ForProbeHash = hashOf(tv)
-	require.NoError(t, g.e.Admin.Status().Update(context.Background(), mf)) //nolint:forbidigo // seeds a stored status that lags
+	require.NoError(t, g.e.As(k8s.ManagerCatalog.String()).Status().Update(context.Background(), mf)) //nolint:forbidigo // seeds a stored status that lags
 	require.Eventually(t, func() bool {
 		var seen catalogv1alpha1.MediaFile
 		return g.e.Client().Get(context.Background(), g.nn, &seen) == nil && seen.Status.Subtitles != nil &&

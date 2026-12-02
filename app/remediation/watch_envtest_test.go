@@ -30,6 +30,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/remediationtest"
+	"github.com/mediactl/clustarr/pkg/k8s"
 )
 
 // The loop's own status apply never wakes the file (the self-trigger rule);
@@ -52,11 +53,11 @@ func TestOwnStatusWritesNeverEnqueueTheFile(t *testing.T) {
 	assert.Equal(t, 1, passesSeen(), "the loop's own status apply woke the file")
 
 	patch := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+catalogv1alpha1.AnnotationTranscodeRetry+`":"1759700000"}}}`))
-	require.NoError(t, e.Admin.Patch(t.Context(), e.Get(t, nn), patch))
+	require.NoError(t, e.As(k8s.ManagerUI.String()).Patch(t.Context(), e.Get(t, nn), patch))
 	require.Eventually(t, func() bool { return passesSeen() == 2 }, 10*time.Second, 50*time.Millisecond, "an intent annotation did not wake the file")
 
 	patch = client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"labels":{"clustarr.io/transcode-profile":"hevc"}}}`))
-	require.NoError(t, e.Admin.Patch(t.Context(), e.Get(t, nn), patch))
+	require.NoError(t, e.As(k8s.ManagerUI.String()).Patch(t.Context(), e.Get(t, nn), patch))
 	require.Eventually(t, func() bool { return passesSeen() == 3 }, 10*time.Second, 50*time.Millisecond, "a user's label did not wake the file")
 	time.Sleep(2 * time.Second)
 	mu.Lock()

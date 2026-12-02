@@ -35,6 +35,7 @@ import (
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/itemtest"
 	"github.com/mediactl/clustarr/app/remediation/remediationtest"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
@@ -104,7 +105,7 @@ func TestAnItemApplyThatWouldChangeNothingIsNotSent(t *testing.T) {
 			// Anything else writing the item makes it unknown again: the same
 			// declaration is sent once more, then known.
 			patch := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"labels":{"touched":"yes"}}}`))
-			require.NoError(t, e.Admin.Patch(t.Context(), obj.DeepCopyObject().(client.Object), patch))
+			require.NoError(t, e.As(k8s.ManagerUI.String()).Patch(t.Context(), obj.DeepCopyObject().(client.Object), patch))
 			require.Eventually(t, func() bool {
 				cached := obj.DeepCopyObject().(client.Object)
 				return e.Client().Get(t.Context(), client.ObjectKeyFromObject(obj), cached) == nil && cached.GetLabels()["touched"] == "yes"
