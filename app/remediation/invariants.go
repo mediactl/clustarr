@@ -41,6 +41,9 @@ const (
 	driftMediaRefDangling = "media_ref_dangling"
 	driftDuplicatePath    = "duplicate_path"
 	driftIndexStale       = "index_stale"
+	// driftProgressMissing is a key no pass was ever recorded for: only an
+	// event would reach it (the architect's condition A, 2026-12-02).
+	driftProgressMissing = "progress_missing"
 
 	// invariantEvery is how often each invariant runs.
 	invariantEvery = time.Hour
@@ -63,6 +66,7 @@ var invariants = []invariant{
 	{reason: driftMediaRefDangling, planner: "import"},
 	{reason: driftDuplicatePath, planner: "import"},
 	{reason: driftIndexStale, planner: "index"},
+	{reason: driftProgressMissing, planner: "progress"},
 }
 
 // InvariantReader answers the keys that break an invariant, and repairs

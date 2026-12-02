@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -75,15 +76,17 @@ type StartReader interface {
 	// resources of kind a pass was ever recorded for.
 	Handled(ctx context.Context, kind string) (map[types.NamespacedName]string, error)
 	Passed(ctx context.Context, kind string) (map[types.NamespacedName]struct{}, error)
-	// Known reports whether a pass of k has ever been recorded; Unknown
-	// counts a library kind's rows that no pass was ever recorded for.
+	// Known reports whether a pass of k has ever been recorded; Unrecorded
+	// is a library kind's rows that no pass was ever recorded for.
 	Known(ctx context.Context, k Key) (bool, error)
-	Unknown(ctx context.Context, kind string) (int, error)
+	Unrecorded(ctx context.Context, kind string) ([]types.NamespacedName, error)
 	// HasDue reports whether the store holds a due time for k, whenever
 	// it falls.
 	HasDue(ctx context.Context, k Key) (bool, error)
-	// DueOf is k's due time as the store holds it, zero for none.
+	// DueOf is k's due time as the store holds it, zero for none; PassedAt
+	// when a pass of k was last recorded, zero for never.
 	DueOf(ctx context.Context, k Key) (time.Time, error)
+	PassedAt(ctx context.Context, k Key) (time.Time, error)
 }
 
 // StoredCursor is a source's floor as the store holds it.
@@ -339,11 +342,6 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 		if !m.row {
 			continue
 		}
-		n, err := r.Unknown(ctx, m.kind)
-		if err != nil {
-			return err
-		}
-		unknown += n
 		head, err := r.Head(ctx, m.kind)
 		if err != nil {
 			return err
@@ -432,6 +430,7 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 		return err
 	}
 	for _, ks := range state.Kinds {
+		unknown += len(ks.Unrecorded)
 		for _, nn := range ks.Gone {
 			gone = append(gone, resourceName{ks.Kind, nn.Namespace, nn.Name})
 		}
@@ -481,6 +480,9 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	// The custom resources (resources.go). A watch event dealt with from
 	// here on is the later word on its object than what is found now.
 	var res reckonedResources
+	// What the resources changed or deleted while no manager ran wake: the
+	// judge's under full, and passed under resume (reason resource).
+	resWake := map[Key]bool{}
 	if list != nil {
 		_, compare := cursors[resourcesSource]
 		// Each resource is compared at the version its kind's handler was
@@ -495,8 +497,11 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 		w.mu.Lock()
 		w.live = map[resourceName]struct{}{}
 		w.mu.Unlock()
-		if res, err = w.reckonResources(ctx, ws, compare, list, wake); err != nil {
+		if res, err = w.reckonResources(ctx, ws, compare, list, resWake); err != nil {
 			return err
+		}
+		for k := range resWake {
+			wake[k] = false
 		}
 		// The store has been read: the handled versions held for that are
 		// written, and a live event writes its own from here.
@@ -568,9 +573,24 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	case w.mode == StartResume:
 		// A resumed start passes its plan (D3): the judge, which measures a
 		// full start's plan against what the start-up pass wrote, is off.
+		// The plan is what it names, the keys no pass was recorded for, and
+		// what the custom resources changed or deleted while no manager ran
+		// wake -- the last named for the judge alone until 2026-12-02, so
+		// that under resume nothing passed them.
 		sh.armed = false
+		planned := maps.Clone(plan.Keys)
+		for k := range resWake {
+			if planned[k] == "" {
+				planned[k] = reasonResource
+			}
+		}
+		for _, k := range res.unrecorded {
+			if planned[k] == "" {
+				planned[k] = reasonUnrecorded
+			}
+		}
 		select {
-		case w.planned <- plan.Named:
+		case w.planned <- planned:
 		default:
 		}
 	case w.feeds:
@@ -892,6 +912,16 @@ func (sh *shadowStart) leaseHeld(at time.Time) {
 	if sh.leased.IsZero() {
 		sh.leased = at
 	}
+}
+
+// startedAt is when this manager came to hold the lease: the latest start.
+func (sh *shadowStart) startedAt() time.Time {
+	if sh == nil {
+		return time.Time{}
+	}
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	return sh.leased
 }
 
 // wait blocks until the reckoning is made, has failed, or shadowWait has

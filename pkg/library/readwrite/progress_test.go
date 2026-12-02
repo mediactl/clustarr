@@ -475,3 +475,36 @@ func TestAnAuditRequestRunsOnce(t *testing.T) {
 	assert.Equal(t, []readwrite.Key{key("Episode", "a"), key("Episode", "b"), key("MediaFile", "a"), key("Series", "s")}, walked,
 		"every passed key once, in key order")
 }
+
+// TestAPassIsRecordedWithWhenItWasPassed (the architect's condition B,
+// 2026-12-02): a pass's flush records when it passed, which an audit pass
+// that writes reads to tell a key the latest start should have woken from
+// one an event mapping missed; an event's row (refs alone) and a key never
+// passed have none. Falsify by leaving passed_at out of the pass's upsert.
+func TestAPassIsRecordedWithWhenItWasPassed(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 2, 15, 0, 0, 0, time.UTC)
+	p := &readwrite.Progress{DB: st.DB(), Now: func() time.Time { return now }}
+	heat, named, never := key("Episode", "heat"), key("Episode", "named"), key("Episode", "never")
+	p.Passed(heat, p.Begin(heat), readwrite.PassRecord{UID: "u-heat"})
+	p.Named(named, []readwrite.Key{key("Series", "show")})
+	require.NoError(t, p.Flush(ctx))
+
+	at, err := p.PassedAt(ctx, heat)
+	require.NoError(t, err)
+	assert.True(t, now.Equal(at), "passed at the flush: %v", at)
+	for _, k := range []readwrite.Key{named, never} {
+		at, err := p.PassedAt(ctx, k)
+		require.NoError(t, err)
+		assert.True(t, at.IsZero(), "%s was never passed: %v", k.Name, at)
+	}
+
+	// A later pass moves it.
+	now = now.Add(time.Hour)
+	p.Passed(heat, p.Begin(heat), readwrite.PassRecord{UID: "u-heat"})
+	require.NoError(t, p.Flush(ctx))
+	at, err = p.PassedAt(ctx, heat)
+	require.NoError(t, err)
+	assert.True(t, now.Equal(at), "the later pass: %v", at)
+}

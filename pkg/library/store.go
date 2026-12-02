@@ -261,6 +261,11 @@ CREATE INDEX IF NOT EXISTS progress_next_due ON library.progress (next_due) WHER
 -- found by an anti-join wakes them), and the audit lane's order.
 ALTER TABLE library.progress ADD COLUMN IF NOT EXISTS parents text[] NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS progress_audited ON library.progress (audited_at NULLS FIRST);
+-- passed_at: when a pass of the key was last recorded (the flush's time): an
+-- audit pass that writes tells a key no pass reached since the latest start
+-- from one an event mapping missed in steady state (the architect's
+-- condition B, 2026-12-02).
+ALTER TABLE library.progress ADD COLUMN IF NOT EXISTS passed_at timestamptz;
 
 -- audit_request: the on-demand audit (the ADR-0025 batch, C9). One row:
 -- 'manager library audit' writes requested_at; the leader's pacer reads it

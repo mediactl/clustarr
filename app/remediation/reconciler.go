@@ -274,10 +274,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	ctx = context.WithValue(withTriggers(logging.Subsystem(ctx, "remediation"), r.wakes.take(k)), passInfoKey{}, info)
 	defer r.wakes.done()
 	// An audit pass's key's due as it stood before the pass (its own flush
-	// may move it): the drift line needs it (C4).
-	var dueBefore time.Time
+	// may move it): the drift line needs it (C4); and when the key was last
+	// passed before it, which tells a key the start should have woken from
+	// an event mapping missed in steady state (condition B).
+	var dueBefore, lastPass time.Time
 	if auditOnly(Triggers(ctx)) && r.Start != nil {
 		dueBefore, _ = r.Start.DueOf(ctx, k)
+		lastPass, _ = r.Start.PassedAt(ctx, k)
 	}
 	res, err := r.pass(ctx, k)
 	// What this pass leaves its next (read when no source asks meanwhile: a
@@ -292,7 +295,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 		r.OnPassed(k, passBegan)
 	}
 	if planner, drifted := driftOf(Triggers(ctx), dueBefore, now, info); drifted && err == nil {
-		countAuditDrift(ctx, k, Triggers(ctx), planner, info.fields)
+		countAuditDrift(ctx, k, Triggers(ctx), planner, info.fields, driftAt{started: r.wakes.shadowOf().startedAt(), lastPass: lastPass, now: now})
 	}
 	r.auditIndex(ctx, info)
 	// A due beyond the loader's window is on the key's progress row now

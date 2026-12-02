@@ -183,8 +183,9 @@ type reckonedResources struct {
 	changed, deleted int
 	wide             []string
 	// unknown counts the resources that are keys and have no pass
-	// recorded.
-	unknown int
+	// recorded; unrecorded is their keys.
+	unknown    int
+	unrecorded []Key
 }
 
 // reckonResources compares each watched custom resource with what the
@@ -225,6 +226,7 @@ func (w *wakeTable) reckonResources(ctx context.Context, ws *watches, compare bo
 			if isKey {
 				if _, ok := passed[nn]; !ok {
 					out.unknown++
+					out.unrecorded = append(out.unrecorded, Key{Kind: KeyKind(m.kind), Namespace: nn.Namespace, Name: nn.Name})
 				}
 			}
 			// The version the kind's handler was handed in its initial

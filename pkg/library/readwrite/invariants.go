@@ -39,11 +39,22 @@ const (
 	InvariantMediaRefDangling = "media_ref_dangling"
 	InvariantDuplicatePath    = "duplicate_path"
 	InvariantIndexStale       = "index_stale"
+	// InvariantProgressMissing is a row at or below its kind's floor that
+	// no pass was ever recorded for and nothing owes: invisible to a
+	// resumed start's plan, the version lane and the audit lane, which all
+	// read the keys' progress, so only an event would reach it (the
+	// architect's condition A, 2026-12-02). A row past the floor is in
+	// flight, its wakes not yet passed, and is not read.
+	InvariantProgressMissing = "progress_missing"
 )
 
 // InvariantIndexes names the index the MediaFile invariants read: the
-// item a file backs ("<mediaKind>/<name>") and its path.
-type InvariantIndexes struct{ Item, Path string }
+// item a file backs ("<mediaKind>/<name>") and its path; and FloorSource
+// the cursor source a library kind's floor is stored under.
+type InvariantIndexes struct {
+	Item, Path  string
+	FloorSource func(kind string) string
+}
 
 // InvariantQuery is one statement of a reason, for one kind: its args end
 // with the limit.
@@ -76,6 +87,16 @@ WHERE g.kind = $1 AND g.uid <> '' AND NOT EXISTS (SELECT 1 FROM ` + t + ` o WHER
 		case InvariantOwedOrphan:
 			out = append(out, InvariantQuery{kind, `SELECT w.namespace, w.name FROM library.owed w
 WHERE w.kind = $1 AND NOT EXISTS (SELECT 1 FROM ` + t + ` o WHERE o.namespace = w.namespace AND o.name = w.name) LIMIT $2`, []any{kind, limit}})
+		case InvariantProgressMissing:
+			if ix.FloorSource == nil {
+				return nil, fmt.Errorf("library: the %s invariant needs the floors' sources", reason)
+			}
+			out = append(out, InvariantQuery{kind, `SELECT o.namespace, o.name FROM ` + t + ` o
+JOIN library.cursor c ON c.source = $1
+WHERE o.version <= c.floor
+AND NOT EXISTS (SELECT 1 FROM library.progress g WHERE g.kind = $2 AND g.namespace = o.namespace AND g.name = o.name AND g.uid <> '')
+AND NOT EXISTS (SELECT 1 FROM library.owed w WHERE w.kind = $2 AND w.namespace = o.namespace AND w.name = o.name)
+ORDER BY o.namespace, o.name LIMIT $3`, []any{ix.FloorSource(kind), kind, limit}})
 		case InvariantIndexStale:
 			out = append(out, InvariantQuery{kind, `SELECT o.namespace, o.name FROM ` + t + ` o
 JOIN library.ix_state st ON st.kind = $1

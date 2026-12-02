@@ -107,7 +107,7 @@ func TestAnOnDemandAuditCountsAWriteAsAMiss(t *testing.T) {
 		return m.GetCounter().GetValue()
 	}
 	misses0 := counter(metrics.AuditOnDemandMissesTotal.WithLabelValues("MediaFile", "status"))
-	drift0 := counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "ondemand_wrote"))
+	drift0 := (counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "ondemand_wrote", "true")) + counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "ondemand_wrote", "false")) + counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "ondemand_wrote", "")))
 
 	answer.Store("h2") // the input moves; nothing wakes the key
 	time.Sleep(2 * time.Second)
@@ -119,7 +119,7 @@ func TestAnOnDemandAuditCountsAWriteAsAMiss(t *testing.T) {
 	assert.Eventually(t, func() bool {
 		return counter(metrics.AuditOnDemandMissesTotal.WithLabelValues("MediaFile", "status")) == misses0+1
 	}, 5*time.Second, 20*time.Millisecond, "the write is the on-demand audit's miss, once")
-	assert.Equal(t, drift0+1, counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "ondemand_wrote")), "and drift under its own reason, once")
+	assert.Equal(t, drift0+1, (counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "ondemand_wrote", "true")) + counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "ondemand_wrote", "false")) + counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "ondemand_wrote", ""))), "and drift under its own reason, once")
 	assert.Eventually(t, func() bool {
 		var m dto.Metric
 		require.NoError(t, metrics.AuditOnDemandRemaining.WithLabelValues().Write(&m))

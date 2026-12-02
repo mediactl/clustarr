@@ -20,6 +20,8 @@ package remediation
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -42,6 +44,11 @@ const (
 	reasonCatchUp  = "catchup"  // the same, past a floor the feed was trimmed beyond (A1-2)
 	reasonResource = "resource" // a custom resource changed or deleted while no manager ran
 	reasonFallback = "fallback" // a kind passed whole
+	// reasonUnrecorded is a key no pass was ever recorded for: invisible to
+	// a resumed start's plan, the version lane and the audit lane, which
+	// all read the keys' progress (the architect's condition A,
+	// 2026-12-02). One pass records it, so the reason empties itself.
+	reasonUnrecorded = "unrecorded"
 )
 
 // Reasons a kind falls back to a whole pass (clustarr_start_fallback_total).
@@ -79,6 +86,8 @@ type KindState struct {
 	Gone, Replaced []types.NamespacedName
 	// All is every key of the kind, read for a full start alone.
 	All []types.NamespacedName
+	// Unrecorded is the kind's keys no pass was ever recorded for.
+	Unrecorded []types.NamespacedName
 }
 
 // StartState is what a start reads of the store.
@@ -108,9 +117,13 @@ type StartPlan struct {
 	// every key (reason start, the start-up pass) and the named; under
 	// resume the named alone.
 	Keys map[Key]string
-	// Named is what a resumed start passes: the full start's judge reads it
-	// as its reckoning.
+	// Named is what a resumed start passes for what changed: the full
+	// start's judge reads it as its reckoning, and the restart line counts
+	// it.
 	Named map[Key]string
+	// Unrecorded is the keys no pass was ever recorded for and nothing
+	// named, in Keys under the reason unrecorded: counted apart from Named.
+	Unrecorded []Key
 	// Holds are the replayed rows' keys at their versions.
 	Holds []PlannedHold
 	// Fallback is each kind passed whole, with its reason.
@@ -118,8 +131,9 @@ type StartPlan struct {
 	// CatchUps is the kinds caught up past a trimmed-over floor.
 	CatchUps []string
 	// Counting is whether this start counts toward the start's acceptance:
-	// not when a kind fell back. A full start counts: its judge measures
-	// Named against what wrote.
+	// not when a kind fell back, nor while any key has no pass on record (a
+	// full start cut short leaves such keys). A full start counts: its
+	// judge measures Named against what wrote.
 	Counting bool
 }
 
@@ -206,7 +220,24 @@ func PlanStart(st StartState, name NameFunc) StartPlan {
 	for _, k := range st.Resources {
 		add(k, reasonResource)
 	}
+	for _, ks := range st.Kinds {
+		for _, nn := range ks.Unrecorded {
+			if k := (Key{Kind: KeyKind(ks.Kind), Namespace: nn.Namespace, Name: nn.Name}); p.Named[k] == "" {
+				p.Unrecorded = append(p.Unrecorded, k)
+			}
+		}
+	}
+	slices.SortFunc(p.Unrecorded, compareKeys)
+	if len(p.Unrecorded) > 0 {
+		p.Counting = false
+	}
 	p.Keys = p.Named
+	if !st.Mode.PassesAll() && len(p.Unrecorded) > 0 {
+		p.Keys = maps.Clone(p.Named)
+		for _, k := range p.Unrecorded {
+			p.Keys[k] = reasonUnrecorded
+		}
+	}
 	if st.Mode.PassesAll() {
 		p.Keys = make(map[Key]string, len(p.Named))
 		for _, ks := range st.Kinds {
@@ -225,7 +256,7 @@ func PlanStart(st StartState, name NameFunc) StartPlan {
 // floor (cursors, by kindSource), head and trim, the rows written past the
 // floor -- every row of a kind replayed whole -- the deleted and remade
 // keys, keys only; the owed keys; the in-flight keys from inflight (nil:
-// none); and under full every key.
+// none); the keys no pass was ever recorded for; and under full every key.
 func ReadStartState(ctx context.Context, r StartReader, cursors map[string]StoredCursor, kinds []string, mode StartMode,
 	inflight func(context.Context) ([]Key, error),
 ) (StartState, error) {
@@ -267,6 +298,9 @@ func ReadStartState(ctx context.Context, r StartReader, cursors map[string]Store
 			return st, err
 		}
 		if ks.Replaced, err = r.RowsReplaced(ctx, kind); err != nil {
+			return st, err
+		}
+		if ks.Unrecorded, err = r.Unrecorded(ctx, kind); err != nil {
 			return st, err
 		}
 		if mode.PassesAll() {
