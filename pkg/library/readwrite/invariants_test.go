@@ -31,7 +31,7 @@ import (
 	"github.com/mediactl/clustarr/test/librarytest"
 )
 
-var invariantIx = readwrite.InvariantIndexes{Item: "remediation.mediafile.item", Path: "remediation.mediafile.path"}
+var invariantIx = readwrite.InvariantIndexes{Item: "remediation.mediafile.item", Path: "remediation.mediafile.path", FloorSource: func(kind string) string { return "kind/" + kind }}
 
 func issueObject(name string) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{
@@ -66,6 +66,19 @@ func TestEachInvariantFindsItsDrift(t *testing.T) {
 	require.NoError(t, err)
 	head, err := st.Head(ctx, issues)
 	require.NoError(t, err)
+	// Rows the index has not reached (no index drift), then the kind's
+	// floor: every row so far is at or below it. One written after it is
+	// in flight -- its wakes not yet passed -- and is no drift.
+	for _, name := range []string{"owed-only", "event-only"} {
+		_, err = st.Create(ctx, issueObject(name), "clustarr")
+		require.NoError(t, err)
+	}
+	floor, err := st.Head(ctx, issues)
+	require.NoError(t, err)
+	_, err = st.DB().ExecContext(ctx, `INSERT INTO library.cursor (source, floor) VALUES ('kind/Issue', $1)`, floor)
+	require.NoError(t, err)
+	_, err = st.Create(ctx, issueObject("fresh"), "clustarr")
+	require.NoError(t, err)
 	version := func(o *unstructured.Unstructured) int64 {
 		v, err := strconv.ParseInt(o.GetResourceVersion(), 10, 64)
 		require.NoError(t, err)
@@ -93,7 +106,7 @@ func TestEachInvariantFindsItsDrift(t *testing.T) {
 		('Issue', 'default', 'kept', 'u1'), ('Issue', 'default', 'gone', 'u2'), ('Issue', 'default', 'event-only', '')`)
 	require.NoError(t, err)
 	_, err = st.DB().ExecContext(ctx, `INSERT INTO library.owed (kind, namespace, name, trigger) VALUES
-		('Issue', 'default', 'kept', 'S1'), ('Issue', 'default', 'gone', 'S1')`)
+		('Issue', 'default', 'kept', 'S1'), ('Issue', 'default', 'gone', 'S1'), ('Issue', 'default', 'owed-only', 'S1')`)
 	require.NoError(t, err)
 
 	names := func(reason string) []string {
@@ -111,6 +124,8 @@ func TestEachInvariantFindsItsDrift(t *testing.T) {
 		"index rows of objects not in their tables (the MediaFiles here are index rows only)")
 	assert.Equal(t, []string{"Issue/gone"}, names(readwrite.InvariantProgressOrphan), "a passed key's row, its object gone; an event's row is not a pass")
 	assert.Equal(t, []string{"Issue/gone"}, names(readwrite.InvariantOwedOrphan))
+	assert.Equal(t, []string{"Issue/event-only", "Issue/stale"}, names(readwrite.InvariantProgressMissing),
+		"a row at or below its kind's floor that no pass was recorded for and nothing owes: not one past the floor, not one owed, and an event's row is not a pass")
 	assert.Equal(t, []string{"MediaFile/backs-nothing"}, names(readwrite.InvariantMediaRefDangling), "a file backing an Issue that is no row")
 	assert.Equal(t, []string{"MediaFile/backs-kept", "MediaFile/twin"}, names(readwrite.InvariantDuplicatePath))
 	assert.Equal(t, []string{"Issue/stale"}, names(readwrite.InvariantIndexStale), "indexed through its version, its index rows from an older one")
@@ -124,7 +139,7 @@ func TestEveryInvariantReadsByIndex(t *testing.T) {
 	st := librarytest.Start(t).Store(t, nil)
 	ctx := t.Context()
 	for _, reason := range []string{readwrite.InvariantIndexOrphan, readwrite.InvariantProgressOrphan, readwrite.InvariantOwedOrphan,
-		readwrite.InvariantMediaRefDangling, readwrite.InvariantDuplicatePath, readwrite.InvariantIndexStale} {
+		readwrite.InvariantMediaRefDangling, readwrite.InvariantDuplicatePath, readwrite.InvariantIndexStale, readwrite.InvariantProgressMissing} {
 		queries, err := readwrite.InvariantQueries(st.Schemas(), reason, invariantIx, 100)
 		require.NoError(t, err)
 		require.NotEmpty(t, queries, reason)

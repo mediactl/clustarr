@@ -168,8 +168,8 @@ func TestEachInvariantRunsAtItsMinuteOnceAnHour(t *testing.T) {
 	assert.Greater(t, len(minutes), 1, "not all at one minute")
 
 	t0 := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
-	orphans0 := counted(t, metrics.AuditDriftTotal, "Issue", "index", driftIndexOrphan)
-	dangling0 := counted(t, metrics.AuditDriftTotal, "MediaFile", "import", driftMediaRefDangling)
+	orphans0 := counted(t, metrics.AuditDriftTotal, "Issue", "index", driftIndexOrphan, "")
+	dangling0 := counted(t, metrics.AuditDriftTotal, "MediaFile", "import", driftMediaRefDangling, "")
 	tickAll := func(from time.Time, span time.Duration) {
 		for m := time.Duration(0); m < span; m += time.Minute {
 			now := from.Add(m)
@@ -179,8 +179,8 @@ func TestEachInvariantRunsAtItsMinuteOnceAnHour(t *testing.T) {
 	}
 	tickAll(t0, time.Hour)
 	assert.Len(t, rows.asked, len(invariants), "each once in an hour")
-	assert.Equal(t, orphans0+1, counted(t, metrics.AuditDriftTotal, "Issue", "index", driftIndexOrphan))
-	assert.Equal(t, dangling0+1, counted(t, metrics.AuditDriftTotal, "MediaFile", "import", driftMediaRefDangling))
+	assert.Equal(t, orphans0+1, counted(t, metrics.AuditDriftTotal, "Issue", "index", driftIndexOrphan, ""))
+	assert.Equal(t, dangling0+1, counted(t, metrics.AuditDriftTotal, "MediaFile", "import", driftMediaRefDangling, ""))
 	assert.Equal(t, 1, rows.repaired, "the store drops orphaned index rows")
 	assert.Equal(t, 1, f.Pending(), "the dangling file is passed")
 
@@ -219,20 +219,56 @@ func TestOnlyAnAuditPassChecksItsIndexRows(t *testing.T) {
 func TestAnOnDemandAuditsDriftHasItsOwnReason(t *testing.T) {
 	k := Key{Kind: KindMediaFile, Namespace: "media", Name: "reasoned"}
 	count := func(reason string) float64 {
-		return counterValue(t, metrics.AuditDriftTotal.WithLabelValues(string(k.Kind), "status", reason))
+		return counterValue(t, metrics.AuditDriftTotal.WithLabelValues(string(k.Kind), "status", reason, ""))
 	}
 	miss := func() float64 {
 		return counterValue(t, metrics.AuditOnDemandMissesTotal.WithLabelValues(string(k.Kind), "status"))
 	}
 	audit0, ondemand0, miss0 := count(driftAuditWrote), count(driftOnDemandWrote), miss()
 
-	countAuditDrift(t.Context(), k, []string{TriggerAudit}, "status", nil)
+	countAuditDrift(t.Context(), k, []string{TriggerAudit}, "status", nil, driftAt{})
 	assert.Equal(t, ondemand0+1, count(driftOnDemandWrote), "the on-demand audit's reason")
 	assert.Equal(t, audit0, count(driftAuditWrote), "never the daily audit's")
 	assert.Equal(t, miss0+1, miss(), "and its miss")
 
-	countAuditDrift(t.Context(), k, []string{TriggerPacer}, "status", nil)
+	countAuditDrift(t.Context(), k, []string{TriggerPacer}, "status", nil, driftAt{})
 	assert.Equal(t, audit0+1, count(driftAuditWrote), "the audit lane's reason")
 	assert.Equal(t, ondemand0+1, count(driftOnDemandWrote))
 	assert.Equal(t, miss0+1, miss(), "no miss")
+}
+
+// TestADriftSaysWhetherItsKeyWasPassedSinceTheStart (the architect's
+// condition B, 2026-12-02): under resume the shadow judge is off, and an
+// audit pass that writes is the live detector. since_start tells a key the
+// start should have woken -- no pass since the latest start: true -- from
+// an event mapping missing in steady state (false); an invariant's drift,
+// which is no pass, carries none. Falsify by labelling every drift alike.
+func TestADriftSaysWhetherItsKeyWasPassedSinceTheStart(t *testing.T) {
+	started := time.Date(2026, 12, 2, 13, 54, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name     string
+		started  time.Time
+		lastPass time.Time
+		want     string
+	}{
+		{name: "never passed", started: started, want: "true"},
+		{name: "last passed before the start", started: started, lastPass: started.Add(-time.Hour), want: "true"},
+		{name: "passed since the start", started: started, lastPass: started.Add(time.Minute), want: "false"},
+		{name: "no start known", lastPass: started, want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, sinceStart(tc.started, tc.lastPass))
+		})
+	}
+
+	k := Key{Kind: KindEpisode, Namespace: "media", Name: "missed"}
+	count := func(since string) float64 {
+		return counterValue(t, metrics.AuditDriftTotal.WithLabelValues(string(k.Kind), "status", driftAuditWrote, since))
+	}
+	true0, false0 := count("true"), count("false")
+	countAuditDrift(t.Context(), k, []string{TriggerPacer}, "status", nil, driftAt{started: started, lastPass: started.Add(-time.Hour), now: started.Add(3 * time.Hour)})
+	assert.Equal(t, true0+1, count("true"), "a key the start should have woken")
+	assert.Equal(t, false0, count("false"))
+	countAuditDrift(t.Context(), k, []string{TriggerPacer}, "status", nil, driftAt{started: started, lastPass: started.Add(time.Hour), now: started.Add(3 * time.Hour)})
+	assert.Equal(t, false0+1, count("false"), "an event mapping missing in steady state")
 }

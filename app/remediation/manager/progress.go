@@ -213,7 +213,7 @@ func (s storeStart) AuditStats(ctx context.Context) (time.Time, int, error) {
 
 // Invariant is a structural invariant's keys (remediation.InvariantReader).
 func (s storeStart) Invariant(ctx context.Context, reason string, limit int) ([]remediation.Key, error) {
-	keys, err := s.p.Invariant(ctx, s.store.Schemas(), reason, readwrite.InvariantIndexes{Item: mfindex.Item, Path: mfindex.Path}, limit)
+	keys, err := s.p.Invariant(ctx, s.store.Schemas(), reason, readwrite.InvariantIndexes{Item: mfindex.Item, Path: mfindex.Path, FloorSource: remediation.KindSource}, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -385,12 +385,24 @@ func (s storeStart) DueOf(ctx context.Context, k remediation.Key) (time.Time, er
 	return s.p.DueOf(ctx, storeKey(k))
 }
 
-func (s storeStart) Unknown(ctx context.Context, kind string) (int, error) {
+func (s storeStart) PassedAt(ctx context.Context, k remediation.Key) (time.Time, error) {
+	return s.p.PassedAt(ctx, storeKey(k))
+}
+
+func (s storeStart) Unrecorded(ctx context.Context, kind string) ([]types.NamespacedName, error) {
 	sch, err := s.schemaOf(kind)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return s.p.RowsUnknown(ctx, kind, sch.Table)
+	keys, err := s.p.RowsUnrecorded(ctx, kind, sch.Table)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]types.NamespacedName, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, types.NamespacedName{Namespace: k.Namespace, Name: k.Name})
+	}
+	return out, nil
 }
 
 // ChildSyncManager is the name the containers' fan-out memo is kept under

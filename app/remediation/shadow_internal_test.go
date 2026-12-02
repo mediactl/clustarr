@@ -52,23 +52,23 @@ import (
 // recordedStart is a StartReader over what a test says the last manager
 // left.
 type recordedStart struct {
-	cursors  map[string]StoredCursor
-	owed     []Key
-	due      []Key
-	since    map[string]map[int64]types.NamespacedName // kind -> version -> row
-	gone     map[string][]types.NamespacedName
-	head     map[string]int64
-	refs     map[string][]Key // kind/name
-	known    map[Key]bool
-	asked    map[string]int64                             // the floor RowsSince was last asked from, by kind
-	dueOf    map[Key]time.Time                            // each key's due time on record
-	hasDue   map[Key]bool                                 // the keys with a due time on record, whenever it falls
-	handled  map[string]map[types.NamespacedName]string   // a resource's handled version, by kind
-	passed   map[string]map[types.NamespacedName]struct{} // the resources a pass was recorded for, by kind
-	mu       sync.Mutex
-	dueUntil time.Time      // how far ahead the reckoning last asked for the due keys
-	unknown  map[string]int // rows with no progress, by kind
-	fail     error          // what the store answers the reckoning's last read of a kind with
+	cursors    map[string]StoredCursor
+	owed       []Key
+	due        []Key
+	since      map[string]map[int64]types.NamespacedName // kind -> version -> row
+	gone       map[string][]types.NamespacedName
+	head       map[string]int64
+	refs       map[string][]Key // kind/name
+	known      map[Key]bool
+	asked      map[string]int64                             // the floor RowsSince was last asked from, by kind
+	dueOf      map[Key]time.Time                            // each key's due time on record
+	hasDue     map[Key]bool                                 // the keys with a due time on record, whenever it falls
+	handled    map[string]map[types.NamespacedName]string   // a resource's handled version, by kind
+	passed     map[string]map[types.NamespacedName]struct{} // the resources a pass was recorded for, by kind
+	mu         sync.Mutex
+	dueUntil   time.Time                         // how far ahead the reckoning last asked for the due keys
+	unrecorded map[string][]types.NamespacedName // rows no pass was recorded for, by kind
+	fail       error                             // what the store answers the reckoning's last read of a kind with
 }
 
 func (s *recordedStart) Cursors(context.Context) (map[string]StoredCursor, error) {
@@ -135,8 +135,9 @@ func (s *recordedStart) Handled(_ context.Context, kind string) (map[types.Names
 func (s *recordedStart) Passed(_ context.Context, kind string) (map[types.NamespacedName]struct{}, error) {
 	return s.passed[kind], nil
 }
-func (s *recordedStart) Unknown(_ context.Context, kind string) (int, error) {
-	return s.unknown[kind], s.fail
+func (s *recordedStart) PassedAt(context.Context, Key) (time.Time, error) { return time.Time{}, nil }
+func (s *recordedStart) Unrecorded(_ context.Context, kind string) ([]types.NamespacedName, error) {
+	return s.unrecorded[kind], s.fail
 }
 
 func counted(t *testing.T, c *prometheus.CounterVec, labels ...string) float64 {

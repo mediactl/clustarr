@@ -55,6 +55,7 @@ var driftReasons = map[string]string{
 	driftMediaRefDangling: "an item's delete waking its files (the item kinds' file maps, E2's parentRef projections)",
 	driftDuplicatePath:    "import's path claim (scanapply): one file on disk is one MediaFile",
 	driftIndexStale:       "a kind's update reaching the leader's indexer through the change feed: the indexer is past the object's version and its rows are older",
+	driftProgressMissing:  "a pass recording its key's progress (floors.go, ended: Passed) after the kind's create woke the key (its own-kind source); a start cut short before every key passed leaves them too, and a resumed start plans them (reason unrecorded)",
 }
 
 // driftOf reports whether a pass drifted, and the planner it is counted
@@ -73,23 +74,55 @@ func driftOf(triggers []string, dueBefore, now time.Time, info *passInfo) (plann
 }
 
 // countDrift counts one drifted key and logs it with the fields that moved
-// (names only) and the mapping to fix.
+// (names only) and the mapping to fix. An invariant's drift is no pass and
+// says nothing of the start (since_start "").
 func countDrift(ctx context.Context, k Key, planner, reason string, fields []string) {
-	metrics.AuditDriftTotal.WithLabelValues(string(k.Kind), planner, reason).Inc()
+	metrics.AuditDriftTotal.WithLabelValues(string(k.Kind), planner, reason, "").Inc()
 	logging.FromContext(ctx).Info("remediation: drift: an audit wrote what no event woke", "kind", k.Kind, "namespace", k.Namespace, "name", k.Name,
 		"planner", planner, "reason", reason, "fields", fields, "fix", driftReasons[reason])
+}
+
+// driftAt is when an audit pass's drift happened against the latest start:
+// the start (when this manager came to hold the lease), the key's last
+// pass before the audit's, and the audit pass's end.
+type driftAt struct{ started, lastPass, now time.Time }
+
+// sinceStart is the since_start label (the architect's condition B,
+// 2026-12-02): "true" when the key had no pass since the latest start -- a
+// key the start should have woken -- "false" when it had one, so an event
+// mapping missed in steady state, and "" when no start is known.
+func sinceStart(started, lastPass time.Time) string {
+	switch {
+	case started.IsZero():
+		return ""
+	case lastPass.Before(started):
+		return "true"
+	}
+	return "false"
 }
 
 // countAuditDrift counts a drifted audit pass under its lane's reason: an
 // on-demand audit's as ondemand_wrote and as that audit's miss, the audit
 // lane's as audit_wrote.
-func countAuditDrift(ctx context.Context, k Key, triggers []string, planner string, fields []string) {
+func countAuditDrift(ctx context.Context, k Key, triggers []string, planner string, fields []string, at driftAt) {
+	reason := driftAuditWrote
 	if onDemandMiss(triggers) {
-		countDrift(ctx, k, planner, driftOnDemandWrote, fields)
+		reason = driftOnDemandWrote
 		metrics.AuditOnDemandMissesTotal.WithLabelValues(string(k.Kind), planner).Inc()
-		return
 	}
-	countDrift(ctx, k, planner, driftAuditWrote, fields)
+	since := sinceStart(at.started, at.lastPass)
+	metrics.AuditDriftTotal.WithLabelValues(string(k.Kind), planner, reason, since).Inc()
+	args := []any{"kind", k.Kind, "namespace", k.Namespace, "name", k.Name, "planner", planner, "reason", reason, "fields", fields,
+		"triggers", triggers, "sinceStart", since, "fix", driftReasons[reason]}
+	if !at.started.IsZero() {
+		// The miss's cost: how long the key waited after the start for the
+		// audit to reach it.
+		args = append(args, "start", at.started.UTC().Format(time.RFC3339), "delay", at.now.Sub(at.started).Round(time.Second).String())
+	}
+	if !at.lastPass.IsZero() {
+		args = append(args, "lastPass", at.lastPass.UTC().Format(time.RFC3339))
+	}
+	logging.FromContext(ctx).Info("remediation: drift: an audit wrote what no event woke", args...)
 }
 
 // auditOnly reports a pass an audit alone asked for -- the audit lane

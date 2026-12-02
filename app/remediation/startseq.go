@@ -99,7 +99,7 @@ func (w *wakeTable) startMode() StartMode {
 // planReasons is every reason a plan queues a key under: each is a trigger
 // the loop registers (TriggerNames), and the recovery of each is the next
 // start's plan.
-var planReasons = []string{reasonOwed, reasonInFlight, reasonChange, reasonGone, reasonCatchUp, reasonResource, reasonFallback, reasonStart}
+var planReasons = []string{reasonOwed, reasonInFlight, reasonChange, reasonGone, reasonCatchUp, reasonResource, reasonFallback, reasonStart, reasonUnrecorded}
 
 // planTrigger is the trigger a planned key of reason is passed under: a
 // full start's start-up pass is a start's ("plan@start", which the judge
@@ -159,7 +159,12 @@ func (s planSource) Start(ctx context.Context, q workqueue.TypedRateLimitingInte
 					tq.Add(k)
 				}
 			}
-			metrics.StartPlannedKeys.WithLabelValues().Set(float64(len(planned)))
+			// The keys no pass was recorded for are counted apart: the
+			// restart line holds the plan to 1% of the keys, and these are
+			// a cut-short start's residue, not what changed.
+			unrecorded := len(byReason[reasonUnrecorded])
+			metrics.StartPlannedKeys.WithLabelValues().Set(float64(len(planned) - unrecorded))
+			metrics.StartUnrecordedKeys.WithLabelValues().Set(float64(unrecorded))
 			if s.done != nil {
 				close(s.done)
 			}

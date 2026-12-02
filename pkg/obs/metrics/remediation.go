@@ -171,9 +171,12 @@ var (
 	// AuditDriftTotal counts drift (C4): an audit pass that wrote what no
 	// event woke, or a structural invariant broken (C4's invariants), by
 	// kind, the planner it is counted against and the reason, which names
-	// the event mapping to fix.
+	// the event mapping to fix; since_start is "true" for an audit pass of
+	// a key no pass reached since the latest start (one the start should
+	// have woken), "false" for one passed since (an event mapping missed in
+	// steady state), "" for an invariant.
 	AuditDriftTotal = newCounterVec("clustarr_audit_drift_total",
-		"Drift the remediation audit found: a write no event, due or version explains, or a broken invariant, by kind, planner and reason.", "kind", "planner", "reason")
+		"Drift the remediation audit found: a write no event, due or version explains, or a broken invariant, by kind, planner, reason and whether the key had a pass since the latest start.", "kind", "planner", "reason", "since_start")
 	// AuditInvariantSeconds times each structural invariant's run (C4):
 	// each at most 250 ms at talos's size (the acceptance line).
 	AuditInvariantSeconds = newHistogramVec("clustarr_audit_invariant_seconds",
@@ -202,6 +205,11 @@ var (
 	// restart line holds it at 1% of the library's keys.
 	StartPlannedKeys = newGaugeVec("clustarr_start_planned_keys",
 		"Keys the last resumed start's plan queued for a pass (owed, in flight, changed or gone past a floor, a resource's, a fallback's).")
+	// StartUnrecordedKeys is the keys the last start's plan queued because
+	// no pass was ever recorded for them (reason unrecorded), apart from
+	// StartPlannedKeys: a start counts only when it is 0.
+	StartUnrecordedKeys = newGaugeVec("clustarr_start_unrecorded_keys",
+		"Keys the last start's plan queued because no pass was ever recorded for them; such a start does not count.")
 	// StartFallbackTotal counts the resumed starts that passed a kind, or
 	// every key, whole (D5), by reason: such a start does not count.
 	StartFallbackTotal = newCounterVec("clustarr_start_fallback_total",

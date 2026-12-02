@@ -104,7 +104,7 @@ func TestAPacerPassIsAnOrdinaryPass(t *testing.T) {
 		require.NoError(t, c.Write(&m))
 		return m.GetCounter().GetValue()
 	}
-	drift0 := counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "audit_wrote"))
+	drift0 := (counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "audit_wrote", "true")) + counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "audit_wrote", "false")) + counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "audit_wrote", "")))
 	audits0 := counter(metrics.PacerPassesTotal.WithLabelValues("audit"))
 
 	var audited sql.NullTime
@@ -117,5 +117,5 @@ func TestAPacerPassIsAnOrdinaryPass(t *testing.T) {
 	assert.Greater(t, counter(metrics.PacerPassesTotal.WithLabelValues("audit")), audits0, "the audit lane released it")
 	assert.Equal(t, remediation.PlannersVersionOf(remediation.KindMediaFile), version, "the pass stamped its kind's planners version")
 	assert.Equal(t, settled, e.Get(t, nn).ResourceVersion, "a key whose inputs did not change sends no write")
-	assert.Equal(t, drift0, counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "audit_wrote")), "no drift")
+	assert.Equal(t, drift0, (counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "audit_wrote", "true")) + counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "audit_wrote", "false")) + counter(metrics.AuditDriftTotal.WithLabelValues("MediaFile", "status", "audit_wrote", ""))), "no drift")
 }

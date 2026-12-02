@@ -413,8 +413,8 @@ func (p *Progress) write(ctx context.Context, b progressBatchState) error {
 	}
 	if err := chunked(passed, func(keys []Key) error {
 		var stmt strings.Builder
-		stmt.WriteString(`INSERT INTO library.progress (kind, namespace, name, uid, next_due, audited_at, planners_version, parents) VALUES `)
-		args := make([]any, 0, 8*len(keys))
+		stmt.WriteString(`INSERT INTO library.progress (kind, namespace, name, uid, next_due, audited_at, planners_version, parents, passed_at) VALUES `)
+		args := make([]any, 0, 9*len(keys))
 		for i, k := range keys {
 			r := b.passes[k]
 			var due, audited any
@@ -432,12 +432,12 @@ func (p *Progress) write(ctx context.Context, b progressBatchState) error {
 			if parents == nil {
 				parents = []string{}
 			}
-			fmt.Fprintf(&stmt, "($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8)
-			args = append(args, k.Kind, k.Namespace, k.Name, r.UID, due, audited, r.PlannersVersion, parents)
+			fmt.Fprintf(&stmt, "($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8, n+9)
+			args = append(args, k.Kind, k.Namespace, k.Name, r.UID, due, audited, r.PlannersVersion, parents, at)
 		}
 		stmt.WriteString(` ON CONFLICT (kind, namespace, name) DO UPDATE SET uid = EXCLUDED.uid, next_due = EXCLUDED.next_due,
 			audited_at = COALESCE(EXCLUDED.audited_at, library.progress.audited_at),
-			planners_version = EXCLUDED.planners_version, parents = EXCLUDED.parents`)
+			planners_version = EXCLUDED.planners_version, parents = EXCLUDED.parents, passed_at = EXCLUDED.passed_at`)
 		return exec("progress", stmt.String(), args...)
 	}); err != nil {
 		return err
@@ -924,18 +924,16 @@ WHERE g.kind = $1 AND NOT EXISTS (
 	return out, rows.Err()
 }
 
-// RowsUnknown counts the rows of a library kind's table that have no
-// progress row: keys no pass was ever recorded for.
-func (p *Progress) RowsUnknown(ctx context.Context, kind, table string) (int, error) {
-	var n int
-	err := p.DB.QueryRowContext(ctx, `
-SELECT count(*) FROM library.`+pgx.Identifier{table}.Sanitize()+` t
+// RowsUnrecorded is the keys of a library kind's table that have no
+// progress row a pass made: keys no pass was ever recorded for. A start
+// plans each (reason unrecorded); it reads keys only, by the table's and
+// progress's primary keys.
+func (p *Progress) RowsUnrecorded(ctx context.Context, kind, table string) ([]Key, error) {
+	return p.keysOf(ctx, kind, "the rows with no pass", `
+SELECT t.namespace, t.name FROM library.`+pgx.Identifier{table}.Sanitize()+` t
 WHERE NOT EXISTS (
-	SELECT 1 FROM library.progress g WHERE g.kind = $1 AND g.namespace = t.namespace AND g.name = t.name AND g.uid <> '')`, kind).Scan(&n)
-	if err != nil {
-		return 0, fmt.Errorf("library: count the %s rows with no progress: %w", kind, err)
-	}
-	return n, nil
+	SELECT 1 FROM library.progress g WHERE g.kind = $1 AND g.namespace = t.namespace AND g.name = t.name AND g.uid <> '')
+ORDER BY t.namespace, t.name`, kind)
 }
 
 // PassedOf is the keys of kind a pass was ever recorded for: a row made by
@@ -971,6 +969,21 @@ func (p *Progress) DueOf(ctx context.Context, k Key) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("library: read a key's due time: %w", err)
 	}
 	return due.Time, nil
+}
+
+// PassedAt is when a pass of k was last recorded, zero for never (or before
+// the store kept it).
+func (p *Progress) PassedAt(ctx context.Context, k Key) (time.Time, error) {
+	var at sql.NullTime
+	err := p.DB.QueryRowContext(ctx, `SELECT passed_at FROM library.progress WHERE kind = $1 AND namespace = $2 AND name = $3`,
+		k.Kind, k.Namespace, k.Name).Scan(&at)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return time.Time{}, nil
+	case err != nil:
+		return time.Time{}, fmt.Errorf("library: read when a key was last passed: %w", err)
+	}
+	return at.Time, nil
 }
 
 // HasDue reports whether k has a due time on record, whenever it falls.
