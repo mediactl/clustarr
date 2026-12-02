@@ -53,6 +53,7 @@ import (
 	"github.com/mediactl/clustarr/app/transcode/transcodeplan"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -147,6 +148,9 @@ type Reconciler struct {
 	// AuditPeriod is the pacer's audit period (--audit-period); zero is
 	// DefaultAuditPeriod.
 	AuditPeriod time.Duration
+	// Library, when set, feeds the library kinds from their change feeds in
+	// place of the cache's informers (the ADR-0025 batch, E2).
+	Library *library.Store
 	// ResetConsumers, when set, resets the consumers the start gate holds,
 	// under resume, before it opens (D7).
 	ResetConsumers func(context.Context) error
@@ -736,9 +740,15 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.wakes.mu.Unlock()
 	// One watch a kind, its sources in the order registered (watchmux.go).
 	ws := newWatches(r.wakes)
+	if r.Library != nil {
+		// The library kinds are watched through their change feeds (E2).
+		ws.lib = r.Library
+		r.wakes.feeds = true
+	}
 	// S1's Create adds the file's own key and nothing else (the subtitle
 	// profiles' wake is an update's and a delete's): pure for a replay.
-	ws.add("S1", &catalogv1alpha1.MediaFile{}, Pure(mediaFileEvents(r.SubtitleProfileWake, r.vacated)))
+	s1Projs, s1Feed := mediaFileFeed(r.SubtitleProfileWake, r.vacated)
+	ws.addFeed("S1", &catalogv1alpha1.MediaFile{}, Pure(mediaFileEvents(r.SubtitleProfileWake, r.vacated)), s1Feed, s1Projs)
 	seen := map[string]bool{}
 	var watchers []Watcher
 	for _, p := range r.planners {
@@ -802,14 +812,17 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		b = b.WatchesRawSource(r.wakes.tagSource(triggerReckon, reckonSource{keys: r.wakes.reckoned}))
 	}
 	planDone := make(chan struct{})
-	if r.wakes.mode == StartResume && r.Progress != nil && r.Start != nil {
-		// A resumed start's plan reaches the queue here, each key under its
-		// reason, through the fan-out (D3).
+	if (r.wakes.mode == StartResume || r.Library != nil) && r.Progress != nil && r.Start != nil {
+		// A start's plan reaches the queue here, each key under its reason,
+		// through the fan-out (D3): a resumed start's, and a full start's
+		// every key when the library kinds are fed by their feeds, which
+		// have no initial list (E2).
 		for _, reason := range planReasons {
-			r.wakes.named(reason)
+			r.wakes.named(planTrigger(reason))
 		}
 		b = b.WatchesRawSource(planSource{w: r.wakes, keys: r.wakes.planned, fanOut: func() *FanOut { return r.fanOut }, done: planDone})
-	} else {
+	}
+	if r.wakes.mode != StartResume || r.Progress == nil || r.Start == nil {
 		// No plan to wait for: nothing holds the gate.
 		r.wakes.gate.Open()
 	}

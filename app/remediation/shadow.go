@@ -413,7 +413,11 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 			return keys, err
 		}
 	}
-	state, err := ReadStartState(ctx, r, cursors, kinds, StartResume, inflight)
+	readMode := StartResume // the judge's reckoning: the named alone
+	if w.feeds && w.mode != StartResume {
+		readMode = StartFull // and the start-up pass's every key, from the store (E2)
+	}
+	state, err := ReadStartState(ctx, r, cursors, kinds, readMode, inflight)
 	if err != nil {
 		return err
 	}
@@ -552,12 +556,20 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	}
 	sh.early = nil
 	sh.armed, sh.wake, sh.due, sh.wide = armed, wake, dueSet, res.wide
-	if w.mode == StartResume {
+	switch {
+	case w.mode == StartResume:
 		// A resumed start passes its plan (D3): the judge, which measures a
 		// full start's plan against what the start-up pass wrote, is off.
 		sh.armed = false
 		select {
 		case w.planned <- plan.Named:
+		default:
+		}
+	case w.feeds:
+		// A full start on the feeds: its start-up pass is the plan's every
+		// key, the library kinds' read from the store (E2).
+		select {
+		case w.planned <- plan.Keys:
 		default:
 		}
 	}

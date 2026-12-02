@@ -19,8 +19,12 @@ package remediation
 
 import (
 	"context"
+	"slices"
+	"strconv"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -34,6 +38,7 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/mediafile"
 	"github.com/mediactl/clustarr/app/catalog/history"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 )
 
 // watchedAnnotations wake a file at watch priority (§3.3, S1): import's
@@ -70,6 +75,12 @@ type Source struct {
 	// runs for a live event -- giving such a handler a Create arm instead
 	// would change what a created object wakes.
 	Replay func(ctx context.Context, o client.Object) []Key
+	// Feed and Projections answer the source's events when Object is a
+	// library kind fed by its change feed (the ADR-0025 batch, E2), for a
+	// handler that compares old with new by hand. A map handler under
+	// projector predicates needs neither: its feed is worked out.
+	Feed        FeedFunc
+	Projections []libfeed.Projection
 }
 
 // ReplaySelf is a Replay naming the object's own key of kind: for a source
@@ -88,7 +99,7 @@ type Watcher interface {
 // MapFiles adapts a map function from an object to the files it concerns.
 func MapFiles(fn func(context.Context, client.Object) []types.NamespacedName) handler.TypedEventHandler[client.Object, Key] {
 	// A map function from the object as it stands: pure for a replay.
-	return Pure(handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []Key {
+	return Pure(newMapHandler(func(ctx context.Context, o client.Object) []Key {
 		nns := fn(ctx, o)
 		out := make([]Key, 0, len(nns))
 		for _, nn := range nns {
@@ -163,6 +174,95 @@ func filePath(o client.Object) string {
 // file holding path has left it, taken unless peek.
 type PathWaiters interface {
 	Vacated(path string, peek bool) []Key
+}
+
+// mediaFileFeed is S1's file arm on the MediaFile feed (E2): what
+// mediaFileEvents compares between old and new, as projections -- the
+// generation, each watched and intent annotation, the user's labels, the
+// subtitle profile's signature, and the path, kept for the renames waiting
+// on it (D9).
+func mediaFileFeed(profileWake func(), vacated func(path string, peek bool) []Key) ([]libfeed.Projection, FeedFunc) {
+	annotation := func(k string) func(client.Object) string {
+		return func(o client.Object) string {
+			if v, ok := o.GetAnnotations()[k]; ok {
+				return v
+			}
+			return "\x00"
+		}
+	}
+	projs := []libfeed.Projection{
+		{Name: "S1/generation", Of: func(o client.Object) string { return strconv.FormatInt(o.GetGeneration(), 10) }},
+		{Name: "S1/userLabels", Of: func(o client.Object) string { return userLabelsOf(o.GetLabels()) }},
+		{Name: "S1/subtitles", Of: subtitleProfileSignature},
+		{Name: "S1/path", Keep: true, Of: filePath},
+	}
+	for _, k := range watchedAnnotations {
+		projs = append(projs, libfeed.Projection{Name: "S1/watched/" + k, Of: annotation(k)})
+	}
+	for _, k := range intentAnnotations {
+		projs = append(projs, libfeed.Projection{Name: "S1/intent/" + k, Of: annotation(k)})
+	}
+	return projs, func(ctx context.Context, e libfeed.Event, q workqueue.TypedRateLimitingInterface[Key]) {
+		k := Key{Kind: KindMediaFile, Namespace: e.Key.Namespace, Name: e.Key.Name}
+		freed := func(path string) {
+			if vacated == nil || path == "" {
+				return
+			}
+			for _, w := range vacated(path, IsDry(ctx)) {
+				q.Add(w)
+			}
+		}
+		switch e.Type {
+		case watch.Added:
+			q.Add(k)
+		case watch.Deleted:
+			freed(e.Previous["S1/path"])
+			if profileWake != nil && (e.Object == nil || subtitleProfileSignature(e.Object) != "") {
+				profileWake()
+			}
+			q.Add(k)
+		default:
+			if e.Changed["S1/path"] {
+				freed(e.Previous["S1/path"])
+			}
+			if profileWake != nil && e.Changed["S1/subtitles"] {
+				profileWake()
+			}
+			wake, user := e.Changed["S1/generation"], e.Changed["S1/userLabels"]
+			for _, a := range watchedAnnotations {
+				wake = wake || e.Changed["S1/watched/"+a]
+			}
+			for _, a := range intentAnnotations {
+				user = user || e.Changed["S1/intent/"+a]
+			}
+			switch {
+			case user:
+				addWithPriority(q, k, PriorityUser)
+			case wake:
+				q.Add(k)
+			}
+		}
+	}
+}
+
+// userLabelsOf is labels without the loop's own, as one value.
+func userLabelsOf(labels map[string]string) string {
+	skip := map[string]bool{}
+	for _, k := range mediafile.LoopLabelKeys {
+		skip[k] = true
+	}
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		if !skip[k] {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k + "=" + labels[k] + "\n")
+	}
+	return b.String()
 }
 
 // fileUpdateWakes is S1's update predicate: wake on a generation change, a

@@ -30,6 +30,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 )
 
 // One watch a kind (the resumable-reconcile design §3.3, step 2.2). The
@@ -55,6 +58,11 @@ type watchSub struct {
 	// replay, when set, answers a start's replay in place of handler
 	// (Source.Replay).
 	replay func(ctx context.Context, o client.Object) []Key
+	// projections and feed answer a library kind's feed events in place of
+	// handler and predicates (E2); feedErr says why a source has none.
+	projections []libfeed.Projection
+	feed        FeedFunc
+	feedErr     error
 }
 
 // watchMux is the one handler of a watched kind.
@@ -117,6 +125,9 @@ type watches struct {
 	w     *wakeTable
 	order []reflect.Type
 	by    map[reflect.Type]*watchMux
+	// lib, when set, feeds the library kinds from their change feeds in
+	// place of informers (E2).
+	lib *library.Store
 }
 
 func newWatches(w *wakeTable) *watches {
@@ -125,13 +136,19 @@ func newWatches(w *wakeTable) *watches {
 
 // addSource registers s's watch of its object's kind.
 func (ws *watches) addSource(s Source) {
-	ws.add(s.Name, s.Object, s.Handler, s.Predicates...)
+	ws.addFeed(s.Name, s.Object, s.Handler, s.Feed, s.Projections, s.Predicates...)
 	m := ws.by[reflect.TypeOf(s.Object)]
 	m.subs[len(m.subs)-1].replay = s.Replay
 }
 
 // add registers name's watch of obj's kind: h behind predicates.
 func (ws *watches) add(name string, obj client.Object, h handler.TypedEventHandler[client.Object, Key], predicates ...predicate.Predicate) {
+	ws.addFeed(name, obj, h, nil, nil, predicates...)
+}
+
+// addFeed is add with a library kind's feed, when the source has its own
+// (Source.Feed); a map handler's is worked out from its map and predicates.
+func (ws *watches) addFeed(name string, obj client.Object, h handler.TypedEventHandler[client.Object, Key], feed FeedFunc, projs []libfeed.Projection, predicates ...predicate.Predicate) {
 	t := reflect.TypeOf(obj)
 	m, ok := ws.by[t]
 	if !ok {
@@ -145,7 +162,11 @@ func (ws *watches) add(name string, obj client.Object, h handler.TypedEventHandl
 	if ws.w != nil {
 		ws.w.named(name)
 	}
-	m.subs = append(m.subs, watchSub{name: name, predicates: predicates, handler: h})
+	sub := watchSub{name: name, predicates: predicates, handler: h}
+	if m.row {
+		sub.projections, sub.feed, sub.feedErr = feedOf(name, h, predicates, feed, projs)
+	}
+	m.subs = append(m.subs, sub)
 }
 
 // register adds one watch a kind to b, each a source of the loop's own
@@ -154,7 +175,7 @@ func (ws *watches) add(name string, obj client.Object, h handler.TypedEventHandl
 func (ws *watches) register(b *builder.TypedBuilder[Key], c cache.Cache) *builder.TypedBuilder[Key] {
 	for _, t := range ws.order {
 		m := ws.by[t]
-		m.watch = &kindWatch{cache: c, mux: m}
+		m.watch = &kindWatch{cache: c, mux: m, lib: ws.lib}
 		b = b.WatchesRawSource(m.watch)
 	}
 	return b

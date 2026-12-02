@@ -23,6 +23,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/watch"
 	k8sevents "k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -54,6 +56,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -516,7 +519,8 @@ func (ir *ItemReconciler) watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], 
 	}
 	wakes := ws.w
 	// The item arm's Create names the items the file covers: pure.
-	ws.add(triggerFileItems, &catalogv1alpha1.MediaFile{}, Pure(ir.fileWakes()))
+	itemProjs, itemFeed := ir.fileWakesFeed()
+	ws.addFeed(triggerFileItems, &catalogv1alpha1.MediaFile{}, Pure(ir.fileWakes()), itemFeed, itemProjs)
 	for _, kind := range slices.Sorted(maps.Keys(ir.Items)) {
 		for _, w := range ir.Items[kind].Watches() {
 			// A kind's own watch: named by what it watches ("own/Series"
@@ -548,6 +552,40 @@ func (ir *ItemReconciler) watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], 
 	return b, nil
 }
 
+// fileWakesFeed is the item arm on the MediaFile feed (E2): a file first
+// seen or gone wakes the items it covers; a spec change wakes those it
+// covers and those it covered (kept); a FileSignature change those it
+// covers.
+func (ir *ItemReconciler) fileWakesFeed() ([]libfeed.Projection, FeedFunc) {
+	items := func(o client.Object) string { return keysString(ItemKeys(asMediaFile(o))) }
+	projs := []libfeed.Projection{
+		{Name: "S1/items/keys", Keep: true, Of: items},
+		{Name: "S1/items/generation", Of: func(o client.Object) string { return strconv.FormatInt(o.GetGeneration(), 10) }},
+		{Name: "S1/items/signature", Of: func(o client.Object) string { return fmt.Sprintf("%#v", SignatureOf(asMediaFile(o))) }},
+	}
+	return projs, func(_ context.Context, e libfeed.Event, q workqueue.TypedRateLimitingInterface[Key]) {
+		var keys []Key
+		switch {
+		case e.Object == nil:
+			keys = parseKeys(e.Previous["S1/items/keys"])
+		case e.Type != watch.Modified:
+			keys = ItemKeys(asMediaFile(e.Object))
+		case e.Changed["S1/items/generation"]:
+			keys = ItemKeys(asMediaFile(e.Object))
+			if e.Changed["S1/items/keys"] {
+				keys = append(keys, parseKeys(e.Previous["S1/items/keys"])...)
+			}
+		case e.Changed["S1/items/signature"]:
+			keys = ItemKeys(asMediaFile(e.Object))
+		}
+		for _, k := range keys {
+			if _, ok := ir.Items[k.Kind]; ok {
+				q.Add(k)
+			}
+		}
+	}
+}
+
 // watchHandler is w's handler: its map to kind's keys, leaving out of the
 // cache's initial list what w.SkipInitial reports idle, but for the wake
 // w.IdleWake owes it.
@@ -556,7 +594,7 @@ func watchHandler(kind KeyKind, w rollup.Watch) handler.TypedEventHandler[client
 	if w.SkipInitial == nil {
 		return h
 	}
-	return handler.TypedFuncs[client.Object, Key]{
+	funcs := handler.TypedFuncs[client.Object, Key]{
 		CreateFunc: func(ctx context.Context, e event.TypedCreateEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
 			if e.IsInInitialList && w.SkipInitial(ctx, e.Object) {
 				idleWake(ctx, kind, w, e.Object, q)
@@ -568,7 +606,19 @@ func watchHandler(kind KeyKind, w rollup.Watch) handler.TypedEventHandler[client
 		DeleteFunc:  h.Delete,
 		GenericFunc: h.Generic,
 	}
+	// Still a map for a library kind's feed, which has no initial list (E2).
+	return skipInitialHandler{TypedFuncs: funcs, m: h.(mapHandler).m}
 }
+
+// skipInitialHandler is a watch's map handler that leaves idle items out of
+// the cache's initial list, and still says its map.
+type skipInitialHandler struct {
+	handler.TypedFuncs[client.Object, Key]
+	m func(context.Context, client.Object) []Key
+}
+
+// MapKeys implements keyMapper.
+func (h skipInitialHandler) MapKeys(ctx context.Context, o client.Object) []Key { return h.m(ctx, o) }
 
 // idleWake enqueues the keys of an item w.SkipInitial left out for when
 // w.IdleWake says it is owed a pass.
@@ -594,7 +644,7 @@ func idleWake(ctx context.Context, kind KeyKind, w rollup.Watch, o client.Object
 
 // itemHandler adapts an item package's map function to kind's keys.
 func itemHandler(kind KeyKind, m handler.MapFunc) handler.TypedEventHandler[client.Object, Key] {
-	return handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []Key {
+	return newMapHandler(func(ctx context.Context, o client.Object) []Key {
 		reqs := m(ctx, o)
 		keys := make([]Key, 0, len(reqs))
 		for _, r := range reqs {

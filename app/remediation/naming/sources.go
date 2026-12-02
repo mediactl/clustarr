@@ -47,6 +47,7 @@ func (*Adapter) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
 	via := func(f func(context.Context, client.Reader, client.Object) []types.NamespacedName) func(context.Context, client.Object) []types.NamespacedName {
 		return func(ctx context.Context, o client.Object) []types.NamespacedName { return f(ctx, c, o) }
 	}
+	partProjs, partFeed := audiobookPartFeed(c)
 	return []remediation.Source{
 		{
 			Name: "S2'/Movie", Object: &catalogv1alpha1.Movie{}, Handler: remediation.MapFiles(via(mediafile.FilesForMovie)),
@@ -93,6 +94,7 @@ func (*Adapter) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
 			// no generation and wakes none.
 			Name: "S12/MediaFile", Object: &catalogv1alpha1.MediaFile{}, Handler: remediation.Pure(audiobookPartWakes(c)),
 			Predicates: []predicate.Predicate{predicate.GenerationChangedPredicate{}},
+			Feed:       partFeed, Projections: partProjs,
 		},
 		{
 			Name: "S12/Issue", Object: &catalogv1alpha1.Issue{}, Handler: remediation.MapFiles(via(filesOfIssue)),

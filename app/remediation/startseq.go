@@ -99,7 +99,17 @@ func (w *wakeTable) startMode() StartMode {
 // planReasons is every reason a plan queues a key under: each is a trigger
 // the loop registers (TriggerNames), and the recovery of each is the next
 // start's plan.
-var planReasons = []string{reasonOwed, reasonInFlight, reasonChange, reasonGone, reasonCatchUp, reasonResource, reasonFallback}
+var planReasons = []string{reasonOwed, reasonInFlight, reasonChange, reasonGone, reasonCatchUp, reasonResource, reasonFallback, reasonStart}
+
+// planTrigger is the trigger a planned key of reason is passed under: a
+// full start's start-up pass is a start's ("plan@start", which the judge
+// reads as one), every other its reason.
+func planTrigger(reason string) string {
+	if reason == reasonStart {
+		return "plan" + StartSuffix
+	}
+	return reason
+}
 
 // planSource queues a resumed start's planned keys, each under its reason:
 // through the fan-out (25 a second, A1-13) when the loop has one, else at
@@ -130,11 +140,14 @@ func (s planSource) Start(ctx context.Context, q workqueue.TypedRateLimitingInte
 					continue
 				}
 				slices.SortFunc(keys, compareKeys)
-				if f := s.fanOut(); f != nil {
-					f.Add(reason, keys)
+				// A full start's start-up pass goes at once, at the low
+				// priority, as the initial lists' did; the rest through the
+				// fan-out.
+				if f := s.fanOut(); f != nil && reason != reasonStart {
+					f.Add(planTrigger(reason), keys)
 					continue
 				}
-				tq := s.w.tag(q, reason)
+				tq := s.w.tag(q, planTrigger(reason))
 				if pq, ok := tq.(priorityqueue.PriorityQueue[Key]); ok {
 					pq.AddWithOpts(priorityqueue.AddOpts{Priority: new(handler.LowPriority)}, keys...)
 					continue

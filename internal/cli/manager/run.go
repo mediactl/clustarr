@@ -545,6 +545,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				Options: o.Options, DataDir: o.DataDir,
 				Concurrency: o.RemediationConcurrency, BulkWritesPerSecond: o.RemediationBulkWritesPerSecond,
 				AuditPeriod: o.AuditPeriod, StartMode: o.RemediationStart, StartGate: p.gate, ResetConsumers: p.resetConsumers,
+				Library: o.libraryStore,
 				IndexCheck: remediationmanager.StoreIndexCheck(o.libraryStore, libindex.Default, mgr.GetScheme()),
 				IOWorkers:  o.RemediationIOWorkers,
 				// The planes the item stages admit, settle and wake through

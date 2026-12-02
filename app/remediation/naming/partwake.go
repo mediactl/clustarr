@@ -19,7 +19,10 @@ package naming
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/priorityqueue"
@@ -31,6 +34,7 @@ import (
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/mfindex"
 	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
@@ -67,6 +71,55 @@ func audiobookPartWakes(c client.Reader) handler.TypedEventHandler[client.Object
 		DeleteFunc: func(ctx context.Context, e event.TypedDeleteEvent[client.Object], q workqueue.TypedRateLimitingInterface[remediation.Key]) {
 			wakeAudiobookSiblings(ctx, c, q, partOf(e.Object), nil)
 		},
+	}
+}
+
+// audiobookPartFeed is audiobookPartWakes on the MediaFile feed (E2): the
+// part's audiobook, order and path, kept, so a part that moved wakes its old
+// audiobook's siblings too.
+func audiobookPartFeed(c client.Reader) ([]libfeed.Projection, remediation.FeedFunc) {
+	const part = "S12/MediaFile/part"
+	projs := []libfeed.Projection{{Name: part, Keep: true, Of: func(o client.Object) string {
+		mf := partOf(o)
+		if mf == nil {
+			return ""
+		}
+		return strings.Join([]string{mf.Namespace, string(mf.Spec.MediaRef.Kind), mf.Spec.MediaRef.Name, strconv.Itoa(int(mf.Spec.PartIndex)), mf.Spec.Path}, "\x00")
+	}}}
+	old := func(v string) *catalogv1alpha1.MediaFile {
+		f := strings.Split(v, "\x00")
+		if len(f) != 5 {
+			return nil
+		}
+		mf := &catalogv1alpha1.MediaFile{}
+		mf.Namespace, mf.Spec.MediaRef.Kind, mf.Spec.MediaRef.Name, mf.Spec.Path = f[0], commonv1.MediaKind(f[1]), f[2], f[4]
+		if i, err := strconv.Atoi(f[3]); err == nil {
+			mf.Spec.PartIndex = int32(i) //nolint:gosec // written from an int32 above
+		}
+		return mf
+	}
+	return projs, func(ctx context.Context, e libfeed.Event, q workqueue.TypedRateLimitingInterface[remediation.Key]) {
+		switch {
+		case e.Type == watch.Added:
+			wakeAudiobookSiblings(ctx, c, q, partOf(e.Object), nil)
+		case e.Type == watch.Deleted && e.Object != nil:
+			wakeAudiobookSiblings(ctx, c, q, partOf(e.Object), nil)
+		case e.Type == watch.Deleted:
+			if was := old(e.Previous[part]); was != nil {
+				was.Name = e.Key.Name
+				wakeAudiobookSiblings(ctx, c, q, was, nil)
+			}
+		case e.Changed[part]:
+			was := old(e.Previous[part])
+			if was != nil {
+				was.Name = e.Key.Name
+			}
+			nw := partOf(e.Object)
+			if was == nil || !partOrderMoved(was, nw) {
+				return
+			}
+			wakeAudiobookSiblings(ctx, c, q, nw, was)
+		}
 	}
 }
 

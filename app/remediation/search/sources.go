@@ -25,6 +25,7 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -44,6 +45,7 @@ import (
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/records/recordsource"
 )
@@ -104,7 +106,9 @@ func (s *Stage) Sources(ctrl.Manager) ([]remediation.Source, error) {
 		{remediation.KindIssue, &catalogv1alpha1.Issue{}},
 	} {
 		// The item itself is the one key S32 can name.
-		out = append(out, remediation.Source{Name: "S32/" + string(w.kind), Object: w.obj, Handler: wantedWakes(w.kind, s.o.Clock), Replay: remediation.ReplaySelf(w.kind)})
+		projs, feed := wantedFeed(w.kind, s.o.Clock)
+		out = append(out, remediation.Source{Name: "S32/" + string(w.kind), Object: w.obj, Handler: wantedWakes(w.kind, s.o.Clock), Replay: remediation.ReplaySelf(w.kind),
+			Feed: feed, Projections: projs})
 	}
 	return out, nil
 }
@@ -148,6 +152,27 @@ func wantedWakes(kind remediation.KeyKind, clock func() time.Time) handler.Typed
 			}
 			q.Add(k)
 		},
+	}
+}
+
+// wantedFeed is wantedWakes on the item kind's feed (E2): the item's search
+// reading, at each event's delivery, as a projection.
+func wantedFeed(kind remediation.KeyKind, clock func() time.Time) ([]libfeed.Projection, remediation.FeedFunc) {
+	if clock == nil {
+		clock = time.Now
+	}
+	name := "S32/" + string(kind) + "/reading"
+	projs := []libfeed.Projection{{Name: name, Of: func(o client.Object) string { return fmt.Sprintf("%#v", searchReading(o, clock())) }}}
+	return projs, func(_ context.Context, e libfeed.Event, q workqueue.TypedRateLimitingInterface[remediation.Key]) {
+		if e.Type != watch.Modified || !e.Changed[name] {
+			return
+		}
+		k := remediation.Key{Kind: kind, Namespace: e.Key.Namespace, Name: e.Key.Name}
+		if pq, ok := q.(priorityqueue.PriorityQueue[remediation.Key]); ok {
+			pq.AddWithOpts(priorityqueue.AddOpts{Priority: new(handler.LowPriority)}, k)
+			return
+		}
+		q.Add(k)
 	}
 }
 

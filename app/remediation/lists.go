@@ -90,6 +90,19 @@ func (w *wakeTable) listedFirst(ctx context.Context, src uint8) error {
 	}
 }
 
+// listedFeed marks a library kind fed by its change feed listed: it has no
+// initial list to wait for (E2).
+func (w *wakeTable) listedFeed(src uint8) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if s := w.sources[src]; s != nil {
+		s.lists, s.listed = max(s.lists, 1), true
+	}
+}
+
 // kindOf is kind's source, when the loop watches the kind.
 func (w *wakeTable) kindOf(kind string) (*floorSource, uint8, bool) {
 	i, ok := w.srcIndex[kindSource(kind)+"\x00"]
