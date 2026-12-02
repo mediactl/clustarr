@@ -43,6 +43,8 @@ import (
 	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/history"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
@@ -85,6 +87,10 @@ type ReplayDeps struct {
 	// Client reads the annotated object's metadata and patches away the
 	// annotations a replay consumes. It never writes spec or status.
 	Client client.Client
+	// Library, when set, watches the library kinds' requests through their
+	// change feeds (the ADR-0025 batch, E3); nil watches them through the
+	// cache's metadata informers.
+	Library *library.Store
 
 	// Bus publishes the replayed message.
 	Bus events.Publisher
@@ -126,18 +132,68 @@ func NewReplayer(d ReplayDeps) *Replayer { return &Replayer{Deps: d} }
 // [ReplayKinds]. It is leader-only, like every controller: a replay must
 // happen once, not once per replica.
 func (p *Replayer) SetupWithManager(mgr ctrl.Manager) error {
+	if err := RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
+		return err
+	}
 	for _, gvk := range ReplayKinds {
-		obj := &metav1.PartialObjectMetadata{}
-		obj.SetGroupVersionKind(gvk)
-		if err := ctrl.NewControllerManagedBy(mgr).
-			Named("replay-"+strings.ToLower(gvk.Kind)).
-			For(obj, builder.WithPredicates(replayRequested())).
-			WithOptions(controller.Options{RecoverPanic: new(true), ReconciliationTimeout: time.Minute}).
+		b := ctrl.NewControllerManagedBy(mgr).Named("replay-" + strings.ToLower(gvk.Kind))
+		if sch := p.libSchema(gvk); sch != nil {
+			// A library kind: its requests from its change feed, and those
+			// made while no manager ran from its index (E3).
+			newObj := func() client.Object { o, _ := mgr.GetScheme().New(gvk); return o.(client.Object) }
+			b = b.WatchesRawSource(libfeed.Marked(libfeed.MarkedOptions{
+				Store: p.Deps.Library, Schema: sch, New: newObj, Consumer: "history-replay",
+				Marker: func(o client.Object) (string, bool) {
+					v, ok := o.GetAnnotations()[history.AnnotationReplay]
+					return v, ok
+				},
+				Index: ReplayIndex, Value: "true",
+			}))
+		} else {
+			obj := &metav1.PartialObjectMetadata{}
+			obj.SetGroupVersionKind(gvk)
+			b = b.For(obj, builder.WithPredicates(replayRequested()))
+		}
+		if err := b.WithOptions(controller.Options{RecoverPanic: new(true), ReconciliationTimeout: time.Minute}).
 			Complete(&replayKind{p: p, gvk: gvk}); err != nil {
 			return fmt.Errorf("history: replay controller for %s: %w", gvk.Kind, err)
 		}
 	}
 	return nil
+}
+
+// ReplayIndex indexes the library kinds' objects carrying the replay
+// annotation: what a start reads of the requests made while no manager ran
+// (E3).
+const ReplayIndex = "history.replay.requested"
+
+// replayLibraryKinds are the ReplayKinds that are library kinds.
+var replayLibraryKinds = []client.Object{
+	&catalogv1alpha1.Episode{}, &catalogv1alpha1.Album{}, &catalogv1alpha1.Book{}, &catalogv1alpha1.Audiobook{}, &catalogv1alpha1.Issue{},
+}
+
+// RegisterIndexes registers ReplayIndex on the library kinds.
+func RegisterIndexes(ctx context.Context, idx client.FieldIndexer) error {
+	for _, obj := range replayLibraryKinds {
+		if err := idx.IndexField(ctx, obj, ReplayIndex, func(o client.Object) []string {
+			if _, ok := o.GetAnnotations()[history.AnnotationReplay]; ok {
+				return []string{"true"}
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("history: register %s: %w", ReplayIndex, err)
+		}
+	}
+	return nil
+}
+
+// libSchema is gvk's schema in the library store, nil for no store or a
+// custom resource.
+func (p *Replayer) libSchema(gvk schema.GroupVersionKind) *library.Schema {
+	if p.Deps.Library == nil {
+		return nil
+	}
+	return p.Deps.Library.Schemas().For(gvk)
 }
 
 // replayRequested passes an object carrying the replay annotation, and only

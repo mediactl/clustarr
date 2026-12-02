@@ -31,6 +31,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
+
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/autoscale"
 	"github.com/mediactl/clustarr/app/autoscale/extmetrics"
@@ -75,9 +79,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/release"
 	"github.com/mediactl/clustarr/pkg/segments/fingerprintmeta"
 	"github.com/mediactl/clustarr/pkg/version"
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/collectors"
-	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 )
 
 // Run starts the manager (spec §3.4.2, in order) and blocks until ctx is
@@ -512,13 +513,14 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 	steps := []step{
 		{"catalog", func() error {
 			return catalogmanager.Register(mgr, bus, catalogmanager.Options{
+				Library: o.libraryStore,
 				Options: o.Options, DLQProjector: p.projector, Artwork: p.artwork,
 				Inbox:   p.inbox,
 				Backlog: p.backlog,
 			})
 		}},
 		{"import", func() error {
-			return importmanager.Register(mgr, bus, importmanager.Options{Options: o.Options, TraktBaseURL: o.TraktBaseURL})
+			return importmanager.Register(mgr, bus, importmanager.Options{Options: o.Options, TraktBaseURL: o.TraktBaseURL, Library: o.libraryStore})
 		}},
 		{"index", func() error {
 			return indexermanager.Register(mgr, bus, indexermanager.Options{
@@ -545,7 +547,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				Options: o.Options, DataDir: o.DataDir,
 				Concurrency: o.RemediationConcurrency, BulkWritesPerSecond: o.RemediationBulkWritesPerSecond,
 				AuditPeriod: o.AuditPeriod, StartMode: o.RemediationStart, StartGate: p.gate, ResetConsumers: p.resetConsumers,
-				Library: o.libraryStore,
+				Library:    o.libraryStore,
 				IndexCheck: remediationmanager.StoreIndexCheck(o.libraryStore, libindex.Default, mgr.GetScheme()),
 				IOWorkers:  o.RemediationIOWorkers,
 				// The planes the item stages admit, settle and wake through

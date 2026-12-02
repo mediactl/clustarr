@@ -63,6 +63,8 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/import/mediafilespec"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
@@ -93,6 +95,9 @@ const (
 // Reconciler asks for the scan of a missing file's folder.
 type Reconciler struct {
 	Client client.Client
+	// Library, when set, watches the marked files through the MediaFile
+	// change feed (the ADR-0025 batch, E3); nil through the cache.
+	Library *library.Store
 	// Clock is the time source, injected so tests are deterministic.
 	Clock func() time.Time
 }
@@ -233,11 +238,27 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return fmt.Errorf("missingfile: register indexes: %w", err)
 	}
-	return ctrl.NewControllerManagedBy(mgr).
-		Named("missingfile").
-		For(&catalogv1alpha1.MediaFile{}, builder.WithPredicates(markedMissing())).
-		WithOptions(controller.Options{RecoverPanic: new(true), ReconciliationTimeout: time.Minute}).
-		Complete(r)
+	b := ctrl.NewControllerManagedBy(mgr).Named("missingfile")
+	if r.Library != nil {
+		// The files marked missing from the MediaFile feed, and those
+		// marked while no manager ran from MarkedIndex (E3).
+		b = b.WatchesRawSource(libfeed.Marked(libfeed.MarkedOptions{
+			Store: r.Library, Schema: r.Library.Schemas().For(catalogv1alpha1.GroupVersion.WithKind("MediaFile")),
+			New: func() client.Object { return &catalogv1alpha1.MediaFile{} }, Consumer: "missingfile",
+			Marker: func(o client.Object) (string, bool) {
+				mf, ok := o.(*catalogv1alpha1.MediaFile)
+				if !ok {
+					return "", false
+				}
+				since, marked := mediafilespec.MarkedMissing(mf)
+				return since.UTC().Format(time.RFC3339Nano), marked
+			},
+			Index: MarkedIndex, Value: "true",
+		}))
+	} else {
+		b = b.For(&catalogv1alpha1.MediaFile{}, builder.WithPredicates(markedMissing()))
+	}
+	return b.WithOptions(controller.Options{RecoverPanic: new(true), ReconciliationTimeout: time.Minute}).Complete(r)
 }
 
 // markedMissing passes a MediaFile that is marked FileMissing, created or

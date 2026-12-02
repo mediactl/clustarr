@@ -41,6 +41,7 @@ import (
 	"github.com/mediactl/clustarr/app/import/controller/rootfolderschedule"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
 )
 
 // Options is what the import manager registration takes.
@@ -51,6 +52,9 @@ type Options struct {
 	// the list worker's syncs use, so a device authorization and the syncs it
 	// authorizes name one host.
 	TraktBaseURL string
+	// Library, when set, feeds missingfile from the MediaFile change feed
+	// (the ADR-0025 batch, E3).
+	Library *library.Store
 }
 
 // Register adds every import controller: import's leader-elected
@@ -101,8 +105,8 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	// MediaFile reconciler has had the file missing past the grace, since a
 	// root folder with no rescan schedule had none coming (2026-11-27).
 	if err := (&missingfile.Reconciler{
-		Client: mgr.GetClient(),
-		Clock:  time.Now,
+		Client: mgr.GetClient(), Library: o.Library,
+		Clock: time.Now,
 	}).SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("import: missingfile: %w", err)
 	}

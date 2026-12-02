@@ -3,6 +3,8 @@ kind: Episode
 metadata:
   name: show-s01e01-rich
   namespace: media
+  annotations:
+    clustarr.io/replay: "2026-12-02T12:00:00Z"
 spec:
   seriesRef: show
 status:
