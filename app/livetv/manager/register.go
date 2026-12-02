@@ -53,6 +53,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/records"
 	"github.com/mediactl/clustarr/pkg/version"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -165,7 +167,10 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	}
 	provider := &iptvprovider.Reconciler{
 		Client: mgr.GetClient(), SecretReader: mgr.GetAPIReader(), Tuner: status, Synced: status.WaitForSync,
-		Plans:   &tunerconfig.Planner{W: records.NewWriter(bus.KV(events.BucketLiveTVPlans), tunerconfig.PlanSpec(), pod, version.String())},
+		Plans: &tunerconfig.Planner{
+			W:         records.NewWriter(bus.KV(events.BucketLiveTVPlans), tunerconfig.PlanSpec(), pod, version.String()),
+			OnWritten: planWritten,
+		},
 		Address: ServiceAddress(o.Service, o.Namespace), Events: providerEvents,
 		ExecutorService: o.Service, ExecutorNamespace: o.Namespace,
 		PlanReader: readLineupPlan(bus.ObjectStore(events.BucketLiveTV)),
@@ -188,6 +193,18 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		return fmt.Errorf("livetv: lineup: %w", err)
 	}
 	return nil
+}
+
+// planWritten records a plan's size (clustarr_livetv_plan_bytes) and warns
+// once it passes three quarters of what a record may hold: a plan over the
+// limit is refused whole, and a provider must not grow into that unseen.
+func planWritten(ctx context.Context, provider schema.Ref, bytes int) {
+	label := provider.Namespace + "/" + provider.Name
+	metrics.LiveTVPlanBytes.WithLabelValues(label).Set(float64(bytes))
+	if bytes*4 >= tunerconfig.MaxPlanValue*3 {
+		logging.FromContext(ctx).Warn("livetv: a provider's plan is near the size a plan record may be; past it the plan is refused and the provider keeps the plan before",
+			"provider", label, "bytes", bytes, "limit", tunerconfig.MaxPlanValue)
+	}
 }
 
 // secretGetter reads a Secret's data by name through r, the manager's

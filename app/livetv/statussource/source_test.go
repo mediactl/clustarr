@@ -135,6 +135,13 @@ func TestAWrittenRecordWakesTheProvider(t *testing.T) {
 	assert.False(t, woken(t, g.lineups))
 	got, _ = g.src.Snapshot(key)
 	assert.Equal(t, 1, got.TunersInUse)
+
+	// The plan served is the provider's to read too: a Secret whose
+	// metadata was touched moves it and reconciles no channel.
+	s.Plan = "plan-2"
+	g.publish(t, s)
+	require.True(t, woken(t, g.providers), "a plan served did not wake the provider's controller")
+	assert.False(t, woken(t, g.channels), "a plan served woke every channel")
 }
 
 // TestARestartedManagerReadsTheLatestRecord (the plan's review focus 5): a

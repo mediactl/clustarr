@@ -61,6 +61,18 @@ const (
 	republish = 5 * time.Second
 )
 
+// reportCut says how many channels a status record had to leave out to fit
+// its value (clustarr_livetv_status_channels_unreported): their status
+// stays as it was, and at any real lineup's size the answer is none.
+func reportCut(ctx context.Context, provider schema.Ref, dropped int) {
+	label := provider.Namespace + "/" + provider.Name
+	metrics.LiveTVStatusChannelsUnreported.WithLabelValues(label).Set(float64(dropped))
+	if dropped > 0 {
+		logging.FromContext(ctx).Warn("livetv: a provider's status record left channels out to fit its value; their status stays as it was",
+			"provider", label, "channels", dropped, "limit", livetvstatus.MaxValue)
+	}
+}
+
 // Tuner is what the executor needs of app/livetv/tuner.
 type Tuner interface {
 	Apply(tuner.Config)
@@ -149,6 +161,9 @@ func (r *Runner) init() {
 		}
 		if r.Reread <= 0 {
 			r.Reread = defaultReread
+		}
+		if r.Status != nil && r.Status.OnWritten == nil {
+			r.Status.OnWritten = reportCut
 		}
 	})
 }

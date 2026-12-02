@@ -262,6 +262,9 @@ type Planner struct {
 	W *records.Writer[*Plan]
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// OnWritten, when set, is told of each plan written: its provider and
+	// the bytes of its record, of the MaxPlanValue a record may be.
+	OnWritten func(ctx context.Context, provider schema.Ref, bytes int)
 
 	mu sync.Mutex
 	// last is each provider's digest on record, "" for a withdrawn plan.
@@ -324,6 +327,11 @@ func (pl *Planner) Publish(ctx context.Context, provider schema.Ref, c Config, r
 		return "", false, err
 	}
 	pl.remember(key, plan.Digest)
+	if verdict == records.Wrote && pl.OnWritten != nil {
+		if raw, err := json.Marshal(plan); err == nil {
+			pl.OnWritten(ctx, provider, len(raw))
+		}
+	}
 	return plan.Digest, verdict == records.Wrote, nil
 }
 

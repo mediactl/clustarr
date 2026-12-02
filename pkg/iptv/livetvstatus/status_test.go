@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package livetvstatus_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -152,6 +153,8 @@ func TestAPlanErrorIsAChange(t *testing.T) {
 // runs (469 channels) loses none. Falsify by publishing the snapshot whole.
 func TestARecordFitsItsBudget(t *testing.T) {
 	g := newRig(t)
+	cuts := map[string]int{}
+	g.pub.OnWritten = func(_ context.Context, p schema.Ref, dropped int) { cuts[p.Name] = dropped }
 	big := snapshot(5000)
 	written, err := g.pub.Publish(t.Context(), provider, livetvstatus.Report{Snapshot: big})
 	require.NoError(t, err, "a large lineup's write was refused")
@@ -179,6 +182,10 @@ func TestARecordFitsItsBudget(t *testing.T) {
 	require.True(t, ok)
 	assert.Zero(t, rec.ChannelsDropped)
 	assert.Len(t, rec.Snapshot.Channels, 469)
+	// Each record written says what it left out, so a cut is counted.
+	assert.Positive(t, cuts["argon"])
+	assert.Contains(t, cuts, "talos")
+	assert.Zero(t, cuts["talos"])
 }
 
 // TestARecordRoundTrips: what the executor publishes is what the manager

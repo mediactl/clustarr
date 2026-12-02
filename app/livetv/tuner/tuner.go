@@ -185,6 +185,12 @@ type provider struct {
 	blocks map[string]*surface
 	// ranges caches each range's guide body until the next render.
 	ranges map[string][]byte
+	// cfgGen counts the Configs applied that differ from the one before in
+	// more than the plan they came from, and snapGen is cfgGen as the render
+	// that built snap read it: while they are equal the snapshot is of this
+	// very Config, and a Config that only names another plan is served
+	// already.
+	cfgGen, snapGen uint64
 	// renderGen counts renders; one that finds a newer started drops its
 	// result.
 	renderGen uint64
@@ -202,7 +208,10 @@ type provider struct {
 	tunersTimer            *time.Timer
 
 	storedPlaylistHash string
-	storedGuideHash    string
+	// playlistNotStored is the last playlist put having stored nothing: an
+	// entry's stream URL could not be templated (cachePlaylist).
+	playlistNotStored bool
+	storedGuideHash   string
 	// rendered is the last guide build, as the store's render object holds
 	// it: a render of the same inputs takes its answer and builds nothing.
 	rendered *renderRecord
@@ -324,6 +333,24 @@ func (t *Tuner) Apply(c Config) {
 	p.mu.Lock()
 	same := p.relay != nil && reflect.DeepEqual(p.cfg, c)
 	first := p.relay == nil
+	if !same && !first && sameButPlan(p.cfg, c) {
+		// The same Config under another plan: a Secret whose metadata was
+		// touched, its credentials as they were. Nothing is rendered and no
+		// stream restarts; the snapshot names the plan at once when it is of
+		// this Config, and otherwise the render already asked for will.
+		p.cfg.Plan = c.Plan
+		stamped := p.notified != nil && p.snapGen == p.cfgGen
+		if stamped {
+			p.snap.Plan = c.Plan
+			n := cloneSnapshot(p.snap)
+			p.notified = &n
+		}
+		p.mu.Unlock()
+		if stamped {
+			t.o.Notify(c.Key)
+		}
+		return
+	}
 	var (
 		changed  []string
 		channels map[string]int
@@ -389,10 +416,18 @@ func (t *Tuner) Apply(c Config) {
 	}
 	t.applyGuideSources(p, c, first, refreshed)
 	p.cfg = c
+	p.cfgGen++
 	t.markWantedGuideDue(p)
 	p.mu.Unlock()
 	t.scheduleRender(p, renderConfig)
 	t.poke()
+}
+
+// sameButPlan reports whether two Configs differ in nothing but the plan
+// they came from.
+func sameButPlan(a, b Config) bool {
+	a.Plan, b.Plan = "", ""
+	return reflect.DeepEqual(a, b)
 }
 
 // effectiveTuners is the relay's limit: the override, else the account's

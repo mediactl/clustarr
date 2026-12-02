@@ -453,3 +453,28 @@ func TestAnAuthFailureReadsTheSecretAgain(t *testing.T) {
 	cs := g.tuner.configs()
 	assert.Equal(t, digest, cs[len(cs)-1].Plan, "the plan is the same one")
 }
+
+// TestASecretsVersionAloneIsAPlanServedAtOnce (the architect, 2026-12-02):
+// a Secret's resourceVersion moves on any touch of its metadata, so a plan
+// may differ from the one before in that alone. The executor reads the
+// Secret again and gives the tuner the same Config under the new plan,
+// which the tuner serves already; the status record names the new plan, or
+// the provider controller would wait for a render nothing asks for.
+func TestASecretsVersionAloneIsAPlanServedAtOnce(t *testing.T) {
+	g := newRig(t)
+	g.start(t)
+	first := g.plan(t, config("argon"), refs("account"))
+	was := g.applied(t, first)
+
+	touched := refs("account")
+	touched.Account = &tunerconfig.KeyRef{Name: "account", Version: "2"}
+	second := g.plan(t, config("argon"), touched)
+	require.NotEqual(t, first, second)
+	is := g.applied(t, second)
+	was.Plan, is.Plan = "", ""
+	assert.Equal(t, was, is, "the Config under the new plan is not the Config before")
+	require.Eventually(t, func() bool {
+		rec, ok := g.record(t)
+		return ok && rec.Snapshot.Plan == second
+	}, wait, every, "the status record never named the plan that changed nothing served")
+}
