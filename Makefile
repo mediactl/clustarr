@@ -317,6 +317,24 @@ test: envtest pg-assets native-assets chart-deps ## Run unit and envtest suites;
 	go test ./... -p $(TEST_PARALLEL) -timeout 20m -coverprofile cover.out; \
 	status=$$?; hack/ownership-gate.sh "$(OWNERSHIP_FINDINGS)" || status=1; exit $$status
 
+# test-pkgs runs the named packages' unit and Postgres suites through the
+# ownership gate, as the per-commit rule does (the ADR-0025 batch: the
+# architect, C5): make test-pkgs PKGS="./app/remediation/... ./test/guards/".
+# The envtest suites skip (no KUBEBUILDER_ASSETS; the batch runs them once,
+# at its end, under make test). Its findings go to a file of their own, so a
+# full run's are never overwritten.
+PKGS ?= ./...
+OWNERSHIP_FINDINGS_PKGS ?= $(CURDIR)/bin/ownership-findings-pkgs.jsonl
+.PHONY: test-pkgs
+test-pkgs: pg-assets ## Run PKGS' unit and Postgres suites (no envtest) through the ownership gate.
+	@mkdir -p "$(dir $(OWNERSHIP_FINDINGS_PKGS))" && : > "$(OWNERSHIP_FINDINGS_PKGS)"
+	env -u KUBEBUILDER_ASSETS \
+	CLUSTARR_PG_ASSETS="$(PG_ASSETS)" \
+	CLUSTARR_OWNERSHIP_FINDINGS="$(OWNERSHIP_FINDINGS_PKGS)" \
+	$(NATIVE_ENV) \
+	go test $(PKGS) -p $(TEST_PARALLEL) -count=1 -timeout 20m; \
+	status=$$?; hack/ownership-gate.sh "$(OWNERSHIP_FINDINGS_PKGS)" || status=1; exit $$status
+
 .PHONY: test-unit
 test-unit: ## Run unit tests only (no envtest, no pg-assets).
 	go test -short ./...

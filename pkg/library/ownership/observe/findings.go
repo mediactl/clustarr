@@ -54,6 +54,14 @@ var findings struct {
 // record appends f to the findings file, when one is named. The name is
 // read at each finding (findings are rare), so a test that sets it late
 // is heard.
+//
+// Each finding is one write(2) of one whole line on an O_APPEND file, and
+// the suites' test binaries run in parallel (go test -p) into that one
+// file: on Linux a regular file's write holds the inode's lock for the
+// whole call and O_APPEND places it at the end inside that lock, so two
+// binaries' lines never interleave (a finding is a few hundred bytes; a
+// short write to a regular file happens only on a full disk, where the
+// gate's json.loads fails the run loudly rather than passing it).
 func record(f Finding) {
 	path := os.Getenv(FindingsEnv)
 	if path == "" {
