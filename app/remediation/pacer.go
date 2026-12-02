@@ -62,6 +62,15 @@ const (
 	// onDemandRate is the on-demand lane's keys a second: the fan-out's
 	// live rate (about 50 minutes at talos's size).
 	onDemandRate = fanOutRate
+	// onDemandContainerRate is how many of a second's keys may be
+	// containers (KeyKind.Container): an audit pass of one asks its
+	// provider for the listing of its children, whatever the child-sync
+	// memo holds, and a provider admits about one request a second
+	// (MusicBrainz). At the lane's own rate rev 345's audit sent 387
+	// Artists' listings to it in about 15 s and 32 were throttled (the
+	// architect, 2026-12-02); at one a second talos's 1,200 containers
+	// add about 20 minutes to an audit.
+	onDemandContainerRate = 1
 	// onDemandQueueMax is the queue depth above which the on-demand lane
 	// pauses: its keys wait behind events and dues already, and a deep
 	// queue is not lengthened by an audit (the architect, on C9).
@@ -368,11 +377,14 @@ func (p *Pacer) release(q workqueue.TypedRateLimitingInterface[Key], k Key, lane
 }
 
 // onDemandTick releases the on-demand audit's next onDemandRate keys in
-// key order, and at the walk's end records the request as run.
+// key order, no more than onDemandContainerRate of them containers -- the
+// second's release ends before a container past that, which the next
+// second's begins with -- and at the walk's end records the request as run.
 func (p *Pacer) onDemandTick(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key], now time.Time) {
 	if q.Len() > onDemandQueueMax {
 		return // events and dues first; the walk waits for a shallower queue
 	}
+	containers := 0
 	for n := 0; n < onDemandRate && !p.od.walked; {
 		if len(p.od.buf) == 0 {
 			p.markOnDemand(ctx)
@@ -389,6 +401,12 @@ func (p *Pacer) onDemandTick(ctx context.Context, q workqueue.TypedRateLimitingI
 			p.od.buf = page
 		}
 		k := p.od.buf[0]
+		if k.Kind.Container() {
+			if containers == onDemandContainerRate {
+				break
+			}
+			containers++
+		}
 		p.od.buf = p.od.buf[1:]
 		p.release(q, k, laneOnDemand, now)
 		p.od.released++
