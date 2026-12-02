@@ -574,6 +574,15 @@ spec:
         - name: GOGC
           value: {{ . | quote }}
         {{- end }}
+        {{- /* gomaxprocs sets GOMAXPROCS over Go's container-aware default
+               (at least 2): one P keeps a burst from spending a small CPU
+               quota twice as fast (the architect, 2026-12-02: the manager at
+               500m was throttled in 7% of its periods at 45m average). Not
+               automaxprocs. */}}
+        {{- with .values.gomaxprocs }}
+        - name: GOMAXPROCS
+          value: {{ . | quote }}
+        {{- end }}
         {{- with .values.consumerSlots }}
         - name: CLUSTARR_CONSUMER_SLOTS
           value: {{ include "clustarr.consumerSlots" . | quote }}

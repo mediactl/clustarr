@@ -203,13 +203,12 @@ var (
 		"1 for the remediation loop's start mode this manager runs (--remediation-start: full or resume), 0 for the other.", "mode")
 	// StartPlannedKeys is the keys a resumed start's plan queued (D3): the
 	// restart line holds it at 1% of the library's keys.
+	// Its reason is the plan's: what changed (owed, inflight, change,
+	// gone, catchup, resource, fallback, start) and unrecorded, the keys no
+	// pass was ever recorded for, which the restart line leaves out and
+	// which must be 0 for a start to count.
 	StartPlannedKeys = newGaugeVec("clustarr_start_planned_keys",
-		"Keys the last resumed start's plan queued for a pass (owed, in flight, changed or gone past a floor, a resource's, a fallback's).")
-	// StartUnrecordedKeys is the keys the last start's plan queued because
-	// no pass was ever recorded for them (reason unrecorded), apart from
-	// StartPlannedKeys: a start counts only when it is 0.
-	StartUnrecordedKeys = newGaugeVec("clustarr_start_unrecorded_keys",
-		"Keys the last start's plan queued because no pass was ever recorded for them; such a start does not count.")
+		"Keys the last start's plan queued for a pass, by reason (owed, inflight, change, gone, catchup, resource, fallback, start, unrecorded).", "reason")
 	// StartFallbackTotal counts the resumed starts that passed a kind, or
 	// every key, whole (D5), by reason: such a start does not count.
 	StartFallbackTotal = newCounterVec("clustarr_start_fallback_total",

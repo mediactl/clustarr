@@ -159,12 +159,13 @@ func (s planSource) Start(ctx context.Context, q workqueue.TypedRateLimitingInte
 					tq.Add(k)
 				}
 			}
-			// The keys no pass was recorded for are counted apart: the
-			// restart line holds the plan to 1% of the keys, and these are
-			// a cut-short start's residue, not what changed.
-			unrecorded := len(byReason[reasonUnrecorded])
-			metrics.StartPlannedKeys.WithLabelValues().Set(float64(len(planned) - unrecorded))
-			metrics.StartUnrecordedKeys.WithLabelValues().Set(float64(unrecorded))
+			// Counted by reason, every reason set: the restart line holds
+			// what changed -- every reason but unrecorded, a cut-short
+			// start's residue -- to 1% of the keys (the architect,
+			// 2026-12-02).
+			for _, reason := range planReasons {
+				metrics.StartPlannedKeys.WithLabelValues(reason).Set(float64(len(byReason[reason])))
+			}
 			if s.done != nil {
 				close(s.done)
 			}
