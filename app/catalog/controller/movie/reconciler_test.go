@@ -911,7 +911,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "avail-ns", Name: "dune-part-two-abc1234567"}, &mf))
 		mfPatch := client.MergeFrom(mf.DeepCopy())
 		mf.Spec.Original = new(false)
-		require.NoError(t, c.Patch(ctx, &mf, mfPatch))
+		require.NoError(t, c.Patch(ctx, &mf, mfPatch, client.FieldOwner(string(k8s.ManagerImportWorker))))
 		transcoded(t, "dune-part-two")
 		stays(t, "dune-part-two")
 	})
@@ -1333,7 +1333,7 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "avail-ns", Name: mf.Name}, &cur))
 		patch := client.MergeFrom(cur.DeepCopy())
 		cur.Spec.Original = new(false)
-		require.NoError(t, c.Patch(ctx, &cur, patch))
+		require.NoError(t, c.Patch(ctx, &cur, patch, client.FieldOwner(string(k8s.ManagerImportWorker))))
 		got = read("a transcoded Korean file must read Transcoded", func(m catalogv1alpha1.Movie) bool {
 			return m.Status.Phase == catalogv1alpha1.MoviePhaseTranscoded
 		})

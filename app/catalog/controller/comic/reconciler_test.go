@@ -350,7 +350,7 @@ func TestComicReconcilerRealController(t *testing.T) {
 		patch := client.MergeFrom(iss1.DeepCopy())
 		falseVal := false
 		iss1.Spec.Monitored = &falseVal
-		require.NoError(t, c.Patch(ctx, &iss1, patch))
+		require.NoError(t, c.Patch(ctx, &iss1, patch, client.FieldOwner(string(k8s.ManagerUI))))
 
 		var cm2 catalogv1alpha1.Comic
 		require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "comic-ns", Name: "hellboy"}, &cm2))
@@ -703,7 +703,7 @@ func TestComicReconcilerRealController(t *testing.T) {
 			annotated.Annotations = map[string]string{}
 		}
 		annotated.Annotations[k8s.AnnotationDeadLettered] = "clustarr.work.metadata.normal.x@2026-09-23T10:00:00Z"
-		require.NoError(t, c.Patch(ctx, annotated, client.MergeFrom(&before)))
+		require.NoError(t, c.Patch(ctx, annotated, client.MergeFrom(&before), client.FieldOwner(string(k8s.ManagerDLQProjector))))
 		var got catalogv1alpha1.Comic
 		require.Eventually(t, func() bool {
 			return c.Get(ctx, key, &got) == nil && k8s.IsConditionTrue(got.Status.Conditions, k8s.ConditionDeadLettered)
@@ -714,7 +714,7 @@ func TestComicReconcilerRealController(t *testing.T) {
 
 		cleared := got.DeepCopy()
 		delete(cleared.Annotations, k8s.AnnotationDeadLettered)
-		require.NoError(t, c.Patch(ctx, cleared, client.MergeFrom(&got)))
+		require.NoError(t, c.Patch(ctx, cleared, client.MergeFrom(&got), client.FieldOwner(string(k8s.ManagerDLQProjector))))
 		require.Eventually(t, func() bool {
 			return c.Get(ctx, key, &got) == nil && k8s.FindCondition(got.Status.Conditions, k8s.ConditionDeadLettered) == nil
 		}, 5*time.Second, 20*time.Millisecond, "removing the annotation never cleared the condition")
@@ -904,7 +904,7 @@ func TestComicReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		var withMissingRoot catalogv1alpha1.Comic
 		require.NoError(t, c.Get(ctx, req.NamespacedName, &withMissingRoot))
 		withMissingRoot.Spec.RootFolderRef = "does-not-exist"
-		require.NoError(t, c.Update(ctx, &withMissingRoot))
+		require.NoError(t, c.Update(ctx, &withMissingRoot, client.FieldOwner(string(k8s.ManagerUI))))
 		require.Eventually(t, func() bool {
 			var got catalogv1alpha1.Comic
 			if err := c.Get(ctx, req.NamespacedName, &got); err != nil {
