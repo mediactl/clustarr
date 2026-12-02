@@ -73,7 +73,7 @@ type ObjectStores struct {
 	// FillInterval is how often every store's size is read against its
 	// limit; it defaults to DefaultFillInterval.
 	FillInterval time.Duration
-	// Interval defaults to artwork.DefaultReapInterval, Grace to
+	// Interval defaults to DefaultInterval, Grace to
 	// artwork.DefaultReapGrace: a Put's chunks precede its meta, and the
 	// grace covers one in progress.
 	Interval, Grace time.Duration
@@ -89,6 +89,11 @@ type ObjectStores struct {
 // shared, and two sweepers would only race each other's purges.
 func (m *ObjectStores) NeedLeaderElection() bool { return true }
 
+// DefaultInterval is how often the object stores are swept when Interval
+// is unset: the artwork reaper's old cadence, which the purge kept when the
+// reaper's delete became an event (the ADR-0025 batch, E7).
+const DefaultInterval = 6 * time.Hour
+
 // Start sweeps once the Interval since the last whole sweep has passed (at
 // once without LastRun, or when none is recorded) and then every Interval
 // until ctx ends. A failed sweep is logged and retried on the next tick, and
@@ -97,7 +102,7 @@ func (m *ObjectStores) Start(ctx context.Context) error {
 	ctx = logging.Subsystem(ctx, "maintenance.objectstores")
 	interval := m.Interval
 	if interval <= 0 {
-		interval = artwork.DefaultReapInterval
+		interval = DefaultInterval
 	}
 	// The fill check has its own, shorter cadence and does not wait for
 	// the sweep's: a store that fills between two sweeps is evicted, or
