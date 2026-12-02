@@ -631,3 +631,26 @@ func TestAPassKeepsItsListsUntilItEnds(t *testing.T) {
 	assert.True(t, item.active, "the pass's lists were not kept")
 	assert.False(t, library.ListMemoActive(item.ctx), "the pass's memo outlived it")
 }
+
+// TestAPassThatSentAndChangedNothingIsANoop (the architect, 2026-12-02): a
+// pass's outcome says whether it changed anything, not whether it sent an
+// apply. 5,300 never-passed Episodes on talos read as "applied" though the
+// store wrote none of them. Falsify by counting sends.
+func TestAPassThatSentAndChangedNothingIsANoop(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		err                    error
+		unchanged, sent, wrote bool
+		want                   string
+	}{
+		{name: "an apply sent that changed the item", sent: true, wrote: true, want: passApplied},
+		{name: "an apply sent that changed nothing", sent: true, want: passNoop},
+		{name: "an apply kept back as the item is", unchanged: true, want: passUnchanged},
+		{name: "no apply, an effect that wrote", wrote: true, want: passApplied},
+		{name: "a pass that failed", err: errors.New("x"), sent: true, want: passError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, itemOutcome(tc.err, tc.unchanged, tc.sent, tc.wrote))
+		})
+	}
+}

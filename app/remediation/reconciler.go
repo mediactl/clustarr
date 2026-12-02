@@ -339,10 +339,14 @@ func observePhase(kind KeyKind, phase string, start time.Time) {
 const (
 	passApplied   = "applied"
 	passUnchanged = "unchanged"
-	passConflict  = "conflict"
-	passStale     = "stale"
-	passPaced     = "paced"
-	passError     = "error"
+	// passNoop is an item pass that sent its catalog apply and changed
+	// nothing: the store wrote none of what it sent (the architect,
+	// 2026-12-02; "applied" read as "changed" once too often).
+	passNoop     = "noop"
+	passConflict = "conflict"
+	passStale    = "stale"
+	passPaced    = "paced"
+	passError    = "error"
 )
 
 func (r *Reconciler) count(ctx context.Context, outcome string, res reconcile.Result) reconcile.Result {

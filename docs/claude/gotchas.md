@@ -247,6 +247,20 @@ recorded here.
   fields zeroed within one tick of the probe that set them. The envtest that
   should have caught it asserted only that `status.caps` was non-nil, which a
   modes-only renderer satisfies. Assert every leaf, not the parent.
+- **`clustarr_remediation_passes_total{outcome="applied"}` counted applies
+  sent, not rows changed (fixed 2026-12-02: an item pass that sent its catalog
+  apply and changed nothing is now `noop`).** On talos rev 344 the 5,302
+  never-passed Episodes (the `unrecorded` drain) read 5,300 applied, and were
+  reported -- then ruled -- as status drift the informers' start-up pass had
+  hidden since October. The rows said otherwise: one Episode change in the
+  drain window, and 4,967 of the drained keys still at versions below the
+  previous head. A key whose apply memo is empty (never passed, or after an
+  `ApplySemanticsVersion` bump) sends its apply, and the store writes nothing
+  when only ownership times would change. Before calling a population stale,
+  read the change feed (`library.change`, it keeps each change's body) or the
+  rows' versions. Drift (`clustarr_audit_drift_total`) was never affected: a
+  pass "wrote" only when an apply returned a new resourceVersion
+  (`itempass.MarkWrote`, the noted client, a set's CAS).
 - **A server-side apply that changes nothing still costs the apiserver a
   whole apply, and a pass that only waits still sends one** (talos,
   2026-11-26). An Album refused a `catalog-metadata` slot asked again every
