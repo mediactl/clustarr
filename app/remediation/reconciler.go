@@ -147,6 +147,9 @@ type Reconciler struct {
 	// AuditPeriod is the pacer's audit period (--audit-period); zero is
 	// DefaultAuditPeriod.
 	AuditPeriod time.Duration
+	// ResetConsumers, when set, resets the consumers the start gate holds,
+	// under resume, before it opens (D7).
+	ResetConsumers func(context.Context) error
 	// OnPassed, when set, is told of each pass that ended well and when it
 	// began (the delivery book's Passed, D6).
 	OnPassed func(k Key, began time.Time)
@@ -884,6 +887,12 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 				case <-planDone:
 				case <-ctx.Done():
 					return nil
+				}
+				if r.ResetConsumers != nil {
+					// What the last leader held is redelivered at once (D7).
+					if err := r.ResetConsumers(ctx); err != nil {
+						log.Warn("remediation: a consumer the start gate holds could not be reset; its messages come at their AckWait", "err", err)
+					}
 				}
 				r.wakes.gate.Open()
 				log.Info("remediation: the start's plan is queued; the start gate opens")
