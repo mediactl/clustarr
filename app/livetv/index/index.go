@@ -32,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/iptv/filter"
 	"github.com/mediactl/clustarr/pkg/names"
 )
 
@@ -110,4 +111,18 @@ func Register(ctx context.Context, mgr ctrl.Manager) error {
 	}
 	registered[idx] = true
 	return nil
+}
+
+// FilterRules are spec.filters as the tuner and the lineup controller read
+// a playlist through them: one conversion, so the candidates the lineup is
+// planned from are the candidates the tuner renders.
+func FilterRules(p *clustarrv1.IPTVProvider) []filter.Rule {
+	var out []filter.Rule
+	for _, f := range p.Spec.Filters {
+		out = append(out, filter.Rule{
+			Name: f.Name, Type: string(f.Type), Match: f.Match, Include: f.Include,
+			Exclude: f.Exclude, CaseSensitive: f.CaseSensitive, Enabled: f.EnabledOrDefault(),
+		})
+	}
+	return out
 }

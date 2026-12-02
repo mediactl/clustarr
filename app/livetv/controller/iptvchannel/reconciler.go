@@ -41,7 +41,7 @@ import (
 	clustarrac "github.com/mediactl/clustarr/api/applyconfiguration/clustarr/v1alpha1"
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/app/livetv/index"
-	"github.com/mediactl/clustarr/app/livetv/tuner"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -53,25 +53,32 @@ const reasonPending = "Pending"
 // reasonKeep is place's answer for a channel whose status stands as it is.
 const reasonKeep = ""
 
-// Snapshots is what the reconciler needs of app/livetv/tuner.
+// Snapshots is what the Live TV executor's tuner says of a channel: the
+// provider's latest status record (app/livetv/statussource).
 type Snapshots interface {
 	// Channel is one channel as the tuner last rendered it: one lookup per
 	// reconcile, never a copy of the provider's whole snapshot.
-	Channel(key types.NamespacedName, object string) (tuner.ChannelView, bool)
+	Channel(key types.NamespacedName, object string) (livetvstatus.ChannelView, bool)
 }
 
 // Reconciler reconciles IPTVChannel status.
 type Reconciler struct {
 	Client    client.Client
 	Snapshots Snapshots
-	// Events carries the tuner's "snapshot changed" notices, one per
-	// provider; each wakes that provider's channels.
+	// Synced waits until Snapshots holds the executor's records, false when
+	// ctx ended first; nil does not wait.
+	Synced func(context.Context) bool
+	// Events carries the notices of a provider's status record moving, one
+	// per provider; each wakes that provider's channels.
 	Events <-chan event.GenericEvent
 }
 
 // Reconcile writes one channel's status when it changed.
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	ctx = logging.Subsystem(ctx, "livetv.iptvchannel")
+	if r.Synced != nil && !r.Synced(ctx) {
+		return ctrl.Result{}, ctx.Err()
+	}
 	var ch clustarrv1.IPTVChannel
 	if err := r.Client.Get(ctx, req.NamespacedName, &ch); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
