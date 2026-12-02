@@ -41,7 +41,6 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/qualityprofile"
 	"github.com/mediactl/clustarr/app/catalog/controller/rootfolder"
 	searchctl "github.com/mediactl/clustarr/app/catalog/controller/search"
-	"github.com/mediactl/clustarr/app/catalog/controller/wantedcron"
 	"github.com/mediactl/clustarr/app/catalog/history"
 	"github.com/mediactl/clustarr/app/catalog/history/replay"
 	"github.com/mediactl/clustarr/app/catalog/segmentplan"
@@ -72,12 +71,6 @@ type Options struct {
 	// app/remediation/manager.Options.Artwork. Kept so cmd/manager's call
 	// keeps compiling until it drops the field.
 	Artwork *objindex.Index
-	// WantedWakes receives wantedcron's sweep (the remediation loop
-	// enqueues each item at low priority), and DonorBudget is the search
-	// planner's budget the sweep refills (ADR-0019 §7.3); nil wakes and
-	// refills nothing.
-	WantedWakes chan<- schema.ItemRef
-	DonorBudget wantedcron.DonorBudget
 	// Backlog is the grant book the BacklogSearch controller grants into
 	// and wakes through (backlog search design); nil registers no
 	// BacklogSearch controller.
@@ -280,20 +273,6 @@ func registerControllers(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Client: c, Bus: bus, Recorder: mgr.GetEventRecorder("metadata-refresh"),
 	}).SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("catalog: metadata refresh: %w", err)
-	}
-
-	// §6.1's twelve-hourly missing/cutoff-unmet sweep, now only a timer
-	// that wakes the remediation loop's search planner (ADR-0019 §7.3). It
-	// is leader-elected (see Runnable.NeedLeaderElection), so a sweep fires
-	// once per cluster rather than once per replica.
-	if err := (&wantedcron.Runnable{
-		Client:     c,
-		Wakes:      o.WantedWakes,
-		Budget:     o.DonorBudget,
-		Schedule:   wantedcron.TwelveHourly(),
-		Namespaces: o.WatchNamespaces,
-	}).SetupWithManager(mgr); err != nil {
-		return fmt.Errorf("catalog: wantedcron: %w", err)
 	}
 
 	// The BacklogSearch controller (backlog search design): a few live

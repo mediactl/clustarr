@@ -17,53 +17,97 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package searchplan
 
-import "sync"
+import (
+	"math"
+	"sync"
+	"time"
+)
 
-// DonorBudget is leader-local: at most DonorSearchesPerSweep first-time
-// live donor searches per namespace per wantedcron period (§7.3, P4). A
-// donor -- an old DVD rip -- seldom comes by RSS, so an item's first donor
-// search is live; a pool of them must never hit an indexer at once
-// (CLAUDE.md, 2026-10-06). wantedcron refills it at each sweep; a new
-// leader starts empty and waits for the next sweep, as the old WantedScan
-// expansion did.
+// DonorPeriod is the time over which a namespace's donor budget refills
+// whole: DonorSearchesPerSweep a DonorPeriod, one token every 36 minutes
+// (the period of the twelve-hourly sweep that refilled it until the
+// ADR-0025 batch's C6).
+const DonorPeriod = 12 * time.Hour
+
+// DonorBudget is leader-local: a token bucket per namespace of first-time
+// live donor searches (§7.3, P4), holding at most DonorSearchesPerSweep and
+// refilled continuously at DonorSearchesPerSweep a DonorPeriod (the ADR-0025
+// batch, C6, D-6). A donor -- an old DVD rip -- seldom comes by RSS, so an
+// item's first donor search is live; a pool of them must never hit an
+// indexer at once (CLAUDE.md, 2026-10-06). A namespace's first read starts
+// it empty, as a new leader always has. The bucket is computed when read:
+// no sweep refills it.
 type DonorBudget struct {
-	mu   sync.Mutex
-	left map[string]int
+	mu sync.Mutex
+	ns map[string]*donorBucket
 }
+
+type donorBucket struct {
+	tokens float64
+	at     time.Time
+}
+
+// donorRate is tokens a second.
+var donorRate = float64(DonorSearchesPerSweep) / DonorPeriod.Seconds()
 
 // NewDonorBudget is an empty budget.
-func NewDonorBudget() *DonorBudget { return &DonorBudget{left: map[string]int{}} }
+func NewDonorBudget() *DonorBudget { return &DonorBudget{ns: map[string]*donorBucket{}} }
 
-// Refill sets namespace's budget to n.
-func (b *DonorBudget) Refill(namespace string, n int) {
-	if b == nil {
-		return
+// fill is namespace's bucket refilled to now; the caller holds mu.
+func (b *DonorBudget) fill(namespace string, now time.Time) *donorBucket {
+	if b.ns == nil {
+		b.ns = map[string]*donorBucket{}
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.left[namespace] = n
+	bk := b.ns[namespace]
+	if bk == nil {
+		bk = &donorBucket{at: now}
+		b.ns[namespace] = bk
+		return bk
+	}
+	if now.After(bk.at) {
+		bk.tokens = min(float64(DonorSearchesPerSweep), bk.tokens+now.Sub(bk.at).Seconds()*donorRate)
+		bk.at = now
+	}
+	return bk
 }
 
-// Room reports namespace's budget has a search left.
-func (b *DonorBudget) Room(namespace string) bool {
+// Room reports namespace's budget has a search at now.
+func (b *DonorBudget) Room(namespace string, now time.Time) bool {
 	if b == nil {
 		return false
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.left[namespace] > 0
+	return b.fill(namespace, now).tokens >= 1
 }
 
-// Take spends one of namespace's searches, false when none is left.
-func (b *DonorBudget) Take(namespace string) bool {
+// Take spends one of namespace's searches at now, false when none is left.
+func (b *DonorBudget) Take(namespace string, now time.Time) bool {
 	if b == nil {
 		return false
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.left[namespace] <= 0 {
+	bk := b.fill(namespace, now)
+	if bk.tokens < 1 {
 		return false
 	}
-	b.left[namespace]--
+	bk.tokens--
 	return true
+}
+
+// NextAt is when namespace's budget next has a search: now when it has
+// one, else when the next token comes; zero for no budget.
+func (b *DonorBudget) NextAt(namespace string, now time.Time) time.Time {
+	if b == nil {
+		return time.Time{}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	bk := b.fill(namespace, now)
+	if bk.tokens >= 1 {
+		return now
+	}
+	// The seconds to the next token, rounded up (less a float's slack).
+	return now.Add(time.Duration(math.Ceil((1-bk.tokens)/donorRate-1e-6)) * time.Second)
 }

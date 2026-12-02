@@ -50,8 +50,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // Its sources are S29 (clustarr-searches): a record wakes its item and its
 // container; and S32: an item's own status write that moves its sweep
 // reason or its donor want wakes it at low priority, since this stage runs
-// before the kind's pass that writes the phase. wantedcron's sweep wakes
-// every candidate at low priority (ItemReconciler.WantedWakes). LedgerSource rebuilds the ledger's
+// before the kind's pass that writes the phase. No sweep wakes every
+// candidate (the twelve-hourly one went with the ADR-0025 batch, C6): an
+// item's next search is its own due -- its backoff, its donor budget's next
+// token -- on its progress row. LedgerSource rebuilds the ledger's
 // outstanding searches after a leader change.
 //
 // On a Series it is the season planner (Wave S, series search design §4):

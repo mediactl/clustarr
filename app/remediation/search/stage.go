@@ -61,8 +61,8 @@ type Options struct {
 	// Dispatch admits every automatic search; Book renders its delivery.
 	Dispatch *dispatch.Ledger
 	Book     *dispatch.DeliveryBook
-	// Budget is the namespaces' first-time live donor budget, which
-	// wantedcron refills.
+	// Budget is the namespaces' first-time live donor budget, a token
+	// bucket that refills on its own (searchplan.DonorBudget).
 	Budget *searchplan.DonorBudget
 	// Backlog is the BacklogSearch controller's grant book: a granted item
 	// makes one live search (searchplan.View.Backlog); nil grants none.
@@ -199,7 +199,7 @@ func (s *Stage) result(sv searchplan.View, plan searchplan.Plan, class string) r
 		if t.FirstLiveDonor && !t.Republish {
 			// The budget was checked before Decide; a concurrent pass may
 			// have spent it since, which costs one search over it.
-			s.o.Budget.Take(sv.Item.Namespace)
+			s.o.Budget.Take(sv.Item.Namespace, sv.Now)
 		}
 		if eff, ok := publishTask(t, sv.Key, sv.Item, searchplan.Durable, class, sv.Item.UID); ok {
 			res.Effects = append(res.Effects, eff)
@@ -339,7 +339,8 @@ func (s *Stage) gather(ctx context.Context, item client.Object, v *remediation.I
 			return sv, err
 		}
 		sv.Donor = want
-		sv.DonorBudget = s.o.Budget.Room(ref.Namespace)
+		sv.DonorBudget = s.o.Budget.Room(ref.Namespace, now)
+		sv.DonorNextAt = s.o.Budget.NextAt(ref.Namespace, now)
 	}
 	if d := sv.Dispatch; d.InFlight() {
 		sv.InFlight = s.published.get(sv.Key, d.Seq)

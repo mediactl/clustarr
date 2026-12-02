@@ -47,7 +47,7 @@ var passTriggers = []string{
 	"S32/Book", "S32/Episode", "S32/Issue", "S32/Movie", "S33/Comic", "S33/MetadataProvider", "S4'/Series", "S40/clustarr-nfo", "S41/OverlayProfile",
 	"backlog", "delivery", "dubs", "due", "engines/clustarr-engines", "intent/Album", "intent/Audiobook", "intent/Book", "intent/Comic", "intent/Movie",
 	"intent/Series", "invariant", "ledger", "owed", "own/Album", "own/Artist", "own/Audiobook", "own/Author", "own/Book", "own/Comic", "own/Episode", "own/Issue",
-	"own/Movie", "own/QualityProfile", "own/RootFolder", "own/Series", "pacer", "reckon", "seed/clustarr-transfers", "slots/wake", "version", "wanted",
+	"own/Movie", "own/QualityProfile", "own/RootFolder", "own/Series", "pacer", "reckon", "seed/clustarr-transfers", "slots/wake", "version",
 }
 
 func TestEveryPassTriggerIsListed(t *testing.T) {
@@ -93,11 +93,11 @@ func TestEveryRawSourceSaysHowARestartRecoversItsWakes(t *testing.T) {
 		}
 	}
 	// The books nothing replays, and the slots' wake where it is registered.
-	for _, name := range []string{"backlog", "dubs", "wanted", "owed"} {
+	for _, name := range []string{"backlog", "dubs", "owed"} {
 		assert.Contains(t, owed, name, "a book whose wakes nothing replays is not written down as owed")
 	}
 	for _, name := range owed {
-		assert.Contains(t, []string{"backlog", "dubs", "wanted", "slots/wake", "owed"}, name, "a raw source is owed that this test does not know: say here why nothing else recovers its wakes")
+		assert.Contains(t, []string{"backlog", "dubs", "slots/wake", "owed"}, name, "a raw source is owed that this test does not know: say here why nothing else recovers its wakes")
 	}
 }
 

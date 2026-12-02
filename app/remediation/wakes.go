@@ -660,7 +660,6 @@ var rawRecovery = map[string]string{
 	// is not among the phases a start enqueues, and an engine scaled to
 	// zero sends no record to wake it by: owed, until that phase is.
 	"slots/wake": RecoverOwed,
-	"wanted":     RecoverOwed,
 }
 
 // SourceRecovery is how a restart recovers raw source name's wakes; false

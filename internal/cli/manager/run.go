@@ -60,7 +60,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
-	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/grouplang"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/lastrun"
@@ -361,10 +360,9 @@ type planes struct {
 	// (ADR-0019 §7.1, §8.1 S26): the item keys and the Artist and Author
 	// reconcilers render status.artwork and status.overlay from it.
 	artwork *objindex.Index
-	// wanted carries wantedcron's sweep to the remediation loop, and budget
-	// is the search planner's first-time live donor budget the sweep
-	// refills (§7.3).
-	wanted chan schema.ItemRef
+	// budget is the search planner's first-time live donor budget, a
+	// token bucket per namespace that refills over time (§7.3; the
+	// ADR-0025 batch, C6).
 	budget *searchplan.DonorBudget
 	// backlog is the BacklogSearch controller's grant book, which the
 	// search stage reads and spends and whose wakes the loop enqueues.
@@ -374,10 +372,6 @@ type planes struct {
 	dubs *dubs.Index
 }
 
-// wantedWakeBuffer is the wantedcron sweep's channel buffer: the sweep
-// waits for room, so it only smooths the hand-off to the loop's queue.
-const wantedWakeBuffer = 1024
-
 // newPlanes builds the shared planes and adds the leader-only runnables
 // among them to mgr.
 func newPlanes(mgr ctrl.Manager, bus events.Bus, o Options) (planes, error) {
@@ -386,8 +380,8 @@ func newPlanes(mgr ctrl.Manager, bus events.Bus, o Options) (planes, error) {
 		return planes{}, fmt.Errorf("manager: admission needs a bus that reports consumer state; %T does not", bus)
 	}
 	p := planes{
-		states: extmetrics.NewStateCache(admin),
-		wanted: make(chan schema.ItemRef, wantedWakeBuffer), budget: searchplan.NewDonorBudget(),
+		states:  extmetrics.NewStateCache(admin),
+		budget:  searchplan.NewDonorBudget(),
 		backlog: backlog.NewBook(),
 	}
 	p.ledger = dispatch.New(dispatch.Options{
@@ -492,7 +486,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 		{"catalog", func() error {
 			return catalogmanager.Register(mgr, bus, catalogmanager.Options{
 				Options: o.Options, DLQProjector: p.projector, Artwork: p.artwork,
-				WantedWakes: p.wanted, DonorBudget: p.budget, Inbox: p.inbox,
+				Inbox:   p.inbox,
 				Backlog: p.backlog,
 			})
 		}},
@@ -531,7 +525,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				Dispatch: p.ledger, Inbox: p.inbox, DeliveryWakes: p.tasks.Wakes(), Book: p.book,
 				Artwork: p.artwork,
 				// The search planner's (A4.2).
-				WantedWakes: p.wanted, DonorBudget: p.budget, SearchLivePerMinute: o.SearchLivePerMinute,
+				DonorBudget: p.budget, SearchLivePerMinute: o.SearchLivePerMinute,
 				Backlog:             p.backlog,
 				Dubs:                p.dubs,
 				SubtitleProfileWake: wake.Signal,

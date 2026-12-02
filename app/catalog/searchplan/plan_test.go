@@ -260,16 +260,18 @@ func TestASearchWithNoIndexerDoesNotCountAnAttempt(t *testing.T) {
 
 // TestTheDonorBudgetCapsFirstTimeLiveDonorSearchesPerSweep is P4 and §7.3:
 // an item's first donor search is live, and at most
-// DonorSearchesPerSweep of them go per namespace per sweep; a donor
-// searched before is index-only and not capped.
+// DonorSearchesPerSweep of them go per namespace from a full budget; a
+// donor searched before is index-only and not capped. The budget refills
+// over time (the ADR-0025 batch, C6): no sweep refills it.
 func TestTheDonorBudgetCapsFirstTimeLiveDonorSearchesPerSweep(t *testing.T) {
 	budget := searchplan.NewDonorBudget()
-	budget.Refill(ns, searchplan.DonorSearchesPerSweep)
+	require.False(t, budget.Room(ns, t0.Add(-searchplan.DonorPeriod)), "a namespace's first read starts it empty")
 	donorView := func(i int) searchplan.View {
 		v := itemView(fmt.Sprintf("ep-%02d", i), t0)
 		v.Wanted = false // the video is fine; only a dub is missing
 		v.Donor = &schema.DonorWant{Languages: []string{"en"}, Anchor: "ja"}
-		v.DonorBudget = budget.Room(ns)
+		v.DonorBudget = budget.Room(ns, t0)
+		v.DonorNextAt = budget.NextAt(ns, t0)
 		return v
 	}
 	live := 0
@@ -280,7 +282,7 @@ func TestTheDonorBudgetCapsFirstTimeLiveDonorSearchesPerSweep(t *testing.T) {
 		}
 		require.Equal(t, schema.SearchPurposeAudioDonor, p.Publish.Payload.Purpose)
 		require.True(t, p.Publish.FirstLiveDonor)
-		require.True(t, budget.Take(ns), "the stage spends what Decide granted")
+		require.True(t, budget.Take(ns, t0), "the stage spends what Decide granted")
 		live++
 	}
 	require.Equal(t, searchplan.DonorSearchesPerSweep, live)
@@ -292,9 +294,8 @@ func TestTheDonorBudgetCapsFirstTimeLiveDonorSearchesPerSweep(t *testing.T) {
 	require.True(t, p.Publish.Payload.IndexOnly)
 	require.False(t, p.Publish.FirstLiveDonor)
 
-	budget.Refill(ns, searchplan.DonorSearchesPerSweep)
-	require.NotNil(t, searchplan.Decide(donorView(24), admitAll, func() time.Time { return t0 }).Publish, "the next sweep refills it")
-	require.False(t, searchplan.NewDonorBudget().Room("other"), "a namespace never refilled has no budget")
+	require.True(t, budget.Room(ns, t0.Add(searchplan.DonorPeriod)), "a period on, it has refilled")
+	require.False(t, searchplan.NewDonorBudget().Room("other", t0), "a namespace read for the first time has no budget yet")
 }
 
 // TestABlocklistedEntryMakesItsItemsDueAtOnce is R25: a Failed or

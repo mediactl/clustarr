@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package wantedcron
 
 import (
+	"sort"
 	"testing"
 	"time"
 
@@ -275,4 +276,26 @@ func TestADonorSearchIsWantedOnItsOwnBackoff(t *testing.T) {
 	m.Status.Audio = &catalogv1alpha1.AudioState{Missing: []string{"en"}, Graft: "searching"}
 	assert.True(t, movieCandidate(&m).DonorDue(scanNow), "movies too")
 	_ = schema.SearchReasonMissing
+}
+
+// eligibleNamespaces returns, sorted, every namespace holding at least one
+// candidate that is due (Candidate.Due, below its cutoff) or whose donor
+// search is due (Candidate.DonorDue): the retired twelve-hourly sweep's
+// question, kept here as the tests' window onto Due and DonorDue.
+func eligibleNamespaces(cands []Candidate, now time.Time) []string {
+	seen := map[string]struct{}{}
+	for _, c := range cands {
+		if _, ok := seen[c.Namespace]; ok {
+			continue
+		}
+		if c.Due(now, true) || c.DonorDue(now) {
+			seen[c.Namespace] = struct{}{}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for ns := range seen {
+		out = append(out, ns)
+	}
+	sort.Strings(out)
+	return out
 }

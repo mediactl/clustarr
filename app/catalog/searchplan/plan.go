@@ -105,6 +105,10 @@ type View struct {
 	Donor *schema.DonorWant
 	// DonorBudget: the namespace's first-time live donor budget has room.
 	DonorBudget bool
+	// DonorNextAt is when the namespace's donor budget next has room
+	// (DonorBudget.NextAt): a first donor search refused for want of it is
+	// due then, jittered by the item (the ADR-0025 batch, C6, D-6).
+	DonorNextAt time.Time
 	// Redownload is the failure time of a covering Failed or Blocklisted
 	// entry asking a search (R25).
 	Redownload *time.Time
@@ -459,20 +463,38 @@ func donorBackoffKey(v View) string { return v.Item.UID + "/donor" }
 // backoffDue is the first moment after now at which a wait that only the
 // clock ends lets a search be due, and whether there is one: the item's
 // backoff, its donor search's, or the floor after a dispatch that did not
-// count. It asks purposeDue at each such moment, so whatever else holds the
-// item back then -- its season, a donor budget with no room -- leaves no
-// time to wake it at: those end with an event, which wakes it.
+// count, and a refused first donor search's next budget token. It asks
+// purposeDue at each such moment, so whatever else holds the item back
+// then -- its season -- leaves no time to wake it at: that ends with an
+// event, which wakes it. The donor budget refills over time (C6), so from
+// its next token on a first donor search has room.
 func backoffDue(v View, now time.Time) (time.Time, bool) {
 	moments := []time.Time{wantedcron.DueAt(v.Attempts, backoffKey(v)), wantedcron.DueAt(v.DonorAttempts, donorBackoffKey(v))}
 	if d := v.Dispatch; d != nil {
 		moments = append(moments, d.DispatchedAt.Add(wantedcron.MinimumGap))
+	}
+	if v.Donor != nil && !v.DonorBudget && !v.DonorNextAt.IsZero() && !searched(v.DonorAttempts, nil) {
+		// A first donor search the budget refused is due at the next
+		// token. Not jittered: the stage reads the bucket at every pass,
+		// so from the token on the search has room, and a later due would
+		// have a pass before it publish (A2's rule). A refused pool comes
+		// due together and goes through the due loader's rate; the bucket
+		// lets one search go a token.
+		moments = append(moments, v.DonorNextAt)
 	}
 	var first time.Time
 	for _, at := range moments {
 		if !at.After(now) || (!first.IsZero() && !at.Before(first)) {
 			continue
 		}
-		if purposeDue(v, at) != nil {
+		// The donor budget is a token bucket (C6): from its next token on,
+		// a first donor search has room.
+		at := at
+		vv := v
+		if !v.DonorBudget && !v.DonorNextAt.IsZero() && !at.Before(v.DonorNextAt) {
+			vv.DonorBudget = true
+		}
+		if purposeDue(vv, at) != nil {
 			first = at
 		}
 	}
