@@ -404,3 +404,56 @@ func TestThePacersLanesReadInTheirOrder(t *testing.T) {
 	assert.Equal(t, at.Add(-2*time.Hour), oldest.UTC())
 	assert.Equal(t, 6, keys, "an unanalysed table is counted once")
 }
+
+// TestAnAuditRequestRunsOnce (C9): `manager library audit` writes a
+// request the pacer finds pending until it records it as run; a newer
+// request made while one ran stays pending after the older is recorded,
+// and the walk is every passed key in key order, page by page.
+func TestAnAuditRequestRunsOnce(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	p := &readwrite.Progress{DB: st.DB(), Now: time.Now}
+
+	_, pending, err := p.AuditRequested(ctx)
+	require.NoError(t, err)
+	assert.False(t, pending, "none requested")
+
+	require.NoError(t, p.RequestAudit(ctx))
+	first, pending, err := p.AuditRequested(ctx)
+	require.NoError(t, err)
+	assert.True(t, pending, "requested")
+	require.NoError(t, p.AuditFinished(ctx, first))
+	_, pending, err = p.AuditRequested(ctx)
+	require.NoError(t, err)
+	assert.False(t, pending, "run: never run again")
+
+	require.NoError(t, p.RequestAudit(ctx))
+	second, _, err := p.AuditRequested(ctx)
+	require.NoError(t, err)
+	require.True(t, second.After(first))
+	require.NoError(t, p.AuditFinished(ctx, first))
+	_, pending, err = p.AuditRequested(ctx)
+	require.NoError(t, err)
+	assert.True(t, pending, "an older run's end leaves the newer request pending")
+
+	keys := []readwrite.Key{key("Episode", "b"), key("MediaFile", "a"), key("Episode", "a"), key("Series", "s")}
+	for _, k := range keys {
+		p.Passed(k, p.Begin(k), readwrite.PassRecord{UID: "u-" + k.Name})
+	}
+	gone := key("MediaFile", "never")
+	p.Passed(gone, p.Begin(gone), readwrite.PassRecord{}) // not found: no uid, not walked
+	require.NoError(t, p.Flush(ctx))
+	var walked []readwrite.Key
+	after := readwrite.Key{}
+	for {
+		page, err := p.KeysAfter(ctx, after, 2)
+		require.NoError(t, err)
+		if len(page) == 0 {
+			break
+		}
+		walked = append(walked, page...)
+		after = page[len(page)-1]
+	}
+	assert.Equal(t, []readwrite.Key{key("Episode", "a"), key("Episode", "b"), key("MediaFile", "a"), key("Series", "s")}, walked,
+		"every passed key once, in key order")
+}

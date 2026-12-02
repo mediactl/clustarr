@@ -53,11 +53,12 @@ var driftReasons = map[string]string{
 }
 
 // driftOf reports whether a pass drifted, and the planner it is counted
-// against: its only trigger was the audit lane's (a version-lane pass
-// writes by design), its key was not due (dueBefore zero or after now: a
-// due pass writes by design too), and it wrote.
+// against: its only trigger was an audit's -- the audit lane's or the
+// on-demand lane's (a version-lane pass writes by design) -- its key was
+// not due (dueBefore zero or after now: a due pass writes by design too),
+// and it wrote.
 func driftOf(triggers []string, dueBefore, now time.Time, info *passInfo) (planner string, drifted bool) {
-	if len(triggers) != 1 || triggers[0] != TriggerPacer || info == nil || !info.wrote {
+	if !auditOnly(triggers) || info == nil || !info.wrote {
 		return "", false
 	}
 	if !dueBefore.IsZero() && !dueBefore.After(now) {
@@ -74,10 +75,18 @@ func countDrift(ctx context.Context, k Key, planner, reason string, fields []str
 		"planner", planner, "reason", reason, "fields", fields, "fix", driftReasons[reason])
 }
 
-// auditOnly reports a pass the audit lane alone asked for: the only kind
+// auditOnly reports a pass an audit alone asked for -- the audit lane
+// (TriggerPacer) or the on-demand lane (TriggerAudit, C9): the only kind
 // whose due before the pass the drift line needs.
 func auditOnly(triggers []string) bool {
-	return len(triggers) == 1 && triggers[0] == TriggerPacer
+	return len(triggers) == 1 && (triggers[0] == TriggerPacer || triggers[0] == TriggerAudit)
+}
+
+// onDemandMiss reports an audit-only pass's drift as the on-demand audit's
+// miss (clustarr_audit_ondemand_misses_total): what a requested start left
+// undone.
+func onDemandMiss(triggers []string) bool {
+	return len(triggers) == 1 && triggers[0] == TriggerAudit
 }
 
 // IndexChecker holds an object an audit pass read to its index rows: each

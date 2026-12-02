@@ -183,6 +183,19 @@ func (s storeStart) AuditNext(ctx context.Context, limit int) ([]remediation.Key
 }
 
 // AuditStats is the pacer's counts.
+func (s storeStart) AuditRequested(ctx context.Context) (time.Time, bool, error) {
+	return s.p.AuditRequested(ctx)
+}
+
+func (s storeStart) AuditFinished(ctx context.Context, at time.Time) error {
+	return s.p.AuditFinished(ctx, at)
+}
+
+func (s storeStart) KeysAfter(ctx context.Context, after remediation.Key, limit int) ([]remediation.Key, error) {
+	keys, err := s.p.KeysAfter(ctx, storeKey(after), limit)
+	return loopKeys(keys), err
+}
+
 func (s storeStart) AuditStats(ctx context.Context) (time.Time, int, error) {
 	return s.p.AuditStats(ctx)
 }

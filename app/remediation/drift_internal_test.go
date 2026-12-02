@@ -49,6 +49,7 @@ func TestDriftIsAnAuditPassThatWrote(t *testing.T) {
 		info     *passInfo
 		planner  string
 		drifted  bool
+		miss     bool
 	}{
 		{name: "an audit pass that wrote", triggers: []string{TriggerPacer}, info: wrote, planner: "status", drifted: true},
 		{name: "one whose due is still to come", triggers: []string{TriggerPacer}, due: now.Add(time.Hour), info: wrote, planner: "status", drifted: true},
@@ -57,11 +58,18 @@ func TestDriftIsAnAuditPassThatWrote(t *testing.T) {
 		{name: "an audit pass whose due had come", triggers: []string{TriggerPacer}, due: now.Add(-time.Minute), info: wrote},
 		{name: "a pass the audit and an event asked for", triggers: []string{TriggerPacer, "S1"}, info: wrote},
 		{name: "an event's pass", triggers: []string{"S1"}, info: wrote},
+		// The on-demand audit (C9): its passes are judged as the audit
+		// lane's, and a write is also its miss.
+		{name: "an on-demand pass that wrote", triggers: []string{TriggerAudit}, info: wrote, planner: "status", drifted: true, miss: true},
+		{name: "an on-demand pass whose due had come", triggers: []string{TriggerAudit}, due: now.Add(-time.Minute), info: wrote, miss: true},
+		{name: "an on-demand pass that kept", triggers: []string{TriggerAudit}, info: &passInfo{}, miss: true},
+		{name: "an on-demand pass an event also asked for", triggers: []string{TriggerAudit, "S1"}, info: wrote},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			planner, drifted := driftOf(tc.triggers, tc.due, now, tc.info)
 			assert.Equal(t, tc.drifted, drifted)
 			assert.Equal(t, tc.planner, planner)
+			assert.Equal(t, tc.miss, onDemandMiss(tc.triggers), "counted as the on-demand audit's when it drifts")
 		})
 	}
 }

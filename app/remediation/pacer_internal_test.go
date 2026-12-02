@@ -42,6 +42,9 @@ type lanes struct {
 	passed map[Key]bool
 	// visited is how many keys were passed: the audit order starts there.
 	visited int
+	// requested and finished are the on-demand audit's request and the
+	// last request recorded as run (C9).
+	requested, finished time.Time
 }
 
 func (l *lanes) key(i int) Key {
@@ -67,6 +70,25 @@ func (l *lanes) AuditNext(_ context.Context, limit int) ([]Key, error) {
 }
 
 func (l *lanes) AuditStats(context.Context) (time.Time, int, error) { return time.Time{}, l.n, nil }
+
+func (l *lanes) AuditRequested(context.Context) (time.Time, bool, error) {
+	return l.requested, !l.requested.IsZero() && l.finished.Before(l.requested), nil
+}
+
+func (l *lanes) AuditFinished(_ context.Context, at time.Time) error {
+	l.finished = at
+	return nil
+}
+
+func (l *lanes) KeysAfter(_ context.Context, after Key, limit int) ([]Key, error) {
+	var out []Key
+	for i := 0; i < l.n && len(out) < limit; i++ {
+		if k := l.key(i); k.Name > after.Name {
+			out = append(out, k)
+		}
+	}
+	return out, nil
+}
 
 // addQueue counts each Add; a pass of the key follows it at once.
 type addQueue struct {
@@ -219,4 +241,45 @@ func TestAKeyThatKeepsFailingIsLeftAPeriod(t *testing.T) {
 	assert.Equal(t, 1.0, gaugeValue(t, metrics.AuditStuckKeys.WithLabelValues()))
 	run(t, p, q, t0.Add(2*time.Hour), 20*time.Hour)
 	assert.Len(t, q.added, pacerStuckAfter, "not again within the period")
+}
+
+// TestAnOnDemandAuditPassesEveryKeyFirst (C9): a request (`manager library
+// audit`), read at the pacer's next minute, releases every passed key once,
+// in key order, 25 a second, tagged the on-demand lane, while the version
+// and audit lanes wait; the remaining gauge counts down to 0, the request
+// is recorded as run, and the other lanes resume. The same request is
+// never run twice.
+func TestAnOnDemandAuditPassesEveryKeyFirst(t *testing.T) {
+	t0 := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	l := &lanes{n: 1000, behind: 1000}
+	p := NewPacer(l, 0, nil)
+	q := &addQueue{}
+	od0 := counterValue(t, metrics.PacerPassesTotal.WithLabelValues(laneOnDemand))
+	run(t, p, q, t0, 30*time.Second) // the pacer's minute reads its stats at t0
+
+	l.requested = t0.Add(30 * time.Second)
+	run(t, p, q, t0.Add(30*time.Second), 30*time.Second)
+	assert.Zero(t, counterValue(t, metrics.PacerPassesTotal.WithLabelValues(laneOnDemand))-od0, "the request is read at the pacer's next minute")
+	before := len(q.added)
+	version, audit, peak := run(t, p, q, t0.Add(60*time.Second), 40*time.Second)
+	assert.Equal(t, 1000.0, counterValue(t, metrics.PacerPassesTotal.WithLabelValues(laneOnDemand))-od0, "every key once")
+	assert.Equal(t, onDemandRate, peak, "25 a second")
+	assert.Zero(t, version+audit, "the other lanes wait")
+	require.Len(t, q.added[before:], 1000)
+	for i, k := range q.added[before:] {
+		require.Equal(t, l.key(i), k, "in key order")
+	}
+	assert.Zero(t, gaugeValue(t, metrics.AuditOnDemandRemaining.WithLabelValues()), "every key released")
+
+	// The walk's end is found at the next tick: the request is recorded as
+	// run, and never run again.
+	run(t, p, q, t0.Add(100*time.Second), 200*time.Second)
+	assert.Equal(t, l.requested, l.finished, "the request is recorded as run")
+	assert.Equal(t, 1000.0, counterValue(t, metrics.PacerPassesTotal.WithLabelValues(laneOnDemand))-od0, "a request run is not run again")
+
+	// Every key passed: the audit lane resumes once they leave its recent
+	// window, at its own rate.
+	version, audit, peak = run(t, p, q, t0.Add(700*time.Second), 600*time.Second)
+	assert.Positive(t, version+audit, "the other lanes resume")
+	assert.LessOrEqual(t, peak, 1, "at their own rate")
 }
