@@ -44,6 +44,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/iptv/filter"
 	"github.com/mediactl/clustarr/pkg/iptv/hdhr"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/m3u"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
@@ -96,6 +97,11 @@ type Options struct {
 	// account's report. Neither is a snapshot change.
 	NotifyTuners   func(types.NamespacedName)
 	TunersDebounce time.Duration
+	// OnAuthFailure is told a provider's upstream refused its credentials:
+	// the panel's account report said so, or its playlist answered 401 or
+	// 403. Whoever read the credentials reads them again (the Live TV
+	// executor, which otherwise reads a Secret only when its plan changes).
+	OnAuthFailure func(types.NamespacedName)
 	// Search asks the metadata gateway for a programme title's movies and
 	// series, for the guide's programme artwork; nil adds none.
 	Search SearchFunc
@@ -268,6 +274,9 @@ func New(o Options) *Tuner {
 	}
 	if o.NotifyTuners == nil {
 		o.NotifyTuners = func(types.NamespacedName) {}
+	}
+	if o.OnAuthFailure == nil {
+		o.OnAuthFailure = func(types.NamespacedName) {}
 	}
 	if o.TunersDebounce <= 0 {
 		o.TunersDebounce = tunersDebounce
@@ -487,12 +496,7 @@ func (t *Tuner) Entries(key types.NamespacedName) ([]m3u.Entry, bool) {
 }
 
 // ChannelView is one channel as the tuner last rendered it.
-type ChannelView struct {
-	State ChannelState
-	// Listed is the channel being in the render; PlaylistFetched is the
-	// render having had a playlist. Before the first one nothing is listed.
-	Listed, PlaylistFetched bool
-}
+type ChannelView = livetvstatus.ChannelView
 
 // Channel is one channel's view, without copying the provider's snapshot:
 // the channel controller asks once per channel, and a provider holds

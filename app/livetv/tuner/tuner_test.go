@@ -178,6 +178,11 @@ func newProvider(t *testing.T) *provider {
 			}
 			_, _ = w.Write([]byte(body))
 		case r.URL.Path == "/player_api.php":
+			if r.URL.Query().Get("password") != "pass" {
+				// A panel answers a wrong password with auth 0, not a status.
+				_, _ = w.Write([]byte(`{"user_info":{"auth":0}}`))
+				return
+			}
 			_, _ = fmt.Fprintf(w, `{"user_info":{"username":"user","password":"pass","auth":1,"status":"Active","exp_date":"1792556379","active_cons":"0","max_connections":"%d"}}`, p.maxConns.Load())
 		case strings.HasPrefix(r.URL.Path, "/live/"):
 			w.Header().Set("Content-Type", "video/mp2t")
@@ -1814,4 +1819,38 @@ func TestASnapshotNamesThePlanItsRenderWasBuiltFrom(t *testing.T) {
 		s, ok := h.tn.Snapshot(key)
 		return ok && s.Plan == "plan-2" && len(s.Blocks) == 2
 	}, 5*time.Second, 10*time.Millisecond, "the render of the next plan never named it")
+}
+
+// TestARefusedAccountIsSaidToWhoeverReadsTheCredentials (ADR-0025 part 8):
+// the executor reads a provider's Secret again when its panel refuses the
+// account, and never on a timer, so the tuner says when that happens: the
+// panel's own answer (auth 0), or a 401 or 403 for the playlist. A panel
+// that is merely down says nothing. Falsify by not telling.
+func TestARefusedAccountIsSaidToWhoeverReadsTheCredentials(t *testing.T) {
+	p := newProvider(t)
+	var refused atomic.Int32
+	cfg := config(p.srv.URL)
+	cfg.Password = "rotated-away"
+	h := startWith(t, newStore(t), cfg, now, func(o *tuner.Options) {
+		o.OnAuthFailure = func(k types.NamespacedName) {
+			if k == key {
+				refused.Add(1)
+			}
+		}
+	})
+	require.Eventually(t, func() bool { return refused.Load() > 0 }, 5*time.Second, 10*time.Millisecond, "a refused account was not said")
+	s, _ := h.tn.Snapshot(key)
+	assert.NotContains(t, s.Account.Error, "rotated-away")
+
+	down := newProvider(t)
+	down.failPlaylist.Store(true)
+	var said atomic.Int32
+	hd := startWith(t, newStore(t), config(down.srv.URL), now, func(o *tuner.Options) {
+		o.OnAuthFailure = func(types.NamespacedName) { said.Add(1) }
+	})
+	require.Eventually(t, func() bool {
+		s, ok := hd.tn.Snapshot(key)
+		return ok && s.Playlist.Error != "" && !s.Account.FetchedAt.IsZero()
+	}, 5*time.Second, 10*time.Millisecond)
+	assert.Zero(t, said.Load(), "a panel that is down is no refusal")
 }

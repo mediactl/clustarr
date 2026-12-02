@@ -91,6 +91,7 @@ var Subsystems = []string{
 	"library.feed",
 	"library.index",
 	"library.ownership",
+	"livetv.executor",
 	"livetv.iptvchannel",
 	"livetv.iptvprovider",
 	"livetv.leaderendpoint",
