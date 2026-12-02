@@ -610,6 +610,11 @@ const (
 	// RecoverDue is a key's due time on its progress row: the next start's
 	// due loader reads it again (C2), so nothing is owed for the add.
 	RecoverDue = "due"
+	// RecoverRerun is a source that reads its own state again at the next
+	// start and finds the same keys: the pacer's lanes (progress rows) and
+	// the invariants (their next hourly run), whose keys owe nothing (C3,
+	// C4; the architect).
+	RecoverRerun = "re-run"
 )
 
 // rawRecovery is every raw source the loop registers and how its wakes
@@ -622,6 +627,10 @@ var rawRecovery = map[string]string{
 	// The keys whose due time came (C2): the due is on each key's progress
 	// row until its pass moves it.
 	TriggerDue: RecoverDue,
+	// The pacer's lanes and the invariants: read again by the next start.
+	TriggerPacer:     RecoverRerun,
+	TriggerVersion:   RecoverRerun,
+	TriggerInvariant: RecoverRerun,
 	// The keys a start's reckoning names: found again from the floors
 	// they hold, at the next start.
 	triggerReckon:                RecoverFloor,

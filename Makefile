@@ -301,14 +301,21 @@ test-race: envtest pg-assets native-assets chart-deps ## Run the suites under th
 	$(NATIVE_ENV) \
 	go test ./... -race -p $(TEST_PARALLEL) -timeout 60m
 
+# The strict ownership observer's findings: the run fails on any
+# (hack/ownership-gate.sh; the ADR-0025 batch, before phase D).
+OWNERSHIP_FINDINGS ?= $(CURDIR)/bin/ownership-findings.jsonl
+
 # -timeout 20m: the transcode envtests took some 460 s alone and passed
 # go's 10m default under the whole suite's load (2026-10-06).
-test: envtest pg-assets native-assets chart-deps ## Run unit and envtest suites; a missing tool fails.
+test: envtest pg-assets native-assets chart-deps ## Run unit and envtest suites; a missing tool or an ownership finding fails.
 	@mkdir -p "$${CLUSTARR_TEST_MEDIA_ROOT:-/data/media}" 2>/dev/null || echo "warning: could not create $${CLUSTARR_TEST_MEDIA_ROOT:-/data/media}; the import scan suites will skip"
+	@mkdir -p "$(dir $(OWNERSHIP_FINDINGS))" && : > "$(OWNERSHIP_FINDINGS)"
 	KUBEBUILDER_ASSETS="$(shell $(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" \
 	CLUSTARR_PG_ASSETS="$(PG_ASSETS)" \
+	CLUSTARR_OWNERSHIP_FINDINGS="$(OWNERSHIP_FINDINGS)" \
 	$(NATIVE_ENV) \
-	go test ./... -p $(TEST_PARALLEL) -timeout 20m -coverprofile cover.out
+	go test ./... -p $(TEST_PARALLEL) -timeout 20m -coverprofile cover.out; \
+	status=$$?; hack/ownership-gate.sh "$(OWNERSHIP_FINDINGS)" || status=1; exit $$status
 
 .PHONY: test-unit
 test-unit: ## Run unit tests only (no envtest, no pg-assets).
