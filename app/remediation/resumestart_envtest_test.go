@@ -20,6 +20,7 @@ package remediation_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -60,12 +61,18 @@ type resumeRig struct {
 	ctx   context.Context
 
 	mu     sync.Mutex
-	passed map[string]int // file name: probe planner passes
+	passed map[string]int // file name: probe planner passes begun
+	// done counts the passes that finished; seen is the upgradeable
+	// annotation each pass read, in order; slow delays every pass.
+	done map[string]int
+	seen map[string][]string
+	slow time.Duration
 }
 
 func newResumeRig(t *testing.T) *resumeRig {
 	e := remediationtest.Start(t)
-	return &resumeRig{t: t, e: e, store: librarytest.For(t, e.Config), ctx: t.Context(), passed: map[string]int{}}
+	return &resumeRig{t: t, e: e, store: librarytest.For(t, e.Config), ctx: t.Context(), passed: map[string]int{},
+		done: map[string]int{}, seen: map[string][]string{}}
 }
 
 // file is a MediaFile import made, in ns.
@@ -90,7 +97,15 @@ func (r *resumeRig) run(mode remediation.StartMode) (*remediation.Reconciler, fu
 	probe := remediationtest.ProbeFake(func(v *remediation.View, _ int, out *catalogv1alpha1.MediaFileStatus) (remediation.Result, error) {
 		r.mu.Lock()
 		r.passed[v.File.Name]++
+		r.seen[v.File.Name] = append(r.seen[v.File.Name], v.File.Annotations[catalogv1alpha1.AnnotationUpgradeable])
+		slow := r.slow
 		r.mu.Unlock()
+		time.Sleep(slow)
+		defer func() {
+			r.mu.Lock()
+			r.done[v.File.Name]++
+			r.mu.Unlock()
+		}()
 		out.ProbeHash, out.MediaInfo = "h1", &commonv1.MediaInfo{Container: "mkv", VideoCodec: "h264", Audio: []commonv1.AudioStream{{Language: "eng"}}}
 		k8s.MarkTrue(v.File, &out.Conditions, catalogv1alpha1.MediaFileConditionProbed, "Probed", "probed")
 		return remediation.Result{}, nil
@@ -257,4 +272,113 @@ func TestAnObjectMadeAgainIsPassedAndIndexedAfresh(t *testing.T) {
 	keys, err := r.store.IndexKeys(r.ctx, sch, ns, mfindex.UID, string(oldUID))
 	require.NoError(t, err)
 	assert.Empty(t, keys, "the old object's uid is still indexed")
+}
+
+// TestAPassWokenByAChangeReadsTheChange (the architect's review of D1-E7,
+// envtest 2; H1): with the loop on the library feeds and the manager's
+// queried reads (the byte cache, the index tables, the feed barrier), the
+// pass a file's change wakes reads the file as changed. Falsify by setting
+// no feed barrier in queried.Add.
+func TestAPassWokenByAChangeReadsTheChange(t *testing.T) {
+	r := newResumeRig(t)
+	const ns = "woken"
+	nn := r.file(ns, "changed")
+	began := time.Now()
+	_, _ = r.run(remediation.StartFull)
+	require.Eventually(t, func() bool { return r.e.Get(t, nn).Status.ProbeHash == "h1" }, 30*time.Second, 20*time.Millisecond)
+	r.settled(began)
+
+	for _, v := range []string{"true", "false", "true"} {
+		before := r.passes(nn.Name)
+		r.e.Annotate(t, nn, catalogv1alpha1.AnnotationUpgradeable, v)
+		require.Eventually(t, func() bool { return r.passes(nn.Name) > before }, 30*time.Second, 20*time.Millisecond, "the change woke no pass")
+		r.mu.Lock()
+		got := r.seen[nn.Name][before]
+		r.mu.Unlock()
+		assert.Equal(t, v, got, "the pass the change woke read the file as it was before it")
+	}
+}
+
+// TestAKilledResumedStartReplansItsUnpassedKeys (envtest 3): a resumed
+// start killed after half its plan is passed leaves every key it did not
+// pass to the next start's plan. Falsify by marking a released key passed
+// at its release.
+func TestAKilledResumedStartReplansItsUnpassedKeys(t *testing.T) {
+	r := newResumeRig(t)
+	const ns = "killed"
+	var files []types.NamespacedName
+	for i := range 6 {
+		files = append(files, r.file(ns, fmt.Sprintf("f%d", i)))
+	}
+	began := time.Now()
+	_, stop := r.run(remediation.StartFull)
+	for _, nn := range files {
+		require.Eventually(t, func() bool { return r.e.Get(t, nn).Status.ProbeHash == "h1" }, 30*time.Second, 20*time.Millisecond)
+	}
+	r.settled(began)
+	stop()
+
+	// While no manager runs, every file changes: the next start plans all six.
+	for _, nn := range files {
+		r.e.Annotate(t, nn, catalogv1alpha1.AnnotationUpgradeable, "true")
+	}
+	doneBefore := map[string]int{}
+	r.mu.Lock()
+	for _, nn := range files {
+		doneBefore[nn.Name] = r.done[nn.Name]
+	}
+	r.slow = 2 * time.Second
+	r.mu.Unlock()
+	second, kill := r.run(remediation.StartResume)
+	require.Eventually(t, func() bool { made, _, _ := second.Reckoned(); return made }, 30*time.Second, 20*time.Millisecond)
+	require.Eventually(t, func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		n := 0
+		for _, nn := range files {
+			if r.done[nn.Name] > doneBefore[nn.Name] {
+				n++
+			}
+		}
+		return n >= 1
+	}, 30*time.Second, 20*time.Millisecond, "the resumed start passed nothing")
+	kill()
+
+	r.mu.Lock()
+	r.slow = 0
+	var unpassed []remediation.Key
+	for _, nn := range files {
+		if r.done[nn.Name] == doneBefore[nn.Name] {
+			unpassed = append(unpassed, remediation.Key{Kind: remediation.KindMediaFile, Namespace: nn.Namespace, Name: nn.Name})
+		}
+	}
+	r.mu.Unlock()
+	require.NotEmpty(t, unpassed, "setup: the killed start passed its whole plan")
+	third, _ := r.run(remediation.StartResume)
+	require.Eventually(t, func() bool { made, _, _ := third.Reckoned(); return made }, 30*time.Second, 20*time.Millisecond)
+	_, _, plan := third.Reckoned()
+	assert.Subset(t, plan, unpassed, "the next start's plan lost keys the killed start never passed")
+}
+
+// TestASettledPeriodReadsNoList (envtest 5; A1-21's quiet floor): once a
+// start has settled and nothing changes, the loop on the library feeds reads
+// no list of a library kind. Falsify with a timed whole-kind List.
+func TestASettledPeriodReadsNoList(t *testing.T) {
+	r := newResumeRig(t)
+	const ns = "quiet-period"
+	for i := range 4 {
+		r.file(ns, fmt.Sprintf("q%d", i))
+	}
+	began := time.Now()
+	_, _ = r.run(remediation.StartFull)
+	r.settled(began)
+	time.Sleep(2 * time.Second)
+	rows := func() float64 {
+		var m dto.Metric
+		require.NoError(t, metrics.LibraryListRows.WithLabelValues("MediaFile").Write(&m))
+		return m.GetCounter().GetValue()
+	}
+	before := rows()
+	time.Sleep(20 * time.Second)
+	assert.Equal(t, before, rows(), "a settled loop read library rows by a list")
 }
