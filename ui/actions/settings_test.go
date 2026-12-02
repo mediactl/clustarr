@@ -21,255 +21,130 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/runtime/schema"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	downloadv1alpha1 "github.com/mediactl/clustarr/api/download/v1alpha1"
 	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	subtitlev1alpha1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
 	transcodev1alpha1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/ui/actions"
 )
 
-// settingsCase is one Settings-page action, exercised the same way for every
-// kind: call it once against a fresh fakeWriter, and check the one merge
-// patch it sent -- type, namespace (empty for a cluster-scoped kind), name,
-// patch type, exact JSON body, and field manager. This is settings.go's own
-// version of TestSetMonitoredSendsOneMergePatchOfOneLeaf, run over every one
-// of its eight actions instead of restating the same assertions eight times.
-type settingsCase struct {
-	name       string
-	namespaced bool
-	run        func(ctx context.Context, w *fakeWriter) (client.Object, error)
-	wantType   client.Object
-	wantJSON   string
-}
-
-func settingsCases() []settingsCase {
-	return []settingsCase{
-		{
-			name:       "RootFolder scanSchedule",
-			namespaced: true,
-			run: func(ctx context.Context, w *fakeWriter) (client.Object, error) {
-				return actions.SetRootFolderScanSchedule(ctx, w, "media", "movies", "0 3 * * *")
-			},
-			wantType: &catalogv1alpha1.RootFolder{},
-			wantJSON: `{"spec":{"scanSchedule":"0 3 * * *"}}`,
-		},
-		{
-			name:       "QualityProfile upgradeAllowed",
-			namespaced: false,
-			run: func(ctx context.Context, w *fakeWriter) (client.Object, error) {
-				return actions.SetQualityProfileUpgradeAllowed(ctx, w, "hd-1080p", false)
-			},
-			wantType: &catalogv1alpha1.QualityProfile{},
-			wantJSON: `{"spec":{"upgradeAllowed":false}}`,
-		},
-		{
-			name:       "Indexer enabled/priority",
-			namespaced: true,
-			run: func(ctx context.Context, w *fakeWriter) (client.Object, error) {
-				return actions.SetIndexerSettings(ctx, w, "media", "1337x", false, 10)
-			},
-			wantType: &indexv1alpha1.Indexer{},
-			wantJSON: `{"spec":{"enabled":false,"priority":10}}`,
-		},
-		{
-			name:       "DownloadClient enabled/priority",
-			namespaced: true,
-			run: func(ctx context.Context, w *fakeWriter) (client.Object, error) {
-				return actions.SetDownloadClientSettings(ctx, w, "media", "qbittorrent", true, 5)
-			},
-			wantType: &downloadv1alpha1.DownloadClient{},
-			wantJSON: `{"spec":{"enabled":true,"priority":5}}`,
-		},
-		{
-			name:       "MetadataProvider enabled/priority",
-			namespaced: true,
-			run: func(ctx context.Context, w *fakeWriter) (client.Object, error) {
-				return actions.SetMetadataProviderSettings(ctx, w, "media", "tmdb", true, 50)
-			},
-			wantType: &catalogv1alpha1.MetadataProvider{},
-			wantJSON: `{"spec":{"enabled":true,"priority":50}}`,
-		},
-		{
-			name:       "SubtitleProvider enabled/priority",
-			namespaced: true,
-			run: func(ctx context.Context, w *fakeWriter) (client.Object, error) {
-				return actions.SetSubtitleProviderSettings(ctx, w, "media", "opensubtitlescom", false, 25)
-			},
-			wantType: &subtitlev1alpha1.SubtitleProvider{},
-			wantJSON: `{"spec":{"enabled":false,"priority":25}}`,
-		},
-		{
-			name:       "SubtitleProfile default",
-			namespaced: false,
-			run: func(ctx context.Context, w *fakeWriter) (client.Object, error) {
-				return actions.SetSubtitleProfileDefault(ctx, w, "english", true)
-			},
-			wantType: &subtitlev1alpha1.SubtitleProfile{},
-			wantJSON: `{"spec":{"default":true}}`,
-		},
-		{
-			name:       "TranscodeProfile priority",
-			namespaced: false,
-			run: func(ctx context.Context, w *fakeWriter) (client.Object, error) {
-				return actions.SetTranscodeProfilePriority(ctx, w, "hevc-10bit", 75)
-			},
-			wantType: &transcodev1alpha1.TranscodeProfile{},
-			wantJSON: `{"spec":{"priority":75}}`,
-		},
+// TestTheSettingsPagesQuickEditsChangeOnlyTheirOwnSettings (Task G3-4): a
+// row's own form on the Settings page changes the one or two settings it
+// shows -- asked of the kind's service in the data service (ADR-0028) as
+// an update of those settings alone -- and every other setting of the
+// object stays as it was. A switch turned off is off: false is written,
+// where a setting merely left out would come back as its default.
+func TestTheSettingsPagesQuickEditsChangeOnlyTheirOwnSettings(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{
+		catalogv1alpha1.AddToScheme, indexv1alpha1.AddToScheme, downloadv1alpha1.AddToScheme,
+		subtitlev1alpha1.AddToScheme, transcodev1alpha1.AddToScheme,
+	} {
+		require.NoError(t, add(scheme))
 	}
-}
-
-// TestSettingsActionsSendOneMergePatchOfTheirDeclaredFields runs every
-// settingsCase and checks the shape settings.go's package doc promises: one
-// merge patch, the right typed object, the exact field set, field manager
-// [actions.FieldManager].
-func TestSettingsActionsSendOneMergePatchOfTheirDeclaredFields(t *testing.T) {
-	for _, tc := range settingsCases() {
-		t.Run(tc.name, func(t *testing.T) {
-			w := &fakeWriter{}
-			obj, err := tc.run(t.Context(), w)
-			require.NoError(t, err)
-			require.Len(t, w.patches, 1)
-			require.Empty(t, w.creates)
-
-			p := w.patches[0]
-			require.Same(t, obj, p.obj)
-			require.IsType(t, tc.wantType, p.obj)
-			require.Equal(t, types.MergePatchType, p.patchType,
-				"every Settings-page action is a JSON merge patch, not an apply -- see settings.go's own doc comment")
-			require.JSONEq(t, tc.wantJSON, string(p.data))
-			require.Equal(t, actions.FieldManager, p.opts.FieldManager)
-			require.Nil(t, p.opts.Force, "a merge patch takes no force option")
-			if !tc.namespaced {
-				require.Empty(t, p.obj.GetNamespace(), "%s is cluster-scoped; no namespace should be set", tc.name)
-			}
-		})
+	at := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "media"} }
+	// A profile belongs to no namespace: it is the cluster's.
+	wide := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name} }
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&catalogv1alpha1.RootFolder{ObjectMeta: at("movies"), Spec: catalogv1alpha1.RootFolderSpec{Path: "/data/movies", Kind: catalogv1alpha1.RootFolderKindMovie}},
+		&catalogv1alpha1.QualityProfile{ObjectMeta: wide("hd"), Spec: catalogv1alpha1.QualityProfileSpec{UpgradeAllowed: new(true), CutoffFormatScore: 400}},
+		&indexv1alpha1.Indexer{ObjectMeta: at("geek"), Spec: indexv1alpha1.IndexerSpec{Enabled: new(true), Priority: 25, DefinitionRef: new("newznab")}},
+		&downloadv1alpha1.DownloadClient{ObjectMeta: at("usenet"), Spec: downloadv1alpha1.DownloadClientSpec{Enabled: new(true), Priority: 1, Replicas: 1}},
+		&catalogv1alpha1.MetadataProvider{ObjectMeta: at("tmdb"), Spec: catalogv1alpha1.MetadataProviderSpec{Enabled: new(true), Priority: 50, Language: "en"}},
+		&subtitlev1alpha1.SubtitleProvider{ObjectMeta: at("opensubtitles"), Spec: subtitlev1alpha1.SubtitleProviderSpec{Enabled: new(true), Priority: 50, Type: "opensubtitles"}},
+		&subtitlev1alpha1.SubtitleProfile{ObjectMeta: wide("english"), Spec: subtitlev1alpha1.SubtitleProfileSpec{Languages: []subtitlev1alpha1.LanguageItem{{Key: "en", Language: "en"}}}},
+		&transcodev1alpha1.TranscodeProfile{ObjectMeta: wide("hevc"), Spec: transcodev1alpha1.TranscodeProfileSpec{Priority: 50, Default: true}},
+	).Build()
+	a := (*actions.Actions)(nil).WithData(actions.DataOf(datatest.Serve(t, c, datatest.Options{Namespace: "media"})))
+	read := func(name string, obj client.Object) {
+		t.Helper()
+		key := types.NamespacedName{Namespace: "media", Name: name}
+		switch obj.(type) {
+		case *catalogv1alpha1.QualityProfile, *subtitlev1alpha1.SubtitleProfile, *transcodev1alpha1.TranscodeProfile:
+			key.Namespace = ""
+		}
+		require.NoError(t, c.Get(ctx, key, obj))
 	}
-}
 
-// TestSettingsActionsRejectInvalidInputWithoutWriting mirrors
-// TestActionsRejectInvalidInputWithoutWriting for the eight Settings-page
-// actions: an empty name (and, for a namespaced kind, an empty namespace)
-// must return actions.ErrInvalid and write nothing.
-func TestSettingsActionsRejectInvalidInputWithoutWriting(t *testing.T) {
-	cases := map[string]func(*fakeWriter) error{
-		"root folder: no namespace": func(w *fakeWriter) error {
-			_, err := actions.SetRootFolderScanSchedule(t.Context(), w, "", "movies", "0 3 * * *")
-			return err
-		},
-		"root folder: no name": func(w *fakeWriter) error {
-			_, err := actions.SetRootFolderScanSchedule(t.Context(), w, "media", "", "0 3 * * *")
-			return err
-		},
-		"quality profile: no name": func(w *fakeWriter) error {
-			_, err := actions.SetQualityProfileUpgradeAllowed(t.Context(), w, "", true)
-			return err
-		},
-		"indexer: no namespace": func(w *fakeWriter) error {
-			_, err := actions.SetIndexerSettings(t.Context(), w, "", "1337x", true, 25)
-			return err
-		},
-		"indexer: no name": func(w *fakeWriter) error {
-			_, err := actions.SetIndexerSettings(t.Context(), w, "media", "", true, 25)
-			return err
-		},
-		"download client: no namespace": func(w *fakeWriter) error {
-			_, err := actions.SetDownloadClientSettings(t.Context(), w, "", "qbittorrent", true, 1)
-			return err
-		},
-		"metadata provider: no name": func(w *fakeWriter) error {
-			_, err := actions.SetMetadataProviderSettings(t.Context(), w, "media", "", true, 50)
-			return err
-		},
-		"subtitle provider: no namespace": func(w *fakeWriter) error {
-			_, err := actions.SetSubtitleProviderSettings(t.Context(), w, "", "opensubtitlescom", true, 50)
-			return err
-		},
-		"subtitle profile: no name": func(w *fakeWriter) error {
-			_, err := actions.SetSubtitleProfileDefault(t.Context(), w, "", true)
-			return err
-		},
-		"transcode profile: no name": func(w *fakeWriter) error {
-			_, err := actions.SetTranscodeProfilePriority(t.Context(), w, "", 50)
-			return err
-		},
-	}
-	for name, run := range cases {
-		t.Run(name, func(t *testing.T) {
-			w := &fakeWriter{}
-			require.ErrorIs(t, run(w), actions.ErrInvalid)
-			require.Empty(t, w.creates)
-			require.Empty(t, w.patches)
-		})
-	}
-}
+	require.NoError(t, a.SetRootFolderScanSchedule(ctx, "movies", "0 4 * * *"))
+	var rf catalogv1alpha1.RootFolder
+	read("movies", &rf)
+	assert.Equal(t, catalogv1alpha1.RootFolderSpec{Path: "/data/movies", Kind: catalogv1alpha1.RootFolderKindMovie, ScanSchedule: "0 4 * * *"}, rf.Spec)
+	require.NoError(t, a.SetRootFolderScanSchedule(ctx, "movies", ""))
+	read("movies", &rf)
+	assert.Empty(t, rf.Spec.ScanSchedule, "no schedule: scanned only when asked")
 
-// TestSettingsActionsWrapTheAPIServersError proves a settings action's error
-// still satisfies apierrors.IsNotFound (and errors.Is against the original),
-// the same contract TestActionsWrapTheAPIServersError holds the §A3.2
-// actions to -- CEL-rejected patches (an immutable field, a built-in
-// QualityProfile) surface the same way, since both are just "the apiserver
-// returned an error to Patch".
-func TestSettingsActionsWrapTheAPIServersError(t *testing.T) {
-	notFound := apierrors.NewNotFound(schema.GroupResource{Group: "index.clustarr.io", Resource: "indexers"}, "gone")
-	w := &fakeWriter{err: notFound}
+	require.NoError(t, a.SetQualityProfileUpgradeAllowed(ctx, "hd", false))
+	var qp catalogv1alpha1.QualityProfile
+	read("hd", &qp)
+	assert.Equal(t, new(false), qp.Spec.UpgradeAllowed, "off is written, not left out")
+	assert.Equal(t, int32(400), qp.Spec.CutoffFormatScore)
 
-	_, err := actions.SetIndexerSettings(t.Context(), w, "media", "gone", true, 25)
-	require.True(t, apierrors.IsNotFound(err), "want NotFound, got %v", err)
-	require.ErrorIs(t, err, notFound)
-}
+	require.NoError(t, a.SetIndexerSettings(ctx, "geek", false, 7))
+	var ix indexv1alpha1.Indexer
+	read("geek", &ix)
+	assert.Equal(t, indexv1alpha1.IndexerSpec{Enabled: new(false), Priority: 7, DefinitionRef: new("newznab")}, ix.Spec)
 
-// TestSettingsActionsWithNoWriterRefuse mirrors TestActionsWithNoWriterRefuse
-// for every Settings-page method on *actions.Actions.
-func TestSettingsActionsWithNoWriterRefuse(t *testing.T) {
-	for name, a := range map[string]*actions.Actions{"nil *Actions": nil, "nil Writer": actions.New(nil)} {
-		t.Run(name, func(t *testing.T) {
-			_, err := a.SetRootFolderScanSchedule(t.Context(), "media", "movies", "0 3 * * *")
-			require.ErrorIs(t, err, actions.ErrNoWriter)
-			_, err = a.SetQualityProfileUpgradeAllowed(t.Context(), "hd-1080p", true)
-			require.ErrorIs(t, err, actions.ErrNoWriter)
-			_, err = a.SetIndexerSettings(t.Context(), "media", "1337x", true, 25)
-			require.ErrorIs(t, err, actions.ErrNoWriter)
-			_, err = a.SetDownloadClientSettings(t.Context(), "media", "qbittorrent", true, 1)
-			require.ErrorIs(t, err, actions.ErrNoWriter)
-			_, err = a.SetMetadataProviderSettings(t.Context(), "media", "tmdb", true, 50)
-			require.ErrorIs(t, err, actions.ErrNoWriter)
-			_, err = a.SetSubtitleProviderSettings(t.Context(), "media", "opensubtitlescom", true, 50)
-			require.ErrorIs(t, err, actions.ErrNoWriter)
-			_, err = a.SetSubtitleProfileDefault(t.Context(), "english", true)
-			require.ErrorIs(t, err, actions.ErrNoWriter)
-			_, err = a.SetTranscodeProfilePriority(t.Context(), "hevc-10bit", 50)
-			require.ErrorIs(t, err, actions.ErrNoWriter)
-		})
-	}
-}
+	require.NoError(t, a.SetDownloadClientSettings(ctx, "usenet", false, 3))
+	var dc downloadv1alpha1.DownloadClient
+	read("usenet", &dc)
+	assert.Equal(t, new(false), dc.Spec.Enabled)
+	assert.Equal(t, int32(3), dc.Spec.Priority)
+	assert.Equal(t, int32(1), dc.Spec.Replicas)
 
-// TestSettingsGrantsAreASubsetOfActionsGrants proves settings.go's grants
-// were actually wired into actions.Grants() (ui_rbac_test.go then holds the
-// role file to the whole of Grants(), settings grants included).
-func TestSettingsGrantsAreASubsetOfActionsGrants(t *testing.T) {
-	want := []actions.Grant{
-		{Group: "catalog.clustarr.io", Resource: "rootfolders", Verb: "patch"},
-		{Group: "catalog.clustarr.io", Resource: "qualityprofiles", Verb: "patch"},
-		{Group: "catalog.clustarr.io", Resource: "metadataproviders", Verb: "patch"},
-		{Group: "index.clustarr.io", Resource: "indexers", Verb: "patch"},
-		{Group: "download.clustarr.io", Resource: "downloadclients", Verb: "patch"},
-		{Group: "subtitle.clustarr.io", Resource: "subtitleproviders", Verb: "patch"},
-		{Group: "subtitle.clustarr.io", Resource: "subtitleprofiles", Verb: "patch"},
-		{Group: "transcode.clustarr.io", Resource: "transcodeprofiles", Verb: "patch"},
-	}
-	got := map[actions.Grant]bool{}
-	for _, g := range actions.Grants() {
-		got[g] = true
-	}
-	for _, g := range want {
-		require.True(t, got[g], "actions.Grants() is missing %+v", g)
+	require.NoError(t, a.SetMetadataProviderSettings(ctx, "tmdb", false, 9))
+	var mp catalogv1alpha1.MetadataProvider
+	read("tmdb", &mp)
+	assert.Equal(t, new(false), mp.Spec.Enabled)
+	assert.Equal(t, int32(9), mp.Spec.Priority)
+	assert.Equal(t, "en", mp.Spec.Language)
+
+	require.NoError(t, a.SetSubtitleProviderSettings(ctx, "opensubtitles", false, 11))
+	var sp subtitlev1alpha1.SubtitleProvider
+	read("opensubtitles", &sp)
+	assert.Equal(t, new(false), sp.Spec.Enabled)
+	assert.Equal(t, int32(11), sp.Spec.Priority)
+	assert.EqualValues(t, "opensubtitles", sp.Spec.Type)
+	require.NoError(t, a.SetSubtitleProviderSettings(ctx, "opensubtitles", true, 11))
+	read("opensubtitles", &sp)
+	assert.Equal(t, new(true), sp.Spec.Enabled)
+
+	require.NoError(t, a.SetSubtitleProfileDefault(ctx, "english", true))
+	var prof subtitlev1alpha1.SubtitleProfile
+	read("english", &prof)
+	assert.True(t, prof.Spec.Default)
+	assert.Len(t, prof.Spec.Languages, 1, "the profile's languages are kept")
+
+	require.NoError(t, a.SetTranscodeProfilePriority(ctx, "hevc", 80))
+	var tp transcodev1alpha1.TranscodeProfile
+	read("hevc", &tp)
+	assert.Equal(t, int32(80), tp.Spec.Priority)
+	assert.True(t, tp.Spec.Default, "the profile's other settings are kept")
+
+	// What is not there, and no data service to ask.
+	for name, do := range map[string]func(*actions.Actions) error{
+		"a root folder":       func(a *actions.Actions) error { return a.SetRootFolderScanSchedule(ctx, "nothing", "") },
+		"a quality profile":   func(a *actions.Actions) error { return a.SetQualityProfileUpgradeAllowed(ctx, "nothing", true) },
+		"an indexer":          func(a *actions.Actions) error { return a.SetIndexerSettings(ctx, "nothing", true, 1) },
+		"a download client":   func(a *actions.Actions) error { return a.SetDownloadClientSettings(ctx, "nothing", true, 1) },
+		"a metadata provider": func(a *actions.Actions) error { return a.SetMetadataProviderSettings(ctx, "nothing", true, 1) },
+		"a subtitle provider": func(a *actions.Actions) error { return a.SetSubtitleProviderSettings(ctx, "nothing", true, 1) },
+		"a subtitle profile":  func(a *actions.Actions) error { return a.SetSubtitleProfileDefault(ctx, "nothing", true) },
+		"a transcode profile": func(a *actions.Actions) error { return a.SetTranscodeProfilePriority(ctx, "nothing", 1) },
+	} {
+		require.ErrorIs(t, do(a), actions.ErrNotFound, name)
+		require.ErrorIs(t, do(nil), actions.ErrNoWriter, name)
+		require.ErrorIs(t, do(actions.New(c)), actions.ErrNoWriter, name)
 	}
 }

@@ -27,11 +27,10 @@ import (
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -47,9 +46,9 @@ import (
 // it, when the page says so and reloads.
 func (s *Server) handleArtistPage(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(commonv1.MediaKindArtist), name)
+	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Artist), name)
 	if !ok {
-		s.notFoundUnlessJustAdded(w, r, ns, string(commonv1.MediaKindArtist), name)
+		s.notFoundUnlessJustAdded(w, r, ns, string(mediakind.Artist), name)
 		return
 	}
 	preloadable(w)
@@ -65,15 +64,15 @@ func (s *Server) handleArtistPage(w http.ResponseWriter, r *http.Request) {
 // reader the card alone.
 func (s *Server) artistPage(ctx context.Context, item projection.LibraryItem) views.ArtistView {
 	v := views.ArtistView{Detail: s.itemDetail(ctx, item)}
-	var a catalogv1.Artist
-	if !s.getObject(ctx, item.Ref, &a) {
+	a, ok := s.getArtist(ctx, item.Ref.Name)
+	if !ok {
 		return v
 	}
 	rows, err := s.albumRows(ctx, item.Ref.Namespace, item.Ref.Name)
 	if err != nil {
 		logging.FromContext(ctx).Error("list an artist's albums", "artist", item.Ref.String(), "err", err)
 	}
-	fillArtist(&v, &a, len(rows))
+	fillArtist(&v, a, len(rows))
 	v.Groups = views.AlbumGroups(rows)
 	return v
 }
@@ -82,23 +81,24 @@ func (s *Server) artistPage(ctx context.Context, item projection.LibraryItem) vi
 // the provider links, and the metadata's sort name, disambiguation, type,
 // country and years active. listed is how many albums the page lists, the
 // summary's count when the rollup has none yet.
-func fillArtist(v *views.ArtistView, a *catalogv1.Artist, listed int) {
+func fillArtist(v *views.ArtistView, a *pb.Artist, listed int) {
 	v.Summary = artistSummary(a, listed)
 	v.Links = artistLinks(a)
-	md := a.Status.Metadata
+	md := a.GetMetadata()
 	if md == nil {
 		return
 	}
-	v.SortName, v.Disambiguation, v.Type = md.SortName, md.Disambiguation, md.Type
-	v.Country = countryName(md.Country)
-	v.YearsActive = yearsActive(md.Begin, md.End, md.Status)
+	v.SortName, v.Disambiguation, v.Type = md.GetSortName(), md.GetDisambiguation(), md.GetType()
+	v.Country = countryName(md.GetCountry())
+	v.YearsActive = yearsActive(md.GetBegin(), md.GetEnd(), md.GetStatus())
 }
 
 // artistSummary is the Status fact from the container rollup (design
 // §9.2): "12 albums, 3 missing", with the downloading and below-cutoff
 // counts when any; "No albums yet" before the metadata brings them.
-func artistSummary(a *catalogv1.Artist, listed int) string {
-	n := int(a.Status.AlbumCount)
+func artistSummary(a *pb.Artist, listed int) string {
+	st := a.GetState()
+	n := int(st.GetAlbumCount())
 	if n == 0 {
 		n = listed
 	}
@@ -106,13 +106,13 @@ func artistSummary(a *catalogv1.Artist, listed int) string {
 		return "No albums yet"
 	}
 	parts := []string{plural(n, "album")}
-	if m := a.Status.MissingChildCount; m > 0 {
+	if m := st.GetMissingChildCount(); m > 0 {
 		parts = append(parts, fmt.Sprintf("%d missing", m))
 	}
-	if d := a.Status.DownloadingChildCount; d > 0 {
+	if d := st.GetDownloadingChildCount(); d > 0 {
 		parts = append(parts, fmt.Sprintf("%d downloading", d))
 	}
-	if c := a.Status.CutoffUnmetChildCount; c > 0 {
+	if c := st.GetCutoffUnmetChildCount(); c > 0 {
 		parts = append(parts, fmt.Sprintf("%d below cutoff", c))
 	}
 	return strings.Join(parts, ", ")
@@ -122,27 +122,23 @@ func artistSummary(a *catalogv1.Artist, listed int) string {
 // the metadata's url-rels -- Discogs and Wikipedia with their logos, every
 // other site (homepage, Bandcamp, Last.fm, Spotify...) as a labelled link.
 // A Wikidata entity is no page a person reads and is left out.
-func artistLinks(a *catalogv1.Artist) []views.Link {
+func artistLinks(a *pb.Artist) []views.Link {
 	var links []views.Link
-	if id := a.Spec.MusicBrainzID; id != "" {
+	if id := a.GetMusicBrainzId(); id != "" {
 		links = append(links, views.Link{Label: "MusicBrainz", Href: "https://musicbrainz.org/artist/" + id, Provider: views.ProviderMusicBrainz})
 	}
-	md := a.Status.Metadata
-	if md == nil {
-		return links
-	}
-	for _, l := range md.Links {
-		if l.URL == "" {
+	for _, l := range a.GetMetadata().GetLinks() {
+		if l.GetUrl() == "" {
 			continue
 		}
-		switch t := strings.ToLower(l.Type); t {
+		switch t := strings.ToLower(l.GetType()); t {
 		case "discogs":
-			links = append(links, views.Link{Label: "Discogs", Href: l.URL, Provider: views.ProviderDiscogs})
+			links = append(links, views.Link{Label: "Discogs", Href: l.GetUrl(), Provider: views.ProviderDiscogs})
 		case "wikipedia":
-			links = append(links, views.Link{Label: "Wikipedia", Href: l.URL, Provider: views.ProviderWikipedia})
+			links = append(links, views.Link{Label: "Wikipedia", Href: l.GetUrl(), Provider: views.ProviderWikipedia})
 		case "wikidata", "image", "musicbrainz":
 		default:
-			links = append(links, views.Link{Label: linkLabel(t), Href: l.URL})
+			links = append(links, views.Link{Label: linkLabel(t), Href: l.GetUrl()})
 		}
 	}
 	return links
@@ -194,7 +190,10 @@ func countryName(code string) string {
 // MusicBrainz's begin and end dates ("1965-10-09", "1990"): "1965 – 2016"
 // once ended, "1990 – present" while continuing, the begin year alone for
 // an ended artist with no end date, and "" with neither.
-func yearsActive(begin, end string, status catalogv1.ArtistRunStatus) string {
+// artistEnded is how an artist's metadata says it is no longer active.
+const artistEnded = "ended"
+
+func yearsActive(begin, end, status string) string {
 	b, e := artistYear(begin), artistYear(end)
 	switch {
 	case b == "" && e == "":
@@ -203,7 +202,7 @@ func yearsActive(begin, end string, status catalogv1.ArtistRunStatus) string {
 		return "– " + e
 	case e != "":
 		return b + " – " + e
-	case status == catalogv1.ArtistRunStatusEnded:
+	case status == artistEnded:
 		return b
 	default:
 		return b + " – present"
@@ -223,14 +222,14 @@ func artistYear(date string) string {
 // (the ui cache's index, AlbumArtistRefField, or Album's selectable field
 // on a raw client): newest first, an undated album last, then by title.
 func (s *Server) albumRows(ctx context.Context, ns, artist string) ([]views.AlbumRow, error) {
-	albums, err := s.listAlbums(ctx, ns, artist)
+	albums, err := s.listAlbums(ctx, artist)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
 	rows := make([]views.AlbumRow, 0, len(albums))
-	for i := range albums {
-		rows = append(rows, albumTableRow(&albums[i], now))
+	for _, a := range albums {
+		rows = append(rows, albumTableRow(ns, a, now))
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
@@ -247,16 +246,22 @@ func (s *Server) albumRows(ctx context.Context, ns, artist string) ([]views.Albu
 	return rows, nil
 }
 
-// listAlbums is one artist's Albums through the reader's index; none
-// without a reader.
-func (s *Server) listAlbums(ctx context.Context, ns, artist string) ([]catalogv1.Album, error) {
-	if s.opts.Reader == nil {
+// listAlbums is one artist's albums, read of the data service a page at a
+// time; none without one.
+func (s *Server) listAlbums(ctx context.Context, artist string) ([]*pb.Album, error) {
+	if s.opts.Data == nil {
 		return nil, nil
 	}
-	var list catalogv1.AlbumList
-	if err := s.opts.Reader.List(ctx, &list, client.InNamespace(ns),
-		client.MatchingFields{AlbumArtistRefField: artist}); err != nil {
-		return nil, err
+	var out []*pb.Album
+	req := &pb.ListAlbumsRequest{Artist: artist, PageSize: listPage}
+	for {
+		page, err := s.opts.Data.Albums.ListAlbums(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page.GetAlbums()...)
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			return out, nil
+		}
 	}
-	return list.Items, nil
 }

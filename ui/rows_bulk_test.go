@@ -33,7 +33,6 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
 )
 
 // rowsBulkFixture is a series with three episodes and an episode of another
@@ -54,7 +53,7 @@ func rowsBulkFixture(t *testing.T) (*ui.Server, client.Client) {
 		Spec:       catalogv1.EpisodeSpec{SeriesRef: "other", SeasonNumber: 1, EpisodeNumber: 1, Monitored: new(true)},
 	})
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(objs...).Build()
-	return ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: actions.New(c)}), c
+	return ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: acts(t, c, "default"), Data: dataOf(t, c, "default")}), c
 }
 
 // postRowsBulk posts the selection bar's request: htmx, aimed at

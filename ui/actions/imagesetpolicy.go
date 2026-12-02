@@ -27,9 +27,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // setIDRE is a MediUX set id: the CRD's pattern for spec.imageSetID.
@@ -42,7 +42,7 @@ var setIDRE = regexp.MustCompile(`^[0-9]{1,64}$`)
 // status.imageSet is cleared), and setID pins one set by its MediUX id
 // (empty unpins). A movie or a series only.
 func SetImageSetPolicy(
-	ctx context.Context, p Patcher, namespace string, kind commonv1.MediaKind, name string,
+	ctx context.Context, p Patcher, namespace string, kind mediakind.Kind, name string,
 	mode catalogv1alpha1.ImageSetMode, setID string,
 ) (client.Object, error) {
 	ctx, span := tracing.Start(ctx, "ui.actions.SetImageSetPolicy")
@@ -52,7 +52,7 @@ func SetImageSetPolicy(
 		tracing.RecordError(span, err)
 		return nil, err
 	}
-	if kind != commonv1.MediaKindMovie && kind != commonv1.MediaKindSeries {
+	if kind != mediakind.Movie && kind != mediakind.Series {
 		err := fmt.Errorf("%w: a %s takes no image set", ErrInvalid, kind)
 		tracing.RecordError(span, err)
 		return nil, err
@@ -96,7 +96,7 @@ func SetImageSetPolicy(
 
 // SetImageSetPolicy is [SetImageSetPolicy] over the Actions' writer.
 func (a *Actions) SetImageSetPolicy(
-	ctx context.Context, namespace string, kind commonv1.MediaKind, name string,
+	ctx context.Context, namespace string, kind mediakind.Kind, name string,
 	mode catalogv1alpha1.ImageSetMode, setID string,
 ) (client.Object, error) {
 	if a == nil || a.w == nil {

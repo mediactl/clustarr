@@ -32,9 +32,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/lang"
 	"github.com/mediactl/clustarr/pkg/pipeline"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // LibraryItem is one row on the Library page (amendment §A3.4): a thin,
@@ -51,7 +51,7 @@ type LibraryItem struct {
 	Ref types.NamespacedName
 
 	// Kind is the item's media kind.
-	Kind commonv1.MediaKind
+	Kind mediakind.Kind
 
 	// Title is the item's display title.
 	Title string
@@ -320,7 +320,7 @@ type UnmatchedEntry struct {
 	// could not be read or holds another kind, which the page then offers
 	// nothing to add for.
 	Tab  Tab
-	Kind commonv1.MediaKind
+	Kind mediakind.Kind
 
 	// SeenAt is when the scanner last observed this file.
 	SeenAt metav1.Time
@@ -333,14 +333,14 @@ type UnmatchedEntry struct {
 // tab -- the three containers a root scan creates from their folders (the
 // 2026-11-10 non-video libraries design's D16). Any other kind is "", "":
 // a movie's and a series' folders are identified by their files' ids.
-func FolderKind(rk catalogv1.RootFolderKind) (commonv1.MediaKind, Tab) {
+func FolderKind(rk catalogv1.RootFolderKind) (mediakind.Kind, Tab) {
 	switch rk {
 	case catalogv1.RootFolderKindMusic:
-		return commonv1.MediaKindArtist, TabMusic
+		return mediakind.Artist, TabMusic
 	case catalogv1.RootFolderKindBook:
-		return commonv1.MediaKindAuthor, TabBooks
+		return mediakind.Author, TabBooks
 	case catalogv1.RootFolderKindAudiobook:
-		return commonv1.MediaKindAudiobook, TabAudiobooks
+		return mediakind.Audiobook, TabAudiobooks
 	}
 	return "", ""
 }
@@ -559,7 +559,7 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 		li := LibraryItem{
 			Tab: TabMovies, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.HasFile, QualityProfileRef: v.Spec.QualityProfileRef,
-			Poster:     posterArt(commonv1.MediaKindMovie, v.GetUID(), v.Status.Artwork, v.Status.Overlay),
+			Poster:     posterArt(mediakind.Movie, v.GetUID(), v.Status.Artwork, v.Status.Overlay),
 			ProviderID: strconv.FormatInt(v.Spec.TmdbID, 10),
 			RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path, Tags: v.Spec.Tags,
 			MinimumAvailability: string(v.Spec.MinimumAvailability),
@@ -585,7 +585,7 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 			Phase: string(v.Status.Phase), QualityProfileRef: v.Spec.QualityProfileRef,
 			HasFile:         v.Status.EpisodeFileCount > 0,
 			MissingEpisodes: v.Status.MissingEpisodeCount, DownloadingEpisodes: v.Status.DownloadingEpisodeCount,
-			Poster:     posterArt(commonv1.MediaKindSeries, v.GetUID(), v.Status.Artwork, v.Status.Overlay),
+			Poster:     posterArt(mediakind.Series, v.GetUID(), v.Status.Artwork, v.Status.Overlay),
 			ProviderID: strconv.FormatInt(v.Spec.TvdbID, 10),
 			RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path, Tags: v.Spec.Tags,
 			SeriesType:   string(v.Spec.SeriesType),
@@ -617,7 +617,7 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 			Tab: TabMusic, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.AlbumFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
 			ChildFileCount: v.Status.AlbumFileCount,
-			Poster:         posterArt(commonv1.MediaKindArtist, v.GetUID(), v.Status.Artwork, nil),
+			Poster:         posterArt(mediakind.Artist, v.GetUID(), v.Status.Artwork, nil),
 			ProviderID:     v.Spec.MusicBrainzID, Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
 		}
 		withRollup(&li, v.Status.ContainerRollup)
@@ -634,7 +634,7 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 			Tab: TabBooks, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.BookFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
 			ChildFileCount: v.Status.BookFileCount,
-			Poster:         posterArt(commonv1.MediaKindAuthor, v.GetUID(), v.Status.Artwork, nil),
+			Poster:         posterArt(mediakind.Author, v.GetUID(), v.Status.Artwork, nil),
 			ProviderID:     v.Spec.OpenLibraryID, Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
 		}
 		withRollup(&li, v.Status.ContainerRollup)
@@ -649,7 +649,7 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 		li := LibraryItem{
 			Tab: TabBooks, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.HasFile,
-			Poster:     posterArt(commonv1.MediaKindBook, v.GetUID(), v.Status.Artwork, nil),
+			Poster:     posterArt(mediakind.Book, v.GetUID(), v.Status.Artwork, nil),
 			ProviderID: prefixedID(ProviderIDOpenLibrary, v.Spec.WorkID), Path: v.Status.Path,
 		}
 		if v.Spec.QualityProfileRef != nil {
@@ -674,7 +674,7 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 		li := LibraryItem{
 			Tab: TabAudiobooks, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.HasFile, QualityProfileRef: v.Spec.QualityProfileRef,
-			Poster:     posterArt(commonv1.MediaKindAudiobook, v.GetUID(), v.Status.Artwork, nil),
+			Poster:     posterArt(mediakind.Audiobook, v.GetUID(), v.Status.Artwork, nil),
 			ProviderID: prefixedID(ProviderIDASIN, v.Spec.ASIN), Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
 		}
 		if q := v.Status.FileQuality; q != nil && v.Status.HasFile {
@@ -695,7 +695,7 @@ func describeLibraryItem(item client.Object) (libraryCard, bool) {
 			Tab: TabComics, Monitored: monitoredOrDefault(v.Spec.Monitored),
 			Phase: string(v.Status.Phase), HasFile: v.Status.IssueFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
 			ChildFileCount: v.Status.IssueFileCount,
-			Poster:         posterArt(commonv1.MediaKindComic, v.GetUID(), v.Status.Artwork, nil),
+			Poster:         posterArt(mediakind.Comic, v.GetUID(), v.Status.Artwork, nil),
 			ProviderID:     prefixedID(string(v.Spec.Source), v.Spec.SourceID), Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
 		}
 		withRollup(&li, v.Status.ContainerRollup)
@@ -778,9 +778,22 @@ func langTag(code string) string {
 // "Cache-Control: public, max-age=31536000, immutable" only on a match,
 // "no-cache" otherwise, so a stale digest here costs a cache miss, never a
 // wrong image.
-func ArtURL(kind commonv1.MediaKind, uid types.UID, t catalogv1.ImageType, digest string) string {
-	return fmt.Sprintf("/art/%s/%s/%s?v=%s", kind, uid, t, digest)
+func ArtURL(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType, digest string) string {
+	return ArtPath(string(kind), string(uid), string(t), digest)
 }
+
+// ArtPath is [ArtURL] of an item named in plain words: its kind, its uid
+// and the image's type ("poster", "fanart", ...), as the data service's
+// messages carry them.
+func ArtPath(kind, uid, imageType, digest string) string {
+	return fmt.Sprintf("/art/%s/%s/%s?v=%s", kind, uid, imageType, digest)
+}
+
+// ArtKeyOf is [ArtKey] of an item named in plain words.
+func ArtKeyOf(kind, uid, imageType string) string { return kind + "/" + uid + "/" + imageType }
+
+// Ref names an item: its namespace and its name.
+type Ref = types.NamespacedName
 
 // ArtNoWebP is the [ArtURL] query parameter ("&nowebp=1") asking handleArt
 // for a WebP object in a format every Plex component decodes: JPEG, or PNG
@@ -793,7 +806,7 @@ const ArtNoWebP = "nowebp"
 
 // ArtKey is an image's key: "<kind>/<uid>/<type>", the path [ArtURL] serves
 // it at under /art/ and the key of the SSE art event.
-func ArtKey(kind commonv1.MediaKind, uid types.UID, t catalogv1.ImageType) string {
+func ArtKey(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType) string {
 	return string(kind) + "/" + string(uid) + "/" + string(t)
 }
 
@@ -803,7 +816,7 @@ func ArtKey(kind commonv1.MediaKind, uid types.UID, t catalogv1.ImageType) strin
 // status.artwork, else "" -- which the templates already render as a
 // placeholder rather than an empty <img> (posterFill, poster in
 // ui/views/library.templ).
-func posterArt(kind commonv1.MediaKind, uid types.UID, artwork []catalogv1.ArtworkEntry, overlay *catalogv1.OverlayEntry) string {
+func posterArt(kind mediakind.Kind, uid types.UID, artwork []catalogv1.ArtworkEntry, overlay *catalogv1.OverlayEntry) string {
 	if overlay != nil {
 		return ArtURL(kind, uid, catalogv1.ImageTypePoster, overlay.Digest)
 	}

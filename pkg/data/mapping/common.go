@@ -40,6 +40,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/decision"
 )
 
 // timeOf is a time on the wire, nil for none.
@@ -107,6 +108,7 @@ func MediaFile(mf *catalogv1.MediaFile) *pb.MediaFile {
 		Quality: Quality(mf.Spec.Quality), Revision: mf.Spec.Revision.Version, ReleaseGroup: mf.Spec.ReleaseGroup,
 		Edition: mf.Spec.Edition, Languages: mf.Spec.Languages, FormatScore: mf.Spec.FormatScore,
 		MatchedFormats: mf.Spec.MatchedFormats, ProbedAt: timeOf(mf.Status.ProbedAt), Version: mf.ResourceVersion,
+		PartIndex: mf.Spec.PartIndex,
 	}
 	if mf.Spec.ImportedFrom != nil {
 		out.Download = mf.Spec.ImportedFrom.DownloadRef
@@ -115,12 +117,13 @@ func MediaFile(mf *catalogv1.MediaFile) *pb.MediaFile {
 		info := &pb.MediaInfo{
 			Container: mi.Container, VideoCodec: mi.VideoCodec, VideoProfile: mi.VideoProfile, VideoBitDepth: mi.VideoBitDepth,
 			Width: mi.Width, Height: mi.Height, Hdr: string(mi.Hdr), RuntimeMillis: mi.RuntimeMillis,
-			VideoBitrateKbps: mi.VideoBitrateKbps, FpsMilli: mi.FpsMilli, Chapters: mi.Chapters,
+			VideoBitrateKbps: mi.VideoBitrateKbps, FpsMilli: mi.FpsMilli, Chapters: mi.Chapters, PageCount: mi.PageCount,
 		}
 		for _, a := range mi.Audio {
 			info.Audio = append(info.Audio, &pb.AudioStream{
 				Index: a.Index, Codec: a.Codec, Profile: a.Profile, Language: a.Language, Title: a.Title, Channels: a.Channels,
 				ChannelLayout: a.ChannelLayout, BitrateKbps: a.BitrateKbps, Default: a.Default, Commentary: a.Commentary,
+				SampleRateHz: a.SampleRateHz, BitDepth: a.BitDepth,
 			})
 		}
 		for _, s := range mi.Subtitles {
@@ -150,6 +153,18 @@ func MediaFile(mf *catalogv1.MediaFile) *pb.MediaFile {
 	}
 	out.Media = &pb.MediaRef{}
 	toMessage(reflect.ValueOf(mf.Spec.MediaRef), out.Media.ProtoReflect(), nil)
+	out.AudioLanguages = decision.AudioLanguages(mf.Status.MediaInfo)
+	if m := mf.Status.Markers; m != nil {
+		out.Markers = &pb.FileMarkers{Result: string(m.Result)}
+		if m.Analysis != nil {
+			out.Markers.AnalysisResult = string(m.Analysis.Result)
+		}
+		for _, sg := range m.Segments {
+			out.Markers.Segments = append(out.Markers.Segments, &pb.MarkerSegment{
+				Kind: string(sg.Kind), StartMs: sg.StartMs, EndMs: sg.EndMs, Source: string(sg.Source),
+			})
+		}
+	}
 	return out
 }
 

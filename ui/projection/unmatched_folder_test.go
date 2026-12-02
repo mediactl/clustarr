@@ -27,7 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -98,15 +98,15 @@ func TestAFolderEntryCarriesTheKindItsRootAddsItAs(t *testing.T) {
 	artist := byPath["Nirvana"]
 	require.True(t, artist.Folder)
 	require.Equal(t, projection.TabMusic, artist.Tab)
-	require.Equal(t, commonv1.MediaKindArtist, artist.Kind)
+	require.Equal(t, mediakind.Artist, artist.Kind)
 	require.Equal(t, nirvana, artist.Candidates)
 
 	require.True(t, byPath["Frank Herbert"].Folder)
 	require.Equal(t, projection.TabBooks, byPath["Frank Herbert"].Tab)
-	require.Equal(t, commonv1.MediaKindAuthor, byPath["Frank Herbert"].Kind)
+	require.Equal(t, mediakind.Author, byPath["Frank Herbert"].Kind)
 
 	require.Equal(t, projection.TabAudiobooks, byPath["Frank Herbert/Dune"].Tab)
-	require.Equal(t, commonv1.MediaKindAudiobook, byPath["Frank Herbert/Dune"].Kind)
+	require.Equal(t, mediakind.Audiobook, byPath["Frank Herbert/Dune"].Kind)
 
 	file := byPath["Unknown/track.flac"]
 	require.False(t, file.Folder, "a file entry is no folder")

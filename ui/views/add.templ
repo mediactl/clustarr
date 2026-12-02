@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
@@ -22,6 +21,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/togglegroup"
 	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // AddOption is one choice of an Add New select.
@@ -37,7 +37,7 @@ type AddIDKey struct {
 // AddKind is Add New for one library tab (ui/add.go's addKinds).
 type AddKind struct {
 	Tab         projection.Tab
-	Kind        commonv1.MediaKind
+	Kind        mediakind.Kind
 	Label       string
 	IDKey       string
 	RootKind    catalogv1.RootFolderKind
@@ -632,7 +632,7 @@ templ addForm(d AddResultsData, h AddHit) {
 				if d.Folder != "" {
 					<input type="hidden" name="folder" value={ d.Folder } data-add-folder/>
 				}
-				if d.Kind.Kind == commonv1.MediaKindAudiobook && len(h.Authors) > 0 {
+				if d.Kind.Kind == mediakind.Audiobook && len(h.Authors) > 0 {
 					<input type="hidden" name="authorName" value={ h.Authors[0].Name }/>
 					<input type="hidden" name="authorASIN" value={ h.Authors[0].ASIN }/>
 				}
@@ -642,17 +642,17 @@ templ addForm(d AddResultsData, h AddHit) {
 					@addSelect("monitor", h.ID, "Monitor", d.Kind.Monitor, posted(d, h, "monitor", monitorDefault(d)))
 				}
 				switch d.Kind.Kind {
-					case commonv1.MediaKindMovie:
+					case mediakind.Movie:
 						@addSelect("minimumAvailability", h.ID, "Minimum availability", []AddOption{{Value: "announced", Label: "Announced"}, {Value: "inCinemas", Label: "In cinemas"}, {Value: "released", Label: "Released"}}, posted(d, h, "minimumAvailability", "released"))
-					case commonv1.MediaKindSeries:
+					case mediakind.Series:
 						if len(d.Kind.SeriesTypes) > 0 {
 							@addSelect("seriesType", h.ID, "Series type", d.Kind.SeriesTypes, posted(d, h, "seriesType", d.Kind.SeriesTypes[0].Value))
 						}
 						@addCheck("seasonFolder", h.ID, "Season folders", postedCheck(d, h, "seasonFolder", true))
 						@addCheck("searchCutoffUnmet", h.ID, "Search for cutoff unmet", postedCheck(d, h, "searchCutoffUnmet", false))
-					case commonv1.MediaKindComic:
+					case mediakind.Comic:
 						@addSelect("comicKind", h.ID, "Kind", comicKindOptions, posted(d, h, "comicKind", comicKindOptions[0].Value))
-					case commonv1.MediaKindAudiobook:
+					case mediakind.Audiobook:
 						@addSelect("region", h.ID, "Audible region", audiobookRegionOptions, posted(d, h, "region", selectedOf(audiobookRegionOptions, regionDefault(d))))
 				}
 				if len(d.Kind.MonitorNew) > 0 {
@@ -683,9 +683,9 @@ var (
 )
 
 // monitorNewLabel names the monitor-new choice by what the kind discovers.
-func monitorNewLabel(kind commonv1.MediaKind) string {
+func monitorNewLabel(kind mediakind.Kind) string {
 	switch kind {
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		return "Monitor new issues"
 	default:
 		return "Monitor new items"

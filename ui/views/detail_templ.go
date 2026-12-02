@@ -64,7 +64,6 @@ import (
 	"slices"
 	"strings"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
@@ -72,6 +71,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/utils"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -690,7 +690,7 @@ type FileRow struct {
 	Name string
 	// Kind is the MediaFile's spec.mediaRef.kind; "" and the video kinds
 	// render the video cells.
-	Kind commonv1.MediaKind
+	Kind mediakind.Kind
 	// Path is the file's absolute path (the delete dialog names its folder).
 	Path         string
 	RelativePath string
@@ -1009,7 +1009,7 @@ func LibraryDetail(d Detail) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if d.Item.Kind == commonv1.MediaKindMovie {
+			if d.Item.Kind == mediakind.Movie {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "<div id=\"movie-modal\"></div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -1055,8 +1055,8 @@ func DefaultActions(Detail) []Action {
 // audiobook) does; a series' is its seasons' and a container's (an
 // artist's, an author's, a comic's) its children's, so neither bar shows
 // one.
-func InteractiveSearchable(kind commonv1.MediaKind) bool {
-	return kind != commonv1.MediaKindSeries && !projection.IsContainer(kind)
+func InteractiveSearchable(kind mediakind.Kind) bool {
+	return kind != mediakind.Series && !projection.IsContainer(kind)
 }
 
 // itemToolbar is the item page's toolbar (actionBar): Radarr's "Refresh &
@@ -1496,7 +1496,7 @@ func itemAction(d Detail, a Action) templ.Component {
 // details open. The movie page renders #movie-modal, the episode page
 // #episode-modal, an author's books #book-modal; a new page renders its
 // own.
-func ModalRegion(kind commonv1.MediaKind) string {
+func ModalRegion(kind mediakind.Kind) string {
 	return "#" + string(kind) + "-modal"
 }
 
@@ -1514,30 +1514,30 @@ func imageSetSource(n *ImageSetNote) string {
 // and on an author, artist or comic "Search Monitored Books/Albums/Issues",
 // since that Search fans out into the container's missing or cutoff-unmet
 // items and grabs the best release of each.
-func searchLabel(kind commonv1.MediaKind) string {
+func searchLabel(kind mediakind.Kind) string {
 	switch kind {
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		return "Search Monitored Books"
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		return "Search Monitored Albums"
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		return "Search Monitored Issues"
 	default:
 		return "Search " + kindLabel(kind)
 	}
 }
 
-func kindLabel(kind commonv1.MediaKind) string {
+func kindLabel(kind mediakind.Kind) string {
 	switch kind {
-	case commonv1.MediaKindMovie:
+	case mediakind.Movie:
 		return "Movie"
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		return "Series"
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		return "Artist"
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		return "Author"
-	case commonv1.MediaKindBook:
+	case mediakind.Book:
 		return "Book"
 	default:
 		return strings.ToUpper(string(kind)[:1]) + string(kind)[1:]
@@ -2777,7 +2777,7 @@ func statusLabel(li projection.LibraryItem) string {
 		// 2026-11-10 design §9.1) with nothing on disk and nothing wanted.
 		// A movie keeps Radarr's word for an unmonitored item without a
 		// file, Missing.
-		if li.Kind == commonv1.MediaKindSeries || projection.IsContainer(li.Kind) {
+		if li.Kind == mediakind.Series || projection.IsContainer(li.Kind) {
 			return "Unmonitored"
 		}
 		return "Missing"

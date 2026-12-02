@@ -32,12 +32,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/import/controller/libraryscan"
 	"github.com/mediactl/clustarr/app/import/scanprogress"
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -118,7 +117,7 @@ func unmatchedServer(t *testing.T, c client.Client) *ui.Server {
 	require.Eventually(t, func() bool { return len(proj.Unmatched(ctx)) == 3 }, 2*time.Second, 10*time.Millisecond,
 		"the projection never listed the scans' entries")
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: actions.New(c), Namespace: "media", Unmatched: proj.Unmatched,
+		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Unmatched: proj.Unmatched,
 	})
 }
 
@@ -229,7 +228,7 @@ func TestAFolderOfAGoneRootOffersNoAdd(t *testing.T) {
 func TestAddNewCarriesTheUnmatchedFolder(t *testing.T) {
 	other := scannedMusicRoot.DeepCopy()
 	other.Name, other.Spec.Path, other.Spec.Defaults = "music-2", "/data/media/music-2", catalogv1.RootDefaults{}
-	search := hits(commonv1.MediaKindArtist, `{"IDs":{"mb-artist":"`+grungeNirvana+`"},"Title":"Nirvana"}`)
+	search := hits(mediakind.Artist, `{"IDs":{"mb-artist":"`+grungeNirvana+`"},"Title":"Nirvana"}`)
 	srv, c := addServerWith(t, search, nil, scannedMusicRoot, other, losslessProfile)
 
 	page := get(t, srv, "/library/music/add?q=Nirvana&folder=Nirvana&root=media%2Fmusic").Body.String()

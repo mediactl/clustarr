@@ -33,9 +33,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/pipeline"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // relatedIndex buckets every resource pipeline.Project needs beyond the
@@ -151,28 +151,28 @@ func (idx *relatedIndex) Related(ctx context.Context, item client.Object) pipeli
 	return r
 }
 
-func itemKey(ns string, kind commonv1.MediaKind, name string) string {
+func itemKey(ns string, kind mediakind.Kind, name string) string {
 	return ns + "/" + string(kind) + "/" + name
 }
 
 // fileOf is the file status.fileRef names (Movie, Episode, Book, Issue),
 // else the newest file bucketed under the item.
 func (idx *relatedIndex) fileOf(item client.Object) *catalogv1.MediaFile {
-	var kind commonv1.MediaKind
+	var kind mediakind.Kind
 	var ref *string
 	switch o := item.(type) {
 	case *catalogv1.Movie:
-		kind, ref = commonv1.MediaKindMovie, o.Status.FileRef
+		kind, ref = mediakind.Movie, o.Status.FileRef
 	case *catalogv1.Episode:
-		kind, ref = commonv1.MediaKindEpisode, o.Status.FileRef
+		kind, ref = mediakind.Episode, o.Status.FileRef
 	case *catalogv1.Book:
-		kind, ref = commonv1.MediaKindBook, o.Status.FileRef
+		kind, ref = mediakind.Book, o.Status.FileRef
 	case *catalogv1.Issue:
-		kind, ref = commonv1.MediaKindIssue, o.Status.FileRef
+		kind, ref = mediakind.Issue, o.Status.FileRef
 	case *catalogv1.Album:
-		kind = commonv1.MediaKindAlbum
+		kind = mediakind.Album
 	case *catalogv1.Audiobook:
-		kind = commonv1.MediaKindAudiobook
+		kind = mediakind.Audiobook
 	default:
 		return nil
 	}
@@ -482,8 +482,8 @@ func BuildIndexWith(ctx context.Context, r client.Reader, o IndexOptions, opts .
 	for i := range files.Items {
 		f := &files.Items[i]
 		switch f.Spec.MediaRef.Kind {
-		case commonv1.MediaKindMovie, commonv1.MediaKindEpisode:
-		case commonv1.MediaKindAlbum, commonv1.MediaKindAudiobook:
+		case mediakind.Movie, mediakind.Episode:
+		case mediakind.Album, mediakind.Audiobook:
 			if !o.Music {
 				continue
 			}
@@ -706,12 +706,12 @@ func (idx *Index) EpisodeByUID(uid types.UID) (*catalogv1.Episode, bool) {
 // spec identity is the tvdbID, [Index.ByTVDB], but the metadata gateway
 // records the TMDB id too, and a Plex library's folder hints or its own
 // agent's guids may name a show by either).
-func (idx *Index) ByTMDB(kind commonv1.MediaKind, id int64) (client.Object, bool) {
+func (idx *Index) ByTMDB(kind mediakind.Kind, id int64) (client.Object, bool) {
 	switch kind {
-	case commonv1.MediaKindMovie:
+	case mediakind.Movie:
 		m, ok := idx.tmdbMovies[id]
 		return m, ok
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		s, ok := idx.tmdbSeries[id]
 		return s, ok
 	default:
@@ -791,12 +791,12 @@ func (idx *Index) ByPlexID(id string) (uid types.UID, season int32, isSeason, ok
 // status.metadata.externalIDs.imdb, for whichever kind the request names
 // (movie or show; D.4's guid resolution never targets a season or episode
 // directly -- rule 3 resolves their show first, by this same method).
-func (idx *Index) ByIMDb(kind commonv1.MediaKind, id string) (client.Object, bool) {
+func (idx *Index) ByIMDb(kind mediakind.Kind, id string) (client.Object, bool) {
 	switch kind {
-	case commonv1.MediaKindMovie:
+	case mediakind.Movie:
 		m, ok := idx.imdbMovies[id]
 		return m, ok
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		s, ok := idx.imdbSeries[id]
 		return s, ok
 	default:
@@ -995,12 +995,12 @@ func (idx *Index) UnlinkedAudiobooks() map[string][]*catalogv1.Audiobook {
 // spec.releaseGroupID for kind album. A recording id names no object of
 // its own (a track is a slice of its Album's status.tracks), so no other
 // kind resolves.
-func (idx *Index) ByMBID(kind commonv1.MediaKind, id string) (client.Object, bool) {
+func (idx *Index) ByMBID(kind mediakind.Kind, id string) (client.Object, bool) {
 	switch kind {
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		a, ok := idx.mbArtists[id]
 		return a, ok
-	case commonv1.MediaKindAlbum:
+	case mediakind.Album:
 		a, ok := idx.mbAlbums[id]
 		return a, ok
 	default:
@@ -1052,7 +1052,7 @@ func (idx *Index) MediaFileByName(namespace, name string) (*catalogv1.MediaFile,
 // Comic entry the names of the episodes or issues it covers.
 type DownloadRow struct {
 	Owner     schema.ItemRef
-	OwnerKind commonv1.MediaKind
+	OwnerKind mediakind.Kind
 	Entry     catalogv1.DownloadEntry
 	Covered   []string
 }
@@ -1138,20 +1138,20 @@ func (x *entryIndex) entriesFor(item client.Object) []catalogv1.DownloadEntry {
 }
 
 // ownerEntries is an owner kind's status.downloads and its MediaKind.
-func ownerEntries(o client.Object) ([]catalogv1.DownloadEntry, commonv1.MediaKind) {
+func ownerEntries(o client.Object) ([]catalogv1.DownloadEntry, mediakind.Kind) {
 	switch t := o.(type) {
 	case *catalogv1.Movie:
-		return t.Status.Downloads, commonv1.MediaKindMovie
+		return t.Status.Downloads, mediakind.Movie
 	case *catalogv1.Series:
-		return t.Status.Downloads, commonv1.MediaKindSeries
+		return t.Status.Downloads, mediakind.Series
 	case *catalogv1.Album:
-		return t.Status.Downloads, commonv1.MediaKindAlbum
+		return t.Status.Downloads, mediakind.Album
 	case *catalogv1.Book:
-		return t.Status.Downloads, commonv1.MediaKindBook
+		return t.Status.Downloads, mediakind.Book
 	case *catalogv1.Audiobook:
-		return t.Status.Downloads, commonv1.MediaKindAudiobook
+		return t.Status.Downloads, mediakind.Audiobook
 	case *catalogv1.Comic:
-		return t.Status.Downloads, commonv1.MediaKindComic
+		return t.Status.Downloads, mediakind.Comic
 	}
 	return nil, ""
 }
@@ -1195,7 +1195,7 @@ func (x *entryIndex) rows(items []client.Object) []DownloadRow {
 }
 
 // objectKind is a MediaKind as its object Kind ("audiobook" -> "Audiobook").
-func objectKind(k commonv1.MediaKind) string {
+func objectKind(k mediakind.Kind) string {
 	s := string(k)
 	if s == "" {
 		return ""

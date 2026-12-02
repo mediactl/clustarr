@@ -25,7 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -59,13 +59,13 @@ const (
 // image type this route needs, not only the poster. sourced is a match
 // result's ([urls.sourced]).
 type artworkFor struct {
-	kind    commonv1.MediaKind
+	kind    mediakind.Kind
 	uid     types.UID
 	artwork []catalogv1.ArtworkEntry
 	overlay *catalogv1.OverlayEntry
 	sourced bool
 	// contentType is Options.ArtContentType.
-	contentType func(kind commonv1.MediaKind, uid types.UID, t catalogv1.ImageType) string
+	contentType func(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType) string
 	// thumbAsPoster serves the thumb artwork as the poster when no poster
 	// was fetched: an artist's (design §7.4), since fanart.tv's artistthumb
 	// is stored as [catalogv1.ImageTypeThumb] and nothing fetches an artist
@@ -241,7 +241,7 @@ func resolveArtwork(root rootDef, idx *projection.Index, ratingKey string) (artw
 		if !ok {
 			return artworkFor{}, false
 		}
-		return artworkFor{kind: commonv1.MediaKindSeries, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay}, true
+		return artworkFor{kind: mediakind.Series, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay}, true
 	}
 
 	obj, ok := idx.ByUID(k.UID)
@@ -250,11 +250,11 @@ func resolveArtwork(root rootDef, idx *projection.Index, ratingKey string) (artw
 	}
 	switch v := obj.(type) {
 	case *catalogv1.Movie:
-		return artworkFor{kind: commonv1.MediaKindMovie, uid: v.UID, artwork: v.Status.Artwork, overlay: v.Status.Overlay}, true
+		return artworkFor{kind: mediakind.Movie, uid: v.UID, artwork: v.Status.Artwork, overlay: v.Status.Overlay}, true
 	case *catalogv1.Series:
-		return artworkFor{kind: commonv1.MediaKindSeries, uid: v.UID, artwork: v.Status.Artwork, overlay: v.Status.Overlay}, true
+		return artworkFor{kind: mediakind.Series, uid: v.UID, artwork: v.Status.Artwork, overlay: v.Status.Overlay}, true
 	case *catalogv1.Episode:
-		return artworkFor{kind: commonv1.MediaKindEpisode, uid: v.UID}, true
+		return artworkFor{kind: mediakind.Episode, uid: v.UID}, true
 	default:
 		return artworkFor{}, false
 	}

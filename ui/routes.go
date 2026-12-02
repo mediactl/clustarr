@@ -29,11 +29,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/paging"
 	"github.com/mediactl/clustarr/ui/plex"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -440,23 +440,23 @@ func (s *Server) listRootFolders(ctx context.Context) []catalogv1.RootFolder {
 // ServeMux's precedence; an episode's is handleEpisodePage. handleLibraryItem
 // delegates to it too, so the shared route reaches the same page however it
 // is called. A movie and a series are the shared route's own.
-func (s *Server) kindPage(kind commonv1.MediaKind) (http.HandlerFunc, bool) {
+func (s *Server) kindPage(kind mediakind.Kind) (http.HandlerFunc, bool) {
 	switch kind {
-	case commonv1.MediaKindEpisode:
+	case mediakind.Episode:
 		return s.handleEpisodePage, true
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		return s.handleArtistPage, true
-	case commonv1.MediaKindAlbum:
+	case mediakind.Album:
 		return s.handleAlbumPage, true
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		return s.handleAuthorXPage, true
-	case commonv1.MediaKindBook:
+	case mediakind.Book:
 		return s.handleBookXPage, true
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		return s.handleComicPage, true
-	case commonv1.MediaKindIssue:
+	case mediakind.Issue:
 		return s.handleIssuePage, true
-	case commonv1.MediaKindAudiobook:
+	case mediakind.Audiobook:
 		return s.handleAudiobookPage, true
 	}
 	return nil, false
@@ -471,7 +471,7 @@ func (s *Server) kindPage(kind commonv1.MediaKind) (http.HandlerFunc, bool) {
 // (kindPage) is sent to it: the cards link to /library/{ns}/{kind}/{name},
 // the shape the pages' literal routes serve.
 func (s *Server) handleLibraryItem(w http.ResponseWriter, r *http.Request) {
-	if page, ok := s.kindPage(commonv1.MediaKind(r.PathValue("kind"))); ok {
+	if page, ok := s.kindPage(mediakind.Kind(r.PathValue("kind"))); ok {
 		page(w, r)
 		return
 	}
@@ -491,7 +491,7 @@ func (s *Server) handleLibraryItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	preloadable(w)
-	if item.Kind == commonv1.MediaKindSeries {
+	if item.Kind == mediakind.Series {
 		s.renderSeriesPage(w, r, item)
 		return
 	}
@@ -530,8 +530,11 @@ func (s *Server) handleSetMonitored(w http.ResponseWriter, r *http.Request) {
 	}
 	monitored := r.FormValue("monitored") == "true"
 
-	kind := commonv1.MediaKind(r.PathValue("kind"))
-	patched, err := s.setMonitored(r.Context(), r.PathValue("namespace"), kind, r.PathValue("name"), monitored)
+	kind := mediakind.Kind(r.PathValue("kind"))
+	// A series switched from unmonitored to monitored has every season but
+	// its specials monitored with it (owner, 2026-10-27), which the data
+	// service does of the one request.
+	err := s.opts.Actions.SetMonitored(r.Context(), string(kind), r.PathValue("name"), monitored)
 	if cardAction(r) {
 		s.finishActionWith(w, r, err, monitoredTitle(monitored))
 		return
@@ -545,42 +548,27 @@ func (s *Server) handleSetMonitored(w http.ResponseWriter, r *http.Request) {
 	if isHTMX(r) {
 		ns, name := r.PathValue("namespace"), r.PathValue("name")
 		switch kind {
-		case commonv1.MediaKindEpisode:
-			s.replyEpisodeRow(w, r, ns, name, patched, err)
+		case mediakind.Episode:
+			s.replyEpisodeRow(w, r, ns, name, monitored, err)
 			return
-		case commonv1.MediaKindBook:
-			s.replyBookRow(w, r, ns, name, patched, err)
+		case mediakind.Book:
+			s.replyBookRow(w, r, ns, name, monitored, err)
 			return
-		case commonv1.MediaKindAlbum:
-			s.replyAlbumRow(w, r, ns, name, patched, err)
+		case mediakind.Album:
+			s.replyAlbumRow(w, r, ns, name, monitored, err)
 			return
-		case commonv1.MediaKindIssue:
-			s.replyIssueRow(w, r, ns, name, patched, err)
+		case mediakind.Issue:
+			s.replyIssueRow(w, r, ns, name, monitored, err)
 			return
 		}
 	}
 	s.finishAction(w, r, err)
 }
 
-// setMonitored is the monitor toggle every page and the bulk editor share:
-// a Series switched from unmonitored to monitored monitors every season but
-// the specials as well (owner, 2026-10-27; actions.MonitorSeries); anything
-// else, a series already monitored included, is spec.monitored alone.
-func (s *Server) setMonitored(ctx context.Context, ns string, kind commonv1.MediaKind, name string, monitored bool) (client.Object, error) {
-	if ser := s.unmonitoredSeries(ctx, ns, kind, name, monitored); ser != nil {
-		patched, err := s.opts.Actions.MonitorSeries(ctx, ser)
-		if err != nil {
-			return nil, err
-		}
-		return patched, nil
-	}
-	return s.opts.Actions.SetMonitored(ctx, ns, kind, name, monitored)
-}
-
 // unmonitoredSeries is the Series ns/name as read when kind is a series a
 // person is switching to monitored and it is unmonitored now, else nil.
-func (s *Server) unmonitoredSeries(ctx context.Context, ns string, kind commonv1.MediaKind, name string, monitored bool) *catalogv1.Series {
-	if kind != commonv1.MediaKindSeries || !monitored || s.opts.Reader == nil {
+func (s *Server) unmonitoredSeries(ctx context.Context, ns string, kind mediakind.Kind, name string, monitored bool) *catalogv1.Series {
+	if kind != mediakind.Series || !monitored || s.opts.Reader == nil {
 		return nil
 	}
 	var ser catalogv1.Series
@@ -606,7 +594,7 @@ func (s *Server) handleEditItem(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	kind := commonv1.MediaKind(r.PathValue("kind"))
+	kind := mediakind.Kind(r.PathValue("kind"))
 	req, err := editRequest(r, kind)
 	if err != nil {
 		s.finishAction(w, r, err)
@@ -615,7 +603,7 @@ func (s *Server) handleEditItem(w http.ResponseWriter, r *http.Request) {
 	if ser := s.unmonitoredSeries(r.Context(), r.PathValue("namespace"), kind, r.PathValue("name"), *req.Monitored); ser != nil {
 		req.Seasons, req.ResourceVersion = actions.AllSeasonsMonitored(ser), ser.ResourceVersion
 	}
-	if kind == commonv1.MediaKindSeries && req.SeriesType != "" {
+	if kind == mediakind.Series && req.SeriesType != "" {
 		// A series is anime by the root folder it is stored under (anime
 		// library design, 2026-11-25, §1): the dialog cannot make one
 		// anime, nor an anime something else. Move does both, with the
@@ -645,8 +633,7 @@ func (s *Server) handleRequestDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err := s.opts.Actions.RequestDelete(r.Context(), r.PathValue("namespace"),
-		commonv1.MediaKind(r.PathValue("kind")), r.PathValue("name"),
+	err := s.opts.Actions.RequestDelete(r.Context(), r.PathValue("kind"), r.PathValue("name"),
 		r.FormValue("files") == "true", r.FormValue("exclude") == "true")
 	s.finishAction(w, r, err)
 }
@@ -659,8 +646,7 @@ func (s *Server) handleCancelDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err := s.opts.Actions.CancelDelete(r.Context(), r.PathValue("namespace"),
-		commonv1.MediaKind(r.PathValue("kind")), r.PathValue("name"))
+	err := s.opts.Actions.CancelDelete(r.Context(), r.PathValue("kind"), r.PathValue("name"))
 	s.finishAction(w, r, err)
 }
 
@@ -674,14 +660,14 @@ func (s *Server) handleRefreshMetadata(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	ns, kind, name := r.PathValue("namespace"), commonv1.MediaKind(r.PathValue("kind")), r.PathValue("name")
-	_, err := s.opts.Actions.RefreshMetadata(r.Context(), ns, kind, name)
+	ns, kind, name := r.PathValue("namespace"), mediakind.Kind(r.PathValue("kind")), r.PathValue("name")
+	err := s.opts.Actions.RefreshMetadata(r.Context(), string(kind), name)
 	// Radarr's "Refresh & Scan" (design 2026-09-24): scan=true also
 	// rescans the item's own folder under its RootFolder, when it has one
 	// on disk; an item with no folder yet gets the refresh alone.
 	if err == nil && r.FormValue("scan") == "true" {
 		if root, sub, ok := s.itemFolder(r.Context(), ns, kind, name); ok {
-			_, err = s.opts.Actions.RescanPath(r.Context(), ns, root, sub)
+			_, err = s.opts.Actions.RescanPath(r.Context(), root, sub)
 		}
 	}
 	s.finishActionWith(w, r, err, "Refresh queued")
@@ -690,8 +676,7 @@ func (s *Server) handleRefreshMetadata(w http.ResponseWriter, r *http.Request) {
 // handleSearchNow is the "search now" action (§A3.2): POST
 // /library/{namespace}/{kind}/{name}/search, calling Options.Actions.SearchNow.
 func (s *Server) handleSearchNow(w http.ResponseWriter, r *http.Request) {
-	_, err := s.opts.Actions.SearchNow(r.Context(),
-		r.PathValue("namespace"), commonv1.MediaKind(r.PathValue("kind")), r.PathValue("name"))
+	err := s.opts.Actions.SearchNow(r.Context(), r.PathValue("kind"), r.PathValue("name"))
 	s.finishActionWith(w, r, err, "Search queued")
 }
 
@@ -712,13 +697,13 @@ func (s *Server) handleRenameItem(w http.ResponseWriter, r *http.Request) {
 		s.finishAction(w, r, fmt.Errorf("%w: rename needs \"rename\"=dryRun or apply, got %q", actions.ErrInvalid, mode))
 		return
 	}
-	ns, kind, name := r.PathValue("namespace"), commonv1.MediaKind(r.PathValue("kind")), r.PathValue("name")
+	ns, kind, name := r.PathValue("namespace"), mediakind.Kind(r.PathValue("kind")), r.PathValue("name")
 	root, sub, ok := s.itemFolder(r.Context(), ns, kind, name)
 	if !ok {
 		s.finishAction(w, r, fmt.Errorf("%w: %s %s/%s has no folder on disk yet", actions.ErrInvalid, kind, ns, name))
 		return
 	}
-	_, err := s.opts.Actions.RenameFiles(r.Context(), ns, root, sub, mode == "dryRun")
+	_, err := s.opts.Actions.RenameFiles(r.Context(), root, sub, mode == "dryRun")
 	s.finishAction(w, r, err)
 }
 
@@ -738,7 +723,7 @@ func (s *Server) handleRescan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if name := r.FormValue("rootFolder"); name != "" {
-		_, err := s.opts.Actions.Rescan(r.Context(), r.FormValue("namespace"), name)
+		_, err := s.opts.Actions.Rescan(r.Context(), name)
 		s.finishActionWith(w, r, err, "Scan requested")
 		return
 	}
@@ -753,7 +738,7 @@ func (s *Server) handleRescan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, rf := range folders {
-		if _, err := s.opts.Actions.Rescan(r.Context(), rf.Namespace, rf.Name); err != nil {
+		if _, err := s.opts.Actions.Rescan(r.Context(), rf.Name); err != nil {
 			s.finishAction(w, r, fmt.Errorf("rescan %s: %w", rf.Name, err))
 			return
 		}
@@ -858,18 +843,13 @@ func (s *Server) handleManualAssign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	target := actions.ManualAssignTarget{
-		Kind: commonv1.MediaKind(r.FormValue("kind")),
-		Name: r.FormValue("name"),
-		Key:  r.FormValue("key"),
-	}
-	scan, err := s.opts.Actions.ManualAssign(r.Context(),
-		r.FormValue("namespace"), r.FormValue("rootFolder"), r.FormValue("subpath"), target)
+	target := actions.ManualAssignTarget{Kind: r.FormValue("kind"), Name: r.FormValue("name"), Key: r.FormValue("key")}
+	scan, err := s.opts.Actions.ManualAssign(r.Context(), r.FormValue("rootFolder"), r.FormValue("subpath"), target)
 	if err != nil {
 		s.finishAction(w, r, err)
 		return
 	}
-	seeOther(w, r, libraryScanDetailPath(scan.Namespace, scan.Name))
+	seeOther(w, r, libraryScanDetailPath(r.FormValue("namespace"), scan))
 }
 
 // libraryScanDetailPath builds a LibraryScan's detail page path, matching

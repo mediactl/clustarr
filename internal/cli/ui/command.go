@@ -189,6 +189,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			WaitForSync:          waitForSync,
 			Projected:            proj.Projected,
 			Actions:              acts,
+			Data:                 data,
 			Namespace:            namespace,
 			Artwork:              b.artwork,
 			LiveTV:               b.liveTV,

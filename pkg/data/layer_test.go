@@ -648,3 +648,57 @@ func TestKindsSaysWhereEachKindIsKept(t *testing.T) {
 	assert.Equal(t, data.BackendKube, kept["ImportList"].Backend)
 	assert.NotContains(t, kept, "ImportListList")
 }
+
+// A kind that belongs to no namespace (a quality profile; its definition
+// says so) is named by its name alone: the namespace a caller names with
+// it -- a service has one namespace for every kind -- is dropped on every
+// read and write, where a namespaced kind keeps it. A test's client knows
+// no scope, so without this an object made as a cluster's is not found.
+func TestAKindOfNoNamespaceIsNamedByItsNameAlone(t *testing.T) {
+	r := newRig(t, false)
+	ctx := t.Context()
+	qp := catalogv1.GroupVersion.WithKind("QualityProfile")
+	at := client.ObjectKey{Namespace: "media", Name: "hd"}
+
+	made, err := r.layer.Create(ctx, qp, []byte(`{"apiVersion":"catalog.clustarr.io/v1alpha1","kind":"QualityProfile",
+		"metadata":{"name":"hd","namespace":"media"},"spec":{"cutoffFormatScore":7}}`), data.WriteOptions{})
+	require.NoError(t, err)
+	assert.Empty(t, made.Namespace)
+	var stored catalogv1.QualityProfile
+	require.NoError(t, r.mgr.Get(ctx, client.ObjectKey{Name: "hd"}, &stored), "it is the cluster's, in no namespace")
+
+	got, err := r.layer.Get(ctx, qp, at, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "hd", got.Name)
+	n := 0
+	_, err = r.layer.List(ctx, qp, data.Query{Namespace: "media"}, func(data.Object) error { n++; return nil })
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	count, err := r.layer.Count(ctx, qp, data.Query{Namespace: "media"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, count)
+
+	_, err = r.layer.Patch(ctx, qp, at, data.MergePatch, []byte(`{"spec":{"cutoffFormatScore":9}}`), data.WriteOptions{})
+	require.NoError(t, err)
+	require.NoError(t, r.mgr.Get(ctx, client.ObjectKey{Name: "hd"}, &stored))
+	assert.EqualValues(t, 9, stored.Spec.CutoffFormatScore)
+	stored.Spec.CutoffFormatScore = 11
+	stored.Namespace = "media"
+	stored.APIVersion, stored.Kind = catalogv1.GroupVersion.String(), "QualityProfile"
+	doc, err := json.Marshal(&stored)
+	require.NoError(t, err)
+	_, err = r.layer.Update(ctx, qp, doc, data.WriteOptions{})
+	require.NoError(t, err)
+	require.NoError(t, r.layer.Delete(ctx, qp, at, data.Preconditions{}))
+	assert.True(t, apierrors.IsNotFound(r.mgr.Get(ctx, client.ObjectKey{Name: "hd"}, &stored)))
+
+	// A namespaced kind is in the namespace named, and in no other.
+	rf := catalogv1.GroupVersion.WithKind("RootFolder")
+	_, err = r.layer.Create(ctx, rf, []byte(`{"apiVersion":"catalog.clustarr.io/v1alpha1","kind":"RootFolder",
+		"metadata":{"name":"tv","namespace":"media"},"spec":{"path":"/data/tv","kind":"series"}}`), data.WriteOptions{})
+	require.NoError(t, err)
+	_, err = r.layer.Get(ctx, rf, client.ObjectKey{Namespace: "media", Name: "tv"}, nil)
+	require.NoError(t, err)
+	_, err = r.layer.Get(ctx, rf, client.ObjectKey{Namespace: "other", Name: "tv"}, nil)
+	assert.True(t, apierrors.IsNotFound(err), "%v", err)
+}

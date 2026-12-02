@@ -137,6 +137,9 @@ message Author {
   AuthorState state = 40;
   google.protobuf.Timestamp created_at = 50;
   string version = 51;
+  // uid is the item's lasting id: what its artwork is kept under. Output
+  // only.
+  string uid = 52;
 }
 
 message AuthorMetadata {
@@ -169,6 +172,9 @@ message AuthorState {
   NfoState nfo = 11;
   bool delete_requested = 20;
   string delete_error = 21;
+  bool delete_files = 22;
+  bool delete_add_exclusion = 23;
+  repeated Artwork artwork = 24;
 }
 
 // EditionChoice is one edition of a book and whether it is wanted.
@@ -218,6 +224,9 @@ message Book {
   BookState state = 40;
   google.protobuf.Timestamp created_at = 50;
   string version = 51;
+  // uid is the item's lasting id: what its artwork is kept under. Output
+  // only.
+  string uid = 52;
 }
 
 message BookMetadata {
@@ -257,6 +266,13 @@ message BookState {
   repeated Download downloads = 20;
   bool delete_requested = 21;
   string delete_error = 22;
+  bool delete_files = 23;
+  bool delete_add_exclusion = 24;
+  repeated Artwork artwork = 25;
+  // active_download is the id of the download in hand for the book.
+  optional string active_download = 26;
+  // grab_pending says a release is chosen and waits out its delay.
+  bool grab_pending = 27;
 }
 
 message AudiobookAddOptions {
@@ -302,6 +318,9 @@ message Audiobook {
   AudiobookState state = 40;
   google.protobuf.Timestamp created_at = 50;
   string version = 51;
+  // uid is the item's lasting id: what its artwork is kept under. Output
+  // only.
+  string uid = 52;
 }
 
 message AudiobookMetadata {
@@ -345,6 +364,14 @@ message AudiobookState {
   repeated Download downloads = 20;
   bool delete_requested = 21;
   string delete_error = 22;
+  bool delete_files = 23;
+  bool delete_add_exclusion = 24;
+  repeated Artwork artwork = 25;
+  optional string active_download = 26;
+  bool grab_pending = 27;
+  // file_count is how many files the audiobook names as its parts, whether
+  // or not each is still there to read.
+  int32 file_count = 28;
 }
 
 message GetAuthorRequest {

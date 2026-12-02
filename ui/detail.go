@@ -35,6 +35,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -48,7 +49,7 @@ import (
 // itemDetail builds views.Detail for item. With no reader (no cluster) the
 // page shows the projection's item alone.
 func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) views.Detail {
-	d := views.Detail{Item: item, CanScan: hasFolder(item.Kind), HasFolder: hasFolder(item.Kind), ShowFiles: item.Kind == commonv1.MediaKindMovie}
+	d := views.Detail{Item: item, CanScan: hasFolder(item.Kind), HasFolder: hasFolder(item.Kind), ShowFiles: item.Kind == mediakind.Movie}
 	d.Prev, d.Next = neighbours(s.opts.Library(ctx), item)
 	if s.opts.Reader == nil {
 		return d
@@ -62,7 +63,7 @@ func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) vi
 	// the switch fetches anyway, which bounds containerFiles below.
 	var known int32
 	switch item.Kind {
-	case commonv1.MediaKindMovie:
+	case mediakind.Movie:
 		var m catalogv1.Movie
 		if s.getObject(ctx, item.Ref, &m) {
 			d.MinimumAvailability = string(m.Spec.MinimumAvailability)
@@ -78,7 +79,7 @@ func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) vi
 				}
 			}
 		}
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		var sr catalogv1.Series
 		if s.getObject(ctx, item.Ref, &sr) {
 			d.SeriesType = string(sr.Spec.SeriesType)
@@ -89,7 +90,7 @@ func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) vi
 			d.ImageSet = imageSetNote(sr.Spec.Artwork, sr.Spec.SeasonArtwork, sr.Status.ImageSet)
 			d.ImageSetAuto, d.ImageSetPinned = sr.Spec.ImageSet != catalogv1.ImageSetNone, sr.Spec.ImageSetID
 		}
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		var a catalogv1.Artist
 		if s.getObject(ctx, item.Ref, &a) {
 			d.Path = a.Status.Path
@@ -97,9 +98,9 @@ func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) vi
 			if md := a.Status.Metadata; md != nil {
 				d.Overview, d.Genres = md.Overview, md.Genres
 			}
-			d.Backdrop = backdropArt(commonv1.MediaKindArtist, a.GetUID(), a.Status.Artwork)
+			d.Backdrop = backdropArt(mediakind.Artist, a.GetUID(), a.Status.Artwork)
 		}
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		var a catalogv1.Author
 		if s.getObject(ctx, item.Ref, &a) {
 			d.Path = a.Status.Path
@@ -107,9 +108,9 @@ func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) vi
 			if md := a.Status.Metadata; md != nil {
 				d.Overview, d.Genres = md.Overview, md.Genres
 			}
-			d.Backdrop = backdropArt(commonv1.MediaKindAuthor, a.GetUID(), a.Status.Artwork)
+			d.Backdrop = backdropArt(mediakind.Author, a.GetUID(), a.Status.Artwork)
 		}
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		var c catalogv1.Comic
 		if s.getObject(ctx, item.Ref, &c) {
 			d.Path = c.Status.Path
@@ -119,7 +120,7 @@ func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) vi
 	// A container's files, for its Delete dialog and its Size fact (the
 	// comic page fills the rest of its Detail itself), bounded by
 	// maxContainerFiles.
-	if projection.IsContainer(item.Kind) || item.Kind == commonv1.MediaKindSeries {
+	if projection.IsContainer(item.Kind) || item.Kind == mediakind.Series {
 		d.Files = s.containerFiles(ctx, item, d.Path, known)
 	}
 	return d
@@ -133,10 +134,10 @@ func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) vi
 // a Book reads bookHasFolder. For these kinds the folder is the item's
 // from its first pass, so the page's scan and rename buttons
 // (views.Detail.HasFolder) read it too.
-func hasFolder(kind commonv1.MediaKind) bool {
+func hasFolder(kind mediakind.Kind) bool {
 	switch kind {
-	case commonv1.MediaKindMovie, commonv1.MediaKindSeries, commonv1.MediaKindArtist, commonv1.MediaKindAuthor,
-		commonv1.MediaKindComic, commonv1.MediaKindAudiobook:
+	case mediakind.Movie, mediakind.Series, mediakind.Artist, mediakind.Author,
+		mediakind.Comic, mediakind.Audiobook:
 		return true
 	default:
 		return false
@@ -198,8 +199,8 @@ func fillMovie(d *views.Detail, m *catalogv1.Movie) {
 	}
 	d.Certification, d.Runtime, d.Overview, d.Genres = md.Certification, runtimeLabel(md.RuntimeMinutes), md.Overview, md.Genres
 	d.Language = languageName(md.OriginalLanguage)
-	d.Backdrop = backdropArt(commonv1.MediaKindMovie, m.GetUID(), m.Status.Artwork)
-	d.Logo = logoArt(commonv1.MediaKindMovie, m.GetUID(), m.Status.Artwork)
+	d.Backdrop = backdropArt(mediakind.Movie, m.GetUID(), m.Status.Artwork)
+	d.Logo = logoArt(mediakind.Movie, m.GetUID(), m.Status.Artwork)
 	d.AltTitles = md.AlternateTitles
 	if id := md.ExternalIDs[commonv1.IDKeyIMDB]; id != "" {
 		d.Links = append(d.Links, views.Link{Label: "IMDb", Href: "https://www.imdb.com/title/" + id + "/", Provider: views.ProviderIMDb})
@@ -217,8 +218,8 @@ func fillSeries(d *views.Detail, sr *catalogv1.Series) {
 	}
 	d.Certification, d.Runtime, d.Overview, d.Genres = md.Certification, runtimeLabel(md.RuntimeMinutes), md.Overview, md.Genres
 	d.Language, d.Network = languageName(md.OriginalLanguage), md.Network
-	d.Backdrop = backdropArt(commonv1.MediaKindSeries, sr.GetUID(), sr.Status.Artwork)
-	d.Logo = logoArt(commonv1.MediaKindSeries, sr.GetUID(), sr.Status.Artwork)
+	d.Backdrop = backdropArt(mediakind.Series, sr.GetUID(), sr.Status.Artwork)
+	d.Logo = logoArt(mediakind.Series, sr.GetUID(), sr.Status.Artwork)
 	for _, t := range md.AlternateTitles {
 		d.AltTitles = append(d.AltTitles, t.Title)
 	}
@@ -273,7 +274,7 @@ func imageSetHref(set *catalogv1.ImageSetStatus) string {
 // never reads status.metadata.images directly -- every image this ui ever
 // links to comes from the object store through GET /art, not a provider's
 // own URL (ADR-0011).
-func backdropArt(kind commonv1.MediaKind, uid types.UID, artwork []catalogv1.ArtworkEntry) string {
+func backdropArt(kind mediakind.Kind, uid types.UID, artwork []catalogv1.ArtworkEntry) string {
 	for _, a := range artwork {
 		if a.Type == catalogv1.ImageTypeFanart {
 			return projection.ArtURL(kind, uid, catalogv1.ImageTypeFanart, a.Digest)
@@ -284,7 +285,7 @@ func backdropArt(kind commonv1.MediaKind, uid types.UID, artwork []catalogv1.Art
 
 // logoArt is a detail page's Logo: the [projection.ArtURL] of the logo
 // entry in status.artwork, or "" when the item has none.
-func logoArt(kind commonv1.MediaKind, uid types.UID, artwork []catalogv1.ArtworkEntry) string {
+func logoArt(kind mediakind.Kind, uid types.UID, artwork []catalogv1.ArtworkEntry) string {
 	for _, a := range artwork {
 		if a.Type == catalogv1.ImageTypeLogo {
 			return projection.ArtURL(kind, uid, catalogv1.ImageTypeLogo, a.Digest)
@@ -438,8 +439,12 @@ func subtitleRows(f *catalogv1.MediaFile) (string, []views.SubtitleRow) {
 // ffprobe's "stereo" and "mono" written as 2.0 and 1.0 and a layout's
 // variant ("5.1(side)") dropped.
 func audioLabel(a commonv1.AudioStream) string {
-	codec := strings.ToUpper(a.Codec)
-	layout := a.ChannelLayout
+	return audioLabelOf(a.Codec, a.ChannelLayout, a.Channels)
+}
+
+// audioLabelOf is audioLabel of a stream's codec, layout and channels.
+func audioLabelOf(codecName, layout string, channels int32) string {
+	codec := strings.ToUpper(codecName)
 	if i := strings.Index(layout, "("); i >= 0 {
 		layout = layout[:i]
 	}
@@ -450,7 +455,7 @@ func audioLabel(a commonv1.AudioStream) string {
 		layout = "1.0"
 	}
 	if layout == "" {
-		switch a.Channels {
+		switch channels {
 		case 0:
 			return codec
 		case 1:
@@ -462,7 +467,7 @@ func audioLabel(a commonv1.AudioStream) string {
 		case 8:
 			layout = "7.1"
 		default:
-			layout = fmt.Sprintf("%d ch", a.Channels)
+			layout = fmt.Sprintf("%d ch", channels)
 		}
 	}
 	if codec == "" {
@@ -474,44 +479,44 @@ func audioLabel(a commonv1.AudioStream) string {
 // itemFolder is the RootFolder an item lives under and its folder
 // relative to it, for "Refresh & Scan": false for a kind with no folder,
 // an item with nothing on disk yet, or a path outside its RootFolder.
-func (s *Server) itemFolder(ctx context.Context, namespace string, kind commonv1.MediaKind, name string) (rootFolder, subpath string, ok bool) {
+func (s *Server) itemFolder(ctx context.Context, namespace string, kind mediakind.Kind, name string) (rootFolder, subpath string, ok bool) {
 	ref := types.NamespacedName{Namespace: namespace, Name: name}
 	var itemPath, rootRef string
 	// fileDir, for a standalone book, is the folder its file is in, read
 	// only when status.path is no folder under the root (below).
 	var fileDir func() string
 	switch kind {
-	case commonv1.MediaKindMovie:
+	case mediakind.Movie:
 		var m catalogv1.Movie
 		if s.getObject(ctx, ref, &m) {
 			itemPath, rootRef = m.Status.Path, m.Spec.RootFolderRef
 		}
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		var sr catalogv1.Series
 		if s.getObject(ctx, ref, &sr) {
 			itemPath, rootRef = sr.Status.Path, sr.Spec.RootFolderRef
 		}
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		var a catalogv1.Artist
 		if s.getObject(ctx, ref, &a) {
 			itemPath, rootRef = a.Status.Path, a.Spec.RootFolderRef
 		}
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		var a catalogv1.Author
 		if s.getObject(ctx, ref, &a) {
 			itemPath, rootRef = a.Status.Path, a.Spec.RootFolderRef
 		}
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		var c catalogv1.Comic
 		if s.getObject(ctx, ref, &c) {
 			itemPath, rootRef = c.Status.Path, c.Spec.RootFolderRef
 		}
-	case commonv1.MediaKindAudiobook:
+	case mediakind.Audiobook:
 		var a catalogv1.Audiobook
 		if s.getObject(ctx, ref, &a) {
 			itemPath, rootRef = a.Status.Path, a.Spec.RootFolderRef
 		}
-	case commonv1.MediaKindBook:
+	case mediakind.Book:
 		// A standalone book's own root and folder (bookHasFolder); an
 		// author's book has no folder of its own. The folder,
 		// <root>/{Book Title}, is the import's own making when it places
@@ -658,14 +663,14 @@ func (s *Server) childFileRefs(ctx context.Context, item projection.LibraryItem)
 		}
 	}
 	switch item.Kind {
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		var list catalogv1.EpisodeList
 		if s.listChildren(ctx, &list, ns, EpisodeSeriesRefField, name) {
 			for i := range list.Items {
 				add(list.Items[i].Status.FileRef)
 			}
 		}
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		var list catalogv1.AlbumList
 		if s.listChildren(ctx, &list, ns, AlbumArtistRefField, name) {
 			for i := range list.Items {
@@ -674,14 +679,14 @@ func (s *Server) childFileRefs(ctx context.Context, item projection.LibraryItem)
 				}
 			}
 		}
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		var list catalogv1.BookList
 		if s.listChildren(ctx, &list, ns, BookAuthorRefField, name) {
 			for i := range list.Items {
 				add(list.Items[i].Status.FileRef)
 			}
 		}
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		var list catalogv1.IssueList
 		if s.listChildren(ctx, &list, ns, IssueComicRefField, name) {
 			for i := range list.Items {

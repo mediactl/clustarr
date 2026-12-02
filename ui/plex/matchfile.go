@@ -24,7 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -49,7 +49,7 @@ func cleanRelative(filename string) (string, bool) {
 }
 
 // filesFor returns the MediaFiles of kind whose path ends with filename.
-func filesFor(idx *projection.Index, filename string, kind commonv1.MediaKind) []*catalogv1.MediaFile {
+func filesFor(idx *projection.Index, filename string, kind mediakind.Kind) []*catalogv1.MediaFile {
 	rel, ok := cleanRelative(filename)
 	if !ok {
 		return nil
@@ -66,7 +66,7 @@ func filesFor(idx *projection.Index, filename string, kind commonv1.MediaKind) [
 // movieByFile is rule 0 for type 1.
 func movieByFile(idx *projection.Index, filename string) (*catalogv1.Movie, bool) {
 	var found *catalogv1.Movie
-	for _, f := range filesFor(idx, filename, commonv1.MediaKindMovie) {
+	for _, f := range filesFor(idx, filename, mediakind.Movie) {
 		m, ok := idx.MovieByName(f.Namespace, f.Spec.MediaRef.Name)
 		if !ok {
 			continue
@@ -84,7 +84,7 @@ func movieByFile(idx *projection.Index, filename string) (*catalogv1.Movie, bool
 func episodesByFile(idx *projection.Index, filename string) []*catalogv1.Episode {
 	seen := map[types.UID]bool{}
 	var out []*catalogv1.Episode
-	for _, f := range filesFor(idx, filename, commonv1.MediaKindEpisode) {
+	for _, f := range filesFor(idx, filename, mediakind.Episode) {
 		names := append([]string{f.Spec.MediaRef.Name}, f.Spec.MediaRef.Keys...)
 		for _, n := range names {
 			e, ok := idx.EpisodeByName(f.Namespace, n)

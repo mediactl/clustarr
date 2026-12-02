@@ -30,6 +30,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/naming"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // plexEngine renders paths the way import names files under a Plex
@@ -42,7 +43,7 @@ var plexEngine = naming.NewEngine(naming.Config{Dialect: naming.DialectPlex})
 func movieRel(t *testing.T, m *catalogv1.Movie) string {
 	t.Helper()
 	c := naming.Context{
-		Kind:   commonv1.MediaKindMovie,
+		Kind:   mediakind.Movie,
 		Title:  m.Status.Metadata.Title,
 		Year:   int(m.Status.Metadata.Year),
 		TmdbID: strconv.FormatInt(m.Spec.TmdbID, 10),
@@ -63,7 +64,7 @@ func episodeRel(t *testing.T, s *catalogv1.Series, season int32, eps ...int32) s
 		nums[i] = int(e)
 	}
 	c := naming.Context{
-		Kind:        commonv1.MediaKindEpisode,
+		Kind:        mediakind.Episode,
 		SeriesTitle: s.Status.Metadata.Title,
 		SeriesYear:  int(s.Status.Metadata.Year),
 		Title:       s.Status.Metadata.Title,
@@ -81,7 +82,7 @@ func episodeRel(t *testing.T, s *catalogv1.Series, season int32, eps ...int32) s
 	return path.Join(seriesFolder, seasonFolder, file+".mkv")
 }
 
-func mediaFile(name string, kind commonv1.MediaKind, item string, p string, keys ...string) *catalogv1.MediaFile {
+func mediaFile(name string, kind mediakind.Kind, item string, p string, keys ...string) *catalogv1.MediaFile {
 	return &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
@@ -116,7 +117,7 @@ func TestMatchMovieByFileBeatsTitle(t *testing.T) {
 	orig, remake := fixtureMovie(), fixtureMovieRemake()
 	rel := movieRel(t, remake)
 	h := newTestHandler(t, externalURLFixture, orig, remake,
-		mediaFile("remake-file", commonv1.MediaKindMovie, remake.Name, "/data/media/movies/"+rel))
+		mediaFile("remake-file", mediakind.Movie, remake.Name, "/data/media/movies/"+rel))
 
 	for _, sent := range []string{rel, "movies/" + rel} {
 		rec := postJSON(t, h, "/plex/movies/library/metadata/matches", map[string]any{
@@ -136,12 +137,12 @@ func TestMatchByFileFallsThrough(t *testing.T) {
 	objs := []client.Object{
 		orig, remake, series,
 		// The same relative path under two RootFolders, backing two movies.
-		mediaFile("a", commonv1.MediaKindMovie, orig.Name, "/data/media/movies/"+rel),
-		mediaFile("b", commonv1.MediaKindMovie, remake.Name, "/data/media/movies-4k/"+rel),
+		mediaFile("a", mediakind.Movie, orig.Name, "/data/media/movies/"+rel),
+		mediaFile("b", mediakind.Movie, remake.Name, "/data/media/movies-4k/"+rel),
 		// An episode file never answers a movie request.
-		mediaFile("ep", commonv1.MediaKindEpisode, episodes[0].Name, "/data/media/tv/Show/Season 01/x.mkv"),
+		mediaFile("ep", mediakind.Episode, episodes[0].Name, "/data/media/tv/Show/Season 01/x.mkv"),
 		// A file whose item is gone.
-		mediaFile("orphan", commonv1.MediaKindMovie, "deleted-movie", "/data/media/movies/Gone (2001)/Gone (2001).mkv"),
+		mediaFile("orphan", mediakind.Movie, "deleted-movie", "/data/media/movies/Gone (2001)/Gone (2001).mkv"),
 	}
 	for _, e := range episodes {
 		objs = append(objs, e)
@@ -178,8 +179,8 @@ func TestMatchShowSeasonEpisodeByFile(t *testing.T) {
 	double := episodeRel(t, series, 2, 1, 2)
 	objs := []client.Object{
 		series,
-		mediaFile("s01e01", commonv1.MediaKindEpisode, episodes[0].Name, "/data/media/tv/"+single),
-		mediaFile("s02e0102", commonv1.MediaKindEpisode, episodes[3].Name, "/data/media/tv/"+double, episodes[4].Name),
+		mediaFile("s01e01", mediakind.Episode, episodes[0].Name, "/data/media/tv/"+single),
+		mediaFile("s02e0102", mediakind.Episode, episodes[3].Name, "/data/media/tv/"+double, episodes[4].Name),
 	}
 	for _, e := range episodes {
 		objs = append(objs, e)
@@ -225,10 +226,10 @@ func TestMatchByFileNeverPicksBetweenTwoItems(t *testing.T) {
 
 	objs := []client.Object{
 		orig, remake, series, other, otherEp,
-		mediaFile("a", commonv1.MediaKindMovie, orig.Name, "/data/media/movies/"+rel),
-		mediaFile("b", commonv1.MediaKindMovie, remake.Name, "/data/media/movies-4k/"+rel),
-		mediaFile("c", commonv1.MediaKindEpisode, episodes[0].Name, "/data/media/tv/"+epRel),
-		mediaFile("d", commonv1.MediaKindEpisode, otherEp.Name, "/data/media/tv-4k/"+epRel),
+		mediaFile("a", mediakind.Movie, orig.Name, "/data/media/movies/"+rel),
+		mediaFile("b", mediakind.Movie, remake.Name, "/data/media/movies-4k/"+rel),
+		mediaFile("c", mediakind.Episode, episodes[0].Name, "/data/media/tv/"+epRel),
+		mediaFile("d", mediakind.Episode, otherEp.Name, "/data/media/tv-4k/"+epRel),
 	}
 	for _, e := range episodes {
 		objs = append(objs, e)
@@ -255,7 +256,7 @@ func TestAnEpisodeFileNeverAnswersAMovieRequest(t *testing.T) {
 	ep.Name = m.Name
 	objs := []client.Object{
 		m, series, ep,
-		mediaFile("ep", commonv1.MediaKindEpisode, ep.Name, "/data/media/tv/Show/Season 01/x.mkv"),
+		mediaFile("ep", mediakind.Episode, ep.Name, "/data/media/tv/Show/Season 01/x.mkv"),
 	}
 	h := newTestHandler(t, externalURLFixture, objs...)
 	rec := postJSON(t, h, "/plex/movies/library/metadata/matches", map[string]any{
@@ -271,7 +272,7 @@ func TestFixMatchListsTheFilesItemFirstAndStillSearchesTheTitle(t *testing.T) {
 	orig, remake := fixtureMovie(), fixtureMovieRemake()
 	rel := movieRel(t, remake)
 	h := newTestHandler(t, externalURLFixture, orig, remake,
-		mediaFile("remake-file", commonv1.MediaKindMovie, remake.Name, "/data/media/movies/"+rel))
+		mediaFile("remake-file", mediakind.Movie, remake.Name, "/data/media/movies/"+rel))
 	rec := postJSON(t, h, "/plex/movies/library/metadata/matches", map[string]any{
 		"type": 1, "title": "Skyfall Protocol", "filename": rel, "manual": 1,
 	})
@@ -280,7 +281,7 @@ func TestFixMatchListsTheFilesItemFirstAndStillSearchesTheTitle(t *testing.T) {
 
 	series, episodes := fixtureSeriesAndEpisodes()
 	epRel := episodeRel(t, series, 1, 1)
-	objs := []client.Object{series, mediaFile("s01e01", commonv1.MediaKindEpisode, episodes[0].Name, "/data/media/tv/"+epRel)}
+	objs := []client.Object{series, mediaFile("s01e01", mediakind.Episode, episodes[0].Name, "/data/media/tv/"+epRel)}
 	for _, e := range episodes {
 		objs = append(objs, e)
 	}

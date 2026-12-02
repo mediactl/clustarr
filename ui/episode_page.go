@@ -28,8 +28,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -72,7 +72,7 @@ func (s *Server) episodePage(ctx context.Context, ns, name string) (views.Episod
 	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &ep) {
 		return views.EpisodeView{}, false
 	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(commonv1.MediaKindSeries), ep.Spec.SeriesRef)
+	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Series), ep.Spec.SeriesRef)
 	if !ok {
 		return views.EpisodeView{}, false
 	}

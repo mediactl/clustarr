@@ -28,9 +28,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
 	"github.com/mediactl/clustarr/app/catalog/itemread"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -83,6 +83,6 @@ func TestAnAlbumIsWantedOnlyWhileItsArtistIs(t *testing.T) {
 
 	// The artist's own card reads the rollup the controllers keep, which
 	// counts its albums by the same gate; its flag is its want.
-	card := projection.LibraryItem{Kind: commonv1.MediaKindArtist, ChildFileCount: 1, HasFile: true}
+	card := projection.LibraryItem{Kind: mediakind.Artist, ChildFileCount: 1, HasFile: true}
 	assert.Equal(t, projection.Avail{Have: 1, Total: 1}, projection.Availability(card))
 }

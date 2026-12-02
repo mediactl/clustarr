@@ -36,9 +36,9 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -98,7 +98,7 @@ func movieFixture(t *testing.T, withActions bool) (*ui.Server, client.Client) {
 	file := &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: "nerve-file", Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
-			MediaRef:  commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "nerve"},
+			MediaRef:  commonv1.MediaRef{Kind: mediakind.Movie, Name: "nerve"},
 			Path:      nervePath + "/Nerve (2016) {tmdb-328387} - [Bluray-1080p Proper][DTS 5.1][x264]-DRONES.mkv",
 			SizeBytes: 8267000000,
 			Quality:   commonv1.Quality{Name: "Bluray-1080p"}, Revision: commonv1.Revision{Version: 2, Repack: true},
@@ -129,9 +129,9 @@ func movieFixture(t *testing.T, withActions bool) (*ui.Server, client.Client) {
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(movie, file, rf).Build()
 	mk := func(name, title string) projection.LibraryItem {
 		return projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "default", Name: name}, Kind: commonv1.MediaKindMovie, Tab: projection.TabMovies,
+			Ref: types.NamespacedName{Namespace: "default", Name: name}, Kind: mediakind.Movie, Tab: projection.TabMovies,
 			Title: title, Year: 2016, Monitored: true, Phase: "Imported", HasFile: true, QualityProfileRef: "hd-bluray-web",
-			Poster: projection.ArtURL(commonv1.MediaKindMovie, types.UID(name+"-uid"), catalogv1.ImageTypePoster, name+"-poster-digest"),
+			Poster: projection.ArtURL(mediakind.Movie, types.UID(name+"-uid"), catalogv1.ImageTypePoster, name+"-poster-digest"),
 		}
 	}
 	opts := ui.Options{
@@ -143,7 +143,7 @@ func movieFixture(t *testing.T, withActions bool) (*ui.Server, client.Client) {
 	if withActions {
 		// The actions as cmd/ui builds them: the cluster writer, and the
 		// manager's data service, served here over the same objects.
-		opts.Actions = actions.New(c).WithData(actions.DataOf(datatest.Serve(t, c, datatest.Options{Namespace: "default"})))
+		opts = withData(t, opts, c, "default")
 	}
 	return ui.NewServer(t.Context(), opts), c
 }
@@ -180,8 +180,8 @@ func TestMoviePageHeroReadsTheGatheredMetadata(t *testing.T) {
 	heroAt := strings.Index(body, `data-hero`)
 	heroBody := section(t, body, `data-hero`)
 
-	backdropURL := projection.ArtURL(commonv1.MediaKindMovie, "nerve-uid", catalogv1.ImageTypeFanart, nerveFanartDigest)
-	posterURL := projection.ArtURL(commonv1.MediaKindMovie, "nerve-uid", catalogv1.ImageTypePoster, "nerve-poster-digest")
+	backdropURL := projection.ArtURL(mediakind.Movie, "nerve-uid", catalogv1.ImageTypeFanart, nerveFanartDigest)
+	posterURL := projection.ArtURL(mediakind.Movie, "nerve-uid", catalogv1.ImageTypePoster, "nerve-poster-digest")
 	requireTag(t, heroBody, `data-backdrop`, `src="`+backdropURL+`"`)
 	requireTag(t, heroBody, `alt="Nerve"`, `src="`+posterURL+`"`)
 	require.NotRegexp(t, regexp.MustCompile(`<img[^>]*src="https?://`), body,
@@ -355,7 +355,7 @@ func subtitleRow(t *testing.T, sub, lang string) string {
 
 func TestMoviePageWithoutAReaderStillRendersTheHero(t *testing.T) {
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: commonv1.MediaKindMovie, Tab: projection.TabMovies,
+		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies,
 		Title: "Heat", Year: 1995, Monitored: false, Phase: "Wanted",
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
@@ -502,7 +502,7 @@ func TestSeriesPageStatusReadsItsEpisodes(t *testing.T) {
 		{"gaps", true, 2, "Missing"},
 	} {
 		item := projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "default", Name: tc.name}, Kind: commonv1.MediaKindSeries, Tab: projection.TabTV,
+			Ref: types.NamespacedName{Namespace: "default", Name: tc.name}, Kind: mediakind.Series, Tab: projection.TabTV,
 			Title: tc.name, Monitored: true, Phase: "Ready", HasFile: tc.hasFile, MissingEpisodes: tc.missing,
 		}
 		srv := ui.NewServer(t.Context(), ui.Options{
@@ -561,7 +561,7 @@ func bigSeries(name string, n int, files int32) []client.Object {
 			&catalogv1.MediaFile{
 				ObjectMeta: metav1.ObjectMeta{Name: ep + "-file", Namespace: "default"},
 				Spec: catalogv1.MediaFileSpec{
-					MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: ep},
+					MediaRef: commonv1.MediaRef{Kind: mediakind.Episode, Name: ep},
 					Path:     fmt.Sprintf("/data/tv/%s/Season 01/%s.mkv", name, ep), SizeBytes: 1 << 30,
 				},
 			})
@@ -588,7 +588,7 @@ func containerServer(t testing.TB, objs []client.Object, items ...projection.Lib
 
 func seriesCard(name string, files int32, size int64) projection.LibraryItem {
 	return projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: name}, Kind: commonv1.MediaKindSeries, Tab: projection.TabTV,
+		Ref: types.NamespacedName{Namespace: "default", Name: name}, Kind: mediakind.Series, Tab: projection.TabTV,
 		Title: name, Monitored: true, QualityProfileRef: "hd", EpisodeFileCount: files, SizeBytes: size,
 	}
 }
@@ -644,7 +644,7 @@ func TestContainerFilesAreBoundedByTheRollup(t *testing.T) {
 		albums = append(albums, album)
 	}
 	srv, reader = containerServer(t, albums, projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "prolific"}, Kind: commonv1.MediaKindArtist, Tab: projection.TabMusic,
+		Ref: types.NamespacedName{Namespace: "default", Name: "prolific"}, Kind: mediakind.Artist, Tab: projection.TabMusic,
 		Title: "Prolific", Monitored: true, QualityProfileRef: "lossless",
 	})
 	page = detailPage(t, srv, "/library/default/artist/prolific")
@@ -652,7 +652,7 @@ func TestContainerFilesAreBoundedByTheRollup(t *testing.T) {
 	require.NotContains(t, page, `data-delete-files`, "an artist's rollup counts albums, not files, so the dialog names the folder alone")
 	require.Contains(t, page, `data-delete-folder>/data/music/Prolific<`)
 	require.Zero(t, reader.fileGets, "600 track files are over the bound")
-	require.Equal(t, 2, reader.lists, "the albums were listed to learn that, once beside the page's own albums table")
+	require.Equal(t, 1, reader.lists, "the albums were listed once to learn that; the page's own albums table is read of the data service")
 }
 
 // BenchmarkContainerFiles times a series page's render over the fake

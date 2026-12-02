@@ -36,11 +36,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -60,7 +59,7 @@ func collectionsServerWith(t *testing.T, funcs *interceptor.Funcs, tweak func(*u
 		b = b.WithInterceptorFuncs(*funcs)
 	}
 	c := b.Build()
-	opts := ui.Options{Reader: c, Actions: actions.New(c), Namespace: pcolNS}
+	opts := ui.Options{Reader: c, Actions: acts(t, c, pcolNS), Data: dataOf(t, c, pcolNS), Namespace: pcolNS}
 	if tweak != nil {
 		tweak(&opts)
 	}
@@ -350,12 +349,12 @@ func TestValueSuggestions(t *testing.T) {
 	}}
 	srv, _ := collectionsServerWith(t, funcs, libraryWith(
 		projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: pcolNS, Name: "a"}, Kind: commonv1.MediaKindSeries,
+			Ref: types.NamespacedName{Namespace: pcolNS, Name: "a"}, Kind: mediakind.Series,
 			Genres: []string{"Drama", "Anime"}, SubGenres: []string{"Dark Comedy"}, Networks: []string{"Netflix", "HBO"}, Keywords: []string{"time travel"},
 		},
-		projection.LibraryItem{Ref: types.NamespacedName{Namespace: pcolNS, Name: "b"}, Kind: commonv1.MediaKindSeries, Genres: []string{"Anime"}},
+		projection.LibraryItem{Ref: types.NamespacedName{Namespace: pcolNS, Name: "b"}, Kind: mediakind.Series, Genres: []string{"Anime"}},
 		projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: pcolNS, Name: "m"}, Kind: commonv1.MediaKindMovie,
+			Ref: types.NamespacedName{Namespace: pcolNS, Name: "m"}, Kind: mediakind.Movie,
 			Genres: []string{"Documentary"}, Studios: []string{"Pixar", "A24"}, Keywords: []string{"heist"},
 		},
 	))
@@ -450,8 +449,8 @@ func libraryWith(items ...projection.LibraryItem) func(*ui.Options) {
 
 func TestMemberSearchListsOnlyTheCollectionsType(t *testing.T) {
 	srv, _ := collectionsServerWith(t, nil, libraryWith(
-		projection.LibraryItem{Ref: types.NamespacedName{Namespace: pcolNS, Name: "my-neighbor-totoro-1988"}, Kind: commonv1.MediaKindMovie, Title: "My Neighbor Totoro", Year: 1988},
-		projection.LibraryItem{Ref: types.NamespacedName{Namespace: pcolNS, Name: "totoro-tales"}, Kind: commonv1.MediaKindSeries, Title: "Totoro Tales"},
+		projection.LibraryItem{Ref: types.NamespacedName{Namespace: pcolNS, Name: "my-neighbor-totoro-1988"}, Kind: mediakind.Movie, Title: "My Neighbor Totoro", Year: 1988},
+		projection.LibraryItem{Ref: types.NamespacedName{Namespace: pcolNS, Name: "totoro-tales"}, Kind: mediakind.Series, Title: "Totoro Tales"},
 	))
 	body := get(t, srv, "/library/collections/members?itemType=movie&q=tot").Body.String()
 	assert.Contains(t, body, "My Neighbor Totoro")

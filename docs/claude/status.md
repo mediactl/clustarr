@@ -770,11 +770,23 @@ resources to a bucket was deleted on the owner's word. Deploying it passes
 every item key once (a new stage raises the planners version). **Phase 3
 is begun** on the owner's ruling (2026-12-02: the ui "only uses the grpc
 client and never k8s clients/crds"): `cmd/ui` holds the data service's
-client (`--data-address`), the download actions call it, and
-`TestTheUIMovesOffKubernetes` ratchets the rest -- 107 ui files still
-import a Kubernetes client, a custom resource's type or the library store
-(`test/guards/testdata/ui_kubernetes.txt`). The design's §6 has the order
-and what each step needs of the API; §7.3 and §9 the rest.
+client (`--data-address`), and `TestTheUIMovesOffKubernetes` ratchets the
+rest -- 85 ui files still import a Kubernetes client, a custom resource's
+type or the library store (`test/guards/testdata/ui_kubernetes.txt`, 107
+at the start; 75 of them an `api/*` type). The owner restated it the same day: no Kubernetes or
+manifest type in the ui at all, plain Go types that map to the gRPC
+client. Asked of the service so far: downloads, what an item is asked
+whatever its kind (the new `ItemService`), searches and their results
+panel, scans and the Unmatched page's assignment, season toggles, the
+Live TV page's writes (batches held to the generation the page read) and
+the Settings page's eight quick edits; and the first pages are drawn
+from the service's messages alone (album, artist, author, book,
+audiobook), with `ui/mediakind` the ui's own names for the kinds. Still the ui's own writes: add,
+edit, artwork, the Plex collections and hub layouts, and the generic
+settings forms. Nothing of it has run against a cluster. The design's §6
+has what moved, what was found on the way (a zero setting undone by its
+schema's default, cluster-scoped kinds), the order of the rest and what
+each step needs of the API; §7.3 and §9 the rest.
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,

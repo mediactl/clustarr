@@ -23,11 +23,12 @@ import (
 	"sort"
 	"time"
 
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -47,9 +48,9 @@ import (
 // view's next rebuild, and is told to wait rather than 404.
 func (s *Server) handleAuthorXPage(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(commonv1.MediaKindAuthor), name)
+	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Author), name)
 	if !ok {
-		s.notFoundUnlessJustAdded(w, r, ns, string(commonv1.MediaKindAuthor), name)
+		s.notFoundUnlessJustAdded(w, r, ns, string(mediakind.Author), name)
 		return
 	}
 	preloadable(w)
@@ -64,14 +65,12 @@ func (s *Server) handleAuthorXPage(w http.ResponseWriter, r *http.Request) {
 // itemDetail's), the Author's own dates, links and counts, and its books.
 func (s *Server) authorXPage(ctx context.Context, item projection.LibraryItem) views.AuthorXView {
 	v := views.AuthorXView{Detail: s.itemDetail(ctx, item)}
-	var a catalogv1.Author
-	if s.getObject(ctx, item.Ref, &a) {
-		v.Links = authorXLinks(&a)
-		v.BookCount, v.BookFileCount = a.Status.BookCount, a.Status.BookFileCount
-		v.BookTracked = a.Status.BookFileCount + a.Status.MissingChildCount + a.Status.DownloadingChildCount
-		if md := a.Status.Metadata; md != nil {
-			v.Born, v.Died = md.Born, md.Died
-		}
+	if a, ok := s.getAuthor(ctx, item.Ref.Name); ok {
+		st := a.GetState()
+		v.Links = authorXLinks(a)
+		v.BookCount, v.BookFileCount = st.GetBookCount(), st.GetBookFileCount()
+		v.BookTracked = st.GetBookFileCount() + st.GetMissingChildCount() + st.GetDownloadingChildCount()
+		v.Born, v.Died = a.GetMetadata().GetBorn(), a.GetMetadata().GetDied()
 	}
 	books, err := s.bookXRows(ctx, item.Ref.Namespace, item.Ref.Name)
 	if err != nil {
@@ -90,22 +89,51 @@ func (s *Server) authorXPage(ctx context.Context, item projection.LibraryItem) v
 // spec.hardcoverID the gateway threads beside the Open Library key); the
 // numeric spec.hardcoverID alone makes no link, since Hardcover's site
 // addresses an author by slug.
-func authorXLinks(a *catalogv1.Author) []views.Link {
+func authorXLinks(a *pb.Author) []views.Link {
 	var links []views.Link
-	if a.Spec.OpenLibraryID != "" {
-		links = append(links, views.Link{Label: "Open Library", Href: "https://openlibrary.org/authors/" + a.Spec.OpenLibraryID, Provider: views.ProviderOpenLibrary})
+	if id := a.GetOpenLibraryId(); id != "" {
+		links = append(links, views.Link{Label: "Open Library", Href: "https://openlibrary.org/authors/" + id, Provider: views.ProviderOpenLibrary})
 	}
-	if md := a.Status.Metadata; md != nil {
-		links = append(links, providerLinksOf(md.Links)...)
+	return append(links, providerLinksOf(a.GetMetadata().GetLinks())...)
+}
+
+// getAuthor reads an author from the data service; false when it is not
+// there, the service is away or none is configured.
+func (s *Server) getAuthor(ctx context.Context, name string) (*pb.Author, bool) {
+	if s.opts.Data == nil {
+		return nil, false
 	}
-	return links
+	a, err := s.opts.Data.Authors.GetAuthor(ctx, &pb.GetAuthorRequest{Id: name})
+	if err != nil {
+		if status.Code(err) != codes.NotFound {
+			logging.FromContext(ctx).Error("read an author for its page", "author", name, "err", err)
+		}
+		return nil, false
+	}
+	return a, true
+}
+
+// getBook reads a book, with its file, from the data service, as getAuthor
+// does an author.
+func (s *Server) getBook(ctx context.Context, name string) (*pb.Book, bool) {
+	if s.opts.Data == nil {
+		return nil, false
+	}
+	b, err := s.opts.Data.Books.GetBook(ctx, &pb.GetBookRequest{Id: name})
+	if err != nil {
+		if status.Code(err) != codes.NotFound {
+			logging.FromContext(ctx).Error("read a book for its page", "book", name, "err", err)
+		}
+		return nil, false
+	}
+	return b, true
 }
 
 // providerLinksOf turns the metadata's links into the hero's logos, for the
 // providers the ui has a logo for and in a fixed order: Hardcover,
 // Goodreads, Wikipedia. The rest (Wikidata, VIAF, LibraryThing, an
 // author's homepage) have no logo and are not shown.
-func providerLinksOf(links []catalogv1.Link) []views.Link {
+func providerLinksOf(links []*pb.Link) []views.Link {
 	var out []views.Link
 	for _, want := range []struct{ typ, label, provider string }{
 		{"hardcover", "Hardcover", views.ProviderHardcover},
@@ -113,8 +141,8 @@ func providerLinksOf(links []catalogv1.Link) []views.Link {
 		{"wikipedia", "Wikipedia", views.ProviderWikipedia},
 	} {
 		for _, l := range links {
-			if l.Type == want.typ && l.URL != "" {
-				out = append(out, views.Link{Label: want.label, Href: l.URL, Provider: want.provider})
+			if l.GetType() == want.typ && l.GetUrl() != "" {
+				out = append(out, views.Link{Label: want.label, Href: l.GetUrl(), Provider: want.provider})
 				break
 			}
 		}
@@ -126,14 +154,14 @@ func providerLinksOf(links []catalogv1.Link) []views.Link {
 // index (ui.BookAuthorRefField) and orders them as the books table does:
 // an undated book first, then oldest first, then by title.
 func (s *Server) bookXRows(ctx context.Context, namespace, author string) ([]views.BookRow, error) {
-	books, err := s.bookXList(ctx, namespace, author)
+	books, err := s.bookXList(ctx, author)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
 	rows := make([]views.BookRow, 0, len(books))
-	for i := range books {
-		rows = append(rows, bookRow(&books[i], now))
+	for _, b := range books {
+		rows = append(rows, bookRow(namespace, b, now))
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].ReleaseDate != rows[j].ReleaseDate {
@@ -146,14 +174,20 @@ func (s *Server) bookXRows(ctx context.Context, namespace, author string) ([]vie
 
 // bookXList is an author's Books as the reader holds them, by the
 // spec.authorRef index; nil with no reader.
-func (s *Server) bookXList(ctx context.Context, namespace, author string) ([]catalogv1.Book, error) {
-	if s.opts.Reader == nil {
+func (s *Server) bookXList(ctx context.Context, author string) ([]*pb.Book, error) {
+	if s.opts.Data == nil {
 		return nil, nil
 	}
-	var list catalogv1.BookList
-	if err := s.opts.Reader.List(ctx, &list, client.InNamespace(namespace),
-		client.MatchingFields{BookAuthorRefField: author}); err != nil {
-		return nil, err
+	var out []*pb.Book
+	req := &pb.ListBooksRequest{Author: author, PageSize: listPage}
+	for {
+		page, err := s.opts.Data.Books.ListBooks(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page.GetBooks()...)
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			return out, nil
+		}
 	}
-	return list.Items, nil
 }

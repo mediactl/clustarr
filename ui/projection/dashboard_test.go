@@ -31,6 +31,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 var t0 = time.Date(2026, 10, 22, 2, 0, 0, 0, time.UTC)
@@ -40,7 +41,7 @@ func mediaFile(name string, phase catalogv1.TranscodePhase, at time.Time) *catal
 		ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name, UID: types.UID("uid-" + name)},
 		Spec: catalogv1.MediaFileSpec{
 			Path:     "/data/media/tv/Monster/Season 01/" + name + ".mkv",
-			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "monster-" + name},
+			MediaRef: commonv1.MediaRef{Kind: mediakind.Episode, Name: "monster-" + name},
 		},
 	}
 	if phase != "" {
@@ -57,7 +58,7 @@ func mediaFile(name string, phase catalogv1.TranscodePhase, at time.Time) *catal
 func grab(id string, phase commonv1.DownloadPhase, at time.Time) DownloadRow {
 	return DownloadRow{
 		Owner:     schema.ItemRef{Namespace: "media", Name: "monster"},
-		OwnerKind: commonv1.MediaKindSeries,
+		OwnerKind: mediakind.Series,
 		Entry: catalogv1.DownloadEntry{
 			ID: id, UID: "uid-" + id, Phase: phase, GrabbedAt: metav1.NewTime(at),
 			Release: catalogv1.DownloadRelease{Title: "Monster.S01E" + id},

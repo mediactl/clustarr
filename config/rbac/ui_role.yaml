@@ -21,14 +21,16 @@
 #
 # Writes (Phase G ruling R2, docs/superpowers/plans/2026-09-23-phase-g-parity.md;
 # amendment §A3.2 and, for the Settings-page patches, the G3-4 note under
-# ruling R2): exactly what ui/actions' actions need and nothing else --
-# create on searches ("search now"), libraryscans ("rescan") and movies,
+# ruling R2): exactly what ui/actions' actions still write themselves and
+# nothing else. The searches, the scans and what an item is asked whatever
+# its kind are asked of the manager's data service (ADR-0028, 2026-12-02)
+# and are the manager's writes: this role shrinks as the actions move, to
+# no write at all. What is left: create on movies,
 # series, artists and authors ("Add New", 2026-09-29) and, since the
 # 2026-11-10 non-video libraries design (§9.1), comics, audiobooks and
 # books (the Comics and Audiobooks tabs' Add New, and a standalone Book
-# from the Books tab's), patch on searches
-# (an interactive search's grab adds to spec.grab, 2026-10-07), patch on
-# the ten catalog kinds that have a spec.monitored ("monitor this"), and
+# from the Books tab's), patch on
+# the ten catalog kinds (the Edit dialog, artwork, the image-set policy), and
 # patch on each of the eight Settings-page kinds (RootFolder, QualityProfile,
 # MetadataProvider, Indexer, DownloadClient, SubtitleProvider,
 # SubtitleProfile, TranscodeProfile), each sent as a JSON merge patch of that
@@ -126,9 +128,7 @@ rules:
   - artists
   - authors
   - comics
-  - libraryscans
   - movies
-  - searches
   - series
   verbs:
   - create
@@ -139,7 +139,6 @@ rules:
   - authors
   - comics
   - movies
-  - searches
   - series
   verbs:
   - patch

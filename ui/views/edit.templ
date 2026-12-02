@@ -23,7 +23,6 @@ import (
 	"slices"
 	"strings"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/dialog"
@@ -34,6 +33,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/spinner"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // editableKinds are the kinds whose page has the Edit dialog: the ones
@@ -41,15 +41,15 @@ import (
 // author's, a standalone book's own (2026-11-10 design §9.3), an Album's an
 // override of its artist's beside its release choice (design §9.2).
 // ui/actions.EditableKinds is the same list, held equal by ui/edit_test.go.
-var editableKinds = map[commonv1.MediaKind]bool{
-	commonv1.MediaKindMovie: true, commonv1.MediaKindSeries: true, commonv1.MediaKindArtist: true,
-	commonv1.MediaKindAuthor: true, commonv1.MediaKindComic: true, commonv1.MediaKindAudiobook: true,
-	commonv1.MediaKindBook: true, commonv1.MediaKindAlbum: true,
+var editableKinds = map[mediakind.Kind]bool{
+	mediakind.Movie: true, mediakind.Series: true, mediakind.Artist: true,
+	mediakind.Author: true, mediakind.Comic: true, mediakind.Audiobook: true,
+	mediakind.Book: true, mediakind.Album: true,
 }
 
 // EditableKinds is every kind whose page has the Edit dialog.
-func EditableKinds() []commonv1.MediaKind {
-	kinds := make([]commonv1.MediaKind, 0, len(editableKinds))
+func EditableKinds() []mediakind.Kind {
+	kinds := make([]mediakind.Kind, 0, len(editableKinds))
 	for k := range editableKinds {
 		kinds = append(kinds, k)
 	}
@@ -57,7 +57,7 @@ func EditableKinds() []commonv1.MediaKind {
 	return kinds
 }
 
-func sortKinds(kinds []commonv1.MediaKind) {
+func sortKinds(kinds []mediakind.Kind) {
 	for i := 1; i < len(kinds); i++ {
 		for j := i; j > 0 && kinds[j] < kinds[j-1]; j-- {
 			kinds[j], kinds[j-1] = kinds[j-1], kinds[j]
@@ -72,7 +72,7 @@ func sortKinds(kinds []commonv1.MediaKind) {
 // can be scanned (d.CanScan, ui.bookHasFolder), and an author's book page
 // renders no Edit dialog.
 func Editable(d Detail) bool {
-	if d.Item.Kind == commonv1.MediaKindBook {
+	if d.Item.Kind == mediakind.Book {
 		return d.CanScan
 	}
 	return editableKinds[d.Item.Kind]
@@ -82,8 +82,8 @@ func Editable(d Detail) bool {
 // block rather than beside Monitored: a Book's and an Album's, which are
 // overrides of their author's or artist's, so the block offers the kind's
 // own profiles and, for an album, the artist's.
-func profileInBlock(kind commonv1.MediaKind) bool {
-	return kind == commonv1.MediaKindBook || kind == commonv1.MediaKindAlbum
+func profileInBlock(kind mediakind.Kind) bool {
+	return kind == mediakind.Book || kind == mediakind.Album
 }
 
 // EditFields is the Edit dialog's kind block (2026-11-10 design
@@ -95,7 +95,7 @@ func profileInBlock(kind commonv1.MediaKind) bool {
 // the block posts a "fields" marker, and without it the handler leaves
 // every kind field alone. Item is the item's name, for the controls' ids.
 type EditFields struct {
-	Kind commonv1.MediaKind
+	Kind mediakind.Kind
 	Item string
 	// An artist's: spec.monitorNewItems and its metadata profile's three
 	// lists (which MusicBrainz release groups become Albums).
@@ -171,10 +171,10 @@ func EditOptions() map[string][]AddOption {
 
 // lazyEditFields is whether kind's dialog has a kind block to fetch: the
 // non-video kinds; a movie's and a series' one field renders with the page.
-func lazyEditFields(kind commonv1.MediaKind) bool {
+func lazyEditFields(kind mediakind.Kind) bool {
 	switch kind {
-	case commonv1.MediaKindArtist, commonv1.MediaKindAuthor, commonv1.MediaKindComic,
-		commonv1.MediaKindAudiobook, commonv1.MediaKindBook, commonv1.MediaKindAlbum:
+	case mediakind.Artist, mediakind.Author, mediakind.Comic,
+		mediakind.Audiobook, mediakind.Book, mediakind.Album:
 		return true
 	}
 	return false
@@ -232,14 +232,14 @@ templ editSheet(d Detail, trigger templ.Component) {
 				if !profileInBlock(d.Item.Kind) {
 					@editSelect("qualityProfile", d.Item.Ref.Name, "Quality Profile", d.Profiles, d.Item.QualityProfileRef)
 				}
-				if d.Item.Kind == commonv1.MediaKindSeries {
+				if d.Item.Kind == mediakind.Series {
 					if types := seriesTypeChoices(d); len(types) > 0 {
 						@editSelect("seriesType", d.Item.Ref.Name, "Series Type", types, d.SeriesType)
 					}
 					@editSelect("aspectRatio", d.Item.Ref.Name, "Aspect Ratio", aspectRatioOptions, d.AspectRatio)
 					@editSelect("aspectRatioFix", d.Item.Ref.Name, "A File of Another Shape", aspectRatioFixOptions, d.AspectRatioFix)
 				}
-				if d.Item.Kind == commonv1.MediaKindMovie {
+				if d.Item.Kind == mediakind.Movie {
 					@editSelect("minimumAvailability", d.Item.Ref.Name, "Minimum Availability", availabilityOptions, d.MinimumAvailability)
 				}
 				if lazyEditFields(d.Item.Kind) {
@@ -274,12 +274,12 @@ templ EditKindFields(f EditFields) {
 	<div data-edit-fields={ string(f.Kind) } data-edit-fields-loaded class="space-y-4">
 		<input type="hidden" name="fields" value={ string(f.Kind) }/>
 		switch f.Kind {
-			case commonv1.MediaKindArtist:
+			case mediakind.Artist:
 				@editSelect("monitorNewItems", f.Item, "Monitor New Albums", artistMonitorNewOptions, f.MonitorNewItems)
 				@editCheckGroup("primaryTypes", f.Item, "Primary types", musicPrimaryTypeOptions, f.PrimaryTypes)
 				@editCheckGroup("secondaryTypes", f.Item, "Secondary types", musicSecondaryTypeOptions, f.SecondaryTypes)
 				@editCheckGroup("releaseStatuses", f.Item, "Release statuses", musicReleaseStatusOptions, f.ReleaseStatuses)
-			case commonv1.MediaKindAuthor:
+			case mediakind.Author:
 				@editSelect("monitorNewItems", f.Item, "Monitor New Books", authorMonitorNewOptions, f.MonitorNewItems)
 				@field.Field() {
 					@field.Label(field.LabelProps{For: "edit-allowedLanguages-" + f.Item}) {
@@ -300,22 +300,22 @@ templ EditKindFields(f EditFields) {
 				@editSwitch("skipMissingISBN", f.Item, "Skip works with no ISBN", f.SkipMissingISBN)
 				@editSwitch("skipPartsAndSets", f.Item, "Skip parts and box sets", f.SkipPartsAndSets)
 				@editSwitch("skipSeriesSecondary", f.Item, "Skip secondary series entries", f.SkipSeriesSecondary)
-			case commonv1.MediaKindComic:
+			case mediakind.Comic:
 				@editSelect("comicKind", f.Item, "Kind", comicKindOptions, f.ComicKind)
 				@editSelect("specialVersion", f.Item, "Special Version", specialVersionOptions, f.SpecialVersion)
 				@editSwitch("monitorNewIssues", f.Item, "Monitor new issues", f.MonitorNewIssues)
-			case commonv1.MediaKindAudiobook:
+			case mediakind.Audiobook:
 				@editSelect("region", f.Item, "Audible Region", audiobookRegionOptions, f.Region)
 				@editSelect("authorRef", f.Item, "Author", withNone(f.Authors), noneFor(f.AuthorRef))
 				@editSelect("bookRef", f.Item, "Book", withNone(f.Books), noneFor(f.BookRef))
-			case commonv1.MediaKindBook:
+			case mediakind.Book:
 				if f.Standalone {
 					@editSelect("qualityProfile", f.Item, "Quality Profile", f.Profiles, f.QualityProfileRef)
 					@editSelect("rootFolder", f.Item, "Root Folder", f.RootFolders, f.RootFolderRef)
 				} else {
 					<p class="text-sm text-muted-foreground" data-edit-inherits>This book's quality profile and root folder are its author's.</p>
 				}
-			case commonv1.MediaKindAlbum:
+			case mediakind.Album:
 				@editSelect("qualityProfile", f.Item, "Quality Profile", withInherited(f.Profiles, "Artist's", f.ParentProfile), noneFor(f.QualityProfileRef))
 				@editSwitch("anyReleaseOk", f.Item, "Take another release of the group when it is the best match", f.AnyReleaseOk)
 				@field.Field() {

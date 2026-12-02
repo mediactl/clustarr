@@ -18,11 +18,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package projection
 
 import (
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 )
 
 // The availability mark (style guide §7.4): a movie is one unit; a
@@ -32,7 +31,7 @@ import (
 // series with every aired episode here is a full bar; below the cutoff is
 // orange only while an upgrade is wanted; the glyph is one, by priority.
 func TestAvailabilityCountsWhatIsHere(t *testing.T) {
-	movie := LibraryItem{Kind: commonv1.MediaKindMovie, Monitored: true}
+	movie := LibraryItem{Kind: mediakind.Movie, Monitored: true}
 	tests := []struct {
 		name  string
 		li    LibraryItem
@@ -45,10 +44,10 @@ func TestAvailabilityCountsWhatIsHere(t *testing.T) {
 		{"movie downloading", with(movie, func(l *LibraryItem) { l.Phase = "Downloading" }), Avail{Flight: 1, Total: 1, Wanted: true}, "flight"},
 		{"movie missing", movie, Avail{Missing: 1, Total: 1, Wanted: true}, "missing"},
 		{"movie unmonitored, not on disk: nothing tracked", with(movie, func(l *LibraryItem) { l.Monitored = false }), Avail{}, ""},
-		{"series: the unaired rest is not counted", LibraryItem{Kind: commonv1.MediaKindSeries, Monitored: true, EpisodeCount: 62, EpisodeFileCount: 41, DownloadingEpisodes: 2, MissingEpisodes: 3}, Avail{Have: 41, Flight: 2, Missing: 3, Total: 46, Wanted: true}, "flight"},
-		{"series: every aired episode here is a full bar", LibraryItem{Kind: commonv1.MediaKindSeries, Monitored: true, EpisodeCount: 62, EpisodeFileCount: 41}, Avail{Have: 41, Total: 41, Wanted: true}, ""},
-		{"artist: its albums, as the rollup counts them", LibraryItem{Kind: commonv1.MediaKindArtist, Monitored: true, ChildFileCount: 19, MissingChildren: 1, HasFile: true}, Avail{Have: 19, Missing: 1, Total: 20, Wanted: true}, "missing"},
-		{"an unmonitored artist wants nothing: its albums on disk, no red", LibraryItem{Kind: commonv1.MediaKindArtist, ChildFileCount: 3, HasFile: true}, Avail{Have: 3, Total: 3}, ""},
+		{"series: the unaired rest is not counted", LibraryItem{Kind: mediakind.Series, Monitored: true, EpisodeCount: 62, EpisodeFileCount: 41, DownloadingEpisodes: 2, MissingEpisodes: 3}, Avail{Have: 41, Flight: 2, Missing: 3, Total: 46, Wanted: true}, "flight"},
+		{"series: every aired episode here is a full bar", LibraryItem{Kind: mediakind.Series, Monitored: true, EpisodeCount: 62, EpisodeFileCount: 41}, Avail{Have: 41, Total: 41, Wanted: true}, ""},
+		{"artist: its albums, as the rollup counts them", LibraryItem{Kind: mediakind.Artist, Monitored: true, ChildFileCount: 19, MissingChildren: 1, HasFile: true}, Avail{Have: 19, Missing: 1, Total: 20, Wanted: true}, "missing"},
+		{"an unmonitored artist wants nothing: its albums on disk, no red", LibraryItem{Kind: mediakind.Artist, ChildFileCount: 3, HasFile: true}, Avail{Have: 3, Total: 3}, ""},
 		{"deleting", with(movie, func(l *LibraryItem) { l.HasFile = true; l.DeleteMode = "files" }), Avail{Deleting: true, Wanted: true}, "deleting"},
 	}
 	for _, tt := range tests {

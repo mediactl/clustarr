@@ -34,10 +34,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -52,7 +51,7 @@ func liveUnmatchedServer(t *testing.T, c client.Client) *ui.Server {
 	go func() { _ = proj.Run(ctx) }()
 	require.Eventually(t, func() bool { return proj.Projected() }, 2*time.Second, 5*time.Millisecond)
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: actions.New(c), Namespace: "media", Unmatched: proj.Unmatched,
+		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Unmatched: proj.Unmatched,
 	})
 }
 
@@ -216,7 +215,7 @@ func browserPost(t *testing.T, body string) url.Values {
 func TestAnUnmatchedFoldersAddNewStartsFromTheRootsDefaults(t *testing.T) {
 	flacOnly := losslessProfile.DeepCopy()
 	flacOnly.Name = "flac-only"
-	search := hits(commonv1.MediaKindArtist, `{"IDs":{"mb-artist":"`+grungeNirvana+`"},"Title":"Nirvana"}`)
+	search := hits(mediakind.Artist, `{"IDs":{"mb-artist":"`+grungeNirvana+`"},"Title":"Nirvana"}`)
 	srv, c := addServerWith(t, search, nil, scannedMusicRoot, losslessProfile, flacOnly)
 
 	res := get(t, srv, "/library/music/add/search?q=nirvana&folder=Nirvana&root=media%2Fmusic").Body.String()
@@ -254,7 +253,7 @@ func TestAnUnmatchedFoldersAddNewStartsFromTheRootsDefaults(t *testing.T) {
 func TestAnUnmatchedAudiobookFolderStartsOnItsRootsRegion(t *testing.T) {
 	plainAudio := scannedAudioRoot.DeepCopy()
 	plainAudio.Name, plainAudio.Spec.Path, plainAudio.Spec.Defaults.Region = "audio-2", "/data/media/audio-2", ""
-	search := hits(commonv1.MediaKindAudiobook, `{"IDs":{"asin":"B002V1OF70"},"Title":"Dune","Authors":[{"Name":"Frank Herbert"}]}`)
+	search := hits(mediakind.Audiobook, `{"IDs":{"asin":"B002V1OF70"},"Title":"Dune","Authors":[{"Name":"Frank Herbert"}]}`)
 	srv, _ := addServerWith(t, search, nil, scannedAudioRoot, plainAudio, m4bProfile)
 
 	form := browserPost(t, get(t, srv, "/library/audiobooks/add/search?q=dune&folder=Frank+Herbert%2FDune&root=media%2Faudio").Body.String())

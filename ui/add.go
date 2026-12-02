@@ -34,13 +34,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/release"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -68,7 +68,7 @@ var monitorNewAllOrNone = []views.AddOption{{Value: "all", Label: "All"}, {Value
 // carry, the profile media kind, and the kind's own monitor choices.
 var addKinds = map[projection.Tab]views.AddKind{
 	projection.TabMovies: {
-		Tab: projection.TabMovies, Kind: commonv1.MediaKindMovie, Label: "Movie", RootKind: catalogv1.RootFolderKindMovie, IDKey: metadata.KeyTMDB,
+		Tab: projection.TabMovies, Kind: mediakind.Movie, Label: "Movie", RootKind: catalogv1.RootFolderKindMovie, IDKey: metadata.KeyTMDB,
 		ProfileKind: catalogv1.ProfileMediaKindVideo,
 		Monitor: []views.AddOption{
 			{Value: "movieOnly", Label: "Movie only"},
@@ -86,7 +86,7 @@ var addKinds = map[projection.Tab]views.AddKind{
 		views.AddOption{Value: "standard", Label: "Standard"}, views.AddOption{Value: "daily", Label: "Daily"}),
 	projection.TabAnime: seriesAddKind(projection.TabAnime, "Anime"),
 	projection.TabMusic: {
-		Tab: projection.TabMusic, Kind: commonv1.MediaKindArtist, Label: "Artist", RootKind: catalogv1.RootFolderKindMusic, IDKey: metadata.KeyMBArtist,
+		Tab: projection.TabMusic, Kind: mediakind.Artist, Label: "Artist", RootKind: catalogv1.RootFolderKindMusic, IDKey: metadata.KeyMBArtist,
 		ProfileKind: catalogv1.ProfileMediaKindMusic,
 		Monitor: []views.AddOption{
 			{Value: "all", Label: "All albums"},
@@ -101,7 +101,7 @@ var addKinds = map[projection.Tab]views.AddKind{
 		SearchOnAdd: "Start search for missing",
 	},
 	projection.TabBooks: {
-		Tab: projection.TabBooks, Kind: commonv1.MediaKindAuthor, Label: "Author", RootKind: catalogv1.RootFolderKindBook, IDKey: metadata.KeyOpenLibraryAuthor,
+		Tab: projection.TabBooks, Kind: mediakind.Author, Label: "Author", RootKind: catalogv1.RootFolderKindBook, IDKey: metadata.KeyOpenLibraryAuthor,
 		ProfileKind: catalogv1.ProfileMediaKindBook,
 		Monitor: []views.AddOption{
 			{Value: "all", Label: "All books"},
@@ -122,7 +122,7 @@ var addKinds = map[projection.Tab]views.AddKind{
 	// links -- TestMangaDexHitsAreKeyedAsTheClientKeysThem holds the
 	// spelling).
 	projection.TabComics: {
-		Tab: projection.TabComics, Kind: commonv1.MediaKindComic, Label: "Comic", RootKind: catalogv1.RootFolderKindComic,
+		Tab: projection.TabComics, Kind: mediakind.Comic, Label: "Comic", RootKind: catalogv1.RootFolderKindComic,
 		IDKey: metadata.KeyComicVine,
 		IDKeys: []views.AddIDKey{
 			{Key: metadata.KeyComicVine, Source: string(catalogv1.ComicSourceComicVine), Label: "ComicVine"},
@@ -140,7 +140,7 @@ var addKinds = map[projection.Tab]views.AddKind{
 		SearchOnAdd: "Start search for missing issues",
 	},
 	projection.TabAudiobooks: {
-		Tab: projection.TabAudiobooks, Kind: commonv1.MediaKindAudiobook, Label: "Audiobook", RootKind: catalogv1.RootFolderKindAudiobook,
+		Tab: projection.TabAudiobooks, Kind: mediakind.Audiobook, Label: "Audiobook", RootKind: catalogv1.RootFolderKindAudiobook,
 		IDKey: metadata.KeyASIN, ProfileKind: catalogv1.ProfileMediaKindAudiobook,
 		SearchOnAdd: "Start search",
 	},
@@ -153,7 +153,7 @@ var addKinds = map[projection.Tab]views.AddKind{
 // its form offers the root, the profile and monitored alone.
 var altAddKinds = map[projection.Tab][]views.AddKind{
 	projection.TabBooks: {{
-		Tab: projection.TabBooks, Kind: commonv1.MediaKindBook, Label: "Book", RootKind: catalogv1.RootFolderKindBook, IDKey: metadata.KeyOpenLibraryWork,
+		Tab: projection.TabBooks, Kind: mediakind.Book, Label: "Book", RootKind: catalogv1.RootFolderKindBook, IDKey: metadata.KeyOpenLibraryWork,
 		ProfileKind: catalogv1.ProfileMediaKindBook, Alternate: true,
 	}},
 }
@@ -221,7 +221,7 @@ func tabKinds(tab projection.Tab) []views.AddKind {
 // seriesAddKind is Add New for a Series on tab, offering types.
 func seriesAddKind(tab projection.Tab, label string, types ...views.AddOption) views.AddKind {
 	return views.AddKind{
-		Tab: tab, Kind: commonv1.MediaKindSeries, Label: label, RootKind: catalogv1.RootFolderKindSeries, IDKey: metadata.KeyTVDB,
+		Tab: tab, Kind: mediakind.Series, Label: label, RootKind: catalogv1.RootFolderKindSeries, IDKey: metadata.KeyTVDB,
 		ProfileKind: catalogv1.ProfileMediaKindVideo,
 		// Every season but the specials first, so it is the default: a
 		// monitored series monitors all of its seasons (owner, 2026-10-27).
@@ -281,7 +281,7 @@ func formDefaults(k views.AddKind, d catalogv1.RootDefaults) views.AddFormDefaul
 // audiobook root's defaults.region, by name, else us. Every other kind has
 // none.
 func (s *Server) addRegion(ctx context.Context, k views.AddKind) string {
-	if k.Kind != commonv1.MediaKindAudiobook {
+	if k.Kind != mediakind.Audiobook {
 		return ""
 	}
 	for _, rf := range s.listRootFolders(ctx) {
@@ -313,11 +313,11 @@ func (s *Server) inLibrary(ctx context.Context, k views.AddKind) map[string]stri
 // key inLibrary's map carries (ui/projection.describeLibraryItem).
 func providerKey(k views.AddKind, source, id string) string {
 	switch k.Kind {
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		return source + ":" + id
-	case commonv1.MediaKindAudiobook:
+	case mediakind.Audiobook:
 		return projection.ProviderIDASIN + ":" + id
-	case commonv1.MediaKindBook:
+	case mediakind.Book:
 		return projection.ProviderIDOpenLibrary + ":" + id
 	}
 	return id
@@ -589,7 +589,7 @@ func (s *Server) handleAddCreate(w http.ResponseWriter, r *http.Request) {
 	if rf != nil {
 		rootDefaults(&req, k, r.PostForm, rf.Spec.Defaults)
 	}
-	if k.Kind == commonv1.MediaKindSeries {
+	if k.Kind == mediakind.Series {
 		// The root folder decides: a series under an anime root is anime,
 		// and under any other it is one of the types the page offers.
 		// A hand-made POST cannot say otherwise.
@@ -613,7 +613,7 @@ func (s *Server) handleAddCreate(w http.ResponseWriter, r *http.Request) {
 		s.rejectAdd(w, r, k, err)
 		return
 	}
-	if k.Kind == commonv1.MediaKindAudiobook {
+	if k.Kind == mediakind.Audiobook {
 		req.AuthorRef = s.audiobookAuthorRef(r.Context(), ns, r.PostFormValue("authorName"), r.PostFormValue("authorASIN"), req.Region)
 	}
 	name, _, err := s.opts.Actions.AddItem(r.Context(), req)
@@ -655,11 +655,11 @@ func (s *Server) checkFolderFree(ctx context.Context, k views.AddKind, req actio
 	}
 	var list client.ObjectList
 	switch k.Kind {
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		list = &catalogv1.ArtistList{}
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		list = &catalogv1.AuthorList{}
-	case commonv1.MediaKindAudiobook:
+	case mediakind.Audiobook:
 		list = &catalogv1.AudiobookList{}
 	default:
 		return nil // buildItem pins no folder on any other kind
@@ -748,7 +748,7 @@ func rootDefaults(req *actions.AddRequest, k views.AddKind, form url.Values, d c
 	if absent("monitorNewItems") && slices.ContainsFunc(k.MonitorNew, func(o views.AddOption) bool { return o.Value == string(d.MonitorNewItems) }) {
 		req.MonitorNewItems = string(d.MonitorNewItems)
 	}
-	if absent("region") && k.Kind == commonv1.MediaKindAudiobook {
+	if absent("region") && k.Kind == mediakind.Audiobook {
 		req.Region = string(d.Region)
 	}
 	if absent("tags") && foldersAddedAs(k.Kind) {
@@ -759,9 +759,9 @@ func rootDefaults(req *actions.AddRequest, k views.AddKind, form url.Values, d c
 // foldersAddedAs reports whether kind is one a root scan creates from its
 // folder -- an Artist, an Author or an Audiobook (projection.FolderKind) --
 // which takes the root's tags when added.
-func foldersAddedAs(kind commonv1.MediaKind) bool {
+func foldersAddedAs(kind mediakind.Kind) bool {
 	switch kind {
-	case commonv1.MediaKindArtist, commonv1.MediaKindAuthor, commonv1.MediaKindAudiobook:
+	case mediakind.Artist, mediakind.Author, mediakind.Audiobook:
 		return true
 	}
 	return false
@@ -859,7 +859,7 @@ func (s *Server) lookupAuthorName(ctx context.Context, log *slog.Logger, asin, r
 	if region != "" {
 		ids["region"] = region
 	}
-	resp, err := s.opts.MetadataLookup(ctx, schema.MetadataRequest{Kind: commonv1.MediaKindAuthor, IDs: ids})
+	resp, err := s.opts.MetadataLookup(ctx, schema.MetadataRequest{Kind: mediakind.Author, IDs: ids})
 	switch {
 	case err != nil:
 		log.Warn("add new: audiobook author lookup failed; the hit's name alone is matched", "err", err)
@@ -926,20 +926,20 @@ func (s *Server) justAdded(ctx context.Context, namespace, kind, name string) bo
 		return false
 	}
 	var obj client.Object
-	switch commonv1.MediaKind(kind) {
-	case commonv1.MediaKindMovie:
+	switch mediakind.Kind(kind) {
+	case mediakind.Movie:
 		obj = &catalogv1.Movie{}
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		obj = &catalogv1.Series{}
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		obj = &catalogv1.Artist{}
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		obj = &catalogv1.Author{}
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		obj = &catalogv1.Comic{}
-	case commonv1.MediaKindAudiobook:
+	case mediakind.Audiobook:
 		obj = &catalogv1.Audiobook{}
-	case commonv1.MediaKindBook:
+	case mediakind.Book:
 		obj = &catalogv1.Book{}
 	default:
 		return false

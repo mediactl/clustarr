@@ -29,8 +29,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -56,18 +56,18 @@ func tagWith(t *testing.T, body, attr string) string {
 // and the quality profile. Every data attribute the earlier tests key on
 // stays on the card element.
 func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
-	arrivalPoster := projection.ArtURL(commonv1.MediaKindMovie, types.UID("arrival-uid"), catalogv1.ImageTypePoster, "arrival-digest")
+	arrivalPoster := projection.ArtURL(mediakind.Movie, types.UID("arrival-uid"), catalogv1.ImageTypePoster, "arrival-digest")
 	arrival := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: commonv1.MediaKindMovie,
+		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
 		QualityProfileRef: "hd-bluray-web", Poster: arrivalPoster,
 	}
 	heat := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: commonv1.MediaKindMovie,
+		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Heat", Year: 1995, Monitored: true, Phase: "Wanted",
 	}
 	alien := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "alien"}, Kind: commonv1.MediaKindMovie,
+		Ref: types.NamespacedName{Namespace: "default", Name: "alien"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Alien", Year: 1979, Phase: "Unmonitored",
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
@@ -167,7 +167,7 @@ func TestLibraryStripeColourFollowsState(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			it := tc.item
 			it.Ref = types.NamespacedName{Namespace: "default", Name: "x"}
-			it.Kind, it.Tab, it.Title = commonv1.MediaKindMovie, projection.TabMovies, "X"
+			it.Kind, it.Tab, it.Title = mediakind.Movie, projection.TabMovies, "X"
 			srv := ui.NewServer(t.Context(), ui.Options{
 				Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{it} },
 			})

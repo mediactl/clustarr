@@ -31,10 +31,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/plexfilter"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -172,11 +172,11 @@ func (s *Server) editorModel(ctx context.Context, namespace, name string, genera
 
 // memberKind is the PlexMember kind of a library item's media kind, or ""
 // for one no collection holds.
-func memberKind(k commonv1.MediaKind) string {
+func memberKind(k mediakind.Kind) string {
 	switch k {
-	case commonv1.MediaKindMovie:
+	case mediakind.Movie:
 		return "Movie"
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		return "Series"
 	}
 	return ""
@@ -232,11 +232,11 @@ func (s *Server) valueSuggestions(ctx context.Context, t catalogv1.PlexItemType)
 	if s.opts.Library != nil {
 		for _, it := range s.opts.Library(ctx) {
 			switch {
-			case t == catalogv1.PlexItemMovie && it.Kind == commonv1.MediaKindMovie:
+			case t == catalogv1.PlexItemMovie && it.Kind == mediakind.Movie:
 				add("genre", it.Genres...)
 				add("studio", it.Studios...)
 				add("label", it.Keywords...)
-			case t != catalogv1.PlexItemMovie && it.Kind == commonv1.MediaKindSeries:
+			case t != catalogv1.PlexItemMovie && it.Kind == mediakind.Series:
 				// Plex lists a series' sub-genres as further genres.
 				add("show.genre", it.Genres...)
 				add("show.genre", it.SubGenres...)

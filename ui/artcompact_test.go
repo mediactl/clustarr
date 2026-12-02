@@ -26,9 +26,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // /art/<kind>/<uid>/poster?size=compact is the compact rendition of a
@@ -39,28 +39,28 @@ import (
 // regular image's ETag and caching rules, by its own digest.
 func TestArtServesTheCompactRendition(t *testing.T) {
 	store := newArtStore(t)
-	key := func(kind commonv1.MediaKind, uid, variant string) string {
+	key := func(kind mediakind.Kind, uid, variant string) string {
 		return posterKey(kind, types.UID(uid), variant)
 	}
 	put := func(k, body string) events.ObjectInfo { return putArt(t, store, k, "image/jpeg", body) }
 
 	// both: a titled poster with an overlay.
-	put(key(commonv1.MediaKindMovie, "both", events.ArtworkVariantOriginal), "regular poster")
-	put(key(commonv1.MediaKindMovie, "both", events.ArtworkVariantOverlay), "regular overlay")
-	put(key(commonv1.MediaKindMovie, "both", events.ArtworkVariantCompact), "compact poster")
-	bothCompact := put(key(commonv1.MediaKindMovie, "both", events.ArtworkVariantOverlayCompact), "compact overlay")
+	put(key(mediakind.Movie, "both", events.ArtworkVariantOriginal), "regular poster")
+	put(key(mediakind.Movie, "both", events.ArtworkVariantOverlay), "regular overlay")
+	put(key(mediakind.Movie, "both", events.ArtworkVariantCompact), "compact poster")
+	bothCompact := put(key(mediakind.Movie, "both", events.ArtworkVariantOverlayCompact), "compact overlay")
 	// titled: a titled poster no profile selects.
-	put(key(commonv1.MediaKindSeries, "titled", events.ArtworkVariantOriginal), "regular poster")
-	titledCompact := put(key(commonv1.MediaKindSeries, "titled", events.ArtworkVariantCompact), "compact poster only")
+	put(key(mediakind.Series, "titled", events.ArtworkVariantOriginal), "regular poster")
+	titledCompact := put(key(mediakind.Series, "titled", events.ArtworkVariantCompact), "compact poster only")
 	// plain: an untitled poster with an overlay drawn before the compact one.
-	put(key(commonv1.MediaKindMovie, "plain", events.ArtworkVariantOriginal), "regular poster")
-	plainOverlay := put(key(commonv1.MediaKindMovie, "plain", events.ArtworkVariantOverlay), "regular overlay")
+	put(key(mediakind.Movie, "plain", events.ArtworkVariantOriginal), "regular poster")
+	plainOverlay := put(key(mediakind.Movie, "plain", events.ArtworkVariantOverlay), "regular overlay")
 	// An episode's poster and a movie's fanart have no compact rendition,
 	// whatever is stored under the name.
-	put(key(commonv1.MediaKindEpisode, "ep", events.ArtworkVariantOriginal), "episode poster")
-	put(key(commonv1.MediaKindEpisode, "ep", events.ArtworkVariantCompact), "stray")
-	put(events.ArtworkKey(commonv1.MediaKindMovie, "both", "fanart", events.ArtworkVariantOriginal), "fanart")
-	put(events.ArtworkKey(commonv1.MediaKindMovie, "both", "fanart", events.ArtworkVariantCompact), "stray")
+	put(key(mediakind.Episode, "ep", events.ArtworkVariantOriginal), "episode poster")
+	put(key(mediakind.Episode, "ep", events.ArtworkVariantCompact), "stray")
+	put(events.ArtworkKey(mediakind.Movie, "both", "fanart", events.ArtworkVariantOriginal), "fanart")
+	put(events.ArtworkKey(mediakind.Movie, "both", "fanart", events.ArtworkVariantCompact), "stray")
 
 	for _, synced := range []bool{true, false} {
 		name := "from the index"

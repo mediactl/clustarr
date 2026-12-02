@@ -18,20 +18,19 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 )
 
 func TestSearchLabel(t *testing.T) {
-	for kind, want := range map[commonv1.MediaKind]string{
-		commonv1.MediaKindAuthor: "Search Monitored Books",
-		commonv1.MediaKindArtist: "Search Monitored Albums",
-		commonv1.MediaKindComic:  "Search Monitored Issues",
-		commonv1.MediaKindMovie:  "Search Movie",
-		commonv1.MediaKindBook:   "Search Book",
+	for kind, want := range map[mediakind.Kind]string{
+		mediakind.Author: "Search Monitored Books",
+		mediakind.Artist: "Search Monitored Albums",
+		mediakind.Comic:  "Search Monitored Issues",
+		mediakind.Movie:  "Search Movie",
+		mediakind.Book:   "Search Book",
 	} {
 		require.Equal(t, want, searchLabel(kind), "kind %s", kind)
 	}

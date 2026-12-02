@@ -57,6 +57,14 @@ func (s searchService) CreateSearch(ctx context.Context, req *pb.CreateSearchReq
 	if (msg.Query == nil) == (msg.GetMedia() == nil) {
 		return nil, status.Error(codes.InvalidArgument, "a search is for a query or for an item: one of them")
 	}
+	if ref := msg.GetMedia(); ref != nil {
+		if _, err := mapping.Item(ref.GetKind()); err != nil {
+			return nil, refusal(err)
+		}
+	}
+	if msg.Season != nil && msg.GetSeason() < 0 {
+		return nil, status.Errorf(codes.InvalidArgument, "season %d is not a season", msg.GetSeason())
+	}
 	search := &catalogv1.Search{}
 	if err := searches.Apply(msg, search); err != nil {
 		return nil, refusal(err)
@@ -72,7 +80,7 @@ func (s searchService) CreateSearch(ctx context.Context, req *pb.CreateSearchReq
 			search.GenerateName = ref.Name + "-"
 		}
 	}
-	search.Labels = map[string]string{clustarrv1.LabelOrigin: OriginAPI}
+	search.Labels = map[string]string{clustarrv1.LabelOrigin: origin(ctx)}
 	if err := s.create(ctx, searches.GVK, search); err != nil {
 		return nil, refusal(err)
 	}
@@ -85,6 +93,9 @@ func (s searchService) GrabSearchResults(ctx context.Context, req *pb.GrabSearch
 	err := retried(func() error {
 		if err := s.read(ctx, searches.GVK, req.GetId(), &search); err != nil {
 			return err
+		}
+		if mapping.Grabbed(&search, req.GetGuids(), req.GetOverride()) {
+			return nil
 		}
 		patch, err := mapping.GrabPatch(&search, req.GetGuids(), req.GetOverride())
 		if err != nil {

@@ -58,7 +58,7 @@ func TestSettingsFormsNeverWriteASecretTheyMustNot(t *testing.T) {
 	require.NoError(t, err)
 	ctx := t.Context()
 	require.NoError(t, c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "media"}}))
-	srv := ui.NewServer(ctx, ui.Options{Reader: c, Actions: actions.New(c), Namespace: "media"})
+	srv := ui.NewServer(ctx, ui.Options{Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media"})
 
 	secret := func(t *testing.T, name string, labels map[string]string, data map[string][]byte) *corev1.Secret {
 		t.Helper()

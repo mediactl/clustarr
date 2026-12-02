@@ -110,9 +110,19 @@ rules:
   resources:
   - artists
   - authors
+  - backlogsearches
   - comics
+  - delayprofiles
+  - importexclusions
+  - importlists
   - libraryscans
+  - metadataproviders
   - movies
+  - overlayprofiles
+  - plexcollections
+  - plexhublayouts
+  - qualityprofiles
+  - rootfolders
   - searches
   - series
   verbs:
@@ -157,69 +167,10 @@ rules:
   - patch
   - update
 - apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - backlogsearches
-  - delayprofiles
-  - overlayprofiles
-  verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - importexclusions
-  verbs:
-  - create
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - importlists
-  verbs:
-  - get
-  - list
-  - patch
-  - watch
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - metadataproviders
-  verbs:
-  - create
-  - get
-  - list
-  - watch
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - qualityprofiles
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - update
-  - watch
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - rootfolders
-  verbs:
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
   - clustarr.io
   resources:
   - iptvchannels
+  - iptvproviders
   verbs:
   - create
   - delete
@@ -237,14 +188,6 @@ rules:
   - get
   - patch
   - update
-- apiGroups:
-  - clustarr.io
-  resources:
-  - iptvproviders
-  verbs:
-  - get
-  - list
-  - watch
 - apiGroups:
   - coordination.k8s.io
   resources:
@@ -269,8 +212,12 @@ rules:
   resources:
   - downloadclients
   verbs:
+  - create
+  - delete
   - get
   - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - download.clustarr.io
@@ -291,11 +238,15 @@ rules:
   - index.clustarr.io
   resources:
   - indexerdefinitions
+  - indexerproxies
+  - indexers
   verbs:
   - create
+  - delete
   - get
   - list
   - patch
+  - update
   - watch
 - apiGroups:
   - index.clustarr.io
@@ -308,30 +259,17 @@ rules:
   - patch
   - update
 - apiGroups:
-  - index.clustarr.io
-  resources:
-  - indexerproxies
-  verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
-  - index.clustarr.io
-  resources:
-  - indexers
-  verbs:
-  - get
-  - list
-  - patch
-  - watch
-- apiGroups:
   - subtitle.clustarr.io
   resources:
   - subtitleprofiles
+  - subtitleproviders
   verbs:
   - create
+  - delete
   - get
   - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - subtitle.clustarr.io
@@ -343,20 +281,16 @@ rules:
   - patch
   - update
 - apiGroups:
-  - subtitle.clustarr.io
-  resources:
-  - subtitleproviders
-  verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
   - transcode.clustarr.io
   resources:
   - transcodeprofiles
   verbs:
+  - create
+  - delete
   - get
   - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - transcode.clustarr.io

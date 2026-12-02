@@ -26,8 +26,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -45,14 +45,14 @@ func deleteServer(t *testing.T, item projection.LibraryItem) *ui.Server {
 // design's D16). The Album, whose box is withheld, is album_test.go's.
 func TestEveryItemPageOffersDelete(t *testing.T) {
 	for _, tc := range []struct {
-		kind    commonv1.MediaKind
+		kind    mediakind.Kind
 		tab     projection.Tab
 		exclude bool
 	}{
-		{commonv1.MediaKindMovie, projection.TabMovies, true},
-		{commonv1.MediaKindSeries, projection.TabTV, true},
-		{commonv1.MediaKindArtist, projection.TabMusic, true},
-		{commonv1.MediaKindAuthor, projection.TabBooks, true},
+		{mediakind.Movie, projection.TabMovies, true},
+		{mediakind.Series, projection.TabTV, true},
+		{mediakind.Artist, projection.TabMusic, true},
+		{mediakind.Author, projection.TabBooks, true},
 	} {
 		item := projection.LibraryItem{Ref: types.NamespacedName{Namespace: "default", Name: "x"}, Kind: tc.kind, Tab: tc.tab, Title: "X", Monitored: true}
 		body := detailPage(t, deleteServer(t, item), "/library/default/"+string(tc.kind)+"/x")
@@ -69,7 +69,7 @@ func TestEveryItemPageOffersDelete(t *testing.T) {
 
 func TestAPendingDeleteReadsDeletingAndAFailedOneOffersRetry(t *testing.T) {
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: commonv1.MediaKindMovie,
+		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Heat", DeleteMode: "files",
 	}
 	body := detailPage(t, deleteServer(t, item), "/library/default/movie/heat")
@@ -101,7 +101,7 @@ func TestDeleteDialogNamesTheFilesFolderWhenItDiffers(t *testing.T) {
 func TestTheUIRefusesCrossSitePosts(t *testing.T) {
 	srv := deleteServer(t, projection.LibraryItem{
 		Ref:  types.NamespacedName{Namespace: "default", Name: "heat"},
-		Kind: commonv1.MediaKindMovie, Tab: projection.TabMovies, Title: "Heat",
+		Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Heat",
 	})
 	send := func(site string) int {
 		rec := httptest.NewRecorder()
@@ -121,7 +121,7 @@ func TestTheUIRefusesCrossSitePosts(t *testing.T) {
 // A pending or failed delete can be cancelled from the page.
 func TestAPendingOrFailedDeleteCanBeCancelled(t *testing.T) {
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: commonv1.MediaKindMovie,
+		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Heat", DeleteMode: "files",
 	}
 	body := detailPage(t, deleteServer(t, item), "/library/default/movie/heat")

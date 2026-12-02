@@ -29,6 +29,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // An issue's page is the movie page for one issue: the hero on the comic's
@@ -193,7 +194,7 @@ func TestIssueInteractiveSearchOpensTheModalInComicColumns(t *testing.T) {
 		}
 	}
 	require.NotNil(t, created, "the interactive search created a Search")
-	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindIssue, Name: "saga-004.0"}, created.Spec.MediaRef)
+	require.Equal(t, &commonv1.MediaRef{Kind: mediakind.Issue, Name: "saga-004.0"}, created.Spec.MediaRef)
 	require.False(t, created.Spec.GrabBest, "an interactive search grabs only what a person picks")
 
 	require.Contains(t, body, `data-issue-modal="saga-004.0"`)

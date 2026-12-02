@@ -20,6 +20,10 @@ package dataserver
 import (
 	"context"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/pkg/data/pb"
@@ -100,8 +104,22 @@ func (s plexHubLayoutService) DeletePlexHubLayout(ctx context.Context, req *pb.D
 	return &pb.DeletePlexHubLayoutResponse{}, plexHubLayouts.remove(ctx, s.Server, req.GetId())
 }
 
-// ResetPlexHubLayout implements clustarr.v1.PlexHubLayoutService.
+// ResetPlexHubLayout implements clustarr.v1.PlexHubLayoutService. A
+// library with no layout yet has one made, listing nothing, with the
+// request on it: cluster-plex acts on the request, not on the list.
 func (s plexHubLayoutService) ResetPlexHubLayout(ctx context.Context, req *pb.ResetPlexHubLayoutRequest) (*pb.PlexHubLayout, error) {
 	patch, err := mapping.HubsResetPatch(s.now())
-	return plexHubLayouts.patched(ctx, s.Server, req.GetId(), patch, err)
+	got, err := plexHubLayouts.patched(ctx, s.Server, req.GetId(), patch, err)
+	if status.Code(err) != codes.NotFound || req.GetLibrary() == "" {
+		return got, err
+	}
+	obj, err := plexHubLayouts.Named(&pb.PlexHubLayout{Library: req.GetLibrary()}, s.namespace, req.GetId())
+	if err != nil {
+		return nil, refusal(err)
+	}
+	obj.SetAnnotations(map[string]string{catalogv1.AnnotationPlexHubsReset: mapping.HubsResetAt(s.now())})
+	if err := s.create(ctx, plexHubLayouts.GVK, obj); err != nil {
+		return nil, refusal(err)
+	}
+	return plexHubLayouts.Message(obj), nil
 }

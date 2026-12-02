@@ -27,9 +27,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -54,7 +54,7 @@ type urls struct {
 	// source URL rather than the ui's ([artworkFor.url]).
 	sourced bool
 	// artType is Options.ArtContentType.
-	artType func(kind commonv1.MediaKind, uid types.UID, t catalogv1.ImageType) string
+	artType func(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType) string
 }
 
 // proxied is the URL PMS is given for src (Options.PhotoURL), "" when there
@@ -157,7 +157,7 @@ const ExtendedReadTimeout = 2 * time.Second
 // extended-metadata document (pkg/metadata/extended). A missing document,
 // or one that cannot be read, is no people -- never an error: Plex should
 // still get everything else.
-func (h *handler) enrichExtended(ctx context.Context, u urls, md *Metadata, kind commonv1.MediaKind, uid types.UID, idx *projection.Index) {
+func (h *handler) enrichExtended(ctx context.Context, u urls, md *Metadata, kind mediakind.Kind, uid types.UID, idx *projection.Index) {
 	h.enrichExtendedWith(ctx, u, md, kind, uid, idx, h.seriesCast())
 }
 
@@ -173,7 +173,7 @@ func (h *handler) seriesCast() func(ctx context.Context, series types.UID) []ext
 		if seen {
 			return ps
 		}
-		doc, ok, err := h.opts.Extended(ctx, commonv1.MediaKindSeries, series)
+		doc, ok, err := h.opts.Extended(ctx, mediakind.Series, series)
 		if err != nil {
 			logging.FromContext(ctx).WarnContext(ctx, "plex: read the series' extended metadata document for its episode", "err", err)
 		} else if ok {
@@ -191,7 +191,7 @@ func (h *handler) seriesCast() func(ctx context.Context, series types.UID) []ext
 // episode's guest stars and crew; Cyberpunk: Edgerunners' episodes list
 // producers alone, 2026-10-21) carries its show's cast, as Plex's own
 // agent shows it.
-func (h *handler) enrichExtendedWith(ctx context.Context, u urls, md *Metadata, kind commonv1.MediaKind, uid types.UID, idx *projection.Index,
+func (h *handler) enrichExtendedWith(ctx context.Context, u urls, md *Metadata, kind mediakind.Kind, uid types.UID, idx *projection.Index,
 	seriesCast func(context.Context, types.UID) []extended.Person,
 ) {
 	if h.opts.Extended == nil {
@@ -222,7 +222,7 @@ func (h *handler) enrichExtendedWith(ctx context.Context, u urls, md *Metadata, 
 		return out
 	}
 	md.Role = people(doc.Role, false)
-	if len(md.Role) == 0 && kind == commonv1.MediaKindEpisode && md.GrandparentRatingKey != "" && seriesCast != nil {
+	if len(md.Role) == 0 && kind == mediakind.Episode && md.GrandparentRatingKey != "" && seriesCast != nil {
 		md.Role = people(seriesCast(rctx, types.UID(md.GrandparentRatingKey)), false)
 	}
 	md.Director = people(doc.Director, true)
@@ -270,7 +270,7 @@ func (h *handler) enrichEpisodes(ctx context.Context, u urls, items []Metadata, 
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			h.enrichExtendedWith(ctx, u, md, commonv1.MediaKindEpisode, types.UID(md.RatingKey), idx, cast)
+			h.enrichExtendedWith(ctx, u, md, mediakind.Episode, types.UID(md.RatingKey), idx, cast)
 		}()
 	}
 	wg.Wait()
@@ -281,7 +281,7 @@ func (h *handler) enrichEpisodes(ctx context.Context, u urls, items []Metadata, 
 // tmdb:// or tvdb://.
 func similarGuid(u urls, s extended.Similar, idx *projection.Index) string {
 	if s.TmdbID != 0 {
-		if obj, ok := idx.ByTMDB(commonv1.MediaKindMovie, s.TmdbID); ok {
+		if obj, ok := idx.ByTMDB(mediakind.Movie, s.TmdbID); ok {
 			if m, ok := obj.(*catalogv1.Movie); ok {
 				return u.guid(moviesRoot.identifier, metadataTypeMovie, RatingKey(m.UID), moviePlexID(m))
 			}

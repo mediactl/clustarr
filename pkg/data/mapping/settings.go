@@ -76,13 +76,17 @@ var (
 		GVK: catalogv1.GroupVersion.WithKind("PlexHubLayout")}
 )
 
+// HubsResetAt is a reset's request as its annotation carries it: when it
+// was asked.
+func HubsResetAt(at time.Time) string { return at.UTC().Format(time.RFC3339) }
+
 // HubsResetPatch is the merge patch that asks for a Plex library's rows to
 // be put back as Plex ships them: the annotation cluster-plex acts on, and
 // the layout's own list cleared so it does not put back what the reset
 // undoes.
 func HubsResetPatch(at time.Time) ([]byte, error) {
 	return json.Marshal(map[string]any{
-		"metadata": map[string]any{"annotations": map[string]any{catalogv1.AnnotationPlexHubsReset: at.UTC().Format(time.RFC3339)}},
+		"metadata": map[string]any{"annotations": map[string]any{catalogv1.AnnotationPlexHubsReset: HubsResetAt(at)}},
 		"spec":     map[string]any{"hubs": nil},
 	})
 }

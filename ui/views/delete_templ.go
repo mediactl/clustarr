@@ -64,12 +64,12 @@ import (
 	"strings"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/alertdialog"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // deleteTriggerAttrs are the Delete toolbar button's attributes: the
@@ -137,7 +137,7 @@ func insideFolder(path, dir string) bool {
 // it editable (d.CanScan, ui.bookHasFolder; 2026-11-10 design §9.3), since
 // an author's book goes with its author and librarydelete refuses it.
 func deletable(d Detail) bool {
-	if d.Item.Kind == commonv1.MediaKindBook {
+	if d.Item.Kind == mediakind.Book {
 		return d.CanScan
 	}
 	return slices.Contains(catalogv1.DeletableKinds(), d.Item.Kind)
@@ -160,7 +160,7 @@ func deleteFilesLine(d Detail) string {
 	switch {
 	case len(d.Files) > 0:
 		return fmt.Sprintf(" -- %d file(s), %s", len(d.Files), formatBytes(totalSize(d.Files)))
-	case d.Item.Kind == commonv1.MediaKindSeries && d.Item.EpisodeFileCount > 0:
+	case d.Item.Kind == mediakind.Series && d.Item.EpisodeFileCount > 0:
 		line := fmt.Sprintf(" -- %d file(s)", d.Item.EpisodeFileCount)
 		if d.Item.SizeBytes > 0 {
 			line += ", " + formatBytes(d.Item.SizeBytes)

@@ -26,7 +26,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/internal/cli"
 	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/events"
@@ -36,6 +35,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -99,7 +99,7 @@ func buildBus(ctx context.Context, natsURL string) uiBus {
 	// The extended-metadata read is a closure over Get alone: ui is handed
 	// no KV handle it could write through (ui/guard_test.go).
 	kv := bus.KV(events.BucketMetadataExtended)
-	extendedRead := func(ctx context.Context, kind commonv1.MediaKind, uid types.UID) (extended.Doc, bool, error) {
+	extendedRead := func(ctx context.Context, kind mediakind.Kind, uid types.UID) (extended.Doc, bool, error) {
 		e, err := kv.Get(ctx, extended.Key(kind, uid))
 		if errors.Is(err, events.ErrKeyNotFound) {
 			return extended.Doc{}, false, nil
@@ -266,7 +266,7 @@ type uiBus struct {
 	// lookup asks the metadata gateway for one item by its ids
 	// (rpc.catalog.metadata.lookup): Add New's audiobook author link.
 	lookup   ui.MetadataLookup
-	extended func(ctx context.Context, kind commonv1.MediaKind, uid types.UID) (extended.Doc, bool, error)
+	extended func(ctx context.Context, kind mediakind.Kind, uid types.UID) (extended.Doc, bool, error)
 	// extras asks the metadata gateway for a Plex id's extras
 	// (rpc.catalog.metadata.extras); an answer carrying an error is one.
 	extras func(ctx context.Context, plexID string) ([]json.RawMessage, error)

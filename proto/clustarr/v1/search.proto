@@ -133,6 +133,9 @@ message Release {
   int32 rank = 28;
   int64 score = 29;
   bool covers_season = 30;
+  // info_url is the release's page on its indexer: what a person opens to
+  // read about it. Where it is downloaded from is not answered.
+  string info_url = 31;
 }
 
 // Search is one search of the indexers, for an item or for a query, and

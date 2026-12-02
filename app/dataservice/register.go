@@ -39,6 +39,20 @@ import (
 	"github.com/mediactl/clustarr/pkg/library/libindex"
 )
 
+// What the data service writes, it writes as the manager (ADR-0019: the
+// manager is the only writer of every custom resource), for a caller that
+// holds no client of the cluster: the items a person adds and edits, the
+// requests a person makes (a search, a scan), and every settings kind,
+// made, changed and removed. These are the writes the ui's own role
+// granted it while it wrote them itself.
+//
+// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series;artists;authors;comics;searches;libraryscans;rootfolders;qualityprofiles;delayprofiles;overlayprofiles;metadataproviders;importlists;importexclusions;backlogsearches;plexcollections;plexhublayouts,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=index.clustarr.io,resources=indexers;indexerdefinitions;indexerproxies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=download.clustarr.io,resources=downloadclients,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=transcode.clustarr.io,resources=transcodeprofiles,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=subtitle.clustarr.io,resources=subtitleprofiles;subtitleproviders,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=clustarr.io,resources=iptvproviders;iptvchannels,verbs=get;list;watch;create;update;patch;delete
+
 // EnvToken names the environment variable holding the bearer token the
 // service asks every caller for. It is a secret, so it is read from the
 // environment and is no flag.

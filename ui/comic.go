@@ -25,9 +25,9 @@ import (
 	"time"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -52,9 +52,9 @@ const comicVolumeNumber = actions.VolumeNumber
 // it, when the page says so and reloads.
 func (s *Server) handleComicPage(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(commonv1.MediaKindComic), name)
+	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Comic), name)
 	if !ok {
-		s.notFoundUnlessJustAdded(w, r, ns, string(commonv1.MediaKindComic), name)
+		s.notFoundUnlessJustAdded(w, r, ns, string(mediakind.Comic), name)
 		return
 	}
 	v, err := s.comicPage(r.Context(), item)
@@ -101,7 +101,7 @@ func fillComic(v *views.ComicView, co *catalogv1.Comic) {
 	if t := co.Status.NextPullDate; t != nil {
 		v.NextPull = t.UTC().Format(time.DateOnly)
 	}
-	v.Backdrop = backdropArt(commonv1.MediaKindComic, co.GetUID(), co.Status.Artwork)
+	v.Backdrop = backdropArt(mediakind.Comic, co.GetUID(), co.Status.Artwork)
 	v.Links = comicLinks(co)
 	md := co.Status.Metadata
 	if md == nil {
@@ -184,30 +184,30 @@ func comicVineGUID(resourceType, id string) string {
 // since the comic's routes are the plan's (routes_comics.go).
 func (s *Server) handleComicVolumeSearch(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(commonv1.MediaKindComic), name)
+	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Comic), name)
 	if !ok {
 		notFound(w, r)
 		return
 	}
 	if r.FormValue("interactive") != "true" {
-		_, err := s.opts.Actions.SearchVolume(r.Context(), ns, name)
+		err := s.opts.Actions.SearchVolume(r.Context(), name)
 		s.finishActionWith(w, r, err, "Searching the volume")
 		return
 	}
-	search, aerr := s.opts.Actions.InteractiveVolumeSearch(r.Context(), ns, name)
+	search, aerr := s.opts.Actions.InteractiveVolumeSearch(r.Context(), name)
 	if !isHTMX(r) {
 		if aerr != nil {
 			s.finishAction(w, r, aerr)
 			return
 		}
-		http.Redirect(w, r, searchPanelURL(search)+"?filter=all", http.StatusSeeOther)
+		http.Redirect(w, r, searchPanelURL(ns, search)+"?filter=all", http.StatusSeeOther)
 		return
 	}
 	var p views.SearchPanel
 	if aerr != nil {
-		p = views.SearchPanel{Phase: string(catalogv1.SearchPhaseFailed), Failed: "the search was not started", Error: failureOf(r, aerr), Season: true}
+		p = views.SearchPanel{Phase: searchFailed, Failed: "the search was not started", Error: failureOf(r, aerr), Season: true}
 	} else {
-		p = searchPanel(search, time.Now())
+		p = searchPanel(ns, search, time.Now())
 	}
 	p = withFilter(p, "all")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

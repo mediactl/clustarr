@@ -59,6 +59,8 @@ message AudioStream {
   int32 bitrate_kbps = 8;
   bool default = 9;
   bool commentary = 10;
+  int32 sample_rate_hz = 11;
+  int32 bit_depth = 12;
 }
 
 message SubtitleStream {
@@ -89,6 +91,39 @@ message MediaInfo {
   repeated AudioStream audio = 11;
   repeated SubtitleStream subtitles = 12;
   int32 chapters = 13;
+  // page_count is the pages of a book or an issue.
+  int32 page_count = 14;
+}
+
+// Artwork is one image kept for an item: which it is, where it came from,
+// and the digest of its bytes, which changes when the image does. The
+// image itself is served by the ui, under the item's kind and uid.
+message Artwork {
+  // type is "poster", "fanart", "logo", ...
+  string type = 1;
+  string source = 2;
+  string source_url = 3;
+  string digest = 4;
+  int64 size_bytes = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+// MarkerSegment is one marked stretch of a file: an intro, the credits.
+message MarkerSegment {
+  string kind = 1;
+  int64 start_ms = 2;
+  int64 end_ms = 3;
+  // source is who marked it; empty for the first provider there was.
+  string source = 4;
+}
+
+// FileMarkers are a file's marked segments, or why it has none.
+message FileMarkers {
+  // result is what the lookup came to: "Found", "NotFound", "Error".
+  string result = 1;
+  repeated MarkerSegment segments = 2;
+  // analysis_result is what the file's own analysis came to.
+  string analysis_result = 3;
 }
 
 enum TranscodePhase {
@@ -153,6 +188,14 @@ message MediaFile {
   // sidecars are the subtitle files kept beside it.
   repeated Sidecar sidecars = 18;
   string version = 20;
+  // audio_languages are the languages of the file's audio tracks as the
+  // probe read them, in the tracks' order: empty unless every track says
+  // its own, since one that does not may be any.
+  repeated string audio_languages = 21;
+  FileMarkers markers = 22;
+  // part_index is the file's place among the parts of one item, when its
+  // name or its tags gave it one: an audiobook's parts are read in order.
+  int32 part_index = 23;
 }
 
 // Sidecar is one subtitle file beside a media file.

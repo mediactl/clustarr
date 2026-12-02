@@ -36,6 +36,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -72,7 +73,7 @@ func seasonSearchFixture(t *testing.T) (*ui.Server, client.Client) {
 	season := func(name string, n int32, otherTitles int32, results ...commonv1.ReleaseDecision) *catalogv1.Search {
 		return &catalogv1.Search{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
-			Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindSeries, Name: "andor"}, Season: &n},
+			Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: mediakind.Series, Name: "andor"}, Season: &n},
 			Status: catalogv1.SearchStatus{
 				Phase: catalogv1.SearchPhaseCompleted, OtherTitles: otherTitles, Results: results,
 				IndexerOutcomes: []catalogv1.IndexerOutcome{{Name: "nzbgeek", State: catalogv1.IndexerOutcomeOK, Count: int32(len(results))}},
@@ -97,7 +98,7 @@ func seasonSearchFixture(t *testing.T) (*ui.Server, client.Client) {
 	)
 	episode := &catalogv1.Search{
 		ObjectMeta: metav1.ObjectMeta{Name: "andor-s01e02-ghi56", Namespace: "default"},
-		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "andor-s01e02"}},
+		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: mediakind.Episode, Name: "andor-s01e02"}},
 		Status: catalogv1.SearchStatus{
 			Phase: catalogv1.SearchPhaseCompleted, OtherTitles: 2,
 			IndexerOutcomes: []catalogv1.IndexerOutcome{{Name: "nzbgeek", State: catalogv1.IndexerOutcomeOK, Count: 4}},
@@ -113,12 +114,12 @@ func seasonSearchFixture(t *testing.T) (*ui.Server, client.Client) {
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(series, withPacks, noPacks, episode).
 		WithIndex(&catalogv1.Episode{}, ui.EpisodeSeriesRefField, ui.IndexEpisodeBySeriesRef).Build()
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: commonv1.MediaKindSeries,
+		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
 		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: true,
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Reader:  c,
-		Actions: actions.New(c),
+		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
 	})
 	return srv, c
@@ -159,7 +160,7 @@ func TestTheSeasonButtonsPostToTheirRoutes(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "Searching season 1")
 	got := uiSeasonSearches(t, c)
 	require.Len(t, got, 1)
-	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindSeries, Name: "andor"}, got[0].Spec.MediaRef)
+	require.Equal(t, &commonv1.MediaRef{Kind: mediakind.Series, Name: "andor"}, got[0].Spec.MediaRef)
 	require.NotNil(t, got[0].Spec.Season)
 	require.Equal(t, int32(1), *got[0].Spec.Season)
 	require.True(t, got[0].Spec.GrabBest, "the magnifier grabs the best for each wanted episode")

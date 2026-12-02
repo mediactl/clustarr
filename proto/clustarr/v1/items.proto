@@ -1,0 +1,82 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// ItemService is what an item of the library is asked the same way
+// whatever its kind: a page that lists movies beside series, artists and
+// comics, or a selection across them, names an item by its kind and its id.
+// Each kind's own service answers the same requests of that kind; these are
+// the ones that need no knowledge of it. Every request is carried out after
+// the call answers.
+service ItemService {
+  // SetItemMonitored sets whether an item is monitored. A series that was
+  // unmonitored and is now monitored has every season but its specials
+  // monitored with it: monitoring a series whose seasons stay unmonitored
+  // would look for nothing.
+  rpc SetItemMonitored(SetItemMonitoredRequest) returns (SetItemMonitoredResponse);
+  // RefreshItemMetadata asks for an item's metadata to be fetched again.
+  // An episode and an issue have none of their own: theirs is their
+  // series' and their comic's.
+  rpc RefreshItemMetadata(RefreshItemMetadataRequest) returns (RefreshItemMetadataResponse);
+  // DeleteItem asks for an item's removal from the library, with its files
+  // when asked. An episode and an issue go with their series and their
+  // comic.
+  rpc DeleteItem(DeleteItemRequest) returns (DeleteItemResponse);
+  // CancelItemDelete withdraws a removal that was asked for and has not
+  // been carried out, or one that was refused.
+  rpc CancelItemDelete(CancelItemDeleteRequest) returns (CancelItemDeleteResponse);
+}
+
+message SetItemMonitoredRequest {
+  MediaKind kind = 1;
+  string id = 2;
+  bool monitored = 3;
+}
+
+message SetItemMonitoredResponse {
+  // seasons says the seasons of a series were monitored with it.
+  bool seasons = 1;
+}
+
+message RefreshItemMetadataRequest {
+  MediaKind kind = 1;
+  string id = 2;
+}
+
+message RefreshItemMetadataResponse {}
+
+message DeleteItemRequest {
+  MediaKind kind = 1;
+  string id = 2;
+  // delete_files removes the item's files from disk with it.
+  bool delete_files = 3;
+  // add_exclusion keeps import lists from adding it again.
+  bool add_exclusion = 4;
+}
+
+message DeleteItemResponse {}
+
+message CancelItemDeleteRequest {
+  MediaKind kind = 1;
+  string id = 2;
+}
+
+message CancelItemDeleteResponse {}

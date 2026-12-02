@@ -30,7 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/plex"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -72,7 +72,7 @@ func TestAWebPImageIsOfferedAsJPEG(t *testing.T) {
 		Index: func(ctx context.Context) (*projection.Index, error) {
 			return projection.BuildIndex(ctx, c)
 		},
-		ArtContentType: func(_ commonv1.MediaKind, _ types.UID, it catalogv1.ImageType) string {
+		ArtContentType: func(_ mediakind.Kind, _ types.UID, it catalogv1.ImageType) string {
 			if it == catalogv1.ImageTypeFanart {
 				return "image/webp"
 			}

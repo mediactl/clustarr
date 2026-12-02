@@ -30,8 +30,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -48,7 +48,7 @@ func letteredLibrary(n int) []projection.LibraryItem {
 	for i := range out {
 		out[i] = projection.LibraryItem{
 			Ref:   types.NamespacedName{Namespace: "default", Name: fmt.Sprintf("m-%03d", i)},
-			Kind:  commonv1.MediaKindMovie,
+			Kind:  mediakind.Movie,
 			Tab:   projection.TabMovies,
 			Title: fmt.Sprintf("%c%03d", 'A'+i%26, i),
 		}
@@ -263,7 +263,7 @@ func TestLibraryPageHasSidebarRowsASectionStripAndAJumpBar(t *testing.T) {
 // page belongs to.
 func TestTheItemsTabIsActiveOnItsPage(t *testing.T) {
 	items := letteredLibrary(3)
-	items[1].Kind, items[1].Tab = commonv1.MediaKindSeries, projection.TabTV
+	items[1].Kind, items[1].Tab = mediakind.Series, projection.TabTV
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Library: func(context.Context) []projection.LibraryItem { return items },
 	})

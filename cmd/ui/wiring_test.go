@@ -30,7 +30,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 
-	commonv1alpha1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/internal/cli"
 	uicli "github.com/mediactl/clustarr/internal/cli/ui"
 	"github.com/mediactl/clustarr/pkg/library"
@@ -112,7 +111,9 @@ func useUnreachableKubeconfig(t *testing.T) {
 // the ui holds no requester of its own.
 func TestUIWiresEveryUIOption(t *testing.T) {
 	useUnreachableKubeconfig(t)
-	o := captureUIOptions(t, "--bind-address", "127.0.0.1:0", "--auth-mode", "anonymous")
+	// The data service's address names nothing that listens, as the
+	// kubeconfig does: the connection is made by the first call.
+	o := captureUIOptions(t, "--bind-address", "127.0.0.1:0", "--auth-mode", "anonymous", "--data-address", "127.0.0.1:1")
 	requireEveryUIOptionWired(t, "ui", o)
 	require.NotNil(t, o.TransferProgress, "ui.Options.TransferProgress: the Downloads page's transfer telemetry (A3.9)")
 	require.NotNil(t, o.ImportDetail, "ui.Options.ImportDetail: an entry's import records (A3.9)")
@@ -200,10 +201,20 @@ func requireEveryUIOptionWired(t *testing.T, command string, o ui.Options) {
 	}
 
 	if o.Actions != nil {
-		_, err := o.Actions.SetMonitored(context.Background(), "", commonv1alpha1.MediaKindMovie, "", true)
+		err := o.Actions.WriteSecret(context.Background(), "", "", nil)
 		require.ErrorIs(t, err, actions.ErrInvalid,
-			"%s hands runUI an *actions.Actions with no writer behind it: every action would "+
-				"return ErrNoWriter. Build it with actions.New over a client.Client.", command)
+			"%s hands runUI an *actions.Actions with no writer behind it: every action still made of the "+
+				"cluster would return ErrNoWriter. Build it with actions.New over a client.Client.", command)
+		// An action asked of the data service (ADR-0028) gets as far as the
+		// call: under a context already ended it fails as a call does, where
+		// with no service wired it is refused before one is made.
+		ended, cancel := context.WithCancel(context.Background())
+		cancel()
+		err = o.Actions.SetMonitored(ended, "movie", "x", true)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, actions.ErrNoWriter,
+			"%s hands runUI an *actions.Actions with no data service behind it: every action asked of it "+
+				"would return ErrNoWriter. Give it actions.DataOf the connection --data-address names.", command)
 	}
 }
 

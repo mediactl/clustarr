@@ -34,6 +34,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // AddRequest is one Add New submission (docs/superpowers/specs/
@@ -42,7 +43,7 @@ import (
 // metadata once it exists. Each option field is the kind's own spec field;
 // one a kind does not have is ignored.
 type AddRequest struct {
-	Kind                commonv1.MediaKind
+	Kind                mediakind.Kind
 	Namespace           string
 	Title               string
 	ProviderID          string
@@ -93,9 +94,9 @@ type AddRequest struct {
 // AddableKinds are the kinds AddItem creates: the four library types of
 // the 2026-09-29 design, and since the 2026-11-10 design (§9.1) a Comic,
 // an Audiobook and a standalone Book.
-var AddableKinds = []commonv1.MediaKind{
-	commonv1.MediaKindMovie, commonv1.MediaKindSeries, commonv1.MediaKindArtist, commonv1.MediaKindAuthor,
-	commonv1.MediaKindComic, commonv1.MediaKindAudiobook, commonv1.MediaKindBook,
+var AddableKinds = []mediakind.Kind{
+	mediakind.Movie, mediakind.Series, mediakind.Artist, mediakind.Author,
+	mediakind.Comic, mediakind.Audiobook, mediakind.Book,
 }
 
 // AddItem creates the catalog item req describes, with spec only and under
@@ -150,7 +151,7 @@ func buildItem(req AddRequest) (client.Object, error) {
 	}
 	source := &commonv1.AddSource{} // an empty importListRef: added by hand
 	switch req.Kind {
-	case commonv1.MediaKindMovie:
+	case mediakind.Movie:
 		id, err := positiveID(req.ProviderID)
 		if err != nil {
 			return nil, err
@@ -167,7 +168,7 @@ func buildItem(req AddRequest) (client.Object, error) {
 				Source: source,
 			},
 		}, nil
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		id, err := positiveID(req.ProviderID)
 		if err != nil {
 			return nil, err
@@ -188,7 +189,7 @@ func buildItem(req AddRequest) (client.Object, error) {
 				Source: source,
 			},
 		}, nil
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		return &catalogv1alpha1.Artist{
 			ObjectMeta: metav1.ObjectMeta{Name: names.Artist(req.Title, req.ProviderID), Namespace: req.Namespace},
 			Spec: catalogv1alpha1.ArtistSpec{
@@ -202,7 +203,7 @@ func buildItem(req AddRequest) (client.Object, error) {
 				Source: source,
 			},
 		}, nil
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		return &catalogv1alpha1.Author{
 			ObjectMeta: metav1.ObjectMeta{Name: names.Author(req.Title, req.ProviderID), Namespace: req.Namespace},
 			Spec: catalogv1alpha1.AuthorSpec{
@@ -217,7 +218,7 @@ func buildItem(req AddRequest) (client.Object, error) {
 				Source:          source,
 			},
 		}, nil
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		// The source is the volume's identity with the id (spec.source and
 		// spec.sourceID, both immutable), so it is never guessed from the
 		// id's shape.
@@ -246,7 +247,7 @@ func buildItem(req AddRequest) (client.Object, error) {
 			ObjectMeta: metav1.ObjectMeta{Name: names.Comic(req.Title, req.Source, req.ProviderID), Namespace: req.Namespace},
 			Spec:       spec,
 		}, nil
-	case commonv1.MediaKindAudiobook:
+	case mediakind.Audiobook:
 		spec := catalogv1alpha1.AudiobookSpec{
 			ASIN: req.ProviderID, Region: catalogv1alpha1.AudiobookRegion(req.Region), Monitored: new(req.Monitored),
 			QualityProfileRef: req.QualityProfileRef, RootFolderRef: req.RootFolderRef, Folder: folder,
@@ -264,7 +265,7 @@ func buildItem(req AddRequest) (client.Object, error) {
 			ObjectMeta: metav1.ObjectMeta{Name: names.Audiobook(req.Title, req.ProviderID), Namespace: req.Namespace},
 			Spec:       spec,
 		}, nil
-	case commonv1.MediaKindBook:
+	case mediakind.Book:
 		// A standalone book: no author, so its profile and root folder are
 		// its own (the CRD's rule for a book without an authorRef).
 		if !openLibraryWorkID.MatchString(req.ProviderID) {

@@ -31,9 +31,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -164,9 +163,9 @@ func TestACardsMonitorToggleNeverAnswersWithARow(t *testing.T) {
 	}
 	writer := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(book).Build()
 	h := ui.NewServer(t.Context(), ui.Options{
-		Actions: actions.New(writer),
+		Actions: acts(t, writer, "media"), Data: dataOf(t, writer, "media"),
 		Library: func(context.Context) []projection.LibraryItem {
-			return []projection.LibraryItem{{Ref: types.NamespacedName{Namespace: "media", Name: "dune"}, Kind: commonv1.MediaKindBook, Tab: projection.TabBooks, Title: "Dune"}}
+			return []projection.LibraryItem{{Ref: types.NamespacedName{Namespace: "media", Name: "dune"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Dune"}}
 		},
 	}).Handler()
 	rec := cardPost(t, h, "/library/media/book/dune/monitor", url.Values{"monitored": {"true"}})

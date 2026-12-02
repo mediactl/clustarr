@@ -192,7 +192,7 @@ func buildData(ctx context.Context, address string) (*dataclient.Client, func())
 		logger.Info("no data service address (--data-address, $" + cli.EnvDataAddress + "); the actions asked of it are refused")
 		return nil, func() {}
 	}
-	c, err := dataclient.Dial(address, dataclient.Options{Token: os.Getenv(cli.EnvDataToken)})
+	c, err := dataclient.Dial(address, dataclient.Options{Token: os.Getenv(cli.EnvDataToken), Origin: "ui"})
 	if err != nil {
 		logger.Error(err, "the data service's address; the actions asked of it are refused", "address", address)
 		return nil, func() {}

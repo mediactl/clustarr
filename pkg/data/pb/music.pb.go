@@ -654,7 +654,10 @@ type Artist struct {
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// version is the version read; an update that carries it is refused
 	// when the artist has changed since.
-	Version       string `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	Version string `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	// uid is the item's lasting id: what its artwork is kept under. Output
+	// only.
+	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -804,6 +807,13 @@ func (x *Artist) GetCreatedAt() *timestamppb.Timestamp {
 func (x *Artist) GetVersion() string {
 	if x != nil {
 		return x.Version
+	}
+	return ""
+}
+
+func (x *Artist) GetUid() string {
+	if x != nil {
+		return x.Uid
 	}
 	return ""
 }
@@ -1008,8 +1018,14 @@ type ArtistState struct {
 	// carried out; delete_error why it could not be.
 	DeleteRequested bool   `protobuf:"varint,20,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
 	DeleteError     string `protobuf:"bytes,21,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// delete_files says the removal asked for takes the files too, and
+	// delete_add_exclusion that it keeps import lists from adding the item
+	// again.
+	DeleteFiles        bool       `protobuf:"varint,22,opt,name=delete_files,json=deleteFiles,proto3" json:"delete_files,omitempty"`
+	DeleteAddExclusion bool       `protobuf:"varint,23,opt,name=delete_add_exclusion,json=deleteAddExclusion,proto3" json:"delete_add_exclusion,omitempty"`
+	Artwork            []*Artwork `protobuf:"bytes,24,rep,name=artwork,proto3" json:"artwork,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ArtistState) Reset() {
@@ -1131,6 +1147,27 @@ func (x *ArtistState) GetDeleteError() string {
 		return x.DeleteError
 	}
 	return ""
+}
+
+func (x *ArtistState) GetDeleteFiles() bool {
+	if x != nil {
+		return x.DeleteFiles
+	}
+	return false
+}
+
+func (x *ArtistState) GetDeleteAddExclusion() bool {
+	if x != nil {
+		return x.DeleteAddExclusion
+	}
+	return false
+}
+
+func (x *ArtistState) GetArtwork() []*Artwork {
+	if x != nil {
+		return x.Artwork
+	}
+	return nil
 }
 
 type Medium struct {
@@ -1422,9 +1459,12 @@ type Album struct {
 	Metadata *AlbumMetadata `protobuf:"bytes,30,opt,name=metadata,proto3" json:"metadata,omitempty"`
 	Tracks   []*Track       `protobuf:"bytes,31,rep,name=tracks,proto3" json:"tracks,omitempty"`
 	// state is output only.
-	State         *AlbumState            `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	Version       string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	State     *AlbumState            `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	// uid is the item's lasting id: what its artwork is kept under. Output
+	// only.
+	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1546,6 +1586,13 @@ func (x *Album) GetCreatedAt() *timestamppb.Timestamp {
 func (x *Album) GetVersion() string {
 	if x != nil {
 		return x.Version
+	}
+	return ""
+}
+
+func (x *Album) GetUid() string {
+	if x != nil {
+		return x.Uid
 	}
 	return ""
 }
@@ -1739,19 +1786,26 @@ type AlbumState struct {
 	HasFile        bool                   `protobuf:"varint,5,opt,name=has_file,json=hasFile,proto3" json:"has_file,omitempty"`
 	TrackFileCount int32                  `protobuf:"varint,6,opt,name=track_file_count,json=trackFileCount,proto3" json:"track_file_count,omitempty"`
 	// track_summary is the tracks held of the tracks there are: "9/12".
-	TrackSummary     string                 `protobuf:"bytes,7,opt,name=track_summary,json=trackSummary,proto3" json:"track_summary,omitempty"`
-	FileQuality      *Quality               `protobuf:"bytes,8,opt,name=file_quality,json=fileQuality,proto3" json:"file_quality,omitempty"`
-	FileFormatScore  int32                  `protobuf:"varint,9,opt,name=file_format_score,json=fileFormatScore,proto3" json:"file_format_score,omitempty"`
-	CutoffMet        bool                   `protobuf:"varint,10,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
-	DownloadPhase    DownloadPhase          `protobuf:"varint,11,opt,name=download_phase,json=downloadPhase,proto3,enum=clustarr.v1.DownloadPhase" json:"download_phase,omitempty"`
-	LastSearchedAt   *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
-	LastLiveSearchAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_live_search_at,json=lastLiveSearchAt,proto3" json:"last_live_search_at,omitempty"`
-	Nfo              *NfoState              `protobuf:"bytes,14,opt,name=nfo,proto3" json:"nfo,omitempty"`
-	Downloads        []*Download            `protobuf:"bytes,20,rep,name=downloads,proto3" json:"downloads,omitempty"`
-	DeleteRequested  bool                   `protobuf:"varint,21,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
-	DeleteError      string                 `protobuf:"bytes,22,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	TrackSummary       string                 `protobuf:"bytes,7,opt,name=track_summary,json=trackSummary,proto3" json:"track_summary,omitempty"`
+	FileQuality        *Quality               `protobuf:"bytes,8,opt,name=file_quality,json=fileQuality,proto3" json:"file_quality,omitempty"`
+	FileFormatScore    int32                  `protobuf:"varint,9,opt,name=file_format_score,json=fileFormatScore,proto3" json:"file_format_score,omitempty"`
+	CutoffMet          bool                   `protobuf:"varint,10,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
+	DownloadPhase      DownloadPhase          `protobuf:"varint,11,opt,name=download_phase,json=downloadPhase,proto3,enum=clustarr.v1.DownloadPhase" json:"download_phase,omitempty"`
+	LastSearchedAt     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
+	LastLiveSearchAt   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_live_search_at,json=lastLiveSearchAt,proto3" json:"last_live_search_at,omitempty"`
+	Nfo                *NfoState              `protobuf:"bytes,14,opt,name=nfo,proto3" json:"nfo,omitempty"`
+	Downloads          []*Download            `protobuf:"bytes,20,rep,name=downloads,proto3" json:"downloads,omitempty"`
+	DeleteRequested    bool                   `protobuf:"varint,21,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
+	DeleteError        string                 `protobuf:"bytes,22,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
+	DeleteFiles        bool                   `protobuf:"varint,23,opt,name=delete_files,json=deleteFiles,proto3" json:"delete_files,omitempty"`
+	DeleteAddExclusion bool                   `protobuf:"varint,24,opt,name=delete_add_exclusion,json=deleteAddExclusion,proto3" json:"delete_add_exclusion,omitempty"`
+	Artwork            []*Artwork             `protobuf:"bytes,25,rep,name=artwork,proto3" json:"artwork,omitempty"`
+	// active_download is the id of the download in hand for the album.
+	ActiveDownload *string `protobuf:"bytes,26,opt,name=active_download,json=activeDownload,proto3,oneof" json:"active_download,omitempty"`
+	// grab_pending says a release is chosen and waits out its delay.
+	GrabPending   bool `protobuf:"varint,27,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AlbumState) Reset() {
@@ -1901,6 +1955,41 @@ func (x *AlbumState) GetDeleteError() string {
 		return x.DeleteError
 	}
 	return ""
+}
+
+func (x *AlbumState) GetDeleteFiles() bool {
+	if x != nil {
+		return x.DeleteFiles
+	}
+	return false
+}
+
+func (x *AlbumState) GetDeleteAddExclusion() bool {
+	if x != nil {
+		return x.DeleteAddExclusion
+	}
+	return false
+}
+
+func (x *AlbumState) GetArtwork() []*Artwork {
+	if x != nil {
+		return x.Artwork
+	}
+	return nil
+}
+
+func (x *AlbumState) GetActiveDownload() string {
+	if x != nil && x.ActiveDownload != nil {
+		return *x.ActiveDownload
+	}
+	return ""
+}
+
+func (x *AlbumState) GetGrabPending() bool {
+	if x != nil {
+		return x.GrabPending
+	}
+	return false
 }
 
 type GetArtistRequest struct {
@@ -2963,7 +3052,7 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\x10ArtistAddOptions\x124\n" +
 	"\amonitor\x18\x01 \x01(\x0e2\x1a.clustarr.v1.ArtistMonitorR\amonitor\x121\n" +
 	"\x12search_for_missing\x18\x02 \x01(\bH\x00R\x10searchForMissing\x88\x01\x01B\x15\n" +
-	"\x13_search_for_missing\"\xb1\x06\n" +
+	"\x13_search_for_missing\"\xc3\x06\n" +
 	"\x06Artist\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
 	"\x0fmusic_brainz_id\x18\x02 \x01(\tR\rmusicBrainzId\x12!\n" +
@@ -2985,7 +3074,8 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\x05state\x18( \x01(\v2\x18.clustarr.v1.ArtistStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aversion\x183 \x01(\tR\aversionB\f\n" +
+	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
+	"\x03uid\x184 \x01(\tR\x03uidB\f\n" +
 	"\n" +
 	"_monitoredB\x10\n" +
 	"\x0e_delay_profileB\t\n" +
@@ -3012,7 +3102,7 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\frefreshed_at\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x1a>\n" +
 	"\x10ExternalIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x87\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8c\x06\n" +
 	"\vArtistState\x126\n" +
 	"\n" +
 	"conditions\x18\x01 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
@@ -3030,7 +3120,10 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	" \x01(\x05R\x0ealbumFileCount\x12'\n" +
 	"\x03nfo\x18\v \x01(\v2\x15.clustarr.v1.NfoStateR\x03nfo\x12)\n" +
 	"\x10delete_requested\x18\x14 \x01(\bR\x0fdeleteRequested\x12!\n" +
-	"\fdelete_error\x18\x15 \x01(\tR\vdeleteError\"8\n" +
+	"\fdelete_error\x18\x15 \x01(\tR\vdeleteError\x12!\n" +
+	"\fdelete_files\x18\x16 \x01(\bR\vdeleteFiles\x120\n" +
+	"\x14delete_add_exclusion\x18\x17 \x01(\bR\x12deleteAddExclusion\x12.\n" +
+	"\aartwork\x18\x18 \x03(\v2\x14.clustarr.v1.ArtworkR\aartwork\"8\n" +
 	"\x06Medium\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x16\n" +
 	"\x06format\x18\x02 \x01(\tR\x06format\"\xd8\x02\n" +
@@ -3057,7 +3150,7 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"durationMs\x12\x1a\n" +
 	"\bexplicit\x18\a \x01(\bR\bexplicit\x125\n" +
 	"\n" +
-	"media_file\x18\x14 \x01(\v2\x16.clustarr.v1.MediaFileR\tmediaFile\"\xdd\x04\n" +
+	"media_file\x18\x14 \x01(\v2\x16.clustarr.v1.MediaFileR\tmediaFile\"\xef\x04\n" +
 	"\x05Album\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06artist\x18\x02 \x01(\tR\x06artist\x12(\n" +
@@ -3073,7 +3166,8 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\x05state\x18( \x01(\v2\x17.clustarr.v1.AlbumStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aversion\x183 \x01(\tR\aversionB\f\n" +
+	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
+	"\x03uid\x184 \x01(\tR\x03uidB\f\n" +
 	"\n" +
 	"_monitoredB\x11\n" +
 	"\x0f_any_release_okB\r\n" +
@@ -3102,7 +3196,7 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\frefreshed_at\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x1a>\n" +
 	"\x10ExternalIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x99\x06\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x83\b\n" +
 	"\n" +
 	"AlbumState\x126\n" +
 	"\n" +
@@ -3125,7 +3219,13 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\x03nfo\x18\x0e \x01(\v2\x15.clustarr.v1.NfoStateR\x03nfo\x123\n" +
 	"\tdownloads\x18\x14 \x03(\v2\x15.clustarr.v1.DownloadR\tdownloads\x12)\n" +
 	"\x10delete_requested\x18\x15 \x01(\bR\x0fdeleteRequested\x12!\n" +
-	"\fdelete_error\x18\x16 \x01(\tR\vdeleteError\"\"\n" +
+	"\fdelete_error\x18\x16 \x01(\tR\vdeleteError\x12!\n" +
+	"\fdelete_files\x18\x17 \x01(\bR\vdeleteFiles\x120\n" +
+	"\x14delete_add_exclusion\x18\x18 \x01(\bR\x12deleteAddExclusion\x12.\n" +
+	"\aartwork\x18\x19 \x03(\v2\x14.clustarr.v1.ArtworkR\aartwork\x12,\n" +
+	"\x0factive_download\x18\x1a \x01(\tH\x00R\x0eactiveDownload\x88\x01\x01\x12!\n" +
+	"\fgrab_pending\x18\x1b \x01(\bR\vgrabPendingB\x12\n" +
+	"\x10_active_download\"\"\n" +
 	"\x10GetArtistRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\xdc\x01\n" +
 	"\x12ListArtistsRequest\x12\x1b\n" +
@@ -3300,11 +3400,12 @@ var file_clustarr_v1_music_proto_goTypes = []any{
 	(MonitorNewItems)(0),                 // 41: clustarr.v1.MonitorNewItems
 	(*Image)(nil),                        // 42: clustarr.v1.Image
 	(*Condition)(nil),                    // 43: clustarr.v1.Condition
-	(*MediaFile)(nil),                    // 44: clustarr.v1.MediaFile
-	(*Quality)(nil),                      // 45: clustarr.v1.Quality
-	(DownloadPhase)(0),                   // 46: clustarr.v1.DownloadPhase
-	(*Download)(nil),                     // 47: clustarr.v1.Download
-	(*fieldmaskpb.FieldMask)(nil),        // 48: google.protobuf.FieldMask
+	(*Artwork)(nil),                      // 44: clustarr.v1.Artwork
+	(*MediaFile)(nil),                    // 45: clustarr.v1.MediaFile
+	(*Quality)(nil),                      // 46: clustarr.v1.Quality
+	(DownloadPhase)(0),                   // 47: clustarr.v1.DownloadPhase
+	(*Download)(nil),                     // 48: clustarr.v1.Download
+	(*fieldmaskpb.FieldMask)(nil),        // 49: google.protobuf.FieldMask
 }
 var file_clustarr_v1_music_proto_depIdxs = []int32{
 	40, // 0: clustarr.v1.NfoState.written_at:type_name -> google.protobuf.Timestamp
@@ -3327,66 +3428,68 @@ var file_clustarr_v1_music_proto_depIdxs = []int32{
 	40, // 17: clustarr.v1.ArtistState.next_release_date:type_name -> google.protobuf.Timestamp
 	40, // 18: clustarr.v1.ArtistState.previous_release_date:type_name -> google.protobuf.Timestamp
 	7,  // 19: clustarr.v1.ArtistState.nfo:type_name -> clustarr.v1.NfoState
-	40, // 20: clustarr.v1.ReleaseSummary.release_date:type_name -> google.protobuf.Timestamp
-	13, // 21: clustarr.v1.ReleaseSummary.media:type_name -> clustarr.v1.Medium
-	44, // 22: clustarr.v1.Track.media_file:type_name -> clustarr.v1.MediaFile
-	5,  // 23: clustarr.v1.Album.artwork:type_name -> clustarr.v1.ArtworkOverride
-	17, // 24: clustarr.v1.Album.metadata:type_name -> clustarr.v1.AlbumMetadata
-	15, // 25: clustarr.v1.Album.tracks:type_name -> clustarr.v1.Track
-	18, // 26: clustarr.v1.Album.state:type_name -> clustarr.v1.AlbumState
-	40, // 27: clustarr.v1.Album.created_at:type_name -> google.protobuf.Timestamp
-	40, // 28: clustarr.v1.AlbumMetadata.release_date:type_name -> google.protobuf.Timestamp
-	14, // 29: clustarr.v1.AlbumMetadata.releases:type_name -> clustarr.v1.ReleaseSummary
-	42, // 30: clustarr.v1.AlbumMetadata.images:type_name -> clustarr.v1.Image
-	3,  // 31: clustarr.v1.AlbumMetadata.ratings:type_name -> clustarr.v1.Rating
-	39, // 32: clustarr.v1.AlbumMetadata.external_ids:type_name -> clustarr.v1.AlbumMetadata.ExternalIdsEntry
-	40, // 33: clustarr.v1.AlbumMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
-	43, // 34: clustarr.v1.AlbumState.conditions:type_name -> clustarr.v1.Condition
-	0,  // 35: clustarr.v1.AlbumState.phase:type_name -> clustarr.v1.LeafPhase
-	45, // 36: clustarr.v1.AlbumState.file_quality:type_name -> clustarr.v1.Quality
-	46, // 37: clustarr.v1.AlbumState.download_phase:type_name -> clustarr.v1.DownloadPhase
-	40, // 38: clustarr.v1.AlbumState.last_searched_at:type_name -> google.protobuf.Timestamp
-	40, // 39: clustarr.v1.AlbumState.last_live_search_at:type_name -> google.protobuf.Timestamp
-	7,  // 40: clustarr.v1.AlbumState.nfo:type_name -> clustarr.v1.NfoState
-	47, // 41: clustarr.v1.AlbumState.downloads:type_name -> clustarr.v1.Download
-	10, // 42: clustarr.v1.ListArtistsResponse.artists:type_name -> clustarr.v1.Artist
-	10, // 43: clustarr.v1.CreateArtistRequest.artist:type_name -> clustarr.v1.Artist
-	10, // 44: clustarr.v1.UpdateArtistRequest.artist:type_name -> clustarr.v1.Artist
-	48, // 45: clustarr.v1.UpdateArtistRequest.update_mask:type_name -> google.protobuf.FieldMask
-	16, // 46: clustarr.v1.ListAlbumsResponse.albums:type_name -> clustarr.v1.Album
-	16, // 47: clustarr.v1.UpdateAlbumRequest.album:type_name -> clustarr.v1.Album
-	48, // 48: clustarr.v1.UpdateAlbumRequest.update_mask:type_name -> google.protobuf.FieldMask
-	19, // 49: clustarr.v1.ArtistService.GetArtist:input_type -> clustarr.v1.GetArtistRequest
-	20, // 50: clustarr.v1.ArtistService.ListArtists:input_type -> clustarr.v1.ListArtistsRequest
-	22, // 51: clustarr.v1.ArtistService.CreateArtist:input_type -> clustarr.v1.CreateArtistRequest
-	23, // 52: clustarr.v1.ArtistService.UpdateArtist:input_type -> clustarr.v1.UpdateArtistRequest
-	24, // 53: clustarr.v1.ArtistService.DeleteArtist:input_type -> clustarr.v1.DeleteArtistRequest
-	26, // 54: clustarr.v1.ArtistService.RefreshArtistMetadata:input_type -> clustarr.v1.RefreshArtistMetadataRequest
-	27, // 55: clustarr.v1.ArtistService.SearchArtist:input_type -> clustarr.v1.SearchArtistRequest
-	29, // 56: clustarr.v1.AlbumService.GetAlbum:input_type -> clustarr.v1.GetAlbumRequest
-	30, // 57: clustarr.v1.AlbumService.ListAlbums:input_type -> clustarr.v1.ListAlbumsRequest
-	32, // 58: clustarr.v1.AlbumService.UpdateAlbum:input_type -> clustarr.v1.UpdateAlbumRequest
-	33, // 59: clustarr.v1.AlbumService.DeleteAlbum:input_type -> clustarr.v1.DeleteAlbumRequest
-	35, // 60: clustarr.v1.AlbumService.RefreshAlbumMetadata:input_type -> clustarr.v1.RefreshAlbumMetadataRequest
-	36, // 61: clustarr.v1.AlbumService.SearchAlbum:input_type -> clustarr.v1.SearchAlbumRequest
-	10, // 62: clustarr.v1.ArtistService.GetArtist:output_type -> clustarr.v1.Artist
-	21, // 63: clustarr.v1.ArtistService.ListArtists:output_type -> clustarr.v1.ListArtistsResponse
-	10, // 64: clustarr.v1.ArtistService.CreateArtist:output_type -> clustarr.v1.Artist
-	10, // 65: clustarr.v1.ArtistService.UpdateArtist:output_type -> clustarr.v1.Artist
-	25, // 66: clustarr.v1.ArtistService.DeleteArtist:output_type -> clustarr.v1.DeleteArtistResponse
-	10, // 67: clustarr.v1.ArtistService.RefreshArtistMetadata:output_type -> clustarr.v1.Artist
-	28, // 68: clustarr.v1.ArtistService.SearchArtist:output_type -> clustarr.v1.SearchArtistResponse
-	16, // 69: clustarr.v1.AlbumService.GetAlbum:output_type -> clustarr.v1.Album
-	31, // 70: clustarr.v1.AlbumService.ListAlbums:output_type -> clustarr.v1.ListAlbumsResponse
-	16, // 71: clustarr.v1.AlbumService.UpdateAlbum:output_type -> clustarr.v1.Album
-	34, // 72: clustarr.v1.AlbumService.DeleteAlbum:output_type -> clustarr.v1.DeleteAlbumResponse
-	16, // 73: clustarr.v1.AlbumService.RefreshAlbumMetadata:output_type -> clustarr.v1.Album
-	37, // 74: clustarr.v1.AlbumService.SearchAlbum:output_type -> clustarr.v1.SearchAlbumResponse
-	62, // [62:75] is the sub-list for method output_type
-	49, // [49:62] is the sub-list for method input_type
-	49, // [49:49] is the sub-list for extension type_name
-	49, // [49:49] is the sub-list for extension extendee
-	0,  // [0:49] is the sub-list for field type_name
+	44, // 20: clustarr.v1.ArtistState.artwork:type_name -> clustarr.v1.Artwork
+	40, // 21: clustarr.v1.ReleaseSummary.release_date:type_name -> google.protobuf.Timestamp
+	13, // 22: clustarr.v1.ReleaseSummary.media:type_name -> clustarr.v1.Medium
+	45, // 23: clustarr.v1.Track.media_file:type_name -> clustarr.v1.MediaFile
+	5,  // 24: clustarr.v1.Album.artwork:type_name -> clustarr.v1.ArtworkOverride
+	17, // 25: clustarr.v1.Album.metadata:type_name -> clustarr.v1.AlbumMetadata
+	15, // 26: clustarr.v1.Album.tracks:type_name -> clustarr.v1.Track
+	18, // 27: clustarr.v1.Album.state:type_name -> clustarr.v1.AlbumState
+	40, // 28: clustarr.v1.Album.created_at:type_name -> google.protobuf.Timestamp
+	40, // 29: clustarr.v1.AlbumMetadata.release_date:type_name -> google.protobuf.Timestamp
+	14, // 30: clustarr.v1.AlbumMetadata.releases:type_name -> clustarr.v1.ReleaseSummary
+	42, // 31: clustarr.v1.AlbumMetadata.images:type_name -> clustarr.v1.Image
+	3,  // 32: clustarr.v1.AlbumMetadata.ratings:type_name -> clustarr.v1.Rating
+	39, // 33: clustarr.v1.AlbumMetadata.external_ids:type_name -> clustarr.v1.AlbumMetadata.ExternalIdsEntry
+	40, // 34: clustarr.v1.AlbumMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
+	43, // 35: clustarr.v1.AlbumState.conditions:type_name -> clustarr.v1.Condition
+	0,  // 36: clustarr.v1.AlbumState.phase:type_name -> clustarr.v1.LeafPhase
+	46, // 37: clustarr.v1.AlbumState.file_quality:type_name -> clustarr.v1.Quality
+	47, // 38: clustarr.v1.AlbumState.download_phase:type_name -> clustarr.v1.DownloadPhase
+	40, // 39: clustarr.v1.AlbumState.last_searched_at:type_name -> google.protobuf.Timestamp
+	40, // 40: clustarr.v1.AlbumState.last_live_search_at:type_name -> google.protobuf.Timestamp
+	7,  // 41: clustarr.v1.AlbumState.nfo:type_name -> clustarr.v1.NfoState
+	48, // 42: clustarr.v1.AlbumState.downloads:type_name -> clustarr.v1.Download
+	44, // 43: clustarr.v1.AlbumState.artwork:type_name -> clustarr.v1.Artwork
+	10, // 44: clustarr.v1.ListArtistsResponse.artists:type_name -> clustarr.v1.Artist
+	10, // 45: clustarr.v1.CreateArtistRequest.artist:type_name -> clustarr.v1.Artist
+	10, // 46: clustarr.v1.UpdateArtistRequest.artist:type_name -> clustarr.v1.Artist
+	49, // 47: clustarr.v1.UpdateArtistRequest.update_mask:type_name -> google.protobuf.FieldMask
+	16, // 48: clustarr.v1.ListAlbumsResponse.albums:type_name -> clustarr.v1.Album
+	16, // 49: clustarr.v1.UpdateAlbumRequest.album:type_name -> clustarr.v1.Album
+	49, // 50: clustarr.v1.UpdateAlbumRequest.update_mask:type_name -> google.protobuf.FieldMask
+	19, // 51: clustarr.v1.ArtistService.GetArtist:input_type -> clustarr.v1.GetArtistRequest
+	20, // 52: clustarr.v1.ArtistService.ListArtists:input_type -> clustarr.v1.ListArtistsRequest
+	22, // 53: clustarr.v1.ArtistService.CreateArtist:input_type -> clustarr.v1.CreateArtistRequest
+	23, // 54: clustarr.v1.ArtistService.UpdateArtist:input_type -> clustarr.v1.UpdateArtistRequest
+	24, // 55: clustarr.v1.ArtistService.DeleteArtist:input_type -> clustarr.v1.DeleteArtistRequest
+	26, // 56: clustarr.v1.ArtistService.RefreshArtistMetadata:input_type -> clustarr.v1.RefreshArtistMetadataRequest
+	27, // 57: clustarr.v1.ArtistService.SearchArtist:input_type -> clustarr.v1.SearchArtistRequest
+	29, // 58: clustarr.v1.AlbumService.GetAlbum:input_type -> clustarr.v1.GetAlbumRequest
+	30, // 59: clustarr.v1.AlbumService.ListAlbums:input_type -> clustarr.v1.ListAlbumsRequest
+	32, // 60: clustarr.v1.AlbumService.UpdateAlbum:input_type -> clustarr.v1.UpdateAlbumRequest
+	33, // 61: clustarr.v1.AlbumService.DeleteAlbum:input_type -> clustarr.v1.DeleteAlbumRequest
+	35, // 62: clustarr.v1.AlbumService.RefreshAlbumMetadata:input_type -> clustarr.v1.RefreshAlbumMetadataRequest
+	36, // 63: clustarr.v1.AlbumService.SearchAlbum:input_type -> clustarr.v1.SearchAlbumRequest
+	10, // 64: clustarr.v1.ArtistService.GetArtist:output_type -> clustarr.v1.Artist
+	21, // 65: clustarr.v1.ArtistService.ListArtists:output_type -> clustarr.v1.ListArtistsResponse
+	10, // 66: clustarr.v1.ArtistService.CreateArtist:output_type -> clustarr.v1.Artist
+	10, // 67: clustarr.v1.ArtistService.UpdateArtist:output_type -> clustarr.v1.Artist
+	25, // 68: clustarr.v1.ArtistService.DeleteArtist:output_type -> clustarr.v1.DeleteArtistResponse
+	10, // 69: clustarr.v1.ArtistService.RefreshArtistMetadata:output_type -> clustarr.v1.Artist
+	28, // 70: clustarr.v1.ArtistService.SearchArtist:output_type -> clustarr.v1.SearchArtistResponse
+	16, // 71: clustarr.v1.AlbumService.GetAlbum:output_type -> clustarr.v1.Album
+	31, // 72: clustarr.v1.AlbumService.ListAlbums:output_type -> clustarr.v1.ListAlbumsResponse
+	16, // 73: clustarr.v1.AlbumService.UpdateAlbum:output_type -> clustarr.v1.Album
+	34, // 74: clustarr.v1.AlbumService.DeleteAlbum:output_type -> clustarr.v1.DeleteAlbumResponse
+	16, // 75: clustarr.v1.AlbumService.RefreshAlbumMetadata:output_type -> clustarr.v1.Album
+	37, // 76: clustarr.v1.AlbumService.SearchAlbum:output_type -> clustarr.v1.SearchAlbumResponse
+	64, // [64:77] is the sub-list for method output_type
+	51, // [51:64] is the sub-list for method input_type
+	51, // [51:51] is the sub-list for extension type_name
+	51, // [51:51] is the sub-list for extension extendee
+	0,  // [0:51] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_music_proto_init() }
@@ -3398,6 +3501,7 @@ func file_clustarr_v1_music_proto_init() {
 	file_clustarr_v1_music_proto_msgTypes[6].OneofWrappers = []any{}
 	file_clustarr_v1_music_proto_msgTypes[7].OneofWrappers = []any{}
 	file_clustarr_v1_music_proto_msgTypes[13].OneofWrappers = []any{}
+	file_clustarr_v1_music_proto_msgTypes[15].OneofWrappers = []any{}
 	file_clustarr_v1_music_proto_msgTypes[17].OneofWrappers = []any{}
 	file_clustarr_v1_music_proto_msgTypes[27].OneofWrappers = []any{}
 	type x struct{}

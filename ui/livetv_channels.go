@@ -22,6 +22,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -29,10 +30,10 @@ import (
 	"strconv"
 	"strings"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/iptv/filter"
 	"github.com/mediactl/clustarr/pkg/iptv/lineup"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
@@ -299,14 +300,17 @@ func (s *Server) handleEditChannel(w http.ResponseWriter, r *http.Request) {
 		e.Number, e.Active = nil, nil
 	}
 	if e != (actions.ChannelEdit{Name: name, Generation: gen}) {
-		patched, err := s.opts.Actions.EditChannels(r.Context(), ns, []actions.ChannelEdit{e})
+		edited, err := s.opts.Actions.EditChannels(r.Context(), []actions.ChannelEdit{e})
 		if err != nil {
 			s.answerInPlace(w, r, err)
 			return
 		}
+		// The row is drawn from the page's read of the channel with its
+		// settings as the edit left them: the read may not have seen the
+		// write yet.
 		for i := range in.Channels {
-			if in.Channels[i].Namespace == ns && in.Channels[i].Name == name && len(patched) == 1 {
-				in.Channels[i] = *patched[0]
+			if in.Channels[i].Namespace == ns && in.Channels[i].Name == name && len(edited) == 1 {
+				setChannel(&in.Channels[i], edited[0])
 			}
 		}
 	}
@@ -322,6 +326,27 @@ func (s *Server) handleEditChannel(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+	}
+}
+
+// setChannel sets a channel as the page read it to the settings the data
+// service answered an edit with.
+func setChannel(ch *clustarrv1.IPTVChannel, m *pb.IptvChannel) {
+	sp := &ch.Spec
+	sp.Active, sp.Number, sp.Name, sp.Group, sp.Logo, sp.Category = m.GetActive(), m.GetNumber(), m.GetName(), m.GetGroup(), m.GetLogo(), m.Category
+	ch.Generation = m.GetGeneration()
+	guide := m.GetEpg()
+	if guide == nil {
+		sp.EPG = nil
+		return
+	}
+	if sp.EPG == nil {
+		sp.EPG = &clustarrv1.ChannelEPG{}
+	}
+	sp.EPG.ChannelID, sp.EPG.Dummy, sp.EPG.DummyMinutes = guide.GetChannelId(), guide.GetDummy(), guide.DummyMinutes
+	sp.EPG.Plex = nil
+	if plex := guide.GetPlex(); plex != nil {
+		sp.EPG.Plex = &clustarrv1.ChannelPlex{Station: plex.GetStation(), Off: plex.GetOff()}
 	}
 }
 
@@ -504,13 +529,13 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 			refs[it.ch.Namespace] = append(refs[it.ch.Namespace], actions.ChannelRef{Name: it.ch.Name, Generation: it.gen})
 		}
 		for _, ns := range nsOrder {
-			if _, err = s.opts.Actions.DeleteChannels(r.Context(), ns, refs[ns]); err != nil {
+			if _, err = s.opts.Actions.DeleteChannels(r.Context(), refs[ns]); err != nil {
 				break
 			}
 		}
 	} else {
 		for _, ns := range nsOrder {
-			if _, err = s.opts.Actions.EditChannels(r.Context(), ns, byNS[ns]); err != nil {
+			if _, err = s.opts.Actions.EditChannels(r.Context(), byNS[ns]); err != nil {
 				break
 			}
 		}
@@ -746,12 +771,12 @@ func (s *Server) handleAddChannel(w http.ResponseWriter, r *http.Request) {
 	key, name := r.PostForm.Get("key"), strings.TrimSpace(r.PostForm.Get("name"))
 	entry := views.PlaylistPaneEntry{ID: paneEntryID(key), Key: key, Name: name, Provider: p.Namespace + "/" + p.Name, Candidate: true}
 	s.planMarks(r.Context(), p).mark(&entry)
-	ch, err := s.opts.Actions.AddChannel(r.Context(), p.Namespace, p.Name, key, nextChannelNumber(in, p), name)
+	ch, err := s.opts.Actions.AddChannel(r.Context(), p.Name, key, nextChannelNumber(in, p), name)
 	switch {
 	case err == nil:
-		entry.Number = ch.Spec.Number
+		entry.Number = ch.GetNumber()
 		w.Header().Set("HX-Trigger", "channels-changed")
-	case !apierrors.IsAlreadyExists(err):
+	case !errors.Is(err, actions.ErrConflict):
 		s.answerInPlace(w, r, err)
 		return
 	default: // added before: the row names the channel it is

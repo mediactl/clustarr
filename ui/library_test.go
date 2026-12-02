@@ -36,9 +36,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -73,7 +72,7 @@ func TestLibraryPageRendersWithoutACluster(t *testing.T) {
 func TestLibraryPageRendersItemsWithDataAttributes(t *testing.T) {
 	item := projection.LibraryItem{
 		Ref:       types.NamespacedName{Namespace: "default", Name: "arrival"},
-		Kind:      commonv1.MediaKindMovie,
+		Kind:      mediakind.Movie,
 		Tab:       projection.TabMovies,
 		Title:     "Arrival",
 		Monitored: true,
@@ -106,7 +105,7 @@ func TestLibraryPageShowsAnUnevaluatedCutoffAsAWarning(t *testing.T) {
 	for _, phase := range []string{"CutoffUnevaluated", "CutoffUnmet"} {
 		item := projection.LibraryItem{
 			Ref:  types.NamespacedName{Namespace: "default", Name: "arrival"},
-			Kind: commonv1.MediaKindMovie, Tab: projection.TabMovies, Title: "Arrival", Monitored: true, Phase: phase, HasFile: true,
+			Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Arrival", Monitored: true, Phase: phase, HasFile: true,
 		}
 		srv := ui.NewServer(t.Context(), ui.Options{
 			Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
@@ -127,7 +126,7 @@ func TestLibraryPageShowsTranscodedAsDone(t *testing.T) {
 	for _, phase := range []string{"Transcoded", "Imported"} {
 		item := projection.LibraryItem{
 			Ref:  types.NamespacedName{Namespace: "default", Name: "arrival"},
-			Kind: commonv1.MediaKindMovie, Tab: projection.TabMovies, Title: "Arrival", Monitored: true, Phase: phase, HasFile: true,
+			Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Arrival", Monitored: true, Phase: phase, HasFile: true,
 		}
 		srv := ui.NewServer(t.Context(), ui.Options{
 			Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
@@ -175,7 +174,7 @@ func TestLibraryPageRescanIsEnabledOnlyForATabWithARootFolder(t *testing.T) {
 func TestLibraryDetailPageRendersActionsAndAttributes(t *testing.T) {
 	item := projection.LibraryItem{
 		Ref:       types.NamespacedName{Namespace: "default", Name: "arrival"},
-		Kind:      commonv1.MediaKindMovie,
+		Kind:      mediakind.Movie,
 		Tab:       projection.TabMovies,
 		Title:     "Arrival",
 		Monitored: true,
@@ -266,7 +265,7 @@ func TestSetMonitoredActionSucceedsAndRedirects(t *testing.T) {
 	}
 	writer := fake.NewClientBuilder().WithScheme(scheme).WithObjects(movie).Build()
 
-	srv := ui.NewServer(t.Context(), ui.Options{Actions: actions.New(writer)})
+	srv := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, writer, "default"), Data: dataOf(t, writer, "default")})
 	rec := httptest.NewRecorder()
 	form := url.Values{"monitored": {"false"}, "return": {"/library/default/movie/arrival"}}
 	req := httptest.NewRequest(http.MethodPost, "/library/default/movie/arrival/monitor", strings.NewReader(form.Encode()))
@@ -284,12 +283,16 @@ func TestSetMonitoredActionSucceedsAndRedirects(t *testing.T) {
 
 // TestRescanActionSucceedsAndRedirects proves the "rescan" action creates a
 // LibraryScan of the named RootFolder and redirects to /library by default
-// when the form supplies no "return" field.
+// when the form supplies no "return" field; a root folder that is not
+// there is not found, and no scan is made of it.
 func TestRescanActionSucceedsAndRedirects(t *testing.T) {
 	scheme := libraryTestScheme(t)
-	writer := fake.NewClientBuilder().WithScheme(scheme).Build()
+	writer := fake.NewClientBuilder().WithScheme(scheme).WithObjects(&catalogv1.RootFolder{
+		ObjectMeta: metav1.ObjectMeta{Name: "movies", Namespace: "default"},
+		Spec:       catalogv1.RootFolderSpec{Path: "/data/media/movies", Kind: catalogv1.RootFolderKindMovie},
+	}).Build()
 
-	srv := ui.NewServer(t.Context(), ui.Options{Actions: actions.New(writer)})
+	srv := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, writer, "default"), Data: dataOf(t, writer, "default")})
 	rec := httptest.NewRecorder()
 	form := url.Values{"namespace": {"default"}, "rootFolder": {"movies"}}
 	req := httptest.NewRequest(http.MethodPost, "/library/rescan", strings.NewReader(form.Encode()))
@@ -303,6 +306,15 @@ func TestRescanActionSucceedsAndRedirects(t *testing.T) {
 	require.NoError(t, writer.List(t.Context(), &scans))
 	require.Len(t, scans.Items, 1)
 	require.Equal(t, "movies", scans.Items[0].Spec.RootFolderRef)
+
+	rec = httptest.NewRecorder()
+	form = url.Values{"namespace": {"default"}, "rootFolder": {"nothing"}}
+	req = httptest.NewRequest(http.MethodPost, "/library/rescan", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusNotFound, rec.Code)
+	require.NoError(t, writer.List(t.Context(), &scans))
+	require.Len(t, scans.Items, 1)
 }
 
 // TestRescanActionScansEveryRootFolderOfTheTab: the page's single Rescan
@@ -320,8 +332,10 @@ func TestRescanActionScansEveryRootFolderOfTheTab(t *testing.T) {
 	}
 	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
 		folder("movies", catalogv1.RootFolderKindMovie), folder("movies-4k", catalogv1.RootFolderKindMovie), folder("tv", catalogv1.RootFolderKindSeries)).Build()
-	writer := fake.NewClientBuilder().WithScheme(scheme).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: reader, Actions: actions.New(writer)})
+	// The data service scans the root folders it holds itself: the ones
+	// the page listed.
+	writer := reader
+	srv := ui.NewServer(t.Context(), ui.Options{Reader: reader, Actions: acts(t, writer, "default"), Data: dataOf(t, writer, "default")})
 
 	post := func(form url.Values) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -369,7 +383,7 @@ func TestLibraryNavLinksOnEveryPage(t *testing.T) {
 // on a real timer.
 func TestLibraryEventsStreamReflectsAStatusChangeBetweenTicks(t *testing.T) {
 	wanted := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: commonv1.MediaKindMovie,
+		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Monitored: true, Phase: "Wanted",
 	}
 	imported := wanted
@@ -441,13 +455,13 @@ func TestLibraryRedirectsToTheMoviesTabAndRefusesOtherTabs(t *testing.T) {
 
 func tabFixtures() (movie, series projection.LibraryItem) {
 	movie = projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: commonv1.MediaKindMovie,
+		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Year: 2016,
-		Poster:            projection.ArtURL(commonv1.MediaKindMovie, "arrival-uid", catalogv1.ImageTypePoster, "arrival-digest"),
+		Poster:            projection.ArtURL(mediakind.Movie, "arrival-uid", catalogv1.ImageTypePoster, "arrival-digest"),
 		QualityProfileRef: "hd-bluray-web", Monitored: true, Phase: "Imported", HasFile: true,
 	}
 	series = projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: commonv1.MediaKindSeries,
+		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
 		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: false,
 	}
 	return movie, series
@@ -544,7 +558,7 @@ func TestMonitoringAnUnmonitoredSeriesMonitorsItsSeasons(t *testing.T) {
 		Status: catalogv1.SeriesStatus{Seasons: []catalogv1.SeasonStatus{{Number: 1}, {Number: 2}}},
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(off, on).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: actions.New(c)})
+	srv := ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: acts(t, c, "default"), Data: dataOf(t, c, "default")})
 	monitor := func(name string) {
 		rec := httptest.NewRecorder()
 		form := url.Values{"monitored": {"true"}, "return": {"/library/default/series/" + name}}

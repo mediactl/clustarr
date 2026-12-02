@@ -21,10 +21,10 @@ import (
 	"fmt"
 	"strings"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/table"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // The Files table's columns per kind (2026-11-10 design §9.6: "FileRow
@@ -49,11 +49,11 @@ const (
 
 // columnsFor picks a kind's columns; an unknown or empty kind takes the
 // video columns, as the movie page always did.
-func columnsFor(kind commonv1.MediaKind) fileColumns {
+func columnsFor(kind mediakind.Kind) fileColumns {
 	switch kind {
-	case commonv1.MediaKindAlbum, commonv1.MediaKindAudiobook:
+	case mediakind.Album, mediakind.Audiobook:
 		return audioColumns
-	case commonv1.MediaKindBook, commonv1.MediaKindIssue:
+	case mediakind.Book, mediakind.Issue:
 		return bookColumns
 	default:
 		return videoColumns
@@ -62,7 +62,7 @@ func columnsFor(kind commonv1.MediaKind) fileColumns {
 
 // FilesKind is the kind a Files table's header is drawn for: the first
 // row's, "" (the video columns) for no rows.
-func FilesKind(files []FileRow) commonv1.MediaKind {
+func FilesKind(files []FileRow) mediakind.Kind {
 	if len(files) == 0 {
 		return ""
 	}
@@ -70,7 +70,7 @@ func FilesKind(files []FileRow) commonv1.MediaKind {
 }
 
 // FileHeads are the Files table's header cells for kind's columns.
-func FileHeads(kind commonv1.MediaKind) templ.Component {
+func FileHeads(kind mediakind.Kind) templ.Component {
 	heads := []templ.Component{fileHead("Relative Path", "")}
 	switch columnsFor(kind) {
 	case audioColumns:
@@ -345,7 +345,7 @@ func upperCodec(c string) string {
 }
 
 // fileGlyph is a file's glyph by its kind.
-func fileGlyph(kind commonv1.MediaKind) string {
+func fileGlyph(kind mediakind.Kind) string {
 	switch columnsFor(kind) {
 	case audioColumns:
 		return "file-music"

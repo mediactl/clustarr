@@ -59,7 +59,6 @@ import templruntime "github.com/a-h/templ/runtime"
 import (
 	"context"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/field"
@@ -67,12 +66,13 @@ import (
 	"github.com/mediactl/clustarr/ui/components/input"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/textarea"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // ImageSettable is whether d's item takes an image set: a movie or a
 // series, the kinds with a Plex provider.
 func ImageSettable(d Detail) bool {
-	return d.Item.Kind == commonv1.MediaKindMovie || d.Item.Kind == commonv1.MediaKindSeries
+	return d.Item.Kind == mediakind.Movie || d.Item.Kind == mediakind.Series
 }
 
 // imageSetDialog is the toolbar's Image Set: paste a MediUX or ThePosterDB
@@ -255,7 +255,7 @@ func imageSetSheet(d Detail, trigger templ.Component) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if d.Item.Kind == commonv1.MediaKindSeries {
+			if d.Item.Kind == mediakind.Series {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "each season's poster and each episode's thumbnail replace theirs; ")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

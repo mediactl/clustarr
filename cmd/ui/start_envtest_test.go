@@ -37,12 +37,12 @@ import (
 
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1alpha1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	uicli "github.com/mediactl/clustarr/internal/cli/ui"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/test/librarytest"
 	"github.com/mediactl/clustarr/test/starttest"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // TestUIStartsAndServes starts the real ui command (cmd/ui's root, ui.Run
@@ -262,7 +262,7 @@ func verifyUI(t *testing.T, cfg *rest.Config, addr, suffix string) {
 		}
 		found = true
 		t.Cleanup(func() { _ = c.Delete(context.Background(), s) })
-		if s.Spec.MediaRef.Kind != commonv1alpha1.MediaKindMovie {
+		if s.Spec.MediaRef.Kind != mediakind.Movie {
 			t.Errorf("the UI's Search names kind %q, want movie", s.Spec.MediaRef.Kind)
 		}
 		var byUI bool

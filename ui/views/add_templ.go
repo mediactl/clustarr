@@ -17,7 +17,6 @@ import (
 	"strings"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
@@ -30,6 +29,7 @@ import (
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/togglegroup"
 	"github.com/mediactl/clustarr/ui/components/utils"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -46,7 +46,7 @@ type AddIDKey struct {
 // AddKind is Add New for one library tab (ui/add.go's addKinds).
 type AddKind struct {
 	Tab         projection.Tab
-	Kind        commonv1.MediaKind
+	Kind        mediakind.Kind
 	Label       string
 	IDKey       string
 	RootKind    catalogv1.RootFolderKind
@@ -1788,7 +1788,7 @@ func addForm(d AddResultsData, h AddHit) templ.Component {
 						return templ_7745c5c3_Err
 					}
 				}
-				if d.Kind.Kind == commonv1.MediaKindAudiobook && len(h.Authors) > 0 {
+				if d.Kind.Kind == mediakind.Audiobook && len(h.Authors) > 0 {
 					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 80, "<input type=\"hidden\" name=\"authorName\" value=\"")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
@@ -1835,12 +1835,12 @@ func addForm(d AddResultsData, h AddHit) templ.Component {
 					}
 				}
 				switch d.Kind.Kind {
-				case commonv1.MediaKindMovie:
+				case mediakind.Movie:
 					templ_7745c5c3_Err = addSelect("minimumAvailability", h.ID, "Minimum availability", []AddOption{{Value: "announced", Label: "Announced"}, {Value: "inCinemas", Label: "In cinemas"}, {Value: "released", Label: "Released"}}, posted(d, h, "minimumAvailability", "released")).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-				case commonv1.MediaKindSeries:
+				case mediakind.Series:
 					if len(d.Kind.SeriesTypes) > 0 {
 						templ_7745c5c3_Err = addSelect("seriesType", h.ID, "Series type", d.Kind.SeriesTypes, posted(d, h, "seriesType", d.Kind.SeriesTypes[0].Value)).Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
@@ -1859,12 +1859,12 @@ func addForm(d AddResultsData, h AddHit) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-				case commonv1.MediaKindComic:
+				case mediakind.Comic:
 					templ_7745c5c3_Err = addSelect("comicKind", h.ID, "Kind", comicKindOptions, posted(d, h, "comicKind", comicKindOptions[0].Value)).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-				case commonv1.MediaKindAudiobook:
+				case mediakind.Audiobook:
 					templ_7745c5c3_Err = addSelect("region", h.ID, "Audible region", audiobookRegionOptions, posted(d, h, "region", selectedOf(audiobookRegionOptions, regionDefault(d)))).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
@@ -1922,9 +1922,9 @@ var (
 )
 
 // monitorNewLabel names the monitor-new choice by what the kind discovers.
-func monitorNewLabel(kind commonv1.MediaKind) string {
+func monitorNewLabel(kind mediakind.Kind) string {
 	switch kind {
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		return "Monitor new issues"
 	default:
 		return "Monitor new items"

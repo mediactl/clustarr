@@ -312,9 +312,12 @@ type Author struct {
 	// metadata is the provider's, output only.
 	Metadata *AuthorMetadata `protobuf:"bytes,30,opt,name=metadata,proto3" json:"metadata,omitempty"`
 	// state is output only.
-	State         *AuthorState           `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	Version       string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	State     *AuthorState           `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	// uid is the item's lasting id: what its artwork is kept under. Output
+	// only.
+	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -475,6 +478,13 @@ func (x *Author) GetVersion() string {
 	return ""
 }
 
+func (x *Author) GetUid() string {
+	if x != nil {
+		return x.Uid
+	}
+	return ""
+}
+
 type AuthorMetadata struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -630,6 +640,9 @@ type AuthorState struct {
 	Nfo                   *NfoState              `protobuf:"bytes,11,opt,name=nfo,proto3" json:"nfo,omitempty"`
 	DeleteRequested       bool                   `protobuf:"varint,20,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
 	DeleteError           string                 `protobuf:"bytes,21,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
+	DeleteFiles           bool                   `protobuf:"varint,22,opt,name=delete_files,json=deleteFiles,proto3" json:"delete_files,omitempty"`
+	DeleteAddExclusion    bool                   `protobuf:"varint,23,opt,name=delete_add_exclusion,json=deleteAddExclusion,proto3" json:"delete_add_exclusion,omitempty"`
+	Artwork               []*Artwork             `protobuf:"bytes,24,rep,name=artwork,proto3" json:"artwork,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -753,6 +766,27 @@ func (x *AuthorState) GetDeleteError() string {
 		return x.DeleteError
 	}
 	return ""
+}
+
+func (x *AuthorState) GetDeleteFiles() bool {
+	if x != nil {
+		return x.DeleteFiles
+	}
+	return false
+}
+
+func (x *AuthorState) GetDeleteAddExclusion() bool {
+	if x != nil {
+		return x.DeleteAddExclusion
+	}
+	return false
+}
+
+func (x *AuthorState) GetArtwork() []*Artwork {
+	if x != nil {
+		return x.Artwork
+	}
+	return nil
 }
 
 // EditionChoice is one edition of a book and whether it is wanted.
@@ -1003,9 +1037,12 @@ type Book struct {
 	// files are the book's files, on a read that asks for them.
 	Files []*MediaFile `protobuf:"bytes,32,rep,name=files,proto3" json:"files,omitempty"`
 	// state is output only.
-	State         *BookState             `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	Version       string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	State     *BookState             `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	// uid is the item's lasting id: what its artwork is kept under. Output
+	// only.
+	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1141,6 +1178,13 @@ func (x *Book) GetCreatedAt() *timestamppb.Timestamp {
 func (x *Book) GetVersion() string {
 	if x != nil {
 		return x.Version
+	}
+	return ""
+}
+
+func (x *Book) GetUid() string {
+	if x != nil {
+		return x.Uid
 	}
 	return ""
 }
@@ -1325,18 +1369,25 @@ type BookState struct {
 	Path         string                 `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
 	HasFile      bool                   `protobuf:"varint,5,opt,name=has_file,json=hasFile,proto3" json:"has_file,omitempty"`
 	// file_format is "epub", "mobi", "pdf", ...
-	FileFormat       string                 `protobuf:"bytes,6,opt,name=file_format,json=fileFormat,proto3" json:"file_format,omitempty"`
-	FileQuality      *Quality               `protobuf:"bytes,7,opt,name=file_quality,json=fileQuality,proto3" json:"file_quality,omitempty"`
-	FileFormatScore  int32                  `protobuf:"varint,8,opt,name=file_format_score,json=fileFormatScore,proto3" json:"file_format_score,omitempty"`
-	CutoffMet        bool                   `protobuf:"varint,9,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
-	DownloadPhase    DownloadPhase          `protobuf:"varint,10,opt,name=download_phase,json=downloadPhase,proto3,enum=clustarr.v1.DownloadPhase" json:"download_phase,omitempty"`
-	LastSearchedAt   *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
-	LastLiveSearchAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_live_search_at,json=lastLiveSearchAt,proto3" json:"last_live_search_at,omitempty"`
-	Downloads        []*Download            `protobuf:"bytes,20,rep,name=downloads,proto3" json:"downloads,omitempty"`
-	DeleteRequested  bool                   `protobuf:"varint,21,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
-	DeleteError      string                 `protobuf:"bytes,22,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	FileFormat         string                 `protobuf:"bytes,6,opt,name=file_format,json=fileFormat,proto3" json:"file_format,omitempty"`
+	FileQuality        *Quality               `protobuf:"bytes,7,opt,name=file_quality,json=fileQuality,proto3" json:"file_quality,omitempty"`
+	FileFormatScore    int32                  `protobuf:"varint,8,opt,name=file_format_score,json=fileFormatScore,proto3" json:"file_format_score,omitempty"`
+	CutoffMet          bool                   `protobuf:"varint,9,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
+	DownloadPhase      DownloadPhase          `protobuf:"varint,10,opt,name=download_phase,json=downloadPhase,proto3,enum=clustarr.v1.DownloadPhase" json:"download_phase,omitempty"`
+	LastSearchedAt     *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
+	LastLiveSearchAt   *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_live_search_at,json=lastLiveSearchAt,proto3" json:"last_live_search_at,omitempty"`
+	Downloads          []*Download            `protobuf:"bytes,20,rep,name=downloads,proto3" json:"downloads,omitempty"`
+	DeleteRequested    bool                   `protobuf:"varint,21,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
+	DeleteError        string                 `protobuf:"bytes,22,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
+	DeleteFiles        bool                   `protobuf:"varint,23,opt,name=delete_files,json=deleteFiles,proto3" json:"delete_files,omitempty"`
+	DeleteAddExclusion bool                   `protobuf:"varint,24,opt,name=delete_add_exclusion,json=deleteAddExclusion,proto3" json:"delete_add_exclusion,omitempty"`
+	Artwork            []*Artwork             `protobuf:"bytes,25,rep,name=artwork,proto3" json:"artwork,omitempty"`
+	// active_download is the id of the download in hand for the book.
+	ActiveDownload *string `protobuf:"bytes,26,opt,name=active_download,json=activeDownload,proto3,oneof" json:"active_download,omitempty"`
+	// grab_pending says a release is chosen and waits out its delay.
+	GrabPending   bool `protobuf:"varint,27,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BookState) Reset() {
@@ -1472,6 +1523,41 @@ func (x *BookState) GetDeleteError() string {
 		return x.DeleteError
 	}
 	return ""
+}
+
+func (x *BookState) GetDeleteFiles() bool {
+	if x != nil {
+		return x.DeleteFiles
+	}
+	return false
+}
+
+func (x *BookState) GetDeleteAddExclusion() bool {
+	if x != nil {
+		return x.DeleteAddExclusion
+	}
+	return false
+}
+
+func (x *BookState) GetArtwork() []*Artwork {
+	if x != nil {
+		return x.Artwork
+	}
+	return nil
+}
+
+func (x *BookState) GetActiveDownload() string {
+	if x != nil && x.ActiveDownload != nil {
+		return *x.ActiveDownload
+	}
+	return ""
+}
+
+func (x *BookState) GetGrabPending() bool {
+	if x != nil {
+		return x.GrabPending
+	}
+	return false
 }
 
 type AudiobookAddOptions struct {
@@ -1648,9 +1734,12 @@ type Audiobook struct {
 	// files are the audiobook's parts, on a read that asks for them.
 	Files []*MediaFile `protobuf:"bytes,32,rep,name=files,proto3" json:"files,omitempty"`
 	// state is output only.
-	State         *AudiobookState        `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	Version       string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	State     *AudiobookState        `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	// uid is the item's lasting id: what its artwork is kept under. Output
+	// only.
+	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1814,6 +1903,13 @@ func (x *Audiobook) GetCreatedAt() *timestamppb.Timestamp {
 func (x *Audiobook) GetVersion() string {
 	if x != nil {
 		return x.Version
+	}
+	return ""
+}
+
+func (x *Audiobook) GetUid() string {
+	if x != nil {
+		return x.Uid
 	}
 	return ""
 }
@@ -2023,25 +2119,33 @@ func (x *AudiobookMetadata) GetRefreshedAt() *timestamppb.Timestamp {
 }
 
 type AudiobookState struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Conditions       []*Condition           `protobuf:"bytes,1,rep,name=conditions,proto3" json:"conditions,omitempty"`
-	Phase            LeafPhase              `protobuf:"varint,2,opt,name=phase,proto3,enum=clustarr.v1.LeafPhase" json:"phase,omitempty"`
-	CutoffReason     string                 `protobuf:"bytes,3,opt,name=cutoff_reason,json=cutoffReason,proto3" json:"cutoff_reason,omitempty"`
-	Path             string                 `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
-	HasFile          bool                   `protobuf:"varint,5,opt,name=has_file,json=hasFile,proto3" json:"has_file,omitempty"`
-	PartCount        int32                  `protobuf:"varint,6,opt,name=part_count,json=partCount,proto3" json:"part_count,omitempty"`
-	FileQuality      *Quality               `protobuf:"bytes,7,opt,name=file_quality,json=fileQuality,proto3" json:"file_quality,omitempty"`
-	FileFormatScore  int32                  `protobuf:"varint,8,opt,name=file_format_score,json=fileFormatScore,proto3" json:"file_format_score,omitempty"`
-	CutoffMet        bool                   `protobuf:"varint,9,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
-	DownloadPhase    DownloadPhase          `protobuf:"varint,10,opt,name=download_phase,json=downloadPhase,proto3,enum=clustarr.v1.DownloadPhase" json:"download_phase,omitempty"`
-	LastSearchedAt   *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
-	LastLiveSearchAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_live_search_at,json=lastLiveSearchAt,proto3" json:"last_live_search_at,omitempty"`
-	Nfo              *NfoState              `protobuf:"bytes,13,opt,name=nfo,proto3" json:"nfo,omitempty"`
-	Downloads        []*Download            `protobuf:"bytes,20,rep,name=downloads,proto3" json:"downloads,omitempty"`
-	DeleteRequested  bool                   `protobuf:"varint,21,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
-	DeleteError      string                 `protobuf:"bytes,22,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Conditions         []*Condition           `protobuf:"bytes,1,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	Phase              LeafPhase              `protobuf:"varint,2,opt,name=phase,proto3,enum=clustarr.v1.LeafPhase" json:"phase,omitempty"`
+	CutoffReason       string                 `protobuf:"bytes,3,opt,name=cutoff_reason,json=cutoffReason,proto3" json:"cutoff_reason,omitempty"`
+	Path               string                 `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	HasFile            bool                   `protobuf:"varint,5,opt,name=has_file,json=hasFile,proto3" json:"has_file,omitempty"`
+	PartCount          int32                  `protobuf:"varint,6,opt,name=part_count,json=partCount,proto3" json:"part_count,omitempty"`
+	FileQuality        *Quality               `protobuf:"bytes,7,opt,name=file_quality,json=fileQuality,proto3" json:"file_quality,omitempty"`
+	FileFormatScore    int32                  `protobuf:"varint,8,opt,name=file_format_score,json=fileFormatScore,proto3" json:"file_format_score,omitempty"`
+	CutoffMet          bool                   `protobuf:"varint,9,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
+	DownloadPhase      DownloadPhase          `protobuf:"varint,10,opt,name=download_phase,json=downloadPhase,proto3,enum=clustarr.v1.DownloadPhase" json:"download_phase,omitempty"`
+	LastSearchedAt     *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
+	LastLiveSearchAt   *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_live_search_at,json=lastLiveSearchAt,proto3" json:"last_live_search_at,omitempty"`
+	Nfo                *NfoState              `protobuf:"bytes,13,opt,name=nfo,proto3" json:"nfo,omitempty"`
+	Downloads          []*Download            `protobuf:"bytes,20,rep,name=downloads,proto3" json:"downloads,omitempty"`
+	DeleteRequested    bool                   `protobuf:"varint,21,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
+	DeleteError        string                 `protobuf:"bytes,22,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
+	DeleteFiles        bool                   `protobuf:"varint,23,opt,name=delete_files,json=deleteFiles,proto3" json:"delete_files,omitempty"`
+	DeleteAddExclusion bool                   `protobuf:"varint,24,opt,name=delete_add_exclusion,json=deleteAddExclusion,proto3" json:"delete_add_exclusion,omitempty"`
+	Artwork            []*Artwork             `protobuf:"bytes,25,rep,name=artwork,proto3" json:"artwork,omitempty"`
+	ActiveDownload     *string                `protobuf:"bytes,26,opt,name=active_download,json=activeDownload,proto3,oneof" json:"active_download,omitempty"`
+	GrabPending        bool                   `protobuf:"varint,27,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
+	// file_count is how many files the audiobook names as its parts, whether
+	// or not each is still there to read.
+	FileCount     int32 `protobuf:"varint,28,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AudiobookState) Reset() {
@@ -2184,6 +2288,48 @@ func (x *AudiobookState) GetDeleteError() string {
 		return x.DeleteError
 	}
 	return ""
+}
+
+func (x *AudiobookState) GetDeleteFiles() bool {
+	if x != nil {
+		return x.DeleteFiles
+	}
+	return false
+}
+
+func (x *AudiobookState) GetDeleteAddExclusion() bool {
+	if x != nil {
+		return x.DeleteAddExclusion
+	}
+	return false
+}
+
+func (x *AudiobookState) GetArtwork() []*Artwork {
+	if x != nil {
+		return x.Artwork
+	}
+	return nil
+}
+
+func (x *AudiobookState) GetActiveDownload() string {
+	if x != nil && x.ActiveDownload != nil {
+		return *x.ActiveDownload
+	}
+	return ""
+}
+
+func (x *AudiobookState) GetGrabPending() bool {
+	if x != nil {
+		return x.GrabPending
+	}
+	return false
+}
+
+func (x *AudiobookState) GetFileCount() int32 {
+	if x != nil {
+		return x.FileCount
+	}
+	return 0
 }
 
 type GetAuthorRequest struct {
@@ -3820,7 +3966,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x10AuthorAddOptions\x124\n" +
 	"\amonitor\x18\x01 \x01(\x0e2\x1a.clustarr.v1.AuthorMonitorR\amonitor\x121\n" +
 	"\x12search_for_missing\x18\x02 \x01(\bH\x00R\x10searchForMissing\x88\x01\x01B\x15\n" +
-	"\x13_search_for_missing\"\xec\x06\n" +
+	"\x13_search_for_missing\"\xfe\x06\n" +
 	"\x06Author\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
 	"\x0fopen_library_id\x18\x02 \x01(\tR\ropenLibraryId\x12&\n" +
@@ -3843,7 +3989,8 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x05state\x18( \x01(\v2\x18.clustarr.v1.AuthorStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aversion\x183 \x01(\tR\aversionB\x0f\n" +
+	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
+	"\x03uid\x184 \x01(\tR\x03uidB\x0f\n" +
 	"\r_hardcover_idB\f\n" +
 	"\n" +
 	"_monitoredB\x10\n" +
@@ -3866,7 +4013,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\frefreshed_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x1a>\n" +
 	"\x10ExternalIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x83\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x88\x06\n" +
 	"\vAuthorState\x126\n" +
 	"\n" +
 	"conditions\x18\x01 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
@@ -3884,7 +4031,10 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	" \x01(\x05R\rbookFileCount\x12'\n" +
 	"\x03nfo\x18\v \x01(\v2\x15.clustarr.v1.NfoStateR\x03nfo\x12)\n" +
 	"\x10delete_requested\x18\x14 \x01(\bR\x0fdeleteRequested\x12!\n" +
-	"\fdelete_error\x18\x15 \x01(\tR\vdeleteError\"P\n" +
+	"\fdelete_error\x18\x15 \x01(\tR\vdeleteError\x12!\n" +
+	"\fdelete_files\x18\x16 \x01(\bR\vdeleteFiles\x120\n" +
+	"\x14delete_add_exclusion\x18\x17 \x01(\bR\x12deleteAddExclusion\x12.\n" +
+	"\aartwork\x18\x18 \x03(\v2\x14.clustarr.v1.ArtworkR\aartwork\"P\n" +
 	"\rEditionChoice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\tmonitored\x18\x02 \x01(\bH\x00R\tmonitored\x88\x01\x01B\f\n" +
@@ -3907,7 +4057,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\n" +
 	"page_count\x18\t \x01(\x05R\tpageCount\x12=\n" +
 	"\frelease_date\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\vreleaseDate\"\xc9\x05\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\vreleaseDate\"\xdb\x05\n" +
 	"\x04Book\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\x06author\x18\x02 \x01(\tH\x00R\x06author\x88\x01\x01\x12\x17\n" +
@@ -3927,7 +4077,8 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x05state\x18( \x01(\v2\x16.clustarr.v1.BookStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aversion\x183 \x01(\tR\aversionB\t\n" +
+	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
+	"\x03uid\x184 \x01(\tR\x03uidB\t\n" +
 	"\a_authorB\f\n" +
 	"\n" +
 	"_monitoredB\x11\n" +
@@ -3957,7 +4108,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\frefreshed_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x1a>\n" +
 	"\x10ExternalIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc1\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xab\a\n" +
 	"\tBookState\x126\n" +
 	"\n" +
 	"conditions\x18\x01 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
@@ -3978,7 +4129,13 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x13last_live_search_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x10lastLiveSearchAt\x123\n" +
 	"\tdownloads\x18\x14 \x03(\v2\x15.clustarr.v1.DownloadR\tdownloads\x12)\n" +
 	"\x10delete_requested\x18\x15 \x01(\bR\x0fdeleteRequested\x12!\n" +
-	"\fdelete_error\x18\x16 \x01(\tR\vdeleteError\"_\n" +
+	"\fdelete_error\x18\x16 \x01(\tR\vdeleteError\x12!\n" +
+	"\fdelete_files\x18\x17 \x01(\bR\vdeleteFiles\x120\n" +
+	"\x14delete_add_exclusion\x18\x18 \x01(\bR\x12deleteAddExclusion\x12.\n" +
+	"\aartwork\x18\x19 \x03(\v2\x14.clustarr.v1.ArtworkR\aartwork\x12,\n" +
+	"\x0factive_download\x18\x1a \x01(\tH\x00R\x0eactiveDownload\x88\x01\x01\x12!\n" +
+	"\fgrab_pending\x18\x1b \x01(\bR\vgrabPendingB\x12\n" +
+	"\x10_active_download\"_\n" +
 	"\x13AudiobookAddOptions\x121\n" +
 	"\x12search_for_missing\x18\x01 \x01(\bH\x00R\x10searchForMissing\x88\x01\x01B\x15\n" +
 	"\x13_search_for_missing\"2\n" +
@@ -3987,7 +4144,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x04asin\x18\x02 \x01(\tR\x04asin\":\n" +
 	"\aChapter\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x19\n" +
-	"\bstart_ms\x18\x02 \x01(\x03R\astartMs\"\xa1\x06\n" +
+	"\bstart_ms\x18\x02 \x01(\x03R\astartMs\"\xb3\x06\n" +
 	"\tAudiobook\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04asin\x18\x02 \x01(\tR\x04asin\x12\x16\n" +
@@ -4011,7 +4168,8 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x05state\x18( \x01(\v2\x1b.clustarr.v1.AudiobookStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aversion\x183 \x01(\tR\aversionB\a\n" +
+	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
+	"\x03uid\x184 \x01(\tR\x03uidB\a\n" +
 	"\x05_bookB\t\n" +
 	"\a_authorB\f\n" +
 	"\n" +
@@ -4043,7 +4201,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\frefreshed_at\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x1a>\n" +
 	"\x10ExternalIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xed\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf6\a\n" +
 	"\x0eAudiobookState\x126\n" +
 	"\n" +
 	"conditions\x18\x01 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
@@ -4065,7 +4223,15 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x03nfo\x18\r \x01(\v2\x15.clustarr.v1.NfoStateR\x03nfo\x123\n" +
 	"\tdownloads\x18\x14 \x03(\v2\x15.clustarr.v1.DownloadR\tdownloads\x12)\n" +
 	"\x10delete_requested\x18\x15 \x01(\bR\x0fdeleteRequested\x12!\n" +
-	"\fdelete_error\x18\x16 \x01(\tR\vdeleteError\"\"\n" +
+	"\fdelete_error\x18\x16 \x01(\tR\vdeleteError\x12!\n" +
+	"\fdelete_files\x18\x17 \x01(\bR\vdeleteFiles\x120\n" +
+	"\x14delete_add_exclusion\x18\x18 \x01(\bR\x12deleteAddExclusion\x12.\n" +
+	"\aartwork\x18\x19 \x03(\v2\x14.clustarr.v1.ArtworkR\aartwork\x12,\n" +
+	"\x0factive_download\x18\x1a \x01(\tH\x00R\x0eactiveDownload\x88\x01\x01\x12!\n" +
+	"\fgrab_pending\x18\x1b \x01(\bR\vgrabPending\x12\x1d\n" +
+	"\n" +
+	"file_count\x18\x1c \x01(\x05R\tfileCountB\x12\n" +
+	"\x10_active_download\"\"\n" +
 	"\x10GetAuthorRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\xdc\x01\n" +
 	"\x12ListAuthorsRequest\x12\x1b\n" +
@@ -4297,137 +4463,141 @@ var file_clustarr_v1_books_proto_goTypes = []any{
 	(*Condition)(nil),                       // 58: clustarr.v1.Condition
 	(ContainerPhase)(0),                     // 59: clustarr.v1.ContainerPhase
 	(*NfoState)(nil),                        // 60: clustarr.v1.NfoState
-	(*MediaFile)(nil),                       // 61: clustarr.v1.MediaFile
-	(LeafPhase)(0),                          // 62: clustarr.v1.LeafPhase
-	(*Quality)(nil),                         // 63: clustarr.v1.Quality
-	(DownloadPhase)(0),                      // 64: clustarr.v1.DownloadPhase
-	(*Download)(nil),                        // 65: clustarr.v1.Download
-	(*fieldmaskpb.FieldMask)(nil),           // 66: google.protobuf.FieldMask
+	(*Artwork)(nil),                         // 61: clustarr.v1.Artwork
+	(*MediaFile)(nil),                       // 62: clustarr.v1.MediaFile
+	(LeafPhase)(0),                          // 63: clustarr.v1.LeafPhase
+	(*Quality)(nil),                         // 64: clustarr.v1.Quality
+	(DownloadPhase)(0),                      // 65: clustarr.v1.DownloadPhase
+	(*Download)(nil),                        // 66: clustarr.v1.Download
+	(*fieldmaskpb.FieldMask)(nil),           // 67: google.protobuf.FieldMask
 }
 var file_clustarr_v1_books_proto_depIdxs = []int32{
-	0,  // 0: clustarr.v1.AuthorAddOptions.monitor:type_name -> clustarr.v1.AuthorMonitor
-	1,  // 1: clustarr.v1.Author.monitor_new_items:type_name -> clustarr.v1.MonitorNewChildren
-	2,  // 2: clustarr.v1.Author.metadata_profile:type_name -> clustarr.v1.BookMetadataProfile
-	3,  // 3: clustarr.v1.Author.add_options:type_name -> clustarr.v1.AuthorAddOptions
-	52, // 4: clustarr.v1.Author.source:type_name -> clustarr.v1.AddSource
-	53, // 5: clustarr.v1.Author.artwork:type_name -> clustarr.v1.ArtworkOverride
-	5,  // 6: clustarr.v1.Author.metadata:type_name -> clustarr.v1.AuthorMetadata
-	6,  // 7: clustarr.v1.Author.state:type_name -> clustarr.v1.AuthorState
-	54, // 8: clustarr.v1.Author.created_at:type_name -> google.protobuf.Timestamp
-	49, // 9: clustarr.v1.AuthorMetadata.external_ids:type_name -> clustarr.v1.AuthorMetadata.ExternalIdsEntry
-	55, // 10: clustarr.v1.AuthorMetadata.images:type_name -> clustarr.v1.Image
-	56, // 11: clustarr.v1.AuthorMetadata.ratings:type_name -> clustarr.v1.Rating
-	57, // 12: clustarr.v1.AuthorMetadata.links:type_name -> clustarr.v1.Link
-	54, // 13: clustarr.v1.AuthorMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
-	58, // 14: clustarr.v1.AuthorState.conditions:type_name -> clustarr.v1.Condition
-	59, // 15: clustarr.v1.AuthorState.phase:type_name -> clustarr.v1.ContainerPhase
-	54, // 16: clustarr.v1.AuthorState.next_release_date:type_name -> google.protobuf.Timestamp
-	54, // 17: clustarr.v1.AuthorState.previous_release_date:type_name -> google.protobuf.Timestamp
-	60, // 18: clustarr.v1.AuthorState.nfo:type_name -> clustarr.v1.NfoState
-	54, // 19: clustarr.v1.Edition.release_date:type_name -> google.protobuf.Timestamp
-	7,  // 20: clustarr.v1.Book.editions:type_name -> clustarr.v1.EditionChoice
-	53, // 21: clustarr.v1.Book.artwork:type_name -> clustarr.v1.ArtworkOverride
-	11, // 22: clustarr.v1.Book.metadata:type_name -> clustarr.v1.BookMetadata
-	61, // 23: clustarr.v1.Book.files:type_name -> clustarr.v1.MediaFile
-	12, // 24: clustarr.v1.Book.state:type_name -> clustarr.v1.BookState
-	54, // 25: clustarr.v1.Book.created_at:type_name -> google.protobuf.Timestamp
-	8,  // 26: clustarr.v1.BookMetadata.series_links:type_name -> clustarr.v1.SeriesLink
-	54, // 27: clustarr.v1.BookMetadata.release_date:type_name -> google.protobuf.Timestamp
-	9,  // 28: clustarr.v1.BookMetadata.editions:type_name -> clustarr.v1.Edition
-	50, // 29: clustarr.v1.BookMetadata.external_ids:type_name -> clustarr.v1.BookMetadata.ExternalIdsEntry
-	55, // 30: clustarr.v1.BookMetadata.images:type_name -> clustarr.v1.Image
-	56, // 31: clustarr.v1.BookMetadata.ratings:type_name -> clustarr.v1.Rating
-	57, // 32: clustarr.v1.BookMetadata.links:type_name -> clustarr.v1.Link
-	54, // 33: clustarr.v1.BookMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
-	58, // 34: clustarr.v1.BookState.conditions:type_name -> clustarr.v1.Condition
-	62, // 35: clustarr.v1.BookState.phase:type_name -> clustarr.v1.LeafPhase
-	63, // 36: clustarr.v1.BookState.file_quality:type_name -> clustarr.v1.Quality
-	64, // 37: clustarr.v1.BookState.download_phase:type_name -> clustarr.v1.DownloadPhase
-	54, // 38: clustarr.v1.BookState.last_searched_at:type_name -> google.protobuf.Timestamp
-	54, // 39: clustarr.v1.BookState.last_live_search_at:type_name -> google.protobuf.Timestamp
-	65, // 40: clustarr.v1.BookState.downloads:type_name -> clustarr.v1.Download
-	13, // 41: clustarr.v1.Audiobook.add_options:type_name -> clustarr.v1.AudiobookAddOptions
-	52, // 42: clustarr.v1.Audiobook.source:type_name -> clustarr.v1.AddSource
-	53, // 43: clustarr.v1.Audiobook.artwork:type_name -> clustarr.v1.ArtworkOverride
-	17, // 44: clustarr.v1.Audiobook.metadata:type_name -> clustarr.v1.AudiobookMetadata
-	61, // 45: clustarr.v1.Audiobook.files:type_name -> clustarr.v1.MediaFile
-	18, // 46: clustarr.v1.Audiobook.state:type_name -> clustarr.v1.AudiobookState
-	54, // 47: clustarr.v1.Audiobook.created_at:type_name -> google.protobuf.Timestamp
-	14, // 48: clustarr.v1.AudiobookMetadata.authors:type_name -> clustarr.v1.NamedRef
-	8,  // 49: clustarr.v1.AudiobookMetadata.series:type_name -> clustarr.v1.SeriesLink
-	54, // 50: clustarr.v1.AudiobookMetadata.release_date:type_name -> google.protobuf.Timestamp
-	15, // 51: clustarr.v1.AudiobookMetadata.chapters:type_name -> clustarr.v1.Chapter
-	51, // 52: clustarr.v1.AudiobookMetadata.external_ids:type_name -> clustarr.v1.AudiobookMetadata.ExternalIdsEntry
-	55, // 53: clustarr.v1.AudiobookMetadata.images:type_name -> clustarr.v1.Image
-	56, // 54: clustarr.v1.AudiobookMetadata.ratings:type_name -> clustarr.v1.Rating
-	54, // 55: clustarr.v1.AudiobookMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
-	58, // 56: clustarr.v1.AudiobookState.conditions:type_name -> clustarr.v1.Condition
-	62, // 57: clustarr.v1.AudiobookState.phase:type_name -> clustarr.v1.LeafPhase
-	63, // 58: clustarr.v1.AudiobookState.file_quality:type_name -> clustarr.v1.Quality
-	64, // 59: clustarr.v1.AudiobookState.download_phase:type_name -> clustarr.v1.DownloadPhase
-	54, // 60: clustarr.v1.AudiobookState.last_searched_at:type_name -> google.protobuf.Timestamp
-	54, // 61: clustarr.v1.AudiobookState.last_live_search_at:type_name -> google.protobuf.Timestamp
-	60, // 62: clustarr.v1.AudiobookState.nfo:type_name -> clustarr.v1.NfoState
-	65, // 63: clustarr.v1.AudiobookState.downloads:type_name -> clustarr.v1.Download
-	4,  // 64: clustarr.v1.ListAuthorsResponse.authors:type_name -> clustarr.v1.Author
-	4,  // 65: clustarr.v1.CreateAuthorRequest.author:type_name -> clustarr.v1.Author
-	4,  // 66: clustarr.v1.UpdateAuthorRequest.author:type_name -> clustarr.v1.Author
-	66, // 67: clustarr.v1.UpdateAuthorRequest.update_mask:type_name -> google.protobuf.FieldMask
-	10, // 68: clustarr.v1.ListBooksResponse.books:type_name -> clustarr.v1.Book
-	10, // 69: clustarr.v1.CreateBookRequest.book:type_name -> clustarr.v1.Book
-	10, // 70: clustarr.v1.UpdateBookRequest.book:type_name -> clustarr.v1.Book
-	66, // 71: clustarr.v1.UpdateBookRequest.update_mask:type_name -> google.protobuf.FieldMask
-	16, // 72: clustarr.v1.ListAudiobooksResponse.audiobooks:type_name -> clustarr.v1.Audiobook
-	16, // 73: clustarr.v1.CreateAudiobookRequest.audiobook:type_name -> clustarr.v1.Audiobook
-	16, // 74: clustarr.v1.UpdateAudiobookRequest.audiobook:type_name -> clustarr.v1.Audiobook
-	66, // 75: clustarr.v1.UpdateAudiobookRequest.update_mask:type_name -> google.protobuf.FieldMask
-	19, // 76: clustarr.v1.AuthorService.GetAuthor:input_type -> clustarr.v1.GetAuthorRequest
-	20, // 77: clustarr.v1.AuthorService.ListAuthors:input_type -> clustarr.v1.ListAuthorsRequest
-	22, // 78: clustarr.v1.AuthorService.CreateAuthor:input_type -> clustarr.v1.CreateAuthorRequest
-	23, // 79: clustarr.v1.AuthorService.UpdateAuthor:input_type -> clustarr.v1.UpdateAuthorRequest
-	24, // 80: clustarr.v1.AuthorService.DeleteAuthor:input_type -> clustarr.v1.DeleteAuthorRequest
-	26, // 81: clustarr.v1.AuthorService.RefreshAuthorMetadata:input_type -> clustarr.v1.RefreshAuthorMetadataRequest
-	27, // 82: clustarr.v1.AuthorService.SearchAuthor:input_type -> clustarr.v1.SearchAuthorRequest
-	29, // 83: clustarr.v1.BookService.GetBook:input_type -> clustarr.v1.GetBookRequest
-	30, // 84: clustarr.v1.BookService.ListBooks:input_type -> clustarr.v1.ListBooksRequest
-	32, // 85: clustarr.v1.BookService.CreateBook:input_type -> clustarr.v1.CreateBookRequest
-	33, // 86: clustarr.v1.BookService.UpdateBook:input_type -> clustarr.v1.UpdateBookRequest
-	34, // 87: clustarr.v1.BookService.DeleteBook:input_type -> clustarr.v1.DeleteBookRequest
-	36, // 88: clustarr.v1.BookService.RefreshBookMetadata:input_type -> clustarr.v1.RefreshBookMetadataRequest
-	37, // 89: clustarr.v1.BookService.SearchBook:input_type -> clustarr.v1.SearchBookRequest
-	39, // 90: clustarr.v1.AudiobookService.GetAudiobook:input_type -> clustarr.v1.GetAudiobookRequest
-	40, // 91: clustarr.v1.AudiobookService.ListAudiobooks:input_type -> clustarr.v1.ListAudiobooksRequest
-	42, // 92: clustarr.v1.AudiobookService.CreateAudiobook:input_type -> clustarr.v1.CreateAudiobookRequest
-	43, // 93: clustarr.v1.AudiobookService.UpdateAudiobook:input_type -> clustarr.v1.UpdateAudiobookRequest
-	44, // 94: clustarr.v1.AudiobookService.DeleteAudiobook:input_type -> clustarr.v1.DeleteAudiobookRequest
-	46, // 95: clustarr.v1.AudiobookService.RefreshAudiobookMetadata:input_type -> clustarr.v1.RefreshAudiobookMetadataRequest
-	47, // 96: clustarr.v1.AudiobookService.SearchAudiobook:input_type -> clustarr.v1.SearchAudiobookRequest
-	4,  // 97: clustarr.v1.AuthorService.GetAuthor:output_type -> clustarr.v1.Author
-	21, // 98: clustarr.v1.AuthorService.ListAuthors:output_type -> clustarr.v1.ListAuthorsResponse
-	4,  // 99: clustarr.v1.AuthorService.CreateAuthor:output_type -> clustarr.v1.Author
-	4,  // 100: clustarr.v1.AuthorService.UpdateAuthor:output_type -> clustarr.v1.Author
-	25, // 101: clustarr.v1.AuthorService.DeleteAuthor:output_type -> clustarr.v1.DeleteAuthorResponse
-	4,  // 102: clustarr.v1.AuthorService.RefreshAuthorMetadata:output_type -> clustarr.v1.Author
-	28, // 103: clustarr.v1.AuthorService.SearchAuthor:output_type -> clustarr.v1.SearchAuthorResponse
-	10, // 104: clustarr.v1.BookService.GetBook:output_type -> clustarr.v1.Book
-	31, // 105: clustarr.v1.BookService.ListBooks:output_type -> clustarr.v1.ListBooksResponse
-	10, // 106: clustarr.v1.BookService.CreateBook:output_type -> clustarr.v1.Book
-	10, // 107: clustarr.v1.BookService.UpdateBook:output_type -> clustarr.v1.Book
-	35, // 108: clustarr.v1.BookService.DeleteBook:output_type -> clustarr.v1.DeleteBookResponse
-	10, // 109: clustarr.v1.BookService.RefreshBookMetadata:output_type -> clustarr.v1.Book
-	38, // 110: clustarr.v1.BookService.SearchBook:output_type -> clustarr.v1.SearchBookResponse
-	16, // 111: clustarr.v1.AudiobookService.GetAudiobook:output_type -> clustarr.v1.Audiobook
-	41, // 112: clustarr.v1.AudiobookService.ListAudiobooks:output_type -> clustarr.v1.ListAudiobooksResponse
-	16, // 113: clustarr.v1.AudiobookService.CreateAudiobook:output_type -> clustarr.v1.Audiobook
-	16, // 114: clustarr.v1.AudiobookService.UpdateAudiobook:output_type -> clustarr.v1.Audiobook
-	45, // 115: clustarr.v1.AudiobookService.DeleteAudiobook:output_type -> clustarr.v1.DeleteAudiobookResponse
-	16, // 116: clustarr.v1.AudiobookService.RefreshAudiobookMetadata:output_type -> clustarr.v1.Audiobook
-	48, // 117: clustarr.v1.AudiobookService.SearchAudiobook:output_type -> clustarr.v1.SearchAudiobookResponse
-	97, // [97:118] is the sub-list for method output_type
-	76, // [76:97] is the sub-list for method input_type
-	76, // [76:76] is the sub-list for extension type_name
-	76, // [76:76] is the sub-list for extension extendee
-	0,  // [0:76] is the sub-list for field type_name
+	0,   // 0: clustarr.v1.AuthorAddOptions.monitor:type_name -> clustarr.v1.AuthorMonitor
+	1,   // 1: clustarr.v1.Author.monitor_new_items:type_name -> clustarr.v1.MonitorNewChildren
+	2,   // 2: clustarr.v1.Author.metadata_profile:type_name -> clustarr.v1.BookMetadataProfile
+	3,   // 3: clustarr.v1.Author.add_options:type_name -> clustarr.v1.AuthorAddOptions
+	52,  // 4: clustarr.v1.Author.source:type_name -> clustarr.v1.AddSource
+	53,  // 5: clustarr.v1.Author.artwork:type_name -> clustarr.v1.ArtworkOverride
+	5,   // 6: clustarr.v1.Author.metadata:type_name -> clustarr.v1.AuthorMetadata
+	6,   // 7: clustarr.v1.Author.state:type_name -> clustarr.v1.AuthorState
+	54,  // 8: clustarr.v1.Author.created_at:type_name -> google.protobuf.Timestamp
+	49,  // 9: clustarr.v1.AuthorMetadata.external_ids:type_name -> clustarr.v1.AuthorMetadata.ExternalIdsEntry
+	55,  // 10: clustarr.v1.AuthorMetadata.images:type_name -> clustarr.v1.Image
+	56,  // 11: clustarr.v1.AuthorMetadata.ratings:type_name -> clustarr.v1.Rating
+	57,  // 12: clustarr.v1.AuthorMetadata.links:type_name -> clustarr.v1.Link
+	54,  // 13: clustarr.v1.AuthorMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
+	58,  // 14: clustarr.v1.AuthorState.conditions:type_name -> clustarr.v1.Condition
+	59,  // 15: clustarr.v1.AuthorState.phase:type_name -> clustarr.v1.ContainerPhase
+	54,  // 16: clustarr.v1.AuthorState.next_release_date:type_name -> google.protobuf.Timestamp
+	54,  // 17: clustarr.v1.AuthorState.previous_release_date:type_name -> google.protobuf.Timestamp
+	60,  // 18: clustarr.v1.AuthorState.nfo:type_name -> clustarr.v1.NfoState
+	61,  // 19: clustarr.v1.AuthorState.artwork:type_name -> clustarr.v1.Artwork
+	54,  // 20: clustarr.v1.Edition.release_date:type_name -> google.protobuf.Timestamp
+	7,   // 21: clustarr.v1.Book.editions:type_name -> clustarr.v1.EditionChoice
+	53,  // 22: clustarr.v1.Book.artwork:type_name -> clustarr.v1.ArtworkOverride
+	11,  // 23: clustarr.v1.Book.metadata:type_name -> clustarr.v1.BookMetadata
+	62,  // 24: clustarr.v1.Book.files:type_name -> clustarr.v1.MediaFile
+	12,  // 25: clustarr.v1.Book.state:type_name -> clustarr.v1.BookState
+	54,  // 26: clustarr.v1.Book.created_at:type_name -> google.protobuf.Timestamp
+	8,   // 27: clustarr.v1.BookMetadata.series_links:type_name -> clustarr.v1.SeriesLink
+	54,  // 28: clustarr.v1.BookMetadata.release_date:type_name -> google.protobuf.Timestamp
+	9,   // 29: clustarr.v1.BookMetadata.editions:type_name -> clustarr.v1.Edition
+	50,  // 30: clustarr.v1.BookMetadata.external_ids:type_name -> clustarr.v1.BookMetadata.ExternalIdsEntry
+	55,  // 31: clustarr.v1.BookMetadata.images:type_name -> clustarr.v1.Image
+	56,  // 32: clustarr.v1.BookMetadata.ratings:type_name -> clustarr.v1.Rating
+	57,  // 33: clustarr.v1.BookMetadata.links:type_name -> clustarr.v1.Link
+	54,  // 34: clustarr.v1.BookMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
+	58,  // 35: clustarr.v1.BookState.conditions:type_name -> clustarr.v1.Condition
+	63,  // 36: clustarr.v1.BookState.phase:type_name -> clustarr.v1.LeafPhase
+	64,  // 37: clustarr.v1.BookState.file_quality:type_name -> clustarr.v1.Quality
+	65,  // 38: clustarr.v1.BookState.download_phase:type_name -> clustarr.v1.DownloadPhase
+	54,  // 39: clustarr.v1.BookState.last_searched_at:type_name -> google.protobuf.Timestamp
+	54,  // 40: clustarr.v1.BookState.last_live_search_at:type_name -> google.protobuf.Timestamp
+	66,  // 41: clustarr.v1.BookState.downloads:type_name -> clustarr.v1.Download
+	61,  // 42: clustarr.v1.BookState.artwork:type_name -> clustarr.v1.Artwork
+	13,  // 43: clustarr.v1.Audiobook.add_options:type_name -> clustarr.v1.AudiobookAddOptions
+	52,  // 44: clustarr.v1.Audiobook.source:type_name -> clustarr.v1.AddSource
+	53,  // 45: clustarr.v1.Audiobook.artwork:type_name -> clustarr.v1.ArtworkOverride
+	17,  // 46: clustarr.v1.Audiobook.metadata:type_name -> clustarr.v1.AudiobookMetadata
+	62,  // 47: clustarr.v1.Audiobook.files:type_name -> clustarr.v1.MediaFile
+	18,  // 48: clustarr.v1.Audiobook.state:type_name -> clustarr.v1.AudiobookState
+	54,  // 49: clustarr.v1.Audiobook.created_at:type_name -> google.protobuf.Timestamp
+	14,  // 50: clustarr.v1.AudiobookMetadata.authors:type_name -> clustarr.v1.NamedRef
+	8,   // 51: clustarr.v1.AudiobookMetadata.series:type_name -> clustarr.v1.SeriesLink
+	54,  // 52: clustarr.v1.AudiobookMetadata.release_date:type_name -> google.protobuf.Timestamp
+	15,  // 53: clustarr.v1.AudiobookMetadata.chapters:type_name -> clustarr.v1.Chapter
+	51,  // 54: clustarr.v1.AudiobookMetadata.external_ids:type_name -> clustarr.v1.AudiobookMetadata.ExternalIdsEntry
+	55,  // 55: clustarr.v1.AudiobookMetadata.images:type_name -> clustarr.v1.Image
+	56,  // 56: clustarr.v1.AudiobookMetadata.ratings:type_name -> clustarr.v1.Rating
+	54,  // 57: clustarr.v1.AudiobookMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
+	58,  // 58: clustarr.v1.AudiobookState.conditions:type_name -> clustarr.v1.Condition
+	63,  // 59: clustarr.v1.AudiobookState.phase:type_name -> clustarr.v1.LeafPhase
+	64,  // 60: clustarr.v1.AudiobookState.file_quality:type_name -> clustarr.v1.Quality
+	65,  // 61: clustarr.v1.AudiobookState.download_phase:type_name -> clustarr.v1.DownloadPhase
+	54,  // 62: clustarr.v1.AudiobookState.last_searched_at:type_name -> google.protobuf.Timestamp
+	54,  // 63: clustarr.v1.AudiobookState.last_live_search_at:type_name -> google.protobuf.Timestamp
+	60,  // 64: clustarr.v1.AudiobookState.nfo:type_name -> clustarr.v1.NfoState
+	66,  // 65: clustarr.v1.AudiobookState.downloads:type_name -> clustarr.v1.Download
+	61,  // 66: clustarr.v1.AudiobookState.artwork:type_name -> clustarr.v1.Artwork
+	4,   // 67: clustarr.v1.ListAuthorsResponse.authors:type_name -> clustarr.v1.Author
+	4,   // 68: clustarr.v1.CreateAuthorRequest.author:type_name -> clustarr.v1.Author
+	4,   // 69: clustarr.v1.UpdateAuthorRequest.author:type_name -> clustarr.v1.Author
+	67,  // 70: clustarr.v1.UpdateAuthorRequest.update_mask:type_name -> google.protobuf.FieldMask
+	10,  // 71: clustarr.v1.ListBooksResponse.books:type_name -> clustarr.v1.Book
+	10,  // 72: clustarr.v1.CreateBookRequest.book:type_name -> clustarr.v1.Book
+	10,  // 73: clustarr.v1.UpdateBookRequest.book:type_name -> clustarr.v1.Book
+	67,  // 74: clustarr.v1.UpdateBookRequest.update_mask:type_name -> google.protobuf.FieldMask
+	16,  // 75: clustarr.v1.ListAudiobooksResponse.audiobooks:type_name -> clustarr.v1.Audiobook
+	16,  // 76: clustarr.v1.CreateAudiobookRequest.audiobook:type_name -> clustarr.v1.Audiobook
+	16,  // 77: clustarr.v1.UpdateAudiobookRequest.audiobook:type_name -> clustarr.v1.Audiobook
+	67,  // 78: clustarr.v1.UpdateAudiobookRequest.update_mask:type_name -> google.protobuf.FieldMask
+	19,  // 79: clustarr.v1.AuthorService.GetAuthor:input_type -> clustarr.v1.GetAuthorRequest
+	20,  // 80: clustarr.v1.AuthorService.ListAuthors:input_type -> clustarr.v1.ListAuthorsRequest
+	22,  // 81: clustarr.v1.AuthorService.CreateAuthor:input_type -> clustarr.v1.CreateAuthorRequest
+	23,  // 82: clustarr.v1.AuthorService.UpdateAuthor:input_type -> clustarr.v1.UpdateAuthorRequest
+	24,  // 83: clustarr.v1.AuthorService.DeleteAuthor:input_type -> clustarr.v1.DeleteAuthorRequest
+	26,  // 84: clustarr.v1.AuthorService.RefreshAuthorMetadata:input_type -> clustarr.v1.RefreshAuthorMetadataRequest
+	27,  // 85: clustarr.v1.AuthorService.SearchAuthor:input_type -> clustarr.v1.SearchAuthorRequest
+	29,  // 86: clustarr.v1.BookService.GetBook:input_type -> clustarr.v1.GetBookRequest
+	30,  // 87: clustarr.v1.BookService.ListBooks:input_type -> clustarr.v1.ListBooksRequest
+	32,  // 88: clustarr.v1.BookService.CreateBook:input_type -> clustarr.v1.CreateBookRequest
+	33,  // 89: clustarr.v1.BookService.UpdateBook:input_type -> clustarr.v1.UpdateBookRequest
+	34,  // 90: clustarr.v1.BookService.DeleteBook:input_type -> clustarr.v1.DeleteBookRequest
+	36,  // 91: clustarr.v1.BookService.RefreshBookMetadata:input_type -> clustarr.v1.RefreshBookMetadataRequest
+	37,  // 92: clustarr.v1.BookService.SearchBook:input_type -> clustarr.v1.SearchBookRequest
+	39,  // 93: clustarr.v1.AudiobookService.GetAudiobook:input_type -> clustarr.v1.GetAudiobookRequest
+	40,  // 94: clustarr.v1.AudiobookService.ListAudiobooks:input_type -> clustarr.v1.ListAudiobooksRequest
+	42,  // 95: clustarr.v1.AudiobookService.CreateAudiobook:input_type -> clustarr.v1.CreateAudiobookRequest
+	43,  // 96: clustarr.v1.AudiobookService.UpdateAudiobook:input_type -> clustarr.v1.UpdateAudiobookRequest
+	44,  // 97: clustarr.v1.AudiobookService.DeleteAudiobook:input_type -> clustarr.v1.DeleteAudiobookRequest
+	46,  // 98: clustarr.v1.AudiobookService.RefreshAudiobookMetadata:input_type -> clustarr.v1.RefreshAudiobookMetadataRequest
+	47,  // 99: clustarr.v1.AudiobookService.SearchAudiobook:input_type -> clustarr.v1.SearchAudiobookRequest
+	4,   // 100: clustarr.v1.AuthorService.GetAuthor:output_type -> clustarr.v1.Author
+	21,  // 101: clustarr.v1.AuthorService.ListAuthors:output_type -> clustarr.v1.ListAuthorsResponse
+	4,   // 102: clustarr.v1.AuthorService.CreateAuthor:output_type -> clustarr.v1.Author
+	4,   // 103: clustarr.v1.AuthorService.UpdateAuthor:output_type -> clustarr.v1.Author
+	25,  // 104: clustarr.v1.AuthorService.DeleteAuthor:output_type -> clustarr.v1.DeleteAuthorResponse
+	4,   // 105: clustarr.v1.AuthorService.RefreshAuthorMetadata:output_type -> clustarr.v1.Author
+	28,  // 106: clustarr.v1.AuthorService.SearchAuthor:output_type -> clustarr.v1.SearchAuthorResponse
+	10,  // 107: clustarr.v1.BookService.GetBook:output_type -> clustarr.v1.Book
+	31,  // 108: clustarr.v1.BookService.ListBooks:output_type -> clustarr.v1.ListBooksResponse
+	10,  // 109: clustarr.v1.BookService.CreateBook:output_type -> clustarr.v1.Book
+	10,  // 110: clustarr.v1.BookService.UpdateBook:output_type -> clustarr.v1.Book
+	35,  // 111: clustarr.v1.BookService.DeleteBook:output_type -> clustarr.v1.DeleteBookResponse
+	10,  // 112: clustarr.v1.BookService.RefreshBookMetadata:output_type -> clustarr.v1.Book
+	38,  // 113: clustarr.v1.BookService.SearchBook:output_type -> clustarr.v1.SearchBookResponse
+	16,  // 114: clustarr.v1.AudiobookService.GetAudiobook:output_type -> clustarr.v1.Audiobook
+	41,  // 115: clustarr.v1.AudiobookService.ListAudiobooks:output_type -> clustarr.v1.ListAudiobooksResponse
+	16,  // 116: clustarr.v1.AudiobookService.CreateAudiobook:output_type -> clustarr.v1.Audiobook
+	16,  // 117: clustarr.v1.AudiobookService.UpdateAudiobook:output_type -> clustarr.v1.Audiobook
+	45,  // 118: clustarr.v1.AudiobookService.DeleteAudiobook:output_type -> clustarr.v1.DeleteAudiobookResponse
+	16,  // 119: clustarr.v1.AudiobookService.RefreshAudiobookMetadata:output_type -> clustarr.v1.Audiobook
+	48,  // 120: clustarr.v1.AudiobookService.SearchAudiobook:output_type -> clustarr.v1.SearchAudiobookResponse
+	100, // [100:121] is the sub-list for method output_type
+	79,  // [79:100] is the sub-list for method input_type
+	79,  // [79:79] is the sub-list for extension type_name
+	79,  // [79:79] is the sub-list for extension extendee
+	0,   // [0:79] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_books_proto_init() }
@@ -4442,8 +4612,10 @@ func file_clustarr_v1_books_proto_init() {
 	file_clustarr_v1_books_proto_msgTypes[2].OneofWrappers = []any{}
 	file_clustarr_v1_books_proto_msgTypes[5].OneofWrappers = []any{}
 	file_clustarr_v1_books_proto_msgTypes[8].OneofWrappers = []any{}
+	file_clustarr_v1_books_proto_msgTypes[10].OneofWrappers = []any{}
 	file_clustarr_v1_books_proto_msgTypes[11].OneofWrappers = []any{}
 	file_clustarr_v1_books_proto_msgTypes[14].OneofWrappers = []any{}
+	file_clustarr_v1_books_proto_msgTypes[16].OneofWrappers = []any{}
 	file_clustarr_v1_books_proto_msgTypes[18].OneofWrappers = []any{}
 	file_clustarr_v1_books_proto_msgTypes[28].OneofWrappers = []any{}
 	file_clustarr_v1_books_proto_msgTypes[38].OneofWrappers = []any{}

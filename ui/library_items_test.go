@@ -35,7 +35,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -73,7 +73,7 @@ func requireTag(t *testing.T, body, anchor string, attrs ...string) string {
 
 func TestDetailHeaderIsRadarrsHeroWithTheActionsInTheToolbar(t *testing.T) {
 	arrival := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: commonv1.MediaKindMovie,
+		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
 		QualityProfileRef: "hd-bluray-web",
 	}
@@ -185,17 +185,17 @@ func TestArtistAndAuthorPagesListTheirChildrenInlineAndToggleARow(t *testing.T) 
 		).Build()
 	items := []projection.LibraryItem{
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "bjork"}, Kind: commonv1.MediaKindArtist,
+			Ref: types.NamespacedName{Namespace: "default", Name: "bjork"}, Kind: mediakind.Artist,
 			Tab: projection.TabMusic, Title: "Björk", QualityProfileRef: "music-lossless", Monitored: true,
 		},
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "le-guin"}, Kind: commonv1.MediaKindAuthor,
+			Ref: types.NamespacedName{Namespace: "default", Name: "le-guin"}, Kind: mediakind.Author,
 			Tab: projection.TabBooks, Title: "Ursula K. Le Guin", QualityProfileRef: "ebook", Monitored: true,
 		},
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Reader:  c,
-		Actions: actions.New(c),
+		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return items },
 	})
 

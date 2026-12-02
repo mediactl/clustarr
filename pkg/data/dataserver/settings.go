@@ -19,7 +19,6 @@ package dataserver
 
 import (
 	"context"
-	"encoding/json"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -107,6 +106,13 @@ func (k settings[T, PT, M]) update(ctx context.Context, s *Server, msg M, mask [
 		if err := s.read(ctx, k.GVK, mapping.ID(msg), obj); err != nil {
 			return err
 		}
+		// An update that says which settings it read is refused when they
+		// changed since: a page's edit is never written over another's.
+		if read := mapping.Generation(msg); read != 0 && read != obj.GetGeneration() {
+			return status.Errorf(codes.Aborted,
+				"%s %s: its settings changed since they were read (generation %d, now %d); read it again",
+				k.GVK.Kind, obj.GetName(), read, obj.GetGeneration())
+		}
 		if err := k.ApplyMasked(msg, obj, mask); err != nil {
 			return err
 		}
@@ -114,7 +120,9 @@ func (k settings[T, PT, M]) update(ctx context.Context, s *Server, msg M, mask [
 			obj.SetResourceVersion(v)
 		}
 		obj.GetObjectKind().SetGroupVersionKind(k.GVK)
-		doc, err := json.Marshal(obj)
+		// A setting set to zero is written out where the schema would
+		// otherwise default it back (mapping.Kind.Document).
+		doc, err := k.Document(obj)
 		if err != nil {
 			return status.Errorf(codes.Internal, "encode the %s: %v", k.GVK.Kind, err)
 		}

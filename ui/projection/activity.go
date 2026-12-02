@@ -30,7 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // SubtitleSummary is every MediaFile's status.subtitles by state, the
@@ -196,7 +196,7 @@ func subtitleStateWords(s catalogv1.SubtitleState) string {
 func buildMarkers(files []*catalogv1.MediaFile) MarkerSummary {
 	var pending, found, notFound, failed []FileRow
 	for _, mf := range files {
-		if k := mf.Spec.MediaRef.Kind; k != commonv1.MediaKindMovie && k != commonv1.MediaKindEpisode {
+		if k := mf.Spec.MediaRef.Kind; k != mediakind.Movie && k != mediakind.Episode {
 			continue
 		}
 		if mf.Status.ProbeHash == "" {

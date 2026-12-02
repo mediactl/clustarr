@@ -28,7 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -72,7 +72,7 @@ func TestFileCellsPerKind(t *testing.T) {
 		AudioCodec: "FLAC", BitrateKbps: 1411, SampleRateHz: 44100, BitDepth: 16, Format: "EPUB", Pages: 312,
 	}
 	for _, tc := range []struct {
-		kind  commonv1.MediaKind
+		kind  mediakind.Kind
 		heads []string
 		cells []string
 	}{
@@ -81,20 +81,20 @@ func TestFileCellsPerKind(t *testing.T) {
 			[]string{"Relative Path", "Video Codec", "Audio Info", "Size", "Languages", "Quality", "Release Group", "Formats", "Markers", "Transcode", "Score"},
 			[]string{"a/b.ext", "HEVC", "EAC3 - 5.1", "2.00 GiB", "en", "Q", "GRP", "F1", "intro 0:00–1:00 (chapters)", "Succeeded", "7"},
 		},
-		{commonv1.MediaKindMovie, nil, []string{"a/b.ext", "HEVC", "EAC3 - 5.1", "2.00 GiB", "en", "Q", "GRP", "F1", "intro 0:00–1:00 (chapters)", "Succeeded", "7"}},
-		{commonv1.MediaKindEpisode, nil, []string{"a/b.ext", "HEVC", "EAC3 - 5.1", "2.00 GiB", "en", "Q", "GRP", "F1", "intro 0:00–1:00 (chapters)", "Succeeded", "7"}},
+		{mediakind.Movie, nil, []string{"a/b.ext", "HEVC", "EAC3 - 5.1", "2.00 GiB", "en", "Q", "GRP", "F1", "intro 0:00–1:00 (chapters)", "Succeeded", "7"}},
+		{mediakind.Episode, nil, []string{"a/b.ext", "HEVC", "EAC3 - 5.1", "2.00 GiB", "en", "Q", "GRP", "F1", "intro 0:00–1:00 (chapters)", "Succeeded", "7"}},
 		{
-			commonv1.MediaKindAlbum,
+			mediakind.Album,
 			[]string{"Relative Path", "Codec", "Bitrate", "Sample Rate", "Size", "Quality", "Release Group", "Formats", "Score"},
 			[]string{"a/b.ext", "FLAC", "1411 kbps", "44.1 kHz / 16-bit", "2.00 GiB", "Q", "GRP", "F1", "7"},
 		},
-		{commonv1.MediaKindAudiobook, nil, []string{"a/b.ext", "FLAC", "1411 kbps", "44.1 kHz / 16-bit", "2.00 GiB", "Q", "GRP", "F1", "7"}},
+		{mediakind.Audiobook, nil, []string{"a/b.ext", "FLAC", "1411 kbps", "44.1 kHz / 16-bit", "2.00 GiB", "Q", "GRP", "F1", "7"}},
 		{
-			commonv1.MediaKindBook,
+			mediakind.Book,
 			[]string{"Relative Path", "Format", "Pages", "Size", "Quality", "Release Group", "Formats", "Score"},
 			[]string{"a/b.ext", "EPUB", "312", "2.00 GiB", "Q", "GRP", "F1", "7"},
 		},
-		{commonv1.MediaKindIssue, nil, []string{"a/b.ext", "EPUB", "312", "2.00 GiB", "Q", "GRP", "F1", "7"}},
+		{mediakind.Issue, nil, []string{"a/b.ext", "EPUB", "312", "2.00 GiB", "Q", "GRP", "F1", "7"}},
 	} {
 		row := base
 		row.Kind = tc.kind
@@ -109,13 +109,13 @@ func TestFileCellsPerKind(t *testing.T) {
 	// A lossy track has no bit depth, an unprobed one no rate or bitrate;
 	// an unknown page count or format is blank.
 	lossy := base
-	lossy.Kind, lossy.AudioCodec, lossy.BitrateKbps, lossy.SampleRateHz, lossy.BitDepth = commonv1.MediaKindAlbum, "MP3", 320, 48000, 0
+	lossy.Kind, lossy.AudioCodec, lossy.BitrateKbps, lossy.SampleRateHz, lossy.BitDepth = mediakind.Album, "MP3", 320, 48000, 0
 	require.Equal(t, []string{"MP3", "320 kbps", "48 kHz"}, cells(render(t, views.FileCells(lossy)))[1:4])
-	unprobed := views.FileRow{Kind: commonv1.MediaKindAudiobook, RelativePath: "x.m4b"}
+	unprobed := views.FileRow{Kind: mediakind.Audiobook, RelativePath: "x.m4b"}
 	require.Equal(t, []string{"x.m4b", "", "", "", "0 B", "", "", "", "0"}, cells(render(t, views.FileCells(unprobed))))
-	blank := views.FileRow{Kind: commonv1.MediaKindIssue, RelativePath: "x.cbz"}
+	blank := views.FileRow{Kind: mediakind.Issue, RelativePath: "x.cbz"}
 	require.Equal(t, []string{"x.cbz", "", "", "0 B", "", "", "", "0"}, cells(render(t, views.FileCells(blank))))
-	require.Equal(t, commonv1.MediaKindBook, views.FilesKind([]views.FileRow{{Kind: commonv1.MediaKindBook}}))
+	require.Equal(t, mediakind.Book, views.FilesKind([]views.FileRow{{Kind: mediakind.Book}}))
 	require.Empty(t, views.FilesKind(nil))
 }
 
@@ -129,7 +129,7 @@ func TestFileCellsPerKind(t *testing.T) {
 // only for a deletable kind.
 func TestItemActionsComposeByName(t *testing.T) {
 	audiobook := views.Detail{Item: projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "media", Name: "dune"}, Kind: commonv1.MediaKindAudiobook,
+		Ref: types.NamespacedName{Namespace: "media", Name: "dune"}, Kind: mediakind.Audiobook,
 		Tab: projection.TabAudiobooks, Title: "Dune", Monitored: true,
 	}, CanScan: true, HasFolder: true}
 	html := render(t, views.ItemActions(audiobook, []views.Action{views.ActionRefresh, views.ActionSearch, views.ActionInteractive, views.ActionRename, views.ActionImages, views.ActionDelete}))
@@ -151,7 +151,7 @@ func TestItemActionsComposeByName(t *testing.T) {
 	// Without a folder: Refresh alone, no Rename; a page asking for fewer
 	// buttons gets fewer.
 	issue := views.Detail{Item: projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "media", Name: "saga-1"}, Kind: commonv1.MediaKindIssue, Tab: projection.TabComics, Title: "Saga #1",
+		Ref: types.NamespacedName{Namespace: "media", Name: "saga-1"}, Kind: mediakind.Issue, Tab: projection.TabComics, Title: "Saga #1",
 	}}
 	html = render(t, views.ItemActions(issue, []views.Action{views.ActionRename, views.ActionInteractive, views.ActionRefresh}))
 	names = nil
@@ -162,22 +162,22 @@ func TestItemActionsComposeByName(t *testing.T) {
 	require.Contains(t, html, `<span>Refresh</span>`)
 	require.NotContains(t, html, `Refresh &amp; Scan`, "no folder, no scan; and a title equal to the word is dropped (actionTitle)")
 	require.Contains(t, html, `hx-target="#issue-modal"`)
-	require.Equal(t, "#album-modal", views.ModalRegion(commonv1.MediaKindAlbum))
+	require.Equal(t, "#album-modal", views.ModalRegion(mediakind.Album))
 
 	// The item pages' default composition is every action; a series' and a
 	// container's bar still shows no interactive search of its own.
 	movie := views.Detail{Item: projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "media", Name: "heat"}, Kind: commonv1.MediaKindMovie, Tab: projection.TabMovies, Title: "Heat",
+		Ref: types.NamespacedName{Namespace: "media", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Heat",
 	}, CanScan: true}
 	require.Equal(t, []views.Action{views.ActionRefresh, views.ActionSearch, views.ActionInteractive, views.ActionRename, views.ActionEdit, views.ActionImages, views.ActionDelete}, views.DefaultActions(movie))
 	require.Contains(t, render(t, views.ItemActions(movie, views.DefaultActions(movie))), `data-action="movie-interactive-search"`)
-	for _, kind := range []commonv1.MediaKind{commonv1.MediaKindSeries, commonv1.MediaKindArtist, commonv1.MediaKindAuthor, commonv1.MediaKindComic} {
+	for _, kind := range []mediakind.Kind{mediakind.Series, mediakind.Artist, mediakind.Author, mediakind.Comic} {
 		require.False(t, views.InteractiveSearchable(kind), kind)
 		container := movie
 		container.Item.Kind = kind
 		require.NotContains(t, render(t, views.ItemActions(container, views.DefaultActions(container))), `-interactive-search"`, "%s: the interactive search is its children's", kind)
 	}
-	for _, kind := range []commonv1.MediaKind{commonv1.MediaKindMovie, commonv1.MediaKindEpisode, commonv1.MediaKindAlbum, commonv1.MediaKindBook, commonv1.MediaKindIssue, commonv1.MediaKindAudiobook} {
+	for _, kind := range []mediakind.Kind{mediakind.Movie, mediakind.Episode, mediakind.Album, mediakind.Book, mediakind.Issue, mediakind.Audiobook} {
 		require.True(t, views.InteractiveSearchable(kind), kind)
 	}
 }

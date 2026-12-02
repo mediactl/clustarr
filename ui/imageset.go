@@ -24,9 +24,9 @@ import (
 	"strings"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/imageset"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -49,7 +49,7 @@ func (s *Server) handleImageSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	kind := commonv1.MediaKind(r.PathValue("kind"))
+	kind := mediakind.Kind(r.PathValue("kind"))
 	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(kind), name)
 	if !ok {
 		notFound(w, r)
@@ -75,7 +75,7 @@ func (s *Server) handleImageSet(w http.ResponseWriter, r *http.Request) {
 	}
 	artwork, seasonArtwork := s.currentOverrides(r, item)
 	artwork = mergeArtwork(artwork, entry.Artwork)
-	if kind == commonv1.MediaKindSeries {
+	if kind == mediakind.Series {
 		seasonArtwork = mergeSeasonArtwork(seasonArtwork, entry.SeasonArtwork)
 	} else {
 		seasonArtwork = nil
@@ -89,12 +89,12 @@ func (s *Server) handleImageSet(w http.ResponseWriter, r *http.Request) {
 // cannot give them.
 func (s *Server) currentOverrides(r *http.Request, item projection.LibraryItem) ([]catalogv1.ArtworkOverride, []catalogv1.SeasonArtworkOverride) {
 	switch item.Kind {
-	case commonv1.MediaKindMovie:
+	case mediakind.Movie:
 		var m catalogv1.Movie
 		if s.getObject(r.Context(), item.Ref, &m) {
 			return m.Spec.Artwork, nil
 		}
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		var sr catalogv1.Series
 		if s.getObject(r.Context(), item.Ref, &sr) {
 			return sr.Spec.Artwork, sr.Spec.SeasonArtwork
@@ -184,7 +184,7 @@ func (s *Server) handleImageSetPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	kind := commonv1.MediaKind(r.PathValue("kind"))
+	kind := mediakind.Kind(r.PathValue("kind"))
 	if _, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(kind), name); !ok {
 		notFound(w, r)
 		return
@@ -194,7 +194,7 @@ func (s *Server) handleImageSetPolicy(w http.ResponseWriter, r *http.Request) {
 
 // applyImageSetPolicy writes the form's MediUX choice: automatic or not,
 // and the pinned set.
-func (s *Server) applyImageSetPolicy(r *http.Request, ns string, kind commonv1.MediaKind, name string) error {
+func (s *Server) applyImageSetPolicy(r *http.Request, ns string, kind mediakind.Kind, name string) error {
 	setID, err := ParseSetID(r.FormValue("set"))
 	if err != nil {
 		return err

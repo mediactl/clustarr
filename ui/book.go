@@ -23,13 +23,9 @@ import (
 	"net/url"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -92,7 +88,7 @@ func (s *Server) handleBookInteractiveSearch(w http.ResponseWriter, r *http.Requ
 		notFound(w, r)
 		return
 	}
-	panel, ok := s.startInteractiveSearch(w, r, ns, commonv1.MediaKindBook, name)
+	panel, ok := s.startInteractiveSearch(w, r, ns, mediakind.Book, name)
 	if !ok {
 		return
 	}
@@ -112,59 +108,46 @@ func (s *Server) renderBookModal(w http.ResponseWriter, r *http.Request, d views
 // False when the book, the library card it hangs from (its author's, or a
 // standalone book's own) or the reader is missing.
 func (s *Server) bookDetail(ctx context.Context, ns, name string) (views.BookDetail, bool) {
-	var b catalogv1.Book
-	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &b) {
+	b, ok := s.getBook(ctx, name)
+	if !ok {
 		return views.BookDetail{}, false
 	}
-	row := bookRow(&b, time.Now())
-	kind, parentName := commonv1.MediaKindBook, b.Name
+	row := bookRow(ns, b, time.Now())
+	kind, parentName := mediakind.Book, b.GetId()
 	if row.Author != "" {
-		kind, parentName = commonv1.MediaKindAuthor, row.Author
+		kind, parentName = mediakind.Author, row.Author
 	}
 	parent, ok := findLibraryItem(s.opts.Library(ctx), ns, string(kind), parentName)
 	if !ok {
 		return views.BookDetail{}, false
 	}
 	d := views.BookDetail{Row: row, Tab: "details"}
-	if kind == commonv1.MediaKindAuthor {
+	if kind == mediakind.Author {
 		d.AuthorTitle = parent.Title
 	}
-	if md := b.Status.Metadata; md != nil {
-		d.Overview, d.Genres = md.Overview, md.Genres
-	}
-	if b.Status.HasFile && b.Status.FileRef != nil {
-		var mf catalogv1.MediaFile
-		if s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: *b.Status.FileRef}, &mf) {
-			rows, _ := fileRows(b.Status.Path, &mf)
-			d.File = &rows[0]
-		}
+	d.Overview, d.Genres = b.GetMetadata().GetOverview(), b.GetMetadata().GetGenres()
+	if b.GetState().GetHasFile() && len(b.GetFiles()) > 0 {
+		row, _ := fileRowOf(b.GetState().GetPath(), b.GetFiles()[0])
+		d.File = &row
 	}
 	return d, true
 }
 
 // bookRow is one book's row in its author's books table.
-func bookRow(b *catalogv1.Book, now time.Time) views.BookRow {
+func bookRow(ns string, b *pb.Book, now time.Time) views.BookRow {
+	st, md := b.GetState(), b.GetMetadata()
 	row := views.BookRow{
-		Namespace: b.Namespace, Name: b.Name,
-		Monitored: monitoredOrDefault(b.Spec.Monitored), HasFile: b.Status.HasFile,
-		Format: b.Status.FileFormat, Phase: string(b.Status.Phase),
+		Namespace: ns, Name: b.GetId(), Author: b.GetAuthor(),
+		Monitored: monitoredOrDefault(b.Monitored), HasFile: st.GetHasFile(),
+		Format: st.GetFileFormat(), Phase: word(st.GetPhase()),
 	}
-	if b.Spec.AuthorRef != nil {
-		row.Author = *b.Spec.AuthorRef
-	}
-	if md := b.Status.Metadata; md != nil {
-		row.Title, row.Subtitle, row.Series = md.Title, md.Subtitle, bookSeries(md.SeriesLinks)
-		if md.ReleaseDate != nil {
-			row.ReleaseDate = md.ReleaseDate.UTC().Format(time.DateOnly)
-			row.ReleaseDateLabel = releaseDateLabel(md.ReleaseDate.UTC(), now)
-		}
+	row.Title, row.Subtitle, row.Series = md.GetTitle(), md.GetSubtitle(), bookSeries(md.GetSeriesLinks())
+	if released, ok := at(md.GetReleaseDate()); ok {
+		row.ReleaseDate = released.Format(time.DateOnly)
+		row.ReleaseDateLabel = releaseDateLabel(released, now)
 	}
 	row.Status = bookStatus(b, row.Monitored, now)
-	for _, a := range b.Status.Artwork {
-		if a.Type == catalogv1.ImageTypePoster {
-			row.Cover = projection.ArtURL(commonv1.MediaKindBook, b.GetUID(), catalogv1.ImageTypePoster, a.Digest)
-		}
-	}
+	row.Cover, _ = art(mediakind.Book, b.GetUid(), st.GetArtwork(), artPoster)
 	return row
 }
 
@@ -173,25 +156,26 @@ func bookRow(b *catalogv1.Book, now time.Time) views.BookRow {
 // format (warned below the cutoff), not yet released, unmonitored, else
 // missing. A book has no TBA: one without a release date is a work Open
 // Library has not dated, not one still to come, so it reads missing.
-func bookStatus(b *catalogv1.Book, monitored bool, now time.Time) views.RowStatus {
-	st := b.Status
+func bookStatus(b *pb.Book, monitored bool, now time.Time) views.RowStatus {
+	st := b.GetState()
+	released, dated := at(b.GetMetadata().GetReleaseDate())
 	switch {
-	case st.Phase == catalogv1.BookPhaseDownloading || st.ActiveDownloadRef != nil:
+	case st.GetPhase() == pb.LeafPhase_LEAF_PHASE_DOWNLOADING || st.GetActiveDownload() != "":
 		return views.RowStatus{Kind: "downloading", Label: "Downloading", Title: "Book is downloading"}
-	case st.Phase == catalogv1.BookPhaseDelayed || st.PendingGrab != nil:
+	case st.GetPhase() == pb.LeafPhase_LEAF_PHASE_DELAYED || st.GetGrabPending():
 		return views.RowStatus{Kind: "pending", Label: "Pending", Title: "A release waits out its delay profile"}
-	case st.HasFile:
+	case st.GetHasFile():
 		s := views.RowStatus{Kind: "file", Label: "Unknown", Title: "Book on disk"}
-		if st.FileFormat != "" {
-			s.Label = st.FileFormat
+		if st.GetFileFormat() != "" {
+			s.Label = st.GetFileFormat()
 		}
-		if st.Phase == catalogv1.BookPhaseCutoffUnmet {
+		if st.GetPhase() == pb.LeafPhase_LEAF_PHASE_CUTOFF_UNMET {
 			s.Warn, s.Title = true, "Quality cutoff has not been met"
 		}
 		return s
-	case st.Metadata != nil && st.Metadata.ReleaseDate != nil && st.Metadata.ReleaseDate.After(now):
+	case dated && released.After(now):
 		return views.RowStatus{Kind: "unreleased", Label: "Unreleased", Title: "Book has not been released"}
-	case !monitored || st.Phase == catalogv1.BookPhaseUnmonitored:
+	case !monitored || st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNMONITORED:
 		// Its own flag, or its container's (itemread.Monitored), which
 		// the phase carries: never searched, so never missing.
 		return views.RowStatus{Kind: "unmonitored", Label: "Unmonitored", Title: "Book is not monitored"}
@@ -203,51 +187,51 @@ func bookStatus(b *catalogv1.Book, monitored bool, now time.Time) views.RowStatu
 // bookSeries is the reading order a book is chiefly part of, as Readarr
 // names it: "Earthsea #1", or the series alone without a position. The
 // primary link wins, else the first.
-func bookSeries(links []catalogv1.SeriesLink) string {
+func bookSeries(links []*pb.SeriesLink) string {
+	return seriesPlace(primarySeries(links))
+}
+
+// primarySeries is the series a book is chiefly of, and its place in it:
+// the link marked primary, else the first; "" for a book of no series.
+func primarySeries(links []*pb.SeriesLink) (series, position string) {
 	if len(links) == 0 {
-		return ""
+		return "", ""
 	}
 	link := links[0]
 	for _, l := range links {
-		if l.Primary {
+		if l.GetPrimary() {
 			link = l
 			break
 		}
 	}
-	if link.Position == "" {
-		return link.Series
+	return link.GetSeries(), link.GetPosition()
+}
+
+// seriesPlace is a series and a place in it as a row says them:
+// "Discworld #3".
+func seriesPlace(series, position string) string {
+	if position == "" {
+		return series
 	}
-	return link.Series + " #" + link.Position
+	return series + " #" + position
 }
 
 // replyBookRow answers an htmx book toggle with the row re-rendered,
 // replyEpisodeRow's counterpart: from the Book the patch returned on
 // success, or from the Book as it still stands with the failure inside it.
-func (s *Server) replyBookRow(w http.ResponseWriter, r *http.Request, ns, name string, patched client.Object, err error) {
-	// A failed toggle is a toast; the row stays as it was.
+func (s *Server) replyBookRow(w http.ResponseWriter, r *http.Request, ns, name string, monitored bool, err error) {
 	if err != nil {
 		s.answerInPlace(w, r, err)
 		return
 	}
-	var b *catalogv1.Book
-	if got, ok := patched.(*catalogv1.Book); ok && err == nil {
-		b = got
-	} else {
-		var current catalogv1.Book
-		if s.getObject(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, &current) {
-			b = &current
-		}
+	b, ok := s.getBook(r.Context(), name)
+	if !ok {
+		b = &pb.Book{Id: name}
 	}
-	if b == nil {
-		b = &catalogv1.Book{}
-		b.Namespace, b.Name = ns, name
-	}
-	row := bookRow(b, time.Now())
-	if err != nil {
-		row.Error = failureOf(r, err)
-	}
+	// The toggle is what was just asked, whatever a read racing it says.
+	b.Monitored = &monitored
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if rerr := views.BookRowView(row).Render(r.Context(), w); rerr != nil {
+	if rerr := views.BookRowView(bookRow(ns, b, time.Now())).Render(r.Context(), w); rerr != nil {
 		logging.FromContext(r.Context()).Error("render book row", "err", rerr)
 	}
 }

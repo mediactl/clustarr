@@ -22,8 +22,8 @@ import (
 	"regexp"
 	"strings"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/release"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // headline is a release's or a file's name as a person reads it
@@ -32,7 +32,7 @@ import (
 // movie's with its year, and a line of what the release is -- its season
 // and episode, the episode's title, its quality and its group. A name the
 // parser cannot read is its own headline with no line.
-func headline(name string, kind commonv1.MediaKind) (string, string) {
+func headline(name string, kind mediakind.Kind) (string, string) {
 	p, err := release.ParseKind(name, kind)
 	if err != nil || p == nil || strings.TrimSpace(p.Title) == "" {
 		return name, ""

@@ -24,12 +24,12 @@ import (
 	"strings"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -88,16 +88,49 @@ func (s *Server) handleAlbumDetails(w http.ResponseWriter, r *http.Request) {
 
 // albumWithArtist reads an album and its artist's library card. False when
 // the album, that card or the reader is missing.
-func (s *Server) albumWithArtist(ctx context.Context, ns, name string) (*catalogv1.Album, projection.LibraryItem, bool) {
-	var a catalogv1.Album
-	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &a) {
-		return nil, projection.LibraryItem{}, false
-	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(commonv1.MediaKindArtist), a.Spec.ArtistRef)
+func (s *Server) albumWithArtist(ctx context.Context, ns, name string) (*pb.Album, projection.LibraryItem, bool) {
+	a, ok := s.getAlbum(ctx, name)
 	if !ok {
 		return nil, projection.LibraryItem{}, false
 	}
-	return &a, item, true
+	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Artist), a.GetArtist())
+	if !ok {
+		return nil, projection.LibraryItem{}, false
+	}
+	return a, item, true
+}
+
+// getAlbum reads an album, its tracks with their files, from the data
+// service; false when it is not there, the service is away or none is
+// configured.
+func (s *Server) getAlbum(ctx context.Context, name string) (*pb.Album, bool) {
+	if s.opts.Data == nil {
+		return nil, false
+	}
+	a, err := s.opts.Data.Albums.GetAlbum(ctx, &pb.GetAlbumRequest{Id: name})
+	if err != nil {
+		if status.Code(err) != codes.NotFound {
+			logging.FromContext(ctx).Error("read an album for its page", "album", name, "err", err)
+		}
+		return nil, false
+	}
+	return a, true
+}
+
+// getArtist reads an artist from the data service, as getAlbum does an
+// album.
+func (s *Server) getArtist(ctx context.Context, name string) (*pb.Artist, bool) {
+	if s.opts.Data == nil {
+		return nil, false
+	}
+	a, err := s.opts.Data.Artists.GetArtist(ctx, &pb.GetArtistRequest{Id: name})
+	if err != nil {
+		if status.Code(err) != codes.NotFound {
+			logging.FromContext(ctx).Error("read an artist for its page", "artist", name, "err", err)
+		}
+		return nil, false
+	}
+	return a, true
 }
 
 // albumDetail builds the album's details modal on its Details tab: the
@@ -107,11 +140,9 @@ func (s *Server) albumDetail(ctx context.Context, ns, name string) (views.AlbumD
 	if !ok {
 		return views.AlbumDetail{}, false
 	}
-	d := views.AlbumDetail{Row: albumTableRow(a, time.Now()), ArtistTitle: item.Title, Tab: "details"}
-	if md := a.Status.Metadata; md != nil {
-		d.Overview, d.Genres = md.Overview, md.Genres
-	}
-	d.Files = albumFileRows(a, s.albumFiles(ctx, a))
+	d := views.AlbumDetail{Row: albumTableRow(ns, a, time.Now()), ArtistTitle: item.Title, Tab: "details"}
+	d.Overview, d.Genres = a.GetMetadata().GetOverview(), a.GetMetadata().GetGenres()
+	d.Files = albumFileRows(a)
 	return d, true
 }
 
@@ -124,35 +155,32 @@ func (s *Server) albumPage(ctx context.Context, ns, name string) (views.AlbumVie
 	if !ok {
 		return views.AlbumView{}, false
 	}
-	row := albumTableRow(a, time.Now())
+	row := albumTableRow(ns, a, time.Now())
 	v := views.AlbumView{
-		Detail: views.Detail{Item: albumItem(a, item, row), CanScan: hasFolder(item.Kind), HasFolder: hasFolder(item.Kind)},
+		Detail: views.Detail{Item: albumItem(ns, a, item, row), CanScan: hasFolder(item.Kind), HasFolder: hasFolder(item.Kind)},
 		Artist: item,
 		Row:    row,
 	}
-	var artist catalogv1.Artist
-	if s.getObject(ctx, item.Ref, &artist) {
-		v.Backdrop = backdropArt(commonv1.MediaKindArtist, artist.GetUID(), artist.Status.Artwork)
+	if artist, ok := s.getArtist(ctx, item.Ref.Name); ok {
+		v.Backdrop, _ = art(mediakind.Artist, artist.GetUid(), artist.GetState().GetArtwork(), artFanart)
 		// The album's files live in the artist's folder, which import leaves
 		// standing: the Delete dialog names the album's own folder only
 		// (views.DeleteFolder; librarydelete's Target.Keep).
-		v.SharedFolder = artist.Status.Path
+		v.SharedFolder = artist.GetState().GetPath()
 	}
-	v.Path = a.Status.Path
+	v.Path = a.GetState().GetPath()
 	v.Links = albumLinks(a)
-	if md := a.Status.Metadata; md != nil {
-		v.Overview, v.Genres, v.Label = md.Overview, md.Genres, md.Label
-		if md.ArtistCredit != "" && md.ArtistCredit != item.Title {
-			v.ArtistCredit = md.ArtistCredit
-		}
+	md := a.GetMetadata()
+	v.Overview, v.Genres, v.Label = md.GetOverview(), md.GetGenres(), md.GetLabel()
+	if credit := md.GetArtistCredit(); credit != "" && credit != item.Title {
+		v.ArtistCredit = credit
 	}
 	v.Cover, v.CoverKey = albumCover(a)
-	files := s.albumFiles(ctx, a)
-	v.Tracks, v.Discs = trackRows(a, files)
-	v.TrackCount, v.TrackFileCount = int32(len(a.Status.Tracks)), albumTrackFileCount(a, files) //nolint:gosec // at most 200 tracks
-	v.Duration = durationLabel(a.Status.Tracks)
-	v.Files = albumFileRows(a, files)
-	v.Prev, v.Next = s.albumNeighbours(ctx, a)
+	v.Tracks, v.Discs = trackRows(a)
+	v.TrackCount, v.TrackFileCount = int32(len(a.GetTracks())), albumTrackFileCount(a) //nolint:gosec // at most 200 tracks
+	v.Duration = durationLabel(a.GetTracks())
+	v.Files = albumFileRows(a)
+	v.Prev, v.Next = s.albumNeighbours(ctx, ns, a)
 	return v, true
 }
 
@@ -168,22 +196,22 @@ func (s *Server) albumPage(ctx context.Context, ns, name string) (views.AlbumVie
 // the hero's profile fact reads it; the artist's own card is
 // AlbumView.Artist, for the poster, the fanart, the artist link and the
 // rename pair.
-func albumItem(a *catalogv1.Album, artist projection.LibraryItem, row views.AlbumRow) projection.LibraryItem {
-	ann := a.GetAnnotations()
+func albumItem(ns string, a *pb.Album, artist projection.LibraryItem, row views.AlbumRow) projection.LibraryItem {
+	st := a.GetState()
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: a.Namespace, Name: a.Name}, Kind: commonv1.MediaKindAlbum,
+		Ref: projection.Ref{Namespace: ns, Name: a.GetId()}, Kind: mediakind.Album,
 		Title: row.DisplayTitle(), Tab: artist.Tab, RootFolder: artist.RootFolder, QualityProfileRef: artist.QualityProfileRef,
 		Monitored: row.Monitored, Phase: row.Phase, HasFile: row.HasFile,
-		DeleteMode:    ann[catalogv1.AnnotationDelete],
-		DeleteExclude: ann[catalogv1.AnnotationDeleteAddExclusion] == "true",
-		DeleteError:   ann[catalogv1.AnnotationDeleteError],
+		DeleteMode:    deleteMode(st.GetDeleteRequested(), st.GetDeleteFiles()),
+		DeleteExclude: st.GetDeleteAddExclusion(),
+		DeleteError:   st.GetDeleteError(),
 	}
-	if ref := a.Spec.QualityProfileRef; ref != nil && *ref != "" {
-		item.QualityProfileRef = *ref
+	if ref := a.GetQualityProfile(); ref != "" {
+		item.QualityProfileRef = ref
 	}
 	item.Poster, item.ArtKey = albumCover(a)
-	if md := a.Status.Metadata; md != nil && md.ReleaseDate != nil {
-		item.Year = int32(md.ReleaseDate.UTC().Year()) //nolint:gosec // a year
+	if released, ok := at(a.GetMetadata().GetReleaseDate()); ok {
+		item.Year = int32(released.Year()) //nolint:gosec // a year
 	}
 	return item
 }
@@ -192,23 +220,20 @@ func albumItem(a *catalogv1.Album, artist projection.LibraryItem, row views.Albu
 // album pages' own facts: the title, type and release date from the
 // metadata, the file's quality and track summary from the status, and the
 // status cell (albumStatus).
-func albumTableRow(a *catalogv1.Album, now time.Time) views.AlbumRow {
+func albumTableRow(ns string, a *pb.Album, now time.Time) views.AlbumRow {
+	st, md := a.GetState(), a.GetMetadata()
 	row := views.AlbumRow{
-		Namespace: a.Namespace, Name: a.Name, Artist: a.Spec.ArtistRef,
-		Monitored: monitoredOrDefault(a.Spec.Monitored), HasFile: albumHasFile(a),
-		TrackSummary: a.Status.TrackSummary, Phase: string(a.Status.Phase), CutoffReason: a.Status.CutoffReason,
+		Namespace: ns, Name: a.GetId(), Artist: a.GetArtist(),
+		Monitored: monitoredOrDefault(a.Monitored), HasFile: albumHasFile(a),
+		TrackSummary: st.GetTrackSummary(), Phase: word(st.GetPhase()), CutoffReason: st.GetCutoffReason(),
 	}
-	if md := a.Status.Metadata; md != nil {
-		row.Title, row.Disambiguation = md.Title, md.Disambiguation
-		row.Type, row.SecondaryTypes = strings.ToLower(md.AlbumType), md.SecondaryTypes
-		if md.ReleaseDate != nil {
-			row.ReleaseDate = md.ReleaseDate.UTC().Format(time.DateOnly)
-			row.ReleaseDateLabel = releaseDateLabel(md.ReleaseDate.UTC(), now)
-		}
+	row.Title, row.Disambiguation = md.GetTitle(), md.GetDisambiguation()
+	row.Type, row.SecondaryTypes = strings.ToLower(md.GetAlbumType()), md.GetSecondaryTypes()
+	if released, ok := at(md.GetReleaseDate()); ok {
+		row.ReleaseDate = released.Format(time.DateOnly)
+		row.ReleaseDateLabel = releaseDateLabel(released, now)
 	}
-	if q := a.Status.FileQuality; q != nil {
-		row.Quality = q.Name
-	}
+	row.Quality = st.GetFileQuality().GetName()
 	row.Status = albumStatus(a, row.Monitored, now)
 	row.Cover, _ = albumCover(a)
 	return row
@@ -216,8 +241,8 @@ func albumTableRow(a *catalogv1.Album, now time.Time) views.AlbumRow {
 
 // albumHasFile is whether any track has an imported file: status.hasFile,
 // or a track-file count the rollup wrote before the flag.
-func albumHasFile(a *catalogv1.Album) bool {
-	return a.Status.HasFile || a.Status.TrackFileCount > 0
+func albumHasFile(a *pb.Album) bool {
+	return a.GetState().GetHasFile() || a.GetState().GetTrackFileCount() > 0
 }
 
 // albumStatus is the episode's status cell for an album (design §9.2), the
@@ -227,36 +252,37 @@ func albumHasFile(a *catalogv1.Album) bool {
 // released, unmonitored, else missing. An album without a release date is
 // one MusicBrainz has not dated, not one still to come, so it reads
 // missing.
-func albumStatus(a *catalogv1.Album, monitored bool, now time.Time) views.RowStatus {
-	st := a.Status
+func albumStatus(a *pb.Album, monitored bool, now time.Time) views.RowStatus {
+	st := a.GetState()
+	released, dated := at(a.GetMetadata().GetReleaseDate())
 	switch {
-	case st.Phase == catalogv1.AlbumPhaseDownloading || st.ActiveDownloadRef != nil:
+	case st.GetPhase() == pb.LeafPhase_LEAF_PHASE_DOWNLOADING || st.GetActiveDownload() != "":
 		return views.RowStatus{Kind: "downloading", Label: "Downloading", Title: "Album is downloading"}
-	case st.Phase == catalogv1.AlbumPhaseDelayed || st.PendingGrab != nil:
+	case st.GetPhase() == pb.LeafPhase_LEAF_PHASE_DELAYED || st.GetGrabPending():
 		return views.RowStatus{Kind: "pending", Label: "Pending", Title: "A release waits out its delay profile"}
 	case albumHasFile(a):
 		s := views.RowStatus{Kind: "file", Label: "Unknown", Title: "Album on disk"}
-		if st.FileQuality != nil && st.FileQuality.Name != "" {
-			s.Label = st.FileQuality.Name
+		if name := st.GetFileQuality().GetName(); name != "" {
+			s.Label = name
 		}
-		if st.TrackSummary != "" {
-			s.Label += " · " + st.TrackSummary
+		if st.GetTrackSummary() != "" {
+			s.Label += " · " + st.GetTrackSummary()
 		}
 		switch {
-		case st.CutoffReason == "TracksMissing":
+		case st.GetCutoffReason() == "TracksMissing":
 			s.Warn, s.Title = true, "Tracks are missing from disk"
-			if st.TrackSummary != "" {
-				s.Title = "Tracks are missing: " + st.TrackSummary + " on disk"
+			if st.GetTrackSummary() != "" {
+				s.Title = "Tracks are missing: " + st.GetTrackSummary() + " on disk"
 			}
-		case st.Phase == catalogv1.AlbumPhaseCutoffUnmet:
+		case st.GetPhase() == pb.LeafPhase_LEAF_PHASE_CUTOFF_UNMET:
 			s.Warn, s.Title = true, "Quality cutoff has not been met"
-		case st.Phase == catalogv1.AlbumPhaseCutoffUnevaluated:
+		case st.GetPhase() == pb.LeafPhase_LEAF_PHASE_CUTOFF_UNEVALUATED:
 			s.Warn, s.Title = true, "Quality profile could not be resolved"
 		}
 		return s
-	case st.Metadata != nil && st.Metadata.ReleaseDate != nil && st.Metadata.ReleaseDate.After(now):
+	case dated && released.After(now):
 		return views.RowStatus{Kind: "unreleased", Label: "Unreleased", Title: "Album has not been released"}
-	case !monitored || st.Phase == catalogv1.AlbumPhaseUnmonitored:
+	case !monitored || st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNMONITORED:
 		// Its own flag, or its container's (itemread.Monitored), which
 		// the phase carries: never searched, so never missing.
 		return views.RowStatus{Kind: "unmonitored", Label: "Unmonitored", Title: "Album is not monitored"}
@@ -268,130 +294,96 @@ func albumStatus(a *catalogv1.Album, monitored bool, now time.Time) views.RowSta
 // albumLinks are the album's provider pages: its MusicBrainz release
 // group, the selected release, and its Discogs master when the metadata
 // knows one.
-func albumLinks(a *catalogv1.Album) []views.Link {
+func albumLinks(a *pb.Album) []views.Link {
 	var links []views.Link
-	if id := a.Spec.ReleaseGroupID; id != "" {
+	if id := a.GetReleaseGroupId(); id != "" {
 		links = append(links, views.Link{Label: "MusicBrainz (release group)", Href: "https://musicbrainz.org/release-group/" + id, Provider: views.ProviderMusicBrainz})
 	}
-	md := a.Status.Metadata
-	if md == nil {
-		return links
-	}
-	if id := md.SelectedReleaseID; id != "" {
+	md := a.GetMetadata()
+	if id := md.GetSelectedReleaseId(); id != "" {
 		links = append(links, views.Link{Label: "MusicBrainz (release)", Href: "https://musicbrainz.org/release/" + id, Provider: views.ProviderMusicBrainz})
 	}
-	if id := md.ExternalIDs["discogs"]; id != "" {
+	if id := md.GetExternalIds()["discogs"]; id != "" {
 		links = append(links, views.Link{Label: "Discogs", Href: "https://www.discogs.com/master/" + id, Provider: views.ProviderDiscogs})
 	}
 	return links
 }
 
-// albumCover is the album's own cover through /art (the poster entry of
-// status.artwork, which the Cover Art Archive's front image is filed under)
-// and its image key; "" when none has been fetched yet. Never a provider's
-// own URL (ADR-0011).
-func albumCover(a *catalogv1.Album) (url, key string) {
-	for _, e := range a.Status.Artwork {
-		if e.Type == catalogv1.ImageTypePoster {
-			return projection.ArtURL(commonv1.MediaKindAlbum, a.GetUID(), catalogv1.ImageTypePoster, e.Digest),
-				projection.ArtKey(commonv1.MediaKindAlbum, a.GetUID(), catalogv1.ImageTypePoster)
-		}
-	}
-	return "", ""
+// albumCover is the album's own cover through /art (the poster of its
+// artwork, which the Cover Art Archive's front image is filed under) and
+// its image key; "" when none has been fetched yet. Never a provider's own
+// URL (ADR-0011).
+func albumCover(a *pb.Album) (url, key string) {
+	return art(mediakind.Album, a.GetUid(), a.GetState().GetArtwork(), artPoster)
 }
 
-// albumFiles reads the MediaFiles the album's tracks name
-// (status.tracks[].fileRef), by name: a cached Get per distinct file, never
-// a List. A file the reader cannot find is left out.
-func (s *Server) albumFiles(ctx context.Context, a *catalogv1.Album) map[string]*catalogv1.MediaFile {
-	files := map[string]*catalogv1.MediaFile{}
-	for _, t := range a.Status.Tracks {
-		if t.FileRef == nil || *t.FileRef == "" {
-			continue
-		}
-		if _, seen := files[*t.FileRef]; seen {
-			continue
-		}
-		var f catalogv1.MediaFile
-		if s.getObject(ctx, types.NamespacedName{Namespace: a.Namespace, Name: *t.FileRef}, &f) {
-			files[*t.FileRef] = &f
-		}
-	}
-	return files
-}
-
-// albumFileRows are the album's Files rows, each distinct file once, in
-// track order, paths relative to the album's folder.
-func albumFileRows(a *catalogv1.Album, files map[string]*catalogv1.MediaFile) []views.FileRow {
+// albumFileRows are the album's files, each once, in its tracks' order: a
+// file that holds several tracks is one row.
+func albumFileRows(a *pb.Album) []views.FileRow {
 	var rows []views.FileRow
 	seen := map[string]bool{}
 	for _, t := range sortedTracks(a) {
-		if t.FileRef == nil || seen[*t.FileRef] {
+		f := t.GetMediaFile()
+		if f == nil || seen[f.GetId()] {
 			continue
 		}
-		f := files[*t.FileRef]
-		if f == nil {
-			continue
-		}
-		seen[*t.FileRef] = true
-		r, _ := fileRows(a.Status.Path, f)
-		rows = append(rows, r[0])
+		seen[f.GetId()] = true
+		r, _ := fileRowOf(a.GetState().GetPath(), f)
+		rows = append(rows, r)
 	}
 	return rows
 }
 
-// albumTrackFileCount counts the tracks with a file the reader found, else
-// the status's own count.
-func albumTrackFileCount(a *catalogv1.Album, files map[string]*catalogv1.MediaFile) int32 {
+// albumTrackFileCount is how many of the album's tracks have a file: the
+// tracks read with one, else the count the album keeps.
+func albumTrackFileCount(a *pb.Album) int32 {
 	var n int32
-	for _, t := range a.Status.Tracks {
-		if t.FileRef != nil && files[*t.FileRef] != nil {
+	for _, t := range a.GetTracks() {
+		if t.GetMediaFile() != nil {
 			n++
 		}
 	}
 	if n == 0 {
-		return a.Status.TrackFileCount
+		return a.GetState().GetTrackFileCount()
 	}
 	return n
 }
 
-// sortedTracks is the album's tracks in disc and number order.
-func sortedTracks(a *catalogv1.Album) []catalogv1.Track {
-	tracks := append([]catalogv1.Track(nil), a.Status.Tracks...)
+// sortedTracks are the album's tracks in playing order: by disc, by
+// number, then by their place in the whole release.
+func sortedTracks(a *pb.Album) []*pb.Track {
+	tracks := append([]*pb.Track(nil), a.GetTracks()...)
 	sort.SliceStable(tracks, func(i, j int) bool {
 		x, y := tracks[i], tracks[j]
-		if x.Medium != y.Medium {
-			return x.Medium < y.Medium
+		if x.GetMedium() != y.GetMedium() {
+			return x.GetMedium() < y.GetMedium()
 		}
-		if x.Number != y.Number {
-			return x.Number < y.Number
+		if x.GetNumber() != y.GetNumber() {
+			return x.GetNumber() < y.GetNumber()
 		}
-		return x.AbsoluteNumber < y.AbsoluteNumber
+		return x.GetAbsoluteNumber() < y.GetAbsoluteNumber()
 	})
 	return tracks
 }
 
-// trackRows are the Tracks table's rows, in disc and number order, each
-// with its file's cells when one is attributed to it; discs is whether the
-// release has more than one medium.
-func trackRows(a *catalogv1.Album, files map[string]*catalogv1.MediaFile) ([]views.TrackRow, bool) {
+// trackRows are the album's tracks as its page lists them, each with its
+// file when it has one, and whether the album has more than one disc.
+func trackRows(a *pb.Album) ([]views.TrackRow, bool) {
 	tracks := sortedTracks(a)
 	media := map[int32]bool{}
 	rows := make([]views.TrackRow, 0, len(tracks))
 	for _, t := range tracks {
-		media[t.Medium] = true
-		row := views.TrackRow{Medium: t.Medium, Number: t.Number, Title: t.Title, Explicit: t.Explicit}
+		media[t.GetMedium()] = true
+		row := views.TrackRow{Medium: t.GetMedium(), Number: t.GetNumber(), Title: t.GetTitle(), Explicit: t.GetExplicit()}
 		if row.Number == 0 {
-			row.Number = t.AbsoluteNumber
+			row.Number = t.GetAbsoluteNumber()
 		}
-		if t.DurationMs > 0 {
-			row.Duration = clock(int64(t.DurationMs))
+		if t.GetDurationMs() > 0 {
+			row.Duration = clock(int64(t.GetDurationMs()))
 		}
-		if t.FileRef != nil {
-			if f := files[*t.FileRef]; f != nil {
-				r, _ := fileRows(a.Status.Path, f)
-				row.File = &r[0]
-			}
+		if f := t.GetMediaFile(); f != nil {
+			r, _ := fileRowOf(a.GetState().GetPath(), f)
+			row.File = &r
 		}
 		rows = append(rows, row)
 	}
@@ -400,10 +392,10 @@ func trackRows(a *catalogv1.Album, files map[string]*catalogv1.MediaFile) ([]vie
 
 // durationLabel is the tracks' lengths summed as the hero says it: "47m",
 // "1h 12m"; "" when no track has a length.
-func durationLabel(tracks []catalogv1.Track) string {
+func durationLabel(tracks []*pb.Track) string {
 	var ms int64
 	for _, t := range tracks {
-		ms += int64(t.DurationMs)
+		ms += int64(t.GetDurationMs())
 	}
 	if ms <= 0 {
 		return ""
@@ -416,58 +408,43 @@ func durationLabel(tracks []catalogv1.Track) string {
 }
 
 // replyAlbumRow answers an htmx album toggle with the artist page's row
-// re-rendered, replyBookRow's counterpart: from the Album the patch
-// returned on success, or from the Album as it still stands with the
-// failure inside it. handleSetMonitored's album case is to call it (W4c);
-// until then an album toggle answers the children component's row.
-func (s *Server) replyAlbumRow(w http.ResponseWriter, r *http.Request, ns, name string, patched client.Object, err error) {
-	// A failed toggle is a toast; the row stays as it was.
+// re-rendered: the album as the data service holds it after the toggle,
+// which is the service's own write. A failed toggle is a toast into
+// #action-status, and the row stays as it was (2026-11-17).
+func (s *Server) replyAlbumRow(w http.ResponseWriter, r *http.Request, ns, name string, monitored bool, err error) {
 	if err != nil {
 		s.answerInPlace(w, r, err)
 		return
 	}
-	var a *catalogv1.Album
-	if got, ok := patched.(*catalogv1.Album); ok && err == nil {
-		a = got
-	} else {
-		var current catalogv1.Album
-		if s.getObject(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, &current) {
-			a = &current
-		}
+	a, ok := s.getAlbum(r.Context(), name)
+	if !ok {
+		a = &pb.Album{Id: name}
 	}
-	if a == nil {
-		a = &catalogv1.Album{}
-		a.Namespace, a.Name = ns, name
-	}
-	row := albumTableRow(a, time.Now())
-	if err != nil {
-		row.Error = failureOf(r, err)
-	}
+	// The toggle is what was just asked, whatever a read racing it says.
+	a.Monitored = &monitored
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if rerr := views.AlbumRowView(row).Render(r.Context(), w); rerr != nil {
+	if rerr := views.AlbumRowView(albumTableRow(ns, a, time.Now())).Render(r.Context(), w); rerr != nil {
 		logging.FromContext(r.Context()).Error("render album row", "err", rerr)
 	}
 }
 
 // albumNeighbours are the pages of the albums either side of a in its
 // artist's catalogue, oldest first, an undated album last, then by title.
-func (s *Server) albumNeighbours(ctx context.Context, a *catalogv1.Album) (prev, next string) {
-	albums, err := s.listAlbums(ctx, a.Namespace, a.Spec.ArtistRef)
+func (s *Server) albumNeighbours(ctx context.Context, ns string, a *pb.Album) (prev, next string) {
+	albums, err := s.listAlbums(ctx, a.GetArtist())
 	if err != nil {
 		logging.FromContext(ctx).Error("list albums for an album's neighbours", "err", err)
 		return "", ""
 	}
 	type ordered struct{ name, date, title string }
 	order := make([]ordered, 0, len(albums))
-	for i := range albums {
-		o := ordered{name: albums[i].Name, title: albums[i].Name}
-		if md := albums[i].Status.Metadata; md != nil {
-			if md.Title != "" {
-				o.title = md.Title
-			}
-			if md.ReleaseDate != nil {
-				o.date = md.ReleaseDate.UTC().Format(time.DateOnly)
-			}
+	for _, other := range albums {
+		o := ordered{name: other.GetId(), title: other.GetId()}
+		if title := other.GetMetadata().GetTitle(); title != "" {
+			o.title = title
+		}
+		if released, ok := at(other.GetMetadata().GetReleaseDate()); ok {
+			o.date = released.Format(time.DateOnly)
 		}
 		order = append(order, o)
 	}
@@ -483,9 +460,9 @@ func (s *Server) albumNeighbours(ctx context.Context, a *catalogv1.Album) (prev,
 		}
 		return x.title < y.title
 	})
-	url := func(name string) string { return views.AlbumRow{Namespace: a.Namespace, Name: name}.URL() }
+	url := func(name string) string { return views.AlbumRow{Namespace: ns, Name: name}.URL() }
 	for i := range order {
-		if order[i].name != a.Name {
+		if order[i].name != a.GetId() {
 			continue
 		}
 		if i > 0 {

@@ -43,11 +43,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // newArtStore builds an in-memory artwork bucket exactly like the metadata
@@ -83,9 +83,9 @@ func artPath(uid types.UID) string {
 func TestHandleArtPrefersOverlayOverOriginal(t *testing.T) {
 	store := newArtStore(t)
 	uid := types.UID("11111111-1111-1111-1111-111111111111")
-	putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
+	putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
 		"image/jpeg", "original-bytes")
-	overlay := putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOverlay),
+	overlay := putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOverlay),
 		"image/png", "overlay-bytes")
 
 	srv := ui.NewServer(t.Context(), ui.Options{Artwork: store})
@@ -104,7 +104,7 @@ func TestHandleArtPrefersOverlayOverOriginal(t *testing.T) {
 func TestHandleArtFallsBackToOriginal(t *testing.T) {
 	store := newArtStore(t)
 	uid := types.UID("22222222-2222-2222-2222-222222222222")
-	original := putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
+	original := putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
 		"image/jpeg", "original-bytes")
 
 	srv := ui.NewServer(t.Context(), ui.Options{Artwork: store})
@@ -167,7 +167,7 @@ func TestHandleArtUnknownTypeIs404(t *testing.T) {
 func TestHandleArtIfNoneMatchIs304WithNoBody(t *testing.T) {
 	store := newArtStore(t)
 	uid := types.UID("44444444-4444-4444-4444-444444444444")
-	info := putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
+	info := putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
 		"image/jpeg", "original-bytes")
 
 	srv := ui.NewServer(t.Context(), ui.Options{Artwork: store})
@@ -188,7 +188,7 @@ func TestHandleArtIfNoneMatchIs304WithNoBody(t *testing.T) {
 func TestHandleArtCacheControlIsImmutableOnlyWhenVMatchesServedDigest(t *testing.T) {
 	store := newArtStore(t)
 	uid := types.UID("55555555-5555-5555-5555-555555555555")
-	info := putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
+	info := putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
 		"image/jpeg", "original-bytes")
 
 	srv := ui.NewServer(t.Context(), ui.Options{Artwork: store})
@@ -253,7 +253,7 @@ func newSyncedArtServer(t *testing.T, opts ui.Options) *ui.Server {
 	return s
 }
 
-func posterKey(kind commonv1.MediaKind, uid types.UID, variant string) string {
+func posterKey(kind mediakind.Kind, uid types.UID, variant string) string {
 	return events.ArtworkKey(kind, uid, string(catalogv1.ImageTypePoster), variant)
 }
 
@@ -273,7 +273,7 @@ func getArt(s *ui.Server, path string, header ...string) *httptest.ResponseRecor
 // it checked the header (artwork design §B.8 as amended 2026-10-07).
 func TestArt304MakesNoStoreCalls(t *testing.T) {
 	store := &countingStore{ObjectStore: newArtStore(t)}
-	info := putArt(t, store.ObjectStore, posterKey(commonv1.MediaKindMovie, "u1", events.ArtworkVariantOriginal), "image/png", "png")
+	info := putArt(t, store.ObjectStore, posterKey(mediakind.Movie, "u1", events.ArtworkVariantOriginal), "image/png", "png")
 	s := newSyncedArtServer(t, ui.Options{Artwork: store})
 
 	rec := getArt(s, "/art/movie/u1/poster", "If-None-Match", `"`+info.Digest+`"`)
@@ -288,22 +288,22 @@ func TestArt304MakesNoStoreCalls(t *testing.T) {
 // for the overlay first.
 func TestArtSkipsOverlayForKindsWithoutOverlays(t *testing.T) {
 	inner := &countingStore{ObjectStore: newArtStore(t)}
-	putArt(t, inner.ObjectStore, posterKey(commonv1.MediaKindArtist, "u2", events.ArtworkVariantOriginal), "image/jpeg", "artist")
-	putArt(t, inner.ObjectStore, posterKey(commonv1.MediaKindMovie, "u3", events.ArtworkVariantOriginal), "image/jpeg", "movie")
+	putArt(t, inner.ObjectStore, posterKey(mediakind.Artist, "u2", events.ArtworkVariantOriginal), "image/jpeg", "artist")
+	putArt(t, inner.ObjectStore, posterKey(mediakind.Movie, "u3", events.ArtworkVariantOriginal), "image/jpeg", "movie")
 	s := ui.NewServer(t.Context(), ui.Options{Artwork: unsyncedStore{inner}})
 
 	rec := getArt(s, "/art/artist/u2/poster")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "artist", rec.Body.String())
-	require.Equal(t, []string{posterKey(commonv1.MediaKindArtist, "u2", events.ArtworkVariantOriginal)}, inner.asked(),
+	require.Equal(t, []string{posterKey(mediakind.Artist, "u2", events.ArtworkVariantOriginal)}, inner.asked(),
 		"an artist poster has no overlay to look for")
 
 	rec = getArt(s, "/art/movie/u3/poster")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, []string{
-		posterKey(commonv1.MediaKindArtist, "u2", events.ArtworkVariantOriginal),
-		posterKey(commonv1.MediaKindMovie, "u3", events.ArtworkVariantOverlay),
-		posterKey(commonv1.MediaKindMovie, "u3", events.ArtworkVariantOriginal),
+		posterKey(mediakind.Artist, "u2", events.ArtworkVariantOriginal),
+		posterKey(mediakind.Movie, "u3", events.ArtworkVariantOverlay),
+		posterKey(mediakind.Movie, "u3", events.ArtworkVariantOriginal),
 	}, inner.asked(), "a movie poster looks for its overlay first")
 }
 
@@ -312,7 +312,7 @@ func TestArtSkipsOverlayForKindsWithoutOverlays(t *testing.T) {
 // store -- while a synced index's miss is a 404 with no store call.
 func TestArtMissWithUnsyncedIndexAsksTheStore(t *testing.T) {
 	inner := &countingStore{ObjectStore: newArtStore(t)}
-	putArt(t, inner.ObjectStore, posterKey(commonv1.MediaKindMovie, "u4", events.ArtworkVariantOriginal), "image/jpeg", "unseen")
+	putArt(t, inner.ObjectStore, posterKey(mediakind.Movie, "u4", events.ArtworkVariantOriginal), "image/jpeg", "unseen")
 	s := ui.NewServer(t.Context(), ui.Options{Artwork: unsyncedStore{inner}})
 	require.False(t, ui.ArtIndexSyncedForTest(s))
 
@@ -331,9 +331,9 @@ func TestArtMissWithUnsyncedIndexAsksTheStore(t *testing.T) {
 // no Get; an object larger than a quarter of the cache is served but not kept.
 func TestArtServesFromTheDigestCache(t *testing.T) {
 	store := &countingStore{ObjectStore: newArtStore(t)}
-	small := putArt(t, store.ObjectStore, posterKey(commonv1.MediaKindMovie, "u6", events.ArtworkVariantOriginal), "image/png",
+	small := putArt(t, store.ObjectStore, posterKey(mediakind.Movie, "u6", events.ArtworkVariantOriginal), "image/png",
 		strings.Repeat("s", 100))
-	putArt(t, store.ObjectStore, posterKey(commonv1.MediaKindMovie, "u7", events.ArtworkVariantOriginal), "image/png",
+	putArt(t, store.ObjectStore, posterKey(mediakind.Movie, "u7", events.ArtworkVariantOriginal), "image/png",
 		strings.Repeat("l", 300))
 	s := newSyncedArtServer(t, ui.Options{Artwork: store, ArtCacheBytes: 1024})
 
@@ -423,7 +423,7 @@ func TestArtRetriesAnObjectOverwrittenMidRead(t *testing.T) {
 	require.NoError(t, bus.Ensure(t.Context(), events.Default().ForSingleNode()))
 	store := bus.ObjectStore(events.BucketArtwork)
 
-	key := posterKey(commonv1.MediaKindMovie, "u8", events.ArtworkVariantOriginal)
+	key := posterKey(mediakind.Movie, "u8", events.ArtworkVariantOriginal)
 	big := bytes.Repeat([]byte{0xAB}, 8<<20)
 	_, err = store.Put(t.Context(), key, bytes.NewReader(big),
 		events.ObjectMeta{Headers: map[string]string{events.HeaderContentType: "image/png"}})
@@ -465,8 +465,8 @@ func TestArtServesTheOriginalForAnOverlayItCannotRead(t *testing.T) {
 	require.NoError(t, bus.Ensure(t.Context(), events.Default().ForSingleNode()))
 	store := &countingStore{ObjectStore: bus.ObjectStore(events.BucketArtwork)}
 
-	originalKey := posterKey(commonv1.MediaKindSeries, "u9", events.ArtworkVariantOriginal)
-	overlayKey := posterKey(commonv1.MediaKindSeries, "u9", events.ArtworkVariantOverlay)
+	originalKey := posterKey(mediakind.Series, "u9", events.ArtworkVariantOriginal)
+	overlayKey := posterKey(mediakind.Series, "u9", events.ArtworkVariantOverlay)
 	original := putArt(t, store.ObjectStore, originalKey, "image/jpeg", "the poster")
 	overlay := putArt(t, store.ObjectStore, overlayKey, "image/jpeg", "the poster with its badge")
 

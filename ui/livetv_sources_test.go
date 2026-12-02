@@ -37,7 +37,6 @@ import (
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
 )
 
 // tvNow is the Live TV pages' clock in these tests.
@@ -81,7 +80,7 @@ func tvServer(t *testing.T, objs ...client.Object) (*ui.Server, client.Client) {
 func tvServerWith(t *testing.T, store events.ObjectStore, objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: actions.New(c), Namespace: "media", LiveTV: store})
+	srv := ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", LiveTV: store})
 	ui.SetNowForTest(srv, func() time.Time { return tvNow })
 	return srv, c
 }

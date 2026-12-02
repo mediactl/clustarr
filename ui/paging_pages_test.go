@@ -29,8 +29,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -48,7 +48,7 @@ func libraryFixture(n int) []projection.LibraryItem {
 	for i := range out {
 		out[i] = projection.LibraryItem{
 			Ref:   types.NamespacedName{Namespace: "default", Name: fmt.Sprintf("m-%03d", i)},
-			Kind:  commonv1.MediaKindMovie,
+			Kind:  mediakind.Movie,
 			Tab:   projection.TabMovies,
 			Title: fmt.Sprintf("Movie %03d", i),
 		}

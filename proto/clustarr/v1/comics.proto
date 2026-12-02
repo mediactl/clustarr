@@ -125,6 +125,9 @@ message Comic {
   ComicState state = 40;
   google.protobuf.Timestamp created_at = 50;
   string version = 51;
+  // uid is the item's lasting id: what its artwork is kept under. Output
+  // only.
+  string uid = 52;
 }
 
 message ComicMetadata {
@@ -167,6 +170,9 @@ message ComicState {
   repeated Download downloads = 20;
   bool delete_requested = 21;
   string delete_error = 22;
+  bool delete_files = 23;
+  bool delete_add_exclusion = 24;
+  repeated Artwork artwork = 25;
 }
 
 // Credit is a person an issue credits and what for.
@@ -204,6 +210,9 @@ message Issue {
   IssueState state = 40;
   google.protobuf.Timestamp created_at = 50;
   string version = 51;
+  // uid is the item's lasting id: what its artwork is kept under. Output
+  // only.
+  string uid = 52;
 }
 
 message IssueState {
@@ -219,6 +228,10 @@ message IssueState {
   DownloadPhase download_phase = 9;
   google.protobuf.Timestamp last_searched_at = 10;
   google.protobuf.Timestamp last_live_search_at = 11;
+  // active_download is the id of the download in hand for the issue.
+  optional string active_download = 12;
+  // grab_pending says a release is chosen and waits out its delay.
+  bool grab_pending = 13;
 }
 
 message GetComicRequest {

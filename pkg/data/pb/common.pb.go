@@ -565,6 +565,8 @@ type AudioStream struct {
 	BitrateKbps   int32                  `protobuf:"varint,8,opt,name=bitrate_kbps,json=bitrateKbps,proto3" json:"bitrate_kbps,omitempty"`
 	Default       bool                   `protobuf:"varint,9,opt,name=default,proto3" json:"default,omitempty"`
 	Commentary    bool                   `protobuf:"varint,10,opt,name=commentary,proto3" json:"commentary,omitempty"`
+	SampleRateHz  int32                  `protobuf:"varint,11,opt,name=sample_rate_hz,json=sampleRateHz,proto3" json:"sample_rate_hz,omitempty"`
+	BitDepth      int32                  `protobuf:"varint,12,opt,name=bit_depth,json=bitDepth,proto3" json:"bit_depth,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -667,6 +669,20 @@ func (x *AudioStream) GetCommentary() bool {
 		return x.Commentary
 	}
 	return false
+}
+
+func (x *AudioStream) GetSampleRateHz() int32 {
+	if x != nil {
+		return x.SampleRateHz
+	}
+	return 0
+}
+
+func (x *AudioStream) GetBitDepth() int32 {
+	if x != nil {
+		return x.BitDepth
+	}
+	return 0
 }
 
 type SubtitleStream struct {
@@ -776,10 +792,12 @@ type MediaInfo struct {
 	RuntimeMillis    int64  `protobuf:"varint,8,opt,name=runtime_millis,json=runtimeMillis,proto3" json:"runtime_millis,omitempty"`
 	VideoBitrateKbps int32  `protobuf:"varint,9,opt,name=video_bitrate_kbps,json=videoBitrateKbps,proto3" json:"video_bitrate_kbps,omitempty"`
 	// fps_milli is the frame rate in thousandths of a frame a second.
-	FpsMilli      int32             `protobuf:"varint,10,opt,name=fps_milli,json=fpsMilli,proto3" json:"fps_milli,omitempty"`
-	Audio         []*AudioStream    `protobuf:"bytes,11,rep,name=audio,proto3" json:"audio,omitempty"`
-	Subtitles     []*SubtitleStream `protobuf:"bytes,12,rep,name=subtitles,proto3" json:"subtitles,omitempty"`
-	Chapters      int32             `protobuf:"varint,13,opt,name=chapters,proto3" json:"chapters,omitempty"`
+	FpsMilli  int32             `protobuf:"varint,10,opt,name=fps_milli,json=fpsMilli,proto3" json:"fps_milli,omitempty"`
+	Audio     []*AudioStream    `protobuf:"bytes,11,rep,name=audio,proto3" json:"audio,omitempty"`
+	Subtitles []*SubtitleStream `protobuf:"bytes,12,rep,name=subtitles,proto3" json:"subtitles,omitempty"`
+	Chapters  int32             `protobuf:"varint,13,opt,name=chapters,proto3" json:"chapters,omitempty"`
+	// page_count is the pages of a book or an issue.
+	PageCount     int32 `protobuf:"varint,14,opt,name=page_count,json=pageCount,proto3" json:"page_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -905,6 +923,234 @@ func (x *MediaInfo) GetChapters() int32 {
 	return 0
 }
 
+func (x *MediaInfo) GetPageCount() int32 {
+	if x != nil {
+		return x.PageCount
+	}
+	return 0
+}
+
+// Artwork is one image kept for an item: which it is, where it came from,
+// and the digest of its bytes, which changes when the image does. The
+// image itself is served by the ui, under the item's kind and uid.
+type Artwork struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// type is "poster", "fanart", "logo", ...
+	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Source        string                 `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
+	SourceUrl     string                 `protobuf:"bytes,3,opt,name=source_url,json=sourceUrl,proto3" json:"source_url,omitempty"`
+	Digest        string                 `protobuf:"bytes,4,opt,name=digest,proto3" json:"digest,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,5,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Artwork) Reset() {
+	*x = Artwork{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Artwork) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Artwork) ProtoMessage() {}
+
+func (x *Artwork) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Artwork.ProtoReflect.Descriptor instead.
+func (*Artwork) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Artwork) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *Artwork) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *Artwork) GetSourceUrl() string {
+	if x != nil {
+		return x.SourceUrl
+	}
+	return ""
+}
+
+func (x *Artwork) GetDigest() string {
+	if x != nil {
+		return x.Digest
+	}
+	return ""
+}
+
+func (x *Artwork) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *Artwork) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+// MarkerSegment is one marked stretch of a file: an intro, the credits.
+type MarkerSegment struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Kind    string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	StartMs int64                  `protobuf:"varint,2,opt,name=start_ms,json=startMs,proto3" json:"start_ms,omitempty"`
+	EndMs   int64                  `protobuf:"varint,3,opt,name=end_ms,json=endMs,proto3" json:"end_ms,omitempty"`
+	// source is who marked it; empty for the first provider there was.
+	Source        string `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MarkerSegment) Reset() {
+	*x = MarkerSegment{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MarkerSegment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MarkerSegment) ProtoMessage() {}
+
+func (x *MarkerSegment) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MarkerSegment.ProtoReflect.Descriptor instead.
+func (*MarkerSegment) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *MarkerSegment) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *MarkerSegment) GetStartMs() int64 {
+	if x != nil {
+		return x.StartMs
+	}
+	return 0
+}
+
+func (x *MarkerSegment) GetEndMs() int64 {
+	if x != nil {
+		return x.EndMs
+	}
+	return 0
+}
+
+func (x *MarkerSegment) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+// FileMarkers are a file's marked segments, or why it has none.
+type FileMarkers struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// result is what the lookup came to: "Found", "NotFound", "Error".
+	Result   string           `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`
+	Segments []*MarkerSegment `protobuf:"bytes,2,rep,name=segments,proto3" json:"segments,omitempty"`
+	// analysis_result is what the file's own analysis came to.
+	AnalysisResult string `protobuf:"bytes,3,opt,name=analysis_result,json=analysisResult,proto3" json:"analysis_result,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *FileMarkers) Reset() {
+	*x = FileMarkers{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileMarkers) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileMarkers) ProtoMessage() {}
+
+func (x *FileMarkers) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileMarkers.ProtoReflect.Descriptor instead.
+func (*FileMarkers) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *FileMarkers) GetResult() string {
+	if x != nil {
+		return x.Result
+	}
+	return ""
+}
+
+func (x *FileMarkers) GetSegments() []*MarkerSegment {
+	if x != nil {
+		return x.Segments
+	}
+	return nil
+}
+
+func (x *FileMarkers) GetAnalysisResult() string {
+	if x != nil {
+		return x.AnalysisResult
+	}
+	return ""
+}
+
 // Transcode is where a file's transcode stands.
 type Transcode struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
@@ -933,7 +1179,7 @@ type Transcode struct {
 
 func (x *Transcode) Reset() {
 	*x = Transcode{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[5]
+	mi := &file_clustarr_v1_common_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -945,7 +1191,7 @@ func (x *Transcode) String() string {
 func (*Transcode) ProtoMessage() {}
 
 func (x *Transcode) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[5]
+	mi := &file_clustarr_v1_common_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -958,7 +1204,7 @@ func (x *Transcode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Transcode.ProtoReflect.Descriptor instead.
 func (*Transcode) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{5}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Transcode) GetPhase() TranscodePhase {
@@ -1078,15 +1324,23 @@ type MediaFile struct {
 	Media     *MediaRef      `protobuf:"bytes,16,opt,name=media,proto3" json:"media,omitempty"`
 	Subtitles *FileSubtitles `protobuf:"bytes,17,opt,name=subtitles,proto3" json:"subtitles,omitempty"`
 	// sidecars are the subtitle files kept beside it.
-	Sidecars      []*Sidecar `protobuf:"bytes,18,rep,name=sidecars,proto3" json:"sidecars,omitempty"`
-	Version       string     `protobuf:"bytes,20,opt,name=version,proto3" json:"version,omitempty"`
+	Sidecars []*Sidecar `protobuf:"bytes,18,rep,name=sidecars,proto3" json:"sidecars,omitempty"`
+	Version  string     `protobuf:"bytes,20,opt,name=version,proto3" json:"version,omitempty"`
+	// audio_languages are the languages of the file's audio tracks as the
+	// probe read them, in the tracks' order: empty unless every track says
+	// its own, since one that does not may be any.
+	AudioLanguages []string     `protobuf:"bytes,21,rep,name=audio_languages,json=audioLanguages,proto3" json:"audio_languages,omitempty"`
+	Markers        *FileMarkers `protobuf:"bytes,22,opt,name=markers,proto3" json:"markers,omitempty"`
+	// part_index is the file's place among the parts of one item, when its
+	// name or its tags gave it one: an audiobook's parts are read in order.
+	PartIndex     int32 `protobuf:"varint,23,opt,name=part_index,json=partIndex,proto3" json:"part_index,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MediaFile) Reset() {
 	*x = MediaFile{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[6]
+	mi := &file_clustarr_v1_common_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1098,7 +1352,7 @@ func (x *MediaFile) String() string {
 func (*MediaFile) ProtoMessage() {}
 
 func (x *MediaFile) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[6]
+	mi := &file_clustarr_v1_common_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1111,7 +1365,7 @@ func (x *MediaFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaFile.ProtoReflect.Descriptor instead.
 func (*MediaFile) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{6}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *MediaFile) GetId() string {
@@ -1247,6 +1501,27 @@ func (x *MediaFile) GetVersion() string {
 	return ""
 }
 
+func (x *MediaFile) GetAudioLanguages() []string {
+	if x != nil {
+		return x.AudioLanguages
+	}
+	return nil
+}
+
+func (x *MediaFile) GetMarkers() *FileMarkers {
+	if x != nil {
+		return x.Markers
+	}
+	return nil
+}
+
+func (x *MediaFile) GetPartIndex() int32 {
+	if x != nil {
+		return x.PartIndex
+	}
+	return 0
+}
+
 // Sidecar is one subtitle file beside a media file.
 type Sidecar struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1260,7 +1535,7 @@ type Sidecar struct {
 
 func (x *Sidecar) Reset() {
 	*x = Sidecar{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[7]
+	mi := &file_clustarr_v1_common_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1272,7 +1547,7 @@ func (x *Sidecar) String() string {
 func (*Sidecar) ProtoMessage() {}
 
 func (x *Sidecar) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[7]
+	mi := &file_clustarr_v1_common_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1285,7 +1560,7 @@ func (x *Sidecar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Sidecar.ProtoReflect.Descriptor instead.
 func (*Sidecar) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{7}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Sidecar) GetName() string {
@@ -1333,7 +1608,7 @@ type FileSubtitles struct {
 
 func (x *FileSubtitles) Reset() {
 	*x = FileSubtitles{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[8]
+	mi := &file_clustarr_v1_common_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1345,7 +1620,7 @@ func (x *FileSubtitles) String() string {
 func (*FileSubtitles) ProtoMessage() {}
 
 func (x *FileSubtitles) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[8]
+	mi := &file_clustarr_v1_common_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1358,7 +1633,7 @@ func (x *FileSubtitles) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileSubtitles.ProtoReflect.Descriptor instead.
 func (*FileSubtitles) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{8}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *FileSubtitles) GetPhase() string {
@@ -1435,7 +1710,7 @@ type Download struct {
 
 func (x *Download) Reset() {
 	*x = Download{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[9]
+	mi := &file_clustarr_v1_common_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1447,7 +1722,7 @@ func (x *Download) String() string {
 func (*Download) ProtoMessage() {}
 
 func (x *Download) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[9]
+	mi := &file_clustarr_v1_common_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1460,7 +1735,7 @@ func (x *Download) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Download.ProtoReflect.Descriptor instead.
 func (*Download) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{9}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Download) GetId() string {
@@ -1606,7 +1881,7 @@ type Condition struct {
 
 func (x *Condition) Reset() {
 	*x = Condition{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[10]
+	mi := &file_clustarr_v1_common_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1618,7 +1893,7 @@ func (x *Condition) String() string {
 func (*Condition) ProtoMessage() {}
 
 func (x *Condition) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[10]
+	mi := &file_clustarr_v1_common_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1631,7 +1906,7 @@ func (x *Condition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Condition.ProtoReflect.Descriptor instead.
 func (*Condition) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{10}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Condition) GetType() string {
@@ -1681,7 +1956,7 @@ type LabelSelector struct {
 
 func (x *LabelSelector) Reset() {
 	*x = LabelSelector{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[11]
+	mi := &file_clustarr_v1_common_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1693,7 +1968,7 @@ func (x *LabelSelector) String() string {
 func (*LabelSelector) ProtoMessage() {}
 
 func (x *LabelSelector) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[11]
+	mi := &file_clustarr_v1_common_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1706,7 +1981,7 @@ func (x *LabelSelector) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LabelSelector.ProtoReflect.Descriptor instead.
 func (*LabelSelector) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{11}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *LabelSelector) GetMatchLabels() map[string]string {
@@ -1735,7 +2010,7 @@ type LabelSelectorRequirement struct {
 
 func (x *LabelSelectorRequirement) Reset() {
 	*x = LabelSelectorRequirement{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[12]
+	mi := &file_clustarr_v1_common_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1747,7 +2022,7 @@ func (x *LabelSelectorRequirement) String() string {
 func (*LabelSelectorRequirement) ProtoMessage() {}
 
 func (x *LabelSelectorRequirement) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[12]
+	mi := &file_clustarr_v1_common_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1760,7 +2035,7 @@ func (x *LabelSelectorRequirement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LabelSelectorRequirement.ProtoReflect.Descriptor instead.
 func (*LabelSelectorRequirement) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{12}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *LabelSelectorRequirement) GetKey() string {
@@ -1800,7 +2075,7 @@ type Toleration struct {
 
 func (x *Toleration) Reset() {
 	*x = Toleration{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[13]
+	mi := &file_clustarr_v1_common_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1812,7 +2087,7 @@ func (x *Toleration) String() string {
 func (*Toleration) ProtoMessage() {}
 
 func (x *Toleration) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[13]
+	mi := &file_clustarr_v1_common_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1825,7 +2100,7 @@ func (x *Toleration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Toleration.ProtoReflect.Descriptor instead.
 func (*Toleration) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{13}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Toleration) GetKey() string {
@@ -1875,7 +2150,7 @@ type Resources struct {
 
 func (x *Resources) Reset() {
 	*x = Resources{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[14]
+	mi := &file_clustarr_v1_common_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1887,7 +2162,7 @@ func (x *Resources) String() string {
 func (*Resources) ProtoMessage() {}
 
 func (x *Resources) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[14]
+	mi := &file_clustarr_v1_common_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1900,7 +2175,7 @@ func (x *Resources) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Resources.ProtoReflect.Descriptor instead.
 func (*Resources) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{14}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Resources) GetLimits() map[string]string {
@@ -1928,7 +2203,7 @@ type StringList struct {
 
 func (x *StringList) Reset() {
 	*x = StringList{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[15]
+	mi := &file_clustarr_v1_common_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1940,7 +2215,7 @@ func (x *StringList) String() string {
 func (*StringList) ProtoMessage() {}
 
 func (x *StringList) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[15]
+	mi := &file_clustarr_v1_common_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1953,7 +2228,7 @@ func (x *StringList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StringList.ProtoReflect.Descriptor instead.
 func (*StringList) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{15}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *StringList) GetValues() []string {
@@ -1977,7 +2252,7 @@ type SeedCriteria struct {
 
 func (x *SeedCriteria) Reset() {
 	*x = SeedCriteria{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[16]
+	mi := &file_clustarr_v1_common_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1989,7 +2264,7 @@ func (x *SeedCriteria) String() string {
 func (*SeedCriteria) ProtoMessage() {}
 
 func (x *SeedCriteria) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[16]
+	mi := &file_clustarr_v1_common_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2002,7 +2277,7 @@ func (x *SeedCriteria) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeedCriteria.ProtoReflect.Descriptor instead.
 func (*SeedCriteria) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{16}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SeedCriteria) GetRatio() string {
@@ -2048,7 +2323,7 @@ type MediaRef struct {
 
 func (x *MediaRef) Reset() {
 	*x = MediaRef{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[17]
+	mi := &file_clustarr_v1_common_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2060,7 +2335,7 @@ func (x *MediaRef) String() string {
 func (*MediaRef) ProtoMessage() {}
 
 func (x *MediaRef) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[17]
+	mi := &file_clustarr_v1_common_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2073,7 +2348,7 @@ func (x *MediaRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaRef.ProtoReflect.Descriptor instead.
 func (*MediaRef) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{17}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *MediaRef) GetKind() MediaKind {
@@ -2119,7 +2394,7 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x05Image\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1a\n" +
-	"\blanguage\x18\x03 \x01(\tR\blanguage\"\xa5\x02\n" +
+	"\blanguage\x18\x03 \x01(\tR\blanguage\"\xe8\x02\n" +
 	"\vAudioStream\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x14\n" +
 	"\x05codec\x18\x02 \x01(\tR\x05codec\x12\x18\n" +
@@ -2133,7 +2408,9 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\n" +
 	"commentary\x18\n" +
 	" \x01(\bR\n" +
-	"commentary\"\xc9\x01\n" +
+	"commentary\x12$\n" +
+	"\x0esample_rate_hz\x18\v \x01(\x05R\fsampleRateHz\x12\x1b\n" +
+	"\tbit_depth\x18\f \x01(\x05R\bbitDepth\"\xc9\x01\n" +
 	"\x0eSubtitleStream\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x14\n" +
 	"\x05codec\x18\x02 \x01(\tR\x05codec\x12\x1a\n" +
@@ -2141,7 +2418,7 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12\x16\n" +
 	"\x06forced\x18\x05 \x01(\bR\x06forced\x12)\n" +
 	"\x10hearing_impaired\x18\x06 \x01(\bR\x0fhearingImpaired\x12\x16\n" +
-	"\x06bitmap\x18\a \x01(\bR\x06bitmap\"\xd0\x03\n" +
+	"\x06bitmap\x18\a \x01(\bR\x06bitmap\"\xef\x03\n" +
 	"\tMediaInfo\x12\x1c\n" +
 	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x1f\n" +
 	"\vvideo_codec\x18\x02 \x01(\tR\n" +
@@ -2157,7 +2434,28 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	" \x01(\x05R\bfpsMilli\x12.\n" +
 	"\x05audio\x18\v \x03(\v2\x18.clustarr.v1.AudioStreamR\x05audio\x129\n" +
 	"\tsubtitles\x18\f \x03(\v2\x1b.clustarr.v1.SubtitleStreamR\tsubtitles\x12\x1a\n" +
-	"\bchapters\x18\r \x01(\x05R\bchapters\"\xf0\x03\n" +
+	"\bchapters\x18\r \x01(\x05R\bchapters\x12\x1d\n" +
+	"\n" +
+	"page_count\x18\x0e \x01(\x05R\tpageCount\"\xc6\x01\n" +
+	"\aArtwork\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x16\n" +
+	"\x06source\x18\x02 \x01(\tR\x06source\x12\x1d\n" +
+	"\n" +
+	"source_url\x18\x03 \x01(\tR\tsourceUrl\x12\x16\n" +
+	"\x06digest\x18\x04 \x01(\tR\x06digest\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x05 \x01(\x03R\tsizeBytes\x129\n" +
+	"\n" +
+	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"m\n" +
+	"\rMarkerSegment\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x19\n" +
+	"\bstart_ms\x18\x02 \x01(\x03R\astartMs\x12\x15\n" +
+	"\x06end_ms\x18\x03 \x01(\x03R\x05endMs\x12\x16\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\"\x86\x01\n" +
+	"\vFileMarkers\x12\x16\n" +
+	"\x06result\x18\x01 \x01(\tR\x06result\x126\n" +
+	"\bsegments\x18\x02 \x03(\v2\x1a.clustarr.v1.MarkerSegmentR\bsegments\x12'\n" +
+	"\x0fanalysis_result\x18\x03 \x01(\tR\x0eanalysisResult\"\xf0\x03\n" +
 	"\tTranscode\x121\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x1b.clustarr.v1.TranscodePhaseR\x05phase\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x18\n" +
@@ -2174,7 +2472,7 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	" \x01(\x05R\bpriority\x12\x1a\n" +
 	"\bhardware\x18\v \x01(\tR\bhardware\x12\x18\n" +
 	"\ablocked\x18\f \x01(\bR\ablocked\x12B\n" +
-	"\x0fnext_attempt_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\rnextAttemptAt\"\xf5\x05\n" +
+	"\x0fnext_attempt_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\rnextAttemptAt\"\xf1\x06\n" +
 	"\tMediaFile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1d\n" +
@@ -2198,7 +2496,11 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x05media\x18\x10 \x01(\v2\x15.clustarr.v1.MediaRefR\x05media\x128\n" +
 	"\tsubtitles\x18\x11 \x01(\v2\x1a.clustarr.v1.FileSubtitlesR\tsubtitles\x120\n" +
 	"\bsidecars\x18\x12 \x03(\v2\x14.clustarr.v1.SidecarR\bsidecars\x12\x18\n" +
-	"\aversion\x18\x14 \x01(\tR\aversion\"a\n" +
+	"\aversion\x18\x14 \x01(\tR\aversion\x12'\n" +
+	"\x0faudio_languages\x18\x15 \x03(\tR\x0eaudioLanguages\x122\n" +
+	"\amarkers\x18\x16 \x01(\v2\x18.clustarr.v1.FileMarkersR\amarkers\x12\x1d\n" +
+	"\n" +
+	"part_index\x18\x17 \x01(\x05R\tpartIndex\"a\n" +
 	"\aSidecar\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x16\n" +
@@ -2349,7 +2651,7 @@ func file_clustarr_v1_common_proto_rawDescGZIP() []byte {
 }
 
 var file_clustarr_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_clustarr_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_clustarr_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_clustarr_v1_common_proto_goTypes = []any{
 	(TranscodePhase)(0),              // 0: clustarr.v1.TranscodePhase
 	(DownloadPhase)(0),               // 1: clustarr.v1.DownloadPhase
@@ -2362,60 +2664,66 @@ var file_clustarr_v1_common_proto_goTypes = []any{
 	(*AudioStream)(nil),              // 8: clustarr.v1.AudioStream
 	(*SubtitleStream)(nil),           // 9: clustarr.v1.SubtitleStream
 	(*MediaInfo)(nil),                // 10: clustarr.v1.MediaInfo
-	(*Transcode)(nil),                // 11: clustarr.v1.Transcode
-	(*MediaFile)(nil),                // 12: clustarr.v1.MediaFile
-	(*Sidecar)(nil),                  // 13: clustarr.v1.Sidecar
-	(*FileSubtitles)(nil),            // 14: clustarr.v1.FileSubtitles
-	(*Download)(nil),                 // 15: clustarr.v1.Download
-	(*Condition)(nil),                // 16: clustarr.v1.Condition
-	(*LabelSelector)(nil),            // 17: clustarr.v1.LabelSelector
-	(*LabelSelectorRequirement)(nil), // 18: clustarr.v1.LabelSelectorRequirement
-	(*Toleration)(nil),               // 19: clustarr.v1.Toleration
-	(*Resources)(nil),                // 20: clustarr.v1.Resources
-	(*StringList)(nil),               // 21: clustarr.v1.StringList
-	(*SeedCriteria)(nil),             // 22: clustarr.v1.SeedCriteria
-	(*MediaRef)(nil),                 // 23: clustarr.v1.MediaRef
-	nil,                              // 24: clustarr.v1.LabelSelector.MatchLabelsEntry
-	nil,                              // 25: clustarr.v1.Resources.LimitsEntry
-	nil,                              // 26: clustarr.v1.Resources.RequestsEntry
-	(*timestamppb.Timestamp)(nil),    // 27: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),      // 28: google.protobuf.Duration
+	(*Artwork)(nil),                  // 11: clustarr.v1.Artwork
+	(*MarkerSegment)(nil),            // 12: clustarr.v1.MarkerSegment
+	(*FileMarkers)(nil),              // 13: clustarr.v1.FileMarkers
+	(*Transcode)(nil),                // 14: clustarr.v1.Transcode
+	(*MediaFile)(nil),                // 15: clustarr.v1.MediaFile
+	(*Sidecar)(nil),                  // 16: clustarr.v1.Sidecar
+	(*FileSubtitles)(nil),            // 17: clustarr.v1.FileSubtitles
+	(*Download)(nil),                 // 18: clustarr.v1.Download
+	(*Condition)(nil),                // 19: clustarr.v1.Condition
+	(*LabelSelector)(nil),            // 20: clustarr.v1.LabelSelector
+	(*LabelSelectorRequirement)(nil), // 21: clustarr.v1.LabelSelectorRequirement
+	(*Toleration)(nil),               // 22: clustarr.v1.Toleration
+	(*Resources)(nil),                // 23: clustarr.v1.Resources
+	(*StringList)(nil),               // 24: clustarr.v1.StringList
+	(*SeedCriteria)(nil),             // 25: clustarr.v1.SeedCriteria
+	(*MediaRef)(nil),                 // 26: clustarr.v1.MediaRef
+	nil,                              // 27: clustarr.v1.LabelSelector.MatchLabelsEntry
+	nil,                              // 28: clustarr.v1.Resources.LimitsEntry
+	nil,                              // 29: clustarr.v1.Resources.RequestsEntry
+	(*timestamppb.Timestamp)(nil),    // 30: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),      // 31: google.protobuf.Duration
 }
 var file_clustarr_v1_common_proto_depIdxs = []int32{
 	8,  // 0: clustarr.v1.MediaInfo.audio:type_name -> clustarr.v1.AudioStream
 	9,  // 1: clustarr.v1.MediaInfo.subtitles:type_name -> clustarr.v1.SubtitleStream
-	0,  // 2: clustarr.v1.Transcode.phase:type_name -> clustarr.v1.TranscodePhase
-	27, // 3: clustarr.v1.Transcode.started_at:type_name -> google.protobuf.Timestamp
-	27, // 4: clustarr.v1.Transcode.finished_at:type_name -> google.protobuf.Timestamp
-	27, // 5: clustarr.v1.Transcode.next_attempt_at:type_name -> google.protobuf.Timestamp
-	27, // 6: clustarr.v1.MediaFile.modified_at:type_name -> google.protobuf.Timestamp
-	6,  // 7: clustarr.v1.MediaFile.quality:type_name -> clustarr.v1.Quality
-	10, // 8: clustarr.v1.MediaFile.media_info:type_name -> clustarr.v1.MediaInfo
-	27, // 9: clustarr.v1.MediaFile.probed_at:type_name -> google.protobuf.Timestamp
-	11, // 10: clustarr.v1.MediaFile.transcode:type_name -> clustarr.v1.Transcode
-	23, // 11: clustarr.v1.MediaFile.media:type_name -> clustarr.v1.MediaRef
-	14, // 12: clustarr.v1.MediaFile.subtitles:type_name -> clustarr.v1.FileSubtitles
-	13, // 13: clustarr.v1.MediaFile.sidecars:type_name -> clustarr.v1.Sidecar
-	6,  // 14: clustarr.v1.Download.quality:type_name -> clustarr.v1.Quality
-	1,  // 15: clustarr.v1.Download.phase:type_name -> clustarr.v1.DownloadPhase
-	27, // 16: clustarr.v1.Download.grabbed_at:type_name -> google.protobuf.Timestamp
-	27, // 17: clustarr.v1.Download.started_at:type_name -> google.protobuf.Timestamp
-	27, // 18: clustarr.v1.Download.completed_at:type_name -> google.protobuf.Timestamp
-	2,  // 19: clustarr.v1.Condition.status:type_name -> clustarr.v1.ConditionStatus
-	27, // 20: clustarr.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
-	24, // 21: clustarr.v1.LabelSelector.match_labels:type_name -> clustarr.v1.LabelSelector.MatchLabelsEntry
-	18, // 22: clustarr.v1.LabelSelector.match_expressions:type_name -> clustarr.v1.LabelSelectorRequirement
-	25, // 23: clustarr.v1.Resources.limits:type_name -> clustarr.v1.Resources.LimitsEntry
-	26, // 24: clustarr.v1.Resources.requests:type_name -> clustarr.v1.Resources.RequestsEntry
-	28, // 25: clustarr.v1.SeedCriteria.seed_time:type_name -> google.protobuf.Duration
-	28, // 26: clustarr.v1.SeedCriteria.pack_seed_time:type_name -> google.protobuf.Duration
-	28, // 27: clustarr.v1.SeedCriteria.inactive_time:type_name -> google.protobuf.Duration
-	3,  // 28: clustarr.v1.MediaRef.kind:type_name -> clustarr.v1.MediaKind
-	29, // [29:29] is the sub-list for method output_type
-	29, // [29:29] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	30, // 2: clustarr.v1.Artwork.updated_at:type_name -> google.protobuf.Timestamp
+	12, // 3: clustarr.v1.FileMarkers.segments:type_name -> clustarr.v1.MarkerSegment
+	0,  // 4: clustarr.v1.Transcode.phase:type_name -> clustarr.v1.TranscodePhase
+	30, // 5: clustarr.v1.Transcode.started_at:type_name -> google.protobuf.Timestamp
+	30, // 6: clustarr.v1.Transcode.finished_at:type_name -> google.protobuf.Timestamp
+	30, // 7: clustarr.v1.Transcode.next_attempt_at:type_name -> google.protobuf.Timestamp
+	30, // 8: clustarr.v1.MediaFile.modified_at:type_name -> google.protobuf.Timestamp
+	6,  // 9: clustarr.v1.MediaFile.quality:type_name -> clustarr.v1.Quality
+	10, // 10: clustarr.v1.MediaFile.media_info:type_name -> clustarr.v1.MediaInfo
+	30, // 11: clustarr.v1.MediaFile.probed_at:type_name -> google.protobuf.Timestamp
+	14, // 12: clustarr.v1.MediaFile.transcode:type_name -> clustarr.v1.Transcode
+	26, // 13: clustarr.v1.MediaFile.media:type_name -> clustarr.v1.MediaRef
+	17, // 14: clustarr.v1.MediaFile.subtitles:type_name -> clustarr.v1.FileSubtitles
+	16, // 15: clustarr.v1.MediaFile.sidecars:type_name -> clustarr.v1.Sidecar
+	13, // 16: clustarr.v1.MediaFile.markers:type_name -> clustarr.v1.FileMarkers
+	6,  // 17: clustarr.v1.Download.quality:type_name -> clustarr.v1.Quality
+	1,  // 18: clustarr.v1.Download.phase:type_name -> clustarr.v1.DownloadPhase
+	30, // 19: clustarr.v1.Download.grabbed_at:type_name -> google.protobuf.Timestamp
+	30, // 20: clustarr.v1.Download.started_at:type_name -> google.protobuf.Timestamp
+	30, // 21: clustarr.v1.Download.completed_at:type_name -> google.protobuf.Timestamp
+	2,  // 22: clustarr.v1.Condition.status:type_name -> clustarr.v1.ConditionStatus
+	30, // 23: clustarr.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
+	27, // 24: clustarr.v1.LabelSelector.match_labels:type_name -> clustarr.v1.LabelSelector.MatchLabelsEntry
+	21, // 25: clustarr.v1.LabelSelector.match_expressions:type_name -> clustarr.v1.LabelSelectorRequirement
+	28, // 26: clustarr.v1.Resources.limits:type_name -> clustarr.v1.Resources.LimitsEntry
+	29, // 27: clustarr.v1.Resources.requests:type_name -> clustarr.v1.Resources.RequestsEntry
+	31, // 28: clustarr.v1.SeedCriteria.seed_time:type_name -> google.protobuf.Duration
+	31, // 29: clustarr.v1.SeedCriteria.pack_seed_time:type_name -> google.protobuf.Duration
+	31, // 30: clustarr.v1.SeedCriteria.inactive_time:type_name -> google.protobuf.Duration
+	3,  // 31: clustarr.v1.MediaRef.kind:type_name -> clustarr.v1.MediaKind
+	32, // [32:32] is the sub-list for method output_type
+	32, // [32:32] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_common_proto_init() }
@@ -2423,15 +2731,15 @@ func file_clustarr_v1_common_proto_init() {
 	if File_clustarr_v1_common_proto != nil {
 		return
 	}
-	file_clustarr_v1_common_proto_msgTypes[13].OneofWrappers = []any{}
 	file_clustarr_v1_common_proto_msgTypes[16].OneofWrappers = []any{}
+	file_clustarr_v1_common_proto_msgTypes[19].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_common_proto_rawDesc), len(file_clustarr_v1_common_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   21,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package mapping
 
 import (
+	"fmt"
 	"slices"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -27,8 +28,9 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
-// Search. A result's links (where it is downloaded from, its page on the
-// indexer) are left out: an indexer's links carry its key.
+// Search. Where a result is downloaded from is left out: an indexer's
+// download links carry its key. Its page on the indexer is answered, since
+// that is the link a person follows from a result.
 var (
 	_ = enum[catalogv1.SearchPhase, pb.SearchPhase](
 		catalogv1.SearchPhasePending, catalogv1.SearchPhaseRunning, catalogv1.SearchPhaseCompleted, catalogv1.SearchPhaseFailed)
@@ -42,11 +44,27 @@ var (
 	Searches = Kind[catalogv1.Search, *catalogv1.Search, *pb.Search]{
 		GVK: catalogv1.GroupVersion.WithKind("Search"),
 		Unexposed: []string{
-			"status.results.downloadURL", "status.results.infoURL", "status.results.magnetURL",
+			"status.results.downloadURL", "status.results.magnetURL",
 			"status.results.parts.downloadURL", "status.results.parts.infoURL", "status.results.parts.magnetURL",
 		},
 	}
 )
+
+// MaxGrabs is the most results one search is asked to grab: the size of
+// the Search's list (its CRD's MaxItems, which TestASearchTakesFiftyGrabs
+// holds this to).
+const MaxGrabs = 50
+
+// Grabbed says every one of guids is already asked for of a search, past
+// its rejection when override: a grab asked again changes nothing.
+func Grabbed(search *catalogv1.Search, guids []string, override bool) bool {
+	for _, g := range guids {
+		if !slices.Contains(search.Spec.Grab, g) {
+			return false
+		}
+	}
+	return len(guids) > 0 && (!override || search.Spec.Override)
+}
 
 // GrabPatch is the merge patch that asks for results of a search to be
 // grabbed: the search's list of guids with these added (a merge patch
@@ -63,6 +81,10 @@ func GrabPatch(search *catalogv1.Search, guids []string, override bool) ([]byte,
 		if !slices.Contains(grab, g) {
 			grab = append(grab, g)
 		}
+	}
+	if len(grab) > MaxGrabs {
+		return nil, apierrors.NewBadRequest(fmt.Sprintf(
+			"search %s already holds %d grabs of the %d it takes", search.Name, len(search.Spec.Grab), MaxGrabs))
 	}
 	spec := map[string]any{"grab": grab}
 	if override {

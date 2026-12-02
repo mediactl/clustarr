@@ -62,7 +62,6 @@ import (
 	"slices"
 	"strings"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/dialog"
@@ -72,6 +71,7 @@ import (
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	"github.com/mediactl/clustarr/ui/components/spinner"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -80,15 +80,15 @@ import (
 // author's, a standalone book's own (2026-11-10 design §9.3), an Album's an
 // override of its artist's beside its release choice (design §9.2).
 // ui/actions.EditableKinds is the same list, held equal by ui/edit_test.go.
-var editableKinds = map[commonv1.MediaKind]bool{
-	commonv1.MediaKindMovie: true, commonv1.MediaKindSeries: true, commonv1.MediaKindArtist: true,
-	commonv1.MediaKindAuthor: true, commonv1.MediaKindComic: true, commonv1.MediaKindAudiobook: true,
-	commonv1.MediaKindBook: true, commonv1.MediaKindAlbum: true,
+var editableKinds = map[mediakind.Kind]bool{
+	mediakind.Movie: true, mediakind.Series: true, mediakind.Artist: true,
+	mediakind.Author: true, mediakind.Comic: true, mediakind.Audiobook: true,
+	mediakind.Book: true, mediakind.Album: true,
 }
 
 // EditableKinds is every kind whose page has the Edit dialog.
-func EditableKinds() []commonv1.MediaKind {
-	kinds := make([]commonv1.MediaKind, 0, len(editableKinds))
+func EditableKinds() []mediakind.Kind {
+	kinds := make([]mediakind.Kind, 0, len(editableKinds))
 	for k := range editableKinds {
 		kinds = append(kinds, k)
 	}
@@ -96,7 +96,7 @@ func EditableKinds() []commonv1.MediaKind {
 	return kinds
 }
 
-func sortKinds(kinds []commonv1.MediaKind) {
+func sortKinds(kinds []mediakind.Kind) {
 	for i := 1; i < len(kinds); i++ {
 		for j := i; j > 0 && kinds[j] < kinds[j-1]; j-- {
 			kinds[j], kinds[j-1] = kinds[j-1], kinds[j]
@@ -111,7 +111,7 @@ func sortKinds(kinds []commonv1.MediaKind) {
 // can be scanned (d.CanScan, ui.bookHasFolder), and an author's book page
 // renders no Edit dialog.
 func Editable(d Detail) bool {
-	if d.Item.Kind == commonv1.MediaKindBook {
+	if d.Item.Kind == mediakind.Book {
 		return d.CanScan
 	}
 	return editableKinds[d.Item.Kind]
@@ -121,8 +121,8 @@ func Editable(d Detail) bool {
 // block rather than beside Monitored: a Book's and an Album's, which are
 // overrides of their author's or artist's, so the block offers the kind's
 // own profiles and, for an album, the artist's.
-func profileInBlock(kind commonv1.MediaKind) bool {
-	return kind == commonv1.MediaKindBook || kind == commonv1.MediaKindAlbum
+func profileInBlock(kind mediakind.Kind) bool {
+	return kind == mediakind.Book || kind == mediakind.Album
 }
 
 // EditFields is the Edit dialog's kind block (2026-11-10 design
@@ -134,7 +134,7 @@ func profileInBlock(kind commonv1.MediaKind) bool {
 // the block posts a "fields" marker, and without it the handler leaves
 // every kind field alone. Item is the item's name, for the controls' ids.
 type EditFields struct {
-	Kind commonv1.MediaKind
+	Kind mediakind.Kind
 	Item string
 	// An artist's: spec.monitorNewItems and its metadata profile's three
 	// lists (which MusicBrainz release groups become Albums).
@@ -210,10 +210,10 @@ func EditOptions() map[string][]AddOption {
 
 // lazyEditFields is whether kind's dialog has a kind block to fetch: the
 // non-video kinds; a movie's and a series' one field renders with the page.
-func lazyEditFields(kind commonv1.MediaKind) bool {
+func lazyEditFields(kind mediakind.Kind) bool {
 	switch kind {
-	case commonv1.MediaKindArtist, commonv1.MediaKindAuthor, commonv1.MediaKindComic,
-		commonv1.MediaKindAudiobook, commonv1.MediaKindBook, commonv1.MediaKindAlbum:
+	case mediakind.Artist, mediakind.Author, mediakind.Comic,
+		mediakind.Audiobook, mediakind.Book, mediakind.Album:
 		return true
 	}
 	return false
@@ -443,7 +443,7 @@ func editSheet(d Detail, trigger templ.Component) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			if d.Item.Kind == commonv1.MediaKindSeries {
+			if d.Item.Kind == mediakind.Series {
 				if types := seriesTypeChoices(d); len(types) > 0 {
 					templ_7745c5c3_Err = editSelect("seriesType", d.Item.Ref.Name, "Series Type", types, d.SeriesType).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
@@ -463,7 +463,7 @@ func editSheet(d Detail, trigger templ.Component) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			if d.Item.Kind == commonv1.MediaKindMovie {
+			if d.Item.Kind == mediakind.Movie {
 				templ_7745c5c3_Err = editSelect("minimumAvailability", d.Item.Ref.Name, "Minimum Availability", availabilityOptions, d.MinimumAvailability).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -605,7 +605,7 @@ func EditKindFields(f EditFields) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		switch f.Kind {
-		case commonv1.MediaKindArtist:
+		case mediakind.Artist:
 			templ_7745c5c3_Err = editSelect("monitorNewItems", f.Item, "Monitor New Albums", artistMonitorNewOptions, f.MonitorNewItems).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -622,7 +622,7 @@ func EditKindFields(f EditFields) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-		case commonv1.MediaKindAuthor:
+		case mediakind.Author:
 			templ_7745c5c3_Err = editSelect("monitorNewItems", f.Item, "Monitor New Books", authorMonitorNewOptions, f.MonitorNewItems).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -753,7 +753,7 @@ func EditKindFields(f EditFields) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-		case commonv1.MediaKindComic:
+		case mediakind.Comic:
 			templ_7745c5c3_Err = editSelect("comicKind", f.Item, "Kind", comicKindOptions, f.ComicKind).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -766,7 +766,7 @@ func EditKindFields(f EditFields) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-		case commonv1.MediaKindAudiobook:
+		case mediakind.Audiobook:
 			templ_7745c5c3_Err = editSelect("region", f.Item, "Audible Region", audiobookRegionOptions, f.Region).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -779,7 +779,7 @@ func EditKindFields(f EditFields) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-		case commonv1.MediaKindBook:
+		case mediakind.Book:
 			if f.Standalone {
 				templ_7745c5c3_Err = editSelect("qualityProfile", f.Item, "Quality Profile", f.Profiles, f.QualityProfileRef).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
@@ -795,7 +795,7 @@ func EditKindFields(f EditFields) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-		case commonv1.MediaKindAlbum:
+		case mediakind.Album:
 			templ_7745c5c3_Err = editSelect("qualityProfile", f.Item, "Quality Profile", withInherited(f.Profiles, "Artist's", f.ParentProfile), noneFor(f.QualityProfileRef)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

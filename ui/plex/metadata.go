@@ -28,7 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -163,7 +163,7 @@ func buildMovieMetadata(root rootDef, u urls, m *catalogv1.Movie) Metadata {
 		}
 	}
 
-	af := artworkFor{kind: commonv1.MediaKindMovie, uid: m.UID, artwork: m.Status.Artwork, overlay: m.Status.Overlay, sourced: u.sourced, contentType: u.artType}
+	af := artworkFor{kind: mediakind.Movie, uid: m.UID, artwork: m.Status.Artwork, overlay: m.Status.Overlay, sourced: u.sourced, contentType: u.artType}
 	md.Thumb, md.Art = thumbAndArt(u.external, af)
 	md.Image = withAlt(buildImages(u.external, af), md.Title)
 	return md
@@ -240,7 +240,7 @@ func buildShowMetadata(root rootDef, u urls, s *catalogv1.Series, idx *projectio
 		md.Theme = "https://tvthemes.plexapp.com/" + itoa64(s.Spec.TvdbID) + ".mp3"
 	}
 
-	af := artworkFor{kind: commonv1.MediaKindSeries, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay, sourced: u.sourced, contentType: u.artType}
+	af := artworkFor{kind: mediakind.Series, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay, sourced: u.sourced, contentType: u.artType}
 	md.Thumb, md.Art = thumbAndArt(u.external, af)
 	md.Image = withAlt(buildImages(u.external, af), md.Title)
 
@@ -313,7 +313,7 @@ func buildSeasonMetadata(
 		md.Year = meta.Year
 	}
 
-	af := artworkFor{kind: commonv1.MediaKindSeries, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay, sourced: u.sourced, contentType: u.artType}
+	af := artworkFor{kind: mediakind.Series, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay, sourced: u.sourced, contentType: u.artType}
 	md.Thumb, md.Art = thumbAndArt(u.external, af)
 	md.ParentThumb = md.Thumb
 	md.ParentArt = md.Art
@@ -505,7 +505,7 @@ func buildEpisodeMetadata(root rootDef, u urls, s *catalogv1.Series, e *catalogv
 		seriesTitle = meta.Title
 	}
 
-	af := artworkFor{kind: commonv1.MediaKindSeries, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay, sourced: u.sourced, contentType: u.artType}
+	af := artworkFor{kind: mediakind.Series, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay, sourced: u.sourced, contentType: u.artType}
 	parentThumb, seriesArt := thumbAndArt(u.external, af)
 	if poster := u.proxied(seasonPoster(s, e.Spec.SeasonNumber)); poster != "" {
 		parentThumb = poster
@@ -591,20 +591,20 @@ func (h *handler) handleMetadata(root rootDef) http.HandlerFunc {
 		}
 		switch md.Type {
 		case metadataTypeMovie:
-			h.enrichExtended(r.Context(), u, &md, commonv1.MediaKindMovie, types.UID(md.RatingKey), idx)
+			h.enrichExtended(r.Context(), u, &md, mediakind.Movie, types.UID(md.RatingKey), idx)
 		case metadataTypeShow:
-			h.enrichExtended(r.Context(), u, &md, commonv1.MediaKindSeries, types.UID(md.RatingKey), idx)
+			h.enrichExtended(r.Context(), u, &md, mediakind.Series, types.UID(md.RatingKey), idx)
 		case metadataTypeEpisode:
-			h.enrichExtended(r.Context(), u, &md, commonv1.MediaKindEpisode, types.UID(md.RatingKey), idx)
+			h.enrichExtended(r.Context(), u, &md, mediakind.Episode, types.UID(md.RatingKey), idx)
 		case metadataTypeArtist:
 			// An Artist's or Author's Similar[] comes from its extended
 			// document (design §7.4), which no gateway writes yet
 			// (inferred shape; the read is a no-op until one does). A
 			// synthetic artist has no object and no document.
 			if k, ok := ParseKey(md.RatingKey); ok && k.Synthetic == "" {
-				kind := commonv1.MediaKindArtist
+				kind := mediakind.Artist
 				if root.audiobooks {
-					kind = commonv1.MediaKindAuthor
+					kind = mediakind.Author
 				}
 				h.enrichExtended(r.Context(), u, &md, kind, k.UID, idx)
 			}

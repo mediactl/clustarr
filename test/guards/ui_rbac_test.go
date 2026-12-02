@@ -59,22 +59,21 @@ type uiGrant struct {
 // uiActionGrants is the complete set of write permissions ui_role.yaml may
 // grant -- and must grant, since each is one the UI's actions (amendment
 // §A3.2 and, for the eight Settings-page patches, Task G3-4's note under
-// ruling R2) make: create a Search, create a LibraryScan, patch
-// spec.monitored on a catalog kind that has one, and patch the one or two
-// modest fields each Settings-page kind's edit form submits
-// (ui/actions/settings.go). It is written out here rather than derived from
+// ruling R2) still make themselves: patch a catalog kind's spec (the Edit
+// dialog, artwork, the image-set policy), and patch the one or two modest
+// fields each Settings-page kind's edit form submits
+// (ui/actions/settings.go). A search, a scan and what an item is asked
+// whatever its kind are asked of the manager's data service (ADR-0028) and
+// are no grant of the ui's: the list shrinks as the actions move. It is written out here rather than derived from
 // ui/actions so a widening shows up in review as an edit to this list; the
 // test then also holds ui/actions.Grants() to it, so the code's declared
 // needs, this list and the role are one set.
 var uiActionGrants = map[uiGrant]bool{
-	{"catalog.clustarr.io", "searches", "create"}:     true,
-	{"catalog.clustarr.io", "searches", "patch"}:      true,
-	{"catalog.clustarr.io", "libraryscans", "create"}: true,
-	{"catalog.clustarr.io", "artists", "patch"}:       true,
-	{"catalog.clustarr.io", "authors", "patch"}:       true,
-	{"catalog.clustarr.io", "comics", "patch"}:        true,
-	{"catalog.clustarr.io", "movies", "patch"}:        true,
-	{"catalog.clustarr.io", "series", "patch"}:        true,
+	{"catalog.clustarr.io", "artists", "patch"}: true,
+	{"catalog.clustarr.io", "authors", "patch"}: true,
+	{"catalog.clustarr.io", "comics", "patch"}:  true,
+	{"catalog.clustarr.io", "movies", "patch"}:  true,
+	{"catalog.clustarr.io", "series", "patch"}:  true,
 
 	// Add New (docs/superpowers/specs/2026-09-29-add-new-design.md): the
 	// library pages create the four addable kinds -- and, since the
@@ -229,15 +228,14 @@ func TestUIRoleGrantsOnlyReadsAndActionWrites(t *testing.T) {
 					g := uiGrant{Group: group, Resource: resource, Verb: verb}
 					require.False(t, uiNeverVerbs[verb],
 						"config/rbac/ui_role.yaml grants %q on %s/%s. The UI never updates, deletes or "+
-							"escalates: its only writes are create on searches and libraryscans and a "+
-							"merge patch of spec.monitored (ui/actions)", verb, group, resource)
+							"escalates: its only writes are the ones ui/actions still makes itself", verb, group, resource)
 					if uiReadVerbs[verb] {
 						continue
 					}
 					require.True(t, uiActionGrants[g],
 						"config/rbac/ui_role.yaml grants write verb %q on %s/%s, which no UI action "+
-							"makes. The UI's writes are exactly uiActionGrants (ruling R2): create on "+
-							"searches and libraryscans, patch on the catalog kinds with a spec.monitored",
+							"makes. The UI's writes are exactly uiActionGrants (ruling R2): what "+
+							"ui/actions still writes itself",
 						verb, group, resource)
 					granted[g] = true
 				}

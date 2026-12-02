@@ -60,7 +60,7 @@ var (
 )
 
 // removal are the two fields of a state that say a removal was asked for.
-var removal = []string{"state.delete_requested", "state.delete_error"}
+var removal = []string{"state.delete_requested", "state.delete_error", "state.delete_files", "state.delete_add_exclusion"}
 
 // asked sets on a message's state what the annotations of obj say was
 // asked of it: a removal, and why it could not be carried out.
@@ -79,6 +79,12 @@ func asked(obj client.Object, msg proto.Message) {
 	if f := fields.ByName("delete_error"); f != nil {
 		state.Set(f, protoreflect.ValueOfString(a[catalogv1.AnnotationDeleteError]))
 	}
+	if f := fields.ByName("delete_files"); f != nil {
+		state.Set(f, protoreflect.ValueOfBool(a[catalogv1.AnnotationDelete] == catalogv1.DeleteFiles))
+	}
+	if f := fields.ByName("delete_add_exclusion"); f != nil {
+		state.Set(f, protoreflect.ValueOfBool(a[catalogv1.AnnotationDeleteAddExclusion] == "true"))
+	}
 }
 
 // Artist and Album.
@@ -86,7 +92,7 @@ var (
 	Artists = Kind[catalogv1.Artist, *catalogv1.Artist, *pb.Artist]{
 		GVK: catalogv1.GroupVersion.WithKind("Artist"), Lifted: []string{"metadata"}, Computed: removal,
 		Unexposed: []string{
-			"status.addOptionsApplied", "status.artwork", "status.metadata.schemaVersion", "status.metadataDispatch",
+			"status.addOptionsApplied", "status.metadata.schemaVersion", "status.metadataDispatch",
 		},
 		Read: func(a *catalogv1.Artist, p *pb.Artist) { asked(a, p) },
 	}
@@ -94,15 +100,16 @@ var (
 	// which a service joins from the rows the tracks name.
 	Albums = Kind[catalogv1.Album, *catalogv1.Album, *pb.Album]{
 		GVK: catalogv1.GroupVersion.WithKind("Album"), Lifted: []string{"metadata", "tracks"},
-		Computed: append([]string{"state.downloads", "tracks.media_file"}, removal...),
+		Computed: append([]string{"state.downloads", "state.grab_pending", "tracks.media_file"}, removal...),
 		Unexposed: []string{
-			"status.activeDownloadRef", "status.artwork", "status.downloadNonces", "status.downloads",
+			"status.downloadNonces", "status.downloads",
 			"status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrab", "status.searchAttempts",
 			"status.searchDispatch", "status.tracks.fileRef",
 		},
 		Read: func(a *catalogv1.Album, p *pb.Album) {
 			asked(a, p)
 			p.State.Downloads = Downloads(a.Status.Downloads)
+			p.State.GrabPending = a.Status.PendingGrab != nil
 		},
 	}
 )
@@ -112,34 +119,37 @@ var (
 	Authors = Kind[catalogv1.Author, *catalogv1.Author, *pb.Author]{
 		GVK: catalogv1.GroupVersion.WithKind("Author"), Lifted: []string{"metadata"}, Computed: removal,
 		Unexposed: []string{
-			"status.addOptionsApplied", "status.artwork", "status.metadata.schemaVersion", "status.metadataDispatch",
+			"status.addOptionsApplied", "status.metadata.schemaVersion", "status.metadataDispatch",
 		},
 		Read: func(a *catalogv1.Author, p *pb.Author) { asked(a, p) },
 	}
 	Books = Kind[catalogv1.Book, *catalogv1.Book, *pb.Book]{
 		GVK: catalogv1.GroupVersion.WithKind("Book"), Lifted: []string{"metadata"},
-		Computed: append([]string{"files", "state.downloads"}, removal...),
+		Computed: append([]string{"files", "state.downloads", "state.grab_pending"}, removal...),
 		Unexposed: []string{
-			"status.activeDownloadRef", "status.artwork", "status.downloadNonces", "status.downloads", "status.fileRef",
+			"status.downloadNonces", "status.downloads", "status.fileRef",
 			"status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrab", "status.searchAttempts",
 			"status.searchDispatch",
 		},
 		Read: func(b *catalogv1.Book, p *pb.Book) {
 			asked(b, p)
 			p.State.Downloads = Downloads(b.Status.Downloads)
+			p.State.GrabPending = b.Status.PendingGrab != nil
 		},
 	}
 	Audiobooks = Kind[catalogv1.Audiobook, *catalogv1.Audiobook, *pb.Audiobook]{
 		GVK: catalogv1.GroupVersion.WithKind("Audiobook"), Lifted: []string{"metadata"},
-		Computed: append([]string{"files", "state.downloads"}, removal...),
+		Computed: append([]string{"files", "state.downloads", "state.grab_pending", "state.file_count"}, removal...),
 		Unexposed: []string{
-			"status.activeDownloadRef", "status.addOptionsApplied", "status.artwork", "status.downloadNonces", "status.downloads",
+			"status.addOptionsApplied", "status.downloadNonces", "status.downloads",
 			"status.fileRefs", "status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrab",
 			"status.searchAttempts", "status.searchDispatch",
 		},
 		Read: func(b *catalogv1.Audiobook, p *pb.Audiobook) {
 			asked(b, p)
 			p.State.Downloads = Downloads(b.Status.Downloads)
+			p.State.GrabPending = b.Status.PendingGrab != nil
+			p.State.FileCount = int32(len(b.Status.FileRefs)) //nolint:gosec // bounded by the status list's MaxItems
 		},
 	}
 )
@@ -151,7 +161,7 @@ var (
 		GVK: catalogv1.GroupVersion.WithKind("Comic"), Lifted: []string{"metadata"},
 		Computed: append([]string{"state.downloads"}, removal...),
 		Unexposed: []string{
-			"status.addOptionsApplied", "status.artwork", "status.downloadNonces", "status.downloads",
+			"status.addOptionsApplied", "status.downloadNonces", "status.downloads",
 			"status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrabs", "status.volumeSearch",
 		},
 		Read: func(c *catalogv1.Comic, p *pb.Comic) {
@@ -162,10 +172,11 @@ var (
 	Issues = Kind[catalogv1.Issue, *catalogv1.Issue, *pb.Issue]{
 		GVK:      catalogv1.GroupVersion.WithKind("Issue"),
 		Lifted:   []string{"sourceID", "title", "date", "storeDate", "overview", "coverURL", "credits", "sourceIDs", "volume"},
-		Computed: []string{"files"},
+		Computed: []string{"files", "state.grab_pending"},
 		Unexposed: []string{
-			"status.activeDownloadRef", "status.fileRef", "status.pendingGrab", "status.searchAttempts", "status.searchDispatch",
+			"status.fileRef", "status.pendingGrab", "status.searchAttempts", "status.searchDispatch",
 		},
+		Read: func(i *catalogv1.Issue, p *pb.Issue) { p.State.GrabPending = i.Status.PendingGrab != nil },
 	}
 )
 

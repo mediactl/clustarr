@@ -45,6 +45,8 @@ type Options struct {
 	Namespace string
 	// Now is the service's clock; time.Now when nil.
 	Now func() time.Time
+	// Origin is what the client says it is (dataclient.Options.Origin).
+	Origin string
 	// Layer adds to the layer's options (a store, informers).
 	Layer func(*data.Options)
 }
@@ -77,6 +79,7 @@ func Serve(t testing.TB, c client.Client, o Options) *dataclient.Client {
 		served <- dataserver.Serve(ctx, lis, layer, dataserver.Options{Namespace: o.Namespace, Now: o.Now})
 	}()
 	dc, err := dataclient.Dial("passthrough:///data", dataclient.Options{
+		Origin:      o.Origin,
 		DialOptions: []grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) })},
 	})
 	if err != nil {

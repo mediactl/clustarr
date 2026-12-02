@@ -36,7 +36,6 @@ import (
 	subtitlev1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
 	transcodev1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
 )
 
 // TestSettingsPageRendersWithoutACluster proves GET /settings survives a nil
@@ -207,7 +206,7 @@ func TestSettingsActionHandlersSucceedAndRedirect(t *testing.T) {
 		rootFolder, qualityProfile, indexer, downloadClient, metadataProvider, subtitleProvider, subtitleProfile, transcodeProfile,
 	).Build()
 
-	srv := ui.NewServer(t.Context(), ui.Options{Actions: actions.New(writer)})
+	srv := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, writer, "default"), Data: dataOf(t, writer, "default")})
 
 	post := func(t *testing.T, path string, form url.Values) *httptest.ResponseRecorder {
 		t.Helper()

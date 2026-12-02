@@ -31,6 +31,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -111,7 +112,7 @@ func TestAlbumStatus(t *testing.T) {
 		},
 	} {
 		a := &catalogv1.Album{Status: tc.status}
-		assert.Equal(t, tc.want, albumStatus(a, tc.monitored, now), name)
+		assert.Equal(t, tc.want, albumStatus(albumMsg(a), tc.monitored, now), name)
 	}
 }
 
@@ -128,7 +129,7 @@ func TestAlbumTableRowReadsTheMetadata(t *testing.T) {
 			Metadata: &catalogv1.AlbumMetadata{Title: "The Dark Side of the Moon", AlbumType: "Album", SecondaryTypes: []string{"Live"}, ReleaseDate: &released, Disambiguation: "remaster"},
 		},
 	}
-	row := albumTableRow(a, now)
+	row := albumTableRow("default", albumMsg(a), now)
 	assert.Equal(t, "album", row.Type)
 	assert.Equal(t, "Album", row.TypeLabel())
 	assert.Equal(t, []string{"Live"}, row.SecondaryTypes)
@@ -140,7 +141,7 @@ func TestAlbumTableRowReadsTheMetadata(t *testing.T) {
 	assert.True(t, row.Monitored, "nil spec.monitored is the CRD default, true")
 	assert.Equal(t, "missing", row.Status.Kind)
 
-	bare := albumTableRow(&catalogv1.Album{ObjectMeta: metav1.ObjectMeta{Name: "x"}}, now)
+	bare := albumTableRow("default", albumMsg(&catalogv1.Album{ObjectMeta: metav1.ObjectMeta{Name: "x"}}), now)
 	assert.Equal(t, "x", bare.DisplayTitle(), "the object name before the metadata")
 	assert.Empty(t, bare.TypeLabel())
 }
@@ -149,10 +150,10 @@ func TestAlbumTableRowReadsTheMetadata(t *testing.T) {
 // country's name.
 func TestArtistFacts(t *testing.T) {
 	a := &catalogv1.Artist{Status: catalogv1.ArtistStatus{AlbumCount: 12, ContainerRollup: catalogv1.ContainerRollup{MissingChildCount: 3, DownloadingChildCount: 1, CutoffUnmetChildCount: 2}}}
-	assert.Equal(t, "12 albums, 3 missing, 1 downloading, 2 below cutoff", artistSummary(a, 0))
-	assert.Equal(t, "1 album", artistSummary(&catalogv1.Artist{Status: catalogv1.ArtistStatus{AlbumCount: 1}}, 0))
-	assert.Equal(t, "5 albums", artistSummary(&catalogv1.Artist{}, 5), "the listed count before the rollup")
-	assert.Equal(t, "No albums yet", artistSummary(&catalogv1.Artist{}, 0))
+	assert.Equal(t, "12 albums, 3 missing, 1 downloading, 2 below cutoff", artistSummary(artistMsg(a), 0))
+	assert.Equal(t, "1 album", artistSummary(artistMsg(&catalogv1.Artist{Status: catalogv1.ArtistStatus{AlbumCount: 1}}), 0))
+	assert.Equal(t, "5 albums", artistSummary(artistMsg(&catalogv1.Artist{}), 5), "the listed count before the rollup")
+	assert.Equal(t, "No albums yet", artistSummary(artistMsg(&catalogv1.Artist{}), 0))
 
 	for name, tc := range map[string]struct {
 		begin, end string
@@ -166,7 +167,7 @@ func TestArtistFacts(t *testing.T) {
 		"an end alone":         {"", "2014", catalogv1.ArtistRunStatusEnded, "– 2014"},
 		"nothing":              {"", "", catalogv1.ArtistRunStatusEnded, ""},
 	} {
-		assert.Equal(t, tc.want, yearsActive(tc.begin, tc.end, tc.status), name)
+		assert.Equal(t, tc.want, yearsActive(tc.begin, tc.end, string(tc.status)), name)
 	}
 
 	assert.Equal(t, "United Kingdom", countryName("GB"))
@@ -174,7 +175,7 @@ func TestArtistFacts(t *testing.T) {
 	assert.Equal(t, "", countryName(""))
 	assert.Equal(t, "nowhere", countryName("nowhere"), "a code x/text does not know is shown as it is")
 
-	links := artistLinks(&catalogv1.Artist{
+	links := artistLinks(artistMsg(&catalogv1.Artist{
 		Spec: catalogv1.ArtistSpec{MusicBrainzID: "mbid"},
 		Status: catalogv1.ArtistStatus{Metadata: &catalogv1.ArtistMetadata{Links: []catalogv1.Link{
 			{Type: "wikidata", URL: "https://www.wikidata.org/wiki/Q1"},
@@ -182,7 +183,7 @@ func TestArtistFacts(t *testing.T) {
 			{Type: "lastfm", URL: "https://www.last.fm/music/x"},
 			{Type: "homepage", URL: ""},
 		}}},
-	})
+	}))
 	assert.Equal(t, []views.Link{
 		{Label: "MusicBrainz", Href: "https://musicbrainz.org/artist/mbid", Provider: views.ProviderMusicBrainz},
 		{Label: "Discogs", Href: "https://www.discogs.com/artist/1", Provider: views.ProviderDiscogs},
@@ -190,9 +191,11 @@ func TestArtistFacts(t *testing.T) {
 	}, links, "Wikidata and an empty link are left out")
 }
 
-// replyAlbumRow answers a toggle with the artist page's row: from the
-// patched Album on success, from the Album as it stands with the failure
-// inside it otherwise, and a bare row when there is nothing to read.
+// replyAlbumRow answers a toggle with the artist page's row: the album as
+// the data service holds it, with the toggle as it was just asked whatever
+// a read racing the write says -- here the stored album still says
+// monitored -- and, for a failure, a toast with the row left as it was. An
+// album the service does not have is a bare row, never a failure.
 func TestReplyAlbumRow(t *testing.T) {
 	released := metav1.NewTime(time.Date(1973, time.March, 1, 0, 0, 0, 0, time.UTC))
 	current := &catalogv1.Album{
@@ -202,22 +205,26 @@ func TestReplyAlbumRow(t *testing.T) {
 	}
 	scheme, err := NewReaderScheme()
 	require.NoError(t, err)
-	srv := NewServer(t.Context(), Options{Reader: fake.NewClientBuilder().WithScheme(scheme).WithObjects(current).Build()})
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(current).Build()
+	srv := NewServer(t.Context(), Options{Data: datatest.Serve(t, c, datatest.Options{Namespace: "default"})})
 
-	patched := current.DeepCopy()
-	patched.Spec.Monitored = new(false)
 	rec := httptest.NewRecorder()
-	srv.replyAlbumRow(rec, httptest.NewRequest(http.MethodPost, "/library/default/album/dsotm/monitor", nil), "default", "dsotm", patched, nil)
+	srv.replyAlbumRow(rec, httptest.NewRequest(http.MethodPost, "/library/default/album/dsotm/monitor", nil), "default", "dsotm", false, nil)
 	body := rec.Body.String()
 	assert.Contains(t, body, `data-album="dsotm"`)
-	assert.Contains(t, body, `data-monitored="false"`, "the row reads the Album the patch returned")
+	assert.Contains(t, body, `The Dark Side of the Moon`, "the row is the album's as the service holds it")
+	assert.Contains(t, body, `data-monitored="false"`, "with the toggle as it was asked, which this read has not seen")
 	assert.Contains(t, body, `data-status="unmonitored"`)
 	assert.NotContains(t, body, `data-action-error`)
+
+	rec = httptest.NewRecorder()
+	srv.replyAlbumRow(rec, httptest.NewRequest(http.MethodPost, "/library/default/album/gone/monitor", nil), "default", "gone", true, nil)
+	assert.Contains(t, rec.Body.String(), `data-album="gone"`, "an album that is not there is a bare row")
 
 	// A failure is a toast into #action-status; the row stays as it was
 	// (2026-11-17).
 	rec = httptest.NewRecorder()
-	srv.replyAlbumRow(rec, httptest.NewRequest(http.MethodPost, "/library/default/album/dsotm/monitor", nil), "default", "dsotm", nil, errors.New("boom"))
+	srv.replyAlbumRow(rec, httptest.NewRequest(http.MethodPost, "/library/default/album/dsotm/monitor", nil), "default", "dsotm", false, errors.New("boom"))
 	body = rec.Body.String()
 	assert.Equal(t, "#action-status", rec.Header().Get("HX-Retarget"))
 	assert.Contains(t, body, `data-action-error="failed"`)
@@ -228,7 +235,49 @@ func TestReplyAlbumRow(t *testing.T) {
 // it.
 func TestDurationLabel(t *testing.T) {
 	assert.Equal(t, "", durationLabel(nil))
-	assert.Equal(t, "1m", durationLabel([]catalogv1.Track{{DurationMs: 20_000}}), "under a minute reads one")
-	assert.Equal(t, "8m", durationLabel([]catalogv1.Track{{DurationMs: 90_000}, {DurationMs: 163_000}, {DurationMs: 210_000}}))
-	assert.Equal(t, "1h 12m", durationLabel([]catalogv1.Track{{DurationMs: 72 * 60_000}}))
+	assert.Equal(t, "1m", durationLabel(tracksMsg(catalogv1.Track{DurationMs: 20_000})), "under a minute reads one")
+	assert.Equal(t, "8m", durationLabel(tracksMsg(catalogv1.Track{DurationMs: 90_000}, catalogv1.Track{DurationMs: 163_000}, catalogv1.Track{DurationMs: 210_000})))
+	assert.Equal(t, "1h 12m", durationLabel(tracksMsg(catalogv1.Track{DurationMs: 72 * 60_000})))
+}
+
+// An album's tracks are read with their files, and a file that holds
+// several tracks -- one rip of a whole side -- is one row of the Files
+// section while every one of its tracks shows it.
+func TestAnAlbumsFilesAreListedOnce(t *testing.T) {
+	scheme, err := NewReaderScheme()
+	require.NoError(t, err)
+	file := func(name string) *catalogv1.MediaFile {
+		return &catalogv1.MediaFile{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Spec: catalogv1.MediaFileSpec{Path: "/data/music/Pink Floyd/Meddle/" + name + ".flac",
+				MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAlbum, Name: "meddle"}},
+		}
+	}
+	album := &catalogv1.Album{
+		ObjectMeta: metav1.ObjectMeta{Name: "meddle", Namespace: "default"},
+		Spec:       catalogv1.AlbumSpec{ArtistRef: "pink-floyd", ReleaseGroupID: "rg"},
+		Status: catalogv1.AlbumStatus{Path: "/data/music/Pink Floyd/Meddle", Tracks: []catalogv1.Track{
+			{RecordingID: "r2", Medium: 1, Number: 2, Title: "A Pillow of Winds", FileRef: new("side-one")},
+			{RecordingID: "r1", Medium: 1, Number: 1, Title: "One of These Days", FileRef: new("side-one")},
+			{RecordingID: "r3", Medium: 2, Number: 1, Title: "Echoes", FileRef: new("side-two")},
+			{RecordingID: "r4", Medium: 2, Number: 2, Title: "Unreleased"},
+		}},
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(album, file("side-one"), file("side-two")).Build()
+	srv := NewServer(t.Context(), Options{Data: datatest.Serve(t, c, datatest.Options{Namespace: "default"})})
+	a, ok := srv.getAlbum(t.Context(), "meddle")
+	require.True(t, ok)
+
+	files := albumFileRows(a)
+	require.Len(t, files, 2, "one row for the file two tracks share")
+	assert.Equal(t, "side-one.flac", files[0].RelativePath, "relative to the album's folder, in the tracks' order")
+	assert.Equal(t, "side-two.flac", files[1].RelativePath)
+	tracks, discs := trackRows(a)
+	require.Len(t, tracks, 4)
+	assert.True(t, discs, "two discs")
+	assert.Equal(t, "One of These Days", tracks[0].Title, "in playing order")
+	require.NotNil(t, tracks[1].File)
+	assert.Equal(t, "side-one", tracks[1].File.Name)
+	assert.Nil(t, tracks[3].File)
+	assert.Equal(t, int32(3), albumTrackFileCount(a))
 }

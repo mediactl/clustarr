@@ -31,6 +31,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/naming/catalogctx"
 )
 
 // item is the calls every item of the music, book and comic libraries
@@ -205,6 +206,25 @@ func one(ref *string) []string {
 	return []string{*ref}
 }
 
+// inPartOrder are an audiobook's files in the order its parts play: the
+// order the Audiobook controller and the naming give them
+// (catalogctx.PartNumbers -- the numbered parts by their index, then the
+// rest, ties by path), so every reader sees one order.
+func inPartOrder(files []*pb.MediaFile) []*pb.MediaFile {
+	if len(files) < 2 {
+		return files
+	}
+	parts := make([]catalogctx.Part, len(files))
+	for i, f := range files {
+		parts[i] = catalogctx.Part{Index: f.GetPartIndex(), Path: f.GetPath()}
+	}
+	ordered := make([]*pb.MediaFile, len(files))
+	for i, n := range catalogctx.PartNumbers(parts) {
+		ordered[n-1] = files[i]
+	}
+	return ordered
+}
+
 // every are the files of names that were read, in their order.
 func every(names []string, file func(string) *pb.MediaFile) []*pb.MediaFile {
 	var out []*pb.MediaFile
@@ -265,7 +285,7 @@ var (
 		searchOnAdd: func(a *catalogv1.Audiobook) { a.Spec.AddOptions.SearchForMissing = ptr.To(true) },
 		files:       func(a *catalogv1.Audiobook) []string { return a.Status.FileRefs },
 		join: func(a *catalogv1.Audiobook, p *pb.Audiobook, file func(string) *pb.MediaFile) {
-			p.Files = every(a.Status.FileRefs, file)
+			p.Files = inPartOrder(every(a.Status.FileRefs, file))
 		},
 	}
 	comics = item[catalogv1.Comic, *catalogv1.Comic, *pb.Comic]{

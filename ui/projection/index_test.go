@@ -28,6 +28,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -98,11 +99,11 @@ func TestIndexLookups(t *testing.T) {
 	})
 
 	t.Run("ByTMDB resolves the movie, not the series", func(t *testing.T) {
-		obj, ok := idx.ByTMDB(commonv1.MediaKindMovie, 424680)
+		obj, ok := idx.ByTMDB(mediakind.Movie, 424680)
 		require.True(t, ok)
 		require.Equal(t, movieUID, obj.GetUID())
 
-		_, ok = idx.ByTMDB(commonv1.MediaKindSeries, 424680)
+		_, ok = idx.ByTMDB(mediakind.Series, 424680)
 		require.False(t, ok, "tmdb only ever identifies a Movie's spec.tmdbID")
 	})
 
@@ -113,15 +114,15 @@ func TestIndexLookups(t *testing.T) {
 	})
 
 	t.Run("ByIMDb resolves per kind", func(t *testing.T) {
-		obj, ok := idx.ByIMDb(commonv1.MediaKindMovie, "tt0468569")
+		obj, ok := idx.ByIMDb(mediakind.Movie, "tt0468569")
 		require.True(t, ok)
 		require.Equal(t, movieUID, obj.GetUID())
 
-		obj, ok = idx.ByIMDb(commonv1.MediaKindSeries, "tt7654321")
+		obj, ok = idx.ByIMDb(mediakind.Series, "tt7654321")
 		require.True(t, ok)
 		require.Equal(t, seriesUID, obj.GetUID())
 
-		_, ok = idx.ByIMDb(commonv1.MediaKindMovie, "tt7654321")
+		_, ok = idx.ByIMDb(mediakind.Movie, "tt7654321")
 		require.False(t, ok, "the series' imdb id must not resolve as a movie")
 	})
 
@@ -145,7 +146,7 @@ func TestIndexLookups(t *testing.T) {
 // relative to some folder above the file, matched only at a "/" boundary,
 // over movie and episode MediaFiles only.
 func TestIndexFilesEndingWith(t *testing.T) {
-	file := func(name string, kind commonv1.MediaKind, p string) *catalogv1.MediaFile {
+	file := func(name string, kind mediakind.Kind, p string) *catalogv1.MediaFile {
 		return &catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
 			Spec: catalogv1.MediaFileSpec{
@@ -154,9 +155,9 @@ func TestIndexFilesEndingWith(t *testing.T) {
 			},
 		}
 	}
-	heat := file("heat", commonv1.MediaKindMovie, "/data/media/movies/Heat (1995)/Heat (1995).mkv")
-	other := file("other", commonv1.MediaKindMovie, "/data/media/other/Heat (1995)/Heat (1995).mkv")
-	album := file("album", commonv1.MediaKindAlbum, "/data/media/music/Heat (1995)/Heat (1995).mkv")
+	heat := file("heat", mediakind.Movie, "/data/media/movies/Heat (1995)/Heat (1995).mkv")
+	other := file("other", mediakind.Movie, "/data/media/other/Heat (1995)/Heat (1995).mkv")
+	album := file("album", mediakind.Album, "/data/media/music/Heat (1995)/Heat (1995).mkv")
 	movie := &catalogv1.Movie{ObjectMeta: metav1.ObjectMeta{Name: "item-heat", Namespace: "default", UID: "m1"}}
 	episode := &catalogv1.Episode{ObjectMeta: metav1.ObjectMeta{Name: "ep", Namespace: "default", UID: "e1"}}
 

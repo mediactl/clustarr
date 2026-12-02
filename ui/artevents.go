@@ -25,9 +25,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // artEvent is one SSE art event (artwork design §B.8 as amended 2026-10-07,
@@ -134,12 +134,12 @@ func (a *artEvents) changed(c objindex.Change) {
 }
 
 // parseArtName reads an ArtworkKey back: "<kind>/<uid>/<type>/<variant>".
-func parseArtName(name string) (commonv1.MediaKind, types.UID, catalogv1.ImageType, string, bool) {
+func parseArtName(name string) (mediakind.Kind, types.UID, catalogv1.ImageType, string, bool) {
 	parts := strings.Split(name, "/")
 	if len(parts) != 4 || parts[1] == "" {
 		return "", "", "", "", false
 	}
-	kind, t, variant := commonv1.MediaKind(parts[0]), catalogv1.ImageType(parts[2]), parts[3]
+	kind, t, variant := mediakind.Kind(parts[0]), catalogv1.ImageType(parts[2]), parts[3]
 	if !validArtKinds[kind] || !validArtTypes[t] ||
 		(variant != events.ArtworkVariantOriginal && variant != events.ArtworkVariantOverlay) {
 		return "", "", "", "", false
@@ -151,7 +151,7 @@ func parseArtName(name string) (commonv1.MediaKind, types.UID, catalogv1.ImageTy
 // validates its path.
 func parseArtKey(key string) bool {
 	parts := strings.Split(key, "/")
-	return len(parts) == 3 && validArtKinds[commonv1.MediaKind(parts[0])] && parts[1] != "" &&
+	return len(parts) == 3 && validArtKinds[mediakind.Kind(parts[0])] && parts[1] != "" &&
 		validArtTypes[catalogv1.ImageType(parts[2])]
 }
 

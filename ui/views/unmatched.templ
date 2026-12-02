@@ -26,7 +26,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/badge"
@@ -39,6 +38,7 @@ import (
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	"github.com/mediactl/clustarr/ui/paging"
 	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // Unmatched renders the Unmatched page (amendment §A3.4, Task G3-3):
@@ -224,7 +224,7 @@ func folderCandidates(e projection.UnmatchedEntry) []projection.FolderCandidate 
 // ("<author>/<title>", the layout an audiobook root's scan reads); "" for
 // any other kind, or a folder of one segment.
 func folderAuthor(e projection.UnmatchedEntry) string {
-	if e.Kind != commonv1.MediaKindAudiobook {
+	if e.Kind != mediakind.Audiobook {
 		return ""
 	}
 	author, _, ok := strings.Cut(e.Path, "/")

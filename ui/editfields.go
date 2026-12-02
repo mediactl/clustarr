@@ -31,9 +31,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -48,7 +48,7 @@ import (
 // choices its selects offer (views.EditKindFields). A kind without a block,
 // or an item the reader does not hold, is not found.
 func (s *Server) handleEditFields(w http.ResponseWriter, r *http.Request) {
-	f, ok := s.editFields(r.Context(), r.PathValue("namespace"), commonv1.MediaKind(r.PathValue("kind")), r.PathValue("name"))
+	f, ok := s.editFields(r.Context(), r.PathValue("namespace"), mediakind.Kind(r.PathValue("kind")), r.PathValue("name"))
 	if !ok {
 		notFound(w, r)
 		return
@@ -77,14 +77,14 @@ var (
 // the choice that clears it) and its release choice over the release
 // group's releases (design §9.2). false for a kind without a block or an
 // item the reader does not hold.
-func (s *Server) editFields(ctx context.Context, ns string, kind commonv1.MediaKind, name string) (views.EditFields, bool) {
+func (s *Server) editFields(ctx context.Context, ns string, kind mediakind.Kind, name string) (views.EditFields, bool) {
 	f := views.EditFields{Kind: kind, Item: name}
 	if s.opts.Reader == nil {
 		return f, false
 	}
 	ref := types.NamespacedName{Namespace: ns, Name: name}
 	switch kind {
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		var a catalogv1.Artist
 		if !s.getObject(ctx, ref, &a) {
 			return f, false
@@ -94,7 +94,7 @@ func (s *Server) editFields(ctx context.Context, ns string, kind commonv1.MediaK
 		f.PrimaryTypes = orDefault(mp.PrimaryTypes, defaultPrimaryTypes)
 		f.SecondaryTypes = orDefault(mp.SecondaryTypes, defaultSecondaryTypes)
 		f.ReleaseStatuses = orDefault(mp.ReleaseStatuses, defaultReleaseStatuses)
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		var a catalogv1.Author
 		if !s.getObject(ctx, ref, &a) {
 			return f, false
@@ -105,14 +105,14 @@ func (s *Server) editFields(ctx context.Context, ns string, kind commonv1.MediaK
 		f.SkipMissingDate, f.SkipMissingISBN = mp.SkipMissingDate, mp.SkipMissingISBN
 		f.SkipPartsAndSets, f.SkipSeriesSecondary = mp.SkipPartsAndSets, mp.SkipSeriesSecondary
 		f.MinPages = mp.MinPages
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		var c catalogv1.Comic
 		if !s.getObject(ctx, ref, &c) {
 			return f, false
 		}
 		f.ComicKind, f.SpecialVersion = string(c.Spec.Kind), string(c.Spec.SpecialVersion)
 		f.MonitorNewIssues = c.Spec.MonitorNewIssues == nil || *c.Spec.MonitorNewIssues
-	case commonv1.MediaKindAudiobook:
+	case mediakind.Audiobook:
 		var a catalogv1.Audiobook
 		if !s.getObject(ctx, ref, &a) {
 			return f, false
@@ -126,7 +126,7 @@ func (s *Server) editFields(ctx context.Context, ns string, kind commonv1.MediaK
 		}
 		f.Authors = s.authorOptions(ctx, ns)
 		f.Books = s.bookOptions(ctx, ns, f.AuthorRef, f.BookRef)
-	case commonv1.MediaKindAlbum:
+	case mediakind.Album:
 		var a catalogv1.Album
 		if !s.getObject(ctx, ref, &a) {
 			return f, false
@@ -152,7 +152,7 @@ func (s *Server) editFields(ctx context.Context, ns string, kind commonv1.MediaK
 				f.Releases = append(f.Releases, views.AddOption{Value: r.ID, Label: releaseLabel(r, r.ID == md.SelectedReleaseID)})
 			}
 		}
-	case commonv1.MediaKindBook:
+	case mediakind.Book:
 		var b catalogv1.Book
 		if !s.getObject(ctx, ref, &b) {
 			return f, false
@@ -300,7 +300,7 @@ func sortOptions(opts []views.AddOption) {
 // unloaded block, an unticked checkbox and an emptied list all post
 // nothing, and only the marker tells them apart, so without it every kind
 // field is left as it is. A number the form cannot mean is ErrInvalid.
-func editRequest(r *http.Request, kind commonv1.MediaKind) (actions.EditRequest, error) {
+func editRequest(r *http.Request, kind mediakind.Kind) (actions.EditRequest, error) {
 	monitored := slices.Contains(r.Form["monitored"], "true")
 	req := actions.EditRequest{
 		QualityProfileRef:   r.FormValue("qualityProfile"),
@@ -310,19 +310,19 @@ func editRequest(r *http.Request, kind commonv1.MediaKind) (actions.EditRequest,
 		AspectRatioFix:      r.FormValue("aspectRatioFix"),
 		MinimumAvailability: r.FormValue("minimumAvailability"),
 	}
-	if kind == commonv1.MediaKindAlbum && req.QualityProfileRef == views.EditFieldsNone {
+	if kind == mediakind.Album && req.QualityProfileRef == views.EditFieldsNone {
 		req.QualityProfileRef, req.InheritProfile = "", true
 	}
 	if r.FormValue("fields") != string(kind) {
 		return req, nil
 	}
 	switch kind {
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		req.MonitorNewItems = r.FormValue("monitorNewItems")
 		req.MusicProfile = &actions.MusicProfile{
 			PrimaryTypes: r.Form["primaryTypes"], SecondaryTypes: r.Form["secondaryTypes"], ReleaseStatuses: r.Form["releaseStatuses"],
 		}
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		req.MonitorNewItems = r.FormValue("monitorNewItems")
 		pages := int64(0)
 		if raw := strings.TrimSpace(r.FormValue("minPages")); raw != "" {
@@ -339,16 +339,16 @@ func editRequest(r *http.Request, kind commonv1.MediaKind) (actions.EditRequest,
 			SkipSeriesSecondary: formTrue(r, "skipSeriesSecondary"),
 			MinPages:            int32(pages), //nolint:gosec // parsed with a 32-bit bound
 		}
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		req.ComicKind, req.SpecialVersion = r.FormValue("comicKind"), r.FormValue("specialVersion")
 		monitorNew := formTrue(r, "monitorNewIssues")
 		req.MonitorNewIssues = &monitorNew
-	case commonv1.MediaKindAudiobook:
+	case mediakind.Audiobook:
 		req.Region = r.FormValue("region")
 		req.AuthorRef, req.BookRef = linkValue(r.FormValue("authorRef")), linkValue(r.FormValue("bookRef"))
-	case commonv1.MediaKindBook:
+	case mediakind.Book:
 		req.RootFolderRef = r.FormValue("rootFolder")
-	case commonv1.MediaKindAlbum:
+	case mediakind.Album:
 		anyRelease := formTrue(r, "anyReleaseOk")
 		req.AnyReleaseOk = &anyRelease
 		req.ReleaseID = linkValue(r.FormValue("releaseID"))

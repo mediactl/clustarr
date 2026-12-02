@@ -19,8 +19,7 @@ package views
 
 import (
 	"fmt"
-
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // SeasonRow is one season component on a series page (spec
@@ -343,7 +342,7 @@ type SearchPanel struct {
 	Name      string
 	// Kind is the kind of the item searched for (spec.mediaRef.kind), which
 	// picks the columns; empty on a panel for a search that did not start.
-	Kind  commonv1.MediaKind
+	Kind  mediakind.Kind
 	Phase string
 	// Gone is set when the Search no longer exists (its TTL expired).
 	Gone bool
@@ -385,11 +384,11 @@ type SearchPanel struct {
 // Indexer, Peers, Score), whose release's quality is its file format.
 func (p SearchPanel) Columns() string {
 	switch p.Kind {
-	case commonv1.MediaKindAlbum:
+	case mediakind.Album:
 		return "music"
-	case commonv1.MediaKindAudiobook:
+	case mediakind.Audiobook:
 		return "audiobook"
-	case commonv1.MediaKindBook, commonv1.MediaKindIssue, commonv1.MediaKindComic:
+	case mediakind.Book, mediakind.Issue, mediakind.Comic:
 		return "format"
 	}
 	return "video"

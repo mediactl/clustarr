@@ -173,6 +173,9 @@ message Artist {
   // version is the version read; an update that carries it is refused
   // when the artist has changed since.
   string version = 51;
+  // uid is the item's lasting id: what its artwork is kept under. Output
+  // only.
+  string uid = 52;
 }
 
 message ArtistMetadata {
@@ -215,6 +218,12 @@ message ArtistState {
   // carried out; delete_error why it could not be.
   bool delete_requested = 20;
   string delete_error = 21;
+  // delete_files says the removal asked for takes the files too, and
+  // delete_add_exclusion that it keeps import lists from adding the item
+  // again.
+  bool delete_files = 22;
+  bool delete_add_exclusion = 23;
+  repeated Artwork artwork = 24;
 }
 
 message Medium {
@@ -270,6 +279,9 @@ message Album {
   AlbumState state = 40;
   google.protobuf.Timestamp created_at = 50;
   string version = 51;
+  // uid is the item's lasting id: what its artwork is kept under. Output
+  // only.
+  string uid = 52;
 }
 
 message AlbumMetadata {
@@ -312,6 +324,13 @@ message AlbumState {
   repeated Download downloads = 20;
   bool delete_requested = 21;
   string delete_error = 22;
+  bool delete_files = 23;
+  bool delete_add_exclusion = 24;
+  repeated Artwork artwork = 25;
+  // active_download is the id of the download in hand for the album.
+  optional string active_download = 26;
+  // grab_pending says a release is chosen and waits out its delay.
+  bool grab_pending = 27;
 }
 
 message GetArtistRequest {

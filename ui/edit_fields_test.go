@@ -33,7 +33,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -135,7 +135,7 @@ func editFixture(t *testing.T) (*ui.Server, client.Client) {
 	file := func(name, path string, size int64) *catalogv1.MediaFile {
 		return &catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
-			Spec:       catalogv1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: name}, Path: path, SizeBytes: size},
+			Spec:       catalogv1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: mediakind.Episode, Name: name}, Path: path, SizeBytes: size},
 		}
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).
@@ -154,11 +154,11 @@ func editFixture(t *testing.T) (*ui.Server, client.Client) {
 			file("andor-f1", "/data/tv/Andor/Season 01/Andor - S01E01.mkv", 3<<30), file("andor-f2", "/data/tv/Andor/Season 01/Andor - S01E02.mkv", 2<<30),
 		).Build()
 	items := []projection.LibraryItem{
-		{Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: commonv1.MediaKindSeries, Tab: projection.TabTV, Title: "Andor", Monitored: true, QualityProfileRef: "hd"},
-		{Ref: types.NamespacedName{Namespace: "default", Name: "saga"}, Kind: commonv1.MediaKindComic, Tab: projection.TabComics, Title: "Saga", Monitored: true, QualityProfileRef: "cbz"},
+		{Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series, Tab: projection.TabTV, Title: "Andor", Monitored: true, QualityProfileRef: "hd"},
+		{Ref: types.NamespacedName{Namespace: "default", Name: "saga"}, Kind: mediakind.Comic, Tab: projection.TabComics, Title: "Saga", Monitored: true, QualityProfileRef: "cbz"},
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: actions.New(c),
+		Reader: c, Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return items },
 	})
 	return srv, c

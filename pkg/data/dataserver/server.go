@@ -64,9 +64,28 @@ const (
 	// FieldManager is the field manager of a write made through the
 	// service.
 	FieldManager = "clustarr-api"
-	// OriginAPI labels a request object the service created.
+	// OriginAPI labels a request object the service created for a caller
+	// that is no component of clustarr's.
 	OriginAPI = "api"
+	// OriginHeader is the call metadata a caller names itself in
+	// (dataclient.Options.Origin).
+	OriginHeader = "clustarr-origin"
 )
+
+// origin is the label of a request object made for the caller of ctx: the
+// ui's for the ui (clustarrv1.OriginUI, as its own writes were labelled),
+// else the API's. What a caller says of itself is a label and nothing
+// more, and the one origin a controller acts on -- the lineup's, which
+// marks the channels the lineup controller may remove -- is not a caller's
+// to claim.
+func origin(ctx context.Context) string {
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		if v := md.Get(OriginHeader); len(v) == 1 && v[0] == clustarrv1.OriginUI {
+			return clustarrv1.OriginUI
+		}
+	}
+	return OriginAPI
+}
 
 // Options configure the service.
 type Options struct {
@@ -135,6 +154,7 @@ func NewGRPC(layer *data.Layer, o Options) *grpc.Server {
 	pb.RegisterDownloadClientServiceServer(g, downloadClientService{Server: s})
 	pb.RegisterSearchServiceServer(g, searchService{Server: s})
 	pb.RegisterDownloadServiceServer(g, downloadService{Server: s})
+	pb.RegisterItemServiceServer(g, itemService{Server: s})
 	pb.RegisterArtistServiceServer(g, artistService{Server: s})
 	pb.RegisterAlbumServiceServer(g, albumService{Server: s})
 	pb.RegisterAuthorServiceServer(g, authorService{Server: s})
@@ -356,7 +376,7 @@ func (s *Server) search(ctx context.Context, ref commonv1.MediaRef, season *int3
 	search := &catalogv1.Search{Spec: catalogv1.SearchSpec{MediaRef: &ref, Season: season, GrabBest: true}}
 	search.APIVersion, search.Kind = catalogv1.GroupVersion.String(), "Search"
 	search.Namespace, search.GenerateName = s.namespace, ref.Name+"-"
-	search.Labels = map[string]string{clustarrv1.LabelOrigin: OriginAPI}
+	search.Labels = map[string]string{clustarrv1.LabelOrigin: origin(ctx)}
 	if err := s.create(ctx, searchKind, search); err != nil {
 		return "", err
 	}

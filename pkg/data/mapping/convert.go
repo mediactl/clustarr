@@ -81,9 +81,9 @@ type enumNames struct {
 
 var enums = map[reflect.Type]*enumNames{}
 
-// squash is a name with only its letters and digits, in lower case: what a
+// fold is a name with only its letters and digits, in lower case: what a
 // JSON name, a message field's name and an enum value's name are matched by.
-func squash(s string) string {
+func fold(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
@@ -112,12 +112,12 @@ func enum[G ~string, E interface {
 	byName := map[string]protoreflect.EnumNumber{}
 	for i := range desc.Values().Len() {
 		if v := desc.Values().Get(i); v.Number() != 0 {
-			byName[squash(strings.TrimPrefix(string(v.Name()), prefix))] = v.Number()
+			byName[fold(strings.TrimPrefix(string(v.Name()), prefix))] = v.Number()
 		}
 	}
 	t := &enumNames{desc: desc, number: map[string]protoreflect.EnumNumber{}, name: map[protoreflect.EnumNumber]string{}}
 	for _, v := range values {
-		n, ok := byName[squash(string(v))]
+		n, ok := byName[fold(string(v))]
 		if !ok {
 			panic(fmt.Sprintf("mapping: %q is no value of enum %s", v, desc.FullName()))
 		}
@@ -186,12 +186,12 @@ func goFields(t reflect.Type) []goField {
 	return out
 }
 
-// messageFields are a message's fields by their squashed names.
+// messageFields are a message's fields by their folded names.
 func messageFields(md protoreflect.MessageDescriptor) map[string]protoreflect.FieldDescriptor {
 	out := make(map[string]protoreflect.FieldDescriptor, md.Fields().Len())
 	for i := range md.Fields().Len() {
 		fd := md.Fields().Get(i)
-		out[squash(string(fd.Name()))] = fd
+		out[fold(string(fd.Name()))] = fd
 	}
 	return out
 }
@@ -199,11 +199,11 @@ func messageFields(md protoreflect.MessageDescriptor) map[string]protoreflect.Fi
 // find is the message field of a JSON name: the field of that name, or of
 // the name without the Ref a reference to another object ends in.
 func find(fields map[string]protoreflect.FieldDescriptor, json string, reserved map[string]bool) protoreflect.FieldDescriptor {
-	candidates := []string{squash(json)}
+	candidates := []string{fold(json)}
 	if base, ok := strings.CutSuffix(json, "Refs"); ok && base != "" {
-		candidates = append(candidates, squash(base)+"s")
+		candidates = append(candidates, fold(base)+"s")
 	} else if base, ok := strings.CutSuffix(json, "Ref"); ok && base != "" {
-		candidates = append(candidates, squash(base))
+		candidates = append(candidates, fold(base))
 	}
 	for _, c := range candidates {
 		if fd, ok := fields[c]; ok && !reserved[string(fd.Name())] {

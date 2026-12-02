@@ -27,12 +27,12 @@ import (
 
 	"github.com/a-h/templ"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -49,18 +49,18 @@ const maxBulkSearches = 25
 
 // rowChild is the child kind of a container whose page lists its children
 // in a selectable table.
-var rowChild = map[commonv1.MediaKind]commonv1.MediaKind{
-	commonv1.MediaKindSeries: commonv1.MediaKindEpisode,
-	commonv1.MediaKindArtist: commonv1.MediaKindAlbum,
-	commonv1.MediaKindAuthor: commonv1.MediaKindBook,
-	commonv1.MediaKindComic:  commonv1.MediaKindIssue,
+var rowChild = map[mediakind.Kind]mediakind.Kind{
+	mediakind.Series: mediakind.Episode,
+	mediakind.Artist: mediakind.Album,
+	mediakind.Author: mediakind.Book,
+	mediakind.Comic:  mediakind.Issue,
 }
 
 // bulkRow is one selected child: the object as read, replaced by the
 // object a write returned.
 type bulkRow struct {
 	name string
-	obj  client.Object
+	obj  any
 }
 
 // handleRowsBulk is the bulk edit of a container's child rows (owner,
@@ -84,7 +84,7 @@ type bulkRow struct {
 func (s *Server) handleRowsBulk(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ns, container := r.PathValue("namespace"), r.PathValue("name")
-	containerKind := commonv1.MediaKind(r.PathValue("kind"))
+	containerKind := mediakind.Kind(r.PathValue("kind"))
 	childKind, ok := rowChild[containerKind]
 	if !ok {
 		notFound(w, r)
@@ -115,7 +115,7 @@ func (s *Server) handleRowsBulk(w http.ResponseWriter, r *http.Request) {
 	seen := map[string]bool{}
 	for _, ref := range refs {
 		rns, kind, name, ok := splitItemRef(ref)
-		if !ok || rns != ns || commonv1.MediaKind(kind) != childKind {
+		if !ok || rns != ns || mediakind.Kind(kind) != childKind {
 			s.finishActionWith(w, r, fmt.Errorf("%w: %q is not %s %s of this %s", actions.ErrInvalid, ref, article(childKind), childKind, containerKind), "")
 			return
 		}
@@ -168,7 +168,7 @@ func (s *Server) handleRowsBulk(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	for _, row := range rows {
-		if view := s.rowView(ctx, childKind, row.obj, now); view != nil {
+		if view := s.rowView(ctx, ns, row.obj, now); view != nil {
 			if err := views.OOBRow(view).Render(ctx, w); err != nil {
 				logging.FromContext(ctx).Error("render bulk row", "err", err)
 				return
@@ -179,26 +179,27 @@ func (s *Server) handleRowsBulk(w http.ResponseWriter, r *http.Request) {
 
 // childOf reads the child ns/name and the name of the container it
 // belongs to.
-func (s *Server) childOf(ctx context.Context, ns string, kind commonv1.MediaKind, name string) (client.Object, string, error) {
+func (s *Server) childOf(ctx context.Context, ns string, kind mediakind.Kind, name string) (any, string, error) {
 	key := types.NamespacedName{Namespace: ns, Name: name}
 	switch kind {
-	case commonv1.MediaKindEpisode:
+	case mediakind.Episode:
 		var o catalogv1.Episode
 		err := s.opts.Reader.Get(ctx, key, &o)
 		return &o, o.Spec.SeriesRef, err
-	case commonv1.MediaKindAlbum:
-		var o catalogv1.Album
-		err := s.opts.Reader.Get(ctx, key, &o)
-		return &o, o.Spec.ArtistRef, err
-	case commonv1.MediaKindBook:
-		var o catalogv1.Book
-		err := s.opts.Reader.Get(ctx, key, &o)
-		parent := ""
-		if o.Spec.AuthorRef != nil {
-			parent = *o.Spec.AuthorRef
+	case mediakind.Album:
+		// An album is read of the data service, as its pages read it.
+		o, ok := s.getAlbum(ctx, name)
+		if !ok {
+			return nil, "", fmt.Errorf("%w: album %s", actions.ErrNotFound, name)
 		}
-		return &o, parent, err
-	case commonv1.MediaKindIssue:
+		return o, o.GetArtist(), nil
+	case mediakind.Book:
+		o, ok := s.getBook(ctx, name)
+		if !ok {
+			return nil, "", fmt.Errorf("%w: book %s", actions.ErrNotFound, name)
+		}
+		return o, o.GetAuthor(), nil
+	case mediakind.Issue:
 		var o catalogv1.Issue
 		err := s.opts.Reader.Get(ctx, key, &o)
 		return &o, o.Spec.ComicRef, err
@@ -207,8 +208,9 @@ func (s *Server) childOf(ctx context.Context, ns string, kind commonv1.MediaKind
 }
 
 // bulkMonitor sets every row's monitored flag, eight writes in flight,
-// keeping the object each write returned in the row's place.
-func (s *Server) bulkMonitor(ctx context.Context, ns string, kind commonv1.MediaKind, rows []bulkRow, monitored bool) []error {
+// and each row's object, as it was read, to what was asked of it: the
+// reader's copy may not have seen the write when the rows are redrawn.
+func (s *Server) bulkMonitor(ctx context.Context, ns string, kind mediakind.Kind, rows []bulkRow, monitored bool) []error {
 	var (
 		mu   sync.Mutex
 		errs []error
@@ -221,32 +223,45 @@ func (s *Server) bulkMonitor(ctx context.Context, ns string, kind commonv1.Media
 		go func(row *bulkRow) {
 			defer wg.Done()
 			defer func() { <-slot }()
-			patched, err := s.setMonitored(ctx, ns, kind, row.name, monitored)
+			err := s.opts.Actions.SetMonitored(ctx, string(kind), row.name, monitored)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s %s: %w", kind, row.name, err))
 				return
 			}
-			if patched != nil {
-				row.obj = patched
-			}
+			setRowMonitored(row.obj, monitored)
 		}(&rows[i])
 	}
 	wg.Wait()
 	return errs
 }
 
+// setRowMonitored sets a row's object, a copy read for the request, to
+// monitored or not.
+func setRowMonitored(obj any, monitored bool) {
+	switch o := obj.(type) {
+	case *catalogv1.Episode:
+		o.Spec.Monitored = &monitored
+	case *pb.Album:
+		o.Monitored = &monitored
+	case *pb.Book:
+		o.Monitored = &monitored
+	case *catalogv1.Issue:
+		o.Spec.Monitored = &monitored
+	}
+}
+
 // bulkSearch searches the selected rows: a season whose every episode is
 // selected as one season search, a comic whose every issue is selected as
 // one volume search, the rest one search each, refused above
 // maxBulkSearches.
-func (s *Server) bulkSearch(ctx context.Context, ns string, containerKind commonv1.MediaKind, container string, kind commonv1.MediaKind, rows []bulkRow) (string, []error) {
+func (s *Server) bulkSearch(ctx context.Context, ns string, containerKind mediakind.Kind, container string, kind mediakind.Kind, rows []bulkRow) (string, []error) {
 	singles := make([]string, 0, len(rows))
 	var seasons []int32
 	volume := false
 	switch containerKind {
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		all, err := s.listEpisodes(ctx, ns, container)
 		if err != nil {
 			return "", []error{err}
@@ -267,7 +282,7 @@ func (s *Server) bulkSearch(ctx context.Context, ns string, containerKind common
 				singles = append(singles, names...)
 			}
 		}
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		all, err := s.listIssues(ctx, ns, container)
 		if err != nil {
 			return "", []error{err}
@@ -284,24 +299,24 @@ func (s *Server) bulkSearch(ctx context.Context, ns string, containerKind common
 	}
 	if len(singles) > maxBulkSearches {
 		whole := "fewer rows"
-		if containerKind == commonv1.MediaKindSeries {
+		if containerKind == mediakind.Series {
 			whole = "whole seasons"
 		}
 		return "", []error{fmt.Errorf("%w: %d single searches at once; select %s, or at most %d", actions.ErrInvalid, len(singles), whole, maxBulkSearches)}
 	}
 	var errs []error
 	for _, n := range seasons {
-		if _, err := s.opts.Actions.SearchSeason(ctx, ns, container, n); err != nil {
+		if err := s.opts.Actions.SearchSeason(ctx, container, n); err != nil {
 			errs = append(errs, fmt.Errorf("season %d: %w", n, err))
 		}
 	}
 	if volume {
-		if _, err := s.opts.Actions.SearchVolume(ctx, ns, container); err != nil {
+		if err := s.opts.Actions.SearchVolume(ctx, container); err != nil {
 			errs = append(errs, fmt.Errorf("comic %s: %w", container, err))
 		}
 	}
 	for _, name := range singles {
-		if _, err := s.opts.Actions.SearchNow(ctx, ns, kind, name); err != nil {
+		if err := s.opts.Actions.SearchNow(ctx, string(kind), name); err != nil {
 			errs = append(errs, fmt.Errorf("%s %s: %w", kind, name, err))
 		}
 	}
@@ -309,14 +324,14 @@ func (s *Server) bulkSearch(ctx context.Context, ns string, containerKind common
 }
 
 // rowView is a child's row as its container's page draws it.
-func (s *Server) rowView(ctx context.Context, kind commonv1.MediaKind, obj client.Object, now time.Time) templ.Component {
+func (s *Server) rowView(ctx context.Context, ns string, obj any, now time.Time) templ.Component {
 	switch o := obj.(type) {
 	case *catalogv1.Episode:
 		return views.EpisodeRowView(episodeRow(o, s.episodeFile(ctx, o), now))
-	case *catalogv1.Album:
-		return views.AlbumRowView(albumTableRow(o, now))
-	case *catalogv1.Book:
-		return views.BookRowView(bookRow(o, now))
+	case *pb.Album:
+		return views.AlbumRowView(albumTableRow(ns, o, now))
+	case *pb.Book:
+		return views.BookRowView(bookRow(ns, o, now))
 	case *catalogv1.Issue:
 		return views.IssueRowView(issueRow(o, now))
 	}
@@ -324,7 +339,7 @@ func (s *Server) rowView(ctx context.Context, kind commonv1.MediaKind, obj clien
 }
 
 // countNoun is "1 episode", "12 episodes".
-func countNoun(n int, kind commonv1.MediaKind) string {
+func countNoun(n int, kind mediakind.Kind) string {
 	if n == 1 {
 		return "1 " + string(kind)
 	}
@@ -332,9 +347,9 @@ func countNoun(n int, kind commonv1.MediaKind) string {
 }
 
 // article is the indefinite article of a child kind's name.
-func article(kind commonv1.MediaKind) string {
+func article(kind mediakind.Kind) string {
 	switch kind {
-	case commonv1.MediaKindEpisode, commonv1.MediaKindAlbum, commonv1.MediaKindIssue:
+	case mediakind.Episode, mediakind.Album, mediakind.Issue:
 		return "an"
 	}
 	return "a"

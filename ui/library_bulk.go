@@ -25,8 +25,8 @@ import (
 	"strings"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -96,17 +96,15 @@ func (s *Server) bulkOne(r *http.Request, action string, item projection.Library
 	ctx, ns, kind, name := r.Context(), item.Ref.Namespace, item.Kind, item.Ref.Name
 	switch action {
 	case "monitor", "unmonitor":
-		_, err := s.setMonitored(ctx, ns, kind, name, action == "monitor")
-		return err
+		return s.opts.Actions.SetMonitored(ctx, string(kind), name, action == "monitor")
 	case "search":
-		_, err := s.opts.Actions.SearchNow(ctx, ns, kind, name)
-		return err
+		return s.opts.Actions.SearchNow(ctx, string(kind), name)
 	case "refresh":
-		if _, err := s.opts.Actions.RefreshMetadata(ctx, ns, kind, name); err != nil {
+		if err := s.opts.Actions.RefreshMetadata(ctx, string(kind), name); err != nil {
 			return err
 		}
 		if root, sub, ok := s.itemFolder(ctx, ns, kind, name); ok {
-			_, err := s.opts.Actions.RescanPath(ctx, ns, root, sub)
+			_, err := s.opts.Actions.RescanPath(ctx, root, sub)
 			return err
 		}
 		return nil
@@ -116,9 +114,8 @@ func (s *Server) bulkOne(r *http.Request, action string, item projection.Library
 		// An exclusion only where the kind has one, as the item's dialog
 		// offers it only there.
 		_, excludable := catalogv1.ExclusionKindFor(kind)
-		_, err := s.opts.Actions.RequestDelete(ctx, ns, kind, name,
+		return s.opts.Actions.RequestDelete(ctx, string(kind), name,
 			r.FormValue("files") == "true", excludable && r.FormValue("exclude") == "true")
-		return err
 	}
 }
 
@@ -133,7 +130,7 @@ func (s *Server) bulkOne(r *http.Request, action string, item projection.Library
 // files follow by themselves, one at a time (the rename actuator's
 // relocation). A series already there is left.
 func (s *Server) moveSeries(ctx context.Context, item projection.LibraryItem, target string) error {
-	if item.Kind != commonv1.MediaKindSeries {
+	if item.Kind != mediakind.Series {
 		return fmt.Errorf("%w: only a series is moved between root folders", actions.ErrInvalid)
 	}
 	ns, name, ok := strings.Cut(target, "/")
