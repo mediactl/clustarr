@@ -331,15 +331,16 @@ func (s *Store) listNative(ctx context.Context, sch *Schema, namespace string, s
 		tables := l.Tables()
 		curs := make([]*cursor, len(tables))
 		for i, t := range tables {
-			// Named by the table: a pooled connection caches a statement's
-			// result shape by its text, so "FETCH ... FROM c0" of one
-			// kind's list would be read with another kind's columns.
-			name := cursorName(t.Name)
+			// Named by the DECLARE's text: a pooled connection caches a
+			// statement's result shape by its text, so "FETCH ... FROM c0"
+			// of one kind's list was read with another kind's columns; a
+			// name that changes with the query changes with its shape.
 			q := `SELECT ` + columnsSQL(t, "p") + ` FROM library.` + t.Name + ` p WHERE ` + where + ` ORDER BY p.uid`
 			if t != l.Parent {
 				q = `SELECT ` + columnsSQL(t, "c") + ` FROM library.` + t.Name + ` c WHERE c.uid IN (SELECT p.uid FROM library.` +
 					l.Parent.Name + ` p WHERE ` + where + `) ORDER BY ` + qualified("c", t.Keys)
 			}
+			name := cursorName(q)
 			if _, err := tx.Exec(ctx, `DECLARE `+name+` NO SCROLL CURSOR FOR `+q, a.args...); err != nil {
 				return fmt.Errorf("declare %s: %w", t.Name, err)
 			}
@@ -380,11 +381,11 @@ func (s *Store) listNative(ctx context.Context, sch *Schema, namespace string, s
 	return version, nil
 }
 
-// cursorName is a list's cursor over table: one name per table, so each
-// FETCH's text (and its cached result shape) is that table's.
-func cursorName(table string) string {
+// cursorName is a list's cursor over the query: one name per query text,
+// so each FETCH's text (and its cached result shape) is that query's.
+func cursorName(query string) string {
 	h := fnv.New64a()
-	_, _ = h.Write([]byte(table))
+	_, _ = h.Write([]byte(query))
 	return fmt.Sprintf("c_%016x", h.Sum64())
 }
 

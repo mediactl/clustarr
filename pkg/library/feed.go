@@ -136,6 +136,25 @@ ORDER BY w.seq`, sch.GVK.Kind, cursor, feedWindow)
 	return changes, next, nil
 }
 
+// checkCursor refuses a cursor the feed cannot serve: one below the
+// floor (trimmed), or above the head (the table made again, or commits a
+// failover lost). One read of the head row: no window is read for it.
+func (s *Store) checkCursor(ctx context.Context, sch *Schema, cursor int64) error {
+	var head, floor int64
+	if err := s.db.QueryRowContext(ctx, `SELECT seq, floor FROM library.head WHERE kind = $1`, sch.GVK.Kind).Scan(&head, &floor); err != nil {
+		return fmt.Errorf("library: read the %s head: %w", sch.GVK.Kind, err)
+	}
+	if cursor < floor {
+		s.noteExpiry(sch.GVK.Kind, ListExpired)
+		return apierrors.NewResourceExpired(fmt.Sprintf("library: the %s feed is trimmed up to %d; %d is too old", sch.GVK.Kind, floor, cursor))
+	}
+	if cursor > head {
+		s.noteExpiry(sch.GVK.Kind, ListBackwards)
+		return apierrors.NewResourceExpired(fmt.Sprintf("library: the %s feed is at %d, behind the reader's %d", sch.GVK.Kind, head, cursor))
+	}
+	return nil
+}
+
 // Head is the sequence number of a kind's last committed write.
 func (s *Store) Head(ctx context.Context, sch *Schema) (int64, error) {
 	var seq int64
