@@ -53,7 +53,23 @@ func Open(ctx context.Context, o k8s.Options, lo library.Options) (*library.Stor
 	if dsn == "" {
 		return nil, errors.New("the library store has no address: set --library-dsn or $" + library.EnvDSN)
 	}
+	if lo.Storage == "" {
+		storage, err := StorageOf(o.LibraryStorage)
+		if err != nil {
+			return nil, err
+		}
+		lo.Storage = storage
+	}
 	return library.Open(ctx, dsn, lo)
+}
+
+// StorageOf is the library's storage: the flag's value, else
+// $CLUSTARR_LIBRARY_STORAGE, else json.
+func StorageOf(flag string) (library.Storage, error) {
+	if strings.TrimSpace(flag) == "" {
+		flag = os.Getenv(library.EnvStorage)
+	}
+	return library.ParseStorage(flag)
 }
 
 // WireReadOnly points an agent's manager at the library store: its REST

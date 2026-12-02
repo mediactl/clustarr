@@ -42,11 +42,11 @@ func TestBindManagerBindsElevenFlagsAndElectsByDefault(t *testing.T) {
 	o := ctrlflags.BindManager(fs)
 	require.NoError(t, fs.Parse(nil))
 	got := names(fs)
-	assert.Len(t, got, 12)
+	assert.Len(t, got, 13)
 	for _, name := range []string{
 		"metrics-bind-address", "metrics-secure", "health-probe-bind-address",
 		"pprof-bind-address", "leader-elect", "leader-election-namespace", "namespace", "watch-namespace",
-		"nats-url", "nats-single-node", "graceful-shutdown-timeout", "library-dsn",
+		"nats-url", "nats-single-node", "graceful-shutdown-timeout", "library-dsn", "library-storage",
 	} {
 		assert.True(t, got[name], name)
 	}
@@ -68,7 +68,7 @@ func TestBindAgentHasNoElectionOrTopologyFlags(t *testing.T) {
 	fs := pflag.NewFlagSet("agent", pflag.ContinueOnError)
 	o := ctrlflags.BindAgent(fs)
 	got := names(fs)
-	assert.Len(t, got, 9) // and --library-dsn (ADR-0024)
+	assert.Len(t, got, 10) // and --library-dsn (ADR-0024), --library-storage (native columns)
 	for _, retired := range []string{"leader-elect", "leader-election-namespace", "nats-single-node"} {
 		assert.False(t, got[retired], retired)
 		assert.Error(t, fs.Parse([]string{"--" + retired}), "%s is refused by an agent", retired)

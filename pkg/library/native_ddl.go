@@ -21,6 +21,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 )
 
 // Storage is how a store keeps a library kind: as JSON rows (ADR-0024),
@@ -36,6 +37,32 @@ const (
 	// StorageNative keeps each object in its layout's typed tables.
 	StorageNative Storage = "native"
 )
+
+// EnvStorage names the environment variable holding the storage every
+// process that links the library opens it with: json (the default) or
+// native. The cutover sets it on every workload at once.
+const EnvStorage = "CLUSTARR_LIBRARY_STORAGE"
+
+// ParseStorage is a storage by its setting's name: "" or json, or native.
+func ParseStorage(name string) (Storage, error) {
+	switch strings.TrimSpace(name) {
+	case "", "json":
+		return StorageJSON, nil
+	case "native":
+		return StorageNative, nil
+	}
+	return StorageJSON, fmt.Errorf("library: the storage %q is neither json nor native", name)
+}
+
+// ApplySemanticsOf is ApplySemanticsVersion under storage: the native
+// storage computes an apply's result by its own code (static ownership), so
+// a memory of applies made under the JSON one is not its.
+func ApplySemanticsOf(storage Storage) int {
+	if storage == StorageNative {
+		return ApplySemanticsVersion + 1
+	}
+	return ApplySemanticsVersion
+}
 
 // nativeBaseDDL is the base of the native storage: the head, the cursors,
 // the owed keys and the progress as the JSON storage has them (progress's

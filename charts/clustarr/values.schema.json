@@ -96,7 +96,15 @@
         "existingSecret": { "type": "string", "description": "Secret holding the manager's connection address; empty is the rendered Cluster's app Secret." },
         "secretKey": { "type": "string", "description": "Key of that Secret holding the address; empty is uri." },
         "ui": { "$ref": "#/$defs/libraryRole" },
-        "readOnly": { "$ref": "#/$defs/libraryRole" }
+        "readOnly": { "$ref": "#/$defs/libraryRole" },
+        "storage": { "type": "string", "enum": ["json", "native"], "description": "How the store keeps its kinds: json (a document each) or native (columns, static ownership, the library_v1 contract). The native-columns cutover changes it." },
+        "contract": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "role": { "type": "string", "description": "The role cluster-plex reads library_v1 as (native storage): the contract's views and nothing in library. Empty grants nothing." }
+          }
+        }
       }
     },
     "postgres": {

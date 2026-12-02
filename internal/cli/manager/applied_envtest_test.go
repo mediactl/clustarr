@@ -28,6 +28,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+
+	"github.com/mediactl/clustarr/pkg/library"
 )
 
 // The apply memory is made under the schemas appliedSchemas names, and is
@@ -52,11 +54,11 @@ func TestTheApplyMemorysSchemasMoveWithACRD(t *testing.T) {
 	// established (the leader asks again, newApplied).
 	var first string
 	require.Eventually(t, func() bool {
-		first, err = appliedSchemas(cfg)
+		first, err = appliedSchemas(cfg, library.StorageJSON)
 		return err == nil
 	}, 30*time.Second, 200*time.Millisecond, "the apiserver never published the catalog group's document: %v", err)
 	require.NotEmpty(t, first)
-	again, err := appliedSchemas(cfg)
+	again, err := appliedSchemas(cfg, library.StorageJSON)
 	require.NoError(t, err)
 	assert.Equal(t, first, again, "the schemas have another name with nothing changed")
 
@@ -70,7 +72,7 @@ func TestTheApplyMemorysSchemasMoveWithACRD(t *testing.T) {
 	crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Description = "changed for a test"
 	require.NoError(t, c.Update(t.Context(), &crd))
 	require.Eventually(t, func() bool {
-		now, err := appliedSchemas(cfg)
+		now, err := appliedSchemas(cfg, library.StorageJSON)
 		return err == nil && now != first
 	}, 30*time.Second, 200*time.Millisecond, "a changed CRD left the schemas' name as it was")
 }

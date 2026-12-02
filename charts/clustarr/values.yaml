@@ -226,6 +226,16 @@ library:
     existingSecret: ""
     secretKey: ""
     role: ""
+  # How the store keeps its kinds: json (each object a document) or native
+  # (columns and child tables, static ownership, the library_v1 contract).
+  # Every workload reads it as $CLUSTARR_LIBRARY_STORAGE; the native-columns
+  # cutover (docs/runbooks/library-native-columns-cutover.md) changes it with
+  # the conversion, in one apply with cluster-plex's reader.
+  storage: json
+  # The role cluster-plex reads library_v1 as (native storage): the manager
+  # grants it the contract's views and nothing in library.
+  contract:
+    role: ""
 
 # Release index on Postgres (optional, design spec 2026-09-24 §A; ADR-0010)
 # --------------------------------------------------------------------------

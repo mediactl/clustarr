@@ -33,4 +33,17 @@ spec:
           (an RPC verb or a subscribed pattern). Persistent drops mean the
           pending limits are too small or a callback does work it should hand
           to a goroutine (ADR-0020).
+  - name: clustarr-library
+    rules:
+    - alert: ClustarrLibraryOwnershipRefused
+      expr: sum by (namespace, pod, kind, manager) (increase(clustarr_library_ownership_refusals_total[5m])) > 0
+      labels:
+        severity: warning
+      annotations:
+        summary: The library store refused a write outside its writer's share.
+        description: >-
+          {{ "{{ $labels.manager }}" }} wrote a {{ "{{ $labels.kind }}" }} field the
+          ownership table gives another share (pkg/library/ownership), and the
+          native storage refused the whole write (ErrNotOwner). Each refusal is
+          a writer the table does not know: fix the table or the call site.
 {{- end }}
