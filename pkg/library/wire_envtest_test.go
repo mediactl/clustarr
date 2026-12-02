@@ -30,6 +30,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -44,6 +45,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/libindex"
+	"github.com/mediactl/clustarr/pkg/library/queried"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
@@ -210,4 +213,70 @@ func TestAManagerServesAKindThatHasNoCRD(t *testing.T) {
 			require.NoError(t, direct.Get(ctx, types.NamespacedName{Name: "default"}, &ns), "every other kind passes through")
 		})
 	}
+}
+
+// TestAManagerReadsALibraryKindWithNoInformer (the ADR-0025 batch, E6): the
+// manager's own wiring -- the queried client (queried.New and Add) and the
+// guarded cache -- reads an Issue by key and by a registered index with no
+// informer of the kind, and its cache refuses one. Falsify by leaving the
+// Query off the wiring: the client's reads go to the guarded cache.
+func TestAManagerReadsALibraryKindWithNoInformer(t *testing.T) {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		if os.Getenv("CLUSTARR_REQUIRE_TOOLS") == "1" {
+			t.Fatal("KUBEBUILDER_ASSETS is unset and CLUSTARR_REQUIRE_TOOLS=1")
+		}
+		t.Skip("KUBEBUILDER_ASSETS is unset; run via `make test`")
+	}
+	pg := librarytest.Start(t)
+	env := &envtest.Environment{}
+	cfg, err := env.Start()
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, env.Stop()) })
+	st := pg.Store(t, nil)
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, catalogv1.AddToScheme(scheme))
+
+	opts := ctrl.Options{
+		Scheme:     scheme,
+		Metrics:    metricsserver.Options{BindAddress: "0"},
+		Controller: config.Controller{SkipNameValidation: new(true)},
+	}
+	opts.Client.FieldOwner = "clustarr"
+	wiring := readwrite.Wiring(st, scheme)
+	wiring.OmitManagedFields = true
+	query := queried.New(1 << 20)
+	wiring.Query = query
+	require.NoError(t, ctrlwire.Apply(wiring, &opts))
+	schemas := st.Schemas()
+	opts.NewCache = libindex.NewCache(ctrlwire.Guarded(opts.NewCache, schemas, scheme), scheme,
+		func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
+	built, err := ctrl.NewManager(cfg, opts)
+	require.NoError(t, err)
+	mgr := ctrlwire.Manager(built, st)
+	require.NoError(t, queried.Add(mgr, st, query))
+	const byComic = "e6.issue.comic"
+	require.NoError(t, mgr.GetFieldIndexer().IndexField(t.Context(), &catalogv1.Issue{}, byComic, func(o client.Object) []string {
+		return []string{o.(*catalogv1.Issue).Spec.ComicRef}
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- mgr.Start(ctx) }()
+	t.Cleanup(func() { cancel(); assert.NoError(t, <-done) })
+
+	c := mgr.GetClient()
+	for _, name := range []string{"saga-1", "saga-2"} {
+		require.NoError(t, c.Create(ctx, &catalogv1.Issue{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Spec: catalogv1.IssueSpec{ComicRef: "saga", Number: "1", CalculatedNumberCentis: 100}}))
+	}
+	var got catalogv1.Issue
+	require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "saga-1"}, &got), "a read by key")
+	require.EventuallyWithT(t, func(ct *assert.CollectT) {
+		var list catalogv1.IssueList
+		if assert.NoError(ct, c.List(ctx, &list, client.MatchingFields{byComic: "saga"})) {
+			assert.Len(ct, list.Items, 2)
+		}
+	}, 30*time.Second, 100*time.Millisecond, "a read by the registered index")
+	_, err = mgr.GetCache().GetInformer(ctx, &catalogv1.Issue{})
+	assert.ErrorIs(t, err, ctrlwire.ErrLibraryInformer, "the manager's cache built an informer of a library kind")
 }
