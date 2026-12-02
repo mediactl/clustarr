@@ -71,10 +71,12 @@ type Intake struct {
 	// Gate is the start gate (the ADR-0025 batch, D3): the intake binds
 	// once it opens, after a resumed start's plan is queued; nil binds at
 	// once.
-	Gate  interface{ Wait(context.Context) error }
-	Bus   events.Bus
-	Admin events.StreamAdmin
-	Book  *dispatch.DeliveryBook
+	Gate interface{ Wait(context.Context) error }
+	// SettleBudget overrides SettleBudget (tests).
+	SettleBudget time.Duration
+	Bus          events.Bus
+	Admin        events.StreamAdmin
+	Book         *dispatch.DeliveryBook
 	// Topology is the installed one: the dispatched durables and their
 	// MaxDeliver.
 	Topology events.Topology
@@ -156,20 +158,70 @@ func (i *Intake) Handle(ctx context.Context, m events.Message) error {
 	subject := m.Subject()
 	switch {
 	case strings.HasPrefix(subject, events.SubjectNakAdvisoryPrefix+"."):
-		i.naked(ctx, adv)
-		return nil
+		return i.settled(ctx, i.naked(ctx, adv))
 	case strings.HasPrefix(subject, events.SubjectTermAdvisoryPrefix+"."):
-		i.terminated(ctx, adv)
-		return nil
+		return i.settled(ctx, i.terminated(ctx, adv))
 	}
 	count(adv.Consumer, "", outcomeUnresolved)
 	return nil
 }
 
+// SettleBudget is how long an advisory the book recorded waits for its
+// object's pass to render it into status before it is redelivered.
+const SettleBudget = 30 * time.Second
+
+// settleRetry is when an advisory not yet in status comes again.
+const settleRetry = 10 * time.Second
+
+// errNotSettled is a recorded advisory no pass rendered within the budget.
+var errNotSettled = errors.New("advisory: no pass rendered the delivery state within the budget")
+
+// settle is a recorded advisory's wait for its object's pass; a zero one
+// is acked at once.
+type settle struct {
+	k  dispatch.Key
+	ch <-chan struct{}
+}
+
+// settled acks a recorded advisory once its object's pass has rendered the
+// book into status, and asks for it again otherwise: a manager that stops
+// before the pass loses no delivery state (the ADR-0025 batch, D6). An
+// advisory whose object no loop pass reports, or that recorded nothing,
+// is acked at once.
+func (i *Intake) settled(ctx context.Context, s settle) error {
+	if s.ch == nil {
+		return nil
+	}
+	budget := i.SettleBudget
+	if budget <= 0 {
+		budget = SettleBudget
+	}
+	t := time.NewTimer(budget)
+	defer t.Stop()
+	select {
+	case <-s.ch:
+		return nil
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	i.Book.GiveUp(s.k, s.ch)
+	return events.Retry(settleRetry, errNotSettled)
+}
+
+// await registers the wait for k's object's next pass, before the wake
+// that causes it.
+func (i *Intake) await(k dispatch.Key, at time.Time) settle {
+	ch, ok := i.Book.AwaitPass(k, at)
+	if !ok {
+		return settle{}
+	}
+	return settle{k: k, ch: ch}
+}
+
 // naked records a nak: the message is still in its stream, read by
 // sequence and resolved; only a dispatch's first nak and the nak at
 // MaxDeliver - 1 are recorded.
-func (i *Intake) naked(ctx context.Context, adv advisory) {
+func (i *Intake) naked(ctx context.Context, adv advisory) settle {
 	subject, env, err := i.Admin.Message(ctx, adv.Stream, adv.StreamSeq)
 	if err != nil {
 		// Gone (acked, termed or purged since the nak) or unreadable: the
@@ -179,12 +231,12 @@ func (i *Intake) naked(ctx context.Context, adv advisory) {
 				"seq", adv.StreamSeq, "err", err)
 		}
 		count(adv.Consumer, kindNak, outcomeUnresolved)
-		return
+		return settle{}
 	}
 	t, seq, sub, ok := cataloghistory.ResolveDispatch(subject, env)
 	if !ok {
 		count(adv.Consumer, kindNak, outcomeUnresolved)
-		return
+		return settle{}
 	}
 	now := i.now()
 	r := resolved{target: t, seq: seq, sub: sub}
@@ -192,49 +244,52 @@ func (i *Intake) naked(ctx context.Context, adv advisory) {
 	k := r.key()
 	if i.Book.Newer(k, seq) {
 		count(adv.Consumer, kindNak, outcomeStale)
-		return
+		return settle{}
 	}
 	last := adv.Deliveries > 0 && int(adv.Deliveries) == i.maxDeliver(adv.Stream, adv.Consumer)-1
 	if i.Book.Seen(k, seq) && !last {
 		count(adv.Consumer, kindNak, outcomeMetricsOnly)
-		return
+		return settle{}
 	}
 	i.Book.Retrying(k, seq, int32(min(adv.Deliveries, 1<<31-1)), now, last)
 	count(adv.Consumer, kindNak, outcomeRecorded)
+	s := i.await(k, now)
 	i.wake(t)
+	return s
 }
 
 // terminated records a term: the message is gone, so the reason's first
 // field, the task's Clustarr-Id (R10), resolves it.
-func (i *Intake) terminated(ctx context.Context, adv advisory) {
+func (i *Intake) terminated(ctx context.Context, adv advisory) settle {
 	id, _, _ := strings.Cut(adv.Reason, " ")
 	if id == "" {
 		count(adv.Consumer, kindTerm, outcomeUnresolved)
-		return
+		return settle{}
 	}
 	r, ok := i.resolveTerm(ctx, id)
 	if !ok {
 		count(adv.Consumer, kindTerm, outcomeUnresolved)
-		return
+		return settle{}
 	}
 	k := r.key()
 	if i.Book.Newer(k, r.seq) {
 		count(adv.Consumer, kindTerm, outcomeStale)
-		return
+		return settle{}
 	}
 	now := i.now()
 	i.Book.DeadLettered(k, r.seq, now)
 	count(adv.Consumer, kindTerm, outcomeRecorded)
+	s := i.await(k, now)
 	i.wake(r.target)
 	if i.Projector == nil {
-		return
+		return s
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if _, copied := i.seen[id]; copied {
-		return
+	if _, copied := i.seen[id]; !copied {
+		i.pending[id] = pendingTerm{resolved: r, deadline: now.Add(CopyWait)}
 	}
-	i.pending[id] = pendingTerm{resolved: r, deadline: now.Add(CopyWait)}
+	return s
 }
 
 // sweep runs the second net until ctx ends: a DLQ copy the projector
