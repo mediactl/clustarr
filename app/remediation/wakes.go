@@ -53,6 +53,10 @@ const (
 	// TriggerRetry is the pass before asking to run again soon: a planner's
 	// Again, a conflict, a paced write, a transient fault's backoff.
 	TriggerRetry = "retry"
+	// TriggerPacer is the pacer's version and audit lanes (C3); TriggerAudit
+	// is its on-demand lane (C9). A pass by either stamps audited_at.
+	TriggerPacer = "pacer"
+	TriggerAudit = "audit"
 	// TriggerError is the pass before returning an error.
 	TriggerError = "error"
 	// StartSuffix marks an add a source made from the cache's initial list.

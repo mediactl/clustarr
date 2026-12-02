@@ -126,6 +126,8 @@ CREATE TABLE IF NOT EXISTS library.progress (
 	PRIMARY KEY (kind, namespace, name)
 );
 CREATE INDEX IF NOT EXISTS progress_next_due ON library.progress (next_due) WHERE next_due IS NOT NULL;
+ALTER TABLE library.progress ADD COLUMN IF NOT EXISTS parents text[] NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS progress_audited ON library.progress (audited_at NULLS FIRST);
 
 -- The change feed: one entry per write, with the object's uid. A delete's
 -- last state is the deleted row itself, kept (deleted_seq set) until the

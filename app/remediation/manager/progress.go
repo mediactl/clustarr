@@ -51,8 +51,15 @@ func storeKey(k remediation.Key) readwrite.Key {
 
 func (s storeProgress) Begin(k remediation.Key) uint64 { return s.p.Begin(storeKey(k)) }
 
-func (s storeProgress) Passed(k remediation.Key, began uint64, uid string, nextDue time.Time) {
-	s.p.Passed(storeKey(k), began, readwrite.PassRecord{UID: uid, NextDue: nextDue})
+func (s storeProgress) Passed(k remediation.Key, began uint64, pass remediation.Pass) {
+	parents := make([]string, 0, len(pass.Parents))
+	for _, p := range pass.Parents {
+		parents = append(parents, string(p.Kind)+"/"+p.Namespace+"/"+p.Name)
+	}
+	s.p.Passed(storeKey(k), began, readwrite.PassRecord{
+		UID: pass.UID, NextDue: pass.NextDue, PlannersVersion: remediation.PlannersVersion(),
+		Audited: pass.Audited, Parents: parents,
+	})
 }
 
 func (s storeProgress) Owe(trigger string, keys ...remediation.Key) {

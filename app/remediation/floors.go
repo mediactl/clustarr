@@ -50,9 +50,8 @@ import (
 type ProgressWriter interface {
 	// Begin is called as a pass of k begins; its answer goes to Passed.
 	Begin(k Key) uint64
-	// Passed records a pass of k that ended owing nothing at once: its
-	// object's uid, and when it is next due (zero: no due time).
-	Passed(k Key, began uint64, uid string, nextDue time.Time)
+	// Passed records a pass of k that ended owing nothing at once.
+	Passed(k Key, began uint64, pass Pass)
 	// Owe records that trigger asked for keys in a way no floor replays.
 	// It is called before the add it accompanies.
 	Owe(trigger string, keys ...Key)
@@ -67,6 +66,24 @@ type ProgressWriter interface {
 	Floor(source, created string, floor int64)
 	// Forget drops what is recorded of an object that is gone.
 	Forget(kind, namespace, name string)
+}
+
+// Pass is what a pass that ended owing nothing leaves on its key's progress
+// row (the ADR-0025 batch, C1).
+type Pass struct {
+	// UID is the object's, so a row can be told from one of an object made
+	// again under its name.
+	UID string
+	// NextDue is when it is next due; zero is none.
+	NextDue time.Time
+	// Audited is a pass in one of the pacer's lanes (trigger pacer or
+	// audit): its key's audited_at moves. A version-lane pass is a full pass
+	// of the key, so it audits too.
+	Audited bool
+	// Parents are the keys the loop's watches wake for the object: a
+	// MediaFile's items, an item's containers and dependants. A delete found
+	// by an anti-join, with no body left to map, wakes these (A1-2).
+	Parents []Key
 }
 
 // seqSlots is how many sources' sequences a key's entry holds in place; a
@@ -422,8 +439,9 @@ func (w *wakeTable) writer() ProgressWriter {
 // passInfo is what a pass tells the loop of its key's object, for the
 // progress the loop records when it ends.
 type passInfo struct {
-	uid  string
-	gone bool
+	uid     string
+	parents []Key
+	gone    bool
 	// wrote is whether the pass changed anything: a status apply of it
 	// moved its object's version, or it ran an effect (a record written, a
 	// task published). An apply that was sent and left the version where
@@ -451,6 +469,19 @@ func notePassObject(ctx context.Context, uid string) {
 	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok {
 		p.uid = uid
 	}
+}
+
+// notePassParents records the keys the loop's watches wake for the object
+// a pass read (Pass.Parents).
+func notePassParents(ctx context.Context, keys []Key) {
+	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok {
+		p.parents = keys
+	}
+}
+
+// auditedPass is a pass in one of the pacer's lanes.
+func auditedPass(triggers []string) bool {
+	return slices.Contains(triggers, TriggerPacer) || slices.Contains(triggers, TriggerAudit)
 }
 
 // The leader-local books a start rebuilds from status: an effect that only
@@ -703,7 +734,7 @@ func (w *wakeTable) ended(ctx context.Context, k Key, began uint64, info *passIn
 			if res.after > 0 {
 				due = now.Add(res.after)
 			}
-			progress.Passed(k, began, info.uid, due)
+			progress.Passed(k, began, Pass{UID: info.uid, NextDue: due, Audited: auditedPass(Triggers(ctx)), Parents: info.parents})
 		}
 	}
 	w.release(k)

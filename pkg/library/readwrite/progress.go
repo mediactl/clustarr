@@ -68,6 +68,10 @@ type PassRecord struct {
 	// Audited marks the pacer's pass: the key's audited_at is this flush's
 	// time.
 	Audited bool
+	// Parents are the keys ("<kind>/<namespace>/<name>") the loop wakes for
+	// the object: a delete found by an anti-join wakes them (the ADR-0025
+	// batch, A1-2).
+	Parents []string
 }
 
 // Cursor is one source's floor: every event at or below it has had its
@@ -409,8 +413,8 @@ func (p *Progress) write(ctx context.Context, b progressBatchState) error {
 	}
 	if err := chunked(passed, func(keys []Key) error {
 		var stmt strings.Builder
-		stmt.WriteString(`INSERT INTO library.progress (kind, namespace, name, uid, next_due, audited_at, planners_version) VALUES `)
-		args := make([]any, 0, 7*len(keys))
+		stmt.WriteString(`INSERT INTO library.progress (kind, namespace, name, uid, next_due, audited_at, planners_version, parents) VALUES `)
+		args := make([]any, 0, 8*len(keys))
 		for i, k := range keys {
 			r := b.passes[k]
 			var due, audited any
@@ -424,12 +428,16 @@ func (p *Progress) write(ctx context.Context, b progressBatchState) error {
 				stmt.WriteString(", ")
 			}
 			n := len(args)
-			fmt.Fprintf(&stmt, "($%d, $%d, $%d, $%d, $%d, $%d, $%d)", n+1, n+2, n+3, n+4, n+5, n+6, n+7)
-			args = append(args, k.Kind, k.Namespace, k.Name, r.UID, due, audited, r.PlannersVersion)
+			parents := r.Parents
+			if parents == nil {
+				parents = []string{}
+			}
+			fmt.Fprintf(&stmt, "($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8)
+			args = append(args, k.Kind, k.Namespace, k.Name, r.UID, due, audited, r.PlannersVersion, parents)
 		}
 		stmt.WriteString(` ON CONFLICT (kind, namespace, name) DO UPDATE SET uid = EXCLUDED.uid, next_due = EXCLUDED.next_due,
 			audited_at = COALESCE(EXCLUDED.audited_at, library.progress.audited_at),
-			planners_version = EXCLUDED.planners_version`)
+			planners_version = EXCLUDED.planners_version, parents = EXCLUDED.parents`)
 		return exec("progress", stmt.String(), args...)
 	}); err != nil {
 		return err
