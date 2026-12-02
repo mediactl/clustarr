@@ -58,6 +58,14 @@ remediation loop, its timed work and what brings that work back now.
 | `livetv/controller/lineup` | `DeleteAbsentAfter` (plan.go:206) | RA `nextDeletion` (reconciler.go:240); `entriesRetry` | by key; channels by index | ok |
 | `transcode/controller/transcodeprofile` | the overlap verdict's TTL (controller.go:220) | none needed. The TTL is a cache's validity, not owed work: the verdict's inputs are the profiles (watched) and the files' labels (not watched, deliberately: 2026-11-03, 4% of the manager's CPU). Pools: RA backoff and recheck. | TranscodeProfile (1); MediaFile metadata by `MediaKind` index at most once per TTL, on an event | ok. Filtered (GenerationChanged, StatusFieldChanged), so the resync never reached it. A file's label change shows at the next profile pass after the TTL; ProfileWake brings one at every dispatched-count change. Read by: the profile's Overlap condition, which only the UI shows. Each file's profile is chosen from its own labels (`transcodeplan.WinningProfile` in `select.go` and `eligible.go`), never from this verdict. |
 
+**C8 closes the lists** (`test/guards/tickers_test.go`):
+- **`constRequeues`:** every constant-period `RequeueAfter` this table names, with its class.
+- **`tickers`:** every ticker.
+- **`passTimeDues`:** every planner due built from the pass time plus a constant period.
+- **`timedSweeps`:** the computed-period sweeps, among them admission's hourly resync, which goes in E5.
+
+A new one fails the guard until it has a row.
+
 **Outside this table:**
 - **The remediation loop** (`app/remediation`) never relied on the resync since C1-C5. Its keys come back by a due, the pacer's version and audit lanes, fan-out and events.
 - **The agents** (`cmd/agent`): `AgentManagerOptions` starts from `ManagerOptions`, so every domain's cache has had `SyncPeriod: 0` since C7 (`TestAnAgentCacheNeverResyncs`, built as an agent's Run builds it, library wiring included).
