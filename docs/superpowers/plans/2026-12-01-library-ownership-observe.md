@@ -196,3 +196,17 @@
   - The exit query, in VictoriaMetrics: `sum by (kind,manager,subresource) (increase(clustarr_library_ownership_{violations,divergences,checked}_total[7d]))`.
   - The exit criteria are spec §3.4's.
 - [ ] **Step 4:** Report the week's figures to the architect and the owner. Any divergence that was not predicted is a finding, fixed in the table or `Compose`, and the week restarts.
+- [ ] **Step 5: The architect's additions to the exit report (2026-12-01).**
+  - **Errors:** `clustarr_library_ownership_errors_total` must be 0 in both processes.
+  - **The ui's metrics:** confirm the ui pods are scraped. Until the ui rolls from main, its share goes unobserved.
+  - **Coverage:** counts per (kind, manager, subresource, op).
+    - Every entry with zero writes is mapped to a named test: Audiobook, Issue, `catalog-fanout`, the ui's rare edits.
+    - Any manager that writes but is not declared is listed.
+  - **Divergent paths:** the distinct paths behind every violation or divergence, with counts. The roll's own start is shown apart from settled operation.
+  - **The observer's cost:**
+    - its share of the manager's CPU profile (Compose, `HoldersFromManaged`, `Normalize`);
+    - `mutate`'s p99 before and after;
+    - the start's settle time against set 18b.
+
+    None of ADR-0025's settled targets may regress. If one does, the observer moves after the commit and works on copies.
+  - **A census of holders at the week's end, on a replica:** the shared paths whose only holders are retired writers. They become unheld at the conversion, so they are counted before the window.
