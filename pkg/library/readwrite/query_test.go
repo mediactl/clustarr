@@ -439,3 +439,67 @@ func TestAWokenPassReadsItsChange(t *testing.T) {
 		t.Fatal("the change woke nothing")
 	}
 }
+
+// TestAPassListsAKindOnce (the architect, 2026-12-02: 41% of the settled
+// manager's allocation was a pass's stages and its kind's own pass each
+// listing a series' Episodes again): within library.WithListMemo, a List of
+// a library kind with the same options is answered from the pass's first
+// read -- no rows are read again, and a write another process makes
+// meanwhile is not seen, as a pass is one instant -- while each caller gets
+// its own items, a write through the store in the pass forgets what was
+// read, and once the pass is done every List reads. Falsify by not memoising,
+// by handing out the stored slice, or by not forgetting on a write.
+func TestAPassListsAKindOnce(t *testing.T) {
+	r := newQueryRig(t)
+	for _, n := range []string{"a", "b", "c"} {
+		r.create(r.c, n, true)
+	}
+	ctx, done := library.WithListMemo(t.Context())
+	list := func(ctx context.Context) []catalogv1.Issue {
+		var l catalogv1.IssueList
+		require.NoError(t, r.c.List(ctx, &l, client.InNamespace("default")))
+		return l.Items
+	}
+	itemNames := func(items []catalogv1.Issue) []string {
+		out := []string{}
+		for _, is := range items {
+			out = append(out, is.Name)
+		}
+		sort.Strings(out)
+		return out
+	}
+	read := func() float64 { return counter(t, metrics.LibraryListRows.WithLabelValues("Issue")) }
+
+	first := list(ctx)
+	require.Len(t, first, 3)
+	rows := read()
+	r.create(r.other, "d", true) // another process's write, not this pass's
+	assert.Equal(t, []string{"a", "b", "c"}, itemNames(list(ctx)), "the pass's second list is its first")
+	assert.Equal(t, rows, read(), "the second list read rows")
+	assert.Equal(t, []string{"a", "b", "c", "d"}, itemNames(list(t.Context())), "outside the pass a list reads")
+
+	// What a caller does to the items it was given is its own.
+	first[0].Name = "renamed"
+	first[1].Spec.Number = "99"
+	sort.Slice(first, func(i, j int) bool { return first[i].Name > first[j].Name })
+	again := list(ctx)
+	assert.Equal(t, []string{"a", "b", "c"}, itemNames(again), "a caller's change reached the next caller")
+	for _, is := range again {
+		assert.Equal(t, "1", is.Spec.Number, "a caller's change reached the next caller")
+	}
+
+	// A write through the store in the pass forgets what the pass read.
+	require.NoError(t, r.c.Create(ctx, &catalogv1.Issue{
+		ObjectMeta: metav1.ObjectMeta{Name: "e", Namespace: "default"},
+		Spec:       catalogv1.IssueSpec{ComicRef: "saga", Number: "2", CalculatedNumberCentis: 200, Monitored: ptr.To(true)},
+	}))
+	assert.Equal(t, []string{"a", "b", "c", "d", "e"}, itemNames(list(ctx)), "the pass's own write was not read")
+
+	// Other options are another read; a done pass reads every time.
+	var one catalogv1.IssueList
+	require.NoError(t, r.c.List(ctx, &one, client.InNamespace("default"), client.MatchingLabels{"none": "x"}))
+	assert.Empty(t, one.Items)
+	done()
+	r.create(r.other, "f", true)
+	assert.Contains(t, itemNames(list(ctx)), "f", "a done pass's list was answered from its memo")
+}

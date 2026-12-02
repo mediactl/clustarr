@@ -126,6 +126,10 @@ func (c *ReadClient) getQueried(ctx context.Context, sch *Schema, key client.Obj
 func (c *ReadClient) listQueried(ctx context.Context, sch *Schema, list client.ObjectList, opts ...client.ListOption) error {
 	lo := client.ListOptions{}
 	lo.ApplyOptions(opts)
+	memo, key, memoable := listMemoFor(ctx, list, lo)
+	if memoable && memo.get(sch.GVK.Kind, key, list) {
+		return nil
+	}
 	indexes, rest, err := c.indexed(sch, lo.FieldSelector)
 	if err != nil {
 		return err
@@ -134,7 +138,13 @@ func (c *ReadClient) listQueried(ctx context.Context, sch *Schema, list client.O
 		return err
 	}
 	lo.FieldSelector = rest
-	return c.store.listInto(ctx, sch, c.Scheme(), list, lo, indexes, c.query.Managed)
+	if err := c.store.listInto(ctx, sch, c.Scheme(), list, lo, indexes, c.query.Managed); err != nil {
+		return err
+	}
+	if memoable {
+		memo.put(key, list)
+	}
+	return nil
 }
 
 // indexed takes the requirements on a registered index out of sel: each

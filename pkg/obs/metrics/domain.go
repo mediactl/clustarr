@@ -307,6 +307,14 @@ var (
 		"Admission ledger entries a resync's quorum read corrected.",
 	)
 
+	// LibraryListMemoTotal counts a pass's lists of a library kind by how
+	// each was answered (pkg/library, WithListMemo): read from the store, or
+	// from the pass's first read of the same list (memo).
+	LibraryListMemoTotal = newCounterVec(
+		"clustarr_library_list_memo_total",
+		"Lists of a library kind made within a remediation pass, by kind and whether the store was read or the pass's first read answered.",
+		"kind", "result",
+	)
 	// LibraryListRows counts the rows the library database returned to a
 	// list of a kind or to a watch's initial events (ADR-0024): what a
 	// reader of the store pulled, whatever it then kept. A kind's rate far

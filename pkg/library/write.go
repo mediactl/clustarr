@@ -131,6 +131,7 @@ func coerceMetadata(u *unstructured.Unstructured) {
 
 // Create stores a new object as manager.
 func (s *Store) Create(ctx context.Context, obj *unstructured.Unstructured, manager string) (*unstructured.Unstructured, error) {
+	forgetLists(ctx) // a pass's lists are older than its own write (listmemo.go)
 	sch, err := s.schemaOf(obj)
 	if err != nil {
 		return nil, err
@@ -198,6 +199,7 @@ func (s *Store) insertNew(ctx context.Context, sch *Schema, obj *unstructured.Un
 // Update replaces an object (its status alone when status is set) as
 // manager. The object carries the resourceVersion it was read at.
 func (s *Store) Update(ctx context.Context, obj *unstructured.Unstructured, manager string, status bool) (*unstructured.Unstructured, error) {
+	forgetLists(ctx) // a pass's lists are older than its own write (listmemo.go)
 	sch, err := s.schemaOf(obj)
 	if err != nil {
 		return nil, err
@@ -218,6 +220,7 @@ func (s *Store) Update(ctx context.Context, obj *unstructured.Unstructured, mana
 // Patch applies a JSON merge patch (RFC 7386) to an object, or to its status
 // when status is set, as manager.
 func (s *Store) Patch(ctx context.Context, sch *Schema, namespace, name string, mergePatch []byte, manager string, status bool) (*unstructured.Unstructured, error) {
+	forgetLists(ctx) // a pass's lists are older than its own write (listmemo.go)
 	var patch any
 	if err := utiljson.Unmarshal(mergePatch, &patch); err != nil {
 		return nil, apierrors.NewBadRequest(fmt.Sprintf("library: the merge patch is not JSON: %v", err))
@@ -243,6 +246,7 @@ func (s *Store) Patch(ctx context.Context, sch *Schema, namespace, name string, 
 // while it still holds the value it handled -- is refused as the apiserver
 // refuses it, with 422.
 func (s *Store) PatchJSON(ctx context.Context, sch *Schema, namespace, name string, jsonPatchDoc []byte, manager string, status bool) (*unstructured.Unstructured, error) {
+	forgetLists(ctx) // a pass's lists are older than its own write (listmemo.go)
 	patch, err := jsonpatch.DecodePatch(jsonPatchDoc)
 	if err != nil {
 		return nil, apierrors.NewBadRequest(fmt.Sprintf("library: the JSON patch does not decode: %v", err))
@@ -275,6 +279,7 @@ func (s *Store) PatchJSON(ctx context.Context, sch *Schema, namespace, name stri
 // exist, or to its status when status is set. force takes the fields another
 // manager owns, as every apply clustarr makes does.
 func (s *Store) Apply(ctx context.Context, applied *unstructured.Unstructured, manager string, status, force bool) (*unstructured.Unstructured, error) {
+	forgetLists(ctx) // a pass's lists are older than its own write (listmemo.go)
 	sch, err := s.schemaOf(applied)
 	if err != nil {
 		return nil, err
@@ -355,6 +360,7 @@ type Preconditions struct {
 // (a deletion timestamp, as the apiserver sets) and goes when the last
 // finalizer is removed.
 func (s *Store) Delete(ctx context.Context, sch *Schema, namespace, name string, pre Preconditions) error {
+	forgetLists(ctx) // a pass's lists are older than its own write (listmemo.go)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("library: delete %s: %w", sch.GVK.Kind, err)
