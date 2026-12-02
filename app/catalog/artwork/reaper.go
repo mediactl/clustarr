@@ -321,7 +321,10 @@ func (r *Reaper) SweepKinds(ctx context.Context, kinds []commonv1.MediaKind, rea
 		}
 		uids, listed := live[kind]
 		if !listed {
-			uids, err = liveUIDs(ctx, reader, kind)
+			// The cache holds a kind whole and refuses a continue token
+			// (talos, 2026-12-02: every start check failed on its second
+			// page): a read of it is one list; the apiserver's is paged.
+			uids, err = liveUIDs(ctx, reader, kind, r.Cache == nil || reader != r.Cache)
 			if err != nil {
 				failed[kind] = true
 				errs = append(errs, err)
@@ -391,15 +394,20 @@ func parseKey(name string) (commonv1.MediaKind, types.UID, bool) {
 	return kind, types.UID(parts[1]), true
 }
 
-// liveUIDs lists every item of kind in every namespace, metadata only.
-func liveUIDs(ctx context.Context, reader client.Reader, kind commonv1.MediaKind) (sets.Set[types.UID], error) {
+// liveUIDs lists every item of kind in every namespace, metadata only, in
+// pages when paged (the apiserver), else in one list (a cache, which holds
+// the kind whole and answers no continue token).
+func liveUIDs(ctx context.Context, reader client.Reader, kind commonv1.MediaKind, paged bool) (sets.Set[types.UID], error) {
 	gvk, _ := gvkFor(kind)
 	uids := sets.New[types.UID]()
 	cont := ""
 	for {
 		list := &metav1.PartialObjectMetadataList{}
 		list.SetGroupVersionKind(gvk)
-		opts := []client.ListOption{client.Limit(reapPageSize)}
+		var opts []client.ListOption
+		if paged {
+			opts = append(opts, client.Limit(reapPageSize))
+		}
 		if cont != "" {
 			opts = append(opts, client.Continue(cont))
 		}
