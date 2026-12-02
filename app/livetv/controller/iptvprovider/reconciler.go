@@ -97,7 +97,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if r.Now != nil {
 		now = r.Now
 	}
-	if err := r.owners(ctx, p.Namespace, pl.blocks, now()); err != nil {
+	at := now()
+	leaseNext, err := r.owners(ctx, p.Namespace, pl.blocks, at)
+	if err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -107,11 +109,20 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		// not take a device off Plex.
 	case !p.Spec.EnabledOrDefault():
 		r.Tuner.Remove(key)
-		return ctrl.Result{}, r.writeStatus(ctx, &p, pl, valid, res, true, now())
+		return leaseRequeue(leaseNext, at), r.writeStatus(ctx, &p, pl, valid, res, true, now())
 	default:
 		r.Tuner.Apply(buildConfig(&p, tunerBlocks(pl), res, channels))
 	}
-	return ctrl.Result{}, r.writeStatus(ctx, &p, pl, valid, res, false, now())
+	return leaseRequeue(leaseNext, at), r.writeStatus(ctx, &p, pl, valid, res, false, now())
+}
+
+// leaseRequeue is the result that comes back when the first live Lease runs
+// out (owners' answer); none when no Lease is live.
+func leaseRequeue(next, now time.Time) ctrl.Result {
+	if next.IsZero() || !next.After(now) {
+		return ctrl.Result{}
+	}
+	return ctrl.Result{RequeueAfter: next.Sub(now)}
 }
 
 // SetupWithManager registers the controller, its channel index, and its

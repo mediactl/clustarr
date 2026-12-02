@@ -144,26 +144,32 @@ func ResolveDefinition(ctx context.Context, c client.Client, spec indexv1alpha1.
 // before the live id; here it comes last, because definitions are
 // operator-supplied, and one that declares an id itself must not lose it to
 // another that only claims to have replaced it.
+//
+// The list is read from the cache without its deep copy and only the one
+// found is copied: an Indexer named by id resolves at every reconcile -- its
+// reprobe and every health, limit and session record -- and a deep copy of
+// every definition each time (750 on talos, each carrying its YAML) was a
+// whole-kind copy on a timer (the ADR-0025 batch, C7's audit, A1-16).
 func definitionByID(ctx context.Context, c client.Client, id string) (*indexv1alpha1.IndexerDefinition, error) {
 	var list indexv1alpha1.IndexerDefinitionList
-	if err := c.List(ctx, &list); err != nil {
+	if err := c.List(ctx, &list, client.UnsafeDisableDeepCopy); err != nil {
 		return nil, err
 	}
 	items := list.Items
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
 	for i := range items {
 		if r := items[i].Spec.Replaces; r != nil && *r == id {
-			return &items[i], nil
+			return items[i].DeepCopy(), nil
 		}
 	}
 	for i := range items {
 		if items[i].Status.ID == id {
-			return &items[i], nil
+			return items[i].DeepCopy(), nil
 		}
 	}
 	for i := range items {
 		if slices.Contains(items[i].Status.Replaces, id) {
-			return &items[i], nil
+			return items[i].DeepCopy(), nil
 		}
 	}
 	return nil, fmt.Errorf("%w: no IndexerDefinition provides id %q (none declares it, overrides it or replaces it); "+
