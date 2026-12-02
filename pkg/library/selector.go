@@ -30,7 +30,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/fields"
 	op "k8s.io/apimachinery/pkg/selection"
-	utiljson "k8s.io/apimachinery/pkg/util/json"
 )
 
 // checkFieldSelector refuses a field selector naming a field the kind does
@@ -53,9 +52,9 @@ func (s *Schema) fieldSet(raw Raw) (fields.Set, error) {
 	if len(s.SelectableFields) == 0 {
 		return set, nil
 	}
-	var content map[string]any
-	if err := utiljson.Unmarshal(raw.Body, &content); err != nil {
-		return nil, fmt.Errorf("library: decode %s/%s: %w", raw.Namespace, raw.Name, err)
+	content, err := raw.content()
+	if err != nil {
+		return nil, err
 	}
 	for _, path := range s.SelectableFields {
 		var v any = content

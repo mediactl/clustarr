@@ -20,7 +20,6 @@ package library
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"strconv"
 
@@ -29,18 +28,15 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// rawOf is a natively read object as a Raw: its JSON and its version. The
-// native storage keeps no ownership records, so Managed is empty.
+// rawOf is a natively read object as a Raw: the decoded object and its
+// version (Body is filled from it only for a public read). The native
+// storage keeps no ownership records, so Managed is empty.
 func rawOf(u *unstructured.Unstructured) (Raw, error) {
 	version, err := strconv.ParseInt(u.GetResourceVersion(), 10, 64)
 	if err != nil {
 		return Raw{}, fmt.Errorf("library: %s %s/%s has no version: %w", u.GetKind(), u.GetNamespace(), u.GetName(), err)
 	}
-	body, err := json.Marshal(u.Object)
-	if err != nil {
-		return Raw{}, err
-	}
-	return Raw{Namespace: u.GetNamespace(), Name: u.GetName(), Version: version, Body: body}, nil
+	return Raw{Namespace: u.GetNamespace(), Name: u.GetName(), Version: version, object: u.Object}, nil
 }
 
 // windowEntry is an object's last change in a read of the feed, with its

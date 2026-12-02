@@ -129,8 +129,16 @@ func (s *Store) MetadataListerWatcher(sch *Schema, namespace string) *ListerWatc
 	}
 }
 
-// decodeInto fills obj from an object's stored JSON and its version.
+// decodeInto fills obj from an object's stored JSON, or the object a native
+// read decoded (with no JSON between: the typed reader), and its version.
 func decodeInto(raw Raw, obj client.Object) error {
+	if raw.object != nil {
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw.object, obj); err != nil {
+			return fmt.Errorf("library: decode %s/%s: %w", raw.Namespace, raw.Name, err)
+		}
+		obj.SetResourceVersion(strconv.FormatInt(raw.Version, 10))
+		return nil
+	}
 	if err := json.Unmarshal(raw.Body, obj); err != nil {
 		return fmt.Errorf("library: decode %s/%s: %w", raw.Namespace, raw.Name, err)
 	}
