@@ -108,6 +108,16 @@ func (s *recordedStart) askedOf() []string {
 	return slices.Collect(maps.Keys(s.asked))
 }
 
+func (s *recordedStart) RowsReplaced(context.Context, string) ([]types.NamespacedName, error) {
+	return nil, nil
+}
+
+func (s *recordedStart) Trim(context.Context, string) (int64, error) { return 0, nil }
+
+func (s *recordedStart) AllKeys(context.Context, string) ([]types.NamespacedName, error) {
+	return nil, nil
+}
+
 func (s *recordedStart) RowsGone(_ context.Context, kind string) ([]types.NamespacedName, error) {
 	return s.gone[kind], nil
 }

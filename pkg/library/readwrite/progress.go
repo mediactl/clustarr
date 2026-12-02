@@ -870,6 +870,40 @@ func (p *Progress) keys(ctx context.Context, what, q string, args ...any) ([]Key
 
 // RowsGone is the keys of kind that have a progress row and no row in the
 // kind's table: deleted while no manager ran to see it.
+// RowsReplaced is the kind's keys whose progress row was recorded for
+// another object than the live row of their name: deleted and made again
+// while no manager ran (the ADR-0025 batch, D2b; the architect). It reads
+// the live row's uid alone, never its body.
+func (p *Progress) RowsReplaced(ctx context.Context, kind, table string) ([]Key, error) {
+	rows, err := p.DB.QueryContext(ctx, `
+SELECT g.namespace, g.name FROM library.progress g
+JOIN library.`+pgx.Identifier{table}.Sanitize()+` t ON t.namespace = g.namespace AND t.name = g.name
+WHERE g.kind = $1 AND g.uid <> '' AND g.uid IS DISTINCT FROM t.body->'metadata'->>'uid'`, kind)
+	if err != nil {
+		return nil, fmt.Errorf("library: read the %s keys made again: %w", kind, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Key
+	for rows.Next() {
+		k := Key{Kind: kind}
+		if err := rows.Scan(&k.Namespace, &k.Name); err != nil {
+			return nil, fmt.Errorf("library: read the %s keys made again: %w", kind, err)
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+// FeedTrim is the oldest sequence the kind's change feed still holds: a
+// floor below it was trimmed past while no manager ran (0: none held).
+func (p *Progress) FeedTrim(ctx context.Context, kind string) (int64, error) {
+	var oldest sql.NullInt64
+	if err := p.DB.QueryRowContext(ctx, `SELECT min(seq) FROM library.change WHERE kind = $1`, kind).Scan(&oldest); err != nil {
+		return 0, fmt.Errorf("library: the %s feed's oldest change: %w", kind, err)
+	}
+	return oldest.Int64, nil
+}
+
 func (p *Progress) RowsGone(ctx context.Context, kind, table string) ([]Key, error) {
 	rows, err := p.DB.QueryContext(ctx, `
 SELECT g.namespace, g.name FROM library.progress g
