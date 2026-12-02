@@ -39,10 +39,10 @@ type kindLife struct {
 	// managerB applies statusB: catalog-grab, which owns an item's search
 	// bookkeeping; catalog for a MediaFile, whose status has no other
 	// writer (the ownership table).
-	managerB string
-	specPatch  map[string]any // allowed: a new generation
-	badPatch   map[string]any // refused: an immutable field, or a rule
-	badStatus  map[string]any // refused by the schema's values
+	managerB  string
+	specPatch map[string]any // allowed: a new generation
+	badPatch  map[string]any // refused: an immutable field, or a rule
+	badStatus map[string]any // refused by the schema's values
 }
 
 func (l kindLife) writerB() string {

@@ -28,6 +28,8 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	op "k8s.io/apimachinery/pkg/selection"
 )
 
@@ -274,6 +276,8 @@ func (s *Store) listNative(ctx context.Context, sch *Schema, namespace string, s
 		return 0, err
 	}
 	var version int64
+	read := 0
+	defer func() { metrics.LibraryListRows.WithLabelValues(sch.GVK.Kind).Add(float64(read)) }()
 	err = s.withConn(ctx, func(c *pgx.Conn) error {
 		tx, err := c.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 		if err != nil {
@@ -320,6 +324,7 @@ func (s *Store) listNative(ctx context.Context, sch *Schema, namespace string, s
 			if err != nil {
 				return err
 			}
+			read++
 			if err := visit(u); err != nil {
 				return err
 			}

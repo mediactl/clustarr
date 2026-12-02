@@ -355,11 +355,11 @@ func (c *Collector) noteUnlisted(ctx context.Context, gvk schema.GroupVersionKin
 // ownersOf lists the distinct owners the kind's objects name, objects
 // already going left out.
 func (c *Collector) ownersOf(ctx context.Context, sch *library.Schema) ([]owner, error) {
-	rows, err := c.Store.DB().QueryContext(ctx, `
-SELECT DISTINCT t.namespace, o->>'apiVersion', o->>'kind', o->>'name', o->>'uid'
-FROM library.`+sch.Table+` t, jsonb_array_elements(t.body->'metadata'->'ownerReferences') o
-WHERE jsonb_typeof(t.body->'metadata'->'ownerReferences') = 'array'
-  AND t.body->'metadata'->>'deletionTimestamp' IS NULL`)
+	query, err := library.OwnersOfSQL(sch, c.Store.Storage())
+	if err != nil {
+		return nil, err
+	}
+	rows, err := c.Store.DB().QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("library: read the owners of the %s objects: %w", sch.GVK.Kind, err)
 	}
@@ -422,25 +422,6 @@ func (c *Collector) collectFor(ctx context.Context, gone owner, present map[owne
 	return deleted, nil
 }
 
-// ownedBySQL reads a kind's objects that name one owner ($1, a one-element
-// array holding its uid) in a namespace ($2), a row per owner each has.
-// ownedByCond, its containment condition, is the owners index's expression
-// to the letter (library.OwnersExpr), so a deleted owner costs a lookup and
-// not a read of every row of every kind it may own.
-const ownedByCond = `t.` + library.OwnersExpr + ` @> $1::jsonb`
-
-func ownedBySQL(sch *library.Schema) string {
-	return `
-SELECT t.namespace, t.name, t.body->'metadata'->>'uid', t.version,
-       o->>'apiVersion', o->>'kind', o->>'name', o->>'uid'
-FROM library.` + sch.Table + ` t, jsonb_array_elements(t.` + library.OwnersExpr + `) o
-WHERE ` + ownedByCond + `
-  AND jsonb_typeof(t.` + library.OwnersExpr + `) = 'array'
-  AND t.namespace = $2
-  AND t.body->'metadata'->>'deletionTimestamp' IS NULL
-ORDER BY t.namespace, t.name`
-}
-
 // collectKind deletes the kind's objects that name gone, an absent owner,
 // and whose other owners are absent too.
 func (c *Collector) collectKind(ctx context.Context, sch *library.Schema, gone owner, present map[owner]bool) (int, error) {
@@ -450,7 +431,14 @@ func (c *Collector) collectKind(ctx context.Context, sch *library.Schema, gone o
 	}
 	// Each object that names the owner and is not already going, with all
 	// of its owners: the rule is every owner absent, not this one.
-	rows, err := c.Store.DB().QueryContext(ctx, ownedBySQL(sch), string(names), gone.namespace)
+	// The statement looks the owner up by an index (library.OwnedBySQL),
+	// so a deleted owner costs a lookup and not a read of every row of
+	// every kind it may own.
+	query, err := library.OwnedBySQL(sch, c.Store.Storage())
+	if err != nil {
+		return 0, err
+	}
+	rows, err := c.Store.DB().QueryContext(ctx, query, string(names), gone.namespace)
 	if err != nil {
 		return 0, fmt.Errorf("library: read the owners of the %s objects: %w", sch.GVK.Kind, err)
 	}

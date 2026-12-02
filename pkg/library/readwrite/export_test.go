@@ -24,9 +24,3 @@ import (
 // CollectPending is collectPending for a test: the owners reported so far,
 // collected now, with no Run and so no sweep before them.
 func CollectPending(ctx context.Context, c *Collector) (int, error) { return c.collectPending(ctx) }
-
-// OwnedBySQL and OwnedByCond are the collector's statement for one owner's
-// objects and the condition in it the owners index answers.
-var OwnedBySQL = ownedBySQL
-
-const OwnedByCond = ownedByCond

@@ -371,7 +371,7 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
 			return fmt.Errorf("library: migrate %s: index %s: %w", sch.GVK.Kind, sch.VersionIndexName(), err)
 		}
 		// And one over the owners each object names, so that the objects
-		// of a deleted owner are looked up (the collector's ownedBySQL).
+		// of a deleted owner are looked up (OwnedBySQL, the collector's).
 		stmt := `CREATE INDEX IF NOT EXISTS ` + pgx.Identifier{sch.OwnersIndexName()}.Sanitize() + ` ON library.` + sch.Table +
 			` USING gin ((` + OwnersExpr + `) jsonb_path_ops)`
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
@@ -602,6 +602,9 @@ type Raw struct {
 
 // GetRaw reads one object's stored JSON, with its ownership records.
 func (s *Store) GetRaw(ctx context.Context, sch *Schema, namespace, name string) (Raw, error) {
+	if s.storage == StorageNative {
+		return s.getRawNative(ctx, sch, namespace, name)
+	}
 	r, err := s.read(ctx, s.db, sch, namespace, name, false)
 	if err != nil {
 		return Raw{}, err
@@ -646,6 +649,9 @@ func listKey(r Raw) string { return r.Namespace + "/" + r.Name }
 // read all 33,822 MediaFiles of talos each, 205 MB a list, every five
 // minutes (2026-11-26).
 func (s *Store) scan(ctx context.Context, sch *Schema, namespace string, sel selection, withManaged bool, visit func(Raw) error) (version int64, err error) {
+	if s.storage == StorageNative {
+		return s.scanNative(ctx, sch, namespace, sel, visit)
+	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return 0, fmt.Errorf("library: list %s: %w", sch.GVK.Kind, err)
