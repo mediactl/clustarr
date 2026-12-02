@@ -60,6 +60,7 @@ func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.O
 	log := logging.FromContext(logging.Subsystem(ctx, "library.ownership"))
 	fail := func(msg string, err error) {
 		metrics.LibraryOwnershipErrors.WithLabelValues(kind).Inc()
+		record(Finding{What: "error", Kind: kind, Manager: w.Manager, Subresource: sub, Error: err.Error()})
 		log.Warn(msg, "kind", kind, "manager", w.Manager, "subresource", sub, "err", err)
 	}
 	h, err := ownership.HoldersFromManaged(o.t, kind, live.GetManagedFields())
@@ -78,6 +79,7 @@ func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.O
 			paths[i] = r.Path
 		}
 		metrics.LibraryOwnershipViolations.WithLabelValues(kind, w.Manager, sub).Inc()
+		record(Finding{What: "violation", Kind: kind, Manager: w.Manager, Subresource: sub, Namespace: live.GetNamespace(), Name: live.GetName(), Paths: paths})
 		log.Info("library: a write outside its share", "kind", kind, "manager", w.Manager, "subresource", sub,
 			"name", live.GetName(), "paths", strings.Join(paths, " "))
 	}
@@ -97,6 +99,7 @@ func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.O
 	}
 	if len(diff) > 0 {
 		metrics.LibraryOwnershipDivergences.WithLabelValues(kind, w.Manager, sub).Inc()
+		record(Finding{What: "divergence", Kind: kind, Manager: w.Manager, Subresource: sub, Namespace: live.GetNamespace(), Name: live.GetName(), Paths: diff})
 		log.Info("library: static ownership composes a write differently from server-side apply",
 			"kind", kind, "manager", w.Manager, "subresource", sub, "name", live.GetName(), "paths", strings.Join(diff, " "))
 	}

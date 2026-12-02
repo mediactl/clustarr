@@ -19,6 +19,10 @@ package observe_test
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -187,4 +191,32 @@ func TestARetiredWritersKeyIsNoViolationOfAnother(t *testing.T) {
 	_, err = st.Apply(ctx, labels, "catalog", false, true)
 	require.NoError(t, err)
 	assert.Equal(t, before, bad())
+}
+
+// TestAFindingIsWrittenToTheFindingsFile: under CLUSTARR_OWNERSHIP_FINDINGS
+// a refused write is one violation line and one divergence line, naming
+// the object and the path (the strict mode a test run reads at its gate).
+func TestAFindingIsWrittenToTheFindingsFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "findings.jsonl")
+	t.Setenv(observe.FindingsEnv, file)
+	st, _ := observedStore(t, observe.New(ownership.Default()))
+	ctx := t.Context()
+	_, err := st.Create(ctx, episode(nil), "clustarr")
+	require.NoError(t, err)
+	_, err = st.Apply(ctx, episode(map[string]any{"phase": "Wanted"}), "catalog", true, true)
+	require.NoError(t, err)
+	_, err = st.Apply(ctx, episode(map[string]any{"phase": "Downloading"}), "catalog-grab", true, true)
+	require.NoError(t, err)
+	raw, err := os.ReadFile(file)
+	require.NoError(t, err)
+	var got []observe.Finding
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var f observe.Finding
+		require.NoError(t, json.Unmarshal([]byte(line), &f))
+		got = append(got, f)
+	}
+	require.Len(t, got, 2)
+	assert.Equal(t, observe.Finding{What: "violation", Kind: "Episode", Manager: "catalog-grab", Subresource: "status", Namespace: "media", Name: "pilot", Paths: []string{"status.phase"}}, got[0])
+	assert.Equal(t, "divergence", got[1].What)
+	assert.Contains(t, got[1].Paths, "status.phase")
 }
