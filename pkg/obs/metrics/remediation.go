@@ -198,6 +198,14 @@ var (
 	// the counting starts prove which mode ran, not what the values say.
 	RemediationStartMode = newGaugeVec("clustarr_remediation_start_mode",
 		"1 for the remediation loop's start mode this manager runs (--remediation-start: full or resume), 0 for the other.", "mode")
+	// StartPlannedKeys is the keys a resumed start's plan queued (D3): the
+	// restart line holds it at 1% of the library's keys.
+	StartPlannedKeys = newGaugeVec("clustarr_start_planned_keys",
+		"Keys the last resumed start's plan queued for a pass (owed, in flight, changed or gone past a floor, a resource's, a fallback's).")
+	// StartFallbackTotal counts the resumed starts that passed a kind, or
+	// every key, whole (D5), by reason: such a start does not count.
+	StartFallbackTotal = newCounterVec("clustarr_start_fallback_total",
+		"Resumed starts that fell back to passing a kind or every key whole, by reason.", "reason")
 	// AuditPeriodSeconds is the audit lane's period (--audit-period).
 	AuditPeriodSeconds = newGaugeVec("clustarr_audit_period_seconds",
 		"The remediation pacer's audit period in seconds: every key is audited once per period.")

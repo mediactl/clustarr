@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
@@ -176,6 +177,11 @@ type wakeTable struct {
 	// inflight reads the keys with work in flight (D2), nil when the loop
 	// has no store to read them from.
 	inflight func(ctx context.Context) ([]Key, error)
+	// mode is the start's (D1); gate the start gate the records' wakers
+	// wait on (D3); planned carries a resumed start's plan to the queue.
+	mode    StartMode
+	gate    *StartGate
+	planned chan map[Key]string
 }
 
 // StartMode is how a manager's start finds its work (--remediation-start;
@@ -231,6 +237,7 @@ func newWakeTable() *wakeTable {
 		settleQuiet:  5 * time.Second, settlePoll: time.Second,
 		passesAll: StartFull.PassesAll(),
 		reckoned:  make(chan []Key, 1),
+		planned:   make(chan map[Key]string, 1),
 	}
 	// Index 0 is the timer's: a note that cannot be indexed reads as it.
 	for _, t := range []string{TriggerTimer, TriggerRetry, TriggerError} {
@@ -707,7 +714,32 @@ func (r *Reconciler) RawSourceNames() []string {
 }
 
 func (s taggedSource) Start(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
-	return s.TypedSource.Start(ctx, s.w.tagAt(q, s.name, wakeAt{owe: rawRecovery[s.name] == RecoverOwed}))
+	tq := s.w.tagAt(q, s.name, wakeAt{owe: rawRecovery[s.name] == RecoverOwed})
+	if g := s.gateOf(); g != nil {
+		// A records waker starts after the start gate (D3): what its
+		// bucket replays reaches no pass before the start's plan is queued.
+		go func() {
+			if g.Wait(ctx) != nil {
+				return
+			}
+			if err := s.TypedSource.Start(ctx, tq); err != nil {
+				logging.FromContext(ctx).Error("remediation: a records waker could not start after the start gate", "source", s.name, "err", err)
+			}
+		}()
+		return nil
+	}
+	return s.TypedSource.Start(ctx, tq)
+}
+
+// gateOf is the start gate s waits on: a records waker's, under resume.
+func (s taggedSource) gateOf() *StartGate {
+	if s.w == nil || s.w.gate == nil || s.w.gate.IsOpen() {
+		return nil
+	}
+	if _, ok := s.TypedSource.(interface{ Bucket() string }); !ok {
+		return nil
+	}
+	return s.w.gate
 }
 
 func (s taggedSource) String() string { return s.name }
@@ -720,6 +752,11 @@ type taggedSyncingSource struct {
 }
 
 func (s taggedSyncingSource) WaitForSync(ctx context.Context) error {
+	if g := s.gateOf(); g != nil {
+		if err := g.Wait(ctx); err != nil {
+			return err
+		}
+	}
 	return s.syncing.WaitForSync(ctx)
 }
 

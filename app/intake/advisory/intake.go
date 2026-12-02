@@ -68,6 +68,10 @@ type pendingTerm struct {
 
 // Intake is the leader-only task-events intake (ADR-0019 §8.2).
 type Intake struct {
+	// Gate is the start gate (the ADR-0025 batch, D3): the intake binds
+	// once it opens, after a resumed start's plan is queued; nil binds at
+	// once.
+	Gate  interface{ Wait(context.Context) error }
 	Bus   events.Bus
 	Admin events.StreamAdmin
 	Book  *dispatch.DeliveryBook
@@ -116,6 +120,11 @@ func (i *Intake) Wakes() <-chan cataloghistory.Target {
 func (i *Intake) Start(ctx context.Context) error {
 	ctx = logging.Subsystem(ctx, "intake.advisory")
 	i.init()
+	if i.Gate != nil {
+		if err := i.Gate.Wait(ctx); err != nil {
+			return nil
+		}
+	}
 	if i.Bus == nil || i.Admin == nil || i.Book == nil {
 		return errors.New("advisory: the intake needs the bus, its stream admin and the delivery book")
 	}
