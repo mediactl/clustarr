@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mediactl/clustarr/app/remediation/childsync"
+	"github.com/mediactl/clustarr/pkg/daily"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
@@ -67,7 +68,7 @@ func TestTheChildSyncMemoOutlivesTheManager(t *testing.T) {
 	// The memo of the last manager decides the next one's fan-out.
 	var memo childsync.Memo
 	assert.False(t, memo.Due(second, "series", k, true, at.Add(time.Hour)))
-	assert.True(t, new(childsync.Memo).Due(second, "series", k, true, at.Add(childsync.StoreValidity)))
+	assert.True(t, new(childsync.Memo).Due(second, "series", k, true, daily.After("series", at.Truncate(time.Second))))
 
 	_, _, ok = ChildSyncStore(open("v2")).Last("series")
 	assert.False(t, ok, "a record made by another version of the fan-outs was kept")

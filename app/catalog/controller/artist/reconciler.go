@@ -713,7 +713,9 @@ func (r *Reconciler) syncAlbums(ctx context.Context, a *catalogv1alpha1.Artist, 
 	if !hasMetadata {
 		return out, nil
 	}
-	if !r.childSync.Due(r.ChildSync, a.UID, key, true, now) {
+	// An audit pass fans out whatever the memo says: that read is the
+	// audit (childsync.WithAudit; the ADR-0025 batch, C5).
+	if !childsync.Audited(ctx) && !r.childSync.Due(r.ChildSync, a.UID, key, true, now) {
 		// Nothing a fan-out reads has moved since the last complete one:
 		// the Albums the List found are what it would leave.
 		out.synced = true

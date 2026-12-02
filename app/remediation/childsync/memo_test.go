@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package childsync_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/app/remediation/childsync"
+	"github.com/mediactl/clustarr/pkg/daily"
 )
 
 // The memo table (2026-11-10 design D2): a container fans out once per
@@ -132,10 +134,10 @@ func TestAStoredFanOutStandsForTheNextManager(t *testing.T) {
 		wantDue bool
 	}{
 		"nothing moved, an hour on":          {k, written.Add(time.Hour), false},
-		"nothing moved, a day on":            {k, written.Add(childsync.StoreValidity), true},
+		"nothing moved, a day on":            {k, daily.After("series", written), true},
 		"the metadata was refreshed":         {childsync.KeyAt(3, at.Add(time.Minute)), written.Add(time.Hour), true},
 		"the spec moved":                     {childsync.KeyAt(4, at), written.Add(time.Hour), true},
-		"nothing moved, just short of a day": {k, written.Add(childsync.StoreValidity - time.Second), false},
+		"nothing moved, just short of a day": {k, daily.After("series", written).Add(-time.Second), false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var next childsync.Memo // another process
@@ -154,31 +156,40 @@ func TestAStoredFanOutStandsForTheNextManager(t *testing.T) {
 	// start, 2026-12-01).
 	require.False(t, next.Due(store, "series", k, true, written.Add(time.Hour)))
 	delete(store, "series")
-	assert.False(t, next.Due(store, "series", k, true, written.Add(childsync.StoreValidity-time.Second)), "the store is not asked again")
-	assert.Equal(t, time.Second, next.In("series", written.Add(childsync.StoreValidity-time.Second)))
-	assert.True(t, next.Due(store, "series", k, true, written.Add(childsync.StoreValidity)), "a day from its making, held in this process")
+	assert.False(t, next.Due(store, "series", k, true, daily.After("series", written).Add(-time.Second)), "the store is not asked again")
+	assert.Equal(t, time.Second, next.In("series", daily.After("series", written).Add(-time.Second)))
+	assert.True(t, next.Due(store, "series", k, true, daily.After("series", written)), "a day from its making, held in this process")
 }
 
-// A process plans what a start plans: its own fan-out stands for a day from
-// its making, as a stored one does, and In names the end of that day as the
-// container's due time, so no pass between plans anything else and none
-// after is left to a start (set 17's kill start fanned out every container
-// a manager up 2.5 days held, at once).
+// A process plans what a start plans: its own fan-out stands until a day
+// on at the container's own time of day (daily.After, the ADR-0025 batch,
+// C5), as a stored one does, and In names that moment as the container's
+// due time, so no pass between plans anything else and none after is left
+// to a start (set 17's kill start fanned out every container a manager up
+// 2.5 days held, at once).
 func TestAFanOutStandsADayAndNamesItsEnd(t *testing.T) {
 	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	k := childsync.KeyAt(3, at)
 	var m childsync.Memo
 	assert.Zero(t, m.In("u", at), "nothing fanned out: no due time")
 	m.Synced(nil, "u", k, true, at)
-	assert.Equal(t, childsync.StoreValidity, m.In("u", at))
-	assert.Equal(t, time.Hour, m.In("u", at.Add(childsync.StoreValidity-time.Hour)))
-	for _, d := range []time.Duration{0, time.Second, time.Hour, childsync.StoreValidity - time.Second} {
+	due := daily.After("u", at)
+	assert.Equal(t, due.Sub(at), m.In("u", at))
+	assert.Equal(t, time.Hour, m.In("u", due.Add(-time.Hour)))
+	for _, d := range []time.Duration{0, time.Second, time.Hour, due.Sub(at) - time.Second} {
 		assert.False(t, m.Due(nil, "u", k, true, at.Add(d)), "%s on", d)
 	}
-	assert.True(t, m.Due(nil, "u", k, true, at.Add(childsync.StoreValidity)), "a day on")
+	assert.True(t, m.Due(nil, "u", k, true, due), "at its time of day, a day on")
 	assert.Equal(t, time.Second, m.In("u", at.Add(48*time.Hour)), "past due: at once, never a past moment")
 
-	m.Synced(nil, "u", k, true, at.Add(childsync.StoreValidity))
-	assert.False(t, m.Due(nil, "u", k, true, at.Add(childsync.StoreValidity+time.Hour)), "the fan-out a day on stands for the next day")
-	assert.Equal(t, childsync.StoreValidity-time.Hour, m.In("u", at.Add(childsync.StoreValidity+time.Hour)))
+	m.Synced(nil, "u", k, true, due)
+	assert.False(t, m.Due(nil, "u", k, true, due.Add(time.Hour)), "the fan-out at its time of day stands for the next day")
+	assert.Equal(t, childsync.StoreValidity-time.Hour, m.In("u", due.Add(time.Hour)), "a period on, at the same time of day")
+}
+
+// TestAnAuditContextIsMarked (C5): the loop marks an audit pass's context,
+// and nothing else is marked.
+func TestAnAuditContextIsMarked(t *testing.T) {
+	assert.False(t, childsync.Audited(context.Background()))
+	assert.True(t, childsync.Audited(childsync.WithAudit(context.Background())))
 }

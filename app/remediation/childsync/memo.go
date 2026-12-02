@@ -36,9 +36,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package childsync
 
 import (
+	"context"
 	"sync"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/daily"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -90,8 +92,11 @@ type Store interface {
 // fanned every container out at once -- the burst MusicBrainz's limiter
 // turned away -- and no due time had said so. A process and a start now
 // plan the same: each container fans out a day after its last, at its own
-// moment.
-const StoreValidity = 24 * time.Hour
+// time of day (daily.After, the ADR-0025 batch, C5: a start's fan-outs come
+// due spread across the next day and stay spread). The pacer's audit visit
+// fans out whatever the memo says (WithAudit), so a child removed since is
+// put back then too, and counted as drift.
+const StoreValidity = daily.Period
 
 // Version names the fan-outs' own code in the Store: a record made by
 // another version is forgotten (the manager opens the Store under it).
@@ -137,13 +142,13 @@ func (m *Memo) Due(store Store, uid types.UID, k Key, hasMetadata bool, now time
 	last, seen := m.last[uid]
 	m.mu.Unlock()
 	if seen {
-		return last.k != k || now.Sub(last.at) >= StoreValidity
+		return last.k != k || !now.Before(dueAfter(uid, last.at))
 	}
 	if store == nil {
 		return true
 	}
 	stored, at, ok := store.Last(uid)
-	if !ok || stored != k || now.Sub(at) >= StoreValidity {
+	if !ok || stored != k || !now.Before(dueAfter(uid, at)) {
 		return true
 	}
 	// The last manager's fan-out stands: this process holds it from here,
@@ -163,7 +168,26 @@ func (m *Memo) In(uid types.UID, now time.Time) time.Duration {
 	if !seen {
 		return 0
 	}
-	return max(last.at.Add(StoreValidity).Sub(now), time.Second)
+	return max(dueAfter(uid, last.at).Sub(now), time.Second)
+}
+
+// dueAfter is when a fan-out made at is next due: a day on, at the
+// container's own time of day (daily.After; the ADR-0025 batch, C5), so the
+// fan-outs a start made at once come due spread across the next day.
+func dueAfter(uid types.UID, at time.Time) time.Time { return daily.After(string(uid), at) }
+
+// auditKey marks an audit pass's context.
+type auditKey struct{}
+
+// WithAudit marks ctx as the pacer's audit pass of a container (C5): the
+// container fans out whatever its memo says, since that read is the audit,
+// and a write it makes is drift.
+func WithAudit(ctx context.Context) context.Context { return context.WithValue(ctx, auditKey{}, true) }
+
+// Audited reports an audit pass's context (WithAudit).
+func Audited(ctx context.Context) bool {
+	v, _ := ctx.Value(auditKey{}).(bool)
+	return v
 }
 
 // Synced records a complete fan-out of uid under k, in store too when

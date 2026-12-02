@@ -50,6 +50,7 @@ import (
 	cataloghistory "github.com/mediactl/clustarr/app/catalog/history"
 	"github.com/mediactl/clustarr/app/dispatch"
 	"github.com/mediactl/clustarr/app/intake"
+	"github.com/mediactl/clustarr/app/remediation/childsync"
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
@@ -121,6 +122,10 @@ const itemEffectRetry = 5 * time.Second
 // counts as applied.
 func (ir *ItemReconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, error) {
 	ctx = logging.Subsystem(ctx, "remediation.items")
+	if auditOnly(Triggers(ctx)) {
+		// A container's audit fans out whatever its memo says (C5).
+		ctx = childsync.WithAudit(ctx)
+	}
 	it, ok := ir.Items[k.Kind]
 	if !ok {
 		return reconcile.Result{}, reconcile.TerminalError(fmt.Errorf("remediation: no item path for %s %s/%s", k.Kind, k.Namespace, k.Name))

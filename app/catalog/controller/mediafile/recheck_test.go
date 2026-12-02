@@ -32,13 +32,12 @@ import (
 	"github.com/mediactl/clustarr/pkg/mediainfo"
 )
 
-// An episode's file was deleted by hand and its record went on saying "file
-// present" (talos, 2026-11-27): a settled file that was never transcoded
-// had no timer, so nothing made the loop stat it again, and only that stat
-// says FileMissing. Every settled file is now looked at again a day on,
-// transcoded or not, and the pass that finds it gone marks it and looks
-// again in a minute.
-func TestASettledFileIsLookedAtAgainADayOn(t *testing.T) {
+// A settled file asks for no due (the ADR-0025 batch, C5): the day's
+// recheck went. A change on disk reaches the loop through import's scan at
+// the source (a scheduled scan's observed fingerprint, a file it no longer
+// finds), never a re-pass of the library; a pass that finds the file gone
+// still marks it and looks again in a minute.
+func TestAFileIsNotDueForItsDailyRecheck(t *testing.T) {
 	const size = 1507013031
 	path := "/data/media/anime/Gosick (2011)/Season 01/Gosick (2011) - S01E22.mkv"
 	mod := time.Date(2026, 11, 27, 3, 29, 0, 0, time.UTC)
@@ -58,10 +57,10 @@ func TestASettledFileIsLookedAtAgainADayOn(t *testing.T) {
 			out := mf.Status.DeepCopy()
 			o := PlanProbe(ProbeInput{File: mf, Prev: &mf.Status, Path: path, Info: statInfo{size, mod}, Now: now}, out)
 			require.Nil(t, o.Request, "setup: a settled file is asked nothing")
-			assert.Equal(t, mod.Add(RecheckInterval), o.Due, "a day from its probe: the same moment every pass names")
-			later := metav1.NewTime(now.Add(5 * time.Hour))
+			assert.True(t, o.Due.IsZero(), "a settled file is due for nothing: %s", o.Due)
+			later := metav1.NewTime(now.Add(30 * time.Hour))
 			o = PlanProbe(ProbeInput{File: mf, Prev: &mf.Status, Path: path, Info: statInfo{size, mod}, Now: later}, mf.Status.DeepCopy())
-			assert.Equal(t, mod.Add(RecheckInterval), o.Due, "a pass five hours on names the same moment")
+			assert.True(t, o.Due.IsZero(), "nor a day later")
 
 			out = mf.Status.DeepCopy()
 			o = PlanProbe(ProbeInput{File: mf, Prev: &mf.Status, Path: path, Missing: fs.ErrNotExist, Now: now}, out)
