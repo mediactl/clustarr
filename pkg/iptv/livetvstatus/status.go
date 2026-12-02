@@ -168,6 +168,14 @@ type ChannelState struct {
 	Plex *plexguide.Pairing `json:"plex,omitempty"`
 }
 
+// ChannelView is one channel as the tuner last rendered it.
+type ChannelView struct {
+	State ChannelState
+	// Listed is the channel being in the render; PlaylistFetched is the
+	// render having had a playlist. Before the first one nothing is listed.
+	Listed, PlaylistFetched bool
+}
+
 // Record is one provider's snapshot as the executor last published it.
 type Record struct {
 	schema.RecordHeader

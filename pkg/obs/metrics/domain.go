@@ -307,6 +307,16 @@ var (
 		"Admission ledger entries a resync's quorum read corrected.",
 	)
 
+	// LiveTVPlansRefusedTotal counts the plans the Live TV executor did not
+	// apply (app/livetv/executor), once per plan: its Secret could not be
+	// read (secret), it is of a version this build does not read (version),
+	// or it does not decode (decode).
+	LiveTVPlansRefusedTotal = newCounterVec(
+		"clustarr_livetv_plans_refused_total",
+		"Provider plans the Live TV executor did not apply, by reason; it keeps serving what it had.",
+		"reason",
+	)
+
 	// LibraryListMemoTotal counts a pass's lists of a library kind by how
 	// each was answered (pkg/library, WithListMemo): read from the store, or
 	// from the pass's first read of the same list (memo).
