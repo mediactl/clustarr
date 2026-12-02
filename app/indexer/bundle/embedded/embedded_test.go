@@ -63,8 +63,24 @@ func TestEveryEmbeddedDefinitionLoads(t *testing.T) {
 	entries, err := fs.ReadDir(fsys, ".")
 	require.NoError(t, err)
 	require.Len(t, defs, len(entries)-len(issues))
-	// A handful of upstream definitions use features the engine does not
-	// parse; more than a few percent refused means the engine regressed.
-	require.LessOrEqual(t, len(issues), len(entries)/50,
-		"%d of %d embedded definitions were refused", len(issues), len(entries))
+	// Every embedded definition validates (the architect, 2026-12-02): a
+	// start whose objects already hold the bundle parses none of it
+	// (ScanBundle), so a definition the engine refuses must fail here, at
+	// build time. The only refusals are an id another file provides.
+	for _, issue := range issues {
+		require.ErrorIs(t, issue.Err, cardigann.ErrDuplicateID, "%s", issue.File)
+	}
+
+	// ScanBundle, reading only the id lines, keeps the same file for each id
+	// as LoadBundle, byte for byte, and counts the same duplicates.
+	scanned, dups, ok, err := cardigann.ScanBundle(fsys)
+	require.NoError(t, err)
+	require.True(t, ok, "a definition's id line could not be read without a parse")
+	require.Len(t, scanned, len(defs))
+	require.Equal(t, len(issues), dups)
+	for i, d := range defs {
+		require.Equal(t, d.File, scanned[i].File)
+		require.Equal(t, d.ID(), scanned[i].ID, d.File)
+		require.Equal(t, d.YAML, scanned[i].YAML, d.File)
+	}
 }
