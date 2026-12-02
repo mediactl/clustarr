@@ -58,7 +58,9 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	every := s.listRootFolders(r.Context())
 	rootFolders := rootFoldersFor(every, tab)
-	preloadable(w)
+	// Not preloadable: only the sidebar opens a tab, and its rows are
+	// fetched and kept by the page (ui/static/navcache.js), not the HTTP
+	// cache.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	out, done := compressed(w, r)
 	defer done()

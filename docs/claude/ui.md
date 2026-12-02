@@ -329,11 +329,27 @@ action bar does. A self-polling panel
 `outerHTML` swap: a morphed node whose attributes did not change is not
 re-processed, so its `load` would never fire again. The preload extension
 is on for the whole page (`hx-ext="preload"` on `<body>`): a library
-card's link and the Library sub-menu's entries carry `preload="mouseover"`,
-and the pages they open answer `Cache-Control: private, max-age=10` and
-`Vary: HX-Request` (`preloadable`, `ui/routes.go`), without which the
-browser would fetch the page a second time at the click; a page nothing
-preloads sends no Cache-Control.
+card's link carries `preload="mouseover"`, and the item pages it opens
+answer `Cache-Control: private, max-age=10` and `Vary: HX-Request`
+(`preloadable`, `ui/routes.go`), without which the browser would fetch the
+page a second time at the click; a page nothing preloads sends no
+Cache-Control. **The sidebar's rows are fetched by the page itself**
+(2026-12-02, owner: hovering and clicking both called the endpoint, "I
+don't think we need both ... dynamically load the preloaded htmx when the
+navigation is clicked"; `ui/static/navcache.js`): a swapping row carries
+`data-nav-preload` (not `preload`; none on the Live TV rows, `NoPreload`),
+is fetched after a 120 ms hover or at once on a press, and its answer is
+kept in the page for 10 s; the click's htmx request is answered from it at
+`htmx:beforeSend` (its XMLHttpRequest's `send` replaced, the response
+fields defined on the instance), still in flight or done, so htmx's swap,
+history and events run unchanged and each navigation fetches once. Nothing
+is fetched for the page shown, the kept library tab
+(`window.clustarrKeptURL`) or twice while kept; a non-GET request forgets
+every answer. The extension's way had fetched twice whenever the click came
+after the 10 s HTTP cache or before the preload answered (a touch), and
+fetched every row a pointer crossed for 100 ms. The Library tabs and
+Activity pages, opened only from the sidebar, send no Cache-Control any
+more.
 The look is Plex's native one (2026-10-22, after the iOS, tvOS and web
 apps): one dark canvas, every surface a translucent white over it so the
 artwork behind a page shows through the glass, Plex Gold the one accent,

@@ -122,14 +122,16 @@ func TestLibraryLinksPreload(t *testing.T) {
 	require.Contains(t, requireTag(t, body[at:], `data-card-link`), `preload="mouseover"`)
 	subnav := body[strings.Index(body, `id="app-nav"`):]
 	entry := requireTag(t, subnav, `hx-get="/library/movies"`)
-	require.Contains(t, entry, `preload="mouseover"`, "the sidebar's library rows preload: %s", entry)
+	require.Contains(t, entry, `data-nav-preload`, "the sidebar's library rows are fetched ahead by navcache.js: %s", entry)
+	require.NotContains(t, entry, `preload="mouseover"`, "and not by the preload extension, whose click asked again")
+	live := requireTag(t, subnav, `hx-get="/livetv/guide"`)
+	require.NotContains(t, live, `data-nav-preload`, "the Live TV rows are fetched only when pressed")
 
-	require.Equal(t, "private, max-age=10", rec.Header().Get("Cache-Control"), "a library tab is cacheable for the preload")
-	require.Contains(t, rec.Header().Values("Vary"), "HX-Request", "the same URL answers htmx differently")
+	require.Empty(t, rec.Header().Get("Cache-Control"), "a library tab is kept by the page, not the HTTP cache")
 	item := get("/library/default/movie/arrival")
 	require.Equal(t, "private, max-age=10", item.Header().Get("Cache-Control"), "an item page is cacheable for the preload")
 	require.Contains(t, item.Header().Values("Vary"), "HX-Request")
 	activity := get("/activity/transcodes")
-	require.Equal(t, "private, max-age=10", activity.Header().Get("Cache-Control"), "an Activity page is cacheable for its sub-menu's preload")
+	require.Empty(t, activity.Header().Get("Cache-Control"), "an Activity page is kept by the page, not the HTTP cache")
 	require.Empty(t, get("/unmatched").Header().Get("Cache-Control"), "a page nothing preloads is not cached")
 }

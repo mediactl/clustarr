@@ -973,8 +973,9 @@ func monitoredTitle(monitored bool) string {
 
 // preloadable marks a page htmx's preload extension may fetch before it is
 // asked for (2026-10-21: layout.templ enables it on <body>; a library card's
-// link and the Library sub-menu's entries carry preload="mouseover", so a
-// hover fetches the page the click will open). The browser answers that
+// link carries preload="mouseover", so a hover fetches the page the click
+// will open). The sidebar's rows no longer use it: ui/static/navcache.js
+// fetches their pages and answers the click from that fetch (2026-12-02). The browser answers that
 // click from its cache only when the response allows it, so the page is
 // cacheable for a few seconds, private to the reader, and varied on
 // HX-Request, since the same URL answers htmx a fragment and a navigation

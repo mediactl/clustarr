@@ -62,8 +62,8 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 	if v.Section == "downloads" {
 		v.Clients = s.downloadClients(r.Context())
 	}
-	// The sub-menu's entries preload on hover, as the Library's do.
-	preloadable(w)
+	// Not preloadable: the sub-menu's rows are fetched and kept by the page
+	// (ui/static/navcache.js), as the Library's are.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.Activity(v).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render activity page", "section", v.Section, "err", err)

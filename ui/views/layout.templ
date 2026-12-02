@@ -108,8 +108,9 @@ type navEntry struct {
 	Label string
 	Href  string
 	Icon  string
-	// NoPreload keeps a row from being fetched on hover: the Live TV pages
-	// take seconds to render and weigh megabytes.
+	// NoPreload keeps a row from being fetched before it is pressed
+	// (ui/static/navcache.js): the Live TV pages take seconds to render and
+	// weigh megabytes.
 	NoPreload bool
 	// Swap marks a row that swaps the page body through htmx (the
 	// section pages, which share the sidebar's state); the others load
@@ -320,8 +321,11 @@ func navAttrs(e navEntry, current bool) templ.Attributes {
 		a["hx-select-oob"] = "#app-nav,#app-tabbar,#header-find"
 		a["hx-swap"] = "outerHTML"
 		a["data-templ-dialog-close"] = sidebarID + "-mobile"
+		// navcache.js fetches the row's page on a hover or a press and
+		// answers its click from that one fetch (not the htmx preload
+		// extension, whose click asked again past the HTTP cache).
 		if !e.NoPreload {
-			a["preload"] = "mouseover"
+			a["data-nav-preload"] = true
 		}
 	}
 	if current {
@@ -417,6 +421,7 @@ templ Shell(c Chrome) {
 			<script src="/static/find.js" defer></script>
 			<script src="/static/settings.js" defer></script>
 			<script src="/static/library.js" defer></script>
+			<script src="/static/navcache.js" defer></script>
 			<script src="/static/art.js" defer></script>
 			<script src="/static/portals.js" defer></script>
 			<script src="/static/livetv.js" defer></script>
