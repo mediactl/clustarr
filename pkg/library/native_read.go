@@ -28,6 +28,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/mediactl/clustarr/pkg/library/ownership"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
@@ -86,7 +87,40 @@ func readRow(t *Table, rows pgx.Rows) (Row, error) {
 	for i, c := range t.Columns {
 		row[c.Name] = fromDB(c, vals[i])
 	}
-	return row, nil
+	return row, fillDefaults(t, row)
+}
+
+// fillDefaults gives a NULL defaulted column its schema default where the
+// objects on its path within the row's item are there: a row written
+// before the column was added, which the apiserver would default as it
+// read it. Every write defaults before it encodes, so no other row holds
+// such a NULL; filling the row, not only the object, keeps a write's diff
+// from seeing the default as a change, and no version moves for it.
+func fillDefaults(t *Table, row Row) error {
+	for _, c := range t.Columns {
+		if c.Role != RoleLeaf || c.DefaultValue == nil || row[c.Name] != nil {
+			continue
+		}
+		there := true
+		parts := strings.Split(c.Path, ".")
+		for i := 1; i < len(parts) && there; i++ {
+			prefix := strings.Join(parts[:i], ".")
+			for _, p := range t.Columns {
+				if p.Role == RolePresence && p.Path == prefix && row[p.Name] != true {
+					there = false
+				}
+			}
+		}
+		if !there {
+			continue
+		}
+		v, err := (&encoder{}).value(c, runtime.DeepCopyJSONValue(c.DefaultValue))
+		if err != nil {
+			return fmt.Errorf("the default of %s: %w", c.Path, err)
+		}
+		row[c.Name] = v
+	}
+	return nil
 }
 
 // fromDB is a value as the driver returned it, as the codec holds it.

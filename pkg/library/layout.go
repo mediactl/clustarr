@@ -83,10 +83,13 @@ type Column struct {
 	Path  string
 	Type  ColumnType
 	Array bool
-	// Default is the schema's default as a SQL literal ("" is none): for
-	// the rows an added column finds (N8), not a column DEFAULT.
-	Default string
-	Role    ColumnRole
+	// Default is the schema's default as a SQL literal ("" is none), and
+	// DefaultValue the same as the object holds it: a read fills a NULL
+	// with it where the field's objects are there -- a row written before
+	// the column was added (N8) -- and no column carries a DEFAULT.
+	Default      string
+	DefaultValue any
+	Role         ColumnRole
 }
 
 // SQLType is the column's type as DDL spells it.
@@ -203,6 +206,11 @@ func (b *layoutBuilder) walk(t *Table, s *structuralschema.Structural, path, rel
 		return fmt.Errorf("library: %s %s keeps unknown fields, which have no columns", b.kind, path)
 	case s.Type == "number":
 		return fmt.Errorf("library: %s %s is a number, which has no column (the API has no floats)", b.kind, path)
+	case s.Nullable && s.Default.Object != nil:
+		// A read fills a defaulted column's NULL with its default (a row
+		// older than the column): a null the field takes would be read
+		// as the default.
+		return fmt.Errorf("library: %s %s is nullable and defaulted, which a column cannot tell apart", b.kind, path)
 	case s.XIntOrString:
 		t.Columns = append(t.Columns, b.leaf(s, path, rel, name, TypeText))
 		return nil
@@ -263,6 +271,7 @@ func (b *layoutBuilder) walk(t *Table, s *structuralschema.Structural, path, rel
 		if s.Default.Object != nil {
 			if l, ok := s.Default.Object.([]any); ok && len(l) == 0 {
 				c.Default = "'{}'"
+				c.DefaultValue = []any{}
 			}
 		}
 		t.Columns = append(t.Columns, c)
@@ -332,7 +341,11 @@ func dedupe(t *Table) {
 }
 
 func (b *layoutBuilder) leaf(s *structuralschema.Structural, path, rel, name string, typ ColumnType) Column {
-	return Column{Name: colName(name), Path: rel, Type: typ, Role: RoleLeaf, Default: sqlDefault(s.Default.Object, typ)}
+	c := Column{Name: colName(name), Path: rel, Type: typ, Role: RoleLeaf, Default: sqlDefault(s.Default.Object, typ)}
+	if c.Default != "" {
+		c.DefaultValue = s.Default.Object
+	}
+	return c
 }
 
 // scalarType maps a scalar's schema to its column type.
@@ -498,31 +511,41 @@ func quoteAll(names []string) string {
 // order, each CREATE ... IF NOT EXISTS.
 func (l *Layout) DDL() []string {
 	var out []string
-	parent := l.Parent.Name
 	for _, t := range l.Tables() {
-		var cols []string
-		for _, c := range t.Columns {
-			def := "  " + Quote(c.Name) + " " + c.SQLType()
-			if c.Role == RoleKey || (c.Role == RoleMeta && (c.Name == "namespace" || c.Name == "name" || c.Name == "version")) {
-				def += " NOT NULL"
-			}
-			// No DEFAULT: a column's default is for rows written before
-			// it was added (the evolution's add, N8), never for an object
-			// that left the field out -- and with none, an insert leaves
-			// a NULL column out, so a role inserts only the columns it is
-			// granted.
-			cols = append(cols, def)
-		}
-		cols = append(cols, "  PRIMARY KEY ("+quoteAll(t.Keys)+")")
-		if t != l.Parent {
-			cols = append(cols, "  FOREIGN KEY (uid) REFERENCES library."+parent+" (uid) ON DELETE CASCADE")
-		}
-		out = append(out, "CREATE TABLE IF NOT EXISTS library."+t.Name+" (\n"+strings.Join(cols, ",\n")+"\n)")
+		out = append(out, l.TableDDL(t))
 	}
-	out = append(out,
-		"CREATE UNIQUE INDEX IF NOT EXISTS "+colName(parent+"_live")+" ON library."+parent+" (namespace, name) WHERE deleted_seq IS NULL",
-		"CREATE INDEX IF NOT EXISTS "+colName(parent+"_version")+" ON library."+parent+" (version)",
-	)
+	return append(out, l.IndexDDL()...)
+}
+
+// TableDDL is the statement that makes t.
+func (l *Layout) TableDDL(t *Table) string {
+	var cols []string
+	for _, c := range t.Columns {
+		def := "  " + Quote(c.Name) + " " + c.SQLType()
+		if c.Role == RoleKey || (c.Role == RoleMeta && (c.Name == "namespace" || c.Name == "name" || c.Name == "version")) {
+			def += " NOT NULL"
+		}
+		// No DEFAULT: a column's default is for rows written before
+		// it was added (the evolution's add, N8), never for an object
+		// that left the field out -- and with none, an insert leaves
+		// a NULL column out, so a role inserts only the columns it is
+		// granted.
+		cols = append(cols, def)
+	}
+	cols = append(cols, "  PRIMARY KEY ("+quoteAll(t.Keys)+")")
+	if t != l.Parent {
+		cols = append(cols, "  FOREIGN KEY (uid) REFERENCES library."+l.Parent.Name+" (uid) ON DELETE CASCADE")
+	}
+	return "CREATE TABLE IF NOT EXISTS library." + t.Name + " (\n" + strings.Join(cols, ",\n") + "\n)"
+}
+
+// IndexDDL is the statements that make the layout's indexes.
+func (l *Layout) IndexDDL() []string {
+	parent := l.Parent.Name
+	out := []string{
+		"CREATE UNIQUE INDEX IF NOT EXISTS " + colName(parent+"_live") + " ON library." + parent + " (namespace, name) WHERE deleted_seq IS NULL",
+		"CREATE INDEX IF NOT EXISTS " + colName(parent+"_version") + " ON library." + parent + " (version)",
+	}
 	paths := make([]string, 0, len(l.selectable))
 	for p := range l.selectable {
 		paths = append(paths, p)
@@ -532,9 +555,8 @@ func (l *Layout) DDL() []string {
 		c := l.selectable[p]
 		out = append(out, "CREATE INDEX IF NOT EXISTS "+colName(parent+"_sel_"+c)+" ON library."+parent+" ("+Quote(c)+") WHERE deleted_seq IS NULL")
 	}
-	out = append(out,
+	return append(out,
 		"CREATE INDEX IF NOT EXISTS "+colName(parent+"__labels_kv")+" ON library."+parent+"__labels (key, value)",
 		"CREATE INDEX IF NOT EXISTS "+colName(parent+"__owner_references_owner")+" ON library."+parent+"__owner_references (owner_uid)",
 	)
-	return out
 }

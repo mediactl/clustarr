@@ -85,8 +85,10 @@ func TestANativeGetReadsTheObject(t *testing.T) {
 			require.NoError(t, err, sch.GVK.Kind)
 			assert.NotEmpty(t, got.GetResourceVersion(), "the version the trigger stamped")
 			got.SetResourceVersion("")
+			// The object as a write makes it: every write fills the
+			// schema's defaults, and a read fills a defaulted column's NULL.
 			var diff []string
-			diffLeaves(jsonRound(u.Object), jsonRound(got.Object), "", &diff)
+			diffLeaves(jsonRound(sch.DefaultForTest(u).Object), jsonRound(got.Object), "", &diff)
 			require.Empty(t, diff, "%s %d", sch.GVK.Kind, i)
 		}
 	}

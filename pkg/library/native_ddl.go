@@ -149,16 +149,10 @@ func (s *Store) migrateNative(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, nativeBaseDDL); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
 	}
+	if err := s.evolveNative(ctx, tx); err != nil {
+		return err
+	}
 	for _, sch := range s.schemas.Sorted() {
-		l, err := sch.Layout()
-		if err != nil {
-			return err
-		}
-		for _, stmt := range l.DDL() {
-			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
-			}
-		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO library.head (kind) VALUES ($1) ON CONFLICT DO NOTHING`, sch.GVK.Kind); err != nil {
 			return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
 		}

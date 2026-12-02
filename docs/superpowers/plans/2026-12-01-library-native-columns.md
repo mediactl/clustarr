@@ -251,6 +251,7 @@ These replace the waived observation weeks: the architect, 2026-12-01, point 1 b
 - Test: the contract test reads clustarr's `pkg/library/contract/v1.sql`. A list and feed test runs on an embedded Postgres migrated by clustarr's store (`replace` in a test-only module, or the SQL file applied directly).
 
 - [ ] **Step 1:** Implement on a cluster-plex branch, run its tests, and commit there by pathspec.
+- [ ] **Step 2 (architect, 2026-12-01):** cluster-plex sets `statement_timeout` and `idle_in_transaction_session_timeout` on its own sessions, a second line behind the contract role's settings. Copy its statements into `TestTheViewsAreTheContractClusterPlexReads`.
 
 ### N11: The conversion
 
@@ -261,6 +262,10 @@ These replace the waived observation weeks: the architect, 2026-12-01, point 1 b
 - Test: `hack/libraryconvert/convert_test.go`. A JSON store is filled through today's writes (the census sequences and a FillToCaps object per kind) and converted, and every check of spec §5.4 must hold. It is then converted back with `--reverse`, and equals the original apart from the ownership records. Falsify by corrupting one row before conversion: the check names it.
 
 - [ ] **Step 1:** Write the test, implement, and commit.
+- [ ] **Step 2 (architect, 2026-12-01):** the conversion's equality check reads both sides as a reader sees them, and counts each normalisation it applied, as it counts canonical dates:
+  - a schema default a JSON row lacks (the JSON storage never fills defaults on read; native fills a NULL defaulted column on read, N8);
+  - a `"labels": null` (or annotations) an apply's release left in a JSON body, which reads as absent.
+- [ ] **Step 3 (architect, 2026-12-01):** the conversion Job, which connects as the superuser, runs the contract role's `ALTER ROLE ... SET` statements (statement_timeout 60 s, idle_in_transaction_session_timeout 120 s, default_transaction_read_only); CNPG's managed role carries the connection limit.
 
 ### N12: The storage setting, and the one test run
 
@@ -269,7 +274,11 @@ These replace the waived observation weeks: the architect, 2026-12-01, point 1 b
   - the chart value, defaulting to `json`;
   - under `native`, `ApplySemanticsVersion` is raised;
   - the alert `clustarr_library_ownership_refusals_total` on its first increment.
-- [ ] **Step 2:** `make generate manifests`, `make test` under both settings, and `make e2e` under `native`. The strict observer's findings (N0) are fixed in the table or at the call sites. The red list holds only what is explained.
+- [ ] **Step 2:** `make generate manifests`, `make test` under both settings, and `make e2e` under `native`, in this order (architect, 2026-12-01):
+  1. the full suite on the **JSON** storage with the strict observer (`CLUSTARR_OWNERSHIP_FINDINGS`): only this pass sees divergences. The findings file is empty, or every finding is fixed in the table or at its call site;
+  2. the full suite on **native**, with zero `ErrNotOwner` outside the tests that expect one.
+
+  The red list holds only what is explained. The collector's envtest suite holds two cases written for this run, each falsified: a soft-deleted owner collects its children; a soft-deleted or going child is not collected again. The second 50-seed sweep (2026-12-01) was 50 of 50.
 - [ ] **Step 3:** Send the architect the diff, the test results, the long randomized run's seed and result, and N4's and N5's measurements.
 
 ### N13: The rehearsal on kind, then the window on talos
@@ -280,7 +289,7 @@ These replace the waived observation weeks: the architect, 2026-12-01, point 1 b
   - cluster-plex against a scratch Plex database.
   - Run the conversion, time it, run e2e, count the first start's writes, and rehearse the rollback: the setting flipped back, the schema renamed, and `--reverse`.
   - Expect the first native start to send every apply again, because `ApplySemanticsVersion` is raised and `applied` dropped: a CPU burst with almost no writes. It is no counting start; time it.
-- [ ] **Step 2:** Send the architect the rehearsal's figures. Write the go/no-go list into the runbook:
+- [ ] **Step 2:** Send the architect the rehearsal's figures. Write the go/no-go list into the runbook (it includes `pg_db_role_setting` holding the contract role's three settings):
   - every check of §5.4;
   - the rehearsal's first-start writes within the census's prediction;
   - zero refusals in its e2e;

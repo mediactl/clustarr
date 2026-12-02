@@ -139,6 +139,9 @@ func TestTheLayoutRefusesWhatItCannotMap(t *testing.T) {
 		"a free-form object":  "type: object\n                x-kubernetes-preserve-unknown-fields: true",
 		"an embedded object":  "type: object\n                x-kubernetes-embedded-resource: true\n                x-kubernetes-preserve-unknown-fields: true",
 		"a list inside a map": "type: object\n                additionalProperties:\n                  type: array\n                  items:\n                    type: string",
+		// A read fills a defaulted column's NULL with the default, so a
+		// null the field takes could not be told apart.
+		"a nullable defaulted field": "type: string\n                nullable: true\n                default: a",
 	} {
 		t.Run(name, func(t *testing.T) {
 			sch, err := library.NewSchema([]byte(testCRD(prop)))
