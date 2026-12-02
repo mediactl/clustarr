@@ -90,6 +90,9 @@ type Options struct {
 	AuditPeriod time.Duration
 	// StartMode is how the start finds its work (--remediation-start, D1).
 	StartMode remediation.StartMode
+	// StartGate is the start gate shared with the intake (D3); nil is the
+	// loop's own.
+	StartGate *remediation.StartGate
 	// IndexCheck holds an audit pass's object to its index rows (C4).
 	IndexCheck remediation.IndexChecker
 	// ObserveLists, when set, is handed the loop's observer of the library
@@ -209,7 +212,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Reader: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Bus: bus,
 		IO:    remediation.NewIOExecutor(max(o.IOWorkers, 1)),
 		Pacer: records.NewPacer(rates, clock), DataDir: o.DataDir,
-		StartMode: o.StartMode,
+		StartMode: o.StartMode, StartGate: o.StartGate,
 	}
 	if o.Dispatch != nil {
 		// catalog-search-normal's outstanding searches, rebuilt from the

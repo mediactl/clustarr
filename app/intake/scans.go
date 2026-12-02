@@ -62,6 +62,10 @@ type ScanConsumer struct {
 	// Applier decides; nil naks every observation with NoApplierDelay.
 	Applier  ScanApplier
 	Topology events.Topology
+	// Gate is the start gate (the ADR-0025 batch, D3): the consumer binds
+	// once it opens, after a resumed start's plan is queued; nil binds at
+	// once.
+	Gate interface{ Wait(context.Context) error }
 }
 
 // NeedLeaderElection makes the consumer leader-only (§8.1).
@@ -71,6 +75,11 @@ func (c *ScanConsumer) NeedLeaderElection() bool { return true }
 // observation until ctx ends.
 func (c *ScanConsumer) Start(ctx context.Context) error {
 	ctx = logging.Subsystem(ctx, "intake.scans")
+	if c.Gate != nil {
+		if err := c.Gate.Wait(ctx); err != nil {
+			return nil
+		}
+	}
 	if c.Bus == nil {
 		return errors.New("intake: the scan consumer needs the bus")
 	}

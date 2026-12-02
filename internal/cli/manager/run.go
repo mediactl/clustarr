@@ -341,6 +341,8 @@ func processChecks(mgr ctrl.Manager, nc *nats.Conn, bus *natsbus.Bus) (ready, li
 // §5.4, §8.1), built once by register before any component and handed to
 // the components that dispatch or decide.
 type planes struct {
+	// gate is the start gate the loop opens and the intake waits on (D3).
+	gate *remediation.StartGate
 	// states is the one 5 s consumer-state read path: the queue gauge, the
 	// External Metrics API and the ledger share it.
 	states *extmetrics.StateCache
@@ -406,10 +408,14 @@ func newPlanes(mgr ctrl.Manager, bus events.Bus, o Options) (planes, error) {
 	top := o.BusTopology()
 	cand, _ := top.Consumer(events.ConsumerIntakeCandidate)
 	p.inbox = intake.NewInbox(cand.MaxAckPending)
-	if err := mgr.Add(&intake.CandidateConsumer{Bus: bus, Inbox: p.inbox, Topology: top}); err != nil {
+	// The start gate (the ADR-0025 batch, D3): under resume the intake
+	// binds once the loop's start has queued its plan; under full it is
+	// open at once.
+	p.gate = remediation.NewStartGate()
+	if err := mgr.Add(&intake.CandidateConsumer{Bus: bus, Inbox: p.inbox, Topology: top, Gate: p.gate}); err != nil {
 		return planes{}, fmt.Errorf("manager: add the candidate intake: %w", err)
 	}
-	if err := mgr.Add(&intake.ScanConsumer{Bus: bus, Topology: top, Applier: newScanApplier(mgr, bus, o)}); err != nil {
+	if err := mgr.Add(&intake.ScanConsumer{Bus: bus, Topology: top, Applier: newScanApplier(mgr, bus, o), Gate: p.gate}); err != nil {
 		return planes{}, fmt.Errorf("manager: add the scan intake: %w", err)
 	}
 	// The task-events intake (§8.2): nak and term advisories of every
@@ -422,7 +428,7 @@ func newPlanes(mgr ctrl.Manager, bus events.Bus, o Options) (planes, error) {
 	p.projector.Deps.Release = metadatastage.ReleaseDeadLetters(p.ledger)
 	p.book = dispatch.NewDeliveryBook()
 	p.tasks = &advisory.Intake{
-		Bus: bus, Admin: admin, Book: p.book, Topology: top, Projector: p.projector,
+		Gate: p.gate, Bus: bus, Admin: admin, Book: p.book, Topology: top, Projector: p.projector,
 		ByUID: advisory.CacheResolver{Reader: mgr.GetClient()},
 	}
 	if err := mgr.Add(p.tasks); err != nil {
@@ -517,7 +523,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 			return remediationmanager.Register(mgr, bus, remediationmanager.Options{
 				Options: o.Options, DataDir: o.DataDir,
 				Concurrency: o.RemediationConcurrency, BulkWritesPerSecond: o.RemediationBulkWritesPerSecond,
-				AuditPeriod: o.AuditPeriod, StartMode: o.RemediationStart,
+				AuditPeriod: o.AuditPeriod, StartMode: o.RemediationStart, StartGate: p.gate,
 				IndexCheck: remediationmanager.StoreIndexCheck(o.libraryStore, libindex.Default, mgr.GetScheme()),
 				IOWorkers:  o.RemediationIOWorkers,
 				// The planes the item stages admit, settle and wake through

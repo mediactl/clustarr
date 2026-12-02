@@ -177,6 +177,10 @@ type auditRelease struct {
 func (p *Pacer) Start(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
 	metrics.AuditPeriodSeconds.WithLabelValues().Set(p.period.Seconds())
 	go func() {
+		// A resumed start's pacer runs once its plan is queued (D3).
+		if p.w != nil && p.w.gate.Wait(ctx) != nil {
+			return
+		}
 		ticker := time.NewTicker(pacerTick)
 		defer ticker.Stop()
 		for {

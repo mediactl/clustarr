@@ -19,6 +19,7 @@ package remediation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -78,6 +79,10 @@ type Env struct {
 	// StartMode is how this start finds its work (--remediation-start, D1):
 	// the zero value is StartFull.
 	StartMode StartMode
+	// StartGate is the start gate the loop opens once a resumed start's
+	// plan is queued (D3), shared with the consumers that wait on it; nil
+	// is the loop's own.
+	StartGate *StartGate
 	// Events counts the Events recorded about each item, by the recorders
 	// the kinds are given (noted.go): an Event a pass emits is a write of
 	// that pass. Nil counts none.
@@ -188,6 +193,16 @@ func NewReconciler(c client.Client, env *Env, rec k8sevents.EventRecorder, cfg C
 		mode = env.StartMode
 	}
 	r.wakes.passesAll = mode.PassesAll()
+	r.wakes.mode = mode
+	if env != nil {
+		r.wakes.gate = env.StartGate
+	}
+	if r.wakes.gate == nil {
+		r.wakes.gate = NewStartGate()
+	}
+	if mode.PassesAll() {
+		r.wakes.gate.Open() // a full start: the old order holds
+	}
 	for _, m := range []StartMode{StartFull, StartResume} {
 		metrics.RemediationStartMode.WithLabelValues(string(m)).Set(map[bool]float64{true: 1}[m == mode])
 	}
@@ -774,6 +789,18 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		b = b.WatchesRawSource(r.wakes.tagSource(triggerOwed, owedSource{reader: r.Start}))
 		b = b.WatchesRawSource(r.wakes.tagSource(triggerReckon, reckonSource{keys: r.wakes.reckoned}))
 	}
+	planDone := make(chan struct{})
+	if r.wakes.mode == StartResume && r.Progress != nil && r.Start != nil {
+		// A resumed start's plan reaches the queue here, each key under its
+		// reason, through the fan-out (D3).
+		for _, reason := range planReasons {
+			r.wakes.named(reason)
+		}
+		b = b.WatchesRawSource(planSource{w: r.wakes, keys: r.wakes.planned, fanOut: func() *FanOut { return r.fanOut }, done: planDone})
+	} else {
+		// No plan to wait for: nothing holds the gate.
+		r.wakes.gate.Open()
+	}
 	if r.Progress != nil && r.Start != nil {
 		sh := &shadowStart{done: make(chan struct{}), reader: r.Start, missed: map[string]int{}, live: map[string]int{}}
 		r.wakes.mu.Lock()
@@ -828,11 +855,30 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 				return out, nil
 			}
 			if err := r.wakes.reckon(ctx, ws, get, list); err != nil {
-				// No reckoning: nothing is compared, and the start-up pass
-				// runs as it always has.
+				// No reckoning: under full nothing is compared, and the
+				// start-up pass runs as it always has; under resume the
+				// start falls back to passing every key (D5).
 				log.Warn("remediation: the start's reckoning could not be made; this start is not compared", "err", err)
+				if mode == StartResume {
+					reason := fallbackReckonFailed
+					if errors.Is(err, errReckonedLate) {
+						reason = fallbackReckonLate
+					}
+					r.wakes.fallBack(ctx, reason, func(ctx context.Context) ([]Key, error) { return r.allKeys(ctx, ws, list) })
+				}
 			}
 			close(sh.done)
+			if mode == StartResume {
+				// The gate opens once the plan's keys are queued: the
+				// records' wakers and the intake bind after them.
+				select {
+				case <-planDone:
+				case <-ctx.Done():
+					return nil
+				}
+				r.wakes.gate.Open()
+				log.Info("remediation: the start's plan is queued; the start gate opens")
+			}
 			<-ctx.Done()
 			return nil
 		})); err != nil {
@@ -844,6 +890,33 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		RecoverPanic:            new(true),
 		ReconciliationTimeout:   5 * time.Minute,
 	}).Complete(r)
+}
+
+// allKeys is every key of the watched kinds: the library kinds' from the
+// store (keys only) and the item custom resources' from the cache -- a
+// fallen-back start's whole pass (D5).
+func (r *Reconciler) allKeys(ctx context.Context, ws *watches, list func(ctx context.Context, m *watchMux) ([]client.Object, error)) ([]Key, error) {
+	var rows []string
+	var out []Key
+	for _, t := range ws.order {
+		m := ws.by[t]
+		if m.row {
+			rows = append(rows, m.kind)
+			continue
+		}
+		if !slices.Contains(itemKeyKinds, KeyKind(m.kind)) {
+			continue
+		}
+		objs, err := list(ctx, m)
+		if err != nil {
+			return out, err
+		}
+		for _, o := range objs {
+			out = append(out, Key{Kind: KeyKind(m.kind), Namespace: o.GetNamespace(), Name: o.GetName()})
+		}
+	}
+	keys, err := keysOfKinds(ctx, r.Start, rows)
+	return append(out, keys...), err
 }
 
 // observeTranscode hands the admission ledger the file's view from st, the

@@ -358,15 +358,16 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 			// every start read as uncompared for it (talos' set 7).
 			ok = true
 		}
-		if !ok {
+		if !ok && w.mode != StartResume {
 			// Never recorded: its first floor is written when this start
 			// settles. What changed in it is unknown, and what it wakes
-			// is every kind's keys, so nothing is compared (a resumed start
-			// passes it whole: the plan's no_cursor).
+			// is every kind's keys, so nothing is compared.
 			armed = false
 			w.uncompared(kindSource(m.kind))
 			continue
 		}
+		// Under resume a kind never recorded is replayed whole from 0: the
+		// plan passes it, the reason no_cursor (D2b, D5).
 		floor := c.Floor
 		if head < floor {
 			// The kind's versions went backwards while no manager ran (a
@@ -446,6 +447,12 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	plan := PlanStart(state, name)
 	if nameErr != nil {
 		return nameErr
+	}
+	if w.mode == StartResume {
+		for kind, reason := range plan.Fallback {
+			metrics.StartFallbackTotal.WithLabelValues(reason).Inc()
+			logging.FromContext(ctx).Warn("remediation: a library kind is passed whole at this start; the start does not count", "kind", kind, "reason", reason)
+		}
 	}
 	owed := state.Owed
 	wake := make(map[Key]bool, len(plan.Named))
@@ -545,6 +552,15 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	}
 	sh.early = nil
 	sh.armed, sh.wake, sh.due, sh.wide = armed, wake, dueSet, res.wide
+	if w.mode == StartResume {
+		// A resumed start passes its plan (D3): the judge, which measures a
+		// full start's plan against what the start-up pass wrote, is off.
+		sh.armed = false
+		select {
+		case w.planned <- plan.Named:
+		default:
+		}
+	}
 	sh.mu.Unlock()
 	metrics.StartShadowKeys.WithLabelValues("fanout").Set(float64(len(res.wide)))
 	metrics.StartShadowKeys.WithLabelValues("unknown").Set(float64(unknown))

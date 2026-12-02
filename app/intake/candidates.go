@@ -48,6 +48,10 @@ type CandidateConsumer struct {
 	Topology events.Topology
 	// Now is a seam for tests; nil is time.Now.
 	Now func() time.Time
+	// Gate is the start gate (the ADR-0025 batch, D3): the consumer binds
+	// once it opens, after a resumed start's plan is queued; nil binds at
+	// once.
+	Gate interface{ Wait(context.Context) error }
 }
 
 // NeedLeaderElection makes the consumer leader-only (§8.1).
@@ -57,6 +61,11 @@ func (c *CandidateConsumer) NeedLeaderElection() bool { return true }
 // candidate until ctx ends.
 func (c *CandidateConsumer) Start(ctx context.Context) error {
 	ctx = logging.Subsystem(ctx, "intake.candidates")
+	if c.Gate != nil {
+		if err := c.Gate.Wait(ctx); err != nil {
+			return nil
+		}
+	}
 	if c.Bus == nil || c.Inbox == nil {
 		return errors.New("intake: the candidate consumer needs the bus and the inbox")
 	}
