@@ -323,6 +323,14 @@ var (
 	// cutover each is a bug, alerted on at its first count.
 	LibraryOwnershipRefusals = newCounterVec("clustarr_library_ownership_refusals_total",
 		"Library writes the native storage refused for leaving their writer's share, by kind, manager and subresource.", "kind", "manager", "subresource")
+	// LibraryIndexLag is how long the leader's indexer has been behind its
+	// kind's feed (the ADR-0025 batch, B2): 0 while it is at the head.
+	LibraryIndexLag = newGaugeVec("clustarr_library_index_lag_seconds",
+		"How long the library indexer has been behind the kind's change feed, by kind; 0 at the head.", "kind")
+	// LibraryIndexRowsWritten counts the objects whose index rows the
+	// indexer wrote (each object's rows replaced whole), by kind.
+	LibraryIndexRowsWritten = newCounterVec("clustarr_library_index_rows_written_total",
+		"Objects whose library index rows the indexer wrote, by kind.", "kind")
 	LibraryOwnershipErrors = newCounterVec("clustarr_library_ownership_errors_total",
 		"Library writes the ownership observer could not check (an unreadable ownership record, a panic), by kind.", "kind")
 	// LibraryRelistsTotal counts the lists a library kind's informer made

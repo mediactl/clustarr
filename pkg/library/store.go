@@ -382,9 +382,19 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole, contractRole stri
 	if err := markStorage(ctx, tx, StorageJSON); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, ixStateDDL); err != nil {
+		return fmt.Errorf("library: migrate: %w", err)
+	}
 	for _, sch := range s.schemas.Sorted() {
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(kindDDL, sch.Table, sch.GVK.Kind)); err != nil {
 			return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
+		}
+		// Its index table (the ADR-0025 batch, B2), which the leader's
+		// indexer fills from the feed.
+		for _, stmt := range sch.ixDDL() {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("library: migrate %s: index table: %w", sch.GVK.Kind, err)
+			}
 		}
 		// One index per selectable field, so a list by one reads the rows
 		// it answers with (selectableIndexes). The first migration of a
