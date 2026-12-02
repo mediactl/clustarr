@@ -13,7 +13,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/component: manager
+      app.kubernetes.io/component: livetv
   policyTypes:
     - Ingress
   ingress:
@@ -26,9 +26,5 @@ spec:
         - port: livetv
           protocol: TCP
     - ports:
-        - port: extmetrics
-          protocol: TCP
         - port: metrics
-          protocol: TCP
-        - port: health
           protocol: TCP

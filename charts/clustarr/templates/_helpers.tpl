@@ -71,18 +71,13 @@ adding the chart version here would break every upgrade.
 */}}
 {{/*
 clustarr.managerPorts is the manager container's ports besides metrics and
-health, as a JSON list: the External Metrics API's and the Live TV tuner's.
-The Deployment and the Live TV NetworkPolicy both read it, so the policy
-leaves every port the manager declares open (Live TV spec §5.3; held by
-test/guards/livetv).
+health, as a JSON list: the External Metrics API's. The Live TV tuner's port
+is the executor's (templates/livetv.yaml; ADR-0025 part 8).
 */}}
 {{- define "clustarr.managerPorts" -}}
 {{- $ports := list }}
 {{- if .Values.autoscaling.enabled }}
 {{- $ports = append $ports (dict "name" "extmetrics" "containerPort" 6443) }}
-{{- end }}
-{{- if .Values.livetv.enabled }}
-{{- $ports = append $ports (dict "name" "livetv" "containerPort" (int .Values.livetv.port)) }}
 {{- end }}
 {{- toJson $ports }}
 {{- end }}
@@ -536,14 +531,6 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
-        {{- if .leaderElect }}
-        {{- /* The leader publishes this address as the livetv Service's
-               endpoint (control-plane placement design §5.4). */}}
-        - name: POD_IP
-          valueFrom:
-            fieldRef:
-              fieldPath: status.podIP
-        {{- end }}
         {{- if .nodeName }}
         - name: NODE_NAME
           valueFrom:

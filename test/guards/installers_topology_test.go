@@ -79,6 +79,9 @@ var workloadTable = map[string]workloadRow{
 	"agent-caption":  {image: nativeRepo, command: binpath.Agent, strategy: appsv1.RollingUpdateDeploymentStrategyType, grace: 115, domain: "caption", autoscaled: true, automemlimit: "0.60"},
 	"markers":        {image: nativeRepo, command: binpath.Markers, strategy: appsv1.RollingUpdateDeploymentStrategyType, grace: 60, domain: "markers", autoscaled: true, automemlimit: "0.50"},
 	"ui":             {image: clustarrRepo, command: binpath.UI, replicas: 1, strategy: appsv1.RollingUpdateDeploymentStrategyType, grace: 30},
+	// The Live TV executor (ADR-0025 part 8): one replica, Recreate, since
+	// one process holds a provider's upstream connections.
+	"livetv": {image: clustarrRepo, command: binpath.LiveTV, replicas: 1, strategy: appsv1.RecreateDeploymentStrategyType, grace: 30},
 }
 
 // installers renders both default installs: the chart as release
@@ -573,7 +576,7 @@ func TestEveryClustarrDeploymentCarriesNATSURL(t *testing.T) {
 // without it the binary dials a default Service no installer creates, and
 // nats.go's retry hides the failure -- and one installer names one endpoint.
 func TestEveryClustarrContainerCarriesNATSURL(t *testing.T) {
-	binaries := map[string]bool{binpath.Manager: true, binpath.UI: true, binpath.Agent: true, binpath.Markers: true, binpath.Transcode: true}
+	binaries := map[string]bool{binpath.Manager: true, binpath.UI: true, binpath.LiveTV: true, binpath.Agent: true, binpath.Markers: true, binpath.Transcode: true}
 	for name, r := range installers(t) {
 		t.Run(name, func(t *testing.T) {
 			urls := map[string]string{}

@@ -41,6 +41,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 
@@ -53,6 +54,20 @@ type rendered struct {
 	deployments []appsv1.Deployment
 	services    []corev1.Service
 	policies    []networkingv1.NetworkPolicy
+	roles       []rbacv1.Role
+	bindings    []rbacv1.RoleBinding
+}
+
+// executor is the Live TV executor's Deployment and its one container.
+func (r rendered) executor(t *testing.T) (*appsv1.Deployment, *corev1.Container) {
+	t.Helper()
+	for i := range r.deployments {
+		if r.deployments[i].Spec.Template.Labels["app.kubernetes.io/component"] == "livetv" {
+			return &r.deployments[i], &r.deployments[i].Spec.Template.Spec.Containers[0]
+		}
+	}
+	t.Fatalf("%s renders no livetv Deployment", r.name)
+	return nil, nil
 }
 
 func (r rendered) manager(t *testing.T) (*appsv1.Deployment, *corev1.Container) {
@@ -141,6 +156,14 @@ func decode(t *testing.T, name string, in []byte) rendered {
 			var p networkingv1.NetworkPolicy
 			into(&p)
 			r.policies = append(r.policies, p)
+		case "Role":
+			var role rbacv1.Role
+			into(&role)
+			r.roles = append(r.roles, role)
+		case "RoleBinding":
+			var b rbacv1.RoleBinding
+			into(&b)
+			r.bindings = append(r.bindings, b)
 		}
 	}
 }
@@ -173,59 +196,126 @@ func portNamed(c *corev1.Container, name string) (corev1.ContainerPort, bool) {
 	return corev1.ContainerPort{}, false
 }
 
-// TestLiveTVServiceIsSelectorLessInBothInstallers is the control-plane
-// placement design's §5.4: the tuner listens on the leading manager alone,
-// so the livetv Service selects no pod -- the leader publishes itself as its
-// EndpointSlice from $POD_IP -- in both installers. kustomize's lives in
-// config/livetv, where no includeSelectors label can create a selector.
-func TestLiveTVServiceIsSelectorLessInBothInstallers(t *testing.T) {
+// TestLiveTVServiceSelectsTheExecutorInBothInstallers (ADR-0025 part 8): the
+// tuner runs in the Live TV executor, so the one livetv Service -- every
+// IPTVProvider's status.address -- selects the executor's pod, on the port
+// the executor binds; the manager declares no tuner port and still names the
+// Service, whose EndpointSlices tell it whether the executor is reachable.
+// The executor is one replica replaced by Recreate, since one process holds
+// a provider's upstream connections.
+func TestLiveTVServiceSelectsTheExecutorInBothInstallers(t *testing.T) {
 	for _, r := range installers(t) {
 		t.Run(r.name, func(t *testing.T) {
-			_, ctr := r.manager(t)
+			_, mgr := r.manager(t)
+			dep, ctr := r.executor(t)
 			svc := r.livetvService(t)
-			assert.Empty(t, svc.Spec.Selector, "the leader is the livetv Service's endpoint, not every manager pod")
-			var podIP *corev1.EnvVar
-			for i := range ctr.Env {
-				if ctr.Env[i].Name == "POD_IP" {
-					podIP = &ctr.Env[i]
+			require.True(t, subset(svc.Spec.Selector, dep.Spec.Template.Labels), "the livetv Service selects the executor's pod: %v", svc.Spec.Selector)
+			mdep, _ := r.manager(t)
+			assert.False(t, subset(svc.Spec.Selector, mdep.Spec.Template.Labels), "and never the manager's")
+			var http *corev1.ServicePort
+			for i := range svc.Spec.Ports {
+				if svc.Spec.Ports[i].Name == "http" {
+					http = &svc.Spec.Ports[i]
 				}
 			}
-			require.NotNil(t, podIP, "the manager knows its pod IP")
-			require.NotNil(t, podIP.ValueFrom)
-			require.NotNil(t, podIP.ValueFrom.FieldRef)
-			assert.Equal(t, "status.podIP", podIP.ValueFrom.FieldRef.FieldPath)
-			require.Len(t, svc.Spec.Ports, 1)
-			assert.Equal(t, "http", svc.Spec.Ports[0].Name, "the EndpointSlice's port name")
-			assert.Equal(t, int32(80), svc.Spec.Ports[0].Port, "status.address is the Service on port 80")
-			assert.Equal(t, "livetv", svc.Spec.Ports[0].TargetPort.String())
+			require.NotNil(t, http)
+			assert.Equal(t, int32(80), http.Port, "status.address is the Service on port 80")
+			assert.Equal(t, "livetv", http.TargetPort.String())
 
 			port, ok := portNamed(ctr, "livetv")
-			require.True(t, ok, "the manager container declares a livetv port")
+			require.True(t, ok, "the executor's container declares a livetv port")
 			bind, ok := arg(ctr.Args, "livetv-bind-address")
 			require.True(t, ok, "--livetv-bind-address")
 			_, p, err := net.SplitHostPort(bind)
 			require.NoError(t, err)
 			assert.Equal(t, p, strconv.Itoa(int(port.ContainerPort)), "the tuner listens on the port the Service targets")
-			name, _ := arg(ctr.Args, "livetv-service")
+			_, ok = portNamed(mgr, "livetv")
+			assert.False(t, ok, "the manager holds no tuner")
+			name, _ := arg(mgr.Args, "livetv-service")
 			assert.Equal(t, svc.Name, name, "--livetv-service names the Service")
-			_, has := arg(ctr.Args, "livetv-port-range")
-			assert.False(t, has, "no port range: Plex is given each block's path")
+
+			require.NotNil(t, dep.Spec.Replicas)
+			assert.Equal(t, int32(1), *dep.Spec.Replicas, "one process holds a provider's upstream connections")
+			assert.Equal(t, appsv1.RecreateDeploymentStrategyType, dep.Spec.Strategy.Type, "never two executors at once")
 		})
 	}
 }
 
-func TestLiveTVPolicyListsEveryManagerPort(t *testing.T) {
+// TestTheExecutorReadsSecretsAndNothingElse (ADR-0025 part 8): the Live TV
+// executor's ServiceAccount is bound to one Role in its namespace, and the
+// Role's one rule is get on Secrets -- no list, no watch, no custom
+// resource, nothing written. Both installers.
+func TestTheExecutorReadsSecretsAndNothingElse(t *testing.T) {
+	for _, r := range installers(t) {
+		t.Run(r.name, func(t *testing.T) {
+			dep, _ := r.executor(t)
+			sa := dep.Spec.Template.Spec.ServiceAccountName
+			require.NotEmpty(t, sa)
+			var bound []string
+			for _, b := range r.bindings {
+				for _, s := range b.Subjects {
+					if s.Kind == "ServiceAccount" && s.Name == sa {
+						require.Equal(t, "Role", b.RoleRef.Kind, "a Role in its namespace, not a ClusterRole")
+						bound = append(bound, b.RoleRef.Name)
+					}
+				}
+			}
+			require.Len(t, bound, 1, "the executor's ServiceAccount is bound once")
+			var role *rbacv1.Role
+			for i := range r.roles {
+				if r.roles[i].Name == bound[0] {
+					role = &r.roles[i]
+				}
+			}
+			require.NotNil(t, role, "the bound Role is rendered")
+			assert.Equal(t, []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"}}}, role.Rules)
+		})
+	}
+}
+
+// TestTheExecutorRollsOnlyWithItsOwnImage (ADR-0025 part 8): a roll of the
+// executor cuts every stream being watched, so it must not roll with every
+// chart version or with the manager's image. Its pod template carries no
+// helm.sh/chart label, and its image is image.livetv: its own tag when set,
+// the clustarr image's otherwise.
+func TestTheExecutorRollsOnlyWithItsOwnImage(t *testing.T) {
+	plain := installers(t)[0]
+	dep, ctr := plain.executor(t)
+	assert.NotContains(t, dep.Spec.Template.Labels, "helm.sh/chart", "a chart version in the pod template rolls the executor with every chart")
+
+	moved := installers(t, "--set", "image.clustarr.tag=sha-manager", "--set", "image.livetv.tag=sha-livetv")[0]
+	mdep, mctr := moved.executor(t)
+	assert.True(t, strings.HasSuffix(mctr.Image, ":sha-livetv"), "the executor runs image.livetv's tag: %s", mctr.Image)
+	assert.Equal(t, "sha-livetv", mdep.Spec.Template.Labels["app.kubernetes.io/version"])
+	_, mgr := moved.manager(t)
+	assert.True(t, strings.HasSuffix(mgr.Image, ":sha-manager"))
+
+	// Moving the manager's image alone changes nothing of the executor's pod
+	// template once its own tag is set.
+	other := installers(t, "--set", "image.clustarr.tag=sha-manager-2", "--set", "image.livetv.tag=sha-livetv")[0]
+	odep, _ := other.executor(t)
+	assert.Equal(t, mdep.Spec.Template, odep.Spec.Template, "the manager's image moved the executor's pod template")
+	_ = ctr
+}
+
+// TestLiveTVPolicyGuardsTheExecutorsTunerPort (Live TV spec §5.3): the tuner
+// has no authentication, so its port admits Plex's pods alone; the policy
+// selects the executor's pod, and a policy that selects a pod denies every
+// port it does not list, so the executor's other ports are listed open.
+func TestLiveTVPolicyGuardsTheExecutorsTunerPort(t *testing.T) {
 	for _, r := range installers(t, "--set", "autoscaling.enabled=true") {
 		t.Run(r.name, func(t *testing.T) {
-			dep, ctr := r.manager(t)
+			dep, ctr := r.executor(t)
+			mdep, _ := r.manager(t)
 			var pol *networkingv1.NetworkPolicy
 			for i := range r.policies {
+				assert.False(t, subset(r.policies[i].Spec.PodSelector.MatchLabels, mdep.Spec.Template.Labels), "no policy selects the manager: it holds no tuner")
 				if subset(r.policies[i].Spec.PodSelector.MatchLabels, dep.Spec.Template.Labels) {
-					require.Nil(t, pol, "one policy selects the manager")
+					require.Nil(t, pol, "one policy selects the executor")
 					pol = &r.policies[i]
 				}
 			}
-			require.NotNil(t, pol, "a NetworkPolicy selects the manager pod")
+			require.NotNil(t, pol, "a NetworkPolicy selects the executor's pod")
 			assert.Equal(t, []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, pol.Spec.PolicyTypes)
 
 			others := map[string]bool{}
@@ -258,11 +348,11 @@ func TestLiveTVPolicyListsEveryManagerPort(t *testing.T) {
 					assert.Empty(t, rule.From[0].NamespaceSelector.MatchExpressions)
 				} else {
 					open++
-					assert.Equal(t, others, ports, "every other manager port stays open: %v", slices.Sorted(maps.Keys(others)))
+					assert.Equal(t, others, ports, "every other port of the executor stays open: %v", slices.Sorted(maps.Keys(others)))
 				}
 			}
 			assert.Equal(t, 1, guarded, "one rule for the tuner port")
-			assert.Equal(t, 1, open, "one rule for the manager's other ports")
+			assert.Equal(t, 1, open, "one rule for the executor's other ports")
 		})
 	}
 }
@@ -275,6 +365,9 @@ func TestLiveTVDisabledRendersNoPolicyAndPortZero(t *testing.T) {
 	assert.Equal(t, "0", bind)
 	_, ok := portNamed(ctr, "livetv")
 	assert.False(t, ok, "no tuner port")
+	for _, d := range r.deployments {
+		assert.NotEqual(t, "livetv", d.Spec.Template.Labels["app.kubernetes.io/component"], "no executor")
+	}
 	for _, s := range r.services {
 		assert.False(t, strings.HasSuffix(s.Name, "livetv"), "no livetv Service: %s", s.Name)
 	}

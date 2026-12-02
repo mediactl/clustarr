@@ -175,11 +175,10 @@ func (r *Runner) now() time.Time {
 	return time.Now()
 }
 
-// NeedLeaderElection is for a manager that still holds the tuner in its own
-// process: the executor then runs where the tuner does, behind the lease,
-// since one process holds a provider's upstream connections. cmd/livetv has
-// no lease and calls Start itself.
-func (r *Runner) NeedLeaderElection() bool { return true }
+// NeedLeaderElection is false: cmd/livetv holds no lease and calls Start
+// itself. It is one replica, since one process holds a provider's upstream
+// connections.
+func (r *Runner) NeedLeaderElection() bool { return false }
 
 // Synced closes once the plans on record when Start began are applied (or
 // refused): from then the executor serves what the manager last decided.

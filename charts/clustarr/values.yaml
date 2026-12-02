@@ -86,6 +86,14 @@ image:
   native:
     repository: mediactl/clustarr/native
     tag: ""
+  # The Live TV executor's: the clustarr image under a tag of its own, so a
+  # deploy that moves image.clustarr.tag for the manager or the ui does not
+  # roll the executor, whose roll cuts every stream being watched. Move it
+  # when app/livetv, pkg/iptv or what they link changed. Empty follows
+  # image.clustarr.tag.
+  livetv:
+    repository: mediactl/clustarr
+    tag: ""
 imagePullSecrets: []
 
 # --------------------------------------------------------------------------
@@ -722,19 +730,38 @@ manager:
   tolerations: []
   affinity: {}
 
-# Live TV (spec 2026-10-07): the manager runs the IPTVProvider and IPTVChannel
-# controllers and an HDHomeRun tuner that cluster-plex adds to Plex as DVRs.
+# Live TV (spec 2026-10-07; ADR-0025 part 8): the manager runs the
+# IPTVProvider, IPTVChannel and lineup controllers, and the Live TV executor
+# (cmd/livetv, one pod) runs the HDHomeRun tuner that cluster-plex adds to
+# Plex as DVRs.
 livetv:
-  # false renders --livetv-bind-address=0: no tuner, Service or policy.
+  # false renders --livetv-bind-address=0 on the manager and no executor,
+  # Service or policy.
   enabled: true
-  # The tuner's port in the manager pod; the <release>-livetv Service maps
-  # port 80 to it. Plex is given each block at /hdhr/<deviceID> on the
+  # The tuner's port in the executor's pod; the <release>-livetv Service
+  # maps port 80 to it. Plex is given each block at /hdhr/<deviceID> on the
   # Service (status.blocks[].uri).
   port: 5004
+  # The executor's resources: a first guess, to be set from measurements
+  # (the executor design, E2). It holds the stream buffers (about 128Mi) and
+  # the renders that were the manager's; no CPU limit, since a throttled
+  # relay stalls every stream it carries.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
+  # Placement profile (placement.profiles), used only with
+  # placement.enabled: the workers', since it relays every stream.
+  placement: workers
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
   networkPolicy:
-    # A NetworkPolicy on the manager pod that admits the tuner port only from
-    # allowFrom, and keeps every other manager port open. false for a CNI
-    # that enforces no policies.
+    # A NetworkPolicy on the executor's pod that admits the tuner port only
+    # from allowFrom, and keeps its metrics port open. false for a CNI that
+    # enforces no policies.
     enabled: true
     # Peers allowed to reach the tuner port (NetworkPolicyPeer list).
     # Default: cluster-plex's Plex pods, in whichever namespace Plex runs.

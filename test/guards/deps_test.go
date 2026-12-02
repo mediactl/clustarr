@@ -189,20 +189,13 @@ func TestManagerLinksNoAgentCode(t *testing.T) {
 		// planners and admission are the manager's (§4.4).
 		regexp.MustCompile(`^app/transcode/(jobspec|task|grafttask|transcodeplan|graftplan|admission)$`),
 		regexp.MustCompile(`^app/caption/(providerset|throttle|itemindex|datapath|subtitleplan)$`),
-		// Live TV runs in the manager beside its controllers (Live TV design
-		// 2026-10-07, §5): the tuner serves each block's HDHomeRun device and
-		// guide, the relay shares one upstream per channel, and index is the
-		// controllers' field indexes; leaderendpoint publishes the leader as
-		// the livetv Service's endpoint (control-plane placement design §5.4).
-		regexp.MustCompile(`^app/livetv/(index|leaderendpoint|relay|tuner)$`),
-		// tunerconfig is the tuner's Config as data and the plan record it
-		// travels in to the Live TV executor (ADR-0025 part 8): the provider
-		// controller builds and writes it.
-		regexp.MustCompile(`^app/livetv/tunerconfig$`),
-		// statussource is the controllers' view of the executor's status
-		// records. executor is the Live TV executor's core, which runs here
-		// over the tuner until cmd/livetv holds both (part 8, E1).
-		regexp.MustCompile(`^app/livetv/(statussource|executor)$`),
+		// Live TV's controllers are the manager's; the tuner, its relay and
+		// the executor's core are cmd/livetv's (ADR-0025 part 8;
+		// TestTheManagerLinksNoTuner). index is the controllers' field
+		// indexes, tunerconfig the tuner's Config as data and the plan record
+		// the provider controller writes, statussource the controllers' view
+		// of the executor's status records.
+		regexp.MustCompile(`^app/livetv/(index|tunerconfig|statussource)$`),
 	})
 }
 

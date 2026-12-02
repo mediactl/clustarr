@@ -39,7 +39,7 @@ import (
 func TestEveryBinaryImportsAutomemlimit(t *testing.T) {
 	mains, err := filepath.Glob(filepath.Join(installtest.RepoRoot(t), "cmd", "*", "main.go"))
 	require.NoError(t, err)
-	require.Len(t, mains, 5, "manager, agent, ui, markers, transcode")
+	require.Len(t, mains, 6, "manager, agent, ui, livetv, markers, transcode")
 	for _, path := range mains {
 		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		require.NoError(t, err)
