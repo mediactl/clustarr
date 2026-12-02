@@ -184,7 +184,7 @@ func TestLibraryPageHasTheMassEditor(t *testing.T) {
 	headEnd := strings.Index(body, "</head>")
 	require.GreaterOrEqual(t, headEnd, 0)
 	head := body[:headEnd]
-	require.Regexp(t, regexp.MustCompile(`<script[^>]*src="/static/library.js"`), head)
+	require.Regexp(t, regexp.MustCompile(`<script[^>]*src="/static/library\.js\?v=[0-9a-f]+"`), head)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/library.js", nil))
 	require.Equal(t, http.StatusOK, rec.Code)

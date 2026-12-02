@@ -35,20 +35,36 @@ import (
 // the Apple web-app tags ui/views/layout.templ puts in every page's head,
 // and opens the installed app standalone: no browser chrome, the page
 // drawn under the status bar (viewport-fit=cover), the shell's own back
-// buttons and tab bar its navigation. No service worker: an installed app
-// needs none on iOS, and the ui is live data (htmx, the SSE stream) that a
-// cache would only serve stale.
+// buttons and tab bar its navigation. It had no service worker until
+// 2026-12-02 ("the ui is live data ... that a cache would only serve
+// stale"); the one it has keeps to that (ui/sw.go): code and artwork from
+// its cache, a page only when the ui cannot be reached, and marked so.
+//
+// Shortcuts are the pages an installed app's icon offers on a long press
+// or a right click (Chromium, and Safari on macOS; iOS shows none), and
+// launch_handler opens one in the window the app already has (Chromium).
 type webManifest struct {
-	ID              string         `json:"id"`
-	Name            string         `json:"name"`
-	ShortName       string         `json:"short_name"`
-	Description     string         `json:"description"`
-	StartURL        string         `json:"start_url"`
-	Scope           string         `json:"scope"`
-	Display         string         `json:"display"`
-	BackgroundColor string         `json:"background_color"`
-	ThemeColor      string         `json:"theme_color"`
-	Icons           []manifestIcon `json:"icons"`
+	ID              string             `json:"id"`
+	Name            string             `json:"name"`
+	ShortName       string             `json:"short_name"`
+	Description     string             `json:"description"`
+	StartURL        string             `json:"start_url"`
+	Scope           string             `json:"scope"`
+	Display         string             `json:"display"`
+	BackgroundColor string             `json:"background_color"`
+	ThemeColor      string             `json:"theme_color"`
+	Icons           []manifestIcon     `json:"icons"`
+	Shortcuts       []manifestShortcut `json:"shortcuts"`
+	LaunchHandler   manifestLaunch     `json:"launch_handler"`
+}
+
+type manifestShortcut struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+type manifestLaunch struct {
+	ClientMode []string `json:"client_mode"`
 }
 
 type manifestIcon struct {
@@ -76,6 +92,13 @@ var appManifest = webManifest{
 		{Src: "/static/icons/icon-512.png", Sizes: "512x512", Type: "image/png", Purpose: "any"},
 		{Src: "/static/icons/icon-maskable-512.png", Sizes: "512x512", Type: "image/png", Purpose: "maskable"},
 	},
+	Shortcuts: []manifestShortcut{
+		{Name: "Movies", URL: "/library/movies"},
+		{Name: "TV", URL: "/library/tv"},
+		{Name: "Downloads", URL: "/activity/downloads"},
+		{Name: "TV Guide", URL: "/livetv/guide"},
+	},
+	LaunchHandler: manifestLaunch{ClientMode: []string{"navigate-existing", "auto"}},
 }
 
 // canvasColor is the shell's canvas (layout.templ's theme-color).

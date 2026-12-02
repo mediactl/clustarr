@@ -987,6 +987,11 @@ ui:
   # (--pipeline-history), newest first: two pages at the default page size.
   # 0 shows in-flight entries only. Nothing in the cluster is deleted.
   pipelineHistory: 100
+  # The web app's service worker (--service-worker): static files and
+  # artwork from the browser's cache, and a page's last copy when the ui
+  # cannot be reached. false retires it: /sw.js then unregisters the worker
+  # a browser holds and deletes its caches, at that browser's next page.
+  serviceWorker: true
   # automemlimit is the share of resources.limits.memory the ui takes as
   # its Go memory limit (AUTOMEMLIMIT, in place of 0.9). A large library's
   # ui rests at whatever the share allows; a lower share trades some

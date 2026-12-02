@@ -18,10 +18,15 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"io/fs"
 	"mime"
 	"net/http"
+	"sort"
+
+	"github.com/mediactl/clustarr/pkg/version"
 )
 
 // staticFiles embeds ui/static's committed contents into the clustarr
@@ -59,24 +64,98 @@ func init() {
 	}
 }
 
-// staticCacheControl is set on every response staticHandler serves. These
-// assets change only when a new clustarr binary is deployed (they are
-// embedded via go:embed, not read from disk), so a redeploy always
-// invalidates the old bytes along with the old binary -- there is no way
-// for a client to observe a stale asset next to a new one the way there
-// would be for a file served from a writable volume. An hour is long
-// enough to spare a browser from refetching htmx on every page navigation,
-// short enough that a support session debugging "the UI looks wrong" is
-// never stuck more than an hour behind a fix.
+// staticCacheControl is set on a static file asked for by its bare path
+// (a font from the stylesheet, an icon from the manifest, the provider
+// logos). These assets change only when a new clustarr binary is deployed
+// (they are embedded via go:embed, not read from disk); an hour is long
+// enough to spare a browser from refetching them on every page, short
+// enough that a reader is never more than an hour behind a fix.
 const staticCacheControl = "public, max-age=3600"
 
+// staticImmutable is set on a static file asked for by the digest of the
+// bytes this binary holds (?v=, views.Build.Static): the URL names exactly
+// these bytes, so a browser never asks again. Every stylesheet and script
+// the shell's head links is asked for that way (2026-12-02), so a deploy's
+// new page names new URLs at once, where a bare path left the old script
+// in the browser's cache for up to the hour beside the new page.
+const staticImmutable = "public, max-age=31536000, immutable"
+
+// staticMismatch is set when ?v= names other bytes than this binary's: a
+// page drawn by another build's replica during a roll. It is answered with
+// this binary's file, as a bare path would be, and never kept, so the
+// digest's URL never holds bytes it does not name.
+const staticMismatch = "no-cache"
+
+// staticDigests is each embedded static file's digest by its path under
+// /static/ ("app.css", "fonts/inter-latin.woff2"): the ?v= a page names it
+// with. staticBuild names this build to the browser: the digests and the
+// binary's version in one, so it changes when a script, the stylesheet or
+// the templates do. It is every response's Clustarr-Build header and the
+// document's data-build (withBuild), the name of the service worker's
+// caches and how a page tells that the ui was rolled under it (pwa.js).
+var staticDigests, staticBuild = digestStatic()
+
+func digestStatic() (map[string]string, string) {
+	sub, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		panic("ui: static/ not found in embedded FS: " + err.Error())
+	}
+	digests := map[string]string{}
+	err = fs.WalkDir(sub, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(sub, path)
+		if err != nil {
+			return err
+		}
+		digests[path] = digestOf(b)
+		return nil
+	})
+	if err != nil {
+		panic("ui: digest the embedded static files: " + err.Error())
+	}
+	// The worker's own source names the build too: its caches are named
+	// for the build, and a worker that keeps things differently must not
+	// find another's.
+	named := map[string]string{"/sw.js": digestOf([]byte(workerSource))}
+	for name, digest := range digests {
+		named[name] = digest
+	}
+	return digests, buildID(named, version.String())
+}
+
+func digestOf(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
+}
+
+// buildID is the build a set of static digests and a binary version name.
+func buildID(digests map[string]string, binary string) string {
+	names := make([]string, 0, len(digests))
+	for name := range digests {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	h := sha256.New()
+	h.Write([]byte(binary))
+	for _, name := range names {
+		h.Write([]byte{0})
+		h.Write([]byte(name))
+		h.Write([]byte{0})
+		h.Write([]byte(digests[name]))
+	}
+	return hex.EncodeToString(h.Sum(nil)[:6])
+}
+
 // staticHandler serves ui/static's embedded contents at the paths
-// ui/routes.go mounts it under (today, "/static/"), setting
-// [staticCacheControl] on every response. It panics if staticFiles does not
-// contain a "static" directory, which can only happen if the go:embed
-// directive above and this function's fs.Sub call disagree about that path
-// -- a compile-time-checkable mistake, not a runtime condition a caller
-// could hit by making a request.
+// ui/routes.go mounts it under (today, "/static/"): [staticImmutable] when
+// ?v= is this binary's digest of the file, [staticMismatch] when it is
+// another's, [staticCacheControl] on a bare path. It panics if staticFiles
+// does not contain a "static" directory, which can only happen if the
+// go:embed directive above and this function's fs.Sub call disagree about
+// that path -- a compile-time-checkable mistake, not a runtime condition a
+// caller could hit by making a request.
 func staticHandler() http.Handler {
 	sub, err := fs.Sub(staticFiles, "static")
 	if err != nil {
@@ -84,7 +163,14 @@ func staticHandler() http.Handler {
 	}
 	fileServer := http.FileServerFS(sub)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", staticCacheControl)
+		cc := staticCacheControl
+		if v := r.URL.Query().Get("v"); v != "" {
+			cc = staticMismatch
+			if v == staticDigests[r.URL.Path] {
+				cc = staticImmutable
+			}
+		}
+		w.Header().Set("Cache-Control", cc)
 		fileServer.ServeHTTP(w, r)
 	})
 }

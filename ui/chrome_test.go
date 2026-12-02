@@ -226,7 +226,7 @@ func TestLibraryPageHasSidebarRowsASectionStripAndAJumpBar(t *testing.T) {
 	require.NotContains(t, body, `data-letter=`, "cards carry no letter; the thumb is positional")
 	headEnd := strings.Index(body, "</head>")
 	require.GreaterOrEqual(t, headEnd, 0)
-	require.Regexp(t, regexp.MustCompile(`<script[^>]*src="/static/jump.js"`), body[:headEnd], "the scroll tracker loads in the head")
+	require.Regexp(t, regexp.MustCompile(`<script[^>]*src="/static/jump\.js\?v=[0-9a-f]+"`), body[:headEnd], "the scroll tracker loads in the head")
 	// The letters are plain text in a column, as the Plex apps' A-Z bar
 	// is since their redesign (owner, 2026-11-04), not Radarr's button
 	// group.

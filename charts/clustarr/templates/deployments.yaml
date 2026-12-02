@@ -366,6 +366,11 @@ spec:
         {{- with .Values.ui.metrics.url }}
         {{- $uiArgs = append $uiArgs (printf "--metrics-url=%s" .) }}
         {{- end }}
+        {{- /* --service-worker is rendered only to turn the worker off: the
+             binary's default is on, and an unset value leaves it there. */}}
+        {{- if eq (toString .Values.ui.serviceWorker) "false" }}
+        {{- $uiArgs = append $uiArgs "--service-worker=false" }}
+        {{- end }}
         args:
           {{- toYaml $uiArgs | nindent 8 }}
         env:

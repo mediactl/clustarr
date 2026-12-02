@@ -140,7 +140,7 @@ func TestTheDashboardShowsWhatIsRunningPendingFailedAndSkipped(t *testing.T) {
 	assert.Regexp(t, `>why tenma</span>\s*<span[^>]*data-percent>42%</span>`, body)
 	assert.Regexp(t, `>2.00 MiB/s · ETA 1m30s</span>\s*<span[^>]*data-percent>0%</span>`, body)
 	assert.Contains(t, body, `hx-get="/dashboard/summary"`, "the summary refreshes itself")
-	assert.Contains(t, body, `<script src="/static/dashboard.js" defer>`, "the script that keeps a card's tab across refreshes")
+	assert.Regexp(t, `<script src="/static/dashboard\.js\?v=[0-9a-f]+" defer>`, body, "the script that keeps a card's tab across refreshes")
 	assert.Contains(t, body, "Metrics are not configured", "no --metrics-url")
 	assert.Regexp(t, `<a href="/dashboard" [^>]*data-active[ >]`, body, "the sidebar marks the Dashboard")
 }

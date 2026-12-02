@@ -48,7 +48,9 @@
     var entry = { at: performance.now(), promise: null };
     entry.promise = fetch(path, {
       credentials: "same-origin",
-      headers: { "HX-Request": "true", "HX-Preloaded": "true", "HX-Current-URL": window.location.href },
+      // As htmx asks for a row's page, target and all: the service worker
+      // keeps a page body by that (ui/sw.js).
+      headers: { "HX-Request": "true", "HX-Target": "page-body", "HX-Preloaded": "true", "HX-Current-URL": window.location.href },
     }).then(function (r) {
       if (!r.ok) throw new Error("navcache: " + r.status);
       return r.text().then(function (text) {
