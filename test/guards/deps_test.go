@@ -195,6 +195,10 @@ func TestManagerLinksNoAgentCode(t *testing.T) {
 		// controllers' field indexes; leaderendpoint publishes the leader as
 		// the livetv Service's endpoint (control-plane placement design §5.4).
 		regexp.MustCompile(`^app/livetv/(index|leaderendpoint|relay|tuner)$`),
+		// tunerconfig is the tuner's Config as data and the plan record it
+		// travels in to the Live TV executor (ADR-0025 part 8): the provider
+		// controller builds and writes it.
+		regexp.MustCompile(`^app/livetv/tunerconfig$`),
 	})
 }
 

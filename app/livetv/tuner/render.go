@@ -440,6 +440,9 @@ func (t *Tuner) render(p *provider) {
 		Channels:        states,
 		Plex:            plexSnap,
 		GuideSources:    p.guideSourcesSnapshot(cfg),
+		// The plan this render was built from: what it serves is that
+		// plan's, which the provider controller waits for.
+		Plan: cfg.Plan,
 	}
 	p.grids.byNumber = gridByNumber
 

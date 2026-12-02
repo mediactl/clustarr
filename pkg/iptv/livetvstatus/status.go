@@ -44,11 +44,6 @@ const (
 	Kind = "IPTVProvider"
 	// MaxValue is the bucket's value limit: a record is never larger.
 	MaxValue = int(events.LiveTVStatusMaxValueSize)
-	// Refresh is how old a record may grow before an unchanged snapshot is
-	// written again: the bucket retires a record events.RecordsTTL after
-	// its last write, and a provider whose snapshot holds still for a week
-	// must keep its record.
-	Refresh = 24 * time.Hour
 	// headroom is what a record's header and counters may add to its
 	// snapshot's JSON.
 	headroom = 2 << 10
@@ -80,6 +75,11 @@ type Snapshot struct {
 	Plex PlexState `json:"plex"`
 	// GuideSources is the Plex grid fetch loop's state.
 	GuideSources GuideSourcesState `json:"guideSources"`
+	// Plan is the digest of the plan the last render was built from (the
+	// Config's Plan): the provider controller publishes a planned block only
+	// once the render of that plan serves it. Empty before a render, and for
+	// a Config no plan record carried.
+	Plan string `json:"plan,omitempty"`
 }
 
 // GuideSourcesState is what the grid fetch loop holds: lineups, stations and
@@ -173,9 +173,13 @@ type Record struct {
 	schema.RecordHeader
 	// ObservedAt is when the executor wrote the record.
 	ObservedAt time.Time `json:"observedAt"`
-	// Digest is the published snapshot's: an equal one is not written again.
+	// Digest is the published report's: an equal one is not written again.
 	Digest   string   `json:"digest"`
 	Snapshot Snapshot `json:"snapshot"`
+	// PlanError is why the executor has not applied the provider's plan on
+	// record (a Secret it cannot read, a plan version it does not know);
+	// empty when it has. The snapshot is then of what it still serves.
+	PlanError string `json:"planError,omitempty"`
 	// ChannelsDropped counts the channels cut from Snapshot.Channels, the
 	// last by name, to keep the record under MaxValue. The snapshot's
 	// counts are the whole lineup's.
@@ -221,16 +225,16 @@ type Publisher struct {
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 
-	mu   sync.Mutex
-	last map[string]published
+	mu sync.Mutex
+	// last is the digest of the whole report last offered for each provider.
+	last map[string]string
 }
 
-// published is what the Publisher remembers of a provider's record: the
-// digest of the whole snapshot last offered, and when its record was
-// written.
-type published struct {
-	whole string
-	at    time.Time
+// Report is what the executor says of a provider: the tuner's snapshot of
+// it, and why its plan on record is not applied, if it is not.
+type Report struct {
+	Snapshot  Snapshot
+	PlanError string
 }
 
 func (p *Publisher) now() time.Time {
@@ -240,39 +244,36 @@ func (p *Publisher) now() time.Time {
 	return time.Now().UTC()
 }
 
-// Publish writes s as provider's record unless the record already holds it:
-// written is whether it wrote. A snapshot whose channels would take the
+// Publish writes rep as provider's record unless the record already holds
+// it: written is whether it wrote. A snapshot whose channels would take the
 // record over MaxValue is published with the last of them, by name, left
-// out and counted; s itself is not changed. An unchanged snapshot is written
-// again once its record is Refresh old.
-func (p *Publisher) Publish(ctx context.Context, provider schema.Ref, s Snapshot) (written bool, err error) {
+// out and counted; rep itself is not changed. Nothing is written on a
+// timer: the bucket keeps a record until the next one.
+func (p *Publisher) Publish(ctx context.Context, provider schema.Ref, rep Report) (written bool, err error) {
 	if provider.UID == "" {
 		return false, fmt.Errorf("livetvstatus: publish %s/%s: the provider has no uid", provider.Namespace, provider.Name)
 	}
 	now := p.now()
-	raw, err := json.Marshal(s)
+	raw, err := json.Marshal(rep.Snapshot)
 	if err != nil {
 		return false, fmt.Errorf("livetvstatus: encode %s/%s: %w", provider.Namespace, provider.Name, err)
 	}
-	whole := digest(raw)
+	whole := digest(raw, rep.PlanError)
 	p.mu.Lock()
 	last, seen := p.last[provider.UID]
 	p.mu.Unlock()
-	if seen && last.whole == whole && now.Sub(last.at) < Refresh {
+	if seen && last == whole {
 		return false, nil
 	}
-	kept, dropped, raw, err := fit(s, raw)
+	kept, dropped, raw, err := fit(rep.Snapshot, raw)
 	if err != nil {
 		return false, fmt.Errorf("livetvstatus: encode %s/%s: %w", provider.Namespace, provider.Name, err)
 	}
-	sum := digest(raw)
-	at := now
+	sum := digest(raw, rep.PlanError)
 	verdict, err := p.W.Update(ctx, Key(provider.UID), func(cur *Record, ok bool) (*Record, bool) {
-		if ok && cur.Digest == sum && cur.ChannelsDropped == dropped && now.Sub(cur.ObservedAt) < Refresh {
-			at = cur.ObservedAt
+		if ok && cur.Digest == sum && cur.ChannelsDropped == dropped {
 			return cur, false
 		}
-		at = now
 		seq := now.UnixMilli()
 		if ok && cur.Seq >= seq {
 			seq = cur.Seq + 1
@@ -282,7 +283,7 @@ func (p *Publisher) Publish(ctx context.Context, provider schema.Ref, s Snapshot
 				Item: &schema.ItemRef{Kind: Kind, Ref: provider}, Seq: seq,
 				State: records.StateAnswered, AnsweredAt: &now,
 			},
-			ObservedAt: now, Digest: sum, Snapshot: kept, ChannelsDropped: dropped,
+			ObservedAt: now, Digest: sum, Snapshot: kept, PlanError: rep.PlanError, ChannelsDropped: dropped,
 		}, true
 	})
 	if err != nil {
@@ -290,9 +291,9 @@ func (p *Publisher) Publish(ctx context.Context, provider schema.Ref, s Snapshot
 	}
 	p.mu.Lock()
 	if p.last == nil {
-		p.last = map[string]published{}
+		p.last = map[string]string{}
 	}
-	p.last[provider.UID] = published{whole: whole, at: at}
+	p.last[provider.UID] = whole
 	p.mu.Unlock()
 	return verdict == records.Wrote, nil
 }
@@ -304,9 +305,13 @@ func (p *Publisher) Forget(providerUID string) {
 	p.mu.Unlock()
 }
 
-func digest(raw []byte) string {
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
+// digest names a report: its snapshot's JSON and its plan error.
+func digest(snapshot []byte, planError string) string {
+	h := sha256.New()
+	h.Write(snapshot)
+	h.Write([]byte{0})
+	h.Write([]byte(planError))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // fit is s with as many of its channels, first by name, as keep its JSON
