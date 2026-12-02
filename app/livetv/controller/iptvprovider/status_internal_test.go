@@ -135,12 +135,15 @@ func TestABlockTheTunerDoesNotServeYetIsNotPublished(t *testing.T) {
 	assert.Equal(t, "l-plex", *st.Blocks[0].LineupHash)
 	assert.Nil(t, st.Blocks[0].GuideHash, "a Plex block has no guide of its own")
 
-	// A tuner that has not rendered a playlist (a manager just started)
-	// publishes the plan, as before.
+	// A tuner that has rendered no playlist (an executor just started, its
+	// cache not loaded) serves nothing it can show for: the published device
+	// stays, with the hashes the status has (the architect, 2026-12-02; it
+	// published the plan until then, the 2026-11-04 incident's shape).
 	st = clustarrac.IPTVProviderStatus()
 	withBlocks(st, p, pl, livetvstatus.Snapshot{}, true)
 	require.Len(t, st.Blocks, 1)
-	assert.Equal(t, "1AED97B8", *st.Blocks[0].DeviceID)
+	assert.Equal(t, "8246E54A", *st.Blocks[0].DeviceID)
+	assert.Equal(t, "l-old", *st.Blocks[0].LineupHash)
 }
 
 // TestABlockCarriesItsPathAndURI: the status names each block's device path
@@ -151,7 +154,7 @@ func TestABlockCarriesItsPathAndURI(t *testing.T) {
 		URI: "http://clustarr-livetv.media.svc.cluster.local:80/hdhr/CAFE0001",
 	}}}
 	st := clustarrac.IPTVProviderStatus()
-	withBlocks(st, &clustarrv1.IPTVProvider{}, pl, livetvstatus.Snapshot{}, false)
+	withBlocks(st, &clustarrv1.IPTVProvider{}, pl, servedSnapshot(pl), true)
 	require.Len(t, st.Blocks, 1)
 	require.NotNil(t, st.Blocks[0].Path)
 	require.NotNil(t, st.Blocks[0].URI)

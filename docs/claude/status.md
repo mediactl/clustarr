@@ -782,10 +782,17 @@ reads no custom resource and gets only the Secrets a plan names. Design
 done; its ledger is `.superpowers/sdd/2026-12-02-livetv-executor/`), record
 `docs/claude/livetv.md`. Proven by unit tests, the three controllers'
 envtests, an envtest of the manager's step beside an executor with only the
-bus between them, and the command's own wiring test. **Left:** the kind
+bus between them, and the command's own wiring test. The architect's
+whole-change review (2026-12-02) is folded in: the hold-back publishes only
+on evidence, only the selector's EndpointSlices count as the executor, no
+wake of the status source is dropped, a Secret read is bounded, and the
+chart refuses an executor that follows the manager's image unasked; the
+cutover is `docs/runbooks/livetv-executor-cutover.md`. **Left:** the kind
 proof (`test/e2e`: cluster-plex reads the same URLs; a restarted executor
-serves the previous lineup within 10 s), the architect's whole-change
-review, and the roll. **The roll is one step:** a chart cut from main (the
+serves the previous lineup within 10 s), the timing tests that failed under
+a fully parallel run (two in `app/livetv/relay`, two in `app/livetv/tuner`,
+one lease envtest: to reproduce and explain before a counting start), and
+the roll. **The roll is one step:** a chart cut from main (the
 executor's Deployment, ServiceAccount and Role, the Service's selector, the
 manager's role without the endpoint publisher's verbs and with watch on
 endpointslices) with the manager's and the executor's images of one build;

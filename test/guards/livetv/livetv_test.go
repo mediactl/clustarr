@@ -276,8 +276,8 @@ func TestTheExecutorReadsSecretsAndNothingElse(t *testing.T) {
 // TestTheExecutorRollsOnlyWithItsOwnImage (ADR-0025 part 8): a roll of the
 // executor cuts every stream being watched, so it must not roll with every
 // chart version or with the manager's image. Its pod template carries no
-// helm.sh/chart label, and its image is image.livetv: its own tag when set,
-// the clustarr image's otherwise.
+// helm.sh/chart label, and its image is image.livetv: a tag a deploy must
+// name once it names the manager's.
 func TestTheExecutorRollsOnlyWithItsOwnImage(t *testing.T) {
 	plain := installers(t)[0]
 	dep, ctr := plain.executor(t)
@@ -289,6 +289,18 @@ func TestTheExecutorRollsOnlyWithItsOwnImage(t *testing.T) {
 	assert.Equal(t, "sha-livetv", mdep.Spec.Template.Labels["app.kubernetes.io/version"])
 	_, mgr := moved.manager(t)
 	assert.True(t, strings.HasSuffix(mgr.Image, ":sha-manager"))
+
+	// A deploy that names the manager's build and not the executor's is
+	// refused: the executor never follows the manager's image unasked.
+	root, err := filepath.Abs("../../..")
+	require.NoError(t, err)
+	cmd := exec.CommandContext(t.Context(), tool(t, "helm"), "template", "clustarr", "charts/clustarr", "--namespace", "clustarr-system", "--set", "image.clustarr.tag=sha-manager")
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	require.Error(t, err, "the chart rendered an executor that follows the manager's image")
+	assert.Contains(t, string(out), "image.livetv.tag is required")
+	// With Live TV off there is no executor to name a build for.
+	_ = run(t, root, tool(t, "helm"), "template", "clustarr", "charts/clustarr", "--set", "image.clustarr.tag=sha-manager", "--set", "livetv.enabled=false")
 
 	// Moving the manager's image alone changes nothing of the executor's pod
 	// template once its own tag is set.

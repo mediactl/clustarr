@@ -89,8 +89,10 @@ image:
   # The Live TV executor's: the clustarr image under a tag of its own, so a
   # deploy that moves image.clustarr.tag for the manager or the ui does not
   # roll the executor, whose roll cuts every stream being watched. Move it
-  # when app/livetv, pkg/iptv or what they link changed. Empty follows
-  # image.clustarr.tag.
+  # when app/livetv, pkg/iptv or what they link changed. Required once
+  # image.clustarr.tag is set (the chart refuses to render otherwise): the
+  # executor never follows the manager's image unasked. With neither set
+  # both run the chart's appVersion.
   livetv:
     repository: mediactl/clustarr
     tag: ""

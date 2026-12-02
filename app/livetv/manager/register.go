@@ -31,12 +31,10 @@ import (
 	"strconv"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
-	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/app/livetv/controller/iptvchannel"
 	"github.com/mediactl/clustarr/app/livetv/controller/iptvprovider"
 	"github.com/mediactl/clustarr/app/livetv/controller/lineup"
@@ -72,8 +70,8 @@ func ServiceAddress(service, namespace string) string {
 	return service + "." + namespace + ".svc.cluster.local:80"
 }
 
-// notifyBuffer bounds each controller's pending tuner notices. A full
-// channel drops a notice: the next snapshot change notifies again.
+// notifyBuffer is each controller's channel of notices from the status
+// source, which waits for room and drops none.
 const notifyBuffer = 256
 
 // TargetPort is the port of a bind address such as ":5004".
@@ -134,7 +132,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	// object's reader is the provider's status and blocks.
 	lineups := &lineup.Reconciler{
 		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Store: bus.ObjectStore(events.BucketLiveTV),
-		Events: lineupEvents, Now: time.Now, Wake: wake(providerEvents),
+		Events: lineupEvents, Now: time.Now, Wake: status.WakeProvider,
 	}
 	if err := lineups.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("livetv: lineup: %w", err)
@@ -151,18 +149,6 @@ func planWritten(ctx context.Context, provider schema.Ref, bytes int) {
 	if bytes*4 >= tunerconfig.MaxPlanValue*3 {
 		logging.FromContext(ctx).Warn("livetv: a provider's plan is near the size a plan record may be; past it the plan is refused and the provider keeps the plan before",
 			"provider", label, "bytes", bytes, "limit", tunerconfig.MaxPlanValue)
-	}
-}
-
-// wake tells the provider controller of a provider. A full channel drops
-// the notice: the next change notifies again.
-func wake(providers chan<- event.GenericEvent) func(types.NamespacedName) {
-	return func(key types.NamespacedName) {
-		ev := event.GenericEvent{Object: &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}}}
-		select {
-		case providers <- ev:
-		default:
-		}
 	}
 }
 

@@ -55,6 +55,47 @@ type Tuner interface {
 	Snapshot(types.NamespacedName) (livetvstatus.Snapshot, bool)
 }
 
+// recorder is a Tuner that also answers the record a snapshot came in
+// (statussource.Source).
+type recorder interface {
+	Record(types.NamespacedName) (livetvstatus.Record, bool)
+}
+
+// ofProvider is a Tuner that answers for one provider and never for another
+// of its name: the status records are kept by name, and a provider deleted
+// and made again is another provider, of which the executor has said
+// nothing yet.
+type ofProvider struct {
+	Tuner
+	uid string
+}
+
+func (o ofProvider) Record(key types.NamespacedName) (livetvstatus.Record, bool) {
+	rec, ok := o.Tuner.(recorder)
+	if !ok {
+		return livetvstatus.Record{}, false
+	}
+	got, has := rec.Record(key)
+	if !has || (o.uid != "" && (got.Item == nil || got.Item.UID != o.uid)) {
+		return livetvstatus.Record{}, false
+	}
+	return got, true
+}
+
+func (o ofProvider) Snapshot(key types.NamespacedName) (livetvstatus.Snapshot, bool) {
+	if _, ok := o.Tuner.(recorder); !ok {
+		return o.Tuner.Snapshot(key)
+	}
+	rec, ok := o.Record(key)
+	return rec.Snapshot, ok
+}
+
+// tunerOf is what the executor says of p, and of no earlier provider of its
+// name.
+func (r *Reconciler) tunerOf(p *clustarrv1.IPTVProvider) ofProvider {
+	return ofProvider{Tuner: r.Tuner, uid: string(p.UID)}
+}
+
 // Plans is where the reconciler writes what the Live TV executor serves
 // (tunerconfig.Planner): a provider's whole Config, credentials left out,
 // and its withdrawal.
@@ -102,6 +143,10 @@ type Reconciler struct {
 	executorDownSince time.Time
 }
 
+// endpointSliceController is the EndpointSlice controller's managed-by
+// label value: the slices it derives from a Service's selector.
+const endpointSliceController = "endpointslice-controller.k8s.io"
+
 // executorGrace is how long the Live TV executor may have no ready endpoint
 // before ExecutorReporting says so: it is one replica rolled by Recreate,
 // so every roll is an outage of its endpoint, and a roll is not news.
@@ -138,12 +183,8 @@ func (r *Reconciler) executorCondition(ctx context.Context, p *clustarrv1.IPTVPr
 		return cond(metav1.ConditionFalse, clustarrv1.ReasonNoReadyEndpoints,
 			"the Live TV executor has had no ready endpoint since "+since.UTC().Format(time.RFC3339)+"; this status is as it last reported"), 0, nil
 	}
-	if rec, ok := r.Tuner.(interface {
-		Record(types.NamespacedName) (livetvstatus.Record, bool)
-	}); ok {
-		if got, has := rec.Record(types.NamespacedName{Namespace: p.Namespace, Name: p.Name}); has && got.PlanError != "" {
-			return cond(metav1.ConditionFalse, clustarrv1.ReasonPlanNotApplied, "the Live TV executor did not apply the provider's plan and serves what it had: "+got.PlanError), 0, nil
-		}
+	if got, has := r.tunerOf(p).Record(types.NamespacedName{Namespace: p.Namespace, Name: p.Name}); has && got.PlanError != "" {
+		return cond(metav1.ConditionFalse, clustarrv1.ReasonPlanNotApplied, "the Live TV executor did not apply the provider's plan and serves what it had: "+got.PlanError), 0, nil
 	}
 	return cond(metav1.ConditionTrue, "Reporting", "the Live TV executor has a ready endpoint"), 0, nil
 }
@@ -225,6 +266,14 @@ func (r *Reconciler) endpointsReady(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	for _, s := range slices.Items {
+		// Only the slices Kubernetes derives from the Service's selector:
+		// the manager's leader once published a slice of its own for this
+		// Service (app/livetv/leaderendpoint, gone with ADR-0025 part 8),
+		// which nothing removes and whose endpoint is no executor
+		// (docs/runbooks/livetv-executor-cutover.md deletes it).
+		if s.Labels[discoveryv1.LabelManagedBy] != endpointSliceController {
+			continue
+		}
 		for _, e := range s.Endpoints {
 			// An unset Ready reads as ready (the EndpointSlice API).
 			if e.Conditions.Ready == nil || *e.Conditions.Ready {

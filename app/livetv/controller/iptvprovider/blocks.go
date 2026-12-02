@@ -376,7 +376,7 @@ func (r *Reconciler) packBlocks(ctx context.Context, p *clustarrv1.IPTVProvider,
 	plexOn := catOf == nil && p.Spec.PlexGuide != nil && p.Spec.PlexGuide.Enabled
 	var lineupURI string
 	if plexOn {
-		snap, ok := r.Tuner.Snapshot(types.NamespacedName{Namespace: p.Namespace, Name: p.Name})
+		snap, ok := r.tunerOf(p).Snapshot(types.NamespacedName{Namespace: p.Namespace, Name: p.Name})
 		switch {
 		case !ok || !snap.Plex.Loaded:
 			return keep(clustarrv1.ReasonLineupPending, "waiting for the Plex lineup "+p.Spec.PlexGuide.LineupID()), nil

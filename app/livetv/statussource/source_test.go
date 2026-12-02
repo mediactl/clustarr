@@ -215,3 +215,53 @@ func TestAChannelIsReadFromTheRecord(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, livetvstatus.ChannelView{}, view, "a channel a capped record leaves out is not said to be out of the lineup")
 }
+
+// TestNoWakeIsLostToAControllerThatIsBehind (the architect, 2026-12-02): the
+// render that finally serves a new plan is one record, and its wake is the
+// only thing that has the provider's controller publish the plan's blocks;
+// dropped, a quiet provider waits for its next change, perhaps hours. A
+// controller that takes nothing for a while is told of every provider it is
+// owed once it does, each once. Falsify by dropping a notice the channel has
+// no room for.
+func TestNoWakeIsLostToAControllerThatIsBehind(t *testing.T) {
+	g := newRig(t)
+	// A controller that is behind: its channel holds one notice.
+	providers := make(chan event.GenericEvent, 1)
+	g.src = &statussource.Source{Status: g.kv, Providers: providers}
+	g.start(t)
+	require.True(t, g.src.WaitForSync(t.Context()))
+
+	other := schema.Ref{Namespace: "media", Name: "talos", UID: "7d1b8f6e-52a4-4a8e-8f0e-3f1f6f3f9a20"}
+	third := types.NamespacedName{Namespace: "media", Name: "xenon"}
+	for i := range 5 {
+		s := snapshot()
+		s.TunersInUse = i
+		g.publish(t, s)
+		_, err := g.pub.Publish(t.Context(), other, livetvstatus.Report{Snapshot: s})
+		require.NoError(t, err)
+	}
+	g.src.WakeProvider(third)
+	// Nothing is taken until every record is held: the controller is behind.
+	require.Eventually(t, func() bool {
+		a, _ := g.src.Snapshot(key)
+		b, _ := g.src.Snapshot(types.NamespacedName{Namespace: other.Namespace, Name: other.Name})
+		return a.TunersInUse == 4 && b.TunersInUse == 4
+	}, wait, 5*time.Millisecond)
+
+	// Then it takes what it is owed, until nothing more comes.
+	told := map[string]int{}
+	for quiet := false; !quiet; {
+		select {
+		case ev := <-providers:
+			told[ev.Object.GetName()]++
+		case <-time.After(500 * time.Millisecond):
+			quiet = true
+		}
+	}
+	for _, name := range []string{"argon", "talos", "xenon"} {
+		assert.Positive(t, told[name], "%s was never told of, though it moved while the controller was behind", name)
+		// One notice may sit in the channel and one in the hand-over when the
+		// rest arrive; everything after that is one notice.
+		assert.LessOrEqual(t, told[name], 3, "%s: the notices owed are a set, not one per record", name)
+	}
+}

@@ -1816,9 +1816,18 @@ func TestASnapshotNamesThePlanItsRenderWasBuiltFrom(t *testing.T) {
 	// touched: its resourceVersion moved, its credentials did not) is served
 	// already: the snapshot names it at once, with no render, the same
 	// lineup, and the controller told.
+	// Once the start's own renders are over (the guide's, the logos' and
+	// the account's follow the first), so that any render after this is the
+	// plan's doing.
+	settled, renders := time.Now(), rendersOf(t, key)
+	require.Eventually(t, func() bool {
+		if n := rendersOf(t, key); n != renders {
+			settled, renders = time.Now(), n
+		}
+		return time.Since(settled) > 300*time.Millisecond
+	}, 10*time.Second, 20*time.Millisecond, "the start's renders never settled")
 	before := h.fetched(t)
 	notices := h.notifed.Load()
-	renders := rendersOf(t, key)
 	cfg.Plan = "plan-2"
 	h.tn.Apply(cfg)
 	s, ok := h.tn.Snapshot(key)

@@ -478,3 +478,51 @@ func TestASecretsVersionAloneIsAPlanServedAtOnce(t *testing.T) {
 		return ok && rec.Snapshot.Plan == second
 	}, wait, every, "the status record never named the plan that changed nothing served")
 }
+
+// TestASecretThatDoesNotAnswerHoldsNoOtherProvider (the architect,
+// 2026-12-02): plans are applied one at a time, so a Secret read that never
+// returns would hold every provider's plan behind it, and an executor that
+// starts while the apiserver is slow would never say it holds the plans.
+// Each read is bounded: the provider whose Secret does not answer is refused
+// and tried again, and the next provider is served. Falsify by reading
+// without a bound.
+func TestASecretThatDoesNotAnswerHoldsNoOtherProvider(t *testing.T) {
+	g := newRig(t)
+	slow := g.plan(t, config("argon"), refs("slow"))
+	fine, _, err := g.planner.Publish(t.Context(), schema.Ref{Namespace: "media", Name: "xenon", UID: "3c2a1f6e-52a4-4a8e-8f0e-3f1f6f3f9a21"}, config("xenon"), refs("account"))
+	require.NoError(t, err)
+
+	get := g.secrets.get
+	g.run = &executor.Runner{
+		Plans: g.bus.KV(events.BucketLiveTVPlans), Tuner: g.tuner,
+		Secrets: func(ctx context.Context, namespace, name string) (map[string][]byte, error) {
+			if name == "slow" {
+				<-ctx.Done() // an apiserver that never answers
+				return nil, ctx.Err()
+			}
+			return get(ctx, namespace, name)
+		},
+		Status:        &livetvstatus.Publisher{W: records.NewWriter(g.bus.KV(events.BucketLiveTVStatus), livetvstatus.Spec(), "livetv-0", "v-test")},
+		SecretTimeout: 50 * time.Millisecond, Retry: time.Hour,
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- g.run.Start(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, <-done)
+	})
+	select {
+	case <-g.run.Synced():
+	case <-time.After(wait):
+		t.Fatal("a Secret that does not answer kept the executor from holding the plans")
+	}
+	g.applied(t, fine)
+	for _, c := range g.tuner.configs() {
+		assert.NotEqual(t, slow, c.Plan, "a plan was applied without its Secret")
+	}
+	require.Eventually(t, func() bool {
+		rec, ok := g.record(t)
+		return ok && rec.PlanError != ""
+	}, wait, every, "the provider whose Secret does not answer was not said to be unserved")
+}

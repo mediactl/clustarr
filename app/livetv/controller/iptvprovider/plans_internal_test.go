@@ -38,12 +38,14 @@ import (
 )
 
 // TestAPlannedBlockIsPublishedOnlyOnceItsPlanIsServed (ADR-0025 part 8; the
-// architect, 2026-12-02): the executor serves a plan some time after it is
-// written, and a block keeps its device id across plans, so "every planned
-// device is served" is not yet "this plan is served". The planned blocks
-// reach status.blocks, where cluster-plex reads them, only when the
-// executor's render is of the plan this pass published. Falsify by
-// publishing on the device ids alone.
+// architect, 2026-12-02): cluster-plex registers what status.blocks names,
+// so a planned block reaches it only on evidence that the executor serves
+// it: the executor reports this provider, has rendered a playlist, its
+// render is of the plan this pass published (a block keeps its device id
+// across plans, so "the device is served" says too little), and every
+// planned device is in it. With anything less the status keeps the blocks it
+// has. Falsify by publishing whenever nothing says otherwise, the rule until
+// this test: each "kept" case then publishes.
 func TestAPlannedBlockIsPublishedOnlyOnceItsPlanIsServed(t *testing.T) {
 	const dev = "c1u57a22"
 	published := clustarrv1.BlockStatus{Start: "1001", First: "1001", Last: "1001", Channels: 1, DeviceID: dev, GuidePath: BlockGuidePath}
@@ -59,12 +61,14 @@ func TestAPlannedBlockIsPublishedOnlyOnceItsPlanIsServed(t *testing.T) {
 		tn      *snapTuner
 		want    int32
 	}{
-		"the render is of the plan before":          {"plan-2", served("plan-1"), 1},
-		"the render is of this plan":                {"plan-2", served("plan-2"), 2},
-		"a plan that was refused is never served":   {unplanned, served("plan-1"), 1},
-		"no plan was written, as for a bad Secret":  {"", served("plan-1"), 2},
-		"the executor has said nothing of it yet":   {"plan-2", &snapTuner{ok: false}, 2},
-		"the executor has rendered no playlist yet": {"plan-2", &snapTuner{ok: true, snap: livetvstatus.Snapshot{Plan: "plan-1"}}, 2},
+		"the render is of this plan":                                 {"plan-2", served("plan-2"), 2},
+		"kept: the render is of the plan before":                     {"plan-2", served("plan-1"), 1},
+		"kept: a plan that was refused is never served":              {unplanned, served("plan-1"), 1},
+		"kept: no plan was written, as for a bad Secret":             {"", served("plan-1"), 1},
+		"kept: the executor has said nothing of the provider":        {"plan-2", &snapTuner{ok: false}, 1},
+		"kept: an executor just started has rendered no playlist":    {"plan-2", &snapTuner{ok: true, snap: livetvstatus.Snapshot{}}, 1},
+		"kept: a playlist-less render names the plan and its device": {"plan-2", &snapTuner{ok: true, snap: livetvstatus.Snapshot{Plan: "plan-2", Blocks: []livetvstatus.BlockState{{Start: "1001", DeviceID: dev}}}}, 1},
+		"kept: the plan is served on another device":                 {"plan-2", &snapTuner{ok: true, snap: livetvstatus.Snapshot{PlaylistFetched: true, Plan: "plan-2", Blocks: []livetvstatus.BlockState{{Start: "1001", DeviceID: "0ther"}}}}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "news"}}
@@ -75,6 +79,42 @@ func TestAPlannedBlockIsPublishedOnlyOnceItsPlanIsServed(t *testing.T) {
 			assert.Equal(t, tc.want, *st.Blocks[0].Channels)
 		})
 	}
+
+	// A new provider has no block to keep, and gets none until one is served.
+	fresh := &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "news"}}
+	pl := plan{blocks: []clustarrv1.BlockStatus{planned}, planned: "plan-1"}
+	assert.Empty(t, render(fresh, testAddress, pl, &snapTuner{ok: false}, validCondition, resolved{}, false, time.Now()).Status.Blocks)
+	assert.Len(t, render(fresh, testAddress, pl, served("plan-1"), validCondition, resolved{}, false, time.Now()).Status.Blocks, 1)
+}
+
+// TestAnotherProvidersRecordIsNoEvidence (the architect, 2026-12-02): the
+// status records are kept by name, and a provider deleted and made again is
+// another provider, of which the executor has said nothing yet. The record
+// of the one before -- its plan, its served devices, its refusal -- is not
+// read as this one's. Falsify by reading the record whatever its uid.
+func TestAnotherProvidersRecordIsNoEvidence(t *testing.T) {
+	const dev = "c1u57a22"
+	rec := livetvstatus.Record{
+		RecordHeader: schema.RecordHeader{Item: &schema.ItemRef{Kind: "IPTVProvider", Ref: schema.Ref{Namespace: "media", Name: "news", UID: "uid-before"}}},
+		PlanError:    "Secret media/account does not exist",
+		Snapshot: livetvstatus.Snapshot{PlaylistFetched: true, Plan: "plan-1",
+			Blocks: []livetvstatus.BlockState{{Start: "1001", DeviceID: dev, LineupHash: "aa"}}},
+	}
+	planned := clustarrv1.BlockStatus{Start: "1001", First: "1001", Last: "1001", Channels: 1, DeviceID: dev, GuidePath: BlockGuidePath}
+	pl := plan{blocks: []clustarrv1.BlockStatus{planned}, planned: "plan-1"}
+	r := &Reconciler{Tuner: &recordTuner{rec: rec, ok: true}, Executor: func(context.Context) (bool, error) { return true, nil }}
+
+	same := &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "news", UID: "uid-before"}}
+	assert.Len(t, render(same, testAddress, pl, r.tunerOf(same), validCondition, resolved{}, false, time.Now()).Status.Blocks, 1, "the provider's own record is its evidence")
+	c, _, err := r.executorCondition(context.Background(), same, time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, clustarrv1.ReasonPlanNotApplied, c.Reason)
+
+	again := &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "news", UID: "uid-after"}}
+	assert.Empty(t, render(again, testAddress, pl, r.tunerOf(again), validCondition, resolved{}, false, time.Now()).Status.Blocks, "the record of the provider before published this one's blocks")
+	c, _, err = r.executorCondition(context.Background(), again, time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, metav1.ConditionTrue, c.Status, "the refusal of the provider before was said of this one")
 }
 
 // recordedPlans records what the controller asks of the plans.

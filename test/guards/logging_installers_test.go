@@ -202,7 +202,9 @@ func TestTheLoggingValuesRender(t *testing.T) {
 // app.kubernetes.io/version is the build the pods run, the image tag, not
 // the chart's appVersion (design §2).
 func TestTheChartVersionLabelIsTheImage(t *testing.T) {
-	r := installtest.DecodeRendered(t, installtest.RenderChart(t, "--set", "image.clustarr.tag=sha-abc123"))
+	// The Live TV executor's tag is its own and must be named with the
+	// manager's (test/guards/livetv); here it names the same build.
+	r := installtest.DecodeRendered(t, installtest.RenderChart(t, "--set", "image.clustarr.tag=sha-abc123", "--set", "image.livetv.tag=sha-abc123"))
 	require.NotEmpty(t, r.Deployments)
 	for _, d := range r.Deployments {
 		if !ours(d.Spec.Template.Labels) || d.Spec.Template.Labels["app.kubernetes.io/component"] == "markers" {
