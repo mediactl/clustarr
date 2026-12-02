@@ -23,9 +23,10 @@ package guards
 // and its reason, so a new periodic thing is a reviewed line, never a
 // quiet sweep. Three lists:
 //
-//   - tickers: every time.NewTicker, time.Tick, a clock's NewTicker and
-//     wait.Until/JitterUntil/Poll* in the production code, by file and
-//     enclosing function;
+//   - tickers: every time.NewTicker, time.Tick, a clock's NewTicker,
+//     wait.Until/JitterUntil/Poll*, and a for loop that waits a constant
+//     period with time.After, NewTimer, AfterFunc or Sleep (a ticker under
+//     another name) in the production code, by file and enclosing function;
 //   - constRequeues: every reconciler result that requeues after a constant
 //     period (RequeueAfter: someConst), which a ticker guard cannot see;
 //   - passTimeDues: every due a planner or stage builds as the pass's own
@@ -74,60 +75,89 @@ const (
 // tickers is every periodic call in app, pkg, internal, cmd and ui, by
 // "<file>:<enclosing func>".
 var tickers = map[string]periodic{
-	"app/autoscale/extmetrics/gauge.go:(*QueueGauge).Start":               {Class: classInProcess, Why: "Every DefaultGaugeInterval (30 s) republishes the per-consumer queue gauges the agents' HPAs scale on, read from JetStream consumer info; telemetry."},
-	"app/caption/controller/subtitleprofile/wake.go:(*Wake).Start":        {Class: classInProcess, Why: "Debounce tick: turns pending signals into at most one generic reconcile event per debounce period; no read."},
-	"app/caption/worker/fetch/search.go:(*Worker).download":               {Class: classInProcess, Why: "Every HeartbeatInterval acks a subtitle download in progress while the provider call runs; progress of in-flight work."},
-	"app/catalog/agent/metadata/supervise.go:superviseGateway":            {Class: classInProcess, Why: "Every gatewayRebuildEvery (15 s) lists the small MetadataProvider settings kind from the cache and rebuilds the gateway only when its fingerprint changed; a watch on the kind would remove it."},
-	"app/catalog/artwork/reaper.go:(*Reaper).Start":                       {Class: classWave1, Why: "Every DefaultReapInterval (6 h) lists the whole artwork object store and every live item's uid of each kind it names (library kinds included). Replaced by the library feed's deletes removing <kind>/<uid>/ objects, one sweep at a start (phase E, E7)."},
-	"app/catalog/metadata/artwork/handler.go:KeepAlive":                   {Class: classInProcess, Why: "Every interval acks the artwork-fetch message in progress while the handler runs; progress of in-flight work."},
-	"app/catalog/segmentplan/sweeper.go:(*Sweeper).Run":                   {Class: classWave1, Why: "Every 24 h lists every key of the segments-records bucket and looks each file up by uid (mfindex.UID). Replaced by the library feed's MediaFile deletes removing their records, one sweep at a start (phase E, E7)."},
-	"app/dispatch/ledger.go:(*Ledger).Start":                              {Class: classInProcess, Why: "Every TickInterval (10 s) lapses reservations in its in-memory books, detects unattended durables and sets metrics, with an audit every AuditInterval; lease expiry of in-memory state."},
-	"app/grab/engine/progress.go:(*ProgressPublisher).Start":              {Class: classInProcess, Why: "Every DefaultProgressInterval (1 s) samples the engine's own transfers and publishes their progress; progress reporting of in-flight work."},
-	"app/grab/engine/report.go:(*Reporter).Start":                         {Class: classInProcess, Why: "Every 10 s writes the engine's transfer reports from its own memory, with the engine record every EngineRecordInterval; heartbeat of the engine's state."},
-	"app/import/worker/fileimport/process.go:(*Worker).videoHealth":       {Class: classInProcess, Why: "Every HeartbeatInterval acks the import task in progress while the video health probe runs; progress of in-flight work."},
-	"app/import/worker/fileimport/recyclebin.go:keepAlive":                {Class: classInProcess, Why: "Every HeartbeatInterval acks the recycle-bin sweep task in progress until stopped; progress of in-flight work."},
-	"app/import/worker/fileimport/worker.go:(*Worker).keepAlive":          {Class: classInProcess, Why: "Every HeartbeatInterval acks an import task in progress during a long step; progress of in-flight work."},
-	"app/import/worker/nfo/worker.go:(*Worker).keepAlive":                 {Class: classInProcess, Why: "Every HeartbeatInterval acks an NFO write task in progress until stopped; progress of in-flight work."},
-	"app/import/worker/rescan/worker.go:(*gateway).call":                  {Class: classInProcess, Why: "Every identifyBeat writes the scan's heartbeat while a metadata identify request is outstanding; progress of in-flight work."},
-	"app/indexer/agent/facadekey.go:(*FacadeKeys).Run":                    {Class: classInProcess, Why: "Every FacadeKeyRereadInterval (30 s) re-reads one API-key Secret live (agents cache none) into memory; a credential reload, not a sweep."},
-	"app/indexer/agent/sweeper.go:indexSweeper.Start":                     {Class: classInProcess, Why: "Every IndexSweepInterval (10 min) deletes release-index rows older than IndexRetention with one predicate delete; retention expiry, no read of the set."},
-	"app/indexer/clientcache/clientcache.go:(*ClientCache).WatchSessions": {Class: classInProcess, Why: "Every client TTL prunes expired entries from the in-memory client cache, and re-watches the sessions KV bucket after a failure; cache expiry of in-memory state."},
-	"app/intake/advisory/intake.go:(*Intake).sweep":                       {Class: classInProcess, Why: "Every sweepInterval (5 s) annotates terminated tasks whose copy never arrived and expires the Msg-Id index, all in memory; debounce and expiry."},
-	"app/livetv/relay/relay.go:(*Relay).watchMedia":                       {Class: classInProcess, Why: "A few times per MediaStallTimeout checks the stream's ring for PCR silence and ends the connection if stalled; watchdog on in-memory state."},
-	"app/livetv/tuner/tuner.go:(*Tuner).Start":                            {Class: classSourceScan, Source: "IPTV provider playlist, account and XMLTV guide fetches over HTTP; the provider offers no push", Why: "Every second dispatches each provider's due account, playlist and guide fetches, which pull the IPTV provider over HTTP; the provider has no push."},
-	"app/maintenance/fill.go:(*ObjectStores).fillLoop":                    {Class: classInProcess, Why: "Every DefaultFillInterval (10 min) reads each object store's size against its byte limit for two gauges; metrics, one stream info per store."},
-	"app/maintenance/objectstores.go:(*ObjectStores).Start":               {Class: classWave1, Why: "Every DefaultReapInterval (6 h) purges orphaned chunks in every object-store stream and audits each store; NATS object-store upkeep, reading no library kind. Wave 1, not this batch: per-object deletes would replace it."},
-	"app/remediation/backlog.go:(*CaptionBacklog).Start":                  {Class: classPace, Why: "Every captionBacklogEvery (30 s) reads the caption fetch consumer's pending count to gate how much caption work is planned; a rate gate on the queue."},
-	"app/remediation/dueloader.go:(*dueSource).Start":                     {Class: classPace, Why: "Every dueEvery (1 min) reads one batch of keys due within dueWindow from the due index and adds them to the queue at no more than dueRate a second; the due loader."},
-	"app/remediation/fanout.go:(*FanOut).Start":                           {Class: classPace, Why: "Every second releases up to fanOutRate keys from its pending set into the work queue; a bounded release rate."},
-	"app/remediation/invariants.go:(*invariantRunner).Start":              {Class: classPace, Why: "Every minute runs the invariant whose phased minute has come (each hourly, at fnv(reason)%60): one bounded SQL statement over the library and index tables, at most invariantLimit keys, handed to the fan-out (C4, approved as drift detection)."},
-	"app/remediation/kindwatch.go:(*kindWatch).Start":                     {Class: classInProcess, Why: "Polls every informerRetry until the cache has an informer for a watched kind (a CRD not yet installed), then registers its handler; a retry."},
-	"app/remediation/pacer.go:(*Pacer).Start":                             {Class: classPace, Why: "Every pacerTick (1 s) credits the version and audit lanes and releases keys at their bounded rates, paging keys behind the planners and reading counts every pacerStatsEvery; the remediation pacer."},
-	"app/remediation/resources.go:(*wakeTable).resourcesListed":           {Class: classInProcess, Why: "Polls every 20 ms, bounded by a timeout, until each resource kind's handler has seen its initial list; a startup wait on in-memory flags."},
-	"app/segments/worker/worker.go:keepAlive":                             {Class: classInProcess, Why: "Every HeartbeatInterval (30 s) acks the segment-analysis task in progress; progress of in-flight work."},
-	"app/transcode/admission/intelwork.go:(*IntelWorkLease).Start":        {Class: classInProcess, Why: "Every IntelWorkRenew renews the intel-work Lease while the in-memory count is positive; lease renewal."},
-	"app/transcode/worker/lease.go:(*server).renew":                       {Class: classInProcess, Why: "Every Renew period acks the task in progress and renews the worker's Lease record with compare-and-swap; lease renewal."},
-	"app/transcode/worker/telemetry.go:(*telemetry).start":                {Class: classInProcess, Why: "Every DefaultTelemetryInterval (1 s) flushes the worker's accumulated encode telemetry; metrics publishing."},
-	"pkg/busconn/await.go:AwaitTopology":                                  {Class: classInProcess, Why: "Every awaitPoll asks the bus which topology parts are missing until all exist or the wait ends; a startup wait, bounded."},
-	"pkg/busconn/keep.go:KeepTopology":                                    {Class: classInProcess, Why: "Every keepInterval (60 s) asks what bus topology is missing and re-ensures it, besides on reconnect; bus-connection upkeep by the lease holder."},
-	"pkg/download/usenet/grant.go:(*Client).renewLoop":                    {Class: classInProcess, Why: "Every GrantRenewInterval renews the client's connection grants with the ledger and clears a lost holder's grant; lease renewal."},
-	"pkg/download/usenet/priority.go:(*Client).queueLoop":                 {Class: classInProcess, Why: "Every turnWaitInterval, and at each kick, fills free transfer slots from the in-memory waiting jobs in priority order; scheduling of in-process work."},
-	"pkg/download/usenet/segment.go:(*job).startCheckpoint":               {Class: classInProcess, Why: "Every 2 s samples the job's byte rate and writes its checkpoint to scratch; progress of in-flight work."},
-	"pkg/download/usenet/segment.go:(*job).startStallWatch":               {Class: classInProcess, Why: "At a quarter of the stall timeout (at most 30 s) checks the job's last progress and fails a stalled one; watchdog on in-memory state."},
-	"pkg/events/natsbus/leaders.go:(*Bus).BalanceLeaders":                 {Class: classInProcess, Why: "Samples JetStream leader placement every SampleEvery and checks every Settle/8 whether a rebalance pass is due; bus upkeep."},
-	"pkg/events/natsbus/slowconsumer.go:(*Bus).sampleDropped":             {Class: classInProcess, Why: "Every droppedSampleEvery samples each core subscription's dropped count for a gauge and lets a dropping responder leave its queue group; telemetry."},
-	"pkg/events/natsbus/subscription.go:(*subscription).heartbeat":        {Class: classInProcess, Why: "Every third of the delivery's ack deadline sends InProgress while the handler runs; ack keep-alive of in-flight work."},
-	"pkg/events/natsbus/subscription.go:(*subscription).reapLoop":         {Class: classInProcess, Why: "Every reapEvery reaps lapsed in-memory deliveries of the subscription; expiry of in-memory state."},
-	"pkg/events/objindex/objindex.go:(*Index).session":                    {Class: classInProcess, Why: "Every checkEvery (60 s) reads the object store's status to see if the bucket was recreated while its watch is open; bus-connection upkeep."},
-	"pkg/k8s/rowcache/informer.go:(*Informer).watchSynced":                {Class: classInProcess, Why: "Polls every 50 ms until the informer's controller reports its initial list processed, then marks it synced; a startup wait."},
-	"pkg/library/libfeed/follow.go:(*Follower).Run":                       {Class: classInProcess, Why: "Every Poll (DefaultPollInterval, 15 s) reads the change feed from its cursor, besides each store notification; a safety net for a lost notification, not a pass over the set."},
-	"pkg/library/listwatch.go:(*watcher).follow":                          {Class: classInProcess, Why: "Every DefaultPollInterval (15 s) reads the change feed from the watch's cursor, besides each store notification; a safety net for a lost notification, not a pass over the set."},
-	"pkg/library/readwrite/trim.go:TrimFeed":                              {Class: classInProcess, Why: "Every trimInterval (10 min) deletes feed rows older than FeedRetention by one predicate delete; retention expiry of the change feed."},
-	"pkg/obs/logging/watch.go:WatchFile":                                  {Class: classSourceScan, Source: "the mounted logging config file; a projected ConfigMap gives no change event", Why: "Every interval stats the mounted logging config file and re-reads it when its mark changes; a projected ConfigMap file gives no change event."},
-	"pkg/presence/presence.go:(*Writer).Run":                              {Class: classInProcess, Why: "Every Interval (30 s) rewrites this pod's presence key, and deletes it at stop; a heartbeat."},
-	"pkg/records/recordsource/recordsource.go:(*Source).run":              {Class: classInProcess, Why: "Every recreateCheck reads the records bucket's status to see if it was recreated while the watch is open; bus-connection upkeep."},
-	"ui/projection/projection.go:(*Projection).Run":                       {Class: classWave1, Why: "Every DefaultInterval (5 s), only when dirty and a page is subscribed, re-projects the library, downloads and dashboard from the ui's caches. The ui's informers are wave 7 (not this batch): incremental projection from the change feed replaces it."},
-	"ui/sse.go:pollingSubscribe":                                          {Class: classInProcess, Why: "Every interval (5 s) re-reads the projection's already-built snapshot for one open SSE connection and pushes it; per-connection push of an in-memory view."},
+	"app/grab/engine/usenet/budget.go:(*BudgetApplier).Start":                     {Class: classInProcess, Why: "Re-watches the engine's bandwidth budget record after its watch ends, budgetRetry later; a rewatch, the budget itself arrives as watch events."},
+	"app/import/worker/probe/probetest/probetest.go:(*Agent).Wait":                {Class: classInProcess, Why: "Test support compiled with the package: polls a fake agent's state every 10 ms until a test's condition holds."},
+	"app/indexer/manager/facadekey.go:facadeKeyRunnable":                          {Class: classInProcess, Why: "Retries reading the indexer facade's API-key Secret every facadeKeyRetry until it exists; a startup retry."},
+	"app/livetv/tuner/artwork.go:(*Tuner).lookupArt":                              {Class: classPace, Why: "Spaces one render's programme-artwork lookups artLookupInterval apart against the provider; a rate on one pass's queue, not a sweep."},
+	"app/remediation/lists.go:(*wakeTable).listedFirst":                           {Class: classInProcess, Why: "Waits in 20 ms steps, bounded, for every kind's initial list to have been seen at a start; a startup wait on in-memory flags."},
+	"app/transcode/grafttask/serve.go:waitClaim":                                  {Class: classInProcess, Why: "Polls a graft task's claim every claimPoll while one Job waits to be claimed; bounded by the Job's wait."},
+	"internal/cli/manager/applied.go:newApplied":                                  {Class: classInProcess, Why: "Retries opening the applied-versions record every appliedOpenRetry until the bucket exists; a startup retry."},
+	"pkg/download/usenet/grant.go:(*job).takeGrant":                               {Class: classInProcess, Why: "Polls the connection ledger every ledgerPollInterval while one job waits for a grant; ends with the grant."},
+	"pkg/download/usenet/priority.go:(*job).waitWhilePaused":                      {Class: classInProcess, Why: "Polls a paused job's state every turnPollInterval until it is resumed or ends; one job's wait."},
+	"pkg/dubs/dubs.go:(*Index).Run":                                               {Class: classInProcess, Why: "Re-watches the dubs bucket rewatchDelay after its watch ends; a rewatch, the entries arrive as watch events."},
+	"pkg/events/contracttest/contracttest.go:(*collector).waitFor":                {Class: classInProcess, Why: "Test support compiled with the package: polls collected deliveries every 20 ms until a contract test's count is met or it times out."},
+	"pkg/events/contracttest/contracttest.go:waitUntil":                           {Class: classInProcess, Why: "Test support compiled with the package: polls a contract test's condition every 10 ms."},
+	"pkg/events/contracttest/pull.go:testPullInProgress":                          {Class: classInProcess, Why: "Test support compiled with the package: a contract test's fixed waits between in-progress acks."},
+	"pkg/events/contracttest/requeue.go:testRequeueKeepsAFinishedOrRefusedResult": {Class: classInProcess, Why: "Test support compiled with the package: a contract test's fixed waits and timeouts."},
+	"pkg/events/contracttest/requeue.go:testRequeueOnStop":                        {Class: classInProcess, Why: "Test support compiled with the package: a contract test's fixed waits and timeouts."},
+	"pkg/events/contracttest/rpc.go:(*blockingResponder).waitRunning":             {Class: classInProcess, Why: "Test support compiled with the package: polls a responder's state every 5 ms until a deadline."},
+	"pkg/events/contracttest/saturation.go:testLapsedCannotExtend":                {Class: classInProcess, Why: "Test support compiled with the package: a contract test's fixed waits and timeouts."},
+	"pkg/events/contracttest/slots.go:testDrain":                                  {Class: classInProcess, Why: "Test support compiled with the package: a contract test's fixed waits and timeouts."},
+	"pkg/events/membus/membus.go:(*Bus).WatchDeadLetters":                         {Class: classInProcess, Why: "The in-memory bus (tests and local runs): polls its own dead letters every pollInterval on its injected clock."},
+	"pkg/events/membus/membus.go:(*Bus).consume":                                  {Class: classInProcess, Why: "The in-memory bus (tests and local runs): a consumer polls its own in-memory stream every pollInterval on its injected clock."},
+	"pkg/events/membus/pull.go:(*puller).Next":                                    {Class: classInProcess, Why: "The in-memory bus (tests and local runs): a pull waits pollInterval on its injected clock for a message."},
+	"pkg/events/natsbus/bind.go:(*Bus).bindConsumer":                              {Class: classInProcess, Why: "Retries binding a consumer every bindPoll until the manager has ensured it (subscriptions bind, never create); a startup retry."},
+	"pkg/events/natsbus/deadletter.go:(*Bus).runWatcher":                          {Class: classInProcess, Why: "Retries the dead-letter fetch fetchRetry after an error; a retry, the letters arrive by fetch."},
+	"pkg/events/natsbus/leaders.go:(*balancer).move":                              {Class: classInProcess, Why: "Polls a stream's leader every leaderPoll, until a deadline, after asking it to step down; one move's wait."},
+	"pkg/events/natsbus/objectindex.go:(*objectHandle).awaitIndex":                {Class: classInProcess, Why: "Polls an object's index entry every objectIndexPoll until objectIndexWait; one put's wait for its index."},
+	"pkg/events/natsbus/subscription.go:(*subscription).pullLoop":                 {Class: classInProcess, Why: "Retries a failed fetch fetchRetry later; a retry, messages arrive by fetch."},
+	"pkg/grouplang/grouplang.go:(*Index).Run":                                     {Class: classInProcess, Why: "Re-watches the group-language bucket rewatchDelay after its watch ends; a rewatch, the entries arrive as watch events."},
+	"pkg/k8s/rowcache/informer.go:(*Informer).awaitDrained":                       {Class: classInProcess, Why: "Waits in 250 ms steps, bounded, for an informer's handlers to drain at a stop."},
+	"pkg/library/libindex/indexer.go:(*Indexer).run":                              {Class: classInProcess, Why: "Retries a kind's index catch-up 5 s after an error; a retry, the follow itself is the change feed's."},
+	"app/autoscale/extmetrics/gauge.go:(*QueueGauge).Start":                       {Class: classInProcess, Why: "Every DefaultGaugeInterval (30 s) republishes the per-consumer queue gauges the agents' HPAs scale on, read from JetStream consumer info; telemetry."},
+	"app/caption/controller/subtitleprofile/wake.go:(*Wake).Start":                {Class: classInProcess, Why: "Debounce tick: turns pending signals into at most one generic reconcile event per debounce period; no read."},
+	"app/caption/worker/fetch/search.go:(*Worker).download":                       {Class: classInProcess, Why: "Every HeartbeatInterval acks a subtitle download in progress while the provider call runs; progress of in-flight work."},
+	"app/catalog/agent/metadata/supervise.go:superviseGateway":                    {Class: classInProcess, Why: "Every gatewayRebuildEvery (15 s) lists the small MetadataProvider settings kind from the cache and rebuilds the gateway only when its fingerprint changed; a watch on the kind would remove it."},
+	"app/catalog/artwork/reaper.go:(*Reaper).Start":                               {Class: classWave1, Why: "Every DefaultReapInterval (6 h) lists the whole artwork object store and every live item's uid of each kind it names (library kinds included). Replaced by the library feed's deletes removing <kind>/<uid>/ objects, one sweep at a start (phase E, E7)."},
+	"app/catalog/metadata/artwork/handler.go:KeepAlive":                           {Class: classInProcess, Why: "Every interval acks the artwork-fetch message in progress while the handler runs; progress of in-flight work."},
+	"app/catalog/segmentplan/sweeper.go:(*Sweeper).Run":                           {Class: classWave1, Why: "Every 24 h lists every key of the segments-records bucket and looks each file up by uid (mfindex.UID). Replaced by the library feed's MediaFile deletes removing their records, one sweep at a start (phase E, E7)."},
+	"app/dispatch/ledger.go:(*Ledger).Start":                                      {Class: classInProcess, Why: "Every TickInterval (10 s) lapses reservations in its in-memory books, detects unattended durables and sets metrics, with an audit every AuditInterval; lease expiry of in-memory state."},
+	"app/grab/engine/progress.go:(*ProgressPublisher).Start":                      {Class: classInProcess, Why: "Every DefaultProgressInterval (1 s) samples the engine's own transfers and publishes their progress; progress reporting of in-flight work."},
+	"app/grab/engine/report.go:(*Reporter).Start":                                 {Class: classInProcess, Why: "Every 10 s writes the engine's transfer reports from its own memory, with the engine record every EngineRecordInterval; heartbeat of the engine's state."},
+	"app/import/worker/fileimport/process.go:(*Worker).videoHealth":               {Class: classInProcess, Why: "Every HeartbeatInterval acks the import task in progress while the video health probe runs; progress of in-flight work."},
+	"app/import/worker/fileimport/recyclebin.go:keepAlive":                        {Class: classInProcess, Why: "Every HeartbeatInterval acks the recycle-bin sweep task in progress until stopped; progress of in-flight work."},
+	"app/import/worker/fileimport/worker.go:(*Worker).keepAlive":                  {Class: classInProcess, Why: "Every HeartbeatInterval acks an import task in progress during a long step; progress of in-flight work."},
+	"app/import/worker/nfo/worker.go:(*Worker).keepAlive":                         {Class: classInProcess, Why: "Every HeartbeatInterval acks an NFO write task in progress until stopped; progress of in-flight work."},
+	"app/import/worker/rescan/worker.go:(*gateway).call":                          {Class: classInProcess, Why: "Every identifyBeat writes the scan's heartbeat while a metadata identify request is outstanding; progress of in-flight work."},
+	"app/indexer/agent/facadekey.go:(*FacadeKeys).Run":                            {Class: classInProcess, Why: "Every FacadeKeyRereadInterval (30 s) re-reads one API-key Secret live (agents cache none) into memory; a credential reload, not a sweep."},
+	"app/indexer/agent/sweeper.go:indexSweeper.Start":                             {Class: classInProcess, Why: "Every IndexSweepInterval (10 min) deletes release-index rows older than IndexRetention with one predicate delete; retention expiry, no read of the set."},
+	"app/indexer/clientcache/clientcache.go:(*ClientCache).WatchSessions":         {Class: classInProcess, Why: "Every client TTL prunes expired entries from the in-memory client cache, and re-watches the sessions KV bucket after a failure; cache expiry of in-memory state."},
+	"app/intake/advisory/intake.go:(*Intake).sweep":                               {Class: classInProcess, Why: "Every sweepInterval (5 s) annotates terminated tasks whose copy never arrived and expires the Msg-Id index, all in memory; debounce and expiry."},
+	"app/livetv/relay/relay.go:(*Relay).watchMedia":                               {Class: classInProcess, Why: "A few times per MediaStallTimeout checks the stream's ring for PCR silence and ends the connection if stalled; watchdog on in-memory state."},
+	"app/livetv/tuner/tuner.go:(*Tuner).Start":                                    {Class: classSourceScan, Source: "IPTV provider playlist, account and XMLTV guide fetches over HTTP; the provider offers no push", Why: "Every second dispatches each provider's due account, playlist and guide fetches, which pull the IPTV provider over HTTP; the provider has no push."},
+	"app/maintenance/fill.go:(*ObjectStores).fillLoop":                            {Class: classInProcess, Why: "Every DefaultFillInterval (10 min) reads each object store's size against its byte limit for two gauges; metrics, one stream info per store."},
+	"app/maintenance/objectstores.go:(*ObjectStores).Start":                       {Class: classWave1, Why: "Every DefaultReapInterval (6 h) purges orphaned chunks in every object-store stream and audits each store: a whole-object-store scan, the kind that drove the NATS leader's memory spikes in October 2026; it reads no library kind. Wave 1, not this batch, and the next candidate after it: per-object deletes would replace it."},
+	"app/remediation/backlog.go:(*CaptionBacklog).Start":                          {Class: classPace, Why: "Every captionBacklogEvery (30 s) reads the caption fetch consumer's pending count to gate how much caption work is planned; a rate gate on the queue."},
+	"app/remediation/dueloader.go:(*dueSource).Start":                             {Class: classPace, Why: "Every dueEvery (1 min) reads one batch of keys due within dueWindow from the due index and adds them to the queue at no more than dueRate a second; the due loader."},
+	"app/remediation/fanout.go:(*FanOut).Start":                                   {Class: classPace, Why: "Every second releases up to fanOutRate keys from its pending set into the work queue; a bounded release rate."},
+	"app/remediation/invariants.go:(*invariantRunner).Start":                      {Class: classPace, Why: "Every minute runs the invariant whose phased minute has come (each hourly, at fnv(reason)%60): one bounded SQL statement over the library and index tables, at most invariantLimit keys, handed to the fan-out (C4, approved as drift detection)."},
+	"app/remediation/kindwatch.go:(*kindWatch).Start":                             {Class: classInProcess, Why: "Polls every informerRetry until the cache has an informer for a watched kind (a CRD not yet installed), then registers its handler; a retry."},
+	"app/remediation/pacer.go:(*Pacer).Start":                                     {Class: classPace, Why: "Every pacerTick (1 s) credits the version and audit lanes and releases keys at their bounded rates, paging keys behind the planners and reading counts every pacerStatsEvery; the remediation pacer."},
+	"app/remediation/resources.go:(*wakeTable).resourcesListed":                   {Class: classInProcess, Why: "Polls every 20 ms, bounded by a timeout, until each resource kind's handler has seen its initial list; a startup wait on in-memory flags."},
+	"app/segments/worker/worker.go:keepAlive":                                     {Class: classInProcess, Why: "Every HeartbeatInterval (30 s) acks the segment-analysis task in progress; progress of in-flight work."},
+	"app/transcode/admission/intelwork.go:(*IntelWorkLease).Start":                {Class: classInProcess, Why: "Every IntelWorkRenew renews the intel-work Lease while the in-memory count is positive; lease renewal."},
+	"app/transcode/worker/lease.go:(*server).renew":                               {Class: classInProcess, Why: "Every Renew period acks the task in progress and renews the worker's Lease record with compare-and-swap; lease renewal."},
+	"app/transcode/worker/telemetry.go:(*telemetry).start":                        {Class: classInProcess, Why: "Every DefaultTelemetryInterval (1 s) flushes the worker's accumulated encode telemetry; metrics publishing."},
+	"pkg/busconn/await.go:AwaitTopology":                                          {Class: classInProcess, Why: "Every awaitPoll asks the bus which topology parts are missing until all exist or the wait ends; a startup wait, bounded."},
+	"pkg/busconn/keep.go:KeepTopology":                                            {Class: classInProcess, Why: "Every keepInterval (60 s) asks what bus topology is missing and re-ensures it, besides on reconnect; bus-connection upkeep by the lease holder."},
+	"pkg/download/usenet/grant.go:(*Client).renewLoop":                            {Class: classInProcess, Why: "Every GrantRenewInterval renews the client's connection grants with the ledger and clears a lost holder's grant; lease renewal."},
+	"pkg/download/usenet/priority.go:(*Client).queueLoop":                         {Class: classInProcess, Why: "Every turnWaitInterval, and at each kick, fills free transfer slots from the in-memory waiting jobs in priority order; scheduling of in-process work."},
+	"pkg/download/usenet/segment.go:(*job).startCheckpoint":                       {Class: classInProcess, Why: "Every 2 s samples the job's byte rate and writes its checkpoint to scratch; progress of in-flight work."},
+	"pkg/download/usenet/segment.go:(*job).startStallWatch":                       {Class: classInProcess, Why: "At a quarter of the stall timeout (at most 30 s) checks the job's last progress and fails a stalled one; watchdog on in-memory state."},
+	"pkg/events/natsbus/leaders.go:(*Bus).BalanceLeaders":                         {Class: classInProcess, Why: "Samples JetStream leader placement every SampleEvery and checks every Settle/8 whether a rebalance pass is due; bus upkeep."},
+	"pkg/events/natsbus/slowconsumer.go:(*Bus).sampleDropped":                     {Class: classInProcess, Why: "Every droppedSampleEvery samples each core subscription's dropped count for a gauge and lets a dropping responder leave its queue group; telemetry."},
+	"pkg/events/natsbus/subscription.go:(*subscription).heartbeat":                {Class: classInProcess, Why: "Every third of the delivery's ack deadline sends InProgress while the handler runs; ack keep-alive of in-flight work."},
+	"pkg/events/natsbus/subscription.go:(*subscription).reapLoop":                 {Class: classInProcess, Why: "Every reapEvery reaps lapsed in-memory deliveries of the subscription; expiry of in-memory state."},
+	"pkg/events/objindex/objindex.go:(*Index).session":                            {Class: classInProcess, Why: "Every checkEvery (60 s) reads the object store's status to see if the bucket was recreated while its watch is open; bus-connection upkeep."},
+	"pkg/k8s/rowcache/informer.go:(*Informer).watchSynced":                        {Class: classInProcess, Why: "Polls every 50 ms until the informer's controller reports its initial list processed, then marks it synced; a startup wait."},
+	"pkg/library/libfeed/follow.go:(*Follower).Run":                               {Class: classInProcess, Why: "Every Poll (DefaultPollInterval, 15 s) reads the change feed from its cursor, besides each store notification; a safety net for a lost notification, not a pass over the set."},
+	"pkg/library/listwatch.go:(*watcher).follow":                                  {Class: classInProcess, Why: "Every DefaultPollInterval (15 s) reads the change feed from the watch's cursor, besides each store notification; a safety net for a lost notification, not a pass over the set."},
+	"pkg/library/readwrite/trim.go:TrimFeed":                                      {Class: classInProcess, Why: "Every trimInterval (10 min) deletes feed rows older than FeedRetention by one predicate delete; retention expiry of the change feed."},
+	"pkg/obs/logging/watch.go:WatchFile":                                          {Class: classSourceScan, Source: "the mounted logging config file; a projected ConfigMap gives no change event", Why: "Every interval stats the mounted logging config file and re-reads it when its mark changes; a projected ConfigMap file gives no change event."},
+	"pkg/presence/presence.go:(*Writer).Run":                                      {Class: classInProcess, Why: "Every Interval (30 s) rewrites this pod's presence key, and deletes it at stop; a heartbeat."},
+	"pkg/records/recordsource/recordsource.go:(*Source).run":                      {Class: classInProcess, Why: "Every recreateCheck reads the records bucket's status to see if it was recreated while the watch is open; bus-connection upkeep."},
+	"ui/projection/projection.go:(*Projection).Run":                               {Class: classWave1, Why: "Every DefaultInterval (5 s), only when dirty and a page is subscribed, re-projects the library, downloads and dashboard from the ui's caches. The ui's informers are wave 7 (not this batch): incremental projection from the change feed replaces it."},
+	"ui/sse.go:pollingSubscribe":                                                  {Class: classInProcess, Why: "Every interval (5 s) re-reads the projection's already-built snapshot for one open SSE connection and pushes it; per-connection push of an in-memory view."},
 }
 
 // constRequeues is every constant-period requeue, by "<file>:<enclosing
@@ -294,34 +324,86 @@ func importNames(file *ast.File) map[string]string {
 
 // tickerSites is every periodic call in files.
 func tickerSites(files map[string]*ast.File) []periodicSite {
+	levels := packageLevel(files)
 	var out []periodicSite
 	for path, file := range files {
 		names := importNames(file)
 		timeName, waitName := names["time"], names["k8s.io/apimachinery/pkg/util/wait"]
+		pkgLevel, imports := levels[path[:strings.LastIndex(path, "/")]], importSet(file)
 		eachFunc(file, func(fn string, n ast.Node) {
+			found := false
 			ast.Inspect(n, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
+				switch v := n.(type) {
+				case *ast.ForStmt:
+					found = found || loopTimer(v.Body, timeName, pkgLevel, imports)
+				case *ast.RangeStmt:
+					found = found || loopTimer(v.Body, timeName, pkgLevel, imports)
+				case *ast.CallExpr:
+					sel, ok := v.Fun.(*ast.SelectorExpr)
+					if !ok {
+						return true
+					}
+					x, _ := sel.X.(*ast.Ident)
+					switch {
+					case sel.Sel.Name == "NewTicker": // time's, or any clock's
+					case sel.Sel.Name == "Tick" && x != nil && timeName != "" && x.Name == timeName:
+					case waitLoops[sel.Sel.Name] && x != nil && waitName != "" && x.Name == waitName:
+					default:
+						return true
+					}
+					found = true
 				}
-				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok {
-					return true
-				}
-				x, _ := sel.X.(*ast.Ident)
-				switch {
-				case sel.Sel.Name == "NewTicker": // time's, or any clock's
-				case sel.Sel.Name == "Tick" && x != nil && timeName != "" && x.Name == timeName:
-				case waitLoops[sel.Sel.Name] && x != nil && waitName != "" && x.Name == waitName:
-				default:
-					return true
-				}
-				out = append(out, periodicSite{file: path, fn: fn})
 				return true
 			})
+			if found {
+				out = append(out, periodicSite{file: path, fn: fn})
+			}
 		})
 	}
 	return out
+}
+
+// loopTimers are the one-shot waits a loop turns into a ticker.
+var loopTimers = map[string]bool{"After": true, "NewTimer": true, "AfterFunc": true, "Sleep": true}
+
+// loopTimer reports whether body -- a for statement's -- waits a constant
+// period with time.After, NewTimer, AfterFunc or Sleep, time's or a clock's
+// (the architect, on C8): a ticker under another name. A computed period,
+// a backoff, is not one. A function literal's own loops are its own.
+func loopTimer(body *ast.BlockStmt, timeName string, pkgLevel, imports map[string]bool) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if _, ok := n.(*ast.FuncLit); ok || found {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) == 0 {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || !loopTimers[sel.Sel.Name] || !clockReceiver(sel.X, timeName) {
+			return true
+		}
+		found = constPeriod(call.Args[0], pkgLevel, imports)
+		return !found
+	})
+	return found
+}
+
+// clockReceiver reports whether e is the time package or a clock: an
+// identifier or field whose name holds "clock" (s.clock, r.Clock, clk is
+// not one) -- never a time.Time, whose After compares.
+func clockReceiver(e ast.Expr, timeName string) bool {
+	switch v := e.(type) {
+	case *ast.Ident:
+		return (timeName != "" && v.Name == timeName) || strings.Contains(strings.ToLower(v.Name), "clock")
+	case *ast.SelectorExpr:
+		return strings.Contains(strings.ToLower(v.Sel.Name), "clock")
+	case *ast.CallExpr:
+		// r.clock().After(d)
+		return clockReceiver(v.Fun, timeName)
+	}
+	return false
 }
 
 // constPeriod reports whether e is a period fixed at build time: a literal,
