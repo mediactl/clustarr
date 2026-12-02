@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package guards
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -87,15 +88,78 @@ func annotationConsts(t *testing.T, dirs ...string) map[string]string {
 	return out
 }
 
+// annotationLiterals are the string literals the non-test Go files under
+// dirs use as an annotation key in place of a constant: an index into an
+// object's Annotations or GetAnnotations(), or a key of a map literal given
+// as Annotations.
+func annotationLiterals(t *testing.T, dirs ...string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	isAnnotations := func(e ast.Expr) bool {
+		switch x := e.(type) {
+		case *ast.SelectorExpr:
+			return x.Sel.Name == "Annotations"
+		case *ast.CallExpr:
+			sel, ok := x.Fun.(*ast.SelectorExpr)
+			return ok && sel.Sel.Name == "GetAnnotations"
+		}
+		return false
+	}
+	for _, dir := range dirs {
+		require.NoError(t, filepath.WalkDir(filepath.Join(installtest.RepoRoot(t), dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			fset := token.NewFileSet()
+			f, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(installtest.RepoRoot(t), path)
+			note := func(lit ast.Expr) {
+				if b, ok := lit.(*ast.BasicLit); ok && b.Kind == token.STRING {
+					v, _ := strconv.Unquote(b.Value)
+					out[v] = fmt.Sprintf("%s:%d", rel, fset.Position(b.Pos()).Line)
+				}
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.IndexExpr:
+					if isAnnotations(x.X) {
+						note(x.Index)
+					}
+				case *ast.KeyValueExpr:
+					if id, ok := x.Key.(*ast.Ident); ok && id.Name == "Annotations" {
+						if m, ok := x.Value.(*ast.CompositeLit); ok {
+							for _, e := range m.Elts {
+								if kv, ok := e.(*ast.KeyValueExpr); ok {
+									note(kv.Key)
+								}
+							}
+						}
+					}
+				}
+				return true
+			})
+			return nil
+		}))
+	}
+	return out
+}
+
 // TestEveryAnnotationKeyIsOwnedOrNotALibraryKinds: an annotation key the
-// code names (a constant Annotation*, anywhere in api/, app/, ui/, pkg/ or
-// internal/) is either declared by the ownership table on some library kind
+// code names (a constant Annotation*, or a literal used as an object's
+// annotation key, anywhere in api/, app/, ui/, pkg/ or internal/) is either declared by the ownership table on some library kind
 // -- so the conversion never removes it as an orphan, and a write of it is
 // judged -- or listed here as a key no library kind carries, with why. A new
 // key fails until it is one or the other.
 func TestEveryAnnotationKeyIsOwnedOrNotALibraryKinds(t *testing.T) {
 	tab := ownership.Default()
-	for key, where := range annotationConsts(t, "api", "app", "ui", "pkg", "internal") {
+	keys := annotationConsts(t, "api", "app", "ui", "pkg", "internal")
+	for key, where := range annotationLiterals(t, "api", "app", "ui", "pkg", "internal") {
+		keys[key] = where + " (a literal)"
+	}
+	for key, where := range keys {
 		owned := false
 		for _, kind := range tab.Kinds() {
 			if _, ok := tab.Rule(kind, "metadata.annotations["+key+"]"); ok {

@@ -80,6 +80,9 @@ func ApplySemanticsOf(storage Storage) int {
 // and the stamp trigger the parent tables run.
 const nativeBaseDDL = `
 CREATE SCHEMA IF NOT EXISTS library;
+-- The storage this library is in (json or native): every process reads it
+-- before anything else and refuses a mismatch (a pod whose settings drifted).
+CREATE TABLE IF NOT EXISTS library.meta (storage text NOT NULL);
 
 CREATE TABLE IF NOT EXISTS library.head (
 	kind  text PRIMARY KEY,
@@ -184,6 +187,9 @@ END $$;
 // its head row and its trigger.
 func (s *Store) migrateNative(ctx context.Context, tx *sql.Tx) (concurrent []string, err error) {
 	if _, err := tx.ExecContext(ctx, nativeBaseDDL); err != nil {
+		return nil, fmt.Errorf("library: migrate: %w", err)
+	}
+	if err := markStorage(ctx, tx, StorageNative); err != nil {
 		return nil, fmt.Errorf("library: migrate: %w", err)
 	}
 	if concurrent, err = s.evolveNative(ctx, tx); err != nil {

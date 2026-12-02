@@ -42,7 +42,11 @@ against it. Before the talos window, a person reads the conversion report's `Orp
 key no share owns and how many objects carry it -- and `DeletingUnheld`: every key some code
 reads must be declared by the ownership table (the guard holds the code's `Annotation*`
 constants to it; on 2026-12-01 it found `catalog.clustarr.io/upgradeable`, a person's, missing),
-so anything left there is a key nobody reads.
+so anything left there is a key nobody reads. **The rule:** any orphan key with a count above
+zero blocks the window, unless it is on the known-junk list (today
+`kubectl.kubernetes.io/last-applied-configuration`) or the owner accepts its removal by name. The
+guard reads both the code's `Annotation*` constants and every literal it uses as an annotation
+key.
 
 ## The window
 
@@ -67,16 +71,20 @@ so anything left there is a key nobody reads.
    In the report, every normalisation class is counted and none is expected that is not
    explained: `CanonicalDates` 0; `DefaultsFilled` the rows older than a default; `NullMetadata`
    the labels a release left null; `OrphanKeys` each key no share owns; `HoldersSeeded`.
-5. **The readers, then the seed-key bridge,** with cluster-plex still at 0 (a live reconcile
-   would race it), as the conversion's role, from the same cluster-plex commit as the reader:
-   `seedkeybridge -verify -schema library_json` must find no difference between the JSON tables
-   and `library_v1` on any MediaFile or Episode (every field cluster-plex reads); then the
-   bridge, a dry run first, then `seedkeybridge -schema library_json -write`. Keep the keys file
-   it writes, and log its counts (stamped, stale, unknown).
-6. **Start.** `hack/libraryconvert -unfence` restores `CONNECT`. Set both settings in the same apply: clustarr's
+5. **The seed-key bridge,** with cluster-plex still at 0 (a live reconcile would race it), as
+   the conversion's role, from the same cluster-plex commit as the reader: a dry run first, then
+   `seedkeybridge -schema library_json -write`. Keep the keys file it writes, and log its counts
+   (stamped, stale, unknown).
+6. **Lower the fence, then hold the readers to each other.** `hack/libraryconvert -unfence`
+   gives `CONNECT` back to exactly the roles that held it when the fence went up. Then, before
+   any workload starts, `seedkeybridge -verify -schema library_json -contract-dsn <the contract
+   role's>` must find no difference between the JSON tables and `library_v1` on any MediaFile or
+   Episode (every field cluster-plex reads); reading `library_v1` as the contract role proves its
+   grants and its statement, idle and read-only settings (`pg_db_role_setting`) on talos's rows.
+7. **Start.** Set both settings in the same apply: clustarr's
    `library.storage: native` and cluster-plex's `CLUSTARR_LIBRARY_CONTRACT=v1` on the contract
    role. Start the manager, then the ui and the agents, then cluster-plex.
-7. **Watch the first start.** Count the rows it writes: anything beyond what the census predicts
+8. **Watch the first start.** Count the rows it writes: anything beyond what the census predicts
    is a finding. Then ADR-0025's acceptance lines against set 18b: settled heap, the start's CPU
    and settle time, `mutate` p99 and Get p99.
 

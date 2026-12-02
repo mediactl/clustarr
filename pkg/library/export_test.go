@@ -152,3 +152,9 @@ func WithMutateForTest(o ConvertOptions, f func(*unstructured.Unstructured)) Con
 	o.mutate = f
 	return o
 }
+
+// NativeWriteTimesForTest are the native writes' total time and the part
+// of it composing ownership took, in nanoseconds.
+func NativeWriteTimesForTest() (write, compose int64) {
+	return nativeWriteNanos.Load(), nativeComposeNanos.Load()
+}

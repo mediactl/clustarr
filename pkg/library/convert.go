@@ -174,6 +174,21 @@ func raiseFence(ctx context.Context, db *sql.DB, o ConvertOptions) error {
 	if err := db.QueryRowContext(ctx, `SELECT current_database()`).Scan(&dbname); err != nil {
 		return err
 	}
+	// Who could connect before, recorded once (a fence raised again keeps
+	// the first record): -unfence restores exactly that.
+	for _, stmt := range []string{
+		`CREATE SCHEMA IF NOT EXISTS libraryconvert`,
+		`CREATE TABLE IF NOT EXISTS libraryconvert.fence (grantees text[] NOT NULL)`,
+		`INSERT INTO libraryconvert.fence (grantees)
+			SELECT coalesce(array_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END), '{}')
+			FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+			WHERE d.datname = current_database() AND a.privilege_type = 'CONNECT'
+			AND NOT EXISTS (SELECT 1 FROM libraryconvert.fence)`,
+	} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("library: raise the fence: record the access: %w", err)
+		}
+	}
 	stmt := `REVOKE CONNECT ON DATABASE ` + pgx.Identifier{dbname}.Sanitize() + ` FROM PUBLIC`
 	for _, r := range o.fenceRoles() {
 		stmt += `, ` + pgx.Identifier{r}.Sanitize()
@@ -202,10 +217,11 @@ func checkFence(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// Unfence opens the database at dsn again to PUBLIC and the library's
-// roles: the runbook's start step, after the checks.
-func Unfence(ctx context.Context, dsn string, o ConvertOptions) error {
-	db, err := sql.Open("pgx", dsn)
+// Unfence lowers the fence: CONNECT goes back to exactly the roles that
+// held it when the fence was raised (PUBLIC only if it did), and the
+// record goes. The runbook's start step, after the checks.
+func Unfence(ctx context.Context, dsn string, _ ConvertOptions) error {
+	db, err := superuser(dsn)
 	if err != nil {
 		return err
 	}
@@ -214,12 +230,26 @@ func Unfence(ctx context.Context, dsn string, o ConvertOptions) error {
 	if err := db.QueryRowContext(ctx, `SELECT current_database()`).Scan(&dbname); err != nil {
 		return err
 	}
-	stmt := `GRANT CONNECT ON DATABASE ` + pgx.Identifier{dbname}.Sanitize() + ` TO PUBLIC`
-	for _, r := range o.fenceRoles() {
-		stmt += `, ` + pgx.Identifier{r}.Sanitize()
+	var grantees []string
+	if err := db.QueryRowContext(ctx, `SELECT grantees FROM libraryconvert.fence`).Scan(&grantees); err != nil {
+		return fmt.Errorf("library: unfence: no fence is recorded: %w", err)
 	}
-	_, err = db.ExecContext(ctx, stmt)
-	return err
+	if len(grantees) > 0 {
+		names := make([]string, len(grantees))
+		for i, g := range grantees {
+			names[i] = g
+			if g != "PUBLIC" {
+				names[i] = pgx.Identifier{g}.Sanitize()
+			}
+		}
+		if _, err := db.ExecContext(ctx, `GRANT CONNECT ON DATABASE `+pgx.Identifier{dbname}.Sanitize()+` TO `+strings.Join(names, ", ")); err != nil {
+			return fmt.Errorf("library: unfence: %w", err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `DROP SCHEMA libraryconvert CASCADE`); err != nil {
+		return fmt.Errorf("library: unfence: %w", err)
+	}
+	return nil
 }
 
 // superuser opens dsn as the conversion's own superuser session.
@@ -258,6 +288,9 @@ func Convert(ctx context.Context, dsn string, o ConvertOptions) (*ConvertReport,
 	for _, stmt := range []string{
 		`ALTER SCHEMA library RENAME TO library_json`,
 		`CREATE SCHEMA library AUTHORIZATION ` + owner,
+		`CREATE TABLE library.meta (storage text NOT NULL)`,
+		`ALTER TABLE library.meta OWNER TO ` + owner,
+		`INSERT INTO library.meta (storage) VALUES ('native')`,
 		`ALTER TABLE library_json.progress SET SCHEMA library`,
 		`ALTER TABLE library_json.cursor SET SCHEMA library`,
 		`ALTER TABLE library_json.owed SET SCHEMA library`,
@@ -772,6 +805,9 @@ func Reverse(ctx context.Context, dsn, dump string, o ConvertOptions) (*ConvertR
 	for _, stmt := range []string{
 		`ALTER SCHEMA library RENAME TO library_native`,
 		`CREATE SCHEMA library AUTHORIZATION ` + owner,
+		`CREATE TABLE library.meta (storage text NOT NULL)`,
+		`ALTER TABLE library.meta OWNER TO ` + owner,
+		`INSERT INTO library.meta (storage) VALUES ('json')`,
 		`ALTER TABLE library_native.progress SET SCHEMA library`,
 		`ALTER TABLE library_native.cursor SET SCHEMA library`,
 		`ALTER TABLE library_native.owed SET SCHEMA library`,

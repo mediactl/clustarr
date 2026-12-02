@@ -114,6 +114,19 @@ recorded here.
   `app/transcode/worker/inprocess` fail only under the full parallel run
   and pass alone. Re-run a red alone, and on the last deployed tree, before
   reading it as a regression (all of these fail on set 16b's tree too).
+- **More known reds (2026-12-01, the native-columns plan's N12 gate).**
+  An embedded Postgres a library test starts (`librarytest.Start`) once
+  stalled 6.5 minutes in its own start (IO wait, under a machine shared with
+  other suites) and timed `pkg/library` out at go test's 10 minutes; the
+  rerun passed in 271 s. If it recurs in a gate it is a red to explain: a
+  start timeout in `librarytest`, or fewer packages at once (`-p`).
+  `app/autoscale/controller` `TestReconcilerBuildsTheHPA` expects the import
+  queues before the nfo stage added `import-nfo` (7ef5ef2c): the expectation
+  is stale, not the reconciler.
+- **pgx does not read `+` in a URL DSN's query as a space.** `url.Values.Encode`
+  writes a space as `+`, so `options=-c role=x` arrived as `-c+role=x` and the
+  server refused `+role` as an unknown parameter. Encode spaces as `%20`
+  (`pkg/library/convert.go`, `withParams`).
 - **`go test ./...` passing does not mean the CRDs are valid.** `pkg/crdcheck`
   and the envtest suites skip silently when `KUBEBUILDER_ASSETS` is unset. Only
   `make test` (or exporting the assets path) compiles the CEL rules against a real

@@ -350,3 +350,61 @@ func TestAStoreRefusesAStampThatIsOff(t *testing.T) {
 		})
 	}
 }
+
+// triggerDefs are the library's triggers as Postgres would make them again.
+func triggerDefs(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), `SELECT pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+		JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'library' AND NOT t.tgisinternal ORDER BY 1`)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var d string
+		require.NoError(t, rows.Scan(&d))
+		out = append(out, d)
+	}
+	return out
+}
+
+// TestAStorageMismatchRefusesBeforeAnyDDL: a process set to one storage
+// refuses a library in the other before it touches anything -- a JSON
+// manager over a native library would put its trigger over the native
+// tables -- and a library with no marker (made before it) is the JSON one.
+func TestAStorageMismatchRefusesBeforeAnyDDL(t *testing.T) {
+	ctx := t.Context()
+	for _, c := range []struct{ made, opened library.Storage }{
+		{library.StorageNative, library.StorageJSON},
+		{library.StorageJSON, library.StorageNative},
+	} {
+		t.Run(library.StorageName(c.made)+" opened as "+library.StorageName(c.opened), func(t *testing.T) {
+			dsn := librarytest.Start(t).DSN(t)
+			st, err := library.Open(ctx, dsn, library.Options{Migrate: true, Storage: c.made})
+			require.NoError(t, err)
+			defer func() { _ = st.Close() }()
+			before := triggerDefs(t, st.DB())
+			_, err = library.Open(ctx, dsn, library.Options{Migrate: true, Storage: c.opened})
+			require.ErrorContains(t, err, "the database's library is in the "+library.StorageName(c.made)+" storage, and this process is set to "+library.StorageName(c.opened))
+			assert.Equal(t, before, triggerDefs(t, st.DB()), "no DDL ran")
+		})
+	}
+	t.Run("a library with no marker is the JSON one", func(t *testing.T) {
+		dsn := librarytest.Start(t).DSN(t)
+		st, err := library.Open(ctx, dsn, library.Options{Migrate: true})
+		require.NoError(t, err)
+		defer func() { _ = st.Close() }()
+		_, err = st.DB().ExecContext(ctx, `DROP TABLE library.meta`)
+		require.NoError(t, err)
+		stored, err := library.StoredStorage(ctx, st.DB())
+		require.NoError(t, err)
+		assert.Equal(t, "json", stored)
+		_, err = library.Open(ctx, dsn, library.Options{Migrate: true, Storage: library.StorageNative})
+		require.Error(t, err)
+		again, err := library.Open(ctx, dsn, library.Options{Migrate: true})
+		require.NoError(t, err)
+		_ = again.Close()
+		stored, err = library.StoredStorage(ctx, st.DB())
+		require.NoError(t, err)
+		assert.Equal(t, "json", stored, "the migration marks it")
+	})
+}

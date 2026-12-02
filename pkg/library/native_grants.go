@@ -126,7 +126,7 @@ func (s *Store) grantNative(ctx context.Context, tx *sql.Tx, role string, write 
 	stmts := []string{
 		`REVOKE ALL ON ALL TABLES IN SCHEMA library FROM ` + r,
 		`GRANT USAGE ON SCHEMA library TO ` + r,
-		`GRANT SELECT ON library.head, library.change TO ` + r,
+		`GRANT SELECT ON library.head, library.change, library.meta TO ` + r,
 	}
 	for _, sch := range s.schemas.Sorted() {
 		l, err := sch.Layout()
