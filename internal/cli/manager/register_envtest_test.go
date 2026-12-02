@@ -116,22 +116,33 @@ func TestManagerFieldIndexes(t *testing.T) {
 		"MediaFile": {
 			"remediation.mediafile.uid", "remediation.mediafile.item", "remediation.mediafile.downloadref",
 			"remediation.mediafile.subtitles", "remediation.mediafile.kind", "remediation.mediafile.probehash", "remediation.mediafile.subtitleProfile", "remediation.mediafile.transcodeProfile",
+			"import.missingfile.marked",
 		},
 		"Movie": {
 			".spec.qualityProfileRef", "mediafile.clustarr.io/movie-rootfolder", "remediation.item.download",
 			"remediation.item.searchInFlight", "remediation.item.anime", "remediation.item.mal",
+			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked",
 		},
 		"Series": {
 			".spec.qualityProfileRef", "mediafile.clustarr.io/series-rootfolder", "remediation.item.download",
 			"remediation.series.seasonSearchInFlight", "remediation.item.anime", "remediation.item.mal",
+			"remediation.item.metadataAsked",
 		},
-		"Episode":   {".spec.seriesRef", "librarydelete.parent", "remediation.item.searchInFlight"},
-		"Album":     {".spec.artistRef", ".spec.qualityProfileRef", "librarydelete.parent", "remediation.item.download", "remediation.item.searchInFlight"},
-		"Book":      {".spec.authorRef", ".spec.qualityProfileRef", "librarydelete.parent", "remediation.item.download", "remediation.item.searchInFlight"},
-		"Audiobook": {".spec.qualityProfileRef", ".spec.bookRef", "remediation.item.download", "remediation.item.searchInFlight"},
-		"Comic":     {"remediation.item.download"},
-		"Issue":     {".spec.comicRef", "librarydelete.parent", "remediation.item.searchInFlight"},
-		"Search":    {"remediation.search.series"},
+		"Episode": {".spec.seriesRef", "librarydelete.parent", "remediation.item.searchInFlight",
+			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.episode.replaceable"},
+		"Album": {".spec.artistRef", ".spec.qualityProfileRef", "librarydelete.parent", "remediation.item.download", "remediation.item.searchInFlight",
+			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked"},
+		"Book": {".spec.authorRef", ".spec.qualityProfileRef", "librarydelete.parent", "remediation.item.download", "remediation.item.searchInFlight",
+			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked"},
+		"Audiobook": {".spec.qualityProfileRef", ".spec.bookRef", "remediation.item.download", "remediation.item.searchInFlight",
+			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked"},
+		"Comic": {"remediation.item.download", "remediation.series.seasonSearchInFlight", "remediation.item.metadataAsked"},
+		"Issue": {".spec.comicRef", "librarydelete.parent", "remediation.item.searchInFlight",
+			"remediation.item.backlog", "remediation.item.backlogOldest"},
+		"Artist":      {"remediation.item.metadataAsked"},
+		"Author":      {"remediation.item.metadataAsked"},
+		"Search":      {"remediation.search.series"},
+		"IPTVChannel": {"livetv.spec.providerRef"},
 	}
 	expected := map[string]int{}
 	for kind, names := range want {
@@ -159,7 +170,7 @@ func TestRegisterWiresAutoscaleByTheFlag(t *testing.T) {
 		rec := newRecordingManager(mgr)
 		names, err := register(t.Context(), rec, membus.New(clockwork.NewRealClock()), o, nil)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"catalog", "import", "index", "grab", "transcode", "caption", "remediation", "autoscale"}, names,
+		assert.Equal(t, []string{"catalog", "import", "index", "grab", "transcode", "caption", "remediation", "livetv", "autoscale"}, names,
 			"every step runs, autoscale last, with --autoscale=%v", enabled)
 		return rec
 	}
