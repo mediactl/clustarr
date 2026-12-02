@@ -79,10 +79,10 @@ func TestLiveStreamsMorphTheirRows(t *testing.T) {
 	} {
 		body := get(path).Body.String()
 		head := body[:strings.Index(body, "</head>")]
-		htmxAt := strings.Index(head, `src="/static/htmx.min.js"`)
+		htmxAt := strings.Index(head, `src="/static/htmx.min.js?v=`)
 		require.GreaterOrEqual(t, htmxAt, 0, path)
 		for _, script := range []string{"/static/htmx-ext-sse.js", "/static/idiomorph-ext.min.js", "/static/htmx-ext-preload.js"} {
-			require.Greater(t, strings.Index(head, `src="`+script+`"`), htmxAt, "%s loads %s after htmx", path, script)
+			require.Greater(t, strings.Index(head, `src="`+script+`?v=`), htmxAt, "%s loads %s after htmx", path, script)
 		}
 		container := tagWith(t, body, `id="`+id+`"`)
 		require.Contains(t, container, `hx-ext="sse, morph"`, "%s: %s", path, container)

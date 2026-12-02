@@ -375,9 +375,10 @@ and the body and the sidebar's inset are transparent -- an opaque
 background on either paints over the art (both did, the first two tries).
 Library posters (shadcn items, not cards) do not blur (hundreds a page, a
 layer each) and lift under
-the pointer (`[data-library-grid]` rules, off under reduced motion). Check
-such a change in a browser with a fresh profile: `/static` is cached for
-an hour, so a reload shows the old stylesheet.
+the pointer (`[data-library-grid]` rules, off under reduced motion). A
+reload shows a rebuilt stylesheet since 2026-12-02 (the head names it by
+its digest, `?v=`); until then `/static` was cached for an hour and such a
+change needed a fresh browser profile.
 Series monitoring is Sonarr's (2026-09-29): an episode is searched only
 when its Series and the episode itself are monitored (the Episode
 reconciler reads its Series, a Series' `spec.monitored` change wakes its
@@ -2100,8 +2101,8 @@ differ. What it left as rules:
   blurs, never tints (two layers on the bars' `::before`/`::after`, scroll-
   driven over the first 24px), and the chrome's glass takes the 35% dim
   whenever content is under the bar, a bleeding hero at rest included. The
-  installed app: `/manifest.webmanifest` (`ui/manifest.go`, no service
-  worker), Apple's web-app tags, `black-translucent`, every top-anchored
+  installed app: `/manifest.webmanifest` (`ui/manifest.go`; its service
+  worker is the next entry but one), Apple's web-app tags, `black-translucent`, every top-anchored
   value + `--sat`, the tab bar on `--tabbar-bottom`, the icon from
   `ui/static/icons/*.svg` (`make icons`), and launch images drawn per screen
   in `views.LaunchScreens` (`/launch/{w}x{h}.png`; Safari ignores the
@@ -2109,6 +2110,64 @@ differ. What it left as rules:
   `Emulation.setSafeAreaInsetsOverride` over CDP (iPhone 59/34, iPad 24/20):
   `display-mode` emulation does not take, and nothing keys on it.
   Style guide §4.4 ("Bars have no fill"), §4.6, §9.3.
+- **The service worker (owner, 2026-12-02; the 2026-12-01 "no service
+  worker ... a cache would only serve stale" is reversed on these terms).**
+  `/sw.js` (`ui/sw.go` serves `ui/sw.js` under its build and install list)
+  keeps what does not go stale and never answers live data from a cache
+  while the ui can be reached.
+  - **What it answers.** `/static/*` from a cache filled at install;
+    `/art/*?v=` from a cache, kept when the server says immutable (600
+    entries); a navigation from the network, its document kept as it goes
+    by (40) and answered only when the request fails or the ingress says
+    502 to 504; and the page htmx asks for (`HX-Target: page-body`, never
+    a history restore) the same way from a cache of its own (60). Nothing
+    else: other htmx requests, the event streams and every non-GET pass
+    untouched. A write is never queued.
+  - **Two caches for one URL.** A URL answers a navigation the document and
+    htmx its page; they are kept apart and each answers only its own kind
+    of request. A sidebar row's page is a whole document (htmx selects
+    `#page-body` from it), so a kept one also stands in for a missing kept
+    document: a reload of a page reached in the app finds it.
+  - **A kept copy says so.** `html[data-kept]` (written by the worker into
+    a document, by `pwa.js` from a page's `Clustarr-Kept` header) shows
+    `views.keptBanner` at the foot of the window with when it was kept and
+    Retry; nothing is sent from it (`pwa.js` stops a non-GET htmx request
+    and a posted form); the browser coming back online reloads it; a page
+    the ui answers clears it. With no copy, `/offline`.
+  - **The login is the ingress's.** The worker keeps only a response
+    carrying its own build's `Clustarr-Build` header (`withBuild`, on every
+    response but `/plex/`), never a redirected one, and a document only
+    when whole (`</html>` last). Kept pages stay readable on the device
+    after the ingress session ends (owner: acceptable "as a starting
+    point").
+  - **Builds.** `staticBuild` is the static files' digests, the worker's
+    source and the binary's version in one: the document's `data-build`,
+    the header, the caches' names. The head names its stylesheet and
+    scripts by digest (`?v=`, `views.staticURL`): immutable when it is this
+    binary's, `no-cache` when another build's, an hour on a bare path. A
+    page body of another build is not swapped into the document; `pwa.js`
+    loads that URL as a document. The worker installs only when every file
+    was answered by its own build (two builds answer during a roll) and
+    takes over at once; other builds' caches go at activation.
+  - **The way back.** `--service-worker=false` (chart `ui.serviceWorker`):
+    `/sw.js` becomes a worker that deletes the caches and unregisters, no
+    page registers one, and `pwa.js` unregisters and deletes at each load.
+  - **A ui that is stopping answers 503** (`refuseWhenStopping`): a request
+    under the server's cancelled context was answered 200 and empty, which
+    the worker kept over its good copy.
+  - **Not built:** Web Push and the app badge (deferred by the owner; needs
+    a key Secret, a kind for a device's subscription and one sender);
+    `share_target` (Chromium on Android only, and needs a route that reads
+    a shared link); a streamed app shell. The manifest has `shortcuts` and
+    `launch_handler` (Chromium; iOS shows neither).
+  - **Checking it.** The worker's logic has no Go test (the tree runs no
+    JavaScript): the Go tests hold what the server gives it
+    (`ui/pwa_test.go`), and the rest is a browser pass against a local ui
+    on `127.0.0.1` (a secure context): install and control, the caches'
+    counts, stop the ui and open a kept page, an unkept one, a sidebar row;
+    a stand-in server answering 200 without the header (not kept); two
+    binaries built with different `-X pkg/version.Version` (the update, and
+    the reload at a build change); `--service-worker=false` twice.
 - **An installed app reopens where it was (2026-12-01, "the screen goes
   black and returns to the dashboard").** iOS relaunches a Home Screen app
   at its start URL (`/`, so the Dashboard) after evicting a backgrounded

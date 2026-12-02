@@ -201,6 +201,14 @@ type Options struct {
 	// the pages say what is not fetched yet and logos show as numbers.
 	LiveTV events.ObjectStore
 
+	// ServiceWorker turns the web app's service worker on (cmd/ui's
+	// --service-worker, on by default there): /sw.js is the worker
+	// (ui/sw.go) and every page registers it. Off, /sw.js is a worker that
+	// unregisters itself and deletes its caches, and no page registers
+	// one: the way back from a worker that misbehaves, since a browser
+	// keeps the one it has until the script at its URL changes.
+	ServiceWorker bool
+
 	// ArtCacheBytes bounds the digest-keyed byte cache /art serves from
 	// (artwork design §B.8 as amended 2026-10-07); 0 disables it. cmd/ui's
 	// --art-cache-bytes sets it, DefaultArtCacheBytes by default.
@@ -532,5 +540,5 @@ func NewServer(ctx context.Context, opts Options) *Server {
 // post the ui's actions -- a library delete with files is permanent.
 // Same-origin requests and non-browser clients pass; GETs are untouched.
 func (s *Server) Handler() http.Handler {
-	return http.NewCrossOriginProtection().Handler(withShellState(s.routes()))
+	return http.NewCrossOriginProtection().Handler(refuseWhenStopping(s.withBuild(withShellState(s.routes()))))
 }

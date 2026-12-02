@@ -111,3 +111,22 @@ func uiContainer(t *testing.T, d *appsv1.Deployment) corev1.Container {
 	t.Fatalf("Deployment %s has no container named ui", d.Name)
 	return corev1.Container{}
 }
+
+// TestTheServiceWorkerSwitchReachesTheUI holds the way back from the web
+// app's service worker: the chart's default renders no flag and the real
+// command turns the worker on, and `ui.serviceWorker: false` renders
+// --service-worker=false, which turns it off (/sw.js then retires the
+// worker a browser holds, ui.TestTheServiceWorkerCanBeRetired).
+func TestTheServiceWorkerSwitchReachesTheUI(t *testing.T) {
+	useUnreachableKubeconfig(t)
+
+	argv := uiArgs(t, installtest.RenderChart(t))
+	for _, a := range argv {
+		require.NotContains(t, a, "--service-worker", "the default renders no flag: argv %v", argv)
+	}
+	require.True(t, captureUIOptions(t, argv...).ServiceWorker, "the worker is on by default")
+
+	argv = uiArgs(t, installtest.RenderChart(t, "--set", "ui.serviceWorker=false"))
+	require.Contains(t, argv, "--service-worker=false", "argv %v", argv)
+	require.False(t, captureUIOptions(t, argv...).ServiceWorker)
+}
