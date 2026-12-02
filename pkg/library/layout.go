@@ -124,8 +124,9 @@ func (t *Table) Column(name string) *Column {
 
 // Layout is a library kind's tables.
 type Layout struct {
-	Kind   string
-	Parent *Table
+	Kind       string
+	APIVersion string
+	Parent     *Table
 	// selectable are the columns of the kind's selectable fields, by path.
 	selectable map[string]string
 }
@@ -171,7 +172,7 @@ func (s *Schema) Layout() (*Layout, error) {
 		}
 	}
 	parent.Children = append(parent.Children, metadataTables(s.Table)...)
-	l := &Layout{Kind: s.GVK.Kind, Parent: parent, selectable: map[string]string{}}
+	l := &Layout{Kind: s.GVK.Kind, APIVersion: s.GVK.GroupVersion().String(), Parent: parent, selectable: map[string]string{}}
 	for _, t := range l.Tables() {
 		dedupe(t)
 	}
