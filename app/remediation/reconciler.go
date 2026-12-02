@@ -273,6 +273,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	}
 	ctx = context.WithValue(withTriggers(logging.Subsystem(ctx, "remediation"), r.wakes.take(k)), passInfoKey{}, info)
 	defer r.wakes.done()
+	// The pass's lists of a library kind are read once (the architect,
+	// 2026-12-02: its stages and its kind's own pass each listed a series'
+	// Episodes, 41% of the settled manager's allocation); a write through
+	// the store forgets them, and they end with the pass.
+	ctx, doneLists := library.WithListMemo(ctx)
+	defer doneLists()
 	// An audit pass's key's due as it stood before the pass (its own flush
 	// may move it): the drift line needs it (C4); and when the key was last
 	// passed before it, which tells a key the start should have woken from
