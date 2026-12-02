@@ -32,6 +32,16 @@ import (
 // it says nothing of the title.
 const parseCacheSize = 32768
 
+// How a Parse was answered (clustarr_release_parses_total{result}): from
+// the cache; read; read after a read that timed out; or timed out on every
+// try.
+const (
+	parseCached  = "cached"
+	parseParsed  = "parsed"
+	parseRetried = "parsed_after_timeout"
+	parseTimeout = "timeout"
+)
+
 type parseKey struct {
 	title string
 	o     Options

@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // Parse parses title into a ParsedRelease, dispatching on o.Kind (or
@@ -39,15 +40,21 @@ import (
 func Parse(title string, o Options) (*ParsedRelease, error) {
 	k := parseKey{title: title, o: o}
 	if a, ok := parseCache.Get(k); ok {
+		metrics.ReleaseParsesTotal.WithLabelValues(parseCached).Inc()
 		return a.p.clone(), a.err
 	}
 	p, err := parseAttempt(title, o)
+	result := parseParsed
 	for try := 1; try < timeoutTries && isRegexTimeout(err); try++ {
+		result = parseRetried
 		p, err = parseAttempt(title, o)
 	}
-	if !isRegexTimeout(err) {
+	if isRegexTimeout(err) {
+		result = parseTimeout
+	} else {
 		parseCache.Add(k, parseAnswer{p: p.clone(), err: err})
 	}
+	metrics.ReleaseParsesTotal.WithLabelValues(result).Inc()
 	return p, err
 }
 
