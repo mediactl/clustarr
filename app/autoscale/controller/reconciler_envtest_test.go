@@ -219,6 +219,7 @@ func TestReconcilerBuildsTheHPA(t *testing.T) {
 	assert.Equal(t, map[string]string{
 		events.ConsumerImportScan: "4", events.ConsumerImportList: "2", events.ConsumerImportFile: "4",
 		events.ConsumerImportRecycle: "1", events.ConsumerImportProbeHigh: "4", events.ConsumerImportProbeLow: "4",
+		events.ConsumerImportNFO: "2",
 	}, hpaTargets(hpa))
 	assert.Equal(t, int32(0), *hpa.Spec.Behavior.ScaleUp.StabilizationWindowSeconds)
 	assert.Equal(t, int32(300), *hpa.Spec.Behavior.ScaleDown.StabilizationWindowSeconds)
