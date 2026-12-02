@@ -97,7 +97,7 @@
         "secretKey": { "type": "string", "description": "Key of that Secret holding the address; empty is uri." },
         "ui": { "$ref": "#/$defs/libraryRole" },
         "readOnly": { "$ref": "#/$defs/libraryRole" },
-        "storage": { "type": "string", "enum": ["json", "native"], "description": "How the store keeps its kinds: json (a document each) or native (columns, static ownership, the library_v1 contract). The native-columns cutover changes it." },
+        "storage": { "type": "string", "enum": ["json"], "description": "How the store keeps its kinds: json (a document each). The native storage is in the code but not selectable here (the owner kept talos on json, 2026-12-01): a drift or a typo must not pick it." },
         "contract": {
           "type": "object",
           "additionalProperties": false,
