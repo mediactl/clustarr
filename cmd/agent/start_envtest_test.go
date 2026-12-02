@@ -23,7 +23,6 @@ import (
 	"maps"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -276,11 +275,7 @@ func TestEveryDomainStartsServesProbesAndStopsOnSignal(t *testing.T) {
 			o.Engine, o.DataDir, o.ScratchDir = "sabnzbd-0", t.TempDir(), t.TempDir()
 		}},
 		{domain: "trailers", prepare: func(t *testing.T, o *agent.Options) {
-			// The trailers image holds yt-dlp; a start needs only a program
-			// at the path (ADR-0023: run per fetch, never at start).
 			o.DataDir = t.TempDir()
-			o.YtDlpPath = filepath.Join(t.TempDir(), "yt-dlp")
-			require.NoError(t, os.WriteFile(o.YtDlpPath, []byte("#!/bin/sh\nexit 1\n"), 0o755))
 		}},
 	}
 	var covered []string

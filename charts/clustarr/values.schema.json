@@ -53,13 +53,13 @@
     "image": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["registry", "pullPolicy", "clustarr", "native", "trailers"],
+      "required": ["registry", "pullPolicy", "clustarr", "native"],
       "properties": {
         "registry": { "type": "string" },
         "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] },
         "clustarr": { "$ref": "#/$defs/imageRef", "description": "The static image: manager and ui." },
         "native": { "$ref": "#/$defs/imageRef", "description": "The FROM-scratch image: agent, markers and transcode on FFmpeg 9 and ONNX Runtime; every agent, markers, the download engines and the transcode pools run it." },
-        "trailers": { "$ref": "#/$defs/imageRef", "description": "The native image and yt-dlp, for agents.trailers alone (ADR-0023)." },
+        "trailers": { "const": "retired: agents.trailers fetches in process and runs image.native (ADR-0026); delete image.trailers" },
         "controller": { "const": "retired in chart 0.5.0: use image.clustarr (README, Upgrading from 0.4.x)" },
         "media": { "const": "retired in chart 0.5.0: everything that used it runs image.native (README, Upgrading from 0.4.x)" },
         "transcoder": { "const": "retired in chart 0.5.0: use image.native (README, Upgrading from 0.4.x)" },
@@ -521,7 +521,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["enabled", "resources", "nodeSelector", "tolerations", "affinity"],
-          "description": "Trailers for the items Plex has none for, fetched with yt-dlp in image.trailers (ADR-0023). Off by default. Always one replica, Recreate: the sweeper is the clustarr-trailers bucket's only writer.",
+          "description": "Trailers for the items Plex has none for, fetched in process on image.native (ADR-0023, ADR-0026). Off by default. Always one replica, Recreate: the sweeper is the clustarr-trailers bucket's only writer.",
           "properties": {
             "enabled": { "type": "boolean" },
             "resources": { "$ref": "#/$defs/resources" },

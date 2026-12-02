@@ -1,0 +1,281 @@
+{
+ "playabilityStatus": {
+  "status": "OK",
+  "playableInEmbed": true
+ },
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "adaptiveFormats": [
+   {
+    "itag": 136,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=136&clen=7489790",
+    "mimeType": "video/mp4; codecs=\"avc1.4D401F\"",
+    "bitrate": 863232,
+    "width": 1280,
+    "height": 720,
+    "initRange": {
+     "start": "0",
+     "end": "738"
+    },
+    "indexRange": {
+     "start": "739",
+     "end": "1094"
+    },
+    "lastModified": "1738674847480402",
+    "contentLength": "7489790",
+    "quality": "hd720",
+    "fps": 24,
+    "qualityLabel": "720p",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 418105,
+    "approxDurationMs": "143309"
+   },
+   {
+    "itag": 247,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=247&clen=9353267",
+    "mimeType": "video/webm; codecs=\"vp9\"",
+    "bitrate": 1078267,
+    "width": 1280,
+    "height": 720,
+    "initRange": {
+     "start": "0",
+     "end": "219"
+    },
+    "indexRange": {
+     "start": "220",
+     "end": "667"
+    },
+    "lastModified": "1752340365405871",
+    "contentLength": "9353267",
+    "quality": "hd720",
+    "fps": 24,
+    "qualityLabel": "720p",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 522131,
+    "approxDurationMs": "143309"
+   },
+   {
+    "itag": 398,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=398&clen=7137414",
+    "mimeType": "video/mp4; codecs=\"av01.0.05M.08\"",
+    "bitrate": 761188,
+    "width": 1280,
+    "height": 720,
+    "initRange": {
+     "start": "0",
+     "end": "699"
+    },
+    "indexRange": {
+     "start": "700",
+     "end": "1055"
+    },
+    "lastModified": "1752340301092927",
+    "contentLength": "7137414",
+    "quality": "hd720",
+    "fps": 24,
+    "qualityLabel": "720p",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 398434,
+    "approxDurationMs": "143309"
+   },
+   {
+    "itag": 135,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=135&clen=4302495",
+    "mimeType": "video/mp4; codecs=\"avc1.4D401E\"",
+    "bitrate": 586621,
+    "width": 854,
+    "height": 480,
+    "initRange": {
+     "start": "0",
+     "end": "738"
+    },
+    "indexRange": {
+     "start": "739",
+     "end": "1094"
+    },
+    "lastModified": "1738674883422599",
+    "contentLength": "4302495",
+    "quality": "large",
+    "fps": 24,
+    "qualityLabel": "480p",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 240180,
+    "approxDurationMs": "143309"
+   },
+   {
+    "itag": 134,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=134&clen=2951689",
+    "mimeType": "video/mp4; codecs=\"avc1.4D401E\"",
+    "bitrate": 333189,
+    "width": 640,
+    "height": 360,
+    "initRange": {
+     "start": "0",
+     "end": "738"
+    },
+    "indexRange": {
+     "start": "739",
+     "end": "1094"
+    },
+    "lastModified": "1738674850301496",
+    "contentLength": "2951689",
+    "quality": "medium",
+    "fps": 24,
+    "qualityLabel": "360p",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 164773,
+    "approxDurationMs": "143309"
+   },
+   {
+    "itag": 139,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=139&clen=875859",
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 50006,
+    "initRange": {
+     "start": "0",
+     "end": "731"
+    },
+    "indexRange": {
+     "start": "732",
+     "end": "943"
+    },
+    "lastModified": "1738670226739810",
+    "contentLength": "875859",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 48828,
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "approxDurationMs": "143499",
+    "audioSampleRate": "22050",
+    "audioChannels": 2
+   },
+   {
+    "itag": 139,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=139&clen=875859&xtags=drc%3D1",
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 49946,
+    "initRange": {
+     "start": "0",
+     "end": "731"
+    },
+    "indexRange": {
+     "start": "732",
+     "end": "943"
+    },
+    "lastModified": "1751497192933532",
+    "contentLength": "875859",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 48828,
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "approxDurationMs": "143499",
+    "audioSampleRate": "22050",
+    "audioChannels": 2,
+    "isDrc": true,
+    "xtags": "CggKA2RyYxIBMQ"
+   },
+   {
+    "itag": 140,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=140&clen=2322077",
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 130486,
+    "initRange": {
+     "start": "0",
+     "end": "722"
+    },
+    "indexRange": {
+     "start": "723",
+     "end": "934"
+    },
+    "lastModified": "1738670211154071",
+    "contentLength": "2322077",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 129517,
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "approxDurationMs": "143429",
+    "audioSampleRate": "44100",
+    "audioChannels": 2
+   },
+   {
+    "itag": 140,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=140&clen=2322077&xtags=drc%3D1",
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 130483,
+    "initRange": {
+     "start": "0",
+     "end": "722"
+    },
+    "indexRange": {
+     "start": "723",
+     "end": "934"
+    },
+    "lastModified": "1751497192947091",
+    "contentLength": "2322077",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 129517,
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "approxDurationMs": "143429",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "isDrc": true,
+    "xtags": "CggKA2RyYxIBMQ"
+   },
+   {
+    "itag": 251,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=251&clen=2194787",
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 143234,
+    "initRange": {
+     "start": "0",
+     "end": "258"
+    },
+    "indexRange": {
+     "start": "259",
+     "end": "510"
+    },
+    "lastModified": "1731175390451479",
+    "contentLength": "2194787",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 122459,
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "approxDurationMs": "143381",
+    "audioSampleRate": "48000",
+    "audioChannels": 2
+   },
+   {
+    "itag": 251,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=251&clen=2277887&xtags=drc%3D1",
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 154437,
+    "initRange": {
+     "start": "0",
+     "end": "265"
+    },
+    "indexRange": {
+     "start": "266",
+     "end": "517"
+    },
+    "lastModified": "1751497197815568",
+    "contentLength": "2277887",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 127077,
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "approxDurationMs": "143401",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "isDrc": true,
+    "xtags": "CggKA2RyYxIBMQ"
+   }
+  ]
+ },
+ "videoDetails": {
+  "videoId": "YoHD9XEInc0",
+  "title": "Inception (2010) Official Trailer #1 - Christopher Nolan Movie HD",
+  "lengthSeconds": "143",
+  "author": "Rotten Tomatoes Classic Trailers"
+ }
+}

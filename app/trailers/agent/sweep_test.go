@@ -42,7 +42,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/fsops"
 	"github.com/mediactl/clustarr/pkg/trailers"
-	"github.com/mediactl/clustarr/pkg/ytdlp"
+	"github.com/mediactl/clustarr/pkg/ytfetch"
 )
 
 const (
@@ -69,7 +69,7 @@ type rig struct {
 	extras  map[string][]json.RawMessage
 	videos  []trailers.Video
 	fetched []string // pages fetched
-	fetch   func(dir string) (ytdlp.Fetched, error)
+	fetch   func(dir string) (ytfetch.Fetched, error)
 	muxed   int
 }
 
@@ -89,11 +89,11 @@ func newRig(t *testing.T, objs ...client.Object) *rig {
 	require.NoError(t, bus.Ensure(context.Background(), events.Default().ForSingleNode()))
 
 	r := &rig{t: t, clock: clockwork.NewFakeClockAt(time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)), root: root, extras: map[string][]json.RawMessage{}}
-	r.fetch = func(dir string) (ytdlp.Fetched, error) {
+	r.fetch = func(dir string) (ytfetch.Fetched, error) {
 		v, a := filepath.Join(dir, "137.mp4"), filepath.Join(dir, "140.m4a")
 		require.NoError(t, os.WriteFile(v, []byte("picture"), 0o644))
 		require.NoError(t, os.WriteFile(a, []byte("sound"), 0o644))
-		return ytdlp.Fetched{Video: v, Audio: a}, nil
+		return ytfetch.Fetched{Video: v, Audio: a}, nil
 	}
 	r.Sweeper = &Sweeper{
 		Reader: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build(), Namespace: ns,
@@ -108,7 +108,7 @@ func newRig(t *testing.T, objs ...client.Object) *rig {
 		Videos: func(context.Context, commonv1.MediaKind, map[string]string) ([]trailers.Video, error) {
 			return r.videos, nil
 		},
-		Fetch: func(_ context.Context, url, dir string) (ytdlp.Fetched, error) {
+		Fetch: func(_ context.Context, url, dir string) (ytfetch.Fetched, error) {
 			r.fetched = append(r.fetched, url)
 			return r.fetch(dir)
 		},
@@ -278,7 +278,7 @@ func TestAFailedFetchBacksOffAndARefusalPausesEveryFetch(t *testing.T) {
 		movie("b", "uid-b", true, map[string]string{"tmdb": "2"}),
 	)
 	r.videos = []trailers.Video{official}
-	r.fetch = func(string) (ytdlp.Fetched, error) { return ytdlp.Fetched{}, errors.New("ytdlp: timed out") }
+	r.fetch = func(string) (ytfetch.Fetched, error) { return ytfetch.Fetched{}, errors.New("ytfetch: timed out") }
 
 	r.pass()
 	e, ok := r.entry(trailers.KindMovie, "uid-a")
@@ -291,7 +291,7 @@ func TestAFailedFetchBacksOffAndARefusalPausesEveryFetch(t *testing.T) {
 	r.pass()
 	assert.Len(t, r.fetched, 2, "not before the backoff")
 	r.clock.Advance(trailers.RetryAfter(1))
-	r.fetch = func(string) (ytdlp.Fetched, error) { return ytdlp.Fetched{}, ytdlp.ErrUnavailable }
+	r.fetch = func(string) (ytfetch.Fetched, error) { return ytfetch.Fetched{}, ytfetch.ErrUnavailable }
 	r.pass()
 	assert.Len(t, r.fetched, 4)
 	e, _ = r.entry(trailers.KindMovie, "uid-a")
@@ -303,7 +303,7 @@ func TestAFailedFetchBacksOffAndARefusalPausesEveryFetch(t *testing.T) {
 	// Two weeks on both are due again; the site refuses the first, and
 	// the second is not asked for.
 	r.clock.Advance(trailers.NoneRecheck)
-	r.fetch = func(string) (ytdlp.Fetched, error) { return ytdlp.Fetched{}, ytdlp.ErrThrottled }
+	r.fetch = func(string) (ytfetch.Fetched, error) { return ytfetch.Fetched{}, ytfetch.ErrThrottled }
 	r.pass()
 	assert.Len(t, r.fetched, 5)
 	e, _ = r.entry(trailers.KindMovie, "uid-a")
@@ -388,9 +388,9 @@ func TestAnUnavailableVideoGivesWayToTheNextBest(t *testing.T) {
 	r := newRig(t, movie("a", "uid-a", true, map[string]string{"tmdb": "1"}))
 	r.videos = []trailers.Video{second, official}
 	held := r.fetch
-	r.fetch = func(dir string) (ytdlp.Fetched, error) {
+	r.fetch = func(dir string) (ytfetch.Fetched, error) {
 		if len(r.fetched) == 1 {
-			return ytdlp.Fetched{}, ytdlp.ErrUnavailable
+			return ytfetch.Fetched{}, ytfetch.ErrUnavailable
 		}
 		return held(dir)
 	}
@@ -406,7 +406,7 @@ func TestAnUnavailableVideoGivesWayToTheNextBest(t *testing.T) {
 	// Every page tried unavailable: given up, the best video recorded last.
 	r2 := newRig(t, movie("b", "uid-b", true, map[string]string{"tmdb": "2"}))
 	r2.videos = []trailers.Video{official, second}
-	r2.fetch = func(string) (ytdlp.Fetched, error) { return ytdlp.Fetched{}, ytdlp.ErrUnavailable }
+	r2.fetch = func(string) (ytfetch.Fetched, error) { return ytfetch.Fetched{}, ytfetch.ErrUnavailable }
 	r2.pass()
 	assert.Len(t, r2.fetched, 2)
 	e, ok = r2.entry(trailers.KindMovie, "uid-b")
@@ -417,7 +417,7 @@ func TestAnUnavailableVideoGivesWayToTheNextBest(t *testing.T) {
 	// Any other failure is the same page's to try again, not the next's.
 	r3 := newRig(t, movie("c", "uid-c", true, map[string]string{"tmdb": "3"}))
 	r3.videos = []trailers.Video{official, second}
-	r3.fetch = func(string) (ytdlp.Fetched, error) { return ytdlp.Fetched{}, errors.New("ytdlp: timed out") }
+	r3.fetch = func(string) (ytfetch.Fetched, error) { return ytfetch.Fetched{}, errors.New("ytfetch: timed out") }
 	r3.pass()
 	assert.Equal(t, []string{official.URL()}, r3.fetched)
 }

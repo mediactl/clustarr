@@ -38,11 +38,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/mediainfo/native"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/pkg/transcode/engine"
-	"github.com/mediactl/clustarr/pkg/ytdlp"
+	"github.com/mediactl/clustarr/pkg/ytfetch"
 )
-
-// DefaultYtDlpPath is where the trailers image holds yt-dlp.
-const DefaultYtDlpPath = "/usr/local/bin/yt-dlp"
 
 // rpcTimeout bounds one request to the metadata gateway; a miss there is a
 // request to Plex or TMDB behind its limiter.
@@ -55,8 +52,6 @@ type Options struct {
 	// placed under the root folders on it, and trailers.data proves it
 	// writable.
 	DataDir string
-	// YtDlpPath is the yt-dlp program.
-	YtDlpPath string
 	// Language is the language a trailer is preferred in; English when
 	// empty.
 	Language string
@@ -65,20 +60,15 @@ type Options struct {
 // Register adds the sweeper as a runnable on every replica -- the domain
 // runs one -- and the domain's checks: trailers.data, and the process's
 // ffgo liveness, since the join and the probe run FFmpeg in process. The
-// domain does not start without the yt-dlp program, FFmpeg 9's MP4 muxer
-// or the media volume.
+// domain does not start without FFmpeg 9's MP4 muxer or the media volume.
+// The fetch runs in process too (pkg/ytfetch, ADR-0026): the domain runs
+// in the native image, like the others.
 func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
 	if bus == nil {
 		return catalogagent.Registration{}, errors.New("trailers domain: Register needs the bus")
 	}
 	if o.DataDir == "" {
 		return catalogagent.Registration{}, errors.New("trailers domain: a data directory is required")
-	}
-	if o.YtDlpPath == "" {
-		o.YtDlpPath = DefaultYtDlpPath
-	}
-	if fi, err := os.Stat(o.YtDlpPath); err != nil || fi.IsDir() {
-		return catalogagent.Registration{}, fmt.Errorf("trailers domain: no yt-dlp program at %s: this domain runs in the trailers image", o.YtDlpPath)
 	}
 	if err := ffruntime.Require(ffruntime.Needs{Demuxers: []string{"mov"}, Muxers: []string{"mp4"}}); err != nil {
 		return catalogagent.Registration{}, fmt.Errorf("trailers domain: joining a trailer is unavailable: %w", err)
@@ -95,7 +85,7 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 		return catalogagent.Registration{}, err
 	}
 
-	fetcher := ytdlp.Fetcher{Path: o.YtDlpPath}
+	fetcher := &ytfetch.Fetcher{}
 	language := o.Language
 	if language == "" {
 		language = "en"

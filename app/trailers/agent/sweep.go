@@ -36,7 +36,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/trailers"
-	"github.com/mediactl/clustarr/pkg/ytdlp"
+	"github.com/mediactl/clustarr/pkg/ytfetch"
 )
 
 const (
@@ -87,7 +87,7 @@ type Sweeper struct {
 	// Fetch fetches a video's page into dir; Mux joins a picture and a
 	// sound into an MP4; Probe reads a finished file; Place moves it onto
 	// the media volume.
-	Fetch func(ctx context.Context, url, dir string) (ytdlp.Fetched, error)
+	Fetch func(ctx context.Context, url, dir string) (ytfetch.Fetched, error)
 	Mux   func(ctx context.Context, video, audio, output string) error
 	Probe func(ctx context.Context, path string) (Facts, error)
 	Place func(src, dst string) error
@@ -340,13 +340,13 @@ func (s *Sweeper) decide(ctx context.Context, log *slog.Logger, it item, root st
 		if ctx.Err() != nil {
 			return trailers.Entry{}, ctx.Err()
 		}
-		if errors.Is(err, ytdlp.ErrThrottled) {
+		if errors.Is(err, ytfetch.ErrThrottled) {
 			s.pausedUntil = s.Clock.Now().Add(throttlePause)
 			log.WarnContext(ctx, "trailers: the site is refusing this client; nothing is fetched for a while", "until", s.pausedUntil, "err", err)
 			return trailers.Entry{}, errPaused
 		}
 		log.WarnContext(ctx, "trailers: the fetch failed", "site", video.Site, "video", video.Key, "candidate", i+1, "of", len(ranked), "err", err)
-		if !errors.Is(err, ytdlp.ErrUnavailable) {
+		if !errors.Is(err, ytfetch.ErrUnavailable) {
 			break
 		}
 	}
@@ -354,7 +354,7 @@ func (s *Sweeper) decide(ctx context.Context, log *slog.Logger, it item, root st
 	if prev.State == trailers.StateFailed && prev.Video != nil && prev.Video.Key == video.Key {
 		attempts = prev.Attempts + 1
 	}
-	if errors.Is(err, ytdlp.ErrUnavailable) {
+	if errors.Is(err, ytfetch.ErrUnavailable) {
 		// No page tried has a video, and none will grow one.
 		attempts = trailers.MaxAttempts
 	}

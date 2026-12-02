@@ -35,7 +35,6 @@ NATIVE_ENV = LD_LIBRARY_PATH="$(NATIVE_ASSETS)/lib" \
 IMG ?= ghcr.io/mediactl/clustarr:dev
 NATIVE_IMG ?= ghcr.io/mediactl/clustarr/native:dev
 NATIVE_DEBUG_IMG ?= ghcr.io/mediactl/clustarr/native-debug:dev
-TRAILERS_IMG ?= ghcr.io/mediactl/clustarr/trailers:dev
 IMAGE_VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 FIXTURES_IMG ?= ghcr.io/mediactl/clustarr/e2e-fixtures:dev
 # The ffgo fork (github.com/mediactl/ffgo, a go.mod replace of the upstream
@@ -251,10 +250,9 @@ docker-buildx-clustarr: ## Build (and push) the clustarr image for amd64 and arm
 # There is no CUDA image (docs/adr/0015-no-cuda-image.md): nvidia pools run
 # the native image, the NVIDIA container runtime injecting the driver.
 .PHONY: docker-build-native
-docker-build-native: ## Build the native image, its -debug twin and the trailers image.
+docker-build-native: ## Build the native image and its -debug twin.
 	docker build --build-arg VERSION=$(IMAGE_VERSION) --build-arg PAR2GO_VERSION=$(PAR2GO_VERSION) -f images/Dockerfile.native --target native -t $(NATIVE_IMG) .
 	docker build --build-arg VERSION=$(IMAGE_VERSION) --build-arg PAR2GO_VERSION=$(PAR2GO_VERSION) -f images/Dockerfile.native --target native-debug -t $(NATIVE_DEBUG_IMG) .
-	docker build --build-arg VERSION=$(IMAGE_VERSION) --build-arg PAR2GO_VERSION=$(PAR2GO_VERSION) -f images/Dockerfile.native --target trailers -t $(TRAILERS_IMG) .
 
 # The classes the native image is self-checked for: it serves every pool,
 # cpu, nvidia and intel (ADR 0015). NATIVE_CHECKS is the native image's list
@@ -273,7 +271,6 @@ docker-selfcheck: ## Check the built images as CI and the release do (hack/image
 	hack/image-checks.sh $(IMG) version:manager version:ui no-shell
 	hack/image-checks.sh $(NATIVE_IMG) $(NATIVE_CHECKS)
 	hack/image-checks.sh $(NATIVE_DEBUG_IMG) notices no-media-executables ffmpeg-libraries
-	hack/image-checks.sh $(TRAILERS_IMG) self-check:agent version:agent yt-dlp no-shell
 
 ##@ Test
 

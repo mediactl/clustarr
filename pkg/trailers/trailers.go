@@ -55,7 +55,8 @@ const (
 
 // Video is one video a metadata provider names for an item.
 type Video struct {
-	// Site is where it is hosted: "YouTube" or "Vimeo".
+	// Site is where it is hosted: "YouTube", "Vimeo" or another; only
+	// YouTube's are fetched (Video.URL).
 	Site string `json:"site"`
 	// Key is the site's id of the video.
 	Key string `json:"key"`
@@ -184,18 +185,17 @@ func (e Entry) Due(now time.Time) bool {
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{4,64}$`)
 
 // URL is the video's page at its site, "" for a site that is not fetched
-// from or a key that is not an id.
+// from or a key that is not an id. Only YouTube is fetched from
+// (pkg/ytfetch, ADR-0026): Vimeo serves nothing to a client that is not
+// signed in (ADR-0023).
 func (v Video) URL() string {
 	if !keyPattern.MatchString(v.Key) || strings.HasPrefix(v.Key, "-") {
 		return ""
 	}
-	switch strings.ToLower(v.Site) {
-	case "youtube":
-		return "https://www.youtube.com/watch?v=" + v.Key
-	case "vimeo":
-		return "https://vimeo.com/" + v.Key
+	if !strings.EqualFold(v.Site, "youtube") {
+		return ""
 	}
-	return ""
+	return "https://www.youtube.com/watch?v=" + v.Key
 }
 
 // Pick is the video an item's trailer is fetched from, the first of
