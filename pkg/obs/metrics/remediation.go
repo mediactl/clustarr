@@ -174,6 +174,10 @@ var (
 	// the event mapping to fix.
 	AuditDriftTotal = newCounterVec("clustarr_audit_drift_total",
 		"Drift the remediation audit found: a write no event, due or version explains, or a broken invariant, by kind, planner and reason.", "kind", "planner", "reason")
+	// AuditInvariantSeconds times each structural invariant's run (C4):
+	// each at most 250 ms at talos's size (the acceptance line).
+	AuditInvariantSeconds = newHistogramVec("clustarr_audit_invariant_seconds",
+		"Duration of one run of a library structural invariant (an anti-join over keys and index rows), by reason.", durationBucketsShort, "reason")
 	// AuditStuckKeys is the keys the audit lane leaves alone for a period:
 	// released three times within half a period without a stamp (a pass
 	// that keeps failing, retried by its error path).

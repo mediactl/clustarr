@@ -145,8 +145,8 @@ type Options struct {
 	// AuditPeriod is the remediation pacer's audit period (the ADR-0025
 	// batch, A1-14): every key once per period. Lengthened only by the
 	// owner's rule (docs/superpowers/plans/2026-12-01-adr25-batch.md, C3).
-	AuditPeriod time.Duration
-	RemediationIOWorkers           int
+	AuditPeriod          time.Duration
+	RemediationIOWorkers int
 	// SearchLivePerMinute paces live automatic searches per namespace
 	// (ADR-0019 §5.4, the Pacer's search class); index-only ones are not
 	// paced.

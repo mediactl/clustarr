@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package remediation
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -29,6 +30,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // TestDriftIsAnAuditPassThatWrote (C4): a pass has drifted when its only
@@ -104,13 +107,73 @@ func TestEveryDriftReasonNamesItsEventMapping(t *testing.T) {
 			reason = consts[a.Name]
 		case *ast.BasicLit:
 			reason, _ = strconv.Unquote(a.Value)
+		case *ast.SelectorExpr:
+			if a.Sel.Name == "reason" { // an invariant's: the invariants list is held below
+				continue
+			}
+			t.Errorf("%s: a drift reason is a constant, a literal or an invariant's reason", fset.Position(c.Pos()))
+			continue
 		default:
 			t.Errorf("%s: a drift reason is a constant or a literal, so this test can read it", fset.Position(c.Pos()))
 			continue
 		}
 		assert.NotEmpty(t, driftReasons[reason], "%s counts drift as %q, which names no event mapping in driftReasons", fset.Position(c.Pos()), reason)
 	}
+	for _, inv := range invariants {
+		assert.NotEmpty(t, driftReasons[inv.reason], "the invariant %q names no event mapping in driftReasons", inv.reason)
+	}
 	for reason, mapping := range driftReasons {
 		assert.NotEmpty(t, mapping, "%s names no mapping", reason)
 	}
+}
+
+// invariantRows answers fixed keys per reason and records repairs.
+type invariantRows struct {
+	keys     map[string][]Key
+	asked    []string
+	repaired int
+}
+
+func (r *invariantRows) Invariant(_ context.Context, reason string, _ int) ([]Key, error) {
+	r.asked = append(r.asked, reason)
+	return r.keys[reason], nil
+}
+
+func (r *invariantRows) RepairIndexOrphans(context.Context) error { r.repaired++; return nil }
+
+// TestEachInvariantRunsAtItsMinuteOnceAnHour (C4; A1-11, the architect's
+// jitter): each invariant runs at a minute of its own, once an hour; every
+// key it finds is drift under its reason; an orphaned index row is repaired
+// by the store, any other key passed through the fan-out.
+func TestEachInvariantRunsAtItsMinuteOnceAnHour(t *testing.T) {
+	gone := Key{Kind: KindIssue, Namespace: "media", Name: "gone"}
+	dangling := Key{Kind: KindMediaFile, Namespace: "media", Name: "backs-nothing"}
+	rows := &invariantRows{keys: map[string][]Key{driftIndexOrphan: {gone}, driftMediaRefDangling: {dangling}}}
+	f := &FanOut{}
+	r := &invariantRunner{reader: rows, fanOut: f}
+	minutes := map[int]bool{}
+	for _, inv := range invariants {
+		minutes[minuteOf(inv.reason)] = true
+	}
+	assert.Greater(t, len(minutes), 1, "not all at one minute")
+
+	t0 := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	orphans0 := counted(t, metrics.AuditDriftTotal, "Issue", "index", driftIndexOrphan)
+	dangling0 := counted(t, metrics.AuditDriftTotal, "MediaFile", "import", driftMediaRefDangling)
+	tickAll := func(from time.Time, span time.Duration) {
+		for m := time.Duration(0); m < span; m += time.Minute {
+			now := from.Add(m)
+			r.now = func() time.Time { return now }
+			r.tick(context.Background())
+		}
+	}
+	tickAll(t0, time.Hour)
+	assert.Len(t, rows.asked, len(invariants), "each once in an hour")
+	assert.Equal(t, orphans0+1, counted(t, metrics.AuditDriftTotal, "Issue", "index", driftIndexOrphan))
+	assert.Equal(t, dangling0+1, counted(t, metrics.AuditDriftTotal, "MediaFile", "import", driftMediaRefDangling))
+	assert.Equal(t, 1, rows.repaired, "the store drops orphaned index rows")
+	assert.Equal(t, 1, f.Pending(), "the dangling file is passed")
+
+	tickAll(t0.Add(time.Hour), time.Hour)
+	assert.Len(t, rows.asked, 2*len(invariants), "once again the next hour")
 }

@@ -56,11 +56,13 @@ const (
 	// TriggerPacer is the pacer's audit lane (C3) and TriggerVersion its
 	// version lane; TriggerAudit is its on-demand lane (C9). A pass by any
 	// stamps audited_at; an audit-lane pass that writes is drift (C4).
-	TriggerPacer   = "pacer"
-	TriggerVersion = "version"
+	TriggerPacer = "pacer"
+	// TriggerInvariant passes a key a structural invariant found (C4).
+	TriggerInvariant = "invariant"
+	TriggerVersion   = "version"
 	// TriggerDue is the due loader's (C2): a key's due time, read from its
 	// progress row. The judge reads it as it reads the timer.
-	TriggerDue = "due"
+	TriggerDue   = "due"
 	TriggerAudit = "audit"
 	// TriggerError is the pass before returning an error.
 	TriggerError = "error"

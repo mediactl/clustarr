@@ -37,6 +37,7 @@ MediaFile/import.missingfile.marked 1 0117282bd32bfe1f
 MediaFile/remediation.mediafile.downloadref 1 6004fb2339f64d2c
 MediaFile/remediation.mediafile.item 1 2bc09a375af05052
 MediaFile/remediation.mediafile.kind 1 c6205ae7549ae33b
+MediaFile/remediation.mediafile.path 1 113b37561afbe8cc
 MediaFile/remediation.mediafile.probehash 1 f2adddee0b4ec6bd
 MediaFile/remediation.mediafile.subtitleProfile 1 9f8373e78afa04f4
 MediaFile/remediation.mediafile.subtitles 1 0117282bd32bfe1f

@@ -116,7 +116,7 @@ func TestManagerFieldIndexes(t *testing.T) {
 		"MediaFile": {
 			"remediation.mediafile.uid", "remediation.mediafile.item", "remediation.mediafile.downloadref",
 			"remediation.mediafile.subtitles", "remediation.mediafile.kind", "remediation.mediafile.probehash", "remediation.mediafile.subtitleProfile", "remediation.mediafile.transcodeProfile",
-			"import.missingfile.marked",
+			"import.missingfile.marked", "remediation.mediafile.path",
 		},
 		"Movie": {
 			".spec.qualityProfileRef", "mediafile.clustarr.io/movie-rootfolder", "remediation.item.download",
