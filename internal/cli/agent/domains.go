@@ -73,7 +73,7 @@ var domains = map[string]registerFunc{
 		return captionagent.Register(ctx, mgr, bus, captionagent.Options{Options: o.Options, DataDir: o.DataDir})
 	},
 	"trailers": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
-		return trailersagent.Register(ctx, mgr, bus, trailersagent.Options{Options: o.Options, DataDir: o.DataDir, YtDlpPath: o.YtDlpPath})
+		return trailersagent.Register(ctx, mgr, bus, trailersagent.Options{Options: o.Options, DataDir: o.DataDir})
 	},
 	"torrent-engine": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
 		client, err := engineClient(o.Engine)
@@ -101,7 +101,6 @@ var domains = map[string]registerFunc{
 var domainFlags = map[string][]string{
 	"live-searches":         {"catalog"},
 	"data-dir":              {"import", "caption", "torrent-engine", "usenet-engine", "trailers"},
-	"ytdlp-path":            {"trailers"},
 	"sample-max-bytes":      {"import"},
 	"trakt-base-url":        {"import"},
 	"plex-base-url":         {"import"},

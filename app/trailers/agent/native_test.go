@@ -28,8 +28,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mediactl/clustarr/internal/testmedia"
+	"github.com/mediactl/clustarr/pkg/fsops"
 	"github.com/mediactl/clustarr/pkg/mediainfo/native"
+	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/pkg/transcode/engine"
+	"github.com/mediactl/clustarr/pkg/ytfetch"
 )
 
 // The fetch's own join and read, on real files: a picture-only and a
@@ -60,6 +63,34 @@ func TestAFetchedPairIsJoinedAndReadAsAVideoWithSound(t *testing.T) {
 	assert.Equal(t, 180, facts.Height)
 	assert.InDelta(t, 3000, facts.DurationMillis, 200)
 	fi, err := os.Stat(out)
+	require.NoError(t, err)
+	assert.Equal(t, fi.Size(), facts.SizeBytes)
+}
+
+// The real site, when CLUSTARR_YTFETCH_LIVE=1: the sweeper's own fetch --
+// the in-process fetcher, the join, the read and the placing, as Register
+// wires them -- turns a trailer's page into one 1080p H.264 MP4 with AAC
+// sound at its destination.
+func TestALiveTrailerIsFetchedJoinedReadAndPlaced(t *testing.T) {
+	if os.Getenv("CLUSTARR_YTFETCH_LIVE") != "1" {
+		t.Skip("CLUSTARR_YTFETCH_LIVE=1 fetches a real trailer from YouTube")
+	}
+	testmedia.Require(t)
+	prober, err := native.New()
+	require.NoError(t, err)
+	s := &Sweeper{
+		Fetch: (&ytfetch.Fetcher{}).Fetch, Mux: engine.MuxPair, Probe: probeWith(prober), Place: fsops.MoveAtomic,
+		ScratchDir: t.TempDir(),
+	}
+	dst := filepath.Join(t.TempDir(), ".clustarr", "trailers", "movie-x.mp4")
+
+	facts, err := s.fetch(context.Background(), trailers.Video{Site: "YouTube", Key: "uYPbbksJxIg"}, dst)
+	require.NoError(t, err)
+	assert.Equal(t, "h264", facts.VideoCodec)
+	assert.Equal(t, "aac", facts.AudioCodec)
+	assert.Equal(t, 1080, facts.Height)
+	assert.Greater(t, facts.DurationMillis, int64(60_000))
+	fi, err := os.Stat(dst)
 	require.NoError(t, err)
 	assert.Equal(t, fi.Size(), facts.SizeBytes)
 }

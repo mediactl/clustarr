@@ -1,6 +1,7 @@
 # ADR-0023: An item Plex has no trailer for gets one from the page TMDB or TheTVDB names, fetched with yt-dlp by an optional agent in its own image
 
-**Status:** Accepted, 2026-11-17 (owner: "tmdb and tvdb have trailers we can use - determine how
+**Status:** Decision 3 (yt-dlp, the `trailers` image) superseded by ADR-0026, 2026-12-02;
+decisions 1, 2 and 4 stand. Accepted, 2026-11-17 (owner: "tmdb and tvdb have trailers we can use - determine how
 to provide the trailers to Plex", then "Yes, do all" to the downloader as a separate optional
 image). Built the same day: `pkg/trailers`, `pkg/ytdlp`, `app/trailers/agent`,
 `engine.MuxPair`, `rpc.catalog.metadata.trailers`, the provider's own-trailer clip

@@ -80,7 +80,7 @@ func TestPickTakesNothingItCannotFetch(t *testing.T) {
 func TestAVideosPageIsBuiltFromItsSiteAndID(t *testing.T) {
 	assert.Equal(t, "https://www.youtube.com/watch?v=hnEwJKVWjFM", trailers.Video{Site: "YouTube", Key: "hnEwJKVWjFM"}.URL())
 	assert.Equal(t, "https://www.youtube.com/watch?v=a_b-c123456", trailers.Video{Site: "youtube", Key: "a_b-c123456"}.URL())
-	assert.Equal(t, "https://vimeo.com/123456789", trailers.Video{Site: "Vimeo", Key: "123456789"}.URL())
+	assert.Empty(t, trailers.Video{Site: "Vimeo", Key: "123456789"}.URL(), "Vimeo serves nothing to a client that is not signed in")
 	assert.Empty(t, trailers.Video{Site: "YouTube", Key: "-leadingdash"}.URL())
 }
 

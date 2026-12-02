@@ -733,6 +733,15 @@ invariants) are committed; C5 on, D and E follow, then one envtest suite
 (the owner: no envtest until A to E are done), then the deploys (F). Its
 ledger is `.superpowers/sdd/2026-12-01-adr25-batch/progress.md`.
 
+**Trailers are fetched in process (ADR-0026, 2026-12-02), built, not
+deployed, not proven on kind.** `pkg/ytfetch` (upstream kkdai/youtube asking
+as yt-dlp's `visionos` client) replaced `pkg/ytdlp` and its exec; the
+trailers agent runs on the native image, and the `trailers` image,
+`--ytdlp-path` and `image.trailers` are gone. Proven live from a workstation
+(`CLUSTARR_YTFETCH_LIVE=1`: 1080p H.264 and AAC fetched, joined, read and
+placed). Deploying needs `image.trailers` deleted from talos's values first:
+the chart's schema refuses it.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

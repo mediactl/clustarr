@@ -86,10 +86,6 @@ image:
   native:
     repository: mediactl/clustarr/native
     tag: ""
-  # The native image and yt-dlp, for agents.trailers alone (ADR-0023).
-  trailers:
-    repository: mediactl/clustarr/trailers
-    tag: ""
 imagePullSecrets: []
 
 # --------------------------------------------------------------------------
@@ -853,12 +849,11 @@ agents:
     tolerations: []
     affinity: {}
   # Trailers for the Movies and Series Plex's metadata service has none for
-  # (ADR-0023). Off by default: it fetches each from the page TMDB or TheTVDB
-  # names -- YouTube's, nearly always -- with yt-dlp, the one outside program
-  # clustarr runs, in its own image (image.trailers). One replica. Mounts
-  # /data read-write and keeps each trailer under its item's root folder at
-  # .clustarr/trailers/; the ui's Plex provider answers the file to Plex, so
-  # set ui.plex.pathMappings too. A trailer is tens of megabytes (38 MB on
+  # (ADR-0023). Off by default: it fetches each from the YouTube page TMDB
+  # or TheTVDB names, in process (ADR-0026), on image.native. One replica.
+  # Mounts /data read-write and keeps each trailer under its item's root
+  # folder at .clustarr/trailers/; the ui's Plex provider answers the file to
+  # Plex, so set ui.plex.pathMappings too. A trailer is tens of megabytes (38 MB on
   # average over the first on talos, at up to 1080p).
   trailers:
     enabled: false

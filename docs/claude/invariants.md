@@ -163,10 +163,11 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   (`pkg/download/usenet/repair.go`, `usenet.Par2Runner`) until par2go lands as a
   library; then only `pkg/par2child/exec.go`, whose only target is
   `os.Executable()` (ADR-0017; `TestNoProductionCodeStartsAProcess`†). The
-  one other start is the trailers agent's yt-dlp (`pkg/ytdlp/exec.go`,
-  ADR-0023, owner 2026-11-17): only `app/trailers` links the package
-  (`TestOnlyTheTrailersAgentLinksYtDlp`), and only the optional `trailers`
-  image holds the program. **No test, test helper, script or `hack/` program
+  trailers agent's yt-dlp was the one other start (ADR-0023) until
+  2026-12-02; it fetches in process now (`pkg/ytfetch`, ADR-0026): only
+  `pkg/ytfetch` links kkdai/youtube, and only `app/trailers` links it
+  (`TestOnlyTheFetcherLinksTheYouTubeClient`). **No test, test helper,
+  script or `hack/` program
   runs the ffmpeg or ffprobe CLI either, and the test environment installs
   neither** (2026-11-26, owner: migrate *from* the command line):
   a test makes its media with `internal/testmedia` (a Spec is an ffmpeg

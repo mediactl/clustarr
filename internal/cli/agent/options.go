@@ -29,7 +29,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/mediactl/clustarr/app/catalog/worker/search"
-	trailersagent "github.com/mediactl/clustarr/app/trailers/agent"
 	"github.com/mediactl/clustarr/pkg/agentdomain"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/fsops"
@@ -77,7 +76,6 @@ type Options struct {
 	DownloadClient            string // torrent-engine
 	Engine                    string // engines
 	ScratchDir, PublishDir    string // engines
-	YtDlpPath                 string // trailers
 
 	// Test seams; production leaves them zero. RESTConfig nil reads the
 	// kubeconfig; WrapBus wraps the domain's bus (a recording bus);
@@ -94,7 +92,6 @@ func DefaultOptions() Options {
 		LiveSearches: search.DefaultLiveSearches,
 		DataDir:      "/data", SampleMaxBytes: fsops.DefaultSampleMaxBytes, ScratchDir: "/scratch",
 		IndexPath: DefaultIndexPath, FacadeBindAddress: DefaultFacadeBindAddress, FacadeAPIKeySecret: DefaultFacadeAPIKeySecret,
-		YtDlpPath: trailersagent.DefaultYtDlpPath,
 	}
 }
 
