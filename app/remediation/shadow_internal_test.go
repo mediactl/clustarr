@@ -669,14 +669,19 @@ func TestAStartComparesTheCustomResources(t *testing.T) {
 		assert.Contains(t, p.take(), "floor "+resourcesSource+" 1", "the settled start left no cursor for the next to compare from")
 	})
 
-	t.Run("a start that did not pass every key records nothing at its settle", func(t *testing.T) {
+	t.Run("a start that did not pass every key records no version at its settle, and forgets the gone", func(t *testing.T) {
 		w, ws, p, cached, list := resourceHarness(t, stored())
 		cached["Movie"] = movies()
 		require.NoError(t, w.reckon(ctx, ws, nil, list))
 		w.passesAll = false
 		p.take()
 		w.settledResources()
-		assert.Empty(t, p.take())
+		// Its replay records each version as it goes; the objects found
+		// recorded and gone are forgotten once the plan's keys have passed
+		// (the ADR-0025 batch, D8).
+		for _, line := range p.take() {
+			assert.Regexp(t, `^forget `, line, "only the gone are written at a resumed start's settle")
+		}
 	})
 }
 
