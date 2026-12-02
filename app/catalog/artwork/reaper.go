@@ -396,7 +396,7 @@ func parseKey(name string) (commonv1.MediaKind, types.UID, bool) {
 
 // liveUIDs lists every item of kind in every namespace, metadata only, in
 // pages when paged (the apiserver), else in one list (a cache, which holds
-// the kind whole and answers no continue token).
+// the kind whole and refuses the continue token it hands out).
 func liveUIDs(ctx context.Context, reader client.Reader, kind commonv1.MediaKind, paged bool) (sets.Set[types.UID], error) {
 	gvk, _ := gvkFor(kind)
 	uids := sets.New[types.UID]()
@@ -417,8 +417,11 @@ func liveUIDs(ctx context.Context, reader client.Reader, kind commonv1.MediaKind
 		for i := range list.Items {
 			uids.Insert(list.Items[i].UID)
 		}
+		// A cache's list is the whole kind, and still carries a continue
+		// token ("continue-not-supported", on every list it serves) that
+		// it refuses back: one list is all of it.
 		cont = list.Continue
-		if cont == "" {
+		if !paged || cont == "" {
 			return uids, nil
 		}
 	}
