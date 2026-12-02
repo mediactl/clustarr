@@ -160,6 +160,21 @@ var (
 	// phase: total for every pass; an item pass also stages, item (the
 	// kind's own pass and its status apply), sets and effects (owner,
 	// 2026-10-28: about one pass in six took 6-10 s and nothing said where).
+	// PacerPassesTotal counts the keys the pacer released, by lane:
+	// version and audit (C3), ondemand (C9).
+	PacerPassesTotal = newCounterVec("clustarr_pacer_passes_total",
+		"Keys the remediation pacer released for a pass, by lane (version, audit, ondemand).", "lane")
+	// AuditOldestSeconds is how long ago the longest-unaudited passed key
+	// was audited: the audit-age line is under 1.5 audit periods.
+	AuditOldestSeconds = newGaugeVec("clustarr_audit_oldest_seconds",
+		"Seconds since the longest-unaudited passed key was last audited by the remediation pacer; 0 before any audit.")
+	// AuditPeriodSeconds is the audit lane's period (--audit-period).
+	AuditPeriodSeconds = newGaugeVec("clustarr_audit_period_seconds",
+		"The remediation pacer's audit period in seconds: every key is audited once per period.")
+	// RemediationFanOutKeysTotal counts the keys an event's fan-out named,
+	// by the event's trigger (C3, A1-13), released at 25 a second.
+	RemediationFanOutKeysTotal = newCounterVec("clustarr_fanout_keys_total",
+		"Keys an event's fan-out named for a remediation pass, by the event's trigger; released at 25 a second.", "source")
 	// RemediationDueReleasedTotal counts the keys the due loader released
 	// (the ADR-0025 batch, C2): at most 25 a second.
 	RemediationDueReleasedTotal = newCounterVec("clustarr_due_released_total",

@@ -1,0 +1,267 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package remediation
+
+import (
+	"context"
+	"time"
+
+	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/controller/priorityqueue"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/source"
+
+	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
+)
+
+// The pacer (the ADR-0025 batch, C3; R§3.5, A1-13): what no event, due or
+// version can bring, at a bounded rate. It has three jobs and no other:
+//
+//   - the version lane re-passes the keys a deploy's code has not passed
+//     (planners_version behind their kind's), at min(1/s, keys/24 h)
+//     whatever the audit period, once per process;
+//   - the audit lane visits every key once per audit period, the longest
+//     unaudited first: its writes are drift (C4);
+//   - C9's on-demand lane.
+//
+// Both lanes together run at most a key a second, the version lane first;
+// a lane's credit is capped, so a start never bursts and time the pacer did
+// not run is never made up. It yields to the fan-out.
+const (
+	pacerTick    = time.Second
+	pacerPage    = 120
+	versionSpan  = 24 * time.Hour
+	pacerMaxRate = 1.0
+	// pacerRecent is how long a released key is not released again: its
+	// pass and its progress flush move it out of a lane's next read.
+	pacerRecent = 10 * time.Minute
+	// pacerStatsEvery is how often the pacer reads the key count and the
+	// oldest audit.
+	pacerStatsEvery = time.Minute
+	// DefaultAuditPeriod is the audit lane's period (--audit-period): every
+	// key once a day; the audit-age line is 1.5 periods.
+	DefaultAuditPeriod = 24 * time.Hour
+)
+
+// Pacer lane labels (clustarr_pacer_passes_total's lane).
+const (
+	laneVersion = "version"
+	laneAudit   = "audit"
+)
+
+// PacerReader is what the pacer reads of the progress rows (the manager's
+// storeStart).
+type PacerReader interface {
+	// VersionBehind is up to limit keys after after, in key order, whose
+	// last pass ran other code than their kind's version.
+	VersionBehind(ctx context.Context, versions map[KeyKind]string, after Key, limit int) ([]Key, error)
+	// AuditNext is up to limit passed keys, the longest unaudited first.
+	AuditNext(ctx context.Context, limit int) ([]Key, error)
+	// AuditStats is the oldest audit and the estimated number of keys.
+	AuditStats(ctx context.Context) (oldest time.Time, keys int, err error)
+}
+
+// Pacer is the loop's pacer: a source tagged TriggerPacer.
+type Pacer struct {
+	reader PacerReader
+	period time.Duration
+	fanOut *FanOut
+	// now is the clock; nil is time.Now.
+	now func() time.Time
+
+	keys          int
+	versionAfter  Key
+	versionDone   bool
+	versionBuf    []Key
+	auditBuf      []Key
+	credit        [2]float64
+	recent        map[Key]time.Time
+	statsAt       time.Time
+	versionsByKey map[KeyKind]string
+}
+
+var _ source.TypedSource[Key] = (*Pacer)(nil)
+
+// NewPacer is a pacer over r with an audit period (zero: the default) that
+// yields to fanOut (nil: to nothing).
+func NewPacer(r PacerReader, period time.Duration, fanOut *FanOut) *Pacer {
+	if period <= 0 {
+		period = DefaultAuditPeriod
+	}
+	return &Pacer{reader: r, period: period, fanOut: fanOut, recent: map[Key]time.Time{}, versionsByKey: PlannersVersions()}
+}
+
+// Start implements source.TypedSource: the pacer runs until ctx ends.
+func (p *Pacer) Start(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
+	metrics.AuditPeriodSeconds.WithLabelValues().Set(p.period.Seconds())
+	go func() {
+		ticker := time.NewTicker(pacerTick)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				p.tick(ctx, q)
+			}
+		}
+	}()
+	return nil
+}
+
+// String implements fmt.Stringer for the controller's logs.
+func (*Pacer) String() string { return "remediation pacer" }
+
+func (p *Pacer) clock() time.Time {
+	if p.now != nil {
+		return p.now()
+	}
+	return time.Now()
+}
+
+// rates are the version and audit lanes' keys a second: the version lane
+// at min(1, keys/24 h) while keys are behind, the audit lane at keys per
+// period, the two together at most pacerMaxRate.
+func (p *Pacer) rates() (version, audit float64) {
+	if p.keys <= 0 {
+		return 0, 0
+	}
+	if !p.versionDone {
+		version = min(pacerMaxRate, float64(p.keys)/versionSpan.Seconds())
+	}
+	audit = min(float64(p.keys)/p.period.Seconds(), max(0, pacerMaxRate-version))
+	return version, audit
+}
+
+// tick credits each lane its second's rate and releases at most one key,
+// the version lane's first: together the lanes never pass more than a key
+// a second, and each lane's long-run rate is its own. A lane's credit is
+// capped at two keys, so time the pacer did not run (a start, a yield to
+// the fan-out) is never made up in a burst.
+func (p *Pacer) tick(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key]) {
+	now := p.clock()
+	if p.statsAt.IsZero() || now.Sub(p.statsAt) >= pacerStatsEvery {
+		p.stats(ctx, now)
+	}
+	for k, at := range p.recent {
+		if now.Sub(at) >= pacerRecent {
+			delete(p.recent, k)
+		}
+	}
+	if p.fanOut.Pending() > 0 {
+		return
+	}
+	version, audit := p.rates()
+	p.credit[0] = min(p.credit[0]+version, 2)
+	p.credit[1] = min(p.credit[1]+audit, 2)
+	if p.credit[0] >= 1 {
+		if k, ok := p.nextVersion(ctx); ok {
+			p.release(q, k, laneVersion, now)
+			p.credit[0]--
+			return
+		}
+		p.credit[0] = 0
+	}
+	if p.credit[1] >= 1 {
+		if k, ok := p.nextAudit(ctx); ok {
+			p.release(q, k, laneAudit, now)
+			p.credit[1]--
+			return
+		}
+		p.credit[1] = 0
+	}
+}
+
+// nextVersion is the next key behind its kind's version, paging the keys
+// once; at their end the lane is done for this process (the version moves
+// only with a deploy, which restarts it).
+func (p *Pacer) nextVersion(ctx context.Context) (Key, bool) {
+	for len(p.versionBuf) == 0 {
+		if p.versionDone {
+			return Key{}, false
+		}
+		page, err := p.reader.VersionBehind(ctx, p.versionsByKey, p.versionAfter, pacerPage)
+		if err != nil {
+			logging.FromContext(ctx).Warn("remediation: the pacer could not read the keys behind the planners; read again", "err", err)
+			return Key{}, false
+		}
+		if len(page) == 0 {
+			p.versionDone = true
+			return Key{}, false
+		}
+		p.versionAfter = page[len(page)-1]
+		for _, k := range page {
+			if _, seen := p.recent[k]; !seen {
+				p.versionBuf = append(p.versionBuf, k)
+			}
+		}
+	}
+	k := p.versionBuf[0]
+	p.versionBuf = p.versionBuf[1:]
+	return k, true
+}
+
+// nextAudit is the next key the audit visits, skipping one released
+// recently (its audit not yet flushed).
+func (p *Pacer) nextAudit(ctx context.Context) (Key, bool) {
+	if len(p.auditBuf) == 0 {
+		page, err := p.reader.AuditNext(ctx, pacerPage)
+		if err != nil {
+			logging.FromContext(ctx).Warn("remediation: the pacer could not read the keys to audit; read again", "err", err)
+			return Key{}, false
+		}
+		for _, k := range page {
+			if _, seen := p.recent[k]; !seen {
+				p.auditBuf = append(p.auditBuf, k)
+			}
+		}
+	}
+	if len(p.auditBuf) == 0 {
+		return Key{}, false
+	}
+	k := p.auditBuf[0]
+	p.auditBuf = p.auditBuf[1:]
+	return k, true
+}
+
+func (p *Pacer) release(q workqueue.TypedRateLimitingInterface[Key], k Key, lane string, now time.Time) {
+	p.recent[k] = now
+	if pq, ok := q.(priorityqueue.PriorityQueue[Key]); ok {
+		pq.AddWithOpts(priorityqueue.AddOpts{Priority: new(handler.LowPriority)}, k)
+	} else {
+		q.Add(k)
+	}
+	metrics.PacerPassesTotal.WithLabelValues(lane).Inc()
+}
+
+// stats reads the key count the rates need and the oldest audit.
+func (p *Pacer) stats(ctx context.Context, now time.Time) {
+	p.statsAt = now
+	oldest, keys, err := p.reader.AuditStats(ctx)
+	if err != nil {
+		logging.FromContext(ctx).Warn("remediation: the pacer could not read its counts; read again in a minute", "err", err)
+		return
+	}
+	p.keys = keys
+	age := 0.0
+	if !oldest.IsZero() {
+		age = now.Sub(oldest).Seconds()
+	}
+	metrics.AuditOldestSeconds.WithLabelValues().Set(age)
+}

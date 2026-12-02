@@ -1,0 +1,182 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package remediation
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/util/workqueue"
+
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
+)
+
+// lanes is a PacerReader over a library of n keys: behind are behind their
+// kind's version until passed; the audit visits them oldest audit first,
+// and every pass (any lane: both stamp audited_at) moves its key to the
+// back, as the store's flush does.
+type lanes struct {
+	n      int
+	behind int
+	passed map[Key]bool
+	// visited is how many keys were passed: the audit order starts there.
+	visited int
+}
+
+func (l *lanes) key(i int) Key {
+	return Key{Kind: KindEpisode, Namespace: "media", Name: fmt.Sprintf("e%06d", i)}
+}
+
+func (l *lanes) VersionBehind(_ context.Context, _ map[KeyKind]string, after Key, limit int) ([]Key, error) {
+	var out []Key
+	for i := 0; i < l.behind && len(out) < limit; i++ {
+		if k := l.key(i); k.Name > after.Name && !l.passed[k] {
+			out = append(out, k)
+		}
+	}
+	return out, nil
+}
+
+func (l *lanes) AuditNext(_ context.Context, limit int) ([]Key, error) {
+	var out []Key
+	for i := 0; i < l.n && len(out) < limit; i++ {
+		out = append(out, l.key((l.visited+i)%l.n))
+	}
+	return out, nil
+}
+
+func (l *lanes) AuditStats(context.Context) (time.Time, int, error) { return time.Time{}, l.n, nil }
+
+// addQueue counts each Add; a pass of the key follows it at once.
+type addQueue struct {
+	workqueue.TypedRateLimitingInterface[Key]
+	added []Key
+	lanes *lanes
+}
+
+func (q *addQueue) Add(k Key) {
+	q.added = append(q.added, k)
+	if q.lanes != nil {
+		if q.lanes.passed == nil {
+			q.lanes.passed = map[Key]bool{}
+		}
+		q.lanes.passed[k] = true
+		q.lanes.visited++
+	}
+}
+
+// run ticks p once a simulated second for d and answers each lane's
+// releases, counted by clustarr_pacer_passes_total, and the most one second
+// released.
+func run(t *testing.T, p *Pacer, q *addQueue, start time.Time, d time.Duration) (version, audit float64, peak int) {
+	t.Helper()
+	v0 := counterValue(t, metrics.PacerPassesTotal.WithLabelValues(laneVersion))
+	a0 := counterValue(t, metrics.PacerPassesTotal.WithLabelValues(laneAudit))
+	for s := range int(d / time.Second) {
+		now := start.Add(time.Duration(s) * time.Second)
+		p.now = func() time.Time { return now }
+		before := len(q.added)
+		p.tick(context.Background(), q)
+		peak = max(peak, len(q.added)-before)
+	}
+	return counterValue(t, metrics.PacerPassesTotal.WithLabelValues(laneVersion)) - v0,
+		counterValue(t, metrics.PacerPassesTotal.WithLabelValues(laneAudit)) - a0, peak
+}
+
+// TestTheAuditRateFollowsItsPeriod (C3, A1-14): at 72,000 keys the audit
+// lane runs keys per period -- 0.83/s at 24 h, 0.42/s at 48 h -- the
+// version lane 0.83/s whatever the period, and the two together never
+// more than a key a second, the version lane first.
+func TestTheAuditRateFollowsItsPeriod(t *testing.T) {
+	t0 := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	hour := time.Hour
+	for _, tc := range []struct {
+		period         time.Duration
+		behind         int
+		version, audit float64 // keys an hour
+	}{
+		{period: 24 * hour, behind: 0, version: 0, audit: 3000},
+		{period: 48 * hour, behind: 0, version: 0, audit: 1500},
+		{period: 24 * hour, behind: 72000, version: 3000, audit: 600},
+		{period: 48 * hour, behind: 72000, version: 3000, audit: 600},
+	} {
+		t.Run(fmt.Sprintf("%s-%d-behind", tc.period, tc.behind), func(t *testing.T) {
+			l := &lanes{n: 72000, behind: tc.behind}
+			p := NewPacer(l, tc.period, nil)
+			version, audit, peak := run(t, p, &addQueue{lanes: l}, t0, hour)
+			assert.InDelta(t, tc.version, version, 5, "the version lane's keys an hour")
+			assert.InDelta(t, tc.audit, audit, 5, "the audit lane's keys an hour")
+			assert.LessOrEqual(t, peak, 1, "never more than a key a second")
+		})
+	}
+}
+
+// TestThePacerStartsAtItsRate (C3, A1-13): a start with 72,000 keys behind
+// the version passes at most a key a second from its first second -- no
+// burst for the time no manager ran -- and the first key only once the
+// lane's credit reaches one.
+func TestThePacerStartsAtItsRate(t *testing.T) {
+	t0 := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	p := NewPacer(&lanes{n: 72000, behind: 72000}, 0, nil)
+	q := &addQueue{}
+	_, _, peak := run(t, p, q, t0, time.Second)
+	assert.Empty(t, q.added, "nothing in the first second: the credit starts at zero")
+	_, _, peak = run(t, p, q, t0.Add(time.Second), 10*time.Second)
+	assert.LessOrEqual(t, peak, 1)
+	assert.InDelta(t, 9, len(q.added), 1, "0.83 keys a second plus the audit's share, at most one a second")
+}
+
+// TestThePacerYieldsToTheFanOut (C3, A1-13): while the fan-out holds keys
+// the pacer releases none and earns no credit; the fan-out releases 25 a
+// second in the order named.
+func TestThePacerYieldsToTheFanOut(t *testing.T) {
+	t0 := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	fq := &addQueue{}
+	f := &FanOut{q: fq}
+	var keys []Key
+	for i := range 60 {
+		keys = append(keys, Key{Kind: KindMediaFile, Namespace: "media", Name: fmt.Sprintf("f%02d", i)})
+	}
+	f.Add("S10'/QualityProfile", keys)
+	p := NewPacer(&lanes{n: 72000, behind: 72000}, 0, f)
+	pq := &addQueue{}
+
+	run(t, p, pq, t0, 10*time.Second)
+	assert.Empty(t, pq.added, "the pacer yields while the fan-out holds keys")
+	f.release(fanOutRate)
+	assert.Equal(t, keys[:25], fq.added, "25 a second, in the order named")
+	f.release(fanOutRate)
+	f.release(fanOutRate)
+	require.Zero(t, f.Pending())
+	_, _, peak := run(t, p, pq, t0.Add(10*time.Second), 3*time.Second)
+	assert.LessOrEqual(t, peak, 1)
+	assert.LessOrEqual(t, len(pq.added), 2, "no credit was earned while it yielded")
+}
+
+func counterValue(t *testing.T, c prometheus.Counter) float64 {
+	t.Helper()
+	var m dto.Metric
+	require.NoError(t, c.Write(&m))
+	return m.GetCounter().GetValue()
+}

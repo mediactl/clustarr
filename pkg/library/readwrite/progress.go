@@ -733,6 +733,75 @@ func (p *Progress) RowsSince(ctx context.Context, table string, floor int64) ([]
 	return keys, versions, rows.Err()
 }
 
+// VersionBehind is up to limit keys after after, in key order, whose last
+// pass ran other code than their kind's current version (versions, by
+// kind; a kind not named is not read): the pacer's version lane (the
+// ADR-0025 batch, C3; one version per kind, the architect). It pages the
+// primary key once per process; a row only an event made (no uid) has had
+// no pass to redo.
+func (p *Progress) VersionBehind(ctx context.Context, versions map[string]string, after Key, limit int) ([]Key, error) {
+	kinds := make([]string, 0, len(versions))
+	current := make([]string, 0, len(versions))
+	for kind, v := range versions {
+		kinds, current = append(kinds, kind), append(current, v)
+	}
+	return p.keys(ctx, "the keys behind the planners", `
+SELECT g.kind, g.namespace, g.name FROM library.progress g
+JOIN unnest($1::text[], $2::text[]) AS v(kind, version) ON v.kind = g.kind
+WHERE g.uid <> '' AND g.planners_version <> v.version AND (g.kind, g.namespace, g.name) > ($3, $4, $5)
+ORDER BY g.kind, g.namespace, g.name LIMIT $6`, kinds, current, after.Kind, after.Namespace, after.Name, limit)
+}
+
+// AuditNext is up to limit passed keys, the longest unaudited first and a
+// key never audited before any (progress_audited): the pacer's audit lane.
+func (p *Progress) AuditNext(ctx context.Context, limit int) ([]Key, error) {
+	return p.keys(ctx, "the keys the audit visits next", `
+SELECT kind, namespace, name FROM library.progress
+WHERE uid <> '' ORDER BY audited_at NULLS FIRST LIMIT $1`, limit)
+}
+
+// AuditStats is the oldest audit of a passed key (zero when none was ever
+// audited) and the estimated number of progress rows (the planner's, so no
+// read of the table: the pacer's rates need its size, not its count).
+func (p *Progress) AuditStats(ctx context.Context) (oldest time.Time, keys int, err error) {
+	var at sql.NullTime
+	if err := p.DB.QueryRowContext(ctx, `SELECT audited_at FROM library.progress WHERE audited_at IS NOT NULL ORDER BY audited_at LIMIT 1`).Scan(&at); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, 0, fmt.Errorf("library: the oldest audit: %w", err)
+	}
+	var estimate float64
+	if err := p.DB.QueryRowContext(ctx, `SELECT reltuples FROM pg_class WHERE oid = 'library.progress'::regclass`).Scan(&estimate); err != nil {
+		return time.Time{}, 0, fmt.Errorf("library: the progress rows' estimate: %w", err)
+	}
+	if estimate < 0 { // never analyzed: count once
+		var n int
+		if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM library.progress`).Scan(&n); err != nil {
+			return time.Time{}, 0, fmt.Errorf("library: count the progress rows: %w", err)
+		}
+		estimate = float64(n)
+	}
+	if at.Valid {
+		oldest = at.Time
+	}
+	return oldest, int(estimate), nil
+}
+
+func (p *Progress) keys(ctx context.Context, what, q string, args ...any) ([]Key, error) {
+	rows, err := p.DB.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("library: read %s: %w", what, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Key
+	for rows.Next() {
+		var k Key
+		if err := rows.Scan(&k.Kind, &k.Namespace, &k.Name); err != nil {
+			return nil, fmt.Errorf("library: read %s: %w", what, err)
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
 // RowsGone is the keys of kind that have a progress row and no row in the
 // kind's table: deleted while no manager ran to see it.
 func (p *Progress) RowsGone(ctx context.Context, kind, table string) ([]Key, error) {

@@ -523,6 +523,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 			return remediationmanager.Register(mgr, bus, remediationmanager.Options{
 				Options: o.Options, DataDir: o.DataDir,
 				Concurrency: o.RemediationConcurrency, BulkWritesPerSecond: o.RemediationBulkWritesPerSecond,
+				AuditPeriod: o.AuditPeriod,
 				IOWorkers: o.RemediationIOWorkers,
 				// The planes the item stages admit, settle and wake through
 				// (ADR-0019 A3.3; A2's hand-off).

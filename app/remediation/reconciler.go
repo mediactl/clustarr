@@ -136,7 +136,17 @@ type Reconciler struct {
 	// loop reckons from it what a start that passed only what changed would
 	// wake, and holds the start-up pass against that (shadow.go).
 	Start StartReader
+	// AuditPeriod is the pacer's audit period (--audit-period); zero is
+	// DefaultAuditPeriod.
+	AuditPeriod time.Duration
+	// fanOut is the loop's rate-limited enqueue for an event naming many
+	// keys (C3); nil until SetupWithManager, and without a pacer reader.
+	fanOut *FanOut
 }
+
+// FanOut is the loop's fan-out (nil when the loop has no recorded
+// progress): what an event naming many keys hands them to.
+func (r *Reconciler) FanOut() *FanOut { return r.fanOut }
 
 // NewReconciler binds the planners in Order and the actuators in their order.
 func NewReconciler(c client.Client, env *Env, rec k8sevents.EventRecorder, cfg Config, planners []Bound, actuators ...Actuator) (*Reconciler, error) {
@@ -713,6 +723,13 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.watched = ws
 	if due, ok := r.Start.(DueReader); ok && r.Progress != nil {
 		b = b.WatchesRawSource(r.wakes.tagSource(TriggerDue, &dueSource{reader: due}))
+	}
+	// The fan-out notes each add under the trigger of the event that named
+	// it, so it is registered untagged; the pacer's adds are its own.
+	if pr, ok := r.Start.(PacerReader); ok && r.Progress != nil {
+		r.fanOut = &FanOut{w: r.wakes}
+		b = b.WatchesRawSource(r.fanOut)
+		b = b.WatchesRawSource(r.wakes.tagSource(TriggerPacer, NewPacer(pr, r.AuditPeriod, r.fanOut)))
 	}
 	if r.Progress != nil && r.Start != nil {
 		b = b.WatchesRawSource(r.wakes.tagSource(triggerOwed, owedSource{reader: r.Start}))

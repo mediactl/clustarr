@@ -159,6 +159,33 @@ func (s storeStart) DueAt(ctx context.Context, until time.Time, limit int) ([]re
 	return loopKeys(keys), dues, nil
 }
 
+// VersionBehind is the pacer's version lane read (remediation.PacerReader).
+func (s storeStart) VersionBehind(ctx context.Context, versions map[remediation.KeyKind]string, after remediation.Key, limit int) ([]remediation.Key, error) {
+	byKind := make(map[string]string, len(versions))
+	for kind, v := range versions {
+		byKind[string(kind)] = v
+	}
+	keys, err := s.p.VersionBehind(ctx, byKind, storeKey(after), limit)
+	if err != nil {
+		return nil, err
+	}
+	return loopKeys(keys), nil
+}
+
+// AuditNext is the pacer's audit lane read.
+func (s storeStart) AuditNext(ctx context.Context, limit int) ([]remediation.Key, error) {
+	keys, err := s.p.AuditNext(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	return loopKeys(keys), nil
+}
+
+// AuditStats is the pacer's counts.
+func (s storeStart) AuditStats(ctx context.Context) (time.Time, int, error) {
+	return s.p.AuditStats(ctx)
+}
+
 // schemaOf is kind's schema in the store.
 func (s storeStart) schemaOf(kind string) (*library.Schema, error) {
 	for gk, sch := range s.store.Schemas() {

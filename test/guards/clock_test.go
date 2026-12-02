@@ -64,6 +64,7 @@ var clockReads = map[string]struct {
 	why string
 }{
 	"app/catalog/controller/itempass/itempass.go": {1, "the pass's moment itself: the process's clock outside a staged pass"},
+	"app/remediation/pacer.go":                    {1, "the pacer's tick (C3): its lanes' credit and its stats, not any pass's plan"},
 	"app/remediation/dueloader.go":                {1, "the due loader's tick (C2): which keys to add and how long until each is due, not any pass's plan"},
 	"app/remediation/items.go":                    {8, "the item pass's injected clock, defaulting here (1); how long a pass and its phases took (7, metrics)"},
 	"app/remediation/itemstage.go":                {2, "how long a stage took (metrics)"},
