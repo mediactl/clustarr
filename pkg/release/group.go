@@ -51,10 +51,14 @@ var cleanTorrentSuffixRegex = mustCompile(`\[(?:ettv|rartv|rarbg|cttv|publichd)\
 // cleanReleaseGroupRegex ports CleanReleaseGroupRegex: Sonarr's leading
 // "title.SxxEyy." strip, and the reposter/indexer suffixes both apps remove
 // from the end ("-Obfuscated", "-postbot", "-Rakuv02", ...).
-var cleanReleaseGroupRegex = mustCompile(
-	`^(?:.*?[-._ ]S\d+E\d+[-._ ])|(?:-(?:RP|1|NZBGeek|Obfuscated|Obfuscation|Scrambled|sample|Pre|postbot|xpost|Rakuv[a-z0-9]*|WhiteRev|BUYMORE|AsRequested|AlternativeToRequested|GEROV|Z0iDS3N|Chamele0n|4P|4Planet|AlteZachen|RePACKPOST))+$`,
-	regexp2.IgnoreCase,
-)
+var cleanReleaseGroupRegex = mustCompile(`^(?:.*?[-._ ]S\d+E\d+[-._ ])|`+reposterSuffixes, regexp2.IgnoreCase)
+
+// reposterSuffixes is the reposter/indexer suffix half of
+// cleanReleaseGroupRegex, which a book's scene name carries too
+// ("...EPUB.eBook-CTO-xpost"); reposterSuffixRegex is it alone.
+const reposterSuffixes = `(?:-(?:RP|1|NZBGeek|Obfuscated|Obfuscation|Scrambled|sample|Pre|postbot|xpost|Rakuv[a-z0-9]*|WhiteRev|BUYMORE|AsRequested|AlternativeToRequested|GEROV|Z0iDS3N|Chamele0n|4P|4Planet|AlteZachen|RePACKPOST))+$`
+
+var reposterSuffixRegex = mustCompile(reposterSuffixes, regexp2.IgnoreCase)
 
 // exceptionGroupExactRegex ports ExceptionReleaseGroupRegexExact: groups
 // that do not follow the trailing "-GROUP" convention (some punctuate with

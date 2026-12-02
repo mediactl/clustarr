@@ -275,12 +275,26 @@ func matchAlbum(ctx context.Context, c client.Client, namespace string, rel sche
 	return singleMonitored(ctx, commonv1.MediaKindAlbum, names, monitored), nil
 }
 
+// matchBook finds a book by the release's author and title, and failing
+// that by the two the other way round: a release may name the book first
+// ("The stranger - Albert Camus"), which its parse cannot tell (release's
+// bookShape), and the identity check accepts either reading in which both
+// halves agree (pkg/decision's bookRejection), so the matcher finds what
+// the check would accept.
 func matchBook(ctx context.Context, c client.Client, namespace string, rel schema.Release) ([]commonv1.MediaRef, error) {
-	title := release.CleanTitle(rel.ParsedTitle)
+	refs, err := matchBookBy(ctx, c, namespace, rel.Author, rel.ParsedTitle)
+	if err != nil || len(refs) > 0 || rel.Author == "" {
+		return refs, err
+	}
+	return matchBookBy(ctx, c, namespace, rel.ParsedTitle, rel.Author)
+}
+
+func matchBookBy(ctx context.Context, c client.Client, namespace, credit, bookTitle string) ([]commonv1.MediaRef, error) {
+	title := release.CleanTitle(bookTitle)
 	if title == "" {
 		return nil, nil
 	}
-	authors, err := listByKeys[catalogv1alpha1.Author](ctx, c, namespace, IndexAuthorName, creditKeys(rel.Author),
+	authors, err := listByKeys[catalogv1alpha1.Author](ctx, c, namespace, IndexAuthorName, creditKeys(credit),
 		func(l client.ObjectList) []catalogv1alpha1.Author { return l.(*catalogv1alpha1.AuthorList).Items },
 		func() client.ObjectList { return &catalogv1alpha1.AuthorList{} })
 	if err != nil {
@@ -303,13 +317,23 @@ func matchBook(ctx context.Context, c client.Client, namespace string, rel schem
 	return singleMonitored(ctx, commonv1.MediaKindBook, names, monitored), nil
 }
 
+// matchAudiobook finds an audiobook by author and title, and failing that
+// by the two the other way round, as matchBook does.
 func matchAudiobook(ctx context.Context, c client.Client, namespace string, rel schema.Release) ([]commonv1.MediaRef, error) {
-	title := release.CleanTitle(rel.ParsedTitle)
+	refs, err := matchAudiobookBy(ctx, c, namespace, rel.Author, rel.ParsedTitle)
+	if err != nil || len(refs) > 0 || rel.Author == "" {
+		return refs, err
+	}
+	return matchAudiobookBy(ctx, c, namespace, rel.ParsedTitle, rel.Author)
+}
+
+func matchAudiobookBy(ctx context.Context, c client.Client, namespace, credit, bookTitle string) ([]commonv1.MediaRef, error) {
+	title := release.CleanTitle(bookTitle)
 	if title == "" {
 		return nil, nil
 	}
 	var keys []string
-	for _, ck := range creditKeys(rel.Author) {
+	for _, ck := range creditKeys(credit) {
 		keys = append(keys, pairKey(ck, title))
 	}
 	books, err := listByKeys[catalogv1alpha1.Audiobook](ctx, c, namespace, IndexAudiobookAuthorTitle, keys,

@@ -136,12 +136,19 @@ func datedEditions(years []int) int {
 // title and the clean title). No year: Readarr matches none ("TODO: Search
 // by Title and Year instead of just Title when matching"), and a book's
 // editions legitimately span decades.
+//
+// A release may name the book first ("The stranger - Albert Camus"), which
+// the parse cannot tell from its title (release's bookShape), so the pair
+// is also read the other way round, and either reading in which BOTH halves
+// agree is the book. Readarr finds the same release by parsing it against
+// the author it searched for. The straight reading's verdict stands when
+// the swapped one does not agree.
 func bookRejection(id Identity, idx identityIndex, p *release.ParsedRelease) *common.Rejection {
 	if p.Book == nil {
 		r := newRejection(ReasonUnknownItem, "release title %q names no author and title", p.Title)
 		return &r
 	}
-	return verdict(
+	straight := verdict(
 		namePart{
 			noun: "author", nouns: "authors", item: id.Creators, itemKeys: idx.creators,
 			release: p.Book.Author, releaseKeys: releaseCreatorKeys(p.Book.Author),
@@ -151,6 +158,23 @@ func bookRejection(id Identity, idx identityIndex, p *release.ParsedRelease) *co
 			release: p.Title, releaseKeys: releaseTitleKeys(p),
 		}.fact(),
 	)
+	if straight == nil || p.Book.Author == "" || p.Book.Title == "" {
+		return straight
+	}
+	swapped := verdict(
+		namePart{
+			noun: "author", nouns: "authors", item: id.Creators, itemKeys: idx.creators,
+			release: p.Book.Title, releaseKeys: releaseCreatorKeys(p.Book.Title),
+		}.fact(),
+		namePart{
+			noun: "title", nouns: "titles", item: id.Titles, itemKeys: idx.titles,
+			release: p.Book.Author, releaseKeys: nonEmptyKeys(titleKey(p.Book.Author)),
+		}.fact(),
+	)
+	if swapped == nil {
+		return nil
+	}
+	return straight
 }
 
 // issueRejection is the comic issue rule, Mylar's: the release's series is

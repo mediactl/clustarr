@@ -106,6 +106,32 @@ func TestIdentityBook(t *testing.T) {
 	})
 }
 
+// TestIdentityBookAsIndexersNameIt: the titles nzb-life and nzbgeek answered
+// a search for Camus's The Stranger and The Fall with (talos, 2026-12-01),
+// against each book's identity as search.BookIdentity builds it (its
+// title, its editions' titles, the author's name and sort name). Every one
+// was refused as unparsable. A release naming the book first is read the
+// other way round, and is the book only when both halves agree.
+func TestIdentityBookAsIndexersNameIt(t *testing.T) {
+	stranger := decision.Identity{Titles: []string{"Stranger", "The Stranger", "The Outsider"}, Creators: []string{"Albert Camus", "Camus, Albert"}}
+	fall := decision.Identity{Titles: []string{"The Fall", "The fall, & Exile and the kingdom."}, Creators: []string{"Albert Camus", "Camus, Albert"}}
+
+	cases := []nonVideoCase{
+		{name: "a scene name", title: "Albert.Camus.-.The.Stranger.2012.Retail.EPUB.eBook-BitBook"},
+		{name: "a reposted scene name", title: "Albert.Camus.-.The.Stranger.2012.Retail.EPUB.eBook-BitBook-xpost"},
+		{name: "Last, First and no tags", title: "Camus, Albert - The Stranger"},
+		{name: "the book named first", title: "The stranger - Albert Camus"},
+		{name: "an alternate title and tags in groups", title: "Albert Camus - The Stranger (The Outsider) (retail) (epub)"},
+		{name: "the other book, named first", title: "The Fall - Albert Camus", want: "WrongItem", detail: `release author "The Fall" matches none of the item's 2 known authors`},
+		{name: "the author's other book", title: "Albert Camus - The Plague (retail) (epub)", want: "WrongItem", detail: `release title "The Plague" matches none of the item's 3 known titles`},
+		{name: "the book named first by another author", title: "The Stranger - Harlan Coben", want: "WrongItem", detail: `release author "The Stranger"`},
+		{name: "the fall's scene name", identity: &fall, title: "Albert.Camus.-.The.Fall.2012.RETAIL.EPUB.eBook-CTO-xpost"},
+		{name: "the fall's tags in groups", identity: &fall, title: "Albert Camus - The Fall (retail) (epub)"},
+	}
+	t.Run("book", func(t *testing.T) { runNonVideo(t, common.MediaKindBook, stranger, cases) })
+	t.Run("audiobook", func(t *testing.T) { runNonVideo(t, common.MediaKindAudiobook, stranger, cases) })
+}
+
 // TestIdentityIssue is Mylar's rule: the series is the issue's comic, the
 // issue number is the issue's, and the year is within one of its cover year.
 func TestIdentityIssue(t *testing.T) {
