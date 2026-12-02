@@ -34,6 +34,7 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/cacheguard"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
 )
@@ -65,7 +66,7 @@ func Open(ctx context.Context, o k8s.Options, lo library.Options) (*library.Stor
 // which write the store, wire pkg/library/readwrite instead: no agent links
 // that package.
 //
-// The agent's cache holds no library kind (ctrlwire.Guarded), as the
+// The agent's cache holds no library kind (cacheguard.Guarded), as the
 // manager's holds none: a Get reads the store, and a List by a declared
 // index reads the kind's index table, whose rows the manager's indexer
 // keeps with the same extractors (the ADR-0025 batch, E4; the owner's
@@ -92,7 +93,7 @@ func WireReadOnly(opts *ctrl.Options, store *library.Store) (*library.Wiring, er
 		return nil, err
 	}
 	schemas := store.Schemas()
-	opts.NewCache = libindex.NewCache(ctrlwire.Guarded(opts.NewCache, schemas, opts.Scheme), opts.Scheme,
+	opts.NewCache = libindex.NewCache(cacheguard.Guarded(opts.NewCache, schemas, opts.Scheme), opts.Scheme,
 		func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
 	inner := opts.NewClient
 	opts.NewClient = func(cfg *rest.Config, o client.Options) (client.Client, error) {

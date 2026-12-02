@@ -15,7 +15,10 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package ctrlwire
+// Package cacheguard keeps every library kind out of a controller-runtime
+// cache: the manager's, every agent's and the ui's. It links no manager
+// (controller-runtime's root), so the ui may use it (TestUILinksNoAppOrManagerCode).
+package cacheguard
 
 import (
 	"context"

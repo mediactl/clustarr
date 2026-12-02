@@ -15,7 +15,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package ctrlwire_test
+package cacheguard_test
 
 import (
 	"errors"
@@ -32,7 +32,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
-	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/cacheguard"
 )
 
 // TestTheManagerCacheRefusesALibraryInformer (the ADR-0025 batch, E5): the
@@ -45,7 +45,7 @@ func TestTheManagerCacheRefusesALibraryInformer(t *testing.T) {
 	schemas, err := library.Embedded()
 	require.NoError(t, err)
 	inner := &informertest.FakeInformers{Scheme: scheme}
-	c, err := ctrlwire.Guarded(func(*rest.Config, cache.Options) (cache.Cache, error) { return inner, nil }, schemas, scheme)(nil, cache.Options{})
+	c, err := cacheguard.Guarded(func(*rest.Config, cache.Options) (cache.Cache, error) { return inner, nil }, schemas, scheme)(nil, cache.Options{})
 	require.NoError(t, err)
 	ctx := t.Context()
 	noIndex := func(client.Object) []string { return nil }
@@ -66,7 +66,7 @@ func TestTheManagerCacheRefusesALibraryInformer(t *testing.T) {
 		require.NoError(t, err)
 		kind := gvks[0].Kind
 		refused := func(what string, err error) {
-			assert.True(t, errors.Is(err, ctrlwire.ErrLibraryInformer), "%s %s: %v", what, kind, err)
+			assert.True(t, errors.Is(err, cacheguard.ErrLibraryInformer), "%s %s: %v", what, kind, err)
 		}
 		_, err = c.GetInformer(ctx, tc.obj)
 		refused("GetInformer", err)
