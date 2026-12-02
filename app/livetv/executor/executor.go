@@ -62,6 +62,9 @@ const (
 	republishMax     = 5 * time.Minute
 	// defaultSecretTimeout bounds one read of a Secret.
 	defaultSecretTimeout = 10 * time.Second
+	// defaultEmptyGrace is how long an executor that found no plan on
+	// record waits for one before it takes requests.
+	defaultEmptyGrace = 2 * time.Minute
 )
 
 // reportCut says how many channels a status record had to leave out to fit
@@ -103,6 +106,14 @@ type Runner struct {
 	// outlasts it is a refused plan, retried, and never holds every other
 	// provider's plan behind it (the plans are applied one at a time).
 	SecretTimeout time.Duration
+	// EmptyGrace is how long an executor that finds no plan on record waits
+	// for one before it says it has started, two minutes when zero. No plan
+	// is either a cluster with no provider or a manager that has not written
+	// yet (the first roll of the executor, a bucket made again): in the
+	// second case the providers' statuses name devices this executor would
+	// answer 404 for, where the tuner being away answers nothing, which Plex
+	// has always ridden out.
+	EmptyGrace time.Duration
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 
@@ -120,6 +131,10 @@ type Runner struct {
 	held    map[types.NamespacedName]*held
 	byKey   map[string]types.NamespacedName // a plan's bucket key -> its provider
 	pending map[job]struct{}
+	// graceTimer ends the wait of an executor that found no plan on record,
+	// and graceOver says it has ended.
+	graceTimer *time.Timer
+	graceOver  bool
 }
 
 // held is one provider as the executor holds it.
@@ -177,6 +192,9 @@ func (r *Runner) init() {
 		if r.SecretTimeout <= 0 {
 			r.SecretTimeout = defaultSecretTimeout
 		}
+		if r.EmptyGrace <= 0 {
+			r.EmptyGrace = defaultEmptyGrace
+		}
 		if r.Status != nil && r.Status.OnWritten == nil {
 			r.Status.OnWritten = reportCut
 		}
@@ -230,7 +248,20 @@ func (r *Runner) markStarted() {
 			applied[key] = h.applied
 		}
 	}
+	empty := len(r.held) == 0 && !r.graceOver
+	if empty && r.graceTimer == nil {
+		// Nothing on record: wait for a manager that may be about to write.
+		r.graceTimer = time.AfterFunc(r.EmptyGrace, func() {
+			r.mu.Lock()
+			r.graceOver = true
+			r.mu.Unlock()
+			r.markStarted()
+		})
+	}
 	r.mu.Unlock()
+	if empty {
+		return
+	}
 	for key, digest := range applied {
 		if s, ok := r.Tuner.Snapshot(key); !ok || s.Plan != digest {
 			return
@@ -315,6 +346,9 @@ func (r *Runner) markSynced() {
 func (r *Runner) stopTimers() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.graceTimer != nil {
+		r.graceTimer.Stop()
+	}
 	for _, h := range r.held {
 		if h.timer != nil {
 			h.timer.Stop()

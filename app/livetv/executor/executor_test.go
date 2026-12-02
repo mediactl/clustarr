@@ -153,6 +153,8 @@ type rig struct {
 	secrets *secretStore
 	run     *executor.Runner
 	clock   atomic.Int64 // UnixNano; the executor's Now
+	// emptyGrace is the executor's EmptyGrace; zero is its two minutes.
+	emptyGrace time.Duration
 }
 
 func newRig(t *testing.T) *rig {
@@ -180,7 +182,8 @@ func (g *rig) start(t *testing.T) {
 		Plans: g.bus.KV(events.BucketLiveTVPlans), Secrets: g.secrets.get, Tuner: g.tuner,
 		Status: &livetvstatus.Publisher{W: records.NewWriter(g.bus.KV(events.BucketLiveTVStatus), livetvstatus.Spec(), "livetv-0", "v-test")},
 		Retry:  20 * time.Millisecond, MaxRetry: 40 * time.Millisecond, Reread: time.Minute,
-		Now: func() time.Time { return time.Unix(0, g.clock.Load()).UTC() },
+		EmptyGrace: g.emptyGrace,
+		Now:        func() time.Time { return time.Unix(0, g.clock.Load()).UTC() },
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -567,4 +570,37 @@ func TestTheExecutorIsStartedOnlyOnceItServesWhatWasOnRecord(t *testing.T) {
 	next.Refresh = "again"
 	g.applied(t, g.plan(t, next, refs("account")))
 	assert.True(t, started(), "a plan that changed took the executor out of the Service")
+}
+
+// TestAnExecutorWithNoPlanOnRecordWaitsForOne: the first executor a cluster
+// runs starts before the manager that writes its plans, and the providers'
+// statuses already name devices. Answering 404 for them is worse than not
+// answering, which is what the tuner being away has always been, so an
+// executor that finds nothing on record does not say it has started until a
+// plan arrives and is rendered, or its grace ends (a cluster with no
+// provider has none coming). Falsify by starting at once on an empty bucket.
+func TestAnExecutorWithNoPlanOnRecordWaitsForOne(t *testing.T) {
+	started := func(g *rig) func() bool {
+		return func() bool {
+			select {
+			case <-g.run.Started():
+				return true
+			default:
+				return false
+			}
+		}
+	}
+	g := newRig(t)
+	g.emptyGrace = time.Hour
+	g.start(t)
+	require.Never(t, started(g), 150*time.Millisecond, every, "started with nothing on record, before any manager could write")
+	g.applied(t, g.plan(t, config("argon"), refs("account")))
+	require.Eventually(t, started(g), wait, every, "never started, though the plan that arrived is served")
+
+	// A cluster with no provider: nothing is coming, and the grace ends.
+	none := newRig(t)
+	none.emptyGrace = 100 * time.Millisecond
+	none.start(t)
+	assert.False(t, started(none)(), "started before its grace")
+	require.Eventually(t, started(none), wait, every, "an executor with no provider never started")
 }
