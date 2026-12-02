@@ -112,8 +112,18 @@ func (s *markedSource) Start(ctx context.Context, q workqueue.TypedRateLimitingI
 	return nil
 }
 
-// marked is the index's marked set, once the index is built.
+// marked is the index's marked set, once the index is built: on the
+// leader once its indexer has caught the kind up (Store.IndexReady, the
+// architect's L2), else once the index is usable at all.
 func (s *markedSource) marked(ctx context.Context) ([]types.NamespacedName, error) {
+	if ready := s.o.Store.IndexReady(s.o.Schema.GVK); ready != nil {
+		select {
+		case <-ready:
+			return s.o.Store.IndexKeys(ctx, s.o.Schema, "", s.o.Index, s.o.Value)
+		case <-ctx.Done():
+			return nil, fmt.Errorf("libfeed: the %s index %s was not caught up: %w", s.o.Schema.GVK.Kind, s.o.Index, ctx.Err())
+		}
+	}
 	for {
 		usable, err := s.o.Store.IndexUsable(ctx, s.o.Schema, s.o.Index)
 		if err != nil {

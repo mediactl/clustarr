@@ -15,7 +15,22 @@ metadata:
     {{- include "clustarr.labels" . | nindent 4 }}
     {{- with .Values.metrics.prometheusRule.additionalLabels }}
     {{- toYaml . | nindent 4 }}
-    {{- end }}
+      - name: clustarr-library
+    rules:
+    - alert: ClustarrLibraryCacheFollowerBehind
+      expr: max by (namespace, kind) (clustarr_library_feed_lag_seconds{consumer="bytecache"}) > 60
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: The manager's byte cache follower has not read a library kind's feed to its head.
+        description: >-
+          The byte cache's follower of {{ "{{ $labels.kind }}" }} has gone more than a minute
+          without a read that reached the feed's head (ADR-0025 batch, H2).
+          The kind fails closed: past 30 s every Get of it reads the store,
+          so the manager is correct but slower. The manager's log names the
+          failing read (libfeed, consumer bytecache).
+{{- end }}
 spec:
   groups:
   - name: clustarr-nats
@@ -33,4 +48,19 @@ spec:
           (an RPC verb or a subscribed pattern). Persistent drops mean the
           pending limits are too small or a callback does work it should hand
           to a goroutine (ADR-0020).
+  - name: clustarr-library
+    rules:
+    - alert: ClustarrLibraryCacheFollowerBehind
+      expr: max by (namespace, kind) (clustarr_library_feed_lag_seconds{consumer="bytecache"}) > 60
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: The manager's byte cache follower has not read a library kind's feed to its head.
+        description: >-
+          The byte cache's follower of {{ "{{ $labels.kind }}" }} has gone more than a minute
+          without a read that reached the feed's head (ADR-0025 batch, H2).
+          The kind fails closed: past 30 s every Get of it reads the store,
+          so the manager is correct but slower. The manager's log names the
+          failing read (libfeed, consumer bytecache).
 {{- end }}

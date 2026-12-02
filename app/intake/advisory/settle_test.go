@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -102,5 +103,87 @@ func TestATaskEventIsAckedAfterItsDeliveryIsInStatus(t *testing.T) {
 	})
 	t.Run("a kind no loop pass reports: acked at once", func(t *testing.T) {
 		assert.NoError(t, handle(t, dispatch.NewDeliveryBook(), nil))
+	})
+}
+
+// beatingMessage is an advisory delivery that counts its heartbeats.
+type beatingMessage struct {
+	advisoryMessage
+	mu    sync.Mutex
+	beats int
+}
+
+func (m *beatingMessage) InProgress(context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.beats++
+	return nil
+}
+
+func (m *beatingMessage) count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.beats
+}
+
+// TestARedeliveredAdvisoryWaitsForItsPass (the architect's M1 on the
+// ADR-0025 batch): a recorded nak whose pass is slower than the ack wait
+// keeps its delivery alive with InProgress and is acked only after the
+// pass; and a redelivery of a nak the book recorded but no pass has
+// rendered waits for that pass again instead of being acked on sight.
+// Falsify by acking on Seen.
+func TestARedeliveredAdvisoryWaitsForItsPass(t *testing.T) {
+	data, err := json.Marshal(schema.SearchTask{Item: schema.ItemRef{Kind: "Movie", Ref: schema.Ref{Namespace: "media", Name: "heat"}}, Seq: 3})
+	require.NoError(t, err)
+	task := &events.Envelope{Schema: schema.SearchTask{}.Schema(), Data: data, ID: "task-1"}
+	delivery := func(n uint64) *beatingMessage {
+		adv, err := json.Marshal(advisory{Stream: "work", Consumer: "catalog-search-normal", StreamSeq: 7, Deliveries: n})
+		require.NoError(t, err)
+		return &beatingMessage{advisoryMessage: advisoryMessage{subject: events.SubjectNakAdvisoryPrefix + ".work.catalog-search-normal",
+			env: &events.Envelope{Data: adv}}}
+	}
+	book := dispatch.NewDeliveryBook()
+	book.SettleKinds("Movie")
+	handle := func(i *Intake, m *beatingMessage) chan error {
+		done := make(chan error, 1)
+		go func() { done <- i.Handle(t.Context(), m) }()
+		return done
+	}
+
+	t.Run("a slow pass: kept alive, acked after it", func(t *testing.T) {
+		i := &Intake{Book: book, Admin: oneMessage{env: task}, SettleBudget: 10 * time.Second, SettleHeartbeat: 20 * time.Millisecond}
+		m := delivery(1)
+		done := handle(i, m)
+		<-i.Wakes()
+		require.Never(t, func() bool { return len(done) > 0 }, 450*time.Millisecond, 20*time.Millisecond, "acked before the pass")
+		assert.GreaterOrEqual(t, m.count(), 5, "the delivery was not kept alive while it waited")
+		book.Passed("Movie", "media", "heat", time.Now())
+		select {
+		case err := <-done:
+			assert.NoError(t, err)
+		case <-time.After(2 * time.Second):
+			t.Fatal("not acked after its pass")
+		}
+	})
+
+	book = dispatch.NewDeliveryBook()
+	book.SettleKinds("Movie")
+	t.Run("redelivered before its pass: waits again", func(t *testing.T) {
+		i := &Intake{Book: book, Admin: oneMessage{env: task}, SettleBudget: 100 * time.Millisecond, SettleHeartbeat: 20 * time.Millisecond}
+		first := handle(i, delivery(1))
+		<-i.Wakes()
+		require.True(t, errors.Is(<-first, errNotSettled), "setup: the first delivery gave up")
+		again := handle(&Intake{Book: book, Admin: oneMessage{env: task}, SettleBudget: 10 * time.Second, SettleHeartbeat: 20 * time.Millisecond}, delivery(2))
+		require.Never(t, func() bool { return len(again) > 0 }, 300*time.Millisecond, 20*time.Millisecond,
+			"the redelivery was acked though no pass had rendered it")
+		book.Passed("Movie", "media", "heat", time.Now())
+		select {
+		case err := <-again:
+			assert.NoError(t, err)
+		case <-time.After(2 * time.Second):
+			t.Fatal("the redelivery was not acked after its pass")
+		}
+		// Rendered now: a later redelivery of it is acked at once.
+		assert.NoError(t, <-handle(&Intake{Book: book, Admin: oneMessage{env: task}}, delivery(2)))
 	})
 }

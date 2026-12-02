@@ -336,10 +336,25 @@ var (
 	// what it holds, and its Gets answered from it or from the store.
 	LibraryCacheBytes = newGaugeVec("clustarr_library_cache_bytes",
 		"Bytes the manager's library byte cache holds: the objects' stored JSON and their keys.")
+	// LibraryCacheLimitBytes is the byte cache's bound as the manager was
+	// given it (--library-cache-bytes; the architect's L3): F5 holds the
+	// heap against it.
+	LibraryCacheLimitBytes = newGaugeVec("clustarr_library_cache_limit_bytes",
+		"The manager's library byte cache's bound in bytes (--library-cache-bytes).")
 	LibraryCacheHits = newCounterVec("clustarr_library_cache_hits_total",
 		"Gets of a library object the manager's byte cache answered, by kind.", "kind")
 	LibraryCacheMisses = newCounterVec("clustarr_library_cache_misses_total",
 		"Gets of a library object the manager's byte cache did not hold, read from the store, by kind.", "kind")
+	// LibraryFeedLag is how long a feed follower has gone without a read
+	// that reached the kind's head (the architect's H2): 0 at the head; it
+	// grows while the follower is behind or its reads fail.
+	LibraryFeedLag = newGaugeVec("clustarr_library_feed_lag_seconds",
+		"Seconds since a library feed follower last read to the kind's head, by kind and consumer; 0 at the head.", "kind", "consumer")
+	// LibraryFeedIndexWaitTimeouts counts the feed windows a source handed
+	// on before the leader's indexer had indexed through them (H1): it
+	// waited its bound and delivered anyway.
+	LibraryFeedIndexWaitTimeouts = newCounterVec("clustarr_library_feed_index_wait_timeouts_total",
+		"Library feed windows a source delivered before the indexer had indexed through them, after waiting its bound, by kind.", "kind")
 	LibraryFeedCatchups = newCounterVec("clustarr_library_feed_catchups_total",
 		"Catch-ups of a library kind's change feed by version, by kind, consumer and cause (start, expired).", "kind", "consumer", "cause")
 	// LibraryIndexRebuildSeconds is how long the last rebuild of a kind's

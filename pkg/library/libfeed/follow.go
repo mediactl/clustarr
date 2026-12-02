@@ -50,6 +50,9 @@ type Follower struct {
 	Expired func(ctx context.Context) (int64, error)
 	// Idle, when set, is called each time a read reaches the head.
 	Idle func()
+	// KeysOnly reads each change's key, version and op with no body
+	// (Store.ChangeKeys).
+	KeysOnly bool
 }
 
 // Run follows the feed from cursor: at each write notification and every
@@ -65,9 +68,19 @@ func (f *Follower) Run(ctx context.Context, cursor int64) {
 	}
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
+	read := f.Store.Changes
+	if f.KeysOnly {
+		read = f.Store.ChangeKeys
+	}
+	// The follower's lag (H2): since its last read that reached the head.
+	lag := metrics.LibraryFeedLag.WithLabelValues(f.Schema.GVK.Kind, f.Consumer)
+	atHead := time.Now()
 	for {
 		for ctx.Err() == nil {
-			changes, next, err := f.Store.Changes(ctx, f.Schema, cursor)
+			changes, next, err := read(ctx, f.Schema, cursor)
+			if err != nil || next != cursor || len(changes) > 0 {
+				lag.Set(time.Since(atHead).Seconds())
+			}
 			if apierrors.IsResourceExpired(err) {
 				// Behind the trim: never skipped silently (the ADR-0025
 				// batch, A1-2). Counted when the catch-up begins, so one
@@ -89,6 +102,8 @@ func (f *Follower) Run(ctx context.Context, cursor int64) {
 				break
 			}
 			if next == cursor && len(changes) == 0 {
+				atHead = time.Now()
+				lag.Set(0)
 				if f.Idle != nil {
 					f.Idle()
 				}

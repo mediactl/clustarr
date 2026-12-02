@@ -65,6 +65,9 @@ type Store struct {
 	listMu  sync.Mutex
 	lists   ListObserver
 	expired map[string]ListCause
+
+	// order is what the manager's wiring tells the feed's readers (H1).
+	order hooks
 }
 
 // EnvDSN names the environment variable holding the store's Postgres

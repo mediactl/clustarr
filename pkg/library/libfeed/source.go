@@ -129,6 +129,9 @@ func (s *feedSource[R]) Start(ctx context.Context, q workqueue.TypedRateLimiting
 	f := &Follower{
 		Store: s.o.Store, Schema: s.o.Schema, Consumer: s.o.Consumer, Poll: s.o.Poll,
 		Handle: func(ctx context.Context, changes []library.Change, next int64) error {
+			// The byte cache drops what changed and the index holds it
+			// before a pass is woken by it (H1).
+			s.o.Store.Barrier(ctx, s.o.Schema, changes, next)
 			for _, c := range changes {
 				if err := s.deliver(ctx, c, q); err != nil {
 					return err
@@ -258,6 +261,11 @@ func (s *feedSource[R]) catchUp(ctx context.Context, q workqueue.TypedRateLimiti
 		if err != nil {
 			return 0, err
 		}
+		window := make([]library.Change, len(page))
+		for i, raw := range page {
+			window[i] = library.Change{Raw: raw, Op: 'M'}
+		}
+		s.o.Store.Barrier(ctx, s.o.Schema, window, head)
 		for _, raw := range page {
 			obj := s.o.New()
 			if err := json.Unmarshal(raw.Body, obj); err != nil {
@@ -278,6 +286,11 @@ func (s *feedSource[R]) catchUp(ctx context.Context, q workqueue.TypedRateLimiti
 		if err != nil {
 			return 0, err
 		}
+		deletes := make([]library.Change, len(keys))
+		for i, key := range keys {
+			deletes[i] = library.Change{Raw: library.Raw{Namespace: key.Namespace, Name: key.Name, Version: head}, Op: 'D'}
+		}
+		s.o.Store.Barrier(ctx, s.o.Schema, deletes, head)
 		for _, key := range keys {
 			s.deleted(ctx, key, nil, head, q)
 		}

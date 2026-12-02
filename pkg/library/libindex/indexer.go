@@ -55,8 +55,70 @@ type Indexer struct {
 	// Poll is the feed's fallback read; zero is the store's default.
 	Poll time.Duration
 
-	mu    sync.Mutex
-	ready map[schema.GroupVersionKind]chan struct{}
+	mu      sync.Mutex
+	ready   map[schema.GroupVersionKind]chan struct{}
+	through map[schema.GroupVersionKind]*watermark
+}
+
+// watermark is how far this process's indexer has written a kind's index
+// rows: every change at or below seq is indexed. changed is closed and
+// replaced at each advance.
+type watermark struct {
+	seq     int64
+	changed chan struct{}
+}
+
+func (ix *Indexer) mark(gvk schema.GroupVersionKind) *watermark {
+	if ix.through == nil {
+		ix.through = map[schema.GroupVersionKind]*watermark{}
+	}
+	w := ix.through[gvk]
+	if w == nil {
+		w = &watermark{changed: make(chan struct{})}
+		ix.through[gvk] = w
+	}
+	return w
+}
+
+// advance records that gvk's index rows are written through seq.
+func (ix *Indexer) advance(gvk schema.GroupVersionKind, seq int64) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	w := ix.mark(gvk)
+	if seq <= w.seq {
+		return
+	}
+	w.seq = seq
+	close(w.changed)
+	w.changed = make(chan struct{})
+}
+
+// WaitThrough waits until gvk's index rows are written through seq, at most
+// timeout, and reports whether they are (the architect's H1 on the ADR-0025
+// batch: a feed source delivers a window once the index holds it). A kind
+// this indexer keeps no index of is indexed through every sequence.
+func (ix *Indexer) WaitThrough(ctx context.Context, gvk schema.GroupVersionKind, seq int64, timeout time.Duration) bool {
+	if len(ix.registry().Registered(gvk)) == 0 {
+		return true
+	}
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	for {
+		ix.mu.Lock()
+		w := ix.mark(gvk)
+		at, changed := w.seq, w.changed
+		ix.mu.Unlock()
+		if at >= seq {
+			return true
+		}
+		select {
+		case <-changed:
+		case <-deadline.C:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
 }
 
 // NeedLeaderElection: the leader alone writes the index rows.
@@ -132,6 +194,7 @@ func (ix *Indexer) run(ctx context.Context, gvk schema.GroupVersionKind, sch *li
 	}
 	metrics.LibraryFeedCatchups.WithLabelValues(gvk.Kind, consumer, "start").Inc()
 	log.Info("the index caught up", "kind", gvk.Kind, "rows", term.rows, "head", term.head)
+	ix.advance(gvk, term.head)
 	close(ready)
 	fns := ix.registry().Registered(gvk)
 	epoch := term.epoch
@@ -163,7 +226,11 @@ func (ix *Indexer) run(ctx context.Context, gvk schema.GroupVersionKind, sch *li
 				}
 				rows = append(rows, row)
 			}
-			return fenced(ix.put(ctx, sch, epoch, rows, nil, next))
+			if err := fenced(ix.put(ctx, sch, epoch, rows, nil, next)); err != nil {
+				return err
+			}
+			ix.advance(gvk, next)
+			return nil
 		},
 		Expired: func(ctx context.Context) (int64, error) {
 			t, err := ix.start(ctx, gvk, sch)
@@ -172,6 +239,7 @@ func (ix *Indexer) run(ctx context.Context, gvk schema.GroupVersionKind, sch *li
 			}
 			epoch = t.epoch
 			log.Info("the index caught up past the feed's trim", "kind", gvk.Kind, "rows", t.rows)
+			ix.advance(gvk, t.head)
 			return t.head, nil
 		},
 		Idle: func() {
