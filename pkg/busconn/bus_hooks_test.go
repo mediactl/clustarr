@@ -49,8 +49,10 @@ func startJetStream(t *testing.T) string {
 		Port:       -1,
 		JetStream:  true,
 		StoreDir:   dir,
-		NoLog:      true,
-		NoSigs:     true,
+		// The topology's reservations, not the host's free disk.
+		JetStreamMaxStore: 64 << 30,
+		NoLog:             true,
+		NoSigs:            true,
 	})
 	require.NoError(t, err)
 	go srv.Start()
