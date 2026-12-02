@@ -32,7 +32,7 @@ remediation loop, its timed work and what brings that work back now.
 | --- | --- | --- | --- | --- |
 | `app/autoscale/controller` | none | ev: Node, HPA and Deployment watches | by key; whole Node (6) | ok |
 | `caption/controller/subtitleprofile` | none (wake.go's ticker only debounces) | ev: profile (GenerationChanged) and the wake channel | by key; SubtitleProfile (1); MediaFile metadata by index, only when a selector is set, on a profile event | ok |
-| `caption/controller/subtitleprovider` | throttle `ThrottledUntil` (controller.go:170) | RA `nextRequeue` (:231): the throttle's end or 15 min | by key | ok. A disabled, throttled provider's Throttled condition is stale until its next event. It is filtered (GenerationChanged), so the resync never reached it. Cosmetic. |
+| `caption/controller/subtitleprovider` | throttle `ThrottledUntil` (controller.go:170) | RA `nextRequeue` (:231): the throttle's end or 15 min | by key | ok. A disabled, throttled provider's Throttled condition is stale until its next event. It is filtered (GenerationChanged), so the resync never reached it. Read by: the UI only. The caption fetch skips a throttled provider by reading its KV throttle record with its own clock (`fetch/search.go:255`), never the condition. |
 | `catalog/controller/backlogsearch` | `LastCycleAt + interval` (controller.go:120) | RA to the next cycle (:130); RA interval after a cycle (:144) | by key; Indexers in the namespace; wanted items through `itemread.BacklogIndex` | ok (class pace) |
 | `catalog/controller/delayprofile` | none | ev | by key | ok |
 | `catalog/controller/metadataprovider` | re-probe | RA `reprobeInterval`, or `RetryAfter` (:82, :115) | by key | source-scan (a provider's health; no push) |
@@ -50,14 +50,28 @@ remediation loop, its timed work and what brings that work back now.
 | `import/controller/libraryscan` | no-progress timeout, TTL (:331, :358, :486) | RA `pollInterval` and `ttl` on every path | by key; KV progress | ok |
 | `import/controller/missingfile` | `since + MissingGrace` (:121) | RA `wait` (:122); RA `HoldRecheck` (:135) | by key; a bounded page (`MarkedIndex`, `MassLimit+1`); RootFolder (6) | ok. The one scan it asks for has a fixed name. The resync used to re-create it after its TTL deletion, but the predicate passes a resync. The root's daily `scanSchedule` (C5, F4 step 0) now sees a still-missing file at its source. |
 | `import/controller/rootfolderschedule` | `sched.Next(last)` and the catch-up bound (:147-164) | RA to the next tick, capped at 12 h (:165), and others | by key; LibraryScan in the namespace (0-6) when a tick is due | source-scan (the NAS walk; NFS gives no change notification) |
-| `indexer/controller/indexer` | caps TTL, session expiry, `DisabledUntil`, windows (controller.go:199, :566; health.go:375) | RA on every `finish` (`reprobeInterval` 15 min, or sooner); ev: KV limits, sessions, health | by key; IndexerDefinition (750) for an Indexer named by id, now listed without deep copies with only the match copied (`definitionByID`) | source-scan (an indexer's caps and health; no push). A disabled indexer's window counts are stale until its next event; it is filtered (GenerationChanged), so the resync never reached it. |
+| `indexer/controller/indexer` | caps TTL, session expiry, `DisabledUntil`, windows (controller.go:199, :566; health.go:375) | RA on every `finish` (`reprobeInterval` 15 min, or sooner); ev: KV limits, sessions, health | by key; IndexerDefinition (750) for an Indexer named by id, now listed without deep copies with only the match copied (`definitionByID`) | source-scan (an indexer's caps and health; no push). A disabled indexer's window counts are stale until its next event; it is filtered (GenerationChanged), so the resync never reached it. Read by: `rateLimited`, for the RateLimited condition, which only the UI shows. The index agent's limiters read the KV rings, and nothing queries a disabled indexer. |
 | `indexer/controller/indexerdefinition` | none | ev (GenerationChanged) | by key | ok |
 | `indexer/controller/indexerproxy` | the proxy's check | RA `recheckInterval` (:125, :153) | by key | source-scan (the proxy's reachability) |
 | `livetv/controller/iptvchannel` | none | ev: provider watch, tuner events | by key | ok |
 | `livetv/controller/iptvprovider` | a block Lease's end (blocks.go `owners`) | **fixed in C7**: RA to the first live Lease's end (`leaseRequeue`). Before, every return was `Result{}` and an unrenewed Lease sends no event, so the resync was the only wake. `TestABlocksOwnerIsReadAgainWhenItsLeaseRunsOut` | by key; channels by provider index; IPTVProvider (1) | ok (was fix) |
 | `livetv/controller/lineup` | `DeleteAbsentAfter` (plan.go:206) | RA `nextDeletion` (reconciler.go:240); `entriesRetry` | by key; channels by index | ok |
-| `transcode/controller/transcodeprofile` | the overlap verdict's TTL (controller.go:220) | none needed. The TTL is a cache's validity, not owed work: the verdict's inputs are the profiles (watched) and the files' labels (not watched, deliberately: 2026-11-03, 4% of the manager's CPU). Pools: RA backoff and recheck. | TranscodeProfile (1); MediaFile metadata by `MediaKind` index at most once per TTL, on an event | ok. Filtered (GenerationChanged, StatusFieldChanged), so the resync never reached it. A file's label change shows at the next profile pass after the TTL; ProfileWake brings one at every dispatched-count change. |
+| `transcode/controller/transcodeprofile` | the overlap verdict's TTL (controller.go:220) | none needed. The TTL is a cache's validity, not owed work: the verdict's inputs are the profiles (watched) and the files' labels (not watched, deliberately: 2026-11-03, 4% of the manager's CPU). Pools: RA backoff and recheck. | TranscodeProfile (1); MediaFile metadata by `MediaKind` index at most once per TTL, on an event | ok. Filtered (GenerationChanged, StatusFieldChanged), so the resync never reached it. A file's label change shows at the next profile pass after the TTL; ProfileWake brings one at every dispatched-count change. Read by: the profile's Overlap condition, which only the UI shows. Each file's profile is chosen from its own labels (`transcodeplan.WinningProfile` in `select.go` and `eligible.go`), never from this verdict. |
 
 **Outside this table:**
 - **The remediation loop** (`app/remediation`) never relied on the resync since C1-C5. Its keys come back by a due, the pacer's version and audit lanes, fan-out and events.
-- **The agents** (`cmd/agent`) keep their caches as they were (`AgentManagerOptions`). They write no Kubernetes object, and C7 is the manager's cache.
+- **The agents** (`cmd/agent`): `AgentManagerOptions` starts from `ManagerOptions`, so every domain's cache has had `SyncPeriod: 0` since C7 (`TestAnAgentCacheNeverResyncs`, built as an agent's Run builds it, library wiring included).
+  - No agent builds a controller or registers an event handler: no `NewControllerManagedBy`, `AddEventHandler` or `GetInformer` under the agents' trees. An agent reads Kubernetes and the library only by Get and List from its cache.
+  - A resync therefore replayed every object into no handler, and none of the following rows needed it:
+
+| Agent domain | Reads the library | Event handlers on informers | Needed the resync |
+| --- | --- | --- | --- |
+| catalog | yes (read-only wiring) | none | no |
+| events | yes | none | no |
+| metadata | yes | none | no |
+| import | yes | none | no |
+| index | no | none (its records come over KV watches) | no |
+| caption | no | none | no |
+| torrent-engine | no | none (the engine reconciles over the bus) | no |
+| usenet-engine | no | none | no |
+| trailers | no | none | no |
