@@ -230,3 +230,43 @@ func TestReaperIsLeaderElectedAndStopsWithItsContext(t *testing.T) {
 		t.Fatal("Start did not return after its context was cancelled")
 	}
 }
+
+// cacheLike answers as the manager's cache does: a list with a limit hands
+// back a continue token, and a list that passes one is refused.
+type cacheLike struct{ client.Reader }
+
+func (c cacheLike) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	lo := client.ListOptions{}
+	lo.ApplyOptions(opts)
+	if lo.Continue != "" {
+		return errors.New("continue list option is not supported by the cache")
+	}
+	if err := c.Reader.List(ctx, list, opts...); err != nil {
+		return err
+	}
+	if lo.Limit > 0 {
+		list.SetContinue("more")
+	}
+	return nil
+}
+
+// TestTheStartCheckReadsTheCacheInOneList (talos, 2026-12-02): the start
+// check lists the custom resources from the manager's cache, which refuses a
+// continue token; a paged read failed every start check on its second page,
+// and the library kinds' delete followers, which start after it, never ran.
+// A read of the cache is one list. Falsify by paging the cache's list.
+func TestTheStartCheckReadsTheCacheInOneList(t *testing.T) {
+	fx := newReapFixture(t)
+	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(liveMovie("live")).Build()
+	orphan := fx.put(t, commonv1.MediaKindMovie, "gone", "poster", events.ArtworkVariantOriginal)
+	live := fx.put(t, commonv1.MediaKindMovie, "live", "poster", events.ArtworkVariantOriginal)
+	fx.clock.Advance(grace + time.Minute)
+
+	r := fx.reaper(c)
+	r.Cache = cacheLike{Reader: c}
+	deleted, err := r.SweepKinds(fx.ctx, []commonv1.MediaKind{commonv1.MediaKindMovie}, r.Cache)
+	require.NoError(t, err, "the start check paged the cache")
+	assert.Equal(t, 1, deleted)
+	assert.ElementsMatch(t, []string{live}, fx.names(t))
+	assert.NotContains(t, fx.names(t), orphan)
+}
