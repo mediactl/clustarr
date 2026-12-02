@@ -83,9 +83,6 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.StringVar(&d.LibraryReadRole, "library-read-role", cli.EnvOr("CLUSTARR_LIBRARY_READ_ROLE", d.LibraryReadRole),
 		"Database role the agents and cluster-plex connect to the library store as: granted reads alone. "+
 			"Empty grants nothing. Defaults to $CLUSTARR_LIBRARY_READ_ROLE.")
-	fs.StringVar(&d.LibraryContractRole, "library-contract-role", cli.EnvOr("CLUSTARR_LIBRARY_CONTRACT_ROLE", d.LibraryContractRole),
-		"Database role cluster-plex reads the library_v1 contract as (native storage): its views and nothing "+
-			"in library, read-only, four connections. Empty grants nothing. Defaults to $CLUSTARR_LIBRARY_CONTRACT_ROLE.")
 	fs.StringVar(&d.DataClaim, "data-claim", cli.EnvOr(cli.EnvDataClaim, d.DataClaim),
 		"RWX PersistentVolumeClaim the engines and the transcode pools mount at --data-dir. "+
 			"Defaults to $"+cli.EnvDataClaim+".")

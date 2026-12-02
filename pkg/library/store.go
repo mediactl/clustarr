@@ -21,7 +21,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -52,7 +51,6 @@ type Store struct {
 	schemas  Schemas
 	now      func() time.Time
 	observer Observer
-	storage  Storage
 
 	// closing ends with the store: the feed's listener runs under it.
 	closing context.Context
@@ -96,9 +94,6 @@ type Options struct {
 	// Observer is told of every write before it is made (observe.go); nil
 	// is none.
 	Observer Observer
-	// Storage is how the kinds are kept: JSON rows (the default) or native
-	// columns (native_ddl.go).
-	Storage Storage
 	// Migrate creates the schema, the tables and the triggers. Only the
 	// manager's role may: every other process opens what the manager made.
 	Migrate bool
@@ -125,9 +120,6 @@ type Options struct {
 	// (TestUINeverWrites). Empty grants nothing: every process then
 	// connects as the manager's role, which is how a small install runs.
 	UIRole, ReadRole string
-	// ContractRole names the database role cluster-plex reads library_v1
-	// as (native storage): the contract's views and nothing in library.
-	ContractRole string
 }
 
 // Open connects to the library database.
@@ -153,7 +145,7 @@ func Open(ctx context.Context, dsn string, o Options) (*Store, error) {
 	db.SetMaxOpenConns(maxConns)
 	db.SetMaxIdleConns(min(maxConns, 4))
 	db.SetConnMaxIdleTime(5 * time.Minute)
-	s := &Store{db: db, dsn: dsn, schemas: schemas, now: time.Now, observer: o.Observer, storage: o.Storage}
+	s := &Store{db: db, dsn: dsn, schemas: schemas, now: time.Now, observer: o.Observer}
 	// The store outlives the context it was opened under; Close ends it.
 	s.closing, s.close = context.WithCancel(context.WithoutCancel(ctx))
 	if o.Lazy {
@@ -163,17 +155,13 @@ func Open(ctx context.Context, dsn string, o Options) (*Store, error) {
 		_ = s.Close()
 		return nil, fmt.Errorf("library: connect: %w", err)
 	}
-	if err := s.checkStorage(ctx); err != nil {
-		_ = s.Close()
-		return nil, err
-	}
 	if o.Migrate {
-		if err := s.migrate(ctx, o.UIRole, o.ReadRole, o.ContractRole); err != nil {
+		if err := s.migrate(ctx, o.UIRole, o.ReadRole); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
 	}
-	if err := s.CheckLayout(ctx); err != nil {
+	if err := s.checkStamps(ctx); err != nil {
 		_ = s.Close()
 		return nil, err
 	}
@@ -200,10 +188,6 @@ const migrationLock = 0x636c7573746172 // "clustar"
 
 const baseDDL = `
 CREATE SCHEMA IF NOT EXISTS library;
--- The storage this library is in (json or native): every process reads it
--- before anything else and refuses a mismatch (a pod whose settings drifted).
-CREATE TABLE IF NOT EXISTS library.meta (storage text NOT NULL);
-
 -- One row per kind: the kind's sequence, and the floor below which its
 -- change entries have been trimmed. A write updates its kind's row to take
 -- its sequence number and so holds the row until it commits: writes to one
@@ -349,7 +333,7 @@ CREATE OR REPLACE TRIGGER stamp BEFORE INSERT OR UPDATE OR DELETE ON library.%[1
 	FOR EACH ROW EXECUTE FUNCTION library.stamp('%[2]s');
 `
 
-func (s *Store) migrate(ctx context.Context, uiRole, readRole, contractRole string) error {
+func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
 	start := time.Now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -359,31 +343,7 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole, contractRole stri
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(migrationLock)); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
 	}
-	if s.storage == StorageNative {
-		_ = tx.Rollback()
-		for try := 1; ; try++ {
-			err := s.migrateNativeOnce(ctx, uiRole, readRole, contractRole)
-			if err == nil {
-				logging.FromContext(ctx).Info("the library store is migrated", "storage", "native", "seconds", time.Since(start).Seconds(), "tries", try)
-				return nil
-			}
-			if !lockTimedOut(err) || try >= migrateTries {
-				return err
-			}
-			// A long reader holds a table the migration must lock: let
-			// the readers queued behind it go, and try again.
-			logging.FromContext(ctx).Info("the library store's migration waits behind a reader", "try", try)
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(min(time.Duration(try)*200*time.Millisecond, 5*time.Second)):
-			}
-		}
-	}
 	if _, err := tx.ExecContext(ctx, baseDDL); err != nil {
-		return fmt.Errorf("library: migrate: %w", err)
-	}
-	if err := markStorage(ctx, tx, StorageJSON); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, ixStateDDL); err != nil {
@@ -441,42 +401,6 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole, contractRole stri
 	return nil
 }
 
-// migrateNativeOnce is one try of the native migration: one transaction
-// under the migration lock, its own locks waiting at most
-// migrateLockTimeout.
-func (s *Store) migrateNativeOnce(ctx context.Context, uiRole, readRole, contractRole string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("library: migrate: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(migrationLock)); err != nil {
-		return fmt.Errorf("library: migrate: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`SET LOCAL lock_timeout = '%dms'`, migrateLockTimeout.Milliseconds())); err != nil {
-		return fmt.Errorf("library: migrate: %w", err)
-	}
-	concurrent, err := s.migrateNative(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if err := s.grantNative(ctx, tx, uiRole, true); err != nil {
-		return err
-	}
-	if err := s.grantNative(ctx, tx, readRole, false); err != nil {
-		return err
-	}
-	if err := s.grantContract(ctx, tx, contractRole); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("library: migrate: %w", err)
-	}
-	// The columns are committed and their brief lock gone: the indexes of
-	// the tables that were there are built now, concurrently.
-	return s.buildIndexes(ctx, concurrent)
-}
-
 // grant gives role its share of the library: every table to read, and with
 // write an object's row to insert and delete and its body and ownership
 // records to update -- never its status. A role that does not exist is
@@ -496,7 +420,7 @@ func (s *Store) grant(ctx context.Context, tx *sql.Tx, role string, write bool) 
 	r := pgx.Identifier{role}.Sanitize()
 	stmts := []string{
 		`GRANT USAGE ON SCHEMA library TO ` + r,
-		`GRANT SELECT ON library.head, library.change, library.meta TO ` + r,
+		`GRANT SELECT ON library.head, library.change TO ` + r,
 	}
 	for _, sch := range s.schemas.Sorted() {
 		t := `library.` + sch.Table
@@ -657,9 +581,6 @@ func (s *Store) remove(ctx context.Context, tx *sql.Tx, sch *Schema, namespace, 
 
 // Get reads one object. withManaged adds its ownership records.
 func (s *Store) Get(ctx context.Context, sch *Schema, namespace, name string, withManaged bool) (*unstructured.Unstructured, error) {
-	if s.storage == StorageNative {
-		return s.getNative(ctx, sch, namespace, name)
-	}
 	r, err := s.read(ctx, s.db, sch, namespace, name, false)
 	if err != nil {
 		return nil, err
@@ -680,32 +601,10 @@ type Raw struct {
 	// them: a read of the store itself answers them as the apiserver does,
 	// and a cache's feed leaves them out.
 	Managed []byte
-	// object is the object a native read decoded, in place of Body: a
-	// reader that wants a typed object converts it with no JSON between
-	// (the typed reader, N9). The public reads fill Body from it. content
-	// hands this map out as it is: a Raw is read by one consumer only
-	// (each list and each watch reads its own), never shared.
-	object map[string]any
 }
 
-// ensureBody fills Body from the decoded object a native read carries.
-func (r *Raw) ensureBody() error {
-	if r.Body != nil || r.object == nil {
-		return nil
-	}
-	b, err := json.Marshal(r.object)
-	if err != nil {
-		return fmt.Errorf("library: encode %s/%s: %w", r.Namespace, r.Name, err)
-	}
-	r.Body = b
-	return nil
-}
-
-// content is the object as a map: the decoded one, or Body's.
+// content is the object as a map, decoded from Body.
 func (r *Raw) content() (map[string]any, error) {
-	if r.object != nil {
-		return r.object, nil
-	}
 	var content map[string]any
 	if err := utiljson.Unmarshal(r.Body, &content); err != nil {
 		return nil, fmt.Errorf("library: decode %s/%s: %w", r.Namespace, r.Name, err)
@@ -715,13 +614,6 @@ func (r *Raw) content() (map[string]any, error) {
 
 // GetRaw reads one object's stored JSON, with its ownership records.
 func (s *Store) GetRaw(ctx context.Context, sch *Schema, namespace, name string) (Raw, error) {
-	if s.storage == StorageNative {
-		raw, err := s.getRawNative(ctx, sch, namespace, name)
-		if err == nil {
-			err = raw.ensureBody()
-		}
-		return raw, err
-	}
 	r, err := s.read(ctx, s.db, sch, namespace, name, false)
 	if err != nil {
 		return Raw{}, err
@@ -737,9 +629,6 @@ func (s *Store) GetRaw(ctx context.Context, sch *Schema, namespace, name string)
 // resourceVersion, from which a watch continues with nothing lost.
 func (s *Store) ListRaw(ctx context.Context, sch *Schema, namespace string) (items []Raw, version int64, err error) {
 	version, err = s.scan(ctx, sch, namespace, selection{}, false, func(r Raw) error {
-		if err := r.ensureBody(); err != nil {
-			return err
-		}
 		items = append(items, r)
 		return nil
 	})
@@ -756,27 +645,9 @@ func (s *Store) ListRaw(ctx context.Context, sch *Schema, namespace string) (ite
 // refused with ErrNotIndexed rather than read and filtered (the ADR-0025
 // batch, B1). They come in the apiserver's order.
 func (s *Store) Keys(ctx context.Context, sch *Schema, namespace string, f fields.Selector, l labels.Selector) ([]types.NamespacedName, error) {
-	sel := selection{fields: f, labels: l}
-	var (
-		q    string
-		args []any
-	)
-	if s.storage == StorageNative {
-		lay, err := sch.Layout()
-		if err != nil {
-			return nil, err
-		}
-		var a sqlArgs
-		where, err := nativeWhere(lay, namespace, sel, &a)
-		if err != nil {
-			return nil, err
-		}
-		q, args = `SELECT p.namespace, p.name FROM library.`+lay.Parent.Name+` p WHERE `+where, a.args
-	} else {
-		var err error
-		if q, args, err = sch.keysQuery(namespace, sel); err != nil {
-			return nil, err
-		}
+	q, args, err := sch.keysQuery(namespace, selection{fields: f, labels: l})
+	if err != nil {
+		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -817,9 +688,6 @@ func listKey(r Raw) string { return r.Namespace + "/" + r.Name }
 // read all 33,822 MediaFiles of talos each, 205 MB a list, every five
 // minutes (2026-11-26).
 func (s *Store) scan(ctx context.Context, sch *Schema, namespace string, sel selection, withManaged bool, visit func(Raw) error) (version int64, err error) {
-	if s.storage == StorageNative {
-		return s.scanNative(ctx, sch, namespace, sel, visit)
-	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return 0, fmt.Errorf("library: list %s: %w", sch.GVK.Kind, err)

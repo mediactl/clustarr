@@ -18,12 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package library
 
 import (
-	"github.com/mediactl/clustarr/pkg/library/ownership"
-	"time"
-
-	"context"
-
-	"github.com/jackc/pgx/v5"
 	structuralschema "k8s.io/apiextensions-apiserver/pkg/apiserver/schema"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
@@ -74,89 +68,12 @@ func (s *Schema) MergeForTest(live *unstructured.Unstructured, patch map[string]
 // StructuralForTest is the kind's structural schema.
 func (s *Schema) StructuralForTest() *structuralschema.Structural { return s.structural }
 
-// InsertNativeForTest writes u, a new object with its uid, to a native
-// store as its rows, as a create does.
-func (s *Store) InsertNativeForTest(ctx context.Context, sch *Schema, u *unstructured.Unstructured) error {
-	l, err := sch.Layout()
-	if err != nil {
-		return err
-	}
-	rows, _, err := l.Encode(u, nil)
-	if err != nil {
-		return err
-	}
-	return s.withConn(ctx, func(c *pgx.Conn) error {
-		tx, err := c.Begin(ctx)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback(ctx) }()
-		if err := insertRows(ctx, tx, l, rows); err != nil {
-			return err
-		}
-		return tx.Commit(ctx)
-	})
-}
-
-// GetNativeForTest is getNative.
-func (s *Store) GetNativeForTest(ctx context.Context, sch *Schema, namespace, name string) (*unstructured.Unstructured, error) {
-	return s.getNative(ctx, sch, namespace, name)
-}
-
-// HoldersNativeForTest is the holders of a native object's shared paths.
-func (s *Store) HoldersNativeForTest(ctx context.Context, sch *Schema, namespace, name string) (ownership.Holders, error) {
-	_, h, err := s.getNativeHeld(ctx, sch, namespace, name)
-	return h, err
-}
-
-// ListNativeForTest is listNative's objects, by name in uid order, and the
-// kind's sequence at their snapshot.
-func (s *Store) ListNativeForTest(ctx context.Context, sch *Schema, namespace string, f fields.Selector, l labels.Selector) ([]*unstructured.Unstructured, int64, error) {
-	var out []*unstructured.Unstructured
-	v, err := s.listNative(ctx, sch, namespace, selection{fields: f, labels: l}, func(u *unstructured.Unstructured) error {
-		out = append(out, u)
-		return nil
-	})
-	return out, v, err
-}
-
-// NativePage is how many rows a List's cursor fetches at a time.
-const NativePage = nativePage
-
-// NativePeakForTest is the most rows a native List's cursor has held.
-func NativePeakForTest() int { return int(nativePeak.Load()) }
-
-// NativeStatementsForTest is how many write statements the native storage
-// has sent.
-func NativeStatementsForTest() int64 { return nativeStatements.Load() }
-
-// SetMigrateLockTimeoutForTest sets how long a native migration's lock
-// waits, for a test of a migration queued behind a reader.
-func SetMigrateLockTimeoutForTest(d time.Duration) (restore func()) {
-	prev := migrateLockTimeout
-	migrateLockTimeout = d
-	return func() { migrateLockTimeout = prev }
-}
-
 // DefaultForTest is u with the schema's defaults filled, as every write
 // fills them before it encodes.
 func (s *Schema) DefaultForTest(u *unstructured.Unstructured) *unstructured.Unstructured {
 	c := u.DeepCopy()
 	applyDefaults(c.Object, s.structural)
 	return c
-}
-
-// WithMutateForTest is o, its conversion changing each object with f
-// before it is written: the checks must name what f changed.
-func WithMutateForTest(o ConvertOptions, f func(*unstructured.Unstructured)) ConvertOptions {
-	o.mutate = f
-	return o
-}
-
-// NativeWriteTimesForTest are the native writes' total time and the part
-// of it composing ownership took, in nanoseconds.
-func NativeWriteTimesForTest() (write, compose int64) {
-	return nativeWriteNanos.Load(), nativeComposeNanos.Load()
 }
 
 // KeysSQL is the statement Store.Keys sends for these selectors.

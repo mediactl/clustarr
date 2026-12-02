@@ -21,8 +21,6 @@
 #   FIXTURES_IMG        the fixture image tag           (default: ghcr.io/mediactl/clustarr/e2e-fixtures:dev)
 #   E2E_SKIP_BUILD      set to 1 to reuse existing images and a running cluster
 #   E2E_ARGS            extra args appended to `go test` (e.g. -run TestLibraryRescan)
-#   E2E_LIBRARY_STORAGE json (the default) or native: the library store's storage on every
-#                       workload and in the suite (the native-columns plan, N12)
 
 set -uo pipefail # deliberately not -e: the test step's exit code is captured, not fatal
 
@@ -110,13 +108,6 @@ kubectl --context "${CONTEXT}" -n cnpg-system rollout status deployment/cnpg-clo
 log "applying config/e2e"
 "${KUSTOMIZE}" build config/e2e | kubectl --context "${CONTEXT}" apply --server-side --force-conflicts -f - \
   || die "config/e2e apply failed"
-
-export CLUSTARR_LIBRARY_STORAGE="${E2E_LIBRARY_STORAGE:-json}"
-if [[ "${CLUSTARR_LIBRARY_STORAGE}" != "json" ]]; then
-  log "the library store's storage: ${CLUSTARR_LIBRARY_STORAGE} on every workload"
-  kubectl --context "${CONTEXT}" -n "${NAMESPACE}" set env deployment --all CLUSTARR_LIBRARY_STORAGE="${CLUSTARR_LIBRARY_STORAGE}" \
-    || die "setting the library storage failed"
-fi
 
 log "seeding the probe clip into ${CLUSTARR_DATA_DIR}/.e2e-fixtures"
 mkdir -p "${CLUSTARR_DATA_DIR}"

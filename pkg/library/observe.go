@@ -58,8 +58,8 @@ type ObservedWrite struct {
 // object (nil for a create), the write, and the object the store will
 // store. It runs inside the write and must not change either object; what
 // it does is its own business. The ownership observer (pkg/library/
-// ownership) compares static ownership with server-side apply here before
-// the store is rebuilt on it (the native-columns design, §3.4).
+// ownership) holds every write the test suites make to its writer's share
+// in the ownership table here.
 type Observer interface {
 	Observe(ctx context.Context, sch *Schema, w ObservedWrite, live, result *unstructured.Unstructured)
 }

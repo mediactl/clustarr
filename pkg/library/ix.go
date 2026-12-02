@@ -90,18 +90,11 @@ func (s *Schema) ixDDL() []string {
 	}
 }
 
-// ErrIndexNative is an index-table call under the native storage, which
-// has none: the index tables serve the JSON storage's reads.
-var ErrIndexNative = errors.New("library: the index tables are the JSON storage's")
-
 // ErrIndexFenced is a write by an indexer whose term another has taken
 // over: a deposed leader's, refused whole.
 var ErrIndexFenced = errors.New("library: another indexer holds the kind's index rows")
 
 func (s *Store) ixQualified(sch *Schema) (ix, ixv string, err error) {
-	if s.storage == StorageNative {
-		return "", "", ErrIndexNative
-	}
 	return `library.` + pgx.Identifier{sch.IxTable()}.Sanitize(), `library.` + pgx.Identifier{sch.IxvTable()}.Sanitize(), nil
 }
 
@@ -512,9 +505,6 @@ func prefixUpper(prefix string) (string, bool) {
 // above since, in version order: a catch-up by version (over the kind's
 // version index), which sees every object written since but not a delete.
 func (s *Store) RowsSince(ctx context.Context, sch *Schema, since int64, limit int) ([]Raw, error) {
-	if s.storage == StorageNative {
-		return nil, ErrIndexNative
-	}
 	rows, err := s.db.QueryContext(ctx, `SELECT namespace, name, version, `+objectSQL("")+` FROM library.`+sch.Table+`
 		WHERE version > $1 ORDER BY version LIMIT $2`, since, limit)
 	if err != nil {

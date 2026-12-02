@@ -53,20 +53,11 @@ const feedWindow = 1000
 // It answers a ResourceExpired error when cursor is below what has been
 // trimmed: the reader lists again.
 func (s *Store) Changes(ctx context.Context, sch *Schema, cursor int64) (changes []Change, next int64, err error) {
-	changes, next, err = s.changes(ctx, sch, cursor, false)
-	for i := range changes {
-		if err == nil {
-			err = changes[i].ensureBody()
-		}
-	}
-	return changes, next, err
+	return s.changes(ctx, sch, cursor, false)
 }
 
 // changes is Changes, with each object's ownership records when asked.
 func (s *Store) changes(ctx context.Context, sch *Schema, cursor int64, withManaged bool) (changes []Change, next int64, err error) {
-	if s.storage == StorageNative {
-		return s.changesNative(ctx, sch, cursor)
-	}
 	managed := `NULL::jsonb`
 	if withManaged {
 		managed = `o.managed`
@@ -166,8 +157,7 @@ func (s *Store) Head(ctx context.Context, sch *Schema) (int64, error) {
 
 // Trim deletes the feed's entries older than keep and raises each kind's
 // floor to the last entry deleted. The manager runs it; a reader whose
-// cursor is below a floor lists again. Under the native storage it purges,
-// in the same transaction, the deleted rows the floor has passed.
+// cursor is below a floor lists again.
 func (s *Store) Trim(ctx context.Context, keep time.Duration) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -182,11 +172,6 @@ WITH gone AS (
 )
 UPDATE library.head h SET floor = top.seq FROM top WHERE h.kind = top.kind AND h.floor < top.seq`, keep.Seconds()); err != nil {
 		return fmt.Errorf("library: trim the feed: %w", err)
-	}
-	if s.storage == StorageNative {
-		if err := s.purgeNative(ctx, tx); err != nil {
-			return fmt.Errorf("library: trim the feed: %w", err)
-		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("library: trim the feed: %w", err)

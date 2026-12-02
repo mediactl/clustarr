@@ -120,13 +120,6 @@ func (s *Store) SchemaForList(scheme *runtime.Scheme, list runtime.Object) *Sche
 // GetInto reads one object from the store into obj, typed or unstructured,
 // with its ownership records, as a read of the apiserver itself answers.
 func (s *Store) GetInto(ctx context.Context, sch *Schema, key client.ObjectKey, obj client.Object) error {
-	if s.storage == StorageNative {
-		u, err := s.getNative(ctx, sch, key.Namespace, key.Name)
-		if err != nil {
-			return err
-		}
-		return fillNative(u, obj)
-	}
 	raw, err := s.GetRaw(ctx, sch, key.Namespace, key.Name)
 	if err != nil {
 		return err
@@ -156,35 +149,6 @@ func fill(raw Raw, obj client.Object) error {
 	}
 	obj.GetObjectKind().SetGroupVersionKind(gvk)
 	return fillManaged(raw, obj)
-}
-
-// fillNative puts an object the native storage read into obj: as it is
-// for an unstructured one, its metadata for a metadata one, converted for
-// a typed one (the generated typed reader replaces the conversion, N9).
-func fillNative(u *unstructured.Unstructured, obj client.Object) error {
-	switch o := obj.(type) {
-	case *unstructured.Unstructured:
-		o.Object = u.Object
-		return nil
-	case *metav1.PartialObjectMetadata:
-		md, _ := u.Object["metadata"].(map[string]any)
-		gvk := o.GroupVersionKind()
-		*o = metav1.PartialObjectMetadata{}
-		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(md, &o.ObjectMeta); err != nil {
-			return fmt.Errorf("library: decode %s/%s: %w", u.GetNamespace(), u.GetName(), err)
-		}
-		o.SetGroupVersionKind(gvk)
-		return nil
-	}
-	gvk := obj.GetObjectKind().GroupVersionKind()
-	if err := zero(obj); err != nil {
-		return err
-	}
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, obj); err != nil {
-		return fmt.Errorf("library: decode %s/%s: %w", u.GetNamespace(), u.GetName(), err)
-	}
-	obj.GetObjectKind().SetGroupVersionKind(gvk)
-	return nil
 }
 
 func fillManaged(raw Raw, obj client.Object) error {
@@ -225,39 +189,6 @@ func (s *Store) ListInto(ctx context.Context, sch *Schema, scheme *runtime.Schem
 	}
 	_, isUnstructured := list.(*unstructured.UnstructuredList)
 	_, isMetadata := list.(*metav1.PartialObjectMetadataList)
-	if s.storage == StorageNative {
-		var items []runtime.Object
-		version, err := s.listNative(ctx, sch, lo.Namespace, sel, func(u *unstructured.Unstructured) error {
-			var obj client.Object
-			switch {
-			case isUnstructured:
-				obj = &unstructured.Unstructured{}
-			case isMetadata:
-				m := &metav1.PartialObjectMetadata{}
-				m.SetGroupVersionKind(sch.GVK)
-				obj = m
-			default:
-				o, err := scheme.New(sch.GVK)
-				if err != nil {
-					return fmt.Errorf("library: %w", err)
-				}
-				obj = o.(client.Object)
-			}
-			if err := fillNative(u, obj); err != nil {
-				return err
-			}
-			items = append(items, obj)
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		if err := meta.SetList(list, items); err != nil {
-			return fmt.Errorf("library: %w", err)
-		}
-		list.SetResourceVersion(fmt.Sprint(version))
-		return nil
-	}
 	items, version, err := s.listObjects(ctx, sch, lo.Namespace, sel, true, func(raw Raw) (client.Object, error) {
 		var obj client.Object
 		switch {

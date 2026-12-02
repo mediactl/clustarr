@@ -151,14 +151,7 @@ func gate() int {
 		fmt.Fprintf(os.Stderr, "e2e: $%s is unset: hack/e2e.sh forwards the library store and exports its address before `make e2e` runs\n", library.EnvDSN)
 		return 1
 	}
-	// The storage the rig runs (hack/e2e.sh's E2E_LIBRARY_STORAGE, exported
-	// as CLUSTARR_LIBRARY_STORAGE): the suite reads and writes as it does.
-	storage, err := library.StorageFrom("")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "e2e: %v\n", err)
-		return 1
-	}
-	store, err := library.Open(ctx, dsn, library.Options{Storage: storage})
+	store, err := library.Open(ctx, dsn, library.Options{})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "e2e: open the library store: %v\n", err)
 		return 1

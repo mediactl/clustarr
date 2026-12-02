@@ -24,13 +24,13 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
     the caller's own cannot see one, or write one without its rules.
     `TestAManagerServesAKindThatHasNoCRD`.
   - **Each field manager writes only its share** (`pkg/library/ownership`,
-    the native-columns design §3, 2026-12-01): the table declares, per kind,
+    2026-12-01): the table declares, per kind,
     which `(manager, subresource)` writes which paths. The test suites hold
     every write to it: their store composes each one under the table beside
     server-side apply, and `CLUSTARR_OWNERSHIP_FINDINGS` collects what
-    differs (a gate reads it empty). Production runs no observer: talos stays
-    on the JSON storage (owner, 2026-12-01), and server-side apply judges its
-    writes. A test client that names no field manager writes as the default
+    differs (a gate reads it empty). Production runs no observer: server-side
+    apply judges its writes. The library is JSON only (the native storage was
+    removed, owner 2026-12-02). A test client that names no field manager writes as the default
     owner, as the manager's client does. A repair or a tool writes as the
     manager that owns the fields, a person's intent annotation as
     `clustarr-ui`, never under a name of its own (`hack/transcoderetry`).

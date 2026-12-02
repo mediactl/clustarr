@@ -1,6 +1,6 @@
 # The library's storage goes private: native columns, static ownership, and the `library_v1` contract
 
-**Status:** Revised 2026-12-01 after the architect's review of the first draft (2cf12893), which was approved with changes. This is ADR-0026's design.
+**Status:** Withdrawn 2026-12-02. The owner removed the native storage: "We should also remove support for the native sql we added previously and only support the json". Its code, the `library_v1` contract and the conversion tool are deleted ("library: the native storage removed; JSON only"), and ADR-0026 was never filed. Revised 2026-12-01 after the architect's review of the first draft (2cf12893); kept as the record of what was tried and measured.
 
 **Owner's direction (2026-12-01):**
 - "implement the sql schema changes first and design everything around that ... move all json based postgresql to native postgresql columns".

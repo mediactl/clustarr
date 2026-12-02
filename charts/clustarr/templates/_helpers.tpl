@@ -663,9 +663,8 @@ spec:
 clustarr.libraryEnv is the library store's connection for one workload
 (ADR-0024): CLUSTARR_LIBRARY_DSN from the Secret its identity names -- "who"
 is manager, ui or readOnly -- falling back to the manager's, which falls
-back to the rendered Cluster's app Secret; and CLUSTARR_LIBRARY_STORAGE, the
-same for every workload. The manager also gets the role names it grants
-when it migrates.
+back to the rendered Cluster's app Secret. The manager also gets the role
+names it grants when it migrates.
 */}}
 {{- define "clustarr.libraryEnv" -}}
 {{- $root := .root -}}
@@ -678,11 +677,7 @@ when it migrates.
 {{- $key = default $key $own.secretKey -}}
 {{- end -}}
 {{- $env := list (dict "name" "CLUSTARR_LIBRARY_DSN" "valueFrom" (dict "secretKeyRef" (dict "name" $name "key" $key))) -}}
-{{- $env = append $env (dict "name" "CLUSTARR_LIBRARY_STORAGE" "value" (default "json" $lib.storage)) -}}
 {{- if eq .who "manager" -}}
-{{- with ($lib.contract | default dict).role -}}
-{{- $env = append $env (dict "name" "CLUSTARR_LIBRARY_CONTRACT_ROLE" "value" .) -}}
-{{- end -}}
 {{- with ($lib.ui | default dict).role -}}
 {{- $env = append $env (dict "name" "CLUSTARR_LIBRARY_UI_ROLE" "value" .) -}}
 {{- end -}}
