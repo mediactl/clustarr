@@ -304,14 +304,26 @@ func (w *wakeTable) reckonResources(ctx context.Context, ws *watches, compare bo
 // found it, unless a watch event has since written a later one, and the
 // cursor that says they are recorded. It forgets the objects the
 // reckoning found recorded and gone. A start that did not pass every key
-// writes none of it here: its replay owes and records each as it goes.
+// writes none of it here: its replay owes and records each as it goes --
+// but it forgets the gone, once settled: the keys their replay named were
+// queued by the plan and have passed (the ADR-0025 batch, D8), and a gone
+// object never forgotten would be woken again at every start.
 func (w *wakeTable) settledResources() {
 	w.mu.Lock()
 	found, live, gone := w.resources, w.live, w.gone
 	w.resources, w.live, w.gone = nil, nil, nil
 	progress, full := w.progress, w.passesAll
 	w.mu.Unlock()
-	if progress == nil || !full || found == nil {
+	if progress == nil {
+		return
+	}
+	if !full {
+		for _, g := range gone {
+			progress.Forget(g.kind, g.namespace, g.name)
+		}
+		return
+	}
+	if found == nil {
 		return
 	}
 	for _, at := range found {
