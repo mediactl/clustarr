@@ -75,6 +75,9 @@ type Env struct {
 	IO        *IOExecutor
 	Pacer     *records.Pacer
 	DataDir   string
+	// StartMode is how this start finds its work (--remediation-start, D1):
+	// the zero value is StartFull.
+	StartMode StartMode
 	// Events counts the Events recorded about each item, by the recorders
 	// the kinds are given (noted.go): an Event a pass emits is a write of
 	// that pass. Nil counts none.
@@ -179,6 +182,14 @@ func NewReconciler(c client.Client, env *Env, rec k8sevents.EventRecorder, cfg C
 		Clock: time.Now, c: c, env: env, recorder: rec, cfg: cfg, planners: sorted, acts: acts,
 		limiter: NewWriteLimiter(cfg.BulkWritesPerSecond, cfg.BulkBurst),
 		wakes:   newWakeTable(),
+	}
+	mode := StartFull
+	if env != nil && env.StartMode != "" {
+		mode = env.StartMode
+	}
+	r.wakes.passesAll = mode.PassesAll()
+	for _, m := range []StartMode{StartFull, StartResume} {
+		metrics.RemediationStartMode.WithLabelValues(string(m)).Set(map[bool]float64{true: 1}[m == mode])
 	}
 	r.wakes.clock = func() time.Time { // the passes' clock, which a test may set after this
 		if r.Clock != nil {
@@ -775,7 +786,13 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			log := logging.FromContext(logging.Subsystem(ctx, "remediation"))
 			r.wakes.mu.Lock()
 			r.wakes.log = log
+			passesAll := r.wakes.passesAll
 			r.wakes.mu.Unlock()
+			mode := StartFull
+			if r.env != nil && r.env.StartMode != "" {
+				mode = r.env.StartMode
+			}
+			log.Info("remediation: the loop starts", "startMode", mode, "passesAll", passesAll)
 			get := func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error) {
 				o := m.obj.DeepCopyObject().(client.Object)
 				return o, r.env.Reader.Get(ctx, nn, o)

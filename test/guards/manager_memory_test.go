@@ -78,3 +78,24 @@ func TestManagerMemoryKnobsOffByDefault(t *testing.T) {
 	_, ok = envValue(c, "AUTOMEMLIMIT")
 	assert.False(t, ok, "automemlimit's own 0.9 of the memory limit")
 }
+
+// TestTheStartModeRendersOnlyWhenNotFull (the ADR-0025 batch, D1): the
+// chart renders --remediation-start only when manager.remediation.start is
+// not full, so Deploy 1 rolls with no chart change and F4's flip is one
+// value.
+func TestTheStartModeRendersOnlyWhenNotFull(t *testing.T) {
+	has := func(c corev1.Container, arg string) bool {
+		for _, a := range c.Args {
+			if a == arg {
+				return true
+			}
+		}
+		return false
+	}
+	c := managerContainer(t, installtest.RenderChart(t))
+	for _, a := range c.Args {
+		assert.NotContains(t, a, "--remediation-start", "the default renders no flag")
+	}
+	c = managerContainer(t, installtest.RenderChart(t, "--set", "manager.remediation.start=resume"))
+	assert.True(t, has(c, "--remediation-start=resume"), "resume is rendered")
+}

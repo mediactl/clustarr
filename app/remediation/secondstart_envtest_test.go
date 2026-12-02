@@ -207,13 +207,14 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 	assert.True(t, armed)
 	assert.Empty(t, wake, "a start with nothing changed reckons that something is to be woken")
 	assert.InDelta(t, 0, gauge("unknown"), 0)
-	// The guard of step 2.4, which holds whichever way StartUpPass says:
-	// while the start-up pass exists the caches' first lists wake every
-	// file whatever changed; once it is removed, a start with nothing
-	// changed makes no wake whose trigger is the start's.
-	if remediation.StartUpPass {
+	// The guard of step 2.4, which holds whichever way the start's mode
+	// says (D1): under full the caches' first lists wake every file
+	// whatever changed; under resume a start with nothing changed makes no
+	// wake whose trigger is the start's. run() builds its Env in the
+	// default mode, full; D10 runs the resumed starts.
+	if (remediation.Env{}).StartMode.PassesAll() {
 		require.Eventually(t, func() bool { return startWakes() > wakesBefore }, 30*time.Second, 20*time.Millisecond,
-			"a start with nothing changed made no wake from the cache's first list, yet remediation.StartUpPass says the start-up pass exists: step 2.4 sets it false")
+			"a start with nothing changed made no wake from the cache's first list, yet the full start's mode says the start-up pass exists")
 	} else {
 		time.Sleep(3 * time.Second)
 		assert.Zero(t, startWakes()-wakesBefore, "a start with nothing changed woke files from the cache's first list")

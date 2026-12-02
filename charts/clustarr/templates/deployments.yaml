@@ -28,6 +28,12 @@ creates those at runtime, owned by the object that asked for them.
 {{- $managerArgs = append $managerArgs (printf "--audit-period=%s" .) }}
 {{- end }}
 {{- end }}
+{{- /* The start mode: rendered only when not full (D1). */}}
+{{- with .Values.manager.remediation.start }}
+{{- if ne . "full" }}
+{{- $managerArgs = append $managerArgs (printf "--remediation-start=%s" .) }}
+{{- end }}
+{{- end }}
 {{- /* Transcode admission yields intel to cluster-plex's video conversions. */}}
 {{- with .Values.manager.videoTranscodeLease }}
 {{- $managerArgs = append $managerArgs (printf "--video-transcode-lease=%s" .) }}

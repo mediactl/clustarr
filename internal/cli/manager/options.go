@@ -141,7 +141,10 @@ type Options struct {
 	// AuditPeriod is the remediation pacer's audit period (the ADR-0025
 	// batch, A1-14): every key once per period. Lengthened only by the
 	// owner's rule (docs/superpowers/plans/2026-12-01-adr25-batch.md, C3).
-	AuditPeriod          time.Duration
+	AuditPeriod time.Duration
+	// RemediationStart is how a start finds its work (--remediation-start,
+	// the ADR-0025 batch, D1): full, or resume.
+	RemediationStart     remediation.StartMode
 	RemediationIOWorkers int
 	// SearchLivePerMinute paces live automatic searches per namespace
 	// (ADR-0019 §5.4, the Pacer's search class); index-only ones are not
@@ -215,6 +218,7 @@ func DefaultOptions() Options {
 	o.RemediationConcurrency = remediation.DefaultConcurrency
 	o.RemediationBulkWritesPerSecond = remediation.DefaultBulkWritesPerSecond
 	o.AuditPeriod = remediation.DefaultAuditPeriod
+	o.RemediationStart = remediation.StartFull
 	o.RemediationIOWorkers = remediation.DefaultIOWorkers
 	o.SearchLivePerMinute = records.DefaultRates()[records.PaceSearch]
 	o.BalanceNATSLeaders = true
@@ -298,6 +302,9 @@ func (o Options) Validate() error {
 	}
 	if o.SearchLivePerMinute < 1 {
 		errs = append(errs, fmt.Errorf("--search-live-per-minute %d: must be 1 or more", o.SearchLivePerMinute))
+	}
+	if _, err := remediation.ParseStartMode(string(o.RemediationStart)); err != nil {
+		errs = append(errs, fmt.Errorf("--remediation-start: %w", err))
 	}
 	if o.AuditPeriod < time.Hour {
 		errs = append(errs, fmt.Errorf("--audit-period %s: must be an hour or more", o.AuditPeriod))
