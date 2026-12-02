@@ -180,3 +180,43 @@ func counterValue(t *testing.T, c prometheus.Counter) float64 {
 	require.NoError(t, c.Write(&m))
 	return m.GetCounter().GetValue()
 }
+
+// TestTwoEventsNamingOneKeyReleaseItOnce (the architect, on C3): the
+// fan-out holds a set -- a key two events name is released once, at the
+// place the first gave it.
+func TestTwoEventsNamingOneKeyReleaseItOnce(t *testing.T) {
+	q := &addQueue{}
+	f := &FanOut{q: q}
+	k := func(n string) Key { return Key{Kind: KindMediaFile, Namespace: "media", Name: n} }
+	f.Add("S10'/QualityProfile", []Key{k("a"), k("b")})
+	f.Add("S13/SubtitleProfile", []Key{k("b"), k("c")})
+	assert.Equal(t, 3, f.Pending())
+	f.release(fanOutRate)
+	assert.Equal(t, []Key{k("a"), k("b"), k("c")}, q.added)
+	f.Add("S13/SubtitleProfile", []Key{k("b")})
+	assert.Equal(t, 1, f.Pending(), "a key released is held again when an event names it again")
+}
+
+// stuckLanes always answers one key first in the audit order: its pass
+// never stamps audited_at.
+type stuckLanes struct{ lanes }
+
+func (s *stuckLanes) AuditNext(context.Context, int) ([]Key, error) {
+	return []Key{{Kind: KindEpisode, Namespace: "media", Name: "stuck"}}, nil
+}
+
+// TestAKeyThatKeepsFailingIsLeftAPeriod (the architect, on C3): a key
+// whose pass never stamps audited_at stays first in the audit order; the
+// lane releases it three times within half a period, then leaves it alone
+// for the rest of the period (its retries are the error path's), counted in
+// clustarr_audit_stuck_keys.
+func TestAKeyThatKeepsFailingIsLeftAPeriod(t *testing.T) {
+	t0 := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	p := NewPacer(&stuckLanes{lanes{n: 72000}}, 0, nil)
+	q := &addQueue{}
+	run(t, p, q, t0, 2*time.Hour)
+	assert.Len(t, q.added, pacerStuckAfter, "released three times, then left")
+	assert.Equal(t, 1.0, gaugeValue(t, metrics.AuditStuckKeys.WithLabelValues()))
+	run(t, p, q, t0.Add(2*time.Hour), 20*time.Hour)
+	assert.Len(t, q.added, pacerStuckAfter, "not again within the period")
+}

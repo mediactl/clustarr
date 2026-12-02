@@ -485,7 +485,7 @@ func notePassParents(ctx context.Context, keys []Key) {
 
 // auditedPass is a pass in one of the pacer's lanes.
 func auditedPass(triggers []string) bool {
-	return slices.Contains(triggers, TriggerPacer) || slices.Contains(triggers, TriggerAudit)
+	return slices.Contains(triggers, TriggerPacer) || slices.Contains(triggers, TriggerVersion) || slices.Contains(triggers, TriggerAudit)
 }
 
 // The leader-local books a start rebuilds from status: an effect that only

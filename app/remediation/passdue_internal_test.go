@@ -55,6 +55,7 @@ func TestEveryReturnPathRecordsItsDue(t *testing.T) {
 		{name: "a gone key", triggers: []string{"S1/items"}, gone: true, want: "forget Episode/x"},
 		{name: "the pacer's pass is audited", triggers: []string{TriggerPacer}, res: reconcileResult{after: time.Hour, timed: true}, want: "passed x uid=uid-x due=17:00:00 audited"},
 		{name: "an on-demand audit is audited", triggers: []string{TriggerAudit}, want: "passed x uid=uid-x due=none audited"},
+		{name: "the version lane's pass is audited", triggers: []string{TriggerVersion}, want: "passed x uid=uid-x due=none audited"},
 		{name: "its parents", triggers: []string{"S1/items"}, parents: []Key{series}, want: "passed x uid=uid-x due=none parents=Series/dune"},
 		// Every pass that ends owing nothing stamps its kind's current
 		// planners version, whatever woke it (the fake logs a version only

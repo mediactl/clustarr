@@ -44,6 +44,7 @@ type FanOut struct {
 
 	mu      sync.Mutex
 	pending []fanned
+	held    map[Key]struct{}
 	q       workqueue.TypedRateLimitingInterface[Key]
 }
 
@@ -54,17 +55,28 @@ type fanned struct {
 
 var _ source.TypedSource[Key] = (*FanOut)(nil)
 
-// Add holds keys for release under source's trigger.
+// Add holds keys for release under source's trigger. A key already held
+// is held once, under the trigger of the event that named it first (the
+// architect, on C3): two events naming one key pass it once.
 func (f *FanOut) Add(source string, keys []Key) {
 	if len(keys) == 0 {
 		return
 	}
 	f.mu.Lock()
+	if f.held == nil {
+		f.held = map[Key]struct{}{}
+	}
+	added := 0
 	for _, k := range keys {
+		if _, ok := f.held[k]; ok {
+			continue
+		}
+		f.held[k] = struct{}{}
 		f.pending = append(f.pending, fanned{source: source, key: k})
+		added++
 	}
 	f.mu.Unlock()
-	metrics.RemediationFanOutKeysTotal.WithLabelValues(source).Add(float64(len(keys)))
+	metrics.RemediationFanOutKeysTotal.WithLabelValues(source).Add(float64(added))
 }
 
 // Pending is how many keys wait for release.
@@ -112,6 +124,9 @@ func (f *FanOut) release(n int) {
 	n = min(n, len(f.pending))
 	out := f.pending[:n]
 	f.pending = append([]fanned(nil), f.pending[n:]...)
+	for _, k := range out {
+		delete(f.held, k.key)
+	}
 	f.mu.Unlock()
 	for _, k := range out {
 		tagged := f.w.tag(q, k.source)
