@@ -139,6 +139,9 @@ type Reconciler struct {
 	// AuditPeriod is the pacer's audit period (--audit-period); zero is
 	// DefaultAuditPeriod.
 	AuditPeriod time.Duration
+	// IndexCheck, when set, holds the object an audit pass read to its
+	// index rows (C4; the architect's condition on D-2).
+	IndexCheck IndexChecker
 	// fanOut is the loop's rate-limited enqueue for an event naming many
 	// keys (C3); nil until SetupWithManager, and without a pacer reader.
 	fanOut *FanOut
@@ -243,6 +246,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	if planner, drifted := driftOf(Triggers(ctx), dueBefore, now, info); drifted && err == nil {
 		countDrift(ctx, k, planner, driftAuditWrote, info.fields)
 	}
+	r.auditIndex(ctx, info)
 	// A due beyond the loader's window is on the key's progress row now
 	// (ended): the loader brings it back, so the queue does not hold it --
 	// across a restart it would be lost, and for hours it is memory (C2).
@@ -312,6 +316,7 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 	}
 	notePassObject(ctx, string(mf.UID))
 	notePassParents(ctx, ItemKeys(&mf))
+	notePassRead(ctx, &mf)
 	if k8s.IsDeleting(&mf) {
 		return reconcile.Result{}, nil
 	}

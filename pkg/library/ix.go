@@ -451,6 +451,39 @@ func (s *Store) IndexKeys(ctx context.Context, sch *Schema, namespace, ix, value
 	return out, nil
 }
 
+// IndexValues is one object's index values by index name, and the version
+// they were computed from (0 when the object has no index rows): the audit
+// compares them with its extractors' answer for the object it read
+// (the ADR-0025 batch, C4; the architect's condition on D-2).
+func (s *Store) IndexValues(ctx context.Context, sch *Schema, namespace, name string) (map[string][]string, int64, error) {
+	t, tv, err := s.ixQualified(sch)
+	if err != nil {
+		return nil, 0, err
+	}
+	var version int64
+	err = s.db.QueryRowContext(ctx, `SELECT version FROM `+tv+` WHERE namespace = $1 AND name = $2`, namespace, name).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("library: the %s index values of %s/%s: %w", sch.GVK.Kind, namespace, name, err)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT ix, value FROM `+t+` WHERE namespace = $1 AND name = $2 ORDER BY ix, value`, namespace, name)
+	if err != nil {
+		return nil, 0, fmt.Errorf("library: the %s index values of %s/%s: %w", sch.GVK.Kind, namespace, name, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string][]string{}
+	for rows.Next() {
+		var ix, value string
+		if err := rows.Scan(&ix, &value); err != nil {
+			return nil, 0, fmt.Errorf("library: the %s index values of %s/%s: %w", sch.GVK.Kind, namespace, name, err)
+		}
+		out[ix] = append(out[ix], value)
+	}
+	return out, version, rows.Err()
+}
+
 // IndexFirst answers up to limit keys of the kind's objects indexed under
 // ix with a value that starts with prefix, in value order (bytewise: the
 // column's collation is "C"), of one namespace when it is named: the

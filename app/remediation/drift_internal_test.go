@@ -30,6 +30,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
@@ -176,4 +178,27 @@ func TestEachInvariantRunsAtItsMinuteOnceAnHour(t *testing.T) {
 
 	tickAll(t0.Add(time.Hour), time.Hour)
 	assert.Len(t, rows.asked, 2*len(invariants), "once again the next hour")
+}
+
+// checkedObjects records what the index check was handed.
+type checkedObjects struct{ objs []client.Object }
+
+func (c *checkedObjects) CheckIndex(_ context.Context, obj client.Object) {
+	c.objs = append(c.objs, obj)
+}
+
+// TestOnlyAnAuditPassChecksItsIndexRows (C4): the index check is handed
+// the object an audit-lane pass read, and nothing for any other pass.
+func TestOnlyAnAuditPassChecksItsIndexRows(t *testing.T) {
+	checker := &checkedObjects{}
+	r := &Reconciler{IndexCheck: checker}
+	obj := &unstructured.Unstructured{}
+	for _, triggers := range [][]string{{TriggerVersion}, {"S1"}, {TriggerPacer, "S1"}, {TriggerDue}} {
+		r.auditIndex(withTriggers(context.Background(), triggers), &passInfo{obj: obj})
+	}
+	assert.Empty(t, checker.objs)
+	r.auditIndex(withTriggers(context.Background(), []string{TriggerPacer}), &passInfo{obj: obj})
+	assert.Equal(t, []client.Object{obj}, checker.objs)
+	r.auditIndex(withTriggers(context.Background(), []string{TriggerPacer}), &passInfo{})
+	assert.Len(t, checker.objs, 1, "a pass that read nothing")
 }

@@ -89,6 +89,8 @@ type Options struct {
 	// AuditPeriod is the pacer's audit period (--audit-period); zero is
 	// remediation.DefaultAuditPeriod.
 	AuditPeriod time.Duration
+	// IndexCheck holds an audit pass's object to its index rows (C4).
+	IndexCheck remediation.IndexChecker
 	// ObserveLists, when set, is handed the loop's observer of the library
 	// informers' lists (library.Store.ObserveLists): a kind's cursor is
 	// held while a list of it is delivered. Nil leaves the store unobserved.
@@ -270,7 +272,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		// manager-only specwrite, under import-worker.
 		SpecWriter: specWriter,
 	}
-	r.Progress, r.Start, r.AuditPeriod = o.Progress, o.Start, o.AuditPeriod
+	r.Progress, r.Start, r.AuditPeriod, r.IndexCheck = o.Progress, o.Start, o.AuditPeriod, o.IndexCheck
 	if o.ObserveLists != nil {
 		o.ObserveLists(r.ListObserver())
 	}
