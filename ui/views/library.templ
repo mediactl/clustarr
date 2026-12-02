@@ -56,7 +56,9 @@ import (
 //
 // #library-rows holds every card the view keeps (owner, 2026-11-10: "We
 // should probably not paginate the libraries so we can mass select and
-// scroll more smoothly"): no window, no sentinels. Its stream
+// scroll more smoothly"): no window, no sentinels. The page renders the
+// first LibraryFirstCards of them and names the rest in an inline manifest
+// that library.js fills from, in chunks, after the first paint. Its stream
 // (/events/library/{tab}, the same view) sends no markup: each frame is a
 // manifest of the cards the view keeps, in order, with each card's
 // fingerprint (CardFingerprint), and ui/static/library.js fetches only the
@@ -70,7 +72,10 @@ import (
 // library's, on TV and Anime; none draws no Move.
 templ Library(tab projection.Tab, items []projection.LibraryItem, tb LibraryToolbar, rootFolders []catalogv1.RootFolder, jumpsFor []Jump, moves []AddOption) {
 	@Shell(Chrome{Title: "Library", Crumbs: []Crumb{{Label: "Library", Href: "/library"}, {Label: tabLabel(tab)}}, Tab: tab, HideScrollbar: true}) {
-		<div id="library-page" class="group/library lg:pr-12" data-tab={ string(tab) } data-query={ tb.Query }>
+		// hx-history="false": htmx writes no history snapshot while a library
+		// page is in the document (Movies' was 4 MB, about 450 ms at every
+		// navigation away); Back asks the server (2026-12-02).
+		<div id="library-page" class="group/library lg:pr-12" data-tab={ string(tab) } data-query={ tb.Query } hx-history="false">
 			@libraryToolbar(tab, tb, rootFolders)
 			// The large title and the count under it (2026-11-28, the
 			// Liquid Glass redesign: "1,294 movies", the noun the tab's).
@@ -91,7 +96,7 @@ templ Library(tab projection.Tab, items []projection.LibraryItem, tb LibraryTool
 				hx-trigger="sse:art, sse:library-manifest"
 				class="space-y-4"
 			>
-				@LibraryRows(items, tb.Filtered)
+				@LibraryRows(items, tb.Filtered, tb.Total)
 			</div>
 			@jumpBar(jumpsFor)
 			@cardActionBar()
@@ -167,8 +172,11 @@ templ jumpBar(jumpsFor []Jump) {
 // LibraryRows renders #library-rows' contents: the placeholder, shown
 // while no card is (a filter's or an empty tab's, as filtered says;
 // ui/static/library.js shows and hides it as the stream adds and drops
-// cards), and the grid of every card.
-templ LibraryRows(items []projection.LibraryItem, filtered bool) {
+// cards), the grid of the leading cards (LibraryFirstCards), and, when the
+// view keeps more, the manifest of every card (#library-manifest), from
+// which library.js fetches the rest once the page has painted. total is the
+// tab's item count, the manifest's first line.
+templ LibraryRows(items []projection.LibraryItem, filtered bool, total int) {
 	if filtered {
 		@emptyState("funnel", "Nothing matches this filter.", "Change the filter, or clear it to see the whole tab.", emptyAttrs(len(items)))
 	} else {
@@ -177,7 +185,10 @@ templ LibraryRows(items []projection.LibraryItem, filtered bool) {
 	// The column width is the Options menu's poster size
 	// (--library-poster-width, set on <html> by ui/static/library.js).
 	@item.Group(item.GroupProps{Class: "grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true, "data-row-menu": "posters-menu"}}) {
-		@LibraryCards(items)
+		@LibraryCards(leadingCards(items))
+	}
+	if len(items) > LibraryFirstCards {
+		@templ.JSONScript("library-manifest", LibraryManifest(items, total))
 	}
 	@posterRowMenu()
 }

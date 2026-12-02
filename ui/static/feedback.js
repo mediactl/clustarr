@@ -3,9 +3,16 @@
  * What a request is doing, and how it went, for every page (2026-11-17).
  *
  *  - A navigation in flight (a request whose target is #page-body) sets
- *    data-navigating on <html> after 150ms, which draws the gold line along
- *    the top bar's foot, and aria-busy on the page body. A poll or an action
- *    never targets #page-body, so nothing flashes for them.
+ *    data-navigating on <html> after 150ms, or as soon as its swap begins,
+ *    which draws the gold line along the top bar's foot, and aria-busy on
+ *    the page body, until the new page has settled: most of a large
+ *    page's switch is the browser building it after the answer came
+ *    (2026-12-02: Movies answered in 84 ms and painted at 1,040 ms), and
+ *    the line had gone at the answer. A library tab filling its grid
+ *    (library.js) sets the line to the share of cards that have arrived
+ *    (window.clustarrProgress, data-progress) and ends it when the grid is
+ *    whole. The line runs to the end and fades (data-nav-done). A poll or
+ *    an action never targets #page-body, so nothing flashes for them.
  *  - A request that failed says so in a toast: htmx swaps no error status,
  *    so a failed poll or fragment was silent everywhere. One toast, updated
  *    in place, however many requests fail.
@@ -28,25 +35,86 @@
     return e.detail && e.detail.target && e.detail.target.id === "page-body";
   }
 
+  var root = document.documentElement;
   var timer = null;
+  var finishing = null;
+  var navInFlight = false;
+  function show() {
+    clearTimeout(timer);
+    timer = null;
+    clearTimeout(finishing);
+    root.removeAttribute("data-nav-done");
+    root.setAttribute("data-navigating", "");
+    var body = document.getElementById("page-body");
+    if (body) body.setAttribute("aria-busy", "true");
+  }
   function done() {
     clearTimeout(timer);
     timer = null;
-    document.documentElement.removeAttribute("data-navigating");
     var body = document.getElementById("page-body");
     if (body) body.removeAttribute("aria-busy");
+    if (!root.hasAttribute("data-navigating")) return;
+    root.removeAttribute("data-navigating");
+    root.removeAttribute("data-progress");
+    root.setAttribute("data-nav-done", "");
+    finishing = setTimeout(function () {
+      root.removeAttribute("data-nav-done");
+    }, 450);
   }
+  window.clustarrProgress = {
+    // set shows a fraction of the work done, now.
+    set: function (fraction) {
+      show();
+      var f = Math.min(Math.max(fraction, 0), 1);
+      root.style.setProperty("--nav-progress", String(0.1 + 0.85 * f));
+      root.setAttribute("data-progress", "");
+    },
+    // fillDone ends a fill's line unless a navigation has started since.
+    fillDone: function () {
+      if (!navInFlight) done();
+    },
+  };
   document.addEventListener("htmx:beforeRequest", function (e) {
-    if (preloaded(e) || !isNav(e)) return;
+    // A navigation library.js answers from its kept tab is never sent.
+    if (e.defaultPrevented || preloaded(e) || !isNav(e)) return;
+    navInFlight = true;
     clearTimeout(timer);
-    timer = setTimeout(function () {
-      document.documentElement.setAttribute("data-navigating", "");
-      var body = document.getElementById("page-body");
-      if (body) body.setAttribute("aria-busy", "true");
-    }, 150);
+    timer = setTimeout(show, 150);
+  });
+  // The answer is in: building the page is the rest of the wait.
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    if (isNav(e) && navInFlight && timer !== null) show();
   });
   document.addEventListener("htmx:afterRequest", function (e) {
-    if (isNav(e)) done();
+    // A failed or empty answer swaps nothing: the navigation ends here.
+    if (isNav(e) && !(e.detail && e.detail.successful)) {
+      navInFlight = false;
+      done();
+    }
+  });
+  // The page a navigation brings fades in (#page-body[data-entering]); a
+  // redraw of the same page after an action (#page-refresh) does not.
+  document.addEventListener("htmx:afterSwap", function (e) {
+    if (!isNav(e)) return;
+    var elt = e.detail.requestConfig && e.detail.requestConfig.elt;
+    if (elt && elt.id === "page-refresh") return;
+    var body = document.getElementById("page-body");
+    if (!body) return;
+    body.setAttribute("data-entering", "");
+    body.addEventListener(
+      "animationend",
+      function () {
+        body.removeAttribute("data-entering");
+      },
+      { once: true },
+    );
+  });
+  document.addEventListener("htmx:afterSettle", function (e) {
+    if (!isNav(e)) return;
+    navInFlight = false;
+    // A library tab filling its grid keeps the line (library.js).
+    if (document.querySelector("#page-body [data-filling]")) return;
+    done();
   });
 
   function fail(title, description) {

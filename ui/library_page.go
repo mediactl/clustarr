@@ -229,7 +229,7 @@ func (s *Server) handleLibraryEvents(w http.ResponseWriter, r *http.Request) {
 			for _, li := range rows {
 				onPage[itemOfArtKey(li.ArtKey)] = true
 			}
-			m := libraryManifest(rows, len(all))
+			m := views.LibraryManifest(rows, len(all))
 			if m == last {
 				continue
 			}
@@ -248,23 +248,6 @@ func (s *Server) handleLibraryEvents(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
-}
-
-// libraryManifest is a library-manifest event's data: "total <n>", the
-// tab's item count, then a line per card the view keeps, in order, of its
-// views.CardID and views.CardFingerprint.
-func libraryManifest(rows []projection.LibraryItem, total int) string {
-	var b strings.Builder
-	b.Grow(16 + len(rows)*64)
-	b.WriteString("total ")
-	b.WriteString(strconv.Itoa(total))
-	for _, li := range rows {
-		b.WriteByte('\n')
-		b.WriteString(views.CardID(li))
-		b.WriteByte(' ')
-		b.WriteString(views.CardFingerprint(li))
-	}
-	return b.String()
 }
 
 // writeSSEEvent writes one named event, its data a line per line of data.

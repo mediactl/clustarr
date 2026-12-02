@@ -31,6 +31,15 @@
  *   POST /library/{tab}/cards and morphed in (Idiomorph, so a card keeps
  *   its loaded poster), the ones gone dropped, the rest put in order, and
  *   the placeholder and the filter's "n of m" follow.
+ * - The page renders its first cards only (views.LibraryFirstCards) and
+ *   names every card in an inline manifest (#library-manifest, the
+ *   stream's format), taken at the swap or the load: the missing cards are
+ *   fetched the same way, FILL_CHUNK at a time in the manifest's order, so
+ *   the page paints at once and the main thread is free between chunks.
+ *   #library-page carries data-filling until the grid is whole, and the
+ *   top progress bar (shell.js, window.clustarrProgress) shows how much of
+ *   it has arrived (2026-12-02: Movies rendered whole painted after about a
+ *   second on a desktop, nothing on screen meanwhile).
  * - Saved custom filters are the reader's own, per tab, in localStorage
  *   (clustarr.library.filters): the Filter menu lists them
  *   ([data-saved-filters], from its template), the save dialog adds the
@@ -49,8 +58,9 @@
   // single is the item a card's Delete opened the dialog for, else null.
   var single = null;
 
+  // The library page shown, never the kept tab's (#page-keep).
   function page() {
-    return document.getElementById("library-page");
+    return document.querySelector("#page-body #library-page");
   }
   function selecting() {
     var p = page();
@@ -311,9 +321,28 @@
     e.detail.path = "/library/" + it + "/" + elt.getAttribute("data-card-action");
   });
 
-  // The stream's manifest.
+  // The stream's manifest, and the page's own (#library-manifest).
+  var FILL_CHUNK = 200;
   var pendingManifest = null;
   var fetchingCards = false;
+  // filling is the manifest whose cards are still being fetched, chunk by
+  // chunk; fillProgress whether the progress bar follows it (a fill the
+  // page's own manifest started, not a live update's few cards).
+  var filling = null;
+  var fillProgress = false;
+  function setFilling(data, have, total) {
+    var p = page();
+    var prog = window.clustarrProgress;
+    filling = data;
+    if (data === null) {
+      if (p) p.removeAttribute("data-filling");
+      if (fillProgress && prog) prog.fillDone();
+      fillProgress = false;
+      return;
+    }
+    if (p) p.setAttribute("data-filling", "");
+    if (fillProgress && prog && total) prog.set(have / total);
+  }
   function parseManifest(data) {
     var lines = String(data || "").split("\n");
     var m = { total: 0, entries: [] };
@@ -328,7 +357,7 @@
     return m;
   }
   function grid() {
-    var rows = document.getElementById("library-rows");
+    var rows = document.querySelector("#page-body #library-rows");
     return rows ? rows.querySelector("[data-library-grid]") : null;
   }
   function placeCards(g, html) {
@@ -366,7 +395,7 @@
       if (el === cur) cur = cur.nextElementSibling;
       else g.insertBefore(el, cur);
     });
-    var rows = document.getElementById("library-rows");
+    var rows = document.querySelector("#page-body #library-rows");
     var empty = rows && rows.querySelector('[data-empty="library"]');
     if (empty) empty.hidden = m.entries.length > 0;
     if (rows) rows.setAttribute("data-total", String(m.entries.length));
@@ -378,24 +407,33 @@
     render();
   }
   function applyManifest() {
-    if (fetchingCards || pendingManifest === null) return;
-    var m = parseManifest(pendingManifest);
+    if (fetchingCards) return;
+    // A newer manifest replaces the one being filled.
+    var data = pendingManifest !== null ? pendingManifest : filling;
     pendingManifest = null;
+    if (data === null) return;
+    var m = parseManifest(data);
     var g = grid();
     var p = page();
-    if (!g || !p) return;
+    if (!g || !p) {
+      setFilling(null);
+      return;
+    }
     var need = m.entries.filter(function (en) {
       var el = document.getElementById(en.id);
       return !el || el.getAttribute("data-fp") !== en.fp;
     });
     if (!need.length) {
       orderCards(g, m);
+      setFilling(null);
       return;
     }
+    setFilling(data, m.entries.length - need.length, m.entries.length);
     var body = new URLSearchParams();
-    need.forEach(function (en) {
+    need.slice(0, FILL_CHUNK).forEach(function (en) {
       body.append("id", en.id);
     });
+    var failed = false;
     fetchingCards = true;
     fetch("/library/" + p.getAttribute("data-tab") + "/cards", {
       method: "POST",
@@ -413,18 +451,175 @@
         orderCards(g, m);
       })
       .catch(function () {
-        /* the next manifest asks again */
+        // The next manifest asks again; a fill stops here rather than
+        // asking in a loop.
+        failed = true;
       })
       .then(function () {
         fetchingCards = false;
+        if (failed) setFilling(null);
         applyManifest();
       });
   }
   document.addEventListener("htmx:sseMessage", function (e) {
     if (!e.detail || e.detail.type !== "library-manifest") return;
+    // The kept tab's stream (below) keeps its last manifest for its return.
+    if (kept && e.target && e.target.closest && e.target.closest("#page-keep")) {
+      kept.manifest = e.detail.data;
+      return;
+    }
     pendingManifest = e.detail.data;
     applyManifest();
   });
+  // The page's own manifest, at a swap and at a load: a stream's that came
+  // first is as new, and stays.
+  function takePageManifest() {
+    var el = document.getElementById("library-manifest");
+    if (!el) return;
+    el.remove();
+    var data;
+    try {
+      data = JSON.parse(el.textContent);
+    } catch (err) {
+      return;
+    }
+    if (pendingManifest === null) pendingManifest = data;
+    fillProgress = true;
+    applyManifest();
+  }
+  document.addEventListener("htmx:afterSettle", takePageManifest);
+  // A deferred script runs before DOMContentLoaded, and before feedback.js
+  // has defined the progress line.
+  if (document.readyState === "complete") takePageManifest();
+  else document.addEventListener("DOMContentLoaded", takePageManifest);
+
+  /*
+   * The kept tab (2026-12-02; owner: "UI caching should be done in the web
+   * app instead of the server"). A library tab's page, once built, is kept
+   * when a navigation leaves it for another page: its nodes move into
+   * #page-keep (hidden, at the end of <body>), where its stream stays open
+   * and its last manifest is kept, instead of htmx tearing them down (about
+   * 300 ms for Movies' 20,000 nodes). A navigation back to the same URL is
+   * not sent: the nodes move back, with the scroll, the shell's nav, tab bar
+   * and search as they were, and the manifest is applied. Building Movies
+   * again was a request and the fill; putting it back is its layout. One
+   * tab is kept. A view change on the tab (a filter, a sort) replaces it as
+   * before, and the browser's Back asks the server as before (htmx's
+   * history cache is not written while a library page is in the document:
+   * #library-page carries hx-history="false", its snapshot was 4 MB).
+   */
+  var KEPT_SHELL = ["app-nav", "app-tabbar", "header-find"];
+  var kept = null;
+  function keepBox() {
+    var box = document.getElementById("page-keep");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "page-keep";
+      box.hidden = true;
+      box.setAttribute("inert", "");
+      document.body.appendChild(box);
+    }
+    return box;
+  }
+  function pathOf(url) {
+    var a = document.createElement("a");
+    a.href = url;
+    return a.pathname + a.search;
+  }
+  function shellNow() {
+    return KEPT_SHELL.map(function (id) {
+      var el = document.getElementById(id);
+      return [id, el ? el.outerHTML : null];
+    });
+  }
+  // keepPage moves the page body's nodes into the box: the kept tab's.
+  function keepPage(body) {
+    var box = keepBox();
+    box.replaceChildren();
+    kept = {
+      url: window.location.pathname + window.location.search,
+      title: document.title,
+      scrollY: window.scrollY,
+      shell: shellNow(),
+      manifest: null,
+    };
+    var nodes = Array.prototype.slice.call(body.childNodes);
+    nodes.forEach(function (n) {
+      box.appendChild(n);
+    });
+  }
+  // Leaving a library tab for another page keeps it.
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var d = e.detail;
+    if (!d || !d.target || d.target.id !== "page-body" || !d.shouldSwap) return;
+    var elt = d.requestConfig && d.requestConfig.elt;
+    if (elt && elt.id === "page-refresh") return;
+    if (!page() || !d.requestConfig) return;
+    var to = pathOf(d.requestConfig.path);
+    if (to.split("?")[0] === window.location.pathname) return;
+    keepPage(d.target);
+  });
+  // The browser's Back and Forward redraw the whole body (htmx's history),
+  // the kept nodes with it.
+  function forgetKept() {
+    kept = null;
+  }
+  document.addEventListener("htmx:historyRestore", forgetKept);
+  document.addEventListener("htmx:historyCacheMissLoad", forgetKept);
+  function keptHere() {
+    var box = document.getElementById("page-keep");
+    if (kept && !(box && box.querySelector("#library-page"))) kept = null;
+    return kept;
+  }
+  // A navigation to the kept tab's URL puts it back instead.
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var d = e.detail;
+    if (!keptHere() || !d || !d.target || d.target.id !== "page-body") return;
+    var h = d.requestConfig && d.requestConfig.headers;
+    if (h && h["HX-Preloaded"] === "true") return;
+    if (!d.requestConfig || pathOf(d.requestConfig.path) !== kept.url) return;
+    e.preventDefault();
+    restoreKept(d.requestConfig.elt);
+  });
+  function restoreKept(elt) {
+    var body = document.getElementById("page-body");
+    var box = keepBox();
+    if (!body || !kept) return;
+    var back = kept;
+    var incoming = Array.prototype.slice.call(box.childNodes);
+    // The page shown now: kept in turn if it is a library tab, else gone
+    // (htmx stops its polls and streams once they leave the document).
+    if (page()) {
+      keepPage(body);
+    } else {
+      kept = null;
+      body.replaceChildren();
+      box.replaceChildren();
+    }
+    incoming.forEach(function (n) {
+      body.appendChild(n);
+    });
+    back.shell.forEach(function (pair) {
+      var el = document.getElementById(pair[0]);
+      if (!el || !pair[1]) return;
+      var t = document.createElement("template");
+      t.innerHTML = pair[1];
+      var fresh = t.content.firstElementChild;
+      if (!fresh) return;
+      el.replaceWith(fresh);
+      if (window.htmx) window.htmx.process(fresh);
+    });
+    document.title = back.title;
+    history.pushState({ htmx: true }, "", back.url);
+    // The page's scripts follow a settled navigation (the title bar, the
+    // A-Z bar, the selection, the options); then the scroll it was left at.
+    if (window.htmx) window.htmx.trigger(body, "htmx:afterSettle", { target: body, elt: body, requestConfig: { elt: elt, target: body } });
+    window.scrollTo(0, back.scrollY);
+    if (back.manifest !== null) {
+      pendingManifest = back.manifest;
+      applyManifest();
+    }
+  }
 
   // Dialogs opened from the Filter menu and the chips, and builder rows.
   document.addEventListener("click", function (e) {

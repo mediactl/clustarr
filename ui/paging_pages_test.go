@@ -32,6 +32,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/ui/views"
 )
 
 // The list pages paginate (design 2026-09-23: 817 movies and 15,630
@@ -99,10 +100,11 @@ func TestListPagesShowOneWindowOfRows(t *testing.T) {
 			pager: []string{`data-page="5"`, `data-last="5"`, `href="/unmatched?page=4&amp;per=25"`},
 		},
 		// The library does not page at all (owner, 2026-11-10): every card,
-		// whatever ?page says, and no pager or sentinel.
+		// whatever ?page says, and no pager or sentinel -- the first ones
+		// rendered, the rest named in the manifest the page fills from.
 		"library tab": {
-			path: "/library/movies?page=2&pages=2", rowAttr: `data-ref="`, wantRows: 120,
-			wantIn:  []string{`data-ref="default/m-000"`, `data-ref="default/m-119"`},
+			path: "/library/movies?page=2&pages=2", rowAttr: `data-ref="`, wantRows: views.LibraryFirstCards,
+			wantIn:  []string{`data-ref="default/m-000"`, `card-movie-default-m-119 `},
 			wantOut: []string{`data-pager`, `data-load-more`, `data-load-prev`},
 		},
 	} {

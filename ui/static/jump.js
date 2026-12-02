@@ -23,7 +23,8 @@
  */
 (function () {
   function rows() {
-    return document.getElementById('library-rows');
+    // The page shown, never a tab library.js keeps (#page-keep).
+    return document.querySelector('#page-body #library-rows');
   }
   function cards() {
     var r = rows();
