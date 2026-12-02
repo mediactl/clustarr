@@ -105,8 +105,12 @@ type PlexState struct {
 	Loaded    bool      `json:"loaded,omitempty"`
 }
 
-// PlaylistState describes the playlist served.
+// PlaylistState describes the playlist served. NotStored is the tuner
+// having a playlist it could not store (a stream URL names the account in a
+// way it cannot template out): the lineup controller plans from the stored
+// playlist, so it plans nothing for the provider.
 type PlaylistState struct {
+	NotStored  bool      `json:"notStored,omitempty"`
 	Entries    int       `json:"entries,omitempty"`
 	Groups     int       `json:"groups,omitempty"`
 	Candidates int       `json:"candidates,omitempty"`
@@ -232,6 +236,9 @@ type Publisher struct {
 	W *records.Writer[*Record]
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// OnWritten, when set, is told of each record written: its provider and
+	// how many channels it had to leave out (0 for none).
+	OnWritten func(ctx context.Context, provider schema.Ref, channelsDropped int)
 
 	mu sync.Mutex
 	// last is the digest of the whole report last offered for each provider.
@@ -303,6 +310,9 @@ func (p *Publisher) Publish(ctx context.Context, provider schema.Ref, rep Report
 	}
 	p.last[provider.UID] = whole
 	p.mu.Unlock()
+	if verdict == records.Wrote && p.OnWritten != nil {
+		p.OnWritten(ctx, provider, dropped)
+	}
 	return verdict == records.Wrote, nil
 }
 

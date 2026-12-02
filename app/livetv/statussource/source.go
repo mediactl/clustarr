@@ -159,13 +159,15 @@ func (s *Source) handle(_ string, rec *livetvstatus.Record, ok bool) {
 }
 
 // sameLineup reports whether b differs from a only in what the provider's
-// status alone shows: the tuners in use and their limit, and the account's
-// report. No channel and no lineup reads those, and waking every channel of
+// status alone shows: the tuners in use and their limit, the account's
+// report, and the plan served (the provider controller's hold-back reads
+// it; a Secret whose metadata was touched moves it and nothing else). No channel and no lineup reads those, and waking every channel of
 // a provider for them reconciled 749 channels an hour on talos (2026-11-28).
 func sameLineup(a, b livetvstatus.Snapshot) bool {
 	a.TunersInUse, b.TunersInUse = 0, 0
 	a.Tuners, b.Tuners = 0, 0
 	a.Account, b.Account = livetvstatus.AccountState{}, livetvstatus.AccountState{}
+	a.Plan, b.Plan = "", ""
 	return reflect.DeepEqual(a, b)
 }
 

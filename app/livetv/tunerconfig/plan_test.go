@@ -20,6 +20,7 @@ package tunerconfig_test
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -290,6 +291,8 @@ func TestAPlanIsWrittenOnlyWhenItChanges(t *testing.T) {
 func TestAPlanFitsItsBudget(t *testing.T) {
 	g := newRig(t)
 	p := g.planner()
+	var sizes []int
+	p.OnWritten = func(_ context.Context, _ schema.Ref, bytes int) { sizes = append(sizes, bytes) }
 	size := func() int {
 		e, err := g.kv.Get(t.Context(), tunerconfig.PlanKey(key))
 		require.NoError(t, err)
@@ -310,6 +313,11 @@ func TestAPlanFitsItsBudget(t *testing.T) {
 	require.ErrorIs(t, err, records.ErrTooLarge)
 	assert.False(t, written)
 	assert.Equal(t, digest, g.stored(t).Digest, "a refused plan replaced the one on record")
+	// Each plan written says its size, so a provider growing toward the
+	// limit is seen before it is refused; a refused plan wrote nothing.
+	require.Len(t, sizes, 2)
+	assert.InDelta(t, size(), sizes[1], 512, "but for the writer's stamp")
+	assert.Less(t, sizes[0], sizes[1])
 }
 
 // TestAnUnknownPlanVersionIsRefused: an executor older than the manager

@@ -53,6 +53,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/iptv/m3u"
 	"github.com/mediactl/clustarr/pkg/iptv/plexgrid"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 )
 
 var (
@@ -1811,14 +1812,43 @@ func TestASnapshotNamesThePlanItsRenderWasBuiltFrom(t *testing.T) {
 	h := start(t, newStore(t), cfg)
 	assert.Equal(t, "plan-1", h.fetched(t).Plan)
 
-	// The same Config under another plan (a Secret rewritten in place) is
-	// rendered again, and the snapshot then names it.
+	// The same Config under another plan (a Secret whose metadata was
+	// touched: its resourceVersion moved, its credentials did not) is served
+	// already: the snapshot names it at once, with no render, the same
+	// lineup, and the controller told.
+	before := h.fetched(t)
+	notices := h.notifed.Load()
+	renders := rendersOf(t, key)
 	cfg.Plan = "plan-2"
+	h.tn.Apply(cfg)
+	s, ok := h.tn.Snapshot(key)
+	require.True(t, ok)
+	assert.Equal(t, "plan-2", s.Plan, "a plan that changed nothing served was not named at once")
+	assert.Equal(t, before.Blocks, s.Blocks, "the lineup moved")
+	assert.Greater(t, h.notifed.Load(), notices, "the controller was not told the plan is served")
+	require.Never(t, func() bool { return rendersOf(t, key) > renders }, 300*time.Millisecond, 20*time.Millisecond, "a plan that changed nothing served was rendered")
+
+	// A plan that changes what is served is named only once its render ends.
+	cfg.Plan, cfg.Refresh = "plan-3", "again"
+	h.tn.Apply(cfg)
+	s, _ = h.tn.Snapshot(key)
+	assert.Equal(t, "plan-2", s.Plan, "a plan was named before its render")
+	require.Eventually(t, func() bool {
+		s, ok := h.tn.Snapshot(key)
+		return ok && s.Plan == "plan-3" && len(s.Blocks) == 2
+	}, 5*time.Second, 10*time.Millisecond, "the render of the next plan never named it")
+
+	// A plan that only renames the one before, arriving while that one's
+	// render is still owed or running, is named by that render: the
+	// controller never waits for a plan nothing will render.
+	cfg.Plan, cfg.Refresh = "plan-4", "once more"
+	h.tn.Apply(cfg)
+	cfg.Plan = "plan-5"
 	h.tn.Apply(cfg)
 	require.Eventually(t, func() bool {
 		s, ok := h.tn.Snapshot(key)
-		return ok && s.Plan == "plan-2" && len(s.Blocks) == 2
-	}, 5*time.Second, 10*time.Millisecond, "the render of the next plan never named it")
+		return ok && s.Plan == "plan-5"
+	}, 5*time.Second, 10*time.Millisecond, "a plan renamed under a pending render was never named")
 }
 
 // TestARefusedAccountIsSaidToWhoeverReadsTheCredentials (ADR-0025 part 8):
@@ -1853,4 +1883,58 @@ func TestARefusedAccountIsSaidToWhoeverReadsTheCredentials(t *testing.T) {
 		return ok && s.Playlist.Error != "" && !s.Account.FetchedAt.IsZero()
 	}, 5*time.Second, 10*time.Millisecond)
 	assert.Zero(t, said.Load(), "a panel that is down is no refusal")
+}
+
+// rendersOf is how many renders the tuner has counted for a provider
+// (clustarr_livetv_renders_total, every reason).
+func rendersOf(t *testing.T, key types.NamespacedName) float64 {
+	t.Helper()
+	families, err := ctrlmetrics.Registry.Gather()
+	require.NoError(t, err)
+	var n float64
+	for _, f := range families {
+		if f.GetName() != "clustarr_livetv_renders_total" {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "provider" && l.GetValue() == key.Namespace+"/"+key.Name {
+					n += m.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	return n
+}
+
+// TestAPlaylistThatCannotBeStoredIsSaid (the architect, 2026-12-02): the
+// lineup controller plans from the playlist the tuner stores, and the tuner
+// stores none when a stream URL names the account in a way it cannot
+// template out (userinfo), rather than store a credential. The snapshot
+// says so, so the provider's status can: nothing is planned in silence.
+// Falsify by leaving the snapshot as it was.
+func TestAPlaylistThatCannotBeStoredIsSaid(t *testing.T) {
+	p := newProvider(t)
+	store := newStore(t)
+	h := start(t, store, config(p.srv.URL))
+	assert.False(t, h.fetched(t).Playlist.NotStored, "a playlist that was stored")
+
+	extra := "#EXTINF:-1 tvg-id=\"userinfo.uk\" group-title=\"UK | News\",Userinfo\nhttp://user:pass@other.example/live/9.ts\n"
+	p.extraPlaylist.Store(&extra)
+	cfg := config(p.srv.URL)
+	cfg.Refresh = "again"
+	h.tn.Apply(cfg)
+	require.Eventually(t, func() bool {
+		s, ok := h.tn.Snapshot(key)
+		return ok && s.Playlist.NotStored
+	}, 5*time.Second, 10*time.Millisecond, "a playlist that could not be stored was not said")
+
+	// Stored again once every URL can be.
+	p.extraPlaylist.Store(nil)
+	cfg.Refresh = "once more"
+	h.tn.Apply(cfg)
+	require.Eventually(t, func() bool {
+		s, ok := h.tn.Snapshot(key)
+		return ok && !s.Playlist.NotStored
+	}, 5*time.Second, 10*time.Millisecond, "a playlist stored again still read as not stored")
 }

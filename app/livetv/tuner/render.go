@@ -112,7 +112,7 @@ func (t *Tuner) render(p *provider) {
 	p.renderReason = ""
 	p.renderGen++
 	gen := p.renderGen
-	cfg := p.cfg
+	cfg, cfgGen := p.cfg, p.cfgGen
 	fetched := p.playlistFetched
 	last := p.rendered
 
@@ -424,6 +424,7 @@ func (t *Tuner) render(p *provider) {
 
 	pl := p.playlist
 	pl.Entries, pl.Groups, pl.Candidates = len(p.entries), len(groups), len(cands)
+	pl.NotStored = p.playlistNotStored
 	lineup := LineupState{Active: active, Unmapped: unmapped, Missing: missing}
 	if len(entries) > 0 {
 		lineup.First, lineup.Last = entries[0].GuideNumber, entries[len(entries)-1].GuideNumber
@@ -444,6 +445,12 @@ func (t *Tuner) render(p *provider) {
 		// plan's, which the provider controller waits for.
 		Plan: cfg.Plan,
 	}
+	if p.cfgGen == cfgGen {
+		// A Config that only named another plan arrived while this render
+		// ran: what was built is that plan's too.
+		p.snap.Plan = p.cfg.Plan
+	}
+	p.snapGen = cfgGen
 	p.grids.byNumber = gridByNumber
 
 	putPlaylist := fetched && p.playlist.Hash != "" && p.playlist.Hash != p.storedPlaylistHash
@@ -464,7 +471,18 @@ func (t *Tuner) render(p *provider) {
 		t.putJSON(t.base, RenderObject(p.key), built)
 	}
 	if putPlaylist {
-		t.putPlaylistCache(t.base, p, cfg, plHash, plFetched, playlistEntries)
+		// A playlist that could not be stored is said in the snapshot: the
+		// lineup controller plans from the stored one, and must not plan
+		// nothing in silence.
+		notStored := !t.putPlaylistCache(t.base, p, cfg, plHash, plFetched, playlistEntries)
+		p.mu.Lock()
+		if !p.removed && p.playlistNotStored != notStored {
+			p.playlistNotStored = notStored
+			p.snap.Playlist.NotStored = notStored
+			n := cloneSnapshot(p.snap)
+			p.notified, notify = &n, true
+		}
+		p.mu.Unlock()
 	}
 	if notify {
 		t.o.Notify(p.key)

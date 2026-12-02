@@ -102,6 +102,15 @@ func render(p *clustarrv1.IPTVProvider, address string, pl plan, tn Tuner, valid
 	}
 	if p.Spec.Lineup != nil {
 		set(lineupCondition(p, pl))
+		if ok && snap.Playlist.NotStored {
+			// The lineup controller plans from the playlist the tuner
+			// stores; one it could not store leaves nothing to plan from,
+			// which must be said (the architect, 2026-12-02).
+			set(metav1.Condition{
+				Type: clustarrv1.ConditionLineupApplied, Status: metav1.ConditionFalse, Reason: clustarrv1.ReasonPlaylistNotCached,
+				Message: "the tuner could not store the playlist (a stream URL names the account in a way it cannot template out), so the lineup is not planned",
+			})
+		}
 	}
 	if guideSourcesOn {
 		set(guideSourcesCondition(p, snap, ok, res, now))

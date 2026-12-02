@@ -69,8 +69,12 @@ const (
 	ReasonDuplicateNumber  = "DuplicateNumber"
 	ReasonProviderNotFound = "ProviderNotFound"
 
-	ReasonNoReadyEndpoints = "NoReadyEndpoints"
-	ReasonPlanNotApplied   = "PlanNotApplied"
+	// ReasonPlaylistNotCached is LineupApplied=False for a provider whose
+	// playlist the tuner could not store: the lineup is planned from the
+	// stored playlist, so nothing is planned.
+	ReasonPlaylistNotCached = "PlaylistNotCached"
+	ReasonNoReadyEndpoints  = "NoReadyEndpoints"
+	ReasonPlanNotApplied    = "PlanNotApplied"
 
 	ReasonDisabled           = "Disabled"
 	ReasonSecretNotFound     = "SecretNotFound"

@@ -317,6 +317,22 @@ var (
 		"reason",
 	)
 
+	// LiveTVPlanBytes is the size of each provider's plan record as last
+	// written, of the 768 KiB a record may be (tunerconfig.MaxPlanValue): a
+	// plan over it is refused whole.
+	LiveTVPlanBytes = newGaugeVec(
+		"clustarr_livetv_plan_bytes",
+		"Bytes of each IPTVProvider's plan record as the provider controller last wrote it.",
+		"provider",
+	)
+	// LiveTVStatusChannelsUnreported is how many channels the executor left
+	// out of a provider's status record to fit its value; 0 for none.
+	LiveTVStatusChannelsUnreported = newGaugeVec(
+		"clustarr_livetv_status_channels_unreported",
+		"Channels the Live TV executor left out of a provider's status record to fit it; their status stays as it was.",
+		"provider",
+	)
+
 	// LibraryListMemoTotal counts a pass's lists of a library kind by how
 	// each was answered (pkg/library, WithListMemo): read from the store, or
 	// from the pass's first read of the same list (memo).

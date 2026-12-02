@@ -153,3 +153,26 @@ func TestAPlanNamesTheSecretsItsCredentialsAreIn(t *testing.T) {
 	require.Equal(t, metav1.ConditionTrue, valid.Status, valid.Message)
 	assert.Equal(t, tunerconfig.SecretRefs{Namespace: "media"}, res.refs)
 }
+
+// TestAPlaylistTheTunerCouldNotStoreIsSaidOfTheLineup: the lineup is
+// planned from the stored playlist, so a provider whose playlist could not
+// be stored reads LineupApplied=False PlaylistNotCached, not a lineup that
+// is silently never planned.
+func TestAPlaylistTheTunerCouldNotStoreIsSaidOfTheLineup(t *testing.T) {
+	p := lineupProvider(true)
+	stored := &snapTuner{ok: true, snap: livetvstatus.Snapshot{PlaylistFetched: true}}
+	st := render(p, testAddress, plan{}, stored, validCondition, resolved{}, false, time.Now()).Status
+	assert.NotEqual(t, clustarrv1.ReasonPlaylistNotCached, *condition(st, clustarrv1.ConditionLineupApplied).Reason)
+
+	notStored := &snapTuner{ok: true, snap: livetvstatus.Snapshot{PlaylistFetched: true, Playlist: livetvstatus.PlaylistState{NotStored: true}}}
+	st = render(p, testAddress, plan{}, notStored, validCondition, resolved{}, false, time.Now()).Status
+	c := condition(st, clustarrv1.ConditionLineupApplied)
+	require.NotNil(t, c)
+	assert.Equal(t, metav1.ConditionFalse, *c.Status)
+	assert.Equal(t, clustarrv1.ReasonPlaylistNotCached, *c.Reason)
+
+	// A provider with no spec.lineup has no lineup to say it of.
+	plain := &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "news"}}
+	st = render(plain, testAddress, plan{}, notStored, validCondition, resolved{}, false, time.Now()).Status
+	assert.Nil(t, condition(st, clustarrv1.ConditionLineupApplied))
+}
