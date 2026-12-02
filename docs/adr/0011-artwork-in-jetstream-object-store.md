@@ -1,6 +1,6 @@
 # ADR-0011: Artwork lives in a JetStream object store, one bucket, two writers split by variant
 
-**Status:** Accepted, 2026-09-24; amended 2026-10-26 (the Plex provider; see the end)
+**Status:** Accepted, 2026-09-24; amended 2026-10-26 (the Plex provider; see the end); the JetStream object store superseded by [ADR-0029](0029-object-stores-in-s3-records-in-nats-kv.md), 2026-12-02 -- the bytes are blobs in S3 and the records a NATS KV index, and the one bucket, its two writers split by variant and its self-describing objects stand
 
 ## Context
 

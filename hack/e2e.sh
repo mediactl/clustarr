@@ -39,11 +39,14 @@ ARTIFACTS_DIR="${REPO_ROOT}/test/e2e/artifacts"
 KUSTOMIZE="$(go env GOPATH)/bin/kustomize"
 
 # Every workload readiness waits on, in the order it is most useful to see
-# fail: the stubs first (a broken fixture image is the cheapest failure), then
+# fail: the object store's S3 (config/seaweedfs, ADR-0029: the manager does
+# not start without it), the stubs (a broken fixture image is the cheapest
+# failure), then
 # the Clustarr workloads (config/manager: the manager, six agents, markers,
 # the ui and the Live TV executor). The autoscaled ones keep a replica in e2e
 # (config/e2e/autoscale-e2e-patch.yaml), so each has a rollout to wait on.
 WORKLOADS=(
+  statefulset/seaweedfs
   deployment/tmdb-stub
   deployment/tvdb-stub
   deployment/torznab-stub

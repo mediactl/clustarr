@@ -92,20 +92,20 @@ func TestEnsureSingleNodeTopologyFitsTheKindServersLimits(t *testing.T) {
 		t.Fatalf("Ensure on a server with a %d-byte memory store: %v", int64(kindMaxMemoryStore), err)
 	}
 
-	// The artwork bucket landed on the file store, at its full size.
-	store, err := bus.JetStream().ObjectStore(ctx, events.BucketArtwork)
-	if err != nil {
-		t.Fatalf("object store %s: %v", events.BucketArtwork, err)
-	}
-	status, err := store.Status(ctx)
-	if err != nil {
-		t.Fatalf("status: %v", err)
-	}
-	if status.Storage() != jetstream.FileStorage {
-		t.Fatalf("artwork object store storage = %v, want file", status.Storage())
-	}
-	if got := status.(*jetstream.ObjectBucketStatus).StreamInfo().Config.MaxBytes; got != events.ArtworkMaxBytes {
-		t.Fatalf("artwork object store MaxBytes = %d, want %d", got, events.ArtworkMaxBytes)
+	// Every object store's index landed on the file store (ADR-0029: a
+	// record lost with a NATS restart would orphan its bytes).
+	for _, o := range top.ObjectStores {
+		kv, err := bus.JetStream().KeyValue(ctx, events.ObjectIndexBucket(o.Name))
+		if err != nil {
+			t.Fatalf("index of %s: %v", o.Name, err)
+		}
+		st, err := kv.Status(ctx)
+		if err != nil {
+			t.Fatalf("status: %v", err)
+		}
+		if got := st.(*jetstream.KeyValueBucketStatus).StreamInfo().Config.Storage; got != jetstream.FileStorage {
+			t.Fatalf("index of %s storage = %v, want file", o.Name, got)
+		}
 	}
 
 	// So did the extended metadata and Plex extras buckets, which must
@@ -165,9 +165,11 @@ func TestEnsureSingleNodeTopologyFitsTheKindServersLimits(t *testing.T) {
 	}
 
 	// What the server reserves is what the topology asks for, and it fits:
-	// file streams, file buckets and object stores against the 20 GiB file
-	// store, memory streams and buckets against the 256 MiB memory store.
-	var fileStreams, fileBuckets, objectStores, memory int64
+	// file streams and file buckets against the 20 GiB file store, memory
+	// streams and buckets against the 256 MiB memory store. An object
+	// store's index is unbounded and reserves nothing; its bytes are the
+	// blob store's (ADR-0029).
+	var fileStreams, fileBuckets, memory int64
 	for _, s := range top.Streams {
 		if s.Storage == events.StorageFile {
 			fileStreams += max(s.MaxBytes, 0)
@@ -182,17 +184,14 @@ func TestEnsureSingleNodeTopologyFitsTheKindServersLimits(t *testing.T) {
 			memory += max(b.MaxBytes, 0)
 		}
 	}
-	for _, o := range top.ObjectStores {
-		objectStores += max(o.MaxBytes, 0)
-	}
 	acct, err := bus.JetStream().AccountInfo(ctx)
 	if err != nil {
 		t.Fatalf("account info: %v", err)
 	}
-	t.Logf("file reservations: streams %d MiB, buckets %d MiB, object stores %d MiB = %d MiB of %d MiB; memory %d MiB of %d MiB",
-		fileStreams>>20, fileBuckets>>20, objectStores>>20, (fileStreams+fileBuckets+objectStores)>>20,
+	t.Logf("file reservations: streams %d MiB, buckets %d MiB = %d MiB of %d MiB; memory %d MiB of %d MiB",
+		fileStreams>>20, fileBuckets>>20, (fileStreams+fileBuckets)>>20,
 		int64(kindMaxFileStore)>>20, memory>>20, int64(kindMaxMemoryStore)>>20)
-	if want := uint64(fileStreams + fileBuckets + objectStores); acct.ReservedStore != want {
+	if want := uint64(fileStreams + fileBuckets); acct.ReservedStore != want {
 		t.Errorf("the server reserves %d file bytes, the topology asks for %d", acct.ReservedStore, want)
 	}
 	if acct.ReservedStore > kindMaxFileStore || acct.ReservedMemory > kindMaxMemoryStore {

@@ -170,21 +170,20 @@ type Handler struct {
 	// locks serialises Render per item, keyed "<kind>/<namespace>/<name>"
 	// (artwork design §B.3 as amended 2026-10-07): two render tasks for one
 	// item -- the gateway's pass and the OverlayProfile controller publish
-	// under different Msg-Ids -- would otherwise Put one overlay at once and
-	// leak a full chunk set for good (research E8). The second finds the
-	// overlay current at step 3.
+	// under different Msg-Ids -- would otherwise Put one overlay at once,
+	// and the losing blob would wait for the orphan purge (ADR-0029). The
+	// second finds the overlay current at step 3.
 	locks catalogartwork.KeyedLock
 }
 
-// originalReadTimeout bounds the read of an original poster. An original
-// overwritten mid-read stalls the reader until its deadline (research E14),
-// so the bound is what turns that into ErrInputsMoved, a retry, rather than
-// a slot held until the task's own deadline. A var so tests can shorten it.
+// originalReadTimeout bounds the read of an original poster: a blob store
+// that stops answering mid-read turns into ErrInputsMoved, a retry, rather
+// than a slot held until the task's own deadline. A var so tests can
+// shorten it.
 var originalReadTimeout = 30 * time.Second
 
 // overlayReadTimeout bounds the read that proves a recorded overlay is held
-// (held): an overlay whose chunks are gone stalls its reader this long. A
-// var so tests can shorten it.
+// (held). A var so tests can shorten it.
 var overlayReadTimeout = 10 * time.Second
 
 // DefaultMaxConcurrentRenders is MaxConcurrentRenders when unset: two
@@ -479,17 +478,16 @@ func (h *Handler) clearBoth(ctx context.Context, overlayKey, compactKey string) 
 
 // held reports whether the store holds the content current, the overlay's
 // record, names: the whole object is read and hashed. A record alone says
-// little -- a Put that failed after its record was stored leaves the record
-// and no chunk (nats.go purges what it wrote; natsbus's Put removes such a
-// record when it can, and says how it comes about), and until 2026-11-27 the
+// little -- a record can outlive its blob (ADR-0029: one deleted under it
+// or lost with a volume server; under the JetStream object store, a Put
+// that failed after its record was stored), and until 2026-11-27 the
 // retry of that very Put read the record, found its own inputs digest in it
 // and answered "unchanged": 31 posters on talos that /art could not serve
 // and nothing would draw again.
 //
 // A read that stalls to its bound while the task's own context lives is the
-// content being gone (research E14: an ordered consumer with nothing to
-// deliver), and so is a missing object or bytes that are not the record's;
-// a record replaced since Info is a retry.
+// content being gone, and so is a missing object or bytes that are not the
+// record's; a record replaced since Info is a retry.
 //
 // The read costs one overlay, some tens of kilobytes, and only on a task
 // whose inputs the record already carries: a redelivery, or a task that

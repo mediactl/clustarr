@@ -122,12 +122,14 @@ nats:
     jetstream:
       enabled: true
       fileStore:
-        # The default topology reserves 18.5 GiB per server at R3 (streams
-        # 9.8, KV buckets 1.7, object stores 7.0 -- pkg/events.Default);
         # JetStream refuses a stream whose MaxBytes the file store cannot
-        # reserve, so the store is sized above that. Changing the claim size
-        # of a running release needs the StatefulSet recreated with
-        # --cascade=orphan and the existing claims expanded.
+        # reserve, so the store is sized above what pkg/events.Default
+        # reserves per server at R3. The object stores reserve nothing here
+        # since ADR-0029 (their bytes are SeaweedFS's, their indexes
+        # unbounded KV buckets); 30Gi is what talos's claims were made at.
+        # Changing the claim size of a running release needs the
+        # StatefulSet recreated with --cascade=orphan and the existing
+        # claims expanded.
         maxSize: 30Gi
         pvc:
           size: 30Gi
@@ -184,6 +186,179 @@ nats:
         limits:
           cpu: "1"
           memory: 2Gi
+
+# --------------------------------------------------------------------------
+# Object storage (ADR-0029)
+# --------------------------------------------------------------------------
+# The object stores' bytes -- artwork, fingerprints, Live TV's playlists and
+# guides, fetched .nzb bodies -- are blobs in S3, one bucket per store; each
+# object's record is in a NATS KV bucket (<store>-index). Every process that
+# binds an object store (the manager, the ui, the agents, markers, the Live
+# TV executor) is given CLUSTARR_S3_ENDPOINT and the key pair; the manager
+# creates the buckets.
+#
+# Leave endpoint empty to use the bundled seaweedfs subchart's S3. Set it,
+# with existingSecret, to point at an S3 you run (and set
+# seaweedfs.enabled=false).
+objectStorage:
+  # http(s)://host:port of the S3 API, path-style.
+  endpoint: ""
+  # The Secret holding the access key pair, and its two keys. Empty with
+  # the bundled subchart: the Secret it generates
+  # (<release>-seaweedfs-s3-secret, kept across upgrades), its admin pair.
+  existingSecret: ""
+  accessKeyIDKey: admin_access_key_id
+  secretAccessKeyKey: admin_secret_access_key
+  # The ui only reads: it signs with these keys of the same Secret -- the
+  # bundled subchart's Read and List identity. Point them at the admin keys
+  # for an S3 with one key pair.
+  readOnly:
+    accessKeyIDKey: read_access_key_id
+    secretAccessKeyKey: read_secret_access_key
+  # The region requests are signed for; empty is us-east-1, which
+  # SeaweedFS accepts.
+  region: ""
+
+# SeaweedFS (github.com/seaweedfs/seaweedfs), only its S3 API is used:
+# three masters (Raft), three volume servers (the blobs, each on two of
+# them: replication 001) and three filers (each with its own leveldb, the
+# S3 gateway embedded), one of each per control-plane node. Everything else
+# the chart offers is off. A filer learns of a blob another filer took a
+# moment later, which a read waits out (pkg/events/objects, DefaultBlobWait).
+# Its pods take their placement literally under these values, as the nats
+# subchart's do: the control-plane node affinity and toleration, and
+# required hostname anti-affinity, so three replicas need three
+# control-plane nodes. A single-node cluster sets the three replicas to 1.
+seaweedfs:
+  enabled: true
+  global:
+    seaweedfs:
+      # The ClusterRole is the chart's master-migration hack; the pods talk
+      # to no Kubernetes API.
+      createClusterRole: false
+      automountServiceAccountToken: false
+      # Every blob on two volume servers: any one node can go.
+      enableReplication: true
+      replicationPlacement: "001"
+  master:
+    replicas: 3
+    # Small volumes, each bucket a collection of its own: four stores fill
+    # few of the volume servers' slots, and a vacuum rewrites little.
+    volumeSizeLimitMB: 256
+    config: |-
+      [master.volume_growth]
+      copy_1 = 1
+      copy_2 = 2
+      copy_3 = 1
+      copy_other = 1
+    data:
+      type: persistentVolumeClaim
+      size: 1Gi
+      storageClass: ""
+    logs:
+      type: ""
+    resources:
+      requests:
+        cpu: 10m
+        memory: 48Mi
+      limits:
+        memory: 192Mi
+    affinity: |
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+          - matchExpressions:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ template "seaweedfs.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: master
+          topologyKey: kubernetes.io/hostname
+    tolerations: |
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+  volume:
+    replicas: 3
+    # The needle index in leveldb, not memory.
+    index: leveldb
+    # maxVolumes x master.volumeSizeLimitMB is a server's ceiling: 10 GiB.
+    # Never 0 (the server's free disk), which on a control plane is the
+    # partition etcd lives on.
+    dataDirs:
+    - name: data
+      type: persistentVolumeClaim
+      size: 10Gi
+      storageClass: ""
+      maxVolumes: 40
+    resizeHook:
+      enabled: false
+    resources:
+      requests:
+        cpu: 25m
+        memory: 96Mi
+      limits:
+        memory: 384Mi
+    affinity: |
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+          - matchExpressions:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ template "seaweedfs.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: volume
+          topologyKey: kubernetes.io/hostname
+    tolerations: |
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+  filer:
+    replicas: 3
+    # Each filer's own leveldb (the default store), on its claim.
+    data:
+      type: persistentVolumeClaim
+      size: 1Gi
+      storageClass: ""
+    logs:
+      type: ""
+    s3:
+      enabled: true
+      enableAuth: true
+    resources:
+      requests:
+        cpu: 25m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
+    affinity: |
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+          - matchExpressions:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ template "seaweedfs.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: filer
+          topologyKey: kubernetes.io/hostname
+    tolerations: |
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
 
 # --------------------------------------------------------------------------
 # The library store (ADR-0024; design 2026-11-26)

@@ -47,6 +47,7 @@ import (
 	"github.com/jonboulle/clockwork"
 
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/events/objects"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
@@ -82,14 +83,16 @@ type Bus struct {
 	clock clockwork.Clock
 	opts  options
 
-	mu           sync.Mutex
-	closed       bool
-	topology     events.Topology
-	streams      map[string]*stream
-	buckets      map[string]*bucket
-	objectStores map[string]*objectBucket
-	responders   map[string][]*responder
-	subs         map[*memSub]struct{} // running Subscribe calls, for Wedged
+	mu       sync.Mutex
+	closed   bool
+	topology events.Topology
+	streams  map[string]*stream
+	buckets  map[string]*bucket
+	// blobs holds the object stores' bytes (ADR-0029): their records are
+	// the KV buckets their indexes are.
+	blobs      *objects.MemoryBlobs
+	responders map[string][]*responder
+	subs       map[*memSub]struct{} // running Subscribe calls, for Wedged
 	// retired keeps, per retired durable, what Ensure found of it
 	// (events.MergeRetired).
 	retired map[string]events.RetiredReport
@@ -133,15 +136,15 @@ func New(clock clockwork.Clock, opts ...Option) *Bus {
 		fn(&o)
 	}
 	return &Bus{
-		clock:        clock,
-		opts:         o,
-		streams:      map[string]*stream{},
-		buckets:      map[string]*bucket{},
-		objectStores: map[string]*objectBucket{},
-		responders:   map[string][]*responder{},
-		subs:         map[*memSub]struct{}{},
-		retired:      map[string]events.RetiredReport{},
-		done:         make(chan struct{}),
+		clock:      clock,
+		opts:       o,
+		streams:    map[string]*stream{},
+		buckets:    map[string]*bucket{},
+		blobs:      objects.NewMemoryBlobs(clock.Now),
+		responders: map[string][]*responder{},
+		subs:       map[*memSub]struct{}{},
+		retired:    map[string]events.RetiredReport{},
+		done:       make(chan struct{}),
 	}
 }
 
@@ -214,16 +217,18 @@ func (b *Bus) ensure(t events.Topology) error {
 		// time does on NATS (KV.Status).
 		b.buckets[spec.Name] = &bucket{spec: spec, vals: map[string]*kvValue{}, created: b.clock.Now().UTC()}
 	}
-	for _, spec := range t.ObjectStores {
-		if existing, ok := b.objectStores[spec.Name]; ok {
+	// An object store is its index, a KV bucket, and a blob bucket
+	// (ADR-0029), as on natsbus.
+	for _, o := range t.ObjectStores {
+		_ = b.blobs.EnsureBucket(context.Background(), o.Name)
+		spec := o.IndexBucket()
+		if existing, ok := b.buckets[spec.Name]; ok {
 			existing.mu.Lock()
 			existing.spec = spec
 			existing.mu.Unlock()
 			continue
 		}
-		// created stamps the bucket's generation, as a stream's creation
-		// time does on NATS (ObjectStore.Status).
-		b.objectStores[spec.Name] = &objectBucket{spec: spec, objects: map[string]*memObject{}, created: b.clock.Now()}
+		b.buckets[spec.Name] = &bucket{spec: spec, vals: map[string]*kvValue{}, created: b.clock.Now().UTC()}
 	}
 	b.topology = t
 	return nil
@@ -358,18 +363,34 @@ func (b *Bus) KV(name string) events.KV {
 	return &kvHandle{bus: b, name: name}
 }
 
-// ObjectStore binds to a bucket created by Ensure. An unknown bucket yields
-// an ObjectStore whose every method returns ErrBucketNotFound, matching KV
-// and matching natsbus, which cannot discover the bucket is missing until
-// the first call either.
+// ObjectStore binds the object store bucket names (pkg/events/objects):
+// its records in the KV bucket events.ObjectIndexBucket(bucket), its bytes
+// in the bus's MemoryBlobs, stamped by the bus's clock. Memory has no
+// filer to wait for, so a Get never waits for a missing blob. A store
+// Ensure did not create answers ErrBucketNotFound, as natsbus's does.
 func (b *Bus) ObjectStore(name string) events.ObjectStore {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if bk, ok := b.objectStores[name]; ok {
-		return &objectHandle{bus: b, bucket: bk, name: name}
-	}
-	return &objectHandle{bus: b, name: name}
+	return b.objectStore(name)
 }
+
+func (b *Bus) objectStore(name string) *objects.Store {
+	b.mu.Lock()
+	spec, ok := b.topology.ObjectStore(name)
+	b.mu.Unlock()
+	if !ok {
+		spec = events.ObjectStoreSpec{Name: name}
+	}
+	return objects.New(spec, b.KV(events.ObjectIndexBucket(name)), b.blobs, objects.WithClock(b.clock.Now), objects.WithBlobWait(0))
+}
+
+var _ events.ObjectStoreAdmin = (*Bus)(nil)
+
+// PurgeOrphanBlobs is events.ObjectStoreAdmin's purge (objects.Store).
+func (b *Bus) PurgeOrphanBlobs(ctx context.Context, bucket string, grace time.Duration) (events.OrphanPurge, error) {
+	return b.objectStore(bucket).PurgeOrphanBlobs(ctx, grace) //nolint:wrapcheck // objects names the bucket
+}
+
+// Blobs is the bus's blob store: a test's look at the bytes it holds.
+func (b *Bus) Blobs() *objects.MemoryBlobs { return b.blobs }
 
 // Subscribe binds a durable consumer over an in-memory stream and delivers
 // to h. Like natsbus's, it never creates the durable: Ensure binds every

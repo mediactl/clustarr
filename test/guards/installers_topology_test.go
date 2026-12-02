@@ -38,6 +38,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/agentdomain"
 	"github.com/mediactl/clustarr/pkg/binpath"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/test/installtest"
 )
 
@@ -592,6 +593,48 @@ func TestEveryClustarrContainerCarriesNATSURL(t *testing.T) {
 			require.Len(t, urls, len(workloadTable), "every Deployment of §10.2.1 runs a pkg/binpath binary")
 			for component, v := range urls {
 				assert.Equal(t, urls["manager"], v, "%s dials a different NATS from the manager", component)
+			}
+		})
+	}
+}
+
+// TestEveryObjectStoreUserCarriesTheS3 (ADR-0029): every Deployment that
+// runs a process binding an object store -- the manager, the ui, the
+// agents, markers, the Live TV executor -- is given the one S3 the manager
+// creates the buckets in, and, where the installer sets keys, from one
+// Secret. A process without it answers events.ErrNoBlobStore; the manager,
+// markers and the executor refuse to start.
+func TestEveryObjectStoreUserCarriesTheS3(t *testing.T) {
+	binaries := map[string]bool{binpath.Manager: true, binpath.UI: true, binpath.LiveTV: true, binpath.Agent: true, binpath.Markers: true}
+	for name, r := range installers(t) {
+		t.Run(name, func(t *testing.T) {
+			endpoints, secrets := map[string]string{}, map[string]string{}
+			for component, d := range installtest.Workloads(r) {
+				c := d.Spec.Template.Spec.Containers[0]
+				if len(c.Command) != 1 || !binaries[c.Command[0]] {
+					continue
+				}
+				v, ok := containerEnv(c, s3blobs.EnvEndpoint)
+				require.True(t, ok && v != "", "%s runs %s and sets no %s", component, c.Command[0], s3blobs.EnvEndpoint)
+				endpoints[component] = v
+				for _, e := range c.Env {
+					if e.Name == s3blobs.EnvAccessKeyID && e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
+						secrets[component] = e.ValueFrom.SecretKeyRef.Name
+					}
+				}
+			}
+			if name == "helm" {
+				ui := installtest.Workloads(r)["ui"].Spec.Template.Spec.Containers[0]
+				for _, e := range ui.Env {
+					if e.Name == s3blobs.EnvAccessKeyID {
+						assert.Equal(t, "read_access_key_id", e.ValueFrom.SecretKeyRef.Key, "the ui only reads: the read-only keys")
+					}
+				}
+			}
+			require.NotEmpty(t, endpoints["manager"])
+			for component, v := range endpoints {
+				assert.Equal(t, endpoints["manager"], v, "%s reaches a different S3 from the manager", component)
+				assert.Equal(t, secrets["manager"], secrets[component], "%s signs with other keys than the manager", component)
 			}
 		})
 	}

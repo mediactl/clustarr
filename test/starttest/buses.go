@@ -27,6 +27,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
@@ -49,7 +50,7 @@ func JetStreamBus(t testing.TB) *natsbus.Bus {
 	nc, err := nats.Connect(EmbeddedNATS(t))
 	require.NoError(t, err)
 	t.Cleanup(nc.Close)
-	bus, err := natsbus.New(nc)
+	bus, err := natsbus.New(nc, envBlobs(t)...)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = bus.Close() })
 	require.NoError(t, bus.Ensure(context.Background(), events.Default().ForSingleNode()))
@@ -65,7 +66,7 @@ func EnsureTopology(t testing.TB, natsURL string) {
 	nc, err := nats.Connect(natsURL)
 	require.NoError(t, err, "connect to %s", natsURL)
 	defer nc.Close()
-	bus, err := natsbus.New(nc)
+	bus, err := natsbus.New(nc, envBlobs(t)...)
 	require.NoError(t, err)
 	defer func() { _ = bus.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -93,4 +94,19 @@ func (b *RecordingBus) Subscribed() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return slices.Clone(b.durables)
+}
+
+// envBlobs is the bus option that keeps object stores' bytes in the S3 the
+// CLUSTARR_S3_* environment names (s3test.Setenv), the one a process under
+// test reaches; none when it names none (ADR-0029).
+func envBlobs(t testing.TB) []natsbus.Option {
+	t.Helper()
+	blobs, err := busconn.BlobsFromEnv(nil)
+	if err != nil {
+		t.Fatalf("object storage from the environment: %v", err)
+	}
+	if blobs == nil {
+		return nil
+	}
+	return []natsbus.Option{natsbus.WithBlobs(blobs)}
 }

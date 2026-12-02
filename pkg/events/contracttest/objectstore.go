@@ -93,7 +93,7 @@ func testObjectPutReplacesMetadata(t *testing.T, newBus func() events.Bus) {
 	}
 }
 
-// testObjectSetMetaKeepsContent: E2 -- SetMeta rewrites no chunk: the digest
+// testObjectSetMetaKeepsContent: E2 -- SetMeta rewrites no bytes: the digest
 // and the bytes are what Put stored.
 func testObjectSetMetaKeepsContent(t *testing.T, newBus func() events.Bus) {
 	ctx, bus := setup(t, newBus)

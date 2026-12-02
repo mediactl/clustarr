@@ -357,10 +357,11 @@ native-assets: ## FFmpeg 9 shared libs + libffshim, ONNX Runtime, libpar2shim an
 # helm template refuses a chart whose dependencies are missing, which reads
 # as a chart/kustomize disagreement rather than a missing artifact.
 .PHONY: chart-deps
-chart-deps: ## Vendor the chart's nats and cloudnative-pg archives when charts/clustarr/charts lacks them.
-	@ls charts/clustarr/charts/nats-*.tgz charts/clustarr/charts/cloudnative-pg-*.tgz >/dev/null 2>&1 || { \
+chart-deps: ## Vendor the chart's nats, cloudnative-pg and seaweedfs archives when charts/clustarr/charts lacks them.
+	@ls charts/clustarr/charts/nats-*.tgz charts/clustarr/charts/cloudnative-pg-*.tgz charts/clustarr/charts/seaweedfs-*.tgz >/dev/null 2>&1 || { \
 	  helm repo add nats https://nats-io.github.io/k8s/helm/charts/ --force-update && \
 	  helm repo add cloudnative-pg https://cloudnative-pg.github.io/charts --force-update && \
+	  helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm --force-update && \
 	  helm dependency build charts/clustarr; }
 
 # Extra arguments appended to the e2e `go test` invocation, e.g.

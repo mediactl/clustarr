@@ -1,0 +1,13 @@
+# The S3 API every clustarr process is given as CLUSTARR_S3_ENDPOINT
+# (http://seaweedfs-s3.clustarr-system.svc:8333).
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs-s3
+spec:
+  selector:
+    app.kubernetes.io/component: server
+  ports:
+  - name: s3
+    port: 8333
+    targetPort: s3

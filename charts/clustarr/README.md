@@ -22,10 +22,11 @@ upstream `nats` chart (clustered R3, config reloader,
 | Helm | 3.x or 4.x (this chart ships `values.schema.json`, validated by every release) |
 | Storage | One `ReadWriteMany`-capable `StorageClass` (CephFS preferred; NFS or Longhorn RWX acceptable) for `/data`, or a claim you already run. See [Storage](#storage). |
 | Postgres | [CloudNativePG](https://cloudnative-pg.io/) running in the cluster before this chart is installed, or a Postgres of your own. See [The library store](#the-library-store). |
+| Object storage | Three control-plane nodes for the bundled SeaweedFS, or an S3 of your own. See [Object storage](#object-storage). |
 
-The chart declares two conditional dependencies (`nats`, `cloudnative-pg`);
-`helm dependency build charts/clustarr` must run before
-`lint`/`template`/`install`, even with both left at their defaults, because
+The chart declares conditional dependencies (`nats`, `cloudnative-pg`,
+`seaweedfs`, `cluster-plex`); `helm dependency build charts/clustarr` must run
+before `lint`/`template`/`install`, even with all left at their defaults, because
 Helm checks that every declared dependency is present under `charts/`
 regardless of whether its `condition` is true.
 
@@ -34,6 +35,7 @@ regardless of whether its `condition` is true.
 ```sh
 helm repo add nats https://nats-io.github.io/k8s/helm/charts/
 helm repo add cloudnative-pg https://cloudnative-pg.github.io/charts
+helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm
 helm dependency build charts/clustarr
 
 # CRDs are not managed by Helm (see Upgrading below) -- apply them first.
@@ -146,6 +148,42 @@ neither bind an RWO volume nor safely share the SQLite database. Like
 `/data`, it carries `helm.sh/resource-policy: keep`, so `helm uninstall`
 leaves it, and every release the RSS feeds collected, behind. See
 [Postgres release index](#postgres-release-index) for the alternative.
+
+## Object storage
+
+Artwork, segment fingerprints, Live TV's playlists and guides and fetched
+`.nzb` bodies are the object stores (ADR-0029): each object's bytes are a
+blob in S3, one bucket per store, and its record is a NATS KV bucket
+(`<store>-index`). The manager creates the buckets; every process that reads
+or writes a store is given `CLUSTARR_S3_ENDPOINT` and the key pair.
+
+By default the `seaweedfs` subchart (SeaweedFS 4.55) provides the S3, and
+only its S3 API is used, sized to the minimum: three masters, three volume
+servers and three filers with the S3 gateway embedded, one of each per
+**control-plane node** (node affinity, the control-plane toleration and
+required hostname anti-affinity), every blob on two volume servers
+(replication `001`), each volume server capped at 40 volumes of 256 MB, and
+an access key pair generated into `<release>-seaweedfs-s3-secret` and kept
+across upgrades. A cluster with fewer than three control-plane nodes sets
+`seaweedfs.master.replicas`, `seaweedfs.volume.replicas` and
+`seaweedfs.filer.replicas` to what it has (and replication to `000` for
+one), or brings its own S3:
+
+```yaml
+seaweedfs:
+  enabled: false
+objectStorage:
+  endpoint: https://s3.example.internal   # path-style
+  existingSecret: my-s3-keys              # its keys named below
+  accessKeyIDKey: access-key-id
+  secretAccessKeyKey: secret-access-key
+  readOnly:                               # the ui's; it only reads
+    accessKeyIDKey: access-key-id
+    secretAccessKeyKey: secret-access-key
+```
+
+Moving an install whose object stores are JetStream's (charts before
+ADR-0029) is `docs/runbooks/objects-to-seaweedfs.md`.
 
 ## The library store
 

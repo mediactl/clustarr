@@ -54,6 +54,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -120,7 +121,9 @@ func run(args []string, getenv func(string) string) int {
 		return exitDrained
 	}
 	need := map[string]string{}
-	for _, k := range []string{"NATS_URL", "POD_NAME"} {
+	// The object store's bytes are in S3 (ADR-0029): its endpoint is
+	// required, its credentials read with it (busconn.BlobsFromEnv).
+	for _, k := range []string{"NATS_URL", "POD_NAME", s3blobs.EnvEndpoint} {
 		if need[k] = getenv(k); need[k] == "" {
 			fmt.Fprintf(os.Stderr, "livetv: $%s is required\n", k)
 			return exitMisconfigured
@@ -172,7 +175,14 @@ func run(args []string, getenv func(string) string) int {
 	}
 	// Equivalent to obs.BusHooks(), inlined: pkg/obs pulls in the
 	// controller-runtime manager, which this binary does not link.
-	bus, err := natsbus.New(nc, natsbus.WithHooks(events.Hooks{BeforePublish: tracing.Inject, AfterReceive: tracing.Extract}))
+	blobs, err := busconn.BlobsFromEnv(getenv)
+	if err != nil {
+		log.ErrorContext(ctx, "object storage", "err", err)
+		nc.Close()
+		return exitMisconfigured
+	}
+	bus, err := natsbus.New(nc, natsbus.WithBlobs(blobs),
+		natsbus.WithHooks(events.Hooks{BeforePublish: tracing.Inject, AfterReceive: tracing.Extract}))
 	if err != nil {
 		log.ErrorContext(ctx, "bus", "err", err)
 		busconn.ShutdownAfter(ctx, shutdownBudget, nil, nc)()
