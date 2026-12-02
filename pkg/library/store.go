@@ -165,6 +165,10 @@ func Open(ctx context.Context, dsn string, o Options) (*Store, error) {
 			return nil, err
 		}
 	}
+	if err := s.CheckLayout(ctx); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -341,23 +345,25 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole, contractRole stri
 		return fmt.Errorf("library: migrate: %w", err)
 	}
 	if s.storage == StorageNative {
-		if err := s.migrateNative(ctx, tx); err != nil {
-			return err
+		_ = tx.Rollback()
+		for try := 1; ; try++ {
+			err := s.migrateNativeOnce(ctx, uiRole, readRole, contractRole)
+			if err == nil {
+				logging.FromContext(ctx).Info("the library store is migrated", "storage", "native", "seconds", time.Since(start).Seconds(), "tries", try)
+				return nil
+			}
+			if !lockTimedOut(err) || try >= migrateTries {
+				return err
+			}
+			// A long reader holds a table the migration must lock: let
+			// the readers queued behind it go, and try again.
+			logging.FromContext(ctx).Info("the library store's migration waits behind a reader", "try", try)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(min(time.Duration(try)*200*time.Millisecond, 5*time.Second)):
+			}
 		}
-		if err := s.grantNative(ctx, tx, uiRole, true); err != nil {
-			return err
-		}
-		if err := s.grantNative(ctx, tx, readRole, false); err != nil {
-			return err
-		}
-		if err := s.grantContract(ctx, tx, contractRole); err != nil {
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("library: migrate: %w", err)
-		}
-		logging.FromContext(ctx).Info("the library store is migrated", "storage", "native", "seconds", time.Since(start).Seconds())
-		return nil
 	}
 	if _, err := tx.ExecContext(ctx, baseDDL); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
@@ -404,6 +410,39 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole, contractRole stri
 	// A start that makes an index builds it here, with writes to its table
 	// held: how long says whether one did.
 	logging.FromContext(ctx).Info("the library store is migrated", "seconds", time.Since(start).Seconds())
+	return nil
+}
+
+// migrateNativeOnce is one try of the native migration: one transaction
+// under the migration lock, its own locks waiting at most
+// migrateLockTimeout.
+func (s *Store) migrateNativeOnce(ctx context.Context, uiRole, readRole, contractRole string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("library: migrate: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(migrationLock)); err != nil {
+		return fmt.Errorf("library: migrate: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`SET LOCAL lock_timeout = '%dms'`, migrateLockTimeout.Milliseconds())); err != nil {
+		return fmt.Errorf("library: migrate: %w", err)
+	}
+	if err := s.migrateNative(ctx, tx); err != nil {
+		return err
+	}
+	if err := s.grantNative(ctx, tx, uiRole, true); err != nil {
+		return err
+	}
+	if err := s.grantNative(ctx, tx, readRole, false); err != nil {
+		return err
+	}
+	if err := s.grantContract(ctx, tx, contractRole); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("library: migrate: %w", err)
+	}
 	return nil
 }
 

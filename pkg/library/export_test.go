@@ -19,6 +19,7 @@ package library
 
 import (
 	"github.com/mediactl/clustarr/pkg/library/ownership"
+	"time"
 
 	"context"
 
@@ -128,3 +129,19 @@ func NativePeakForTest() int { return int(nativePeak.Load()) }
 // NativeStatementsForTest is how many write statements the native storage
 // has sent.
 func NativeStatementsForTest() int64 { return nativeStatements.Load() }
+
+// SetMigrateLockTimeoutForTest sets how long a native migration's lock
+// waits, for a test of a migration queued behind a reader.
+func SetMigrateLockTimeoutForTest(d time.Duration) (restore func()) {
+	prev := migrateLockTimeout
+	migrateLockTimeout = d
+	return func() { migrateLockTimeout = prev }
+}
+
+// DefaultForTest is u with the schema's defaults filled, as every write
+// fills them before it encodes.
+func (s *Schema) DefaultForTest(u *unstructured.Unstructured) *unstructured.Unstructured {
+	c := u.DeepCopy()
+	applyDefaults(c.Object, s.structural)
+	return c
+}

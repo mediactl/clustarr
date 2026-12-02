@@ -66,7 +66,7 @@ cluster-plex reads a small relational view contract, `library_v1`, and never the
 
 Enums are `text`, with no `CHECK`: validation stays in Go.
 
-**A field with a schema default** keeps the default in the layout, but no column carries a `DEFAULT` (amended at N7, 2026-12-01). Writes default in Go before they encode. A column added later (N8) gives the rows it finds the default where the field's parent is present, as the apiserver defaults on read. With no column `DEFAULT`, an insert leaves a NULL column out, so a role inserts only the columns it is granted: the ui never names a status column.
+**A field with a schema default** keeps the default in the layout, but no column carries a `DEFAULT` (amended at N7, 2026-12-01). Writes default in Go before they encode. A read fills a defaulted column's NULL with the default where the field's objects are there (N8, the architect's rule): only a row older than the column holds such a NULL, no version moves, and a write's diff compares the filled row, so the same value sends nothing. A field both nullable and defaulted is refused by the layout. With no column `DEFAULT`, an insert leaves a NULL column out, so a role inserts only the columns it is granted: the ui never names a status column.
 
 **An optional object** gets a `boolean` presence column, so `{}` and absent stay apart: `true` where the object is, NULL where it is not.
 
@@ -252,7 +252,9 @@ Two rules are kept only for equivalence with the deployed store (server-side app
 - an applied null is judged with its nulls (`decodeApplied`): one the schema does not take is Invalid;
 - a release that leaves nothing held under its root nulls the root (`emptiedRoot`), which the schema refuses. An empty granular list holds nothing up; an empty atomic list does.
 
-After the JSON storage is deleted (N14), each is either dropped or kept on purpose, not by inertia.
+One difference is deliberate: an applied empty map is no field to static ownership, so native accepts the write, where server-side apply makes it null and refuses it. Nothing depends on a write that fails today.
+
+After the JSON storage is deleted (N14), each of the three and this difference are reviewed together: dropped or kept on purpose, not by inertia.
 
 `ApplySemanticsVersion` is raised and `library.applied` dropped at the cutover. Whether `ApplyMemo` still pays for itself is measured afterwards (§8), because an unchanged apply is now a diff of rows in Go.
 

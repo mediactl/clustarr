@@ -567,3 +567,54 @@ func TestAnApplyThatCreatesOwnsNoDefaults(t *testing.T) {
 	assert.Equal(t, []string{"catalog/"}, holdersOf(want)["spec.original"], "server-side apply's holders")
 	assert.Equal(t, holdersOf(want), holdersOf(got))
 }
+
+// TestCrossShareWritesAreRefusedWhole: the realistic mistakes the
+// differential suites' sequences no longer make -- a manager writing a
+// field of another's share, a hand repair as a manager that owns nothing
+// -- are refused natively with ErrNotOwner, nothing written, the version
+// unchanged.
+func TestCrossShareWritesAreRefusedWhole(t *testing.T) {
+	st := nativeStore(t)
+	ctx := t.Context()
+	sch := librarySchema(t, "Issue")
+	issue := func(status map[string]any) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "catalog.clustarr.io/v1alpha1", "kind": "Issue",
+			"metadata": map[string]any{"name": "saga-1", "namespace": "media"},
+		}}
+		if status != nil {
+			u.Object["status"] = status
+		} else {
+			u.Object["spec"] = validSpecs["Issue"]
+		}
+		return u
+	}
+	_, err := st.Create(ctx, issue(nil), "clustarr")
+	require.NoError(t, err)
+	_, err = st.Apply(ctx, issue(map[string]any{"title": "Chapter One"}), "catalog-fanout", true, true)
+	require.NoError(t, err)
+	before, err := st.Get(ctx, sch, "media", "saga-1", false)
+	require.NoError(t, err)
+	cond := map[string]any{"type": "SearchFailed", "status": "True", "reason": "NoResults", "message": "", "lastTransitionTime": "2026-11-26T00:00:00Z"}
+	for name, write := range map[string]func() error{
+		"catalog-grab sends conditions": func() error {
+			_, err := st.Apply(ctx, issue(map[string]any{"lastSearchedAt": "2026-11-26T01:00:00Z", "conditions": []any{cond}}), "catalog-grab", true, true)
+			return err
+		},
+		"catalog takes the fan-out's title": func() error {
+			_, err := st.Apply(ctx, issue(map[string]any{"phase": "Wanted", "title": "Chapter 1"}), "catalog", true, true)
+			return err
+		},
+		"a hand repair as kubectl-edit": func() error {
+			_, err := st.Patch(ctx, sch, "media", "saga-1", []byte(`{"status":{"overview":"x"}}`), "kubectl-edit", true)
+			return err
+		},
+	} {
+		err := write()
+		var refused *library.ErrNotOwner
+		require.True(t, errors.As(err, &refused), "%s: an ErrNotOwner: %v", name, err)
+		after, err := st.Get(ctx, sch, "media", "saga-1", false)
+		require.NoError(t, err)
+		assert.Equal(t, before.GetResourceVersion(), after.GetResourceVersion(), "%s: nothing written", name)
+	}
+}
