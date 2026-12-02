@@ -48,6 +48,7 @@ type Store struct {
 	schemas  Schemas
 	now      func() time.Time
 	observer Observer
+	storage  Storage
 
 	// closing ends with the store: the feed's listener runs under it.
 	closing context.Context
@@ -91,6 +92,9 @@ type Options struct {
 	// Observer is told of every write before it is made (observe.go); nil
 	// is none.
 	Observer Observer
+	// Storage is how the kinds are kept: JSON rows (the default) or native
+	// columns (native_ddl.go).
+	Storage Storage
 	// Migrate creates the schema, the tables and the triggers. Only the
 	// manager's role may: every other process opens what the manager made.
 	Migrate bool
@@ -142,7 +146,7 @@ func Open(ctx context.Context, dsn string, o Options) (*Store, error) {
 	db.SetMaxOpenConns(maxConns)
 	db.SetMaxIdleConns(min(maxConns, 4))
 	db.SetConnMaxIdleTime(5 * time.Minute)
-	s := &Store{db: db, dsn: dsn, schemas: schemas, now: time.Now, observer: o.Observer}
+	s := &Store{db: db, dsn: dsn, schemas: schemas, now: time.Now, observer: o.Observer, storage: o.Storage}
 	// The store outlives the context it was opened under; Close ends it.
 	s.closing, s.close = context.WithCancel(context.WithoutCancel(ctx))
 	if o.Lazy {
@@ -332,6 +336,16 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(migrationLock)); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
+	}
+	if s.storage == StorageNative {
+		if err := s.migrateNative(ctx, tx); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("library: migrate: %w", err)
+		}
+		logging.FromContext(ctx).Info("the library store is migrated", "storage", "native", "seconds", time.Since(start).Seconds())
+		return nil
 	}
 	if _, err := tx.ExecContext(ctx, baseDDL); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
