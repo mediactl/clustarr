@@ -19,13 +19,18 @@ package library_test
 
 import (
 	"errors"
+	"fmt"
 	"math/rand/v2"
+	"os"
+	"sort"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ownership"
@@ -133,80 +138,260 @@ func TestARecreateDuringTheWindowKeepsBothRows(t *testing.T) {
 // TestTheNativeStoreMatchesTheJSONStore: seeded random legal writes per
 // kind -- each share by its real operation, values from a small domain --
 // go to today's store (server-side apply, held to a real apiserver by the
-// differential suites) and to the native one: each accepts or refuses
-// alike, and after each step the two objects are equal. Static ownership
-// on the real write path is proved equal to server-side apply here.
+// differential suites) and to the native one, until each kind has
+// diffAccepted writes both accepted. Each accepts or refuses alike; after
+// each step the two agree on the written part, the metadata, whether the
+// version moved, and the holders of every shared path; and each accepted
+// write sent again sends nothing natively and moves no version. What the
+// accepted writes exercised is counted and held to minimums, so a change to
+// the generator cannot quietly stop testing it. CLUSTARR_DIFF_SEED picks the
+// seed (printed on failure); DIFF_TRACE=1 logs each step's holders, every
+// refusal and every disagreement on the version in full.
 func TestTheNativeStoreMatchesTheJSONStore(t *testing.T) {
+	seed := uint64(3)
+	if v := os.Getenv("CLUSTARR_DIFF_SEED"); v != "" {
+		n, err := strconv.ParseUint(v, 10, 64)
+		require.NoError(t, err, "CLUSTARR_DIFF_SEED")
+		seed = n
+	}
 	tab := ownership.Default()
 	for _, sch := range mustSchemas(t) {
 		kind := sch.GVK.Kind
 		t.Run(kind, func(t *testing.T) {
+			t.Cleanup(func() {
+				if t.Failed() {
+					t.Logf("reproduce with CLUSTARR_DIFF_SEED=%d", seed)
+				}
+			})
 			native := nativeStore(t)
 			jsonStore := librarytest.Start(t).Store(t, nil)
 			ctx := t.Context()
-			g := &writeGen{tab: tab, kind: kind, rng: rand.New(rand.NewPCG(3, uint64(len(kind)))), root: sch.StructuralForTest()}
-			seed := withMeta(sch, map[string]any{"spec": map[string]any{}})
+			g := &writeGen{tab: tab, kind: kind, rng: rand.New(rand.NewPCG(seed, uint64(len(kind)))), root: sch.StructuralForTest()}
+			seedObj := withMeta(sch, map[string]any{"spec": map[string]any{}})
 			for _, k := range []string{"uid", "resourceVersion", "generation", "creationTimestamp", "labels", "annotations", "finalizers", "ownerReferences"} {
-				unstructured.RemoveNestedField(seed.Object, "metadata", k)
+				unstructured.RemoveNestedField(seedObj.Object, "metadata", k)
 			}
-			seed.Object["spec"] = validSpecs[kind]
+			seedObj.Object["spec"] = validSpecs[kind]
+			sp := sch.StructuralForTest().Properties["spec"]
+			g.pin(&sp, "spec", validSpecs[kind])
 			// Each kind is made by its real creator: a MediaFile by
 			// import's apply, which then owns its spec in server-side
 			// apply as the table says it does; the rest by the default
 			// owner, whose fields nothing applies over.
-			creator := map[string]string{"MediaFile": "import-worker"}[kind]
-			if creator == "" {
-				creator = "clustarr"
-			}
 			var errJ, errN error
-			if creator == "import-worker" {
-				_, errJ = jsonStore.Apply(ctx, seed.DeepCopy(), creator, false, true)
-				_, errN = native.Apply(ctx, seed.DeepCopy(), creator, false, true)
+			if kind == "MediaFile" {
+				_, errJ = jsonStore.Apply(ctx, seedObj.DeepCopy(), "import-worker", false, true)
+				_, errN = native.Apply(ctx, seedObj.DeepCopy(), "import-worker", false, true)
 			} else {
-				_, errJ = jsonStore.Create(ctx, seed.DeepCopy(), creator)
-				_, errN = native.Create(ctx, seed.DeepCopy(), creator)
+				_, errJ = jsonStore.Create(ctx, seedObj.DeepCopy(), "clustarr")
+				_, errN = native.Create(ctx, seedObj.DeepCopy(), "clustarr")
 			}
-			if errJ != nil {
-				t.Skipf("no valid seed object of %s from the generator: %v", kind, errJ)
-			}
+			require.NoError(t, errJ)
 			require.NoError(t, errN)
 			shares := g.shares()
-			accepted := 0
-			for step := 0; step < 300; step++ {
+			send := func(st *library.Store, sh ownership.Share, body map[string]any) error {
+				status := sh.Subresource == "status"
+				if patchShares[sh] {
+					_, err := st.Patch(ctx, sch, "media", "x", []byte(mustJSON(body)), sh.Manager, status)
+					return err
+				}
+				applied := &unstructured.Unstructured{Object: runtime.DeepCopyJSON(body)}
+				applied.SetAPIVersion(sch.GVK.GroupVersion().String())
+				applied.SetKind(kind)
+				applied.SetName("x")
+				applied.SetNamespace("media")
+				_, err := st.Apply(ctx, applied, sh.Manager, status, true)
+				return err
+			}
+			get := func(st *library.Store) *unstructured.Unstructured {
+				t.Helper()
+				u, err := st.Get(ctx, sch, "media", "x", true)
+				require.NoError(t, err)
+				return u
+			}
+			covered := map[string]int{}
+			accepted, step := 0, 0
+			for ; accepted < diffAccepted && step < 20*diffAccepted; step++ {
 				sh := shares[g.rng.IntN(len(shares))]
 				status := sh.Subresource == "status"
 				body := g.body(sh, patchShares[sh])
-				var errJ, errN error
-				if patchShares[sh] {
-					raw := []byte(mustJSON(body))
-					_, errJ = jsonStore.Patch(ctx, sch, "media", "x", raw, sh.Manager, status)
-					_, errN = native.Patch(ctx, sch, "media", "x", raw, sh.Manager, status)
-				} else {
-					applied := &unstructured.Unstructured{Object: body}
-					applied.SetAPIVersion(sch.GVK.GroupVersion().String())
-					applied.SetKind(kind)
-					applied.SetName("x")
-					applied.SetNamespace("media")
-					_, errJ = jsonStore.Apply(ctx, applied.DeepCopy(), sh.Manager, status, true)
-					_, errN = native.Apply(ctx, applied.DeepCopy(), sh.Manager, status, true)
-				}
+				beforeJ, beforeN := get(jsonStore), get(native)
+				heldBefore, err := native.HoldersNativeForTest(ctx, sch, "media", "x")
+				require.NoError(t, err)
+				errJ, errN := send(jsonStore, sh, body), send(native, sh, body)
 				require.Equal(t, errJ == nil, errN == nil, "step %d %s/%s %s: json %v, native %v", step, sh.Manager, sh.Subresource, mustJSON(body), errJ, errN)
 				if errJ != nil {
+					if os.Getenv("DIFF_TRACE") != "" {
+						fmt.Printf("REFUSED %s/%s: %v\n", sh.Manager, sh.Subresource, errJ)
+					}
 					continue
 				}
 				accepted++
-				a, err := jsonStore.Get(ctx, sch, "media", "x", false)
-				require.NoError(t, err)
-				b, err := native.Get(ctx, sch, "media", "x", false)
-				require.NoError(t, err)
+				a, b := get(jsonStore), get(native)
+				what := fmt.Sprintf("step %d: %s/%s %s", step, sh.Manager, sh.Subresource, mustJSON(body))
 				if diff := parts(sch.StructuralForTest(), b.Object, a.Object, status); diff != "" {
-					t.Fatalf("step %d: %s/%s %s\n  differs at: %s", step, sh.Manager, sh.Subresource, mustJSON(body), diff)
+					t.Fatalf("%s\n  differs at: %s", what, diff)
 				}
+				require.Equal(t, metaOf(a), metaOf(b), "%s: the metadata", what)
+				movedJ := a.GetResourceVersion() != beforeJ.GetResourceVersion()
+				movedN := b.GetResourceVersion() != beforeN.GetResourceVersion()
+				if movedJ != movedN && os.Getenv("DIFF_TRACE") != "" {
+					t.Logf("MOVED %s\n  json before %s\n  json after  %s\n  native before %s\n  native after  %s", what, mustJSON(beforeJ.Object["status"]), mustJSON(a.Object["status"]), mustJSON(beforeN.Object["status"]), mustJSON(b.Object["status"]))
+				}
+				require.Equal(t, movedJ, movedN, "%s: whether the version moved (json %v, native %v)", what, movedJ, movedN)
+				heldN, err := native.HoldersNativeForTest(ctx, sch, "media", "x")
+				require.NoError(t, err)
+				heldJ, err := ownership.HoldersFromManaged(tab, kind, a.GetManagedFields())
+				require.NoError(t, err)
+				if os.Getenv("DIFF_TRACE") != "" {
+					t.Logf("TRACE %s\n  json %v\n  native %v\n  json spec %s\n  json managed %s", what, holdersOf(heldJ), holdersOf(heldN), mustJSON(a.Object["spec"]), mustJSON(a.GetManagedFields()))
+				}
+				require.Equal(t, holdersOf(heldJ), holdersOf(heldN), "%s: the holders", what)
+
+				// The same write again changes nothing.
+				sent := library.NativeStatementsForTest()
+				require.NoError(t, send(native, sh, body), "%s: sent again", what)
+				require.NoError(t, send(jsonStore, sh, body), "%s: sent again (json)", what)
+				assert.Equal(t, int64(0), library.NativeStatementsForTest()-sent, "%s: sent again, the native store sent statements", what)
+				require.Equal(t, b.GetResourceVersion(), get(native).GetResourceVersion(), "%s: sent again, the version moved", what)
+
+				countCoverage(covered, sch, sh, patchShares[sh], body, beforeN, b, heldBefore, heldN)
 			}
-			t.Logf("%d of 300 random writes accepted by both", accepted)
-			require.Positive(t, accepted)
+			t.Logf("seed %d: %d of %d random writes accepted by both; exercised %v", seed, accepted, step, covered)
+			require.Equal(t, diffAccepted, accepted, "the generator reached too few accepted writes")
+			for _, c := range diffMinimums[kind] {
+				assert.GreaterOrEqual(t, covered[c], diffMinimum, "%s exercised %q too little", kind, c)
+			}
 		})
 	}
+}
+
+// diffAccepted is how many accepted writes each kind's run reaches, and
+// diffMinimum how many of each kind of composition it must exercise.
+const (
+	diffAccepted = 300
+	diffMinimum  = 3
+)
+
+// diffMinimums are the compositions each kind's writes can reach: a shared
+// path joined by a same-value apply (MediaFile's spec, applied by import
+// and catalog) or taken alone by a patch (an Episode's monitored), a
+// release by an apply that leaves a field out, a label removed by a
+// patch's null, a merge patch's null, a list replaced.
+var diffMinimums = map[string][]string{
+	"MediaFile": {"join", "release", "list"},
+	"Episode":   {"take", "release", "keyed-removal", "null", "list"},
+	"Album":     {"release", "keyed-removal", "null", "list"},
+	"Book":      {"release", "keyed-removal", "null", "list"},
+	"Audiobook": {"release", "keyed-removal", "null", "list"},
+	"Issue":     {"release", "keyed-removal", "null", "list"},
+}
+
+// countCoverage counts what one accepted write exercised.
+func countCoverage(covered map[string]int, sch *library.Schema, sh ownership.Share, merge bool, body map[string]any, before, after *unstructured.Unstructured, heldBefore, heldAfter ownership.Holders) {
+	if os.Getenv("DIFF_TRACE") != "" {
+		for path := range heldAfter {
+			if fmt.Sprint(heldBefore[path]) != fmt.Sprint(heldAfter[path]) {
+				fmt.Printf("HOLD %s %s: %v -> %v\n", sh.Manager, path, heldBefore[path], heldAfter[path])
+			}
+		}
+		for path := range heldBefore {
+			if _, ok := heldAfter[path]; !ok {
+				fmt.Printf("HOLD %s %s: %v -> gone\n", sh.Manager, path, heldBefore[path])
+			}
+		}
+	}
+	for path, now := range heldAfter {
+		was := heldBefore[path]
+		switch {
+		case len(now) > len(was) && len(was) > 0:
+			covered["join"]++
+		case len(now) == 1 && len(was) > 0 && (len(was) > 1 || was[0] != now[0]):
+			covered["take"]++
+		}
+	}
+	top := "spec"
+	if sh.Subresource == "status" {
+		top = "status"
+	}
+	b, a := flatLeaves(before.Object[top], top), flatLeaves(after.Object[top], top)
+	for p, v := range b {
+		if _, ok := a[p]; !ok && !merge {
+			covered["release"]++
+		}
+		if _, isList := v.([]any); isList && mustJSON(v) != mustJSON(a[p]) {
+			covered["list"]++
+		}
+	}
+	for p, v := range a {
+		if _, isList := v.([]any); isList && b[p] == nil {
+			covered["list"]++
+		}
+	}
+	for k := range before.GetLabels() {
+		if _, ok := after.GetLabels()[k]; !ok {
+			covered["keyed-removal"]++
+		}
+	}
+	if merge && hasNull(body) {
+		covered["null"]++
+	}
+}
+
+// flatLeaves is v's leaves by path, a list being one leaf.
+func flatLeaves(v any, path string) map[string]any {
+	out := map[string]any{}
+	if m, ok := v.(map[string]any); ok {
+		for k, x := range m {
+			for p, y := range flatLeaves(x, path+"."+k) {
+				out[p] = y
+			}
+		}
+		return out
+	}
+	if v != nil {
+		out[path] = v
+	}
+	return out
+}
+
+func hasNull(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return true
+	case map[string]any:
+		for _, y := range x {
+			if hasNull(y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// metaOf is the metadata both storages must agree on.
+func metaOf(u *unstructured.Unstructured) map[string]any {
+	return map[string]any{
+		"generation": u.GetGeneration(), "finalizers": u.GetFinalizers(), "deletionTimestamp": u.GetDeletionTimestamp(),
+		"ownerReferences": u.GetOwnerReferences(), "labels": u.GetLabels(), "annotations": u.GetAnnotations(),
+	}
+}
+
+// holdersOf is h with each path's shares in order and empty sets dropped.
+func holdersOf(h ownership.Holders) map[string][]string {
+	out := map[string][]string{}
+	for p, shs := range h {
+		var names []string
+		for _, sh := range shs {
+			names = append(names, sh.Manager+"/"+sh.Subresource)
+		}
+		if len(names) == 0 {
+			continue
+		}
+		sort.Strings(names)
+		out[p] = names
+	}
+	return out
 }
 
 // validSpecs are a valid spec of each kind, the seed of a random sequence.
@@ -287,4 +472,75 @@ func TestAReleaseThatEmptiesARootIsRefusedLikeTheJSONStore(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAnApplyThatLosesTheCreateAppliesToTheWinner: appliers racing to make
+// one object through an apply all succeed -- the ones that lose the create
+// apply to the object the winner made, as the JSON storage's retry does --
+// and both storages end with the same object.
+func TestAnApplyThatLosesTheCreateAppliesToTheWinner(t *testing.T) {
+	ctx := t.Context()
+	sch := librarySchema(t, "MediaFile")
+	got := map[string]*unstructured.Unstructured{}
+	for name, st := range map[string]*library.Store{"json": librarytest.Start(t).Store(t, nil), "native": nativeStore(t)} {
+		for round := range 5 {
+			obj := fmt.Sprintf("race-%d", round)
+			start := make(chan struct{})
+			errs := make(chan error, 4)
+			for range 4 {
+				go func() {
+					<-start
+					u := withMeta(sch, map[string]any{"spec": validSpecs["MediaFile"]})
+					for _, k := range []string{"uid", "resourceVersion", "generation", "creationTimestamp", "labels", "annotations", "finalizers", "ownerReferences"} {
+						unstructured.RemoveNestedField(u.Object, "metadata", k)
+					}
+					u.SetName(obj)
+					_, err := st.Apply(ctx, u, "import-worker", false, true)
+					errs <- err
+				}()
+			}
+			close(start)
+			for range 4 {
+				require.NoError(t, <-errs, "%s round %d: every applier succeeds", name, round)
+			}
+		}
+		u, err := st.Get(ctx, sch, "media", "race-4", false)
+		require.NoError(t, err)
+		got[name] = u
+	}
+	if diff := parts(sch.StructuralForTest(), got["native"].Object, got["json"].Object, false); diff != "" {
+		t.Fatalf("the storages differ at: %s", diff)
+	}
+}
+
+// TestAnApplyThatCreatesOwnsNoDefaults: an apply that makes an object owns
+// what it sent, not the schema's defaults. import's apply makes a
+// MediaFile without spec.original (defaulted true); catalog then applies
+// original true: server-side apply holds it as catalog's alone -- the
+// native store too, rather than joining catalog beside import.
+func TestAnApplyThatCreatesOwnsNoDefaults(t *testing.T) {
+	ctx := t.Context()
+	sch := librarySchema(t, "MediaFile")
+	tab := ownership.Default()
+	file := func(spec map[string]any) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "catalog.clustarr.io/v1alpha1", "kind": "MediaFile",
+			"metadata": map[string]any{"name": "x", "namespace": "media"}, "spec": spec,
+		}}
+	}
+	jsonStore, native := librarytest.Start(t).Store(t, nil), nativeStore(t)
+	for _, st := range []*library.Store{jsonStore, native} {
+		_, err := st.Apply(ctx, file(validSpecs["MediaFile"]), "import-worker", false, true)
+		require.NoError(t, err)
+		_, err = st.Apply(ctx, file(map[string]any{"original": true}), "catalog", false, true)
+		require.NoError(t, err)
+	}
+	a, err := jsonStore.Get(ctx, sch, "media", "x", true)
+	require.NoError(t, err)
+	want, err := ownership.HoldersFromManaged(tab, "MediaFile", a.GetManagedFields())
+	require.NoError(t, err)
+	got, err := native.HoldersNativeForTest(ctx, sch, "media", "x")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"catalog/"}, holdersOf(want)["spec.original"], "server-side apply's holders")
+	assert.Equal(t, holdersOf(want), holdersOf(got))
 }

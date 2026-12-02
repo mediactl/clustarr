@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	structuralschema "k8s.io/apiextensions-apiserver/pkg/apiserver/schema"
+	structuralpruning "k8s.io/apiextensions-apiserver/pkg/apiserver/schema/pruning"
 	"reflect"
 	"strconv"
 	"strings"
@@ -198,6 +199,20 @@ type nativeWrite struct {
 
 // writeNative composes w on the live object and writes what changed.
 func (s *Store) writeNative(ctx context.Context, sch *Schema, namespace, name string, w nativeWrite) (*unstructured.Unstructured, error) {
+	// A write that may create (an apply) and loses the create to another
+	// writer tries again, and then applies to the object the other made, as
+	// the JSON storage's apply does.
+	for try := 1; ; try++ {
+		out, err := s.writeNativeOnce(ctx, sch, namespace, name, w)
+		if w.create && try < 3 && apierrors.IsAlreadyExists(err) {
+			continue
+		}
+		return out, err
+	}
+}
+
+// writeNativeOnce is one transaction of writeNative.
+func (s *Store) writeNativeOnce(ctx context.Context, sch *Schema, namespace, name string, w nativeWrite) (*unstructured.Unstructured, error) {
 	l, err := sch.Layout()
 	if err != nil {
 		return nil, err
@@ -221,7 +236,7 @@ func (s *Store) writeNative(ctx context.Context, sch *Schema, namespace, name st
 				return conflict(sch, name)
 			}
 			u := &unstructured.Unstructured{Object: w.body}
-			out, err = s.createNativeTx(ctx, tx, sch, l, u, w.share.Manager)
+			out, err = s.createNativeTx(ctx, tx, sch, l, u, w.share.Manager, w.op == ownership.OpApply)
 			if err != nil {
 				return err
 			}
@@ -247,7 +262,7 @@ func (s *Store) writeNative(ctx context.Context, sch *Schema, namespace, name st
 			decode(sch, patched)
 			body = patched.Object
 		}
-		composed, next, refused, err := ownership.Compose(ownership.Default(), sch.GVK.Kind, live, holders, ownership.Write{Op: w.op, Share: w.share, Body: body})
+		composed, next, refused, err := ownership.Compose(ownershipTable, sch.GVK.Kind, live, holders, ownership.Write{Op: w.op, Share: w.share, Body: body})
 		if err != nil {
 			return err
 		}
@@ -261,6 +276,7 @@ func (s *Store) writeNative(ctx context.Context, sch *Schema, namespace, name st
 		}
 		obj := composed.DeepCopy()
 		if w.op == ownership.OpApply {
+			keepUnowned(sch, live.Object, obj.Object, body, w.status)
 			emptiedRoot(sch, live.Object, obj.Object, w.status)
 		}
 		if w.op == ownership.OpApply {
@@ -270,7 +286,7 @@ func (s *Store) writeNative(ctx context.Context, sch *Schema, namespace, name st
 		} else {
 			decode(sch, obj)
 		}
-		next = ownership.TakeDefaulted(ownership.Default(), sch.GVK.Kind, ownership.Write{Op: w.op, Share: w.share, Body: body}, live, composed, obj, holders, next)
+		next = ownership.TakeDefaulted(ownershipTable, sch.GVK.Kind, ownership.Write{Op: w.op, Share: w.share, Body: body}, live, composed, obj, holders, next)
 		prepare(obj, live, w.status)
 		var errs field.ErrorList
 		if w.status {
@@ -375,14 +391,24 @@ func sameRows(a, b []Row) bool {
 		return false
 	}
 	for i := range a {
+		// Both rows' columns, so a column one of them lacks reads as a
+		// change rather than as no column at all.
 		for k, v := range b[i] {
 			if !sameValue(a[i][k], v) {
+				return false
+			}
+		}
+		for k, v := range a[i] {
+			if _, ok := b[i][k]; !ok && !sameValue(v, nil) {
 				return false
 			}
 		}
 	}
 	return true
 }
+
+// ownershipTable is the library kinds' static ownership, built once.
+var ownershipTable = ownership.Default()
 
 func sameValue(a, b any) bool {
 	if ta, ok := a.(time.Time); ok {
@@ -405,7 +431,7 @@ func (s *Store) createNative(ctx context.Context, sch *Schema, obj *unstructured
 			return err
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
-		out, err = s.createNativeTx(ctx, tx, sch, l, obj, manager)
+		out, err = s.createNativeTx(ctx, tx, sch, l, obj, manager, false)
 		if err != nil {
 			return err
 		}
@@ -423,7 +449,9 @@ func (s *Store) createNative(ctx context.Context, sch *Schema, obj *unstructured
 
 // createNativeTx makes a new object in tx: any field, under the creator's
 // share, which holds every shared field it set.
-func (s *Store) createNativeTx(ctx context.Context, tx pgx.Tx, sch *Schema, l *Layout, in *unstructured.Unstructured, manager string) (*unstructured.Unstructured, error) {
+// An apply that creates owns what it sent and not the schema's defaults (a
+// create, like an update, owns them too).
+func (s *Store) createNativeTx(ctx context.Context, tx pgx.Tx, sch *Schema, l *Layout, in *unstructured.Unstructured, manager string, applied bool) (*unstructured.Unstructured, error) {
 	obj := in.DeepCopy()
 	obj.SetGroupVersionKind(sch.GVK)
 	decode(sch, obj)
@@ -439,8 +467,14 @@ func (s *Store) createNativeTx(ctx context.Context, tx pgx.Tx, sch *Schema, l *L
 	if len(errs) > 0 {
 		return nil, invalid(sch, obj.GetName(), errs)
 	}
-	_, h, _, err := ownership.Compose(ownership.Default(), sch.GVK.Kind, nil, nil,
-		ownership.Write{Op: ownership.OpCreate, Share: ownership.Share{Manager: manager}, Body: obj.Object})
+	held := obj.Object
+	if applied {
+		sent := in.DeepCopy()
+		structuralpruning.Prune(sent.Object, sch.structural, true)
+		held = sent.Object
+	}
+	_, h, _, err := ownership.Compose(ownershipTable, sch.GVK.Kind, nil, nil,
+		ownership.Write{Op: ownership.OpCreate, Share: ownership.Share{Manager: manager}, Body: held})
 	if err != nil {
 		return nil, err
 	}
@@ -523,7 +557,10 @@ func (s *Store) deleteNative(ctx context.Context, sch *Schema, namespace, name s
 	})
 }
 
-// emptiedRoot nulls the root an apply's release left holding nothing.
+// emptiedRoot nulls the root an apply's release left holding nothing. It is
+// kept for equivalence with the JSON storage (server-side apply) through the
+// cutover; after the JSON storage is gone (N14) it is dropped or kept on
+// purpose, not by inertia.
 // Server-side apply prunes the applier's last set with the root, a named
 // field, in it, and keeps the root only while some field set holds a field
 // under it; one it does not keep comes out null, which the schema refuses.
@@ -545,6 +582,49 @@ func emptiedRoot(sch *Schema, live, obj map[string]any, status bool) {
 	}
 	if heldUnder(before, rs) && !heldUnder(after, rs) {
 		obj[root] = nil
+	}
+}
+
+// keepUnowned puts back the empty granular lists (map or set) an apply's
+// release took: such a list is in no field set, so server-side apply's
+// prune leaves it where it is, unless its parent goes whole (a container
+// no field holds up any more). A list the apply itself sent is the
+// apply's to change. Kept for equivalence, as emptiedRoot is.
+func keepUnowned(sch *Schema, live, obj, body map[string]any, status bool) {
+	root := "spec"
+	if status {
+		root = "status"
+	}
+	p, ok := sch.structural.Properties[root]
+	if !ok {
+		return
+	}
+	was, _ := live[root].(map[string]any)
+	now, _ := obj[root].(map[string]any)
+	sent, _ := body[root].(map[string]any)
+	keepUnownedIn(&p, was, now, sent)
+}
+
+func keepUnownedIn(s *structuralschema.Structural, was, now, sent map[string]any) {
+	if s == nil || was == nil || now == nil {
+		return
+	}
+	for k, v := range was {
+		p, ok := s.Properties[k]
+		if !ok {
+			continue
+		}
+		_, inSent := sent[k]
+		switch x := v.(type) {
+		case []any:
+			if _, has := now[k]; !has && !inSent && len(x) == 0 && p.XListType != nil && *p.XListType != "atomic" {
+				now[k] = []any{}
+			}
+		case map[string]any:
+			child, _ := now[k].(map[string]any)
+			sentChild, _ := sent[k].(map[string]any)
+			keepUnownedIn(&p, x, child, sentChild)
+		}
 	}
 }
 

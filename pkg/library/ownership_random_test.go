@@ -23,6 +23,8 @@ import (
 	"flag"
 	"fmt"
 	"math/rand/v2"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -30,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 	structuralschema "k8s.io/apiextensions-apiserver/pkg/apiserver/schema"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ownership"
@@ -128,6 +131,39 @@ type writeGen struct {
 	kind string
 	rng  *rand.Rand
 	root *structuralschema.Structural
+	// pinned are the paths a rule holds to their old value, with the
+	// value the object was made with: a write sends that or nothing.
+	pinned map[string]any
+}
+
+// pin records in g.pinned each path under s (at path, in seed) that an
+// x-kubernetes-validations rule holds to its old value: one on the node
+// itself, or one on its parent that names oldSelf.<field>.
+func (g *writeGen) pin(s *structuralschema.Structural, path string, seed any) {
+	if s == nil {
+		return
+	}
+	if g.pinned == nil {
+		g.pinned = map[string]any{}
+	}
+	for _, r := range s.XValidations {
+		if strings.Contains(r.Rule, "oldSelf") && seed != nil {
+			if strings.Contains(r.Rule, "oldSelf.") {
+				for n := range s.Properties {
+					if v, ok := seed.(map[string]any)[n]; ok && strings.Contains(r.Rule, "oldSelf."+n) {
+						g.pinned[path+"."+n] = v
+					}
+				}
+				continue
+			}
+			g.pinned[path] = seed
+			return
+		}
+	}
+	m, _ := seed.(map[string]any)
+	for n, p := range s.Properties {
+		g.pin(&p, path+"."+n, m[n])
+	}
 }
 
 // shares are the kind's non-create shares that write a field.
@@ -171,7 +207,10 @@ func (g *writeGen) body(sh ownership.Share, merge bool) map[string]any {
 			}
 			prefix := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(r.Path, "metadata.labels["), "]"), "*")
 			for _, k := range []string{"a", "b"} {
-				if g.rng.IntN(2) == 0 {
+				switch {
+				case merge && g.rng.IntN(4) == 0:
+					labels[prefix+k] = nil // a merge patch removes the label
+				case g.rng.IntN(2) == 0:
 					labels[prefix+k] = []string{"x", "y"}[g.rng.IntN(2)]
 				}
 			}
@@ -185,6 +224,12 @@ func (g *writeGen) body(sh ownership.Share, merge bool) map[string]any {
 
 // node draws a value of s at path, keeping only what sh may write.
 func (g *writeGen) node(s *structuralschema.Structural, path string, sh ownership.Share, merge bool) (any, bool) {
+	if v, ok := g.pinned[path]; ok {
+		if r, ok := g.tab.Rule(g.kind, path); ok && r.Allows(sh) && r.Class != ownership.Keyed {
+			return runtime.DeepCopyJSONValue(v), true
+		}
+		return nil, false
+	}
 	if s.Type == "object" && len(s.Properties) > 0 {
 		out := map[string]any{}
 		names := make([]string, 0, len(s.Properties))
@@ -193,7 +238,7 @@ func (g *writeGen) node(s *structuralschema.Structural, path string, sh ownershi
 		}
 		sort.Strings(names)
 		for _, n := range names {
-			if g.rng.IntN(3) == 0 {
+			if g.rng.IntN(3) == 0 && !required(s, n) {
 				continue
 			}
 			p := s.Properties[n]
@@ -225,6 +270,9 @@ func (g *writeGen) value(s *structuralschema.Structural) any {
 		if s.ValueValidation != nil && s.ValueValidation.Format == "date-time" {
 			return []string{"2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"}[g.rng.IntN(2)]
 		}
+		if s.ValueValidation != nil && s.ValueValidation.Pattern != "" {
+			return g.matching(s.ValueValidation.Pattern)
+		}
 		return []string{"a", "b"}[g.rng.IntN(2)]
 	case s.Type == "integer":
 		return int64(g.rng.IntN(3))
@@ -248,8 +296,14 @@ func (g *writeGen) value(s *structuralschema.Structural) any {
 		return out
 	case s.Type == "object" && len(s.Properties) > 0:
 		out := map[string]any{}
-		for n, p := range s.Properties {
-			if g.rng.IntN(2) == 0 {
+		names := make([]string, 0, len(s.Properties))
+		for n := range s.Properties {
+			names = append(names, n)
+		}
+		sort.Strings(names) // a seed replays only in a fixed order
+		for _, n := range names {
+			if g.rng.IntN(2) == 0 || required(s, n) {
+				p := s.Properties[n]
 				out[n] = g.value(&p)
 			}
 		}
@@ -263,6 +317,35 @@ func (g *writeGen) value(s *structuralschema.Structural) any {
 			out["k2"] = g.value(s.AdditionalProperties.Structural)
 		}
 		return out
+	}
+	return "a"
+}
+
+// required reports whether s requires its property n.
+func required(s *structuralschema.Structural, n string) bool {
+	return s.ValueValidation != nil && slices.Contains(s.ValueValidation.Required, n)
+}
+
+// matching is a string the pattern takes, from a few shapes the schemas'
+// patterns ask for (hashes, ids, slugs), "a" when none fits.
+func (g *writeGen) matching(pattern string) string {
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return "a"
+	}
+	shapes := [][]string{
+		{strings.Repeat("a", 40), strings.Repeat("b", 40)},
+		{strings.Repeat("a", 64), strings.Repeat("b", 64)},
+		{strings.Repeat("a", 32), strings.Repeat("b", 32)},
+		{"0b7f6a2e-8f4c-4d1e-9a57-2c1d3e4f5a6b", "1b7f6a2e-8f4c-4d1e-9a57-2c1d3e4f5a6b"},
+		{"a", "b"}, {"a-1", "b-2"}, {"1", "2"}, {"tt0000001", "tt0000002"},
+		{"en", "fr"}, {"eng", "fra"}, {"A", "B"},
+	}
+	for _, sh := range shapes {
+		v := sh[g.rng.IntN(len(sh))]
+		if re.MatchString(v) {
+			return v
+		}
 	}
 	return "a"
 }

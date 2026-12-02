@@ -29,6 +29,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/mediactl/clustarr/pkg/library/ownership"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	op "k8s.io/apimachinery/pkg/selection"
 )
@@ -138,9 +139,15 @@ func fromDB(c Column, v any) any {
 
 // getNative reads one live object, in one round trip.
 func (s *Store) getNative(ctx context.Context, sch *Schema, namespace, name string) (*unstructured.Unstructured, error) {
+	u, _, err := s.getNativeHeld(ctx, sch, namespace, name)
+	return u, err
+}
+
+// getNativeHeld is getNative with the object's holders.
+func (s *Store) getNativeHeld(ctx context.Context, sch *Schema, namespace, name string) (*unstructured.Unstructured, ownership.Holders, error) {
 	l, err := sch.Layout()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	tables := l.Tables()
 	live := `SELECT uid FROM library.` + l.Parent.Name + ` WHERE namespace = $1 AND name = $2 AND deleted_seq IS NULL`
@@ -183,13 +190,12 @@ func (s *Store) getNative(ctx context.Context, sch *Schema, namespace, name stri
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("library: get %s %s/%s: %w", sch.GVK.Kind, namespace, name, err)
+		return nil, nil, fmt.Errorf("library: get %s %s/%s: %w", sch.GVK.Kind, namespace, name, err)
 	}
 	if len(got[l.Parent.Name]) == 0 {
-		return nil, notFound(sch, name)
+		return nil, nil, notFound(sch, name)
 	}
-	u, _, err := l.Decode(got)
-	return u, err
+	return l.Decode(got)
 }
 
 // nativeWhere is the parent's conditions for a list: the namespace, the
