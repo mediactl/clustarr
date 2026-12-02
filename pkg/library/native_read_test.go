@@ -30,6 +30,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
@@ -266,4 +268,75 @@ func mustSchemas(t *testing.T) []*library.Schema {
 	schemas, err := library.Embedded()
 	require.NoError(t, err)
 	return schemas.Sorted()
+}
+
+// TestTheTypedReaderEqualsTheCodec: under the native storage a typed list
+// (the informers' path) converts each decoded object straight into its Go
+// type, with no JSON between, and the result equals json.Unmarshal of the
+// codec's output, for random objects of every kind.
+func TestTheTypedReaderEqualsTheCodec(t *testing.T) {
+	st := nativeStore(t)
+	ctx := t.Context()
+	tab := ownership.Default()
+	scheme := catalogScheme(t)
+	for _, sch := range mustSchemas(t) {
+		g := &writeGen{tab: tab, kind: sch.GVK.Kind, rng: rand.New(rand.NewPCG(7, 0)), root: sch.StructuralForTest()}
+		for i, tries := 0, 0; i < 30; tries++ {
+			require.Less(t, tries, 300, "%s: too few random objects its Go type can hold", sch.GVK.Kind)
+			body := map[string]any{}
+			for _, sh := range g.shares() {
+				for k, v := range g.body(sh, false) {
+					if k != "metadata" {
+						body[k] = v
+					}
+				}
+			}
+			u := withMeta(sch, body)
+			u.SetName(fmt.Sprint("x", i))
+			u.SetUID(ktypes.UID(fmt.Sprintf("00000000-0000-4000-8000-%012d", i)))
+			u.SetResourceVersion("")
+			// Only an object its Go type can hold (a random string is no
+			// duration): json.Unmarshal refuses the rest as the typed
+			// reader does.
+			probe, err := scheme.New(sch.GVK)
+			require.NoError(t, err)
+			if json.Unmarshal([]byte(mustJSON(u.Object)), probe) != nil {
+				continue
+			}
+			require.NoError(t, st.InsertNativeForTest(ctx, sch, u), sch.GVK.Kind)
+			i++
+		}
+		lw, err := st.ListerWatcher(sch, scheme, "media")
+		require.NoError(t, err)
+		list, err := lw.ListWithContext(ctx, metav1.ListOptions{})
+		require.NoError(t, err)
+		items, err := meta.ExtractList(list)
+		require.NoError(t, err)
+		require.Len(t, items, 30, sch.GVK.Kind)
+		for _, it := range items {
+			typed := it.(client.Object)
+			u, err := st.GetNativeForTest(ctx, sch, "media", typed.GetName())
+			require.NoError(t, err)
+			want, err := scheme.New(sch.GVK)
+			require.NoError(t, err)
+			require.NoError(t, json.Unmarshal([]byte(mustJSON(u.Object)), want))
+			want.GetObjectKind().SetGroupVersionKind(typed.GetObjectKind().GroupVersionKind())
+			assert.Equal(t, want, typed, "%s %s", sch.GVK.Kind, typed.GetName())
+		}
+	}
+}
+
+// TestListsOfEveryKindShareAConnection: lists of different kinds on one
+// pooled connection each read their own columns. The connection caches a
+// statement's result shape by its text, so a cursor named alike for every
+// kind ("FETCH ... FROM c0") was read with another kind's columns.
+func TestListsOfEveryKindShareAConnection(t *testing.T) {
+	st := librarytest.Start(t).StoreWith(t, library.Options{Storage: library.StorageNative, MaxConns: 1})
+	ctx := t.Context()
+	for round := range 2 {
+		for _, sch := range mustSchemas(t) {
+			_, _, err := st.ListNativeForTest(ctx, sch, "media", fields.Everything(), labels.Everything())
+			require.NoError(t, err, "round %d %s", round, sch.GVK.Kind)
+		}
+	}
 }

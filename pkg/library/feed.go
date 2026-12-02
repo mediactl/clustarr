@@ -53,7 +53,13 @@ const feedWindow = 1000
 // It answers a ResourceExpired error when cursor is below what has been
 // trimmed: the reader lists again.
 func (s *Store) Changes(ctx context.Context, sch *Schema, cursor int64) (changes []Change, next int64, err error) {
-	return s.changes(ctx, sch, cursor, false)
+	changes, next, err = s.changes(ctx, sch, cursor, false)
+	for i := range changes {
+		if err == nil {
+			err = changes[i].ensureBody()
+		}
+	}
+	return changes, next, err
 }
 
 // changes is Changes, with each object's ownership records when asked.

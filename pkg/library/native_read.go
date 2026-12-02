@@ -20,6 +20,7 @@ package library
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -330,7 +331,10 @@ func (s *Store) listNative(ctx context.Context, sch *Schema, namespace string, s
 		tables := l.Tables()
 		curs := make([]*cursor, len(tables))
 		for i, t := range tables {
-			name := fmt.Sprintf("c%d", i)
+			// Named by the table: a pooled connection caches a statement's
+			// result shape by its text, so "FETCH ... FROM c0" of one
+			// kind's list would be read with another kind's columns.
+			name := cursorName(t.Name)
 			q := `SELECT ` + columnsSQL(t, "p") + ` FROM library.` + t.Name + ` p WHERE ` + where + ` ORDER BY p.uid`
 			if t != l.Parent {
 				q = `SELECT ` + columnsSQL(t, "c") + ` FROM library.` + t.Name + ` c WHERE c.uid IN (SELECT p.uid FROM library.` +
@@ -374,6 +378,14 @@ func (s *Store) listNative(ctx context.Context, sch *Schema, namespace string, s
 		return 0, fmt.Errorf("library: list %s: %w", sch.GVK.Kind, err)
 	}
 	return version, nil
+}
+
+// cursorName is a list's cursor over table: one name per table, so each
+// FETCH's text (and its cached result shape) is that table's.
+func cursorName(table string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(table))
+	return fmt.Sprintf("c_%016x", h.Sum64())
 }
 
 func qualified(alias string, names []string) string {

@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -649,12 +650,45 @@ type Raw struct {
 	// them: a read of the store itself answers them as the apiserver does,
 	// and a cache's feed leaves them out.
 	Managed []byte
+	// object is the object a native read decoded, in place of Body: a
+	// reader that wants a typed object converts it with no JSON between
+	// (the typed reader, N9). The public reads fill Body from it.
+	object map[string]any
+}
+
+// ensureBody fills Body from the decoded object a native read carries.
+func (r *Raw) ensureBody() error {
+	if r.Body != nil || r.object == nil {
+		return nil
+	}
+	b, err := json.Marshal(r.object)
+	if err != nil {
+		return fmt.Errorf("library: encode %s/%s: %w", r.Namespace, r.Name, err)
+	}
+	r.Body = b
+	return nil
+}
+
+// content is the object as a map: the decoded one, or Body's.
+func (r *Raw) content() (map[string]any, error) {
+	if r.object != nil {
+		return r.object, nil
+	}
+	var content map[string]any
+	if err := utiljson.Unmarshal(r.Body, &content); err != nil {
+		return nil, fmt.Errorf("library: decode %s/%s: %w", r.Namespace, r.Name, err)
+	}
+	return content, nil
 }
 
 // GetRaw reads one object's stored JSON, with its ownership records.
 func (s *Store) GetRaw(ctx context.Context, sch *Schema, namespace, name string) (Raw, error) {
 	if s.storage == StorageNative {
-		return s.getRawNative(ctx, sch, namespace, name)
+		raw, err := s.getRawNative(ctx, sch, namespace, name)
+		if err == nil {
+			err = raw.ensureBody()
+		}
+		return raw, err
 	}
 	r, err := s.read(ctx, s.db, sch, namespace, name, false)
 	if err != nil {
@@ -671,6 +705,9 @@ func (s *Store) GetRaw(ctx context.Context, sch *Schema, namespace, name string)
 // resourceVersion, from which a watch continues with nothing lost.
 func (s *Store) ListRaw(ctx context.Context, sch *Schema, namespace string) (items []Raw, version int64, err error) {
 	version, err = s.scan(ctx, sch, namespace, selection{}, false, func(r Raw) error {
+		if err := r.ensureBody(); err != nil {
+			return err
+		}
 		items = append(items, r)
 		return nil
 	})

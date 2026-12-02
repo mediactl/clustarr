@@ -28,7 +28,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
@@ -140,9 +139,9 @@ func (s *Store) GetInto(ctx context.Context, sch *Schema, key client.ObjectKey, 
 // usually), as one read from the apiserver does.
 func fill(raw Raw, obj client.Object) error {
 	if u, ok := obj.(*unstructured.Unstructured); ok {
-		content := map[string]any{}
-		if err := utiljson.Unmarshal(raw.Body, &content); err != nil {
-			return fmt.Errorf("library: decode %s/%s: %w", raw.Namespace, raw.Name, err)
+		content, err := raw.content()
+		if err != nil {
+			return err
 		}
 		u.Object = content
 		u.SetResourceVersion(fmt.Sprint(raw.Version))
