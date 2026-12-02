@@ -15,10 +15,12 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package ownership
+package observe
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -26,22 +28,27 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/ownership"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
+// Package observe is the library's ownership observe mode: beside each
+// write today's store makes, what static ownership would make of it. It is
+// apart from package ownership so that the store may import ownership.
+//
 // observer is observe mode (the native-columns design, §3.4): beside each
 // write today's store makes with server-side apply, it composes the same
 // write under the table and counts what would be refused and where the
 // two results differ. It refuses nothing and changes nothing.
-type observer struct{ t *Table }
+type observer struct{ t *ownership.Table }
 
-// NewObserver is observe mode over t, for library.Options.Observer.
-func NewObserver(t *Table) library.Observer { return &observer{t: t} }
+// New is observe mode over t, for library.Options.Observer.
+func New(t *ownership.Table) library.Observer { return &observer{t: t} }
 
 func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.ObservedWrite, live, result *unstructured.Unstructured) {
 	kind := sch.GVK.Kind
-	share := Share{Manager: w.Manager}
+	share := ownership.Share{Manager: w.Manager}
 	sub := "main"
 	if w.Status {
 		share.Subresource, sub = "status", "status"
@@ -55,12 +62,12 @@ func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.O
 		metrics.LibraryOwnershipErrors.WithLabelValues(kind).Inc()
 		log.Warn(msg, "kind", kind, "manager", w.Manager, "subresource", sub, "err", err)
 	}
-	h, err := HoldersFromManaged(o.t, kind, live.GetManagedFields())
+	h, err := ownership.HoldersFromManaged(o.t, kind, live.GetManagedFields())
 	if err != nil {
 		fail("library: the ownership observer could not read the live object's records", err)
 		return
 	}
-	out, next, refused, err := Compose(o.t, kind, live, h, Write{Op: opOf(w.Op), Share: share, Body: w.Body})
+	out, next, refused, err := ownership.Compose(o.t, kind, live, h, ownership.Write{Op: opOf(w.Op), Share: share, Body: w.Body})
 	if err != nil {
 		fail("library: the ownership observer could not compose the write", err)
 		return
@@ -81,7 +88,7 @@ func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.O
 	// The holder sets static ownership would keep after the write, against
 	// the ones server-side apply recorded: the shared paths' rule is proved
 	// write by write, not only through the object.
-	after, err := HoldersFromManaged(o.t, kind, result.GetManagedFields())
+	after, err := ownership.HoldersFromManaged(o.t, kind, result.GetManagedFields())
 	if err != nil {
 		// Unread, the holders are unchecked: counted, as the live side is.
 		fail("library: the ownership observer could not read the written object's records", err)
@@ -97,7 +104,7 @@ func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.O
 
 // holdersDiffer are the shared paths whose holder sets differ, as
 // "holders(<path>)".
-func holdersDiffer(a, b Holders) []string {
+func holdersDiffer(a, b ownership.Holders) []string {
 	paths := map[string]bool{}
 	for p := range a {
 		paths[p] = true
@@ -115,7 +122,7 @@ func holdersDiffer(a, b Holders) []string {
 	return out
 }
 
-func sameShares(a, b []Share) bool {
+func sameShares(a, b []ownership.Share) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -131,16 +138,25 @@ func sameShares(a, b []Share) bool {
 	return true
 }
 
-func opOf(op library.WriteOp) Op {
+func opOf(op library.WriteOp) ownership.Op {
 	switch op {
 	case library.WriteApply:
-		return OpApply
+		return ownership.OpApply
 	case library.WriteMergePatch:
-		return OpMergePatch
+		return ownership.OpMergePatch
 	case library.WriteUpdate:
-		return OpUpdate
+		return ownership.OpUpdate
 	}
-	return OpCreate
+	return ownership.OpCreate
+}
+
+func keyPath(field, key string) string { return "metadata." + field + "[" + key + "]" }
+
+// equalJSON compares two JSON values as their encodings.
+func equalJSON(a, b any) bool {
+	x, err1 := json.Marshal(a)
+	y, err2 := json.Marshal(b)
+	return err1 == nil && err2 == nil && bytes.Equal(x, y)
 }
 
 // differing are the leaf paths where a and b differ in what a write of the
