@@ -799,7 +799,7 @@ ORDER BY kind, namespace, name LIMIT $4`, after.Kind, after.Namespace, after.Nam
 func (p *Progress) RequestAudit(ctx context.Context) error {
 	if _, err := p.DB.ExecContext(ctx, `
 INSERT INTO library.audit_request (one, requested_at) VALUES (true, clock_timestamp())
-ON CONFLICT (one) DO UPDATE SET requested_at = EXCLUDED.requested_at`); err != nil {
+ON CONFLICT (one) DO UPDATE SET requested_at = EXCLUDED.requested_at, after_kind = '', after_namespace = '', after_name = ''`); err != nil {
 		return fmt.Errorf("library: request an audit: %w", err)
 	}
 	return nil
@@ -823,6 +823,30 @@ func (p *Progress) AuditRequested(ctx context.Context) (at time.Time, pending bo
 func (p *Progress) AuditFinished(ctx context.Context, at time.Time) error {
 	if _, err := p.DB.ExecContext(ctx, `UPDATE library.audit_request SET done_at = $1 WHERE requested_at = $1`, at); err != nil {
 		return fmt.Errorf("library: record the audit as run: %w", err)
+	}
+	return nil
+}
+
+// AuditResumeAt is where the walk of the request at at stands: the zero
+// key for a request walked from its start, or one another request replaced.
+func (p *Progress) AuditResumeAt(ctx context.Context, at time.Time) (Key, error) {
+	var k Key
+	switch err := p.DB.QueryRowContext(ctx, `SELECT after_kind, after_namespace, after_name FROM library.audit_request WHERE requested_at = $1`, at).
+		Scan(&k.Kind, &k.Namespace, &k.Name); {
+	case errors.Is(err, sql.ErrNoRows):
+		return Key{}, nil
+	case err != nil:
+		return Key{}, fmt.Errorf("library: read the audit's position: %w", err)
+	}
+	return k, nil
+}
+
+// AuditMark stores where the walk of the request at at stands; a newer
+// request is left as it is.
+func (p *Progress) AuditMark(ctx context.Context, at time.Time, after Key) error {
+	if _, err := p.DB.ExecContext(ctx, `UPDATE library.audit_request SET after_kind = $2, after_namespace = $3, after_name = $4 WHERE requested_at = $1`,
+		at, after.Kind, after.Namespace, after.Name); err != nil {
+		return fmt.Errorf("library: store the audit's position: %w", err)
 	}
 	return nil
 }

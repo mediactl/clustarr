@@ -37,6 +37,10 @@ import (
 const (
 	// driftAuditWrote is an audit-lane pass that wrote.
 	driftAuditWrote = "audit_wrote"
+	// driftOnDemandWrote is an on-demand audit's pass that wrote (C9;
+	// A1-12): its own reason, so drift per reason keeps an operator's
+	// request apart from the daily audit.
+	driftOnDemandWrote = "ondemand_wrote"
 )
 
 // driftReasons is every reason the loop counts drift under, with the event
@@ -44,6 +48,7 @@ const (
 // countDrift call to a row here.
 var driftReasons = map[string]string{
 	driftAuditWrote:       "the wake-table rows (wakes.go) whose events feed the planner the count names: one of them should have woken the key before the audit came",
+	driftOnDemandWrote:    "the same wake-table rows, found by an on-demand audit after a deliberate start: one of them should have woken the key, or the start's reckoning should have named it",
 	driftIndexOrphan:      "a kind's delete reaching the leader's indexer through the change feed (libindex.Indexer): it left the deleted object's index rows",
 	driftProgressOrphan:   "a kind's delete waking its key, whose pass finds the object gone and forgets it (floors.go, ended: Forget)",
 	driftOwedOrphan:       "the same delete: an owed key's pass of a gone object forgets it",
@@ -73,6 +78,18 @@ func countDrift(ctx context.Context, k Key, planner, reason string, fields []str
 	metrics.AuditDriftTotal.WithLabelValues(string(k.Kind), planner, reason).Inc()
 	logging.FromContext(ctx).Info("remediation: drift: an audit wrote what no event woke", "kind", k.Kind, "namespace", k.Namespace, "name", k.Name,
 		"planner", planner, "reason", reason, "fields", fields, "fix", driftReasons[reason])
+}
+
+// countAuditDrift counts a drifted audit pass under its lane's reason: an
+// on-demand audit's as ondemand_wrote and as that audit's miss, the audit
+// lane's as audit_wrote.
+func countAuditDrift(ctx context.Context, k Key, triggers []string, planner string, fields []string) {
+	if onDemandMiss(triggers) {
+		countDrift(ctx, k, planner, driftOnDemandWrote, fields)
+		metrics.AuditOnDemandMissesTotal.WithLabelValues(string(k.Kind), planner).Inc()
+		return
+	}
+	countDrift(ctx, k, planner, driftAuditWrote, fields)
 }
 
 // auditOnly reports a pass an audit alone asked for -- the audit lane

@@ -436,6 +436,24 @@ func TestAnAuditRequestRunsOnce(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, pending, "an older run's end leaves the newer request pending")
 
+	// The walk's position: stored for its request, read back by a
+	// restarted pacer, ignored for an older one, reset by a newer request.
+	mark := key("MediaFile", "m")
+	require.NoError(t, p.AuditMark(ctx, second, mark))
+	got, err := p.AuditResumeAt(ctx, second)
+	require.NoError(t, err)
+	assert.Equal(t, mark, got, "a restart resumes where the walk stood")
+	require.NoError(t, p.AuditMark(ctx, first, key("Series", "z")))
+	got, err = p.AuditResumeAt(ctx, second)
+	require.NoError(t, err)
+	assert.Equal(t, mark, got, "an older walk's mark leaves the newer request's")
+	require.NoError(t, p.RequestAudit(ctx))
+	third, _, err := p.AuditRequested(ctx)
+	require.NoError(t, err)
+	got, err = p.AuditResumeAt(ctx, third)
+	require.NoError(t, err)
+	assert.Zero(t, got, "a new request walks from the start")
+
 	keys := []readwrite.Key{key("Episode", "b"), key("MediaFile", "a"), key("Episode", "a"), key("Series", "s")}
 	for _, k := range keys {
 		p.Passed(k, p.Begin(k), readwrite.PassRecord{UID: "u-" + k.Name})

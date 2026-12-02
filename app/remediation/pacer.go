@@ -62,6 +62,14 @@ const (
 	// onDemandRate is the on-demand lane's keys a second: the fan-out's
 	// live rate (about 50 minutes at talos's size).
 	onDemandRate = fanOutRate
+	// onDemandQueueMax is the queue depth above which the on-demand lane
+	// pauses: its keys wait behind events and dues already, and a deep
+	// queue is not lengthened by an audit (the architect, on C9).
+	onDemandQueueMax = 250
+	// onDemandResumeLag is how many pages behind its walk the lane's stored
+	// position stands: a restart replays them, covering the keys released
+	// but not yet passed (at most onDemandQueueMax and a second's rate).
+	onDemandResumeLag = 3
 )
 
 // Pacer lane labels (clustarr_pacer_passes_total's lane).
@@ -96,6 +104,11 @@ type PacerReader interface {
 	AuditRequested(ctx context.Context) (at time.Time, pending bool, err error)
 	// AuditFinished records the on-demand audit requested at at as run.
 	AuditFinished(ctx context.Context, at time.Time) error
+	// AuditResumeAt is where the walk of the request at at stands (the
+	// zero key: from the start); AuditMark stores it, a few pages behind
+	// the walk, so a restart resumes rather than starts over.
+	AuditResumeAt(ctx context.Context, at time.Time) (Key, error)
+	AuditMark(ctx context.Context, at time.Time, after Key) error
 	// KeysAfter is up to limit passed keys after after, in key order: the
 	// on-demand lane's walk.
 	KeysAfter(ctx context.Context, after Key, limit int) ([]Key, error)
@@ -137,6 +150,9 @@ type onDemand struct {
 	walked   bool
 	released int
 	total    int
+	// starts is each page's start (the after it was read from), the last
+	// onDemandResumeLag+1 of them: the oldest is the stored position.
+	starts []Key
 }
 
 var _ source.TypedSource[Key] = (*Pacer)(nil)
@@ -335,8 +351,12 @@ func (p *Pacer) stuckAudit(k Key, now time.Time) bool {
 func (p *Pacer) release(q workqueue.TypedRateLimitingInterface[Key], k Key, lane string, now time.Time) {
 	p.recent[k] = now
 	q = p.w.tag(q, laneTrigger[lane])
+	priority := handler.LowPriority
+	if lane == laneOnDemand {
+		priority = PriorityAudit
+	}
 	if pq, ok := q.(priorityqueue.PriorityQueue[Key]); ok {
-		pq.AddWithOpts(priorityqueue.AddOpts{Priority: new(handler.LowPriority)}, k)
+		pq.AddWithOpts(priorityqueue.AddOpts{Priority: new(priority)}, k)
 	} else {
 		q.Add(k)
 	}
@@ -346,8 +366,12 @@ func (p *Pacer) release(q workqueue.TypedRateLimitingInterface[Key], k Key, lane
 // onDemandTick releases the on-demand audit's next onDemandRate keys in
 // key order, and at the walk's end records the request as run.
 func (p *Pacer) onDemandTick(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key], now time.Time) {
+	if q.Len() > onDemandQueueMax {
+		return // events and dues first; the walk waits for a shallower queue
+	}
 	for n := 0; n < onDemandRate && !p.od.walked; {
 		if len(p.od.buf) == 0 {
+			p.markOnDemand(ctx)
 			page, err := p.reader.KeysAfter(ctx, p.od.after, pacerPage)
 			if err != nil {
 				logging.FromContext(ctx).Warn("remediation: the on-demand audit could not read its next keys; read again", "err", err)
@@ -380,6 +404,20 @@ func (p *Pacer) onDemandTick(ctx context.Context, q workqueue.TypedRateLimitingI
 	metrics.AuditOnDemandRemaining.WithLabelValues().Set(0)
 }
 
+// markOnDemand notes the page about to be read and stores the walk's
+// position onDemandResumeLag pages behind it. A failed store is retried at
+// the next page: a restart then replays a little more.
+func (p *Pacer) markOnDemand(ctx context.Context) {
+	p.od.starts = append(p.od.starts, p.od.after)
+	if len(p.od.starts) <= onDemandResumeLag {
+		return
+	}
+	p.od.starts = p.od.starts[len(p.od.starts)-onDemandResumeLag-1:]
+	if err := p.reader.AuditMark(ctx, p.od.at, p.od.starts[0]); err != nil {
+		logging.FromContext(ctx).Warn("remediation: the on-demand audit could not store its position; stored at the next page", "err", err)
+	}
+}
+
 // pollAudit starts the on-demand audit a pending request asks for.
 func (p *Pacer) pollAudit(ctx context.Context) {
 	at, pending, err := p.reader.AuditRequested(ctx)
@@ -390,10 +428,17 @@ func (p *Pacer) pollAudit(ctx context.Context) {
 	if !pending || at.Equal(p.od.at) {
 		return
 	}
-	// A newer request restarts the walk from the first key.
-	p.od = onDemand{at: at, total: p.keys}
+	// A newer request walks from the first key; the one a restart left
+	// half done resumes from its stored position.
+	after, err := p.reader.AuditResumeAt(ctx, at)
+	if err != nil {
+		logging.FromContext(ctx).Warn("remediation: the pacer could not read the on-demand audit's position; read again in a minute", "err", err)
+		return
+	}
+	p.od = onDemand{at: at, after: after, total: p.keys}
 	metrics.AuditOnDemandRemaining.WithLabelValues().Set(float64(p.keys))
-	logging.FromContext(ctx).Info("remediation: an on-demand audit was requested; every key passes at the live rate", "requestedAt", at, "keys", p.keys)
+	logging.FromContext(ctx).Info("remediation: an on-demand audit runs; every key passes at the live rate", "requestedAt", at, "keys", p.keys,
+		"resumedAfterKind", after.Kind, "resumedAfterNamespace", after.Namespace, "resumedAfterName", after.Name)
 }
 
 // stats reads the key count the rates need and the oldest audit, and the

@@ -60,4 +60,8 @@ func FileKey(ref schema.Ref) (Key, bool) {
 const (
 	PriorityUser  = 100 // an intent annotation, a user's label, an admission grant
 	PriorityTimed = -50 // a requeue from a planner's Due
+	// PriorityAudit is the on-demand audit's (C9): below every event, due,
+	// fan-out and pacer lane, so 25 keys a second for most of an hour never
+	// get ahead of the work a change asks for (the architect, on C9).
+	PriorityAudit = -200
 )

@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/controller/priorityqueue"
 
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
@@ -43,8 +44,9 @@ type lanes struct {
 	// visited is how many keys were passed: the audit order starts there.
 	visited int
 	// requested and finished are the on-demand audit's request and the
-	// last request recorded as run (C9).
+	// last request recorded as run (C9); mark is its stored position.
 	requested, finished time.Time
+	mark                Key
 }
 
 func (l *lanes) key(i int) Key {
@@ -80,6 +82,20 @@ func (l *lanes) AuditFinished(_ context.Context, at time.Time) error {
 	return nil
 }
 
+func (l *lanes) AuditResumeAt(_ context.Context, at time.Time) (Key, error) {
+	if !at.Equal(l.requested) {
+		return Key{}, nil
+	}
+	return l.mark, nil
+}
+
+func (l *lanes) AuditMark(_ context.Context, at time.Time, after Key) error {
+	if at.Equal(l.requested) {
+		l.mark = after
+	}
+	return nil
+}
+
 func (l *lanes) KeysAfter(_ context.Context, after Key, limit int) ([]Key, error) {
 	var out []Key
 	for i := 0; i < l.n && len(out) < limit; i++ {
@@ -96,6 +112,9 @@ type addQueue struct {
 	added []Key
 	lanes *lanes
 }
+
+// Len is the keys waiting: none, since each Add's pass follows at once.
+func (q *addQueue) Len() int { return 0 }
 
 func (q *addQueue) Add(k Key) {
 	q.added = append(q.added, k)
@@ -282,4 +301,60 @@ func TestAnOnDemandAuditPassesEveryKeyFirst(t *testing.T) {
 	version, audit, peak = run(t, p, q, t0.Add(700*time.Second), 600*time.Second)
 	assert.Positive(t, version+audit, "the other lanes resume")
 	assert.LessOrEqual(t, peak, 1, "at their own rate")
+}
+
+// TestOnDemandKeysWaitBehindEvents (C9; the architect): the on-demand lane
+// adds its keys below every other priority, so an event added during a
+// walk is passed before the next on-demand key, and it pauses while the
+// queue is deep.
+func TestOnDemandKeysWaitBehindEvents(t *testing.T) {
+	t0 := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	l := &lanes{n: 1000, requested: t0}
+	p := NewPacer(l, 0, nil)
+	q := priorityqueue.New[Key]("ondemand-test")
+	t.Cleanup(q.ShutDown)
+	p.now = func() time.Time { return t0 }
+	p.tick(t.Context(), q) // reads the request and releases the walk's first second
+	require.Equal(t, onDemandRate, q.Len())
+
+	event := Key{Kind: KindMediaFile, Namespace: "media", Name: "changed"}
+	q.Add(event)
+	got, _ := q.Get()
+	assert.Equal(t, event, got, "the event, added after them, is passed first")
+	q.Done(got)
+
+	for i := range onDemandQueueMax + 1 {
+		q.Add(Key{Kind: KindEpisode, Namespace: "media", Name: fmt.Sprintf("busy%04d", i)})
+	}
+	before := q.Len()
+	p.now = func() time.Time { return t0.Add(time.Second) }
+	p.tick(t.Context(), q)
+	assert.Equal(t, before, q.Len(), "the walk pauses while the queue is deep")
+}
+
+// TestAnOnDemandWalkResumesAfterARestart (C9; the architect): the walk's
+// position is stored a few pages behind it, so a manager that dies halfway
+// resumes there -- replaying at most those pages -- and does not pass every
+// key twice.
+func TestAnOnDemandWalkResumesAfterARestart(t *testing.T) {
+	t0 := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	l := &lanes{n: 1000, requested: t0}
+	q := &addQueue{}
+	run(t, NewPacer(l, 0, nil), q, t0, 20*time.Second) // 500 keys, then the manager dies
+	require.Len(t, q.added, 500)
+	require.NotZero(t, l.mark, "the walk's position was stored")
+	assert.Less(t, l.mark.Name, q.added[len(q.added)-1].Name, "behind the walk")
+
+	again := &addQueue{}
+	run(t, NewPacer(l, 0, nil), again, t0.Add(30*time.Second), 60*time.Second)
+	assert.Equal(t, l.requested, l.finished, "the walk finished")
+	// The position is the start of the page onDemandResumeLag pages before
+	// the one the walk was in: those pages and the current one's released
+	// part are passed twice, never the whole walk.
+	assert.LessOrEqual(t, len(again.added), 500+(onDemandResumeLag+1)*pacerPage, "it resumed: at most the lagging pages are passed twice")
+	seen := map[Key]bool{}
+	for _, k := range append(q.added, again.added...) {
+		seen[k] = true
+	}
+	assert.Len(t, seen, 1000, "every key passed")
 }
