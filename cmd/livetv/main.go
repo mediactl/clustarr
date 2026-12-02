@@ -38,6 +38,8 @@ import (
 
 	_ "github.com/KimMachineGun/automemlimit"
 	"github.com/nats-io/nats.go"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/pflag"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -107,6 +109,7 @@ func newFlags() flags {
 }
 
 func run(args []string, getenv func(string) string) int {
+	began := time.Now()
 	f := newFlags()
 	if err := f.fs.Parse(args); err != nil {
 		fmt.Fprintln(os.Stderr, "livetv:", err)
@@ -144,6 +147,10 @@ func run(args []string, getenv func(string) string) int {
 		_ = shutdown(sctx)
 	}()
 	if err := metrics.Register(ctrlmetrics.Registry); err != nil {
+		log.ErrorContext(ctx, "metrics", "err", err)
+		return exitMisconfigured
+	}
+	if err := registerRuntimeMetrics(ctrlmetrics.Registry); err != nil {
 		log.ErrorContext(ctx, "metrics", "err", err)
 		return exitMisconfigured
 	}
@@ -198,11 +205,42 @@ func run(args []string, getenv func(string) string) int {
 		defer func() { _ = srv.Close() }()
 	}
 
+	// Said once: how long after the process began Plex could be answered
+	// with what the manager last decided (ADR-0025's bar is ten seconds
+	// with the plans on record and the render stored).
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-runner.Started():
+			log.InfoContext(ctx, "livetv: serving every plan that was on record", "after", time.Since(began).Round(time.Millisecond).String())
+		}
+	}()
+
 	if err := serve(ctx, tn, runner); err != nil {
 		log.ErrorContext(ctx, "livetv: the executor stopped", "err", err)
 		return exitRetriable
 	}
 	return exitDrained
+}
+
+// registerRuntimeMetrics adds the Go runtime's and the process's series
+// (go_memstats_*, go_goroutines, process_cpu_seconds_total,
+// process_resident_memory_bytes) to r. The registry this binary serves is
+// controller-runtime's, which a manager fills with them and this binary,
+// running none, did not: the executor's first roll on talos (rev 345) left
+// its heap out of the metrics store, and its resources are to be set from
+// exactly those series. One already there is left alone.
+func registerRuntimeMetrics(r prometheus.Registerer) error {
+	for _, c := range []prometheus.Collector{
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+	} {
+		var already prometheus.AlreadyRegisteredError
+		if err := r.Register(c); err != nil && !errors.As(err, &already) {
+			return err
+		}
+	}
+	return nil
 }
 
 // wire builds the executor as it runs: the tuner over the bus's Live TV

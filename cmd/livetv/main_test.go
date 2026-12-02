@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
@@ -134,4 +135,24 @@ func TestTheVersionIsPrintedBeforeAnythingIsAsked(t *testing.T) {
 	assert.Equal(t, exitDrained, run([]string{"--version"}, func(string) string { return "" }))
 	assert.Equal(t, exitMisconfigured, run(nil, func(string) string { return "" }), "no $NATS_URL")
 	assert.Equal(t, exitMisconfigured, run([]string{"--no-such-flag"}, func(string) string { return "" }))
+}
+
+// TestTheExecutorExportsItsRuntime: the executor's resources are set from
+// its heap and its CPU, so its registry carries the Go runtime's and the
+// process's series -- which controller-runtime's registry holds only in a
+// binary that runs a manager -- and registering them where they already are
+// is no error. Falsify by serving the registry as it comes.
+func TestTheExecutorExportsItsRuntime(t *testing.T) {
+	r := prometheus.NewRegistry()
+	require.NoError(t, registerRuntimeMetrics(r))
+	require.NoError(t, registerRuntimeMetrics(r), "a registry that already carries them")
+	families, err := r.Gather()
+	require.NoError(t, err)
+	names := map[string]bool{}
+	for _, f := range families {
+		names[f.GetName()] = true
+	}
+	for _, want := range []string{"go_goroutines", "go_memstats_heap_inuse_bytes", "process_cpu_seconds_total", "process_resident_memory_bytes"} {
+		assert.True(t, names[want], "the executor exports no %s", want)
+	}
 }
