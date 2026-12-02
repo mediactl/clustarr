@@ -360,8 +360,8 @@ func TestListsOfEveryKindShareAConnection(t *testing.T) {
 }
 
 // fitGo makes v fit the Go type t where the schema allows what the type
-// does not: an int32 field holds at most its maximum (a schema cap is
-// int64's), and a duration field a duration (the schema calls it a string).
+// does not: an int32 field holds its range (a schema cap is int64's), and
+// a duration field a duration (the schema calls it a string).
 func fitGo(t reflect.Type, v any) any {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -391,6 +391,9 @@ func fitGo(t reflect.Type, v any) any {
 	case int64:
 		if t.Kind() == reflect.Int32 && x > math.MaxInt32 {
 			return int64(math.MaxInt32)
+		}
+		if t.Kind() == reflect.Int32 && x < math.MinInt32 {
+			return int64(math.MinInt32)
 		}
 	}
 	return v
