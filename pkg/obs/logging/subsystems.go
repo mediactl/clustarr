@@ -50,6 +50,7 @@ var Subsystems = []string{
 	"catalog.metadataprovider",
 	"catalog.metadatarefresh",
 	"catalog.overlayprofile",
+	"catalog.plexlibrary",
 	"catalog.qualityprofile",
 	"catalog.rootfolder",
 	"catalog.rssmatcher",

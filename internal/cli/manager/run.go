@@ -492,6 +492,12 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 	if err := mgr.Add(objectStoreMaintenance(bus, mgr.GetClient(), o)); err != nil {
 		return nil, fmt.Errorf("manager: add the object-store maintenance loop: %w", err)
 	}
+	// The poster of the library to Plex (ADR-0027): the remediation step
+	// has the loop tell it of each pass that ended well.
+	plexPoster, err := newPlexPoster(mgr, o)
+	if err != nil {
+		return nil, err
+	}
 	type step struct {
 		name string
 		add  func() error
@@ -566,6 +572,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				Triggers:            o.triggers,
 				RawSources:          o.rawSources,
 				Loop: func(r *remediation.Reconciler) {
+					tellPlexPoster(r, plexPoster)
 					if o.loopEnd != nil {
 						o.loopEnd.Loop(r)
 					}

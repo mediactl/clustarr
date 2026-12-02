@@ -148,6 +148,13 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"Secret in --namespace the manager creates with one random API key for the index agent's Torznab "+
 			"facade when it is absent; it never changes an existing one. Must name the Secret the agent's "+
 			"--facade-api-key-secret reads. Empty creates none. Defaults to $"+cli.EnvFacadeAPIKeySecret+".")
+	fs.StringVar(&d.PlexLibraryURL, "plex-library-url", d.PlexLibraryURL,
+		"API of the Plex deployment the manager posts the library to (cluster-plex's manager port, "+
+			"http://<name>-workers.<namespace>.svc:8080, with its plex.clustarr.source set to push): each file with "+
+			"its tracks and the items it is on, items' ratings and refreshes, as the loop's passes over them end "+
+			"(ADR-0027). Empty posts nothing.")
+	fs.StringVar(&d.PlexTokenSecret, "plex-token-secret", d.PlexTokenSecret,
+		"Secret in --namespace whose \"token\" key is the Plex token --plex-library-url's receiver checks.")
 	fs.StringVar(&d.TraktBaseURL, "trakt-base-url", cli.EnvOr(cli.EnvTraktBaseURL, d.TraktBaseURL),
 		"Trakt API the ImportList controller's device-code flow reaches; the import agent's syncs must name "+
 			"the same host. Empty is https://api.trakt.tv. Defaults to $"+cli.EnvTraktBaseURL+".")

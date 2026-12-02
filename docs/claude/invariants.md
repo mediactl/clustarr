@@ -130,7 +130,18 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   scaled integers for machine telemetry: `Milli` (thousandths, 23.976 fps →
   `23976`), `Centis` (hundredths), `Percent` (whole 0-100).
 - **The manager couples through Kubernetes watches; agents couple through NATS
-  only** (ADR-0019). An agent reads Kubernetes through a read-only cache, takes
+  only** (ADR-0019). The manager's one other outbound call is the post of
+  the library to Plex (ADR-0027, 2026-12-02; off unless `--plex-library-url`):
+  `app/catalog/controller/plexlibrary.Poster` is told of each pass of the
+  remediation loop that ended well over a MediaFile, Movie, Series or Episode
+  (`Reconciler.OnPassed`, chained in `internal/cli/manager`) and posts what
+  moved to cluster-plex's `/api/v1/library` routes through `pkg/plexpush`. It
+  only queues on the loop's side, writes no Kubernetes object and no library
+  row, and runs no ticker. cluster-plex reads nothing of clustarr's under its
+  `source: push`: data for Plex is a field of a posted document, never a
+  resource or a table cluster-plex reads, and the guid rules are
+  `plexlibrary`'s alone (the provider's, `ui/plex`). No agent and no ui code
+  links `pkg/plexpush`'s client (the ui takes its two provider identifiers). An agent reads Kubernetes through a read-only cache, takes
   its tasks from JetStream and answers in records, on `CLUSTARR_INTAKE` (grab
   candidates, scan observations) and in RPC replies; JetStream's nak and term
   advisories reach the manager on `CLUSTARR_TASK_EVENTS`. NATS otherwise carries
