@@ -18,8 +18,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package library
 
 import (
+	structuralschema "k8s.io/apiextensions-apiserver/pkg/apiserver/schema"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 // ListConditions is the WHERE a list with these selectors sends to the
@@ -43,3 +46,24 @@ func (s *Schema) SelectableIndexNames() map[string]string {
 	}
 	return out
 }
+
+// ApplyForTest is server-side apply of applied over live as manager, by the
+// kind's own field managers and nothing else the store does (no
+// validation, no prepare): what static ownership is proved equal to.
+func (s *Schema) ApplyForTest(live, applied *unstructured.Unstructured, manager string, status bool) (*unstructured.Unstructured, error) {
+	out, err := fieldManager(s, status).Apply(live.DeepCopy(), applied.DeepCopy(), manager, true)
+	if err != nil {
+		return nil, err
+	}
+	return out.(*unstructured.Unstructured), nil
+}
+
+// MergeForTest is a JSON merge patch of live as manager, as Patch makes it.
+func (s *Schema) MergeForTest(live *unstructured.Unstructured, patch map[string]any, manager string, status bool) *unstructured.Unstructured {
+	patched := &unstructured.Unstructured{Object: mergeJSON(runtime.DeepCopyJSON(live.Object), runtime.DeepCopyJSON(patch)).(map[string]any)}
+	decode(s, patched)
+	return fieldManager(s, status).UpdateNoErrors(live.DeepCopy(), patched, manager).(*unstructured.Unstructured)
+}
+
+// StructuralForTest is the kind's structural schema.
+func (s *Schema) StructuralForTest() *structuralschema.Structural { return s.structural }
