@@ -173,6 +173,17 @@ type wakeTable struct {
 // with it: it holds whichever this says.
 const StartUpPass = true
 
+// moment is the passes' clock (the reconciler's, set as clock), and the
+// process's while none was set, as in a table a test builds alone: the
+// start's judge times the lease on it, so a pass and the judge read one
+// clock (test/guards' clock rule).
+func (w *wakeTable) moment() time.Time {
+	if w != nil && w.clock != nil {
+		return w.clock()
+	}
+	return time.Now()
+}
+
 func newWakeTable() *wakeTable {
 	w := &wakeTable{
 		now: map[Key]wakeNote{}, later: map[Key]uint8{}, names: map[string]struct{}{}, raw: map[string]struct{}{}, index: map[string]uint8{},

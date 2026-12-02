@@ -221,13 +221,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	// What this pass leaves its next (read when no source asks meanwhile: a
 	// due time's requeue is the timer's, anything sooner a retry), and what
 	// it leaves on record (floors.go).
-	now := time.Now
-	if r.Clock != nil {
-		now = r.Clock
-	}
 	r.wakes.ended(ctx, k, began, info, reconcileResult{
 		after: res.RequeueAfter, timed: res.Priority != nil && *res.Priority == PriorityTimed,
-	}, err, now())
+	}, err, r.wakes.moment())
 	return res, err
 }
 
@@ -722,7 +718,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// version and holds its early handled versions for the reckoning.
 		r.wakes.awaitResources()
 		if err := mgr.Add(k8s.LeaderOnly(func(ctx context.Context) error {
-			sh.leaseHeld(time.Now()) // a leader-only runnable starts once the lease is held
+			sh.leaseHeld(r.wakes.moment()) // a leader-only runnable starts once the lease is held
 			log := logging.FromContext(logging.Subsystem(ctx, "remediation"))
 			r.wakes.mu.Lock()
 			r.wakes.log = log

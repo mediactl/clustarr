@@ -21,7 +21,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
@@ -276,7 +275,7 @@ func (w *wakeTable) windowGranted(k Key) {
 	}
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
-	if sh.closed || sh.leased.IsZero() || time.Now().Before(sh.leased) {
+	if sh.closed || sh.leased.IsZero() || w.moment().Before(sh.leased) {
 		return
 	}
 	if sh.woke == nil {

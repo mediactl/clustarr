@@ -294,7 +294,7 @@ func (r *Reconciler) DryRun(ctx context.Context, o client.Object) ([]Key, bool) 
 func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error), list func(ctx context.Context, m *watchMux) ([]client.Object, error)) error {
 	sh := w.shadow
 	r := sh.reader
-	sh.leaseHeld(time.Now())
+	sh.leaseHeld(w.moment())
 	// Whatever becomes of the reckoning, the handled versions held for it
 	// are written when it is over (resources.go).
 	defer w.releaseHandled()

@@ -478,7 +478,9 @@ func TestATimerAnExplainedPassAskedForIsExplained(t *testing.T) {
 	w, ws, _, get := shadowHarness(t, start)
 	require.NoError(t, w.reckon(ctx, ws, get, nil))
 	missed := func() float64 { return counted(t, metrics.StartShadowMissedTotal, "Episode", "apply") }
-	wrote := func() *passInfo { return &passInfo{wrote: true, by: "apply", fields: []string{"downloadPhase{Assigned>Downloading}"}} }
+	wrote := func() *passInfo {
+		return &passInfo{wrote: true, by: "apply", fields: []string{"downloadPhase{Assigned>Downloading}"}}
+	}
 	pass := func(k Key, triggers []string, info *passInfo, at time.Time, asks time.Duration) {
 		res := reconcileResult{}
 		if asks > 0 {
