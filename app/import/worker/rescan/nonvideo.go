@@ -521,7 +521,7 @@ func MatchBook(rel string, cands []BookCandidate) ItemMatch {
 		p, err := release.ParseKind(base, commonv1.MediaKindBook)
 		if err != nil || p.Book == nil {
 			return unmatchedLayout("a book file must sit at <author>/<title>/<file> or <author>/<title>.<ext> " +
-				"under the root folder, or be named \"Author - Title (Year) [FORMAT]\"")
+				"under the root folder, or be named \"Author - Title\" (tags such as \"(2021) [EPUB]\" may follow)")
 		}
 		author, title, year = p.Book.Author, p.Book.Title, p.Book.Year
 	}
