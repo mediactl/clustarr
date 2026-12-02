@@ -71,6 +71,17 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
     `library.change` with its own statements
     (`TestTheTablesAreTheContractClusterPlexReads` runs them). Change both
     repositories together.
+- **The Live TV executor decides nothing and writes no Kubernetes object**
+  (ADR-0025 part 8). `cmd/livetv` serves the tuner Config the manager's
+  provider controller wrote as a plan record, whole or not at all, and says
+  what it serves in a status record; a plan it cannot apply leaves the
+  provider served as it was. Its only use of the Kubernetes API is `get` on
+  the Secrets a plan names, under a namespace Role of that one rule
+  (`TestTheExecutorReadsSecretsAndNothingElse`). It links no controller, no
+  controller-runtime manager or cache and no library store, and the manager
+  links no tuner, relay or executor (`TestTheExecutorLinksNoManagerCode`,
+  `TestTheManagerLinksNoTuner`). No credential is ever in a plan or a status
+  record (`TestAPlanCarriesTheWholeConfigAndNoCredential`).
 - **The manager is the only writer of every CR and Secret** (ADR-0019). Agents,
   markers and transcode pods write no Kubernetes object: an agent's client is
   read-only (`k8s.ReadOnly`, which counts a refused write in

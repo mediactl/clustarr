@@ -193,6 +193,17 @@
 - [ ] **Step 2: Run** `make e2e` — Expected: PASS.
 - [ ] **Step 3: Commit.**
 
+> **As built, 2026-12-02 (tasks 1 to 8 and 10):** 8aae04cc (1), 74285a12 (2),
+> 5d1f6771 (3), 49720ab9 (4), e615dffc (5), 0fc0395b (the architect's
+> follow-ups: a plan that changes nothing served is named at once; the plan's
+> size, a cut status record and an unstorable playlist are said), 6d2b7008
+> (6 to 8, one commit: the manager without the tuner is only deployable with
+> the chart's executor). The binary is one `cmd/livetv/main.go`, as
+> `cmd/markers` is, not `internal/cli/livetv`; "serve the persisted render at
+> a start" needed no code (`TestAProviderStartsFromItsCache` already pins
+> it); the executor's Role is hand-written in `config/rbac` and the chart,
+> not generated. Task 9 (kind) is not done.
+
 ### Task 10: The records
 
 **Files:**

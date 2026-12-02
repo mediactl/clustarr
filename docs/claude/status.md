@@ -767,6 +767,33 @@ releases), the poster in `test/e2e` with a stand-in receiver, the cutover
 on talos, then the deletion of cluster-plex's watch, `CLUSTARR_LIBRARY_DSN`
 and its read-only role.
 
+**The Live TV executor (ADR-0025 part 8, E1; 2026-12-02): built, not
+deployed, not proven on kind.** Owner, asked whether to raise the manager's
+CPU limit: "avoid heavy work in the manager ... the Live TV tuner and relay
+should likely be moved". `cmd/livetv` is a sixth binary on the clustarr image
+holding the tuner, its relay and its renders; the manager keeps the three
+IPTV controllers and links none of them. Between the two are two record
+buckets: the provider controller writes each provider's whole tuner Config,
+credentials left out, as a plan (`clustarr-livetv-plans`), and the executor
+publishes each provider's status (`clustarr-livetv-status`); the executor
+reads no custom resource and gets only the Secrets a plan names. Design
+`docs/superpowers/specs/2026-12-02-livetv-executor-design.md`, plan
+`docs/superpowers/plans/2026-12-02-livetv-executor.md` (tasks 1 to 8 and 10
+done; its ledger is `.superpowers/sdd/2026-12-02-livetv-executor/`), record
+`docs/claude/livetv.md`. Proven by unit tests, the three controllers'
+envtests, an envtest of the manager's step beside an executor with only the
+bus between them, and the command's own wiring test. **Left:** the kind
+proof (`test/e2e`: cluster-plex reads the same URLs; a restarted executor
+serves the previous lineup within 10 s), the architect's whole-change
+review, and the roll. **The roll is one step:** a chart cut from main (the
+executor's Deployment, ServiceAccount and Role, the Service's selector, the
+manager's role without the endpoint publisher's verbs and with watch on
+endpointslices) with the manager's and the executor's images of one build;
+a manager of this build under an older chart serves no Live TV. talos runs
+chart 0.6.19's RBAC on purpose (the usenet fleet), so that roll also means
+deciding the fleet. E2 (the executor's footprint: the enricher, a streaming
+XMLTV parse, measured resources) follows it.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

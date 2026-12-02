@@ -19,6 +19,8 @@ The design is `docs/superpowers/specs/2026-10-06-manager-agent-split-design.md`.
 
 ## Decision
 
+- **Six binaries since ADR-0025 part 8 (2026-12-02):** `cmd/livetv`, the Live TV executor, in the
+  `clustarr` image -- the tuner, relay and renders the manager held until then.
 - **Five binaries, two images.** `cmd/manager` and `cmd/ui` (static, `CGO_ENABLED=0`, in the
   distroless `clustarr` image, `images/Dockerfile.clustarr`); `cmd/agent` (cgo, for the SQLite
   piece completion seeding torrents rely on, R13), `cmd/markers` and `cmd/transcode` (in the
