@@ -24,6 +24,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -38,6 +40,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
 
@@ -178,9 +181,9 @@ func TestARaisedVersionRebuildsTheIndex(t *testing.T) {
 	defer stop()
 	assert.Empty(t, r.keys("saga:true"), "the old extractor's rows are gone")
 	assert.Equal(t, []string{"x"}, r.keys("SAGA:TRUE"), "the new extractor's rows are there at Ready")
-	set, _, err := r.store.IndexState(t.Context(), r.sch)
+	_, versions, err := r.store.IndexState(t.Context(), r.sch)
 	require.NoError(t, err)
-	assert.Equal(t, raised.SetVersion(issueGVK), set)
+	assert.Equal(t, map[string]library.IndexVersion{"shelf": {Version: 2}}, versions, "recorded at its new version, built")
 }
 
 // TestTheIndexCatchesUpPastTheTrim: what was written and deleted while no
@@ -195,7 +198,7 @@ func TestTheIndexCatchesUpPastTheTrim(t *testing.T) {
 	r.create("b")
 	r.eventually("saga:true", "a", "b")
 	stop()
-	_, indexed, err := r.store.IndexState(t.Context(), r.sch)
+	indexed, _, err := r.store.IndexState(t.Context(), r.sch)
 	require.NoError(t, err)
 
 	r.create("c")
@@ -205,8 +208,17 @@ func TestTheIndexCatchesUpPastTheTrim(t *testing.T) {
 	_, _, err = r.store.Changes(t.Context(), r.sch, indexed)
 	require.True(t, apierrors.IsResourceExpired(err), "the feed is trimmed past where the rows were indexed through: %v", err)
 
+	starts := counterValue(t, metrics.LibraryFeedCatchups.WithLabelValues("Issue", "index", "start"))
 	stop = r.run(reg)
 	defer stop()
+	assert.Equal(t, starts+1, counterValue(t, metrics.LibraryFeedCatchups.WithLabelValues("Issue", "index", "start")), "the start's catch-up is counted (A1-2)")
 	assert.Equal(t, []string{"c"}, r.keys("saga:true"), "the writes are caught up by version and the delete by the anti-join, at Ready")
 	assert.Equal(t, []string{"a"}, r.keys("saga:false"))
+}
+
+func counterValue(t *testing.T, c prometheus.Counter) float64 {
+	t.Helper()
+	var m dto.Metric
+	require.NoError(t, c.Write(&m))
+	return m.GetCounter().GetValue()
 }

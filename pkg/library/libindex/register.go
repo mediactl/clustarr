@@ -23,11 +23,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package libindex
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"sort"
-	"strings"
 	"sync"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -61,7 +58,10 @@ func Register(gvk schema.GroupVersionKind, name string, version int, fn Func) {
 // Registered is the default registry's indexes of gvk, by name.
 func Registered(gvk schema.GroupVersionKind) map[string]Func { return Default.Registered(gvk) }
 
-// Register adds an index of gvk; a name registered twice is a bug.
+// Register adds an index of gvk. The same name at the same version again
+// replaces its function: a process that builds a second manager (a test
+// binary) registers its indexes again. The same name at another version is
+// a bug.
 func (r *Registry) Register(gvk schema.GroupVersionKind, name string, version int, fn Func) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -71,8 +71,8 @@ func (r *Registry) Register(gvk schema.GroupVersionKind, name string, version in
 	if r.kinds[gvk] == nil {
 		r.kinds[gvk] = map[string]entry{}
 	}
-	if _, dup := r.kinds[gvk][name]; dup {
-		panic(fmt.Sprintf("libindex: %s index %q registered twice", gvk.Kind, name))
+	if was, dup := r.kinds[gvk][name]; dup && was.version != version {
+		panic(fmt.Sprintf("libindex: %s index %q registered at versions %d and %d", gvk.Kind, name, was.version, version))
 	}
 	r.kinds[gvk][name] = entry{version: version, fn: fn}
 }
@@ -100,16 +100,14 @@ func (r *Registry) Kinds() []schema.GroupVersionKind {
 	return out
 }
 
-// SetVersion names gvk's set of indexes: a hash of its sorted (name,
-// version) pairs. A change of it rebuilds the kind's rows.
-func (r *Registry) SetVersion(gvk schema.GroupVersionKind) string {
+// Versions is gvk's indexes' versions, by name: the indexer rebuilds an
+// index whose stored version differs.
+func (r *Registry) Versions(gvk schema.GroupVersionKind) map[string]int {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	lines := make([]string, 0, len(r.kinds[gvk]))
+	out := map[string]int{}
 	for name, e := range r.kinds[gvk] {
-		lines = append(lines, fmt.Sprintf("%s=%d", name, e.version))
+		out[name] = e.version
 	}
-	sort.Strings(lines)
-	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
-	return hex.EncodeToString(sum[:8])
+	return out
 }

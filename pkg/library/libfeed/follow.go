@@ -28,12 +28,16 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // Follower follows one kind's feed from a cursor until its context ends.
 type Follower struct {
 	Store  *library.Store
 	Schema *library.Schema
+	// Consumer names the follower in its catch-up count and its logs
+	// (clustarr_library_feed_catchups_total's consumer).
+	Consumer string
 	// Poll is the fallback read when no notification comes; zero is
 	// library.DefaultPollInterval.
 	Poll time.Duration
@@ -65,15 +69,22 @@ func (f *Follower) Run(ctx context.Context, cursor int64) {
 		for ctx.Err() == nil {
 			changes, next, err := f.Store.Changes(ctx, f.Schema, cursor)
 			if apierrors.IsResourceExpired(err) {
-				if cursor, err = f.Expired(ctx); err != nil {
-					log.Error("the feed's catch-up failed; it is tried again", "kind", f.Schema.GVK.Kind, "err", err)
+				// Behind the trim: never skipped silently (the ADR-0025
+				// batch, A1-2). Counted when the catch-up begins, so one
+				// that keeps failing still shows.
+				metrics.LibraryFeedCatchups.WithLabelValues(f.Schema.GVK.Kind, f.Consumer, "expired").Inc()
+				log.Info("the cursor is behind the feed's trim; catching up by version", "kind", f.Schema.GVK.Kind, "consumer", f.Consumer, "cursor", cursor)
+				caught, err := f.Expired(ctx)
+				if err != nil {
+					log.Error("the feed's catch-up failed; it is tried again", "kind", f.Schema.GVK.Kind, "consumer", f.Consumer, "err", err)
 					break
 				}
+				cursor = caught
 				continue
 			}
 			if err != nil {
 				if ctx.Err() == nil {
-					log.Error("reading the feed failed; it is read again", "kind", f.Schema.GVK.Kind, "err", err)
+					log.Error("reading the feed failed; it is read again", "kind", f.Schema.GVK.Kind, "consumer", f.Consumer, "err", err)
 				}
 				break
 			}
@@ -85,7 +96,10 @@ func (f *Follower) Run(ctx context.Context, cursor int64) {
 			}
 			if err := f.Handle(ctx, changes, next); err != nil {
 				if ctx.Err() == nil {
-					log.Error("a window of the feed was not taken; it is read again", "kind", f.Schema.GVK.Kind, "err", err)
+					// The error names the change that failed; a change that
+					// never succeeds holds the kind here, and the consumer's
+					// lag shows it.
+					log.Error("a window of the feed was not taken; it is read again", "kind", f.Schema.GVK.Kind, "consumer", f.Consumer, "cursor", cursor, "err", err)
 				}
 				break
 			}

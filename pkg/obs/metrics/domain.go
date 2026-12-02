@@ -329,6 +329,16 @@ var (
 		"How long the library indexer has been behind the kind's change feed, by kind; 0 at the head.", "kind")
 	// LibraryIndexRowsWritten counts the objects whose index rows the
 	// indexer wrote (each object's rows replaced whole), by kind.
+	// LibraryFeedCatchups counts a consumer's catch-ups of a kind's feed by
+	// version (the ADR-0025 batch, A1-2): cause "start" for a start's,
+	// "expired" for a cursor found behind the trim. Never skipped silently.
+	LibraryFeedCatchups = newCounterVec("clustarr_library_feed_catchups_total",
+		"Catch-ups of a library kind's change feed by version, by kind, consumer and cause (start, expired).", "kind", "consumer", "cause")
+	// LibraryIndexRebuildSeconds is how long the last rebuild of a kind's
+	// changed indexes took (B2b): reported on its own, so a rebuild cannot
+	// hide inside a start (the ADR-0025 batch, A1-21).
+	LibraryIndexRebuildSeconds = newGaugeVec("clustarr_library_index_rebuild_seconds",
+		"Duration of the last rebuild of a library kind's changed field indexes, in seconds, by kind.", "kind")
 	LibraryIndexRowsWritten = newCounterVec("clustarr_library_index_rows_written_total",
 		"Objects whose library index rows the indexer wrote, by kind.", "kind")
 	LibraryOwnershipErrors = newCounterVec("clustarr_library_ownership_errors_total",
