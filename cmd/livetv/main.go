@@ -175,8 +175,9 @@ func run(args []string, getenv func(string) string) int {
 
 	tn, runner := wire(bus, secrets, *f.bind, need["POD_NAME"])
 
-	// /readyz is green once the tuner listens and every plan on record is
-	// applied: from then Plex is answered with what the manager last decided.
+	// /readyz is green once the tuner listens and serves every plan that was
+	// on record: from then Plex is answered with what the manager last
+	// decided, and never a 404 for a device a provider's status names.
 	if *f.metricsAddr != "" {
 		mux := http.NewServeMux()
 		mux.Handle("/metrics", promhttp.HandlerFor(ctrlmetrics.Registry, promhttp.HandlerOpts{}))
@@ -264,10 +265,10 @@ func named(what string, err error) error {
 	return errors.New(what + " stopped")
 }
 
-// ready reports whether the tuner listens and every plan that was on record
-// at the start is applied.
+// ready reports whether the tuner listens and serves every plan that was on
+// record at the start.
 func ready(tn *tuner.Tuner, runner *executor.Runner) bool {
-	for _, ch := range []<-chan struct{}{tn.Listening(), runner.Synced()} {
+	for _, ch := range []<-chan struct{}{tn.Listening(), runner.Started()} {
 		select {
 		case <-ch:
 		default:
