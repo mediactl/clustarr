@@ -40,8 +40,8 @@ KUSTOMIZE="$(go env GOPATH)/bin/kustomize"
 
 # Every workload readiness waits on, in the order it is most useful to see
 # fail: the stubs first (a broken fixture image is the cheapest failure), then
-# the Clustarr workloads (config/manager: the manager, six agents, markers and
-# the ui). The autoscaled ones keep a replica in e2e
+# the Clustarr workloads (config/manager: the manager, six agents, markers,
+# the ui and the Live TV executor). The autoscaled ones keep a replica in e2e
 # (config/e2e/autoscale-e2e-patch.yaml), so each has a rollout to wait on.
 WORKLOADS=(
   deployment/tmdb-stub
@@ -59,6 +59,7 @@ WORKLOADS=(
   deployment/agent-caption
   deployment/markers
   deployment/ui
+  deployment/livetv
   statefulset/nats
 )
 
@@ -108,6 +109,18 @@ kubectl --context "${CONTEXT}" -n cnpg-system rollout status deployment/cnpg-clo
 log "applying config/e2e"
 "${KUSTOMIZE}" build config/e2e | kubectl --context "${CONTEXT}" apply --server-side --force-conflicts -f - \
   || die "config/e2e apply failed"
+
+# Every image is tagged :dev and pulled IfNotPresent, so on a cluster that
+# already ran a suite the apply above changes no pod template and every pod
+# goes on running the image it started with: on 2026-12-02 a manager built
+# 90 minutes and two fixes earlier judged the executor's scenario. The
+# Deployments are restarted so that what is tested is what was just loaded.
+log "restarting the workloads onto the images just loaded"
+for workload in "${WORKLOADS[@]}"; do
+  [[ "${workload}" == deployment/* ]] || continue
+  kubectl --context "${CONTEXT}" -n "${NAMESPACE}" rollout restart "${workload}" >/dev/null \
+    || die "${workload} could not be restarted"
+done
 
 log "seeding the probe clip into ${CLUSTARR_DATA_DIR}/.e2e-fixtures"
 mkdir -p "${CLUSTARR_DATA_DIR}"
