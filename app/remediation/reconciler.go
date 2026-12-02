@@ -729,7 +729,12 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if pr, ok := r.Start.(PacerReader); ok && r.Progress != nil {
 		r.fanOut = &FanOut{w: r.wakes}
 		b = b.WatchesRawSource(r.fanOut)
-		b = b.WatchesRawSource(r.wakes.tagSource(TriggerPacer, NewPacer(pr, r.AuditPeriod, r.fanOut)))
+		// The pacer tags each lane's adds with its own trigger.
+		r.wakes.named(TriggerPacer)
+		r.wakes.named(TriggerVersion)
+		pacer := NewPacer(pr, r.AuditPeriod, r.fanOut)
+		pacer.w = r.wakes
+		b = b.WatchesRawSource(pacer)
 	}
 	if r.Progress != nil && r.Start != nil {
 		b = b.WatchesRawSource(r.wakes.tagSource(triggerOwed, owedSource{reader: r.Start}))

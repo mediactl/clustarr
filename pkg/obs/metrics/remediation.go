@@ -168,6 +168,11 @@ var (
 	// was audited: the audit-age line is under 1.5 audit periods.
 	AuditOldestSeconds = newGaugeVec("clustarr_audit_oldest_seconds",
 		"Seconds since the longest-unaudited passed key was last audited by the remediation pacer; 0 before any audit.")
+	// AuditStuckKeys is the keys the audit lane leaves alone for a period:
+	// released three times within half a period without a stamp (a pass
+	// that keeps failing, retried by its error path).
+	AuditStuckKeys = newGaugeVec("clustarr_audit_stuck_keys",
+		"Keys the remediation pacer's audit lane leaves for a period after three releases whose passes never stamped audited_at.")
 	// AuditPeriodSeconds is the audit lane's period (--audit-period).
 	AuditPeriodSeconds = newGaugeVec("clustarr_audit_period_seconds",
 		"The remediation pacer's audit period in seconds: every key is audited once per period.")

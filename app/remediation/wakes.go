@@ -53,9 +53,11 @@ const (
 	// TriggerRetry is the pass before asking to run again soon: a planner's
 	// Again, a conflict, a paced write, a transient fault's backoff.
 	TriggerRetry = "retry"
-	// TriggerPacer is the pacer's version and audit lanes (C3); TriggerAudit
-	// is its on-demand lane (C9). A pass by either stamps audited_at.
-	TriggerPacer = "pacer"
+	// TriggerPacer is the pacer's audit lane (C3) and TriggerVersion its
+	// version lane; TriggerAudit is its on-demand lane (C9). A pass by any
+	// stamps audited_at; an audit-lane pass that writes is drift (C4).
+	TriggerPacer   = "pacer"
+	TriggerVersion = "version"
 	// TriggerDue is the due loader's (C2): a key's due time, read from its
 	// progress row. The judge reads it as it reads the timer.
 	TriggerDue = "due"

@@ -63,7 +63,16 @@ const (
 const (
 	laneVersion = "version"
 	laneAudit   = "audit"
+	// pacerStuckAfter is how many releases of one key within half a period
+	// the audit lane makes before it leaves the key a whole period: a key
+	// whose pass keeps failing keeps its old audited_at, stays first in the
+	// order and is retried by the error path already (the architect, on C3).
+	pacerStuckAfter = 3
 )
+
+// laneTrigger is each lane's trigger: the audit lane's passes are the
+// drift line's (C4); the version lane's write by design.
+var laneTrigger = map[string]string{laneVersion: TriggerVersion, laneAudit: TriggerPacer}
 
 // PacerReader is what the pacer reads of the progress rows (the manager's
 // storeStart).
@@ -82,8 +91,14 @@ type Pacer struct {
 	reader PacerReader
 	period time.Duration
 	fanOut *FanOut
+	// w tags each lane's adds with its trigger; nil adds untagged.
+	w *wakeTable
 	// now is the clock; nil is time.Now.
 	now func() time.Time
+	// audits is, per key the audit lane released, its releases and the
+	// last; stuck is when a key it left alone may be released again.
+	audits map[Key]auditRelease
+	stuck  map[Key]time.Time
 
 	keys          int
 	versionAfter  Key
@@ -104,7 +119,14 @@ func NewPacer(r PacerReader, period time.Duration, fanOut *FanOut) *Pacer {
 	if period <= 0 {
 		period = DefaultAuditPeriod
 	}
-	return &Pacer{reader: r, period: period, fanOut: fanOut, recent: map[Key]time.Time{}, versionsByKey: PlannersVersions()}
+	return &Pacer{reader: r, period: period, fanOut: fanOut, recent: map[Key]time.Time{}, versionsByKey: PlannersVersions(),
+		audits: map[Key]auditRelease{}, stuck: map[Key]time.Time{}}
+}
+
+// auditRelease is the audit lane's account of one key.
+type auditRelease struct {
+	n    int
+	last time.Time
 }
 
 // Start implements source.TypedSource: the pacer runs until ctx ends.
@@ -164,6 +186,13 @@ func (p *Pacer) tick(ctx context.Context, q workqueue.TypedRateLimitingInterface
 			delete(p.recent, k)
 		}
 	}
+	for k, until := range p.stuck {
+		if !now.Before(until) {
+			delete(p.stuck, k)
+			delete(p.audits, k)
+		}
+	}
+	metrics.AuditStuckKeys.WithLabelValues().Set(float64(len(p.stuck)))
 	if p.fanOut.Pending() > 0 {
 		return
 	}
@@ -179,12 +208,16 @@ func (p *Pacer) tick(ctx context.Context, q workqueue.TypedRateLimitingInterface
 		p.credit[0] = 0
 	}
 	if p.credit[1] >= 1 {
-		if k, ok := p.nextAudit(ctx); ok {
-			p.release(q, k, laneAudit, now)
-			p.credit[1]--
+		k, ok := p.nextAudit(ctx)
+		if !ok {
+			p.credit[1] = 0
 			return
 		}
-		p.credit[1] = 0
+		if p.stuckAudit(k, now) {
+			return // left a period from now; the next tick takes the next key
+		}
+		p.release(q, k, laneAudit, now)
+		p.credit[1]--
 	}
 }
 
@@ -227,7 +260,9 @@ func (p *Pacer) nextAudit(ctx context.Context) (Key, bool) {
 			return Key{}, false
 		}
 		for _, k := range page {
-			if _, seen := p.recent[k]; !seen {
+			_, seen := p.recent[k]
+			_, stuck := p.stuck[k]
+			if !seen && !stuck {
 				p.auditBuf = append(p.auditBuf, k)
 			}
 		}
@@ -240,8 +275,32 @@ func (p *Pacer) nextAudit(ctx context.Context) (Key, bool) {
 	return k, true
 }
 
+// stuckAudit counts one more audit release of k and reports whether k is
+// to be left alone: released pacerStuckAfter times within half a period
+// (its pass never stamped audited_at, so it came straight back), it is left
+// a whole period. A key that comes back only after half a period was
+// stamped in between: its count starts again.
+func (p *Pacer) stuckAudit(k Key, now time.Time) bool {
+	if _, ok := p.stuck[k]; ok {
+		return true
+	}
+	a := p.audits[k]
+	if a.n == 0 || now.Sub(a.last) >= p.period/2 {
+		a = auditRelease{}
+	}
+	a.n++
+	a.last = now
+	p.audits[k] = a
+	if a.n > pacerStuckAfter {
+		p.stuck[k] = now.Add(p.period)
+		return true
+	}
+	return false
+}
+
 func (p *Pacer) release(q workqueue.TypedRateLimitingInterface[Key], k Key, lane string, now time.Time) {
 	p.recent[k] = now
+	q = p.w.tag(q, laneTrigger[lane])
 	if pq, ok := q.(priorityqueue.PriorityQueue[Key]); ok {
 		pq.AddWithOpts(priorityqueue.AddOpts{Priority: new(handler.LowPriority)}, k)
 	} else {
