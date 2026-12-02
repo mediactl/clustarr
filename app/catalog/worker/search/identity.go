@@ -27,6 +27,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/identity"
 	"github.com/mediactl/clustarr/app/catalog/itemread"
 	"github.com/mediactl/clustarr/app/catalog/worker/titleindex"
 	"github.com/mediactl/clustarr/pkg/decision"
@@ -312,21 +313,7 @@ func idQueryIndexers(outcomes []schema.SearchOutcome) map[string]bool {
 	return out
 }
 
+// appendTitles is identity.AppendTitles.
 func appendTitles(dst []string, titles ...string) []string {
-	for _, t := range titles {
-		if t == "" {
-			continue
-		}
-		dup := false
-		for _, have := range dst {
-			if have == t {
-				dup = true
-				break
-			}
-		}
-		if !dup {
-			dst = append(dst, t)
-		}
-	}
-	return dst
+	return identity.AppendTitles(dst, titles...)
 }

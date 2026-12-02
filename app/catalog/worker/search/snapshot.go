@@ -27,6 +27,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/itemread"
 	"github.com/mediactl/clustarr/pkg/decision"
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events"
@@ -87,7 +88,7 @@ func (w *Worker) snapshot(ctx context.Context, ns string, ref commonv1.MediaRef)
 		}
 		snap.Target.Identity = MovieIdentity(&m)
 		snap.Target.Identity.Namesakes = w.namesakes(ctx, ns, &m)
-		snap.Owner = ownerRef(string(commonv1.MediaKindMovie), &m)
+		snap.Owner = itemread.Ref(&m)
 
 	case commonv1.MediaKindEpisode:
 		var e catalogv1alpha1.Episode
@@ -154,7 +155,7 @@ func (w *Worker) snapshot(ctx context.Context, ns string, ref commonv1.MediaRef)
 			snap.Target.OriginalLanguageTag = md.OriginalLanguage
 		}
 		snap.Target.Identity = EpisodeIdentity(&s, &e)
-		snap.Owner = ownerRef(string(commonv1.MediaKindSeries), &s)
+		snap.Owner = itemread.Ref(&s)
 		snap.Target.Identity.SceneMappings, snap.Target.Identity.SceneSeasonNames = SceneReadings(ctx, w.Client, w.SceneMaps, &s, scene)
 		snap.Target.Identity.Numbering = SeriesNumbering(ctx, w.Client, &s)
 		// This is a search for exactly one episode, so a whole-season pack
