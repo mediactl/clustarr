@@ -742,6 +742,19 @@ trailers agent runs on the native image, and the `trailers` image,
 placed). Deploying needs `image.trailers` deleted from talos's values first:
 the chart's schema refuses it.
 
+**The manager tells Plex what no metadata agent can set (ADR-0027,
+2026-12-02), built in both repositories, not deployed, not proven on kind.**
+`app/catalog/controller/plexitems` pushes each Movie's and Series' two
+sortable ratings to cluster-plex's `PUT /api/v1/items` (`pkg/plexitems`; chart
+`manager.plexItems`, on with `cluster-plex.enabled`), and cluster-plex keeps
+them (`pkg/plexextras`, `clusterplex.item_extras`) and puts them back when
+Plex reports an item's refresh finished, in place of its 10-minute pass over
+clustarr's resources. The two halves deploy together: a cluster-plex with the
+route has no ratings pass of its own. Next slices, in order: the item's
+`version` (the manager says when the agent's answer changed, replacing
+cluster-plex's watch-driven refreshes), then the library push (files, markers,
+labels), collections and hub layouts, Live TV, the intel-work annotation.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

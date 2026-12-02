@@ -637,6 +637,24 @@ manager:
   # publishes nothing. With cluster-plex's CPU pool on, set it to
   # <release namespace>/clustarr-intel-work.
   intelWorkLease: ""
+  # What Plex holds of a Movie and a Series that no metadata agent can set
+  # (ADR-0027): the two ratings Plex sorts a library, a smart collection and
+  # its Top Rated hub by, which PMS takes from no custom provider and erases
+  # at every metadata refresh. The manager tells cluster-plex's items route
+  # (PUT /api/v1/items on its manager port) each item's when they change and
+  # everything at a start; cluster-plex keeps what it is told and puts it
+  # back after each refresh. On with cluster-plex.enabled, at the subchart's
+  # workers Service; url names another Plex deployment's API, and tokenSecret
+  # the Secret in the release's namespace holding the Plex token it checks
+  # under "token" (default: cluster-plex.plex.clustarr.tokenSecret). It needs
+  # a cluster-plex image with the route (2026-12-02 on); against an older one
+  # the push fails, is retried every 5 minutes, and Plex keeps no rating
+  # after a refresh, since that image's own ratings pass is gone with this
+  # manager's subchart.
+  plexItems:
+    enabled: true
+    url: ""
+    tokenSecret: ""
   # The memory limit a download engine pod gets when its DownloadClient's
   # spec.resources sets none (--engine-memory-limit-torrent/-usenet); the
   # engine's Go memory limit is 90% of it, and it requests 512Mi (or the limit,
