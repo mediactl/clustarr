@@ -523,3 +523,49 @@ func TestATimerAnExplainedPassAskedForIsExplained(t *testing.T) {
 	pass(ep("early-fire"), timer, wrote(), now.Add(time.Minute), 0)
 	assert.Equal(t, m0+3, missed(), "the live wake's own timer was judged")
 }
+
+// TestADueWakeIsExplainedByTheDueSet (the ADR-0025 batch, C2): with C2's
+// truncation a due beyond the window returns through the loader with the
+// trigger due, not timer, and the judge reads it as it reads the timer: a
+// pass the due alone brought about is explained when its key was in the
+// start's due set, or when an explained pass of this start asked for that
+// due (T1's rule); a due pass of a key neither covers is a miss.
+func TestADueWakeIsExplainedByTheDueSet(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	ep := func(n string) Key { return media(KindEpisode, n) }
+	known := map[Key]bool{ep("in-due-set"): true, ep("asked"): true, ep("neither"): true}
+	start := &recordedStart{
+		cursors: map[string]StoredCursor{kindSource("MediaFile"): {Floor: 10}},
+		head:    map[string]int64{"MediaFile": 10},
+		known:   known,
+		due:     []Key{ep("in-due-set")},
+	}
+	w, ws, _, get := shadowHarness(t, start)
+	require.NoError(t, w.reckon(ctx, ws, get, nil))
+	missed := func() float64 { return counted(t, metrics.StartShadowMissedTotal, "Episode", "apply") }
+	wrote := func() *passInfo {
+		return &passInfo{wrote: true, by: "apply", fields: []string{"downloadPhase{Assigned>Downloading}"}}
+	}
+	pass := func(k Key, triggers []string, info *passInfo, at time.Time, asks time.Duration) {
+		res := reconcileResult{}
+		if asks > 0 {
+			res = reconcileResult{after: asks, timed: true}
+		}
+		w.ended(withTriggers(ctx, triggers), k, 0, info, res, nil, at)
+	}
+	due, live := []string{TriggerDue}, []string{"own/Episode"}
+	m0 := missed()
+
+	pass(ep("in-due-set"), due, wrote(), now, 0)
+	assert.Equal(t, m0, missed(), "a key in the start's due set was judged")
+
+	// A live wake asks for a due ten minutes on, beyond the window: the
+	// loader brings it back with the trigger due.
+	pass(ep("asked"), live, &passInfo{}, now, 10*time.Minute)
+	pass(ep("asked"), due, wrote(), now.Add(10*time.Minute), 0)
+	assert.Equal(t, m0, missed(), "a due an explained pass asked for was judged")
+
+	pass(ep("neither"), due, wrote(), now, 0)
+	assert.Equal(t, m0+1, missed(), "a due pass of a key nothing explains is a miss")
+}

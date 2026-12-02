@@ -24,3 +24,6 @@ import (
 // CollectPending is collectPending for a test: the owners reported so far,
 // collected now, with no Run and so no sweep before them.
 func CollectPending(ctx context.Context, c *Collector) (int, error) { return c.collectPending(ctx) }
+
+// DueQuery is the due loader's statement, for its plan's test.
+const DueQuery = dueQuery

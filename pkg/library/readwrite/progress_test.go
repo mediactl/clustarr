@@ -18,6 +18,7 @@ package readwrite_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -327,4 +328,40 @@ func TestAPacerPassStampsAuditedAt(t *testing.T) {
 	assert.Equal(t, first, audited, "another trigger's pass leaves audited_at alone")
 	assert.Equal(t, "p2", planners, "and records the planners that passed it")
 	assert.Equal(t, "Series/media/dune,Series/media/dune-2021", parents)
+}
+
+// TestTheDueReadIsAnIndexRange (the ADR-0025 batch, A1-7): the due
+// loader's read costs the keys that are due, not the library -- a range of
+// the partial index progress_next_due that reads no more rows than its
+// limit, over 20,000 progress rows of which 10 are due (a key with no due
+// time, NULL, is not in the index at all).
+func TestTheDueReadIsAnIndexRange(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	_, err := st.DB().ExecContext(ctx, `INSERT INTO library.progress (kind, namespace, name, uid, next_due)
+		SELECT 'Episode', 'media', 'e' || g, 'u' || g,
+			CASE WHEN g <= 10 THEN $1::timestamptz - make_interval(mins => g)
+			     WHEN g % 3 = 0 THEN NULL
+			     ELSE $1::timestamptz + make_interval(hours => g) END
+		FROM generate_series(1, 20000) g`, now)
+	require.NoError(t, err)
+	_, err = st.DB().ExecContext(ctx, `ANALYZE library.progress`)
+	require.NoError(t, err)
+
+	var plan string
+	require.NoError(t, st.DB().QueryRowContext(ctx, `EXPLAIN (ANALYZE, FORMAT JSON) `+readwrite.DueQuery, now, 1500).Scan(&plan))
+	assert.Contains(t, plan, `"Index Name": "progress_next_due"`, "the read is a range of the due index")
+	assert.NotContains(t, plan, `"Seq Scan"`, "never a scan of every key")
+	var nodes []struct {
+		Plan struct {
+			ActualRows float64 `json:"Actual Rows"`
+		} `json:"Plan"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(plan), &nodes))
+	assert.Equal(t, 10.0, nodes[0].Plan.ActualRows, "the due keys and no others")
+
+	keys, _, err := (&readwrite.Progress{DB: st.DB()}).Due(ctx, now, 1500)
+	require.NoError(t, err)
+	assert.Len(t, keys, 10)
 }

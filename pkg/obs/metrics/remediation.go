@@ -160,6 +160,15 @@ var (
 	// phase: total for every pass; an item pass also stages, item (the
 	// kind's own pass and its status apply), sets and effects (owner,
 	// 2026-10-28: about one pass in six took 6-10 s and nothing said where).
+	// RemediationDueReleasedTotal counts the keys the due loader released
+	// (the ADR-0025 batch, C2): at most 25 a second.
+	RemediationDueReleasedTotal = newCounterVec("clustarr_due_released_total",
+		"Keys the remediation due loader released to the queue at their due time, at most 25 a second.")
+	// RemediationDueLagSeconds is how far behind its due time the earliest
+	// key the loader read is: 0 unless a backlog (an outage, a shared due
+	// time) waits on the due rate.
+	RemediationDueLagSeconds = newGaugeVec("clustarr_due_lag_seconds",
+		"How far past its due time the earliest key the remediation due loader read is, in seconds; 0 when none is overdue.")
 	RemediationPassSeconds = newHistogramVec("clustarr_remediation_pass_seconds",
 		"Duration of a remediation loop pass in seconds, by key kind and phase.", durationBucketsShort, "kind", "phase")
 	// RemediationEffectSeconds is how long one item effect takes, by planner
