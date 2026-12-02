@@ -65,6 +65,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/pkg/grouplang"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/lastrun"
@@ -199,7 +200,12 @@ func Run(ctx context.Context, o Options) error {
 	o.lastWrites(ctx, mgr.GetAPIReader(), applied, childSync)
 	o.libraryStore = store
 
-	// 5. The bus.
+	// 5. The bus, and the S3 its object stores keep their bytes in
+	// (ADR-0029): the manager ensures their buckets, so it does not start
+	// without one.
+	if _, ok := s3blobs.FromEnv(); !ok {
+		return fmt.Errorf("manager: $%s is required: the object stores keep their bytes in S3 (ADR-0029)", s3blobs.EnvEndpoint)
+	}
 	bus, nc, err := busconn.Connect(o.NATSURL, "manager", busconn.WithHooks(obs.BusHooks()),
 		busconn.WithLogger(logging.FromContext(ctx)))
 	if err != nil {

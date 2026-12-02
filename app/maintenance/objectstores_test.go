@@ -29,7 +29,6 @@ import (
 
 	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -37,15 +36,16 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
+	"github.com/mediactl/clustarr/pkg/events/objects"
 	"github.com/mediactl/clustarr/pkg/lastrun"
 	"github.com/mediactl/clustarr/pkg/segments"
 	"github.com/mediactl/clustarr/pkg/segments/chromaprint"
 	"github.com/mediactl/clustarr/pkg/segments/fingerprintmeta"
 )
 
-// natsBus is a JetStream bus on an embedded server, with the raw connection
-// a test uses to write what no bus method would.
-func natsBus(t *testing.T) (*natsbus.Bus, *nats.Conn) {
+// natsBus is a JetStream bus on an embedded server, its object stores' bytes
+// in memory, with the blob store a test reaches past the bus through.
+func natsBus(t *testing.T) (*natsbus.Bus, *objects.MemoryBlobs) {
 	t.Helper()
 	dir, err := os.MkdirTemp(t.TempDir(), "jetstream")
 	require.NoError(t, err)
@@ -60,59 +60,46 @@ func natsBus(t *testing.T) (*natsbus.Bus, *nats.Conn) {
 	nc, err := nats.Connect(srv.ClientURL())
 	require.NoError(t, err)
 	t.Cleanup(nc.Close)
-	bus, err := natsbus.New(nc)
+	blobs := objects.NewMemoryBlobs(nil)
+	bus, err := natsbus.New(nc, natsbus.WithBlobs(blobs))
 	require.NoError(t, err)
-	return bus, nc
+	return bus, blobs
 }
 
-// chunkSubjects is every chunk subject of bucket's stream: one per object
-// whose chunks are stored, live or orphaned.
-func chunkSubjects(ctx context.Context, t *testing.T, bus *natsbus.Bus, bucket string) []string {
-	t.Helper()
-	s, err := bus.Subjects(ctx, "OBJ_"+bucket, "$O."+bucket+".C.>")
-	require.NoError(t, err)
-	return s
-}
-
-// TestEveryObjectStoreIsPurgedOfOrphans (ADR-0020 §5): one sweep purges the
-// orphaned chunks -- chunks no object's meta names, as a writer that died
-// mid-Put leaves -- of every object store in the topology, a store added to
-// it later included, and spares a Put younger than the grace and every live
-// object's chunks.
+// TestEveryObjectStoreIsPurgedOfOrphans (ADR-0020 §5, ADR-0029): one sweep
+// purges the orphaned blobs -- blobs no record names, as a writer that died
+// between its blob and its record leaves -- of every object store in the
+// topology, a store added to it later included, and spares a blob younger
+// than the grace and every live object's.
 func TestEveryObjectStoreIsPurgedOfOrphans(t *testing.T) {
 	ctx := t.Context()
-	bus, nc := natsBus(t)
+	bus, blobs := natsBus(t)
 	top := events.Default().ForSingleNode()
 	top.ObjectStores = append(append([]events.ObjectStoreSpec(nil), top.ObjectStores...),
 		events.ObjectStoreSpec{Name: "clustarr-added-later", Storage: events.StorageFile, MaxBytes: 64 << 20})
 	require.NoError(t, bus.Ensure(ctx, top))
 	require.GreaterOrEqual(t, len(top.ObjectStoreNames()), 3)
 
-	js, err := jetstream.New(nc)
-	require.NoError(t, err)
 	body := bytes.Repeat([]byte("live"), 64<<10)
 	for _, b := range top.ObjectStoreNames() {
 		_, err := bus.ObjectStore(b).Put(ctx, "live", bytes.NewReader(body), events.ObjectMeta{})
 		require.NoError(t, err, b)
-		// A writer that died after its chunks and before its meta.
-		for range 2 {
-			_, err := js.Publish(ctx, "$O."+b+".C.orphanedPutOfADeadWriter", bytes.Repeat([]byte("o"), 1024))
-			require.NoError(t, err, b)
-		}
-		require.Len(t, chunkSubjects(ctx, t, bus, b), 2, b)
+		// A writer that died after its blob and before its record.
+		require.NoError(t, blobs.PutBlob(ctx, b, "orphanedPutOfADeadWriter@x", bytes.NewReader(bytes.Repeat([]byte("o"), 1024)), -1, ""))
+		require.Len(t, blobs.Keys(b), 2, b)
 	}
 
 	young := &maintenance.ObjectStores{Admin: bus, Topology: top, Grace: time.Hour}
 	require.NoError(t, young.Sweep(ctx))
 	for _, b := range top.ObjectStoreNames() {
-		assert.Len(t, chunkSubjects(ctx, t, bus, b), 2, "%s: chunks younger than the grace are a Put in progress", b)
+		assert.Len(t, blobs.Keys(b), 2, "%s: a blob younger than the grace is a Put in progress", b)
 	}
 
 	time.Sleep(20 * time.Millisecond)
 	m := &maintenance.ObjectStores{Admin: bus, Topology: top, Grace: 10 * time.Millisecond}
 	require.NoError(t, m.Sweep(ctx))
 	for _, b := range top.ObjectStoreNames() {
-		assert.Len(t, chunkSubjects(ctx, t, bus, b), 1, "%s: only the live object's chunks remain", b)
+		assert.Len(t, blobs.Keys(b), 1, "%s: only the live object's blob remains", b)
 		_, r, err := bus.ObjectStore(b).Get(ctx, "live")
 		require.NoError(t, err, b)
 		got, err := io.ReadAll(r)
@@ -206,9 +193,9 @@ func TestBackfillFingerprintMetaSetsTheCompleteMap(t *testing.T) {
 // countingAdmin counts purges.
 type countingAdmin struct{ purges atomic.Int32 }
 
-func (a *countingAdmin) PurgeOrphanChunks(context.Context, string, time.Duration) (int, uint64, error) {
+func (a *countingAdmin) PurgeOrphanBlobs(context.Context, string, time.Duration) (events.OrphanPurge, error) {
 	a.purges.Add(1)
-	return 0, 0, nil
+	return events.OrphanPurge{}, nil
 }
 
 // TestASweepWithinTheIntervalIsNotRunAgainAtStart: the loop records each

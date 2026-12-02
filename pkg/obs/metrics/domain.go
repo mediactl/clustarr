@@ -481,36 +481,46 @@ var (
 // bucket (clustarr-artwork, clustarr-fingerprints) and, for artwork, by
 // variant (original, overlay).
 var (
-	// ObjectOrphanChunksPurgedTotal counts chunk subjects natsbus's
-	// PurgeOrphanChunks purged, by bucket: the full copies two racing Puts
-	// of one name leak, which no meta names.
-	ObjectOrphanChunksPurgedTotal = newCounterVec(
-		"clustarr_object_orphan_chunks_purged_total",
-		"Total orphaned object-store chunk subjects purged, by bucket.",
+	// ObjectOrphanBlobsPurgedTotal counts blobs the orphan purge deleted,
+	// by bucket: blobs no record names (a Put whose record write failed and
+	// whose own clean-up failed too, or a replaced blob whose delete
+	// failed).
+	ObjectOrphanBlobsPurgedTotal = newCounterVec(
+		"clustarr_object_orphan_blobs_purged_total",
+		"Total orphaned object-store blobs purged, by bucket.",
 		"bucket",
 	)
 
-	// ObjectHollowRecordsRemovedTotal counts records natsbus removed because
-	// the store held fewer chunks than they named, by bucket: what a failed
-	// Put leaves when its record was stored and its chunks purged (nats.go's
-	// Put is not atomic), found after the Put or by PurgeOrphanChunks.
+	// ObjectHollowRecordsRemovedTotal counts records the orphan purge
+	// removed because the blob store did not hold the blob they named, by
+	// bucket: the object is written again by its writer.
 	ObjectHollowRecordsRemovedTotal = newCounterVec(
 		"clustarr_object_hollow_records_removed_total",
-		"Total object-store records removed because their content was not held, by bucket.",
+		"Total object-store records removed because their blob was not held, by bucket.",
 		"bucket",
+	)
+
+	// ObjectBlobWaitsTotal counts Gets that found the blob their record
+	// names missing at first, by bucket and outcome: "found" once a later
+	// read found it (a filer that had not yet learned of a blob another
+	// filer wrote), "missing" when the wait ran out.
+	ObjectBlobWaitsTotal = newCounterVec(
+		"clustarr_object_blob_waits_total",
+		"Total object reads that waited for a blob their record named, by bucket and outcome.",
+		"bucket", "outcome",
 	)
 
 	// ObjectStoreBytes and ObjectStoreMaxBytes are each object store's size
-	// and byte limit as the broker holds them, read by the manager's
-	// maintenance loop: a store at its limit refuses every write.
+	// (the sum of its records' sizes) and budget, read by the manager's
+	// maintenance loop.
 	ObjectStoreBytes = newGaugeVec(
 		"clustarr_object_store_bytes",
-		"Size of each object store's stream, in bytes.",
+		"Bytes each object store's live objects hold.",
 		"bucket",
 	)
 	ObjectStoreMaxBytes = newGaugeVec(
 		"clustarr_object_store_max_bytes",
-		"Byte limit of each object store's stream; 0 is none.",
+		"Each object store's budget in bytes; 0 is none.",
 		"bucket",
 	)
 
@@ -525,20 +535,20 @@ var (
 	)
 
 	// ObjectPutErrorsTotal counts failed object-store writes, by bucket and
-	// reason: "full" (the bucket at its byte limit), "timeout" (an
-	// acknowledgement or the caller out of time) or "other". Recorded by
-	// whichever process wrote.
+	// reason: "timeout" (the caller's context ended), "blob" (the blob
+	// store refused or failed the bytes) or "index" (the record's write
+	// failed). Recorded by whichever process wrote.
 	ObjectPutErrorsTotal = newCounterVec(
 		"clustarr_object_put_errors_total",
 		"Total failed object-store writes, by bucket and reason.",
 		"bucket", "reason",
 	)
 
-	// ObjectOrphanBytesPurgedTotal counts the bytes those purges freed
-	// (estimated from each subject's last chunk), by bucket.
+	// ObjectOrphanBytesPurgedTotal counts the bytes those purges freed, by
+	// bucket.
 	ObjectOrphanBytesPurgedTotal = newCounterVec(
 		"clustarr_object_orphan_bytes_purged_total",
-		"Total bytes of orphaned object-store chunks purged, by bucket.",
+		"Total bytes of orphaned object-store blobs purged, by bucket.",
 		"bucket",
 	)
 

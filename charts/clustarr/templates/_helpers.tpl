@@ -115,6 +115,69 @@ service (the nats chart names its client service after the release).
 {{- end -}}
 
 {{/*
+The S3 the object stores keep their bytes in (ADR-0029): an explicit
+objectStorage.endpoint wins, otherwise the bundled seaweedfs subchart's S3
+Service (its fullname, <release>-seaweedfs, then -s3) on the filers' port.
+*/}}
+{{- define "clustarr.s3Endpoint" -}}
+{{- if .Values.objectStorage.endpoint -}}
+{{- .Values.objectStorage.endpoint -}}
+{{- else if .Values.seaweedfs.enabled -}}
+{{- printf "http://%s-seaweedfs-s3.%s.svc:%v" .Release.Name .Release.Namespace (dig "filer" "s3" "port" 8333 .Values.seaweedfs) -}}
+{{- else -}}
+{{- fail "objectStorage.endpoint is required when seaweedfs.enabled is false: the object stores keep their bytes in S3 (ADR-0029)" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The Secret holding the S3 key pair: objectStorage.existingSecret, else the
+one the seaweedfs subchart generates and keeps.
+*/}}
+{{- define "clustarr.s3Secret" -}}
+{{- if .Values.objectStorage.existingSecret -}}
+{{- .Values.objectStorage.existingSecret -}}
+{{- else if .Values.seaweedfs.enabled -}}
+{{- printf "%s-seaweedfs-s3-secret" .Release.Name -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+clustarr.s3Env is the CLUSTARR_S3_* environment of every process that binds
+an object store (pkg/events/s3blobs). Call with (dict "root" $ "readOnly"
+bool): a reader alone (the ui) signs with objectStorage.readOnly's keys --
+with the bundled subchart its Read and List identity -- every writer with
+the admin keys.
+*/}}
+{{- define "clustarr.s3Env" -}}
+{{- $root := .root -}}
+{{- $o := $root.Values.objectStorage -}}
+{{- $idKey := $o.accessKeyIDKey -}}
+{{- $secretKey := $o.secretAccessKeyKey -}}
+{{- if .readOnly -}}
+{{- $idKey = $o.readOnly.accessKeyIDKey -}}
+{{- $secretKey = $o.readOnly.secretAccessKeyKey -}}
+{{- end -}}
+- name: CLUSTARR_S3_ENDPOINT
+  value: {{ include "clustarr.s3Endpoint" $root | quote }}
+{{- with include "clustarr.s3Secret" $root }}
+- name: CLUSTARR_S3_ACCESS_KEY_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ . }}
+      key: {{ $idKey }}
+- name: CLUSTARR_S3_SECRET_ACCESS_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ . }}
+      key: {{ $secretKey }}
+{{- end }}
+{{- with $o.region }}
+- name: CLUSTARR_S3_REGION
+  value: {{ . | quote }}
+{{- end }}
+{{- end -}}
+
+{{/*
 Whether the JetStream topology must be collapsed to one replica (R1 streams
 and KV buckets). An explicit natsSingleNode wins; otherwise it is derived from
 the bundled subchart, because R3 streams cannot be created on a NATS that is
@@ -523,6 +586,7 @@ spec:
         env:
         - name: NATS_URL
           value: {{ include "clustarr.natsUrl" $root | quote }}
+        {{- include "clustarr.s3Env" (dict "root" $root) | nindent 8 }}
         - name: POD_NAME
           valueFrom:
             fieldRef:

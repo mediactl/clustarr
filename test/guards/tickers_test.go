@@ -99,7 +99,6 @@ var tickers = map[string]periodic{
 	"pkg/events/natsbus/bind.go:(*Bus).bindConsumer":                              {Class: classInProcess, Why: "Retries binding a consumer every bindPoll until the manager has ensured it (subscriptions bind, never create); a startup retry."},
 	"pkg/events/natsbus/deadletter.go:(*Bus).runWatcher":                          {Class: classInProcess, Why: "Retries the dead-letter fetch fetchRetry after an error; a retry, the letters arrive by fetch."},
 	"pkg/events/natsbus/leaders.go:(*balancer).move":                              {Class: classInProcess, Why: "Polls a stream's leader every leaderPoll, until a deadline, after asking it to step down; one move's wait."},
-	"pkg/events/natsbus/objectindex.go:(*objectHandle).awaitIndex":                {Class: classInProcess, Why: "Polls an object's index entry every objectIndexPoll until objectIndexWait; one put's wait for its index."},
 	"pkg/events/natsbus/subscription.go:(*subscription).pullLoop":                 {Class: classInProcess, Why: "Retries a failed fetch fetchRetry later; a retry, messages arrive by fetch."},
 	"pkg/grouplang/grouplang.go:(*Index).Run":                                     {Class: classInProcess, Why: "Re-watches the group-language bucket rewatchDelay after its watch ends; a rewatch, the entries arrive as watch events."},
 	"pkg/library/libindex/indexer.go:(*Indexer).run":                              {Class: classInProcess, Why: "Retries a kind's index catch-up 5 s after an error; a retry, the follow itself is the change feed's."},

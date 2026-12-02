@@ -39,6 +39,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1alpha1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	uicli "github.com/mediactl/clustarr/internal/cli/ui"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs/s3test"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/test/librarytest"
 	"github.com/mediactl/clustarr/test/starttest"
@@ -59,6 +60,7 @@ import (
 func TestUIStartsAndServes(t *testing.T) {
 	env := starttest.StartEnv(t)
 	natsURL := starttest.EmbeddedNATS(t)
+	s3test.Setenv(t) // the object stores' bytes (ADR-0029)
 	t.Setenv("KUBECONFIG", starttest.IdentityKubeconfigs(t, env, []string{"ui"})["ui"])
 	addr := starttest.FreeAddress(t)
 

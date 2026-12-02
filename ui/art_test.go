@@ -21,9 +21,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -35,9 +33,6 @@ import (
 	"testing"
 	"time"
 
-	natsserver "github.com/nats-io/nats-server/v2/server"
-	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
@@ -46,7 +41,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
-	"github.com/mediactl/clustarr/pkg/events/natsbus"
+	"github.com/mediactl/clustarr/pkg/events/objects"
 	"github.com/mediactl/clustarr/ui"
 )
 
@@ -397,71 +392,43 @@ func (r *overwriteAfter) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// TestArtRetriesAnObjectOverwrittenMidRead is research E14: an object
-// overwritten while /art reads it stalls the reader until its deadline,
-// then fails with the read context's deadline error (natsbus's objectReader;
-// nats.go itself said "nats: timeout" or "i/o timeout" at random, and /art
-// retried only the second until 2026-11-10), never a digest error. /art
-// reads whole objects under a deadline and retries once with a fresh lookup,
-// so the client gets a 200 with the new bytes, never a truncated 200. Real
-// server.
-func TestArtRetriesAnObjectOverwrittenMidRead(t *testing.T) {
-	srv, err := natsserver.NewServer(&natsserver.Options{
-		ServerName: "clustarr-ui-art-test", Host: "127.0.0.1", Port: -1,
-		JetStream: true, StoreDir: t.TempDir(), NoLog: true, NoSigs: true,
-		JetStreamMaxStore: 64 << 30, // the topology's reservations, not the host's free disk
-	})
-	require.NoError(t, err)
-	go srv.Start()
-	require.True(t, srv.ReadyForConnections(20*time.Second))
-	t.Cleanup(srv.Shutdown)
-	nc, err := nats.Connect(srv.ClientURL())
-	require.NoError(t, err)
-	t.Cleanup(nc.Close)
-	bus, err := natsbus.New(nc)
-	require.NoError(t, err)
+// TestArtServesWholeBytesOfAnObjectOverwrittenMidRead: an object
+// overwritten while /art reads it is answered with one version's bytes
+// whole and an ETag naming exactly those bytes -- never a truncated 200 or
+// a mix. A blob is never rewritten in place (ADR-0029): the read holds the
+// blob its record named, and the Put writes another.
+func TestArtServesWholeBytesOfAnObjectOverwrittenMidRead(t *testing.T) {
+	bus := membus.New(nil)
+	t.Cleanup(func() { _ = bus.Close() })
 	require.NoError(t, bus.Ensure(t.Context(), events.Default().ForSingleNode()))
 	store := bus.ObjectStore(events.BucketArtwork)
 
 	key := posterKey(commonv1.MediaKindMovie, "u8", events.ArtworkVariantOriginal)
 	big := bytes.Repeat([]byte{0xAB}, 8<<20)
-	_, err = store.Put(t.Context(), key, bytes.NewReader(big),
+	_, err := store.Put(t.Context(), key, bytes.NewReader(big),
 		events.ObjectMeta{Headers: map[string]string{events.HeaderContentType: "image/png"}})
 	require.NoError(t, err)
 	replacement := bytes.Repeat([]byte{0xCD}, 1<<10)
-	sum := sha256.Sum256(replacement)
 
-	ui.SetArtReadTimeoutForTest(t, 2*time.Second)
 	s := newSyncedArtServer(t, ui.Options{Artwork: &overwritingStore{ObjectStore: store, t: t, replacement: replacement}})
 
 	rec := getArt(s, "/art/movie/u8/poster")
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.Equal(t, replacement, rec.Body.Bytes(), "the retry serves the new object whole")
+	body := rec.Body.Bytes()
+	require.True(t, bytes.Equal(body, big) || bytes.Equal(body, replacement), "one version's bytes, whole")
+	sum := sha256.Sum256(body)
 	require.Equal(t, `"`+hex.EncodeToString(sum[:])+`"`, rec.Header().Get("ETag"), "the ETag names the bytes sent")
 }
 
 // TestArtServesTheOriginalForAnOverlayItCannotRead: an overlay whose record
-// stands and whose chunks are gone -- what a Put leaves when it fails after
-// its record was stored -- stalls every read of it. /art answered 500 for as
-// long as the record stood (talos, 2026-11-27: 31 posters, Beef's among
-// them, for up to ten days). It serves the original instead, uncached, and
-// does not try the overlay again for a while. Real server: the chunks are
-// purged from the bucket's own stream, as nats.go's Put purges them.
+// stands and whose blob is gone (talos, 2026-11-27, under the JetStream
+// object store: 31 posters, Beef's among them, answered 500 for up to ten
+// days) is served as its original instead, uncached, and not tried again
+// for a while. The blob is deleted from the bus's blob store under the
+// record.
 func TestArtServesTheOriginalForAnOverlayItCannotRead(t *testing.T) {
-	srv, err := natsserver.NewServer(&natsserver.Options{
-		ServerName: "clustarr-ui-art-hollow-test", Host: "127.0.0.1", Port: -1,
-		JetStream: true, StoreDir: t.TempDir(), NoLog: true, NoSigs: true,
-		JetStreamMaxStore: 64 << 30,
-	})
-	require.NoError(t, err)
-	go srv.Start()
-	require.True(t, srv.ReadyForConnections(20*time.Second))
-	t.Cleanup(srv.Shutdown)
-	nc, err := nats.Connect(srv.ClientURL())
-	require.NoError(t, err)
-	t.Cleanup(nc.Close)
-	bus, err := natsbus.New(nc)
-	require.NoError(t, err)
+	bus := membus.New(nil)
+	t.Cleanup(func() { _ = bus.Close() })
 	require.NoError(t, bus.Ensure(t.Context(), events.Default().ForSingleNode()))
 	store := &countingStore{ObjectStore: bus.ObjectStore(events.BucketArtwork)}
 
@@ -470,23 +437,17 @@ func TestArtServesTheOriginalForAnOverlayItCannotRead(t *testing.T) {
 	original := putArt(t, store.ObjectStore, originalKey, "image/jpeg", "the poster")
 	overlay := putArt(t, store.ObjectStore, overlayKey, "image/jpeg", "the poster with its badge")
 
-	// Purge the overlay's chunks and leave its record.
-	js, err := jetstream.New(nc)
-	require.NoError(t, err)
-	stream, err := js.Stream(t.Context(), events.ObjectStoreStream(events.BucketArtwork))
-	require.NoError(t, err)
-	record, err := stream.GetLastMsgForSubject(t.Context(),
-		"$O."+events.BucketArtwork+".M."+base64.URLEncoding.EncodeToString([]byte(overlayKey)))
-	require.NoError(t, err)
-	var rec struct {
-		NUID string `json:"nuid"`
+	var blob string
+	for _, k := range bus.Blobs().Keys(events.BucketArtwork) {
+		if strings.HasPrefix(k, objects.BlobPrefix(overlayKey)) {
+			blob = k
+		}
 	}
-	require.NoError(t, json.Unmarshal(record.Data, &rec))
-	require.NoError(t, stream.Purge(t.Context(), jetstream.WithPurgeSubject("$O."+events.BucketArtwork+".C."+rec.NUID)))
-	_, err = store.ObjectStore.Info(t.Context(), overlayKey)
+	require.NotEmpty(t, blob, "the overlay's blob")
+	require.NoError(t, bus.Blobs().DeleteBlob(t.Context(), events.BucketArtwork, blob))
+	_, err := store.ObjectStore.Info(t.Context(), overlayKey)
 	require.NoError(t, err, "the record stands: the overlay still looks present")
 
-	ui.SetArtReadTimeoutForTest(t, time.Second)
 	s := newSyncedArtServer(t, ui.Options{Artwork: store, ArtCacheBytes: 1 << 20})
 
 	rec1 := getArt(s, "/art/series/u9/poster?v="+overlay.Digest)
@@ -496,11 +457,9 @@ func TestArtServesTheOriginalForAnOverlayItCannotRead(t *testing.T) {
 	require.Equal(t, "no-cache", rec1.Header().Get("Cache-Control"), "the URL names the overlay: nothing keeps the original as it")
 	tried := store.gets.Load()
 
-	// The next request does not stall on the overlay again.
-	start := time.Now()
+	// The next request does not try the overlay again.
 	rec2 := getArt(s, "/art/series/u9/poster?v="+overlay.Digest)
 	require.Equal(t, http.StatusOK, rec2.Code)
 	require.Equal(t, "the poster", rec2.Body.String())
 	require.Equal(t, tried, store.gets.Load(), "the overlay is passed over, and the original is cached")
-	require.Less(t, time.Since(start), 500*time.Millisecond)
 }

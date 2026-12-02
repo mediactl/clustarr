@@ -62,7 +62,7 @@ One Go module, six binaries (ADR-0018; ADR-0025 part 8 added `cmd/livetv`):
 
 | Binary | Image | Runs |
 | --- | --- | --- |
-| `cmd/manager` | `clustarr` (static, distroless) | the control plane (ADR-0019): every reconciler under one lease and one cache (`app/<svc>/manager`), the MediaFile remediation loop (`app/remediation`, ADR-0016), task admission and routing (`app/dispatch`), intake (`app/intake`), the NATS topology, the agents' HPAs (`app/autoscale`), object-store maintenance, the Live TV controllers (it holds no tuner) |
+| `cmd/manager` | `clustarr` (static, distroless) | the control plane (ADR-0019): every reconciler under one lease and one cache (`app/<svc>/manager`), the MediaFile remediation loop (`app/remediation`, ADR-0016), task admission and routing (`app/dispatch`), intake (`app/intake`), the NATS topology and the object stores' S3 buckets, the agents' HPAs (`app/autoscale`), object-store maintenance, the Live TV controllers (it holds no tuner) |
 | `cmd/agent --domain <d>` | `native` (cgo) | one domain per process, never leader-elected, read-only to Kubernetes: `catalog`, `events`, `metadata`, `import`, `index`, `caption`, `torrent-engine`, `usenet-engine`, and the optional `trailers` (ADR-0023, ADR-0026) (`app/<svc>/agent`) |
 | `cmd/ui` | `clustarr` | the web UI and the Plex provider |
 | `cmd/markers` | `native` | segment detection on ffgo and ONNX Runtime |
@@ -119,13 +119,18 @@ Full text and guard tests: `docs/claude/invariants.md`.
 - **No `float32`/`float64` in `api/`.** Use `resource.Quantity` or scaled integers.
 - **Cap every status list** with `+kubebuilder:validation:MaxItems`.
 - **The manager couples through Kubernetes watches; agents through NATS only.**
-  Only the manager ensures the NATS topology; subscriptions bind, never create.
+  Only the manager ensures the NATS topology (and the object stores' S3
+  buckets); subscriptions bind, never create.
   One exception: the manager posts the library to cluster-plex (ADR-0027,
   `app/catalog/controller/plexlibrary`); Plex's data is posted, never read by it.
 - **One domain per agent process**; every container names its binary; no image
   ships `ffmpeg`, `ffprobe` or `par2`; no production code starts a process
   (except the usenet engine's `par2` until par2go lands; the trailers agent
   fetches in process, ADR-0026).
+- **An object store is an S3 bucket of blobs and a NATS KV index**
+  (`<store>-index`, ADR-0029, `pkg/events/objects`): a blob is written once
+  under its own key and never replaced; the record names it. Never write
+  either half but through `events.ObjectStore`.
 - **The scanner never guesses.** Unattributable files go to `status.unmatched`.
 - **The UI never writes status** and owns no CRD; every write is a spec patch or
   create in `ui/actions` (`TestUINeverWrites`); it holds a bus connection for reads

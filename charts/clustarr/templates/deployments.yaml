@@ -380,6 +380,8 @@ spec:
               fieldPath: metadata.namespace
         - name: NATS_URL
           value: {{ include "clustarr.natsUrl" $ | quote }}
+        {{- /* The ui only reads the object stores: the read-only keys. */}}
+        {{- include "clustarr.s3Env" (dict "root" $ "readOnly" true) | nindent 8 }}
         {{- /* The library store (ADR-0024), as the ui's role. */}}
         {{- include "clustarr.libraryEnv" (dict "root" $ "who" "ui") | nindent 8 }}
         {{- /* ui.automemlimit: the share of resources.limits.memory the ui

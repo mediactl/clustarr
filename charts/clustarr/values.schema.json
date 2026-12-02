@@ -88,6 +88,34 @@
         "container": { "type": "object" }
       }
     },
+    "objectStorage": {
+      "type": "object",
+      "description": "The S3 the object stores keep their bytes in (ADR-0029). An empty endpoint is the bundled seaweedfs subchart's.",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": { "type": "string", "pattern": "^(https?://[^/]+/?)?$" },
+        "existingSecret": { "type": "string" },
+        "accessKeyIDKey": { "type": "string", "minLength": 1 },
+        "secretAccessKeyKey": { "type": "string", "minLength": 1 },
+        "readOnly": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "accessKeyIDKey": { "type": "string", "minLength": 1 },
+            "secretAccessKeyKey": { "type": "string", "minLength": 1 }
+          }
+        },
+        "region": { "type": "string" }
+      }
+    },
+    "seaweedfs": {
+      "type": "object",
+      "description": "The seaweedfs subchart (ADR-0029): only its S3 API is used.",
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
     "library": {
       "type": "object",
       "additionalProperties": false,

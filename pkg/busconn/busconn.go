@@ -27,12 +27,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/nats-io/nats.go"
 
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/pkg/version"
 )
 
@@ -108,11 +110,34 @@ func WithHooks(h events.Hooks) Option { return natsbus.WithHooks(h) }
 // own, or its responders' lines are discarded (natsbus.WithLogger).
 func WithLogger(l *slog.Logger) Option { return natsbus.WithLogger(l) }
 
+// BlobsFromEnv is the BlobStore CLUSTARR_S3_ENDPOINT and its credentials
+// name in getenv (ADR-0029, pkg/events/s3blobs; os.Getenv when nil), nil
+// with no error when the endpoint is unset: a process with no object
+// storage, whose object stores answer events.ErrNoBlobStore. Connect passes
+// it to every bus; markers and the Live TV executor, which build theirs,
+// pass it themselves.
+func BlobsFromEnv(getenv func(string) string) (events.BlobStore, error) {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	store, ok, err := s3blobs.FromEnvironment(getenv)
+	if err != nil {
+		return nil, fmt.Errorf("busconn: %w", err)
+	}
+	if !ok {
+		return nil, nil
+	}
+	return store, nil
+}
+
 // Connect dials NATS and wraps the connection in a JetStream bus.
 //
 // service is the field-manager-style service name; it becomes the NATS client
 // name, clustarr-<service>@<version>, so `nats server report connections`
 // names the pod's service and version rather than an anonymous connection.
+//
+// The bus keeps its object stores' bytes where BlobsFromEnv says; an
+// option of opts may say otherwise (natsbus.WithBlobs).
 //
 // opts are passed through to the bus constructor. Every service is expected
 // to pass [WithHooks] with pkg/obs.BusHooks(); see that function for why it is
@@ -128,6 +153,13 @@ func Connect(url, service string, opts ...Option) (*natsbus.Bus, *nats.Conn, err
 	}
 	if err := ValidateURL(url); err != nil {
 		return nil, nil, err
+	}
+	blobs, err := BlobsFromEnv(nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	if blobs != nil {
+		opts = append([]Option{natsbus.WithBlobs(blobs)}, opts...)
 	}
 	nopts := append([]nats.Option{
 		nats.Name(fmt.Sprintf("clustarr-%s@%s", service, version.String())),

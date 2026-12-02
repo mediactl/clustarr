@@ -2094,6 +2094,40 @@ recorded here.
   or move its deadline, so the bus mutes a lapsed delivery's `InProgress` and
   `Nak` (`Ack` and `Term` still go; `clustarr_bus_muted_total`). Double ack plus
   Msg-Id dedupe is not exactly-once after a lapse; the record fence is.
+- **Object stores since ADR-0029 (2026-12-02): bytes in SeaweedFS, records in
+  NATS KV.** The entries after this one about chunks, `OBJ_*`/`OBJMETA_*`
+  streams, stalls on rewrite, hollow records after a failed `Put` and a
+  bucket refusing writes at its byte limit describe the JetStream object
+  store, which is gone; they stay as the record of why. What holds now:
+  - **A SeaweedFS filer learns of another filer's write a moment later**
+    (each filer keeps its own leveldb and follows its peers asynchronously;
+    deepwiki on seaweedfs, 2026-12-02). A `Get` through the S3 Service can
+    land on a filer that has not seen a blob just written, so
+    `objects.Store.Get` reads the record again and waits for the blob up to
+    `DefaultBlobWait` (3 s) before it answers `ErrObjectNotFound`; membus
+    waits not at all. `clustarr_object_blob_waits_total` counts it.
+  - **gofakes3 cannot decode aws-chunked bodies**, and minio-go signs a
+    payload over plain http as aws-chunked: a multipart part came back with
+    its chunk headers in it. `s3blobs` sends `UNSIGNED-PAYLOAD`
+    (`DisableContentSha256`), which SeaweedFS and gofakes3 both take; the
+    object layer checks the digest itself. The blob contract runs against a
+    real SeaweedFS with `CLUSTARR_S3_TEST_ENDPOINT` (`docker run -p 8333:8333
+    chrislusf/seaweedfs:4.55 server -s3`).
+  - **A SeaweedFS volume server's `maxVolumes: 0` is the node's free disk**,
+    which on a control plane is the partition etcd lives on: the chart caps
+    it at 40 volumes of 256 MB. Each S3 bucket is a collection with volumes
+    of its own, grown `copy_2 = 2` at a time.
+  - **The S3 keys are a Helm hook Secret the subchart keeps**
+    (`<release>-seaweedfs-s3-secret`, `pre-install,pre-upgrade`,
+    `resource-policy: keep`, its values found again by `lookup`): `helm
+    template` alone renders new random keys every time, which is harmless
+    because the cluster's Secret is kept, and a reinstall after an uninstall
+    reuses it.
+  - **A store's index lost and made again names none of its blobs**: the
+    purge keeps a blob older than the index's creation (`OrphanPurge.Kept`,
+    logged), and refuses to remove more than a quarter of the records as
+    hollow when that is at least 100 (a filer that lists less than it
+    holds).
 - **Object stores.** `Put` replaces an object's whole metadata (every `Put` is a
   complete declaration, like an SSA apply). Two concurrent `Put`s of one name
   leak a full copy for good, which only `PurgeOrphanChunks` reclaims, since the

@@ -33,9 +33,10 @@ import (
 )
 
 // DefaultFillInterval is how often every object store's size is read against
-// its limit: one stream info a store, so cheap enough to be frequent, and a
-// cache store filling at its fastest (a re-analysis of the whole library)
-// does not climb from ObjectStoreNearlyFull to its limit inside it.
+// its budget: one read of the store's index (its records, a few hundred
+// bytes an object), and a cache store filling at its fastest (a
+// re-analysis of the whole library) does not climb from
+// ObjectStoreNearlyFull past its budget inside it.
 const DefaultFillInterval = 10 * time.Minute
 
 // nearlyFullEvery is how often a store that stays nearly full is reported
@@ -80,18 +81,17 @@ func (m *ObjectStores) fillLoop(ctx context.Context) {
 	}
 }
 
-// CheckFill reads every store's size against its byte limit and records both
-// (clustarr_object_store_bytes, clustarr_object_store_max_bytes). A bucket's
-// stream discards new, so a store at its limit refuses every write, and
-// nothing said so: talos's fingerprint store stood at its limit, every
-// write refused and ignored (it is a cache), until someone looked
-// (2026-11-28). So a store at ObjectStoreNearlyFull of its limit is
+// CheckFill reads every store's size against its budget and records both
+// (clustarr_object_store_bytes, clustarr_object_store_max_bytes). Nothing
+// refuses a write past the budget (ADR-0029: the bytes are the blob
+// store's, bounded by its disks); the budget is what keeps a store in
+// proportion. So a store at ObjectStoreNearlyFull of its budget is
 //
 //   - evicted, when it is a cache (ObjectStoreSpec.Cache): its
 //     oldest-written objects are deleted until it is back at
 //     ObjectStoreEvictTo;
 //   - reported, when it is not: a warning now and every nearlyFullEvery
-//     while it lasts, since only its own reaper or a higher limit helps.
+//     while it lasts, since only its own reaper or a higher budget helps.
 //
 // Its error joins every failure; the pass carries on past each.
 func (m *ObjectStores) CheckFill(ctx context.Context, now time.Time) error {
@@ -123,7 +123,7 @@ func (m *ObjectStores) CheckFill(ctx context.Context, now time.Time) error {
 		}
 		if !spec.Cache {
 			if m.fill.due(spec.Name, now) {
-				log.Warn("maintenance: the object store is nearly full and refuses every write at its limit",
+				log.Warn("maintenance: the object store is nearly at its budget",
 					"store", spec.Name, "bytes", st.Bytes, "maxBytes", st.MaxBytes)
 			}
 			continue
@@ -151,10 +151,8 @@ const maxEvictErrors = 20
 
 // EvictOldest deletes store's oldest-written objects, oldest first, until
 // the bytes they held bring st down to ObjectStoreEvictTo of its limit. It
-// returns how many it deleted and the bytes they held. An object's size is
-// its content's; its record stays as a delete marker of about the same
-// size, so the stream shrinks by about what is returned, and the next check
-// takes up any shortfall.
+// returns how many it deleted and the bytes they held: a delete removes
+// the record and the blob, so the store shrinks by what is returned.
 func EvictOldest(ctx context.Context, store events.ObjectStore, st events.ObjectStoreStatus) (n int, freed uint64, err error) {
 	target := uint64(events.ObjectStoreEvictTo * float64(st.MaxBytes))
 	if st.MaxBytes == 0 || st.Bytes <= target {

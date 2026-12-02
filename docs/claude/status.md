@@ -839,6 +839,21 @@ is their check. **Next:** the fixes' roll (manager and agents, on the
 owner's word), the kill -9 start and its audit, the outage start and its
 audit, the executor measured under a watched stream, the final `make test`.
 
+**ADR-0029, the object stores in SeaweedFS (2026-12-02, owner: "Migrate all
+object storage using Nats.io for files, images, etc to SeaweedFS").** Built,
+not proven on kind, not rolled to talos. An object store's bytes are blobs in
+S3 and its records a NATS KV bucket (`<store>-index`), one implementation
+over both buses (`pkg/events/objects`), the S3 adapter on minio-go v7.4.1
+(`pkg/events/s3blobs`); the JetStream object store, its metadata index
+streams, the hollow-record check and the chunk sizes are gone. The chart
+depends on the seaweedfs chart 4.55.0: three masters, volume servers and
+filers (S3 embedded), one of each per control-plane node, replication 001,
+generated keys; `config/seaweedfs` is one anonymous server for kind. The
+blob contract passed against SeaweedFS 4.55 in docker, with and without
+keys. The talos cut-over is `docs/runbooks/objects-to-seaweedfs.md` with
+`hack/objects-to-s3`. **Next:** `hack/e2e.sh` on kind, then the cut-over on
+the owner's word.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

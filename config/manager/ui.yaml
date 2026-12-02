@@ -109,6 +109,10 @@ spec:
         # container to carrying this.
         - name: NATS_URL
           value: nats://nats.clustarr-system.svc:4222
+        # The object stores' bytes (ADR-0029): config/seaweedfs's S3,
+        # anonymous inside the namespace.
+        - name: CLUSTARR_S3_ENDPOINT
+          value: http://seaweedfs-s3.clustarr-system.svc:8333
         # The library store (ADR-0024): the kinds a controller creates are rows
         # in Postgres, in config/library's Cluster.
         - name: CLUSTARR_LIBRARY_DSN

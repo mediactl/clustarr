@@ -158,8 +158,20 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   advisories reach the manager on `CLUSTARR_TASK_EVENTS`. NATS otherwise carries
   rate-limited or long-running work, RPC, the release firehose, scheduled
   delivery and KV caches.
+- **An object store is an S3 bucket of blobs and a NATS KV index** (ADR-0029,
+  2026-12-02; `pkg/events/objects`, the one implementation both buses bind).
+  A blob is written once under a key of its own (`<escaped name>@<random>`)
+  and never replaced; a `Put` writes the blob, then the record by
+  compare-and-swap, then deletes the replaced blob; `SetMeta` and `Delete` are
+  compare-and-swaps. So a record never names a blob being written, and a
+  reader gets the bytes its record describes (the digest is checked at the
+  read's end). `Watch`, `List` and `Info` read the index alone. Nothing writes
+  either half except through `events.ObjectStore` (the cut-over's
+  `hack/objects-to-s3` goes through it too). Guards: the contract suite over
+  both buses, `pkg/events/objects`' tests, `TestEveryObjectStoreUserCarriesTheS3`.
 - **Only the manager ensures the NATS topology** (`busconn.EnsureTopology`, and
-  `busconn.KeepTopology` after a NATS restart). `Subscribe` binds its durable and
+  `busconn.KeepTopology` after a NATS restart), and the object stores' S3
+  buckets, before their indexes: an index that exists names a bucket that does. `Subscribe` binds its durable and
   its dead-letter watcher and never creates either, so an older agent can never
   revert a newer topology (`TestEveryConsumerHasExactlyOneHome`†).
   The leader also spreads the JetStream leaders, which nats-server never

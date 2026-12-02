@@ -591,9 +591,9 @@ type ObjectInfo struct {
 }
 
 // ObjectMeta is everything an object carries besides its bytes (artwork
-// design §B.1 and §B.2 as amended 2026-10-07). A Put sends all of it: NATS
-// replaces an object's whole meta on every Put, so a key set any other way is
-// gone after the next Put that does not send it again (research E3) -- the
+// design §B.1 and §B.2 as amended 2026-10-07). A Put sends all of it: a Put
+// replaces an object's whole record, so a key set any other way is gone
+// after the next Put that does not send it again (research E3) -- the
 // object-store twin of the server-side-apply complete-declaration rule. Each
 // writer renders its complete set through one function.
 type ObjectMeta struct {
@@ -605,12 +605,6 @@ type ObjectMeta struct {
 	// Metadata says whose bytes they are: the clustarr.io/* keys of the
 	// artwork design §B.2 as amended (ArtworkMetaKey* in subjects.go).
 	Metadata map[string]string
-
-	// ChunkSize, when non-zero, overrides the store's
-	// ObjectStoreSpec.ChunkSize for this Put (ADR-0020 §5); at most
-	// MaxObjectChunkSize. SetMeta ignores it: a chunk size is fixed when
-	// the bytes are written.
-	ChunkSize uint32
 }
 
 // ObjectEvent is one object-store watch delivery (artwork design §B.1 as
@@ -624,28 +618,34 @@ type ObjectEvent struct {
 	Synced bool
 }
 
-// ObjectStoreStatus is an object-store bucket's backing stream.
+// ObjectStoreStatus is an object store's index and the bytes it names
+// (ADR-0029).
 type ObjectStoreStatus struct {
 	Bucket string
-	// Created is when the bucket's stream was created: a bucket deleted
-	// and created again has a new one, which is how a watcher notices a
-	// re-creation the broker skips silently (research E9).
+	// Created is when the store's index bucket was created: an index
+	// deleted and created again has a new one, which is how a watcher
+	// notices a re-creation the broker skips silently (research E9).
 	Created time.Time
-	// Bytes is the stream's size, chunks and metas together.
+	// Bytes is the sum of the live objects' sizes, as the index records
+	// them.
 	Bytes uint64
-	// MaxBytes is the stream's byte limit as the broker holds it, 0 for
-	// none: a bucket at it refuses every write (ErrObjectStoreFull).
+	// MaxBytes is the store's budget, ObjectStoreSpec.MaxBytes, 0 for none.
+	// Nothing refuses a write past it: the maintenance loop reports a store
+	// nearly at it and evicts a cache store's oldest objects.
 	MaxBytes uint64
 }
 
-// ObjectStore is a single bucket of the broker's object store, spec §B.1.
-// natsbus binds it to a jetstream.ObjectStore; membus keeps it in memory.
+// ObjectStore is one object store (spec §B.1, ADR-0029): each object's
+// record -- its size, digest, headers, metadata and the key of its bytes --
+// is a value of the store's index, a KV bucket (ObjectIndexBucket), and its
+// bytes are a blob of the BlobStore's bucket of the store's name, written
+// once under a key of its own. pkg/events/objects implements it over any
+// KV and BlobStore; natsbus binds it to NATS and S3, membus to memory.
 type ObjectStore interface {
 	// Get returns name's current info and its content. The caller must close
-	// the reader. A missing object is ErrObjectNotFound. A read bounded by
-	// ctx that outlives it fails with ctx.Err() (natsbus wraps the broker's
-	// own timeout spellings, 2026-11-10; its contract test holds it); a
-	// read with no deadline is bounded by the store's own timeout.
+	// the reader, which fails at its end when the bytes do not hash to the
+	// record's digest. A missing object is ErrObjectNotFound. A read bounded
+	// by ctx that outlives it fails with ctx.Err().
 	Get(ctx context.Context, name string) (ObjectInfo, io.ReadCloser, error)
 
 	// Put writes name unconditionally, reading r to completion, and returns
@@ -654,10 +654,7 @@ type ObjectStore interface {
 	Put(ctx context.Context, name string, r io.Reader, meta ObjectMeta) (ObjectInfo, error)
 
 	// SetMeta replaces name's headers and metadata without touching its
-	// bytes (NATS UpdateMeta with the name unchanged, so no rename can
-	// happen). It has no compare-and-swap: only the object's one writer
-	// calls it, under its per-item lock (artwork design §B.3 as amended
-	// 2026-10-07). A missing or deleted object is ErrObjectNotFound.
+	// bytes. A missing or deleted object is ErrObjectNotFound.
 	SetMeta(ctx context.Context, name string, meta ObjectMeta) error
 
 	// Delete removes name. An object that is absent -- never written, or
@@ -669,44 +666,75 @@ type ObjectStore interface {
 	// object is ErrObjectNotFound.
 	Info(ctx context.Context, name string) (ObjectInfo, error)
 
-	// List returns the info of every object whose name starts with prefix.
+	// List returns the info of every object whose name starts with prefix,
+	// sorted by name.
 	List(ctx context.Context, prefix string) ([]ObjectInfo, error)
 
-	// Watch replays the latest info of every object (a natsbus replay may
-	// include tombstones for names deleted earlier; membus keeps none),
-	// sends one Synced event, then one event per Put, SetMeta or Delete, in
-	// the order the bucket recorded them, never dropping one and never
-	// blocking a writer. WatchUpdatesOnly skips the replay and the Synced
-	// event; WatchFromRevision is ErrWatchOptionUnsupported. The channel
-	// closes on ctx, Close, or a watch the broker cannot resume -- not on a
-	// plain reconnect. A bucket re-created under a running watch is skipped
+	// Watch replays the latest info of every object (a replay may include
+	// tombstones for names deleted earlier), sends one Synced event, then
+	// one event per Put, SetMeta or Delete, in the order the index recorded
+	// them, never dropping one and never blocking a writer.
+	// WatchUpdatesOnly skips the replay and the Synced event;
+	// WatchFromRevision is ErrWatchOptionUnsupported. The channel closes on
+	// ctx, Close, or a watch the broker cannot resume -- not on a plain
+	// reconnect. An index re-created under a running watch is skipped
 	// silently: compare Status().Created (research E9).
 	Watch(ctx context.Context, opts ...WatchOption) (<-chan ObjectEvent, error)
 
-	// Status reports the bucket's backing stream: its creation time and
-	// size.
+	// Status reports the store's index creation time, the bytes its live
+	// objects hold and its budget.
 	Status(ctx context.Context) (ObjectStoreStatus, error)
 }
 
 // ErrObjectNotFound is returned by ObjectStore.Get and ObjectStore.Info for a
-// missing object.
+// missing object, and by BlobStore.GetBlob for a missing blob.
 var ErrObjectNotFound = errors.New("events: object not found")
 
-// ErrObjectStoreFull is returned by ObjectStore.Put when the bucket has no
-// room for the object: its stream is at its byte limit and discards new.
-var ErrObjectStoreFull = errors.New("events: object store is full")
+// ErrNoBlobStore is what every ObjectStore method of a bus given no
+// BlobStore returns (natsbus.WithBlobs; busconn reads it from
+// CLUSTARR_S3_ENDPOINT): the process was started without object storage.
+var ErrNoBlobStore = errors.New("events: no blob store: object storage is not configured (CLUSTARR_S3_ENDPOINT)")
 
-// ObjectStoreAdmin is implemented by both buses (artwork design §B.1 and §B.5
-// as amended 2026-10-07); membus has no chunks and purges nothing.
+// BlobInfo is one blob a BlobStore lists.
+type BlobInfo struct {
+	Key     string
+	Size    int64
+	ModTime time.Time
+}
+
+// BlobStore holds object stores' bytes (ADR-0029): one bucket per object
+// store, named after it, each blob written once under a key no other write
+// uses and never replaced. pkg/events/s3blobs implements it over S3
+// (SeaweedFS in the chart); pkg/events/objects.MemoryBlobs in memory.
+type BlobStore interface {
+	// EnsureBucket creates bucket when it does not exist.
+	EnsureBucket(ctx context.Context, bucket string) error
+
+	// PutBlob writes key, reading r to its end. size is r's length, or -1
+	// when it is not known. contentType may be empty.
+	PutBlob(ctx context.Context, bucket, key string, r io.Reader, size int64, contentType string) error
+
+	// GetBlob opens key for reading; the caller closes it. A missing blob
+	// is ErrObjectNotFound.
+	GetBlob(ctx context.Context, bucket, key string) (io.ReadCloser, error)
+
+	// DeleteBlob removes key. A missing blob is not an error.
+	DeleteBlob(ctx context.Context, bucket, key string) error
+
+	// ListBlobs calls fn with every blob of bucket, in key order, and stops
+	// at fn's first error, which it returns.
+	ListBlobs(ctx context.Context, bucket string, fn func(BlobInfo) error) error
+}
+
+// ObjectStoreAdmin is implemented by both buses (ADR-0020 §5, ADR-0029).
 type ObjectStoreAdmin interface {
-	// PurgeOrphanChunks purges every chunk subject of bucket whose NUID no
-	// live object names and whose newest message is older than grace (a Put
-	// writes its chunks before its meta, so grace covers one in progress).
-	// Two concurrent Puts of one name each write a full chunk set and purge
-	// only the NUID they read before they started, so the loser's set is
-	// never referenced again (research E8); no meta names it, so List cannot
-	// see it.
-	PurgeOrphanChunks(ctx context.Context, bucket string, grace time.Duration) (purged int, bytes uint64, err error)
+	// PurgeOrphanBlobs removes every blob of bucket no live record names
+	// whose write is older than grace (a Put writes its blob before its
+	// record, so grace covers one in progress), and every record older than
+	// grace whose blob the store does not hold. A blob written before the
+	// index was created is kept: an index lost and made again names none
+	// of the bytes, and the purge would otherwise take them all.
+	PurgeOrphanBlobs(ctx context.Context, bucket string, grace time.Duration) (OrphanPurge, error)
 }
 
 // Bus is the whole broker contract: publish, subscribe, request/reply,

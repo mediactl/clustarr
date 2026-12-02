@@ -52,6 +52,7 @@ import (
 	"github.com/mediactl/clustarr/app/indexer/bundle"
 	"github.com/mediactl/clustarr/internal/cli/manager"
 	"github.com/mediactl/clustarr/pkg/binpath"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs/s3test"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/test/librarytest"
 	"github.com/mediactl/clustarr/test/starttest"
@@ -66,6 +67,7 @@ func managerCase(t *testing.T, cfg *rest.Config, natsURL string) (o manager.Opti
 	o = manager.DefaultOptions()
 	o.Namespace = "default"
 	o.NATSURL, o.BusSingleNode = natsURL, true
+	s3test.Setenv(t) // the object stores' bytes (ADR-0029)
 	o.MetricsBindAddress = k8s.DisabledBindAddress
 	o.HealthProbeBindAddress = starttest.FreeAddress(t)
 	o.ExternalMetricsBindAddress = starttest.FreeAddress(t)

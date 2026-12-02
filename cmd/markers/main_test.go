@@ -173,6 +173,6 @@ func TestDecodeThreadsSplitTheCPUsAcrossTheSlots(t *testing.T) {
 }
 
 func TestACoresPerSlotBelowOneExitsMisconfigured(t *testing.T) {
-	env := map[string]string{"NATS_URL": "nats://127.0.0.1:1", "POD_NAME": "markers-worker-0"}
+	env := map[string]string{"NATS_URL": "nats://127.0.0.1:1", "POD_NAME": "markers-worker-0", "CLUSTARR_S3_ENDPOINT": "http://127.0.0.1:1"}
 	assert.Equal(t, worker.ExitMisconfigured, run([]string{"--cores-per-slot=0"}, func(k string) string { return env[k] }))
 }

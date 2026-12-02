@@ -88,9 +88,22 @@ func pdbs(t *testing.T, out []byte) map[string]map[string]any {
 
 // TestPlacementOffLeavesTheDefaultRenderAlone: placement is off by default,
 // and a default render carries none of it (the plan's Global Constraints).
+//
+// The seaweedfs subchart is the exception (owner, 2026-12-02, ADR-0029: "a
+// minimal, 3 replica, control plane scheduled with anti affinity to ensure 3
+// separate nodes"): its pods are on the control planes in the chart's own
+// defaults, and a cluster without three control-plane nodes it can schedule
+// on sets its replicas, or brings its own S3.
 func TestPlacementOffLeavesTheDefaultRenderAlone(t *testing.T) {
 	out := installtest.RenderChart(t)
-	assert.NotContains(t, string(out), "node-role.kubernetes.io/control-plane")
+	for _, o := range installtest.Objects(t, out) {
+		if o.GetLabels()["app.kubernetes.io/name"] == "seaweedfs" {
+			continue
+		}
+		b, err := json.Marshal(o.Object)
+		require.NoError(t, err)
+		assert.NotContains(t, string(b), "node-role.kubernetes.io/control-plane", "%s %s", o.GetKind(), o.GetName())
+	}
 	assert.Empty(t, pdbs(t, out))
 	w := installtest.Workloads(installtest.DecodeRendered(t, out))
 	m := w["manager"]

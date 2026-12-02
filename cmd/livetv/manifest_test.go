@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mediactl/clustarr/pkg/binpath"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/test/installtest"
 )
 
@@ -53,7 +54,7 @@ func TestInstallersLiveTVArgsParse(t *testing.T) {
 			for _, e := range c.Env {
 				names = append(names, e.Name)
 			}
-			assert.Subset(t, names, []string{"NATS_URL", "POD_NAME"}, "what run requires of its environment")
+			assert.Subset(t, names, []string{"NATS_URL", "POD_NAME", s3blobs.EnvEndpoint}, "what run requires of its environment")
 		})
 	}
 }

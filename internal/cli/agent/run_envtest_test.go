@@ -39,6 +39,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/agentdomain"
 	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs/s3test"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/presence"
@@ -70,6 +71,7 @@ func newRunEnv(t *testing.T) runEnv {
 	env := starttest.StartEnv(t)
 	createEngineClients(t, env.Config)
 	natsURL := starttest.EmbeddedNATS(t)
+	s3test.Setenv(t) // the object stores' bytes (ADR-0029), before the topology's buckets
 	ensureTopology(t, natsURL)
 	return runEnv{cfg: env.Config, natsURL: natsURL}
 }
