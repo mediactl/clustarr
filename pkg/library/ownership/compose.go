@@ -224,7 +224,7 @@ func (c *composer) prune(parent map[string]any, key string, body any, bodyHas bo
 		for _, k := range sortedKeys(vm) {
 			c.prune(vm, k, nil, false, path+"."+k)
 		}
-		if hollow(vm) {
+		if hollow(vm) && path != "spec" && path != "status" {
 			// Left empty where the apply wrote nothing: no field holds it
 			// up (server-side apply removes a container its applier held
 			// through a child once the child is released; an empty list or

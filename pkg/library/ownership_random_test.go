@@ -255,11 +255,12 @@ func (g *writeGen) value(s *structuralschema.Structural) any {
 		}
 		return out
 	case s.Type == "object" && s.AdditionalProperties != nil && s.AdditionalProperties.Structural != nil:
-		out := map[string]any{}
-		for _, k := range []string{"k1", "k2"} {
-			if g.rng.IntN(2) == 0 {
-				out[k] = g.value(s.AdditionalProperties.Structural)
-			}
+		// Never empty: an apply configuration omits an empty map, and
+		// server-side apply makes an applied one null, which validation
+		// refuses where static ownership has no field.
+		out := map[string]any{"k1": g.value(s.AdditionalProperties.Structural)}
+		if g.rng.IntN(2) == 0 {
+			out["k2"] = g.value(s.AdditionalProperties.Structural)
 		}
 		return out
 	}

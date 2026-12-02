@@ -318,6 +318,11 @@ var (
 		"Library writes whose result under static ownership differs from server-side apply's, by kind, manager and subresource.", "kind", "manager", "subresource")
 	LibraryOwnershipChecked = newCounterVec("clustarr_library_ownership_checked_total",
 		"Library writes the ownership observer checked, by kind, manager and subresource.", "kind", "manager", "subresource")
+	// LibraryOwnershipRefusals counts the writes the native storage refused
+	// whole for leaving their writer's share (ErrNotOwner): after the
+	// cutover each is a bug, alerted on at its first count.
+	LibraryOwnershipRefusals = newCounterVec("clustarr_library_ownership_refusals_total",
+		"Library writes the native storage refused for leaving their writer's share, by kind, manager and subresource.", "kind", "manager", "subresource")
 	LibraryOwnershipErrors = newCounterVec("clustarr_library_ownership_errors_total",
 		"Library writes the ownership observer could not check (an unreadable ownership record, a panic), by kind.", "kind")
 	// LibraryRelistsTotal counts the lists a library kind's informer made
