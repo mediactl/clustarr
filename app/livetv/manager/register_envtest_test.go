@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -44,7 +45,9 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
+	"github.com/mediactl/clustarr/app/livetv/executor"
 	"github.com/mediactl/clustarr/app/livetv/manager"
+	"github.com/mediactl/clustarr/app/livetv/tuner"
 	"github.com/mediactl/clustarr/app/livetv/tunerconfig"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
@@ -74,15 +77,16 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// TestAProviderIsServedThroughItsPlanAndItsStatusRecord (ADR-0025 part 8,
-// E1 task 4) runs the Live TV step as Register wires it: the provider
-// controller writes the provider's plan, the executor's core reads the
-// account's Secret and gives the tuner the plan, the tuner fetches and
+// TestAProviderIsServedThroughItsPlanAndItsStatusRecord (ADR-0025 part 8)
+// runs the manager's Live TV step as Register wires it, beside an executor
+// wired as cmd/livetv wires one, with only the bus between them: the
+// provider controller writes the provider's plan, the executor reads the
+// account's Secret and gives its tuner the plan, the tuner fetches and
 // renders, its status record is published, and the controllers write the
 // provider's and the channel's status from that record -- the planned block
-// reaching status.blocks with the hashes of the render of that plan. Nothing
-// hands the tuner a Config in process. Falsify by any link of that chain:
-// no plan written, no Secret read, no record published, no record read.
+// reaching status.blocks with the hashes of the render of that plan. Falsify
+// by any link of that chain: no plan written, no Secret read, no record
+// published, no record read.
 func TestAProviderIsServedThroughItsPlanAndItsStatusRecord(t *testing.T) {
 	if cfg == nil {
 		t.Skip("KUBEBUILDER_ASSETS is unset; run via `make test`")
@@ -119,6 +123,36 @@ func TestAProviderIsServedThroughItsPlanAndItsStatusRecord(t *testing.T) {
 	require.NoError(t, manager.Register(mgr, bus, manager.Options{
 		Options: k8s.Options{Namespace: ns}, BindAddress: bind, Service: "clustarr-livetv",
 	}))
+	// The Live TV executor, as cmd/livetv wires it, on the same bus: the
+	// manager holds no tuner.
+	run := &executor.Runner{
+		Plans: bus.KV(events.BucketLiveTVPlans),
+		Secrets: func(ctx context.Context, namespace, name string) (map[string][]byte, error) {
+			var s corev1.Secret
+			err := direct.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, &s)
+			switch {
+			case apierrors.IsNotFound(err):
+				return nil, tunerconfig.ErrSecretNotFound
+			case err != nil:
+				return nil, err
+			}
+			return s.Data, nil
+		},
+		Status: &livetvstatus.Publisher{W: records.NewWriter(bus.KV(events.BucketLiveTVStatus), livetvstatus.Spec(), "livetv-0", "v-test")},
+	}
+	tn := tuner.New(tuner.Options{
+		BindAddress: bind, Store: bus.ObjectStore(events.BucketLiveTV), Now: time.Now, Debounce: 10 * time.Millisecond,
+		Notify: run.Changed, NotifyTuners: run.Changed, OnAuthFailure: run.AuthFailed,
+	})
+	run.Tuner = tn
+	executorDone := make(chan error, 2)
+	go func() { executorDone <- tn.Start(ctx) }()
+	go func() { executorDone <- run.Start(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, <-executorDone)
+		require.NoError(t, <-executorDone)
+	})
 	done := make(chan error, 1)
 	go func() { done <- mgr.Start(ctx) }()
 	t.Cleanup(func() {

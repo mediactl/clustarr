@@ -1,7 +1,7 @@
 # The one livetv Service (Live TV spec 2026-10-07 §5.0): every
 # IPTVProvider's status.address, where cluster-plex's per-block proxies send.
 # ClusterIP only, and no Ingress: the tuner has no authentication (§5.3).
-# The chart's is templates/livetv-service.yaml. No selector: the tuner
+# The chart's is templates/livetv-service.yaml. It selects the Live TV executor's pod (config/manager/livetv.yaml; ADR-0025 part 8). Before that: no selector, the tuner
 # listens on the leading manager alone, which publishes itself as the
 # Service's EndpointSlice (app/livetv/leaderendpoint; control-plane placement
 # design §5.4). It lives here, apart from config/manager, whose
@@ -14,8 +14,15 @@ metadata:
     app.kubernetes.io/component: livetv
 spec:
   type: ClusterIP
+  selector:
+    app.kubernetes.io/component: livetv
   ports:
     - name: http
       port: 80
       targetPort: livetv
+      protocol: TCP
+    # /metrics, plain http: the clustarr_livetv_* series.
+    - name: metrics
+      port: 8080
+      targetPort: metrics
       protocol: TCP

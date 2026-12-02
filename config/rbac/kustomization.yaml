@@ -29,3 +29,5 @@ resources:
 # the top of ui_role.yaml) -- controller-gen never touches these two.
 - ui_role.yaml
 - ui_role_binding.yaml
+- livetv_role.yaml
+- livetv_role_binding.yaml

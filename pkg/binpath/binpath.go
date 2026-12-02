@@ -27,6 +27,8 @@ const (
 	Manager = "/usr/bin/manager"
 	// UI is cmd/ui, in the clustarr image.
 	UI = "/usr/bin/ui"
+	// LiveTV is cmd/livetv, in the clustarr image.
+	LiveTV = "/usr/bin/livetv"
 	// Agent is cmd/agent, in the native image.
 	Agent = "/usr/bin/agent"
 	// Markers is cmd/markers, in the native image.

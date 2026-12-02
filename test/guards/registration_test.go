@@ -50,7 +50,7 @@ type home struct {
 // registrationBins are the directories each process's registration lives
 // in: the manager's, the agent's and the ui's command packages, and the
 // two credential-less mains.
-var registrationBins = []string{"internal/cli/manager", "internal/cli/agent", "internal/cli/ui", "cmd/markers", "cmd/transcode"}
+var registrationBins = []string{"internal/cli/manager", "internal/cli/agent", "internal/cli/ui", "cmd/livetv", "cmd/markers", "cmd/transcode"}
 
 // regPkg matches a registration package: what a binary imports to register
 // a domain's components (the domain's Register/Registration), as distinct
@@ -820,7 +820,7 @@ type binaryBuild struct {
 
 // nonManagerBinaries are every binary but the manager.
 var nonManagerBinaries = []binaryBuild{
-	{"cmd/agent", linuxCgo}, {"cmd/markers", linuxStatic}, {"cmd/transcode", linuxStatic}, {"cmd/ui", linuxStatic},
+	{"cmd/agent", linuxCgo}, {"cmd/livetv", linuxStatic}, {"cmd/markers", linuxStatic}, {"cmd/transcode", linuxStatic}, {"cmd/ui", linuxStatic},
 }
 
 // binaryDirs is every module directory some binary links: what can run in a
@@ -858,6 +858,7 @@ func TestOnlyTheManagerRegistersControllers(t *testing.T) {
 	require.GreaterOrEqual(t, len(builders), 15, "found only %d packages building a controller; this guard is not looking where it thinks it is", len(builders))
 	allowed := map[string][]string{
 		"cmd/agent":     nil,
+		"cmd/livetv":    nil,
 		"cmd/markers":   nil,
 		"cmd/transcode": nil,
 		"cmd/ui":        nil,

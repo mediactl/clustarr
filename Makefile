@@ -224,9 +224,10 @@ LDFLAGS := -s -w -X github.com/mediactl/clustarr/pkg/version.Version=$(shell git
 GOTAGS ?= grpcnotrace
 
 .PHONY: build
-build: ## Build bin/manager, bin/ui, bin/agent, bin/markers and bin/transcode, each as its image does (spec §3.9).
+build: ## Build bin/manager, bin/ui, bin/livetv, bin/agent, bin/markers and bin/transcode, each as its image does (spec §3.9).
 	CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/manager ./cmd/manager
 	CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/ui ./cmd/ui
+	CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/livetv ./cmd/livetv
 	CGO_ENABLED=1 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/agent ./cmd/agent
 	CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/markers ./cmd/markers
 	CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/transcode ./cmd/transcode
