@@ -742,6 +742,18 @@ trailers agent runs on the native image, and the `trailers` image,
 placed). Deploying needs `image.trailers` deleted from talos's values first:
 the chart's schema refuses it.
 
+**The library is to be posted to cluster-plex, not read by it (ADR-0027,
+2026-12-02): half built, not deployed.** cluster-plex has the four
+`/api/v1/library` routes and `plex.clustarr.source: push` (its aea2aa6;
+`watch` stays its default, so talos is unchanged). Here: `pkg/plexpush` (the
+client and the documents) and `app/catalog/controller/plexlibrary` (a
+MediaFile and its Movie, or Series and Episodes, as a document, with the
+provider's guid rules), both tested and linked by no binary yet. Next, in
+order: the controller that posts (the MediaFile and Episode feeds, the Movie
+and Series informers, the shared-Plex-id indexes, the sync; ADR-0027 decision
+4), `--plex-library-url` and the chart's values, a run of both halves on kind,
+then the cutover and the deletion of cluster-plex's watch.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture
