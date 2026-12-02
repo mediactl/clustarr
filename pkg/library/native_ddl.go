@@ -145,22 +145,22 @@ END $$;
 
 // migrateNative makes the native storage: the base, each kind's layout,
 // its head row and its trigger.
-func (s *Store) migrateNative(ctx context.Context, tx *sql.Tx) error {
+func (s *Store) migrateNative(ctx context.Context, tx *sql.Tx) (concurrent []string, err error) {
 	if _, err := tx.ExecContext(ctx, nativeBaseDDL); err != nil {
-		return fmt.Errorf("library: migrate: %w", err)
+		return nil, fmt.Errorf("library: migrate: %w", err)
 	}
-	if err := s.evolveNative(ctx, tx); err != nil {
-		return err
+	if concurrent, err = s.evolveNative(ctx, tx); err != nil {
+		return nil, err
 	}
 	for _, sch := range s.schemas.Sorted() {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO library.head (kind) VALUES ($1) ON CONFLICT DO NOTHING`, sch.GVK.Kind); err != nil {
-			return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
+			return nil, fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
 		}
 		trigger := fmt.Sprintf(`CREATE OR REPLACE TRIGGER stamp BEFORE INSERT OR UPDATE OR DELETE ON library.%s
 	FOR EACH ROW EXECUTE FUNCTION library.stamp_native('%s')`, sch.Table, sch.GVK.Kind)
 		if _, err := tx.ExecContext(ctx, trigger); err != nil {
-			return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
+			return nil, fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
 		}
 	}
-	return nil
+	return concurrent, nil
 }

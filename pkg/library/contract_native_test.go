@@ -21,6 +21,8 @@ import (
 	"database/sql"
 	"fmt"
 	"math/rand/v2"
+	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -382,4 +384,44 @@ func TestEveryViewValueIsTheObjects(t *testing.T) {
 	var sidecar string
 	require.NoError(t, st.DB().QueryRowContext(ctx, `SELECT name FROM library_v1.mediafile_sidecar WHERE uid = $1`, goneUID).Scan(&sidecar))
 	assert.Equal(t, "a.srt", sidecar, "a gone file's children read by its uid")
+}
+
+// TestNoSQLReaderReadsADefaultedLeaf: a read fills a defaulted column's
+// NULL with its default (a row older than the column), but SQL that reads
+// the column -- a field selector, its index, a library_v1 view -- reads the
+// NULL. None may read a leaf with a schema default; one that must reads
+// coalesce(column, default) where the parent is there, and its index is on
+// that expression.
+func TestNoSQLReaderReadsADefaultedLeaf(t *testing.T) {
+	defaulted := map[string]bool{}
+	for _, sch := range mustSchemas(t) {
+		l, err := sch.Layout()
+		require.NoError(t, err)
+		for _, c := range l.Parent.Columns {
+			if c.DefaultValue != nil {
+				defaulted[l.Parent.Name+"."+c.Name] = true
+			}
+		}
+		for _, path := range sch.SelectableFields {
+			for _, c := range l.Parent.Columns {
+				if c.Path == path {
+					assert.Nil(t, c.DefaultValue, "%s: the selectable field %s (and its index) reads a defaulted leaf", sch.GVK.Kind, path)
+				}
+			}
+		}
+	}
+	v1, err := os.ReadFile("contract/v1.sql")
+	require.NoError(t, err)
+	// Each view's columns, read against the table it selects from.
+	for _, view := range regexp.MustCompile(`(?s)CREATE OR REPLACE VIEW .*?;`).FindAllString(string(v1), -1) {
+		from := regexp.MustCompile(`FROM library\.([a-z_]+)`).FindStringSubmatch(view)
+		if from == nil {
+			continue
+		}
+		table := from[1]
+		for _, col := range regexp.MustCompile(`\b((?:spec|status)_[a-z0-9_]+)\b`).FindAllString(view, -1) {
+			assert.False(t, defaulted[table+"."+col], "library_v1 reads %s.%s, a defaulted leaf", table, col)
+		}
+	}
+	assert.NotEmpty(t, defaulted, "the kinds have defaulted leaves to guard")
 }

@@ -21,8 +21,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand/v2"
+	"reflect"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -306,13 +309,28 @@ func TestTheTypedReaderEqualsTheCodec(t *testing.T) {
 			require.NoError(t, st.InsertNativeForTest(ctx, sch, u), sch.GVK.Kind)
 			i++
 		}
+		// And the object at its caps, which reaches every field: the
+		// converter's failures sit in particular types (int-or-string,
+		// times, int32 against int64) that random objects may miss.
+		c := capped(t, sch)
+		goType, err := scheme.New(sch.GVK)
+		require.NoError(t, err)
+		fitGo(reflect.TypeOf(goType), c.Object)
+		c.SetName("capped")
+		c.SetNamespace("media")
+		c.SetUID("00000000-0000-4000-8000-999999999999")
+		c.SetResourceVersion("")
+		probe, err := scheme.New(sch.GVK)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal([]byte(mustJSON(c.Object)), probe), "%s: the capped object fits its Go type", sch.GVK.Kind)
+		require.NoError(t, st.InsertNativeForTest(ctx, sch, c), sch.GVK.Kind)
 		lw, err := st.ListerWatcher(sch, scheme, "media")
 		require.NoError(t, err)
 		list, err := lw.ListWithContext(ctx, metav1.ListOptions{})
 		require.NoError(t, err)
 		items, err := meta.ExtractList(list)
 		require.NoError(t, err)
-		require.Len(t, items, 30, sch.GVK.Kind)
+		require.Len(t, items, 31, sch.GVK.Kind)
 		for _, it := range items {
 			typed := it.(client.Object)
 			u, err := st.GetNativeForTest(ctx, sch, "media", typed.GetName())
@@ -337,6 +355,66 @@ func TestListsOfEveryKindShareAConnection(t *testing.T) {
 		for _, sch := range mustSchemas(t) {
 			_, _, err := st.ListNativeForTest(ctx, sch, "media", fields.Everything(), labels.Everything())
 			require.NoError(t, err, "round %d %s", round, sch.GVK.Kind)
+		}
+	}
+}
+
+// fitGo makes v fit the Go type t where the schema allows what the type
+// does not: an int32 field holds at most its maximum (a schema cap is
+// int64's), and a duration field a duration (the schema calls it a string).
+func fitGo(t reflect.Type, v any) any {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == reflect.TypeOf(metav1.Duration{}) {
+		if _, ok := v.(string); ok {
+			return "1h0m0s"
+		}
+		return v
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		switch t.Kind() {
+		case reflect.Struct:
+			fitStruct(t, x)
+		case reflect.Map:
+			for k, c := range x {
+				x[k] = fitGo(t.Elem(), c)
+			}
+		}
+	case []any:
+		if t.Kind() == reflect.Slice {
+			for i, c := range x {
+				x[i] = fitGo(t.Elem(), c)
+			}
+		}
+	case int64:
+		if t.Kind() == reflect.Int32 && x > math.MaxInt32 {
+			return int64(math.MaxInt32)
+		}
+	}
+	return v
+}
+
+func fitStruct(t reflect.Type, m map[string]any) {
+	for i := range t.NumField() {
+		f := t.Field(i)
+		name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if f.Anonymous && (name == "" || strings.Contains(opts, "inline")) {
+			ft := f.Type
+			for ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			if ft.Kind() == reflect.Struct {
+				fitStruct(ft, m)
+			}
+			continue
+		}
+		if name == "" || name == "-" {
+			continue
+		}
+		if c, ok := m[name]; ok {
+			m[name] = fitGo(f.Type, c)
 		}
 	}
 }

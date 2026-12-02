@@ -241,6 +241,8 @@ These replace the waived observation weeks: the architect, 2026-12-01, point 1 b
 
 - [ ] **Step 1:** Write the test, implement, regenerate, and commit.
 
+**As built (2026-12-01, the architect's ruling):** the typed reader is `FromUnstructured` over the object a native read decoded, with no JSON between, proved equal to the codec for random and capped objects of every kind. `hack/libgen` is built only if N12's start profile shows `Decode` plus `FromUnstructured` above 10% of the manager's start CPU, or their allocations pushing the start's live-heap peak above 1.25x the settled heap (ADR-0025's line). Otherwise it is not built, and this records that.
+
 ### N10: cluster-plex reads `library_v1` (repository cluster-plex)
 
 **Files (cluster-plex):**
@@ -251,7 +253,7 @@ These replace the waived observation weeks: the architect, 2026-12-01, point 1 b
 - Test: the contract test reads clustarr's `pkg/library/contract/v1.sql`. A list and feed test runs on an embedded Postgres migrated by clustarr's store (`replace` in a test-only module, or the SQL file applied directly).
 
 - [ ] **Step 1:** Implement on a cluster-plex branch, run its tests, and commit there by pathspec.
-- [ ] **Step 2 (architect, 2026-12-01):** cluster-plex sets `statement_timeout` and `idle_in_transaction_session_timeout` on its own sessions, a second line behind the contract role's settings. Copy its statements into `TestTheViewsAreTheContractClusterPlexReads`.
+- [ ] **Step 2 (architect, 2026-12-01):** cluster-plex sets `statement_timeout` and `idle_in_transaction_session_timeout` on its own sessions, a second line behind the contract role's settings. Copy its statements into `TestTheViewsAreTheContractClusterPlexReads`. Its list and its feed each run in one repeatable-read transaction. Its pool's maximum stays under the contract role's 4, counting its LISTEN connection and the two leaders that overlap during a roll.
 
 ### N11: The conversion
 
@@ -262,7 +264,7 @@ These replace the waived observation weeks: the architect, 2026-12-01, point 1 b
 - Test: `hack/libraryconvert/convert_test.go`. A JSON store is filled through today's writes (the census sequences and a FillToCaps object per kind) and converted, and every check of spec §5.4 must hold. It is then converted back with `--reverse`, and equals the original apart from the ownership records. Falsify by corrupting one row before conversion: the check names it.
 
 - [ ] **Step 1:** Write the test, implement, and commit.
-- [ ] **Step 2 (architect, 2026-12-01):** the conversion's equality check reads both sides as a reader sees them, and counts each normalisation it applied, as it counts canonical dates:
+- [ ] **Step 2 (architect, 2026-12-01):** the conversion's equality check reads both sides as a reader sees them, and counts each normalisation class it applied (canonical dates, defaults filled on read, `labels: null`, orphan keys removed, holder sets seeded), zero expected unless the class is explained. `--reverse` is tested on the converted fixture and round-trips to the JSON rows apart from their ownership records. The classes:
   - a schema default a JSON row lacks (the JSON storage never fills defaults on read; native fills a NULL defaulted column on read, N8);
   - a `"labels": null` (or annotations) an apply's release left in a JSON body, which reads as absent.
 - [ ] **Step 3 (architect, 2026-12-01):** the conversion Job, which connects as the superuser, runs the contract role's `ALTER ROLE ... SET` statements (statement_timeout 60 s, idle_in_transaction_session_timeout 120 s, default_transaction_read_only); CNPG's managed role carries the connection limit.

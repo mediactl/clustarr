@@ -429,7 +429,8 @@ func (s *Store) migrateNativeOnce(ctx context.Context, uiRole, readRole, contrac
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`SET LOCAL lock_timeout = '%dms'`, migrateLockTimeout.Milliseconds())); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
 	}
-	if err := s.migrateNative(ctx, tx); err != nil {
+	concurrent, err := s.migrateNative(ctx, tx)
+	if err != nil {
 		return err
 	}
 	if err := s.grantNative(ctx, tx, uiRole, true); err != nil {
@@ -444,7 +445,9 @@ func (s *Store) migrateNativeOnce(ctx context.Context, uiRole, readRole, contrac
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
 	}
-	return nil
+	// The columns are committed and their brief lock gone: the indexes of
+	// the tables that were there are built now, concurrently.
+	return s.buildIndexes(ctx, concurrent)
 }
 
 // grant gives role its share of the library: every table to read, and with
@@ -652,7 +655,9 @@ type Raw struct {
 	Managed []byte
 	// object is the object a native read decoded, in place of Body: a
 	// reader that wants a typed object converts it with no JSON between
-	// (the typed reader, N9). The public reads fill Body from it.
+	// (the typed reader, N9). The public reads fill Body from it. content
+	// hands this map out as it is: a Raw is read by one consumer only
+	// (each list and each watch reads its own), never shared.
 	object map[string]any
 }
 

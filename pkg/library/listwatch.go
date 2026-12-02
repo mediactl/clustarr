@@ -341,7 +341,7 @@ func (lw *ListerWatcher) WatchWithContext(ctx context.Context, opts metav1.ListO
 		}
 		// An expired cursor is refused here, where a reflector expects it,
 		// as well as by the first read.
-		if _, _, err := lw.store.Changes(ctx, lw.sch, cursor); apierrors.IsResourceExpired(err) || apierrors.IsGone(err) {
+		if err := lw.store.checkCursor(ctx, lw.sch, cursor); err != nil {
 			return nil, err
 		}
 	}

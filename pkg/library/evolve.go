@@ -145,21 +145,22 @@ func (s *Store) CheckLayout(ctx context.Context) error {
 // default there, as the apiserver defaults on read, and no version moves),
 // and every index. A column of another type is refused: a type change is a
 // deploy's script.
-func (s *Store) evolveNative(ctx context.Context, tx *sql.Tx) error {
+func (s *Store) evolveNative(ctx context.Context, tx *sql.Tx) (concurrent []string, err error) {
 	live, err := readLiveColumns(ctx, tx)
 	if err != nil {
-		return fmt.Errorf("library: migrate: %w", err)
+		return nil, fmt.Errorf("library: migrate: %w", err)
 	}
 	for _, sch := range s.schemas.Sorted() {
 		l, err := sch.Layout()
 		if err != nil {
-			return err
+			return nil, err
 		}
+		_, existed := live[l.Parent.Name]
 		for _, t := range l.Tables() {
 			cols, ok := live[t.Name]
 			if !ok {
 				if _, err := tx.ExecContext(ctx, l.TableDDL(t)); err != nil {
-					return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
+					return nil, fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
 				}
 				continue
 			}
@@ -167,24 +168,85 @@ func (s *Store) evolveNative(ctx context.Context, tx *sql.Tx) error {
 				got, ok := cols[c.Name]
 				if ok {
 					if got != pgType(c) {
-						return fmt.Errorf("library: migrate %s: column %s.%s is %s and the layout reads %s: a type change ships as its deploy's script, not a migration",
+						return nil, fmt.Errorf("library: migrate %s: column %s.%s is %s and the layout reads %s: a type change ships as its deploy's script, not a migration",
 							sch.GVK.Kind, t.Name, c.Name, got, pgType(c))
 					}
 					continue
 				}
 				if c.Role == RoleKey || c.Role == RoleMeta {
-					return fmt.Errorf("library: migrate %s: %s.%s is a key or metadata column the table lacks: that is a deploy's script", sch.GVK.Kind, t.Name, c.Name)
+					return nil, fmt.Errorf("library: migrate %s: %s.%s is a key or metadata column the table lacks: that is a deploy's script", sch.GVK.Kind, t.Name, c.Name)
 				}
 				if _, err := tx.ExecContext(ctx, `ALTER TABLE library.`+t.Name+` ADD COLUMN `+Quote(c.Name)+` `+c.SQLType()); err != nil {
-					return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
+					return nil, fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
 				}
 				logging.FromContext(ctx).Info("the library store added a column", "table", t.Name, "column", c.Name)
 			}
 		}
+		if existed {
+			// A table with rows: its indexes are built after the commit,
+			// concurrently, so its readers are not held behind a build.
+			concurrent = append(concurrent, l.IndexDDL()...)
+			continue
+		}
 		for _, stmt := range l.IndexDDL() {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
+				return nil, fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
 			}
+		}
+	}
+	return concurrent, nil
+}
+
+// indexLock serialises the concurrent index builds of managers that start
+// together (a roll's two leaders).
+const indexLock = migrationLock + 1
+
+// buildIndexes makes stmts' indexes with CREATE INDEX CONCURRENTLY, outside
+// any transaction: a build takes no lock a reader or a writer waits on. An
+// index a build left invalid (interrupted) is dropped and built again.
+func (s *Store) buildIndexes(ctx context.Context, stmts []string) error {
+	if len(stmts) == 0 {
+		return nil
+	}
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("library: build indexes: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, int64(indexLock)); err != nil {
+		return fmt.Errorf("library: build indexes: %w", err)
+	}
+	defer func() {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, int64(indexLock))
+	}()
+	rows, err := conn.QueryContext(ctx, `
+SELECT c.relname FROM pg_index i
+JOIN pg_class c ON c.oid = i.indexrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'library' AND NOT i.indisvalid`)
+	if err != nil {
+		return fmt.Errorf("library: build indexes: %w", err)
+	}
+	var invalid []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("library: build indexes: %w", err)
+		}
+		invalid = append(invalid, name)
+	}
+	_ = rows.Close()
+	for _, name := range invalid {
+		logging.FromContext(ctx).Warn("the library store drops an index a build left invalid, to build it again", "index", name)
+		if _, err := conn.ExecContext(ctx, `DROP INDEX CONCURRENTLY IF EXISTS library.`+Quote(name)); err != nil {
+			return fmt.Errorf("library: build indexes: %w", err)
+		}
+	}
+	for _, stmt := range stmts {
+		stmt = strings.Replace(stmt, "INDEX IF NOT EXISTS", "INDEX CONCURRENTLY IF NOT EXISTS", 1)
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("library: build indexes: %w", err)
 		}
 	}
 	return nil

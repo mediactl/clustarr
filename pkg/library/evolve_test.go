@@ -40,11 +40,22 @@ import (
 // the previous schema of a change that added them.
 func episodeWithout(t *testing.T, paths ...string) *library.Schema {
 	t.Helper()
+	return episodeVariant(t, false, paths...)
+}
+
+// episodeVariant is episodeWithout, and with no selectable fields (so no
+// selector indexes) when unselectable is set.
+func episodeVariant(t *testing.T, unselectable bool, paths ...string) *library.Schema {
+	t.Helper()
 	raw, err := os.ReadFile("schemas/catalog.clustarr.io_episodes.yaml")
 	require.NoError(t, err)
 	var crd map[string]any
 	require.NoError(t, yaml.Unmarshal(raw, &crd))
-	root := crd["spec"].(map[string]any)["versions"].([]any)[0].(map[string]any)["schema"].(map[string]any)["openAPIV3Schema"].(map[string]any)
+	version := crd["spec"].(map[string]any)["versions"].([]any)[0].(map[string]any)
+	if unselectable {
+		delete(version, "selectableFields")
+	}
+	root := version["schema"].(map[string]any)["openAPIV3Schema"].(map[string]any)
 	for _, p := range paths {
 		node := root
 		parts := strings.Split(p, ".")
@@ -256,4 +267,66 @@ func TestMigrateWaitsBehindALongReaderWithoutBlockingOthers(t *testing.T) {
 	require.NoError(t, <-migrated)
 	assert.Greater(t, time.Since(start), 2*time.Second, "the migration waited for the long reader")
 	assert.Contains(t, episodeColumns(t, old.DB()), "status_title")
+}
+
+// TestMigrateBuildsIndexesWithoutHoldingReaders: a migration that adds a
+// column and the selector indexes to a filled table commits the column
+// first (a brief lock) and builds the indexes after, concurrently, so the
+// table's readers never wait out a build; an index a build left invalid is
+// dropped and built again.
+func TestMigrateBuildsIndexesWithoutHoldingReaders(t *testing.T) {
+	dsn := librarytest.Start(t).DSN(t)
+	old, err := episodeStore(t, dsn, episodeVariant(t, true, "status.title"), true)
+	require.NoError(t, err)
+	ctx := t.Context()
+	db := old.DB()
+	for _, stmt := range []string{
+		`ALTER TABLE library.episode DISABLE TRIGGER stamp`,
+		`INSERT INTO library.episode (uid, namespace, name, version, spec_series_ref, spec, status, status_download_phase)
+		 SELECT gen_random_uuid(), 'media', 'e-' || g, g, 's-' || (g % 997), true, true, (ARRAY['Wanted','Grabbed','Imported'])[1 + g % 3]
+		 FROM generate_series(1, 500000) g`,
+		`ALTER TABLE library.episode ENABLE TRIGGER stamp`,
+		`ANALYZE library.episode`,
+	} {
+		_, err := db.ExecContext(ctx, stmt)
+		require.NoError(t, err, stmt)
+	}
+	var selIndexes int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM pg_indexes WHERE schemaname = 'library' AND indexname LIKE 'episode_sel_%'`).Scan(&selIndexes))
+	require.Zero(t, selIndexes, "the previous schema has no selector indexes")
+
+	migrated := make(chan error, 1)
+	go func() {
+		_, err := library.Open(context.WithoutCancel(ctx), dsn, library.Options{Migrate: true, Storage: library.StorageNative,
+			Schemas: library.Schemas{librarySchema(t, "Episode").GVK.GroupKind(): librarySchema(t, "Episode")}})
+		migrated <- err
+	}()
+	var slowest time.Duration
+	reads := 0
+	for done := false; !done; {
+		select {
+		case err := <-migrated:
+			require.NoError(t, err)
+			done = true
+		default:
+			t0 := time.Now()
+			var n int
+			require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM library.episode WHERE name = 'e-7'`).Scan(&n))
+			slowest = max(slowest, time.Since(t0))
+			reads++
+		}
+	}
+	t.Logf("%d reads during the migration, the slowest %v", reads, slowest)
+	assert.Less(t, slowest, 500*time.Millisecond, "a reader waited out an index build")
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM pg_indexes WHERE schemaname = 'library' AND indexname LIKE 'episode_sel_%'`).Scan(&selIndexes))
+	assert.Positive(t, selIndexes, "the selector indexes were built")
+
+	t.Log("an index a build left invalid is built again")
+	_, err = db.ExecContext(ctx, `UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'library.episode_version'::regclass`)
+	require.NoError(t, err)
+	_, err = episodeStore(t, dsn, librarySchema(t, "Episode"), true)
+	require.NoError(t, err)
+	var valid bool
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT indisvalid FROM pg_index WHERE indexrelid = 'library.episode_version'::regclass`).Scan(&valid))
+	assert.True(t, valid)
 }
