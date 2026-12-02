@@ -1,5 +1,7 @@
 # Library Native Columns (Step 2) Implementation Plan
 
+> **Status (owner, 2026-12-02): withdrawn, the native storage deleted.** "We should also remove support for the native sql we added previously and only support the json": the native code, the `library_v1` contract, the conversion tool and the storage setting are removed ("library: the native storage removed; JSON only"). What stays from this plan: the ownership table and its strict observer in the test suites (`pkg/library/ownership`), the stamp-trigger check at Open, and the annotation-key guard. The record below is kept.
+>
 > **Status (owner, 2026-12-01): talos stays on the JSON storage.** N0 to N11 and N12 step 1 are built and
 > committed; the native storage stays in the code behind `library.storage` (default `json`). The
 > measurements (N12) showed native Gets 5-10x slower than JSON's (one statement per table) and writes

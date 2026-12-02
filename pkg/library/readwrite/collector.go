@@ -355,11 +355,7 @@ func (c *Collector) noteUnlisted(ctx context.Context, gvk schema.GroupVersionKin
 // ownersOf lists the distinct owners the kind's objects name, objects
 // already going left out.
 func (c *Collector) ownersOf(ctx context.Context, sch *library.Schema) ([]owner, error) {
-	query, err := library.OwnersOfSQL(sch, c.Store.Storage())
-	if err != nil {
-		return nil, err
-	}
-	rows, err := c.Store.DB().QueryContext(ctx, query)
+	rows, err := c.Store.DB().QueryContext(ctx, library.OwnersOfSQL(sch))
 	if err != nil {
 		return nil, fmt.Errorf("library: read the owners of the %s objects: %w", sch.GVK.Kind, err)
 	}
@@ -434,10 +430,7 @@ func (c *Collector) collectKind(ctx context.Context, sch *library.Schema, gone o
 	// The statement looks the owner up by an index (library.OwnedBySQL),
 	// so a deleted owner costs a lookup and not a read of every row of
 	// every kind it may own.
-	query, err := library.OwnedBySQL(sch, c.Store.Storage())
-	if err != nil {
-		return 0, err
-	}
+	query := library.OwnedBySQL(sch)
 	rows, err := c.Store.DB().QueryContext(ctx, query, string(names), gone.namespace)
 	if err != nil {
 		return 0, fmt.Errorf("library: read the owners of the %s objects: %w", sch.GVK.Kind, err)

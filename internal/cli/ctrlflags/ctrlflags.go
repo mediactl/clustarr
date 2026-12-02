@@ -95,9 +95,6 @@ func bind(fs *pflag.FlagSet, manager bool) *k8s.Options {
 	fs.StringVar(&o.LibraryDSN, "library-dsn", o.LibraryDSN,
 		"Postgres address of the library store, which holds the kinds a controller creates. "+
 			"It carries a password: prefer $"+library.EnvDSN+", which is read when this is empty.")
-	fs.StringVar(&o.LibraryStorage, "library-storage", o.LibraryStorage,
-		"How the library store keeps its kinds: json or native (the native-columns cutover sets it on every workload at once). "+
-			"Empty reads $"+library.EnvStorage+", else json.")
 
 	fs.DurationVar(&o.GracefulShutdownTimeout, "graceful-shutdown-timeout", o.GracefulShutdownTimeout,
 		"How long to let runnables drain on SIGTERM before the manager returns.")

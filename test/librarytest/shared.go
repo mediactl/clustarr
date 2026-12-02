@@ -92,19 +92,10 @@ func storeFor(cfg *rest.Config) (*library.Store, string, error) {
 		return nil, "", fmt.Errorf("create a library database: %w", err)
 	}
 	dsn := fmt.Sprintf("postgres://postgres:postgres@127.0.0.1:%d/%s?sslmode=disable", shared.port, name)
-	// The suites run on the storage $CLUSTARR_LIBRARY_STORAGE names (json
-	// by default; the native-columns plan's N12 runs them on both). Under
-	// the JSON storage every test store observes ownership (N0): under
-	// CLUSTARR_OWNERSHIP_FINDINGS each finding goes to that file, which a
-	// test run's gate reads; the native storage enforces it instead.
-	storage, err := library.StorageFrom("")
-	if err != nil {
-		return nil, "", err
-	}
-	o := library.Options{Migrate: true, Storage: storage}
-	if storage == library.StorageJSON {
-		o.Observer = observe.New(ownership.Default())
-	}
+	// Every test store observes ownership: under
+	// CLUSTARR_OWNERSHIP_FINDINGS each write outside its writer's share in
+	// the ownership table goes to that file, which a test run's gate reads.
+	o := library.Options{Migrate: true, Observer: observe.New(ownership.Default())}
 	st, err := library.Open(context.Background(), dsn, o)
 	if err != nil {
 		return nil, "", err

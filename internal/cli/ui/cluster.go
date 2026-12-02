@@ -64,7 +64,7 @@ import (
 // when the ui starts (a fresh install, where the ui is ready a minute
 // before Postgres) is read when it comes. The returned close releases the
 // store's connections.
-func buildCluster(ctx context.Context, libraryDSN string, storage library.Storage) (client.Reader, func(context.Context) bool, *actions.Actions, func()) {
+func buildCluster(ctx context.Context, libraryDSN string) (client.Reader, func(context.Context) bool, *actions.Actions, func()) {
 	logger := log.FromContext(ctx).WithName("ui")
 	none := func() {}
 
@@ -85,7 +85,7 @@ func buildCluster(ctx context.Context, libraryDSN string, storage library.Storag
 		logger.Info("no library store address ($" + library.EnvDSN + "); ui will serve empty pages and refuse every action")
 		return nil, nil, nil, none
 	}
-	store, err := library.Open(ctx, libraryDSN, library.Options{Lazy: true, Storage: storage})
+	store, err := library.Open(ctx, libraryDSN, library.Options{Lazy: true})
 	if err != nil {
 		logger.Error(err, "open the library store; ui will serve empty pages and refuse every action")
 		return nil, nil, nil, none

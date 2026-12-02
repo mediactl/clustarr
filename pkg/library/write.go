@@ -40,8 +40,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/yaml"
-
-	"github.com/mediactl/clustarr/pkg/library/ownership"
 )
 
 // ApplySemanticsVersion names how this package turns a write into a row:
@@ -144,9 +142,6 @@ func (s *Store) Create(ctx context.Context, obj *unstructured.Unstructured, mana
 	if obj.GetResourceVersion() != "" {
 		return nil, apierrors.NewBadRequest("resourceVersion should not be set on objects to be created")
 	}
-	if s.storage == StorageNative {
-		return s.createNative(ctx, sch, obj, manager)
-	}
 	decode(sch, obj)
 	empty := &unstructured.Unstructured{}
 	empty.SetGroupVersionKind(sch.GVK)
@@ -214,12 +209,6 @@ func (s *Store) Update(ctx context.Context, obj *unstructured.Unstructured, mana
 	}
 	obj = obj.DeepCopy()
 	decode(sch, obj)
-	if s.storage == StorageNative {
-		return s.writeNative(ctx, sch, obj.GetNamespace(), obj.GetName(), nativeWrite{
-			op: ownership.OpUpdate, share: writerShare(manager, status), body: obj.Object,
-			rv: obj.GetResourceVersion(), uid: obj.GetUID(), status: status,
-		})
-	}
 	w := &ObservedWrite{Op: WriteUpdate, Manager: manager, Status: status, Body: obj.DeepCopy().Object}
 	return s.mutate(ctx, sch, obj.GetNamespace(), obj.GetName(), status, w, func(live *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 		return fieldManager(sch, status).UpdateNoErrors(live, obj, manager).(*unstructured.Unstructured), nil
@@ -236,17 +225,6 @@ func (s *Store) Patch(ctx context.Context, sch *Schema, namespace, name string, 
 	patchMap, ok := patch.(map[string]any)
 	if !ok {
 		return nil, apierrors.NewBadRequest("library: a merge patch of an object is an object")
-	}
-	if s.storage == StorageNative {
-		// A version or uid the patch names is its precondition, as the
-		// patched object's is to the apiserver.
-		md, _ := patchMap["metadata"].(map[string]any)
-		rv, _ := md["resourceVersion"].(string)
-		uid, _ := md["uid"].(string)
-		return s.writeNative(ctx, sch, namespace, name, nativeWrite{
-			op: ownership.OpMergePatch, share: writerShare(manager, status), body: runtime.DeepCopyJSON(patchMap), status: status,
-			rv: rv, uid: types.UID(uid),
-		})
 	}
 	w := &ObservedWrite{Op: WriteMergePatch, Manager: manager, Status: status, Body: runtime.DeepCopyJSON(patchMap)}
 	return s.mutate(ctx, sch, namespace, name, status, w, func(live *unstructured.Unstructured) (*unstructured.Unstructured, error) {
@@ -268,14 +246,6 @@ func (s *Store) PatchJSON(ctx context.Context, sch *Schema, namespace, name stri
 	patch, err := jsonpatch.DecodePatch(jsonPatchDoc)
 	if err != nil {
 		return nil, apierrors.NewBadRequest(fmt.Sprintf("library: the JSON patch does not decode: %v", err))
-	}
-	if s.storage == StorageNative {
-		return s.writeNative(ctx, sch, namespace, name, nativeWrite{
-			op: ownership.OpUpdate, share: writerShare(manager, status), status: status,
-			patchJSON: func(live *unstructured.Unstructured) (*unstructured.Unstructured, error) {
-				return applyJSONPatch(sch, patch, live, namespace, name)
-			},
-		})
 	}
 	w := &ObservedWrite{Op: WriteUpdate, Manager: manager, Status: status}
 	return s.mutate(ctx, sch, namespace, name, status, w, func(live *unstructured.Unstructured) (*unstructured.Unstructured, error) {
@@ -331,12 +301,6 @@ func (s *Store) Apply(ctx context.Context, applied *unstructured.Unstructured, m
 	if err := yaml.Unmarshal(body, &asYAML); err != nil {
 		return nil, apierrors.NewBadRequest(fmt.Sprintf("error decoding YAML: %v", err))
 	}
-	if s.storage == StorageNative {
-		return s.writeNative(ctx, sch, applied.GetNamespace(), applied.GetName(), nativeWrite{
-			op: ownership.OpApply, share: writerShare(manager, status), body: applied.DeepCopy().Object,
-			rv: applied.GetResourceVersion(), status: status, create: true,
-		})
-	}
 	apply := func(live *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 		out, err := fieldManager(sch, status).Apply(live, applied.DeepCopy(), manager, force)
 		if err != nil {
@@ -391,9 +355,6 @@ type Preconditions struct {
 // (a deletion timestamp, as the apiserver sets) and goes when the last
 // finalizer is removed.
 func (s *Store) Delete(ctx context.Context, sch *Schema, namespace, name string, pre Preconditions) error {
-	if s.storage == StorageNative {
-		return s.deleteNative(ctx, sch, namespace, name, pre)
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("library: delete %s: %w", sch.GVK.Kind, err)
@@ -446,15 +407,6 @@ func (s *Store) Delete(ctx context.Context, sch *Schema, namespace, name string,
 		return err
 	}
 	return commit(tx, sch, "delete")
-}
-
-// writerShare is the share a write is made in: its field manager's, of the
-// object or of its status.
-func writerShare(manager string, status bool) ownership.Share {
-	if status {
-		return ownership.Share{Manager: manager, Subresource: "status"}
-	}
-	return ownership.Share{Manager: manager}
 }
 
 // applyJSONPatch is the object a JSON patch makes of live.

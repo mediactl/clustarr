@@ -64,7 +64,7 @@ func newApplied(mgr ctrl.Manager, store *library.Store, cfg *rest.Config) (*read
 		// its CRDs are established: a manager started with them asks again.
 		for attempt := 0; attempt < appliedOpenAttempts; attempt++ {
 			var schemas string
-			if schemas, err = appliedSchemas(cfg, store.Storage()); err == nil {
+			if schemas, err = appliedSchemas(cfg); err == nil {
 				a.Schemas = schemas
 				err = a.Open(ctx)
 			}
@@ -116,12 +116,12 @@ func newChildSync(mgr ctrl.Manager, store *library.Store) (*readwrite.Applied, e
 
 // appliedSchemas names what an apply's result depends on beside its
 // declaration: this build's library schemas and the version of the store's
-// write code under its storage (library.ApplySemanticsOf), the apiserver's version, and
+// write code (library.ApplySemanticsVersion), the apiserver's version, and
 // the cluster's CRDs of crdSchemaGroups as the apiserver publishes them. The apiserver names each group version's
 // OpenAPI document by a hash of its content, so one request tells whether
 // any CRD of the group has changed since the memory was made; the manager
 // needs no right to read a CustomResourceDefinition for it.
-func appliedSchemas(cfg *rest.Config, storage library.Storage) (string, error) {
+func appliedSchemas(cfg *rest.Config) (string, error) {
 	lib, err := library.EmbeddedDigest()
 	if err != nil {
 		return "", err
@@ -153,6 +153,6 @@ func appliedSchemas(cfg *rest.Config, storage library.Storage) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("manager: the apply memory's schemas: %w", err)
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\nstore-apply=%d\napiserver=%s\n%s", lib, library.ApplySemanticsOf(storage), server.GitVersion, strings.Join(crds, "\n")))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\nstore-apply=%d\napiserver=%s\n%s", lib, library.ApplySemanticsVersion, server.GitVersion, strings.Join(crds, "\n")))
 	return hex.EncodeToString(sum[:]), nil
 }

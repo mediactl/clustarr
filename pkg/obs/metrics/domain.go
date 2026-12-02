@@ -306,8 +306,8 @@ var (
 		"Rows the library database returned to lists and initial watch events, by kind.",
 		"kind",
 	)
-	// The ownership observer (the native-columns design, §3.4): beside every
-	// write the store makes with server-side apply, what static ownership
+	// The ownership observer (pkg/library/ownership/observe): beside every
+	// write the store makes with server-side apply, what the ownership table
 	// would have made of it. A violation is a write outside its writer's
 	// share; a divergence is a write whose result differs from server-side
 	// apply's; checked is every write, so a share that never wrote is seen.
@@ -318,11 +318,6 @@ var (
 		"Library writes whose result under static ownership differs from server-side apply's, by kind, manager and subresource.", "kind", "manager", "subresource")
 	LibraryOwnershipChecked = newCounterVec("clustarr_library_ownership_checked_total",
 		"Library writes the ownership observer checked, by kind, manager and subresource.", "kind", "manager", "subresource")
-	// LibraryOwnershipRefusals counts the writes the native storage refused
-	// whole for leaving their writer's share (ErrNotOwner): after the
-	// cutover each is a bug, alerted on at its first count.
-	LibraryOwnershipRefusals = newCounterVec("clustarr_library_ownership_refusals_total",
-		"Library writes the native storage refused for leaving their writer's share, by kind, manager and subresource.", "kind", "manager", "subresource")
 	// LibraryIndexLag is how long the leader's indexer has been behind its
 	// kind's feed (the ADR-0025 batch, B2): 0 while it is at the head.
 	LibraryIndexLag = newGaugeVec("clustarr_library_index_lag_seconds",
