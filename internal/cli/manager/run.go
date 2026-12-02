@@ -65,8 +65,9 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/lastrun"
 	"github.com/mediactl/clustarr/pkg/library"
-	"github.com/mediactl/clustarr/pkg/library/ownership"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/ownership"
+	"github.com/mediactl/clustarr/pkg/library/ownership/observe"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/obs"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -129,7 +130,7 @@ func Run(ctx context.Context, o Options) error {
 		// Observe mode (the native-columns design, §3.4): every write is
 		// composed under static ownership beside server-side apply, and only
 		// counted.
-		Observer: ownership.NewObserver(ownership.Default())})
+		Observer: observe.New(ownership.Default())})
 	if err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}

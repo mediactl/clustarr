@@ -27,6 +27,7 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ownership"
+	"github.com/mediactl/clustarr/pkg/library/ownership/observe"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
@@ -86,7 +87,7 @@ func buildCluster(ctx context.Context, libraryDSN string) (client.Reader, func(c
 		logger.Info("no library store address ($" + library.EnvDSN + "); ui will serve empty pages and refuse every action")
 		return nil, nil, nil, none
 	}
-	store, err := library.Open(ctx, libraryDSN, library.Options{Lazy: true, Observer: ownership.NewObserver(ownership.Default())})
+	store, err := library.Open(ctx, libraryDSN, library.Options{Lazy: true, Observer: observe.New(ownership.Default())})
 	if err != nil {
 		logger.Error(err, "open the library store; ui will serve empty pages and refuse every action")
 		return nil, nil, nil, none

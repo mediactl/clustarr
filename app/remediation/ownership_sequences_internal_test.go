@@ -40,6 +40,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ownership"
+	"github.com/mediactl/clustarr/pkg/library/ownership/observe"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
@@ -58,7 +59,7 @@ import (
 func TestMainGoSequencesComposeAsServerSideApply(t *testing.T) {
 	var logs bytes.Buffer
 	ctx := logging.NewContext(t.Context(), slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo})))
-	st := librarytest.Start(t).StoreWith(t, library.Options{Observer: ownership.NewObserver(ownership.Default())})
+	st := librarytest.Start(t).StoreWith(t, library.Options{Observer: observe.New(ownership.Default())})
 	inner := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).Build()
 	c := readwrite.NewClient(inner, st, false, k8s.DefaultFieldOwner)
 	shares := [][3]string{

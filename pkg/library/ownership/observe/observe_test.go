@@ -15,7 +15,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package ownership_test
+package observe_test
 
 import (
 	"context"
@@ -30,6 +30,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ownership"
+	"github.com/mediactl/clustarr/pkg/library/ownership/observe"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
@@ -62,6 +63,14 @@ func value(t *testing.T, c prometheus.Counter) float64 {
 	return m.GetCounter().GetValue()
 }
 
+func mediaFileApply(spec map[string]any) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "catalog.clustarr.io/v1alpha1", "kind": "MediaFile",
+		"metadata": map[string]any{"name": "heat", "namespace": "media"},
+		"spec":     spec,
+	}}
+}
+
 type panicking struct{}
 
 func (panicking) Observe(context.Context, *library.Schema, library.ObservedWrite, *unstructured.Unstructured, *unstructured.Unstructured) {
@@ -88,7 +97,7 @@ func TestAnObserverErrorNeverTouchesTheWrite(t *testing.T) {
 // TestEachWriteIsCheckedOnce: every write is checked once against its
 // share, a create included.
 func TestEachWriteIsCheckedOnce(t *testing.T) {
-	st, sch := observedStore(t, ownership.NewObserver(ownership.Default()))
+	st, sch := observedStore(t, observe.New(ownership.Default()))
 	ctx := t.Context()
 	checked := func(manager, sub string) float64 {
 		return value(t, metrics.LibraryOwnershipChecked.WithLabelValues("Episode", manager, sub))
@@ -109,7 +118,7 @@ func TestEachWriteIsCheckedOnce(t *testing.T) {
 // and grab's, and a person's monitored flag compose to what server-side
 // apply wrote, with nothing refused.
 func TestALegalSequenceHasNoDivergence(t *testing.T) {
-	st, sch := observedStore(t, ownership.NewObserver(ownership.Default()))
+	st, sch := observedStore(t, observe.New(ownership.Default()))
 	ctx := t.Context()
 	div := func(manager, sub string) float64 {
 		return value(t, metrics.LibraryOwnershipDivergences.WithLabelValues("Episode", manager, sub)) +
@@ -141,7 +150,7 @@ func TestALegalSequenceHasNoDivergence(t *testing.T) {
 // phase, which is catalog's. Server-side apply, forcing ownership, takes
 // it; static ownership refuses it. Observe mode counts both.
 func TestARefusedWriteIsAViolationAndADivergence(t *testing.T) {
-	st, _ := observedStore(t, ownership.NewObserver(ownership.Default()))
+	st, _ := observedStore(t, observe.New(ownership.Default()))
 	ctx := t.Context()
 	v0 := value(t, metrics.LibraryOwnershipViolations.WithLabelValues("Episode", "catalog-grab", "status"))
 	d0 := value(t, metrics.LibraryOwnershipDivergences.WithLabelValues("Episode", "catalog-grab", "status"))
@@ -159,7 +168,7 @@ func TestARefusedWriteIsAViolationAndADivergence(t *testing.T) {
 // with kubectl before the library left the apiserver stays where catalog's
 // apply cannot reach it, in both stores, and catalog's write is clean.
 func TestARetiredWritersKeyIsNoViolationOfAnother(t *testing.T) {
-	st := librarytest.Start(t).StoreWith(t, library.Options{Observer: ownership.NewObserver(ownership.Default())})
+	st := librarytest.Start(t).StoreWith(t, library.Options{Observer: observe.New(ownership.Default())})
 	sch := st.Schemas().For(catalogv1.GroupVersion.WithKind("MediaFile"))
 	ctx := t.Context()
 	bad := func() float64 {
