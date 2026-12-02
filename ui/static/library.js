@@ -571,6 +571,10 @@
     if (kept && !(box && box.querySelector("#library-page"))) kept = null;
     return kept;
   }
+  // navcache.js fetches nothing for the kept tab's URL.
+  window.clustarrKeptURL = function () {
+    return keptHere() ? kept.url : null;
+  };
   // A navigation to the kept tab's URL puts it back instead.
   document.addEventListener("htmx:beforeRequest", function (e) {
     var d = e.detail;
