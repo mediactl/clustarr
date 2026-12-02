@@ -34,6 +34,9 @@ file in `docs/claude/` (they were this file's sections until 2026-11-17).
   `2026-10-07-unbranded-names-design.md` (Wave U; its §6 maps every old name).
 - `2026-11-26-library-store-design.md` (ADR-0024): the library kinds as rows in
   Postgres; its §9 is what was built.
+- `2026-12-02-data-service-design.md` (ADR-0028): the manager's data layer
+  (`pkg/data`) and its gRPC face (`clustarr.data.v1`); its §9 says which
+  phases are built.
 - `docs/adr/` — why NATS, why GPL-3.0, why one manager, and so on.
   `docs/adr/README.md` is the index and the supersede lifecycle.
 - `docs/research/*.md` — nine verified research notes with verified API shapes.
@@ -144,6 +147,7 @@ make lint          # golangci-lint v2
 make brand-gate    # no *arr brand outside the dated records
 make css           # ui/static/app.css from input.css (pinned Tailwind CLI)
 make templ         # regenerate *_templ.go (pinned templ v0.3.1118; never the templ on PATH)
+make proto         # regenerate pkg/data/pb from proto/clustarr/v1/ (needs protoc; pinned Go plugins)
 make run-dev       # manager, ui and one agent per domain against your kubeconfig
 make e2e           # end-to-end suite against the kind cluster
 ```

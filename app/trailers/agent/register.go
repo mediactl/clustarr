@@ -36,6 +36,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/fsops"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/mediainfo/native"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/pkg/transcode/engine"
 	"github.com/mediactl/clustarr/pkg/ytfetch"
@@ -57,8 +58,8 @@ type Options struct {
 	Language string
 }
 
-// Register adds the sweeper as a runnable on every replica -- the domain
-// runs one -- and the domain's checks: trailers.data, and the process's
+// Register binds the looker to the domain's consumer on every replica --
+// the domain runs one -- and adds the domain's checks: trailers.data, and the process's
 // ffgo liveness, since the join and the probe run FFmpeg in process. The
 // domain does not start without FFmpeg 9's MP4 muxer or the media volume.
 // The fetch runs in process too (pkg/ytfetch, ADR-0026): the domain runs
@@ -90,8 +91,11 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 	if language == "" {
 		language = "en"
 	}
-	s := &Sweeper{
-		Reader: mgr.GetClient(), Namespace: o.Namespace, KV: bus.KV(events.BucketTrailers),
+	// The domain reads no custom resource (ADR-0028, the data service
+	// design §7.2): the manager hands it one look at a time, each carrying
+	// what the look reads of its item.
+	s := &Looker{
+		KV: bus.KV(events.BucketTrailers), DataDir: o.DataDir,
 		PlexExtras: func(ctx context.Context, plexID string) ([]json.RawMessage, error) {
 			ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 			defer cancel()
@@ -124,8 +128,21 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 		Language:   language,
 		Clock:      clockwork.NewRealClock(),
 	}
-	if err := mgr.Add(k8s.EveryReplica(s.Run)); err != nil {
-		return catalogagent.Registration{}, fmt.Errorf("trailers domain: %w", err)
+	spec, ok := o.BusTopology().Consumer(events.ConsumerTrailers)
+	if !ok {
+		return catalogagent.Registration{}, fmt.Errorf("trailers domain: consumer %s missing from topology", events.ConsumerTrailers)
+	}
+	sub := spec.Subscription()
+	if err := mgr.Add(k8s.EveryReplica(func(ctx context.Context) error {
+		stop, err := bus.Subscribe(logging.Subsystem(ctx, "trailers.agent"), sub, s.Handle)
+		if err != nil {
+			return fmt.Errorf("trailers domain: subscribe %s: %w", sub.Durable, err)
+		}
+		defer stop()
+		<-ctx.Done()
+		return nil
+	})); err != nil {
+		return catalogagent.Registration{}, fmt.Errorf("trailers domain: add %s consumer: %w", sub.Durable, err)
 	}
 	return catalogagent.Registration{Ready: &ready, Live: &live}, nil
 }

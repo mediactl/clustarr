@@ -155,9 +155,9 @@ func Domains() []Domain {
 		// Rendered per DownloadClient by the manager; no durables.
 		{Name: TorrentEngine},
 		{Name: UsenetEngine},
-		// One replica, optional, in its own image (ADR-0023): the sweeper
-		// is the clustarr-trailers bucket's only writer. No durables.
-		{Name: Trailers},
+		// One replica, optional (ADR-0023): its one handler is the
+		// clustarr-trailers bucket's only writer.
+		{Name: Trailers, Consumers: []string{events.ConsumerTrailers}},
 		// A pod per node: an analysis is bound by its node's CPUs and its
 		// reads from /data, so two pods on a node only split them.
 		{Name: Markers, Autoscaled: true, PerNode: true, Consumers: []string{events.ConsumerMarkersAnalyze}},

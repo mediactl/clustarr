@@ -114,6 +114,17 @@ func TestUINeverLinksADynamicLoader(t *testing.T) {
 	g.Require(t, mod+"ui", "anchor: the web UI")
 }
 
+// The data client (ADR-0028) is what a process that keeps no cache reads
+// and writes the manager's data layer through: it reaches the manager and
+// nothing else, so linking it brings neither the library store and its
+// database driver, nor the bus, nor the manager's own packages.
+func TestTheDataClientLinksNoStore(t *testing.T) {
+	g := depsGraph(t, mod+"pkg/data/dataclient")
+	g.Deny(t, depsRules("the data client reaches the manager alone (ADR-0028)",
+		mod+"pkg/library", "github.com/jackc/pgx", mod+"pkg/k8s", mod+"pkg/events", mod+"pkg/data/dataserver", mod+"app"))
+	g.Require(t, mod+"pkg/data/pb", "anchor: the generated API")
+}
+
 // The manager is the control plane: reconcilers, planners, the remediation
 // loop, dispatch and intake (ADR-0018, ADR-0019). It links no worker, agent,
 // engine, index storage or ui code, and every app/ package it links is one
@@ -167,8 +178,10 @@ func TestManagerLinksNoAgentCode(t *testing.T) {
 		regexp.MustCompile(`^app/[a-z]+/manager$`),
 		regexp.MustCompile(`^app/[a-z]+/controller(/.+)?$`),
 		regexp.MustCompile(`^app/[a-z]+/status$`),
-		// The control plane's own trees (ADR-0016, ADR-0018, ADR-0019, ADR-0020).
-		regexp.MustCompile(`^app/(autoscale|remediation|dispatch|intake|maintenance)(/.+)?$`),
+		// The control plane's own trees (ADR-0016, ADR-0018, ADR-0019,
+		// ADR-0020), and the data service it serves its data layer on
+		// (ADR-0028).
+		regexp.MustCompile(`^app/(autoscale|remediation|dispatch|intake|maintenance|dataservice)(/.+)?$`),
 		// segmentplan, not segmenting (deleted with the fold); grabplan and
 		// searchplan are the item stages' planners, itemread their cache
 		// reads, metadatainputs and metadataset the metadata stage's ask and
@@ -181,7 +194,7 @@ func TestManagerLinksNoAgentCode(t *testing.T) {
 		// identity is an item's identity and the agents' library-kind index
 		// keys, which the manager registers so its indexer keeps their rows
 		// (the ADR-0025 batch, 2026-12-02).
-		regexp.MustCompile(`^app/catalog/(identity|imagesets|artwork|overlayplan|grabsource|markers|segmentplan|history|history/replay|delay|searchoutcome|episodeorder|grabplan|searchplan|backlog|itemread|metadatainputs|metadataset|seriessearch|worker/history)$`),
+		regexp.MustCompile(`^app/catalog/(identity|imagesets|artwork|overlayplan|grabsource|markers|segmentplan|history|history/replay|delay|searchoutcome|episodeorder|grabplan|searchplan|backlog|itemread|metadatainputs|metadataset|seriessearch|trailerplan|worker/history)$`),
 		regexp.MustCompile(`^app/import/(scanprogress|mediafilespec|mediafilespec/specwrite|importliststate|importtarget|importplan|manager/scanapply)$`),
 		regexp.MustCompile(`^app/indexer/(clients|proxy|limits|rssschedule|bundle|bundle/embedded|status/statuspatch)$`),
 		regexp.MustCompile(`^app/grab/lifecycle$`),
@@ -255,6 +268,8 @@ func TestAgentLinksNoManagerRegistration(t *testing.T) {
 		[]depguard.Rule{{Regexp: regexp.MustCompile(`^github\.com/mediactl/clustarr/app/[a-z]+/manager$`), Why: "R6: manager registration"}},
 		depsRules("an agent only reads the library store (ADR-0024, ADR-0019): the client that writes it is the manager's and the ui's",
 			mod+"pkg/library/readwrite"),
+		depsRules("the data service is the manager's (ADR-0028): an agent is handed what its job reads in the job's message",
+			mod+"pkg/data/dataserver", mod+"app/dataservice"),
 		depsRules("R6", mod+"app/autoscale", mod+"app/transcode/controller", mod+"app/transcode/worker", mod+"app/segments",
 			mod+"pkg/segments/decode", mod+"pkg/segments/chromaprint",
 			mod+"pkg/segments/frames", mod+"pkg/segments/align",

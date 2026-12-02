@@ -19,236 +19,139 @@ package actions_test
 
 import (
 	"context"
-	"encoding/json"
 	"strconv"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/grab/lifecycle"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/actions"
 )
 
-// TestDownloadActionsPatchOnlyTheOwnersAnnotations: the download intents
-// (ADR-0019 §6.10, A3.9) are each one merge patch, under the ui's field
-// manager, of one annotation on the grab's owner -- no spec, no status, no
-// other annotation -- in the grammar the downloads stage parses
-// (app/grab/lifecycle.ParseIntents, read back here as the real consumer).
-// A standing intent carries the resourceVersion it was read at and keeps
-// every other entry it names; a kind that holds no grabs, and an id, a
-// priority, a target or a release the grammar cannot carry, are refused
-// without a write.
-func TestDownloadActionsPatchOnlyTheOwnersAnnotations(t *testing.T) {
+// TestDownloadActionsAreAskedOfTheDataServiceAndReadByTheLifecycle: the
+// download intents (ADR-0019 §6.10, A3.9) are asked of the manager's data
+// service (ADR-0028) -- the actions hold no client of the cluster -- and
+// what the service writes for each is one annotation on the grab's owner,
+// its spec and its other annotations untouched, in the grammar the
+// downloads stage parses (app/grab/lifecycle.ParseIntents, read back here
+// as the real consumer). A standing intent keeps every other entry; a kind
+// that holds no grabs, and an id, a priority, a target or a release the
+// grammar cannot carry, are refused and nothing is written.
+func TestDownloadActionsAreAskedOfTheDataServiceAndReadByTheLifecycle(t *testing.T) {
 	ctx := context.Background()
 	now := time.UnixMilli(1_760_000_000_123)
 	nonce := strconv.FormatInt(now.UnixMilli(), 10)
-	cur := actions.Standing{Value: "e0", ResourceVersion: "7"}
-
-	for _, tc := range []struct {
-		name      string
-		do        func(p actions.Patcher) error
-		key       string
-		value     string
-		rv        string
-		parsedAre func(t *testing.T, in lifecycle.Intents)
-	}{
-		{
-			name: "pause keeps the other paused entries",
-			do: func(p actions.Patcher) error {
-				return actions.PauseDownload(ctx, p, "default", commonv1.MediaKindMovie, "heat", "e1", true, cur)
-			},
-			key: catalogv1alpha1.AnnotationDownloadPaused, value: "e0,e1", rv: "7",
-			parsedAre: func(t *testing.T, in lifecycle.Intents) {
-				require.Equal(t, map[string]bool{"e0": true, "e1": true}, in.Paused)
-			},
+	scheme := runtime.NewScheme()
+	require.NoError(t, catalogv1alpha1.AddToScheme(scheme))
+	spec := catalogv1alpha1.MovieSpec{TmdbID: 949, QualityProfileRef: "hd", RootFolderRef: "movies", Monitored: new(true)}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&catalogv1alpha1.Movie{
+			ObjectMeta: metav1.ObjectMeta{Name: "heat", Namespace: "default", Annotations: map[string]string{catalogv1alpha1.AnnotationDownloadPaused: "e0", "keep": "me"}},
+			Spec:       spec,
 		},
-		{
-			name: "priority replaces only its own entry's",
-			do: func(p actions.Patcher) error {
-				return actions.SetDownloadPriority(ctx, p, "default", commonv1.MediaKindMovie, "heat", "e1", "high",
-					actions.Standing{Value: "e0=low,e1=normal", ResourceVersion: "7"})
-			},
-			key: catalogv1alpha1.AnnotationDownloadPriority, value: "e0=low,e1=high", rv: "7",
-			parsedAre: func(t *testing.T, in lifecycle.Intents) {
-				require.Equal(t, map[string]string{"e0": "low", "e1": "high"}, in.Priority)
-			},
-		},
-		{
-			name: "remove with its data, blocklisted",
-			do: func(p actions.Patcher) error {
-				return actions.RemoveDownload(ctx, p, "default", commonv1.MediaKindMovie, "heat", "e1", true, true, now)
-			},
-			key: catalogv1alpha1.AnnotationDownloadRemove, value: nonce + " e1 data blocklist",
-			parsedAre: func(t *testing.T, in lifecycle.Intents) {
-				require.Equal(t, &lifecycle.RemoveIntent{Nonce: nonce, ID: "e1", Data: true, Blocklist: true}, in.Remove)
-			},
-		},
-		{
-			name: "resume",
-			do: func(p actions.Patcher) error {
-				return actions.ResumeDownload(ctx, p, "default", commonv1.MediaKindMovie, "heat", "e1", now)
-			},
-			key: catalogv1alpha1.AnnotationDownloadResume, value: nonce + " e1",
-			parsedAre: func(t *testing.T, in lifecycle.Intents) {
-				require.Equal(t, &lifecycle.ResumeIntent{Nonce: nonce, ID: "e1"}, in.Resume)
-			},
-		},
-		{
-			name: "retry an import into one episode of a pack, as a person",
-			do: func(p actions.Patcher) error {
-				return actions.RetryImport(ctx, p, "default", commonv1.MediaKindSeries, "andor", "e1",
-					&actions.ImportTarget{Kind: commonv1.MediaKindEpisode, Name: "andor-s01e02"}, true, now)
-			},
-			key: catalogv1alpha1.AnnotationDownloadImport, value: nonce + " e1 target=episode/andor-s01e02 override",
-			parsedAre: func(t *testing.T, in lifecycle.Intents) {
-				require.NotNil(t, in.Import)
-				require.Equal(t, "e1", in.Import.ID)
-				require.True(t, in.Import.Override)
-				require.NotNil(t, in.Import.Target)
-				require.Equal(t, "Episode", in.Import.Target.Kind)
-				require.Equal(t, "andor-s01e02", in.Import.Target.Name)
-			},
-		},
-		{
-			name: "unblock a usenet release for every item",
-			do: func(p actions.Patcher) error {
-				return actions.UnblockRelease(ctx, p, "default", commonv1.MediaKindMovie, "heat", "nzbgeek/guid-1", true, now)
-			},
-			key: catalogv1alpha1.AnnotationDownloadUnblock, value: nonce + " nzbgeek/guid-1 global",
-			parsedAre: func(t *testing.T, in lifecycle.Intents) {
-				require.Equal(t, &lifecycle.UnblockIntent{Nonce: nonce, Indexer: "nzbgeek", GUID: "guid-1", Global: true}, in.Unblock)
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := &fakeWriter{}
-			require.NoError(t, tc.do(w))
-			require.Empty(t, w.creates)
-			require.Empty(t, w.deletes)
-			require.Len(t, w.patches, 1, "one intent, one patch")
-			p := w.patches[0]
-			require.Equal(t, types.MergePatchType, p.patchType)
-			require.Equal(t, actions.FieldManager, p.opts.FieldManager)
-
-			var body map[string]any
-			require.NoError(t, json.Unmarshal(p.data, &body))
-			require.Equal(t, []string{"metadata"}, keysOf(body), "the patch touches metadata alone: no spec, no status")
-			md := body["metadata"].(map[string]any)
-			wantMD := map[string]any{"annotations": map[string]any{tc.key: tc.value}}
-			if tc.rv != "" {
-				wantMD["resourceVersion"] = tc.rv
-			}
-			require.Equal(t, wantMD, md, "exactly one annotation, and the read resourceVersion for a standing intent")
-
-			require.Empty(t, lifecycle.ParseIntents(map[string]string{tc.key: tc.value}).Invalid,
-				"the downloads stage must parse what the ui writes")
-			tc.parsedAre(t, lifecycle.ParseIntents(map[string]string{tc.key: tc.value}))
-		})
-	}
-
-	t.Run("on a real object: other annotations, spec and the last entry", func(t *testing.T) {
-		scheme := runtime.NewScheme()
-		require.NoError(t, catalogv1alpha1.AddToScheme(scheme))
-		movie := &catalogv1alpha1.Movie{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: "heat", Namespace: "default",
-				Annotations: map[string]string{catalogv1alpha1.AnnotationDownloadPaused: "e0", "keep": "me"},
-			},
-			Spec: catalogv1alpha1.MovieSpec{TmdbID: 949, QualityProfileRef: "hd", RootFolderRef: "movies", Monitored: new(true)},
-		}
-		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(movie).Build()
-		read := func() *catalogv1alpha1.Movie {
+		&catalogv1alpha1.Series{ObjectMeta: metav1.ObjectMeta{Name: "andor", Namespace: "default"}},
+	).Build()
+	a := (*actions.Actions)(nil).WithData(actions.DataOf(datatest.Serve(t, c, datatest.Options{Namespace: "default", Now: func() time.Time { return now }})))
+	intents := func(kind, name string) (lifecycle.Intents, map[string]string) {
+		t.Helper()
+		var annotations map[string]string
+		switch kind {
+		case "movie":
 			var m catalogv1alpha1.Movie
-			require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "heat"}, &m))
-			return &m
+			require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "default", Name: name}, &m))
+			require.Equal(t, spec, m.Spec, "an intent never touches spec")
+			annotations = m.Annotations
+		default:
+			var s catalogv1alpha1.Series
+			require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "default", Name: name}, &s))
+			annotations = s.Annotations
 		}
-		standing := func(m *catalogv1alpha1.Movie) actions.Standing {
-			return actions.Standing{Value: m.Annotations[catalogv1alpha1.AnnotationDownloadPaused], ResourceVersion: m.ResourceVersion}
-		}
-
-		m := read()
-		require.NoError(t, actions.PauseDownload(ctx, c, "default", commonv1.MediaKindMovie, "heat", "e1", true, standing(m)))
-		got := read()
-		require.Equal(t, "e0,e1", got.Annotations[catalogv1alpha1.AnnotationDownloadPaused])
-		require.Equal(t, "me", got.Annotations["keep"])
-		require.Equal(t, movie.Spec, got.Spec, "an intent never touches spec")
-
-		err := actions.PauseDownload(ctx, c, "default", commonv1.MediaKindMovie, "heat", "e2", true, standing(m))
-		require.True(t, apierrors.IsConflict(err), "a toggle read before another's write conflicts rather than overwrite it: %v", err)
-		require.Equal(t, "e0,e1", read().Annotations[catalogv1alpha1.AnnotationDownloadPaused])
-
-		for _, id := range []string{"e0", "e1"} {
-			require.NoError(t, actions.PauseDownload(ctx, c, "default", commonv1.MediaKindMovie, "heat", id, false, standing(read())))
-		}
-		got = read()
-		require.NotContains(t, got.Annotations, catalogv1alpha1.AnnotationDownloadPaused, "the last unpause removes the annotation")
-		require.Equal(t, "me", got.Annotations["keep"])
-	})
-
-	t.Run("refused without a write", func(t *testing.T) {
-		for name, do := range map[string]func(p actions.Patcher) error{
-			"an episode holds no grabs": func(p actions.Patcher) error {
-				return actions.ResumeDownload(ctx, p, "default", commonv1.MediaKindEpisode, "andor-s01e02", "e1", now)
-			},
-			"an issue holds no grabs": func(p actions.Patcher) error {
-				return actions.ResumeDownload(ctx, p, "default", commonv1.MediaKindIssue, "saga-1", "e1", now)
-			},
-			"no namespace": func(p actions.Patcher) error {
-				return actions.ResumeDownload(ctx, p, "", commonv1.MediaKindMovie, "heat", "e1", now)
-			},
-			"an empty entry id": func(p actions.Patcher) error {
-				return actions.RemoveDownload(ctx, p, "default", commonv1.MediaKindMovie, "heat", "", false, false, now)
-			},
-			"an entry id with a comma": func(p actions.Patcher) error {
-				return actions.PauseDownload(ctx, p, "default", commonv1.MediaKindMovie, "heat", "e1,e2", true, actions.Standing{})
-			},
-			"an entry id with a space": func(p actions.Patcher) error {
-				return actions.ResumeDownload(ctx, p, "default", commonv1.MediaKindMovie, "heat", "e1 data", now)
-			},
-			"an entry id with an equals sign": func(p actions.Patcher) error {
-				return actions.SetDownloadPriority(ctx, p, "default", commonv1.MediaKindMovie, "heat", "e1=low", "high", actions.Standing{})
-			},
-			"a priority the stage does not know": func(p actions.Patcher) error {
-				return actions.SetDownloadPriority(ctx, p, "default", commonv1.MediaKindMovie, "heat", "e1", "urgent", actions.Standing{})
-			},
-			"a target of no media kind": func(p actions.Patcher) error {
-				return actions.RetryImport(ctx, p, "default", commonv1.MediaKindSeries, "andor", "e1",
-					&actions.ImportTarget{Kind: "film", Name: "x"}, false, now)
-			},
-			"a target name with a slash": func(p actions.Patcher) error {
-				return actions.RetryImport(ctx, p, "default", commonv1.MediaKindSeries, "andor", "e1",
-					&actions.ImportTarget{Kind: commonv1.MediaKindEpisode, Name: "a/b"}, false, now)
-			},
-			"a target with no name": func(p actions.Patcher) error {
-				return actions.RetryImport(ctx, p, "default", commonv1.MediaKindSeries, "andor", "e1",
-					&actions.ImportTarget{Kind: commonv1.MediaKindEpisode}, false, now)
-			},
-			"an unblock with a space": func(p actions.Patcher) error {
-				return actions.UnblockRelease(ctx, p, "default", commonv1.MediaKindMovie, "heat", "abc def", false, now)
-			},
-			"an empty unblock": func(p actions.Patcher) error {
-				return actions.UnblockRelease(ctx, p, "default", commonv1.MediaKindMovie, "heat", "", false, now)
-			},
-		} {
-			w := &fakeWriter{}
-			require.ErrorIs(t, do(w), actions.ErrInvalid, name)
-			require.Empty(t, w.patches, "%s: refused, so nothing is written", name)
-		}
-	})
-}
-
-func keysOf(m map[string]any) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
+		in := lifecycle.ParseIntents(annotations)
+		require.Empty(t, in.Invalid, "the downloads stage must parse what the service writes")
+		return in, annotations
 	}
-	return out
+
+	// The standing lists: each request keeps the others' entries.
+	require.NoError(t, a.PauseDownload(ctx, "movie", "heat", "e1", true))
+	in, got := intents("movie", "heat")
+	assert.Equal(t, map[string]bool{"e0": true, "e1": true}, in.Paused)
+	assert.Equal(t, "me", got["keep"], "another annotation is left as it was")
+	require.NoError(t, a.SetDownloadPriority(ctx, "movie", "heat", "e0", "low"))
+	require.NoError(t, a.SetDownloadPriority(ctx, "movie", "heat", "e1", "normal"))
+	require.NoError(t, a.SetDownloadPriority(ctx, "movie", "heat", "e1", "high"))
+	in, _ = intents("movie", "heat")
+	assert.Equal(t, map[string]string{"e0": "low", "e1": "high"}, in.Priority)
+	for _, id := range []string{"e0", "e1"} {
+		require.NoError(t, a.PauseDownload(ctx, "movie", "heat", id, false))
+	}
+	_, got = intents("movie", "heat")
+	assert.NotContains(t, got, catalogv1alpha1.AnnotationDownloadPaused, "the last unpause removes the annotation")
+	assert.Equal(t, "me", got["keep"])
+
+	// The one-shot requests, each under the nonce of when it was asked.
+	require.NoError(t, a.RemoveDownload(ctx, "movie", "heat", "e1", true, true))
+	require.NoError(t, a.ResumeDownload(ctx, "movie", "heat", "e1"))
+	require.NoError(t, a.UnblockRelease(ctx, "movie", "heat", "nzbgeek/guid-1", true))
+	in, got = intents("movie", "heat")
+	assert.Equal(t, &lifecycle.RemoveIntent{Nonce: nonce, ID: "e1", Data: true, Blocklist: true}, in.Remove)
+	assert.Equal(t, &lifecycle.ResumeIntent{Nonce: nonce, ID: "e1"}, in.Resume)
+	assert.Equal(t, &lifecycle.UnblockIntent{Nonce: nonce, Indexer: "nzbgeek", GUID: "guid-1", Global: true}, in.Unblock)
+	assert.Equal(t, nonce+" e1 data blocklist", got[catalogv1alpha1.AnnotationDownloadRemove])
+	require.NoError(t, a.UnblockRelease(ctx, "movie", "heat", "abcdef0123456789", false))
+	in, _ = intents("movie", "heat")
+	require.NotNil(t, in.Unblock)
+	assert.Equal(t, "abcdef0123456789", in.Unblock.InfoHash)
+	assert.False(t, in.Unblock.Global)
+
+	// An import retried into one episode of a pack, as a person.
+	require.NoError(t, a.RetryImport(ctx, "series", "andor", "e1", "episode", "andor-s01e02", true))
+	in, _ = intents("series", "andor")
+	require.NotNil(t, in.Import)
+	assert.Equal(t, "e1", in.Import.ID)
+	assert.True(t, in.Import.Override)
+	require.NotNil(t, in.Import.Target)
+	assert.Equal(t, "Episode", in.Import.Target.Kind)
+	assert.Equal(t, "andor-s01e02", in.Import.Target.Name)
+
+	// What is refused, and writes nothing.
+	_, before := intents("movie", "heat")
+	for name, do := range map[string]func() error{
+		"an episode holds no grabs":          func() error { return a.ResumeDownload(ctx, "episode", "andor-s01e02", "e1") },
+		"an issue holds no grabs":            func() error { return a.ResumeDownload(ctx, "issue", "saga-1", "e1") },
+		"no kind of item":                    func() error { return a.ResumeDownload(ctx, "film", "heat", "e1") },
+		"no owner":                           func() error { return a.ResumeDownload(ctx, "movie", "", "e1") },
+		"an empty entry id":                  func() error { return a.RemoveDownload(ctx, "movie", "heat", "", false, false) },
+		"an entry id with a comma":           func() error { return a.PauseDownload(ctx, "movie", "heat", "e1,e2", true) },
+		"an entry id with a space":           func() error { return a.ResumeDownload(ctx, "movie", "heat", "e1 data") },
+		"an entry id with an equals sign":    func() error { return a.SetDownloadPriority(ctx, "movie", "heat", "e1=low", "high") },
+		"a priority the stage does not know": func() error { return a.SetDownloadPriority(ctx, "movie", "heat", "e1", "urgent") },
+		"a target of no media kind":          func() error { return a.RetryImport(ctx, "movie", "heat", "e1", "film", "x", false) },
+		"a target name with a slash":         func() error { return a.RetryImport(ctx, "movie", "heat", "e1", "episode", "a/b", false) },
+		"a target with no name":              func() error { return a.RetryImport(ctx, "movie", "heat", "e1", "episode", "", false) },
+		"an unblock with a space":            func() error { return a.UnblockRelease(ctx, "movie", "heat", "abc def", false) },
+		"an empty unblock":                   func() error { return a.UnblockRelease(ctx, "movie", "heat", "", false) },
+	} {
+		require.ErrorIs(t, do(), actions.ErrInvalid, name)
+	}
+	_, after := intents("movie", "heat")
+	assert.Equal(t, before, after, "refused, so nothing is written")
+
+	// An owner that is not there, and actions with no data service.
+	require.ErrorIs(t, a.PauseDownload(ctx, "movie", "nothing", "e1", true), actions.ErrNotFound)
+	require.ErrorIs(t, a.RemoveDownload(ctx, "movie", "nothing", "e1", false, false), actions.ErrNotFound)
+	var none *actions.Actions
+	require.ErrorIs(t, none.PauseDownload(ctx, "movie", "heat", "e1", true), actions.ErrNoWriter)
+	require.ErrorIs(t, actions.New(c).ResumeDownload(ctx, "movie", "heat", "e1"), actions.ErrNoWriter, "a cluster writer is not the data service")
+
+	assert.Equal(t, pb.MediaKind_MEDIA_KIND_AUDIOBOOK, actions.MediaKind("audiobook"))
+	assert.Equal(t, pb.MediaKind_MEDIA_KIND_UNSPECIFIED, actions.MediaKind("film"))
 }

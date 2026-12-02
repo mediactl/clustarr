@@ -22,6 +22,7 @@ package manager
 import (
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +40,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
+	"github.com/mediactl/clustarr/app/dataservice"
 	"github.com/mediactl/clustarr/app/grab/controller/downloadclient"
 	livetvmanager "github.com/mediactl/clustarr/app/livetv/manager"
 	"github.com/mediactl/clustarr/app/remediation"
@@ -172,6 +174,13 @@ type Options struct {
 	LiveTVBindAddress string
 	LiveTVService     string
 
+	// DataBindAddress is the data service's listen address (ADR-0028); "0"
+	// serves none.
+	DataBindAddress string
+	// Trailers has the manager ask the trailers agent for each Movie's and
+	// Series' trailer (--trailers): on where that agent runs.
+	Trailers bool
+
 	// Test seams; production leaves them zero. RESTConfig nil reads the
 	// kubeconfig; SkipNameValidation lets one test binary start the manager
 	// twice (controller names are process-global).
@@ -228,6 +237,7 @@ func DefaultOptions() Options {
 	o.Autoscale = true
 	o.ExternalMetricsBindAddress, o.ExternalMetricsService, o.ExternalMetricsSecret = ":6443", "external-metrics", "external-metrics-tls"
 	o.LiveTVBindAddress, o.LiveTVService = ":5004", "livetv"
+	o.DataBindAddress = dataservice.DefaultBindAddress
 	return o
 }
 
@@ -308,6 +318,11 @@ func (o Options) Validate() error {
 	}
 	if _, err := remediation.ParseStartMode(string(o.RemediationStart)); err != nil {
 		errs = append(errs, fmt.Errorf("--remediation-start: %w", err))
+	}
+	if o.DataBindAddress != k8s.DisabledBindAddress {
+		if _, _, err := net.SplitHostPort(o.DataBindAddress); err != nil {
+			errs = append(errs, fmt.Errorf("--data-bind-address %q: %w", o.DataBindAddress, err))
+		}
 	}
 	if o.LibraryCacheBytes < 0 {
 		errs = append(errs, fmt.Errorf("--library-cache-bytes %d: must be 0 (no cache) or more", o.LibraryCacheBytes))

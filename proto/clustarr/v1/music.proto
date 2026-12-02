@@ -1,0 +1,435 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// ArtistService is the artists of the music library.
+service ArtistService {
+  rpc GetArtist(GetArtistRequest) returns (Artist);
+  // ListArtists reads them by name, a page at a time.
+  rpc ListArtists(ListArtistsRequest) returns (ListArtistsResponse);
+  rpc CreateArtist(CreateArtistRequest) returns (Artist);
+  // UpdateArtist replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateArtist(UpdateArtistRequest) returns (Artist);
+  // DeleteArtist asks for it to be removed from the library, with its files
+  // when asked. The removal is carried out after the call answers.
+  rpc DeleteArtist(DeleteArtistRequest) returns (DeleteArtistResponse);
+  // RefreshArtistMetadata asks for its metadata to be fetched again.
+  rpc RefreshArtistMetadata(RefreshArtistMetadataRequest) returns (Artist);
+  // SearchArtist asks for a search of the indexers for it, grabbing the best
+  // release found.
+  rpc SearchArtist(SearchArtistRequest) returns (SearchArtistResponse);
+}
+
+// AlbumService is the albums of the music library, each with its tracks
+// and their files. Albums are made by their artist.
+service AlbumService {
+  rpc GetAlbum(GetAlbumRequest) returns (Album);
+  // ListAlbums reads them by name, a page at a time.
+  rpc ListAlbums(ListAlbumsRequest) returns (ListAlbumsResponse);
+  // UpdateAlbum replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateAlbum(UpdateAlbumRequest) returns (Album);
+  // DeleteAlbum asks for it to be removed from the library, with its files
+  // when asked. The removal is carried out after the call answers.
+  rpc DeleteAlbum(DeleteAlbumRequest) returns (DeleteAlbumResponse);
+  // RefreshAlbumMetadata asks for its metadata to be fetched again.
+  rpc RefreshAlbumMetadata(RefreshAlbumMetadataRequest) returns (Album);
+  // SearchAlbum asks for a search of the indexers for it, grabbing the best
+  // release found.
+  rpc SearchAlbum(SearchAlbumRequest) returns (SearchAlbumResponse);
+}
+
+// LeafPhase is where an item that is itself fetched stands: an album, a
+// book, an audiobook, an issue.
+enum LeafPhase {
+  LEAF_PHASE_UNSPECIFIED = 0;
+  LEAF_PHASE_PENDING = 1;
+  LEAF_PHASE_UNAVAILABLE = 2;
+  LEAF_PHASE_WANTED = 3;
+  LEAF_PHASE_DELAYED = 4;
+  LEAF_PHASE_DOWNLOADING = 5;
+  LEAF_PHASE_IMPORTED = 6;
+  LEAF_PHASE_CUTOFF_UNMET = 7;
+  LEAF_PHASE_CUTOFF_UNEVALUATED = 8;
+  LEAF_PHASE_UNMONITORED = 9;
+}
+
+// ContainerPhase is where an item that holds others stands: an artist, an
+// author, a comic.
+enum ContainerPhase {
+  CONTAINER_PHASE_UNSPECIFIED = 0;
+  CONTAINER_PHASE_PENDING = 1;
+  CONTAINER_PHASE_READY = 2;
+  CONTAINER_PHASE_UNMONITORED = 3;
+}
+
+// Rating is one source's rating of an item.
+message Rating {
+  // source is "imdb", "tmdb", "musicbrainz", ...
+  string source = 1;
+  // value_centis is the rating out of ten, in hundredths: 785 for 7.85.
+  int32 value_centis = 2;
+  int32 votes = 3;
+}
+
+// Link is a page about an item elsewhere.
+message Link {
+  string type = 1;
+  string url = 2;
+}
+
+// ArtworkOverride is a picture a person chose over the providers'.
+message ArtworkOverride {
+  // type is "poster", "fanart", "banner", ...
+  string type = 1;
+  string url = 2;
+}
+
+// AddSource says what added an item, when it was not a person.
+message AddSource {
+  // import_list is the id of the ImportList that added it.
+  string import_list = 1;
+}
+
+// NfoState is the metadata file written beside an item's files.
+message NfoState {
+  string hash = 1;
+  string path = 2;
+  repeated string files = 3;
+  google.protobuf.Timestamp written_at = 4;
+}
+
+// ArtistMonitor is which of an artist's albums are monitored when the
+// artist is added.
+enum ArtistMonitor {
+  ARTIST_MONITOR_UNSPECIFIED = 0;
+  ARTIST_MONITOR_ALL = 1;
+  ARTIST_MONITOR_FUTURE = 2;
+  ARTIST_MONITOR_MISSING = 3;
+  ARTIST_MONITOR_EXISTING = 4;
+  ARTIST_MONITOR_LATEST = 5;
+  ARTIST_MONITOR_FIRST = 6;
+  ARTIST_MONITOR_NONE = 7;
+}
+
+// MusicMetadataProfile is which of an artist's releases become albums of
+// the library.
+message MusicMetadataProfile {
+  // primary_types are "Album", "EP", "Single", ...; secondary_types
+  // "Studio", "Live", "Compilation", ...; release_statuses "Official", ...
+  repeated string primary_types = 1;
+  repeated string secondary_types = 2;
+  repeated string release_statuses = 3;
+}
+
+message ArtistAddOptions {
+  ArtistMonitor monitor = 1;
+  optional bool search_for_missing = 2;
+}
+
+message Artist {
+  // id names the artist; an album names it as its artist.
+  string id = 1;
+  string music_brainz_id = 2;
+  optional bool monitored = 3;
+  MonitorNewItems monitor_new_items = 4;
+  MusicMetadataProfile metadata_profile = 5;
+  ArtistAddOptions add_options = 6;
+  string quality_profile = 7;
+  string root_folder = 8;
+  optional string delay_profile = 9;
+  optional string folder = 10;
+  repeated string tags = 11;
+  AddSource source = 12;
+  repeated ArtworkOverride artwork = 13;
+
+  // metadata is the provider's, output only.
+  ArtistMetadata metadata = 30;
+  // state is output only.
+  ArtistState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  // version is the version read; an update that carries it is refused
+  // when the artist has changed since.
+  string version = 51;
+}
+
+message ArtistMetadata {
+  string name = 1;
+  string sort_name = 2;
+  string disambiguation = 3;
+  // type is "Person", "Group", ...
+  string type = 4;
+  string overview = 5;
+  // status is "continuing" or "ended".
+  string status = 6;
+  repeated string genres = 7;
+  map<string, string> external_ids = 8;
+  repeated Image images = 9;
+  string language = 10;
+  repeated Rating ratings = 11;
+  // begin and end are dates as the provider has them: "1967", "1994-04".
+  string begin = 12;
+  string end = 13;
+  string country = 14;
+  repeated string aliases = 15;
+  repeated Link links = 16;
+  string biography_source = 17;
+  google.protobuf.Timestamp refreshed_at = 18;
+}
+
+message ArtistState {
+  repeated Condition conditions = 1;
+  ContainerPhase phase = 2;
+  int32 missing_child_count = 3;
+  int32 downloading_child_count = 4;
+  int32 cutoff_unmet_child_count = 5;
+  google.protobuf.Timestamp next_release_date = 6;
+  google.protobuf.Timestamp previous_release_date = 7;
+  string path = 8;
+  int32 album_count = 9;
+  int32 album_file_count = 10;
+  NfoState nfo = 11;
+  // delete_requested says a removal has been asked for and is not yet
+  // carried out; delete_error why it could not be.
+  bool delete_requested = 20;
+  string delete_error = 21;
+}
+
+message Medium {
+  int32 number = 1;
+  // format is "CD", "Vinyl", "Digital Media", ...
+  string format = 2;
+}
+
+// ReleaseSummary is one release of an album: a pressing, a reissue.
+message ReleaseSummary {
+  string id = 1;
+  string status = 2;
+  string country = 3;
+  string label = 4;
+  string title = 5;
+  string disambiguation = 6;
+  string catalog_number = 7;
+  google.protobuf.Timestamp release_date = 8;
+  int32 track_count = 9;
+  repeated Medium media = 10;
+}
+
+// Track is one track of an album's chosen release, with its file.
+message Track {
+  // recording_id names the track within its album.
+  string recording_id = 1;
+  int32 medium = 2;
+  int32 number = 3;
+  int32 absolute_number = 4;
+  string title = 5;
+  int32 duration_ms = 6;
+  bool explicit = 7;
+  // media_file is the track's file, on a read that asks for files.
+  MediaFile media_file = 20;
+}
+
+message Album {
+  string id = 1;
+  // artist is the id of the album's Artist.
+  string artist = 2;
+  string release_group_id = 3;
+  optional bool monitored = 4;
+  optional bool any_release_ok = 5;
+  // release_id fixes the release wanted, when any one will not do.
+  optional string release_id = 6;
+  optional string quality_profile = 7;
+  repeated ArtworkOverride artwork = 8;
+
+  // metadata and tracks are the provider's, output only.
+  AlbumMetadata metadata = 30;
+  repeated Track tracks = 31;
+  // state is output only.
+  AlbumState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message AlbumMetadata {
+  string title = 1;
+  string disambiguation = 2;
+  string overview = 3;
+  string album_type = 4;
+  repeated string secondary_types = 5;
+  google.protobuf.Timestamp release_date = 6;
+  repeated ReleaseSummary releases = 7;
+  string selected_release_id = 8;
+  repeated Image images = 9;
+  string language = 10;
+  repeated Rating ratings = 11;
+  repeated string genres = 12;
+  map<string, string> external_ids = 13;
+  string label = 14;
+  repeated string labels = 15;
+  string catalog_number = 16;
+  string artist_credit = 17;
+  google.protobuf.Timestamp refreshed_at = 18;
+}
+
+message AlbumState {
+  repeated Condition conditions = 1;
+  LeafPhase phase = 2;
+  string cutoff_reason = 3;
+  string path = 4;
+  bool has_file = 5;
+  int32 track_file_count = 6;
+  // track_summary is the tracks held of the tracks there are: "9/12".
+  string track_summary = 7;
+  Quality file_quality = 8;
+  int32 file_format_score = 9;
+  bool cutoff_met = 10;
+  DownloadPhase download_phase = 11;
+  google.protobuf.Timestamp last_searched_at = 12;
+  google.protobuf.Timestamp last_live_search_at = 13;
+  NfoState nfo = 14;
+  repeated Download downloads = 20;
+  bool delete_requested = 21;
+  string delete_error = 22;
+}
+
+message GetArtistRequest {
+  string id = 1;
+}
+
+message ListArtistsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  // query picks the ones whose name holds this text, whatever its case.
+  string query = 3;
+  optional bool monitored = 4;
+  // The list is in the order of the artists' sort names; descending turns it round.
+  bool descending = 10;
+  // include_total counts every one the filter picks, on every page.
+  bool include_total = 11;
+}
+
+message ListArtistsResponse {
+  repeated Artist artists = 1;
+  string next_page_token = 2;
+  int64 total = 3;
+}
+
+message CreateArtistRequest {
+  // artist carries its settings. Its id is made from the name in its metadata and its MusicBrainz id
+  // when it names none; what else is output only is ignored.
+  Artist artist = 1;
+  // search_on_add searches for what is missing once it is added.
+  bool search_on_add = 2;
+}
+
+message UpdateArtistRequest {
+  // artist names it by its id and carries its settings: a setting left out
+  // is cleared.
+  Artist artist = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteArtistRequest {
+  string id = 1;
+  // delete_files removes its files from disk too.
+  bool delete_files = 2;
+  // add_exclusion keeps the import lists from adding it again.
+  bool add_exclusion = 3;
+}
+
+message DeleteArtistResponse {}
+
+message RefreshArtistMetadataRequest {
+  string id = 1;
+}
+
+message SearchArtistRequest {
+  string id = 1;
+}
+
+message SearchArtistResponse {
+  // search is the id of the search made.
+  string search = 1;
+}
+
+message GetAlbumRequest {
+  string id = 1;
+}
+
+message ListAlbumsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  // query picks the ones whose title holds this text, whatever its case.
+  string query = 3;
+  optional bool monitored = 4;
+  // artist picks one artist's albums, by the artist's id; empty for every album.
+  string artist = 5;
+  // The list is in the order of the albums' release dates; descending turns it round.
+  bool descending = 10;
+  // include_total counts every one the filter picks, on every page.
+  bool include_total = 11;
+  // include_files carries each one's files with it.
+  bool include_files = 12;
+}
+
+message ListAlbumsResponse {
+  repeated Album albums = 1;
+  string next_page_token = 2;
+  int64 total = 3;
+}
+
+message UpdateAlbumRequest {
+  // album names it by its id and carries its settings: a setting left out
+  // is cleared.
+  Album album = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteAlbumRequest {
+  string id = 1;
+  // delete_files removes its files from disk too.
+  bool delete_files = 2;
+  // add_exclusion keeps the import lists from adding it again.
+  bool add_exclusion = 3;
+}
+
+message DeleteAlbumResponse {}
+
+message RefreshAlbumMetadataRequest {
+  string id = 1;
+}
+
+message SearchAlbumRequest {
+  string id = 1;
+}
+
+message SearchAlbumResponse {
+  // search is the id of the search made.
+  string search = 1;
+}

@@ -71,7 +71,8 @@ adding the chart version here would break every upgrade.
 */}}
 {{/*
 clustarr.managerPorts is the manager container's ports besides metrics and
-health, as a JSON list: the External Metrics API's and the Live TV tuner's.
+health, as a JSON list: the External Metrics API's, the Live TV tuner's and
+the data service's (ADR-0028).
 The Deployment and the Live TV NetworkPolicy both read it, so the policy
 leaves every port the manager declares open (Live TV spec §5.3; held by
 test/guards/livetv).
@@ -83,6 +84,9 @@ test/guards/livetv).
 {{- end }}
 {{- if .Values.livetv.enabled }}
 {{- $ports = append $ports (dict "name" "livetv" "containerPort" (int .Values.livetv.port)) }}
+{{- end }}
+{{- if .Values.manager.data.enabled }}
+{{- $ports = append $ports (dict "name" "data" "containerPort" (int .Values.manager.data.port)) }}
 {{- end }}
 {{- toJson $ports }}
 {{- end }}

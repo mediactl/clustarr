@@ -24,6 +24,7 @@ import (
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/api/resource"
 
+	"github.com/mediactl/clustarr/app/dataservice"
 	"github.com/mediactl/clustarr/app/remediation"
 	transcodemanager "github.com/mediactl/clustarr/app/transcode/manager"
 	"github.com/mediactl/clustarr/internal/cli"
@@ -196,6 +197,12 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		cli.EnvOr(cli.EnvExternalMetricsSecret, d.ExternalMetricsSecret),
 		"Secret holding the External Metrics API's self-generated CA and serving certificate. "+
 			"Defaults to $"+cli.EnvExternalMetricsSecret+".")
+	fs.BoolVar(&d.Trailers, "trailers", d.Trailers,
+		"Ask the trailers agent for each Movie's and Series' own trailer: the remediation loop hands it one look at a time, "+
+			"each carrying what the look reads of the item. Set it where the trailers domain runs.")
+	fs.StringVar(&d.DataBindAddress, "data-bind-address", d.DataBindAddress,
+		"Address the data service (ADR-0028: the manager's data layer on gRPC, clustarr.data.v1) binds to on every replica. "+
+			`"0" serves none. Its callers carry the bearer token in $`+dataservice.EnvToken+`, when that is set.`)
 	fs.StringVar(&d.LiveTVBindAddress, "livetv-bind-address", d.LiveTVBindAddress,
 		`Address the Live TV tuner (HDHomeRun surface and stream relay) binds to on the leader. "0" disables Live TV.`)
 	fs.StringVar(&d.LiveTVService, "livetv-service", d.LiveTVService,

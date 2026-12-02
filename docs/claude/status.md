@@ -742,6 +742,40 @@ trailers agent runs on the native image, and the `trailers` image,
 placed). Deploying needs `image.trailers` deleted from talos's values first:
 the chart's schema refuses it.
 
+**The data service (ADR-0028), phase 1: built on branch `feat/data-service`
+(2026-12-02), not merged, not deployed, not proven on kind.** `pkg/data` is
+the byte face of the manager's own client (the store, byte cache and index
+tables unchanged; `ReadClient.GetBytes`, `ListBytes` and `CountRows` are the
+new reads), `pkg/data/dataserver` serves it on every manager replica
+(`--data-bind-address`, 9090; `$CLUSTARR_DATA_TOKEN`) as typed services of
+`clustarr.v1` (`proto/clustarr/v1`; a message is the thing, not its
+manifest, mapped by `pkg/data/mapping`): 33 services and 189 calls over
+every kind -- the library's items with their files, the settings kinds, the
+searches, the downloads and files and what is asked of them, and
+`EventService.Watch` for typed change events -- and `pkg/data/dataclient`
+holds their clients. Movie and Series are mapped by hand; every other kind
+by name (`mapping/convert.go`), each held to its message by
+`TestEverySettingsKindIsItsMessage`, so a field added to a kind without its
+message field fails. The first wire, a generic service of manifests, was
+replaced on the owner's word the same day. The services have run against a
+fake apiserver and an embedded Postgres, never a cluster. Nothing calls
+them yet: the ui moves in phase 3. **Phase 2 is begun on the same branch**: the trailers agent reads no
+custom resource. The remediation loop's `trailers` stage (`--trailers`,
+set by the chart with `agents.trailers.enabled`) decides which Movie or
+Series is owed a look and publishes a task carrying what the look reads of
+it; the agent is that consumer's handler (`trailers-look`), answers in the
+item's record in `clustarr-trailers` and acks; the leader asks hourly for
+the removal of gone items' trailers. A first slice that mirrored custom
+resources to a bucket was deleted on the owner's word. Deploying it passes
+every item key once (a new stage raises the planners version). **Phase 3
+is begun** on the owner's ruling (2026-12-02: the ui "only uses the grpc
+client and never k8s clients/crds"): `cmd/ui` holds the data service's
+client (`--data-address`), the download actions call it, and
+`TestTheUIMovesOffKubernetes` ratchets the rest -- 107 ui files still
+import a Kubernetes client, a custom resource's type or the library store
+(`test/guards/testdata/ui_kubernetes.txt`). The design's §6 has the order
+and what each step needs of the API; §7.3 and §9 the rest.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

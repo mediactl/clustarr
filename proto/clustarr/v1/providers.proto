@@ -1,0 +1,224 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// MetadataProviderService is the metadata providers.
+service MetadataProviderService {
+  rpc GetMetadataProvider(GetMetadataProviderRequest) returns (MetadataProvider);
+  // ListMetadataProviders reads them by name, a page at a time.
+  rpc ListMetadataProviders(ListMetadataProvidersRequest) returns (ListMetadataProvidersResponse);
+  rpc CreateMetadataProvider(CreateMetadataProviderRequest) returns (MetadataProvider);
+  // UpdateMetadataProvider replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateMetadataProvider(UpdateMetadataProviderRequest) returns (MetadataProvider);
+  rpc DeleteMetadataProvider(DeleteMetadataProviderRequest) returns (DeleteMetadataProviderResponse);
+}
+
+// SubtitleProviderService is the subtitle providers.
+service SubtitleProviderService {
+  rpc GetSubtitleProvider(GetSubtitleProviderRequest) returns (SubtitleProvider);
+  // ListSubtitleProviders reads them by name, a page at a time.
+  rpc ListSubtitleProviders(ListSubtitleProvidersRequest) returns (ListSubtitleProvidersResponse);
+  rpc CreateSubtitleProvider(CreateSubtitleProviderRequest) returns (SubtitleProvider);
+  // UpdateSubtitleProvider replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateSubtitleProvider(UpdateSubtitleProviderRequest) returns (SubtitleProvider);
+  rpc DeleteSubtitleProvider(DeleteSubtitleProviderRequest) returns (DeleteSubtitleProviderResponse);
+}
+
+// RateLimit paces the calls made of a provider.
+message RateLimit {
+  // requests_per_second is a quantity: "4", "500m" for one every two
+  // seconds.
+  optional string requests_per_second = 1;
+  int32 burst = 2;
+  optional int32 per_day = 3;
+}
+
+// CacheTtl is how long a provider's answers are kept, by how settled the
+// thing asked about is.
+message CacheTtl {
+  google.protobuf.Duration announced = 1;
+  google.protobuf.Duration released = 2;
+  google.protobuf.Duration ended = 3;
+  google.protobuf.Duration search = 4;
+  google.protobuf.Duration crosswalk = 5;
+}
+
+enum ImageQuality {
+  IMAGE_QUALITY_UNSPECIFIED = 0;
+  IMAGE_QUALITY_OPTIMIZED = 1;
+  IMAGE_QUALITY_ORIGINAL = 2;
+}
+
+// ImageSetSettings are the settings of a provider of image sets.
+message ImageSetSettings {
+  repeated string preferred_creators = 1;
+  repeated string languages = 2;
+  ImageQuality quality = 3;
+  google.protobuf.Duration refresh = 4;
+}
+
+// MetadataProvider is one source of metadata, artwork or ratings.
+message MetadataProvider {
+  string id = 1;
+  // type names the provider: "tmdb", "tvdb", "musicbrainz", ...
+  string type = 2;
+  optional bool enabled = 3;
+  // priority orders the providers of one kind of answer; lowest first.
+  int32 priority = 4;
+  // secret is the name of the Secret that holds its credentials. The
+  // credentials themselves are never read or written here.
+  string secret = 5;
+  optional string base_url = 6;
+  string region = 7;
+  string language = 8;
+  RateLimit rate_limit = 9;
+  string contact_user_agent = 10;
+  CacheTtl cache_ttl = 11;
+  ImageSetSettings mediux = 12;
+
+  // state is output only.
+  MetadataProviderState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message MetadataProviderState {
+  repeated Condition conditions = 1;
+  optional int32 quota_remaining = 2;
+  google.protobuf.Timestamp quota_reset_at = 3;
+  google.protobuf.Timestamp token_expires_at = 4;
+  google.protobuf.Timestamp throttled_until = 5;
+  google.protobuf.Timestamp last_success_at = 6;
+  string last_error = 7;
+}
+
+message ProviderQuota {
+  int32 remaining = 1;
+  google.protobuf.Timestamp reset_at = 2;
+}
+
+// SubtitleProvider is one source of subtitles.
+message SubtitleProvider {
+  string id = 1;
+  // type names the provider: "opensubtitlescom", "embedded", "ocr",
+  // "whisper", ...
+  string type = 2;
+  optional bool enabled = 3;
+  int32 priority = 4;
+  // secret is the name of the Secret that holds its credentials.
+  string secret = 5;
+  optional string endpoint = 6;
+  // options are the provider's own switches: "aiTranslated", "vip", ...
+  map<string, string> options = 7;
+  // languages limits what it is asked for; empty for every language.
+  repeated string languages = 8;
+  int32 requests_per_second_milli = 9;
+
+  // state is output only.
+  SubtitleProviderState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message SubtitleProviderState {
+  google.protobuf.Timestamp throttled_until = 1;
+  string throttle_reason = 2;
+  ProviderQuota quota = 3;
+  google.protobuf.Timestamp token_expires_at = 4;
+  google.protobuf.Timestamp last_success_at = 5;
+  int32 errors_last_120s = 6;
+  bool hi_verifiable = 7;
+  repeated Condition conditions = 8;
+}
+
+message GetMetadataProviderRequest {
+  string id = 1;
+}
+
+message ListMetadataProvidersRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListMetadataProvidersResponse {
+  repeated MetadataProvider metadata_providers = 1;
+  string next_page_token = 2;
+}
+
+message CreateMetadataProviderRequest {
+  // metadata_provider carries its id and its settings; its state is ignored.
+  MetadataProvider metadata_provider = 1;
+}
+
+message UpdateMetadataProviderRequest {
+  // metadata_provider names it by its id and carries its settings: a setting left out
+  // is cleared.
+  MetadataProvider metadata_provider = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteMetadataProviderRequest {
+  string id = 1;
+}
+
+message DeleteMetadataProviderResponse {}
+
+message GetSubtitleProviderRequest {
+  string id = 1;
+}
+
+message ListSubtitleProvidersRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListSubtitleProvidersResponse {
+  repeated SubtitleProvider subtitle_providers = 1;
+  string next_page_token = 2;
+}
+
+message CreateSubtitleProviderRequest {
+  // subtitle_provider carries its id and its settings; its state is ignored.
+  SubtitleProvider subtitle_provider = 1;
+}
+
+message UpdateSubtitleProviderRequest {
+  // subtitle_provider names it by its id and carries its settings: a setting left out
+  // is cleared.
+  SubtitleProvider subtitle_provider = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteSubtitleProviderRequest {
+  string id = 1;
+}
+
+message DeleteSubtitleProviderResponse {}

@@ -1,0 +1,250 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// SearchService is the searches of the indexers: each one asked for,
+// running or done, with the releases it found.
+service SearchService {
+  rpc GetSearch(GetSearchRequest) returns (Search);
+  // ListSearches reads them by name, a page at a time.
+  rpc ListSearches(ListSearchesRequest) returns (ListSearchesResponse);
+  rpc DeleteSearch(DeleteSearchRequest) returns (DeleteSearchResponse);
+  // CreateSearch asks for a search; its id is made for it when it names
+  // none. The search runs after the call answers.
+  rpc CreateSearch(CreateSearchRequest) returns (Search);
+  // GrabSearchResults asks for results of a search to be grabbed.
+  rpc GrabSearchResults(GrabSearchResultsRequest) returns (Search);
+}
+
+enum SearchPhase {
+  SEARCH_PHASE_UNSPECIFIED = 0;
+  SEARCH_PHASE_PENDING = 1;
+  SEARCH_PHASE_RUNNING = 2;
+  SEARCH_PHASE_COMPLETED = 3;
+  SEARCH_PHASE_FAILED = 4;
+}
+
+enum IndexerOutcomeState {
+  INDEXER_OUTCOME_STATE_UNSPECIFIED = 0;
+  INDEXER_OUTCOME_STATE_OK = 1;
+  INDEXER_OUTCOME_STATE_TIMEOUT = 2;
+  INDEXER_OUTCOME_STATE_ERROR = 3;
+  INDEXER_OUTCOME_STATE_SKIPPED = 4;
+}
+
+// ReleaseType is what a release holds of an item.
+enum ReleaseType {
+  RELEASE_TYPE_UNSPECIFIED = 0;
+  RELEASE_TYPE_SINGLE = 1;
+  RELEASE_TYPE_MULTI = 2;
+  RELEASE_TYPE_SEASON_PACK = 3;
+  RELEASE_TYPE_ALBUM = 4;
+  RELEASE_TYPE_BOOK = 5;
+  RELEASE_TYPE_ISSUE = 6;
+}
+
+enum RejectionType {
+  REJECTION_TYPE_UNSPECIFIED = 0;
+  REJECTION_TYPE_PERMANENT = 1;
+  REJECTION_TYPE_TEMPORARY = 2;
+}
+
+// Revision is a release's version: a proper or a repack is above 1.
+message Revision {
+  int32 version = 1;
+  int32 real = 2;
+  bool repack = 3;
+}
+
+message Rejection {
+  string reason = 1;
+  RejectionType type = 2;
+}
+
+// ReleasePart is one part of a release posted in several.
+message ReleasePart {
+  int32 part = 1;
+  string guid = 2;
+  string title = 3;
+  int64 size_bytes = 4;
+  string info_hash = 5;
+  google.protobuf.Timestamp published_at = 6;
+}
+
+// Release is one release a search found, and what was decided of it. Where
+// it is fetched from is not here: an indexer's links carry its key.
+message Release {
+  // guid names the release to its indexer: what a grab names.
+  string guid = 1;
+  // indexer is the id of the Indexer it was found on, indexer_name what
+  // the indexer is called, also_on the other indexers that have it.
+  string indexer = 2;
+  string indexer_name = 3;
+  repeated string also_on = 4;
+  string title = 5;
+  Protocol protocol = 6;
+  int64 size_bytes = 7;
+  google.protobuf.Timestamp published_at = 8;
+  string info_hash = 9;
+  optional int32 seeders = 10;
+  optional int32 leechers = 11;
+  // indexer_flags are "freeleech", "internal", "scene", ...
+  repeated string indexer_flags = 12;
+  repeated int32 categories = 13;
+  Quality quality = 14;
+  Revision revision = 15;
+  string release_group = 16;
+  string edition = 17;
+  repeated string languages = 18;
+  repeated string indexer_languages = 19;
+  ReleaseType release_type = 20;
+  int32 format_score = 21;
+  repeated string matched_formats = 22;
+  // ids are the ids the indexer gives for what it is: {"tmdb": "949"}.
+  map<string, string> ids = 23;
+  repeated ReleasePart parts = 24;
+
+  // approved says it may be grabbed; when not, rejections say why.
+  bool approved = 25;
+  bool temporarily_rejected = 26;
+  repeated Rejection rejections = 27;
+  // rank is its place among the results, best first.
+  int32 rank = 28;
+  int64 score = 29;
+  bool covers_season = 30;
+}
+
+// Search is one search of the indexers, for an item or for a query, and
+// what it found. With grab_best it grabs the best release itself; without,
+// its results are for a person to choose from (GrabSearchResults).
+message Search {
+  string id = 1;
+  // One of a free query and an item.
+  optional string query = 2;
+  MediaRef media = 3;
+  repeated MediaKind kinds = 4;
+  // indexers are the ids of the Indexers asked; empty for every one.
+  repeated string indexers = 5;
+  repeated int32 categories = 6;
+  int32 limit = 7;
+  // grab are the guids of the results to grab.
+  repeated string grab = 8;
+  // override grabs a result that was rejected.
+  bool override = 9;
+  bool grab_best = 10;
+  // ttl is how long the search is kept after it finishes.
+  google.protobuf.Duration ttl = 11;
+  // season is the one season of a series searched, or the one volume of a
+  // comic.
+  optional int32 season = 12;
+
+  // state is output only.
+  SearchState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message IndexerOutcome {
+  string name = 1;
+  IndexerOutcomeState state = 2;
+  int32 count = 3;
+  int32 duration_ms = 4;
+  string error = 5;
+}
+
+// GrabResult is what became of one result asked to be grabbed.
+message GrabResult {
+  string guid = 1;
+  // download is the id of the download made of it.
+  string download = 2;
+  string error = 3;
+}
+
+// SearchSeason is where the search of one season stands.
+message SearchSeason {
+  int32 number = 1;
+  string phase = 2;
+  string reason = 3;
+  int32 results = 4;
+  int32 approved = 5;
+  int32 grabbed = 6;
+}
+
+// SearchChildren counts the searches a search of a container was split
+// into: one for each album of an artist, each book of an author.
+message SearchChildren {
+  int32 total = 1;
+  int32 running = 2;
+  int32 completed = 3;
+  int32 failed = 4;
+  int32 grabbed = 5;
+}
+
+message SearchState {
+  repeated Condition conditions = 1;
+  SearchPhase phase = 2;
+  google.protobuf.Timestamp started_at = 3;
+  google.protobuf.Timestamp finished_at = 4;
+  repeated IndexerOutcome indexer_outcomes = 5;
+  repeated Release results = 6;
+  repeated GrabResult grabbed = 7;
+  SearchChildren children = 8;
+  int32 other_titles = 9;
+  repeated SearchSeason seasons = 10;
+}
+
+message GetSearchRequest {
+  string id = 1;
+}
+
+message ListSearchesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  // media picks the searches for one item, by its id; empty for every search.
+  string media = 3;
+}
+
+message ListSearchesResponse {
+  repeated Search searches = 1;
+  string next_page_token = 2;
+}
+
+message DeleteSearchRequest {
+  string id = 1;
+}
+
+message DeleteSearchResponse {}
+
+message CreateSearchRequest {
+  // search carries what to search for; its state is ignored.
+  Search search = 1;
+}
+
+message GrabSearchResultsRequest {
+  string id = 1;
+  // guids are the results to grab, added to the ones asked for before.
+  repeated string guids = 2;
+  // override grabs them though they were rejected.
+  bool override = 3;
+}

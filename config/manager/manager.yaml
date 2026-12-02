@@ -41,6 +41,27 @@ spec:
       targetPort: metrics
       protocol: TCP
 ---
+# The data service (ADR-0028): the manager's data layer on gRPC
+# (clustarr.data.v1), every replica behind it. This install sets no
+# $CLUSTARR_DATA_TOKEN, so the port answers whoever reaches it; the chart
+# generates a token (templates/data.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: manager-data
+  labels:
+    app.kubernetes.io/component: manager
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: manager
+  ports:
+    - name: data
+      port: 9090
+      targetPort: data
+      protocol: TCP
+      appProtocol: kubernetes.io/h2c
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -92,7 +113,7 @@ spec:
           # which Plex is given each block's path. The chart renders the same from
           # manager.{slots,graftConcurrency,engineMemoryLimits,remediation}
           # and livetv.*.
-          args: ["--leader-elect", "--slots=cpu=2,nvidia=1,intel=1", "--nats-single-node", "--graft-concurrency=2", "--engine-memory-limit-torrent=2Gi", "--engine-memory-limit-usenet=8Gi", "--remediation-concurrency=16", "--remediation-bulk-writes-per-second=25", "--remediation-io-workers=8", "--livetv-bind-address=:5004", "--livetv-service=livetv", "--logging-configmap=clustarr-logging"]
+          args: ["--leader-elect", "--slots=cpu=2,nvidia=1,intel=1", "--nats-single-node", "--graft-concurrency=2", "--engine-memory-limit-torrent=2Gi", "--engine-memory-limit-usenet=8Gi", "--remediation-concurrency=16", "--remediation-bulk-writes-per-second=25", "--remediation-io-workers=8", "--livetv-bind-address=:5004", "--livetv-service=livetv", "--data-bind-address=:9090", "--logging-configmap=clustarr-logging"]
           env:
             - name: NATS_URL
               value: nats://nats.clustarr-system.svc:4222
@@ -154,6 +175,10 @@ spec:
             # The Live TV tuner (livetv-service.yaml, livetv-networkpolicy.yaml).
             - name: livetv
               containerPort: 5004
+              protocol: TCP
+            # The data service (ADR-0028), behind the manager-data Service.
+            - name: data
+              containerPort: 9090
               protocol: TCP
             - name: metrics
               containerPort: 8443

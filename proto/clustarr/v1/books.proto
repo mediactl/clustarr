@@ -1,0 +1,538 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "clustarr/v1/music.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// AuthorService is the authors of the book library.
+service AuthorService {
+  rpc GetAuthor(GetAuthorRequest) returns (Author);
+  // ListAuthors reads them by name, a page at a time.
+  rpc ListAuthors(ListAuthorsRequest) returns (ListAuthorsResponse);
+  rpc CreateAuthor(CreateAuthorRequest) returns (Author);
+  // UpdateAuthor replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateAuthor(UpdateAuthorRequest) returns (Author);
+  // DeleteAuthor asks for it to be removed from the library, with its files
+  // when asked. The removal is carried out after the call answers.
+  rpc DeleteAuthor(DeleteAuthorRequest) returns (DeleteAuthorResponse);
+  // RefreshAuthorMetadata asks for its metadata to be fetched again.
+  rpc RefreshAuthorMetadata(RefreshAuthorMetadataRequest) returns (Author);
+  // SearchAuthor asks for a search of the indexers for it, grabbing the best
+  // release found.
+  rpc SearchAuthor(SearchAuthorRequest) returns (SearchAuthorResponse);
+}
+
+// BookService is the books of the library, each with its file.
+service BookService {
+  rpc GetBook(GetBookRequest) returns (Book);
+  // ListBooks reads them by name, a page at a time.
+  rpc ListBooks(ListBooksRequest) returns (ListBooksResponse);
+  rpc CreateBook(CreateBookRequest) returns (Book);
+  // UpdateBook replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateBook(UpdateBookRequest) returns (Book);
+  // DeleteBook asks for it to be removed from the library, with its files
+  // when asked. The removal is carried out after the call answers.
+  rpc DeleteBook(DeleteBookRequest) returns (DeleteBookResponse);
+  // RefreshBookMetadata asks for its metadata to be fetched again.
+  rpc RefreshBookMetadata(RefreshBookMetadataRequest) returns (Book);
+  // SearchBook asks for a search of the indexers for it, grabbing the best
+  // release found.
+  rpc SearchBook(SearchBookRequest) returns (SearchBookResponse);
+}
+
+// AudiobookService is the audiobooks of the library, each with its parts.
+service AudiobookService {
+  rpc GetAudiobook(GetAudiobookRequest) returns (Audiobook);
+  // ListAudiobooks reads them by name, a page at a time.
+  rpc ListAudiobooks(ListAudiobooksRequest) returns (ListAudiobooksResponse);
+  rpc CreateAudiobook(CreateAudiobookRequest) returns (Audiobook);
+  // UpdateAudiobook replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateAudiobook(UpdateAudiobookRequest) returns (Audiobook);
+  // DeleteAudiobook asks for it to be removed from the library, with its files
+  // when asked. The removal is carried out after the call answers.
+  rpc DeleteAudiobook(DeleteAudiobookRequest) returns (DeleteAudiobookResponse);
+  // RefreshAudiobookMetadata asks for its metadata to be fetched again.
+  rpc RefreshAudiobookMetadata(RefreshAudiobookMetadataRequest) returns (Audiobook);
+  // SearchAudiobook asks for a search of the indexers for it, grabbing the best
+  // release found.
+  rpc SearchAudiobook(SearchAudiobookRequest) returns (SearchAudiobookResponse);
+}
+
+enum AuthorMonitor {
+  AUTHOR_MONITOR_UNSPECIFIED = 0;
+  AUTHOR_MONITOR_ALL = 1;
+  AUTHOR_MONITOR_FUTURE = 2;
+  AUTHOR_MONITOR_MISSING = 3;
+  AUTHOR_MONITOR_EXISTING = 4;
+  AUTHOR_MONITOR_NONE = 5;
+}
+
+// MonitorNewChildren is whether an author's later books are monitored.
+enum MonitorNewChildren {
+  MONITOR_NEW_CHILDREN_UNSPECIFIED = 0;
+  MONITOR_NEW_CHILDREN_ALL = 1;
+  MONITOR_NEW_CHILDREN_NONE = 2;
+}
+
+// BookMetadataProfile is which of an author's works become books of the
+// library.
+message BookMetadataProfile {
+  // min_popularity is a quantity.
+  optional string min_popularity = 1;
+  bool skip_missing_date = 2;
+  bool skip_missing_isbn = 3;
+  bool skip_parts_and_sets = 4;
+  bool skip_series_secondary = 5;
+  repeated string allowed_languages = 6;
+  int32 min_pages = 7;
+}
+
+message AuthorAddOptions {
+  AuthorMonitor monitor = 1;
+  optional bool search_for_missing = 2;
+}
+
+message Author {
+  string id = 1;
+  string open_library_id = 2;
+  optional string hardcover_id = 3;
+  optional bool monitored = 4;
+  MonitorNewChildren monitor_new_items = 5;
+  BookMetadataProfile metadata_profile = 6;
+  AuthorAddOptions add_options = 7;
+  string quality_profile = 8;
+  string root_folder = 9;
+  optional string delay_profile = 10;
+  optional string folder = 11;
+  repeated string tags = 12;
+  AddSource source = 13;
+  repeated ArtworkOverride artwork = 14;
+
+  // metadata is the provider's, output only.
+  AuthorMetadata metadata = 30;
+  // state is output only.
+  AuthorState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message AuthorMetadata {
+  string name = 1;
+  string sort_name = 2;
+  string disambiguation = 3;
+  string overview = 4;
+  repeated string genres = 5;
+  map<string, string> external_ids = 6;
+  repeated Image images = 7;
+  string language = 8;
+  repeated Rating ratings = 9;
+  string born = 10;
+  string died = 11;
+  repeated Link links = 12;
+  google.protobuf.Timestamp refreshed_at = 13;
+}
+
+message AuthorState {
+  repeated Condition conditions = 1;
+  ContainerPhase phase = 2;
+  int32 missing_child_count = 3;
+  int32 downloading_child_count = 4;
+  int32 cutoff_unmet_child_count = 5;
+  google.protobuf.Timestamp next_release_date = 6;
+  google.protobuf.Timestamp previous_release_date = 7;
+  string path = 8;
+  int32 book_count = 9;
+  int32 book_file_count = 10;
+  NfoState nfo = 11;
+  bool delete_requested = 20;
+  string delete_error = 21;
+}
+
+// EditionChoice is one edition of a book and whether it is wanted.
+message EditionChoice {
+  string id = 1;
+  optional bool monitored = 2;
+}
+
+// SeriesLink is a book's place in a series of books.
+message SeriesLink {
+  string series = 1;
+  string position = 2;
+  bool primary = 3;
+}
+
+message Edition {
+  string id = 1;
+  string isbn13 = 2;
+  string asin = 3;
+  string title = 4;
+  string language = 5;
+  string format = 6;
+  string publisher = 7;
+  bool is_ebook = 8;
+  int32 page_count = 9;
+  google.protobuf.Timestamp release_date = 10;
+}
+
+message Book {
+  string id = 1;
+  // author is the id of the book's Author; unset for a book added alone.
+  optional string author = 2;
+  string work_id = 3;
+  optional bool monitored = 4;
+  optional bool any_edition_ok = 5;
+  optional string edition_id = 6;
+  repeated EditionChoice editions = 7;
+  optional string quality_profile = 8;
+  optional string root_folder = 9;
+  repeated ArtworkOverride artwork = 10;
+
+  // metadata is the provider's, output only.
+  BookMetadata metadata = 30;
+  // files are the book's files, on a read that asks for them.
+  repeated MediaFile files = 32;
+  // state is output only.
+  BookState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message BookMetadata {
+  string title = 1;
+  string subtitle = 2;
+  string overview = 3;
+  repeated SeriesLink series_links = 4;
+  google.protobuf.Timestamp release_date = 5;
+  repeated string genres = 6;
+  repeated Edition editions = 7;
+  map<string, string> external_ids = 8;
+  repeated Image images = 9;
+  string language = 10;
+  repeated Rating ratings = 11;
+  repeated string languages = 12;
+  repeated string subjects = 13;
+  int32 page_count = 14;
+  string publisher = 15;
+  repeated Link links = 16;
+  google.protobuf.Timestamp refreshed_at = 17;
+}
+
+message BookState {
+  repeated Condition conditions = 1;
+  LeafPhase phase = 2;
+  string cutoff_reason = 3;
+  string path = 4;
+  bool has_file = 5;
+  // file_format is "epub", "mobi", "pdf", ...
+  string file_format = 6;
+  Quality file_quality = 7;
+  int32 file_format_score = 8;
+  bool cutoff_met = 9;
+  DownloadPhase download_phase = 10;
+  google.protobuf.Timestamp last_searched_at = 11;
+  google.protobuf.Timestamp last_live_search_at = 12;
+  repeated Download downloads = 20;
+  bool delete_requested = 21;
+  string delete_error = 22;
+}
+
+message AudiobookAddOptions {
+  optional bool search_for_missing = 1;
+}
+
+// NamedRef is a person an audiobook credits, by name and by the store's id.
+message NamedRef {
+  string name = 1;
+  string asin = 2;
+}
+
+message Chapter {
+  string title = 1;
+  int64 start_ms = 2;
+}
+
+message Audiobook {
+  string id = 1;
+  // asin is the store's id of the audiobook; region the store's region:
+  // "us", "uk", ...
+  string asin = 2;
+  string region = 3;
+  // book and author are the ids of the Book and the Author it belongs
+  // with, when it does.
+  optional string book = 4;
+  optional string author = 5;
+  AudiobookAddOptions add_options = 6;
+  optional bool monitored = 7;
+  string quality_profile = 8;
+  string root_folder = 9;
+  optional string delay_profile = 10;
+  optional string folder = 11;
+  repeated string tags = 12;
+  AddSource source = 13;
+  repeated ArtworkOverride artwork = 14;
+
+  // metadata is the provider's, output only.
+  AudiobookMetadata metadata = 30;
+  // files are the audiobook's parts, on a read that asks for them.
+  repeated MediaFile files = 32;
+  // state is output only.
+  AudiobookState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message AudiobookMetadata {
+  string title = 1;
+  string subtitle = 2;
+  repeated NamedRef authors = 3;
+  repeated string narrators = 4;
+  SeriesLink series = 5;
+  string publisher = 6;
+  google.protobuf.Timestamp release_date = 7;
+  int32 runtime_minutes = 8;
+  bool abridged = 9;
+  string language = 10;
+  string isbn = 11;
+  string overview = 12;
+  repeated string genres = 13;
+  repeated Chapter chapters = 14;
+  map<string, string> external_ids = 15;
+  repeated Image images = 16;
+  string fetch_language = 17;
+  repeated Rating ratings = 18;
+  repeated string tags = 19;
+  bool is_adult = 20;
+  google.protobuf.Timestamp refreshed_at = 21;
+}
+
+message AudiobookState {
+  repeated Condition conditions = 1;
+  LeafPhase phase = 2;
+  string cutoff_reason = 3;
+  string path = 4;
+  bool has_file = 5;
+  int32 part_count = 6;
+  Quality file_quality = 7;
+  int32 file_format_score = 8;
+  bool cutoff_met = 9;
+  DownloadPhase download_phase = 10;
+  google.protobuf.Timestamp last_searched_at = 11;
+  google.protobuf.Timestamp last_live_search_at = 12;
+  NfoState nfo = 13;
+  repeated Download downloads = 20;
+  bool delete_requested = 21;
+  string delete_error = 22;
+}
+
+message GetAuthorRequest {
+  string id = 1;
+}
+
+message ListAuthorsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  // query picks the ones whose name holds this text, whatever its case.
+  string query = 3;
+  optional bool monitored = 4;
+  // The list is in the order of the authors' sort names; descending turns it round.
+  bool descending = 10;
+  // include_total counts every one the filter picks, on every page.
+  bool include_total = 11;
+}
+
+message ListAuthorsResponse {
+  repeated Author authors = 1;
+  string next_page_token = 2;
+  int64 total = 3;
+}
+
+message CreateAuthorRequest {
+  // author carries its settings. Its id is made from the name in its metadata and its Open Library id
+  // when it names none; what else is output only is ignored.
+  Author author = 1;
+  // search_on_add searches for what is missing once it is added.
+  bool search_on_add = 2;
+}
+
+message UpdateAuthorRequest {
+  // author names it by its id and carries its settings: a setting left out
+  // is cleared.
+  Author author = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteAuthorRequest {
+  string id = 1;
+  // delete_files removes its files from disk too.
+  bool delete_files = 2;
+  // add_exclusion keeps the import lists from adding it again.
+  bool add_exclusion = 3;
+}
+
+message DeleteAuthorResponse {}
+
+message RefreshAuthorMetadataRequest {
+  string id = 1;
+}
+
+message SearchAuthorRequest {
+  string id = 1;
+}
+
+message SearchAuthorResponse {
+  // search is the id of the search made.
+  string search = 1;
+}
+
+message GetBookRequest {
+  string id = 1;
+}
+
+message ListBooksRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  // query picks the ones whose title holds this text, whatever its case.
+  string query = 3;
+  optional bool monitored = 4;
+  // author picks one author's books, by the author's id; empty for every book.
+  string author = 5;
+  // The list is in the order of the books' titles; descending turns it round.
+  bool descending = 10;
+  // include_total counts every one the filter picks, on every page.
+  bool include_total = 11;
+  // include_files carries each one's files with it.
+  bool include_files = 12;
+}
+
+message ListBooksResponse {
+  repeated Book books = 1;
+  string next_page_token = 2;
+  int64 total = 3;
+}
+
+message CreateBookRequest {
+  // book carries its settings. Its id is made from the title in its metadata and its work id
+  // when it names none; what else is output only is ignored.
+  Book book = 1;
+}
+
+message UpdateBookRequest {
+  // book names it by its id and carries its settings: a setting left out
+  // is cleared.
+  Book book = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteBookRequest {
+  string id = 1;
+  // delete_files removes its files from disk too.
+  bool delete_files = 2;
+  // add_exclusion keeps the import lists from adding it again.
+  bool add_exclusion = 3;
+}
+
+message DeleteBookResponse {}
+
+message RefreshBookMetadataRequest {
+  string id = 1;
+}
+
+message SearchBookRequest {
+  string id = 1;
+}
+
+message SearchBookResponse {
+  // search is the id of the search made.
+  string search = 1;
+}
+
+message GetAudiobookRequest {
+  string id = 1;
+}
+
+message ListAudiobooksRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  // query picks the ones whose title holds this text, whatever its case.
+  string query = 3;
+  optional bool monitored = 4;
+  // The list is in the order of the audiobooks' titles; descending turns it round.
+  bool descending = 10;
+  // include_total counts every one the filter picks, on every page.
+  bool include_total = 11;
+  // include_files carries each one's files with it.
+  bool include_files = 12;
+}
+
+message ListAudiobooksResponse {
+  repeated Audiobook audiobooks = 1;
+  string next_page_token = 2;
+  int64 total = 3;
+}
+
+message CreateAudiobookRequest {
+  // audiobook carries its settings. Its id is made from the title in its metadata and its asin
+  // when it names none; what else is output only is ignored.
+  Audiobook audiobook = 1;
+  // search_on_add searches for what is missing once it is added.
+  bool search_on_add = 2;
+}
+
+message UpdateAudiobookRequest {
+  // audiobook names it by its id and carries its settings: a setting left out
+  // is cleared.
+  Audiobook audiobook = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteAudiobookRequest {
+  string id = 1;
+  // delete_files removes its files from disk too.
+  bool delete_files = 2;
+  // add_exclusion keeps the import lists from adding it again.
+  bool add_exclusion = 3;
+}
+
+message DeleteAudiobookResponse {}
+
+message RefreshAudiobookMetadataRequest {
+  string id = 1;
+}
+
+message SearchAudiobookRequest {
+  string id = 1;
+}
+
+message SearchAudiobookResponse {
+  // search is the id of the search made.
+  string search = 1;
+}

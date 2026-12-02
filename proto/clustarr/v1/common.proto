@@ -1,0 +1,325 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+// The types the item services share (ADR-0028, the data service design
+// §3A): a file on the media volume with what was read from it, a download,
+// a quality, an image. They are the things themselves, not their manifests:
+// the service maps each to the custom resource or the library row that
+// holds it.
+package clustarr.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// Quality is what a release or a file is: its named quality and what the
+// name stands for.
+message Quality {
+  string name = 1;
+  // source is where the release came from: "bluray", "webdl", "tv", ...
+  string source = 2;
+  // resolution is the picture's lines: 1080, 2160, ...; 0 when unknown.
+  int32 resolution = 3;
+  // modifier refines it: "remux", "screener", ...; "none" or empty for none.
+  string modifier = 4;
+}
+
+// Image is one picture a metadata provider names for an item.
+message Image {
+  // type is "poster", "fanart", "banner", "logo", ...
+  string type = 1;
+  string url = 2;
+  // language is the language of any text in the picture; empty for none.
+  string language = 3;
+}
+
+message AudioStream {
+  int32 index = 1;
+  string codec = 2;
+  string profile = 3;
+  string language = 4;
+  string title = 5;
+  int32 channels = 6;
+  string channel_layout = 7;
+  int32 bitrate_kbps = 8;
+  bool default = 9;
+  bool commentary = 10;
+}
+
+message SubtitleStream {
+  int32 index = 1;
+  string codec = 2;
+  string language = 3;
+  string title = 4;
+  bool forced = 5;
+  bool hearing_impaired = 6;
+  // bitmap is a picture subtitle (PGS, VobSub), which a text player cannot show.
+  bool bitmap = 7;
+}
+
+// MediaInfo is what a probe read from a file.
+message MediaInfo {
+  string container = 1;
+  string video_codec = 2;
+  string video_profile = 3;
+  int32 video_bit_depth = 4;
+  int32 width = 5;
+  int32 height = 6;
+  // hdr is "none", "hdr10", "hdr10plus", "dolbyVision", ...
+  string hdr = 7;
+  int64 runtime_millis = 8;
+  int32 video_bitrate_kbps = 9;
+  // fps_milli is the frame rate in thousandths of a frame a second.
+  int32 fps_milli = 10;
+  repeated AudioStream audio = 11;
+  repeated SubtitleStream subtitles = 12;
+  int32 chapters = 13;
+}
+
+enum TranscodePhase {
+  TRANSCODE_PHASE_UNSPECIFIED = 0;
+  TRANSCODE_PHASE_PENDING = 1;
+  TRANSCODE_PHASE_PLANNED = 2;
+  TRANSCODE_PHASE_QUEUED = 3;
+  TRANSCODE_PHASE_RUNNING = 4;
+  TRANSCODE_PHASE_SWAPPING = 5;
+  TRANSCODE_PHASE_SUCCEEDED = 6;
+  TRANSCODE_PHASE_FAILED = 7;
+  TRANSCODE_PHASE_SKIPPED = 8;
+}
+
+// Transcode is where a file's transcode stands.
+message Transcode {
+  TranscodePhase phase = 1;
+  string reason = 2;
+  string message = 3;
+  // profile is the transcode profile the file is held to.
+  string profile = 4;
+  int32 attempts = 5;
+  google.protobuf.Timestamp started_at = 6;
+  google.protobuf.Timestamp finished_at = 7;
+  // compliant says the file already meets its profile.
+  bool compliant = 8;
+  // suspended, priority and hardware are what a person asked of the
+  // transcode, as it took them: held out of the queue, its place in it,
+  // and the encoder ("cpu", "nvidia", "intel", "auto", "gpu").
+  bool suspended = 9;
+  int32 priority = 10;
+  string hardware = 11;
+  // blocked says it will not be tried again until something changes.
+  bool blocked = 12;
+  google.protobuf.Timestamp next_attempt_at = 13;
+}
+
+// MediaFile is one file on the media volume. It is read only: a file
+// comes to be by an import and changes by a transcode.
+message MediaFile {
+  string id = 1;
+  string path = 2;
+  int64 size_bytes = 3;
+  google.protobuf.Timestamp modified_at = 4;
+  Quality quality = 5;
+  // revision is 1 for an original release, 2 and up for a proper or repack.
+  int32 revision = 6;
+  string release_group = 7;
+  string edition = 8;
+  repeated string languages = 9;
+  int32 format_score = 10;
+  repeated string matched_formats = 11;
+  // download is the id of the download the file was imported from.
+  string download = 12;
+  // media_info is absent until the file has been probed.
+  MediaInfo media_info = 13;
+  google.protobuf.Timestamp probed_at = 14;
+  Transcode transcode = 15;
+  // media is the item the file is of.
+  MediaRef media = 16;
+  FileSubtitles subtitles = 17;
+  // sidecars are the subtitle files kept beside it.
+  repeated Sidecar sidecars = 18;
+  string version = 20;
+}
+
+// Sidecar is one subtitle file beside a media file.
+message Sidecar {
+  string name = 1;
+  string language = 2;
+  bool forced = 3;
+  bool hi = 4;
+}
+
+// FileSubtitles is where a file stands against its subtitle profile.
+message FileSubtitles {
+  // phase is "Pending", "Searching", "Complete", "Incomplete", ...
+  string phase = 1;
+  string reason = 2;
+  string message = 3;
+  string profile = 4;
+  // wanted are the subtitles the profile asks for and the file has not.
+  repeated string wanted = 5;
+  bool cutoff_met = 6;
+}
+
+enum DownloadPhase {
+  DOWNLOAD_PHASE_UNSPECIFIED = 0;
+  DOWNLOAD_PHASE_PENDING = 1;
+  DOWNLOAD_PHASE_ASSIGNED = 2;
+  DOWNLOAD_PHASE_QUEUED = 3;
+  DOWNLOAD_PHASE_DOWNLOADING = 4;
+  DOWNLOAD_PHASE_PAUSED = 5;
+  DOWNLOAD_PHASE_COMPLETED = 6;
+  DOWNLOAD_PHASE_SEEDING = 7;
+  DOWNLOAD_PHASE_IMPORTED = 8;
+  DOWNLOAD_PHASE_FAILED = 9;
+  DOWNLOAD_PHASE_BLOCKLISTED = 10;
+  DOWNLOAD_PHASE_REMOVING = 11;
+}
+
+// Download is one grab of a release for an item, and where it stands.
+message Download {
+  string id = 1;
+  // title is the release's title, as its indexer has it.
+  string title = 2;
+  string indexer = 3;
+  // protocol is "torrent" or "usenet".
+  string protocol = 4;
+  int64 size_bytes = 5;
+  Quality quality = 6;
+  string release_group = 7;
+  // client is the download client that holds it.
+  string client = 8;
+  DownloadPhase phase = 9;
+  // stage is what a phase is doing: "repairing", "extracting", ...
+  string stage = 10;
+  string failure_reason = 11;
+  string message = 12;
+  // grabbed_by is what chose it: "rss", "search", "interactive", ...
+  string grabbed_by = 13;
+  bool manual = 14;
+  google.protobuf.Timestamp grabbed_at = 15;
+  google.protobuf.Timestamp started_at = 16;
+  google.protobuf.Timestamp completed_at = 17;
+  string output_path = 18;
+}
+
+enum ConditionStatus {
+  CONDITION_STATUS_UNSPECIFIED = 0;
+  CONDITION_STATUS_TRUE = 1;
+  CONDITION_STATUS_FALSE = 2;
+  CONDITION_STATUS_UNKNOWN = 3;
+}
+
+// Condition is one thing a controller says of an object: whether it is
+// ready, degraded, in sync, and why.
+message Condition {
+  // type names what is said: "Ready", "Degraded", ...
+  string type = 1;
+  ConditionStatus status = 2;
+  // reason is a word for why, message a sentence.
+  string reason = 3;
+  string message = 4;
+  google.protobuf.Timestamp last_transition_time = 5;
+}
+
+// MediaKind is a kind of item of the library.
+enum MediaKind {
+  MEDIA_KIND_UNSPECIFIED = 0;
+  MEDIA_KIND_MOVIE = 1;
+  MEDIA_KIND_SERIES = 2;
+  MEDIA_KIND_EPISODE = 3;
+  MEDIA_KIND_ARTIST = 4;
+  MEDIA_KIND_ALBUM = 5;
+  MEDIA_KIND_AUTHOR = 6;
+  MEDIA_KIND_BOOK = 7;
+  MEDIA_KIND_AUDIOBOOK = 8;
+  MEDIA_KIND_COMIC = 9;
+  MEDIA_KIND_ISSUE = 10;
+}
+
+// LabelSelector picks objects by their labels: every label of match_labels
+// and every requirement of match_expressions must hold.
+message LabelSelector {
+  map<string, string> match_labels = 1;
+  repeated LabelSelectorRequirement match_expressions = 2;
+}
+
+message LabelSelectorRequirement {
+  string key = 1;
+  // operator is "In", "NotIn", "Exists" or "DoesNotExist".
+  string operator = 2;
+  repeated string values = 3;
+}
+
+// Toleration lets a pod run on a node with a matching taint.
+message Toleration {
+  string key = 1;
+  // operator is "Exists" or "Equal".
+  string operator = 2;
+  string value = 3;
+  // effect is "NoSchedule", "PreferNoSchedule" or "NoExecute"; empty for all.
+  string effect = 4;
+  optional int64 toleration_seconds = 5;
+}
+
+// Resources are what a pod asks for and may use, each a quantity by its
+// resource's name: {"cpu": "500m", "memory": "2Gi"}.
+message Resources {
+  map<string, string> limits = 1;
+  map<string, string> requests = 2;
+}
+
+// MonitorNewItems is which of a container's later items are monitored: a
+// series' new seasons, an artist's new albums.
+enum MonitorNewItems {
+  MONITOR_NEW_ITEMS_UNSPECIFIED = 0;
+  MONITOR_NEW_ITEMS_ALL = 1;
+  MONITOR_NEW_ITEMS_NONE = 2;
+  MONITOR_NEW_ITEMS_NEW = 3;
+}
+
+// StringList is a list of strings where a list cannot stand: as the value
+// of a map.
+message StringList {
+  repeated string values = 1;
+}
+
+// Protocol is how a release is fetched.
+enum Protocol {
+  PROTOCOL_UNSPECIFIED = 0;
+  PROTOCOL_TORRENT = 1;
+  PROTOCOL_USENET = 2;
+}
+
+// SeedCriteria are how long a torrent is seeded after it completes.
+message SeedCriteria {
+  // ratio is a quantity: "1", "1500m" for one and a half.
+  optional string ratio = 1;
+  google.protobuf.Duration seed_time = 2;
+  google.protobuf.Duration pack_seed_time = 3;
+  google.protobuf.Duration inactive_time = 4;
+}
+
+// MediaRef names an item of the library by its kind and its id.
+message MediaRef {
+  MediaKind kind = 1;
+  string name = 2;
+  // keys are the ids of the episodes or the issues a pack covers.
+  repeated string keys = 3;
+  // track narrows an album to one of its tracks, by the track's id.
+  string track = 4;
+}

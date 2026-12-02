@@ -330,6 +330,16 @@
       "properties": {
         "replicas": { "type": "integer", "minimum": 1, "description": "Unset is 1, or with placement.enabled the profile's; more than a onePerNode profile allows fails the render." },
         "pprofBindAddress": { "type": "string", "description": "--pprof-bind-address; empty keeps the manager's default, 127.0.0.1:6060." },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "port"],
+          "description": "The data service (ADR-0028): the manager's data layer on gRPC (clustarr.data.v1), behind the <fullname>-manager-data Service and the token of the <fullname>-manager-data-token Secret.",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+          }
+        },
         "gogc": { "type": "integer", "minimum": 1, "description": "GOGC for the manager." },
         "gomaxprocs": { "type": "integer", "minimum": 1, "description": "GOMAXPROCS for the manager, over Go's container-aware default (at least 2); unset keeps the default." },
         "goMemLimit": { "type": "string", "pattern": "^[0-9]+(B|KiB|MiB|GiB|TiB)?$", "description": "GOMEMLIMIT in Go's syntax, in place of 90% of resources.limits.memory (automemlimit's share)." },

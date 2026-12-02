@@ -1,0 +1,44 @@
+{{/*
+The data service (ADR-0028): the manager's data layer on gRPC. The Service
+selects every manager replica -- each serves, the leader from its byte
+cache -- and the Secret is the bearer token a caller carries
+($CLUSTARR_DATA_TOKEN on the manager). Generated once, kept on upgrade by
+lookup, so a caller that read it keeps working across upgrades.
+*/}}
+{{- if .Values.manager.data.enabled }}
+{{- $fullname := include "clustarr.fullname" . }}
+{{- $secret := printf "%s-manager-data-token" $fullname }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $secret }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secret }}
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: manager
+type: Opaque
+data:
+  {{- if and $existing (index ($existing.data | default dict) "token") }}
+  token: {{ index $existing.data "token" }}
+  {{- else }}
+  token: {{ randAlphaNum 64 | b64enc }}
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-manager-data
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: manager
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "clustarr.selectorLabels" (dict "root" . "component" "manager") | nindent 4 }}
+  ports:
+  - name: data
+    port: {{ int .Values.manager.data.port }}
+    targetPort: data
+    protocol: TCP
+    appProtocol: kubernetes.io/h2c
+{{- end }}

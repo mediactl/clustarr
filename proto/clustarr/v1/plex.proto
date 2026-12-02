@@ -1,0 +1,318 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// PlexCollectionService is the collections kept in Plex: each a filter
+// over a library, a list of items, or a TMDB collection, with how it is
+// shown.
+service PlexCollectionService {
+  rpc GetPlexCollection(GetPlexCollectionRequest) returns (PlexCollection);
+  rpc ListPlexCollections(ListPlexCollectionsRequest) returns (ListPlexCollectionsResponse);
+  rpc CreatePlexCollection(CreatePlexCollectionRequest) returns (PlexCollection);
+  // UpdatePlexCollection replaces a collection's settings with the message's.
+  rpc UpdatePlexCollection(UpdatePlexCollectionRequest) returns (PlexCollection);
+  // DeletePlexCollection removes the collection, from Plex too.
+  rpc DeletePlexCollection(DeletePlexCollectionRequest) returns (DeletePlexCollectionResponse);
+}
+
+// PlexHubLayoutService is each Plex library's rows: which hubs show on the
+// library's page and on the home screens, in what order.
+service PlexHubLayoutService {
+  rpc GetPlexHubLayout(GetPlexHubLayoutRequest) returns (PlexHubLayout);
+  rpc ListPlexHubLayouts(ListPlexHubLayoutsRequest) returns (ListPlexHubLayoutsResponse);
+  rpc CreatePlexHubLayout(CreatePlexHubLayoutRequest) returns (PlexHubLayout);
+  rpc UpdatePlexHubLayout(UpdatePlexHubLayoutRequest) returns (PlexHubLayout);
+  rpc DeletePlexHubLayout(DeletePlexHubLayoutRequest) returns (DeletePlexHubLayoutResponse);
+  // ResetPlexHubLayout asks for the library's rows to be put back as Plex
+  // ships them, and clears the layout's own list so it does not undo that.
+  rpc ResetPlexHubLayout(ResetPlexHubLayoutRequest) returns (PlexHubLayout);
+}
+
+enum PlexItemType {
+  PLEX_ITEM_TYPE_UNSPECIFIED = 0;
+  PLEX_ITEM_TYPE_MOVIE = 1;
+  PLEX_ITEM_TYPE_SHOW = 2;
+  PLEX_ITEM_TYPE_SEASON = 3;
+  PLEX_ITEM_TYPE_EPISODE = 4;
+}
+
+enum PlexMatch {
+  PLEX_MATCH_UNSPECIFIED = 0;
+  PLEX_MATCH_ALL = 1;
+  PLEX_MATCH_ANY = 2;
+}
+
+enum PlexOperator {
+  PLEX_OPERATOR_UNSPECIFIED = 0;
+  PLEX_OPERATOR_IS = 1;
+  PLEX_OPERATOR_IS_NOT = 2;
+  PLEX_OPERATOR_CONTAINS = 3;
+  PLEX_OPERATOR_DOES_NOT_CONTAIN = 4;
+  PLEX_OPERATOR_BEGINS_WITH = 5;
+  PLEX_OPERATOR_ENDS_WITH = 6;
+  PLEX_OPERATOR_GREATER_THAN = 7;
+  PLEX_OPERATOR_LESS_THAN = 8;
+  PLEX_OPERATOR_BEFORE = 9;
+  PLEX_OPERATOR_AFTER = 10;
+  PLEX_OPERATOR_IS_TRUE = 11;
+  PLEX_OPERATOR_IS_FALSE = 12;
+}
+
+// PlexCollectionMode is how a collection and its items show in a library.
+enum PlexCollectionMode {
+  PLEX_COLLECTION_MODE_UNSPECIFIED = 0;
+  PLEX_COLLECTION_MODE_DEFAULT = 1;
+  PLEX_COLLECTION_MODE_HIDE_COLLECTION = 2;
+  PLEX_COLLECTION_MODE_HIDE_ITEMS = 3;
+  PLEX_COLLECTION_MODE_SHOW_COLLECTION_AND_ITEMS = 4;
+}
+
+enum PlexCollectionOrder {
+  PLEX_COLLECTION_ORDER_UNSPECIFIED = 0;
+  PLEX_COLLECTION_ORDER_RELEASE_DATE = 1;
+  PLEX_COLLECTION_ORDER_ALPHABETICAL = 2;
+}
+
+message PlexCollection {
+  string id = 1;
+  // library is the Plex library's title.
+  string library = 2;
+  // title is the collection's; empty for its id.
+  string title = 3;
+  PlexItemType item_type = 4;
+  // A collection is one of a filter, a list of members, or a TMDB
+  // collection.
+  PlexFilter filter = 5;
+  PlexSort sort = 6;
+  optional int32 limit = 7;
+  PlexMembers members = 8;
+  PlexTmdbCollection tmdb_collection = 9;
+  // summary and sort_title, when set, are kept in Plex as set, an empty
+  // one too; unset leaves Plex's own.
+  optional string summary = 10;
+  optional string sort_title = 11;
+  PlexImage poster = 12;
+  PlexImage background = 13;
+  PlexCollectionSettings settings = 14;
+  PlexVisibility visibility = 15;
+
+  // state is output only.
+  PlexCollectionState state = 20;
+  google.protobuf.Timestamp created_at = 30;
+  string version = 31;
+}
+
+// PlexCondition is one test of a field of an item.
+message PlexCondition {
+  string field = 1;
+  PlexOperator operator = 2;
+  string value = 3;
+}
+
+// PlexFilterRule is one test, or a group of tests under its own match.
+message PlexFilterRule {
+  string field = 1;
+  PlexOperator operator = 2;
+  string value = 3;
+  PlexMatch match = 4;
+  repeated PlexCondition rules = 5;
+}
+
+message PlexFilter {
+  PlexMatch match = 1;
+  repeated PlexFilterRule rules = 2;
+}
+
+message PlexSort {
+  string field = 1;
+  bool descending = 2;
+}
+
+// PlexMember is one item of the library: a "Movie" or a "Series" by id.
+message PlexMember {
+  string kind = 1;
+  string name = 2;
+}
+
+message PlexMembers {
+  repeated PlexMember items = 1;
+}
+
+message PlexTmdbCollection {
+  int64 id = 1;
+}
+
+message PlexImage {
+  string url = 1;
+}
+
+message PlexCollectionSettings {
+  PlexCollectionMode mode = 1;
+  PlexCollectionOrder order = 2;
+}
+
+// PlexVisibility is where a collection, or a hub, shows as a row.
+message PlexVisibility {
+  bool library_recommended = 1;
+  bool home = 2;
+  bool friends_home = 3;
+}
+
+message PlexImageState {
+  string url = 1;
+  string sha1 = 2;
+  google.protobuf.Timestamp fetched_at = 3;
+}
+
+message PlexCollectionState {
+  // rating_key is the collection's key in Plex once it is there.
+  string rating_key = 1;
+  // adopted says a collection found in Plex was taken over, not made.
+  bool adopted = 2;
+  // content is the filter as Plex was given it.
+  string content = 3;
+  int32 item_count = 4;
+  int32 missing_members = 5;
+  // missing are the first of the members Plex has no item for.
+  repeated PlexMember missing = 6;
+  PlexImageState poster = 7;
+  PlexImageState background = 8;
+  google.protobuf.Timestamp last_synced_at = 9;
+  repeated Condition conditions = 10;
+}
+
+message GetPlexCollectionRequest {
+  string id = 1;
+}
+
+message ListPlexCollectionsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  // library picks one Plex library's collections; empty for every one.
+  string library = 3;
+}
+
+message ListPlexCollectionsResponse {
+  repeated PlexCollection plex_collections = 1;
+  string next_page_token = 2;
+}
+
+message CreatePlexCollectionRequest {
+  PlexCollection plex_collection = 1;
+}
+
+message UpdatePlexCollectionRequest {
+  PlexCollection plex_collection = 1;
+  // update_mask names the settings to replace, each whole; empty replaces
+  // every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeletePlexCollectionRequest {
+  string id = 1;
+}
+
+message DeletePlexCollectionResponse {}
+
+enum PlexHubKind {
+  PLEX_HUB_KIND_UNSPECIFIED = 0;
+  PLEX_HUB_KIND_BUILTIN = 1;
+  PLEX_HUB_KIND_COLLECTION = 2;
+}
+
+// PlexHubEntry is one row of a layout, in its place: a hub of Plex's own
+// by its identifier, or a collection by its id or its title.
+message PlexHubEntry {
+  string identifier = 1;
+  string collection = 2;
+  string collection_title = 3;
+  bool library_recommended = 4;
+  bool home = 5;
+  bool friends_home = 6;
+}
+
+message PlexHubLayout {
+  string id = 1;
+  // library is the Plex library's title.
+  string library = 2;
+  repeated PlexHubEntry hubs = 3;
+
+  // state is output only.
+  PlexHubLayoutState state = 20;
+  google.protobuf.Timestamp created_at = 30;
+  string version = 31;
+}
+
+// PlexHubState is one row as Plex has it.
+message PlexHubState {
+  string identifier = 1;
+  string title = 2;
+  PlexHubKind kind = 3;
+  string collection = 4;
+  string rating_key = 5;
+  bool library_recommended = 6;
+  bool home = 7;
+  bool friends_home = 8;
+}
+
+message PlexHubLayoutState {
+  string section_key = 1;
+  // reset_handled is the reset request last carried out.
+  string reset_handled = 2;
+  repeated PlexHubState hubs = 3;
+  repeated Condition conditions = 4;
+}
+
+message GetPlexHubLayoutRequest {
+  string id = 1;
+}
+
+message ListPlexHubLayoutsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string library = 3;
+}
+
+message ListPlexHubLayoutsResponse {
+  repeated PlexHubLayout plex_hub_layouts = 1;
+  string next_page_token = 2;
+}
+
+message CreatePlexHubLayoutRequest {
+  PlexHubLayout plex_hub_layout = 1;
+}
+
+message UpdatePlexHubLayoutRequest {
+  PlexHubLayout plex_hub_layout = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeletePlexHubLayoutRequest {
+  string id = 1;
+}
+
+message DeletePlexHubLayoutResponse {}
+
+message ResetPlexHubLayoutRequest {
+  string id = 1;
+}

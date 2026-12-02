@@ -151,6 +151,14 @@ var actionsModuleImports = []string{
 	// pkg/names imports only the standard library: Add New names an item
 	// exactly as import does (2026-09-29).
 	modulePrefix + "pkg/names",
+	// The manager's data service (ADR-0028): its client and its generated
+	// messages. Its wire has no status write -- a write through it is of
+	// the main resource, or the annotation or request object a controller
+	// acts on -- so "the ui never writes status" is the service's own
+	// property for an action that goes through it. Every action is moving
+	// there (test/guards' TestTheUIMovesOffKubernetes).
+	modulePrefix + "pkg/data/dataclient",
+	modulePrefix + "pkg/data/pb",
 }
 
 // TestUINeverWrites is D3-4's AST guard, narrowed by ruling R2

@@ -1,0 +1,225 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "clustarr/v1/imports.proto";
+import "clustarr/v1/movie.proto";
+import "clustarr/v1/series.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// RootFolderService is the root folders: the directories a library is kept
+// in, each with the defaults a new item under it takes and the way its
+// files are named.
+service RootFolderService {
+  rpc GetRootFolder(GetRootFolderRequest) returns (RootFolder);
+  // ListRootFolders reads the root folders by name, a page at a time.
+  rpc ListRootFolders(ListRootFoldersRequest) returns (ListRootFoldersResponse);
+  rpc CreateRootFolder(CreateRootFolderRequest) returns (RootFolder);
+  // UpdateRootFolder replaces a root folder's settings with the message's,
+  // or the ones its mask names.
+  rpc UpdateRootFolder(UpdateRootFolderRequest) returns (RootFolder);
+  rpc DeleteRootFolder(DeleteRootFolderRequest) returns (DeleteRootFolderResponse);
+  // ScanRootFolder asks for a scan of a root folder, or of one folder
+  // under it: the files there are matched to the library's items. The scan
+  // runs after the call answers.
+  rpc ScanRootFolder(ScanRootFolderRequest) returns (ScanRootFolderResponse);
+}
+
+enum RootFolderKind {
+  ROOT_FOLDER_KIND_UNSPECIFIED = 0;
+  ROOT_FOLDER_KIND_MOVIE = 1;
+  ROOT_FOLDER_KIND_SERIES = 2;
+  ROOT_FOLDER_KIND_MUSIC = 3;
+  ROOT_FOLDER_KIND_BOOK = 4;
+  ROOT_FOLDER_KIND_AUDIOBOOK = 5;
+  ROOT_FOLDER_KIND_COMIC = 6;
+}
+
+// NamingDialect is the media server whose naming rules files follow.
+enum NamingDialect {
+  NAMING_DIALECT_UNSPECIFIED = 0;
+  NAMING_DIALECT_JELLYFIN = 1;
+  NAMING_DIALECT_PLEX = 2;
+  NAMING_DIALECT_EMBY = 3;
+  NAMING_DIALECT_KODI = 4;
+}
+
+// ColonReplacement is what a colon in a title becomes in a file name.
+enum ColonReplacement {
+  COLON_REPLACEMENT_UNSPECIFIED = 0;
+  COLON_REPLACEMENT_DELETE = 1;
+  COLON_REPLACEMENT_DASH = 2;
+  COLON_REPLACEMENT_SPACE_DASH = 3;
+  COLON_REPLACEMENT_SPACE_DASH_SPACE = 4;
+  COLON_REPLACEMENT_SMART = 5;
+}
+
+// MultiEpisodeStyle is how a file holding several episodes is numbered.
+enum MultiEpisodeStyle {
+  MULTI_EPISODE_STYLE_UNSPECIFIED = 0;
+  MULTI_EPISODE_STYLE_EXTEND = 1;
+  MULTI_EPISODE_STYLE_DUPLICATE = 2;
+  MULTI_EPISODE_STYLE_REPEAT = 3;
+  MULTI_EPISODE_STYLE_SCENE = 4;
+  MULTI_EPISODE_STYLE_RANGE = 5;
+  MULTI_EPISODE_STYLE_PREFIXED_RANGE = 6;
+}
+
+message RootFolder {
+  // id names the root folder; items name it as their root_folder.
+  string id = 1;
+  // path is the directory, as the pods see it.
+  string path = 2;
+  RootFolderKind kind = 3;
+  RootFolderDefaults defaults = 4;
+  Naming naming = 5;
+  RecycleBin recycle_bin = 6;
+  // min_free_bytes is the free space below which nothing is imported.
+  int64 min_free_bytes = 7;
+  Permissions permissions = 8;
+  // scan_schedule is a cron expression; empty for no scheduled scan.
+  string scan_schedule = 9;
+
+  // state is output only.
+  RootFolderState state = 20;
+  google.protobuf.Timestamp created_at = 30;
+  // version is the version read; an update that carries it is refused when
+  // the root folder has changed since.
+  string version = 31;
+}
+
+// RootFolderDefaults are what an item found or added under the root takes
+// when nothing else says.
+message RootFolderDefaults {
+  string quality_profile = 1;
+  string transcode_profile = 2;
+  string subtitle_profile = 3;
+  string delay_profile = 4;
+  optional bool monitored = 5;
+  MonitorNewItems monitor_new_items = 6;
+  optional bool search_on_add = 7;
+  MinimumAvailability minimum_availability = 8;
+  SeriesType series_type = 9;
+  AnimeDefaults anime = 10;
+  optional bool season_folder = 11;
+  repeated string tags = 12;
+  // region is the audiobook store's region: "us", "uk", ...
+  string region = 13;
+}
+
+// AnimeDefaults are what a series found to be anime takes instead.
+message AnimeDefaults {
+  string quality_profile = 1;
+  SeriesType series_type = 2;
+  // root_folder is the root an anime series is moved to; empty to stay.
+  string root_folder = 3;
+}
+
+message Naming {
+  NamingDialect dialect = 1;
+  ColonReplacement colon_replacement = 2;
+  MultiEpisodeStyle multi_episode_style = 3;
+  // overrides are naming formats by token ("movieFile", "episodeFile", ...)
+  // that replace the dialect's.
+  map<string, string> overrides = 4;
+  optional bool rename_files = 5;
+  optional bool organize_folders = 6;
+  bool rename_transcoded = 7;
+  optional bool write_nfo = 8;
+}
+
+message RecycleBin {
+  // path is where removed files go; empty deletes them.
+  string path = 1;
+  optional int32 cleanup_days = 2;
+}
+
+message Permissions {
+  // file_mode and dir_mode are octal modes: "0644", "0755".
+  string file_mode = 1;
+  string dir_mode = 2;
+  optional int64 group = 3;
+}
+
+message RootFolderState {
+  repeated Condition conditions = 1;
+  bool accessible = 2;
+  int64 free_bytes = 3;
+  int64 total_bytes = 4;
+  // unmapped_folders are the folders under the root no item is kept in.
+  repeated string unmapped_folders = 5;
+  int32 item_count = 6;
+  google.protobuf.Timestamp last_scanned_at = 7;
+}
+
+message GetRootFolderRequest {
+  string id = 1;
+}
+
+message ListRootFoldersRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  // kinds picks the root folders of these kinds; empty for every kind.
+  repeated RootFolderKind kinds = 3;
+}
+
+message ListRootFoldersResponse {
+  repeated RootFolder root_folders = 1;
+  string next_page_token = 2;
+}
+
+message CreateRootFolderRequest {
+  // root_folder carries its id and its settings; its state is ignored.
+  RootFolder root_folder = 1;
+}
+
+message UpdateRootFolderRequest {
+  // root_folder names the root folder by its id and carries its settings:
+  // a setting left out is cleared.
+  RootFolder root_folder = 1;
+  // update_mask names the settings to replace, each whole, by the names of
+  // their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteRootFolderRequest {
+  string id = 1;
+}
+
+message DeleteRootFolderResponse {}
+
+message ScanRootFolderRequest {
+  string id = 1;
+  // subpath is one folder under the root to scan; empty for all of it.
+  string subpath = 2;
+  // dry_run reports what a scan would do and changes nothing.
+  bool dry_run = 3;
+  // rename has the scan rename what it finds to the root folder's naming,
+  // on paper or for real; unspecified leaves the names as they are.
+  ScanRename rename = 4;
+  // mode is a full scan or one of what changed; unspecified for the default.
+  ScanMode mode = 5;
+}
+
+message ScanRootFolderResponse {
+  // scan is the id of the scan made.
+  string scan = 1;
+}

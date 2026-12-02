@@ -1,0 +1,111 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+// Package dataservice runs the data service in the manager (ADR-0028): the
+// data layer over the manager's own client (pkg/data) and its gRPC face
+// (pkg/data/dataserver), on every replica. A replica that is not the leader
+// serves too: it reads the same store and the same apiserver, a library Get
+// from the store since only the leader's feeds keep the byte cache.
+package dataservice
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	ctrl "sigs.k8s.io/controller-runtime"
+
+	"github.com/mediactl/clustarr/pkg/data"
+	"github.com/mediactl/clustarr/pkg/data/dataserver"
+	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libindex"
+)
+
+// EnvToken names the environment variable holding the bearer token the
+// service asks every caller for. It is a secret, so it is read from the
+// environment and is no flag.
+const EnvToken = "CLUSTARR_DATA_TOKEN"
+
+// DefaultBindAddress is --data-bind-address' default.
+const DefaultBindAddress = ":9090"
+
+// groupSuffix is what every clustarr API group ends with: the kinds the
+// service serves beside the library's.
+const groupSuffix = "clustarr.io"
+
+// Options configure the service.
+type Options struct {
+	// BindAddress is where the gRPC service listens; k8s.DisabledBindAddress
+	// serves none.
+	BindAddress string
+	// Token is the bearer token every call must carry; empty asks for none.
+	Token string
+	// Namespace is the namespace the install's objects live in: an id on
+	// the wire names an object in it.
+	Namespace string
+}
+
+// Register adds the data layer and its gRPC service to mgr, over mgr's own
+// client and cache and the library store.
+func Register(mgr ctrl.Manager, store *library.Store, o Options) error {
+	if o.BindAddress == k8s.DisabledBindAddress {
+		return nil
+	}
+	var groups []string
+	seen := map[string]bool{}
+	for gvk := range mgr.GetScheme().AllKnownTypes() {
+		if strings.HasSuffix(gvk.Group, groupSuffix) && !seen[gvk.Group] {
+			seen[gvk.Group] = true
+			groups = append(groups, gvk.Group)
+		}
+	}
+	layer, err := data.New(data.Options{
+		Client: mgr.GetClient(), Store: store, Informers: mgr.GetCache(), Groups: groups,
+		Indexes: func(gvk schema.GroupVersionKind) []string {
+			var names []string
+			for name := range libindex.Registered(gvk) {
+				names = append(names, name)
+			}
+			return names
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("data service: %w", err)
+	}
+	if store != nil && !layer.ReadsRowsByBytes() {
+		// The manager's client is pkg/library/readwrite's; anything else
+		// here would decode every library object it serves.
+		return errors.New("data service: the manager's client has no byte face of the library store")
+	}
+	if err := mgr.Add(k8s.EveryReplica(layer.Start)); err != nil {
+		return fmt.Errorf("data service: %w", err)
+	}
+	if err := mgr.Add(k8s.EveryReplica(func(ctx context.Context) error {
+		lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", o.BindAddress)
+		if err != nil {
+			return fmt.Errorf("data service: listen on %s: %w", o.BindAddress, err)
+		}
+		return dataserver.Serve(ctx, lis, layer, dataserver.Options{Token: o.Token, Namespace: o.Namespace})
+	})); err != nil {
+		return fmt.Errorf("data service: %w", err)
+	}
+	return nil
+}

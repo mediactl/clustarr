@@ -1059,6 +1059,26 @@ func defaultConsumers() []ConsumerSpec {
 			Dispatched:      true,
 		},
 		{
+			// The trailers agent's durable (ADR-0028, the data service
+			// design §7.2): the remediation loop's trailers stage hands it
+			// one item's look, carrying what the look reads of the item, and
+			// the agent answers in clustarr-trailers before it acks. A look
+			// that fetches takes minutes -- a download, a join, a probe, and
+			// the pace after -- so the handler heartbeats through it; AckWait
+			// is the 60 s a stopping pod's grace covers. One handler, since
+			// the site is to see a trickle; MaxAckPending is above the slot
+			// so that a look waiting out a backoff does not hold every other
+			// one back.
+			Name: ConsumerTrailers, Stream: StreamWorkCatalog,
+			Filters: []string{FilterCatalogTrailers},
+			AckWait: 60 * s, MaxDeliver: 4,
+			BackOff:         []time.Duration{5 * m, 30 * m, 2 * h},
+			MaxAckPending:   4,
+			Slots:           1,
+			SampleFrequency: SampleFrequencyDispatched,
+			Dispatched:      true,
+		},
+		{
 			// The renderer role's durable (spec §C.6), same tuning again:
 			// it is not leader-elected and scales by consumer, so the
 			// headroom that matters is per-task retry budget, not

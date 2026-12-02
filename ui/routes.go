@@ -315,12 +315,12 @@ func (s *Server) handleDownloadImport(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleDownloadAction is an entry's action (ADR-0019 §6.10): POST
-// /downloads/{namespace}/{kind}/{owner}/{entry}/{action}, each a patch of
-// one download.clustarr.io annotation on the owner through
-// Options.Actions:
+// /downloads/{namespace}/{kind}/{owner}/{entry}/{action}, each asked of
+// the manager's data service through Options.Actions (ADR-0028), which
+// writes the download.clustarr.io annotation on the owner:
 //
 //   - pause: paused=true|false toggles the entry in the standing paused
-//     list, kept against the owner's current value and resourceVersion;
+//     list, which the service keeps every other entry of;
 //   - priority: priority=high|normal|low, likewise;
 //   - resume: releases a health hold;
 //   - remove: data and blocklist ride along when true;
@@ -332,7 +332,7 @@ func (s *Server) handleDownloadAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	ns, kind, owner, entry := r.PathValue("namespace"), commonv1.MediaKind(r.PathValue("kind")), r.PathValue("owner"), r.PathValue("entry")
+	kind, owner, entry := r.PathValue("kind"), r.PathValue("owner"), r.PathValue("entry")
 	var (
 		err  error
 		done string
@@ -340,49 +340,37 @@ func (s *Server) handleDownloadAction(w http.ResponseWriter, r *http.Request) {
 	switch r.PathValue("action") {
 	case "pause":
 		paused := r.FormValue("paused") != "false"
-		var cur actions.Standing
-		cur, err = s.standing(ctx, ns, kind, owner, catalogv1.AnnotationDownloadPaused)
-		if err == nil {
-			err = s.opts.Actions.PauseDownload(ctx, ns, kind, owner, entry, paused, cur)
-		}
+		err = s.opts.Actions.PauseDownload(ctx, kind, owner, entry, paused)
 		done = "Paused"
 		if !paused {
 			done = "Unpaused"
 		}
 	case "priority":
-		var cur actions.Standing
-		cur, err = s.standing(ctx, ns, kind, owner, catalogv1.AnnotationDownloadPriority)
-		if err == nil {
-			err = s.opts.Actions.SetDownloadPriority(ctx, ns, kind, owner, entry, r.FormValue("priority"), cur)
-		}
+		err = s.opts.Actions.SetDownloadPriority(ctx, kind, owner, entry, r.FormValue("priority"))
 		done = "Priority set"
 	case "resume":
 		// A paused row's one Resume: the person's pause cleared, and a
 		// health hold released (the command re-issued with its override).
-		var cur actions.Standing
-		cur, err = s.standing(ctx, ns, kind, owner, catalogv1.AnnotationDownloadPaused)
+		err = s.opts.Actions.PauseDownload(ctx, kind, owner, entry, false)
 		if err == nil {
-			err = s.opts.Actions.PauseDownload(ctx, ns, kind, owner, entry, false, cur)
-		}
-		if err == nil {
-			err = s.opts.Actions.ResumeDownload(ctx, ns, kind, owner, entry)
+			err = s.opts.Actions.ResumeDownload(ctx, kind, owner, entry)
 		}
 		done = "Resumed"
 	case "remove":
-		err = s.opts.Actions.RemoveDownload(ctx, ns, kind, owner, entry,
+		err = s.opts.Actions.RemoveDownload(ctx, kind, owner, entry,
 			r.FormValue("data") == "true", r.FormValue("blocklist") == "true")
 		done = "Removal queued"
 	case "retry-import":
-		var target *actions.ImportTarget
+		var targetKind, target string
 		if t := r.FormValue("target"); t != "" {
 			k, n, ok := strings.Cut(t, "/")
 			if !ok {
 				s.finishAction(w, r, fmt.Errorf("%w: target wants <kind>/<name>", actions.ErrInvalid))
 				return
 			}
-			target = &actions.ImportTarget{Kind: commonv1.MediaKind(strings.ToLower(k)), Name: n}
+			targetKind, target = strings.ToLower(k), n
 		}
-		err = s.opts.Actions.RetryImport(ctx, ns, kind, owner, entry, target, r.FormValue("override") == "true")
+		err = s.opts.Actions.RetryImport(ctx, kind, owner, entry, targetKind, target, r.FormValue("override") == "true")
 		done = "Import queued"
 	default:
 		notFound(w, r)
@@ -399,45 +387,9 @@ func (s *Server) handleUnblockRelease(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	err := s.opts.Actions.UnblockRelease(r.Context(), r.PathValue("namespace"), commonv1.MediaKind(r.PathValue("kind")),
-		r.PathValue("name"), r.FormValue("release"), r.FormValue("global") == "true")
+	err := s.opts.Actions.UnblockRelease(r.Context(), r.PathValue("kind"), r.PathValue("name"),
+		r.FormValue("release"), r.FormValue("global") == "true")
 	s.finishActionWith(w, r, err, "Unblock queued")
-}
-
-// standing reads a standing download annotation off the owner through the
-// cache, with the owner's resourceVersion, so a toggle keeps every other
-// entry and conflicts rather than overwrite a change it did not see.
-func (s *Server) standing(ctx context.Context, ns string, kind commonv1.MediaKind, owner, key string) (actions.Standing, error) {
-	if s.opts.Reader == nil {
-		return actions.Standing{}, actions.ErrNoWriter
-	}
-	obj, ok := ownerObject(kind)
-	if !ok {
-		return actions.Standing{}, fmt.Errorf("%w: a %s holds no grabs", actions.ErrInvalid, kind)
-	}
-	if err := s.opts.Reader.Get(ctx, client.ObjectKey{Namespace: ns, Name: owner}, obj); err != nil {
-		return actions.Standing{}, err
-	}
-	return actions.Standing{Value: obj.GetAnnotations()[key], ResourceVersion: obj.GetResourceVersion()}, nil
-}
-
-// ownerObject is an empty object of a grab owner kind.
-func ownerObject(kind commonv1.MediaKind) (client.Object, bool) {
-	switch kind {
-	case commonv1.MediaKindMovie:
-		return &catalogv1.Movie{}, true
-	case commonv1.MediaKindSeries:
-		return &catalogv1.Series{}, true
-	case commonv1.MediaKindAlbum:
-		return &catalogv1.Album{}, true
-	case commonv1.MediaKindBook:
-		return &catalogv1.Book{}, true
-	case commonv1.MediaKindAudiobook:
-		return &catalogv1.Audiobook{}, true
-	case commonv1.MediaKindComic:
-		return &catalogv1.Comic{}, true
-	}
-	return nil, false
 }
 
 // handleLibraryIndex sends /library to its first tab: the library is one
@@ -855,11 +807,11 @@ func actionErrorCode(err error) (code string, status int) {
 		// The apiserver's own rejection (a CEL rule, a required field) reads
 		// as invalid too: the settings forms show its message.
 		return "invalid", http.StatusBadRequest
-	case apierrors.IsNotFound(err):
+	case apierrors.IsNotFound(err), errors.Is(err, actions.ErrNotFound):
 		return "not-found", http.StatusNotFound
-	case apierrors.IsAlreadyExists(err), apierrors.IsConflict(err):
+	case apierrors.IsAlreadyExists(err), apierrors.IsConflict(err), errors.Is(err, actions.ErrConflict):
 		return "conflict", http.StatusConflict
-	case apierrors.IsForbidden(err):
+	case apierrors.IsForbidden(err), errors.Is(err, actions.ErrForbidden):
 		return "forbidden", http.StatusForbidden
 	default:
 		return "failed", http.StatusInternalServerError

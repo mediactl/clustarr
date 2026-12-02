@@ -1,0 +1,503 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "clustarr/v1/movie.proto";
+import "clustarr/v1/series.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// ImportListService is the import lists.
+service ImportListService {
+  rpc GetImportList(GetImportListRequest) returns (ImportList);
+  // ListImportLists reads them by name, a page at a time.
+  rpc ListImportLists(ListImportListsRequest) returns (ListImportListsResponse);
+  rpc CreateImportList(CreateImportListRequest) returns (ImportList);
+  // UpdateImportList replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateImportList(UpdateImportListRequest) returns (ImportList);
+  rpc DeleteImportList(DeleteImportListRequest) returns (DeleteImportListResponse);
+}
+
+// ImportExclusionService is the exclusions: what no import list may add.
+service ImportExclusionService {
+  rpc GetImportExclusion(GetImportExclusionRequest) returns (ImportExclusion);
+  // ListImportExclusions reads them by name, a page at a time.
+  rpc ListImportExclusions(ListImportExclusionsRequest) returns (ListImportExclusionsResponse);
+  rpc CreateImportExclusion(CreateImportExclusionRequest) returns (ImportExclusion);
+  // UpdateImportExclusion replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateImportExclusion(UpdateImportExclusionRequest) returns (ImportExclusion);
+  rpc DeleteImportExclusion(DeleteImportExclusionRequest) returns (DeleteImportExclusionResponse);
+}
+
+// BacklogSearchService is the standing search of the backlog.
+service BacklogSearchService {
+  rpc GetBacklogSearch(GetBacklogSearchRequest) returns (BacklogSearch);
+  // ListBacklogSearches reads them by name, a page at a time.
+  rpc ListBacklogSearches(ListBacklogSearchesRequest) returns (ListBacklogSearchesResponse);
+  rpc CreateBacklogSearch(CreateBacklogSearchRequest) returns (BacklogSearch);
+  // UpdateBacklogSearch replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateBacklogSearch(UpdateBacklogSearchRequest) returns (BacklogSearch);
+  rpc DeleteBacklogSearch(DeleteBacklogSearchRequest) returns (DeleteBacklogSearchResponse);
+}
+
+// LibraryScanService is the scans of the root folders: each one asked for,
+// running or done, with what it found.
+service LibraryScanService {
+  rpc GetLibraryScan(GetLibraryScanRequest) returns (LibraryScan);
+  // ListLibraryScans reads them by name, a page at a time.
+  rpc ListLibraryScans(ListLibraryScansRequest) returns (ListLibraryScansResponse);
+  rpc DeleteLibraryScan(DeleteLibraryScanRequest) returns (DeleteLibraryScanResponse);
+}
+
+// SyncLevel is what becomes of an item its list no longer names.
+enum SyncLevel {
+  SYNC_LEVEL_UNSPECIFIED = 0;
+  SYNC_LEVEL_DISABLED = 1;
+  SYNC_LEVEL_LOG_ONLY = 2;
+  SYNC_LEVEL_KEEP_AND_UNMONITOR = 3;
+  SYNC_LEVEL_REMOVE_AND_KEEP = 4;
+  SYNC_LEVEL_REMOVE_AND_DELETE = 5;
+}
+
+enum TraktListType {
+  TRAKT_LIST_TYPE_UNSPECIFIED = 0;
+  TRAKT_LIST_TYPE_WATCHLIST = 1;
+  TRAKT_LIST_TYPE_LIST = 2;
+  TRAKT_LIST_TYPE_COLLECTION = 3;
+  TRAKT_LIST_TYPE_POPULAR = 4;
+  TRAKT_LIST_TYPE_TRENDING = 5;
+}
+
+enum CustomListFormat {
+  CUSTOM_LIST_FORMAT_UNSPECIFIED = 0;
+  CUSTOM_LIST_FORMAT_JSON = 1;
+  CUSTOM_LIST_FORMAT_RSS = 2;
+}
+
+// DeviceAuthState is where a list's sign-in by device code stands.
+enum DeviceAuthState {
+  DEVICE_AUTH_STATE_UNSPECIFIED = 0;
+  DEVICE_AUTH_STATE_NONE = 1;
+  DEVICE_AUTH_STATE_PENDING = 2;
+  DEVICE_AUTH_STATE_AUTHORIZED = 3;
+  DEVICE_AUTH_STATE_EXPIRED = 4;
+}
+
+message TraktList {
+  TraktListType list_type = 1;
+  string username = 2;
+  string list_slug = 3;
+  int32 limit = 4;
+}
+
+message PlexWatchlist {}
+
+message TmdbList {
+  optional string list_id = 1;
+  // discover are the parameters of a discover query, when no list is named.
+  map<string, string> discover = 2;
+}
+
+message MdbList {
+  string url = 1;
+}
+
+message StevenLuList {}
+
+message CsvList {
+  // config_map is the name of the ConfigMap that holds the export.
+  string config_map = 1;
+}
+
+message CustomList {
+  string url = 1;
+  CustomListFormat format = 2;
+}
+
+// AppList is the library of another media manager, read over its API.
+message AppList {
+  string base_url = 1;
+  // kind is the application's name.
+  string kind = 2;
+}
+
+// ImportListDefaults are what an item the list adds takes.
+message ImportListDefaults {
+  string quality_profile = 1;
+  string root_folder = 2;
+  optional string delay_profile = 3;
+  optional bool monitored = 4;
+  MonitorNewItems monitor_new_items = 5;
+  MinimumAvailability minimum_availability = 6;
+  SeriesType series_type = 7;
+  optional bool season_folder = 8;
+  optional bool search_on_add = 9;
+  repeated string tags = 10;
+}
+
+// ListedMetadata is what every item on the list carries while it is on
+// it: tags, and the labels and annotations collections are made of.
+message ListedMetadata {
+  repeated string tags = 1;
+  map<string, string> labels = 2;
+  map<string, string> annotations = 3;
+}
+
+message DeviceAuth {
+  DeviceAuthState state = 1;
+  // user_code is typed at verification_url to sign the list in.
+  string user_code = 2;
+  string verification_url = 3;
+  google.protobuf.Timestamp expires_at = 4;
+  google.protobuf.Timestamp token_expires_at = 5;
+}
+
+// ImportList adds to the library what a list elsewhere names. It reads one
+// source: the one of trakt, plex, tmdb, mdblist, steven_lu, imdb_csv,
+// custom and arr that is set.
+message ImportList {
+  string id = 1;
+  // kinds are the kinds of item it adds: "movie", "series", ...
+  repeated string kinds = 2;
+  optional bool enabled = 3;
+  optional bool automatic_add = 4;
+  google.protobuf.Duration refresh_interval = 5;
+  // secret is the name of the Secret that holds its credentials.
+  string secret = 6;
+  TraktList trakt = 7;
+  PlexWatchlist plex = 8;
+  TmdbList tmdb = 9;
+  MdbList mdblist = 10;
+  StevenLuList steven_lu = 11;
+  CsvList imdb_csv = 12;
+  CustomList custom = 13;
+  AppList arr = 14;
+  ImportListDefaults defaults = 15;
+  ListedMetadata listed = 16;
+  SyncLevel sync_level = 17;
+
+  // state is output only.
+  ImportListState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message ImportListState {
+  repeated Condition conditions = 1;
+  google.protobuf.Timestamp last_sync_at = 2;
+  google.protobuf.Timestamp next_sync_at = 3;
+  int32 item_count = 4;
+  int32 added_count = 5;
+  int32 excluded_count = 6;
+  int32 removed_count = 7;
+  DeviceAuth auth = 8;
+  string last_error = 9;
+}
+
+enum ExclusionKind {
+  EXCLUSION_KIND_UNSPECIFIED = 0;
+  EXCLUSION_KIND_MOVIE = 1;
+  EXCLUSION_KIND_SERIES = 2;
+  EXCLUSION_KIND_ARTIST = 3;
+  EXCLUSION_KIND_ALBUM = 4;
+  EXCLUSION_KIND_AUTHOR = 5;
+  EXCLUSION_KIND_BOOK = 6;
+  EXCLUSION_KIND_AUDIOBOOK = 7;
+  EXCLUSION_KIND_COMIC = 8;
+}
+
+// ImportExclusion keeps one thing out of the library: no list adds it.
+message ImportExclusion {
+  string id = 1;
+  ExclusionKind kind = 2;
+  // external_ids are the ids it is known by: {"tmdb": "949"}.
+  map<string, string> external_ids = 3;
+  string title = 4;
+  int32 year = 5;
+  string reason = 6;
+
+  // state is output only.
+  ImportExclusionState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message ImportExclusionState {
+  repeated Condition conditions = 1;
+  int32 match_count = 2;
+  google.protobuf.Timestamp last_matched_at = 3;
+}
+
+// BacklogQueue paces one of the backlog's two queues.
+message BacklogQueue {
+  optional int32 per_cycle = 1;
+  google.protobuf.Duration cooldown = 2;
+}
+
+// BacklogSearch is the standing search for what the library is missing
+// and for what is below its cutoff.
+message BacklogSearch {
+  string id = 1;
+  optional bool enabled = 2;
+  google.protobuf.Duration interval = 3;
+  optional int32 hourly_limit = 4;
+  BacklogQueue missing = 5;
+  BacklogQueue cutoff_unmet = 6;
+  repeated MediaKind kinds = 7;
+  optional bool season_search = 8;
+
+  // state is output only.
+  BacklogSearchState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message BacklogQueueState {
+  int32 candidates = 1;
+  int32 due = 2;
+  google.protobuf.Timestamp oldest_live_search_at = 3;
+}
+
+// BacklogSearchUnit is one search the backlog made.
+message BacklogSearchUnit {
+  MediaKind kind = 1;
+  string name = 2;
+  optional int32 season = 3;
+  int32 items = 4;
+  string reason = 5;
+  google.protobuf.Timestamp at = 6;
+}
+
+message BacklogIndexer {
+  string name = 1;
+  string fingerprint = 2;
+}
+
+message BacklogSearchState {
+  repeated Condition conditions = 1;
+  google.protobuf.Timestamp last_cycle_at = 2;
+  google.protobuf.Timestamp next_cycle_at = 3;
+  BacklogQueueState missing = 4;
+  BacklogQueueState cutoff_unmet = 5;
+  int32 searches_last_hour = 6;
+  repeated BacklogSearchUnit recent = 7;
+  google.protobuf.Timestamp search_changed_at = 8;
+  int32 search_version = 9;
+  repeated BacklogIndexer indexers = 10;
+}
+
+enum ScanMode {
+  SCAN_MODE_UNSPECIFIED = 0;
+  SCAN_MODE_FULL = 1;
+  SCAN_MODE_INCREMENTAL = 2;
+}
+
+enum ScanPhase {
+  SCAN_PHASE_UNSPECIFIED = 0;
+  SCAN_PHASE_PENDING = 1;
+  SCAN_PHASE_RUNNING = 2;
+  SCAN_PHASE_COMPLETED = 3;
+  SCAN_PHASE_FAILED = 4;
+}
+
+// ScanRename is whether a scan renames the files it finds to the root
+// folder's naming: not at all, on paper, or for real.
+enum ScanRename {
+  SCAN_RENAME_UNSPECIFIED = 0;
+  SCAN_RENAME_OFF = 1;
+  SCAN_RENAME_DRY_RUN = 2;
+  SCAN_RENAME_APPLY = 3;
+}
+
+message RenamedFile {
+  string from = 1;
+  string to = 2;
+  string reason = 3;
+}
+
+// UnmatchedFile is a file, or a folder, a scan could not tell the item of.
+message UnmatchedFile {
+  string path = 1;
+  string reason = 2;
+  repeated string candidates = 3;
+  bool folder = 4;
+  google.protobuf.Timestamp seen_at = 5;
+}
+
+// LibraryScan is one scan of a root folder and what it found. A scan is
+// asked for with RootFolderService.ScanRootFolder.
+message LibraryScan {
+  string id = 1;
+  string root_folder = 2;
+  ScanMode mode = 3;
+  string subpath = 4;
+  bool dry_run = 5;
+  optional int32 ttl_seconds_after_finished = 6;
+  ScanRename rename = 7;
+
+  // state is output only.
+  LibraryScanState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message LibraryScanState {
+  ScanPhase phase = 1;
+  google.protobuf.Timestamp started_at = 2;
+  google.protobuf.Timestamp finished_at = 3;
+  int64 files_seen = 4;
+  int64 files_matched = 5;
+  int64 items_created = 6;
+  int64 items_updated = 7;
+  int64 files_skipped = 8;
+  repeated UnmatchedFile unmatched = 9;
+  int64 files_renamed = 10;
+  repeated RenamedFile renamed = 11;
+  repeated Condition conditions = 12;
+}
+
+message GetImportListRequest {
+  string id = 1;
+}
+
+message ListImportListsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListImportListsResponse {
+  repeated ImportList import_lists = 1;
+  string next_page_token = 2;
+}
+
+message CreateImportListRequest {
+  // import_list carries its id and its settings; its state is ignored.
+  ImportList import_list = 1;
+}
+
+message UpdateImportListRequest {
+  // import_list names it by its id and carries its settings: a setting left out
+  // is cleared.
+  ImportList import_list = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteImportListRequest {
+  string id = 1;
+}
+
+message DeleteImportListResponse {}
+
+message GetImportExclusionRequest {
+  string id = 1;
+}
+
+message ListImportExclusionsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListImportExclusionsResponse {
+  repeated ImportExclusion import_exclusions = 1;
+  string next_page_token = 2;
+}
+
+message CreateImportExclusionRequest {
+  // import_exclusion carries its id and its settings; its state is ignored.
+  ImportExclusion import_exclusion = 1;
+}
+
+message UpdateImportExclusionRequest {
+  // import_exclusion names it by its id and carries its settings: a setting left out
+  // is cleared.
+  ImportExclusion import_exclusion = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteImportExclusionRequest {
+  string id = 1;
+}
+
+message DeleteImportExclusionResponse {}
+
+message GetBacklogSearchRequest {
+  string id = 1;
+}
+
+message ListBacklogSearchesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListBacklogSearchesResponse {
+  repeated BacklogSearch backlog_searches = 1;
+  string next_page_token = 2;
+}
+
+message CreateBacklogSearchRequest {
+  // backlog_search carries its id and its settings; its state is ignored.
+  BacklogSearch backlog_search = 1;
+}
+
+message UpdateBacklogSearchRequest {
+  // backlog_search names it by its id and carries its settings: a setting left out
+  // is cleared.
+  BacklogSearch backlog_search = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteBacklogSearchRequest {
+  string id = 1;
+}
+
+message DeleteBacklogSearchResponse {}
+
+message GetLibraryScanRequest {
+  string id = 1;
+}
+
+message ListLibraryScansRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  // root_folder picks one root folder's scans; empty for every one.
+  string root_folder = 3;
+}
+
+message ListLibraryScansResponse {
+  repeated LibraryScan library_scans = 1;
+  string next_page_token = 2;
+}
+
+message DeleteLibraryScanRequest {
+  string id = 1;
+}
+
+message DeleteLibraryScanResponse {}

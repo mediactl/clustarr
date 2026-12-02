@@ -71,7 +71,8 @@ func TestEveryPlannerHasAVersion(t *testing.T) {
 	// Production's bus has JetStream and its manager an artwork index: with
 	// both, every actuator and stage registers.
 	env := &remediation.Env{IO: remediation.NewIOExecutor(1), DataDir: "/data", Bus: jetStreamBus{bus}}
-	d := Deps{Env: env, Manager: mgr, Options: Options{Artwork: &objindex.Index{}}}
+	// ... and the trailers stage where the trailers agent runs.
+	d := Deps{Env: env, Manager: mgr, Options: Options{Artwork: &objindex.Index{}, Trailers: true}}
 
 	var registered []string
 	for _, p := range Planners(d) {
