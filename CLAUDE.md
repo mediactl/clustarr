@@ -58,14 +58,15 @@ do not drop them.
 
 ## Services
 
-One Go module, five binaries (ADR-0018):
+One Go module, six binaries (ADR-0018; ADR-0025 part 8 added `cmd/livetv`):
 
 | Binary | Image | Runs |
 | --- | --- | --- |
-| `cmd/manager` | `clustarr` (static, distroless) | the control plane (ADR-0019): every reconciler under one lease and one cache (`app/<svc>/manager`), the MediaFile remediation loop (`app/remediation`, ADR-0016), task admission and routing (`app/dispatch`), intake (`app/intake`), the NATS topology, the agents' HPAs (`app/autoscale`), object-store maintenance, the Live TV tuner |
+| `cmd/manager` | `clustarr` (static, distroless) | the control plane (ADR-0019): every reconciler under one lease and one cache (`app/<svc>/manager`), the MediaFile remediation loop (`app/remediation`, ADR-0016), task admission and routing (`app/dispatch`), intake (`app/intake`), the NATS topology, the agents' HPAs (`app/autoscale`), object-store maintenance, the Live TV controllers (it holds no tuner) |
 | `cmd/agent --domain <d>` | `native` (cgo) | one domain per process, never leader-elected, read-only to Kubernetes: `catalog`, `events`, `metadata`, `import`, `index`, `caption`, `torrent-engine`, `usenet-engine`, and the optional `trailers` (ADR-0023, ADR-0026) (`app/<svc>/agent`) |
 | `cmd/ui` | `clustarr` | the web UI and the Plex provider |
 | `cmd/markers` | `native` | segment detection on ffgo and ONNX Runtime |
+| `cmd/livetv` | `clustarr` | the Live TV executor: the tuner, relay and renders (`app/livetv/{tuner,relay,executor}`); one replica, no lease; it follows the manager's plan records, gets the Secrets a plan names and publishes status records, and reads no custom resource |
 | `cmd/transcode` | `native` | transcode pool and graft Jobs on ffgo |
 
 | Dir | Owns |
@@ -104,7 +105,7 @@ Full text and guard tests: `docs/claude/invariants.md`.
   a validation rule on one is also written in `pkg/library/validate.go`. No
   agent links `pkg/library/readwrite`. The tables are a contract with cluster-plex.
 - **The manager is the only writer of every CR and Secret** (ADR-0019). Agents,
-  markers and transcode pods write no Kubernetes object; a worker answers in a
+  markers, transcode pods and the Live TV executor write no Kubernetes object; a worker answers in a
   record (`pkg/records`, compare-and-swap) or on the intake streams. Exceptions:
   PlexCollection status + finalizer and PlexHubLayout status are cluster-plex's.
 - **One controller-writer per resource.** MediaFile is split spec (import) versus
@@ -206,7 +207,7 @@ with the fix, else a `mediactl/` fork rebased on the upstream tag with the PR op
 ## Status
 
 Pre-alpha, and it reconciles: one `cmd/manager`, one `cmd/agent` per domain,
-`cmd/ui`, `cmd/markers`, `cmd/transcode`; live on the owner's talos cluster.
+`cmd/ui`, `cmd/livetv`, `cmd/markers`, `cmd/transcode`; live on the owner's talos cluster.
 History, what is deployed versus only built, and what is next: `docs/claude/status.md`.
 **Nothing is finished until it is proven end to end on a kind cluster** (`test/e2e`,
 `hack/e2e.sh`); unit, envtest and integration suites do not substitute for it.

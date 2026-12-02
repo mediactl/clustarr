@@ -40,7 +40,7 @@ do not drop them.
 
 ## Services
 
-One Go module, five binaries (ADR-0018,
+One Go module, six binaries (ADR-0018, and ADR-0025 part 8 for `cmd/livetv`,
 `docs/superpowers/specs/2026-10-06-manager-agent-split-design.md`):
 
 | Binary | Image | Runs |
@@ -48,6 +48,7 @@ One Go module, five binaries (ADR-0018,
 | `cmd/manager` (`internal/cli/manager`) | `clustarr` (static, distroless) | the control plane (ADR-0019): every reconciler and leader-only runnable of the six services, one lease (`manager.clustarr.io`) and one cache, registered by `app/<svc>/manager`; the MediaFile remediation loop with its file and item keys (`app/remediation`, ADR-0016) and transcode admission; task admission and routing (`app/dispatch`) and the intake of the agents' candidates, scan observations and advisories (`app/intake`); ensures the NATS topology; serves `external.metrics.k8s.io` and owns the agents' HPAs (`app/autoscale`); the object-store maintenance loop (`app/maintenance`) |
 | `cmd/agent --domain <d>` (`internal/cli/agent`) | `native` (cgo) | one domain per agent process, never leader-elected, registered by `app/<svc>/agent`, read-only to Kubernetes (`k8s.ReadOnly`): `catalog` (search answers, overlay renders), `events` (RSS matcher), `metadata` (gateway, TheIntroDB markers, artwork fetch), `import` (scan observations, inspect and execute imports, list snapshots, recycle sweep, probe tasks, the NFO writes of ADR-0022), `index` (release index and its blocklist, search/download/query/blocklist RPC, RSS poll, Torznab facade), `caption` (subtitle fetch, embedded extraction), `torrent-engine` and `usenet-engine` (rendered by the manager's DownloadClient controller: engine commands in, transfer and engine records out), and the optional `trailers` (ADR-0023, ADR-0026: fetches a trailer for the items Plex has none for, in process with kkdai/youtube (`pkg/ytfetch`), and records it in `clustarr-trailers`) |
 | `cmd/ui` (`internal/cli/ui`) | `clustarr` | the web UI and the Plex provider |
+| `cmd/livetv` | `clustarr` | the Live TV executor (ADR-0025 part 8, 2026-12-02): the tuner, its relay and its renders (`app/livetv/tuner`, `relay`, `executor`), out of the manager. One replica, `Recreate`, no lease, no controller-runtime manager, no informer. It follows the plan records the provider controller writes (`clustarr-livetv-plans`: each provider's whole tuner Config, gzipped, credentials left out), gets the Secrets a plan names (its Role's one rule), serves Plex on the `livetv` Service, and publishes each provider's status record (`clustarr-livetv-status`), from which the manager writes IPTVProvider and IPTVChannel status. Its image is `image.livetv`, a tag of its own, and its pod template carries no chart label: a roll cuts every stream. |
 | `cmd/markers` | `native` | segment detection (`app/segments/worker`) on ffgo and ONNX Runtime |
 | `cmd/transcode` | `native` | transcode pool and graft Jobs (`app/transcode/worker`) on ffgo |
 

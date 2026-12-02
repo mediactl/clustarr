@@ -10,6 +10,55 @@ IPTV for Plex, as xTeVe does it (2026-10-07,
 `docs/superpowers/specs/2026-10-07-iptv-live-tv-design.md`, phase 1;
 amended 2026-10-20 by `2026-10-20-iptv-xtream-ranges-design.md`).
 
+**The tuner runs in the Live TV executor, not the manager** (owner,
+2026-12-02: "avoid heavy work in the manager"; ADR-0025 part 8,
+`docs/superpowers/specs/2026-12-02-livetv-executor-design.md`). Where this
+file says "the tuner" below, read `cmd/livetv`; where it says the controller
+"applies" a Config or "reads the snapshot", read the two records between
+them:
+
+- **The plan record** (`clustarr-livetv-plans`, `app/livetv/tunerconfig`):
+  the provider controller still plans the blocks and builds the tuner's
+  whole `Config`; it writes it gzipped, credentials left out, keyed by the
+  provider's namespace and name, only when its digest changes, and withdraws
+  it when the provider is deleted or disabled. It names each Secret with the
+  resourceVersion the manager read, so a Secret rewritten in place is a new
+  plan. 768 KiB a record (about 9,000 channels; talos' 749 are 62 KiB); a
+  Config that does not fit is refused whole and the provider reads
+  `Ready=False TooManyChannels`. The executor applies a plan whole or not at
+  all: one it cannot apply (a Secret it cannot read, a version it does not
+  know) leaves the provider served as it was.
+- **The status record** (`clustarr-livetv-status`, `pkg/iptv/livetvstatus`):
+  the tuner's snapshot of a provider, keyed by the provider's UID, written
+  when it changes and never on a timer, with the digest of the plan its last
+  render was built from and why a plan was not applied. The manager's
+  `app/livetv/statussource` follows it: the provider and channel controllers
+  read it and wait for it at a start, a moved snapshot wakes all three
+  controllers, and a change in the tuners in use, the account's report or
+  the plan served wakes the provider's alone.
+- **The hold-back of 2026-11-04 is keyed to the plan:** a planned block
+  reaches `status.blocks` only once the executor's render is of the plan the
+  pass published and every planned device is served. A Config that differs
+  only in its plan (a Secret's metadata touched) renders nothing and is
+  named at once.
+- **The executor reads a Secret** when a plan arrives, when a refused read
+  is retried (5 s doubling to 5 min) and when its upstream refuses the
+  account (the panel's `auth` 0, or a 401/403 for the playlist; at most once
+  a minute) -- never on a timer.
+- **The lineup controller plans from the stored playlist** (the `playlist/`
+  object), not the tuner's memory. A playlist the tuner cannot store (a
+  stream URL naming the account by userinfo) reads
+  `LineupApplied=False PlaylistNotCached`.
+- **`ExecutorReporting`** on the provider: `False NoReadyEndpoints` once the
+  livetv Service has had no ready endpoint for two minutes (a roll of the
+  one-replica executor is shorter), `False PlanNotApplied` with the
+  executor's reason. The rest of the status is then as it last reported.
+- **A roll of the executor cuts every stream** (one replica, `Recreate`), so
+  it has its own image tag (`image.livetv`) and no chart label in its pod
+  template; a manager roll no longer touches Live TV. The manager and the
+  executor of one build go out together: a manager of this build under a
+  chart without `templates/livetv.yaml` serves no Live TV.
+
 **The provider.** An `IPTVProvider` (`clustarr.io`) is an Xtream Codes
 account (`spec.type: Xtream`, the default), or a plain M3U playlist
 (`spec.type: M3U`, 2026-10-27: `spec.playlistURL`, whose `{username}` and
