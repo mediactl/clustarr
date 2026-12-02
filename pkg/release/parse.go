@@ -37,9 +37,16 @@ import (
 // id-stripped title so an embedded id token can never leak into a title,
 // season/episode match or release-group pattern for any kind.
 func Parse(title string, o Options) (*ParsedRelease, error) {
+	k := parseKey{title: title, o: o}
+	if a, ok := parseCache.Get(k); ok {
+		return a.p.clone(), a.err
+	}
 	p, err := parseAttempt(title, o)
 	for try := 1; try < timeoutTries && isRegexTimeout(err); try++ {
 		p, err = parseAttempt(title, o)
+	}
+	if !isRegexTimeout(err) {
+		parseCache.Add(k, parseAnswer{p: p.clone(), err: err})
 	}
 	return p, err
 }

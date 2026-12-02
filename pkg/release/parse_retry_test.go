@@ -39,6 +39,7 @@ func TestParseReadsATitleAgainWhenItsReadTimesOut(t *testing.T) {
 
 	swap := func(fails int, err error) (calls *int) {
 		n := 0
+		parseCache.Purge() // each case reads the title afresh
 		saved := parseAttempt
 		t.Cleanup(func() { parseAttempt = saved })
 		parseAttempt = func(title string, o Options) (*ParsedRelease, error) {
