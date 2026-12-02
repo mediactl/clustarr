@@ -84,6 +84,7 @@ type Cache struct {
 // New is a cache of at most limit bytes; a limit of 0 or less holds
 // nothing.
 func New(limit int64) *Cache {
+	metrics.LibraryCacheLimitBytes.WithLabelValues().Set(float64(max(limit, 0)))
 	return &Cache{
 		limit: limit, ll: list.New(), items: map[key]*list.Element{}, fills: map[key]*fill{},
 		epochs: map[string]uint64{}, armed: map[string]bool{},

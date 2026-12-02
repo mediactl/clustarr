@@ -53,14 +53,26 @@ const feedWindow = 1000
 // It answers a ResourceExpired error when cursor is below what has been
 // trimmed: the reader lists again.
 func (s *Store) Changes(ctx context.Context, sch *Schema, cursor int64) (changes []Change, next int64, err error) {
-	return s.changes(ctx, sch, cursor, false)
+	return s.changes(ctx, sch, cursor, false, true)
 }
 
-// changes is Changes, with each object's ownership records when asked.
-func (s *Store) changes(ctx context.Context, sch *Schema, cursor int64, withManaged bool) (changes []Change, next int64, err error) {
+// ChangeKeys is Changes with no body read: each change's key, version and
+// op, for a consumer that acts on which objects changed and never on what
+// they hold (the byte cache's invalidation, the ADR-0025 batch's H2).
+func (s *Store) ChangeKeys(ctx context.Context, sch *Schema, cursor int64) (changes []Change, next int64, err error) {
+	return s.changes(ctx, sch, cursor, false, false)
+}
+
+// changes is Changes, with each object's ownership records when asked and
+// its body unless not.
+func (s *Store) changes(ctx context.Context, sch *Schema, cursor int64, withManaged, bodies bool) (changes []Change, next int64, err error) {
 	managed := `NULL::jsonb`
 	if withManaged {
 		managed = `o.managed`
+	}
+	last, object := `w.body`, objectSQL("o.")
+	if !bodies {
+		last, object = `NULL::jsonb`, `NULL::jsonb`
 	}
 	rows, err := s.db.QueryContext(ctx, `
 WITH h AS (SELECT seq, floor FROM library.head WHERE kind = $1),
@@ -70,7 +82,7 @@ w AS (
 	WHERE kind = $1 AND seq > $2 AND seq <= $2 + $3
 	ORDER BY namespace, name, seq DESC
 )
-SELECT h.seq, h.floor, w.seq, w.namespace, w.name, w.op, w.body, o.version, `+objectSQL("o.")+`, `+managed+`
+SELECT h.seq, h.floor, w.seq, w.namespace, w.name, w.op, `+last+`, o.version, `+object+`, `+managed+`
 FROM h LEFT JOIN w ON true
 LEFT JOIN library.`+sch.Table+` o ON o.namespace = w.namespace AND o.name = w.name
 ORDER BY w.seq`, sch.GVK.Kind, cursor, feedWindow)

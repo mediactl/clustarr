@@ -39,6 +39,11 @@ const (
 type deliveryEntry struct {
 	seq   int64
 	state catalogv1alpha1.DeliveryState
+	// recorded is when the state was last set, and rendered whether a pass
+	// of the key's object that began after it has ended well, rendering it
+	// into status (the architect's M1 on the ADR-0025 batch).
+	recorded time.Time
+	rendered bool
 }
 
 // DeliveryBook is the leader-local record of nak and term advisories
@@ -54,6 +59,32 @@ type DeliveryBook struct {
 	// ADR-0025 batch, D6).
 	settles map[string]bool
 	waiters map[objectRef][]passWaiter
+	// unrendered is each object's entries no pass has rendered yet.
+	unrendered map[objectRef]map[Key]struct{}
+}
+
+// record sets k's entry, not yet rendered.
+func (b *DeliveryBook) record(k Key, e deliveryEntry, at time.Time) {
+	e.recorded, e.rendered = at, false
+	b.m[k] = e
+	if b.unrendered == nil {
+		b.unrendered = map[objectRef]map[Key]struct{}{}
+	}
+	ref := objectRef{k.Kind, k.Namespace, k.Name}
+	if b.unrendered[ref] == nil {
+		b.unrendered[ref] = map[Key]struct{}{}
+	}
+	b.unrendered[ref][k] = struct{}{}
+}
+
+// Rendered reports whether the book's entry of k at seq has been rendered
+// into status by a pass of its object (M1): a redelivered advisory of it
+// is acked at once only then; otherwise it waits for that pass again.
+func (b *DeliveryBook) Rendered(k Key, seq int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e, ok := b.m[k]
+	return ok && e.seq == seq && e.rendered
 }
 
 // objectRef is a dispatch's object, its Sub aside.
@@ -97,11 +128,22 @@ func (b *DeliveryBook) AwaitPass(k Key, at time.Time) (<-chan struct{}, bool) {
 }
 
 // Passed reports a pass of an object that began at began and ended well: it
+// marks the object's entries recorded before it began rendered, and
 // releases the waiters registered before it began.
 func (b *DeliveryBook) Passed(kind, namespace, name string, began time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ref := objectRef{kind, namespace, name}
+	for k := range b.unrendered[ref] {
+		if e, ok := b.m[k]; ok && e.recorded.Before(began) {
+			e.rendered = true
+			b.m[k] = e
+			delete(b.unrendered[ref], k)
+		}
+	}
+	if len(b.unrendered[ref]) == 0 {
+		delete(b.unrendered, ref)
+	}
 	ws := b.waiters[ref]
 	if len(ws) == 0 {
 		return
@@ -177,7 +219,7 @@ func (b *DeliveryBook) Retrying(k Key, seq int64, deliveries int32, at time.Time
 	if last {
 		st.Message = "the next delivery is the last before the task is dead-lettered"
 	}
-	b.m[k] = deliveryEntry{seq: seq, state: st}
+	b.record(k, deliveryEntry{seq: seq, state: st}, at)
 }
 
 // Seen reports whether the book already recorded a nak or a term of k at
@@ -202,7 +244,7 @@ func (b *DeliveryBook) DeadLettered(k Key, seq int64, at time.Time) {
 	if prev.seq == seq {
 		st.Attempts, st.LastNakAt = prev.state.Attempts, prev.state.LastNakAt
 	}
-	b.m[k] = deliveryEntry{seq: seq, state: st}
+	b.record(k, deliveryEntry{seq: seq, state: st}, at)
 }
 
 // Lookup is the book's delivery state of k's dispatch at exactly seq.
@@ -223,6 +265,11 @@ func (b *DeliveryBook) Forget(k Key, seq int64) {
 	defer b.mu.Unlock()
 	if e, ok := b.m[k]; ok && e.seq <= seq {
 		delete(b.m, k)
+		ref := objectRef{k.Kind, k.Namespace, k.Name}
+		delete(b.unrendered[ref], k)
+		if len(b.unrendered[ref]) == 0 {
+			delete(b.unrendered, ref)
+		}
 	}
 }
 

@@ -33,6 +33,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/util/workqueue"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -43,6 +45,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/library/bytecache"
 	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
+	"github.com/mediactl/clustarr/pkg/library/queried"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/test/librarytest"
@@ -107,8 +110,11 @@ func (r *queryRig) runIndexer() (stop func()) {
 // runInvalidator follows the feeds for the byte cache until the test ends,
 // once the Issue kind is armed.
 func (r *queryRig) runInvalidator() {
+	r.runThe(&libfeed.Invalidator{Store: r.store, Cache: r.cache, Poll: 20 * time.Millisecond})
+}
+
+func (r *queryRig) runThe(inv *libfeed.Invalidator) {
 	r.t.Helper()
-	inv := &libfeed.Invalidator{Store: r.store, Cache: r.cache, Poll: 20 * time.Millisecond}
 	go func() { _ = inv.Start(r.t.Context()) }()
 	// Armed: a fill is taken.
 	require.Eventually(r.t, func() bool {
@@ -289,4 +295,147 @@ func TestKeysOfAKindDecodeNoRow(t *testing.T) {
 
 	assert.Equal(t, beforeRows, counter(t, rows), "no row was read by a list")
 	assert.Equal(t, beforeMisses, counter(t, misses), "no body was read by a Get")
+}
+
+// TestAStuckInvalidatorFailsClosed (the architect's H2 on the ADR-0025
+// batch): a kind whose feed the byte cache's follower cannot read is
+// disarmed once its last good read is older than the bound -- a Get reads
+// the store, not a body the follower could no longer invalidate -- and is
+// cached again once the follower reads to the head.
+func TestAStuckInvalidatorFailsClosed(t *testing.T) {
+	r := newQueryRig(t)
+	r.runThe(&libfeed.Invalidator{Store: r.store, Cache: r.cache, Poll: 50 * time.Millisecond, Stale: 300 * time.Millisecond})
+	r.create(r.other, "a", true)
+	key := types.NamespacedName{Namespace: "default", Name: "a"}
+	hits := metrics.LibraryCacheHits.WithLabelValues("Issue")
+	misses := metrics.LibraryCacheMisses.WithLabelValues("Issue")
+	get := func() {
+		var is catalogv1.Issue
+		require.NoError(t, r.c.Get(t.Context(), key, &is))
+	}
+	cached := func() bool {
+		get()
+		before := counter(t, hits)
+		get()
+		return counter(t, hits) == before+1
+	}
+	require.Eventually(t, cached, 5*time.Second, 10*time.Millisecond, "setup: the object is never cached")
+
+	// The feed cannot be read: its follower's reads fail.
+	_, err := r.store.DB().ExecContext(t.Context(), `ALTER TABLE library.change RENAME TO change_stuck`)
+	require.NoError(t, err)
+	restore := func() {
+		_, _ = r.store.DB().ExecContext(context.Background(), `ALTER TABLE library.change_stuck RENAME TO change`)
+	}
+	defer restore()
+	require.Eventually(t, func() bool {
+		before := counter(t, misses)
+		get()
+		return counter(t, misses) == before+1
+	}, 5*time.Second, 20*time.Millisecond, "a Get is still answered from a cache no follower can invalidate")
+	before := counter(t, hits)
+	get()
+	get()
+	assert.Equal(t, before, counter(t, hits), "the disarmed kind takes no fill")
+
+	restore()
+	require.Eventually(t, cached, 5*time.Second, 20*time.Millisecond, "the kind is cached again once its follower reads to the head")
+}
+
+// TestAWokenPassReadsItsChange (the architect's H1 on the ADR-0025 batch):
+// with the byte cache, the indexer and a feed source in one process, a
+// change the source hands on is the change a Get and a list by index then
+// read -- the source's window waits on the store's feed barrier, which drops
+// the changed objects from the cache and waits for the indexer to have
+// indexed through it. Here the cache's own follower lags (none runs) and
+// the indexer is slow to index the change, the order an informer kept by
+// updating its store and indexes before its handlers. Falsify by setting no
+// barrier.
+func TestAWokenPassReadsItsChange(t *testing.T) {
+	ctx := t.Context()
+	st := librarytest.Start(t).Store(t, nil)
+	scheme := runtime.NewScheme()
+	require.NoError(t, catalogv1.AddToScheme(scheme))
+	sch := st.Schemas().For(issueKind)
+	reg := &libindex.Registry{}
+	reg.Register(issueKind, "shelf", 1, func(o client.Object) []string {
+		if ptr.Deref(o.(*catalogv1.Issue).Spec.Monitored, false) {
+			time.Sleep(400 * time.Millisecond) // the indexer is slow to index the change
+		}
+		return shelf(o)
+	})
+	ix := &libindex.Indexer{Store: st, Scheme: scheme, Registry: reg, Poll: 20 * time.Millisecond}
+	ixCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() { _ = ix.Start(ixCtx) }()
+	select {
+	case <-ix.Ready(issueKind):
+	case <-time.After(30 * time.Second):
+		t.Fatal("setup: the index was never built")
+	}
+	cache := bytecache.New(1 << 20)
+	cache.Arm("Issue") // its follower lags: no invalidator runs
+	inner := fake.NewClientBuilder().WithScheme(scheme).Build()
+	c := readwrite.NewClient(inner, st, true, "clustarr")
+	c.WithQuery(&library.Query{Bytes: cache,
+		Index: func(gvk schema.GroupVersionKind, name string) (func(client.Object) []string, bool) {
+			fn, ok := reg.Registered(gvk)[name]
+			return fn, ok
+		},
+		Ready: func(gvk schema.GroupVersionKind) <-chan struct{} { return ix.Ready(gvk) },
+	})
+	other := readwrite.NewClient(inner, st, false, "clustarr")
+	st.SetFeedBarrier(queried.Barrier(cache, func(ctx context.Context, sch *library.Schema, next int64) bool {
+		return ix.WaitThrough(ctx, sch.GVK, next, queried.BarrierWait)
+	}))
+
+	require.NoError(t, other.Create(ctx, &catalogv1.Issue{
+		ObjectMeta: metav1.ObjectMeta{Name: "x", Namespace: "default"},
+		Spec:       catalogv1.IssueSpec{ComicRef: "saga", Number: "1", CalculatedNumberCentis: 100, Monitored: ptr.To(false)},
+	}))
+	key := types.NamespacedName{Namespace: "default", Name: "x"}
+	var was catalogv1.Issue
+	require.NoError(t, c.Get(ctx, key, &was)) // the cache holds x as it is
+
+	type seen struct {
+		monitored bool
+		listed    []string
+	}
+	woken := make(chan seen, 4)
+	src := libfeed.Source(libfeed.SourceOptions[string]{
+		Store: st, Schema: sch, Consumer: "test", Poll: 20 * time.Millisecond,
+		New: func() client.Object { return &catalogv1.Issue{} },
+		Projections: []libfeed.Projection{{Name: "monitored", Of: func(o client.Object) string {
+			return fmt.Sprint(ptr.Deref(o.(*catalogv1.Issue).Spec.Monitored, false))
+		}}},
+		Handle: func(ctx context.Context, e libfeed.Event, _ workqueue.TypedRateLimitingInterface[string]) {
+			if e.Type == watch.Deleted || !e.Changed["monitored"] {
+				return
+			}
+			// The pass the change woke.
+			var is catalogv1.Issue
+			require.NoError(t, c.Get(ctx, key, &is))
+			var l catalogv1.IssueList
+			require.NoError(t, c.List(ctx, &l, client.MatchingFields{"shelf": "saga:true"}))
+			var names []string
+			for _, i := range l.Items {
+				names = append(names, i.Name)
+			}
+			woken <- seen{monitored: ptr.Deref(is.Spec.Monitored, false), listed: names}
+		},
+	})
+	srcCtx, stopSrc := context.WithCancel(ctx)
+	defer stopSrc()
+	require.NoError(t, src.Start(srcCtx, nil))
+	time.Sleep(100 * time.Millisecond) // the source is at the head
+
+	was.Spec.Monitored = ptr.To(true)
+	require.NoError(t, other.Update(ctx, &was))
+	select {
+	case s := <-woken:
+		assert.True(t, s.monitored, "the woken pass read x as it was before the change")
+		assert.Equal(t, []string{"x"}, s.listed, "the woken pass's list by index missed x")
+	case <-time.After(10 * time.Second):
+		t.Fatal("the change woke nothing")
+	}
 }

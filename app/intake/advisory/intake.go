@@ -74,9 +74,12 @@ type Intake struct {
 	Gate interface{ Wait(context.Context) error }
 	// SettleBudget overrides SettleBudget (tests).
 	SettleBudget time.Duration
-	Bus          events.Bus
-	Admin        events.StreamAdmin
-	Book         *dispatch.DeliveryBook
+	// SettleHeartbeat is how often a waiting advisory's ack deadline is
+	// extended; zero is settleHeartbeat.
+	SettleHeartbeat time.Duration
+	Bus             events.Bus
+	Admin           events.StreamAdmin
+	Book            *dispatch.DeliveryBook
 	// Topology is the installed one: the dispatched durables and their
 	// MaxDeliver.
 	Topology events.Topology
@@ -158,17 +161,24 @@ func (i *Intake) Handle(ctx context.Context, m events.Message) error {
 	subject := m.Subject()
 	switch {
 	case strings.HasPrefix(subject, events.SubjectNakAdvisoryPrefix+"."):
-		return i.settled(ctx, i.naked(ctx, adv))
+		return i.settled(ctx, m, i.naked(ctx, adv))
 	case strings.HasPrefix(subject, events.SubjectTermAdvisoryPrefix+"."):
-		return i.settled(ctx, i.terminated(ctx, adv))
+		return i.settled(ctx, m, i.terminated(ctx, adv))
 	}
 	count(adv.Consumer, "", outcomeUnresolved)
 	return nil
 }
 
 // SettleBudget is how long an advisory the book recorded waits for its
-// object's pass to render it into status before it is redelivered.
-const SettleBudget = 30 * time.Second
+// object's pass to render it into status, its delivery kept alive by
+// InProgress, before it is asked for again (the architect's M1 on the
+// ADR-0025 batch): passes slower than the ack wait happen at a start and
+// under a backlog, and the wait must outlast them.
+const SettleBudget = 10 * time.Minute
+
+// settleHeartbeat is how often a waiting advisory's ack deadline is
+// extended: a third of the task-events consumer's 30 s ack wait.
+const settleHeartbeat = 10 * time.Second
 
 // settleRetry is when an advisory not yet in status comes again.
 const settleRetry = 10 * time.Second
@@ -184,11 +194,11 @@ type settle struct {
 }
 
 // settled acks a recorded advisory once its object's pass has rendered the
-// book into status, and asks for it again otherwise: a manager that stops
-// before the pass loses no delivery state (the ADR-0025 batch, D6). An
-// advisory whose object no loop pass reports, or that recorded nothing,
-// is acked at once.
-func (i *Intake) settled(ctx context.Context, s settle) error {
+// book into status, extending its delivery's deadline while it waits, and
+// asks for it again past the budget: a manager that stops before the pass
+// loses no delivery state (the ADR-0025 batch, D6, M1). An advisory whose
+// object no loop pass reports, or that recorded nothing, is acked at once.
+func (i *Intake) settled(ctx context.Context, m events.Message, s settle) error {
 	if s.ch == nil {
 		return nil
 	}
@@ -196,16 +206,29 @@ func (i *Intake) settled(ctx context.Context, s settle) error {
 	if budget <= 0 {
 		budget = SettleBudget
 	}
+	beat := i.SettleHeartbeat
+	if beat <= 0 {
+		beat = settleHeartbeat
+	}
 	t := time.NewTimer(budget)
 	defer t.Stop()
-	select {
-	case <-s.ch:
-		return nil
-	case <-t.C:
-	case <-ctx.Done():
+	heartbeat := time.NewTicker(beat)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case <-s.ch:
+			return nil
+		case <-heartbeat.C:
+			if err := m.InProgress(ctx); err != nil && ctx.Err() == nil {
+				logging.FromContext(ctx).Debug("advisory: a waiting advisory's deadline was not extended", "err", err)
+			}
+			continue
+		case <-t.C:
+		case <-ctx.Done():
+		}
+		i.Book.GiveUp(s.k, s.ch)
+		return events.Retry(settleRetry, errNotSettled)
 	}
-	i.Book.GiveUp(s.k, s.ch)
-	return events.Retry(settleRetry, errNotSettled)
 }
 
 // await registers the wait for k's object's next pass, before the wake
@@ -248,6 +271,15 @@ func (i *Intake) naked(ctx context.Context, adv advisory) settle {
 	}
 	last := adv.Deliveries > 0 && int(adv.Deliveries) == i.maxDeliver(adv.Stream, adv.Consumer)-1
 	if i.Book.Seen(k, seq) && !last {
+		if !i.Book.Rendered(k, seq) {
+			// Seen, not yet rendered: a redelivery of an advisory whose pass
+			// has not come waits for it again (M1), never acked on sight.
+			if s := i.await(k, now); s.ch != nil {
+				count(adv.Consumer, kindNak, outcomeAwaiting)
+				i.wake(t)
+				return s
+			}
+		}
 		count(adv.Consumer, kindNak, outcomeMetricsOnly)
 		return settle{}
 	}

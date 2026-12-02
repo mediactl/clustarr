@@ -23,7 +23,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package queried
 
 import (
+	"context"
 	"fmt"
+	"time"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -34,6 +36,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/library/bytecache"
 	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // New is the manager's Query (the ADR-0025 batch, E4): a byte cache of
@@ -75,5 +78,42 @@ func Add(mgr ctrl.Manager, store *library.Store, query *library.Query) error {
 	if err := mgr.Add(k8s.LeaderOnly((&libfeed.Invalidator{Store: store, Cache: query.Bytes}).Start)); err != nil {
 		return fmt.Errorf("add the byte cache's feeds: %w", err)
 	}
+	store.SetIndexReady(query.Ready)
+	store.SetFeedBarrier(Barrier(query.Bytes, func(ctx context.Context, sch *library.Schema, next int64) bool {
+		select {
+		case <-elected:
+			return indexer.WaitThrough(ctx, sch.GVK, next, BarrierWait)
+		default:
+			return true // off the leader no indexer of this process writes the rows
+		}
+	}))
 	return nil
+}
+
+// BarrierWait bounds how long a feed source's window waits for the
+// leader's indexer (H1).
+const BarrierWait = 5 * time.Second
+
+// Barrier is the manager's feed barrier (the architect's H1 on the
+// ADR-0025 batch): a source's window first drops each changed object from
+// the byte cache -- the invalidator does the same, later; twice is
+// harmless -- then waits for the indexer to have indexed through the
+// window, so the pass it wakes reads the change by key and by index. A
+// wait that reaches its bound delivers anyway and is counted.
+func Barrier(bytes *bytecache.Cache, indexed func(ctx context.Context, sch *library.Schema, next int64) bool) library.FeedBarrier {
+	return func(ctx context.Context, sch *library.Schema, changes []library.Change, next int64) {
+		kind := sch.GVK.Kind
+		if bytes != nil {
+			for _, c := range changes {
+				version := c.Version
+				if c.Op == 'D' {
+					version = bytecache.Deleted
+				}
+				bytes.Invalidate(kind, c.Namespace, c.Name, version)
+			}
+		}
+		if indexed != nil && !indexed(ctx, sch, next) && ctx.Err() == nil {
+			metrics.LibraryFeedIndexWaitTimeouts.WithLabelValues(kind).Inc()
+		}
+	}
 }

@@ -36,6 +36,9 @@ const (
 	outcomeStale       = "stale"
 	outcomeUnresolved  = "unresolved"
 	outcomeMetricsOnly = "metricsOnly"
+	// outcomeAwaiting is a redelivered advisory the book recorded and no
+	// pass has rendered yet: it waits for the pass again (M1).
+	outcomeAwaiting = "awaiting"
 )
 
 func count(consumer, kind, outcome string) {

@@ -513,7 +513,7 @@ func (w *watcher) follow(ctx context.Context, cursor int64) {
 	defer ticker.Stop()
 	for {
 		for {
-			changes, next, err := store.changes(ctx, sch, cursor, !w.lw.omitManaged)
+			changes, next, err := store.changes(ctx, sch, cursor, !w.lw.omitManaged, true)
 			if err != nil {
 				if ctx.Err() == nil {
 					w.fail(ctx, err)
