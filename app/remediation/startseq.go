@@ -140,10 +140,13 @@ func (s planSource) Start(ctx context.Context, q workqueue.TypedRateLimitingInte
 					continue
 				}
 				slices.SortFunc(keys, compareKeys)
-				// A full start's start-up pass goes at once, at the low
-				// priority, as the initial lists' did; the rest through the
-				// fan-out.
-				if f := s.fanOut(); f != nil && reason != reasonStart {
+				// Every reason through the fan-out, 25 keys a second: a full
+				// start's start-up pass too (owner, 2026-12-02), which went
+				// at once, as the informers' initial lists had, and pinned
+				// the manager's CPU for the 20 minutes 70,000 keys took
+				// on talos. A loop with no fan-out queues them at the low
+				// priority at once.
+				if f := s.fanOut(); f != nil {
 					f.Add(planTrigger(reason), keys)
 					continue
 				}

@@ -19,6 +19,7 @@ package remediation
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -106,6 +107,31 @@ func TestAPlanIsQueuedUnderItsReasons(t *testing.T) {
 	w.done()
 	assert.Equal(t, []string{reasonInFlight}, w.take(inflight))
 	w.done()
+}
+
+// TestAFullStartIsPacedLikeAResumedOne (owner, 2026-12-02): a full start's
+// start-up pass reaches the fan-out, which releases 25 keys a second, and
+// not the queue at once -- 70,641 keys at once pinned the manager's CPU for
+// 20 minutes on talos. Falsify by queueing reasonStart's keys directly.
+func TestAFullStartIsPacedLikeAResumedOne(t *testing.T) {
+	w := newWakeTable()
+	q := priorityqueue.New[Key]("plan-test")
+	t.Cleanup(q.ShutDown)
+	f := &FanOut{w: w}
+	done := make(chan struct{})
+	require.NoError(t, planSource{w: w, keys: w.planned, fanOut: func() *FanOut { return f }, done: done}.Start(t.Context(), q))
+	plan := map[Key]string{}
+	for i := range 100 {
+		plan[Key{Kind: KindMediaFile, Namespace: "media", Name: fmt.Sprintf("f%03d", i)}] = reasonStart
+	}
+	w.planned <- plan
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the plan was never handed on")
+	}
+	assert.Zero(t, q.Len(), "a full start's keys went to the queue at once")
+	assert.Equal(t, 100, f.Pending(), "a full start's keys are the fan-out's to release")
 }
 
 // TestOnlyAResumedStartHoldsItsGate (D3): a full start's gate is open at
