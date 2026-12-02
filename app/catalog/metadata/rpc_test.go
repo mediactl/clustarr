@@ -443,6 +443,7 @@ func TestServeRPCLookupIssuesRequiresAComicVineVolumeID(t *testing.T) {
 type stubAlbumListProvider struct {
 	albums       []pkgmetadata.Album
 	err          error
+	artistErr    error // Artist's answer; ErrNotFound when nil
 	wantArtistID string
 }
 
@@ -456,6 +457,9 @@ func (p stubAlbumListProvider) SearchArtists(context.Context, string) ([]pkgmeta
 }
 
 func (p stubAlbumListProvider) Artist(context.Context, string) (*pkgmetadata.Artist, error) {
+	if p.artistErr != nil {
+		return nil, p.artistErr
+	}
 	return nil, pkgmetadata.ErrNotFound
 }
 
@@ -1005,6 +1009,81 @@ func TestServeRPCLookupAuthorByASINAsksTheAudiobookAuthors(t *testing.T) {
 	resp = lookup(context.Background(), &pkgmetadata.Registry{}, schema.MetadataRequest{Kind: commonv1.MediaKindAuthor, IDs: map[string]string{pkgmetadata.KeyASIN: "B000AQ1S22"}})
 	require.Contains(t, resp.Error, "no audiobook author metadata provider is configured")
 	require.NotEqual(t, pkgmetadata.ErrNotFound.Error(), resp.Error)
+}
+
+// A lookup a provider throttled is Busy: the provider said "not now", which
+// is no answer about the item, so the caller keeps what it stores and asks
+// again (the architect, 2026-12-02, on rev 345's audit: its forced fan-out
+// of 387 Artists had MusicBrainz answer 503 to 32 album listings, and each
+// stored a failure over albums it had synced). A provider that failed some
+// other way after one throttled still leaves the lookup unanswered.
+func TestServeRPCLookupAProvidersThrottleIsBusy(t *testing.T) {
+	ask := func(t *testing.T, providers ...pkgmetadata.ArtistProvider) schema.MetadataResponse {
+		t.Helper()
+		bus := newTestBus(t)
+		mustServeRPC(t, bus, &pkgmetadata.Registry{Artists: providers})
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		var resp schema.MetadataResponse
+		req := schema.MetadataRequest{Kind: commonv1.MediaKindAlbum, IDs: map[string]string{pkgmetadata.KeyMBArtist: "5b11f4ce-a62d-471e-81fc-a69a8278c7da"}}
+		require.NoError(t, bus.Request(ctx, events.RPCMetadataLookup, req, &resp))
+		return resp
+	}
+	throttled := stubAlbumListProvider{err: &pkgmetadata.RateLimitedError{Provider: "musicbrainz"}}
+	failed := stubAlbumListProvider{err: errors.New("HTTP 500")}
+
+	resp := ask(t, throttled)
+	assert.NotEmpty(t, resp.Error)
+	assert.True(t, resp.Busy, "the provider throttled the lookup: %s", resp.Error)
+
+	resp = ask(t, throttled, failed)
+	assert.True(t, resp.Busy, "one provider throttled, so the lookup is unanswered: %s", resp.Error)
+
+	resp = ask(t, failed)
+	assert.NotEmpty(t, resp.Error)
+	assert.False(t, resp.Busy, "the provider answered, with a failure: %s", resp.Error)
+
+	// The same of a lookup of one entity, which the registry answers.
+	bus := newTestBus(t)
+	mustServeRPC(t, bus, &pkgmetadata.Registry{Artists: []pkgmetadata.ArtistProvider{
+		stubAlbumListProvider{artistErr: &pkgmetadata.RateLimitedError{Provider: "musicbrainz"}},
+	}})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	resp = schema.MetadataResponse{}
+	one := schema.MetadataRequest{Kind: commonv1.MediaKindArtist, IDs: map[string]string{pkgmetadata.KeyMBArtist: "5b11f4ce-a62d-471e-81fc-a69a8278c7da"}}
+	require.NoError(t, bus.Request(ctx, events.RPCMetadataLookup, one, &resp))
+	assert.NotEmpty(t, resp.Error)
+	assert.True(t, resp.Busy, "the provider throttled the artist's lookup: %s", resp.Error)
+}
+
+// The gateway answers before its caller stops waiting. musicbrainzws2
+// retries a 429 or 503 itself, five times a second or more apart, and those
+// retries ran on until the caller's deadline: the manager read RPCTimeout
+// with the gateway's answer not yet written (30 of rev 345's 32). Each
+// lookup is cut short of the request's deadline, and one cut there while
+// the provider was throttling answers Busy. The real MusicBrainz client
+// against a server that only ever answers 503.
+func TestServeRPCLookupAnswersBeforeItsCallerStopsWaiting(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"error":"Your requests are exceeding the allowable rate limit."}`, http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	mb, err := musicbrainz.New("clustarr-test/1.0 (test@example.invalid)", srv.Client(), srv.URL, rate.NewLimiter(rate.Inf, 1))
+	require.NoError(t, err)
+	bus := newTestBus(t)
+	mustServeRPC(t, bus, &pkgmetadata.Registry{Artists: []pkgmetadata.ArtistProvider{mb}})
+
+	const callerWaits = 2 * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), callerWaits)
+	defer cancel()
+	began := time.Now()
+	var resp schema.MetadataResponse
+	req := schema.MetadataRequest{Kind: commonv1.MediaKindAlbum, IDs: map[string]string{pkgmetadata.KeyMBArtist: "5b11f4ce-a62d-471e-81fc-a69a8278c7da"}}
+	require.NoError(t, bus.Request(ctx, events.RPCMetadataLookup, req, &resp), "the answer came while the caller still waited")
+	assert.Less(t, time.Since(began), callerWaits)
+	assert.NotEmpty(t, resp.Error)
+	assert.True(t, resp.Busy, "cut short while the provider throttled: %s", resp.Error)
 }
 
 // A lookup the gateway's own rate limiter turns away is Busy, and asks no

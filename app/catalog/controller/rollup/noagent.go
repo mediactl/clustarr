@@ -58,8 +58,9 @@ func KeptWithoutAgent(conds []metav1.Condition, synced string, err error) bool {
 }
 
 // GatewayError is a metadata lookup's in-body failure as an error, nil when
-// the gateway answered. A lookup its own rate limiter turned away
-// (resp.Busy) reads as a busy agent, events.ErrResponderBusy: unanswered,
+// the gateway answered. A lookup its own rate limiter turned away, or a
+// provider throttled (resp.Busy), reads as a busy agent,
+// events.ErrResponderBusy: unanswered,
 // not failed, so KeptWithoutAgent keeps the synced condition an item
 // stores (the architect's A3 on set 17's kill start, 2026-12-01, where
 // MusicBrainz's one request a second turned 121 Artists' listings away and
