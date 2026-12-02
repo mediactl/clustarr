@@ -105,15 +105,29 @@ func MapFiles(fn func(context.Context, client.Object) []types.NamespacedName) ha
 // profileWake, the slim SubtitleProfile reconciler's wake (S1', §2.13);
 // S1' and the item keys of S1 are the item arm, ItemReconciler.fileWakes,
 // registered on the same controller (§3.3).
-func mediaFileEvents(profileWake func()) handler.TypedEventHandler[client.Object, Key] {
+func mediaFileEvents(profileWake func(), vacated func(path string, peek bool) []Key) handler.TypedEventHandler[client.Object, Key] {
 	key := func(o client.Object) Key {
 		return Key{Kind: KindMediaFile, Namespace: o.GetNamespace(), Name: o.GetName()}
+	}
+	// A file that leaves its path -- moved, or gone -- wakes the renames a
+	// collision there holds (the ADR-0025 batch, D9): woken, not timed. A
+	// dry run (the start's reckoning) only looks.
+	freed := func(ctx context.Context, path string, q workqueue.TypedRateLimitingInterface[Key]) {
+		if vacated == nil || path == "" {
+			return
+		}
+		for _, k := range vacated(path, IsDry(ctx)) {
+			q.Add(k)
+		}
 	}
 	return handler.TypedFuncs[client.Object, Key]{
 		CreateFunc: func(_ context.Context, e event.TypedCreateEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
 			q.Add(key(e.Object))
 		},
-		UpdateFunc: func(_ context.Context, e event.TypedUpdateEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
+		UpdateFunc: func(ctx context.Context, e event.TypedUpdateEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
+			if was, now := filePath(e.ObjectOld), filePath(e.ObjectNew); was != now {
+				freed(ctx, was, q)
+			}
 			if profileWake != nil && subtitleProfileSignature(e.ObjectOld) != subtitleProfileSignature(e.ObjectNew) {
 				profileWake() // S1': the slim SubtitleProfile reconciler re-counts (§2.13)
 			}
@@ -126,13 +140,29 @@ func mediaFileEvents(profileWake func()) handler.TypedEventHandler[client.Object
 				q.Add(key(e.ObjectNew))
 			}
 		},
-		DeleteFunc: func(_ context.Context, e event.TypedDeleteEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
+		DeleteFunc: func(ctx context.Context, e event.TypedDeleteEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
+			freed(ctx, filePath(e.Object), q)
 			if profileWake != nil && subtitleProfileSignature(e.Object) != "" {
 				profileWake() // a planned file is gone: its profile counts one fewer
 			}
 			q.Add(key(e.Object))
 		},
 	}
+}
+
+// filePath is a MediaFile's spec.path, "" for any other object.
+func filePath(o client.Object) string {
+	if mf, ok := o.(*catalogv1alpha1.MediaFile); ok {
+		return mf.Spec.Path
+	}
+	return ""
+}
+
+// PathWaiters is an actuator holding files back until a path frees (the
+// rename actuator's collisions, D9): Vacated is the files to wake once the
+// file holding path has left it, taken unless peek.
+type PathWaiters interface {
+	Vacated(path string, peek bool) []Key
 }
 
 // fileUpdateWakes is S1's update predicate: wake on a generation change, a

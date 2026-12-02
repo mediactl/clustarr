@@ -80,6 +80,11 @@ type Actuator struct {
 	// refused is each file's last refused proposal: a hold stands until
 	// the proposal changes, a collision for collisionRecheck.
 	refused map[types.UID]refusal
+	// waiting is the files a collision holds, by the path in their way;
+	// waitOn each one's path there (the ADR-0025 batch, D9): the file
+	// holding a path, when it moves or goes, wakes them (Vacated).
+	waiting map[string]map[types.NamespacedName]struct{}
+	waitOn  map[types.UID]string
 }
 
 // refusal is a proposal ("<spec.path>|<expectedPath>|<mode>|<container>",
@@ -92,7 +97,8 @@ type refusal struct {
 
 // New is the rename actuator.
 func New(o Options) *Actuator {
-	return &Actuator{o: o, now: time.Now, refused: map[types.UID]refusal{}}
+	return &Actuator{o: o, now: time.Now, refused: map[types.UID]refusal{},
+		waiting: map[string]map[types.NamespacedName]struct{}{}, waitOn: map[types.UID]string{}}
 }
 
 // Name implements remediation.Actuator.
@@ -164,6 +170,7 @@ func (a *Actuator) Act(ctx context.Context, env *remediation.Env, c client.Clien
 		// would cost an uncached Get and two stats each, forever.
 		a.event(applied, corev1.EventTypeWarning, out.Reason, "not renamed to %s: something already exists there, or where one of its folders would be", out.To)
 		a.remember(applied, how, a.now())
+		a.waitFor(applied, out.To)
 	case out.Reason == mediafilespec.RenameChanged:
 		a.event(applied, corev1.EventTypeWarning, out.Reason,
 			"not renamed to %s: the file changed since it was recorded; retrying once it is re-observed", out.To)
@@ -307,6 +314,7 @@ func (a *Actuator) relocate(
 		a.event(applied, corev1.EventTypeWarning, out.Reason,
 			"not moved to %s: something already exists there, or where one of its folders would be", out.To)
 		a.remember(applied, how, a.now())
+		a.waitFor(applied, out.To)
 	case out.Reason == mediafilespec.RenameChanged:
 		a.event(applied, corev1.EventTypeWarning, out.Reason,
 			"not moved to %s: the file changed since it was recorded; retrying once it is re-observed", out.To)
@@ -429,6 +437,61 @@ func (a *Actuator) forget(mf *catalogv1alpha1.MediaFile) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	delete(a.refused, mf.UID)
+	a.unwaitLocked(mf.UID, types.NamespacedName{Namespace: mf.Namespace, Name: mf.Name})
+}
+
+// waitFor notes mf as waiting for path to free: whatever holds it, when it
+// moves or goes, wakes mf (D9).
+func (a *Actuator) waitFor(mf *catalogv1alpha1.MediaFile, path string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	nn := types.NamespacedName{Namespace: mf.Namespace, Name: mf.Name}
+	a.unwaitLocked(mf.UID, nn)
+	path = filepath.Clean(path)
+	if a.waiting[path] == nil {
+		a.waiting[path] = map[types.NamespacedName]struct{}{}
+	}
+	a.waiting[path][nn] = struct{}{}
+	a.waitOn[mf.UID] = path
+}
+
+func (a *Actuator) unwaitLocked(uid types.UID, nn types.NamespacedName) {
+	path, ok := a.waitOn[uid]
+	if !ok {
+		return
+	}
+	delete(a.waitOn, uid)
+	delete(a.waiting[path], nn)
+	if len(a.waiting[path]) == 0 {
+		delete(a.waiting, path)
+	}
+}
+
+// Vacated is the files waiting for path, which the file holding it has
+// left -- moved away or gone -- each to be woken (remediation.PathWaiters):
+// taken, unless peek, as a dry run asks. The collision interval stays the
+// in-process retry; this is what wakes the waiter once the path is free.
+func (a *Actuator) Vacated(path string, peek bool) []remediation.Key {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	path = filepath.Clean(path)
+	ws := a.waiting[path]
+	out := make([]remediation.Key, 0, len(ws))
+	for nn := range ws {
+		out = append(out, remediation.Key{Kind: remediation.KindMediaFile, Namespace: nn.Namespace, Name: nn.Name})
+	}
+	if !peek && len(ws) > 0 {
+		delete(a.waiting, path)
+		for uid, p := range a.waitOn {
+			if p == path {
+				// Its collision is tried again at the wake, not after the
+				// interval: the path is free.
+				delete(a.waitOn, uid)
+				delete(a.refused, uid)
+			}
+		}
+	}
+	return out
 }
 
 // heldBecause says why RenameFile held a rename renamed as how says, for
