@@ -503,3 +503,34 @@ func TestAPassListsAKindOnce(t *testing.T) {
 	r.create(r.other, "f", true)
 	assert.Contains(t, itemNames(list(ctx)), "f", "a done pass's list was answered from its memo")
 }
+
+// TestNoPassMutatesAMemoisedList (the architect, 2026-12-02): what a pass's
+// lists share beneath their item structs -- maps, a slice's elements -- must
+// not be written, or the pass's next caller reads the change. Under
+// librarytest the memo keeps a digest of each list it keeps and compares it
+// when the pass's lists are dropped, naming the kind and the caller that
+// listed it; the test that let a pass write one fails. Falsify by not
+// comparing.
+func TestNoPassMutatesAMemoisedList(t *testing.T) {
+	r := newQueryRig(t)
+	r.create(r.c, "a", true)
+	ctx, done := library.WithListMemo(t.Context())
+	var l catalogv1.IssueList
+	require.NoError(t, r.c.List(ctx, &l, client.InNamespace("default")))
+	require.Len(t, l.Items, 1)
+	l.Items[0].Labels = map[string]string{} // its own: the item struct is the caller's
+	l.Items = append(l.Items, catalogv1.Issue{})
+	done()
+	assert.Empty(t, library.ListMemoViolations(), "a caller's own fields read as a change to the kept list")
+
+	ctx, done = library.WithListMemo(t.Context())
+	var again catalogv1.IssueList
+	require.NoError(t, r.c.List(ctx, &again, client.InNamespace("default")))
+	require.NoError(t, r.c.List(ctx, &again, client.InNamespace("default"))) // from the memo
+	*again.Items[0].Spec.Monitored = false                                   // beneath the item: the kept list's own pointer
+	done()
+	found := library.ListMemoViolations()
+	require.Len(t, found, 1, "a write beneath a kept item went unseen")
+	assert.Contains(t, found[0], "Issue")
+	assert.Contains(t, found[0], "TestNoPassMutatesAMemoisedList", "the violation names the caller that listed it")
+}

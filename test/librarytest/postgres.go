@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -59,6 +60,14 @@ func Start(t testing.TB) *Server {
 		}
 		t.Skipf("%s unset; run make pg-assets", AssetsEnv)
 	}
+	// A pass's kept lists are checked for writes beneath their items (the
+	// architect, 2026-12-02): a test that lets a pass write one fails.
+	library.CheckListMemos()
+	t.Cleanup(func() {
+		if found := library.ListMemoViolations(); len(found) > 0 {
+			t.Errorf("library: a pass wrote into a list it shares with its next caller:\n%s", strings.Join(found, "\n"))
+		}
+	})
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	port := uint32(l.Addr().(*net.TCPAddr).Port)

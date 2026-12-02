@@ -142,7 +142,7 @@ func (c *ReadClient) listQueried(ctx context.Context, sch *Schema, list client.O
 		return err
 	}
 	if memoable {
-		memo.put(key, list)
+		memo.put(sch.GVK.Kind, key, list)
 	}
 	return nil
 }
