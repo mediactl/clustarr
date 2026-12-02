@@ -116,3 +116,7 @@ const NativePage = nativePage
 
 // NativePeakForTest is the most rows a native List's cursor has held.
 func NativePeakForTest() int { return int(nativePeak.Load()) }
+
+// NativeStatementsForTest is how many write statements the native storage
+// has sent.
+func NativeStatementsForTest() int64 { return nativeStatements.Load() }
