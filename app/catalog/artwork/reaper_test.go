@@ -231,8 +231,10 @@ func TestReaperIsLeaderElectedAndStopsWithItsContext(t *testing.T) {
 	}
 }
 
-// cacheLike answers as the manager's cache does: a list with a limit hands
-// back a continue token, and a list that passes one is refused.
+// cacheLike answers as controller-runtime's cache does
+// (pkg/cache/internal/cache_reader.go): every list it serves carries the
+// continue token "continue-not-supported", limit or none, and a list that
+// passes a continue token is refused.
 type cacheLike struct{ client.Reader }
 
 func (c cacheLike) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
@@ -244,9 +246,7 @@ func (c cacheLike) List(ctx context.Context, list client.ObjectList, opts ...cli
 	if err := c.Reader.List(ctx, list, opts...); err != nil {
 		return err
 	}
-	if lo.Limit > 0 {
-		list.SetContinue("more")
-	}
+	list.SetContinue("continue-not-supported")
 	return nil
 }
 
