@@ -150,9 +150,35 @@ func convertRoles(t *testing.T, dsn string) library.ConvertOptions {
 		_, err := admin.ExecContext(t.Context(), `CREATE ROLE `+role+` LOGIN PASSWORD 'pw'`)
 		require.NoError(t, err)
 	}
-	_, err = admin.ExecContext(t.Context(), `DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO lib_owner', current_database()); END $$`)
+	// The database's own access: PUBLIC may not connect, each role may --
+	// what a fence must give back exactly.
+	_, err = admin.ExecContext(t.Context(), `DO $$ BEGIN
+		EXECUTE format('GRANT CREATE ON DATABASE %I TO lib_owner', current_database());
+		EXECUTE format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC', current_database());
+		EXECUTE format('GRANT CONNECT ON DATABASE %I TO lib_owner, lib_ui, lib_ro, lib_v1', current_database());
+	END $$`)
 	require.NoError(t, err)
 	return library.ConvertOptions{Owner: "lib_owner", UIRole: "lib_ui", ReadRole: "lib_ro", ContractRole: "lib_v1", Scheme: catalogScheme(t)}
+}
+
+// connectHolders are the roles that may connect to the database at dsn.
+func connectHolders(t *testing.T, dsn string) []string {
+	t.Helper()
+	db, err := sql.Open("pgx", dsn)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	rows, err := db.QueryContext(t.Context(), `SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END
+		FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+		WHERE d.datname = current_database() AND a.privilege_type = 'CONNECT' ORDER BY 1`)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var r string
+		require.NoError(t, rows.Scan(&r))
+		out = append(out, r)
+	}
+	return out
 }
 
 // TestAJSONLibraryConvertsAndComesBack: a JSON library the manager's role
@@ -168,6 +194,8 @@ func TestAJSONLibraryConvertsAndComesBack(t *testing.T) {
 	ctx := t.Context()
 	o := convertRoles(t, dsn)
 	originals := fillJSON(t, roleDSN(dsn, "lib_owner"))
+	access := connectHolders(t, dsn)
+	assert.NotContains(t, access, "PUBLIC")
 
 	report, err := library.Convert(ctx, dsn, o)
 	require.NoError(t, err)
@@ -196,6 +224,7 @@ func TestAJSONLibraryConvertsAndComesBack(t *testing.T) {
 	_, err = library.Open(ctx, roleDSN(dsn, "lib_owner"), library.Options{Storage: library.StorageNative})
 	require.Error(t, err, "the fence is up until the runbook lowers it")
 	require.NoError(t, library.Unfence(ctx, dsn, o))
+	assert.Equal(t, access, connectHolders(t, dsn), "the fence gives back exactly the access it found")
 
 	t.Log("the manager migrates as itself over what the conversion made, and writes")
 	native, err := library.Open(ctx, roleDSN(dsn, "lib_owner"), library.Options{Migrate: true, Storage: library.StorageNative,
@@ -243,6 +272,7 @@ func TestAJSONLibraryConvertsAndComesBack(t *testing.T) {
 		assert.Equal(t, map[bool]int{true: 3, false: 2}[k.Kind == "MediaFile"], k.Objects, k.Kind)
 	}
 	require.NoError(t, library.Unfence(ctx, dsn, o))
+	assert.Equal(t, access, connectHolders(t, dsn), "and again after the reverse")
 	js, err := library.Open(ctx, roleDSN(dsn, "lib_owner"), library.Options{Migrate: true, UIRole: o.UIRole, ReadRole: o.ReadRole})
 	require.NoError(t, err, "the JSON manager migrates as itself over what the reverse made")
 	defer func() { _ = js.Close() }()

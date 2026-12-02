@@ -85,6 +85,11 @@ func (e *ErrNotOwner) Status() metav1.Status {
 // test reads what one write sent.
 var nativeStatements atomic.Int64
 
+// nativeWriteNanos and nativeComposeNanos are the time native writes took
+// and the part of it composing ownership took (the native-columns plan's
+// N12 measurement of Compose's share).
+var nativeWriteNanos, nativeComposeNanos atomic.Int64
+
 // insertRows writes a new object's rows, its parent's first (the trigger
 // stamps it), in one batch.
 func insertRows(ctx context.Context, tx pgx.Tx, l *Layout, rows Rows) error {
@@ -216,6 +221,8 @@ func (s *Store) writeNative(ctx context.Context, sch *Schema, namespace, name st
 
 // writeNativeOnce is one transaction of writeNative.
 func (s *Store) writeNativeOnce(ctx context.Context, sch *Schema, namespace, name string, w nativeWrite) (*unstructured.Unstructured, error) {
+	start := time.Now()
+	defer func() { nativeWriteNanos.Add(int64(time.Since(start))) }()
 	l, err := sch.Layout()
 	if err != nil {
 		return nil, err
@@ -265,7 +272,9 @@ func (s *Store) writeNativeOnce(ctx context.Context, sch *Schema, namespace, nam
 			decode(sch, patched)
 			body = patched.Object
 		}
+		composing := time.Now()
 		composed, next, refused, err := ownership.Compose(ownershipTable, sch.GVK.Kind, live, holders, ownership.Write{Op: w.op, Share: w.share, Body: body})
+		nativeComposeNanos.Add(int64(time.Since(composing)))
 		if err != nil {
 			return err
 		}

@@ -92,10 +92,20 @@ func storeFor(cfg *rest.Config) (*library.Store, string, error) {
 		return nil, "", fmt.Errorf("create a library database: %w", err)
 	}
 	dsn := fmt.Sprintf("postgres://postgres:postgres@127.0.0.1:%d/%s?sslmode=disable", shared.port, name)
-	// Every test store observes ownership (the native-columns plan, N0):
-	// under CLUSTARR_OWNERSHIP_FINDINGS each finding goes to that file,
-	// which a test run's gate reads.
-	st, err := library.Open(context.Background(), dsn, library.Options{Migrate: true, Observer: observe.New(ownership.Default())})
+	// The suites run on the storage $CLUSTARR_LIBRARY_STORAGE names (json
+	// by default; the native-columns plan's N12 runs them on both). Under
+	// the JSON storage every test store observes ownership (N0): under
+	// CLUSTARR_OWNERSHIP_FINDINGS each finding goes to that file, which a
+	// test run's gate reads; the native storage enforces it instead.
+	storage, err := library.StorageFrom("")
+	if err != nil {
+		return nil, "", err
+	}
+	o := library.Options{Migrate: true, Storage: storage}
+	if storage == library.StorageJSON {
+		o.Observer = observe.New(ownership.Default())
+	}
+	st, err := library.Open(context.Background(), dsn, o)
 	if err != nil {
 		return nil, "", err
 	}
@@ -224,7 +234,17 @@ func NewClient(cfg *rest.Config, opts client.Options) (client.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readwrite.NewClient(c, st, opts.Cache != nil && opts.Cache.Reader != nil, opts.FieldOwner), nil
+	return readwrite.NewClient(c, st, opts.Cache != nil && opts.Cache.Reader != nil, ownerOf(opts)), nil
+}
+
+// ownerOf is the field manager of a write that names none: the options,
+// else the default owner, as a manager's client has it in production
+// (pkg/k8s.DefaultFieldOwner) -- a write by no manager is no share's.
+func ownerOf(opts client.Options) string {
+	if opts.FieldOwner != "" {
+		return opts.FieldOwner
+	}
+	return ownership.DefaultOwner
 }
 
 // NewWithWatch is client.NewWithWatch for a test on an envtest config: a
@@ -238,7 +258,7 @@ func NewWithWatch(cfg *rest.Config, opts client.Options) (client.WithWatch, erro
 	if err != nil {
 		return nil, err
 	}
-	return readwrite.NewClient(c, st, false, opts.FieldOwner), nil
+	return readwrite.NewClient(c, st, false, ownerOf(opts)), nil
 }
 
 // NewCache is cache.New for a test on an envtest config: the same cache,

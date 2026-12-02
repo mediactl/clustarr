@@ -143,6 +143,75 @@ func (s *Store) CheckLayout(ctx context.Context) error {
 	return nil
 }
 
+// StorageName is a storage as the database's marker and the setting spell
+// it: json or native.
+func StorageName(storage Storage) string {
+	if storage == StorageNative {
+		return "native"
+	}
+	return "json"
+}
+
+// StoredStorage is the storage the library at db is in: its marker
+// (library.meta); json for a library with no marker (one made before it);
+// "" for a database with no library yet.
+func StoredStorage(ctx context.Context, db queryer) (string, error) {
+	var head, meta bool
+	rows, err := db.QueryContext(ctx, `SELECT to_regclass('library.head') IS NOT NULL, to_regclass('library.meta') IS NOT NULL`)
+	if err != nil {
+		return "", err
+	}
+	for rows.Next() {
+		if err := rows.Scan(&head, &meta); err != nil {
+			_ = rows.Close()
+			return "", err
+		}
+	}
+	_ = rows.Close()
+	if !meta {
+		if head {
+			return "json", nil
+		}
+		return "", nil
+	}
+	rows, err = db.QueryContext(ctx, `SELECT storage FROM library.meta LIMIT 1`)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	stored := ""
+	for rows.Next() {
+		if err := rows.Scan(&stored); err != nil {
+			return "", err
+		}
+	}
+	if stored == "" && head {
+		stored = "json"
+	}
+	return stored, rows.Err()
+}
+
+// checkStorage refuses, before anything else touches the database, a
+// library in another storage than this process is set to: a pod whose
+// values drifted to the default would otherwise migrate its own triggers
+// over the other storage's tables.
+func (s *Store) checkStorage(ctx context.Context) error {
+	stored, err := StoredStorage(ctx, s.db)
+	if err != nil {
+		return fmt.Errorf("library: read the library's storage: %w", err)
+	}
+	if want := StorageName(s.storage); stored != "" && stored != want {
+		return fmt.Errorf("library: the database's library is in the %s storage, and this process is set to %s ($%s, --library-storage)", stored, want, EnvStorage)
+	}
+	return nil
+}
+
+// markStorage writes the library's storage marker where it has none.
+func markStorage(ctx context.Context, tx *sql.Tx, storage Storage) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO library.meta (storage) SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM library.meta)`, StorageName(storage))
+	return err
+}
+
 // checkStamps refuses a kind's table that is there without its stamp
 // trigger enabled, under either storage: without it a write takes no
 // version and the feed tells nothing, and nothing else shows it (a

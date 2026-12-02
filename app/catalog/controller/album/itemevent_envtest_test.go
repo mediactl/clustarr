@@ -121,7 +121,8 @@ func TestAlbumReconcilerPublishesItemEvents(t *testing.T) {
 
 	// A spec edit is an update, announced once for its generation.
 	live.Spec.Monitored = new(bool)
-	require.NoError(t, c.Update(ctx, &live))
+	// A person's edit: the ui's share of the spec (the ownership table).
+	require.NoError(t, c.Update(ctx, &live, client.FieldOwner("clustarr-ui")))
 	require.Eventually(t, func() bool {
 		var got catalogv1alpha1.Album
 		return c.Get(ctx, key, &got) == nil && got.Generation == live.Generation && got.Spec.Monitored != nil

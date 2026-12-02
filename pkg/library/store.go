@@ -160,6 +160,10 @@ func Open(ctx context.Context, dsn string, o Options) (*Store, error) {
 		_ = s.Close()
 		return nil, fmt.Errorf("library: connect: %w", err)
 	}
+	if err := s.checkStorage(ctx); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
 	if o.Migrate {
 		if err := s.migrate(ctx, o.UIRole, o.ReadRole, o.ContractRole); err != nil {
 			_ = s.Close()
@@ -193,6 +197,9 @@ const migrationLock = 0x636c7573746172 // "clustar"
 
 const baseDDL = `
 CREATE SCHEMA IF NOT EXISTS library;
+-- The storage this library is in (json or native): every process reads it
+-- before anything else and refuses a mismatch (a pod whose settings drifted).
+CREATE TABLE IF NOT EXISTS library.meta (storage text NOT NULL);
 
 -- One row per kind: the kind's sequence, and the floor below which its
 -- change entries have been trimmed. A write updates its kind's row to take
@@ -369,6 +376,9 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole, contractRole stri
 	if _, err := tx.ExecContext(ctx, baseDDL); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
 	}
+	if err := markStorage(ctx, tx, StorageJSON); err != nil {
+		return fmt.Errorf("library: migrate: %w", err)
+	}
 	for _, sch := range s.schemas.Sorted() {
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(kindDDL, sch.Table, sch.GVK.Kind)); err != nil {
 			return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
@@ -469,7 +479,7 @@ func (s *Store) grant(ctx context.Context, tx *sql.Tx, role string, write bool) 
 	r := pgx.Identifier{role}.Sanitize()
 	stmts := []string{
 		`GRANT USAGE ON SCHEMA library TO ` + r,
-		`GRANT SELECT ON library.head, library.change TO ` + r,
+		`GRANT SELECT ON library.head, library.change, library.meta TO ` + r,
 	}
 	for _, sch := range s.schemas.Sorted() {
 		t := `library.` + sch.Table
