@@ -211,6 +211,13 @@ func NewManager(cfg *rest.Config, opts ctrl.Options) (ctrl.Manager, error) {
 	if opts.Scheme == nil {
 		opts.Scheme = clientgoscheme.Scheme
 	}
+	// A write that names no manager is the default owner's, as the
+	// manager's client has it in production (managerOptions): with none, the
+	// strict observer found ~44% of its findings in writes by no share
+	// (2026-12-01).
+	if opts.Client.FieldOwner == "" {
+		opts.Client.FieldOwner = ownership.DefaultOwner
+	}
 	if err := ctrlwire.Apply(readwrite.Wiring(st, opts.Scheme), &opts); err != nil {
 		return nil, err
 	}

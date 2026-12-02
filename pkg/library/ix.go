@@ -23,31 +23,53 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// The index tables (the ADR-0025 batch, B2; its decision D-2): beside each
-// kind's table, library.<table>_ix holds, per object, the values of each
-// field index the manager reads by -- computed by the leader's indexer
-// (pkg/library/libindex) from the change feed with the same functions an
-// informer's index ran -- so a read by index is a lookup, with no informer.
-// library.ix_state holds, per kind, the version of the set of functions the
-// rows were computed by and the kind's version they are indexed through.
+// The index tables (the ADR-0025 batch, B2 and B2b; its decision D-2):
+// beside each kind's table, library.<table>_ix holds, per object, the values
+// of each field index the manager reads by -- computed by the leader's
+// indexer (pkg/library/libindex) from the change feed with the same
+// functions an informer's index ran -- so a read by index is a lookup, with
+// no informer. library.<table>_ixv holds the row version each object's
+// index rows were computed from (a delete: its sequence number), so a write
+// never goes back (the monotonic rule) and a row whose version is above its
+// index's shows a missed change (C4's index_stale). library.ix_state holds,
+// per kind, the version the rows are indexed through and the epoch of the
+// writer that holds them; library.ix_version, per index, the version of its
+// extractor the rows were computed by and whether it is being rebuilt.
+//
+// Who may read _ix: the leader's own consumers, behind the indexer's Ready.
+// Any other reader asks IndexUsable first and treats an index being rebuilt
+// as unknown, never as empty.
 
-// ixStateDDL is the indexes' state table, made with the base.
+// ixStateDDL is the indexes' state tables, made with the base.
 const ixStateDDL = `
 CREATE TABLE IF NOT EXISTS library.ix_state (
-	kind        text   PRIMARY KEY,
-	set_version text   NOT NULL,
-	indexed     bigint NOT NULL
+	kind    text   PRIMARY KEY,
+	indexed bigint NOT NULL,
+	epoch   bigint NOT NULL
+);
+CREATE TABLE IF NOT EXISTS library.ix_version (
+	kind       text    NOT NULL,
+	ix         text    NOT NULL,
+	version    integer NOT NULL,
+	rebuilding boolean NOT NULL,
+	PRIMARY KEY (kind, ix)
 );`
 
 // IxTable is the kind's index table, unqualified.
 func (s *Schema) IxTable() string { return s.Table + "_ix" }
 
-// ixDDL is the statements that make the kind's index table.
+// ixvTable is the kind's index-version table, unqualified.
+func (s *Schema) ixvTable() string { return s.Table + "_ixv" }
+
+// ixDDL is the statements that make the kind's index tables. A value
+// compares bytewise (collation "C"), so a prefix range and a read in value
+// order use the lookup index whatever the database's collation.
 func (s *Schema) ixDDL() []string {
 	t := `library.` + pgx.Identifier{s.IxTable()}.Sanitize()
 	return []string{
@@ -55,10 +77,16 @@ func (s *Schema) ixDDL() []string {
 	namespace text NOT NULL,
 	name      text NOT NULL,
 	ix        text NOT NULL,
-	value     text NOT NULL,
+	value     text COLLATE "C" NOT NULL,
 	PRIMARY KEY (namespace, name, ix, value)
 )`,
 		`CREATE INDEX IF NOT EXISTS ` + pgx.Identifier{s.IxTable() + "_lookup"}.Sanitize() + ` ON ` + t + ` (ix, value)`,
+		`CREATE TABLE IF NOT EXISTS library.` + pgx.Identifier{s.ixvTable()}.Sanitize() + ` (
+	namespace text   NOT NULL,
+	name      text   NOT NULL,
+	version   bigint NOT NULL,
+	PRIMARY KEY (namespace, name)
+)`,
 	}
 }
 
@@ -66,122 +94,333 @@ func (s *Schema) ixDDL() []string {
 // has none: the index tables serve the JSON storage's reads.
 var ErrIndexNative = errors.New("library: the index tables are the JSON storage's")
 
-func (s *Store) ixQualified(sch *Schema) (string, error) {
+// ErrIndexFenced is a write by an indexer whose term another has taken
+// over: a deposed leader's, refused whole.
+var ErrIndexFenced = errors.New("library: another indexer holds the kind's index rows")
+
+func (s *Store) ixQualified(sch *Schema) (ix, ixv string, err error) {
 	if s.storage == StorageNative {
-		return "", ErrIndexNative
+		return "", "", ErrIndexNative
 	}
-	return `library.` + pgx.Identifier{sch.IxTable()}.Sanitize(), nil
+	return `library.` + pgx.Identifier{sch.IxTable()}.Sanitize(), `library.` + pgx.Identifier{sch.ixvTable()}.Sanitize(), nil
 }
 
+// ixStatements counts the statements the index writes sent, for the test
+// that pins a page's.
+var ixStatements atomic.Int64
+
 // IndexRow is one object's index values: by index name, the values it is
-// indexed under. A Gone object's rows go.
+// indexed under, computed from the object at Version. A Gone object's rows
+// go; its Version is the delete's sequence number.
 type IndexRow struct {
 	Namespace, Name string
+	Version         int64
 	Values          map[string][]string
 	Gone            bool
 }
 
-// PutIndex writes rows in one transaction: each named object's rows are
-// replaced by its values (a Gone object's deleted), and the kind is
-// recorded as indexed through the version through.
-func (s *Store) PutIndex(ctx context.Context, sch *Schema, rows []IndexRow, through int64) error {
-	t, err := s.ixQualified(sch)
+// IndexVersion is an index's stored state: the version of the extractor
+// its rows were computed by, and whether they are being rebuilt.
+type IndexVersion struct {
+	Version    int
+	Rebuilding bool
+}
+
+// IndexTerm is a writer's term over a kind's index rows.
+type IndexTerm struct {
+	// Epoch fences every earlier writer: their next write is refused.
+	Epoch int64
+	// Indexed is the kind's version the rows are indexed through.
+	Indexed int64
+	// Versions is each stored index's state, by name.
+	Versions map[string]IndexVersion
+}
+
+// IndexStart begins a writer's term over the kind's index rows: it raises
+// the kind's epoch and reads where the rows are indexed through in the
+// same statement, so a writer that committed before it is behind that
+// point and one that commits after it is refused (ErrIndexFenced).
+func (s *Store) IndexStart(ctx context.Context, sch *Schema) (IndexTerm, error) {
+	if _, _, err := s.ixQualified(sch); err != nil {
+		return IndexTerm{}, err
+	}
+	var term IndexTerm
+	if err := s.db.QueryRowContext(ctx, `INSERT INTO library.ix_state AS st (kind, indexed, epoch) VALUES ($1, 0, 1)
+		ON CONFLICT (kind) DO UPDATE SET epoch = st.epoch + 1 RETURNING epoch, indexed`, sch.GVK.Kind).Scan(&term.Epoch, &term.Indexed); err != nil {
+		return IndexTerm{}, fmt.Errorf("library: start the %s index: %w", sch.GVK.Kind, err)
+	}
+	versions, err := s.indexVersions(ctx, sch)
+	if err != nil {
+		return IndexTerm{}, err
+	}
+	term.Versions = versions
+	return term, nil
+}
+
+func (s *Store) indexVersions(ctx context.Context, sch *Schema) (map[string]IndexVersion, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT ix, version, rebuilding FROM library.ix_version WHERE kind = $1`, sch.GVK.Kind)
+	if err != nil {
+		return nil, fmt.Errorf("library: the %s index versions: %w", sch.GVK.Kind, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]IndexVersion{}
+	for rows.Next() {
+		var name string
+		var v IndexVersion
+		if err := rows.Scan(&name, &v.Version, &v.Rebuilding); err != nil {
+			return nil, fmt.Errorf("library: the %s index versions: %w", sch.GVK.Kind, err)
+		}
+		out[name] = v
+	}
+	return out, rows.Err()
+}
+
+// IndexState is where the kind's index rows are indexed through (0 when
+// never indexed) and each index's stored state.
+func (s *Store) IndexState(ctx context.Context, sch *Schema) (indexed int64, versions map[string]IndexVersion, err error) {
+	if _, _, err := s.ixQualified(sch); err != nil {
+		return 0, nil, err
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT indexed FROM library.ix_state WHERE kind = $1`, sch.GVK.Kind).Scan(&indexed)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, nil, fmt.Errorf("library: index state of %s: %w", sch.GVK.Kind, err)
+	}
+	versions, err = s.indexVersions(ctx, sch)
+	return indexed, versions, err
+}
+
+// IndexUsable reports whether a reader off the leader may read index ix of
+// the kind: it is known and not being rebuilt.
+func (s *Store) IndexUsable(ctx context.Context, sch *Schema, ix string) (bool, error) {
+	if _, _, err := s.ixQualified(sch); err != nil {
+		return false, err
+	}
+	var rebuilding bool
+	err := s.db.QueryRowContext(ctx, `SELECT rebuilding FROM library.ix_version WHERE kind = $1 AND ix = $2`, sch.GVK.Kind, ix).Scan(&rebuilding)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("library: is the %s index %s usable: %w", sch.GVK.Kind, ix, err)
+	}
+	return !rebuilding, nil
+}
+
+// fence holds the kind's state row for the transaction, refusing a writer
+// whose term is over.
+func fence(ctx context.Context, tx *sql.Tx, sch *Schema, epoch int64) error {
+	var held int64
+	err := tx.QueryRowContext(ctx, `SELECT epoch FROM library.ix_state WHERE kind = $1 FOR UPDATE`, sch.GVK.Kind).Scan(&held)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && held != epoch) {
+		return ErrIndexFenced
+	}
+	return err
+}
+
+// ResetIndexes empties the rows of the changed indexes, records each at
+// its new version as being rebuilt, and removes the rows and state of the
+// gone ones; the other indexes keep theirs.
+func (s *Store) ResetIndexes(ctx context.Context, sch *Schema, epoch int64, changed map[string]int, gone []string) error {
+	t, _, err := s.ixQualified(sch)
 	if err != nil {
 		return err
+	}
+	names := append([]string(nil), gone...)
+	for name := range changed {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("library: reset the %s indexes: %w", sch.GVK.Kind, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fence(ctx, tx, sch, epoch); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE ix = ANY($1)`, names); err != nil {
+		return fmt.Errorf("library: reset the %s indexes: %w", sch.GVK.Kind, err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM library.ix_version WHERE kind = $1 AND ix = ANY($2)`, sch.GVK.Kind, gone); err != nil {
+		return fmt.Errorf("library: reset the %s indexes: %w", sch.GVK.Kind, err)
+	}
+	for name, version := range changed {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO library.ix_version (kind, ix, version, rebuilding) VALUES ($1, $2, $3, true)
+			ON CONFLICT (kind, ix) DO UPDATE SET version = $3, rebuilding = true`, sch.GVK.Kind, name, version); err != nil {
+			return fmt.Errorf("library: reset the %s indexes: %w", sch.GVK.Kind, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("library: reset the %s indexes: %w", sch.GVK.Kind, err)
+	}
+	return nil
+}
+
+// IndexesBuilt records the named indexes' rebuilds as done.
+func (s *Store) IndexesBuilt(ctx context.Context, sch *Schema, epoch int64, names []string) error {
+	if _, _, err := s.ixQualified(sch); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("library: the %s indexes built: %w", sch.GVK.Kind, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fence(ctx, tx, sch, epoch); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE library.ix_version SET rebuilding = false WHERE kind = $1 AND ix = ANY($2)`, sch.GVK.Kind, names); err != nil {
+		return fmt.Errorf("library: the %s indexes built: %w", sch.GVK.Kind, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("library: the %s indexes built: %w", sch.GVK.Kind, err)
+	}
+	return nil
+}
+
+// PutIndex writes a page of rows in one transaction under the writer's
+// term (epoch), in at most four statements whatever the page's size -- the
+// fenced state update, then the versions, the deletes and the inserts, each
+// set-based: each object's version is advanced, its rows replaced by its values (a Gone
+// object's deleted), and the kind recorded as indexed through the version
+// through. An object whose stored version is not below its row's is left
+// alone: a write never goes back. With only set (a rebuild of those
+// indexes), only those indexes' rows are replaced, an equal version is
+// written again, and through is 0 (a rebuild moves nothing forward).
+func (s *Store) PutIndex(ctx context.Context, sch *Schema, epoch int64, rows []IndexRow, only []string, through int64) error {
+	t, tv, err := s.ixQualified(sch)
+	if err != nil {
+		return err
+	}
+	// One row per object, its highest version: the upsert may touch an
+	// object once.
+	last := map[[2]string]IndexRow{}
+	for _, r := range rows {
+		k := [2]string{r.Namespace, r.Name}
+		if was, ok := last[k]; !ok || r.Version >= was.Version {
+			last[k] = r
+		}
+	}
+	var nss, names []string
+	var versions []int64
+	for k, r := range last {
+		nss, names, versions = append(nss, k[0]), append(names, k[1]), append(versions, r.Version)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("library: index %s: %w", sch.GVK.Kind, err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, r := range rows {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE namespace = $1 AND name = $2`, r.Namespace, r.Name); err != nil {
-			return fmt.Errorf("library: index %s %s/%s: %w", sch.GVK.Kind, r.Namespace, r.Name, err)
+	exec := func(q string, args ...any) (*sql.Rows, error) {
+		ixStatements.Add(1)
+		return tx.QueryContext(ctx, q, args...)
+	}
+	// The fence first (the architect, 2026-12-01): the state row is locked
+	// and the term checked before any row is written, so writes to the kind
+	// are ordered by that lock from their first statement and a fenced
+	// writer writes nothing. The rows' advance rides the same statement and
+	// goes with a rollback.
+	state, err := exec(`UPDATE library.ix_state SET indexed = greatest(indexed, $2) WHERE kind = $1 AND epoch = $3 RETURNING kind`,
+		sch.GVK.Kind, through, epoch)
+	if err != nil {
+		return fmt.Errorf("library: index %s: %w", sch.GVK.Kind, err)
+	}
+	held := state.Next()
+	if err := state.Close(); err != nil {
+		return fmt.Errorf("library: index %s: %w", sch.GVK.Kind, err)
+	}
+	if !held {
+		return ErrIndexFenced
+	}
+	if len(last) > 0 {
+		guard := `<`
+		if only != nil {
+			guard = `<=`
 		}
-		if r.Gone {
-			continue
+		advanced, err := exec(`INSERT INTO `+tv+` AS v (namespace, name, version)
+			SELECT * FROM unnest($1::text[], $2::text[], $3::bigint[])
+			ON CONFLICT (namespace, name) DO UPDATE SET version = EXCLUDED.version WHERE v.version `+guard+` EXCLUDED.version
+			RETURNING namespace, name`, nss, names, versions)
+		if err != nil {
+			return fmt.Errorf("library: index %s: %w", sch.GVK.Kind, err)
 		}
-		names := make([]string, 0, len(r.Values))
-		for ix := range r.Values {
-			names = append(names, ix)
+		var keepNS, keepName []string
+		for advanced.Next() {
+			var ns, name string
+			if err := advanced.Scan(&ns, &name); err != nil {
+				_ = advanced.Close()
+				return fmt.Errorf("library: index %s: %w", sch.GVK.Kind, err)
+			}
+			keepNS, keepName = append(keepNS, ns), append(keepName, name)
 		}
-		sort.Strings(names)
-		for _, ix := range names {
-			for _, v := range r.Values[ix] {
-				if _, err := tx.ExecContext(ctx, `INSERT INTO `+t+` (namespace, name, ix, value) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-					r.Namespace, r.Name, ix, v); err != nil {
-					return fmt.Errorf("library: index %s %s/%s: %w", sch.GVK.Kind, r.Namespace, r.Name, err)
+		if err := advanced.Close(); err != nil {
+			return fmt.Errorf("library: index %s: %w", sch.GVK.Kind, err)
+		}
+		if len(keepNS) > 0 {
+			del := `DELETE FROM ` + t + ` WHERE (namespace, name) IN (SELECT * FROM unnest($1::text[], $2::text[]))`
+			args := []any{keepNS, keepName}
+			if only != nil {
+				del += ` AND ix = ANY($3)`
+				args = append(args, only)
+			}
+			if err := run(exec, del, args...); err != nil {
+				return fmt.Errorf("library: index %s: %w", sch.GVK.Kind, err)
+			}
+			var vNS, vName, vIx, vValue []string
+			keep := map[string]bool{}
+			for _, ix := range only {
+				keep[ix] = true
+			}
+			for i := range keepNS {
+				r := last[[2]string{keepNS[i], keepName[i]}]
+				if r.Gone {
+					continue
+				}
+				for ix, values := range r.Values {
+					if only != nil && !keep[ix] {
+						continue
+					}
+					for _, v := range values {
+						vNS, vName, vIx, vValue = append(vNS, r.Namespace), append(vName, r.Name), append(vIx, ix), append(vValue, v)
+					}
+				}
+			}
+			if len(vNS) > 0 {
+				if err := run(exec, `INSERT INTO `+t+` (namespace, name, ix, value)
+					SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) ON CONFLICT DO NOTHING`, vNS, vName, vIx, vValue); err != nil {
+					return fmt.Errorf("library: index %s: %w", sch.GVK.Kind, err)
 				}
 			}
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE library.ix_state SET indexed = greatest(indexed, $2) WHERE kind = $1`, sch.GVK.Kind, through); err != nil {
-		return fmt.Errorf("library: index %s: %w", sch.GVK.Kind, err)
-	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("library: index %s: %w", sch.GVK.Kind, err)
 	}
 	return nil
 }
 
-// IndexState is the version of the set of functions the kind's index rows
-// were computed by ("" when never indexed) and the kind's version they are
-// indexed through.
-func (s *Store) IndexState(ctx context.Context, sch *Schema) (setVersion string, indexed int64, err error) {
-	if _, err := s.ixQualified(sch); err != nil {
-		return "", 0, err
-	}
-	err = s.db.QueryRowContext(ctx, `SELECT set_version, indexed FROM library.ix_state WHERE kind = $1`, sch.GVK.Kind).Scan(&setVersion, &indexed)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", 0, nil
-	}
-	if err != nil {
-		return "", 0, fmt.Errorf("library: index state of %s: %w", sch.GVK.Kind, err)
-	}
-	return setVersion, indexed, nil
-}
-
-// ResetIndex empties the kind's index rows for a new set of functions
-// (setVersion), indexed through nothing: the indexer computes every row
-// again.
-func (s *Store) ResetIndex(ctx context.Context, sch *Schema, setVersion string) error {
-	t, err := s.ixQualified(sch)
+// run sends a statement that answers no rows.
+func run(exec func(string, ...any) (*sql.Rows, error), q string, args ...any) error {
+	rows, err := exec(q, args...)
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("library: reset the %s index: %w", sch.GVK.Kind, err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	for _, stmt := range []struct {
-		q    string
-		args []any
-	}{
-		{`DELETE FROM ` + t, nil},
-		{`INSERT INTO library.ix_state (kind, set_version, indexed) VALUES ($1, $2, 0)
-			ON CONFLICT (kind) DO UPDATE SET set_version = $2, indexed = 0`, []any{sch.GVK.Kind, setVersion}},
-	} {
-		if _, err := tx.ExecContext(ctx, stmt.q, stmt.args...); err != nil {
-			return fmt.Errorf("library: reset the %s index: %w", sch.GVK.Kind, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("library: reset the %s index: %w", sch.GVK.Kind, err)
-	}
-	return nil
+	return rows.Close()
 }
 
-// IndexOrphans deletes the index rows of objects that are no longer there
-// (an anti-join): what a catch-up by version cannot see, a delete.
+// IndexOrphans deletes the index rows and versions of objects that are no
+// longer there (an anti-join): what a catch-up by version cannot see, a
+// delete. Safe for any writer: an orphan is wrong under every term.
 func (s *Store) IndexOrphans(ctx context.Context, sch *Schema) error {
-	t, err := s.ixQualified(sch)
+	t, tv, err := s.ixQualified(sch)
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM `+t+` ix WHERE NOT EXISTS (
-		SELECT 1 FROM library.`+sch.Table+` o WHERE o.namespace = ix.namespace AND o.name = ix.name)`); err != nil {
-		return fmt.Errorf("library: drop the %s index's orphans: %w", sch.GVK.Kind, err)
+	for _, q := range []string{t, tv} {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM `+q+` ix WHERE NOT EXISTS (
+			SELECT 1 FROM library.`+sch.Table+` o WHERE o.namespace = ix.namespace AND o.name = ix.name)`); err != nil {
+			return fmt.Errorf("library: drop the %s index's orphans: %w", sch.GVK.Kind, err)
+		}
 	}
 	return nil
 }
@@ -189,7 +428,7 @@ func (s *Store) IndexOrphans(ctx context.Context, sch *Schema) error {
 // IndexKeys answers the keys of the kind's objects indexed under ix with
 // value (of one namespace when it is named), in the apiserver's order.
 func (s *Store) IndexKeys(ctx context.Context, sch *Schema, namespace, ix, value string) ([]types.NamespacedName, error) {
-	t, err := s.ixQualified(sch)
+	t, _, err := s.ixQualified(sch)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +456,56 @@ func (s *Store) IndexKeys(ctx context.Context, sch *Schema, namespace, ix, value
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Namespace+"/"+out[i].Name < out[j].Namespace+"/"+out[j].Name })
 	return out, nil
+}
+
+// IndexFirst answers up to limit keys of the kind's objects indexed under
+// ix with a value that starts with prefix, in value order (bytewise: the
+// column's collation is "C"), of one namespace when it is named: the
+// oldest first of an index whose values end in a fixed-width UTC time.
+func (s *Store) IndexFirst(ctx context.Context, sch *Schema, namespace, ix, prefix string, limit int) ([]types.NamespacedName, error) {
+	t, _, err := s.ixQualified(sch)
+	if err != nil {
+		return nil, err
+	}
+	q := `SELECT namespace, name FROM ` + t + ` WHERE ix = $1 AND value >= $2`
+	args := []any{ix, prefix}
+	if upper, ok := prefixUpper(prefix); ok {
+		q += ` AND value < $3`
+		args = append(args, upper)
+	}
+	if namespace != "" {
+		args = append(args, namespace)
+		q += fmt.Sprintf(` AND namespace = $%d`, len(args))
+	}
+	args = append(args, limit)
+	q += fmt.Sprintf(` ORDER BY value, namespace, name LIMIT $%d`, len(args))
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("library: %s first by %s: %w", sch.GVK.Kind, ix, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []types.NamespacedName
+	for rows.Next() {
+		var k types.NamespacedName
+		if err := rows.Scan(&k.Namespace, &k.Name); err != nil {
+			return nil, fmt.Errorf("library: %s first by %s: %w", sch.GVK.Kind, ix, err)
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+// prefixUpper is the least string above every string that starts with
+// prefix, bytewise; none for an empty prefix or one of 0xff bytes only.
+func prefixUpper(prefix string) (string, bool) {
+	b := []byte(prefix)
+	for i := len(b) - 1; i >= 0; i-- {
+		if b[i] < 0xff {
+			b[i]++
+			return string(b[:i+1]), true
+		}
+	}
+	return "", false
 }
 
 // RowsSince answers up to limit of the kind's objects whose version is

@@ -164,3 +164,7 @@ func KeysSQL(sch *Schema, namespace string, field fields.Selector, label labels.
 	q, _, _ := sch.keysQuery(namespace, selection{labels: label, fields: field})
 	return q
 }
+
+// IndexStatementsForTest is how many statements the index writes have
+// sent (B2b: a page is at most four).
+func IndexStatementsForTest() int64 { return ixStatements.Load() }

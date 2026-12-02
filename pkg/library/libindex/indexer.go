@@ -20,7 +20,9 @@ package libindex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -39,10 +41,12 @@ import (
 const catchUpPage = 500
 
 // Indexer keeps each registered kind's index rows from its change feed: a
-// leader-only runnable. At its start a kind whose set of indexes changed is
-// emptied; then it catches up by version from where its rows are indexed
-// through, drops the rows of objects gone meanwhile, is Ready, and follows
-// the feed from the head it read before the catch-up.
+// leader-only runnable. Each start of a kind takes a new term (the epoch
+// that fences any earlier writer, B2b); an index whose extractor's version
+// changed is emptied and rebuilt alone, the others caught up by version
+// from where the rows are indexed through; the rows of objects gone
+// meanwhile are dropped; then the kind is Ready and the feed followed from
+// the head read before the catch-up.
 type Indexer struct {
 	Store  *library.Store
 	Scheme *runtime.Scheme
@@ -101,16 +105,22 @@ func (ix *Indexer) Start(ctx context.Context) error {
 }
 
 // run keeps one kind's rows: it retries its start until it succeeds, then
-// follows the feed until ctx ends.
+// follows the feed until ctx ends or another indexer takes the kind over.
 func (ix *Indexer) run(ctx context.Context, gvk schema.GroupVersionKind, sch *library.Schema, ready chan struct{}) {
 	log := logging.FromContext(ctx)
-	var head int64
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var term started
 	for {
 		var err error
-		if head, err = ix.start(ctx, gvk, sch); err == nil {
+		if term, err = ix.start(ctx, gvk, sch); err == nil {
 			break
 		}
 		if ctx.Err() != nil {
+			return
+		}
+		if errors.Is(err, library.ErrIndexFenced) {
+			log.Info("another indexer holds the kind's index rows", "kind", gvk.Kind)
 			return
 		}
 		log.Error("the index could not catch up; it is tried again", "kind", gvk.Kind, "err", err)
@@ -120,12 +130,22 @@ func (ix *Indexer) run(ctx context.Context, gvk schema.GroupVersionKind, sch *li
 		case <-time.After(5 * time.Second):
 		}
 	}
+	metrics.LibraryFeedCatchups.WithLabelValues(gvk.Kind, consumer, "start").Inc()
+	log.Info("the index caught up", "kind", gvk.Kind, "rows", term.rows, "head", term.head)
 	close(ready)
 	fns := ix.registry().Registered(gvk)
+	epoch := term.epoch
 	var behind time.Time
 	lag := metrics.LibraryIndexLag.WithLabelValues(gvk.Kind)
+	fenced := func(err error) error {
+		if errors.Is(err, library.ErrIndexFenced) {
+			log.Info("another indexer took the kind's index rows over", "kind", gvk.Kind)
+			stop()
+		}
+		return err
+	}
 	follower := &libfeed.Follower{
-		Store: ix.Store, Schema: sch, Poll: ix.Poll,
+		Store: ix.Store, Schema: sch, Poll: ix.Poll, Consumer: consumer,
 		Handle: func(ctx context.Context, changes []library.Change, next int64) error {
 			if behind.IsZero() {
 				behind = time.Now()
@@ -134,7 +154,7 @@ func (ix *Indexer) run(ctx context.Context, gvk schema.GroupVersionKind, sch *li
 			rows := make([]library.IndexRow, 0, len(changes))
 			for _, c := range changes {
 				if c.Op == 'D' {
-					rows = append(rows, library.IndexRow{Namespace: c.Namespace, Name: c.Name, Gone: true})
+					rows = append(rows, library.IndexRow{Namespace: c.Namespace, Name: c.Name, Version: c.Version, Gone: true})
 					continue
 				}
 				row, err := ix.indexRow(gvk, fns, c.Raw)
@@ -143,79 +163,148 @@ func (ix *Indexer) run(ctx context.Context, gvk schema.GroupVersionKind, sch *li
 				}
 				rows = append(rows, row)
 			}
-			return ix.put(ctx, sch, rows, next)
+			return fenced(ix.put(ctx, sch, epoch, rows, nil, next))
 		},
-		Expired: func(ctx context.Context) (int64, error) { return ix.start(ctx, gvk, sch) },
+		Expired: func(ctx context.Context) (int64, error) {
+			t, err := ix.start(ctx, gvk, sch)
+			if err != nil {
+				return 0, fenced(err)
+			}
+			epoch = t.epoch
+			log.Info("the index caught up past the feed's trim", "kind", gvk.Kind, "rows", t.rows)
+			return t.head, nil
+		},
 		Idle: func() {
 			behind = time.Time{}
 			lag.Set(0)
 		},
 	}
-	follower.Run(ctx, head)
+	follower.Run(ctx, term.head)
 }
 
-// start brings the kind's rows up to its table: emptied when its set of
-// indexes changed, caught up by version from where they are indexed
-// through, the rows of objects gone meanwhile dropped. It answers the head
-// read before the catch-up, from which the feed is followed.
-func (ix *Indexer) start(ctx context.Context, gvk schema.GroupVersionKind, sch *library.Schema) (int64, error) {
+// consumer is the indexer's name in the feed's catch-up count.
+const consumer = "index"
+
+// started is a start's outcome: the head the feed is followed from, the
+// term's epoch, and the rows the catch-up wrote.
+type started struct {
+	head, epoch int64
+	rows        int
+}
+
+// start brings the kind's rows up to its table under a new term: an index
+// whose extractor's version changed (or whose last rebuild did not finish)
+// is emptied, the others keep their rows; every index is caught up by
+// version from where the rows are indexed through; the changed ones are
+// then rebuilt alone from the first version; the rows of objects gone
+// meanwhile are dropped. It answers the head read before the catch-up,
+// from which the feed is followed.
+func (ix *Indexer) start(ctx context.Context, gvk schema.GroupVersionKind, sch *library.Schema) (started, error) {
 	reg := ix.registry()
-	set := reg.SetVersion(gvk)
-	stored, indexed, err := ix.Store.IndexState(ctx, sch)
+	term, err := ix.Store.IndexStart(ctx, sch)
 	if err != nil {
-		return 0, err
+		return started{}, err
 	}
-	if stored != set {
-		if err := ix.Store.ResetIndex(ctx, sch, set); err != nil {
-			return 0, err
+	want := reg.Versions(gvk)
+	changed := map[string]int{}
+	for name, v := range want {
+		if st, ok := term.Versions[name]; !ok || st.Version != v || st.Rebuilding {
+			changed[name] = v
 		}
-		indexed = 0
+	}
+	var gone []string
+	for name := range term.Versions {
+		if _, ok := want[name]; !ok {
+			gone = append(gone, name)
+		}
+	}
+	if len(changed)+len(gone) > 0 {
+		if err := ix.Store.ResetIndexes(ctx, sch, term.Epoch, changed, gone); err != nil {
+			return started{}, err
+		}
 	}
 	head, err := ix.Store.Head(ctx, sch)
 	if err != nil {
-		return 0, err
+		return started{}, err
 	}
 	fns := reg.Registered(gvk)
-	for {
-		page, err := ix.Store.RowsSince(ctx, sch, indexed, catchUpPage)
+	rows, err := ix.catchUp(ctx, gvk, sch, term.Epoch, fns, term.Indexed, nil)
+	if err != nil {
+		return started{}, err
+	}
+	if len(changed) > 0 {
+		began := time.Now()
+		only := make([]string, 0, len(changed))
+		subset := map[string]Func{}
+		for name := range changed {
+			only = append(only, name)
+			subset[name] = fns[name]
+		}
+		sort.Strings(only)
+		rebuilt, err := ix.catchUp(ctx, gvk, sch, term.Epoch, subset, 0, only)
 		if err != nil {
-			return 0, err
+			return started{}, err
+		}
+		if err := ix.Store.IndexesBuilt(ctx, sch, term.Epoch, only); err != nil {
+			return started{}, err
+		}
+		took := time.Since(began)
+		metrics.LibraryIndexRebuildSeconds.WithLabelValues(gvk.Kind).Set(took.Seconds())
+		logging.FromContext(ctx).Info("rebuilt the kind's changed indexes", "kind", gvk.Kind, "indexes", only, "rows", rebuilt, "took", took)
+		rows += rebuilt
+	}
+	if err := ix.Store.IndexOrphans(ctx, sch); err != nil {
+		return started{}, err
+	}
+	return started{head: head, epoch: term.Epoch, rows: rows}, nil
+}
+
+// catchUp writes the rows of every object whose version is above from, in
+// pages, under fns: all of the kind's indexes, or (only set) a rebuild of
+// those alone, which moves nothing forward.
+func (ix *Indexer) catchUp(ctx context.Context, gvk schema.GroupVersionKind, sch *library.Schema, epoch int64, fns map[string]Func, from int64, only []string) (int, error) {
+	n := 0
+	for {
+		page, err := ix.Store.RowsSince(ctx, sch, from, catchUpPage)
+		if err != nil {
+			return n, err
 		}
 		if len(page) == 0 {
-			break
+			return n, nil
 		}
 		rows := make([]library.IndexRow, 0, len(page))
 		for _, raw := range page {
 			row, err := ix.indexRow(gvk, fns, raw)
 			if err != nil {
-				return 0, err
+				return n, err
 			}
 			rows = append(rows, row)
 		}
-		indexed = page[len(page)-1].Version
-		if err := ix.put(ctx, sch, rows, indexed); err != nil {
-			return 0, err
+		from = page[len(page)-1].Version
+		through := from
+		if only != nil {
+			through = 0
 		}
+		if err := ix.put(ctx, sch, epoch, rows, only, through); err != nil {
+			return n, err
+		}
+		n += len(rows)
 		if len(page) < catchUpPage {
-			break
+			return n, nil
 		}
 	}
-	if err := ix.Store.IndexOrphans(ctx, sch); err != nil {
-		return 0, err
-	}
-	return head, nil
 }
 
-func (ix *Indexer) put(ctx context.Context, sch *library.Schema, rows []library.IndexRow, through int64) error {
-	if err := ix.Store.PutIndex(ctx, sch, rows, through); err != nil {
+func (ix *Indexer) put(ctx context.Context, sch *library.Schema, epoch int64, rows []library.IndexRow, only []string, through int64) error {
+	if err := ix.Store.PutIndex(ctx, sch, epoch, rows, only, through); err != nil {
 		return err
 	}
 	metrics.LibraryIndexRowsWritten.WithLabelValues(sch.GVK.Kind).Add(float64(len(rows)))
 	return nil
 }
 
-// indexRow is one object's values under every index of its kind, decoded
-// into its Go type as an informer's index saw it.
+// indexRow is one object's values under every index of fns, decoded into
+// its Go type as an informer's index saw it, at the object's version.
 func (ix *Indexer) indexRow(gvk schema.GroupVersionKind, fns map[string]Func, raw library.Raw) (library.IndexRow, error) {
 	var obj client.Object
 	if typed, err := ix.Scheme.New(gvk); err == nil {
@@ -227,9 +316,9 @@ func (ix *Indexer) indexRow(gvk schema.GroupVersionKind, fns map[string]Func, ra
 		obj = &unstructured.Unstructured{}
 	}
 	if err := json.Unmarshal(raw.Body, obj); err != nil {
-		return library.IndexRow{}, fmt.Errorf("libindex: decode %s %s/%s: %w", gvk.Kind, raw.Namespace, raw.Name, err)
+		return library.IndexRow{}, fmt.Errorf("libindex: decode %s %s/%s at %d: %w", gvk.Kind, raw.Namespace, raw.Name, raw.Version, err)
 	}
-	row := library.IndexRow{Namespace: raw.Namespace, Name: raw.Name, Values: map[string][]string{}}
+	row := library.IndexRow{Namespace: raw.Namespace, Name: raw.Name, Version: raw.Version, Values: map[string][]string{}}
 	for name, fn := range fns {
 		row.Values[name] = fn(obj)
 	}
