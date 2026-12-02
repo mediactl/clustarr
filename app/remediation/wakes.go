@@ -599,6 +599,9 @@ func (w *wakeTable) tagHandler(name string, h handler.TypedEventHandler[client.O
 func (t taggedHandler) Create(ctx context.Context, e event.TypedCreateEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
 	name := t.name
 	if e.IsInInitialList {
+		if !initialListWakes(t.w.startMode()) {
+			return // a resumed start's work is its plan (D4)
+		}
 		name += StartSuffix
 	}
 	t.h.Create(ctx, e, t.w.tag(q, name))

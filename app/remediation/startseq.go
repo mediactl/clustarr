@@ -83,6 +83,19 @@ func (g *StartGate) IsOpen() bool {
 	}
 }
 
+// initialListWakes reports whether the cache's initial list wakes keys in a
+// start of mode (D4): under full it does, the start-up pass; under resume
+// the start's work is its plan, and the list wakes nothing.
+func initialListWakes(mode StartMode) bool { return mode != StartResume }
+
+// startMode is the table's start mode; full for a table no reconciler set.
+func (w *wakeTable) startMode() StartMode {
+	if w == nil || w.mode == "" {
+		return StartFull
+	}
+	return w.mode
+}
+
 // planReasons is every reason a plan queues a key under: each is a trigger
 // the loop registers (TriggerNames), and the recovery of each is the next
 // start's plan.

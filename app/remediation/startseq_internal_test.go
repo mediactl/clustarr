@@ -39,7 +39,11 @@ type syncQueue struct {
 
 func (q *syncQueue) Add(k Key)                       { q.mu.Lock(); q.keys = append(q.keys, k); q.mu.Unlock() }
 func (q *syncQueue) AddAfter(k Key, _ time.Duration) { q.Add(k) }
-func (q *syncQueue) added() []Key                    { q.mu.Lock(); defer q.mu.Unlock(); return append([]Key{}, q.keys...) }
+func (q *syncQueue) added() []Key {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return append([]Key{}, q.keys...)
+}
 
 // TestTheLoaderReadsAtItsStart (the ADR-0025 batch, D3; the architect): a
 // resumed start's due key is the loader's, so its first read is at the

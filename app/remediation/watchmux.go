@@ -232,6 +232,13 @@ func (m *watchMux) dealt(o client.Object, initial, deleted bool, seq int64, name
 func (m *watchMux) Create(ctx context.Context, e event.TypedCreateEvent[client.Object], q workqueue.TypedRateLimitingInterface[Key]) {
 	var named []Key
 	at, seq := m.at(e.Object, e.IsInInitialList, &named)
+	if e.IsInInitialList && !initialListWakes(m.w.startMode()) {
+		// A resumed start's work is its plan (D4): the list is dealt with
+		// -- its first versions and its floor's bookkeeping -- and wakes
+		// nothing.
+		m.dealt(e.Object, true, false, seq, named)
+		return
+	}
 	for i := range m.subs {
 		s := &m.subs[i]
 		if !passes(s.predicates, func(p predicate.Predicate) bool { return p.Create(e) }) {
