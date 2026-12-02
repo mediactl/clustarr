@@ -23,6 +23,8 @@ import (
 	"reflect"
 	"sync"
 
+	"github.com/mediactl/clustarr/pkg/k8s"
+
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -191,8 +193,25 @@ func (s *notedSubResource) Patch(ctx context.Context, obj client.Object, patch c
 func (s *notedSubResource) Apply(ctx context.Context, ac runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption) error {
 	before := s.c.versionBefore(ctx, ac)
 	err := s.SubResourceWriter.Apply(ctx, ac, opts...)
-	s.c.moved(ctx, err, before, appliedVersion(ac), "apply")
+	s.c.moved(ctx, err, before, appliedVersion(ac), statusApplyWriter(opts))
 	return err
+}
+
+// writerChildProvider is a pass's write of its children's provider fields:
+// a status apply under catalog-series (an Episode's title, air date, ...)
+// or catalog-fanout (an Issue's), which write nothing else.
+const writerChildProvider = "child-provider"
+
+// statusApplyWriter names a status apply in the pass's record: a child's
+// provider fields by their field manager, any other "apply".
+func statusApplyWriter(opts []client.SubResourceApplyOption) string {
+	var o client.SubResourceApplyOptions
+	o.ApplyOpts(opts)
+	switch k8s.FieldManager(o.FieldManager) {
+	case k8s.ManagerCatalogSeries, k8s.ManagerCatalogFanout:
+		return writerChildProvider
+	}
+	return "apply"
 }
 
 type notedSubResourceClient struct {
