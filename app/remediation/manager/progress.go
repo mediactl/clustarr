@@ -149,6 +149,16 @@ func (s storeStart) Due(ctx context.Context, until time.Time) ([]remediation.Key
 	return loopKeys(keys), nil
 }
 
+// DueAt is the due loader's read (remediation.DueReader): the keys due by
+// until, earliest first, with their due times.
+func (s storeStart) DueAt(ctx context.Context, until time.Time, limit int) ([]remediation.Key, []time.Time, error) {
+	keys, dues, err := s.p.Due(ctx, until, limit)
+	if err != nil {
+		return nil, nil, err
+	}
+	return loopKeys(keys), dues, nil
+}
+
 // schemaOf is kind's schema in the store.
 func (s storeStart) schemaOf(kind string) (*library.Schema, error) {
 	for gk, sch := range s.store.Schemas() {

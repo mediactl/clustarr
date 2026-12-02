@@ -641,12 +641,17 @@ func (p *Progress) HandledOf(ctx context.Context, kind string) (map[Key]string, 
 	return out, rows.Err()
 }
 
+// dueQuery reads the keys due by $1, earliest first, at most $2: a range
+// of the partial index progress_next_due, so its cost is the keys due, not
+// the library (the ADR-0025 batch, A1-7; TestTheDueReadIsAnIndexRange).
+const dueQuery = `
+SELECT kind, namespace, name, next_due FROM library.progress
+WHERE next_due IS NOT NULL AND next_due <= $1 ORDER BY next_due LIMIT $2`
+
 // Due is up to limit keys whose next_due is at or before until, earliest
 // first, with when each is due.
 func (p *Progress) Due(ctx context.Context, until time.Time, limit int) ([]Key, []time.Time, error) {
-	rows, err := p.DB.QueryContext(ctx, `
-SELECT kind, namespace, name, next_due FROM library.progress
-WHERE next_due IS NOT NULL AND next_due <= $1 ORDER BY next_due LIMIT $2`, until.UTC(), limit)
+	rows, err := p.DB.QueryContext(ctx, dueQuery, until.UTC(), limit)
 	if err != nil {
 		return nil, nil, fmt.Errorf("library: read the due keys: %w", err)
 	}

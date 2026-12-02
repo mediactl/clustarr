@@ -56,6 +56,9 @@ const (
 	// TriggerPacer is the pacer's version and audit lanes (C3); TriggerAudit
 	// is its on-demand lane (C9). A pass by either stamps audited_at.
 	TriggerPacer = "pacer"
+	// TriggerDue is the due loader's (C2): a key's due time, read from its
+	// progress row. The judge reads it as it reads the timer.
+	TriggerDue = "due"
 	TriggerAudit = "audit"
 	// TriggerError is the pass before returning an error.
 	TriggerError = "error"

@@ -529,7 +529,7 @@ var errReckonedLate = errors.New("the reckoning was made after the first passes 
 // from a cache's initial list, or the timer (an idle item's delayed wake).
 func startPass(triggers []string) bool {
 	for _, t := range triggers {
-		if t != TriggerTimer && !strings.HasSuffix(t, StartSuffix) {
+		if t != TriggerTimer && t != TriggerDue && !strings.HasSuffix(t, StartSuffix) {
 			return false
 		}
 	}
@@ -632,7 +632,7 @@ func timerOnly(triggers []string) bool {
 		return false
 	}
 	for _, t := range triggers {
-		if t != TriggerTimer {
+		if t != TriggerTimer && t != TriggerDue {
 			return false
 		}
 	}

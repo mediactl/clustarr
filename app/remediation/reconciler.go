@@ -221,9 +221,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	// What this pass leaves its next (read when no source asks meanwhile: a
 	// due time's requeue is the timer's, anything sooner a retry), and what
 	// it leaves on record (floors.go).
-	r.wakes.ended(ctx, k, began, info, reconcileResult{
-		after: res.RequeueAfter, timed: res.Priority != nil && *res.Priority == PriorityTimed,
-	}, err, r.wakes.moment())
+	timed := res.Priority != nil && *res.Priority == PriorityTimed
+	r.wakes.ended(ctx, k, began, info, reconcileResult{after: res.RequeueAfter, timed: timed}, err, r.wakes.moment())
+	// A due beyond the loader's window is on the key's progress row now
+	// (ended): the loader brings it back, so the queue does not hold it --
+	// across a restart it would be lost, and for hours it is memory (C2).
+	if timed && err == nil && res.RequeueAfter > dueWindow && r.dueLoader() {
+		res.RequeueAfter, res.Priority = 0, nil
+	}
 	return res, err
 }
 
@@ -706,6 +711,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	b = ws.register(b, mgr.GetCache())
 	r.watched = ws
+	if due, ok := r.Start.(DueReader); ok && r.Progress != nil {
+		b = b.WatchesRawSource(r.wakes.tagSource(TriggerDue, &dueSource{reader: due}))
+	}
 	if r.Progress != nil && r.Start != nil {
 		b = b.WatchesRawSource(r.wakes.tagSource(triggerOwed, owedSource{reader: r.Start}))
 		b = b.WatchesRawSource(r.wakes.tagSource(triggerReckon, reckonSource{keys: r.wakes.reckoned}))
@@ -847,4 +855,11 @@ func (r *Reconciler) forgetTranscode(ctx context.Context, nn types.NamespacedNam
 // itemstatus.MovedFields.
 type statusOf struct {
 	Status *catalogv1alpha1.MediaFileStatus `json:"status"`
+}
+
+// dueLoader reports whether the due loader runs: progress is recorded and
+// the start's reader reads dues. Without it a pass's due stays queued.
+func (r *Reconciler) dueLoader() bool {
+	_, ok := r.Start.(DueReader)
+	return ok && r.Progress != nil
 }
