@@ -332,6 +332,14 @@ var (
 	// projections' values.
 	LibraryProjectionBytes = newGaugeVec("clustarr_library_projection_bytes",
 		"Bytes a library feed source holds of its kind's objects: a hash per projection and the kept values, by kind and consumer.", "kind", "consumer")
+	// The manager's byte cache of library objects (the ADR-0025 batch, E4):
+	// what it holds, and its Gets answered from it or from the store.
+	LibraryCacheBytes = newGaugeVec("clustarr_library_cache_bytes",
+		"Bytes the manager's library byte cache holds: the objects' stored JSON and their keys.")
+	LibraryCacheHits = newCounterVec("clustarr_library_cache_hits_total",
+		"Gets of a library object the manager's byte cache answered, by kind.", "kind")
+	LibraryCacheMisses = newCounterVec("clustarr_library_cache_misses_total",
+		"Gets of a library object the manager's byte cache did not hold, read from the store, by kind.", "kind")
 	LibraryFeedCatchups = newCounterVec("clustarr_library_feed_catchups_total",
 		"Catch-ups of a library kind's change feed by version, by kind, consumer and cause (start, expired).", "kind", "consumer", "cause")
 	// LibraryIndexRebuildSeconds is how long the last rebuild of a kind's

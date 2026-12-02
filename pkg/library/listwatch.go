@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -156,6 +157,21 @@ func (lw *ListerWatcher) object(raw Raw) (client.Object, error) {
 type selection struct {
 	labels labels.Selector
 	fields fields.Selector
+	// indexes are requirements a library index table serves (the ADR-0025
+	// batch, E4): a list only.
+	indexes []indexReq
+	// typed decodes a row as the kind's type, for an index's extractor when
+	// the list is not typed.
+	typed func(Raw) (client.Object, error)
+}
+
+// indexReq is a MatchingFields requirement on a registered index: the rows
+// whose index ix holds value, read through the kind's index table and each
+// checked again with the index's extractor, since the table follows the
+// row by the feed and can still hold a value the row no longer has.
+type indexReq struct {
+	ix, value string
+	fn        func(client.Object) []string
 }
 
 func (lw *ListerWatcher) selection(opts metav1.ListOptions) (selection, error) {
@@ -180,6 +196,20 @@ func (lw *ListerWatcher) selection(opts metav1.ListOptions) (selection, error) {
 func (sel selection) matches(sch *Schema, raw Raw, obj client.Object) (bool, error) {
 	if sel.labels != nil && !sel.labels.Matches(labels.Set(obj.GetLabels())) {
 		return false, nil
+	}
+	if len(sel.indexes) > 0 {
+		typed := obj
+		if sel.typed != nil {
+			var err error
+			if typed, err = sel.typed(raw); err != nil {
+				return false, err
+			}
+		}
+		for _, r := range sel.indexes {
+			if !slices.Contains(r.fn(typed), r.value) {
+				return false, nil
+			}
+		}
 	}
 	if sel.fields == nil || sel.fields.Empty() {
 		return true, nil

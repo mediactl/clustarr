@@ -46,6 +46,8 @@ type ReadClient struct {
 	// cached says the wrapped client reads typed objects from a cache the
 	// store feeds ([Wiring]); a reader of the apiserver itself is not.
 	cached bool
+	// query, when set, reads every library kind from the store (E4).
+	query *Query
 }
 
 var _ client.Client = (*ReadClient)(nil)
@@ -181,7 +183,14 @@ func zero(obj client.Object) error {
 func (s *Store) ListInto(ctx context.Context, sch *Schema, scheme *runtime.Scheme, list client.ObjectList, opts ...client.ListOption) error {
 	lo := client.ListOptions{}
 	lo.ApplyOptions(opts)
-	sel := selection{labels: lo.LabelSelector, fields: lo.FieldSelector}
+	return s.listInto(ctx, sch, scheme, list, lo, nil, true)
+}
+
+// listInto is ListInto with the requirements a library index table serves
+// (E4) taken out of lo's field selector, and the ownership records read
+// when withManaged says.
+func (s *Store) listInto(ctx context.Context, sch *Schema, scheme *runtime.Scheme, list client.ObjectList, lo client.ListOptions, indexes []indexReq, withManaged bool) error {
+	sel := selection{labels: lo.LabelSelector, fields: lo.FieldSelector, indexes: indexes}
 	if sel.fields != nil {
 		if err := sch.checkFieldSelector(sel.fields); err != nil {
 			return err
@@ -189,7 +198,17 @@ func (s *Store) ListInto(ctx context.Context, sch *Schema, scheme *runtime.Schem
 	}
 	_, isUnstructured := list.(*unstructured.UnstructuredList)
 	_, isMetadata := list.(*metav1.PartialObjectMetadataList)
-	items, version, err := s.listObjects(ctx, sch, lo.Namespace, sel, true, func(raw Raw) (client.Object, error) {
+	if len(indexes) > 0 && (isUnstructured || isMetadata) {
+		sel.typed = func(raw Raw) (client.Object, error) {
+			o, err := scheme.New(sch.GVK)
+			if err != nil {
+				return nil, fmt.Errorf("library: %w", err)
+			}
+			obj := o.(client.Object)
+			return obj, decodeInto(raw, obj)
+		}
+	}
+	items, version, err := s.listObjects(ctx, sch, lo.Namespace, sel, withManaged, func(raw Raw) (client.Object, error) {
 		var obj client.Object
 		switch {
 		case isUnstructured:
@@ -238,11 +257,12 @@ func (c *ReadClient) IsObjectNamespaced(obj runtime.Object) (bool, error) {
 
 func (c *ReadClient) schemaFor(obj runtime.Object) *Schema { return c.store.SchemaFor(c.Scheme(), obj) }
 
-// fromStore says a read of obj goes to the store itself: the wrapped client
-// reads no cache, or reads none for this object (controller-runtime caches
-// no unstructured object unless asked to).
+// fromStore says a read of obj goes to the store itself: the client is the
+// manager's, which holds no library kind in a cache (E4), or the wrapped
+// client reads no cache, or reads none for this object (controller-runtime
+// caches no unstructured object unless asked to).
 func (c *ReadClient) fromStore(obj runtime.Object) bool {
-	if !c.cached {
+	if !c.cached || c.query != nil {
 		return true
 	}
 	switch obj.(type) {
@@ -258,6 +278,9 @@ func (c *ReadClient) Get(ctx context.Context, key client.ObjectKey, obj client.O
 	if sch == nil || !c.fromStore(obj) {
 		return c.Client.Get(ctx, key, obj, opts...)
 	}
+	if c.query != nil {
+		return c.getQueried(ctx, sch, key, obj)
+	}
 	return c.store.GetInto(ctx, sch, key, obj)
 }
 
@@ -266,6 +289,9 @@ func (c *ReadClient) List(ctx context.Context, list client.ObjectList, opts ...c
 	sch := c.store.SchemaForList(c.Scheme(), list)
 	if sch == nil || !c.fromStore(list) {
 		return c.Client.List(ctx, list, opts...)
+	}
+	if c.query != nil {
+		return c.listQueried(ctx, sch, list, opts...)
 	}
 	return c.store.ListInto(ctx, sch, c.Scheme(), list, opts...)
 }

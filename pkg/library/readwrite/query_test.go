@@ -1,0 +1,256 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package readwrite_test
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"testing"
+	"time"
+
+	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/bytecache"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
+	"github.com/mediactl/clustarr/pkg/library/libindex"
+	"github.com/mediactl/clustarr/pkg/library/readwrite"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
+	"github.com/mediactl/clustarr/test/librarytest"
+)
+
+var issueKind = catalogv1.GroupVersion.WithKind("Issue")
+
+// queryRig is a store with the manager's queried client over it, a client
+// that writes without telling it (another writer), the leader's indexer of
+// an index "shelf" and the byte cache's follower.
+type queryRig struct {
+	t       *testing.T
+	store   *library.Store
+	sch     *library.Schema
+	c       *readwrite.Client // the manager's, queried
+	other   *readwrite.Client // a writer the queried client is not told of
+	cache   *bytecache.Cache
+	indexer *libindex.Indexer
+}
+
+func shelf(o client.Object) []string {
+	is := o.(*catalogv1.Issue)
+	return []string{fmt.Sprintf("%s:%t", is.Spec.ComicRef, ptr.Deref(is.Spec.Monitored, false))}
+}
+
+func newQueryRig(t *testing.T) *queryRig {
+	t.Helper()
+	st := librarytest.Start(t).Store(t, nil)
+	scheme := runtime.NewScheme()
+	require.NoError(t, catalogv1.AddToScheme(scheme))
+	reg := &libindex.Registry{}
+	reg.Register(issueKind, "shelf", 1, shelf)
+	r := &queryRig{t: t, store: st, sch: st.Schemas().For(issueKind), cache: bytecache.New(1 << 20),
+		indexer: &libindex.Indexer{Store: st, Scheme: scheme, Registry: reg, Poll: 20 * time.Millisecond}}
+	q := &library.Query{
+		Bytes: r.cache,
+		Index: func(gvk schema.GroupVersionKind, name string) (func(client.Object) []string, bool) {
+			fn, ok := reg.Registered(gvk)[name]
+			return fn, ok
+		},
+		Ready: func(gvk schema.GroupVersionKind) <-chan struct{} { return r.indexer.Ready(gvk) },
+	}
+	inner := fake.NewClientBuilder().WithScheme(scheme).Build()
+	r.c = readwrite.NewClient(inner, st, true, "clustarr")
+	r.c.WithQuery(q)
+	r.other = readwrite.NewClient(inner, st, false, "clustarr")
+	return r
+}
+
+// runIndexer runs the indexer until the answer is called.
+func (r *queryRig) runIndexer() (stop func()) {
+	r.t.Helper()
+	ctx, cancel := context.WithCancel(r.t.Context())
+	done := make(chan error, 1)
+	go func() { done <- r.indexer.Start(ctx) }()
+	return func() {
+		cancel()
+		require.NoError(r.t, <-done)
+	}
+}
+
+// runInvalidator follows the feeds for the byte cache until the test ends,
+// once the Issue kind is armed.
+func (r *queryRig) runInvalidator() {
+	r.t.Helper()
+	inv := &libfeed.Invalidator{Store: r.store, Cache: r.cache, Poll: 20 * time.Millisecond}
+	go func() { _ = inv.Start(r.t.Context()) }()
+	// Armed: a fill is taken.
+	require.Eventually(r.t, func() bool {
+		r.cache.End(r.cache.Begin("Issue", "default", "probe"), []byte("{}"), 1)
+		_, _, ok := r.cache.Get("Issue", "default", "probe")
+		return ok
+	}, 5*time.Second, 10*time.Millisecond)
+	r.cache.Invalidate("Issue", "default", "probe", bytecache.Deleted)
+}
+
+func (r *queryRig) create(c client.Client, name string, monitored bool) {
+	r.t.Helper()
+	require.NoError(r.t, c.Create(r.t.Context(), &catalogv1.Issue{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+		Spec:       catalogv1.IssueSpec{ComicRef: "saga", Number: "1", CalculatedNumberCentis: 100, Monitored: ptr.To(monitored)},
+	}))
+}
+
+func (r *queryRig) setMonitored(c client.Client, name string, monitored bool) {
+	r.t.Helper()
+	var is catalogv1.Issue
+	require.NoError(r.t, r.other.Get(r.t.Context(), types.NamespacedName{Namespace: "default", Name: name}, &is))
+	is.Spec.Monitored = ptr.To(monitored)
+	require.NoError(r.t, c.Update(r.t.Context(), &is))
+}
+
+func names(items []client.Object) []string {
+	out := []string{}
+	for _, o := range items {
+		out = append(out, o.GetName())
+	}
+	sort.Strings(out)
+	return out
+}
+
+func counter(t *testing.T, c interface{ Write(*dto.Metric) error }) float64 {
+	t.Helper()
+	var m dto.Metric
+	require.NoError(t, c.Write(&m))
+	return m.GetCounter().GetValue()
+}
+
+// TestAnIndexedListNeverReturnsARowThatNoLongerMatches (the ADR-0025
+// batch, E4; Review Focus 4): a MatchingFields on a registered index reads
+// the rows the kind's index table names, and the table follows the rows by
+// the feed -- so a row changed since its index rows were written is checked
+// again with the index's extractor and left out when it no longer matches,
+// typed, unstructured or metadata alike. The list waits for the leader's
+// indexer to have caught the kind up.
+func TestAnIndexedListNeverReturnsARowThatNoLongerMatches(t *testing.T) {
+	r := newQueryRig(t)
+	r.create(r.other, "a", true)
+	r.create(r.other, "b", true)
+	r.create(r.other, "c", false)
+	stop := r.runIndexer()
+	listed := make(chan []string, 1)
+	go func() {
+		var l catalogv1.IssueList
+		if err := r.c.List(t.Context(), &l, client.MatchingFields{"shelf": "saga:true"}); err != nil {
+			listed <- []string{err.Error()}
+			return
+		}
+		var items []client.Object
+		for i := range l.Items {
+			items = append(items, &l.Items[i])
+		}
+		listed <- names(items)
+	}()
+	select {
+	case got := <-listed:
+		assert.Equal(t, []string{"a", "b"}, got)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the list never answered")
+	}
+	// The indexer stops: the index table keeps a under saga:true.
+	stop()
+	r.setMonitored(r.other, "a", false)
+	keys, err := r.store.IndexKeys(t.Context(), r.sch, "", "shelf", "saga:true")
+	require.NoError(t, err)
+	require.Len(t, keys, 2, "the index table still names a")
+
+	var typed catalogv1.IssueList
+	require.NoError(t, r.c.List(t.Context(), &typed, client.MatchingFields{"shelf": "saga:true"}))
+	require.Len(t, typed.Items, 1)
+	assert.Equal(t, "b", typed.Items[0].Name, "a, no longer monitored, is left out")
+
+	u := &unstructured.UnstructuredList{}
+	u.SetGroupVersionKind(catalogv1.GroupVersion.WithKind("IssueList"))
+	require.NoError(t, r.c.List(t.Context(), u, client.MatchingFields{"shelf": "saga:true"}))
+	require.Len(t, u.Items, 1)
+	assert.Equal(t, "b", u.Items[0].GetName())
+
+	m := &metav1.PartialObjectMetadataList{}
+	m.SetGroupVersionKind(catalogv1.GroupVersion.WithKind("IssueList"))
+	require.NoError(t, r.c.List(t.Context(), m, client.MatchingFields{"shelf": "saga:true"}, client.InNamespace("default")))
+	require.Len(t, m.Items, 1)
+	assert.Equal(t, "b", m.Items[0].GetName())
+}
+
+// TestAMatchingFieldsOnAnUnknownNameIsRefused (E4): a field that is neither
+// a registered index nor one the kind selects by is refused before any row
+// is read -- never a read of the whole kind to filter.
+func TestAMatchingFieldsOnAnUnknownNameIsRefused(t *testing.T) {
+	r := newQueryRig(t)
+	r.create(r.other, "a", true)
+	rows := metrics.LibraryListRows.WithLabelValues("Issue")
+	before := counter(t, rows)
+	var l catalogv1.IssueList
+	err := r.c.List(t.Context(), &l, client.MatchingFields{"spec.noSuchIndex": "x"})
+	require.Error(t, err)
+	assert.True(t, apierrors.IsBadRequest(err), "%v", err)
+	assert.Equal(t, before, counter(t, rows), "no row was read")
+}
+
+// TestAGetSeesAWriteOnceTheFeedDeliversIt (E4): a Get reads through the
+// byte cache -- a second Get of an unchanged object is a hit, no read of
+// the store -- and a write by another writer is seen once the kind's feed
+// delivers it; this process's own write is seen at once.
+func TestAGetSeesAWriteOnceTheFeedDeliversIt(t *testing.T) {
+	r := newQueryRig(t)
+	r.runInvalidator()
+	r.create(r.other, "a", true)
+	key := types.NamespacedName{Namespace: "default", Name: "a"}
+	hits := metrics.LibraryCacheHits.WithLabelValues("Issue")
+	get := func() bool {
+		var is catalogv1.Issue
+		require.NoError(t, r.c.Get(t.Context(), key, &is))
+		assert.Empty(t, is.ManagedFields, "a queried read answers no ownership records")
+		return ptr.Deref(is.Spec.Monitored, false)
+	}
+	// A fill the create's own delivery overtakes puts nothing; once the
+	// feed has delivered it, a Get fills the cache and the next one hits.
+	require.Eventually(t, func() bool {
+		assert.True(t, get())
+		before := counter(t, hits)
+		assert.True(t, get())
+		return counter(t, hits) == before+1
+	}, 5*time.Second, 10*time.Millisecond, "a second Get is answered from the cache")
+
+	r.setMonitored(r.other, "a", false)
+	require.Eventually(t, func() bool { return !get() }, 5*time.Second, 10*time.Millisecond,
+		"the feed's delivery of the other writer's write invalidates the entry")
+
+	r.setMonitored(r.c, "a", true)
+	assert.True(t, get(), "this process's own write is seen at once")
+}
