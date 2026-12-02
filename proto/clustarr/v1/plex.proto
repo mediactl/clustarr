@@ -120,6 +120,11 @@ message PlexCollection {
   PlexCollectionState state = 20;
   google.protobuf.Timestamp created_at = 30;
   string version = 31;
+  // generation counts the changes of the collection's settings, and of
+  // nothing else. Output only on a read; an update that carries the one
+  // it read is refused when the settings changed since, where one held
+  // to its version would be refused for every sync cluster-plex records.
+  int64 generation = 32;
 }
 
 // PlexCondition is one test of a field of an item.
@@ -261,6 +266,9 @@ message PlexHubLayout {
   PlexHubLayoutState state = 20;
   google.protobuf.Timestamp created_at = 30;
   string version = 31;
+  // generation counts the changes of the layout's settings, as a
+  // collection's does, and holds an update that carries it the same way.
+  int64 generation = 32;
 }
 
 // PlexHubState is one row as Plex has it.
@@ -315,4 +323,7 @@ message DeletePlexHubLayoutResponse {}
 
 message ResetPlexHubLayoutRequest {
   string id = 1;
+  // library is the Plex library the layout is of: a library with no
+  // layout yet gets one made for the reset to be asked of.
+  string library = 2;
 }

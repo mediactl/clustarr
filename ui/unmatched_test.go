@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/app/import/importtarget"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -218,8 +219,11 @@ func TestManualAssignActionWithNoWriterRendersVisibleError(t *testing.T) {
 // 500 or a silent no-op.
 func TestManualAssignActionWithInvalidTargetRendersVisibleError(t *testing.T) {
 	scheme := libraryTestScheme(t)
-	writer := fake.NewClientBuilder().WithScheme(scheme).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Actions: actions.New(writer)})
+	writer := fake.NewClientBuilder().WithScheme(scheme).WithObjects(&catalogv1.RootFolder{
+		ObjectMeta: metav1.ObjectMeta{Name: "movies", Namespace: "media"},
+		Spec:       catalogv1.RootFolderSpec{Path: "/data/media/movies", Kind: catalogv1.RootFolderKindMovie},
+	}).Build()
+	srv := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, writer, "media"), Data: dataOf(t, writer, "media")})
 
 	rec := httptest.NewRecorder()
 	form := url.Values{
@@ -241,8 +245,11 @@ func TestManualAssignActionWithInvalidTargetRendersVisibleError(t *testing.T) {
 // "return" field -- so the user can see whether the worker accepted it.
 func TestManualAssignActionSucceedsAndRedirectsToScanDetail(t *testing.T) {
 	scheme := libraryTestScheme(t)
-	writer := fake.NewClientBuilder().WithScheme(scheme).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Actions: actions.New(writer)})
+	writer := fake.NewClientBuilder().WithScheme(scheme).WithObjects(&catalogv1.RootFolder{
+		ObjectMeta: metav1.ObjectMeta{Name: "movies", Namespace: "media"},
+		Spec:       catalogv1.RootFolderSpec{Path: "/data/media/movies", Kind: catalogv1.RootFolderKindMovie},
+	}).Build()
+	srv := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, writer, "media"), Data: dataOf(t, writer, "media")})
 
 	rec := httptest.NewRecorder()
 	form := url.Values{
@@ -264,7 +271,7 @@ func TestManualAssignActionSucceedsAndRedirectsToScanDetail(t *testing.T) {
 	require.Equal(t, "movies", scan.Spec.RootFolderRef)
 	require.Equal(t, "Heat (1995)/Heat.mkv", scan.Spec.Subpath)
 	require.Equal(t, catalogv1.ScanModeFull, scan.Spec.Mode)
-	require.Equal(t, "movie/heat-1995", scan.Annotations[actions.AnnotationImportTarget])
+	require.Equal(t, "movie/heat-1995", scan.Annotations[importtarget.AnnotationImportTarget])
 	require.Equal(t, actions.OriginUI, scan.Labels[actions.LabelOrigin])
 	require.Equal(t, "/library-scans/media/"+scan.Name, location)
 }

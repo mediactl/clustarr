@@ -28,7 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -71,7 +71,7 @@ func TestEveryProviderHasItsLogo(t *testing.T) {
 // renders in the hero as its logo with the label as alt text, like IMDb's.
 func TestProviderLinksRenderTheNewLogos(t *testing.T) {
 	var b bytes.Buffer
-	d := views.Detail{Item: projection.LibraryItem{Ref: types.NamespacedName{Namespace: "media", Name: "rh"}, Kind: commonv1.MediaKindArtist, Tab: projection.TabMusic, Title: "Radiohead"}}
+	d := views.Detail{Item: projection.LibraryItem{Ref: types.NamespacedName{Namespace: "media", Name: "rh"}, Kind: mediakind.Artist, Tab: projection.TabMusic, Title: "Radiohead"}}
 	d.Links = []views.Link{
 		{Label: "MusicBrainz", Href: "https://musicbrainz.org/artist/a74b1b7f", Provider: views.ProviderMusicBrainz},
 		{Label: "ComicVine", Href: "https://comicvine.gamespot.com/volume/4050-18166/", Provider: views.ProviderComicVine},

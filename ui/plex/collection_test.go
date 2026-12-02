@@ -30,8 +30,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/plex"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -62,7 +62,7 @@ func bttfMovies(plexID string) []client.Object {
 
 // collectionDoc is the extended document the gateway writes for every
 // member movie.
-func collectionDoc(context.Context, commonv1.MediaKind, types.UID) (extended.Doc, bool, error) {
+func collectionDoc(context.Context, mediakind.Kind, types.UID) (extended.Doc, bool, error) {
 	return extended.Doc{Collection: &extended.Collection{
 		Summary: "Marty McFly and Doc Brown travel through time.",
 		Poster:  "https://image.tmdb.org/t/p/w500/poster.jpg",

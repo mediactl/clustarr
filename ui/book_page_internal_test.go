@@ -70,7 +70,7 @@ func TestBookXEditionsPinAndMonitor(t *testing.T) {
 			{ID: "ebook", Format: "EPUB", Language: "de", IsEbook: true},
 		}}},
 	}
-	rows := bookXEditions(b)
+	rows := bookXEditions(bookMsg(b))
 	require.Len(t, rows, 2)
 	assert.Equal(t, "ebook", rows[0].ID)
 	assert.True(t, rows[0].Pinned)
@@ -83,12 +83,12 @@ func TestBookXEditionsPinAndMonitor(t *testing.T) {
 	assert.Equal(t, "1974-05-01", rows[1].Release)
 	assert.Equal(t, "English", rows[1].Language)
 
-	assert.Equal(t, "9780060125639", bookXISBN(b), "the pinned edition has no ISBN, so the first that has one")
+	assert.Equal(t, "9780060125639", bookXISBN(bookMsg(b)), "the pinned edition has no ISBN, so the first that has one")
 	b.Status.Metadata.ExternalIDs = map[string]string{"isbn13": "9780000000000"}
-	assert.Equal(t, "9780000000000", bookXISBN(b), "the work's own id first")
+	assert.Equal(t, "9780000000000", bookXISBN(bookMsg(b)), "the work's own id first")
 
-	assert.Nil(t, bookXEditions(&catalogv1.Book{}))
-	assert.Nil(t, bookXEditions(&catalogv1.Book{Status: catalogv1.BookStatus{Metadata: &catalogv1.BookMetadata{}}}))
+	assert.Nil(t, bookXEditions(bookMsg(&catalogv1.Book{})))
+	assert.Nil(t, bookXEditions(bookMsg(&catalogv1.Book{Status: catalogv1.BookStatus{Metadata: &catalogv1.BookMetadata{}}})))
 }
 
 // The logos a book links: its Open Library work always, the metadata's
@@ -96,7 +96,7 @@ func TestBookXEditionsPinAndMonitor(t *testing.T) {
 // page built from the id otherwise, and nothing from a bare Hardcover id.
 func TestBookXLinksBuildTheLogos(t *testing.T) {
 	b := &catalogv1.Book{Spec: catalogv1.BookSpec{WorkID: "OL45883W"}}
-	assert.Equal(t, []views.Link{{Label: "Open Library", Href: "https://openlibrary.org/works/OL45883W", Provider: views.ProviderOpenLibrary}}, bookXLinks(b))
+	assert.Equal(t, []views.Link{{Label: "Open Library", Href: "https://openlibrary.org/works/OL45883W", Provider: views.ProviderOpenLibrary}}, bookXLinks(bookMsg(b)))
 
 	b.Status.Metadata = &catalogv1.BookMetadata{
 		ExternalIDs: map[string]string{"goodreads": "13651", "hardcover": "4242"},
@@ -106,10 +106,10 @@ func TestBookXLinksBuildTheLogos(t *testing.T) {
 		{Label: "Open Library", Href: "https://openlibrary.org/works/OL45883W", Provider: views.ProviderOpenLibrary},
 		{Label: "Hardcover", Href: "https://hardcover.app/books/the-dispossessed", Provider: views.ProviderHardcover},
 		{Label: "Goodreads", Href: "https://www.goodreads.com/book/show/13651", Provider: views.ProviderGoodreads},
-	}, bookXLinks(b))
+	}, bookXLinks(bookMsg(b)))
 
 	b.Status.Metadata.Links = append(b.Status.Metadata.Links, catalogv1.Link{Type: "goodreads", URL: "https://www.goodreads.com/book/show/13651-the-dispossessed"})
-	links := bookXLinks(b)
+	links := bookXLinks(bookMsg(b))
 	require.Len(t, links, 3)
 	assert.Equal(t, "https://www.goodreads.com/book/show/13651-the-dispossessed", links[2].Href, "the metadata's own page over one built from the id")
 }

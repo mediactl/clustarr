@@ -46,6 +46,7 @@ import (
 	"sort"
 	"strconv"
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -60,6 +61,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	crdbases "github.com/mediactl/clustarr/config/crd/bases"
 	"github.com/mediactl/clustarr/pkg/library"
 )
 
@@ -191,6 +193,10 @@ type Layer struct {
 	scheme *runtime.Scheme
 	rows   rowReader
 	kube   map[schema.GroupVersionKind]bool
+	// wide are the kinds that belong to no namespace (a quality profile, a
+	// transcode profile): one is named by its name alone, whatever
+	// namespace a caller names with it.
+	wide map[schema.GroupKind]bool
 
 	hub hub
 }
@@ -202,7 +208,15 @@ func New(o Options) (*Layer, error) {
 	if o.Client == nil {
 		return nil, errors.New("data: a layer needs a client")
 	}
-	l := &Layer{o: o, scheme: o.Client.Scheme(), kube: map[schema.GroupVersionKind]bool{}}
+	l := &Layer{o: o, scheme: o.Client.Scheme(), kube: map[schema.GroupVersionKind]bool{}, wide: map[schema.GroupKind]bool{}}
+	// A kind's scope is its definition's, read from the definitions this
+	// binary embeds: the apiserver's, and the same under a test's client,
+	// which knows no scope.
+	for _, crd := range crdbases.All() {
+		if crd.Spec.Scope == apiextensionsv1.ClusterScoped {
+			l.wide[schema.GroupKind{Group: crd.Spec.Group, Kind: crd.Spec.Names.Kind}] = true
+		}
+	}
 	if o.Store != nil {
 		l.rows, _ = o.Client.(rowReader)
 	}
@@ -225,6 +239,15 @@ func New(o Options) (*Layer, error) {
 	}
 	l.hub.init(l)
 	return l, nil
+}
+
+// in is the namespace an object of gvk is named in, given the one a caller
+// names: none for a kind that belongs to no namespace.
+func (l *Layer) in(gvk schema.GroupVersionKind, namespace string) string {
+	if l.wide[gvk.GroupKind()] {
+		return ""
+	}
+	return namespace
 }
 
 // ReadsRowsByBytes says the layer reads the library kinds by their stored
@@ -298,6 +321,7 @@ func (l *Layer) Get(ctx context.Context, gvk schema.GroupVersionKind, key client
 	if err != nil {
 		return Object{}, err
 	}
+	key.Namespace = l.in(gvk, key.Namespace)
 	var obj Object
 	if sch != nil && l.rows != nil {
 		raw, err := l.rows.GetBytes(ctx, sch, key)
@@ -388,6 +412,7 @@ func (l *Layer) List(ctx context.Context, gvk schema.GroupVersionKind, q Query, 
 	if err != nil {
 		return ListMeta{}, err
 	}
+	q.Namespace = l.in(gvk, q.Namespace)
 	if sch != nil && l.rows != nil {
 		meta, err := l.rows.ListBytes(ctx, sch, rowQuery(q), func(raw library.Raw) error { return visit(rowObject(gvk, raw)) })
 		if err != nil {
@@ -404,6 +429,7 @@ func (l *Layer) Count(ctx context.Context, gvk schema.GroupVersionKind, q Query)
 	if err != nil {
 		return 0, err
 	}
+	q.Namespace = l.in(gvk, q.Namespace)
 	if sch != nil && l.rows != nil {
 		return l.rows.CountRows(ctx, sch, rowQuery(q))
 	}
@@ -551,6 +577,7 @@ func (l *Layer) Create(ctx context.Context, gvk schema.GroupVersionKind, doc []b
 	if err != nil {
 		return Object{}, err
 	}
+	u.SetNamespace(l.in(gvk, u.GetNamespace()))
 	var opts []client.CreateOption
 	if o.FieldManager != "" {
 		opts = append(opts, client.FieldOwner(o.FieldManager))
@@ -574,6 +601,7 @@ func (l *Layer) Update(ctx context.Context, gvk schema.GroupVersionKind, doc []b
 	if err != nil {
 		return Object{}, err
 	}
+	u.SetNamespace(l.in(gvk, u.GetNamespace()))
 	var opts []client.UpdateOption
 	if o.FieldManager != "" {
 		opts = append(opts, client.FieldOwner(o.FieldManager))
@@ -608,7 +636,7 @@ func (l *Layer) Patch(ctx context.Context, gvk schema.GroupVersionKind, key clie
 	}
 	u := &unstructured.Unstructured{}
 	u.SetGroupVersionKind(gvk)
-	u.SetNamespace(key.Namespace)
+	u.SetNamespace(l.in(gvk, key.Namespace))
 	u.SetName(key.Name)
 	var opts []client.PatchOption
 	if o.FieldManager != "" {
@@ -633,7 +661,7 @@ func (l *Layer) Delete(ctx context.Context, gvk schema.GroupVersionKind, key cli
 	}
 	u := &unstructured.Unstructured{}
 	u.SetGroupVersionKind(gvk)
-	u.SetNamespace(key.Namespace)
+	u.SetNamespace(l.in(gvk, key.Namespace))
 	u.SetName(key.Name)
 	var opts []client.DeleteOption
 	if pre.UID != "" || pre.ResourceVersion != "" {

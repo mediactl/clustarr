@@ -34,6 +34,7 @@ import (
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 )
@@ -46,9 +47,17 @@ const maxMessageBytes = 16 << 20
 type Options struct {
 	// Token is the bearer token the service asks for; empty sends none.
 	Token string
+	// Origin says which component the caller is ("ui"): the request
+	// objects the service makes for it -- a search, a scan -- are labelled
+	// with it. Empty, and any the service does not know, is the API's own.
+	Origin string
 	// DialOptions are added to the connection's (a test's in-memory dialer).
 	DialOptions []grpc.DialOption
 }
+
+// OriginHeader is the call metadata a caller names itself in
+// (Options.Origin).
+const OriginHeader = "clustarr-origin"
 
 // Client is a connection to the data service and its typed clients, one
 // for each service of clustarr.v1.
@@ -74,6 +83,7 @@ type Client struct {
 	// and the indexers and download clients themselves.
 	Searches           pb.SearchServiceClient
 	Downloads          pb.DownloadServiceClient
+	Items              pb.ItemServiceClient
 	Indexers           pb.IndexerServiceClient
 	IndexerDefinitions pb.IndexerDefinitionServiceClient
 	IndexerProxies     pb.IndexerProxyServiceClient
@@ -128,6 +138,15 @@ func Dial(target string, o Options) (*Client, error) {
 	if o.Token != "" {
 		opts = append(opts, grpc.WithPerRPCCredentials(token(o.Token)))
 	}
+	if o.Origin != "" {
+		opts = append(opts,
+			grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, co ...grpc.CallOption) error {
+				return invoker(metadata.AppendToOutgoingContext(ctx, OriginHeader, o.Origin), method, req, reply, cc, co...)
+			}),
+			grpc.WithChainStreamInterceptor(func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, streamer grpc.Streamer, co ...grpc.CallOption) (grpc.ClientStream, error) {
+				return streamer(metadata.AppendToOutgoingContext(ctx, OriginHeader, o.Origin), desc, cc, method, co...)
+			}))
+	}
 	conn, err := grpc.NewClient(target, append(opts, o.DialOptions...)...)
 	if err != nil {
 		return nil, fmt.Errorf("dataclient: %w", err)
@@ -146,6 +165,7 @@ func Dial(target string, o Options) (*Client, error) {
 		Files:              pb.NewFileServiceClient(conn),
 		Searches:           pb.NewSearchServiceClient(conn),
 		Downloads:          pb.NewDownloadServiceClient(conn),
+		Items:              pb.NewItemServiceClient(conn),
 		Indexers:           pb.NewIndexerServiceClient(conn),
 		IndexerDefinitions: pb.NewIndexerDefinitionServiceClient(conn),
 		IndexerProxies:     pb.NewIndexerProxyServiceClient(conn),

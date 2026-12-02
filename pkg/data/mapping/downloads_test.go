@@ -18,6 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package mapping
 
 import (
+	"os"
+	"regexp"
+	"strconv"
 	"testing"
 	"time"
 
@@ -158,4 +161,48 @@ func TestAGrabAddsToTheSearchsList(t *testing.T) {
 	assert.True(t, apierrors.IsBadRequest(err), "%v", err)
 	_, err = GrabPatch(search, []string{""}, false)
 	assert.True(t, apierrors.IsBadRequest(err), "%v", err)
+
+	// A grab asked again changes nothing, unless it now asks past a
+	// rejection the search was not asked past.
+	assert.True(t, Grabbed(search, []string{"a"}, false))
+	assert.False(t, Grabbed(search, []string{"a", "b"}, false))
+	assert.False(t, Grabbed(search, []string{"a"}, true))
+	assert.False(t, Grabbed(search, nil, false))
+	search.Spec.Override = true
+	assert.True(t, Grabbed(search, []string{"a"}, true))
+}
+
+// A search takes as many grabs as its list holds (the CRD's MaxItems): one
+// more is refused here, with a reason a person can read, where the
+// apiserver would refuse the whole write.
+func TestASearchTakesFiftyGrabs(t *testing.T) {
+	crd, err := os.ReadFile("../../../config/crd/bases/catalog.clustarr.io_searches.yaml")
+	require.NoError(t, err)
+	bound := regexp.MustCompile(`(?s)\n              grab:\n.*?\n                maxItems: (\d+)\n`).FindSubmatch(crd)
+	require.NotNil(t, bound, "the Search CRD bounds spec.grab")
+	assert.Equal(t, strconv.Itoa(MaxGrabs), string(bound[1]))
+
+	search := &catalogv1.Search{ObjectMeta: metav1.ObjectMeta{Name: "heat-x"}}
+	for i := range MaxGrabs - 1 {
+		search.Spec.Grab = append(search.Spec.Grab, "g"+strconv.Itoa(i))
+	}
+	_, err = GrabPatch(search, []string{"one-more"}, false)
+	require.NoError(t, err)
+	_, err = GrabPatch(search, []string{"one-more", "two-more"}, false)
+	assert.True(t, apierrors.IsBadRequest(err), "%v", err)
+	_, err = GrabPatch(search, []string{"g0", "one-more"}, false)
+	assert.NoError(t, err, "one already asked for takes no place")
+}
+
+// A channel's edit is a merge patch of what it names: a setting named
+// empty is removed from the channel -- null, which the playlist's value
+// then stands in for, and never an empty string the channel's schema may
+// refuse -- at the version the channel was read at.
+func TestAChannelEditIsAPatchOfWhatItNames(t *testing.T) {
+	patch, err := ChannelEditPatch(&pb.IptvChannelEdit{Id: "espn", Generation: 2, Name: ptr.To(""), Group: ptr.To("Sports")}, "41")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"metadata":{"resourceVersion":"41"},"spec":{"name":null,"group":"Sports"}}`, string(patch))
+	patch, err = ChannelEditPatch(&pb.IptvChannelEdit{Id: "espn", Generation: 2}, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"spec":{}}`, string(patch), "an edit that names nothing changes nothing")
 }

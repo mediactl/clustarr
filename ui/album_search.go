@@ -21,8 +21,8 @@ import (
 	"net/http"
 	"time"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -48,11 +48,11 @@ func (s *Server) handleAlbumInteractiveSearch(w http.ResponseWriter, r *http.Req
 		notFound(w, r)
 		return
 	}
-	panel, ok := s.startInteractiveSearch(w, r, ns, commonv1.MediaKindAlbum, name)
+	panel, ok := s.startInteractiveSearch(w, r, ns, mediakind.Album, name)
 	if !ok {
 		return
 	}
-	p := views.AlbumSearchPanel{SearchPanel: *panel, Album: albumTableRow(a, time.Now()), ArtistTitle: item.Title}
+	p := views.AlbumSearchPanel{SearchPanel: *panel, Album: albumTableRow(ns, a, time.Now()), ArtistTitle: item.Title}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.AlbumSearchModal(p).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render album search modal", "err", err)

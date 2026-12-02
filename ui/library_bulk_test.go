@@ -32,9 +32,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -50,13 +49,13 @@ func bulkMovie(name string, monitored bool) *catalogv1.Movie {
 }
 
 func bulkLibrary() []projection.LibraryItem {
-	mk := func(name string, kind commonv1.MediaKind, tab projection.Tab) projection.LibraryItem {
+	mk := func(name string, kind mediakind.Kind, tab projection.Tab) projection.LibraryItem {
 		return projection.LibraryItem{Ref: types.NamespacedName{Namespace: "media", Name: name}, Kind: kind, Tab: tab, Title: name}
 	}
 	return []projection.LibraryItem{
-		mk("arrival", commonv1.MediaKindMovie, projection.TabMovies),
-		mk("heat", commonv1.MediaKindMovie, projection.TabMovies),
-		mk("andor", commonv1.MediaKindSeries, projection.TabTV),
+		mk("arrival", mediakind.Movie, projection.TabMovies),
+		mk("heat", mediakind.Movie, projection.TabMovies),
+		mk("andor", mediakind.Series, projection.TabTV),
 	}
 }
 
@@ -64,7 +63,7 @@ func bulkServer(t *testing.T, objs ...client.Object) (http.Handler, client.Clien
 	t.Helper()
 	writer := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(objs...).Build()
 	srv := ui.NewServer(t.Context(), ui.Options{
-		Actions: actions.New(writer),
+		Actions: acts(t, writer, "media"), Data: dataOf(t, writer, "media"),
 		Library: func(context.Context) []projection.LibraryItem { return bulkLibrary() },
 	})
 	return srv.Handler(), writer
@@ -221,7 +220,7 @@ func TestBulkMoveStoresASeriesUnderTheOtherLibrarysRootFolder(t *testing.T) {
 	}
 	item := func(name, rootFolder string, typ catalogv1.SeriesType, tab projection.Tab) projection.LibraryItem {
 		return projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "media", Name: name}, Kind: commonv1.MediaKindSeries, Tab: tab, Title: name,
+			Ref: types.NamespacedName{Namespace: "media", Name: name}, Kind: mediakind.Series, Tab: tab, Title: name,
 			RootFolder: rootFolder, SeriesType: string(typ), QualityProfileRef: "hd",
 		}
 	}
@@ -238,10 +237,10 @@ func TestBulkMoveStoresASeriesUnderTheOtherLibrarysRootFolder(t *testing.T) {
 	library := []projection.LibraryItem{
 		item("frieren", "tv", catalogv1.SeriesTypeAnime, projection.TabTV), item("andor", "tv", catalogv1.SeriesTypeStandard, projection.TabTV),
 		item("the-daily", "tv", catalogv1.SeriesTypeDaily, projection.TabTV), item("bleach", "anime", catalogv1.SeriesTypeAnime, projection.TabAnime),
-		{Ref: types.NamespacedName{Namespace: "media", Name: "heat"}, Kind: commonv1.MediaKindMovie, Tab: projection.TabMovies, Title: "heat"},
+		{Ref: types.NamespacedName{Namespace: "media", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "heat"},
 	}
 	h := ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: actions.New(c), Library: func(context.Context) []projection.LibraryItem { return library },
+		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Library: func(context.Context) []projection.LibraryItem { return library },
 	}).Handler()
 	spec := func(name string) catalogv1.SeriesSpec {
 		var s catalogv1.Series
@@ -309,7 +308,7 @@ func TestTheBulkBarOffersMoveBetweenTVAndAnime(t *testing.T) {
 		root("movies", catalogv1.RootFolderKindMovie, ""),
 	).Build()
 	h := ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: actions.New(c), Library: func(context.Context) []projection.LibraryItem { return nil },
+		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Library: func(context.Context) []projection.LibraryItem { return nil },
 	}).Handler()
 	page := func(tab string) string {
 		rec := httptest.NewRecorder()
@@ -348,7 +347,7 @@ func TestTheEditDialogLeavesBeingAnimeToTheRootFolder(t *testing.T) {
 	}
 	item := func(name string, typ catalogv1.SeriesType, tab projection.Tab) projection.LibraryItem {
 		return projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "media", Name: name}, Kind: commonv1.MediaKindSeries, Tab: tab, Title: name, SeriesType: string(typ),
+			Ref: types.NamespacedName{Namespace: "media", Name: name}, Kind: mediakind.Series, Tab: tab, Title: name, SeriesType: string(typ),
 		}
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(
@@ -360,7 +359,7 @@ func TestTheEditDialogLeavesBeingAnimeToTheRootFolder(t *testing.T) {
 		item("frieren", catalogv1.SeriesTypeAnime, projection.TabTV),
 	}
 	h := ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: actions.New(c), Library: func(context.Context) []projection.LibraryItem { return library },
+		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Library: func(context.Context) []projection.LibraryItem { return library },
 	}).Handler()
 	edit := func(name, typ string) *httptest.ResponseRecorder {
 		return bulkPost(t, h, "/library/media/series/"+name+"/edit", url.Values{

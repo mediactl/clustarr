@@ -495,9 +495,12 @@ type Release struct {
 	TemporarilyRejected bool         `protobuf:"varint,26,opt,name=temporarily_rejected,json=temporarilyRejected,proto3" json:"temporarily_rejected,omitempty"`
 	Rejections          []*Rejection `protobuf:"bytes,27,rep,name=rejections,proto3" json:"rejections,omitempty"`
 	// rank is its place among the results, best first.
-	Rank          int32 `protobuf:"varint,28,opt,name=rank,proto3" json:"rank,omitempty"`
-	Score         int64 `protobuf:"varint,29,opt,name=score,proto3" json:"score,omitempty"`
-	CoversSeason  bool  `protobuf:"varint,30,opt,name=covers_season,json=coversSeason,proto3" json:"covers_season,omitempty"`
+	Rank         int32 `protobuf:"varint,28,opt,name=rank,proto3" json:"rank,omitempty"`
+	Score        int64 `protobuf:"varint,29,opt,name=score,proto3" json:"score,omitempty"`
+	CoversSeason bool  `protobuf:"varint,30,opt,name=covers_season,json=coversSeason,proto3" json:"covers_season,omitempty"`
+	// info_url is the release's page on its indexer: what a person opens to
+	// read about it. Where it is downloaded from is not answered.
+	InfoUrl       string `protobuf:"bytes,31,opt,name=info_url,json=infoUrl,proto3" json:"info_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -740,6 +743,13 @@ func (x *Release) GetCoversSeason() bool {
 		return x.CoversSeason
 	}
 	return false
+}
+
+func (x *Release) GetInfoUrl() string {
+	if x != nil {
+		return x.InfoUrl
+	}
+	return ""
 }
 
 // Search is one search of the indexers, for an item or for a query, and
@@ -1689,7 +1699,7 @@ const file_clustarr_v1_search_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\x12\x1b\n" +
 	"\tinfo_hash\x18\x05 \x01(\tR\binfoHash\x12=\n" +
-	"\fpublished_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\"\xba\t\n" +
+	"\fpublished_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\"\xd5\t\n" +
 	"\aRelease\x12\x12\n" +
 	"\x04guid\x18\x01 \x01(\tR\x04guid\x12\x18\n" +
 	"\aindexer\x18\x02 \x01(\tR\aindexer\x12!\n" +
@@ -1726,7 +1736,8 @@ const file_clustarr_v1_search_proto_rawDesc = "" +
 	"rejections\x12\x12\n" +
 	"\x04rank\x18\x1c \x01(\x05R\x04rank\x12\x14\n" +
 	"\x05score\x18\x1d \x01(\x03R\x05score\x12#\n" +
-	"\rcovers_season\x18\x1e \x01(\bR\fcoversSeason\x1a6\n" +
+	"\rcovers_season\x18\x1e \x01(\bR\fcoversSeason\x12\x19\n" +
+	"\binfo_url\x18\x1f \x01(\tR\ainfoUrl\x1a6\n" +
 	"\bIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\n" +

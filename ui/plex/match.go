@@ -28,8 +28,8 @@ import (
 	"strings"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/release"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -245,14 +245,14 @@ func showByGuid(idx *projection.Index, guid string) (*catalogv1.Series, bool) {
 		if err != nil {
 			return nil, false
 		}
-		obj, ok := idx.ByTMDB(commonv1.MediaKindSeries, n)
+		obj, ok := idx.ByTMDB(mediakind.Series, n)
 		if !ok {
 			return nil, false
 		}
 		s, ok := obj.(*catalogv1.Series)
 		return s, ok
 	case "imdb":
-		obj, ok := idx.ByIMDb(commonv1.MediaKindSeries, id)
+		obj, ok := idx.ByIMDb(mediakind.Series, id)
 		if !ok {
 			return nil, false
 		}
@@ -284,14 +284,14 @@ func movieByGuid(idx *projection.Index, guid string) (*catalogv1.Movie, bool) {
 		if err != nil {
 			return nil, false
 		}
-		obj, ok := idx.ByTMDB(commonv1.MediaKindMovie, n)
+		obj, ok := idx.ByTMDB(mediakind.Movie, n)
 		if !ok {
 			return nil, false
 		}
 		m, ok := obj.(*catalogv1.Movie)
 		return m, ok
 	case "imdb":
-		obj, ok := idx.ByIMDb(commonv1.MediaKindMovie, id)
+		obj, ok := idx.ByIMDb(mediakind.Movie, id)
 		if !ok {
 			return nil, false
 		}

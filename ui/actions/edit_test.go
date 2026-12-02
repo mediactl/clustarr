@@ -25,8 +25,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // The Edit dialog's save is one merge patch of the spec leaves it names:
@@ -35,7 +35,7 @@ import (
 func TestEditItemSendsOneMergePatchOfTheFieldsGiven(t *testing.T) {
 	w := &fakeWriter{}
 	off := false
-	obj, err := actions.EditItem(t.Context(), w, "media", commonv1.MediaKindMovie, "nerve",
+	obj, err := actions.EditItem(t.Context(), w, "media", mediakind.Movie, "nerve",
 		actions.EditRequest{QualityProfileRef: "uhd-bluray-web", Monitored: &off, MinimumAvailability: "released"})
 	require.NoError(t, err)
 	require.Len(t, w.patches, 1)
@@ -51,7 +51,7 @@ func TestEditItemSendsOneMergePatchOfTheFieldsGiven(t *testing.T) {
 	require.Equal(t, actions.FieldManager, p.opts.FieldManager)
 
 	w = &fakeWriter{}
-	_, err = actions.EditItem(t.Context(), w, "media", commonv1.MediaKindSeries, "monster",
+	_, err = actions.EditItem(t.Context(), w, "media", mediakind.Series, "monster",
 		actions.EditRequest{QualityProfileRef: "anime-web-1080p", SeriesType: "anime"})
 	require.NoError(t, err)
 	require.IsType(t, &catalogv1alpha1.Series{}, w.patches[0].obj)
@@ -61,7 +61,7 @@ func TestEditItemSendsOneMergePatchOfTheFieldsGiven(t *testing.T) {
 	// The shape a series is kept in (owner, 2026-11-17): 4:3 is the CRD's
 	// "fullscreen".
 	w = &fakeWriter{}
-	_, err = actions.EditItem(t.Context(), w, "media", commonv1.MediaKindSeries, "seinfeld",
+	_, err = actions.EditItem(t.Context(), w, "media", mediakind.Series, "seinfeld",
 		actions.EditRequest{QualityProfileRef: "hd-bluray-web", AspectRatio: "fullscreen"})
 	require.NoError(t, err)
 	require.JSONEq(t, `{"spec":{"qualityProfileRef":"hd-bluray-web","aspectRatio":"fullscreen"}}`, string(w.patches[0].data))
@@ -69,7 +69,7 @@ func TestEditItemSendsOneMergePatchOfTheFieldsGiven(t *testing.T) {
 	// And what is done about a file of another shape: cropped in its
 	// transcode.
 	w = &fakeWriter{}
-	_, err = actions.EditItem(t.Context(), w, "media", commonv1.MediaKindSeries, "seinfeld",
+	_, err = actions.EditItem(t.Context(), w, "media", mediakind.Series, "seinfeld",
 		actions.EditRequest{QualityProfileRef: "hd-bluray-web", AspectRatioFix: "crop"})
 	require.NoError(t, err)
 	require.JSONEq(t, `{"spec":{"qualityProfileRef":"hd-bluray-web","aspectRatioFix":"crop"}}`, string(w.patches[0].data))
@@ -80,19 +80,19 @@ func TestEditItemSendsOneMergePatchOfTheFieldsGiven(t *testing.T) {
 // ErrInvalid before any patch.
 func TestEditItemRefusesWhatTheDialogCannotMean(t *testing.T) {
 	cases := map[string]struct {
-		kind commonv1.MediaKind
+		kind mediakind.Kind
 		req  actions.EditRequest
 	}{
-		"an episode ranks under its series":  {commonv1.MediaKindEpisode, actions.EditRequest{QualityProfileRef: "any"}},
-		"an issue ranks under its comic":     {commonv1.MediaKindIssue, actions.EditRequest{QualityProfileRef: "any"}},
-		"no profile":                         {commonv1.MediaKindMovie, actions.EditRequest{}},
-		"a series type on a movie":           {commonv1.MediaKindMovie, actions.EditRequest{QualityProfileRef: "any", SeriesType: "anime"}},
-		"an unknown series type":             {commonv1.MediaKindSeries, actions.EditRequest{QualityProfileRef: "any", SeriesType: "cartoon"}},
-		"an aspect ratio on a movie":         {commonv1.MediaKindMovie, actions.EditRequest{QualityProfileRef: "any", AspectRatio: "fullscreen"}},
-		"an unknown aspect ratio":            {commonv1.MediaKindSeries, actions.EditRequest{QualityProfileRef: "any", AspectRatio: "4:3"}},
-		"an unknown aspect ratio fix":        {commonv1.MediaKindSeries, actions.EditRequest{QualityProfileRef: "any", AspectRatioFix: "stretch"}},
-		"a minimum availability on a series": {commonv1.MediaKindSeries, actions.EditRequest{QualityProfileRef: "any", MinimumAvailability: "released"}},
-		"an unknown minimum availability":    {commonv1.MediaKindMovie, actions.EditRequest{QualityProfileRef: "any", MinimumAvailability: "soon"}},
+		"an episode ranks under its series":  {mediakind.Episode, actions.EditRequest{QualityProfileRef: "any"}},
+		"an issue ranks under its comic":     {mediakind.Issue, actions.EditRequest{QualityProfileRef: "any"}},
+		"no profile":                         {mediakind.Movie, actions.EditRequest{}},
+		"a series type on a movie":           {mediakind.Movie, actions.EditRequest{QualityProfileRef: "any", SeriesType: "anime"}},
+		"an unknown series type":             {mediakind.Series, actions.EditRequest{QualityProfileRef: "any", SeriesType: "cartoon"}},
+		"an aspect ratio on a movie":         {mediakind.Movie, actions.EditRequest{QualityProfileRef: "any", AspectRatio: "fullscreen"}},
+		"an unknown aspect ratio":            {mediakind.Series, actions.EditRequest{QualityProfileRef: "any", AspectRatio: "4:3"}},
+		"an unknown aspect ratio fix":        {mediakind.Series, actions.EditRequest{QualityProfileRef: "any", AspectRatioFix: "stretch"}},
+		"a minimum availability on a series": {mediakind.Series, actions.EditRequest{QualityProfileRef: "any", MinimumAvailability: "released"}},
+		"an unknown minimum availability":    {mediakind.Movie, actions.EditRequest{QualityProfileRef: "any", MinimumAvailability: "soon"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -102,16 +102,16 @@ func TestEditItemRefusesWhatTheDialogCannotMean(t *testing.T) {
 			require.Empty(t, w.patches)
 		})
 	}
-	_, err := actions.EditItem(t.Context(), &fakeWriter{}, "", commonv1.MediaKindMovie, "x", actions.EditRequest{QualityProfileRef: "any"})
+	_, err := actions.EditItem(t.Context(), &fakeWriter{}, "", mediakind.Movie, "x", actions.EditRequest{QualityProfileRef: "any"})
 	require.True(t, errors.Is(err, actions.ErrInvalid))
 }
 
 // Every editable kind is one with a top-level spec.qualityProfileRef, and
 // each goes to its own type.
 func TestEditableKindsAreTheOnesWithAProfileOfTheirOwn(t *testing.T) {
-	require.Equal(t, []commonv1.MediaKind{
-		commonv1.MediaKindAlbum, commonv1.MediaKindArtist, commonv1.MediaKindAudiobook, commonv1.MediaKindAuthor,
-		commonv1.MediaKindBook, commonv1.MediaKindComic, commonv1.MediaKindMovie, commonv1.MediaKindSeries,
+	require.Equal(t, []mediakind.Kind{
+		mediakind.Album, mediakind.Artist, mediakind.Audiobook, mediakind.Author,
+		mediakind.Book, mediakind.Comic, mediakind.Movie, mediakind.Series,
 	}, actions.EditableKinds())
 	for _, kind := range actions.EditableKinds() {
 		w := &fakeWriter{}
@@ -121,24 +121,24 @@ func TestEditableKindsAreTheOnesWithAProfileOfTheirOwn(t *testing.T) {
 	}
 }
 
-func kindOf(obj any) commonv1.MediaKind {
+func kindOf(obj any) mediakind.Kind {
 	switch obj.(type) {
 	case *catalogv1alpha1.Movie:
-		return commonv1.MediaKindMovie
+		return mediakind.Movie
 	case *catalogv1alpha1.Series:
-		return commonv1.MediaKindSeries
+		return mediakind.Series
 	case *catalogv1alpha1.Artist:
-		return commonv1.MediaKindArtist
+		return mediakind.Artist
 	case *catalogv1alpha1.Author:
-		return commonv1.MediaKindAuthor
+		return mediakind.Author
 	case *catalogv1alpha1.Comic:
-		return commonv1.MediaKindComic
+		return mediakind.Comic
 	case *catalogv1alpha1.Audiobook:
-		return commonv1.MediaKindAudiobook
+		return mediakind.Audiobook
 	case *catalogv1alpha1.Book:
-		return commonv1.MediaKindBook
+		return mediakind.Book
 	case *catalogv1alpha1.Album:
-		return commonv1.MediaKindAlbum
+		return mediakind.Album
 	}
 	return ""
 }
@@ -153,43 +153,43 @@ func TestEditItemSendsEachKindsOwnFields(t *testing.T) {
 	on, off := true, false
 	none, dune := "", "dune"
 	for name, tc := range map[string]struct {
-		kind commonv1.MediaKind
+		kind mediakind.Kind
 		req  actions.EditRequest
 		want string
 	}{
-		"artist": {commonv1.MediaKindArtist, actions.EditRequest{
+		"artist": {mediakind.Artist, actions.EditRequest{
 			QualityProfileRef: "lossless", MonitorNewItems: "new",
 			MusicProfile: &actions.MusicProfile{PrimaryTypes: []string{"album", "ep", "", "album"}, SecondaryTypes: []string{"studio", "live"}, ReleaseStatuses: []string{"official"}},
 		}, `{"spec":{"qualityProfileRef":"lossless","monitorNewItems":"new","metadataProfile":{"primaryTypes":["album","ep"],"secondaryTypes":["studio","live"],"releaseStatuses":["official"]}}}`},
-		"author": {commonv1.MediaKindAuthor, actions.EditRequest{
+		"author": {mediakind.Author, actions.EditRequest{
 			QualityProfileRef: "ebook", MonitorNewItems: "none",
 			BookProfile: &actions.BookProfile{AllowedLanguages: []string{"en", " fr "}, SkipMissingDate: true, MinPages: 50},
 		}, `{"spec":{"qualityProfileRef":"ebook","monitorNewItems":"none","metadataProfile":{"allowedLanguages":["en","fr"],"skipMissingDate":true,"skipMissingISBN":false,"skipPartsAndSets":false,"skipSeriesSecondary":false,"minPages":50}}}`},
-		"author, every language": {commonv1.MediaKindAuthor, actions.EditRequest{
+		"author, every language": {mediakind.Author, actions.EditRequest{
 			QualityProfileRef: "ebook", BookProfile: &actions.BookProfile{},
 		}, `{"spec":{"qualityProfileRef":"ebook","metadataProfile":{"allowedLanguages":null,"skipMissingDate":false,"skipMissingISBN":false,"skipPartsAndSets":false,"skipSeriesSecondary":false,"minPages":0}}}`},
-		"comic": {commonv1.MediaKindComic, actions.EditRequest{
+		"comic": {mediakind.Comic, actions.EditRequest{
 			QualityProfileRef: "cbz", Monitored: &on, ComicKind: "manga", SpecialVersion: "volumeAsIssue", MonitorNewIssues: &off,
 		}, `{"spec":{"qualityProfileRef":"cbz","monitored":true,"kind":"manga","specialVersion":"volumeAsIssue","monitorNewIssues":false}}`},
-		"audiobook": {commonv1.MediaKindAudiobook, actions.EditRequest{
+		"audiobook": {mediakind.Audiobook, actions.EditRequest{
 			QualityProfileRef: "m4b", Region: "uk", AuthorRef: &none, BookRef: &dune,
 		}, `{"spec":{"qualityProfileRef":"m4b","region":"uk","authorRef":null,"bookRef":"dune"}}`},
-		"book": {commonv1.MediaKindBook, actions.EditRequest{
+		"book": {mediakind.Book, actions.EditRequest{
 			QualityProfileRef: "ebook", RootFolderRef: "books", Monitored: &off,
 		}, `{"spec":{"qualityProfileRef":"ebook","rootFolderRef":"books","monitored":false}}`},
 		"an author's book, monitored alone": {
-			commonv1.MediaKindBook,
+			mediakind.Book,
 			actions.EditRequest{Monitored: &on},
 			`{"spec":{"monitored":true}}`,
 		},
-		"album": {commonv1.MediaKindAlbum, actions.EditRequest{
+		"album": {mediakind.Album, actions.EditRequest{
 			QualityProfileRef: "lossless", Monitored: &off, AnyReleaseOk: &off, ReleaseID: &dune,
 		}, `{"spec":{"qualityProfileRef":"lossless","monitored":false,"anyReleaseOk":false,"releaseID":"dune"}}`},
-		"album, the artist's profile and no pin": {commonv1.MediaKindAlbum, actions.EditRequest{
+		"album, the artist's profile and no pin": {mediakind.Album, actions.EditRequest{
 			InheritProfile: true, AnyReleaseOk: &on, ReleaseID: &none,
 		}, `{"spec":{"qualityProfileRef":null,"anyReleaseOk":true,"releaseID":null}}`},
 		"album, monitored alone": {
-			commonv1.MediaKindAlbum,
+			mediakind.Album,
 			actions.EditRequest{Monitored: &on},
 			`{"spec":{"monitored":true}}`,
 		},
@@ -214,30 +214,30 @@ func TestEditItemRefusesAKindFieldOnTheWrongKindOrOutOfItsValues(t *testing.T) {
 	off := false
 	ref := "x"
 	cases := map[string]struct {
-		kind commonv1.MediaKind
+		kind mediakind.Kind
 		req  actions.EditRequest
 	}{
-		"a comic kind on an artist":        {commonv1.MediaKindArtist, actions.EditRequest{QualityProfileRef: "p", ComicKind: "manga"}},
-		"an unknown comic kind":            {commonv1.MediaKindComic, actions.EditRequest{QualityProfileRef: "p", ComicKind: "webtoon"}},
-		"an unknown special version":       {commonv1.MediaKindComic, actions.EditRequest{QualityProfileRef: "p", SpecialVersion: "annual"}},
-		"monitor new issues on an author":  {commonv1.MediaKindAuthor, actions.EditRequest{QualityProfileRef: "p", MonitorNewIssues: &off}},
-		"an unknown region":                {commonv1.MediaKindAudiobook, actions.EditRequest{QualityProfileRef: "p", Region: "nz"}},
-		"a region on a comic":              {commonv1.MediaKindComic, actions.EditRequest{QualityProfileRef: "p", Region: "us"}},
-		"an author link on a book":         {commonv1.MediaKindBook, actions.EditRequest{QualityProfileRef: "p", AuthorRef: &ref}},
-		"an author's monitor-new on movie": {commonv1.MediaKindMovie, actions.EditRequest{QualityProfileRef: "p", MonitorNewItems: "all"}},
-		"new on an author":                 {commonv1.MediaKindAuthor, actions.EditRequest{QualityProfileRef: "p", MonitorNewItems: "new"}},
-		"a music profile on an author":     {commonv1.MediaKindAuthor, actions.EditRequest{QualityProfileRef: "p", MusicProfile: &actions.MusicProfile{PrimaryTypes: []string{"album"}, SecondaryTypes: []string{"studio"}, ReleaseStatuses: []string{"official"}}}},
-		"no primary type at all":           {commonv1.MediaKindArtist, actions.EditRequest{QualityProfileRef: "p", MusicProfile: &actions.MusicProfile{PrimaryTypes: []string{""}, SecondaryTypes: []string{"studio"}, ReleaseStatuses: []string{"official"}}}},
-		"an unknown secondary type":        {commonv1.MediaKindArtist, actions.EditRequest{QualityProfileRef: "p", MusicProfile: &actions.MusicProfile{PrimaryTypes: []string{"album"}, SecondaryTypes: []string{"karaoke"}, ReleaseStatuses: []string{"official"}}}},
-		"a book profile on an artist":      {commonv1.MediaKindArtist, actions.EditRequest{QualityProfileRef: "p", BookProfile: &actions.BookProfile{}}},
-		"negative pages":                   {commonv1.MediaKindAuthor, actions.EditRequest{QualityProfileRef: "p", BookProfile: &actions.BookProfile{MinPages: -1}}},
-		"a root folder on a comic":         {commonv1.MediaKindComic, actions.EditRequest{QualityProfileRef: "p", RootFolderRef: "r"}},
-		"a book edit naming nothing":       {commonv1.MediaKindBook, actions.EditRequest{}},
-		"an album edit naming nothing":     {commonv1.MediaKindAlbum, actions.EditRequest{}},
-		"anyReleaseOk on a movie":          {commonv1.MediaKindMovie, actions.EditRequest{QualityProfileRef: "p", AnyReleaseOk: &off}},
-		"a release pin on a book":          {commonv1.MediaKindBook, actions.EditRequest{QualityProfileRef: "p", ReleaseID: &ref}},
-		"an inherited profile on a movie":  {commonv1.MediaKindMovie, actions.EditRequest{InheritProfile: true}},
-		"inherited beside a profile":       {commonv1.MediaKindAlbum, actions.EditRequest{InheritProfile: true, QualityProfileRef: "p"}},
+		"a comic kind on an artist":        {mediakind.Artist, actions.EditRequest{QualityProfileRef: "p", ComicKind: "manga"}},
+		"an unknown comic kind":            {mediakind.Comic, actions.EditRequest{QualityProfileRef: "p", ComicKind: "webtoon"}},
+		"an unknown special version":       {mediakind.Comic, actions.EditRequest{QualityProfileRef: "p", SpecialVersion: "annual"}},
+		"monitor new issues on an author":  {mediakind.Author, actions.EditRequest{QualityProfileRef: "p", MonitorNewIssues: &off}},
+		"an unknown region":                {mediakind.Audiobook, actions.EditRequest{QualityProfileRef: "p", Region: "nz"}},
+		"a region on a comic":              {mediakind.Comic, actions.EditRequest{QualityProfileRef: "p", Region: "us"}},
+		"an author link on a book":         {mediakind.Book, actions.EditRequest{QualityProfileRef: "p", AuthorRef: &ref}},
+		"an author's monitor-new on movie": {mediakind.Movie, actions.EditRequest{QualityProfileRef: "p", MonitorNewItems: "all"}},
+		"new on an author":                 {mediakind.Author, actions.EditRequest{QualityProfileRef: "p", MonitorNewItems: "new"}},
+		"a music profile on an author":     {mediakind.Author, actions.EditRequest{QualityProfileRef: "p", MusicProfile: &actions.MusicProfile{PrimaryTypes: []string{"album"}, SecondaryTypes: []string{"studio"}, ReleaseStatuses: []string{"official"}}}},
+		"no primary type at all":           {mediakind.Artist, actions.EditRequest{QualityProfileRef: "p", MusicProfile: &actions.MusicProfile{PrimaryTypes: []string{""}, SecondaryTypes: []string{"studio"}, ReleaseStatuses: []string{"official"}}}},
+		"an unknown secondary type":        {mediakind.Artist, actions.EditRequest{QualityProfileRef: "p", MusicProfile: &actions.MusicProfile{PrimaryTypes: []string{"album"}, SecondaryTypes: []string{"karaoke"}, ReleaseStatuses: []string{"official"}}}},
+		"a book profile on an artist":      {mediakind.Artist, actions.EditRequest{QualityProfileRef: "p", BookProfile: &actions.BookProfile{}}},
+		"negative pages":                   {mediakind.Author, actions.EditRequest{QualityProfileRef: "p", BookProfile: &actions.BookProfile{MinPages: -1}}},
+		"a root folder on a comic":         {mediakind.Comic, actions.EditRequest{QualityProfileRef: "p", RootFolderRef: "r"}},
+		"a book edit naming nothing":       {mediakind.Book, actions.EditRequest{}},
+		"an album edit naming nothing":     {mediakind.Album, actions.EditRequest{}},
+		"anyReleaseOk on a movie":          {mediakind.Movie, actions.EditRequest{QualityProfileRef: "p", AnyReleaseOk: &off}},
+		"a release pin on a book":          {mediakind.Book, actions.EditRequest{QualityProfileRef: "p", ReleaseID: &ref}},
+		"an inherited profile on a movie":  {mediakind.Movie, actions.EditRequest{InheritProfile: true}},
+		"inherited beside a profile":       {mediakind.Album, actions.EditRequest{InheritProfile: true, QualityProfileRef: "p"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -262,11 +262,11 @@ func TestEditChoicesAreTheCRDsEnumerations(t *testing.T) {
 	require.Contains(t, ch.MusicSecondaryTypes, "studio")
 	require.Equal(t, []string{"official", "promotion", "bootleg", "pseudoRelease"}, ch.MusicReleaseStatuses)
 	for _, kind := range ch.ComicKinds {
-		_, err := actions.EditItem(t.Context(), &fakeWriter{}, "media", commonv1.MediaKindComic, "x", actions.EditRequest{QualityProfileRef: "p", ComicKind: kind})
+		_, err := actions.EditItem(t.Context(), &fakeWriter{}, "media", mediakind.Comic, "x", actions.EditRequest{QualityProfileRef: "p", ComicKind: kind})
 		require.NoError(t, err, kind)
 	}
 	for _, region := range ch.AudiobookRegions {
-		_, err := actions.EditItem(t.Context(), &fakeWriter{}, "media", commonv1.MediaKindAudiobook, "x", actions.EditRequest{QualityProfileRef: "p", Region: region})
+		_, err := actions.EditItem(t.Context(), &fakeWriter{}, "media", mediakind.Audiobook, "x", actions.EditRequest{QualityProfileRef: "p", Region: region})
 		require.NoError(t, err, region)
 	}
 }

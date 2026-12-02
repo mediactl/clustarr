@@ -65,7 +65,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/badge"
@@ -76,6 +75,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/input"
 	"github.com/mediactl/clustarr/ui/components/item"
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/paging"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -821,7 +821,7 @@ func folderCandidates(e projection.UnmatchedEntry) []projection.FolderCandidate 
 // ("<author>/<title>", the layout an audiobook root's scan reads); "" for
 // any other kind, or a folder of one segment.
 func folderAuthor(e projection.UnmatchedEntry) string {
-	if e.Kind != commonv1.MediaKindAudiobook {
+	if e.Kind != mediakind.Audiobook {
 		return ""
 	}
 	author, _, ok := strings.Cut(e.Path, "/")

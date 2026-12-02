@@ -26,6 +26,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // The library toolbar's view (design 2026-09-24, after Radarr's): a sort
@@ -43,7 +44,7 @@ func LibraryStatus(li LibraryItem) string {
 	if li.DeleteMode != "" {
 		return "deleting"
 	}
-	if li.Kind == commonv1.MediaKindSeries {
+	if li.Kind == mediakind.Series {
 		return seriesStatus(li)
 	}
 	if IsContainer(li.Kind) {
@@ -87,9 +88,9 @@ func seriesStatus(li LibraryItem) string {
 // of their own -- an Artist's albums, an Author's books, a Comic's issues
 // (2026-11-10 design §4.1) -- whose card reads its status from the
 // ContainerRollup ([containerStatus]) as a Series' does from its episodes.
-func IsContainer(kind commonv1.MediaKind) bool {
+func IsContainer(kind mediakind.Kind) bool {
 	switch kind {
-	case commonv1.MediaKindArtist, commonv1.MediaKindAuthor, commonv1.MediaKindComic:
+	case mediakind.Artist, mediakind.Author, mediakind.Comic:
 		return true
 	}
 	return false
@@ -125,7 +126,7 @@ func containerStatus(li LibraryItem) string {
 // kind with children of neither sort.
 func childCounts(li LibraryItem) (missing, downloading int32, ok bool) {
 	switch {
-	case li.Kind == commonv1.MediaKindSeries:
+	case li.Kind == mediakind.Series:
 		return li.MissingEpisodes, li.DownloadingEpisodes, true
 	case IsContainer(li.Kind):
 		return li.MissingChildren, li.DownloadingChildren, true
@@ -537,7 +538,7 @@ func Availability(li LibraryItem) Avail {
 	status := LibraryStatus(li)
 	a := Avail{Deleting: status == "deleting", Cutoff: status == "cutoff-unmet" && li.Monitored, Wanted: li.Monitored}
 	switch {
-	case li.Kind == commonv1.MediaKindSeries:
+	case li.Kind == mediakind.Series:
 		a.Have, a.Flight, a.Missing = li.EpisodeFileCount, li.DownloadingEpisodes, li.MissingEpisodes
 	case IsContainer(li.Kind):
 		a.Have, a.Flight, a.Missing = li.ChildFileCount, li.DownloadingChildren, li.MissingChildren

@@ -35,8 +35,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -59,7 +59,7 @@ var checkedAttr = regexp.MustCompile(`\schecked(\s|>|=|/)`)
 func mixedLibrary() []projection.LibraryItem {
 	mk := func(name string, monitored, hasFile bool, phase string, year int32, profile string) projection.LibraryItem {
 		return projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "default", Name: strings.ToLower(name)}, Kind: commonv1.MediaKindMovie,
+			Ref: types.NamespacedName{Namespace: "default", Name: strings.ToLower(name)}, Kind: mediakind.Movie,
 			Tab: projection.TabMovies, Title: name, Monitored: monitored, HasFile: hasFile, Phase: phase, Year: year, QualityProfileRef: profile,
 		}
 	}

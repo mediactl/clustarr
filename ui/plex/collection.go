@@ -24,10 +24,10 @@ import (
 	"strings"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/release"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -138,7 +138,7 @@ func (h *handler) collectionDoc(ctx context.Context, movies []*catalogv1.Movie) 
 	rctx, cancel := context.WithTimeout(ctx, ExtendedReadTimeout)
 	defer cancel()
 	for _, m := range movies {
-		doc, ok, err := h.opts.Extended(rctx, commonv1.MediaKindMovie, m.UID)
+		doc, ok, err := h.opts.Extended(rctx, mediakind.Movie, m.UID)
 		if err != nil {
 			logging.FromContext(ctx).WarnContext(ctx, "plex: read a collection's extended document", "err", err)
 			return nil

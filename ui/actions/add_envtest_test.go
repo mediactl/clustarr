@@ -27,9 +27,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/test/librarytest"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // TestAddItemAgainstARealAPIServer is Add New's apiserver proof
@@ -57,10 +57,10 @@ func TestAddItemAgainstARealAPIServer(t *testing.T) {
 	const ns = "default"
 
 	reqs := []actions.AddRequest{
-		{Kind: commonv1.MediaKindMovie, Title: "Heat", ProviderID: "949", Monitor: "movieOnly", MinimumAvailability: "released"},
-		{Kind: commonv1.MediaKindSeries, Title: "Breaking Bad", ProviderID: "81189", Monitor: "future", SeriesType: "standard", MonitorNewItems: "all", SeasonFolder: true},
-		{Kind: commonv1.MediaKindArtist, Title: "Radiohead", ProviderID: "a74b1b7f-71a5-4011-9441-d0b5e4122711", Monitor: "all", MonitorNewItems: "new"},
-		{Kind: commonv1.MediaKindAuthor, Title: "Jane Austen", ProviderID: "OL21594A", Monitor: "all", MonitorNewItems: "all"},
+		{Kind: mediakind.Movie, Title: "Heat", ProviderID: "949", Monitor: "movieOnly", MinimumAvailability: "released"},
+		{Kind: mediakind.Series, Title: "Breaking Bad", ProviderID: "81189", Monitor: "future", SeriesType: "standard", MonitorNewItems: "all", SeasonFolder: true},
+		{Kind: mediakind.Artist, Title: "Radiohead", ProviderID: "a74b1b7f-71a5-4011-9441-d0b5e4122711", Monitor: "all", MonitorNewItems: "new"},
+		{Kind: mediakind.Author, Title: "Jane Austen", ProviderID: "OL21594A", Monitor: "all", MonitorNewItems: "all"},
 	}
 	grants := map[actions.Grant]bool{}
 	for _, g := range actions.Grants() {

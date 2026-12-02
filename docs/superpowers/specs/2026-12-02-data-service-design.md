@@ -336,11 +336,150 @@ writer. `pkg/data/datatest` serves the real layer and services to a test over th
 own objects, so a ui test asserts what the manager's controllers would find; the ui's
 fixture builds its actions that way.
 
-**Moved so far:** the download actions (`ui/actions/downloads.go`: pause, priority,
-remove, resume, import, unblock) call `DownloadService`. The handler no longer reads the
-owner to keep the standing lists consistent: the service does. Their test asks the real
-service and reads what it wrote back with `app/grab/lifecycle.ParseIntents`, the
-consumer.
+**The ruling restated (2026-12-02, with `ui/actions/actions.go` open):** "The UI should
+not use *any* kubernetes/manifest types. I.E no commonv1.MediaKindMovie no
+catalogv1alpha1 - it should use simple go types that easily map to the grpc client. The
+manager will handle the k8s manifests - the UI should manage friendly types that simplify
+the web requests in the UI app". So an action's signature is strings, numbers and the
+service's messages; logic that reads an object to write it (a standing list, a list held
+to the version read, a batch held to a generation) is the service's, not the ui's.
+
+**Moved so far** (each asked of the service through `actions.ask`, a nil service answering
+`ErrNoWriter`; each family's test runs against `datatest.Serve` and reads back what the
+manager's controllers would find, with the real consumer's parser where there is one):
+
+- downloads (`downloads.go`): pause, priority, remove, resume, import, unblock --
+  `DownloadService`;
+- what an item is asked whatever its kind (`items.go`): monitored, refresh, delete,
+  cancel delete -- **`ItemService`**, new, keyed by kind and id; a series switched on
+  brings its seasons but the specials, which was the ui's rule and is now the service's;
+  one season of a series -- `SeriesService.UpdateSeason`;
+- searches (`search.go`): now, interactive, a season's, a comic's volume, and a grab --
+  `SearchService`. The results panel is read from the service too (`ui/data.go`
+  `getSearch`, `searchPanel` over `pb.Search`): the first page off the cluster reader.
+  A release's `info_url` is answered for it (the link a result's title is); where a
+  release is downloaded from still is not;
+- scans (`scan.go`): rescan, a folder's, a rename on paper or for real, and the Unmatched
+  page's assignment -- `RootFolderService.ScanRootFolder`, which gained `assign` (the
+  import worker's `<kind>/<name>[/<key>]` target, read back in the tests with its
+  parser);
+- Live TV (`livetv.go`): a channel added, a provider refreshed, and the Channels page's
+  edits and removals -- **`IptvChannelService.EditIptvChannels` and
+  `RemoveIptvChannels`**, new: batches held to the generation the page read every
+  channel at (`IptvChannel.generation`), checked whole before anything is written.
+
+- the Settings page's quick edits (`settings.go`): the eight setters, each the kind's own
+  `Update` with a mask of the one or two settings its row shows.
+
+**Found on the way, and fixed in the service:**
+
+- *A zero is not undone.* A custom resource's type marks most settings `omitempty` and
+  its schema defaults an absent one, so a whole-object update written through the type
+  drops a setting a person set to 0 and the default comes back (the typed-client
+  defaulting trap; the ui's forms wrote maps and never met it). Fourteen settings can be
+  0 and default to something else -- a quality profile's cutoff score, a transcode
+  profile's priority, a subtitle profile's thresholds. `mapping.Kind.Document` writes
+  those zeros out from the embedded CRD schemas (`config/crd/bases`); `settings.update`
+  writes it. **Not solved for a create:** a setting left at 0 in a new object still takes
+  its default, since the message cannot tell 0 from unset; making those fields
+  `optional` is the fix when a form needs it.
+- *A kind of no namespace.* QualityProfile, SubtitleProfile, TranscodeProfile and
+  IndexerDefinition are cluster-scoped. The service names everything in its one
+  namespace; the layer now drops the namespace for those kinds on every read and write
+  (their scope read from the embedded CRDs), where before it leaned on the client's
+  leniency and a test's client had none.
+- *An update held to what was read.* A message that carries the `generation` it read
+  (PlexCollection, PlexHubLayout, IptvChannel) is refused when the settings changed
+  since; a version would refuse every edit made after a controller's status write.
+- `ResetPlexHubLayout` makes the layout of a library that has none (the ui's action
+  did), given the library.
+
+`dataclient.Options.Origin` (the `clustarr-origin` call header) keeps the `ui` origin
+label on the request objects the service makes for the ui; the lineup's origin, the one a
+controller acts on, is not a caller's to claim. The ui's ClusterRole lost its writes of
+searches and library scans; the manager's role gained the data service's writes of every
+settings kind (`app/dataservice`'s markers). `ui.Options.Data` is the service's client
+for the pages.
+
+**No `api/*` in the ui at all (the owner, 2026-12-02, third time, with `ui/album.go`
+open):** "this needs to be either the protobuf type or a derivative with standard go
+types. Ensure there are **no** references to `github.com/mediactl/clustarr/api/*` in the
+ui package". So a page is drawn from `pb` messages read of the service, never from a
+custom resource, and never through one as a bridge. How a page moves, as the album and
+artist pages did (`ui/album.go`, `ui/artist.go`, the first two off):
+
+- its reads become calls of the service (`s.getAlbum`, `s.listAlbums` a page of 500 at a
+  time), its row builders take the message, and a row redrawn after a write is the
+  message read back with the written setting set on it;
+- **what the page shows that the message lacks is added to the message**, not read
+  around it: an item's `uid` (its artwork is served under `/art/<kind>/<uid>/<type>`),
+  `state.artwork` (each image's type and digest), `state.active_download`,
+  `state.grab_pending`, `state.delete_files` and `delete_add_exclusion`; a file's
+  `audio_languages` (the manager's reading of the probe, `decision.AudioLanguages`),
+  `markers`, a book's `page_count`, an audio track's sample rate and bit depth. A fact a
+  page derived with the manager's own code is derived by the manager and carried;
+- `ui/pbview.go` holds what pages drawn from messages share (an image's URL, a file's
+  row), `ui/data.go` the enum-to-word helpers;
+- a test of a page's own functions builds its message through `pkg/data/mapping` from
+  the object the manager holds (`ui/pbtest_internal_test.go`), so a fixture is never
+  written in the shape of the answer; a handler test serves the real data service over
+  its fixtures (`dataOf`).
+
+`ui/mediakind` is the ui's own names for the kinds of item (about 1,070 of the 5,000
+references were `commonv1.MediaKind`). Its `Kind` is still the custom resource's type
+under an alias, in that one file, so the unconverted pages keep compiling; it becomes
+`string` there when the last of them has moved.
+
+**Where it stands (2026-12-02):** drawn from messages alone: the album, artist, author,
+book and audiobook pages and their rows (`album.go`, `artist.go`, `author.go`, `book.go`,
+`book_page.go`, `audiobook.go`, the two searches beside them). An audiobook's files come
+in the order its parts play (the service orders them by `catalogctx.PartNumbers`, the
+controller's rule, and says how many it names: `state.file_count`). 75 of the ui's
+production files still import `api/*` (91 before the kinds), 85 on the ratchet with the
+Kubernetes clients. Left, in the order they depend on each other:
+
+- the comic and issue pages, then series and episode: they share a season's search
+  state (`status.volumeSearch`, `status.seasonSearch`), which no message carries yet;
+- the movie, series and episode pages need Movie and Series mapped by name, as every
+  other kind is (§3A);
+- the shared detail and file code (`detail.go`, `episodefile.go`), which every item
+  page's hero and Files table still go through for the kinds above;
+- Live TV, the Plex collections and hubs, the settings forms;
+- the projection (library, activity, dashboard): it is built from lists of custom
+  resources on a loop, and needs list-and-watch over the service or aggregate calls
+  the service does not have (§6 item 4);
+- the Plex provider (`ui/plex`), `ui/views`' remaining types, `ui/actions`' last
+  families, and the wiring.
+
+The tests of the ui still build their fixtures as custom resources (107 test files):
+those are the manager's objects, which the test serves through the real data service
+or maps through `pkg/data/mapping`, so the page under test reads what the manager
+would send it. They are the one place `api/*` stays in the tree under `ui/`.
+
+**Bridges that go with their pages:** a handler that redraws a row after a write (an
+episode, album, book or issue toggle, a season header, a channel) draws it from the
+cluster reader's copy with the written settings set on it, since that copy may not have
+seen the write. Each goes when its page reads the service.
+
+**Still on the cluster writer in `ui/actions`** (100 files on the ratchet, 2026-12-02):
+
+- *add, edit, artwork and the image-set policy*: they set fields Movie and Series leave
+  unmapped (§3A). First: map Movie and Series by name, as every other kind is.
+- *the Plex collections and hub layouts*: the service's side is ready (above). The pages
+  (`ui/collections.go`, `collections_form.go`, `hubs.go`, `bulk.go`, and
+  `pkg/plexfilter` under them) build a custom resource's spec from the form: they are
+  rewritten over `pb.PlexCollection` and `pb.PlexHubLayout`, about 2,100 lines with the
+  two action files, read through the service at the same time.
+- *the generic settings forms* (`config.go`: create, update, delete, the dry-run checks
+  and the write-only Secret): the forms are drawn from a kind's OpenAPI schema and post
+  a spec as a map. Needs a validate-only call and a write-only secret call, and the
+  decision of §6 item 2.
+
+**Owed with them:** an envtest of the data service's writes on a real apiserver (the
+ui's own, `TestUIManagerNeverOwnsStatus` and the settings one, went with the actions they
+covered): that `clustarr-api` owns exactly the leaves it wrote and never status, that a
+zero written out survives the schema's defaulting, and that a cluster-scoped kind is
+read and written by name alone.
 
 **The order of the rest, and what each needs of the API first:**
 

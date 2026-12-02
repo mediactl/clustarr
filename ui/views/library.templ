@@ -25,7 +25,6 @@ import (
 	"strings"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/aspectratio"
 	"github.com/mediactl/clustarr/ui/components/alertdialog"
@@ -42,6 +41,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/tooltip"
 	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // Library renders the Library page (amendment §A3.4, Task G3-3): every
@@ -1237,7 +1237,7 @@ func availWords(li projection.LibraryItem, a projection.Avail) string {
 // availCount is the mark's count in words, "41 of 44 episodes": what is
 // on disk of what is tracked (monitored releases, and what is here); ""
 // for a one-unit kind, or with nothing tracked.
-func availCount(kind commonv1.MediaKind, a projection.Avail) string {
+func availCount(kind mediakind.Kind, a projection.Avail) string {
 	n := unitNoun(kind, a.Total)
 	if n == "" || a.Total == 0 {
 		return ""
@@ -1257,16 +1257,16 @@ func plural(n int32, word string) string {
 
 // unitNoun names a parent's units for its count ("episodes"); "" for a
 // kind that is one unit.
-func unitNoun(kind commonv1.MediaKind, n int32) string {
+func unitNoun(kind mediakind.Kind, n int32) string {
 	one, many := "", ""
 	switch kind {
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 		one, many = "episode", "episodes"
-	case commonv1.MediaKindArtist:
+	case mediakind.Artist:
 		one, many = "album", "albums"
-	case commonv1.MediaKindAuthor:
+	case mediakind.Author:
 		one, many = "book", "books"
-	case commonv1.MediaKindComic:
+	case mediakind.Comic:
 		one, many = "issue", "issues"
 	default:
 		return ""

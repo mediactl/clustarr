@@ -35,7 +35,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -149,7 +149,7 @@ func seriesFixtureBuild(t *testing.T, wrap func(client.Reader) client.Reader, wi
 		other,
 	).WithIndex(&catalogv1.Episode{}, ui.EpisodeSeriesRefField, ui.IndexEpisodeBySeriesRef).Build()
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: commonv1.MediaKindSeries,
+		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
 		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: true,
 	}
 	opts := ui.Options{
@@ -158,7 +158,7 @@ func seriesFixtureBuild(t *testing.T, wrap func(client.Reader) client.Reader, wi
 	}
 	if withActions != nil {
 		withActions(reader)
-		opts.Actions = actions.New(reader)
+		opts = withData(t, opts, reader, "default")
 	}
 	srv := ui.NewServer(t.Context(), opts)
 	return srv, item
@@ -302,7 +302,7 @@ func seriesActionFixture(t *testing.T, withActions bool) (*ui.Server, client.Cli
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(series, episode).Build()
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: commonv1.MediaKindSeries,
+		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
 		Tab: projection.TabTV, Title: "Andor", QualityProfileRef: "web-1080p", Monitored: true,
 	}
 	opts := ui.Options{
@@ -310,7 +310,7 @@ func seriesActionFixture(t *testing.T, withActions bool) (*ui.Server, client.Cli
 		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
 	}
 	if withActions {
-		opts.Actions = actions.New(c)
+		opts = withData(t, opts, c, "default")
 	}
 	return ui.NewServer(t.Context(), opts), c
 }
@@ -415,7 +415,7 @@ func TestRefreshMetadataButtonPostsTheAnnotationAndRedirects(t *testing.T) {
 
 	// The generic detail page (a movie) carries the button too.
 	movie := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: commonv1.MediaKindMovie,
+		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Heat", Monitored: true,
 	}
 	plain := ui.NewServer(t.Context(), ui.Options{

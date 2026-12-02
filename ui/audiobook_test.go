@@ -34,7 +34,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -55,7 +55,7 @@ func audiobookFixture(t *testing.T) (*ui.Server, client.Client) {
 				// A tagged part's ordering key (disc*1000+track, W3.2): the page
 				// shows the part's place, 1..3, never 1001.
 				SizeBytes: minutes << 20, PartIndex: map[int32]int32{1: 1001, 2: 1002, 3: 2001}[n], Quality: commonv1.Quality{Name: "MP3"},
-				MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "earthsea-ab"},
+				MediaRef: commonv1.MediaRef{Kind: mediakind.Audiobook, Name: "earthsea-ab"},
 			},
 			Status: catalogv1.MediaFileStatus{MediaInfo: &commonv1.MediaInfo{
 				Container: "mp3", RuntimeMillis: minutes * 60 * 1000,
@@ -97,7 +97,7 @@ func audiobookFixture(t *testing.T) (*ui.Server, client.Client) {
 	published := metav1.NewTime(time.Now().Add(-72 * time.Hour))
 	search := &catalogv1.Search{
 		ObjectMeta: metav1.ObjectMeta{Name: "earthsea-ab-abc12", Namespace: "default"},
-		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "earthsea-ab"}},
+		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: mediakind.Audiobook, Name: "earthsea-ab"}},
 		Status: catalogv1.SearchStatus{
 			Phase: catalogv1.SearchPhaseCompleted,
 			Results: []commonv1.ReleaseDecision{
@@ -120,18 +120,18 @@ func audiobookFixture(t *testing.T) (*ui.Server, client.Client) {
 	).Build()
 	items := []projection.LibraryItem{
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "earthsea-ab"}, Kind: commonv1.MediaKindAudiobook,
+			Ref: types.NamespacedName{Namespace: "default", Name: "earthsea-ab"}, Kind: mediakind.Audiobook,
 			Tab: projection.TabAudiobooks, Title: "A Wizard of Earthsea", Year: 2010, QualityProfileRef: "audiobook",
 			Monitored: true, Phase: "CutoffUnmet", HasFile: true,
 		},
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "left-hand-ab"}, Kind: commonv1.MediaKindAudiobook,
+			Ref: types.NamespacedName{Namespace: "default", Name: "left-hand-ab"}, Kind: mediakind.Audiobook,
 			Tab: projection.TabAudiobooks, Title: "The Left Hand of Darkness", QualityProfileRef: "audiobook", Monitored: true, Phase: "Wanted",
 		},
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Reader:  c,
-		Actions: actions.New(c),
+		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return items },
 	})
 	return srv, c
@@ -303,7 +303,7 @@ func TestAudiobookInteractiveSearchOpensTheModalOnTheSharedPanel(t *testing.T) {
 			created = s
 		}
 	}
-	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "earthsea-ab"}, created.Spec.MediaRef)
+	require.Equal(t, &commonv1.MediaRef{Kind: mediakind.Audiobook, Name: "earthsea-ab"}, created.Spec.MediaRef)
 	require.False(t, created.Spec.GrabBest, "an interactive search grabs only what a person picks")
 
 	require.Contains(t, body, `data-audiobook-modal="earthsea-ab"`)

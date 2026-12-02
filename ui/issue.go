@@ -27,8 +27,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -75,7 +75,7 @@ func (s *Server) handleIssueInteractiveSearch(w http.ResponseWriter, r *http.Req
 		notFound(w, r)
 		return
 	}
-	panel, ok := s.startInteractiveSearch(w, r, ns, commonv1.MediaKindIssue, name)
+	panel, ok := s.startInteractiveSearch(w, r, ns, mediakind.Issue, name)
 	if !ok {
 		return
 	}
@@ -99,7 +99,7 @@ func (s *Server) issueDetail(ctx context.Context, ns, name string) (views.IssueD
 	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &iss) {
 		return views.IssueDetail{}, false
 	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(commonv1.MediaKindComic), iss.Spec.ComicRef)
+	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Comic), iss.Spec.ComicRef)
 	if !ok {
 		return views.IssueDetail{}, false
 	}
@@ -288,25 +288,20 @@ func issueCredits(credits []catalogv1.Credit) []views.IssueCredit {
 // row replies for Issue as for Episode and Book; the dispatch is
 // routes.go's): from the Issue the patch returned on success, or from the
 // Issue as it still stands with the failure inside it.
-func (s *Server) replyIssueRow(w http.ResponseWriter, r *http.Request, ns, name string, patched client.Object, err error) {
+func (s *Server) replyIssueRow(w http.ResponseWriter, r *http.Request, ns, name string, monitored bool, err error) {
 	// A failed toggle is a toast; the row stays as it was.
 	if err != nil {
 		s.answerInPlace(w, r, err)
 		return
 	}
-	var iss *catalogv1.Issue
-	if got, ok := patched.(*catalogv1.Issue); ok && err == nil {
-		iss = got
-	} else {
-		var current catalogv1.Issue
-		if s.getObject(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, &current) {
-			iss = &current
-		}
-	}
-	if iss == nil {
+	// The row is drawn from the reader's copy with the toggle as it was
+	// just set: the copy may not have seen the write yet.
+	iss := &catalogv1.Issue{}
+	if !s.getObject(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, iss) {
 		iss = &catalogv1.Issue{}
 		iss.Namespace, iss.Name = ns, name
 	}
+	iss.Spec.Monitored = &monitored
 	row := issueRow(iss, time.Now())
 	if err != nil {
 		row.Error = failureOf(r, err)

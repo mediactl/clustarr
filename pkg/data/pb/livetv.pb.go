@@ -2201,9 +2201,12 @@ type IptvChannel struct {
 	TimeshiftMinutes int32         `protobuf:"varint,11,opt,name=timeshift_minutes,json=timeshiftMinutes,proto3" json:"timeshift_minutes,omitempty"`
 	Language         string        `protobuf:"bytes,12,opt,name=language,proto3" json:"language,omitempty"`
 	// state is output only.
-	State         *IptvChannelState      `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	Version       string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	State     *IptvChannelState      `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	// generation counts the changes of the channel's settings, and of
+	// nothing else: what an edit made from a page is held to. Output only.
+	Generation    int64 `protobuf:"varint,52,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2343,6 +2346,372 @@ func (x *IptvChannel) GetVersion() string {
 	return ""
 }
 
+func (x *IptvChannel) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+// IptvChannelEdit is the change of one channel's settings. A field left
+// unset is left as it is.
+type IptvChannelEdit struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// generation is the channel's as the page that made the edit read it.
+	Generation int64 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
+	Active     *bool `protobuf:"varint,3,opt,name=active,proto3,oneof" json:"active,omitempty"`
+	// number is the channel's number in the lineup: "1001", "5.1".
+	Number *string `protobuf:"bytes,4,opt,name=number,proto3,oneof" json:"number,omitempty"`
+	// name, group and logo replace the playlist's; empty goes back to it.
+	Name  *string `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Group *string `protobuf:"bytes,6,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Logo  *string `protobuf:"bytes,7,opt,name=logo,proto3,oneof" json:"logo,omitempty"`
+	// guide is where the channel's guide comes from: the id of a channel of
+	// the provider's guide, "dummy" for a made-up schedule, or empty for the
+	// channel the playlist names.
+	Guide *string `protobuf:"bytes,8,opt,name=guide,proto3,oneof" json:"guide,omitempty"`
+	// plex is the channel's Plex station: a station's id, "off" for none,
+	// or empty to have it matched.
+	Plex *string `protobuf:"bytes,9,opt,name=plex,proto3,oneof" json:"plex,omitempty"`
+	// category is the lineup category the channel is filed under: a
+	// category's name, "Automatic" for the one the lineup's rules give it,
+	// or "Off" for none.
+	Category      *string `protobuf:"bytes,10,opt,name=category,proto3,oneof" json:"category,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IptvChannelEdit) Reset() {
+	*x = IptvChannelEdit{}
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IptvChannelEdit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IptvChannelEdit) ProtoMessage() {}
+
+func (x *IptvChannelEdit) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IptvChannelEdit.ProtoReflect.Descriptor instead.
+func (*IptvChannelEdit) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *IptvChannelEdit) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *IptvChannelEdit) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *IptvChannelEdit) GetActive() bool {
+	if x != nil && x.Active != nil {
+		return *x.Active
+	}
+	return false
+}
+
+func (x *IptvChannelEdit) GetNumber() string {
+	if x != nil && x.Number != nil {
+		return *x.Number
+	}
+	return ""
+}
+
+func (x *IptvChannelEdit) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
+}
+
+func (x *IptvChannelEdit) GetGroup() string {
+	if x != nil && x.Group != nil {
+		return *x.Group
+	}
+	return ""
+}
+
+func (x *IptvChannelEdit) GetLogo() string {
+	if x != nil && x.Logo != nil {
+		return *x.Logo
+	}
+	return ""
+}
+
+func (x *IptvChannelEdit) GetGuide() string {
+	if x != nil && x.Guide != nil {
+		return *x.Guide
+	}
+	return ""
+}
+
+func (x *IptvChannelEdit) GetPlex() string {
+	if x != nil && x.Plex != nil {
+		return *x.Plex
+	}
+	return ""
+}
+
+func (x *IptvChannelEdit) GetCategory() string {
+	if x != nil && x.Category != nil {
+		return *x.Category
+	}
+	return ""
+}
+
+type EditIptvChannelsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Edits         []*IptvChannelEdit     `protobuf:"bytes,1,rep,name=edits,proto3" json:"edits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EditIptvChannelsRequest) Reset() {
+	*x = EditIptvChannelsRequest{}
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EditIptvChannelsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EditIptvChannelsRequest) ProtoMessage() {}
+
+func (x *EditIptvChannelsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EditIptvChannelsRequest.ProtoReflect.Descriptor instead.
+func (*EditIptvChannelsRequest) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *EditIptvChannelsRequest) GetEdits() []*IptvChannelEdit {
+	if x != nil {
+		return x.Edits
+	}
+	return nil
+}
+
+type EditIptvChannelsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// channels are the channels as the edits left them, in the edits' order.
+	Channels      []*IptvChannel `protobuf:"bytes,1,rep,name=channels,proto3" json:"channels,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EditIptvChannelsResponse) Reset() {
+	*x = EditIptvChannelsResponse{}
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EditIptvChannelsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EditIptvChannelsResponse) ProtoMessage() {}
+
+func (x *EditIptvChannelsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EditIptvChannelsResponse.ProtoReflect.Descriptor instead.
+func (*EditIptvChannelsResponse) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *EditIptvChannelsResponse) GetChannels() []*IptvChannel {
+	if x != nil {
+		return x.Channels
+	}
+	return nil
+}
+
+// IptvChannelRef names a channel as a page read it.
+type IptvChannelRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Generation    int64                  `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IptvChannelRef) Reset() {
+	*x = IptvChannelRef{}
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IptvChannelRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IptvChannelRef) ProtoMessage() {}
+
+func (x *IptvChannelRef) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IptvChannelRef.ProtoReflect.Descriptor instead.
+func (*IptvChannelRef) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *IptvChannelRef) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *IptvChannelRef) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+type RemoveIptvChannelsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Channels      []*IptvChannelRef      `protobuf:"bytes,1,rep,name=channels,proto3" json:"channels,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveIptvChannelsRequest) Reset() {
+	*x = RemoveIptvChannelsRequest{}
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveIptvChannelsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveIptvChannelsRequest) ProtoMessage() {}
+
+func (x *RemoveIptvChannelsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveIptvChannelsRequest.ProtoReflect.Descriptor instead.
+func (*RemoveIptvChannelsRequest) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *RemoveIptvChannelsRequest) GetChannels() []*IptvChannelRef {
+	if x != nil {
+		return x.Channels
+	}
+	return nil
+}
+
+type RemoveIptvChannelsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Removed       int32                  `protobuf:"varint,1,opt,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveIptvChannelsResponse) Reset() {
+	*x = RemoveIptvChannelsResponse{}
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveIptvChannelsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveIptvChannelsResponse) ProtoMessage() {}
+
+func (x *RemoveIptvChannelsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveIptvChannelsResponse.ProtoReflect.Descriptor instead.
+func (*RemoveIptvChannelsResponse) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *RemoveIptvChannelsResponse) GetRemoved() int32 {
+	if x != nil {
+		return x.Removed
+	}
+	return 0
+}
+
 type ChannelPlexState struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Match         ChannelPlexMatch       `protobuf:"varint,1,opt,name=match,proto3,enum=clustarr.v1.ChannelPlexMatch" json:"match,omitempty"`
@@ -2361,7 +2730,7 @@ type ChannelPlexState struct {
 
 func (x *ChannelPlexState) Reset() {
 	*x = ChannelPlexState{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[26]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2373,7 +2742,7 @@ func (x *ChannelPlexState) String() string {
 func (*ChannelPlexState) ProtoMessage() {}
 
 func (x *ChannelPlexState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[26]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2386,7 +2755,7 @@ func (x *ChannelPlexState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChannelPlexState.ProtoReflect.Descriptor instead.
 func (*ChannelPlexState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{26}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ChannelPlexState) GetMatch() ChannelPlexMatch {
@@ -2473,7 +2842,7 @@ type ChannelLineupState struct {
 
 func (x *ChannelLineupState) Reset() {
 	*x = ChannelLineupState{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[27]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2485,7 +2854,7 @@ func (x *ChannelLineupState) String() string {
 func (*ChannelLineupState) ProtoMessage() {}
 
 func (x *ChannelLineupState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[27]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2498,7 +2867,7 @@ func (x *ChannelLineupState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChannelLineupState.ProtoReflect.Descriptor instead.
 func (*ChannelLineupState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{27}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ChannelLineupState) GetName() string {
@@ -2556,7 +2925,7 @@ type IptvChannelState struct {
 
 func (x *IptvChannelState) Reset() {
 	*x = IptvChannelState{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[28]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2568,7 +2937,7 @@ func (x *IptvChannelState) String() string {
 func (*IptvChannelState) ProtoMessage() {}
 
 func (x *IptvChannelState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[28]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2581,7 +2950,7 @@ func (x *IptvChannelState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IptvChannelState.ProtoReflect.Descriptor instead.
 func (*IptvChannelState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{28}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *IptvChannelState) GetConditions() []*Condition {
@@ -2621,7 +2990,7 @@ type GetIptvProviderRequest struct {
 
 func (x *GetIptvProviderRequest) Reset() {
 	*x = GetIptvProviderRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[29]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2633,7 +3002,7 @@ func (x *GetIptvProviderRequest) String() string {
 func (*GetIptvProviderRequest) ProtoMessage() {}
 
 func (x *GetIptvProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[29]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2646,7 +3015,7 @@ func (x *GetIptvProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetIptvProviderRequest.ProtoReflect.Descriptor instead.
 func (*GetIptvProviderRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{29}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *GetIptvProviderRequest) GetId() string {
@@ -2666,7 +3035,7 @@ type ListIptvProvidersRequest struct {
 
 func (x *ListIptvProvidersRequest) Reset() {
 	*x = ListIptvProvidersRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[30]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2678,7 +3047,7 @@ func (x *ListIptvProvidersRequest) String() string {
 func (*ListIptvProvidersRequest) ProtoMessage() {}
 
 func (x *ListIptvProvidersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[30]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2691,7 +3060,7 @@ func (x *ListIptvProvidersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIptvProvidersRequest.ProtoReflect.Descriptor instead.
 func (*ListIptvProvidersRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{30}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ListIptvProvidersRequest) GetPageSize() int32 {
@@ -2718,7 +3087,7 @@ type ListIptvProvidersResponse struct {
 
 func (x *ListIptvProvidersResponse) Reset() {
 	*x = ListIptvProvidersResponse{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[31]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2730,7 +3099,7 @@ func (x *ListIptvProvidersResponse) String() string {
 func (*ListIptvProvidersResponse) ProtoMessage() {}
 
 func (x *ListIptvProvidersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[31]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2743,7 +3112,7 @@ func (x *ListIptvProvidersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIptvProvidersResponse.ProtoReflect.Descriptor instead.
 func (*ListIptvProvidersResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{31}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ListIptvProvidersResponse) GetIptvProviders() []*IptvProvider {
@@ -2770,7 +3139,7 @@ type CreateIptvProviderRequest struct {
 
 func (x *CreateIptvProviderRequest) Reset() {
 	*x = CreateIptvProviderRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[32]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2782,7 +3151,7 @@ func (x *CreateIptvProviderRequest) String() string {
 func (*CreateIptvProviderRequest) ProtoMessage() {}
 
 func (x *CreateIptvProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[32]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2795,7 +3164,7 @@ func (x *CreateIptvProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateIptvProviderRequest.ProtoReflect.Descriptor instead.
 func (*CreateIptvProviderRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{32}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *CreateIptvProviderRequest) GetIptvProvider() *IptvProvider {
@@ -2819,7 +3188,7 @@ type UpdateIptvProviderRequest struct {
 
 func (x *UpdateIptvProviderRequest) Reset() {
 	*x = UpdateIptvProviderRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[33]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2831,7 +3200,7 @@ func (x *UpdateIptvProviderRequest) String() string {
 func (*UpdateIptvProviderRequest) ProtoMessage() {}
 
 func (x *UpdateIptvProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[33]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2844,7 +3213,7 @@ func (x *UpdateIptvProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIptvProviderRequest.ProtoReflect.Descriptor instead.
 func (*UpdateIptvProviderRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{33}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *UpdateIptvProviderRequest) GetIptvProvider() *IptvProvider {
@@ -2870,7 +3239,7 @@ type DeleteIptvProviderRequest struct {
 
 func (x *DeleteIptvProviderRequest) Reset() {
 	*x = DeleteIptvProviderRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[34]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2882,7 +3251,7 @@ func (x *DeleteIptvProviderRequest) String() string {
 func (*DeleteIptvProviderRequest) ProtoMessage() {}
 
 func (x *DeleteIptvProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[34]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2895,7 +3264,7 @@ func (x *DeleteIptvProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIptvProviderRequest.ProtoReflect.Descriptor instead.
 func (*DeleteIptvProviderRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{34}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *DeleteIptvProviderRequest) GetId() string {
@@ -2913,7 +3282,7 @@ type DeleteIptvProviderResponse struct {
 
 func (x *DeleteIptvProviderResponse) Reset() {
 	*x = DeleteIptvProviderResponse{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[35]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2925,7 +3294,7 @@ func (x *DeleteIptvProviderResponse) String() string {
 func (*DeleteIptvProviderResponse) ProtoMessage() {}
 
 func (x *DeleteIptvProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[35]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2938,7 +3307,7 @@ func (x *DeleteIptvProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIptvProviderResponse.ProtoReflect.Descriptor instead.
 func (*DeleteIptvProviderResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{35}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{41}
 }
 
 type RefreshIptvProviderRequest struct {
@@ -2950,7 +3319,7 @@ type RefreshIptvProviderRequest struct {
 
 func (x *RefreshIptvProviderRequest) Reset() {
 	*x = RefreshIptvProviderRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[36]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2962,7 +3331,7 @@ func (x *RefreshIptvProviderRequest) String() string {
 func (*RefreshIptvProviderRequest) ProtoMessage() {}
 
 func (x *RefreshIptvProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[36]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2975,7 +3344,7 @@ func (x *RefreshIptvProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshIptvProviderRequest.ProtoReflect.Descriptor instead.
 func (*RefreshIptvProviderRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{36}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *RefreshIptvProviderRequest) GetId() string {
@@ -2995,7 +3364,7 @@ type AllowLineupCollapseRequest struct {
 
 func (x *AllowLineupCollapseRequest) Reset() {
 	*x = AllowLineupCollapseRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[37]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3007,7 +3376,7 @@ func (x *AllowLineupCollapseRequest) String() string {
 func (*AllowLineupCollapseRequest) ProtoMessage() {}
 
 func (x *AllowLineupCollapseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[37]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3020,7 +3389,7 @@ func (x *AllowLineupCollapseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AllowLineupCollapseRequest.ProtoReflect.Descriptor instead.
 func (*AllowLineupCollapseRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{37}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *AllowLineupCollapseRequest) GetId() string {
@@ -3046,7 +3415,7 @@ type GetIptvChannelRequest struct {
 
 func (x *GetIptvChannelRequest) Reset() {
 	*x = GetIptvChannelRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[38]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3058,7 +3427,7 @@ func (x *GetIptvChannelRequest) String() string {
 func (*GetIptvChannelRequest) ProtoMessage() {}
 
 func (x *GetIptvChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[38]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3071,7 +3440,7 @@ func (x *GetIptvChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetIptvChannelRequest.ProtoReflect.Descriptor instead.
 func (*GetIptvChannelRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{38}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *GetIptvChannelRequest) GetId() string {
@@ -3095,7 +3464,7 @@ type ListIptvChannelsRequest struct {
 
 func (x *ListIptvChannelsRequest) Reset() {
 	*x = ListIptvChannelsRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[39]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3107,7 +3476,7 @@ func (x *ListIptvChannelsRequest) String() string {
 func (*ListIptvChannelsRequest) ProtoMessage() {}
 
 func (x *ListIptvChannelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[39]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3120,7 +3489,7 @@ func (x *ListIptvChannelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIptvChannelsRequest.ProtoReflect.Descriptor instead.
 func (*ListIptvChannelsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{39}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ListIptvChannelsRequest) GetPageSize() int32 {
@@ -3161,7 +3530,7 @@ type ListIptvChannelsResponse struct {
 
 func (x *ListIptvChannelsResponse) Reset() {
 	*x = ListIptvChannelsResponse{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[40]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3173,7 +3542,7 @@ func (x *ListIptvChannelsResponse) String() string {
 func (*ListIptvChannelsResponse) ProtoMessage() {}
 
 func (x *ListIptvChannelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[40]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3186,7 +3555,7 @@ func (x *ListIptvChannelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIptvChannelsResponse.ProtoReflect.Descriptor instead.
 func (*ListIptvChannelsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{40}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ListIptvChannelsResponse) GetIptvChannels() []*IptvChannel {
@@ -3217,7 +3586,7 @@ type UpdateIptvChannelRequest struct {
 
 func (x *UpdateIptvChannelRequest) Reset() {
 	*x = UpdateIptvChannelRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[41]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3229,7 +3598,7 @@ func (x *UpdateIptvChannelRequest) String() string {
 func (*UpdateIptvChannelRequest) ProtoMessage() {}
 
 func (x *UpdateIptvChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[41]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3242,7 +3611,7 @@ func (x *UpdateIptvChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIptvChannelRequest.ProtoReflect.Descriptor instead.
 func (*UpdateIptvChannelRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{41}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *UpdateIptvChannelRequest) GetIptvChannel() *IptvChannel {
@@ -3268,7 +3637,7 @@ type DeleteIptvChannelRequest struct {
 
 func (x *DeleteIptvChannelRequest) Reset() {
 	*x = DeleteIptvChannelRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[42]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3280,7 +3649,7 @@ func (x *DeleteIptvChannelRequest) String() string {
 func (*DeleteIptvChannelRequest) ProtoMessage() {}
 
 func (x *DeleteIptvChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[42]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3293,7 +3662,7 @@ func (x *DeleteIptvChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIptvChannelRequest.ProtoReflect.Descriptor instead.
 func (*DeleteIptvChannelRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{42}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *DeleteIptvChannelRequest) GetId() string {
@@ -3311,7 +3680,7 @@ type DeleteIptvChannelResponse struct {
 
 func (x *DeleteIptvChannelResponse) Reset() {
 	*x = DeleteIptvChannelResponse{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[43]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3323,7 +3692,7 @@ func (x *DeleteIptvChannelResponse) String() string {
 func (*DeleteIptvChannelResponse) ProtoMessage() {}
 
 func (x *DeleteIptvChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[43]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3336,7 +3705,7 @@ func (x *DeleteIptvChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIptvChannelResponse.ProtoReflect.Descriptor instead.
 func (*DeleteIptvChannelResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{43}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{49}
 }
 
 type CreateIptvChannelRequest struct {
@@ -3348,7 +3717,7 @@ type CreateIptvChannelRequest struct {
 
 func (x *CreateIptvChannelRequest) Reset() {
 	*x = CreateIptvChannelRequest{}
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[44]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3360,7 +3729,7 @@ func (x *CreateIptvChannelRequest) String() string {
 func (*CreateIptvChannelRequest) ProtoMessage() {}
 
 func (x *CreateIptvChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_proto_msgTypes[44]
+	mi := &file_clustarr_v1_livetv_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3373,7 +3742,7 @@ func (x *CreateIptvChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateIptvChannelRequest.ProtoReflect.Descriptor instead.
 func (*CreateIptvChannelRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{44}
+	return file_clustarr_v1_livetv_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *CreateIptvChannelRequest) GetIptvChannel() *IptvChannel {
@@ -3597,7 +3966,7 @@ const file_clustarr_v1_livetv_proto_rawDesc = "" +
 	"\x05dummy\x18\x02 \x01(\bR\x05dummy\x12(\n" +
 	"\rdummy_minutes\x18\x03 \x01(\x05H\x00R\fdummyMinutes\x88\x01\x01\x123\n" +
 	"\x04plex\x18\x04 \x01(\v2\x1f.clustarr.v1.ChannelPlexStationR\x04plexB\x10\n" +
-	"\x0e_dummy_minutes\"\xe7\x03\n" +
+	"\x0e_dummy_minutes\"\x87\x04\n" +
 	"\vIptvChannel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x10\n" +
@@ -3615,8 +3984,46 @@ const file_clustarr_v1_livetv_proto_rawDesc = "" +
 	"\x05state\x18( \x01(\v2\x1d.clustarr.v1.IptvChannelStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aversion\x183 \x01(\tR\aversionB\v\n" +
-	"\t_category\"\xca\x02\n" +
+	"\aversion\x183 \x01(\tR\aversion\x12\x1e\n" +
+	"\n" +
+	"generation\x184 \x01(\x03R\n" +
+	"generationB\v\n" +
+	"\t_category\"\xef\x02\n" +
+	"\x0fIptvChannelEdit\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x02 \x01(\x03R\n" +
+	"generation\x12\x1b\n" +
+	"\x06active\x18\x03 \x01(\bH\x00R\x06active\x88\x01\x01\x12\x1b\n" +
+	"\x06number\x18\x04 \x01(\tH\x01R\x06number\x88\x01\x01\x12\x17\n" +
+	"\x04name\x18\x05 \x01(\tH\x02R\x04name\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\x06 \x01(\tH\x03R\x05group\x88\x01\x01\x12\x17\n" +
+	"\x04logo\x18\a \x01(\tH\x04R\x04logo\x88\x01\x01\x12\x19\n" +
+	"\x05guide\x18\b \x01(\tH\x05R\x05guide\x88\x01\x01\x12\x17\n" +
+	"\x04plex\x18\t \x01(\tH\x06R\x04plex\x88\x01\x01\x12\x1f\n" +
+	"\bcategory\x18\n" +
+	" \x01(\tH\aR\bcategory\x88\x01\x01B\t\n" +
+	"\a_activeB\t\n" +
+	"\a_numberB\a\n" +
+	"\x05_nameB\b\n" +
+	"\x06_groupB\a\n" +
+	"\x05_logoB\b\n" +
+	"\x06_guideB\a\n" +
+	"\x05_plexB\v\n" +
+	"\t_category\"M\n" +
+	"\x17EditIptvChannelsRequest\x122\n" +
+	"\x05edits\x18\x01 \x03(\v2\x1c.clustarr.v1.IptvChannelEditR\x05edits\"P\n" +
+	"\x18EditIptvChannelsResponse\x124\n" +
+	"\bchannels\x18\x01 \x03(\v2\x18.clustarr.v1.IptvChannelR\bchannels\"@\n" +
+	"\x0eIptvChannelRef\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x02 \x01(\x03R\n" +
+	"generation\"T\n" +
+	"\x19RemoveIptvChannelsRequest\x127\n" +
+	"\bchannels\x18\x01 \x03(\v2\x1b.clustarr.v1.IptvChannelRefR\bchannels\"6\n" +
+	"\x1aRemoveIptvChannelsResponse\x12\x18\n" +
+	"\aremoved\x18\x01 \x01(\x05R\aremoved\"\xca\x02\n" +
 	"\x10ChannelPlexState\x123\n" +
 	"\x05match\x18\x01 \x01(\x0e2\x1d.clustarr.v1.ChannelPlexMatchR\x05match\x12\x18\n" +
 	"\astation\x18\x02 \x01(\tR\astation\x12\x0e\n" +
@@ -3707,13 +4114,15 @@ const file_clustarr_v1_livetv_proto_rawDesc = "" +
 	"\x12UpdateIptvProvider\x12&.clustarr.v1.UpdateIptvProviderRequest\x1a\x19.clustarr.v1.IptvProvider\x12e\n" +
 	"\x12DeleteIptvProvider\x12&.clustarr.v1.DeleteIptvProviderRequest\x1a'.clustarr.v1.DeleteIptvProviderResponse\x12Y\n" +
 	"\x13RefreshIptvProvider\x12'.clustarr.v1.RefreshIptvProviderRequest\x1a\x19.clustarr.v1.IptvProvider\x12Y\n" +
-	"\x13AllowLineupCollapse\x12'.clustarr.v1.AllowLineupCollapseRequest\x1a\x19.clustarr.v1.IptvProvider2\xd5\x03\n" +
+	"\x13AllowLineupCollapse\x12'.clustarr.v1.AllowLineupCollapseRequest\x1a\x19.clustarr.v1.IptvProvider2\x9d\x05\n" +
 	"\x12IptvChannelService\x12N\n" +
 	"\x0eGetIptvChannel\x12\".clustarr.v1.GetIptvChannelRequest\x1a\x18.clustarr.v1.IptvChannel\x12_\n" +
 	"\x10ListIptvChannels\x12$.clustarr.v1.ListIptvChannelsRequest\x1a%.clustarr.v1.ListIptvChannelsResponse\x12T\n" +
 	"\x11UpdateIptvChannel\x12%.clustarr.v1.UpdateIptvChannelRequest\x1a\x18.clustarr.v1.IptvChannel\x12b\n" +
 	"\x11DeleteIptvChannel\x12%.clustarr.v1.DeleteIptvChannelRequest\x1a&.clustarr.v1.DeleteIptvChannelResponse\x12T\n" +
-	"\x11CreateIptvChannel\x12%.clustarr.v1.CreateIptvChannelRequest\x1a\x18.clustarr.v1.IptvChannelB-Z+github.com/mediactl/clustarr/pkg/data/pb;pbb\x06proto3"
+	"\x11CreateIptvChannel\x12%.clustarr.v1.CreateIptvChannelRequest\x1a\x18.clustarr.v1.IptvChannel\x12_\n" +
+	"\x10EditIptvChannels\x12$.clustarr.v1.EditIptvChannelsRequest\x1a%.clustarr.v1.EditIptvChannelsResponse\x12e\n" +
+	"\x12RemoveIptvChannels\x12&.clustarr.v1.RemoveIptvChannelsRequest\x1a'.clustarr.v1.RemoveIptvChannelsResponseB-Z+github.com/mediactl/clustarr/pkg/data/pb;pbb\x06proto3"
 
 var (
 	file_clustarr_v1_livetv_proto_rawDescOnce sync.Once
@@ -3728,7 +4137,7 @@ func file_clustarr_v1_livetv_proto_rawDescGZIP() []byte {
 }
 
 var file_clustarr_v1_livetv_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_clustarr_v1_livetv_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
+var file_clustarr_v1_livetv_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
 var file_clustarr_v1_livetv_proto_goTypes = []any{
 	(ChannelFilterType)(0),             // 0: clustarr.v1.ChannelFilterType
 	(ChannelPlexMatch)(0),              // 1: clustarr.v1.ChannelPlexMatch
@@ -3758,39 +4167,45 @@ var file_clustarr_v1_livetv_proto_goTypes = []any{
 	(*ChannelPlexStation)(nil),         // 25: clustarr.v1.ChannelPlexStation
 	(*ChannelGuide)(nil),               // 26: clustarr.v1.ChannelGuide
 	(*IptvChannel)(nil),                // 27: clustarr.v1.IptvChannel
-	(*ChannelPlexState)(nil),           // 28: clustarr.v1.ChannelPlexState
-	(*ChannelLineupState)(nil),         // 29: clustarr.v1.ChannelLineupState
-	(*IptvChannelState)(nil),           // 30: clustarr.v1.IptvChannelState
-	(*GetIptvProviderRequest)(nil),     // 31: clustarr.v1.GetIptvProviderRequest
-	(*ListIptvProvidersRequest)(nil),   // 32: clustarr.v1.ListIptvProvidersRequest
-	(*ListIptvProvidersResponse)(nil),  // 33: clustarr.v1.ListIptvProvidersResponse
-	(*CreateIptvProviderRequest)(nil),  // 34: clustarr.v1.CreateIptvProviderRequest
-	(*UpdateIptvProviderRequest)(nil),  // 35: clustarr.v1.UpdateIptvProviderRequest
-	(*DeleteIptvProviderRequest)(nil),  // 36: clustarr.v1.DeleteIptvProviderRequest
-	(*DeleteIptvProviderResponse)(nil), // 37: clustarr.v1.DeleteIptvProviderResponse
-	(*RefreshIptvProviderRequest)(nil), // 38: clustarr.v1.RefreshIptvProviderRequest
-	(*AllowLineupCollapseRequest)(nil), // 39: clustarr.v1.AllowLineupCollapseRequest
-	(*GetIptvChannelRequest)(nil),      // 40: clustarr.v1.GetIptvChannelRequest
-	(*ListIptvChannelsRequest)(nil),    // 41: clustarr.v1.ListIptvChannelsRequest
-	(*ListIptvChannelsResponse)(nil),   // 42: clustarr.v1.ListIptvChannelsResponse
-	(*UpdateIptvChannelRequest)(nil),   // 43: clustarr.v1.UpdateIptvChannelRequest
-	(*DeleteIptvChannelRequest)(nil),   // 44: clustarr.v1.DeleteIptvChannelRequest
-	(*DeleteIptvChannelResponse)(nil),  // 45: clustarr.v1.DeleteIptvChannelResponse
-	(*CreateIptvChannelRequest)(nil),   // 46: clustarr.v1.CreateIptvChannelRequest
-	(*durationpb.Duration)(nil),        // 47: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil),      // 48: google.protobuf.Timestamp
-	(*Condition)(nil),                  // 49: clustarr.v1.Condition
-	(*fieldmaskpb.FieldMask)(nil),      // 50: google.protobuf.FieldMask
+	(*IptvChannelEdit)(nil),            // 28: clustarr.v1.IptvChannelEdit
+	(*EditIptvChannelsRequest)(nil),    // 29: clustarr.v1.EditIptvChannelsRequest
+	(*EditIptvChannelsResponse)(nil),   // 30: clustarr.v1.EditIptvChannelsResponse
+	(*IptvChannelRef)(nil),             // 31: clustarr.v1.IptvChannelRef
+	(*RemoveIptvChannelsRequest)(nil),  // 32: clustarr.v1.RemoveIptvChannelsRequest
+	(*RemoveIptvChannelsResponse)(nil), // 33: clustarr.v1.RemoveIptvChannelsResponse
+	(*ChannelPlexState)(nil),           // 34: clustarr.v1.ChannelPlexState
+	(*ChannelLineupState)(nil),         // 35: clustarr.v1.ChannelLineupState
+	(*IptvChannelState)(nil),           // 36: clustarr.v1.IptvChannelState
+	(*GetIptvProviderRequest)(nil),     // 37: clustarr.v1.GetIptvProviderRequest
+	(*ListIptvProvidersRequest)(nil),   // 38: clustarr.v1.ListIptvProvidersRequest
+	(*ListIptvProvidersResponse)(nil),  // 39: clustarr.v1.ListIptvProvidersResponse
+	(*CreateIptvProviderRequest)(nil),  // 40: clustarr.v1.CreateIptvProviderRequest
+	(*UpdateIptvProviderRequest)(nil),  // 41: clustarr.v1.UpdateIptvProviderRequest
+	(*DeleteIptvProviderRequest)(nil),  // 42: clustarr.v1.DeleteIptvProviderRequest
+	(*DeleteIptvProviderResponse)(nil), // 43: clustarr.v1.DeleteIptvProviderResponse
+	(*RefreshIptvProviderRequest)(nil), // 44: clustarr.v1.RefreshIptvProviderRequest
+	(*AllowLineupCollapseRequest)(nil), // 45: clustarr.v1.AllowLineupCollapseRequest
+	(*GetIptvChannelRequest)(nil),      // 46: clustarr.v1.GetIptvChannelRequest
+	(*ListIptvChannelsRequest)(nil),    // 47: clustarr.v1.ListIptvChannelsRequest
+	(*ListIptvChannelsResponse)(nil),   // 48: clustarr.v1.ListIptvChannelsResponse
+	(*UpdateIptvChannelRequest)(nil),   // 49: clustarr.v1.UpdateIptvChannelRequest
+	(*DeleteIptvChannelRequest)(nil),   // 50: clustarr.v1.DeleteIptvChannelRequest
+	(*DeleteIptvChannelResponse)(nil),  // 51: clustarr.v1.DeleteIptvChannelResponse
+	(*CreateIptvChannelRequest)(nil),   // 52: clustarr.v1.CreateIptvChannelRequest
+	(*durationpb.Duration)(nil),        // 53: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),      // 54: google.protobuf.Timestamp
+	(*Condition)(nil),                  // 55: clustarr.v1.Condition
+	(*fieldmaskpb.FieldMask)(nil),      // 56: google.protobuf.FieldMask
 }
 var file_clustarr_v1_livetv_proto_depIdxs = []int32{
 	2,  // 0: clustarr.v1.PlexGuideLineup.credentials:type_name -> clustarr.v1.SecretKeyRef
 	4,  // 1: clustarr.v1.Lineup.categories:type_name -> clustarr.v1.LineupCategory
 	2,  // 2: clustarr.v1.PlexGuideSource.credentials:type_name -> clustarr.v1.SecretKeyRef
-	47, // 3: clustarr.v1.PlexGuideSource.refresh:type_name -> google.protobuf.Duration
+	53, // 3: clustarr.v1.PlexGuideSource.refresh:type_name -> google.protobuf.Duration
 	6,  // 4: clustarr.v1.GuideSources.plex:type_name -> clustarr.v1.PlexGuideSource
 	0,  // 5: clustarr.v1.ChannelFilter.type:type_name -> clustarr.v1.ChannelFilterType
-	47, // 6: clustarr.v1.StreamSettings.linger:type_name -> google.protobuf.Duration
-	47, // 7: clustarr.v1.IptvProvider.refresh:type_name -> google.protobuf.Duration
+	53, // 6: clustarr.v1.StreamSettings.linger:type_name -> google.protobuf.Duration
+	53, // 7: clustarr.v1.IptvProvider.refresh:type_name -> google.protobuf.Duration
 	3,  // 8: clustarr.v1.IptvProvider.plex_guide:type_name -> clustarr.v1.PlexGuideLineup
 	5,  // 9: clustarr.v1.IptvProvider.lineup:type_name -> clustarr.v1.Lineup
 	7,  // 10: clustarr.v1.IptvProvider.guide_sources:type_name -> clustarr.v1.GuideSources
@@ -3799,16 +4214,16 @@ var file_clustarr_v1_livetv_proto_depIdxs = []int32{
 	10, // 13: clustarr.v1.IptvProvider.dvr:type_name -> clustarr.v1.DvrSettings
 	11, // 14: clustarr.v1.IptvProvider.stream:type_name -> clustarr.v1.StreamSettings
 	24, // 15: clustarr.v1.IptvProvider.state:type_name -> clustarr.v1.IptvProviderState
-	48, // 16: clustarr.v1.IptvProvider.created_at:type_name -> google.protobuf.Timestamp
-	48, // 17: clustarr.v1.AccountState.expires_at:type_name -> google.protobuf.Timestamp
-	48, // 18: clustarr.v1.AccountState.fetched_at:type_name -> google.protobuf.Timestamp
-	48, // 19: clustarr.v1.PlaylistState.fetched_at:type_name -> google.protobuf.Timestamp
-	48, // 20: clustarr.v1.GuideState.fetched_at:type_name -> google.protobuf.Timestamp
-	48, // 21: clustarr.v1.PlexGuideState.fetched_at:type_name -> google.protobuf.Timestamp
-	48, // 22: clustarr.v1.PlexSourceState.fetched_at:type_name -> google.protobuf.Timestamp
-	48, // 23: clustarr.v1.PlexSourceState.hold_until:type_name -> google.protobuf.Timestamp
+	54, // 16: clustarr.v1.IptvProvider.created_at:type_name -> google.protobuf.Timestamp
+	54, // 17: clustarr.v1.AccountState.expires_at:type_name -> google.protobuf.Timestamp
+	54, // 18: clustarr.v1.AccountState.fetched_at:type_name -> google.protobuf.Timestamp
+	54, // 19: clustarr.v1.PlaylistState.fetched_at:type_name -> google.protobuf.Timestamp
+	54, // 20: clustarr.v1.GuideState.fetched_at:type_name -> google.protobuf.Timestamp
+	54, // 21: clustarr.v1.PlexGuideState.fetched_at:type_name -> google.protobuf.Timestamp
+	54, // 22: clustarr.v1.PlexSourceState.fetched_at:type_name -> google.protobuf.Timestamp
+	54, // 23: clustarr.v1.PlexSourceState.hold_until:type_name -> google.protobuf.Timestamp
 	22, // 24: clustarr.v1.GuideSourcesState.plex:type_name -> clustarr.v1.PlexSourceState
-	49, // 25: clustarr.v1.IptvProviderState.conditions:type_name -> clustarr.v1.Condition
+	55, // 25: clustarr.v1.IptvProviderState.conditions:type_name -> clustarr.v1.Condition
 	13, // 26: clustarr.v1.IptvProviderState.blocks:type_name -> clustarr.v1.TunerBlock
 	14, // 27: clustarr.v1.IptvProviderState.dvr:type_name -> clustarr.v1.DvrState
 	15, // 28: clustarr.v1.IptvProviderState.account:type_name -> clustarr.v1.AccountState
@@ -3821,51 +4236,58 @@ var file_clustarr_v1_livetv_proto_depIdxs = []int32{
 	23, // 35: clustarr.v1.IptvProviderState.guide_sources:type_name -> clustarr.v1.GuideSourcesState
 	25, // 36: clustarr.v1.ChannelGuide.plex:type_name -> clustarr.v1.ChannelPlexStation
 	26, // 37: clustarr.v1.IptvChannel.epg:type_name -> clustarr.v1.ChannelGuide
-	30, // 38: clustarr.v1.IptvChannel.state:type_name -> clustarr.v1.IptvChannelState
-	48, // 39: clustarr.v1.IptvChannel.created_at:type_name -> google.protobuf.Timestamp
-	1,  // 40: clustarr.v1.ChannelPlexState.match:type_name -> clustarr.v1.ChannelPlexMatch
-	48, // 41: clustarr.v1.ChannelPlexState.missing_since:type_name -> google.protobuf.Timestamp
-	48, // 42: clustarr.v1.ChannelLineupState.missing_since:type_name -> google.protobuf.Timestamp
-	49, // 43: clustarr.v1.IptvChannelState.conditions:type_name -> clustarr.v1.Condition
-	28, // 44: clustarr.v1.IptvChannelState.plex:type_name -> clustarr.v1.ChannelPlexState
-	29, // 45: clustarr.v1.IptvChannelState.lineup:type_name -> clustarr.v1.ChannelLineupState
-	12, // 46: clustarr.v1.ListIptvProvidersResponse.iptv_providers:type_name -> clustarr.v1.IptvProvider
-	12, // 47: clustarr.v1.CreateIptvProviderRequest.iptv_provider:type_name -> clustarr.v1.IptvProvider
-	12, // 48: clustarr.v1.UpdateIptvProviderRequest.iptv_provider:type_name -> clustarr.v1.IptvProvider
-	50, // 49: clustarr.v1.UpdateIptvProviderRequest.update_mask:type_name -> google.protobuf.FieldMask
-	27, // 50: clustarr.v1.ListIptvChannelsResponse.iptv_channels:type_name -> clustarr.v1.IptvChannel
-	27, // 51: clustarr.v1.UpdateIptvChannelRequest.iptv_channel:type_name -> clustarr.v1.IptvChannel
-	50, // 52: clustarr.v1.UpdateIptvChannelRequest.update_mask:type_name -> google.protobuf.FieldMask
-	27, // 53: clustarr.v1.CreateIptvChannelRequest.iptv_channel:type_name -> clustarr.v1.IptvChannel
-	31, // 54: clustarr.v1.IptvProviderService.GetIptvProvider:input_type -> clustarr.v1.GetIptvProviderRequest
-	32, // 55: clustarr.v1.IptvProviderService.ListIptvProviders:input_type -> clustarr.v1.ListIptvProvidersRequest
-	34, // 56: clustarr.v1.IptvProviderService.CreateIptvProvider:input_type -> clustarr.v1.CreateIptvProviderRequest
-	35, // 57: clustarr.v1.IptvProviderService.UpdateIptvProvider:input_type -> clustarr.v1.UpdateIptvProviderRequest
-	36, // 58: clustarr.v1.IptvProviderService.DeleteIptvProvider:input_type -> clustarr.v1.DeleteIptvProviderRequest
-	38, // 59: clustarr.v1.IptvProviderService.RefreshIptvProvider:input_type -> clustarr.v1.RefreshIptvProviderRequest
-	39, // 60: clustarr.v1.IptvProviderService.AllowLineupCollapse:input_type -> clustarr.v1.AllowLineupCollapseRequest
-	40, // 61: clustarr.v1.IptvChannelService.GetIptvChannel:input_type -> clustarr.v1.GetIptvChannelRequest
-	41, // 62: clustarr.v1.IptvChannelService.ListIptvChannels:input_type -> clustarr.v1.ListIptvChannelsRequest
-	43, // 63: clustarr.v1.IptvChannelService.UpdateIptvChannel:input_type -> clustarr.v1.UpdateIptvChannelRequest
-	44, // 64: clustarr.v1.IptvChannelService.DeleteIptvChannel:input_type -> clustarr.v1.DeleteIptvChannelRequest
-	46, // 65: clustarr.v1.IptvChannelService.CreateIptvChannel:input_type -> clustarr.v1.CreateIptvChannelRequest
-	12, // 66: clustarr.v1.IptvProviderService.GetIptvProvider:output_type -> clustarr.v1.IptvProvider
-	33, // 67: clustarr.v1.IptvProviderService.ListIptvProviders:output_type -> clustarr.v1.ListIptvProvidersResponse
-	12, // 68: clustarr.v1.IptvProviderService.CreateIptvProvider:output_type -> clustarr.v1.IptvProvider
-	12, // 69: clustarr.v1.IptvProviderService.UpdateIptvProvider:output_type -> clustarr.v1.IptvProvider
-	37, // 70: clustarr.v1.IptvProviderService.DeleteIptvProvider:output_type -> clustarr.v1.DeleteIptvProviderResponse
-	12, // 71: clustarr.v1.IptvProviderService.RefreshIptvProvider:output_type -> clustarr.v1.IptvProvider
-	12, // 72: clustarr.v1.IptvProviderService.AllowLineupCollapse:output_type -> clustarr.v1.IptvProvider
-	27, // 73: clustarr.v1.IptvChannelService.GetIptvChannel:output_type -> clustarr.v1.IptvChannel
-	42, // 74: clustarr.v1.IptvChannelService.ListIptvChannels:output_type -> clustarr.v1.ListIptvChannelsResponse
-	27, // 75: clustarr.v1.IptvChannelService.UpdateIptvChannel:output_type -> clustarr.v1.IptvChannel
-	45, // 76: clustarr.v1.IptvChannelService.DeleteIptvChannel:output_type -> clustarr.v1.DeleteIptvChannelResponse
-	27, // 77: clustarr.v1.IptvChannelService.CreateIptvChannel:output_type -> clustarr.v1.IptvChannel
-	66, // [66:78] is the sub-list for method output_type
-	54, // [54:66] is the sub-list for method input_type
-	54, // [54:54] is the sub-list for extension type_name
-	54, // [54:54] is the sub-list for extension extendee
-	0,  // [0:54] is the sub-list for field type_name
+	36, // 38: clustarr.v1.IptvChannel.state:type_name -> clustarr.v1.IptvChannelState
+	54, // 39: clustarr.v1.IptvChannel.created_at:type_name -> google.protobuf.Timestamp
+	28, // 40: clustarr.v1.EditIptvChannelsRequest.edits:type_name -> clustarr.v1.IptvChannelEdit
+	27, // 41: clustarr.v1.EditIptvChannelsResponse.channels:type_name -> clustarr.v1.IptvChannel
+	31, // 42: clustarr.v1.RemoveIptvChannelsRequest.channels:type_name -> clustarr.v1.IptvChannelRef
+	1,  // 43: clustarr.v1.ChannelPlexState.match:type_name -> clustarr.v1.ChannelPlexMatch
+	54, // 44: clustarr.v1.ChannelPlexState.missing_since:type_name -> google.protobuf.Timestamp
+	54, // 45: clustarr.v1.ChannelLineupState.missing_since:type_name -> google.protobuf.Timestamp
+	55, // 46: clustarr.v1.IptvChannelState.conditions:type_name -> clustarr.v1.Condition
+	34, // 47: clustarr.v1.IptvChannelState.plex:type_name -> clustarr.v1.ChannelPlexState
+	35, // 48: clustarr.v1.IptvChannelState.lineup:type_name -> clustarr.v1.ChannelLineupState
+	12, // 49: clustarr.v1.ListIptvProvidersResponse.iptv_providers:type_name -> clustarr.v1.IptvProvider
+	12, // 50: clustarr.v1.CreateIptvProviderRequest.iptv_provider:type_name -> clustarr.v1.IptvProvider
+	12, // 51: clustarr.v1.UpdateIptvProviderRequest.iptv_provider:type_name -> clustarr.v1.IptvProvider
+	56, // 52: clustarr.v1.UpdateIptvProviderRequest.update_mask:type_name -> google.protobuf.FieldMask
+	27, // 53: clustarr.v1.ListIptvChannelsResponse.iptv_channels:type_name -> clustarr.v1.IptvChannel
+	27, // 54: clustarr.v1.UpdateIptvChannelRequest.iptv_channel:type_name -> clustarr.v1.IptvChannel
+	56, // 55: clustarr.v1.UpdateIptvChannelRequest.update_mask:type_name -> google.protobuf.FieldMask
+	27, // 56: clustarr.v1.CreateIptvChannelRequest.iptv_channel:type_name -> clustarr.v1.IptvChannel
+	37, // 57: clustarr.v1.IptvProviderService.GetIptvProvider:input_type -> clustarr.v1.GetIptvProviderRequest
+	38, // 58: clustarr.v1.IptvProviderService.ListIptvProviders:input_type -> clustarr.v1.ListIptvProvidersRequest
+	40, // 59: clustarr.v1.IptvProviderService.CreateIptvProvider:input_type -> clustarr.v1.CreateIptvProviderRequest
+	41, // 60: clustarr.v1.IptvProviderService.UpdateIptvProvider:input_type -> clustarr.v1.UpdateIptvProviderRequest
+	42, // 61: clustarr.v1.IptvProviderService.DeleteIptvProvider:input_type -> clustarr.v1.DeleteIptvProviderRequest
+	44, // 62: clustarr.v1.IptvProviderService.RefreshIptvProvider:input_type -> clustarr.v1.RefreshIptvProviderRequest
+	45, // 63: clustarr.v1.IptvProviderService.AllowLineupCollapse:input_type -> clustarr.v1.AllowLineupCollapseRequest
+	46, // 64: clustarr.v1.IptvChannelService.GetIptvChannel:input_type -> clustarr.v1.GetIptvChannelRequest
+	47, // 65: clustarr.v1.IptvChannelService.ListIptvChannels:input_type -> clustarr.v1.ListIptvChannelsRequest
+	49, // 66: clustarr.v1.IptvChannelService.UpdateIptvChannel:input_type -> clustarr.v1.UpdateIptvChannelRequest
+	50, // 67: clustarr.v1.IptvChannelService.DeleteIptvChannel:input_type -> clustarr.v1.DeleteIptvChannelRequest
+	52, // 68: clustarr.v1.IptvChannelService.CreateIptvChannel:input_type -> clustarr.v1.CreateIptvChannelRequest
+	29, // 69: clustarr.v1.IptvChannelService.EditIptvChannels:input_type -> clustarr.v1.EditIptvChannelsRequest
+	32, // 70: clustarr.v1.IptvChannelService.RemoveIptvChannels:input_type -> clustarr.v1.RemoveIptvChannelsRequest
+	12, // 71: clustarr.v1.IptvProviderService.GetIptvProvider:output_type -> clustarr.v1.IptvProvider
+	39, // 72: clustarr.v1.IptvProviderService.ListIptvProviders:output_type -> clustarr.v1.ListIptvProvidersResponse
+	12, // 73: clustarr.v1.IptvProviderService.CreateIptvProvider:output_type -> clustarr.v1.IptvProvider
+	12, // 74: clustarr.v1.IptvProviderService.UpdateIptvProvider:output_type -> clustarr.v1.IptvProvider
+	43, // 75: clustarr.v1.IptvProviderService.DeleteIptvProvider:output_type -> clustarr.v1.DeleteIptvProviderResponse
+	12, // 76: clustarr.v1.IptvProviderService.RefreshIptvProvider:output_type -> clustarr.v1.IptvProvider
+	12, // 77: clustarr.v1.IptvProviderService.AllowLineupCollapse:output_type -> clustarr.v1.IptvProvider
+	27, // 78: clustarr.v1.IptvChannelService.GetIptvChannel:output_type -> clustarr.v1.IptvChannel
+	48, // 79: clustarr.v1.IptvChannelService.ListIptvChannels:output_type -> clustarr.v1.ListIptvChannelsResponse
+	27, // 80: clustarr.v1.IptvChannelService.UpdateIptvChannel:output_type -> clustarr.v1.IptvChannel
+	51, // 81: clustarr.v1.IptvChannelService.DeleteIptvChannel:output_type -> clustarr.v1.DeleteIptvChannelResponse
+	27, // 82: clustarr.v1.IptvChannelService.CreateIptvChannel:output_type -> clustarr.v1.IptvChannel
+	30, // 83: clustarr.v1.IptvChannelService.EditIptvChannels:output_type -> clustarr.v1.EditIptvChannelsResponse
+	33, // 84: clustarr.v1.IptvChannelService.RemoveIptvChannels:output_type -> clustarr.v1.RemoveIptvChannelsResponse
+	71, // [71:85] is the sub-list for method output_type
+	57, // [57:71] is the sub-list for method input_type
+	57, // [57:57] is the sub-list for extension type_name
+	57, // [57:57] is the sub-list for extension extendee
+	0,  // [0:57] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_livetv_proto_init() }
@@ -3882,13 +4304,14 @@ func file_clustarr_v1_livetv_proto_init() {
 	file_clustarr_v1_livetv_proto_msgTypes[10].OneofWrappers = []any{}
 	file_clustarr_v1_livetv_proto_msgTypes[24].OneofWrappers = []any{}
 	file_clustarr_v1_livetv_proto_msgTypes[25].OneofWrappers = []any{}
+	file_clustarr_v1_livetv_proto_msgTypes[26].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_livetv_proto_rawDesc), len(file_clustarr_v1_livetv_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   45,
+			NumMessages:   51,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

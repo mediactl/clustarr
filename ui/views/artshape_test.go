@@ -26,7 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -36,15 +36,15 @@ import (
 // cut its sides off. Every other kind keeps the 2:3 poster, a book's cover
 // and an author's photo included.
 func TestMusicCardsAreSquareAndTheRestPosters(t *testing.T) {
-	for kind, want := range map[commonv1.MediaKind]string{
-		commonv1.MediaKindArtist:    "--ratio: 1/1",
-		commonv1.MediaKindAlbum:     "--ratio: 1/1",
-		commonv1.MediaKindAudiobook: "--ratio: 1/1",
-		commonv1.MediaKindMovie:     "--ratio: 2/3",
-		commonv1.MediaKindSeries:    "--ratio: 2/3",
-		commonv1.MediaKindAuthor:    "--ratio: 2/3",
-		commonv1.MediaKindBook:      "--ratio: 2/3",
-		commonv1.MediaKindComic:     "--ratio: 2/3",
+	for kind, want := range map[mediakind.Kind]string{
+		mediakind.Artist:    "--ratio: 1/1",
+		mediakind.Album:     "--ratio: 1/1",
+		mediakind.Audiobook: "--ratio: 1/1",
+		mediakind.Movie:     "--ratio: 2/3",
+		mediakind.Series:    "--ratio: 2/3",
+		mediakind.Author:    "--ratio: 2/3",
+		mediakind.Book:      "--ratio: 2/3",
+		mediakind.Comic:     "--ratio: 2/3",
 	} {
 		li := projection.LibraryItem{Kind: kind, Title: "X", Ref: types.NamespacedName{Namespace: "ns", Name: "x"}, Poster: "/art/x"}
 		var buf bytes.Buffer
@@ -63,10 +63,10 @@ func TestMusicPagesAndThumbnailsAreSquare(t *testing.T) {
 		assert.Contains(t, buf.String(), "aspect-square", "art %q", url)
 		assert.NotContains(t, buf.String(), "aspect-[2/3]", "art %q", url)
 	}
-	assert.Contains(t, artThumbClass(commonv1.MediaKindArtist), "w-12")
-	assert.Contains(t, artThumbClass(commonv1.MediaKindMovie), "w-8")
+	assert.Contains(t, artThumbClass(mediakind.Artist), "w-12")
+	assert.Contains(t, artThumbClass(mediakind.Movie), "w-8")
 	// An Add New hit's poster is square for square art (data-square, the
 	// theme's [data-add-hit][data-square]).
-	assert.True(t, squareArt(commonv1.MediaKindAudiobook))
-	assert.False(t, squareArt(commonv1.MediaKindMovie))
+	assert.True(t, squareArt(mediakind.Audiobook))
+	assert.False(t, squareArt(mediakind.Movie))
 }

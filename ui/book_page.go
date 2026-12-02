@@ -25,11 +25,9 @@ import (
 	"strconv"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -80,8 +78,8 @@ func (s *Server) renderBookXPage(w http.ResponseWriter, r *http.Request, preload
 // told to wait rather than 404. An author's book the view does not hold
 // (its author's card missing) is still not found, as before.
 func (s *Server) standaloneBookJustAdded(ctx context.Context, ns, name string) bool {
-	var b catalogv1.Book
-	return s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &b) && b.Spec.AuthorRef == nil
+	b, ok := s.getBook(ctx, name)
+	return ok && b.Author == nil
 }
 
 // bookXPage builds a book's page. The book's card is its author's card
@@ -89,19 +87,19 @@ func (s *Server) standaloneBookJustAdded(ctx context.Context, ns, name string) b
 // book's own, else the author's), or the standalone book's own card from
 // the projection.
 func (s *Server) bookXPage(ctx context.Context, ns, name string) (views.BookXView, bool) {
-	var b catalogv1.Book
-	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &b) {
+	b, ok := s.getBook(ctx, name)
+	if !ok {
 		return views.BookXView{}, false
 	}
-	row := bookRow(&b, time.Now())
+	st, md := b.GetState(), b.GetMetadata()
+	row := bookRow(ns, b, time.Now())
 	library := s.opts.Library(ctx)
-	v := views.BookXView{Row: row, Standalone: row.Author == "", CutoffReason: b.Status.CutoffReason}
+	v := views.BookXView{Row: row, Standalone: row.Author == "", CutoffReason: st.GetCutoffReason()}
 	var parent projection.LibraryItem
-	var ok bool
 	if v.Standalone {
-		parent, ok = findLibraryItem(library, ns, string(commonv1.MediaKindBook), b.Name)
+		parent, ok = findLibraryItem(library, ns, string(mediakind.Book), b.GetId())
 	} else {
-		parent, ok = findLibraryItem(library, ns, string(commonv1.MediaKindAuthor), row.Author)
+		parent, ok = findLibraryItem(library, ns, string(mediakind.Author), row.Author)
 	}
 	if !ok {
 		return views.BookXView{}, false
@@ -113,42 +111,40 @@ func (s *Server) bookXPage(ctx context.Context, ns, name string) (views.BookXVie
 	// author's book takes its author's folder, profile and root, and its
 	// bar renders Refresh alone and no Edit dialog.
 	v.Detail = views.Detail{
-		Item: bookXItem(&b, row, parent, v.Standalone), Path: b.Status.Path, Links: bookXLinks(&b),
-		CanScan: bookHasFolder(&b), HasFolder: bookHasFolder(&b) && b.Status.HasFile,
+		Item: bookXItem(ns, b, row, parent, v.Standalone), Path: st.GetPath(), Links: bookXLinks(b),
+		CanScan: bookOwnsFolder(b), HasFolder: bookOwnsFolder(b) && st.GetHasFile(),
 	}
 	if !v.Standalone {
 		v.AuthorTitle, v.AuthorURL = parent.Title, views.DetailPath(parent)
 	}
-	if md := b.Status.Metadata; md != nil {
-		v.Overview, v.Genres = md.Overview, md.Genres
-		v.Pages, v.Publisher = md.PageCount, md.Publisher
-		for _, l := range md.Languages {
+	if md != nil {
+		v.Overview, v.Genres = md.GetOverview(), md.GetGenres()
+		v.Pages, v.Publisher = md.GetPageCount(), md.GetPublisher()
+		for _, l := range md.GetLanguages() {
 			v.Languages = append(v.Languages, languageName(l))
 		}
-		v.ISBN = bookXISBN(&b)
-		v.Editions = bookXEditions(&b)
+		v.ISBN = bookXISBN(b)
+		v.Editions = bookXEditions(b)
 	}
-	v.Quality = b.Status.FileFormat
-	if q := b.Status.FileQuality; q != nil && q.Name != "" {
-		v.Quality = q.Name
+	v.Quality = st.GetFileFormat()
+	if name := st.GetFileQuality().GetName(); name != "" {
+		v.Quality = name
 	}
-	if b.Status.HasFile && b.Status.FileRef != nil && *b.Status.FileRef != "" {
-		var mf catalogv1.MediaFile
-		if s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: *b.Status.FileRef}, &mf) {
-			v.Files, _ = fileRows(b.Status.Path, &mf)
-			for i := range v.Files {
-				// The file is the book's whatever its mediaRef says, so
-				// the Files table draws the book columns.
-				if v.Files[i].Kind == "" {
-					v.Files[i].Kind = commonv1.MediaKindBook
-				}
+	if st.GetHasFile() {
+		for _, f := range b.GetFiles() {
+			row, _ := fileRowOf(st.GetPath(), f)
+			// The file is the book's whatever its media says, so the
+			// Files table draws the book columns.
+			if row.Kind == "" {
+				row.Kind = mediakind.Book
 			}
+			v.Files = append(v.Files, row)
 		}
 	}
 	if v.Standalone {
 		v.Prev, v.Next = neighbours(library, v.Item)
 	} else {
-		v.Prev, v.Next, v.NeighbourOrder = s.bookXNeighbours(ctx, &b)
+		v.Prev, v.Next, v.NeighbourOrder = s.bookXNeighbours(ctx, ns, b)
 	}
 	return v, true
 }
@@ -159,29 +155,25 @@ func (s *Server) bookXPage(ctx context.Context, ns, name string) (views.BookXVie
 // the book names its own -- with the book's cover from status.artwork
 // (through /art, ADR-0011), its first publication year, its monitoring,
 // phase and file.
-func bookXItem(b *catalogv1.Book, row views.BookRow, parent projection.LibraryItem, standalone bool) projection.LibraryItem {
+func bookXItem(ns string, b *pb.Book, row views.BookRow, parent projection.LibraryItem, standalone bool) projection.LibraryItem {
 	item := parent
 	if !standalone {
 		item = projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: b.Namespace, Name: b.Name}, Kind: commonv1.MediaKindBook,
+			Ref: projection.Ref{Namespace: ns, Name: b.GetId()}, Kind: mediakind.Book,
 			Title: row.DisplayTitle(), Tab: parent.Tab, RootFolder: parent.RootFolder,
 			QualityProfileRef: parent.QualityProfileRef,
 		}
-		for _, a := range b.Status.Artwork {
-			if a.Type == catalogv1.ImageTypePoster {
-				item.Poster = projection.ArtURL(commonv1.MediaKindBook, b.GetUID(), catalogv1.ImageTypePoster, a.Digest)
-			}
-		}
-		item.ArtKey = projection.ArtKey(commonv1.MediaKindBook, b.GetUID(), catalogv1.ImageTypePoster)
-		if md := b.Status.Metadata; md != nil && md.ReleaseDate != nil {
-			item.Year = int32(md.ReleaseDate.UTC().Year()) //nolint:gosec // a year
+		item.Poster, _ = art(mediakind.Book, b.GetUid(), b.GetState().GetArtwork(), artPoster)
+		item.ArtKey = projection.ArtKeyOf(string(mediakind.Book), b.GetUid(), artPoster)
+		if released, ok := at(b.GetMetadata().GetReleaseDate()); ok {
+			item.Year = int32(released.Year()) //nolint:gosec // a year
 		}
 	}
-	if ref := b.Spec.QualityProfileRef; ref != nil && *ref != "" {
-		item.QualityProfileRef = *ref
+	if ref := b.GetQualityProfile(); ref != "" {
+		item.QualityProfileRef = ref
 	}
-	if ref := b.Spec.RootFolderRef; ref != nil && *ref != "" {
-		item.RootFolder = *ref
+	if ref := b.GetRootFolder(); ref != "" {
+		item.RootFolder = ref
 	}
 	// The page reads the live Book, not the card a projection tick ago.
 	item.Monitored, item.Phase, item.HasFile = row.Monitored, row.Phase, row.HasFile
@@ -197,17 +189,14 @@ func bookXItem(b *catalogv1.Book, row views.BookRow, parent projection.LibraryIt
 // Library answered, by its Hardcover id or its first edition's ISBN-13);
 // the numeric Hardcover id alone makes no link, since Hardcover's site
 // addresses a book by slug.
-func bookXLinks(b *catalogv1.Book) []views.Link {
+func bookXLinks(b *pb.Book) []views.Link {
 	var links []views.Link
-	if b.Spec.WorkID != "" {
-		links = append(links, views.Link{Label: "Open Library", Href: "https://openlibrary.org/works/" + b.Spec.WorkID, Provider: views.ProviderOpenLibrary})
+	if id := b.GetWorkId(); id != "" {
+		links = append(links, views.Link{Label: "Open Library", Href: "https://openlibrary.org/works/" + id, Provider: views.ProviderOpenLibrary})
 	}
-	md := b.Status.Metadata
-	if md == nil {
-		return links
-	}
-	links = append(links, providerLinksOf(md.Links)...)
-	if id := md.ExternalIDs["goodreads"]; id != "" && !hasProvider(links, views.ProviderGoodreads) {
+	md := b.GetMetadata()
+	links = append(links, providerLinksOf(md.GetLinks())...)
+	if id := md.GetExternalIds()["goodreads"]; id != "" && !hasProvider(links, views.ProviderGoodreads) {
 		links = append(links, views.Link{Label: "Goodreads", Href: "https://www.goodreads.com/book/show/" + id, Provider: views.ProviderGoodreads})
 	}
 	return links
@@ -225,58 +214,57 @@ func hasProvider(links []views.Link, provider string) bool {
 
 // bookXISBN is the ISBN the page shows: the work's isbn13 external id, else
 // the pinned edition's, else the first edition's that has one.
-func bookXISBN(b *catalogv1.Book) string {
-	md := b.Status.Metadata
-	if id := md.ExternalIDs["isbn13"]; id != "" {
+func bookXISBN(b *pb.Book) string {
+	md := b.GetMetadata()
+	if id := md.GetExternalIds()["isbn13"]; id != "" {
 		return id
 	}
-	if pinned := bookXPinned(b); pinned != "" {
-		for _, e := range md.Editions {
-			if e.ID == pinned && e.ISBN13 != "" {
-				return e.ISBN13
+	if pinned := b.GetEditionId(); pinned != "" {
+		for _, e := range md.GetEditions() {
+			if e.GetId() == pinned && e.GetIsbn13() != "" {
+				return e.GetIsbn13()
 			}
 		}
 	}
-	for _, e := range md.Editions {
-		if e.ISBN13 != "" {
-			return e.ISBN13
+	for _, e := range md.GetEditions() {
+		if e.GetIsbn13() != "" {
+			return e.GetIsbn13()
 		}
 	}
 	return ""
 }
 
-// bookXPinned is the edition spec.editionID pins, "" for none.
-func bookXPinned(b *catalogv1.Book) string {
-	if b.Spec.EditionID == nil {
-		return ""
-	}
-	return *b.Spec.EditionID
+// bookOwnsFolder is whether the book has a folder of its own under a root
+// folder: a standalone book stored under one. An author's book is in its
+// author's folder.
+func bookOwnsFolder(b *pb.Book) bool {
+	return b.GetAuthor() == "" && b.GetRootFolder() != ""
 }
 
 // bookXEditions are the work's editions as the Editions table lists them:
 // the pinned one first and marked, then the rest in the metadata's order;
 // each with its monitoring override from spec.editions (true without one).
-func bookXEditions(b *catalogv1.Book) []views.BookXEdition {
-	md := b.Status.Metadata
-	if md == nil || len(md.Editions) == 0 {
+func bookXEditions(b *pb.Book) []views.BookXEdition {
+	editions := b.GetMetadata().GetEditions()
+	if len(editions) == 0 {
 		return nil
 	}
-	pinned := bookXPinned(b)
+	pinned := b.GetEditionId()
 	monitored := map[string]bool{}
-	for _, e := range b.Spec.Editions {
-		monitored[e.ID] = monitoredOrDefault(e.Monitored)
+	for _, e := range b.GetEditions() {
+		monitored[e.GetId()] = monitoredOrDefault(e.Monitored)
 	}
-	rows := make([]views.BookXEdition, 0, len(md.Editions))
-	for _, e := range md.Editions {
+	rows := make([]views.BookXEdition, 0, len(editions))
+	for _, e := range editions {
 		row := views.BookXEdition{
-			ID: e.ID, Title: e.Title, Format: e.Format, Language: languageName(e.Language), Publisher: e.Publisher,
-			ISBN13: e.ISBN13, Pages: e.PageCount, Ebook: e.IsEbook, Pinned: e.ID == pinned, Monitored: true,
+			ID: e.GetId(), Title: e.GetTitle(), Format: e.GetFormat(), Language: languageName(e.GetLanguage()), Publisher: e.GetPublisher(),
+			ISBN13: e.GetIsbn13(), Pages: e.GetPageCount(), Ebook: e.GetIsEbook(), Pinned: pinned != "" && e.GetId() == pinned, Monitored: true,
 		}
-		if m, ok := monitored[e.ID]; ok {
+		if m, ok := monitored[e.GetId()]; ok {
 			row.Monitored = m
 		}
-		if e.ReleaseDate != nil {
-			row.Release = e.ReleaseDate.UTC().Format(time.DateOnly)
+		if released, ok := at(e.GetReleaseDate()); ok {
+			row.Release = released.Format(time.DateOnly)
 		}
 		rows = append(rows, row)
 	}
@@ -289,11 +277,11 @@ func bookXEditions(b *catalogv1.Book) []views.BookXEdition {
 // the author's books share (its primary series, by position), else by
 // release date as the books table lists them. order says which ("series"
 // or "release"), for the tests.
-func (s *Server) bookXNeighbours(ctx context.Context, b *catalogv1.Book) (prev, next, order string) {
-	if b.Spec.AuthorRef == nil {
+func (s *Server) bookXNeighbours(ctx context.Context, ns string, b *pb.Book) (prev, next, order string) {
+	if b.Author == nil {
 		return "", "", ""
 	}
-	books, err := s.bookXList(ctx, b.Namespace, *b.Spec.AuthorRef)
+	books, err := s.bookXList(ctx, b.GetAuthor())
 	if err != nil {
 		logging.FromContext(ctx).Error("list books for a book's neighbours", "err", err)
 		return "", "", ""
@@ -302,9 +290,9 @@ func (s *Server) bookXNeighbours(ctx context.Context, b *catalogv1.Book) (prev, 
 	series, _ := bookXPrimary(b)
 	var ordered []bookXOrdered
 	if series != "" {
-		for i := range books {
-			if s, pos := bookXPrimary(&books[i]); s == series {
-				ordered = append(ordered, bookXOrdered{bookRow(&books[i], now), pos})
+		for _, other := range books {
+			if s, pos := bookXPrimary(other); s == series {
+				ordered = append(ordered, bookXOrdered{bookRow(ns, other, now), pos})
 			}
 		}
 	}
@@ -314,13 +302,13 @@ func (s *Server) bookXNeighbours(ctx context.Context, b *catalogv1.Book) (prev, 
 	} else {
 		order = "release"
 		ordered = ordered[:0]
-		for i := range books {
-			ordered = append(ordered, bookXOrdered{row: bookRow(&books[i], now)})
+		for _, other := range books {
+			ordered = append(ordered, bookXOrdered{row: bookRow(ns, other, now)})
 		}
 		sort.SliceStable(ordered, func(i, j int) bool { return bookXReleasedBefore(ordered[i].row, ordered[j].row) })
 	}
 	for i := range ordered {
-		if ordered[i].row.Name != b.Name {
+		if ordered[i].row.Name != b.GetId() {
 			continue
 		}
 		if i > 0 {
@@ -352,19 +340,8 @@ func bookXReleasedBefore(a, b views.BookRow) bool {
 
 // bookXPrimary is the reading order a book is chiefly part of and its
 // position in it: the primary series link, else the first; "" for none.
-func bookXPrimary(b *catalogv1.Book) (series, position string) {
-	md := b.Status.Metadata
-	if md == nil || len(md.SeriesLinks) == 0 {
-		return "", ""
-	}
-	link := md.SeriesLinks[0]
-	for _, l := range md.SeriesLinks {
-		if l.Primary {
-			link = l
-			break
-		}
-	}
-	return link.Series, link.Position
+func bookXPrimary(b *pb.Book) (series, position string) {
+	return primarySeries(b.GetMetadata().GetSeriesLinks())
 }
 
 // bookXBefore orders two books of one reading order: by position (as

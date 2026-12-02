@@ -24,8 +24,8 @@ import (
 	"strings"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/release"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -186,7 +186,7 @@ func artistByGuid(idx *projection.Index, guid string) (*catalogv1.Artist, bool) 
 	if !ok || scheme != "mbid" {
 		return nil, false
 	}
-	obj, ok := idx.ByMBID(commonv1.MediaKindArtist, id)
+	obj, ok := idx.ByMBID(mediakind.Artist, id)
 	if !ok {
 		return nil, false
 	}
@@ -201,7 +201,7 @@ func albumByGuid(idx *projection.Index, guid string) (*catalogv1.Album, bool) {
 	if !ok || scheme != "mbid" {
 		return nil, false
 	}
-	obj, ok := idx.ByMBID(commonv1.MediaKindAlbum, id)
+	obj, ok := idx.ByMBID(mediakind.Album, id)
 	if !ok {
 		return nil, false
 	}
@@ -219,7 +219,7 @@ func albumByFile(idx *projection.Index, filename string) (*catalogv1.Album, *cat
 	var album *catalogv1.Album
 	var track *catalogv1.Track
 	ambiguousTrack := false
-	for _, f := range filesFor(idx, filename, commonv1.MediaKindAlbum) {
+	for _, f := range filesFor(idx, filename, mediakind.Album) {
 		al, ok := idx.AlbumByName(f.Namespace, f.Spec.MediaRef.Name)
 		if !ok {
 			continue
@@ -513,7 +513,7 @@ func audiobookByGuid(idx *projection.Index, guid string) (*catalogv1.Audiobook, 
 func audiobookByFile(idx *projection.Index, filename string) (*catalogv1.Audiobook, int32, bool) {
 	var book *catalogv1.Audiobook
 	var part int32
-	for _, f := range filesFor(idx, filename, commonv1.MediaKindAudiobook) {
+	for _, f := range filesFor(idx, filename, mediakind.Audiobook) {
 		ab, ok := idx.AudiobookByName(f.Namespace, f.Spec.MediaRef.Name)
 		if !ok {
 			continue

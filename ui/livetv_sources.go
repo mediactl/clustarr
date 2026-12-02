@@ -55,7 +55,7 @@ func (s *Server) handleLiveTVSourcesTables(w http.ResponseWriter, r *http.Reques
 
 // handleRefreshLiveTV is a provider's "Refresh now".
 func (s *Server) handleRefreshLiveTV(w http.ResponseWriter, r *http.Request) {
-	err := s.opts.Actions.RefreshLiveTV(r.Context(), r.PathValue("namespace"), r.PathValue("name"))
+	err := s.opts.Actions.RefreshLiveTV(r.Context(), r.PathValue("name"))
 	s.finishActionWith(w, r, err, "Refresh requested")
 }
 

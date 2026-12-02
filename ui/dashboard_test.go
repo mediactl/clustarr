@@ -36,6 +36,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/prom"
 )
@@ -56,7 +57,7 @@ func dashboardFixture() projection.Dashboard {
 	}
 	grab := func(id string, phase commonv1.DownloadPhase) projection.DownloadRow {
 		return projection.DownloadRow{
-			Owner: schema.ItemRef{Namespace: "media", Name: "monster"}, OwnerKind: commonv1.MediaKindSeries,
+			Owner: schema.ItemRef{Namespace: "media", Name: "monster"}, OwnerKind: mediakind.Series,
 			Entry: catalogv1.DownloadEntry{ID: id, UID: "uid-" + id, Phase: phase, Release: catalogv1.DownloadRelease{Title: "Monster.S01E" + id}},
 		}
 	}

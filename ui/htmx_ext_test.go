@@ -27,8 +27,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -42,7 +42,7 @@ func TestLiveStreamsMorphTheirRows(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Library: func(context.Context) []projection.LibraryItem {
 			return []projection.LibraryItem{{
-				Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: commonv1.MediaKindMovie,
+				Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 				Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
 			}}
 		},
@@ -103,7 +103,7 @@ func TestLibraryLinksPreload(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Library: func(context.Context) []projection.LibraryItem {
 			return []projection.LibraryItem{{
-				Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: commonv1.MediaKindMovie,
+				Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 				Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
 			}}
 		},

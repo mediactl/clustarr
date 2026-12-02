@@ -24,7 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -187,19 +187,19 @@ func (it musicItem) metadata(root rootDef, u urls, idx *projection.Index, includ
 // artistArtwork is an Artist's [artworkFor]: fanart.tv stores its
 // artistthumb as the thumb type, which stands in for the poster.
 func artistArtwork(a *catalogv1.Artist) artworkFor {
-	return artworkFor{kind: commonv1.MediaKindArtist, uid: a.UID, artwork: a.Status.Artwork, thumbAsPoster: true}
+	return artworkFor{kind: mediakind.Artist, uid: a.UID, artwork: a.Status.Artwork, thumbAsPoster: true}
 }
 
 func albumArtwork(al *catalogv1.Album) artworkFor {
-	return artworkFor{kind: commonv1.MediaKindAlbum, uid: al.UID, artwork: al.Status.Artwork}
+	return artworkFor{kind: mediakind.Album, uid: al.UID, artwork: al.Status.Artwork}
 }
 
 func authorArtwork(a *catalogv1.Author) artworkFor {
-	return artworkFor{kind: commonv1.MediaKindAuthor, uid: a.UID, artwork: a.Status.Artwork, thumbAsPoster: true}
+	return artworkFor{kind: mediakind.Author, uid: a.UID, artwork: a.Status.Artwork, thumbAsPoster: true}
 }
 
 func audiobookArtwork(ab *catalogv1.Audiobook) artworkFor {
-	return artworkFor{kind: commonv1.MediaKindAudiobook, uid: ab.UID, artwork: ab.Status.Artwork}
+	return artworkFor{kind: mediakind.Audiobook, uid: ab.UID, artwork: ab.Status.Artwork}
 }
 
 // withURLs gives af the request's URL choices: a match result's source

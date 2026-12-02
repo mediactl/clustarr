@@ -24,9 +24,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // AddRequest.Folder pins an Artist's, an Author's and an Audiobook's
@@ -40,7 +40,7 @@ func TestAddItemPinsTheFolder(t *testing.T) {
 	base := actions.AddRequest{Namespace: "media", RootFolderRef: "root", QualityProfileRef: "profile", Monitored: true}
 
 	artist := base
-	artist.Kind, artist.Title, artist.ProviderID, artist.Folder = commonv1.MediaKindArtist, "Sunn O)))", "5b11f4ce-a62d-471e-81fc-a69a8278c7da", " Sunn O)))/ "
+	artist.Kind, artist.Title, artist.ProviderID, artist.Folder = mediakind.Artist, "Sunn O)))", "5b11f4ce-a62d-471e-81fc-a69a8278c7da", " Sunn O)))/ "
 	name, _, err := actions.AddItem(ctx, c, artist)
 	require.NoError(t, err)
 	require.Equal(t, names.Artist("Sunn O)))", artist.ProviderID), name)
@@ -50,7 +50,7 @@ func TestAddItemPinsTheFolder(t *testing.T) {
 	require.Equal(t, "Sunn O)))", *ar.Spec.Folder, "the folder as written, never sanitized")
 
 	author := base
-	author.Kind, author.Title, author.ProviderID, author.Folder = commonv1.MediaKindAuthor, "Frank Herbert", "OL79034A", "Frank Herbert"
+	author.Kind, author.Title, author.ProviderID, author.Folder = mediakind.Author, "Frank Herbert", "OL79034A", "Frank Herbert"
 	name, _, err = actions.AddItem(ctx, c, author)
 	require.NoError(t, err)
 	var au catalogv1.Author
@@ -58,7 +58,7 @@ func TestAddItemPinsTheFolder(t *testing.T) {
 	require.Equal(t, "Frank Herbert", *au.Spec.Folder)
 
 	book := base
-	book.Kind, book.Title, book.ProviderID, book.Folder = commonv1.MediaKindAudiobook, "Dune", "B002V1OF70", "Frank Herbert/Dune"
+	book.Kind, book.Title, book.ProviderID, book.Folder = mediakind.Audiobook, "Dune", "B002V1OF70", "Frank Herbert/Dune"
 	name, _, err = actions.AddItem(ctx, c, book)
 	require.NoError(t, err)
 	var ab catalogv1.Audiobook
@@ -66,7 +66,7 @@ func TestAddItemPinsTheFolder(t *testing.T) {
 	require.Equal(t, "Frank Herbert/Dune", *ab.Spec.Folder, "an audiobook's <author>/<title>")
 
 	plain := base
-	plain.Kind, plain.Title, plain.ProviderID = commonv1.MediaKindArtist, "Radiohead", "a74b1b7f-71a5-4011-9441-d0b5e4122711"
+	plain.Kind, plain.Title, plain.ProviderID = mediakind.Artist, "Radiohead", "a74b1b7f-71a5-4011-9441-d0b5e4122711"
 	name, _, err = actions.AddItem(ctx, c, plain)
 	require.NoError(t, err)
 	var unpinned catalogv1.Artist
@@ -74,7 +74,7 @@ func TestAddItemPinsTheFolder(t *testing.T) {
 	require.Nil(t, unpinned.Spec.Folder, "no folder pins nothing")
 
 	movie := base
-	movie.Kind, movie.Title, movie.ProviderID, movie.Folder = commonv1.MediaKindMovie, "Heat", "949", "Heat (1995)"
+	movie.Kind, movie.Title, movie.ProviderID, movie.Folder = mediakind.Movie, "Heat", "949", "Heat (1995)"
 	name, _, err = actions.AddItem(ctx, c, movie)
 	require.NoError(t, err)
 	var m catalogv1.Movie
@@ -89,7 +89,7 @@ func TestAddItemRefusesAFolderOutsideTheRoot(t *testing.T) {
 	c := addClient(t)
 	for _, folder := range []string{"/data/media/music/Nirvana", "..", "../Nirvana", "Nirvana/../x", "./Nirvana", "a//b", "Frank Herbert/ /Dune"} {
 		req := actions.AddRequest{
-			Kind: commonv1.MediaKindArtist, Namespace: "media", Title: "Nirvana", ProviderID: "5b11f4ce-a62d-471e-81fc-a69a8278c7da",
+			Kind: mediakind.Artist, Namespace: "media", Title: "Nirvana", ProviderID: "5b11f4ce-a62d-471e-81fc-a69a8278c7da",
 			RootFolderRef: "root", QualityProfileRef: "profile", Folder: folder,
 		}
 		_, _, err := actions.AddItem(t.Context(), c, req)

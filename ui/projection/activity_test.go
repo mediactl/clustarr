@@ -27,13 +27,14 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 var a0 = time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 
 func atAgo(d time.Duration) *metav1.Time { t := metav1.NewTime(a0.Add(d)); return &t }
 
-func activityFile(name string, kind commonv1.MediaKind) *catalogv1.MediaFile {
+func activityFile(name string, kind mediakind.Kind) *catalogv1.MediaFile {
 	mf := &catalogv1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name, CreationTimestamp: *atAgo(-48 * time.Hour)}}
 	mf.Spec.Path = "/data/tv/" + name + ".mkv"
 	mf.Spec.MediaRef = commonv1.MediaRef{Kind: kind, Name: name}
@@ -54,7 +55,7 @@ func fileNames(l FileList) []string {
 // whose fetch failed), Done -- and NotWanted is none.
 func TestSubtitlesSortIntoTheirTabs(t *testing.T) {
 	sub := func(name string, phase catalogv1.SubtitlesPhase, items ...catalogv1.SubtitleItemStatus) *catalogv1.MediaFile {
-		mf := activityFile(name, commonv1.MediaKindEpisode)
+		mf := activityFile(name, mediakind.Episode)
 		mf.Status.Subtitles = &catalogv1.SubtitlesStatus{Phase: phase, Profile: "english", Items: items}
 		return mf
 	}
@@ -74,7 +75,7 @@ func TestSubtitlesSortIntoTheirTabs(t *testing.T) {
 		}(),
 		sub("done", catalogv1.SubtitlesPhaseSatisfied, catalogv1.SubtitleItemStatus{LangKey: "en", State: catalogv1.SubtitleStateDownloaded, Provider: "opensubtitles", DownloadedAt: atAgo(-3 * time.Hour)}),
 		sub("nothing", catalogv1.SubtitlesPhaseNotWanted),
-		activityFile("no-block", commonv1.MediaKindEpisode),
+		activityFile("no-block", mediakind.Episode),
 	}
 	s := buildSubtitles(files)
 	assert.Equal(t, []string{"searching"}, fileNames(s.Searching))
@@ -103,22 +104,22 @@ func TestSubtitlesSortIntoTheirTabs(t *testing.T) {
 // until TheIntroDB or the analysis looked, then Found, None found or Error;
 // any other kind, or an unprobed file, is in none.
 func TestMarkersSortIntoTheirTabs(t *testing.T) {
-	found := activityFile("found", commonv1.MediaKindEpisode)
+	found := activityFile("found", mediakind.Episode)
 	found.Status.Markers = &catalogv1.FileMarkers{Result: catalogv1.MarkersFound, FetchedAt: *atAgo(-time.Hour), Segments: []catalogv1.MarkerSegment{
 		{Kind: catalogv1.MarkerIntro, StartMs: 42_000, EndMs: 132_000},
 		{Kind: catalogv1.MarkerCredits, StartMs: 3_670_000, EndMs: 3_720_000, Source: "chapters"},
 	}}
-	none := activityFile("none", commonv1.MediaKindMovie)
+	none := activityFile("none", mediakind.Movie)
 	none.Status.Markers = &catalogv1.FileMarkers{
 		Result: catalogv1.MarkersNotFound, FetchedAt: *atAgo(-2 * time.Hour),
 		Analysis: &catalogv1.SegmentAnalysis{Result: catalogv1.MarkersNotFound, AnalyzedAt: *atAgo(-time.Minute)},
 	}
-	failed := activityFile("failed", commonv1.MediaKindEpisode)
+	failed := activityFile("failed", mediakind.Episode)
 	failed.Status.Markers = &catalogv1.FileMarkers{Result: catalogv1.MarkersError, Message: "theintrodb: 503", FetchedAt: *atAgo(-time.Hour)}
-	pending := activityFile("pending", commonv1.MediaKindEpisode)
-	unprobed := activityFile("unprobed", commonv1.MediaKindEpisode)
+	pending := activityFile("pending", mediakind.Episode)
+	unprobed := activityFile("unprobed", mediakind.Episode)
 	unprobed.Status.ProbeHash = ""
-	album := activityFile("album", commonv1.MediaKindAlbum)
+	album := activityFile("album", mediakind.Album)
 
 	m := buildMarkers([]*catalogv1.MediaFile{found, none, failed, pending, unprobed, album})
 	assert.Equal(t, []string{"pending"}, fileNames(m.Pending))

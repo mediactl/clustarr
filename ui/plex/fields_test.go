@@ -35,8 +35,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/plex"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -48,7 +48,7 @@ func photoURL(src string) string {
 
 // newFullHandler is newTestHandler with the extended-metadata read and the
 // photo proxy wired, as ui/routes.go wires them.
-func newFullHandler(t *testing.T, ext func(context.Context, commonv1.MediaKind, types.UID) (extended.Doc, bool, error), objs ...client.Object) http.Handler {
+func newFullHandler(t *testing.T, ext func(context.Context, mediakind.Kind, types.UID) (extended.Doc, bool, error), objs ...client.Object) http.Handler {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
 	return plex.Handler(plex.Options{
@@ -59,8 +59,8 @@ func newFullHandler(t *testing.T, ext func(context.Context, commonv1.MediaKind, 
 	})
 }
 
-func docs(m map[types.UID]extended.Doc) func(context.Context, commonv1.MediaKind, types.UID) (extended.Doc, bool, error) {
-	return func(_ context.Context, _ commonv1.MediaKind, uid types.UID) (extended.Doc, bool, error) {
+func docs(m map[types.UID]extended.Doc) func(context.Context, mediakind.Kind, types.UID) (extended.Doc, bool, error) {
+	return func(_ context.Context, _ mediakind.Kind, uid types.UID) (extended.Doc, bool, error) {
 		d, ok := m[uid]
 		return d, ok, nil
 	}
@@ -187,8 +187,8 @@ func TestEpisodeEmitsItsTVDBGuidAndItsPeople(t *testing.T) {
 	for _, e := range eps {
 		objs = append(objs, e)
 	}
-	asked := map[commonv1.MediaKind]int{}
-	ext := func(_ context.Context, kind commonv1.MediaKind, uid types.UID) (extended.Doc, bool, error) {
+	asked := map[mediakind.Kind]int{}
+	ext := func(_ context.Context, kind mediakind.Kind, uid types.UID) (extended.Doc, bool, error) {
 		asked[kind]++
 		if uid != eps[0].UID {
 			return extended.Doc{}, false, nil
@@ -206,7 +206,7 @@ func TestEpisodeEmitsItsTVDBGuidAndItsPeople(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{"tag": "Noel Clarke", "role": "Mickey Smith"}}, md["Role"])
 	assert.Equal(t, []any{map[string]any{"tag": "Keith Boak", "role": "Director"}}, md["Director"])
 	assert.Equal(t, []any{map[string]any{"tag": "Russell T Davies", "role": "Writer"}}, md["Writer"])
-	assert.Equal(t, 1, asked[commonv1.MediaKindEpisode])
+	assert.Equal(t, 1, asked[mediakind.Episode])
 
 	other := metadataOf(t, h, "/plex/tv/library/metadata/"+string(eps[1].UID))
 	assert.NotContains(t, other, "Guid", "an episode with no TVDB id has none")
@@ -273,9 +273,9 @@ func TestEpisodesCarryTheirPeopleWhereverTheirSeasonListsThem(t *testing.T) {
 
 func TestNoExtendedDocMeansNoPeopleAndAnErrorIsNotAFailure(t *testing.T) {
 	m := fixtureMovie()
-	for name, ext := range map[string]func(context.Context, commonv1.MediaKind, types.UID) (extended.Doc, bool, error){
+	for name, ext := range map[string]func(context.Context, mediakind.Kind, types.UID) (extended.Doc, bool, error){
 		"absent": docs(nil),
-		"error": func(context.Context, commonv1.MediaKind, types.UID) (extended.Doc, bool, error) {
+		"error": func(context.Context, mediakind.Kind, types.UID) (extended.Doc, bool, error) {
 			return extended.Doc{}, false, errors.New("nats: timeout")
 		},
 		"unwired": nil,
@@ -293,7 +293,7 @@ func TestNoExtendedDocMeansNoPeopleAndAnErrorIsNotAFailure(t *testing.T) {
 func TestTheExtendedReadHasADeadlineOfItsOwn(t *testing.T) {
 	m := fixtureMovie()
 	var deadline time.Duration
-	ext := func(ctx context.Context, _ commonv1.MediaKind, _ types.UID) (extended.Doc, bool, error) {
+	ext := func(ctx context.Context, _ mediakind.Kind, _ types.UID) (extended.Doc, bool, error) {
 		dl, ok := ctx.Deadline()
 		if ok {
 			deadline = time.Until(dl)
@@ -513,10 +513,10 @@ func TestEpisodeWithoutItsOwnCastCarriesTheShows(t *testing.T) {
 		eps[0].UID: {Producer: []extended.Person{{Name: "Rafal Jaki", Job: "Executive Producer"}}},
 		eps[1].UID: {Role: []extended.Person{{Name: "Guest", Character: "Someone"}}},
 	}
-	reads := map[commonv1.MediaKind]int{}
+	reads := map[mediakind.Kind]int{}
 	var mu sync.Mutex
 	read := docs(d)
-	counting := func(ctx context.Context, kind commonv1.MediaKind, uid types.UID) (extended.Doc, bool, error) {
+	counting := func(ctx context.Context, kind mediakind.Kind, uid types.UID) (extended.Doc, bool, error) {
 		mu.Lock()
 		reads[kind]++
 		mu.Unlock()
@@ -531,7 +531,7 @@ func TestEpisodeWithoutItsOwnCastCarriesTheShows(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{"tag": "Guest", "role": "Someone"}}, md["Role"], "an episode's own cast is its own")
 
 	mu.Lock()
-	reads = map[commonv1.MediaKind]int{}
+	reads = map[mediakind.Kind]int{}
 	mu.Unlock()
 	season := metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 1)+"?includeChildren=1")
 	children := season["Children"].(map[string]any)["Metadata"].([]any)
@@ -540,7 +540,7 @@ func TestEpisodeWithoutItsOwnCastCarriesTheShows(t *testing.T) {
 		assert.NotEmpty(t, c.(map[string]any)["Role"], "every listed episode carries a cast")
 	}
 	mu.Lock()
-	assert.Equal(t, 1, reads[commonv1.MediaKindSeries], "the show's document is read once for the listing")
+	assert.Equal(t, 1, reads[mediakind.Series], "the show's document is read once for the listing")
 	mu.Unlock()
 }
 

@@ -399,9 +399,14 @@ type PlexCollection struct {
 	Settings   *PlexCollectionSettings `protobuf:"bytes,14,opt,name=settings,proto3" json:"settings,omitempty"`
 	Visibility *PlexVisibility         `protobuf:"bytes,15,opt,name=visibility,proto3" json:"visibility,omitempty"`
 	// state is output only.
-	State         *PlexCollectionState   `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	Version       string                 `protobuf:"bytes,31,opt,name=version,proto3" json:"version,omitempty"`
+	State     *PlexCollectionState   `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Version   string                 `protobuf:"bytes,31,opt,name=version,proto3" json:"version,omitempty"`
+	// generation counts the changes of the collection's settings, and of
+	// nothing else. Output only on a read; an update that carries the one
+	// it read is refused when the settings changed since, where one held
+	// to its version would be refused for every sync cluster-plex records.
+	Generation    int64 `protobuf:"varint,32,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -560,6 +565,13 @@ func (x *PlexCollection) GetVersion() string {
 		return x.Version
 	}
 	return ""
+}
+
+func (x *PlexCollection) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 // PlexCondition is one test of a field of an item.
@@ -1710,9 +1722,12 @@ type PlexHubLayout struct {
 	Library string          `protobuf:"bytes,2,opt,name=library,proto3" json:"library,omitempty"`
 	Hubs    []*PlexHubEntry `protobuf:"bytes,3,rep,name=hubs,proto3" json:"hubs,omitempty"`
 	// state is output only.
-	State         *PlexHubLayoutState    `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	Version       string                 `protobuf:"bytes,31,opt,name=version,proto3" json:"version,omitempty"`
+	State     *PlexHubLayoutState    `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Version   string                 `protobuf:"bytes,31,opt,name=version,proto3" json:"version,omitempty"`
+	// generation counts the changes of the layout's settings, as a
+	// collection's does, and holds an update that carries it the same way.
+	Generation    int64 `protobuf:"varint,32,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1787,6 +1802,13 @@ func (x *PlexHubLayout) GetVersion() string {
 		return x.Version
 	}
 	return ""
+}
+
+func (x *PlexHubLayout) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 // PlexHubState is one row as Plex has it.
@@ -2292,8 +2314,11 @@ func (*DeletePlexHubLayoutResponse) Descriptor() ([]byte, []int) {
 }
 
 type ResetPlexHubLayoutRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// library is the Plex library the layout is of: a library with no
+	// layout yet gets one made for the reset to be asked of.
+	Library       string `protobuf:"bytes,2,opt,name=library,proto3" json:"library,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2335,11 +2360,18 @@ func (x *ResetPlexHubLayoutRequest) GetId() string {
 	return ""
 }
 
+func (x *ResetPlexHubLayoutRequest) GetLibrary() string {
+	if x != nil {
+		return x.Library
+	}
+	return ""
+}
+
 var File_clustarr_v1_plex_proto protoreflect.FileDescriptor
 
 const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\n" +
-	"\x16clustarr/v1/plex.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd8\x06\n" +
+	"\x16clustarr/v1/plex.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf8\x06\n" +
 	"\x0ePlexCollection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\alibrary\x18\x02 \x01(\tR\alibrary\x12\x14\n" +
@@ -2365,7 +2397,10 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\x05state\x18\x14 \x01(\v2 .clustarr.v1.PlexCollectionStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aversion\x18\x1f \x01(\tR\aversionB\b\n" +
+	"\aversion\x18\x1f \x01(\tR\aversion\x12\x1e\n" +
+	"\n" +
+	"generation\x18  \x01(\x03R\n" +
+	"generationB\b\n" +
 	"\x06_limitB\n" +
 	"\n" +
 	"\b_summaryB\r\n" +
@@ -2458,7 +2493,7 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\x10collection_title\x18\x03 \x01(\tR\x0fcollectionTitle\x12/\n" +
 	"\x13library_recommended\x18\x04 \x01(\bR\x12libraryRecommended\x12\x12\n" +
 	"\x04home\x18\x05 \x01(\bR\x04home\x12!\n" +
-	"\ffriends_home\x18\x06 \x01(\bR\vfriendsHome\"\xf4\x01\n" +
+	"\ffriends_home\x18\x06 \x01(\bR\vfriendsHome\"\x94\x02\n" +
 	"\rPlexHubLayout\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\alibrary\x18\x02 \x01(\tR\alibrary\x12-\n" +
@@ -2466,7 +2501,10 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\x05state\x18\x14 \x01(\v2\x1f.clustarr.v1.PlexHubLayoutStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aversion\x18\x1f \x01(\tR\aversion\"\x99\x02\n" +
+	"\aversion\x18\x1f \x01(\tR\aversion\x12\x1e\n" +
+	"\n" +
+	"generation\x18  \x01(\x03R\n" +
+	"generation\"\x99\x02\n" +
 	"\fPlexHubState\x12\x1e\n" +
 	"\n" +
 	"identifier\x18\x01 \x01(\tR\n" +
@@ -2507,9 +2545,10 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"updateMask\",\n" +
 	"\x1aDeletePlexHubLayoutRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1d\n" +
-	"\x1bDeletePlexHubLayoutResponse\"+\n" +
+	"\x1bDeletePlexHubLayoutResponse\"E\n" +
 	"\x19ResetPlexHubLayoutRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id*\x98\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\alibrary\x18\x02 \x01(\tR\alibrary*\x98\x01\n" +
 	"\fPlexItemType\x12\x1e\n" +
 	"\x1aPLEX_ITEM_TYPE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14PLEX_ITEM_TYPE_MOVIE\x10\x01\x12\x17\n" +

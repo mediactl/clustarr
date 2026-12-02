@@ -24,8 +24,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // AddRequest.Tags are an Artist's, an Author's and an Audiobook's
@@ -38,7 +38,7 @@ func TestAddItemSetsTheTagsOfTheFolderKinds(t *testing.T) {
 	base := actions.AddRequest{Namespace: "media", RootFolderRef: "root", QualityProfileRef: "profile", Monitored: true, Tags: []string{"lossless"}}
 
 	artist := base
-	artist.Kind, artist.Title, artist.ProviderID = commonv1.MediaKindArtist, "Nirvana", "5b11f4ce-a62d-471e-81fc-a69a8278c7da"
+	artist.Kind, artist.Title, artist.ProviderID = mediakind.Artist, "Nirvana", "5b11f4ce-a62d-471e-81fc-a69a8278c7da"
 	name, _, err := actions.AddItem(ctx, c, artist)
 	require.NoError(t, err)
 	var ar catalogv1.Artist
@@ -46,7 +46,7 @@ func TestAddItemSetsTheTagsOfTheFolderKinds(t *testing.T) {
 	require.Equal(t, []string{"lossless"}, ar.Spec.Tags)
 
 	author := base
-	author.Kind, author.Title, author.ProviderID = commonv1.MediaKindAuthor, "Frank Herbert", "OL79034A"
+	author.Kind, author.Title, author.ProviderID = mediakind.Author, "Frank Herbert", "OL79034A"
 	name, _, err = actions.AddItem(ctx, c, author)
 	require.NoError(t, err)
 	var au catalogv1.Author
@@ -54,7 +54,7 @@ func TestAddItemSetsTheTagsOfTheFolderKinds(t *testing.T) {
 	require.Equal(t, []string{"lossless"}, au.Spec.Tags)
 
 	book := base
-	book.Kind, book.Title, book.ProviderID = commonv1.MediaKindAudiobook, "Dune", "B002V1OF70"
+	book.Kind, book.Title, book.ProviderID = mediakind.Audiobook, "Dune", "B002V1OF70"
 	name, _, err = actions.AddItem(ctx, c, book)
 	require.NoError(t, err)
 	var ab catalogv1.Audiobook
@@ -62,7 +62,7 @@ func TestAddItemSetsTheTagsOfTheFolderKinds(t *testing.T) {
 	require.Equal(t, []string{"lossless"}, ab.Spec.Tags)
 
 	movie := base
-	movie.Kind, movie.Title, movie.ProviderID = commonv1.MediaKindMovie, "Heat", "949"
+	movie.Kind, movie.Title, movie.ProviderID = mediakind.Movie, "Heat", "949"
 	name, _, err = actions.AddItem(ctx, c, movie)
 	require.NoError(t, err)
 	var m catalogv1.Movie

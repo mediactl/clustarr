@@ -22,11 +22,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // unmonitoredSeries has a specials season off, season 1 off by override
@@ -42,27 +41,16 @@ func unmonitoredSeries() *catalogv1alpha1.Series {
 	}
 }
 
-// A series switched to monitored monitors every season but the specials
-// (owner, 2026-10-27), in one merge patch of the whole seasons list under
-// the read resourceVersion, the specials' entry as it was.
-func TestMonitorSeriesMonitorsEverySeasonButTheSpecials(t *testing.T) {
-	w := &fakeWriter{}
-	_, err := actions.MonitorSeries(t.Context(), w, unmonitoredSeries())
-	require.NoError(t, err)
-	require.Len(t, w.patches, 1)
-	p := w.patches[0]
-	require.IsType(t, &catalogv1alpha1.Series{}, p.obj)
-	require.Equal(t, types.MergePatchType, p.patchType)
-	require.JSONEq(t, `{"metadata":{"resourceVersion":"41"},"spec":{"monitored":true,"seasons":[
-		{"number":0,"monitored":false},{"number":1,"monitored":true},{"number":2,"monitored":true}]}}`, string(p.data))
-	require.Equal(t, actions.FieldManager, p.opts.FieldManager)
-
-	t.Run("no specials entry is added", func(t *testing.T) {
-		s := unmonitoredSeries()
-		s.Spec.Seasons = nil
-		got := actions.AllSeasonsMonitored(s)
-		require.Equal(t, []catalogv1alpha1.SeasonSpec{{Number: 1, Monitored: new(true)}, {Number: 2, Monitored: new(true)}}, got)
-	})
+// The Edit dialog's seasons are every season but the specials monitored,
+// the specials' entry as it was and none added for them.
+func TestAllSeasonsMonitoredLeavesTheSpecials(t *testing.T) {
+	require.Equal(t, []catalogv1alpha1.SeasonSpec{
+		{Number: 0, Monitored: new(false)}, {Number: 1, Monitored: new(true)}, {Number: 2, Monitored: new(true)},
+	}, actions.AllSeasonsMonitored(unmonitoredSeries()))
+	s := unmonitoredSeries()
+	s.Spec.Seasons = nil
+	require.Equal(t, []catalogv1alpha1.SeasonSpec{{Number: 1, Monitored: new(true)}, {Number: 2, Monitored: new(true)}},
+		actions.AllSeasonsMonitored(s))
 }
 
 // The Edit dialog's seasons go out under the series' resourceVersion, and
@@ -70,7 +58,7 @@ func TestMonitorSeriesMonitorsEverySeasonButTheSpecials(t *testing.T) {
 func TestEditItemSendsSeasonsUnderTheReadResourceVersion(t *testing.T) {
 	w := &fakeWriter{}
 	s := unmonitoredSeries()
-	_, err := actions.EditItem(t.Context(), w, "media", commonv1.MediaKindSeries, "bb", actions.EditRequest{
+	_, err := actions.EditItem(t.Context(), w, "media", mediakind.Series, "bb", actions.EditRequest{
 		QualityProfileRef: "hd", Monitored: new(true),
 		Seasons: actions.AllSeasonsMonitored(s), ResourceVersion: s.ResourceVersion,
 	})
@@ -79,7 +67,7 @@ func TestEditItemSendsSeasonsUnderTheReadResourceVersion(t *testing.T) {
 	require.JSONEq(t, `{"metadata":{"resourceVersion":"41"},"spec":{"qualityProfileRef":"hd","monitored":true,"seasons":[
 		{"number":0,"monitored":false},{"number":1,"monitored":true},{"number":2,"monitored":true}]}}`, string(w.patches[0].data))
 
-	_, err = actions.EditItem(t.Context(), w, "media", commonv1.MediaKindMovie, "heat", actions.EditRequest{
+	_, err = actions.EditItem(t.Context(), w, "media", mediakind.Movie, "heat", actions.EditRequest{
 		QualityProfileRef: "hd", Seasons: actions.AllSeasonsMonitored(s), ResourceVersion: "7",
 	})
 	require.ErrorIs(t, err, actions.ErrInvalid)

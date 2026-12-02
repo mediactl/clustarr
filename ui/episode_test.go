@@ -39,6 +39,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -84,7 +85,7 @@ func episodeFixture(t *testing.T) (*ui.Server, client.Client) {
 	answered := &catalogv1.Search{
 		ObjectMeta: metav1.ObjectMeta{Name: "andor-s01e02-abc12", Namespace: "default"},
 		Spec: catalogv1.SearchSpec{
-			MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "andor-s01e02"},
+			MediaRef: &commonv1.MediaRef{Kind: mediakind.Episode, Name: "andor-s01e02"},
 			Grab:     []string{"guid-grabbed"},
 		},
 		Status: catalogv1.SearchStatus{
@@ -104,7 +105,7 @@ func episodeFixture(t *testing.T) (*ui.Server, client.Client) {
 	}
 	running := &catalogv1.Search{
 		ObjectMeta: metav1.ObjectMeta{Name: "andor-s01e03-def34", Namespace: "default"},
-		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "andor-s01e03"}},
+		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: mediakind.Episode, Name: "andor-s01e03"}},
 		Status:     catalogv1.SearchStatus{Phase: catalogv1.SearchPhaseRunning},
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(series, file, answered, running,
@@ -122,12 +123,12 @@ func episodeFixture(t *testing.T) (*ui.Server, client.Client) {
 		episode(6, "", catalogv1.EpisodeStatus{}),
 	).WithIndex(&catalogv1.Episode{}, ui.EpisodeSeriesRefField, ui.IndexEpisodeBySeriesRef).Build()
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: commonv1.MediaKindSeries,
+		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
 		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: true,
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Reader:  c,
-		Actions: actions.New(c),
+		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
 	})
 	return srv, c
@@ -363,7 +364,7 @@ func TestInteractiveSearchOpensTheModalOnAPollingPanel(t *testing.T) {
 		}
 	}
 	require.NotNil(t, created)
-	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "andor-s01e03"}, created.Spec.MediaRef)
+	require.Equal(t, &commonv1.MediaRef{Kind: mediakind.Episode, Name: "andor-s01e03"}, created.Spec.MediaRef)
 	require.False(t, created.Spec.GrabBest, "an interactive search grabs only what a person picks")
 
 	require.Contains(t, body, `data-episode-modal="andor-s01e03"`)
@@ -468,9 +469,9 @@ func TestGrabReleaseRequestsTheGrabAndPollsForItsOutcome(t *testing.T) {
 // Search for a kind the panel does not know draws the video columns.
 func TestTheSharedSearchPanelDrawsEachKindsColumns(t *testing.T) {
 	srv, c := episodeFixture(t)
-	for _, kind := range []commonv1.MediaKind{
-		commonv1.MediaKindMovie, commonv1.MediaKindSeries, commonv1.MediaKindAlbum,
-		commonv1.MediaKindAudiobook, commonv1.MediaKindBook, commonv1.MediaKindIssue, commonv1.MediaKind("mixtape"),
+	for _, kind := range []mediakind.Kind{
+		mediakind.Movie, mediakind.Series, mediakind.Album,
+		mediakind.Audiobook, mediakind.Book, mediakind.Issue, mediakind.Kind("mixtape"),
 	} {
 		search := &catalogv1.Search{
 			ObjectMeta: metav1.ObjectMeta{Name: "kind-" + string(kind), Namespace: "default"},
@@ -483,10 +484,10 @@ func TestTheSharedSearchPanelDrawsEachKindsColumns(t *testing.T) {
 		require.NoError(t, c.Create(t.Context(), search))
 	}
 
-	columns := map[commonv1.MediaKind]string{
-		commonv1.MediaKindMovie: "", commonv1.MediaKindSeries: "", commonv1.MediaKind("mixtape"): "",
-		commonv1.MediaKindAlbum: "music", commonv1.MediaKindAudiobook: "audiobook",
-		commonv1.MediaKindBook: "format", commonv1.MediaKindIssue: "format",
+	columns := map[mediakind.Kind]string{
+		mediakind.Movie: "", mediakind.Series: "", mediakind.Kind("mixtape"): "",
+		mediakind.Album: "music", mediakind.Audiobook: "audiobook",
+		mediakind.Book: "format", mediakind.Issue: "format",
 	}
 	heads := map[string][]string{
 		"":          {"Source", "Age", "Title", "Indexer", "Size", "Peers", "Languages", "Quality", "Score"},

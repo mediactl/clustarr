@@ -384,11 +384,13 @@ var IptvProviderService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	IptvChannelService_GetIptvChannel_FullMethodName    = "/clustarr.v1.IptvChannelService/GetIptvChannel"
-	IptvChannelService_ListIptvChannels_FullMethodName  = "/clustarr.v1.IptvChannelService/ListIptvChannels"
-	IptvChannelService_UpdateIptvChannel_FullMethodName = "/clustarr.v1.IptvChannelService/UpdateIptvChannel"
-	IptvChannelService_DeleteIptvChannel_FullMethodName = "/clustarr.v1.IptvChannelService/DeleteIptvChannel"
-	IptvChannelService_CreateIptvChannel_FullMethodName = "/clustarr.v1.IptvChannelService/CreateIptvChannel"
+	IptvChannelService_GetIptvChannel_FullMethodName     = "/clustarr.v1.IptvChannelService/GetIptvChannel"
+	IptvChannelService_ListIptvChannels_FullMethodName   = "/clustarr.v1.IptvChannelService/ListIptvChannels"
+	IptvChannelService_UpdateIptvChannel_FullMethodName  = "/clustarr.v1.IptvChannelService/UpdateIptvChannel"
+	IptvChannelService_DeleteIptvChannel_FullMethodName  = "/clustarr.v1.IptvChannelService/DeleteIptvChannel"
+	IptvChannelService_CreateIptvChannel_FullMethodName  = "/clustarr.v1.IptvChannelService/CreateIptvChannel"
+	IptvChannelService_EditIptvChannels_FullMethodName   = "/clustarr.v1.IptvChannelService/EditIptvChannels"
+	IptvChannelService_RemoveIptvChannels_FullMethodName = "/clustarr.v1.IptvChannelService/RemoveIptvChannels"
 )
 
 // IptvChannelServiceClient is the client API for IptvChannelService service.
@@ -409,6 +411,16 @@ type IptvChannelServiceClient interface {
 	// CreateIptvChannel adds a channel; its id is made from its provider
 	// and its key when it names none.
 	CreateIptvChannel(ctx context.Context, in *CreateIptvChannelRequest, opts ...grpc.CallOption) (*IptvChannel, error)
+	// EditIptvChannels changes the settings of several channels as a page of
+	// them does. Every channel is read first and must stand at the
+	// generation its edit names -- the page's read of it -- so an edit of
+	// settings that changed since is refused whole, before anything is
+	// written. An edit sets only what it names.
+	EditIptvChannels(ctx context.Context, in *EditIptvChannelsRequest, opts ...grpc.CallOption) (*EditIptvChannelsResponse, error)
+	// RemoveIptvChannels removes several channels, held to the generations
+	// named as an edit is. A channel its provider's playlist still carries
+	// is made again by the next sync, off.
+	RemoveIptvChannels(ctx context.Context, in *RemoveIptvChannelsRequest, opts ...grpc.CallOption) (*RemoveIptvChannelsResponse, error)
 }
 
 type iptvChannelServiceClient struct {
@@ -469,6 +481,26 @@ func (c *iptvChannelServiceClient) CreateIptvChannel(ctx context.Context, in *Cr
 	return out, nil
 }
 
+func (c *iptvChannelServiceClient) EditIptvChannels(ctx context.Context, in *EditIptvChannelsRequest, opts ...grpc.CallOption) (*EditIptvChannelsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EditIptvChannelsResponse)
+	err := c.cc.Invoke(ctx, IptvChannelService_EditIptvChannels_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *iptvChannelServiceClient) RemoveIptvChannels(ctx context.Context, in *RemoveIptvChannelsRequest, opts ...grpc.CallOption) (*RemoveIptvChannelsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveIptvChannelsResponse)
+	err := c.cc.Invoke(ctx, IptvChannelService_RemoveIptvChannels_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // IptvChannelServiceServer is the server API for IptvChannelService service.
 // All implementations must embed UnimplementedIptvChannelServiceServer
 // for forward compatibility.
@@ -487,6 +519,16 @@ type IptvChannelServiceServer interface {
 	// CreateIptvChannel adds a channel; its id is made from its provider
 	// and its key when it names none.
 	CreateIptvChannel(context.Context, *CreateIptvChannelRequest) (*IptvChannel, error)
+	// EditIptvChannels changes the settings of several channels as a page of
+	// them does. Every channel is read first and must stand at the
+	// generation its edit names -- the page's read of it -- so an edit of
+	// settings that changed since is refused whole, before anything is
+	// written. An edit sets only what it names.
+	EditIptvChannels(context.Context, *EditIptvChannelsRequest) (*EditIptvChannelsResponse, error)
+	// RemoveIptvChannels removes several channels, held to the generations
+	// named as an edit is. A channel its provider's playlist still carries
+	// is made again by the next sync, off.
+	RemoveIptvChannels(context.Context, *RemoveIptvChannelsRequest) (*RemoveIptvChannelsResponse, error)
 	mustEmbedUnimplementedIptvChannelServiceServer()
 }
 
@@ -511,6 +553,12 @@ func (UnimplementedIptvChannelServiceServer) DeleteIptvChannel(context.Context, 
 }
 func (UnimplementedIptvChannelServiceServer) CreateIptvChannel(context.Context, *CreateIptvChannelRequest) (*IptvChannel, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateIptvChannel not implemented")
+}
+func (UnimplementedIptvChannelServiceServer) EditIptvChannels(context.Context, *EditIptvChannelsRequest) (*EditIptvChannelsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EditIptvChannels not implemented")
+}
+func (UnimplementedIptvChannelServiceServer) RemoveIptvChannels(context.Context, *RemoveIptvChannelsRequest) (*RemoveIptvChannelsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveIptvChannels not implemented")
 }
 func (UnimplementedIptvChannelServiceServer) mustEmbedUnimplementedIptvChannelServiceServer() {}
 func (UnimplementedIptvChannelServiceServer) testEmbeddedByValue()                            {}
@@ -623,6 +671,42 @@ func _IptvChannelService_CreateIptvChannel_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _IptvChannelService_EditIptvChannels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EditIptvChannelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IptvChannelServiceServer).EditIptvChannels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IptvChannelService_EditIptvChannels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IptvChannelServiceServer).EditIptvChannels(ctx, req.(*EditIptvChannelsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _IptvChannelService_RemoveIptvChannels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveIptvChannelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IptvChannelServiceServer).RemoveIptvChannels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IptvChannelService_RemoveIptvChannels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IptvChannelServiceServer).RemoveIptvChannels(ctx, req.(*RemoveIptvChannelsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // IptvChannelService_ServiceDesc is the grpc.ServiceDesc for IptvChannelService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -649,6 +733,14 @@ var IptvChannelService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CreateIptvChannel",
 			Handler:    _IptvChannelService_CreateIptvChannel_Handler,
+		},
+		{
+			MethodName: "EditIptvChannels",
+			Handler:    _IptvChannelService_EditIptvChannels_Handler,
+		},
+		{
+			MethodName: "RemoveIptvChannels",
+			Handler:    _IptvChannelService_RemoveIptvChannels_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

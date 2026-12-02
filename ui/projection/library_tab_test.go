@@ -29,7 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -132,7 +132,7 @@ func TestLibraryProjectionPutsEveryParentInATabWithArtYearAndProfile(t *testing.
 
 	m := byName["arrival"]
 	require.Equal(t, projection.TabMovies, m.Tab)
-	require.Equal(t, projection.ArtURL(commonv1.MediaKindMovie, "arrival-uid", catalogv1.ImageTypePoster, "arrival-poster"),
+	require.Equal(t, projection.ArtURL(mediakind.Movie, "arrival-uid", catalogv1.ImageTypePoster, "arrival-poster"),
 		m.Poster, "the poster entry, not the fanart one")
 	require.NotContains(t, m.Poster, "http://")
 	require.NotContains(t, m.Poster, "https://")
@@ -148,7 +148,7 @@ func TestLibraryProjectionPutsEveryParentInATabWithArtYearAndProfile(t *testing.
 	require.Zero(t, byName["pending"].Year)
 
 	require.Equal(t, projection.TabMusic, byName["bjork"].Tab)
-	require.Equal(t, projection.ArtURL(commonv1.MediaKindArtist, "bjork-uid", catalogv1.ImageTypePoster, "bjork-poster"),
+	require.Equal(t, projection.ArtURL(mediakind.Artist, "bjork-uid", catalogv1.ImageTypePoster, "bjork-poster"),
 		byName["bjork"].Poster)
 	require.Equal(t, "music-lossless", byName["bjork"].QualityProfileRef)
 	require.Zero(t, byName["bjork"].Year, "an artist's card reads no year (2026-11-10 design §9.1)")

@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -54,7 +54,7 @@ func TestBookXStatusLabel(t *testing.T) {
 // between them for a standalone book; the title carries the author and the
 // subtitle.
 func TestBookXCrumbsAndTitle(t *testing.T) {
-	item := projection.LibraryItem{Ref: types.NamespacedName{Namespace: "default", Name: "dispossessed"}, Kind: commonv1.MediaKindBook, Tab: projection.TabBooks, Title: "The Dispossessed"}
+	item := projection.LibraryItem{Ref: types.NamespacedName{Namespace: "default", Name: "dispossessed"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "The Dispossessed"}
 	v := BookXView{
 		Detail: Detail{Item: item}, Row: BookRow{Name: "dispossessed", Title: "The Dispossessed", Subtitle: "An Ambiguous Utopia"},
 		AuthorTitle: "Ursula K. Le Guin", AuthorURL: "/library/default/author/le-guin",

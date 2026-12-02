@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -72,7 +72,7 @@ func TestIssueRowRoutesAndLabels(t *testing.T) {
 	assert.Equal(t, "/library/default/issue/saga-012.1-hu-abc/details", r.DetailsURL())
 	assert.Equal(t, "/library/default/comic/saga", r.ReturnURL())
 	assert.Equal(t, "/library/default/comic/saga/volume/search", ComicView{Detail: Detail{Item: projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "saga"}, Kind: commonv1.MediaKindComic,
+		Ref: types.NamespacedName{Namespace: "default", Name: "saga"}, Kind: mediakind.Comic,
 	}}}.VolumeSearchURL())
 
 	assert.Equal(t, "Brian K. Vaughan (writer)", IssueCredit{Name: "Brian K. Vaughan", Role: "writer"}.String())

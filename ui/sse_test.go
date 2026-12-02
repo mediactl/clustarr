@@ -31,9 +31,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -79,7 +79,7 @@ func readArtEvent(t *testing.T, r *bufio.Reader) (key, digest string) {
 func TestLibraryStreamCarriesArtEventsForItsPage(t *testing.T) {
 	store := newArtStore(t)
 	onPage := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: commonv1.MediaKindMovie,
+		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Monitored: true, ArtKey: "movie/u1/poster",
 	}
 	frames := make(chan []projection.LibraryItem, 1)
@@ -94,8 +94,8 @@ func TestLibraryStreamCarriesArtEventsForItsPage(t *testing.T) {
 	r := openStream(t, srv, "/events/library/movies")
 	require.Contains(t, readSSEEvent(t, r), "data: card-movie-default-arrival ", "the page's first manifest")
 
-	putArt(t, store, posterKey(commonv1.MediaKindMovie, "u2", events.ArtworkVariantOriginal), "image/png", "not on the page")
-	u1 := putArt(t, store, posterKey(commonv1.MediaKindMovie, "u1", events.ArtworkVariantOriginal), "image/png", "on the page")
+	putArt(t, store, posterKey(mediakind.Movie, "u2", events.ArtworkVariantOriginal), "image/png", "not on the page")
+	u1 := putArt(t, store, posterKey(mediakind.Movie, "u1", events.ArtworkVariantOriginal), "image/png", "on the page")
 	key, v := readArtEvent(t, r)
 	require.Equal(t, "movie/u1/poster", key, "only an item on the page gets an art event")
 	require.Equal(t, u1.Digest, v)
@@ -125,8 +125,8 @@ func TestArtEventsStreamOnlyTheAskedKeys(t *testing.T) {
 	}
 
 	r := openStream(t, srv, "/events/art?key="+url.QueryEscape("movie/u1/poster")+"&key=series/u9/fanart")
-	putArt(t, store, posterKey(commonv1.MediaKindMovie, "u2", events.ArtworkVariantOriginal), "image/png", "not asked")
-	u1 := putArt(t, store, posterKey(commonv1.MediaKindMovie, "u1", events.ArtworkVariantOriginal), "image/png", "asked")
+	putArt(t, store, posterKey(mediakind.Movie, "u2", events.ArtworkVariantOriginal), "image/png", "not asked")
+	u1 := putArt(t, store, posterKey(mediakind.Movie, "u1", events.ArtworkVariantOriginal), "image/png", "asked")
 	key, v := readArtEvent(t, r)
 	require.Equal(t, "movie/u1/poster", key, "a key the stream did not ask for is not relayed")
 	require.Equal(t, u1.Digest, v)

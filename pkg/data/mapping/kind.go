@@ -46,9 +46,15 @@ const (
 	fieldState   = "state"
 	fieldCreated = "created_at"
 	fieldVersion = "version"
+	// fieldGeneration is the count of the changes of its settings, for a
+	// message that has it: what an edit made from a page is held to.
+	fieldGeneration = "generation"
+	// fieldUID is the object's lasting id, for a message that has it: what
+	// an item's artwork is kept under.
+	fieldUID = "uid"
 )
 
-var reservedFields = map[string]bool{fieldID: true, fieldState: true, fieldCreated: true, fieldVersion: true}
+var reservedFields = map[string]bool{fieldID: true, fieldState: true, fieldCreated: true, fieldVersion: true, fieldGeneration: true, fieldUID: true}
 
 // Kind maps one kind to its message M and back, by name (convert.go): the
 // message's own fields are the spec's, its state the status.
@@ -67,6 +73,19 @@ type Kind[T any, PT Object[T], M proto.Message] struct {
 	Computed []string
 	// Read sets on a message what the mapping by name does not.
 	Read func(obj PT, msg M)
+}
+
+// Generation is the generation a message carries, 0 for none and for a
+// message that has no such field.
+func Generation(msg proto.Message) int64 {
+	m := msg.ProtoReflect()
+	if !m.IsValid() {
+		return 0
+	}
+	if fd := m.Descriptor().Fields().ByName(fieldGeneration); fd != nil {
+		return m.Get(fd).Int()
+	}
+	return 0
 }
 
 // ID is the id a message names; Version the version it carries.
@@ -137,6 +156,12 @@ func (k Kind[T, PT, M]) Message(obj PT) M {
 	}
 	if fd := fields.ByName(fieldVersion); fd != nil {
 		m.Set(fd, protoreflect.ValueOfString(obj.GetResourceVersion()))
+	}
+	if fd := fields.ByName(fieldGeneration); fd != nil {
+		m.Set(fd, protoreflect.ValueOfInt64(obj.GetGeneration()))
+	}
+	if fd := fields.ByName(fieldUID); fd != nil {
+		m.Set(fd, protoreflect.ValueOfString(string(obj.GetUID())))
 	}
 	if made := obj.GetCreationTimestamp(); !made.IsZero() {
 		if fd := fields.ByName(fieldCreated); fd != nil {

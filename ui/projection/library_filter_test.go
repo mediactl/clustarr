@@ -29,6 +29,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -42,7 +43,7 @@ var filterNow = time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 func filterItem(name string) projection.LibraryItem {
 	return projection.LibraryItem{
 		Ref: types.NamespacedName{Namespace: "default", Name: name}, Title: name, Tab: projection.TabMovies,
-		Kind: commonv1.MediaKindMovie,
+		Kind: mediakind.Movie,
 	}
 }
 
@@ -144,7 +145,7 @@ func TestConditionsMatchByTheirFieldsType(t *testing.T) {
 
 func TestSeriesFieldsMatch(t *testing.T) {
 	li := filterItem("andor")
-	li.Tab, li.Kind = projection.TabTV, commonv1.MediaKindSeries
+	li.Tab, li.Kind = projection.TabTV, mediakind.Series
 	li.ReleaseStatus, li.SeriesType = "continuing", "standard"
 	li.Networks = []string{"Disney+"}
 	li.EpisodeCount, li.EpisodeFileCount, li.SeasonCount = 24, 18, 2
@@ -253,7 +254,7 @@ func TestLibraryItemsCarryTheFilterFields(t *testing.T) {
 	file := &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: fileRef, Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
-			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "dune"}, SizeBytes: 4_500_000_000,
+			MediaRef: commonv1.MediaRef{Kind: mediakind.Movie, Name: "dune"}, SizeBytes: 4_500_000_000,
 		},
 		Status: catalogv1.MediaFileStatus{MediaInfo: &commonv1.MediaInfo{
 			VideoCodec: "hevc", Hdr: "HDR10",

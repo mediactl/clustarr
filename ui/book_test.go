@@ -37,7 +37,7 @@ import (
 	bookctl "github.com/mediactl/clustarr/app/catalog/controller/book"
 	"github.com/mediactl/clustarr/pkg/naming/catalogctx"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -127,7 +127,7 @@ func bookFixture(t *testing.T) (*ui.Server, client.Client) {
 	file := &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: "dispossessed-file", Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
-			MediaRef:  commonv1.MediaRef{Kind: commonv1.MediaKindBook, Name: "dispossessed"},
+			MediaRef:  commonv1.MediaRef{Kind: mediakind.Book, Name: "dispossessed"},
 			Path:      "/data/books/Ursula K. Le Guin/The Dispossessed (1974)/The Dispossessed.epub",
 			SizeBytes: 2 << 20, Quality: commonv1.Quality{Name: "EPUB"}, FormatScore: 25,
 		},
@@ -159,7 +159,7 @@ func bookFixture(t *testing.T) (*ui.Server, client.Client) {
 	onDiskFile := &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: "standalone-on-disk-file", Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
-			MediaRef:  commonv1.MediaRef{Kind: commonv1.MediaKindBook, Name: "standalone-on-disk"},
+			MediaRef:  commonv1.MediaRef{Kind: mediakind.Book, Name: "standalone-on-disk"},
 			Path:      standaloneBookFile(t, root, onDisk, ".epub"),
 			SizeBytes: 1 << 20, Quality: commonv1.Quality{Name: "EPUB"},
 		},
@@ -173,7 +173,7 @@ func bookFixture(t *testing.T) (*ui.Server, client.Client) {
 	legacyFile := &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: "standalone-legacy-file", Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
-			MediaRef:  commonv1.MediaRef{Kind: commonv1.MediaKindBook, Name: "standalone-legacy"},
+			MediaRef:  commonv1.MediaRef{Kind: mediakind.Book, Name: "standalone-legacy"},
 			Path:      standaloneBookFile(t, root, legacy, ".epub"),
 			SizeBytes: 1 << 20, Quality: commonv1.Quality{Name: "EPUB"},
 		},
@@ -186,17 +186,17 @@ func bookFixture(t *testing.T) (*ui.Server, client.Client) {
 	).WithIndex(&catalogv1.Book{}, ui.BookAuthorRefField, ui.IndexBookByAuthorRef).Build()
 	items := []projection.LibraryItem{
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "le-guin"}, Kind: commonv1.MediaKindAuthor,
+			Ref: types.NamespacedName{Namespace: "default", Name: "le-guin"}, Kind: mediakind.Author,
 			Tab: projection.TabBooks, Title: "Ursula K. Le Guin", QualityProfileRef: "ebook", Monitored: true, HasFile: true,
 		},
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "standalone"}, Kind: commonv1.MediaKindBook,
+			Ref: types.NamespacedName{Namespace: "default", Name: "standalone"}, Kind: mediakind.Book,
 			Tab: projection.TabBooks, Title: "A Standalone Book", Monitored: true,
 		},
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Reader:  c,
-		Actions: actions.New(c),
+		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return items },
 	})
 	return srv, c
@@ -296,7 +296,7 @@ func TestBookAutomaticSearchAnswersInPlace(t *testing.T) {
 	var list catalogv1.SearchList
 	require.NoError(t, c.List(t.Context(), &list, client.InNamespace("default")))
 	require.Len(t, list.Items, 1)
-	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindBook, Name: "left-hand"}, list.Items[0].Spec.MediaRef)
+	require.Equal(t, &commonv1.MediaRef{Kind: mediakind.Book, Name: "left-hand"}, list.Items[0].Spec.MediaRef)
 	require.True(t, list.Items[0].Spec.GrabBest, "an automatic search grabs its best")
 }
 
@@ -405,7 +405,7 @@ func TestBookInteractiveSearchOpensTheModalOnAPollingPanel(t *testing.T) {
 	require.NoError(t, c.List(t.Context(), &list, client.InNamespace("default")))
 	require.Len(t, list.Items, 1)
 	created := list.Items[0]
-	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindBook, Name: "left-hand"}, created.Spec.MediaRef)
+	require.Equal(t, &commonv1.MediaRef{Kind: mediakind.Book, Name: "left-hand"}, created.Spec.MediaRef)
 	require.False(t, created.Spec.GrabBest, "an interactive search grabs only what a person picks")
 
 	require.Contains(t, body, `data-book-modal="left-hand"`)

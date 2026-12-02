@@ -36,14 +36,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/extid"
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -53,10 +52,10 @@ func addServer(t *testing.T, search ui.MetadataSearch, objs ...client.Object) (*
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: actions.New(c), Namespace: "media", MetadataSearch: search,
+		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", MetadataSearch: search,
 		Library: func(context.Context) []projection.LibraryItem {
 			return []projection.LibraryItem{{
-				Ref: types.NamespacedName{Namespace: "media", Name: "heat-x"}, Kind: commonv1.MediaKindMovie,
+				Ref: types.NamespacedName{Namespace: "media", Name: "heat-x"}, Kind: mediakind.Movie,
 				Tab: projection.TabMovies, Title: "Heat", ProviderID: "949",
 			}}
 		},
@@ -64,7 +63,7 @@ func addServer(t *testing.T, search ui.MetadataSearch, objs ...client.Object) (*
 }
 
 // hits is a metadata search answering kind with docs, one JSON hit each.
-func hits(kind commonv1.MediaKind, docs ...string) ui.MetadataSearch {
+func hits(kind mediakind.Kind, docs ...string) ui.MetadataSearch {
 	return func(_ context.Context, req schema.MetadataRequest) (schema.MetadataResponse, error) {
 		if req.Kind != kind {
 			return schema.MetadataResponse{Error: "wrong kind " + string(req.Kind)}, nil
@@ -100,7 +99,7 @@ var (
 )
 
 func TestAddSearchRendersHitsAndMarksWhatIsInTheLibrary(t *testing.T) {
-	srv, _ := addServer(t, hits(commonv1.MediaKindMovie,
+	srv, _ := addServer(t, hits(mediakind.Movie,
 		`{"ids":{"tmdb":"949"},"title":"Heat","year":1995,"poster":"https://image.tmdb.org/t/p/w342/heat.jpg"}`,
 		`{"ids":{"tmdb":"1"},"title":"Heat 2","year":2027,"poster":"https://evil.example/x.jpg"}`,
 		`{"ids":{"imdb":"tt1"},"title":"No TMDB id"}`,
@@ -133,7 +132,7 @@ func TestAddSearchErrors(t *testing.T) {
 		}, "Metadata search is not responding"},
 		"no provider":      {answer(schema.MetadataResponse{Error: "metadata: no movie metadata provider is configured to search"}), `href="/settings"`},
 		"provider failure": {answer(schema.MetadataResponse{Error: "metadata: every movie search provider failed: tmdb: rate limited"}), "rate limited"},
-		"no hits":          {hits(commonv1.MediaKindMovie), "No matches"},
+		"no hits":          {hits(mediakind.Movie), "No matches"},
 		"unavailable":      {nil, "Metadata search is not available"},
 	} {
 		srv, _ := addServer(t, tc.search, moviesRoot, hdProfile)
@@ -144,7 +143,7 @@ func TestAddSearchErrors(t *testing.T) {
 			requireTag(t, rec.Body.String(), `data-action="retry-search"`, `hx-get="/library/movies/add/search?q=heat"`)
 		}
 	}
-	srv, _ := addServer(t, hits(commonv1.MediaKindMovie), moviesRoot, hdProfile)
+	srv, _ := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile)
 	require.NotContains(t, get(t, srv, "/library/movies/add/search?q=h").Body.String(), "No matches", "one character is not searched")
 }
 
@@ -152,7 +151,7 @@ func TestAddSearchErrors(t *testing.T) {
 // "library", the ui in "media"; the movie must be created beside its root
 // folder or its rootFolderRef names nothing.
 func TestAddCreatesTheItemInTheRootFoldersNamespace(t *testing.T) {
-	srv, c := addServer(t, hits(commonv1.MediaKindMovie), moviesRoot, hdProfile)
+	srv, c := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile)
 	form := url.Values{
 		"title": {"Fight Club"}, "id": {"550"}, "rootFolder": {"library/movies"}, "qualityProfile": {"hd"},
 		"monitored": {"false", "true"}, "monitor": {"movieOnly"}, "minimumAvailability": {"released"}, "searchOnAdd": {"false", "true"},
@@ -176,7 +175,7 @@ func TestAddCreatesTheItemInTheRootFoldersNamespace(t *testing.T) {
 // holds under another name -- a retitled film, one a rescan named from a
 // folder -- is found by its provider id, and nothing is created.
 func TestAddOfAnItemAlreadyInTheLibraryGoesToIt(t *testing.T) {
-	srv, c := addServer(t, hits(commonv1.MediaKindMovie), moviesRoot, hdProfile)
+	srv, c := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile)
 	rec := post(t, srv, "/library/movies/add", url.Values{
 		"title": {"Heat (Director's Cut)"}, "id": {"949"}, "rootFolder": {"library/movies"}, "qualityProfile": {"hd"}, "monitor": {"movieOnly"},
 	})
@@ -191,7 +190,7 @@ func TestAddOfAnItemAlreadyInTheLibraryGoesToIt(t *testing.T) {
 // owner's search and choices as they were, the form open, so nothing is
 // typed or chosen twice (spec: Errors).
 func TestAddRejectionRerendersTheForm(t *testing.T) {
-	srv, _ := addServer(t, hits(commonv1.MediaKindMovie), moviesRoot, hdProfile)
+	srv, _ := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile)
 	rec := post(t, srv, "/library/movies/add", url.Values{
 		"q": {"fight"}, "title": {"Fight Club"}, "id": {"550"}, "rootFolder": {"library/movies"},
 		"qualityProfile": {""}, "monitor": {"none"}, "minimumAvailability": {"inCinemas"},
@@ -209,7 +208,7 @@ func TestAddRejectionRerendersTheForm(t *testing.T) {
 }
 
 func TestAddPageOffersTheKindsOwnChoices(t *testing.T) {
-	srv, _ := addServer(t, hits(commonv1.MediaKindSeries, `{"IDs":{"tvdb":"81189"},"Title":"Breaking Bad","Year":2008}`), moviesRoot, tvRoot, hdProfile)
+	srv, _ := addServer(t, hits(mediakind.Series, `{"IDs":{"tvdb":"81189"},"Title":"Breaking Bad","Year":2008}`), moviesRoot, tvRoot, hdProfile)
 	body := get(t, srv, "/library/tv/add/search?q=breaking").Body.String()
 	for _, want := range []string{`name="seriesType"`, `name="seasonFolder"`, `name="searchCutoffUnmet"`, `data-templ-value="pilot"`, `data-templ-value="media/tv"`, "Breaking Bad"} {
 		require.Contains(t, body, want)
@@ -234,7 +233,7 @@ func TestAFreshlyAddedItemDoesNotLandOnA404(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "fight-club-x", Namespace: "library"},
 		Spec:       catalogv1.MovieSpec{TmdbID: 550, RootFolderRef: "movies", QualityProfileRef: "hd"},
 	}
-	srv, _ := addServer(t, hits(commonv1.MediaKindMovie), moviesRoot, hdProfile, fresh)
+	srv, _ := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile, fresh)
 	rec := get(t, srv, "/library/library/movie/fight-club-x")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), "being added")
@@ -251,7 +250,7 @@ func TestAddOffersOnlyRootFoldersOfTheKind(t *testing.T) {
 	books := &catalogv1.RootFolder{ObjectMeta: metav1.ObjectMeta{Name: "books", Namespace: "media"}, Spec: catalogv1.RootFolderSpec{Path: "/data/media/books", Kind: catalogv1.RootFolderKindBook}}
 	audio := &catalogv1.RootFolder{ObjectMeta: metav1.ObjectMeta{Name: "audiobooks", Namespace: "media"}, Spec: catalogv1.RootFolderSpec{Path: "/data/media/audiobooks", Kind: catalogv1.RootFolderKindAudiobook}}
 	ebook := &catalogv1.QualityProfile{ObjectMeta: metav1.ObjectMeta{Name: "ebook"}, Spec: catalogv1.QualityProfileSpec{MediaKind: catalogv1.ProfileMediaKindBook, Cutoff: "e", Tiers: []catalogv1.Tier{{Name: "e", Qualities: []string{"EPUB"}}}}}
-	srv, _ := addServer(t, hits(commonv1.MediaKindAuthor, `{"IDs":{"olauthor":"OL21594A"},"Title":"Jane Austen"}`), books, audio, ebook)
+	srv, _ := addServer(t, hits(mediakind.Author, `{"IDs":{"olauthor":"OL21594A"},"Title":"Jane Austen"}`), books, audio, ebook)
 	body := get(t, srv, "/library/books/add/search?q=austen").Body.String()
 	require.Contains(t, body, `data-templ-value="media/books"`)
 	require.NotContains(t, body, "media/audiobooks")
@@ -261,7 +260,7 @@ func TestAddOffersOnlyRootFoldersOfTheKind(t *testing.T) {
 // the item's namespace, so a hand-made POST must not be able to pick any
 // namespace or a root folder of another kind.
 func TestAddRefusesARootFolderThePageDidNotOffer(t *testing.T) {
-	srv, c := addServer(t, hits(commonv1.MediaKindMovie), moviesRoot, tvRoot, hdProfile)
+	srv, c := addServer(t, hits(mediakind.Movie), moviesRoot, tvRoot, hdProfile)
 	for _, root := range []string{"kube-system/movies", "media/tv", "library/nope"} {
 		rec := post(t, srv, "/library/movies/add", url.Values{
 			"title": {"Fight Club"}, "id": {"550"}, "rootFolder": {root}, "qualityProfile": {"hd"}, "monitor": {"movieOnly"},
@@ -329,10 +328,10 @@ func addServerWith(t *testing.T, search ui.MetadataSearch, library []projection.
 // comic the library holds is found under its "<source>:<id>" ProviderID.
 func TestAddComicsReadsEachHitsSourceAndCreatesTheComic(t *testing.T) {
 	inLibrary := []projection.LibraryItem{{
-		Ref: types.NamespacedName{Namespace: "media", Name: "berserk-x"}, Kind: commonv1.MediaKindComic,
+		Ref: types.NamespacedName{Namespace: "media", Name: "berserk-x"}, Kind: mediakind.Comic,
 		Tab: projection.TabComics, Title: "Berserk", ProviderID: "mangadex:801513ba",
 	}}
-	srv, c := addServerWith(t, hits(commonv1.MediaKindComic,
+	srv, c := addServerWith(t, hits(mediakind.Comic,
 		`{"IDs":{"comicvine":"56907"},"Title":"Saga","Year":2012,"Poster":"https://comicvine.gamespot.com/a/saga.jpg"}`,
 		`{"IDs":{"mangadex":"801513ba","anilist":"30002"},"Title":"Berserk","Year":1989}`,
 		`{"IDs":{"metron":"7"},"Title":"No source we add"}`,
@@ -394,12 +393,12 @@ func TestAddAudiobooksSearchesInTheRootsRegion(t *testing.T) {
 		}}, nil
 	}
 	inLibrary := []projection.LibraryItem{{
-		Ref: types.NamespacedName{Namespace: "media", Name: "in-library-x"}, Kind: commonv1.MediaKindAudiobook,
+		Ref: types.NamespacedName{Namespace: "media", Name: "in-library-x"}, Kind: mediakind.Audiobook,
 		Tab: projection.TabAudiobooks, Title: "In the library", ProviderID: "asin:B0INLIB",
 	}}
 	srv, c := addServerWith(t, search, inLibrary, audiobooksRoot, m4bProfile, booksRoot, ebookProfile)
 	body := get(t, srv, "/library/audiobooks/add/search?q=dune").Body.String()
-	require.Equal(t, commonv1.MediaKindAudiobook, asked.Kind)
+	require.Equal(t, mediakind.Audiobook, asked.Kind)
 	require.Equal(t, "uk", asked.Region, "the audiobook root's marketplace")
 	requireTag(t, body, `data-add-hit="B002V1OF70"`)
 	require.Contains(t, body, "/art/search?src=", "Audible's image host goes through the proxy")
@@ -439,7 +438,7 @@ func TestAddAudiobooksSearchesInTheRootsRegion(t *testing.T) {
 // monitored alone (a Book has no add options); the Book is created with no
 // author and its own profile and root, and the page sent to is the book's.
 func TestAddBooksOffersAnAuthorOrAStandaloneBook(t *testing.T) {
-	srv, c := addServerWith(t, hits(commonv1.MediaKindBook,
+	srv, c := addServerWith(t, hits(mediakind.Book,
 		`{"IDs":{"olwork":"OL893415W","olauthor":"OL79034A"},"Title":"Dune","Year":1965,"Poster":"https://covers.openlibrary.org/b/id/1-M.jpg"}`,
 	), nil, booksRoot, ebookProfile, audiobooksRoot, m4bProfile)
 
@@ -542,7 +541,7 @@ func TestAHitsFieldsRoundTripFromTheGatewaysSearchHit(t *testing.T) {
 	// A hit with neither a year nor a release date shows its start year.
 	started, err := json.Marshal(metadata.SearchHit{IDs: metadata.ExternalIDs{metadata.KeyASIN: "B0START"}, Title: "Dune Messiah", StartYear: &later})
 	require.NoError(t, err)
-	srv, _ := addServerOpts(t, hits(commonv1.MediaKindAudiobook, string(full), string(started)), nil, nil, audiobooksRoot, m4bProfile)
+	srv, _ := addServerOpts(t, hits(mediakind.Audiobook, string(full), string(started)), nil, nil, audiobooksRoot, m4bProfile)
 	body := get(t, srv, "/library/audiobooks/add/search?q=dune").Body.String()
 	require.Regexp(t, `data-hit-publisher[^>]*>\s*Macmillan Audio`, body)
 	require.Regexp(t, `data-hit-issues[^>]*>\s*66 issues`, body)
@@ -559,7 +558,7 @@ func addServerOpts(t *testing.T, search ui.MetadataSearch, lookup ui.MetadataLoo
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: actions.New(c), Namespace: "media", MetadataSearch: search, MetadataLookup: lookup,
+		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", MetadataSearch: search, MetadataLookup: lookup,
 		Library: func(context.Context) []projection.LibraryItem { return library },
 	}), c
 }
@@ -605,8 +604,8 @@ func recordingSearch(answers map[string]schema.MetadataResponse, errs map[string
 func TestAddComicsAsksEachSourceAndShowsTheVolumesFields(t *testing.T) {
 	saga := `{"ids":{"comicvine":"56907"},"title":"Saga","year":2012,"publisher":"Image Comics","issueCount":66,"startYear":2012}`
 	berserk := `{"ids":{"mangadex":"801513ba","comicvine":"999"},"title":"Berserk","startYear":1989,"issueCount":41,"authors":[{"name":"Kentaro Miura"}]}`
-	comicVine := schema.MetadataResponse{Kind: commonv1.MediaKindComic, Results: [][]byte{[]byte(saga)}}
-	mangaDex := schema.MetadataResponse{Kind: commonv1.MediaKindComic, Results: [][]byte{[]byte(berserk)}}
+	comicVine := schema.MetadataResponse{Kind: mediakind.Comic, Results: [][]byte{[]byte(saga)}}
+	mangaDex := schema.MetadataResponse{Kind: mediakind.Comic, Results: [][]byte{[]byte(berserk)}}
 	noMangaDex := schema.MetadataResponse{Error: `metadata: no comic metadata provider of type "mangadex" is configured to search`}
 	noComicVine := schema.MetadataResponse{Error: `metadata: no comic metadata provider of type "comicvine" is configured to search`}
 
@@ -621,7 +620,7 @@ func TestAddComicsAsksEachSourceAndShowsTheVolumesFields(t *testing.T) {
 		require.Len(t, reqs, 2, "one request per source")
 		var sources []string
 		for _, r := range reqs {
-			require.Equal(t, commonv1.MediaKindComic, r.Kind)
+			require.Equal(t, mediakind.Comic, r.Kind)
 			require.Equal(t, "saga", r.Text)
 			sources = append(sources, r.Source)
 		}
@@ -711,7 +710,7 @@ func anAuthor(ns, name, metadataName string) *catalogv1.Author {
 func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 	dune := `{"ids":{"asin":"B002V1OF70"},"title":"Dune","year":2008,"releaseDate":"2008-08-12T00:00:00Z","publisher":"Macmillan Audio",` +
 		`"authors":[{"name":"Frank Herbert","asin":"B000AP9A6K"},{"name":"Somebody Else","asin":"B0ELSE"}],"narrators":["Scott Brick","Orlagh Cassidy"]}`
-	search := hits(commonv1.MediaKindAudiobook, dune)
+	search := hits(mediakind.Audiobook, dune)
 	herbert := anAuthor("library", "frank-herbert-x", "Frank Herbert")
 	elsewhere := anAuthor("media", "frank-herbert-media", "Frank Herbert")
 	unnamed := anAuthor("library", "unnamed-x", "")
@@ -733,7 +732,7 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 	// answering is the gateway's author answer naming the ASIN's author name.
 	answering := func(name string) schema.MetadataResponse {
 		return schema.MetadataResponse{
-			Kind: commonv1.MediaKindAuthor, Provider: "audnexus", IDs: map[string]string{"asin": "B000AP9A6K"},
+			Kind: mediakind.Author, Provider: "audnexus", IDs: map[string]string{"asin": "B000AP9A6K"},
 			Result: []byte(`{"ids":{"asin":"B000AP9A6K"},"name":"` + name + `","genres":["Science Fiction & Fantasy"]}`),
 		}
 	}
@@ -773,7 +772,7 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 		require.Equal(t, "frank-herbert-x", *ab.Spec.AuthorRef)
 		require.True(t, *ab.Spec.AddOptions.SearchForMissing, "the form's search checkbox is spec.addOptions.searchForMissing")
 		require.Equal(t, catalogv1.AudiobookRegionUK, ab.Spec.Region)
-		require.Equal(t, []schema.MetadataRequest{{Kind: commonv1.MediaKindAuthor, IDs: map[string]string{"asin": "B000AP9A6K", "region": "uk"}}}, calls.asked,
+		require.Equal(t, []schema.MetadataRequest{{Kind: mediakind.Author, IDs: map[string]string{"asin": "B000AP9A6K", "region": "uk"}}}, calls.asked,
 			"one lookup, Kind author by ASIN in the form's region")
 	})
 
@@ -873,7 +872,7 @@ func TestTVAndAnimeAddASeriesToTheirOwnFolders(t *testing.T) {
 	}
 	animeRoot.Spec.Defaults.SeriesType = catalogv1.SeriesTypeAnime
 	hit := `{"IDs":{"tvdb":"424536"},"Title":"Frieren","Year":2023}`
-	srv, c := addServer(t, hits(commonv1.MediaKindSeries, hit), tvRoot, animeRoot, hdProfile)
+	srv, c := addServer(t, hits(mediakind.Series, hit), tvRoot, animeRoot, hdProfile)
 
 	anime := get(t, srv, "/library/anime/add/search?q=frieren").Body.String()
 	require.Contains(t, anime, "Frieren", "the same search as TV's: a series by its TVDB id")

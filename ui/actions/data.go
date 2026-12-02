@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package actions
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -27,6 +28,7 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
 
 // Data is the manager's data service as the actions call it (ADR-0028):
@@ -37,7 +39,22 @@ import (
 // clients/crds"; the actions move here one family at a time, and
 // test/guards holds the list of the files still to move.
 type Data struct {
-	Downloads pb.DownloadServiceClient
+	Downloads   pb.DownloadServiceClient
+	Items       pb.ItemServiceClient
+	Searches    pb.SearchServiceClient
+	RootFolders pb.RootFolderServiceClient
+	Series      pb.SeriesServiceClient
+
+	IptvProviders pb.IptvProviderServiceClient
+	IptvChannels  pb.IptvChannelServiceClient
+
+	QualityProfiles   pb.QualityProfileServiceClient
+	Indexers          pb.IndexerServiceClient
+	DownloadClients   pb.DownloadClientServiceClient
+	MetadataProviders pb.MetadataProviderServiceClient
+	SubtitleProviders pb.SubtitleProviderServiceClient
+	SubtitleProfiles  pb.SubtitleProfileServiceClient
+	TranscodeProfiles pb.TranscodeProfileServiceClient
 }
 
 // DataOf is the Data of a connection to the data service; the zero Data
@@ -46,7 +63,13 @@ func DataOf(c *dataclient.Client) Data {
 	if c == nil {
 		return Data{}
 	}
-	return Data{Downloads: c.Downloads}
+	return Data{
+		Downloads: c.Downloads, Items: c.Items, Searches: c.Searches, RootFolders: c.RootFolders, Series: c.Series,
+		IptvProviders: c.IptvProviders, IptvChannels: c.IptvChannels,
+		QualityProfiles: c.QualityProfiles, Indexers: c.Indexers, DownloadClients: c.DownloadClients,
+		MetadataProviders: c.MetadataProviders, SubtitleProviders: c.SubtitleProviders,
+		SubtitleProfiles: c.SubtitleProfiles, TranscodeProfiles: c.TranscodeProfiles,
+	}
 }
 
 // WithData gives the actions their data service. It returns a, or a new
@@ -102,3 +125,36 @@ func dataErr(err error) error {
 func MediaKind(kind string) pb.MediaKind {
 	return pb.MediaKind(pb.MediaKind_value["MEDIA_KIND_"+strings.ToUpper(kind)])
 }
+
+// ask is one call of the data service, under a span named for the action
+// that makes it: ErrNoWriter when the service the action is of is not
+// configured, else the call's answer, its error as the actions' own.
+func ask[C comparable, R any](
+	ctx context.Context, a *Actions, action string, service func(Data) C, call func(context.Context, C) (R, error),
+) (R, error) {
+	ctx, span := tracing.Start(ctx, "ui.actions."+action)
+	defer span.End()
+	var none C
+	var c C
+	if a != nil {
+		c = service(a.data)
+	}
+	if c == none {
+		tracing.RecordError(span, ErrNoWriter)
+		var zero R
+		return zero, ErrNoWriter
+	}
+	out, err := call(ctx, c)
+	if err != nil {
+		err = dataErr(err)
+		tracing.RecordError(span, err)
+		var zero R
+		return zero, err
+	}
+	return out, nil
+}
+
+func itemService(d Data) pb.ItemServiceClient             { return d.Items }
+func searchService(d Data) pb.SearchServiceClient         { return d.Searches }
+func rootFolderService(d Data) pb.RootFolderServiceClient { return d.RootFolders }
+func seriesService(d Data) pb.SeriesServiceClient         { return d.Series }

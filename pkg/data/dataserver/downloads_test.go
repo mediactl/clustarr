@@ -205,7 +205,9 @@ func TestASearchIsMadeForAnItemAndItsResultsGrabbed(t *testing.T) {
 	assert.Equal(t, codes.AlreadyExists, status.Code(err), "%v", err)
 	for name, bad := range map[string]*pb.Search{
 		"neither": {}, "both": {Query: ptr.To("x"), Media: &pb.MediaRef{Kind: pb.MediaKind_MEDIA_KIND_MOVIE, Name: "heat"}},
-		"an item with no id": {Media: &pb.MediaRef{Kind: pb.MediaKind_MEDIA_KIND_MOVIE}},
+		"an item with no id":  {Media: &pb.MediaRef{Kind: pb.MediaKind_MEDIA_KIND_MOVIE}},
+		"an item of no kind":  {Media: &pb.MediaRef{Name: "heat"}},
+		"a season below zero": {Media: &pb.MediaRef{Kind: pb.MediaKind_MEDIA_KIND_SERIES, Name: "the-wire"}, Season: ptr.To(int32(-1))},
 	} {
 		_, err = sv.CreateSearch(ctx, &pb.CreateSearchRequest{Search: bad})
 		assert.Equal(t, codes.InvalidArgument, status.Code(err), "%s: %v", name, err)
@@ -217,7 +219,8 @@ func TestASearchIsMadeForAnItemAndItsResultsGrabbed(t *testing.T) {
 	// stay behind.
 	search.Status = catalogv1.SearchStatus{Phase: catalogv1.SearchPhaseCompleted, Results: []commonv1.ReleaseDecision{
 		{ReleaseInfo: commonv1.ReleaseInfo{GUID: "g-1", Title: "Heat.1995.1080p.BluRay", IndexerRef: "geek", Protocol: commonv1.ProtocolUsenet,
-			DownloadURL: "https://indexer/get?apikey=SECRET", InfoURL: "https://indexer/details?apikey=SECRET",
+			DownloadURL: "https://indexer/get?apikey=SECRET", MagnetURL: "magnet:?xt=urn:btih:abc&tr=https://tracker/SECRET/announce",
+			InfoURL: "https://indexer/details/g-1",
 			Quality: commonv1.Quality{Name: "Bluray-1080p", Resolution: 1080}}, Approved: true, Rank: 1},
 		{ReleaseInfo: commonv1.ReleaseInfo{GUID: "g-2", Title: "Heat.1995.CAM"}, Rejections: []commonv1.Rejection{{Reason: "quality not wanted", Type: commonv1.RejectionPermanent}}},
 	}}
@@ -232,7 +235,8 @@ func TestASearchIsMadeForAnItemAndItsResultsGrabbed(t *testing.T) {
 	assert.Equal(t, pb.Protocol_PROTOCOL_USENET, best.GetProtocol())
 	assert.Equal(t, int32(1080), best.GetQuality().GetResolution())
 	assert.True(t, best.GetApproved())
-	assert.NotContains(t, got.String(), "SECRET", "an indexer's links carry its key, and are not answered")
+	assert.NotContains(t, got.String(), "SECRET", "where a release is downloaded from carries the indexer's key, and is not answered")
+	assert.Equal(t, "https://indexer/details/g-1", best.GetInfoUrl(), "its page on the indexer is what a person opens")
 	assert.Equal(t, pb.RejectionType_REJECTION_TYPE_PERMANENT, got.GetState().GetResults()[1].GetRejections()[0].GetType())
 
 	of, err := sv.ListSearches(ctx, &pb.ListSearchesRequest{Media: "heat"})
@@ -253,6 +257,11 @@ func TestASearchIsMadeForAnItemAndItsResultsGrabbed(t *testing.T) {
 	r.get(made.GetId(), &search)
 	assert.Equal(t, []string{"g-1", "g-2"}, search.Spec.Grab)
 	assert.Len(t, search.Status.Results, 2)
+	// Asked again, it is answered as it stands and nothing is written.
+	again, err := sv.GrabSearchResults(ctx, &pb.GrabSearchResultsRequest{Id: made.GetId(), Guids: []string{"g-2"}, Override: true})
+	require.NoError(t, err)
+	assert.Equal(t, grabbed.GetVersion(), again.GetVersion())
+	assert.Equal(t, []string{"g-1", "g-2"}, again.GetGrab())
 	_, err = sv.GrabSearchResults(ctx, &pb.GrabSearchResultsRequest{Id: made.GetId()})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
 	_, err = sv.GrabSearchResults(ctx, &pb.GrabSearchResultsRequest{Id: "nothing", Guids: []string{"g"}})

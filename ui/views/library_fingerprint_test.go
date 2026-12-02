@@ -28,7 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -40,7 +40,7 @@ import (
 // the card's markup changes, the fingerprint must too.
 func TestCardFingerprintMovesWithEveryRenderedField(t *testing.T) {
 	base := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "dune"}, Kind: commonv1.MediaKindMovie,
+		Ref: types.NamespacedName{Namespace: "default", Name: "dune"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Dune", Year: 2021, Monitored: true, Phase: "Imported", HasFile: true,
 		QualityProfileRef: "hevc", Poster: "/art/movie/u/poster?v=1", ArtKey: "movie/u/poster",
 	}

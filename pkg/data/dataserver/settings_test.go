@@ -311,6 +311,39 @@ func TestPlexCollectionsAndHubLayoutsAreServedByLibrary(t *testing.T) {
 	assert.Equal(t, "Movies", l.Spec.Library)
 	_, err = r.c.PlexHubLayouts.ResetPlexHubLayout(ctx, &pb.ResetPlexHubLayoutRequest{Id: "nothing"})
 	assert.Equal(t, codes.NotFound, status.Code(err), "%v", err)
+	// A library with no layout yet gets one for the reset to be asked of.
+	made, err := r.c.PlexHubLayouts.ResetPlexHubLayout(ctx, &pb.ResetPlexHubLayoutRequest{Id: "tv-shows", Library: "TV Shows"})
+	require.NoError(t, err)
+	assert.Equal(t, "TV Shows", made.GetLibrary())
+	var fresh catalogv1.PlexHubLayout
+	r.get("tv-shows", &fresh)
+	assert.Equal(t, "2026-12-02T08:26:40Z", fresh.Annotations[catalogv1.AnnotationPlexHubsReset])
+	assert.Empty(t, fresh.Spec.Hubs)
+
+	// An update that says which settings it read is held to them: one made
+	// of a layout another edit changed since is refused, where a version
+	// would be refused for every sync cluster-plex records.
+	r.get("movies", &l)
+	l.Generation = 4
+	require.NoError(t, r.api.Update(ctx, &l))
+	read, err := r.c.PlexHubLayouts.GetPlexHubLayout(ctx, &pb.GetPlexHubLayoutRequest{Id: "movies"})
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), read.GetGeneration())
+	l.Status.SectionKey = "1"
+	require.NoError(t, r.api.Status().Update(ctx, &l))
+	edit := &pb.PlexHubLayout{Id: "movies", Generation: 4, Hubs: []*pb.PlexHubEntry{{Collection: "nineties-crime", Home: true}}}
+	mask := &fieldmaskpb.FieldMask{Paths: []string{"hubs"}}
+	_, err = r.c.PlexHubLayouts.UpdatePlexHubLayout(ctx, &pb.UpdatePlexHubLayoutRequest{PlexHubLayout: edit, UpdateMask: mask})
+	require.NoError(t, err, "a change of its status holds nothing back")
+	r.get("movies", &l)
+	require.Len(t, l.Spec.Hubs, 1)
+	assert.Equal(t, int64(4), l.Generation, "the update writes no generation of its own")
+	edit.Generation = 3
+	edit.Hubs = nil
+	_, err = r.c.PlexHubLayouts.UpdatePlexHubLayout(ctx, &pb.UpdatePlexHubLayoutRequest{PlexHubLayout: edit, UpdateMask: mask})
+	assert.Equal(t, codes.Aborted, status.Code(err), "%v", err)
+	r.get("movies", &l)
+	assert.Len(t, l.Spec.Hubs, 1, "refused, so nothing is written")
 }
 
 // TestLiveTVProvidersAndTheirChannels (§3A): a provider's channels are
@@ -362,15 +395,18 @@ func TestLiveTVProvidersAndTheirChannels(t *testing.T) {
 	}})
 	require.NoError(t, err)
 	assert.Equal(t, names.ChannelObjectName("argon", "cnn.us"), added.GetId())
-	_, err = r.c.IptvChannels.CreateIptvChannel(ctx, &pb.CreateIptvChannelRequest{IptvChannel: &pb.IptvChannel{Provider: "argon", Key: "cnn.us"}})
+	_, err = r.c.IptvChannels.CreateIptvChannel(ctx, &pb.CreateIptvChannelRequest{IptvChannel: &pb.IptvChannel{Provider: "argon", Key: "cnn.us", Number: "102"}})
 	assert.Equal(t, codes.AlreadyExists, status.Code(err), "a key has one channel: %v", err)
-	_, err = r.c.IptvChannels.CreateIptvChannel(ctx, &pb.CreateIptvChannelRequest{IptvChannel: &pb.IptvChannel{Provider: "argon"}})
+	_, err = r.c.IptvChannels.CreateIptvChannel(ctx, &pb.CreateIptvChannelRequest{IptvChannel: &pb.IptvChannel{Provider: "argon", Number: "102"}})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
-	_, err = r.c.IptvChannels.CreateIptvChannel(ctx, &pb.CreateIptvChannelRequest{IptvChannel: &pb.IptvChannel{Provider: "other", Key: "cnn.us"}})
+	_, err = r.c.IptvChannels.CreateIptvChannel(ctx, &pb.CreateIptvChannelRequest{IptvChannel: &pb.IptvChannel{Provider: "argon", Key: "bbc.uk", Number: "one"}})
+	assert.Equal(t, codes.InvalidArgument, status.Code(err), "a channel has a number in the lineup: %v", err)
+	_, err = r.c.IptvChannels.CreateIptvChannel(ctx, &pb.CreateIptvChannelRequest{IptvChannel: &pb.IptvChannel{Provider: "other", Key: "cnn.us", Number: "5.1"}})
 	require.NoError(t, err)
 	var ch clustarrv1.IPTVChannel
 	r.get(added.GetId(), &ch)
 	assert.Equal(t, "argon", ch.Spec.ProviderRef)
+	assert.Equal(t, dataserver.OriginAPI, ch.Labels[clustarrv1.LabelOrigin], "a channel a person added says so, and is never the lineup's to remove")
 	assert.True(t, ch.Spec.EPG.Plex.Off)
 	ch.Status.Plex = &clustarrv1.ChannelPlexStatus{Match: clustarrv1.PlexMatchNotInLineup}
 	require.NoError(t, r.api.Status().Update(ctx, &ch))

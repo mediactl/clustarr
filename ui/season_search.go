@@ -24,8 +24,8 @@ import (
 	"time"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -41,13 +41,13 @@ import (
 // /library/{namespace}/series/{name}/seasons/{n}/search: the season's
 // magnifier, answered into #action-status as an episode's search is.
 func (s *Server) handleSeasonSearch(w http.ResponseWriter, r *http.Request) {
-	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	name := r.PathValue("name")
 	n, err := strconv.ParseInt(r.PathValue("n"), 10, 32)
 	if err != nil || n < 0 {
 		notFound(w, r)
 		return
 	}
-	_, aerr := s.opts.Actions.SearchSeason(r.Context(), ns, name, int32(n))
+	aerr := s.opts.Actions.SearchSeason(r.Context(), name, int32(n))
 	s.finishActionWith(w, r, aerr, seasonSearchDone(int32(n)))
 }
 
@@ -72,7 +72,7 @@ func (s *Server) handleSeasonInteractiveSearch(w http.ResponseWriter, r *http.Re
 		notFound(w, r)
 		return
 	}
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(commonv1.MediaKindSeries), name)
+	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Series), name)
 	if !ok {
 		notFound(w, r)
 		return
@@ -82,20 +82,20 @@ func (s *Server) handleSeasonInteractiveSearch(w http.ResponseWriter, r *http.Re
 		notFound(w, r)
 		return
 	}
-	search, aerr := s.opts.Actions.InteractiveSeasonSearch(r.Context(), ns, name, int32(n))
+	search, aerr := s.opts.Actions.InteractiveSeasonSearch(r.Context(), name, int32(n))
 	if !isHTMX(r) {
 		if aerr != nil {
 			s.finishAction(w, r, aerr)
 			return
 		}
-		http.Redirect(w, r, searchPanelURL(search)+"?filter=packs", http.StatusSeeOther)
+		http.Redirect(w, r, searchPanelURL(ns, search)+"?filter=packs", http.StatusSeeOther)
 		return
 	}
 	var p views.SearchPanel
 	if aerr != nil {
-		p = views.SearchPanel{Phase: string(catalogv1.SearchPhaseFailed), Failed: "the search was not started", Error: failureOf(r, aerr), Season: true}
+		p = views.SearchPanel{Phase: searchFailed, Failed: "the search was not started", Error: failureOf(r, aerr), Season: true}
 	} else {
-		p = searchPanel(search, time.Now())
+		p = searchPanel(ns, search, time.Now())
 		p = withFilter(p, "")
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

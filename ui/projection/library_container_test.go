@@ -28,7 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -42,7 +42,7 @@ import (
 // monitored container as Missing, the way it read every series until
 // 2026-09-30.
 func TestContainerCardsReadTheirStatusFromTheirChildren(t *testing.T) {
-	for _, kind := range []commonv1.MediaKind{commonv1.MediaKindArtist, commonv1.MediaKindAuthor, commonv1.MediaKindComic} {
+	for _, kind := range []mediakind.Kind{mediakind.Artist, mediakind.Author, mediakind.Comic} {
 		for _, tc := range []struct {
 			name                              string
 			hasFile                           bool
@@ -76,8 +76,8 @@ func TestContainerCardsReadTheirStatusFromTheirChildren(t *testing.T) {
 		require.Equal(t, "deleting", projection.LibraryStatus(projection.LibraryItem{Kind: kind, DeleteMode: "files", MissingChildren: 1}))
 	}
 	// A leaf with the same counts set is not a container: its own rule holds.
-	require.Equal(t, "downloaded", projection.LibraryStatus(projection.LibraryItem{Kind: commonv1.MediaKindMovie, HasFile: true, Phase: "Imported", MissingChildren: 3}))
-	for _, kind := range []commonv1.MediaKind{commonv1.MediaKindMovie, commonv1.MediaKindSeries, commonv1.MediaKindBook, commonv1.MediaKindAudiobook, commonv1.MediaKindAlbum} {
+	require.Equal(t, "downloaded", projection.LibraryStatus(projection.LibraryItem{Kind: mediakind.Movie, HasFile: true, Phase: "Imported", MissingChildren: 3}))
+	for _, kind := range []mediakind.Kind{mediakind.Movie, mediakind.Series, mediakind.Book, mediakind.Audiobook, mediakind.Album} {
 		require.False(t, projection.IsContainer(kind), kind)
 	}
 }
@@ -189,9 +189,9 @@ func TestTheNonVideoTabsHaveTheirOwnSortsAndFilters(t *testing.T) {
 	// A book's release date sorts as a movie's does, under the one key.
 	released := time.Date(2020, 5, 1, 0, 0, 0, 0, time.UTC)
 	books := []projection.LibraryItem{
-		{Ref: types.NamespacedName{Name: "later"}, Kind: commonv1.MediaKindBook, Tab: projection.TabBooks, Title: "Later", Released: released.AddDate(1, 0, 0)},
-		{Ref: types.NamespacedName{Name: "undated"}, Kind: commonv1.MediaKindBook, Tab: projection.TabBooks, Title: "Undated"},
-		{Ref: types.NamespacedName{Name: "earlier"}, Kind: commonv1.MediaKindBook, Tab: projection.TabBooks, Title: "Earlier", Released: released},
+		{Ref: types.NamespacedName{Name: "later"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Later", Released: released.AddDate(1, 0, 0)},
+		{Ref: types.NamespacedName{Name: "undated"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Undated"},
+		{Ref: types.NamespacedName{Name: "earlier"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Earlier", Released: released},
 	}
 	got := projection.Arrange(books, projection.LibraryQuery{Tab: projection.TabBooks, Sort: projection.SortReleased, Filter: projection.FilterAll})
 	require.Equal(t, []string{"Earlier", "Later", "Undated"}, titles(got), "an unknown date sorts last")
@@ -235,6 +235,6 @@ func TestCustomFilterFieldsAreScopedToTheirTabs(t *testing.T) {
 	// A container's missing-items condition reads the rollup.
 	c, ok := projection.NewCondition(projection.TabMusic, "missingChildren", projection.OpGt, []string{"0"})
 	require.True(t, ok)
-	require.True(t, c.Matches(projection.TabMusic, projection.LibraryItem{Kind: commonv1.MediaKindArtist, MissingChildren: 2}, time.Now()))
-	require.False(t, c.Matches(projection.TabMusic, projection.LibraryItem{Kind: commonv1.MediaKindArtist}, time.Now()))
+	require.True(t, c.Matches(projection.TabMusic, projection.LibraryItem{Kind: mediakind.Artist, MissingChildren: 2}, time.Now()))
+	require.False(t, c.Matches(projection.TabMusic, projection.LibraryItem{Kind: mediakind.Artist}, time.Now()))
 }

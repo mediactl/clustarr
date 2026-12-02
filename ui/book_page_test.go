@@ -30,9 +30,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -284,9 +283,9 @@ func TestStandaloneBookScansAndRenamesItsOwnFolder(t *testing.T) {
 	// Its sibling with a file placed offers both (served over the same
 	// cluster by a server whose library lists it, as the projection would
 	// once its scan has run).
-	onDisk := ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: actions.New(c), Library: func(context.Context) []projection.LibraryItem {
+	onDisk := ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"), Library: func(context.Context) []projection.LibraryItem {
 		return []projection.LibraryItem{{
-			Ref: types.NamespacedName{Namespace: "default", Name: "standalone-on-disk"}, Kind: commonv1.MediaKindBook,
+			Ref: types.NamespacedName{Namespace: "default", Name: "standalone-on-disk"}, Kind: mediakind.Book,
 			Tab: projection.TabBooks, Title: "A Standalone Book on Disk", Monitored: true, HasFile: true,
 		}}
 	}})
@@ -350,13 +349,13 @@ func bookXOneLine(s string) string { return strings.ReplaceAll(s, "\n", " ") }
 func TestStandaloneBookPageShowsAPendingDeleteAndHidesTheButton(t *testing.T) {
 	_, c := bookFixture(t)
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "standalone"}, Kind: commonv1.MediaKindBook,
+		Ref: types.NamespacedName{Namespace: "default", Name: "standalone"}, Kind: mediakind.Book,
 		Tab: projection.TabBooks, Title: "A Standalone Book", Monitored: true, DeleteMode: catalogv1.DeleteRecords,
 	}
 	serve := func(li projection.LibraryItem) string {
 		srv := ui.NewServer(t.Context(), ui.Options{
 			Reader:  c,
-			Actions: actions.New(c),
+			Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 			Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{li} },
 		})
 		return getPath(t, srv, "/library/default/book/standalone", false).Body.String()

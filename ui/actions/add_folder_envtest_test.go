@@ -28,9 +28,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/test/librarytest"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // TestAddItemPinsTheFolderAgainstARealAPIServer: the Unmatched page's
@@ -65,9 +65,9 @@ func TestAddItemPinsTheFolderAgainstARealAPIServer(t *testing.T) {
 		resource string
 		want     string
 	}{
-		{actions.AddRequest{Kind: commonv1.MediaKindArtist, Title: "Sunn O)))", ProviderID: "5b11f4ce-a62d-471e-81fc-a69a8278c7da", Folder: "Sunn O)))"}, "artists", "Sunn O)))"},
-		{actions.AddRequest{Kind: commonv1.MediaKindAuthor, Title: "Frank Herbert", ProviderID: "OL79034A", Folder: "Frank Herbert"}, "authors", "Frank Herbert"},
-		{actions.AddRequest{Kind: commonv1.MediaKindAudiobook, Title: "Dune", ProviderID: "B002V1OF70", Folder: "Frank Herbert/Dune?"}, "audiobooks", "Frank Herbert/Dune?"},
+		{actions.AddRequest{Kind: mediakind.Artist, Title: "Sunn O)))", ProviderID: "5b11f4ce-a62d-471e-81fc-a69a8278c7da", Folder: "Sunn O)))"}, "artists", "Sunn O)))"},
+		{actions.AddRequest{Kind: mediakind.Author, Title: "Frank Herbert", ProviderID: "OL79034A", Folder: "Frank Herbert"}, "authors", "Frank Herbert"},
+		{actions.AddRequest{Kind: mediakind.Audiobook, Title: "Dune", ProviderID: "B002V1OF70", Folder: "Frank Herbert/Dune?"}, "audiobooks", "Frank Herbert/Dune?"},
 	} {
 		t.Run(string(tc.req.Kind), func(t *testing.T) {
 			req := tc.req

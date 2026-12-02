@@ -37,6 +37,7 @@ import (
 	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -55,7 +56,7 @@ func grabEntry(id string, phase commonv1.DownloadPhase) catalogv1.DownloadEntry 
 func grabRow(id string, phase commonv1.DownloadPhase) projection.DownloadRow {
 	return projection.DownloadRow{
 		Owner:     schema.ItemRef{Kind: "Movie", Ref: schema.Ref{Namespace: "default", Name: id, UID: id + "-owner"}},
-		OwnerKind: commonv1.MediaKindMovie,
+		OwnerKind: mediakind.Movie,
 		Entry:     grabEntry(id, phase),
 	}
 }
@@ -145,7 +146,7 @@ func TestAllElevenDownloadPhasesRenderWithoutPanicking(t *testing.T) {
 // The row must render, not panic and not error.
 func TestDownloadRowRendersTheZeroValueStatusWithoutError(t *testing.T) {
 	d := views.DownloadView{Row: projection.DownloadRow{
-		OwnerKind: commonv1.MediaKindMovie,
+		OwnerKind: mediakind.Movie,
 		// The entry is deliberately the zero value but for its id.
 		Entry: catalogv1.DownloadEntry{ID: "unclaimed"},
 	}}
@@ -222,7 +223,7 @@ func TestDownloadsPageRendersWithoutACluster(t *testing.T) {
 // order, whatever order the entry holds them in.
 func TestAPacksPopoverListsItsExpectedFilesInOrder(t *testing.T) {
 	row := grabRow("pack", commonv1.DownloadPhaseQueued)
-	row.OwnerKind = commonv1.MediaKindSeries
+	row.OwnerKind = mediakind.Series
 	row.Entry.Episodes = []catalogv1.EpisodeNumber{{Season: 2, Number: 10}, {Season: 2, Number: 1}, {Season: 1, Number: 12}}
 	var d projection.Dashboard
 	d.Downloads.Pending = projection.DownloadList{Rows: []projection.DownloadRow{row}, Total: 1}

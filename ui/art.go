@@ -33,29 +33,29 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
-// validArtKinds is every commonv1.MediaKind [handleArt] accepts in its
+// validArtKinds is every mediakind.Kind [handleArt] accepts in its
 // {kind} path segment -- the CRD's declared MediaKind enum
 // (api/common/v1alpha1/media_types.go). A segment the enum does not carry
 // (a typo, a probe) answers 404 rather than reaching events.ArtworkKey,
 // which panics on a part it is never handed by a real caller: this map is
 // what keeps that guarantee true of a value read straight off the URL.
-var validArtKinds = map[commonv1.MediaKind]bool{
-	commonv1.MediaKindMovie:     true,
-	commonv1.MediaKindSeries:    true,
-	commonv1.MediaKindEpisode:   true,
-	commonv1.MediaKindArtist:    true,
-	commonv1.MediaKindAlbum:     true,
-	commonv1.MediaKindAuthor:    true,
-	commonv1.MediaKindBook:      true,
-	commonv1.MediaKindAudiobook: true,
-	commonv1.MediaKindComic:     true,
-	commonv1.MediaKindIssue:     true,
+var validArtKinds = map[mediakind.Kind]bool{
+	mediakind.Movie:     true,
+	mediakind.Series:    true,
+	mediakind.Episode:   true,
+	mediakind.Artist:    true,
+	mediakind.Album:     true,
+	mediakind.Author:    true,
+	mediakind.Book:      true,
+	mediakind.Audiobook: true,
+	mediakind.Comic:     true,
+	mediakind.Issue:     true,
 }
 
 // validArtTypes is every catalogv1.ImageType [handleArt] accepts in its
@@ -101,7 +101,7 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	kind := commonv1.MediaKind(r.PathValue("kind"))
+	kind := mediakind.Kind(r.PathValue("kind"))
 	uid := types.UID(r.PathValue("uid"))
 	imgType := catalogv1.ImageType(r.PathValue("type"))
 	if !validArtKinds[kind] || uid == "" || !validArtTypes[imgType] {
@@ -166,7 +166,7 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 
 // isOverlay reports whether name is the renderer's object of kind/uid/t at
 // size: its overlay, or its compact overlay.
-func (s *Server) isOverlay(kind commonv1.MediaKind, uid types.UID, t catalogv1.ImageType, size, name string) bool {
+func (s *Server) isOverlay(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType, size, name string) bool {
 	rendered, _, ok := artVariants(kind, t, size)
 	return ok && rendered != "" && name == events.ArtworkKey(kind, uid, string(t), rendered)
 }
@@ -225,7 +225,7 @@ func (u *unreadableArt) has(digest string, now time.Time) bool {
 
 // artError answers a failed choice or read: 404 for a missing object, 500
 // otherwise.
-func (s *Server) artError(w http.ResponseWriter, r *http.Request, kind commonv1.MediaKind, t catalogv1.ImageType, err error) {
+func (s *Server) artError(w http.ResponseWriter, r *http.Request, kind mediakind.Kind, t catalogv1.ImageType, err error) {
 	if errors.Is(err, events.ErrObjectNotFound) {
 		notFound(w, r)
 		return
@@ -271,7 +271,7 @@ var errArtMoved = errors.New("ui: the artwork object changed while it was read")
 // re-resolves once (chooseArt) and retries, accepting on the retry whatever
 // digest the store then reports, so long as the bytes are its; the bytes go
 // into the cache under the digest they verified against.
-func (s *Server) artBytes(ctx context.Context, kind commonv1.MediaKind, uid types.UID, t catalogv1.ImageType,
+func (s *Server) artBytes(ctx context.Context, kind mediakind.Kind, uid types.UID, t catalogv1.ImageType,
 	size, name string, e objindex.Entry,
 ) ([]byte, objindex.Entry, error) {
 	want := e.Digest

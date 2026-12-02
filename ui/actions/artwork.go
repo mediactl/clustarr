@@ -26,9 +26,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // SetArtwork writes an item's artwork overrides -- an image set's
@@ -39,7 +39,7 @@ import (
 // seasonArtwork on a series leaves that list as it is; on any other kind it
 // must be nil. A movie or a series only: the kinds with a Plex provider.
 func SetArtwork(
-	ctx context.Context, p Patcher, namespace string, kind commonv1.MediaKind, name string,
+	ctx context.Context, p Patcher, namespace string, kind mediakind.Kind, name string,
 	artwork []catalogv1alpha1.ArtworkOverride, seasonArtwork []catalogv1alpha1.SeasonArtworkOverride,
 ) (client.Object, error) {
 	ctx, span := tracing.Start(ctx, "ui.actions.SetArtwork")
@@ -50,13 +50,13 @@ func SetArtwork(
 		return nil, err
 	}
 	switch kind {
-	case commonv1.MediaKindMovie:
+	case mediakind.Movie:
 		if seasonArtwork != nil {
 			err := fmt.Errorf("%w: a movie has no seasons", ErrInvalid)
 			tracing.RecordError(span, err)
 			return nil, err
 		}
-	case commonv1.MediaKindSeries:
+	case mediakind.Series:
 	default:
 		err := fmt.Errorf("%w: a %s takes no image set", ErrInvalid, kind)
 		tracing.RecordError(span, err)
@@ -97,7 +97,7 @@ func SetArtwork(
 
 // SetArtwork is [SetArtwork] over the Actions' writer.
 func (a *Actions) SetArtwork(
-	ctx context.Context, namespace string, kind commonv1.MediaKind, name string,
+	ctx context.Context, namespace string, kind mediakind.Kind, name string,
 	artwork []catalogv1alpha1.ArtworkOverride, seasonArtwork []catalogv1alpha1.SeasonArtworkOverride,
 ) (client.Object, error) {
 	if a == nil || a.w == nil {

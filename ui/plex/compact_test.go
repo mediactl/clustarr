@@ -32,7 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/plex"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -53,7 +53,7 @@ func compactHandler(t *testing.T, compact map[string]string, webp map[types.UID]
 		Index: func(ctx context.Context) (*projection.Index, error) {
 			return projection.BuildIndex(ctx, c)
 		},
-		Compact: func(kind commonv1.MediaKind, uid types.UID, overlaid bool) (string, bool) {
+		Compact: func(kind mediakind.Kind, uid types.UID, overlaid bool) (string, bool) {
 			key := string(kind) + "/" + string(uid)
 			if !overlaid {
 				key += "/plain"
@@ -61,7 +61,7 @@ func compactHandler(t *testing.T, compact map[string]string, webp map[types.UID]
 			d, ok := compact[key]
 			return d, ok
 		},
-		ArtContentType: func(_ commonv1.MediaKind, uid types.UID, _ catalogv1.ImageType) string {
+		ArtContentType: func(_ mediakind.Kind, uid types.UID, _ catalogv1.ImageType) string {
 			if webp[uid] {
 				return "image/webp"
 			}
@@ -187,7 +187,7 @@ func TestCompactPostersNeverPairsABadgedPosterWithABadgelessTwin(t *testing.T) {
 func TestCompactPostersIsEmptyWithoutALookupOrAnExternalURL(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(fixtureMovie()).Build()
 	index := func(ctx context.Context) (*projection.Index, error) { return projection.BuildIndex(ctx, c) }
-	always := func(commonv1.MediaKind, types.UID, bool) (string, bool) { return "d", true }
+	always := func(mediakind.Kind, types.UID, bool) (string, bool) { return "d", true }
 	for name, opts := range map[string]plex.Options{
 		"no lookup":       {ExternalURL: "https://plex.example", Index: index},
 		"no external URL": {Index: index, Compact: always},

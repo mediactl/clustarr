@@ -20,8 +20,8 @@ package ui
 import (
 	"net/http"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -35,12 +35,12 @@ import (
 // it.
 func (s *Server) handleMovieInteractiveSearch(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	movie, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(commonv1.MediaKindMovie), name)
+	movie, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Movie), name)
 	if !ok {
 		notFound(w, r)
 		return
 	}
-	panel, ok := s.startInteractiveSearch(w, r, ns, commonv1.MediaKindMovie, name)
+	panel, ok := s.startInteractiveSearch(w, r, ns, mediakind.Movie, name)
 	if !ok {
 		return
 	}

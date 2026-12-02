@@ -26,8 +26,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -70,7 +70,7 @@ func (s *Server) issuePage(ctx context.Context, ns, name string) (views.IssueVie
 	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &iss) {
 		return views.IssueView{}, false
 	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(commonv1.MediaKindComic), iss.Spec.ComicRef)
+	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Comic), iss.Spec.ComicRef)
 	if !ok {
 		return views.IssueView{}, false
 	}
@@ -86,7 +86,7 @@ func (s *Server) issuePage(ctx context.Context, ns, name string) (views.IssueVie
 	if s.getObject(ctx, item.Ref, &co) {
 		folder = co.Status.Path
 		v.Path = folder
-		v.Backdrop = backdropArt(commonv1.MediaKindComic, co.GetUID(), co.Status.Artwork)
+		v.Backdrop = backdropArt(mediakind.Comic, co.GetUID(), co.Status.Artwork)
 		v.ComicLinks = captionedLinks(comicLinks(&co), "comic")
 		if md := co.Status.Metadata; md != nil {
 			v.Publisher, v.Genres, v.Language = md.Publisher, md.Genres, languageName(md.OriginalLanguage)

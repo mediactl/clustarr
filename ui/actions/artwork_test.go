@@ -25,8 +25,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // An image set is one merge patch of the lists it fills: spec.artwork and,
@@ -34,7 +34,7 @@ import (
 func TestSetArtworkSendsOneMergePatchOfTheListsGiven(t *testing.T) {
 	w := &fakeWriter{}
 	three := int32(3)
-	obj, err := actions.SetArtwork(t.Context(), w, "media", commonv1.MediaKindSeries, "edgerunners",
+	obj, err := actions.SetArtwork(t.Context(), w, "media", mediakind.Series, "edgerunners",
 		[]catalogv1alpha1.ArtworkOverride{{Type: catalogv1alpha1.ImageTypePoster, URL: "https://api.mediux.pro/assets/p"}},
 		[]catalogv1alpha1.SeasonArtworkOverride{
 			{Season: 1, Type: catalogv1alpha1.ImageTypePoster, URL: "https://api.mediux.pro/assets/s1"},
@@ -52,7 +52,7 @@ func TestSetArtworkSendsOneMergePatchOfTheListsGiven(t *testing.T) {
 	require.Equal(t, actions.FieldManager, p.opts.FieldManager)
 
 	w = &fakeWriter{}
-	_, err = actions.SetArtwork(t.Context(), w, "media", commonv1.MediaKindMovie, "nerve",
+	_, err = actions.SetArtwork(t.Context(), w, "media", mediakind.Movie, "nerve",
 		[]catalogv1alpha1.ArtworkOverride{{Type: catalogv1alpha1.ImageTypeFanart, URL: "https://theposterdb.com/api/assets/1"}}, nil)
 	require.NoError(t, err)
 	require.IsType(t, &catalogv1alpha1.Movie{}, w.patches[0].obj)
@@ -64,20 +64,20 @@ func TestSetArtworkRefusesWhatNoSetCanMean(t *testing.T) {
 	poster := []catalogv1alpha1.ArtworkOverride{{Type: catalogv1alpha1.ImageTypePoster, URL: "https://a/p"}}
 	cases := map[string]func(w *fakeWriter) error{
 		"an artist has no Plex provider": func(w *fakeWriter) error {
-			_, err := actions.SetArtwork(t.Context(), w, "media", commonv1.MediaKindArtist, "x", poster, nil)
+			_, err := actions.SetArtwork(t.Context(), w, "media", mediakind.Artist, "x", poster, nil)
 			return err
 		},
 		"a movie has no seasons": func(w *fakeWriter) error {
-			_, err := actions.SetArtwork(t.Context(), w, "media", commonv1.MediaKindMovie, "x", poster,
+			_, err := actions.SetArtwork(t.Context(), w, "media", mediakind.Movie, "x", poster,
 				[]catalogv1alpha1.SeasonArtworkOverride{{Season: 1, Type: catalogv1alpha1.ImageTypePoster, URL: "https://a/s"}})
 			return err
 		},
 		"nothing to set": func(w *fakeWriter) error {
-			_, err := actions.SetArtwork(t.Context(), w, "media", commonv1.MediaKindSeries, "x", nil, nil)
+			_, err := actions.SetArtwork(t.Context(), w, "media", mediakind.Series, "x", nil, nil)
 			return err
 		},
 		"no name": func(w *fakeWriter) error {
-			_, err := actions.SetArtwork(t.Context(), w, "media", commonv1.MediaKindSeries, "", poster, nil)
+			_, err := actions.SetArtwork(t.Context(), w, "media", mediakind.Series, "", poster, nil)
 			return err
 		},
 	}

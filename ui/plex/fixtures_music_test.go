@@ -30,6 +30,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/plex"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -146,7 +147,7 @@ func fixtureAlbumFile() *catalogv1.MediaFile {
 	return &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: "low-water-01", Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
-			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAlbum, Name: "the-harbour-lights-low-water", Track: recording1},
+			MediaRef: commonv1.MediaRef{Kind: mediakind.Album, Name: "the-harbour-lights-low-water", Track: recording1},
 			Path:     "/data/media/music/The Harbour Lights/Low Water (2016)/01 - The Tide Comes In.flac",
 		},
 	}
@@ -223,7 +224,7 @@ func fixtureAudiobookFiles() []*catalogv1.MediaFile {
 		{
 			ObjectMeta: metav1.ObjectMeta{Name: "the-long-dock-part-01", Namespace: "default"},
 			Spec: catalogv1.MediaFileSpec{
-				MediaRef:  commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "the-long-dock"},
+				MediaRef:  commonv1.MediaRef{Kind: mediakind.Audiobook, Name: "the-long-dock"},
 				Path:      "/data/media/audiobooks/M. R. Quayside/The Long Dock (2020)/The Long Dock - Part 01.m4b",
 				PartIndex: 1,
 			},
@@ -234,7 +235,7 @@ func fixtureAudiobookFiles() []*catalogv1.MediaFile {
 		{
 			ObjectMeta: metav1.ObjectMeta{Name: "the-long-dock-part-02", Namespace: "default"},
 			Spec: catalogv1.MediaFileSpec{
-				MediaRef:  commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "the-long-dock"},
+				MediaRef:  commonv1.MediaRef{Kind: mediakind.Audiobook, Name: "the-long-dock"},
 				Path:      "/data/media/audiobooks/M. R. Quayside/The Long Dock (2020)/The Long Dock - Part 02.m4b",
 				PartIndex: 2,
 			},

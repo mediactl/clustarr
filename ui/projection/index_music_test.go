@@ -29,6 +29,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -81,14 +82,14 @@ func musicFixtures() []client.Object {
 		&catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Name: "track-file", Namespace: "default"},
 			Spec: catalogv1.MediaFileSpec{
-				MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAlbum, Name: "album-new", Track: "rec-1"},
+				MediaRef: commonv1.MediaRef{Kind: mediakind.Album, Name: "album-new", Track: "rec-1"},
 				Path:     "/data/media/music/Artist/New/01 - One.flac",
 			},
 		},
 		&catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Name: "part-file", Namespace: "default"},
 			Spec: catalogv1.MediaFileSpec{
-				MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "book-linked"},
+				MediaRef: commonv1.MediaRef{Kind: mediakind.Audiobook, Name: "book-linked"},
 				Path:     "/data/media/audiobooks/Author/Book/Book - Part 01.m4b",
 			},
 		},
@@ -120,15 +121,15 @@ func TestIndexMusicLookups(t *testing.T) {
 	_, ok = idx.AudiobookByUID("ab-linked")
 	require.True(t, ok)
 
-	obj, ok := idx.ByMBID(commonv1.MediaKindArtist, "mb-artist-1")
+	obj, ok := idx.ByMBID(mediakind.Artist, "mb-artist-1")
 	require.True(t, ok)
 	require.Equal(t, types.UID("a1"), obj.GetUID())
-	obj, ok = idx.ByMBID(commonv1.MediaKindAlbum, "rg-old")
+	obj, ok = idx.ByMBID(mediakind.Album, "rg-old")
 	require.True(t, ok)
 	require.Equal(t, types.UID("al-old"), obj.GetUID())
-	_, ok = idx.ByMBID(commonv1.MediaKindAlbum, "mb-artist-1")
+	_, ok = idx.ByMBID(mediakind.Album, "mb-artist-1")
 	require.False(t, ok, "an artist id is no release group")
-	_, ok = idx.ByMBID(commonv1.MediaKindMovie, "mb-artist-1")
+	_, ok = idx.ByMBID(mediakind.Movie, "mb-artist-1")
 	require.False(t, ok)
 	ab, ok := idx.ByASIN("B000UNLINKED")
 	require.True(t, ok)
@@ -195,7 +196,7 @@ func TestIndexWithoutMusicListsNoMusic(t *testing.T) {
 
 	_, ok := idx.ByUID("a1")
 	require.False(t, ok)
-	_, ok = idx.ByMBID(commonv1.MediaKindArtist, "mb-artist-1")
+	_, ok = idx.ByMBID(mediakind.Artist, "mb-artist-1")
 	require.False(t, ok)
 	_, ok = idx.ByASIN("B000LINKED")
 	require.False(t, ok)

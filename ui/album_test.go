@@ -36,7 +36,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -116,7 +116,7 @@ func musicFixture(t *testing.T) (*ui.Server, client.Client) {
 		return &catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
 			Spec: catalogv1.MediaFileSpec{
-				MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAlbum, Name: "dsotm"},
+				MediaRef: commonv1.MediaRef{Kind: mediakind.Album, Name: "dsotm"},
 				Path:     "/data/music/Pink Floyd/The Dark Side of the Moon (1973)/" + path, SizeBytes: 30 << 20,
 				Quality: commonv1.Quality{Name: "FLAC"}, ReleaseGroup: "GRP", FormatScore: 10,
 			},
@@ -127,7 +127,7 @@ func musicFixture(t *testing.T) (*ui.Server, client.Client) {
 	}
 	answered := &catalogv1.Search{
 		ObjectMeta: metav1.ObjectMeta{Name: "wish-answered", Namespace: "default"},
-		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindAlbum, Name: "wish"}},
+		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: mediakind.Album, Name: "wish"}},
 		Status: catalogv1.SearchStatus{
 			Phase:           catalogv1.SearchPhaseCompleted,
 			IndexerOutcomes: []catalogv1.IndexerOutcome{{Name: "nzbgeek", State: catalogv1.IndexerOutcomeOK, Count: 2}},
@@ -140,7 +140,7 @@ func musicFixture(t *testing.T) (*ui.Server, client.Client) {
 	}
 	other := &catalogv1.Search{
 		ObjectMeta: metav1.ObjectMeta{Name: "andor-s01e02-abc12", Namespace: "default"},
-		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "andor-s01e02"}},
+		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: mediakind.Episode, Name: "andor-s01e02"}},
 		Status:     catalogv1.SearchStatus{Phase: catalogv1.SearchPhaseCompleted},
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(artist, dsotm, live, ep, answered, other,
@@ -153,19 +153,19 @@ func musicFixture(t *testing.T) (*ui.Server, client.Client) {
 	).WithIndex(&catalogv1.Album{}, ui.AlbumArtistRefField, ui.IndexAlbumByArtistRef).Build()
 	items := []projection.LibraryItem{
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "led-zeppelin"}, Kind: commonv1.MediaKindArtist,
+			Ref: types.NamespacedName{Namespace: "default", Name: "led-zeppelin"}, Kind: mediakind.Artist,
 			Tab: projection.TabMusic, Title: "Led Zeppelin", QualityProfileRef: "music-lossless", Monitored: true,
 		},
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "pink-floyd"}, Kind: commonv1.MediaKindArtist,
+			Ref: types.NamespacedName{Namespace: "default", Name: "pink-floyd"}, Kind: mediakind.Artist,
 			Tab: projection.TabMusic, Title: "Pink Floyd", QualityProfileRef: "music-lossless", Monitored: true, HasFile: true,
-			Poster: projection.ArtURL(commonv1.MediaKindArtist, "pf-uid", catalogv1.ImageTypePoster, "pf-poster"),
-			ArtKey: projection.ArtKey(commonv1.MediaKindArtist, "pf-uid", catalogv1.ImageTypePoster),
+			Poster: projection.ArtURL(mediakind.Artist, "pf-uid", catalogv1.ImageTypePoster, "pf-poster"),
+			ArtKey: projection.ArtKey(mediakind.Artist, "pf-uid", catalogv1.ImageTypePoster),
 		},
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Reader:  c,
-		Actions: actions.New(c),
+		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return items },
 	})
 	return srv, c
@@ -482,7 +482,7 @@ func TestAlbumInteractiveSearchOpensLidarrsColumnsThroughTheSharedPanel(t *testi
 		}
 	}
 	require.NotEmpty(t, created.Name)
-	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindAlbum, Name: "wish"}, created.Spec.MediaRef)
+	require.Equal(t, &commonv1.MediaRef{Kind: mediakind.Album, Name: "wish"}, created.Spec.MediaRef)
 	require.False(t, created.Spec.GrabBest, "an interactive search grabs only what a person picks")
 
 	require.Contains(t, body, `data-album-search-modal="wish"`)

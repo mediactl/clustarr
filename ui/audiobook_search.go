@@ -21,10 +21,7 @@ import (
 	"context"
 	"net/http"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // An audiobook's interactive search (2026-11-10 design §9.5) is the
@@ -51,7 +48,7 @@ func (s *Server) handleAudiobookInteractiveSearch(w http.ResponseWriter, r *http
 		notFound(w, r)
 		return
 	}
-	panel, ok := s.startInteractiveSearch(w, r, ns, commonv1.MediaKindAudiobook, name)
+	panel, ok := s.startInteractiveSearch(w, r, ns, mediakind.Audiobook, name)
 	if !ok {
 		return
 	}
@@ -65,12 +62,12 @@ func (s *Server) handleAudiobookInteractiveSearch(w http.ResponseWriter, r *http
 // durations together; 0 when neither is known, or the cache does not hold
 // the audiobook, and the column is empty.
 func (s *Server) audiobookRuntimeMinutes(ctx context.Context, ns, name string) int32 {
-	var a catalogv1.Audiobook
-	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &a) {
+	a, ok := s.getAudiobook(ctx, name)
+	if !ok {
 		return 0
 	}
-	if md := a.Status.Metadata; md != nil && md.RuntimeMinutes > 0 {
-		return md.RuntimeMinutes
+	if minutes := a.GetMetadata().GetRuntimeMinutes(); minutes > 0 {
+		return minutes
 	}
-	return audiobookPartsMinutes(s.audiobookFiles(ctx, &a))
+	return audiobookPartsMinutes(audiobookFiles(a))
 }

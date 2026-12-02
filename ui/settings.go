@@ -232,8 +232,7 @@ func (s *Server) handleSetRootFolderScanSchedule(w http.ResponseWriter, r *http.
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err := s.opts.Actions.SetRootFolderScanSchedule(r.Context(),
-		r.PathValue("namespace"), r.PathValue("name"), r.FormValue("scanSchedule"))
+	err := s.opts.Actions.SetRootFolderScanSchedule(r.Context(), r.PathValue("name"), r.FormValue("scanSchedule"))
 	s.finishAction(w, r, err)
 }
 
@@ -245,7 +244,7 @@ func (s *Server) handleSetQualityProfileUpgradeAllowed(w http.ResponseWriter, r 
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err := s.opts.Actions.SetQualityProfileUpgradeAllowed(r.Context(),
+	err := s.opts.Actions.SetQualityProfileUpgradeAllowed(r.Context(),
 		r.PathValue("name"), r.FormValue("upgradeAllowed") == "true")
 	s.finishAction(w, r, err)
 }
@@ -259,8 +258,7 @@ func (s *Server) handleSetIndexerSettings(w http.ResponseWriter, r *http.Request
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err = s.opts.Actions.SetIndexerSettings(r.Context(),
-		r.PathValue("namespace"), r.PathValue("name"), enabled, priority)
+	err = s.opts.Actions.SetIndexerSettings(r.Context(), r.PathValue("name"), enabled, priority)
 	s.finishAction(w, r, err)
 }
 
@@ -273,8 +271,7 @@ func (s *Server) handleSetDownloadClientSettings(w http.ResponseWriter, r *http.
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err = s.opts.Actions.SetDownloadClientSettings(r.Context(),
-		r.PathValue("namespace"), r.PathValue("name"), enabled, priority)
+	err = s.opts.Actions.SetDownloadClientSettings(r.Context(), r.PathValue("name"), enabled, priority)
 	s.finishAction(w, r, err)
 }
 
@@ -287,8 +284,7 @@ func (s *Server) handleSetMetadataProviderSettings(w http.ResponseWriter, r *htt
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err = s.opts.Actions.SetMetadataProviderSettings(r.Context(),
-		r.PathValue("namespace"), r.PathValue("name"), enabled, priority)
+	err = s.opts.Actions.SetMetadataProviderSettings(r.Context(), r.PathValue("name"), enabled, priority)
 	s.finishAction(w, r, err)
 }
 
@@ -301,8 +297,7 @@ func (s *Server) handleSetSubtitleProviderSettings(w http.ResponseWriter, r *htt
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err = s.opts.Actions.SetSubtitleProviderSettings(r.Context(),
-		r.PathValue("namespace"), r.PathValue("name"), enabled, priority)
+	err = s.opts.Actions.SetSubtitleProviderSettings(r.Context(), r.PathValue("name"), enabled, priority)
 	s.finishAction(w, r, err)
 }
 
@@ -314,7 +309,7 @@ func (s *Server) handleSetSubtitleProfileDefault(w http.ResponseWriter, r *http.
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err := s.opts.Actions.SetSubtitleProfileDefault(r.Context(),
+	err := s.opts.Actions.SetSubtitleProfileDefault(r.Context(),
 		r.PathValue("name"), r.FormValue("default") == "true")
 	s.finishAction(w, r, err)
 }
@@ -332,7 +327,7 @@ func (s *Server) handleSetTranscodeProfilePriority(w http.ResponseWriter, r *htt
 		http.Error(w, "invalid priority", http.StatusBadRequest)
 		return
 	}
-	_, err = s.opts.Actions.SetTranscodeProfilePriority(r.Context(), r.PathValue("name"), int32(priority))
+	err = s.opts.Actions.SetTranscodeProfilePriority(r.Context(), r.PathValue("name"), int32(priority))
 	s.finishAction(w, r, err)
 }
 

@@ -35,11 +35,11 @@ import (
 )
 
 // byMask are the services whose kinds are items of the library, added by
-// an id elsewhere and changed by a mask, the one that is requests of
-// downloads and no kind, and the searches, which are made for something:
-// their own tests hold them.
+// an id elsewhere and changed by a mask, the ones that are requests of
+// downloads and of items and no kind, and the searches, which are made for
+// something: their own tests hold them.
 var byMask = map[string]bool{
-	"Movies": true, "Series": true, "Downloads": true, "Searches": true, "Files": true, "Events": true,
+	"Movies": true, "Series": true, "Downloads": true, "Items": true, "Searches": true, "Files": true, "Events": true,
 	"Artists": true, "Albums": true, "Authors": true, "Books": true, "Audiobooks": true, "Comics": true, "Issues": true,
 }
 
@@ -101,11 +101,12 @@ func TestEverySettingsServiceAnswersThroughTheStore(t *testing.T) {
 				made, err := call(t, client, "Create"+kind, func(req protoreflect.Message) {
 					obj := req.Mutable(req.Descriptor().Fields().ByNumber(1)).Message()
 					obj.Set(obj.Descriptor().Fields().ByName("id"), protoreflect.ValueOfString("probe"))
-					// A channel is made for a provider's key.
-					for _, name := range []protoreflect.Name{"provider", "key"} {
-						if kind == "IptvChannel" {
+					// A channel is made for a provider's key, at a number.
+					if kind == "IptvChannel" {
+						for _, name := range []protoreflect.Name{"provider", "key"} {
 							obj.Set(obj.Descriptor().Fields().ByName(name), protoreflect.ValueOfString("probe-"+string(name)))
 						}
+						obj.Set(obj.Descriptor().Fields().ByName("number"), protoreflect.ValueOfString("7"))
 					}
 				})
 				require.NoError(t, err)

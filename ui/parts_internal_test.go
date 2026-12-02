@@ -25,20 +25,21 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
 // A movie posted in parts is one search result, which says how many parts
 // its download fetches and joins.
 func TestASetsSearchResultSaysHowManyPartsItFetches(t *testing.T) {
-	rd := commonv1.ReleaseDecision{ReleaseInfo: commonv1.ReleaseInfo{
-		GUID: "parts:abc", Title: "56.Up.2012.1080p.BluRay.x264-USURY", Protocol: commonv1.ProtocolUsenet,
-		Parts: []commonv1.ReleasePart{{Part: 1, GUID: "a"}, {Part: 2, GUID: "b"}, {Part: 3, GUID: "c"}},
-	}, Approved: true}
+	rd := &pb.Release{
+		Guid: "parts:abc", Title: "56.Up.2012.1080p.BluRay.x264-USURY", Protocol: pb.Protocol_PROTOCOL_USENET,
+		Parts:    []*pb.ReleasePart{{Part: 1, Guid: "a"}, {Part: 2, Guid: "b"}, {Part: 3, Guid: "c"}},
+		Approved: true,
+	}
 	row := releaseRow(rd, time.Now())
 	assert.Equal(t, 3, row.Parts)
-	assert.Zero(t, releaseRow(commonv1.ReleaseDecision{}, time.Now()).Parts)
+	assert.Zero(t, releaseRow(&pb.Release{}, time.Now()).Parts)
 
 	var buf bytes.Buffer
 	require.NoError(t, views.SearchPanelView(views.SearchPanel{Results: []views.ReleaseRow{row}}).Render(context.Background(), &buf))

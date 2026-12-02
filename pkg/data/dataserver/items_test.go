@@ -289,7 +289,27 @@ func TestBooksAudiobooksAndComicsAreServedWithTheirFiles(t *testing.T) {
 	heard, err := r.c.Audiobooks.GetAudiobook(ctx, &pb.GetAudiobookRequest{Id: a.Name})
 	require.NoError(t, err)
 	require.Len(t, heard.GetFiles(), 2)
-	assert.Equal(t, "/data/media/audiobooks/Dune/Dune - 02.m4b", heard.GetFiles()[0].GetPath(), "in the order the audiobook holds them")
+	assert.Equal(t, "/data/media/audiobooks/Dune/Dune - 01.m4b", heard.GetFiles()[0].GetPath(),
+		"in the order its parts play, whatever order the audiobook names them in: parts with no number, by path")
+	assert.Equal(t, int32(2), heard.GetState().GetFileCount())
+	// A part its tags number plays before the ones with no number,
+	// wherever its path sorts.
+	require.NoError(t, r.api.Create(ctx, &catalogv1.MediaFile{
+		ObjectMeta: metav1.ObjectMeta{Name: "dune-prologue", Namespace: ns},
+		Spec: catalogv1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: a.Name},
+			Path: "/data/media/audiobooks/Dune/Dune - Prologue.m4b", SizeBytes: 1 << 20, PartIndex: 1,
+			Quality: commonv1.Quality{Name: "M4B", Source: commonv1.SourceUnknown}},
+	}))
+	r.status(&a, func() { a.Status.FileRefs = []string{"dune-part-2", "dune-part-1", "dune-prologue", "dune-gone"} })
+	heard, err = r.c.Audiobooks.GetAudiobook(ctx, &pb.GetAudiobookRequest{Id: a.Name})
+	require.NoError(t, err)
+	var order []string
+	for _, f := range heard.GetFiles() {
+		order = append(order, f.GetId())
+	}
+	assert.Equal(t, []string{"dune-prologue", "dune-part-1", "dune-part-2"}, order)
+	assert.Equal(t, int32(1), heard.GetFiles()[0].GetPartIndex())
+	assert.Equal(t, int32(4), heard.GetState().GetFileCount(), "the files it names, one of them gone")
 
 	// A comic's issues, in the order of their numbers.
 	comic, err := r.c.Comics.CreateComic(ctx, &pb.CreateComicRequest{Comic: &pb.Comic{

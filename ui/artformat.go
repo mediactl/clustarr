@@ -28,9 +28,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -88,7 +88,7 @@ func (s *Server) decodableArt(digest string, b []byte) ([]byte, string, error) {
 // takes it, "" while the index has not synced or holds neither. The Plex
 // provider reads it to ask /art for a WebP in a format PMS decodes
 // (plex.Options.ArtContentType).
-func (s *Server) artContentType(kind commonv1.MediaKind, uid types.UID, t catalogv1.ImageType) string {
+func (s *Server) artContentType(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType) string {
 	if s.artIndex == nil || !s.artIndex.Synced() {
 		return ""
 	}

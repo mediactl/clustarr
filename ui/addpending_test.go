@@ -58,6 +58,7 @@ func TestNonVideoPagesWaitForAnItemAddNewJustCreated(t *testing.T) {
 	).Build()
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Reader:  c,
+		Data:    dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return nil },
 	})
 	for _, path := range []string{"/library/default/comic/new-comic", "/library/default/audiobook/new-ab", "/library/default/book/new-book"} {

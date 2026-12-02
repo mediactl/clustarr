@@ -23,8 +23,8 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // Which stored variants each size of an image is served from, and which of
@@ -34,21 +34,21 @@ import (
 func TestArtVariantsBySize(t *testing.T) {
 	poster, fanart := catalogv1.ImageTypePoster, catalogv1.ImageTypeFanart
 	for _, tc := range []struct {
-		kind            commonv1.MediaKind
+		kind            mediakind.Kind
 		t               catalogv1.ImageType
 		size            string
 		rendered, plain string
 		ok              bool
 	}{
-		{commonv1.MediaKindMovie, poster, "", events.ArtworkVariantOverlay, events.ArtworkVariantOriginal, true},
-		{commonv1.MediaKindSeries, poster, "", events.ArtworkVariantOverlay, events.ArtworkVariantOriginal, true},
-		{commonv1.MediaKindMovie, fanart, "", "", events.ArtworkVariantOriginal, true},
-		{commonv1.MediaKindEpisode, poster, "", "", events.ArtworkVariantOriginal, true},
-		{commonv1.MediaKindMovie, poster, artSizeCompact, events.ArtworkVariantOverlayCompact, events.ArtworkVariantCompact, true},
-		{commonv1.MediaKindSeries, poster, artSizeCompact, events.ArtworkVariantOverlayCompact, events.ArtworkVariantCompact, true},
-		{commonv1.MediaKindMovie, fanart, artSizeCompact, "", "", false},
-		{commonv1.MediaKindEpisode, poster, artSizeCompact, "", "", false},
-		{commonv1.MediaKindMovie, poster, "large", "", "", false},
+		{mediakind.Movie, poster, "", events.ArtworkVariantOverlay, events.ArtworkVariantOriginal, true},
+		{mediakind.Series, poster, "", events.ArtworkVariantOverlay, events.ArtworkVariantOriginal, true},
+		{mediakind.Movie, fanart, "", "", events.ArtworkVariantOriginal, true},
+		{mediakind.Episode, poster, "", "", events.ArtworkVariantOriginal, true},
+		{mediakind.Movie, poster, artSizeCompact, events.ArtworkVariantOverlayCompact, events.ArtworkVariantCompact, true},
+		{mediakind.Series, poster, artSizeCompact, events.ArtworkVariantOverlayCompact, events.ArtworkVariantCompact, true},
+		{mediakind.Movie, fanart, artSizeCompact, "", "", false},
+		{mediakind.Episode, poster, artSizeCompact, "", "", false},
+		{mediakind.Movie, poster, "large", "", "", false},
 	} {
 		rendered, plain, ok := artVariants(tc.kind, tc.t, tc.size)
 		assert.Equal(t, tc.ok, ok, "%s %s %q", tc.kind, tc.t, tc.size)
@@ -57,11 +57,11 @@ func TestArtVariantsBySize(t *testing.T) {
 	}
 
 	s := &Server{}
-	key := func(variant string) string { return events.ArtworkKey(commonv1.MediaKindMovie, "u", "poster", variant) }
-	assert.True(t, s.isOverlay(commonv1.MediaKindMovie, "u", poster, "", key(events.ArtworkVariantOverlay)))
-	assert.False(t, s.isOverlay(commonv1.MediaKindMovie, "u", poster, "", key(events.ArtworkVariantOriginal)))
-	assert.True(t, s.isOverlay(commonv1.MediaKindMovie, "u", poster, artSizeCompact, key(events.ArtworkVariantOverlayCompact)))
-	assert.False(t, s.isOverlay(commonv1.MediaKindMovie, "u", poster, artSizeCompact, key(events.ArtworkVariantCompact)))
-	assert.False(t, s.isOverlay(commonv1.MediaKindMovie, "u", poster, artSizeCompact, key(events.ArtworkVariantOverlay)), "never across sizes")
-	assert.False(t, s.isOverlay(commonv1.MediaKindMovie, "u", poster, "large", key(events.ArtworkVariantOverlay)))
+	key := func(variant string) string { return events.ArtworkKey(mediakind.Movie, "u", "poster", variant) }
+	assert.True(t, s.isOverlay(mediakind.Movie, "u", poster, "", key(events.ArtworkVariantOverlay)))
+	assert.False(t, s.isOverlay(mediakind.Movie, "u", poster, "", key(events.ArtworkVariantOriginal)))
+	assert.True(t, s.isOverlay(mediakind.Movie, "u", poster, artSizeCompact, key(events.ArtworkVariantOverlayCompact)))
+	assert.False(t, s.isOverlay(mediakind.Movie, "u", poster, artSizeCompact, key(events.ArtworkVariantCompact)))
+	assert.False(t, s.isOverlay(mediakind.Movie, "u", poster, artSizeCompact, key(events.ArtworkVariantOverlay)), "never across sizes")
+	assert.False(t, s.isOverlay(mediakind.Movie, "u", poster, "large", key(events.ArtworkVariantOverlay)))
 }

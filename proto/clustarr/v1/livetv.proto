@@ -57,6 +57,16 @@ service IptvChannelService {
   // CreateIptvChannel adds a channel; its id is made from its provider
   // and its key when it names none.
   rpc CreateIptvChannel(CreateIptvChannelRequest) returns (IptvChannel);
+  // EditIptvChannels changes the settings of several channels as a page of
+  // them does. Every channel is read first and must stand at the
+  // generation its edit names -- the page's read of it -- so an edit of
+  // settings that changed since is refused whole, before anything is
+  // written. An edit sets only what it names.
+  rpc EditIptvChannels(EditIptvChannelsRequest) returns (EditIptvChannelsResponse);
+  // RemoveIptvChannels removes several channels, held to the generations
+  // named as an edit is. A channel its provider's playlist still carries
+  // is made again by the next sync, off.
+  rpc RemoveIptvChannels(RemoveIptvChannelsRequest) returns (RemoveIptvChannelsResponse);
 }
 
 // SecretKeyRef names one key of a Secret.
@@ -340,6 +350,58 @@ message IptvChannel {
   IptvChannelState state = 40;
   google.protobuf.Timestamp created_at = 50;
   string version = 51;
+  // generation counts the changes of the channel's settings, and of
+  // nothing else: what an edit made from a page is held to. Output only.
+  int64 generation = 52;
+}
+
+// IptvChannelEdit is the change of one channel's settings. A field left
+// unset is left as it is.
+message IptvChannelEdit {
+  string id = 1;
+  // generation is the channel's as the page that made the edit read it.
+  int64 generation = 2;
+  optional bool active = 3;
+  // number is the channel's number in the lineup: "1001", "5.1".
+  optional string number = 4;
+  // name, group and logo replace the playlist's; empty goes back to it.
+  optional string name = 5;
+  optional string group = 6;
+  optional string logo = 7;
+  // guide is where the channel's guide comes from: the id of a channel of
+  // the provider's guide, "dummy" for a made-up schedule, or empty for the
+  // channel the playlist names.
+  optional string guide = 8;
+  // plex is the channel's Plex station: a station's id, "off" for none,
+  // or empty to have it matched.
+  optional string plex = 9;
+  // category is the lineup category the channel is filed under: a
+  // category's name, "Automatic" for the one the lineup's rules give it,
+  // or "Off" for none.
+  optional string category = 10;
+}
+
+message EditIptvChannelsRequest {
+  repeated IptvChannelEdit edits = 1;
+}
+
+message EditIptvChannelsResponse {
+  // channels are the channels as the edits left them, in the edits' order.
+  repeated IptvChannel channels = 1;
+}
+
+// IptvChannelRef names a channel as a page read it.
+message IptvChannelRef {
+  string id = 1;
+  int64 generation = 2;
+}
+
+message RemoveIptvChannelsRequest {
+  repeated IptvChannelRef channels = 1;
+}
+
+message RemoveIptvChannelsResponse {
+  int32 removed = 1;
 }
 
 message ChannelPlexState {

@@ -1278,7 +1278,12 @@ type ScanRootFolderRequest struct {
 	// on paper or for real; unspecified leaves the names as they are.
 	Rename ScanRename `protobuf:"varint,4,opt,name=rename,proto3,enum=clustarr.v1.ScanRename" json:"rename,omitempty"`
 	// mode is a full scan or one of what changed; unspecified for the default.
-	Mode          ScanMode `protobuf:"varint,5,opt,name=mode,proto3,enum=clustarr.v1.ScanMode" json:"mode,omitempty"`
+	Mode ScanMode `protobuf:"varint,5,opt,name=mode,proto3,enum=clustarr.v1.ScanMode" json:"mode,omitempty"`
+	// assign gives every file the scan finds under subpath that belongs to
+	// no item to this one: an assignment by hand of what the scanner would
+	// not guess. One key names the episode of a series or the issue of a
+	// comic. It needs a subpath, and the scan is a full one.
+	Assign        *MediaRef `protobuf:"bytes,6,opt,name=assign,proto3" json:"assign,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1346,6 +1351,13 @@ func (x *ScanRootFolderRequest) GetMode() ScanMode {
 		return x.Mode
 	}
 	return ScanMode_SCAN_MODE_UNSPECIFIED
+}
+
+func (x *ScanRootFolderRequest) GetAssign() *MediaRef {
+	if x != nil {
+		return x.Assign
+	}
+	return nil
 }
 
 type ScanRootFolderResponse struct {
@@ -1501,13 +1513,14 @@ const file_clustarr_v1_rootfolder_proto_rawDesc = "" +
 	"updateMask\")\n" +
 	"\x17DeleteRootFolderRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1a\n" +
-	"\x18DeleteRootFolderResponse\"\xb6\x01\n" +
+	"\x18DeleteRootFolderResponse\"\xe5\x01\n" +
 	"\x15ScanRootFolderRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\asubpath\x18\x02 \x01(\tR\asubpath\x12\x17\n" +
 	"\adry_run\x18\x03 \x01(\bR\x06dryRun\x12/\n" +
 	"\x06rename\x18\x04 \x01(\x0e2\x17.clustarr.v1.ScanRenameR\x06rename\x12)\n" +
-	"\x04mode\x18\x05 \x01(\x0e2\x15.clustarr.v1.ScanModeR\x04mode\",\n" +
+	"\x04mode\x18\x05 \x01(\x0e2\x15.clustarr.v1.ScanModeR\x04mode\x12-\n" +
+	"\x06assign\x18\x06 \x01(\v2\x15.clustarr.v1.MediaRefR\x06assign\",\n" +
 	"\x16ScanRootFolderResponse\x12\x12\n" +
 	"\x04scan\x18\x01 \x01(\tR\x04scan*\xde\x01\n" +
 	"\x0eRootFolderKind\x12 \n" +
@@ -1591,6 +1604,7 @@ var file_clustarr_v1_rootfolder_proto_goTypes = []any{
 	(*fieldmaskpb.FieldMask)(nil),    // 26: google.protobuf.FieldMask
 	(ScanRename)(0),                  // 27: clustarr.v1.ScanRename
 	(ScanMode)(0),                    // 28: clustarr.v1.ScanMode
+	(*MediaRef)(nil),                 // 29: clustarr.v1.MediaRef
 }
 var file_clustarr_v1_rootfolder_proto_depIdxs = []int32{
 	0,  // 0: clustarr.v1.RootFolder.kind:type_name -> clustarr.v1.RootFolderKind
@@ -1618,23 +1632,24 @@ var file_clustarr_v1_rootfolder_proto_depIdxs = []int32{
 	26, // 22: clustarr.v1.UpdateRootFolderRequest.update_mask:type_name -> google.protobuf.FieldMask
 	27, // 23: clustarr.v1.ScanRootFolderRequest.rename:type_name -> clustarr.v1.ScanRename
 	28, // 24: clustarr.v1.ScanRootFolderRequest.mode:type_name -> clustarr.v1.ScanMode
-	11, // 25: clustarr.v1.RootFolderService.GetRootFolder:input_type -> clustarr.v1.GetRootFolderRequest
-	12, // 26: clustarr.v1.RootFolderService.ListRootFolders:input_type -> clustarr.v1.ListRootFoldersRequest
-	14, // 27: clustarr.v1.RootFolderService.CreateRootFolder:input_type -> clustarr.v1.CreateRootFolderRequest
-	15, // 28: clustarr.v1.RootFolderService.UpdateRootFolder:input_type -> clustarr.v1.UpdateRootFolderRequest
-	16, // 29: clustarr.v1.RootFolderService.DeleteRootFolder:input_type -> clustarr.v1.DeleteRootFolderRequest
-	18, // 30: clustarr.v1.RootFolderService.ScanRootFolder:input_type -> clustarr.v1.ScanRootFolderRequest
-	4,  // 31: clustarr.v1.RootFolderService.GetRootFolder:output_type -> clustarr.v1.RootFolder
-	13, // 32: clustarr.v1.RootFolderService.ListRootFolders:output_type -> clustarr.v1.ListRootFoldersResponse
-	4,  // 33: clustarr.v1.RootFolderService.CreateRootFolder:output_type -> clustarr.v1.RootFolder
-	4,  // 34: clustarr.v1.RootFolderService.UpdateRootFolder:output_type -> clustarr.v1.RootFolder
-	17, // 35: clustarr.v1.RootFolderService.DeleteRootFolder:output_type -> clustarr.v1.DeleteRootFolderResponse
-	19, // 36: clustarr.v1.RootFolderService.ScanRootFolder:output_type -> clustarr.v1.ScanRootFolderResponse
-	31, // [31:37] is the sub-list for method output_type
-	25, // [25:31] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	29, // 25: clustarr.v1.ScanRootFolderRequest.assign:type_name -> clustarr.v1.MediaRef
+	11, // 26: clustarr.v1.RootFolderService.GetRootFolder:input_type -> clustarr.v1.GetRootFolderRequest
+	12, // 27: clustarr.v1.RootFolderService.ListRootFolders:input_type -> clustarr.v1.ListRootFoldersRequest
+	14, // 28: clustarr.v1.RootFolderService.CreateRootFolder:input_type -> clustarr.v1.CreateRootFolderRequest
+	15, // 29: clustarr.v1.RootFolderService.UpdateRootFolder:input_type -> clustarr.v1.UpdateRootFolderRequest
+	16, // 30: clustarr.v1.RootFolderService.DeleteRootFolder:input_type -> clustarr.v1.DeleteRootFolderRequest
+	18, // 31: clustarr.v1.RootFolderService.ScanRootFolder:input_type -> clustarr.v1.ScanRootFolderRequest
+	4,  // 32: clustarr.v1.RootFolderService.GetRootFolder:output_type -> clustarr.v1.RootFolder
+	13, // 33: clustarr.v1.RootFolderService.ListRootFolders:output_type -> clustarr.v1.ListRootFoldersResponse
+	4,  // 34: clustarr.v1.RootFolderService.CreateRootFolder:output_type -> clustarr.v1.RootFolder
+	4,  // 35: clustarr.v1.RootFolderService.UpdateRootFolder:output_type -> clustarr.v1.RootFolder
+	17, // 36: clustarr.v1.RootFolderService.DeleteRootFolder:output_type -> clustarr.v1.DeleteRootFolderResponse
+	19, // 37: clustarr.v1.RootFolderService.ScanRootFolder:output_type -> clustarr.v1.ScanRootFolderResponse
+	32, // [32:38] is the sub-list for method output_type
+	26, // [26:32] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_rootfolder_proto_init() }

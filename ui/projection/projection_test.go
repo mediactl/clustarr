@@ -34,6 +34,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/pipeline"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -340,7 +341,7 @@ func TestLibraryProjectionDerivesMonitoredPhaseAndHasFilePerKind(t *testing.T) {
 	}
 
 	m := byName["movie-1"]
-	require.Equal(t, commonv1.MediaKindMovie, m.Kind)
+	require.Equal(t, mediakind.Movie, m.Kind)
 	require.Equal(t, "Movie One", m.Title)
 	require.True(t, m.Monitored)
 	require.Equal(t, "Wanted", m.Phase)

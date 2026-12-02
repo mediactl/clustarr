@@ -28,8 +28,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -38,17 +38,17 @@ import (
 // items matching what was typed, each a link to the item's page.
 
 func findLibrary() []projection.LibraryItem {
-	mk := func(name, title string, kind commonv1.MediaKind, tab projection.Tab, monitored bool, year int32) projection.LibraryItem {
+	mk := func(name, title string, kind mediakind.Kind, tab projection.Tab, monitored bool, year int32) projection.LibraryItem {
 		return projection.LibraryItem{
 			Ref: types.NamespacedName{Namespace: "media", Name: name}, Kind: kind, Tab: tab,
 			Title: title, Monitored: monitored, Year: year, Poster: "/art/media/" + name + "/poster",
 		}
 	}
 	return []projection.LibraryItem{
-		mk("blade-runner", "Blade Runner", commonv1.MediaKindMovie, projection.TabMovies, true, 1982),
-		mk("blade", "Blade", commonv1.MediaKindMovie, projection.TabMovies, true, 1998),
-		mk("blade-ii", "Blade II", commonv1.MediaKindMovie, projection.TabMovies, false, 2002),
-		mk("blade-of-the-immortal", "Blade of the Immortal", commonv1.MediaKindSeries, projection.TabTV, true, 2019),
+		mk("blade-runner", "Blade Runner", mediakind.Movie, projection.TabMovies, true, 1982),
+		mk("blade", "Blade", mediakind.Movie, projection.TabMovies, true, 1998),
+		mk("blade-ii", "Blade II", mediakind.Movie, projection.TabMovies, false, 2002),
+		mk("blade-of-the-immortal", "Blade of the Immortal", mediakind.Series, projection.TabTV, true, 2019),
 	}
 }
 

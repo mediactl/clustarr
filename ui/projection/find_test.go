@@ -24,14 +24,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/types"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
 func movie(title string, year int32, monitored bool, providerID string) projection.LibraryItem {
 	return projection.LibraryItem{
 		Ref:  types.NamespacedName{Namespace: "media", Name: fmt.Sprintf("%s-%d", title, year)},
-		Kind: commonv1.MediaKindMovie, Tab: projection.TabMovies,
+		Kind: mediakind.Movie, Tab: projection.TabMovies,
 		Title: title, Year: year, Monitored: monitored, ProviderID: providerID,
 	}
 }
@@ -93,17 +93,17 @@ func TestFindMatchesAProviderID(t *testing.T) {
 // by a query naming its own provider or an alias of it, and never by a
 // query naming another's.
 func TestFindMatchesAPrefixedProviderID(t *testing.T) {
-	item := func(kind commonv1.MediaKind, tab projection.Tab, title, providerID string) projection.LibraryItem {
+	item := func(kind mediakind.Kind, tab projection.Tab, title, providerID string) projection.LibraryItem {
 		return projection.LibraryItem{
 			Ref: types.NamespacedName{Namespace: "media", Name: title}, Kind: kind, Tab: tab,
 			Title: title, Monitored: true, ProviderID: providerID,
 		}
 	}
 	items := []projection.LibraryItem{
-		item(commonv1.MediaKindComic, projection.TabComics, "Saga", "comicvine:4050-18166"),
-		item(commonv1.MediaKindComic, projection.TabComics, "Berserk", "mangadex:801513ba-a712-498c-8f57-cae55b38cc92"),
-		item(commonv1.MediaKindAudiobook, projection.TabAudiobooks, "Dune", "asin:B0036I54I6"),
-		item(commonv1.MediaKindBook, projection.TabBooks, "Lone Book", "olid:OL45883W"),
+		item(mediakind.Comic, projection.TabComics, "Saga", "comicvine:4050-18166"),
+		item(mediakind.Comic, projection.TabComics, "Berserk", "mangadex:801513ba-a712-498c-8f57-cae55b38cc92"),
+		item(mediakind.Audiobook, projection.TabAudiobooks, "Dune", "asin:B0036I54I6"),
+		item(mediakind.Book, projection.TabBooks, "Lone Book", "olid:OL45883W"),
 		movie("Heat", 1995, true, "949"),
 	}
 	for q, want := range map[string][]string{

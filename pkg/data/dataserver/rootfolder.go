@@ -105,7 +105,24 @@ func (s rootFolderService) ScanRootFolder(ctx context.Context, req *pb.ScanRootF
 	}
 	scan.APIVersion, scan.Kind = catalogv1.GroupVersion.String(), "LibraryScan"
 	scan.Namespace, scan.GenerateName = s.namespace, rf.Name+"-"
-	scan.Labels = map[string]string{clustarrv1.LabelOrigin: OriginAPI}
+	scan.Labels = map[string]string{clustarrv1.LabelOrigin: origin(ctx)}
+	// An assignment by hand is a full scan of one folder, under a name
+	// that says what it is; the import worker checks the item against the
+	// root when it carries the scan out.
+	if assign := req.GetAssign(); assign != nil {
+		target, err := mapping.AssignTarget(assign)
+		switch {
+		case err != nil:
+			return nil, refusal(err)
+		case subpath == "":
+			return nil, status.Error(codes.InvalidArgument, "files are assigned from one folder under the root: name its subpath")
+		case req.GetDryRun() || scan.Spec.Rename == catalogv1.ScanRenameDryRun || scan.Spec.Rename == catalogv1.ScanRenameApply:
+			return nil, status.Error(codes.InvalidArgument, "a scan that assigns files neither renames nor runs dry")
+		}
+		scan.GenerateName = "assign-"
+		scan.Spec.Mode = catalogv1.ScanModeFull
+		scan.Annotations = map[string]string{mapping.AnnotationAssign: target}
+	}
 	if err := s.create(ctx, scanKind, scan); err != nil {
 		return nil, refusal(err)
 	}

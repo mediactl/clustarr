@@ -217,6 +217,11 @@ message ScanRootFolderRequest {
   ScanRename rename = 4;
   // mode is a full scan or one of what changed; unspecified for the default.
   ScanMode mode = 5;
+  // assign gives every file the scan finds under subpath that belongs to
+  // no item to this one: an assignment by hand of what the scanner would
+  // not guess. One key names the episode of a series or the issue of a
+  // comic. It needs a subpath, and the scan is a full one.
+  MediaRef assign = 6;
 }
 
 message ScanRootFolderResponse {

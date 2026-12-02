@@ -29,8 +29,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -80,7 +80,7 @@ func (s *Server) handleSeason(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(commonv1.MediaKindSeries), name)
+	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Series), name)
 	if !ok {
 		notFound(w, r)
 		return
@@ -131,7 +131,7 @@ func (s *Server) handleSetSeasonMonitored(w http.ResponseWriter, r *http.Request
 	}
 	monitored := r.FormValue("monitored") == "true"
 
-	series, err := s.opts.Actions.SetSeasonMonitored(r.Context(), ns, name, int32(n), monitored)
+	season, err := s.opts.Actions.SetSeasonMonitored(r.Context(), name, int32(n), monitored)
 	if !isHTMX(r) {
 		s.finishAction(w, r, err)
 		return
@@ -142,7 +142,16 @@ func (s *Server) handleSetSeasonMonitored(w http.ResponseWriter, r *http.Request
 		s.answerInPlace(w, r, err)
 		return
 	}
+	// The header is drawn from the reader's copy of the series with the
+	// toggle as the service answered it: the copy may not have seen the
+	// write yet.
+	series, ok := s.getSeries(r.Context(), types.NamespacedName{Namespace: ns, Name: name})
+	if !ok {
+		series = &catalogv1.Series{}
+		series.Namespace, series.Name = ns, name
+	}
 	row := seasonRow(series, int32(n))
+	row.Monitored = season.GetMonitored()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if rerr := views.SeasonHeader(row).Render(r.Context(), w); rerr != nil {
 		logging.FromContext(r.Context()).Error("render season header", "err", rerr)
@@ -152,26 +161,21 @@ func (s *Server) handleSetSeasonMonitored(w http.ResponseWriter, r *http.Request
 // replyEpisodeRow answers an htmx episode toggle with the row re-rendered:
 // from the Episode the patch returned on success, or from the Episode as it
 // still stands with the failure inside it.
-func (s *Server) replyEpisodeRow(w http.ResponseWriter, r *http.Request, ns, name string, patched client.Object, err error) {
+func (s *Server) replyEpisodeRow(w http.ResponseWriter, r *http.Request, ns, name string, monitored bool, err error) {
 	// A failed toggle is a toast; the row stays as it was (an alert drawn
 	// inside the title cell broke the row and the season's header).
 	if err != nil {
 		s.answerInPlace(w, r, err)
 		return
 	}
-	var ep *catalogv1.Episode
-	if got, ok := patched.(*catalogv1.Episode); ok && err == nil {
-		ep = got
-	} else if s.opts.Reader != nil {
-		var current catalogv1.Episode
-		if gerr := s.opts.Reader.Get(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, &current); gerr == nil {
-			ep = &current
-		}
-	}
-	if ep == nil {
+	// The row is drawn from the reader's copy with the toggle as it was
+	// just set: the copy may not have seen the write yet.
+	ep := &catalogv1.Episode{}
+	if !s.getObject(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, ep) {
 		ep = &catalogv1.Episode{}
 		ep.Namespace, ep.Name = ns, name
 	}
+	ep.Spec.Monitored = &monitored
 	row := episodeRow(ep, s.episodeFile(r.Context(), ep), time.Now())
 	if err != nil {
 		row.Error = failureOf(r, err)

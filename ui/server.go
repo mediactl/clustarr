@@ -35,7 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/events/schema"
@@ -44,6 +44,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/prom"
 )
@@ -227,7 +228,7 @@ type Options struct {
 	// spec 2026-09-30 §4). cmd/ui builds it as a closure over the ui's
 	// read-only bus connection, so ui never holds a KV handle it could write
 	// through (ui/guard_test.go). nil serves no people.
-	PlexExtended func(ctx context.Context, kind commonv1.MediaKind, uid types.UID) (extended.Doc, bool, error)
+	PlexExtended func(ctx context.Context, kind mediakind.Kind, uid types.UID) (extended.Doc, bool, error)
 
 	// PlexExtras asks catalog's metadata gateway for the extras Plex's
 	// metadata service holds for a Plex id, which the gateway answers from
@@ -282,6 +283,13 @@ type Options struct {
 	// A nil Actions is legal -- no cluster configured, or a test that only
 	// reads -- and every method on it returns actions.ErrNoWriter.
 	Actions *actions.Actions
+
+	// Data is the manager's data service (ADR-0028): what a page moved off
+	// Reader reads, as the typed messages of clustarr.v1. The owner's
+	// ruling (2026-12-02) is that the ui ends with this and no client of
+	// the cluster; the pages move one at a time (ui/data.go). A nil Data is
+	// legal, as a nil Reader is: what is read of it is then not found.
+	Data *dataclient.Client
 
 	// Namespace is the namespace this process runs in (the --namespace
 	// flag, from POD_NAMESPACE): the Settings page's forms create a

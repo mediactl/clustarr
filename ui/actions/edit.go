@@ -28,9 +28,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
+	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // EditRequest is what the item page's Edit dialog saves (Radarr's Edit
@@ -133,14 +133,14 @@ type BookProfile struct {
 // author's -- a standalone book's own (2026-11-10 design §9.3) -- and an
 // Album an optional override of its artist's beside its release choice
 // (design §9.2, the album bar's Edit).
-var editables = []commonv1.MediaKind{
-	commonv1.MediaKindMovie, commonv1.MediaKindSeries, commonv1.MediaKindArtist,
-	commonv1.MediaKindAuthor, commonv1.MediaKindComic, commonv1.MediaKindAudiobook, commonv1.MediaKindBook,
-	commonv1.MediaKindAlbum,
+var editables = []mediakind.Kind{
+	mediakind.Movie, mediakind.Series, mediakind.Artist,
+	mediakind.Author, mediakind.Comic, mediakind.Audiobook, mediakind.Book,
+	mediakind.Album,
 }
 
 // EditableKinds returns, sorted, every kind [EditItem] accepts.
-func EditableKinds() []commonv1.MediaKind {
+func EditableKinds() []mediakind.Kind {
 	kinds := slices.Clone(editables)
 	slices.Sort(kinds)
 	return kinds
@@ -195,7 +195,7 @@ func Choices() EditChoices {
 // exactly {"spec":{...}} of what is sent. A missing item is the
 // apiserver's NotFound, wrapped; nothing is ever created.
 func EditItem(
-	ctx context.Context, p Patcher, namespace string, kind commonv1.MediaKind, name string, req EditRequest,
+	ctx context.Context, p Patcher, namespace string, kind mediakind.Kind, name string, req EditRequest,
 ) (client.Object, error) {
 	ctx, span := tracing.Start(ctx, "ui.actions.EditItem")
 	defer span.End()
@@ -211,7 +211,7 @@ func EditItem(
 	}
 	body := map[string]any{"spec": spec}
 	if req.Seasons != nil {
-		if kind != commonv1.MediaKindSeries || req.ResourceVersion == "" {
+		if kind != mediakind.Series || req.ResourceVersion == "" {
 			err := fmt.Errorf("%w: seasons need a series as read, not a %s", ErrInvalid, kind)
 			tracing.RecordError(span, err)
 			return nil, err
@@ -242,19 +242,19 @@ func EditItem(
 
 // editSpec is the spec half of the merge patch: what req names, each
 // field checked against the kind that has it and the values its CRD takes.
-func editSpec(kind commonv1.MediaKind, req EditRequest) (map[string]any, error) {
+func editSpec(kind mediakind.Kind, req EditRequest) (map[string]any, error) {
 	if !slices.Contains(editables, kind) {
 		return nil, fmt.Errorf("%w: a %s has no quality profile of its own", ErrInvalid, kind)
 	}
 	spec := map[string]any{}
 	switch {
-	case req.InheritProfile && (kind != commonv1.MediaKindAlbum || req.QualityProfileRef != ""):
+	case req.InheritProfile && (kind != mediakind.Album || req.QualityProfileRef != ""):
 		return nil, fmt.Errorf("%w: only an album's profile is inherited, and not beside a profile of its own", ErrInvalid)
 	case req.InheritProfile:
 		spec["qualityProfileRef"] = nil // a merge patch's null removes the override
 	case req.QualityProfileRef != "":
 		spec["qualityProfileRef"] = req.QualityProfileRef
-	case kind != commonv1.MediaKindBook && kind != commonv1.MediaKindAlbum:
+	case kind != mediakind.Book && kind != mediakind.Album:
 		return nil, fmt.Errorf("%w: a quality profile is required", ErrInvalid)
 	}
 	if req.Monitored != nil {
@@ -264,17 +264,17 @@ func editSpec(kind commonv1.MediaKind, req EditRequest) (map[string]any, error) 
 	// outside the values, the request is refused.
 	type enumField struct {
 		name, value string
-		kind        commonv1.MediaKind
+		kind        mediakind.Kind
 		allowed     []string
 	}
 	for _, f := range []enumField{
-		{"seriesType", req.SeriesType, commonv1.MediaKindSeries, seriesTypes},
-		{"aspectRatio", req.AspectRatio, commonv1.MediaKindSeries, aspectRatios},
-		{"aspectRatioFix", req.AspectRatioFix, commonv1.MediaKindSeries, aspectRatioFixes},
-		{"minimumAvailability", req.MinimumAvailability, commonv1.MediaKindMovie, minimumAvailabilities},
-		{"kind", req.ComicKind, commonv1.MediaKindComic, comicKinds},
-		{"specialVersion", req.SpecialVersion, commonv1.MediaKindComic, comicSpecialVersions},
-		{"region", req.Region, commonv1.MediaKindAudiobook, audiobookRegions},
+		{"seriesType", req.SeriesType, mediakind.Series, seriesTypes},
+		{"aspectRatio", req.AspectRatio, mediakind.Series, aspectRatios},
+		{"aspectRatioFix", req.AspectRatioFix, mediakind.Series, aspectRatioFixes},
+		{"minimumAvailability", req.MinimumAvailability, mediakind.Movie, minimumAvailabilities},
+		{"kind", req.ComicKind, mediakind.Comic, comicKinds},
+		{"specialVersion", req.SpecialVersion, mediakind.Comic, comicSpecialVersions},
+		{"region", req.Region, mediakind.Audiobook, audiobookRegions},
 	} {
 		if f.value == "" {
 			continue
@@ -285,14 +285,14 @@ func editSpec(kind commonv1.MediaKind, req EditRequest) (map[string]any, error) 
 		spec[f.name] = f.value
 	}
 	if req.MonitorNewItems != "" {
-		allowed := map[commonv1.MediaKind][]string{commonv1.MediaKindArtist: artistMonitorNew, commonv1.MediaKindAuthor: authorMonitorNew}[kind]
+		allowed := map[mediakind.Kind][]string{mediakind.Artist: artistMonitorNew, mediakind.Author: authorMonitorNew}[kind]
 		if !slices.Contains(allowed, req.MonitorNewItems) {
 			return nil, fmt.Errorf("%w: monitorNewItems %q on a %s", ErrInvalid, req.MonitorNewItems, kind)
 		}
 		spec["monitorNewItems"] = req.MonitorNewItems
 	}
 	if req.MusicProfile != nil {
-		if kind != commonv1.MediaKindArtist {
+		if kind != mediakind.Artist {
 			return nil, fmt.Errorf("%w: a music metadata profile on a %s", ErrInvalid, kind)
 		}
 		mp := map[string]any{}
@@ -321,7 +321,7 @@ func editSpec(kind commonv1.MediaKind, req EditRequest) (map[string]any, error) 
 		spec["metadataProfile"] = mp
 	}
 	if req.BookProfile != nil {
-		if kind != commonv1.MediaKindAuthor {
+		if kind != mediakind.Author {
 			return nil, fmt.Errorf("%w: a book metadata profile on a %s", ErrInvalid, kind)
 		}
 		if req.BookProfile.MinPages < 0 {
@@ -342,7 +342,7 @@ func editSpec(kind commonv1.MediaKind, req EditRequest) (map[string]any, error) 
 		spec["metadataProfile"] = mp
 	}
 	if req.MonitorNewIssues != nil {
-		if kind != commonv1.MediaKindComic {
+		if kind != mediakind.Comic {
 			return nil, fmt.Errorf("%w: monitorNewIssues on a %s", ErrInvalid, kind)
 		}
 		spec["monitorNewIssues"] = *req.MonitorNewIssues
@@ -354,7 +354,7 @@ func editSpec(kind commonv1.MediaKind, req EditRequest) (map[string]any, error) 
 		if ref.value == nil {
 			continue
 		}
-		if kind != commonv1.MediaKindAudiobook {
+		if kind != mediakind.Audiobook {
 			return nil, fmt.Errorf("%w: %s on a %s", ErrInvalid, ref.name, kind)
 		}
 		if *ref.value == "" {
@@ -364,19 +364,19 @@ func editSpec(kind commonv1.MediaKind, req EditRequest) (map[string]any, error) 
 		}
 	}
 	if req.RootFolderRef != "" {
-		if kind != commonv1.MediaKindBook && kind != commonv1.MediaKindSeries {
+		if kind != mediakind.Book && kind != mediakind.Series {
 			return nil, fmt.Errorf("%w: a root folder on a %s; only a standalone book's and a series' are edited", ErrInvalid, kind)
 		}
 		spec["rootFolderRef"] = req.RootFolderRef
 	}
 	if req.AnyReleaseOk != nil {
-		if kind != commonv1.MediaKindAlbum {
+		if kind != mediakind.Album {
 			return nil, fmt.Errorf("%w: anyReleaseOk on a %s", ErrInvalid, kind)
 		}
 		spec["anyReleaseOk"] = *req.AnyReleaseOk
 	}
 	if req.ReleaseID != nil {
-		if kind != commonv1.MediaKindAlbum {
+		if kind != mediakind.Album {
 			return nil, fmt.Errorf("%w: a release pin on a %s", ErrInvalid, kind)
 		}
 		if *req.ReleaseID == "" {
@@ -407,7 +407,7 @@ func cleanList(values []string) []string {
 
 // EditItem is [EditItem] over the Actions' writer.
 func (a *Actions) EditItem(
-	ctx context.Context, namespace string, kind commonv1.MediaKind, name string, req EditRequest,
+	ctx context.Context, namespace string, kind mediakind.Kind, name string, req EditRequest,
 ) (client.Object, error) {
 	if a == nil || a.w == nil {
 		return nil, ErrNoWriter

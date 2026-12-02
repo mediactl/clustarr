@@ -24,14 +24,14 @@ import (
 	"slices"
 	"time"
 
-	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/rankscore"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -83,7 +83,7 @@ func (s *Server) handleInteractiveSearch(w http.ResponseWriter, r *http.Request)
 		notFound(w, r)
 		return
 	}
-	panel, ok := s.startInteractiveSearch(w, r, ns, commonv1.MediaKindEpisode, name)
+	panel, ok := s.startInteractiveSearch(w, r, ns, mediakind.Episode, name)
 	if !ok {
 		return
 	}
@@ -97,71 +97,75 @@ func (s *Server) handleInteractiveSearch(w http.ResponseWriter, r *http.Request)
 // rendered inside it. A form post it answers itself -- sent to the
 // panel's page, or the failure -- and it returns false.
 func (s *Server) startInteractiveSearch(
-	w http.ResponseWriter, r *http.Request, ns string, kind commonv1.MediaKind, name string,
+	w http.ResponseWriter, r *http.Request, ns string, kind mediakind.Kind, name string,
 ) (*views.SearchPanel, bool) {
-	search, err := s.opts.Actions.InteractiveSearch(r.Context(), ns, kind, name)
+	search, err := s.opts.Actions.InteractiveSearch(r.Context(), string(kind), name)
 	if !isHTMX(r) {
 		if err != nil {
 			s.finishAction(w, r, err)
 			return nil, false
 		}
-		http.Redirect(w, r, searchPanelURL(search), http.StatusSeeOther)
+		http.Redirect(w, r, searchPanelURL(ns, search), http.StatusSeeOther)
 		return nil, false
 	}
 	if err != nil {
-		return &views.SearchPanel{Phase: string(catalogv1.SearchPhaseFailed), Failed: "the search was not started", Error: failureOf(r, err)}, true
+		return &views.SearchPanel{Phase: searchFailed, Failed: "the search was not started", Error: failureOf(r, err)}, true
 	}
-	p := s.searchPanelFor(r.Context(), search, time.Now())
+	p := s.searchPanelFor(r.Context(), ns, search, time.Now())
 	return &p, true
 }
 
 // handleSearchPanel serves GET /searches/{namespace}/{name}: an
 // interactive search's results panel, which polls this route until it
 // is settled, in the columns of the Search's kind. A Search that is gone
-// (its TTL expired) answers a panel that says so and stops polling.
+// (its TTL expired) answers a panel that says so and stops polling; one
+// the data service did not answer for is asked for again.
 func (s *Server) handleSearchPanel(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	search, found, away := s.getSearch(r.Context(), name)
 	var p views.SearchPanel
-	var search catalogv1.Search
-	if s.getObject(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, &search) {
+	switch {
+	case found:
 		// A season search lists season packs unless ?filter=all (Wave S).
-		p = withFilter(s.searchPanelFor(r.Context(), &search, time.Now()), r.URL.Query().Get("filter"))
-	} else {
+		p = withFilter(s.searchPanelFor(r.Context(), ns, search, time.Now()), r.URL.Query().Get("filter"))
+	case away:
+		p = views.SearchPanel{Namespace: ns, Name: name, Poll: true}
+	default:
 		p = views.SearchPanel{Namespace: ns, Name: name, Gone: true}
 	}
-	s.renderSearchPanel(w, r, p, search.Spec.MediaRef)
+	s.renderSearchPanel(w, r, p, search.GetMedia().GetName())
 }
 
 // handleGrabRelease serves POST /searches/{namespace}/{name}/grab with a
 // "guid" field: the interactive search's download button, every kind's. A
-// release with a permanent rejection is grabbed with spec.override -- the
-// button asked the person first. htmx gets the panel back, from the Search
-// the patch returned, with the grab requested, in the same columns; a
-// failure is rendered in the panel.
+// release with a permanent rejection is grabbed with the override -- the
+// button asked the person first. htmx gets the panel back, from the search
+// as the grab left it, in the same columns; a failure is rendered in the
+// panel.
 func (s *Server) handleGrabRelease(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
 	ns, name, guid := r.PathValue("namespace"), r.PathValue("name"), r.FormValue("guid")
-	var search catalogv1.Search
-	if !s.getObject(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, &search) {
+	search, found, _ := s.getSearch(r.Context(), name)
+	if !found {
 		if !isHTMX(r) {
 			notFound(w, r)
 			return
 		}
-		s.renderSearchPanel(w, r, views.SearchPanel{Namespace: ns, Name: name, Gone: true}, nil)
+		s.renderSearchPanel(w, r, views.SearchPanel{Namespace: ns, Name: name, Gone: true}, "")
 		return
 	}
 
 	var err error
-	release, found := resultByGUID(search.Status.Results, guid)
-	if !found {
+	release, ok := resultByGUID(search.GetState().GetResults(), guid)
+	if !ok {
 		err = fmt.Errorf("%w: release %q is not in the search's results", actions.ErrInvalid, guid)
 	} else {
-		var patched *catalogv1.Search
-		if patched, err = s.opts.Actions.GrabRelease(r.Context(), &search, guid, permanentlyRejected(release)); err == nil {
-			search = *patched
+		var grabbed *pb.Search
+		if grabbed, err = s.opts.Actions.GrabRelease(r.Context(), name, guid, permanentlyRejected(release)); err == nil {
+			search = grabbed
 		}
 	}
 	if !isHTMX(r) {
@@ -169,14 +173,14 @@ func (s *Server) handleGrabRelease(w http.ResponseWriter, r *http.Request) {
 			s.finishAction(w, r, err)
 			return
 		}
-		http.Redirect(w, r, searchPanelURL(&search), http.StatusSeeOther)
+		http.Redirect(w, r, searchPanelURL(ns, search), http.StatusSeeOther)
 		return
 	}
-	p := withFilter(s.searchPanelFor(r.Context(), &search, time.Now()), r.URL.Query().Get("filter"))
+	p := withFilter(s.searchPanelFor(r.Context(), ns, search, time.Now()), r.URL.Query().Get("filter"))
 	if err != nil {
 		p.Error = failureOf(r, err)
 	}
-	s.renderSearchPanel(w, r, p, search.Spec.MediaRef)
+	s.renderSearchPanel(w, r, p, search.GetMedia().GetName())
 }
 
 // renderEpisodeModal answers htmx with the episode's details modal.
@@ -189,13 +193,13 @@ func (s *Server) renderEpisodeModal(w http.ResponseWriter, r *http.Request, d vi
 
 // renderSearchPanel answers a results panel: the panel to htmx, a page
 // titled by what was searched for otherwise.
-func (s *Server) renderSearchPanel(w http.ResponseWriter, r *http.Request, p views.SearchPanel, ref *commonv1.MediaRef) {
+func (s *Server) renderSearchPanel(w http.ResponseWriter, r *http.Request, p views.SearchPanel, item string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	view := views.SearchPanelView(p)
 	if !isHTMX(r) {
 		title := "Interactive search"
-		if ref != nil {
-			title += ": " + ref.Name
+		if item != "" {
+			title += ": " + item
 		}
 		view = views.SearchPage(p, title)
 	}
@@ -212,7 +216,7 @@ func (s *Server) episodeDetail(ctx context.Context, ns, name string) (views.Epis
 	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &ep) {
 		return views.EpisodeDetail{}, false
 	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(commonv1.MediaKindSeries), ep.Spec.SeriesRef)
+	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Series), ep.Spec.SeriesRef)
 	if !ok {
 		return views.EpisodeDetail{}, false
 	}
@@ -237,59 +241,68 @@ func (s *Server) episodeDetail(ctx context.Context, ns, name string) (views.Epis
 }
 
 // searchPanelFor is searchPanel with the facts of the item's kind the
-// Search's own status does not carry: an audiobook's runtime, read from the
+// search's own state does not carry: an audiobook's runtime, read from the
 // Audiobook, which its columns estimate each release's bitrate from
 // (audiobookRuntimeMinutes). Every other kind is searchPanel alone.
-func (s *Server) searchPanelFor(ctx context.Context, search *catalogv1.Search, now time.Time) views.SearchPanel {
-	p := searchPanel(search, now)
-	if ref := search.Spec.MediaRef; ref != nil && ref.Kind == commonv1.MediaKindAudiobook {
-		p.RuntimeMinutes = s.audiobookRuntimeMinutes(ctx, search.Namespace, ref.Name)
+func (s *Server) searchPanelFor(ctx context.Context, ns string, search *pb.Search, now time.Time) views.SearchPanel {
+	p := searchPanel(ns, search, now)
+	if ref := search.GetMedia(); ref.GetKind() == pb.MediaKind_MEDIA_KIND_AUDIOBOOK {
+		p.RuntimeMinutes = s.audiobookRuntimeMinutes(ctx, ns, ref.GetName())
 	}
 	return p
 }
 
-// searchPanel is a Search's results panel: its phase, the indexers' tally,
+// The words the search controller says a search's state in, as the panel
+// names them (catalogv1.SearchPhaseFailed and the two conditions, which
+// TestThePanelNamesASearchAsItsControllerDoes holds these to).
+const (
+	searchFailed          = "Failed"
+	searchConditionFailed = "Failed"
+	searchConditionReady  = "Ready"
+)
+
+// searchPanel is a search's results panel: its phase, the indexers' tally,
 // the results in their ranked order -- approved, rejected, then the
-// status.otherTitles releases for other titles, collapsed (Wave S) -- and
-// each one's grab. Its Kind is the item's (spec.mediaRef.kind), which picks
-// the panel's columns. A season search's panel lists season packs by
-// default (withFilter). It polls while the Search has not answered, or a
-// requested grab has no outcome yet. The ui sorts nothing beyond the
-// controller's rank.
-func searchPanel(search *catalogv1.Search, now time.Time) views.SearchPanel {
-	st := search.Status
+// releases for other titles, collapsed (Wave S) -- and each one's grab. Its
+// Kind is the item's, which picks the panel's columns. A season search's
+// panel lists season packs by default (withFilter). It polls while the
+// search has not answered, or a requested grab has no outcome yet. The ui
+// sorts nothing beyond the controller's rank.
+func searchPanel(ns string, search *pb.Search, now time.Time) views.SearchPanel {
+	st := search.GetState()
 	p := views.SearchPanel{
-		Namespace: search.Namespace, Name: search.Name,
-		Phase: string(st.Phase), Indexers: len(st.IndexerOutcomes),
-		OtherTitles: int(st.OtherTitles), Season: search.Spec.Season != nil,
+		Namespace: ns, Name: search.GetId(),
+		Phase: word(st.GetPhase()), Indexers: len(st.GetIndexerOutcomes()),
+		OtherTitles: int(st.GetOtherTitles()), Season: search.Season != nil,
 	}
-	if ref := search.Spec.MediaRef; ref != nil {
-		p.Kind = ref.Kind
+	if ref := search.GetMedia(); ref != nil {
+		p.Kind = mediakind.Kind(lower(ref.GetKind()))
 	}
 	if p.Season {
 		p.Filter = "packs"
 	}
-	if st.Phase == catalogv1.SearchPhaseFailed {
+	if st.GetPhase() == pb.SearchPhase_SEARCH_PHASE_FAILED {
 		p.Failed = "no reason given"
-		for _, t := range []string{catalogv1.SearchConditionFailed, catalogv1.SearchConditionReady} {
-			if c := meta.FindStatusCondition(st.Conditions, t); c != nil && c.Message != "" {
-				p.Failed = c.Message
+		for _, t := range []string{searchConditionFailed, searchConditionReady} {
+			i := slices.IndexFunc(st.GetConditions(), func(c *pb.Condition) bool { return c.GetType() == t })
+			if i >= 0 && st.GetConditions()[i].GetMessage() != "" {
+				p.Failed = st.GetConditions()[i].GetMessage()
 				break
 			}
 		}
 	}
-	for _, o := range st.IndexerOutcomes {
-		if o.State == catalogv1.IndexerOutcomeTimeout || o.State == catalogv1.IndexerOutcomeError {
+	for _, o := range st.GetIndexerOutcomes() {
+		if o.GetState() == pb.IndexerOutcomeState_INDEXER_OUTCOME_STATE_TIMEOUT || o.GetState() == pb.IndexerOutcomeState_INDEXER_OUTCOME_STATE_ERROR {
 			p.IndexerErrors++
 		}
 	}
-	results := slices.Clone(st.Results)
-	slices.SortStableFunc(results, func(a, b commonv1.ReleaseDecision) int { return int(a.Rank) - int(b.Rank) })
+	results := slices.Clone(st.GetResults())
+	slices.SortStableFunc(results, func(a, b *pb.Release) int { return int(a.GetRank()) - int(b.GetRank()) })
 	outstanding := false
 	firstOther := len(results) - min(p.OtherTitles, len(results))
 	for i, rd := range results {
 		row := releaseRow(rd, now)
-		row.Grab, row.GrabError = grabState(search, rd.GUID)
+		row.Grab, row.GrabError = grabState(search, rd.GetGuid())
 		row.OtherTitle = i >= firstOther
 		outstanding = outstanding || row.Grab == "requested"
 		if row.CoversSeason && !row.OtherTitle {
@@ -302,57 +315,57 @@ func searchPanel(search *catalogv1.Search, now time.Time) views.SearchPanel {
 }
 
 // grabState is how a release's grab stands: "" when none was asked for,
-// "requested" until status.grabbed settles it, then "grabbed" once it names
-// the grab entry the release became on the item's owner (downloadRef) or
-// "failed" with its error. An entry with neither is a pick the Search
-// controller has sent to the owner as a Candidate and whose entry or
-// refusal is still to come (ADR-0019 §6.6), so it stays "requested" and
-// the panel keeps polling.
-func grabState(search *catalogv1.Search, guid string) (state, reason string) {
-	for _, g := range search.Status.Grabbed {
-		if g.GUID != guid {
+// "requested" until the search's state settles it, then "grabbed" once it
+// names the download the release became on the item's owner or "failed"
+// with its error. An entry with neither is a pick the search controller
+// has sent to the owner as a candidate and whose download or refusal is
+// still to come (ADR-0019 §6.6), so it stays "requested" and the panel
+// keeps polling.
+func grabState(search *pb.Search, guid string) (state, reason string) {
+	for _, g := range search.GetState().GetGrabbed() {
+		if g.GetGuid() != guid {
 			continue
 		}
 		switch {
-		case g.Error != "":
-			return "failed", g.Error
-		case g.DownloadRef != "":
+		case g.GetError() != "":
+			return "failed", g.GetError()
+		case g.GetDownload() != "":
 			return "grabbed", ""
 		}
 		return "requested", ""
 	}
-	if slices.Contains(search.Spec.Grab, guid) {
+	if slices.Contains(search.GetGrab(), guid) {
 		return "requested", ""
 	}
 	return "", ""
 }
 
 // releaseRow is one result in Sonarr's columns.
-func releaseRow(rd commonv1.ReleaseDecision, now time.Time) views.ReleaseRow {
+func releaseRow(rd *pb.Release, now time.Time) views.ReleaseRow {
 	row := views.ReleaseRow{
-		GUID: rd.GUID, Protocol: string(rd.Protocol), Title: rd.Title, InfoURL: rd.InfoURL,
-		Indexer: rd.IndexerName, Size: rd.SizeBytes, Languages: rd.Languages,
-		Quality: qualityLabel(rd.Quality, rd.Revision), Score: rd.FormatScore, Formats: rd.MatchedFormats,
-		RankScore: rd.Score,
-		Approved:  rd.Approved, Override: permanentlyRejected(rd),
-		CoversSeason: rd.CoversSeason || rd.ReleaseType == commonv1.ReleaseTypeSeasonPack,
-		Parts:        len(rd.Parts),
+		GUID: rd.GetGuid(), Protocol: lower(rd.GetProtocol()), Title: rd.GetTitle(), InfoURL: rd.GetInfoUrl(),
+		Indexer: rd.GetIndexerName(), Size: rd.GetSizeBytes(), Languages: rd.GetLanguages(),
+		Quality: qualityLabel(rd.GetQuality(), rd.GetRevision()), Score: rd.GetFormatScore(), Formats: rd.GetMatchedFormats(),
+		RankScore: rd.GetScore(),
+		Approved:  rd.GetApproved(), Override: permanentlyRejected(rd),
+		CoversSeason: rd.GetCoversSeason() || rd.GetReleaseType() == pb.ReleaseType_RELEASE_TYPE_SEASON_PACK,
+		Parts:        len(rd.GetParts()),
 	}
-	if rd.Score != 0 {
-		row.ScoreParts = rankscore.Parts(rd.Score, int(rd.FormatScore))
+	if rd.GetScore() != 0 {
+		row.ScoreParts = rankscore.Parts(rd.GetScore(), int(rd.GetFormatScore()))
 	}
 	if row.Indexer == "" {
-		row.Indexer = rd.IndexerRef
+		row.Indexer = rd.GetIndexer()
 	}
-	if rd.PublishedAt != nil {
-		row.Age = ageLabel(now.Sub(rd.PublishedAt.Time))
+	if at := rd.GetPublishedAt(); at != nil {
+		row.Age = ageLabel(now.Sub(at.AsTime()))
 	}
-	if rd.Protocol == commonv1.ProtocolTorrent && (rd.Seeders != nil || rd.Leechers != nil) {
-		row.Peers = fmt.Sprintf("%d/%d", deref(rd.Seeders), deref(rd.Leechers))
+	if rd.GetProtocol() == pb.Protocol_PROTOCOL_TORRENT && (rd.Seeders != nil || rd.Leechers != nil) {
+		row.Peers = fmt.Sprintf("%d/%d", rd.GetSeeders(), rd.GetLeechers())
 	}
-	for _, rej := range rd.Rejections {
-		reason := rej.Reason
-		if rej.Type == commonv1.RejectionTemporary {
+	for _, rej := range rd.GetRejections() {
+		reason := rej.GetReason()
+		if rej.GetType() == pb.RejectionType_REJECTION_TYPE_TEMPORARY {
 			reason += " (temporary)"
 		}
 		row.Rejections = append(row.Rejections, reason)
@@ -360,40 +373,40 @@ func releaseRow(rd commonv1.ReleaseDecision, now time.Time) views.ReleaseRow {
 	return row
 }
 
-// permanentlyRejected is whether grabbing rd needs spec.override: the
-// Search controller grabs an approved or temporarily rejected release
+// permanentlyRejected is whether grabbing rd needs the override: the
+// search controller grabs an approved or temporarily rejected release
 // freely and asks for the override on any permanent rejection
 // (search.resolveGrab).
-func permanentlyRejected(rd commonv1.ReleaseDecision) bool {
-	if rd.Approved {
+func permanentlyRejected(rd *pb.Release) bool {
+	if rd.GetApproved() {
 		return false
 	}
-	return slices.ContainsFunc(rd.Rejections, func(r commonv1.Rejection) bool {
-		return r.Type == commonv1.RejectionPermanent
+	return slices.ContainsFunc(rd.GetRejections(), func(r *pb.Rejection) bool {
+		return r.GetType() == pb.RejectionType_REJECTION_TYPE_PERMANENT
 	})
 }
 
-// resultByGUID finds a release in a Search's results.
-func resultByGUID(results []commonv1.ReleaseDecision, guid string) (commonv1.ReleaseDecision, bool) {
-	i := slices.IndexFunc(results, func(r commonv1.ReleaseDecision) bool { return r.GUID == guid })
+// resultByGUID finds a release in a search's results.
+func resultByGUID(results []*pb.Release, guid string) (*pb.Release, bool) {
+	i := slices.IndexFunc(results, func(r *pb.Release) bool { return r.GetGuid() == guid })
 	if guid == "" || i < 0 {
-		return commonv1.ReleaseDecision{}, false
+		return nil, false
 	}
 	return results[i], true
 }
 
 // qualityLabel is the quality as Sonarr shows it, with a repack or a
 // later version named: "WEBDL-1080p Proper", "Bluray-1080p v2".
-func qualityLabel(q commonv1.Quality, rev commonv1.Revision) string {
+func qualityLabel(q *pb.Quality, rev *pb.Revision) string {
 	switch {
-	case q.Name == "":
+	case q.GetName() == "":
 		return ""
-	case rev.Version > 1 && rev.Repack:
-		return q.Name + " Repack"
-	case rev.Version > 1:
-		return q.Name + " Proper"
+	case rev.GetVersion() > 1 && rev.GetRepack():
+		return q.GetName() + " Repack"
+	case rev.GetVersion() > 1:
+		return q.GetName() + " Proper"
 	}
-	return q.Name
+	return q.GetName()
 }
 
 // ageLabel is a release's age as Sonarr gives it: minutes under an hour,
@@ -418,14 +431,7 @@ func plural(n int, unit string) string {
 	return fmt.Sprintf("%d %ss", n, unit)
 }
 
-func deref(n *int32) int32 {
-	if n == nil {
-		return 0
-	}
-	return *n
-}
-
 // searchPanelURL is the Search's results page.
-func searchPanelURL(search *catalogv1.Search) string {
-	return views.SearchPanel{Namespace: search.Namespace, Name: search.Name}.URL()
+func searchPanelURL(ns string, search *pb.Search) string {
+	return views.SearchPanel{Namespace: ns, Name: search.GetId()}.URL()
 }
