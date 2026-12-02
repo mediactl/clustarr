@@ -106,8 +106,8 @@ func TestMainGoSequencesComposeAsServerSideApply(t *testing.T) {
 	}
 
 	importFile("/data/movies/Heat.mkv", 9_000, t0, nil) // import
-	status("p1", "", "h264")                           // the first probe
-	main(nil)                                          // the loop's labels
+	status("p1", "", "h264")                            // the first probe
+	main(nil)                                           // the loop's labels
 	main(&MainIntent{Path: "/data/movies/Heat.mp4", SizeBytes: 4_000, ModTime: metav1.NewTime(t0.Add(time.Hour)), Swap: true})
 	status("p2", "", "hevc")
 	importFile("/data/movies/Heat.mp4", 4_000, t0.Add(time.Hour), nil) // the rescan observes the swapped file
@@ -152,4 +152,3 @@ func counter(t *testing.T, c prometheus.Counter) float64 {
 	require.NoError(t, c.Write(&m))
 	return m.GetCounter().GetValue()
 }
-
