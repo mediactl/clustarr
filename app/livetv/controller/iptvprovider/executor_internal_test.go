@@ -24,8 +24,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
@@ -129,4 +132,47 @@ func TestExecutorReportingStandsWhileNothingIsSaidOfIt(t *testing.T) {
 	down := metav1.Condition{Type: clustarrv1.ConditionExecutorReporting, Status: metav1.ConditionFalse, Reason: clustarrv1.ReasonNoReadyEndpoints, Message: "none"}
 	st = render(p, testAddress, plan{executor: down}, &snapTuner{ok: false}, validCondition, resolved{}, false, time.Now()).Status
 	assert.Equal(t, metav1.ConditionFalse, *condition(st, clustarrv1.ConditionExecutorReporting).Status)
+}
+
+// TestOnlyTheSelectorsSlicesSayTheExecutorIsUp (the architect, 2026-12-02):
+// until ADR-0025 part 8 the manager's leader published an EndpointSlice of
+// its own for the livetv Service, with no owner, which nothing removes. Its
+// endpoint is no executor -- a dead address, or another pod's -- so only the
+// slices Kubernetes derives from the Service's selector are read, and only
+// the Service's. Falsify by reading every slice the Service's label names.
+func TestOnlyTheSelectorsSlicesSayTheExecutorIsUp(t *testing.T) {
+	s := runtime.NewScheme()
+	require.NoError(t, discoveryv1.AddToScheme(s))
+	slice := func(name, managedBy, service string, ready *bool) *discoveryv1.EndpointSlice {
+		return &discoveryv1.EndpointSlice{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "clustarr-system", Name: name, Labels: map[string]string{
+				discoveryv1.LabelServiceName: service, discoveryv1.LabelManagedBy: managedBy,
+			}},
+			AddressType: discoveryv1.AddressTypeIPv4,
+			Endpoints:   []discoveryv1.Endpoint{{Addresses: []string{"10.0.0.7"}, Conditions: discoveryv1.EndpointConditions{Ready: ready}}},
+		}
+	}
+	yes, no := true, false
+	for name, tc := range map[string]struct {
+		slices []*discoveryv1.EndpointSlice
+		want   bool
+	}{
+		"none":                             {nil, false},
+		"the retired leader's slice alone": {[]*discoveryv1.EndpointSlice{slice("livetv-leader", "manager.clustarr.io", "clustarr-livetv", &yes)}, false},
+		"the executor's, ready":            {[]*discoveryv1.EndpointSlice{slice("livetv-abc", endpointSliceController, "clustarr-livetv", &yes)}, true},
+		"the executor's, ready unset":      {[]*discoveryv1.EndpointSlice{slice("livetv-abc", endpointSliceController, "clustarr-livetv", nil)}, true},
+		"the executor's, not ready":        {[]*discoveryv1.EndpointSlice{slice("livetv-abc", endpointSliceController, "clustarr-livetv", &no), slice("livetv-leader", "manager.clustarr.io", "clustarr-livetv", &yes)}, false},
+		"another Service's":                {[]*discoveryv1.EndpointSlice{slice("ui-abc", endpointSliceController, "clustarr-ui", &yes)}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := fake.NewClientBuilder().WithScheme(s)
+			for _, sl := range tc.slices {
+				b = b.WithObjects(sl)
+			}
+			r := &Reconciler{Client: b.Build(), ExecutorService: "clustarr-livetv", ExecutorNamespace: "clustarr-system"}
+			got, err := r.endpointsReady(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }

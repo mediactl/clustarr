@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -78,36 +79,56 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// fakeTuner records the plans the controller writes for the Live TV
-// executor: each provider's last Config, as the tuner would be given it.
+// fakeTuner stands for the Live TV executor: it records the plans the
+// controller writes -- each provider's last Config, as the tuner would be
+// given it -- and reports each as served at once, its render of that plan
+// holding every planned device.
 type fakeTuner struct {
 	mu      sync.Mutex
 	applied map[types.NamespacedName]tuner.Config
 	refs    map[types.NamespacedName]tunerconfig.SecretRefs
+	plans   map[types.NamespacedName]string
+	seq     int
 	gone    []types.NamespacedName
 }
 
 func (f *fakeTuner) Publish(_ context.Context, provider schema.Ref, c tunerconfig.Config, refs tunerconfig.SecretRefs) (string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.applied[c.Key] = tuner.Config(c)
 	if f.refs == nil {
-		f.refs = map[types.NamespacedName]tunerconfig.SecretRefs{}
+		f.refs, f.plans = map[types.NamespacedName]tunerconfig.SecretRefs{}, map[types.NamespacedName]string{}
 	}
+	// A plan is named by what it holds: the same Config is the same plan.
+	if was, ok := f.applied[c.Key]; !ok || !reflect.DeepEqual(was, tuner.Config(c)) {
+		f.seq++
+		f.plans[c.Key] = fmt.Sprintf("plan-%d-of-%s", f.seq, provider.UID)
+	}
+	f.applied[c.Key] = tuner.Config(c)
 	f.refs[c.Key] = refs
-	return "plan-of-" + provider.UID, true, nil
+	return f.plans[c.Key], true, nil
 }
 
 func (f *fakeTuner) Withdraw(_ context.Context, key types.NamespacedName) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.applied, key)
+	delete(f.plans, key)
 	f.gone = append(f.gone, key)
 	return nil
 }
 
-func (*fakeTuner) Snapshot(types.NamespacedName) (livetvstatus.Snapshot, bool) {
-	return livetvstatus.Snapshot{}, false
+func (f *fakeTuner) Snapshot(key types.NamespacedName) (livetvstatus.Snapshot, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.applied[key]
+	if !ok {
+		return livetvstatus.Snapshot{}, false
+	}
+	s := livetvstatus.Snapshot{PlaylistFetched: true, Plan: f.plans[key]}
+	for _, b := range c.Blocks {
+		s.Blocks = append(s.Blocks, livetvstatus.BlockState{Start: b.Start, DeviceID: b.DeviceID, Active: len(b.Numbers)})
+	}
+	return s, true
 }
 
 func (f *fakeTuner) last(key types.NamespacedName) (tuner.Config, bool) {

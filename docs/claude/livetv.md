@@ -36,9 +36,14 @@ them:
   read it and wait for it at a start, a moved snapshot wakes all three
   controllers, and a change in the tuners in use, the account's report or
   the plan served wakes the provider's alone.
-- **The hold-back of 2026-11-04 is keyed to the plan:** a planned block
-  reaches `status.blocks` only once the executor's render is of the plan the
-  pass published and every planned device is served. A Config that differs
+- **The hold-back of 2026-11-04 publishes only on evidence** (the
+  architect's review, 2026-12-02): a planned block reaches `status.blocks`
+  only when the executor reports this provider (the record's UID is the
+  provider's), has rendered a playlist, its render is of the plan the pass
+  published and every planned device is in it. With anything less -- an
+  executor just started, a refused plan, a provider made again under its
+  name, no plan written -- the status keeps the blocks it has, none for a
+  new provider. A Config that differs
   only in its plan (a Secret's metadata touched) renders nothing and is
   named at once.
 - **The executor reads a Secret** when a plan arrives, when a refused read
@@ -54,8 +59,11 @@ them:
   one-replica executor is shorter), `False PlanNotApplied` with the
   executor's reason. The rest of the status is then as it last reported.
 - **A roll of the executor cuts every stream** (one replica, `Recreate`), so
-  it has its own image tag (`image.livetv`) and no chart label in its pod
-  template; a manager roll no longer touches Live TV. The manager and the
+  it has its own image tag (`image.livetv`, which a deploy must name once it
+  names `image.clustarr.tag`: the chart refuses to render otherwise) and no
+  chart label in its pod template; a manager roll no longer touches Live TV.
+  The cutover is `docs/runbooks/livetv-executor-cutover.md`: a whole chart
+  release, then the retired leader's EndpointSlice deleted by hand. The manager and the
   executor of one build go out together: a manager of this build under a
   chart without `templates/livetv.yaml` serves no Live TV.
 

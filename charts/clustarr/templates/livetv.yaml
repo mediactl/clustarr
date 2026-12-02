@@ -9,9 +9,9 @@ livetv.port, and publishes each provider's status record.
 One replica, replaced by Recreate: one process holds a provider's upstream
 connections, so two pods would open every stream twice, and a roll cuts
 every stream being watched. So it rolls only when Live TV changes: its image
-is image.livetv, a tag of its own, and its pod template carries no
-helm.sh/chart label -- every other pod template does, and so rolls with
-every chart version.
+is image.livetv, a tag of its own that a deploy must name once it names the
+manager's, and its pod template carries no helm.sh/chart label -- every
+other pod template does, and so rolls with every chart version.
 
 Its ServiceAccount may get Secrets in this namespace and nothing else: it
 reads no custom resource, lists nothing, watches nothing and writes no
@@ -19,7 +19,14 @@ Kubernetes object. A provider's Secrets live beside the provider, so a
 provider in another namespace needs this Role there too.
 */}}
 {{- $name := printf "%s-livetv" (include "clustarr.fullname" .) }}
-{{- $tag := .Values.image.livetv.tag | default .Values.image.clustarr.tag | default .Chart.AppVersion }}
+{{- /* The executor never follows the manager's image by default: a deploy
+       that names a build for the manager and says nothing of the executor
+       would roll it, and cut every stream, with every such deploy. With
+       neither tag set both run the chart's appVersion. */}}
+{{- if and .Values.image.clustarr.tag (not .Values.image.livetv.tag) }}
+{{- fail "image.livetv.tag is required once image.clustarr.tag is set: the Live TV executor does not follow the manager's image, since its roll cuts every stream being watched. Set it to the tag of the last build that changed Live TV (app/livetv, pkg/iptv), or to image.clustarr.tag's value to roll the executor with this deploy." }}
+{{- end }}
+{{- $tag := .Values.image.livetv.tag | default .Chart.AppVersion }}
 ---
 apiVersion: v1
 kind: ServiceAccount

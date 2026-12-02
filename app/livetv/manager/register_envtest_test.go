@@ -237,7 +237,9 @@ func TestAProviderIsServedThroughItsPlanAndItsStatusRecord(t *testing.T) {
 	require.NoError(t, direct.Get(ctx, key, &got))
 	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, clustarrv1.ConditionExecutorReporting), "an executor inside its grace was reported on")
 	require.NoError(t, direct.Create(ctx, &discoveryv1.EndpointSlice{
-		ObjectMeta:  metav1.ObjectMeta{Namespace: ns, Name: "clustarr-livetv-test", Labels: map[string]string{discoveryv1.LabelServiceName: "clustarr-livetv"}},
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "clustarr-livetv-test", Labels: map[string]string{
+			discoveryv1.LabelServiceName: "clustarr-livetv", discoveryv1.LabelManagedBy: "endpointslice-controller.k8s.io",
+		}},
 		AddressType: discoveryv1.AddressTypeIPv4,
 		Endpoints:   []discoveryv1.Endpoint{{Addresses: []string{"10.0.0.7"}, Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(true)}}},
 	}))

@@ -56,9 +56,12 @@ const (
 	// followed again after their watch closed.
 	refollowInitial = time.Second
 	refollowMax     = 30 * time.Second
-	// republish is the wait before a status record that could not be
-	// written is written again.
-	republish = 5 * time.Second
+	// republishInitial and republishMax bound the wait before a status
+	// record that could not be written is written again.
+	republishInitial = 5 * time.Second
+	republishMax     = 5 * time.Minute
+	// defaultSecretTimeout bounds one read of a Secret.
+	defaultSecretTimeout = 10 * time.Second
 )
 
 // reportCut says how many channels a status record had to leave out to fit
@@ -96,6 +99,10 @@ type Runner struct {
 	// Reread is the least time between two reads of a provider's Secrets
 	// that AuthFailed asks for: a minute when zero.
 	Reread time.Duration
+	// SecretTimeout bounds one read of a Secret, 10 s when zero: a read that
+	// outlasts it is a refused plan, retried, and never holds every other
+	// provider's plan behind it (the plans are applied one at a time).
+	SecretTimeout time.Duration
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 
@@ -133,6 +140,9 @@ type held struct {
 	timer *time.Timer
 	// read is when the plan's Secrets were last read.
 	read time.Time
+	// unpublished is the wait before the next try at a status record that
+	// could not be written; zero when the last write went through.
+	unpublished time.Duration
 }
 
 type job struct {
@@ -161,6 +171,9 @@ func (r *Runner) init() {
 		}
 		if r.Reread <= 0 {
 			r.Reread = defaultReread
+		}
+		if r.SecretTimeout <= 0 {
+			r.SecretTimeout = defaultSecretTimeout
 		}
 		if r.Status != nil && r.Status.OnWritten == nil {
 			r.Status.OnWritten = reportCut
@@ -360,7 +373,7 @@ func (r *Runner) apply(ctx context.Context, key types.NamespacedName, h *held) {
 	plan, cfg := h.plan, h.cfg
 	h.read = r.now()
 	r.mu.Unlock()
-	creds, err := tunerconfig.ReadCredentials(ctx, r.Secrets, plan.Secrets)
+	creds, err := tunerconfig.ReadCredentials(ctx, r.secret, plan.Secrets)
 	if err != nil {
 		r.refuse(ctx, key, h, plan.Digest, reasonSecret, err.Error(), true)
 		return
@@ -378,6 +391,13 @@ func (r *Runner) apply(ctx context.Context, key types.NamespacedName, h *held) {
 		logging.FromContext(ctx).Info("livetv: a provider's plan is applied after all", "provider", key.String())
 	}
 	r.Changed(key)
+}
+
+// secret is one read of a Secret, bounded by SecretTimeout.
+func (r *Runner) secret(ctx context.Context, namespace, name string) (map[string][]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.SecretTimeout)
+	defer cancel()
+	return r.Secrets(ctx, namespace, name)
 }
 
 // refuse records that h's plan is not applied: the provider keeps what it
@@ -460,8 +480,29 @@ func (r *Runner) publish(ctx context.Context, key types.NamespacedName) {
 		return
 	}
 	snap, _ := r.Tuner.Snapshot(key)
-	if _, err := r.Status.Publish(ctx, provider, livetvstatus.Report{Snapshot: snap, PlanError: why}); err != nil && ctx.Err() == nil {
-		logging.FromContext(ctx).Warn("livetv: a provider's status record was not written; writing it again", "provider", key.String(), "err", err, "in", republish)
-		time.AfterFunc(republish, func() { r.Changed(key) })
+	_, err := r.Status.Publish(ctx, provider, livetvstatus.Report{Snapshot: snap, PlanError: why})
+	if ctx.Err() != nil {
+		return
 	}
+	r.mu.Lock()
+	first := h.unpublished == 0
+	switch {
+	case err == nil:
+		h.unpublished = 0
+	case first:
+		h.unpublished = republishInitial
+	default:
+		h.unpublished = min(h.unpublished*2, republishMax)
+	}
+	again := h.unpublished
+	r.mu.Unlock()
+	if err == nil {
+		return
+	}
+	// Said once per outage, and tried again ever more slowly: a bus that is
+	// away is away for every provider at once.
+	if first {
+		logging.FromContext(ctx).Warn("livetv: a provider's status record was not written; it is tried again until it is", "provider", key.String(), "err", err)
+	}
+	time.AfterFunc(again, func() { r.Changed(key) })
 }

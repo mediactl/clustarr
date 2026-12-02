@@ -41,7 +41,7 @@ import (
 // the status already says, so an early return never releases a field
 // (CLAUDE.md's SSA gotchas).
 func (r *Reconciler) writeStatus(ctx context.Context, p *clustarrv1.IPTVProvider, pl plan, valid metav1.Condition, res resolved, disabled bool, now time.Time) error {
-	_, err := k8s.PatchStatus(ctx, r.Client, k8s.ManagerLiveTV, render(p, r.Address, pl, r.Tuner, valid, res, disabled, now))
+	_, err := k8s.PatchStatus(ctx, r.Client, k8s.ManagerLiveTV, render(p, r.Address, pl, r.tunerOf(p), valid, res, disabled, now))
 	return err
 }
 
@@ -175,13 +175,19 @@ func withBlocks(st *clustarrac.IPTVProviderStatusApplyConfiguration, p *clustarr
 	for _, b := range p.Status.Blocks {
 		known[b.DeviceID] = b
 	}
-	// The executor serves a plan some time after the plan is written, and
-	// what it serves meanwhile is the plan before: the planned blocks wait
-	// until its render is of this plan, not only until their device ids are
-	// served (an id is kept across plans).
-	blocks := pl.blocks
-	if ok && snap.PlaylistFetched && (!allServed(pl.blocks, served) || (pl.planned != "" && snap.Plan != pl.planned)) {
-		blocks = p.Status.Blocks
+	// The planned blocks are published only on evidence that they are
+	// served (the architect, 2026-12-02): the executor reports this
+	// provider, has rendered a playlist, its render is of the plan this pass
+	// published -- a device id is kept across plans, so its being served
+	// says too little -- and every planned device is in that render. With
+	// anything less the status keeps the blocks it has, none for a new
+	// provider: an executor that has just started and loaded nothing, one
+	// that refused the plan, a provider made again under its old name, or no
+	// plan written this pass. Nothing waits on status.blocks to be served
+	// (the executor serves the plan record), so holding cannot deadlock.
+	blocks := p.Status.Blocks
+	if ok && snap.PlaylistFetched && snap.Plan == pl.planned && allServed(pl.blocks, served) {
+		blocks = pl.blocks
 	}
 	for _, b := range blocks {
 		ac := clustarrac.BlockStatus().WithStart(b.Start).WithChannels(b.Channels).WithFirst(b.First).WithLast(b.Last).

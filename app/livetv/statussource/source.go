@@ -52,21 +52,32 @@ type Source struct {
 	// moved, as the tuner's notices once were: a snapshot that moved wakes
 	// all three, and a change only the provider's status shows -- its tuners
 	// in use, its account's report, a plan the executor could not apply --
-	// wakes Providers alone. A full channel drops a notice: the next change
-	// notifies again.
+	// wakes Providers alone. No notice is lost: the notices are a set of
+	// providers owed to each controller, handed over as fast as it takes
+	// them, so a controller that is behind gets each provider once, not a
+	// dropped notice (a dropped one left a quiet provider's served plan
+	// unread until its next change, perhaps hours later).
 	Providers, Channels, Lineups chan<- event.GenericEvent
 
 	once   sync.Once
 	synced chan struct{}
+	signal chan struct{}
 
 	mu   sync.Mutex
 	held map[types.NamespacedName]livetvstatus.Record
+	// owed is, per controller (0 the provider's, 1 the channels', 2 the
+	// lineup's), the providers it is still to be told of.
+	owed [3]map[types.NamespacedName]struct{}
 }
 
 func (s *Source) init() {
 	s.once.Do(func() {
 		s.synced = make(chan struct{})
+		s.signal = make(chan struct{}, 1)
 		s.held = map[types.NamespacedName]livetvstatus.Record{}
+		for i := range s.owed {
+			s.owed[i] = map[types.NamespacedName]struct{}{}
+		}
 	})
 }
 
@@ -80,6 +91,12 @@ func (s *Source) Start(ctx context.Context) error {
 	s.init()
 	log := logging.FromContext(logging.Subsystem(ctx, "livetv.iptvprovider"))
 	reader := records.NewReader(s.Status, livetvstatus.Spec())
+	delivered := make(chan struct{})
+	go func() {
+		defer close(delivered)
+		s.deliver(ctx)
+	}()
+	defer func() { <-delivered }()
 	wait := refollowInitial
 	for {
 		began := time.Now()
@@ -142,18 +159,60 @@ func (s *Source) handle(_ string, rec *livetvstatus.Record, ok bool) {
 	if !s.isSynced() {
 		return
 	}
-	to := []chan<- event.GenericEvent{s.Providers}
-	if !had || !sameLineup(prev.Snapshot, rec.Snapshot) {
-		to = append(to, s.Channels, s.Lineups)
+	s.owe(key, !had || !sameLineup(prev.Snapshot, rec.Snapshot))
+}
+
+// WakeProvider has the provider's controller told of key: the lineup
+// controller's notice that it wrote the provider's plan object.
+func (s *Source) WakeProvider(key types.NamespacedName) {
+	s.init()
+	s.owe(key, false)
+}
+
+// owe notes that the provider's controller, and with all the channels' and
+// the lineup's too, is to be told of key.
+func (s *Source) owe(key types.NamespacedName, all bool) {
+	s.mu.Lock()
+	s.owed[0][key] = struct{}{}
+	if all {
+		s.owed[1][key], s.owed[2][key] = struct{}{}, struct{}{}
 	}
-	ev := event.GenericEvent{Object: &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}}}
-	for _, ch := range to {
-		if ch == nil {
-			continue
-		}
+	s.mu.Unlock()
+	select {
+	case s.signal <- struct{}{}:
+	default:
+	}
+}
+
+// deliver hands each controller the providers it is owed, waiting for a
+// controller that is behind rather than dropping what it is owed.
+func (s *Source) deliver(ctx context.Context) {
+	targets := [3]chan<- event.GenericEvent{s.Providers, s.Channels, s.Lineups}
+	for {
 		select {
-		case ch <- ev:
-		default:
+		case <-ctx.Done():
+			return
+		case <-s.signal:
+		}
+		for i, ch := range targets {
+			s.mu.Lock()
+			keys := make([]types.NamespacedName, 0, len(s.owed[i]))
+			for key := range s.owed[i] {
+				keys = append(keys, key)
+			}
+			clear(s.owed[i])
+			s.mu.Unlock()
+			if ch == nil {
+				continue
+			}
+			for _, key := range keys {
+				ev := event.GenericEvent{Object: &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}}}
+				select {
+				case ch <- ev:
+				case <-ctx.Done():
+					return
+				}
+			}
 		}
 	}
 }
