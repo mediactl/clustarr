@@ -327,6 +327,11 @@ var (
 	// LibraryFeedCatchups counts a consumer's catch-ups of a kind's feed by
 	// version (the ADR-0025 batch, A1-2): cause "start" for a start's,
 	// "expired" for a cursor found behind the trim. Never skipped silently.
+	// LibraryProjectionBytes is what a feed source holds of its kind's
+	// objects (E1): 8 bytes a projection's hash per object and the kept
+	// projections' values.
+	LibraryProjectionBytes = newGaugeVec("clustarr_library_projection_bytes",
+		"Bytes a library feed source holds of its kind's objects: a hash per projection and the kept values, by kind and consumer.", "kind", "consumer")
 	LibraryFeedCatchups = newCounterVec("clustarr_library_feed_catchups_total",
 		"Catch-ups of a library kind's change feed by version, by kind, consumer and cause (start, expired).", "kind", "consumer", "cause")
 	// LibraryIndexRebuildSeconds is how long the last rebuild of a kind's
