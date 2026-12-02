@@ -36,6 +36,13 @@ const (
 	// leader-election Lease is created.
 	EnvNamespace = "POD_NAMESPACE"
 
+	// EnvDataAddress is the manager's data service (ADR-0028), the default
+	// for ui's --data-address: "host:port" of its gRPC port.
+	EnvDataAddress = "CLUSTARR_DATA_ADDRESS"
+	// EnvDataToken is the bearer token the data service asks its callers
+	// for; the manager and its callers are given the same one.
+	EnvDataToken = "CLUSTARR_DATA_TOKEN"
+
 	// EnvNATSURL is the JetStream endpoint, the default for --nats-url.
 	EnvNATSURL = "NATS_URL"
 

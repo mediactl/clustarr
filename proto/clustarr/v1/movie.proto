@@ -1,0 +1,234 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+// Movies (ADR-0028, the data service design §3A).
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// MovieService reads, adds, changes and removes Movies, and asks for the
+// work a person asks of one.
+service MovieService {
+  // GetMovie reads one Movie with its files.
+  rpc GetMovie(GetMovieRequest) returns (Movie);
+  // ListMovies reads the Movies a filter picks, in order, a page at a time.
+  rpc ListMovies(ListMoviesRequest) returns (ListMoviesResponse);
+  // CreateMovie adds a Movie to the library.
+  rpc CreateMovie(CreateMovieRequest) returns (Movie);
+  // UpdateMovie changes the settings its mask names.
+  rpc UpdateMovie(UpdateMovieRequest) returns (Movie);
+  // DeleteMovie asks for a Movie to be removed from the library, with its
+  // files when asked. The removal is carried out after the call answers.
+  rpc DeleteMovie(DeleteMovieRequest) returns (DeleteMovieResponse);
+  // RefreshMetadata asks for a Movie's metadata to be fetched again.
+  rpc RefreshMetadata(RefreshMovieMetadataRequest) returns (Movie);
+  // Search asks for a search of the indexers for a Movie, grabbing the
+  // best release found.
+  rpc Search(SearchMovieRequest) returns (SearchMovieResponse);
+}
+
+// MinimumAvailability is how far along its release a Movie must be before
+// it is searched for.
+enum MinimumAvailability {
+  MINIMUM_AVAILABILITY_UNSPECIFIED = 0;
+  MINIMUM_AVAILABILITY_TBA = 1;
+  MINIMUM_AVAILABILITY_ANNOUNCED = 2;
+  MINIMUM_AVAILABILITY_IN_CINEMAS = 3;
+  MINIMUM_AVAILABILITY_RELEASED = 4;
+}
+
+enum MoviePhase {
+  MOVIE_PHASE_UNSPECIFIED = 0;
+  MOVIE_PHASE_PENDING = 1;
+  MOVIE_PHASE_UNAVAILABLE = 2;
+  MOVIE_PHASE_WANTED = 3;
+  MOVIE_PHASE_DELAYED = 4;
+  MOVIE_PHASE_DOWNLOADING = 5;
+  MOVIE_PHASE_IMPORTED = 6;
+  MOVIE_PHASE_TRANSCODED = 7;
+  MOVIE_PHASE_CUTOFF_UNMET = 8;
+  MOVIE_PHASE_CUTOFF_UNEVALUATED = 9;
+  MOVIE_PHASE_UNMONITORED = 10;
+}
+
+// Movie is one film in the library: what a person set for it, what its
+// metadata provider says of it, where it stands, and its files.
+message Movie {
+  // id names the Movie. It is given at creation, or made from the title
+  // and the TMDB id, and never changes.
+  string id = 1;
+
+  // What a person sets. tmdb_id is set at creation and never changes.
+  int64 tmdb_id = 2;
+  bool monitored = 3;
+  MinimumAvailability minimum_availability = 4;
+  // availability_delay_days waits this long past the availability date.
+  int32 availability_delay_days = 5;
+  // The profiles and the root folder are named by their ids.
+  string quality_profile = 6;
+  string root_folder = 7;
+  string delay_profile = 8;
+  string transcode_profile = 9;
+  string subtitle_profile = 10;
+  // folder overrides the folder the Movie's files are kept in.
+  string folder = 11;
+  // region is the country whose release dates decide availability.
+  string region = 12;
+  repeated string tags = 13;
+
+  // What the metadata provider says. Output only.
+  string title = 20;
+  string original_title = 21;
+  string sort_title = 22;
+  int32 year = 23;
+  string overview = 24;
+  int32 runtime_minutes = 25;
+  repeated string genres = 26;
+  string certification = 27;
+  string tagline = 28;
+  repeated string studios = 29;
+  // release_status is "announced", "inCinemas", "released", ...
+  string release_status = 30;
+  google.protobuf.Timestamp in_cinemas = 31;
+  google.protobuf.Timestamp digital_release = 32;
+  google.protobuf.Timestamp physical_release = 33;
+  // external_ids are the Movie's ids elsewhere: "imdb", "tmdb", "plex", ...
+  map<string, string> external_ids = 34;
+  repeated Image images = 35;
+  google.protobuf.Timestamp metadata_refreshed_at = 36;
+
+  // Where it stands. Output only.
+  MovieState state = 40;
+  // files are the Movie's files on the media volume. Output only; a list
+  // carries them only when asked.
+  repeated MediaFile files = 41;
+
+  google.protobuf.Timestamp created_at = 50;
+  // version is the version this Movie was read at. An update that carries
+  // it is refused when the Movie has changed since.
+  string version = 51;
+}
+
+// MovieState is where a Movie stands in the pipeline.
+message MovieState {
+  MoviePhase phase = 1;
+  // available says the Movie has reached its minimum availability.
+  bool available = 2;
+  google.protobuf.Timestamp available_at = 3;
+  // path is the Movie's folder on the media volume.
+  string path = 4;
+  bool has_file = 5;
+  Quality file_quality = 6;
+  // cutoff_met says the file is as good as the quality profile asks for.
+  bool cutoff_met = 7;
+  repeated Download downloads = 8;
+  google.protobuf.Timestamp last_searched_at = 9;
+  // delete_requested says a removal has been asked for and is not yet done;
+  // delete_error says why it was refused.
+  bool delete_requested = 10;
+  string delete_error = 11;
+}
+
+message GetMovieRequest {
+  string id = 1;
+}
+
+enum MovieOrder {
+  MOVIE_ORDER_UNSPECIFIED = 0;
+  // By sort title: the default.
+  MOVIE_ORDER_TITLE = 1;
+  MOVIE_ORDER_YEAR = 2;
+  // By when it was added to the library.
+  MOVIE_ORDER_ADDED = 3;
+}
+
+message ListMoviesRequest {
+  // page_size is the most Movies answered: 50 when 0, 500 at most.
+  int32 page_size = 1;
+  // page_token is the next_page_token of the page before.
+  string page_token = 2;
+
+  // query picks the Movies whose title holds it, in any letter case.
+  string query = 3;
+  optional bool monitored = 4;
+  optional bool has_file = 5;
+  // phases picks the Movies in any of these phases.
+  repeated MoviePhase phases = 6;
+  string root_folder = 7;
+  string quality_profile = 8;
+
+  MovieOrder order_by = 9;
+  bool descending = 10;
+
+  // include_files answers each Movie with its files.
+  bool include_files = 11;
+  // include_total counts every Movie the filter picks.
+  bool include_total = 12;
+}
+
+message ListMoviesResponse {
+  repeated Movie movies = 1;
+  // next_page_token is empty at the last page.
+  string next_page_token = 2;
+  int64 total = 3;
+}
+
+message CreateMovieRequest {
+  // movie carries what a person sets. title is taken as the name the id is
+  // made from when the request names no id; every other output field is
+  // refused.
+  Movie movie = 1;
+  // search_on_add searches for the Movie once its metadata has come.
+  bool search_on_add = 2;
+}
+
+message UpdateMovieRequest {
+  // movie carries the id and the new values of the fields the mask names.
+  Movie movie = 1;
+  // update_mask names the settings to change: "monitored",
+  // "minimum_availability", "availability_delay_days", "quality_profile",
+  // "root_folder", "delay_profile", "transcode_profile", "subtitle_profile",
+  // "folder", "region", "tags".
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteMovieRequest {
+  string id = 1;
+  // delete_files removes the Movie's files from the media volume too.
+  bool delete_files = 2;
+  // add_exclusion keeps import lists from adding the Movie again.
+  bool add_exclusion = 3;
+}
+
+message DeleteMovieResponse {}
+
+message RefreshMovieMetadataRequest {
+  string id = 1;
+}
+
+message SearchMovieRequest {
+  string id = 1;
+}
+
+message SearchMovieResponse {
+  // search is the id of the search that was asked for.
+  string search = 1;
+}

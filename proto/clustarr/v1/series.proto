@@ -1,0 +1,362 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+// Series, their seasons and their episodes (ADR-0028, the data service
+// design §3A). A Series holds seasons and a season episodes, and each is
+// reached through its parent: a season by its series and number, an episode
+// by its series, season and number, or by its own id.
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// SeriesService reads, adds, changes and removes Series, reads and changes
+// their seasons and episodes, and asks for the work a person asks of them.
+// An episode comes to be from the Series' metadata, never by a call.
+service SeriesService {
+  rpc GetSeries(GetSeriesRequest) returns (Series);
+  rpc ListSeries(ListSeriesRequest) returns (ListSeriesResponse);
+  rpc CreateSeries(CreateSeriesRequest) returns (Series);
+  // UpdateSeries changes the settings its mask names.
+  rpc UpdateSeries(UpdateSeriesRequest) returns (Series);
+  // DeleteSeries asks for a Series to be removed from the library, with its
+  // files when asked. The removal is carried out after the call answers.
+  rpc DeleteSeries(DeleteSeriesRequest) returns (DeleteSeriesResponse);
+  rpc RefreshSeriesMetadata(RefreshSeriesMetadataRequest) returns (Series);
+  // SearchSeries asks for a search of the indexers for the Series' wanted
+  // episodes.
+  rpc SearchSeries(SearchSeriesRequest) returns (SearchSeriesResponse);
+
+  // ListSeasons reads a Series' seasons, in order.
+  rpc ListSeasons(ListSeasonsRequest) returns (ListSeasonsResponse);
+  rpc GetSeason(GetSeasonRequest) returns (Season);
+  // UpdateSeason sets whether a season is monitored.
+  rpc UpdateSeason(UpdateSeasonRequest) returns (Season);
+  // SearchSeason asks for a search for one season.
+  rpc SearchSeason(SearchSeasonRequest) returns (SearchSeriesResponse);
+
+  // ListEpisodes reads a Series' episodes, of one season when named, in
+  // order, a page at a time.
+  rpc ListEpisodes(ListEpisodesRequest) returns (ListEpisodesResponse);
+  // GetEpisode reads one episode with its files, by its id or by its
+  // series, season and number.
+  rpc GetEpisode(GetEpisodeRequest) returns (Episode);
+  // UpdateEpisode sets whether an episode is monitored.
+  rpc UpdateEpisode(UpdateEpisodeRequest) returns (Episode);
+  // SearchEpisode asks for a search for one episode.
+  rpc SearchEpisode(SearchEpisodeRequest) returns (SearchSeriesResponse);
+}
+
+enum SeriesType {
+  SERIES_TYPE_UNSPECIFIED = 0;
+  SERIES_TYPE_STANDARD = 1;
+  SERIES_TYPE_DAILY = 2;
+  SERIES_TYPE_ANIME = 3;
+}
+
+// EpisodeOrder is which of the provider's numberings the episodes follow.
+enum EpisodeOrder {
+  EPISODE_ORDER_UNSPECIFIED = 0;
+  EPISODE_ORDER_OFFICIAL = 1;
+  EPISODE_ORDER_DVD = 2;
+  EPISODE_ORDER_ABSOLUTE = 3;
+}
+
+enum SeriesPhase {
+  SERIES_PHASE_UNSPECIFIED = 0;
+  SERIES_PHASE_PENDING = 1;
+  SERIES_PHASE_READY = 2;
+  SERIES_PHASE_UNMONITORED = 3;
+}
+
+enum EpisodePhase {
+  EPISODE_PHASE_UNSPECIFIED = 0;
+  EPISODE_PHASE_UNAIRED = 1;
+  EPISODE_PHASE_WANTED = 2;
+  EPISODE_PHASE_DELAYED = 3;
+  EPISODE_PHASE_DOWNLOADING = 4;
+  EPISODE_PHASE_IMPORTED = 5;
+  EPISODE_PHASE_TRANSCODED = 6;
+  EPISODE_PHASE_CUTOFF_UNMET = 7;
+  EPISODE_PHASE_CUTOFF_UNEVALUATED = 8;
+  EPISODE_PHASE_UNMONITORED = 9;
+}
+
+// Series is one show in the library.
+message Series {
+  // id names the Series. It is given at creation, or made from the title
+  // and the TVDB id, and never changes.
+  string id = 1;
+
+  // What a person sets. tvdb_id is set at creation and never changes.
+  int64 tvdb_id = 2;
+  SeriesType series_type = 3;
+  bool monitored = 4;
+  // season_folder keeps each season's files in a folder of its own.
+  bool season_folder = 5;
+  EpisodeOrder episode_order = 6;
+  string quality_profile = 7;
+  string root_folder = 8;
+  string delay_profile = 9;
+  string transcode_profile = 10;
+  string subtitle_profile = 11;
+  string folder = 12;
+  repeated string tags = 13;
+
+  // What the metadata provider says. Output only.
+  string title = 20;
+  string sort_title = 21;
+  int32 year = 22;
+  string overview = 23;
+  string network = 24;
+  // air_time is the time of day it airs, as its network gives it.
+  string air_time = 25;
+  int32 runtime_minutes = 26;
+  repeated string genres = 27;
+  string certification = 28;
+  // run_status is "continuing", "ended" or "upcoming".
+  string run_status = 29;
+  google.protobuf.Timestamp first_aired = 30;
+  map<string, string> external_ids = 31;
+  repeated Image images = 32;
+  google.protobuf.Timestamp metadata_refreshed_at = 33;
+
+  // Where it stands, and its seasons. Output only.
+  SeriesState state = 40;
+  repeated Season seasons = 41;
+
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message SeriesState {
+  SeriesPhase phase = 1;
+  // path is the Series' folder on the media volume.
+  string path = 2;
+  int32 episode_count = 3;
+  int32 episode_file_count = 4;
+  int32 missing_episode_count = 5;
+  int32 downloading_episode_count = 6;
+  google.protobuf.Timestamp next_airing = 7;
+  google.protobuf.Timestamp previous_airing = 8;
+  google.protobuf.Timestamp last_searched_at = 9;
+  repeated Download downloads = 10;
+  bool delete_requested = 11;
+  string delete_error = 12;
+}
+
+// Season is one season of a Series. It is a part of its Series, not a
+// thing kept apart: its number names it, and 0 is the specials.
+message Season {
+  // series is the id of the Series it belongs to.
+  string series = 1;
+  int32 number = 2;
+  // What a person sets.
+  bool monitored = 3;
+  // Output only.
+  string title = 4;
+  repeated Image images = 5;
+  int32 episode_count = 6;
+  int32 episode_file_count = 7;
+  int64 size_bytes = 8;
+  google.protobuf.Timestamp next_airing = 9;
+}
+
+// Episode is one episode of a Series.
+message Episode {
+  string id = 1;
+  // series is the id of its Series; with season_number and episode_number
+  // it names the episode too.
+  string series = 2;
+  int32 season_number = 3;
+  int32 episode_number = 4;
+  // What a person sets.
+  bool monitored = 5;
+
+  // What the metadata provider says. Output only.
+  string title = 10;
+  string overview = 11;
+  google.protobuf.Timestamp air_date = 12;
+  int32 runtime_minutes = 13;
+  // absolute_number is the episode's number across the whole run, when the
+  // provider gives one.
+  optional int32 absolute_number = 14;
+  int64 tvdb_id = 15;
+  repeated Image images = 16;
+  // finale_type is "series", "season" or "midseason" for a finale.
+  string finale_type = 17;
+
+  // Where it stands, and its files. Output only; a list carries the files
+  // only when asked.
+  EpisodeState state = 20;
+  repeated MediaFile files = 21;
+
+  string version = 30;
+}
+
+message EpisodeState {
+  EpisodePhase phase = 1;
+  bool has_file = 2;
+  Quality file_quality = 3;
+  bool cutoff_met = 4;
+  // cutoff_reason says why a file falls short of its cutoff.
+  string cutoff_reason = 5;
+  // wrong_language says the file's sound is not in a wanted language.
+  bool wrong_language = 6;
+  DownloadPhase download_phase = 7;
+  google.protobuf.Timestamp last_searched_at = 8;
+}
+
+message GetSeriesRequest {
+  string id = 1;
+}
+
+enum SeriesOrder {
+  SERIES_ORDER_UNSPECIFIED = 0;
+  // By sort title: the default.
+  SERIES_ORDER_TITLE = 1;
+  SERIES_ORDER_YEAR = 2;
+  SERIES_ORDER_ADDED = 3;
+  // By when its next episode airs; a Series with none is last.
+  SERIES_ORDER_NEXT_AIRING = 4;
+}
+
+message ListSeriesRequest {
+  // page_size is the most Series answered: 50 when 0, 500 at most.
+  int32 page_size = 1;
+  string page_token = 2;
+  // query picks the Series whose title holds it, in any letter case.
+  string query = 3;
+  optional bool monitored = 4;
+  // series_types picks the Series of any of these types.
+  repeated SeriesType series_types = 5;
+  string root_folder = 6;
+  string quality_profile = 7;
+  SeriesOrder order_by = 8;
+  bool descending = 9;
+  bool include_total = 10;
+}
+
+message ListSeriesResponse {
+  repeated Series series = 1;
+  string next_page_token = 2;
+  int64 total = 3;
+}
+
+message CreateSeriesRequest {
+  // series carries what a person sets. title is taken as the name the id is
+  // made from when the request names no id; every other output field is
+  // refused.
+  Series series = 1;
+  // search_on_add searches for the missing episodes once they are known.
+  bool search_on_add = 2;
+}
+
+message UpdateSeriesRequest {
+  Series series = 1;
+  // update_mask names the settings to change: "monitored", "series_type",
+  // "season_folder", "episode_order", "quality_profile", "root_folder",
+  // "delay_profile", "transcode_profile", "subtitle_profile", "folder",
+  // "tags".
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteSeriesRequest {
+  string id = 1;
+  bool delete_files = 2;
+  bool add_exclusion = 3;
+}
+
+message DeleteSeriesResponse {}
+
+message RefreshSeriesMetadataRequest {
+  string id = 1;
+}
+
+message SearchSeriesRequest {
+  string id = 1;
+}
+
+message SearchSeriesResponse {
+  // search is the id of the search that was asked for.
+  string search = 1;
+}
+
+message ListSeasonsRequest {
+  string series = 1;
+}
+
+message ListSeasonsResponse {
+  repeated Season seasons = 1;
+}
+
+message GetSeasonRequest {
+  string series = 1;
+  int32 number = 2;
+}
+
+message UpdateSeasonRequest {
+  // season names the season by its series and number, and carries whether
+  // it is monitored.
+  Season season = 1;
+}
+
+message SearchSeasonRequest {
+  string series = 1;
+  int32 number = 2;
+}
+
+message ListEpisodesRequest {
+  string series = 1;
+  // season_number, when set, reads that season alone.
+  optional int32 season_number = 2;
+  // page_size is the most episodes answered: 50 when 0, 500 at most.
+  int32 page_size = 3;
+  string page_token = 4;
+  optional bool monitored = 5;
+  optional bool has_file = 6;
+  repeated EpisodePhase phases = 7;
+  // include_files answers each episode with its files.
+  bool include_files = 8;
+  bool include_total = 9;
+}
+
+message ListEpisodesResponse {
+  repeated Episode episodes = 1;
+  string next_page_token = 2;
+  int64 total = 3;
+}
+
+message GetEpisodeRequest {
+  // id names the episode; or series, season_number and episode_number do.
+  string id = 1;
+  string series = 2;
+  int32 season_number = 3;
+  int32 episode_number = 4;
+}
+
+message UpdateEpisodeRequest {
+  // episode names the episode by its id and carries whether it is monitored.
+  Episode episode = 1;
+}
+
+message SearchEpisodeRequest {
+  string id = 1;
+}

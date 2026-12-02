@@ -119,6 +119,11 @@ const (
 	// image-set stage queues (spec 2026-10-22). It lies inside
 	// FilterWorkCatalog, so the stream is unchanged.
 	FilterCatalogImageSet = "clustarr.work.catalog.imageset.>"
+	// FilterCatalogTrailers is the trailer looks and removals the
+	// remediation loop's trailers stage queues for the trailers agent
+	// (ADR-0028, the data service design §7.2). It lies inside
+	// FilterWorkCatalog, so the stream is unchanged.
+	FilterCatalogTrailers = "clustarr.work.catalog.trailers.>"
 	// FilterImportRecycle is the recycle-bin sweep the manager queues
 	// (spec 2026-10-06 §3.5.3). It lies inside FilterWorkImport, so the
 	// stream is unchanged.
@@ -149,6 +154,9 @@ const (
 	ConsumerCatalogArtworkRender = "catalog-artwork-render"
 	ConsumerCatalogMarkers       = "catalog-markers"
 	ConsumerCatalogImageSet      = "catalog-imageset"
+	// ConsumerTrailers is the trailers agent's: one item's trailer looked
+	// at, or a gone item's removed.
+	ConsumerTrailers = "trailers-look"
 	// ConsumerCatalogSegmentsPlan is catalog's; ConsumerMarkersAnalyze
 	// is markers-worker's.
 	ConsumerCatalogSegmentsPlan = "catalog-segments-plan"
@@ -679,6 +687,29 @@ func WorkArtworkRenderSubject(mediaKey string) string {
 // by the metadata agent's ConsumerCatalogImageSet.
 func WorkImageSetSubject(mediaKey string) string {
 	return "clustarr.work.catalog.imageset.normal." + tok(mediaKey)
+}
+
+// WorkTrailerLookSubject builds
+// clustarr.work.catalog.trailers.look.<kind>.<item-uid>: look at one
+// Movie's or Series' trailer (schema.TrailerLookTask), consumed by the
+// trailers agent's ConsumerTrailers.
+func WorkTrailerLookSubject(kind, itemUID string) string {
+	return "clustarr.work.catalog.trailers.look." + tok(kind) + "." + tok(itemUID)
+}
+
+// WorkTrailerForgetSubject builds
+// clustarr.work.catalog.trailers.forget.<kind>.<item-uid>: remove a gone
+// item's trailer and its record (schema.TrailerForgetTask).
+func WorkTrailerForgetSubject(kind, itemUID string) string {
+	return "clustarr.work.catalog.trailers.forget." + tok(kind) + "." + tok(itemUID)
+}
+
+// MsgIDForTrailerLook is a trailer look's Msg-Id,
+// "trailers/<kind>.<item UID>/<epoch>": the epoch is the moment of the
+// decision the look is owed for, so a look asked again while the first is
+// in hand is absorbed by the stream's duplicates window.
+func MsgIDForTrailerLook(kind, itemUID string, epoch int64) string {
+	return "trailers/" + kind + "." + itemUID + "/" + strconv.FormatInt(epoch, 10)
 }
 
 // MsgIDForImageSet is an image-set task's Msg-Id, "imageset/<item UID>/<seq>".

@@ -32,6 +32,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/prom"
 )
@@ -76,7 +77,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	var bindAddress string
 	var namespace string
 	var authMode string
-	var natsURL, libraryDSN string
+	var natsURL, libraryDSN, dataAddress string
 	var plexProvider bool
 	var plexGUIDs bool
 	var plexMusicProvider bool
@@ -107,6 +108,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"Defaults to $"+cli.EnvNATSURL+". ui never "+
 			"writes to it, so an unreachable endpoint degrades every page to placeholder art rather "+
 			"than failing the process.")
+	fs.StringVar(&dataAddress, "data-address", cli.EnvOr(cli.EnvDataAddress, ""),
+		"Address (host:port) of the manager's data service (ADR-0028), which the ui reads and writes the library through; "+
+			"its token is $"+cli.EnvDataToken+". Empty: the actions that are asked of it are refused.")
 	fs.StringVar(&libraryDSN, "library-dsn", "",
 		"Postgres address of the library store, which holds the kinds a controller creates (ADR-0024). "+
 			"It carries a password: prefer $"+library.EnvDSN+", which is read when this is empty. "+
@@ -162,6 +166,12 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		}
 		reader, waitForSync, acts, closeCluster := buildCluster(ctx, libraryDSN)
 		defer closeCluster()
+		// The manager's data service (ADR-0028): what the ui moves onto, an
+		// action and a page at a time, until it holds no client of the
+		// cluster or of the database.
+		data, closeData := buildData(ctx, dataAddress)
+		defer closeData()
+		acts = acts.WithData(actions.DataOf(data))
 		b := buildBus(ctx, natsURL)
 		defer b.close()
 		proj := buildProjection(ctx, reader, pipelineHistory, projection.WithTranscodeProgress(b.transcode))

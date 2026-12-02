@@ -3,8 +3,10 @@
 #
 #   kubectl apply -k config/trailers
 #
-# and give the ui a --plex-path-map for each root folder, so the Plex
-# provider can name the trailer files to Plex. Its ClusterRole,
+# give the manager --trailers, so it asks the agent for each item's trailer
+# (the agent reads no custom resource: ADR-0028), and give the ui a
+# --plex-path-map for each root folder, so the Plex provider can name the
+# trailer files to Plex. Its ClusterRole,
 # clustarr-agent-trailers-role, is generated with the others in config/rbac.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization

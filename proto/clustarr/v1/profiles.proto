@@ -1,0 +1,685 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// QualityProfileService is the quality profiles: which releases an item
+// takes, in what order, and when it stops upgrading.
+service QualityProfileService {
+  rpc GetQualityProfile(GetQualityProfileRequest) returns (QualityProfile);
+  // ListQualityProfiles reads them by name, a page at a time.
+  rpc ListQualityProfiles(ListQualityProfilesRequest) returns (ListQualityProfilesResponse);
+  rpc CreateQualityProfile(CreateQualityProfileRequest) returns (QualityProfile);
+  // UpdateQualityProfile replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateQualityProfile(UpdateQualityProfileRequest) returns (QualityProfile);
+  rpc DeleteQualityProfile(DeleteQualityProfileRequest) returns (DeleteQualityProfileResponse);
+}
+
+// DelayProfileService is the delay profiles.
+service DelayProfileService {
+  rpc GetDelayProfile(GetDelayProfileRequest) returns (DelayProfile);
+  // ListDelayProfiles reads them by name, a page at a time.
+  rpc ListDelayProfiles(ListDelayProfilesRequest) returns (ListDelayProfilesResponse);
+  rpc CreateDelayProfile(CreateDelayProfileRequest) returns (DelayProfile);
+  // UpdateDelayProfile replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateDelayProfile(UpdateDelayProfileRequest) returns (DelayProfile);
+  rpc DeleteDelayProfile(DeleteDelayProfileRequest) returns (DeleteDelayProfileResponse);
+}
+
+// TranscodeProfileService is the transcode profiles: what the files they
+// select are transcoded to, and on what.
+service TranscodeProfileService {
+  rpc GetTranscodeProfile(GetTranscodeProfileRequest) returns (TranscodeProfile);
+  // ListTranscodeProfiles reads them by name, a page at a time.
+  rpc ListTranscodeProfiles(ListTranscodeProfilesRequest) returns (ListTranscodeProfilesResponse);
+  rpc CreateTranscodeProfile(CreateTranscodeProfileRequest) returns (TranscodeProfile);
+  // UpdateTranscodeProfile replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateTranscodeProfile(UpdateTranscodeProfileRequest) returns (TranscodeProfile);
+  rpc DeleteTranscodeProfile(DeleteTranscodeProfileRequest) returns (DeleteTranscodeProfileResponse);
+}
+
+// SubtitleProfileService is the subtitle profiles: the subtitles the files
+// they select are to have, and how they are found.
+service SubtitleProfileService {
+  rpc GetSubtitleProfile(GetSubtitleProfileRequest) returns (SubtitleProfile);
+  // ListSubtitleProfiles reads them by name, a page at a time.
+  rpc ListSubtitleProfiles(ListSubtitleProfilesRequest) returns (ListSubtitleProfilesResponse);
+  rpc CreateSubtitleProfile(CreateSubtitleProfileRequest) returns (SubtitleProfile);
+  // UpdateSubtitleProfile replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateSubtitleProfile(UpdateSubtitleProfileRequest) returns (SubtitleProfile);
+  rpc DeleteSubtitleProfile(DeleteSubtitleProfileRequest) returns (DeleteSubtitleProfileResponse);
+}
+
+// OverlayProfileService is the poster overlay profiles.
+service OverlayProfileService {
+  rpc GetOverlayProfile(GetOverlayProfileRequest) returns (OverlayProfile);
+  // ListOverlayProfiles reads them by name, a page at a time.
+  rpc ListOverlayProfiles(ListOverlayProfilesRequest) returns (ListOverlayProfilesResponse);
+  rpc CreateOverlayProfile(CreateOverlayProfileRequest) returns (OverlayProfile);
+  // UpdateOverlayProfile replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateOverlayProfile(UpdateOverlayProfileRequest) returns (OverlayProfile);
+  rpc DeleteOverlayProfile(DeleteOverlayProfileRequest) returns (DeleteOverlayProfileResponse);
+}
+
+// ProfileMediaKind is the kind of media a quality profile ranks.
+enum ProfileMediaKind {
+  PROFILE_MEDIA_KIND_UNSPECIFIED = 0;
+  PROFILE_MEDIA_KIND_VIDEO = 1;
+  PROFILE_MEDIA_KIND_MUSIC = 2;
+  PROFILE_MEDIA_KIND_BOOK = 3;
+  PROFILE_MEDIA_KIND_AUDIOBOOK = 4;
+  PROFILE_MEDIA_KIND_COMIC = 5;
+}
+
+// ProperPolicy is what a proper or a repack of a release held is worth.
+enum ProperPolicy {
+  PROPER_POLICY_UNSPECIFIED = 0;
+  PROPER_POLICY_PREFER_AND_UPGRADE = 1;
+  PROPER_POLICY_DO_NOT_UPGRADE = 2;
+  PROPER_POLICY_DO_NOT_PREFER = 3;
+}
+
+// SizeTable is the table of sizes a release is held to.
+enum SizeTable {
+  SIZE_TABLE_UNSPECIFIED = 0;
+  SIZE_TABLE_MOVIE = 1;
+  SIZE_TABLE_SERIES = 2;
+  SIZE_TABLE_ANIME = 3;
+  SIZE_TABLE_NONE = 4;
+}
+
+enum PreferredProtocol {
+  PREFERRED_PROTOCOL_UNSPECIFIED = 0;
+  PREFERRED_PROTOCOL_USENET = 1;
+  PREFERRED_PROTOCOL_TORRENT = 2;
+  PREFERRED_PROTOCOL_ANY = 3;
+}
+
+// QualityTier is one step of a profile's ladder: the qualities that are
+// worth the same, best tier first.
+message QualityTier {
+  string name = 1;
+  repeated string qualities = 2;
+  // last_resort marks a tier taken only when nothing better is to be had.
+  bool last_resort = 3;
+}
+
+message FormatScore {
+  string format = 1;
+  int32 score = 2;
+}
+
+// SizeLimit bounds one quality's size, each a quantity of megabytes a
+// minute: "2.5", "40".
+message SizeLimit {
+  string quality = 1;
+  optional string min_mb_per_minute = 2;
+  optional string preferred_mb_per_minute = 3;
+  optional string max_mb_per_minute = 4;
+}
+
+// BitrateLimit bounds the bitrate of a resolution, each a quantity of
+// bits a second: "8M".
+message BitrateLimit {
+  int32 resolution = 1;
+  optional string min = 2;
+  optional string max = 3;
+}
+
+// AudioPolicy is the audio languages an item's file is to have.
+message AudioPolicy {
+  repeated string languages = 1;
+  // graft adds a missing language's track from another release.
+  bool graft = 2;
+  // default is the language of the track played by default.
+  string default = 3;
+  bool complete_first = 4;
+}
+
+message QualityProfile {
+  string id = 1;
+  ProfileMediaKind media_kind = 2;
+  // built_in marks a profile the installation seeds and keeps current.
+  bool built_in = 3;
+  repeated QualityTier tiers = 4;
+  // cutoff is the tier at which upgrades stop.
+  string cutoff = 5;
+  optional bool upgrade_allowed = 6;
+  int32 min_format_score = 7;
+  int32 cutoff_format_score = 8;
+  int32 min_upgrade_format_score = 9;
+  // score_set names the catalogue's set of format scores; empty for the
+  // default.
+  string score_set = 10;
+  repeated string enabled_format_groups = 11;
+  // format_scores are scores set here over the score set's.
+  repeated FormatScore format_scores = 12;
+  repeated string last_resort_formats = 13;
+  // language is the release language wanted: an ISO 639 code, "original"
+  // or "any".
+  string language = 14;
+  AudioPolicy audio = 15;
+  ProperPolicy proper_policy = 16;
+  SizeTable size_table = 17;
+  repeated SizeLimit size_limits = 18;
+  repeated BitrateLimit bitrate_limits = 19;
+  PreferredProtocol preferred_protocol = 20;
+  bool prefer_smallest = 21;
+
+  // state is output only.
+  QualityProfileState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message QualityProfileState {
+  repeated Condition conditions = 1;
+  string catalogue_version = 2;
+  int32 resolved_formats = 3;
+  // quality_order is every quality of the profile, best first.
+  repeated string quality_order = 4;
+  string hash = 5;
+}
+
+enum DelayProtocol {
+  DELAY_PROTOCOL_UNSPECIFIED = 0;
+  DELAY_PROTOCOL_USENET = 1;
+  DELAY_PROTOCOL_TORRENT = 2;
+}
+
+// DelayProfile holds a release back for a time, so a better one may come.
+message DelayProfile {
+  string id = 1;
+  optional bool enable_usenet = 2;
+  optional bool enable_torrent = 3;
+  DelayProtocol preferred_protocol = 4;
+  int32 usenet_delay_minutes = 5;
+  int32 torrent_delay_minutes = 6;
+  optional bool bypass_if_highest_quality = 7;
+  optional bool bypass_if_above_format_score = 8;
+  int32 minimum_format_score = 9;
+  // order ranks the profiles that match an item's tags; lowest first.
+  int32 order = 10;
+  repeated string tags = 11;
+
+  // state is output only.
+  DelayProfileState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message DelayProfileState {
+  repeated Condition conditions = 1;
+  int32 pending_count = 2;
+}
+
+enum TranscodeContainer {
+  TRANSCODE_CONTAINER_UNSPECIFIED = 0;
+  TRANSCODE_CONTAINER_MKV = 1;
+  TRANSCODE_CONTAINER_MP4 = 2;
+}
+
+// Hardware is the class of encoder a transcode runs on.
+enum Hardware {
+  HARDWARE_UNSPECIFIED = 0;
+  HARDWARE_CPU = 1;
+  HARDWARE_NVIDIA = 2;
+  HARDWARE_INTEL = 3;
+  HARDWARE_AUTO = 4;
+  HARDWARE_GPU = 5;
+}
+
+message TranscodeAudio {
+  repeated string languages = 1;
+}
+
+message TranscodeSubtitles {
+  repeated string languages = 1;
+}
+
+// TranscodePolicy is which files are transcoded and what becomes of the
+// source.
+message TranscodePolicy {
+  int32 max_video_bitrate_kbps = 1;
+  // keep_codecs are the video codecs left as they are.
+  repeated string keep_codecs = 2;
+  google.protobuf.Duration min_duration = 3;
+  optional int32 max_output_to_source_percent = 4;
+  optional bool replace_source = 5;
+  optional bool recycle_bin = 6;
+}
+
+message TranscodeGpu {
+  int32 count = 1;
+  string runtime_class_name = 2;
+  map<string, string> node_selector = 3;
+  repeated Toleration tolerations = 4;
+}
+
+message TranscodeChunking {
+  bool enabled = 1;
+}
+
+message TranscodeProfile {
+  string id = 1;
+  // default marks the profile of the files no other profile selects.
+  bool default = 2;
+  LabelSelector selector = 3;
+  TranscodeContainer container = 4;
+  optional int32 quality = 5;
+  Hardware hardware = 6;
+  TranscodeAudio audio = 7;
+  TranscodeSubtitles subtitles = 8;
+  TranscodePolicy policy = 9;
+  Resources resources = 10;
+  TranscodeGpu gpu = 11;
+  // scratch is the working space a transcode may use: "20Gi".
+  string scratch = 12;
+  int32 priority = 13;
+  int32 max_concurrent = 14;
+  google.protobuf.Duration active_deadline = 15;
+  int32 ttl_seconds_after_finished = 16;
+  TranscodeChunking chunking = 17;
+
+  // state is output only.
+  TranscodeProfileState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+// EncoderLimit is what one node's encoder of a class can do.
+message EncoderLimit {
+  Hardware class = 1;
+  string node = 2;
+  repeated string nvdec = 3;
+  int32 video_engines = 4;
+  optional bool healthy = 5;
+  string message = 6;
+}
+
+message TranscodeProfileState {
+  string hash = 1;
+  int32 matching_files = 2;
+  int32 pending_jobs = 3;
+  int32 running_jobs = 4;
+  int32 waiting_files = 5;
+  repeated EncoderLimit encoder_limits = 6;
+  repeated Condition conditions = 7;
+}
+
+// HearingImpaired is whether a language's subtitles are to be for the
+// hearing impaired.
+enum HearingImpaired {
+  HEARING_IMPAIRED_UNSPECIFIED = 0;
+  HEARING_IMPAIRED_REQUIRED = 1;
+  HEARING_IMPAIRED_PREFER = 2;
+  HEARING_IMPAIRED_EXCLUDED = 3;
+}
+
+// HearingImpairedExtension is the mark such a subtitle's file name takes.
+enum HearingImpairedExtension {
+  HEARING_IMPAIRED_EXTENSION_UNSPECIFIED = 0;
+  HEARING_IMPAIRED_EXTENSION_SDH = 1;
+  HEARING_IMPAIRED_EXTENSION_HI = 2;
+  HEARING_IMPAIRED_EXTENSION_CC = 3;
+}
+
+// SubtitleMod is one cleaning applied to a subtitle kept.
+enum SubtitleMod {
+  SUBTITLE_MOD_UNSPECIFIED = 0;
+  SUBTITLE_MOD_REMOVE_HI = 1;
+  SUBTITLE_MOD_REMOVE_TAGS = 2;
+  SUBTITLE_MOD_OCR_FIXES = 3;
+  SUBTITLE_MOD_COMMON = 4;
+  SUBTITLE_MOD_FIX_UPPERCASE = 5;
+  SUBTITLE_MOD_REVERSE_RTL = 6;
+  SUBTITLE_MOD_COLOR = 7;
+}
+
+enum SubtitleSyncTool {
+  SUBTITLE_SYNC_TOOL_UNSPECIFIED = 0;
+  SUBTITLE_SYNC_TOOL_FFSUBSYNC = 1;
+  SUBTITLE_SYNC_TOOL_ALASS = 2;
+}
+
+// SubtitleLanguage is one subtitle a file is to have.
+message SubtitleLanguage {
+  // key names it within the profile; cutoff names a key.
+  string key = 1;
+  string language = 2;
+  bool forced = 3;
+  HearingImpaired hi = 4;
+  // audio_exclude skips it when the file's audio is in the language;
+  // audio_only_include wants it only then.
+  bool audio_exclude = 5;
+  bool audio_only_include = 6;
+}
+
+// ScorePercent is a score out of 100, for an episode and for a movie.
+message ScorePercent {
+  int32 episode = 1;
+  int32 movie = 2;
+}
+
+message SubtitleEmbedded {
+  optional bool extract = 1;
+  bool ignore_pgs = 2;
+  bool ignore_vob_sub = 3;
+  bool ignore_ass = 4;
+  optional bool skip_commentary = 5;
+}
+
+message SubtitleSearch {
+  google.protobuf.Duration interval = 1;
+  google.protobuf.Duration adaptive_delay = 2;
+  google.protobuf.Duration adaptive_delta = 3;
+}
+
+message SubtitleUpgrade {
+  optional bool enabled = 1;
+  google.protobuf.Duration interval = 2;
+  int32 lookback_days = 3;
+  int32 min_delta_points = 4;
+}
+
+message SubtitleSync {
+  bool enabled = 1;
+  SubtitleSyncTool tool = 2;
+  ScorePercent threshold_percent = 3;
+  int32 max_offset_seconds = 4;
+  optional bool gss = 5;
+  optional bool no_fix_framerate = 6;
+}
+
+message SubtitleWhisper {
+  bool enabled = 1;
+  // provider is the id of the SubtitleProvider that transcribes.
+  string provider = 2;
+}
+
+message SubtitleProfile {
+  string id = 1;
+  bool default = 2;
+  LabelSelector selector = 3;
+  repeated SubtitleLanguage languages = 4;
+  optional string cutoff = 5;
+  repeated string must_contain = 6;
+  repeated string must_not_contain = 7;
+  bool original_format = 8;
+  HearingImpairedExtension hi_extension = 9;
+  repeated string language_equals = 10;
+  ScorePercent min_score_percent = 11;
+  SubtitleEmbedded embedded = 12;
+  SubtitleSearch search = 13;
+  SubtitleUpgrade upgrade = 14;
+  SubtitleSync sync = 15;
+  SubtitleWhisper whisper = 16;
+  repeated SubtitleMod mods = 17;
+  // providers are the ids of the SubtitleProviders asked, in order; empty
+  // for every enabled one.
+  repeated string providers = 18;
+
+  // state is output only.
+  SubtitleProfileState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message SubtitleProfileState {
+  repeated string wanted_keys = 1;
+  int32 matching_files = 2;
+  repeated Condition conditions = 3;
+}
+
+// OverlayCorner is the corner of a poster the rating badges are drawn in.
+enum OverlayCorner {
+  OVERLAY_CORNER_UNSPECIFIED = 0;
+  OVERLAY_CORNER_BOTTOM_RIGHT = 1;
+  OVERLAY_CORNER_BOTTOM_LEFT = 2;
+  OVERLAY_CORNER_TOP_RIGHT = 3;
+  OVERLAY_CORNER_TOP_LEFT = 4;
+}
+
+// OverlayAnime is whether a profile is for anime alone, or for all but it.
+enum OverlayAnime {
+  OVERLAY_ANIME_UNSPECIFIED = 0;
+  OVERLAY_ANIME_ONLY = 1;
+  OVERLAY_ANIME_EXCLUDE = 2;
+}
+
+message OverlayBadge {
+  // source is the rating's source: "imdb", "tmdb",
+  // "rottenTomatoesCritic", ...
+  string source = 1;
+}
+
+// OverlayGeometry is the size of a badge and its parts, in hundredths of
+// the poster's width.
+message OverlayGeometry {
+  optional int32 width_percent = 1;
+  optional int32 radius_percent = 2;
+  optional int32 padding_percent = 3;
+  optional int32 logo_percent = 4;
+  optional int32 score_percent = 5;
+  optional int32 opacity_percent = 6;
+}
+
+// OverlayProfile draws rating badges on the posters of the items it
+// selects.
+message OverlayProfile {
+  string id = 1;
+  LabelSelector selector = 2;
+  repeated MediaKind kinds = 3;
+  OverlayAnime anime = 4;
+  repeated OverlayBadge badges = 5;
+  OverlayCorner corner = 6;
+  OverlayGeometry geometry = 7;
+  OverlayGeometry compact_geometry = 8;
+
+  // state is output only.
+  OverlayProfileState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message OverlayProfileState {
+  string hash = 1;
+  int32 selected = 2;
+  repeated Condition conditions = 3;
+}
+
+message GetQualityProfileRequest {
+  string id = 1;
+}
+
+message ListQualityProfilesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListQualityProfilesResponse {
+  repeated QualityProfile quality_profiles = 1;
+  string next_page_token = 2;
+}
+
+message CreateQualityProfileRequest {
+  // quality_profile carries its id and its settings; its state is ignored.
+  QualityProfile quality_profile = 1;
+}
+
+message UpdateQualityProfileRequest {
+  // quality_profile names it by its id and carries its settings: a setting left out
+  // is cleared.
+  QualityProfile quality_profile = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteQualityProfileRequest {
+  string id = 1;
+}
+
+message DeleteQualityProfileResponse {}
+
+message GetDelayProfileRequest {
+  string id = 1;
+}
+
+message ListDelayProfilesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListDelayProfilesResponse {
+  repeated DelayProfile delay_profiles = 1;
+  string next_page_token = 2;
+}
+
+message CreateDelayProfileRequest {
+  // delay_profile carries its id and its settings; its state is ignored.
+  DelayProfile delay_profile = 1;
+}
+
+message UpdateDelayProfileRequest {
+  // delay_profile names it by its id and carries its settings: a setting left out
+  // is cleared.
+  DelayProfile delay_profile = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteDelayProfileRequest {
+  string id = 1;
+}
+
+message DeleteDelayProfileResponse {}
+
+message GetTranscodeProfileRequest {
+  string id = 1;
+}
+
+message ListTranscodeProfilesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListTranscodeProfilesResponse {
+  repeated TranscodeProfile transcode_profiles = 1;
+  string next_page_token = 2;
+}
+
+message CreateTranscodeProfileRequest {
+  // transcode_profile carries its id and its settings; its state is ignored.
+  TranscodeProfile transcode_profile = 1;
+}
+
+message UpdateTranscodeProfileRequest {
+  // transcode_profile names it by its id and carries its settings: a setting left out
+  // is cleared.
+  TranscodeProfile transcode_profile = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteTranscodeProfileRequest {
+  string id = 1;
+}
+
+message DeleteTranscodeProfileResponse {}
+
+message GetSubtitleProfileRequest {
+  string id = 1;
+}
+
+message ListSubtitleProfilesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListSubtitleProfilesResponse {
+  repeated SubtitleProfile subtitle_profiles = 1;
+  string next_page_token = 2;
+}
+
+message CreateSubtitleProfileRequest {
+  // subtitle_profile carries its id and its settings; its state is ignored.
+  SubtitleProfile subtitle_profile = 1;
+}
+
+message UpdateSubtitleProfileRequest {
+  // subtitle_profile names it by its id and carries its settings: a setting left out
+  // is cleared.
+  SubtitleProfile subtitle_profile = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteSubtitleProfileRequest {
+  string id = 1;
+}
+
+message DeleteSubtitleProfileResponse {}
+
+message GetOverlayProfileRequest {
+  string id = 1;
+}
+
+message ListOverlayProfilesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListOverlayProfilesResponse {
+  repeated OverlayProfile overlay_profiles = 1;
+  string next_page_token = 2;
+}
+
+message CreateOverlayProfileRequest {
+  // overlay_profile carries its id and its settings; its state is ignored.
+  OverlayProfile overlay_profile = 1;
+}
+
+message UpdateOverlayProfileRequest {
+  // overlay_profile names it by its id and carries its settings: a setting left out
+  // is cleared.
+  OverlayProfile overlay_profile = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteOverlayProfileRequest {
+  string id = 1;
+}
+
+message DeleteOverlayProfileResponse {}

@@ -585,6 +585,16 @@ securityContext:
 # (ADR-0016), writes every status (ADR-0019) and serves the External Metrics
 # API.
 manager:
+  # The data service (ADR-0028): the manager's data layer -- the library
+  # store behind its byte cache, and the custom resources -- on gRPC
+  # (clustarr.data.v1), for the ui and any other workload that reads or
+  # writes what the manager holds. Every manager replica serves it behind
+  # the <release>-clustarr-manager-data Service, and a caller carries the token the
+  # chart generates once into the <release>-clustarr-manager-data-token Secret
+  # (key "token"). Disabled, the manager serves none (--data-bind-address=0).
+  data:
+    enabled: true
+    port: 9090
   # Transcode admission per hardware class (--slots): class=count pairs.
   slots: cpu=2,nvidia=1,intel=1
   # GIDs of the host group owning /dev/dri/renderD* on the Intel GPU nodes

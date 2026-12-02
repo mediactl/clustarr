@@ -1,0 +1,96 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "clustarr/v1/profiles.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// FileService is the files of the library and what a person asks of one:
+// of its transcode, its subtitles and its probe. A file is made when it is
+// imported and goes when its item does; it is read here, and with the item
+// it is of (a movie's files, an album's tracks). Every request is carried
+// out after the call answers.
+service FileService {
+  rpc GetFile(GetFileRequest) returns (MediaFile);
+  // ListFiles reads the files of one item, in the order of their paths.
+  rpc ListFiles(ListFilesRequest) returns (ListFilesResponse);
+  // RetryTranscode has a transcode that failed, or was skipped, tried again.
+  rpc RetryTranscode(RetryTranscodeRequest) returns (MediaFile);
+  // CancelTranscode withdraws a file's transcode, running or waiting.
+  rpc CancelTranscode(CancelTranscodeRequest) returns (MediaFile);
+  // SetTranscodeOptions sets what a person asks of a file's transcode,
+  // each a standing setting: the ones the request carries are set, the
+  // ones it leaves unset are left.
+  rpc SetTranscodeOptions(SetTranscodeOptionsRequest) returns (MediaFile);
+  // SearchSubtitles has the file's subtitles searched for now.
+  rpc SearchSubtitles(SearchSubtitlesRequest) returns (MediaFile);
+  // ReprobeFile has the file probed again.
+  rpc ReprobeFile(ReprobeFileRequest) returns (MediaFile);
+}
+
+message GetFileRequest {
+  string id = 1;
+}
+
+message ListFilesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  // media_kind and media name the item whose files are read.
+  MediaKind media_kind = 3;
+  string media = 4;
+}
+
+message ListFilesResponse {
+  repeated MediaFile files = 1;
+  string next_page_token = 2;
+}
+
+message RetryTranscodeRequest {
+  string id = 1;
+}
+
+message CancelTranscodeRequest {
+  string id = 1;
+}
+
+message SetTranscodeOptionsRequest {
+  string id = 1;
+  // suspended holds the file out of the queue.
+  optional bool suspended = 2;
+  // priority orders the queue, higher first.
+  optional int32 priority = 3;
+  // clear_priority leaves the file's place to its profile.
+  bool clear_priority = 4;
+  // hardware is the encoder to use from the next attempt.
+  Hardware hardware = 5;
+  // clear_hardware leaves the encoder to the file's profile.
+  bool clear_hardware = 6;
+  // excluded keeps the file as it is: never transcoded.
+  optional bool excluded = 7;
+  // upgradeable lets a better release replace a file already transcoded.
+  optional bool upgradeable = 8;
+}
+
+message SearchSubtitlesRequest {
+  string id = 1;
+}
+
+message ReprobeFileRequest {
+  string id = 1;
+}

@@ -58,6 +58,7 @@ import (
 	replayactuator "github.com/mediactl/clustarr/app/remediation/replay"
 	searchstage "github.com/mediactl/clustarr/app/remediation/search"
 	"github.com/mediactl/clustarr/app/remediation/subtitles"
+	trailersstage "github.com/mediactl/clustarr/app/remediation/trailers"
 	"github.com/mediactl/clustarr/app/remediation/transcode"
 	"github.com/mediactl/clustarr/app/transcode/admission"
 	"github.com/mediactl/clustarr/app/transcode/controller/pool"
@@ -77,6 +78,10 @@ import (
 // Options is what the loop's registration takes.
 type Options struct {
 	k8s.Options
+	// Trailers registers the trailers stage and the removal of gone items'
+	// trailers (--trailers): set where the trailers agent runs, since a
+	// look asked of no agent is a task nobody takes.
+	Trailers bool
 	// Progress, when set, is told what the loop does that a start needs to
 	// know (the store's writer through StoreProgress): each pass's due
 	// time, the keys owed, the cursors. Nil records nothing.
@@ -229,6 +234,13 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	if !ok {
 		return errors.New("remediation: the subtitle backlog gate needs a bus with a StreamAdmin")
 	}
+	if o.Trailers {
+		// A deleted item is passed by no stage: its trailer is found gone
+		// by comparing the records with the library, once an hour.
+		if err := mgr.Add(&trailersstage.Forgetter{Reader: mgr.GetClient(), Bus: bus, Namespace: o.Namespace, Now: clock}); err != nil {
+			return fmt.Errorf("remediation: trailers of gone items: %w", err)
+		}
+	}
 	backlog := remediation.NewCaptionBacklog(admin, clock)
 	if err := mgr.Add(backlog); err != nil {
 		return fmt.Errorf("remediation: subtitle backlog gate: %w", err)
@@ -351,6 +363,14 @@ func Stages(d Deps) []remediation.ItemStage {
 	stages = append(stages, nfostage.New(nfostage.Options{
 		Reader: d.Manager.GetClient(), Bus: d.Env.Bus, Dispatch: d.Options.Dispatch,
 	}))
+	// The trailers stage (ADR-0028, the data service design §7.2): the
+	// look a Movie or Series is owed, handed to the trailers agent with
+	// what it reads of the item.
+	if d.Options.Trailers {
+		stages = append(stages, trailersstage.New(trailersstage.Options{
+			Reader: d.Manager.GetClient(), Bus: d.Env.Bus, Dispatch: d.Options.Dispatch,
+		}))
+	}
 	return stages
 }
 

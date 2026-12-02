@@ -23,8 +23,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // movies and 390 of 541 shows).
 //
 // One entry per item lives in the clustarr-trailers KV bucket, keyed by the
-// item's kind and uid. The trailers agent is the bucket's only writer; the
-// ui reads it. The package links no Kubernetes client.
+// item's kind and uid. The trailers agent is the bucket's only writer: an
+// entry is its answer to a look the manager asked of it (ADR-0028), and
+// names the item so the manager is woken by it. The ui reads it. The
+// package links no Kubernetes client.
 package trailers
 
 import (
@@ -77,11 +79,27 @@ type Video struct {
 	Provider string `json:"provider,omitempty"`
 }
 
+// Item names the Movie or Series an entry is of: its Kind ("Movie",
+// "Series"), namespace, name and uid, in the form every record the manager
+// is woken by names its item (schema.ItemRef).
+type Item struct {
+	Kind      string `json:"kind"`
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name"`
+	UID       string `json:"uid,omitempty"`
+}
+
 // Entry is one item's trailer record.
 type Entry struct {
+	// Item is the item the entry is of; nil on an entry written before
+	// entries named theirs.
+	Item  *Item `json:"item,omitempty"`
 	State State `json:"state"`
 	// CheckedAt is when the state was decided.
 	CheckedAt time.Time `json:"checkedAt"`
+	// VerifiedAt is when a ready entry's file was last found where it
+	// lies; zero until it has been looked for.
+	VerifiedAt time.Time `json:"verifiedAt,omitzero"`
 	// Video is the video picked, for a ready or failed entry.
 	Video *Video `json:"video,omitempty"`
 
@@ -137,6 +155,8 @@ func File(rootFolder, kind, uid string) string {
 // How long a decision stands before the item is looked at again, and how
 // a failed fetch backs off.
 const (
+	// VerifyEvery is how often a ready trailer's file is looked for.
+	VerifyEvery = 6 * time.Hour
 	// PlexRecheck: Plex's service may drop a trailer it held.
 	PlexRecheck = 30 * 24 * time.Hour
 	// NoneRecheck: a provider gains a trailer for a new title.
@@ -160,25 +180,33 @@ func RetryAfter(attempts int) time.Duration {
 	return d
 }
 
-// Due is whether an entry's decision has lapsed at now and the item is to
-// be looked at again. A ready entry never lapses: its file is checked
-// where it lies.
-func (e Entry) Due(now time.Time) bool {
+// DueAt is when an entry's decision lapses and the item is to be looked at
+// again: a ready entry's when its file is next looked for, the others' when
+// what they found may have changed. It is the zero time, which is always
+// past, for a state that is none of these.
+func (e Entry) DueAt() time.Time {
 	switch e.State {
 	case StateReady:
-		return false
+		at := e.CheckedAt
+		if e.VerifiedAt.After(at) {
+			at = e.VerifiedAt
+		}
+		return at.Add(VerifyEvery)
 	case StatePlex:
-		return now.Sub(e.CheckedAt) >= PlexRecheck
+		return e.CheckedAt.Add(PlexRecheck)
 	case StateNone:
-		return now.Sub(e.CheckedAt) >= NoneRecheck
+		return e.CheckedAt.Add(NoneRecheck)
 	case StateFailed:
 		if e.Attempts >= MaxAttempts {
-			return now.Sub(e.CheckedAt) >= NoneRecheck
+			return e.CheckedAt.Add(NoneRecheck)
 		}
-		return !now.Before(e.RetryAt)
+		return e.RetryAt
 	}
-	return true
+	return time.Time{}
 }
+
+// Due is whether an entry's decision has lapsed at now.
+func (e Entry) Due(now time.Time) bool { return !now.Before(e.DueAt()) }
 
 // keyPattern is a video id a site URL is built from: nothing that could be
 // read as an option or a path.

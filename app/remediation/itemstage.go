@@ -60,12 +60,18 @@ const (
 	// agent, once per change of the rendered documents (2026-11-10 design
 	// §8.2); last, since it reads the artwork the stages before it fetch.
 	StageNFO ItemStageName = "nfo"
+	// StageTrailers asks the trailers agent for a look at a Movie's or
+	// Series' trailer when one is owed, each task carrying what the look
+	// reads of the item (ADR-0028, the data service design §7.2). It
+	// writes no status and reads no other stage's; registered only where
+	// the trailers agent runs.
+	StageTrailers ItemStageName = "trailers"
 )
 
 // StageOrder: grab decides new entries from candidates, downloads runs the
 // state machine over stored and new entries, search reads the downloads
 // outcome (redownloads, R25), then metadata, artwork and overlay.
-var StageOrder = []ItemStageName{StageGrab, StageDownloads, StageSearch, StageMetadata, StageImageSet, StageArtwork, StageOverlay, StageNFO}
+var StageOrder = []ItemStageName{StageGrab, StageDownloads, StageSearch, StageMetadata, StageImageSet, StageArtwork, StageOverlay, StageNFO, StageTrailers}
 
 // setOrder is the order the other managers' sets apply in, each
 // preconditioned on the resourceVersion the one before returned (§7.0).

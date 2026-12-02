@@ -36,6 +36,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -140,7 +141,9 @@ func movieFixture(t *testing.T, withActions bool) (*ui.Server, client.Client) {
 		},
 	}
 	if withActions {
-		opts.Actions = actions.New(c)
+		// The actions as cmd/ui builds them: the cluster writer, and the
+		// manager's data service, served here over the same objects.
+		opts.Actions = actions.New(c).WithData(actions.DataOf(datatest.Serve(t, c, datatest.Options{Namespace: "default"})))
 	}
 	return ui.NewServer(t.Context(), opts), c
 }

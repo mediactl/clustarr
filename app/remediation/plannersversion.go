@@ -51,6 +51,7 @@ var plannerVersions = map[string]int{
 	"stage/" + string(StageArtwork):       1,
 	"stage/" + string(StageOverlay):       1,
 	"stage/" + string(StageNFO):           1,
+	"stage/" + string(StageTrailers):      1,
 	"item/" + string(KindMovie):           1,
 	"item/" + string(KindSeries):          1,
 	"item/" + string(KindEpisode):         1,

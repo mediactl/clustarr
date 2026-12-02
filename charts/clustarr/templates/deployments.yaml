@@ -75,6 +75,20 @@ creates those at runtime, owned by the object that asked for them.
 {{- $workers := .Values.placement.profiles.workers }}
 {{- $managerArgs = append $managerArgs (printf "--worker-placement=%s" (toJson (dict "nodeAffinity" ($workers.nodeAffinity | default list) "tolerations" ($workers.tolerations | default list)))) }}
 {{- end }}
+{{- /* The data service (ADR-0028): the manager's data layer on gRPC, on
+       every replica, behind the <fullname>-manager-data Service; its callers carry
+       the token of templates/data.yaml. */}}
+{{- if .Values.manager.data.enabled }}
+{{- $managerArgs = append $managerArgs (printf "--data-bind-address=:%d" (int .Values.manager.data.port)) }}
+{{- $managerEnv = append $managerEnv (dict "name" "CLUSTARR_DATA_TOKEN" "valueFrom" (dict "secretKeyRef" (dict "name" (printf "%s-manager-data-token" $fullname) "key" "token"))) }}
+{{- else }}
+{{- $managerArgs = append $managerArgs "--data-bind-address=0" }}
+{{- end }}
+{{- /* The manager asks the trailers agent for each item's trailer only
+       where that agent runs (ADR-0028). */}}
+{{- if .Values.agents.trailers.enabled }}
+{{- $managerArgs = append $managerArgs "--trailers" }}
+{{- end }}
 {{- /* Memory (control-plane placement design §5.4.1): pprof to profile it,
        and the cache scoped to the release's namespace. */}}
 {{- with .Values.manager.pprofBindAddress }}
@@ -203,9 +217,9 @@ creates those at runtime, owned by the object that asked for them.
       "data" true "index" false "strategy" "" "grace" 115 "automemlimit" "0.60") }}
 {{- end }}{{ end }}
 {{- with .Values.agents.trailers }}{{ if .enabled }}
-{{- /* Exactly one, Recreate: the sweeper is the clustarr-trailers bucket's
-       only writer (ADR-0023). It fetches in process on the native image
-       (ADR-0026); a fetch is assembled in /tmp. */}}
+{{- /* Exactly one, Recreate: its one handler is the clustarr-trailers
+       bucket's only writer (ADR-0023). It fetches in process on the native
+       image (ADR-0026); a fetch is assembled in /tmp. */}}
 {{- include "clustarr.workload" (dict
       "root" $ "component" "agent-trailers" "values" .
       "image" "native" "command" "/usr/bin/agent" "args" (list "--domain=trailers")
@@ -356,6 +370,18 @@ spec:
               fieldPath: metadata.namespace
         - name: NATS_URL
           value: {{ include "clustarr.natsUrl" $ | quote }}
+        {{- /* The manager's data service (ADR-0028): what the ui reads and
+               writes the library through, with the token the manager asks
+               for (templates/data.yaml). */}}
+        {{- if .Values.manager.data.enabled }}
+        - name: CLUSTARR_DATA_ADDRESS
+          value: {{ printf "%s-manager-data.%s.svc:%d" (include "clustarr.fullname" $) .Release.Namespace (int .Values.manager.data.port) | quote }}
+        - name: CLUSTARR_DATA_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "clustarr.fullname" $ }}-manager-data-token
+              key: token
+        {{- end }}
         {{- /* The library store (ADR-0024), as the ui's role. */}}
         {{- include "clustarr.libraryEnv" (dict "root" $ "who" "ui") | nindent 8 }}
         {{- /* ui.automemlimit: the share of resources.limits.memory the ui

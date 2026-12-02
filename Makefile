@@ -125,6 +125,25 @@ brand-gate: ## Fail if a retired *arr brand name appears outside the records.
 templ: ## Regenerate ui/views/*_templ.go and ui/components/*/*_templ.go from their .templ sources.
 	go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate
 
+# The data service's API (ADR-0028): proto/clustarr/v1/*.proto (package
+# clustarr.v1) into pkg/data/pb. The generated files are committed, as templ's are. protoc
+# is the system's (libprotoc 36.1 made the committed files); its two Go
+# plugins are installed here at pinned versions -- protoc-gen-go at the
+# version go.mod holds google.golang.org/protobuf at, so the generated code
+# and its runtime agree.
+PROTOC_GEN_GO_VERSION ?= v1.36.12
+PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
+PROTO_MODULE := github.com/mediactl/clustarr
+
+.PHONY: proto
+proto: ## Regenerate pkg/data/pb from proto/ (needs protoc on PATH).
+	GOBIN=$(GOBIN) go install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
+	GOBIN=$(GOBIN) go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@$(PROTOC_GEN_GO_GRPC_VERSION)
+	PATH="$(GOBIN):$$PATH" protoc -I proto \
+		--go_out=. --go_opt=module=$(PROTO_MODULE) \
+		--go-grpc_out=. --go-grpc_opt=module=$(PROTO_MODULE) \
+		proto/clustarr/v1/*.proto
+
 # Tailwind's standalone CLI is a platform binary, not a Go module -- Phase G
 # ruling R4 (docs/superpowers/plans/2026-09-23-phase-g-parity.md) is no Node
 # and no new Go dependency for a CSS build step. Pinned to v4.3.3 (the

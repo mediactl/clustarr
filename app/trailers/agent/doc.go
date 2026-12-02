@@ -22,18 +22,25 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // Plex's metadata service has no trailer for about a third of a library
 // (talos, 2026-11-17: 203 of 1,273 movies, 390 of 541 shows), while TMDB
 // and TheTVDB name one for most -- by its page on YouTube, which Plex
-// cannot play. The domain passes over the catalog (Sweeper): for an item
-// Plex has no trailer for it asks the metadata gateway which videos are
-// named, fetches the pick (pkg/ytfetch, ADR-0026), joins its picture and
+// cannot play. The manager hands the domain one look at a time (Looker):
+// for an item Plex has no trailer for it asks the metadata gateway which
+// videos are named, fetches the pick (pkg/ytfetch, ADR-0026), joins its picture and
 // sound (engine.MuxPair), all in process, places the MP4 under the item's
 // root folder at .clustarr/trailers/, and records it in the
 // clustarr-trailers bucket. The
 // ui's Plex provider answers that file as the item's trailer
 // (ui/plex/extras.go), and PMS plays it as a local part.
 //
-// The domain writes no Kubernetes object and reads Movies, Series and
-// RootFolders through the agent's cache. It is one replica: the sweeper is
-// the bucket's only writer.
+// The domain writes no Kubernetes object and reads none (ADR-0028, the
+// data service design §7.2): the remediation loop's trailers stage decides
+// which item is owed a look and publishes a task carrying what the look
+// reads of it; the domain is that consumer's handler, and its record is
+// its answer. It is one replica: its handler is the bucket's only writer.
 package agent
 
+// The role below is no longer read through: the domain reads its tasks. It
+// stays until the installers render an identity with no role (each
+// identity has a generated one today, test/guards'
+// TestEachServiceAccountHoldsExactlyItsOwnRole), which is the step that
+// removes it.
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series;rootfolders,verbs=get;list;watch

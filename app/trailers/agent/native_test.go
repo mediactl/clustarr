@@ -78,7 +78,7 @@ func TestALiveTrailerIsFetchedJoinedReadAndPlaced(t *testing.T) {
 	testmedia.Require(t)
 	prober, err := native.New()
 	require.NoError(t, err)
-	s := &Sweeper{
+	s := &Looker{
 		Fetch: (&ytfetch.Fetcher{}).Fetch, Mux: engine.MuxPair, Probe: probeWith(prober), Place: fsops.MoveAtomic,
 		ScratchDir: t.TempDir(),
 	}

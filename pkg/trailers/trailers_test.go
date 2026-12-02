@@ -85,7 +85,8 @@ func TestAVideosPageIsBuiltFromItsSiteAndID(t *testing.T) {
 }
 
 // A decision stands for as long as its kind says, a failed fetch backs
-// off, and a ready entry never lapses.
+// off, and a ready entry lapses only to have its file looked for: every
+// VerifyEvery since it was fetched or last found.
 func TestAnEntryIsDueWhenItsDecisionHasLapsed(t *testing.T) {
 	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
@@ -95,7 +96,10 @@ func TestAnEntryIsDueWhenItsDecisionHasLapsed(t *testing.T) {
 		due  bool
 	}{
 		{"no entry", trailers.Entry{}, true},
-		{"ready, years old", trailers.Entry{State: trailers.StateReady, CheckedAt: ago(1000 * 24 * time.Hour)}, false},
+		{"ready, fetched an hour ago", trailers.Entry{State: trailers.StateReady, CheckedAt: ago(time.Hour)}, false},
+		{"ready, fetched long ago and found an hour ago", trailers.Entry{State: trailers.StateReady, CheckedAt: ago(1000 * 24 * time.Hour), VerifiedAt: ago(time.Hour)}, false},
+		{"ready, last found six hours ago", trailers.Entry{State: trailers.StateReady, CheckedAt: ago(1000 * 24 * time.Hour), VerifiedAt: ago(trailers.VerifyEvery)}, true},
+		{"ready, never looked for since", trailers.Entry{State: trailers.StateReady, CheckedAt: ago(1000 * 24 * time.Hour)}, true},
 		{"plex, yesterday", trailers.Entry{State: trailers.StatePlex, CheckedAt: ago(24 * time.Hour)}, false},
 		{"plex, a month ago", trailers.Entry{State: trailers.StatePlex, CheckedAt: ago(trailers.PlexRecheck)}, true},
 		{"none, a week ago", trailers.Entry{State: trailers.StateNone, CheckedAt: ago(7 * 24 * time.Hour)}, false},
@@ -108,6 +112,12 @@ func TestAnEntryIsDueWhenItsDecisionHasLapsed(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { assert.Equal(t, c.due, c.e.Due(now)) })
 	}
+	// When each lapses is what the manager's next look of it waits for.
+	failed := trailers.Entry{State: trailers.StateFailed, Attempts: 1, CheckedAt: ago(time.Minute), RetryAt: now.Add(time.Minute)}
+	assert.Equal(t, now.Add(time.Minute), failed.DueAt())
+	found := trailers.Entry{State: trailers.StateReady, CheckedAt: ago(48 * time.Hour), VerifiedAt: ago(time.Hour)}
+	assert.Equal(t, now.Add(trailers.VerifyEvery-time.Hour), found.DueAt())
+	assert.True(t, trailers.Entry{}.DueAt().IsZero())
 	assert.Equal(t, time.Hour, trailers.RetryAfter(1))
 	assert.Equal(t, 4*time.Hour, trailers.RetryAfter(2))
 	assert.Equal(t, 16*time.Hour, trailers.RetryAfter(3))

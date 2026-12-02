@@ -1,0 +1,133 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// DownloadService is the downloads in hand and what a person asks of one.
+// A download belongs to the item it was grabbed for -- a Movie, a Series
+// (for its episodes), an Album, a Book, an Audiobook or a Comic (for its
+// issues) -- and is named by that item and its own id. Every request is
+// carried out after the call answers.
+service DownloadService {
+  // ListDownloads reads the downloads in hand across the library: the
+  // queue.
+  rpc ListDownloads(ListDownloadsRequest) returns (ListDownloadsResponse);
+  // PauseDownload pauses a download's transfer, or lets it run again.
+  rpc PauseDownload(PauseDownloadRequest) returns (PauseDownloadResponse);
+  rpc SetDownloadPriority(SetDownloadPriorityRequest) returns (SetDownloadPriorityResponse);
+  // RemoveDownload removes a download, with its data and onto the
+  // blocklist when asked.
+  rpc RemoveDownload(RemoveDownloadRequest) returns (RemoveDownloadResponse);
+  // ResumeDownload lets a download held for its health go on.
+  rpc ResumeDownload(ResumeDownloadRequest) returns (ResumeDownloadResponse);
+  // ImportDownload has a completed download imported again: as another
+  // item when one is named, and past the checks that refused it when asked.
+  rpc ImportDownload(ImportDownloadRequest) returns (ImportDownloadResponse);
+  // UnblockRelease takes a release off the blocklist.
+  rpc UnblockRelease(UnblockReleaseRequest) returns (UnblockReleaseResponse);
+}
+
+enum DownloadPriority {
+  DOWNLOAD_PRIORITY_UNSPECIFIED = 0;
+  DOWNLOAD_PRIORITY_HIGH = 1;
+  DOWNLOAD_PRIORITY_NORMAL = 2;
+  DOWNLOAD_PRIORITY_LOW = 3;
+}
+
+// DownloadRef names a download: the item it belongs to, and its id there.
+message DownloadRef {
+  MediaKind owner_kind = 1;
+  string owner = 2;
+  string download = 3;
+}
+
+// QueuedDownload is a download with the item it belongs to.
+message QueuedDownload {
+  MediaKind owner_kind = 1;
+  string owner = 2;
+  Download download = 3;
+}
+
+message ListDownloadsRequest {
+  // phases picks the downloads in these phases; empty for every download
+  // of an item with one in hand.
+  repeated DownloadPhase phases = 1;
+  // owner_kinds picks the downloads of these kinds of item; empty for all.
+  repeated MediaKind owner_kinds = 2;
+}
+
+message ListDownloadsResponse {
+  repeated QueuedDownload downloads = 1;
+  // truncated says there were more than are answered.
+  bool truncated = 2;
+}
+
+message PauseDownloadRequest {
+  DownloadRef download = 1;
+  bool paused = 2;
+}
+
+message PauseDownloadResponse {}
+
+message SetDownloadPriorityRequest {
+  DownloadRef download = 1;
+  DownloadPriority priority = 2;
+}
+
+message SetDownloadPriorityResponse {}
+
+message RemoveDownloadRequest {
+  DownloadRef download = 1;
+  bool delete_data = 2;
+  bool blocklist = 3;
+}
+
+message RemoveDownloadResponse {}
+
+message ResumeDownloadRequest {
+  DownloadRef download = 1;
+}
+
+message ResumeDownloadResponse {}
+
+message ImportDownloadRequest {
+  DownloadRef download = 1;
+  // target is the item to import it as, when it is not the one it was
+  // grabbed for.
+  MediaKind target_kind = 2;
+  string target = 3;
+  bool override = 4;
+}
+
+message ImportDownloadResponse {}
+
+message UnblockReleaseRequest {
+  // owner_kind and owner name the item the release was blocked for.
+  MediaKind owner_kind = 1;
+  string owner = 2;
+  // One of the release's info hash, and its indexer and guid.
+  string info_hash = 3;
+  string indexer = 4;
+  string guid = 5;
+  // global takes it off the blocklist for every item.
+  bool global = 6;
+}
+
+message UnblockReleaseResponse {}

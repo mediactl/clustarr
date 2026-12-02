@@ -96,5 +96,8 @@ func Payloads() []schema.Payload {
 		// The NFO write task and its record (2026-11-10 design §8.2).
 		schema.NFOWriteTask{},
 		schema.NFORecord{},
+		// The trailer tasks (ADR-0028, the data service design §7.2).
+		schema.TrailerLookTask{},
+		schema.TrailerForgetTask{},
 	}
 }

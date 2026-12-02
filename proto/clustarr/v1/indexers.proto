@@ -1,0 +1,339 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// IndexerService is the indexers.
+service IndexerService {
+  rpc GetIndexer(GetIndexerRequest) returns (Indexer);
+  // ListIndexers reads them by name, a page at a time.
+  rpc ListIndexers(ListIndexersRequest) returns (ListIndexersResponse);
+  rpc CreateIndexer(CreateIndexerRequest) returns (Indexer);
+  // UpdateIndexer replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateIndexer(UpdateIndexerRequest) returns (Indexer);
+  rpc DeleteIndexer(DeleteIndexerRequest) returns (DeleteIndexerResponse);
+}
+
+// IndexerDefinitionService is the indexer definitions added to the bundled
+// ones.
+service IndexerDefinitionService {
+  rpc GetIndexerDefinition(GetIndexerDefinitionRequest) returns (IndexerDefinition);
+  // ListIndexerDefinitions reads them by name, a page at a time.
+  rpc ListIndexerDefinitions(ListIndexerDefinitionsRequest) returns (ListIndexerDefinitionsResponse);
+  rpc CreateIndexerDefinition(CreateIndexerDefinitionRequest) returns (IndexerDefinition);
+  // UpdateIndexerDefinition replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateIndexerDefinition(UpdateIndexerDefinitionRequest) returns (IndexerDefinition);
+  rpc DeleteIndexerDefinition(DeleteIndexerDefinitionRequest) returns (DeleteIndexerDefinitionResponse);
+}
+
+// IndexerProxyService is the indexers' proxies.
+service IndexerProxyService {
+  rpc GetIndexerProxy(GetIndexerProxyRequest) returns (IndexerProxy);
+  // ListIndexerProxies reads them by name, a page at a time.
+  rpc ListIndexerProxies(ListIndexerProxiesRequest) returns (ListIndexerProxiesResponse);
+  rpc CreateIndexerProxy(CreateIndexerProxyRequest) returns (IndexerProxy);
+  // UpdateIndexerProxy replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateIndexerProxy(UpdateIndexerProxyRequest) returns (IndexerProxy);
+  rpc DeleteIndexerProxy(DeleteIndexerProxyRequest) returns (DeleteIndexerProxyResponse);
+}
+
+enum LimitUnit {
+  LIMIT_UNIT_UNSPECIFIED = 0;
+  LIMIT_UNIT_DAY = 1;
+  LIMIT_UNIT_HOUR = 2;
+}
+
+// GenericIndexer is an indexer that speaks the common newznab or torznab
+// API and needs no definition.
+message GenericIndexer {
+  Protocol protocol = 1;
+  string api_path = 2;
+}
+
+// IndexerLimits are the queries and grabs an indexer allows in a unit of
+// time.
+message IndexerLimits {
+  optional int32 query_limit = 1;
+  optional int32 grab_limit = 2;
+  LimitUnit unit = 3;
+}
+
+// Indexer is one site releases are searched on. It is one of a bundled
+// definition (definition), an IndexerDefinition object (definition_ref),
+// or a generic indexer.
+message Indexer {
+  string id = 1;
+  optional string definition = 2;
+  optional string definition_ref = 3;
+  GenericIndexer generic = 4;
+  string base_url = 5;
+  optional bool enabled = 6;
+  int32 priority = 7;
+  // settings are the definition's own settings, by name.
+  map<string, string> settings = 8;
+  // secret is the name of the Secret that holds its credentials.
+  string secret = 9;
+  optional bool enable_rss = 10;
+  optional bool enable_automatic_search = 11;
+  optional bool enable_interactive_search = 12;
+  google.protobuf.Duration rss_interval = 13;
+  IndexerLimits limits = 14;
+  google.protobuf.Duration request_delay = 15;
+  google.protobuf.Duration timeout = 16;
+  // proxy is the id of the IndexerProxy its requests go through.
+  optional string proxy = 17;
+  repeated int32 categories = 18;
+  repeated int32 anime_categories = 19;
+  bool anime_standard_format_search = 20;
+  bool anime_only = 21;
+  optional int32 minimum_seeders = 22;
+  SeedCriteria seed_criteria = 23;
+  // download_client is the id of the client its grabs go to; unset for
+  // the protocol's own.
+  optional string download_client = 24;
+  repeated string tags = 25;
+
+  // state is output only.
+  IndexerState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message IndexerSubCategory {
+  int32 id = 1;
+  string name = 2;
+}
+
+message IndexerCategory {
+  int32 id = 1;
+  string name = 2;
+  repeated IndexerSubCategory sub = 3;
+}
+
+// IndexerCaps are what an indexer says it can search.
+message IndexerCaps {
+  // modes are the search modes ("search", "tv-search", "movie-search", ...)
+  // and the parameters each takes.
+  map<string, StringList> modes = 1;
+  repeated IndexerCategory categories = 2;
+  int32 limits_max = 3;
+  int32 limits_default = 4;
+  bool supports_raw_search = 5;
+}
+
+message IndexerState {
+  repeated Condition conditions = 1;
+  Protocol protocol = 2;
+  // privacy is "public", "semiPrivate" or "private".
+  string privacy = 3;
+  IndexerCaps caps = 4;
+  // escalation_level and disabled_until are the back-off after failures.
+  int32 escalation_level = 5;
+  google.protobuf.Timestamp disabled_until = 6;
+  google.protobuf.Timestamp initial_failure_at = 7;
+  google.protobuf.Timestamp last_failure_at = 8;
+  string last_failure = 9;
+  int32 queries_in_window = 10;
+  int32 grabs_in_window = 11;
+  google.protobuf.Timestamp last_rss_at = 12;
+  int32 last_rss_new_count = 13;
+  int64 indexed_releases = 14;
+  string session_secret = 15;
+}
+
+enum DefinitionType {
+  DEFINITION_TYPE_UNSPECIFIED = 0;
+  DEFINITION_TYPE_PUBLIC = 1;
+  DEFINITION_TYPE_SEMI_PRIVATE = 2;
+  DEFINITION_TYPE_PRIVATE = 3;
+}
+
+// IndexerDefinition is a site's definition, added to the bundled ones or
+// in place of one of them.
+message IndexerDefinition {
+  string id = 1;
+  // yaml is the definition's document.
+  string yaml = 2;
+  // replaces is the id of the bundled definition this one stands in for.
+  optional string replaces = 3;
+
+  // state is output only: what the document was read as.
+  IndexerDefinitionState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message IndexerCapsSummary {
+  map<string, StringList> modes = 1;
+  repeated int32 categories = 2;
+}
+
+message IndexerDefinitionState {
+  repeated Condition conditions = 1;
+  string id = 2;
+  repeated string replaces = 3;
+  string name = 4;
+  string language = 5;
+  DefinitionType type = 6;
+  Protocol protocol = 7;
+  string sha256 = 8;
+  IndexerCapsSummary caps = 9;
+}
+
+enum IndexerProxyType {
+  INDEXER_PROXY_TYPE_UNSPECIFIED = 0;
+  INDEXER_PROXY_TYPE_FLARESOLVERR = 1;
+  INDEXER_PROXY_TYPE_HTTP = 2;
+  INDEXER_PROXY_TYPE_SOCKS4 = 3;
+  INDEXER_PROXY_TYPE_SOCKS5 = 4;
+}
+
+// IndexerProxy is a proxy the requests of the indexers it selects go
+// through.
+message IndexerProxy {
+  string id = 1;
+  IndexerProxyType type = 2;
+  string host = 3;
+  int32 port = 4;
+  // secret is the name of the Secret that holds its credentials.
+  string secret = 5;
+  google.protobuf.Duration request_timeout = 6;
+  LabelSelector selector = 7;
+
+  // state is output only.
+  IndexerProxyState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message IndexerProxyState {
+  repeated Condition conditions = 1;
+  google.protobuf.Timestamp last_checked_at = 2;
+  string version = 3;
+}
+
+message GetIndexerRequest {
+  string id = 1;
+}
+
+message ListIndexersRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListIndexersResponse {
+  repeated Indexer indexers = 1;
+  string next_page_token = 2;
+}
+
+message CreateIndexerRequest {
+  // indexer carries its id and its settings; its state is ignored.
+  Indexer indexer = 1;
+}
+
+message UpdateIndexerRequest {
+  // indexer names it by its id and carries its settings: a setting left out
+  // is cleared.
+  Indexer indexer = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteIndexerRequest {
+  string id = 1;
+}
+
+message DeleteIndexerResponse {}
+
+message GetIndexerDefinitionRequest {
+  string id = 1;
+}
+
+message ListIndexerDefinitionsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListIndexerDefinitionsResponse {
+  repeated IndexerDefinition indexer_definitions = 1;
+  string next_page_token = 2;
+}
+
+message CreateIndexerDefinitionRequest {
+  // indexer_definition carries its id and its settings; its state is ignored.
+  IndexerDefinition indexer_definition = 1;
+}
+
+message UpdateIndexerDefinitionRequest {
+  // indexer_definition names it by its id and carries its settings: a setting left out
+  // is cleared.
+  IndexerDefinition indexer_definition = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteIndexerDefinitionRequest {
+  string id = 1;
+}
+
+message DeleteIndexerDefinitionResponse {}
+
+message GetIndexerProxyRequest {
+  string id = 1;
+}
+
+message ListIndexerProxiesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListIndexerProxiesResponse {
+  repeated IndexerProxy indexer_proxies = 1;
+  string next_page_token = 2;
+}
+
+message CreateIndexerProxyRequest {
+  // indexer_proxy carries its id and its settings; its state is ignored.
+  IndexerProxy indexer_proxy = 1;
+}
+
+message UpdateIndexerProxyRequest {
+  // indexer_proxy names it by its id and carries its settings: a setting left out
+  // is cleared.
+  IndexerProxy indexer_proxy = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteIndexerProxyRequest {
+  string id = 1;
+}
+
+message DeleteIndexerProxyResponse {}

@@ -1,0 +1,453 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// IptvProviderService is the Live TV providers.
+service IptvProviderService {
+  rpc GetIptvProvider(GetIptvProviderRequest) returns (IptvProvider);
+  // ListIptvProviders reads them by name, a page at a time.
+  rpc ListIptvProviders(ListIptvProvidersRequest) returns (ListIptvProvidersResponse);
+  rpc CreateIptvProvider(CreateIptvProviderRequest) returns (IptvProvider);
+  // UpdateIptvProvider replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateIptvProvider(UpdateIptvProviderRequest) returns (IptvProvider);
+  rpc DeleteIptvProvider(DeleteIptvProviderRequest) returns (DeleteIptvProviderResponse);
+  // RefreshIptvProvider asks for the provider's playlist and guides to be
+  // fetched now.
+  rpc RefreshIptvProvider(RefreshIptvProviderRequest) returns (IptvProvider);
+  // AllowLineupCollapse lets through, once, a change of the lineup that
+  // would turn off most of its channels, which is otherwise refused; with
+  // allow unset it takes the leave back.
+  rpc AllowLineupCollapse(AllowLineupCollapseRequest) returns (IptvProvider);
+}
+
+// IptvChannelService is the channels of the Live TV providers. A provider
+// makes its channels from its playlist; a person edits them, and may add one
+// the playlist will bring.
+service IptvChannelService {
+  rpc GetIptvChannel(GetIptvChannelRequest) returns (IptvChannel);
+  // ListIptvChannels reads them by name, a page at a time.
+  rpc ListIptvChannels(ListIptvChannelsRequest) returns (ListIptvChannelsResponse);
+  // UpdateIptvChannel replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateIptvChannel(UpdateIptvChannelRequest) returns (IptvChannel);
+  rpc DeleteIptvChannel(DeleteIptvChannelRequest) returns (DeleteIptvChannelResponse);
+  // CreateIptvChannel adds a channel; its id is made from its provider
+  // and its key when it names none.
+  rpc CreateIptvChannel(CreateIptvChannelRequest) returns (IptvChannel);
+}
+
+// SecretKeyRef names one key of a Secret.
+message SecretKeyRef {
+  string name = 1;
+  string key = 2;
+}
+
+enum ChannelFilterType {
+  CHANNEL_FILTER_TYPE_UNSPECIFIED = 0;
+  CHANNEL_FILTER_TYPE_GROUP_TITLE = 1;
+  CHANNEL_FILTER_TYPE_CUSTOM = 2;
+}
+
+// PlexGuideLineup is the Plex guide lineup a provider's channels are
+// paired with.
+message PlexGuideLineup {
+  string lineup = 1;
+  SecretKeyRef credentials = 2;
+  bool enabled = 3;
+}
+
+// LineupCategory is one group of channels of the lineup, numbered from its
+// base: picked by the playlist's groups, by channel names, or both.
+message LineupCategory {
+  string name = 1;
+  optional int32 base = 2;
+  repeated string groups = 3;
+  repeated string names = 4;
+  repeated string exclude = 5;
+}
+
+// Lineup is how the provider's channels are named, picked and numbered.
+message Lineup {
+  bool enabled = 1;
+  // trim are the texts cut from a channel's name; exclude the channels
+  // left out.
+  repeated string trim = 2;
+  repeated string exclude = 3;
+  repeated LineupCategory categories = 4;
+}
+
+message PlexGuideSource {
+  SecretKeyRef credentials = 1;
+  repeated string lineups = 2;
+  google.protobuf.Duration refresh = 3;
+  optional int32 rate = 4;
+}
+
+// GuideSources are where the guide is built from, beside the provider's
+// own.
+message GuideSources {
+  PlexGuideSource plex = 1;
+}
+
+// ChannelFilter picks the playlist's entries that become channels.
+message ChannelFilter {
+  string name = 1;
+  ChannelFilterType type = 2;
+  string match = 3;
+  repeated string include = 4;
+  repeated string exclude = 5;
+  bool case_sensitive = 6;
+  optional bool enabled = 7;
+}
+
+// TunerDevice is the tuner as Plex sees it.
+message TunerDevice {
+  string friendly_name = 1;
+  string id = 2;
+}
+
+message DvrSettings {
+  optional int32 max_channels = 1;
+  optional bool single = 2;
+}
+
+message StreamSettings {
+  // buffer is a quantity of bytes: "8Mi".
+  optional string buffer = 1;
+  google.protobuf.Duration linger = 2;
+  string language = 3;
+  repeated string user_agents = 4;
+}
+
+// IptvProvider is one television provider: where its playlist and its
+// guide are fetched, and how its channels are shown to Plex.
+message IptvProvider {
+  string id = 1;
+  optional bool enabled = 2;
+  // type is the provider's kind of service: "Xtream".
+  string type = 3;
+  string server = 4;
+  string playlist_url = 5;
+  // credentials is the name of the Secret that holds the account. The
+  // account itself is never read or written here.
+  string credentials = 6;
+  optional int32 tuners = 7;
+  google.protobuf.Duration refresh = 8;
+  string guide_url = 9;
+  string user_agent = 10;
+  PlexGuideLineup plex_guide = 11;
+  Lineup lineup = 12;
+  GuideSources guide_sources = 13;
+  repeated ChannelFilter filters = 14;
+  optional int32 channel_number_start = 15;
+  TunerDevice device = 16;
+  DvrSettings dvr = 17;
+  StreamSettings stream = 18;
+
+  // state is output only.
+  IptvProviderState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+// TunerBlock is one tuner device served to Plex: a run of the lineup's
+// channels.
+message TunerBlock {
+  string start = 1;
+  int32 channels = 2;
+  string first = 3;
+  string last = 4;
+  int32 map_bytes = 5;
+  string device_id = 6;
+  string path = 7;
+  string category = 8;
+  string uri = 9;
+  string friendly_name = 10;
+  string guide_path = 11;
+  string owner = 12;
+  string lineup_hash = 13;
+  string guide_hash = 14;
+  string lineup = 15;
+}
+
+message DvrState {
+  string title = 1;
+  string guide_path = 2;
+  string guide_uri = 3;
+  string guide_hash = 4;
+}
+
+message AccountState {
+  string status = 1;
+  google.protobuf.Timestamp expires_at = 2;
+  int32 max_connections = 3;
+  int32 active_connections = 4;
+  google.protobuf.Timestamp fetched_at = 5;
+  string error = 6;
+}
+
+message PlaylistState {
+  int32 entries = 1;
+  int32 groups = 2;
+  int32 candidates = 3;
+  google.protobuf.Timestamp fetched_at = 4;
+  string hash = 5;
+  string error = 6;
+}
+
+message GuideState {
+  int32 channels = 1;
+  int32 programmes = 2;
+  google.protobuf.Timestamp fetched_at = 3;
+  string error = 4;
+}
+
+message LineupState {
+  int32 active = 1;
+  int32 unmapped = 2;
+  int32 missing = 3;
+  string first = 4;
+  string last = 5;
+}
+
+message TunerState {
+  int32 total = 1;
+  int32 in_use = 2;
+}
+
+// PlexGuideState is how the channels paired with the Plex guide lineup.
+message PlexGuideState {
+  string lineup_id = 1;
+  string title = 2;
+  int32 stations = 3;
+  google.protobuf.Timestamp fetched_at = 4;
+  string error = 5;
+  int32 paired = 6;
+  int32 ambiguous = 7;
+  int32 taken = 8;
+  int32 timeshifted = 9;
+  int32 not_in_lineup = 10;
+  int32 off = 11;
+}
+
+message CategoryState {
+  string name = 1;
+  int32 base = 2;
+  int32 channels = 3;
+  string device_id = 4;
+  string reason = 5;
+}
+
+message PlexSourceState {
+  int32 lineups = 1;
+  int32 stations = 2;
+  int32 grids = 3;
+  google.protobuf.Timestamp fetched_at = 4;
+  google.protobuf.Timestamp hold_until = 5;
+  string error = 6;
+}
+
+message GuideSourcesState {
+  PlexSourceState plex = 1;
+}
+
+message IptvProviderState {
+  repeated Condition conditions = 1;
+  // address is where the tuner is served.
+  string address = 2;
+  repeated TunerBlock blocks = 3;
+  DvrState dvr = 4;
+  AccountState account = 5;
+  PlaylistState playlist = 6;
+  GuideState guide = 7;
+  LineupState lineup = 8;
+  TunerState tuners = 9;
+  PlexGuideState plex_guide = 10;
+  repeated CategoryState categories = 11;
+  GuideSourcesState guide_sources = 12;
+}
+
+// ChannelPlexMatch is how a channel was paired with a station of the Plex
+// guide.
+enum ChannelPlexMatch {
+  CHANNEL_PLEX_MATCH_UNSPECIFIED = 0;
+  CHANNEL_PLEX_MATCH_MANUAL = 1;
+  CHANNEL_PLEX_MATCH_AUTOMATIC = 2;
+  CHANNEL_PLEX_MATCH_AMBIGUOUS = 3;
+  CHANNEL_PLEX_MATCH_TAKEN = 4;
+  CHANNEL_PLEX_MATCH_TIMESHIFTED = 5;
+  CHANNEL_PLEX_MATCH_NOT_IN_LINEUP = 6;
+}
+
+// ChannelPlexStation is a person's choice of the channel's station in the
+// Plex guide: one station, or none at all.
+message ChannelPlexStation {
+  string station = 1;
+  bool off = 2;
+}
+
+// ChannelGuide is where a channel's guide comes from.
+message ChannelGuide {
+  // channel_id is the channel's id in the provider's guide.
+  string channel_id = 1;
+  // dummy fills the guide with blocks of dummy_minutes when it has none.
+  bool dummy = 2;
+  optional int32 dummy_minutes = 3;
+  ChannelPlexStation plex = 4;
+}
+
+// IptvChannel is one channel of a provider's lineup.
+message IptvChannel {
+  string id = 1;
+  // provider is the id of the channel's IptvProvider, key the channel's
+  // name to it.
+  string provider = 2;
+  string key = 3;
+  bool active = 4;
+  string number = 5;
+  string name = 6;
+  string group = 7;
+  string logo = 8;
+  ChannelGuide epg = 9;
+  optional string category = 10;
+  int32 timeshift_minutes = 11;
+  string language = 12;
+
+  // state is output only.
+  IptvChannelState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message ChannelPlexState {
+  ChannelPlexMatch match = 1;
+  string station = 2;
+  string id = 3;
+  string call_sign = 4;
+  string title = 5;
+  string vcn = 6;
+  string taken_by = 7;
+  repeated string candidates = 8;
+  string lineup = 9;
+  google.protobuf.Timestamp missing_since = 10;
+}
+
+message ChannelLineupState {
+  string name = 1;
+  string category = 2;
+  string rule = 3;
+  string number = 4;
+  string duplicate_of = 5;
+  google.protobuf.Timestamp missing_since = 6;
+}
+
+message IptvChannelState {
+  repeated Condition conditions = 1;
+  // guide is the guide the channel's programmes come from.
+  string guide = 2;
+  ChannelPlexState plex = 3;
+  ChannelLineupState lineup = 4;
+}
+
+message GetIptvProviderRequest {
+  string id = 1;
+}
+
+message ListIptvProvidersRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListIptvProvidersResponse {
+  repeated IptvProvider iptv_providers = 1;
+  string next_page_token = 2;
+}
+
+message CreateIptvProviderRequest {
+  // iptv_provider carries its id and its settings; its state is ignored.
+  IptvProvider iptv_provider = 1;
+}
+
+message UpdateIptvProviderRequest {
+  // iptv_provider names it by its id and carries its settings: a setting left out
+  // is cleared.
+  IptvProvider iptv_provider = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteIptvProviderRequest {
+  string id = 1;
+}
+
+message DeleteIptvProviderResponse {}
+
+message RefreshIptvProviderRequest {
+  string id = 1;
+}
+
+message AllowLineupCollapseRequest {
+  string id = 1;
+  bool allow = 2;
+}
+
+message GetIptvChannelRequest {
+  string id = 1;
+}
+
+message ListIptvChannelsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  // provider picks one provider's channels, by its id; empty for every channel.
+  string provider = 3;
+  // category picks the channels a person put in one category.
+  string category = 4;
+}
+
+message ListIptvChannelsResponse {
+  repeated IptvChannel iptv_channels = 1;
+  string next_page_token = 2;
+}
+
+message UpdateIptvChannelRequest {
+  // iptv_channel names it by its id and carries its settings: a setting left out
+  // is cleared.
+  IptvChannel iptv_channel = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteIptvChannelRequest {
+  string id = 1;
+}
+
+message DeleteIptvChannelResponse {}
+
+message CreateIptvChannelRequest {
+  IptvChannel iptv_channel = 1;
+}

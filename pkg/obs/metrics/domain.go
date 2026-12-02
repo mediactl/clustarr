@@ -366,6 +366,23 @@ var (
 	// waited its bound and delivered anyway.
 	LibraryFeedIndexWaitTimeouts = newCounterVec("clustarr_library_feed_index_wait_timeouts_total",
 		"Library feed windows a source delivered before the indexer had indexed through them, after waiting its bound, by kind.", "kind")
+	// The data service (ADR-0028): the manager's data layer on the wire.
+	// DataRequests counts its calls by method and gRPC code, DataRequestSeconds
+	// times the ones that answer once (a List's is its whole stream).
+	DataRequests = newCounterVec("clustarr_data_requests_total",
+		"Calls of the manager's data service, by method and gRPC status code.", "method", "code")
+	DataRequestSeconds = newHistogramVec("clustarr_data_request_duration_seconds",
+		"Seconds a call of the manager's data service took, by method; a Watch is not timed.",
+		[]float64{0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30}, "method")
+	// DataWatchers is the Watch streams and in-process subscriptions that
+	// follow a kind now; DataEvents the changes sent to them; DataWatchDrops
+	// the subscriptions ended because they did not keep up.
+	DataWatchers = newGaugeVec("clustarr_data_watchers",
+		"Subscriptions to a kind's changes on the manager's data layer, by kind.", "kind")
+	DataEvents = newCounterVec("clustarr_data_events_total",
+		"Changes the manager's data layer sent to its subscribers, by kind.", "kind")
+	DataWatchDrops = newCounterVec("clustarr_data_watch_drops_total",
+		"Subscriptions the manager's data layer ended because they fell behind their buffer, by kind.", "kind")
 	// LibraryInformerRefusals counts the manager's cache refusing an
 	// informer, an index or a read of a library kind (the ADR-0025 batch,
 	// E5): every one is a reader the queried wiring missed.

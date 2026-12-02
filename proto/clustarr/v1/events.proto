@@ -1,0 +1,151 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/books.proto";
+import "clustarr/v1/comics.proto";
+import "clustarr/v1/common.proto";
+import "clustarr/v1/downloadclient.proto";
+import "clustarr/v1/imports.proto";
+import "clustarr/v1/indexers.proto";
+import "clustarr/v1/livetv.proto";
+import "clustarr/v1/movie.proto";
+import "clustarr/v1/music.proto";
+import "clustarr/v1/plex.proto";
+import "clustarr/v1/profiles.proto";
+import "clustarr/v1/providers.proto";
+import "clustarr/v1/rootfolder.proto";
+import "clustarr/v1/search.proto";
+import "clustarr/v1/series.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// EventService is the changes of the objects the service holds, as they
+// are made: by a call here, by a controller, by anything that writes.
+service EventService {
+  // Watch streams the changes of the kinds asked for from the time the
+  // watch is in place, which is when the stream's header arrives: a caller
+  // that wants a consistent view opens the watch, waits for the header,
+  // reads what it shows, and then applies the events. Changes of one
+  // object made one after the other may arrive as one event, of the object
+  // as it last stands, so an addition may arrive as MODIFIED: an event is
+  // the object's present value, not a step. A watch that falls too far
+  // behind is ended with RESOURCE_EXHAUSTED; the caller reads again and
+  // watches again.
+  rpc Watch(WatchRequest) returns (stream Event);
+}
+
+// ResourceKind is a kind of object the service holds: what a watch names.
+enum ResourceKind {
+  RESOURCE_KIND_UNSPECIFIED = 0;
+  RESOURCE_KIND_MOVIE = 1;
+  RESOURCE_KIND_SERIES = 2;
+  RESOURCE_KIND_EPISODE = 3;
+  RESOURCE_KIND_FILE = 4;
+  RESOURCE_KIND_ARTIST = 5;
+  RESOURCE_KIND_ALBUM = 6;
+  RESOURCE_KIND_AUTHOR = 7;
+  RESOURCE_KIND_BOOK = 8;
+  RESOURCE_KIND_AUDIOBOOK = 9;
+  RESOURCE_KIND_COMIC = 10;
+  RESOURCE_KIND_ISSUE = 11;
+  RESOURCE_KIND_ROOT_FOLDER = 12;
+  RESOURCE_KIND_QUALITY_PROFILE = 13;
+  RESOURCE_KIND_DELAY_PROFILE = 14;
+  RESOURCE_KIND_TRANSCODE_PROFILE = 15;
+  RESOURCE_KIND_SUBTITLE_PROFILE = 16;
+  RESOURCE_KIND_OVERLAY_PROFILE = 17;
+  RESOURCE_KIND_METADATA_PROVIDER = 18;
+  RESOURCE_KIND_SUBTITLE_PROVIDER = 19;
+  RESOURCE_KIND_IMPORT_LIST = 20;
+  RESOURCE_KIND_IMPORT_EXCLUSION = 21;
+  RESOURCE_KIND_BACKLOG_SEARCH = 22;
+  RESOURCE_KIND_LIBRARY_SCAN = 23;
+  RESOURCE_KIND_INDEXER = 24;
+  RESOURCE_KIND_INDEXER_DEFINITION = 25;
+  RESOURCE_KIND_INDEXER_PROXY = 26;
+  RESOURCE_KIND_DOWNLOAD_CLIENT = 27;
+  RESOURCE_KIND_SEARCH = 28;
+  RESOURCE_KIND_PLEX_COLLECTION = 29;
+  RESOURCE_KIND_PLEX_HUB_LAYOUT = 30;
+  RESOURCE_KIND_IPTV_PROVIDER = 31;
+  RESOURCE_KIND_IPTV_CHANNEL = 32;
+}
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_ADDED = 1;
+  EVENT_TYPE_MODIFIED = 2;
+  // A deleted object is carried as it last was.
+  EVENT_TYPE_DELETED = 3;
+}
+
+// WatchSelector picks the objects of one kind a watch follows: every one,
+// or the one of an id.
+message WatchSelector {
+  ResourceKind kind = 1;
+  string id = 2;
+}
+
+message WatchRequest {
+  repeated WatchSelector selectors = 1;
+}
+
+// Event is one change of one object: what happened, and the object as it
+// then stands. An item is carried without its files, which change on
+// their own (a file's events are of kind FILE).
+message Event {
+  EventType type = 1;
+  ResourceKind kind = 2;
+  // id and version are the object's.
+  string id = 3;
+  string version = 4;
+  oneof object {
+    Movie movie = 10;
+    Series series = 11;
+    Episode episode = 12;
+    MediaFile file = 13;
+    Artist artist = 14;
+    Album album = 15;
+    Author author = 16;
+    Book book = 17;
+    Audiobook audiobook = 18;
+    Comic comic = 19;
+    Issue issue = 20;
+    RootFolder root_folder = 21;
+    QualityProfile quality_profile = 22;
+    DelayProfile delay_profile = 23;
+    TranscodeProfile transcode_profile = 24;
+    SubtitleProfile subtitle_profile = 25;
+    OverlayProfile overlay_profile = 26;
+    MetadataProvider metadata_provider = 27;
+    SubtitleProvider subtitle_provider = 28;
+    ImportList import_list = 29;
+    ImportExclusion import_exclusion = 30;
+    BacklogSearch backlog_search = 31;
+    LibraryScan library_scan = 32;
+    Indexer indexer = 33;
+    IndexerDefinition indexer_definition = 34;
+    IndexerProxy indexer_proxy = 35;
+    DownloadClient download_client = 36;
+    Search search = 37;
+    PlexCollection plex_collection = 38;
+    PlexHubLayout plex_hub_layout = 39;
+    IptvProvider iptv_provider = 40;
+    IptvChannel iptv_channel = 41;
+  }
+}

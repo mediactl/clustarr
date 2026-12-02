@@ -44,6 +44,7 @@ import (
 	catalogmanager "github.com/mediactl/clustarr/app/catalog/manager"
 	"github.com/mediactl/clustarr/app/catalog/searchplan"
 	historyworker "github.com/mediactl/clustarr/app/catalog/worker/history"
+	"github.com/mediactl/clustarr/app/dataservice"
 	"github.com/mediactl/clustarr/app/dispatch"
 	"github.com/mediactl/clustarr/app/grab/controller/downloadclient"
 	grabmanager "github.com/mediactl/clustarr/app/grab/manager"
@@ -198,6 +199,12 @@ func Run(ctx context.Context, o Options) error {
 	}
 	o.lastWrites(ctx, mgr.GetAPIReader(), applied, childSync)
 	o.libraryStore = store
+	// The data service (ADR-0028): the manager's own client, byte cache
+	// and index tables on gRPC, for the ui and any other workload, on every
+	// replica.
+	if err := dataservice.Register(mgr, store, dataservice.Options{BindAddress: o.DataBindAddress, Token: os.Getenv(dataservice.EnvToken), Namespace: o.Namespace}); err != nil {
+		return fmt.Errorf("manager: %w", err)
+	}
 
 	// 5. The bus.
 	bus, nc, err := busconn.Connect(o.NATSURL, "manager", busconn.WithHooks(obs.BusHooks()),
@@ -542,7 +549,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 		// transcode and caption: the only writer of MediaFile status.
 		{"remediation", func() error {
 			return remediationmanager.Register(mgr, bus, remediationmanager.Options{
-				Options: o.Options, DataDir: o.DataDir,
+				Options: o.Options, DataDir: o.DataDir, Trailers: o.Trailers,
 				Concurrency: o.RemediationConcurrency, BulkWritesPerSecond: o.RemediationBulkWritesPerSecond,
 				AuditPeriod: o.AuditPeriod, StartMode: o.RemediationStart, StartGate: p.gate, ResetConsumers: p.resetConsumers,
 				Library:    o.libraryStore,

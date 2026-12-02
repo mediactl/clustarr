@@ -26,39 +26,36 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/jonboulle/clockwork"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/trailerplan"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/pkg/ytfetch"
 )
 
 const (
-	// DefaultInterval is how long after one pass over the catalog the
-	// next starts: an item added now has its trailer before its file is
-	// imported and Plex first asks for its extras.
-	DefaultInterval = 2 * time.Minute
 	// DefaultPace is the wait after each fetch, so the site sees a
 	// trickle.
 	DefaultPace = 20 * time.Second
 	// throttlePause is how long nothing is fetched after the site refused
 	// this client.
 	throttlePause = time.Hour
-	// verifyEvery is how often a ready trailer's file is looked for.
-	verifyEvery = 6 * time.Hour
 	// maxCandidates is how many of an item's videos are tried in one look
 	// when the ones before have no video to fetch.
 	maxCandidates = 3
-	// maxUndecided is how many items in a row may fail to be decided
-	// before the pass is given up: the gateway is not answering, and every
-	// item after would say so again.
-	maxUndecided = 10
+	// clockSlack is how far ahead of this process's clock the manager's
+	// may run: a look it asked for a moment before the record lapses here
+	// is a look that is due.
+	clockSlack = time.Minute
 )
 
 // Facts are what a trailer file holds.
@@ -70,14 +67,13 @@ type Facts struct {
 	AudioCodec     string
 }
 
-// Sweeper passes over the catalog and keeps each item's trailer record.
-// Every seam is a function, so a test runs it with no cluster, bus,
-// program or FFmpeg.
-type Sweeper struct {
-	// Reader lists Movies, Series and RootFolders (the agent's cache).
-	Reader    client.Reader
-	Namespace string
-	// KV is the clustarr-trailers bucket; the sweeper is its only writer.
+// Looker looks at one item's trailer for each task the manager hands it,
+// and keeps the item's record: its answer. It reads no custom resource --
+// a task carries what the look reads of the item (schema.TrailerLookTask).
+// Every seam is a function, so a test runs it with no cluster, program or
+// FFmpeg.
+type Looker struct {
+	// KV is the clustarr-trailers bucket; the looker is its only writer.
 	KV events.KV
 	// PlexExtras answers Plex's own extras for a Plex id
 	// (rpc.catalog.metadata.extras), and Videos the videos the trailer
@@ -91,21 +87,25 @@ type Sweeper struct {
 	Mux   func(ctx context.Context, video, audio, output string) error
 	Probe func(ctx context.Context, path string) (Facts, error)
 	Place func(src, dst string) error
+	// DataDir is where the media volume is mounted: a trailer is placed,
+	// and removed, only under it. Empty holds a task to no directory (a
+	// test's).
+	DataDir string
 	// ScratchDir is where a fetch is assembled; Language is the language a
 	// trailer is preferred in.
 	ScratchDir string
 	Language   string
-	Interval   time.Duration
 	Pace       time.Duration
 	Clock      clockwork.Clock
 
+	// mu makes the looks one at a time, whatever hands them over: the
+	// site is to see a trickle, and the books below are one look's.
+	mu          sync.Mutex
 	pausedUntil time.Time
-	verified    map[string]time.Time
-	// records is every record read or written, by key: the sweeper is the
+	// records is every record read or written, by key: the looker is the
 	// bucket's only writer, so what it holds is what the bucket holds, and
-	// a pass asks the bucket only for an item it has not seen.
-	records    map[string]record
-	lastForget time.Time
+	// a look asks the bucket only for an item it has not seen.
+	records map[string]record
 }
 
 // record is a stored entry and the revision it was read or written at;
@@ -116,140 +116,104 @@ type record struct {
 	absent bool
 }
 
-// forgetEvery is how often the records of gone items are looked for.
-const forgetEvery = time.Hour
-
-// item is a Movie or Series as the sweeper reads it.
+// item is a Movie or Series as a task names it.
 type item struct {
-	kind       string
-	mediaKind  commonv1.MediaKind
-	uid, name  string
-	ids        map[string]string
-	plexIDs    []string // its own, then its seasons'
-	rootFolder string
-	wanted     bool // monitored, or holding a file
-	resolved   bool // its metadata has been fetched
+	ref       trailers.Item
+	kind      string // trailers.KindMovie or KindSeries
+	mediaKind commonv1.MediaKind
+	uid, name string
+	ids       map[string]string
+	plexIDs   []string // its own, then its seasons'
 }
 
-// Run passes over the catalog until ctx ends.
-func (s *Sweeper) Run(ctx context.Context) error {
-	ctx = logging.Subsystem(ctx, "trailers.agent")
-	log := logging.FromContext(ctx)
-	interval := s.Interval
-	if interval <= 0 {
-		interval = DefaultInterval
-	}
-	for {
-		if err := s.Pass(ctx); err != nil && ctx.Err() == nil {
-			log.WarnContext(ctx, "trailers: a pass over the catalog failed", "err", err)
+// Handle is the domain's consumer (events.ConsumerTrailers): a look at one
+// item's trailer, or the removal of a gone item's. A task that cannot be
+// read, or that names a place off the media volume, is dead-lettered; a
+// look that could not be decided is delivered again on the consumer's
+// backoff; every other is acknowledged once its record says what it found.
+func (s *Looker) Handle(ctx context.Context, m events.Message) error {
+	ctx, span := tracing.Start(logging.Subsystem(ctx, "trailers.agent"), "trailers.agent.Handle")
+	defer span.End()
+	env := m.Envelope()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// A look that fetches outlasts the consumer's AckWait many times over.
+	defer s.keepAlive(ctx, m)()
+	switch env.Schema {
+	case (schema.TrailerLookTask{}).Schema():
+		var task schema.TrailerLookTask
+		if err := schema.Decode(env.Schema, env.Data, &task); err != nil {
+			return events.Discard("undecodable trailer look", err)
 		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-s.Clock.After(interval):
+		err := s.Look(ctx, task)
+		tracing.RecordError(span, err)
+		return err
+	case (schema.TrailerForgetTask{}).Schema():
+		var task schema.TrailerForgetTask
+		if err := schema.Decode(env.Schema, env.Data, &task); err != nil {
+			return events.Discard("undecodable trailer removal", err)
 		}
-	}
-}
-
-// Pass looks at every Movie and Series once, then removes the records and
-// files of items that are gone.
-func (s *Sweeper) Pass(ctx context.Context) error {
-	items, roots, err := s.catalog(ctx)
-	if err != nil {
+		err := s.Forget(ctx, task)
+		tracing.RecordError(span, err)
 		return err
 	}
-	live := map[string]bool{}
-	undecided := 0
-	for _, it := range items {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		live[trailers.Key(it.kind, it.uid)] = true
-		if err := s.look(ctx, it, roots); err != nil {
-			if undecided++; undecided >= maxUndecided {
-				return fmt.Errorf("%d items in a row could not be decided; the last: %w", undecided, err)
-			}
-			continue
-		}
-		undecided = 0
-	}
-	// An empty catalog is a cache that has nothing yet, never a reason to
-	// remove every trailer.
-	if now := s.Clock.Now(); len(items) > 0 && now.Sub(s.lastForget) >= forgetEvery {
-		s.lastForget = now
-		return s.forget(ctx, live, roots)
-	}
-	return nil
+	return events.Discard("not a trailer task", fmt.Errorf("schema %q", env.Schema))
 }
 
-// catalog lists the items and the root folders' paths by name.
-func (s *Sweeper) catalog(ctx context.Context) ([]item, map[string]string, error) {
-	var folders catalogv1.RootFolderList
-	if err := s.Reader.List(ctx, &folders, client.InNamespace(s.Namespace)); err != nil {
-		return nil, nil, fmt.Errorf("list root folders: %w", err)
-	}
-	roots := map[string]string{}
-	for i := range folders.Items {
-		roots[folders.Items[i].Name] = folders.Items[i].Spec.Path
-	}
-	var movies catalogv1.MovieList
-	if err := s.Reader.List(ctx, &movies, client.InNamespace(s.Namespace)); err != nil {
-		return nil, nil, fmt.Errorf("list movies: %w", err)
-	}
-	var series catalogv1.SeriesList
-	if err := s.Reader.List(ctx, &series, client.InNamespace(s.Namespace)); err != nil {
-		return nil, nil, fmt.Errorf("list series: %w", err)
-	}
-	items := make([]item, 0, len(movies.Items)+len(series.Items))
-	for i := range movies.Items {
-		m := &movies.Items[i]
-		it := item{
-			kind: trailers.KindMovie, mediaKind: commonv1.MediaKindMovie, uid: string(m.UID), name: m.Name,
-			rootFolder: m.Spec.RootFolderRef, wanted: m.Status.HasFile || (m.Spec.Monitored != nil && *m.Spec.Monitored),
-		}
-		if md := m.Status.Metadata; md != nil {
-			it.resolved, it.ids = true, md.ExternalIDs
-			if id := md.ExternalIDs["plex"]; id != "" {
-				it.plexIDs = []string{id}
-			}
-		}
-		items = append(items, it)
-	}
-	for i := range series.Items {
-		sr := &series.Items[i]
-		it := item{
-			kind: trailers.KindSeries, mediaKind: commonv1.MediaKindSeries, uid: string(sr.UID), name: sr.Name,
-			rootFolder: sr.Spec.RootFolderRef, wanted: sr.Status.EpisodeFileCount > 0 || (sr.Spec.Monitored != nil && *sr.Spec.Monitored),
-		}
-		if md := sr.Status.Metadata; md != nil {
-			it.resolved, it.ids = true, md.ExternalIDs
-			if id := md.ExternalIDs["plex"]; id != "" {
-				it.plexIDs = []string{id}
-			}
-			// Plex keeps most TV trailers on a season, and the provider's
-			// extras route answers them with the show's own.
-			seasons := slices.Clone(md.PlexSeasons)
-			slices.SortStableFunc(seasons, func(a, b catalogv1.PlexSeasonRef) int { return int(a.Number - b.Number) })
-			for _, p := range seasons {
-				if p.Number > 0 && p.ID != "" {
-					it.plexIDs = append(it.plexIDs, p.ID)
+// heartbeat is how often a task in hand tells the bus it is: a third of
+// the consumer's AckWait.
+const heartbeat = 20 * time.Second
+
+// keepAlive heartbeats m until the returned stop is called.
+func (s *Looker) keepAlive(ctx context.Context, m events.Message) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(heartbeat)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := m.InProgress(ctx); err != nil && ctx.Err() == nil {
+					logging.FromContext(ctx).WarnContext(ctx, "trailers: heartbeat failed", "err", err)
 				}
 			}
 		}
-		items = append(items, it)
-	}
-	return items, roots, nil
+	}()
+	return func() { cancel(); <-done }
 }
 
-// look brings one item's record up to date. What could not be known about
-// the item is returned, and the item is looked at again on the next pass;
-// a pause of the fetching is not an error.
-func (s *Sweeper) look(ctx context.Context, it item, roots map[string]string) error {
-	log := logging.FromContext(ctx).With("kind", it.kind, "item", it.name)
-	root := roots[it.rootFolder]
-	if !it.resolved || !it.wanted || root == "" {
-		return nil
+// under is whether path lies under the media volume.
+func (s *Looker) under(path string) bool {
+	if s.DataDir == "" {
+		return true
 	}
+	rel, err := filepath.Rel(filepath.Clean(s.DataDir), filepath.Clean(path))
+	return err == nil && filepath.IsAbs(path) && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// Look brings one item's record up to date: the answer to the manager's
+// task. A record whose decision still stands is left as it is; a ready
+// one whose file is where it lies is marked found; any other is decided
+// again. What could not be known about the item is returned, and the task
+// is delivered again; a pause of the fetching is not an error.
+func (s *Looker) Look(ctx context.Context, task schema.TrailerLookTask) error {
+	kind := trailerplan.KindOf(task)
+	if kind == "" || task.Item.UID == "" || task.Item.Name == "" {
+		return events.Discard("a trailer look of no movie or series", fmt.Errorf("item %+v", task.Item))
+	}
+	if task.Root == "" || !s.under(task.Root) {
+		return events.Discard("trailer root refused", fmt.Errorf("root folder %q is not on the media volume", task.Root))
+	}
+	it := item{
+		ref:  trailers.Item{Kind: task.Item.Kind, Namespace: task.Item.Namespace, Name: task.Item.Name, UID: task.Item.UID},
+		kind: kind, mediaKind: commonv1.MediaKind(kind), uid: task.Item.UID, name: task.Item.Name,
+		ids: task.IDs, plexIDs: task.PlexIDs,
+	}
+	log := logging.FromContext(ctx).With("kind", it.kind, "item", it.name)
 	key := trailers.Key(it.kind, it.uid)
 	now := s.Clock.Now()
 	entry, rev, have, err := s.read(ctx, key)
@@ -257,30 +221,40 @@ func (s *Sweeper) look(ctx context.Context, it item, roots map[string]string) er
 		log.WarnContext(ctx, "trailers: read the item's record", "err", err)
 		return err
 	}
+	if have && !entry.Due(now.Add(clockSlack)) {
+		return nil
+	}
 	if have && entry.State == trailers.StateReady {
-		if s.present(key, entry.Path, now) {
+		switch found, known := present(entry.Path); {
+		case !known:
+			// A volume that does not answer says nothing about the file:
+			// the look is asked for again.
+			return nil
+		case found:
+			entry.VerifiedAt, entry.Item = now, &it.ref
+			if err := s.write(ctx, key, entry, rev, true); err != nil {
+				log.WarnContext(ctx, "trailers: write the item's record", "err", err)
+				return err
+			}
 			return nil
 		}
 		log.InfoContext(ctx, "trailers: the item's trailer file is gone; it is fetched again", "path", entry.Path)
-	} else if have && !entry.Due(now) {
-		return nil
 	}
 
-	next, err := s.decide(ctx, log, it, root, entry)
+	next, err := s.decide(ctx, log, it, task.Root, entry)
 	if err != nil {
 		if errors.Is(err, errPaused) || ctx.Err() != nil {
 			return nil
 		}
-		log.WarnContext(ctx, "trailers: the item could not be decided; it is looked at again next pass", "err", err)
+		log.WarnContext(ctx, "trailers: the item could not be decided; its look is delivered again", "err", err)
 		return err
 	}
-	next.CheckedAt = s.Clock.Now()
+	next.CheckedAt, next.Item = s.Clock.Now(), &it.ref
 	if err := s.write(ctx, key, next, rev, have); err != nil {
 		log.WarnContext(ctx, "trailers: write the item's record", "err", err)
 		return err
 	}
 	if next.State == trailers.StateReady {
-		s.markPresent(key, next.CheckedAt)
 		log.InfoContext(ctx, "trailers: a trailer was fetched", "path", next.Path, "site", next.Video.Site, "provider", next.Video.Provider,
 			"height", next.Height, "seconds", next.DurationMillis/1000, "bytes", next.SizeBytes)
 	}
@@ -293,7 +267,7 @@ var errPaused = errors.New("trailers: fetching is paused")
 // decide is the item's next record: Plex has a trailer, no provider names
 // one, or one was fetched or failed to be. An error is what could not be
 // known, and writes nothing.
-func (s *Sweeper) decide(ctx context.Context, log *slog.Logger, it item, root string, prev trailers.Entry) (trailers.Entry, error) {
+func (s *Looker) decide(ctx context.Context, log *slog.Logger, it item, root string, prev trailers.Entry) (trailers.Entry, error) {
 	for _, id := range it.plexIDs {
 		extras, err := s.PlexExtras(ctx, id)
 		if err != nil {
@@ -364,7 +338,7 @@ func (s *Sweeper) decide(ctx context.Context, log *slog.Logger, it item, root st
 	}, nil
 }
 
-func (s *Sweeper) pace() time.Duration {
+func (s *Looker) pace() time.Duration {
 	if s.Pace > 0 {
 		return s.Pace
 	}
@@ -373,7 +347,7 @@ func (s *Sweeper) pace() time.Duration {
 
 // fetch fetches video's page, joins what came apart, and places the MP4 at
 // dst. Everything is assembled in a scratch directory of its own.
-func (s *Sweeper) fetch(ctx context.Context, video trailers.Video, dst string) (Facts, error) {
+func (s *Looker) fetch(ctx context.Context, video trailers.Video, dst string) (Facts, error) {
 	url := video.URL()
 	if url == "" {
 		return Facts{}, fmt.Errorf("%s video %q has no page to fetch", video.Site, video.Key)
@@ -415,33 +389,17 @@ func hasTrailer(extras []json.RawMessage) bool {
 	return slices.ContainsFunc(extras, trailers.IsPlexTrailer)
 }
 
-// present is whether a ready trailer's file is where the record says,
-// looked for once every verifyEvery.
-func (s *Sweeper) present(key, path string, now time.Time) bool {
-	if at, ok := s.verified[key]; ok && now.Sub(at) < verifyEvery {
-		return true
-	}
+// present is whether a ready trailer's file is where the record says, and
+// whether that could be known: only a file that is known gone is fetched
+// again.
+func present(path string) (found, known bool) {
 	if _, err := os.Stat(path); err != nil {
-		// Only a file that is known gone is fetched again: a volume that
-		// does not answer says nothing about the file.
-		if !errors.Is(err, os.ErrNotExist) {
-			return true
-		}
-		delete(s.verified, key)
-		return false
+		return false, errors.Is(err, os.ErrNotExist)
 	}
-	s.markPresent(key, now)
-	return true
+	return true, true
 }
 
-func (s *Sweeper) markPresent(key string, at time.Time) {
-	if s.verified == nil {
-		s.verified = map[string]time.Time{}
-	}
-	s.verified[key] = at
-}
-
-func (s *Sweeper) read(ctx context.Context, key string) (trailers.Entry, uint64, bool, error) {
+func (s *Looker) read(ctx context.Context, key string) (trailers.Entry, uint64, bool, error) {
 	if r, ok := s.records[key]; ok {
 		return r.entry, r.rev, !r.absent, nil
 	}
@@ -459,7 +417,7 @@ func (s *Sweeper) read(ctx context.Context, key string) (trailers.Entry, uint64,
 	return entry, e.Revision, true, nil
 }
 
-func (s *Sweeper) remember(key string, r record) {
+func (s *Looker) remember(key string, r record) {
 	if s.records == nil {
 		s.records = map[string]record{}
 	}
@@ -469,7 +427,7 @@ func (s *Sweeper) remember(key string, r record) {
 // write stores the record over the revision it was read at, so a second
 // writer that should not exist loses instead of interleaving; a lost write
 // forgets what was held, and the bucket is asked again.
-func (s *Sweeper) write(ctx context.Context, key string, e trailers.Entry, rev uint64, have bool) error {
+func (s *Looker) write(ctx context.Context, key string, e trailers.Entry, rev uint64, have bool) error {
 	b, err := trailers.Encode(e)
 	if err != nil {
 		return err
@@ -488,42 +446,34 @@ func (s *Sweeper) write(ctx context.Context, key string, e trailers.Entry, rev u
 	return nil
 }
 
-// forget removes the record of every item that is gone, and its file when
-// the file lies in a root folder's trailers directory.
-func (s *Sweeper) forget(ctx context.Context, live map[string]bool, roots map[string]string) error {
-	keys, err := s.KV.Keys(ctx)
+// Forget removes the record of an item that is gone, and its file when
+// the file lies in a root folder's trailers directory on the media volume:
+// the answer to the manager's removal.
+func (s *Looker) Forget(ctx context.Context, task schema.TrailerForgetTask) error {
+	log := logging.FromContext(ctx).With("key", task.Key)
+	entry, _, have, err := s.read(ctx, task.Key)
 	if err != nil {
-		return fmt.Errorf("list the trailer records: %w", err)
+		return err
 	}
-	log := logging.FromContext(ctx)
-	for _, key := range keys {
-		if live[key] {
-			continue
-		}
-		entry, _, have, err := s.read(ctx, key)
-		if err != nil || !have {
-			continue
-		}
-		if entry.Path != "" && inTrailersDir(entry.Path, roots) {
-			if err := os.Remove(entry.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				log.WarnContext(ctx, "trailers: remove a gone item's trailer", "path", entry.Path, "err", err)
-				continue
-			}
-		}
-		if err := s.KV.Delete(ctx, key); err != nil {
-			log.WarnContext(ctx, "trailers: remove a gone item's record", "key", key, "err", err)
-			continue
-		}
-		delete(s.verified, key)
-		delete(s.records, key)
-		log.InfoContext(ctx, "trailers: a gone item's trailer was removed", "key", key, "path", entry.Path)
+	if !have {
+		return nil
 	}
+	if entry.Path != "" && s.under(entry.Path) && inTrailersDir(entry.Path, task.Roots) {
+		if err := os.Remove(entry.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove a gone item's trailer %s: %w", entry.Path, err)
+		}
+	}
+	if err := s.KV.Delete(ctx, task.Key); err != nil {
+		return fmt.Errorf("remove a gone item's record: %w", err)
+	}
+	delete(s.records, task.Key)
+	log.InfoContext(ctx, "trailers: a gone item's trailer was removed", "path", entry.Path)
 	return nil
 }
 
 // inTrailersDir is whether path lies directly in the trailers directory of
 // one of the root folders: the only place a record's file is removed from.
-func inTrailersDir(path string, roots map[string]string) bool {
+func inTrailersDir(path string, roots []string) bool {
 	dir := filepath.Dir(filepath.Clean(path))
 	for _, root := range roots {
 		if dir == trailers.Dir(root) {

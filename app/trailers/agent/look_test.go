@@ -21,9 +21,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,8 +39,10 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/trailerplan"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
+	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/fsops"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/pkg/ytfetch"
@@ -58,12 +61,17 @@ var (
 	official        = trailers.Video{Site: "YouTube", Key: "hnEwJKVWjFM", Name: "Official Trailer", Type: "Trailer", Official: true, Language: "en", Height: 1080, Provider: "tmdb"}
 )
 
-// rig is a sweeper over a fake catalog, an in-memory bucket and a media
-// volume in a temporary directory, with the gateway, the program and
-// FFmpeg replaced by what the test sets.
+// rig is the exchange as production runs it, with no cluster: a library
+// of Movies and Series, the manager's side of it (trailerplan, the planner
+// the remediation loop's trailers stage decides with, and the messages it
+// builds), the bus with its real topology, and the looker bound to its
+// consumer, over an in-memory bucket and a media volume in a temporary
+// directory. The gateway, the fetch and FFmpeg are what the test sets.
 type rig struct {
-	*Sweeper
+	*Looker
 	t       *testing.T
+	api     client.Client
+	bus     events.Bus
 	clock   *clockwork.FakeClock
 	root    string
 	extras  map[string][]json.RawMessage
@@ -71,6 +79,9 @@ type rig struct {
 	fetched []string // pages fetched
 	fetch   func(dir string) (ytfetch.Fetched, error)
 	muxed   int
+
+	mu      sync.Mutex
+	handled map[string][]error // by Msg-Id, one for each delivery
 }
 
 func newRig(t *testing.T, objs ...client.Object) *rig {
@@ -84,20 +95,24 @@ func newRig(t *testing.T, objs ...client.Object) *rig {
 		ObjectMeta: metav1.ObjectMeta{Name: "library", Namespace: ns},
 		Spec:       catalogv1.RootFolderSpec{Path: root},
 	})
-	bus := membus.New(clockwork.NewRealClock())
+	clock := clockwork.NewFakeClockAt(time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC))
+	bus := membus.New(clock)
 	t.Cleanup(func() { _ = bus.Close() })
-	require.NoError(t, bus.Ensure(context.Background(), events.Default().ForSingleNode()))
+	topo := events.Default().ForSingleNode()
+	require.NoError(t, bus.Ensure(context.Background(), topo))
 
-	r := &rig{t: t, clock: clockwork.NewFakeClockAt(time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)), root: root, extras: map[string][]json.RawMessage{}}
+	r := &rig{
+		t: t, bus: bus, clock: clock, root: root, extras: map[string][]json.RawMessage{}, handled: map[string][]error{},
+		api: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build(),
+	}
 	r.fetch = func(dir string) (ytfetch.Fetched, error) {
 		v, a := filepath.Join(dir, "137.mp4"), filepath.Join(dir, "140.m4a")
 		require.NoError(t, os.WriteFile(v, []byte("picture"), 0o644))
 		require.NoError(t, os.WriteFile(a, []byte("sound"), 0o644))
 		return ytfetch.Fetched{Video: v, Audio: a}, nil
 	}
-	r.Sweeper = &Sweeper{
-		Reader: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build(), Namespace: ns,
-		KV: bus.KV(events.BucketTrailers),
+	r.Looker = &Looker{
+		KV: bus.KV(events.BucketTrailers), DataDir: data,
 		PlexExtras: func(_ context.Context, plexID string) ([]json.RawMessage, error) {
 			got, ok := r.extras[plexID]
 			if !ok {
@@ -126,25 +141,112 @@ func newRig(t *testing.T, objs ...client.Object) *rig {
 		Place:      os.Rename,
 		ScratchDir: t.TempDir(), Language: "en", Pace: time.Nanosecond, Clock: r.clock,
 	}
+	// The looker on its consumer, as Register binds it.
+	spec, ok := topo.Consumer(events.ConsumerTrailers)
+	require.True(t, ok, "the trailers domain's consumer is in the topology")
+	stop, err := bus.Subscribe(t.Context(), spec.Subscription(), func(ctx context.Context, m events.Message) error {
+		err := r.Handle(ctx, m)
+		r.mu.Lock()
+		r.handled[m.Envelope().ID] = append(r.handled[m.Envelope().ID], err)
+		r.mu.Unlock()
+		return err
+	})
+	require.NoError(t, err)
+	t.Cleanup(stop)
 	return r
 }
 
-// pass runs one pass; the pace after a fetch is on the fake clock, so the
-// clock is moved until the pass returns.
+// pass is one pass of the manager over the library, and the agent's work
+// of it: every Movie and Series is planned as the trailers stage plans it,
+// the looks owed are published, and so is the removal of every record
+// whose item is gone; it returns once the looker has handled each. The
+// pace after a fetch is on the fake clock, which is moved meanwhile.
 func (r *rig) pass() {
 	r.t.Helper()
-	done := make(chan error, 1)
-	go func() { done <- r.Pass(context.Background()) }()
-	for {
-		select {
-		case err := <-done:
-			require.NoError(r.t, err)
-			return
-		default:
-			r.clock.Advance(time.Millisecond)
-			time.Sleep(time.Millisecond)
+	ctx := context.Background()
+	now := r.clock.Now()
+	var folders catalogv1.RootFolderList
+	require.NoError(r.t, r.api.List(ctx, &folders))
+	paths := map[string]string{}
+	var roots []string
+	for _, f := range folders.Items {
+		paths[f.Name] = f.Spec.Path
+		roots = append(roots, f.Spec.Path)
+	}
+	var items []client.Object
+	var movies catalogv1.MovieList
+	require.NoError(r.t, r.api.List(ctx, &movies))
+	for i := range movies.Items {
+		items = append(items, &movies.Items[i])
+	}
+	var series catalogv1.SeriesList
+	require.NoError(r.t, r.api.List(ctx, &series))
+	for i := range series.Items {
+		items = append(items, &series.Items[i])
+	}
+
+	var asked []string
+	publish := func(subject, id string, env *events.Envelope, err error) {
+		require.NoError(r.t, err)
+		rcpt, err := r.bus.Publish(ctx, subject, env, events.WithMsgID(id), events.WithExpectStream(events.StreamWorkCatalog))
+		require.NoError(r.t, err)
+		if !rcpt.Duplicate {
+			asked = append(asked, id)
 		}
 	}
+	live := map[string]bool{}
+	for _, obj := range items {
+		kind, uid := trailerplan.Kind(obj), obj.GetUID()
+		live[trailers.Key(kind, string(uid))] = true
+		in := trailerplan.Input{Now: now}
+		in.Wanted, _ = trailerplan.Wanted(obj)
+		task, ready := trailerplan.Task(obj, paths[trailerplan.RootFolder(obj)])
+		in.Ready = ready
+		if in.Wanted && in.Ready {
+			in.Entry, in.Has = r.entry(kind, uid)
+		}
+		if d := trailerplan.Plan(in); d.Look {
+			subject, id, env, err := trailerplan.LookMessage(task, d.Epoch, now)
+			publish(subject, id, env, err)
+		}
+	}
+	keys, err := r.KV.Keys(ctx)
+	require.NoError(r.t, err)
+	for _, key := range trailerplan.Gone(keys, live) {
+		subject, id, env, err := trailerplan.ForgetMessage(key, roots, now)
+		publish(subject, id, env, err)
+	}
+
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		r.mu.Lock()
+		left := 0
+		for _, id := range asked {
+			if len(r.handled[id]) == 0 {
+				left++
+			}
+		}
+		r.mu.Unlock()
+		if left == 0 {
+			return
+		}
+		require.True(r.t, time.Now().Before(deadline), "%d tasks were not handled", left)
+		r.clock.Advance(time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// results are what the deliveries of the look of a Movie came to.
+func (r *rig) results(uid types.UID) []error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []error
+	for id, errs := range r.handled {
+		if strings.HasPrefix(id, "trailers/movie."+string(uid)+"/") {
+			out = append(out, errs...)
+		}
+	}
+	return out
 }
 
 func (r *rig) entry(kind string, uid types.UID) (trailers.Entry, bool) {
@@ -308,7 +410,9 @@ func TestAFailedFetchBacksOffAndARefusalPausesEveryFetch(t *testing.T) {
 	assert.Len(t, r.fetched, 5)
 	e, _ = r.entry(trailers.KindMovie, "uid-a")
 	assert.Equal(t, trailers.MaxAttempts, e.Attempts, "a refusal is not the video's failure")
-	r.clock.Advance(throttlePause)
+	// The look that got no answer is asked for again once it has lapsed,
+	// by when the pause is over.
+	r.clock.Advance(trailerplan.Lapse)
 	r.pass()
 	assert.Len(t, r.fetched, 6)
 }
@@ -328,10 +432,10 @@ func TestAFetchedFileThatIsNotAVideoWithSoundIsNotPlaced(t *testing.T) {
 	assert.NoFileExists(t, trailers.File(r.root, trailers.KindMovie, "uid-a"))
 }
 
-// A ready trailer whose file is gone is fetched again, and the record and
-// file of an item that is gone are removed -- but never a file outside a
-// root folder's trailers directory, and never anything when the catalog
-// reads as empty.
+// A ready trailer's file is looked for every so often: found, the record
+// says when; gone, it is fetched again. The record and file of an item
+// that is gone are removed -- but never a file outside a root folder's
+// trailers directory, and never anything when the library reads as empty.
 func TestAGoneFileIsFetchedAgainAndAGoneItemsTrailerIsRemoved(t *testing.T) {
 	a := movie("a", "uid-a", true, map[string]string{"tmdb": "1"})
 	b := movie("b", "uid-b", true, map[string]string{"tmdb": "2"})
@@ -342,8 +446,20 @@ func TestAGoneFileIsFetchedAgainAndAGoneItemsTrailerIsRemoved(t *testing.T) {
 	require.FileExists(t, fileA)
 	require.FileExists(t, fileB)
 
+	// Not looked for again until it is time; then found, and marked so.
+	r.clock.Advance(trailers.VerifyEvery / 2)
+	r.pass()
+	e, _ := r.entry(trailers.KindMovie, "uid-a")
+	assert.True(t, e.VerifiedAt.IsZero())
+	r.clock.Advance(trailers.VerifyEvery / 2)
+	r.pass()
+	e, _ = r.entry(trailers.KindMovie, "uid-a")
+	assert.WithinDuration(t, r.clock.Now(), e.VerifiedAt, time.Minute, "a file found where it lies is marked found")
+	assert.Equal(t, trailers.StateReady, e.State)
+	assert.Len(t, r.fetched, 2, "and nothing is fetched for it")
+
 	require.NoError(t, os.Remove(fileA))
-	r.clock.Advance(verifyEvery)
+	r.clock.Advance(trailers.VerifyEvery)
 	r.pass()
 	require.FileExists(t, fileA)
 	assert.Len(t, r.fetched, 3)
@@ -356,8 +472,7 @@ func TestAGoneFileIsFetchedAgainAndAGoneItemsTrailerIsRemoved(t *testing.T) {
 	_, err = r.KV.Put(context.Background(), trailers.Key(trailers.KindMovie, "uid-stray"), stray)
 	require.NoError(t, err)
 
-	require.NoError(t, r.Reader.(client.Client).Delete(context.Background(), b))
-	r.clock.Advance(forgetEvery)
+	require.NoError(t, r.api.Delete(context.Background(), b))
 	r.pass()
 	assert.NoFileExists(t, fileB)
 	_, ok := r.entry(trailers.KindMovie, "uid-b")
@@ -367,10 +482,9 @@ func TestAGoneFileIsFetchedAgainAndAGoneItemsTrailerIsRemoved(t *testing.T) {
 	assert.FileExists(t, outside, "a file outside a trailers directory is never removed")
 	require.FileExists(t, fileA)
 
-	require.NoError(t, r.Reader.(client.Client).Delete(context.Background(), a))
-	r.clock.Advance(forgetEvery)
+	require.NoError(t, r.api.Delete(context.Background(), a))
 	r.pass()
-	assert.FileExists(t, fileA, "an empty catalog removes nothing")
+	assert.FileExists(t, fileA, "a library that reads as empty removes nothing")
 }
 
 // A trailer lies under the directory every library walk skips
@@ -422,23 +536,96 @@ func TestAnUnavailableVideoGivesWayToTheNextBest(t *testing.T) {
 	assert.Equal(t, []string{official.URL()}, r3.fetched)
 }
 
-// A pass gives up when item after item cannot be decided: the gateway is
-// not answering, and every item after would only say so again (talos,
-// 2026-11-17: the agent's first pass ran while the metadata agent was
-// rolling and warned once for each of 1,800 items).
-func TestAPassGivesUpWhenTheGatewayIsNotAnswering(t *testing.T) {
-	var objs []client.Object
-	for i := range 3 * maxUndecided {
-		uid := types.UID(fmt.Sprintf("uid-%02d", i))
-		objs = append(objs, movie(fmt.Sprintf("m%02d", i), uid, true, map[string]string{"tmdb": "1", "plex": moviePlex}))
-	}
-	r := newRig(t, objs...)
+// A look that cannot be decided -- the gateway is not answering -- writes
+// no record and is not acknowledged: the bus delivers it again on the
+// consumer's backoff, and gives it up after the last (talos, 2026-11-17:
+// the agent's first pass ran while the metadata agent was rolling).
+func TestALookThatCannotBeDecidedIsDeliveredAgain(t *testing.T) {
+	r := newRig(t, movie("m", "uid-m", true, map[string]string{"tmdb": "1", "plex": moviePlex}))
 	asked := 0
 	r.PlexExtras = func(context.Context, string) ([]json.RawMessage, error) {
 		asked++
-		return nil, errors.New("events: no responders")
+		if asked < 3 {
+			return nil, errors.New("events: no responders")
+		}
+		return []json.RawMessage{plexTrailerClip}, nil
 	}
-	err := r.Pass(context.Background())
-	require.ErrorContains(t, err, "no responders")
-	assert.Equal(t, maxUndecided, asked)
+	r.pass()
+	got := r.results("uid-m")
+	require.Len(t, got, 1)
+	require.ErrorContains(t, got[0], "no responders")
+	var discard *events.DiscardError
+	assert.False(t, errors.As(got[0], &discard), "delivered again, not dead-lettered")
+	_, ok := r.entry(trailers.KindMovie, "uid-m")
+	assert.False(t, ok, "what could not be known is not recorded")
+
+	// The consumer's backoff brings it back until the gateway answers.
+	require.Eventually(t, func() bool {
+		r.clock.Advance(time.Minute)
+		_, ok := r.entry(trailers.KindMovie, "uid-m")
+		return ok
+	}, 20*time.Second, 2*time.Millisecond)
+	e, _ := r.entry(trailers.KindMovie, "uid-m")
+	assert.Equal(t, trailers.StatePlex, e.State)
+	assert.Equal(t, 3, asked)
+}
+
+// A task is the manager's word, but not about where the media volume is:
+// a look whose root folder lies off it, or of something that is no movie
+// or series, is dead-lettered and nothing is fetched or written.
+func TestATaskOffTheMediaVolumeIsRefused(t *testing.T) {
+	r := newRig(t)
+	item := schema.ItemRef{Kind: "Movie", Ref: schema.Ref{Namespace: ns, Name: "m", UID: "uid-m"}}
+	for name, task := range map[string]schema.TrailerLookTask{
+		"a root off the volume": {Item: item, Root: t.TempDir()},
+		"a relative root":       {Item: item, Root: "media/movies"},
+		"no root":               {Item: item},
+		"no movie or series":    {Item: schema.ItemRef{Kind: "Album", Ref: item.Ref}, Root: r.root},
+		"no uid":                {Item: schema.ItemRef{Kind: "Movie", Ref: schema.Ref{Name: "m"}}, Root: r.root},
+	} {
+		err := r.Look(context.Background(), task)
+		var discard *events.DiscardError
+		assert.True(t, errors.As(err, &discard), "%s: %v", name, err)
+	}
+	assert.Empty(t, r.fetched)
+	_, ok := r.entry(trailers.KindMovie, "uid-m")
+	assert.False(t, ok)
+
+	// The record an answer is names its item, so the manager is woken by it.
+	require.NoError(t, r.Look(context.Background(), schema.TrailerLookTask{Item: item, Root: r.root, IDs: map[string]string{"tmdb": "1"}}))
+	e, ok := r.entry(trailers.KindMovie, "uid-m")
+	require.True(t, ok)
+	assert.Equal(t, &trailers.Item{Kind: "Movie", Namespace: ns, Name: "m", UID: "uid-m"}, e.Item)
+}
+
+// A look is asked for by the manager, but whether a decision still stands
+// is the record's to say: a look delivered twice, or again after its
+// answer, asks the gateway nothing and writes nothing -- which is what
+// keeps a failed fetch's backoff. A look a moment early by this process's
+// clock is one that is due.
+func TestALookOfADecisionThatStillStandsDoesNothing(t *testing.T) {
+	r := newRig(t)
+	asked := 0
+	r.Videos = func(context.Context, commonv1.MediaKind, map[string]string) ([]trailers.Video, error) {
+		asked++
+		return nil, nil
+	}
+	task := schema.TrailerLookTask{Item: schema.ItemRef{Kind: "Movie", Ref: schema.Ref{Namespace: ns, Name: "m", UID: "uid-m"}}, Root: r.root}
+	require.NoError(t, r.Look(context.Background(), task))
+	first, ok := r.entry(trailers.KindMovie, "uid-m")
+	require.True(t, ok)
+	assert.Equal(t, trailers.StateNone, first.State)
+	assert.Equal(t, 1, asked)
+
+	r.clock.Advance(time.Hour)
+	require.NoError(t, r.Look(context.Background(), task))
+	again, _ := r.entry(trailers.KindMovie, "uid-m")
+	assert.Equal(t, first, again, "the decision stands: nothing is written")
+	assert.Equal(t, 1, asked, "and nothing is asked")
+
+	r.clock.Advance(trailers.NoneRecheck - time.Hour - 30*time.Second)
+	require.NoError(t, r.Look(context.Background(), task))
+	assert.Equal(t, 2, asked, "half a minute early by this clock is due")
+	later, _ := r.entry(trailers.KindMovie, "uid-m")
+	assert.True(t, later.CheckedAt.After(first.CheckedAt))
 }

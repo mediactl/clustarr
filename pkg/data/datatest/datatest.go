@@ -1,0 +1,92 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+// Package datatest serves the manager's data service to a test (ADR-0028):
+// the real layer and the real typed services over a client the test owns,
+// on an in-memory listener, with a client of them. A test of something
+// that calls the data service -- the ui's actions and pages -- runs
+// against it, so what it asserts is what the manager's controllers would
+// find: the objects the service wrote.
+package datatest
+
+import (
+	"context"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/test/bufconn"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/mediactl/clustarr/pkg/data"
+	"github.com/mediactl/clustarr/pkg/data/dataclient"
+	"github.com/mediactl/clustarr/pkg/data/dataserver"
+)
+
+// Options are a served data service's.
+type Options struct {
+	// Namespace is the namespace an id names an object in.
+	Namespace string
+	// Now is the service's clock; time.Now when nil.
+	Now func() time.Time
+	// Layer adds to the layer's options (a store, informers).
+	Layer func(*data.Options)
+}
+
+// Serve serves the data service over c, the manager's client as the test
+// stands for it, until the test ends, and answers a client of it. Every
+// API group of c's scheme that is clustarr's is served.
+func Serve(t testing.TB, c client.Client, o Options) *dataclient.Client {
+	t.Helper()
+	lo := data.Options{Client: c}
+	seen := map[string]bool{}
+	for gvk := range c.Scheme().AllKnownTypes() {
+		if strings.HasSuffix(gvk.Group, "clustarr.io") && !seen[gvk.Group] {
+			seen[gvk.Group] = true
+			lo.Groups = append(lo.Groups, gvk.Group)
+		}
+	}
+	if o.Layer != nil {
+		o.Layer(&lo)
+	}
+	layer, err := data.New(lo)
+	if err != nil {
+		t.Fatalf("datatest: the layer: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { _ = layer.Start(ctx) }()
+	lis := bufconn.Listen(1 << 20)
+	served := make(chan error, 1)
+	go func() {
+		served <- dataserver.Serve(ctx, lis, layer, dataserver.Options{Namespace: o.Namespace, Now: o.Now})
+	}()
+	dc, err := dataclient.Dial("passthrough:///data", dataclient.Options{
+		DialOptions: []grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) })},
+	})
+	if err != nil {
+		cancel()
+		t.Fatalf("datatest: the client: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = dc.Close()
+		cancel()
+		<-served
+	})
+	return dc
+}

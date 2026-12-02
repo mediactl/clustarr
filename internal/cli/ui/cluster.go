@@ -19,11 +19,14 @@ package uicli
 
 import (
 	"context"
+	"os"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
+	"github.com/mediactl/clustarr/internal/cli"
+	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/libview"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
@@ -177,4 +180,22 @@ func buildProjection(ctx context.Context, reader client.Reader, history int, opt
 		}
 	}()
 	return proj
+}
+
+// buildData is the ui's connection to the manager's data service (ADR-0028)
+// at address, with the token of $CLUSTARR_DATA_TOKEN; nil, and a close that
+// does nothing, for no address. It does not connect: the first call does,
+// and a call made while the manager is away fails and may be made again.
+func buildData(ctx context.Context, address string) (*dataclient.Client, func()) {
+	logger := log.FromContext(ctx).WithName("ui")
+	if address == "" {
+		logger.Info("no data service address (--data-address, $" + cli.EnvDataAddress + "); the actions asked of it are refused")
+		return nil, func() {}
+	}
+	c, err := dataclient.Dial(address, dataclient.Options{Token: os.Getenv(cli.EnvDataToken)})
+	if err != nil {
+		logger.Error(err, "the data service's address; the actions asked of it are refused", "address", address)
+		return nil, func() {}
+	}
+	return c, func() { _ = c.Close() }
 }

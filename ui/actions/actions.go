@@ -390,6 +390,9 @@ func validateItem(namespace string, kind commonv1.MediaKind, name string) error 
 // [ErrNoWriter] from every method.
 type Actions struct {
 	w Writer
+	// data is the manager's data service (ADR-0028): what an action moved
+	// off the cluster writer calls.
+	data Data
 }
 
 // New returns an [Actions] over w. cmd/ui (internal/cli/ui) builds w from a

@@ -1,0 +1,251 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// DownloadClientService is the download clients.
+service DownloadClientService {
+  rpc GetDownloadClient(GetDownloadClientRequest) returns (DownloadClient);
+  // ListDownloadClients reads them by name, a page at a time.
+  rpc ListDownloadClients(ListDownloadClientsRequest) returns (ListDownloadClientsResponse);
+  rpc CreateDownloadClient(CreateDownloadClientRequest) returns (DownloadClient);
+  // UpdateDownloadClient replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateDownloadClient(UpdateDownloadClientRequest) returns (DownloadClient);
+  rpc DeleteDownloadClient(DeleteDownloadClientRequest) returns (DeleteDownloadClientResponse);
+}
+
+// HealthAction is what becomes of a download found too damaged to repair.
+enum HealthAction {
+  HEALTH_ACTION_UNSPECIFIED = 0;
+  HEALTH_ACTION_PAUSE = 1;
+  HEALTH_ACTION_DELETE = 2;
+}
+
+enum QuotaPeriod {
+  QUOTA_PERIOD_UNSPECIFIED = 0;
+  QUOTA_PERIOD_MONTH = 1;
+  QUOTA_PERIOD_NEVER = 2;
+}
+
+// Scratch is the volume downloads are worked on before they are published.
+message Scratch {
+  // size_limit is a quantity: "50Gi".
+  string size_limit = 1;
+  optional string storage_class_name = 2;
+  string volume_name = 3;
+  // access_modes are a volume's: "ReadWriteOnce", ...
+  repeated string access_modes = 4;
+  string existing_claim = 5;
+  string path = 6;
+}
+
+message TorrentProxy {
+  // type is "socks5".
+  string type = 1;
+  string host = 2;
+  int32 port = 3;
+  // secret is the name of the Secret that holds its credentials.
+  string secret = 4;
+  optional bool hostname_lookup = 5;
+  string dns_server = 6;
+  optional bool peer_connections = 7;
+  optional bool udp = 8;
+}
+
+message TorrentSettings {
+  int32 listen_port = 1;
+  optional string public_ip = 2;
+  optional bool enable_dht = 3;
+  optional bool enable_pex = 4;
+  int32 max_active = 5;
+  int32 max_seeding = 6;
+  int64 download_limit_bps = 7;
+  int64 upload_limit_bps = 8;
+  int64 max_unverified_bytes = 9;
+  SeedCriteria seed = 10;
+  optional bool remove_completed = 11;
+  google.protobuf.Duration stall_timeout = 12;
+  TorrentProxy proxy = 13;
+  Scratch scratch = 14;
+  string publish_dir = 15;
+}
+
+// UsenetProvider is one news server account.
+message UsenetProvider {
+  string name = 1;
+  string host = 2;
+  int32 port = 3;
+  optional bool tls = 4;
+  int32 connections = 5;
+  // pool is the connection pool it draws on, for accounts that share a
+  // limit.
+  string pool = 6;
+  // secret is the name of the Secret that holds its credentials.
+  string secret = 7;
+  bool backup = 8;
+  int32 priority = 9;
+  optional int64 quota_bytes = 10;
+  QuotaPeriod quota_period = 11;
+}
+
+message ConnectionPool {
+  string name = 1;
+  int32 connections = 2;
+}
+
+// Bandwidth shares a node's link among the engines on it; each a quantity
+// of bits a second ("1G") or a percentage of the link.
+message Bandwidth {
+  optional string default_link_speed = 1;
+  int32 request_percent = 2;
+  int32 limit_percent = 3;
+  optional string total = 4;
+  optional string per_transfer = 5;
+}
+
+message EngineAutoscale {
+  optional int32 min_replicas = 1;
+  int32 max_replicas = 2;
+}
+
+message PostProcess {
+  optional bool par2 = 1;
+  optional bool unpack = 2;
+  optional bool delete_archives = 3;
+  repeated string cleanup_patterns = 4;
+}
+
+message UsenetSettings {
+  repeated ConnectionPool connection_pools = 1;
+  Bandwidth bandwidth = 2;
+  EngineAutoscale autoscale = 3;
+  repeated UsenetProvider providers = 4;
+  PostProcess post_process = 5;
+  google.protobuf.Duration propagation_delay = 6;
+  bool pre_check = 7;
+  optional int32 max_active = 8;
+  optional int32 max_post_process = 9;
+  int32 abort_health_percent = 10;
+  HealthAction health_action = 11;
+  Scratch scratch = 12;
+  string publish_dir = 13;
+  google.protobuf.Duration download_timeout = 14;
+  google.protobuf.Duration stall_timeout = 15;
+}
+
+// DownloadClient is one download engine: the torrent engine or the usenet
+// engine, with its settings and where it runs.
+message DownloadClient {
+  string id = 1;
+  Protocol protocol = 2;
+  optional bool enabled = 3;
+  int32 priority = 4;
+  int32 replicas = 5;
+  // categories are the folders a kind of item's downloads are published
+  // under, by kind.
+  map<string, string> categories = 6;
+  TorrentSettings torrent = 7;
+  UsenetSettings usenet = 8;
+  Resources resources = 9;
+  map<string, string> node_selector = 10;
+  repeated Toleration tolerations = 11;
+
+  // state is output only.
+  DownloadClientState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+message EngineState {
+  string workload = 1;
+  int32 replicas = 2;
+  int32 ready_replicas = 3;
+  optional int32 desired_replicas = 4;
+  optional int32 draining = 5;
+  int32 waiting = 6;
+}
+
+message ProviderQuotaState {
+  string name = 1;
+  int64 used_bytes = 2;
+  int64 quota_bytes = 3;
+  google.protobuf.Timestamp period_start = 4;
+}
+
+message EngineBudgetState {
+  string engine = 1;
+  string node = 2;
+  int64 budget_bps = 3;
+  int32 transfers = 4;
+  int64 rate_bps = 5;
+}
+
+message DownloadClientState {
+  EngineState engine = 1;
+  int32 active = 2;
+  int32 queued = 3;
+  int32 seeding = 4;
+  int64 download_rate_bps = 5;
+  int64 upload_rate_bps = 6;
+  int64 free_bytes = 7;
+  int32 unidentified_transfers = 8;
+  repeated ProviderQuotaState quotas = 9;
+  repeated EngineBudgetState budgets = 10;
+  repeated Condition conditions = 11;
+}
+
+message GetDownloadClientRequest {
+  string id = 1;
+}
+
+message ListDownloadClientsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListDownloadClientsResponse {
+  repeated DownloadClient download_clients = 1;
+  string next_page_token = 2;
+}
+
+message CreateDownloadClientRequest {
+  // download_client carries its id and its settings; its state is ignored.
+  DownloadClient download_client = 1;
+}
+
+message UpdateDownloadClientRequest {
+  // download_client names it by its id and carries its settings: a setting left out
+  // is cleared.
+  DownloadClient download_client = 1;
+  // update_mask names the settings to replace, each whole, by the names
+  // of their fields; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message DeleteDownloadClientRequest {
+  string id = 1;
+}
+
+message DeleteDownloadClientResponse {}
