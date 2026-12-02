@@ -41,7 +41,7 @@ import (
 	"github.com/mediactl/clustarr/app/dispatch"
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events/schema"
-	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
@@ -91,8 +91,8 @@ func (ir *ItemReconciler) sources(mgr ctrl.Manager) ([]Source, error) {
 	if ir.Dubs != nil {
 		// The MAL-Dubs list changed (pkg/dubs): the anime whose English it
 		// moved are planned again, their audio policy with them.
-		// The cache itself: the source reads keys through rowcache.Keys.
-		out = append(out, Source{Name: "dubs", Raw: &dubSource{ix: ir.Dubs, c: mgr.GetCache()}})
+		// The manager's client: the source reads keys through k8s.Keys.
+		out = append(out, Source{Name: "dubs", Raw: &dubSource{ix: ir.Dubs, c: mgr.GetClient()}})
 	}
 	for _, s := range ir.Stages {
 		w, ok := s.(Watcher)
@@ -357,7 +357,7 @@ func (s *dubSource) keys(ctx context.Context, all bool, ids map[int]struct{}) []
 	var out []Key
 	for _, nn := range s.moved(ctx, &catalogv1alpha1.SeriesList{}, all, ids) {
 		out = append(out, Key{Kind: KindSeries, Namespace: nn.Namespace, Name: nn.Name})
-		eps, err := rowcache.Keys(ctx, s.c, &catalogv1alpha1.EpisodeList{}, client.InNamespace(nn.Namespace), client.MatchingFields{series.EpisodeBySeriesRefIndex: nn.Name})
+		eps, err := k8s.Keys(ctx, s.c, &catalogv1alpha1.EpisodeList{}, client.InNamespace(nn.Namespace), client.MatchingFields{series.EpisodeBySeriesRefIndex: nn.Name})
 		if err != nil {
 			log.Warn("remediation: the MAL-Dubs source could not list a series' episodes", "series", nn.Name, "err", err)
 			continue
@@ -378,7 +378,7 @@ func (s *dubSource) keys(ctx context.Context, all bool, ids map[int]struct{}) []
 func (s *dubSource) moved(ctx context.Context, list client.ObjectList, all bool, ids map[int]struct{}) []types.NamespacedName {
 	log := logging.FromContext(ctx)
 	if all {
-		keys, err := rowcache.Keys(ctx, s.c, list, client.MatchingFields{itemread.AnimeIndex: itemread.IndexTrue})
+		keys, err := k8s.Keys(ctx, s.c, list, client.MatchingFields{itemread.AnimeIndex: itemread.IndexTrue})
 		if err != nil {
 			log.Warn("remediation: the MAL-Dubs source could not list the anime", "kind", fmt.Sprintf("%T", list), "err", err)
 		}
@@ -386,7 +386,7 @@ func (s *dubSource) moved(ctx context.Context, list client.ObjectList, all bool,
 	}
 	var out []types.NamespacedName
 	for id := range ids {
-		keys, err := rowcache.Keys(ctx, s.c, list, client.MatchingFields{itemread.MALIndex: strconv.Itoa(id)})
+		keys, err := k8s.Keys(ctx, s.c, list, client.MatchingFields{itemread.MALIndex: strconv.Itoa(id)})
 		if err != nil {
 			log.Warn("remediation: the MAL-Dubs source could not list an anime by MAL id", "mal", id, "err", err)
 			continue

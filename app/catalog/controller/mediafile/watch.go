@@ -33,7 +33,6 @@ import (
 	seriesctl "github.com/mediactl/clustarr/app/catalog/controller/series"
 	"github.com/mediactl/clustarr/app/remediation/mfindex"
 	"github.com/mediactl/clustarr/pkg/k8s"
-	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
@@ -238,16 +237,16 @@ func FilesForRootFolder(ctx context.Context, c client.Reader, o client.Object) [
 		return nil
 	}
 	set := fileSet{}
-	// Keys only, through the indexes (rowcache.Keys: no decode from the
+	// Keys only, through the indexes (k8s.Keys: no decode from the
 	// manager's cache).
-	movies, err := rowcache.Keys(ctx, c, &catalogv1alpha1.MovieList{}, client.InNamespace(rf.Namespace), client.MatchingFields{movieByRootFolderIndex: rf.Name})
+	movies, err := k8s.Keys(ctx, c, &catalogv1alpha1.MovieList{}, client.InNamespace(rf.Namespace), client.MatchingFields{movieByRootFolderIndex: rf.Name})
 	if err != nil {
 		logging.FromContext(ctx).Warn("mediafile: list a RootFolder's movies to re-name their files", "rootFolder", rf.Name, "err", err)
 	}
 	for _, m := range movies {
 		addMediaFilesOf(ctx, c, set, rf.Namespace, commonv1.MediaKindMovie, m.Name)
 	}
-	series, err := rowcache.Keys(ctx, c, &catalogv1alpha1.SeriesList{}, client.InNamespace(rf.Namespace), client.MatchingFields{seriesByRootFolderIndex: rf.Name})
+	series, err := k8s.Keys(ctx, c, &catalogv1alpha1.SeriesList{}, client.InNamespace(rf.Namespace), client.MatchingFields{seriesByRootFolderIndex: rf.Name})
 	if err != nil {
 		logging.FromContext(ctx).Warn("mediafile: list a RootFolder's series to re-name their files", "rootFolder", rf.Name, "err", err)
 	}
@@ -259,7 +258,7 @@ func FilesForRootFolder(ctx context.Context, c client.Reader, o client.Object) [
 
 // addSeriesMediaFiles adds the MediaFiles of every Episode of series.
 func addSeriesMediaFiles(ctx context.Context, c client.Reader, set fileSet, ns, series string) {
-	eps, err := rowcache.Keys(ctx, c, &catalogv1alpha1.EpisodeList{}, client.InNamespace(ns), client.MatchingFields{seriesctl.EpisodeBySeriesRefIndex: series})
+	eps, err := k8s.Keys(ctx, c, &catalogv1alpha1.EpisodeList{}, client.InNamespace(ns), client.MatchingFields{seriesctl.EpisodeBySeriesRefIndex: series})
 	if err != nil {
 		logging.FromContext(ctx).Warn("mediafile: list a series' episodes to re-name their files", "series", series, "err", err)
 		return
@@ -273,7 +272,7 @@ func addSeriesMediaFiles(ctx context.Context, c client.Reader, set fileSet, ns, 
 // A failed List is logged and skipped: a map function cannot return an
 // error, and the MediaFile is re-rendered on its next pass anyway.
 func addMediaFilesOf(ctx context.Context, c client.Reader, set fileSet, ns string, kind commonv1.MediaKind, name string) {
-	files, err := rowcache.Keys(ctx, c, &catalogv1alpha1.MediaFileList{}, client.InNamespace(ns), client.MatchingFields{mfindex.Item: mfindex.ItemKey(kind, name)})
+	files, err := k8s.Keys(ctx, c, &catalogv1alpha1.MediaFileList{}, client.InNamespace(ns), client.MatchingFields{mfindex.Item: mfindex.ItemKey(kind, name)})
 	if err != nil {
 		logging.FromContext(ctx).Warn("mediafile: list an item's files to re-name them", "kind", kind, "name", name, "err", err)
 		return

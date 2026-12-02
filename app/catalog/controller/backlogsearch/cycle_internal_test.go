@@ -188,7 +188,7 @@ func TestAKindsListLimitsTheBacklog(t *testing.T) {
 	)
 	bs := &catalogv1alpha1.BacklogSearch{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "default"}}
 	bs.Spec.Kinds = []commonv1.MediaKind{commonv1.MediaKindEpisode}
-	cands, err := r.candidates(context.Background(), bs, now)
+	cands, err := r.candidates(context.Background(), bs, backlog.Config{}, now)
 	require.NoError(t, err)
 	require.Len(t, cands, 1)
 	assert.Equal(t, schema.ItemRef{Kind: "Episode", Ref: schema.Ref{Namespace: ns, Name: "show-s01e01", UID: "uid-show-s01e01"}}, cands[0].Item)

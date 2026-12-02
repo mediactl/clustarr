@@ -35,7 +35,6 @@ import (
 	"github.com/mediactl/clustarr/app/transcode/transcodeplan"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/k8s"
-	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/records/recordsource"
 )
@@ -46,9 +45,10 @@ import (
 // S22 (admission's grants, directives and changed wait reasons, at
 // admission.GrantPriority) and S17 (clustarr-transcodes' answers).
 func (a *Adapter) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
-	// The cache itself, not the client over it: the fan-out reads keys
-	// through rowcache.Keys, which the cache answers without decoding.
-	c := mgr.GetCache()
+	// The manager's client: the fan-out reads keys through k8s.Keys, which
+	// it answers from the library store's index tables, decoding no file
+	// (the ADR-0025 batch, E5).
+	c := mgr.GetClient()
 	low := func(ctx context.Context, q workqueue.TypedRateLimitingInterface[remediation.Key]) {
 		videoFilesLow(ctx, c, q)
 	}
@@ -87,7 +87,7 @@ func (a *Adapter) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
 func videoFilesLow(ctx context.Context, c client.Reader, q workqueue.TypedRateLimitingInterface[remediation.Key]) {
 	var keys []remediation.Key
 	for _, kind := range transcodeplan.EligibleKinds() {
-		nns, err := rowcache.Keys(ctx, c, &catalogv1alpha1.MediaFileList{}, client.MatchingFields{mfindex.MediaKind: string(kind)})
+		nns, err := k8s.Keys(ctx, c, &catalogv1alpha1.MediaFileList{}, client.MatchingFields{mfindex.MediaKind: string(kind)})
 		if err != nil {
 			logging.FromContext(ctx).Error("transcode: list MediaFiles for a TranscodeProfile change", "kind", kind, "err", err)
 			return

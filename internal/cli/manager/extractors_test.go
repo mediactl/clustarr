@@ -77,6 +77,7 @@ func libraryIndexes(t *testing.T, scheme *runtime.Scheme) (*libindex.Registry, l
 	require.NoError(t, missingfile.RegisterIndexes(ctx, idx))
 	require.NoError(t, librarydelete.RegisterIndexes(ctx, idx))
 	require.NoError(t, mfindex.RegisterTranscodeProfile(ctx, idx))
+	require.NoError(t, mfindex.RegisterTranscodeOpen(ctx, idx))
 	require.NoError(t, mfindex.RegisterSubtitleProfile(ctx, idx))
 	require.NoError(t, replay.RegisterIndexes(ctx, idx))
 	require.NoError(t, metadatarefresh.RegisterIndexes(ctx, idx))

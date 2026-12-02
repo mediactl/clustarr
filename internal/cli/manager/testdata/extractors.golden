@@ -49,5 +49,6 @@ MediaFile/remediation.mediafile.path 1 113b37561afbe8cc
 MediaFile/remediation.mediafile.probehash 1 f2adddee0b4ec6bd
 MediaFile/remediation.mediafile.subtitleProfile 1 9f8373e78afa04f4
 MediaFile/remediation.mediafile.subtitles 1 0117282bd32bfe1f
+MediaFile/remediation.mediafile.transcodeOpen 1 67f97bf403cdce6b
 MediaFile/remediation.mediafile.transcodeProfile 1 5832664387456ce1
 MediaFile/remediation.mediafile.uid 1 1fb9532820c6241d

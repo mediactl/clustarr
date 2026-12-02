@@ -38,6 +38,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/bytecache"
 	"github.com/mediactl/clustarr/pkg/library/libfeed"
@@ -253,4 +254,39 @@ func TestAGetSeesAWriteOnceTheFeedDeliversIt(t *testing.T) {
 
 	r.setMonitored(r.c, "a", true)
 	assert.True(t, get(), "this process's own write is seen at once")
+}
+
+// TestKeysOfAKindDecodeNoRow (E5): the manager's client lists a library
+// kind's keys, and its objects' metadata, from the store's index tables and
+// columns -- no row read by a list, no Get of a body -- as the start
+// rebuild of admission and every fan-out of the loop read them.
+func TestKeysOfAKindDecodeNoRow(t *testing.T) {
+	r := newQueryRig(t)
+	r.create(r.other, "a", true)
+	r.create(r.other, "b", true)
+	r.create(r.other, "c", false)
+	var is catalogv1.Issue
+	require.NoError(t, r.other.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "a"}, &is))
+	is.Labels = map[string]string{"tier": "gold"}
+	require.NoError(t, r.other.Update(t.Context(), &is))
+	defer r.runIndexer()()
+
+	rows := metrics.LibraryListRows.WithLabelValues("Issue")
+	misses := metrics.LibraryCacheMisses.WithLabelValues("Issue")
+	beforeRows, beforeMisses := counter(t, rows), counter(t, misses)
+
+	keys, err := k8s.Keys(t.Context(), r.c, &catalogv1.IssueList{}, client.MatchingFields{"shelf": "saga:true"})
+	require.NoError(t, err)
+	assert.Equal(t, []types.NamespacedName{{Namespace: "default", Name: "a"}, {Namespace: "default", Name: "b"}}, keys)
+
+	metas, err := k8s.Metadata(t.Context(), r.c, &catalogv1.IssueList{}, client.MatchingFields{"shelf": "saga:true"}, client.InNamespace("default"))
+	require.NoError(t, err)
+	require.Len(t, metas, 2)
+	assert.Equal(t, "a", metas[0].Name)
+	assert.Equal(t, map[string]string{"tier": "gold"}, metas[0].Labels)
+	assert.NotEmpty(t, metas[0].UID)
+	assert.NotEmpty(t, metas[0].ResourceVersion)
+
+	assert.Equal(t, beforeRows, counter(t, rows), "no row was read by a list")
+	assert.Equal(t, beforeMisses, counter(t, misses), "no body was read by a Get")
 }

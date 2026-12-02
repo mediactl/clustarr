@@ -50,7 +50,7 @@ var _ remediation.Watcher = (*OverlayStage)(nil)
 // place in status, so without this source a spec.compactGeometry edit drew
 // nothing until an item was woken for some other reason.
 func (s *OverlayStage) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
-	c := mgr.GetCache()
+	c := mgr.GetClient()
 	return []remediation.Source{{
 		Name: "S41/OverlayProfile", Object: &catalogv1alpha1.OverlayProfile{},
 		Handler: handler.TypedFuncs[client.Object, remediation.Key]{

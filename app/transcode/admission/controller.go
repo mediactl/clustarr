@@ -28,7 +28,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
-	utilwait "k8s.io/apimachinery/pkg/util/wait"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -41,6 +40,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	transcodev1alpha1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
+	"github.com/mediactl/clustarr/app/remediation/mfindex"
 	"github.com/mediactl/clustarr/app/transcode/controller/pool"
 	"github.com/mediactl/clustarr/app/transcode/graftplan"
 	"github.com/mediactl/clustarr/app/transcode/grafttask"
@@ -79,9 +79,9 @@ var Request = reconcile.Request{NamespacedName: types.NamespacedName{Name: "(adm
 type Reconciler struct {
 	Client    client.Client
 	APIReader client.Reader
-	// Cache is the manager's cache itself, which lists a row kind's keys
-	// without decoding it (rowcache.Keys); SetupWithManager sets it, and nil
-	// reads through Client.
+	// Cache, when set, lists a kind's keys (k8s.Keys); nil reads through
+	// Client, the manager's, which lists a library kind's keys from the
+	// store with no body decoded (the ADR-0025 batch, E5).
 	Cache  client.Reader
 	Ledger *Ledger
 	Bus    events.Bus         // clustarr-progress: health, limits, tier (§5.7 step 1)
@@ -103,7 +103,6 @@ type Reconciler struct {
 	// (--intel-work-lease); nil publishes nothing.
 	IntelWork *IntelWorkLease
 
-	nextResync time.Time
 	// videoRecheck is when a live count goes stale unless renewed: the
 	// pass after it may admit to intel again.
 	videoRecheck time.Time
@@ -128,9 +127,10 @@ func (r *Reconciler) now() time.Time {
 	return time.Now()
 }
 
-// Reconcile is one admission pass: the rebuild first (and every
-// ledgerResync the resync), then Pass over what the cache and
-// clustarr-progress say.
+// Reconcile is one admission pass: the rebuild first, then Pass over what
+// the cache and clustarr-progress say. Its due is the pass's own backstop,
+// the task sweep's and the throttle's: no timed resync (the ADR-0025 batch,
+// E5).
 func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconcile.Result, error) {
 	ctx = logging.Subsystem(ctx, "transcode.admission")
 	ctx, span := tracing.Start(ctx, "admission.Reconcile")
@@ -146,13 +146,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 		if err := r.Ledger.Rebuild(ctx, r.rebuildInputs()); err != nil {
 			return reconcile.Result{}, err
 		}
-		r.nextResync = r.now().Add(utilwait.Jitter(ledgerResync, 0.1))
-		r.sweepNow(ctx)
-	} else if r.now().After(r.nextResync) {
-		if err := r.Ledger.Resync(ctx, r.rebuildInputs()); err != nil {
-			return reconcile.Result{}, err
-		}
-		r.nextResync = r.now().Add(utilwait.Jitter(ledgerResync, 0.1))
 		r.sweepNow(ctx)
 	} else if r.now().After(r.nextSweep) {
 		r.sweepNow(ctx)
@@ -167,7 +160,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	res := r.Ledger.Pass(in)
 	r.publishIntelWork(ctx, res)
 	r.nextPassAt = r.now().Add(passMinInterval)
-	after := min(res.RequeueAfter, r.nextResync.Sub(r.now()), r.nextSweep.Sub(r.now()))
+	after := min(res.RequeueAfter, r.nextSweep.Sub(r.now()))
 	if in.VideoStreams > 0 {
 		after = min(after, r.videoRecheck.Sub(r.now()))
 	}
@@ -469,8 +462,10 @@ func gpuNodeSignal(cfg pool.Config) func(client.Object) string {
 // graft slot freed), all into the one Request.
 // MaxConcurrentReconciles is 1: a pass counts then grants.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
-	if r.Cache == nil {
-		r.Cache = mgr.GetCache()
+	// The start rebuild's backlog reads the open files' keys from this
+	// index (the ADR-0025 batch, E5).
+	if err := mfindex.RegisterTranscodeOpen(context.Background(), mgr.GetFieldIndexer()); err != nil {
+		return err
 	}
 	if r.IntelWork != nil {
 		// The renewer, leader-only beside the controller.

@@ -24,7 +24,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/remediation/mfindex"
-	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/segments/fingerprintmeta"
 )
 
@@ -34,7 +34,7 @@ import (
 // no file is decoded (a list of every MediaFile decodes every row).
 func fingerprintReferenced(c client.Reader) fingerprintmeta.Referenced {
 	return func(ctx context.Context, probeHash string) (bool, error) {
-		keys, err := rowcache.Keys(ctx, c, &catalogv1alpha1.MediaFileList{},
+		keys, err := k8s.Keys(ctx, c, &catalogv1alpha1.MediaFileList{},
 			client.MatchingFields{mfindex.ProbeHash: probeHash}, client.Limit(1))
 		return len(keys) > 0, err
 	}

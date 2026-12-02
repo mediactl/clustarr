@@ -20,15 +20,24 @@ package library
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	op "k8s.io/apimachinery/pkg/selection"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mediactl/clustarr/pkg/library/bytecache"
@@ -191,4 +200,128 @@ func (s *Store) ReadBody(ctx context.Context, sch *Schema, namespace, name strin
 		return Raw{}, fmt.Errorf("library: read %s %s/%s: %w", sch.GVK.Kind, namespace, name, err)
 	}
 	return r, nil
+}
+
+// ListKeys implements k8s.KeyLister: for a library kind on a queried
+// client, the keys of the rows the options select, read from the rows'
+// columns and the index tables with no body read (E5); an index requirement
+// is answered by the table, which follows the rows by the feed, as an
+// informer's index followed its watch. Any other kind's through its List.
+func (c *ReadClient) ListKeys(ctx context.Context, list client.ObjectList, opts ...client.ListOption) ([]types.NamespacedName, error) {
+	sch, lo, indexes, err := c.queriedList(ctx, list, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if sch == nil {
+		metas, err := c.metadataThroughList(ctx, list, opts...)
+		if err != nil {
+			return nil, err
+		}
+		keys := make([]types.NamespacedName, len(metas))
+		for i := range metas {
+			keys[i] = types.NamespacedName{Namespace: metas[i].Namespace, Name: metas[i].Name}
+		}
+		return keys, nil
+	}
+	return c.store.keysOf(ctx, sch, lo.Namespace, selection{labels: lo.LabelSelector, fields: lo.FieldSelector, indexes: indexes})
+}
+
+// ListMetadata implements k8s.MetadataLister: for a library kind on a
+// queried client, the name, namespace, labels, uid and version of the rows
+// the options select, with only each body's metadata read (E5).
+func (c *ReadClient) ListMetadata(ctx context.Context, list client.ObjectList, opts ...client.ListOption) ([]metav1.PartialObjectMetadata, error) {
+	sch, lo, indexes, err := c.queriedList(ctx, list, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if sch == nil {
+		return c.metadataThroughList(ctx, list, opts...)
+	}
+	return c.store.metadataOf(ctx, sch, lo.Namespace, selection{labels: lo.LabelSelector, fields: lo.FieldSelector, indexes: indexes})
+}
+
+// queriedList is a list's kind, when it is a library kind a queried client
+// reads from the store (nil otherwise), its options and its index
+// requirements, the indexes waited for.
+func (c *ReadClient) queriedList(ctx context.Context, list client.ObjectList, opts ...client.ListOption) (*Schema, client.ListOptions, []indexReq, error) {
+	lo := client.ListOptions{}
+	lo.ApplyOptions(opts)
+	sch := c.store.SchemaForList(c.Scheme(), list)
+	if sch == nil || c.query == nil {
+		return nil, lo, nil, nil
+	}
+	indexes, rest, err := c.indexed(sch, lo.FieldSelector)
+	if err != nil {
+		return nil, lo, nil, err
+	}
+	for _, r := range indexes {
+		if err := c.waitIndex(ctx, sch, r.ix); err != nil {
+			return nil, lo, nil, err
+		}
+	}
+	lo.FieldSelector = rest
+	return sch, lo, indexes, nil
+}
+
+// metadataThroughList is the metadata of a list through the client's List,
+// the deep copy off.
+func (c *ReadClient) metadataThroughList(ctx context.Context, list client.ObjectList, opts ...client.ListOption) ([]metav1.PartialObjectMetadata, error) {
+	if err := c.List(ctx, list, append(slices.Clone(opts), client.UnsafeDisableDeepCopy)...); err != nil {
+		return nil, err
+	}
+	var out []metav1.PartialObjectMetadata
+	err := meta.EachListItem(list, func(o runtime.Object) error {
+		m, err := meta.Accessor(o)
+		if err != nil {
+			return err
+		}
+		out = append(out, metav1.PartialObjectMetadata{
+			TypeMeta:   metav1.TypeMeta{APIVersion: o.GetObjectKind().GroupVersionKind().GroupVersion().String(), Kind: o.GetObjectKind().GroupVersionKind().Kind},
+			ObjectMeta: metav1.ObjectMeta{Namespace: m.GetNamespace(), Name: m.GetName(), Labels: m.GetLabels(), UID: m.GetUID(), ResourceVersion: m.GetResourceVersion()},
+		})
+		return nil
+	})
+	return out, err
+}
+
+// metadataOf is the metadata of the rows a selection picks, read from each
+// body's metadata alone: a selector the database cannot apply in full is
+// refused, as a key read's is.
+func (s *Store) metadataOf(ctx context.Context, sch *Schema, namespace string, sel selection) ([]metav1.PartialObjectMetadata, error) {
+	q, args, err := sch.keysQuery(namespace, sel)
+	if err != nil {
+		return nil, err
+	}
+	q = strings.Replace(q, `SELECT namespace, name FROM`, `SELECT namespace, name, version, body->'metadata'->>'uid', body->'metadata'->'labels' FROM`, 1)
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("library: metadata of %s: %w", sch.GVK.Kind, err)
+	}
+	defer func() { _ = rows.Close() }()
+	tm := metav1.TypeMeta{APIVersion: sch.GVK.GroupVersion().String(), Kind: sch.GVK.Kind}
+	var out []metav1.PartialObjectMetadata
+	for rows.Next() {
+		var (
+			m       = metav1.PartialObjectMetadata{TypeMeta: tm}
+			version int64
+			uid     sql.NullString
+			labels  []byte
+		)
+		if err := rows.Scan(&m.Namespace, &m.Name, &version, &uid, &labels); err != nil {
+			return nil, fmt.Errorf("library: metadata of %s: %w", sch.GVK.Kind, err)
+		}
+		m.ResourceVersion = strconv.FormatInt(version, 10)
+		m.UID = types.UID(uid.String)
+		if len(labels) > 0 && string(labels) != "null" {
+			if err := json.Unmarshal(labels, &m.Labels); err != nil {
+				return nil, fmt.Errorf("library: the labels of %s %s/%s: %w", sch.GVK.Kind, m.Namespace, m.Name, err)
+			}
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("library: metadata of %s: %w", sch.GVK.Kind, err)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Namespace+"/"+out[i].Name < out[j].Namespace+"/"+out[j].Name })
+	return out, nil
 }

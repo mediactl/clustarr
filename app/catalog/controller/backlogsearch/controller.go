@@ -54,6 +54,7 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/itemread"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -72,6 +73,10 @@ type Reconciler struct {
 	Book *backlog.Book
 	// Clock is the controller's clock; nil is time.Now.
 	Clock func() time.Time
+	// Library, when set, is the library store a cycle reads the library
+	// kinds' backlog from, oldest first by index (the ADR-0025 batch,
+	// A1-20); nil lists it through Client.
+	Library *library.Store
 }
 
 func (r *Reconciler) now() time.Time {
@@ -167,10 +172,6 @@ func (r *Reconciler) winner(ctx context.Context, namespace string) (string, erro
 
 // cycle lists the backlog, chooses, grants and wakes, and fills st.
 func (r *Reconciler) cycle(ctx context.Context, bs *catalogv1alpha1.BacklogSearch, st *catalogv1alpha1.BacklogSearchStatus, now time.Time) ([]backlog.Unit, error) {
-	cands, err := r.candidates(ctx, bs, now)
-	if err != nil {
-		return nil, err
-	}
 	if err := r.observeSearch(ctx, bs, st, now); err != nil {
 		return nil, err
 	}
@@ -186,7 +187,17 @@ func (r *Reconciler) cycle(ctx context.Context, bs *catalogv1alpha1.BacklogSearc
 	if st.SearchChangedAt != nil {
 		cfg.SearchChanged = st.SearchChangedAt.Time
 	}
+	cands, err := r.candidates(ctx, bs, cfg, now)
+	if err != nil {
+		return nil, err
+	}
 	units, counts := backlog.Select(cands, cfg, now)
+	if r.Library != nil {
+		// The queues' sizes are the index's, and the Movies' own.
+		if counts, err = r.storeCounts(ctx, bs, cfg, cands, now); err != nil {
+			return nil, err
+		}
+	}
 
 	until := now.Add(max(2*bs.Spec.IntervalOrDefault(), GrantLapse))
 	at := metav1.NewTime(now.Truncate(time.Second))
@@ -357,11 +368,21 @@ var searchedKinds = []commonv1.MediaKind{
 // listed by reason through the index, judged again at now (an Issue's
 // cover date, a stale index value), searched before, nothing in flight,
 // monitored with their container (a Series, Comic, Artist or Author).
-func (r *Reconciler) candidates(ctx context.Context, bs *catalogv1alpha1.BacklogSearch, now time.Time) ([]backlog.Candidate, error) {
+func (r *Reconciler) candidates(ctx context.Context, bs *catalogv1alpha1.BacklogSearch, cfg backlog.Config, now time.Time) ([]backlog.Candidate, error) {
 	containers := map[string]container{} // read once per cycle: every Get decodes a row
 	var out []backlog.Candidate
 	for _, kind := range searchedKinds {
 		if !bs.Spec.Searches(kind) {
+			continue
+		}
+		if r.Library != nil && libraryKind(kind) != nil {
+			for _, reason := range backlog.Reasons {
+				cands, err := r.oldest(ctx, kind, bs.Namespace, reason, cfg, now, containers)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, cands...)
+			}
 			continue
 		}
 		for _, reason := range backlog.Reasons {
@@ -381,6 +402,35 @@ func (r *Reconciler) candidates(ctx context.Context, bs *catalogv1alpha1.Backlog
 		}
 	}
 	return out, nil
+}
+
+// storeCounts is each queue's size when the library kinds' backlog is read
+// from the store: their index rows' counts and the listed Movies'.
+func (r *Reconciler) storeCounts(ctx context.Context, bs *catalogv1alpha1.BacklogSearch, cfg backlog.Config, cands []backlog.Candidate, now time.Time) (map[schema.SearchReason]backlog.Counts, error) {
+	var movies []backlog.Candidate
+	for _, c := range cands {
+		if c.Item.Kind == "Movie" {
+			movies = append(movies, c)
+		}
+	}
+	_, counts := backlog.Select(movies, cfg, now)
+	_, picked := backlog.Select(cands, cfg, now)
+	idx, err := r.indexCounts(ctx, bs, cfg, now)
+	if err != nil {
+		return nil, err
+	}
+	for reason, n := range idx {
+		c := counts[reason]
+		c.Candidates += n.Candidates
+		c.Due += n.Due
+		// The oldest due live search the cycle read: the index's oldest
+		// rows were among them.
+		if o := picked[reason].OldestLive; o != nil && (c.OldestLive == nil || o.Before(*c.OldestLive)) {
+			c.OldestLive = o
+		}
+		counts[reason] = c
+	}
+	return counts, nil
 }
 
 // list is kind's items in namespace whose backlog index reads reason.

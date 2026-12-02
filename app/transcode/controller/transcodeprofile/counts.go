@@ -30,7 +30,7 @@ import (
 	"github.com/mediactl/clustarr/app/remediation/mfindex"
 	"github.com/mediactl/clustarr/app/transcode/task"
 	busevents "github.com/mediactl/clustarr/pkg/events"
-	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
@@ -44,7 +44,7 @@ type counts struct{ pending, running, matching, waiting int32 }
 // plus that backlog.
 func (r *Reconciler) counts(ctx context.Context, profile string) (counts, error) {
 	// The files are counted by their keys, through the cache itself
-	// (rowcache.Keys reads no row's body): listed through the client every
+	// (k8s.Keys reads no row's body): listed through the client every
 	// one was decoded to be counted, 17,000 files a pass and a tenth of the
 	// manager's CPU (talos, 2026-11-28).
 	var reader client.Reader = r.Client
@@ -52,7 +52,7 @@ func (r *Reconciler) counts(ctx context.Context, profile string) (counts, error)
 		reader = r.Cache
 	}
 	n := func(value string) (int32, error) {
-		keys, err := rowcache.Keys(ctx, reader, &catalogv1alpha1.MediaFileList{}, client.MatchingFields{mfindex.TranscodeProfile: value})
+		keys, err := k8s.Keys(ctx, reader, &catalogv1alpha1.MediaFileList{}, client.MatchingFields{mfindex.TranscodeProfile: value})
 		if err != nil {
 			return 0, fmt.Errorf("transcodeprofile: count %s: %w", value, err)
 		}
