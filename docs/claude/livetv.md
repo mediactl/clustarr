@@ -738,7 +738,12 @@ channel's spec; the plan is stored whole as the `lineup-plan/<ns>/<name>`
 object (assignments, duplicates and their winners, drops, `TooMany`), the
 provider's `status.categories` and each existing channel's `status.lineup`
 are written, and the Channels page reads it as a banner and per-row
-columns. The controller writes under field manager `clustarr-livetv-lineup`
+columns. The plan object is written only when what it holds changed (its
+time aside) or the object is gone, and the provider controller is woken
+only by a pass that wrote the plan or a channel (the architect, 2026-12-02:
+until then every pass rewrote it and woke the provider controller into
+reading the object being replaced; on talos that read timed out 9 s after
+an executor restart woke both). The controller writes under field manager `clustarr-livetv-lineup`
 (`k8s.ManagerLiveTVLineup`), which owns exactly `spec.number`, `spec.active`,
 the `clustarr.io/origin: lineup` label on the channels it created and
 `status.lineup` (`rule`, `name`, `category`, `duplicateOf`, each clamped to
