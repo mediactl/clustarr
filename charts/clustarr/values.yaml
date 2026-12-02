@@ -695,6 +695,9 @@ manager:
   # (--watch-namespace).
   pprofBindAddress: ""
   # gogc: 50
+  # gomaxprocs: 1 sets GOMAXPROCS over Go's container-aware default (at
+  # least 2), so a burst cannot spend a small CPU quota on two threads.
+  # gomaxprocs: 1
   # automemlimit: "0.8"
   # goMemLimit: 1GiB
   watchReleaseNamespace: false

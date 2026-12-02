@@ -25,10 +25,13 @@ import (
 	"testing"
 	"time"
 
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/controller/priorityqueue"
+
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // syncQueue records the keys added, safe for a source's goroutine.
@@ -144,4 +147,33 @@ func TestOnlyAResumedStartHoldsItsGate(t *testing.T) {
 	resumed, err := NewReconciler(nil, &Env{StartMode: StartResume}, nil, Config{}, nil)
 	require.NoError(t, err)
 	assert.False(t, resumed.wakes.gate.IsOpen())
+}
+
+// TestAPlansKeysAreCountedByReason (the architect, 2026-12-02): the start's
+// planned keys are counted per reason, every reason set -- 0 for one it has
+// none of -- so the restart line (every reason but unrecorded, a cut-short
+// start's residue) and the residue read side by side. Falsify by counting
+// the plan as one figure.
+func TestAPlansKeysAreCountedByReason(t *testing.T) {
+	w := newWakeTable()
+	q := priorityqueue.New[Key]("plan-test")
+	t.Cleanup(q.ShutDown)
+	done := make(chan struct{})
+	require.NoError(t, planSource{w: w, keys: w.planned, fanOut: func() *FanOut { return nil }, done: done}.Start(t.Context(), q))
+	key := func(name string) Key { return Key{Kind: KindEpisode, Namespace: "media", Name: name} }
+	w.planned <- map[Key]string{key("a"): reasonChange, key("b"): reasonChange, key("c"): reasonResource, key("d"): reasonUnrecorded,
+		key("e"): reasonUnrecorded, key("f"): reasonUnrecorded}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the plan was never queued")
+	}
+	gauge := func(reason string) float64 {
+		var m dto.Metric
+		require.NoError(t, metrics.StartPlannedKeys.WithLabelValues(reason).Write(&m))
+		return m.GetGauge().GetValue()
+	}
+	for reason, want := range map[string]float64{reasonChange: 2, reasonResource: 1, reasonUnrecorded: 3, reasonOwed: 0, reasonStart: 0} {
+		assert.Equal(t, want, gauge(reason), reason)
+	}
 }
