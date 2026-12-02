@@ -33,6 +33,7 @@ import (
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -41,8 +42,10 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/libindex"
 	"github.com/mediactl/clustarr/pkg/library/ownership"
 	"github.com/mediactl/clustarr/pkg/library/ownership/observe"
+	"github.com/mediactl/clustarr/pkg/library/queried"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 )
 
@@ -193,7 +196,13 @@ rm -rf %q`, os.Getpid(), filepath.Join(runtime, "bin", "pg_ctl"), filepath.Join(
 
 // NewManager is ctrl.NewManager for a test on an envtest config: the same
 // manager, with the library kinds read and written in that control plane's
-// library database, as the binaries wire their own.
+// library database, as the binaries wire their own -- the manager's queried
+// reads (the ADR-0025 batch, E4-E6): a Get through the byte cache its
+// feeds keep, a MatchingFields on a library kind through the index tables
+// its indexer keeps from every index registered on the manager. Its cache
+// is not guarded: a test's manager stands in for an agent's and the ui's
+// too, whose informers stand, and for controllers watching a kind the way
+// the manager no longer does.
 func NewManager(cfg *rest.Config, opts ctrl.Options) (ctrl.Manager, error) {
 	st, _, err := storeFor(cfg)
 	if err != nil {
@@ -209,14 +218,24 @@ func NewManager(cfg *rest.Config, opts ctrl.Options) (ctrl.Manager, error) {
 	if opts.Client.FieldOwner == "" {
 		opts.Client.FieldOwner = ownership.DefaultOwner
 	}
-	if err := ctrlwire.Apply(readwrite.Wiring(st, opts.Scheme), &opts); err != nil {
+	wiring := readwrite.Wiring(st, opts.Scheme)
+	query := queried.New(64 << 20)
+	wiring.Query = query
+	if err := ctrlwire.Apply(wiring, &opts); err != nil {
 		return nil, err
 	}
-	mgr, err := ctrl.NewManager(cfg, opts)
+	schemas := st.Schemas()
+	opts.NewCache = libindex.NewCache(opts.NewCache, opts.Scheme,
+		func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
+	built, err := ctrl.NewManager(cfg, opts)
 	if err != nil {
 		return nil, err
 	}
-	return ctrlwire.Manager(mgr, st), nil
+	mgr := ctrlwire.Manager(built, st)
+	if err := queried.Add(mgr, st, query); err != nil {
+		return nil, err
+	}
+	return mgr, nil
 }
 
 // NewClient is client.New for a test on an envtest config: the same client,

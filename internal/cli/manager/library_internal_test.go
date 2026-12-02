@@ -24,6 +24,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/queried"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
 
@@ -42,5 +43,5 @@ func newManager(t testing.TB, cfg *rest.Config, o Options) (ctrl.Manager, error)
 		return nil, err
 	}
 	mgr := ctrlwire.Manager(built, store)
-	return mgr, addQueried(mgr, store, query)
+	return mgr, queried.Add(mgr, store, query)
 }

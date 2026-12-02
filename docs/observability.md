@@ -197,12 +197,13 @@ controller-runtime's own metrics (`controller_runtime_reconcile_errors_total`,
 `workqueue_depth`, `rest_client_requests_total`, ...) are served on the same endpoint by the
 manager and every agent, and are worth alerting on too.
 
-### The manager's row cache (2026-11-03)
+### The library store's reads (ADR-0024, the ADR-0025 batch)
 
-The manager holds Episode, MediaFile, Movie and Series as compressed rows
-(`pkg/k8s/rowcache`, `docs/superpowers/specs/2026-11-03-compressed-row-cache-design.md`),
-one zstd frame per object, decoded for every Get, List entry and handler
-notification.
+The manager holds no library kind in memory (E5): its reads go to the
+store, a Get through the byte cache the kinds' change feeds keep, a list by
+an index through the kind's index table, and its watches follow the change
+feeds. The compressed row cache of 2026-11-03 (`pkg/k8s/rowcache`) and its
+`clustarr_rowcache_*` metrics were removed in E6.
 
 | Metric | Type | Labels | Recorded by | What it signals | Example query |
 |---|---|---|---|---|---|
@@ -238,11 +239,6 @@ notification.
 | `clustarr_library_collect_runs_total` | counter | `trigger` | manager (leader only) | Runs of the library collector (the stand-in for the apiserver's garbage collector over library rows): `sweep` once at each start, `event` for each batch of owner deletes its informers reported. A `sweep` outside a start means a delete arrived without its object. | `increase(clustarr_library_collect_runs_total[1h])` |
 | `clustarr_library_collect_checks_total` | counter | `source` | manager (leader only) | How the collector learned whether an owner is there: `cache` (the manager's own cache, free), `apiserver` (a GET: only for an owner the cache cannot vouch for, or one reported deleted), `store` (an owner that is a library row). Before 2026-11-28 every check was an apiserver GET, 24 a second. | `sum by (source) (rate(clustarr_library_collect_checks_total[5m]))` |
 | `clustarr_library_collect_deleted_total` | counter | `kind` | manager (leader only) | Library objects deleted because every owner was gone. A burst with no parent deleted is a defect. | `increase(clustarr_library_collect_deleted_total[1h])` |
-| `clustarr_rowcache_rows` | gauge | `kind` | manager | Objects a kind's informer holds as rows: the library's size as the manager sees it. | `sum by (kind) (clustarr_rowcache_rows)` |
-| `clustarr_rowcache_bytes` | gauge | `kind` | manager | The compressed bytes a kind's rows take, the cache's share of the heap. | `sum by (kind) (clustarr_rowcache_bytes)` |
-| `clustarr_rowcache_object_bytes` | gauge | `kind` | manager | The same objects' serialized size before compression, so `bytes / object_bytes` is the compression ratio (4.9-8.3x with a dictionary on the owner's library). | `clustarr_rowcache_bytes / clustarr_rowcache_object_bytes` |
-| `clustarr_rowcache_dictionary_bytes` | gauge | `kind` | manager | The size of the dictionary a kind's rows are compressed with; 0 until one is built from the initial list, which is when the ratio is at its worst. | `min by (kind) (clustarr_rowcache_dictionary_bytes) == 0` |
-| `clustarr_rowcache_decodes_total` | counter | `kind`, `reason` (`read`, `event`, `index`, `sample`) | manager | Rows decoded back into objects. A high `read` rate on a kind means something lists the whole collection instead of a marker index (the first deploy OOM-looped on three such map functions). | `sum by (kind, reason) (rate(clustarr_rowcache_decodes_total[5m]))` |
 
 ### Live TV guide sources (2026-11-10)
 

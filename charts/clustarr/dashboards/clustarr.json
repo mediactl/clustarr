@@ -4832,7 +4832,7 @@
       "panels": [
         {
           "type": "timeseries",
-          "title": "Rows by kind",
+          "title": "Byte cache Gets by kind",
           "description": "",
           "datasource": {
             "type": "prometheus",
@@ -4881,8 +4881,8 @@
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "max by (kind) (clustarr_rowcache_rows{namespace=\"$namespace\"})",
-              "legendFormat": "{{kind}}",
+              "expr": "sum by (kind) (rate(clustarr_library_cache_hits_total{namespace=\"$namespace\"}[$__rate_interval]))",
+              "legendFormat": "{{kind}} hits",
               "refId": "A",
               "range": true,
               "instant": false,
@@ -4899,7 +4899,7 @@
         },
         {
           "type": "timeseries",
-          "title": "Compressed vs object bytes",
+          "title": "Byte cache size",
           "description": "",
           "datasource": {
             "type": "prometheus",
@@ -4947,8 +4947,8 @@
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(max by (kind) (clustarr_rowcache_bytes{namespace=\"$namespace\"}))",
-              "legendFormat": "compressed",
+              "expr": "max(clustarr_library_cache_bytes{namespace=\"$namespace\"})",
+              "legendFormat": "held",
               "refId": "A",
               "range": true,
               "instant": false,
@@ -4959,21 +4959,9 @@
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(max by (kind) (clustarr_rowcache_dictionary_bytes{namespace=\"$namespace\"}))",
-              "legendFormat": "dictionaries",
+              "expr": "sum(max by (kind) (clustarr_library_projection_bytes{namespace=\"$namespace\"}))",
+              "legendFormat": "feed projections",
               "refId": "B",
-              "range": true,
-              "instant": false,
-              "editorMode": "code"
-            },
-            {
-              "datasource": {
-                "type": "prometheus",
-                "uid": "${datasource}"
-              },
-              "expr": "sum(max by (kind) (clustarr_rowcache_object_bytes{namespace=\"$namespace\"}))",
-              "legendFormat": "objects (uncompressed)",
-              "refId": "C",
               "range": true,
               "instant": false,
               "editorMode": "code"
@@ -4989,7 +4977,7 @@
         },
         {
           "type": "timeseries",
-          "title": "Decodes",
+          "title": "Store reads",
           "description": "",
           "datasource": {
             "type": "prometheus",
@@ -5037,8 +5025,8 @@
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum by (kind, reason) (rate(clustarr_rowcache_decodes_total{namespace=\"$namespace\"}[$__rate_interval]))",
-              "legendFormat": "{{kind}} {{reason}}",
+              "expr": "sum by (kind) (rate(clustarr_library_list_rows_total{namespace=\"$namespace\"}[$__rate_interval])) + sum by (kind) (rate(clustarr_library_cache_misses_total{namespace=\"$namespace\"}[$__rate_interval]))",
+              "legendFormat": "{{kind}}",
               "refId": "A",
               "range": true,
               "instant": false,
