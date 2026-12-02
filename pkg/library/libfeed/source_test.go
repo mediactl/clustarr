@@ -1,0 +1,203 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package libfeed_test
+
+import (
+	"context"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
+	"github.com/mediactl/clustarr/test/librarytest"
+)
+
+// feedRig is a store and a feed source of Issues over it, recording each
+// event, with a kept projection (spec.monitored) and a hashed one (the
+// labels).
+type feedRig struct {
+	t      *testing.T
+	st     *library.Store
+	sch    *library.Schema
+	mu     sync.Mutex
+	events []libfeed.Event
+}
+
+func newFeedRig(t *testing.T) *feedRig {
+	t.Helper()
+	st := librarytest.Start(t).Store(t, nil)
+	sch := st.Schemas().For(catalogv1.GroupVersion.WithKind("Issue"))
+	require.NotNil(t, sch)
+	return &feedRig{t: t, st: st, sch: sch}
+}
+
+var projections = []libfeed.Projection{
+	{Name: "monitored", Keep: true, Of: func(o client.Object) string {
+		if m := o.(*catalogv1.Issue).Spec.Monitored; m != nil {
+			return strconv.FormatBool(*m)
+		}
+		return ""
+	}},
+	{Name: "labels", Of: func(o client.Object) string { return o.GetLabels()["tier"] }},
+}
+
+// run starts a source from from (nil: the head) until the answer is called.
+func (r *feedRig) run(from func(context.Context) (int64, bool, error), gone func(context.Context) ([]types.NamespacedName, error)) (stop func()) {
+	r.t.Helper()
+	ctx, cancel := context.WithCancel(r.t.Context())
+	src := libfeed.Source(libfeed.SourceOptions[string]{
+		Store: r.st, Schema: r.sch, Consumer: "test", Poll: 20 * time.Millisecond,
+		New:         func() client.Object { return &catalogv1.Issue{} },
+		Projections: projections, From: from, Gone: gone,
+		Handle: func(_ context.Context, e libfeed.Event, _ workqueue.TypedRateLimitingInterface[string]) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.events = append(r.events, e)
+		},
+	})
+	require.NoError(r.t, src.Start(ctx, nil))
+	return cancel
+}
+
+func (r *feedRig) take(n int) []libfeed.Event {
+	r.t.Helper()
+	require.Eventually(r.t, func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.events) >= n }, 5*time.Second, 10*time.Millisecond,
+		"expected %d events", n)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := r.events
+	r.events = nil
+	return out
+}
+
+func issueAt(name string, monitored bool, tier string) *unstructured.Unstructured {
+	u := issue(name)
+	_ = unstructured.SetNestedField(u.Object, monitored, "spec", "monitored")
+	if tier != "" {
+		u.SetLabels(map[string]string{"tier": tier})
+	}
+	return u
+}
+
+func (r *feedRig) write(name string, monitored bool, tier string) {
+	r.t.Helper()
+	_, err := r.st.Apply(r.t.Context(), issueAt(name, monitored, tier), "test", false, true)
+	require.NoError(r.t, err)
+}
+
+// TestAProjectionChangesOnlyWhenItsValueDoes (the ADR-0025 batch, E1): an
+// object's first sight changes every projection; a later write changes the
+// projections whose values moved and no other; a kept projection carries
+// its old value in Previous, a hashed one none; a delete carries the kept
+// values it had.
+func TestAProjectionChangesOnlyWhenItsValueDoes(t *testing.T) {
+	r := newFeedRig(t)
+	defer r.run(nil, nil)()
+	r.write("saga-1", false, "")
+	e := r.take(1)[0]
+	assert.Equal(t, watch.Added, e.Type)
+	assert.Equal(t, map[string]bool{"monitored": true, "labels": true}, e.Changed, "a first sight changes every projection")
+
+	r.write("saga-1", true, "")
+	e = r.take(1)[0]
+	assert.Equal(t, watch.Modified, e.Type)
+	assert.Equal(t, map[string]bool{"monitored": true}, e.Changed)
+	assert.Equal(t, map[string]string{"monitored": "false"}, e.Previous, "the kept old value")
+
+	r.write("saga-1", true, "gold")
+	e = r.take(1)[0]
+	assert.Equal(t, map[string]bool{"labels": true}, e.Changed, "only what moved")
+	assert.Empty(t, e.Previous, "a hashed projection keeps no value")
+
+	require.NoError(t, r.st.Delete(t.Context(), r.sch, "default", "saga-1", library.Preconditions{}))
+	e = r.take(1)[0]
+	assert.Equal(t, watch.Deleted, e.Type)
+	assert.Equal(t, map[string]string{"monitored": "true"}, e.Previous, "a delete carries the kept values")
+
+	var m float64
+	r.write("saga-2", true, "")
+	r.take(1)
+	require.Eventually(t, func() bool {
+		m = gaugeValue(t, metrics.LibraryProjectionBytes.WithLabelValues("Issue", "test"))
+		return m > 0
+	}, 2*time.Second, 10*time.Millisecond)
+	assert.Equal(t, float64(8*2+len("true")), m, "8 bytes a hash per projection, and each kept value")
+}
+
+// TestASourceResumesFromItsRecordedPosition (E1; A1-1): writes made while
+// the source was stopped are delivered at its next start, from the
+// consumer's recorded position, not from the head.
+func TestASourceResumesFromItsRecordedPosition(t *testing.T) {
+	r := newFeedRig(t)
+	stop := r.run(nil, nil)
+	r.write("before", false, "")
+	r.take(1)
+	stop()
+	pos, err := r.st.Head(t.Context(), r.sch)
+	require.NoError(t, err)
+	r.write("while-stopped", false, "")
+	defer r.run(func(context.Context) (int64, bool, error) { return pos, true, nil }, nil)()
+	e := r.take(1)[0]
+	assert.Equal(t, "while-stopped", e.Key.Name, "delivered from the recorded position")
+}
+
+// TestAnExpiredSourceCatchesUpAndLosesNothing (E1; A1-2): a source whose
+// position is behind the feed's trim catches up by version -- every row
+// written since, delivered -- and its consumer's anti-join gives the
+// deletes made meanwhile, with no projections.
+func TestAnExpiredSourceCatchesUpAndLosesNothing(t *testing.T) {
+	r := newFeedRig(t)
+	r.write("old", false, "")
+	r.write("gone", false, "")
+	pos, err := r.st.Head(t.Context(), r.sch)
+	require.NoError(t, err)
+	r.write("new", true, "")
+	r.write("old", true, "")
+	require.NoError(t, r.st.Delete(t.Context(), r.sch, "default", "gone", library.Preconditions{}))
+	require.NoError(t, r.st.Trim(t.Context(), 0))
+	defer r.run(func(context.Context) (int64, bool, error) { return pos, true, nil },
+		func(context.Context) ([]types.NamespacedName, error) {
+			return []types.NamespacedName{{Namespace: "default", Name: "gone"}}, nil
+		})()
+	got := map[string]watch.EventType{}
+	for _, e := range r.take(3) {
+		got[e.Key.Name] = e.Type
+	}
+	assert.Equal(t, map[string]watch.EventType{"new": watch.Added, "old": watch.Added, "gone": watch.Deleted}, got,
+		"every row written since the position, and the delete")
+}
+
+func gaugeValue(t *testing.T, g interface{ Write(*dto.Metric) error }) float64 {
+	t.Helper()
+	var m dto.Metric
+	require.NoError(t, g.Write(&m))
+	return m.GetGauge().GetValue()
+}
