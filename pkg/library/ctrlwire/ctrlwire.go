@@ -37,7 +37,7 @@ import (
 // Apply sets the wiring's two seams on a manager's options: the REST
 // mapper and the client. It wraps the client constructor the options
 // already name, so call it after that is set. The manager's cache holds no
-// library kind (Guarded): a controller follows one's change feed.
+// library kind (cacheguard.Guarded): a controller follows one's change feed.
 func Apply(w *library.Wiring, opts *ctrl.Options) error {
 	if w.Store == nil || w.Scheme == nil {
 		return fmt.Errorf("library: the wiring has no store or no scheme")

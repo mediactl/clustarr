@@ -29,7 +29,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/library"
-	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/cacheguard"
 	"github.com/mediactl/clustarr/pkg/library/libview"
 	"github.com/mediactl/clustarr/ui"
 )
@@ -40,7 +40,7 @@ import (
 // the cache for one (GetInformer, as the projection hangs its handlers)
 // fails at once rather than hold the whole kind in memory a second time.
 // No API server and no database: nothing is dialled. Falsify by building
-// the cache without ctrlwire.Guarded: the informer is then built, and fails
+// the cache without cacheguard.Guarded: the informer is then built, and fails
 // on the unreachable apiserver, not with ErrLibraryInformer.
 func TestTheUIsCacheHoldsNoLibraryKind(t *testing.T) {
 	store, err := library.Open(t.Context(), "postgres://clustarr@127.0.0.1:1/none?sslmode=disable", library.Options{Lazy: true})
@@ -60,7 +60,7 @@ func TestTheUIsCacheHoldsNoLibraryKind(t *testing.T) {
 		obj, err := scheme.New(sch.GVK)
 		require.NoError(t, err)
 		_, err = informers.GetInformer(t.Context(), obj.(client.Object))
-		assert.ErrorIs(t, err, ctrlwire.ErrLibraryInformer, "the ui's cache built an informer of %s", sch.GVK.Kind)
+		assert.ErrorIs(t, err, cacheguard.ErrLibraryInformer, "the ui's cache built an informer of %s", sch.GVK.Kind)
 	}
 	assert.True(t, view.Holds(&catalogv1alpha1.Episode{}), "the view holds what the cache refuses")
 }

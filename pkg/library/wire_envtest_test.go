@@ -46,6 +46,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/cacheguard"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
 	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
@@ -95,7 +96,7 @@ func TestAManagerServesAKindThatHasNoCRD(t *testing.T) {
 			wiring.Query = query
 			require.NoError(t, ctrlwire.Apply(wiring, &opts))
 			schemas := st.Schemas()
-			opts.NewCache = libindex.NewCache(ctrlwire.Guarded(opts.NewCache, schemas, scheme), scheme,
+			opts.NewCache = libindex.NewCache(cacheguard.Guarded(opts.NewCache, schemas, scheme), scheme,
 				func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
 			built, err := ctrl.NewManager(cfg, opts)
 			require.NoError(t, err)
@@ -265,7 +266,7 @@ func TestAManagerReadsALibraryKindWithNoInformer(t *testing.T) {
 	wiring.Query = query
 	require.NoError(t, ctrlwire.Apply(wiring, &opts))
 	schemas := st.Schemas()
-	opts.NewCache = libindex.NewCache(ctrlwire.Guarded(opts.NewCache, schemas, scheme), scheme,
+	opts.NewCache = libindex.NewCache(cacheguard.Guarded(opts.NewCache, schemas, scheme), scheme,
 		func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
 	built, err := ctrl.NewManager(cfg, opts)
 	require.NoError(t, err)
@@ -294,5 +295,5 @@ func TestAManagerReadsALibraryKindWithNoInformer(t *testing.T) {
 		}
 	}, 30*time.Second, 100*time.Millisecond, "a read by the registered index")
 	_, err = mgr.GetCache().GetInformer(ctx, &catalogv1.Issue{})
-	assert.ErrorIs(t, err, ctrlwire.ErrLibraryInformer, "the manager's cache built an informer of a library kind")
+	assert.ErrorIs(t, err, cacheguard.ErrLibraryInformer, "the manager's cache built an informer of a library kind")
 }

@@ -49,6 +49,7 @@ import (
 	transcodemanager "github.com/mediactl/clustarr/app/transcode/manager"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/cacheguard"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
 	"github.com/mediactl/clustarr/pkg/library/queried"
@@ -395,7 +396,7 @@ func queriedOptions(o Options, store *library.Store) (ctrl.Options, *library.Que
 	// cache refuses every informer of a library kind (E5), whose watches
 	// follow the change feeds.
 	schemas := store.Schemas()
-	opts.NewCache = libindex.NewCache(ctrlwire.Guarded(opts.NewCache, schemas, opts.Scheme), opts.Scheme,
+	opts.NewCache = libindex.NewCache(cacheguard.Guarded(opts.NewCache, schemas, opts.Scheme), opts.Scheme,
 		func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
 	return opts, wiring.Query, nil
 }

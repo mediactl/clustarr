@@ -41,7 +41,7 @@ import (
 // guard 2, widened to the agents): every domain that reads the library,
 // built as Run builds it -- its manager options, the store's read-only
 // wiring, the domain's registration -- registers no controller that watches
-// a library kind through the cache, which holds none (ctrlwire.Guarded): a
+// a library kind through the cache, which holds none (cacheguard.Guarded): a
 // watch of one would be refused at start, every retry, until its cache
 // sync timeout stopped the agent. The registered sources are read, not the
 // code. No API server and no database: nothing starts. Falsify with a

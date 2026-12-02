@@ -83,7 +83,6 @@ var clockReads = map[string]struct {
 	"app/remediation/itemeffects.go":              {1, "an effect's own bookkeeping after its apply landed: when the indexer's grab was counted"},
 	"app/remediation/wakes.go":                    {3, "the start's settle: when the first pass began, when the queue went quiet; the passes' clock defaulting to the process's in a table built without a reconciler (moment)"},
 	"app/remediation/shadow.go":                   {4, "the start's reckoning: the due horizon, an incarnation's name, the first passes' wait for it"},
-	"app/remediation/lists.go":                    {1, "an incarnation's name when a kind's sequence starts over"},
 	"app/remediation/manager/loopend.go":          {2, "how long the writers waited for the passes at a stop (a log line)"},
 	// Not passes of the loop: controllers of their own and runnables,
 	// which the time test does not hold.

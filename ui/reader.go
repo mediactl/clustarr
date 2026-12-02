@@ -35,7 +35,7 @@ import (
 	subtitlev1alpha1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
 	transcodev1alpha1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/library"
-	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/cacheguard"
 	"github.com/mediactl/clustarr/pkg/library/libview"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
@@ -121,14 +121,14 @@ func NewClusterReader(
 	ctx context.Context, cfg *rest.Config, scheme *runtime.Scheme, view *libview.View,
 ) (client.Reader, func(context.Context) bool, error) {
 	// managedFields are stripped from every cached object: the ui reads
-	// none of them. The cache refuses every library kind (ctrlwire.Guarded,
+	// none of them. The cache refuses every library kind (cacheguard.Guarded,
 	// the architect's guard 2): the view holds those, and an informer of
 	// one would hold the whole kind a second time.
 	schemas, err := library.Embedded()
 	if err != nil {
 		return nil, nil, fmt.Errorf("ui: library schemas: %w", err)
 	}
-	c, err := ctrlwire.Guarded(cache.New, schemas, scheme)(cfg, cache.Options{Scheme: scheme, DefaultTransform: cache.TransformStripManagedFields()})
+	c, err := cacheguard.Guarded(cache.New, schemas, scheme)(cfg, cache.Options{Scheme: scheme, DefaultTransform: cache.TransformStripManagedFields()})
 	if err != nil {
 		return nil, nil, fmt.Errorf("ui: build cluster cache: %w", err)
 	}
