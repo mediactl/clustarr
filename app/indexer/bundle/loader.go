@@ -72,7 +72,12 @@ func (l *Loader) Run(ctx context.Context) error {
 	return nil
 }
 
-// SyncOnce loads the bundle and applies every accepted definition.
+// loadBundle is cardigann.LoadBundle, swapped by the test that counts the
+// parses.
+var loadBundle = cardigann.LoadBundle
+
+// SyncOnce loads the bundle and applies every accepted definition -- unless
+// every one is already applied (applied), when it parses nothing.
 func (l *Loader) SyncOnce(ctx context.Context) (Result, error) {
 	ctx, span := tracing.Start(ctx, "bundle.Loader.SyncOnce")
 	defer span.End()
@@ -82,7 +87,13 @@ func (l *Loader) SyncOnce(ctx context.Context) (Result, error) {
 	if fsys == nil {
 		fsys = os.DirFS(l.Dir)
 	}
-	defs, issues, err := cardigann.LoadBundle(fsys)
+	if res, ok, err := l.applied(ctx, fsys); err != nil || ok {
+		if err != nil {
+			tracing.RecordError(span, err)
+		}
+		return res, err
+	}
+	defs, issues, err := loadBundle(fsys)
 	if err != nil {
 		tracing.RecordError(span, err)
 		return Result{}, fmt.Errorf("bundle: load %s: %w", l.Dir, err)
@@ -141,4 +152,50 @@ func (l *Loader) SyncOnce(ctx context.Context) (Result, error) {
 		res.Applied++
 	}
 	return res, nil
+}
+
+// applied reports whether every definition the bundle would apply is
+// already its IndexerDefinition, byte for byte -- or an operator's object of
+// that name, which the load would leave alone -- so the start parses none
+// of it: the files are matched to their objects by the id line alone
+// (cardigann.ScanBundle), and only a definition that differs, or has no
+// object, sends the start down the whole load. The bundle changes only with
+// a build; parsing and validating all 752 definitions at every start was
+// 24% of a manager start's CPU on talos (the architect, 2026-12-02), and the
+// embedded corpus is validated at build time instead
+// (TestEveryEmbeddedDefinitionLoads). An id the line misreads names another
+// object, whose bytes differ: the whole load, never a skip. The reads are
+// the manager's cache.
+func (l *Loader) applied(ctx context.Context, fsys fs.FS) (Result, bool, error) {
+	scanned, dups, ok, err := cardigann.ScanBundle(fsys)
+	if err != nil {
+		return Result{}, false, fmt.Errorf("bundle: scan %s: %w", l.Dir, err)
+	}
+	if !ok {
+		return Result{}, false, nil
+	}
+	res := Result{Refused: dups}
+	seen := make(map[string]bool, len(scanned))
+	for _, d := range scanned {
+		name := cardigann.ObjectName(d.ID)
+		if name == "" || seen[name] {
+			return Result{}, false, nil
+		}
+		seen[name] = true
+		var existing indexv1alpha1.IndexerDefinition
+		err := l.Client.Get(ctx, client.ObjectKey{Name: name}, &existing)
+		switch {
+		case apierrors.IsNotFound(err):
+			return Result{}, false, nil
+		case err != nil:
+			return Result{}, false, fmt.Errorf("bundle: get IndexerDefinition %s: %w", name, err)
+		case existing.Labels[LabelBundled] != "true":
+			res.Kept++
+		case existing.Spec.YAML == string(d.YAML):
+			res.Unchanged++
+		default:
+			return Result{}, false, nil
+		}
+	}
+	return res, true, nil
 }
