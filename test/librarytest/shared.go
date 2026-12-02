@@ -41,6 +41,8 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/ownership"
+	"github.com/mediactl/clustarr/pkg/library/ownership/observe"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 )
 
@@ -90,7 +92,10 @@ func storeFor(cfg *rest.Config) (*library.Store, string, error) {
 		return nil, "", fmt.Errorf("create a library database: %w", err)
 	}
 	dsn := fmt.Sprintf("postgres://postgres:postgres@127.0.0.1:%d/%s?sslmode=disable", shared.port, name)
-	st, err := library.Open(context.Background(), dsn, library.Options{Migrate: true})
+	// Every test store observes ownership (the native-columns plan, N0):
+	// under CLUSTARR_OWNERSHIP_FINDINGS each finding goes to that file,
+	// which a test run's gate reads.
+	st, err := library.Open(context.Background(), dsn, library.Options{Migrate: true, Observer: observe.New(ownership.Default())})
 	if err != nil {
 		return nil, "", err
 	}
