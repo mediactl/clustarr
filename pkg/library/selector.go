@@ -31,6 +31,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/fields"
 	op "k8s.io/apimachinery/pkg/selection"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // checkFieldSelector refuses a field selector naming a field the kind does
@@ -241,6 +243,10 @@ func (s *Schema) narrow(sel selection, a *sqlArgs) []string {
 				conds = append(conds, expr+" <> "+a.add(r.Value))
 			}
 		}
+	}
+	for _, r := range sel.indexes {
+		conds = append(conds, `(namespace, name) IN (SELECT namespace, name FROM library.`+pgx.Identifier{s.IxTable()}.Sanitize()+
+			` WHERE ix = `+a.add(r.ix)+` AND value = `+a.add(r.value)+`)`)
 	}
 	if sel.labels != nil {
 		reqs, _ := sel.labels.Requirements()

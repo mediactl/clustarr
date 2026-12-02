@@ -1,0 +1,194 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package library
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	op "k8s.io/apimachinery/pkg/selection"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/mediactl/clustarr/pkg/library/bytecache"
+)
+
+// Query is how the manager reads the library kinds (the ADR-0025 batch,
+// E4): from the store, with no informer, a Get through a byte cache the
+// kinds' feeds keep, and a MatchingFields on a registered index through the
+// kind's index table. A client with no Query reads a cache the store feeds,
+// or the store itself, as before.
+type Query struct {
+	// Bytes is the byte cache of a Get.
+	Bytes *bytecache.Cache
+	// Index is a registered index of a kind, by its name: its extractor.
+	Index func(gvk schema.GroupVersionKind, name string) (func(client.Object) []string, bool)
+	// Ready, when set, is the channel closed once the leader's indexer has
+	// caught a kind's index rows up with its table, nil where this process
+	// keeps none (it is not the leader); a list by an index waits for it, or
+	// else for the index to be usable at all.
+	Ready func(gvk schema.GroupVersionKind) <-chan struct{}
+
+	ready sync.Map // kind: struct{}, once Ready closed
+}
+
+// indexWait is how often a list asks again for an index not yet usable.
+const indexWait = time.Second
+
+// WithQuery makes c read the library kinds as q says.
+func (c *ReadClient) WithQuery(q *Query) *ReadClient {
+	c.query = q
+	return c
+}
+
+// Wrote tells the client of a write this process made to a library
+// object, so a Get after it reads it again; version is the write's (a
+// delete: bytecache.Deleted). The feed tells the same, later.
+func (c *ReadClient) Wrote(sch *Schema, namespace, name string, version int64) {
+	if c.query != nil && c.query.Bytes != nil {
+		c.query.Bytes.Invalidate(sch.GVK.Kind, namespace, name, version)
+	}
+}
+
+// getQueried reads one object through the byte cache, filling it on a
+// miss.
+func (c *ReadClient) getQueried(ctx context.Context, sch *Schema, key client.ObjectKey, obj client.Object) error {
+	b, kind := c.query.Bytes, sch.GVK.Kind
+	if b == nil {
+		raw, err := c.store.ReadBody(ctx, sch, key.Namespace, key.Name)
+		if err != nil {
+			return err
+		}
+		return fill(raw, obj)
+	}
+	if body, version, ok := b.Get(kind, key.Namespace, key.Name); ok {
+		return fill(Raw{Namespace: key.Namespace, Name: key.Name, Version: version, Body: body}, obj)
+	}
+	t := b.Begin(kind, key.Namespace, key.Name)
+	raw, err := c.store.ReadBody(ctx, sch, key.Namespace, key.Name)
+	if err != nil {
+		b.End(t, nil, 0)
+		return err
+	}
+	b.End(t, raw.Body, raw.Version)
+	return fill(raw, obj)
+}
+
+// listQueried lists from the store, a requirement on a registered index
+// served by the kind's index table; any other field must be one the kind
+// selects by, or the list is refused (never a read of every row to filter).
+func (c *ReadClient) listQueried(ctx context.Context, sch *Schema, list client.ObjectList, opts ...client.ListOption) error {
+	lo := client.ListOptions{}
+	lo.ApplyOptions(opts)
+	indexes, rest, err := c.indexed(sch, lo.FieldSelector)
+	if err != nil {
+		return err
+	}
+	for _, r := range indexes {
+		if err := c.waitIndex(ctx, sch, r.ix); err != nil {
+			return err
+		}
+	}
+	lo.FieldSelector = rest
+	return c.store.listInto(ctx, sch, c.Scheme(), list, lo, indexes, false)
+}
+
+// indexed takes the requirements on a registered index out of sel: each
+// must be an equality, as an informer's index answered only those.
+func (c *ReadClient) indexed(sch *Schema, sel fields.Selector) ([]indexReq, fields.Selector, error) {
+	if sel == nil || sel.Empty() || c.query.Index == nil {
+		return nil, sel, nil
+	}
+	var indexes []indexReq
+	var rest []fields.Selector
+	for _, r := range sel.Requirements() {
+		fn, ok := c.query.Index(sch.GVK, r.Field)
+		if !ok {
+			switch r.Operator {
+			case op.NotEquals:
+				rest = append(rest, fields.OneTermNotEqualSelector(r.Field, r.Value))
+			default:
+				rest = append(rest, fields.OneTermEqualSelector(r.Field, r.Value))
+			}
+			continue
+		}
+		if r.Operator != op.Equals && r.Operator != op.DoubleEquals {
+			return nil, nil, apierrors.NewBadRequest(fmt.Sprintf("the %s index %s answers equality only, not %s", sch.GVK.Kind, r.Field, r.Operator))
+		}
+		indexes = append(indexes, indexReq{ix: r.Field, value: r.Value, fn: fn})
+	}
+	if len(rest) == 0 {
+		return indexes, nil, nil
+	}
+	return indexes, fields.AndSelectors(rest...), nil
+}
+
+// waitIndex waits until the kind's index can be read: the leader's
+// indexer has caught it up, or, off the leader, it is usable at all.
+func (c *ReadClient) waitIndex(ctx context.Context, sch *Schema, ix string) error {
+	kind := sch.GVK.Kind
+	if _, ok := c.query.ready.Load(kind); ok {
+		return nil
+	}
+	if c.query.Ready != nil {
+		if ch := c.query.Ready(sch.GVK); ch != nil {
+			select {
+			case <-ch:
+				c.query.ready.Store(kind, struct{}{})
+				return nil
+			case <-ctx.Done():
+				return fmt.Errorf("library: the %s index %s was not caught up: %w", kind, ix, ctx.Err())
+			}
+		}
+	}
+	for {
+		usable, err := c.store.IndexUsable(ctx, sch, ix)
+		if err != nil {
+			return err
+		}
+		if usable {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("library: the %s index %s was not built: %w", kind, ix, ctx.Err())
+		case <-time.After(indexWait):
+		}
+	}
+}
+
+// ReadBody reads one object as a reader of a cache gets it: its body and
+// status, with no ownership records.
+func (s *Store) ReadBody(ctx context.Context, sch *Schema, namespace, name string) (Raw, error) {
+	r := Raw{Namespace: namespace, Name: name}
+	err := s.db.QueryRowContext(ctx, `SELECT version, `+objectSQL("")+` FROM library.`+sch.Table+` WHERE namespace = $1 AND name = $2`,
+		namespace, name).Scan(&r.Version, &r.Body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Raw{}, notFound(sch, name)
+	}
+	if err != nil {
+		return Raw{}, fmt.Errorf("library: read %s %s/%s: %w", sch.GVK.Kind, namespace, name, err)
+	}
+	return r, nil
+}

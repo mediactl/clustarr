@@ -28,18 +28,19 @@ import (
 )
 
 // newManager builds the manager Run builds -- the same options, the same
-// row cache fed from the library store -- on the test binary's library
-// database.
+// row cache fed from the library store, the same queried reads with their
+// indexer and byte cache feeds -- on the test binary's library database.
 func newManager(t testing.TB, cfg *rest.Config, o Options) (ctrl.Manager, error) {
 	t.Helper()
 	store := librarytest.For(t, cfg)
-	opts, err := libraryOptions(o, store)
+	opts, query, err := queriedOptions(o, store)
 	if err != nil {
 		return nil, err
 	}
-	mgr, err := ctrl.NewManager(cfg, opts)
+	built, err := ctrl.NewManager(cfg, opts)
 	if err != nil {
 		return nil, err
 	}
-	return ctrlwire.Manager(mgr, store), nil
+	mgr := ctrlwire.Manager(built, store)
+	return mgr, addQueried(mgr, store, query)
 }

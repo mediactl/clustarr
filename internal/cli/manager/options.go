@@ -50,6 +50,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/bytecache"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
@@ -146,6 +147,9 @@ type Options struct {
 	// the ADR-0025 batch, D1): full, or resume.
 	RemediationStart     remediation.StartMode
 	RemediationIOWorkers int
+	// LibraryCacheBytes bounds the manager's byte cache of library objects
+	// (--library-cache-bytes, the ADR-0025 batch, E4); 0 holds nothing.
+	LibraryCacheBytes int64
 	// SearchLivePerMinute paces live automatic searches per namespace
 	// (ADR-0019 §5.4, the Pacer's search class); index-only ones are not
 	// paced.
@@ -219,6 +223,7 @@ func DefaultOptions() Options {
 	o.RemediationBulkWritesPerSecond = remediation.DefaultBulkWritesPerSecond
 	o.AuditPeriod = remediation.DefaultAuditPeriod
 	o.RemediationStart = remediation.StartFull
+	o.LibraryCacheBytes = DefaultLibraryCacheBytes
 	o.RemediationIOWorkers = remediation.DefaultIOWorkers
 	o.SearchLivePerMinute = records.DefaultRates()[records.PaceSearch]
 	o.BalanceNATSLeaders = true
@@ -306,6 +311,9 @@ func (o Options) Validate() error {
 	if _, err := remediation.ParseStartMode(string(o.RemediationStart)); err != nil {
 		errs = append(errs, fmt.Errorf("--remediation-start: %w", err))
 	}
+	if o.LibraryCacheBytes < 0 {
+		errs = append(errs, fmt.Errorf("--library-cache-bytes %d: must be 0 (no cache) or more", o.LibraryCacheBytes))
+	}
 	if o.AuditPeriod < time.Hour {
 		errs = append(errs, fmt.Errorf("--audit-period %s: must be an hour or more", o.AuditPeriod))
 	}
@@ -364,22 +372,43 @@ func managerOptions(o Options) ctrl.Options {
 // source, since it builds those itself. Run and the package's envtests
 // build their manager from this, so a test runs the cache production runs.
 func libraryOptions(o Options, store *library.Store) (ctrl.Options, error) {
+	opts, _, err := queriedOptions(o, store)
+	return opts, err
+}
+
+// DefaultLibraryCacheBytes is --library-cache-bytes' default: 64 MiB.
+const DefaultLibraryCacheBytes = 64 << 20
+
+// queriedOptions is libraryOptions and the manager client's Query (the
+// ADR-0025 batch, E4): its reads of the library kinds go to the store,
+// a Get through the byte cache and a MatchingFields on a registered index
+// through the kind's index table. Run sets the Query's Ready from the
+// leader's indexer, and follows the feeds that keep the byte cache.
+func queriedOptions(o Options, store *library.Store) (ctrl.Options, *library.Query, error) {
 	opts := managerOptions(o)
 	// No cache here holds managedFields (ManagerOptions' CacheTransform), so
 	// the store never reads them for one.
 	wiring := readwrite.Wiring(store, opts.Scheme)
 	wiring.OmitManagedFields = true
+	wiring.Query = &library.Query{
+		Bytes: bytecache.New(o.LibraryCacheBytes),
+		Index: func(gvk schema.GroupVersionKind, name string) (func(client.Object) []string, bool) {
+			fn, ok := libindex.Registered(gvk)[name]
+			return fn, ok
+		},
+	}
 	if err := ctrlwire.Apply(wiring, &opts); err != nil {
-		return opts, err
+		return opts, nil, err
 	}
 	// Every field index a controller registers on a library kind is also
 	// registered with the leader's indexer, which keeps its rows in the
-	// library's index tables (the ADR-0025 batch, B3); the cache still
-	// answers every MatchingFields until E5.
+	// library's index tables (the ADR-0025 batch, B3), and the client's
+	// MatchingFields on a library kind are answered from them (E4); the
+	// cache's informers stand for the watches until E5.
 	schemas := store.Schemas()
 	opts.NewCache = libindex.NewCache(rowcache.New(rowcache.Options{Kinds: rowCacheKinds, Source: wiring.Source}), opts.Scheme,
 		func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
-	return opts, nil
+	return opts, wiring.Query, nil
 }
 
 // validateLiveTV checks the Live TV flags unless Live TV is disabled.

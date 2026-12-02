@@ -54,6 +54,10 @@ type Wiring struct {
 	// informers hold, and so out of what they read: for a cache whose
 	// transform strips them, as every clustarr binary's does.
 	OmitManagedFields bool
+	// Query, when set, is how the manager's client reads the library kinds:
+	// from the store, through the byte cache and the index tables, with no
+	// informer (the ADR-0025 batch, E4). Read when the client is built.
+	Query *Query
 }
 
 func (w *Wiring) shaped(lw *ListerWatcher) *ListerWatcher {

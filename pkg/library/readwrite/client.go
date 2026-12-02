@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strconv"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -37,6 +38,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/bytecache"
 )
 
 // Client wraps a controller-runtime client: a write to a library kind goes
@@ -65,12 +67,15 @@ func NewClient(inner client.Client, store *library.Store, cached bool, owner str
 // this package's. The caller sets what else it wants on it and applies it
 // (pkg/library/ctrlwire for a manager's options).
 func Wiring(store *library.Store, scheme *runtime.Scheme) *library.Wiring {
-	return &library.Wiring{
-		Store: store, Scheme: scheme,
-		Client: func(inner client.Client, cached bool, owner string) client.Client {
-			return NewClient(inner, store, cached, owner)
-		},
+	w := &library.Wiring{Store: store, Scheme: scheme}
+	w.Client = func(inner client.Client, cached bool, owner string) client.Client {
+		c := NewClient(inner, store, cached, owner)
+		if w.Query != nil {
+			c.WithQuery(w.Query)
+		}
+		return c
 	}
+	return w
 }
 
 func (c *Client) schemaFor(obj runtime.Object) *library.Schema {
@@ -130,6 +135,16 @@ func answer(u *unstructured.Unstructured, obj client.Object) error {
 	return nil
 }
 
+// wrote tells the read side of a write this process made (E4): a Get
+// after it reads the object again.
+func (c *Client) wrote(sch *library.Schema, out *unstructured.Unstructured) {
+	version, err := strconv.ParseInt(out.GetResourceVersion(), 10, 64)
+	if err != nil {
+		version = bytecache.Deleted
+	}
+	c.ReadClient.Wrote(sch, out.GetNamespace(), out.GetName(), version)
+}
+
 func (c *Client) manager(named string) string {
 	if named != "" {
 		return named
@@ -163,6 +178,7 @@ func (c *Client) Create(ctx context.Context, obj client.Object, opts ...client.C
 	if err != nil {
 		return err
 	}
+	c.wrote(sch, out)
 	return answer(out, obj)
 }
 
@@ -189,6 +205,7 @@ func (c *Client) update(ctx context.Context, sch *library.Schema, obj client.Obj
 	if err != nil {
 		return err
 	}
+	c.wrote(sch, out)
 	return answer(out, obj)
 }
 
@@ -230,6 +247,7 @@ func (c *Client) patch(ctx context.Context, sch *library.Schema, obj client.Obje
 	if err != nil {
 		return err
 	}
+	c.wrote(sch, out)
 	return answer(out, obj)
 }
 
@@ -270,6 +288,9 @@ func (c *Client) apply(ctx context.Context, applied *unstructured.Unstructured, 
 	if err != nil {
 		return err
 	}
+	if sch := c.store.Schemas().For(applied.GroupVersionKind()); sch != nil {
+		c.wrote(sch, out)
+	}
 	body, err := json.Marshal(out.Object)
 	if err != nil {
 		return fmt.Errorf("library: %w", err)
@@ -300,7 +321,11 @@ func (c *Client) Delete(ctx context.Context, obj client.Object, opts ...client.D
 			pre.ResourceVersion = *o.Preconditions.ResourceVersion
 		}
 	}
-	return c.store.Delete(ctx, sch, obj.GetNamespace(), obj.GetName(), pre)
+	if err := c.store.Delete(ctx, sch, obj.GetNamespace(), obj.GetName(), pre); err != nil {
+		return err
+	}
+	c.ReadClient.Wrote(sch, obj.GetNamespace(), obj.GetName(), bytecache.Deleted)
+	return nil
 }
 
 // DeleteAllOf implements client.Writer.
@@ -324,6 +349,7 @@ func (c *Client) DeleteAllOf(ctx context.Context, obj client.Object, opts ...cli
 		if err != nil && !apierrors.IsNotFound(err) {
 			return err
 		}
+		c.ReadClient.Wrote(sch, list.Items[i].GetNamespace(), list.Items[i].GetName(), bytecache.Deleted)
 	}
 	return nil
 }
