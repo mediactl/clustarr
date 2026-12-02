@@ -43,6 +43,7 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/folderscan"
 	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
 	"github.com/mediactl/clustarr/app/catalog/controller/itemstatus"
+	"github.com/mediactl/clustarr/app/catalog/controller/lookuphold"
 	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
 	"github.com/mediactl/clustarr/app/catalog/episodeorder"
 	"github.com/mediactl/clustarr/app/catalog/metadatainputs"
@@ -171,6 +172,11 @@ type Reconciler struct {
 	// ChildSync keeps the fan-out memo beyond the process (childsync.Store,
 	// the library store's); nil keeps it in the process alone.
 	ChildSync childsync.Store
+
+	// streaks counts each item's failed listing lookups in a row, so a
+	// refresh that failed of a listing already synced keeps it until the
+	// failure persists (rollup.KeptOverFailure).
+	streaks lookuphold.Streaks[types.UID]
 }
 
 // Watches is the Series' item path on the remediation loop (ADR-0019 §6.1,
@@ -596,8 +602,8 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, s *catalogv1alpha1.Ser
 	// the flip's apply or a conflicted apply included (syncKey).
 	// No agent answered: EpisodesSynced stays as stored, whatever it
 	// says, Ready and the rollups read it, and the pass asks again at its
-	// retry (rollup.KeptWithoutAgent).
-	kept := rollup.KeptWithoutAgent(s.Status.Conditions, catalogv1alpha1.SeriesConditionEpisodesSynced, syncErr)
+	// retry (rollup.KeptOverFailure).
+	kept := rollup.KeptOverFailure(s.Status.Conditions, catalogv1alpha1.SeriesConditionEpisodesSynced, syncErr)
 	synced := fan.synced
 	if kept {
 		synced = k8s.IsConditionTrue(s.Status.Conditions, catalogv1alpha1.SeriesConditionEpisodesSynced)
@@ -667,7 +673,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, s *catalogv1alpha1.Ser
 		r.normal(s, "FolderScanRequested", "LibraryScan %s scans the series' folder for the files its first episodes awaited", folderScan.Scan)
 	}
 
-	phase := Phase(monitored, metaReady, synced)
+	phase := Phase(monitored, metaReady, rollup.Listed(synced, s.Status.Phase))
 	statusAC = statusAC.WithPhase(phase)
 
 	k8s.MarkReady(s, &conditions, metaReady && synced && phase != catalogv1alpha1.SeriesPhasePending, k8s.ReasonReconciled, "phase=%s", phase)
@@ -921,11 +927,12 @@ func (r *Reconciler) syncEpisodes(ctx context.Context, s *catalogv1alpha1.Series
 	// An idempotent lookup: every class retries on the reconciler's
 	// requeue, and the condition names the class (ADR-0020 §4).
 	if rpcErr := r.Bus.Request(rpcCtx, events.RPCMetadataLookup, req, &resp); rpcErr != nil {
-		return done(), events.DescribeRequestError(events.RPCMetadataLookup, rpcErr)
+		return done(), r.streaks.Failed(s.UID, events.DescribeRequestError(events.RPCMetadataLookup, rpcErr))
 	}
 	if err := rollup.GatewayError(resp); err != nil {
-		return done(), err
+		return done(), r.streaks.Failed(s.UID, err)
 	}
+	r.streaks.Clear(s.UID)
 
 	fetched := make([]metadata.Episode, 0, len(resp.Results))
 	for _, raw := range resp.Results {
