@@ -501,7 +501,7 @@ func (l *Layout) DDL() []string {
 		var cols []string
 		for _, c := range t.Columns {
 			def := "  " + Quote(c.Name) + " " + c.SQLType()
-			if c.Role == RoleKey || c.Name == "namespace" || c.Name == "name" || c.Name == "version" {
+			if c.Role == RoleKey || (c.Role == RoleMeta && (c.Name == "namespace" || c.Name == "name" || c.Name == "version")) {
 				def += " NOT NULL"
 			}
 			if c.Default != "" {

@@ -575,6 +575,9 @@ func (s *Store) remove(ctx context.Context, tx *sql.Tx, sch *Schema, namespace, 
 
 // Get reads one object. withManaged adds its ownership records.
 func (s *Store) Get(ctx context.Context, sch *Schema, namespace, name string, withManaged bool) (*unstructured.Unstructured, error) {
+	if s.storage == StorageNative {
+		return s.getNative(ctx, sch, namespace, name)
+	}
 	r, err := s.read(ctx, s.db, sch, namespace, name, false)
 	if err != nil {
 		return nil, err

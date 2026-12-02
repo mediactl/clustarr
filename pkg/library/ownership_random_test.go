@@ -391,8 +391,8 @@ func pathsOf(obj map[string]any, diff string) map[string]any {
 }
 
 func trunc(s string) string {
-	if len(s) > 400 {
-		return s[:400] + "…"
+	if len(s) > 1500 {
+		return s[:1500] + "…"
 	}
 	return s
 }

@@ -1,0 +1,267 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package library_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"sort"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/labels"
+	ktypes "k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/ownership"
+	"github.com/mediactl/clustarr/test/librarytest"
+)
+
+func mediaFile(sch *library.Schema, i int, sidecars int, label string) *unstructured.Unstructured {
+	var sc []any
+	for j := range sidecars {
+		sc = append(sc, map[string]any{"name": fmt.Sprintf("f%d.%d.srt", i, j), "language": "en"})
+	}
+	u := withMeta(sch, map[string]any{
+		"spec": map[string]any{
+			"path": fmt.Sprintf("/data/m/%d.mkv", i), "sizeBytes": int64(i), "modTime": "2026-12-01T00:00:00Z",
+			"mediaRef": map[string]any{"kind": "movie", "name": fmt.Sprintf("movie-%d", i%3)},
+		},
+		"status": map[string]any{"probeHash": "p0", "sidecars": sc, "transcode": map[string]any{"phase": []string{"Queued", "Succeeded"}[i%2]}},
+	})
+	u.SetName(fmt.Sprintf("file-%04d", i))
+	u.SetUID(ktypes.UID(fmt.Sprintf("00000000-0000-4000-8000-%012d", i)))
+	u.SetLabels(map[string]string{"tier": label})
+	return u
+}
+
+// TestANativeGetReadsTheObject: a capped object written as rows is read
+// back whole by one Get, and a deleted or absent one is NotFound.
+func TestANativeGetReadsTheObject(t *testing.T) {
+	st := nativeStore(t)
+	ctx := t.Context()
+	tab := ownership.Default()
+	for _, sch := range mustSchemas(t) {
+		g := &writeGen{tab: tab, kind: sch.GVK.Kind, rng: rand.New(rand.NewPCG(5, 0)), root: sch.StructuralForTest()}
+		for i := range 20 {
+			body := map[string]any{}
+			for _, sh := range g.shares() {
+				for k, v := range g.body(sh, false) {
+					if k != "metadata" {
+						body[k] = v
+					}
+				}
+			}
+			u := withMeta(sch, body)
+			u.SetName(fmt.Sprint("x", i))
+			u.SetUID(ktypes.UID(fmt.Sprintf("00000000-0000-4000-8000-%012d", i)))
+			u.SetResourceVersion("")
+			require.NoError(t, st.InsertNativeForTest(ctx, sch, u), sch.GVK.Kind)
+			got, err := st.GetNativeForTest(ctx, sch, "media", u.GetName())
+			require.NoError(t, err, sch.GVK.Kind)
+			assert.NotEmpty(t, got.GetResourceVersion(), "the version the trigger stamped")
+			got.SetResourceVersion("")
+			var diff []string
+			diffLeaves(jsonRound(u.Object), jsonRound(got.Object), "", &diff)
+			require.Empty(t, diff, "%s %d", sch.GVK.Kind, i)
+		}
+	}
+	_, err := st.GetNativeForTest(ctx, mustSchemas(t)[0], "media", "absent")
+	require.Error(t, err)
+}
+
+// TestANativeListStreams: a list of more objects and child rows than a
+// cursor's page reads them all, each whole, in uid order, from one
+// snapshot, holding no more than a page of any table.
+func TestANativeListStreams(t *testing.T) {
+	st := nativeStore(t)
+	ctx := t.Context()
+	sch := librarySchema(t, "MediaFile")
+	const n = library.NativePage*2 + 37
+	for i := range n {
+		require.NoError(t, st.InsertNativeForTest(ctx, sch, mediaFile(sch, i, 2, "a")))
+	}
+	got, version, err := st.ListNativeForTest(ctx, sch, "media", fields.Everything(), labels.Everything())
+	require.NoError(t, err)
+	require.Len(t, got, n)
+	assert.Equal(t, int64(n), version)
+	for i, u := range got {
+		assert.Equal(t, fmt.Sprintf("file-%04d", i), u.GetName(), "uid order")
+		sc, _, _ := unstructured.NestedSlice(u.Object, "status", "sidecars")
+		require.Len(t, sc, 2, u.GetName())
+		assert.Equal(t, fmt.Sprintf("f%d.1.srt", i), sc[1].(map[string]any)["name"], "each object's own children")
+	}
+	assert.LessOrEqual(t, library.NativePeakForTest(), library.NativePage, "no cursor holds more than a page")
+}
+
+// TestAReadNeverTearsAcrossTables: a writer stamps one counter into a
+// parent leaf and every child row of its list in each write, while
+// readers Get and List: every read sees one stamp throughout -- a check
+// on the list's length alone would miss a tear between two versions with
+// equal counts.
+func TestAReadNeverTearsAcrossTables(t *testing.T) {
+	st := nativeStore(t)
+	ctx := t.Context()
+	sch := librarySchema(t, "MediaFile")
+	u := mediaFile(sch, 1, 3, "a")
+	require.NoError(t, st.InsertNativeForTest(ctx, sch, u))
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for k := 1; !stop.Load(); k++ {
+			tx, err := st.DB().BeginTx(context.Background(), nil)
+			if err != nil {
+				return
+			}
+			stamp := fmt.Sprint("p", k)
+			_, err1 := tx.Exec(`UPDATE library.mediafile SET status_probe_hash = $1 WHERE uid = $2`, stamp, string(u.GetUID()))
+			_, err2 := tx.Exec(`UPDATE library.mediafile__status_sidecars SET name = $1 WHERE uid = $2`, stamp, string(u.GetUID()))
+			if err1 != nil || err2 != nil {
+				_ = tx.Rollback()
+				return
+			}
+			_ = tx.Commit()
+		}
+	}()
+	check := func(got *unstructured.Unstructured) {
+		ph, _, _ := unstructured.NestedString(got.Object, "status", "probeHash")
+		sc, _, _ := unstructured.NestedSlice(got.Object, "status", "sidecars")
+		for _, x := range sc {
+			if ph != "p0" {
+				assert.Equal(t, ph, x.(map[string]any)["name"], "a parent and its children at one version")
+			}
+		}
+	}
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	reads := 0
+	for time.Now().Before(deadline) {
+		got, err := st.GetNativeForTest(ctx, sch, "media", u.GetName())
+		require.NoError(t, err)
+		check(got)
+		list, _, err := st.ListNativeForTest(ctx, sch, "media", fields.Everything(), labels.Everything())
+		require.NoError(t, err)
+		for _, x := range list {
+			check(x)
+		}
+		reads += 2
+	}
+	stop.Store(true)
+	wg.Wait()
+	t.Logf("%d reads against a writer", reads)
+}
+
+// TestNativeSelectorsMatchTheJSONStorage: the same objects, selected by
+// field and by label with every operator, give the same names from both
+// storages.
+func TestNativeSelectorsMatchTheJSONStorage(t *testing.T) {
+	native := nativeStore(t)
+	jsonStore := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	sch := librarySchema(t, "MediaFile")
+	for i := range 12 {
+		label := []string{"a", "b", ""}[i%3]
+		u := mediaFile(sch, i, 1, label)
+		if label == "" {
+			u.SetLabels(nil)
+		}
+		require.NoError(t, native.InsertNativeForTest(ctx, sch, u))
+		c := u.DeepCopy()
+		c.SetUID("")
+		c.SetResourceVersion("")
+		c.SetGeneration(0)
+		c.SetCreationTimestamp(c.GetCreationTimestamp())
+		created, err := jsonStore.Create(ctx, c, "test")
+		require.NoError(t, err)
+		created.Object["status"] = u.Object["status"]
+		_, err = jsonStore.Update(ctx, created, "test", true)
+		require.NoError(t, err)
+	}
+	for _, sel := range []struct {
+		f string
+		l string
+	}{
+		{"spec.mediaRef.name=movie-1", ""},
+		{"status.transcode.phase=Queued", ""},
+		{"status.transcode.phase!=Queued", ""},
+		{"", "tier=a"},
+		{"", "tier!=a"},
+		{"", "tier in (a,b)"},
+		{"", "tier notin (a)"},
+		{"", "tier"},
+		{"", "!tier"},
+		{"spec.mediaRef.name=movie-2", "tier=b"},
+	} {
+		fs, err := fields.ParseSelector(sel.f)
+		require.NoError(t, err)
+		ls, err := labels.Parse(sel.l)
+		require.NoError(t, err)
+		got, _, err := native.ListNativeForTest(ctx, sch, "media", fs, ls)
+		require.NoError(t, err, "%v", sel)
+		var want unstructured.UnstructuredList
+		want.SetGroupVersionKind(sch.ListGVK())
+		require.NoError(t, jsonStore.ListInto(ctx, sch, nil, &want, client.InNamespace("media"),
+			client.MatchingFieldsSelector{Selector: fs}, client.MatchingLabelsSelector{Selector: ls}))
+		assert.Equal(t, names(want.Items), namesOf(got), "%v", sel)
+	}
+}
+
+// jsonRound is v as its JSON reads back: numbers, slices and maps in one
+// form, so two decodings compare.
+func jsonRound(v any) any {
+	var out any
+	if err := json.Unmarshal([]byte(mustJSON(v)), &out); err != nil {
+		panic(err)
+	}
+	return out
+}
+
+func names(items []unstructured.Unstructured) []string {
+	var out []string
+	for _, u := range items {
+		out = append(out, u.GetName())
+	}
+	sort.Strings(out)
+	return out
+}
+
+func namesOf(items []*unstructured.Unstructured) []string {
+	var out []string
+	for _, u := range items {
+		out = append(out, u.GetName())
+	}
+	sort.Strings(out)
+	return out
+}
+
+func mustSchemas(t *testing.T) []*library.Schema {
+	t.Helper()
+	schemas, err := library.Embedded()
+	require.NoError(t, err)
+	return schemas.Sorted()
+}

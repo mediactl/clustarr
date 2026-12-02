@@ -404,7 +404,7 @@ CREATE TABLE IF NOT EXISTS library.album__owner_references (
   "ord" integer NOT NULL,
   "api_version" text,
   "kind" text,
-  "name" text NOT NULL,
+  "name" text,
   "owner_uid" uuid,
   "controller" boolean,
   "block_owner_deletion" boolean,
