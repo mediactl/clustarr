@@ -93,23 +93,23 @@ func TestDispatchPublishesOneTaskPerSeq(t *testing.T) {
 }
 
 // TestTwoFilesNeverShareTheLastSlot is §5.17: cpu=1 and ten files, the loop
-// at four workers plus admission; a watch asserts at most one Queued or
-// Running file at every resourceVersion it sees.
+// at four workers plus admission; the MediaFile change feed asserts at most
+// one Queued or Running file at every stored state it delivers.
 func TestTwoFilesNeverShareTheLastSlot(t *testing.T) {
 	h := newHarness(t, harnessOptions{slots: map[string]int32{"cpu": 1}})
-	w, err := librarytest.NewWithWatch(h.cfg, client.Options{Scheme: k8s.MustNewScheme()})
-	require.NoError(t, err)
-	watch, err := w.Watch(context.Background(), &catalogv1alpha1.MediaFileList{}, client.InNamespace(ns))
-	require.NoError(t, err)
+	changes := librarytest.Changes(t, h.cfg, k8s.MustNewScheme(), &catalogv1alpha1.MediaFile{}, ns)
 	var mu sync.Mutex
 	inFlight, peak, queued := map[string]bool{}, 0, 0
+	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for ev := range watch.ResultChan() {
-			mf, ok := ev.Object.(*catalogv1alpha1.MediaFile)
-			if !ok {
-				continue
+		for {
+			var mf *catalogv1alpha1.MediaFile
+			select {
+			case <-stop:
+				return
+			case mf = <-changes:
 			}
 			p := catalogv1alpha1.TranscodePhase("")
 			if mf.Status.Transcode != nil {
@@ -138,7 +138,7 @@ func TestTwoFilesNeverShareTheLastSlot(t *testing.T) {
 		waitFile(t, h.c, mf, "in the window", func(m *catalogv1alpha1.MediaFile) bool { return m.Status.Transcode != nil })
 	}
 	time.Sleep(5 * time.Second)
-	watch.Stop()
+	close(stop)
 	<-done
 	mu.Lock()
 	defer mu.Unlock()

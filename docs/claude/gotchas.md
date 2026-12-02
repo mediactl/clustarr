@@ -106,10 +106,9 @@ recorded here.
   object-store maximums. The same storage error fails the real-NATS tests
   of `app/transcode/worker` (lease, progress keys, telemetry) and
   `app/grab/engine` (progress key, publisher). `pkg/crdcheck`'s
-  `TestAdmission` MediaFile rows, `TestAMediaFilesTrackMayBeCorrectedButNotItsItem`
-  and `TestNamingStatusRoundTripsAndScanRenameIsAnEnum` ask the apiserver for
-  a MediaFile, which is a library row since ADR-0024 ("the server could not
-  find the requested resource"): they need the library store. The kinds'
+  MediaFile admission tests asked the apiserver for a MediaFile, a library
+  row since ADR-0024 ("the server could not find the requested resource");
+  removed 2026-12-02 (no MediaFile CRD exists; the owner). The kinds'
   `TransientFailures` tests, `qualityprofile` `TestSeedBuiltins` and
   `app/transcode/worker/inprocess` fail only under the full parallel run
   and pass alone. Re-run a red alone, and on the last deployed tree, before

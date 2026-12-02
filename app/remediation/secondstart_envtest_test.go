@@ -96,7 +96,7 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 		require.NoError(t, err)
 		p := &readwrite.Progress{DB: store.DB(), FlushEvery: 20 * time.Millisecond}
 		r.Progress, r.Start = remediationmanager.StoreProgress(p), remediationmanager.StoreStart(p, store)
-		store.ObserveLists(r.ListObserver())
+		require.NoError(t, remediationtest.Feed(mgr, r))
 		require.NoError(t, r.SetupWithManager(mgr))
 		require.NoError(t, mgr.Add(manager.RunnableFunc(p.Run)))
 		mctx, cancel := context.WithCancel(context.Background())
@@ -197,7 +197,9 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 	// when the second start settled -- and no library row is unknown.
 	startWakes := func() float64 {
 		var m dto.Metric
-		require.NoError(t, metrics.RemediationWakesTotal.WithLabelValues("MediaFile", "S1"+remediation.StartSuffix).Write(&m))
+		// A full start's start-up pass on the library feeds, which have no
+		// initial list, is its plan's every key (E2): trigger plan@start.
+		require.NoError(t, metrics.RemediationWakesTotal.WithLabelValues("MediaFile", "plan"+remediation.StartSuffix).Write(&m))
 		return m.GetCounter().GetValue()
 	}
 	wakesBefore := startWakes()
@@ -208,15 +210,15 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 	assert.Empty(t, wake, "a start with nothing changed reckons that something is to be woken")
 	assert.InDelta(t, 0, gauge("unknown"), 0)
 	// The guard of step 2.4, which holds whichever way the start's mode
-	// says (D1): under full the caches' first lists wake every file
-	// whatever changed; under resume a start with nothing changed makes no
-	// wake whose trigger is the start's. run() builds its Env in the
+	// says (D1): under full the start's plan wakes every file whatever
+	// changed; under resume a start with nothing changed makes no wake
+	// whose trigger is the start's. run() builds its Env in the
 	// default mode, full; D10 runs the resumed starts.
 	if (remediation.Env{}).StartMode.PassesAll() {
 		require.Eventually(t, func() bool { return startWakes() > wakesBefore }, 30*time.Second, 20*time.Millisecond,
-			"a start with nothing changed made no wake from the cache's first list, yet the full start's mode says the start-up pass exists")
+			"a start with nothing changed made no start-up wake, yet the full start's mode says the start-up pass exists")
 	} else {
 		time.Sleep(3 * time.Second)
-		assert.Zero(t, startWakes()-wakesBefore, "a start with nothing changed woke files from the cache's first list")
+		assert.Zero(t, startWakes()-wakesBefore, "a start with nothing changed woke files for the start")
 	}
 }

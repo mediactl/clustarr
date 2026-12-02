@@ -20,12 +20,12 @@ package uicli
 import (
 	"context"
 
-	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libview"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
@@ -91,11 +91,19 @@ func buildCluster(ctx context.Context, libraryDSN string) (client.Reader, func(c
 		return nil, nil, nil, none
 	}
 	closeStore := func() { _ = store.Close() }
-	wiring := &library.Wiring{Store: store, Scheme: scheme, OmitManagedFields: true}
+	// The library kinds are held in memory from the store's change feeds
+	// (libview): no informer of one (the owner's ruling of 2026-12-02). Its
+	// first snapshot waits for the database, as the cache waits for the
+	// apiserver.
+	view, err := libview.New(libview.Options{Store: store, Scheme: scheme, Indexes: ui.ReaderIndexes(), Consumer: "ui"})
+	if err != nil {
+		logger.Error(err, "build ui library view")
+		closeStore()
+		return nil, nil, nil, none
+	}
+	go func() { _ = view.Run(ctx) }()
 
-	reader, waitForSync, err := ui.NewClusterReader(ctx, cfg, scheme, func(o *cache.Options) error {
-		return wiring.CacheOptions(cfg, o)
-	})
+	reader, waitForSync, err := ui.NewClusterReader(ctx, cfg, scheme, view)
 	if err != nil {
 		logger.Error(err, "build ui cluster reader")
 		closeStore()
@@ -109,7 +117,46 @@ func buildCluster(ctx context.Context, libraryDSN string) (client.Reader, func(c
 	}
 	// A create or a patch of a library kind goes to the store, as the ui's
 	// role there allows; every other kind goes to the apiserver.
-	return reader, waitForSync, actions.New(readwrite.NewClient(writer, store, false, actions.FieldManager)), closeStore
+	return reader, waitForSync, actions.New(seenWrites{Client: readwrite.NewClient(writer, store, false, actions.FieldManager), view: view}), closeStore
+}
+
+// seenWrites puts each library object the ui writes into its view at once
+// (libview.View.Wrote), so a person who reloads a page sees their own
+// write before the change feed brings it; the view keeps the newer of the
+// two. A delete is left to the feed.
+type seenWrites struct {
+	client.Client
+	view *libview.View
+}
+
+func (w seenWrites) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
+	if err := w.Client.Create(ctx, obj, opts...); err != nil {
+		return err
+	}
+	if w.view.Holds(obj) {
+		w.view.Wrote(obj)
+	}
+	return nil
+}
+
+func (w seenWrites) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+	if err := w.Client.Patch(ctx, obj, patch, opts...); err != nil {
+		return err
+	}
+	if w.view.Holds(obj) {
+		w.view.Wrote(obj)
+	}
+	return nil
+}
+
+func (w seenWrites) Update(ctx context.Context, obj client.Object, opts ...client.UpdateOption) error {
+	if err := w.Client.Update(ctx, obj, opts...); err != nil {
+		return err
+	}
+	if w.view.Holds(obj) {
+		w.view.Wrote(obj)
+	}
+	return nil
 }
 
 // buildProjection builds and starts Task D3-1's shared pipeline projection

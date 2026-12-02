@@ -21,12 +21,15 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package itemtest
 
 import (
+	"context"
+
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
 	"github.com/mediactl/clustarr/app/remediation"
+	"github.com/mediactl/clustarr/test/librarytest"
 )
 
 // Start registers on mgr one controller, "itemtest", that runs items exactly
@@ -38,7 +41,18 @@ import (
 // items read (mfindex.Register and the item packages' RegisterIndexes) and
 // starts mgr.
 func Start(mgr manager.Manager, items map[remediation.KeyKind]rollup.Item) error {
-	ir := &remediation.ItemReconciler{Items: items}
+	// The item path follows the library kinds' feeds, from the store of
+	// the manager's control plane.
+	store, err := librarytest.StoreFor(mgr.GetConfig())
+	if err != nil {
+		return err
+	}
+	// Its floors are the heads now, before the test writes what it must see.
+	floors, err := librarytest.Floors(context.Background(), store)
+	if err != nil {
+		return err
+	}
+	ir := &remediation.ItemReconciler{Items: items, Library: store, FeedFloors: floors}
 	b, err := ir.Watch(mgr, builder.TypedControllerManagedBy[remediation.Key](mgr).Named("itemtest"), map[string]bool{})
 	if err != nil {
 		return err

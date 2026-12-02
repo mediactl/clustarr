@@ -168,7 +168,7 @@ func checkNames(body string) map[string]bool {
 // S1): every domain's liveness is exactly ping and bus -- handlers that
 // ignore their context have held a subscription's every slot past its
 // budget, which only a restart cures -- plus ffgo where the domain runs
-// FFmpeg (import's probe, caption's extraction).
+// FFmpeg (import's probe, caption's extraction, trailers' remux).
 func TestTheBusLivenessCheckIsRegistered(t *testing.T) {
 	e := newRunEnv(t)
 	for _, d := range Domains() {
@@ -178,7 +178,7 @@ func TestTheBusLivenessCheckIsRegistered(t *testing.T) {
 			code, body := get(t, "http://"+o.HealthProbeBindAddress+"/healthz?verbose")
 			assert.Equal(t, http.StatusOK, code, body)
 			want := map[string]bool{"ping": true, "bus": true}
-			if d == agentdomain.Import || d == agentdomain.Caption {
+			if d == agentdomain.Import || d == agentdomain.Caption || d == agentdomain.Trailers {
 				want["ffgo"] = true
 			}
 			assert.Equal(t, want, checkNames(body), "%s's liveness checks", d)

@@ -40,11 +40,14 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"k8s.io/client-go/util/workqueue"
+
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
 	"github.com/mediactl/clustarr/pkg/library/queried"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
@@ -53,12 +56,12 @@ import (
 
 // TestAManagerServesAKindThatHasNoCRD is design §4, item 3. The apiserver
 // here has no CRD at all: an Issue exists only as a row. A controller-runtime
-// manager wired to the store (its mapper, its cache's informer, its client)
-// creates Issues, reads them from its cache by key and by a field index,
-// applies status through pkg/k8s.PatchStatus under a resourceVersion
-// precondition, and reconciles each change through an ordinary controller
-// -- with the kind in an ordinary informer, as the ui and the agents hold
-// it.
+// manager wired to the store as the manager is -- its mapper, its queried
+// client, its guarded cache (no informer of a library kind: the owner's
+// ruling of 2026-12-02) -- creates Issues, reads them by key and by a field
+// index, applies status through pkg/k8s.PatchStatus under a resourceVersion
+// precondition, and reconciles each change through a controller fed by the
+// kind's change feed (libfeed.Source).
 func TestAManagerServesAKindThatHasNoCRD(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		if os.Getenv("CLUSTARR_REQUIRE_TOOLS") == "1" {
@@ -72,11 +75,7 @@ func TestAManagerServesAKindThatHasNoCRD(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, env.Stop()) })
 
-	// The manager's own reads -- a store reader with an index table, no
-	// informer (the ADR-0025 batch, E4/E5) -- are the envtest phase's
-	// second variant here (envtests-blind.md); the row informer went with
-	// pkg/k8s/rowcache (E6).
-	for _, name := range []string{"an ordinary informer"} {
+	for _, name := range []string{"the manager's wiring"} {
 		t.Run(name, func(t *testing.T) {
 			st := pg.Store(t, nil)
 			st.PollInterval = 200 * time.Millisecond
@@ -92,9 +91,16 @@ func TestAManagerServesAKindThatHasNoCRD(t *testing.T) {
 			opts.Client.FieldOwner = "clustarr"
 			wiring := readwrite.Wiring(st, scheme)
 			wiring.OmitManagedFields = true // as every binary wires it
+			query := queried.New(1 << 20)
+			wiring.Query = query
 			require.NoError(t, ctrlwire.Apply(wiring, &opts))
-			mgr, err := ctrl.NewManager(cfg, opts)
+			schemas := st.Schemas()
+			opts.NewCache = libindex.NewCache(ctrlwire.Guarded(opts.NewCache, schemas, scheme), scheme,
+				func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
+			built, err := ctrl.NewManager(cfg, opts)
 			require.NoError(t, err)
+			mgr := ctrlwire.Manager(built, st)
+			require.NoError(t, queried.Add(mgr, st, query))
 
 			const byComic = ".spec.comicRef"
 			require.NoError(t, mgr.GetFieldIndexer().IndexField(t.Context(), &catalogv1.Issue{}, byComic, func(o client.Object) []string {
@@ -103,19 +109,29 @@ func TestAManagerServesAKindThatHasNoCRD(t *testing.T) {
 
 			var mu sync.Mutex
 			seen := map[string]string{} // name -> the title the last reconcile read
-			require.NoError(t, ctrl.NewControllerManagedBy(mgr).For(&catalogv1.Issue{}).Complete(reconcile.Func(
-				func(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
-					var iss catalogv1.Issue
-					err := mgr.GetClient().Get(ctx, req.NamespacedName, &iss)
-					mu.Lock()
-					defer mu.Unlock()
-					if apierrors.IsNotFound(err) {
-						seen[req.Name] = "gone"
-						return reconcile.Result{}, nil
-					}
-					seen[req.Name] = iss.Status.Title
-					return reconcile.Result{}, err
-				})))
+			sch := schemas.For(catalogv1.GroupVersion.WithKind("Issue"))
+			require.NotNil(t, sch)
+			require.NoError(t, ctrl.NewControllerManagedBy(mgr).Named("issues").
+				WatchesRawSource(libfeed.Source(libfeed.SourceOptions[reconcile.Request]{
+					Store: st, Schema: sch, Consumer: "test-issues",
+					New: func() client.Object { return &catalogv1.Issue{} },
+					Handle: func(_ context.Context, e libfeed.Event, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+						q.Add(reconcile.Request{NamespacedName: e.Key})
+					},
+				})).
+				Complete(reconcile.Func(
+					func(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
+						var iss catalogv1.Issue
+						err := mgr.GetClient().Get(ctx, req.NamespacedName, &iss)
+						mu.Lock()
+						defer mu.Unlock()
+						if apierrors.IsNotFound(err) {
+							seen[req.Name] = "gone"
+							return reconcile.Result{}, nil
+						}
+						seen[req.Name] = iss.Status.Title
+						return reconcile.Result{}, err
+					})))
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan error, 1)
 			go func() { done <- mgr.Start(ctx) }()
@@ -142,12 +158,12 @@ func TestAManagerServesAKindThatHasNoCRD(t *testing.T) {
 			require.NoError(t, c.Create(ctx, issue("paper-girls-1", "paper-girls")))
 			assert.True(t, apierrors.IsAlreadyExists(c.Create(ctx, issue("saga-2", "saga"))))
 
-			t.Log("the cache serves it: by key, and by the field index")
+			t.Log("the client serves it: by key, and by the field index")
 			require.EventuallyWithT(t, func(ct *assert.CollectT) {
 				var got catalogv1.Issue
 				if assert.NoError(ct, c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "saga-1"}, &got)) {
 					assert.Equal(ct, a.UID, got.UID)
-					assert.Empty(ct, got.ManagedFields, "no cache holds ownership records")
+					assert.Empty(ct, got.ManagedFields, "the binaries' reads hold no ownership records")
 				}
 				var list catalogv1.IssueList
 				if assert.NoError(ct, c.List(ctx, &list, client.InNamespace("default"), client.MatchingFields{byComic: "saga"})) {

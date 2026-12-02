@@ -35,6 +35,10 @@ import (
 // mfindex.Item (loop spec §3.16), which the loop registers.
 const (
 	childByParent = "librarydelete.parent"
+	// RequestedIndex indexes the library kinds' objects with a pending,
+	// unrefused delete request (requestMark), by "true": what a start reads
+	// of the requests made while no manager ran (E3).
+	RequestedIndex = "librarydelete.requested"
 )
 
 // RegisterIndexes registers every index Reconcile reads, once, on idx.
@@ -62,6 +66,20 @@ func RegisterIndexes(ctx context.Context, idx client.FieldIndexer) error {
 		}); err != nil {
 			return err
 		}
+	}
+	for _, obj := range []client.Object{&catalogv1alpha1.Album{}, &catalogv1alpha1.Book{}, &catalogv1alpha1.Audiobook{}} {
+		if err := idx.IndexField(ctx, obj, RequestedIndex, requestedValues); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// requestedValues is RequestedIndex's value for o: "true" while it carries
+// a pending, unrefused request.
+func requestedValues(o client.Object) []string {
+	if _, ok := requestMark(o); ok {
+		return []string{"true"}
 	}
 	return nil
 }

@@ -101,6 +101,7 @@ func TestManagerFieldIndexes(t *testing.T) {
 	env := starttest.StartEnv(t)
 	o := testOptions()
 	o.Autoscale = false
+	withProgress(t, env.Config, &o)
 	mgr, err := newManager(t, env.Config, o)
 	require.NoError(t, err)
 	rec := newRecordingManager(mgr)
@@ -116,7 +117,7 @@ func TestManagerFieldIndexes(t *testing.T) {
 		"MediaFile": {
 			"remediation.mediafile.uid", "remediation.mediafile.item", "remediation.mediafile.downloadref",
 			"remediation.mediafile.subtitles", "remediation.mediafile.kind", "remediation.mediafile.probehash", "remediation.mediafile.subtitleProfile", "remediation.mediafile.transcodeProfile",
-			"import.missingfile.marked", "remediation.mediafile.path",
+			"import.missingfile.marked", "remediation.mediafile.path", "remediation.mediafile.transcodeOpen",
 		},
 		"Movie": {
 			".spec.qualityProfileRef", "mediafile.clustarr.io/movie-rootfolder", "remediation.item.download",
@@ -129,16 +130,20 @@ func TestManagerFieldIndexes(t *testing.T) {
 			"remediation.item.metadataAsked",
 		},
 		"Episode": {".spec.seriesRef", "librarydelete.parent", "remediation.item.searchInFlight",
-			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.episode.replaceable"},
-		"Album": {".spec.artistRef", ".spec.qualityProfileRef", "librarydelete.parent", "remediation.item.download", "remediation.item.searchInFlight",
-			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked"},
-		"Book": {".spec.authorRef", ".spec.qualityProfileRef", "librarydelete.parent", "remediation.item.download", "remediation.item.searchInFlight",
-			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked"},
-		"Audiobook": {".spec.qualityProfileRef", ".spec.bookRef", "remediation.item.download", "remediation.item.searchInFlight",
-			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked"},
+			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.episode.replaceable", "history.replay.requested",
+			"rssmatcher.clustarr.io/episode-series-season", "rssmatcher.clustarr.io/episode-series-absolute"},
+		"Album": {".spec.artistRef", ".spec.qualityProfileRef", "librarydelete.parent", "librarydelete.requested", "remediation.item.download", "remediation.item.searchInFlight",
+			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked",
+			"history.replay.requested", "metadata.refresh.requested", "rssmatcher.clustarr.io/album-artist-title"},
+		"Book": {".spec.authorRef", ".spec.qualityProfileRef", "librarydelete.parent", "librarydelete.requested", "remediation.item.download", "remediation.item.searchInFlight",
+			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked",
+			"history.replay.requested", "metadata.refresh.requested", "rssmatcher.clustarr.io/book-author-title"},
+		"Audiobook": {".spec.qualityProfileRef", ".spec.bookRef", "librarydelete.requested", "remediation.item.download", "remediation.item.searchInFlight",
+			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked",
+			"history.replay.requested", "metadata.refresh.requested", "rssmatcher.clustarr.io/audiobook-author-title"},
 		"Comic": {"remediation.item.download", "remediation.series.seasonSearchInFlight", "remediation.item.metadataAsked"},
 		"Issue": {".spec.comicRef", "librarydelete.parent", "remediation.item.searchInFlight",
-			"remediation.item.backlog", "remediation.item.backlogOldest"},
+			"remediation.item.backlog", "remediation.item.backlogOldest", "history.replay.requested", "rssmatcher.clustarr.io/issue-comic-number"},
 		"Artist":      {"remediation.item.metadataAsked"},
 		"Author":      {"remediation.item.metadataAsked"},
 		"Search":      {"remediation.search.series"},
@@ -165,6 +170,7 @@ func TestRegisterWiresAutoscaleByTheFlag(t *testing.T) {
 	run := func(enabled bool) *recordingManager {
 		o := testOptions()
 		o.Autoscale = enabled
+		withProgress(t, env.Config, &o)
 		mgr, err := newManager(t, env.Config, o)
 		require.NoError(t, err)
 		rec := newRecordingManager(mgr)
@@ -215,6 +221,7 @@ func TestIntakeConsumersRunOnlyOnTheLeader(t *testing.T) {
 	env := starttest.StartEnv(t)
 	o := testOptions()
 	o.Autoscale = false
+	withProgress(t, env.Config, &o)
 	mgr, err := newManager(t, env.Config, o)
 	require.NoError(t, err)
 	rec := newRecordingManager(mgr)

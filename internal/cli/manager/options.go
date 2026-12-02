@@ -190,8 +190,6 @@ type Options struct {
 	progress *readwrite.Progress
 	// libraryStore is the store itself, for what a start reads of its rows.
 	libraryStore *library.Store
-	// observeLists hands the loop's list observer to the library store.
-	observeLists func(library.ListObserver)
 	// triggers, when set, is told the remediation loop's registered trigger
 	// names (a test's).
 	triggers func([]string)

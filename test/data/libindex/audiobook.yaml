@@ -6,11 +6,13 @@ metadata:
   annotations:
     clustarr.io/replay: "2026-12-02T12:00:00Z"
     clustarr.io/refresh-metadata: "2026-12-02T12:00:00Z"
+    catalog.clustarr.io/delete: records
 spec:
   bookRef: guards-guards-book
   qualityProfileRef: audio
 status:
   phase: Wanted
+  metadata: {title: Guards! Guards!, authors: [{name: Terry Pratchett}]}
   metadataDispatch:
     seq: 1
     dispatchedAt: "2026-03-01T10:00:00Z"

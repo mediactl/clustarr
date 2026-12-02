@@ -20,6 +20,8 @@ package rssmatcher
 import (
 	"strconv"
 
+	"github.com/mediactl/clustarr/app/catalog/identity"
+
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -58,35 +60,35 @@ const (
 
 	// IndexEpisodeSeriesSeason indexes Episode by "<seriesRef>/<season>", so
 	// one List resolves a whole season pack and a single episode alike.
-	IndexEpisodeSeriesSeason = titleindex.IndexEpisodeSeriesSeason
+	IndexEpisodeSeriesSeason = identity.IndexEpisodeSeriesSeason
 
 	// IndexEpisodeSeriesAbsolute indexes Episode by
 	// "<seriesRef>#<absoluteNumber>", for an anime release numbered only
 	// absolutely ("Show - 18"), which names no season to look up by.
-	IndexEpisodeSeriesAbsolute = "rssmatcher.clustarr.io/episode-series-absolute"
+	IndexEpisodeSeriesAbsolute = identity.IndexEpisodeSeriesAbsolute
 
 	// IndexArtistName indexes Artist by nameKeys of its name and sort name.
 	IndexArtistName = "rssmatcher.clustarr.io/artist-name"
 
 	// IndexAlbumArtistTitle indexes Album by "<artistRef>|<clean title>".
-	IndexAlbumArtistTitle = "rssmatcher.clustarr.io/album-artist-title"
+	IndexAlbumArtistTitle = identity.IndexAlbumArtistTitle
 
 	// IndexAuthorName indexes Author by nameKeys of its name and sort name.
 	IndexAuthorName = "rssmatcher.clustarr.io/author-name"
 
 	// IndexBookAuthorTitle indexes Book by "<authorRef>|<clean title>", one
 	// entry per title the book is known by.
-	IndexBookAuthorTitle = "rssmatcher.clustarr.io/book-author-title"
+	IndexBookAuthorTitle = identity.IndexBookAuthorTitle
 
 	// IndexAudiobookAuthorTitle indexes Audiobook by "<clean author>|<clean
 	// title>", one entry per credited author and title.
-	IndexAudiobookAuthorTitle = "rssmatcher.clustarr.io/audiobook-author-title"
+	IndexAudiobookAuthorTitle = identity.IndexAudiobookAuthorTitle
 
 	// IndexComicTitle indexes Comic by its clean title.
 	IndexComicTitle = "rssmatcher.clustarr.io/comic-title"
 
 	// IndexIssueComicNumber indexes Issue by "<comicRef>#<issue number key>".
-	IndexIssueComicNumber = "rssmatcher.clustarr.io/issue-comic-number"
+	IndexIssueComicNumber = identity.IndexIssueComicNumber
 )
 
 // FieldIndexes declares the fourteen indexes Match and the search worker's
@@ -139,13 +141,7 @@ func seriesTvdbIDKeys(o client.Object) []string {
 
 // episodeAbsoluteKeys is IndexEpisodeSeriesAbsolute's value function: only
 // an Episode whose absolute number is known is indexed.
-func episodeAbsoluteKeys(o client.Object) []string {
-	ep, ok := o.(*catalogv1alpha1.Episode)
-	if !ok || ep.Spec.SeriesRef == "" || ep.Status.AbsoluteNumber == nil {
-		return nil
-	}
-	return []string{absoluteKey(ep.Spec.SeriesRef, *ep.Status.AbsoluteNumber)}
-}
+var episodeAbsoluteKeys = identity.EpisodeAbsoluteKeys
 
 // TitleYearKey is the IndexMovieTitleYear / IndexSeriesTitleYear value for
 // one title and year.
@@ -213,29 +209,6 @@ func seasonKey(seriesRef string, season int32) string {
 	return titleindex.SeasonKey(seriesRef, season)
 }
 
-func absoluteKey(seriesRef string, absolute int32) string {
-	return seriesRef + "#" + strconv.Itoa(int(absolute))
-}
+var absoluteKey = identity.AbsoluteKey
 
-func dedupeNonEmpty(keys ...string) []string {
-	out := make([]string, 0, len(keys))
-	for _, k := range keys {
-		if k == "" {
-			continue
-		}
-		dup := false
-		for _, existing := range out {
-			if existing == k {
-				dup = true
-				break
-			}
-		}
-		if !dup {
-			out = append(out, k)
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
+var dedupeNonEmpty = identity.DedupeNonEmpty

@@ -56,9 +56,12 @@ import (
 type kindWatch struct {
 	cache cache.Cache
 	mux   *watchMux
-	// lib feeds a library kind from its change feed (E2); nil watches it
-	// through the cache's informer.
+	// lib feeds a library kind from its change feed (E2); the cache holds
+	// none.
 	lib *library.Store
+	// from, when set, is the floor the feed is followed from
+	// (watches.floors); nil follows it from its head.
+	from *int64
 
 	mu sync.Mutex
 	// reg is the handler's registration with the informer, once made: it
@@ -77,7 +80,10 @@ const informerRetry = 10 * time.Second
 // Start registers the kind's handler with its informer. It returns at
 // once; WaitForSync waits for the initial list.
 func (k *kindWatch) Start(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
-	if k.lib != nil && k.mux != nil && k.mux.row {
+	if k.mux != nil && k.mux.row {
+		if k.lib == nil {
+			return fmt.Errorf("remediation: the library kind %s has no store to follow its feed from", k.mux.kind)
+		}
 		return k.startFeed(ctx, q)
 	}
 	if k.cache == nil || k.mux == nil {
@@ -240,11 +246,16 @@ func (k *kindWatch) startFeed(ctx context.Context, q workqueue.TypedRateLimiting
 	if sch == nil {
 		return fmt.Errorf("remediation: %s is no library kind", k.mux.kind)
 	}
-	src := libfeed.Source(libfeed.SourceOptions[Key]{
+	opts := libfeed.SourceOptions[Key]{
 		Store: k.lib, Schema: sch, Consumer: "loop", Projections: projs,
 		New:    func() client.Object { return k.mux.obj.DeepCopyObject().(client.Object) },
 		Handle: k.mux.feedEvent,
-	})
+	}
+	if k.from != nil {
+		floor := *k.from
+		opts.From = func(context.Context) (int64, bool, error) { return floor, true, nil }
+	}
+	src := libfeed.Source(opts)
 	if err := src.Start(ctx, q); err != nil {
 		return err
 	}

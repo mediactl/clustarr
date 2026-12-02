@@ -33,16 +33,20 @@ import (
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
+	"github.com/mediactl/clustarr/pkg/library/libview"
 	"github.com/mediactl/clustarr/pkg/library/ownership"
 	"github.com/mediactl/clustarr/pkg/library/ownership/observe"
 	"github.com/mediactl/clustarr/pkg/library/queried"
@@ -121,6 +125,42 @@ func For(t testing.TB, cfg *rest.Config) *library.Store {
 	st, _, err := storeFor(cfg)
 	require.NoError(t, err)
 	return st
+}
+
+// StoreFor is For with no test at hand: a rig handed only a manager
+// (itemtest.Start) reads the store of the manager's control plane.
+func StoreFor(cfg *rest.Config) (*library.Store, error) {
+	st, _, err := storeFor(cfg)
+	return st, err
+}
+
+// Floors are the heads of every library kind's feed in st, by kind: where
+// a rig with no start plan follows each from, read before the test writes
+// anything it must see (remediation.Reconciler.FeedFloors).
+func Floors(ctx context.Context, st *library.Store) (map[string]int64, error) {
+	out := map[string]int64{}
+	for _, sch := range st.Schemas().Sorted() {
+		head, err := st.Head(ctx, sch)
+		if err != nil {
+			return nil, err
+		}
+		out[sch.GVK.Kind] = head
+	}
+	return out, nil
+}
+
+// View runs a view of cfg's library store (libview) over scheme, with
+// indexes, until the test ends: what a test reads the library kinds through
+// as the ui does.
+func View(t testing.TB, cfg *rest.Config, scheme *runtime.Scheme, indexes []libview.Index) *libview.View {
+	t.Helper()
+	v, err := libview.New(libview.Options{Store: For(t, cfg), Scheme: scheme, Indexes: indexes, Consumer: "test-view"})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = v.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return v
 }
 
 // Use puts the address of cfg's library store in the process environment,
@@ -224,8 +264,11 @@ func NewManager(cfg *rest.Config, opts ctrl.Options) (ctrl.Manager, error) {
 	if err := ctrlwire.Apply(wiring, &opts); err != nil {
 		return nil, err
 	}
+	// The cache as production's (internal/cli/manager queriedOptions): it
+	// refuses every informer, index and read of a library kind, whose
+	// watches follow the change feeds (E5).
 	schemas := st.Schemas()
-	opts.NewCache = libindex.NewCache(opts.NewCache, opts.Scheme,
+	opts.NewCache = libindex.NewCache(ctrlwire.Guarded(opts.NewCache, schemas, opts.Scheme), opts.Scheme,
 		func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
 	built, err := ctrl.NewManager(cfg, opts)
 	if err != nil {
@@ -264,47 +307,53 @@ func ownerOf(opts client.Options) string {
 	return ownership.DefaultOwner
 }
 
-// NewWithWatch is client.NewWithWatch for a test on an envtest config: a
-// watch of a library kind follows the store's feed.
-func NewWithWatch(cfg *rest.Config, opts client.Options) (client.WithWatch, error) {
-	st, _, err := storeFor(cfg)
-	if err != nil {
-		return nil, err
+// Changes delivers each object of obj's kind in namespace that cfg's
+// library store writes from now on, as the kind's change feed has it --
+// at most one change of an object per window, in version order -- until
+// the test ends: a test's observer of the stored states a poll could miss.
+// A delete is not delivered.
+func Changes[T client.Object](t testing.TB, cfg *rest.Config, scheme *runtime.Scheme, obj T, namespace string) <-chan T {
+	t.Helper()
+	st := For(t, cfg)
+	gvk, err := apiutil.GVKForObject(obj, scheme)
+	require.NoError(t, err)
+	sch := st.Schemas().For(gvk)
+	require.NotNil(t, sch, "%s is no library kind", gvk.Kind)
+	ctx, cancel := context.WithCancel(context.Background())
+	head, err := st.Head(ctx, sch)
+	require.NoError(t, err)
+	out := make(chan T, 1024)
+	f := &libfeed.Follower{Store: st, Schema: sch, Consumer: "test-changes", Poll: 50 * time.Millisecond,
+		Handle: func(ctx context.Context, changes []library.Change, _ int64) error {
+			for _, c := range changes {
+				if c.Op == 'D' || (namespace != "" && c.Namespace != namespace) {
+					continue
+				}
+				o, err := scheme.New(gvk)
+				if err != nil {
+					return err
+				}
+				typed, ok := o.(T)
+				if !ok {
+					return fmt.Errorf("librarytest: %s is not a %T", gvk.Kind, obj)
+				}
+				if err := library.Decode(c.Raw, typed); err != nil {
+					return err
+				}
+				select {
+				case out <- typed:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			return nil
+		},
+		Expired: func(context.Context) (int64, error) {
+			return 0, fmt.Errorf("librarytest: the %s feed was trimmed under a test's observer", gvk.Kind)
+		},
 	}
-	c, err := client.NewWithWatch(cfg, opts)
-	if err != nil {
-		return nil, err
-	}
-	return readwrite.NewClient(c, st, false, ownerOf(opts)), nil
-}
-
-// NewCache is cache.New for a test on an envtest config: the same cache,
-// with its informers of the library kinds listing and watching the store.
-func NewCache(cfg *rest.Config, opts cache.Options) (cache.Cache, error) {
-	st, _, err := storeFor(cfg)
-	if err != nil {
-		return nil, err
-	}
-	if opts.Scheme == nil {
-		opts.Scheme = clientgoscheme.Scheme
-	}
-	w := &library.Wiring{Store: st, Scheme: opts.Scheme}
-	if err := w.CacheOptions(cfg, &opts); err != nil {
-		return nil, err
-	}
-	return cache.New(cfg, opts)
-}
-
-// CacheOptions is the configure function of a cache a test builds through a
-// constructor of its own (ui.NewClusterReader): it points the cache's
-// informers of the library kinds at that control plane's library database.
-func CacheOptions(cfg *rest.Config) func(*cache.Options) error {
-	return func(opts *cache.Options) error {
-		st, _, err := storeFor(cfg)
-		if err != nil {
-			return err
-		}
-		w := &library.Wiring{Store: st, Scheme: opts.Scheme}
-		return w.CacheOptions(cfg, opts)
-	}
+	done := make(chan struct{})
+	go func() { defer close(done); f.Run(ctx, head) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return out
 }

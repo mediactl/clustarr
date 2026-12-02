@@ -33,7 +33,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
-	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -246,14 +245,9 @@ func bookRollupKeyOf(o client.Object) bookRollupKey {
 // status writes (its downloads, its search bookkeeping), which would loop
 // it.
 func bookRollupChanged() predicate.Predicate {
-	return predicate.Funcs{
-		UpdateFunc: func(e event.UpdateEvent) bool {
-			if e.ObjectOld == nil || e.ObjectNew == nil {
-				return false
-			}
-			return bookRollupKeyOf(e.ObjectOld) != bookRollupKeyOf(e.ObjectNew)
-		},
-	}
+	// A projector (k8s.StatusFieldChanged): a library kind's watch is
+	// answered from its change feed, which holds no old object.
+	return k8s.StatusFieldChanged(bookRollupKeyOf)
 }
 
 // audiobookChanged wakes the Author when an Audiobook of theirs is created,

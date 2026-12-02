@@ -26,6 +26,8 @@ package titleindex
 import (
 	"strconv"
 
+	"github.com/mediactl/clustarr/app/catalog/identity"
+
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -48,7 +50,7 @@ const (
 
 	// IndexEpisodeSeriesSeason indexes Episode by "<seriesRef>/<season>"
 	// (SeasonKey), so one List resolves a whole season.
-	IndexEpisodeSeriesSeason = "rssmatcher.clustarr.io/episode-series-season"
+	IndexEpisodeSeriesSeason = identity.IndexEpisodeSeriesSeason
 )
 
 // SearchIndexes are the indexes the catalog domain's search worker reads:
@@ -113,18 +115,10 @@ func SeriesTitleYearKeys(o client.Object) []string {
 
 // SeasonKey is the IndexEpisodeSeriesSeason value of one season of a
 // series.
-func SeasonKey(seriesRef string, season int32) string {
-	return seriesRef + "/" + strconv.Itoa(int(season))
-}
+func SeasonKey(seriesRef string, season int32) string { return identity.SeasonKey(seriesRef, season) }
 
 // EpisodeSeasonKeys is IndexEpisodeSeriesSeason's value function.
-func EpisodeSeasonKeys(o client.Object) []string {
-	ep, ok := o.(*catalogv1alpha1.Episode)
-	if !ok || ep.Spec.SeriesRef == "" {
-		return nil
-	}
-	return []string{SeasonKey(ep.Spec.SeriesRef, ep.Spec.SeasonNumber)}
-}
+func EpisodeSeasonKeys(o client.Object) []string { return identity.EpisodeSeasonKeys(o) }
 
 // DedupeNonEmpty is keys without empties and repeats, in order; nil when
 // none is left.

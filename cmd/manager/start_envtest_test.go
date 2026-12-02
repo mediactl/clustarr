@@ -83,23 +83,7 @@ func managerCase(t *testing.T, cfg *rest.Config, natsURL string) (o manager.Opti
 // return within 30 s.
 func start(t *testing.T, o manager.Options) {
 	t.Helper()
-	ctx, stop := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- manager.Run(ctx, o) }()
-	t.Cleanup(func() {
-		stop()
-		select {
-		case err := <-done:
-			assert.NoError(t, err, "Run on a clean shutdown")
-		case <-time.After(30 * time.Second):
-			t.Error("Run did not return within 30s of its context ending")
-		}
-	})
-	select {
-	case err := <-done:
-		t.Fatalf("Run returned before serving probes: %v", err)
-	case <-time.After(100 * time.Millisecond):
-	}
+	starttest.Run(t, func(ctx context.Context) error { return manager.Run(ctx, o) })
 }
 
 // TestManagerStartsServesProbesAndStopsOnSignal runs the real manager.Run

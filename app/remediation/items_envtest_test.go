@@ -156,6 +156,9 @@ func TestAMultiEpisodeFileWakesEveryEpisode(t *testing.T) {
 			return err
 		}
 		r.Items = remediation.ItemReconciler{Items: map[remediation.KeyKind]rollup.Item{remediation.KindEpisode: episodes}}
+		if err := remediationtest.Feed(mgr, r); err != nil {
+			return err
+		}
 		return r.SetupWithManager(mgr)
 	})
 	ctx := t.Context()
@@ -198,6 +201,15 @@ func TestAnEpisodeHasFileFlipWakesItsSeriesKey(t *testing.T) {
 	}
 	apply("show-s01e01", catalogac.EpisodeStatus().WithPhase(catalogv1alpha1.EpisodePhaseWanted))
 	require.Eventually(t, func() bool { return shows.count("flip", "show") > 0 }, 10*time.Second, 20*time.Millisecond, "setup: the phase change woke the series")
+	// The Episodes' creations reach the feed as events of their own, and
+	// wake the series too: the baseline is taken once the setup's wakes
+	// have all been dealt with.
+	settled := func() bool {
+		was := shows.count("flip", "show")
+		time.Sleep(time.Second)
+		return shows.count("flip", "show") == was
+	}
+	require.Eventually(t, settled, 15*time.Second, 10*time.Millisecond, "setup: the series kept being woken")
 	before, other := shows.count("flip", "show"), shows.count("flip", "other")
 
 	_, err := k8s.PatchStatus(ctx, e.Admin, k8s.ManagerCatalogSeries, catalogac.Episode("show-s01e01", "flip").WithStatus(catalogac.EpisodeStatus().WithTitle("Pilot")))

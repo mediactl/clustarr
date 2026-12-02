@@ -111,11 +111,9 @@ func TestTranscodedFileBytesChangedOnDisk(t *testing.T) {
 	// Nothing changed: nothing is asked and nothing reported.
 	remediationtest.Drain(f.e.Recorder)
 	sent := len(h.Sent())
-	due := clk.Now().Truncate(time.Second).Add(after)
 	clk.Add(time.Minute)
 	res = reconcileOnce(t, r, f.key)
-	assertRecheck(t, f.get(t), clk.Now(), res.RequeueAfter)
-	assert.Equal(t, due, clk.Now().Truncate(time.Second).Add(res.RequeueAfter), "a pass a minute on names the same moment")
+	assertRecheck(t, f.get(t), clk.Now(), res.RequeueAfter, "a pass a minute on asks for no due either (C5)")
 	assert.Equal(t, swappedHash, f.get(t).Status.ProbeHash)
 	assert.Len(t, h.Sent(), sent)
 	assert.Empty(t, remediationtest.Drain(f.e.Recorder), "an unchanged file reports nothing")

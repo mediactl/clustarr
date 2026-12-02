@@ -68,7 +68,7 @@ func TestTheServerAnswersBeforeTheCachesSync(t *testing.T) {
 		Metrics:                metricsserver.Options{BindAddress: "0"},
 		HealthProbeBindAddress: "0",
 		NewCache: func(cfg *rest.Config, o cache.Options) (cache.Cache, error) {
-			inner, err := librarytest.NewCache(cfg, o)
+			inner, err := cache.New(cfg, o)
 			return neverSynced{Cache: inner}, err
 		},
 	})

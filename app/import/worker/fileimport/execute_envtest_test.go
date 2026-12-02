@@ -34,6 +34,7 @@ import (
 	"github.com/mediactl/clustarr/app/grab/lifecycle"
 	"github.com/mediactl/clustarr/app/import/importplan"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/quality"
 	"github.com/mediactl/clustarr/pkg/quality/catalogue"
 )
@@ -151,8 +152,9 @@ func TestTheExecuteTaskRefusesAStaleBasis(t *testing.T) {
 		untouched(t)
 	}
 
-	// Edited: its resourceVersion moved between the inspect and the execute.
-	require.NoError(t, f.c.Patch(ctx, old, client.RawPatch("application/merge-patch+json",
+	// Edited: its resourceVersion moved between the inspect and the execute,
+	// by a person's label (the ui's share, pkg/library/ownership).
+	require.NoError(t, client.WithFieldOwner(f.c, k8s.ManagerUI.String()).Patch(ctx, old, client.RawPatch("application/merge-patch+json",
 		[]byte(`{"metadata":{"labels":{"touched":"between-inspect-and-execute"}}}`))))
 	r.deliver()
 	refused(t, "changed since the plan")

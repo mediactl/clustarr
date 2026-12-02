@@ -33,7 +33,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
-	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -244,14 +243,9 @@ func albumRollupKeyOf(o client.Object) albumRollupKey {
 // deletion, and not on the Album's other status writes (a track list's
 // later edits, its downloads), which would loop it.
 func albumRollupChanged() predicate.Predicate {
-	return predicate.Funcs{
-		UpdateFunc: func(e event.UpdateEvent) bool {
-			if e.ObjectOld == nil || e.ObjectNew == nil {
-				return false
-			}
-			return albumRollupKeyOf(e.ObjectOld) != albumRollupKeyOf(e.ObjectNew)
-		},
-	}
+	// A projector (k8s.StatusFieldChanged): a library kind's watch is
+	// answered from its change feed, which holds no old object.
+	return k8s.StatusFieldChanged(albumRollupKeyOf)
 }
 
 // artistPredicate wakes this item on a spec change (GenerationChanged) or

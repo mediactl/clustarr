@@ -35,11 +35,7 @@ import (
 // nothing for another kind, so a page never lists a namespace and filters
 // in memory.
 func TestReaderIndexesCoverEveryParentsChildren(t *testing.T) {
-	require.Len(t, readerIndexes, 5)
-	fields := map[string]bool{}
-	for _, ix := range readerIndexes {
-		fields[ix.field+"/"+ix.obj.GetObjectKind().GroupVersionKind().Kind] = true
-	}
+	require.Len(t, ReaderIndexes(), 5)
 	for _, tc := range []struct {
 		name    string
 		field   string
@@ -73,12 +69,12 @@ func TestReaderIndexesCoverEveryParentsChildren(t *testing.T) {
 		require.Nil(t, tc.extract(tc.orphan), "%s: an orphan is under no parent", tc.name)
 		require.Nil(t, tc.extract(&catalogv1alpha1.Movie{}), "%s: another kind indexes nothing", tc.name)
 		registered := false
-		for _, ix := range readerIndexes {
-			if ix.field == tc.field && ix.extract != nil && ix.obj != nil {
+		for _, ix := range ReaderIndexes() {
+			if ix.Field == tc.field && ix.Extract != nil && ix.Object != nil {
 				registered = true
 			}
 		}
-		require.True(t, registered, "%s's index is registered on the reader", tc.name)
+		require.True(t, registered, "%s's index is kept by the reader's view", tc.name)
 	}
 	// Each of the four spec fields is spelled as the kind's field, with no
 	// leading dot, as Episode's is.

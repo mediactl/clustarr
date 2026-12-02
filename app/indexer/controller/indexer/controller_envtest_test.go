@@ -589,6 +589,10 @@ func TestAFutureDisabledUntilBacksOff(t *testing.T) {
 		Spec: indexv1alpha1.IndexerSpec{
 			BaseURL: srv.URL,
 			Generic: &indexv1alpha1.GenericNewznab{Protocol: commonv1alpha1.ProtocolTorrent, APIPath: "/api"},
+			// The backoff's requeue is under test, not the RSS schedule: a
+			// reached slot's five-minute recheck (rssPollGrace) would come
+			// first.
+			EnableRss: new(false),
 		},
 	}))
 
@@ -674,6 +678,10 @@ func TestRateLimitedClearsOnceTheWindowPassesWithNoTraffic(t *testing.T) {
 			BaseURL: srv.URL,
 			Generic: &indexv1alpha1.GenericNewznab{Protocol: commonv1alpha1.ProtocolUsenet, APIPath: "/api"},
 			Limits:  &indexv1alpha1.Limits{QueryLimit: new(int32(2)), Unit: indexv1alpha1.LimitUnitHour},
+			// The query window's requeue is under test, not the RSS
+			// schedule: a reached slot's five-minute recheck (rssPollGrace,
+			// since 2026-10-07) would come first.
+			EnableRss: new(false),
 		},
 	}))
 

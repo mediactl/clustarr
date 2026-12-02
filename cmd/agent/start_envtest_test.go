@@ -23,6 +23,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -228,7 +229,7 @@ func TestEveryDomainStartsServesProbesAndStopsOnSignal(t *testing.T) {
 	identity := map[string]string{
 		"catalog": "agent-catalog", "events": "agent-events", "metadata": "agent-metadata",
 		"import": "agent-import", "index": "agent-index", "caption": "agent-caption",
-		"torrent-engine": "grab-engine", "usenet-engine": "grab-engine",
+		"torrent-engine": "grab-engine", "usenet-engine": "grab-engine", "trailers": "agent-trailers",
 	}
 	var identities []string
 	for _, id := range identity {
@@ -273,6 +274,13 @@ func TestEveryDomainStartsServesProbesAndStopsOnSignal(t *testing.T) {
 		{domain: "usenet-engine", engine: &engine{"sabnzbd", 0}, prepare: func(t *testing.T, o *agent.Options) {
 			prepareUsenetClient(t, admin)
 			o.Engine, o.DataDir, o.ScratchDir = "sabnzbd-0", t.TempDir(), t.TempDir()
+		}},
+		{domain: "trailers", prepare: func(t *testing.T, o *agent.Options) {
+			// The trailers image holds yt-dlp; a start needs only a program
+			// at the path (ADR-0023: run per fetch, never at start).
+			o.DataDir = t.TempDir()
+			o.YtDlpPath = filepath.Join(t.TempDir(), "yt-dlp")
+			require.NoError(t, os.WriteFile(o.YtDlpPath, []byte("#!/bin/sh\nexit 1\n"), 0o755))
 		}},
 	}
 	var covered []string

@@ -28,7 +28,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 )
@@ -294,43 +293,6 @@ func (c *ReadClient) List(ctx context.Context, list client.ObjectList, opts ...c
 		return c.listQueried(ctx, sch, list, opts...)
 	}
 	return c.store.ListInto(ctx, sch, c.Scheme(), list, opts...)
-}
-
-// Watch implements client.WithWatch: a watch of a library kind follows the
-// store's feed from now (or from the resourceVersion the options name), with
-// the options' namespace and selectors; any other kind is the wrapped
-// client's, when it watches.
-func (c *ReadClient) Watch(ctx context.Context, list client.ObjectList, opts ...client.ListOption) (watch.Interface, error) {
-	sch := c.store.SchemaForList(c.Scheme(), list)
-	if sch == nil {
-		w, ok := c.Client.(client.WithWatch)
-		if !ok {
-			return nil, fmt.Errorf("library: the wrapped client does not watch")
-		}
-		return w.Watch(ctx, list, opts...)
-	}
-	lo := client.ListOptions{}
-	lo.ApplyOptions(opts)
-	var lw *ListerWatcher
-	if _, ok := list.(*unstructured.UnstructuredList); ok {
-		lw = c.store.UnstructuredListerWatcher(sch, lo.Namespace)
-	} else {
-		var err error
-		if lw, err = c.store.ListerWatcher(sch, c.Scheme(), lo.Namespace); err != nil {
-			return nil, err
-		}
-	}
-	mo := metav1.ListOptions{}
-	if lo.Raw != nil {
-		mo = *lo.Raw
-	}
-	if lo.LabelSelector != nil {
-		mo.LabelSelector = lo.LabelSelector.String()
-	}
-	if lo.FieldSelector != nil {
-		mo.FieldSelector = lo.FieldSelector.String()
-	}
-	return lw.WatchWithContext(ctx, mo)
 }
 
 // Every write is refused, of a library kind or any other: this client is an

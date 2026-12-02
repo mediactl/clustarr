@@ -43,6 +43,7 @@ import (
 
 	"github.com/mediactl/clustarr/app/catalog/controller/metadatarefresh"
 	"github.com/mediactl/clustarr/app/catalog/history/replay"
+	"github.com/mediactl/clustarr/app/catalog/identity"
 	"github.com/mediactl/clustarr/app/import/controller/librarydelete"
 	"github.com/mediactl/clustarr/app/import/controller/missingfile"
 	"github.com/mediactl/clustarr/app/remediation"
@@ -81,6 +82,9 @@ func libraryIndexes(t *testing.T, scheme *runtime.Scheme) (*libindex.Registry, l
 	require.NoError(t, mfindex.RegisterSubtitleProfile(ctx, idx))
 	require.NoError(t, replay.RegisterIndexes(ctx, idx))
 	require.NoError(t, metadatarefresh.RegisterIndexes(ctx, idx))
+	for _, fi := range identity.RowIndexes() {
+		require.NoError(t, idx.IndexField(ctx, fi.Object, fi.Name, fi.Extract))
+	}
 	return reg, schemas
 }
 

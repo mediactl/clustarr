@@ -127,6 +127,8 @@ func (r *Refresher) SetupWithManager(mgr ctrl.Manager) error {
 				Marker: func(o client.Object) (string, bool) { v, ok := o.GetAnnotations()[AnnotationRefresh]; return v, ok },
 				Index:  RefreshIndex, Value: "true",
 			}))
+		} else if library.IsKind(gvk.GroupKind()) {
+			return fmt.Errorf("metadata: the refresh of %s follows its change feed, and has no library store", gvk.Kind)
 		} else {
 			obj := &metav1.PartialObjectMetadata{}
 			obj.SetGroupVersionKind(gvk)

@@ -35,7 +35,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/library"
 )
 
 // recordedProgress is a ProgressWriter that writes down, in order, what it
@@ -454,101 +453,4 @@ func TestABucketsFloorWaitsOnEveryWakerThatReadsIt(t *testing.T) {
 	transfers.entry("b", 1)
 	seed.entry("b", 1)
 	assert.Equal(t, []string{"floor bucket/clustarr-transfers@b 1"}, p.take())
-}
-
-// A list reaches the loop in key order, not version order: from a relist
-// until every key of it has arrived at the kind's watch, the kind's cursor
-// stays where it was, whatever versions arrive and whatever they wake; then
-// it follows the watch again from the list's version. The first list moves
-// nothing until the start has settled, when the cursor is lifted to the
-// highest version that list carried. A list after the kind's versions went
-// backwards starts the kind over at 0, and holds it there.
-func TestAListHoldsAKindsCursorUntilItIsDelivered(t *testing.T) {
-	w, ws, p, q := floorHarness(t)
-	item := func(name string) Key { return Key{Kind: "Movie", Namespace: "media", Name: name} }
-	ws.add("S1/items", &catalogv1alpha1.MediaFile{}, wakesFor(func(o client.Object) []Key {
-		if o.GetName() == "quiet" {
-			return nil
-		}
-		return []Key{item(o.GetName())}
-	}))
-	mux := ws.by[ws.order[0]]
-	lists := listObserver{w: w}
-	file := func(name, rv string) client.Object {
-		return &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name, ResourceVersion: rv}}
-	}
-	ctx := context.Background()
-	update := func(name, rv string) {
-		mux.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: file(name, "0"), ObjectNew: file(name, rv)}, q)
-	}
-	src := kindSource("MediaFile")
-
-	// The first list, and the start: nothing moves until it has settled.
-	lists.ListBegan("MediaFile", library.ListFirst)
-	lists.ListKey("MediaFile", "media", "heat", 3)
-	lists.ListKey("MediaFile", "media", "quiet", 9)
-	lists.ListEnded("MediaFile", 10)
-	mux.Create(ctx, event.TypedCreateEvent[client.Object]{Object: file("heat", "3"), IsInInitialList: true}, q)
-	mux.Create(ctx, event.TypedCreateEvent[client.Object]{Object: file("quiet", "9"), IsInInitialList: true}, q)
-	pass(w, p, item("heat"), reconcileResult{}, nil, false)
-	assert.Equal(t, []string{"add heat", "passed heat uid=uid-heat due=none"}, p.take())
-	w.settledFloors()
-	assert.Equal(t, []string{"floor " + src + " 10"}, p.take(), "the settled start did not lift the cursor to its first list's version")
-	update("quiet", "11")
-	assert.Equal(t, []string{"floor " + src + " 11"}, p.take())
-
-	// A relist of three keys at version 30. A watch event for heat, queued
-	// before the relist at an older version (20), is handed on first: it
-	// is not the list's delivery of heat, whatever it wakes.
-	lists.ListBegan("MediaFile", library.ListExpired)
-	lists.ListKey("MediaFile", "media", "heat", 29)
-	lists.ListKey("MediaFile", "media", "quiet", 25)
-	lists.ListKey("MediaFile", "media", "ronin", 15)
-	lists.ListEnded("MediaFile", 30)
-	update("heat", "20")
-	assert.Equal(t, []string{"add heat", "named MediaFile/heat [heat]"}, p.take())
-	// The list's objects arrive in key order: heat at 29, far above the
-	// cursor, waking its movie.
-	update("heat", "29")
-	assert.Equal(t, []string{"add heat", "named MediaFile/heat [heat]"}, p.take(), "the cursor followed a list's object past what the list has not delivered")
-	pass(w, p, item("heat"), reconcileResult{}, nil, false)
-	assert.Equal(t, []string{"passed heat uid=uid-heat due=none"}, p.take(), "a passed key let the cursor past the undelivered")
-	update("ronin", "15")
-	pass(w, p, item("ronin"), reconcileResult{}, nil, false)
-	assert.Equal(t, []string{"add ronin", "named MediaFile/ronin [ronin]", "passed ronin uid=uid-ronin due=none"}, p.take(), "the hold ended with a key of the list undelivered")
-	// The last key's older event (13, queued before the relist; the list
-	// has it at 25) wakes nothing and holds nothing: let go on it, the
-	// cursor would be told the list's version with the list's own delivery
-	// of this key still to come.
-	update("quiet", "13")
-	assert.Empty(t, p.take(), "an event older than the list's version of its key ended the hold")
-	// A watch event merged onto the listed key (quiet at 31, past the
-	// list's version) carries at least the list's data: the list is
-	// delivered whole, and the cursor follows the watch again.
-	update("quiet", "31")
-	assert.Equal(t, []string{"floor " + src + " 30", "floor " + src + " 31"}, p.take())
-	update("quiet", "32")
-	assert.Equal(t, []string{"floor " + src + " 32"}, p.take(), "the cursor did not follow the watch again")
-
-	// A key of a list deleted before it was delivered arrives as a delete.
-	lists.ListBegan("MediaFile", library.ListAgain)
-	lists.ListKey("MediaFile", "media", "quiet", 32)
-	lists.ListEnded("MediaFile", 40)
-	mux.Delete(ctx, event.TypedDeleteEvent[client.Object]{Object: file("quiet", "39")}, q)
-	got := p.take()
-	assert.Equal(t, "floor "+src+" 40", got[len(got)-1], "a delete was not taken as its key's delivery")
-
-	// The versions went backwards: the kind starts over, and stays at 0.
-	lists.ListBegan("MediaFile", library.ListBackwards)
-	lists.ListKey("MediaFile", "media", "heat", 4)
-	lists.ListEnded("MediaFile", 5)
-	got = p.take()
-	require.Len(t, got, 1)
-	assert.Contains(t, got[0], "floor "+src+"@")
-	assert.True(t, strings.HasSuffix(got[0], " 0"), "a kind whose versions went backwards kept its floor: %s", got[0])
-	update("heat", "6")
-	pass(w, p, item("heat"), reconcileResult{}, nil, false)
-	for _, line := range p.take() {
-		assert.NotContains(t, line, "floor", "a kind that started over moved its cursor again in the same process")
-	}
 }

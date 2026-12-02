@@ -364,7 +364,17 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 			// is every kind's keys, so nothing is compared.
 			armed = false
 			w.uncompared(kindSource(m.kind))
-			continue
+			if !w.feeds {
+				continue // its informer's initial list wakes every key
+			}
+			// On the feeds there is no initial list: the start-up pass is
+			// the plan's every key, so the kind is in the plan all the same,
+			// its floor at the head its feed follows from (E2).
+			c = StoredCursor{Floor: head}
+			if cursors == nil {
+				cursors = map[string]StoredCursor{}
+			}
+			cursors[kindSource(m.kind)] = c
 		}
 		// Under resume a kind never recorded is replayed whole from 0: the
 		// plan passes it, the reason no_cursor (D2b, D5).
@@ -522,9 +532,7 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	for _, src := range replayed {
 		s := w.sources[src]
 		s.open = true
-		if !s.frozen && !s.restart {
-			s.seen = max(s.seen, s.pending)
-		}
+		s.seen = max(s.seen, s.pending)
 		opened[src] = struct{}{}
 	}
 	told := w.tellLocked(opened)

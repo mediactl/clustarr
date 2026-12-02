@@ -23,20 +23,20 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	toolscache "k8s.io/client-go/tools/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libview"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
 
 // TestALazyStoreReadsALibraryThatComesLater is the ui's start on a fresh
 // install (kind, 2026-11-26): it was ready a minute before Postgres, its one
 // connect at start failed, and it served empty pages until it was restarted.
-// A lazy store opens with nothing listening at its address, and an informer
-// on one that finds no library yet -- the manager has not made the tables --
-// keeps asking and holds what is there once it has.
+// A lazy store opens with nothing listening at its address, and the ui's
+// view (libview) on one that finds no library yet -- the manager has not
+// made the tables -- keeps asking and holds what is there once it has.
 func TestALazyStoreReadsALibraryThatComesLater(t *testing.T) {
 	const nobody = "postgres://clustarr@127.0.0.1:1/clustarr?sslmode=disable&connect_timeout=2"
 	_, err := library.Open(t.Context(), nobody, library.Options{})
@@ -54,19 +54,14 @@ func TestALazyStoreReadsALibraryThatComesLater(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	st.PollInterval = 200 * time.Millisecond
-	sch := issueSchema(t, st)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	lw, err := st.ListerWatcher(sch, catalogScheme(t), "")
+	v, err := libview.New(libview.Options{Store: st, Scheme: catalogScheme(t), Poll: 200 * time.Millisecond, Retry: 200 * time.Millisecond})
 	require.NoError(t, err)
-	held, informer := toolscache.NewInformerWithOptions(toolscache.InformerOptions{
-		ListerWatcher: lw, ObjectType: &catalogv1.Issue{}, Handler: toolscache.ResourceEventHandlerFuncs{},
-	})
-	go informer.RunWithContext(ctx)
-	_, err = lw.ListWithContext(ctx, metav1.ListOptions{})
-	require.Error(t, err, "there is no library to list yet")
-	require.False(t, informer.HasSynced())
+	go func() { _ = v.Run(ctx) }()
+	time.Sleep(time.Second)
+	require.False(t, v.HasSynced(), "there is no library to read yet")
 
 	manager, err := library.Open(t.Context(), dsn, library.Options{Migrate: true})
 	require.NoError(t, err)
@@ -74,9 +69,9 @@ func TestALazyStoreReadsALibraryThatComesLater(t *testing.T) {
 	_, err = manager.Create(ctx, newIssue("saga-1"), "clustarr")
 	require.NoError(t, err)
 
-	require.Eventually(t, informer.HasSynced, 30*time.Second, 100*time.Millisecond, "the informer lists once the library is there")
+	require.Eventually(t, v.HasSynced, 30*time.Second, 100*time.Millisecond, "the view reads the library once it is there")
 	require.Eventually(t, func() bool {
-		_, ok, _ := held.GetByKey("default/saga-1")
-		return ok
+		var iss catalogv1.Issue
+		return v.Get(ctx, client.ObjectKey{Namespace: "default", Name: "saga-1"}, &iss) == nil
 	}, 10*time.Second, 50*time.Millisecond)
 }

@@ -50,6 +50,7 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/movie"
 	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
 	"github.com/mediactl/clustarr/app/catalog/controller/wantedcron"
+	"github.com/mediactl/clustarr/app/catalog/metadatainputs"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/itemtest"
 	"github.com/mediactl/clustarr/pkg/events"
@@ -321,12 +322,17 @@ func TestMovieReconcilerRealController(t *testing.T) {
 	t.Run("an outdated metadata document is refreshed once and the movie stays ready", func(t *testing.T) {
 		mediaKey := events.MediaKey(string(commonv1.MediaKindMovie), "outdated-ns", "weekend")
 		received := make(chan *events.Envelope, 4)
+		// A subscription binds the durable the topology made, never one of
+		// its own: the metadata consumer, kept to this movie's subject.
+		weekend := events.WorkMetadataSubject(events.PriorityNormal, mediaKey)
 		stop, err := bus.Subscribe(ctx, events.Subscription{
 			Stream:  events.StreamWorkCatalog,
-			Durable: "test-watcher-weekend",
-			Filters: []string{events.WorkMetadataSubject(events.PriorityNormal, mediaKey)},
+			Durable: events.ConsumerCatalogMetadata,
+			Filters: metadataFilters(t),
 		}, func(_ context.Context, m events.Message) error {
-			received <- m.Envelope()
+			if m.Subject() == weekend {
+				received <- m.Envelope()
+			}
 			return nil
 		})
 		require.NoError(t, err)
@@ -523,12 +529,16 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		wantSubject := events.WorkMetadataSubject(events.PriorityNormal, mediaKey)
 
 		received := make(chan *events.Envelope, 4)
+		// A subscription binds the durable the topology made, never one of
+		// its own: the metadata consumer, kept to this movie's subject.
 		stop, err := bus.Subscribe(ctx, events.Subscription{
 			Stream:  events.StreamWorkCatalog,
-			Durable: "test-watcher-the-matrix",
-			Filters: []string{wantSubject},
+			Durable: events.ConsumerCatalogMetadata,
+			Filters: metadataFilters(t),
 		}, func(_ context.Context, m events.Message) error {
-			received <- m.Envelope()
+			if m.Subject() == wantSubject {
+				received <- m.Envelope()
+			}
 			return nil
 		})
 		require.NoError(t, err)
@@ -552,8 +562,6 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		require.NotNil(t, cond)
 		assert.Equal(t, metav1.ConditionFalse, cond.Status)
 
-		wantID := events.MsgIDForObject(string(got.UID), got.Generation, "metadata")
-
 		var envelope *events.Envelope
 		select {
 		case envelope = <-received:
@@ -561,9 +569,10 @@ func TestMovieReconcilerRealController(t *testing.T) {
 			t.Fatalf("no MetadataTask published on %s within 5s", wantSubject)
 		}
 
-		assert.Equal(t, wantID, envelope.ID)
 		var task schema.MetadataTask
 		require.NoError(t, schema.Decode(envelope.Schema, envelope.Data, &task))
+		// The v2 task's Msg-Id (ADR-0019): metadata/<uid>/<inputs hash>.
+		assert.Equal(t, metadatainputs.MsgID(string(got.UID), task.Inputs), envelope.ID)
 		assert.Equal(t, commonv1.MediaKindMovie, task.MediaRef.Kind)
 		assert.Equal(t, "the-matrix", task.MediaRef.Name)
 
@@ -2110,4 +2119,13 @@ func TestMovieReconcilerPublishesCatalogEvents(t *testing.T) {
 	}
 	assert.Contains(t, notes, "Normal Imported phase Wanted -> Imported")
 	assert.Contains(t, notes, "Normal Wanted phase Imported -> Wanted")
+}
+
+// metadataFilters are the topology's metadata consumer's filters, which a
+// subscription binding it names.
+func metadataFilters(t *testing.T) []string {
+	t.Helper()
+	spec, ok := events.Default().Consumer(events.ConsumerCatalogMetadata)
+	require.True(t, ok, "the topology has no %s consumer", events.ConsumerCatalogMetadata)
+	return spec.Filters
 }

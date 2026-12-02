@@ -9,6 +9,7 @@ spec:
   seriesRef: show
 status:
   phase: Wanted
+  absoluteNumber: 1
   searchDispatch:
     seq: 2
     answeredSeq: 1

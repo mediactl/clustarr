@@ -145,7 +145,7 @@ func TestNewClusterReaderSeesRealObjects(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	reader, waitForSync, err := ui.NewClusterReader(ctx, cfg, scheme, librarytest.CacheOptions(cfg))
+	reader, waitForSync, err := ui.NewClusterReader(ctx, cfg, scheme, librarytest.View(t, cfg, scheme, ui.ReaderIndexes()))
 	require.NoError(t, err)
 	require.NotNil(t, reader)
 	require.NotNil(t, waitForSync)
@@ -218,7 +218,7 @@ func TestNewClusterReaderSelectsEpisodesBySeries(t *testing.T) {
 		}))
 	}
 
-	reader, _, err := ui.NewClusterReader(ctx, cfg, scheme, librarytest.CacheOptions(cfg))
+	reader, _, err := ui.NewClusterReader(ctx, cfg, scheme, librarytest.View(t, cfg, scheme, ui.ReaderIndexes()))
 	require.NoError(t, err)
 
 	names := func(c client.Reader) ([]string, error) {

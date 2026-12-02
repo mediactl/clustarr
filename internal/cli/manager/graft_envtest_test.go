@@ -95,6 +95,7 @@ func startGraftFixture(t *testing.T, name string) *graftFixture {
 		return &commonv1.MediaInfo{Container: "matroska", VideoCodec: codec, Width: 1920, Height: 1080, Audio: audio}, &mediainfo.Raw{}, nil
 	}))
 
+	withProgress(t, env.Config, &o)
 	mgr, err := newManager(t, env.Config, o)
 	require.NoError(t, err)
 	_, err = register(t.Context(), mgr, bus, o, nil)

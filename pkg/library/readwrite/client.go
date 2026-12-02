@@ -71,6 +71,7 @@ func Wiring(store *library.Store, scheme *runtime.Scheme) *library.Wiring {
 	w.Client = func(inner client.Client, cached bool, owner string) client.Client {
 		c := NewClient(inner, store, cached, owner)
 		if w.Query != nil {
+			w.Query.Managed = !w.OmitManagedFields
 			c.WithQuery(w.Query)
 		}
 		return c

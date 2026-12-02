@@ -47,6 +47,7 @@ func TestEveryLibraryIndexIsInTheStore(t *testing.T) {
 	o.Autoscale = false
 	bus := membus.New(clockwork.NewRealClock())
 
+	withProgress(t, env.Config, &o)
 	recorded, err := newManager(t, env.Config, o)
 	require.NoError(t, err)
 	rec := newRecordingManager(recorded)

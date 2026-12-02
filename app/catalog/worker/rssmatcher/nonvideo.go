@@ -19,14 +19,14 @@ package rssmatcher
 import (
 	"context"
 	"fmt"
-	"strings"
+
+	"github.com/mediactl/clustarr/app/catalog/identity"
 
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/app/catalog/worker/search"
 	"github.com/mediactl/clustarr/pkg/decision"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -62,13 +62,7 @@ import (
 // catalogues and many book releases file a name ("Herbert, Frank") and how a
 // sort name reads ("Cave, Nick"). pkg/decision's creatorKeys reads a name the
 // same two ways.
-func nameKeys(name string) []string {
-	keys := []string{release.CleanTitle(name)}
-	if last, first, ok := strings.Cut(name, ","); ok && !strings.Contains(first, ",") {
-		keys = append(keys, release.CleanTitle(first+" "+last))
-	}
-	return dedupeNonEmpty(keys...)
-}
+var nameKeys = identity.NameKeys
 
 // creditKeys keys a release's credit whole and each co-credited name in it,
 // so a co-written book or a featured-artist album is found through any one
@@ -85,12 +79,7 @@ func creditKeys(credit string) []string {
 }
 
 // pairKey is "<left>|<right>", or "" when either half is empty.
-func pairKey(left, right string) string {
-	if left == "" || right == "" {
-		return ""
-	}
-	return left + "|" + right
-}
+var pairKey = identity.PairKey
 
 // artistNameKeys indexes an Artist under its name and sort name.
 func artistNameKeys(o client.Object) []string {
@@ -112,58 +101,19 @@ func authorNameKeys(o client.Object) []string {
 
 // albumKeys indexes an Album under "<artistRef>|<clean title>" for every
 // title its identity knows (search.AlbumIdentity).
-func albumKeys(o client.Object) []string {
-	a, ok := o.(*catalogv1alpha1.Album)
-	if !ok || a.Spec.ArtistRef == "" {
-		return nil
-	}
-	var keys []string
-	for _, t := range search.AlbumIdentity(a, nil).Titles {
-		keys = append(keys, pairKey(a.Spec.ArtistRef, release.CleanTitle(t)))
-	}
-	return dedupeNonEmpty(keys...)
-}
+var albumKeys = identity.AlbumKeys
 
 // bookKeys indexes a Book under "<authorRef>|<clean title>" for its title,
 // its "Title: Subtitle" form and every edition's title
 // (search.BookIdentity). A standalone Book -- no authorRef -- is not
 // indexed: the identity check fails every release for it closed on its
 // author, so matching it would only cost a decision.
-func bookKeys(o client.Object) []string {
-	b, ok := o.(*catalogv1alpha1.Book)
-	if !ok {
-		return nil
-	}
-	author := ptr.Deref(b.Spec.AuthorRef, "")
-	if author == "" {
-		return nil
-	}
-	var keys []string
-	for _, t := range search.BookIdentity(b, nil).Titles {
-		keys = append(keys, pairKey(author, release.CleanTitle(t)))
-	}
-	return dedupeNonEmpty(keys...)
-}
+var bookKeys = identity.BookKeys
 
 // audiobookKeys indexes an Audiobook under "<clean author>|<clean title>"
 // for every credited author and every title (search.AudiobookIdentity):
 // it has no container to look the author up in first.
-func audiobookKeys(o client.Object) []string {
-	ab, ok := o.(*catalogv1alpha1.Audiobook)
-	if !ok {
-		return nil
-	}
-	id := search.AudiobookIdentity(ab)
-	var keys []string
-	for _, creator := range id.Creators {
-		for _, ck := range nameKeys(creator) {
-			for _, t := range id.Titles {
-				keys = append(keys, pairKey(ck, release.CleanTitle(t)))
-			}
-		}
-	}
-	return dedupeNonEmpty(keys...)
-}
+var audiobookKeys = identity.AudiobookKeys
 
 // comicTitleKeys indexes a Comic under its clean title.
 func comicTitleKeys(o client.Object) []string {
@@ -175,16 +125,7 @@ func comicTitleKeys(o client.Object) []string {
 }
 
 // issueKeys indexes an Issue under "<comicRef>#<issue number key>".
-func issueKeys(o client.Object) []string {
-	iss, ok := o.(*catalogv1alpha1.Issue)
-	if !ok || iss.Spec.ComicRef == "" {
-		return nil
-	}
-	if k := decision.IssueNumberKey(iss.Spec.Number); k != "" {
-		return []string{iss.Spec.ComicRef + "#" + k}
-	}
-	return nil
-}
+var issueKeys = identity.IssueKeys
 
 // listByKeys lists every object of list's kind indexed under any of keys,
 // once each, in first-seen order.

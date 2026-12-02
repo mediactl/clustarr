@@ -197,7 +197,7 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("manager: add the loop's progress writer: %w", err)
 	}
 	o.lastWrites(ctx, mgr.GetAPIReader(), applied, childSync)
-	o.observeLists, o.libraryStore = store.ObserveLists, store
+	o.libraryStore = store
 
 	// 5. The bus.
 	bus, nc, err := busconn.Connect(o.NATSURL, "manager", busconn.WithHooks(obs.BusHooks()),
@@ -562,7 +562,6 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				Applies:             o.applies,
 				ChildSync:           o.childSync,
 				Progress:            remediationmanager.StoreProgress(o.progress),
-				ObserveLists:        o.observeLists,
 				Start:               remediationmanager.StoreStart(o.progress, o.libraryStore),
 				Triggers:            o.triggers,
 				RawSources:          o.rawSources,

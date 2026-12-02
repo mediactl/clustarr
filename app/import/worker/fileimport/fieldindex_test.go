@@ -39,7 +39,7 @@ func TestFieldIndexesDeclareTheMediaFileTargetIndex(t *testing.T) {
 	mf := &catalogv1alpha1.MediaFile{Spec: catalogv1alpha1.MediaFileSpec{
 		MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "heat"},
 	}}
-	require.Equal(t, []string{targetKey(string(commonv1.MediaKindMovie), "heat")}, ix[0].Extract(mf))
+	require.Equal(t, []string{"movie/heat"}, ix[0].Extract(mf))
 
 	double := &catalogv1alpha1.MediaFile{Spec: catalogv1alpha1.MediaFileSpec{MediaRef: commonv1.MediaRef{
 		Kind: commonv1.MediaKindEpisode, Name: "the-wire-s01e01", Keys: []string{"the-wire-s01e01", "the-wire-s01e02"},

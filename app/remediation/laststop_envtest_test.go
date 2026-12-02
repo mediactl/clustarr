@@ -120,7 +120,7 @@ func startLastWriteManager(t *testing.T, e *remediationtest.Env, lease string, w
 	require.NoError(t, err)
 	p := &readwrite.Progress{DB: store.DB(), FlushEvery: 20 * time.Millisecond}
 	r.Progress, r.Start = remediationmanager.StoreProgress(p), remediationmanager.StoreStart(p, store)
-	store.ObserveLists(r.ListObserver())
+	require.NoError(t, remediationtest.Feed(mgr, r))
 	require.NoError(t, r.SetupWithManager(mgr))
 
 	process, stop := context.WithCancel(context.Background())
@@ -216,7 +216,6 @@ func TestWhatThePassesRecordAsTheManagerStopsIsWrittenUnderTheLease(t *testing.T
 	e.Annotate(t, due, history.AnnotationReplay, "1")
 	e.Annotate(t, failing, history.AnnotationReplay, "1")
 	require.Eventually(t, func() bool { return m.inPass.Load() == 2 }, 30*time.Second, 10*time.Millisecond, "the two passes never began")
-	held := m.loop.Held()
 
 	// The manager is asked to stop. Its runnables are told so; the passes
 	// are still running, and an event arrives that no pass will answer.
@@ -227,7 +226,11 @@ func TestWhatThePassesRecordAsTheManagerStopsIsWrittenUnderTheLease(t *testing.T
 		t.Fatal("the manager's runnables were never told to stop")
 	}
 	e.Annotate(t, late, history.AnnotationReplay, "1")
-	require.Eventually(t, func() bool { return m.loop.Held() > held }, 30*time.Second, 10*time.Millisecond, "the event that arrived as the manager stopped was never dealt with")
+	// The kind's watch is its change feed, which stops with the loop's
+	// controller (an informer kept delivering until the cache stopped,
+	// last): the event may never reach the loop. Delivered or not, the
+	// stored cursor must not pass it (below), so the next start replays it.
+	time.Sleep(time.Second)
 	lateVersion, err := strconv.ParseInt(e.Get(t, late).ResourceVersion, 10, 64)
 	require.NoError(t, err)
 	select {

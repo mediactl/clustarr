@@ -171,6 +171,11 @@ func newWorld(t *testing.T) *world {
 	wd.c = fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).
 		WithObjects(objs...).
 		WithIndex(&catalogv1alpha1.MediaFile{}, mfindex.Item, mfindex.Extract).
+		// spec.seriesRef is a selectable field of Episode, which the store
+		// filters by in its query; the fake client answers it from an index.
+		WithIndex(&catalogv1alpha1.Episode{}, "spec.seriesRef", func(o client.Object) []string {
+			return []string{o.(*catalogv1alpha1.Episode).Spec.SeriesRef}
+		}).
 		Build()
 
 	bus := membus.New(clockwork.NewRealClock())

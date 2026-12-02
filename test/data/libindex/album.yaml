@@ -6,11 +6,13 @@ metadata:
   annotations:
     clustarr.io/replay: "2026-12-02T12:00:00Z"
     clustarr.io/refresh-metadata: "2026-12-02T12:00:00Z"
+    catalog.clustarr.io/delete: records
 spec:
   artistRef: radiohead
   qualityProfileRef: lossless
 status:
   phase: Wanted
+  metadata: {title: OK Computer}
   metadataDispatch:
     seq: 1
     dispatchedAt: "2026-03-01T10:00:00Z"

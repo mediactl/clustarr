@@ -156,7 +156,7 @@ func TestReplayer(t *testing.T) {
 	bus := &recordingBus{}
 	rec := &fakeRecorder{}
 	require.NoError(t, replay.NewReplayer(replay.ReplayDeps{
-		Client: mgr.GetClient(), Bus: bus, DLQ: dlq, Recorder: rec,
+		Client: mgr.GetClient(), Bus: bus, DLQ: dlq, Recorder: rec, Library: librarytest.For(t, testCfg),
 	}).SetupWithManager(mgr))
 	go func() { _ = mgr.Start(ctx) }()
 	require.True(t, mgr.GetCache().WaitForCacheSync(ctx))

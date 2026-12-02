@@ -153,9 +153,6 @@ type wakeTable struct {
 	// reckoned carries the keys the reckoning holds floors for to the
 	// source that queues them (reckonSource).
 	reckoned chan []Key
-	// listsObserved is whether the library store tells the loop of its
-	// lists (Reconciler.ListObserver was asked for).
-	listsObserved bool
 	// queue is the controller's queue, seen at a source's first add;
 	// running counts the passes begun and not ended; started is when the
 	// first began, which starts the watch for the start to settle.
@@ -402,6 +399,26 @@ func (w *wakeTable) requeued(k Key, trigger string) {
 	w.mu.Unlock()
 }
 
+// beginSettle begins the settle watch if no pass has begun it: a start
+// whose plan queued nothing settles all the same.
+func (w *wakeTable) beginSettle() {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.beginSettleLocked()
+}
+
+// beginSettleLocked begins the settle watch once, at the start's first
+// pass or its empty plan.
+func (w *wakeTable) beginSettleLocked() {
+	if w.started.IsZero() {
+		w.started = time.Now()
+		go w.settle()
+	}
+}
+
 // take is the triggers of the pass of k that begins now, in the order they
 // asked, never empty: what the sources noted, else what its last pass left,
 // else TriggerTimer.
@@ -418,10 +435,8 @@ func (w *wakeTable) take(k Key) []string {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.running++; w.started.IsZero() {
-		w.started = time.Now()
-		go w.settle()
-	}
+	w.running++
+	w.beginSettleLocked()
 	note, later := w.now[k], w.later[k]
 	delete(w.now, k)
 	delete(w.later, k)

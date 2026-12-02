@@ -66,6 +66,9 @@ type Indexer struct {
 type watermark struct {
 	seq     int64
 	changed chan struct{}
+	// following is whether this indexer is writing the kind's rows: from
+	// its start until its follow ends (fenced by another indexer, stopped).
+	following bool
 }
 
 func (ix *Indexer) mark(gvk schema.GroupVersionKind) *watermark {
@@ -93,10 +96,22 @@ func (ix *Indexer) advance(gvk schema.GroupVersionKind, seq int64) {
 	w.changed = make(chan struct{})
 }
 
+// following records whether this indexer is writing gvk's rows.
+func (ix *Indexer) setFollowing(gvk schema.GroupVersionKind, on bool) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	w := ix.mark(gvk)
+	w.following = on
+	close(w.changed) // a waiter re-reads whether to wait at all
+	w.changed = make(chan struct{})
+}
+
 // WaitThrough waits until gvk's index rows are written through seq, at most
 // timeout, and reports whether they are (the architect's H1 on the ADR-0025
 // batch: a feed source delivers a window once the index holds it). A kind
-// this indexer keeps no index of is indexed through every sequence.
+// this indexer keeps no index of, or is not writing -- not yet started, or
+// fenced by another indexer -- is not waited for: nothing of this process
+// would move its rows.
 func (ix *Indexer) WaitThrough(ctx context.Context, gvk schema.GroupVersionKind, seq int64, timeout time.Duration) bool {
 	if len(ix.registry().Registered(gvk)) == 0 {
 		return true
@@ -106,9 +121,9 @@ func (ix *Indexer) WaitThrough(ctx context.Context, gvk schema.GroupVersionKind,
 	for {
 		ix.mu.Lock()
 		w := ix.mark(gvk)
-		at, changed := w.seq, w.changed
+		at, changed, following := w.seq, w.changed, w.following
 		ix.mu.Unlock()
-		if at >= seq {
+		if at >= seq || !following {
 			return true
 		}
 		select {
@@ -195,6 +210,8 @@ func (ix *Indexer) run(ctx context.Context, gvk schema.GroupVersionKind, sch *li
 	metrics.LibraryFeedCatchups.WithLabelValues(gvk.Kind, consumer, "start").Inc()
 	log.Info("the index caught up", "kind", gvk.Kind, "rows", term.rows, "head", term.head)
 	ix.advance(gvk, term.head)
+	ix.setFollowing(gvk, true)
+	defer ix.setFollowing(gvk, false)
 	close(ready)
 	fns := ix.registry().Registered(gvk)
 	epoch := term.epoch

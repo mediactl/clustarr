@@ -124,14 +124,9 @@ type floorSource struct {
 	// them have. Nil for a kind, whose one watch sets seen.
 	seen   int64
 	seenBy map[string]int64
-	// A list is delivered in key order, not version order, so from a relist
-	// until every key of it has reached the kind's watch, seen is held
-	// (lists.go): frozen says so, awaited is the list's keys not yet
-	// arrived with the version each is listed at, listed whether the list
-	// has been read whole, listVersion its version. first is the version of
-	// the process's first list, to which seen is lifted once the start has
-	// settled. restart holds seen at 0 for the life of the process: the
-	// kind's versions went backwards and its cursor started over.
+	// A kind's watch is its change feed (E2), which delivers in version
+	// order: lists and listed say it has begun (listedFeed), which a
+	// start's read of the rows past the floor waits for (listedFirst).
 	//
 	// open is whether a kind's seen may rise at all (a bucket's is always
 	// so: its watch replays it in order, each woken key holding its
@@ -149,13 +144,9 @@ type floorSource struct {
 	pending int64
 	// atZero is that a settled start has written the cursor of a kind
 	// with no row ever written, at 0.
-	atZero         bool
-	frozen, listed bool
-	awaited        map[rowName]int64
-	listVersion    int64
-	lists          int
-	first          int64
-	restart        bool
+	atZero bool
+	lists  int
+	listed bool
 	// out counts the keys holding each sequence; low is a heap of the
 	// sequences in out, cleaned as it is read.
 	out  map[int64]int32
@@ -410,14 +401,12 @@ func (w *wakeTable) tellLocked(sources map[uint8]struct{}) []toldFloor {
 }
 
 // seen records that source src's watch delivered seq and every source of
-// it has dealt with it. While a list of the kind is being delivered, the
-// kind has started over, or the kind is not yet open (floorSource.open), it
-// moves nothing.
+// it has dealt with it. While the kind is not yet open (floorSource.open),
+// it moves nothing.
 func (w *wakeTable) seen(src uint8, seq int64) {
 	w.mu.Lock()
 	s := w.sources[src]
 	switch {
-	case s.frozen || s.restart:
 	case !s.open:
 		s.pending = max(s.pending, seq)
 	case seq > s.seen:

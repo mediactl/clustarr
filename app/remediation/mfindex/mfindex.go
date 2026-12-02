@@ -25,6 +25,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/mediactl/clustarr/app/import/mediafilespec"
+
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -62,16 +64,10 @@ const ProbeHash = "remediation.mediafile.probehash"
 // Path is a MediaFile's spec.path: the duplicate_path invariant reads it
 // from the library's index rows (the ADR-0025 batch, C4; A1-11) -- one file
 // on disk, one MediaFile.
-const Path = "remediation.mediafile.path"
+const Path = mediafilespec.PathIndex
 
 // PathValues is Path's extractor.
-func PathValues(o client.Object) []string {
-	mf, ok := o.(*catalogv1alpha1.MediaFile)
-	if !ok || mf.Spec.Path == "" {
-		return nil
-	}
-	return []string{mf.Spec.Path}
-}
+func PathValues(o client.Object) []string { return mediafilespec.PathValues(o) }
 
 // Register registers the loop's MediaFile indexes on idx: UID, Item,
 // DownloadRef, Subtitles, MediaKind and ProbeHash. A

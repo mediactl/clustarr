@@ -177,8 +177,11 @@ func TestManagerLinksNoAgentCode(t *testing.T) {
 		// backlog is the BacklogSearch's choice and the leader's grant book
 		// the search stage reads (backlog search design); imagesets is the
 		// image-set stage's plan and the record it shares with the metadata
-		// agent's worker (spec 2026-10-22), which is app/catalog/worker/imagesets.
-		regexp.MustCompile(`^app/catalog/(imagesets|artwork|overlayplan|grabsource|markers|segmentplan|history|history/replay|delay|searchoutcome|episodeorder|grabplan|searchplan|backlog|itemread|metadatainputs|metadataset|seriessearch|worker/history)$`),
+		// agent's worker (spec 2026-10-22), which is app/catalog/worker/imagesets;
+		// identity is an item's identity and the agents' library-kind index
+		// keys, which the manager registers so its indexer keeps their rows
+		// (the ADR-0025 batch, 2026-12-02).
+		regexp.MustCompile(`^app/catalog/(identity|imagesets|artwork|overlayplan|grabsource|markers|segmentplan|history|history/replay|delay|searchoutcome|episodeorder|grabplan|searchplan|backlog|itemread|metadatainputs|metadataset|seriessearch|worker/history)$`),
 		regexp.MustCompile(`^app/import/(scanprogress|mediafilespec|mediafilespec/specwrite|importliststate|importtarget|importplan|manager/scanapply)$`),
 		regexp.MustCompile(`^app/indexer/(clients|proxy|limits|rssschedule|bundle|bundle/embedded|status/statuspatch)$`),
 		regexp.MustCompile(`^app/grab/lifecycle$`),

@@ -19,7 +19,6 @@ package metadatarefresh_test
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"sync"
 	"testing"
@@ -38,6 +37,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/metadatarefresh"
+	"github.com/mediactl/clustarr/app/catalog/metadatainputs"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
@@ -122,7 +122,7 @@ func TestRefresherPublishesAForcedTaskAndConsumesTheAnnotation(t *testing.T) {
 	require.NoError(t, err)
 	bus := &recordingBus{}
 	rec := &fakeRecorder{}
-	require.NoError(t, metadatarefresh.NewRefresher(metadatarefresh.RefreshDeps{Client: mgr.GetClient(), Bus: bus, Recorder: rec}).SetupWithManager(mgr))
+	require.NoError(t, metadatarefresh.NewRefresher(metadatarefresh.RefreshDeps{Client: mgr.GetClient(), Bus: bus, Recorder: rec, Library: librarytest.For(t, cfg)}).SetupWithManager(mgr))
 	go func() { _ = mgr.Start(ctx) }()
 	require.True(t, mgr.GetCache().WaitForCacheSync(ctx))
 	c, err := librarytest.NewClient(cfg, client.Options{Scheme: k8s.MustNewScheme()})
@@ -153,12 +153,20 @@ func TestRefresherPublishesAForcedTaskAndConsumesTheAnnotation(t *testing.T) {
 		msgs := bus.snapshot()
 		require.Len(t, msgs, 1)
 		assert.Equal(t, events.WorkMetadataSubject(events.PriorityHigh, events.MediaKey("movie", ns, "heat")), msgs[0].subject)
-		assert.Equal(t, fmt.Sprintf("%s:%d:metadata:refresh:1758665000", movie.UID, movie.Generation), msgs[0].env.ID,
-			"an id the scheduled task never uses, or the duplicate window would drop it")
 		assert.Equal(t, "catalog.MetadataTask", msgs[0].env.Type)
 		assert.Equal(t, ns+"/heat", msgs[0].env.Key)
 		var task schema.MetadataTask
 		require.NoError(t, schema.Decode(msgs[0].env.Schema, msgs[0].env.Data, &task))
+		// The v2 task's Msg-Id (ADR-0019): the forced inputs, epoch
+		// included, hashed -- an id the scheduled task never uses, or the
+		// duplicate window would drop it.
+		assert.True(t, task.Inputs.Force, "a forced refresh's inputs say so")
+		assert.EqualValues(t, 1758665000, task.Inputs.RefreshEpoch)
+		assert.Equal(t, metadatainputs.MsgID(string(movie.UID), task.Inputs), msgs[0].env.ID)
+		unforced := task.Inputs
+		unforced.Force, unforced.RefreshEpoch = false, 0
+		assert.NotEqual(t, metadatainputs.MsgID(string(movie.UID), unforced), msgs[0].env.ID,
+			"an id the scheduled task never uses, or the duplicate window would drop it")
 		assert.Equal(t, commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "heat"}, task.MediaRef)
 		assert.EqualValues(t, 1758665000, task.RefreshEpoch)
 		assert.Contains(t, rec.seen(), "MetadataRefreshRequested")

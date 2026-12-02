@@ -20,7 +20,6 @@ package ui
 import (
 	"context"
 	"fmt"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -35,6 +34,7 @@ import (
 	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	subtitlev1alpha1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
 	transcodev1alpha1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/library/libview"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
@@ -82,18 +82,22 @@ func MustNewReaderScheme() *runtime.Scheme {
 }
 
 // NewClusterReader builds ui's one seam onto the cluster: a standalone,
-// informer-backed cache over scheme, started against cfg.
+// informer-backed cache over scheme for the custom resources, started
+// against cfg, and view for the library kinds, which are rows of the
+// library store and in no cache (ADR-0024; the owner's ruling of
+// 2026-12-02 that every library-kind informer goes): a read of one goes to
+// the view, any other to the cache. A nil view reads every kind from the
+// cache.
 //
-// It returns a [client.Reader] rather than the [cache.Cache] itself on
-// purpose -- a cache.Cache satisfies client.Reader and nothing more, so
+// It returns a [client.Reader] rather than the cache itself on purpose --
 // handing back the narrower type is what keeps a caller from ever reaching
 // for Get/List's absent siblings Create, Update, Patch or Delete. See
 // CLAUDE.md: "The UI never writes status and owns no CRD."
 //
 // The projection (ui/projection) finds the cache's informers behind the
-// Reader and hangs a change handler on each kind it lists, so an
-// unchanged library is not listed again; that registers handlers and
-// writes nothing.
+// Reader and hangs a change handler on each custom resource kind it lists,
+// and the view's change hook for the library kinds, so an unchanged
+// library is not listed again; that writes nothing.
 //
 // ui deliberately runs no controller-runtime manager (design plan ruling
 // R1, internal/cli/ui and config/manager/ui.yaml): a manager would
@@ -105,109 +109,99 @@ func MustNewReaderScheme() *runtime.Scheme {
 // The cache is started in a goroutine bound to ctx and NewClusterReader
 // returns immediately -- it does not block on the first sync, so a caller on
 // an unreachable or slow cluster is never stuck in construction. The second
-// return value is the cache's own WaitForCacheSync, which a readiness probe
-// can poll per request; it reports true trivially until something actually
-// lists or watches through the reader; the caller does not need to know
-// that; nobody here asks the cache to sync anything.
+// return value waits for the cache's sync and the view's first snapshot,
+// which a readiness probe can poll per request. The view is run by its
+// caller (internal/cli/ui).
 //
 // The error log on a Start failure reads through ctx's logger
 // (pkg/obs/logging.FromContext, per CLAUDE.md -- no package-level logger).
-// Callers that build a reader before their own obs.Bootstrap runs (both
-// cmd/ui does, in internal/cli/ui's buildCluster, so the reader's lifetime matches the whole
-// process rather than only the request that happens to trigger obs.Bootstrap
-// first) will find that line goes to the discard logger for the ordinary
-// case where Start never errors; a genuine failure is also visible through
-// controller-runtime's own process-wide logr, which every service's Bootstrap
-// bridges to the same structured stream once it runs.
-//
-// Each configure may change the cache's options before it is built: the
-// library store's wiring does (internal/cli/ui), so the kinds the store
-// holds are listed and watched there (ADR-0024) with nothing here knowing.
 func NewClusterReader(
-	ctx context.Context, cfg *rest.Config, scheme *runtime.Scheme, configure ...func(*cache.Options) error,
+	ctx context.Context, cfg *rest.Config, scheme *runtime.Scheme, view *libview.View,
 ) (client.Reader, func(context.Context) bool, error) {
 	// managedFields are stripped from every cached object: the ui reads
-	// none of them, and on a real library they are a third of the bytes of
-	// a 57 MB Episode list held whole in this cache.
-	opts := cache.Options{Scheme: scheme, DefaultTransform: cache.TransformStripManagedFields()}
-	for _, f := range configure {
-		if err := f(&opts); err != nil {
-			return nil, nil, fmt.Errorf("ui: configure the cluster cache: %w", err)
-		}
-	}
-	c, err := cache.New(cfg, opts)
+	// none of them.
+	c, err := cache.New(cfg, cache.Options{Scheme: scheme, DefaultTransform: cache.TransformStripManagedFields()})
 	if err != nil {
 		return nil, nil, fmt.Errorf("ui: build cluster cache: %w", err)
 	}
 	go func() {
-		// The indexes are registered here, before Start, not in
-		// construction: IndexField resolves the kind's REST mapping, which
-		// dials the apiserver, and construction must not -- an apiserver
-		// unreachable for a moment at start would otherwise leave the ui
-		// with no reader and no actions for its whole life. No read is
-		// answered before Start and the first sync, so none can miss an
-		// index.
-		if !registerIndexes(ctx, c) {
-			return
-		}
 		if err := c.Start(ctx); err != nil && ctx.Err() == nil {
 			logging.FromContext(ctx).Error("ui cluster reader cache stopped", "err", err)
 		}
 	}()
-
-	return c, c.WaitForCacheSync, nil
+	r := &clusterReader{cache: c, view: view}
+	return r, r.waitForSync, nil
 }
 
-// readerIndex is one field index the reader's cache carries: the kind, the
-// field's name (what client.MatchingFields names) and its extractor.
-type readerIndex struct {
-	obj     client.Object
-	field   string
-	extract client.IndexerFunc
+// clusterReader reads the library kinds from the view and every other kind
+// from the cache.
+type clusterReader struct {
+	cache cache.Cache
+	view  *libview.View
 }
 
-// readerIndexes are the parent-to-children indexes every page lists a
+func (r *clusterReader) viewHolds(obj runtime.Object) bool { return r.view != nil && r.view.Holds(obj) }
+
+// Get implements client.Reader.
+func (r *clusterReader) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if r.viewHolds(obj) {
+		return r.view.Get(ctx, key, obj, opts...)
+	}
+	return r.cache.Get(ctx, key, obj, opts...)
+}
+
+// List implements client.Reader.
+func (r *clusterReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	if r.viewHolds(list) {
+		return r.view.List(ctx, list, opts...)
+	}
+	return r.cache.List(ctx, list, opts...)
+}
+
+// GetInformer is the cache's informer of a custom resource kind, where the
+// projection hangs its change handler.
+func (r *clusterReader) GetInformer(ctx context.Context, obj client.Object, opts ...cache.InformerGetOption) (cache.Informer, error) {
+	return r.cache.GetInformer(ctx, obj, opts...)
+}
+
+// Holds says a read of obj's kind goes to the view.
+func (r *clusterReader) Holds(obj runtime.Object) bool { return r.viewHolds(obj) }
+
+// OnChange runs fn after each change the view applies.
+func (r *clusterReader) OnChange(fn func()) {
+	if r.view != nil {
+		r.view.OnChange(fn)
+	}
+}
+
+func (r *clusterReader) waitForSync(ctx context.Context) bool {
+	if !r.cache.WaitForCacheSync(ctx) {
+		return false
+	}
+	return r.view == nil || r.view.WaitForSync(ctx)
+}
+
+// ReaderIndexes are the parent-to-children indexes every page lists a
 // parent's children through (2026-11-10 design §9): a Series' Episodes, an
 // Artist's Albums, an Author's Books and Audiobooks, a Comic's Issues --
 // never a namespace List filtered in memory, which the first author page
-// did and which is O(watched x listed) on a real library.
-var readerIndexes = []readerIndex{
-	{&catalogv1alpha1.Episode{}, EpisodeSeriesRefField, IndexEpisodeBySeriesRef},
-	{&catalogv1alpha1.Album{}, AlbumArtistRefField, IndexAlbumByArtistRef},
-	{&catalogv1alpha1.Book{}, BookAuthorRefField, IndexBookByAuthorRef},
-	{&catalogv1alpha1.Issue{}, IssueComicRefField, IndexIssueByComicRef},
-	{&catalogv1alpha1.Audiobook{}, AudiobookAuthorRefField, IndexAudiobookByAuthorRef},
-}
-
-// registerIndexes registers every [readerIndexes] entry on c, retrying with
-// backoff while the apiserver cannot be reached. It reports false only when
-// ctx ends first.
-func registerIndexes(ctx context.Context, c cache.Cache) bool {
-	backoff := time.Second
-	for _, ix := range readerIndexes {
-		for {
-			err := c.IndexField(ctx, ix.obj, ix.field, ix.extract)
-			if err == nil {
-				break
-			}
-			logging.FromContext(ctx).Warn("ui cluster reader: register field index; retrying",
-				"kind", fmt.Sprintf("%T", ix.obj), "field", ix.field, "err", err, "retryIn", backoff)
-			select {
-			case <-ctx.Done():
-				return false
-			case <-time.After(backoff):
-			}
-			backoff = min(2*backoff, 30*time.Second)
-		}
+// did and which is O(watched x listed) on a real library. They are all
+// library kinds: the view (internal/cli/ui's libview) keeps them.
+func ReaderIndexes() []libview.Index {
+	return []libview.Index{
+		{Object: &catalogv1alpha1.Episode{}, Field: EpisodeSeriesRefField, Extract: IndexEpisodeBySeriesRef},
+		{Object: &catalogv1alpha1.Album{}, Field: AlbumArtistRefField, Extract: IndexAlbumByArtistRef},
+		{Object: &catalogv1alpha1.Book{}, Field: BookAuthorRefField, Extract: IndexBookByAuthorRef},
+		{Object: &catalogv1alpha1.Issue{}, Field: IssueComicRefField, Extract: IndexIssueByComicRef},
+		{Object: &catalogv1alpha1.Audiobook{}, Field: AudiobookAuthorRefField, Extract: IndexAudiobookByAuthorRef},
 	}
-	return true
 }
 
-// EpisodeSeriesRefField selects a Series' Episodes: the field index
-// [NewClusterReader] registers on its cache, spelled as the apiserver
+// EpisodeSeriesRefField selects a Series' Episodes: the field index the
+// ui's view keeps ([ReaderIndexes]), spelled as the apiserver
 // spells Episode's selectable field (+kubebuilder:selectablefield on
 // .spec.seriesRef, no leading dot), so one client.MatchingFields reads the
-// index on the ui's cache and the fieldSelector on a raw client.
+// index in the ui's view and the fieldSelector on a raw client.
 const EpisodeSeriesRefField = "spec.seriesRef"
 
 // IndexEpisodeBySeriesRef is [EpisodeSeriesRefField]'s extractor.
@@ -224,7 +218,7 @@ func IndexEpisodeBySeriesRef(o client.Object) []string {
 // client.MatchingFields{AlbumArtistRefField: artist}, and so on. Album's
 // artistRef and Issue's comicRef are selectable fields on the apiserver
 // too, so a raw client reads them as a fieldSelector; Book's and
-// Audiobook's authorRef are not, and read only through the ui's cache.
+// Audiobook's authorRef are not, and read only through the ui's view.
 const (
 	AlbumArtistRefField     = "spec.artistRef"
 	BookAuthorRefField      = "spec.authorRef"
