@@ -561,7 +561,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, alb *catalogv1alpha1.A
 	ts := r.syncTracks(ctx, alb, artistObj.Spec.MetadataProfile, files)
 	tracksSynced := false
 	switch {
-	case rollup.KeptOverFailure(alb.Status.Conditions, conditionTracksSynced, ts.err):
+	case rollup.KeptOverFailure("Album", alb.Status.Conditions, conditionTracksSynced, ts.err):
 		// No agent answered: TracksSynced stays as stored, Ready reads it,
 		// and the pass asks again at its retry (ts.retryAt).
 		tracksSynced = k8s.IsConditionTrue(alb.Status.Conditions, conditionTracksSynced)

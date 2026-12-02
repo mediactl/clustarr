@@ -531,7 +531,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 	// No agent answered: BooksSynced stays as stored, whatever it
 	// says, Ready and the rollups read it, and the pass asks again at its
 	// retry (rollup.KeptOverFailure).
-	kept := rollup.KeptOverFailure(a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced, syncErr)
+	kept := rollup.KeptOverFailure("Author", a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced, syncErr)
 	synced := fan.synced
 	if kept {
 		synced = k8s.IsConditionTrue(a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced)

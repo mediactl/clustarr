@@ -48,6 +48,26 @@ spec:
           The kind fails closed: past 30 s every Get of it reads the store,
           so the manager is correct but slower. The manager's log names the
           failing read (libfeed, consumer bytecache).
+  - name: clustarr-metadata
+    rules:
+    - alert: ClustarrMetadataLookupsUnanswered
+      expr: >-
+        sum by (namespace, kind) (increase(clustarr_metadata_lookups_total{verb="lookup",outcome="unanswered"}[6h])) > 0
+        unless
+        sum by (namespace, kind) (increase(clustarr_metadata_lookups_total{verb="lookup",outcome="answered"}[6h])) > 0
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: A metadata provider has answered nothing for six hours.
+        description: >-
+          {{ "{{ $value | humanize }}" }} {{ "{{ $labels.kind }}" }} lookup(s) went unanswered in the
+          last six hours -- the gateway's rate limiter refused them or the
+          provider throttled them -- and no provider answered one. An
+          unanswered lookup changes nothing an item stores and is not counted
+          toward its failures, so its listings stay as they are and go stale
+          without a word on any item. The metadata agent's log names the
+          provider ("rate limited", "the rate limiter cannot admit the call").
   - name: clustarr-remediation
     rules:
     - alert: ClustarrAuditDrift

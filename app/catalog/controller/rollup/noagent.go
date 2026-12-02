@@ -26,6 +26,7 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/lookuphold"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // KeptOverFailure reports a listing lookup's failure that changes nothing
@@ -57,7 +58,12 @@ import (
 // synced. An item that really fails still says so, three lookups later. An
 // item whose condition is not True has nothing to keep, and writes the
 // failure as before.
-func KeptOverFailure(conds []metav1.Condition, synced string, err error) bool {
+//
+// A kept failure is written nowhere on the item, so each pass that keeps
+// one is counted, by kind (the item's: "Artist", "Album", ...) and the
+// failure's class (clustarr_listing_refresh_kept_total); a pass inside a
+// hold repeats its failure and is counted again.
+func KeptOverFailure(kind string, conds []metav1.Condition, synced string, err error) bool {
 	if err == nil {
 		return false
 	}
@@ -70,11 +76,16 @@ func KeptOverFailure(conds []metav1.Condition, synced string, err error) bool {
 	if stored == nil {
 		return false
 	}
-	if events.ClassifyRequestError(err).NotRun() {
-		return true
+	class := events.ClassifyRequestError(err)
+	kept := class.NotRun()
+	if !kept {
+		n := lookuphold.Consecutive(err)
+		kept = stored.Status == metav1.ConditionTrue && n > 0 && n < lookuphold.Persistent
 	}
-	n := lookuphold.Consecutive(err)
-	return stored.Status == metav1.ConditionTrue && n > 0 && n < lookuphold.Persistent
+	if kept {
+		metrics.ListingRefreshKeptTotal.WithLabelValues(kind, class.Reason()).Inc()
+	}
+	return kept
 }
 
 // Listed reports a container whose children have been listed: by this pass
