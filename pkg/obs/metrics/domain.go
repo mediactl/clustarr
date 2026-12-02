@@ -355,6 +355,11 @@ var (
 	// waited its bound and delivered anyway.
 	LibraryFeedIndexWaitTimeouts = newCounterVec("clustarr_library_feed_index_wait_timeouts_total",
 		"Library feed windows a source delivered before the indexer had indexed through them, after waiting its bound, by kind.", "kind")
+	// LibraryInformerRefusals counts the manager's cache refusing an
+	// informer, an index or a read of a library kind (the ADR-0025 batch,
+	// E5): every one is a reader the queried wiring missed.
+	LibraryInformerRefusals = newCounterVec("clustarr_library_informer_refusals_total",
+		"Informers, indexes and cache reads of a library kind the manager's cache refused, by kind.", "kind")
 	LibraryFeedCatchups = newCounterVec("clustarr_library_feed_catchups_total",
 		"Catch-ups of a library kind's change feed by version, by kind, consumer and cause (start, expired).", "kind", "consumer", "cause")
 	// LibraryIndexRebuildSeconds is how long the last rebuild of a kind's

@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // ErrLibraryInformer is an informer, an index or a cache read of a library
@@ -65,13 +66,15 @@ type guard struct {
 // refuse is ErrLibraryInformer when gvk (or the kind its list lists) is a
 // library kind.
 func (g *guard) refuse(gvk schema.GroupVersionKind) error {
-	if g.schemas.For(gvk) != nil {
-		return fmt.Errorf("%w (%s)", ErrLibraryInformer, gvk.Kind)
+	kind := gvk.Kind
+	if g.schemas.For(gvk) == nil {
+		var ok bool
+		if kind, ok = strings.CutSuffix(gvk.Kind, "List"); !ok || g.schemas.For(gvk.GroupVersion().WithKind(kind)) == nil {
+			return nil
+		}
 	}
-	if kind, ok := strings.CutSuffix(gvk.Kind, "List"); ok && g.schemas.For(gvk.GroupVersion().WithKind(kind)) != nil {
-		return fmt.Errorf("%w (%s)", ErrLibraryInformer, kind)
-	}
-	return nil
+	metrics.LibraryInformerRefusals.WithLabelValues(kind).Inc()
+	return fmt.Errorf("%w (%s)", ErrLibraryInformer, kind)
 }
 
 func (g *guard) refuseObject(obj runtime.Object) error {
