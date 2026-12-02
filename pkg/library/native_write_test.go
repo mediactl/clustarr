@@ -236,9 +236,18 @@ func TestTheNativeStoreMatchesTheJSONStore(t *testing.T) {
 				movedJ := a.GetResourceVersion() != beforeJ.GetResourceVersion()
 				movedN := b.GetResourceVersion() != beforeN.GetResourceVersion()
 				if movedJ != movedN && os.Getenv("DIFF_TRACE") != "" {
-					t.Logf("MOVED %s\n  json before %s\n  json after  %s\n  native before %s\n  native after  %s", what, mustJSON(beforeJ.Object["status"]), mustJSON(a.Object["status"]), mustJSON(beforeN.Object["status"]), mustJSON(b.Object["status"]))
+					t.Logf("MOVED %s\n  json before %s\n  json after  %s\n  native before %s\n  native after  %s\n  json meta before %s\n  json meta after  %s", what, mustJSON(beforeJ.Object["status"]), mustJSON(a.Object["status"]), mustJSON(beforeN.Object["status"]), mustJSON(b.Object["status"]), mustJSON(beforeJ.Object["metadata"]), mustJSON(a.Object["metadata"]))
 				}
-				require.Equal(t, movedJ, movedN, "%s: whether the version moved (json %v, native %v)", what, movedJ, movedN)
+				switch {
+				case movedN && !movedJ:
+					t.Fatalf("%s: the native version moved for nothing (a spurious wake)", what)
+				case movedJ && !movedN:
+					// The JSON storage moves for its own bookkeeping too --
+					// its ownership records, or a null left where an apply
+					// emptied the labels -- with nothing a reader sees.
+					require.Equal(t, sameContent(beforeJ), sameContent(a), "%s: the JSON version moved for a change the native store missed", what)
+					covered["json-only-move"]++
+				}
 				heldN, err := native.HoldersNativeForTest(ctx, sch, "media", "x")
 				require.NoError(t, err)
 				heldJ, err := ownership.HoldersFromManaged(tab, kind, a.GetManagedFields())
@@ -367,6 +376,20 @@ func hasNull(v any) bool {
 		}
 	}
 	return false
+}
+
+// sameContent is u as a reader sees it: no ownership records or version,
+// and empty labels or annotations absent.
+func sameContent(u *unstructured.Unstructured) string {
+	c := u.DeepCopy()
+	unstructured.RemoveNestedField(c.Object, "metadata", "managedFields")
+	unstructured.RemoveNestedField(c.Object, "metadata", "resourceVersion")
+	for _, f := range []string{"labels", "annotations"} {
+		if m, _, _ := unstructured.NestedMap(c.Object, "metadata", f); len(m) == 0 {
+			unstructured.RemoveNestedField(c.Object, "metadata", f)
+		}
+	}
+	return mustJSON(c.Object)
 }
 
 // metaOf is the metadata both storages must agree on.

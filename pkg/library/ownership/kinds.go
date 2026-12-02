@@ -31,10 +31,14 @@ var (
 	nfoStatus      = Share{Manager: "catalog-nfo", Subresource: "status"}
 	importMain     = Share{Manager: "import"}
 	importWorker   = Share{Manager: "import-worker"}
-	ui             = Share{Manager: "clustarr-ui"}
+	ui             = UI
 	dlqProjector   = Share{Manager: "clustarr-dlq-projector"}
 	defaultOwner   = Share{Manager: DefaultOwner}
 )
+
+// UI is the web UI's share: the main resource as clustarr-ui. The
+// database grants its role exactly the columns this share writes.
+var UI = Share{Manager: "clustarr-ui"}
 
 func exclusive(path string, owner Share) Rule {
 	return Rule{Path: path, Class: Exclusive, Shares: []Share{owner}}

@@ -100,8 +100,13 @@ func (e *encoder) column(c Column, item map[string]any, parent bool) (any, error
 	v, ok := nested(item, c.Path)
 	switch c.Role {
 	case RolePresence:
-		_, isMap := v.(map[string]any)
-		return ok && isMap, nil
+		// true where the object is, NULL where it is not (decode reads
+		// the two alike): a write leaves an absent object's columns out,
+		// so a role names only the columns of what it writes.
+		if _, isMap := v.(map[string]any); ok && isMap {
+			return true, nil
+		}
+		return nil, nil
 	case RoleLength:
 		if !ok || v == nil {
 			return nil, nil

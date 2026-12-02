@@ -80,10 +80,12 @@ type Column struct {
 	// object's root for the parent ("spec.mediaRef.kind"), from a list
 	// item or a map value for a child ("codec"). A metadata column's is
 	// its metadata path ("metadata.uid").
-	Path    string
-	Type    ColumnType
-	Array   bool
-	Default string // a SQL literal; "" is none
+	Path  string
+	Type  ColumnType
+	Array bool
+	// Default is the schema's default as a SQL literal ("" is none): for
+	// the rows an added column finds (N8), not a column DEFAULT.
+	Default string
 	Role    ColumnRole
 }
 
@@ -504,9 +506,11 @@ func (l *Layout) DDL() []string {
 			if c.Role == RoleKey || (c.Role == RoleMeta && (c.Name == "namespace" || c.Name == "name" || c.Name == "version")) {
 				def += " NOT NULL"
 			}
-			if c.Default != "" {
-				def += " DEFAULT " + c.Default
-			}
+			// No DEFAULT: a column's default is for rows written before
+			// it was added (the evolution's add, N8), never for an object
+			// that left the field out -- and with none, an insert leaves
+			// a NULL column out, so a role inserts only the columns it is
+			// granted.
 			cols = append(cols, def)
 		}
 		cols = append(cols, "  PRIMARY KEY ("+quoteAll(t.Keys)+")")

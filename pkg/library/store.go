@@ -121,6 +121,9 @@ type Options struct {
 	// (TestUINeverWrites). Empty grants nothing: every process then
 	// connects as the manager's role, which is how a small install runs.
 	UIRole, ReadRole string
+	// ContractRole names the database role cluster-plex reads library_v1
+	// as (native storage): the contract's views and nothing in library.
+	ContractRole string
 }
 
 // Open connects to the library database.
@@ -157,7 +160,7 @@ func Open(ctx context.Context, dsn string, o Options) (*Store, error) {
 		return nil, fmt.Errorf("library: connect: %w", err)
 	}
 	if o.Migrate {
-		if err := s.migrate(ctx, o.UIRole, o.ReadRole); err != nil {
+		if err := s.migrate(ctx, o.UIRole, o.ReadRole, o.ContractRole); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
@@ -327,7 +330,7 @@ CREATE OR REPLACE TRIGGER stamp BEFORE INSERT OR UPDATE OR DELETE ON library.%[1
 	FOR EACH ROW EXECUTE FUNCTION library.stamp('%[2]s');
 `
 
-func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
+func (s *Store) migrate(ctx context.Context, uiRole, readRole, contractRole string) error {
 	start := time.Now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -339,6 +342,15 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
 	}
 	if s.storage == StorageNative {
 		if err := s.migrateNative(ctx, tx); err != nil {
+			return err
+		}
+		if err := s.grantNative(ctx, tx, uiRole, true); err != nil {
+			return err
+		}
+		if err := s.grantNative(ctx, tx, readRole, false); err != nil {
+			return err
+		}
+		if err := s.grantContract(ctx, tx, contractRole); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {

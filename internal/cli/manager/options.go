@@ -90,6 +90,10 @@ type Options struct {
 	// status, and the read-only one the agents and cluster-plex connect as.
 	// Empty grants nothing: every process then shares the manager's role.
 	LibraryUIRole, LibraryReadRole string
+	// LibraryContractRole names the role cluster-plex reads library_v1 as
+	// under the native storage: the contract's views and nothing in
+	// library, read-only, four connections. Empty grants nothing.
+	LibraryContractRole string
 	// EngineServiceAccount is the ServiceAccount the engine pods run as.
 	EngineServiceAccount string
 	// EngineMemoryLimitTorrent and EngineMemoryLimitUsenet are the memory

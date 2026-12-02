@@ -95,15 +95,18 @@ func insertRows(ctx context.Context, tx pgx.Tx, l *Layout, rows Rows) error {
 	return sendBatch(ctx, tx, b)
 }
 
-// queueInserts queues t's rows. Every column is sent, NULLs too: a column's
-// DEFAULT is for rows written before it was added, never for an object
-// that left the field out.
+// queueInserts queues t's rows, each with its non-NULL columns: no column
+// has a DEFAULT, so one left out is NULL, and a role inserts only the
+// columns it is granted (the ui never names a status column).
 func queueInserts(b *pgx.Batch, l *Layout, t *Table, rows []Row) {
 	for _, r := range rows {
 		var cols, marks []string
 		var args []any
 		for _, c := range t.Columns {
 			if t == l.Parent && (c.Name == "version" || c.Name == "deleted_seq") {
+				continue
+			}
+			if r[c.Name] == nil {
 				continue
 			}
 			cols = append(cols, Quote(c.Name))
