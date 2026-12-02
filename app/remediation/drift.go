@@ -1,0 +1,73 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package remediation
+
+import (
+	"context"
+	"time"
+
+	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
+)
+
+// Drift (the ADR-0025 batch, C4; R§3.4, A1-12): a pass the audit lane
+// alone brought about, on a key that was not due, that wrote. Every input
+// has an event, a due or a version, so such a write names an input whose
+// event never woke the key -- or a planner that is not deterministic. Each
+// count carries a reason from driftReasons, which names the event mapping
+// whose fix would have prevented it; labels never carry a title, path or
+// release name.
+const (
+	// driftAuditWrote is an audit-lane pass that wrote.
+	driftAuditWrote = "audit_wrote"
+)
+
+// driftReasons is every reason the loop counts drift under, with the event
+// mapping to fix. TestEveryDriftReasonNamesItsEventMapping holds every
+// countDrift call to a row here.
+var driftReasons = map[string]string{
+	driftAuditWrote: "the wake-table rows (wakes.go) whose events feed the planner the count names: one of them should have woken the key before the audit came",
+}
+
+// driftOf reports whether a pass drifted, and the planner it is counted
+// against: its only trigger was the audit lane's (a version-lane pass
+// writes by design), its key was not due (dueBefore zero or after now: a
+// due pass writes by design too), and it wrote.
+func driftOf(triggers []string, dueBefore, now time.Time, info *passInfo) (planner string, drifted bool) {
+	if len(triggers) != 1 || triggers[0] != TriggerPacer || info == nil || !info.wrote {
+		return "", false
+	}
+	if !dueBefore.IsZero() && !dueBefore.After(now) {
+		return "", false
+	}
+	return info.by, true
+}
+
+// countDrift counts one drifted key and logs it with the fields that moved
+// (names only) and the mapping to fix.
+func countDrift(ctx context.Context, k Key, planner, reason string, fields []string) {
+	metrics.AuditDriftTotal.WithLabelValues(string(k.Kind), planner, reason).Inc()
+	logging.FromContext(ctx).Info("remediation: drift: an audit wrote what no event woke", "kind", k.Kind, "namespace", k.Namespace, "name", k.Name,
+		"planner", planner, "reason", reason, "fields", fields, "fix", driftReasons[reason])
+}
+
+// auditOnly reports a pass the audit lane alone asked for: the only kind
+// whose due before the pass the drift line needs.
+func auditOnly(triggers []string) bool {
+	return len(triggers) == 1 && triggers[0] == TriggerPacer
+}

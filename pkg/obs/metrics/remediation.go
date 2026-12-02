@@ -168,6 +168,12 @@ var (
 	// was audited: the audit-age line is under 1.5 audit periods.
 	AuditOldestSeconds = newGaugeVec("clustarr_audit_oldest_seconds",
 		"Seconds since the longest-unaudited passed key was last audited by the remediation pacer; 0 before any audit.")
+	// AuditDriftTotal counts drift (C4): an audit pass that wrote what no
+	// event woke, or a structural invariant broken (C4's invariants), by
+	// kind, the planner it is counted against and the reason, which names
+	// the event mapping to fix.
+	AuditDriftTotal = newCounterVec("clustarr_audit_drift_total",
+		"Drift the remediation audit found: a write no event, due or version explains, or a broken invariant, by kind, planner and reason.", "kind", "planner", "reason")
 	// AuditStuckKeys is the keys the audit lane leaves alone for a period:
 	// released three times within half a period without a stamp (a pass
 	// that keeps failing, retried by its error path).
