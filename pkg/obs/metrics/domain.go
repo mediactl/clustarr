@@ -204,6 +204,17 @@ var (
 
 // Search telemetry, used by catalog's release decision pipeline.
 var (
+	// ReleaseParsesTotal counts release.Parse calls by how each was
+	// answered: from the parse cache (cached), read (parsed), read after a
+	// read that timed out (parsed_after_timeout), or timed out on every try
+	// (timeout). cached over the whole is the cache's hit ratio; the
+	// timeouts are what a CPU limit costs, for regexp2's 50 ms budget is
+	// wall clock.
+	ReleaseParsesTotal = newCounterVec(
+		"clustarr_release_parses_total",
+		"release.Parse calls by how each was answered: cached, parsed, parsed_after_timeout or timeout.",
+		"result",
+	)
 	// SearchDecisionsTotal counts release accept/reject decisions, by kind,
 	// decision and reason. This is the metric behind the most common
 	// support question: why was this release rejected.

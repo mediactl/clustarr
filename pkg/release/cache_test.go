@@ -23,10 +23,12 @@ import (
 	"testing"
 	"time"
 
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // countReads swaps parseAttempt for one that counts its calls, around an
@@ -177,5 +179,45 @@ func shared(t *testing.T, path string, a, b reflect.Value) {
 				shared(t, path+"."+a.Type().Field(i).Name, a.Field(i), b.Field(i))
 			}
 		}
+	}
+}
+
+// TestEveryParseIsCountedByHowItWasAnswered (the architect, 2026-12-02:
+// the cache's hit ratio and the timeouts at each start, under the
+// manager's 500m limit): each Parse counts once, as cached, parsed,
+// parsed after a timed-out read, or timeout. Falsify by not counting a
+// cached answer, or counting a retried read as parsed.
+func TestEveryParseIsCountedByHowItWasAnswered(t *testing.T) {
+	timeouts := 0
+	reads := countReads(t, func(title string, o Options) (*ParsedRelease, error) {
+		if timeouts > 0 {
+			timeouts--
+			return nil, errors.New("match timeout after 50ms on input `x`")
+		}
+		return parseOnce(title, o)
+	})
+	count := func(result string) float64 {
+		var m dto.Metric
+		require.NoError(t, metrics.ReleaseParsesTotal.WithLabelValues(result).Write(&m))
+		return m.GetCounter().GetValue()
+	}
+	before := map[string]float64{}
+	for _, r := range []string{parseCached, parseParsed, parseRetried, parseTimeout} {
+		before[r] = count(r)
+	}
+	o := Options{Kind: commonv1.MediaKindMovie}
+	_, err := Parse("Heat.1995.1080p.BluRay.x264-AMIABLE", o)
+	require.NoError(t, err)
+	_, err = Parse("Heat.1995.1080p.BluRay.x264-AMIABLE", o)
+	require.NoError(t, err)
+	timeouts = 1
+	_, err = Parse("Ronin.1998.1080p.BluRay.x264-AMIABLE", o)
+	require.NoError(t, err)
+	timeouts = timeoutTries
+	_, err = Parse("Thief.1981.1080p.BluRay.x264-AMIABLE", o)
+	require.Error(t, err)
+	assert.Equal(t, 1+2+timeoutTries, *reads)
+	for r, want := range map[string]float64{parseCached: 1, parseParsed: 1, parseRetried: 1, parseTimeout: 1} {
+		assert.Equal(t, want, count(r)-before[r], r)
 	}
 }
