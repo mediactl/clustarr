@@ -51,8 +51,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
-	"github.com/mediactl/clustarr/pkg/lastrun"
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/quality/catalogue"
 )
 
@@ -301,10 +301,17 @@ func registerControllers(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	// with ADR-0019 A5.2: the item keys render status.artwork and
 	// status.overlay from the bucket and repair what is missing on every
 	// pass.
+	// The delete is the event (the ADR-0025 batch, E7): the custom
+	// resources' from their informers and a start check, the library
+	// kinds' from their change feeds, each held through its grace.
 	reaper := &artwork.Reaper{
-		Store:   bus.ObjectStore(events.BucketArtwork),
-		Client:  mgr.GetAPIReader(),
-		LastRun: &lastrun.Mark{KV: bus.KV(events.BucketMaintenance), Key: "artwork-reaper"},
+		Store:     bus.ObjectStore(events.BucketArtwork),
+		Client:    mgr.GetAPIReader(),
+		Cache:     c,
+		Informers: mgr.GetCache(),
+	}
+	if o.Library != nil {
+		reaper.Library, reaper.Positions = o.Library, &readwrite.Progress{DB: o.Library.DB()}
 	}
 	if err := mgr.Add(reaper); err != nil {
 		return fmt.Errorf("catalog: add the artwork reaper: %w", err)
@@ -324,13 +331,17 @@ func registerControllers(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		return fmt.Errorf("catalog: add the segment planner: %w", err)
 	}
 
-	// The clustarr-segments sweep (loop spec §4.11): the bucket's TTL is 0,
-	// so a dead file's record is deleted here, once a day, behind the lease.
-	// It reads mfindex.UID, which the remediation step registers in this
-	// same manager.
-	sweeper := &segmentplan.Sweeper{KV: bus.KV(events.BucketSegments), Reader: c}
-	if err := mgr.Add(k8s.LeaderOnly(sweeper.Run)); err != nil {
-		return fmt.Errorf("catalog: segments sweeper: %w", err)
+	// The clustarr-segments records (loop spec §4.11): the bucket's TTL is
+	// 0, so a file's record is deleted here, behind the lease, at the file's
+	// delete from the MediaFiles' change feed (the ADR-0025 batch, E7). Its
+	// first start's whole sweep reads mfindex.UID, which the remediation
+	// step registers in this same manager.
+	if o.Library != nil {
+		sweeper := &segmentplan.Sweeper{KV: bus.KV(events.BucketSegments), Reader: c,
+			Library: o.Library, Positions: &readwrite.Progress{DB: o.Library.DB()}}
+		if err := mgr.Add(k8s.LeaderOnly(sweeper.Run)); err != nil {
+			return fmt.Errorf("catalog: segments sweeper: %w", err)
+		}
 	}
 
 	return nil

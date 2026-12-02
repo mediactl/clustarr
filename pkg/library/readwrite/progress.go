@@ -986,3 +986,27 @@ func (p *Progress) HasDue(ctx context.Context, k Key) (bool, error) {
 	}
 	return true, nil
 }
+
+// Position is a feed consumer's recorded position in library.cursor (the
+// ADR-0025 batch, E7), under its own source name, and whether it has one.
+func (p *Progress) Position(ctx context.Context, source string) (int64, bool, error) {
+	var floor int64
+	err := p.DB.QueryRowContext(ctx, `SELECT floor FROM library.cursor WHERE source = $1`, source).Scan(&floor)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("library: read the position of %s: %w", source, err)
+	}
+	return floor, true, nil
+}
+
+// SetPosition records a feed consumer's position, forward only.
+func (p *Progress) SetPosition(ctx context.Context, source string, floor int64) error {
+	if _, err := p.DB.ExecContext(ctx, `
+INSERT INTO library.cursor (source, floor) VALUES ($1, $2)
+ON CONFLICT (source) DO UPDATE SET floor = GREATEST(library.cursor.floor, EXCLUDED.floor)`, source, floor); err != nil {
+		return fmt.Errorf("library: record the position of %s: %w", source, err)
+	}
+	return nil
+}

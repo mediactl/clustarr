@@ -21,33 +21,35 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jonboulle/clockwork"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
+	toolscache "k8s.io/client-go/tools/cache"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
-	"github.com/mediactl/clustarr/pkg/lastrun"
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
 
 const (
-	// DefaultReapInterval is how often the reaper sweeps (spec §B.5). It
-	// is level-driven, so the interval decides only how promptly an orphan
-	// goes, never whether it does.
-	DefaultReapInterval = 6 * time.Hour
-
-	// DefaultReapGrace is how old, by its ModTime, an object must be before
-	// the reaper judges it (spec §B.5): the gateway reads an item before
-	// fetching its artwork, so a fresh object's item existed moments ago,
-	// and the grace covers any read the reaper's list could have raced.
+	// DefaultReapGrace is how long after an item's delete its artwork goes,
+	// and how old, by its ModTime, an object must be before a sweep judges
+	// it (spec §B.5): the gateway reads an item before fetching its
+	// artwork, so a fresh object's item existed moments ago, and the grace
+	// covers a fetch in flight at the delete and any read a sweep's list
+	// could have raced.
 	DefaultReapGrace = 30 * time.Minute
 
 	// reapPageSize bounds one metadata-only List page.
@@ -80,26 +82,41 @@ const (
 // with ADR-0019 (A5.2): status.artwork and status.overlay are rendered from
 // the objects' metadata by the item keys, which plan a missing,
 // metadata-stale or changed object's fetch or render on every pass. It
-// sweeps every Interval and never Puts or calls SetMeta.
+// never Puts or calls SetMeta.
+//
+// The delete is the event (the ADR-0025 batch, E7; the architect's
+// conditions on C8): a library kind's delete (Album, Book, Audiobook) from
+// its change feed, through a follower whose position holds each delete
+// through its grace; a custom resource's (Movie, Series, Artist, Author,
+// Comic) from its informer, tombstones included, and a start check -- the
+// cache's uids of those kinds against the bucket -- for the deletes made
+// while no manager ran. The whole sweep runs only at a library follower's
+// first start or after it fell behind the feed's trim: never on a clock.
 type Reaper struct {
 	// Store is Bus.ObjectStore(events.BucketArtwork).
 	Store events.ObjectStore
 
-	// Client lists the items. Production passes mgr.GetAPIReader(): an
-	// uncached read of metadata only, once per kind per sweep, so a cache
-	// that has not synced cannot make every live item look deleted.
+	// Client lists the items for a whole sweep. Production passes
+	// mgr.GetAPIReader(): an uncached read of metadata only, once per kind
+	// per sweep, so a cache that has not synced cannot make every live
+	// item look deleted.
 	Client client.Reader
+	// Cache, when set, lists the custom resources for the start check (the
+	// manager's client, which reads them from its cache); nil is Client.
+	Cache client.Reader
+	// Informers, when set, deliver the custom resources' deletes.
+	Informers cache.Informers
+	// Library and Positions, when set, follow the library kinds' deletes
+	// from their change feeds; without them the start check covers every
+	// kind.
+	Library   *library.Store
+	Positions libfeed.Positions
 
-	// Interval defaults to DefaultReapInterval, Grace to DefaultReapGrace.
-	Interval, Grace time.Duration
+	// Grace defaults to DefaultReapGrace.
+	Grace time.Duration
 
 	// Clock is the sweep's "now". Nil is the real clock.
 	Clock clockwork.Clock
-
-	// LastRun remembers when a sweep last finished whole, so a manager
-	// that restarts waits out the rest of the Interval before its first
-	// sweep; nil sweeps at every start.
-	LastRun *lastrun.Mark
 
 	// Admin purges orphaned chunks through the shared events.PurgeOrphans;
 	// nil purges none. The manager passes none: its maintenance loop
@@ -125,59 +142,165 @@ func (r *Reaper) clock() clockwork.Clock {
 	return clockwork.NewRealClock()
 }
 
-// Start sweeps once the Interval since the last whole sweep has passed (at
-// once without LastRun, or when none is recorded) and then every Interval
-// until ctx is done. A failed sweep is logged and retried on the next tick,
-// and is not recorded, so the next start sweeps at once; it never stops the
-// loop.
-func (r *Reaper) Start(ctx context.Context) error {
-	ctx = logging.Subsystem(ctx, "catalog.artwork.reaper")
-	interval := r.Interval
-	if interval <= 0 {
-		interval = DefaultReapInterval
-	}
-	if wait := r.LastRun.Wait(ctx, r.clock().Now(), interval); wait > 0 {
-		logging.FromContext(ctx).Info("artwork: the bucket was reaped within the interval; waiting",
-			"next", wait.Round(time.Second).String())
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-r.clock().After(wait):
-		}
-	}
-	sweep := r.clock().NewTicker(interval)
-	defer sweep.Stop()
-	for {
-		n, err := r.Sweep(ctx)
-		switch {
-		case err != nil:
-			logging.FromContext(ctx).Warn("artwork: reap sweep incomplete", "deleted", n, "err", err)
-		default:
-			if n > 0 {
-				logging.FromContext(ctx).Info("artwork: reaped orphaned objects", "deleted", n)
-			}
-			if err := r.LastRun.Done(ctx, r.clock().Now()); err != nil && ctx.Err() == nil {
-				logging.FromContext(ctx).Warn("artwork: the reap sweep's time was not recorded", "err", err)
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-sweep.Chan():
-		}
-	}
+// customKinds are the artwork kinds that are custom resources: their
+// deletes come from their informers.
+var customKinds = []commonv1.MediaKind{
+	commonv1.MediaKindMovie, commonv1.MediaKindSeries, commonv1.MediaKindArtist,
+	commonv1.MediaKindAuthor, commonv1.MediaKindComic,
 }
 
-// Sweep runs one pass and returns how many objects it deleted. Its error
-// joins every List and Delete that failed; the pass carries on past each.
+// libraryKinds are the artwork kinds the library store holds: their
+// deletes come from their change feeds.
+var libraryKinds = []commonv1.MediaKind{commonv1.MediaKindAlbum, commonv1.MediaKindBook, commonv1.MediaKindAudiobook}
+
+func (r *Reaper) grace() time.Duration {
+	if r.Grace > 0 {
+		return r.Grace
+	}
+	return DefaultReapGrace
+}
+
+// Start follows the deletes until ctx is done: the custom resources' from
+// their informers, then their start check, and each library kind's from
+// its feed. A failed start check is logged and tried again a minute on.
+func (r *Reaper) Start(ctx context.Context) error {
+	ctx = logging.Subsystem(ctx, "catalog.artwork.reaper")
+	log := logging.FromContext(ctx)
+	if r.Informers != nil {
+		for _, kind := range customKinds {
+			if err := r.watchDeletes(ctx, kind); err != nil {
+				return err
+			}
+		}
+	}
+	check := customKinds
+	if r.Library == nil {
+		check = append(slices.Clone(customKinds), libraryKinds...)
+	}
+	reader := r.Cache
+	if reader == nil {
+		reader = r.Client
+	}
+	for {
+		n, err := r.SweepKinds(ctx, check, reader)
+		if err == nil {
+			if n > 0 {
+				log.Info("artwork: the start check reaped the artwork of items deleted while no manager ran", "deleted", n)
+			}
+			break
+		}
+		log.Warn("artwork: the start check was incomplete; trying again", "deleted", n, "err", err)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-r.clock().After(time.Minute):
+		}
+	}
+	var wg sync.WaitGroup
+	if r.Library != nil {
+		for _, kind := range libraryKinds {
+			gvk, _ := gvkFor(kind)
+			sch := r.Library.Schemas().For(gvk.GroupVersion().WithKind(strings.TrimSuffix(gvk.Kind, "List")))
+			if sch == nil {
+				return fmt.Errorf("artwork: %s is no library kind", kind)
+			}
+			wg.Go(func() {
+				_ = libfeed.RunDeletes(ctx, libfeed.DeleteOptions{
+					Store: r.Library, Schema: sch, Source: libfeed.DeleteSource("artwork", sch.GVK.Kind), Positions: r.Positions,
+					Grace: r.grace(), Clock: r.clock(),
+					Handle: func(ctx context.Context, d libfeed.Deleted) error {
+						_, err := r.OnDelete(ctx, kind, d.UID)
+						return err
+					},
+					Sweep: func(ctx context.Context) error {
+						_, err := r.SweepKinds(ctx, []commonv1.MediaKind{kind}, r.Client)
+						return err
+					},
+				})
+			})
+		}
+	}
+	<-ctx.Done()
+	wg.Wait()
+	return nil
+}
+
+// watchDeletes hands each delete of a custom resource kind, a tombstone's
+// included, to OnDelete once the grace has passed. A restart in the grace
+// leaves it to the next start's check.
+func (r *Reaper) watchDeletes(ctx context.Context, kind commonv1.MediaKind) error {
+	gvk, _ := gvkFor(kind)
+	obj := &metav1.PartialObjectMetadata{}
+	obj.SetGroupVersionKind(gvk.GroupVersion().WithKind(strings.TrimSuffix(gvk.Kind, "List")))
+	inf, err := r.Informers.GetInformer(ctx, obj)
+	if err != nil {
+		return fmt.Errorf("artwork: the %s informer: %w", kind, err)
+	}
+	_, err = inf.AddEventHandler(toolscache.ResourceEventHandlerFuncs{DeleteFunc: func(o any) {
+		if t, ok := o.(toolscache.DeletedFinalStateUnknown); ok {
+			o = t.Obj
+		}
+		m, ok := o.(metav1.Object)
+		if !ok || m.GetUID() == "" {
+			return
+		}
+		uid := m.GetUID()
+		go func() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-r.clock().After(r.grace()):
+			}
+			if _, err := r.OnDelete(ctx, kind, uid); err != nil && ctx.Err() == nil {
+				logging.FromContext(ctx).Warn("artwork: a deleted item's artwork was not reaped; the next start's check will", "kind", string(kind), "err", err)
+			}
+		}()
+	}})
+	if err != nil {
+		return fmt.Errorf("artwork: the %s delete handler: %w", kind, err)
+	}
+	return nil
+}
+
+// OnDelete deletes every object of the item kind/uid, both variants of
+// every image: idempotent, an object already gone is no error.
+func (r *Reaper) OnDelete(ctx context.Context, kind commonv1.MediaKind, uid types.UID) (int, error) {
+	if uid == "" {
+		return 0, nil
+	}
+	objects, err := r.Store.List(ctx, string(kind)+"/"+string(uid)+"/")
+	if err != nil {
+		return 0, fmt.Errorf("artwork: list the objects of %s %s: %w", kind, uid, err)
+	}
+	deleted := 0
+	var errs []error
+	for _, o := range objects {
+		if k, u, ok := parseKey(o.Name); !ok || k != kind || u != uid {
+			continue
+		}
+		if err := r.Store.Delete(ctx, o.Name); err != nil && !errors.Is(err, events.ErrObjectNotFound) {
+			errs = append(errs, fmt.Errorf("artwork: delete %s: %w", o.Name, err))
+			continue
+		}
+		deleted++
+	}
+	return deleted, errors.Join(errs...)
+}
+
+// Sweep runs one whole pass over every artwork kind and returns how many
+// objects it deleted. Its error joins every List and Delete that failed;
+// the pass carries on past each.
 func (r *Reaper) Sweep(ctx context.Context) (deleted int, err error) {
+	return r.SweepKinds(ctx, append(slices.Clone(customKinds), libraryKinds...), r.Client)
+}
+
+// SweepKinds is a pass over the objects of kinds, each kind's live items
+// listed through reader.
+func (r *Reaper) SweepKinds(ctx context.Context, kinds []commonv1.MediaKind, reader client.Reader) (deleted int, err error) {
 	ctx, span := tracing.Start(ctx, "artwork.Reaper.Sweep")
 	defer span.End()
 
-	grace := r.Grace
-	if grace <= 0 {
-		grace = DefaultReapGrace
-	}
+	grace := r.grace()
 	objects, err := r.Store.List(ctx, "")
 	if err != nil {
 		tracing.RecordError(span, err)
@@ -190,7 +313,7 @@ func (r *Reaper) Sweep(ctx context.Context) (deleted int, err error) {
 	failed := map[commonv1.MediaKind]bool{}
 	for _, o := range objects {
 		kind, uid, ok := parseKey(o.Name)
-		if !ok {
+		if !ok || !slices.Contains(kinds, kind) {
 			continue
 		}
 		if now.Sub(o.ModTime) < grace || failed[kind] {
@@ -198,7 +321,7 @@ func (r *Reaper) Sweep(ctx context.Context) (deleted int, err error) {
 		}
 		uids, listed := live[kind]
 		if !listed {
-			uids, err = r.liveUIDs(ctx, kind)
+			uids, err = liveUIDs(ctx, reader, kind)
 			if err != nil {
 				failed[kind] = true
 				errs = append(errs, err)
@@ -269,7 +392,7 @@ func parseKey(name string) (commonv1.MediaKind, types.UID, bool) {
 }
 
 // liveUIDs lists every item of kind in every namespace, metadata only.
-func (r *Reaper) liveUIDs(ctx context.Context, kind commonv1.MediaKind) (sets.Set[types.UID], error) {
+func liveUIDs(ctx context.Context, reader client.Reader, kind commonv1.MediaKind) (sets.Set[types.UID], error) {
 	gvk, _ := gvkFor(kind)
 	uids := sets.New[types.UID]()
 	cont := ""
@@ -280,7 +403,7 @@ func (r *Reaper) liveUIDs(ctx context.Context, kind commonv1.MediaKind) (sets.Se
 		if cont != "" {
 			opts = append(opts, client.Continue(cont))
 		}
-		if err := r.Client.List(ctx, list, opts...); err != nil {
+		if err := reader.List(ctx, list, opts...); err != nil {
 			return nil, fmt.Errorf("artwork: list %s: %w", kind, err)
 		}
 		for i := range list.Items {
