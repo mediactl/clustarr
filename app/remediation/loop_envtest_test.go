@@ -183,8 +183,8 @@ func TestAWriterBetweenGatherAndApplyIsNotRolledBack(t *testing.T) {
 	})
 	nam.GatherFn = func(ctx context.Context, _ *remediation.Env, v *remediation.View) (int, error) {
 		if once.CompareAndSwap(false, true) {
-			patch := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"example.com/note":"kept"}}}`))
-			if err := e.Admin.Patch(ctx, v.File.DeepCopy(), patch); err != nil {
+			patch := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+catalogv1alpha1.AnnotationUpgradeable+`":"kept"}}}`))
+			if err := e.As(k8s.ManagerUI.String()).Patch(ctx, v.File.DeepCopy(), patch); err != nil {
 				return 0, err
 			}
 		}
@@ -200,7 +200,7 @@ func TestAWriterBetweenGatherAndApplyIsNotRolledBack(t *testing.T) {
 	assert.Zero(t, effects.Load(), "effects ran after a conflict")
 	e.Pass(t, r, nn)
 	got := e.Get(t, nn)
-	assert.Equal(t, "kept", got.Annotations["example.com/note"])
+	assert.Equal(t, "kept", got.Annotations[catalogv1alpha1.AnnotationUpgradeable])
 	require.NotNil(t, got.Status.Naming)
 	assert.EqualValues(t, 1, effects.Load())
 }

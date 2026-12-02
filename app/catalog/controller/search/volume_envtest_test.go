@@ -92,7 +92,8 @@ func (f *recFixture) comic(t *testing.T, issues int) *catalogv1alpha1.Comic {
 			},
 		}
 		require.NoError(t, f.c.Create(ctx, iss))
-		seedStatus(t, f.c, iss, k8s.ManagerCatalog, map[string]any{"phase": "Wanted", "date": released.UTC().Format(time.RFC3339)})
+		seedStatus(t, f.c, iss, k8s.ManagerCatalog, map[string]any{"phase": "Wanted"})
+		seedStatus(t, f.c, iss, k8s.ManagerCatalogFanout, map[string]any{"date": released.UTC().Format(time.RFC3339)})
 	}
 	require.NoError(t, f.c.Get(ctx, client.ObjectKeyFromObject(co), co))
 	return co

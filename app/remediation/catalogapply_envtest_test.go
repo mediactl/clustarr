@@ -230,7 +230,7 @@ func TestEveryCatalogApplySendsTheDownloads(t *testing.T) {
 			// The deletion path: the transfers finalizer holds the owner while
 			// the downloads stage decides the entries' removal.
 			patch := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"finalizers":["`+catalogv1alpha1.FinalizerTransfers+`"]}}`))
-			require.NoError(t, e.Admin.Patch(t.Context(), obj.DeepCopyObject().(client.Object), patch))
+			require.NoError(t, e.As(k8s.DefaultFieldOwner).Patch(t.Context(), obj.DeepCopyObject().(client.Object), patch))
 			require.NoError(t, e.Admin.Delete(t.Context(), obj.DeepCopyObject().(client.Object)))
 			phase := commonv1.DownloadPhaseDownloading
 			contribution.Store(&itempass.Contribution{DownloadPhase: &phase})

@@ -135,7 +135,8 @@ func (f *fixture) series(t *testing.T, seasons, episodes int) *catalogv1alpha1.S
 				Spec:       catalogv1alpha1.EpisodeSpec{SeriesRef: "breaking-bad", SeasonNumber: int32(s), EpisodeNumber: int32(e)},
 			}
 			require.NoError(t, f.API.Create(f.Ctx, ep))
-			seedStatus(t, f.API, ep, k8s.ManagerCatalog, map[string]any{"phase": "Wanted", "airDate": aired.UTC().Format(time.RFC3339)})
+			seedStatus(t, f.API, ep, k8s.ManagerCatalog, map[string]any{"phase": "Wanted"})
+			seedStatus(t, f.API, ep, k8s.ManagerCatalogSeries, map[string]any{"airDate": aired.UTC().Format(time.RFC3339)})
 			f.Synced(t, ep)
 		}
 	}

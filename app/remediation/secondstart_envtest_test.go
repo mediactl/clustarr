@@ -161,7 +161,7 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 	stop()
 
 	// While no manager runs.
-	e.Annotate(t, changed, "clustarr.io/test-second-start", "1")
+	e.Annotate(t, changed, catalogv1alpha1.AnnotationUpgradeable, "true")
 	mf := &catalogv1alpha1.MediaFile{}
 	mf.Namespace, mf.Name = gone.Namespace, gone.Name
 	require.NoError(t, e.Admin.Delete(ctx, mf))

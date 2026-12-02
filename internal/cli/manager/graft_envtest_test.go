@@ -402,7 +402,7 @@ func TestAGraftedOriginalKeepsItsSpecWhenTheGraftBlockGoes(t *testing.T) {
 	}
 	// The import scan's key: the loop re-stats and re-probes.
 	touched.Annotations[mediafilespec.AnnotationObservedFingerprint] = "after-the-graft-block-went"
-	require.NoError(t, f.c.Patch(ctx, touched, client.MergeFrom(&steady)))
+	require.NoError(t, client.WithFieldOwner(f.c, k8s.ManagerImport.String()).Patch(ctx, touched, client.MergeFrom(&steady)))
 
 	var mf catalogv1alpha1.MediaFile
 	require.Eventually(t, func() bool {

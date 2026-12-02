@@ -102,7 +102,7 @@ func createNonVideoLibrary(t *testing.T, ctx context.Context, c client.Client, n
 		ObjectMeta: metav1.ObjectMeta{Name: lib.issue, Namespace: ns},
 		Spec:       catalogv1alpha1.IssueSpec{ComicRef: lib.comic, Number: "50", CalculatedNumberCentis: 5000},
 	}))
-	status(k8s.PatchStatus(ctx, c, k8s.ManagerCatalog, catalogac.Issue(lib.issue, ns).WithStatus(
+	status(k8s.PatchStatus(ctx, c, k8s.ManagerCatalogFanout, catalogac.Issue(lib.issue, ns).WithStatus(
 		catalogac.IssueStatus().WithDate(metav1.NewTime(time.Date(2018, 7, 4, 0, 0, 0, 0, time.UTC))))))
 
 	eventually(t, 15*time.Second, "every non-video item's metadata to reach the cache", func() bool {

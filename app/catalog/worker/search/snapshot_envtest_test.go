@@ -120,13 +120,17 @@ func TestWorkerSnapshotOfAnAnimeEpisodeWithAFile(t *testing.T) {
 	}))
 
 	airDate := metav1.NewTime(time.Date(2000, 6, 4, 0, 0, 0, 0, time.UTC))
-	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalog,
+	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogSeries,
 		catalogac.Episode("one-piece-s01e37", ns).WithStatus(
 			catalogac.EpisodeStatus().
 				WithTvdbID(4242).
 				WithAirDate(airDate).
 				WithRuntimeMinutes(24).
-				WithAbsoluteNumber(37).
+				WithAbsoluteNumber(37)))
+	require.NoError(t, err)
+	_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalog,
+		catalogac.Episode("one-piece-s01e37", ns).WithStatus(
+			catalogac.EpisodeStatus().
 				WithPhase(catalogv1alpha1.EpisodePhaseCutoffUnmet).
 				WithHasFile(true).
 				WithFileRef("one-piece-s01e37-file")))
@@ -259,9 +263,11 @@ func TestWorkerSearchesASceneMappedEpisodeByItsSceneNumbering(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "ika-musume-s01e13", Namespace: ns},
 		Spec:       catalogv1alpha1.EpisodeSpec{SeriesRef: "ika-musume", SeasonNumber: 1, EpisodeNumber: 13},
 	}))
+	_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalogSeries, catalogac.Episode("ika-musume-s01e13", ns).WithStatus(
+		catalogac.EpisodeStatus().WithAirDate(metav1.NewTime(time.Date(2011, 9, 27, 0, 0, 0, 0, time.UTC)))))
+	require.NoError(t, err)
 	_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalog, catalogac.Episode("ika-musume-s01e13", ns).WithStatus(
-		catalogac.EpisodeStatus().WithAirDate(metav1.NewTime(time.Date(2011, 9, 27, 0, 0, 0, 0, time.UTC))).
-			WithPhase(catalogv1alpha1.EpisodePhaseWanted)))
+		catalogac.EpisodeStatus().WithPhase(catalogv1alpha1.EpisodePhaseWanted)))
 	require.NoError(t, err)
 
 	capture := &targetCapture{}

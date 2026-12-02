@@ -59,7 +59,10 @@ type Env struct {
 	// Admin is an uncached client whose own writes read as manager
 	// "remediationtest" in managedFields; Get reads through it.
 	Admin client.Client
-	Bus   *membus.Bus
+	// raw is the admin client before its field owner: As(manager) names
+	// the share a test's write stands in for.
+	raw client.Client
+	Bus *membus.Bus
 	// Loop is the environment every Reconciler this Env builds shares: a
 	// change to it (Loop.IO, Loop.Bus) reaches reconcilers already built.
 	Loop     *remediation.Env
@@ -100,6 +103,7 @@ func newEnv(t testing.TB, cfg *rest.Config) *Env {
 	e := &Env{
 		Config:   cfg,
 		Admin:    client.WithFieldOwner(admin, "remediationtest"),
+		raw:      admin,
 		Bus:      bus,
 		Recorder: k8sevents.NewFakeRecorder(256),
 	}
@@ -190,8 +194,15 @@ func (e *Env) StatusApplies() []map[string]any {
 	return slices.Clone(e.c.applies)
 }
 
-// Annotate merge-patches one annotation on the MediaFile nn through Admin
-// (field manager remediationtest); an empty value removes it.
+// As is an uncached client writing as manager: a test's stand-in for the
+// share that owns the field it writes (ui for a person's labels and intents,
+// catalog for a MediaFile's status, the default owner for finalizers). A
+// write under Admin's own "remediationtest" owns nothing in production.
+func (e *Env) As(manager string) client.Client { return client.WithFieldOwner(e.raw, manager) }
+
+// Annotate merge-patches one annotation on the MediaFile nn as the share
+// that owns the key (the dead-letter projector's for its key, the ui's
+// otherwise: a person's intent); an empty value removes it.
 func (e *Env) Annotate(t testing.TB, nn types.NamespacedName, key, value string) {
 	t.Helper()
 	var v any = value
@@ -202,7 +213,11 @@ func (e *Env) Annotate(t testing.TB, nn types.NamespacedName, key, value string)
 	require.NoError(t, err)
 	mf := &catalogv1alpha1.MediaFile{}
 	mf.Namespace, mf.Name = nn.Namespace, nn.Name
-	require.NoError(t, e.Admin.Patch(context.Background(), mf, client.RawPatch(types.MergePatchType, b)))
+	owner := k8s.ManagerUI.String()
+	if strings.HasPrefix(key, "clustarr.io/dead-letter") {
+		owner = k8s.ManagerDLQProjector.String()
+	}
+	require.NoError(t, e.As(owner).Patch(context.Background(), mf, client.RawPatch(types.MergePatchType, b)))
 }
 
 // Freeze makes the loop's reader serve obj for nn, as a cache that has not

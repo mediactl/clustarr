@@ -79,7 +79,8 @@ func (f *fixture) comic(t *testing.T, issues int) *catalogv1alpha1.Comic {
 			},
 		}
 		require.NoError(t, f.API.Create(f.Ctx, iss))
-		seedStatus(t, f.API, iss, k8s.ManagerCatalog, map[string]any{"phase": "Wanted", "date": released.UTC().Format(time.RFC3339)})
+		seedStatus(t, f.API, iss, k8s.ManagerCatalog, map[string]any{"phase": "Wanted"})
+		seedStatus(t, f.API, iss, k8s.ManagerCatalogFanout, map[string]any{"date": released.UTC().Format(time.RFC3339)})
 		f.Synced(t, iss)
 	}
 	seedStatus(t, f.API, co, k8s.ManagerCatalog, map[string]any{"missingChildCount": int64(issues)})
