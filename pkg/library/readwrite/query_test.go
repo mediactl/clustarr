@@ -20,7 +20,11 @@ package readwrite_test
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"sort"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,6 +51,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/library/libindex"
 	"github.com/mediactl/clustarr/pkg/library/queried"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
@@ -64,6 +69,7 @@ type queryRig struct {
 	other   *readwrite.Client // a writer the queried client is not told of
 	cache   *bytecache.Cache
 	indexer *libindex.Indexer
+	query   *library.Query
 }
 
 func shelf(o client.Object) []string {
@@ -91,6 +97,7 @@ func newQueryRig(t *testing.T) *queryRig {
 	inner := fake.NewClientBuilder().WithScheme(scheme).Build()
 	r.c = readwrite.NewClient(inner, st, true, "clustarr")
 	r.c.WithQuery(q)
+	r.query = q
 	r.other = readwrite.NewClient(inner, st, false, "clustarr")
 	return r
 }
@@ -533,4 +540,37 @@ func TestNoPassMutatesAMemoisedList(t *testing.T) {
 	require.Len(t, found, 1, "a write beneath a kept item went unseen")
 	assert.Contains(t, found[0], "Issue")
 	assert.Contains(t, found[0], "TestNoPassMutatesAMemoisedList", "the violation names the caller that listed it")
+}
+
+// TestAListWaitingOnAnUnbuiltIndexSaysSoOnce (the architect, 2026-12-02):
+// off the leader a list by an index waits until the manager's indexer has
+// built it -- a fresh install's agents and ui wait for the manager's first
+// build -- and a wait that says nothing looks like a hang. After a while it
+// is logged once, naming the kind and the index; it goes on waiting.
+// Falsify by not logging, or logging at every poll.
+func TestAListWaitingOnAnUnbuiltIndexSaysSoOnce(t *testing.T) {
+	r := newQueryRig(t) // the indexer is never run: the shelf index is never built
+	r.query.WaitLogAfter = 200 * time.Millisecond
+	var logged strings.Builder
+	ctx, cancel := context.WithTimeout(logging.NewContext(t.Context(), slog.New(slog.NewTextHandler(&lockedWriter{w: &logged}, nil))), 3500*time.Millisecond)
+	defer cancel()
+	var l catalogv1.IssueList
+	err := r.c.List(ctx, &l, client.MatchingFields{"shelf": "saga:true"})
+	require.Error(t, err, "the list read an index never built")
+	out := logged.String()
+	assert.Equal(t, 1, strings.Count(out, "waits for an index"), "the wait was not said once: %s", out)
+	assert.Contains(t, out, "Issue")
+	assert.Contains(t, out, "shelf")
+}
+
+// lockedWriter is a writer the log's handler and the test share.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
