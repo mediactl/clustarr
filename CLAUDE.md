@@ -119,8 +119,6 @@ Full text and guard tests: `docs/claude/invariants.md`.
 - **Cap every status list** with `+kubebuilder:validation:MaxItems`.
 - **The manager couples through Kubernetes watches; agents through NATS only.**
   Only the manager ensures the NATS topology; subscriptions bind, never create.
-  One exception: the manager tells cluster-plex what no metadata agent can set
-  (ADR-0027, `pkg/plexitems`); data for Plex is pushed there, never read by it.
 - **One domain per agent process**; every container names its binary; no image
   ships `ffmpeg`, `ffprobe` or `par2`; no production code starts a process
   (except the usenet engine's `par2` until par2go lands; the trailers agent

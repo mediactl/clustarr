@@ -511,7 +511,6 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 	steps := []step{
 		{"catalog", func() error {
 			return catalogmanager.Register(mgr, bus, catalogmanager.Options{
-				PlexItemsURL: o.PlexItemsURL, PlexTokenSecret: o.PlexTokenSecret,
 				Library: o.libraryStore,
 				Options: o.Options, DLQProjector: p.projector, Artwork: p.artwork,
 				Inbox:   p.inbox,
