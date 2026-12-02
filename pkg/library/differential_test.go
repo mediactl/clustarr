@@ -36,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/ownership"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
 
@@ -82,7 +83,7 @@ func (a apiserverSide) patch(name string, mergePatch map[string]any, manager str
 func (a apiserverSide) jsonPatch(name string, ops []map[string]any) (*unstructured.Unstructured, error) {
 	raw, err := json.Marshal(ops)
 	require.NoError(a.t, err)
-	return a.ri.Patch(a.t.Context(), name, types.JSONPatchType, raw, metav1.PatchOptions{FieldManager: "catalog"})
+	return a.ri.Patch(a.t.Context(), name, types.JSONPatchType, raw, metav1.PatchOptions{FieldManager: ownership.DefaultOwner})
 }
 
 func (a apiserverSide) apply(obj map[string]any, manager string, status bool) (*unstructured.Unstructured, error) {
@@ -121,7 +122,9 @@ func (s storeSide) patch(name string, mergePatch map[string]any, manager string,
 func (s storeSide) jsonPatch(name string, ops []map[string]any) (*unstructured.Unstructured, error) {
 	raw, err := json.Marshal(ops)
 	require.NoError(s.t, err)
-	return s.st.PatchJSON(s.t.Context(), s.sch, diffNamespace, name, raw, "catalog", false)
+	// The manager consumes an intent annotation as the default owner (the
+	// ownership table's consumer of the ui's intents).
+	return s.st.PatchJSON(s.t.Context(), s.sch, diffNamespace, name, raw, ownership.DefaultOwner, false)
 }
 
 func (s storeSide) apply(obj map[string]any, manager string, status bool) (*unstructured.Unstructured, error) {
@@ -214,8 +217,25 @@ func both(t *testing.T, a, s side, name string, step func(side) (*unstructured.U
 	return liveA, liveS
 }
 
-func startDifferential(t *testing.T, crdFile string) (apiserverSide, storeSide) {
+// differentialReference is what the store side is held to: a real
+// apiserver ("apiserver"), or the JSON storage on Postgres alone ("json"),
+// which runs the apiserver's field manager and status strategy code and is
+// what talos runs -- the native storage's suites run against it without
+// envtest.
+var differentialReference = "apiserver"
+
+func startDifferential(t *testing.T, crdFile string) (side, storeSide) {
 	t.Helper()
+	if differentialReference == "json" {
+		pg := librarytest.Start(t)
+		raw, err := os.ReadFile(crdFile)
+		require.NoError(t, err)
+		sch, err := library.NewSchema(raw)
+		require.NoError(t, err)
+		ref := pg.StoreWith(t, library.Options{Schemas: library.Schemas{sch.GVK.GroupKind(): sch}})
+		st := librarytest.Start(t).StoreWith(t, library.Options{Schemas: library.Schemas{sch.GVK.GroupKind(): sch}, Storage: differentialStorage})
+		return storeSide{t: t, st: ref, sch: sch}, storeSide{t: t, st: st, sch: sch}
+	}
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		if os.Getenv("CLUSTARR_REQUIRE_TOOLS") == "1" {
 			t.Fatal("KUBEBUILDER_ASSETS is unset and CLUSTARR_REQUIRE_TOOLS=1")
@@ -311,8 +331,7 @@ func TestIssueWritesMatchTheAPIServer(t *testing.T) {
 	})
 	both(t, a, s, name, func(x side) (*unstructured.Unstructured, error) {
 		return x.apply(issue(map[string]any{"status": map[string]any{
-			"lastSearchedAt": "2026-11-26T01:00:00Z",
-			"conditions":     []any{condition("SearchFailed", "True", "NoResults")},
+			"lastSearchedAt": "2026-11-26T01:00:00Z", "lastLiveSearchAt": "2026-11-26T01:00:00Z",
 		}}), "catalog-grab", true)
 	})
 
@@ -320,21 +339,20 @@ func TestIssueWritesMatchTheAPIServer(t *testing.T) {
 	before, _ := s.get(name)
 	_, afterStore := both(t, a, s, name, func(x side) (*unstructured.Unstructured, error) {
 		return x.apply(issue(map[string]any{"status": map[string]any{
-			"lastSearchedAt": "2026-11-26T01:00:00Z",
-			"conditions":     []any{condition("SearchFailed", "True", "NoResults")},
+			"lastSearchedAt": "2026-11-26T01:00:00Z", "lastLiveSearchAt": "2026-11-26T01:00:00Z",
 		}}), "catalog-grab", true)
 	})
 	assert.Equal(t, before.GetResourceVersion(), afterStore.GetResourceVersion(), "an apply that changes nothing takes no version")
 
-	t.Log("a manager stops sending a field and a condition: both are released")
+	t.Log("a manager stops sending a field: it is released")
 	both(t, a, s, name, func(x side) (*unstructured.Unstructured, error) {
 		return x.apply(issue(map[string]any{"status": map[string]any{"lastSearchedAt": "2026-11-26T02:00:00Z"}}), "catalog-grab", true)
 	})
 
-	t.Log("an apply takes a field another manager owns")
+	t.Log("a manager applies its part again, changed (every write is within its share: the ownership table)")
 	both(t, a, s, name, func(x side) (*unstructured.Unstructured, error) {
 		return x.apply(issue(map[string]any{"status": map[string]any{
-			"phase": "Downloading", "observedGeneration": int64(1), "hasFile": false, "title": "Chapter 1",
+			"phase": "Downloading", "observedGeneration": int64(1), "hasFile": false,
 			"conditions": []any{condition("Ready", "False", "Downloading")},
 		}}), "catalog", true)
 	})
@@ -350,7 +368,7 @@ func TestIssueWritesMatchTheAPIServer(t *testing.T) {
 	t.Log("the ui patches an annotation and a spec field: a new generation")
 	both(t, a, s, name, func(x side) (*unstructured.Unstructured, error) {
 		return x.patch(name, map[string]any{
-			"metadata": map[string]any{"annotations": map[string]any{"download.clustarr.io/search": "1700000000000"}},
+			"metadata": map[string]any{"annotations": map[string]any{"catalog.clustarr.io/search": "1700000000000"}},
 			"spec":     map[string]any{"monitored": false},
 		}, "clustarr-ui", false)
 	})
@@ -358,7 +376,7 @@ func TestIssueWritesMatchTheAPIServer(t *testing.T) {
 	t.Log("a patch of an annotation alone keeps the generation; a patch to status through the main resource changes nothing")
 	both(t, a, s, name, func(x side) (*unstructured.Unstructured, error) {
 		return x.patch(name, map[string]any{
-			"metadata": map[string]any{"annotations": map[string]any{"download.clustarr.io/search": nil, "x": "y"}},
+			"metadata": map[string]any{"annotations": map[string]any{"catalog.clustarr.io/search": nil, ownership.AnnotationReplay: "y"}},
 			"status":   map[string]any{"phase": "Imported"},
 		}, "clustarr-ui", false)
 	})
@@ -366,8 +384,8 @@ func TestIssueWritesMatchTheAPIServer(t *testing.T) {
 	t.Log("a JSON patch consumes an annotation while it holds the value handled, and is refused once it does not")
 	consume := func(value string) []map[string]any {
 		return []map[string]any{
-			{"op": "test", "path": "/metadata/annotations/x", "value": value},
-			{"op": "remove", "path": "/metadata/annotations/x"},
+			{"op": "test", "path": "/metadata/annotations/clustarr.io~1replay", "value": value},
+			{"op": "remove", "path": "/metadata/annotations/clustarr.io~1replay"},
 		}
 	}
 	both(t, a, s, name, func(x side) (*unstructured.Unstructured, error) { return x.jsonPatch(name, consume("z")) })
@@ -417,7 +435,7 @@ func TestIssueWritesMatchTheAPIServer(t *testing.T) {
 		return x.apply(issue(map[string]any{"status": map[string]any{"conditions": conds}}), "catalog", true)
 	})
 	both(t, a, s, name, func(x side) (*unstructured.Unstructured, error) {
-		return x.patch(name, map[string]any{"status": map[string]any{"volume": "0123456789012345678901234567890123456789"}}, "catalog", true)
+		return x.patch(name, map[string]any{"status": map[string]any{"volume": "0123456789012345678901234567890123456789"}}, "catalog-fanout", true)
 	})
 
 	t.Log("an applied configuration is read as YAML, which takes no raw C1 control character; a patch is JSON and takes it")
@@ -425,7 +443,7 @@ func TestIssueWritesMatchTheAPIServer(t *testing.T) {
 		return x.apply(issue(map[string]any{"status": map[string]any{"title": "Chapter \u0096 One", "sourceID": "4000-1", "date": "2012-03-14T00:00:00Z"}}), "catalog-fanout", true)
 	})
 	both(t, a, s, name, func(x side) (*unstructured.Unstructured, error) {
-		return x.patch(name, map[string]any{"status": map[string]any{"overview": "The \u0096 Will"}}, "kubectl-edit", true)
+		return x.patch(name, map[string]any{"status": map[string]any{"overview": "The \u0096 Will"}}, "catalog-fanout", true) // a hand repair writes as the owner
 	})
 
 	t.Log("an immutable field: comicRef")
@@ -440,7 +458,7 @@ func TestIssueWritesMatchTheAPIServer(t *testing.T) {
 		live.SetManagedFields(nil) // a cached object carries none
 		live.SetLabels(map[string]string{"catalog.clustarr.io/kind": "issue", "a": "b"})
 		require.NoError(t, unstructured.SetNestedField(live.Object, "Sideways", "status", "phase")) // dropped: the main resource
-		return x.update(live, "clustarr", false)
+		return x.update(live, "clustarr-ui", false)                                                 // the labels are the ui's
 	})
 
 	t.Log("a status update keeps everything but status")
@@ -450,7 +468,7 @@ func TestIssueWritesMatchTheAPIServer(t *testing.T) {
 		live.SetManagedFields(nil)
 		live.SetLabels(nil)
 		require.NoError(t, unstructured.SetNestedField(live.Object, "The Will", "status", "overview"))
-		return x.update(live, "kubectl-edit", true)
+		return x.update(live, "catalog-fanout", true) // the overview's owner
 	})
 
 	t.Log("a delete under a finalizer marks the object; removing the finalizer removes it")
@@ -491,6 +509,25 @@ func TestIssueWritesMatchTheAPIServerNative(t *testing.T) {
 // TestEveryKindsWritesMatchTheAPIServerNative is the kinds' suite native.
 func TestEveryKindsWritesMatchTheAPIServerNative(t *testing.T) {
 	withNativeDifferential(t, TestEveryKindsWritesMatchTheAPIServer)
+}
+
+// TestIssueWritesMatchTheJSONStoreNative and the kinds' twin run the
+// apiserver suites' sequences -- finalizer deletes, preconditions, the
+// status strategy, generations -- with the native storage held to the JSON
+// storage, on Postgres alone.
+func TestIssueWritesMatchTheJSONStoreNative(t *testing.T) {
+	withJSONReference(t, func(t *testing.T) { withNativeDifferential(t, TestIssueWritesMatchTheAPIServer) })
+}
+
+func TestEveryKindsWritesMatchTheJSONStoreNative(t *testing.T) {
+	withJSONReference(t, func(t *testing.T) { withNativeDifferential(t, TestEveryKindsWritesMatchTheAPIServer) })
+}
+
+func withJSONReference(t *testing.T, f func(*testing.T)) {
+	prev := differentialReference
+	differentialReference = "json"
+	t.Cleanup(func() { differentialReference = prev })
+	f(t)
 }
 
 func withNativeDifferential(t *testing.T, f func(*testing.T)) {

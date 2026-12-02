@@ -356,7 +356,7 @@ func TestSelectorListsMatchTheAPIServer(t *testing.T) {
 		{label: "tier=gold", field: "status.transcode.phase=Running"},
 	} {
 		t.Run(c.field+"|"+c.label, func(t *testing.T) {
-			fromAPI, err := a.ri.List(t.Context(), metav1.ListOptions{FieldSelector: c.field, LabelSelector: c.label})
+			fromAPI, err := a.(apiserverSide).ri.List(t.Context(), metav1.ListOptions{FieldSelector: c.field, LabelSelector: c.label})
 			require.NoError(t, err)
 			var want []string
 			for _, it := range fromAPI.Items {
@@ -374,7 +374,7 @@ func TestSelectorListsMatchTheAPIServer(t *testing.T) {
 	}
 
 	t.Log("a field the kind does not offer is refused by both")
-	_, errA := a.ri.List(t.Context(), metav1.ListOptions{FieldSelector: "status.probeHash=abc"})
+	_, errA := a.(apiserverSide).ri.List(t.Context(), metav1.ListOptions{FieldSelector: "status.probeHash=abc"})
 	sel, err := fields.ParseSelector("status.probeHash=abc")
 	require.NoError(t, err)
 	var typed catalogv1.MediaFileList

@@ -248,6 +248,12 @@ Until the cutover, the differential suites keep running against a real apiserver
 
 After the cutover they become tests of our own semantics.
 
+Two rules are kept only for equivalence with the deployed store (server-side apply), because callers may lean on what it does:
+- an applied null is judged with its nulls (`decodeApplied`): one the schema does not take is Invalid;
+- a release that leaves nothing held under its root nulls the root (`emptiedRoot`), which the schema refuses. An empty granular list holds nothing up; an empty atomic list does.
+
+After the JSON storage is deleted (N14), each is either dropped or kept on purpose, not by inertia.
+
 `ApplySemanticsVersion` is raised and `library.applied` dropped at the cutover. Whether `ApplyMemo` still pays for itself is measured afterwards (§8), because an unchanged apply is now a diff of rows in Go.
 
 ## 4. The `library_v1` contract

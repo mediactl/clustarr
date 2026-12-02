@@ -41,8 +41,18 @@ type kindLife struct {
 	// writer (the ownership table).
 	managerB  string
 	specPatch map[string]any // allowed: a new generation
-	badPatch  map[string]any // refused: an immutable field, or a rule
-	badStatus map[string]any // refused by the schema's values
+	// specManager patches the spec: the ui, but for a MediaFile, whose
+	// spec is import's.
+	specManager string
+	badPatch    map[string]any // refused: an immutable field, or a rule
+	badStatus   map[string]any // refused by the schema's values
+}
+
+func (l kindLife) specWriter() string {
+	if l.specManager != "" {
+		return l.specManager
+	}
+	return "clustarr-ui"
 }
 
 func (l kindLife) writerB() string {
@@ -55,11 +65,12 @@ func (l kindLife) writerB() string {
 var kindLives = []kindLife{
 	{
 		kind: "MediaFile", file: "catalog.clustarr.io_mediafiles.yaml",
-		spec:      map[string]any{"mediaRef": map[string]any{"kind": "episode", "name": "show-s01e01"}, "path": "/data/media/tv/Show/S01E01.mkv"},
-		statusA:   map[string]any{"probeHash": "abc", "conditions": []any{cond("Ready", "True")}},
-		statusB:   map[string]any{"probeHash": "abc", "conditions": []any{cond("Ready", "True")}, "graftTag": "g1"},
-		managerB:  "catalog",
-		specPatch: map[string]any{"path": "/data/media/tv/Show/Season 01/S01E01.mkv"},
+		spec:        map[string]any{"mediaRef": map[string]any{"kind": "episode", "name": "show-s01e01"}, "path": "/data/media/tv/Show/S01E01.mkv"},
+		statusA:     map[string]any{"probeHash": "abc", "conditions": []any{cond("Ready", "True")}},
+		statusB:     map[string]any{"probeHash": "abc", "conditions": []any{cond("Ready", "True")}, "graftTag": "g1"},
+		managerB:    "catalog",
+		specPatch:   map[string]any{"path": "/data/media/tv/Show/Season 01/S01E01.mkv"},
+		specManager: "import-worker",
 		// mediaRef's kind and name are immutable; and a track needs kind album.
 		badPatch:  map[string]any{"mediaRef": map[string]any{"kind": "episode", "name": "show-s01e02"}},
 		badStatus: map[string]any{"transcode": map[string]any{"phase": "Sideways"}},
@@ -140,7 +151,7 @@ func TestEveryKindsWritesMatchTheAPIServer(t *testing.T) {
 				return x.apply(object(map[string]any{"status": life.statusB}), life.writerB(), true)
 			})
 			step("a spec patch: a new generation", func(x side) (*unstructured.Unstructured, error) {
-				return x.patch(name, map[string]any{"spec": life.specPatch}, "clustarr-ui", false)
+				return x.patch(name, map[string]any{"spec": life.specPatch}, life.specWriter(), false)
 			})
 			refused := func(what string, f func(side) (*unstructured.Unstructured, error)) {
 				t.Helper()
@@ -153,7 +164,7 @@ func TestEveryKindsWritesMatchTheAPIServer(t *testing.T) {
 				step(what, f)
 			}
 			refused("a spec patch the kind refuses", func(x side) (*unstructured.Unstructured, error) {
-				return x.patch(name, map[string]any{"spec": life.badPatch}, "clustarr-ui", false)
+				return x.patch(name, map[string]any{"spec": life.badPatch}, life.specWriter(), false)
 			})
 			refused("a status value the schema refuses", func(x side) (*unstructured.Unstructured, error) {
 				return x.apply(object(map[string]any{"status": life.badStatus}), "catalog", true)

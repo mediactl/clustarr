@@ -98,7 +98,8 @@ func decode(sch *Schema, u *unstructured.Unstructured) {
 
 // decodeApplied is decode for the object an apply composes: its nulls are
 // kept, so a null the schema does not take is refused as it is by the
-// apiserver's apply.
+// apiserver's apply. Kept for equivalence with the JSON storage through the
+// cutover; after N14 it is dropped or kept on purpose, not by inertia.
 func decodeApplied(sch *Schema, u *unstructured.Unstructured) {
 	structuralpruning.Prune(u.Object, sch.structural, true)
 	applyDefaults(u.Object, sch.structural)
@@ -237,8 +238,14 @@ func (s *Store) Patch(ctx context.Context, sch *Schema, namespace, name string, 
 		return nil, apierrors.NewBadRequest("library: a merge patch of an object is an object")
 	}
 	if s.storage == StorageNative {
+		// A version or uid the patch names is its precondition, as the
+		// patched object's is to the apiserver.
+		md, _ := patchMap["metadata"].(map[string]any)
+		rv, _ := md["resourceVersion"].(string)
+		uid, _ := md["uid"].(string)
 		return s.writeNative(ctx, sch, namespace, name, nativeWrite{
 			op: ownership.OpMergePatch, share: writerShare(manager, status), body: runtime.DeepCopyJSON(patchMap), status: status,
+			rv: rv, uid: types.UID(uid),
 		})
 	}
 	w := &ObservedWrite{Op: WriteMergePatch, Manager: manager, Status: status, Body: runtime.DeepCopyJSON(patchMap)}

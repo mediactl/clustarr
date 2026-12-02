@@ -18,6 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package library
 
 import (
+	"github.com/mediactl/clustarr/pkg/library/ownership"
+
 	"context"
 
 	"github.com/jackc/pgx/v5"
@@ -98,6 +100,12 @@ func (s *Store) InsertNativeForTest(ctx context.Context, sch *Schema, u *unstruc
 // GetNativeForTest is getNative.
 func (s *Store) GetNativeForTest(ctx context.Context, sch *Schema, namespace, name string) (*unstructured.Unstructured, error) {
 	return s.getNative(ctx, sch, namespace, name)
+}
+
+// HoldersNativeForTest is the holders of a native object's shared paths.
+func (s *Store) HoldersNativeForTest(ctx context.Context, sch *Schema, namespace, name string) (ownership.Holders, error) {
+	_, h, err := s.getNativeHeld(ctx, sch, namespace, name)
+	return h, err
 }
 
 // ListNativeForTest is listNative's objects, by name in uid order, and the

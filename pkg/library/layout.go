@@ -155,7 +155,7 @@ func (l *Layout) SelectableColumn(path string) (string, bool) {
 // Layout is the kind's native layout.
 func (s *Schema) Layout() (*Layout, error) {
 	b := &layoutBuilder{kind: s.GVK.Kind, table: s.Table, shared: map[string]bool{}}
-	for _, r := range ownership.Default().Rules(s.GVK.Kind) {
+	for _, r := range ownershipTable.Rules(s.GVK.Kind) {
 		if r.Class == ownership.Shared {
 			b.shared[r.Path] = true
 		}
