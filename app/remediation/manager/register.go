@@ -90,6 +90,9 @@ type Options struct {
 	AuditPeriod time.Duration
 	// StartMode is how the start finds its work (--remediation-start, D1).
 	StartMode remediation.StartMode
+	// Library, when set, feeds the loop's library kinds from their change
+	// feeds in place of informers (E2).
+	Library *library.Store
 	// StartGate is the start gate shared with the intake (D3); nil is the
 	// loop's own. ResetConsumers resets the consumers it holds (D7).
 	StartGate      *remediation.StartGate
@@ -274,6 +277,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	}
 	r.Progress, r.Start, r.AuditPeriod, r.IndexCheck = o.Progress, o.Start, o.AuditPeriod, o.IndexCheck
 	r.ResetConsumers = o.ResetConsumers
+	r.Library = o.Library
 	if o.Book != nil {
 		// The loop's passes render the delivery book into status: an
 		// advisory it recorded is acked once its object's pass has (D6).

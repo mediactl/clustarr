@@ -182,6 +182,9 @@ type wakeTable struct {
 	mode    StartMode
 	gate    *StartGate
 	planned chan map[Key]string
+	// feeds says the library kinds are fed by their change feeds (E2): a
+	// full start's every key then comes from its plan, not an initial list.
+	feeds bool
 }
 
 // StartMode is how a manager's start finds its work (--remediation-start;

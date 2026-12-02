@@ -22,6 +22,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/priorityqueue"
 	"sigs.k8s.io/controller-runtime/pkg/event"
@@ -30,6 +32,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/remediation"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/naming/catalogctx"
 )
 
@@ -135,4 +138,81 @@ func TestAnAudiobookPartWakesItsSiblingsWhenTheOrderMoves(t *testing.T) {
 	h.Create(ctx, event.TypedCreateEvent[client.Object]{Object: movie}, q)
 	h.Delete(ctx, event.TypedDeleteEvent[client.Object]{Object: movie}, q)
 	assert.Empty(t, q.added, "a movie's file is no part")
+}
+
+// TestThePartFeedWakesWhatTheWatchDid (the ADR-0025 batch, E2): the part
+// wake on the MediaFile feed wakes, for each transition -- a part appearing,
+// re-keyed, moved to another audiobook, its path moved, a status-only
+// update, gone (with its object, and found by the anti-join with only what
+// was kept) -- the siblings the informer's handler woke.
+func TestThePartFeedWakesWhatTheWatchDid(t *testing.T) {
+	c := nonVideoFixture(t)
+	h := audiobookPartWakes(c)
+	projs, feed := audiobookPartFeed(c)
+	ctx := t.Context()
+	part := func(audiobook, path string, index int32) *catalogv1alpha1.MediaFile {
+		return &catalogv1alpha1.MediaFile{ObjectMeta: nvMeta("guards-audio-03"), Spec: catalogv1alpha1.MediaFileSpec{
+			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: audiobook}, Path: path, PartIndex: index,
+		}}
+	}
+	third := part("guards-audio", "/data/guards-audio-03", 1003)
+	event := func(typ watch.EventType, old, nw client.Object) libfeed.Event {
+		obj := nw
+		if obj == nil {
+			obj = old
+		}
+		e := libfeed.Event{Type: typ, Key: types.NamespacedName{Namespace: obj.GetNamespace(), Name: obj.GetName()}, Object: obj, Changed: map[string]bool{}}
+		for _, p := range projs {
+			if typ != watch.Modified || p.Of(old) != p.Of(nw) {
+				e.Changed[p.Name] = true
+				if p.Keep && typ != watch.Added {
+					e.Previous = map[string]string{p.Name: p.Of(old)}
+				}
+			}
+		}
+		return e
+	}
+	for _, tc := range []struct {
+		name    string
+		typ     watch.EventType
+		old, nw *catalogv1alpha1.MediaFile
+	}{
+		{"appeared", watch.Added, nil, third},
+		{"re-keyed", watch.Modified, third, part("guards-audio", "/data/guards-audio-03", 1001)},
+		{"moved to another audiobook", watch.Modified, third, part("other", "/data/guards-audio-03", 1003)},
+		{"its path moved", watch.Modified, third, part("guards-audio", "/data/guards-audio-03b", 1003)},
+		{"status only", watch.Modified, third, func() *catalogv1alpha1.MediaFile { m := third.DeepCopy(); m.Status.ProbeHash = "p"; return m }()},
+		{"gone", watch.Deleted, third, nil},
+	} {
+		iq, fq := newWakeQueue(), newWakeQueue()
+		switch tc.typ {
+		case watch.Added:
+			h.Create(ctx, eventCreate(tc.nw), iq)
+			feed(ctx, event(tc.typ, nil, tc.nw), fq)
+		case watch.Modified:
+			h.Update(ctx, eventUpdate(tc.old, tc.nw), iq)
+			feed(ctx, event(tc.typ, tc.old, tc.nw), fq)
+		case watch.Deleted:
+			h.Delete(ctx, eventDelete(tc.old), iq)
+			feed(ctx, event(tc.typ, tc.old, nil), fq)
+			gone := event(tc.typ, tc.old, nil)
+			gone.Object = nil
+			aq := newWakeQueue()
+			feed(ctx, gone, aq)
+			assert.Equal(t, iq.added, aq.added, "gone, found by the anti-join")
+		}
+		assert.Equal(t, iq.added, fq.added, tc.name)
+	}
+}
+
+func eventCreate(o client.Object) event.TypedCreateEvent[client.Object] {
+	return event.TypedCreateEvent[client.Object]{Object: o}
+}
+
+func eventUpdate(old, nw client.Object) event.TypedUpdateEvent[client.Object] {
+	return event.TypedUpdateEvent[client.Object]{ObjectOld: old, ObjectNew: nw}
+}
+
+func eventDelete(o client.Object) event.TypedDeleteEvent[client.Object] {
+	return event.TypedDeleteEvent[client.Object]{Object: o}
 }

@@ -31,6 +31,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
@@ -53,6 +56,9 @@ import (
 type kindWatch struct {
 	cache cache.Cache
 	mux   *watchMux
+	// lib feeds a library kind from its change feed (E2); nil watches it
+	// through the cache's informer.
+	lib *library.Store
 
 	mu sync.Mutex
 	// reg is the handler's registration with the informer, once made: it
@@ -71,6 +77,9 @@ const informerRetry = 10 * time.Second
 // Start registers the kind's handler with its informer. It returns at
 // once; WaitForSync waits for the initial list.
 func (k *kindWatch) Start(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
+	if k.lib != nil && k.mux != nil && k.mux.row {
+		return k.startFeed(ctx, q)
+	}
 	if k.cache == nil || k.mux == nil {
 		return errors.New("remediation: a kind's watch needs a cache and a handler")
 	}
@@ -208,3 +217,47 @@ func (e *muxEvents) OnDelete(obj any) {
 func (e *muxEvents) unreadable(what string, obj any) {
 	logging.FromContext(logging.Subsystem(e.ctx, "remediation")).Error("remediation: a watch event carried no object", "event", what, "kind", e.mux.kind, "type", fmt.Sprintf("%T", obj))
 }
+
+// startFeed watches a library kind through its change feed (E2): from the
+// head, with no initial list -- what changed while no manager ran is the
+// start's plan's -- every source answering from its projections. The kind
+// counts as listed, and the watch as synced, at once.
+func (k *kindWatch) startFeed(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
+	var projs []libfeed.Projection
+	seen := map[string]bool{}
+	for _, s := range k.mux.subs {
+		if s.feedErr != nil {
+			return s.feedErr
+		}
+		for _, p := range s.projections {
+			if !seen[p.Name] {
+				seen[p.Name] = true
+				projs = append(projs, p)
+			}
+		}
+	}
+	sch := k.lib.Schemas().For(catalogv1alpha1.GroupVersion.WithKind(k.mux.kind))
+	if sch == nil {
+		return fmt.Errorf("remediation: %s is no library kind", k.mux.kind)
+	}
+	src := libfeed.Source(libfeed.SourceOptions[Key]{
+		Store: k.lib, Schema: sch, Consumer: "loop", Projections: projs,
+		New:    func() client.Object { return k.mux.obj.DeepCopyObject().(client.Object) },
+		Handle: k.mux.feedEvent,
+	})
+	if err := src.Start(ctx, q); err != nil {
+		return err
+	}
+	k.mux.w.listedFeed(k.mux.src)
+	k.mu.Lock()
+	k.reg = feedSynced{}
+	k.mu.Unlock()
+	k.started = make(chan error)
+	close(k.started)
+	return nil
+}
+
+// feedSynced is a feed's registration: synced from its start.
+type feedSynced struct{}
+
+func (feedSynced) HasSynced() bool { return true }
