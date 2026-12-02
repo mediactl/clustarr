@@ -120,6 +120,8 @@ func startCountingNATS(t *testing.T) *natsserver.Server {
 		StoreDir:   t.TempDir(),
 		NoLog:      true,
 		NoSigs:     true,
+		// The topology's reservations, not the host's free disk.
+		JetStreamMaxStore: 64 << 30,
 	})
 	require.NoError(t, err)
 	go srv.Start()
