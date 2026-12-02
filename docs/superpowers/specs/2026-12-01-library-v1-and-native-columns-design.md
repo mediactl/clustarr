@@ -20,7 +20,7 @@
 
 **The order (§8):**
 1. the census, which is done (§3.1);
-2. observe mode on talos for a week;
+2. the ownership table and observe mode, built and tested (no week of observation: the owner, 2026-12-01);
 3. the build;
 4. a rehearsal on kind with a dump of talos;
 5. one cold cutover;
@@ -232,10 +232,7 @@ Beside every write, today's store records:
 
 It refuses nothing, and changes nothing that is written.
 
-**The exit, before the cutover:**
-- a full week on talos with zero violations;
-- zero divergences, except releases the census predicted, each listed;
-- every table entry either seen writing or exercised by a named test. Audiobook and Issue have no objects on talos, and the ui's edits are rare.
+**The exit, before the cutover: waived by the owner** (2026-12-01: "Skip watching talos for a week - move on to step 2", then "We should also skip the 'observe week' for step 2"). Nothing waits on observation. The proof of the static rules before the cutover is the tests of §3.5, step 1's sequences, and the conversion's checks (§5.4). The observer rides main's next roll as information only, and goes at the cutover.
 
 ### 3.5 Proved equivalent once
 
@@ -406,7 +403,7 @@ Writes run at READ COMMITTED, under the parent row's lock.
 | Step | What | Lands |
 |---|---|---|
 | 0 | The census (§3.1) | done |
-| 1 | The ownership table, its guards, and the observe-mode checker in today's store (§3.4) | the next manager roll, then a week of zero violations |
+| 1 | The ownership table, its guards, and the observe-mode checker in today's store (§3.4) | built and tested; rides main's next roll as information, no week (owner, 2026-12-01) |
 | 2 | The layout generator, the codec, the typed reader, reads, writes with static ownership, the feed, soft deletes, grants, `migrate`'s checks, `library_v1`, cluster-plex's reader, the conversion script and checks, and the tests | built together, held behind the cutover |
 | 3 | The rehearsal on kind (§5.7) | kind |
 | 4 | The cutover (§5) | talos, cold |
