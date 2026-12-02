@@ -708,6 +708,12 @@ const (
 	// before. The BacklogSearch controller lists a namespace's backlog by
 	// it.
 	BacklogIndex = "remediation.item.backlog"
+	// BacklogOldestIndex is BacklogIndex with the item's last live search:
+	// "<reason>/<status.lastLiveSearchAt, RFC 3339 UTC, whole seconds>",
+	// the zero time for none, so its values read in byte order are the
+	// oldest first -- a BacklogSearch cycle reads only its picks by it
+	// (Store.IndexFirst; the ADR-0025 batch, A1-20).
+	BacklogOldestIndex = "remediation.item.backlogOldest"
 	// ReplaceableIndex is an Episode's series while the Episode holds a
 	// file a whole release replaces (ReplaceableValues). A Series' search
 	// pass asks it whether a season of such files could be due a pack
@@ -766,6 +772,20 @@ func BacklogValues(o client.Object) []string {
 		return nil
 	}
 	return []string{string(c.Reason)}
+}
+
+// BacklogOldestValues is BacklogOldestIndex's extractor: BacklogValues'
+// reason and the item's last live search, fixed width.
+func BacklogOldestValues(o client.Object) []string {
+	reasons := BacklogValues(o)
+	if len(reasons) == 0 {
+		return nil
+	}
+	at := time.Time{}
+	if t := LastLiveSearchAt(o); t != nil {
+		at = t.Time
+	}
+	return []string{reasons[0] + "/" + at.UTC().Truncate(time.Second).Format("2006-01-02T15:04:05Z")}
 }
 
 // LastSearchedAt is a searchable item's status.lastSearchedAt: when its

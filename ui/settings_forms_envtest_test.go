@@ -115,7 +115,11 @@ func TestSettingsFormsNeverWriteASecretTheyMustNot(t *testing.T) {
 		dc.Name = "edited"
 		require.NoError(t, c.Create(ctx, dc))
 		form := usenetForm(dc.Name, creds.Name)
-		form.Set("replicas", "2") // the form takes it; only the CRD's CEL rule refuses it
+		// The form takes both; only the CRD's CEL rule refuses them together:
+		// a scratch volume is one claim, so it needs replicas == 1 (since
+		// 0584ff27, the engine fleet, replicas alone is legal).
+		form.Set("usenet.scratch.volumeName", "pv")
+		form.Set("replicas", "2")
 		rec := post(t, srv, "/settings/edit/downloadclients/media/edited", form)
 		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 		require.Contains(t, rec.Body.String(), "replicas == 1", "the apiserver's refusal, not the form's")

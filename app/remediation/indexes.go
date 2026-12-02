@@ -105,6 +105,9 @@ func RegisterIndexes(ctx context.Context, idx client.FieldIndexer) error {
 		if err := idx.IndexField(ctx, obj, itemread.BacklogIndex, itemread.BacklogValues); err != nil {
 			return fmt.Errorf("remediation: register %s on %T: %w", itemread.BacklogIndex, obj, err)
 		}
+		if err := idx.IndexField(ctx, obj, itemread.BacklogOldestIndex, itemread.BacklogOldestValues); err != nil {
+			return fmt.Errorf("remediation: register %s on %T: %w", itemread.BacklogOldestIndex, obj, err)
+		}
 	}
 	// The Episodes holding a file a whole release replaces, by series: a
 	// Series' search pass counts them before it lists its Episodes

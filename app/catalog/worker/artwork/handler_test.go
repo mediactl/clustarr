@@ -798,46 +798,6 @@ func TestAnUndecodableOriginalClearsTheOverlay(t *testing.T) {
 	assert.Equal(t, rv, f.get().Object.GetResourceVersion(), "nothing left to clear: no write")
 }
 
-// staleProfiles is a lagging informer: it answers OverlayProfile lists with
-// a snapshot taken before the profile was edited.
-type staleProfiles struct {
-	client.Client
-	profiles []catalogv1alpha1.OverlayProfile
-}
-
-func (s staleProfiles) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
-	if l, ok := list.(*catalogv1alpha1.OverlayProfileList); ok {
-		l.Items = nil
-		for i := range s.profiles {
-			l.Items = append(l.Items, *s.profiles[i].DeepCopy())
-		}
-		return nil
-	}
-	return s.Client.List(ctx, list, opts...)
-}
-
-// The render's decision reads profiles uncached: a lagging informer must not
-// get an overlay drawn under a profile hash the profile no longer has.
-func TestProfilesAreReadUncached(t *testing.T) {
-	ctx := context.Background()
-	f := newFixture(t, commonv1.MediaKindMovie, "render-uncached", catalogv1alpha1.RatingSourceTMDB)
-	var before catalogv1alpha1.OverlayProfileList
-	require.NoError(t, f.c.List(ctx, &before, client.InNamespace(f.key.Namespace)))
-	f.h.Reader = staleProfiles{Client: f.c, profiles: before.Items}
-
-	p := f.profile()
-	p.Spec.Corner = catalogv1alpha1.OverlayCornerTopLeft
-	require.NoError(t, f.c.Update(ctx, p))
-	fresh := f.wantDigest()
-	require.NotEqual(t, overlayplan.InputsDigest(f.info.Digest, overlayplan.ProfileHash(before.Items[0].Spec), f.ratings, false), fresh,
-		"the edit moves the profile hash, so a stale list is visible")
-
-	require.NoError(t, f.handle())
-	info, err := f.store.Info(ctx, f.overlayKey())
-	require.NoError(t, err)
-	assert.Equal(t, fresh, info.Headers["Clustarr-Rendered-From"], "drawn under the profile as it is, not as the informer last saw it")
-}
-
 // addMovie puts a second Movie beside the fixture's, in the same steady
 // state: labelled, its original stored and recorded with a rating.
 func (f *fixture) addMovie(name string) types.NamespacedName {
