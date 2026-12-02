@@ -89,6 +89,7 @@ var Subsystems = []string{
 	"intake.scans",
 	"library.collect",
 	"library.feed",
+	"library.index",
 	"library.ownership",
 	"livetv.iptvchannel",
 	"livetv.iptvprovider",
