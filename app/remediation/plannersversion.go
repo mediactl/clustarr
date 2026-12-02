@@ -66,17 +66,46 @@ var plannerVersions = map[string]int{
 // PlannerVersions is a copy of the loop's code versions, by name.
 func PlannerVersions() map[string]int { return maps.Clone(plannerVersions) }
 
-// plannersVersion is computed once: the list is fixed at build.
-var plannersVersion = func() string {
-	lines := make([]string, 0, len(plannerVersions))
-	for _, name := range slices.Sorted(maps.Keys(plannerVersions)) {
-		lines = append(lines, fmt.Sprintf("%s=%d", name, plannerVersions[name]))
+// versionOf hashes the sorted name=version lines of the entries keep picks.
+func versionOf(versions map[string]int, keep func(name string) bool) string {
+	var lines []string
+	for _, name := range slices.Sorted(maps.Keys(versions)) {
+		if keep(name) {
+			lines = append(lines, fmt.Sprintf("%s=%d", name, versions[name]))
+		}
 	}
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
 	return hex.EncodeToString(sum[:])
-}()
+}
 
-// PlannersVersion names the set of code versions a pass ran: the hex
-// SHA-256 of the sorted name=version lines. A progress row with another is
-// the pacer's version lane's (C3).
-func PlannersVersion() string { return plannersVersion }
+// kindVersions is each key kind's version, computed once: the list is
+// fixed at build.
+var kindVersions = kindVersionsOf(plannerVersions)
+
+// kindVersionsOf is each key kind's version under versions: a MediaFile's
+// from the planners and actuators, an item kind's from its own pass and
+// the stages.
+func kindVersionsOf(versions map[string]int) map[KeyKind]string {
+	out := map[KeyKind]string{
+		KindMediaFile: versionOf(versions, func(n string) bool {
+			return strings.HasPrefix(n, "planner/") || strings.HasPrefix(n, "actuator/")
+		}),
+	}
+	for name := range versions {
+		if kind, ok := strings.CutPrefix(name, "item/"); ok {
+			out[KeyKind(kind)] = versionOf(versions, func(n string) bool { return n == name || strings.HasPrefix(n, "stage/") })
+		}
+	}
+	return out
+}
+
+// PlannersVersionOf names the code a pass of a kind's key runs (the
+// architect, 2026-12-01: one version per kind, so a change re-passes only
+// the kinds it touches): for a MediaFile the planners and actuators, for an
+// item kind its own pass and the item stages. The hex SHA-256 of the sorted
+// name=version lines; a progress row with another is the pacer's version
+// lane's (C3).
+func PlannersVersionOf(kind KeyKind) string { return kindVersions[kind] }
+
+// PlannersVersions is every kind's current version, for the version lane.
+func PlannersVersions() map[KeyKind]string { return maps.Clone(kindVersions) }

@@ -89,5 +89,10 @@ func TestEveryPlannerHasAVersion(t *testing.T) {
 	}
 	assert.ElementsMatch(t, registered, slices.Collect(maps.Keys(remediation.PlannerVersions())),
 		"a planner, stage or kind the loop runs needs a version in plannersversion.go, and a version names something the loop runs")
-	assert.Len(t, remediation.PlannersVersion(), 64)
+	versions := remediation.PlannersVersions()
+	for kind := range Items(c, k8s.MustNewScheme(), recorder, bus, env, nil) {
+		assert.Len(t, versions[kind], 64, "%s has a version", kind)
+	}
+	assert.Len(t, versions[remediation.KindMediaFile], 64)
+	assert.Len(t, versions, 11, "MediaFile and the ten item kinds")
 }

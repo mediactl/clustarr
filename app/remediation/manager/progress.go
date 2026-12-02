@@ -57,7 +57,7 @@ func (s storeProgress) Passed(k remediation.Key, began uint64, pass remediation.
 		parents = append(parents, string(p.Kind)+"/"+p.Namespace+"/"+p.Name)
 	}
 	s.p.Passed(storeKey(k), began, readwrite.PassRecord{
-		UID: pass.UID, NextDue: pass.NextDue, PlannersVersion: remediation.PlannersVersion(),
+		UID: pass.UID, NextDue: pass.NextDue, PlannersVersion: pass.PlannersVersion,
 		Audited: pass.Audited, Parents: parents,
 	})
 }
