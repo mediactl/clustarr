@@ -227,12 +227,22 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	}
 	ctx = context.WithValue(withTriggers(logging.Subsystem(ctx, "remediation"), r.wakes.take(k)), passInfoKey{}, info)
 	defer r.wakes.done()
+	// An audit pass's key's due as it stood before the pass (its own flush
+	// may move it): the drift line needs it (C4).
+	var dueBefore time.Time
+	if auditOnly(Triggers(ctx)) && r.Start != nil {
+		dueBefore, _ = r.Start.DueOf(ctx, k)
+	}
 	res, err := r.pass(ctx, k)
 	// What this pass leaves its next (read when no source asks meanwhile: a
 	// due time's requeue is the timer's, anything sooner a retry), and what
 	// it leaves on record (floors.go).
 	timed := res.Priority != nil && *res.Priority == PriorityTimed
-	r.wakes.ended(ctx, k, began, info, reconcileResult{after: res.RequeueAfter, timed: timed}, err, r.wakes.moment())
+	now := r.wakes.moment()
+	r.wakes.ended(ctx, k, began, info, reconcileResult{after: res.RequeueAfter, timed: timed}, err, now)
+	if planner, drifted := driftOf(Triggers(ctx), dueBefore, now, info); drifted && err == nil {
+		countDrift(ctx, k, planner, driftAuditWrote, info.fields)
+	}
 	// A due beyond the loader's window is on the key's progress row now
 	// (ended): the loader brings it back, so the queue does not hold it --
 	// across a restart it would be lost, and for hours it is memory (C2).
