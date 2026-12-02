@@ -66,8 +66,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/lastrun"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
-	"github.com/mediactl/clustarr/pkg/library/ownership"
-	"github.com/mediactl/clustarr/pkg/library/ownership/observe"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/obs"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -126,11 +124,11 @@ func Run(ctx context.Context, o Options) error {
 	}
 	// The library store (ADR-0024): the manager alone creates its schema,
 	// and its mapper, cache and client are pointed at it before it is built.
-	store, err := librarycli.Open(ctx, o.Options, library.Options{Migrate: true, MaxConns: library.ManagerMaxConns, UIRole: o.LibraryUIRole, ReadRole: o.LibraryReadRole, ContractRole: o.LibraryContractRole,
-		// Observe mode (the native-columns design, §3.4): every write is
-		// composed under static ownership beside server-side apply, and only
-		// counted.
-		Observer: observe.New(ownership.Default())})
+	store, err := librarycli.Open(ctx, o.Options, library.Options{Migrate: true, MaxConns: library.ManagerMaxConns, UIRole: o.LibraryUIRole, ReadRole: o.LibraryReadRole, ContractRole: o.LibraryContractRole})
+	// No ownership observer: the table (pkg/library/ownership) is held in
+	// the test suites by the strict observer (test/librarytest); in
+	// production it would cost every write inside its row lock (the
+	// architect, 2026-12-01, with talos kept on the JSON storage).
 	if err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}

@@ -18,6 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package guards
 
 import (
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,8 +38,7 @@ func TestEveryLibraryWorkloadHasOneStorage(t *testing.T) {
 		storage string
 		args    []string
 	}{
-		{"json", nil},
-		{"native", []string{"--set", "library.storage=native", "--set", "library.contract.role=cp_v1"}},
+		{"json", []string{"--set", "library.contract.role=cp_v1"}},
 	} {
 		t.Run(c.storage, func(t *testing.T) {
 			workloads, manager := 0, false
@@ -58,14 +59,25 @@ func TestEveryLibraryWorkloadHasOneStorage(t *testing.T) {
 					}
 					workloads++
 					assert.Equal(t, c.storage, env["CLUSTARR_LIBRARY_STORAGE"], "%s %s", o.GetKind(), o.GetName())
-					if c.storage == "native" && o.GetName() == "clustarr-manager" {
+					if o.GetName() == "clustarr-manager" {
 						manager = true
 						assert.Equal(t, "cp_v1", env["CLUSTARR_LIBRARY_CONTRACT_ROLE"])
 					}
 				}
 			}
 			require.Greater(t, workloads, 2, "the manager, the ui and the readers")
-			assert.Equal(t, c.storage == "native", manager, "the manager's contract role was looked at")
+			assert.True(t, manager, "the manager's contract role was looked at")
 		})
 	}
+}
+
+// TestTheChartOffersOnlyTheJSONStorage: the native storage is in the code
+// but the chart refuses to select it (the owner kept talos on json,
+// 2026-12-01): a values drift or a typo must not pick a storage no library
+// is in.
+func TestTheChartOffersOnlyTheJSONStorage(t *testing.T) {
+	out, err := exec.Command(installtest.FindTool(t, "helm"), "template", "clustarr", filepath.Join(installtest.RepoRoot(t), "charts/clustarr"),
+		"--set", "library.storage=native").CombinedOutput()
+	require.Error(t, err)
+	assert.Contains(t, string(out), "library/storage")
 }
