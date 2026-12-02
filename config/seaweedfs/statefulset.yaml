@@ -15,15 +15,24 @@ spec:
     spec:
       terminationGracePeriodSeconds: 30
       automountServiceAccountToken: false
+      # The namespace enforces PodSecurity "restricted" (config/default):
+      # weed runs as the image's seaweed user (1000) from the start, and the
+      # claim is given to its group. The image's entrypoint would start as
+      # root and drop to that user with su-exec, which restricted refuses.
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       containers:
       - name: seaweedfs
-        # The version the chart's seaweedfs 4.55.0 runs. The image's
-        # entrypoint starts as root, gives /data to its seaweed user and
-        # drops to it.
+        # The version the chart's seaweedfs 4.55.0 runs.
         image: chrislusf/seaweedfs:4.55
+        command:
+        - /usr/bin/weed
         args:
         - server
         - -dir=/data
@@ -57,7 +66,9 @@ spec:
           limits:
             memory: 512Mi
         securityContext:
-          allowPrivilegeEscalation: true # the entrypoint's su-exec drop to its seaweed user
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
         volumeMounts:
         - name: data
           mountPath: /data

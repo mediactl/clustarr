@@ -242,6 +242,23 @@ seaweedfs:
       replicationPlacement: "001"
   master:
     replicas: 3
+    # PodSecurity "restricted": weed runs as the image's seaweed user
+    # (1000) -- the chart starts it through sh, never the image's
+    # root-then-su-exec entrypoint -- and the claims are given to its group.
+    podSecurityContext:
+      enabled: true
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      enabled: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
     # Small volumes, each bucket a collection of its own: four stores fill
     # few of the volume servers' slots, and a vacuum rewrites little.
     volumeSizeLimitMB: 256
@@ -284,6 +301,23 @@ seaweedfs:
         effect: NoSchedule
   volume:
     replicas: 3
+    # PodSecurity "restricted": weed runs as the image's seaweed user
+    # (1000) -- the chart starts it through sh, never the image's
+    # root-then-su-exec entrypoint -- and the claims are given to its group.
+    podSecurityContext:
+      enabled: true
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      enabled: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
     # The needle index in leveldb, not memory.
     index: leveldb
     # maxVolumes x master.volumeSizeLimitMB is a server's ceiling: 10 GiB.
@@ -324,6 +358,23 @@ seaweedfs:
         effect: NoSchedule
   filer:
     replicas: 3
+    # PodSecurity "restricted": weed runs as the image's seaweed user
+    # (1000) -- the chart starts it through sh, never the image's
+    # root-then-su-exec entrypoint -- and the claims are given to its group.
+    podSecurityContext:
+      enabled: true
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      enabled: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
     # Each filer's own leveldb (the default store), on its claim.
     data:
       type: persistentVolumeClaim

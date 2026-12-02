@@ -107,9 +107,15 @@ type plexMetadataItem struct {
 	RatingKey string `json:"ratingKey"`
 	Key       string `json:"key"`
 	Guid      string `json:"guid"`
-	Type      string `json:"type"`
-	Title     string `json:"title"`
-	Thumb     string `json:"thumb"`
+	// Guids is the provider's Guid[] (ui/plex's GuidRef list). Without a
+	// field of its exact name, encoding/json, which matches names without
+	// regard to case, decodes that array into Guid and fails.
+	Guids []struct {
+		ID string `json:"id"`
+	} `json:"Guid"`
+	Type  string `json:"type"`
+	Title string `json:"title"`
+	Thumb string `json:"thumb"`
 }
 
 // plexMediaContainer is the whole response body for match, metadata,
