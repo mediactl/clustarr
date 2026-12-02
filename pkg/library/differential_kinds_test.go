@@ -35,10 +35,21 @@ type kindLife struct {
 	kind, file string
 	spec       map[string]any
 	statusA    map[string]any // applied by catalog
-	statusB    map[string]any // applied by catalog-grab
+	statusB    map[string]any // applied by managerB
+	// managerB applies statusB: catalog-grab, which owns an item's search
+	// bookkeeping; catalog for a MediaFile, whose status has no other
+	// writer (the ownership table).
+	managerB string
 	specPatch  map[string]any // allowed: a new generation
 	badPatch   map[string]any // refused: an immutable field, or a rule
 	badStatus  map[string]any // refused by the schema's values
+}
+
+func (l kindLife) writerB() string {
+	if l.managerB != "" {
+		return l.managerB
+	}
+	return "catalog-grab"
 }
 
 var kindLives = []kindLife{
@@ -46,7 +57,8 @@ var kindLives = []kindLife{
 		kind: "MediaFile", file: "catalog.clustarr.io_mediafiles.yaml",
 		spec:      map[string]any{"mediaRef": map[string]any{"kind": "episode", "name": "show-s01e01"}, "path": "/data/media/tv/Show/S01E01.mkv"},
 		statusA:   map[string]any{"probeHash": "abc", "conditions": []any{cond("Ready", "True")}},
-		statusB:   map[string]any{"graftTag": "g1"},
+		statusB:   map[string]any{"probeHash": "abc", "conditions": []any{cond("Ready", "True")}, "graftTag": "g1"},
+		managerB:  "catalog",
 		specPatch: map[string]any{"path": "/data/media/tv/Show/Season 01/S01E01.mkv"},
 		// mediaRef's kind and name are immutable; and a track needs kind album.
 		badPatch:  map[string]any{"mediaRef": map[string]any{"kind": "episode", "name": "show-s01e02"}},
@@ -56,7 +68,7 @@ var kindLives = []kindLife{
 		kind: "Episode", file: "catalog.clustarr.io_episodes.yaml",
 		spec:      map[string]any{"seriesRef": "show", "seasonNumber": int64(1), "episodeNumber": int64(1)},
 		statusA:   map[string]any{"hasFile": false, "cutoffReason": "NoFile", "conditions": []any{cond("Ready", "False")}},
-		statusB:   map[string]any{"activeDownloadRef": "dl-1"},
+		statusB:   map[string]any{"lastSearchedAt": "2026-11-26T00:00:00Z"},
 		specPatch: map[string]any{"monitored": false},
 		badPatch:  map[string]any{"seasonNumber": int64(2)},
 		badStatus: map[string]any{"downloadPhase": "Sideways"},
@@ -65,7 +77,7 @@ var kindLives = []kindLife{
 		kind: "Album", file: "catalog.clustarr.io_albums.yaml",
 		spec:      map[string]any{"artistRef": "band", "releaseGroupID": "11111111-1111-1111-1111-111111111111"},
 		statusA:   map[string]any{"hasFile": false, "trackSummary": "0/10", "conditions": []any{cond("Ready", "False")}},
-		statusB:   map[string]any{"activeDownloadRef": "dl-1"},
+		statusB:   map[string]any{"lastSearchedAt": "2026-11-26T00:00:00Z"},
 		specPatch: map[string]any{"monitored": false},
 		badPatch:  map[string]any{"artistRef": "other"},
 		badStatus: map[string]any{"downloadPhase": "Sideways"},
@@ -74,7 +86,7 @@ var kindLives = []kindLife{
 		kind: "Book", file: "catalog.clustarr.io_books.yaml",
 		spec:      map[string]any{"workID": "OL45804W", "authorRef": "herbert"},
 		statusA:   map[string]any{"hasFile": false, "fileFormat": "epub", "conditions": []any{cond("Ready", "False")}},
-		statusB:   map[string]any{"activeDownloadRef": "dl-1"},
+		statusB:   map[string]any{"lastSearchedAt": "2026-11-26T00:00:00Z"},
 		specPatch: map[string]any{"monitored": false},
 		// a book without an author names its profile and its root folder
 		badPatch:  map[string]any{"authorRef": nil},
@@ -84,7 +96,7 @@ var kindLives = []kindLife{
 		kind: "Audiobook", file: "catalog.clustarr.io_audiobooks.yaml",
 		spec:      map[string]any{"asin": "B002V0QK4C", "qualityProfileRef": "audio", "rootFolderRef": "audiobooks"},
 		statusA:   map[string]any{"hasFile": false, "path": "/data/media/audiobooks/Dune", "conditions": []any{cond("Ready", "False")}},
-		statusB:   map[string]any{"activeDownloadRef": "dl-1"},
+		statusB:   map[string]any{"lastSearchedAt": "2026-11-26T00:00:00Z"},
 		specPatch: map[string]any{"monitored": false},
 		badPatch:  map[string]any{"asin": "B000000000"},
 		badStatus: map[string]any{"downloadPhase": "Sideways"},
@@ -125,7 +137,7 @@ func TestEveryKindsWritesMatchTheAPIServer(t *testing.T) {
 				return x.apply(object(map[string]any{"status": life.statusA}), "catalog", true)
 			})
 			step("", func(x side) (*unstructured.Unstructured, error) {
-				return x.apply(object(map[string]any{"status": life.statusB}), "catalog-grab", true)
+				return x.apply(object(map[string]any{"status": life.statusB}), life.writerB(), true)
 			})
 			step("a spec patch: a new generation", func(x side) (*unstructured.Unstructured, error) {
 				return x.patch(name, map[string]any{"spec": life.specPatch}, "clustarr-ui", false)
@@ -147,7 +159,7 @@ func TestEveryKindsWritesMatchTheAPIServer(t *testing.T) {
 				return x.apply(object(map[string]any{"status": life.badStatus}), "catalog", true)
 			})
 			step("a manager releases its part", func(x side) (*unstructured.Unstructured, error) {
-				return x.apply(object(map[string]any{"status": map[string]any{}}), "catalog-grab", true)
+				return x.apply(object(map[string]any{"status": map[string]any{}}), life.writerB(), true)
 			})
 			step("delete", func(x side) (*unstructured.Unstructured, error) { return nil, x.delete(name) })
 		})

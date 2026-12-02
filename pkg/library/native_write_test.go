@@ -190,7 +190,7 @@ func TestTheNativeStoreMatchesTheJSONStore(t *testing.T) {
 					_, errJ = jsonStore.Apply(ctx, applied.DeepCopy(), sh.Manager, status, true)
 					_, errN = native.Apply(ctx, applied.DeepCopy(), sh.Manager, status, true)
 				}
-				require.Equal(t, errJ == nil, errN == nil, "step %d %s: json %v, native %v", step, sh.Manager, errJ, errN)
+				require.Equal(t, errJ == nil, errN == nil, "step %d %s/%s %s: json %v, native %v", step, sh.Manager, sh.Subresource, mustJSON(body), errJ, errN)
 				if errJ != nil {
 					continue
 				}
@@ -217,4 +217,74 @@ var validSpecs = map[string]map[string]any{
 	"Book":      {"workID": "OL1W", "qualityProfileRef": "hd", "rootFolderRef": "books"},
 	"Audiobook": {"asin": "B000000001", "qualityProfileRef": "hd", "rootFolderRef": "audiobooks"},
 	"Issue":     {"comicRef": "saga", "number": "1", "calculatedNumberCentis": int64(100)},
+}
+
+// TestAnAppliedNullIsRefusedLikeTheJSONStore: server-side apply judges an
+// applied object with its nulls, so a null where the schema takes a string
+// is Invalid. The native apply refuses it alike rather than pruning it
+// away first.
+func TestAnAppliedNullIsRefusedLikeTheJSONStore(t *testing.T) {
+	native := nativeStore(t)
+	jsonStore := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	for name, st := range map[string]*library.Store{"json": jsonStore, "native": native} {
+		_, err := st.Create(ctx, newEpisode("pilot"), "catalog-series")
+		require.NoError(t, err, name)
+		_, err = st.Apply(ctx, episodeStatus("pilot", map[string]any{"lastSearchedAt": nil}), "catalog-grab", true, true)
+		assert.True(t, apierrors.IsInvalid(err), "%s: an applied null is Invalid: %v", name, err)
+	}
+}
+
+// TestAReleaseThatEmptiesARootIsRefusedLikeTheJSONStore: server-side apply
+// rebuilds a map it removes from, and one left with no field is null. So
+// an apply that releases every field under status -- leaves, a whole
+// container, or a container's only leaf -- leaves status null, which the
+// schema refuses; a release that leaves another holder's field stands. The
+// native store answers each alike.
+func TestAReleaseThatEmptiesARootIsRefusedLikeTheJSONStore(t *testing.T) {
+	ctx := t.Context()
+	album := func(status map[string]any) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "catalog.clustarr.io/v1alpha1", "kind": "Album",
+			"metadata": map[string]any{"name": "x", "namespace": "media"}}}
+		if status != nil {
+			u.Object["status"] = status
+		}
+		return u
+	}
+	type step struct {
+		manager string
+		status  map[string]any
+	}
+	for _, c := range []struct {
+		name    string
+		steps   []step
+		last    map[string]any // the first step's manager applies it last
+		refused bool
+	}{
+		{"a whole container", []step{{"catalog-nfo", map[string]any{"nfo": map[string]any{"hash": "h"}}}}, nil, true},
+		{"a container's leaf", []step{{"catalog-metadata", map[string]any{"metadata": map[string]any{"title": "t"}}}}, nil, true},
+		{"two leaves", []step{{"catalog", map[string]any{"phase": "Wanted", "cutoffMet": true}}}, nil, true},
+		{"an applied empty object is no field", []step{{"catalog-nfo", map[string]any{"nfo": map[string]any{"hash": "h"}}}}, map[string]any{"nfo": map[string]any{}}, true},
+		{"an empty map-list holds nothing up", []step{{"catalog-metadata", map[string]any{"metadata": map[string]any{"title": "t"}}}}, map[string]any{"artwork": []any{}}, true},
+		{"an empty atomic list holds it up", []step{{"catalog-metadata", map[string]any{"metadata": map[string]any{"title": "t"}}}}, map[string]any{"metadata": map[string]any{"genres": []any{}}}, false},
+		{"another holder's field stays", []step{{"catalog-nfo", map[string]any{"nfo": map[string]any{"hash": "h"}}}, {"catalog", map[string]any{"phase": "Wanted"}}}, nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for name, st := range map[string]*library.Store{"json": librarytest.Start(t).Store(t, nil), "native": nativeStore(t)} {
+				u := album(nil)
+				u.Object["spec"] = validSpecs["Album"]
+				_, err := st.Create(ctx, u, "clustarr")
+				require.NoError(t, err, name)
+				for _, s := range c.steps {
+					_, err = st.Apply(ctx, album(s.status), s.manager, true, true)
+					require.NoError(t, err, name)
+				}
+				_, err = st.Apply(ctx, album(c.last), c.steps[0].manager, true, true)
+				assert.Equal(t, c.refused, apierrors.IsInvalid(err), "%s: %v", name, err)
+				if !c.refused {
+					require.NoError(t, err, name)
+				}
+			}
+		})
+	}
 }

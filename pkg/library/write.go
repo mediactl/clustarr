@@ -96,6 +96,16 @@ func decode(sch *Schema, u *unstructured.Unstructured) {
 	unstructured.RemoveNestedField(u.Object, "metadata", "managedFields")
 }
 
+// decodeApplied is decode for the object an apply composes: its nulls are
+// kept, so a null the schema does not take is refused as it is by the
+// apiserver's apply.
+func decodeApplied(sch *Schema, u *unstructured.Unstructured) {
+	structuralpruning.Prune(u.Object, sch.structural, true)
+	applyDefaults(u.Object, sch.structural)
+	coerceMetadata(u)
+	unstructured.RemoveNestedField(u.Object, "metadata", "managedFields")
+}
+
 // coerceMetadata passes the object's metadata through ObjectMeta, as the
 // apiserver does to a custom resource's: an empty map of labels or
 // annotations is no field at all (a JSON patch that removes the last
