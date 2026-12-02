@@ -46,7 +46,6 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	subtitlev1alpha1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/itemstatus"
-	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
@@ -152,6 +151,21 @@ func counted(t *testing.T, c *prometheus.CounterVec, labels ...string) float64 {
 // handler that fails the test if a replay runs it), with a start to reckon
 // from.
 func shadowHarness(t *testing.T, start *recordedStart) (*wakeTable, *watches, *recordedProgress, func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error)) {
+	t.Helper()
+	w, ws, p, get := unstartedShadowHarness(t, start)
+	// Each library kind's watch -- its change feed -- has begun, as a
+	// started loop's has (kindWatch.startFeed): the reckoning reads past a
+	// kind's floor only then (listedFirst).
+	for _, typ := range ws.order {
+		if m := ws.by[typ]; m.row {
+			w.listedFeed(m.src)
+		}
+	}
+	return w, ws, p, get
+}
+
+// unstartedShadowHarness is shadowHarness before any kind's feed has begun.
+func unstartedShadowHarness(t *testing.T, start *recordedStart) (*wakeTable, *watches, *recordedProgress, func(ctx context.Context, m *watchMux, nn types.NamespacedName) (client.Object, error)) {
 	t.Helper()
 	w, ws, p, _ := floorHarness(t)
 	ws.add("S1/items", &catalogv1alpha1.MediaFile{}, Pure(wakesFor(func(o client.Object) []Key {
@@ -335,11 +349,12 @@ func TestAKindWhoseVersionsWentBackwardsIsReplayedWhole(t *testing.T) {
 
 // A kind's cursor stays where the store has it until the start accounts
 // for what changed while no manager ran: the reckoning holds the changed
-// rows' keys, or the start passes every key and settles. A live event, or
-// a relist delivered whole, lifts nothing before that; a reckoning that
+// rows' keys, or the start passes every key and settles. A live event
+// lifts nothing before that; a reckoning that
 // fails, or is made after the first passes stopped waiting, holds nothing
 // and opens nothing; and a start that neither replayed a kind nor passed
-// every key never lifts it (the architect's gate, 2026-11-28).
+// every key never lifts it (the architect's gate, 2026-11-28). The rows
+// past a kind's floor are read only once its feed has begun.
 func TestAKindsCursorStaysUntilTheStartAccountsForIt(t *testing.T) {
 	src := kindSource("MediaFile")
 	ctx := context.Background()
@@ -350,16 +365,13 @@ func TestAKindsCursorStaysUntilTheStartAccountsForIt(t *testing.T) {
 			since:   map[string]map[int64]types.NamespacedName{"MediaFile": {12: {Namespace: "media", Name: "heat"}}},
 		}
 	}
-	// start is a table that has had the cache's first list (version 15,
-	// heat changed at 12 while no manager ran) and whose reckoning ended as
-	// reckoned says; live hands it a watch event of name at version rv.
+	// start is a table whose kind's feed has begun (heat changed at 12
+	// while no manager ran) and whose reckoning ended as reckoned says;
+	// live hands it a watch event of name at version rv.
 	start := func(t *testing.T, r *recordedStart, late bool) (*wakeTable, *recordedProgress, func(name, rv string), error) {
 		w, ws, p, get := shadowHarness(t, r)
-		lists := listObserver{w: w}
-		lists.ListBegan("MediaFile", library.ListFirst)
-		lists.ListKey("MediaFile", "media", "heat", 12)
-		lists.ListEnded("MediaFile", 15)
 		mux := ws.by[ws.order[0]]
+		w.listedFeed(mux.src)
 		q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Key]())
 		t.Cleanup(q.ShutDown)
 		mux.Create(ctx, event.TypedCreateEvent[client.Object]{
@@ -399,22 +411,16 @@ func TestAKindsCursorStaysUntilTheStartAccountsForIt(t *testing.T) {
 		// a floor told at 19 would pass heat's row at 12, unheld.
 		live("quiet", "20")
 		assert.Empty(t, floors(p), "a live event lifted the cursor of a kind whose changed rows nothing holds")
-		// A relist delivered whole lifts nothing either.
-		lists := listObserver{w: w}
-		lists.ListBegan("MediaFile", library.ListExpired)
-		lists.ListKey("MediaFile", "media", "heat", 12)
-		lists.ListEnded("MediaFile", 30)
-		live("heat", "12")
-		assert.Empty(t, floors(p), "a relist lifted the cursor of a kind whose changed rows nothing holds")
 		for _, k := range []Key{media("Movie", "heat"), media("Movie", "quiet")} {
 			pass(w, p, k, reconcileResult{}, nil, false)
 		}
 		assert.Empty(t, floors(p))
 		w.settledFloors()
-		assert.Equal(t, []string{"floor " + src + " 30"}, floors(p), "the settled start did not lift the cursor to the last list it was delivered")
+		assert.Equal(t, []string{"floor " + src + " 20"}, floors(p), "the settled start did not lift the cursor to what its watch delivered")
 		live("quiet", "31")
 		pass(w, p, media("Movie", "quiet"), reconcileResult{}, nil, false)
-		assert.Equal(t, []string{"floor " + src + " 31"}, floors(p), "the cursor does not follow the watch after the start settled")
+		assert.Equal(t, []string{"floor " + src + " 30", "floor " + src + " 31"}, floors(p),
+			"the cursor does not follow the watch after the start settled: below the woken key, then past it once passed")
 	})
 
 	t.Run("what the watch delivered while the kind was closed", func(t *testing.T) {
@@ -430,25 +436,23 @@ func TestAKindsCursorStaysUntilTheStartAccountsForIt(t *testing.T) {
 		assert.Equal(t, []string{"floor " + src + " 20"}, floors(p), "the settled start left the cursor below an event the loop had dealt with: the next start replays its row for nothing")
 	})
 
-	t.Run("the rows past the floor are read after the kind's list", func(t *testing.T) {
+	t.Run("the rows past the floor are read after the kind's feed began", func(t *testing.T) {
 		r := stored()
-		w, ws, _, get := shadowHarness(t, r)
-		lists := (&Reconciler{wakes: w}).ListObserver()
+		w, ws, _, get := unstartedShadowHarness(t, r)
 		reckoned := make(chan error, 1)
 		go func() { reckoned <- w.reckon(ctx, ws, get, nil) }()
 		select {
 		case err := <-reckoned:
-			t.Fatalf("the reckoning did not wait for the kind's first list: %v", err)
+			t.Fatalf("the reckoning did not wait for the kind's feed to begin: %v", err)
 		case <-time.After(150 * time.Millisecond):
 		}
-		assert.NotContains(t, r.askedOf(), "MediaFile", "the rows were read before the list")
-		lists.ListBegan("MediaFile", library.ListFirst)
-		lists.ListEnded("MediaFile", 15)
+		assert.NotContains(t, r.askedOf(), "MediaFile", "the rows were read before the feed began")
+		w.listedFeed(ws.by[ws.order[0]].src)
 		select {
 		case err := <-reckoned:
 			require.NoError(t, err)
 		case <-time.After(5 * time.Second):
-			t.Fatal("the reckoning never ended after the list did")
+			t.Fatal("the reckoning never ended after the feed began")
 		}
 		assert.Contains(t, r.askedOf(), "MediaFile")
 	})

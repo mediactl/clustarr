@@ -22,8 +22,10 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -42,6 +44,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
@@ -63,7 +66,9 @@ func (ir *ItemReconciler) sources(mgr ctrl.Manager) ([]Source, error) {
 	for _, kind := range []KeyKind{KindMovie, KindSeries, KindAlbum, KindBook, KindAudiobook, KindComic} {
 		obj, _ := newItemObject(kind)
 		// The owner itself is the one key an intent can name.
-		out = append(out, Source{Name: "intent/" + string(kind), Object: obj, Handler: intentWakes(kind), Replay: ReplaySelf(kind)})
+		projs, feed := intentFeed(kind)
+		out = append(out, Source{Name: "intent/" + string(kind), Object: obj, Handler: intentWakes(kind), Replay: ReplaySelf(kind),
+			Feed: feed, Projections: projs})
 	}
 	if ir.Inbox != nil {
 		out = append(out, Source{Name: "S30", Raw: &chanSource[schema.ItemRef]{
@@ -156,6 +161,33 @@ func intentWakes(kind KeyKind) handler.TypedEventHandler[client.Object, Key] {
 			}
 		},
 	}
+}
+
+// intentFeed is intentWakes on a library kind's change feed (E2), which
+// holds no old object: an update that moved a download intent annotation
+// -- its value, or whether it is there -- enqueues the owner at
+// PriorityUser.
+func intentFeed(kind KeyKind) ([]libfeed.Projection, FeedFunc) {
+	name := "intent/" + string(kind) + "/annotations"
+	projs := []libfeed.Projection{{Name: name, Of: downloadIntents}}
+	return projs, func(_ context.Context, e libfeed.Event, q workqueue.TypedRateLimitingInterface[Key]) {
+		if e.Type == watch.Modified && e.Object != nil && e.Changed[name] {
+			addWithPriority(q, Key{Kind: kind, Namespace: e.Key.Namespace, Name: e.Key.Name}, PriorityUser)
+		}
+	}
+}
+
+// downloadIntents is o's download intent annotations, each that is there
+// with its value: what intentWakes compares.
+func downloadIntents(o client.Object) string {
+	a := o.GetAnnotations()
+	var b strings.Builder
+	for _, k := range catalogv1alpha1.DownloadIntentAnnotations() {
+		if v, ok := a[k]; ok {
+			fmt.Fprintf(&b, "%s=%q\n", k, v)
+		}
+	}
+	return b.String()
 }
 
 // containerWakes is S24 (§6.11): a Series or Comic status change that

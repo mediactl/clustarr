@@ -20,6 +20,7 @@ package agent
 import (
 	"context"
 	"net"
+	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -105,6 +106,11 @@ func domainOptions(t *testing.T, d string) Options {
 		o.Engine = torrentClient + "-0"
 	case "usenet-engine":
 		o.Engine = usenetClient + "-0"
+	case "trailers":
+		// The trailers image holds yt-dlp; a test's start needs only a
+		// program at the path (the domain runs it per fetch, never at start).
+		o.YtDlpPath = filepath.Join(t.TempDir(), "yt-dlp")
+		require.NoError(t, os.WriteFile(o.YtDlpPath, []byte("#!/bin/sh\nexit 1\n"), 0o755))
 	}
 	return o
 }

@@ -206,20 +206,6 @@ func TestAListBySelectorReadsTheRowsItAnswersWith(t *testing.T) {
 				assert.GreaterOrEqual(t, read, len(want))
 			}
 
-			// The informer's list is the same read.
-			lw, err := st.ListerWatcher(sch, scheme, "")
-			require.NoError(t, err)
-			before = listRows(t, "Issue")
-			obj, err := lw.ListWithContext(t.Context(), metav1.ListOptions{FieldSelector: c.field, LabelSelector: c.label})
-			require.NoError(t, err)
-			got = got[:0]
-			for _, it := range obj.(*catalogv1.IssueList).Items {
-				got = append(got, it.Name)
-			}
-			assert.ElementsMatch(t, want, got)
-			if c.pushed {
-				assert.Equal(t, len(want), listRows(t, "Issue")-before)
-			}
 		})
 	}
 }

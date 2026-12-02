@@ -43,6 +43,7 @@ import (
 	searchctl "github.com/mediactl/clustarr/app/catalog/controller/search"
 	"github.com/mediactl/clustarr/app/catalog/history"
 	"github.com/mediactl/clustarr/app/catalog/history/replay"
+	"github.com/mediactl/clustarr/app/catalog/identity"
 	"github.com/mediactl/clustarr/app/catalog/segmentplan"
 	historyworker "github.com/mediactl/clustarr/app/catalog/worker/history"
 	"github.com/mediactl/clustarr/app/intake"
@@ -95,6 +96,9 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	if err := registerHistory(mgr, bus, o.DLQProjector); err != nil {
 		return err
 	}
+	if err := registerRowIndexes(mgr); err != nil {
+		return err
+	}
 	return registerReplay(mgr, bus, o.Library)
 }
 
@@ -139,7 +143,26 @@ func registerHistory(mgr ctrl.Manager, bus events.Bus, proj *historyworker.DLQPr
 // the lease (R9): a metadata-only controller per annotatable kind that reads
 // a dead letter back off CLUSTARR_DLQ and republishes it. Without a
 // JetStream DLQ reader nothing is registered.
+// registerRowIndexes registers the agents' indexes of library kinds
+// (identity.RowIndexes: the RSS matcher's and the search worker's): an agent
+// lists by them from the kinds' index tables, whose rows the leader's
+// indexer keeps with the extractors the manager registers.
+func registerRowIndexes(mgr ctrl.Manager) error {
+	for _, fi := range identity.RowIndexes() {
+		if err := mgr.GetFieldIndexer().IndexField(context.Background(), fi.Object, fi.Name, fi.Extract); err != nil {
+			return fmt.Errorf("catalog: the agents' index %s: %w", fi.Name, err)
+		}
+	}
+	return nil
+}
+
 func registerReplay(mgr ctrl.Manager, bus events.Bus, lib *library.Store) error {
+	// The replay index is the manager's whatever its bus: every manager
+	// keeps the same index rows (the extractors' golden), a bus with no
+	// dead-letter reader (membus) included.
+	if err := replay.RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
+		return fmt.Errorf("catalog: dlq replay: %w", err)
+	}
 	reader, replayable := history.DLQReaderFor(bus)
 	if !replayable {
 		return nil

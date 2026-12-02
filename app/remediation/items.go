@@ -56,6 +56,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
@@ -74,9 +75,15 @@ import (
 // the resourceVersion the apply before it returned (§7.0); then the stages'
 // effects run, then their Events.
 type ItemReconciler struct {
-	Items  map[KeyKind]rollup.Item
-	Stages []ItemStage
-	Env    *Env
+	// Library is the store Watch follows the library kinds' feeds from,
+	// each from its floor in FeedFloors (by kind), read before anything the
+	// path must see was written: the item path alone has no start plan.
+	// The loop's own registration uses the Reconciler's.
+	Library    *library.Store
+	FeedFloors map[string]int64
+	Items   map[KeyKind]rollup.Item
+	Stages  []ItemStage
+	Env     *Env
 	// Dispatch is the admission ledger DispatchPublish and DispatchAnswered
 	// confirm; Book the delivery book planners render from.
 	Dispatch *dispatch.Ledger
@@ -503,8 +510,14 @@ func newItemObject(kind KeyKind) (client.Object, bool) {
 // deduplicated by name against seen.
 func (ir *ItemReconciler) Watch(mgr ctrl.Manager, b *builder.TypedBuilder[Key], seen map[string]bool) (*builder.TypedBuilder[Key], error) {
 	ws := newWatches(nil)
+	// The item path alone has no start plan: its feeds are followed from
+	// the floors it is handed.
+	ws.lib, ws.floors = ir.Library, ir.FeedFloors
 	b, err := ir.watch(mgr, b, seen, ws)
 	if err != nil {
+		return nil, err
+	}
+	if err := ws.needStore(); err != nil {
 		return nil, err
 	}
 	return ws.register(b, mgr.GetCache()), nil

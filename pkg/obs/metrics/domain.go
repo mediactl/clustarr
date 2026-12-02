@@ -376,13 +376,14 @@ var (
 		"Objects whose library index rows the indexer wrote, by kind.", "kind")
 	LibraryOwnershipErrors = newCounterVec("clustarr_library_ownership_errors_total",
 		"Library writes the ownership observer could not check (an unreadable ownership record, a panic), by kind.", "kind")
-	// LibraryRelistsTotal counts the lists a library kind's informer made
-	// after its first, by kind and cause (expired: the watch fell behind
-	// the feed's trim; backwards: the kind's sequence was behind the watch,
-	// a failover that lost commits; again: any other). Each holds the
-	// kind's cursor until it is delivered; backwards starts the kind over.
+	// LibraryRelistsTotal counts a start that found a library kind's
+	// sequence behind its stored cursor (cause backwards-at-start: a
+	// failover that lost commits, a restore) and replayed the kind whole.
+	// It counted the informers' relists until the informers went
+	// (2026-12-02); a feed follower's catch-up is
+	// clustarr_library_feed_catchups_total.
 	LibraryRelistsTotal = newCounterVec("clustarr_library_relists_total",
-		"Lists a library kind's informer made after its first, by kind and cause (expired, backwards, again).", "kind", "cause")
+		"Starts that found a library kind's sequence behind its stored cursor and replayed it whole, by kind and cause (backwards-at-start).", "kind", "cause")
 	// The library collector (ADR-0025, part 4): what made it look, how it
 	// learned whether each owner is there, and what it deleted. Its
 	// apiserver checks were 24 a second on talos before it worked from

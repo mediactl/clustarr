@@ -45,6 +45,7 @@ type key struct{ kind, namespace, name string }
 type entry struct {
 	key     key
 	body    []byte
+	managed []byte // the object's ownership records, when the reader keeps them
 	version int64
 	size    int64
 }
@@ -144,12 +145,19 @@ func (c *Cache) purgeLocked(kind string) {
 // Get is the body and version the cache holds of an object. The body is
 // the cache's own: a reader decodes it and never changes it.
 func (c *Cache) Get(kind, namespace, name string) (body []byte, version int64, ok bool) {
+	body, _, version, ok = c.GetWith(kind, namespace, name)
+	return body, version, ok
+}
+
+// GetWith is Get with the object's ownership records, when its fill kept
+// them (EndWith).
+func (c *Cache) GetWith(kind, namespace, name string) (body, managed []byte, version int64, ok bool) {
 	c.mu.Lock()
 	e, found := c.items[key{kind, namespace, name}]
 	if found {
 		c.ll.MoveToFront(e)
 		en := e.Value.(*entry)
-		body, version = en.body, en.version
+		body, managed, version = en.body, en.managed, en.version
 	}
 	c.mu.Unlock()
 	if found {
@@ -157,7 +165,7 @@ func (c *Cache) Get(kind, namespace, name string) (body []byte, version int64, o
 	} else {
 		metrics.LibraryCacheMisses.WithLabelValues(kind).Inc()
 	}
-	return body, version, found
+	return body, managed, version, found
 }
 
 // Begin takes a ticket for a fill of a miss, before the store is read.
@@ -182,7 +190,10 @@ func (c *Cache) Begin(kind, namespace, name string) Ticket {
 // End closes a fill: what it read is put when body is not nil and the
 // ticket is still good -- no invalidation of the key and no purge of its
 // kind came after Begin -- and the cache holds no later version.
-func (c *Cache) End(t Ticket, body []byte, version int64) {
+func (c *Cache) End(t Ticket, body []byte, version int64) { c.EndWith(t, body, nil, version) }
+
+// EndWith is End keeping the object's ownership records beside its body.
+func (c *Cache) EndWith(t Ticket, body, managed []byte, version int64) {
 	if !t.ok {
 		return
 	}
@@ -198,7 +209,7 @@ func (c *Cache) End(t Ticket, body []byte, version int64) {
 	if !good || body == nil {
 		return
 	}
-	size := int64(len(body)+len(t.key.kind)+len(t.key.namespace)+len(t.key.name)) + entryOverhead
+	size := int64(len(body)+len(managed)+len(t.key.kind)+len(t.key.namespace)+len(t.key.name)) + entryOverhead
 	if size > c.limit {
 		return
 	}
@@ -209,7 +220,7 @@ func (c *Cache) End(t Ticket, body []byte, version int64) {
 		}
 		c.removeLocked(e)
 	}
-	c.items[t.key] = c.ll.PushFront(&entry{key: t.key, body: body, version: version, size: size})
+	c.items[t.key] = c.ll.PushFront(&entry{key: t.key, body: body, managed: managed, version: version, size: size})
 	c.bytes += size
 	for c.bytes > c.limit {
 		c.removeLocked(c.ll.Back())

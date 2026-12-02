@@ -148,9 +148,15 @@ type Reconciler struct {
 	// AuditPeriod is the pacer's audit period (--audit-period); zero is
 	// DefaultAuditPeriod.
 	AuditPeriod time.Duration
-	// Library, when set, feeds the library kinds from their change feeds in
-	// place of the cache's informers (the ADR-0025 batch, E2).
+	// Library feeds the library kinds from their change feeds (the
+	// ADR-0025 batch, E2); the manager's cache holds none, so a loop that
+	// watches one needs it.
 	Library *library.Store
+	// FeedFloors are where a loop with no start plan (no Progress or
+	// Start: a test rig) follows each library kind's feed from, by kind,
+	// read before anything it must see was written. A loop with a plan
+	// follows each from its head.
+	FeedFloors map[string]int64
 	// ResetConsumers, when set, resets the consumers the start gate holds,
 	// under resume, before it opens (D7).
 	ResetConsumers func(context.Context) error
@@ -729,6 +735,28 @@ func (r *Reconciler) gate() []bool {
 	return out
 }
 
+// FeedErrors are the loop's library-kind sources that answer no change
+// feed (E2): a handler that is no map, or a predicate that is no projector
+// (k8s.ProjectorOf), with no Feed of its own. Each would fail its kind's
+// watch at Start; SetupWithManager refuses them when the loop reads the
+// library kinds through their feeds, and they are worked out whether or not
+// it does, so a test of the loop as registered fails without a store
+// (TestEveryLibraryKindSourceAnswersAFeed).
+func (r *Reconciler) FeedErrors() []error {
+	if r.watched == nil {
+		return nil
+	}
+	var errs []error
+	for _, t := range r.watched.order {
+		for _, s := range r.watched.by[t].subs {
+			if s.feedErr != nil {
+				errs = append(errs, s.feedErr)
+			}
+		}
+	}
+	return errs
+}
+
 // SetupWithManager registers the loop as controller "mediafile": S1, then
 // every source a bound planner or actuator declares, deduplicated by name,
 // then the item path's sources (the item arm of the MediaFile source and
@@ -745,6 +773,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		ws.lib = r.Library
 		r.wakes.feeds = true
 	}
+	// With no start plan, nothing replays what changed before the feeds
+	// were first read: each is followed from the floor it is handed.
+	ws.planned, ws.floors = r.Progress != nil && r.Start != nil, r.FeedFloors
 	// S1's Create adds the file's own key and nothing else (the subtitle
 	// profiles' wake is an update's and a delete's): pure for a replay.
 	s1Projs, s1Feed := mediaFileFeed(r.SubtitleProfileWake, r.vacated)
@@ -782,8 +813,19 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err != nil {
 		return err
 	}
+	if err := ws.needStore(); err != nil {
+		return err
+	}
 	b = ws.register(b, mgr.GetCache())
 	r.watched = ws
+	if r.Library != nil {
+		// A library kind's source with no feed would fail its kind's watch
+		// at Start and stop the manager (2026-12-02: the artist's rollup
+		// watch of Album): refused here, at registration.
+		if errs := r.FeedErrors(); len(errs) > 0 {
+			return errors.Join(errs...)
+		}
+	}
 	if due, ok := r.Start.(DueReader); ok && r.Progress != nil {
 		b = b.WatchesRawSource(r.wakes.tagSource(TriggerDue, &dueSource{reader: due}))
 	}
@@ -909,6 +951,19 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 				}
 				r.wakes.gate.Open()
 				log.Info("remediation: the start's plan is queued; the start gate opens")
+			}
+			if mode == StartResume || r.Library != nil {
+				// A start whose work is its plan settles once the plan's
+				// passes are done -- and at once when the plan is empty: a
+				// resumed start with nothing changed passes nothing, and its
+				// floors, its gone resources and its reckoning are settled
+				// all the same.
+				select {
+				case <-planDone:
+					r.wakes.beginSettle()
+				case <-ctx.Done():
+					return nil
+				}
 			}
 			<-ctx.Done()
 			return nil

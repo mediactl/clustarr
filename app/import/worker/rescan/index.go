@@ -18,31 +18,25 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package rescan
 
 import (
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/app/import/mediafilespec"
 	"github.com/mediactl/clustarr/pkg/k8s"
 )
 
-// MediaFilePathIndexKey is the cache field index the rescan worker looks a
-// walked file up by. A library rescan asks "is there already a MediaFile for
-// this exact path?" once per file, and listing every MediaFile in the
-// namespace per file would make a large library quadratic.
-const MediaFilePathIndexKey = "spec.path"
+// MediaFilePathIndexKey is the index the rescan worker looks a walked file
+// up by. A library rescan asks "is there already a MediaFile for this exact
+// path?" once per file, and listing every MediaFile in the namespace per
+// file would make a large library quadratic.
+//
+// It is the remediation loop's path index (mediafilespec.PathIndex): a MediaFile is a
+// row of the library store, never in an agent's cache, and an agent lists
+// by an index whose rows the manager's indexer keeps (the ADR-0025 batch,
+// E4) -- its own "spec.path" was one no manager registered.
+const MediaFilePathIndexKey = mediafilespec.PathIndex
 
 // FieldIndexes declares the one index the rescan worker reads:
 // [MediaFilePathIndexKey] on MediaFile. The import domain declares it and
 // the process registers it once (spec §3.5.2 step 9, §5.7).
 func FieldIndexes() []k8s.FieldIndex {
-	return []k8s.FieldIndex{{Object: &catalogv1alpha1.MediaFile{}, Name: MediaFilePathIndexKey, Extract: mediaFilePathKeys}}
-}
-
-// mediaFilePathKeys is [MediaFilePathIndexKey]'s value function: the
-// MediaFile's spec.path, and nothing for a MediaFile with no path.
-func mediaFilePathKeys(o client.Object) []string {
-	mf, ok := o.(*catalogv1alpha1.MediaFile)
-	if !ok || mf.Spec.Path == "" {
-		return nil
-	}
-	return []string{mf.Spec.Path}
+	return []k8s.FieldIndex{{Object: &catalogv1alpha1.MediaFile{}, Name: MediaFilePathIndexKey, Extract: mediafilespec.PathValues}}
 }

@@ -302,6 +302,12 @@ func Start(t *testing.T, cfg *rest.Config, o Options) *Loop {
 		Env:    env, Dispatch: l.Ledger, Book: opts.Book, Inbox: l.Inbox,
 		Client: mgr.GetClient(), Recorder: recorder, Clock: clock.Now,
 	}
+	// The library kinds through their change feeds, each from its head now,
+	// before the test writes what the path must see.
+	l.IR.Library = librarytest.For(t, cfg)
+	floors, err := librarytest.Floors(ctx, l.IR.Library)
+	require.NoError(t, err)
+	l.IR.FeedFloors = floors
 	b, err := l.IR.Watch(mgr, builder.TypedControllerManagedBy[remediation.Key](mgr).Named("looptest"), map[string]bool{})
 	require.NoError(t, err)
 	require.NoError(t, b.WithOptions(controller.TypedOptions[remediation.Key]{SkipNameValidation: new(true)}).Complete(l.Woken))

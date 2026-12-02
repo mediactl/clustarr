@@ -124,8 +124,11 @@ func (w *Worker) resolveSeries(ctx context.Context, ns string, target importtarg
 		}
 	}
 
+	// The series' episodes only: spec.seriesRef is a selectable field the
+	// library store filters by in its query, where a list of the namespace
+	// read every Episode of the library per import.
 	var episodes catalogv1alpha1.EpisodeList
-	if err := w.Client.List(ctx, &episodes, client.InNamespace(ns)); err != nil {
+	if err := w.Client.List(ctx, &episodes, client.InNamespace(ns), client.MatchingFields{"spec.seriesRef": series.Name}); err != nil {
 		return plan, fmt.Errorf("fileimport: list episodes in %s: %w", ns, err)
 	}
 	for i := range episodes.Items {

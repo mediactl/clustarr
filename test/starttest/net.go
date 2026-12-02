@@ -40,7 +40,8 @@ func FreeAddress(t testing.TB) string {
 	return addr
 }
 
-// WaitFor polls cond until it holds or 30s pass.
+// WaitFor polls cond until it holds or 30s pass, failing t at once if a
+// Run of t's returns meanwhile.
 func WaitFor(t testing.TB, what string, cond func() bool) {
 	t.Helper()
 	waitUntil(t, what, 30*time.Second, 100*time.Millisecond, cond)
@@ -54,6 +55,13 @@ func WaitForLong(t testing.TB, what string, cond func() bool) {
 	waitUntil(t, what, 90*time.Second, 200*time.Millisecond, cond)
 }
 
+// WaitUntil polls cond every every until it holds or timeout passes,
+// failing t at once if a Run of t's returns meanwhile.
+func WaitUntil(t testing.TB, what string, timeout, every time.Duration, cond func() bool) {
+	t.Helper()
+	waitUntil(t, what, timeout, every, cond)
+}
+
 func waitUntil(t testing.TB, what string, timeout, every time.Duration, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -61,17 +69,20 @@ func waitUntil(t testing.TB, what string, timeout, every time.Duration, cond fun
 		if cond() {
 			return
 		}
+		stopped(t, what)
 		time.Sleep(every)
 	}
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// WaitForProbe polls url until it answers 200, for up to 60s.
+// WaitForProbe polls url until it answers 200, for up to 60s, failing t
+// at once if a Run of t's returns meanwhile.
 func WaitForProbe(t testing.TB, url string) {
 	t.Helper()
 	deadline := time.Now().Add(60 * time.Second)
 	var last error
 	for time.Now().Before(deadline) {
+		stopped(t, url)
 		resp, err := http.Get(url) //nolint:noctx // bounded by the loop deadline
 		if err != nil {
 			last = err

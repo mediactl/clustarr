@@ -46,6 +46,7 @@ package missingfile
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -53,11 +54,8 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
-	"sigs.k8s.io/controller-runtime/pkg/event"
-	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -238,11 +236,13 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return fmt.Errorf("missingfile: register indexes: %w", err)
 	}
-	b := ctrl.NewControllerManagedBy(mgr).Named("missingfile")
-	if r.Library != nil {
-		// The files marked missing from the MediaFile feed, and those
-		// marked while no manager ran from MarkedIndex (E3).
-		b = b.WatchesRawSource(libfeed.Marked(libfeed.MarkedOptions{
+	if r.Library == nil {
+		return errors.New("missingfile: a MediaFile is a row of the library store, followed through its change feed, and there is no store")
+	}
+	// The files marked missing from the MediaFile feed, and those marked
+	// while no manager ran from MarkedIndex (E3).
+	b := ctrl.NewControllerManagedBy(mgr).Named("missingfile").
+		WatchesRawSource(libfeed.Marked(libfeed.MarkedOptions{
 			Store: r.Library, Schema: r.Library.Schemas().For(catalogv1alpha1.GroupVersion.WithKind("MediaFile")),
 			New: func() client.Object { return &catalogv1alpha1.MediaFile{} }, Consumer: "missingfile",
 			Marker: func(o client.Object) (string, bool) {
@@ -255,29 +255,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			},
 			Index: MarkedIndex, Value: "true",
 		}))
-	} else {
-		b = b.For(&catalogv1alpha1.MediaFile{}, builder.WithPredicates(markedMissing()))
-	}
 	return b.WithOptions(controller.Options{RecoverPanic: new(true), ReconciliationTimeout: time.Minute}).Complete(r)
-}
-
-// markedMissing passes a MediaFile that is marked FileMissing, created or
-// updated; a delete has nothing left to ask for.
-func markedMissing() predicate.Predicate {
-	is := func(o client.Object) bool {
-		mf, ok := o.(*catalogv1alpha1.MediaFile)
-		if !ok {
-			return false
-		}
-		_, marked := mediafilespec.MarkedMissing(mf)
-		return marked
-	}
-	return predicate.Funcs{
-		CreateFunc:  func(e event.CreateEvent) bool { return is(e.Object) },
-		UpdateFunc:  func(e event.UpdateEvent) bool { return is(e.ObjectNew) },
-		DeleteFunc:  func(event.DeleteEvent) bool { return false },
-		GenericFunc: func(e event.GenericEvent) bool { return is(e.Object) },
-	}
 }
 
 // A signature drift is then a compile error rather than a runtime surprise.

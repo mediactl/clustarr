@@ -26,7 +26,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -59,12 +58,6 @@ type Store struct {
 	// PollInterval is how often a watcher reads the feed with no
 	// notification to prompt it; zero is DefaultPollInterval.
 	PollInterval time.Duration
-
-	// lists is told of the informers' lists (ObserveLists); expired is why
-	// each kind's feed last refused a cursor, for the list that follows.
-	listMu  sync.Mutex
-	lists   ListObserver
-	expired map[string]ListCause
 
 	// order is what the manager's wiring tells the feed's readers (H1).
 	order hooks
@@ -754,6 +747,18 @@ func (s *Store) scan(ctx context.Context, sch *Schema, namespace string, sel sel
 	}
 	return version, nil
 }
+
+// Snapshot visits every row of sch's kind in namespace ("" for all), with
+// no ownership records, in one repeatable-read snapshot, and answers the
+// kind's head at it: the start of a reader that holds the kind and then
+// follows its feed from that head (libview), so nothing committed between
+// the two is missed or applied twice.
+func (s *Store) Snapshot(ctx context.Context, sch *Schema, namespace string, visit func(Raw) error) (int64, error) {
+	return s.scan(ctx, sch, namespace, selection{}, false, visit)
+}
+
+// Decode decodes raw into obj, with raw's version as its resourceVersion.
+func Decode(raw Raw, obj client.Object) error { return decodeInto(raw, obj) }
 
 // listObjects is the objects of a kind that sel matches, decoded one row at
 // a time and in the apiserver's order, with the kind's sequence at their

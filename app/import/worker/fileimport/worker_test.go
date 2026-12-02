@@ -46,12 +46,6 @@ func TestCapMatchedFormats(t *testing.T) {
 	require.Len(t, got, 200)
 }
 
-func TestTargetKey(t *testing.T) {
-	require.Equal(t, "movie/the-matrix", targetKey("movie", "the-matrix"))
-	require.NotEqual(t, targetKey("movie", "x"), targetKey("episode", "x"),
-		"the same name under a different kind must not collide")
-}
-
 // TestMovieFilePathHonoursTheFolderOverride is a thin integration check
 // that this package wires catalogv1alpha1's RootFolder and Movie into
 // catalogctx.MovieFilePath correctly; catalogctx's own tests cover the

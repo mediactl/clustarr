@@ -200,6 +200,22 @@ func (e *Env) StatusApplies() []map[string]any {
 // write under Admin's own "remediationtest" owns nothing in production.
 func (e *Env) As(manager string) client.Client { return client.WithFieldOwner(e.raw, manager) }
 
+// Label sets (value "" removes) one label of a MediaFile, as the ui would:
+// a person's label, which wakes the file's pass at user priority (S1's
+// user labels).
+func (e *Env) Label(t testing.TB, nn types.NamespacedName, key, value string) {
+	t.Helper()
+	var v any = value
+	if value == "" {
+		v = nil
+	}
+	b, err := json.Marshal(map[string]any{"metadata": map[string]any{"labels": map[string]any{key: v}}})
+	require.NoError(t, err)
+	mf := &catalogv1alpha1.MediaFile{}
+	mf.Namespace, mf.Name = nn.Namespace, nn.Name
+	require.NoError(t, e.As(k8s.ManagerUI.String()).Patch(context.Background(), mf, client.RawPatch(types.MergePatchType, b)))
+}
+
 // Annotate merge-patches one annotation on the MediaFile nn as the share
 // that owns the key (the dead-letter projector's for its key, the ui's
 // otherwise: a person's intent); an empty value removes it.
@@ -284,8 +300,33 @@ func StartControllerOn(t testing.TB, bus events.Bus, planners ...remediation.Bou
 		if err != nil {
 			return err
 		}
+		if err := Feed(mgr, r); err != nil {
+			return err
+		}
 		return r.SetupWithManager(mgr)
 	})
+}
+
+// Feed gives r what the manager gives its loop: the store of mgr's control
+// plane, through whose change feeds it watches the library kinds, and, for
+// a loop with no start plan, each kind's head now as the floor it follows
+// that feed from -- called before the test writes what the loop must see.
+func Feed(mgr ctrl.Manager, r *remediation.Reconciler) error {
+	if r.Library == nil {
+		st, err := librarytest.StoreFor(mgr.GetConfig())
+		if err != nil {
+			return err
+		}
+		r.Library = st
+	}
+	if r.FeedFloors == nil {
+		floors, err := librarytest.Floors(context.Background(), r.Library)
+		if err != nil {
+			return err
+		}
+		r.FeedFloors = floors
+	}
+	return nil
 }
 
 // StartManager starts an envtest apiserver and a real manager on it --

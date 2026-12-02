@@ -26,6 +26,7 @@ import (
 	"io/fs"
 	"sort"
 	"strings"
+	"sync"
 
 	"k8s.io/apiextensions-apiserver/pkg/apis/apiextensions"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -101,6 +102,25 @@ func Embedded() (Schemas, error) {
 	}
 	return out, nil
 }
+
+// embeddedKinds are the library kinds this build holds.
+var embeddedKinds = sync.OnceValue(func() map[schema.GroupKind]bool {
+	out := map[schema.GroupKind]bool{}
+	schemas, err := Embedded()
+	if err != nil {
+		panic(err) // the build's own embedded files: a build error
+	}
+	for gk := range schemas {
+		out[gk] = true
+	}
+	return out
+})
+
+// IsKind says gk is a library kind: a row of the store, which no cache
+// holds. A controller watching one follows its change feed, so it needs
+// the store; with none it refuses at registration rather than watching
+// through a cache that refuses the kind at start.
+func IsKind(gk schema.GroupKind) bool { return embeddedKinds()[gk] }
 
 // EmbeddedDigest names the library kinds' schemas of this build: the hash
 // of every embedded schema file, by name. What was applied under one set of

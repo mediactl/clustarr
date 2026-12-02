@@ -84,7 +84,7 @@ func TestAPacerPassIsAnOrdinaryPass(t *testing.T) {
 	p := &readwrite.Progress{DB: store.DB(), FlushEvery: 20 * time.Millisecond}
 	r.Progress, r.Start = remediationmanager.StoreProgress(p), remediationmanager.StoreStart(p, store)
 	r.AuditPeriod = 2 * time.Second // the audit lane visits the one key within seconds
-	store.ObserveLists(r.ListObserver())
+	require.NoError(t, remediationtest.Feed(mgr, r))
 	require.NoError(t, r.SetupWithManager(mgr))
 	require.NoError(t, mgr.Add(manager.RunnableFunc(p.Run)))
 	mctx, cancel := context.WithCancel(context.Background())

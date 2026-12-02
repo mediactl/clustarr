@@ -27,6 +27,7 @@ import (
 	"os"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -34,6 +35,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/libindex"
 )
 
 // Address is the library store's address: --library-dsn, else
@@ -57,21 +59,41 @@ func Open(ctx context.Context, o k8s.Options, lo library.Options) (*library.Stor
 }
 
 // WireReadOnly points an agent's manager at the library store: its REST
-// mapper, its cache's informers, and a client that reads the library kinds
-// there and refuses every write. The agents' ReadOnly wrapper goes outside
-// it, so a write is refused and counted as a write to any kind is. The
-// manager and the ui, which write the store, wire pkg/library/readwrite
-// instead: no agent links that package.
+// mapper, and a client that reads the library kinds there and refuses every
+// write. The agents' ReadOnly wrapper goes outside it, so a write is
+// refused and counted as a write to any kind is. The manager and the ui,
+// which write the store, wire pkg/library/readwrite instead: no agent links
+// that package.
+//
+// The agent's cache holds no library kind (ctrlwire.Guarded), as the
+// manager's holds none: a Get reads the store, and a List by a declared
+// index reads the kind's index table, whose rows the manager's indexer
+// keeps with the same extractors (the ADR-0025 batch, E4; the owner's
+// ruling of 2026-12-02 that every library-kind informer goes). Its
+// IndexField on a library kind only names the index (libindex), so a
+// MatchingFields on it finds the extractor; it builds no informer.
 func WireReadOnly(opts *ctrl.Options, store *library.Store) (*library.Wiring, error) {
 	// AgentManagerOptions set the read-only constructor; it is rebuilt
 	// below around the library's client.
 	opts.NewClient = nil
-	// Every clustarr cache strips managedFields (ManagerOptions'
-	// CacheTransform), so the store never reads them for one.
 	w := &library.Wiring{Store: store, Scheme: opts.Scheme, OmitManagedFields: true}
+	// No byte cache: an agent follows no feed to keep one. No indexer
+	// wait: an agent keeps no index rows, and a list waits for the index
+	// to be usable.
+	query := &library.Query{Index: func(gvk schema.GroupVersionKind, name string) (func(client.Object) []string, bool) {
+		fn, ok := libindex.Registered(gvk)[name]
+		return fn, ok
+	}}
+	w.Query = query
+	w.Client = func(inner client.Client, cached bool, _ string) client.Client {
+		return library.NewReadClient(inner, store, cached).WithQuery(query)
+	}
 	if err := ctrlwire.Apply(w, opts); err != nil {
 		return nil, err
 	}
+	schemas := store.Schemas()
+	opts.NewCache = libindex.NewCache(ctrlwire.Guarded(opts.NewCache, schemas, opts.Scheme), opts.Scheme,
+		func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
 	inner := opts.NewClient
 	opts.NewClient = func(cfg *rest.Config, o client.Options) (client.Client, error) {
 		c, err := inner(cfg, o)

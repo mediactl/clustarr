@@ -69,6 +69,11 @@ func readOnlyClient(t *testing.T, objs ...client.Object) (client.Client, func() 
 		return errNoWrites
 	}
 	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(objs...).
+		// spec.seriesRef is a selectable field of Episode, which the store
+		// filters by in its query; the fake client answers it from an index.
+		WithIndex(&catalogv1alpha1.Episode{}, "spec.seriesRef", func(o client.Object) []string {
+			return []string{o.(*catalogv1alpha1.Episode).Spec.SeriesRef}
+		}).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Create: func(_ context.Context, _ client.WithWatch, o client.Object, _ ...client.CreateOption) error {
 				return refuse("create", o)

@@ -20,7 +20,8 @@ package mfindex
 import (
 	"context"
 	"fmt"
-	"slices"
+
+	"github.com/mediactl/clustarr/app/import/mediafilespec"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -36,7 +37,7 @@ import (
 // librarydelete's "librarydelete.spec.mediaRef.target". Readers: the item
 // keys, the loop's naming wakes, librarydelete, the segment planner, and
 // until F5.3 the two caption controllers.
-const Item = "remediation.mediafile.item"
+const Item = mediafilespec.ItemIndex
 
 // Index declares Item (split spec §3.5.2). The remediation loop registers it
 // once per process, through Register from remediation.RegisterIndexes; every
@@ -46,27 +47,14 @@ var Index = k8s.FieldIndex{Object: &catalogv1alpha1.MediaFile{}, Name: Item, Ext
 
 // ItemKey is Item's value for one item: "<kind>/<name>", kind in the
 // MediaRef vocabulary ("movie", "episode", ...).
-func ItemKey(kind commonv1.MediaKind, name string) string { return string(kind) + "/" + name }
+func ItemKey(kind commonv1.MediaKind, name string) string { return mediafilespec.ItemKey(kind, name) }
 
 // Extract is Item's extractor: the ItemKey of spec.mediaRef's item and of
 // every spec.mediaRef.keys entry, each once, so every episode of a
 // multi-episode file (and every issue of a pack) finds it. mediaRef.track
 // narrows an Album reference and adds no value. A file attributed to
 // nothing has none.
-func Extract(o client.Object) []string {
-	mf, ok := o.(*catalogv1alpha1.MediaFile)
-	if !ok || mf.Spec.MediaRef.Kind == "" || mf.Spec.MediaRef.Name == "" {
-		return nil
-	}
-	ref := mf.Spec.MediaRef
-	out := []string{ItemKey(ref.Kind, ref.Name)}
-	for _, name := range ref.Keys {
-		if key := ItemKey(ref.Kind, name); name != "" && !slices.Contains(out, key) {
-			out = append(out, key)
-		}
-	}
-	return out
-}
+func Extract(o client.Object) []string { return mediafilespec.ItemValues(o) }
 
 // FilesOf lists the MediaFiles of the item kind/name in namespace through
 // Item, never the whole namespace (CLAUDE.md, "A watch's map function runs

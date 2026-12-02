@@ -80,6 +80,9 @@ func TestAPassIsCountedUnderWhatWokeIt(t *testing.T) {
 			return err
 		}
 		r.Items = remediation.ItemReconciler{Items: map[remediation.KeyKind]rollup.Item{remediation.KindEpisode: episodes}}
+		if err := remediationtest.Feed(mgr, r); err != nil {
+			return err
+		}
 		return r.SetupWithManager(mgr)
 	})
 	ctx := t.Context()
@@ -193,6 +196,9 @@ func TestTheLoopRecordsWhatAStartNeeds(t *testing.T) {
 		}
 		r.Items = remediation.ItemReconciler{Items: map[remediation.KeyKind]rollup.Item{remediation.KindEpisode: episodes}}
 		r.Progress = progress
+		if err := remediationtest.Feed(mgr, r); err != nil {
+			return err
+		}
 		return r.SetupWithManager(mgr)
 	})
 	ctx := t.Context()

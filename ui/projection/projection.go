@@ -34,6 +34,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -431,6 +432,14 @@ type informerSource interface {
 	GetInformer(ctx context.Context, obj client.Object, opts ...cache.InformerGetOption) (cache.Informer, error)
 }
 
+// viewSource is what the ui's reader offers for the library kinds, which
+// no cache holds: the view's change hook, which runs once per window of
+// changes it has applied (pkg/library/libview).
+type viewSource interface {
+	Holds(obj runtime.Object) bool
+	OnChange(fn func())
+}
+
 // watchedKinds is every kind a round lists (listItems, buildRelatedIndex,
 // listLibraryScans, listImportLists, and the RootFolders a Series' tab is
 // told by); a change to any of them marks the projection dirty. TestEveryListedKindIsWatched holds the two together.
@@ -445,7 +454,8 @@ func watchedKinds() []client.Object {
 }
 
 // watchChanges hangs a handler that marks the projection dirty on the
-// informer of every kind a round lists, when the reader has informers.
+// informer of every custom resource kind a round lists, when the reader has
+// informers, and on the view's changes for the library kinds.
 // Registered before the first round, so no change after it is missed (an
 // informer's initial list arrives as adds and marks it too). Any failure
 // leaves the projection untracked -- always dirty, every tick with a
@@ -461,7 +471,15 @@ func (p *Projection) watchChanges(ctx context.Context) {
 		UpdateFunc: func(any, any) { mark() },
 		DeleteFunc: func(any) { mark() },
 	}
+	view, hasView := p.reader.(viewSource)
+	if hasView {
+		// The library kinds' changes, once per window the view applies.
+		view.OnChange(mark)
+	}
 	for _, obj := range watchedKinds() {
+		if hasView && view.Holds(obj) {
+			continue
+		}
 		// Not blocking on the sync: the first round's Lists wait for it.
 		inf, err := src.GetInformer(ctx, obj, cache.BlockUntilSynced(false))
 		if err == nil {

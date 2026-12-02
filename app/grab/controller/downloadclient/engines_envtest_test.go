@@ -37,9 +37,12 @@ import (
 	appsv1ac "k8s.io/client-go/applyconfigurations/apps/v1"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/events"
-	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"k8s.io/utils/ptr"
+	controllerruntime "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	ctrl "sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -94,13 +97,18 @@ func newDCEnv(t *testing.T) *dcEnv {
 		_ = env.Stop()
 	})
 	scheme := k8s.MustNewScheme()
-	ca, err := librarytest.NewCache(cfg, cache.Options{Scheme: scheme})
+	// The reconciler's reads as the manager's: the custom resources from
+	// the cache, the library kinds from the store, the download index of a
+	// library kind from its index table, which the manager's indexer keeps.
+	mgr, err := librarytest.NewManager(cfg, controllerruntime.Options{
+		Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}, HealthProbeBindAddress: "0",
+		Controller: config.Controller{SkipNameValidation: ptr.To(true)},
+	})
 	require.NoError(t, err)
-	require.NoError(t, dlindex.Register(ctx, ca))
-	go func() { _ = ca.Start(ctx) }()
-	require.True(t, ca.WaitForCacheSync(ctx))
-	c, err := librarytest.NewClient(cfg, client.Options{Scheme: scheme, Cache: &client.CacheOptions{Reader: ca}})
-	require.NoError(t, err)
+	require.NoError(t, dlindex.Register(ctx, mgr.GetFieldIndexer()))
+	go func() { _ = mgr.Start(ctx) }()
+	require.True(t, mgr.GetCache().WaitForCacheSync(ctx))
+	c := mgr.GetClient()
 	api, err := librarytest.NewClient(cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 

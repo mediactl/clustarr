@@ -75,6 +75,11 @@ type resumeRig struct {
 	block map[string]chan struct{}
 }
 
+// markerLabel is the label a rig's test changes on a file, and each pass
+// records as it read it: a person's label, which wakes the file's pass (S1's
+// user labels), where an annotation outside S1's lists wakes nothing.
+const markerLabel = "test.clustarr.io/marker"
+
 func newResumeRig(t *testing.T) *resumeRig {
 	e := remediationtest.Start(t)
 	return &resumeRig{t: t, e: e, store: librarytest.For(t, e.Config), ctx: t.Context(), passed: map[string]int{},
@@ -122,7 +127,7 @@ func (r *resumeRig) runWith(o runOpts) (*remediation.Reconciler, *readwrite.Prog
 	probe := remediationtest.ProbeFake(func(v *remediation.View, _ int, out *catalogv1alpha1.MediaFileStatus) (remediation.Result, error) {
 		r.mu.Lock()
 		r.passed[v.File.Name]++
-		r.seen[v.File.Name] = append(r.seen[v.File.Name], v.File.Annotations[catalogv1alpha1.AnnotationUpgradeable])
+		r.seen[v.File.Name] = append(r.seen[v.File.Name], v.File.Labels[markerLabel])
 		slow := r.slow
 		r.mu.Unlock()
 		time.Sleep(slow)
@@ -175,7 +180,6 @@ func (r *resumeRig) runWith(o runOpts) (*remediation.Reconciler, *readwrite.Prog
 		loopR.Start = o.start(loopR.Start)
 	}
 	loopR.Library = r.store
-	r.store.ObserveLists(loopR.ListObserver())
 	require.NoError(t, loopR.SetupWithManager(mgr))
 	require.NoError(t, mgr.Add(manager.RunnableFunc(p.Run)))
 	mctx, cancel := context.WithCancel(context.Background())
@@ -190,7 +194,10 @@ func (r *resumeRig) runWith(o runOpts) (*remediation.Reconciler, *readwrite.Prog
 		cancel()
 		select {
 		case err := <-done:
-			if err != nil && !errors.Is(err, context.Canceled) {
+			// A crash (a short graceful wait) is a manager that did not
+			// wait for its runnables: that is the point of it.
+			crashed := o.shutdown > 0 && err != nil && strings.Contains(err.Error(), "grace period")
+			if err != nil && !errors.Is(err, context.Canceled) && !crashed {
 				t.Errorf("manager: %v", err)
 			}
 		case <-time.After(30 * time.Second):
@@ -336,7 +343,7 @@ func TestAPassWokenByAChangeReadsTheChange(t *testing.T) {
 
 	for _, v := range []string{"true", "false", "true"} {
 		before := r.passes(nn.Name)
-		r.e.Annotate(t, nn, catalogv1alpha1.AnnotationUpgradeable, v)
+		r.e.Label(t, nn, markerLabel, v)
 		require.Eventually(t, func() bool { return r.passes(nn.Name) > before }, 30*time.Second, 20*time.Millisecond, "the change woke no pass")
 		r.mu.Lock()
 		got := r.seen[nn.Name][before]
@@ -366,7 +373,7 @@ func TestAKilledResumedStartReplansItsUnpassedKeys(t *testing.T) {
 
 	// While no manager runs, every file changes: the next start plans all six.
 	for _, nn := range files {
-		r.e.Annotate(t, nn, catalogv1alpha1.AnnotationUpgradeable, "true")
+		r.e.Label(t, nn, markerLabel, "true")
 	}
 	doneBefore := map[string]int{}
 	r.mu.Lock()
@@ -482,7 +489,7 @@ func TestAWakeLostToACrashIsReplayed(t *testing.T) {
 	r.block = map[string]chan struct{}{nn.Name: hold}
 	r.mu.Unlock()
 	before := r.passes(nn.Name)
-	r.e.Annotate(t, nn, catalogv1alpha1.AnnotationUpgradeable, "true")
+	r.e.Label(t, nn, markerLabel, "true")
 	require.Eventually(t, func() bool { return r.passes(nn.Name) > before }, 30*time.Second, 20*time.Millisecond, "the change woke no pass")
 	time.Sleep(500 * time.Millisecond) // the floors are flushed meanwhile
 	crash()
@@ -622,7 +629,7 @@ func TestALostCursorCatchesUpWithoutAWholePass(t *testing.T) {
 	r.settled(began)
 	stop()
 
-	r.e.Annotate(t, changed, catalogv1alpha1.AnnotationUpgradeable, "true")
+	r.e.Label(t, changed, markerLabel, "true")
 	mf := &catalogv1alpha1.MediaFile{}
 	mf.Namespace, mf.Name = gone.Namespace, gone.Name
 	require.NoError(t, r.e.Admin.Delete(r.ctx, mf))

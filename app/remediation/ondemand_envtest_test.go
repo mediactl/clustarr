@@ -87,7 +87,7 @@ func TestAnOnDemandAuditCountsAWriteAsAMiss(t *testing.T) {
 	p := &readwrite.Progress{DB: store.DB(), FlushEvery: 20 * time.Millisecond}
 	r.Progress, r.Start = remediationmanager.StoreProgress(p), remediationmanager.StoreStart(p, store)
 	r.AuditPeriod = 24 * time.Hour // the audit lane does not come for the one key in this test's time
-	store.ObserveLists(r.ListObserver())
+	require.NoError(t, remediationtest.Feed(mgr, r))
 	require.NoError(t, r.SetupWithManager(mgr))
 	require.NoError(t, mgr.Add(manager.RunnableFunc(p.Run)))
 	mctx, cancel := context.WithCancel(context.Background())

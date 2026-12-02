@@ -97,7 +97,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	// design.md): carries out catalog.clustarr.io/delete on a library item,
 	// removing its folder on disk for "files", so it runs here, where the
 	// library is mounted, under the lease.
-	if err := librarydelete.SetupWithManager(mgr); err != nil {
+	if err := librarydelete.SetupWithManager(mgr, o.Library); err != nil {
 		return fmt.Errorf("import: librarydelete: %w", err)
 	}
 

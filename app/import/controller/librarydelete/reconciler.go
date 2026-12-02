@@ -35,6 +35,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
@@ -42,6 +43,8 @@ import (
 	"github.com/mediactl/clustarr/app/remediation/mfindex"
 	"github.com/mediactl/clustarr/pkg/fsops"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
@@ -58,21 +61,52 @@ type Reconciler struct {
 }
 
 // SetupWithManager registers the indexes once and a controller per
-// deletable kind.
-func SetupWithManager(mgr ctrl.Manager) error {
+// deletable kind. With lib, a library kind's (an Album's, a Book's, an
+// Audiobook's) requests come from its change feed, and those made while no
+// manager ran from RequestedIndex (the ADR-0025 batch, E3): the manager's
+// cache holds no library kind. A custom resource is watched through the
+// cache.
+func SetupWithManager(mgr ctrl.Manager, lib *library.Store) error {
 	if err := RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return err
 	}
 	for _, k := range kinds() {
 		r := &Reconciler{Client: mgr.GetClient(), Recorder: mgr.GetEventRecorder("librarydelete"), kind: k}
-		if err := ctrl.NewControllerManagedBy(mgr).
-			Named("librarydelete-"+string(k.kind)).
-			For(k.newObject(), builder.WithPredicates(deleteRequested())).
-			Complete(r); err != nil {
+		b := ctrl.NewControllerManagedBy(mgr).Named("librarydelete-" + string(k.kind))
+		gvk, err := apiutil.GVKForObject(k.newObject(), mgr.GetScheme())
+		if err != nil {
+			return fmt.Errorf("librarydelete %s: %w", k.kind, err)
+		}
+		var sch *library.Schema
+		if lib != nil {
+			sch = lib.Schemas().For(gvk)
+		}
+		switch {
+		case sch != nil:
+			b = b.WatchesRawSource(libfeed.Marked(libfeed.MarkedOptions{
+				Store: lib, Schema: sch, New: k.newObject, Consumer: "librarydelete",
+				Marker: requestMark, Index: RequestedIndex, Value: "true",
+			}))
+		case library.IsKind(gvk.GroupKind()):
+			return fmt.Errorf("librarydelete %s: a library kind's requests come from its change feed, and there is no library store", k.kind)
+		default:
+			b = b.For(k.newObject(), builder.WithPredicates(deleteRequested()))
+		}
+		if err := b.Complete(r); err != nil {
 			return fmt.Errorf("librarydelete %s: %w", k.kind, err)
 		}
 	}
 	return nil
+}
+
+// requestMark is an object's pending request -- its mode -- while it is
+// not refused: a library kind's mark (libfeed.Marked). A refusal's
+// delete-error write takes the mark away, so it is never retried; the
+// request made again clears the error (ui/actions), which marks it anew.
+func requestMark(o client.Object) (string, bool) {
+	a := o.GetAnnotations()
+	mode := a[catalogv1alpha1.AnnotationDelete]
+	return mode, mode != "" && a[catalogv1alpha1.AnnotationDeleteError] == ""
 }
 
 // deleteRequested passes a pending request: at start one not refused yet,
@@ -82,7 +116,8 @@ func deleteRequested() predicate.Predicate {
 	ann := func(o client.Object, key string) string { return o.GetAnnotations()[key] }
 	return predicate.Funcs{
 		CreateFunc: func(e event.CreateEvent) bool {
-			return ann(e.Object, catalogv1alpha1.AnnotationDelete) != "" && ann(e.Object, catalogv1alpha1.AnnotationDeleteError) == ""
+			_, ok := requestMark(e.Object)
+			return ok
 		},
 		UpdateFunc: func(e event.UpdateEvent) bool {
 			o, n := e.ObjectOld, e.ObjectNew

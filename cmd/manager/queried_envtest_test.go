@@ -105,7 +105,7 @@ func TestTheManagerAsRunBuiltStartsNoLibraryInformer(t *testing.T) {
 	refused := sum(t, metrics.LibraryInformerRefusals, nil)
 	start(t, o)
 	starttest.WaitForProbe(t, "http://"+probe+"/readyz")
-	time.Sleep(time.Minute)
+	starttest.Hold(t, time.Minute)
 	assert.Zero(t, sum(t, metrics.LibraryInformerRefusals, nil)-refused, "the manager asked its cache for a library kind")
 }
 
@@ -128,7 +128,7 @@ func TestAStuckInvalidatorFailsClosedInTheManager(t *testing.T) {
 	start(t, o)
 	starttest.WaitForProbe(t, "http://"+probe+"/readyz")
 	cached := func() float64 { return sum(t, metrics.LibraryCacheBytes, nil) }
-	require.Eventually(t, func() bool { return cached() > 0 }, 2*time.Minute, time.Second, "the manager's passes never filled the byte cache")
+	starttest.WaitUntil(t, "the manager's passes to fill the byte cache", 2*time.Minute, time.Second, func() bool { return cached() > 0 })
 
 	_, err = store.DB().ExecContext(t.Context(), `ALTER TABLE library.change RENAME TO change_stuck`)
 	require.NoError(t, err)
@@ -136,14 +136,14 @@ func TestAStuckInvalidatorFailsClosedInTheManager(t *testing.T) {
 		_, _ = store.DB().ExecContext(context.Background(), `ALTER TABLE library.change_stuck RENAME TO change`)
 	}
 	defer restore()
-	require.Eventually(t, func() bool {
+	starttest.WaitUntil(t, "the byte cache's follower to report its lag", 2*time.Minute, time.Second, func() bool {
 		return sum(t, metrics.LibraryFeedLag, map[string]string{"consumer": "bytecache", "kind": "Episode"}) > 30
-	}, 2*time.Minute, time.Second, "the byte cache's follower never reported its lag")
-	require.Eventually(t, func() bool { return cached() == 0 }, time.Minute, time.Second,
-		"a kind its follower cannot read is still cached")
+	})
+	starttest.WaitUntil(t, "a kind its follower cannot read to be purged from the cache", time.Minute, time.Second,
+		func() bool { return cached() == 0 })
 
 	restore()
-	require.Eventually(t, func() bool {
+	starttest.WaitUntil(t, "the follower to read to the head again", time.Minute, time.Second, func() bool {
 		return sum(t, metrics.LibraryFeedLag, map[string]string{"consumer": "bytecache", "kind": "Episode"}) == 0
-	}, time.Minute, time.Second, "the follower never read to the head again")
+	})
 }

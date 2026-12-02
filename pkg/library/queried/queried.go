@@ -78,14 +78,18 @@ func Add(mgr ctrl.Manager, store *library.Store, query *library.Query) error {
 	if err := mgr.Add(k8s.LeaderOnly((&libfeed.Invalidator{Store: store, Cache: query.Bytes}).Start)); err != nil {
 		return fmt.Errorf("add the byte cache's feeds: %w", err)
 	}
-	store.SetIndexReady(query.Ready)
-	store.SetFeedBarrier(Barrier(query.Bytes, func(ctx context.Context, sch *library.Schema, next int64) bool {
+	indexed := func(ctx context.Context, gvk schema.GroupVersionKind, seq int64) bool {
 		select {
 		case <-elected:
-			return indexer.WaitThrough(ctx, sch.GVK, next, BarrierWait)
+			return indexer.WaitThrough(ctx, gvk, seq, BarrierWait)
 		default:
 			return true // off the leader no indexer of this process writes the rows
 		}
+	}
+	query.Indexed = indexed
+	store.SetIndexReady(query.Ready)
+	store.SetFeedBarrier(Barrier(query.Bytes, func(ctx context.Context, sch *library.Schema, next int64) bool {
+		return indexed(ctx, sch.GVK, next)
 	}))
 	return nil
 }

@@ -99,10 +99,6 @@ type Options struct {
 	ResetConsumers func(context.Context) error
 	// IndexCheck holds an audit pass's object to its index rows (C4).
 	IndexCheck remediation.IndexChecker
-	// ObserveLists, when set, is handed the loop's observer of the library
-	// informers' lists (library.Store.ObserveLists): a kind's cursor is
-	// held while a list of it is delivered. Nil leaves the store unobserved.
-	ObserveLists func(library.ListObserver)
 	// Triggers, when set, is told the loop's registered trigger names once
 	// its sources are set up (remediation.Reconciler.TriggerNames): the
 	// guard test's seam.
@@ -287,9 +283,6 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		}
 		o.Book.SettleKinds(kinds...)
 		r.OnPassed = func(k remediation.Key, began time.Time) { o.Book.Passed(string(k.Kind), k.Namespace, k.Name, began) }
-	}
-	if o.ObserveLists != nil {
-		o.ObserveLists(r.ListObserver())
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		return err

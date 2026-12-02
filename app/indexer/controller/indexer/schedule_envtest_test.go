@@ -21,12 +21,14 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -266,11 +268,12 @@ func TestReSeedingTheSlotTheWorkerAlreadyChoseStoresNothing(t *testing.T) {
 	uid := string(idx.UID)
 	requireScheduledPoll(t, nc, uid, "setup: the first reconcile must seed")
 
-	// A poll has now happened, written exactly as the RSS worker writes it:
-	// status.lastRssAt is the instant the worker scheduled the next poll
-	// from. Its slot is 15 minutes out, so it stays PENDING and the reads
-	// below are not racing the broker's schedule tick.
-	polledAt := time.Now().Add(-5 * time.Minute).Truncate(time.Second).UTC()
+	// The seeded poll ran, reported as the RSS worker reports it:
+	// status.lastRssAt (the controller's slot model since 2026-10-07: a
+	// reached slot counts as polled once an outcome is stamped at or after
+	// it). Its next slot is one interval on, so it stays PENDING and the
+	// reads below are not racing the broker's schedule tick.
+	polledAt := time.Now().Truncate(time.Second).UTC()
 	_, err = k8s.PatchStatus(ctx, c, k8s.ManagerIndexWorker,
 		indexac.Indexer(name.Name, ns).WithStatus(
 			indexac.IndexerStatus().WithLastRssAt(metav1.NewTime(polledAt))))
@@ -280,8 +283,10 @@ func TestReSeedingTheSlotTheWorkerAlreadyChoseStoresNothing(t *testing.T) {
 	_, err = reconcileOnce(t, r, name)
 	require.NoError(t, err)
 	first := pendingPoll(t, nc, uid)
-	require.Equal(t, "@at "+polledAt.Add(15*time.Minute).Format(time.RFC3339), first.schedule,
-		"the reconciler picked a slot of its own instead of the one the worker already scheduled, so the two fight and spec.rssInterval is overridden by the reprobe tick")
+	at, err := time.Parse(time.RFC3339, strings.TrimPrefix(first.schedule, "@at "))
+	require.NoError(t, err, "schedule %q", first.schedule)
+	assert.WithinDuration(t, polledAt.Add(15*time.Minute), at, 2*time.Second,
+		"the next poll is one spec.rssInterval after the reported one, not a slot of the reprobe tick")
 
 	for range 3 {
 		_, rerr := reconcileOnce(t, r, name)

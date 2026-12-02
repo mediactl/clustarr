@@ -28,7 +28,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/transcode/task"
@@ -219,23 +218,25 @@ func TestAClearedBlockFreesItsSlot(t *testing.T) {
 	waitFile(t, h.c, b, "b dispatched into the freed slot", phase(catalogv1alpha1.TranscodePhaseQueued))
 }
 
-// firstStored watches mf from now on and delivers the first version the
-// apiserver stores that cond holds for: a state the next write may replace
-// before a poll could read it.
+// firstStored follows mf from now on, through the MediaFile change feed, and
+// delivers the first stored state cond holds for: a state the next write
+// may replace before a poll could read it.
 func firstStored(t *testing.T, h *harness, mf *catalogv1alpha1.MediaFile, cond func(*catalogv1alpha1.MediaFile) bool) <-chan *catalogv1alpha1.MediaFile {
 	t.Helper()
-	w, err := librarytest.NewWithWatch(h.cfg, client.Options{Scheme: k8s.MustNewScheme()})
-	require.NoError(t, err)
-	watch, err := w.Watch(context.Background(), &catalogv1alpha1.MediaFileList{}, client.InNamespace(mf.Namespace),
-		client.MatchingFields{"metadata.name": mf.Name})
-	require.NoError(t, err)
-	t.Cleanup(watch.Stop)
+	changes := librarytest.Changes(t, h.cfg, k8s.MustNewScheme(), &catalogv1alpha1.MediaFile{}, mf.Namespace)
 	out := make(chan *catalogv1alpha1.MediaFile, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
 	go func() {
-		for ev := range watch.ResultChan() {
-			if m, ok := ev.Object.(*catalogv1alpha1.MediaFile); ok && cond(m) {
-				out <- m
+		for {
+			select {
+			case <-ctx.Done():
 				return
+			case m := <-changes:
+				if m.Name == mf.Name && cond(m) {
+					out <- m
+					return
+				}
 			}
 		}
 	}()

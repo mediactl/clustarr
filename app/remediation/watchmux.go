@@ -18,6 +18,7 @@ package remediation
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -125,9 +126,36 @@ type watches struct {
 	w     *wakeTable
 	order []reflect.Type
 	by    map[reflect.Type]*watchMux
-	// lib, when set, feeds the library kinds from their change feeds in
-	// place of informers (E2).
+	// lib feeds the library kinds from their change feeds (E2): the
+	// manager's cache holds none, so a loop watching one needs it.
 	lib *library.Store
+	// planned says a start plan replays what changed before the feeds
+	// were first read, so each is followed from its head. A loop with none
+	// (the item path alone, a test rig) follows each from its floor in
+	// floors, read before anything it must see was written; a kind with
+	// neither is refused (the architect, 2026-12-02: a floor, never the
+	// feed's first change, which replays a shared store's history).
+	planned bool
+	floors  map[string]int64
+}
+
+// needStore is an error when a library kind is watched with no store to
+// follow its feed from, or, with no start plan, with no floor to follow it
+// from.
+func (ws *watches) needStore() error {
+	for _, t := range ws.order {
+		m := ws.by[t]
+		if !m.row {
+			continue
+		}
+		if ws.lib == nil {
+			return fmt.Errorf("remediation: the library kind %s is watched through its change feed, and the loop has no library store", m.kind)
+		}
+		if _, ok := ws.floors[m.kind]; !ws.planned && !ok {
+			return fmt.Errorf("remediation: the library kind %s's feed has no start plan and no floor to be followed from", m.kind)
+		}
+	}
+	return nil
 }
 
 func newWatches(w *wakeTable) *watches {
@@ -176,6 +204,9 @@ func (ws *watches) register(b *builder.TypedBuilder[Key], c cache.Cache) *builde
 	for _, t := range ws.order {
 		m := ws.by[t]
 		m.watch = &kindWatch{cache: c, mux: m, lib: ws.lib}
+		if floor, ok := ws.floors[m.kind]; ok && !ws.planned {
+			m.watch.from = &floor
+		}
 		b = b.WatchesRawSource(m.watch)
 	}
 	return b
@@ -239,10 +270,6 @@ func (m *watchMux) dealt(o client.Object, initial, deleted bool, seq int64, name
 	if !m.row {
 		return
 	}
-	// This event is the object's delivery, whatever it is of: a list being
-	// delivered waits on its keys (lists.go).
-	version, _ := strconv.ParseInt(o.GetResourceVersion(), 10, 64)
-	m.w.arrived(m.src, o.GetNamespace(), o.GetName(), version, deleted)
 	if !initial && seq > 0 {
 		m.w.seen(m.src, seq)
 	}

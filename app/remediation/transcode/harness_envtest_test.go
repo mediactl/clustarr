@@ -179,6 +179,9 @@ func newHarness(t *testing.T, o harnessOptions) *harness {
 		r.Ledger, r.Clock = h.ledger, h.clock.Now
 		h.r, h.cache = r, mgr.GetClient()
 		if !o.direct {
+			if err := remediationtest.Feed(mgr, r); err != nil {
+				return err
+			}
 			if err := r.SetupWithManager(mgr); err != nil {
 				return err
 			}

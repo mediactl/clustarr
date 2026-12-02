@@ -149,6 +149,8 @@ func (p *Replayer) SetupWithManager(mgr ctrl.Manager) error {
 				},
 				Index: ReplayIndex, Value: "true",
 			}))
+		} else if library.IsKind(gvk.GroupKind()) {
+			return fmt.Errorf("history: the replay of %s follows its change feed, and has no library store", gvk.Kind)
 		} else {
 			obj := &metav1.PartialObjectMetadata{}
 			obj.SetGroupVersionKind(gvk)

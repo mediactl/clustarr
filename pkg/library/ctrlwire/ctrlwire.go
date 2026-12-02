@@ -34,23 +34,13 @@ import (
 	"github.com/mediactl/clustarr/pkg/library"
 )
 
-// Apply sets the wiring's three seams on a manager's options: the REST
-// mapper, the cache's informers and the client. It wraps what the options
-// already name (a client constructor, an informer constructor), so call it
-// after they are set and before the options' cache constructor reads them;
-// a cache constructor that builds its own informers for some kinds takes
-// the wiring's Source itself.
+// Apply sets the wiring's two seams on a manager's options: the REST
+// mapper and the client. It wraps the client constructor the options
+// already name, so call it after that is set. The manager's cache holds no
+// library kind (Guarded): a controller follows one's change feed.
 func Apply(w *library.Wiring, opts *ctrl.Options) error {
 	if w.Store == nil || w.Scheme == nil {
 		return fmt.Errorf("library: the wiring has no store or no scheme")
-	}
-	switch n := len(opts.Cache.DefaultNamespaces); {
-	case n == 1:
-		for ns := range opts.Cache.DefaultNamespaces {
-			w.Namespace = ns
-		}
-	case n > 1:
-		return fmt.Errorf("library: the cache watches %d namespaces; the library is read whole or from one", n)
 	}
 	schemas := w.Store.Schemas()
 
@@ -83,7 +73,6 @@ func Apply(w *library.Wiring, opts *ctrl.Options) error {
 		return library.NewReadClient(inner, w.Store, cached), nil
 	}
 
-	w.Informers(&opts.Cache)
 	return nil
 }
 
