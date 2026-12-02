@@ -484,16 +484,35 @@ func (s *Store) IndexValues(ctx context.Context, sch *Schema, namespace, name st
 	return out, version, rows.Err()
 }
 
+// IndexEntry is one object's key and a value it is indexed under.
+type IndexEntry struct {
+	Key   types.NamespacedName
+	Value string
+}
+
 // IndexFirst answers up to limit keys of the kind's objects indexed under
 // ix with a value that starts with prefix, in value order (bytewise: the
 // column's collation is "C"), of one namespace when it is named: the
 // oldest first of an index whose values end in a fixed-width UTC time.
 func (s *Store) IndexFirst(ctx context.Context, sch *Schema, namespace, ix, prefix string, limit int) ([]types.NamespacedName, error) {
+	entries, err := s.IndexFirstValues(ctx, sch, namespace, ix, prefix, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]types.NamespacedName, len(entries))
+	for i, e := range entries {
+		out[i] = e.Key
+	}
+	return out, nil
+}
+
+// IndexFirstValues is IndexFirst with each key's value.
+func (s *Store) IndexFirstValues(ctx context.Context, sch *Schema, namespace, ix, prefix string, limit int) ([]IndexEntry, error) {
 	t, _, err := s.ixQualified(sch)
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT namespace, name FROM ` + t + ` WHERE ix = $1 AND value >= $2`
+	q := `SELECT namespace, name, value FROM ` + t + ` WHERE ix = $1 AND value >= $2`
 	args := []any{ix, prefix}
 	if upper, ok := prefixUpper(prefix); ok {
 		q += ` AND value < $3`
@@ -510,16 +529,45 @@ func (s *Store) IndexFirst(ctx context.Context, sch *Schema, namespace, ix, pref
 		return nil, fmt.Errorf("library: %s first by %s: %w", sch.GVK.Kind, ix, err)
 	}
 	defer func() { _ = rows.Close() }()
-	var out []types.NamespacedName
+	var out []IndexEntry
 	for rows.Next() {
-		var k types.NamespacedName
-		if err := rows.Scan(&k.Namespace, &k.Name); err != nil {
+		var e IndexEntry
+		if err := rows.Scan(&e.Key.Namespace, &e.Key.Name, &e.Value); err != nil {
 			return nil, fmt.Errorf("library: %s first by %s: %w", sch.GVK.Kind, ix, err)
 		}
-		out = append(out, k)
+		out = append(out, e)
 	}
 	return out, rows.Err()
 }
+
+// IndexCount counts the kind's index rows under ix whose value is at least
+// from and below to (bytewise; an empty to has no bound), of one namespace
+// when it is named: a queue's size read from the index, no object decoded.
+func (s *Store) IndexCount(ctx context.Context, sch *Schema, namespace, ix, from, to string) (int, error) {
+	t, _, err := s.ixQualified(sch)
+	if err != nil {
+		return 0, err
+	}
+	q := `SELECT count(*) FROM ` + t + ` WHERE ix = $1 AND value >= $2`
+	args := []any{ix, from}
+	if to != "" {
+		args = append(args, to)
+		q += fmt.Sprintf(` AND value < $%d`, len(args))
+	}
+	if namespace != "" {
+		args = append(args, namespace)
+		q += fmt.Sprintf(` AND namespace = $%d`, len(args))
+	}
+	var n int
+	if err := s.db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("library: count %s by %s: %w", sch.GVK.Kind, ix, err)
+	}
+	return n, nil
+}
+
+// PrefixUpper is the least string above every string that starts with
+// prefix, bytewise; false for an empty prefix or one of 0xff bytes only.
+func PrefixUpper(prefix string) (string, bool) { return prefixUpper(prefix) }
 
 // prefixUpper is the least string above every string that starts with
 // prefix, bytewise; none for an empty prefix or one of 0xff bytes only.

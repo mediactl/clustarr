@@ -48,7 +48,6 @@ import (
 	"github.com/mediactl/clustarr/app/transcode/graftplan"
 	transcodemanager "github.com/mediactl/clustarr/app/transcode/manager"
 	"github.com/mediactl/clustarr/pkg/k8s"
-	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/bytecache"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
@@ -332,34 +331,31 @@ func (o Options) Validate() error {
 	return errors.Join(errs...)
 }
 
-// rowCacheKinds are the kinds the manager's cache holds as compressed rows
-// (pkg/k8s/rowcache; the compressed row cache design, 2026-11-03): the four
-// that were about 230 MB of its live heap as decoded objects on the owner's
-// library, and since 2026-11-17 the Album, whose status carries its tracks
-// and releases (6,876 Albums, 85 MB as JSON, once the music library was
-// scanned in). Every other kind keeps its ordinary informer.
-var rowCacheKinds = []client.Object{
+// libraryKinds are the kinds the manager's cache never holds (the ADR-0025
+// batch, E5): its client reads them from the library store (the client's
+// Query) and its controllers follow them by their change feeds, so no
+// informer holds the whole kind in memory.
+var libraryKinds = []client.Object{
 	&catalogv1alpha1.Album{},
+	&catalogv1alpha1.Audiobook{},
+	&catalogv1alpha1.Book{},
 	&catalogv1alpha1.Episode{},
+	&catalogv1alpha1.Issue{},
 	&catalogv1alpha1.MediaFile{},
-	&catalogv1alpha1.Movie{},
-	&catalogv1alpha1.Series{},
 }
 
 // managerOptions is §5.6's one merged cache: the lease manager.clustarr.io,
 // the pinned default field owner, Secret and ConfigMap never cached (every
 // read is a by-name Get; Wave 4e's Trakt token compare-and-swap reads the
-// Secret live), the pool Jobs selected by transcode's managed-by label, no
-// MediaFile status.mediaInfo strip (the manager reads it), and the large
-// kinds held as compressed rows. libraryOptions rebuilds the cache
-// constructor once the library store is wired, so a row kind the store holds
-// is fed from it.
+// Secret live) nor the library kinds (E5), the pool Jobs selected by
+// transcode's managed-by label, and no MediaFile status.mediaInfo strip (the
+// manager reads it). queriedOptions guards the cache once the library store
+// is wired.
 func managerOptions(o Options) ctrl.Options {
 	opts := o.ManagerOptions(LeaderElectionID, o.LeaderElect)
 	opts.Client.FieldOwner = string(k8s.DefaultFieldOwner)
-	opts.Client.Cache = &client.CacheOptions{DisableFor: []client.Object{&corev1.Secret{}, &corev1.ConfigMap{}}}
+	opts.Client.Cache = &client.CacheOptions{DisableFor: append([]client.Object{&corev1.Secret{}, &corev1.ConfigMap{}}, libraryKinds...)}
 	opts.Cache.ByObject = map[client.Object]cache.ByObject{&batchv1.Job{}: pool.PoolJobCache(o.Namespace)}
-	opts.NewCache = rowcache.New(rowcache.Options{Kinds: rowCacheKinds})
 	if o.SkipNameValidation {
 		opts.Controller.SkipNameValidation = new(true)
 	}
@@ -400,13 +396,14 @@ func queriedOptions(o Options, store *library.Store) (ctrl.Options, *library.Que
 	if err := ctrlwire.Apply(wiring, &opts); err != nil {
 		return opts, nil, err
 	}
-	// Every field index a controller registers on a library kind is also
-	// registered with the leader's indexer, which keeps its rows in the
-	// library's index tables (the ADR-0025 batch, B3), and the client's
+	// Every field index a controller registers on a library kind is
+	// registered with the leader's indexer alone, which keeps its rows in
+	// the library's index tables (the ADR-0025 batch, B3), and the client's
 	// MatchingFields on a library kind are answered from them (E4); the
-	// cache's informers stand for the watches until E5.
+	// cache refuses every informer of a library kind (E5), whose watches
+	// follow the change feeds.
 	schemas := store.Schemas()
-	opts.NewCache = libindex.NewCache(rowcache.New(rowcache.Options{Kinds: rowCacheKinds, Source: wiring.Source}), opts.Scheme,
+	opts.NewCache = libindex.NewCache(ctrlwire.Guarded(opts.NewCache, schemas, opts.Scheme), opts.Scheme,
 		func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
 	return opts, wiring.Query, nil
 }

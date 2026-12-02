@@ -41,9 +41,10 @@ import (
 // S12/MediaFile wakes an audiobook part's siblings, whose {PartNumber} is
 // their place among the Audiobook's files (partwake.go).
 func (*Adapter) Sources(mgr ctrl.Manager) ([]remediation.Source, error) {
-	// The cache itself, not the client over it: the file maps read keys
-	// through rowcache.Keys, which the cache answers without decoding.
-	c := mgr.GetCache()
+	// The manager's client: the file maps read keys through k8s.Keys, which
+	// it answers from the library store's index tables, decoding no file
+	// (the ADR-0025 batch, E5).
+	c := mgr.GetClient()
 	via := func(f func(context.Context, client.Reader, client.Object) []types.NamespacedName) func(context.Context, client.Object) []types.NamespacedName {
 		return func(ctx context.Context, o client.Object) []types.NamespacedName { return f(ctx, c, o) }
 	}

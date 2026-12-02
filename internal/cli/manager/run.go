@@ -255,9 +255,9 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("manager: add the MAL-Dubs refresher: %w", err)
 	}
 	// A standby keeps the failover kinds warm, and every replica reports
-	// whether it leads (control-plane placement design §5.4, §5.4.1).
-	if err := k8s.WarmInformers(mgr, &catalogv1alpha1.MediaFile{}, &catalogv1alpha1.Episode{},
-		&catalogv1alpha1.Movie{}, &catalogv1alpha1.Series{}); err != nil {
+	// whether it leads (control-plane placement design §5.4, §5.4.1); the
+	// library kinds have no informer to warm (the ADR-0025 batch, E5).
+	if err := k8s.WarmInformers(mgr, &catalogv1alpha1.Movie{}, &catalogv1alpha1.Series{}); err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}
 	if err := mgr.Add(k8s.LeaderGauge(mgr.Elected(), metrics.ManagerLeader.WithLabelValues().Set)); err != nil {

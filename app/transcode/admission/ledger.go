@@ -45,16 +45,7 @@ const (
 	grantBackoffMin = time.Minute
 	// admissionBackstop is the longest an admission pass waits for the next.
 	admissionBackstop = time.Minute
-	// ledgerResync is about how often the quorum read repeats (each due
-	// time is jittered by a tenth). It is the backstop for an observation
-	// the ledger missed: every correction it makes is counted
-	// (clustarr_transcode_ledger_corrections_total), and a missed
-	// observation can hold a window place or a slot until the next one. It
-	// was five minutes and read every video file each time (about 400 MB
-	// allocated a run on talos, 2026-11-28); an hour until the pacer of
-	// ADR-0025 audits every file and it goes.
-	ledgerResync = time.Hour
-	// taskSweepEvery is how often the task sweep runs between resyncs: it
+	// taskSweepEvery is how often the task sweep runs: it
 	// withdraws a task no file answers for, which a pool would otherwise
 	// pick up and encode.
 	taskSweepEvery = 5 * time.Minute

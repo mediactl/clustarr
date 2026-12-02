@@ -65,25 +65,30 @@ func (r *backlogReader) Get(ctx context.Context, key client.ObjectKey, obj clien
 	return r.Reader.Get(ctx, key, obj, opts...)
 }
 
-// The backlog scan asks only for the video files, by kind, and reads each
-// on its own: it never lists the whole kind (talos, 2026-11-17: a List of
-// every MediaFile decoded 33,304 of them out of the row cache at once,
-// half of them music tracks no transcode takes, every five minutes).
-func TestTheBacklogScanReadsOnlyTheVideoFilesByKind(t *testing.T) {
+// The backlog scan asks only for the open video files (mfindex.TranscodeOpen)
+// and reads each on its own: it never lists the whole kind (talos,
+// 2026-11-17: a List of every MediaFile decoded 33,304 of them at once,
+// half of them music tracks no transcode takes, every five minutes), and a
+// file a transcode settled is not read at all (the ADR-0025 batch, E5).
+func TestTheBacklogScanReadsOnlyTheOpenVideoFiles(t *testing.T) {
 	file := func(name string, kind commonv1.MediaKind) *catalogv1alpha1.MediaFile {
 		return &catalogv1alpha1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name, UID: types.UID(name)},
 			Spec:       catalogv1alpha1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: kind, Name: name + "-item"}},
 		}
 	}
+	settled := file("a-settled-movie", commonv1.MediaKindMovie)
+	settled.Status.Transcode = &catalogv1alpha1.TranscodeState{Phase: catalogv1alpha1.TranscodePhaseSucceeded}
+	settled.Status.MediaInfo = &commonv1.MediaInfo{TranscodeProfile: "hevc"}
 	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).
-		WithIndex(&catalogv1alpha1.MediaFile{}, mfindex.MediaKind, mfindex.MediaKindValues).
+		WithIndex(&catalogv1alpha1.MediaFile{}, mfindex.TranscodeOpen, mfindex.TranscodeOpenValues).
 		WithObjects(
 			file("a-movie", commonv1.MediaKindMovie),
 			file("an-episode", commonv1.MediaKindEpisode),
 			file("another-episode", commonv1.MediaKindEpisode),
 			file("a-track", commonv1.MediaKindAlbum),
 			file("a-book", commonv1.MediaKindBook),
+			settled,
 		).Build()
 	cache := &backlogReader{Reader: c}
 
@@ -99,8 +104,8 @@ func TestTheBacklogScanReadsOnlyTheVideoFilesByKind(t *testing.T) {
 	}))
 
 	sort.Strings(asked)
-	assert.Equal(t, []string{"a-movie", "an-episode", "another-episode"}, asked, "the video files, and no track or book")
+	assert.Equal(t, []string{"a-movie", "an-episode", "another-episode"}, asked, "the open video files: no track, book or settled movie")
 	assert.Zero(t, cache.unfiltered, "never a List of the whole kind")
-	assert.Equal(t, 3, cache.gets, "each video file read on its own")
+	assert.Equal(t, 3, cache.gets, "each open video file read on its own")
 	assert.Equal(t, 3, l.Backlog("hevc"), "and each is in the backlog")
 }

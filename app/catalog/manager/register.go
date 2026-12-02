@@ -283,7 +283,7 @@ func registerControllers(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	// searches of the namespace's backlog a cycle, granted in the leader's
 	// book, which the search stage reads.
 	if o.Backlog != nil {
-		if err := (&backlogsearch.Reconciler{Client: c, Book: o.Backlog}).SetupWithManager(mgr); err != nil {
+		if err := (&backlogsearch.Reconciler{Client: c, Book: o.Backlog, Library: o.Library}).SetupWithManager(mgr); err != nil {
 			return fmt.Errorf("catalog: backlogsearch: %w", err)
 		}
 	}

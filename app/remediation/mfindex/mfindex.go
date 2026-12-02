@@ -28,6 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 )
 
 // UID indexes a MediaFile by metadata.uid: the task sweep, a records waker's
@@ -47,7 +48,7 @@ const Subtitles = "remediation.mediafile.subtitles"
 
 // MediaKind indexes a MediaFile by spec.mediaRef.kind ("movie", "episode",
 // ...): the profile fan-outs (S12, S13) wake every video file through it
-// as metadata, without decoding the files (pkg/k8s/rowcache.Metadata;
+// as metadata, without decoding the files (pkg/k8s/k8s.Metadata;
 // 2026-11-03, after three such fan-outs decoded every MediaFile at the
 // manager's start).
 const MediaKind = "remediation.mediafile.kind"
@@ -196,6 +197,48 @@ func TranscodeProfileValues(o client.Object) []string {
 func RegisterTranscodeProfile(ctx context.Context, idx client.FieldIndexer) error {
 	if err := idx.IndexField(ctx, &catalogv1alpha1.MediaFile{}, TranscodeProfile, TranscodeProfileValues); err != nil {
 		return fmt.Errorf("mfindex: register %s: %w", TranscodeProfile, err)
+	}
+	return nil
+}
+
+// TranscodeOpen indexes, under "true", a movie or episode file that a
+// transcode has not settled (the ADR-0025 batch, E5): admission's start
+// rebuild reads these keys from the library's index table and decodes
+// these files alone for its backlog, never the settled library. Settled is
+// a recorded transcode that succeeded and tagged the file (talos,
+// 2026-12-02: 18,027 of 19,224 video files); a file its exclude annotation
+// takes out of transcoding is not open. What the index cannot judge -- a
+// winning profile, a profile's exceptions to "transcoded" -- the scan's
+// eligibility test judges on the decoded file, and a file a profile change
+// reopens is woken by that change's pass.
+const TranscodeOpen = "remediation.mediafile.transcodeOpen"
+
+// TranscodeOpenValues is TranscodeOpen's extractor.
+func TranscodeOpenValues(o client.Object) []string {
+	mf, ok := o.(*catalogv1alpha1.MediaFile)
+	if !ok {
+		return nil
+	}
+	switch mf.Spec.MediaRef.Kind {
+	case commonv1.MediaKindMovie, commonv1.MediaKindEpisode:
+	default:
+		return nil
+	}
+	if mf.Annotations[catalogv1alpha1.AnnotationTranscodeExclude] == "true" {
+		return nil
+	}
+	t, mi := mf.Status.Transcode, mf.Status.MediaInfo
+	if t != nil && t.Phase == catalogv1alpha1.TranscodePhaseSucceeded && mi != nil && mi.TranscodeProfile != "" {
+		return nil
+	}
+	return []string{"true"}
+}
+
+// RegisterTranscodeOpen registers TranscodeOpen on idx: admission's
+// registration, the index's one reader.
+func RegisterTranscodeOpen(ctx context.Context, idx client.FieldIndexer) error {
+	if err := idx.IndexField(ctx, &catalogv1alpha1.MediaFile{}, TranscodeOpen, TranscodeOpenValues); err != nil {
+		return fmt.Errorf("mfindex: register %s: %w", TranscodeOpen, err)
 	}
 	return nil
 }

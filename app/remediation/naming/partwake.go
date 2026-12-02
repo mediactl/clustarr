@@ -33,7 +33,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/mfindex"
-	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
@@ -178,7 +178,7 @@ func wakeAudiobookSiblings(ctx context.Context, c client.Reader, q workqueue.Typ
 		if !isAudiobookPart(f) {
 			continue
 		}
-		nns, err := rowcache.Keys(ctx, c, &catalogv1alpha1.MediaFileList{},
+		nns, err := k8s.Keys(ctx, c, &catalogv1alpha1.MediaFileList{},
 			client.InNamespace(f.Namespace), client.MatchingFields{mfindex.Item: mfindex.ItemKey(commonv1.MediaKindAudiobook, f.Spec.MediaRef.Name)})
 		if err != nil {
 			logging.FromContext(ctx).Warn("naming: list an audiobook's parts to renumber them", "audiobook", f.Spec.MediaRef.Name, "err", err)

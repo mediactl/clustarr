@@ -59,7 +59,6 @@ import (
 	"github.com/mediactl/clustarr/app/transcode/transcodeplan"
 	busevents "github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/k8s"
-	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
 
@@ -100,9 +99,10 @@ const (
 type Reconciler struct {
 	Client    client.Client
 	APIReader client.Reader
-	// Cache is the manager's cache itself, for the overlap verdict's read
-	// of every video file's labels through rowcache.Metadata (no decode);
-	// nil reads through Client.
+	// Cache, when set, reads the overlap verdict's labels of every video
+	// file through k8s.Metadata; nil reads through Client, the manager's,
+	// which reads them from the library store's rows with no body decoded
+	// (the ADR-0025 batch, E5).
 	Cache    client.Reader
 	Recorder k8sevents.EventRecorder
 	Ledger   *admission.Ledger
@@ -231,7 +231,7 @@ func (r *Reconciler) overlap(ctx context.Context, tp *transcodev1alpha1.Transcod
 	overlapped := false
 kinds:
 	for _, kind := range transcodeplan.EligibleKinds() {
-		files, err := rowcache.Metadata(ctx, reader, &catalogv1alpha1.MediaFileList{}, client.MatchingFields{mfindex.MediaKind: string(kind)})
+		files, err := k8s.Metadata(ctx, reader, &catalogv1alpha1.MediaFileList{}, client.MatchingFields{mfindex.MediaKind: string(kind)})
 		if err != nil {
 			return false, fmt.Errorf("transcodeprofile: list the %s files: %w", kind, err)
 		}
@@ -308,7 +308,6 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := mfindex.RegisterTranscodeProfile(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return err
 	}
-	r.Cache = mgr.GetCache()
 	return ctrl.NewControllerManagedBy(mgr).Named("transcodeprofile").
 		For(&transcodev1alpha1.TranscodeProfile{}, builder.WithPredicates(k8s.GenerationChanged())).
 		Owns(&batchv1.Job{}, builder.WithPredicates(pool.JobPredicate())).

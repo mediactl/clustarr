@@ -133,9 +133,7 @@ func (s *Stage) Sources(ctrl.Manager) ([]remediation.Source, error) {
 // dispatches (searchplan.Decide, ADR-0019 §5.4) -- an item searched before
 // goes IndexOnly -- so the wakes release no indexer burst.
 func wantedWakes(kind remediation.KeyKind, clock func() time.Time) handler.TypedEventHandler[client.Object, remediation.Key] {
-	if clock == nil {
-		clock = time.Now
-	}
+	clock = orNow(clock)
 	return handler.TypedFuncs[client.Object, remediation.Key]{
 		UpdateFunc: func(_ context.Context, e event.TypedUpdateEvent[client.Object], q workqueue.TypedRateLimitingInterface[remediation.Key]) {
 			if e.ObjectOld == nil || e.ObjectNew == nil {
@@ -155,12 +153,18 @@ func wantedWakes(kind remediation.KeyKind, clock func() time.Time) handler.Typed
 	}
 }
 
+// orNow is the search ledger source's injected clock, or the process's.
+func orNow(clock func() time.Time) func() time.Time {
+	if clock == nil {
+		return time.Now
+	}
+	return clock
+}
+
 // wantedFeed is wantedWakes on the item kind's feed (E2): the item's search
 // reading, at each event's delivery, as a projection.
 func wantedFeed(kind remediation.KeyKind, clock func() time.Time) ([]libfeed.Projection, remediation.FeedFunc) {
-	if clock == nil {
-		clock = time.Now
-	}
+	clock = orNow(clock)
 	name := "S32/" + string(kind) + "/reading"
 	projs := []libfeed.Projection{{Name: name, Of: func(o client.Object) string { return fmt.Sprintf("%#v", searchReading(o, clock())) }}}
 	return projs, func(_ context.Context, e libfeed.Event, q workqueue.TypedRateLimitingInterface[remediation.Key]) {

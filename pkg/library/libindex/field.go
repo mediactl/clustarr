@@ -44,10 +44,12 @@ func Version(kind, name string) int {
 }
 
 // Registering wraps a field indexer: an index of a library kind (isLibrary)
-// is also registered with reg at its version, so the leader's indexer
-// keeps its rows (the ADR-0025 batch, B3); every index still goes to the
-// wrapped indexer, which answers every MatchingFields until E5. The call
-// sites are unchanged: the manager's cache is wrapped once (NewCache).
+// is registered with reg at its version, so the leader's indexer keeps its
+// rows (the ADR-0025 batch, B3), and goes no further -- the manager's
+// client answers a MatchingFields on a library kind from the index tables
+// and its cache holds no library kind (E5); any other kind's index goes to
+// the wrapped indexer. The call sites are unchanged: the manager's cache is
+// wrapped once (NewCache).
 func Registering(fi client.FieldIndexer, scheme *runtime.Scheme, isLibrary func(schema.GroupVersionKind) bool, reg *Registry) client.FieldIndexer {
 	return registering{inner: fi, scheme: scheme, isLibrary: isLibrary, reg: reg}
 }
@@ -60,18 +62,26 @@ type registering struct {
 }
 
 func (r registering) IndexField(ctx context.Context, obj client.Object, field string, fn client.IndexerFunc) error {
-	register(r.scheme, r.isLibrary, r.reg, obj, field, fn)
+	if register(r.scheme, r.isLibrary, r.reg, obj, field, fn) {
+		return nil
+	}
 	return r.inner.IndexField(ctx, obj, field, fn)
 }
 
-func register(scheme *runtime.Scheme, isLibrary func(schema.GroupVersionKind) bool, reg *Registry, obj client.Object, field string, fn client.IndexerFunc) {
-	if gvk, err := apiutil.GVKForObject(obj, scheme); err == nil && isLibrary(gvk) {
-		reg.Register(gvk, field, Version(gvk.Kind, field), Func(fn))
+// register registers an index of a library kind with reg, and says whether
+// obj is one.
+func register(scheme *runtime.Scheme, isLibrary func(schema.GroupVersionKind) bool, reg *Registry, obj client.Object, field string, fn client.IndexerFunc) bool {
+	gvk, err := apiutil.GVKForObject(obj, scheme)
+	if err != nil || !isLibrary(gvk) {
+		return false
 	}
+	reg.Register(gvk, field, Version(gvk.Kind, field), Func(fn))
+	return true
 }
 
 // NewCache wraps a manager's cache constructor so that its cache, the
-// manager's field indexer, registers as Registering does.
+// manager's field indexer, registers as Registering does, an index of a
+// library kind with reg alone.
 func NewCache(inner cache.NewCacheFunc, scheme *runtime.Scheme, isLibrary func(schema.GroupVersionKind) bool, reg *Registry) cache.NewCacheFunc {
 	if inner == nil {
 		inner = cache.New
@@ -93,6 +103,8 @@ type registeringCache struct {
 }
 
 func (c *registeringCache) IndexField(ctx context.Context, obj client.Object, field string, fn client.IndexerFunc) error {
-	register(c.scheme, c.isLibrary, c.reg, obj, field, fn)
+	if register(c.scheme, c.isLibrary, c.reg, obj, field, fn) {
+		return nil
+	}
 	return c.Cache.IndexField(ctx, obj, field, fn)
 }

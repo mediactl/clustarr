@@ -31,7 +31,6 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/remediation/mfindex"
 	"github.com/mediactl/clustarr/pkg/k8s"
-	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
 	"github.com/mediactl/clustarr/pkg/naming/catalogctx"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
@@ -207,9 +206,9 @@ func comicNamingChanged() predicate.Predicate {
 
 func issueNamingChanged() predicate.Predicate { return k8s.GenerationChanged() }
 
-// The map functions. Every list is served from c (the manager's cache)
-// through an index and reads keys alone (rowcache.Keys: no decode of a
-// row-cached kind, no deep copy), since only names are needed; a failed
+// The map functions. Every list is served from c (the manager's client)
+// through an index and reads keys alone (k8s.Keys: from the library
+// store's index tables, no body decoded), since only names are needed; a failed
 // List is logged and skipped, as mediafile's are, since a map function
 // cannot return an error and the file is re-rendered on its next pass.
 
@@ -363,7 +362,7 @@ type fileSet map[types.NamespacedName]struct{}
 // addFilesOf adds the files backing the named item, through the loop's
 // item index.
 func (s fileSet) addFilesOf(ctx context.Context, c client.Reader, ns string, kind commonv1.MediaKind, name string) {
-	files, err := rowcache.Keys(ctx, c, &catalogv1alpha1.MediaFileList{}, client.InNamespace(ns), client.MatchingFields{mfindex.Item: mfindex.ItemKey(kind, name)})
+	files, err := k8s.Keys(ctx, c, &catalogv1alpha1.MediaFileList{}, client.InNamespace(ns), client.MatchingFields{mfindex.Item: mfindex.ItemKey(kind, name)})
 	if err != nil {
 		logging.FromContext(ctx).Warn("naming: list an item's files to re-name them", "kind", kind, "name", name, "err", err)
 		return
@@ -375,7 +374,7 @@ func (s fileSet) addFilesOf(ctx context.Context, c client.Reader, ns string, kin
 
 // addArtistFiles adds the files of every Album of artist.
 func (s fileSet) addArtistFiles(ctx context.Context, c client.Reader, ns, artist string) {
-	albums, err := rowcache.Keys(ctx, c, &catalogv1alpha1.AlbumList{}, client.InNamespace(ns), client.MatchingFields{albumByArtistRefIndex: artist})
+	albums, err := k8s.Keys(ctx, c, &catalogv1alpha1.AlbumList{}, client.InNamespace(ns), client.MatchingFields{albumByArtistRefIndex: artist})
 	if err != nil {
 		logging.FromContext(ctx).Warn("naming: list an artist's albums to re-name their files", "artist", artist, "err", err)
 		return
@@ -387,7 +386,7 @@ func (s fileSet) addArtistFiles(ctx context.Context, c client.Reader, ns, artist
 
 // addAuthorFiles adds the files of every Book of author.
 func (s fileSet) addAuthorFiles(ctx context.Context, c client.Reader, ns, author string) {
-	books, err := rowcache.Keys(ctx, c, &catalogv1alpha1.BookList{}, client.InNamespace(ns), client.MatchingFields{bookByAuthorRefIndex: author})
+	books, err := k8s.Keys(ctx, c, &catalogv1alpha1.BookList{}, client.InNamespace(ns), client.MatchingFields{bookByAuthorRefIndex: author})
 	if err != nil {
 		logging.FromContext(ctx).Warn("naming: list an author's books to re-name their files", "author", author, "err", err)
 		return
@@ -399,7 +398,7 @@ func (s fileSet) addAuthorFiles(ctx context.Context, c client.Reader, ns, author
 
 // addComicFiles adds the files of every Issue of comic.
 func (s fileSet) addComicFiles(ctx context.Context, c client.Reader, ns, comic string) {
-	issues, err := rowcache.Keys(ctx, c, &catalogv1alpha1.IssueList{}, client.InNamespace(ns), client.MatchingFields{issueByComicRefIndex: comic})
+	issues, err := k8s.Keys(ctx, c, &catalogv1alpha1.IssueList{}, client.InNamespace(ns), client.MatchingFields{issueByComicRefIndex: comic})
 	if err != nil {
 		logging.FromContext(ctx).Warn("naming: list a comic's issues to re-name their files", "comic", comic, "err", err)
 		return

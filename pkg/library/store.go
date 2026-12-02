@@ -658,7 +658,13 @@ func (s *Store) ListRaw(ctx context.Context, sch *Schema, namespace string) (ite
 // refused with ErrNotIndexed rather than read and filtered (the ADR-0025
 // batch, B1). They come in the apiserver's order.
 func (s *Store) Keys(ctx context.Context, sch *Schema, namespace string, f fields.Selector, l labels.Selector) ([]types.NamespacedName, error) {
-	q, args, err := sch.keysQuery(namespace, selection{fields: f, labels: l})
+	return s.keysOf(ctx, sch, namespace, selection{fields: f, labels: l})
+}
+
+// keysOf is Keys of a selection, its index requirements answered from the
+// kind's index table (E5).
+func (s *Store) keysOf(ctx context.Context, sch *Schema, namespace string, sel selection) ([]types.NamespacedName, error) {
+	q, args, err := sch.keysQuery(namespace, sel)
 	if err != nil {
 		return nil, err
 	}

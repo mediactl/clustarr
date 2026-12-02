@@ -51,7 +51,6 @@ import (
 	"github.com/mediactl/clustarr/app/caption/subtitleplan"
 	"github.com/mediactl/clustarr/app/remediation/mfindex"
 	"github.com/mediactl/clustarr/pkg/k8s"
-	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
 
@@ -72,9 +71,10 @@ import (
 type Reconciler struct {
 	client.Client
 	Recorder events.EventRecorder
-	// Cache is the manager's cache itself, for the reads of every video
-	// file's labels and of the planned files' keys through rowcache (no
-	// decode); nil reads through Client.
+	// Cache, when set, reads every video file's labels and the planned
+	// files' keys (k8s.Metadata, k8s.Keys); nil reads through Client, the
+	// manager's, which reads them from the library store with no body
+	// decoded (the ADR-0025 batch, E5).
 	Cache client.Reader
 }
 
@@ -110,7 +110,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		return ctrl.Result{}, fmt.Errorf("subtitleprofile: list SubtitleProfiles: %w", err)
 	}
 	invalid, reason, message := validateProfile(&sp, profiles.Items)
-	planned, err := rowcache.Keys(ctx, r.reader(), &catalogv1alpha1.MediaFileList{}, client.MatchingFields{mfindex.SubtitleProfile: sp.Name})
+	planned, err := k8s.Keys(ctx, r.reader(), &catalogv1alpha1.MediaFileList{}, client.MatchingFields{mfindex.SubtitleProfile: sp.Name})
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("subtitleprofile: list the files planned with %s: %w", sp.Name, err)
 	}
@@ -161,7 +161,7 @@ func (r *Reconciler) overlapped(ctx context.Context, sp *subtitlev1alpha1.Subtit
 	// The video files' labels through the MediaKind index, never the files
 	// decoded (2026-11-03: every MediaFile at the manager's start).
 	for _, kind := range subtitleplan.EligibleKinds() {
-		files, err := rowcache.Metadata(ctx, r.reader(), &catalogv1alpha1.MediaFileList{}, client.MatchingFields{mfindex.MediaKind: string(kind)})
+		files, err := k8s.Metadata(ctx, r.reader(), &catalogv1alpha1.MediaFileList{}, client.MatchingFields{mfindex.MediaKind: string(kind)})
 		if err != nil {
 			return false, fmt.Errorf("subtitleprofile: list the %s files: %w", kind, err)
 		}
@@ -205,7 +205,6 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager, wake *Wake) error {
 	if err := mfindex.RegisterSubtitleProfile(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return err
 	}
-	r.Cache = mgr.GetCache()
 	all := handler.EnqueueRequestsFromMapFunc(r.mapAllProfiles)
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("subtitleprofile").
