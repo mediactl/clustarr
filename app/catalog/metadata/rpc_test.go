@@ -43,6 +43,7 @@ import (
 	pkgmetadata "github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/musicbrainz"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/tmdb"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"golang.org/x/time/rate"
 )
 
@@ -1055,6 +1056,47 @@ func TestServeRPCLookupAProvidersThrottleIsBusy(t *testing.T) {
 	require.NoError(t, bus.Request(ctx, events.RPCMetadataLookup, one, &resp))
 	assert.NotEmpty(t, resp.Error)
 	assert.True(t, resp.Busy, "the provider throttled the artist's lookup: %s", resp.Error)
+}
+
+// Every lookup is counted by how it ended: a provider answered, the
+// gateway's cache answered, nobody answered (Busy), or it failed. A lookup
+// nobody answers changes nothing its caller stores and is not counted
+// toward an item's failures, so a provider that throttles for days would
+// leave listings quietly stale: the count is what says so
+// (ClustarrMetadataLookupsUnanswered; the architect, 2026-12-02).
+func TestServeRPCCountsEachLookupByHowItEnded(t *testing.T) {
+	count := func(outcome string) float64 {
+		return counterValue(t, metrics.MetadataLookupsTotal.WithLabelValues("lookup", string(commonv1.MediaKindAlbum), outcome))
+	}
+	ask := func(t *testing.T, cache pkgmetadata.Cache, p pkgmetadata.ArtistProvider) schema.MetadataResponse {
+		t.Helper()
+		bus := newTestBus(t)
+		stop, err := ServeRPC(bus, &pkgmetadata.Registry{Artists: []pkgmetadata.ArtistProvider{p}}, cache)
+		require.NoError(t, err)
+		t.Cleanup(stop)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		var resp schema.MetadataResponse
+		req := schema.MetadataRequest{Kind: commonv1.MediaKindAlbum, IDs: map[string]string{pkgmetadata.KeyMBArtist: "5b11f4ce-a62d-471e-81fc-a69a8278c7da"}}
+		require.NoError(t, bus.Request(ctx, events.RPCMetadataLookup, req, &resp))
+		return resp
+	}
+	answered, cached, unanswered, failed := count("answered"), count("cached"), count("unanswered"), count("failed")
+
+	ask(t, nil, stubAlbumListProvider{err: &pkgmetadata.RateLimitedError{Provider: "musicbrainz"}})
+	assert.Equal(t, unanswered+1, count("unanswered"), "a throttle")
+	ask(t, nil, stubAlbumListProvider{err: errors.New("HTTP 500")})
+	assert.Equal(t, failed+1, count("failed"))
+
+	cache, err := pkgmetadata.NewLRUCache(16, clockwork.NewRealClock())
+	require.NoError(t, err)
+	listing := stubAlbumListProvider{albums: []pkgmetadata.Album{{Title: "Believe"}}}
+	ask(t, cache, listing)
+	assert.Equal(t, answered+1, count("answered"), "the provider's answer")
+	ask(t, cache, stubAlbumListProvider{err: &pkgmetadata.RateLimitedError{Provider: "musicbrainz"}})
+	assert.Equal(t, cached+1, count("cached"), "the cache's answer is not the provider's")
+	assert.Equal(t, answered+1, count("answered"))
+	assert.Equal(t, unanswered+1, count("unanswered"))
 }
 
 // The gateway answers before its caller stops waiting. musicbrainzws2

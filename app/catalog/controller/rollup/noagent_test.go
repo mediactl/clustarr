@@ -23,7 +23,9 @@ import (
 	"fmt"
 	"testing"
 
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -31,6 +33,7 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // A lookup no agent answered or a busy one refused changes nothing on an
@@ -50,14 +53,14 @@ func TestAnAbsentAgentKeepsWhateverIsStored(t *testing.T) {
 	}
 	for name, conds := range stored {
 		for errName, err := range map[string]error{"no agent": noAgent, "busy": busy} {
-			assert.True(t, rollup.KeptOverFailure(conds, "TracksSynced", err), "%s through %s", name, errName)
+			assert.True(t, rollup.KeptOverFailure("Artist", conds, "TracksSynced", err), "%s through %s", name, errName)
 		}
-		assert.False(t, rollup.KeptOverFailure(conds, "TracksSynced", nil), "%s with no error", name)
-		assert.False(t, rollup.KeptOverFailure(conds, "TracksSynced", fmt.Errorf("lookup: %w", context.DeadlineExceeded)), "%s through a timeout", name)
-		assert.False(t, rollup.KeptOverFailure(conds, "TracksSynced", errors.New("metadata gateway: not found")), "%s through a refusal", name)
+		assert.False(t, rollup.KeptOverFailure("Artist", conds, "TracksSynced", nil), "%s with no error", name)
+		assert.False(t, rollup.KeptOverFailure("Artist", conds, "TracksSynced", fmt.Errorf("lookup: %w", context.DeadlineExceeded)), "%s through a timeout", name)
+		assert.False(t, rollup.KeptOverFailure("Artist", conds, "TracksSynced", errors.New("metadata gateway: not found")), "%s through a refusal", name)
 	}
-	assert.False(t, rollup.KeptOverFailure([]metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue}}, "TracksSynced", noAgent), "never synced")
-	assert.False(t, rollup.KeptOverFailure(nil, "TracksSynced", busy), "never synced")
+	assert.False(t, rollup.KeptOverFailure("Artist", []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue}}, "TracksSynced", noAgent), "never synced")
+	assert.False(t, rollup.KeptOverFailure("Artist", nil, "TracksSynced", busy), "never synced")
 }
 
 // A refresh that failed of a listing already synced keeps the listing: one
@@ -76,15 +79,39 @@ func TestAFailedRefreshOfASyncedListingKeepsItUntilItPersists(t *testing.T) {
 	timeout := fmt.Errorf("lookup: %w", context.DeadlineExceeded)
 	refused := errors.New("metadata gateway: HTTP 500")
 
-	assert.True(t, rollup.KeptOverFailure(synced, "AlbumsSynced", streaks.Failed("a", timeout)), "the first failure")
-	assert.True(t, rollup.KeptOverFailure(synced, "AlbumsSynced", streaks.Failed("a", refused)), "the second, of another kind")
-	assert.False(t, rollup.KeptOverFailure(synced, "AlbumsSynced", streaks.Failed("a", timeout)), "the third in a row reports")
-	assert.False(t, rollup.KeptOverFailure(synced, "AlbumsSynced", streaks.Failed("a", timeout)), "and so does every one after it")
+	assert.True(t, rollup.KeptOverFailure("Artist", synced, "AlbumsSynced", streaks.Failed("a", timeout)), "the first failure")
+	assert.True(t, rollup.KeptOverFailure("Artist", synced, "AlbumsSynced", streaks.Failed("a", refused)), "the second, of another kind")
+	assert.False(t, rollup.KeptOverFailure("Artist", synced, "AlbumsSynced", streaks.Failed("a", timeout)), "the third in a row reports")
+	assert.False(t, rollup.KeptOverFailure("Artist", synced, "AlbumsSynced", streaks.Failed("a", timeout)), "and so does every one after it")
 
-	assert.False(t, rollup.KeptOverFailure(cond(metav1.ConditionFalse, "RPCTimeout"), "AlbumsSynced", streaks.Failed("b", timeout)), "a listing that was not synced has nothing to keep")
-	assert.False(t, rollup.KeptOverFailure(cond(metav1.ConditionFalse, "MetadataPending"), "AlbumsSynced", streaks.Failed("c", timeout)))
-	assert.False(t, rollup.KeptOverFailure(nil, "AlbumsSynced", streaks.Failed("d", timeout)), "never synced")
-	assert.False(t, rollup.KeptOverFailure(synced, "AlbumsSynced", timeout), "a failure nothing counted reports")
+	assert.False(t, rollup.KeptOverFailure("Artist", cond(metav1.ConditionFalse, "RPCTimeout"), "AlbumsSynced", streaks.Failed("b", timeout)), "a listing that was not synced has nothing to keep")
+	assert.False(t, rollup.KeptOverFailure("Artist", cond(metav1.ConditionFalse, "MetadataPending"), "AlbumsSynced", streaks.Failed("c", timeout)))
+	assert.False(t, rollup.KeptOverFailure("Artist", nil, "AlbumsSynced", streaks.Failed("d", timeout)), "never synced")
+	assert.False(t, rollup.KeptOverFailure("Artist", synced, "AlbumsSynced", timeout), "a failure nothing counted reports")
+}
+
+// A kept failure writes nothing on its item, so it is counted: by the
+// item's kind and the failure's class (the architect, 2026-12-02, in place
+// of a status message a failed refresh would have written each time).
+func TestAKeptFailureIsCounted(t *testing.T) {
+	synced := []metav1.Condition{{Type: "BooksSynced", Status: metav1.ConditionTrue, Reason: "Reconciled"}}
+	count := func(reason string) float64 {
+		var m dto.Metric
+		require.NoError(t, metrics.ListingRefreshKeptTotal.WithLabelValues("Author", reason).Write(&m))
+		return m.GetCounter().GetValue()
+	}
+	var streaks lookuphold.Streaks[string]
+	timeouts, busy := count("RPCTimeout"), count("AgentBusy")
+
+	require.True(t, rollup.KeptOverFailure("Author", synced, "BooksSynced", streaks.Failed("a", fmt.Errorf("lookup: %w", context.DeadlineExceeded))))
+	assert.Equal(t, timeouts+1, count("RPCTimeout"))
+	require.True(t, rollup.KeptOverFailure("Author", synced, "BooksSynced", fmt.Errorf("lookup: %w", events.ErrResponderBusy)))
+	assert.Equal(t, busy+1, count("AgentBusy"))
+
+	require.False(t, rollup.KeptOverFailure("Author", synced, "BooksSynced", nil))
+	require.False(t, rollup.KeptOverFailure("Author", nil, "BooksSynced", fmt.Errorf("lookup: %w", events.ErrResponderBusy)))
+	assert.Equal(t, timeouts+1, count("RPCTimeout"), "a failure that is reported is not counted as kept")
+	assert.Equal(t, busy+1, count("AgentBusy"))
 }
 
 // A container whose children were once listed stays listed: its phase is
@@ -112,11 +139,11 @@ func TestAGatewayLimiterRefusalIsABusyAgent(t *testing.T) {
 	refused := rollup.GatewayError(schema.MetadataResponse{Error: "metadata: the rate limiter cannot admit the call before the deadline: rate: Wait(n=1) would exceed context deadline", Busy: true})
 	assert.ErrorIs(t, refused, events.ErrResponderBusy)
 	assert.Equal(t, events.RequestBusy, events.ClassifyRequestError(refused))
-	assert.True(t, rollup.KeptOverFailure(synced, "AlbumsSynced", refused))
-	assert.False(t, rollup.KeptOverFailure(nil, "AlbumsSynced", refused), "never synced: the failure is written")
+	assert.True(t, rollup.KeptOverFailure("Artist", synced, "AlbumsSynced", refused))
+	assert.False(t, rollup.KeptOverFailure("Artist", nil, "AlbumsSynced", refused), "never synced: the failure is written")
 
 	failed := rollup.GatewayError(schema.MetadataResponse{Error: "metadata: not found"})
 	assert.Error(t, failed)
 	assert.Equal(t, events.RequestOther, events.ClassifyRequestError(failed))
-	assert.False(t, rollup.KeptOverFailure(synced, "AlbumsSynced", failed))
+	assert.False(t, rollup.KeptOverFailure("Artist", synced, "AlbumsSynced", failed))
 }

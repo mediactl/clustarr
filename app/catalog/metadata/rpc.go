@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -34,6 +35,7 @@ import (
 	pkgmetadata "github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/extid"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
 
@@ -90,8 +92,10 @@ func ServeRPC(bus events.Requester, reg *pkgmetadata.Registry, cache pkgmetadata
 				return nil, fmt.Errorf("metadata: decode MetadataRequest: %w", err)
 			}
 			lookupCtx, cancel := answerable(ctx)
+			lookupCtx, fromCache := withCacheMark(lookupCtx)
 			resp := v.fn(lookupCtx, req)
 			cancel()
+			metrics.MetadataLookupsTotal.WithLabelValues(v.name, string(req.Kind), outcomeOf(resp, fromCache.Load())).Inc()
 			if resp.Error != "" {
 				tracing.RecordError(span, errors.New(resp.Error))
 			}
@@ -231,6 +235,7 @@ func cachedAlbum(ctx context.Context, cache pkgmetadata.Cache, req schema.Metada
 	if err != nil {
 		return schema.MetadataResponse{}, false
 	}
+	answeredFromCache(ctx)
 	return schema.MetadataResponse{Kind: req.Kind, IDs: idsOf(&v), Result: result}, true
 }
 
@@ -378,6 +383,7 @@ func lookupAlbums(ctx context.Context, reg *pkgmetadata.Registry, cache pkgmetad
 		if err != nil {
 			logging.FromContext(ctx).WarnContext(ctx, "metadata: artist album list: cache read failed; asking the provider", "mbid", mbArtistID, "err", err)
 		} else if hit {
+			answeredFromCache(ctx)
 			return schema.MetadataResponse{Kind: req.Kind, Provider: cached.Provider, Results: marshalAll(cached.Albums)}
 		}
 	}
@@ -766,6 +772,37 @@ func failure(kind commonv1.MediaKind, err error, refused bool) schema.MetadataRe
 // stored the failure over a listing it had synced).
 func unanswered(err error) bool {
 	return errors.Is(err, pkgmetadata.ErrLimiterRefused) || errors.Is(err, pkgmetadata.ErrRateLimited)
+}
+
+// cacheMarkKey carries a request's cache mark (withCacheMark).
+type cacheMarkKey struct{}
+
+// withCacheMark gives one request a mark its handler sets when the
+// gateway's cache answered it (answeredFromCache), so the count of lookups
+// keeps the cache's answers apart from a provider's.
+func withCacheMark(ctx context.Context) (context.Context, *atomic.Bool) {
+	mark := &atomic.Bool{}
+	return context.WithValue(ctx, cacheMarkKey{}, mark), mark
+}
+
+// answeredFromCache marks ctx's request as answered by the gateway's cache.
+func answeredFromCache(ctx context.Context) {
+	if mark, ok := ctx.Value(cacheMarkKey{}).(*atomic.Bool); ok {
+		mark.Store(true)
+	}
+}
+
+// outcomeOf is a request's outcome label (metrics.MetadataLookupsTotal).
+func outcomeOf(resp schema.MetadataResponse, fromCache bool) string {
+	switch {
+	case resp.Busy:
+		return "unanswered"
+	case resp.Error != "":
+		return "failed"
+	case fromCache:
+		return "cached"
+	}
+	return "answered"
 }
 
 // answerMarginMax is the most a lookup is cut short of its request's
