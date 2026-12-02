@@ -66,9 +66,9 @@ cluster-plex reads a small relational view contract, `library_v1`, and never the
 
 Enums are `text`, with no `CHECK`: validation stays in Go.
 
-**A field with a schema default** gets the default as the column's `DEFAULT`. Adding the column is metadata-only in Postgres 11 and later, so old rows read the default instead of absent.
+**A field with a schema default** keeps the default in the layout, but no column carries a `DEFAULT` (amended at N7, 2026-12-01). Writes default in Go before they encode. A column added later (N8) gives the rows it finds the default where the field's parent is present, as the apiserver defaults on read. With no column `DEFAULT`, an insert leaves a NULL column out, so a role inserts only the columns it is granted: the ui never names a status column.
 
-**An optional object** gets a `boolean` presence column, so `{}` and absent stay apart.
+**An optional object** gets a `boolean` presence column, so `{}` and absent stay apart: `true` where the object is, NULL where it is not.
 
 **A scalar list** is an array column (`text[]`, `bigint[]`, `boolean[]`). NULL is absent and `'{}'` is empty.
 
@@ -173,7 +173,7 @@ That keying is required: on a MediaFile, `catalog` writes twice and neither writ
 
 Every column, child table and key prefix has exactly one class:
 
-- **Exclusive:** one share. Its apply is a complete declaration within its subresource. A column it does not send becomes absent, then column defaults apply, and its child rows are replaced. Almost all of status is exclusive. So is MediaFile `spec.sourceSizeBytes`: catalog is its one writer (`main.go:68`), and its release is relied on (`main.go:83-87`).
+- **Exclusive:** one share. Its apply is a complete declaration within its subresource. A column it does not send becomes absent, then the schema's defaults apply (in Go), and its child rows are replaced. Almost all of status is exclusive. So is MediaFile `spec.sourceSizeBytes`: catalog is its one writer (`main.go:68`), and its release is relied on (`main.go:83-87`).
 - **Shared:** a column held by a **holder set**, a `text[]` beside the column (`<column>__holders`) naming the shares holding it. Server-side apply's rule is kept for these columns only:
   - an apply that sends the field **with the same value** joins the set;
   - one that sends a **different** value takes the field alone;
