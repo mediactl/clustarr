@@ -29,9 +29,9 @@ import (
 
 	clustarrac "github.com/mediactl/clustarr/api/applyconfiguration/clustarr/v1alpha1"
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
-	"github.com/mediactl/clustarr/app/livetv/tuner"
 	"github.com/mediactl/clustarr/pkg/iptv/hdhr"
 	"github.com/mediactl/clustarr/pkg/iptv/lineup"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 )
 
@@ -88,7 +88,7 @@ func TestATunerThatHasNotFetchedKeepsTheBlocksHashes(t *testing.T) {
 		{Start: "1001", LineupHash: "lineup-1001", GuideHash: "guide-1001"},
 	}}}
 	pl := plan{blocks: []clustarrv1.BlockStatus{{Start: "1001", Channels: 1, First: "1001", Last: "1001"}}}
-	snap := tuner.Snapshot{Blocks: []tuner.BlockState{{Start: "1001"}}}
+	snap := livetvstatus.Snapshot{Blocks: []livetvstatus.BlockState{{Start: "1001"}}}
 
 	st := clustarrac.IPTVProviderStatus()
 	withBlocks(st, p, pl, snap, true)
@@ -116,7 +116,7 @@ func TestABlockTheTunerDoesNotServeYetIsNotPublished(t *testing.T) {
 	pl := plan{blocks: []clustarrv1.BlockStatus{{Start: "1001", DeviceID: "1AED97B8", Path: "/hdhr/1AED97B8", URI: "http://livetv/hdhr/1AED97B8", Lineup: "lineup://tv.plex.providers.epg.cloud/657c8183afd0f02cd353633f", Channels: 167}}}
 
 	// The render still serves the XMLTV device at the same start.
-	snap := tuner.Snapshot{PlaylistFetched: true, Blocks: []tuner.BlockState{{Start: "1001", DeviceID: "8246E54A", LineupHash: "l-old", GuideHash: "g-old"}}}
+	snap := livetvstatus.Snapshot{PlaylistFetched: true, Blocks: []livetvstatus.BlockState{{Start: "1001", DeviceID: "8246E54A", LineupHash: "l-old", GuideHash: "g-old"}}}
 	st := clustarrac.IPTVProviderStatus()
 	withBlocks(st, p, pl, snap, true)
 	require.Len(t, st.Blocks, 1)
@@ -126,7 +126,7 @@ func TestABlockTheTunerDoesNotServeYetIsNotPublished(t *testing.T) {
 	assert.Equal(t, int32(257), *st.Blocks[0].Channels)
 
 	// The render landed: the Plex device is served, and published.
-	snap.Blocks = []tuner.BlockState{{Start: "1001", DeviceID: "1AED97B8", LineupHash: "l-plex"}}
+	snap.Blocks = []livetvstatus.BlockState{{Start: "1001", DeviceID: "1AED97B8", LineupHash: "l-plex"}}
 	st = clustarrac.IPTVProviderStatus()
 	withBlocks(st, p, pl, snap, true)
 	require.Len(t, st.Blocks, 1)
@@ -138,7 +138,7 @@ func TestABlockTheTunerDoesNotServeYetIsNotPublished(t *testing.T) {
 	// A tuner that has not rendered a playlist (a manager just started)
 	// publishes the plan, as before.
 	st = clustarrac.IPTVProviderStatus()
-	withBlocks(st, p, pl, tuner.Snapshot{}, true)
+	withBlocks(st, p, pl, livetvstatus.Snapshot{}, true)
 	require.Len(t, st.Blocks, 1)
 	assert.Equal(t, "1AED97B8", *st.Blocks[0].DeviceID)
 }
@@ -151,7 +151,7 @@ func TestABlockCarriesItsPathAndURI(t *testing.T) {
 		URI: "http://clustarr-livetv.media.svc.cluster.local:80/hdhr/CAFE0001",
 	}}}
 	st := clustarrac.IPTVProviderStatus()
-	withBlocks(st, &clustarrv1.IPTVProvider{}, pl, tuner.Snapshot{}, false)
+	withBlocks(st, &clustarrv1.IPTVProvider{}, pl, livetvstatus.Snapshot{}, false)
 	require.Len(t, st.Blocks, 1)
 	require.NotNil(t, st.Blocks[0].Path)
 	require.NotNil(t, st.Blocks[0].URI)
@@ -162,10 +162,10 @@ func TestABlockCarriesItsPathAndURI(t *testing.T) {
 var validCondition = metav1.Condition{Type: clustarrv1.ConditionValid, Status: metav1.ConditionTrue, Reason: "Valid"}
 
 // servedSnapshot is a tuner that has rendered pl's devices.
-func servedSnapshot(pl plan) tuner.Snapshot {
-	s := tuner.Snapshot{PlaylistFetched: true, Guide: tuner.GuideState{Channels: 1, FetchedAt: time.Now()}}
+func servedSnapshot(pl plan) livetvstatus.Snapshot {
+	s := livetvstatus.Snapshot{PlaylistFetched: true, Guide: livetvstatus.GuideState{Channels: 1, FetchedAt: time.Now()}}
 	for _, b := range pl.blocks {
-		s.Blocks = append(s.Blocks, tuner.BlockState{Start: b.Start, DeviceID: b.DeviceID})
+		s.Blocks = append(s.Blocks, livetvstatus.BlockState{Start: b.Start, DeviceID: b.DeviceID})
 	}
 	return s
 }
@@ -335,25 +335,25 @@ func TestAnInvalidLineupKeepsTheCategoriesItHas(t *testing.T) {
 // first pass.
 func TestGuideSourcesReadyFollowsTheSecretAndTheGridLoop(t *testing.T) {
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
-	fetched := tuner.GuideSourcesState{Lineups: 3, Stations: 180, Grids: 175, FetchedAt: now.Add(-time.Hour)}
+	fetched := livetvstatus.GuideSourcesState{Lineups: 3, Stations: 180, Grids: 175, FetchedAt: now.Add(-time.Hour)}
 	for name, tc := range map[string]struct {
 		res    resolved
-		gs     tuner.GuideSourcesState
+		gs     livetvstatus.GuideSourcesState
 		status metav1.ConditionStatus
 		reason string
 	}{
 		"no Secret":         {resolved{guideTokenReason: clustarrv1.ReasonSecretNotFound, guideTokenError: "the Plex token Secret media/plex-token does not exist"}, fetched, metav1.ConditionFalse, clustarrv1.ReasonSecretNotFound},
 		"no key":            {resolved{guideTokenReason: clustarrv1.ReasonSecretKeyNotFound, guideTokenError: "no key"}, fetched, metav1.ConditionFalse, clustarrv1.ReasonSecretKeyNotFound},
-		"held":              {resolved{}, tuner.GuideSourcesState{Lineups: 3, FetchedAt: now.Add(-time.Hour), HoldUntil: now.Add(2 * time.Minute), Error: "429"}, metav1.ConditionFalse, "RateLimited"},
-		"a hold that ended": {resolved{}, tuner.GuideSourcesState{Lineups: 3, FetchedAt: now.Add(-time.Hour), HoldUntil: now.Add(-time.Minute)}, metav1.ConditionTrue, "Fetched"},
-		"failed":            {resolved{}, tuner.GuideSourcesState{Lineups: 3, Error: "epg.provider.plex.tv: 500"}, metav1.ConditionFalse, "FetchFailed"},
+		"held":              {resolved{}, livetvstatus.GuideSourcesState{Lineups: 3, FetchedAt: now.Add(-time.Hour), HoldUntil: now.Add(2 * time.Minute), Error: "429"}, metav1.ConditionFalse, "RateLimited"},
+		"a hold that ended": {resolved{}, livetvstatus.GuideSourcesState{Lineups: 3, FetchedAt: now.Add(-time.Hour), HoldUntil: now.Add(-time.Minute)}, metav1.ConditionTrue, "Fetched"},
+		"failed":            {resolved{}, livetvstatus.GuideSourcesState{Lineups: 3, Error: "epg.provider.plex.tv: 500"}, metav1.ConditionFalse, "FetchFailed"},
 		"fetched":           {resolved{}, fetched, metav1.ConditionTrue, "Fetched"},
-		"not yet":           {resolved{}, tuner.GuideSourcesState{Lineups: 3}, metav1.ConditionFalse, "Pending"},
+		"not yet":           {resolved{}, livetvstatus.GuideSourcesState{Lineups: 3}, metav1.ConditionFalse, "Pending"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "argon"}}
 			p.Spec.GuideSources = &clustarrv1.GuideSources{Plex: &clustarrv1.PlexGuideSource{Lineups: []string{plexLineupID}}}
-			tn := &snapTuner{snap: tuner.Snapshot{PlaylistFetched: true, GuideSources: tc.gs}, ok: true}
+			tn := &snapTuner{snap: livetvstatus.Snapshot{PlaylistFetched: true, GuideSources: tc.gs}, ok: true}
 			st := render(p, testAddress, plan{}, tn, validCondition, tc.res, false, now).Status
 			c := condition(st, clustarrv1.ConditionGuideSourcesReady)
 			require.NotNil(t, c)
@@ -436,7 +436,7 @@ func TestASingleDVRIsPublishedOverThePublishedBlocks(t *testing.T) {
 	p.Namespace, p.Name = "media", "argon-tv"
 	p.Spec.Device.FriendlyName = "Clustarr Argon TV"
 	blocks := []clustarrv1.BlockStatus{{Start: "1001", DeviceID: "AAAA0001", URI: "http://tv:80/hdhr/AAAA0001"}}
-	snap := tuner.Snapshot{PlaylistFetched: true, GuideHash: "whole-1"}
+	snap := livetvstatus.Snapshot{PlaylistFetched: true, GuideHash: "whole-1"}
 
 	st := clustarrac.IPTVProviderStatus()
 	withDVR(st, p, "tv:80", blocks, snap, true)
@@ -472,11 +472,11 @@ func TestASingleDVRKeepsItsHashWhileTheTunerHasNone(t *testing.T) {
 	blocks := []clustarrv1.BlockStatus{{Start: "1001", DeviceID: "AAAA0001", URI: "http://tv:80/hdhr/AAAA0001"}}
 
 	for name, tc := range map[string]struct {
-		snap tuner.Snapshot
+		snap livetvstatus.Snapshot
 		ok   bool
 	}{
-		"the tuner does not answer": {tuner.Snapshot{}, false},
-		"not fetched yet":           {tuner.Snapshot{GuideHash: ""}, true},
+		"the tuner does not answer": {livetvstatus.Snapshot{}, false},
+		"not fetched yet":           {livetvstatus.Snapshot{GuideHash: ""}, true},
 	} {
 		st := clustarrac.IPTVProviderStatus()
 		withDVR(st, p, "tv:80", blocks, tc.snap, tc.ok)
@@ -486,6 +486,6 @@ func TestASingleDVRKeepsItsHashWhileTheTunerHasNone(t *testing.T) {
 
 	p.Status.DVR = nil
 	st := clustarrac.IPTVProviderStatus()
-	withDVR(st, p, "tv:80", blocks, tuner.Snapshot{}, true)
+	withDVR(st, p, "tv:80", blocks, livetvstatus.Snapshot{}, true)
 	assert.Nil(t, st.DVR, "a DVR with no guide hash yet is not published")
 }

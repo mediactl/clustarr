@@ -199,6 +199,10 @@ func TestManagerLinksNoAgentCode(t *testing.T) {
 		// travels in to the Live TV executor (ADR-0025 part 8): the provider
 		// controller builds and writes it.
 		regexp.MustCompile(`^app/livetv/tunerconfig$`),
+		// statussource is the controllers' view of the executor's status
+		// records. executor is the Live TV executor's core, which runs here
+		// over the tuner until cmd/livetv holds both (part 8, E1).
+		regexp.MustCompile(`^app/livetv/(statussource|executor)$`),
 	})
 }
 

@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package lineup
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"slices"
@@ -904,4 +905,39 @@ func TestOnlyWhatHappenedIsCounted(t *testing.T) {
 	f.now = f.now.Add(DeleteAbsentAfter + time.Minute)
 	f.reconcile()
 	assert.Empty(t, f.events(), "a delete that found nothing is no change")
+}
+
+// TestTheLineupReadsThePlaylistObject (ADR-0025 part 8): the tuner runs in
+// the Live TV executor, so the lineup is planned from the playlist object
+// the tuner stores at each fetch, read through the provider's filters as
+// the tuner renders through them; before a playlist is stored there is
+// nothing to plan from. Falsify by planning from every entry of the object.
+func TestTheLineupReadsThePlaylistObject(t *testing.T) {
+	p := &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: testProvider}}
+	p.Spec.Filters = []clustarrv1.ChannelFilter{{Name: "news", Type: clustarrv1.FilterGroupTitle, Match: "News"}}
+	f := newFixture(t, p)
+	f.r.Entries = nil
+	ctx := context.Background()
+
+	_, ok, err := f.r.entries(ctx, p)
+	require.NoError(t, err)
+	assert.False(t, ok, "no playlist is stored yet")
+
+	pl := livetvstore.Playlist{Hash: "9f2c", FetchedAt: f.now, Entries: []livetvstore.PlaylistEntry{
+		{Key: "100", Name: "CNN", Group: "News", TvgID: "cnn.us", URL: "https://panel.example/live/{username}/{password}/100.ts"},
+		{Key: "200", Name: "Cartoons", Group: "Kids", URL: "https://panel.example/live/{username}/{password}/200.ts"},
+		{Key: "300", Name: "BBC News", Group: "News", GuideID: "bbc.uk", URL: "https://panel.example/live/{username}/{password}/300.ts"},
+	}}
+	var b bytes.Buffer
+	require.NoError(t, livetvstore.Encode(&b, pl))
+	name := livetvstore.PlaylistObject(testKey)
+	_, err = f.store.Put(ctx, name, &b, objectMeta(name))
+	require.NoError(t, err)
+
+	got, ok, err := f.r.entries(ctx, p)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Len(t, got, 2, "the provider's filters admit the news alone")
+	assert.Equal(t, m3u.Entry{Key: "100", Name: "CNN", Group: "News", TvgID: "cnn.us", URL: "https://panel.example/live/{username}/{password}/100.ts"}, got[0])
+	assert.Equal(t, "bbc.uk", got[1].GuideID)
 }

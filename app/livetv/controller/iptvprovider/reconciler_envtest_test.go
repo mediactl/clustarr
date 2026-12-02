@@ -48,8 +48,11 @@ import (
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/app/livetv/controller/iptvprovider"
 	"github.com/mediactl/clustarr/app/livetv/tuner"
+	"github.com/mediactl/clustarr/app/livetv/tunerconfig"
+	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/iptv/hdhr"
 	"github.com/mediactl/clustarr/pkg/iptv/lineup"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/test/librarytest"
@@ -75,26 +78,36 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// fakeTuner records what the controller hands the tuner.
+// fakeTuner records the plans the controller writes for the Live TV
+// executor: each provider's last Config, as the tuner would be given it.
 type fakeTuner struct {
 	mu      sync.Mutex
 	applied map[types.NamespacedName]tuner.Config
+	refs    map[types.NamespacedName]tunerconfig.SecretRefs
+	gone    []types.NamespacedName
 }
 
-func (f *fakeTuner) Apply(c tuner.Config) {
+func (f *fakeTuner) Publish(_ context.Context, provider schema.Ref, c tunerconfig.Config, refs tunerconfig.SecretRefs) (string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.applied[c.Key] = c
+	f.applied[c.Key] = tuner.Config(c)
+	if f.refs == nil {
+		f.refs = map[types.NamespacedName]tunerconfig.SecretRefs{}
+	}
+	f.refs[c.Key] = refs
+	return "plan-of-" + provider.UID, true, nil
 }
 
-func (f *fakeTuner) Remove(key types.NamespacedName) {
+func (f *fakeTuner) Withdraw(_ context.Context, key types.NamespacedName) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.applied, key)
+	f.gone = append(f.gone, key)
+	return nil
 }
 
-func (*fakeTuner) Snapshot(types.NamespacedName) (tuner.Snapshot, bool) {
-	return tuner.Snapshot{}, false
+func (*fakeTuner) Snapshot(types.NamespacedName) (livetvstatus.Snapshot, bool) {
+	return livetvstatus.Snapshot{}, false
 }
 
 func (f *fakeTuner) last(key types.NamespacedName) (tuner.Config, bool) {
@@ -150,7 +163,7 @@ func setup(t *testing.T) *harness {
 	})
 	require.NoError(t, err)
 	r := &iptvprovider.Reconciler{
-		Client: mgr.GetClient(), SecretReader: direct, Tuner: h.tuner,
+		Client: mgr.GetClient(), SecretReader: direct, Tuner: h.tuner, Plans: h.tuner,
 		Address:    "livetv.clustarr-system.svc.cluster.local:80",
 		PlanReader: h.readPlan,
 		Events:     h.events, Now: func() time.Time { return *h.now.Load() },
@@ -273,7 +286,7 @@ func TestAProviderPublishesItsBlocksAddressAndTunerConfig(t *testing.T) {
 		assert.Equal(t, hdhr.BlockDeviceID(h.ns, "news", start), b.DeviceID)
 		assert.Equal(t, "Clustarr news "+start+"+", b.FriendlyName)
 		assert.Equal(t, iptvprovider.BlockGuidePath, b.GuidePath)
-		assert.Equal(t, tuner.DeviceEndpoint(b.DeviceID), b.Path, "the device's path")
+		assert.Equal(t, tunerconfig.DeviceEndpoint(b.DeviceID), b.Path, "the device's path")
 		assert.Equal(t, "http://"+p.Status.Address+b.Path, b.URI, "the URI Plex is given")
 		assert.NotZero(t, b.MapBytes)
 	}
@@ -448,7 +461,7 @@ func TestChannelsReachTheTunerThroughTheIndex(t *testing.T) {
 	mk("cnn", "other", "5001", nil)
 	require.Eventually(t, func() bool { c, _ := h.tuner.last(h.key("news")); return len(c.Channels) == 2 }, 15*time.Second, 50*time.Millisecond)
 	c, _ := h.tuner.last(h.key("news"))
-	byObject := map[string]tuner.ChannelConfig{}
+	byObject := map[string]tunerconfig.ChannelConfig{}
 	for _, ch := range c.Channels {
 		byObject[ch.Object] = ch
 	}
@@ -457,7 +470,7 @@ func TestChannelsReachTheTunerThroughTheIndex(t *testing.T) {
 	assert.True(t, byObject["bbc1"].Active)
 	require.NotNil(t, byObject["bbc1"].Map)
 	assert.Equal(t, "bbc1.uk", byObject["bbc1"].Map.ChannelID)
-	assert.Equal(t, tuner.GuideName, byObject["bbc1"].Map.Guide)
+	assert.Equal(t, livetvstore.GuideName, byObject["bbc1"].Map.Guide)
 	assert.Nil(t, byObject["filler"].Map)
 	assert.Equal(t, 30, byObject["filler"].DummyMinutes)
 	assert.NotContains(t, byObject, "cnn", "another provider's channel")
@@ -593,7 +606,7 @@ func TestACategoryLineupPublishesABlockPerCategory(t *testing.T) {
 	var got []block
 	for _, b := range p.Status.Blocks {
 		got = append(got, block{b.Start, b.Category, b.DeviceID, b.FriendlyName, b.First, b.Last, b.Channels})
-		assert.Equal(t, tuner.DeviceEndpoint(b.DeviceID), b.Path)
+		assert.Equal(t, tunerconfig.DeviceEndpoint(b.DeviceID), b.Path)
 		assert.Equal(t, "http://"+p.Status.Address+b.Path, b.URI, "the URI Plex is given")
 		assert.Equal(t, iptvprovider.BlockGuidePath, b.GuidePath, "a category's device serves its XMLTV guide")
 		assert.Empty(t, b.Lineup)
@@ -622,7 +635,7 @@ func TestACategoryLineupPublishesABlockPerCategory(t *testing.T) {
 		blocks = append(blocks, tb{b.Start, b.DeviceID, b.Category, b.Numbers})
 	}
 	assert.Equal(t, []tb{{"1001", newsID, "News", []string{"1001", "1002"}}, {"2001", sportsID, "Sports", []string{"2001"}}}, blocks)
-	byKey := map[string]tuner.ChannelConfig{}
+	byKey := map[string]tunerconfig.ChannelConfig{}
 	for _, ch := range c.Channels {
 		byKey[ch.Key] = ch
 	}

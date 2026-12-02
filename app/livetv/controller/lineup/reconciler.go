@@ -46,6 +46,7 @@ import (
 	"github.com/mediactl/clustarr/app/livetv/index"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/iptv/blocks"
+	"github.com/mediactl/clustarr/pkg/iptv/filter"
 	"github.com/mediactl/clustarr/pkg/iptv/lineup"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/iptv/m3u"
@@ -72,9 +73,9 @@ const storeTimeout = 10 * time.Second
 // provider's IPTVChannels.
 type Reconciler struct {
 	client.Client
-	// Entries are the playlist entries the provider's filters admit, as the
-	// tuner holds them (tuner.Tuner.Entries); ok is false before its first
-	// fetch.
+	// Entries, when set, answers the playlist entries the provider's
+	// filters admit; ok is false before the first fetch. Nil reads them from
+	// the playlist object the Live TV executor's tuner stores (entries).
 	Entries func(types.NamespacedName) ([]m3u.Entry, bool)
 	// Store is the clustarr-livetv object store the plan is written to.
 	Store events.ObjectStore
@@ -160,7 +161,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		r.wake(key)
 		return ctrl.Result{}, nil
 	}
-	entries, ok := r.Entries(key)
+	entries, ok, err := r.entries(ctx, &p)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	if !ok {
 		return ctrl.Result{RequeueAfter: entriesRetry}, nil
 	}
@@ -468,4 +472,44 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		b = b.WatchesRawSource(source.Channel(r.Events, &handler.EnqueueRequestForObject{}))
 	}
 	return b.Complete(r)
+}
+
+// entries are the playlist entries p's filters admit: the playlist object
+// the tuner stores at each fetch -- every live entry, its stream URL without
+// a credential -- read through the filters the tuner renders with. ok is
+// false before the tuner's first fetch has stored one. The tuner runs in the
+// Live TV executor (ADR-0025 part 8), so its playlist reaches this
+// controller through the store, as the lineup plan reaches the tuner's
+// side.
+func (r *Reconciler) entries(ctx context.Context, p *clustarrv1.IPTVProvider) ([]m3u.Entry, bool, error) {
+	key := types.NamespacedName{Namespace: p.Namespace, Name: p.Name}
+	if r.Entries != nil {
+		entries, ok := r.Entries(key)
+		return entries, ok, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+	_, rc, err := r.Store.Get(ctx, livetvstore.PlaylistObject(key))
+	if errors.Is(err, events.ErrObjectNotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("lineup: read the playlist: %w", err)
+	}
+	defer func() { _ = rc.Close() }()
+	var pl livetvstore.Playlist
+	if err := livetvstore.Decode(rc, &pl); err != nil {
+		return nil, false, fmt.Errorf("lineup: decode the playlist: %w", err)
+	}
+	if len(pl.Entries) == 0 {
+		return nil, false, nil
+	}
+	all := make([]m3u.Entry, 0, len(pl.Entries))
+	for _, e := range pl.Entries {
+		all = append(all, m3u.Entry{
+			Key: e.Key, Name: e.Name, Group: e.Group, TvgID: e.TvgID, GuideID: e.GuideID, TvgName: e.TvgName, Logo: e.Logo,
+			URL: e.URL, UserAgent: e.UserAgent,
+		})
+	}
+	return filter.Candidates(all, index.FilterRules(p)), true, nil
 }

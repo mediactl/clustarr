@@ -44,7 +44,7 @@ import (
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/app/livetv/controller/iptvchannel"
-	"github.com/mediactl/clustarr/app/livetv/tuner"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/test/librarytest"
@@ -73,7 +73,7 @@ func TestMain(m *testing.M) {
 // snapshots is a settable tuner snapshot per provider.
 type snapshots struct {
 	mu    sync.Mutex
-	snaps map[types.NamespacedName]tuner.Snapshot
+	snaps map[types.NamespacedName]livetvstatus.Snapshot
 	// asked counts Channel calls by provider: one per reconcile of its
 	// channels. By provider, since earlier tests' channels live on in the
 	// apiserver and every test's manager reconciles them too.
@@ -86,7 +86,7 @@ func (s *snapshots) askedFor(key types.NamespacedName) int {
 	return s.asked[key]
 }
 
-func (s *snapshots) Channel(key types.NamespacedName, object string) (tuner.ChannelView, bool) {
+func (s *snapshots) Channel(key types.NamespacedName, object string) (livetvstatus.ChannelView, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.asked == nil {
@@ -95,13 +95,13 @@ func (s *snapshots) Channel(key types.NamespacedName, object string) (tuner.Chan
 	s.asked[key]++
 	v, ok := s.snaps[key]
 	if !ok {
-		return tuner.ChannelView{}, false
+		return livetvstatus.ChannelView{}, false
 	}
 	st, listed := v.Channels[object]
-	return tuner.ChannelView{State: st, Listed: listed, PlaylistFetched: v.PlaylistFetched}, true
+	return livetvstatus.ChannelView{State: st, Listed: listed, PlaylistFetched: v.PlaylistFetched}, true
 }
 
-func (s *snapshots) set(key types.NamespacedName, v tuner.Snapshot) {
+func (s *snapshots) set(key types.NamespacedName, v livetvstatus.Snapshot) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.snaps[key] = v
@@ -143,7 +143,7 @@ func setup(t *testing.T) *harness {
 	if cfg == nil {
 		t.Skip("KUBEBUILDER_ASSETS is unset; run via `make test`")
 	}
-	h := &harness{snaps: &snapshots{snaps: map[types.NamespacedName]tuner.Snapshot{}}, events: make(chan event.GenericEvent, 16), ns: fmt.Sprintf("media-%d", nsSeq.Add(1))}
+	h := &harness{snaps: &snapshots{snaps: map[types.NamespacedName]livetvstatus.Snapshot{}}, events: make(chan event.GenericEvent, 16), ns: fmt.Sprintf("media-%d", nsSeq.Add(1))}
 	scheme := k8s.MustNewScheme()
 	direct, err := librarytest.NewClient(cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
@@ -216,7 +216,7 @@ func TestChannelStatusReadsTheSnapshot(t *testing.T) {
 		h.channel(t, c.name, "news", fmt.Sprint(1001+i), c.active)
 	}
 	h.until(t, "a", "Pending")
-	h.snaps.set(key, tuner.Snapshot{Channels: map[string]tuner.ChannelState{
+	h.snaps.set(key, livetvstatus.Snapshot{Channels: map[string]livetvstatus.ChannelState{
 		"a": {Guide: "main/a.uk"}, "b": {Missing: true}, "c": {Duplicate: true},
 		"d": {Guide: "dummy/60"}, "e": {},
 	}})
@@ -232,16 +232,16 @@ func TestAChannelGoneFromThePlaylistIsMissingThenActiveAgain(t *testing.T) {
 	h := setup(t)
 	key := h.provider(t, "news")
 	h.channel(t, "bbc1", "news", "1001", true)
-	h.snaps.set(key, tuner.Snapshot{Channels: map[string]tuner.ChannelState{"bbc1": {Guide: "main/bbc1.uk"}}})
+	h.snaps.set(key, livetvstatus.Snapshot{Channels: map[string]livetvstatus.ChannelState{"bbc1": {Guide: "main/bbc1.uk"}}})
 	h.wake(key)
 	before := h.until(t, "bbc1", clustarrv1.ReasonActive)
 
-	h.snaps.set(key, tuner.Snapshot{Channels: map[string]tuner.ChannelState{"bbc1": {Missing: true}}})
+	h.snaps.set(key, livetvstatus.Snapshot{Channels: map[string]livetvstatus.ChannelState{"bbc1": {Missing: true}}})
 	h.wake(key)
 	missing := h.until(t, "bbc1", clustarrv1.ReasonMissing)
 	assert.Equal(t, before.Spec, missing.Spec, "the mapping is untouched; nothing is deleted")
 
-	h.snaps.set(key, tuner.Snapshot{Channels: map[string]tuner.ChannelState{"bbc1": {Guide: "main/bbc1.uk"}}})
+	h.snaps.set(key, livetvstatus.Snapshot{Channels: map[string]livetvstatus.ChannelState{"bbc1": {Guide: "main/bbc1.uk"}}})
 	h.wake(key)
 	back := h.until(t, "bbc1", clustarrv1.ReasonActive)
 	assert.Equal(t, before.Spec, back.Spec)
@@ -258,13 +258,13 @@ func TestAChannelOfAnUnknownProviderIsNotReady(t *testing.T) {
 func TestAnUnchangedSnapshotWritesNothingAcross3000Channels(t *testing.T) {
 	h := setup(t)
 	key := h.provider(t, "news")
-	states := map[string]tuner.ChannelState{}
+	states := map[string]livetvstatus.ChannelState{}
 	const n = 3000
 	for i := range n {
 		name := fmt.Sprintf("c%04d", i)
-		states[name] = tuner.ChannelState{Guide: "main/" + name}
+		states[name] = livetvstatus.ChannelState{Guide: "main/" + name}
 	}
-	h.snaps.set(key, tuner.Snapshot{Channels: states})
+	h.snaps.set(key, livetvstatus.Snapshot{Channels: states})
 	for i := range n {
 		h.channel(t, fmt.Sprintf("c%04d", i), "news", fmt.Sprint(1000+i), true)
 	}
@@ -306,11 +306,11 @@ func TestAChannelKeepsItsStatusUntilTheTunersFirstFetch(t *testing.T) {
 	h := setup(t)
 	key := h.provider(t, "news")
 	h.channel(t, "bbc1", "news", "1001", true)
-	h.snaps.set(key, tuner.Snapshot{PlaylistFetched: true, Channels: map[string]tuner.ChannelState{"bbc1": {Guide: "main/bbc1.uk"}}})
+	h.snaps.set(key, livetvstatus.Snapshot{PlaylistFetched: true, Channels: map[string]livetvstatus.ChannelState{"bbc1": {Guide: "main/bbc1.uk"}}})
 	h.wake(key)
 	before := h.until(t, "bbc1", clustarrv1.ReasonActive)
 
-	h.snaps.set(key, tuner.Snapshot{})
+	h.snaps.set(key, livetvstatus.Snapshot{})
 	asked := h.snaps.askedFor(key)
 	h.wake(key)
 	require.Eventually(t, func() bool { return h.snaps.askedFor(key) > asked }, 10*time.Second, 10*time.Millisecond)
@@ -326,7 +326,7 @@ func TestAProvidersStatusWriteWakesNoChannel(t *testing.T) {
 	h := setup(t)
 	key := h.provider(t, "news")
 	h.channel(t, "bbc1", "news", "1001", true)
-	h.snaps.set(key, tuner.Snapshot{PlaylistFetched: true, Channels: map[string]tuner.ChannelState{"bbc1": {}}})
+	h.snaps.set(key, livetvstatus.Snapshot{PlaylistFetched: true, Channels: map[string]livetvstatus.ChannelState{"bbc1": {}}})
 	h.wake(key)
 	h.until(t, "bbc1", clustarrv1.ReasonActive)
 	time.Sleep(200 * time.Millisecond)
@@ -349,7 +349,7 @@ func TestThePairedLineupRoundTripsToStatus(t *testing.T) {
 	h.until(t, "a", "Pending")
 	const lineupID = "5f0000000000000000000abc"
 	grid := "aaaaaaaaaaaaaaaaaaaa1"
-	h.snaps.set(key, tuner.Snapshot{PlaylistFetched: true, Channels: map[string]tuner.ChannelState{
+	h.snaps.set(key, livetvstatus.Snapshot{PlaylistFetched: true, Channels: map[string]livetvstatus.ChannelState{
 		"a": {Guide: "plex/" + grid, Plex: &plexguide.Pairing{
 			Match: plexguide.Automatic, Lineup: lineupID,
 			Station: plexguide.Station{ID: lineupID + "-" + grid, GridKey: grid, CallSign: "WABC", VCN: "7"},

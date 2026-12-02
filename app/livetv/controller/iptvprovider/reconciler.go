@@ -19,9 +19,13 @@ package iptvprovider
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/records"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -37,15 +41,23 @@ import (
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/app/livetv/index"
-	"github.com/mediactl/clustarr/app/livetv/tuner"
+	"github.com/mediactl/clustarr/app/livetv/tunerconfig"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 )
 
-// Tuner is what the reconciler needs of app/livetv/tuner.
+// Tuner is what the Live TV executor's tuner says of a provider: its latest
+// status record (app/livetv/statussource).
 type Tuner interface {
-	Apply(tuner.Config)
-	Remove(types.NamespacedName)
-	Snapshot(types.NamespacedName) (tuner.Snapshot, bool)
+	Snapshot(types.NamespacedName) (livetvstatus.Snapshot, bool)
+}
+
+// Plans is where the reconciler writes what the Live TV executor serves
+// (tunerconfig.Planner): a provider's whole Config, credentials left out,
+// and its withdrawal.
+type Plans interface {
+	Publish(ctx context.Context, provider schema.Ref, c tunerconfig.Config, refs tunerconfig.SecretRefs) (digest string, written bool, err error)
+	Withdraw(ctx context.Context, key types.NamespacedName) error
 }
 
 // Reconciler reconciles IPTVProvider.
@@ -55,13 +67,19 @@ type Reconciler struct {
 	// manager caches no Secret, so this is its API reader.
 	SecretReader client.Reader
 	Tuner        Tuner
+	Plans        Plans
+	// Synced waits until Tuner holds the executor's records, false when ctx
+	// ended first; nil does not wait. A pass that read a provider as
+	// unserved would publish its planned blocks before any render serves
+	// them.
+	Synced func(context.Context) bool
 	// Address is the livetv Service's cluster FQDN and port, which each
 	// block's Path is under: Plex is given http://<Address><Path>.
 	Address string
 	// PlanReader reads the provider's stored lineup plan; ok is false when
 	// none is stored yet.
 	PlanReader func(ctx context.Context, key types.NamespacedName) (*livetvstore.LineupPlan, bool, error)
-	// Events carries the tuner's "snapshot changed" notices.
+	// Events carries the notices of the provider's status record moving.
 	Events <-chan event.GenericEvent
 	// Now is the clock for Lease expiry; time.Now when nil.
 	Now func() time.Time
@@ -71,17 +89,18 @@ type Reconciler struct {
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	ctx = logging.Subsystem(ctx, "livetv.iptvprovider")
 	key := req.NamespacedName
+	if r.Synced != nil && !r.Synced(ctx) {
+		return ctrl.Result{}, ctx.Err()
+	}
 	var p clustarrv1.IPTVProvider
 	if err := r.Client.Get(ctx, key, &p); err != nil {
 		if apierrors.IsNotFound(err) {
-			r.Tuner.Remove(key)
-			return ctrl.Result{}, nil
+			return ctrl.Result{}, r.Plans.Withdraw(ctx, key)
 		}
 		return ctrl.Result{}, err
 	}
 	if !p.DeletionTimestamp.IsZero() {
-		r.Tuner.Remove(key)
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, r.Plans.Withdraw(ctx, key)
 	}
 
 	res, valid := r.resolve(ctx, &p)
@@ -105,13 +124,26 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 	switch {
 	case valid.Status != "True":
-		// The tuner keeps serving what it last had: a deleted Secret must
-		// not take a device off Plex.
+		// No plan is written, so the executor keeps serving what it last
+		// had: a deleted Secret must not take a device off Plex.
 	case !p.Spec.EnabledOrDefault():
-		r.Tuner.Remove(key)
+		if err := r.Plans.Withdraw(ctx, key); err != nil {
+			return ctrl.Result{}, err
+		}
 		return leaseRequeue(leaseNext, at), r.writeStatus(ctx, &p, pl, valid, res, true, now())
 	default:
-		r.Tuner.Apply(buildConfig(&p, tunerBlocks(pl), res, channels))
+		digest, _, err := r.Plans.Publish(ctx, schema.Ref{Namespace: p.Namespace, Name: p.Name, UID: string(p.UID)}, buildConfig(&p, tunerBlocks(pl), res, channels), res.refs)
+		switch {
+		case errors.Is(err, records.ErrTooLarge):
+			// The executor serves a plan whole or not at all: the plan on
+			// record stands, and the status says why this one did not go.
+			pl.planned = unplanned
+			pl.reason, pl.message = clustarrv1.ReasonTooManyChannels, fmt.Sprintf("the provider's %d channels do not fit a plan record (%d KiB)", len(channels), tunerconfig.MaxPlanValue>>10)
+		case err != nil:
+			return ctrl.Result{}, err
+		default:
+			pl.planned = digest
+		}
 	}
 	return leaseRequeue(leaseNext, at), r.writeStatus(ctx, &p, pl, valid, res, false, now())
 }
