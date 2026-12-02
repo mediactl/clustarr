@@ -212,7 +212,12 @@ type Plan struct {
 	// Waiting is the reason a due search was refused this pass ("" for
 	// none), which the ledger counts.
 	Waiting dispatch.Reason
-	Due     time.Time
+	// DonorRefused: a first live donor search was due this pass and the
+	// namespace's budget had no token (clustarr_donor_budget_total's
+	// refused; the architect, on C6: the waiting pool re-plans at each
+	// token, so its refusals per token are watched).
+	DonorRefused bool
+	Due          time.Time
 }
 
 // Decide is the item key's search plan (§7.3). admit asks the dispatch
@@ -312,7 +317,8 @@ func Decide(v View, admit func(durable string, seq int64) dispatch.Decision, pac
 	v.Dispatch = d
 
 	// 4. Due?
-	purpose := purposeDue(v, now)
+	purpose, refused := purposeOf(v, now)
+	p.DonorRefused = refused
 	if purpose == nil {
 		// A redownload whose dispatch asked no indexer is owed again, and
 		// nothing wakes the item for it but this.
@@ -396,11 +402,18 @@ func waiting(p *Plan, dec dispatch.Decision, k dispatch.Key) {
 // (wanted on its backoff, or a redownload at once, R25), else a donor's on
 // its own backoff, a first-time live one only with budget (P4).
 func purposeDue(v View, now time.Time) *purpose {
+	p, _ := purposeOf(v, now)
+	return p
+}
+
+// purposeOf is purposeDue, and whether a first live donor search was due
+// and refused for want of budget.
+func purposeOf(v View, now time.Time) (_ *purpose, donorRefused bool) {
 	if !v.Searchable || !v.Monitored || v.Profile == "" {
-		return nil
+		return nil, false
 	}
 	if RedownloadDue(v, now) {
-		return &purpose{reason: schema.SearchReasonRedownload, live: true}
+		return &purpose{reason: schema.SearchReasonRedownload, live: true}, false
 	}
 	// An Episode whose season search is queued or searching waits for it
 	// (Wave S, §7), one never searched waits for its PackFirst season's
@@ -417,14 +430,14 @@ func purposeDue(v View, now time.Time) *purpose {
 		if reason == "" {
 			reason = schema.SearchReasonMissing
 		}
-		return &purpose{reason: reason, live: true, backlog: true}
+		return &purpose{reason: reason, live: true, backlog: true}, false
 	}
 	// A dispatch that closed without counting -- every indexer paced (P6),
 	// or nobody answered -- still waits the backoff's floor before the next,
 	// as the item waited for the next sweep before: a paced pool must not
 	// come straight back at the index agent's limiter.
 	if d := v.Dispatch; d != nil && now.Sub(d.DispatchedAt.Time) < wantedcron.MinimumGap {
-		return nil
+		return nil, false
 	}
 	// The post-release search (PostReleaseDelay): live, once, whatever the
 	// backoff, behind the pace and the ledger as every live search is.
@@ -433,7 +446,7 @@ func purposeDue(v View, now time.Time) *purpose {
 		if reason == "" {
 			reason = schema.SearchReasonMissing
 		}
-		return &purpose{reason: reason, live: true}
+		return &purpose{reason: reason, live: true}, false
 	}
 	if v.Wanted && !waits && wantedcron.Due(v.Attempts, backoffKey(v), now) {
 		reason := v.Reason
@@ -443,16 +456,16 @@ func purposeDue(v View, now time.Time) *purpose {
 		// An item's first search is live (P12), unless it was added with
 		// searchForMissing false: then the release index alone answers it,
 		// as it does every later one.
-		return &purpose{reason: reason, live: first && !v.NoSearchOnAdd}
+		return &purpose{reason: reason, live: first && !v.NoSearchOnAdd}, false
 	}
 	if v.Donor != nil && wantedcron.Due(v.DonorAttempts, donorBackoffKey(v), now) {
 		first := !searched(v.DonorAttempts, nil)
 		if first && !v.DonorBudget {
-			return nil
+			return nil, true
 		}
-		return &purpose{reason: schema.SearchReasonMissing, donor: true, live: first}
+		return &purpose{reason: schema.SearchReasonMissing, donor: true, live: first}, false
 	}
-	return nil
+	return nil, false
 }
 
 // backoffKey is the key the item's backoff is spread by (wantedcron.DueAt);

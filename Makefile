@@ -321,7 +321,8 @@ test: envtest pg-assets native-assets chart-deps ## Run unit and envtest suites;
 # ownership gate, as the per-commit rule does (the ADR-0025 batch: the
 # architect, C5): make test-pkgs PKGS="./app/remediation/... ./test/guards/".
 # The envtest suites skip (no KUBEBUILDER_ASSETS; the batch runs them once,
-# at its end, under make test). Its findings go to a file of their own, so a
+# at its end, under make test): CLUSTARR_REQUIRE_TOOLS=0 after NATIVE_ENV,
+# whose =1 would fail them instead (make test keeps it). Its findings go to a file of their own, so a
 # full run's are never overwritten.
 PKGS ?= ./...
 OWNERSHIP_FINDINGS_PKGS ?= $(CURDIR)/bin/ownership-findings-pkgs.jsonl
@@ -332,6 +333,7 @@ test-pkgs: pg-assets ## Run PKGS' unit and Postgres suites (no envtest) through 
 	CLUSTARR_PG_ASSETS="$(PG_ASSETS)" \
 	CLUSTARR_OWNERSHIP_FINDINGS="$(OWNERSHIP_FINDINGS_PKGS)" \
 	$(NATIVE_ENV) \
+	CLUSTARR_REQUIRE_TOOLS=0 \
 	go test $(PKGS) -p $(TEST_PARALLEL) -count=1 -timeout 20m; \
 	status=$$?; hack/ownership-gate.sh "$(OWNERSHIP_FINDINGS_PKGS)" || status=1; exit $$status
 

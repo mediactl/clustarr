@@ -20,6 +20,17 @@ package metrics
 // Backlog search telemetry (docs/superpowers/specs/2026-11-10-backlog-search-design.md),
 // manager only.
 var (
+	// DonorBudgetTotal counts the first live donor searches the namespaces'
+	// donor budget let go (outcome "taken") and the passes it refused for
+	// want of a token ("refused"). A refused search is due at the next
+	// token, so the whole waiting pool re-plans at each one and all but one
+	// are refused again: refused per taken is the pool's size, the one
+	// place C6 does work in proportion to a waiting set rather than to
+	// change (the architect, on C6; above about 10 a token the bucket would
+	// keep the waiting keys and wake one a token). Not by namespace
+	// (unbounded).
+	DonorBudgetTotal = newCounterVec("clustarr_donor_budget_total",
+		"First live donor searches taken from the donor budget, and passes it refused, by outcome.", "outcome")
 	// BacklogSearchesTotal counts the backlog searches cycles started, by
 	// queue (missing, cutoffUnmet) and unit (item, season).
 	BacklogSearchesTotal = newCounterVec("clustarr_backlog_searches_total",
