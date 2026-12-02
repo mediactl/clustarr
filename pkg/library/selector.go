@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package library
 
 import (
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"regexp"
@@ -160,6 +161,52 @@ type sqlArgs struct{ args []any }
 func (a *sqlArgs) add(v any) string {
 	a.args = append(a.args, v)
 	return "$" + strconv.Itoa(len(a.args))
+}
+
+// ErrNotIndexed is a selector the database cannot apply in full: a key
+// read refuses it rather than read rows and filter them.
+var ErrNotIndexed = errors.New("library: the selector names what the database cannot apply")
+
+// keysQuery is a key read's statement: the namespace and name, and nothing
+// else, of each row sel picks; ErrNotIndexed when narrow would leave any
+// requirement of sel to a read.
+func (s *Schema) keysQuery(namespace string, sel selection) (string, []any, error) {
+	if sel.fields != nil {
+		for _, r := range sel.fields.Requirements() {
+			if _, ok := s.fieldSQL[r.Field]; !ok && r.Field != "metadata.name" && r.Field != "metadata.namespace" {
+				return "", nil, fmt.Errorf("%w: %s %s is no selectable field", ErrNotIndexed, s.GVK.Kind, r.Field)
+			}
+			switch r.Operator {
+			case op.Equals, op.DoubleEquals, op.NotEquals:
+			default:
+				return "", nil, fmt.Errorf("%w: %s %s %s", ErrNotIndexed, s.GVK.Kind, r.Field, r.Operator)
+			}
+		}
+	}
+	if sel.labels != nil {
+		reqs, _ := sel.labels.Requirements()
+		for _, r := range reqs {
+			switch r.Operator() {
+			case op.Equals, op.DoubleEquals, op.In, op.Exists:
+				if r.Operator() != op.Exists && r.Values().Len() == 0 {
+					return "", nil, fmt.Errorf("%w: label %s with no value", ErrNotIndexed, r.Key())
+				}
+			default:
+				return "", nil, fmt.Errorf("%w: label %s %s", ErrNotIndexed, r.Key(), r.Operator())
+			}
+		}
+	}
+	var a sqlArgs
+	var conds []string
+	if namespace != "" {
+		conds = append(conds, `namespace = `+a.add(namespace))
+	}
+	conds = append(conds, s.narrow(sel, &a)...)
+	q := `SELECT namespace, name FROM library.` + s.Table
+	if len(conds) > 0 {
+		q += ` WHERE ` + strings.Join(conds, ` AND `)
+	}
+	return q, a.args, nil
 }
 
 // narrow is the part of a selection the database applies, as conditions to
