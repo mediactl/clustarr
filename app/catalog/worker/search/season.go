@@ -27,6 +27,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/itemread"
 	"github.com/mediactl/clustarr/app/catalog/worker/titleindex"
 	"github.com/mediactl/clustarr/pkg/decision"
 	"github.com/mediactl/clustarr/pkg/dubs"
@@ -135,7 +136,7 @@ func (w *Worker) snapshotSeason(ctx context.Context, ns string, ref commonv1.Med
 	snap.Target.Identity.SeasonSearch = true
 	snap.Target.Identity.OnlySeason = onlySeason(&s, season)
 	snap.Target.Identity.Namesakes = w.namesakes(ctx, ns, &s)
-	snap.Owner = ownerRef(string(commonv1.MediaKindSeries), &s)
+	snap.Owner = itemread.Ref(&s)
 	return snap, nil
 }
 
@@ -193,7 +194,7 @@ func (w *Worker) snapshotVolume(ctx context.Context, ns string, ref commonv1.Med
 		snap.Target.Identity.Titles = appendTitles(snap.Target.Identity.Titles, md.Title)
 		snap.Target.Identity.Titles = appendTitles(snap.Target.Identity.Titles, md.AlternateTitles...)
 	}
-	snap.Owner = ownerRef(string(commonv1.MediaKindComic), &co)
+	snap.Owner = itemread.Ref(&co)
 	return snap, nil
 }
 

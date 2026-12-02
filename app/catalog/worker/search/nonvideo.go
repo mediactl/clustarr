@@ -28,6 +28,8 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/identity"
+	"github.com/mediactl/clustarr/app/catalog/itemread"
 	"github.com/mediactl/clustarr/pkg/decision"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 )
@@ -44,128 +46,29 @@ import (
 // the local zone, and a year read locally is wrong by one near New Year
 // (CLAUDE.md).
 
-// AlbumIdentity is the decision.Identity of an Album of artist: the album
-// title, the artist's name and sort name as its creators (a sort name like
-// "Beatles, The" is keyed both ways round by the identity check), the year
-// of its first release, and the year of each edition it accepts
-// (albumEditionYears). artist may be nil, which leaves Creators empty and
-// fails every release closed on its artist.
+// AlbumIdentity is identity.Album: the Album's identity, which the RSS
+// matcher's index keys share (app/catalog/identity).
 func AlbumIdentity(a *catalogv1alpha1.Album, artist *catalogv1alpha1.Artist) decision.Identity {
-	var id decision.Identity
-	if md := a.Status.Metadata; md != nil {
-		id.Titles = appendTitles(id.Titles, md.Title)
-		id.Year = utcYear(md.ReleaseDate)
-		id.EditionYears = albumEditionYears(a)
-	}
-	if artist != nil && artist.Status.Metadata != nil {
-		id.Creators = appendTitles(id.Creators, artist.Status.Metadata.Name, artist.Status.Metadata.SortName)
-	}
-	return id
+	return identity.Album(a, artist)
 }
 
-// BookIdentity is the decision.Identity of a Book by author: its title, the
-// "Title: Subtitle" form a release often carries, every edition's own title
-// (a translated or retitled edition is the same work), and the author's name
-// and sort name as creators. author is nil for a standalone book, which
-// leaves Creators empty: the identity check then fails every release closed
-// on its author rather than accept one by title alone.
+// BookIdentity is identity.Book.
 func BookIdentity(b *catalogv1alpha1.Book, author *catalogv1alpha1.Author) decision.Identity {
-	var id decision.Identity
-	if md := b.Status.Metadata; md != nil {
-		id.Titles = appendTitles(id.Titles, md.Title, withSubtitle(md.Title, md.Subtitle))
-		for _, e := range md.Editions {
-			id.Titles = appendTitles(id.Titles, e.Title)
-		}
-		id.Year = utcYear(md.ReleaseDate)
-	}
-	if author != nil && author.Status.Metadata != nil {
-		id.Creators = appendTitles(id.Creators, author.Status.Metadata.Name, author.Status.Metadata.SortName)
-	}
-	return id
+	return identity.Book(b, author)
 }
 
-// AudiobookIdentity is the decision.Identity of an Audiobook: its title and
-// "Title: Subtitle" form, and every author Audible lists as its creators.
-// Narrators are not creators: a release names the author, and matching a
-// narrator would let a different book read by the same voice through.
+// AudiobookIdentity is identity.Audiobook.
 func AudiobookIdentity(ab *catalogv1alpha1.Audiobook) decision.Identity {
-	var id decision.Identity
-	md := ab.Status.Metadata
-	if md == nil {
-		return id
-	}
-	id.Titles = appendTitles(id.Titles, md.Title, withSubtitle(md.Title, md.Subtitle))
-	for _, a := range md.Authors {
-		id.Creators = appendTitles(id.Creators, a.Name)
-	}
-	id.Year = utcYear(md.ReleaseDate)
-	return id
+	return identity.Audiobook(ab)
 }
 
-// IssueIdentity is the decision.Identity of an Issue of comic: the COMIC's
-// (volume's) title, because that is what a release names, the issue's own
-// number, and the year of the issue's cover date. There is deliberately no
-// fallback to the volume's start year when the issue has no date: a volume
-// runs for years, and bounding issue 50 by the year issue 1 came out would
-// reject every correct release of it.
+// IssueIdentity is identity.Issue.
 func IssueIdentity(iss *catalogv1alpha1.Issue, comic *catalogv1alpha1.Comic) decision.Identity {
-	id := decision.Identity{Issue: iss.Spec.Number, Year: utcYear(iss.Status.Date)}
-	if comic != nil && comic.Status.Metadata != nil {
-		id.Titles = appendTitles(id.Titles, comic.Status.Metadata.Title)
-	}
-	return id
+	return identity.Issue(iss, comic)
 }
 
-// withSubtitle is the "Title: Subtitle" form, or "" when there is no
-// subtitle (appendTitles drops it).
-func withSubtitle(title, subtitle string) string {
-	if title == "" || subtitle == "" {
-		return ""
-	}
-	return title + ": " + subtitle
-}
-
-// albumEditionYears is the UTC year of each release of a's group the album
-// accepts -- every release while spec.anyReleaseOk (the default), else only
-// the one its tracks come from (status.metadata.selectedReleaseID, or the
-// spec.releaseID pin before one is selected) -- each once, undated releases
-// left out. It is the set Lidarr's AlbumYearMatcher.Match(Album, int?)
-// checks "for remasters/editions with different years": the album's
-// releases `Where(r => r.Monitored || album.AnyReleaseOk)`
-// (src/NzbDrone.Core/Music/AlbumYearMatcher.cs, develop). A remaster
-// released decades after the original is then the album it is
-// (decision.Identity.EditionYears).
-func albumEditionYears(a *catalogv1alpha1.Album) []int {
-	md := a.Status.Metadata
-	if md == nil {
-		return nil
-	}
-	anyOK := ptr.Deref(a.Spec.AnyReleaseOk, true)
-	selected := md.SelectedReleaseID
-	if selected == "" {
-		selected = ptr.Deref(a.Spec.ReleaseID, "")
-	}
-	var years []int
-	seen := map[int]bool{}
-	for _, r := range md.Releases {
-		if !anyOK && r.ID != selected {
-			continue
-		}
-		if y := utcYear(r.ReleaseDate); y != 0 && !seen[y] {
-			seen[y] = true
-			years = append(years, y)
-		}
-	}
-	return years
-}
-
-// utcYear is t's year in UTC, 0 when t is unknown.
-func utcYear(t *metav1.Time) int {
-	if t == nil || t.IsZero() {
-		return 0
-	}
-	return t.UTC().Year()
-}
+// utcYear is t's year in UTC, 0 when t is unknown (identity.UTCYear).
+func utcYear(t *metav1.Time) int { return identity.UTCYear(t) }
 
 // releasedBy reports whether an item dated d is out at now. An unknown date
 // counts as released: unlike an unaired episode, whose fakes are common and
@@ -208,7 +111,9 @@ type NonVideoItem struct {
 	// Identity is AlbumIdentity, BookIdentity, AudiobookIdentity or
 	// IssueIdentity.
 	Identity decision.Identity
-	// Owner is the grab owner (ADR-0019 §6.1): the item itself, or an
+	// Owner is the grab owner (ADR-0019 §6.1), keyed as the item path keys
+	// it (itemread.Ref: "Album", never the media kind "album", or the
+	// intake parks a candidate no grab stage takes): the item itself, or an
 	// Issue's Comic. Its schema.BlockScopeOf is the scope a search or an RSS
 	// match asks the release index's block state for (§6.14).
 	Owner schema.ItemRef
@@ -244,7 +149,7 @@ func ReadNonVideo(ctx context.Context, c client.Reader, ns string, ref commonv1.
 		v.Monitored = ptr.Deref(a.Spec.Monitored, true)
 		v.Available = a.Status.Metadata == nil || releasedBy(a.Status.Metadata.ReleaseDate, now)
 		v.Identity = AlbumIdentity(&a, &artist)
-		v.Owner = ownerRef(string(commonv1.MediaKindAlbum), &a)
+		v.Owner = itemread.Ref(&a)
 		return v, nil
 
 	case commonv1.MediaKindBook:
@@ -267,7 +172,7 @@ func ReadNonVideo(ctx context.Context, c client.Reader, ns string, ref commonv1.
 		v.Monitored = ptr.Deref(b.Spec.Monitored, true)
 		v.Available = b.Status.Metadata == nil || releasedBy(b.Status.Metadata.ReleaseDate, now)
 		v.Identity = BookIdentity(&b, author)
-		v.Owner = ownerRef(string(commonv1.MediaKindBook), &b)
+		v.Owner = itemread.Ref(&b)
 		return v, nil
 
 	case commonv1.MediaKindAudiobook:
@@ -279,7 +184,7 @@ func ReadNonVideo(ctx context.Context, c client.Reader, ns string, ref commonv1.
 		v.Monitored = ptr.Deref(ab.Spec.Monitored, true)
 		v.Available = ab.Status.Metadata == nil || releasedBy(ab.Status.Metadata.ReleaseDate, now)
 		v.Identity = AudiobookIdentity(&ab)
-		v.Owner = ownerRef(string(commonv1.MediaKindAudiobook), &ab)
+		v.Owner = itemread.Ref(&ab)
 		return v, nil
 
 	case commonv1.MediaKindIssue:
@@ -297,7 +202,7 @@ func ReadNonVideo(ctx context.Context, c client.Reader, ns string, ref commonv1.
 		v.Monitored = ptr.Deref(iss.Spec.Monitored, true)
 		v.Available = releasedBy(iss.Status.Date, now)
 		v.Identity = IssueIdentity(&iss, &comic)
-		v.Owner = ownerRef(string(commonv1.MediaKindComic), &comic)
+		v.Owner = itemread.Ref(&comic)
 		return v, nil
 	}
 	return v, fmt.Errorf("unsupported media kind %q", ref.Kind)

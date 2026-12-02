@@ -89,7 +89,7 @@ func TestAComicVolumeIsQueriedByItsTitle(t *testing.T) {
 	require.Equal(t, []string{"Saga", "Saga (2012)"}, snap.Target.Identity.Titles)
 	require.Empty(t, snap.Target.Identity.Issue)
 	require.Zero(t, snap.Target.Identity.Year, "a volume runs for years")
-	require.Equal(t, schema.ItemRef{Kind: "comic", Ref: schema.Ref{Namespace: ns, Name: "saga", UID: "uid-saga"}}, snap.Owner,
+	require.Equal(t, schema.ItemRef{Kind: "Comic", Ref: schema.Ref{Namespace: ns, Name: "saga", UID: "uid-saga"}}, snap.Owner,
 		"the owner as every snapshot names it, by media kind")
 
 	season := int32(1)
