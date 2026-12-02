@@ -19,6 +19,7 @@ package artwork_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -73,8 +75,14 @@ func newStoreReap(t *testing.T) *storeReap {
 // start runs a reaper over the store until the answer is called.
 func (r *storeReap) start(t *testing.T) (stop func()) {
 	t.Helper()
+	return r.startWith(t, nil)
+}
+
+// startWith is start with the reaper's Cache, the reader of its start check.
+func (r *storeReap) startWith(t *testing.T, cache client.Reader) (stop func()) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(r.ctx)
-	reaper := &artwork.Reaper{Store: r.store, Client: r.c, Grace: grace, Clock: r.clock, Library: r.st, Positions: r.positions}
+	reaper := &artwork.Reaper{Store: r.store, Client: r.c, Cache: cache, Grace: grace, Clock: r.clock, Library: r.st, Positions: r.positions}
 	done := make(chan error, 1)
 	go func() { done <- reaper.Start(ctx) }()
 	return func() {
@@ -127,7 +135,10 @@ func TestAnItemsDeleteRemovesItsArtwork(t *testing.T) {
 	defer r.start(t)()
 	// The first start's sweep is over once its position is recorded: the
 	// album is live, its artwork stays.
-	require.Eventually(t, func() bool { _, ok, _ := r.positions.Position(r.ctx, libfeed.DeleteSource("artwork", "Album")); return ok },
+	require.Eventually(t, func() bool {
+		_, ok, _ := r.positions.Position(r.ctx, libfeed.DeleteSource("artwork", "Album"))
+		return ok
+	},
 		10*time.Second, 10*time.Millisecond)
 	assert.True(t, r.present(t), "a live item's artwork stays")
 
@@ -146,7 +157,10 @@ func TestAnItemsDeleteRemovesItsArtwork(t *testing.T) {
 func TestADeleteInItsGraceSurvivesARestart(t *testing.T) {
 	r := newStoreReap(t)
 	stop := r.start(t)
-	require.Eventually(t, func() bool { _, ok, _ := r.positions.Position(r.ctx, libfeed.DeleteSource("artwork", "Album")); return ok },
+	require.Eventually(t, func() bool {
+		_, ok, _ := r.positions.Position(r.ctx, libfeed.DeleteSource("artwork", "Album"))
+		return ok
+	},
 		10*time.Second, 10*time.Millisecond)
 	seq := r.deleteAlbum(t)
 	// Another write moves the feed's cursor past the delete.
@@ -166,4 +180,35 @@ func TestADeleteInItsGraceSurvivesARestart(t *testing.T) {
 		r.clock.Advance(grace + time.Minute)
 		return r.gone(t)
 	}, 10*time.Second, 20*time.Millisecond, "the next start replays the delete")
+}
+
+// failingList refuses every list: a start check that never completes.
+type failingList struct{ client.Reader }
+
+func (failingList) List(context.Context, client.ObjectList, ...client.ListOption) error {
+	return errors.New("the start check's reader is away")
+}
+
+// TestALibraryDeleteIsReapedWhileTheStartCheckFails (the architect,
+// 2026-12-02): the library kinds' delete followers do not wait for the
+// custom resources' start check, so a check that keeps failing -- as it did
+// on talos from rev 340 -- holds no follower back. Falsify by starting the
+// followers after the check.
+func TestALibraryDeleteIsReapedWhileTheStartCheckFails(t *testing.T) {
+	r := newStoreReap(t)
+	// A custom resource's artwork past its grace: the start check must list
+	// the Movies to judge it, and its reader refuses.
+	r.put(t, commonv1.MediaKindMovie, "some-movie", "poster", events.ArtworkVariantOriginal)
+	r.clock.Advance(grace + time.Minute)
+	defer r.startWith(t, failingList{Reader: r.c})()
+	require.Eventually(t, func() bool {
+		_, ok, _ := r.positions.Position(r.ctx, libfeed.DeleteSource("artwork", "Album"))
+		return ok
+	},
+		10*time.Second, 10*time.Millisecond, "the Album follower never started while the start check failed")
+	r.deleteAlbum(t)
+	require.Eventually(t, func() bool {
+		r.clock.Advance(grace + time.Minute)
+		return r.gone(t)
+	}, 10*time.Second, 20*time.Millisecond, "the deleted album's artwork stayed while the start check failed")
 }

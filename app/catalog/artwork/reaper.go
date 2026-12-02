@@ -173,6 +173,43 @@ func (r *Reaper) Start(ctx context.Context) error {
 			}
 		}
 	}
+	// The library kinds' delete followers start first, on their own: the
+	// start check below is the custom resources' (and every kind's only
+	// when there is no store), and a check that kept failing held every
+	// follower back on talos from rev 340 (the architect, 2026-12-02).
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	if r.Library != nil {
+		// Every kind's schema before any follower starts: a Start that
+		// returned with followers running would wait on them for a context
+		// only the manager's stop, which that return starts, ends.
+		schemas := make(map[commonv1.MediaKind]*library.Schema, len(libraryKinds))
+		for _, kind := range libraryKinds {
+			gvk, _ := gvkFor(kind)
+			sch := r.Library.Schemas().For(gvk.GroupVersion().WithKind(strings.TrimSuffix(gvk.Kind, "List")))
+			if sch == nil {
+				return fmt.Errorf("artwork: %s is no library kind", kind)
+			}
+			schemas[kind] = sch
+		}
+		for _, kind := range libraryKinds {
+			sch := schemas[kind]
+			wg.Go(func() {
+				_ = libfeed.RunDeletes(ctx, libfeed.DeleteOptions{
+					Store: r.Library, Schema: sch, Source: libfeed.DeleteSource("artwork", sch.GVK.Kind), Positions: r.Positions,
+					Grace: r.grace(), Clock: r.clock(),
+					Handle: func(ctx context.Context, d libfeed.Deleted) error {
+						_, err := r.OnDelete(ctx, kind, d.UID)
+						return err
+					},
+					Sweep: func(ctx context.Context) error {
+						_, err := r.SweepKinds(ctx, []commonv1.MediaKind{kind}, r.Client)
+						return err
+					},
+				})
+			})
+		}
+	}
 	check := customKinds
 	if r.Library == nil {
 		check = append(slices.Clone(customKinds), libraryKinds...)
@@ -196,32 +233,7 @@ func (r *Reaper) Start(ctx context.Context) error {
 		case <-r.clock().After(time.Minute):
 		}
 	}
-	var wg sync.WaitGroup
-	if r.Library != nil {
-		for _, kind := range libraryKinds {
-			gvk, _ := gvkFor(kind)
-			sch := r.Library.Schemas().For(gvk.GroupVersion().WithKind(strings.TrimSuffix(gvk.Kind, "List")))
-			if sch == nil {
-				return fmt.Errorf("artwork: %s is no library kind", kind)
-			}
-			wg.Go(func() {
-				_ = libfeed.RunDeletes(ctx, libfeed.DeleteOptions{
-					Store: r.Library, Schema: sch, Source: libfeed.DeleteSource("artwork", sch.GVK.Kind), Positions: r.Positions,
-					Grace: r.grace(), Clock: r.clock(),
-					Handle: func(ctx context.Context, d libfeed.Deleted) error {
-						_, err := r.OnDelete(ctx, kind, d.UID)
-						return err
-					},
-					Sweep: func(ctx context.Context) error {
-						_, err := r.SweepKinds(ctx, []commonv1.MediaKind{kind}, r.Client)
-						return err
-					},
-				})
-			})
-		}
-	}
 	<-ctx.Done()
-	wg.Wait()
 	return nil
 }
 
