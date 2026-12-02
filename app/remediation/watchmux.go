@@ -108,6 +108,9 @@ const kindSourcePrefix = "kind/"
 // kindSource names a library kind as an ordered source.
 func kindSource(kind string) string { return kindSourcePrefix + kind }
 
+// KindSource is the cursor source a library kind's floor is stored under.
+func KindSource(kind string) string { return kindSource(kind) }
+
 // watches collects the loop's object watches by the kind watched, in the
 // order the kinds were first named.
 type watches struct {

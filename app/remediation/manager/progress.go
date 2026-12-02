@@ -300,6 +300,39 @@ func (s storeStart) RowsGone(ctx context.Context, kind string) ([]types.Namespac
 	return out, nil
 }
 
+// RowsReplaced is kind's keys made again under their names while no
+// manager ran (D2b).
+func (s storeStart) RowsReplaced(ctx context.Context, kind string) ([]types.NamespacedName, error) {
+	sch, err := s.schemaOf(kind)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := s.p.RowsReplaced(ctx, kind, sch.Table)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]types.NamespacedName, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, types.NamespacedName{Namespace: k.Namespace, Name: k.Name})
+	}
+	return out, nil
+}
+
+// Trim is the oldest sequence kind's change feed holds (D2b).
+func (s storeStart) Trim(ctx context.Context, kind string) (int64, error) {
+	return s.p.FeedTrim(ctx, kind)
+}
+
+// AllKeys is every key of kind: a fallen-back kind's whole pass (D2b), keys
+// only.
+func (s storeStart) AllKeys(ctx context.Context, kind string) ([]types.NamespacedName, error) {
+	sch, err := s.schemaOf(kind)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.Keys(ctx, sch, "", nil, nil)
+}
+
 func (s storeStart) Head(ctx context.Context, kind string) (int64, error) {
 	sch, err := s.schemaOf(kind)
 	if err != nil {

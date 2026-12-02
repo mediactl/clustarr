@@ -61,6 +61,13 @@ type StartReader interface {
 	RowsSince(ctx context.Context, kind string, floor int64) ([]types.NamespacedName, []int64, error)
 	RowsGone(ctx context.Context, kind string) ([]types.NamespacedName, error)
 	Head(ctx context.Context, kind string) (int64, error)
+	// RowsReplaced is the kind's keys whose live row is another object than
+	// the one their progress was recorded for (made again under the name);
+	// Trim the oldest sequence the kind's feed holds; AllKeys every key of
+	// the kind, for a kind that falls back to a whole pass (D2b).
+	RowsReplaced(ctx context.Context, kind string) ([]types.NamespacedName, error)
+	Trim(ctx context.Context, kind string) (int64, error)
+	AllKeys(ctx context.Context, kind string) ([]types.NamespacedName, error)
 	// Refs is the keys an object's events last woke.
 	Refs(ctx context.Context, kind, namespace, name string) ([]Key, error)
 	// Handled is, for each custom resource of kind the store has one for,
@@ -302,35 +309,9 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	if err != nil {
 		return err
 	}
-	owed, err := r.Owed(ctx)
-	if err != nil {
-		return err
-	}
 	due, err := r.Due(ctx, time.Now().Add(DueHorizon))
 	if err != nil {
 		return err
-	}
-	wake := make(map[Key]bool, len(owed))
-	for _, k := range owed {
-		wake[k] = false
-	}
-	// The keys with work in flight (D2): a resumed start passes each, so
-	// a full start's judge counts none as a miss. An index the leader's
-	// indexer is still building leaves them uncompared, never waited for:
-	// the reckoning must be made before the first passes stop waiting.
-	if w.inflight != nil {
-		switch keys, err := w.inflight(ctx); {
-		case errors.Is(err, ErrIndexNotReady):
-			logging.FromContext(ctx).Info("remediation: an index the in-flight keys are read from is still being built; they are not compared at this start", "err", err)
-			w.uncompared(sourceInFlight)
-		case err != nil:
-			return err
-		default:
-			for _, k := range keys {
-				wake[k] = false
-			}
-			metrics.StartShadowKeys.WithLabelValues("inflight").Set(float64(len(keys)))
-		}
 	}
 	dueSet := make(map[Key]struct{}, len(due))
 	for _, k := range due {
@@ -347,7 +328,12 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 		replayed []uint8
 		unknown  int
 		gone     []resourceName
+		kinds    []string
 	)
+	muxOf := map[string]*watchMux{}
+	// Each kind's cursor is set to what the store holds, and its first list
+	// awaited, before its rows are read (the plan's name reads them from the
+	// cache).
 	for _, t := range ws.order {
 		m := ws.by[t]
 		if !m.row {
@@ -375,7 +361,8 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 		if !ok {
 			// Never recorded: its first floor is written when this start
 			// settles. What changed in it is unknown, and what it wakes
-			// is every kind's keys, so nothing is compared.
+			// is every kind's keys, so nothing is compared (a resumed start
+			// passes it whole: the plan's no_cursor).
 			armed = false
 			w.uncompared(kindSource(m.kind))
 			continue
@@ -385,7 +372,7 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 			// The kind's versions went backwards while no manager ran (a
 			// failover that lost commits, a restore): the stored floor is
 			// above writes still to come. The kind starts over, and every
-			// row of it is replayed, once.
+			// row of it is replayed, once (the plan's versions_backwards).
 			logging.FromContext(ctx).Warn("remediation: a library kind's sequence is behind its stored floor; the kind is replayed whole", "kind", m.kind, "head", head, "floor", floor)
 			floor = 0
 			c.Created = time.Now().UTC().Format(time.RFC3339Nano)
@@ -401,43 +388,73 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 		if err := w.listedFirst(ctx, m.src); err != nil {
 			return err
 		}
-		rows, versions, err := r.RowsSince(ctx, m.kind, floor)
-		if err != nil {
-			return err
-		}
-		for i, nn := range rows {
-			o, err := get(ctx, m, nn)
-			if client.IgnoreNotFound(err) != nil {
-				return err
-			}
-			var keys []Key
-			if err == nil {
-				keys, _ = m.dry(ctx, o)
-			}
-			refs, err := r.Refs(ctx, m.kind, nn.Namespace, nn.Name)
-			if err != nil {
-				return err
-			}
-			for _, k := range append(keys, refs...) {
-				wake[k] = false
-				holds = append(holds, hold{k: k, src: m.src, seq: versions[i]})
-			}
-		}
+		kinds = append(kinds, m.kind)
+		muxOf[m.kind] = m
 		replayed = append(replayed, m.src)
-		rowsGone, err := r.RowsGone(ctx, m.kind)
-		if err != nil {
-			return err
+	}
+	// The start's state, keys only (D2b). The keys with work in flight (D2):
+	// a resumed start passes each, so a full start's judge counts none as a
+	// miss. An index the leader's indexer is still building leaves them
+	// uncompared, never waited for: the reckoning must be made before the
+	// first passes stop waiting.
+	inflight := w.inflight
+	if inflight != nil {
+		inflight = func(ctx context.Context) ([]Key, error) {
+			keys, err := w.inflight(ctx)
+			if errors.Is(err, ErrIndexNotReady) {
+				logging.FromContext(ctx).Info("remediation: an index the in-flight keys are read from is still being built; they are not compared at this start", "err", err)
+				w.uncompared(sourceInFlight)
+				return nil, nil
+			}
+			if err == nil {
+				metrics.StartShadowKeys.WithLabelValues("inflight").Set(float64(len(keys)))
+			}
+			return keys, err
 		}
-		for _, nn := range rowsGone {
-			gone = append(gone, resourceName{m.kind, nn.Namespace, nn.Name})
-			wake[Key{Kind: KeyKind(m.kind), Namespace: nn.Namespace, Name: nn.Name}] = false
-			refs, err := r.Refs(ctx, m.kind, nn.Namespace, nn.Name)
-			if err != nil {
-				return err
+	}
+	state, err := ReadStartState(ctx, r, cursors, kinds, StartResume, inflight)
+	if err != nil {
+		return err
+	}
+	for _, ks := range state.Kinds {
+		for _, nn := range ks.Gone {
+			gone = append(gone, resourceName{ks.Kind, nn.Namespace, nn.Name})
+		}
+	}
+	// What a row names: its kind's sources' keys for the object as it
+	// stands (read from the cache: the one body read), and the keys its
+	// events last woke. The plan is the decision; this is its one input
+	// that reads a body.
+	var nameErr error
+	name := func(kind string, nn types.NamespacedName, live bool) []Key {
+		var keys []Key
+		if m := muxOf[kind]; live && m != nil {
+			o, err := get(ctx, m, nn)
+			switch {
+			case err == nil:
+				keys, _ = m.dry(ctx, o)
+			case client.IgnoreNotFound(err) != nil && nameErr == nil:
+				nameErr = err
 			}
-			for _, k := range refs {
-				wake[k] = false
-			}
+		}
+		refs, err := r.Refs(ctx, kind, nn.Namespace, nn.Name)
+		if err != nil && nameErr == nil {
+			nameErr = err
+		}
+		return append(keys, refs...)
+	}
+	plan := PlanStart(state, name)
+	if nameErr != nil {
+		return nameErr
+	}
+	owed := state.Owed
+	wake := make(map[Key]bool, len(plan.Named))
+	for k := range plan.Named {
+		wake[k] = false
+	}
+	for _, h := range plan.Holds {
+		if m := muxOf[h.Kind]; m != nil {
+			holds = append(holds, hold{k: h.Key, src: m.src, seq: h.Version})
 		}
 	}
 	// The custom resources (resources.go). A watch event dealt with from
