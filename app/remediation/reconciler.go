@@ -147,6 +147,9 @@ type Reconciler struct {
 	// AuditPeriod is the pacer's audit period (--audit-period); zero is
 	// DefaultAuditPeriod.
 	AuditPeriod time.Duration
+	// OnPassed, when set, is told of each pass that ended well and when it
+	// began (the delivery book's Passed, D6).
+	OnPassed func(k Key, began time.Time)
 	// IndexCheck, when set, holds the object an audit pass read to its
 	// index rows (C4; the architect's condition on D-2).
 	IndexCheck IndexChecker
@@ -248,6 +251,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	if progress := r.wakes.writer(); progress != nil {
 		began = progress.Begin(k) // before the notes are taken: what asks from here on is the next pass's
 	}
+	passBegan := r.wakes.moment()
 	// The pass's record; one a caller already made (Reported: a test that
 	// reads the pass's own account) is the one this pass fills.
 	info, _ := ctx.Value(passInfoKey{}).(*passInfo)
@@ -269,6 +273,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	timed := res.Priority != nil && *res.Priority == PriorityTimed
 	now := r.wakes.moment()
 	r.wakes.ended(ctx, k, began, info, reconcileResult{after: res.RequeueAfter, timed: timed}, err, now)
+	if err == nil && r.OnPassed != nil {
+		// What the pass rendered is in status: an advisory waiting on it is
+		// acked (D6).
+		r.OnPassed(k, passBegan)
+	}
 	if planner, drifted := driftOf(Triggers(ctx), dueBefore, now, info); drifted && err == nil {
 		countAuditDrift(ctx, k, Triggers(ctx), planner, info.fields)
 	}

@@ -272,6 +272,16 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		SpecWriter: specWriter,
 	}
 	r.Progress, r.Start, r.AuditPeriod, r.IndexCheck = o.Progress, o.Start, o.AuditPeriod, o.IndexCheck
+	if o.Book != nil {
+		// The loop's passes render the delivery book into status: an
+		// advisory it recorded is acked once its object's pass has (D6).
+		kinds := []string{string(remediation.KindMediaFile)}
+		for _, k := range remediation.ItemKeyKinds() {
+			kinds = append(kinds, string(k))
+		}
+		o.Book.SettleKinds(kinds...)
+		r.OnPassed = func(k remediation.Key, began time.Time) { o.Book.Passed(string(k.Kind), k.Namespace, k.Name, began) }
+	}
 	if o.ObserveLists != nil {
 		o.ObserveLists(r.ListObserver())
 	}

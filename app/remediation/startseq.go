@@ -182,6 +182,12 @@ func (w *wakeTable) fallBack(ctx context.Context, reason string, all func(ctx co
 // whole pass lists from the cache (the library kinds' come from the store).
 var itemKeyKinds = []KeyKind{KindMovie, KindSeries, KindComic, KindArtist, KindAuthor}
 
+// ItemKeyKinds is every item kind the loop passes: the library kinds' and
+// the custom resources'.
+func ItemKeyKinds() []KeyKind {
+	return []KeyKind{KindMovie, KindEpisode, KindAlbum, KindBook, KindAudiobook, KindIssue, KindSeries, KindComic, KindArtist, KindAuthor}
+}
+
 // keysOfKinds is every key of the library kinds through st, and of the
 // custom resources through list: a whole pass's keys, keys only.
 func keysOfKinds(ctx context.Context, st StartReader, kinds []string) ([]Key, error) {

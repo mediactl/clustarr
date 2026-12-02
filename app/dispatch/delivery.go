@@ -49,7 +49,97 @@ type deliveryEntry struct {
 type DeliveryBook struct {
 	mu sync.Mutex
 	m  map[Key]deliveryEntry
+	// settles is the kinds whose passes render the book into status and
+	// say so (Passed); waiters the advisories waiting for such a pass (the
+	// ADR-0025 batch, D6).
+	settles map[string]bool
+	waiters map[objectRef][]passWaiter
 }
+
+// objectRef is a dispatch's object, its Sub aside.
+type objectRef struct{ kind, namespace, name string }
+
+// passWaiter is an advisory waiting for its object's next pass.
+type passWaiter struct {
+	at time.Time
+	ch chan struct{}
+}
+
+// SettleKinds declares the kinds whose passes render the book into status
+// and report it through Passed: the remediation loop's.
+func (b *DeliveryBook) SettleKinds(kinds ...string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.settles == nil {
+		b.settles = map[string]bool{}
+	}
+	for _, k := range kinds {
+		b.settles[k] = true
+	}
+}
+
+// AwaitPass is a channel closed by the first pass of k's object that began
+// after at and ended well -- the pass that renders what the book holds for
+// k into status -- and false for a kind no such pass reports (D6).
+func (b *DeliveryBook) AwaitPass(k Key, at time.Time) (<-chan struct{}, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.settles[k.Kind] {
+		return nil, false
+	}
+	if b.waiters == nil {
+		b.waiters = map[objectRef][]passWaiter{}
+	}
+	ref := objectRef{k.Kind, k.Namespace, k.Name}
+	w := passWaiter{at: at, ch: make(chan struct{})}
+	b.waiters[ref] = append(b.waiters[ref], w)
+	return w.ch, true
+}
+
+// Passed reports a pass of an object that began at began and ended well: it
+// releases the waiters registered before it began.
+func (b *DeliveryBook) Passed(kind, namespace, name string, began time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ref := objectRef{kind, namespace, name}
+	ws := b.waiters[ref]
+	if len(ws) == 0 {
+		return
+	}
+	kept := ws[:0]
+	for _, w := range ws {
+		if w.at.Before(began) {
+			close(w.ch)
+			continue
+		}
+		kept = append(kept, w)
+	}
+	if len(kept) == 0 {
+		delete(b.waiters, ref)
+		return
+	}
+	b.waiters[ref] = kept
+}
+
+// dropWaiter forgets a waiter that gave up.
+func (b *DeliveryBook) dropWaiter(k Key, ch <-chan struct{}) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ref := objectRef{k.Kind, k.Namespace, k.Name}
+	ws := b.waiters[ref]
+	for i := range ws {
+		if ws[i].ch == ch {
+			b.waiters[ref] = append(ws[:i], ws[i+1:]...)
+			break
+		}
+	}
+	if len(b.waiters[ref]) == 0 {
+		delete(b.waiters, ref)
+	}
+}
+
+// GiveUp forgets a wait AwaitPass gave whose advisory stopped waiting.
+func (b *DeliveryBook) GiveUp(k Key, ch <-chan struct{}) { b.dropWaiter(k, ch) }
 
 // NewDeliveryBook is an empty book.
 func NewDeliveryBook() *DeliveryBook { return &DeliveryBook{m: map[Key]deliveryEntry{}} }
