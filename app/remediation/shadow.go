@@ -314,6 +314,24 @@ func (w *wakeTable) reckon(ctx context.Context, ws *watches, get func(ctx contex
 	for _, k := range owed {
 		wake[k] = false
 	}
+	// The keys with work in flight (D2): a resumed start passes each, so
+	// a full start's judge counts none as a miss. An index the leader's
+	// indexer is still building leaves them uncompared, never waited for:
+	// the reckoning must be made before the first passes stop waiting.
+	if w.inflight != nil {
+		switch keys, err := w.inflight(ctx); {
+		case errors.Is(err, ErrIndexNotReady):
+			logging.FromContext(ctx).Info("remediation: an index the in-flight keys are read from is still being built; they are not compared at this start", "err", err)
+			w.uncompared(sourceInFlight)
+		case err != nil:
+			return err
+		default:
+			for _, k := range keys {
+				wake[k] = false
+			}
+			metrics.StartShadowKeys.WithLabelValues("inflight").Set(float64(len(keys)))
+		}
+	}
 	dueSet := make(map[Key]struct{}, len(due))
 	for _, k := range due {
 		dueSet[k] = struct{}{}

@@ -87,7 +87,11 @@ for pkg in order:
         bad = True
         shown = False
         for test in failed_tests[pkg]:
-            out = "".join(outputs[(pkg, test)])
+            if "/" in test:
+                continue  # printed with its top-level test
+            # The test's own output and its subtests', in the order run.
+            out = "".join(o for (p, t), lines in outputs.items() if p == pkg and t is not None
+                          and (t == test or t.startswith(test + "/")) for o in lines)
             if out:
                 sys.stdout.write(out)
                 shown = True

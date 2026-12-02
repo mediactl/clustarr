@@ -750,6 +750,10 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if due, ok := r.Start.(DueReader); ok && r.Progress != nil {
 		b = b.WatchesRawSource(r.wakes.tagSource(TriggerDue, &dueSource{reader: due}))
 	}
+	// The keys with work in flight, read by the start (D2).
+	if ir, ok := r.Start.(InflightReader); ok {
+		r.wakes.inflight = func(ctx context.Context) ([]Key, error) { return InflightKeys(ctx, ir, r.env.Reader) }
+	}
 	// The fan-out notes each add under the trigger of the event that named
 	// it, so it is registered untagged; the pacer's adds are its own.
 	if pr, ok := r.Start.(PacerReader); ok && r.Progress != nil {
