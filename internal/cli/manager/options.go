@@ -28,7 +28,9 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -368,6 +370,15 @@ func managerOptions(o Options) ctrl.Options {
 	opts.Client.FieldOwner = string(k8s.DefaultFieldOwner)
 	opts.Client.Cache = &client.CacheOptions{DisableFor: append([]client.Object{&corev1.Secret{}, &corev1.ConfigMap{}}, libraryKinds...)}
 	opts.Cache.ByObject = map[client.Object]cache.ByObject{&batchv1.Job{}: pool.PoolJobCache(o.Namespace)}
+	if o.LiveTVBindAddress != k8s.DisabledBindAddress && o.LiveTVService != "" {
+		// The provider controller reads whether the Live TV executor is
+		// reachable from the livetv Service's EndpointSlices (ADR-0025 part
+		// 8): those slices alone are cached, never the cluster's.
+		opts.Cache.ByObject[&discoveryv1.EndpointSlice{}] = cache.ByObject{
+			Namespaces: map[string]cache.Config{o.Namespace: {}},
+			Label:      labels.SelectorFromSet(labels.Set{discoveryv1.LabelServiceName: o.LiveTVService}),
+		}
+	}
 	if o.SkipNameValidation {
 		opts.Controller.SkipNameValidation = new(true)
 	}

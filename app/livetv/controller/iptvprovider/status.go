@@ -106,6 +106,9 @@ func render(p *clustarrv1.IPTVProvider, address string, pl plan, tn Tuner, valid
 	if guideSourcesOn {
 		set(guideSourcesCondition(p, snap, ok, res, now))
 	}
+	if pl.executor.Type != "" {
+		set(pl.executor)
+	}
 	for _, c := range conds {
 		if !ownedCondition(p, c.Type) {
 			continue
@@ -121,7 +124,8 @@ func render(p *clustarrv1.IPTVProvider, address string, pl plan, tn Tuner, valid
 // it reports on is set, so it is released with that block.
 func ownedCondition(p *clustarrv1.IPTVProvider, t string) bool {
 	switch t {
-	case clustarrv1.ConditionReady, clustarrv1.ConditionValid, clustarrv1.ConditionPlaylistFetched, clustarrv1.ConditionGuidesFetched:
+	case clustarrv1.ConditionReady, clustarrv1.ConditionValid, clustarrv1.ConditionPlaylistFetched, clustarrv1.ConditionGuidesFetched,
+		clustarrv1.ConditionExecutorReporting:
 		return true
 	case clustarrv1.ConditionPlexGuideReady:
 		return p.Spec.PlexGuide != nil

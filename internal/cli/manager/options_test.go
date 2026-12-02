@@ -23,7 +23,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	batchv1 "k8s.io/api/batch/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/pkg/k8s"
@@ -52,14 +51,24 @@ func TestManagerCacheOptions(t *testing.T) {
 		"*v1alpha1.Episode", "*v1alpha1.Issue", "*v1alpha1.MediaFile"}, disabled,
 		"the library kinds are never read from the cache (the ADR-0025 batch, E5)")
 
-	require.Len(t, opts.Cache.ByObject, 1, "only the transcode Jobs are selected; no apps/v1 or MediaFile entry")
+	// The transcode Jobs by their label, and the livetv Service's
+	// EndpointSlices, which say whether the Live TV executor is reachable
+	// (ADR-0025 part 8); no apps/v1 or MediaFile entry, and never the
+	// cluster's every slice.
+	require.Len(t, opts.Cache.ByObject, 2)
+	selected := map[string]string{}
 	for obj, by := range opts.Cache.ByObject {
-		require.IsType(t, &batchv1.Job{}, obj)
 		require.NotNil(t, by.Label)
-		assert.Equal(t, "app.kubernetes.io/managed-by=transcode", by.Label.String())
 		assert.Contains(t, by.Namespaces, "clustarr-system")
+		assert.Len(t, by.Namespaces, 1)
 		assert.Nil(t, by.Transform, "the manager reads status.mediaInfo; nothing strips it (§5.6)")
+		selected[fmt.Sprintf("%T", obj)] = by.Label.String()
 	}
+	assert.Equal(t, map[string]string{
+		"*v1.Job":           "app.kubernetes.io/managed-by=transcode",
+		"*v1.EndpointSlice": "kubernetes.io/service-name=livetv",
+	}, selected)
+
 	assert.NotNil(t, opts.Cache.DefaultTransform, "managedFields stay stripped")
 	assert.Nil(t, opts.NewCache, "Movie and Series are plain informers; no kind is held as compressed rows")
 	assert.Equal(t, k8s.CacheSyncTimeout, opts.Controller.CacheSyncTimeout)
