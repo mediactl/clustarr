@@ -128,7 +128,8 @@ func New(o Options) (*View, error) {
 	}
 	v := &View{o: o, kinds: map[schema.GroupVersionKind]*kind{}}
 	for _, sch := range o.Store.Schemas().Sorted() {
-		v.kinds[sch.GVK] = &kind{sch: sch, gvk: sch.GVK, extract: map[string]client.IndexerFunc{}, synced: make(chan struct{})}
+		v.kinds[sch.GVK] = &kind{sch: sch, gvk: sch.GVK, extract: map[string]client.IndexerFunc{}, synced: make(chan struct{}),
+			objs: map[types.NamespacedName]held{}, ix: map[string]map[string]map[types.NamespacedName]struct{}{}}
 	}
 	for _, ix := range o.Indexes {
 		gvk, err := apiutil.GVKForObject(ix.Object, o.Scheme)
@@ -204,33 +205,49 @@ func (v *View) follow(ctx context.Context, k *kind) {
 	f.Run(ctx, head)
 }
 
-// snapshot replaces k's objects with one snapshot of its rows and answers
-// the head it was read at.
+// snapshot reads one snapshot of k's rows into the view in place, and
+// answers the head it was read at: each row replaces the held object only
+// when it is newer, so an unchanged object is never decoded twice into the
+// view, and a key the snapshot does not hold is dropped once it is read --
+// unless a write this process made since (Wrote) is newer than the head. A
+// re-list after the feed's trim therefore never holds two copies of the
+// kind (the architect, 2026-12-02: at 248 MB a doubled view would OOM the
+// ui), only the old map and the row being read.
 func (v *View) snapshot(ctx context.Context, k *kind) (int64, error) {
-	objs := map[types.NamespacedName]held{}
+	seen := map[types.NamespacedName]struct{}{}
 	head, err := v.o.Store.Snapshot(ctx, k.sch, "", func(raw library.Raw) error {
+		key := types.NamespacedName{Namespace: raw.Namespace, Name: raw.Name}
+		seen[key] = struct{}{}
+		k.mu.RLock()
+		h, had := k.objs[key]
+		k.mu.RUnlock()
+		if had && h.version >= raw.Version {
+			return nil // held already, or newer
+		}
 		obj, err := v.decode(k, raw)
 		if err != nil {
 			return err
 		}
-		objs[types.NamespacedName{Namespace: raw.Namespace, Name: raw.Name}] = held{obj: obj, version: raw.Version}
+		k.mu.Lock()
+		if h, had := k.objs[key]; !had || h.version < raw.Version {
+			if had {
+				k.unindex(key, h.obj)
+			}
+			k.objs[key] = held{obj: obj, version: raw.Version}
+			k.index(key, obj)
+		}
+		k.mu.Unlock()
 		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
 	k.mu.Lock()
-	// A write this process made after the snapshot's read (Wrote) is newer
-	// than the snapshot's own copy: it stays.
 	for key, h := range k.objs {
-		if s, ok := objs[key]; ok && h.version > s.version {
-			objs[key] = h
+		if _, ok := seen[key]; !ok && h.version <= head {
+			k.unindex(key, h.obj)
+			delete(k.objs, key)
 		}
-	}
-	k.objs = objs
-	k.ix = map[string]map[string]map[types.NamespacedName]struct{}{}
-	for key, h := range objs {
-		k.index(key, h.obj)
 	}
 	k.mu.Unlock()
 	k.once.Do(func() { close(k.synced) })
