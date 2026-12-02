@@ -390,6 +390,16 @@
           "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",
           "description": "<namespace>/<name> of cluster-plex's video-transcode Lease (--video-transcode-lease): while it counts a conversion, no new file is admitted to intel. Empty yields to nothing."
         },
+        "plexLibrary": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The manager posts the library to cluster-plex's /api/v1/library routes (ADR-0027; --plex-library-url, --plex-token-secret).",
+          "properties": {
+            "enabled": { "type": "boolean", "description": "Post the library. Set together with cluster-plex.plex.clustarr.source: push." },
+            "url": { "type": "string", "pattern": "^$|^https?://", "description": "The receiver's API. Empty is the cluster-plex subchart's workers Service on 8080." },
+            "tokenSecret": { "type": "string", "description": "Secret in the release's namespace whose token key the receiver checks. Empty is cluster-plex.plex.clustarr.tokenSecret." }
+          }
+        },
         "intelWorkLease": {
           "type": "string",
           "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",

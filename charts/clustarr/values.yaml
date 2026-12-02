@@ -637,6 +637,21 @@ manager:
   # publishes nothing. With cluster-plex's CPU pool on, set it to
   # <release namespace>/clustarr-intel-work.
   intelWorkLease: ""
+  # The library is posted to Plex (ADR-0027): the manager posts each file
+  # (its path, its video, audio and subtitle tracks, its markers, the
+  # subtitle files beside it, and the items it is on) and each item's
+  # ratings and refreshes to cluster-plex's /api/v1/library routes as the
+  # loop's passes over them end, in place of cluster-plex reading clustarr's
+  # Movies, Series, Episodes and MediaFiles. Off by default: it is turned on
+  # together with cluster-plex.plex.clustarr.source: push, in one release
+  # (the chart refuses one without the other). url names another Plex
+  # deployment's API (default: the subchart's workers Service on 8080), and
+  # tokenSecret the Secret in the release's namespace holding the Plex token
+  # it checks under "token" (default: cluster-plex.plex.clustarr.tokenSecret).
+  plexLibrary:
+    enabled: false
+    url: ""
+    tokenSecret: ""
   # The memory limit a download engine pod gets when its DownloadClient's
   # spec.resources sets none (--engine-memory-limit-torrent/-usenet); the
   # engine's Go memory limit is 90% of it, and it requests 512Mi (or the limit,

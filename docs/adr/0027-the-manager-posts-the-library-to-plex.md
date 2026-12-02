@@ -6,9 +6,10 @@ change, audio tracks, etc."; "determine a method for managing those items where 
 posts to cluster-plex *instead* of cluster-plex pulling clustarr CRDs"; of the method,
 "This is the idea - begin design + implementation"). Amends ADR-0019's coupling rule with
 one exception, and ADR-0024's "the tables are a contract with cluster-plex", which ends at
-the cutover. **Built so far:** cluster-plex's routes and its `source: push` (its aea2aa6),
-and here the client and the documents. **Not built:** the controller that posts, its
-flags and chart values, the cutover. Nothing is deployed.
+the cutover. **Built:** cluster-plex's routes and its `source: push` (its aea2aa6), and here the
+client, the documents, the poster, `--plex-library-url` and the chart's
+`manager.plexLibrary`. **Not done:** a run of the two halves together (kind), the
+cutover. Nothing is deployed; the poster is off by default.
 
 ## Context
 
@@ -52,26 +53,41 @@ in front of it.
    (`plexproject.Resolve`, `keys`, `EpisodePlexID`, `clustarrobj.WithoutSharedPlexIDs`) go
    with its watch.
 
-4. **The pusher is a controller in the manager, driven by change.**
-   - A MediaFile is followed through its library feed (`libfeed.Source`, a recorded
-     position, no initial list): a changed file's document is built and posted when its
-     version is not the one last posted; a deleted file is deleted there.
-   - An Episode's feed, and the Movie and Series informers, post the files of an item
-     whose chain moved (its Plex id, a season's, its numbers, title, keywords or tags), and
-     the files of any other item recording a Plex id that became shared or stopped being.
-   - An item whose displayed metadata moved is posted with `refresh: true`, which
-     replaces cluster-plex's own watch for refreshes; a Movie's and a Series' ratings ride
-     the same document (Rotten Tomatoes' Tomatometer; IMDb's, else TMDB's, else Rotten
-     Tomatoes' audience score, the rule cluster-plex held).
-   - A sync runs when the feed has no recorded position (the first start), when the
-     position was lost behind the feed's trim, when a delete arrived whose row is gone,
-     and when an answer carries `syncWanted` (someone asked Plex to scan a library). It
-     reads the library in pages, keeps an id, a version and the keys for each file, and
-     posts the files the answer names. It is never run on a clock.
-   - Whether a Plex id is shared is asked of indexes: Movie and Series by the manager's
-     field indexer, Episode by a `libindex` on `status.plexID`.
-   - It writes no Kubernetes object and no library row. The manager's client reads the
-     library kinds through the store's seams, as every reader does.
+4. **The poster hangs off the loop's passes** (owner, 2026-12-02: "Pushing to plex should
+   likely be run after metadata for an item is updated (mediafile, episode, movie, series,
+   season, etc). We should hook this into existing handlers for metadata updates").
+   The remediation loop is where a MediaFile's, a Movie's, a Series' and an Episode's
+   metadata is written, and it already tells whoever asks of each pass that ended well
+   (`Reconciler.OnPassed`, the delivery book's). `internal/cli/manager` chains
+   `plexlibrary.Poster.Passed` onto it; the loop's code is unchanged and is never held by
+   Plex, since `Passed` only queues.
+   - A worker reads the object and posts what differs from what it last posted: a
+     MediaFile's document when its version moved; a file that is gone is deleted there by
+     the id it was posted under.
+   - A Movie's or a Series' ratings are posted when they move (Rotten Tomatoes'
+     Tomatometer; IMDb's, else TMDB's, else Rotten Tomatoes' audience score, the rule
+     cluster-plex held), and any item whose displayed metadata moved is posted with
+     `refresh: true`, which replaces cluster-plex's own watch for refreshes. What every
+     metadata refresh rewrites (when it was fetched, the votes, when the overlay was
+     rendered) is not a displayed change.
+   - An item whose chain moved (its Plex id, a season's, its title, its labels) has its
+     files queued, and so have the other Movies and Series recording a Plex id it began
+     or stopped recording: whether that id names one thing or several changed for them.
+   - Its memory is the process's. A file seen for the first time since a start is posted
+     (the receiver finds the row stamped with that version and writes nothing); an item
+     seen for the first time is only remembered, so a start asks Plex for no refresh.
+     The loop's pacer passes every key about once a day, which is also how a post lost
+     with the process is made again. No feed is followed and no position is kept for it.
+   - A sync runs when the receiver asks for one (someone asked Plex to scan a library)
+     and when a file is found gone that this process never posted, at most once in ten
+     minutes. It reads the library an item at a time through the indexes and keeps an id,
+     a version and the keys for each file. A file whose item is gone is not listed, so
+     its rows go.
+   - Whether a Plex id is shared is asked of one field index over Movies, Series and
+     Episodes (`plexlibrary.PlexIDIndex`), registered only when the poster is on.
+   - A receiver that is down, refuses the token or takes no pushed library pauses every
+     post (5 s doubling to 5 min): one request a step, whatever is queued.
+   - It writes no Kubernetes object and no library row.
 
 5. **This is the manager's one outbound call that is not Kubernetes or NATS**: one URL
    (`--plex-library-url`, off when empty), the Plex token from a Secret. No agent and no ui
