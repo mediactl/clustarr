@@ -210,3 +210,29 @@ func TestOnlyAnAuditPassChecksItsIndexRows(t *testing.T) {
 	r.auditIndex(withTriggers(context.Background(), []string{TriggerPacer}), &passInfo{})
 	assert.Len(t, checker.objs, 1, "a pass that read nothing")
 }
+
+// TestAnOnDemandAuditsDriftHasItsOwnReason (C9; the architect, A1-12): an
+// on-demand audit's drifted pass counts as ondemand_wrote and as that
+// audit's miss, never as audit_wrote; the audit lane's counts as
+// audit_wrote and is no miss. Drift per reason keeps an operator's request
+// apart from the daily audit.
+func TestAnOnDemandAuditsDriftHasItsOwnReason(t *testing.T) {
+	k := Key{Kind: KindMediaFile, Namespace: "media", Name: "reasoned"}
+	count := func(reason string) float64 {
+		return counterValue(t, metrics.AuditDriftTotal.WithLabelValues(string(k.Kind), "status", reason))
+	}
+	miss := func() float64 {
+		return counterValue(t, metrics.AuditOnDemandMissesTotal.WithLabelValues(string(k.Kind), "status"))
+	}
+	audit0, ondemand0, miss0 := count(driftAuditWrote), count(driftOnDemandWrote), miss()
+
+	countAuditDrift(t.Context(), k, []string{TriggerAudit}, "status", nil)
+	assert.Equal(t, ondemand0+1, count(driftOnDemandWrote), "the on-demand audit's reason")
+	assert.Equal(t, audit0, count(driftAuditWrote), "never the daily audit's")
+	assert.Equal(t, miss0+1, miss(), "and its miss")
+
+	countAuditDrift(t.Context(), k, []string{TriggerPacer}, "status", nil)
+	assert.Equal(t, audit0+1, count(driftAuditWrote), "the audit lane's reason")
+	assert.Equal(t, ondemand0+1, count(driftOnDemandWrote))
+	assert.Equal(t, miss0+1, miss(), "no miss")
+}

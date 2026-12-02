@@ -274,6 +274,10 @@ CREATE TABLE IF NOT EXISTS library.audit_request (
 	requested_at timestamptz NOT NULL,
 	done_at      timestamptz
 );
+-- Where the walk stands, a few pages behind it: a restart resumes there.
+ALTER TABLE library.audit_request ADD COLUMN IF NOT EXISTS after_kind text NOT NULL DEFAULT '';
+ALTER TABLE library.audit_request ADD COLUMN IF NOT EXISTS after_namespace text NOT NULL DEFAULT '';
+ALTER TABLE library.audit_request ADD COLUMN IF NOT EXISTS after_name text NOT NULL DEFAULT '';
 
 -- The change feed: one entry per write. body is the object as it was, kept
 -- for a delete only (the row is gone).

@@ -191,6 +191,15 @@ func (s storeStart) AuditFinished(ctx context.Context, at time.Time) error {
 	return s.p.AuditFinished(ctx, at)
 }
 
+func (s storeStart) AuditResumeAt(ctx context.Context, at time.Time) (remediation.Key, error) {
+	k, err := s.p.AuditResumeAt(ctx, at)
+	return remediation.Key{Kind: remediation.KeyKind(k.Kind), Namespace: k.Namespace, Name: k.Name}, err
+}
+
+func (s storeStart) AuditMark(ctx context.Context, at time.Time, after remediation.Key) error {
+	return s.p.AuditMark(ctx, at, storeKey(after))
+}
+
 func (s storeStart) KeysAfter(ctx context.Context, after remediation.Key, limit int) ([]remediation.Key, error) {
 	keys, err := s.p.KeysAfter(ctx, storeKey(after), limit)
 	return loopKeys(keys), err
