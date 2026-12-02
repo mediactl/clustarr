@@ -24,6 +24,7 @@ import (
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/api/resource"
 
+	"github.com/mediactl/clustarr/app/remediation"
 	transcodemanager "github.com/mediactl/clustarr/app/transcode/manager"
 	"github.com/mediactl/clustarr/internal/cli"
 	"github.com/mediactl/clustarr/internal/cli/ctrlflags"
@@ -154,6 +155,11 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.IntVar(&d.RemediationConcurrency, "remediation-concurrency", d.RemediationConcurrency,
 		"MediaFile remediation passes run at once (1 to 64): the loop's MaxConcurrentReconciles. A pass is "+
 			"mostly cache reads; the /data calls run on --remediation-io-workers.")
+	var startMode string
+	fs.StringVar(&startMode, "remediation-start", cli.EnvOr("CLUSTARR_REMEDIATION_START", string(d.RemediationStart)),
+		"How a start finds its work: full passes every key; resume runs the start sequence (the in-flight keys, "+
+			"the owed keys, the floors' replay and the dues) and passes every key only when its reckoning falls back "+
+			"(the chart's manager.remediation.start; $CLUSTARR_REMEDIATION_START).")
 	fs.DurationVar(&d.AuditPeriod, "audit-period", d.AuditPeriod,
 		"How often the remediation pacer audits every key (at least an hour): the audit-age line is 1.5 periods. "+
 			"Lengthened only by the owner's rule: at most doubling, after two whole periods with no unexplained "+
@@ -217,6 +223,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		}
 		if o.EngineMemoryLimitUsenet, err = resource.ParseQuantity(memoryLimitUsenet); err != nil {
 			return fmt.Errorf("--engine-memory-limit-usenet %q: %w", memoryLimitUsenet, err)
+		}
+		if o.RemediationStart, err = remediation.ParseStartMode(startMode); err != nil {
+			return fmt.Errorf("--remediation-start: %w", err)
 		}
 		if err := o.Validate(); err != nil {
 			return err

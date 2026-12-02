@@ -193,6 +193,11 @@ var (
 	// release (C9): zero is done, or none requested.
 	AuditOnDemandRemaining = newGaugeVec("clustarr_audit_ondemand_remaining",
 		"Keys the remediation pacer's on-demand audit has still to release; 0 when it is done or none was requested.")
+	// RemediationStartMode is 1 for the start mode this manager runs
+	// (--remediation-start, the ADR-0025 batch, D1) and 0 for the other:
+	// the counting starts prove which mode ran, not what the values say.
+	RemediationStartMode = newGaugeVec("clustarr_remediation_start_mode",
+		"1 for the remediation loop's start mode this manager runs (--remediation-start: full or resume), 0 for the other.", "mode")
 	// AuditPeriodSeconds is the audit lane's period (--audit-period).
 	AuditPeriodSeconds = newGaugeVec("clustarr_audit_period_seconds",
 		"The remediation pacer's audit period in seconds: every key is audited once per period.")

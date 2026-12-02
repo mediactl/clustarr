@@ -670,6 +670,14 @@ manager:
     # rule: at most doubling, after two whole periods with no unexplained
     # drift and a clean on-demand audit.
     auditPeriod: 24h
+    # How a manager's start finds its work (--remediation-start; the
+    # ADR-0025 batch, D1): full passes every key, as every start has;
+    # resume runs the start sequence -- the in-flight keys, the owed keys,
+    # the floors' replay and the dues -- and passes every key only when its
+    # reckoning falls back. Rendered only when not full, so Deploy 1 needs
+    # no chart change; the flip to resume is F4 step 3's, after three clean
+    # counting starts. Check a flip against the running pod's arguments.
+    start: full
   # The memory includes 128Mi for the Live TV tuner's stream buffers (each
   # streaming channel holds its provider's spec.stream.buffer, 64 MiB by
   # default, so two streams at once; Live TV spec 2026-10-07 §5.0.1),

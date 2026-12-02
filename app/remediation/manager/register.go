@@ -88,6 +88,8 @@ type Options struct {
 	// AuditPeriod is the pacer's audit period (--audit-period); zero is
 	// remediation.DefaultAuditPeriod.
 	AuditPeriod time.Duration
+	// StartMode is how the start finds its work (--remediation-start, D1).
+	StartMode remediation.StartMode
 	// IndexCheck holds an audit pass's object to its index rows (C4).
 	IndexCheck remediation.IndexChecker
 	// ObserveLists, when set, is handed the loop's observer of the library
@@ -207,6 +209,7 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Reader: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Bus: bus,
 		IO:    remediation.NewIOExecutor(max(o.IOWorkers, 1)),
 		Pacer: records.NewPacer(rates, clock), DataDir: o.DataDir,
+		StartMode: o.StartMode,
 	}
 	if o.Dispatch != nil {
 		// catalog-search-normal's outstanding searches, rebuilt from the

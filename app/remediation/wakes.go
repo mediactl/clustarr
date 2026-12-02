@@ -18,9 +18,11 @@ package remediation
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -173,16 +175,39 @@ type wakeTable struct {
 	clock   func() time.Time
 }
 
-// StartUpPass says that a manager's start passes every key: the caches'
-// first lists wake them all, whatever changed. It is what a settled start
-// stands on when no reckoning accounts for a kind (wakeTable.passesAll).
-// The resumable-reconcile design's step 2.4 removes that pass and sets
-// this false in the same change -- initial-list events then wake nothing,
-// and a start's work is what its reckoning names -- and the guard that a
-// start with nothing changed makes no "@start" wake
-// (TestASecondStartReckonsFromWhatTheFirstRecorded's third start) turns
-// with it: it holds whichever this says.
-const StartUpPass = true
+// StartMode is how a manager's start finds its work (--remediation-start;
+// the ADR-0025 batch, D1; the resumable-reconcile design's step 2.4).
+type StartMode string
+
+const (
+	// StartFull is the start-up pass: the caches' first lists wake every
+	// key, whatever changed; the shadow judge reckons each start against
+	// it, and the start gate opens at once. It is what a settled start
+	// stands on when no reckoning accounts for a kind (wakeTable.passesAll).
+	StartFull StartMode = "full"
+	// StartResume is the start sequence (D3): initial-list events wake
+	// nothing, a start's work is what its reckoning names -- the in-flight
+	// keys, the owed keys, the floors' replay and the dues -- and the shadow
+	// is off. It passes every key only when the reckoning falls back (D5).
+	StartResume StartMode = "resume"
+)
+
+// ParseStartMode is s as a start mode: full or resume, empty being full.
+func ParseStartMode(s string) (StartMode, error) {
+	switch m := StartMode(strings.TrimSpace(s)); m {
+	case "", StartFull:
+		return StartFull, nil
+	case StartResume:
+		return StartResume, nil
+	default:
+		return "", fmt.Errorf("start mode %q: must be %s or %s", s, StartFull, StartResume)
+	}
+}
+
+// PassesAll reports whether a start in m passes every key: a full start
+// does; a resumed one only when its reckoning falls back (D5), which sets
+// the table's passesAll itself.
+func (m StartMode) PassesAll() bool { return m != StartResume }
 
 // moment is the passes' clock (the reconciler's, set as clock), and the
 // process's while none was set, as in a table a test builds alone: the
@@ -201,7 +226,7 @@ func newWakeTable() *wakeTable {
 		seqs: map[Key]seqNote{}, moreSeqs: map[Key][]srcSeq{}, flying: map[Key][]srcSeq{}, srcIndex: map[string]uint8{},
 		bucketWakers: map[string][]string{},
 		settleQuiet:  5 * time.Second, settlePoll: time.Second,
-		passesAll: StartUpPass,
+		passesAll: StartFull.PassesAll(),
 		reckoned:  make(chan []Key, 1),
 	}
 	// Index 0 is the timer's: a note that cannot be indexed reads as it.

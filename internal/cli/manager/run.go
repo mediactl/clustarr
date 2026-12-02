@@ -517,9 +517,9 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 			return remediationmanager.Register(mgr, bus, remediationmanager.Options{
 				Options: o.Options, DataDir: o.DataDir,
 				Concurrency: o.RemediationConcurrency, BulkWritesPerSecond: o.RemediationBulkWritesPerSecond,
-				AuditPeriod: o.AuditPeriod,
-				IndexCheck:  remediationmanager.StoreIndexCheck(o.libraryStore, libindex.Default, mgr.GetScheme()),
-				IOWorkers:   o.RemediationIOWorkers,
+				AuditPeriod: o.AuditPeriod, StartMode: o.RemediationStart,
+				IndexCheck: remediationmanager.StoreIndexCheck(o.libraryStore, libindex.Default, mgr.GetScheme()),
+				IOWorkers:  o.RemediationIOWorkers,
 				// The planes the item stages admit, settle and wake through
 				// (ADR-0019 A3.3; A2's hand-off).
 				Dispatch: p.ledger, Inbox: p.inbox, DeliveryWakes: p.tasks.Wakes(), Book: p.book,
