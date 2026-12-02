@@ -28,6 +28,7 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/iptv"
 	"github.com/mediactl/clustarr/pkg/iptv/filter"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
@@ -209,32 +210,20 @@ func (c Config) endpoint(file string) string {
 	return c.Server + "/" + file + "?username=" + url.QueryEscape(c.Username) + "&password=" + url.QueryEscape(c.Password)
 }
 
-// Snapshot is what the tuner knows of a provider, for both controllers'
-// status.
-type Snapshot struct {
-	PlaylistFetched bool
-	Playlist        PlaylistState
-	Guide           GuideState
-	Account         AccountState
-	Lineup          LineupState
-	// Blocks are each block's lineup and guide, in Config.Blocks' order.
-	Blocks []BlockState
-	// GuideHash is the whole lineup's guide's (the range path's xmltv.xml,
-	// which a single DVR over every block loads); empty until a render has
-	// built it.
-	GuideHash string
-	// Tuners is the relay's limit: Config.Tuners, else the account's
-	// max_connections, else 1.
-	Tuners      int
-	TunersInUse int
-	// Channels is keyed by IPTVChannel object name.
-	Channels map[string]ChannelState
-	// Plex is the Plex lineup the tuner holds, for a provider with
-	// Config.Plex.
-	Plex PlexState
-	// GuideSources is the Plex grid fetch loop's state.
-	GuideSources GuideSourcesState
-}
+// What the tuner knows of a provider is livetvstatus's, the form the Live TV
+// executor publishes it in (ADR-0025 part 8): these names stay for the
+// tuner's own code and its callers.
+type (
+	Snapshot          = livetvstatus.Snapshot
+	GuideSourcesState = livetvstatus.GuideSourcesState
+	PlexState         = livetvstatus.PlexState
+	PlaylistState     = livetvstatus.PlaylistState
+	GuideState        = livetvstatus.GuideState
+	AccountState      = livetvstatus.AccountState
+	LineupState       = livetvstatus.LineupState
+	BlockState        = livetvstatus.BlockState
+	ChannelState      = livetvstatus.ChannelState
+)
 
 // GuideSourcesConfig is spec.guideSources with its token read: the Plex
 // lineups whose grids the tuner fetches, the token (TokenError why there is
@@ -245,76 +234,4 @@ type GuideSourcesConfig struct {
 	TokenError string
 	Refresh    time.Duration
 	Rate       int
-}
-
-// GuideSourcesState is what the grid fetch loop holds: lineups, stations and
-// grids counted, when it last fetched, the rate limit's end, and the last
-// failure.
-type GuideSourcesState struct {
-	Lineups, Stations, Grids int
-	FetchedAt, HoldUntil     time.Time
-	Error                    string
-}
-
-// PlexState is the Plex lineup held: Loaded once one was fetched or read
-// from the cache, Error the last fetch's failure (the last good one kept).
-type PlexState struct {
-	LineupID, Title string
-	Stations        int
-	FetchedAt       time.Time
-	Error           string
-	Loaded          bool
-}
-
-// PlaylistState describes the playlist served.
-type PlaylistState struct {
-	Entries, Groups, Candidates int
-	FetchedAt                   time.Time
-	Hash, Error                 string
-}
-
-// GuideState describes the guide served.
-type GuideState struct {
-	Channels, Programmes int
-	FetchedAt            time.Time
-	Error                string
-}
-
-// AccountState is the panel's report of the account (player_api.php).
-type AccountState struct {
-	Status                 string
-	ExpiresAt              time.Time
-	MaxConnections, Active int
-	FetchedAt              time.Time
-	Error                  string
-}
-
-// LineupState counts the rendered lineup; First and Last are the numbers
-// its active channels span.
-type LineupState struct {
-	Active, Unmapped, Missing int
-	First, Last               string
-}
-
-// BlockState is one block's rendered lineup and guide. A change in a hash
-// tells cluster-plex to save that DVR's map or reload its guide.
-type BlockState struct {
-	Start string
-	// DeviceID is the device the render serves the block at: the status
-	// names a block's device only once it is served (a Plex block takes a
-	// device of its own at the same start as the XMLTV block it replaces).
-	DeviceID              string
-	Active                int
-	LineupHash, GuideHash string
-}
-
-// ChannelState is one channel's place in the lineup. Guide is the mapping
-// used: "<guide>/<channelID>", "dummy/<minutes>", or "" when the channel is
-// not in the lineup.
-type ChannelState struct {
-	Missing, Duplicate bool
-	Guide              string
-	// Plex is the channel's pairing with the provider's Plex lineup; nil
-	// without one, or before the lineup is held.
-	Plex *plexguide.Pairing
 }

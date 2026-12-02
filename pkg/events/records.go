@@ -94,6 +94,11 @@ const (
 	// Audiobook UID: the loop's request, the import agent's answer
 	// (2026-11-10 design §8.2).
 	BucketNFO = "clustarr-nfo"
+	// BucketLiveTVStatus holds one status record per IPTVProvider UID: the
+	// tuner's snapshot of the provider, written by the Live TV executor when
+	// it changes and read by the manager's IPTV controllers (ADR-0025 part
+	// 8; pkg/iptv/livetvstatus).
+	BucketLiveTVStatus = "clustarr-livetv-status"
 )
 
 // Each agent-written records bucket's caps (design §4.3). The reservations
@@ -121,6 +126,10 @@ const (
 	ImageSetsMaxValueSize = 256 * KiB
 	NFOMaxBytes           = 16 * MiB
 	NFOMaxValueSize       = 8 * KiB
+	// A provider's record is about 25 KiB for 469 channels; its writer cuts
+	// the channel map to the value limit (livetvstatus.Publisher).
+	LiveTVStatusMaxBytes     = 64 * MiB
+	LiveTVStatusMaxValueSize = 256 * KiB
 )
 
 // recordBucket is one records bucket's spec: Durable, History 1, file
@@ -150,6 +159,7 @@ func agentRecordBuckets() []BucketSpec {
 		r(BucketIndexerHealth, "One health record per Indexer, written by the index agent.", IndexerHealthMaxBytes, IndexerHealthMaxValueSize),
 		r(BucketImageSets, "One image-set record per Movie or Series, written by the metadata agent's image-set worker.", ImageSetsMaxBytes, ImageSetsMaxValueSize),
 		r(BucketNFO, "One NFO write record per Artist, Album, Author or Audiobook, written by the import agent.", NFOMaxBytes, NFOMaxValueSize),
+		r(BucketLiveTVStatus, "One status record per IPTVProvider, written by the Live TV executor.", LiveTVStatusMaxBytes, LiveTVStatusMaxValueSize),
 	}
 }
 
