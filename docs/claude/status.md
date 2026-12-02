@@ -717,6 +717,22 @@ answer, not a drawn poster. Known red beside it:
 `TestProfilesAreReadUncached` (`app/catalog/worker/artwork`) fails on the
 commit before this work too.
 
+**The library store is JSON only (2026-12-02).** The native-columns storage
+(native tables, static ownership, the `library_v1` contract, `hack/libraryconvert`)
+was built on 2026-12-01, shelved the same day when native Gets measured 5-10x
+slower than JSON's, and deleted on the owner's word ("remove support for the
+native sql ... and only support the json"): clustarr 88c14eb7, cluster-plex
+19c5f86. Kept from it: the ownership table (`pkg/library/ownership`) and its
+strict observer, which fails `make test` on any finding (`hack/ownership-gate.sh`),
+and the stamp-trigger check at Open. There is no storage setting.
+
+**The ADR-0025 batch (`docs/superpowers/plans/2026-12-01-adr25-batch.md`)** is
+being built on main, not deployed: phases A and B (index tables, the indexer)
+and C1 to C4 (planners versions, the due loader, the pacer, drift and the
+invariants) are committed; C5 on, D and E follow, then one envtest suite
+(the owner: no envtest until A to E are done), then the deploys (F). Its
+ledger is `.superpowers/sdd/2026-12-01-adr25-batch/progress.md`.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture
