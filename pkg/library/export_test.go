@@ -158,3 +158,9 @@ func WithMutateForTest(o ConvertOptions, f func(*unstructured.Unstructured)) Con
 func NativeWriteTimesForTest() (write, compose int64) {
 	return nativeWriteNanos.Load(), nativeComposeNanos.Load()
 }
+
+// KeysSQL is the statement Store.Keys sends for these selectors.
+func KeysSQL(sch *Schema, namespace string, field fields.Selector, label labels.Selector) string {
+	q, _, _ := sch.keysQuery(namespace, selection{labels: label, fields: field})
+	return q
+}

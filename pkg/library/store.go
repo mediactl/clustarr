@@ -34,7 +34,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -731,6 +734,54 @@ func (s *Store) ListRaw(ctx context.Context, sch *Schema, namespace string) (ite
 	}
 	sort.Slice(items, func(i, j int) bool { return listKey(items[i]) < listKey(items[j]) })
 	return items, version, nil
+}
+
+// Keys answers the keys of the objects of a kind (of one namespace when it
+// is named) that the selectors pick, read from the database alone: no body
+// or status is read, and a selector the database cannot apply in full is
+// refused with ErrNotIndexed rather than read and filtered (the ADR-0025
+// batch, B1). They come in the apiserver's order.
+func (s *Store) Keys(ctx context.Context, sch *Schema, namespace string, f fields.Selector, l labels.Selector) ([]types.NamespacedName, error) {
+	sel := selection{fields: f, labels: l}
+	var (
+		q    string
+		args []any
+	)
+	if s.storage == StorageNative {
+		lay, err := sch.Layout()
+		if err != nil {
+			return nil, err
+		}
+		var a sqlArgs
+		where, err := nativeWhere(lay, namespace, sel, &a)
+		if err != nil {
+			return nil, err
+		}
+		q, args = `SELECT p.namespace, p.name FROM library.`+lay.Parent.Name+` p WHERE `+where, a.args
+	} else {
+		var err error
+		if q, args, err = sch.keysQuery(namespace, sel); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("library: keys of %s: %w", sch.GVK.Kind, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []types.NamespacedName
+	for rows.Next() {
+		var k types.NamespacedName
+		if err := rows.Scan(&k.Namespace, &k.Name); err != nil {
+			return nil, fmt.Errorf("library: keys of %s: %w", sch.GVK.Kind, err)
+		}
+		out = append(out, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("library: keys of %s: %w", sch.GVK.Kind, err)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Namespace+"/"+out[i].Name < out[j].Namespace+"/"+out[j].Name })
+	return out, nil
 }
 
 // listKey orders a list as the apiserver orders one: by the object's key in
