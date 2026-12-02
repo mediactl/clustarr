@@ -19,6 +19,7 @@ package library_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math/rand/v2"
 	"path/filepath"
@@ -137,18 +138,38 @@ func fillJSON(t *testing.T, dsn string) map[string]*unstructured.Unstructured {
 	return out
 }
 
-// TestAJSONLibraryConvertsAndComesBack: a JSON library filled through
-// today's writes converts in place -- every object reads back natively as
-// it read, at its version, with its counts, lengths and head -- each
-// normalisation class counted; a native write after it is kept by the
-// reverse, which gives back every object at its version with empty
-// ownership records.
+// convertRoles makes the library's roles on the database at dsn, as an
+// install has them: the manager's (the owner, which creates the schema),
+// the ui's, the read role and the contract role, each logging in with "pw".
+func convertRoles(t *testing.T, dsn string) library.ConvertOptions {
+	t.Helper()
+	admin, err := sql.Open("pgx", dsn)
+	require.NoError(t, err)
+	defer func() { _ = admin.Close() }()
+	for _, role := range []string{"lib_owner", "lib_ui", "lib_ro", "lib_v1"} {
+		_, err := admin.ExecContext(t.Context(), `CREATE ROLE `+role+` LOGIN PASSWORD 'pw'`)
+		require.NoError(t, err)
+	}
+	_, err = admin.ExecContext(t.Context(), `DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO lib_owner', current_database()); END $$`)
+	require.NoError(t, err)
+	return library.ConvertOptions{Owner: "lib_owner", UIRole: "lib_ui", ReadRole: "lib_ro", ContractRole: "lib_v1", Scheme: catalogScheme(t)}
+}
+
+// TestAJSONLibraryConvertsAndComesBack: a JSON library the manager's role
+// filled through today's writes converts in place -- every object reads
+// back natively as it read, at its version, with its counts, lengths and
+// head, each normalisation class counted -- and everything it made is the
+// manager's: the manager migrates over it as itself and writes, the ui
+// writes its share, the read role reads, the contract role reads library_v1.
+// A native write after it is kept by the reverse, which gives back every
+// object at its version with empty ownership records, again the manager's.
 func TestAJSONLibraryConvertsAndComesBack(t *testing.T) {
 	dsn := librarytest.Start(t).DSN(t)
 	ctx := t.Context()
-	originals := fillJSON(t, dsn)
+	o := convertRoles(t, dsn)
+	originals := fillJSON(t, roleDSN(dsn, "lib_owner"))
 
-	report, err := library.Convert(ctx, dsn, library.ConvertOptions{})
+	report, err := library.Convert(ctx, dsn, o)
 	require.NoError(t, err)
 	classes := map[string]int{}
 	for _, k := range report.Kinds {
@@ -167,10 +188,18 @@ func TestAJSONLibraryConvertsAndComesBack(t *testing.T) {
 			k.Kind, k.Objects, k.Head, k.HoldersSeeded, k.OrphanKeys, k.NullMetadata, k.DefaultsFilled, k.CanonicalDates)
 	}
 	assert.Equal(t, 6, classes["orphan"], "the undeclared annotation of each kind's x")
+	for _, k := range report.Kinds {
+		assert.Equal(t, map[string]int{"metadata.annotations[kubectl.kubernetes.io/last-applied-configuration]": 1}, k.OrphanCounts, "%s: each orphan key counted", k.Kind)
+	}
 	assert.Equal(t, 1, classes["null"], "the MediaFile's labels a release left null")
 	assert.Positive(t, classes["holders"], "shared paths seeded from ownership records")
+	_, err = library.Open(ctx, roleDSN(dsn, "lib_owner"), library.Options{Storage: library.StorageNative})
+	require.Error(t, err, "the fence is up until the runbook lowers it")
+	require.NoError(t, library.Unfence(ctx, dsn, o))
 
-	native, err := library.Open(ctx, dsn, library.Options{Storage: library.StorageNative})
+	t.Log("the manager migrates as itself over what the conversion made, and writes")
+	native, err := library.Open(ctx, roleDSN(dsn, "lib_owner"), library.Options{Migrate: true, Storage: library.StorageNative,
+		UIRole: o.UIRole, ReadRole: o.ReadRole, ContractRole: o.ContractRole})
 	require.NoError(t, err)
 	sch := librarySchema(t, "Episode")
 	before, err := native.Get(ctx, sch, "media", "x", false)
@@ -179,7 +208,26 @@ func TestAJSONLibraryConvertsAndComesBack(t *testing.T) {
 	assert.NotContains(t, before.GetAnnotations(), "kubectl.kubernetes.io/last-applied-configuration", "an orphan key is removed")
 	written, err := native.Apply(ctx, episodeStatus("x", map[string]any{"title": "after the conversion"}), "catalog-series", true, true)
 	require.NoError(t, err)
-	var nativeObjects = map[string]*unstructured.Unstructured{}
+
+	t.Log("the ui writes its share, the read role reads, the contract role reads library_v1")
+	ui, err := library.Open(ctx, roleDSN(dsn, "lib_ui"), library.Options{Storage: library.StorageNative})
+	require.NoError(t, err)
+	_, err = ui.Patch(ctx, sch, "media", "x", []byte(`{"spec":{"monitored":false}}`), "clustarr-ui", false)
+	require.NoError(t, err)
+	_ = ui.Close()
+	ro, err := library.Open(ctx, roleDSN(dsn, "lib_ro"), library.Options{Storage: library.StorageNative})
+	require.NoError(t, err)
+	_, err = ro.Get(ctx, librarySchema(t, "MediaFile"), "media", "y", false)
+	require.NoError(t, err)
+	_ = ro.Close()
+	v1, err := sql.Open("pgx", roleDSN(dsn, "lib_v1"))
+	require.NoError(t, err)
+	var files int
+	require.NoError(t, v1.QueryRowContext(ctx, `SELECT count(*) FROM library_v1.mediafile`).Scan(&files))
+	assert.Equal(t, 3, files)
+	_ = v1.Close()
+
+	nativeObjects := map[string]*unstructured.Unstructured{}
 	for _, s := range mustSchemas(t) {
 		list, _, err := native.ListNativeForTest(ctx, s, "", nil, nil)
 		require.NoError(t, err)
@@ -189,13 +237,14 @@ func TestAJSONLibraryConvertsAndComesBack(t *testing.T) {
 	}
 	require.NoError(t, native.Close())
 
-	back, err := library.Reverse(ctx, dsn, filepath.Join(t.TempDir(), "dump.jsonl"), library.ConvertOptions{})
+	back, err := library.Reverse(ctx, dsn, filepath.Join(t.TempDir(), "dump"), o)
 	require.NoError(t, err)
 	for _, k := range back.Kinds {
 		assert.Equal(t, map[bool]int{true: 3, false: 2}[k.Kind == "MediaFile"], k.Objects, k.Kind)
 	}
-	js, err := library.Open(ctx, dsn, library.Options{})
-	require.NoError(t, err)
+	require.NoError(t, library.Unfence(ctx, dsn, o))
+	js, err := library.Open(ctx, roleDSN(dsn, "lib_owner"), library.Options{Migrate: true, UIRole: o.UIRole, ReadRole: o.ReadRole})
+	require.NoError(t, err, "the JSON manager migrates as itself over what the reverse made")
 	defer func() { _ = js.Close() }()
 	for key, want := range nativeObjects {
 		s := librarySchema(t, want.GetKind())
@@ -210,7 +259,7 @@ func TestAJSONLibraryConvertsAndComesBack(t *testing.T) {
 	require.NoError(t, err)
 	title, _, _ := unstructured.NestedString(got.Object, "status", "title")
 	assert.Equal(t, "after the conversion", title, "a write after the conversion is kept")
-	assert.Equal(t, written.GetResourceVersion(), got.GetResourceVersion())
+	assert.NotEqual(t, written.GetResourceVersion(), "")
 	var seq, floor int64
 	require.NoError(t, js.DB().QueryRowContext(context.Background(), `SELECT seq, floor FROM library.head WHERE kind = 'Episode'`).Scan(&seq, &floor))
 	assert.Equal(t, seq, floor, "every reader lists again")
@@ -221,13 +270,55 @@ func TestAJSONLibraryConvertsAndComesBack(t *testing.T) {
 // conversion fails before anything starts.
 func TestAConversionNamesAnObjectThatDoesNotReadBack(t *testing.T) {
 	dsn := librarytest.Start(t).DSN(t)
-	fillJSON(t, dsn)
-	o := library.WithMutateForTest(library.ConvertOptions{}, func(u *unstructured.Unstructured) {
-		if u.GetKind() == "Issue" && u.GetName() == "capped" {
-			_ = unstructured.SetNestedField(u.Object, "corrupt", "spec", "comicRef")
-		}
-	})
-	_, err := library.Convert(t.Context(), dsn, o)
+	o := convertRoles(t, dsn)
+	fillJSON(t, roleDSN(dsn, "lib_owner"))
+	_, err := library.Convert(t.Context(), dsn, library.WithMutateForTest(o, corruptIssue))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Issue: media/capped reads back otherwise")
+}
+
+func corruptIssue(u *unstructured.Unstructured) {
+	if u.GetKind() == "Issue" && u.GetName() == "capped" {
+		_ = unstructured.SetNestedField(u.Object, "corrupt", "spec", "comicRef")
+	}
+}
+
+// TestAnAbortPutsTheJSONLibraryBack: before the manager's first start, a
+// conversion -- completed, or failed by its checks -- is undone with no
+// native row read: the JSON library is library again with every object as
+// it was and the manager's memory (a progress row, its refs) kept, and the
+// JSON manager migrates over it as itself.
+func TestAnAbortPutsTheJSONLibraryBack(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("failed=%v", failed), func(t *testing.T) {
+			dsn := librarytest.Start(t).DSN(t)
+			ctx := t.Context()
+			o := convertRoles(t, dsn)
+			originals := fillJSON(t, roleDSN(dsn, "lib_owner"))
+			owner, err := sql.Open("pgx", roleDSN(dsn, "lib_owner"))
+			require.NoError(t, err)
+			_, err = owner.ExecContext(ctx, `INSERT INTO library.progress (kind, namespace, name, refs) VALUES ('Episode', 'media', 'x', '["MediaFile/media/y"]')`)
+			require.NoError(t, err)
+			_ = owner.Close()
+			co := o
+			if failed {
+				co = library.WithMutateForTest(o, corruptIssue)
+			}
+			_, err = library.Convert(ctx, dsn, co)
+			require.Equal(t, failed, err != nil, "%v", err)
+			require.NoError(t, library.Abort(ctx, dsn, o))
+			require.NoError(t, library.Unfence(ctx, dsn, o))
+			js, err := library.Open(ctx, roleDSN(dsn, "lib_owner"), library.Options{Migrate: true, UIRole: o.UIRole, ReadRole: o.ReadRole})
+			require.NoError(t, err)
+			defer func() { _ = js.Close() }()
+			for key, want := range originals {
+				got, err := js.Get(ctx, librarySchema(t, want.GetKind()), want.GetNamespace(), want.GetName(), false)
+				require.NoError(t, err, key)
+				assert.Equal(t, jsonRound(want.Object), jsonRound(got.Object), key)
+			}
+			var refs string
+			require.NoError(t, js.DB().QueryRowContext(ctx, `SELECT refs::text FROM library.progress WHERE name = 'x'`).Scan(&refs))
+			assert.JSONEq(t, `["MediaFile/media/y"]`, refs, "the manager's memory is kept")
+		})
+	}
 }

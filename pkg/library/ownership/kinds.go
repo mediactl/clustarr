@@ -152,6 +152,10 @@ func Default() *Table {
 			exclusive("status", catalogStatus),
 			keyed("metadata.labels[catalog.clustarr.io/*]", []Share{catalogMain}),
 			keyed("metadata.annotations["+AnnotationObservedFingerprint+"]", []Share{importMain}),
+			// A person's: read a transcoded file as its release, so it may
+			// be replaced (set by hand; found by the guard on every key the
+			// code names, 2026-12-01 -- the conversion would have removed it).
+			keyed("metadata.annotations["+catalogv1alpha1.AnnotationUpgradeable+"]", []Share{ui}),
 		}),
 		// Episode: the Series' fan-out writes what the provider says of
 		// it; monitored is set by the fan-out the first time and is the

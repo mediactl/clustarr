@@ -64,12 +64,9 @@ func Open(ctx context.Context, o k8s.Options, lo library.Options) (*library.Stor
 }
 
 // StorageOf is the library's storage: the flag's value, else
-// $CLUSTARR_LIBRARY_STORAGE, else json.
+// $CLUSTARR_LIBRARY_STORAGE, else json (library.StorageFrom).
 func StorageOf(flag string) (library.Storage, error) {
-	if strings.TrimSpace(flag) == "" {
-		flag = os.Getenv(library.EnvStorage)
-	}
-	return library.ParseStorage(flag)
+	return library.StorageFrom(flag)
 }
 
 // WireReadOnly points an agent's manager at the library store: its REST

@@ -21,6 +21,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -52,6 +53,15 @@ func ParseStorage(name string) (Storage, error) {
 		return StorageNative, nil
 	}
 	return StorageJSON, fmt.Errorf("library: the storage %q is neither json nor native", name)
+}
+
+// StorageFrom is the storage a process opens the library with: setting
+// (its --library-storage flag), else $CLUSTARR_LIBRARY_STORAGE, else json.
+func StorageFrom(setting string) (Storage, error) {
+	if strings.TrimSpace(setting) == "" {
+		setting = os.Getenv(EnvStorage)
+	}
+	return ParseStorage(setting)
 }
 
 // ApplySemanticsOf is ApplySemanticsVersion under storage: the native
