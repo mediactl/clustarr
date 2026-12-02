@@ -551,6 +551,7 @@ type callOutcome struct {
 	mu           sync.Mutex
 	transportErr error // the round trip failed before any response arrived
 	status       int   // the response's HTTP status; 0 when there was none
+	answered     int   // the latest response's HTTP status of the whole call; 0 when none arrived
 }
 
 func (o *callOutcome) record(resp *http.Response, err error) {
@@ -560,7 +561,17 @@ func (o *callOutcome) record(resp *http.Response, err error) {
 	o.status = 0
 	if err == nil && resp != nil {
 		o.status = resp.StatusCode
+		o.answered = resp.StatusCode
 	}
+}
+
+// throttled reports a call whose latest response, of every attempt the
+// library made, was MusicBrainz's throttle: the call ended while the
+// library was retrying one.
+func (o *callOutcome) throttled() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.answered == http.StatusTooManyRequests || o.answered == http.StatusServiceUnavailable
 }
 
 func (o *callOutcome) snapshot() (status int, transportErr error) {
@@ -629,6 +640,16 @@ func mapError(err error, outcome *callOutcome) error {
 
 	status, transportErr := outcome.snapshot()
 	switch {
+	case outcome.throttled():
+		// The call ended while the library was retrying a throttle -- its
+		// context ran out between attempts or in one: MusicBrainz's last
+		// word was "not now", and that is what the caller is told, with
+		// what ended the call beside it.
+		limited := &metadata.RateLimitedError{Provider: "musicbrainz"}
+		if transportErr != nil {
+			return fmt.Errorf("%w (%w)", limited, transportErr)
+		}
+		return fmt.Errorf("%w (%w)", limited, err)
 	case transportErr != nil:
 		return fmt.Errorf("musicbrainz: %w", transportErr)
 	case status >= 200 && status < 300:
