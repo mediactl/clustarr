@@ -607,6 +607,9 @@ const (
 	// RecoverOwed is a leader-local book nothing replays: each of its adds
 	// is written down as owed until the key's pass.
 	RecoverOwed = "owed"
+	// RecoverDue is a key's due time on its progress row: the next start's
+	// due loader reads it again (C2), so nothing is owed for the add.
+	RecoverDue = "due"
 )
 
 // rawRecovery is every raw source the loop registers and how its wakes
@@ -616,6 +619,9 @@ var rawRecovery = map[string]string{
 	// The keys owed when the last manager stopped, queued by a start: owed
 	// again until each is passed.
 	triggerOwed: RecoverOwed,
+	// The keys whose due time came (C2): the due is on each key's progress
+	// row until its pass moves it.
+	TriggerDue: RecoverDue,
 	// The keys a start's reckoning names: found again from the floors
 	// they hold, at the next start.
 	triggerReckon:                RecoverFloor,
