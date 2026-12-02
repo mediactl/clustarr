@@ -28,6 +28,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/rest"
@@ -49,6 +50,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/libindex"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -358,7 +360,13 @@ func libraryOptions(o Options, store *library.Store) (ctrl.Options, error) {
 	if err := ctrlwire.Apply(wiring, &opts); err != nil {
 		return opts, err
 	}
-	opts.NewCache = rowcache.New(rowcache.Options{Kinds: rowCacheKinds, Source: wiring.Source})
+	// Every field index a controller registers on a library kind is also
+	// registered with the leader's indexer, which keeps its rows in the
+	// library's index tables (the ADR-0025 batch, B3); the cache still
+	// answers every MatchingFields until E5.
+	schemas := store.Schemas()
+	opts.NewCache = libindex.NewCache(rowcache.New(rowcache.Options{Kinds: rowCacheKinds, Source: wiring.Source}), opts.Scheme,
+		func(gvk schema.GroupVersionKind) bool { return schemas.For(gvk) != nil }, libindex.Default)
 	return opts, nil
 }
 

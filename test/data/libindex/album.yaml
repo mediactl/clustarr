@@ -1,0 +1,52 @@
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: Album
+metadata:
+  name: ok-computer-rich
+  namespace: media
+spec:
+  artistRef: radiohead
+  qualityProfileRef: lossless
+status:
+  phase: Wanted
+  metadataDispatch:
+    seq: 1
+    dispatchedAt: "2026-03-01T10:00:00Z"
+    inputs: abc123
+  searchDispatch:
+    seq: 2
+    answeredSeq: 1
+    dispatchedAt: "2026-03-01T10:00:00Z"
+  lastSearchedAt: "2026-02-01T10:00:00Z"
+  lastLiveSearchAt: "2026-02-01T10:00:00Z"
+  searchAttempts:
+    count: 3
+    initial: "2026-01-01T10:00:00Z"
+    latest: "2026-02-01T10:00:00Z"
+  downloads:
+    - id: dl-1
+      uid: 22222222-2222-4222-8222-222222222222
+      client: usenet
+      engine: usenet-0
+      phase: Downloading
+      release: {title: Some.Release.1080p}
+      source: {}
+      dispatch: {seq: 1, dispatchedAt: "2026-03-01T10:00:00Z"}
+    - id: dl-2
+      uid: 33333333-3333-4333-8333-333333333333
+      client: torrent
+      phase: Pending
+      release: {title: Other.Release.720p}
+      source: {}
+      dispatch:
+        seq: 1
+        dispatchedAt: "2026-03-01T10:00:00Z"
+        delivery: {phase: waiting, reason: NoSlot}
+---
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: Album
+metadata:
+  name: ok-computer-bare
+  namespace: media
+spec:
+  artistRef: radiohead
+  qualityProfileRef: lossless

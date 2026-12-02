@@ -66,6 +66,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/lastrun"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/library/libindex"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/obs"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -154,6 +155,12 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("manager: %w", err)
 	}
 	mgr := ctrlwire.Manager(built, store)
+	// The leader keeps the library's index tables from each kind's feed with
+	// the extractors the controllers register below (the ADR-0025 batch,
+	// B2/B3); nothing reads them in the hot path until phase E.
+	if err := mgr.Add(&libindex.Indexer{Store: store, Scheme: built.GetScheme()}); err != nil {
+		return fmt.Errorf("manager: add the library's indexer: %w", err)
+	}
 	if err := mgr.Add(k8s.LeaderOnly(func(ctx context.Context) error {
 		return readwrite.TrimFeed(ctx, store)
 	})); err != nil {
