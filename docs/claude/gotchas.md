@@ -2323,10 +2323,10 @@ recorded here.
   completion (R13) and FFmpeg 9 with what the import and caption domains need;
   `markers --self-check` and `transcode --self-check=<class>` (`cpu`, `cuda`,
   `intel`; `--trial` encodes for real) cover the rest. `make docker-selfcheck`
-  and CI run them all through `hack/image-checks.sh`, against an image whose
-  binaries are UPX-packed: a packed executable hides the `DT_NEEDED` entries
-  `lddtree` reads, so `images/distroless/stage.sh` traces the binaries before
-  they are packed.
+  and CI run them all through `hack/image-checks.sh`. (Until 2026-12-01 the
+  `native` image's binaries were UPX-packed, after `images/distroless/stage.sh`
+  had traced them, since a packed executable hides the `DT_NEEDED` entries
+  `lddtree` reads; no image packs a binary now.)
 - **`controller-gen ... > config/rbac/<role>.yaml` truncated a role to zero
   bytes when a listed package did not compile** (2026-11-10, mid-wave,
   another agent's broken package): the shell opens the output before the

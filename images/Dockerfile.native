@@ -201,7 +201,7 @@ RUN set -eux; \
 # against older versions, as the agent (bookworm, cgo) and BtbN's are.
 FROM debian:trixie-slim AS staging-base
 RUN apt-get update \
- && apt-get install -y --no-install-recommends pax-utils ca-certificates gcc binutils upx-ucl \
+ && apt-get install -y --no-install-recommends pax-utils ca-certificates gcc binutils \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=ffmpeg /out/ /
 COPY --from=ort /out/ /
@@ -243,20 +243,21 @@ RUN set -eux; \
 # Runtime, libpar2shim, glibc and libstdc++, the Intel runtime -- loses the symbols and
 # sections nothing links against (--strip-unneeded keeps .dynsym, which the
 # loader and the C++-symbol check above read); the stripped copy is moved
-# over the original, since the loader resolves the file by its soname. Then
-# the Go binaries are packed with UPX, after stage.sh and never in the build
-# stage: a packed executable hides the DT_NEEDED entries lddtree traces.
-# UPX_FLAGS sets the packing ("--ultra-brute" squeezes a few percent more, at
-# minutes per binary).
-ARG UPX_FLAGS="--best --lzma"
+# over the original, since the loader resolves the file by its soname.
+#
+# The Go binaries are not UPX-packed (2026-12-01, as the clustarr image's
+# manager and ui before them): a packed ELF is decompressed into anonymous
+# memory at exec, so the whole file is resident, private and unevictable in
+# every agent, markers and transcode pod, where an unpacked binary is
+# demand-paged from the image layer, file-backed, shared by the pods on a
+# node and dropped under memory pressure. The cost is pull size only; the
+# layer is compressed either way.
 RUN set -eux; \
     find /staging -type f \( -name '*.so' -o -name '*.so.*' \) | while read -r lib; do \
       readelf -h "${lib}" >/dev/null 2>&1 || continue; \
       strip --strip-unneeded -o "${lib}-min.so" "${lib}"; \
       mv "${lib}-min.so" "${lib}"; \
-    done; \
-    upx ${UPX_FLAGS} /staging/usr/bin/agent /staging/usr/bin/markers /staging/usr/bin/transcode; \
-    upx -t /staging/usr/bin/agent /staging/usr/bin/markers /staging/usr/bin/transcode
+    done
 
 # ---------------------------------------------------------------------------
 # native: FROM scratch, plus what one architecture alone needs

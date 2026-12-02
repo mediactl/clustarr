@@ -51,9 +51,9 @@ One Go module, five binaries (ADR-0018,
 | `cmd/markers` | `native` | segment detection (`app/segments/worker`) on ffgo and ONNX Runtime |
 | `cmd/transcode` | `native` | transcode pool and graft Jobs (`app/transcode/worker`) on ffgo |
 
-The `native` image UPX-packs its Go binaries; the `clustarr` image packs
-neither of its two (owner, 2026-11-04 for the manager, 2026-11-16 for the
-ui: a packed ELF is decompressed into anonymous memory at exec, so the whole
+No image UPX-packs a Go binary (owner: 2026-11-04 for the manager,
+2026-11-16 for the ui, 2026-12-01 for the `native` image's agent, markers
+and transcode: a packed ELF is decompressed into anonymous memory at exec, so the whole
 file was resident and unevictable in the pod, where the unpacked one is
 demand-paged and file-backed); `native` is FROM scratch with FFmpeg 9's
 shared libraries, the ffgo shim and ONNX Runtime, and neither ships `ffmpeg`,

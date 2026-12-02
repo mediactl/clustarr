@@ -41,12 +41,14 @@ What is in it, and why:
 - The CA bundle, `nsswitch.conf`, `passwd` and `group` for uid 1000, and
   `/data`, `/scratch` and `/tmp`.
 - Every staged shared library is stripped (`strip --strip-unneeded`, which
-  keeps `.dynsym`), and the three Go binaries are packed with UPX
-  (`UPX_FLAGS`, `--best --lzma` by default) after `stage.sh` has traced them,
-  since a packed executable hides the `DT_NEEDED` entries `lddtree` reads; the
-  build checks each with `upx -t` (2026-10-07: agent 86 to 21 MB, markers 27
-  to 11 MB, transcode 27 to 7 MB on amd64). `images/Dockerfile.clustarr`
-  packs `manager` and `ui` the same way.
+  keeps `.dynsym`). No Go binary is UPX-packed, in this image or in
+  `images/Dockerfile.clustarr`: a packed executable is decompressed into
+  anonymous memory at exec, so the whole file stays resident and unevictable
+  in every pod, where an unpacked one is demand-paged and file-backed. The
+  `clustarr` image stopped packing the manager on 2026-11-04 and the ui on
+  2026-11-16; this image stopped packing agent, markers and transcode on
+  2026-12-01 (packed, they were 21, 11 and 7 MB on amd64; unpacked, about
+  86, 27 and 27).
 - No `libpar2shim.so` yet. par2 as a library (ADR-0017) waits on a par2go
   release the Go module tooling accepts, so `go.mod` does not require par2go
   and the image has no `par2` stage; with no `par2` executable either, a
