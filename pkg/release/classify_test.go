@@ -36,6 +36,12 @@ func TestClassifyKind(t *testing.T) {
 		{"episode", "Severance.S02E03.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-NTb", commonv1.MediaKindEpisode},
 		{"season pack", "Fringe.S05.1080p.BluRay.x264-DEMAND", commonv1.MediaKindEpisode},
 		{"anime bracket", "[SubsPlease] Frieren - 28 (1080p) [F02B9CDC].mkv", commonv1.MediaKindEpisode},
+		// A fansub group's bracket is on its films too: with no episode a
+		// series parser reads, a title and year make it a movie.
+		{"anime film from a fansub group", "[Kulot] Dead Leaves (2004) [BD 1080p HEVC FLAC] [Dual-Audio]", commonv1.MediaKindMovie},
+		{"anime episode with a year in its title", "[SubsPlease] Some Show (2019) - 01 (1080p)", commonv1.MediaKindEpisode},
+		{"anime batch range with a year", "[Group] Some Show (2019) - 01-12 [BD 1080p]", commonv1.MediaKindEpisode},
+		{"anime bracket neither parser reads stays an episode", "[Group] Some Show (TV) [BD 1080p]", commonv1.MediaKindEpisode},
 		{"music", "Pink Floyd - The Dark Side of the Moon (1973) [FLAC]", commonv1.MediaKindAlbum},
 		{"ebook", "Andy Weir - Project Hail Mary (2021) [EPUB]", commonv1.MediaKindBook},
 		{"ebook fb2", "Leo Tolstoy - War and Peace (1869) [FB2]", commonv1.MediaKindBook},
