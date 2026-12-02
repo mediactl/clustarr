@@ -1,0 +1,260 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package remediation_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/config"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/remediation"
+	remediationmanager "github.com/mediactl/clustarr/app/remediation/manager"
+	"github.com/mediactl/clustarr/app/remediation/mfindex"
+	"github.com/mediactl/clustarr/app/remediation/remediationtest"
+	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/readwrite"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
+	"github.com/mediactl/clustarr/pkg/records"
+	"github.com/mediactl/clustarr/test/librarytest"
+)
+
+// resumeRig runs the loop as cmd/manager wires it to the library store --
+// its progress and start reader, the library kinds on their change feeds
+// (Reconciler.Library) -- once per manager, one after another, each in the
+// start mode it is given (the ADR-0025 batch, D10).
+type resumeRig struct {
+	t     *testing.T
+	e     *remediationtest.Env
+	store *library.Store
+	ctx   context.Context
+
+	mu     sync.Mutex
+	passed map[string]int // file name: probe planner passes
+}
+
+func newResumeRig(t *testing.T) *resumeRig {
+	e := remediationtest.Start(t)
+	return &resumeRig{t: t, e: e, store: librarytest.For(t, e.Config), ctx: t.Context(), passed: map[string]int{}}
+}
+
+// file is a MediaFile import made, in ns.
+func (r *resumeRig) file(ns, name string) types.NamespacedName {
+	r.t.Helper()
+	at := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	remediationtest.ImportCreatesMediaFileFor(r.t, r.ctx, r.e.Admin, ns, name, commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "heat"},
+		"/data/movies/Heat (1995)/"+name+".mkv", 1000, at, remediationtest.Bluray1080p)
+	return types.NamespacedName{Namespace: ns, Name: name}
+}
+
+func (r *resumeRig) passes(name string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.passed[name]
+}
+
+// run starts a manager with the loop in mode and returns the loop and its
+// stop, which flushes its progress.
+func (r *resumeRig) run(mode remediation.StartMode) (*remediation.Reconciler, func()) {
+	t := r.t
+	probe := remediationtest.ProbeFake(func(v *remediation.View, _ int, out *catalogv1alpha1.MediaFileStatus) (remediation.Result, error) {
+		r.mu.Lock()
+		r.passed[v.File.Name]++
+		r.mu.Unlock()
+		out.ProbeHash, out.MediaInfo = "h1", &commonv1.MediaInfo{Container: "mkv", VideoCodec: "h264", Audio: []commonv1.AudioStream{{Language: "eng"}}}
+		k8s.MarkTrue(v.File, &out.Conditions, catalogv1alpha1.MediaFileConditionProbed, "Probed", "probed")
+		return remediation.Result{}, nil
+	})
+	opts := ctrl.Options{
+		Scheme:                 k8s.MustNewScheme(),
+		Metrics:                metricsserver.Options{BindAddress: "0"},
+		HealthProbeBindAddress: "0",
+		Controller:             config.Controller{SkipNameValidation: new(true)},
+		Cache:                  cache.Options{DefaultTransform: cache.TransformStripManagedFields()},
+	}
+	opts.Client.FieldOwner = k8s.DefaultFieldOwner
+	mgr, err := librarytest.NewManager(r.e.Config, opts)
+	require.NoError(t, err)
+	require.NoError(t, remediation.RegisterIndexes(r.ctx, mgr.GetFieldIndexer()))
+	loop := &remediation.Env{
+		Reader: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Bus: r.e.Bus,
+		IO: remediation.NewIOExecutor(2), Pacer: records.NewPacer(records.DefaultRates(), time.Now),
+		StartMode: mode,
+	}
+	loopR, err := remediation.NewReconciler(mgr.GetClient(), loop, nil, remediation.Config{Concurrency: 2}, []remediation.Bound{remediation.Bind[int](probe)})
+	require.NoError(t, err)
+	p := &readwrite.Progress{DB: r.store.DB(), FlushEvery: 20 * time.Millisecond}
+	loopR.Progress, loopR.Start = remediationmanager.StoreProgress(p), remediationmanager.StoreStart(p, r.store)
+	loopR.Library = r.store
+	r.store.ObserveLists(loopR.ListObserver())
+	require.NoError(t, loopR.SetupWithManager(mgr))
+	require.NoError(t, mgr.Add(manager.RunnableFunc(p.Run)))
+	mctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- mgr.Start(mctx) }()
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil && !errors.Is(err, context.Canceled) {
+				t.Errorf("manager: %v", err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Errorf("manager did not stop")
+		}
+		require.NoError(t, p.Flush(context.Background()))
+	}
+	t.Cleanup(stop)
+	return loopR, stop
+}
+
+// settled waits for a start that began at began to settle.
+func (r *resumeRig) settled(began time.Time) {
+	r.t.Helper()
+	require.Eventually(r.t, func() bool {
+		var m dto.Metric
+		require.NoError(r.t, metrics.RemediationStartSettledTimestamp.WithLabelValues().Write(&m))
+		return m.GetGauge().GetValue() >= float64(began.Unix())
+	}, 60*time.Second, 100*time.Millisecond, "the start never settled")
+}
+
+// passesOf sums clustarr_remediation_passes_total for kind over every
+// outcome, by trigger.
+func passesOf(t *testing.T, kind string) map[string]float64 {
+	t.Helper()
+	ch := make(chan prometheus.Metric, 256)
+	go func() { metrics.RemediationPassesTotal.Collect(ch); close(ch) }()
+	out := map[string]float64{}
+	for m := range ch {
+		var d dto.Metric
+		require.NoError(t, m.Write(&d))
+		labels := map[string]string{}
+		for _, l := range d.GetLabel() {
+			labels[l.GetName()] = l.GetValue()
+		}
+		if labels["kind"] == kind {
+			out[labels["trigger"]] += d.GetCounter().GetValue()
+		}
+	}
+	return out
+}
+
+// TestAStartWithNothingChangedPassesNothing (the ADR-0025 batch, D10; the
+// resumable-reconcile design's step 2.4): a first manager passes every
+// file and settles; a second, resumed, with nothing changed while no
+// manager ran, passes no file -- its plan is empty, and the library kinds'
+// feeds start at the recorded floors with no initial list. Falsify by
+// letting the resumed start pass every key (StartResume.PassesAll true).
+func TestAStartWithNothingChangedPassesNothing(t *testing.T) {
+	r := newResumeRig(t)
+	const ns = "resume-quiet"
+	files := []types.NamespacedName{r.file(ns, "a"), r.file(ns, "b"), r.file(ns, "c")}
+
+	began := time.Now()
+	_, stop := r.run(remediation.StartFull)
+	for _, nn := range files {
+		require.Eventually(t, func() bool { return r.e.Get(t, nn).Status.ProbeHash == "h1" }, 30*time.Second, 20*time.Millisecond,
+			"the first manager never passed %s", nn.Name)
+	}
+	r.settled(began)
+	stop()
+
+	before := map[string]int{}
+	for _, nn := range files {
+		before[nn.Name] = r.passes(nn.Name)
+	}
+	triggers := passesOf(t, string(remediation.KindMediaFile))
+	began = time.Now()
+	second, _ := r.run(remediation.StartResume)
+	require.Eventually(t, func() bool { made, _, _ := second.Reckoned(); return made }, 30*time.Second, 20*time.Millisecond,
+		"the resumed start made no plan")
+	r.settled(began)
+	time.Sleep(3 * time.Second) // what a start would pass, it passes at once
+	for _, nn := range files {
+		assert.Equal(t, before[nn.Name], r.passes(nn.Name), "a resumed start with nothing changed passed %s", nn.Name)
+	}
+	after := passesOf(t, string(remediation.KindMediaFile))
+	for trigger, n := range after {
+		assert.Equal(t, triggers[trigger], n, "a resumed start with nothing changed passed MediaFiles under %q", trigger)
+	}
+}
+
+// TestAnObjectMadeAgainIsPassedAndIndexedAfresh (D10; Review Focus 5): a
+// file deleted and made again under its name while no manager ran -- a
+// new uid at a new version -- is passed by the resumed start as a new
+// object, and its index rows are the new object's, none the old one's.
+// Falsify by dropping the planner's rows-replaced reading (a key whose row
+// was replaced reads as unchanged).
+func TestAnObjectMadeAgainIsPassedAndIndexedAfresh(t *testing.T) {
+	r := newResumeRig(t)
+	const ns = "resume-again"
+	nn := r.file(ns, "again")
+
+	began := time.Now()
+	_, stop := r.run(remediation.StartFull)
+	require.Eventually(t, func() bool { return r.e.Get(t, nn).Status.ProbeHash == "h1" }, 30*time.Second, 20*time.Millisecond)
+	oldUID := r.e.Get(t, nn).UID
+	r.settled(began)
+	stop()
+
+	// While no manager runs: deleted and made again.
+	mf := &catalogv1alpha1.MediaFile{}
+	mf.Namespace, mf.Name = nn.Namespace, nn.Name
+	require.NoError(t, r.e.Admin.Delete(r.ctx, mf))
+	r.file(ns, "again")
+	newUID := r.e.Get(t, nn).UID
+	require.NotEqual(t, oldUID, newUID, "setup: the file made again has the old uid")
+	require.Empty(t, r.e.Get(t, nn).Status.ProbeHash, "setup: the file made again carries the old status")
+	passedBefore := r.passes(nn.Name)
+
+	began = time.Now()
+	_, _ = r.run(remediation.StartResume)
+	require.Eventually(t, func() bool { return r.e.Get(t, nn).Status.ProbeHash == "h1" }, 30*time.Second, 20*time.Millisecond,
+		"the resumed start never passed the file made again")
+	assert.Greater(t, r.passes(nn.Name), passedBefore)
+	r.settled(began)
+
+	sch := r.store.Schemas().For(catalogv1alpha1.GroupVersion.WithKind("MediaFile"))
+	require.Eventually(t, func() bool {
+		keys, err := r.store.IndexKeys(r.ctx, sch, ns, mfindex.UID, string(newUID))
+		return err == nil && len(keys) == 1
+	}, 30*time.Second, 50*time.Millisecond, "the new object's uid is not indexed")
+	keys, err := r.store.IndexKeys(r.ctx, sch, ns, mfindex.UID, string(oldUID))
+	require.NoError(t, err)
+	assert.Empty(t, keys, "the old object's uid is still indexed")
+}
