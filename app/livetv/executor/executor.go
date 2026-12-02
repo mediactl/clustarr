@@ -106,10 +106,11 @@ type Runner struct {
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 
-	once   sync.Once
-	synced chan struct{}
-	wake   chan struct{}
-	ctx    context.Context
+	once    sync.Once
+	synced  chan struct{}
+	started chan struct{}
+	wake    chan struct{}
+	ctx     context.Context
 
 	// applying serialises every Apply and Remove: the follower's, a retry's
 	// and an authentication failure's.
@@ -159,6 +160,7 @@ const (
 func (r *Runner) init() {
 	r.once.Do(func() {
 		r.synced = make(chan struct{})
+		r.started = make(chan struct{})
 		r.wake = make(chan struct{}, 1)
 		r.held = map[types.NamespacedName]*held{}
 		r.byKey = map[string]types.NamespacedName{}
@@ -198,6 +200,49 @@ func (r *Runner) NeedLeaderElection() bool { return false }
 func (r *Runner) Synced() <-chan struct{} {
 	r.init()
 	return r.synced
+}
+
+// Started closes once the executor serves what was on record when it
+// began: the plans are held (Synced) and the tuner has rendered every one of
+// them it applied. Until then a device a provider's status names answers
+// 404, so this, and not Synced, is when the pod may take Plex's requests. It
+// is a latch: a plan that changes later is served by the render before it
+// until its own lands, and never takes the pod out of the Service.
+func (r *Runner) Started() <-chan struct{} {
+	r.init()
+	return r.started
+}
+
+// markStarted closes Started once the plans are held and each applied one
+// is rendered.
+func (r *Runner) markStarted() {
+	select {
+	case <-r.started:
+		return
+	case <-r.synced:
+	default:
+		return
+	}
+	r.mu.Lock()
+	applied := make(map[types.NamespacedName]string, len(r.held))
+	for key, h := range r.held {
+		if h.applied != "" {
+			applied[key] = h.applied
+		}
+	}
+	r.mu.Unlock()
+	for key, digest := range applied {
+		if s, ok := r.Tuner.Snapshot(key); !ok || s.Plan != digest {
+			return
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	select {
+	case <-r.started:
+	default:
+		close(r.started)
+	}
 }
 
 // Changed is the tuner's notice that a provider's snapshot moved: its
@@ -264,6 +309,7 @@ func (r *Runner) markSynced() {
 	default:
 		close(r.synced)
 	}
+	r.markStarted()
 }
 
 func (r *Runner) stopTimers() {
@@ -300,6 +346,7 @@ func (r *Runner) work(ctx context.Context) {
 				r.reapply(ctx, j.key, j.kind == jobAuth)
 			}
 		}
+		r.markStarted()
 	}
 }
 

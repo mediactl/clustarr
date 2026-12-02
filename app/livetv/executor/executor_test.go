@@ -54,7 +54,10 @@ var (
 
 // fakeTuner records what the executor asks of the tuner.
 type fakeTuner struct {
-	mu      sync.Mutex
+	mu sync.Mutex
+	// slow is a tuner whose render of a plan lands only when the test says
+	// (render): Apply does not name the plan in the snapshot.
+	slow    bool
 	applied []tuner.Config
 	removed []types.NamespacedName
 	snaps   map[types.NamespacedName]tuner.Snapshot
@@ -67,9 +70,11 @@ func (f *fakeTuner) Apply(c tuner.Config) {
 	if f.snaps == nil {
 		f.snaps = map[types.NamespacedName]tuner.Snapshot{}
 	}
-	// A render of the plan, at once.
+	// A render of the plan, at once, unless the tuner is slow.
 	s := f.snaps[c.Key]
-	s.Plan = c.Plan
+	if !f.slow {
+		s.Plan = c.Plan
+	}
 	f.snaps[c.Key] = s
 }
 
@@ -525,4 +530,41 @@ func TestASecretThatDoesNotAnswerHoldsNoOtherProvider(t *testing.T) {
 		rec, ok := g.record(t)
 		return ok && rec.PlanError != ""
 	}, wait, every, "the provider whose Secret does not answer was not said to be unserved")
+}
+
+// TestTheExecutorIsStartedOnlyOnceItServesWhatWasOnRecord (the architect's
+// bar, 2026-12-02: no device a provider's status names answers 404): the
+// pod takes Plex's requests once the tuner has rendered every plan that was
+// on record, not when it has merely read them -- between the two a
+// published device is unknown to the tuner. A plan it refused holds nothing
+// back, and a plan that changes later never takes the pod out of the
+// Service again. Falsify by starting at Synced.
+func TestTheExecutorIsStartedOnlyOnceItServesWhatWasOnRecord(t *testing.T) {
+	g := newRig(t)
+	g.tuner.slow = true
+	served := g.plan(t, config("argon"), refs("account"))
+	_, _, err := g.planner.Publish(t.Context(), schema.Ref{Namespace: "media", Name: "xenon", UID: "3c2a1f6e-52a4-4a8e-8f0e-3f1f6f3f9a21"}, config("xenon"), refs("missing"))
+	require.NoError(t, err)
+	g.start(t) // the plans are held
+	started := func() bool {
+		select {
+		case <-g.run.Started():
+			return true
+		default:
+			return false
+		}
+	}
+	g.applied(t, served)
+	require.Never(t, started, 150*time.Millisecond, every, "started before the tuner rendered the plan on record")
+
+	// The render lands, and the tuner says so.
+	g.tuner.set(key, func(s *tuner.Snapshot) { s.Plan = served })
+	g.run.Changed(key)
+	require.Eventually(t, started, wait, every, "never started, though every applied plan is rendered (the refused one holds nothing back)")
+
+	// A later plan is served by the render before it until its own lands.
+	next := config("argon")
+	next.Refresh = "again"
+	g.applied(t, g.plan(t, next, refs("account")))
+	assert.True(t, started(), "a plan that changed took the executor out of the Service")
 }
