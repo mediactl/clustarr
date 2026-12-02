@@ -1,5 +1,13 @@
 # Library Native Columns (Step 2) Implementation Plan
 
+> **Status (owner, 2026-12-01): talos stays on the JSON storage.** N0 to N11 and N12 step 1 are built and
+> committed; the native storage stays in the code behind `library.storage` (default `json`). The
+> measurements (N12) showed native Gets 5-10x slower than JSON's (one statement per table) and writes
+> 10-25% slower at p50; with ADR-0025's phase E turning reconcile reads into store Gets, the owner chose
+> to keep JSON and go on with the cache deletion: "If the native gets and writes are really that much
+> slower, let's keep JSON on talos and move forward with the cache deletion". N12 step 2's native pass,
+> N13 and N14 are not scheduled; the architect's single-statement Get (option a) is unbuilt.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the library store's JSON rows with typed Postgres tables generated from each kind's schema. Writes are judged by static ownership, the `library_v1` views become cluster-plex's contract, and talos converts in place, once, cold.

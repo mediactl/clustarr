@@ -1,6 +1,6 @@
 # Cold cutover: the library store from JSON documents to native columns
 
-**Status:** written 2026-12-01 (the native-columns plan, N11), not yet run. It is rehearsed on
+**Status:** written 2026-12-01 (the native-columns plan, N11), not run: the owner kept talos on the JSON storage (2026-12-01). It is rehearsed on
 kind first (N13 step 1), and the talos window waits for the owner's word. Every step that writes
 to a cluster needs the owner's explicit OK.
 
@@ -71,16 +71,17 @@ key.
    In the report, every normalisation class is counted and none is expected that is not
    explained: `CanonicalDates` 0; `DefaultsFilled` the rows older than a default; `NullMetadata`
    the labels a release left null; `OrphanKeys` each key no share owns; `HoldersSeeded`.
-5. **The seed-key bridge,** with cluster-plex still at 0 (a live reconcile would race it), as
-   the conversion's role, from the same cluster-plex commit as the reader: a dry run first, then
-   `seedkeybridge -schema library_json -write`. Keep the keys file it writes, and log its counts
-   (stamped, stale, unknown).
-6. **Lower the fence, then hold the readers to each other.** `hack/libraryconvert -unfence`
+5. **Lower the fence, then hold the readers to each other.** `hack/libraryconvert -unfence`
    gives `CONNECT` back to exactly the roles that held it when the fence went up. Then, before
    any workload starts, `seedkeybridge -verify -schema library_json -contract-dsn <the contract
    role's>` must find no difference between the JSON tables and `library_v1` on any MediaFile or
    Episode (every field cluster-plex reads); reading `library_v1` as the contract role proves its
    grants and its statement, idle and read-only settings (`pg_db_role_setting`) on talos's rows.
+6. **The seed-key bridge,** only once `-verify` has passed (the go/no-go comes before the first
+   write to Plex's database), with cluster-plex still at 0 (a live reconcile would race it), as
+   the conversion's role, from the same cluster-plex commit as the reader: a dry run first, then
+   `seedkeybridge -schema library_json -write`. Keep the keys file it writes, and log its counts
+   (stamped, stale, unknown).
 7. **Start.** Set both settings in the same apply: clustarr's
    `library.storage: native` and cluster-plex's `CLUSTARR_LIBRARY_CONTRACT=v1` on the contract
    role. Start the manager, then the ui and the agents, then cluster-plex.
