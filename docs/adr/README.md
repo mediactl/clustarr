@@ -86,6 +86,10 @@ Refinements that did not change a decision are recorded in the spec, not here:
   deleted right after the waves that replace them, with no adopting release; the live
   cluster's objects are removed by hand (`docs/runbooks/unify-cold-cutover.md`) and their
   history is not kept. The Consequences bullet about a copying release no longer holds.
+- **0018:** "Every Go binary is UPX-packed" no longer holds: the owner had the manager
+  unpacked on 2026-11-04, the ui on 2026-11-16 and the `native` image's agent, markers and
+  transcode on 2026-12-01, because a packed binary is wholly resident, unevictable memory in
+  every pod. No image packs a binary; staged shared libraries are still stripped.
 - **0019:** 2026-10-07, the owner: cold turkey, no migration. Download is deleted once nothing
   creates or reads it (after waves A4-A6), with no adopting release, export or rollback; the
   live cluster's Downloads and their blocklist labels are an accepted loss
