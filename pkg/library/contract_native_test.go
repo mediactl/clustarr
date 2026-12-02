@@ -243,6 +243,39 @@ FROM information_schema.columns WHERE table_schema = 'library_v1' GROUP BY table
 	}
 	require.NoError(t, rows.Err())
 	assert.Equal(t, contractColumns, got)
+
+	// cluster-plex's statements (pkg/clustarrlib/contract.go, e054b3d),
+	// copied: each runs against the views as cluster-plex sends it.
+	const mediaCols = `namespace, name, uid::text, version, created_at, path, media_kind, media_name, size_bytes, mod_time, edition, probe_hash,
+media_info, container, video_codec, video_profile, pixel_format, video_bit_depth, width, height, fps_milli, video_bitrate_kbps,
+runtime_millis, hdr, markers, markers_result, markers_analysis_result`
+	const episodeCols = `namespace, name, uid::text, version, created_at, series_ref, season_number, episode_number, plex_id, title, overview, air_date`
+	uids := []string{"0b7f6a2e-8f4c-4d1e-9a57-2c1d3e4f5a6b"}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`SELECT seq FROM library_v1.head WHERE kind = $1`, []any{"MediaFile"}},
+		{`SELECT seq, floor FROM library_v1.head WHERE kind = $1`, []any{"Episode"}},
+		{`SELECT ` + mediaCols + ` FROM library_v1.mediafile WHERE namespace = $1 ORDER BY uid`, []any{"media"}},
+		{`SELECT ` + mediaCols + `, deleted_seq FROM library_v1.mediafile_gone WHERE uid = ANY($1::uuid[])`, []any{uids}},
+		{`SELECT ` + episodeCols + ` FROM library_v1.episode WHERE uid = ANY($1::uuid[])`, []any{uids}},
+		{`SELECT ` + episodeCols + `, deleted_seq FROM library_v1.episode_gone WHERE uid = ANY($1::uuid[])`, []any{uids}},
+		{`SELECT uid::text, ord, key FROM library_v1.mediafile_key WHERE uid IN (SELECT uid FROM library_v1.mediafile) ORDER BY uid, ord`, nil},
+		{`SELECT uid::text, ord, "index", codec, profile, language, title, channels, channel_layout, bitrate_kbps, is_default, commentary FROM library_v1.mediafile_audio WHERE uid = ANY($1::uuid[]) ORDER BY uid, ord`, []any{uids}},
+		{`SELECT uid::text, ord, "index", codec, language, title, forced, hearing_impaired, bitmap FROM library_v1.mediafile_subtitle WHERE uid = ANY($1::uuid[]) ORDER BY uid, ord`, []any{uids}},
+		{`SELECT uid::text, ord, kind, start_ms, end_ms, source, confidence FROM library_v1.mediafile_segment WHERE uid = ANY($1::uuid[]) ORDER BY uid, ord`, []any{uids}},
+		{`SELECT uid::text, ord, name, language, forced, hi FROM library_v1.mediafile_sidecar WHERE uid = ANY($1::uuid[]) ORDER BY uid, ord`, []any{uids}},
+		{`SELECT seq, uid::text, op::text FROM (
+	SELECT DISTINCT ON (uid) seq, uid, op FROM library_v1.change
+	WHERE kind = $1 AND seq > $2 AND seq <= $2 + $3 AND ($4 = '' OR namespace = $4)
+	ORDER BY uid, seq DESC
+) w ORDER BY seq`, []any{"MediaFile", int64(0), int64(1000), ""}},
+	} {
+		rows, err := st.DB().QueryContext(t.Context(), q.sql, q.args...)
+		require.NoError(t, err, q.sql)
+		require.NoError(t, rows.Close())
+	}
 }
 
 // TestEveryViewValueIsTheObjects: every column of every library_v1 view is
