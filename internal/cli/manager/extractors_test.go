@@ -30,7 +30,10 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -192,4 +195,42 @@ func TestAnIndexVersionMovesWithItsOutput(t *testing.T) {
 			t.Errorf("%s is no longer registered: run with -update", k)
 		}
 	}
+}
+
+// TestEveryLibraryIndexIsAPureFunctionOfItsObject (the architect's guard on
+// B3): an index row is computed when its object is written and kept across
+// starts, so an extractor must answer from its object alone. One that read
+// the clock would go stale as time passed, with nothing to rewrite it. Each
+// extractor, built through the manager's registrations, answers the same
+// for every fixture now and under a fake clock in 2000 and in 2001
+// (testing/synctest). None can read another object: the registrations take
+// only an indexer, so no extractor holds a reader.
+func TestEveryLibraryIndexIsAPureFunctionOfItsObject(t *testing.T) {
+	scheme, err := k8s.NewScheme()
+	require.NoError(t, err)
+	reg, _ := libraryIndexes(t, scheme)
+	fixtures := extractorFixtures(t, scheme)
+	answers := func() map[string]string {
+		out := map[string]string{}
+		for _, gvk := range reg.Kinds() {
+			for name, fn := range reg.Registered(gvk) {
+				for _, obj := range fixtures[gvk.Kind] {
+					values := append([]string(nil), fn(obj.DeepCopyObject().(client.Object))...)
+					sort.Strings(values)
+					out[gvk.Kind+"/"+name+" "+obj.GetName()] = strings.Join(values, ",")
+				}
+			}
+		}
+		return out
+	}
+	now := answers()
+	synctest.Test(t, func(t *testing.T) {
+		in2000 := answers()
+		time.Sleep(365 * 24 * time.Hour)
+		in2001 := answers()
+		for k, v := range now {
+			assert.Equal(t, v, in2000[k], "%s answers otherwise in 2000: an extractor reads the clock", k)
+			assert.Equal(t, v, in2001[k], "%s answers otherwise in 2001: an extractor reads the clock", k)
+		}
+	})
 }

@@ -114,6 +114,15 @@ func TestSettingsFormsNeverWriteASecretTheyMustNot(t *testing.T) {
 		dc := usenetClient()
 		dc.Name = "edited"
 		require.NoError(t, c.Create(ctx, dc))
+		// The precondition first, as its own check (the architect, 2026-12-01):
+		// the apiserver refuses this edit. A schema change that makes it legal
+		// fails here as the precondition lost, never as a guard that goes on
+		// passing while proving nothing (0584ff27 made replicas alone legal).
+		refused := dc.DeepCopy()
+		refused.Spec.Replicas = 2
+		refused.Spec.Usenet.Scratch = &downloadv1.ScratchSpec{VolumeName: "pv"}
+		require.True(t, apierrors.IsInvalid(c.Update(ctx, refused, client.DryRunAll)),
+			"precondition lost: the CRD no longer refuses a scratch volume with replicas 2, so this subtest proves nothing")
 		form := usenetForm(dc.Name, creds.Name)
 		// The form takes both; only the CRD's CEL rule refuses them together:
 		// a scratch volume is one claim, so it needs replicas == 1 (since
