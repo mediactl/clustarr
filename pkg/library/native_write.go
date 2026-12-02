@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	structuralschema "k8s.io/apiextensions-apiserver/pkg/apiserver/schema"
 	"reflect"
 	"strconv"
 	"strings"
@@ -259,7 +260,16 @@ func (s *Store) writeNative(ctx context.Context, sch *Schema, namespace, name st
 			return &ErrNotOwner{Kind: sch.GVK.Kind, Refused: refused}
 		}
 		obj := composed.DeepCopy()
-		decode(sch, obj)
+		if w.op == ownership.OpApply {
+			emptiedRoot(sch, live.Object, obj.Object, w.status)
+		}
+		if w.op == ownership.OpApply {
+			// An apply is judged with its nulls, as server-side apply
+			// judges it: a null where the schema takes none is invalid.
+			decodeApplied(sch, obj)
+		} else {
+			decode(sch, obj)
+		}
 		next = ownership.TakeDefaulted(ownership.Default(), sch.GVK.Kind, ownership.Write{Op: w.op, Share: w.share, Body: body}, live, composed, obj, holders, next)
 		prepare(obj, live, w.status)
 		var errs field.ErrorList
@@ -511,4 +521,66 @@ func (s *Store) deleteNative(ctx context.Context, sch *Schema, namespace, name s
 		}
 		return tx.Commit(ctx)
 	})
+}
+
+// emptiedRoot nulls the root an apply's release left holding nothing.
+// Server-side apply prunes the applier's last set with the root, a named
+// field, in it, and keeps the root only while some field set holds a field
+// under it; one it does not keep comes out null, which the schema refuses.
+// So a release that leaves nothing held under status (or spec) is refused,
+// as the apiserver refuses it.
+func emptiedRoot(sch *Schema, live, obj map[string]any, status bool) {
+	root := "spec"
+	if status {
+		root = "status"
+	}
+	var rs *structuralschema.Structural
+	if p, ok := sch.structural.Properties[root]; ok {
+		rs = &p
+	}
+	before, _ := live[root].(map[string]any)
+	after, has := obj[root].(map[string]any)
+	if !has && obj[root] != nil {
+		return
+	}
+	if heldUnder(before, rs) && !heldUnder(after, rs) {
+		obj[root] = nil
+	}
+}
+
+// heldUnder reports whether the object m holds a field some field set
+// counts: a value, an atomic list (empty too), an item of a granular list
+// (map or set), or an object, empty or not, that holds one. A granular list
+// with no items is in no field set, so it holds nothing up.
+func heldUnder(m map[string]any, s *structuralschema.Structural) bool {
+	for k, v := range m {
+		var cs *structuralschema.Structural
+		if s != nil {
+			if p, ok := s.Properties[k]; ok {
+				cs = &p
+			} else if s.AdditionalProperties != nil {
+				cs = s.AdditionalProperties.Structural
+			}
+		}
+		if held(v, cs) {
+			return true
+		}
+	}
+	return false
+}
+
+func held(v any, s *structuralschema.Structural) bool {
+	switch x := v.(type) {
+	case nil:
+		return false
+	case map[string]any:
+		return len(x) == 0 || heldUnder(x, s)
+	case []any:
+		if len(x) > 0 {
+			return true
+		}
+		return s == nil || s.Extensions.XListType == nil || *s.Extensions.XListType == "atomic"
+	default:
+		return true
+	}
 }

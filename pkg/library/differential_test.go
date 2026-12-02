@@ -140,6 +140,12 @@ func (s storeSide) get(name string) (*unstructured.Unstructured, error) {
 // out: the identity each generates, the clock, and the order of the
 // ownership records. What is left is everything a reader or a later write
 // depends on: the content, the generation, and who owns which field.
+// differentialStorage is the storage the differential suites' store side
+// keeps its objects in: the JSON storage, or the native one (the
+// native-columns plan, N5), whose writes are judged by static ownership
+// and which keeps no ownership records to compare.
+var differentialStorage = library.StorageJSON
+
 func comparable(t *testing.T, u *unstructured.Unstructured) map[string]any {
 	t.Helper()
 	if u == nil {
@@ -147,6 +153,9 @@ func comparable(t *testing.T, u *unstructured.Unstructured) map[string]any {
 	}
 	c := runtime.DeepCopyJSON(u.Object)
 	meta, _ := c["metadata"].(map[string]any)
+	if differentialStorage == library.StorageNative {
+		delete(meta, "managedFields")
+	}
 	for _, k := range []string{"uid", "resourceVersion", "creationTimestamp"} {
 		delete(meta, k)
 	}
@@ -219,7 +228,7 @@ func startDifferential(t *testing.T, crdFile string) (apiserverSide, storeSide) 
 	require.NoError(t, err)
 	sch, err := library.NewSchema(raw)
 	require.NoError(t, err)
-	st := pg.Store(t, library.Schemas{sch.GVK.GroupKind(): sch})
+	st := pg.StoreWith(t, library.Options{Schemas: library.Schemas{sch.GVK.GroupKind(): sch}, Storage: differentialStorage})
 
 	env := &envtest.Environment{CRDDirectoryPaths: []string{crdFile}, ErrorIfCRDPathMissing: true}
 	cfg, err := env.Start()
@@ -470,4 +479,23 @@ func TestIssueWritesMatchTheAPIServer(t *testing.T) {
 		}), "catalog-fanout", false)
 	})
 	_ = context.Background
+}
+
+// TestIssueWritesMatchTheAPIServerNative and the next are the differential
+// suites with the native storage on the store side (the native-columns
+// plan, N5: the main proof of the static rules on the real write path).
+func TestIssueWritesMatchTheAPIServerNative(t *testing.T) {
+	withNativeDifferential(t, TestIssueWritesMatchTheAPIServer)
+}
+
+// TestEveryKindsWritesMatchTheAPIServerNative is the kinds' suite native.
+func TestEveryKindsWritesMatchTheAPIServerNative(t *testing.T) {
+	withNativeDifferential(t, TestEveryKindsWritesMatchTheAPIServer)
+}
+
+func withNativeDifferential(t *testing.T, f func(*testing.T)) {
+	prev := differentialStorage
+	differentialStorage = library.StorageNative
+	t.Cleanup(func() { differentialStorage = prev })
+	f(t)
 }
