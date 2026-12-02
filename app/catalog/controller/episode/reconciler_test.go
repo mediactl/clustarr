@@ -498,7 +498,7 @@ func TestEpisodeReconcilerRealController(t *testing.T) {
 				got.Annotations = map[string]string{}
 			}
 			got.Annotations[k8s.AnnotationDeadLettered] = "clustarr.work.catalog.search.low.x@2026-09-23T12:00:00Z"
-			require.NoError(t, c.Patch(ctx, &got, patch))
+			require.NoError(t, c.Patch(ctx, &got, patch, client.FieldOwner(string(k8s.ManagerDLQProjector))))
 			require.Eventually(t, func() bool {
 				if err := c.Get(ctx, types.NamespacedName{Namespace: "ep-ns", Name: name}, &got); err != nil {
 					return false
@@ -525,7 +525,7 @@ func TestEpisodeReconcilerRealController(t *testing.T) {
 		require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "ep-ns", Name: "t1-show-s01e02-abc1234567"}, &mf))
 		mfPatch := client.MergeFrom(mf.DeepCopy())
 		mf.Spec.Original = new(false)
-		require.NoError(t, c.Patch(ctx, &mf, mfPatch))
+		require.NoError(t, c.Patch(ctx, &mf, mfPatch, client.FieldOwner(string(k8s.ManagerImportWorker))))
 		transcoded(t, "t1-show-s01e02")
 	})
 
@@ -863,7 +863,7 @@ func TestEpisodeReconcilerRealController(t *testing.T) {
 			before.Annotations = map[string]string{}
 		}
 		before.Annotations[k8s.AnnotationDeadLettered] = "clustarr.work.catalog.search.high.x@2026-09-23T12:00:00Z"
-		require.NoError(t, c.Patch(ctx, &before, patch))
+		require.NoError(t, c.Patch(ctx, &before, patch, client.FieldOwner(string(k8s.ManagerDLQProjector))))
 
 		var got catalogv1alpha1.Episode
 		require.Eventually(t, func() bool {
@@ -877,7 +877,7 @@ func TestEpisodeReconcilerRealController(t *testing.T) {
 
 		patch = client.MergeFrom(got.DeepCopy())
 		delete(got.Annotations, k8s.AnnotationDeadLettered)
-		require.NoError(t, c.Patch(ctx, &got, patch))
+		require.NoError(t, c.Patch(ctx, &got, patch, client.FieldOwner(string(k8s.ManagerDLQProjector))))
 		require.Eventually(t, func() bool {
 			if err := c.Get(ctx, types.NamespacedName{Namespace: "ep-ns", Name: "the-wire-s01e02"}, &got); err != nil {
 				return false
@@ -943,7 +943,7 @@ func TestEpisodeReconcilerRealController(t *testing.T) {
 		require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "ep-ns", Name: mf.Name}, &cur))
 		patch := client.MergeFrom(cur.DeepCopy())
 		cur.Spec.Original = new(false)
-		require.NoError(t, c.Patch(ctx, &cur, patch))
+		require.NoError(t, c.Patch(ctx, &cur, patch, client.FieldOwner(string(k8s.ManagerImportWorker))))
 		got = read("a transcoded Korean file must read Transcoded", func(e catalogv1alpha1.Episode) bool {
 			return e.Status.Phase == catalogv1alpha1.EpisodePhaseTranscoded
 		})

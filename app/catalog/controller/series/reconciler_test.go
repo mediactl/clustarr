@@ -395,7 +395,7 @@ func TestSeriesReconcilerRealController(t *testing.T) {
 		patch := client.MergeFrom(ep1091.DeepCopy())
 		falseVal := false
 		ep1091.Spec.Monitored = &falseVal
-		require.NoError(t, c.Patch(ctx, &ep1091, patch))
+		require.NoError(t, c.Patch(ctx, &ep1091, patch, client.FieldOwner(string(k8s.ManagerUI))))
 
 		// Force a second reconcile of the Series (a spec bump; a status-only
 		// patch would not pass seriesPredicate).
@@ -536,7 +536,7 @@ func TestSeriesReconcilerRealController(t *testing.T) {
 			before.Annotations = map[string]string{}
 		}
 		before.Annotations[k8s.AnnotationDeadLettered] = "clustarr.work.catalog.metadata.normal.x@2026-09-23T12:00:00Z"
-		require.NoError(t, c.Patch(ctx, &before, patch))
+		require.NoError(t, c.Patch(ctx, &before, patch, client.FieldOwner(string(k8s.ManagerDLQProjector))))
 
 		var got catalogv1alpha1.Series
 		require.Eventually(t, func() bool {
@@ -551,7 +551,7 @@ func TestSeriesReconcilerRealController(t *testing.T) {
 
 		patch = client.MergeFrom(got.DeepCopy())
 		delete(got.Annotations, k8s.AnnotationDeadLettered)
-		require.NoError(t, c.Patch(ctx, &got, patch))
+		require.NoError(t, c.Patch(ctx, &got, patch, client.FieldOwner(string(k8s.ManagerDLQProjector))))
 		require.Eventually(t, func() bool {
 			if err := c.Get(ctx, types.NamespacedName{Namespace: "series-ns", Name: "one-piece"}, &got); err != nil {
 				return false
@@ -1073,7 +1073,7 @@ func TestSeriesReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 		var withMissingRoot catalogv1alpha1.Series
 		require.NoError(t, c.Get(ctx, req.NamespacedName, &withMissingRoot))
 		withMissingRoot.Spec.RootFolderRef = "does-not-exist"
-		require.NoError(t, c.Update(ctx, &withMissingRoot))
+		require.NoError(t, c.Update(ctx, &withMissingRoot, client.FieldOwner(string(k8s.ManagerUI))))
 		require.Eventually(t, func() bool {
 			var got catalogv1alpha1.Series
 			if err := c.Get(ctx, req.NamespacedName, &got); err != nil {

@@ -143,7 +143,7 @@ func TestIssueReconcilerPublishesItemEvents(t *testing.T) {
 
 	// A spec edit is an update, announced once for its generation.
 	live.Spec.Monitored = new(bool)
-	require.NoError(t, c.Update(ctx, &live))
+	require.NoError(t, c.Update(ctx, &live, client.FieldOwner(string(k8s.ManagerUI))))
 	require.Eventually(t, func() bool {
 		var got catalogv1alpha1.Issue
 		return c.Get(ctx, key, &got) == nil && got.Generation == live.Generation && got.Spec.Monitored != nil
