@@ -551,8 +551,14 @@ func keptNumbers(bs []clustarrv1.BlockStatus, channels []clustarrv1.IPTVChannel)
 	return out
 }
 
-// owners reads each block's Lease: its holder while the Lease is live.
-func (r *Reconciler) owners(ctx context.Context, namespace string, bs []clustarrv1.BlockStatus, now time.Time) error {
+// owners reads each block's Lease: its holder while the Lease is live. It
+// answers the earliest instant a live Lease runs out (zero for none): a
+// Lease nobody renews changes no more, so no watch event says it expired,
+// and the provider's status names its owner until a pass at that instant
+// reads it gone (the ADR-0025 batch, C7: the informer's resync was the
+// only thing that came back for it).
+func (r *Reconciler) owners(ctx context.Context, namespace string, bs []clustarrv1.BlockStatus, now time.Time) (time.Time, error) {
+	var next time.Time
 	for i := range bs {
 		bs[i].Owner = ""
 		var l coordinationv1.Lease
@@ -561,16 +567,19 @@ func (r *Reconciler) owners(ctx context.Context, namespace string, bs []clustarr
 			continue
 		}
 		if err != nil {
-			return err
+			return time.Time{}, err
 		}
 		if l.Spec.HolderIdentity == nil || l.Spec.RenewTime == nil || l.Spec.LeaseDurationSeconds == nil {
 			continue
 		}
-		if l.Spec.RenewTime.Add(time.Duration(*l.Spec.LeaseDurationSeconds) * time.Second).After(now) {
+		if until := l.Spec.RenewTime.Add(time.Duration(*l.Spec.LeaseDurationSeconds) * time.Second); until.After(now) {
 			bs[i].Owner = *l.Spec.HolderIdentity
+			if next.IsZero() || until.Before(next) {
+				next = until
+			}
 		}
 	}
-	return nil
+	return next, nil
 }
 
 // tunerBlocks is the plan as the tuner takes it.

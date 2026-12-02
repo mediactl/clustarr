@@ -248,7 +248,14 @@ func (o Options) ManagerOptions(leaderElectionID string, leaderElect bool) ctrl.
 		// CacheTransform also shares the Episode and MediaFile conditions'
 		// strings, a value-preserving change (control-plane placement design
 		// §5.4.1).
-		Cache: cache.Options{DefaultTransform: CacheTransform},
+		//
+		// SyncPeriod 0: no informer resyncs (the ADR-0025 batch, C7). The
+		// default re-delivered every cached object about every ten hours,
+		// which quietly brought back any timed work a reconciler forgot to
+		// answer a due for; every one answers its own now
+		// (docs/claude/resync-audit-2026-12.md), and a resync of the library
+		// kinds would re-pass the whole library.
+		Cache: cache.Options{DefaultTransform: CacheTransform, SyncPeriod: new(time.Duration(0))},
 	}
 	opts.Client.FieldOwner = DefaultFieldOwner
 
