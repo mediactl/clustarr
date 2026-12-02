@@ -184,6 +184,9 @@ type Reconciler struct {
 	removalsIssued map[string]bool
 	ensured        map[string]bool
 	resyncWanted   map[types.NamespacedName]bool
+	// retireRefused names the clients whose old Deployment this manager's
+	// role may not delete, each warned of once (runsOnAsDeployment).
+	retireRefused map[types.NamespacedName]bool
 	// The fleet's books (fleet.go): the budget last written per engine,
 	// and since when a draining ordinal has held nothing.
 	budgetsWritten map[string]budgetOf
@@ -440,8 +443,11 @@ func (r *Reconciler) reconcileWorkload(
 		// The Deployment the engine ran as before it was a StatefulSet
 		// stops first: both would run under one identity, on one working
 		// area.
-		gone, err := r.retireDeployment(ctx, dc.Namespace, workloadName)
-		if err != nil {
+		gone, dep, err := r.retireDeployment(ctx, dc.Namespace, workloadName)
+		switch {
+		case apierrors.IsForbidden(err):
+			return r.runsOnAsDeployment(ctx, dc, dep, want, err)
+		case err != nil:
 			return 0, 0, 0, err
 		}
 		if !gone {
