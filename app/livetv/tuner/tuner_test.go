@@ -1096,10 +1096,15 @@ func TestACachedGuideOfAnotherSourceIsFetchedAgain(t *testing.T) {
 	cfg := config(p.srv.URL)
 	h := start(t, store, cfg)
 	h.fetched(t)
+	// Both caches: the second start serves and keeps the playlist's, and the
+	// first tuner writes each after its fetch is already on show (waiting
+	// for the guide's alone failed 10 runs in 30 under the race detector:
+	// the second start found no playlist, answered 404 and fetched one).
 	require.Eventually(t, func() bool {
-		_, err := store.Info(context.Background(), livetvstore.GuideCacheObject(key))
-		return err == nil
-	}, 2*time.Second, 10*time.Millisecond)
+		_, e1 := store.Info(context.Background(), livetvstore.PlaylistObject(key))
+		_, e2 := store.Info(context.Background(), livetvstore.GuideCacheObject(key))
+		return e1 == nil && e2 == nil
+	}, 5*time.Second, 10*time.Millisecond)
 	playlists := p.count("/get.php")
 	other := cfg
 	other.GuideURL = guideURL(p)
