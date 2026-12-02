@@ -183,6 +183,16 @@ var (
 	// that keeps failing, retried by its error path).
 	AuditStuckKeys = newGaugeVec("clustarr_audit_stuck_keys",
 		"Keys the remediation pacer's audit lane leaves for a period after three releases whose passes never stamped audited_at.")
+	// AuditOnDemandMissesTotal counts the on-demand audit's misses (C9): a
+	// pass the on-demand lane alone brought about, on a key not due, that
+	// wrote -- what the requested start's passes left undone -- by kind and
+	// the planner that wrote first. Each is also drift.
+	AuditOnDemandMissesTotal = newCounterVec("clustarr_audit_ondemand_misses_total",
+		"Writes the on-demand audit's passes made on keys not due: what a requested start left undone, by kind and planner.", "kind", "planner")
+	// AuditOnDemandRemaining is the keys the on-demand audit has still to
+	// release (C9): zero is done, or none requested.
+	AuditOnDemandRemaining = newGaugeVec("clustarr_audit_ondemand_remaining",
+		"Keys the remediation pacer's on-demand audit has still to release; 0 when it is done or none was requested.")
 	// AuditPeriodSeconds is the audit lane's period (--audit-period).
 	AuditPeriodSeconds = newGaugeVec("clustarr_audit_period_seconds",
 		"The remediation pacer's audit period in seconds: every key is audited once per period.")

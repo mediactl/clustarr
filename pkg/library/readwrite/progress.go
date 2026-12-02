@@ -785,6 +785,48 @@ func (p *Progress) AuditStats(ctx context.Context) (oldest time.Time, keys int, 
 	return oldest, int(estimate), nil
 }
 
+// KeysAfter is up to limit passed keys after after, in key order: the
+// on-demand audit's walk (C9).
+func (p *Progress) KeysAfter(ctx context.Context, after Key, limit int) ([]Key, error) {
+	return p.keys(ctx, "the keys the on-demand audit walks", `
+SELECT kind, namespace, name FROM library.progress
+WHERE uid <> '' AND (kind, namespace, name) > ($1, $2, $3)
+ORDER BY kind, namespace, name LIMIT $4`, after.Kind, after.Namespace, after.Name, limit)
+}
+
+// RequestAudit asks the leader's pacer for an on-demand audit, now (C9;
+// `manager library audit`): a request made while one runs restarts it.
+func (p *Progress) RequestAudit(ctx context.Context) error {
+	if _, err := p.DB.ExecContext(ctx, `
+INSERT INTO library.audit_request (one, requested_at) VALUES (true, clock_timestamp())
+ON CONFLICT (one) DO UPDATE SET requested_at = EXCLUDED.requested_at`); err != nil {
+		return fmt.Errorf("library: request an audit: %w", err)
+	}
+	return nil
+}
+
+// AuditRequested is the latest on-demand audit request and whether it is
+// still to run: none recorded as run at or after it.
+func (p *Progress) AuditRequested(ctx context.Context) (at time.Time, pending bool, err error) {
+	var done sql.NullTime
+	switch err := p.DB.QueryRowContext(ctx, `SELECT requested_at, done_at FROM library.audit_request`).Scan(&at, &done); {
+	case errors.Is(err, sql.ErrNoRows):
+		return time.Time{}, false, nil
+	case err != nil:
+		return time.Time{}, false, fmt.Errorf("library: read the audit request: %w", err)
+	}
+	return at, !done.Valid || done.Time.Before(at), nil
+}
+
+// AuditFinished records the on-demand audit requested at at as run; a
+// newer request made meanwhile stays pending.
+func (p *Progress) AuditFinished(ctx context.Context, at time.Time) error {
+	if _, err := p.DB.ExecContext(ctx, `UPDATE library.audit_request SET done_at = $1 WHERE requested_at = $1`, at); err != nil {
+		return fmt.Errorf("library: record the audit as run: %w", err)
+	}
+	return nil
+}
+
 func (p *Progress) keys(ctx context.Context, what, q string, args ...any) ([]Key, error) {
 	rows, err := p.DB.QueryContext(ctx, q, args...)
 	if err != nil {

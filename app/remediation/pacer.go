@@ -38,9 +38,11 @@ import (
 //     whatever the audit period, once per process;
 //   - the audit lane visits every key once per audit period, the longest
 //     unaudited first: its writes are drift (C4);
-//   - C9's on-demand lane.
+//   - the on-demand lane (C9) runs every passed key once, at the fan-out's
+//     live rate, when `manager library audit` asks: a deliberate start's
+//     evidence the same hour. It goes ahead of the other two, which wait.
 //
-// Both lanes together run at most a key a second, the version lane first;
+// The version and audit lanes together run at most a key a second, the version lane first;
 // a lane's credit is capped, so a start never bursts and time the pacer did
 // not run is never made up. It yields to the fan-out.
 const (
@@ -57,12 +59,16 @@ const (
 	// DefaultAuditPeriod is the audit lane's period (--audit-period): every
 	// key once a day; the audit-age line is 1.5 periods.
 	DefaultAuditPeriod = 24 * time.Hour
+	// onDemandRate is the on-demand lane's keys a second: the fan-out's
+	// live rate (about 50 minutes at talos's size).
+	onDemandRate = fanOutRate
 )
 
 // Pacer lane labels (clustarr_pacer_passes_total's lane).
 const (
-	laneVersion = "version"
-	laneAudit   = "audit"
+	laneVersion  = "version"
+	laneAudit    = "audit"
+	laneOnDemand = "ondemand"
 	// pacerStuckAfter is how many releases of one key within half a period
 	// the audit lane makes before it leaves the key a whole period: a key
 	// whose pass keeps failing keeps its old audited_at, stays first in the
@@ -72,7 +78,7 @@ const (
 
 // laneTrigger is each lane's trigger: the audit lane's passes are the
 // drift line's (C4); the version lane's write by design.
-var laneTrigger = map[string]string{laneVersion: TriggerVersion, laneAudit: TriggerPacer}
+var laneTrigger = map[string]string{laneVersion: TriggerVersion, laneAudit: TriggerPacer, laneOnDemand: TriggerAudit}
 
 // PacerReader is what the pacer reads of the progress rows (the manager's
 // storeStart).
@@ -84,6 +90,15 @@ type PacerReader interface {
 	AuditNext(ctx context.Context, limit int) ([]Key, error)
 	// AuditStats is the oldest audit and the estimated number of keys.
 	AuditStats(ctx context.Context) (oldest time.Time, keys int, err error)
+	// AuditRequested is the latest on-demand audit request (`manager
+	// library audit`) and whether it is still to run: no finish recorded
+	// at or after it.
+	AuditRequested(ctx context.Context) (at time.Time, pending bool, err error)
+	// AuditFinished records the on-demand audit requested at at as run.
+	AuditFinished(ctx context.Context, at time.Time) error
+	// KeysAfter is up to limit passed keys after after, in key order: the
+	// on-demand lane's walk.
+	KeysAfter(ctx context.Context, after Key, limit int) ([]Key, error)
 }
 
 // Pacer is the loop's pacer: a source tagged TriggerPacer.
@@ -109,6 +124,19 @@ type Pacer struct {
 	recent        map[Key]time.Time
 	statsAt       time.Time
 	versionsByKey map[KeyKind]string
+	// od is the on-demand audit in progress: zero at, none.
+	od onDemand
+}
+
+// onDemand is one on-demand audit's walk: the request it runs, where its
+// key-order walk is, and how many it released of the keys there were.
+type onDemand struct {
+	at       time.Time
+	after    Key
+	buf      []Key
+	walked   bool
+	released int
+	total    int
 }
 
 var _ source.TypedSource[Key] = (*Pacer)(nil)
@@ -194,6 +222,12 @@ func (p *Pacer) tick(ctx context.Context, q workqueue.TypedRateLimitingInterface
 	}
 	metrics.AuditStuckKeys.WithLabelValues().Set(float64(len(p.stuck)))
 	if p.fanOut.Pending() > 0 {
+		return
+	}
+	if !p.od.at.IsZero() {
+		// The on-demand audit goes first; the other lanes wait and earn no
+		// credit meanwhile.
+		p.onDemandTick(ctx, q, now)
 		return
 	}
 	version, audit := p.rates()
@@ -309,9 +343,64 @@ func (p *Pacer) release(q workqueue.TypedRateLimitingInterface[Key], k Key, lane
 	metrics.PacerPassesTotal.WithLabelValues(lane).Inc()
 }
 
-// stats reads the key count the rates need and the oldest audit.
+// onDemandTick releases the on-demand audit's next onDemandRate keys in
+// key order, and at the walk's end records the request as run.
+func (p *Pacer) onDemandTick(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key], now time.Time) {
+	for n := 0; n < onDemandRate && !p.od.walked; {
+		if len(p.od.buf) == 0 {
+			page, err := p.reader.KeysAfter(ctx, p.od.after, pacerPage)
+			if err != nil {
+				logging.FromContext(ctx).Warn("remediation: the on-demand audit could not read its next keys; read again", "err", err)
+				return
+			}
+			if len(page) == 0 {
+				p.od.walked = true
+				break
+			}
+			p.od.after = page[len(page)-1]
+			p.od.buf = page
+		}
+		k := p.od.buf[0]
+		p.od.buf = p.od.buf[1:]
+		p.release(q, k, laneOnDemand, now)
+		p.od.released++
+		n++
+	}
+	metrics.AuditOnDemandRemaining.WithLabelValues().Set(float64(max(0, p.od.total-p.od.released)))
+	if !p.od.walked {
+		return
+	}
+	if err := p.reader.AuditFinished(ctx, p.od.at); err != nil {
+		logging.FromContext(ctx).Warn("remediation: the on-demand audit could not record its end; recorded again", "err", err)
+		return
+	}
+	logging.FromContext(ctx).Info("remediation: the on-demand audit released every key; its misses are clustarr_audit_ondemand_misses_total",
+		"requestedAt", p.od.at, "keys", p.od.released)
+	p.od = onDemand{}
+	metrics.AuditOnDemandRemaining.WithLabelValues().Set(0)
+}
+
+// pollAudit starts the on-demand audit a pending request asks for.
+func (p *Pacer) pollAudit(ctx context.Context) {
+	at, pending, err := p.reader.AuditRequested(ctx)
+	if err != nil {
+		logging.FromContext(ctx).Warn("remediation: the pacer could not read the on-demand audit request; read again in a minute", "err", err)
+		return
+	}
+	if !pending || at.Equal(p.od.at) {
+		return
+	}
+	// A newer request restarts the walk from the first key.
+	p.od = onDemand{at: at, total: p.keys}
+	metrics.AuditOnDemandRemaining.WithLabelValues().Set(float64(p.keys))
+	logging.FromContext(ctx).Info("remediation: an on-demand audit was requested; every key passes at the live rate", "requestedAt", at, "keys", p.keys)
+}
+
+// stats reads the key count the rates need and the oldest audit, and the
+// on-demand audit's request.
 func (p *Pacer) stats(ctx context.Context, now time.Time) {
 	p.statsAt = now
+	defer p.pollAudit(ctx)
 	oldest, keys, err := p.reader.AuditStats(ctx)
 	if err != nil {
 		logging.FromContext(ctx).Warn("remediation: the pacer could not read its counts; read again in a minute", "err", err)

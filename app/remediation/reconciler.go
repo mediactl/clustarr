@@ -245,6 +245,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	r.wakes.ended(ctx, k, began, info, reconcileResult{after: res.RequeueAfter, timed: timed}, err, now)
 	if planner, drifted := driftOf(Triggers(ctx), dueBefore, now, info); drifted && err == nil {
 		countDrift(ctx, k, planner, driftAuditWrote, info.fields)
+		if onDemandMiss(Triggers(ctx)) {
+			metrics.AuditOnDemandMissesTotal.WithLabelValues(string(k.Kind), planner).Inc()
+		}
 	}
 	r.auditIndex(ctx, info)
 	// A due beyond the loader's window is on the key's progress row now

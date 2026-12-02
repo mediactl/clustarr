@@ -266,6 +266,15 @@ CREATE INDEX IF NOT EXISTS progress_next_due ON library.progress (next_due) WHER
 ALTER TABLE library.progress ADD COLUMN IF NOT EXISTS parents text[] NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS progress_audited ON library.progress (audited_at NULLS FIRST);
 
+-- audit_request: the on-demand audit (the ADR-0025 batch, C9). One row:
+-- 'manager library audit' writes requested_at; the leader's pacer reads it
+-- once a minute, passes every key once and stamps done_at.
+CREATE TABLE IF NOT EXISTS library.audit_request (
+	one          boolean PRIMARY KEY DEFAULT true CHECK (one),
+	requested_at timestamptz NOT NULL,
+	done_at      timestamptz
+);
+
 -- The change feed: one entry per write. body is the object as it was, kept
 -- for a delete only (the row is gone).
 CREATE TABLE IF NOT EXISTS library.change (
