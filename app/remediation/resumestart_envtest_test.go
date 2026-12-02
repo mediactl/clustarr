@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -110,6 +111,8 @@ type runOpts struct {
 	flushEvery  time.Duration
 	flushAtStop bool
 	shutdown    time.Duration
+	// start, when set, wraps the store's start reader.
+	start func(remediation.StartReader) remediation.StartReader
 }
 
 // runWith is run as o says, with the progress writer.
@@ -168,6 +171,9 @@ func (r *resumeRig) runWith(o runOpts) (*remediation.Reconciler, *readwrite.Prog
 		p.LastWrite = func() bool { return false } // a crash: nothing written at the stop
 	}
 	loopR.Progress, loopR.Start = remediationmanager.StoreProgress(p), remediationmanager.StoreStart(p, r.store)
+	if o.start != nil {
+		loopR.Start = o.start(loopR.Start)
+	}
 	loopR.Library = r.store
 	r.store.ObserveLists(loopR.ListObserver())
 	require.NoError(t, loopR.SetupWithManager(mgr))
@@ -520,4 +526,122 @@ func TestAResumedStartDuringAnIndexRebuildWaits(t *testing.T) {
 	_, _, plan := second.Reckoned()
 	assert.Contains(t, plan, remediation.Key{Kind: remediation.KindMediaFile, Namespace: ns, Name: inflight.Name},
 		"the plan read the in-flight index while it was being rebuilt")
+}
+
+// counted sums a counter vector's series whose labels hold match's.
+func counted(t *testing.T, c prometheus.Collector, match map[string]string) float64 {
+	t.Helper()
+	ch := make(chan prometheus.Metric, 512)
+	go func() { c.Collect(ch); close(ch) }()
+	total := 0.0
+	for m := range ch {
+		var d dto.Metric
+		require.NoError(t, m.Write(&d))
+		labels := map[string]string{}
+		for _, l := range d.GetLabel() {
+			labels[l.GetName()] = l.GetValue()
+		}
+		ok := true
+		for k, v := range match {
+			ok = ok && labels[k] == v
+		}
+		if ok {
+			total += d.GetCounter().GetValue()
+		}
+	}
+	return total
+}
+
+// slowStart is a start reader whose cursors are read late or not at all.
+type slowStart struct {
+	remediation.StartReader
+	delay time.Duration
+	fail  bool
+}
+
+func (s slowStart) Cursors(ctx context.Context) (map[string]remediation.StoredCursor, error) {
+	select {
+	case <-time.After(s.delay):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if s.fail {
+		return nil, errors.New("the progress tables could not be read")
+	}
+	return s.StartReader.Cursors(ctx)
+}
+
+// TestAStartWhoseReckoningFailsPassesEveryKey (D5): a resumed start whose
+// reckoning cannot be read, or is read only after the first passes stopped
+// waiting for it, passes every key of the kind -- a whole pass, the one a
+// start without its records owes -- and counts the reason.
+func TestAStartWhoseReckoningFailsPassesEveryKey(t *testing.T) {
+	for _, tc := range []struct {
+		reason string
+		start  slowStart
+	}{
+		{"reckon_failed", slowStart{fail: true}},
+		{"reckon_late", slowStart{delay: 70 * time.Second}},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			r := newResumeRig(t)
+			ns := "fallback-" + strings.ReplaceAll(tc.reason, "_", "-")
+			files := []types.NamespacedName{r.file(ns, "a"), r.file(ns, "b"), r.file(ns, "c")}
+			began := time.Now()
+			_, stop := r.run(remediation.StartFull)
+			r.settled(began)
+			stop()
+
+			before := map[string]int{}
+			for _, nn := range files {
+				before[nn.Name] = r.passes(nn.Name)
+			}
+			fallbacks := counted(t, metrics.StartFallbackTotal, map[string]string{"reason": tc.reason})
+			_, _, _ = r.runWith(runOpts{mode: remediation.StartResume, flushEvery: 20 * time.Millisecond, flushAtStop: true,
+				start: func(s remediation.StartReader) remediation.StartReader { tc.start.StartReader = s; return tc.start }})
+			for _, nn := range files {
+				require.Eventually(t, func() bool { return r.passes(nn.Name) > before[nn.Name] }, 3*time.Minute, 100*time.Millisecond,
+					"the fallen-back start never passed %s", nn.Name)
+			}
+			assert.Greater(t, counted(t, metrics.StartFallbackTotal, map[string]string{"reason": tc.reason}), fallbacks,
+				"the fallback's reason was not counted")
+		})
+	}
+}
+
+// TestALostCursorCatchesUpWithoutAWholePass (D10's lost-cursor case; A1-2):
+// a floor behind the feed's trim, with a change and a delete made past it,
+// catches up -- the change by version, the delete by the anti-join -- and
+// is counted, with no pass of the whole kind.
+func TestALostCursorCatchesUpWithoutAWholePass(t *testing.T) {
+	r := newResumeRig(t)
+	const ns = "lost-cursor"
+	changed, gone, quiet := r.file(ns, "changed"), r.file(ns, "gone"), r.file(ns, "quiet")
+	began := time.Now()
+	_, stop := r.run(remediation.StartFull)
+	r.settled(began)
+	stop()
+
+	r.e.Annotate(t, changed, catalogv1alpha1.AnnotationUpgradeable, "true")
+	mf := &catalogv1alpha1.MediaFile{}
+	mf.Namespace, mf.Name = gone.Namespace, gone.Name
+	require.NoError(t, r.e.Admin.Delete(r.ctx, mf))
+	require.NoError(t, r.store.Trim(r.ctx, 0)) // the floor is now behind the trim
+
+	catchups := counted(t, metrics.LibraryFeedCatchups, map[string]string{"kind": "MediaFile"})
+	fallbacks := counted(t, metrics.StartFallbackTotal, nil)
+	quietBefore := r.passes(quiet.Name)
+	second, _ := r.run(remediation.StartResume)
+	require.Eventually(t, func() bool { made, _, _ := second.Reckoned(); return made }, 30*time.Second, 20*time.Millisecond)
+	_, _, plan := second.Reckoned()
+	key := func(nn types.NamespacedName) remediation.Key {
+		return remediation.Key{Kind: remediation.KindMediaFile, Namespace: nn.Namespace, Name: nn.Name}
+	}
+	assert.Contains(t, plan, key(changed), "the change behind the trim was not caught up")
+	assert.Contains(t, plan, key(gone), "the delete behind the trim was not found by the anti-join")
+	assert.NotContains(t, plan, key(quiet))
+	assert.Greater(t, counted(t, metrics.LibraryFeedCatchups, map[string]string{"kind": "MediaFile"}), catchups, "the catch-up was not counted")
+	assert.Equal(t, fallbacks, counted(t, metrics.StartFallbackTotal, nil), "the lost cursor fell back to a whole pass")
+	time.Sleep(3 * time.Second)
+	assert.Equal(t, quietBefore, r.passes(quiet.Name), "the quiet file was passed: a whole pass of the kind")
 }
