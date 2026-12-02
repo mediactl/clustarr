@@ -145,3 +145,10 @@ func (s *Schema) DefaultForTest(u *unstructured.Unstructured) *unstructured.Unst
 	applyDefaults(c.Object, s.structural)
 	return c
 }
+
+// WithMutateForTest is o, its conversion changing each object with f
+// before it is written: the checks must name what f changed.
+func WithMutateForTest(o ConvertOptions, f func(*unstructured.Unstructured)) ConvertOptions {
+	o.mutate = f
+	return o
+}
