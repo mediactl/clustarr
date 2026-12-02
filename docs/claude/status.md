@@ -753,11 +753,19 @@ and Episodes, as a document with the provider's guid rules; and the
 Movie, Series or Episode, through `Reconciler.OnPassed`, and which posts what
 moved). `--plex-library-url`; chart `manager.plexLibrary.enabled`, which the
 chart refuses without `cluster-plex.plex.clustarr.source: push` and the
-reverse. Next, in order: a cluster-plex chart in `Chart.yaml` that carries
-`source` (the vendored 0.4.1 does not), a run of both halves on kind (a
-transcode's new tracks reaching Plex's rows; a sync after "Scan library"),
-the cutover on talos, then the deletion of cluster-plex's watch,
-`CLUSTARR_LIBRARY_DSN` and its read-only role.
+reverse. **Run against a real cluster-plex and a stock PMS on a kind rig,
+2026-12-02** (`TestALivePlexTakesTheLibrary`, the client and the document
+builder as the poster uses them; cluster-plex's design, "As built"): a
+posted file's rows and streams, a transcode's new tracks on the same media
+row, a sync, ratings and a refresh, "Scan library" asking for a sync, a
+delete. Not run: the poster inside a running manager against the library
+store (its wiring is held by `TestTheLoopsPassesReachThePlexPoster` and its
+reads by fakes), which waits for `test/e2e` or the cutover's rehearsal.
+Next, in order: a clustarr chart cut whose cluster-plex dependency carries
+`source` (the repo's `Chart.yaml` stays at 0.4.1, as it does between
+releases), the poster in `test/e2e` with a stand-in receiver, the cutover
+on talos, then the deletion of cluster-plex's watch, `CLUSTARR_LIBRARY_DSN`
+and its read-only role.
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,

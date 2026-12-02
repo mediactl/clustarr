@@ -8,8 +8,11 @@ posts to cluster-plex *instead* of cluster-plex pulling clustarr CRDs"; of the m
 one exception, and ADR-0024's "the tables are a contract with cluster-plex", which ends at
 the cutover. **Built:** cluster-plex's routes and its `source: push` (its aea2aa6), and here the
 client, the documents, the poster, `--plex-library-url` and the chart's
-`manager.plexLibrary`. **Not done:** a run of the two halves together (kind), the
-cutover. Nothing is deployed; the poster is off by default.
+`manager.plexLibrary`. **Run together on a kind rig, 2026-12-02:** the client and the
+document builder against a real cluster-plex and a stock PMS (a post, a transcode's new
+tracks, a sync, ratings and a refresh, a scan, a delete; `TestALivePlexTakesTheLibrary`).
+**Not done:** the poster inside a running manager against the library store, the cutover.
+Nothing is deployed; the poster is off by default.
 
 ## Context
 
