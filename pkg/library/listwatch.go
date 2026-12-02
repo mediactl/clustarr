@@ -19,7 +19,6 @@ package library
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,8 +37,6 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-
-	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
 // ListerWatcher feeds an informer of one library kind from the store: a list
@@ -416,55 +413,28 @@ func (w *watcher) bookmark(version int64, initialEnd bool) (runtime.Object, erro
 // initial events at the snapshot's sequence number.
 func (w *watcher) sendInitial(ctx context.Context) (int64, bool) {
 	sch := w.lw.sch
-	tx, err := w.lw.store.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	if err != nil {
-		w.fail(ctx, fmt.Errorf("library: list %s: %w", sch.GVK.Kind, err))
-		return 0, false
-	}
-	defer func() { _ = tx.Rollback() }()
-	var head int64
-	if err := tx.QueryRowContext(ctx, `SELECT seq FROM library.head WHERE kind = $1`, sch.GVK.Kind).Scan(&head); err != nil {
-		w.fail(ctx, fmt.Errorf("library: list %s: %w", sch.GVK.Kind, err))
-		return 0, false
-	}
-	managed := `managed`
-	if w.lw.omitManaged {
-		managed = `NULL::jsonb`
-	}
-	query := `SELECT namespace, name, version, ` + objectSQL("") + `, ` + managed + ` FROM library.` + sch.Table
-	var args []any
-	if w.lw.namespace != "" {
-		query += ` WHERE namespace = $1`
-		args = append(args, w.lw.namespace)
-	}
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		w.fail(ctx, fmt.Errorf("library: list %s: %w", sch.GVK.Kind, err))
-		return 0, false
-	}
-	defer func() { _ = rows.Close() }()
-	read := 0
-	defer func() { metrics.LibraryListRows.WithLabelValues(sch.GVK.Kind).Add(float64(read)) }()
 	observer, cause := w.lw.listing()
 	if observer != nil {
 		observer.ListBegan(sch.GVK.Kind, cause)
 	}
-	for rows.Next() {
-		var raw Raw
-		if err := rows.Scan(&raw.Namespace, &raw.Name, &raw.Version, &raw.Body, &raw.Managed); err != nil {
-			w.fail(ctx, fmt.Errorf("library: list %s: %w", sch.GVK.Kind, err))
-			return 0, false
-		}
-		read++
+	// The rows and the head come from one snapshot (scan), so the watch
+	// follows from exactly the version the objects sent are at.
+	stopped := false
+	head, err := w.lw.store.scan(ctx, sch, w.lw.namespace, selection{}, !w.lw.omitManaged, func(raw Raw) error {
 		if observer != nil {
 			observer.ListKey(sch.GVK.Kind, raw.Namespace, raw.Name, raw.Version) // before the object is sent
 		}
 		if !w.emit(ctx, watch.Added, raw) {
-			return 0, false
+			stopped = true
+			return errStopped
 		}
+		return nil
+	})
+	if stopped {
+		return 0, false
 	}
-	if err := rows.Err(); err != nil {
-		w.fail(ctx, fmt.Errorf("library: list %s: %w", sch.GVK.Kind, err))
+	if err != nil {
+		w.fail(ctx, err)
 		return 0, false
 	}
 	if observer != nil {
@@ -477,6 +447,9 @@ func (w *watcher) sendInitial(ctx context.Context) (int64, bool) {
 	}
 	return head, w.send(ctx, watch.Event{Type: watch.Bookmark, Object: b})
 }
+
+// errStopped ends a scan whose reader has gone.
+var errStopped = errors.New("library: the watch stopped")
 
 // emit sends one object as an event, when the watch's selectors take it.
 func (w *watcher) emit(ctx context.Context, typ watch.EventType, raw Raw) bool {

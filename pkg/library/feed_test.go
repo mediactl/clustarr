@@ -22,7 +22,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"slices"
+	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -40,6 +43,15 @@ import (
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
+
+// eachStorage runs f against a store of each storage.
+func eachStorage(t *testing.T, f func(t *testing.T, st *library.Store, storage library.Storage)) {
+	for _, storage := range []library.Storage{library.StorageJSON, library.StorageNative} {
+		t.Run(fmt.Sprintf("%q", storage), func(t *testing.T) {
+			f(t, librarytest.Start(t).StoreWith(t, library.Options{Storage: storage}), storage)
+		})
+	}
+}
 
 func issueSchema(t *testing.T, st *library.Store) *library.Schema {
 	t.Helper()
@@ -74,7 +86,10 @@ func catalogScheme(t *testing.T) *runtime.Scheme {
 // the trigger (a sequence in its place) the second write commits first and
 // the assertion that it is still waiting fails.
 func TestTheFeedIsInCommitOrder(t *testing.T) {
-	st := librarytest.Start(t).Store(t, nil)
+	eachStorage(t, theFeedIsInCommitOrder)
+}
+
+func theFeedIsInCommitOrder(t *testing.T, st *library.Store, storage library.Storage) {
 	sch := issueSchema(t, st)
 	ctx := t.Context()
 	for _, n := range []string{"a", "b"} {
@@ -88,7 +103,11 @@ func TestTheFeedIsInCommitOrder(t *testing.T) {
 	held, err := st.DB().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = held.Rollback() }()
-	_, err = held.ExecContext(ctx, `UPDATE library.issue SET body = jsonb_set(body, '{metadata,labels}', '{"n":"1"}') WHERE name = 'a'`)
+	held1 := `UPDATE library.issue SET body = jsonb_set(body, '{metadata,labels}', '{"n":"1"}') WHERE name = 'a'`
+	if storage == library.StorageNative {
+		held1 = `UPDATE library.issue SET spec_number = '9' WHERE name = 'a' AND deleted_seq IS NULL`
+	}
+	_, err = held.ExecContext(ctx, held1)
 	require.NoError(t, err)
 
 	// The second, to another object, by the store.
@@ -123,7 +142,10 @@ func TestTheFeedIsInCommitOrder(t *testing.T) {
 // list again: when the writers stop, the informer holds exactly what the
 // table does, at the same versions.
 func TestAnInformerOnTheStoreMissesNothing(t *testing.T) {
-	st := librarytest.Start(t).Store(t, nil)
+	eachStorage(t, anInformerOnTheStoreMissesNothing)
+}
+
+func anInformerOnTheStoreMissesNothing(t *testing.T, st *library.Store, _ library.Storage) {
 	st.PollInterval = 200 * time.Millisecond
 	sch := issueSchema(t, st)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -157,7 +179,7 @@ func TestAnInformerOnTheStoreMissesNothing(t *testing.T) {
 					applied := newIssue(name)
 					delete(applied.Object, "spec")
 					applied.Object["status"] = map[string]any{"title": fmt.Sprintf("%d-%d", w, i)}
-					_, err = st.Apply(ctx, applied, fmt.Sprintf("writer-%d", w), true, true)
+					_, err = st.Apply(ctx, applied, "catalog-fanout", true, true) // the title's owner
 				}
 				if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsAlreadyExists(err) {
 					t.Errorf("writer %d: %v", w, err)
@@ -199,7 +221,10 @@ func TestAnInformerOnTheStoreMissesNothing(t *testing.T) {
 // object as an Added event, a bookmark that ends them at the snapshot's
 // sequence number, then the changes after it.
 func TestAWatchSendsItsInitialEventsThenFollows(t *testing.T) {
-	st := librarytest.Start(t).Store(t, nil)
+	eachStorage(t, aWatchSendsItsInitialEventsThenFollows)
+}
+
+func aWatchSendsItsInitialEventsThenFollows(t *testing.T, st *library.Store, _ library.Storage) {
 	st.PollInterval = 200 * time.Millisecond
 	sch := issueSchema(t, st)
 	ctx := t.Context()
@@ -281,7 +306,10 @@ func (l *listsSeen) ListEnded(kind string, version int64) {
 // follows a watch refused as behind the feed's trim says so. A list-watcher
 // the wiring did not make (a client's own watch) is not told of.
 func TestAnInformersListsAreToldBeforeTheyAreHandedOver(t *testing.T) {
-	st := librarytest.Start(t).Store(t, nil)
+	eachStorage(t, anInformersListsAreToldBeforeTheyAreHandedOver)
+}
+
+func anInformersListsAreToldBeforeTheyAreHandedOver(t *testing.T, st *library.Store, _ library.Storage) {
 	sch := issueSchema(t, st)
 	ctx := t.Context()
 	for _, n := range []string{"a", "b"} {
@@ -295,7 +323,9 @@ func TestAnInformersListsAreToldBeforeTheyAreHandedOver(t *testing.T) {
 
 	_, err := lw.ListWithContext(ctx, metav1.ListOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"began Issue first", "key a@1", "key b@2", "ended Issue 2"}, seen.take())
+	// The keys come in the storage's order: the JSON rows' or the native
+	// storage's uids'.
+	assert.Equal(t, []string{"began Issue first", "key a@1", "key b@2", "ended Issue 2"}, keysSorted(seen.take()))
 
 	// The watch-list: each key is told before its object is sent.
 	yes := true
@@ -325,7 +355,7 @@ func TestAnInformersListsAreToldBeforeTheyAreHandedOver(t *testing.T) {
 	require.Error(t, err, "a watch behind the feed's trim was served")
 	_, err = lw.ListWithContext(ctx, metav1.ListOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"began Issue expired", "key a@1", "key b@2", "key c@3", "ended Issue 3"}, seen.take())
+	assert.Equal(t, []string{"began Issue expired", "key a@1", "key b@2", "key c@3", "ended Issue 3"}, keysSorted(seen.take()))
 
 	// A list-watcher the wiring did not make.
 	own, err := st.ListerWatcher(sch, catalogScheme(t), "")
@@ -333,4 +363,90 @@ func TestAnInformersListsAreToldBeforeTheyAreHandedOver(t *testing.T) {
 	_, err = own.ListWithContext(ctx, metav1.ListOptions{})
 	require.NoError(t, err)
 	assert.Empty(t, seen.take(), "a list no informer asked for was told of")
+}
+
+// keysSorted is a list's log with its key lines in name order.
+func keysSorted(log []string) []string {
+	out := slices.Clone(log)
+	var keys []string
+	for _, l := range out {
+		if strings.HasPrefix(l, "key ") {
+			keys = append(keys, l)
+		}
+	}
+	sort.Strings(keys)
+	i := 0
+	for j, l := range out {
+		if strings.HasPrefix(l, "key ") {
+			out[j] = keys[i]
+			i++
+		}
+	}
+	return out
+}
+
+// TestATrimPurgesTheGoneRowsItPasses: under the native storage a delete
+// keeps its row (the feed tells of it from there) until a trim raises the
+// floor past it; that trim purges the row and its children in the floor's
+// transaction and writes no change, and a delete after it waits for the
+// next.
+func TestATrimPurgesTheGoneRowsItPasses(t *testing.T) {
+	st := librarytest.Start(t).StoreWith(t, library.Options{Storage: library.StorageNative})
+	sch := issueSchema(t, st)
+	ctx := t.Context()
+	db := st.DB()
+	count := func(q string) int {
+		t.Helper()
+		var n int
+		require.NoError(t, db.QueryRowContext(ctx, q).Scan(&n))
+		return n
+	}
+	for _, n := range []string{"a", "b"} {
+		u := newIssue(n)
+		u.SetLabels(map[string]string{"tier": n})
+		_, err := st.Create(ctx, u, "clustarr")
+		require.NoError(t, err)
+	}
+	require.NoError(t, st.Delete(ctx, sch, "default", "a", library.Preconditions{}))
+	require.Equal(t, 2, count(`SELECT count(*) FROM library.issue`), "the deleted row stays until a trim passes it")
+
+	require.NoError(t, st.Trim(ctx, 0))
+	assert.Equal(t, 0, count(`SELECT count(*) FROM library.issue WHERE name = 'a'`), "the trim purged the row it passed")
+	assert.Equal(t, 1, count(`SELECT count(*) FROM library.issue__labels`), "and its children")
+	assert.Equal(t, 1, count(`SELECT count(*) FROM library.issue WHERE name = 'b' AND deleted_seq IS NULL`))
+	assert.Equal(t, 0, count(`SELECT count(*) FROM library.change WHERE kind = 'Issue'`), "the trim took the feed; the purge added nothing")
+
+	require.NoError(t, st.Delete(ctx, sch, "default", "b", library.Preconditions{}))
+	assert.Equal(t, 1, count(`SELECT count(*) FROM library.issue WHERE name = 'b'`), "a delete after the trim waits for the next")
+	gone, _, err := st.Changes(ctx, sch, int64(count(`SELECT floor FROM library.head WHERE kind = 'Issue'`)))
+	require.NoError(t, err)
+	require.Len(t, gone, 1)
+	assert.Equal(t, byte('D'), gone[0].Op)
+	assert.Equal(t, "b", gone[0].Name)
+}
+
+// TestANativeFeedTellsARecreateAsTwoObjects: an object deleted and made
+// again under its name in one window is two objects to the native feed --
+// the old one's D, read from its kept row, then the new one's A -- where the
+// JSON storage, keyed by name, tells only the last.
+func TestANativeFeedTellsARecreateAsTwoObjects(t *testing.T) {
+	st := librarytest.Start(t).StoreWith(t, library.Options{Storage: library.StorageNative})
+	sch := issueSchema(t, st)
+	ctx := t.Context()
+	first, err := st.Create(ctx, newIssue("a"), "clustarr")
+	require.NoError(t, err)
+	require.NoError(t, st.Delete(ctx, sch, "default", "a", library.Preconditions{}))
+	second, err := st.Create(ctx, newIssue("a"), "clustarr")
+	require.NoError(t, err)
+	got, next, err := st.Changes(ctx, sch, 0)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), next)
+	require.Len(t, got, 2)
+	var a, b catalogv1.Issue
+	require.NoError(t, json.Unmarshal(got[0].Body, &a))
+	require.NoError(t, json.Unmarshal(got[1].Body, &b))
+	assert.Equal(t, []byte{'D', 'A'}, []byte{got[0].Op, got[1].Op})
+	assert.Equal(t, first.GetUID(), a.UID)
+	assert.Equal(t, int64(2), got[0].Version, "the delete's sequence")
+	assert.Equal(t, second.GetUID(), b.UID)
 }
