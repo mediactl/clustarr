@@ -39,7 +39,7 @@ import (
 // already name (a client constructor, an informer constructor), so call it
 // after they are set and before the options' cache constructor reads them;
 // a cache constructor that builds its own informers for some kinds takes
-// the wiring's Source itself (pkg/k8s/rowcache's Options.Source).
+// the wiring's Source itself.
 func Apply(w *library.Wiring, opts *ctrl.Options) error {
 	if w.Store == nil || w.Scheme == nil {
 		return fmt.Errorf("library: the wiring has no store or no scheme")

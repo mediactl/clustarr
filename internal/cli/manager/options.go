@@ -49,9 +49,9 @@ import (
 	transcodemanager "github.com/mediactl/clustarr/app/transcode/manager"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
-	"github.com/mediactl/clustarr/pkg/library/bytecache"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
+	"github.com/mediactl/clustarr/pkg/library/queried"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -386,13 +386,7 @@ func queriedOptions(o Options, store *library.Store) (ctrl.Options, *library.Que
 	// the store never reads them for one.
 	wiring := readwrite.Wiring(store, opts.Scheme)
 	wiring.OmitManagedFields = true
-	wiring.Query = &library.Query{
-		Bytes: bytecache.New(o.LibraryCacheBytes),
-		Index: func(gvk schema.GroupVersionKind, name string) (func(client.Object) []string, bool) {
-			fn, ok := libindex.Registered(gvk)[name]
-			return fn, ok
-		},
-	}
+	wiring.Query = queried.New(o.LibraryCacheBytes)
 	if err := ctrlwire.Apply(wiring, &opts); err != nil {
 		return opts, nil, err
 	}

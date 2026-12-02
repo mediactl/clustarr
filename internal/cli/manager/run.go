@@ -27,7 +27,6 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -71,8 +70,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/lastrun"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
-	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
+	"github.com/mediactl/clustarr/pkg/library/queried"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/obs"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -158,7 +157,7 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("manager: %w", err)
 	}
 	mgr := ctrlwire.Manager(built, store)
-	if err := addQueried(mgr, store, query); err != nil {
+	if err := queried.Add(mgr, store, query); err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}
 	if err := mgr.Add(k8s.LeaderOnly(func(ctx context.Context) error {
@@ -675,32 +674,4 @@ func transcodeOptions(o Options, ledger *admission.Ledger) transcodemanager.Opti
 		VideoLease: o.VideoTranscodeLease, IntelWorkLease: o.IntelWorkLease,
 		Logging: o.Logging, Tracing: o.Tracing,
 	}
-}
-
-// addQueried adds what the manager client's Query reads by (the ADR-0025
-// batch, E4). The leader keeps the library's index tables from each kind's
-// feed with the extractors the controllers register (B2/B3), and the client
-// answers a MatchingFields on a library kind from them: on the leader once
-// its indexer has caught the kind up, off it once the index is usable. The
-// byte cache of the client's Gets is kept by every kind's feed, which the
-// leader alone follows; a replica that does not reads the store at every
-// Get (its kinds are never armed).
-func addQueried(mgr ctrl.Manager, store *library.Store, query *library.Query) error {
-	indexer := &libindex.Indexer{Store: store, Scheme: mgr.GetScheme()}
-	if err := mgr.Add(indexer); err != nil {
-		return fmt.Errorf("add the library's indexer: %w", err)
-	}
-	elected := mgr.Elected()
-	query.Ready = func(gvk schema.GroupVersionKind) <-chan struct{} {
-		select {
-		case <-elected:
-			return indexer.Ready(gvk)
-		default:
-			return nil
-		}
-	}
-	if err := mgr.Add(k8s.LeaderOnly((&libfeed.Invalidator{Store: store, Cache: query.Bytes}).Start)); err != nil {
-		return fmt.Errorf("add the byte cache's feeds: %w", err)
-	}
-	return nil
 }

@@ -42,7 +42,6 @@ import (
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/k8s"
-	"github.com/mediactl/clustarr/pkg/k8s/rowcache"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
@@ -55,8 +54,8 @@ import (
 // creates Issues, reads them from its cache by key and by a field index,
 // applies status through pkg/k8s.PatchStatus under a resourceVersion
 // precondition, and reconciles each change through an ordinary controller
-// -- once with the kind in an ordinary informer and once held as rows, as
-// the manager holds its large kinds.
+// -- with the kind in an ordinary informer, as the ui and the agents hold
+// it.
 func TestAManagerServesAKindThatHasNoCRD(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		if os.Getenv("CLUSTARR_REQUIRE_TOOLS") == "1" {
@@ -70,11 +69,11 @@ func TestAManagerServesAKindThatHasNoCRD(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, env.Stop()) })
 
-	for _, rows := range []bool{false, true} {
-		name := "an ordinary informer"
-		if rows {
-			name = "a row informer"
-		}
+	// The manager's own reads -- a store reader with an index table, no
+	// informer (the ADR-0025 batch, E4/E5) -- are the envtest phase's
+	// second variant here (envtests-blind.md); the row informer went with
+	// pkg/k8s/rowcache (E6).
+	for _, name := range []string{"an ordinary informer"} {
 		t.Run(name, func(t *testing.T) {
 			st := pg.Store(t, nil)
 			st.PollInterval = 200 * time.Millisecond
@@ -91,9 +90,6 @@ func TestAManagerServesAKindThatHasNoCRD(t *testing.T) {
 			wiring := readwrite.Wiring(st, scheme)
 			wiring.OmitManagedFields = true // as every binary wires it
 			require.NoError(t, ctrlwire.Apply(wiring, &opts))
-			if rows {
-				opts.NewCache = rowcache.New(rowcache.Options{Kinds: []client.Object{&catalogv1.Issue{}}, Source: wiring.Source})
-			}
 			mgr, err := ctrl.NewManager(cfg, opts)
 			require.NoError(t, err)
 

@@ -685,9 +685,10 @@ func HasFile(o client.Object) bool {
 
 // The item indexes the remediation loop registers (app/remediation
 // .RegisterIndexes), so a reader selects the few items a state names
-// instead of decoding a whole kind from the row cache (pkg/k8s/rowcache;
-// 2026-11-03: the ledger rebuilds and the MAL-Dubs source listed every
-// Movie, Episode and Series at the manager's start).
+// instead of decoding a whole kind (2026-11-03: the ledger rebuilds and the
+// MAL-Dubs source listed every Movie, Episode and Series at the manager's
+// start); for a library kind the store answers them from its index tables
+// (the ADR-0025 batch, E4/E5).
 const (
 	// SearchInFlightIndex marks a searchable item whose status.searchDispatch
 	// is in flight, with IndexTrue.
