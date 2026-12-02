@@ -44,16 +44,15 @@ var SweptKinds = []commonv1.MediaKind{
 	commonv1.MediaKindIssue,
 }
 
-// Candidate is one catalog item as a sweep sees it: which item, why a search
+// Candidate is one catalog item as a search sees it: which item, why a search
 // for it would run (empty when nothing about it is wanted), and its search
 // attempts so far.
 //
-// Both halves of the sweep read items through this one type -- this
-// package's eligibleNamespaces, which decides which namespaces to wake, and
-// the search worker's WantedScan expansion, which decides which items in a
-// woken namespace to search -- so the two cannot disagree about what is
-// wanted. (They used to restate the phase predicates side by side, which is
-// how a non-video kind came to be wanted by neither.)
+// Every reader of what is wanted reads items through this one type -- the
+// item key's search planner (app/catalog/searchplan) and the search stage --
+// so they cannot disagree about it. (Two readers once restated the phase
+// predicates side by side, which is how a non-video kind came to be wanted
+// by neither.)
 type Candidate struct {
 	Namespace string
 	Ref       commonv1.MediaRef

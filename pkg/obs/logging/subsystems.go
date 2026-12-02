@@ -55,7 +55,6 @@ var Subsystems = []string{
 	"catalog.rssmatcher",
 	"catalog.search",
 	"catalog.segmentplan",
-	"catalog.wantedcron",
 	"client-go",
 	"controller-runtime",
 	"dispatch.ledger",

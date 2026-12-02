@@ -15,20 +15,15 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Package wantedcron is spec §6.1's "wantedcron (12h missing/cutoff-unmet
-// scan with per-item >=6h gap and Attempts backoff 6h*2^n capped 7d)".
+// Package wantedcron holds spec §6.1's wanted rules: what about an item is
+// wanted (missing, or below its cutoff), and its per-item search backoff
+// (>=6h gap, Attempts backoff 6h*2^n capped 7d).
 //
-// It is a manager.Runnable, not a reconciler: there is no custom resource to
-// reconcile, only a clock. Since ADR-0019 (§7.3, A4.2) it keeps only that
-// timer: every twelve hours it lists the catalog, wakes each item whose
-// search (or audio donor search) is due by its backoff in the remediation
-// loop at low priority, and refills each namespace's budget of first-time
-// live donor searches. The per-item decision -- due, IndexOnly, the donor
-// cap, pacing and admission -- is the item key's search planner's
-// (app/catalog/searchplan), which reads items through this package's
-// Candidate, CandidateOf, Backoff and Eligible, so the sweep and the
-// planner cannot disagree about what is wanted. Nothing is published: the
-// WantedScan message and its expansion in the catalog agent retired.
-//
-// It is leader-elected: the loop it wakes is the leader's.
+// It once was the twelve-hourly sweep that listed the catalog and woke every
+// due item; the ADR-0025 batch (C6) retired the sweep. A search is now due
+// by the item key's own pass -- the search planner (app/catalog/searchplan)
+// answers its next due, and the remediation loop's due index holds it -- and
+// the first-time live donor budget is a token bucket the planner reads
+// (searchplan.DonorBudget). The planner reads items through this package's
+// Candidate, CandidateOf, Backoff and Eligible.
 package wantedcron

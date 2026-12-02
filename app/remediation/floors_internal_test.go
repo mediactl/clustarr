@@ -343,7 +343,7 @@ func TestAResourcesWakesAreOwedBeforeTheyAreAdded(t *testing.T) {
 	assert.Contains(t, got, "owe own/Series show-s01e01")
 
 	// The books.
-	for name, owed := range map[string]bool{"backlog": true, "dubs": true, "wanted": true, "slots/wake": true, "S30": false, "delivery": false, "ledger": false} {
+	for name, owed := range map[string]bool{"backlog": true, "dubs": true, "slots/wake": true, "S30": false, "delivery": false, "ledger": false} {
 		k := episode("from-" + name)
 		src := w.tagSource(name, sourceFunc(func(_ context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
 			q.Add(k)

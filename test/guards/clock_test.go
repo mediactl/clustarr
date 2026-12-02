@@ -87,7 +87,6 @@ var clockReads = map[string]struct {
 	"app/remediation/manager/loopend.go":          {2, "how long the writers waited for the passes at a stop (a log line)"},
 	// Not passes of the loop: controllers of their own and runnables,
 	// which the time test does not hold.
-	"app/catalog/controller/wantedcron/runnable.go":       {1, "the sweep's own clock, injected, defaulting here"},
 	"app/catalog/controller/backlogsearch/controller.go":  {1, "the BacklogSearch controller's clock, injected, defaulting here"},
 	"app/catalog/controller/search/reconciler.go":         {1, "the Search controller's clock, injected, defaulting here"},
 	"app/catalog/controller/overlayprofile/controller.go": {1, "a render task's timestamp, in the OverlayProfile controller"},

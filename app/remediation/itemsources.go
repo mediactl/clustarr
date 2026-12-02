@@ -70,11 +70,7 @@ func (ir *ItemReconciler) sources(mgr ctrl.Manager) ([]Source, error) {
 			ch: ir.Inbox.Wakes(), toKey: itemRefKey, priority: PriorityUser,
 		}})
 	}
-	if ir.WantedWakes != nil {
-		out = append(out, Source{Name: "wanted", Raw: &chanSource[schema.ItemRef]{
-			ch: ir.WantedWakes, toKey: itemRefKey, priority: handler.LowPriority,
-		}})
-	}
+
 	if ir.BacklogWakes != nil {
 		out = append(out, Source{Name: "backlog", Raw: &chanSource[schema.ItemRef]{
 			ch: ir.BacklogWakes, toKey: itemRefKey, priority: 0,

@@ -18,41 +18,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package wantedcron
 
 import (
-	"sort"
-	"time"
-
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 )
-
-// eligibleNamespaces returns, sorted, every namespace holding at least one
-// candidate this sweep should wake the search workers for: one that is
-// wanted (Candidate.Reason -- missing, or below its cutoff) and whose
-// per-item backoff has elapsed, by the same Backoff/NextEligible the search
-// worker applies (Candidate.Due). Waking a namespace whose every item the
-// search worker would immediately skip costs a message, a consumer slot and
-// a full List for nothing.
-//
-// It returns namespaces rather than items because §5's handoff is one
-// WantedScan per namespace; see the package doc.
-func eligibleNamespaces(cands []Candidate, now time.Time) []string {
-	seen := map[string]struct{}{}
-	for _, c := range cands {
-		if _, ok := seen[c.Namespace]; ok {
-			continue
-		}
-		if c.Due(now, true) || c.DonorDue(now) {
-			seen[c.Namespace] = struct{}{}
-		}
-	}
-	out := make([]string, 0, len(seen))
-	for ns := range seen {
-		out = append(out, ns)
-	}
-	sort.Strings(out)
-	return out
-}
 
 // searchAttempts folds status.lastSearchedAt into status.searchAttempts.
 //

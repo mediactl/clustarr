@@ -111,3 +111,31 @@ func TestADonorSearchsAnswerNamesTheNextOne(t *testing.T) {
 	assert.Equal(t, schema.SearchPurposeAudioDonor, next.Publish.Payload.Purpose)
 	assert.False(t, next.Publish.FirstLiveDonor, "a second donor search spends no budget")
 }
+
+// TestARefusedDonorHoldsUntilTheNextToken (the ADR-0025 batch, C6; A2's
+// rule): a first donor search the budget refused plans the same at every
+// moment until the next token's due it named, and at that due -- the
+// budget refilled, as the stage reads it at each pass -- it goes.
+func TestARefusedDonorHoldsUntilTheNextToken(t *testing.T) {
+	v := itemView("s01e09", t0)
+	v.Wanted = false
+	v.Donor = &schema.DonorWant{Languages: []string{"en"}, Anchor: "ja"}
+	v.DonorNextAt = t0.Add(20 * time.Minute)
+	at := func(when time.Time) searchplan.View {
+		w := v
+		w.Now = when
+		w.DonorBudget = !when.Before(v.DonorNextAt) // the bucket as the stage reads it
+		return w
+	}
+	plan := func(when time.Time) (bool, time.Time) {
+		p := searchplan.Decide(at(when), admitAll, func() time.Time { return when })
+		return p.Publish != nil, p.Due
+	}
+	acts, due := plan(t0)
+	require.False(t, acts, "setup: refused for budget")
+	n, err := remediationtest.HoldsAcross(t0.Add(time.Second), []time.Time{t0}, []time.Duration{searchplan.DonorPeriod / time.Duration(searchplan.DonorSearchesPerSweep)}, plan)
+	require.NoError(t, err)
+	t.Logf("read %d times", n)
+	acts, _ = plan(due)
+	assert.True(t, acts, "at the next token the first donor search goes")
+}

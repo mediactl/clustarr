@@ -66,7 +66,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
-	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
@@ -134,11 +133,6 @@ type Options struct {
 	// changes wake the items (S26). Nil runs no artwork stage and keeps
 	// every stored status.artwork.
 	Artwork *objindex.Index
-	// The search planner's inputs (ADR-0019 §7.3, §5.4): wantedcron's
-	// sweep, the first-time live donor budget it refills, and the
-	// live-search pace per namespace (--search-live-per-minute; 0 is the
-	// default rate).
-	WantedWakes <-chan schema.ItemRef
 	// Dubs is the process's MAL-Dubs index, whose changes wake the anime
 	// they move.
 	Dubs                *dubs.Index
@@ -260,7 +254,6 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Stages:   Stages(d),
 		Env:      env,
 		Dispatch: o.Dispatch, Book: o.Book, Inbox: o.Inbox, DeliveryWakes: o.DeliveryWakes,
-		WantedWakes:  o.WantedWakes,
 		BacklogWakes: o.Backlog.Wakes(),
 		Backlog:      o.Backlog,
 		Dubs:         o.Dubs,
