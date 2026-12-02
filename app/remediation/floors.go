@@ -80,6 +80,10 @@ type Pass struct {
 	// audit): its key's audited_at moves. A version-lane pass is a full pass
 	// of the key, so it audits too.
 	Audited bool
+	// PlannersVersion is the code the pass ran (PlannersVersionOf its
+	// kind): every pass that ends owing nothing stamps it, whatever woke it,
+	// so the version lane skips a key an event already passed.
+	PlannersVersion string
 	// Parents are the keys the loop's watches wake for the object: a
 	// MediaFile's items, an item's containers and dependants. A delete found
 	// by an anti-join, with no body left to map, wakes these (A1-2).
@@ -734,7 +738,7 @@ func (w *wakeTable) ended(ctx context.Context, k Key, began uint64, info *passIn
 			if res.after > 0 {
 				due = now.Add(res.after)
 			}
-			progress.Passed(k, began, Pass{UID: info.uid, NextDue: due, Audited: auditedPass(Triggers(ctx)), Parents: info.parents})
+			progress.Passed(k, began, Pass{UID: info.uid, NextDue: due, Audited: auditedPass(Triggers(ctx)), PlannersVersion: PlannersVersionOf(k.Kind), Parents: info.parents})
 		}
 	}
 	w.release(k)

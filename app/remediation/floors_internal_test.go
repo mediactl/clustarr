@@ -81,6 +81,9 @@ func (p *recordedProgress) Passed(k Key, began uint64, pass Pass) {
 		d = due.UTC().Format("15:04:05")
 	}
 	extra := ""
+	if pass.PlannersVersion != PlannersVersionOf(k.Kind) {
+		extra += " version=" + pass.PlannersVersion
+	}
 	if pass.Audited {
 		extra += " audited"
 	}

@@ -20,6 +20,8 @@ package remediation
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -31,7 +33,9 @@ import (
 // that ends owing nothing must flush its due -- or NULL for none -- or the
 // key is never woken by time again; an error or a retry is owed (its old
 // due stands and the owed row wakes it); a gone key is forgotten. A pass in
-// the pacer's lanes is audited, and every pass records its parents.
+// the pacer's lanes is audited, and every pass records its parents and its
+// kind's current planners version (recordedProgress logs a version only when
+// it differs from PlannersVersionOf).
 func TestEveryReturnPathRecordsItsDue(t *testing.T) {
 	series := Key{Kind: KindSeries, Namespace: "media", Name: "dune"}
 	for _, tc := range []struct {
@@ -52,6 +56,9 @@ func TestEveryReturnPathRecordsItsDue(t *testing.T) {
 		{name: "the pacer's pass is audited", triggers: []string{TriggerPacer}, res: reconcileResult{after: time.Hour, timed: true}, want: "passed x uid=uid-x due=17:00:00 audited"},
 		{name: "an on-demand audit is audited", triggers: []string{TriggerAudit}, want: "passed x uid=uid-x due=none audited"},
 		{name: "its parents", triggers: []string{"S1/items"}, parents: []Key{series}, want: "passed x uid=uid-x due=none parents=Series/dune"},
+		// Every pass that ends owing nothing stamps its kind's current
+		// planners version, whatever woke it (the fake logs a version only
+		// when it differs): an error or a retry is owed and stamps nothing.
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, _, p, _ := floorHarness(t)
@@ -64,4 +71,33 @@ func TestEveryReturnPathRecordsItsDue(t *testing.T) {
 			assert.Contains(t, p.take(), tc.want)
 		})
 	}
+}
+
+// TestAVersionBumpTouchesOnlyItsKinds (the architect, 2026-12-01): a
+// planner's version moves the MediaFile version alone; an item kind's own
+// pass moves that kind's alone; a stage moves every item kind's and no
+// MediaFile's -- so the version lane re-passes what the change touches.
+func TestAVersionBumpTouchesOnlyItsKinds(t *testing.T) {
+	base := kindVersionsOf(plannerVersions)
+	bumped := func(name string) map[KeyKind]string {
+		v := maps.Clone(plannerVersions)
+		v[name]++
+		return kindVersionsOf(v)
+	}
+	moved := func(after map[KeyKind]string) []KeyKind {
+		var out []KeyKind
+		for kind, v := range after {
+			if base[kind] != v {
+				out = append(out, kind)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	assert.Equal(t, []KeyKind{KindMediaFile}, moved(bumped("planner/"+string(PlannerProbe))))
+	assert.Equal(t, []KeyKind{KindMediaFile}, moved(bumped("actuator/rename")))
+	assert.Equal(t, []KeyKind{KindAlbum}, moved(bumped("item/"+string(KindAlbum))))
+	stage := moved(bumped("stage/" + string(StageSearch)))
+	assert.Len(t, stage, 10, "a stage moves every item kind")
+	assert.NotContains(t, stage, KindMediaFile)
 }
