@@ -738,7 +738,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	ws := newWatches(r.wakes)
 	// S1's Create adds the file's own key and nothing else (the subtitle
 	// profiles' wake is an update's and a delete's): pure for a replay.
-	ws.add("S1", &catalogv1alpha1.MediaFile{}, Pure(mediaFileEvents(r.SubtitleProfileWake)))
+	ws.add("S1", &catalogv1alpha1.MediaFile{}, Pure(mediaFileEvents(r.SubtitleProfileWake, r.vacated)))
 	seen := map[string]bool{}
 	var watchers []Watcher
 	for _, p := range r.planners {
@@ -908,6 +908,17 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		RecoverPanic:            new(true),
 		ReconciliationTimeout:   5 * time.Minute,
 	}).Complete(r)
+}
+
+// vacated is the files the actuators hold until path frees (D9).
+func (r *Reconciler) vacated(path string, peek bool) []Key {
+	var out []Key
+	for _, a := range r.acts {
+		if pw, ok := a.(PathWaiters); ok {
+			out = append(out, pw.Vacated(path, peek)...)
+		}
+	}
+	return out
 }
 
 // allKeys is every key of the watched kinds: the library kinds' from the

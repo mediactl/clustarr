@@ -111,7 +111,7 @@ func TestATaggedSourceAddsAsItDidAndIsNoted(t *testing.T) {
 		q := priorityqueue.New[Key]("wakes-test")
 		t.Cleanup(q.ShutDown)
 		w := newWakeTable()
-		h := mediaFileEvents(nil)
+		h := mediaFileEvents(nil, nil)
 		if tagged {
 			h = w.tagHandler("S1", h)
 		}

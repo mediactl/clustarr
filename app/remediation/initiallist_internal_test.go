@@ -62,3 +62,28 @@ func TestInitialListEventsWakeNothingUnderResume(t *testing.T) {
 		})
 	}
 }
+
+// TestAFileLeavingItsPathWakesItsWaiters (D9): the loop's file watch asks
+// the actuators for the files waiting on a path the moment the file holding
+// it moves away or goes, and adds them; the start's dry run only looks.
+func TestAFileLeavingItsPathWakesItsWaiters(t *testing.T) {
+	waiter := Key{Kind: KindMediaFile, Namespace: "media", Name: "waiter"}
+	var asked []string
+	var peeked []bool
+	h := mediaFileEvents(nil, func(path string, peek bool) []Key {
+		asked, peeked = append(asked, path), append(peeked, peek)
+		return []Key{waiter}
+	})
+	file := func(path string) client.Object {
+		return &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "holder"}, Spec: catalogv1alpha1.MediaFileSpec{Path: path}}
+	}
+	q := &syncQueue{}
+	ctx := context.Background()
+	h.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: file("/t/a.mkv"), ObjectNew: file("/t/b.mkv")}, q)
+	h.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: file("/t/b.mkv"), ObjectNew: file("/t/b.mkv")}, q)
+	h.Delete(ctx, event.TypedDeleteEvent[client.Object]{Object: file("/t/b.mkv")}, q)
+	h.Delete(context.WithValue(ctx, dryKey{}, true), event.TypedDeleteEvent[client.Object]{Object: file("/t/c.mkv")}, q)
+	assert.Equal(t, []string{"/t/a.mkv", "/t/b.mkv", "/t/c.mkv"}, asked, "a path left by a move and by a delete, and no other")
+	assert.Equal(t, []bool{false, false, true}, peeked, "a dry run only looks")
+	assert.Contains(t, q.added(), waiter)
+}

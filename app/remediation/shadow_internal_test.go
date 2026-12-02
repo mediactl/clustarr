@@ -496,7 +496,7 @@ func TestS1sDryRunDoesNotTellTheProfileWake(t *testing.T) {
 	w := newWakeTable()
 	ws := newWatches(w)
 	told := 0
-	ws.add("S1", &catalogv1alpha1.MediaFile{}, Pure(mediaFileEvents(func() { told++ })))
+	ws.add("S1", &catalogv1alpha1.MediaFile{}, Pure(mediaFileEvents(func() { told++ }, nil)))
 	mux := ws.by[ws.order[0]]
 	file := &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "heat"}}
 	file.Status.Subtitles = &catalogv1alpha1.SubtitlesStatus{Profile: "english"}
@@ -819,7 +819,7 @@ func TestAKindNeverWrittenToIsCompared(t *testing.T) {
 func TestALoopWithNoProgressWriterSettles(t *testing.T) {
 	w := newWakeTable()
 	ws := newWatches(w)
-	ws.add("S1", &catalogv1alpha1.MediaFile{}, Pure(mediaFileEvents(nil)))
+	ws.add("S1", &catalogv1alpha1.MediaFile{}, Pure(mediaFileEvents(nil, nil)))
 	require.Nil(t, w.progress)
 	assert.NotPanics(t, func() {
 		w.settledFloors()
