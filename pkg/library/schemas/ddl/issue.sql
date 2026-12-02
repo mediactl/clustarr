@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS library.issue__status_conditions (
 CREATE TABLE IF NOT EXISTS library.issue__status_credits (
   "uid" uuid NOT NULL,
   "ord" integer NOT NULL,
-  "name" text NOT NULL,
+  "name" text,
   "role" text,
   PRIMARY KEY ("uid", "ord"),
   FOREIGN KEY (uid) REFERENCES library.issue (uid) ON DELETE CASCADE
@@ -165,7 +165,7 @@ CREATE TABLE IF NOT EXISTS library.issue__owner_references (
   "ord" integer NOT NULL,
   "api_version" text,
   "kind" text,
-  "name" text NOT NULL,
+  "name" text,
   "owner_uid" uuid,
   "controller" boolean,
   "block_owner_deletion" boolean,

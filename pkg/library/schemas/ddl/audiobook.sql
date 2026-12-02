@@ -322,7 +322,7 @@ CREATE TABLE IF NOT EXISTS library.audiobook__status_metadata_authors (
   "uid" uuid NOT NULL,
   "ord" integer NOT NULL,
   "asin" text,
-  "name" text NOT NULL,
+  "name" text,
   PRIMARY KEY ("uid", "ord"),
   FOREIGN KEY (uid) REFERENCES library.audiobook (uid) ON DELETE CASCADE
 );
@@ -394,7 +394,7 @@ CREATE TABLE IF NOT EXISTS library.audiobook__owner_references (
   "ord" integer NOT NULL,
   "api_version" text,
   "kind" text,
-  "name" text NOT NULL,
+  "name" text,
   "owner_uid" uuid,
   "controller" boolean,
   "block_owner_deletion" boolean,

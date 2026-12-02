@@ -316,7 +316,7 @@ CREATE TABLE IF NOT EXISTS library.mediafile__status_sidecars (
   "forced" boolean,
   "hi" boolean,
   "language" text,
-  "name" text NOT NULL,
+  "name" text,
   PRIMARY KEY ("uid", "ord"),
   FOREIGN KEY (uid) REFERENCES library.mediafile (uid) ON DELETE CASCADE
 );
@@ -344,7 +344,7 @@ CREATE TABLE IF NOT EXISTS library.mediafile__status_subtitles_items (
   "downloaded_at" timestamptz,
   "lang_key" text,
   "last_error" text,
-  "name" text NOT NULL,
+  "name" text,
   "next_search_at" timestamptz,
   "provider" text,
   "score" integer,
@@ -376,7 +376,7 @@ CREATE TABLE IF NOT EXISTS library.mediafile__owner_references (
   "ord" integer NOT NULL,
   "api_version" text,
   "kind" text,
-  "name" text NOT NULL,
+  "name" text,
   "owner_uid" uuid,
   "controller" boolean,
   "block_owner_deletion" boolean,
