@@ -34,6 +34,8 @@ import (
 	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	subtitlev1alpha1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
 	transcodev1alpha1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
 	"github.com/mediactl/clustarr/pkg/library/libview"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
@@ -86,8 +88,8 @@ func MustNewReaderScheme() *runtime.Scheme {
 // against cfg, and view for the library kinds, which are rows of the
 // library store and in no cache (ADR-0024; the owner's ruling of
 // 2026-12-02 that every library-kind informer goes): a read of one goes to
-// the view, any other to the cache. A nil view reads every kind from the
-// cache.
+// the view, any other to the cache, which refuses every library kind. A nil
+// view reads none of them.
 //
 // It returns a [client.Reader] rather than the cache itself on purpose --
 // handing back the narrower type is what keeps a caller from ever reaching
@@ -119,8 +121,14 @@ func NewClusterReader(
 	ctx context.Context, cfg *rest.Config, scheme *runtime.Scheme, view *libview.View,
 ) (client.Reader, func(context.Context) bool, error) {
 	// managedFields are stripped from every cached object: the ui reads
-	// none of them.
-	c, err := cache.New(cfg, cache.Options{Scheme: scheme, DefaultTransform: cache.TransformStripManagedFields()})
+	// none of them. The cache refuses every library kind (ctrlwire.Guarded,
+	// the architect's guard 2): the view holds those, and an informer of
+	// one would hold the whole kind a second time.
+	schemas, err := library.Embedded()
+	if err != nil {
+		return nil, nil, fmt.Errorf("ui: library schemas: %w", err)
+	}
+	c, err := ctrlwire.Guarded(cache.New, schemas, scheme)(cfg, cache.Options{Scheme: scheme, DefaultTransform: cache.TransformStripManagedFields()})
 	if err != nil {
 		return nil, nil, fmt.Errorf("ui: build cluster cache: %w", err)
 	}

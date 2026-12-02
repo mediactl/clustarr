@@ -34,16 +34,18 @@ import (
 )
 
 // ErrLibraryInformer is an informer, an index or a cache read of a library
-// kind asked of the manager's cache, which holds none (the ADR-0025 batch,
-// E5): the manager reads the library kinds through its client's Query and
-// follows them by their change feeds.
-var ErrLibraryInformer = fmt.Errorf("library: the manager's cache holds no library kind; read it through the client and follow its change feed")
+// kind asked of a guarded cache, which holds none (the ADR-0025 batch, E5;
+// the owner's ruling of 2026-12-02 that every library-kind informer goes):
+// the manager and the agents read the library kinds through their client's
+// Query and follow them by their change feeds, the ui through its view
+// (libview).
+var ErrLibraryInformer = fmt.Errorf("library: this cache holds no library kind; read it through the client or the view and follow its change feed")
 
 // Guarded wraps a manager's cache constructor so that its cache refuses
 // every informer of a library kind -- an informer asked for, an index
 // registered, a Get or a List served from it -- rather than build one: a
 // watch of a library kind left on an informer would hold the whole kind in
-// memory again. The manager's cache only.
+// memory again. The manager's, every agent's and the ui's cache.
 func Guarded(inner cache.NewCacheFunc, schemas library.Schemas, scheme *runtime.Scheme) cache.NewCacheFunc {
 	if inner == nil {
 		inner = cache.New
