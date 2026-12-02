@@ -652,7 +652,9 @@ func (r *Reconciler) syncIssues(ctx context.Context, c *catalogv1alpha1.Comic, n
 	// before the flip's apply reaches the cache, where a key read as false
 	// missed the recorded one and fetched the issue list again to create
 	// nothing.
-	if !r.issueSync.Due(r.ChildSync, c.UID, issueSyncKey(c), true, now) {
+	// An audit pass fans out whatever the memo says: that read is the
+	// audit (childsync.WithAudit; the ADR-0025 batch, C5).
+	if !childsync.Audited(ctx) && !r.issueSync.Due(r.ChildSync, c.UID, issueSyncKey(c), true, now) {
 		// Nothing a fan-out reads has moved since the last complete one:
 		// the Issues the List found are what it would leave.
 		return true, done(), nil

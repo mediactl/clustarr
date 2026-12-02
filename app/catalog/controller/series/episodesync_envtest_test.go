@@ -320,3 +320,28 @@ func TestTheFirstEpisodeFanOutAppliesTheAddTimeMonitorMode(t *testing.T) {
 	assert.True(t, ptr.Deref(pilot.Spec.Monitored, true), "unmonitorSpecials: a regular episode starts monitored")
 	assert.Equal(t, 1, pub.count("clustarr.evt.catalog.series.added."), "announced added once, on the first pass, not again while the flag waits for the fan-out: %v", pub.subjects)
 }
+
+// TestAContainersPacerPassAsksForItsChildren (the ADR-0025 batch, C5): the
+// memo is fresh and nothing moved, but the pass is the pacer's audit
+// (childsync.WithAudit, which the loop sets for an audit-only pass): the
+// container asks the gateway for its children whatever the memo says,
+// since that read is the audit -- a child removed since is put back, and
+// counted as drift.
+func TestAContainersPacerPassAsksForItsChildren(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c, r, rpc, _, nn := episodeSyncFixture(t, ctx, "episodesync-audit-ns", "the-expanse", catalogv1alpha1.SeriesMonitorAll, pilotOnly)
+	cacheMetadata(t, ctx, c, nn.Namespace, nn.Name, "The Expanse", time.Now().Add(-time.Minute))
+	_, err := r.ReconcileItem(ctx, nn)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rpc.calls.Load())
+	episodesReach(t, ctx, c, nn, 1)
+
+	_, err = r.ReconcileItem(ctx, nn)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rpc.calls.Load(), "an ordinary pass with nothing moved is the memo's")
+
+	_, err = r.ReconcileItem(childsync.WithAudit(ctx), nn)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, rpc.calls.Load(), "the audit asked the gateway once, whatever the memo says")
+}

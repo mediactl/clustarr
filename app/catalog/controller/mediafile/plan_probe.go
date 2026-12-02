@@ -293,21 +293,7 @@ func PlanProbe(in ProbeInput, out *catalogv1alpha1.MediaFileStatus) ProbeOutcome
 			}
 		}
 	}
-	o.Due = earliest(o.Due, recheckAt(out, now.Time))
 	return o
-}
-
-// recheckAt is when a file is looked at again with nothing else due: the
-// next whole RecheckInterval from when s -- the status this pass leaves, so
-// a pass that takes in a probe counts from it -- was probed, so every pass
-// of a settled file names the same moment (now plus a day moved with every
-// pass: the file time test, 2026-11-29); a day on for a file never probed.
-func recheckAt(s *catalogv1alpha1.MediaFileStatus, now time.Time) time.Time {
-	if s == nil || s.ProbedAt == nil || s.ProbedAt.IsZero() || now.Before(s.ProbedAt.Time) {
-		return now.Add(RecheckInterval)
-	}
-	from := s.ProbedAt.Time
-	return from.Add((now.Sub(from)/RecheckInterval + 1) * RecheckInterval)
 }
 
 // incorporateProbe folds mi -- a summary of in.Path's current bytes by probe

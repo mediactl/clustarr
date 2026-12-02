@@ -77,9 +77,9 @@ func incorporateSwap(t *testing.T, h *probeHarness, r *remediation.Reconciler, f
 // TestTranscodedFileBytesChangedOnDisk is catalog's side of "a transcoded
 // file's bytes legitimately changed": after a swap catalog owns
 // spec.sizeBytes, modTime and original and the rescan leaves the file alone,
-// so the loop alone must notice a later change: a file is rechecked every
-// RecheckInterval even when nothing wakes it (since 2026-11-27 an
-// untranscoded one too: only that stat finds a file gone), an unchanged
+// so a later change reaches the loop through the observed fingerprint a
+// scheduled scan writes (since the ADR-0025 batch's C5 removed the day's
+// recheck; the scan's own pass finds a file gone), an unchanged
 // file reports nothing, and a change no transcode explains is
 // re-probed, its size and mtime re-recorded under catalog (never reclaimed by
 // the import manager), with a Warning Event. (The verdict the old bytes
@@ -334,17 +334,12 @@ func TestReplaceSourceFalseIsNotASwap(t *testing.T) {
 	assert.Equal(t, "FileMissing", reasonOf(mf, catalogv1alpha1.MediaFileConditionReady))
 }
 
-// assertRecheck holds got to a settled file's recheck as of now: the next
-// whole RecheckInterval from its probe, a moment every pass of it names
-// alike (a day from now moved with every pass; the file time test,
-// 2026-11-29). The loop plans at its clock cut to the second.
-func assertRecheck(t *testing.T, mf catalogv1alpha1.MediaFile, now time.Time, got time.Duration, msgAndArgs ...any) {
+// assertRecheck holds got to a settled file's due: none (the ADR-0025
+// batch, C5). The day's recheck went: a change on disk reaches the loop
+// through import's scan at the source -- the observed fingerprint a scan
+// writes (TestObservedFingerprintWakesTheController) and a file a scan no
+// longer finds (TestAScansMissingFileWakesTheController).
+func assertRecheck(t *testing.T, _ catalogv1alpha1.MediaFile, _ time.Time, got time.Duration, msgAndArgs ...any) {
 	t.Helper()
-	require.NotNil(t, mf.Status.ProbedAt, "setup: a probed file")
-	now = now.Truncate(time.Second)
-	want := mf.Status.ProbedAt.Add(mediafile.RecheckInterval)
-	for !want.After(now) {
-		want = want.Add(mediafile.RecheckInterval)
-	}
-	assert.Equal(t, want.Sub(now), got, msgAndArgs...)
+	assert.Zero(t, got, msgAndArgs...)
 }

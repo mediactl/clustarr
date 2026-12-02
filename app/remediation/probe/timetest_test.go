@@ -65,7 +65,7 @@ func TestAPendingProbePlansTheSameUntilItsDueTime(t *testing.T) {
 		o := mediafile.PlanProbe(in, mf.Status.DeepCopy())
 		return o.Request != nil || o.Republish != nil, o.Due
 	}
-	windows := []time.Duration{mediafile.ProbeRequestTimeoutHigh, mediafile.ProbeRepublishWindow, mediafile.RecheckInterval}
+	windows := []time.Duration{mediafile.ProbeRequestTimeoutHigh, mediafile.ProbeRepublishWindow}
 	n, err := remediationtest.HoldsAcross(now.Add(time.Second), []time.Time{now, mod}, windows, plan)
 	require.NoError(t, err)
 	t.Logf("read %d times", n)
