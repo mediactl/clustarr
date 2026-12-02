@@ -71,4 +71,14 @@ func TestARefusedDonorIsDueAtTheNextToken(t *testing.T) {
 	require.Nil(t, p.Publish, "refused for budget")
 	require.False(t, p.Due.IsZero(), "and due again")
 	assert.Equal(t, v.DonorNextAt, p.Due, "due at the next token")
+	assert.True(t, p.DonorRefused, "the refusal is reported, to be counted")
+
+	v.DonorBudget = true
+	p = searchplan.Decide(v, admitAll, func() time.Time { return t0 })
+	require.NotNil(t, p.Publish, "with a token it is searched")
+	assert.True(t, p.Publish.FirstLiveDonor, "and spends the budget")
+	assert.False(t, p.DonorRefused, "and is not counted refused")
+
+	v.DonorBudget, v.Donor = false, nil
+	assert.False(t, searchplan.Decide(v, admitAll, func() time.Time { return t0 }).DonorRefused, "no donor wanted: nothing refused")
 }

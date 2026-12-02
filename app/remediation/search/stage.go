@@ -43,6 +43,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/records"
 	"github.com/mediactl/clustarr/pkg/records/agentrecords"
 )
@@ -192,6 +193,9 @@ func (s *Stage) result(sv searchplan.View, plan searchplan.Plan, class string) r
 		// The season's answer is the granted Episode's search.
 		s.o.Backlog.Spend(sv.Item.UID)
 	}
+	if plan.DonorRefused {
+		metrics.DonorBudgetTotal.WithLabelValues("refused").Inc()
+	}
 	if t := plan.Publish; t != nil {
 		if t.Backlog && !t.Republish {
 			s.o.Backlog.Spend(sv.Item.UID)
@@ -200,6 +204,7 @@ func (s *Stage) result(sv searchplan.View, plan searchplan.Plan, class string) r
 			// The budget was checked before Decide; a concurrent pass may
 			// have spent it since, which costs one search over it.
 			s.o.Budget.Take(sv.Item.Namespace, sv.Now)
+			metrics.DonorBudgetTotal.WithLabelValues("taken").Inc()
 		}
 		if eff, ok := publishTask(t, sv.Key, sv.Item, searchplan.Durable, class, sv.Item.UID); ok {
 			res.Effects = append(res.Effects, eff)
