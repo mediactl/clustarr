@@ -1,0 +1,40 @@
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: MediaFile
+metadata:
+  name: rich-movie
+  namespace: media
+  uid: 11111111-1111-4111-8111-111111111111
+spec:
+  mediaRef:
+    kind: movie
+    name: heat
+    keys: [heat, heat-extended]
+  path: /data/media/movies/Heat (1995)/Heat (1995).mkv
+  importedFrom:
+    downloadRef: dl-heat-1
+status:
+  probeHash: probe-new
+  formerProbeHashes: [probe-old]
+  conditions:
+    - type: Ready
+      status: "False"
+      reason: FileMissing
+      message: the file is gone
+      lastTransitionTime: "2026-03-01T10:00:00Z"
+  subtitles:
+    phase: Wanted
+    profile: subs-default
+  transcode:
+    phase: Queued
+    profile: hevc-small
+---
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: MediaFile
+metadata:
+  name: bare-file
+  namespace: media
+spec:
+  mediaRef:
+    kind: episode
+    name: show-s01e01
+  path: /data/media/tv/show/s01e01.mkv
