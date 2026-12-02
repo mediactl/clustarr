@@ -277,6 +277,39 @@ one's `views.CardFingerprint` (`views.CardID`), only when that list moves,
 and `ui/static/library.js` fetches the new and changed cards from `POST
 /library/{tab}/cards`, morphs them in with `Idiomorph.morph` (a card keeps
 its loaded poster), drops the rest and reorders, re-applying the selection.
+**A tab renders its first cards and fills the rest** (2026-12-02, branch
+`ui-progressive-nav`): rendered whole, Movies (1,295 cards, 3.6 MB, 20,143
+nodes) painted about a second after the press on a desktop, nothing on
+screen meanwhile (84 ms answer; 97 ms parse, 220 insert, 512 layout, 175 htmx
+processing). The page now renders `views.LibraryFirstCards` (60) and inlines
+the manifest of every card (`#library-manifest`, `templ.JSONScript`, the
+stream's format); library.js fetches the rest from `POST /cards` 200 at a
+time in the manifest's order, `#library-page[data-filling]` until the grid is
+whole. Every card still ends on the one page; mass select and the A-Z bar
+see the whole grid once it has filled (about two seconds). The tests hold
+the contract (`requireEveryCardOnThePage`). **The progress line**
+(`#nav-progress`, feedback.js) shows from 150 ms or the swap's start until
+the page has *settled* (it used to end at the answer, before the work), takes
+the fill's share (`window.clustarrProgress`, `data-progress`), and runs out
+and fades (`data-nav-done`); a navigation's new `#page-body` fades in over
+160 ms (`data-entering`, none under reduced motion, none for
+`#page-refresh`). **The kept tab** (owner, 2026-12-02: "UI caching should be
+done in the web app instead of the server"): leaving a library tab for
+another page moves its nodes into `#page-keep` (hidden, inert, at the end of
+`<body>`), where its stream stays open and its last manifest is kept; a nav
+link back to the same URL is not sent (library.js cancels it at
+`htmx:beforeRequest`) and the nodes, the scroll, the title and the shell's
+`#app-nav`, `#app-tabbar` and `#header-find` come back, then the manifest. One
+tab is kept; a view change on the tab replaces it as before; scripts that
+look a library page up scope to `#page-body` (`page()`, `grid()`, jump.js)
+so the kept one is never taken for the page shown. `#library-page` carries
+`hx-history="false"`: htmx's snapshot of Movies was 4 MB and about 450 ms at
+every navigation away, and none is written while a library page is in the
+document, so Back asks the server (which redraws the body, the kept tab with
+it: library.js forgets it at `htmx:historyRestore` and
+`htmx:historyCacheMissLoad`). Measured on the branch against talos's data:
+Movies first paint about 300 ms, leaving it about 250 ms (was 760), returning
+to it from the kept tab about 250 ms with no request (its layout).
 The fingerprint must cover every field the card renders
 (`TestCardFingerprintMovesWithEveryRenderedField`, by reflection over
 `LibraryItem`). The A-Z letters link to their first title's card

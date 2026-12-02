@@ -1719,7 +1719,11 @@ html[data-search-mode] [data-mobile="true"][data-slot="sheet-content"] :is(#app-
   font-weight: 700;
 }
 /* A navigation in flight (feedback.js sets html[data-navigating] after
-   150ms, so a fast one shows nothing): a tint line along the window's top. */
+   150ms or when its swap begins, so a fast one shows nothing, and keeps it
+   until the page has settled): a tint line along the window's top. A
+   library tab filling its grid sets it to the share of cards that have
+   arrived (data-progress, --nav-progress); at the end it runs out and
+   fades (data-nav-done). */
 #nav-progress {
   position: fixed;
   inset: 0 0 auto 0;
@@ -1737,6 +1741,33 @@ html[data-navigating] #nav-progress {
   transition:
     transform 8s cubic-bezier(0.1, 0.7, 0.1, 1),
     opacity var(--dur-1);
+}
+html[data-navigating][data-progress] #nav-progress {
+  transform: scaleX(var(--nav-progress, 0.1));
+  transition:
+    transform 240ms ease-out,
+    opacity var(--dur-1);
+}
+html[data-nav-done] #nav-progress {
+  opacity: 0;
+  transform: scaleX(1);
+  transition:
+    transform 180ms ease-out,
+    opacity 240ms ease-in 180ms;
+}
+/* The page a navigation brings fades in (feedback.js). */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+  }
+}
+#page-body[data-entering] {
+  animation: page-enter 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  #page-body[data-entering] {
+    animation: none;
+  }
 }
 /* The row pressed is lit at the press, before its page arrives. */
 [data-nav-link].htmx-request {

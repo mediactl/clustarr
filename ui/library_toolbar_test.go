@@ -107,7 +107,7 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies?per=25", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-	require.Equal(t, 120, strings.Count(body, `data-ref="default/`), "every card on one page; ?per means nothing any more")
+	requireEveryCardOnThePage(t, body, 120, "every card on one page; ?per means nothing any more")
 
 	toolbar := tagWith(t, body, `data-toolbar`)
 	for _, attr := range []string{`data-current-sort="title"`, `data-current-dir="asc"`, `data-current-filter="all"`} {
@@ -234,7 +234,7 @@ func TestLibraryViewRidesEveryLink(t *testing.T) {
 	for _, attr := range []string{`data-current-sort="year"`, `data-current-dir="desc"`, `data-current-filter="unmonitored"`} {
 		require.Contains(t, toolbar, attr)
 	}
-	require.Equal(t, 120, strings.Count(body, `data-ref="default/`))
+	requireEveryCardOnThePage(t, body, 120)
 	require.NotContains(t, body, `data-load-more`)
 	require.NotContains(t, body, `data-load-prev`)
 	require.Contains(t, body, `sse-connect="/events/library/movies?dir=desc&amp;filter=unmonitored&amp;sort=year"`, "the stream carries the view")
@@ -253,7 +253,9 @@ func TestLibraryViewRidesEveryLink(t *testing.T) {
 	require.Contains(t, body, `data-jump-bar`, "the title sort has the A-Z bar")
 	// The letter's first title is M012, after A to L's five each.
 	requireTag(t, body, `data-jump="M"`, `href="#card-movie-default-m-012"`, `data-index="60"`)
-	requireTag(t, body, `id="card-movie-default-m-012"`)
+	// Its card is the 61st, past the ones the page renders: the manifest
+	// names it, and the page fetches it.
+	require.Regexp(t, `(?s)id="library-manifest".*\\ncard-movie-default-m-012 `, body)
 	require.NotContains(t, get("/library/movies?dir=desc"), `data-jump-bar`, "nor Z to A")
 
 	body = get("/library/movies?sort=bogus&dir=sideways&filter=bogus&f=nope:eq:1&f=year:near:2000")
@@ -414,7 +416,7 @@ func TestTheLibraryPageIsGzippedForABrowserThatTakesIt(t *testing.T) {
 	require.NoError(t, err)
 	plain, err := io.ReadAll(zr)
 	require.NoError(t, err)
-	require.Equal(t, 120, strings.Count(string(plain), `data-ref="default/`))
+	requireEveryCardOnThePage(t, string(plain), 120)
 
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))

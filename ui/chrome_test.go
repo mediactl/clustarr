@@ -281,7 +281,9 @@ func TestTheItemsTabIsActiveOnItsPage(t *testing.T) {
 // TestTheLibraryIsOnePage: a tab holds every card its view keeps (owner,
 // 2026-11-10: "We should probably not paginate the libraries so we can
 // mass select and scroll more smoothly"): no pager, no sentinels, and the
-// old paging parameters, and ?jump, mean nothing.
+// old paging parameters, and ?jump, mean nothing. It renders the first
+// cards and names every one in its manifest, from which the page fetches
+// the rest (requireEveryCardOnThePage).
 func TestTheLibraryIsOnePage(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Library: func(context.Context) []projection.LibraryItem { return letteredLibrary(120) },
@@ -291,7 +293,7 @@ func TestTheLibraryIsOnePage(t *testing.T) {
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		require.Equal(t, http.StatusOK, rec.Code, path)
 		body := rec.Body.String()
-		require.Equal(t, 120, strings.Count(body, `data-ref="`), path)
+		requireEveryCardOnThePage(t, body, 120, path)
 		for _, gone := range []string{`data-pager`, `data-load-more`, `data-load-prev`, `pages=`} {
 			require.NotContains(t, body, gone, path)
 		}
