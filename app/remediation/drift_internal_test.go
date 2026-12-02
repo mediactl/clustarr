@@ -33,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
@@ -271,4 +272,64 @@ func TestADriftSaysWhetherItsKeyWasPassedSinceTheStart(t *testing.T) {
 	assert.Equal(t, false0, count("false"))
 	countAuditDrift(t.Context(), k, []string{TriggerPacer}, "status", nil, driftAt{started: started, lastPass: started.Add(time.Hour), now: started.Add(3 * time.Hour)})
 	assert.Equal(t, false0+1, count("false"), "an event mapping missing in steady state")
+}
+
+// TestAProviderChangeAheadOfAContainersDueIsItsOwnDrift (the architect,
+// 2026-12-02): an audit pass of a container whose daily fan-out is still
+// due, that wrote only its children's provider fields (catalog-series'
+// Episodes, catalog-fanout's Issues), found a provider change the daily
+// fan-out would have applied within a day: provider_ahead_of_due, counted
+// and no on-demand miss -- shows add and retitle episodes all the time. A
+// pass that also wrote anything of its own, a container with no due on
+// record, or a kind that is no container, is drift that alerts. Falsify by
+// counting every such pass as ondemand_wrote.
+func TestAProviderChangeAheadOfAContainersDueIsItsOwnDrift(t *testing.T) {
+	now := time.Date(2026, 12, 2, 15, 43, 0, 0, time.UTC)
+	due := now.Add(4 * time.Hour)
+	for _, tc := range []struct {
+		name    string
+		kind    KeyKind
+		due     time.Time
+		writers []string
+		want    bool
+	}{
+		{name: "a Series that wrote only its Episodes' provider fields", kind: KindSeries, due: due, writers: []string{writerChildProvider}, want: true},
+		{name: "a Comic that wrote only its Issues'", kind: KindComic, due: due, writers: []string{writerChildProvider}, want: true},
+		{name: "and its own status too", kind: KindSeries, due: due, writers: []string{writerChildProvider, "item"}},
+		{name: "a container with no due on record", kind: KindSeries, writers: []string{writerChildProvider}},
+		{name: "a container whose due has come", kind: KindSeries, due: now.Add(-time.Minute), writers: []string{writerChildProvider}},
+		{name: "no container", kind: KindMovie, due: due, writers: []string{writerChildProvider}},
+		{name: "nothing written", kind: KindSeries, due: due},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, providerAheadOfDue(tc.kind, tc.due, now, tc.writers))
+		})
+	}
+
+	k := Key{Kind: KindSeries, Namespace: "media", Name: "show"}
+	count := func(reason string) float64 {
+		return counterValue(t, metrics.AuditDriftTotal.WithLabelValues(string(k.Kind), "apply", reason, "false"))
+	}
+	miss := func() float64 {
+		return counterValue(t, metrics.AuditOnDemandMissesTotal.WithLabelValues(string(k.Kind), "apply"))
+	}
+	ahead0, wrote0, miss0 := count(driftProviderAhead), count(driftOnDemandWrote), miss()
+	countAuditDrift(t.Context(), k, []string{TriggerAudit}, "apply", nil, driftAt{started: now.Add(-time.Hour), lastPass: now.Add(-time.Minute), now: now, providerAhead: true})
+	assert.Equal(t, ahead0+1, count(driftProviderAhead))
+	assert.Equal(t, wrote0, count(driftOnDemandWrote), "a provider change ahead of its due was counted as a miss")
+	assert.Equal(t, miss0, miss(), "a provider change ahead of its due was counted as the start's miss")
+}
+
+// TestAChildsProviderApplyIsNamedInThePassRecord: a status apply under
+// catalog-series or catalog-fanout -- which write only an Episode's or an
+// Issue's provider fields -- is the pass's child-provider write; any other
+// manager's is "apply". Falsify by naming every status apply "apply".
+func TestAChildsProviderApplyIsNamedInThePassRecord(t *testing.T) {
+	owner := func(m k8s.FieldManager) []client.SubResourceApplyOption {
+		return []client.SubResourceApplyOption{client.FieldOwner(string(m)), client.ForceOwnership}
+	}
+	assert.Equal(t, writerChildProvider, statusApplyWriter(owner(k8s.ManagerCatalogSeries)))
+	assert.Equal(t, writerChildProvider, statusApplyWriter(owner(k8s.ManagerCatalogFanout)))
+	assert.Equal(t, "apply", statusApplyWriter(owner(k8s.ManagerCatalog)))
+	assert.Equal(t, "apply", statusApplyWriter(nil))
 }

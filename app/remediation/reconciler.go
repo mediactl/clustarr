@@ -301,7 +301,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 		r.OnPassed(k, passBegan)
 	}
 	if planner, drifted := driftOf(Triggers(ctx), dueBefore, now, info); drifted && err == nil {
-		countAuditDrift(ctx, k, Triggers(ctx), planner, info.fields, driftAt{started: r.wakes.shadowOf().startedAt(), lastPass: lastPass, now: now})
+		countAuditDrift(ctx, k, Triggers(ctx), planner, info.fields, driftAt{started: r.wakes.shadowOf().startedAt(), lastPass: lastPass, now: now,
+			providerAhead: providerAheadOfDue(k.Kind, dueBefore, now, info.writers)})
 	}
 	r.auditIndex(ctx, info)
 	// A due beyond the loader's window is on the key's progress row now

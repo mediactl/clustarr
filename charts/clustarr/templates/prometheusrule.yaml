@@ -51,7 +51,7 @@ spec:
   - name: clustarr-remediation
     rules:
     - alert: ClustarrAuditDrift
-      expr: sum by (namespace, kind, planner, reason, since_start) (increase(clustarr_audit_drift_total[1h])) > 0
+      expr: sum by (namespace, kind, planner, reason, since_start) (increase(clustarr_audit_drift_total{reason!="provider_ahead_of_due"}[1h])) > 0
       labels:
         severity: warning
       annotations:
@@ -63,7 +63,9 @@ spec:
           (ADR-0025 batch, C4). since_start="true" is a key no pass reached since
           the latest start, one the start should have woken (under resume nothing
           else finds it); "false" an event mapping missed in steady state; empty an
-          invariant. The manager's "remediation: drift" log line names each key,
+          invariant. provider_ahead_of_due -- a provider's change to a container's
+          children ahead of its daily fan-out -- is counted and not alerted.
+          The manager's "remediation: drift" log line names each key,
           its fields and triggers, the start and the key's last pass before it,
           and the mapping to fix.
 {{- end }}
