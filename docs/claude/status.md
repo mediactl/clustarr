@@ -805,6 +805,40 @@ chart 0.6.19's RBAC on purpose (the usenet fleet), so that roll also means
 deciding the fleet. E2 (the executor's footprint: the enricher, a streaming
 XMLTV parse, measured resources) follows it.
 
+**Counting start #1 is rev 345's (the architect, 2026-12-02).** The manager
+started in resume mode at 20:22:14Z (planned_keys inflight 4, unrecorded 0,
+no index rebuilt); the on-demand audit asked for at 20:31:26Z released its
+last of 73,158 keys at 21:30:32Z: no invariant drift, no index drift, no
+stuck key, one `provider_ahead_of_due` (a Series, counted and allowed), and
+32 misses, all `Artist/apply/ondemand_wrote`. The 32 are not keys the start
+left undone: the audit forces every Artist's album listing whatever the
+child-sync memo holds, 387 of them in about 15 s at the lane's 25 keys a
+second, MusicBrainz answered 503 to 32, musicbrainzws2 retried each throttle
+until the request's 30 s ran out, and each Artist stored the failure
+(AlbumsSynced False, Ready False, phase Pending) over albums it had synced
+until its retry a few minutes later. The audit found a defect a person could
+see, fixed before the next counting start: a provider's throttle is Busy and
+the gateway answers before its caller stops waiting (f75a505a), a failed
+refresh of a synced listing is kept until the third in a row and a listed
+container's phase does not wait again (8a2151c6), an on-demand audit
+releases one container a second (2d680d40), and the gateway's answers and
+the kept failures are counted, with `ClustarrMetadataLookupsUnanswered` for
+a provider that answers nothing for six hours (0dad0e51). The manager over
+the audit: 0.26 cores of its 500m, 415 Mi of 1536Mi. **The executor-only
+roll** (20:59:28Z, `image.livetv.tag` `sha-8ea79fc` alone, nobody watching):
+"serving every plan that was on record" 4.7 s after the process began and
+9.5 s after the pod was created, a 3.2 s image pull included, which is
+ADR-0025's ten-second line; Live TV was away about 11 s (one replica,
+Recreate); blocks and conditions unchanged; idle at 24 minutes it holds
+54 MiB of heap and 90 MB resident. One error on the manager 9 s after the
+executor was ready -- the provider controller's read of the lineup-plan
+object timed out at its 10 s and was retried -- is unexplained and is to be
+explained before the next executor roll. Of the five timing tests one was a
+test race (5de731ac); the other four pass alone and the final `make test`
+is their check. **Next:** the fixes' roll (manager and agents, on the
+owner's word), the kill -9 start and its audit, the outage start and its
+audit, the executor measured under a watched stream, the final `make test`.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture
