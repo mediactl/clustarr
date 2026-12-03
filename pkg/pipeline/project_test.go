@@ -381,8 +381,8 @@ func TestProjectMapsEveryDownloadPhase(t *testing.T) {
 		})
 	}
 
-	// Every phase the CRD admits on a grab entry has a row above.
-	raw, err := os.ReadFile("../../config/crd/bases/catalog.clustarr.io_movies.yaml")
+	// Every phase the CRD (a library kind's, in pkg/library/schemas) admits on a grab entry has a row above.
+	raw, err := os.ReadFile("../library/schemas/catalog.clustarr.io_movies.yaml")
 	require.NoError(t, err)
 	var crd apiextensionsv1.CustomResourceDefinition
 	require.NoError(t, yaml.Unmarshal(raw, &crd))
