@@ -566,7 +566,10 @@ type Series struct {
 	Version string `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
 	// uid is the Series' lasting id: what its artwork is kept under. Output
 	// only.
-	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	Uid string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	// generation counts the changes of its settings: a condition that
+	// reports on this generation (its observed_generation) is current.
+	Generation    int64 `protobuf:"varint,53,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -802,6 +805,13 @@ func (x *Series) GetUid() string {
 		return x.Uid
 	}
 	return ""
+}
+
+func (x *Series) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 // AltTitle is another title a Series is known by, for one season of scene
@@ -1989,10 +1999,13 @@ type Episode struct {
 	// files are the episode's files, when asked for. Output only.
 	Files []*MediaFile `protobuf:"bytes,30,rep,name=files,proto3" json:"files,omitempty"`
 	// state is output only.
-	State         *EpisodeState          `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	Version       string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
-	Uid           string                 `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	State     *EpisodeState          `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	Uid       string                 `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	// generation counts the changes of its settings: a condition that
+	// reports on this generation (its observed_generation) is current.
+	Generation    int64 `protobuf:"varint,53,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2165,6 +2178,13 @@ func (x *Episode) GetUid() string {
 		return x.Uid
 	}
 	return ""
+}
+
+func (x *Episode) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 // EpisodeState is where an episode stands in the pipeline.
@@ -3475,7 +3495,7 @@ const file_clustarr_v1_series_proto_rawDesc = "" +
 	"\x12search_for_missing\x18\x04 \x01(\bH\x00R\x10searchForMissing\x88\x01\x01\x12:\n" +
 	"\x17search_for_cutoff_unmet\x18\x05 \x01(\bH\x01R\x14searchForCutoffUnmet\x88\x01\x01B\x15\n" +
 	"\x13_search_for_missingB\x1a\n" +
-	"\x18_search_for_cutoff_unmet\"\x88\v\n" +
+	"\x18_search_for_cutoff_unmet\"\xa8\v\n" +
 	"\x06Series\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\atvdb_id\x18\x02 \x01(\x03R\x06tvdbId\x128\n" +
@@ -3511,7 +3531,10 @@ const file_clustarr_v1_series_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
-	"\x03uid\x184 \x01(\tR\x03uidB\f\n" +
+	"\x03uid\x184 \x01(\tR\x03uid\x12\x1e\n" +
+	"\n" +
+	"generation\x185 \x01(\x03R\n" +
+	"generationB\f\n" +
 	"\n" +
 	"_monitoredB\x10\n" +
 	"\x0e_season_folderB\x10\n" +
@@ -3647,7 +3670,7 @@ const file_clustarr_v1_series_proto_rawDesc = "" +
 	"\a_seasonB\n" +
 	"\n" +
 	"\b_episodeB\v\n" +
-	"\t_absolute\"\x8d\x06\n" +
+	"\t_absolute\"\xad\x06\n" +
 	"\aEpisode\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06series\x18\x02 \x01(\tR\x06series\x12#\n" +
@@ -3671,7 +3694,10 @@ const file_clustarr_v1_series_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
-	"\x03uid\x184 \x01(\tR\x03uidB\f\n" +
+	"\x03uid\x184 \x01(\tR\x03uid\x12\x1e\n" +
+	"\n" +
+	"generation\x185 \x01(\x03R\n" +
+	"generationB\f\n" +
 	"\n" +
 	"_monitoredB\x12\n" +
 	"\x10_absolute_number\"\xca\x05\n" +

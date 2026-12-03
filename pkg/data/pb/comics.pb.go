@@ -346,7 +346,10 @@ type Comic struct {
 	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
 	// uid is the item's lasting id: what its artwork is kept under. Output
 	// only.
-	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	Uid string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	// generation counts the changes of its settings: a condition that
+	// reports on this generation (its observed_generation) is current.
+	Generation    int64 `protobuf:"varint,53,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -526,6 +529,13 @@ func (x *Comic) GetUid() string {
 		return x.Uid
 	}
 	return ""
+}
+
+func (x *Comic) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 type ComicMetadata struct {
@@ -998,7 +1008,10 @@ type Issue struct {
 	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
 	// uid is the item's lasting id: what its artwork is kept under. Output
 	// only.
-	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	Uid string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	// generation counts the changes of its settings: a condition that
+	// reports on this generation (its observed_generation) is current.
+	Generation    int64 `protobuf:"varint,53,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1164,6 +1177,13 @@ func (x *Issue) GetUid() string {
 		return x.Uid
 	}
 	return ""
+}
+
+func (x *Issue) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 type IssueState struct {
@@ -2208,7 +2228,7 @@ const file_clustarr_v1_comics_proto_rawDesc = "" +
 	"\x0fComicAddOptions\x123\n" +
 	"\amonitor\x18\x01 \x01(\x0e2\x19.clustarr.v1.ComicMonitorR\amonitor\x121\n" +
 	"\x12search_for_missing\x18\x02 \x01(\bH\x00R\x10searchForMissing\x88\x01\x01B\x15\n" +
-	"\x13_search_for_missing\"\xab\a\n" +
+	"\x13_search_for_missing\"\xcb\a\n" +
 	"\x05Comic\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x1b\n" +
@@ -2235,7 +2255,10 @@ const file_clustarr_v1_comics_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
-	"\x03uid\x184 \x01(\tR\x03uidB\f\n" +
+	"\x03uid\x184 \x01(\tR\x03uid\x12\x1e\n" +
+	"\n" +
+	"generation\x185 \x01(\x03R\n" +
+	"generationB\f\n" +
 	"\n" +
 	"_monitoredB\x15\n" +
 	"\x13_monitor_new_issuesB\x10\n" +
@@ -2295,7 +2318,7 @@ const file_clustarr_v1_comics_proto_rawDesc = "" +
 	"\rvolume_search\x18\x1a \x01(\v2\x1e.clustarr.v1.SeasonSearchStateR\fvolumeSearch\"0\n" +
 	"\x06Credit\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04role\x18\x02 \x01(\tR\x04role\"\x92\x06\n" +
+	"\x04role\x18\x02 \x01(\tR\x04role\"\xb2\x06\n" +
 	"\x05Issue\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05comic\x18\x02 \x01(\tR\x05comic\x12\x16\n" +
@@ -2319,7 +2342,10 @@ const file_clustarr_v1_comics_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
-	"\x03uid\x184 \x01(\tR\x03uid\x1a<\n" +
+	"\x03uid\x184 \x01(\tR\x03uid\x12\x1e\n" +
+	"\n" +
+	"generation\x185 \x01(\x03R\n" +
+	"generation\x1a<\n" +
 	"\x0eSourceIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\f\n" +

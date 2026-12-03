@@ -267,7 +267,10 @@ type Author struct {
 	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
 	// uid is the item's lasting id: what its artwork is kept under. Output
 	// only.
-	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	Uid string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	// generation counts the changes of its settings: a condition that
+	// reports on this generation (its observed_generation) is current.
+	Generation    int64 `protobuf:"varint,53,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -433,6 +436,13 @@ func (x *Author) GetUid() string {
 		return x.Uid
 	}
 	return ""
+}
+
+func (x *Author) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 type AuthorMetadata struct {
@@ -992,7 +1002,10 @@ type Book struct {
 	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
 	// uid is the item's lasting id: what its artwork is kept under. Output
 	// only.
-	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	Uid string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	// generation counts the changes of its settings: a condition that
+	// reports on this generation (its observed_generation) is current.
+	Generation    int64 `protobuf:"varint,53,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1137,6 +1150,13 @@ func (x *Book) GetUid() string {
 		return x.Uid
 	}
 	return ""
+}
+
+func (x *Book) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 type BookMetadata struct {
@@ -1689,7 +1709,10 @@ type Audiobook struct {
 	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
 	// uid is the item's lasting id: what its artwork is kept under. Output
 	// only.
-	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	Uid string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	// generation counts the changes of its settings: a condition that
+	// reports on this generation (its observed_generation) is current.
+	Generation    int64 `protobuf:"varint,53,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1862,6 +1885,13 @@ func (x *Audiobook) GetUid() string {
 		return x.Uid
 	}
 	return ""
+}
+
+func (x *Audiobook) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 type AudiobookMetadata struct {
@@ -3922,7 +3952,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x10AuthorAddOptions\x124\n" +
 	"\amonitor\x18\x01 \x01(\x0e2\x1a.clustarr.v1.AuthorMonitorR\amonitor\x121\n" +
 	"\x12search_for_missing\x18\x02 \x01(\bH\x00R\x10searchForMissing\x88\x01\x01B\x15\n" +
-	"\x13_search_for_missing\"\xfe\x06\n" +
+	"\x13_search_for_missing\"\x9e\a\n" +
 	"\x06Author\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
 	"\x0fopen_library_id\x18\x02 \x01(\tR\ropenLibraryId\x12&\n" +
@@ -3946,7 +3976,10 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
-	"\x03uid\x184 \x01(\tR\x03uidB\x0f\n" +
+	"\x03uid\x184 \x01(\tR\x03uid\x12\x1e\n" +
+	"\n" +
+	"generation\x185 \x01(\x03R\n" +
+	"generationB\x0f\n" +
 	"\r_hardcover_idB\f\n" +
 	"\n" +
 	"_monitoredB\x10\n" +
@@ -4013,7 +4046,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\n" +
 	"page_count\x18\t \x01(\x05R\tpageCount\x12=\n" +
 	"\frelease_date\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\vreleaseDate\"\xdb\x05\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\vreleaseDate\"\xfb\x05\n" +
 	"\x04Book\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\x06author\x18\x02 \x01(\tH\x00R\x06author\x88\x01\x01\x12\x17\n" +
@@ -4034,7 +4067,10 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
-	"\x03uid\x184 \x01(\tR\x03uidB\t\n" +
+	"\x03uid\x184 \x01(\tR\x03uid\x12\x1e\n" +
+	"\n" +
+	"generation\x185 \x01(\x03R\n" +
+	"generationB\t\n" +
 	"\a_authorB\f\n" +
 	"\n" +
 	"_monitoredB\x11\n" +
@@ -4100,7 +4136,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x04asin\x18\x02 \x01(\tR\x04asin\":\n" +
 	"\aChapter\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x19\n" +
-	"\bstart_ms\x18\x02 \x01(\x03R\astartMs\"\xb3\x06\n" +
+	"\bstart_ms\x18\x02 \x01(\x03R\astartMs\"\xd3\x06\n" +
 	"\tAudiobook\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04asin\x18\x02 \x01(\tR\x04asin\x12\x16\n" +
@@ -4125,7 +4161,10 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
-	"\x03uid\x184 \x01(\tR\x03uidB\a\n" +
+	"\x03uid\x184 \x01(\tR\x03uid\x12\x1e\n" +
+	"\n" +
+	"generation\x185 \x01(\x03R\n" +
+	"generationB\a\n" +
 	"\x05_bookB\t\n" +
 	"\a_authorB\f\n" +
 	"\n" +

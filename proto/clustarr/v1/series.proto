@@ -178,6 +178,9 @@ message Series {
   // uid is the Series' lasting id: what its artwork is kept under. Output
   // only.
   string uid = 52;
+  // generation counts the changes of its settings: a condition that
+  // reports on this generation (its observed_generation) is current.
+  int64 generation = 53;
 }
 
 // AltTitle is another title a Series is known by, for one season of scene
@@ -365,6 +368,9 @@ message Episode {
   google.protobuf.Timestamp created_at = 50;
   string version = 51;
   string uid = 52;
+  // generation counts the changes of its settings: a condition that
+  // reports on this generation (its observed_generation) is current.
+  int64 generation = 53;
 }
 
 // EpisodeState is where an episode stands in the pipeline.

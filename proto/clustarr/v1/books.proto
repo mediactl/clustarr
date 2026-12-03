@@ -133,6 +133,9 @@ message Author {
   // uid is the item's lasting id: what its artwork is kept under. Output
   // only.
   string uid = 52;
+  // generation counts the changes of its settings: a condition that
+  // reports on this generation (its observed_generation) is current.
+  int64 generation = 53;
 }
 
 message AuthorMetadata {
@@ -220,6 +223,9 @@ message Book {
   // uid is the item's lasting id: what its artwork is kept under. Output
   // only.
   string uid = 52;
+  // generation counts the changes of its settings: a condition that
+  // reports on this generation (its observed_generation) is current.
+  int64 generation = 53;
 }
 
 message BookMetadata {
@@ -314,6 +320,9 @@ message Audiobook {
   // uid is the item's lasting id: what its artwork is kept under. Output
   // only.
   string uid = 52;
+  // generation counts the changes of its settings: a condition that
+  // reports on this generation (its observed_generation) is current.
+  int64 generation = 53;
 }
 
 message AudiobookMetadata {
