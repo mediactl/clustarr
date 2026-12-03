@@ -298,3 +298,77 @@ Both are under the 100 µs bar, with phase 3's indexes in place; **no index was 
 `TestEverySelectableFieldHasTheIndexItsListUses` holds their selector to the column's index).
 The measure ran before the three redundant single-column btrees were dropped (above), so the
 typed figures carry three more btrees than the committed registry. Two of the eight pairs (runs 2 and 3) were disturbed by other load and are in the medians.
+
+## Phase 2, as built and as measured (2026-12-03)
+
+**The registry.** `TypedColumn.Event` names a column's event (lowercase kebab-case, unique
+within the kind; `setTyped` refuses anything else, so an event is always a subject token).
+The initial set:
+
+| Kind | Column: event |
+|---|---|
+| MediaFile | `transcode_phase`: `transcode-phase`, `subtitles_phase`: `subtitles-phase` |
+| Episode | `has_file`: `has-file`, `download_phase`: `download-phase` |
+| Album | `download_phase`: `download-phase` |
+| Book, Audiobook | `has_file`: `has-file`, `download_phase`: `download-phase` |
+| Issue | `download_phase`: `download-phase` |
+
+**The outbox** (`pkg/library/typed_events.go`): `library.event (seq bigserial, kind, namespace,
+name, event, old, new, version, at)`, indexed on `(kind, seq)` and `at`. Per kind with an
+evented column, `library.events_<table>()` (generated from the registry, `SECURITY DEFINER`
+like `stamp`, so a role that may write the table and nothing else still writes the outbox) and
+one `AFTER INSERT OR UPDATE` trigger `events`. Per evented column it inserts one row when the
+value moved (`IS DISTINCT FROM`; an INSERT with a value is a move from NULL) and calls
+`pg_notify('library_event', kind)` once. Old and new are the column as text. A text column behind
+a selectable field is `''` when absent (phase 1), so text is compared and carried through
+`NULLIF(col, '')`: absence is no value. `stamp` returns NULL for an update that changes nothing,
+so a no-op write never reaches the trigger. A DELETE fires no event: the feed's delete covers
+it. The function's comment holds the hash of its source; a changed set is a `CREATE OR
+REPLACE`, a kind with none has its trigger and function dropped, and a second migration
+replaces nothing. `Store.Trim` (the feed's, retention one hour) deletes outbox rows by the same
+rule; the outbox has no floor, so an event the trim removed before the relay read it is gone, as
+a notice of something that happened while nobody listened.
+
+**The relay** (`pkg/library/librelay/events.go`) reads each evented kind's outbox from a cursor
+and publishes `schema.LibraryEvent{Kind, Ref, Event, Old, New, Version}` on
+`clustarr.library.<kind>.<event>` under Msg-Id `library/<Kind>/event/<seq>`; the envelope's time
+is the row's `at`. **One cursor per kind**, `relay-events/<Kind>` in `library.cursor`, not one
+global one: rows of a kind are inserted behind the head row's lock that the BEFORE `stamp`
+trigger holds until commit, so within a kind seq order is commit order and a reader past N has
+missed nothing below it, whereas a bigserial's allocation order across kinds is not commit order
+and a global cursor could step over a row that commits late. A first start begins at the kind's
+newest row, as the change relay begins at its head. Lag is
+`clustarr_library_feed_lag_seconds{consumer="relay-events"}`; `clustarr_library_events_relayed_total`
+counts by kind, event and outcome.
+
+**The notifier** (`app/notify`, wired in `internal/cli/manager/notify.go`): a leader-only durable
+`notify-library` on `clustarr.library.*.*` (four tokens: a kind's change subject never matches).
+It posts `{kind, namespace, name, event, old, new, version, at}` as JSON to the address in a
+Secret, per rule `<kind>/<event>[=<new>]`; 10 s timeout, the answer read through a 64 KiB cap,
+no redirect followed, 5 posts/s. 2xx acks; 429 retries after its `Retry-After`; 5xx or no answer
+retries on the consumer's backoff (30 s, 1 m, 5 m, 15 m, 1 h, six deliveries, about 80
+minutes, then dead-lettered); any other 4xx is discarded (dead-lettered) and logged. The address
+is never logged. Delivery is at least once. Flags `--notify-secret`, `--notify-secret-key`
+(default `url`) and repeated `--notify-rule`; chart `manager.notifications.{enabled, secretName,
+secretKey, rules}`, off unless enabled with a Secret named, the defaults `MediaFile
+transcode-phase Failed` and `Episode, Album, Book, Audiobook download-phase Failed`. The manager's
+ClusterRole already reads Secrets, so no RBAC changed.
+
+**Measured.** Postgres 18 in Docker (`shared_buffers` 1 GB), talos's restored MediaFile table
+(35,651 rows), the real migration with the event triggers (17.6 s for the first `Open`, which
+includes phase 1's columns and indexes on the plain restore; a second took 0.1 s). 4,000
+`UPDATE`s in a `DO` loop, **one `COMMIT` per write** (so a trigger's `NOTIFY` costs what it does
+per transaction), `synchronous_commit` off, backend CPU from `/proc/<pid>/schedstat`, four
+variants alternated eight times, in one database with the trigger enabled or disabled. A write
+sets `status.transcode.phase` (evented) or `status.transcode.note` (not a column), by one JSON
+expression, so the two differ only in whether an evented column moved. Median CPU, µs/write
+(min in parentheses): moves none, trigger on 291 (281); moves none, trigger off 282 (274);
+moves `transcode_phase`, trigger on 314 (306); moves it, trigger off 285 (271).
+
+| Added CPU per write | median |
+|---|---|
+| a write that moves none: the trigger's own evaluation | +10 µs |
+| a write that moves one evented column: outbox row, index entries, `pg_notify` | +29 µs |
+
+Both are under the 100 µs bar, and the move costs 23 µs more than the write that moves none
+with the trigger on. The workstation was loaded throughout (load average 23 to 31).
