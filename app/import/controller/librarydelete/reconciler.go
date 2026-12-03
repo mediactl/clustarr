@@ -60,19 +60,22 @@ type Reconciler struct {
 	kind     kindSpec
 }
 
-// SetupWithManager registers the indexes once and a controller per
-// deletable kind. With lib, a library kind's (an Album's, a Book's, an
-// Audiobook's) requests come from its change feed, and those made while no
-// manager ran from RequestedIndex (the ADR-0025 batch, E3): the manager's
-// cache holds no library kind. A custom resource is watched through the
-// cache.
+// SetupWithManager registers the indexes once and one controller for every
+// deletable kind, its queue keyed by kind and name (k8s.KindRequest). With
+// lib, a library kind's (an Album's, a Book's, an Audiobook's) requests
+// come from its change feed, and those made while no manager ran from
+// RequestedIndex (the ADR-0025 batch, E3): the manager's cache holds no
+// library kind. A custom resource is watched through the cache. One
+// worker, as each kind had before 2026-12-02, when this was a controller
+// per kind: no two deletes run at once.
 func SetupWithManager(mgr ctrl.Manager, lib *library.Store) error {
 	if err := RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return err
 	}
+	b := builder.TypedControllerManagedBy[k8s.KindRequest](mgr).Named("librarydelete")
+	byKind := deleteKinds{}
 	for _, k := range kinds() {
 		r := &Reconciler{Client: mgr.GetClient(), Recorder: mgr.GetEventRecorder("librarydelete"), kind: k}
-		b := ctrl.NewControllerManagedBy(mgr).Named("librarydelete-" + string(k.kind))
 		gvk, err := apiutil.GVKForObject(k.newObject(), mgr.GetScheme())
 		if err != nil {
 			return fmt.Errorf("librarydelete %s: %w", k.kind, err)
@@ -83,20 +86,28 @@ func SetupWithManager(mgr ctrl.Manager, lib *library.Store) error {
 		}
 		switch {
 		case sch != nil:
-			b = b.WatchesRawSource(libfeed.Marked(libfeed.MarkedOptions{
+			b = b.WatchesRawSource(libfeed.MarkedFor(libfeed.MarkedOptions{
 				Store: lib, Schema: sch, New: k.newObject, Consumer: "librarydelete",
 				Marker: requestMark, Index: RequestedIndex, Value: "true",
-			}))
+			}, k8s.KindRequestFor(gvk)))
 		case library.IsKind(gvk.GroupKind()):
 			return fmt.Errorf("librarydelete %s: a library kind's requests come from its change feed, and there is no library store", k.kind)
 		default:
-			b = b.For(k.newObject(), builder.WithPredicates(deleteRequested()))
+			b = b.WatchesRawSource(k8s.KindSource(mgr.GetCache(), gvk, k.newObject(), deleteRequested()))
 		}
-		if err := b.Complete(r); err != nil {
-			return fmt.Errorf("librarydelete %s: %w", k.kind, err)
-		}
+		byKind[gvk] = r
+	}
+	if err := b.Complete(byKind); err != nil {
+		return fmt.Errorf("librarydelete: %w", err)
 	}
 	return nil
+}
+
+// deleteKinds is the delete controller's reconciler: each kind's, by kind.
+type deleteKinds k8s.ByKind
+
+func (d deleteKinds) Reconcile(ctx context.Context, req k8s.KindRequest) (ctrl.Result, error) {
+	return k8s.ByKind(d).Dispatch(logging.Subsystem(ctx, "import.librarydelete"), req)
 }
 
 // requestMark is an object's pending request -- its mode -- while it is
