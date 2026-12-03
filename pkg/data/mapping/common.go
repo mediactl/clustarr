@@ -70,7 +70,7 @@ func Images(in []catalogv1.Image) []*pb.Image {
 	return out
 }
 
-// transcodePhases and downloadPhases pair each phase a controller writes
+// transcodePhases, importPhases and downloadPhases pair each phase a controller writes
 // with its enum; TestEveryPhaseHasItsEnum holds them complete.
 var transcodePhases = map[catalogv1.TranscodePhase]pb.TranscodePhase{
 	catalogv1.TranscodePhasePending:   pb.TranscodePhase_TRANSCODE_PHASE_PENDING,
@@ -81,6 +81,16 @@ var transcodePhases = map[catalogv1.TranscodePhase]pb.TranscodePhase{
 	catalogv1.TranscodePhaseSucceeded: pb.TranscodePhase_TRANSCODE_PHASE_SUCCEEDED,
 	catalogv1.TranscodePhaseFailed:    pb.TranscodePhase_TRANSCODE_PHASE_FAILED,
 	catalogv1.TranscodePhaseSkipped:   pb.TranscodePhase_TRANSCODE_PHASE_SKIPPED,
+}
+
+var importPhases = map[catalogv1.ImportPhase]pb.ImportPhase{
+	catalogv1.ImportPhasePending:   pb.ImportPhase_IMPORT_PHASE_PENDING,
+	catalogv1.ImportPhaseInspected: pb.ImportPhase_IMPORT_PHASE_INSPECTED,
+	catalogv1.ImportPhaseApproved:  pb.ImportPhase_IMPORT_PHASE_APPROVED,
+	catalogv1.ImportPhaseImported:  pb.ImportPhase_IMPORT_PHASE_IMPORTED,
+	catalogv1.ImportPhaseBlocked:   pb.ImportPhase_IMPORT_PHASE_BLOCKED,
+	catalogv1.ImportPhaseHeld:      pb.ImportPhase_IMPORT_PHASE_HELD,
+	catalogv1.ImportPhaseExpired:   pb.ImportPhase_IMPORT_PHASE_EXPIRED,
 }
 
 var downloadPhases = map[commonv1.DownloadPhase]pb.DownloadPhase{
@@ -140,7 +150,13 @@ func MediaFile(mf *catalogv1.MediaFile) *pb.MediaFile {
 			Phase: transcodePhases[t.Phase], Reason: t.Reason, Message: t.Message, Profile: t.Profile, Attempts: t.Attempts,
 			StartedAt: timeOf(t.StartedAt), FinishedAt: timeOf(t.FinishedAt), Compliant: t.Compliant,
 			Suspended: t.Suspended, Priority: t.Priority, Hardware: string(t.Hardware), Blocked: t.Blocked,
-			NextAttemptAt: timeOf(t.NextAttemptAt), Plan: t.Plan.Describe(), Pool: t.Pool,
+			NextAttemptAt: timeOf(t.NextAttemptAt), Plan: t.Plan.Describe(), Pool: t.Pool, ProfileTag: t.ProfileTag,
+		}
+		// A block with no phase that names the profile it was made by is
+		// one written before phases were: it reads as Succeeded (the
+		// remediation loop's spec, §2.5).
+		if t.Phase == "" && t.ProfileTag != "" {
+			out.Transcode.Phase = pb.TranscodePhase_TRANSCODE_PHASE_SUCCEEDED
 		}
 	}
 	if sub := mf.Status.Subtitles; sub != nil {
@@ -152,7 +168,7 @@ func MediaFile(mf *catalogv1.MediaFile) *pb.MediaFile {
 			it := &sub.Items[i]
 			out.Subtitles.Items = append(out.Subtitles.Items, &pb.SubtitleItem{
 				LangKey: it.LangKey, State: string(it.State), Provider: it.Provider, Score: it.Score, ScoreOutOf: it.ScoreOutOf,
-				LastError: it.LastError, NextSearchAt: timeOf(it.NextSearchAt),
+				LastError: it.LastError, NextSearchAt: timeOf(it.NextSearchAt), DownloadedAt: timeOf(it.DownloadedAt),
 			})
 		}
 	}
@@ -188,9 +204,25 @@ func Downloads(in []catalogv1.DownloadEntry) []*pb.Download {
 			Client: d.Client, Phase: downloadPhases[d.Phase], Stage: string(d.Stage), FailureReason: string(d.FailureReason),
 			Message: d.Message, GrabbedBy: string(d.GrabbedBy), Manual: d.Manual, GrabbedAt: timeValue(d.GrabbedAt),
 			StartedAt: timeOf(d.StartedAt), CompletedAt: timeOf(d.CompletedAt), OutputPath: d.OutputPath,
+			Uid: d.UID, Issues: d.Issues, Import: downloadImport(d.Import),
 		})
+		for _, e := range d.Episodes {
+			out[len(out)-1].Episodes = append(out[len(out)-1].Episodes, &pb.EpisodeNumber{Season: e.Season, Number: e.Number})
+		}
 	}
 	return out
+}
+
+// downloadImport maps a grab's import; nil for none asked.
+func downloadImport(imp *catalogv1.DownloadImportSummary) *pb.DownloadImport {
+	if imp == nil {
+		return nil
+	}
+	return &pb.DownloadImport{
+		Phase: importPhases[imp.Phase], Class: string(imp.Class), Message: imp.Message, Attempts: imp.Attempts,
+		NextAttemptAt: timeOf(imp.NextAttemptAt), HeldSince: timeOf(imp.HeldSince), ImportedAt: timeOf(imp.ImportedAt),
+		Files: imp.Files, Target: imp.Target, Override: imp.Override,
+	}
 }
 
 // field is one setting an update's mask may name: the spec leaf it is, and

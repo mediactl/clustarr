@@ -209,6 +209,7 @@ func TestEveryEnumValueHasItsName(t *testing.T) {
 	assert.Len(t, minimumAvailabilities, len(pb.MinimumAvailability_name)-1)
 	assert.Len(t, transcodePhases, len(pb.TranscodePhase_name)-1)
 	assert.Len(t, downloadPhases, len(pb.DownloadPhase_name)-1)
+	assert.Len(t, importPhases, len(pb.ImportPhase_name)-1)
 	seen := map[pb.MoviePhase]bool{}
 	for name, v := range moviePhases {
 		assert.NotEqual(t, pb.MoviePhase_MOVIE_PHASE_UNSPECIFIED, v, name)

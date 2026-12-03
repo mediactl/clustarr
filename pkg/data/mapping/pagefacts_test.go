@@ -19,6 +19,7 @@ package mapping
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,6 +28,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
 // TestAnItemsMessageCarriesWhatItsPageDraws (ADR-0028, the design's §6):
@@ -113,4 +115,23 @@ func TestAFilesMessageCarriesWhatTheFilesTableDraws(t *testing.T) {
 	assert.Empty(t, msg.GetAudioLanguages())
 	assert.Equal(t, "NotFound", msg.GetMarkers().GetAnalysisResult())
 	assert.Nil(t, MediaFile(&catalogv1.MediaFile{}).GetMarkers())
+}
+
+// A file's transcode names the profile its result was made by, and a block
+// written before phases were reads as succeeded; a subtitle says when it
+// was downloaded.
+func TestAFileSaysWhenItsTranscodeAndSubtitlesSettled(t *testing.T) {
+	at := metav1.NewTime(time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC))
+	mf := &catalogv1.MediaFile{ObjectMeta: metav1.ObjectMeta{Name: "heat-a"}}
+	mf.Status.Transcode = &catalogv1.TranscodeState{ProfileTag: "hevc@abc"}
+	mf.Status.Subtitles = &catalogv1.SubtitlesStatus{Items: []catalogv1.SubtitleItemStatus{{LangKey: "en", DownloadedAt: &at}}}
+	got := MediaFile(mf)
+	assert.Equal(t, pb.TranscodePhase_TRANSCODE_PHASE_SUCCEEDED, got.GetTranscode().GetPhase())
+	assert.Equal(t, "hevc@abc", got.GetTranscode().GetProfileTag())
+	assert.Equal(t, at.Time, got.GetSubtitles().GetItems()[0].GetDownloadedAt().AsTime())
+
+	mf.Status.Transcode = &catalogv1.TranscodeState{}
+	assert.Equal(t, pb.TranscodePhase_TRANSCODE_PHASE_UNSPECIFIED, MediaFile(mf).GetTranscode().GetPhase(), "a block with neither is no result")
+	mf.Status.Transcode = &catalogv1.TranscodeState{Phase: catalogv1.TranscodePhaseFailed, ProfileTag: "hevc@abc"}
+	assert.Equal(t, pb.TranscodePhase_TRANSCODE_PHASE_FAILED, MediaFile(mf).GetTranscode().GetPhase(), "a written phase stands")
 }

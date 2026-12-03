@@ -70,9 +70,15 @@ func TestASeriesMapsToItsMessageWithItsSeasons(t *testing.T) {
 	m.UID = "uid-wire"
 	m.Status.Artwork = []catalogv1.ArtworkEntry{{Type: catalogv1.ImageTypeFanart, Digest: "sha256:wire"}}
 	m.Status.PendingGrabs = []catalogv1.PendingGrab{{}, {}}
+	held := metav1.NewTime(time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC))
 	m.Status.Downloads = []catalogv1.DownloadEntry{{
-		ID: "wire-s01", Client: "usenet", Phase: commonv1.DownloadPhaseDownloading, GrabbedBy: commonv1.GrabSourceSearch,
-		Release: catalogv1.DownloadRelease{Title: "The.Wire.S01.1080p.BluRay", IndexerName: "geek"},
+		ID: "wire-s01", UID: "u-wire-s01", Client: "usenet", Phase: commonv1.DownloadPhaseDownloading, GrabbedBy: commonv1.GrabSourceSearch,
+		Release:  catalogv1.DownloadRelease{Title: "The.Wire.S01.1080p.BluRay", IndexerName: "geek"},
+		Episodes: []catalogv1.EpisodeNumber{{Season: 1, Number: 1}, {Season: 1, Number: 2}},
+		Import: &catalogv1.DownloadImportSummary{
+			Phase: catalogv1.ImportPhaseHeld, Class: commonv1.ImportRejectionClass("release"), Message: "sample", Attempts: 2,
+			HeldSince: &held, Files: 1, Target: "the-wire-s01e02", Override: true,
+		},
 	}}
 	answered := metav1.NewTime(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 	m.Status.SeasonSearch = &catalogv1.SeasonSearchState{
@@ -106,6 +112,20 @@ func TestASeriesMapsToItsMessageWithItsSeasons(t *testing.T) {
 	require.Len(t, st.GetDownloads(), 1, "a series holds its episodes' grabs")
 	assert.Equal(t, "The.Wire.S01.1080p.BluRay", st.GetDownloads()[0].GetTitle())
 	assert.Equal(t, pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, st.GetDownloads()[0].GetPhase())
+	grab := st.GetDownloads()[0]
+	assert.Equal(t, "u-wire-s01", grab.GetUid(), "the uid its records are kept under")
+	require.Len(t, grab.GetEpisodes(), 2)
+	assert.EqualValues(t, 2, grab.GetEpisodes()[1].GetNumber())
+	assert.EqualValues(t, 1, grab.GetEpisodes()[1].GetSeason())
+	imp := grab.GetImport()
+	assert.Equal(t, pb.ImportPhase_IMPORT_PHASE_HELD, imp.GetPhase())
+	assert.Equal(t, "release", imp.GetClass())
+	assert.Equal(t, "sample", imp.GetMessage())
+	assert.EqualValues(t, 2, imp.GetAttempts())
+	assert.Equal(t, held.Time, imp.GetHeldSince().AsTime())
+	assert.EqualValues(t, 1, imp.GetFiles())
+	assert.Equal(t, "the-wire-s01e02", imp.GetTarget())
+	assert.True(t, imp.GetOverride())
 	assert.Equal(t, "sha256:wire", st.GetArtwork()[0].GetDigest())
 	search := st.GetSeasonSearch()
 	assert.Equal(t, "the-wire-abc", search.GetRequest().GetName())
@@ -287,4 +307,12 @@ func TestEverySeriesEnumValueHasItsName(t *testing.T) {
 	}
 	assert.Empty(t, SeriesTypeName(pb.SeriesType_SERIES_TYPE_UNSPECIFIED))
 	assert.Empty(t, EpisodePhaseName(pb.EpisodePhase(99)))
+}
+
+// A comic's grab says the issues it covers.
+func TestAComicsGrabSaysItsIssues(t *testing.T) {
+	got := Downloads([]catalogv1.DownloadEntry{{ID: "saga-tpb", Issues: []string{"1", "2", "3"}}})
+	require.Len(t, got, 1)
+	assert.Equal(t, []string{"1", "2", "3"}, got[0].GetIssues())
+	assert.Nil(t, got[0].GetImport(), "no import asked")
 }
