@@ -35,6 +35,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // marker (schema.LibraryRelist, at the kind's head) tells every consumer to
 // list the kind again, and the relay follows on from that head.
 //
+// The typed columns that name an event are relayed the same way from the
+// event outbox, one message per move (events.go).
+//
 // A first start, with no position recorded, begins at the head: a consumer
 // lists before it follows, so nothing before the relay existed is owed.
 package librelay
@@ -98,6 +101,9 @@ func (r *Relay) Start(ctx context.Context) error {
 	var wg sync.WaitGroup
 	for _, sch := range r.Store.Schemas().Sorted() {
 		wg.Go(func() { r.run(ctx, sch) })
+		if len(sch.EventColumns()) > 0 {
+			wg.Go(func() { r.runEvents(ctx, sch) })
+		}
 	}
 	wg.Wait()
 	return nil

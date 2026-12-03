@@ -363,12 +363,19 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
 	if _, err := tx.ExecContext(ctx, ixStateDDL); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, eventDDL); err != nil {
+		return fmt.Errorf("library: migrate: %w", err)
+	}
 	for _, sch := range s.schemas.Sorted() {
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(kindDDL, sch.Table, sch.GVK.Kind)); err != nil {
 			return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
 		}
 		// Its typed columns, in one ALTER when they changed (typed.go).
 		if err := s.migrateTyped(ctx, tx, sch); err != nil {
+			return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
+		}
+		// Its event trigger, from the columns that name an event.
+		if err := s.migrateEvents(ctx, tx, sch); err != nil {
 			return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
 		}
 		// Its index table (the ADR-0025 batch, B2), which the leader's
@@ -438,7 +445,7 @@ func (s *Store) grant(ctx context.Context, tx *sql.Tx, role string, write bool) 
 	r := pgx.Identifier{role}.Sanitize()
 	stmts := []string{
 		`GRANT USAGE ON SCHEMA library TO ` + r,
-		`GRANT SELECT ON library.head, library.change TO ` + r,
+		`GRANT SELECT ON library.head, library.change, library.event TO ` + r,
 	}
 	for _, sch := range s.schemas.Sorted() {
 		t := `library.` + sch.Table

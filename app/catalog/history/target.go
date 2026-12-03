@@ -184,6 +184,7 @@ var resolvers = map[string]resolver{
 	// The library store's changes, relayed to CLUSTARR_LIBRARY
 	// (pkg/library/librelay): each names the row it changed.
 	schema.LibraryChange{}.Schema(): resolveLibraryChange,
+	schema.LibraryEvent{}.Schema():  resolveLibraryEvent,
 	// The trailers agent's tasks (app/trailers/agent): a look names its
 	// item; a removal is of a gone item's trailer and names nothing.
 	schema.TrailerLookTask{}.Schema():   resolveTrailerLookTask,
@@ -545,6 +546,16 @@ var libraryKindNames = map[string]bool{
 // which a relist marker leaves empty.
 func resolveLibraryChange(key string, data []byte) Target {
 	var p schema.LibraryChange
+	if err := schema.Decode(p.Schema(), data, &p); err != nil || p.Ref.Name == "" || !libraryKindNames[p.Kind] {
+		return Target{Namespace: namespaceOf(key)}
+	}
+	return refTarget(p.Ref, catalogv1alpha1.GroupVersion.String(), p.Kind)
+}
+
+// resolveLibraryEvent resolves a relayed library event to the row whose
+// column moved, as resolveLibraryChange does a change.
+func resolveLibraryEvent(key string, data []byte) Target {
+	var p schema.LibraryEvent
 	if err := schema.Decode(p.Schema(), data, &p); err != nil || p.Ref.Name == "" || !libraryKindNames[p.Kind] {
 		return Target{Namespace: namespaceOf(key)}
 	}

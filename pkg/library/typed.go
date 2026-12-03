@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash/fnv"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -82,6 +83,12 @@ type TypedColumn struct {
 	Path  string
 	Type  ColumnType
 	Index IndexKind
+	// Event, when set, makes the column evented: a write that moves its
+	// value writes a row to the library.event outbox (see typed_events.go),
+	// which the manager's leader relays to the bus as
+	// clustarr.library.<kind>.<Event>. Lowercase kebab-case, unique within
+	// the kind.
+	Event string
 }
 
 // typedColumns are the library kinds' typed columns, by kind. Column names
@@ -90,61 +97,61 @@ type TypedColumn struct {
 // must be).
 var typedColumns = map[string][]TypedColumn{
 	"MediaFile": {
-		{"media_ref_kind", "spec.mediaRef.kind", TypeText, IndexBtree},
-		{"media_ref_name", "spec.mediaRef.name", TypeText, IndexBtree},
-		{"transcode_phase", "status.transcode.phase", TypeText, IndexBtree},
-		{"subtitles_phase", "status.subtitles.phase", TypeText, IndexBtree},
-		{"graft_phase", "status.graft.phase", TypeText, IndexBtree},
+		{"media_ref_kind", "spec.mediaRef.kind", TypeText, IndexBtree, ""},
+		{"media_ref_name", "spec.mediaRef.name", TypeText, IndexBtree, ""},
+		{"transcode_phase", "status.transcode.phase", TypeText, IndexBtree, "transcode-phase"},
+		{"subtitles_phase", "status.subtitles.phase", TypeText, IndexBtree, "subtitles-phase"},
+		{"graft_phase", "status.graft.phase", TypeText, IndexBtree, ""},
 		// A boolean selectable field keeps its JSON expression index (the
 		// selector reads that expression); the column is for events and joins.
-		{"naming_current", "status.naming.current", TypeBoolean, IndexNone},
-		{"size_bytes", "spec.sizeBytes", TypeBigint, IndexNone},
+		{"naming_current", "status.naming.current", TypeBoolean, IndexNone, ""},
+		{"size_bytes", "spec.sizeBytes", TypeBigint, IndexNone, ""},
 	},
 	"Episode": {
-		{"series_ref", "spec.seriesRef", TypeText, IndexBtree},
-		{"season_number", "spec.seasonNumber", TypeInteger, IndexNone},
-		{"episode_number", "spec.episodeNumber", TypeInteger, IndexNone},
-		{"has_file", "status.hasFile", TypeBoolean, IndexNone},
-		{"phase", "status.phase", TypeText, IndexPartial},
-		{"download_phase", "status.downloadPhase", TypeText, IndexBtree},
-		{"air_date", "status.airDate", TypeText, IndexNone},
+		{"series_ref", "spec.seriesRef", TypeText, IndexBtree, ""},
+		{"season_number", "spec.seasonNumber", TypeInteger, IndexNone, ""},
+		{"episode_number", "spec.episodeNumber", TypeInteger, IndexNone, ""},
+		{"has_file", "status.hasFile", TypeBoolean, IndexNone, "has-file"},
+		{"phase", "status.phase", TypeText, IndexPartial, ""},
+		{"download_phase", "status.downloadPhase", TypeText, IndexBtree, "download-phase"},
+		{"air_date", "status.airDate", TypeText, IndexNone, ""},
 	},
 	"Album": {
-		{"artist_ref", "spec.artistRef", TypeText, IndexBtree},
-		{"title", "status.metadata.title", TypeText, IndexNone},
-		{"phase", "status.phase", TypeText, IndexPartial},
-		{"release_date", "status.metadata.releaseDate", TypeText, IndexNone},
-		{"download_phase", "status.downloadPhase", TypeText, IndexBtree},
+		{"artist_ref", "spec.artistRef", TypeText, IndexBtree, ""},
+		{"title", "status.metadata.title", TypeText, IndexNone, ""},
+		{"phase", "status.phase", TypeText, IndexPartial, ""},
+		{"release_date", "status.metadata.releaseDate", TypeText, IndexNone, ""},
+		{"download_phase", "status.downloadPhase", TypeText, IndexBtree, "download-phase"},
 	},
 	"Book": {
 		// The CRD names the author ref spec.authorRef (the plan said spec.author).
-		{"author_ref", "spec.authorRef", TypeText, IndexBtree},
-		{"work_id", "spec.workID", TypeText, IndexBtree},
-		{"monitored", "spec.monitored", TypeBoolean, IndexNone},
-		{"phase", "status.phase", TypeText, IndexPartial},
-		{"has_file", "status.hasFile", TypeBoolean, IndexNone},
-		{"quality_profile_ref", "spec.qualityProfileRef", TypeText, IndexNone},
-		{"title", "status.metadata.title", TypeText, IndexNone},
-		{"release_date", "status.metadata.releaseDate", TypeText, IndexNone},
-		{"download_phase", "status.downloadPhase", TypeText, IndexBtree},
-		{"created", "metadata.creationTimestamp", TypeText, IndexNone},
+		{"author_ref", "spec.authorRef", TypeText, IndexBtree, ""},
+		{"work_id", "spec.workID", TypeText, IndexBtree, ""},
+		{"monitored", "spec.monitored", TypeBoolean, IndexNone, ""},
+		{"phase", "status.phase", TypeText, IndexPartial, ""},
+		{"has_file", "status.hasFile", TypeBoolean, IndexNone, "has-file"},
+		{"quality_profile_ref", "spec.qualityProfileRef", TypeText, IndexNone, ""},
+		{"title", "status.metadata.title", TypeText, IndexNone, ""},
+		{"release_date", "status.metadata.releaseDate", TypeText, IndexNone, ""},
+		{"download_phase", "status.downloadPhase", TypeText, IndexBtree, "download-phase"},
+		{"created", "metadata.creationTimestamp", TypeText, IndexNone, ""},
 	},
 	"Audiobook": {
-		{"asin", "spec.asin", TypeText, IndexBtree},
-		{"monitored", "spec.monitored", TypeBoolean, IndexNone},
-		{"phase", "status.phase", TypeText, IndexPartial},
-		{"has_file", "status.hasFile", TypeBoolean, IndexNone},
-		{"quality_profile_ref", "spec.qualityProfileRef", TypeText, IndexNone},
-		{"title", "status.metadata.title", TypeText, IndexNone},
-		{"release_date", "status.metadata.releaseDate", TypeText, IndexNone},
-		{"runtime_minutes", "status.metadata.runtimeMinutes", TypeInteger, IndexNone},
-		{"download_phase", "status.downloadPhase", TypeText, IndexBtree},
-		{"created", "metadata.creationTimestamp", TypeText, IndexNone},
+		{"asin", "spec.asin", TypeText, IndexBtree, ""},
+		{"monitored", "spec.monitored", TypeBoolean, IndexNone, ""},
+		{"phase", "status.phase", TypeText, IndexPartial, ""},
+		{"has_file", "status.hasFile", TypeBoolean, IndexNone, "has-file"},
+		{"quality_profile_ref", "spec.qualityProfileRef", TypeText, IndexNone, ""},
+		{"title", "status.metadata.title", TypeText, IndexNone, ""},
+		{"release_date", "status.metadata.releaseDate", TypeText, IndexNone, ""},
+		{"runtime_minutes", "status.metadata.runtimeMinutes", TypeInteger, IndexNone, ""},
+		{"download_phase", "status.downloadPhase", TypeText, IndexBtree, "download-phase"},
+		{"created", "metadata.creationTimestamp", TypeText, IndexNone, ""},
 	},
 	"Issue": {
-		{"comic_ref", "spec.comicRef", TypeText, IndexBtree},
-		{"calculated_number_centis", "spec.calculatedNumberCentis", TypeBigint, IndexNone},
-		{"download_phase", "status.downloadPhase", TypeText, IndexBtree},
+		{"comic_ref", "spec.comicRef", TypeText, IndexBtree, ""},
+		{"calculated_number_centis", "spec.calculatedNumberCentis", TypeBigint, IndexNone, ""},
+		{"download_phase", "status.downloadPhase", TypeText, IndexBtree, "download-phase"},
 	},
 }
 
@@ -199,6 +206,9 @@ func (s *Schema) TypedColumns() []TypedColumn {
 	return out
 }
 
+// eventName is what an event may be called: it is a subject's last token.
+var eventName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+
 // reservedColumns are the table's own columns.
 var reservedColumns = []string{"namespace", "name", "version", "body", "status", "managed"}
 
@@ -206,7 +216,7 @@ var reservedColumns = []string{"namespace", "name", "version", "body", "status",
 // column whose path the CRD lacks or whose type does not fit, and points the
 // selectable fields they cover at them (fieldSQL).
 func (s *Schema) setTyped(cols []TypedColumn, indexes []TypedIndex) error {
-	seen := map[string]bool{}
+	seen, seenEvents := map[string]bool{}, map[string]bool{}
 	typed := make([]typedColumn, 0, len(cols))
 	for _, c := range cols {
 		fail := func(format string, a ...any) error {
@@ -219,6 +229,15 @@ func (s *Schema) setTyped(cols []TypedColumn, indexes []TypedIndex) error {
 			return fail("declared twice")
 		}
 		seen[c.Name] = true
+		if c.Event != "" {
+			if !eventName.MatchString(c.Event) {
+				return fail("event %q is not lowercase kebab-case", c.Event)
+			}
+			if seenEvents[c.Event] {
+				return fail("event %q is named by another column of the kind", c.Event)
+			}
+			seenEvents[c.Event] = true
+		}
 		leaf, err := leafOf(s.structural, c.Path)
 		if err != nil {
 			return fail("%v", err)

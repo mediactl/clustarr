@@ -397,6 +397,23 @@ var (
 	// list it again.
 	LibraryRelayRelists = newCounterVec("clustarr_library_relay_relists_total",
 		"Relist markers the library relay published: a kind's feed trimmed past its position, by kind.", "kind")
+	// LibraryEventsRelayed counts the library events the leader relayed
+	// from the store's event outbox (library.event) to the bus, by kind,
+	// event and outcome (published, duplicate). Its lag is
+	// LibraryFeedLag{consumer="relay-events"}. Never labelled by the
+	// object: kind and event are registry names.
+	LibraryEventsRelayed = newCounterVec("clustarr_library_events_relayed_total",
+		"Library events relayed from the store's event outbox to the bus, by kind, event and outcome (published, duplicate).", "kind", "event", "outcome")
+	// NotifySent counts the webhook posts the notifier made that the
+	// webhook accepted, by the event's kind and name.
+	NotifySent = newCounterVec("clustarr_notify_sent_total",
+		"Notifications the webhook accepted, by the library event's kind and name.", "kind", "event")
+	// NotifyFailed counts the posts that did not succeed, by kind, event
+	// and outcome: retry (a 5xx, a 429 or no answer; redelivered with
+	// backoff) or discarded (a 4xx other than 429, or a message that could
+	// not be read; dead-lettered).
+	NotifyFailed = newCounterVec("clustarr_notify_failed_total",
+		"Notification posts that failed, by the library event's kind and name and outcome (retry, discarded).", "kind", "event", "outcome")
 	// LibraryNotifyQueueUsage is the share of Postgres's LISTEN/NOTIFY queue
 	// in use (pg_notification_queue_usage()): above zero only while a
 	// listening session lags, and a full queue fails every notifying

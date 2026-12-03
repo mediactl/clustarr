@@ -352,6 +352,22 @@ func TestResolve_TrailerTasks(t *testing.T) {
 		history.Resolve(envelopeFor(t, "movie/u1", schema.TrailerForgetTask{Key: "movie/u1", Roots: []string{"/data/movies"}})))
 }
 
+// TestResolve_LibraryEvent: an event relayed from the library store's
+// outbox resolves to the row whose column moved; a kind the table does not
+// know is not guessed at. Falsify by resolving it to the key's namespace
+// alone.
+func TestResolve_LibraryEvent(t *testing.T) {
+	event := schema.LibraryEvent{
+		Kind: "MediaFile", Ref: schema.Ref{Namespace: "media", Name: "heat-2160p"}, Event: "transcode-phase",
+		Old: "Running", New: "Failed", Version: 41,
+	}
+	require.Equal(t, history.Target{Namespace: "media", Name: "heat-2160p", Kind: "MediaFile", APIVersion: "catalog.clustarr.io/v1alpha1"},
+		history.Resolve(envelopeFor(t, event.Ref.Key(), event)))
+
+	unknown := schema.LibraryEvent{Kind: "Movie", Ref: schema.Ref{Namespace: "films", Name: "heat"}, Event: "x"}
+	require.Equal(t, history.Target{Namespace: "films"}, history.Resolve(envelopeFor(t, unknown.Ref.Key(), unknown)))
+}
+
 // TestLibraryKindNamesAreTheStores: the resolver's table of library kinds
 // is the library store's, each in the group the store keeps it under.
 // Falsify by dropping a kind from the table.
