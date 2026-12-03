@@ -93,7 +93,7 @@ func (s *Server) handleLibraryBulk(w http.ResponseWriter, r *http.Request) {
 
 // bulkOne applies the action to one item, as its own page's action does.
 func (s *Server) bulkOne(r *http.Request, action string, item projection.LibraryItem) error {
-	ctx, ns, kind, name := r.Context(), item.Ref.Namespace, item.Kind, item.Ref.Name
+	ctx, kind, name := r.Context(), item.Kind, item.Ref.Name
 	switch action {
 	case "monitor", "unmonitor":
 		return s.opts.Actions.SetMonitored(ctx, string(kind), name, action == "monitor")
@@ -103,7 +103,7 @@ func (s *Server) bulkOne(r *http.Request, action string, item projection.Library
 		if err := s.opts.Actions.RefreshMetadata(ctx, string(kind), name); err != nil {
 			return err
 		}
-		if root, sub, ok := s.itemFolder(ctx, ns, kind, name); ok {
+		if root, sub, ok := s.itemFolder(ctx, kind, name); ok {
 			_, err := s.opts.Actions.RescanPath(ctx, root, sub)
 			return err
 		}
@@ -158,8 +158,7 @@ func (s *Server) moveSeries(ctx context.Context, item projection.LibraryItem, ta
 			req.SeriesType = string(catalogv1.SeriesTypeStandard)
 		}
 	}
-	_, err := s.opts.Actions.EditItem(ctx, item.Ref.Namespace, item.Kind, item.Ref.Name, req)
-	return err
+	return s.opts.Actions.EditItem(ctx, item.Kind, item.Ref.Name, req)
 }
 
 // moveTargets are the root folders the tab's Move offers: every series

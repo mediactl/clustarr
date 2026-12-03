@@ -152,7 +152,7 @@ func TestChannelsPageListsChannelsByNumberWithTheirResolvedFields(t *testing.T) 
 	assert.Equal(t, []string{"argon-tv-espn", "argon-tv-cnn", "argon-tv-gone", "argon-tv-hbo"}, channelRowIDs(body))
 	assert.Contains(t, body, "ESPN HD")
 	assert.Contains(t, body, "USA: SPORTS")
-	requireTag(t, body, `src="`+projection.LogoPath(tvKey, "https://epg.example/espn.png")+`"`, "data-logo")
+	requireTag(t, body, `src="`+projection.LogoPath(projection.ProviderKey(tvKey), "https://epg.example/espn.png")+`"`, "data-logo")
 	espn := body[strings.Index(body, `id="channel-argon-tv-espn"`):strings.Index(body, `id="channel-argon-tv-cnn"`)]
 	assert.Contains(t, espn, "US-ESPN")
 	assert.Contains(t, espn, "1001+")
@@ -300,6 +300,13 @@ func TestBulkRenumberChecksEveryItemBeforeWriting(t *testing.T) {
 		"item": {"media/argon-tv-espn@1"}, "op": {"renumber"}, "start": {"20a"},
 	})
 	requireTag(t, rec.Body.String(), `data-action-error="invalid"`)
+	// The channels are the namespace's this ui serves: one of the same name
+	// in another is no channel of it.
+	rec = postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{
+		"item": {"other/argon-tv-espn@1"}, "op": {"renumber"}, "start": {"2001"},
+	})
+	requireTag(t, rec.Body.String(), `data-action-error="invalid"`)
+	assert.Equal(t, "1001", getChannel(t, c, "argon-tv-espn").Spec.Number)
 }
 
 func TestBulkRenumberNumbersInTableOrder(t *testing.T) {

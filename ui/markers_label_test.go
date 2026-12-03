@@ -28,24 +28,24 @@ import (
 // The files table names where each segment came from, and shows segments
 // clustarr found itself even where TheIntroDB has none.
 func TestMarkersLabelNamesTheSource(t *testing.T) {
-	assert.Equal(t, "", markersLabel(nil))
-	assert.Equal(t, "intro 1:00–1:30 (TheIntroDB), credits 43:20–45:00 (detected)", markersLabel(&catalogv1.FileMarkers{
+	assert.Equal(t, "", markersLabelOf(nil))
+	assert.Equal(t, "intro 1:00–1:30 (TheIntroDB), credits 43:20–45:00 (detected)", markersLabelOf(markersMsg(&catalogv1.FileMarkers{
 		Result: catalogv1.MarkersFound,
 		Segments: []catalogv1.MarkerSegment{
 			{Kind: catalogv1.MarkerIntro, StartMs: 60_000, EndMs: 90_000, Source: catalogv1.SegmentSourceTheIntroDB},
 			{Kind: catalogv1.MarkerCredits, StartMs: 2_600_000, EndMs: 2_700_000, Source: catalogv1.SegmentSourceAnalysis},
 		},
-	}))
-	assert.Equal(t, "recap 0:00–0:45 (chapters)", markersLabel(&catalogv1.FileMarkers{
+	})))
+	assert.Equal(t, "recap 0:00–0:45 (chapters)", markersLabelOf(markersMsg(&catalogv1.FileMarkers{
 		Result:   catalogv1.MarkersNotFound,
 		Segments: []catalogv1.MarkerSegment{{Kind: catalogv1.MarkerRecap, StartMs: 0, EndMs: 45_000, Source: catalogv1.SegmentSourceChapters}},
-	}), "TheIntroDB's NotFound does not hide what was found locally")
-	assert.Equal(t, "none found", markersLabel(&catalogv1.FileMarkers{
+	})), "TheIntroDB's NotFound does not hide what was found locally")
+	assert.Equal(t, "none found", markersLabelOf(markersMsg(&catalogv1.FileMarkers{
 		Result:   catalogv1.MarkersNotFound,
 		Analysis: &catalogv1.SegmentAnalysis{Result: catalogv1.MarkersNotFound},
-	}))
-	assert.Equal(t, "TheIntroDB unavailable", markersLabel(&catalogv1.FileMarkers{Result: catalogv1.MarkersError}))
-	assert.Equal(t, "intro 0:10–0:40 (TheIntroDB)", markersLabel(&catalogv1.FileMarkers{
+	})))
+	assert.Equal(t, "TheIntroDB unavailable", markersLabelOf(markersMsg(&catalogv1.FileMarkers{Result: catalogv1.MarkersError})))
+	assert.Equal(t, "intro 0:10–0:40 (TheIntroDB)", markersLabelOf(markersMsg(&catalogv1.FileMarkers{
 		Result: catalogv1.MarkersFound, Segments: []catalogv1.MarkerSegment{{Kind: catalogv1.MarkerIntro, StartMs: 10_000, EndMs: 40_000}},
-	}), "an untagged segment is TheIntroDB's")
+	})), "an untagged segment is TheIntroDB's")
 }

@@ -100,6 +100,8 @@ const (
 	ChannelPlexMatch_CHANNEL_PLEX_MATCH_TAKEN         ChannelPlexMatch = 4
 	ChannelPlexMatch_CHANNEL_PLEX_MATCH_TIMESHIFTED   ChannelPlexMatch = 5
 	ChannelPlexMatch_CHANNEL_PLEX_MATCH_NOT_IN_LINEUP ChannelPlexMatch = 6
+	ChannelPlexMatch_CHANNEL_PLEX_MATCH_OFF           ChannelPlexMatch = 7
+	ChannelPlexMatch_CHANNEL_PLEX_MATCH_NO_LINEUP     ChannelPlexMatch = 8
 )
 
 // Enum value maps for ChannelPlexMatch.
@@ -112,6 +114,8 @@ var (
 		4: "CHANNEL_PLEX_MATCH_TAKEN",
 		5: "CHANNEL_PLEX_MATCH_TIMESHIFTED",
 		6: "CHANNEL_PLEX_MATCH_NOT_IN_LINEUP",
+		7: "CHANNEL_PLEX_MATCH_OFF",
+		8: "CHANNEL_PLEX_MATCH_NO_LINEUP",
 	}
 	ChannelPlexMatch_value = map[string]int32{
 		"CHANNEL_PLEX_MATCH_UNSPECIFIED":   0,
@@ -121,6 +125,8 @@ var (
 		"CHANNEL_PLEX_MATCH_TAKEN":         4,
 		"CHANNEL_PLEX_MATCH_TIMESHIFTED":   5,
 		"CHANNEL_PLEX_MATCH_NOT_IN_LINEUP": 6,
+		"CHANNEL_PLEX_MATCH_OFF":           7,
+		"CHANNEL_PLEX_MATCH_NO_LINEUP":     8,
 	}
 )
 
@@ -3179,8 +3185,10 @@ type UpdateIptvProviderRequest struct {
 	// iptv_provider names it by its id and carries its settings: a setting left out
 	// is cleared.
 	IptvProvider *IptvProvider `protobuf:"bytes,1,opt,name=iptv_provider,json=iptvProvider,proto3" json:"iptv_provider,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3577,8 +3585,10 @@ type UpdateIptvChannelRequest struct {
 	// iptv_channel names it by its id and carries its settings: a setting left out
 	// is cleared.
 	IptvChannel *IptvChannel `protobuf:"bytes,1,opt,name=iptv_channel,json=iptvChannel,proto3" json:"iptv_channel,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4098,7 +4108,7 @@ const file_clustarr_v1_livetv_proto_rawDesc = "" +
 	"\x11ChannelFilterType\x12#\n" +
 	"\x1fCHANNEL_FILTER_TYPE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fCHANNEL_FILTER_TYPE_GROUP_TITLE\x10\x01\x12\x1e\n" +
-	"\x1aCHANNEL_FILTER_TYPE_CUSTOM\x10\x02*\x81\x02\n" +
+	"\x1aCHANNEL_FILTER_TYPE_CUSTOM\x10\x02*\xbf\x02\n" +
 	"\x10ChannelPlexMatch\x12\"\n" +
 	"\x1eCHANNEL_PLEX_MATCH_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CHANNEL_PLEX_MATCH_MANUAL\x10\x01\x12 \n" +
@@ -4106,7 +4116,9 @@ const file_clustarr_v1_livetv_proto_rawDesc = "" +
 	"\x1cCHANNEL_PLEX_MATCH_AMBIGUOUS\x10\x03\x12\x1c\n" +
 	"\x18CHANNEL_PLEX_MATCH_TAKEN\x10\x04\x12\"\n" +
 	"\x1eCHANNEL_PLEX_MATCH_TIMESHIFTED\x10\x05\x12$\n" +
-	" CHANNEL_PLEX_MATCH_NOT_IN_LINEUP\x10\x062\x9b\x05\n" +
+	" CHANNEL_PLEX_MATCH_NOT_IN_LINEUP\x10\x06\x12\x1a\n" +
+	"\x16CHANNEL_PLEX_MATCH_OFF\x10\a\x12 \n" +
+	"\x1cCHANNEL_PLEX_MATCH_NO_LINEUP\x10\b2\x9b\x05\n" +
 	"\x13IptvProviderService\x12Q\n" +
 	"\x0fGetIptvProvider\x12#.clustarr.v1.GetIptvProviderRequest\x1a\x19.clustarr.v1.IptvProvider\x12b\n" +
 	"\x11ListIptvProviders\x12%.clustarr.v1.ListIptvProvidersRequest\x1a&.clustarr.v1.ListIptvProvidersResponse\x12W\n" +

@@ -156,12 +156,30 @@ func seriesFixtureBuild(t *testing.T, wrap func(client.Reader) client.Reader, wi
 		Reader:  wrap(reader),
 		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
 	}
+	// The pages read the manager's data service, served here over the same
+	// objects, its reads through wrap.
+	opts = withData(t, opts, readsThrough{Client: reader, reads: wrap(reader)}, "default")
 	if withActions != nil {
 		withActions(reader)
-		opts = withData(t, opts, reader, "default")
+	} else {
+		opts.Actions = nil
 	}
 	srv := ui.NewServer(t.Context(), opts)
 	return srv, item
+}
+
+// readsThrough is a client whose reads go through another reader.
+type readsThrough struct {
+	client.Client
+	reads client.Reader
+}
+
+func (c readsThrough) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	return c.reads.Get(ctx, key, obj, opts...)
+}
+
+func (c readsThrough) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	return c.reads.List(ctx, list, opts...)
 }
 
 // episodeSelectors records the field selector of every Episode List.

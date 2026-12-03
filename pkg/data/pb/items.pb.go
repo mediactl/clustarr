@@ -423,6 +423,339 @@ func (*CancelItemDeleteResponse) Descriptor() ([]byte, []int) {
 	return file_clustarr_v1_items_proto_rawDescGZIP(), []int{7}
 }
 
+type ListItemFilesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Kind  MediaKind              `protobuf:"varint,1,opt,name=kind,proto3,enum=clustarr.v1.MediaKind" json:"kind,omitempty"`
+	Id    string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// limit is the most files answered: 500 when unset, and at most 500.
+	Limit         int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListItemFilesRequest) Reset() {
+	*x = ListItemFilesRequest{}
+	mi := &file_clustarr_v1_items_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListItemFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListItemFilesRequest) ProtoMessage() {}
+
+func (x *ListItemFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_items_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListItemFilesRequest.ProtoReflect.Descriptor instead.
+func (*ListItemFilesRequest) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_items_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ListItemFilesRequest) GetKind() MediaKind {
+	if x != nil {
+		return x.Kind
+	}
+	return MediaKind_MEDIA_KIND_UNSPECIFIED
+}
+
+func (x *ListItemFilesRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ListItemFilesRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListItemFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Files []*MediaFile           `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
+	// over_limit says the item has more files than the limit, and none are
+	// listed.
+	OverLimit     bool `protobuf:"varint,2,opt,name=over_limit,json=overLimit,proto3" json:"over_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListItemFilesResponse) Reset() {
+	*x = ListItemFilesResponse{}
+	mi := &file_clustarr_v1_items_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListItemFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListItemFilesResponse) ProtoMessage() {}
+
+func (x *ListItemFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_items_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListItemFilesResponse.ProtoReflect.Descriptor instead.
+func (*ListItemFilesResponse) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_items_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ListItemFilesResponse) GetFiles() []*MediaFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *ListItemFilesResponse) GetOverLimit() bool {
+	if x != nil {
+		return x.OverLimit
+	}
+	return false
+}
+
+type GetItemFolderRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          MediaKind              `protobuf:"varint,1,opt,name=kind,proto3,enum=clustarr.v1.MediaKind" json:"kind,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetItemFolderRequest) Reset() {
+	*x = GetItemFolderRequest{}
+	mi := &file_clustarr_v1_items_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetItemFolderRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetItemFolderRequest) ProtoMessage() {}
+
+func (x *GetItemFolderRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_items_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetItemFolderRequest.ProtoReflect.Descriptor instead.
+func (*GetItemFolderRequest) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_items_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GetItemFolderRequest) GetKind() MediaKind {
+	if x != nil {
+		return x.Kind
+	}
+	return MediaKind_MEDIA_KIND_UNSPECIFIED
+}
+
+func (x *GetItemFolderRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type ItemFolder struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RootFolder    string                 `protobuf:"bytes,1,opt,name=root_folder,json=rootFolder,proto3" json:"root_folder,omitempty"`
+	Subpath       string                 `protobuf:"bytes,2,opt,name=subpath,proto3" json:"subpath,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ItemFolder) Reset() {
+	*x = ItemFolder{}
+	mi := &file_clustarr_v1_items_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ItemFolder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ItemFolder) ProtoMessage() {}
+
+func (x *ItemFolder) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_items_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ItemFolder.ProtoReflect.Descriptor instead.
+func (*ItemFolder) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_items_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ItemFolder) GetRootFolder() string {
+	if x != nil {
+		return x.RootFolder
+	}
+	return ""
+}
+
+func (x *ItemFolder) GetSubpath() string {
+	if x != nil {
+		return x.Subpath
+	}
+	return ""
+}
+
+type ApplyImageSetRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Kind  MediaKind              `protobuf:"varint,1,opt,name=kind,proto3,enum=clustarr.v1.MediaKind" json:"kind,omitempty"`
+	Id    string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// yaml is the set as it was exported.
+	Yaml          string `protobuf:"bytes,3,opt,name=yaml,proto3" json:"yaml,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyImageSetRequest) Reset() {
+	*x = ApplyImageSetRequest{}
+	mi := &file_clustarr_v1_items_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyImageSetRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyImageSetRequest) ProtoMessage() {}
+
+func (x *ApplyImageSetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_items_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyImageSetRequest.ProtoReflect.Descriptor instead.
+func (*ApplyImageSetRequest) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_items_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ApplyImageSetRequest) GetKind() MediaKind {
+	if x != nil {
+		return x.Kind
+	}
+	return MediaKind_MEDIA_KIND_UNSPECIFIED
+}
+
+func (x *ApplyImageSetRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ApplyImageSetRequest) GetYaml() string {
+	if x != nil {
+		return x.Yaml
+	}
+	return ""
+}
+
+type ApplyImageSetResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// images and season_images are how many of the set's images were taken.
+	Images        int32 `protobuf:"varint,1,opt,name=images,proto3" json:"images,omitempty"`
+	SeasonImages  int32 `protobuf:"varint,2,opt,name=season_images,json=seasonImages,proto3" json:"season_images,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyImageSetResponse) Reset() {
+	*x = ApplyImageSetResponse{}
+	mi := &file_clustarr_v1_items_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyImageSetResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyImageSetResponse) ProtoMessage() {}
+
+func (x *ApplyImageSetResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_items_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyImageSetResponse.ProtoReflect.Descriptor instead.
+func (*ApplyImageSetResponse) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_items_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ApplyImageSetResponse) GetImages() int32 {
+	if x != nil {
+		return x.Images
+	}
+	return 0
+}
+
+func (x *ApplyImageSetResponse) GetSeasonImages() int32 {
+	if x != nil {
+		return x.SeasonImages
+	}
+	return 0
+}
+
 var File_clustarr_v1_items_proto protoreflect.FileDescriptor
 
 const file_clustarr_v1_items_proto_rawDesc = "" +
@@ -447,13 +780,39 @@ const file_clustarr_v1_items_proto_rawDesc = "" +
 	"\x17CancelItemDeleteRequest\x12*\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x16.clustarr.v1.MediaKindR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x1a\n" +
-	"\x18CancelItemDeleteResponse2\x88\x03\n" +
+	"\x18CancelItemDeleteResponse\"h\n" +
+	"\x14ListItemFilesRequest\x12*\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x16.clustarr.v1.MediaKindR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\"d\n" +
+	"\x15ListItemFilesResponse\x12,\n" +
+	"\x05files\x18\x01 \x03(\v2\x16.clustarr.v1.MediaFileR\x05files\x12\x1d\n" +
+	"\n" +
+	"over_limit\x18\x02 \x01(\bR\toverLimit\"R\n" +
+	"\x14GetItemFolderRequest\x12*\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x16.clustarr.v1.MediaKindR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"G\n" +
+	"\n" +
+	"ItemFolder\x12\x1f\n" +
+	"\vroot_folder\x18\x01 \x01(\tR\n" +
+	"rootFolder\x12\x18\n" +
+	"\asubpath\x18\x02 \x01(\tR\asubpath\"f\n" +
+	"\x14ApplyImageSetRequest\x12*\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x16.clustarr.v1.MediaKindR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
+	"\x04yaml\x18\x03 \x01(\tR\x04yaml\"T\n" +
+	"\x15ApplyImageSetResponse\x12\x16\n" +
+	"\x06images\x18\x01 \x01(\x05R\x06images\x12#\n" +
+	"\rseason_images\x18\x02 \x01(\x05R\fseasonImages2\x85\x05\n" +
 	"\vItemService\x12_\n" +
 	"\x10SetItemMonitored\x12$.clustarr.v1.SetItemMonitoredRequest\x1a%.clustarr.v1.SetItemMonitoredResponse\x12h\n" +
 	"\x13RefreshItemMetadata\x12'.clustarr.v1.RefreshItemMetadataRequest\x1a(.clustarr.v1.RefreshItemMetadataResponse\x12M\n" +
 	"\n" +
 	"DeleteItem\x12\x1e.clustarr.v1.DeleteItemRequest\x1a\x1f.clustarr.v1.DeleteItemResponse\x12_\n" +
-	"\x10CancelItemDelete\x12$.clustarr.v1.CancelItemDeleteRequest\x1a%.clustarr.v1.CancelItemDeleteResponseB-Z+github.com/mediactl/clustarr/pkg/data/pb;pbb\x06proto3"
+	"\x10CancelItemDelete\x12$.clustarr.v1.CancelItemDeleteRequest\x1a%.clustarr.v1.CancelItemDeleteResponse\x12V\n" +
+	"\rListItemFiles\x12!.clustarr.v1.ListItemFilesRequest\x1a\".clustarr.v1.ListItemFilesResponse\x12K\n" +
+	"\rGetItemFolder\x12!.clustarr.v1.GetItemFolderRequest\x1a\x17.clustarr.v1.ItemFolder\x12V\n" +
+	"\rApplyImageSet\x12!.clustarr.v1.ApplyImageSetRequest\x1a\".clustarr.v1.ApplyImageSetResponseB-Z+github.com/mediactl/clustarr/pkg/data/pb;pbb\x06proto3"
 
 var (
 	file_clustarr_v1_items_proto_rawDescOnce sync.Once
@@ -467,7 +826,7 @@ func file_clustarr_v1_items_proto_rawDescGZIP() []byte {
 	return file_clustarr_v1_items_proto_rawDescData
 }
 
-var file_clustarr_v1_items_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_clustarr_v1_items_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_clustarr_v1_items_proto_goTypes = []any{
 	(*SetItemMonitoredRequest)(nil),     // 0: clustarr.v1.SetItemMonitoredRequest
 	(*SetItemMonitoredResponse)(nil),    // 1: clustarr.v1.SetItemMonitoredResponse
@@ -477,26 +836,43 @@ var file_clustarr_v1_items_proto_goTypes = []any{
 	(*DeleteItemResponse)(nil),          // 5: clustarr.v1.DeleteItemResponse
 	(*CancelItemDeleteRequest)(nil),     // 6: clustarr.v1.CancelItemDeleteRequest
 	(*CancelItemDeleteResponse)(nil),    // 7: clustarr.v1.CancelItemDeleteResponse
-	(MediaKind)(0),                      // 8: clustarr.v1.MediaKind
+	(*ListItemFilesRequest)(nil),        // 8: clustarr.v1.ListItemFilesRequest
+	(*ListItemFilesResponse)(nil),       // 9: clustarr.v1.ListItemFilesResponse
+	(*GetItemFolderRequest)(nil),        // 10: clustarr.v1.GetItemFolderRequest
+	(*ItemFolder)(nil),                  // 11: clustarr.v1.ItemFolder
+	(*ApplyImageSetRequest)(nil),        // 12: clustarr.v1.ApplyImageSetRequest
+	(*ApplyImageSetResponse)(nil),       // 13: clustarr.v1.ApplyImageSetResponse
+	(MediaKind)(0),                      // 14: clustarr.v1.MediaKind
+	(*MediaFile)(nil),                   // 15: clustarr.v1.MediaFile
 }
 var file_clustarr_v1_items_proto_depIdxs = []int32{
-	8, // 0: clustarr.v1.SetItemMonitoredRequest.kind:type_name -> clustarr.v1.MediaKind
-	8, // 1: clustarr.v1.RefreshItemMetadataRequest.kind:type_name -> clustarr.v1.MediaKind
-	8, // 2: clustarr.v1.DeleteItemRequest.kind:type_name -> clustarr.v1.MediaKind
-	8, // 3: clustarr.v1.CancelItemDeleteRequest.kind:type_name -> clustarr.v1.MediaKind
-	0, // 4: clustarr.v1.ItemService.SetItemMonitored:input_type -> clustarr.v1.SetItemMonitoredRequest
-	2, // 5: clustarr.v1.ItemService.RefreshItemMetadata:input_type -> clustarr.v1.RefreshItemMetadataRequest
-	4, // 6: clustarr.v1.ItemService.DeleteItem:input_type -> clustarr.v1.DeleteItemRequest
-	6, // 7: clustarr.v1.ItemService.CancelItemDelete:input_type -> clustarr.v1.CancelItemDeleteRequest
-	1, // 8: clustarr.v1.ItemService.SetItemMonitored:output_type -> clustarr.v1.SetItemMonitoredResponse
-	3, // 9: clustarr.v1.ItemService.RefreshItemMetadata:output_type -> clustarr.v1.RefreshItemMetadataResponse
-	5, // 10: clustarr.v1.ItemService.DeleteItem:output_type -> clustarr.v1.DeleteItemResponse
-	7, // 11: clustarr.v1.ItemService.CancelItemDelete:output_type -> clustarr.v1.CancelItemDeleteResponse
-	8, // [8:12] is the sub-list for method output_type
-	4, // [4:8] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	14, // 0: clustarr.v1.SetItemMonitoredRequest.kind:type_name -> clustarr.v1.MediaKind
+	14, // 1: clustarr.v1.RefreshItemMetadataRequest.kind:type_name -> clustarr.v1.MediaKind
+	14, // 2: clustarr.v1.DeleteItemRequest.kind:type_name -> clustarr.v1.MediaKind
+	14, // 3: clustarr.v1.CancelItemDeleteRequest.kind:type_name -> clustarr.v1.MediaKind
+	14, // 4: clustarr.v1.ListItemFilesRequest.kind:type_name -> clustarr.v1.MediaKind
+	15, // 5: clustarr.v1.ListItemFilesResponse.files:type_name -> clustarr.v1.MediaFile
+	14, // 6: clustarr.v1.GetItemFolderRequest.kind:type_name -> clustarr.v1.MediaKind
+	14, // 7: clustarr.v1.ApplyImageSetRequest.kind:type_name -> clustarr.v1.MediaKind
+	0,  // 8: clustarr.v1.ItemService.SetItemMonitored:input_type -> clustarr.v1.SetItemMonitoredRequest
+	2,  // 9: clustarr.v1.ItemService.RefreshItemMetadata:input_type -> clustarr.v1.RefreshItemMetadataRequest
+	4,  // 10: clustarr.v1.ItemService.DeleteItem:input_type -> clustarr.v1.DeleteItemRequest
+	6,  // 11: clustarr.v1.ItemService.CancelItemDelete:input_type -> clustarr.v1.CancelItemDeleteRequest
+	8,  // 12: clustarr.v1.ItemService.ListItemFiles:input_type -> clustarr.v1.ListItemFilesRequest
+	10, // 13: clustarr.v1.ItemService.GetItemFolder:input_type -> clustarr.v1.GetItemFolderRequest
+	12, // 14: clustarr.v1.ItemService.ApplyImageSet:input_type -> clustarr.v1.ApplyImageSetRequest
+	1,  // 15: clustarr.v1.ItemService.SetItemMonitored:output_type -> clustarr.v1.SetItemMonitoredResponse
+	3,  // 16: clustarr.v1.ItemService.RefreshItemMetadata:output_type -> clustarr.v1.RefreshItemMetadataResponse
+	5,  // 17: clustarr.v1.ItemService.DeleteItem:output_type -> clustarr.v1.DeleteItemResponse
+	7,  // 18: clustarr.v1.ItemService.CancelItemDelete:output_type -> clustarr.v1.CancelItemDeleteResponse
+	9,  // 19: clustarr.v1.ItemService.ListItemFiles:output_type -> clustarr.v1.ListItemFilesResponse
+	11, // 20: clustarr.v1.ItemService.GetItemFolder:output_type -> clustarr.v1.ItemFolder
+	13, // 21: clustarr.v1.ItemService.ApplyImageSet:output_type -> clustarr.v1.ApplyImageSetResponse
+	15, // [15:22] is the sub-list for method output_type
+	8,  // [8:15] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_items_proto_init() }
@@ -511,7 +887,7 @@ func file_clustarr_v1_items_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_items_proto_rawDesc), len(file_clustarr_v1_items_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

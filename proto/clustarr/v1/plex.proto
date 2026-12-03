@@ -228,8 +228,10 @@ message CreatePlexCollectionRequest {
 
 message UpdatePlexCollectionRequest {
   PlexCollection plex_collection = 1;
-  // update_mask names the settings to replace, each whole; empty replaces
-  // every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 

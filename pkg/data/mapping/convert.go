@@ -356,13 +356,38 @@ func fromMessage(m protoreflect.Message, v reflect.Value, reserved map[string]bo
 	return fromMessageOnly(m, v, reserved, nil)
 }
 
+// fields is what a field mask names of one message: each field it names
+// whole maps to nil, each it names a part of to the parts.
+type fields map[string]fields
+
 // fromMessageOnly is fromMessage of the message fields only names, every
-// one for nil.
-func fromMessageOnly(m protoreflect.Message, v reflect.Value, reserved, only map[string]bool) error {
-	fields := messageFields(m.Descriptor())
+// one for nil: a field only names whole is set from the message whole, one
+// it names parts of has those parts set and the rest of it kept.
+func fromMessageOnly(m protoreflect.Message, v reflect.Value, reserved map[string]bool, only fields) error {
+	byName := messageFields(m.Descriptor())
 	for _, f := range goFields(v.Type()) {
-		fd := find(fields, f.json, reserved)
-		if fd == nil || (only != nil && !only[string(fd.Name())]) {
+		fd := find(byName, f.json, reserved)
+		if fd == nil {
+			continue
+		}
+		parts, named := only[string(fd.Name())]
+		switch {
+		case only != nil && !named:
+			continue
+		case parts != nil:
+			target := v.FieldByIndex(f.index)
+			if target.Kind() == reflect.Pointer {
+				if target.IsNil() {
+					target.Set(reflect.New(target.Type().Elem()))
+				}
+				target = target.Elem()
+			}
+			if target.Kind() != reflect.Struct {
+				return fmt.Errorf("mapping: %s is no message of parts", fd.Name())
+			}
+			if err := fromMessageOnly(m.Get(fd).Message(), target, nil, parts); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := getField(m, fd, v.FieldByIndex(f.index)); err != nil {

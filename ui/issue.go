@@ -23,10 +23,10 @@ import (
 	"sort"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
@@ -95,107 +95,124 @@ func (s *Server) renderIssueModal(w http.ResponseWriter, r *http.Request, d view
 // modal's view on its Details tab. False when the issue, its comic's card
 // or the reader is missing.
 func (s *Server) issueDetail(ctx context.Context, ns, name string) (views.IssueDetail, bool) {
-	var iss catalogv1.Issue
-	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &iss) {
+	iss, ok := s.getIssue(ctx, name)
+	if !ok {
 		return views.IssueDetail{}, false
 	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Comic), iss.Spec.ComicRef)
+	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Comic), iss.GetComic())
 	if !ok {
 		return views.IssueDetail{}, false
 	}
 	d := views.IssueDetail{
-		Row:        issueRow(&iss, time.Now()),
+		Row:        issueRow(ns, iss, time.Now()),
 		ComicTitle: item.Title,
 		ComicURL:   views.DetailPath(item),
-		Overview:   iss.Status.Overview,
-		Credits:    issueCredits(iss.Status.Credits),
+		Overview:   iss.GetOverview(),
+		Credits:    issueCredits(iss.GetCredits()),
 		Tab:        "details",
 	}
-	if f := s.issueFile(ctx, &iss); f != nil {
+	if f := issueFile(iss); f != nil {
 		folder := ""
-		var co catalogv1.Comic
-		if s.getObject(ctx, item.Ref, &co) {
-			folder = co.Status.Path
+		if co, ok := s.getComic(ctx, item.Ref.Name); ok {
+			folder = co.GetState().GetPath()
 		}
-		rows, _ := fileRows(folder, f)
-		d.File = &rows[0]
+		row, _ := fileRowOf(folder, f)
+		d.File = &row
 	}
 	return d, true
+}
+
+// getIssue reads an issue from the data service; false when it is not
+// there, the service is away or none is configured.
+func (s *Server) getIssue(ctx context.Context, name string) (*pb.Issue, bool) {
+	if s.opts.Data == nil {
+		return nil, false
+	}
+	got, err := s.opts.Data.Issues.GetIssue(ctx, &pb.GetIssueRequest{Id: name})
+	if err != nil {
+		if status.Code(err) != codes.NotFound {
+			logging.FromContext(ctx).Error("read an issue for its page", "issue", name, "err", err)
+		}
+		return nil, false
+	}
+	return got, true
 }
 
 // issueFile reads the MediaFile behind iss by name (status.fileRef), one
 // cached Get, never a List: nil when the issue has no file, names none, or
 // the reader cannot find it.
-func (s *Server) issueFile(ctx context.Context, iss *catalogv1.Issue) *catalogv1.MediaFile {
-	ref := iss.Status.FileRef
-	if !iss.Status.HasFile || ref == nil || *ref == "" {
+func issueFile(iss *pb.Issue) *pb.MediaFile {
+	if !iss.GetState().GetHasFile() || len(iss.GetFiles()) == 0 {
 		return nil
 	}
-	var f catalogv1.MediaFile
-	if !s.getObject(ctx, types.NamespacedName{Namespace: iss.Namespace, Name: *ref}, &f) {
-		return nil
-	}
-	return &f
+	return iss.GetFiles()[0]
 }
 
 // listIssues lists one comic's Issues through the reader, selected by
 // spec.comicRef: the ui cache's index (IssueComicRefField), or Issue's
 // selectable field on a raw client; never every Issue in the namespace.
-func (s *Server) listIssues(ctx context.Context, namespace, comic string) ([]catalogv1.Issue, error) {
-	if s.opts.Reader == nil {
+func (s *Server) listIssues(ctx context.Context, comic string) ([]*pb.Issue, error) {
+	if s.opts.Data == nil {
 		return nil, nil
 	}
-	var list catalogv1.IssueList
-	if err := s.opts.Reader.List(ctx, &list, client.InNamespace(namespace),
-		client.MatchingFields{IssueComicRefField: comic}); err != nil {
-		return nil, err
+	var out []*pb.Issue
+	req := &pb.ListIssuesRequest{Comic: comic, PageSize: listPage}
+	for {
+		page, err := s.opts.Data.Issues.ListIssues(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page.GetIssues()...)
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			return out, nil
+		}
 	}
-	return list.Items, nil
 }
 
 // sortIssues orders issues as Mylar's table does: by their calculated
 // number, then by the number as printed, so "12" comes before "12.HU" and
 // annuals sort where the provider numbers them.
-func sortIssues(issues []catalogv1.Issue) {
+func sortIssues(issues []*pb.Issue) {
 	sort.SliceStable(issues, func(i, j int) bool {
-		a, b := issues[i].Spec, issues[j].Spec
-		if a.CalculatedNumberCentis != b.CalculatedNumberCentis {
-			return a.CalculatedNumberCentis < b.CalculatedNumberCentis
+		a, b := issues[i], issues[j]
+		if a.GetCalculatedNumberCentis() != b.GetCalculatedNumberCentis() {
+			return a.GetCalculatedNumberCentis() < b.GetCalculatedNumberCentis()
 		}
-		return a.Number < b.Number
+		return a.GetNumber() < b.GetNumber()
 	})
 }
 
 // issueRows is a comic's issues table, in number order.
 func (s *Server) issueRows(ctx context.Context, namespace, comic string) ([]views.IssueRow, error) {
-	issues, err := s.listIssues(ctx, namespace, comic)
+	issues, err := s.listIssues(ctx, comic)
 	if err != nil {
 		return nil, err
 	}
 	sortIssues(issues)
 	now := time.Now()
 	rows := make([]views.IssueRow, 0, len(issues))
-	for i := range issues {
-		rows = append(rows, issueRow(&issues[i], now))
+	for _, iss := range issues {
+		rows = append(rows, issueRow(namespace, iss, now))
 	}
 	return rows, nil
 }
 
 // issueRow is one issue's row in Mylar's issues table.
-func issueRow(iss *catalogv1.Issue, now time.Time) views.IssueRow {
+func issueRow(ns string, iss *pb.Issue, now time.Time) views.IssueRow {
+	st := iss.GetState()
 	row := views.IssueRow{
-		Namespace: iss.Namespace, Name: iss.Name, Comic: iss.Spec.ComicRef,
-		Number: iss.Spec.Number, NumberCentis: iss.Spec.CalculatedNumberCentis,
-		Title: iss.Status.Title, Monitored: monitoredOrDefault(iss.Spec.Monitored),
-		HasFile: iss.Status.HasFile, Format: issueFormat(iss), Phase: string(iss.Status.Phase),
+		Namespace: ns, Name: iss.GetId(), Comic: iss.GetComic(),
+		Number: iss.GetNumber(), NumberCentis: iss.GetCalculatedNumberCentis(),
+		Title: iss.GetTitle(), Monitored: monitoredOrDefault(iss.Monitored),
+		HasFile: st.GetHasFile(), Format: issueFormat(iss), Phase: word(st.GetPhase()),
 	}
-	if iss.Status.Date != nil {
-		row.CoverDate = iss.Status.Date.UTC().Format(time.DateOnly)
-		row.CoverDateLabel = relativeDate(iss.Status.Date.UTC(), now)
+	if cover, ok := at(iss.GetDate()); ok {
+		row.CoverDate = cover.Format(time.DateOnly)
+		row.CoverDateLabel = relativeDate(cover, now)
 	}
-	if iss.Status.StoreDate != nil {
-		row.StoreDate = iss.Status.StoreDate.UTC().Format(time.DateOnly)
-		row.StoreDateLabel = relativeDate(iss.Status.StoreDate.UTC(), now)
+	if store, ok := at(iss.GetStoreDate()); ok {
+		row.StoreDate = store.Format(time.DateOnly)
+		row.StoreDateLabel = relativeDate(store, now)
 	}
 	row.Status = issueStatus(iss, row.Monitored, now)
 	return row
@@ -204,27 +221,24 @@ func issueRow(iss *catalogv1.Issue, now time.Time) views.IssueRow {
 // issueFormat is the file's format as the status cell shows it: the comic
 // ladder's name (status.fileFormat, CBZ), else the frozen quality's name,
 // else "" without a file.
-func issueFormat(iss *catalogv1.Issue) string {
+func issueFormat(iss *pb.Issue) string {
+	st := iss.GetState()
 	switch {
-	case !iss.Status.HasFile:
+	case !st.GetHasFile():
 		return ""
-	case iss.Status.FileFormat != "":
-		return iss.Status.FileFormat
-	case iss.Status.FileQuality != nil:
-		return iss.Status.FileQuality.Name
+	case st.GetFileFormat() != "":
+		return st.GetFileFormat()
 	}
-	return ""
+	return st.GetFileQuality().GetName()
 }
 
 // issueReleaseDate is the day an issue is out: its store date when the
 // provider has one, else its cover date; nil for an undated issue.
-func issueReleaseDate(iss *catalogv1.Issue) *time.Time {
-	switch {
-	case iss.Status.StoreDate != nil:
-		t := iss.Status.StoreDate.UTC()
+func issueReleaseDate(iss *pb.Issue) *time.Time {
+	if t, ok := at(iss.GetStoreDate()); ok {
 		return &t
-	case iss.Status.Date != nil:
-		t := iss.Status.Date.UTC()
+	}
+	if t, ok := at(iss.GetDate()); ok {
 		return &t
 	}
 	return nil
@@ -238,31 +252,31 @@ func issueReleaseDate(iss *catalogv1.Issue) *time.Time {
 // missing. Every input is the Issue's own status (2026-11-10 design D4),
 // which the catalog derives from its Comic's grab entries and its
 // MediaFile.
-func issueStatus(iss *catalogv1.Issue, monitored bool, now time.Time) views.RowStatus {
-	st := iss.Status
+func issueStatus(iss *pb.Issue, monitored bool, now time.Time) views.RowStatus {
+	st := iss.GetState()
 	released := issueReleaseDate(iss)
 	switch {
-	case st.Phase == catalogv1.IssuePhaseDownloading || st.ActiveDownloadRef != nil:
+	case st.GetPhase() == pb.LeafPhase_LEAF_PHASE_DOWNLOADING || st.GetActiveDownload() != "":
 		return views.RowStatus{Kind: "downloading", Label: "Downloading", Title: "Issue is downloading"}
-	case st.Phase == catalogv1.IssuePhaseDelayed || st.PendingGrab != nil:
+	case st.GetPhase() == pb.LeafPhase_LEAF_PHASE_DELAYED || st.GetGrabPending():
 		return views.RowStatus{Kind: "pending", Label: "Pending", Title: "A release waits out its delay profile"}
-	case st.HasFile:
+	case st.GetHasFile():
 		s := views.RowStatus{Kind: "file", Label: "Unknown", Title: "Issue on disk"}
 		if f := issueFormat(iss); f != "" {
 			s.Label = f
 		}
-		switch st.Phase {
-		case catalogv1.IssuePhaseCutoffUnmet:
+		switch st.GetPhase() {
+		case pb.LeafPhase_LEAF_PHASE_CUTOFF_UNMET:
 			s.Warn, s.Title = true, "Quality cutoff has not been met"
-		case catalogv1.IssuePhaseCutoffUnevaluated:
+		case pb.LeafPhase_LEAF_PHASE_CUTOFF_UNEVALUATED:
 			s.Warn, s.Title = true, "Quality profile could not be resolved"
 		}
 		return s
 	case released == nil:
 		return views.RowStatus{Kind: "tba", Label: "TBA", Title: "Release date to be announced"}
-	case st.Phase == catalogv1.IssuePhaseUnavailable || released.After(now):
+	case st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNAVAILABLE || released.After(now):
 		return views.RowStatus{Kind: "unreleased", Label: "Unreleased", Title: "Issue is not out yet"}
-	case !monitored || st.Phase == catalogv1.IssuePhaseUnmonitored:
+	case !monitored || st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNMONITORED:
 		// Its own flag, or its container's (itemread.Monitored), which
 		// the phase carries: never searched, so never missing.
 		return views.RowStatus{Kind: "unmonitored", Label: "Unmonitored", Title: "Issue is not monitored"}
@@ -272,13 +286,13 @@ func issueStatus(iss *catalogv1.Issue, monitored bool, now time.Time) views.RowS
 }
 
 // issueCredits are the issue's status.credits as the page prints them.
-func issueCredits(credits []catalogv1.Credit) []views.IssueCredit {
+func issueCredits(credits []*pb.Credit) []views.IssueCredit {
 	if len(credits) == 0 {
 		return nil
 	}
 	out := make([]views.IssueCredit, 0, len(credits))
 	for _, c := range credits {
-		out = append(out, views.IssueCredit{Name: c.Name, Role: c.Role})
+		out = append(out, views.IssueCredit{Name: c.GetName(), Role: c.GetRole()})
 	}
 	return out
 }
@@ -296,16 +310,13 @@ func (s *Server) replyIssueRow(w http.ResponseWriter, r *http.Request, ns, name 
 	}
 	// The row is drawn from the reader's copy with the toggle as it was
 	// just set: the copy may not have seen the write yet.
-	iss := &catalogv1.Issue{}
-	if !s.getObject(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, iss) {
-		iss = &catalogv1.Issue{}
-		iss.Namespace, iss.Name = ns, name
+	iss, ok := s.getIssue(r.Context(), name)
+	if !ok {
+		iss = &pb.Issue{Id: name}
 	}
-	iss.Spec.Monitored = &monitored
-	row := issueRow(iss, time.Now())
-	if err != nil {
-		row.Error = failureOf(r, err)
-	}
+	// The toggle is what was just asked, whatever a read racing it says.
+	iss.Monitored = &monitored
+	row := issueRow(ns, iss, time.Now())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if rerr := views.IssueRowView(row).Render(r.Context(), w); rerr != nil {
 		logging.FromContext(r.Context()).Error("render issue row", "err", rerr)

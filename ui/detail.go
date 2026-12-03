@@ -20,21 +20,17 @@ package ui
 import (
 	"context"
 	"fmt"
-	"path/filepath"
-	"slices"
-	"sort"
 	"strings"
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
@@ -42,79 +38,68 @@ import (
 
 // An item's page (design 2026-09-24, after Radarr's movie page) is filled
 // from what the cluster already holds: the projection's item and its
-// neighbours on the tab, and -- through the reader -- the item's gathered
-// metadata and, for a movie, its MediaFile. Nothing here fetches from a
+// neighbours on the tab, and -- of the data service -- the item's gathered
+// metadata and, for a movie, its file. Nothing here fetches from a
 // provider, and nothing here writes.
 
-// itemDetail builds views.Detail for item. With no reader (no cluster) the
-// page shows the projection's item alone.
+// itemDetail builds views.Detail for item. With no data service (no
+// cluster) the page shows the projection's item alone.
 func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) views.Detail {
 	d := views.Detail{Item: item, CanScan: hasFolder(item.Kind), HasFolder: hasFolder(item.Kind), ShowFiles: item.Kind == mediakind.Movie}
 	d.Prev, d.Next = neighbours(s.opts.Library(ctx), item)
-	if s.opts.Reader == nil {
+	if s.opts.Data == nil {
 		return d
 	}
 	if views.Editable(d) {
-		for _, qp := range s.listQualityProfiles(ctx) {
-			d.Profiles = append(d.Profiles, views.AddOption{Value: qp.Name, Label: qp.Name})
-		}
+		d.Profiles = s.profileOptions(ctx)
 	}
-	// known is the files a container's rollup counts, read off the object
-	// the switch fetches anyway, which bounds containerFiles below.
+	// known is the files a container's rollup counts, read off the item
+	// the switch reads anyway, which bounds containerFiles below.
 	var known int32
+	name := item.Ref.Name
 	switch item.Kind {
 	case mediakind.Movie:
-		var m catalogv1.Movie
-		if s.getObject(ctx, item.Ref, &m) {
-			d.MinimumAvailability = string(m.Spec.MinimumAvailability)
-			fillMovie(&d, &m)
-			d.ImageSet = imageSetNote(m.Spec.Artwork, nil, m.Status.ImageSet)
-			d.ImageSetAuto, d.ImageSetPinned = m.Spec.ImageSet != catalogv1.ImageSetNone, m.Spec.ImageSetID
-			d.Audio = audioNote(m.Status.Audio)
-			if ref := m.Status.FileRef; ref != nil && *ref != "" {
-				var f catalogv1.MediaFile
-				if s.getObject(ctx, types.NamespacedName{Namespace: item.Ref.Namespace, Name: *ref}, &f) {
-					d.Files, d.Extras = fileRows(m.Status.Path, &f)
-					d.SubtitlesPhase, d.Subtitles = subtitleRows(&f)
-				}
+		if m, ok := s.getMovie(ctx, name); ok {
+			d.MinimumAvailability = camel(m.GetMinimumAvailability())
+			fillMovie(&d, m)
+			d.ImageSet = imageSetNote(len(m.GetArtwork()) > 0, m.GetState().GetImageSet())
+			d.ImageSetAuto, d.ImageSetPinned = m.GetImageSet() != imageSetNone, m.GetImageSetId()
+			d.Audio = audioNote(m.GetState().GetAudio())
+			if len(m.GetFiles()) > 0 {
+				f := m.GetFiles()[0]
+				row, extras := fileRowOf(m.GetState().GetPath(), f)
+				d.Files, d.Extras = []views.FileRow{row}, extras
+				d.SubtitlesPhase, d.Subtitles = subtitleRows(f)
 			}
 		}
 	case mediakind.Series:
-		var sr catalogv1.Series
-		if s.getObject(ctx, item.Ref, &sr) {
-			d.SeriesType = string(sr.Spec.SeriesType)
-			d.AspectRatio = string(sr.Spec.AspectRatio)
-			d.AspectRatioFix = string(sr.Spec.AspectRatioFix)
-			known = sr.Status.EpisodeFileCount
-			fillSeries(&d, &sr)
-			d.ImageSet = imageSetNote(sr.Spec.Artwork, sr.Spec.SeasonArtwork, sr.Status.ImageSet)
-			d.ImageSetAuto, d.ImageSetPinned = sr.Spec.ImageSet != catalogv1.ImageSetNone, sr.Spec.ImageSetID
+		if sr, ok := s.getSeries(ctx, name); ok {
+			d.SeriesType = lower(sr.GetSeriesType())
+			d.AspectRatio = sr.GetAspectRatio()
+			d.AspectRatioFix = sr.GetAspectRatioFix()
+			known = sr.GetState().GetEpisodeFileCount()
+			fillSeries(&d, sr)
+			d.ImageSet = imageSetNote(len(sr.GetArtwork()) > 0 || len(sr.GetSeasonArtwork()) > 0, sr.GetState().GetImageSet())
+			d.ImageSetAuto, d.ImageSetPinned = sr.GetImageSet() != imageSetNone, sr.GetImageSetId()
 		}
 	case mediakind.Artist:
-		var a catalogv1.Artist
-		if s.getObject(ctx, item.Ref, &a) {
-			d.Path = a.Status.Path
-			known = a.Status.AlbumFileCount // albums with a file: a floor on the track files
-			if md := a.Status.Metadata; md != nil {
-				d.Overview, d.Genres = md.Overview, md.Genres
-			}
-			d.Backdrop = backdropArt(mediakind.Artist, a.GetUID(), a.Status.Artwork)
+		if a, ok := s.getArtist(ctx, name); ok {
+			d.Path = a.GetState().GetPath()
+			known = a.GetState().GetAlbumFileCount() // albums with a file: a floor on the track files
+			d.Overview, d.Genres = a.GetMetadata().GetOverview(), a.GetMetadata().GetGenres()
+			d.Backdrop, _ = art(mediakind.Artist, a.GetUid(), a.GetState().GetArtwork(), artFanart)
 		}
 	case mediakind.Author:
-		var a catalogv1.Author
-		if s.getObject(ctx, item.Ref, &a) {
-			d.Path = a.Status.Path
-			known = a.Status.BookFileCount
-			if md := a.Status.Metadata; md != nil {
-				d.Overview, d.Genres = md.Overview, md.Genres
-			}
-			d.Backdrop = backdropArt(mediakind.Author, a.GetUID(), a.Status.Artwork)
+		if a, ok := s.getAuthor(ctx, name); ok {
+			d.Path = a.GetState().GetPath()
+			known = a.GetState().GetBookFileCount()
+			d.Overview, d.Genres = a.GetMetadata().GetOverview(), a.GetMetadata().GetGenres()
+			d.Backdrop, _ = art(mediakind.Author, a.GetUid(), a.GetState().GetArtwork(), artFanart)
 		}
 	case mediakind.Comic:
-		var c catalogv1.Comic
-		if s.getObject(ctx, item.Ref, &c) {
-			d.Path = c.Status.Path
-			known = c.Status.IssueFileCount
+		if c, ok := s.getComic(ctx, name); ok {
+			d.Path = c.GetState().GetPath()
+			known = c.GetState().GetIssueFileCount()
 		}
 	}
 	// A container's files, for its Delete dialog and its Size fact (the
@@ -124,6 +109,31 @@ func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) vi
 		d.Files = s.containerFiles(ctx, item, d.Path, known)
 	}
 	return d
+}
+
+// getMovie reads one Movie with its file of the data service; false when
+// there is no service or no such movie.
+func (s *Server) getMovie(ctx context.Context, name string) (*pb.Movie, bool) {
+	if s.opts.Data == nil {
+		return nil, false
+	}
+	got, err := s.opts.Data.Movies.GetMovie(ctx, &pb.GetMovieRequest{Id: name})
+	if err != nil {
+		if status.Code(err) != codes.NotFound {
+			logging.FromContext(ctx).Error("read a movie for its page", "movie", name, "err", err)
+		}
+		return nil, false
+	}
+	return got, true
+}
+
+// profileOptions are the quality profiles an Edit dialog offers, by name.
+func (s *Server) profileOptions(ctx context.Context) []views.AddOption {
+	var out []views.AddOption
+	for _, qp := range s.qualityProfiles(ctx) {
+		out = append(out, views.AddOption{Value: qp.GetId(), Label: qp.GetId()})
+	}
+	return out
 }
 
 // hasFolder reports whether a kind has a folder of its own under a
@@ -144,109 +154,65 @@ func hasFolder(kind mediakind.Kind) bool {
 	}
 }
 
-// bookHasFolder reports whether b has a folder of its own: a standalone
-// Book (2026-11-10 design §9.3) -- no spec.authorRef -- whose
-// spec.rootFolderRef names its root and whose folder under it "Refresh &
-// Scan" and Rename work on (itemFolder, once the book has a file: the
-// folder is the import's making, so its page offers neither button before
-// then, views.Detail.HasFolder), and whose profile and root the
-// Edit dialog edits (views.Editable). An author's book lives in its
-// author's folder and has none of the three, even when its own
-// spec.rootFolderRef overrides the author's root (which the CRD allows):
-// its status.path is then the author's folder under that root, and a scan
-// or a rename from its page would work the author's whole folder.
-func bookHasFolder(b *catalogv1.Book) bool {
-	return (b.Spec.AuthorRef == nil || *b.Spec.AuthorRef == "") &&
-		b.Spec.RootFolderRef != nil && *b.Spec.RootFolderRef != ""
-}
-
-// bookFileDir is the directory of the book's file on disk (status.fileRef's
-// MediaFile), "" without one the reader holds.
-func (s *Server) bookFileDir(ctx context.Context, b *catalogv1.Book) string {
-	if b.Status.FileRef == nil || *b.Status.FileRef == "" {
-		return ""
+func fillMovie(d *views.Detail, m *pb.Movie) {
+	d.Path = m.GetState().GetPath()
+	if m.GetTmdbId() > 0 {
+		d.Links = append(d.Links, views.Link{Label: "TMDB", Href: fmt.Sprintf("https://www.themoviedb.org/movie/%d", m.GetTmdbId()), Provider: views.ProviderTMDB})
 	}
-	var mf catalogv1.MediaFile
-	if !s.getObject(ctx, types.NamespacedName{Namespace: b.Namespace, Name: *b.Status.FileRef}, &mf) || mf.Spec.Path == "" {
-		return ""
-	}
-	return filepath.Dir(mf.Spec.Path)
-}
-
-// getObject reads one object through the reader, reporting whether it was
-// there; an error other than not-found is logged.
-func (s *Server) getObject(ctx context.Context, ref types.NamespacedName, obj client.Object) bool {
-	if s.opts.Reader == nil {
-		return false
-	}
-	if err := s.opts.Reader.Get(ctx, ref, obj); err != nil {
-		if !apierrors.IsNotFound(err) {
-			logging.FromContext(ctx).Error("get item for its page", "ref", ref.String(), "err", err)
-		}
-		return false
-	}
-	return true
-}
-
-func fillMovie(d *views.Detail, m *catalogv1.Movie) {
-	d.Path = m.Status.Path
-	if m.Spec.TmdbID > 0 {
-		d.Links = append(d.Links, views.Link{Label: "TMDB", Href: fmt.Sprintf("https://www.themoviedb.org/movie/%d", m.Spec.TmdbID), Provider: views.ProviderTMDB})
-	}
-	md := m.Status.Metadata
+	md := m.GetMetadata()
 	if md == nil {
 		return
 	}
-	d.Certification, d.Runtime, d.Overview, d.Genres = md.Certification, runtimeLabel(md.RuntimeMinutes), md.Overview, md.Genres
-	d.Language = languageName(md.OriginalLanguage)
-	d.Backdrop = backdropArt(mediakind.Movie, m.GetUID(), m.Status.Artwork)
-	d.Logo = logoArt(mediakind.Movie, m.GetUID(), m.Status.Artwork)
-	d.AltTitles = md.AlternateTitles
-	if id := md.ExternalIDs[commonv1.IDKeyIMDB]; id != "" {
+	d.Certification, d.Runtime, d.Overview, d.Genres = md.GetCertification(), runtimeLabel(md.GetRuntimeMinutes()), md.GetOverview(), md.GetGenres()
+	d.Language = languageName(md.GetOriginalLanguage())
+	d.Backdrop, _ = art(mediakind.Movie, m.GetUid(), m.GetState().GetArtwork(), artFanart)
+	d.Logo, _ = art(mediakind.Movie, m.GetUid(), m.GetState().GetArtwork(), artLogo)
+	d.AltTitles = md.GetAlternateTitles()
+	if id := md.GetExternalIds()[idIMDb]; id != "" {
 		d.Links = append(d.Links, views.Link{Label: "IMDb", Href: "https://www.imdb.com/title/" + id + "/", Provider: views.ProviderIMDb})
 	}
 }
 
-func fillSeries(d *views.Detail, sr *catalogv1.Series) {
-	d.Path = sr.Status.Path
-	if sr.Spec.TvdbID > 0 {
-		d.Links = append(d.Links, views.Link{Label: "TVDB", Href: fmt.Sprintf("https://thetvdb.com/dereferrer/series/%d", sr.Spec.TvdbID), Provider: views.ProviderTVDB})
+func fillSeries(d *views.Detail, sr *pb.Series) {
+	d.Path = sr.GetState().GetPath()
+	if sr.GetTvdbId() > 0 {
+		d.Links = append(d.Links, views.Link{Label: "TVDB", Href: fmt.Sprintf("https://thetvdb.com/dereferrer/series/%d", sr.GetTvdbId()), Provider: views.ProviderTVDB})
 	}
-	md := sr.Status.Metadata
+	md := sr.GetMetadata()
 	if md == nil {
 		return
 	}
-	d.Certification, d.Runtime, d.Overview, d.Genres = md.Certification, runtimeLabel(md.RuntimeMinutes), md.Overview, md.Genres
-	d.Language, d.Network = languageName(md.OriginalLanguage), md.Network
-	d.Backdrop = backdropArt(mediakind.Series, sr.GetUID(), sr.Status.Artwork)
-	d.Logo = logoArt(mediakind.Series, sr.GetUID(), sr.Status.Artwork)
-	for _, t := range md.AlternateTitles {
-		d.AltTitles = append(d.AltTitles, t.Title)
+	d.Certification, d.Runtime, d.Overview, d.Genres = md.GetCertification(), runtimeLabel(md.GetRuntimeMinutes()), md.GetOverview(), md.GetGenres()
+	d.Language, d.Network = languageName(md.GetOriginalLanguage()), md.GetNetwork()
+	d.Backdrop, _ = art(mediakind.Series, sr.GetUid(), sr.GetState().GetArtwork(), artFanart)
+	d.Logo, _ = art(mediakind.Series, sr.GetUid(), sr.GetState().GetArtwork(), artLogo)
+	for _, t := range md.GetAlternateTitles() {
+		d.AltTitles = append(d.AltTitles, t.GetTitle())
 	}
-	if id := md.ExternalIDs[commonv1.IDKeyIMDB]; id != "" {
+	if id := md.GetExternalIds()[idIMDb]; id != "" {
 		d.Links = append(d.Links, views.Link{Label: "IMDb", Href: "https://www.imdb.com/title/" + id + "/", Provider: views.ProviderIMDb})
 	}
 }
 
-// imageSetNote is the Images fact: the owner's pasted set when spec names
-// any override (it wins wherever both are read), else the mediux
+// imageSetNote is the Images fact: the owner's pasted set when the item
+// names any override (it wins wherever both are read), else the mediux
 // provider's anchor set and how many more sets filled what it lacks, else
 // none.
-func imageSetNote(artwork []catalogv1.ArtworkOverride, seasons []catalogv1.SeasonArtworkOverride, set *catalogv1.ImageSetStatus) *views.ImageSetNote {
-	if len(artwork) > 0 || len(seasons) > 0 {
+func imageSetNote(pasted bool, set *pb.ImageSetStatus) *views.ImageSetNote {
+	if pasted {
 		return &views.ImageSetNote{Label: "pasted set", Pasted: true}
 	}
-	if set == nil || set.NotFound || set.SetID == "" {
+	if set == nil || set.GetNotFound() || set.GetSetId() == "" {
 		return nil
 	}
 	label := "MediUX set"
-	if set.Title != "" {
-		label += " " + set.Title
+	if set.GetTitle() != "" {
+		label += " " + set.GetTitle()
 	}
-	if set.Creator != "" {
-		label += " by " + set.Creator
+	if set.GetCreator() != "" {
+		label += " by " + set.GetCreator()
 	}
-	switch more := len(set.Sets) - 1; {
+	switch more := len(set.GetSets()) - 1; {
 	case more == 1:
 		label += " and 1 more set"
 	case more > 1:
@@ -257,41 +223,16 @@ func imageSetNote(artwork []catalogv1.ArtworkOverride, seasons []catalogv1.Seaso
 
 // imageSetHref is the set's page. A mediux set's is built from its id
 // (metadata.MediUXSetURL; the ui links no provider client, test/guards' R6),
-// never read from status.imageSet.url: until 2026-11-04
+// never read from the item's own record of it: until 2026-11-04
 // the agent recorded AURA's https://mediux.io/<kind>-set/<id>, which
 // mediux.io no longer serves (a Cloudflare tunnel error; owner), and an
 // item keeps that link until the stage next reconsiders it. Any other
 // provider's link is the stored one.
-func imageSetHref(set *catalogv1.ImageSetStatus) string {
-	if set.Provider == "mediux" || set.Provider == "" {
-		return metadata.MediUXSetURL(set.SetID)
+func imageSetHref(set *pb.ImageSetStatus) string {
+	if set.GetProvider() == "mediux" || set.GetProvider() == "" {
+		return metadata.MediUXSetURL(set.GetSetId())
 	}
-	return set.URL
-}
-
-// backdropArt is a detail page's Backdrop: the [projection.ArtURL] of the
-// fanart entry in status.artwork, or "" when none has been fetched yet. It
-// never reads status.metadata.images directly -- every image this ui ever
-// links to comes from the object store through GET /art, not a provider's
-// own URL (ADR-0011).
-func backdropArt(kind mediakind.Kind, uid types.UID, artwork []catalogv1.ArtworkEntry) string {
-	for _, a := range artwork {
-		if a.Type == catalogv1.ImageTypeFanart {
-			return projection.ArtURL(kind, uid, catalogv1.ImageTypeFanart, a.Digest)
-		}
-	}
-	return ""
-}
-
-// logoArt is a detail page's Logo: the [projection.ArtURL] of the logo
-// entry in status.artwork, or "" when the item has none.
-func logoArt(kind mediakind.Kind, uid types.UID, artwork []catalogv1.ArtworkEntry) string {
-	for _, a := range artwork {
-		if a.Type == catalogv1.ImageTypeLogo {
-			return projection.ArtURL(kind, uid, catalogv1.ImageTypeLogo, a.Digest)
-		}
-	}
-	return ""
+	return set.GetUrl()
 }
 
 // runtimeLabel is Radarr's "1h 36m"; "" for no runtime.
@@ -345,104 +286,30 @@ func neighbours(all []projection.LibraryItem, item projection.LibraryItem) (prev
 	return "", ""
 }
 
-// fileRows turns an item's MediaFile into its Files row and its extra
-// files, paths relative to the item's folder as Radarr shows them. The row
-// carries every kind's cells (views.FileRow, 2026-11-10 design §9.6): the
-// video codec and first audio track of a video, the first track's codec,
-// bitrate, sample rate and bit depth of an album's or audiobook's file, the
-// format and page count of a book's or issue's; its Kind, the file's
-// mediaRef kind, picks which the table shows.
-func fileRows(folder string, f *catalogv1.MediaFile) ([]views.FileRow, []views.ExtraRow) {
-	rel := func(p string) string {
-		if folder != "" {
-			if r, ok := strings.CutPrefix(p, folder+"/"); ok {
-				return r
-			}
-		}
-		return filepath.Base(p)
-	}
-	row := views.FileRow{
-		Name: f.Name, Kind: f.Spec.MediaRef.Kind, Path: f.Spec.Path, RelativePath: rel(f.Spec.Path), SizeBytes: f.Spec.SizeBytes,
-		Languages: fileLanguages(f), Quality: f.Spec.Quality.Name, ReleaseGroup: f.Spec.ReleaseGroup,
-		Formats: f.Spec.MatchedFormats, Score: f.Spec.FormatScore,
-		Format: fileFormat(f),
-	}
-	if mi := f.Status.MediaInfo; mi != nil {
-		row.VideoCodec = mi.VideoCodec
-		row.Pages = mi.PageCount
-		if len(mi.Audio) > 0 {
-			a := mi.Audio[0]
-			row.Audio = audioLabel(a)
-			row.AudioCodec = strings.ToUpper(a.Codec)
-			row.BitrateKbps, row.SampleRateHz, row.BitDepth = a.BitrateKbps, a.SampleRateHz, a.BitDepth
-		}
-	}
-	row.Markers = markersLabel(f.Status.Markers)
-	if t := f.Status.Transcode; t != nil {
-		row.Transcode = string(t.Phase)
-		if t.Reason != "" {
-			row.Transcode += " " + t.Reason
-		}
-	}
-	var extras []views.ExtraRow
-	for _, sc := range f.Status.Sidecars {
-		p, ok := sc.PathBeside(f.Spec.Path)
-		if !ok {
-			continue
-		}
-		e := views.ExtraRow{Path: rel(p), Kind: "Subtitle", Language: sc.Language}
-		if sc.Forced {
-			e.Language += " (forced)"
-		}
-		if sc.HI {
-			e.Language += " (HI)"
-		}
-		extras = append(extras, e)
-	}
-	return []views.FileRow{row}, extras
-}
-
-// fileFormat is a book's or an issue's format as the quality ladder names
-// it (the frozen quality, EPUB or CBZ), else the file's extension upper-cased
-// (2026-11-10 design D5: fileFormat is "the extension as the quality ladder
-// names it").
-func fileFormat(f *catalogv1.MediaFile) string {
-	if f.Spec.Quality.Name != "" {
-		return f.Spec.Quality.Name
-	}
-	ext := strings.TrimPrefix(filepath.Ext(f.Spec.Path), ".")
-	return strings.ToUpper(ext)
-}
-
-// subtitleRows is the file's status.subtitles: its phase, and one row per
+// subtitleRows is the file's subtitles: their phase, and one row per
 // language (loop spec §6.9). A file with no block yet has neither.
-func subtitleRows(f *catalogv1.MediaFile) (string, []views.SubtitleRow) {
-	st := f.Status.Subtitles
+func subtitleRows(f *pb.MediaFile) (string, []views.SubtitleRow) {
+	st := f.GetSubtitles()
 	if st == nil {
 		return "", nil
 	}
-	rows := make([]views.SubtitleRow, 0, len(st.Items))
-	for _, it := range st.Items {
-		r := views.SubtitleRow{LangKey: it.LangKey, State: string(it.State), Provider: it.Provider, LastError: it.LastError}
-		if it.ScoreOutOf > 0 {
-			r.Score = fmt.Sprintf("%d/%d", it.Score, it.ScoreOutOf)
+	rows := make([]views.SubtitleRow, 0, len(st.GetItems()))
+	for _, it := range st.GetItems() {
+		r := views.SubtitleRow{LangKey: it.GetLangKey(), State: it.GetState(), Provider: it.GetProvider(), LastError: it.GetLastError()}
+		if it.GetScoreOutOf() > 0 {
+			r.Score = fmt.Sprintf("%d/%d", it.GetScore(), it.GetScoreOutOf())
 		}
-		if it.NextSearchAt != nil {
-			r.NextSearch = it.NextSearchAt.UTC().Format("2006-01-02 15:04")
+		if next, ok := at(it.GetNextSearchAt()); ok {
+			r.NextSearch = next.Format("2006-01-02 15:04")
 		}
 		rows = append(rows, r)
 	}
-	return string(st.Phase), rows
+	return st.GetPhase(), rows
 }
 
-// audioLabel is Radarr's "DTS - 5.1": the codec and the channel layout,
+// audioLabelOf is Radarr's "DTS - 5.1": the codec and the channel layout,
 // ffprobe's "stereo" and "mono" written as 2.0 and 1.0 and a layout's
 // variant ("5.1(side)") dropped.
-func audioLabel(a commonv1.AudioStream) string {
-	return audioLabelOf(a.Codec, a.ChannelLayout, a.Channels)
-}
-
-// audioLabelOf is audioLabel of a stream's codec, layout and channels.
 func audioLabelOf(codecName, layout string, channels int32) string {
 	codec := strings.ToUpper(codecName)
 	if i := strings.Index(layout, "("); i >= 0 {
@@ -477,122 +344,19 @@ func audioLabelOf(codecName, layout string, channels int32) string {
 }
 
 // itemFolder is the RootFolder an item lives under and its folder
-// relative to it, for "Refresh & Scan": false for a kind with no folder,
-// an item with nothing on disk yet, or a path outside its RootFolder.
-func (s *Server) itemFolder(ctx context.Context, namespace string, kind mediakind.Kind, name string) (rootFolder, subpath string, ok bool) {
-	ref := types.NamespacedName{Namespace: namespace, Name: name}
-	var itemPath, rootRef string
-	// fileDir, for a standalone book, is the folder its file is in, read
-	// only when status.path is no folder under the root (below).
-	var fileDir func() string
-	switch kind {
-	case mediakind.Movie:
-		var m catalogv1.Movie
-		if s.getObject(ctx, ref, &m) {
-			itemPath, rootRef = m.Status.Path, m.Spec.RootFolderRef
-		}
-	case mediakind.Series:
-		var sr catalogv1.Series
-		if s.getObject(ctx, ref, &sr) {
-			itemPath, rootRef = sr.Status.Path, sr.Spec.RootFolderRef
-		}
-	case mediakind.Artist:
-		var a catalogv1.Artist
-		if s.getObject(ctx, ref, &a) {
-			itemPath, rootRef = a.Status.Path, a.Spec.RootFolderRef
-		}
-	case mediakind.Author:
-		var a catalogv1.Author
-		if s.getObject(ctx, ref, &a) {
-			itemPath, rootRef = a.Status.Path, a.Spec.RootFolderRef
-		}
-	case mediakind.Comic:
-		var c catalogv1.Comic
-		if s.getObject(ctx, ref, &c) {
-			itemPath, rootRef = c.Status.Path, c.Spec.RootFolderRef
-		}
-	case mediakind.Audiobook:
-		var a catalogv1.Audiobook
-		if s.getObject(ctx, ref, &a) {
-			itemPath, rootRef = a.Status.Path, a.Spec.RootFolderRef
-		}
-	case mediakind.Book:
-		// A standalone book's own root and folder (bookHasFolder); an
-		// author's book has no folder of its own. The folder,
-		// <root>/{Book Title}, is the import's own making when it places
-		// the book's file (the Book reconciler writes the path from the
-		// title alone), so a standalone book without a file has no folder
-		// on disk yet: nothing to scan, nothing to rename, and never the
-		// whole root.
-		var b catalogv1.Book
-		if s.getObject(ctx, ref, &b) && bookHasFolder(&b) && b.Status.HasFile {
-			itemPath, rootRef = b.Status.Path, *b.Spec.RootFolderRef
-			fileDir = func() string { return s.bookFileDir(ctx, &b) }
-		}
-	}
-	if itemPath == "" || rootRef == "" {
+// relative to it, for "Refresh & Scan", as the data service works it out
+// of the item and its root: false for a kind with no folder, an item with
+// nothing on disk yet, or a path outside its RootFolder.
+func (s *Server) itemFolder(ctx context.Context, kind mediakind.Kind, name string) (rootFolder, subpath string, ok bool) {
+	if s.opts.Data == nil {
 		return "", "", false
 	}
-	var rf catalogv1.RootFolder
-	if !s.getObject(ctx, types.NamespacedName{Namespace: namespace, Name: rootRef}, &rf) || rf.Spec.Path == "" {
+	got, err := s.opts.Data.Items.GetItemFolder(ctx, &pb.GetItemFolderRequest{Kind: actions.MediaKind(string(kind)), Id: name})
+	if err != nil {
+		logging.FromContext(ctx).Error("read an item's folder", "kind", string(kind), "item", name, "err", err)
 		return "", "", false
 	}
-	rel, err := filepath.Rel(rf.Spec.Path, itemPath)
-	if (err != nil || rel == ".") && fileDir != nil {
-		// A belt for a standalone book whose status.path predates
-		// 2026-11-10 and is its root's own path: app/catalog/controller/
-		// book.Path rendered the author folder, "" without an author,
-		// while the import placed the file at <root>/{Book Title}/<file>
-		// (catalogctx.BookFilePath). The Book reconciler now writes that
-		// folder, and a book written the old way takes it at its key's
-		// next pass (a manager start lists it unless the leaf watch calls
-		// it idle, else its next wake: a spec edit, its metadata refresh,
-		// its file's change), so until then the folder is the file's
-		// (the Book case above admits only a book with one).
-		if dir := fileDir(); dir != "" {
-			rel, err = filepath.Rel(rf.Spec.Path, dir)
-		}
-	}
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
-		return "", "", false
-	}
-	return rootRef, rel, true
-}
-
-// markersLabel lists a file's skip segments with where each came from:
-// "intro 3:48–4:06 (TheIntroDB), credits 57:11–58:00 (detected)"; "none
-// found" when TheIntroDB or clustarr's own analysis looked and found none;
-// "" before either has looked.
-func markersLabel(m *catalogv1.FileMarkers) string {
-	if m == nil {
-		return ""
-	}
-	if len(m.Segments) > 0 {
-		parts := make([]string, 0, len(m.Segments))
-		for _, s := range m.Segments {
-			parts = append(parts, string(s.Kind)+" "+clock(s.StartMs)+"–"+clock(s.EndMs)+" ("+sourceLabel(s.Source)+")")
-		}
-		return strings.Join(parts, ", ")
-	}
-	if m.Result == catalogv1.MarkersError {
-		return "TheIntroDB unavailable"
-	}
-	if m.Result == catalogv1.MarkersNotFound || (m.Analysis != nil && m.Analysis.Result == catalogv1.MarkersNotFound) {
-		return "none found"
-	}
-	return ""
-}
-
-// sourceLabel names a segment's source for the files table; an untagged
-// segment predates sources and is TheIntroDB's.
-func sourceLabel(s catalogv1.SegmentSource) string {
-	switch s {
-	case catalogv1.SegmentSourceChapters:
-		return "chapters"
-	case catalogv1.SegmentSourceAnalysis:
-		return "detected"
-	}
-	return "TheIntroDB"
+	return got.GetRootFolder(), got.GetSubpath(), got.GetRootFolder() != "" && got.GetSubpath() != ""
 }
 
 // clock formats milliseconds as m:ss, or h:mm:ss from an hour.
@@ -604,107 +368,40 @@ func clock(ms int64) string {
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
-// maxContainerFiles bounds what containerFiles reads for one page: a
-// container's page (and its hover preload) lists its children through the
-// reader's index and then Gets each file its children name from the cache,
-// one copy each, so a 1,100-episode series would cost 1,100 Episode and
-// 1,100 MediaFile copies a render. Up to this many files the rows are read
-// in full (BenchmarkContainerFiles, over the fake reader, which decodes
-// JSON per Get: a series page renders in 3.95 ms at 50 files, 12.7 ms at
-// 500 and 2.9 ms at 1,100 with nothing read, 2026-11-10; the ui's cache
-// deep-copies instead, cheaper); above it nothing is read -- the rollup's count
-// says so before any List when it can -- and the page shows no Size fact,
-// while its Delete dialog counts from the rollup where one is at hand (a
-// series' status.episodeFileCount and its seasons' sizes; deleteDialog).
-// The owner's largest series (Pokemon, 1,457 episodes; One Piece) are over
-// it, nearly every other container under.
+// maxContainerFiles bounds what containerFiles reads for one page: up to
+// this many files a container's rows are read in full; above it nothing
+// is read -- the rollup's count says so before any call when it can, and
+// the service answers none for an item over it -- and the page shows no
+// Size fact, while its Delete dialog counts from the rollup where one is
+// at hand (a series' episode file count and its seasons' sizes;
+// deleteDialog). The owner's largest series (Pokemon, 1,457 episodes; One
+// Piece) are over it, nearly every other container under.
 const maxContainerFiles = 500
 
 // containerFiles lists a container's files -- a series' episodes', an
 // artist's albums', an author's books', a comic's issues' -- for its
 // page's Delete dialog (the count and size the delete removes with the
-// folder; 2026-11-10 design §9.6) and its Size fact: the children through
-// the reader's parent indexes (never a namespace List filtered in
-// memory), then each file its status names, one cached Get each, as
-// rows relative to folder. known is the files the container's rollup
-// counts (an artist's a floor, its albums with a file), which skips the
-// List outright when it is over maxContainerFiles; more file refs than
-// that skip the Gets. A kind that is no container, or no reader, has
-// none.
+// folder; 2026-11-10 design §9.6) and its Size fact, as rows relative to
+// folder: one call of the data service, which reads the children through
+// their parent's index and each file once. known is the files the
+// container's rollup counts (an artist's a floor, its albums with a file),
+// which skips the call outright when it is over maxContainerFiles. A kind
+// that is no container, or no service, has none.
 func (s *Server) containerFiles(ctx context.Context, item projection.LibraryItem, folder string, known int32) []views.FileRow {
-	if s.opts.Reader == nil || known > maxContainerFiles {
+	if s.opts.Data == nil || known > maxContainerFiles {
 		return nil
 	}
-	refs := s.childFileRefs(ctx, item)
-	if len(refs) == 0 || len(refs) > maxContainerFiles {
+	got, err := s.opts.Data.Items.ListItemFiles(ctx, &pb.ListItemFilesRequest{
+		Kind: actions.MediaKind(string(item.Kind)), Id: item.Ref.Name, Limit: maxContainerFiles,
+	})
+	if err != nil {
+		logging.FromContext(ctx).Warn("list a container's files for its page", "kind", string(item.Kind), "item", item.Ref.Name, "err", err)
 		return nil
 	}
-	rows := make([]views.FileRow, 0, len(refs))
-	for _, ref := range refs {
-		var f catalogv1.MediaFile
-		if !s.getObject(ctx, types.NamespacedName{Namespace: item.Ref.Namespace, Name: ref}, &f) {
-			continue
-		}
-		fileRows, _ := fileRows(folder, &f)
-		rows = append(rows, fileRows...)
+	rows := make([]views.FileRow, 0, len(got.GetFiles()))
+	for _, f := range got.GetFiles() {
+		row, _ := fileRowOf(folder, f)
+		rows = append(rows, row)
 	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Path < rows[j].Path })
 	return rows
-}
-
-// childFileRefs is the names of the MediaFiles a container's children
-// hold, each once, in a stable order.
-func (s *Server) childFileRefs(ctx context.Context, item projection.LibraryItem) []string {
-	ns, name := item.Ref.Namespace, item.Ref.Name
-	var refs []string
-	add := func(ref *string) {
-		if ref != nil && *ref != "" && !slices.Contains(refs, *ref) {
-			refs = append(refs, *ref)
-		}
-	}
-	switch item.Kind {
-	case mediakind.Series:
-		var list catalogv1.EpisodeList
-		if s.listChildren(ctx, &list, ns, EpisodeSeriesRefField, name) {
-			for i := range list.Items {
-				add(list.Items[i].Status.FileRef)
-			}
-		}
-	case mediakind.Artist:
-		var list catalogv1.AlbumList
-		if s.listChildren(ctx, &list, ns, AlbumArtistRefField, name) {
-			for i := range list.Items {
-				for _, t := range list.Items[i].Status.Tracks {
-					add(t.FileRef)
-				}
-			}
-		}
-	case mediakind.Author:
-		var list catalogv1.BookList
-		if s.listChildren(ctx, &list, ns, BookAuthorRefField, name) {
-			for i := range list.Items {
-				add(list.Items[i].Status.FileRef)
-			}
-		}
-	case mediakind.Comic:
-		var list catalogv1.IssueList
-		if s.listChildren(ctx, &list, ns, IssueComicRefField, name) {
-			for i := range list.Items {
-				add(list.Items[i].Status.FileRef)
-			}
-		}
-	}
-	sort.Strings(refs)
-	return refs
-}
-
-// listChildren lists a parent's children into list through the reader's
-// field index, reporting whether it could; a failure (a reader without
-// the index, as a test's fake may be) is logged and reads as none.
-func (s *Server) listChildren(ctx context.Context, list client.ObjectList, ns, field, parent string) bool {
-	if err := s.opts.Reader.List(ctx, list, client.InNamespace(ns), client.MatchingFields{field: parent}); err != nil {
-		logging.FromContext(ctx).Warn("list a container's children for its page", "namespace", ns, "field", field, "parent", parent, "err", err)
-		return false
-	}
-	return true
 }

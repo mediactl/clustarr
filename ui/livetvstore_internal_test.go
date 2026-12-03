@@ -28,14 +28,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
+	"github.com/mediactl/clustarr/ui/projection"
 )
 
-var tvKey = types.NamespacedName{Namespace: "media", Name: "argon-tv"}
+var tvKey = projection.ProviderKey{Namespace: "media", Name: "argon-tv"}
 
 // countingStore counts Gets and can be told to fail them.
 type countingStore struct {
@@ -67,7 +67,7 @@ func putPlaylist(t *testing.T, s events.ObjectStore, names ...string) {
 	}
 	var b bytes.Buffer
 	require.NoError(t, livetvstore.Encode(&b, pl))
-	_, err := s.Put(context.Background(), livetvstore.PlaylistObject(tvKey), &b, events.ObjectMeta{})
+	_, err := s.Put(context.Background(), livetvstore.PlaylistObjectOf(tvKey.Namespace, tvKey.Name), &b, events.ObjectMeta{})
 	require.NoError(t, err)
 }
 
@@ -152,7 +152,7 @@ func TestTheGuideIndexViewIsByChannel(t *testing.T) {
 	}
 	var b bytes.Buffer
 	require.NoError(t, livetvstore.Encode(&b, ix))
-	_, err := s.Put(context.Background(), livetvstore.GuideIndexObject(tvKey), &b, events.ObjectMeta{})
+	_, err := s.Put(context.Background(), livetvstore.GuideIndexObjectOf(tvKey.Namespace, tvKey.Name), &b, events.ObjectMeta{})
 	require.NoError(t, err)
 	v, ok := newLiveTVStore(s).GuideIndex(context.Background(), tvKey)
 	require.True(t, ok)

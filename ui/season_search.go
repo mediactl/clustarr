@@ -23,7 +23,7 @@ import (
 	"strconv"
 	"time"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
@@ -77,7 +77,7 @@ func (s *Server) handleSeasonInteractiveSearch(w http.ResponseWriter, r *http.Re
 		notFound(w, r)
 		return
 	}
-	series, ok := s.getSeries(r.Context(), item.Ref)
+	series, ok := s.getSeries(r.Context(), item.Ref.Name)
 	if !ok {
 		notFound(w, r)
 		return
@@ -99,7 +99,7 @@ func (s *Server) handleSeasonInteractiveSearch(w http.ResponseWriter, r *http.Re
 		p = withFilter(p, "")
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if rerr := views.SeasonSearchModal(s.itemDetail(r.Context(), item), seasonRow(series, int32(n)), p).Render(r.Context(), w); rerr != nil {
+	if rerr := views.SeasonSearchModal(s.itemDetail(r.Context(), item), seasonRow(ns, series, int32(n)), p).Render(r.Context(), w); rerr != nil {
 		logging.FromContext(r.Context()).Error("render season search modal", "err", rerr)
 	}
 }
@@ -124,24 +124,20 @@ func withFilter(p views.SearchPanel, filter string) views.SearchPanel {
 // search: Queued, Searching, or "Searched: N approved" with its age; zero
 // for a season the state does not name, or one skipped, failed or
 // canceled.
-func seasonSearchBadge(series *catalogv1.Series, number int32, now time.Time) views.SeasonSearchBadge {
-	st := series.Status.SeasonSearch
-	if st == nil {
-		return views.SeasonSearchBadge{}
-	}
-	for _, se := range st.Seasons {
-		if se.Number != number {
+func seasonSearchBadge(series *pb.Series, number int32, now time.Time) views.SeasonSearchBadge {
+	for _, se := range series.GetState().GetSeasonSearch().GetSeasons() {
+		if se.GetNumber() != number {
 			continue
 		}
-		switch se.Phase {
-		case catalogv1.SeasonSearchQueued:
-			return views.SeasonSearchBadge{Phase: string(se.Phase), Label: "Queued", Title: "The season waits its turn in the series' search"}
-		case catalogv1.SeasonSearchSearching:
-			return views.SeasonSearchBadge{Phase: string(se.Phase), Label: "Searching", Title: "The season is being searched"}
-		case catalogv1.SeasonSearchAnswered:
-			b := views.SeasonSearchBadge{Phase: string(se.Phase), Label: fmt.Sprintf("Searched: %d approved", se.Approved)}
-			if se.AnsweredAt != nil {
-				b.Title = fmt.Sprintf("%d releases, %d approved, %s ago", se.Candidates, se.Approved, ageLabel(now.Sub(se.AnsweredAt.Time)))
+		switch se.GetPhase() {
+		case seasonSearchQueued:
+			return views.SeasonSearchBadge{Phase: se.GetPhase(), Label: "Queued", Title: "The season waits its turn in the series' search"}
+		case seasonSearchSearching:
+			return views.SeasonSearchBadge{Phase: se.GetPhase(), Label: "Searching", Title: "The season is being searched"}
+		case seasonSearchAnswered:
+			b := views.SeasonSearchBadge{Phase: se.GetPhase(), Label: fmt.Sprintf("Searched: %d approved", se.GetApproved())}
+			if answered, ok := at(se.GetAnsweredAt()); ok {
+				b.Title = fmt.Sprintf("%d releases, %d approved, %s ago", se.GetCandidates(), se.GetApproved(), ageLabel(now.Sub(answered)))
 			}
 			return b
 		}

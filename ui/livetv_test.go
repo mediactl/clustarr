@@ -53,14 +53,14 @@ func TestLogoRouteServesTheStoredCopyAndRefusesABadHash(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{LiveTV: store})
 
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, projection.LogoPath(key, src), nil))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, projection.LogoPath(projection.ProviderKey(key), src), nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "image/png", rec.Header().Get("Content-Type"))
 	assert.Equal(t, png, rec.Body.Bytes())
 	etag := rec.Header().Get("ETag")
 	require.NotEmpty(t, etag)
 
-	req := httptest.NewRequest(http.MethodGet, projection.LogoPath(key, src), nil)
+	req := httptest.NewRequest(http.MethodGet, projection.LogoPath(projection.ProviderKey(key), src), nil)
 	req.Header.Set("If-None-Match", etag)
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -69,13 +69,13 @@ func TestLogoRouteServesTheStoredCopyAndRefusesABadHash(t *testing.T) {
 	for _, path := range []string{
 		"/livetv/logo/media/argon-tv/zz",
 		"/livetv/logo/media/argon-tv/" + "0123456789abcdef0123456789abcdef",
-		projection.LogoPath(types.NamespacedName{Namespace: "media", Name: "other"}, src),
+		projection.LogoPath(projection.ProviderKey{Namespace: "media", Name: "other"}, src),
 	} {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		assert.Equal(t, http.StatusNotFound, rec.Code, path)
 	}
 	rec = httptest.NewRecorder()
-	ui.NewServer(t.Context(), ui.Options{}).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, projection.LogoPath(key, src), nil))
+	ui.NewServer(t.Context(), ui.Options{}).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, projection.LogoPath(projection.ProviderKey(key), src), nil))
 	assert.Equal(t, http.StatusNotFound, rec.Code, "no store, no logo")
 }

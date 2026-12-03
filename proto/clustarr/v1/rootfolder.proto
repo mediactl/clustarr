@@ -195,8 +195,10 @@ message UpdateRootFolderRequest {
   // root_folder names the root folder by its id and carries its settings:
   // a setting left out is cleared.
   RootFolder root_folder = 1;
-  // update_mask names the settings to replace, each whole, by the names of
-  // their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 

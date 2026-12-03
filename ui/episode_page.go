@@ -25,9 +25,7 @@ import (
 	"sort"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
@@ -68,55 +66,51 @@ func (s *Server) renderEpisodePage(w http.ResponseWriter, r *http.Request, prelo
 // subtitles, its series' poster, fanart, quality profile, certification,
 // language, network and genres, and the episodes either side of it.
 func (s *Server) episodePage(ctx context.Context, ns, name string) (views.EpisodeView, bool) {
-	var ep catalogv1.Episode
-	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &ep) {
-		return views.EpisodeView{}, false
-	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Series), ep.Spec.SeriesRef)
+	ep, ok := s.getEpisode(ctx, name)
 	if !ok {
 		return views.EpisodeView{}, false
 	}
-	f := s.episodeFile(ctx, &ep)
+	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Series), ep.GetSeries())
+	if !ok {
+		return views.EpisodeView{}, false
+	}
+	f := episodeFile(ep)
 	v := views.EpisodeView{
 		Detail:       views.Detail{Item: item},
-		Row:          episodeRow(&ep, f, time.Now()),
-		SeasonLabel:  views.SeasonRow{Number: ep.Spec.SeasonNumber}.Label(),
-		CutoffReason: ep.Status.CutoffReason,
-	}
-	if a := ep.Status.AbsoluteNumber; a != nil {
-		v.Absolute = *a
+		Row:          episodeRow(ns, ep, time.Now()),
+		SeasonLabel:  views.SeasonRow{Number: ep.GetSeasonNumber()}.Label(),
+		CutoffReason: ep.GetState().GetCutoffReason(),
+		Absolute:     ep.GetAbsoluteNumber(),
 	}
 	folder := ""
-	if series, ok := s.getSeries(ctx, item.Ref); ok {
+	if series, ok := s.getSeries(ctx, item.Ref.Name); ok {
 		fillSeries(&v.Detail, series)
-		folder = series.Status.Path
+		folder = series.GetState().GetPath()
 	}
-	// The episode's own over its series': the series' overview and
-	// alternative titles are its page's; its runtime stands in for an
-	// episode without one.
 	seriesRuntime := v.Runtime
-	v.Overview, v.Runtime, v.AltTitles = ep.Status.Overview, runtimeLabel(ep.Status.RuntimeMinutes), nil
+	v.Overview, v.Runtime, v.AltTitles = ep.GetOverview(), runtimeLabel(ep.GetRuntimeMinutes()), nil
 	if v.Runtime == "" {
 		v.Runtime = seriesRuntime
 	}
-	v.Links, v.SeriesLinks = episodeLinks(&ep), seriesLinks(v.Links)
-	v.Audio = audioNote(ep.Status.Audio)
-	v.Still = s.episodeStill(&ep)
+	v.Links, v.SeriesLinks = episodeLinks(ep), seriesLinks(v.Links)
+	v.Audio = audioNote(ep.GetState().GetAudio())
+	v.Still = s.episodeStill(ep)
 	if f != nil {
-		v.Files, v.Extras = fileRows(folder, f)
+		row, extras := fileRowOf(folder, f)
+		v.Files, v.Extras = []views.FileRow{row}, extras
 		v.SubtitlesPhase, v.Subtitles = subtitleRows(f)
-		v.Path = filepath.Dir(f.Spec.Path)
+		v.Path = filepath.Dir(f.GetPath())
 	}
-	v.Prev, v.Next = s.episodeNeighbours(ctx, &ep)
+	v.Prev, v.Next = s.episodeNeighbours(ctx, ns, ep)
 	return v, true
 }
 
 // episodeLinks are the episode's own provider pages: its TVDB page.
-func episodeLinks(ep *catalogv1.Episode) []views.Link {
-	if ep.Status.TvdbID <= 0 {
+func episodeLinks(ep *pb.Episode) []views.Link {
+	if ep.GetTvdbId() <= 0 {
 		return nil
 	}
-	return []views.Link{{Label: "TVDB", Href: fmt.Sprintf("https://thetvdb.com/dereferrer/episode/%d", ep.Status.TvdbID), Provider: views.ProviderTVDB}}
+	return []views.Link{{Label: "TVDB", Href: fmt.Sprintf("https://thetvdb.com/dereferrer/episode/%d", ep.GetTvdbId()), Provider: views.ProviderTVDB}}
 }
 
 // seriesLinks are the series' provider pages as the episode's page names
@@ -132,12 +126,12 @@ func seriesLinks(series []views.Link) []views.Link {
 // episodeStill is the episode's still (TVDB's screenshot) through
 // /art/search, since the browser never fetches a provider's image itself
 // (ADR-0011); "" when it has none on a host the proxy fetches from.
-func (s *Server) episodeStill(ep *catalogv1.Episode) string {
-	for _, img := range ep.Status.Images {
-		if img.Type != catalogv1.ImageTypeScreenshot {
+func (s *Server) episodeStill(ep *pb.Episode) string {
+	for _, img := range ep.GetImages() {
+		if img.GetType() != artScreenshot {
 			continue
 		}
-		if u := s.searchArt.URL(img.URL); u != "" {
+		if u := s.searchArt.URL(img.GetUrl()); u != "" {
 			return u
 		}
 	}
@@ -146,29 +140,29 @@ func (s *Server) episodeStill(ep *catalogv1.Episode) string {
 
 // episodeNeighbours are the pages of the episodes either side of ep in its
 // series, in season and episode order as the series' page lists them.
-func (s *Server) episodeNeighbours(ctx context.Context, ep *catalogv1.Episode) (prev, next string) {
-	episodes, err := s.listEpisodes(ctx, ep.Namespace, ep.Spec.SeriesRef)
+func (s *Server) episodeNeighbours(ctx context.Context, ns string, ep *pb.Episode) (prev, next string) {
+	episodes, err := s.listEpisodes(ctx, ep.GetSeries(), nil, false)
 	if err != nil {
 		logging.FromContext(ctx).Error("list episodes for an episode's neighbours", "err", err)
 		return "", ""
 	}
 	sort.Slice(episodes, func(i, j int) bool {
-		a, b := episodes[i].Spec, episodes[j].Spec
-		if a.SeasonNumber != b.SeasonNumber {
-			return a.SeasonNumber < b.SeasonNumber
+		a, b := episodes[i], episodes[j]
+		if a.GetSeasonNumber() != b.GetSeasonNumber() {
+			return a.GetSeasonNumber() < b.GetSeasonNumber()
 		}
-		return a.EpisodeNumber < b.EpisodeNumber
+		return a.GetEpisodeNumber() < b.GetEpisodeNumber()
 	})
-	url := func(e *catalogv1.Episode) string { return views.EpisodeRow{Namespace: e.Namespace, Name: e.Name}.URL() }
+	url := func(e *pb.Episode) string { return views.EpisodeRow{Namespace: ns, Name: e.GetId()}.URL() }
 	for i := range episodes {
-		if episodes[i].Name != ep.Name {
+		if episodes[i].GetId() != ep.GetId() {
 			continue
 		}
 		if i > 0 {
-			prev = url(&episodes[i-1])
+			prev = url(episodes[i-1])
 		}
 		if i+1 < len(episodes) {
-			next = url(&episodes[i+1])
+			next = url(episodes[i+1])
 		}
 		break
 	}

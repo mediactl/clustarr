@@ -24,11 +24,10 @@ import (
 	"strconv"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -36,8 +35,8 @@ import (
 )
 
 // The series page and the season route (spec 2026-09-23-library-page-design,
-// decision 3) read at request time through Options.Reader -- the same cache
-// the projection lists from -- rather than from the projection's snapshot:
+// decision 3) read at request time from the data service (ADR-0028)
+// rather than from the projection's snapshot:
 // a season's episodes are fetched when it is first expanded, and after a
 // toggle the component must show the value just written, not the one the
 // last tick saw. Nothing here writes.
@@ -51,14 +50,14 @@ func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" 
 // reader (no cluster) it renders the header alone.
 func (s *Server) renderSeriesPage(w http.ResponseWriter, r *http.Request, item projection.LibraryItem) {
 	var seasons []views.SeasonRow
-	if series, ok := s.getSeries(r.Context(), item.Ref); ok {
-		seasons = seasonRows(series)
+	if series, ok := s.getSeries(r.Context(), item.Ref.Name); ok {
+		seasons = seasonRows(item.Ref.Namespace, series)
 		// Each season's bar reads its episodes as their rows do: missing
 		// (monitored, aired, no file) and in flight -- within the bound a
 		// container's page reads its children to (maxContainerFiles);
 		// over it the bars keep what is on disk, the counts say the rest.
-		if max(series.Status.EpisodeCount, series.Status.EpisodeFileCount, item.EpisodeFileCount) <= maxContainerFiles {
-			if episodes, err := s.listEpisodes(r.Context(), series.Namespace, series.Name); err == nil {
+		if st := series.GetState(); max(st.GetEpisodeCount(), st.GetEpisodeFileCount(), item.EpisodeFileCount) <= maxContainerFiles {
+			if episodes, err := s.listEpisodes(r.Context(), series.GetId(), nil, false); err == nil {
 				withSeasonCounts(seasons, episodes, time.Now())
 			}
 		}
@@ -85,19 +84,21 @@ func (s *Server) handleSeason(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
-	series, ok := s.getSeries(r.Context(), item.Ref)
+	series, ok := s.getSeries(r.Context(), item.Ref.Name)
 	if !ok {
 		notFound(w, r)
 		return
 	}
-	episodes, err := s.listEpisodes(r.Context(), ns, name)
+	// The season's episodes alone, each with its file: 12 to 26 a season,
+	// where the series' every episode may be a thousand.
+	season := int32(n)
+	episodes, err := s.listEpisodes(r.Context(), name, &season, true)
 	if err != nil {
 		logging.FromContext(r.Context()).Error("list episodes for season page", "err", err)
 		http.Error(w, "could not list episodes", http.StatusInternalServerError)
 		return
 	}
-	files := s.episodeFiles(r.Context(), episodes, name, int32(n))
-	rows := episodeRows(episodes, files, name, int32(n), time.Now())
+	rows := episodeRows(ns, episodes, name, season, time.Now())
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if isHTMX(r) {
@@ -106,7 +107,7 @@ func (s *Server) handleSeason(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if err := views.SeasonPage(s.itemDetail(r.Context(), item), seasonRow(series, int32(n)), rows).Render(r.Context(), w); err != nil {
+	if err := views.SeasonPage(s.itemDetail(r.Context(), item), seasonRow(ns, series, season), rows).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render season page", "err", err)
 	}
 }
@@ -142,15 +143,13 @@ func (s *Server) handleSetSeasonMonitored(w http.ResponseWriter, r *http.Request
 		s.answerInPlace(w, r, err)
 		return
 	}
-	// The header is drawn from the reader's copy of the series with the
-	// toggle as the service answered it: the copy may not have seen the
-	// write yet.
-	series, ok := s.getSeries(r.Context(), types.NamespacedName{Namespace: ns, Name: name})
+	// The header is drawn from the series as it now stands, with the
+	// toggle as the service answered it.
+	series, ok := s.getSeries(r.Context(), name)
 	if !ok {
-		series = &catalogv1.Series{}
-		series.Namespace, series.Name = ns, name
+		series = &pb.Series{Id: name}
 	}
-	row := seasonRow(series, int32(n))
+	row := seasonRow(ns, series, int32(n))
 	row.Monitored = season.GetMonitored()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if rerr := views.SeasonHeader(row).Render(r.Context(), w); rerr != nil {
@@ -168,15 +167,14 @@ func (s *Server) replyEpisodeRow(w http.ResponseWriter, r *http.Request, ns, nam
 		s.answerInPlace(w, r, err)
 		return
 	}
-	// The row is drawn from the reader's copy with the toggle as it was
-	// just set: the copy may not have seen the write yet.
-	ep := &catalogv1.Episode{}
-	if !s.getObject(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, ep) {
-		ep = &catalogv1.Episode{}
-		ep.Namespace, ep.Name = ns, name
+	// The row is drawn from the episode as it now stands, with the toggle
+	// as it was just set.
+	ep, ok := s.getEpisode(r.Context(), name)
+	if !ok {
+		ep = &pb.Episode{Id: name}
 	}
-	ep.Spec.Monitored = &monitored
-	row := episodeRow(ep, s.episodeFile(r.Context(), ep), time.Now())
+	ep.Monitored = &monitored
+	row := episodeRow(ns, ep, time.Now())
 	if err != nil {
 		row.Error = failureOf(r, err)
 	}
@@ -194,47 +192,68 @@ func failureOf(r *http.Request, err error) views.ActionFailure {
 	return views.ActionFailure{Code: code, Message: err.Error()}
 }
 
-// getSeries reads one Series through the reader; false when there is no
-// reader or no such series.
-func (s *Server) getSeries(ctx context.Context, ref types.NamespacedName) (*catalogv1.Series, bool) {
-	if s.opts.Reader == nil {
+// getSeries reads one Series of the data service; false when there is no
+// service or no such series.
+func (s *Server) getSeries(ctx context.Context, name string) (*pb.Series, bool) {
+	if s.opts.Data == nil {
 		return nil, false
 	}
-	var series catalogv1.Series
-	if err := s.opts.Reader.Get(ctx, ref, &series); err != nil {
-		if !apierrors.IsNotFound(err) {
-			logging.FromContext(ctx).Error("get series", "series", ref.String(), "err", err)
+	got, err := s.opts.Data.Series.GetSeries(ctx, &pb.GetSeriesRequest{Id: name})
+	if err != nil {
+		if status.Code(err) != codes.NotFound {
+			logging.FromContext(ctx).Error("read a series for its page", "series", name, "err", err)
 		}
 		return nil, false
 	}
-	return &series, true
+	return got, true
 }
 
-// listEpisodes lists one series' Episodes through the reader, selected by
-// spec.seriesRef: the ui cache's index (NewClusterReader), or Episode's
-// selectable field on a raw client. Every Episode in the namespace was
-// listed and deep-copied per season expand -- 15,630 on the owner's
-// library. The season filter stays in memory (episodeRows).
-func (s *Server) listEpisodes(ctx context.Context, namespace, series string) ([]catalogv1.Episode, error) {
-	if s.opts.Reader == nil {
+// getEpisode reads one Episode with its file; false when there is no
+// service or no such episode.
+func (s *Server) getEpisode(ctx context.Context, name string) (*pb.Episode, bool) {
+	if s.opts.Data == nil {
+		return nil, false
+	}
+	got, err := s.opts.Data.Series.GetEpisode(ctx, &pb.GetEpisodeRequest{Id: name})
+	if err != nil {
+		if status.Code(err) != codes.NotFound {
+			logging.FromContext(ctx).Error("read an episode for its page", "episode", name, "err", err)
+		}
+		return nil, false
+	}
+	return got, true
+}
+
+// listEpisodes lists one series' Episodes -- of one season when season is
+// set, each with its file when files is -- a page at a time: the service
+// selects them by their series, never a list of every episode there is.
+func (s *Server) listEpisodes(ctx context.Context, series string, season *int32, files bool) ([]*pb.Episode, error) {
+	if s.opts.Data == nil {
 		return nil, nil
 	}
-	var list catalogv1.EpisodeList
-	if err := s.opts.Reader.List(ctx, &list, client.InNamespace(namespace),
-		client.MatchingFields{EpisodeSeriesRefField: series}); err != nil {
-		return nil, err
+	var out []*pb.Episode
+	req := &pb.ListEpisodesRequest{Series: series, SeasonNumber: season, IncludeFiles: files, PageSize: listPage}
+	for {
+		page, err := s.opts.Data.Series.ListEpisodes(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page.GetEpisodes()...)
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			return out, nil
+		}
 	}
-	return list.Items, nil
 }
 
-// seasonRows projects a Series' seasons, from the status rollup, in season
-// order. The effective monitored flag is the spec override when there is
-// one: it is what a toggle just wrote, and the rollup catches up on the
-// next reconcile.
-func seasonRows(series *catalogv1.Series) []views.SeasonRow {
-	rows := make([]views.SeasonRow, 0, len(series.Status.Seasons))
-	for _, st := range series.Status.Seasons {
-		rows = append(rows, seasonRow(series, st.Number))
+// seasonRows projects a Series' seasons, from its rollup, in season
+// order. The effective monitored flag is the setting when there is one:
+// it is what a toggle just wrote, and the rollup catches up on the next
+// reconcile.
+func seasonRows(ns string, series *pb.Series) []views.SeasonRow {
+	counted := series.GetState().GetSeasons()
+	rows := make([]views.SeasonRow, 0, len(counted))
+	for _, st := range counted {
+		rows = append(rows, seasonRow(ns, series, st.GetNumber()))
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Number < rows[j].Number })
 	return rows
@@ -243,19 +262,18 @@ func seasonRows(series *catalogv1.Series) []views.SeasonRow {
 // withSeasonCounts fills each season's missing and in-flight episodes
 // from the series' episodes, read by episodeStatus as their rows are, and
 // marks every season Counted.
-func withSeasonCounts(seasons []views.SeasonRow, episodes []catalogv1.Episode, now time.Time) {
+func withSeasonCounts(seasons []views.SeasonRow, episodes []*pb.Episode, now time.Time) {
 	at := map[int32]int{}
 	for i, s := range seasons {
 		at[s.Number] = i
 		seasons[i].Counted = true
 	}
-	for i := range episodes {
-		ep := &episodes[i]
-		j, ok := at[ep.Spec.SeasonNumber]
+	for _, ep := range episodes {
+		j, ok := at[ep.GetSeasonNumber()]
 		if !ok {
 			continue
 		}
-		switch episodeStatus(ep, monitoredOrDefault(ep.Spec.Monitored), now).Kind {
+		switch episodeStatus(ep, monitoredOrDefault(ep.Monitored), now).Kind {
 		case "missing":
 			seasons[j].Missing++
 		case "downloading", "pending":
@@ -266,19 +284,19 @@ func withSeasonCounts(seasons []views.SeasonRow, episodes []catalogv1.Episode, n
 
 // seasonRow is one season of series, by number; a season the rollup does
 // not know yet still renders, with no counts.
-func seasonRow(series *catalogv1.Series, number int32) views.SeasonRow {
-	row := views.SeasonRow{Series: series.Name, Namespace: series.Namespace, Number: number, Monitored: true, Title: seasonName(series, number)}
-	for _, st := range series.Status.Seasons {
-		if st.Number == number {
-			row.Monitored, row.Episodes, row.Files, row.SizeBytes = st.Monitored, st.EpisodeCount, st.EpisodeFileCount, st.SizeBytes
-			if st.NextAiring != nil {
-				row.NextAiring = st.NextAiring.UTC().Format("Jan 2, 2006")
+func seasonRow(ns string, series *pb.Series, number int32) views.SeasonRow {
+	row := views.SeasonRow{Series: series.GetId(), Namespace: ns, Number: number, Monitored: true, Title: seasonName(series, number)}
+	for _, st := range series.GetState().GetSeasons() {
+		if st.GetNumber() == number {
+			row.Monitored, row.Episodes, row.Files, row.SizeBytes = st.GetMonitored(), st.GetEpisodeCount(), st.GetEpisodeFileCount(), st.GetSizeBytes()
+			if next, ok := at(st.GetNextAiring()); ok {
+				row.NextAiring = next.Format("Jan 2, 2006")
 			}
 		}
 	}
-	for _, sp := range series.Spec.Seasons {
-		if sp.Number == number && sp.Monitored != nil {
-			row.Monitored = *sp.Monitored
+	for _, sp := range series.GetSeasons() {
+		if sp.GetNumber() == number && sp.Monitored != nil {
+			row.Monitored = sp.GetMonitored()
 		}
 	}
 	row.Search = seasonSearchBadge(series, number, time.Now())
@@ -286,39 +304,37 @@ func seasonRow(series *catalogv1.Series, number int32) views.SeasonRow {
 }
 
 // episodeRows keeps the episodes of one season of one series, in episode
-// order, each with its file from files (by episode name) when read.
-func episodeRows(episodes []catalogv1.Episode, files map[string]*catalogv1.MediaFile, series string, season int32, now time.Time) []views.EpisodeRow {
+// order, each with the file the service answered it with.
+func episodeRows(ns string, episodes []*pb.Episode, series string, season int32, now time.Time) []views.EpisodeRow {
 	var rows []views.EpisodeRow
-	for i := range episodes {
-		ep := &episodes[i]
-		if ep.Spec.SeriesRef != series || ep.Spec.SeasonNumber != season {
+	for _, ep := range episodes {
+		if ep.GetSeries() != series || ep.GetSeasonNumber() != season {
 			continue
 		}
-		rows = append(rows, episodeRow(ep, files[ep.Name], now))
+		rows = append(rows, episodeRow(ns, ep, now))
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Number < rows[j].Number })
 	return rows
 }
 
-// episodeRow is one episode's row in Sonarr's season table; file is its
-// MediaFile when the caller read one (episodeFile), nil otherwise, which
-// leaves the file columns empty.
-func episodeRow(ep *catalogv1.Episode, file *catalogv1.MediaFile, now time.Time) views.EpisodeRow {
+// episodeRow is one episode's row in Sonarr's season table; its file
+// columns are its file's when the episode was read with one, and empty
+// otherwise.
+func episodeRow(ns string, ep *pb.Episode, now time.Time) views.EpisodeRow {
+	st := ep.GetState()
 	row := views.EpisodeRow{
-		Namespace: ep.Namespace, Name: ep.Name, Series: ep.Spec.SeriesRef,
-		Season: ep.Spec.SeasonNumber, Number: ep.Spec.EpisodeNumber,
-		Title: ep.Status.Title, FinaleType: ep.Status.FinaleType, Monitored: monitoredOrDefault(ep.Spec.Monitored),
-		HasFile: ep.Status.HasFile, Phase: string(ep.Status.Phase),
+		Namespace: ns, Name: ep.GetId(), Series: ep.GetSeries(),
+		Season: ep.GetSeasonNumber(), Number: ep.GetEpisodeNumber(),
+		Title: ep.GetTitle(), FinaleType: ep.GetFinaleType(), Monitored: monitoredOrDefault(ep.Monitored),
+		HasFile: st.GetHasFile(), Phase: word(st.GetPhase()),
 	}
-	if ep.Status.AirDate != nil {
-		row.AirDate = ep.Status.AirDate.UTC().Format(time.DateOnly)
-		row.AirDateLabel = relativeDate(ep.Status.AirDate.UTC(), now)
+	if aired, ok := at(ep.GetAirDate()); ok {
+		row.AirDate = aired.Format(time.DateOnly)
+		row.AirDateLabel = relativeDate(aired, now)
 	}
-	if ep.Status.FileQuality != nil {
-		row.Quality = ep.Status.FileQuality.Name
-	}
-	row.Audio = audioNote(ep.Status.Audio)
-	row.File = episodeFileCells(file)
+	row.Quality = st.GetFileQuality().GetName()
+	row.Audio = audioNote(st.GetAudio())
+	row.File = episodeFileCells(episodeFile(ep))
 	row.Status = episodeStatus(ep, row.Monitored, now)
 	return row
 }
@@ -332,32 +348,33 @@ func episodeRow(ep *catalogv1.Episode, file *catalogv1.MediaFile, now time.Time)
 // Series' non-terminal entry covering it, pendingGrab the Series' pending
 // grab naming it, and hasFile, fileQuality and the cutoff and Transcoded
 // phases its MediaFile's status.
-func episodeStatus(ep *catalogv1.Episode, monitored bool, now time.Time) views.RowStatus {
-	st := ep.Status
+func episodeStatus(ep *pb.Episode, monitored bool, now time.Time) views.RowStatus {
+	st := ep.GetState()
+	aired, dated := at(ep.GetAirDate())
 	switch {
-	case st.Phase == catalogv1.EpisodePhaseDownloading || st.ActiveDownloadRef != nil:
+	case st.GetPhase() == pb.EpisodePhase_EPISODE_PHASE_DOWNLOADING || st.GetActiveDownload() != "":
 		return views.RowStatus{Kind: "downloading", Label: "Downloading", Title: "Episode is downloading"}
-	case st.Phase == catalogv1.EpisodePhaseDelayed || st.PendingGrab != nil:
+	case st.GetPhase() == pb.EpisodePhase_EPISODE_PHASE_DELAYED || st.GetGrabPending():
 		return views.RowStatus{Kind: "pending", Label: "Pending", Title: "A release waits out its delay profile"}
-	case st.HasFile:
+	case st.GetHasFile():
 		s := views.RowStatus{Kind: "file", Label: "Unknown", Title: "Episode on disk"}
-		if st.FileQuality != nil && st.FileQuality.Name != "" {
-			s.Label = st.FileQuality.Name
+		if name := st.GetFileQuality().GetName(); name != "" {
+			s.Label = name
 		}
-		switch st.Phase {
-		case catalogv1.EpisodePhaseCutoffUnmet:
+		switch st.GetPhase() {
+		case pb.EpisodePhase_EPISODE_PHASE_CUTOFF_UNMET:
 			s.Warn, s.Title = true, "Quality cutoff has not been met"
-		case catalogv1.EpisodePhaseCutoffUnevaluated:
+		case pb.EpisodePhase_EPISODE_PHASE_CUTOFF_UNEVALUATED:
 			s.Warn, s.Title = true, "Quality profile could not be resolved"
-		case catalogv1.EpisodePhaseTranscoded:
+		case pb.EpisodePhase_EPISODE_PHASE_TRANSCODED:
 			s.Title = "Transcoded: final"
 		}
 		return s
-	case st.AirDate == nil:
+	case !dated:
 		return views.RowStatus{Kind: "tba", Label: "TBA", Title: "Air date to be announced"}
-	case st.Phase == catalogv1.EpisodePhaseUnaired || st.AirDate.After(now):
+	case st.GetPhase() == pb.EpisodePhase_EPISODE_PHASE_UNAIRED || aired.After(now):
 		return views.RowStatus{Kind: "unaired", Label: "Unaired", Title: "Episode has not aired"}
-	case !monitored || st.Phase == catalogv1.EpisodePhaseUnmonitored:
+	case !monitored || st.GetPhase() == pb.EpisodePhase_EPISODE_PHASE_UNMONITORED:
 		// Its own flag, or its series' (itemread.Monitored), which the
 		// phase carries: an unmonitored series' episodes are never searched.
 		return views.RowStatus{Kind: "unmonitored", Label: "Unmonitored", Title: "Episode is not monitored"}
@@ -397,31 +414,28 @@ func releaseDateLabel(t, now time.Time) string {
 // would: nil is true.
 func monitoredOrDefault(m *bool) bool { return m == nil || *m }
 
-// seasonName is a season's own name from status.metadata.seasonTitles --
+// seasonName is a season's own name from the series' season titles --
 // the series' own order's, else the aired order's, as the Plex provider
 // chooses -- or "" when the provider has none.
-func seasonName(series *catalogv1.Series, number int32) string {
-	if series.Status.Metadata == nil {
-		return ""
-	}
-	order := string(series.Spec.EpisodeOrder)
+func seasonName(series *pb.Series, number int32) string {
+	order := lower(series.GetEpisodeOrder())
 	if order == "" {
-		order = string(catalogv1.EpisodeOrderOfficial)
+		order = orderOfficial
 	}
 	var aired string
-	for _, st := range series.Status.Metadata.SeasonTitles {
-		if st.Season != number || st.Title == "" {
+	for _, st := range series.GetMetadata().GetSeasonTitles() {
+		if st.GetSeason() != number || st.GetTitle() == "" {
 			continue
 		}
-		o := st.Order
+		o := st.GetOrder()
 		if o == "" {
-			o = string(catalogv1.EpisodeOrderOfficial)
+			o = orderOfficial
 		}
 		if o == order {
-			return st.Title
+			return st.GetTitle()
 		}
-		if o == string(catalogv1.EpisodeOrderOfficial) && aired == "" {
-			aired = st.Title
+		if o == orderOfficial && aired == "" {
+			aired = st.GetTitle()
 		}
 	}
 	return aired

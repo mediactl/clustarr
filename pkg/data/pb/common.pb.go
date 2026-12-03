@@ -417,6 +417,56 @@ func (Protocol) EnumDescriptor() ([]byte, []int) {
 	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{5}
 }
 
+// MonitorNewChildren is whether an author's later books are monitored.
+type MonitorNewChildren int32
+
+const (
+	MonitorNewChildren_MONITOR_NEW_CHILDREN_UNSPECIFIED MonitorNewChildren = 0
+	MonitorNewChildren_MONITOR_NEW_CHILDREN_ALL         MonitorNewChildren = 1
+	MonitorNewChildren_MONITOR_NEW_CHILDREN_NONE        MonitorNewChildren = 2
+)
+
+// Enum value maps for MonitorNewChildren.
+var (
+	MonitorNewChildren_name = map[int32]string{
+		0: "MONITOR_NEW_CHILDREN_UNSPECIFIED",
+		1: "MONITOR_NEW_CHILDREN_ALL",
+		2: "MONITOR_NEW_CHILDREN_NONE",
+	}
+	MonitorNewChildren_value = map[string]int32{
+		"MONITOR_NEW_CHILDREN_UNSPECIFIED": 0,
+		"MONITOR_NEW_CHILDREN_ALL":         1,
+		"MONITOR_NEW_CHILDREN_NONE":        2,
+	}
+)
+
+func (x MonitorNewChildren) Enum() *MonitorNewChildren {
+	p := new(MonitorNewChildren)
+	*p = x
+	return p
+}
+
+func (x MonitorNewChildren) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MonitorNewChildren) Descriptor() protoreflect.EnumDescriptor {
+	return file_clustarr_v1_common_proto_enumTypes[6].Descriptor()
+}
+
+func (MonitorNewChildren) Type() protoreflect.EnumType {
+	return &file_clustarr_v1_common_proto_enumTypes[6]
+}
+
+func (x MonitorNewChildren) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MonitorNewChildren.Descriptor instead.
+func (MonitorNewChildren) EnumDescriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{6}
+}
+
 // Quality is what a release or a file is: its named quality and what the
 // name stands for.
 type Quality struct {
@@ -797,9 +847,15 @@ type MediaInfo struct {
 	Subtitles []*SubtitleStream `protobuf:"bytes,12,rep,name=subtitles,proto3" json:"subtitles,omitempty"`
 	Chapters  int32             `protobuf:"varint,13,opt,name=chapters,proto3" json:"chapters,omitempty"`
 	// page_count is the pages of a book or an issue.
-	PageCount     int32 `protobuf:"varint,14,opt,name=page_count,json=pageCount,proto3" json:"page_count,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PageCount int32 `protobuf:"varint,14,opt,name=page_count,json=pageCount,proto3" json:"page_count,omitempty"`
+	// transcode_profile is the profile and its version a transcode of
+	// clustarr's tagged the file with; video_encoder is the encoder the
+	// file's video names, and transcoded_elsewhere says another tool wrote it.
+	TranscodeProfile    string `protobuf:"bytes,15,opt,name=transcode_profile,json=transcodeProfile,proto3" json:"transcode_profile,omitempty"`
+	VideoEncoder        string `protobuf:"bytes,16,opt,name=video_encoder,json=videoEncoder,proto3" json:"video_encoder,omitempty"`
+	TranscodedElsewhere bool   `protobuf:"varint,17,opt,name=transcoded_elsewhere,json=transcodedElsewhere,proto3" json:"transcoded_elsewhere,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *MediaInfo) Reset() {
@@ -930,6 +986,27 @@ func (x *MediaInfo) GetPageCount() int32 {
 	return 0
 }
 
+func (x *MediaInfo) GetTranscodeProfile() string {
+	if x != nil {
+		return x.TranscodeProfile
+	}
+	return ""
+}
+
+func (x *MediaInfo) GetVideoEncoder() string {
+	if x != nil {
+		return x.VideoEncoder
+	}
+	return ""
+}
+
+func (x *MediaInfo) GetTranscodedElsewhere() bool {
+	if x != nil {
+		return x.TranscodedElsewhere
+	}
+	return false
+}
+
 // Artwork is one image kept for an item: which it is, where it came from,
 // and the digest of its bytes, which changes when the image does. The
 // image itself is served by the ui, under the item's kind and uid.
@@ -1018,6 +1095,228 @@ func (x *Artwork) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// SeasonSearchRequest names the search a person asked for that a season
+// search answers; empty for one the manager began of itself.
+type SeasonSearchRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Uid           string                 `protobuf:"bytes,2,opt,name=uid,proto3" json:"uid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonSearchRequest) Reset() {
+	*x = SeasonSearchRequest{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonSearchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonSearchRequest) ProtoMessage() {}
+
+func (x *SeasonSearchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonSearchRequest.ProtoReflect.Descriptor instead.
+func (*SeasonSearchRequest) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SeasonSearchRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SeasonSearchRequest) GetUid() string {
+	if x != nil {
+		return x.Uid
+	}
+	return ""
+}
+
+// SeasonSearchProgress is where the search of one season of a series, or of
+// a comic's one volume (its season 1), stands.
+type SeasonSearchProgress struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Number int32                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
+	// phase is "Queued", "Searching", "Answered", "Skipped", "Failed" or
+	// "Canceled"; reason says why it was skipped or failed.
+	Phase      string                 `protobuf:"bytes,2,opt,name=phase,proto3" json:"phase,omitempty"`
+	Reason     string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	Attempts   int32                  `protobuf:"varint,4,opt,name=attempts,proto3" json:"attempts,omitempty"`
+	AnsweredAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=answered_at,json=answeredAt,proto3" json:"answered_at,omitempty"`
+	// candidates are the releases the search found, approved the ones it
+	// would grab.
+	Candidates    int32 `protobuf:"varint,6,opt,name=candidates,proto3" json:"candidates,omitempty"`
+	Approved      int32 `protobuf:"varint,7,opt,name=approved,proto3" json:"approved,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonSearchProgress) Reset() {
+	*x = SeasonSearchProgress{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonSearchProgress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonSearchProgress) ProtoMessage() {}
+
+func (x *SeasonSearchProgress) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonSearchProgress.ProtoReflect.Descriptor instead.
+func (*SeasonSearchProgress) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SeasonSearchProgress) GetNumber() int32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *SeasonSearchProgress) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *SeasonSearchProgress) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *SeasonSearchProgress) GetAttempts() int32 {
+	if x != nil {
+		return x.Attempts
+	}
+	return 0
+}
+
+func (x *SeasonSearchProgress) GetAnsweredAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AnsweredAt
+	}
+	return nil
+}
+
+func (x *SeasonSearchProgress) GetCandidates() int32 {
+	if x != nil {
+		return x.Candidates
+	}
+	return 0
+}
+
+func (x *SeasonSearchProgress) GetApproved() int32 {
+	if x != nil {
+		return x.Approved
+	}
+	return 0
+}
+
+// SeasonSearchState is the search of a series' seasons, or of a comic's
+// volume, in progress or last made.
+type SeasonSearchState struct {
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Request       *SeasonSearchRequest    `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
+	StartedAt     *timestamppb.Timestamp  `protobuf:"bytes,2,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	FinishedAt    *timestamppb.Timestamp  `protobuf:"bytes,3,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
+	Seasons       []*SeasonSearchProgress `protobuf:"bytes,4,rep,name=seasons,proto3" json:"seasons,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonSearchState) Reset() {
+	*x = SeasonSearchState{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonSearchState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonSearchState) ProtoMessage() {}
+
+func (x *SeasonSearchState) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonSearchState.ProtoReflect.Descriptor instead.
+func (*SeasonSearchState) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SeasonSearchState) GetRequest() *SeasonSearchRequest {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+func (x *SeasonSearchState) GetStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartedAt
+	}
+	return nil
+}
+
+func (x *SeasonSearchState) GetFinishedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FinishedAt
+	}
+	return nil
+}
+
+func (x *SeasonSearchState) GetSeasons() []*SeasonSearchProgress {
+	if x != nil {
+		return x.Seasons
+	}
+	return nil
+}
+
 // MarkerSegment is one marked stretch of a file: an intro, the credits.
 type MarkerSegment struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
@@ -1032,7 +1331,7 @@ type MarkerSegment struct {
 
 func (x *MarkerSegment) Reset() {
 	*x = MarkerSegment{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[6]
+	mi := &file_clustarr_v1_common_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1044,7 +1343,7 @@ func (x *MarkerSegment) String() string {
 func (*MarkerSegment) ProtoMessage() {}
 
 func (x *MarkerSegment) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[6]
+	mi := &file_clustarr_v1_common_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1057,7 +1356,7 @@ func (x *MarkerSegment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkerSegment.ProtoReflect.Descriptor instead.
 func (*MarkerSegment) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{6}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *MarkerSegment) GetKind() string {
@@ -1096,13 +1395,15 @@ type FileMarkers struct {
 	Segments []*MarkerSegment `protobuf:"bytes,2,rep,name=segments,proto3" json:"segments,omitempty"`
 	// analysis_result is what the file's own analysis came to.
 	AnalysisResult string `protobuf:"bytes,3,opt,name=analysis_result,json=analysisResult,proto3" json:"analysis_result,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// message says why the markers could not be asked for.
+	Message       string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FileMarkers) Reset() {
 	*x = FileMarkers{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[7]
+	mi := &file_clustarr_v1_common_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1114,7 +1415,7 @@ func (x *FileMarkers) String() string {
 func (*FileMarkers) ProtoMessage() {}
 
 func (x *FileMarkers) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[7]
+	mi := &file_clustarr_v1_common_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1127,7 +1428,7 @@ func (x *FileMarkers) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileMarkers.ProtoReflect.Descriptor instead.
 func (*FileMarkers) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{7}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *FileMarkers) GetResult() string {
@@ -1147,6 +1448,13 @@ func (x *FileMarkers) GetSegments() []*MarkerSegment {
 func (x *FileMarkers) GetAnalysisResult() string {
 	if x != nil {
 		return x.AnalysisResult
+	}
+	return ""
+}
+
+func (x *FileMarkers) GetMessage() string {
+	if x != nil {
+		return x.Message
 	}
 	return ""
 }
@@ -1173,13 +1481,17 @@ type Transcode struct {
 	// blocked says it will not be tried again until something changes.
 	Blocked       bool                   `protobuf:"varint,12,opt,name=blocked,proto3" json:"blocked,omitempty"`
 	NextAttemptAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=next_attempt_at,json=nextAttemptAt,proto3" json:"next_attempt_at,omitempty"`
+	// plan is what the transcode will do, in a line; pool is the worker pool
+	// it runs on.
+	Plan          string `protobuf:"bytes,14,opt,name=plan,proto3" json:"plan,omitempty"`
+	Pool          string `protobuf:"bytes,15,opt,name=pool,proto3" json:"pool,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Transcode) Reset() {
 	*x = Transcode{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[8]
+	mi := &file_clustarr_v1_common_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1191,7 +1503,7 @@ func (x *Transcode) String() string {
 func (*Transcode) ProtoMessage() {}
 
 func (x *Transcode) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[8]
+	mi := &file_clustarr_v1_common_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1204,7 +1516,7 @@ func (x *Transcode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Transcode.ProtoReflect.Descriptor instead.
 func (*Transcode) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{8}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Transcode) GetPhase() TranscodePhase {
@@ -1298,6 +1610,20 @@ func (x *Transcode) GetNextAttemptAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Transcode) GetPlan() string {
+	if x != nil {
+		return x.Plan
+	}
+	return ""
+}
+
+func (x *Transcode) GetPool() string {
+	if x != nil {
+		return x.Pool
+	}
+	return ""
+}
+
 // MediaFile is one file on the media volume. It is read only: a file
 // comes to be by an import and changes by a transcode.
 type MediaFile struct {
@@ -1333,14 +1659,22 @@ type MediaFile struct {
 	Markers        *FileMarkers `protobuf:"bytes,22,opt,name=markers,proto3" json:"markers,omitempty"`
 	// part_index is the file's place among the parts of one item, when its
 	// name or its tags gave it one: an audiobook's parts are read in order.
-	PartIndex     int32 `protobuf:"varint,23,opt,name=part_index,json=partIndex,proto3" json:"part_index,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PartIndex int32 `protobuf:"varint,23,opt,name=part_index,json=partIndex,proto3" json:"part_index,omitempty"`
+	// undecodable_video is the file's video codec when no GPU of the pools
+	// decodes it (its transcode is skipped and a release of any quality
+	// replaces it), else "". transcoded says the file is one a transcode
+	// wrote -- clustarr's or another tool's -- and upgradeable that it is
+	// still read as the release it was imported from.
+	UndecodableVideo string `protobuf:"bytes,24,opt,name=undecodable_video,json=undecodableVideo,proto3" json:"undecodable_video,omitempty"`
+	Transcoded       bool   `protobuf:"varint,25,opt,name=transcoded,proto3" json:"transcoded,omitempty"`
+	Upgradeable      bool   `protobuf:"varint,26,opt,name=upgradeable,proto3" json:"upgradeable,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *MediaFile) Reset() {
 	*x = MediaFile{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[9]
+	mi := &file_clustarr_v1_common_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1352,7 +1686,7 @@ func (x *MediaFile) String() string {
 func (*MediaFile) ProtoMessage() {}
 
 func (x *MediaFile) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[9]
+	mi := &file_clustarr_v1_common_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1365,7 +1699,7 @@ func (x *MediaFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaFile.ProtoReflect.Descriptor instead.
 func (*MediaFile) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{9}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *MediaFile) GetId() string {
@@ -1522,6 +1856,27 @@ func (x *MediaFile) GetPartIndex() int32 {
 	return 0
 }
 
+func (x *MediaFile) GetUndecodableVideo() string {
+	if x != nil {
+		return x.UndecodableVideo
+	}
+	return ""
+}
+
+func (x *MediaFile) GetTranscoded() bool {
+	if x != nil {
+		return x.Transcoded
+	}
+	return false
+}
+
+func (x *MediaFile) GetUpgradeable() bool {
+	if x != nil {
+		return x.Upgradeable
+	}
+	return false
+}
+
 // Sidecar is one subtitle file beside a media file.
 type Sidecar struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1535,7 +1890,7 @@ type Sidecar struct {
 
 func (x *Sidecar) Reset() {
 	*x = Sidecar{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[10]
+	mi := &file_clustarr_v1_common_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1547,7 +1902,7 @@ func (x *Sidecar) String() string {
 func (*Sidecar) ProtoMessage() {}
 
 func (x *Sidecar) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[10]
+	mi := &file_clustarr_v1_common_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1560,7 +1915,7 @@ func (x *Sidecar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Sidecar.ProtoReflect.Descriptor instead.
 func (*Sidecar) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{10}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Sidecar) GetName() string {
@@ -1600,15 +1955,16 @@ type FileSubtitles struct {
 	Message string `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
 	Profile string `protobuf:"bytes,4,opt,name=profile,proto3" json:"profile,omitempty"`
 	// wanted are the subtitles the profile asks for and the file has not.
-	Wanted        []string `protobuf:"bytes,5,rep,name=wanted,proto3" json:"wanted,omitempty"`
-	CutoffMet     bool     `protobuf:"varint,6,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
+	Wanted        []string        `protobuf:"bytes,5,rep,name=wanted,proto3" json:"wanted,omitempty"`
+	CutoffMet     bool            `protobuf:"varint,6,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
+	Items         []*SubtitleItem `protobuf:"bytes,7,rep,name=items,proto3" json:"items,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FileSubtitles) Reset() {
 	*x = FileSubtitles{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[11]
+	mi := &file_clustarr_v1_common_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1620,7 +1976,7 @@ func (x *FileSubtitles) String() string {
 func (*FileSubtitles) ProtoMessage() {}
 
 func (x *FileSubtitles) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[11]
+	mi := &file_clustarr_v1_common_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1633,7 +1989,7 @@ func (x *FileSubtitles) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileSubtitles.ProtoReflect.Descriptor instead.
 func (*FileSubtitles) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{11}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *FileSubtitles) GetPhase() string {
@@ -1678,6 +2034,107 @@ func (x *FileSubtitles) GetCutoffMet() bool {
 	return false
 }
 
+func (x *FileSubtitles) GetItems() []*SubtitleItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+// SubtitleItem is one language a file wants a subtitle in, and where its
+// search stands.
+type SubtitleItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	LangKey       string                 `protobuf:"bytes,1,opt,name=lang_key,json=langKey,proto3" json:"lang_key,omitempty"`
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	Provider      string                 `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
+	Score         int32                  `protobuf:"varint,4,opt,name=score,proto3" json:"score,omitempty"`
+	ScoreOutOf    int32                  `protobuf:"varint,5,opt,name=score_out_of,json=scoreOutOf,proto3" json:"score_out_of,omitempty"`
+	LastError     string                 `protobuf:"bytes,6,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	NextSearchAt  *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=next_search_at,json=nextSearchAt,proto3" json:"next_search_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubtitleItem) Reset() {
+	*x = SubtitleItem{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubtitleItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubtitleItem) ProtoMessage() {}
+
+func (x *SubtitleItem) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubtitleItem.ProtoReflect.Descriptor instead.
+func (*SubtitleItem) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *SubtitleItem) GetLangKey() string {
+	if x != nil {
+		return x.LangKey
+	}
+	return ""
+}
+
+func (x *SubtitleItem) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *SubtitleItem) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *SubtitleItem) GetScore() int32 {
+	if x != nil {
+		return x.Score
+	}
+	return 0
+}
+
+func (x *SubtitleItem) GetScoreOutOf() int32 {
+	if x != nil {
+		return x.ScoreOutOf
+	}
+	return 0
+}
+
+func (x *SubtitleItem) GetLastError() string {
+	if x != nil {
+		return x.LastError
+	}
+	return ""
+}
+
+func (x *SubtitleItem) GetNextSearchAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NextSearchAt
+	}
+	return nil
+}
+
 // Download is one grab of a release for an item, and where it stands.
 type Download struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1710,7 +2167,7 @@ type Download struct {
 
 func (x *Download) Reset() {
 	*x = Download{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[12]
+	mi := &file_clustarr_v1_common_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1722,7 +2179,7 @@ func (x *Download) String() string {
 func (*Download) ProtoMessage() {}
 
 func (x *Download) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[12]
+	mi := &file_clustarr_v1_common_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1735,7 +2192,7 @@ func (x *Download) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Download.ProtoReflect.Descriptor instead.
 func (*Download) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{12}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Download) GetId() string {
@@ -1881,7 +2338,7 @@ type Condition struct {
 
 func (x *Condition) Reset() {
 	*x = Condition{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[13]
+	mi := &file_clustarr_v1_common_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1893,7 +2350,7 @@ func (x *Condition) String() string {
 func (*Condition) ProtoMessage() {}
 
 func (x *Condition) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[13]
+	mi := &file_clustarr_v1_common_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1906,7 +2363,7 @@ func (x *Condition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Condition.ProtoReflect.Descriptor instead.
 func (*Condition) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{13}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Condition) GetType() string {
@@ -1956,7 +2413,7 @@ type LabelSelector struct {
 
 func (x *LabelSelector) Reset() {
 	*x = LabelSelector{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[14]
+	mi := &file_clustarr_v1_common_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1968,7 +2425,7 @@ func (x *LabelSelector) String() string {
 func (*LabelSelector) ProtoMessage() {}
 
 func (x *LabelSelector) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[14]
+	mi := &file_clustarr_v1_common_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1981,7 +2438,7 @@ func (x *LabelSelector) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LabelSelector.ProtoReflect.Descriptor instead.
 func (*LabelSelector) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{14}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *LabelSelector) GetMatchLabels() map[string]string {
@@ -2010,7 +2467,7 @@ type LabelSelectorRequirement struct {
 
 func (x *LabelSelectorRequirement) Reset() {
 	*x = LabelSelectorRequirement{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[15]
+	mi := &file_clustarr_v1_common_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2022,7 +2479,7 @@ func (x *LabelSelectorRequirement) String() string {
 func (*LabelSelectorRequirement) ProtoMessage() {}
 
 func (x *LabelSelectorRequirement) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[15]
+	mi := &file_clustarr_v1_common_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2035,7 +2492,7 @@ func (x *LabelSelectorRequirement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LabelSelectorRequirement.ProtoReflect.Descriptor instead.
 func (*LabelSelectorRequirement) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{15}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *LabelSelectorRequirement) GetKey() string {
@@ -2075,7 +2532,7 @@ type Toleration struct {
 
 func (x *Toleration) Reset() {
 	*x = Toleration{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[16]
+	mi := &file_clustarr_v1_common_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2087,7 +2544,7 @@ func (x *Toleration) String() string {
 func (*Toleration) ProtoMessage() {}
 
 func (x *Toleration) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[16]
+	mi := &file_clustarr_v1_common_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2100,7 +2557,7 @@ func (x *Toleration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Toleration.ProtoReflect.Descriptor instead.
 func (*Toleration) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{16}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Toleration) GetKey() string {
@@ -2150,7 +2607,7 @@ type Resources struct {
 
 func (x *Resources) Reset() {
 	*x = Resources{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[17]
+	mi := &file_clustarr_v1_common_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2162,7 +2619,7 @@ func (x *Resources) String() string {
 func (*Resources) ProtoMessage() {}
 
 func (x *Resources) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[17]
+	mi := &file_clustarr_v1_common_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2175,7 +2632,7 @@ func (x *Resources) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Resources.ProtoReflect.Descriptor instead.
 func (*Resources) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{17}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Resources) GetLimits() map[string]string {
@@ -2203,7 +2660,7 @@ type StringList struct {
 
 func (x *StringList) Reset() {
 	*x = StringList{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[18]
+	mi := &file_clustarr_v1_common_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2215,7 +2672,7 @@ func (x *StringList) String() string {
 func (*StringList) ProtoMessage() {}
 
 func (x *StringList) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[18]
+	mi := &file_clustarr_v1_common_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2228,7 +2685,7 @@ func (x *StringList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StringList.ProtoReflect.Descriptor instead.
 func (*StringList) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{18}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *StringList) GetValues() []string {
@@ -2252,7 +2709,7 @@ type SeedCriteria struct {
 
 func (x *SeedCriteria) Reset() {
 	*x = SeedCriteria{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[19]
+	mi := &file_clustarr_v1_common_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2264,7 +2721,7 @@ func (x *SeedCriteria) String() string {
 func (*SeedCriteria) ProtoMessage() {}
 
 func (x *SeedCriteria) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[19]
+	mi := &file_clustarr_v1_common_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2277,7 +2734,7 @@ func (x *SeedCriteria) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeedCriteria.ProtoReflect.Descriptor instead.
 func (*SeedCriteria) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{19}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SeedCriteria) GetRatio() string {
@@ -2323,7 +2780,7 @@ type MediaRef struct {
 
 func (x *MediaRef) Reset() {
 	*x = MediaRef{}
-	mi := &file_clustarr_v1_common_proto_msgTypes[20]
+	mi := &file_clustarr_v1_common_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2335,7 +2792,7 @@ func (x *MediaRef) String() string {
 func (*MediaRef) ProtoMessage() {}
 
 func (x *MediaRef) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_common_proto_msgTypes[20]
+	mi := &file_clustarr_v1_common_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2348,7 +2805,7 @@ func (x *MediaRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaRef.ProtoReflect.Descriptor instead.
 func (*MediaRef) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{20}
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *MediaRef) GetKind() MediaKind {
@@ -2377,6 +2834,866 @@ func (x *MediaRef) GetTrack() string {
 		return x.Track
 	}
 	return ""
+}
+
+// Rating is one source's rating of an item.
+type Rating struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// source is "imdb", "tmdb", "musicbrainz", ...
+	Source string `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
+	// value_centis is the rating out of ten, in hundredths: 785 for 7.85.
+	ValueCentis   int32 `protobuf:"varint,2,opt,name=value_centis,json=valueCentis,proto3" json:"value_centis,omitempty"`
+	Votes         int32 `protobuf:"varint,3,opt,name=votes,proto3" json:"votes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Rating) Reset() {
+	*x = Rating{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Rating) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Rating) ProtoMessage() {}
+
+func (x *Rating) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Rating.ProtoReflect.Descriptor instead.
+func (*Rating) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *Rating) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *Rating) GetValueCentis() int32 {
+	if x != nil {
+		return x.ValueCentis
+	}
+	return 0
+}
+
+func (x *Rating) GetVotes() int32 {
+	if x != nil {
+		return x.Votes
+	}
+	return 0
+}
+
+// Link is a page about an item elsewhere.
+type Link struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Link) Reset() {
+	*x = Link{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Link) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Link) ProtoMessage() {}
+
+func (x *Link) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Link.ProtoReflect.Descriptor instead.
+func (*Link) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *Link) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *Link) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+// ArtworkOverride is a picture a person chose over the providers'.
+type ArtworkOverride struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// type is "poster", "fanart", "banner", ...
+	Type          string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Url           string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArtworkOverride) Reset() {
+	*x = ArtworkOverride{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArtworkOverride) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArtworkOverride) ProtoMessage() {}
+
+func (x *ArtworkOverride) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArtworkOverride.ProtoReflect.Descriptor instead.
+func (*ArtworkOverride) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ArtworkOverride) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *ArtworkOverride) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+// AddSource says what added an item, when it was not a person.
+type AddSource struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// import_list is the id of the ImportList that added it.
+	ImportList    string `protobuf:"bytes,1,opt,name=import_list,json=importList,proto3" json:"import_list,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddSource) Reset() {
+	*x = AddSource{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddSource) ProtoMessage() {}
+
+func (x *AddSource) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddSource.ProtoReflect.Descriptor instead.
+func (*AddSource) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *AddSource) GetImportList() string {
+	if x != nil {
+		return x.ImportList
+	}
+	return ""
+}
+
+// ReleaseDate is one release of a film in one country.
+type ReleaseDate struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Country string                 `protobuf:"bytes,1,opt,name=country,proto3" json:"country,omitempty"`
+	// type is the provider's kind of release: premiere, theatrical, digital,
+	// physical, ...
+	Type          int32                  `protobuf:"varint,2,opt,name=type,proto3" json:"type,omitempty"`
+	Date          *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=date,proto3" json:"date,omitempty"`
+	Certification string                 `protobuf:"bytes,4,opt,name=certification,proto3" json:"certification,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseDate) Reset() {
+	*x = ReleaseDate{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseDate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseDate) ProtoMessage() {}
+
+func (x *ReleaseDate) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseDate.ProtoReflect.Descriptor instead.
+func (*ReleaseDate) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ReleaseDate) GetCountry() string {
+	if x != nil {
+		return x.Country
+	}
+	return ""
+}
+
+func (x *ReleaseDate) GetType() int32 {
+	if x != nil {
+		return x.Type
+	}
+	return 0
+}
+
+func (x *ReleaseDate) GetDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Date
+	}
+	return nil
+}
+
+func (x *ReleaseDate) GetCertification() string {
+	if x != nil {
+		return x.Certification
+	}
+	return ""
+}
+
+// Certification is an item's age rating in one country.
+type Certification struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Country       string                 `protobuf:"bytes,1,opt,name=country,proto3" json:"country,omitempty"`
+	Rating        string                 `protobuf:"bytes,2,opt,name=rating,proto3" json:"rating,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Certification) Reset() {
+	*x = Certification{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Certification) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Certification) ProtoMessage() {}
+
+func (x *Certification) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Certification.ProtoReflect.Descriptor instead.
+func (*Certification) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *Certification) GetCountry() string {
+	if x != nil {
+		return x.Country
+	}
+	return ""
+}
+
+func (x *Certification) GetRating() string {
+	if x != nil {
+		return x.Rating
+	}
+	return ""
+}
+
+// OverlayEntry is a poster rendered with an overlay on it.
+type OverlayEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Profile       string                 `protobuf:"bytes,1,opt,name=profile,proto3" json:"profile,omitempty"`
+	Digest        string                 `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
+	RenderedFrom  string                 `protobuf:"bytes,3,opt,name=rendered_from,json=renderedFrom,proto3" json:"rendered_from,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayEntry) Reset() {
+	*x = OverlayEntry{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayEntry) ProtoMessage() {}
+
+func (x *OverlayEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayEntry.ProtoReflect.Descriptor instead.
+func (*OverlayEntry) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *OverlayEntry) GetProfile() string {
+	if x != nil {
+		return x.Profile
+	}
+	return ""
+}
+
+func (x *OverlayEntry) GetDigest() string {
+	if x != nil {
+		return x.Digest
+	}
+	return ""
+}
+
+func (x *OverlayEntry) GetRenderedFrom() string {
+	if x != nil {
+		return x.RenderedFrom
+	}
+	return ""
+}
+
+func (x *OverlayEntry) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+// SeasonArtworkOverride is an image a person chose for one season, or for
+// one episode of it.
+type SeasonArtworkOverride struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Season        int32                  `protobuf:"varint,1,opt,name=season,proto3" json:"season,omitempty"`
+	Episode       *int32                 `protobuf:"varint,2,opt,name=episode,proto3,oneof" json:"episode,omitempty"`
+	Type          string                 `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
+	Url           string                 `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonArtworkOverride) Reset() {
+	*x = SeasonArtworkOverride{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonArtworkOverride) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonArtworkOverride) ProtoMessage() {}
+
+func (x *SeasonArtworkOverride) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonArtworkOverride.ProtoReflect.Descriptor instead.
+func (*SeasonArtworkOverride) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *SeasonArtworkOverride) GetSeason() int32 {
+	if x != nil {
+		return x.Season
+	}
+	return 0
+}
+
+func (x *SeasonArtworkOverride) GetEpisode() int32 {
+	if x != nil && x.Episode != nil {
+		return *x.Episode
+	}
+	return 0
+}
+
+func (x *SeasonArtworkOverride) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *SeasonArtworkOverride) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+// ImageSetSource is one set of images an item's artwork was taken from.
+type ImageSetSource struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SetId         string                 `protobuf:"bytes,1,opt,name=set_id,json=setId,proto3" json:"set_id,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Creator       string                 `protobuf:"bytes,3,opt,name=creator,proto3" json:"creator,omitempty"`
+	Kind          string                 `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
+	Url           string                 `protobuf:"bytes,5,opt,name=url,proto3" json:"url,omitempty"`
+	Images        int32                  `protobuf:"varint,6,opt,name=images,proto3" json:"images,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImageSetSource) Reset() {
+	*x = ImageSetSource{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImageSetSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImageSetSource) ProtoMessage() {}
+
+func (x *ImageSetSource) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImageSetSource.ProtoReflect.Descriptor instead.
+func (*ImageSetSource) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ImageSetSource) GetSetId() string {
+	if x != nil {
+		return x.SetId
+	}
+	return ""
+}
+
+func (x *ImageSetSource) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ImageSetSource) GetCreator() string {
+	if x != nil {
+		return x.Creator
+	}
+	return ""
+}
+
+func (x *ImageSetSource) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ImageSetSource) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *ImageSetSource) GetImages() int32 {
+	if x != nil {
+		return x.Images
+	}
+	return 0
+}
+
+// ImageSetStatus is the set of images found for an item, and what it gave.
+type ImageSetStatus struct {
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Provider      string                   `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
+	SetId         string                   `protobuf:"bytes,2,opt,name=set_id,json=setId,proto3" json:"set_id,omitempty"`
+	Title         string                   `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Creator       string                   `protobuf:"bytes,4,opt,name=creator,proto3" json:"creator,omitempty"`
+	Url           string                   `protobuf:"bytes,5,opt,name=url,proto3" json:"url,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp   `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	CheckedAt     *timestamppb.Timestamp   `protobuf:"bytes,7,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"`
+	NotFound      bool                     `protobuf:"varint,8,opt,name=not_found,json=notFound,proto3" json:"not_found,omitempty"`
+	Message       string                   `protobuf:"bytes,9,opt,name=message,proto3" json:"message,omitempty"`
+	Artwork       []*ArtworkOverride       `protobuf:"bytes,10,rep,name=artwork,proto3" json:"artwork,omitempty"`
+	SeasonArtwork []*SeasonArtworkOverride `protobuf:"bytes,11,rep,name=season_artwork,json=seasonArtwork,proto3" json:"season_artwork,omitempty"`
+	Sets          []*ImageSetSource        `protobuf:"bytes,12,rep,name=sets,proto3" json:"sets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImageSetStatus) Reset() {
+	*x = ImageSetStatus{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImageSetStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImageSetStatus) ProtoMessage() {}
+
+func (x *ImageSetStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImageSetStatus.ProtoReflect.Descriptor instead.
+func (*ImageSetStatus) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *ImageSetStatus) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *ImageSetStatus) GetSetId() string {
+	if x != nil {
+		return x.SetId
+	}
+	return ""
+}
+
+func (x *ImageSetStatus) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ImageSetStatus) GetCreator() string {
+	if x != nil {
+		return x.Creator
+	}
+	return ""
+}
+
+func (x *ImageSetStatus) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *ImageSetStatus) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+func (x *ImageSetStatus) GetCheckedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CheckedAt
+	}
+	return nil
+}
+
+func (x *ImageSetStatus) GetNotFound() bool {
+	if x != nil {
+		return x.NotFound
+	}
+	return false
+}
+
+func (x *ImageSetStatus) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *ImageSetStatus) GetArtwork() []*ArtworkOverride {
+	if x != nil {
+		return x.Artwork
+	}
+	return nil
+}
+
+func (x *ImageSetStatus) GetSeasonArtwork() []*SeasonArtworkOverride {
+	if x != nil {
+		return x.SeasonArtwork
+	}
+	return nil
+}
+
+func (x *ImageSetStatus) GetSets() []*ImageSetSource {
+	if x != nil {
+		return x.Sets
+	}
+	return nil
+}
+
+// AudioDonor is the file an audio track was taken from.
+type AudioDonor struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Release       string                 `protobuf:"bytes,2,opt,name=release,proto3" json:"release,omitempty"`
+	Download      string                 `protobuf:"bytes,3,opt,name=download,proto3" json:"download,omitempty"`
+	ImportedAt    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=imported_at,json=importedAt,proto3" json:"imported_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AudioDonor) Reset() {
+	*x = AudioDonor{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AudioDonor) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AudioDonor) ProtoMessage() {}
+
+func (x *AudioDonor) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AudioDonor.ProtoReflect.Descriptor instead.
+func (*AudioDonor) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *AudioDonor) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *AudioDonor) GetRelease() string {
+	if x != nil {
+		return x.Release
+	}
+	return ""
+}
+
+func (x *AudioDonor) GetDownload() string {
+	if x != nil {
+		return x.Download
+	}
+	return ""
+}
+
+func (x *AudioDonor) GetImportedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ImportedAt
+	}
+	return nil
+}
+
+// AudioState is where an item's audio languages stand: the ones wanted,
+// the ones its file has, and the graft of a missing one.
+type AudioState struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Wanted           []string               `protobuf:"bytes,1,rep,name=wanted,proto3" json:"wanted,omitempty"`
+	Present          []string               `protobuf:"bytes,2,rep,name=present,proto3" json:"present,omitempty"`
+	Missing          []string               `protobuf:"bytes,3,rep,name=missing,proto3" json:"missing,omitempty"`
+	Graft            string                 `protobuf:"bytes,4,opt,name=graft,proto3" json:"graft,omitempty"`
+	Reason           string                 `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	Donor            *AudioDonor            `protobuf:"bytes,6,opt,name=donor,proto3" json:"donor,omitempty"`
+	RejectedReleases []string               `protobuf:"bytes,7,rep,name=rejected_releases,json=rejectedReleases,proto3" json:"rejected_releases,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *AudioState) Reset() {
+	*x = AudioState{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AudioState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AudioState) ProtoMessage() {}
+
+func (x *AudioState) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AudioState.ProtoReflect.Descriptor instead.
+func (*AudioState) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *AudioState) GetWanted() []string {
+	if x != nil {
+		return x.Wanted
+	}
+	return nil
+}
+
+func (x *AudioState) GetPresent() []string {
+	if x != nil {
+		return x.Present
+	}
+	return nil
+}
+
+func (x *AudioState) GetMissing() []string {
+	if x != nil {
+		return x.Missing
+	}
+	return nil
+}
+
+func (x *AudioState) GetGraft() string {
+	if x != nil {
+		return x.Graft
+	}
+	return ""
+}
+
+func (x *AudioState) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *AudioState) GetDonor() *AudioDonor {
+	if x != nil {
+		return x.Donor
+	}
+	return nil
+}
+
+func (x *AudioState) GetRejectedReleases() []string {
+	if x != nil {
+		return x.RejectedReleases
+	}
+	return nil
 }
 
 var File_clustarr_v1_common_proto protoreflect.FileDescriptor
@@ -2418,7 +3735,7 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12\x16\n" +
 	"\x06forced\x18\x05 \x01(\bR\x06forced\x12)\n" +
 	"\x10hearing_impaired\x18\x06 \x01(\bR\x0fhearingImpaired\x12\x16\n" +
-	"\x06bitmap\x18\a \x01(\bR\x06bitmap\"\xef\x03\n" +
+	"\x06bitmap\x18\a \x01(\bR\x06bitmap\"\xf4\x04\n" +
 	"\tMediaInfo\x12\x1c\n" +
 	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x1f\n" +
 	"\vvideo_codec\x18\x02 \x01(\tR\n" +
@@ -2436,7 +3753,10 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\tsubtitles\x18\f \x03(\v2\x1b.clustarr.v1.SubtitleStreamR\tsubtitles\x12\x1a\n" +
 	"\bchapters\x18\r \x01(\x05R\bchapters\x12\x1d\n" +
 	"\n" +
-	"page_count\x18\x0e \x01(\x05R\tpageCount\"\xc6\x01\n" +
+	"page_count\x18\x0e \x01(\x05R\tpageCount\x12+\n" +
+	"\x11transcode_profile\x18\x0f \x01(\tR\x10transcodeProfile\x12#\n" +
+	"\rvideo_encoder\x18\x10 \x01(\tR\fvideoEncoder\x121\n" +
+	"\x14transcoded_elsewhere\x18\x11 \x01(\bR\x13transcodedElsewhere\"\xc6\x01\n" +
 	"\aArtwork\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x1d\n" +
@@ -2446,16 +3766,38 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x05 \x01(\x03R\tsizeBytes\x129\n" +
 	"\n" +
-	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"m\n" +
+	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\";\n" +
+	"\x13SeasonSearchRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03uid\x18\x02 \x01(\tR\x03uid\"\xf1\x01\n" +
+	"\x14SeasonSearchProgress\x12\x16\n" +
+	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x14\n" +
+	"\x05phase\x18\x02 \x01(\tR\x05phase\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x1a\n" +
+	"\battempts\x18\x04 \x01(\x05R\battempts\x12;\n" +
+	"\vanswered_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"answeredAt\x12\x1e\n" +
+	"\n" +
+	"candidates\x18\x06 \x01(\x05R\n" +
+	"candidates\x12\x1a\n" +
+	"\bapproved\x18\a \x01(\x05R\bapproved\"\x84\x02\n" +
+	"\x11SeasonSearchState\x12:\n" +
+	"\arequest\x18\x01 \x01(\v2 .clustarr.v1.SeasonSearchRequestR\arequest\x129\n" +
+	"\n" +
+	"started_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12;\n" +
+	"\vfinished_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"finishedAt\x12;\n" +
+	"\aseasons\x18\x04 \x03(\v2!.clustarr.v1.SeasonSearchProgressR\aseasons\"m\n" +
 	"\rMarkerSegment\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x19\n" +
 	"\bstart_ms\x18\x02 \x01(\x03R\astartMs\x12\x15\n" +
 	"\x06end_ms\x18\x03 \x01(\x03R\x05endMs\x12\x16\n" +
-	"\x06source\x18\x04 \x01(\tR\x06source\"\x86\x01\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\"\xa0\x01\n" +
 	"\vFileMarkers\x12\x16\n" +
 	"\x06result\x18\x01 \x01(\tR\x06result\x126\n" +
 	"\bsegments\x18\x02 \x03(\v2\x1a.clustarr.v1.MarkerSegmentR\bsegments\x12'\n" +
-	"\x0fanalysis_result\x18\x03 \x01(\tR\x0eanalysisResult\"\xf0\x03\n" +
+	"\x0fanalysis_result\x18\x03 \x01(\tR\x0eanalysisResult\x12\x18\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\"\x98\x04\n" +
 	"\tTranscode\x121\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x1b.clustarr.v1.TranscodePhaseR\x05phase\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x18\n" +
@@ -2472,7 +3814,9 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	" \x01(\x05R\bpriority\x12\x1a\n" +
 	"\bhardware\x18\v \x01(\tR\bhardware\x12\x18\n" +
 	"\ablocked\x18\f \x01(\bR\ablocked\x12B\n" +
-	"\x0fnext_attempt_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\rnextAttemptAt\"\xf1\x06\n" +
+	"\x0fnext_attempt_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\rnextAttemptAt\x12\x12\n" +
+	"\x04plan\x18\x0e \x01(\tR\x04plan\x12\x12\n" +
+	"\x04pool\x18\x0f \x01(\tR\x04pool\"\xe0\a\n" +
 	"\tMediaFile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1d\n" +
@@ -2500,12 +3844,17 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x0faudio_languages\x18\x15 \x03(\tR\x0eaudioLanguages\x122\n" +
 	"\amarkers\x18\x16 \x01(\v2\x18.clustarr.v1.FileMarkersR\amarkers\x12\x1d\n" +
 	"\n" +
-	"part_index\x18\x17 \x01(\x05R\tpartIndex\"a\n" +
+	"part_index\x18\x17 \x01(\x05R\tpartIndex\x12+\n" +
+	"\x11undecodable_video\x18\x18 \x01(\tR\x10undecodableVideo\x12\x1e\n" +
+	"\n" +
+	"transcoded\x18\x19 \x01(\bR\n" +
+	"transcoded\x12 \n" +
+	"\vupgradeable\x18\x1a \x01(\bR\vupgradeable\"a\n" +
 	"\aSidecar\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x16\n" +
 	"\x06forced\x18\x03 \x01(\bR\x06forced\x12\x0e\n" +
-	"\x02hi\x18\x04 \x01(\bR\x02hi\"\xa8\x01\n" +
+	"\x02hi\x18\x04 \x01(\bR\x02hi\"\xd9\x01\n" +
 	"\rFileSubtitles\x12\x14\n" +
 	"\x05phase\x18\x01 \x01(\tR\x05phase\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x18\n" +
@@ -2513,7 +3862,18 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\aprofile\x18\x04 \x01(\tR\aprofile\x12\x16\n" +
 	"\x06wanted\x18\x05 \x03(\tR\x06wanted\x12\x1d\n" +
 	"\n" +
-	"cutoff_met\x18\x06 \x01(\bR\tcutoffMet\"\x88\x05\n" +
+	"cutoff_met\x18\x06 \x01(\bR\tcutoffMet\x12/\n" +
+	"\x05items\x18\a \x03(\v2\x19.clustarr.v1.SubtitleItemR\x05items\"\xf4\x01\n" +
+	"\fSubtitleItem\x12\x19\n" +
+	"\blang_key\x18\x01 \x01(\tR\alangKey\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +
+	"\bprovider\x18\x03 \x01(\tR\bprovider\x12\x14\n" +
+	"\x05score\x18\x04 \x01(\x05R\x05score\x12 \n" +
+	"\fscore_out_of\x18\x05 \x01(\x05R\n" +
+	"scoreOutOf\x12\x1d\n" +
+	"\n" +
+	"last_error\x18\x06 \x01(\tR\tlastError\x12@\n" +
+	"\x0enext_search_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\fnextSearchAt\"\x88\x05\n" +
 	"\bDownload\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
@@ -2585,7 +3945,80 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x16.clustarr.v1.MediaKindR\x04kind\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
 	"\x04keys\x18\x03 \x03(\tR\x04keys\x12\x14\n" +
-	"\x05track\x18\x04 \x01(\tR\x05track*\x9a\x02\n" +
+	"\x05track\x18\x04 \x01(\tR\x05track\"Y\n" +
+	"\x06Rating\x12\x16\n" +
+	"\x06source\x18\x01 \x01(\tR\x06source\x12!\n" +
+	"\fvalue_centis\x18\x02 \x01(\x05R\vvalueCentis\x12\x14\n" +
+	"\x05votes\x18\x03 \x01(\x05R\x05votes\",\n" +
+	"\x04Link\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\"7\n" +
+	"\x0fArtworkOverride\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\",\n" +
+	"\tAddSource\x12\x1f\n" +
+	"\vimport_list\x18\x01 \x01(\tR\n" +
+	"importList\"\x91\x01\n" +
+	"\vReleaseDate\x12\x18\n" +
+	"\acountry\x18\x01 \x01(\tR\acountry\x12\x12\n" +
+	"\x04type\x18\x02 \x01(\x05R\x04type\x12.\n" +
+	"\x04date\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x04date\x12$\n" +
+	"\rcertification\x18\x04 \x01(\tR\rcertification\"A\n" +
+	"\rCertification\x12\x18\n" +
+	"\acountry\x18\x01 \x01(\tR\acountry\x12\x16\n" +
+	"\x06rating\x18\x02 \x01(\tR\x06rating\"\xa0\x01\n" +
+	"\fOverlayEntry\x12\x18\n" +
+	"\aprofile\x18\x01 \x01(\tR\aprofile\x12\x16\n" +
+	"\x06digest\x18\x02 \x01(\tR\x06digest\x12#\n" +
+	"\rrendered_from\x18\x03 \x01(\tR\frenderedFrom\x129\n" +
+	"\n" +
+	"updated_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\x80\x01\n" +
+	"\x15SeasonArtworkOverride\x12\x16\n" +
+	"\x06season\x18\x01 \x01(\x05R\x06season\x12\x1d\n" +
+	"\aepisode\x18\x02 \x01(\x05H\x00R\aepisode\x88\x01\x01\x12\x12\n" +
+	"\x04type\x18\x03 \x01(\tR\x04type\x12\x10\n" +
+	"\x03url\x18\x04 \x01(\tR\x03urlB\n" +
+	"\n" +
+	"\b_episode\"\x95\x01\n" +
+	"\x0eImageSetSource\x12\x15\n" +
+	"\x06set_id\x18\x01 \x01(\tR\x05setId\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
+	"\acreator\x18\x03 \x01(\tR\acreator\x12\x12\n" +
+	"\x04kind\x18\x04 \x01(\tR\x04kind\x12\x10\n" +
+	"\x03url\x18\x05 \x01(\tR\x03url\x12\x16\n" +
+	"\x06images\x18\x06 \x01(\x05R\x06images\"\xe6\x03\n" +
+	"\x0eImageSetStatus\x12\x1a\n" +
+	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x15\n" +
+	"\x06set_id\x18\x02 \x01(\tR\x05setId\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12\x18\n" +
+	"\acreator\x18\x04 \x01(\tR\acreator\x12\x10\n" +
+	"\x03url\x18\x05 \x01(\tR\x03url\x129\n" +
+	"\n" +
+	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x129\n" +
+	"\n" +
+	"checked_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt\x12\x1b\n" +
+	"\tnot_found\x18\b \x01(\bR\bnotFound\x12\x18\n" +
+	"\amessage\x18\t \x01(\tR\amessage\x126\n" +
+	"\aartwork\x18\n" +
+	" \x03(\v2\x1c.clustarr.v1.ArtworkOverrideR\aartwork\x12I\n" +
+	"\x0eseason_artwork\x18\v \x03(\v2\".clustarr.v1.SeasonArtworkOverrideR\rseasonArtwork\x12/\n" +
+	"\x04sets\x18\f \x03(\v2\x1b.clustarr.v1.ImageSetSourceR\x04sets\"\x93\x01\n" +
+	"\n" +
+	"AudioDonor\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
+	"\arelease\x18\x02 \x01(\tR\arelease\x12\x1a\n" +
+	"\bdownload\x18\x03 \x01(\tR\bdownload\x12;\n" +
+	"\vimported_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"importedAt\"\xe2\x01\n" +
+	"\n" +
+	"AudioState\x12\x16\n" +
+	"\x06wanted\x18\x01 \x03(\tR\x06wanted\x12\x18\n" +
+	"\apresent\x18\x02 \x03(\tR\apresent\x12\x18\n" +
+	"\amissing\x18\x03 \x03(\tR\amissing\x12\x14\n" +
+	"\x05graft\x18\x04 \x01(\tR\x05graft\x12\x16\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x12-\n" +
+	"\x05donor\x18\x06 \x01(\v2\x17.clustarr.v1.AudioDonorR\x05donor\x12+\n" +
+	"\x11rejected_releases\x18\a \x03(\tR\x10rejectedReleases*\x9a\x02\n" +
 	"\x0eTranscodePhase\x12\x1f\n" +
 	"\x1bTRANSCODE_PHASE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17TRANSCODE_PHASE_PENDING\x10\x01\x12\x1b\n" +
@@ -2636,7 +4069,11 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\bProtocol\x12\x18\n" +
 	"\x14PROTOCOL_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10PROTOCOL_TORRENT\x10\x01\x12\x13\n" +
-	"\x0fPROTOCOL_USENET\x10\x02B-Z+github.com/mediactl/clustarr/pkg/data/pb;pbb\x06proto3"
+	"\x0fPROTOCOL_USENET\x10\x02*w\n" +
+	"\x12MonitorNewChildren\x12$\n" +
+	" MONITOR_NEW_CHILDREN_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18MONITOR_NEW_CHILDREN_ALL\x10\x01\x12\x1d\n" +
+	"\x19MONITOR_NEW_CHILDREN_NONE\x10\x02B-Z+github.com/mediactl/clustarr/pkg/data/pb;pbb\x06proto3"
 
 var (
 	file_clustarr_v1_common_proto_rawDescOnce sync.Once
@@ -2650,8 +4087,8 @@ func file_clustarr_v1_common_proto_rawDescGZIP() []byte {
 	return file_clustarr_v1_common_proto_rawDescData
 }
 
-var file_clustarr_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_clustarr_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_clustarr_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_clustarr_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_clustarr_v1_common_proto_goTypes = []any{
 	(TranscodePhase)(0),              // 0: clustarr.v1.TranscodePhase
 	(DownloadPhase)(0),               // 1: clustarr.v1.DownloadPhase
@@ -2659,71 +4096,104 @@ var file_clustarr_v1_common_proto_goTypes = []any{
 	(MediaKind)(0),                   // 3: clustarr.v1.MediaKind
 	(MonitorNewItems)(0),             // 4: clustarr.v1.MonitorNewItems
 	(Protocol)(0),                    // 5: clustarr.v1.Protocol
-	(*Quality)(nil),                  // 6: clustarr.v1.Quality
-	(*Image)(nil),                    // 7: clustarr.v1.Image
-	(*AudioStream)(nil),              // 8: clustarr.v1.AudioStream
-	(*SubtitleStream)(nil),           // 9: clustarr.v1.SubtitleStream
-	(*MediaInfo)(nil),                // 10: clustarr.v1.MediaInfo
-	(*Artwork)(nil),                  // 11: clustarr.v1.Artwork
-	(*MarkerSegment)(nil),            // 12: clustarr.v1.MarkerSegment
-	(*FileMarkers)(nil),              // 13: clustarr.v1.FileMarkers
-	(*Transcode)(nil),                // 14: clustarr.v1.Transcode
-	(*MediaFile)(nil),                // 15: clustarr.v1.MediaFile
-	(*Sidecar)(nil),                  // 16: clustarr.v1.Sidecar
-	(*FileSubtitles)(nil),            // 17: clustarr.v1.FileSubtitles
-	(*Download)(nil),                 // 18: clustarr.v1.Download
-	(*Condition)(nil),                // 19: clustarr.v1.Condition
-	(*LabelSelector)(nil),            // 20: clustarr.v1.LabelSelector
-	(*LabelSelectorRequirement)(nil), // 21: clustarr.v1.LabelSelectorRequirement
-	(*Toleration)(nil),               // 22: clustarr.v1.Toleration
-	(*Resources)(nil),                // 23: clustarr.v1.Resources
-	(*StringList)(nil),               // 24: clustarr.v1.StringList
-	(*SeedCriteria)(nil),             // 25: clustarr.v1.SeedCriteria
-	(*MediaRef)(nil),                 // 26: clustarr.v1.MediaRef
-	nil,                              // 27: clustarr.v1.LabelSelector.MatchLabelsEntry
-	nil,                              // 28: clustarr.v1.Resources.LimitsEntry
-	nil,                              // 29: clustarr.v1.Resources.RequestsEntry
-	(*timestamppb.Timestamp)(nil),    // 30: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),      // 31: google.protobuf.Duration
+	(MonitorNewChildren)(0),          // 6: clustarr.v1.MonitorNewChildren
+	(*Quality)(nil),                  // 7: clustarr.v1.Quality
+	(*Image)(nil),                    // 8: clustarr.v1.Image
+	(*AudioStream)(nil),              // 9: clustarr.v1.AudioStream
+	(*SubtitleStream)(nil),           // 10: clustarr.v1.SubtitleStream
+	(*MediaInfo)(nil),                // 11: clustarr.v1.MediaInfo
+	(*Artwork)(nil),                  // 12: clustarr.v1.Artwork
+	(*SeasonSearchRequest)(nil),      // 13: clustarr.v1.SeasonSearchRequest
+	(*SeasonSearchProgress)(nil),     // 14: clustarr.v1.SeasonSearchProgress
+	(*SeasonSearchState)(nil),        // 15: clustarr.v1.SeasonSearchState
+	(*MarkerSegment)(nil),            // 16: clustarr.v1.MarkerSegment
+	(*FileMarkers)(nil),              // 17: clustarr.v1.FileMarkers
+	(*Transcode)(nil),                // 18: clustarr.v1.Transcode
+	(*MediaFile)(nil),                // 19: clustarr.v1.MediaFile
+	(*Sidecar)(nil),                  // 20: clustarr.v1.Sidecar
+	(*FileSubtitles)(nil),            // 21: clustarr.v1.FileSubtitles
+	(*SubtitleItem)(nil),             // 22: clustarr.v1.SubtitleItem
+	(*Download)(nil),                 // 23: clustarr.v1.Download
+	(*Condition)(nil),                // 24: clustarr.v1.Condition
+	(*LabelSelector)(nil),            // 25: clustarr.v1.LabelSelector
+	(*LabelSelectorRequirement)(nil), // 26: clustarr.v1.LabelSelectorRequirement
+	(*Toleration)(nil),               // 27: clustarr.v1.Toleration
+	(*Resources)(nil),                // 28: clustarr.v1.Resources
+	(*StringList)(nil),               // 29: clustarr.v1.StringList
+	(*SeedCriteria)(nil),             // 30: clustarr.v1.SeedCriteria
+	(*MediaRef)(nil),                 // 31: clustarr.v1.MediaRef
+	(*Rating)(nil),                   // 32: clustarr.v1.Rating
+	(*Link)(nil),                     // 33: clustarr.v1.Link
+	(*ArtworkOverride)(nil),          // 34: clustarr.v1.ArtworkOverride
+	(*AddSource)(nil),                // 35: clustarr.v1.AddSource
+	(*ReleaseDate)(nil),              // 36: clustarr.v1.ReleaseDate
+	(*Certification)(nil),            // 37: clustarr.v1.Certification
+	(*OverlayEntry)(nil),             // 38: clustarr.v1.OverlayEntry
+	(*SeasonArtworkOverride)(nil),    // 39: clustarr.v1.SeasonArtworkOverride
+	(*ImageSetSource)(nil),           // 40: clustarr.v1.ImageSetSource
+	(*ImageSetStatus)(nil),           // 41: clustarr.v1.ImageSetStatus
+	(*AudioDonor)(nil),               // 42: clustarr.v1.AudioDonor
+	(*AudioState)(nil),               // 43: clustarr.v1.AudioState
+	nil,                              // 44: clustarr.v1.LabelSelector.MatchLabelsEntry
+	nil,                              // 45: clustarr.v1.Resources.LimitsEntry
+	nil,                              // 46: clustarr.v1.Resources.RequestsEntry
+	(*timestamppb.Timestamp)(nil),    // 47: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),      // 48: google.protobuf.Duration
 }
 var file_clustarr_v1_common_proto_depIdxs = []int32{
-	8,  // 0: clustarr.v1.MediaInfo.audio:type_name -> clustarr.v1.AudioStream
-	9,  // 1: clustarr.v1.MediaInfo.subtitles:type_name -> clustarr.v1.SubtitleStream
-	30, // 2: clustarr.v1.Artwork.updated_at:type_name -> google.protobuf.Timestamp
-	12, // 3: clustarr.v1.FileMarkers.segments:type_name -> clustarr.v1.MarkerSegment
-	0,  // 4: clustarr.v1.Transcode.phase:type_name -> clustarr.v1.TranscodePhase
-	30, // 5: clustarr.v1.Transcode.started_at:type_name -> google.protobuf.Timestamp
-	30, // 6: clustarr.v1.Transcode.finished_at:type_name -> google.protobuf.Timestamp
-	30, // 7: clustarr.v1.Transcode.next_attempt_at:type_name -> google.protobuf.Timestamp
-	30, // 8: clustarr.v1.MediaFile.modified_at:type_name -> google.protobuf.Timestamp
-	6,  // 9: clustarr.v1.MediaFile.quality:type_name -> clustarr.v1.Quality
-	10, // 10: clustarr.v1.MediaFile.media_info:type_name -> clustarr.v1.MediaInfo
-	30, // 11: clustarr.v1.MediaFile.probed_at:type_name -> google.protobuf.Timestamp
-	14, // 12: clustarr.v1.MediaFile.transcode:type_name -> clustarr.v1.Transcode
-	26, // 13: clustarr.v1.MediaFile.media:type_name -> clustarr.v1.MediaRef
-	17, // 14: clustarr.v1.MediaFile.subtitles:type_name -> clustarr.v1.FileSubtitles
-	16, // 15: clustarr.v1.MediaFile.sidecars:type_name -> clustarr.v1.Sidecar
-	13, // 16: clustarr.v1.MediaFile.markers:type_name -> clustarr.v1.FileMarkers
-	6,  // 17: clustarr.v1.Download.quality:type_name -> clustarr.v1.Quality
-	1,  // 18: clustarr.v1.Download.phase:type_name -> clustarr.v1.DownloadPhase
-	30, // 19: clustarr.v1.Download.grabbed_at:type_name -> google.protobuf.Timestamp
-	30, // 20: clustarr.v1.Download.started_at:type_name -> google.protobuf.Timestamp
-	30, // 21: clustarr.v1.Download.completed_at:type_name -> google.protobuf.Timestamp
-	2,  // 22: clustarr.v1.Condition.status:type_name -> clustarr.v1.ConditionStatus
-	30, // 23: clustarr.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
-	27, // 24: clustarr.v1.LabelSelector.match_labels:type_name -> clustarr.v1.LabelSelector.MatchLabelsEntry
-	21, // 25: clustarr.v1.LabelSelector.match_expressions:type_name -> clustarr.v1.LabelSelectorRequirement
-	28, // 26: clustarr.v1.Resources.limits:type_name -> clustarr.v1.Resources.LimitsEntry
-	29, // 27: clustarr.v1.Resources.requests:type_name -> clustarr.v1.Resources.RequestsEntry
-	31, // 28: clustarr.v1.SeedCriteria.seed_time:type_name -> google.protobuf.Duration
-	31, // 29: clustarr.v1.SeedCriteria.pack_seed_time:type_name -> google.protobuf.Duration
-	31, // 30: clustarr.v1.SeedCriteria.inactive_time:type_name -> google.protobuf.Duration
-	3,  // 31: clustarr.v1.MediaRef.kind:type_name -> clustarr.v1.MediaKind
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	9,  // 0: clustarr.v1.MediaInfo.audio:type_name -> clustarr.v1.AudioStream
+	10, // 1: clustarr.v1.MediaInfo.subtitles:type_name -> clustarr.v1.SubtitleStream
+	47, // 2: clustarr.v1.Artwork.updated_at:type_name -> google.protobuf.Timestamp
+	47, // 3: clustarr.v1.SeasonSearchProgress.answered_at:type_name -> google.protobuf.Timestamp
+	13, // 4: clustarr.v1.SeasonSearchState.request:type_name -> clustarr.v1.SeasonSearchRequest
+	47, // 5: clustarr.v1.SeasonSearchState.started_at:type_name -> google.protobuf.Timestamp
+	47, // 6: clustarr.v1.SeasonSearchState.finished_at:type_name -> google.protobuf.Timestamp
+	14, // 7: clustarr.v1.SeasonSearchState.seasons:type_name -> clustarr.v1.SeasonSearchProgress
+	16, // 8: clustarr.v1.FileMarkers.segments:type_name -> clustarr.v1.MarkerSegment
+	0,  // 9: clustarr.v1.Transcode.phase:type_name -> clustarr.v1.TranscodePhase
+	47, // 10: clustarr.v1.Transcode.started_at:type_name -> google.protobuf.Timestamp
+	47, // 11: clustarr.v1.Transcode.finished_at:type_name -> google.protobuf.Timestamp
+	47, // 12: clustarr.v1.Transcode.next_attempt_at:type_name -> google.protobuf.Timestamp
+	47, // 13: clustarr.v1.MediaFile.modified_at:type_name -> google.protobuf.Timestamp
+	7,  // 14: clustarr.v1.MediaFile.quality:type_name -> clustarr.v1.Quality
+	11, // 15: clustarr.v1.MediaFile.media_info:type_name -> clustarr.v1.MediaInfo
+	47, // 16: clustarr.v1.MediaFile.probed_at:type_name -> google.protobuf.Timestamp
+	18, // 17: clustarr.v1.MediaFile.transcode:type_name -> clustarr.v1.Transcode
+	31, // 18: clustarr.v1.MediaFile.media:type_name -> clustarr.v1.MediaRef
+	21, // 19: clustarr.v1.MediaFile.subtitles:type_name -> clustarr.v1.FileSubtitles
+	20, // 20: clustarr.v1.MediaFile.sidecars:type_name -> clustarr.v1.Sidecar
+	17, // 21: clustarr.v1.MediaFile.markers:type_name -> clustarr.v1.FileMarkers
+	22, // 22: clustarr.v1.FileSubtitles.items:type_name -> clustarr.v1.SubtitleItem
+	47, // 23: clustarr.v1.SubtitleItem.next_search_at:type_name -> google.protobuf.Timestamp
+	7,  // 24: clustarr.v1.Download.quality:type_name -> clustarr.v1.Quality
+	1,  // 25: clustarr.v1.Download.phase:type_name -> clustarr.v1.DownloadPhase
+	47, // 26: clustarr.v1.Download.grabbed_at:type_name -> google.protobuf.Timestamp
+	47, // 27: clustarr.v1.Download.started_at:type_name -> google.protobuf.Timestamp
+	47, // 28: clustarr.v1.Download.completed_at:type_name -> google.protobuf.Timestamp
+	2,  // 29: clustarr.v1.Condition.status:type_name -> clustarr.v1.ConditionStatus
+	47, // 30: clustarr.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
+	44, // 31: clustarr.v1.LabelSelector.match_labels:type_name -> clustarr.v1.LabelSelector.MatchLabelsEntry
+	26, // 32: clustarr.v1.LabelSelector.match_expressions:type_name -> clustarr.v1.LabelSelectorRequirement
+	45, // 33: clustarr.v1.Resources.limits:type_name -> clustarr.v1.Resources.LimitsEntry
+	46, // 34: clustarr.v1.Resources.requests:type_name -> clustarr.v1.Resources.RequestsEntry
+	48, // 35: clustarr.v1.SeedCriteria.seed_time:type_name -> google.protobuf.Duration
+	48, // 36: clustarr.v1.SeedCriteria.pack_seed_time:type_name -> google.protobuf.Duration
+	48, // 37: clustarr.v1.SeedCriteria.inactive_time:type_name -> google.protobuf.Duration
+	3,  // 38: clustarr.v1.MediaRef.kind:type_name -> clustarr.v1.MediaKind
+	47, // 39: clustarr.v1.ReleaseDate.date:type_name -> google.protobuf.Timestamp
+	47, // 40: clustarr.v1.OverlayEntry.updated_at:type_name -> google.protobuf.Timestamp
+	47, // 41: clustarr.v1.ImageSetStatus.updated_at:type_name -> google.protobuf.Timestamp
+	47, // 42: clustarr.v1.ImageSetStatus.checked_at:type_name -> google.protobuf.Timestamp
+	34, // 43: clustarr.v1.ImageSetStatus.artwork:type_name -> clustarr.v1.ArtworkOverride
+	39, // 44: clustarr.v1.ImageSetStatus.season_artwork:type_name -> clustarr.v1.SeasonArtworkOverride
+	40, // 45: clustarr.v1.ImageSetStatus.sets:type_name -> clustarr.v1.ImageSetSource
+	47, // 46: clustarr.v1.AudioDonor.imported_at:type_name -> google.protobuf.Timestamp
+	42, // 47: clustarr.v1.AudioState.donor:type_name -> clustarr.v1.AudioDonor
+	48, // [48:48] is the sub-list for method output_type
+	48, // [48:48] is the sub-list for method input_type
+	48, // [48:48] is the sub-list for extension type_name
+	48, // [48:48] is the sub-list for extension extendee
+	0,  // [0:48] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_common_proto_init() }
@@ -2731,15 +4201,16 @@ func file_clustarr_v1_common_proto_init() {
 	if File_clustarr_v1_common_proto != nil {
 		return
 	}
-	file_clustarr_v1_common_proto_msgTypes[16].OneofWrappers = []any{}
-	file_clustarr_v1_common_proto_msgTypes[19].OneofWrappers = []any{}
+	file_clustarr_v1_common_proto_msgTypes[20].OneofWrappers = []any{}
+	file_clustarr_v1_common_proto_msgTypes[23].OneofWrappers = []any{}
+	file_clustarr_v1_common_proto_msgTypes[32].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_common_proto_rawDesc), len(file_clustarr_v1_common_proto_rawDesc)),
-			NumEnums:      6,
-			NumMessages:   24,
+			NumEnums:      7,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

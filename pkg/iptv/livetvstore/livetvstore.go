@@ -43,7 +43,13 @@ const GuideName = "xmltv"
 // entry, its stream URL with the account's username and password replaced
 // by placeholders, so no credential is stored.
 func PlaylistObject(key types.NamespacedName) string {
-	return "playlist/" + key.Namespace + "/" + key.Name
+	return PlaylistObjectOf(key.Namespace, key.Name)
+}
+
+// PlaylistObjectOf is [PlaylistObject] of a provider named by its namespace and
+// name.
+func PlaylistObjectOf(namespace, name string) string {
+	return "playlist/" + namespace + "/" + name
 }
 
 // GuideCacheObject is the object caching a provider's parsed guide: every
@@ -55,7 +61,13 @@ func GuideCacheObject(key types.NamespacedName) string {
 // GuideChannelsObject is the object listing the guide's channels, for the
 // ui's mapping picker.
 func GuideChannelsObject(key types.NamespacedName) string {
-	return "guide-channels/" + key.Namespace + "/" + key.Name + "/" + GuideName
+	return GuideChannelsObjectOf(key.Namespace, key.Name)
+}
+
+// GuideChannelsObjectOf is [GuideChannelsObject] of a provider named by its namespace and
+// name.
+func GuideChannelsObjectOf(namespace, name string) string {
+	return "guide-channels/" + namespace + "/" + name + "/" + GuideName
 }
 
 // GuideObject is the object holding a provider's whole rendered XEPG guide,
@@ -75,7 +87,13 @@ func GuideBlockObject(key types.NamespacedName, deviceID string) string {
 // GuideIndexObject is the object holding a provider's guide index, the
 // compact form of its XEPG guide the ui's TV Guide reads.
 func GuideIndexObject(key types.NamespacedName) string {
-	return "guide-index/" + key.Namespace + "/" + key.Name
+	return GuideIndexObjectOf(key.Namespace, key.Name)
+}
+
+// GuideIndexObjectOf is [GuideIndexObject] of a provider named by its namespace and
+// name.
+func GuideIndexObjectOf(namespace, name string) string {
+	return "guide-index/" + namespace + "/" + name
 }
 
 // GridObject is the object holding one Plex lineup grid, a lineup's
@@ -87,7 +105,13 @@ func GridObject(key types.NamespacedName, gridKey string) string {
 // LineupPlanObject is the object holding a provider's last lineup plan, which
 // the provider controller reads to apply the lineup's channels.
 func LineupPlanObject(key types.NamespacedName) string {
-	return "lineup-plan/" + key.Namespace + "/" + key.Name
+	return LineupPlanObjectOf(key.Namespace, key.Name)
+}
+
+// LineupPlanObjectOf is [LineupPlanObject] of a provider named by its namespace and
+// name.
+func LineupPlanObjectOf(namespace, name string) string {
+	return "lineup-plan/" + namespace + "/" + name
 }
 
 // LineupPlan is the stored lineup plan: when it was made, whether it was a
@@ -107,7 +131,13 @@ type LineupPlan struct {
 // PlexLineupObject is a provider's Plex lineup (plexguide.Lineup, JSON), so
 // a restart pairs from the cache and fetches only a stale one.
 func PlexLineupObject(key types.NamespacedName) string {
-	return "plex-lineup/" + key.Namespace + "/" + key.Name
+	return PlexLineupObjectOf(key.Namespace, key.Name)
+}
+
+// PlexLineupObjectOf is [PlexLineupObject] of a provider named by its namespace and
+// name.
+func PlexLineupObjectOf(namespace, name string) string {
+	return "plex-lineup/" + namespace + "/" + name
 }
 
 // PlexLineupObjectFor is one of a provider's Plex lineups (plexguide.Lineup,
@@ -121,8 +151,14 @@ func PlexLineupObjectFor(key types.NamespacedName, lineupID string) string {
 // LogoObject is the object caching one provider's processed logo, by its
 // source URL.
 func LogoObject(key types.NamespacedName, source string) string {
+	return LogoObjectOf(key.Namespace, key.Name, source)
+}
+
+// LogoObjectOf is [LogoObject] of a provider named by its namespace and
+// name.
+func LogoObjectOf(namespace, name, source string) string {
 	sum := sha256.Sum256([]byte(source))
-	return "logo/" + key.Namespace + "/" + key.Name + "/" + hex.EncodeToString(sum[:])[:32]
+	return "logo/" + namespace + "/" + name + "/" + hex.EncodeToString(sum[:])[:32]
 }
 
 // Playlist is the playlist object.

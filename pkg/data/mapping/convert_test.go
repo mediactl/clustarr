@@ -199,6 +199,9 @@ func TestEverySettingsKindIsItsMessage(t *testing.T) {
 	held(t, IndexerProxies)
 	held(t, DownloadClients)
 	held(t, Searches)
+	held(t, Movies)
+	held(t, Shows)
+	held(t, Episodes)
 	held(t, Artists)
 	held(t, Albums)
 	held(t, Authors)
@@ -381,4 +384,40 @@ func TestTheHubsResetIsTheAnnotationClusterPlexActsOn(t *testing.T) {
 	patch, err := HubsResetPatch(time.Unix(1796200000, 0))
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"metadata":{"annotations":{"catalog.clustarr.io/hubs-reset":"2026-12-02T08:26:40Z"}},"spec":{"hubs":null}}`, string(patch))
+}
+
+// A mask names a part of a setting that is a message by a dotted path:
+// those parts are set from the message and the rest of the setting kept,
+// so the Edit dialog changes an author's filters without the popularity
+// floor it has no control for. A name of the whole wins over its parts; a
+// part of what has no parts, and a part that is not there, are refused.
+func TestAMaskNamesPartsOfASetting(t *testing.T) {
+	floor := resource.MustParse("5")
+	stored := func() *catalogv1.Author {
+		return &catalogv1.Author{Spec: catalogv1.AuthorSpec{
+			OpenLibraryID: "OL1A", QualityProfileRef: "ebook", RootFolderRef: "books", Monitored: ptr.To(true),
+			MetadataProfile: catalogv1.BookMetadataProfile{MinPopularity: &floor, MinPages: 100, AllowedLanguages: []string{"en"}},
+		}}
+	}
+	msg := &pb.Author{Id: "le-guin", Monitored: ptr.To(false), MetadataProfile: &pb.BookMetadataProfile{MinPages: 50, SkipMissingDate: true}}
+
+	obj := stored()
+	require.NoError(t, Authors.ApplyMasked(msg, obj, []string{"metadata_profile.min_pages", "metadata_profile.skip_missing_date"}))
+	mp := obj.Spec.MetadataProfile
+	assert.Equal(t, int32(50), mp.MinPages)
+	assert.True(t, mp.SkipMissingDate)
+	require.NotNil(t, mp.MinPopularity, "a part the mask does not name is kept")
+	assert.Equal(t, "5", mp.MinPopularity.String())
+	assert.Equal(t, []string{"en"}, mp.AllowedLanguages)
+	assert.Equal(t, ptr.To(true), obj.Spec.Monitored, "a setting the mask does not name is kept")
+
+	obj = stored()
+	require.NoError(t, Authors.ApplyMasked(msg, obj, []string{"metadata_profile.min_pages", "metadata_profile"}))
+	assert.Nil(t, obj.Spec.MetadataProfile.MinPopularity, "the whole named, the whole is replaced")
+	assert.Empty(t, obj.Spec.MetadataProfile.AllowedLanguages)
+
+	for _, path := range []string{"monitored.value", "metadata_profile.nothing", "state.path", "metadata_profile.allowed_languages.x"} {
+		err := Authors.ApplyMasked(msg, stored(), []string{path})
+		assert.True(t, apierrors.IsBadRequest(err), "%s: %v", path, err)
+	}
 }

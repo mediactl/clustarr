@@ -1498,8 +1498,10 @@ func (x *CreatePlexCollectionRequest) GetPlexCollection() *PlexCollection {
 type UpdatePlexCollectionRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	PlexCollection *PlexCollection        `protobuf:"bytes,1,opt,name=plex_collection,json=plexCollection,proto3" json:"plex_collection,omitempty"`
-	// update_mask names the settings to replace, each whole; empty replaces
-	// every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

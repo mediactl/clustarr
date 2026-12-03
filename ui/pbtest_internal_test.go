@@ -39,3 +39,43 @@ func audiobookMsg(a *catalogv1.Audiobook) *pb.Audiobook {
 func tracksMsg(tracks ...catalogv1.Track) []*pb.Track {
 	return albumMsg(&catalogv1.Album{Status: catalogv1.AlbumStatus{Tracks: tracks}}).GetTracks()
 }
+
+func comicMsg(c *catalogv1.Comic) *pb.Comic { return mapping.Comics.Message(c) }
+func issueMsg(i *catalogv1.Issue) *pb.Issue { return mapping.Issues.Message(i) }
+
+// volumeSearchMsg is a comic's volume search as its message carries it;
+// nil for none.
+func volumeSearchMsg(st *catalogv1.SeasonSearchState) *pb.SeasonSearchState {
+	return comicMsg(&catalogv1.Comic{Status: catalogv1.ComicStatus{VolumeSearch: st}}).GetState().GetVolumeSearch()
+}
+
+func movieMsg(m *catalogv1.Movie) *pb.Movie    { return mapping.Movies.Message(m) }
+func seriesMsg(s *catalogv1.Series) *pb.Series { return mapping.Shows.Message(s) }
+
+// episodeMsg is an episode as the service answers it, with its file when
+// one is given.
+func episodeMsg(e *catalogv1.Episode, file *catalogv1.MediaFile) *pb.Episode {
+	msg := mapping.Episodes.Message(e)
+	if file != nil {
+		msg.Files = []*pb.MediaFile{mapping.MediaFile(file)}
+	}
+	return msg
+}
+
+func fileMsg(f *catalogv1.MediaFile) *pb.MediaFile { return mapping.MediaFile(f) }
+
+func audioMsg(a *catalogv1.AudioState) *pb.AudioState {
+	return episodeMsg(&catalogv1.Episode{Status: catalogv1.EpisodeStatus{Audio: a}}, nil).GetState().GetAudio()
+}
+
+func subtitlesMsg(st *catalogv1.SubtitlesStatus) *pb.FileSubtitles {
+	return fileMsg(&catalogv1.MediaFile{Status: catalogv1.MediaFileStatus{Subtitles: st}}).GetSubtitles()
+}
+
+func markersMsg(m *catalogv1.FileMarkers) *pb.FileMarkers {
+	return fileMsg(&catalogv1.MediaFile{Status: catalogv1.MediaFileStatus{Markers: m}}).GetMarkers()
+}
+
+func imageSetMsg(set *catalogv1.ImageSetStatus) *pb.ImageSetStatus {
+	return movieMsg(&catalogv1.Movie{Status: catalogv1.MovieStatus{ImageSet: set}}).GetState().GetImageSet()
+}

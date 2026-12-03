@@ -565,22 +565,6 @@ func (s *Server) handleSetMonitored(w http.ResponseWriter, r *http.Request) {
 	s.finishAction(w, r, err)
 }
 
-// unmonitoredSeries is the Series ns/name as read when kind is a series a
-// person is switching to monitored and it is unmonitored now, else nil.
-func (s *Server) unmonitoredSeries(ctx context.Context, ns string, kind mediakind.Kind, name string, monitored bool) *catalogv1.Series {
-	if kind != mediakind.Series || !monitored || s.opts.Reader == nil {
-		return nil
-	}
-	var ser catalogv1.Series
-	if err := s.opts.Reader.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &ser); err != nil {
-		return nil
-	}
-	if ser.Spec.Monitored == nil || *ser.Spec.Monitored {
-		return nil
-	}
-	return &ser
-}
-
 // handleEditItem is the item page's Edit dialog (views.editDialog, Radarr's
 // Edit Movie): POST /library/{namespace}/{kind}/{name}/edit with
 // "qualityProfile", "monitored" ("true" when the switch is on, after the
@@ -600,9 +584,6 @@ func (s *Server) handleEditItem(w http.ResponseWriter, r *http.Request) {
 		s.finishAction(w, r, err)
 		return
 	}
-	if ser := s.unmonitoredSeries(r.Context(), r.PathValue("namespace"), kind, r.PathValue("name"), *req.Monitored); ser != nil {
-		req.Seasons, req.ResourceVersion = actions.AllSeasonsMonitored(ser), ser.ResourceVersion
-	}
 	if kind == mediakind.Series && req.SeriesType != "" {
 		// A series is anime by the root folder it is stored under (anime
 		// library design, 2026-11-25, §1): the dialog cannot make one
@@ -619,8 +600,7 @@ func (s *Server) handleEditItem(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_, err = s.opts.Actions.EditItem(r.Context(), r.PathValue("namespace"), kind, r.PathValue("name"), req)
-	s.finishAction(w, r, err)
+	s.finishAction(w, r, s.opts.Actions.EditItem(r.Context(), kind, r.PathValue("name"), req))
 }
 
 // handleRequestDelete is the Delete dialog (docs/superpowers/specs/
@@ -660,13 +640,13 @@ func (s *Server) handleRefreshMetadata(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	ns, kind, name := r.PathValue("namespace"), mediakind.Kind(r.PathValue("kind")), r.PathValue("name")
+	kind, name := mediakind.Kind(r.PathValue("kind")), r.PathValue("name")
 	err := s.opts.Actions.RefreshMetadata(r.Context(), string(kind), name)
 	// Radarr's "Refresh & Scan" (design 2026-09-24): scan=true also
 	// rescans the item's own folder under its RootFolder, when it has one
 	// on disk; an item with no folder yet gets the refresh alone.
 	if err == nil && r.FormValue("scan") == "true" {
-		if root, sub, ok := s.itemFolder(r.Context(), ns, kind, name); ok {
+		if root, sub, ok := s.itemFolder(r.Context(), kind, name); ok {
 			_, err = s.opts.Actions.RescanPath(r.Context(), root, sub)
 		}
 	}
@@ -698,7 +678,7 @@ func (s *Server) handleRenameItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ns, kind, name := r.PathValue("namespace"), mediakind.Kind(r.PathValue("kind")), r.PathValue("name")
-	root, sub, ok := s.itemFolder(r.Context(), ns, kind, name)
+	root, sub, ok := s.itemFolder(r.Context(), kind, name)
 	if !ok {
 		s.finishAction(w, r, fmt.Errorf("%w: %s %s/%s has no folder on disk yet", actions.ErrInvalid, kind, ns, name))
 		return

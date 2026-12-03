@@ -19,17 +19,16 @@ package actions
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
-	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
@@ -50,7 +49,9 @@ type EditRequest struct {
 	// 2026-11-10 design §9.2). Set on any other kind, or beside a
 	// QualityProfileRef, the request is refused.
 	InheritProfile bool
-	// Monitored, when set, is written too.
+	// Monitored, when set, is written too. A series switched on has its
+	// seasons switched on with it, the specials left as they are set
+	// (clustarr.v1.ItemService.SetItemMonitored).
 	Monitored *bool
 	// SeriesType is a series' spec.seriesType (standard, daily, anime);
 	// empty leaves it. Set on any other kind, the request is refused.
@@ -67,13 +68,6 @@ type EditRequest struct {
 	// announced, inCinemas, released); empty leaves it. Set on any other
 	// kind, the request is refused.
 	MinimumAvailability string
-	// Seasons, when set, is a series' whole spec.seasons, sent under
-	// ResourceVersion (the series as read): the Edit dialog switching an
-	// unmonitored series to monitored monitors every season but the
-	// specials ([AllSeasonsMonitored]). Set on any other kind, the request
-	// is refused.
-	Seasons         []catalogv1alpha1.SeasonSpec
-	ResourceVersion string
 	// MonitorNewItems is an artist's spec.monitorNewItems (all, none, new)
 	// or an author's (all, none); empty leaves it.
 	MonitorNewItems string
@@ -188,60 +182,9 @@ func Choices() EditChoices {
 	}
 }
 
-// EditItem saves the Edit dialog: one JSON merge patch of the spec leaves
-// req names on the catalog item kind/name in namespace, made as
-// [FieldManager], returning the object as the apiserver returned it. A
-// field req leaves empty is not sent, so it keeps its value; the patch is
-// exactly {"spec":{...}} of what is sent. A missing item is the
-// apiserver's NotFound, wrapped; nothing is ever created.
-func EditItem(
-	ctx context.Context, p Patcher, namespace string, kind mediakind.Kind, name string, req EditRequest,
-) (client.Object, error) {
-	ctx, span := tracing.Start(ctx, "ui.actions.EditItem")
-	defer span.End()
-
-	if err := validateItem(namespace, kind, name); err != nil {
-		tracing.RecordError(span, err)
-		return nil, err
-	}
-	spec, err := editSpec(kind, req)
-	if err != nil {
-		tracing.RecordError(span, err)
-		return nil, err
-	}
-	body := map[string]any{"spec": spec}
-	if req.Seasons != nil {
-		if kind != mediakind.Series || req.ResourceVersion == "" {
-			err := fmt.Errorf("%w: seasons need a series as read, not a %s", ErrInvalid, kind)
-			tracing.RecordError(span, err)
-			return nil, err
-		}
-		spec["seasons"] = req.Seasons
-		body["metadata"] = map[string]any{"resourceVersion": req.ResourceVersion}
-	}
-	raw, err := json.Marshal(body)
-	if err != nil {
-		err = fmt.Errorf("actions: encode edit patch: %w", err)
-		tracing.RecordError(span, err)
-		return nil, err
-	}
-
-	obj := monitorables[kind].newObject()
-	obj.SetNamespace(namespace)
-	obj.SetName(name)
-	if err := p.Patch(ctx, obj, client.RawPatch(types.MergePatchType, raw), client.FieldOwner(FieldManager)); err != nil {
-		err = fmt.Errorf("actions: edit %s %s/%s: %w", kind, namespace, name, err)
-		tracing.RecordError(span, err)
-		return nil, err
-	}
-
-	logging.FromContext(ctx).Info("ui action: item edited",
-		"namespace", namespace, "kind", kind, "item", name, "qualityProfile", req.QualityProfileRef)
-	return obj, nil
-}
-
-// editSpec is the spec half of the merge patch: what req names, each
-// field checked against the kind that has it and the values its CRD takes.
+// editSpec is what req names of the item's settings, each by its name in
+// the custom resource's spec (a nil clears it), checked against the kind
+// that has it and the values its CRD takes.
 func editSpec(kind mediakind.Kind, req EditRequest) (map[string]any, error) {
 	if !slices.Contains(editables, kind) {
 		return nil, fmt.Errorf("%w: a %s has no quality profile of its own", ErrInvalid, kind)
@@ -405,12 +348,175 @@ func cleanList(values []string) []string {
 	return out
 }
 
-// EditItem is [EditItem] over the Actions' writer.
-func (a *Actions) EditItem(
-	ctx context.Context, namespace string, kind mediakind.Kind, name string, req EditRequest,
-) (client.Object, error) {
-	if a == nil || a.w == nil {
-		return nil, ErrNoWriter
+// EditItem saves the Edit dialog: one update of the item kind/name asked
+// of the data service, of the settings req names and no other -- a field
+// req leaves empty is not sent, so it keeps its value. A series switched
+// on is switched on with its seasons, asked once its other settings are
+// saved. A missing item is [ErrNotFound]; nothing is ever created.
+func (a *Actions) EditItem(ctx context.Context, kind mediakind.Kind, name string, req EditRequest) error {
+	if name == "" {
+		return fmt.Errorf("%w: need a name", ErrInvalid)
 	}
-	return EditItem(ctx, a.w, namespace, kind, name, req)
+	spec, err := editSpec(kind, req)
+	if err != nil {
+		return err
+	}
+	seasons := kind == mediakind.Series && req.Monitored != nil && *req.Monitored
+	if seasons {
+		delete(spec, "monitored")
+	}
+	if len(spec) > 0 {
+		if err := a.update(ctx, kind, name, spec); err != nil {
+			return err
+		}
+	}
+	if seasons {
+		if _, err := ask(ctx, a, "EditItem", itemService, func(ctx context.Context, c pb.ItemServiceClient) (*pb.SetItemMonitoredResponse, error) {
+			return c.SetItemMonitored(ctx, &pb.SetItemMonitoredRequest{Kind: pb.MediaKind_MEDIA_KIND_SERIES, Id: name, Monitored: true})
+		}); err != nil {
+			return err
+		}
+	}
+	logging.FromContext(ctx).Info("ui action: item edited", "kind", kind, "item", name, "qualityProfile", req.QualityProfileRef)
+	return nil
+}
+
+// update asks the data service for the update spec describes: the item's
+// message with those settings in it, and a mask naming each -- a part of
+// a setting that is a message by its part, so the rest of it is kept.
+func (a *Actions) update(ctx context.Context, kind mediakind.Kind, name string, spec map[string]any) error {
+	var msg proto.Message
+	switch kind {
+	case mediakind.Movie:
+		msg = &pb.Movie{Id: name}
+	case mediakind.Series:
+		msg = &pb.Series{Id: name}
+	case mediakind.Artist:
+		msg = &pb.Artist{Id: name}
+	case mediakind.Album:
+		msg = &pb.Album{Id: name}
+	case mediakind.Author:
+		msg = &pb.Author{Id: name}
+	case mediakind.Book:
+		msg = &pb.Book{Id: name}
+	case mediakind.Audiobook:
+		msg = &pb.Audiobook{Id: name}
+	case mediakind.Comic:
+		msg = &pb.Comic{Id: name}
+	default:
+		return fmt.Errorf("%w: a %s is not edited", ErrInvalid, kind)
+	}
+	mask, err := setAll(msg.ProtoReflect(), "", spec)
+	if err != nil {
+		return err
+	}
+	slices.Sort(mask)
+	m := only(mask...)
+	_, err = ask(ctx, a, "EditItem", func(d Data) Data { return d }, func(ctx context.Context, d Data) (proto.Message, error) {
+		switch msg := msg.(type) {
+		case *pb.Movie:
+			return d.Movies.UpdateMovie(ctx, &pb.UpdateMovieRequest{Movie: msg, UpdateMask: m})
+		case *pb.Series:
+			return d.Series.UpdateSeries(ctx, &pb.UpdateSeriesRequest{Series: msg, UpdateMask: m})
+		case *pb.Artist:
+			return d.Artists.UpdateArtist(ctx, &pb.UpdateArtistRequest{Artist: msg, UpdateMask: m})
+		case *pb.Album:
+			return d.Albums.UpdateAlbum(ctx, &pb.UpdateAlbumRequest{Album: msg, UpdateMask: m})
+		case *pb.Author:
+			return d.Authors.UpdateAuthor(ctx, &pb.UpdateAuthorRequest{Author: msg, UpdateMask: m})
+		case *pb.Book:
+			return d.Books.UpdateBook(ctx, &pb.UpdateBookRequest{Book: msg, UpdateMask: m})
+		case *pb.Audiobook:
+			return d.Audiobooks.UpdateAudiobook(ctx, &pb.UpdateAudiobookRequest{Audiobook: msg, UpdateMask: m})
+		case *pb.Comic:
+			return d.Comics.UpdateComic(ctx, &pb.UpdateComicRequest{Comic: msg, UpdateMask: m})
+		}
+		return nil, fmt.Errorf("%w: a %s is not edited", ErrInvalid, kind)
+	})
+	return err
+}
+
+// setAll sets on m each setting of spec, by its name in the custom
+// resource (a reference's name less its "Ref"), and answers the mask
+// naming them: a setting that is a map of parts is named by its parts.
+func setAll(m protoreflect.Message, prefix string, spec map[string]any) ([]string, error) {
+	var mask []string
+	for key, value := range spec {
+		name := fieldName(key)
+		fd := m.Descriptor().Fields().ByName(protoreflect.Name(name))
+		if fd == nil {
+			return nil, fmt.Errorf("actions: a %s has no %s", m.Descriptor().Name(), name)
+		}
+		if parts, ok := value.(map[string]any); ok {
+			inner, err := setAll(m.Mutable(fd).Message(), prefix+name+".", parts)
+			if err != nil {
+				return nil, err
+			}
+			mask = append(mask, inner...)
+			continue
+		}
+		mask = append(mask, prefix+name)
+		if err := setField(m, fd, value); err != nil {
+			return nil, err
+		}
+	}
+	return mask, nil
+}
+
+// setField sets fd of m to value: a nil leaves it unset, which the update
+// its mask names reads as cleared.
+func setField(m protoreflect.Message, fd protoreflect.FieldDescriptor, value any) error {
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case []string:
+		list := m.Mutable(fd).List()
+		for _, s := range v {
+			list.Append(protoreflect.ValueOfString(s))
+		}
+		return nil
+	case bool:
+		m.Set(fd, protoreflect.ValueOfBool(v))
+		return nil
+	case int32:
+		m.Set(fd, protoreflect.ValueOfInt32(v))
+		return nil
+	case string:
+		if fd.Kind() != protoreflect.EnumKind {
+			m.Set(fd, protoreflect.ValueOfString(v))
+			return nil
+		}
+		n, ok := enumValue(fd.Enum(), v)
+		if !ok {
+			return fmt.Errorf("%w: %s %q", ErrInvalid, fd.Name(), v)
+		}
+		m.Set(fd, protoreflect.ValueOfEnum(n))
+		return nil
+	}
+	return fmt.Errorf("actions: %s: a %T is no setting's value", fd.Name(), value)
+}
+
+// fieldName is the name of a message's field for a custom resource's
+// setting: "qualityProfileRef" is quality_profile, "releaseID" release_id,
+// "skipMissingISBN" skip_missing_isbn.
+func fieldName(key string) string {
+	var b strings.Builder
+	for i, r := range key {
+		if unicode.IsUpper(r) && i > 0 && !unicode.IsUpper(rune(key[i-1])) {
+			b.WriteByte('_')
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return strings.TrimSuffix(b.String(), "_ref")
+}
+
+// enumValue is the value of e a custom resource spells word ("inCinemas"
+// is MINIMUM_AVAILABILITY_IN_CINEMAS), false for none.
+func enumValue(e protoreflect.EnumDescriptor, word string) (protoreflect.EnumNumber, bool) {
+	prefix := strings.TrimSuffix(string(e.Values().ByNumber(0).Name()), "UNSPECIFIED")
+	v := e.Values().ByName(protoreflect.Name(prefix + strings.ToUpper(fieldName(word))))
+	if v == nil {
+		return 0, false
+	}
+	return v.Number(), true
 }

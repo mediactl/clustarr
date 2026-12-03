@@ -401,8 +401,10 @@ message UpdateImportListRequest {
   // import_list names it by its id and carries its settings: a setting left out
   // is cleared.
   ImportList import_list = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 
@@ -435,8 +437,10 @@ message UpdateImportExclusionRequest {
   // import_exclusion names it by its id and carries its settings: a setting left out
   // is cleared.
   ImportExclusion import_exclusion = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 
@@ -469,8 +473,10 @@ message UpdateBacklogSearchRequest {
   // backlog_search names it by its id and carries its settings: a setting left out
   // is cleared.
   BacklogSearch backlog_search = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 

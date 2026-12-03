@@ -90,13 +90,6 @@ enum AuthorMonitor {
   AUTHOR_MONITOR_NONE = 5;
 }
 
-// MonitorNewChildren is whether an author's later books are monitored.
-enum MonitorNewChildren {
-  MONITOR_NEW_CHILDREN_UNSPECIFIED = 0;
-  MONITOR_NEW_CHILDREN_ALL = 1;
-  MONITOR_NEW_CHILDREN_NONE = 2;
-}
-
 // BookMetadataProfile is which of an author's works become books of the
 // library.
 message BookMetadataProfile {
@@ -408,8 +401,10 @@ message UpdateAuthorRequest {
   // author names it by its id and carries its settings: a setting left out
   // is cleared.
   Author author = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 
@@ -472,8 +467,10 @@ message UpdateBookRequest {
   // book names it by its id and carries its settings: a setting left out
   // is cleared.
   Book book = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 
@@ -536,8 +533,10 @@ message UpdateAudiobookRequest {
   // audiobook names it by its id and carries its settings: a setting left out
   // is cleared.
   Audiobook audiobook = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 

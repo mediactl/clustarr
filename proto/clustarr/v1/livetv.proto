@@ -310,6 +310,8 @@ enum ChannelPlexMatch {
   CHANNEL_PLEX_MATCH_TAKEN = 4;
   CHANNEL_PLEX_MATCH_TIMESHIFTED = 5;
   CHANNEL_PLEX_MATCH_NOT_IN_LINEUP = 6;
+  CHANNEL_PLEX_MATCH_OFF = 7;
+  CHANNEL_PLEX_MATCH_NO_LINEUP = 8;
 }
 
 // ChannelPlexStation is a person's choice of the channel's station in the
@@ -457,8 +459,10 @@ message UpdateIptvProviderRequest {
   // iptv_provider names it by its id and carries its settings: a setting left out
   // is cleared.
   IptvProvider iptv_provider = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 
@@ -499,8 +503,10 @@ message UpdateIptvChannelRequest {
   // iptv_channel names it by its id and carries its settings: a setting left out
   // is cleared.
   IptvChannel iptv_channel = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 

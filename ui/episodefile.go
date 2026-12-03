@@ -18,17 +18,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/decision"
-	"github.com/mediactl/clustarr/pkg/quality/catalogue"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -40,117 +34,98 @@ import (
 // never disagree; the Episode's own status carries the quality the status
 // cell shows and nothing else of the file.
 
-// episodeFile reads the MediaFile behind ep by name (status.fileRef), one
-// cached Get, never a List: nil when the episode has no file, names none,
-// or the reader cannot find it.
-func (s *Server) episodeFile(ctx context.Context, ep *catalogv1.Episode) *catalogv1.MediaFile {
-	ref := ep.Status.FileRef
-	if !ep.Status.HasFile || ref == nil || *ref == "" {
-		return nil
-	}
-	var f catalogv1.MediaFile
-	if !s.getObject(ctx, types.NamespacedName{Namespace: ep.Namespace, Name: *ref}, &f) {
-		return nil
-	}
-	return &f
-}
+// The words the service says a file's video range, a subtitle language's
+// state and a file's subtitles phase in.
+const (
+	hdrPQ10          = "pq10"
+	hdrHDR10         = "hdr10"
+	hdrHDR10Plus     = "hdr10plus"
+	hdrHLG10         = "hlg10"
+	hdrDV            = "dolbyVision"
+	hdrDVHDR10       = "dolbyVisionHdr10"
+	hdrDVSDR         = "dolbyVisionSdr"
+	hdrDVHLG         = "dolbyVisionHlg"
+	hdrDVHDR10Plus   = "dolbyVisionHdr10Plus"
+	subDownloaded    = "downloaded"
+	subUpgradable    = "upgradable"
+	subsNotWanted    = "NotWanted"
+	subsWanted       = "Wanted"
+	subsSearching    = "Searching"
+	subsSatisfied    = "Satisfied"
+	subsBlocked      = "Blocked"
+	artScreenshot    = "screenshot"
+	imageSetNone     = "none"
+	idIMDb           = "imdb"
+	orderOfficial    = "official"
+	wordTranscoded   = "Transcoded"
+	transcodedFinal  = "final: no automatic grab replaces it"
+	transcodedSource = "upgradeable: read as the release it was imported from"
+)
 
-// episodeFiles reads the file of every episode of one season of series,
-// by episode name: a Get per file from the ui's cache (12 to 26 a season),
-// where a List would cost a decode of every MediaFile the cache holds.
-func (s *Server) episodeFiles(ctx context.Context, episodes []catalogv1.Episode, series string, season int32) map[string]*catalogv1.MediaFile {
-	files := map[string]*catalogv1.MediaFile{}
-	for i := range episodes {
-		ep := &episodes[i]
-		if ep.Spec.SeriesRef != series || ep.Spec.SeasonNumber != season {
-			continue
-		}
-		if f := s.episodeFile(ctx, ep); f != nil {
-			files[ep.Name] = f
-		}
+// episodeFile is the file behind ep, which the service answers with the
+// episode when asked to: nil when the episode has none.
+func episodeFile(ep *pb.Episode) *pb.MediaFile {
+	if !ep.GetState().GetHasFile() || len(ep.GetFiles()) == 0 {
+		return nil
 	}
-	return files
+	return ep.GetFiles()[0]
 }
 
 // episodeFileCells is the season table's view of f: nil for no file.
-func episodeFileCells(f *catalogv1.MediaFile) *views.EpisodeFile {
+func episodeFileCells(f *pb.MediaFile) *views.EpisodeFile {
 	if f == nil {
 		return nil
 	}
 	return &views.EpisodeFile{
-		Languages:  fileLanguages(f),
-		Score:      f.Spec.FormatScore,
+		Languages:  fileLanguagesOf(f),
+		Score:      f.GetFormatScore(),
 		VideoCodec: videoCell(f),
-		AudioCodec: audioCell(f.Status.MediaInfo),
+		AudioCodec: audioCell(f.GetMediaInfo()),
 		Transcode:  transcodeCell(f),
-		Subtitles:  subtitlesCell(f.Status.Subtitles),
-		Markers:    markersCell(f.Status.Markers),
+		Subtitles:  subtitlesCell(f.GetSubtitles()),
+		Markers:    markersCell(f.GetMarkers()),
 	}
-}
-
-// fileLanguages is the languages a file's row shows: its probe's tagged
-// audio tracks by name, in track order, each once, and the file's frozen
-// spec.languages only while the probe names none (no probe yet, or a track
-// with no tag). The frozen ones are import's reading, and for a file a
-// library scan found, its name's: JoJo's Bizarre Adventure on talos showed
-// 84 files as Japanese that carry English and Japanese, scanned on
-// 2026-10-15 before import read the probe, so its dual-audio episodes read
-// as Japanese-only ones nothing was done about (owner, 2026-11-27:
-// "investigate why Jojo has an english dub but doesn't mark its jpn only
-// audio files as needs graft or missing cutoff"). What is done about a file
-// -- the item's status.audio, its graft, its cutoff -- reads the probe.
-func fileLanguages(f *catalogv1.MediaFile) []string {
-	var out []string
-	for _, code := range decision.AudioLanguages(f.Status.MediaInfo) {
-		if name, ok := catalogue.LanguageName(code); ok && !slices.Contains(out, name) {
-			out = append(out, name)
-		}
-	}
-	if len(out) == 0 {
-		return f.Spec.Languages
-	}
-	return out
 }
 
 // videoCell is the probe's video: the codec by its common name, its bit
 // depth past 8 and its HDR format ("HEVC 10-bit HDR10"), with the
 // profile, resolution, frame rate, bitrate and container as the tooltip.
-// A codec no GPU here decodes (MediaFile.UndecodableVideo) is warned: its
+// A codec no GPU here decodes (the file's undecodable_video) is warned: its
 // transcode is skipped and a release of any quality replaces it. Nothing
 // before the probe.
-func videoCell(f *catalogv1.MediaFile) views.Cell {
-	mi := f.Status.MediaInfo
-	if mi == nil || mi.VideoCodec == "" {
+func videoCell(f *pb.MediaFile) views.Cell {
+	mi := f.GetMediaInfo()
+	if mi.GetVideoCodec() == "" {
 		return views.Cell{}
 	}
-	label := codecName(mi.VideoCodec)
-	if mi.VideoBitDepth > 8 {
-		label += fmt.Sprintf(" %d-bit", mi.VideoBitDepth)
+	label := codecName(mi.GetVideoCodec())
+	if mi.GetVideoBitDepth() > 8 {
+		label += fmt.Sprintf(" %d-bit", mi.GetVideoBitDepth())
 	}
-	if h := hdrShort(mi.Hdr); h != "" {
+	if h := hdrShort(mi.GetHdr()); h != "" {
 		label += " " + h
 	}
 	var facts []string
-	if mi.VideoProfile != "" {
-		facts = append(facts, mi.VideoProfile)
+	if mi.GetVideoProfile() != "" {
+		facts = append(facts, mi.GetVideoProfile())
 	}
-	if mi.Width > 0 && mi.Height > 0 {
-		facts = append(facts, fmt.Sprintf("%dx%d", mi.Width, mi.Height))
+	if mi.GetWidth() > 0 && mi.GetHeight() > 0 {
+		facts = append(facts, fmt.Sprintf("%dx%d", mi.GetWidth(), mi.GetHeight()))
 	}
-	if mi.FpsMilli > 0 {
-		facts = append(facts, fpsLabel(mi.FpsMilli)+" fps")
+	if mi.GetFpsMilli() > 0 {
+		facts = append(facts, fpsLabel(mi.GetFpsMilli())+" fps")
 	}
-	if mi.VideoBitrateKbps > 0 {
-		facts = append(facts, fmt.Sprintf("%d kbps", mi.VideoBitrateKbps))
+	if mi.GetVideoBitrateKbps() > 0 {
+		facts = append(facts, fmt.Sprintf("%d kbps", mi.GetVideoBitrateKbps()))
 	}
-	if h := hdrLong(mi.Hdr); h != "" {
+	if h := hdrLong(mi.GetHdr()); h != "" {
 		facts = append(facts, h)
 	}
-	if mi.Container != "" {
-		facts = append(facts, mi.Container)
+	if mi.GetContainer() != "" {
+		facts = append(facts, mi.GetContainer())
 	}
 	c := views.Cell{Label: label, Title: strings.Join(facts, ", ")}
-	if u := f.UndecodableVideo(); u != "" {
+	if u := f.GetUndecodableVideo(); u != "" {
 		c.Tone = "warn"
 		c.Title = joinFacts("; ", "no GPU here decodes "+u+", so a release of any quality the profile takes replaces it", c.Title)
 	}
@@ -188,42 +163,42 @@ func codecName(codec string) string {
 
 // hdrShort is the HDR format for the cell: "HDR10", "HDR10+", "HLG",
 // "PQ10", "DV" and its base layer ("DV/HDR10"); "" for SDR.
-func hdrShort(h commonv1.HdrFormat) string {
+func hdrShort(h string) string {
 	switch h {
-	case commonv1.HdrFormatHDR10:
+	case hdrHDR10:
 		return "HDR10"
-	case commonv1.HdrFormatHDR10Plus:
+	case hdrHDR10Plus:
 		return "HDR10+"
-	case commonv1.HdrFormatHLG10:
+	case hdrHLG10:
 		return "HLG"
-	case commonv1.HdrFormatPQ10:
+	case hdrPQ10:
 		return "PQ10"
-	case commonv1.HdrFormatDolbyVision:
+	case hdrDV:
 		return "DV"
-	case commonv1.HdrFormatDolbyVisionHDR10:
+	case hdrDVHDR10:
 		return "DV/HDR10"
-	case commonv1.HdrFormatDolbyVisionSDR:
+	case hdrDVSDR:
 		return "DV/SDR"
-	case commonv1.HdrFormatDolbyVisionHLG:
+	case hdrDVHLG:
 		return "DV/HLG"
-	case commonv1.HdrFormatDolbyVisionHDR10Plus:
+	case hdrDVHDR10Plus:
 		return "DV/HDR10+"
 	}
 	return ""
 }
 
 // hdrLong spells the HDR format out for the tooltip; "" for SDR.
-func hdrLong(h commonv1.HdrFormat) string {
+func hdrLong(h string) string {
 	switch h {
-	case commonv1.HdrFormatDolbyVision:
+	case hdrDV:
 		return "Dolby Vision"
-	case commonv1.HdrFormatDolbyVisionHDR10:
+	case hdrDVHDR10:
 		return "Dolby Vision over HDR10"
-	case commonv1.HdrFormatDolbyVisionSDR:
+	case hdrDVSDR:
 		return "Dolby Vision over SDR"
-	case commonv1.HdrFormatDolbyVisionHLG:
+	case hdrDVHLG:
 		return "Dolby Vision over HLG"
-	case commonv1.HdrFormatDolbyVisionHDR10Plus:
+	case hdrDVHDR10Plus:
 		return "Dolby Vision over HDR10+"
 	}
 	return hdrShort(h)
@@ -239,166 +214,168 @@ func fpsLabel(milli int32) string {
 // audioCell is the first audio track as Radarr labels it ("EAC3 - 5.1")
 // and how many more the file carries; the tooltip lists every track with
 // its language and title, one a line. Nothing before the probe.
-func audioCell(mi *commonv1.MediaInfo) views.Cell {
-	if mi == nil || len(mi.Audio) == 0 {
+func audioCell(mi *pb.MediaInfo) views.Cell {
+	tracks := mi.GetAudio()
+	if len(tracks) == 0 {
 		return views.Cell{}
 	}
-	label := audioLabel(mi.Audio[0])
-	if n := len(mi.Audio) - 1; n > 0 {
+	labelOf := func(a *pb.AudioStream) string {
+		return audioLabelOf(a.GetCodec(), a.GetChannelLayout(), a.GetChannels())
+	}
+	label := labelOf(tracks[0])
+	if n := len(tracks) - 1; n > 0 {
 		label += fmt.Sprintf(" +%d", n)
 	}
-	lines := make([]string, 0, len(mi.Audio))
-	for _, a := range mi.Audio {
-		line := audioLabel(a)
-		if a.Language != "" {
-			line = a.Language + ": " + line
+	lines := make([]string, 0, len(tracks))
+	for _, a := range tracks {
+		line := labelOf(a)
+		if a.GetLanguage() != "" {
+			line = a.GetLanguage() + ": " + line
 		}
-		if a.Title != "" {
-			line += " (" + a.Title + ")"
+		if a.GetTitle() != "" {
+			line += " (" + a.GetTitle() + ")"
 		}
 		lines = append(lines, line)
 	}
 	return views.Cell{Label: label, Title: strings.Join(lines, "\n")}
 }
 
-// transcodeCell is the file's transcode: status.transcode's phase while
-// the loop holds one -- Succeeded reads Transcoded, as the item's phase
-// does; Failed and Skipped keep their names -- else Transcoded for a file
-// already tagged or another tool's (MediaFile.Transcoded), and nothing for
-// a file no transcode has reached (outside its profile's window, or
-// selected by none). The tooltip is the reason and message, the plan's
-// description, the profile and the pool.
-func transcodeCell(f *catalogv1.MediaFile) views.Cell {
-	t := f.Status.Transcode
+// transcodeCell is the file's transcode: its phase while the loop holds
+// one -- Succeeded reads Transcoded, as the item's phase does; Failed and
+// Skipped keep their names -- else Transcoded for a file already tagged or
+// another tool's (the file's transcoded), and nothing for a file no
+// transcode has reached (outside its profile's window, or selected by
+// none). The tooltip is the reason and message, the plan's description,
+// the profile and the pool.
+func transcodeCell(f *pb.MediaFile) views.Cell {
+	t := f.GetTranscode()
 	if t == nil {
-		if !f.Transcoded() {
+		if !f.GetTranscoded() {
 			return views.Cell{}
 		}
-		c := views.Cell{Label: "Transcoded", Tone: "done", Title: "final: no automatic grab replaces it"}
-		if f.Upgradeable() {
-			c.Title = "upgradeable: read as the release it was imported from"
+		c := views.Cell{Label: wordTranscoded, Tone: "done", Title: transcodedFinal}
+		if f.GetUpgradeable() {
+			c.Title = transcodedSource
 		}
-		if mi := f.Status.MediaInfo; mi != nil && mi.TranscodeProfile != "" {
-			c.Title = joinFacts("; ", "tagged "+mi.TranscodeProfile, c.Title)
-		} else if mi != nil && mi.TranscodedElsewhere() {
-			c.Title = joinFacts("; ", "transcoded by another tool ("+mi.VideoEncoder+")", c.Title)
+		if mi := f.GetMediaInfo(); mi.GetTranscodeProfile() != "" {
+			c.Title = joinFacts("; ", "tagged "+mi.GetTranscodeProfile(), c.Title)
+		} else if mi.GetTranscodedElsewhere() {
+			c.Title = joinFacts("; ", "transcoded by another tool ("+mi.GetVideoEncoder()+")", c.Title)
 		}
 		return c
 	}
-	c := views.Cell{Label: string(t.Phase)}
-	switch t.Phase {
-	case catalogv1.TranscodePhaseSucceeded:
-		c.Label, c.Tone = "Transcoded", "done"
-	case catalogv1.TranscodePhaseFailed:
+	c := views.Cell{Label: word(t.GetPhase())}
+	switch t.GetPhase() {
+	case pb.TranscodePhase_TRANSCODE_PHASE_SUCCEEDED:
+		c.Label, c.Tone = wordTranscoded, "done"
+	case pb.TranscodePhase_TRANSCODE_PHASE_FAILED:
 		c.Tone = "fail"
-	case catalogv1.TranscodePhaseSkipped:
+	case pb.TranscodePhase_TRANSCODE_PHASE_SKIPPED:
 		c.Tone = ""
-	case "":
+	case pb.TranscodePhase_TRANSCODE_PHASE_UNSPECIFIED:
 		return views.Cell{}
 	default:
 		c.Tone = "busy"
 	}
 	var facts []string
-	if t.Reason != "" {
-		facts = append(facts, t.Reason)
+	if t.GetReason() != "" {
+		facts = append(facts, t.GetReason())
 	}
-	if t.Message != "" {
-		facts = append(facts, clampRunes(t.Message, 200))
+	if t.GetMessage() != "" {
+		facts = append(facts, clampRunes(t.GetMessage(), 200))
 	}
-	if d := t.Plan.Describe(); d != "" {
-		facts = append(facts, d)
+	if t.GetPlan() != "" {
+		facts = append(facts, t.GetPlan())
 	}
-	if t.Profile != "" {
-		facts = append(facts, "profile "+t.Profile)
+	if t.GetProfile() != "" {
+		facts = append(facts, "profile "+t.GetProfile())
 	}
-	if t.Pool != "" {
-		facts = append(facts, "pool "+t.Pool)
+	if t.GetPool() != "" {
+		facts = append(facts, "pool "+t.GetPool())
 	}
-	if t.Suspended {
+	if t.GetSuspended() {
 		facts = append(facts, "suspended")
 	}
 	c.Title = strings.Join(facts, "; ")
 	return c
 }
 
-// subtitlesCell is status.subtitles: its phase, Wanted and Searching
+// subtitlesCell is the file's subtitles: their phase, Wanted and Searching
 // naming the languages still missing ("Wanted fr"), and nothing for a
 // file the subtitles planner wants nothing for (no block). The tooltip
 // is each language's state, provider and score, and the block's reason.
-func subtitlesCell(st *catalogv1.SubtitlesStatus) views.Cell {
+func subtitlesCell(st *pb.FileSubtitles) views.Cell {
 	if st == nil {
 		return views.Cell{}
 	}
 	var missing, lines []string
-	for _, it := range st.Items {
-		line := it.LangKey + ": " + string(it.State)
-		if it.Provider != "" {
-			line += " (" + it.Provider + ")"
+	for _, it := range st.GetItems() {
+		line := it.GetLangKey() + ": " + it.GetState()
+		if it.GetProvider() != "" {
+			line += " (" + it.GetProvider() + ")"
 		}
-		if it.ScoreOutOf > 0 {
-			line += fmt.Sprintf(" %d/%d", it.Score, it.ScoreOutOf)
+		if it.GetScoreOutOf() > 0 {
+			line += fmt.Sprintf(" %d/%d", it.GetScore(), it.GetScoreOutOf())
 		}
-		if it.LastError != "" {
-			line += ": " + clampRunes(it.LastError, 120)
+		if it.GetLastError() != "" {
+			line += ": " + clampRunes(it.GetLastError(), 120)
 		}
 		lines = append(lines, line)
-		switch it.State {
-		case catalogv1.SubtitleStateDownloaded, catalogv1.SubtitleStateUpgradable:
+		switch it.GetState() {
+		case subDownloaded, subUpgradable:
 		default:
-			missing = append(missing, it.LangKey)
+			missing = append(missing, it.GetLangKey())
 		}
 	}
-	c := views.Cell{Label: string(st.Phase)}
-	switch st.Phase {
-	case catalogv1.SubtitlesPhaseSatisfied:
+	c := views.Cell{Label: st.GetPhase()}
+	switch st.GetPhase() {
+	case subsSatisfied:
 		c.Tone = "done"
-	case catalogv1.SubtitlesPhaseSearching:
+	case subsSearching:
 		c.Tone = "busy"
-	case catalogv1.SubtitlesPhaseWanted:
+	case subsWanted:
 		c.Tone = "warn"
-	case catalogv1.SubtitlesPhaseBlocked:
+	case subsBlocked:
 		c.Tone = "fail"
-	case catalogv1.SubtitlesPhaseNotWanted:
+	case subsNotWanted:
 		c.Label = "Not wanted"
 	case "":
 		return views.Cell{}
 	}
-	if len(missing) > 0 && (st.Phase == catalogv1.SubtitlesPhaseWanted || st.Phase == catalogv1.SubtitlesPhaseSearching) {
+	if len(missing) > 0 && (st.GetPhase() == subsWanted || st.GetPhase() == subsSearching) {
 		c.Label += " " + strings.Join(missing, ", ")
 	}
-	head := joinFacts(": ", st.Reason, clampRunes(st.Message, 200))
+	head := joinFacts(": ", st.GetReason(), clampRunes(st.GetMessage(), 200))
 	c.Title = joinFacts("\n", head, strings.Join(lines, "\n"))
 	return c
 }
 
 // markersCell names the file's skip segments by kind ("intro · credits"),
-// with their times and sources as the tooltip (markersLabel); "None found"
-// once TheIntroDB or clustarr's own analysis looked and found none,
+// with their times and sources as the tooltip (markersLabelOf); "None
+// found" once TheIntroDB or clustarr's own analysis looked and found none,
 // "Error" when TheIntroDB could not be asked, and nothing before either
 // has looked.
-func markersCell(m *catalogv1.FileMarkers) views.Cell {
+func markersCell(m *pb.FileMarkers) views.Cell {
 	if m == nil {
 		return views.Cell{}
 	}
-	if len(m.Segments) > 0 {
+	if len(m.GetSegments()) > 0 {
 		var kinds []string
-		seen := map[catalogv1.MarkerKind]bool{}
-		for _, s := range m.Segments {
-			if !seen[s.Kind] {
-				seen[s.Kind] = true
-				kinds = append(kinds, string(s.Kind))
+		for _, s := range m.GetSegments() {
+			if !slices.Contains(kinds, s.GetKind()) {
+				kinds = append(kinds, s.GetKind())
 			}
 		}
-		return views.Cell{Label: strings.Join(kinds, " · "), Title: markersLabel(m), Tone: "done"}
+		return views.Cell{Label: strings.Join(kinds, " · "), Title: markersLabelOf(m), Tone: "done"}
 	}
 	switch {
-	case m.Result == catalogv1.MarkersError:
-		title := clampRunes(m.Message, 200)
+	case m.GetResult() == markersError:
+		title := clampRunes(m.GetMessage(), 200)
 		if title == "" {
 			title = "TheIntroDB unavailable"
 		}
 		return views.Cell{Label: "Error", Title: title, Tone: "fail"}
-	case m.Result == catalogv1.MarkersNotFound || (m.Analysis != nil && m.Analysis.Result == catalogv1.MarkersNotFound):
+	case m.GetResult() == markersNotFound || m.GetAnalysisResult() == markersNotFound:
 		return views.Cell{Label: "None found", Title: "neither TheIntroDB nor the analysis found a segment"}
 	}
 	return views.Cell{}

@@ -23,11 +23,8 @@ import (
 	"regexp"
 	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/imageset"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // imageSetMaxBytes bounds the YAML one Image Set post carries: JoJo's two
@@ -37,11 +34,10 @@ const imageSetMaxBytes = 1 << 20
 // handleImageSet is the item page's Image Set dialog
 // (docs/superpowers/specs/2026-10-21-image-sets-design.md): POST
 // /library/{namespace}/{kind}/{name}/imageset with "yaml", a MediUX or
-// ThePosterDB set in Kometa's image-files format. The entry for the item's
-// own provider id (the set's only entry when it names another) becomes the
-// item's spec.artwork and, for a series, spec.seasonArtwork through
-// Options.Actions.SetArtwork, the item's existing overrides of types the
-// set leaves alone kept, since a merge patch replaces each list whole.
+// ThePosterDB set in Kometa's image-files format, through
+// Options.Actions.ApplyImageSet: the data service takes the set's entry for
+// the item's own provider id (the set's only entry when it names another)
+// and keeps the item's overrides of types the set leaves alone.
 func (s *Server) handleImageSet(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, imageSetMaxBytes)
 	if err := r.ParseForm(); err != nil {
@@ -50,102 +46,19 @@ func (s *Server) handleImageSet(w http.ResponseWriter, r *http.Request) {
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	kind := mediakind.Kind(r.PathValue("kind"))
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(kind), name)
-	if !ok {
+	if _, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(kind), name); !ok {
 		notFound(w, r)
 		return
 	}
 	// The Images sheet posts its MediUX choice with the set (policy): the
 	// choice is applied, and the set only when one is pasted.
 	if r.FormValue("policy") != "" {
-		if err := s.applyImageSetPolicy(r, ns, kind, name); err != nil || strings.TrimSpace(r.FormValue("yaml")) == "" {
+		if err := s.applyImageSetPolicy(r, kind, name); err != nil || strings.TrimSpace(r.FormValue("yaml")) == "" {
 			s.finishAction(w, r, err)
 			return
 		}
 	}
-	entries, err := imageset.Parse(r.FormValue("yaml"))
-	if err != nil {
-		s.finishAction(w, r, fmt.Errorf("%w: %w", actions.ErrInvalid, err))
-		return
-	}
-	entry, ok := imageset.For(entries, item.ProviderID)
-	if !ok {
-		s.finishAction(w, r, fmt.Errorf("%w: the set names %d items and none is this one (%s)", actions.ErrInvalid, len(entries), item.ProviderID))
-		return
-	}
-	artwork, seasonArtwork := s.currentOverrides(r, item)
-	artwork = mergeArtwork(artwork, entry.Artwork)
-	if kind == mediakind.Series {
-		seasonArtwork = mergeSeasonArtwork(seasonArtwork, entry.SeasonArtwork)
-	} else {
-		seasonArtwork = nil
-	}
-	_, err = s.opts.Actions.SetArtwork(r.Context(), ns, kind, name, artwork, seasonArtwork)
-	s.finishAction(w, r, err)
-}
-
-// currentOverrides reads the item's spec.artwork and spec.seasonArtwork, so
-// the set's merge keeps what it does not replace; none when the reader
-// cannot give them.
-func (s *Server) currentOverrides(r *http.Request, item projection.LibraryItem) ([]catalogv1.ArtworkOverride, []catalogv1.SeasonArtworkOverride) {
-	switch item.Kind {
-	case mediakind.Movie:
-		var m catalogv1.Movie
-		if s.getObject(r.Context(), item.Ref, &m) {
-			return m.Spec.Artwork, nil
-		}
-	case mediakind.Series:
-		var sr catalogv1.Series
-		if s.getObject(r.Context(), item.Ref, &sr) {
-			return sr.Spec.Artwork, sr.Spec.SeasonArtwork
-		}
-	}
-	return nil, nil
-}
-
-// mergeArtwork is current with set's entries replacing those of the same
-// type, set's order first.
-func mergeArtwork(current, set []catalogv1.ArtworkOverride) []catalogv1.ArtworkOverride {
-	out := append([]catalogv1.ArtworkOverride(nil), set...)
-	for _, c := range current {
-		replaced := false
-		for _, n := range set {
-			if n.Type == c.Type {
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// mergeSeasonArtwork is current with set's entries replacing those of the
-// same season, episode and type.
-func mergeSeasonArtwork(current, set []catalogv1.SeasonArtworkOverride) []catalogv1.SeasonArtworkOverride {
-	out := append([]catalogv1.SeasonArtworkOverride(nil), set...)
-	for _, c := range current {
-		replaced := false
-		for _, n := range set {
-			if sameSeasonImage(n, c) {
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-func sameSeasonImage(a, b catalogv1.SeasonArtworkOverride) bool {
-	if a.Season != b.Season || a.Type != b.Type || (a.Episode == nil) != (b.Episode == nil) {
-		return false
-	}
-	return a.Episode == nil || *a.Episode == *b.Episode
+	s.finishAction(w, r, s.opts.Actions.ApplyImageSet(r.Context(), kind, name, r.FormValue("yaml")))
 }
 
 // setURLRE is a MediUX set's page, as the dialog accepts it beside a bare
@@ -189,20 +102,15 @@ func (s *Server) handleImageSetPolicy(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
-	s.finishAction(w, r, s.applyImageSetPolicy(r, ns, kind, name))
+	s.finishAction(w, r, s.applyImageSetPolicy(r, kind, name))
 }
 
 // applyImageSetPolicy writes the form's MediUX choice: automatic or not,
 // and the pinned set.
-func (s *Server) applyImageSetPolicy(r *http.Request, ns string, kind mediakind.Kind, name string) error {
+func (s *Server) applyImageSetPolicy(r *http.Request, kind mediakind.Kind, name string) error {
 	setID, err := ParseSetID(r.FormValue("set"))
 	if err != nil {
 		return err
 	}
-	mode := catalogv1.ImageSetNone
-	if r.FormValue("auto") != "" {
-		mode = catalogv1.ImageSetAuto
-	}
-	_, err = s.opts.Actions.SetImageSetPolicy(r.Context(), ns, kind, name, mode, setID)
-	return err
+	return s.opts.Actions.SetImageSetPolicy(r.Context(), kind, name, r.FormValue("auto") != "", setID)
 }

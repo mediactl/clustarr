@@ -19,6 +19,8 @@ package ui
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -66,6 +68,46 @@ func TestTheUIsWordsAreTheManagers(t *testing.T) {
 	assert.Equal(t, catalogv1.DeleteFiles, deleteMode(true, true))
 	assert.Equal(t, catalogv1.DeleteRecords, deleteMode(true, false))
 	assert.Empty(t, deleteMode(false, true))
+
+	// What the video pages read.
+	assert.Equal(t, string(catalogv1.EpisodePhaseCutoffUnmet), word(pb.EpisodePhase_EPISODE_PHASE_CUTOFF_UNMET))
+	assert.Equal(t, string(catalogv1.EpisodePhaseDownloading), word(pb.EpisodePhase_EPISODE_PHASE_DOWNLOADING))
+	assert.Equal(t, string(catalogv1.MinimumAvailabilityInCinemas), camel(pb.MinimumAvailability_MINIMUM_AVAILABILITY_IN_CINEMAS))
+	assert.Equal(t, string(catalogv1.MinimumAvailabilityTBA), camel(pb.MinimumAvailability_MINIMUM_AVAILABILITY_TBA))
+	assert.Equal(t, string(catalogv1.SeriesTypeAnime), lower(pb.SeriesType_SERIES_TYPE_ANIME))
+	assert.Equal(t, string(catalogv1.EpisodeOrderDVD), lower(pb.EpisodeOrder_EPISODE_ORDER_DVD))
+	assert.Equal(t, string(catalogv1.EpisodeOrderOfficial), orderOfficial)
+	assert.Equal(t, string(catalogv1.ImageSetNone), imageSetNone)
+	assert.Equal(t, string(catalogv1.ImageTypeScreenshot), artScreenshot)
+	assert.Equal(t, commonv1.IDKeyIMDB, idIMDb)
+	for want, got := range map[commonv1.HdrFormat]string{
+		commonv1.HdrFormatPQ10: hdrPQ10, commonv1.HdrFormatHDR10: hdrHDR10, commonv1.HdrFormatHDR10Plus: hdrHDR10Plus,
+		commonv1.HdrFormatHLG10: hdrHLG10, commonv1.HdrFormatDolbyVision: hdrDV, commonv1.HdrFormatDolbyVisionHDR10: hdrDVHDR10,
+		commonv1.HdrFormatDolbyVisionSDR: hdrDVSDR, commonv1.HdrFormatDolbyVisionHLG: hdrDVHLG,
+		commonv1.HdrFormatDolbyVisionHDR10Plus: hdrDVHDR10Plus,
+	} {
+		assert.Equal(t, string(want), got)
+	}
+	assert.Equal(t, string(catalogv1.SubtitleStateDownloaded), subDownloaded)
+	assert.Equal(t, string(catalogv1.SubtitleStateUpgradable), subUpgradable)
+	for want, got := range map[catalogv1.SubtitlesPhase]string{
+		catalogv1.SubtitlesPhaseNotWanted: subsNotWanted, catalogv1.SubtitlesPhaseWanted: subsWanted,
+		catalogv1.SubtitlesPhaseSearching: subsSearching, catalogv1.SubtitlesPhaseSatisfied: subsSatisfied,
+		catalogv1.SubtitlesPhaseBlocked: subsBlocked,
+	} {
+		assert.Equal(t, string(want), got)
+	}
+
+	assert.Equal(t, string(catalogv1.SeasonSearchQueued), seasonSearchQueued)
+	assert.Equal(t, string(catalogv1.SeasonSearchSearching), seasonSearchSearching)
+	assert.Equal(t, string(catalogv1.SeasonSearchAnswered), seasonSearchAnswered)
+	assert.Equal(t, string(catalogv1.MangaFlagYesAndRightToLeft), camel(pb.MangaFlag_MANGA_FLAG_YES_AND_RIGHT_TO_LEFT))
+	assert.Equal(t, string(catalogv1.MangaFlagNo), camel(pb.MangaFlag_MANGA_FLAG_NO))
+	assert.Equal(t, string(catalogv1.ComicKindManga), lower(pb.ComicKind_COMIC_KIND_MANGA))
+	// A comic's source is its provider's name, which the issue links read.
+	co := comicMsg(&catalogv1.Comic{Spec: catalogv1.ComicSpec{Source: catalogv1.ComicSourceMangaDex}})
+	assert.Equal(t, "mangadex", co.GetSource())
+	assert.Equal(t, "comicvine", string(catalogv1.ComicSourceComicVine))
 
 	// Every Audible store the manager knows has its site here.
 	assert.Equal(t, string(catalogv1.AudiobookRegionUS), regionUS)
@@ -116,4 +158,31 @@ func TestAnItemsArtIsServedUnderItsKindAndUID(t *testing.T) {
 	v, ok := srv.audiobookView(t.Context(), "default", "dune-audio")
 	require.True(t, ok)
 	assert.Equal(t, "/art/audiobook/uid-10/fanart?v=sha256:sand", v.Backdrop)
+}
+
+// A row redrawn after its toggle shows what was just asked, whatever the
+// read that draws it says: here the stored book and issue still say
+// monitored, as a read racing the write would.
+func TestARowRedrawnAfterItsToggleShowsWhatWasAsked(t *testing.T) {
+	scheme, err := NewReaderScheme()
+	require.NoError(t, err)
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&catalogv1.Book{ObjectMeta: metav1.ObjectMeta{Name: "dune", Namespace: "default"},
+			Spec:   catalogv1.BookSpec{WorkID: "OL1W", AuthorRef: new("frank-herbert"), Monitored: new(true)},
+			Status: catalogv1.BookStatus{Metadata: &catalogv1.BookMetadata{Title: "Dune"}}},
+		&catalogv1.Issue{ObjectMeta: metav1.ObjectMeta{Name: "saga-1", Namespace: "default"},
+			Spec:   catalogv1.IssueSpec{ComicRef: "saga", Number: "1", CalculatedNumberCentis: 100, Monitored: new(true)},
+			Status: catalogv1.IssueStatus{Title: "Chapter One"}},
+	).Build()
+	srv := NewServer(t.Context(), Options{Data: datatest.Serve(t, c, datatest.Options{Namespace: "default"})})
+	post := func() *http.Request { return httptest.NewRequest(http.MethodPost, "/", nil) }
+
+	rec := httptest.NewRecorder()
+	srv.replyBookRow(rec, post(), "default", "dune", false, nil)
+	assert.Contains(t, rec.Body.String(), "Dune", "the row is the book's as the service holds it")
+	assert.Contains(t, rec.Body.String(), `data-monitored="false"`)
+	rec = httptest.NewRecorder()
+	srv.replyIssueRow(rec, post(), "default", "saga-1", false, nil)
+	assert.Contains(t, rec.Body.String(), "Chapter One")
+	assert.Contains(t, rec.Body.String(), `data-monitored="false"`)
 }

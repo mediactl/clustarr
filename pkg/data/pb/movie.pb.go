@@ -224,66 +224,196 @@ func (MovieOrder) EnumDescriptor() ([]byte, []int) {
 	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{2}
 }
 
+// MovieAddOptions say what is done once with a Movie that was just added.
+type MovieAddOptions struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// monitor is "movieOnly", "movieAndCollection" or "none".
+	Monitor        string `protobuf:"bytes,1,opt,name=monitor,proto3" json:"monitor,omitempty"`
+	SearchForMovie *bool  `protobuf:"varint,2,opt,name=search_for_movie,json=searchForMovie,proto3,oneof" json:"search_for_movie,omitempty"`
+	AddMethod      string `protobuf:"bytes,3,opt,name=add_method,json=addMethod,proto3" json:"add_method,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *MovieAddOptions) Reset() {
+	*x = MovieAddOptions{}
+	mi := &file_clustarr_v1_movie_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MovieAddOptions) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MovieAddOptions) ProtoMessage() {}
+
+func (x *MovieAddOptions) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_movie_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MovieAddOptions.ProtoReflect.Descriptor instead.
+func (*MovieAddOptions) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *MovieAddOptions) GetMonitor() string {
+	if x != nil {
+		return x.Monitor
+	}
+	return ""
+}
+
+func (x *MovieAddOptions) GetSearchForMovie() bool {
+	if x != nil && x.SearchForMovie != nil {
+		return *x.SearchForMovie
+	}
+	return false
+}
+
+func (x *MovieAddOptions) GetAddMethod() string {
+	if x != nil {
+		return x.AddMethod
+	}
+	return ""
+}
+
+// CollectionOpts are how the other films of a Movie's collection are added
+// when the Movie brings its collection.
+type CollectionOpts struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Monitor             bool                   `protobuf:"varint,1,opt,name=monitor,proto3" json:"monitor,omitempty"`
+	QualityProfile      string                 `protobuf:"bytes,2,opt,name=quality_profile,json=qualityProfile,proto3" json:"quality_profile,omitempty"`
+	RootFolder          string                 `protobuf:"bytes,3,opt,name=root_folder,json=rootFolder,proto3" json:"root_folder,omitempty"`
+	MinimumAvailability MinimumAvailability    `protobuf:"varint,4,opt,name=minimum_availability,json=minimumAvailability,proto3,enum=clustarr.v1.MinimumAvailability" json:"minimum_availability,omitempty"`
+	SearchOnAdd         bool                   `protobuf:"varint,5,opt,name=search_on_add,json=searchOnAdd,proto3" json:"search_on_add,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *CollectionOpts) Reset() {
+	*x = CollectionOpts{}
+	mi := &file_clustarr_v1_movie_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CollectionOpts) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CollectionOpts) ProtoMessage() {}
+
+func (x *CollectionOpts) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_movie_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CollectionOpts.ProtoReflect.Descriptor instead.
+func (*CollectionOpts) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CollectionOpts) GetMonitor() bool {
+	if x != nil {
+		return x.Monitor
+	}
+	return false
+}
+
+func (x *CollectionOpts) GetQualityProfile() string {
+	if x != nil {
+		return x.QualityProfile
+	}
+	return ""
+}
+
+func (x *CollectionOpts) GetRootFolder() string {
+	if x != nil {
+		return x.RootFolder
+	}
+	return ""
+}
+
+func (x *CollectionOpts) GetMinimumAvailability() MinimumAvailability {
+	if x != nil {
+		return x.MinimumAvailability
+	}
+	return MinimumAvailability_MINIMUM_AVAILABILITY_UNSPECIFIED
+}
+
+func (x *CollectionOpts) GetSearchOnAdd() bool {
+	if x != nil {
+		return x.SearchOnAdd
+	}
+	return false
+}
+
 // Movie is one film in the library: what a person set for it, what its
-// metadata provider says of it, where it stands, and its files.
+// metadata provider says of it, where it stands, and its files. Its own
+// fields are its settings.
 type Movie struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id names the Movie. It is given at creation, or made from the title
 	// and the TMDB id, and never changes.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// What a person sets. tmdb_id is set at creation and never changes.
-	TmdbId              int64               `protobuf:"varint,2,opt,name=tmdb_id,json=tmdbId,proto3" json:"tmdb_id,omitempty"`
-	Monitored           bool                `protobuf:"varint,3,opt,name=monitored,proto3" json:"monitored,omitempty"`
-	MinimumAvailability MinimumAvailability `protobuf:"varint,4,opt,name=minimum_availability,json=minimumAvailability,proto3,enum=clustarr.v1.MinimumAvailability" json:"minimum_availability,omitempty"`
-	// availability_delay_days waits this long past the availability date.
-	AvailabilityDelayDays int32 `protobuf:"varint,5,opt,name=availability_delay_days,json=availabilityDelayDays,proto3" json:"availability_delay_days,omitempty"`
-	// The profiles and the root folder are named by their ids.
-	QualityProfile   string `protobuf:"bytes,6,opt,name=quality_profile,json=qualityProfile,proto3" json:"quality_profile,omitempty"`
-	RootFolder       string `protobuf:"bytes,7,opt,name=root_folder,json=rootFolder,proto3" json:"root_folder,omitempty"`
-	DelayProfile     string `protobuf:"bytes,8,opt,name=delay_profile,json=delayProfile,proto3" json:"delay_profile,omitempty"`
-	TranscodeProfile string `protobuf:"bytes,9,opt,name=transcode_profile,json=transcodeProfile,proto3" json:"transcode_profile,omitempty"`
-	SubtitleProfile  string `protobuf:"bytes,10,opt,name=subtitle_profile,json=subtitleProfile,proto3" json:"subtitle_profile,omitempty"`
-	// folder overrides the folder the Movie's files are kept in.
-	Folder string `protobuf:"bytes,11,opt,name=folder,proto3" json:"folder,omitempty"`
-	// region is the country whose release dates decide availability.
-	Region string   `protobuf:"bytes,12,opt,name=region,proto3" json:"region,omitempty"`
-	Tags   []string `protobuf:"bytes,13,rep,name=tags,proto3" json:"tags,omitempty"`
-	// What the metadata provider says. Output only.
-	Title          string   `protobuf:"bytes,20,opt,name=title,proto3" json:"title,omitempty"`
-	OriginalTitle  string   `protobuf:"bytes,21,opt,name=original_title,json=originalTitle,proto3" json:"original_title,omitempty"`
-	SortTitle      string   `protobuf:"bytes,22,opt,name=sort_title,json=sortTitle,proto3" json:"sort_title,omitempty"`
-	Year           int32    `protobuf:"varint,23,opt,name=year,proto3" json:"year,omitempty"`
-	Overview       string   `protobuf:"bytes,24,opt,name=overview,proto3" json:"overview,omitempty"`
-	RuntimeMinutes int32    `protobuf:"varint,25,opt,name=runtime_minutes,json=runtimeMinutes,proto3" json:"runtime_minutes,omitempty"`
-	Genres         []string `protobuf:"bytes,26,rep,name=genres,proto3" json:"genres,omitempty"`
-	Certification  string   `protobuf:"bytes,27,opt,name=certification,proto3" json:"certification,omitempty"`
-	Tagline        string   `protobuf:"bytes,28,opt,name=tagline,proto3" json:"tagline,omitempty"`
-	Studios        []string `protobuf:"bytes,29,rep,name=studios,proto3" json:"studios,omitempty"`
-	// release_status is "announced", "inCinemas", "released", ...
-	ReleaseStatus   string                 `protobuf:"bytes,30,opt,name=release_status,json=releaseStatus,proto3" json:"release_status,omitempty"`
-	InCinemas       *timestamppb.Timestamp `protobuf:"bytes,31,opt,name=in_cinemas,json=inCinemas,proto3" json:"in_cinemas,omitempty"`
-	DigitalRelease  *timestamppb.Timestamp `protobuf:"bytes,32,opt,name=digital_release,json=digitalRelease,proto3" json:"digital_release,omitempty"`
-	PhysicalRelease *timestamppb.Timestamp `protobuf:"bytes,33,opt,name=physical_release,json=physicalRelease,proto3" json:"physical_release,omitempty"`
-	// external_ids are the Movie's ids elsewhere: "imdb", "tmdb", "plex", ...
-	ExternalIds         map[string]string      `protobuf:"bytes,34,rep,name=external_ids,json=externalIds,proto3" json:"external_ids,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Images              []*Image               `protobuf:"bytes,35,rep,name=images,proto3" json:"images,omitempty"`
-	MetadataRefreshedAt *timestamppb.Timestamp `protobuf:"bytes,36,opt,name=metadata_refreshed_at,json=metadataRefreshedAt,proto3" json:"metadata_refreshed_at,omitempty"`
-	// Where it stands. Output only.
-	State *MovieState `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
-	// files are the Movie's files on the media volume. Output only; a list
-	// carries them only when asked.
-	Files     []*MediaFile           `protobuf:"bytes,41,rep,name=files,proto3" json:"files,omitempty"`
+	Id                    string              `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	TmdbId                int64               `protobuf:"varint,2,opt,name=tmdb_id,json=tmdbId,proto3" json:"tmdb_id,omitempty"`
+	Monitored             *bool               `protobuf:"varint,3,opt,name=monitored,proto3,oneof" json:"monitored,omitempty"`
+	MinimumAvailability   MinimumAvailability `protobuf:"varint,4,opt,name=minimum_availability,json=minimumAvailability,proto3,enum=clustarr.v1.MinimumAvailability" json:"minimum_availability,omitempty"`
+	AvailabilityDelayDays int32               `protobuf:"varint,5,opt,name=availability_delay_days,json=availabilityDelayDays,proto3" json:"availability_delay_days,omitempty"`
+	QualityProfile        string              `protobuf:"bytes,6,opt,name=quality_profile,json=qualityProfile,proto3" json:"quality_profile,omitempty"`
+	RootFolder            string              `protobuf:"bytes,7,opt,name=root_folder,json=rootFolder,proto3" json:"root_folder,omitempty"`
+	DelayProfile          *string             `protobuf:"bytes,8,opt,name=delay_profile,json=delayProfile,proto3,oneof" json:"delay_profile,omitempty"`
+	TranscodeProfile      *string             `protobuf:"bytes,9,opt,name=transcode_profile,json=transcodeProfile,proto3,oneof" json:"transcode_profile,omitempty"`
+	SubtitleProfile       *string             `protobuf:"bytes,10,opt,name=subtitle_profile,json=subtitleProfile,proto3,oneof" json:"subtitle_profile,omitempty"`
+	// folder pins the Movie's folder under its root folder.
+	Folder     *string          `protobuf:"bytes,11,opt,name=folder,proto3,oneof" json:"folder,omitempty"`
+	Region     string           `protobuf:"bytes,12,opt,name=region,proto3" json:"region,omitempty"`
+	AddOptions *MovieAddOptions `protobuf:"bytes,13,opt,name=add_options,json=addOptions,proto3" json:"add_options,omitempty"`
+	Collection *CollectionOpts  `protobuf:"bytes,14,opt,name=collection,proto3" json:"collection,omitempty"`
+	Tags       []string         `protobuf:"bytes,15,rep,name=tags,proto3" json:"tags,omitempty"`
+	Source     *AddSource       `protobuf:"bytes,16,opt,name=source,proto3" json:"source,omitempty"`
+	// artwork are images a person chose in place of the provider's.
+	Artwork []*ArtworkOverride `protobuf:"bytes,17,rep,name=artwork,proto3" json:"artwork,omitempty"`
+	// image_set says whether a set of images is looked for of itself
+	// ("auto") or not ("none"); image_set_id pins one set.
+	ImageSet   string `protobuf:"bytes,18,opt,name=image_set,json=imageSet,proto3" json:"image_set,omitempty"`
+	ImageSetId string `protobuf:"bytes,19,opt,name=image_set_id,json=imageSetId,proto3" json:"image_set_id,omitempty"`
+	// metadata is what the Movie's provider says of it. Output only.
+	Metadata *MovieMetadata `protobuf:"bytes,30,opt,name=metadata,proto3" json:"metadata,omitempty"`
+	// files are the Movie's files, when asked for. Output only.
+	Files []*MediaFile `protobuf:"bytes,31,rep,name=files,proto3" json:"files,omitempty"`
+	// state is output only.
+	State     *MovieState            `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	// version is the version this Movie was read at. An update that carries
-	// it is refused when the Movie has changed since.
-	Version       string `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	// version is the version read; an update that carries it is refused
+	// when the Movie has changed since.
+	Version string `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	// uid is the Movie's lasting id: what its artwork is kept under. Output
+	// only.
+	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Movie) Reset() {
 	*x = Movie{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[0]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -295,7 +425,7 @@ func (x *Movie) String() string {
 func (*Movie) ProtoMessage() {}
 
 func (x *Movie) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[0]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -308,7 +438,7 @@ func (x *Movie) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Movie.ProtoReflect.Descriptor instead.
 func (*Movie) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{0}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Movie) GetId() string {
@@ -326,8 +456,8 @@ func (x *Movie) GetTmdbId() int64 {
 }
 
 func (x *Movie) GetMonitored() bool {
-	if x != nil {
-		return x.Monitored
+	if x != nil && x.Monitored != nil {
+		return *x.Monitored
 	}
 	return false
 }
@@ -361,29 +491,29 @@ func (x *Movie) GetRootFolder() string {
 }
 
 func (x *Movie) GetDelayProfile() string {
-	if x != nil {
-		return x.DelayProfile
+	if x != nil && x.DelayProfile != nil {
+		return *x.DelayProfile
 	}
 	return ""
 }
 
 func (x *Movie) GetTranscodeProfile() string {
-	if x != nil {
-		return x.TranscodeProfile
+	if x != nil && x.TranscodeProfile != nil {
+		return *x.TranscodeProfile
 	}
 	return ""
 }
 
 func (x *Movie) GetSubtitleProfile() string {
-	if x != nil {
-		return x.SubtitleProfile
+	if x != nil && x.SubtitleProfile != nil {
+		return *x.SubtitleProfile
 	}
 	return ""
 }
 
 func (x *Movie) GetFolder() string {
-	if x != nil {
-		return x.Folder
+	if x != nil && x.Folder != nil {
+		return *x.Folder
 	}
 	return ""
 }
@@ -395,6 +525,20 @@ func (x *Movie) GetRegion() string {
 	return ""
 }
 
+func (x *Movie) GetAddOptions() *MovieAddOptions {
+	if x != nil {
+		return x.AddOptions
+	}
+	return nil
+}
+
+func (x *Movie) GetCollection() *CollectionOpts {
+	if x != nil {
+		return x.Collection
+	}
+	return nil
+}
+
 func (x *Movie) GetTags() []string {
 	if x != nil {
 		return x.Tags
@@ -402,128 +546,37 @@ func (x *Movie) GetTags() []string {
 	return nil
 }
 
-func (x *Movie) GetTitle() string {
+func (x *Movie) GetSource() *AddSource {
 	if x != nil {
-		return x.Title
+		return x.Source
+	}
+	return nil
+}
+
+func (x *Movie) GetArtwork() []*ArtworkOverride {
+	if x != nil {
+		return x.Artwork
+	}
+	return nil
+}
+
+func (x *Movie) GetImageSet() string {
+	if x != nil {
+		return x.ImageSet
 	}
 	return ""
 }
 
-func (x *Movie) GetOriginalTitle() string {
+func (x *Movie) GetImageSetId() string {
 	if x != nil {
-		return x.OriginalTitle
+		return x.ImageSetId
 	}
 	return ""
 }
 
-func (x *Movie) GetSortTitle() string {
+func (x *Movie) GetMetadata() *MovieMetadata {
 	if x != nil {
-		return x.SortTitle
-	}
-	return ""
-}
-
-func (x *Movie) GetYear() int32 {
-	if x != nil {
-		return x.Year
-	}
-	return 0
-}
-
-func (x *Movie) GetOverview() string {
-	if x != nil {
-		return x.Overview
-	}
-	return ""
-}
-
-func (x *Movie) GetRuntimeMinutes() int32 {
-	if x != nil {
-		return x.RuntimeMinutes
-	}
-	return 0
-}
-
-func (x *Movie) GetGenres() []string {
-	if x != nil {
-		return x.Genres
-	}
-	return nil
-}
-
-func (x *Movie) GetCertification() string {
-	if x != nil {
-		return x.Certification
-	}
-	return ""
-}
-
-func (x *Movie) GetTagline() string {
-	if x != nil {
-		return x.Tagline
-	}
-	return ""
-}
-
-func (x *Movie) GetStudios() []string {
-	if x != nil {
-		return x.Studios
-	}
-	return nil
-}
-
-func (x *Movie) GetReleaseStatus() string {
-	if x != nil {
-		return x.ReleaseStatus
-	}
-	return ""
-}
-
-func (x *Movie) GetInCinemas() *timestamppb.Timestamp {
-	if x != nil {
-		return x.InCinemas
-	}
-	return nil
-}
-
-func (x *Movie) GetDigitalRelease() *timestamppb.Timestamp {
-	if x != nil {
-		return x.DigitalRelease
-	}
-	return nil
-}
-
-func (x *Movie) GetPhysicalRelease() *timestamppb.Timestamp {
-	if x != nil {
-		return x.PhysicalRelease
-	}
-	return nil
-}
-
-func (x *Movie) GetExternalIds() map[string]string {
-	if x != nil {
-		return x.ExternalIds
-	}
-	return nil
-}
-
-func (x *Movie) GetImages() []*Image {
-	if x != nil {
-		return x.Images
-	}
-	return nil
-}
-
-func (x *Movie) GetMetadataRefreshedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.MetadataRefreshedAt
-	}
-	return nil
-}
-
-func (x *Movie) GetState() *MovieState {
-	if x != nil {
-		return x.State
+		return x.Metadata
 	}
 	return nil
 }
@@ -531,6 +584,13 @@ func (x *Movie) GetState() *MovieState {
 func (x *Movie) GetFiles() []*MediaFile {
 	if x != nil {
 		return x.Files
+	}
+	return nil
+}
+
+func (x *Movie) GetState() *MovieState {
+	if x != nil {
+		return x.State
 	}
 	return nil
 }
@@ -549,32 +609,458 @@ func (x *Movie) GetVersion() string {
 	return ""
 }
 
-// MovieState is where a Movie stands in the pipeline.
-type MovieState struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Phase MoviePhase             `protobuf:"varint,1,opt,name=phase,proto3,enum=clustarr.v1.MoviePhase" json:"phase,omitempty"`
-	// available says the Movie has reached its minimum availability.
-	Available   bool                   `protobuf:"varint,2,opt,name=available,proto3" json:"available,omitempty"`
-	AvailableAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=available_at,json=availableAt,proto3" json:"available_at,omitempty"`
-	// path is the Movie's folder on the media volume.
-	Path        string   `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
-	HasFile     bool     `protobuf:"varint,5,opt,name=has_file,json=hasFile,proto3" json:"has_file,omitempty"`
-	FileQuality *Quality `protobuf:"bytes,6,opt,name=file_quality,json=fileQuality,proto3" json:"file_quality,omitempty"`
-	// cutoff_met says the file is as good as the quality profile asks for.
-	CutoffMet      bool                   `protobuf:"varint,7,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
-	Downloads      []*Download            `protobuf:"bytes,8,rep,name=downloads,proto3" json:"downloads,omitempty"`
-	LastSearchedAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
-	// delete_requested says a removal has been asked for and is not yet done;
-	// delete_error says why it was refused.
-	DeleteRequested bool   `protobuf:"varint,10,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
-	DeleteError     string `protobuf:"bytes,11,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
+func (x *Movie) GetUid() string {
+	if x != nil {
+		return x.Uid
+	}
+	return ""
+}
+
+// CollectionRef names the collection a film belongs to.
+type CollectionRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TmdbId        int64                  `protobuf:"varint,1,opt,name=tmdb_id,json=tmdbId,proto3" json:"tmdb_id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	PlexId        string                 `protobuf:"bytes,3,opt,name=plex_id,json=plexId,proto3" json:"plex_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CollectionRef) Reset() {
+	*x = CollectionRef{}
+	mi := &file_clustarr_v1_movie_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CollectionRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CollectionRef) ProtoMessage() {}
+
+func (x *CollectionRef) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_movie_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CollectionRef.ProtoReflect.Descriptor instead.
+func (*CollectionRef) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *CollectionRef) GetTmdbId() int64 {
+	if x != nil {
+		return x.TmdbId
+	}
+	return 0
+}
+
+func (x *CollectionRef) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CollectionRef) GetPlexId() string {
+	if x != nil {
+		return x.PlexId
+	}
+	return ""
+}
+
+// MovieMetadata is what a Movie's provider says of it.
+type MovieMetadata struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Title                string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	OriginalTitle        string                 `protobuf:"bytes,2,opt,name=original_title,json=originalTitle,proto3" json:"original_title,omitempty"`
+	SortTitle            string                 `protobuf:"bytes,3,opt,name=sort_title,json=sortTitle,proto3" json:"sort_title,omitempty"`
+	OriginalLanguage     string                 `protobuf:"bytes,4,opt,name=original_language,json=originalLanguage,proto3" json:"original_language,omitempty"`
+	Overview             string                 `protobuf:"bytes,5,opt,name=overview,proto3" json:"overview,omitempty"`
+	Certification        string                 `protobuf:"bytes,6,opt,name=certification,proto3" json:"certification,omitempty"`
+	Language             string                 `protobuf:"bytes,7,opt,name=language,proto3" json:"language,omitempty"`
+	CertificationCountry string                 `protobuf:"bytes,8,opt,name=certification_country,json=certificationCountry,proto3" json:"certification_country,omitempty"`
+	Year                 int32                  `protobuf:"varint,9,opt,name=year,proto3" json:"year,omitempty"`
+	SecondaryYear        int32                  `protobuf:"varint,10,opt,name=secondary_year,json=secondaryYear,proto3" json:"secondary_year,omitempty"`
+	RuntimeMinutes       int32                  `protobuf:"varint,11,opt,name=runtime_minutes,json=runtimeMinutes,proto3" json:"runtime_minutes,omitempty"`
+	Genres               []string               `protobuf:"bytes,12,rep,name=genres,proto3" json:"genres,omitempty"`
+	// status is the film's release status: "released", "inCinemas", ...
+	Status          string                 `protobuf:"bytes,13,opt,name=status,proto3" json:"status,omitempty"`
+	InCinemas       *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=in_cinemas,json=inCinemas,proto3" json:"in_cinemas,omitempty"`
+	DigitalRelease  *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=digital_release,json=digitalRelease,proto3" json:"digital_release,omitempty"`
+	PhysicalRelease *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=physical_release,json=physicalRelease,proto3" json:"physical_release,omitempty"`
+	ReleaseDates    []*ReleaseDate         `protobuf:"bytes,17,rep,name=release_dates,json=releaseDates,proto3" json:"release_dates,omitempty"`
+	Collection      *CollectionRef         `protobuf:"bytes,18,opt,name=collection,proto3" json:"collection,omitempty"`
+	ExternalIds     map[string]string      `protobuf:"bytes,19,rep,name=external_ids,json=externalIds,proto3" json:"external_ids,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Images          []*Image               `protobuf:"bytes,20,rep,name=images,proto3" json:"images,omitempty"`
+	AlternateTitles []string               `protobuf:"bytes,21,rep,name=alternate_titles,json=alternateTitles,proto3" json:"alternate_titles,omitempty"`
+	RefreshedAt     *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=refreshed_at,json=refreshedAt,proto3" json:"refreshed_at,omitempty"`
+	Ratings         []*Rating              `protobuf:"bytes,24,rep,name=ratings,proto3" json:"ratings,omitempty"`
+	Tagline         string                 `protobuf:"bytes,25,opt,name=tagline,proto3" json:"tagline,omitempty"`
+	Studios         []string               `protobuf:"bytes,26,rep,name=studios,proto3" json:"studios,omitempty"`
+	Countries       []string               `protobuf:"bytes,27,rep,name=countries,proto3" json:"countries,omitempty"`
+	Adult           bool                   `protobuf:"varint,28,opt,name=adult,proto3" json:"adult,omitempty"`
+	Certifications  []*Certification       `protobuf:"bytes,29,rep,name=certifications,proto3" json:"certifications,omitempty"`
+	OriginalGenres  []string               `protobuf:"bytes,30,rep,name=original_genres,json=originalGenres,proto3" json:"original_genres,omitempty"`
+	Keywords        []string               `protobuf:"bytes,31,rep,name=keywords,proto3" json:"keywords,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
+func (x *MovieMetadata) Reset() {
+	*x = MovieMetadata{}
+	mi := &file_clustarr_v1_movie_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MovieMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MovieMetadata) ProtoMessage() {}
+
+func (x *MovieMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_movie_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MovieMetadata.ProtoReflect.Descriptor instead.
+func (*MovieMetadata) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *MovieMetadata) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *MovieMetadata) GetOriginalTitle() string {
+	if x != nil {
+		return x.OriginalTitle
+	}
+	return ""
+}
+
+func (x *MovieMetadata) GetSortTitle() string {
+	if x != nil {
+		return x.SortTitle
+	}
+	return ""
+}
+
+func (x *MovieMetadata) GetOriginalLanguage() string {
+	if x != nil {
+		return x.OriginalLanguage
+	}
+	return ""
+}
+
+func (x *MovieMetadata) GetOverview() string {
+	if x != nil {
+		return x.Overview
+	}
+	return ""
+}
+
+func (x *MovieMetadata) GetCertification() string {
+	if x != nil {
+		return x.Certification
+	}
+	return ""
+}
+
+func (x *MovieMetadata) GetLanguage() string {
+	if x != nil {
+		return x.Language
+	}
+	return ""
+}
+
+func (x *MovieMetadata) GetCertificationCountry() string {
+	if x != nil {
+		return x.CertificationCountry
+	}
+	return ""
+}
+
+func (x *MovieMetadata) GetYear() int32 {
+	if x != nil {
+		return x.Year
+	}
+	return 0
+}
+
+func (x *MovieMetadata) GetSecondaryYear() int32 {
+	if x != nil {
+		return x.SecondaryYear
+	}
+	return 0
+}
+
+func (x *MovieMetadata) GetRuntimeMinutes() int32 {
+	if x != nil {
+		return x.RuntimeMinutes
+	}
+	return 0
+}
+
+func (x *MovieMetadata) GetGenres() []string {
+	if x != nil {
+		return x.Genres
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *MovieMetadata) GetInCinemas() *timestamppb.Timestamp {
+	if x != nil {
+		return x.InCinemas
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetDigitalRelease() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DigitalRelease
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetPhysicalRelease() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PhysicalRelease
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetReleaseDates() []*ReleaseDate {
+	if x != nil {
+		return x.ReleaseDates
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetCollection() *CollectionRef {
+	if x != nil {
+		return x.Collection
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetExternalIds() map[string]string {
+	if x != nil {
+		return x.ExternalIds
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetImages() []*Image {
+	if x != nil {
+		return x.Images
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetAlternateTitles() []string {
+	if x != nil {
+		return x.AlternateTitles
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetRefreshedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RefreshedAt
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetRatings() []*Rating {
+	if x != nil {
+		return x.Ratings
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetTagline() string {
+	if x != nil {
+		return x.Tagline
+	}
+	return ""
+}
+
+func (x *MovieMetadata) GetStudios() []string {
+	if x != nil {
+		return x.Studios
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetCountries() []string {
+	if x != nil {
+		return x.Countries
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetAdult() bool {
+	if x != nil {
+		return x.Adult
+	}
+	return false
+}
+
+func (x *MovieMetadata) GetCertifications() []*Certification {
+	if x != nil {
+		return x.Certifications
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetOriginalGenres() []string {
+	if x != nil {
+		return x.OriginalGenres
+	}
+	return nil
+}
+
+func (x *MovieMetadata) GetKeywords() []string {
+	if x != nil {
+		return x.Keywords
+	}
+	return nil
+}
+
+// MovieClassification is what the Movie was classed as when it was added:
+// an anime film takes the profile its root folder keeps for anime.
+type MovieClassification struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Anime          bool                   `protobuf:"varint,1,opt,name=anime,proto3" json:"anime,omitempty"`
+	AppliedAt      *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=applied_at,json=appliedAt,proto3" json:"applied_at,omitempty"`
+	QualityProfile string                 `protobuf:"bytes,3,opt,name=quality_profile,json=qualityProfile,proto3" json:"quality_profile,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *MovieClassification) Reset() {
+	*x = MovieClassification{}
+	mi := &file_clustarr_v1_movie_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MovieClassification) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MovieClassification) ProtoMessage() {}
+
+func (x *MovieClassification) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_movie_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MovieClassification.ProtoReflect.Descriptor instead.
+func (*MovieClassification) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *MovieClassification) GetAnime() bool {
+	if x != nil {
+		return x.Anime
+	}
+	return false
+}
+
+func (x *MovieClassification) GetAppliedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AppliedAt
+	}
+	return nil
+}
+
+func (x *MovieClassification) GetQualityProfile() string {
+	if x != nil {
+		return x.QualityProfile
+	}
+	return ""
+}
+
+// MovieState is where a Movie stands in the pipeline.
+type MovieState struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Conditions []*Condition           `protobuf:"bytes,1,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	Phase      MoviePhase             `protobuf:"varint,2,opt,name=phase,proto3,enum=clustarr.v1.MoviePhase" json:"phase,omitempty"`
+	// available says the Movie has reached its minimum availability.
+	Available   bool                   `protobuf:"varint,3,opt,name=available,proto3" json:"available,omitempty"`
+	AvailableAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=available_at,json=availableAt,proto3" json:"available_at,omitempty"`
+	// path is the Movie's folder on the media volume.
+	Path            string   `protobuf:"bytes,5,opt,name=path,proto3" json:"path,omitempty"`
+	HasFile         bool     `protobuf:"varint,6,opt,name=has_file,json=hasFile,proto3" json:"has_file,omitempty"`
+	FileQuality     *Quality `protobuf:"bytes,7,opt,name=file_quality,json=fileQuality,proto3" json:"file_quality,omitempty"`
+	FileFormatScore int32    `protobuf:"varint,8,opt,name=file_format_score,json=fileFormatScore,proto3" json:"file_format_score,omitempty"`
+	// cutoff_met says the file is as good as the quality profile asks for.
+	CutoffMet bool `protobuf:"varint,9,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
+	// active_download is the id of the download in hand for the Movie.
+	ActiveDownload   *string                `protobuf:"bytes,10,opt,name=active_download,json=activeDownload,proto3,oneof" json:"active_download,omitempty"`
+	DownloadPhase    DownloadPhase          `protobuf:"varint,11,opt,name=download_phase,json=downloadPhase,proto3,enum=clustarr.v1.DownloadPhase" json:"download_phase,omitempty"`
+	LastSearchedAt   *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
+	LastLiveSearchAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_live_search_at,json=lastLiveSearchAt,proto3" json:"last_live_search_at,omitempty"`
+	Artwork          []*Artwork             `protobuf:"bytes,14,rep,name=artwork,proto3" json:"artwork,omitempty"`
+	// overlay is the poster rendered with the Movie's ratings on it.
+	Overlay        *OverlayEntry        `protobuf:"bytes,15,opt,name=overlay,proto3" json:"overlay,omitempty"`
+	ImageSet       *ImageSetStatus      `protobuf:"bytes,16,opt,name=image_set,json=imageSet,proto3" json:"image_set,omitempty"`
+	Audio          *AudioState          `protobuf:"bytes,17,opt,name=audio,proto3" json:"audio,omitempty"`
+	Classification *MovieClassification `protobuf:"bytes,18,opt,name=classification,proto3" json:"classification,omitempty"`
+	Downloads      []*Download          `protobuf:"bytes,30,rep,name=downloads,proto3" json:"downloads,omitempty"`
+	// grab_pending says a release is chosen and waits out its delay.
+	GrabPending bool `protobuf:"varint,31,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
+	// delete_requested says a removal has been asked for and is not yet
+	// done; delete_error says why it was refused; delete_files that it takes
+	// the files too, and delete_add_exclusion that it keeps import lists
+	// from adding the Movie again.
+	DeleteRequested    bool   `protobuf:"varint,32,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
+	DeleteError        string `protobuf:"bytes,33,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
+	DeleteFiles        bool   `protobuf:"varint,34,opt,name=delete_files,json=deleteFiles,proto3" json:"delete_files,omitempty"`
+	DeleteAddExclusion bool   `protobuf:"varint,35,opt,name=delete_add_exclusion,json=deleteAddExclusion,proto3" json:"delete_add_exclusion,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
 func (x *MovieState) Reset() {
 	*x = MovieState{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[1]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -586,7 +1072,7 @@ func (x *MovieState) String() string {
 func (*MovieState) ProtoMessage() {}
 
 func (x *MovieState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[1]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -599,7 +1085,14 @@ func (x *MovieState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MovieState.ProtoReflect.Descriptor instead.
 func (*MovieState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{1}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *MovieState) GetConditions() []*Condition {
+	if x != nil {
+		return x.Conditions
+	}
+	return nil
 }
 
 func (x *MovieState) GetPhase() MoviePhase {
@@ -644,11 +1137,81 @@ func (x *MovieState) GetFileQuality() *Quality {
 	return nil
 }
 
+func (x *MovieState) GetFileFormatScore() int32 {
+	if x != nil {
+		return x.FileFormatScore
+	}
+	return 0
+}
+
 func (x *MovieState) GetCutoffMet() bool {
 	if x != nil {
 		return x.CutoffMet
 	}
 	return false
+}
+
+func (x *MovieState) GetActiveDownload() string {
+	if x != nil && x.ActiveDownload != nil {
+		return *x.ActiveDownload
+	}
+	return ""
+}
+
+func (x *MovieState) GetDownloadPhase() DownloadPhase {
+	if x != nil {
+		return x.DownloadPhase
+	}
+	return DownloadPhase_DOWNLOAD_PHASE_UNSPECIFIED
+}
+
+func (x *MovieState) GetLastSearchedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSearchedAt
+	}
+	return nil
+}
+
+func (x *MovieState) GetLastLiveSearchAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastLiveSearchAt
+	}
+	return nil
+}
+
+func (x *MovieState) GetArtwork() []*Artwork {
+	if x != nil {
+		return x.Artwork
+	}
+	return nil
+}
+
+func (x *MovieState) GetOverlay() *OverlayEntry {
+	if x != nil {
+		return x.Overlay
+	}
+	return nil
+}
+
+func (x *MovieState) GetImageSet() *ImageSetStatus {
+	if x != nil {
+		return x.ImageSet
+	}
+	return nil
+}
+
+func (x *MovieState) GetAudio() *AudioState {
+	if x != nil {
+		return x.Audio
+	}
+	return nil
+}
+
+func (x *MovieState) GetClassification() *MovieClassification {
+	if x != nil {
+		return x.Classification
+	}
+	return nil
 }
 
 func (x *MovieState) GetDownloads() []*Download {
@@ -658,11 +1221,11 @@ func (x *MovieState) GetDownloads() []*Download {
 	return nil
 }
 
-func (x *MovieState) GetLastSearchedAt() *timestamppb.Timestamp {
+func (x *MovieState) GetGrabPending() bool {
 	if x != nil {
-		return x.LastSearchedAt
+		return x.GrabPending
 	}
-	return nil
+	return false
 }
 
 func (x *MovieState) GetDeleteRequested() bool {
@@ -679,6 +1242,20 @@ func (x *MovieState) GetDeleteError() string {
 	return ""
 }
 
+func (x *MovieState) GetDeleteFiles() bool {
+	if x != nil {
+		return x.DeleteFiles
+	}
+	return false
+}
+
+func (x *MovieState) GetDeleteAddExclusion() bool {
+	if x != nil {
+		return x.DeleteAddExclusion
+	}
+	return false
+}
+
 type GetMovieRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -688,7 +1265,7 @@ type GetMovieRequest struct {
 
 func (x *GetMovieRequest) Reset() {
 	*x = GetMovieRequest{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[2]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -700,7 +1277,7 @@ func (x *GetMovieRequest) String() string {
 func (*GetMovieRequest) ProtoMessage() {}
 
 func (x *GetMovieRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[2]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -713,7 +1290,7 @@ func (x *GetMovieRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMovieRequest.ProtoReflect.Descriptor instead.
 func (*GetMovieRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{2}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetMovieRequest) GetId() string {
@@ -749,7 +1326,7 @@ type ListMoviesRequest struct {
 
 func (x *ListMoviesRequest) Reset() {
 	*x = ListMoviesRequest{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[3]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -761,7 +1338,7 @@ func (x *ListMoviesRequest) String() string {
 func (*ListMoviesRequest) ProtoMessage() {}
 
 func (x *ListMoviesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[3]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -774,7 +1351,7 @@ func (x *ListMoviesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMoviesRequest.ProtoReflect.Descriptor instead.
 func (*ListMoviesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{3}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListMoviesRequest) GetPageSize() int32 {
@@ -873,7 +1450,7 @@ type ListMoviesResponse struct {
 
 func (x *ListMoviesResponse) Reset() {
 	*x = ListMoviesResponse{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[4]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -885,7 +1462,7 @@ func (x *ListMoviesResponse) String() string {
 func (*ListMoviesResponse) ProtoMessage() {}
 
 func (x *ListMoviesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[4]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -898,7 +1475,7 @@ func (x *ListMoviesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMoviesResponse.ProtoReflect.Descriptor instead.
 func (*ListMoviesResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{4}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListMoviesResponse) GetMovies() []*Movie {
@@ -924,9 +1501,9 @@ func (x *ListMoviesResponse) GetTotal() int64 {
 
 type CreateMovieRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// movie carries what a person sets. title is taken as the name the id is
-	// made from when the request names no id; every other output field is
-	// refused.
+	// movie carries what a person sets. Its metadata's title is taken as the
+	// name the id is made from when the request names no id; what else of it
+	// is output only is ignored.
 	Movie *Movie `protobuf:"bytes,1,opt,name=movie,proto3" json:"movie,omitempty"`
 	// search_on_add searches for the Movie once its metadata has come.
 	SearchOnAdd   bool `protobuf:"varint,2,opt,name=search_on_add,json=searchOnAdd,proto3" json:"search_on_add,omitempty"`
@@ -936,7 +1513,7 @@ type CreateMovieRequest struct {
 
 func (x *CreateMovieRequest) Reset() {
 	*x = CreateMovieRequest{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[5]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -948,7 +1525,7 @@ func (x *CreateMovieRequest) String() string {
 func (*CreateMovieRequest) ProtoMessage() {}
 
 func (x *CreateMovieRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[5]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -961,7 +1538,7 @@ func (x *CreateMovieRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMovieRequest.ProtoReflect.Descriptor instead.
 func (*CreateMovieRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{5}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CreateMovieRequest) GetMovie() *Movie {
@@ -980,12 +1557,11 @@ func (x *CreateMovieRequest) GetSearchOnAdd() bool {
 
 type UpdateMovieRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// movie carries the id and the new values of the fields the mask names.
+	// movie carries the id and the settings: all of them, or the ones the
+	// mask names.
 	Movie *Movie `protobuf:"bytes,1,opt,name=movie,proto3" json:"movie,omitempty"`
-	// update_mask names the settings to change: "monitored",
-	// "minimum_availability", "availability_delay_days", "quality_profile",
-	// "root_folder", "delay_profile", "transcode_profile", "subtitle_profile",
-	// "folder", "region", "tags".
+	// update_mask names the settings to change, by their fields' names
+	// ("monitored", "quality_profile", "tags", ...); none replaces them all.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -993,7 +1569,7 @@ type UpdateMovieRequest struct {
 
 func (x *UpdateMovieRequest) Reset() {
 	*x = UpdateMovieRequest{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[6]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1005,7 +1581,7 @@ func (x *UpdateMovieRequest) String() string {
 func (*UpdateMovieRequest) ProtoMessage() {}
 
 func (x *UpdateMovieRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[6]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1018,7 +1594,7 @@ func (x *UpdateMovieRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMovieRequest.ProtoReflect.Descriptor instead.
 func (*UpdateMovieRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{6}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UpdateMovieRequest) GetMovie() *Movie {
@@ -1048,7 +1624,7 @@ type DeleteMovieRequest struct {
 
 func (x *DeleteMovieRequest) Reset() {
 	*x = DeleteMovieRequest{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[7]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1060,7 +1636,7 @@ func (x *DeleteMovieRequest) String() string {
 func (*DeleteMovieRequest) ProtoMessage() {}
 
 func (x *DeleteMovieRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[7]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1073,7 +1649,7 @@ func (x *DeleteMovieRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMovieRequest.ProtoReflect.Descriptor instead.
 func (*DeleteMovieRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{7}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DeleteMovieRequest) GetId() string {
@@ -1105,7 +1681,7 @@ type DeleteMovieResponse struct {
 
 func (x *DeleteMovieResponse) Reset() {
 	*x = DeleteMovieResponse{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[8]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1117,7 +1693,7 @@ func (x *DeleteMovieResponse) String() string {
 func (*DeleteMovieResponse) ProtoMessage() {}
 
 func (x *DeleteMovieResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[8]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1130,7 +1706,7 @@ func (x *DeleteMovieResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMovieResponse.ProtoReflect.Descriptor instead.
 func (*DeleteMovieResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{8}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{13}
 }
 
 type RefreshMovieMetadataRequest struct {
@@ -1142,7 +1718,7 @@ type RefreshMovieMetadataRequest struct {
 
 func (x *RefreshMovieMetadataRequest) Reset() {
 	*x = RefreshMovieMetadataRequest{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[9]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1154,7 +1730,7 @@ func (x *RefreshMovieMetadataRequest) String() string {
 func (*RefreshMovieMetadataRequest) ProtoMessage() {}
 
 func (x *RefreshMovieMetadataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[9]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1167,7 +1743,7 @@ func (x *RefreshMovieMetadataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshMovieMetadataRequest.ProtoReflect.Descriptor instead.
 func (*RefreshMovieMetadataRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{9}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *RefreshMovieMetadataRequest) GetId() string {
@@ -1186,7 +1762,7 @@ type SearchMovieRequest struct {
 
 func (x *SearchMovieRequest) Reset() {
 	*x = SearchMovieRequest{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[10]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1198,7 +1774,7 @@ func (x *SearchMovieRequest) String() string {
 func (*SearchMovieRequest) ProtoMessage() {}
 
 func (x *SearchMovieRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[10]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1211,7 +1787,7 @@ func (x *SearchMovieRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchMovieRequest.ProtoReflect.Descriptor instead.
 func (*SearchMovieRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{10}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SearchMovieRequest) GetId() string {
@@ -1231,7 +1807,7 @@ type SearchMovieResponse struct {
 
 func (x *SearchMovieResponse) Reset() {
 	*x = SearchMovieResponse{}
-	mi := &file_clustarr_v1_movie_proto_msgTypes[11]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1243,7 +1819,7 @@ func (x *SearchMovieResponse) String() string {
 func (*SearchMovieResponse) ProtoMessage() {}
 
 func (x *SearchMovieResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_movie_proto_msgTypes[11]
+	mi := &file_clustarr_v1_movie_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1256,7 +1832,7 @@ func (x *SearchMovieResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchMovieResponse.ProtoReflect.Descriptor instead.
 func (*SearchMovieResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{11}
+	return file_clustarr_v1_movie_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SearchMovieResponse) GetSearch() string {
@@ -1270,65 +1846,139 @@ var File_clustarr_v1_movie_proto protoreflect.FileDescriptor
 
 const file_clustarr_v1_movie_proto_rawDesc = "" +
 	"\n" +
-	"\x17clustarr/v1/movie.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb1\v\n" +
+	"\x17clustarr/v1/movie.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8e\x01\n" +
+	"\x0fMovieAddOptions\x12\x18\n" +
+	"\amonitor\x18\x01 \x01(\tR\amonitor\x12-\n" +
+	"\x10search_for_movie\x18\x02 \x01(\bH\x00R\x0esearchForMovie\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"add_method\x18\x03 \x01(\tR\taddMethodB\x13\n" +
+	"\x11_search_for_movie\"\xed\x01\n" +
+	"\x0eCollectionOpts\x12\x18\n" +
+	"\amonitor\x18\x01 \x01(\bR\amonitor\x12'\n" +
+	"\x0fquality_profile\x18\x02 \x01(\tR\x0equalityProfile\x12\x1f\n" +
+	"\vroot_folder\x18\x03 \x01(\tR\n" +
+	"rootFolder\x12S\n" +
+	"\x14minimum_availability\x18\x04 \x01(\x0e2 .clustarr.v1.MinimumAvailabilityR\x13minimumAvailability\x12\"\n" +
+	"\rsearch_on_add\x18\x05 \x01(\bR\vsearchOnAdd\"\xf4\b\n" +
 	"\x05Movie\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
-	"\atmdb_id\x18\x02 \x01(\x03R\x06tmdbId\x12\x1c\n" +
-	"\tmonitored\x18\x03 \x01(\bR\tmonitored\x12S\n" +
+	"\atmdb_id\x18\x02 \x01(\x03R\x06tmdbId\x12!\n" +
+	"\tmonitored\x18\x03 \x01(\bH\x00R\tmonitored\x88\x01\x01\x12S\n" +
 	"\x14minimum_availability\x18\x04 \x01(\x0e2 .clustarr.v1.MinimumAvailabilityR\x13minimumAvailability\x126\n" +
 	"\x17availability_delay_days\x18\x05 \x01(\x05R\x15availabilityDelayDays\x12'\n" +
 	"\x0fquality_profile\x18\x06 \x01(\tR\x0equalityProfile\x12\x1f\n" +
 	"\vroot_folder\x18\a \x01(\tR\n" +
-	"rootFolder\x12#\n" +
-	"\rdelay_profile\x18\b \x01(\tR\fdelayProfile\x12+\n" +
-	"\x11transcode_profile\x18\t \x01(\tR\x10transcodeProfile\x12)\n" +
+	"rootFolder\x12(\n" +
+	"\rdelay_profile\x18\b \x01(\tH\x01R\fdelayProfile\x88\x01\x01\x120\n" +
+	"\x11transcode_profile\x18\t \x01(\tH\x02R\x10transcodeProfile\x88\x01\x01\x12.\n" +
 	"\x10subtitle_profile\x18\n" +
-	" \x01(\tR\x0fsubtitleProfile\x12\x16\n" +
-	"\x06folder\x18\v \x01(\tR\x06folder\x12\x16\n" +
-	"\x06region\x18\f \x01(\tR\x06region\x12\x12\n" +
-	"\x04tags\x18\r \x03(\tR\x04tags\x12\x14\n" +
-	"\x05title\x18\x14 \x01(\tR\x05title\x12%\n" +
-	"\x0eoriginal_title\x18\x15 \x01(\tR\roriginalTitle\x12\x1d\n" +
+	" \x01(\tH\x03R\x0fsubtitleProfile\x88\x01\x01\x12\x1b\n" +
+	"\x06folder\x18\v \x01(\tH\x04R\x06folder\x88\x01\x01\x12\x16\n" +
+	"\x06region\x18\f \x01(\tR\x06region\x12=\n" +
+	"\vadd_options\x18\r \x01(\v2\x1c.clustarr.v1.MovieAddOptionsR\n" +
+	"addOptions\x12;\n" +
 	"\n" +
-	"sort_title\x18\x16 \x01(\tR\tsortTitle\x12\x12\n" +
-	"\x04year\x18\x17 \x01(\x05R\x04year\x12\x1a\n" +
-	"\boverview\x18\x18 \x01(\tR\boverview\x12'\n" +
-	"\x0fruntime_minutes\x18\x19 \x01(\x05R\x0eruntimeMinutes\x12\x16\n" +
-	"\x06genres\x18\x1a \x03(\tR\x06genres\x12$\n" +
-	"\rcertification\x18\x1b \x01(\tR\rcertification\x12\x18\n" +
-	"\atagline\x18\x1c \x01(\tR\atagline\x12\x18\n" +
-	"\astudios\x18\x1d \x03(\tR\astudios\x12%\n" +
-	"\x0erelease_status\x18\x1e \x01(\tR\rreleaseStatus\x129\n" +
-	"\n" +
-	"in_cinemas\x18\x1f \x01(\v2\x1a.google.protobuf.TimestampR\tinCinemas\x12C\n" +
-	"\x0fdigital_release\x18  \x01(\v2\x1a.google.protobuf.TimestampR\x0edigitalRelease\x12E\n" +
-	"\x10physical_release\x18! \x01(\v2\x1a.google.protobuf.TimestampR\x0fphysicalRelease\x12F\n" +
-	"\fexternal_ids\x18\" \x03(\v2#.clustarr.v1.Movie.ExternalIdsEntryR\vexternalIds\x12*\n" +
-	"\x06images\x18# \x03(\v2\x12.clustarr.v1.ImageR\x06images\x12N\n" +
-	"\x15metadata_refreshed_at\x18$ \x01(\v2\x1a.google.protobuf.TimestampR\x13metadataRefreshedAt\x12-\n" +
-	"\x05state\x18( \x01(\v2\x17.clustarr.v1.MovieStateR\x05state\x12,\n" +
-	"\x05files\x18) \x03(\v2\x16.clustarr.v1.MediaFileR\x05files\x129\n" +
+	"collection\x18\x0e \x01(\v2\x1b.clustarr.v1.CollectionOptsR\n" +
+	"collection\x12\x12\n" +
+	"\x04tags\x18\x0f \x03(\tR\x04tags\x12.\n" +
+	"\x06source\x18\x10 \x01(\v2\x16.clustarr.v1.AddSourceR\x06source\x126\n" +
+	"\aartwork\x18\x11 \x03(\v2\x1c.clustarr.v1.ArtworkOverrideR\aartwork\x12\x1b\n" +
+	"\timage_set\x18\x12 \x01(\tR\bimageSet\x12 \n" +
+	"\fimage_set_id\x18\x13 \x01(\tR\n" +
+	"imageSetId\x126\n" +
+	"\bmetadata\x18\x1e \x01(\v2\x1a.clustarr.v1.MovieMetadataR\bmetadata\x12,\n" +
+	"\x05files\x18\x1f \x03(\v2\x16.clustarr.v1.MediaFileR\x05files\x12-\n" +
+	"\x05state\x18( \x01(\v2\x17.clustarr.v1.MovieStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aversion\x183 \x01(\tR\aversion\x1a>\n" +
+	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
+	"\x03uid\x184 \x01(\tR\x03uidB\f\n" +
+	"\n" +
+	"_monitoredB\x10\n" +
+	"\x0e_delay_profileB\x14\n" +
+	"\x12_transcode_profileB\x13\n" +
+	"\x11_subtitle_profileB\t\n" +
+	"\a_folder\"U\n" +
+	"\rCollectionRef\x12\x17\n" +
+	"\atmdb_id\x18\x01 \x01(\x03R\x06tmdbId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x17\n" +
+	"\aplex_id\x18\x03 \x01(\tR\x06plexId\"\xc7\n" +
+	"\n" +
+	"\rMovieMetadata\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12%\n" +
+	"\x0eoriginal_title\x18\x02 \x01(\tR\roriginalTitle\x12\x1d\n" +
+	"\n" +
+	"sort_title\x18\x03 \x01(\tR\tsortTitle\x12+\n" +
+	"\x11original_language\x18\x04 \x01(\tR\x10originalLanguage\x12\x1a\n" +
+	"\boverview\x18\x05 \x01(\tR\boverview\x12$\n" +
+	"\rcertification\x18\x06 \x01(\tR\rcertification\x12\x1a\n" +
+	"\blanguage\x18\a \x01(\tR\blanguage\x123\n" +
+	"\x15certification_country\x18\b \x01(\tR\x14certificationCountry\x12\x12\n" +
+	"\x04year\x18\t \x01(\x05R\x04year\x12%\n" +
+	"\x0esecondary_year\x18\n" +
+	" \x01(\x05R\rsecondaryYear\x12'\n" +
+	"\x0fruntime_minutes\x18\v \x01(\x05R\x0eruntimeMinutes\x12\x16\n" +
+	"\x06genres\x18\f \x03(\tR\x06genres\x12\x16\n" +
+	"\x06status\x18\r \x01(\tR\x06status\x129\n" +
+	"\n" +
+	"in_cinemas\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tinCinemas\x12C\n" +
+	"\x0fdigital_release\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\x0edigitalRelease\x12E\n" +
+	"\x10physical_release\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\x0fphysicalRelease\x12=\n" +
+	"\rrelease_dates\x18\x11 \x03(\v2\x18.clustarr.v1.ReleaseDateR\freleaseDates\x12:\n" +
+	"\n" +
+	"collection\x18\x12 \x01(\v2\x1a.clustarr.v1.CollectionRefR\n" +
+	"collection\x12N\n" +
+	"\fexternal_ids\x18\x13 \x03(\v2+.clustarr.v1.MovieMetadata.ExternalIdsEntryR\vexternalIds\x12*\n" +
+	"\x06images\x18\x14 \x03(\v2\x12.clustarr.v1.ImageR\x06images\x12)\n" +
+	"\x10alternate_titles\x18\x15 \x03(\tR\x0falternateTitles\x12=\n" +
+	"\frefreshed_at\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x12-\n" +
+	"\aratings\x18\x18 \x03(\v2\x13.clustarr.v1.RatingR\aratings\x12\x18\n" +
+	"\atagline\x18\x19 \x01(\tR\atagline\x12\x18\n" +
+	"\astudios\x18\x1a \x03(\tR\astudios\x12\x1c\n" +
+	"\tcountries\x18\x1b \x03(\tR\tcountries\x12\x14\n" +
+	"\x05adult\x18\x1c \x01(\bR\x05adult\x12B\n" +
+	"\x0ecertifications\x18\x1d \x03(\v2\x1a.clustarr.v1.CertificationR\x0ecertifications\x12'\n" +
+	"\x0foriginal_genres\x18\x1e \x03(\tR\x0eoriginalGenres\x12\x1a\n" +
+	"\bkeywords\x18\x1f \x03(\tR\bkeywords\x1a>\n" +
 	"\x10ExternalIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe8\x03\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8f\x01\n" +
+	"\x13MovieClassification\x12\x14\n" +
+	"\x05anime\x18\x01 \x01(\bR\x05anime\x129\n" +
 	"\n" +
-	"MovieState\x12-\n" +
-	"\x05phase\x18\x01 \x01(\x0e2\x17.clustarr.v1.MoviePhaseR\x05phase\x12\x1c\n" +
-	"\tavailable\x18\x02 \x01(\bR\tavailable\x12=\n" +
-	"\favailable_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\vavailableAt\x12\x12\n" +
-	"\x04path\x18\x04 \x01(\tR\x04path\x12\x19\n" +
-	"\bhas_file\x18\x05 \x01(\bR\ahasFile\x127\n" +
-	"\ffile_quality\x18\x06 \x01(\v2\x14.clustarr.v1.QualityR\vfileQuality\x12\x1d\n" +
+	"applied_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tappliedAt\x12'\n" +
+	"\x0fquality_profile\x18\x03 \x01(\tR\x0equalityProfile\"\xac\t\n" +
 	"\n" +
-	"cutoff_met\x18\a \x01(\bR\tcutoffMet\x123\n" +
-	"\tdownloads\x18\b \x03(\v2\x15.clustarr.v1.DownloadR\tdownloads\x12D\n" +
-	"\x10last_searched_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x0elastSearchedAt\x12)\n" +
-	"\x10delete_requested\x18\n" +
-	" \x01(\bR\x0fdeleteRequested\x12!\n" +
-	"\fdelete_error\x18\v \x01(\tR\vdeleteError\"!\n" +
+	"MovieState\x126\n" +
+	"\n" +
+	"conditions\x18\x01 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
+	"conditions\x12-\n" +
+	"\x05phase\x18\x02 \x01(\x0e2\x17.clustarr.v1.MoviePhaseR\x05phase\x12\x1c\n" +
+	"\tavailable\x18\x03 \x01(\bR\tavailable\x12=\n" +
+	"\favailable_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\vavailableAt\x12\x12\n" +
+	"\x04path\x18\x05 \x01(\tR\x04path\x12\x19\n" +
+	"\bhas_file\x18\x06 \x01(\bR\ahasFile\x127\n" +
+	"\ffile_quality\x18\a \x01(\v2\x14.clustarr.v1.QualityR\vfileQuality\x12*\n" +
+	"\x11file_format_score\x18\b \x01(\x05R\x0ffileFormatScore\x12\x1d\n" +
+	"\n" +
+	"cutoff_met\x18\t \x01(\bR\tcutoffMet\x12,\n" +
+	"\x0factive_download\x18\n" +
+	" \x01(\tH\x00R\x0eactiveDownload\x88\x01\x01\x12A\n" +
+	"\x0edownload_phase\x18\v \x01(\x0e2\x1a.clustarr.v1.DownloadPhaseR\rdownloadPhase\x12D\n" +
+	"\x10last_searched_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x0elastSearchedAt\x12I\n" +
+	"\x13last_live_search_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\x10lastLiveSearchAt\x12.\n" +
+	"\aartwork\x18\x0e \x03(\v2\x14.clustarr.v1.ArtworkR\aartwork\x123\n" +
+	"\aoverlay\x18\x0f \x01(\v2\x19.clustarr.v1.OverlayEntryR\aoverlay\x128\n" +
+	"\timage_set\x18\x10 \x01(\v2\x1b.clustarr.v1.ImageSetStatusR\bimageSet\x12-\n" +
+	"\x05audio\x18\x11 \x01(\v2\x17.clustarr.v1.AudioStateR\x05audio\x12H\n" +
+	"\x0eclassification\x18\x12 \x01(\v2 .clustarr.v1.MovieClassificationR\x0eclassification\x123\n" +
+	"\tdownloads\x18\x1e \x03(\v2\x15.clustarr.v1.DownloadR\tdownloads\x12!\n" +
+	"\fgrab_pending\x18\x1f \x01(\bR\vgrabPending\x12)\n" +
+	"\x10delete_requested\x18  \x01(\bR\x0fdeleteRequested\x12!\n" +
+	"\fdelete_error\x18! \x01(\tR\vdeleteError\x12!\n" +
+	"\fdelete_files\x18\" \x01(\bR\vdeleteFiles\x120\n" +
+	"\x14delete_add_exclusion\x18# \x01(\bR\x12deleteAddExclusionB\x12\n" +
+	"\x10_active_download\"!\n" +
 	"\x0fGetMovieRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\xdc\x03\n" +
 	"\x11ListMoviesRequest\x12\x1b\n" +
@@ -1423,72 +2073,107 @@ func file_clustarr_v1_movie_proto_rawDescGZIP() []byte {
 }
 
 var file_clustarr_v1_movie_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_clustarr_v1_movie_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_clustarr_v1_movie_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_clustarr_v1_movie_proto_goTypes = []any{
 	(MinimumAvailability)(0),            // 0: clustarr.v1.MinimumAvailability
 	(MoviePhase)(0),                     // 1: clustarr.v1.MoviePhase
 	(MovieOrder)(0),                     // 2: clustarr.v1.MovieOrder
-	(*Movie)(nil),                       // 3: clustarr.v1.Movie
-	(*MovieState)(nil),                  // 4: clustarr.v1.MovieState
-	(*GetMovieRequest)(nil),             // 5: clustarr.v1.GetMovieRequest
-	(*ListMoviesRequest)(nil),           // 6: clustarr.v1.ListMoviesRequest
-	(*ListMoviesResponse)(nil),          // 7: clustarr.v1.ListMoviesResponse
-	(*CreateMovieRequest)(nil),          // 8: clustarr.v1.CreateMovieRequest
-	(*UpdateMovieRequest)(nil),          // 9: clustarr.v1.UpdateMovieRequest
-	(*DeleteMovieRequest)(nil),          // 10: clustarr.v1.DeleteMovieRequest
-	(*DeleteMovieResponse)(nil),         // 11: clustarr.v1.DeleteMovieResponse
-	(*RefreshMovieMetadataRequest)(nil), // 12: clustarr.v1.RefreshMovieMetadataRequest
-	(*SearchMovieRequest)(nil),          // 13: clustarr.v1.SearchMovieRequest
-	(*SearchMovieResponse)(nil),         // 14: clustarr.v1.SearchMovieResponse
-	nil,                                 // 15: clustarr.v1.Movie.ExternalIdsEntry
-	(*timestamppb.Timestamp)(nil),       // 16: google.protobuf.Timestamp
-	(*Image)(nil),                       // 17: clustarr.v1.Image
-	(*MediaFile)(nil),                   // 18: clustarr.v1.MediaFile
-	(*Quality)(nil),                     // 19: clustarr.v1.Quality
-	(*Download)(nil),                    // 20: clustarr.v1.Download
-	(*fieldmaskpb.FieldMask)(nil),       // 21: google.protobuf.FieldMask
+	(*MovieAddOptions)(nil),             // 3: clustarr.v1.MovieAddOptions
+	(*CollectionOpts)(nil),              // 4: clustarr.v1.CollectionOpts
+	(*Movie)(nil),                       // 5: clustarr.v1.Movie
+	(*CollectionRef)(nil),               // 6: clustarr.v1.CollectionRef
+	(*MovieMetadata)(nil),               // 7: clustarr.v1.MovieMetadata
+	(*MovieClassification)(nil),         // 8: clustarr.v1.MovieClassification
+	(*MovieState)(nil),                  // 9: clustarr.v1.MovieState
+	(*GetMovieRequest)(nil),             // 10: clustarr.v1.GetMovieRequest
+	(*ListMoviesRequest)(nil),           // 11: clustarr.v1.ListMoviesRequest
+	(*ListMoviesResponse)(nil),          // 12: clustarr.v1.ListMoviesResponse
+	(*CreateMovieRequest)(nil),          // 13: clustarr.v1.CreateMovieRequest
+	(*UpdateMovieRequest)(nil),          // 14: clustarr.v1.UpdateMovieRequest
+	(*DeleteMovieRequest)(nil),          // 15: clustarr.v1.DeleteMovieRequest
+	(*DeleteMovieResponse)(nil),         // 16: clustarr.v1.DeleteMovieResponse
+	(*RefreshMovieMetadataRequest)(nil), // 17: clustarr.v1.RefreshMovieMetadataRequest
+	(*SearchMovieRequest)(nil),          // 18: clustarr.v1.SearchMovieRequest
+	(*SearchMovieResponse)(nil),         // 19: clustarr.v1.SearchMovieResponse
+	nil,                                 // 20: clustarr.v1.MovieMetadata.ExternalIdsEntry
+	(*AddSource)(nil),                   // 21: clustarr.v1.AddSource
+	(*ArtworkOverride)(nil),             // 22: clustarr.v1.ArtworkOverride
+	(*MediaFile)(nil),                   // 23: clustarr.v1.MediaFile
+	(*timestamppb.Timestamp)(nil),       // 24: google.protobuf.Timestamp
+	(*ReleaseDate)(nil),                 // 25: clustarr.v1.ReleaseDate
+	(*Image)(nil),                       // 26: clustarr.v1.Image
+	(*Rating)(nil),                      // 27: clustarr.v1.Rating
+	(*Certification)(nil),               // 28: clustarr.v1.Certification
+	(*Condition)(nil),                   // 29: clustarr.v1.Condition
+	(*Quality)(nil),                     // 30: clustarr.v1.Quality
+	(DownloadPhase)(0),                  // 31: clustarr.v1.DownloadPhase
+	(*Artwork)(nil),                     // 32: clustarr.v1.Artwork
+	(*OverlayEntry)(nil),                // 33: clustarr.v1.OverlayEntry
+	(*ImageSetStatus)(nil),              // 34: clustarr.v1.ImageSetStatus
+	(*AudioState)(nil),                  // 35: clustarr.v1.AudioState
+	(*Download)(nil),                    // 36: clustarr.v1.Download
+	(*fieldmaskpb.FieldMask)(nil),       // 37: google.protobuf.FieldMask
 }
 var file_clustarr_v1_movie_proto_depIdxs = []int32{
-	0,  // 0: clustarr.v1.Movie.minimum_availability:type_name -> clustarr.v1.MinimumAvailability
-	16, // 1: clustarr.v1.Movie.in_cinemas:type_name -> google.protobuf.Timestamp
-	16, // 2: clustarr.v1.Movie.digital_release:type_name -> google.protobuf.Timestamp
-	16, // 3: clustarr.v1.Movie.physical_release:type_name -> google.protobuf.Timestamp
-	15, // 4: clustarr.v1.Movie.external_ids:type_name -> clustarr.v1.Movie.ExternalIdsEntry
-	17, // 5: clustarr.v1.Movie.images:type_name -> clustarr.v1.Image
-	16, // 6: clustarr.v1.Movie.metadata_refreshed_at:type_name -> google.protobuf.Timestamp
-	4,  // 7: clustarr.v1.Movie.state:type_name -> clustarr.v1.MovieState
-	18, // 8: clustarr.v1.Movie.files:type_name -> clustarr.v1.MediaFile
-	16, // 9: clustarr.v1.Movie.created_at:type_name -> google.protobuf.Timestamp
-	1,  // 10: clustarr.v1.MovieState.phase:type_name -> clustarr.v1.MoviePhase
-	16, // 11: clustarr.v1.MovieState.available_at:type_name -> google.protobuf.Timestamp
-	19, // 12: clustarr.v1.MovieState.file_quality:type_name -> clustarr.v1.Quality
-	20, // 13: clustarr.v1.MovieState.downloads:type_name -> clustarr.v1.Download
-	16, // 14: clustarr.v1.MovieState.last_searched_at:type_name -> google.protobuf.Timestamp
-	1,  // 15: clustarr.v1.ListMoviesRequest.phases:type_name -> clustarr.v1.MoviePhase
-	2,  // 16: clustarr.v1.ListMoviesRequest.order_by:type_name -> clustarr.v1.MovieOrder
-	3,  // 17: clustarr.v1.ListMoviesResponse.movies:type_name -> clustarr.v1.Movie
-	3,  // 18: clustarr.v1.CreateMovieRequest.movie:type_name -> clustarr.v1.Movie
-	3,  // 19: clustarr.v1.UpdateMovieRequest.movie:type_name -> clustarr.v1.Movie
-	21, // 20: clustarr.v1.UpdateMovieRequest.update_mask:type_name -> google.protobuf.FieldMask
-	5,  // 21: clustarr.v1.MovieService.GetMovie:input_type -> clustarr.v1.GetMovieRequest
-	6,  // 22: clustarr.v1.MovieService.ListMovies:input_type -> clustarr.v1.ListMoviesRequest
-	8,  // 23: clustarr.v1.MovieService.CreateMovie:input_type -> clustarr.v1.CreateMovieRequest
-	9,  // 24: clustarr.v1.MovieService.UpdateMovie:input_type -> clustarr.v1.UpdateMovieRequest
-	10, // 25: clustarr.v1.MovieService.DeleteMovie:input_type -> clustarr.v1.DeleteMovieRequest
-	12, // 26: clustarr.v1.MovieService.RefreshMetadata:input_type -> clustarr.v1.RefreshMovieMetadataRequest
-	13, // 27: clustarr.v1.MovieService.Search:input_type -> clustarr.v1.SearchMovieRequest
-	3,  // 28: clustarr.v1.MovieService.GetMovie:output_type -> clustarr.v1.Movie
-	7,  // 29: clustarr.v1.MovieService.ListMovies:output_type -> clustarr.v1.ListMoviesResponse
-	3,  // 30: clustarr.v1.MovieService.CreateMovie:output_type -> clustarr.v1.Movie
-	3,  // 31: clustarr.v1.MovieService.UpdateMovie:output_type -> clustarr.v1.Movie
-	11, // 32: clustarr.v1.MovieService.DeleteMovie:output_type -> clustarr.v1.DeleteMovieResponse
-	3,  // 33: clustarr.v1.MovieService.RefreshMetadata:output_type -> clustarr.v1.Movie
-	14, // 34: clustarr.v1.MovieService.Search:output_type -> clustarr.v1.SearchMovieResponse
-	28, // [28:35] is the sub-list for method output_type
-	21, // [21:28] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	0,  // 0: clustarr.v1.CollectionOpts.minimum_availability:type_name -> clustarr.v1.MinimumAvailability
+	0,  // 1: clustarr.v1.Movie.minimum_availability:type_name -> clustarr.v1.MinimumAvailability
+	3,  // 2: clustarr.v1.Movie.add_options:type_name -> clustarr.v1.MovieAddOptions
+	4,  // 3: clustarr.v1.Movie.collection:type_name -> clustarr.v1.CollectionOpts
+	21, // 4: clustarr.v1.Movie.source:type_name -> clustarr.v1.AddSource
+	22, // 5: clustarr.v1.Movie.artwork:type_name -> clustarr.v1.ArtworkOverride
+	7,  // 6: clustarr.v1.Movie.metadata:type_name -> clustarr.v1.MovieMetadata
+	23, // 7: clustarr.v1.Movie.files:type_name -> clustarr.v1.MediaFile
+	9,  // 8: clustarr.v1.Movie.state:type_name -> clustarr.v1.MovieState
+	24, // 9: clustarr.v1.Movie.created_at:type_name -> google.protobuf.Timestamp
+	24, // 10: clustarr.v1.MovieMetadata.in_cinemas:type_name -> google.protobuf.Timestamp
+	24, // 11: clustarr.v1.MovieMetadata.digital_release:type_name -> google.protobuf.Timestamp
+	24, // 12: clustarr.v1.MovieMetadata.physical_release:type_name -> google.protobuf.Timestamp
+	25, // 13: clustarr.v1.MovieMetadata.release_dates:type_name -> clustarr.v1.ReleaseDate
+	6,  // 14: clustarr.v1.MovieMetadata.collection:type_name -> clustarr.v1.CollectionRef
+	20, // 15: clustarr.v1.MovieMetadata.external_ids:type_name -> clustarr.v1.MovieMetadata.ExternalIdsEntry
+	26, // 16: clustarr.v1.MovieMetadata.images:type_name -> clustarr.v1.Image
+	24, // 17: clustarr.v1.MovieMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
+	27, // 18: clustarr.v1.MovieMetadata.ratings:type_name -> clustarr.v1.Rating
+	28, // 19: clustarr.v1.MovieMetadata.certifications:type_name -> clustarr.v1.Certification
+	24, // 20: clustarr.v1.MovieClassification.applied_at:type_name -> google.protobuf.Timestamp
+	29, // 21: clustarr.v1.MovieState.conditions:type_name -> clustarr.v1.Condition
+	1,  // 22: clustarr.v1.MovieState.phase:type_name -> clustarr.v1.MoviePhase
+	24, // 23: clustarr.v1.MovieState.available_at:type_name -> google.protobuf.Timestamp
+	30, // 24: clustarr.v1.MovieState.file_quality:type_name -> clustarr.v1.Quality
+	31, // 25: clustarr.v1.MovieState.download_phase:type_name -> clustarr.v1.DownloadPhase
+	24, // 26: clustarr.v1.MovieState.last_searched_at:type_name -> google.protobuf.Timestamp
+	24, // 27: clustarr.v1.MovieState.last_live_search_at:type_name -> google.protobuf.Timestamp
+	32, // 28: clustarr.v1.MovieState.artwork:type_name -> clustarr.v1.Artwork
+	33, // 29: clustarr.v1.MovieState.overlay:type_name -> clustarr.v1.OverlayEntry
+	34, // 30: clustarr.v1.MovieState.image_set:type_name -> clustarr.v1.ImageSetStatus
+	35, // 31: clustarr.v1.MovieState.audio:type_name -> clustarr.v1.AudioState
+	8,  // 32: clustarr.v1.MovieState.classification:type_name -> clustarr.v1.MovieClassification
+	36, // 33: clustarr.v1.MovieState.downloads:type_name -> clustarr.v1.Download
+	1,  // 34: clustarr.v1.ListMoviesRequest.phases:type_name -> clustarr.v1.MoviePhase
+	2,  // 35: clustarr.v1.ListMoviesRequest.order_by:type_name -> clustarr.v1.MovieOrder
+	5,  // 36: clustarr.v1.ListMoviesResponse.movies:type_name -> clustarr.v1.Movie
+	5,  // 37: clustarr.v1.CreateMovieRequest.movie:type_name -> clustarr.v1.Movie
+	5,  // 38: clustarr.v1.UpdateMovieRequest.movie:type_name -> clustarr.v1.Movie
+	37, // 39: clustarr.v1.UpdateMovieRequest.update_mask:type_name -> google.protobuf.FieldMask
+	10, // 40: clustarr.v1.MovieService.GetMovie:input_type -> clustarr.v1.GetMovieRequest
+	11, // 41: clustarr.v1.MovieService.ListMovies:input_type -> clustarr.v1.ListMoviesRequest
+	13, // 42: clustarr.v1.MovieService.CreateMovie:input_type -> clustarr.v1.CreateMovieRequest
+	14, // 43: clustarr.v1.MovieService.UpdateMovie:input_type -> clustarr.v1.UpdateMovieRequest
+	15, // 44: clustarr.v1.MovieService.DeleteMovie:input_type -> clustarr.v1.DeleteMovieRequest
+	17, // 45: clustarr.v1.MovieService.RefreshMetadata:input_type -> clustarr.v1.RefreshMovieMetadataRequest
+	18, // 46: clustarr.v1.MovieService.Search:input_type -> clustarr.v1.SearchMovieRequest
+	5,  // 47: clustarr.v1.MovieService.GetMovie:output_type -> clustarr.v1.Movie
+	12, // 48: clustarr.v1.MovieService.ListMovies:output_type -> clustarr.v1.ListMoviesResponse
+	5,  // 49: clustarr.v1.MovieService.CreateMovie:output_type -> clustarr.v1.Movie
+	5,  // 50: clustarr.v1.MovieService.UpdateMovie:output_type -> clustarr.v1.Movie
+	16, // 51: clustarr.v1.MovieService.DeleteMovie:output_type -> clustarr.v1.DeleteMovieResponse
+	5,  // 52: clustarr.v1.MovieService.RefreshMetadata:output_type -> clustarr.v1.Movie
+	19, // 53: clustarr.v1.MovieService.Search:output_type -> clustarr.v1.SearchMovieResponse
+	47, // [47:54] is the sub-list for method output_type
+	40, // [40:47] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_movie_proto_init() }
@@ -1497,14 +2182,17 @@ func file_clustarr_v1_movie_proto_init() {
 		return
 	}
 	file_clustarr_v1_common_proto_init()
-	file_clustarr_v1_movie_proto_msgTypes[3].OneofWrappers = []any{}
+	file_clustarr_v1_movie_proto_msgTypes[0].OneofWrappers = []any{}
+	file_clustarr_v1_movie_proto_msgTypes[2].OneofWrappers = []any{}
+	file_clustarr_v1_movie_proto_msgTypes[6].OneofWrappers = []any{}
+	file_clustarr_v1_movie_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_movie_proto_rawDesc), len(file_clustarr_v1_movie_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   13,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

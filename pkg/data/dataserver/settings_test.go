@@ -131,7 +131,16 @@ func TestASettingsObjectIsMadeReadReplacedAndRemoved(t *testing.T) {
 		Defaults: catalogv1.RootDefaults{QualityProfileRef: "hd", SeasonFolder: ptr.To(true)},
 		Naming:   catalogv1.NamingSpec{WriteNFO: ptr.To(true)},
 	}, stored.Spec)
-	for _, bad := range []string{"state", "id", "version", "naming.dialect", "nothing"} {
+	// A part of a setting that is a message is named by a dotted path, and
+	// the rest of it kept.
+	_, err = rf.UpdateRootFolder(ctx, &pb.UpdateRootFolderRequest{
+		RootFolder: &pb.RootFolder{Id: "tv", Naming: &pb.Naming{Dialect: pb.NamingDialect_NAMING_DIALECT_PLEX}},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"naming.dialect"}},
+	})
+	require.NoError(t, err)
+	r.get("tv", &stored)
+	assert.Equal(t, catalogv1.NamingSpec{WriteNFO: ptr.To(true), Dialect: catalogv1.NamingDialectPlex}, stored.Spec.Naming)
+	for _, bad := range []string{"state", "id", "version", "naming.nothing", "min_free_bytes.x", "nothing"} {
 		_, err = rf.UpdateRootFolder(ctx, &pb.UpdateRootFolderRequest{
 			RootFolder: &pb.RootFolder{Id: "tv"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{bad}}})
 		assert.Equal(t, codes.InvalidArgument, status.Code(err), "%s: %v", bad, err)

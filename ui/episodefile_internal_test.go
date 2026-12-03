@@ -59,7 +59,7 @@ func TestVideoCellNamesTheCodecAndWarnsAnUndecodableOne(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := &catalogv1.MediaFile{}
 			f.Status.MediaInfo = tc.mi
-			assert.Equal(t, tc.want, videoCell(f))
+			assert.Equal(t, tc.want, videoCell(fileMsg(f)))
 		})
 	}
 }
@@ -96,7 +96,7 @@ func TestTranscodeCellReadsThePhaseOrTheTag(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tc.want, transcodeCell(tc.file))
+			assert.Equal(t, tc.want, transcodeCell(fileMsg(tc.file)))
 		})
 	}
 }
@@ -127,7 +127,7 @@ func TestSubtitlesCellNamesTheMissingLanguages(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tc.want, subtitlesCell(tc.st))
+			assert.Equal(t, tc.want, subtitlesCell(subtitlesMsg(tc.st)))
 		})
 	}
 }
@@ -157,9 +157,13 @@ func TestMarkersCellNamesTheKinds(t *testing.T) {
 			m:    &catalogv1.FileMarkers{Result: catalogv1.MarkersError},
 			want: views.Cell{Label: "Error", Tone: "fail", Title: "TheIntroDB unavailable"},
 		},
+		"error, said": {
+			m:    &catalogv1.FileMarkers{Result: catalogv1.MarkersError, Message: "503 from api.theintrodb.org"},
+			want: views.Cell{Label: "Error", Tone: "fail", Title: "503 from api.theintrodb.org"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tc.want, markersCell(tc.m))
+			assert.Equal(t, tc.want, markersCell(markersMsg(tc.m)))
 		})
 	}
 }
@@ -190,8 +194,8 @@ func TestFileLanguagesAreTheProbedAudioTracks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := &catalogv1.MediaFile{Spec: catalogv1.MediaFileSpec{Languages: tc.frozen}}
 			f.Status.MediaInfo = tc.mi
-			assert.Equal(t, tc.want, fileLanguages(f))
-			assert.Equal(t, tc.want, episodeFileCells(f).Languages)
+			assert.Equal(t, tc.want, fileLanguagesOf(fileMsg(f)))
+			assert.Equal(t, tc.want, episodeFileCells(fileMsg(f)).Languages)
 		})
 	}
 }

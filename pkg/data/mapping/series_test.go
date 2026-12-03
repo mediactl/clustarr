@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package mapping
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -31,6 +30,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/names"
 )
 
 // A Series maps to one message that is the show: what a person set, what
@@ -65,8 +65,21 @@ func TestASeriesMapsToItsMessageWithItsSeasons(t *testing.T) {
 			},
 		},
 	}
-	got := Series(m)
+	m.UID = "uid-wire"
+	m.Status.Artwork = []catalogv1.ArtworkEntry{{Type: catalogv1.ImageTypeFanart, Digest: "sha256:wire"}}
+	m.Status.PendingGrabs = []catalogv1.PendingGrab{{}, {}}
+	m.Status.Downloads = []catalogv1.DownloadEntry{{
+		ID: "wire-s01", Client: "usenet", Phase: commonv1.DownloadPhaseDownloading, GrabbedBy: commonv1.GrabSourceSearch,
+		Release: catalogv1.DownloadRelease{Title: "The.Wire.S01.1080p.BluRay", IndexerName: "geek"},
+	}}
+	answered := metav1.NewTime(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	m.Status.SeasonSearch = &catalogv1.SeasonSearchState{
+		Request: catalogv1.SeasonSearchRequest{Name: "the-wire-abc", UID: "u"},
+		Seasons: []catalogv1.SeasonSearchSeason{{Number: 2, Phase: catalogv1.SeasonSearchAnswered, Candidates: 9, Approved: 3, AnsweredAt: &answered}},
+	}
+	got := Shows.Message(m)
 	assert.Equal(t, "the-wire-79126", got.GetId())
+	assert.Equal(t, "uid-wire", got.GetUid())
 	assert.Equal(t, int64(79126), got.GetTvdbId())
 	assert.Equal(t, pb.SeriesType_SERIES_TYPE_ANIME, got.GetSeriesType())
 	assert.Equal(t, pb.EpisodeOrder_EPISODE_ORDER_DVD, got.GetEpisodeOrder())
@@ -74,18 +87,37 @@ func TestASeriesMapsToItsMessageWithItsSeasons(t *testing.T) {
 	assert.True(t, got.GetSeasonFolder())
 	assert.Equal(t, "english", got.GetSubtitleProfile())
 	assert.Empty(t, got.GetDelayProfile(), "a profile that is not set reads as none")
-	assert.Equal(t, "The Wire", got.GetTitle())
-	assert.Equal(t, "HBO", got.GetNetwork())
-	assert.Equal(t, "ended", got.GetRunStatus())
-	assert.Equal(t, "tt0306414", got.GetExternalIds()["imdb"])
+	md := got.GetMetadata()
+	assert.Equal(t, "The Wire", md.GetTitle())
+	assert.Equal(t, "HBO", md.GetNetwork())
+	assert.Equal(t, "ended", md.GetStatus())
+	assert.Equal(t, "tt0306414", md.GetExternalIds()["imdb"])
+	require.Len(t, md.GetSeasonTitles(), 2)
 	assert.Equal(t, "9", got.GetVersion())
 	st := got.GetState()
 	assert.Equal(t, pb.SeriesPhase_SERIES_PHASE_READY, st.GetPhase())
 	assert.Equal(t, int32(12), st.GetMissingEpisodeCount())
 	assert.Equal(t, next.Unix(), st.GetNextAiring().GetSeconds())
 	assert.True(t, st.GetDeleteRequested())
+	assert.False(t, st.GetDeleteFiles(), "the records alone")
+	assert.Equal(t, int32(2), st.GetGrabsPending())
+	require.Len(t, st.GetDownloads(), 1, "a series holds its episodes' grabs")
+	assert.Equal(t, "The.Wire.S01.1080p.BluRay", st.GetDownloads()[0].GetTitle())
+	assert.Equal(t, pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, st.GetDownloads()[0].GetPhase())
+	assert.Equal(t, "sha256:wire", st.GetArtwork()[0].GetDigest())
+	search := st.GetSeasonSearch()
+	assert.Equal(t, "the-wire-abc", search.GetRequest().GetName())
+	require.Len(t, search.GetSeasons(), 1)
+	assert.Equal(t, "Answered", search.GetSeasons()[0].GetPhase())
+	assert.Equal(t, int32(3), search.GetSeasons()[0].GetApproved())
+	// Its own seasons are what a person set; the seasons as they stand
+	// are a view of the Series (ListSeasons).
+	require.Len(t, got.GetSeasons(), 3)
+	assert.Equal(t, int32(2), got.GetSeasons()[0].GetNumber())
+	assert.Nil(t, got.GetSeasons()[2].Monitored, "a season named without a word")
+	require.Len(t, st.GetSeasons(), 2)
 
-	seasons := got.GetSeasons()
+	seasons := Seasons(m)
 	require.Len(t, seasons, 3, "seasons 1 and 2 the Series counts, and 5 a person set; the provider's title alone makes none")
 	one, two, five := seasons[0], seasons[1], seasons[2]
 	assert.Equal(t, []int32{1, 2, 5}, []int32{one.GetNumber(), two.GetNumber(), five.GetNumber()}, "in order")
@@ -103,76 +135,65 @@ func TestASeriesMapsToItsMessageWithItsSeasons(t *testing.T) {
 	assert.Zero(t, five.GetEpisodeCount())
 
 	// A Series the provider has not answered for yet.
-	bare := Series(&catalogv1.Series{ObjectMeta: metav1.ObjectMeta{Name: "new"}, Spec: catalogv1.SeriesSpec{TvdbID: 1}})
-	assert.Empty(t, bare.GetTitle())
-	assert.Empty(t, bare.GetSeasons())
+	fresh := &catalogv1.Series{ObjectMeta: metav1.ObjectMeta{Name: "new"}, Spec: catalogv1.SeriesSpec{TvdbID: 1}}
+	bare := Shows.Message(fresh)
+	assert.Empty(t, bare.GetMetadata().GetTitle())
+	assert.Empty(t, Seasons(fresh))
 	assert.Equal(t, pb.SeriesPhase_SERIES_PHASE_UNSPECIFIED, bare.GetState().GetPhase())
 }
 
-// A new Series carries what a person sets and nothing a controller
-// writes; an enum left unspecified leaves the kind's default.
+// A new Series is made from what a person sets, each setting its spec
+// leaf, under the name made of its title and its TVDB id; an enum left
+// unspecified leaves the kind's default, and what only a provider or a
+// controller writes makes nothing.
 func TestANewSeriesCarriesOnlyWhatAPersonSets(t *testing.T) {
-	m, err := NewSeries(&pb.Series{
-		Title: "The Wire", TvdbId: 79126, Monitored: true, QualityProfile: "hd", RootFolder: "tv",
-		EpisodeOrder: pb.EpisodeOrder_EPISODE_ORDER_ABSOLUTE, Folder: "The Wire", Tags: []string{"hbo"},
-	}, "media", "the-wire-79126")
+	msg := &pb.Series{
+		TvdbId: 79126, Monitored: ptr.To(true), QualityProfile: "hd", RootFolder: "tv",
+		EpisodeOrder: pb.EpisodeOrder_EPISODE_ORDER_ABSOLUTE, Folder: ptr.To("The Wire"), Tags: []string{"hbo"},
+		Seasons:     []*pb.SeasonSpec{{Number: 1, Monitored: ptr.To(false)}},
+		AspectRatio: "fullscreen",
+		Metadata:    &pb.SeriesMetadata{Title: "The Wire", Network: "HBO"},
+		State:       &pb.SeriesState{EpisodeCount: 3},
+	}
+	name, err := SeriesName(msg)
 	require.NoError(t, err)
-	assert.Equal(t, "Series", m.Kind)
+	assert.Equal(t, names.Series("The Wire", 79126), name)
+	m, err := Shows.Named(msg, "media", name)
+	require.NoError(t, err)
 	assert.Equal(t, "media", m.Namespace)
 	assert.Equal(t, catalogv1.SeriesSpec{
-		TvdbID: 79126, Monitored: ptr.To(true), SeasonFolder: ptr.To(false), EpisodeOrder: catalogv1.EpisodeOrderAbsolute,
+		TvdbID: 79126, Monitored: ptr.To(true), EpisodeOrder: catalogv1.EpisodeOrderAbsolute,
 		QualityProfileRef: "hd", RootFolderRef: "tv", Folder: ptr.To("The Wire"), Tags: []string{"hbo"},
+		Seasons: []catalogv1.SeasonSpec{{Number: 1, Monitored: ptr.To(false)}}, AspectRatio: catalogv1.AspectRatioFullscreen,
 	}, m.Spec, "no series type: the kind's default stands")
-	assert.Equal(t, catalogv1.SeriesStatus{}, m.Status)
+	assert.Equal(t, catalogv1.SeriesStatus{}, m.Status, "its metadata and its state are no one's to set")
 
-	for name, p := range map[string]*pb.Series{
-		"a state":          {TvdbId: 1, State: &pb.SeriesState{EpisodeCount: 3}},
-		"seasons":          {TvdbId: 1, Seasons: []*pb.Season{{Number: 1}}},
-		"the provider's":   {TvdbId: 1, Network: "HBO"},
-		"a version":        {TvdbId: 1, Version: "3"},
-		"no TVDB id":       {Title: "X"},
-		"no such type":     {TvdbId: 1, SeriesType: pb.SeriesType(42)},
-		"no such ordering": {TvdbId: 1, EpisodeOrder: pb.EpisodeOrder(42)},
-	} {
-		_, err := NewSeries(p, "media", "x")
-		assert.True(t, apierrors.IsBadRequest(err), "%s: %v", name, err)
-	}
+	_, err = SeriesName(&pb.Series{Metadata: &pb.SeriesMetadata{Title: "X"}})
+	assert.True(t, apierrors.IsBadRequest(err), "a series is added by its TVDB id: %v", err)
+	_, err = SeriesName(&pb.Series{TvdbId: 1})
+	assert.True(t, apierrors.IsBadRequest(err), "a title to name it by: %v", err)
+	_, err = Shows.Named(&pb.Series{TvdbId: 1, SeriesType: pb.SeriesType(42)}, "media", "x")
+	assert.Error(t, err, "a type that is none")
 }
 
-// An update of a Series is a merge patch of the spec leaves its mask names.
-func TestASeriesUpdateIsAPatchOfTheSpecLeavesItsMaskNames(t *testing.T) {
-	p := &pb.Series{
-		Id: "the-wire", Monitored: true, SeasonFolder: false, SeriesType: pb.SeriesType_SERIES_TYPE_DAILY,
-		EpisodeOrder: pb.EpisodeOrder_EPISODE_ORDER_DVD, TranscodeProfile: "", Folder: "The Wire", Version: "12",
-		RootFolder: "elsewhere",
+// An update of a Series sets the settings its mask names and keeps every
+// other.
+func TestASeriesUpdateSetsTheSettingsItsMaskNames(t *testing.T) {
+	m := &catalogv1.Series{Spec: catalogv1.SeriesSpec{
+		TvdbID: 79126, Monitored: ptr.To(false), SeriesType: catalogv1.SeriesTypeStandard, QualityProfileRef: "hd", RootFolderRef: "tv",
+		TranscodeProfileRef: ptr.To("hevc"), Tags: []string{"hbo"}, Seasons: []catalogv1.SeasonSpec{{Number: 1, Monitored: ptr.To(false)}},
+	}}
+	msg := &pb.Series{
+		Id: "the-wire", Monitored: ptr.To(true), SeriesType: pb.SeriesType_SERIES_TYPE_DAILY,
+		EpisodeOrder: pb.EpisodeOrder_EPISODE_ORDER_DVD, Folder: ptr.To("The Wire"), RootFolder: "elsewhere",
 	}
-	patch, err := SeriesPatch(p, []string{"monitored", "season_folder", "series_type", "episode_order", "transcode_profile", "folder", "tags"})
-	require.NoError(t, err)
-	var got map[string]any
-	require.NoError(t, json.Unmarshal(patch, &got))
-	assert.Equal(t, map[string]any{
-		"metadata": map[string]any{"resourceVersion": "12"},
-		"spec": map[string]any{
-			"monitored": true, "seasonFolder": false, "seriesType": "daily", "episodeOrder": "dvd",
-			"transcodeProfileRef": nil, "folder": "The Wire", "tags": nil,
-		},
-	}, got)
-
-	for name, tc := range map[string]struct {
-		p    *pb.Series
-		mask []string
-	}{
-		"no mask":                {p, nil},
-		"the provider's":         {p, []string{"network"}},
-		"the TVDB id":            {p, []string{"tvdb_id"}},
-		"its seasons":            {p, []string{"seasons"}},
-		"no root folder":         {&pb.Series{Id: "x"}, []string{"root_folder"}},
-		"a type left unset":      {&pb.Series{Id: "x"}, []string{"series_type"}},
-		"an ordering left unset": {&pb.Series{Id: "x"}, []string{"episode_order"}},
-	} {
-		_, err := SeriesPatch(tc.p, tc.mask)
-		assert.True(t, apierrors.IsBadRequest(err), "%s: %v", name, err)
-	}
+	require.NoError(t, Shows.ApplyMasked(msg, m, []string{"monitored", "series_type", "episode_order", "transcode_profile", "folder", "tags"}))
+	assert.Equal(t, catalogv1.SeriesSpec{
+		TvdbID: 79126, Monitored: ptr.To(true), SeriesType: catalogv1.SeriesTypeDaily, EpisodeOrder: catalogv1.EpisodeOrderDVD,
+		QualityProfileRef: "hd", RootFolderRef: "tv", Folder: ptr.To("The Wire"),
+		Seasons: []catalogv1.SeasonSpec{{Number: 1, Monitored: ptr.To(false)}},
+	}, m.Spec, "the named settings set -- a profile and the tags named and unset are cleared -- and its root folder and seasons kept")
+	assert.Error(t, Shows.ApplyMasked(msg, m, []string{"network"}), "what is no setting is not named")
 }
 
 // A season's monitoring is the Series' whole list of seasons with that one
@@ -197,7 +218,8 @@ func TestASeasonIsSetInTheSeriesListOfSeasons(t *testing.T) {
 	assert.JSONEq(t, `{"spec":{"seasons":[{"number":0,"monitored":true}]}}`, string(patch))
 }
 
-// An episode maps to one message with its file.
+// An episode maps to one message: its settings, what the provider says of
+// it, and where it stands.
 func TestAnEpisodeMapsToItsMessage(t *testing.T) {
 	aired := metav1.NewTime(time.Date(2002, 6, 2, 0, 0, 0, 0, time.UTC))
 	e := &catalogv1.Episode{
@@ -209,7 +231,9 @@ func TestAnEpisodeMapsToItsMessage(t *testing.T) {
 			CutoffReason: "below the cutoff", DownloadPhase: commonv1.DownloadPhaseDownloading,
 		},
 	}
-	got := Episode(e, []*catalogv1.MediaFile{{ObjectMeta: metav1.ObjectMeta{Name: "f"}, Spec: catalogv1.MediaFileSpec{Path: "/data/x.mp4", SizeBytes: 5}}})
+	e.Status.PendingGrab = &catalogv1.PendingGrab{}
+	e.Status.FinaleType = "season"
+	got := Episodes.Message(e)
 	assert.Equal(t, "the-wire-s01e01", got.GetId())
 	assert.Equal(t, "the-wire", got.GetSeries())
 	assert.Equal(t, []int32{1, 1}, []int32{got.GetSeasonNumber(), got.GetEpisodeNumber()})
@@ -225,10 +249,11 @@ func TestAnEpisodeMapsToItsMessage(t *testing.T) {
 	assert.Equal(t, int32(720), st.GetFileQuality().GetResolution())
 	assert.Equal(t, "below the cutoff", st.GetCutoffReason())
 	assert.Equal(t, pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, st.GetDownloadPhase())
-	require.Len(t, got.GetFiles(), 1)
-	assert.Equal(t, "/data/x.mp4", got.GetFiles()[0].GetPath())
+	assert.True(t, st.GetGrabPending())
+	assert.Equal(t, "season", got.GetFinaleType())
+	assert.Empty(t, got.GetFiles(), "its file is joined to it by the service")
 
-	bare := Episode(&catalogv1.Episode{}, nil)
+	bare := Episodes.Message(&catalogv1.Episode{})
 	assert.Nil(t, bare.AbsoluteNumber, "an episode with no absolute number has none, not number 0")
 	assert.Nil(t, bare.GetState().GetFileQuality())
 	assert.Empty(t, bare.GetFiles())

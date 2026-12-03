@@ -23,10 +23,10 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // What a page reads of the manager's data service (ADR-0028,
@@ -34,30 +34,20 @@ import (
 // resource from a cache of the cluster. The pages move here one at a time.
 
 // enum is a value of one of the service's enums.
-type enum interface {
-	Descriptor() protoreflect.EnumDescriptor
-	Number() protoreflect.EnumNumber
-}
+type enum = projection.Enum
 
-// word is an enum's value as the pages and the library's objects name it:
-// its name without its type's prefix, in camel case
-// (SEARCH_PHASE_COMPLETED is "Completed", EPISODE_PHASE_CUTOFF_UNMET
-// "CutoffUnmet"), and "" for the unspecified value and for a number that
-// is no value.
-func word(e enum) string {
-	values := e.Descriptor().Values()
-	v := values.ByNumber(e.Number())
-	if v == nil || v.Number() == 0 {
+// word is an enum's value as the pages and the library's objects name it
+// (projection.Word).
+func word(e enum) string { return projection.Word(e) }
+
+// camel is an enum's value as a setting written in lower camel case names
+// it ("yesAndRightToLeft").
+func camel(e enum) string {
+	w := word(e)
+	if w == "" {
 		return ""
 	}
-	prefix := strings.TrimSuffix(string(values.ByNumber(0).Name()), "UNSPECIFIED")
-	var b strings.Builder
-	for part := range strings.SplitSeq(strings.TrimPrefix(string(v.Name()), prefix), "_") {
-		if part != "" {
-			b.WriteString(part[:1] + strings.ToLower(part[1:]))
-		}
-	}
-	return b.String()
+	return strings.ToLower(w[:1]) + w[1:]
 }
 
 // lower is an enum's value as a route and a lower-case setting name it

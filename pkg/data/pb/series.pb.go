@@ -327,55 +327,253 @@ func (SeriesOrder) EnumDescriptor() ([]byte, []int) {
 	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{4}
 }
 
-// Series is one show in the library.
+// SeasonSpec is what a person set for one season of a Series.
+type SeasonSpec struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Number        int32                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
+	Monitored     *bool                  `protobuf:"varint,2,opt,name=monitored,proto3,oneof" json:"monitored,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonSpec) Reset() {
+	*x = SeasonSpec{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonSpec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonSpec) ProtoMessage() {}
+
+func (x *SeasonSpec) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonSpec.ProtoReflect.Descriptor instead.
+func (*SeasonSpec) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *SeasonSpec) GetNumber() int32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *SeasonSpec) GetMonitored() bool {
+	if x != nil && x.Monitored != nil {
+		return *x.Monitored
+	}
+	return false
+}
+
+// SeasonAspectRatio is the shape one season is kept in, where it is not
+// the Series'.
+type SeasonAspectRatio struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Number        int32                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
+	AspectRatio   string                 `protobuf:"bytes,2,opt,name=aspect_ratio,json=aspectRatio,proto3" json:"aspect_ratio,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonAspectRatio) Reset() {
+	*x = SeasonAspectRatio{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonAspectRatio) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonAspectRatio) ProtoMessage() {}
+
+func (x *SeasonAspectRatio) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonAspectRatio.ProtoReflect.Descriptor instead.
+func (*SeasonAspectRatio) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *SeasonAspectRatio) GetNumber() int32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *SeasonAspectRatio) GetAspectRatio() string {
+	if x != nil {
+		return x.AspectRatio
+	}
+	return ""
+}
+
+// SeriesAddOptions say what is done once with a Series that was just
+// added.
+type SeriesAddOptions struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// monitor is which episodes are monitored at first: "all", "future",
+	// "missing", "existing", "firstSeason", "lastSeason", "pilot", "recent",
+	// "monitorSpecials", "unmonitorSpecials", "none" or "skip".
+	Monitor                    string `protobuf:"bytes,1,opt,name=monitor,proto3" json:"monitor,omitempty"`
+	IgnoreEpisodesWithFiles    bool   `protobuf:"varint,2,opt,name=ignore_episodes_with_files,json=ignoreEpisodesWithFiles,proto3" json:"ignore_episodes_with_files,omitempty"`
+	IgnoreEpisodesWithoutFiles bool   `protobuf:"varint,3,opt,name=ignore_episodes_without_files,json=ignoreEpisodesWithoutFiles,proto3" json:"ignore_episodes_without_files,omitempty"`
+	SearchForMissing           *bool  `protobuf:"varint,4,opt,name=search_for_missing,json=searchForMissing,proto3,oneof" json:"search_for_missing,omitempty"`
+	SearchForCutoffUnmet       *bool  `protobuf:"varint,5,opt,name=search_for_cutoff_unmet,json=searchForCutoffUnmet,proto3,oneof" json:"search_for_cutoff_unmet,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
+}
+
+func (x *SeriesAddOptions) Reset() {
+	*x = SeriesAddOptions{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeriesAddOptions) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeriesAddOptions) ProtoMessage() {}
+
+func (x *SeriesAddOptions) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeriesAddOptions.ProtoReflect.Descriptor instead.
+func (*SeriesAddOptions) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *SeriesAddOptions) GetMonitor() string {
+	if x != nil {
+		return x.Monitor
+	}
+	return ""
+}
+
+func (x *SeriesAddOptions) GetIgnoreEpisodesWithFiles() bool {
+	if x != nil {
+		return x.IgnoreEpisodesWithFiles
+	}
+	return false
+}
+
+func (x *SeriesAddOptions) GetIgnoreEpisodesWithoutFiles() bool {
+	if x != nil {
+		return x.IgnoreEpisodesWithoutFiles
+	}
+	return false
+}
+
+func (x *SeriesAddOptions) GetSearchForMissing() bool {
+	if x != nil && x.SearchForMissing != nil {
+		return *x.SearchForMissing
+	}
+	return false
+}
+
+func (x *SeriesAddOptions) GetSearchForCutoffUnmet() bool {
+	if x != nil && x.SearchForCutoffUnmet != nil {
+		return *x.SearchForCutoffUnmet
+	}
+	return false
+}
+
+// Series is one show in the library: what a person set for it, what its
+// metadata provider says of it, and where it stands. Its own fields are
+// its settings.
 type Series struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id names the Series. It is given at creation, or made from the title
 	// and the TVDB id, and never changes.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// What a person sets. tvdb_id is set at creation and never changes.
-	TvdbId     int64      `protobuf:"varint,2,opt,name=tvdb_id,json=tvdbId,proto3" json:"tvdb_id,omitempty"`
-	SeriesType SeriesType `protobuf:"varint,3,opt,name=series_type,json=seriesType,proto3,enum=clustarr.v1.SeriesType" json:"series_type,omitempty"`
-	Monitored  bool       `protobuf:"varint,4,opt,name=monitored,proto3" json:"monitored,omitempty"`
-	// season_folder keeps each season's files in a folder of its own.
-	SeasonFolder     bool         `protobuf:"varint,5,opt,name=season_folder,json=seasonFolder,proto3" json:"season_folder,omitempty"`
-	EpisodeOrder     EpisodeOrder `protobuf:"varint,6,opt,name=episode_order,json=episodeOrder,proto3,enum=clustarr.v1.EpisodeOrder" json:"episode_order,omitempty"`
-	QualityProfile   string       `protobuf:"bytes,7,opt,name=quality_profile,json=qualityProfile,proto3" json:"quality_profile,omitempty"`
-	RootFolder       string       `protobuf:"bytes,8,opt,name=root_folder,json=rootFolder,proto3" json:"root_folder,omitempty"`
-	DelayProfile     string       `protobuf:"bytes,9,opt,name=delay_profile,json=delayProfile,proto3" json:"delay_profile,omitempty"`
-	TranscodeProfile string       `protobuf:"bytes,10,opt,name=transcode_profile,json=transcodeProfile,proto3" json:"transcode_profile,omitempty"`
-	SubtitleProfile  string       `protobuf:"bytes,11,opt,name=subtitle_profile,json=subtitleProfile,proto3" json:"subtitle_profile,omitempty"`
-	Folder           string       `protobuf:"bytes,12,opt,name=folder,proto3" json:"folder,omitempty"`
-	Tags             []string     `protobuf:"bytes,13,rep,name=tags,proto3" json:"tags,omitempty"`
-	// What the metadata provider says. Output only.
-	Title     string `protobuf:"bytes,20,opt,name=title,proto3" json:"title,omitempty"`
-	SortTitle string `protobuf:"bytes,21,opt,name=sort_title,json=sortTitle,proto3" json:"sort_title,omitempty"`
-	Year      int32  `protobuf:"varint,22,opt,name=year,proto3" json:"year,omitempty"`
-	Overview  string `protobuf:"bytes,23,opt,name=overview,proto3" json:"overview,omitempty"`
-	Network   string `protobuf:"bytes,24,opt,name=network,proto3" json:"network,omitempty"`
-	// air_time is the time of day it airs, as its network gives it.
-	AirTime        string   `protobuf:"bytes,25,opt,name=air_time,json=airTime,proto3" json:"air_time,omitempty"`
-	RuntimeMinutes int32    `protobuf:"varint,26,opt,name=runtime_minutes,json=runtimeMinutes,proto3" json:"runtime_minutes,omitempty"`
-	Genres         []string `protobuf:"bytes,27,rep,name=genres,proto3" json:"genres,omitempty"`
-	Certification  string   `protobuf:"bytes,28,opt,name=certification,proto3" json:"certification,omitempty"`
-	// run_status is "continuing", "ended" or "upcoming".
-	RunStatus           string                 `protobuf:"bytes,29,opt,name=run_status,json=runStatus,proto3" json:"run_status,omitempty"`
-	FirstAired          *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=first_aired,json=firstAired,proto3" json:"first_aired,omitempty"`
-	ExternalIds         map[string]string      `protobuf:"bytes,31,rep,name=external_ids,json=externalIds,proto3" json:"external_ids,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Images              []*Image               `protobuf:"bytes,32,rep,name=images,proto3" json:"images,omitempty"`
-	MetadataRefreshedAt *timestamppb.Timestamp `protobuf:"bytes,33,opt,name=metadata_refreshed_at,json=metadataRefreshedAt,proto3" json:"metadata_refreshed_at,omitempty"`
-	// Where it stands, and its seasons. Output only.
-	State         *SeriesState           `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
-	Seasons       []*Season              `protobuf:"bytes,41,rep,name=seasons,proto3" json:"seasons,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	Version       string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	Id              string             `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	TvdbId          int64              `protobuf:"varint,2,opt,name=tvdb_id,json=tvdbId,proto3" json:"tvdb_id,omitempty"`
+	SeriesType      SeriesType         `protobuf:"varint,3,opt,name=series_type,json=seriesType,proto3,enum=clustarr.v1.SeriesType" json:"series_type,omitempty"`
+	Monitored       *bool              `protobuf:"varint,4,opt,name=monitored,proto3,oneof" json:"monitored,omitempty"`
+	MonitorNewItems MonitorNewChildren `protobuf:"varint,5,opt,name=monitor_new_items,json=monitorNewItems,proto3,enum=clustarr.v1.MonitorNewChildren" json:"monitor_new_items,omitempty"`
+	// seasons are the seasons a person set something for; ListSeasons
+	// answers every season as it stands.
+	Seasons []*SeasonSpec `protobuf:"bytes,6,rep,name=seasons,proto3" json:"seasons,omitempty"`
+	// aspect_ratio is the shape the Series' video is kept in ("widescreen",
+	// "fullscreen" or "any"), and aspect_ratio_fix what is done with a file
+	// of another.
+	AspectRatio        string               `protobuf:"bytes,7,opt,name=aspect_ratio,json=aspectRatio,proto3" json:"aspect_ratio,omitempty"`
+	AspectRatioFix     string               `protobuf:"bytes,8,opt,name=aspect_ratio_fix,json=aspectRatioFix,proto3" json:"aspect_ratio_fix,omitempty"`
+	SeasonAspectRatios []*SeasonAspectRatio `protobuf:"bytes,9,rep,name=season_aspect_ratios,json=seasonAspectRatios,proto3" json:"season_aspect_ratios,omitempty"`
+	SeasonFolder       *bool                `protobuf:"varint,10,opt,name=season_folder,json=seasonFolder,proto3,oneof" json:"season_folder,omitempty"`
+	EpisodeOrder       EpisodeOrder         `protobuf:"varint,11,opt,name=episode_order,json=episodeOrder,proto3,enum=clustarr.v1.EpisodeOrder" json:"episode_order,omitempty"`
+	QualityProfile     string               `protobuf:"bytes,12,opt,name=quality_profile,json=qualityProfile,proto3" json:"quality_profile,omitempty"`
+	RootFolder         string               `protobuf:"bytes,13,opt,name=root_folder,json=rootFolder,proto3" json:"root_folder,omitempty"`
+	DelayProfile       *string              `protobuf:"bytes,14,opt,name=delay_profile,json=delayProfile,proto3,oneof" json:"delay_profile,omitempty"`
+	TranscodeProfile   *string              `protobuf:"bytes,15,opt,name=transcode_profile,json=transcodeProfile,proto3,oneof" json:"transcode_profile,omitempty"`
+	SubtitleProfile    *string              `protobuf:"bytes,16,opt,name=subtitle_profile,json=subtitleProfile,proto3,oneof" json:"subtitle_profile,omitempty"`
+	// folder pins the Series' folder under its root folder.
+	Folder     *string           `protobuf:"bytes,17,opt,name=folder,proto3,oneof" json:"folder,omitempty"`
+	AddOptions *SeriesAddOptions `protobuf:"bytes,18,opt,name=add_options,json=addOptions,proto3" json:"add_options,omitempty"`
+	Tags       []string          `protobuf:"bytes,19,rep,name=tags,proto3" json:"tags,omitempty"`
+	Source     *AddSource        `protobuf:"bytes,20,opt,name=source,proto3" json:"source,omitempty"`
+	// artwork and season_artwork are images a person chose in place of the
+	// provider's.
+	Artwork       []*ArtworkOverride       `protobuf:"bytes,21,rep,name=artwork,proto3" json:"artwork,omitempty"`
+	SeasonArtwork []*SeasonArtworkOverride `protobuf:"bytes,22,rep,name=season_artwork,json=seasonArtwork,proto3" json:"season_artwork,omitempty"`
+	// image_set says whether a set of images is looked for of itself
+	// ("auto") or not ("none"); image_set_id pins one set.
+	ImageSet   string `protobuf:"bytes,23,opt,name=image_set,json=imageSet,proto3" json:"image_set,omitempty"`
+	ImageSetId string `protobuf:"bytes,24,opt,name=image_set_id,json=imageSetId,proto3" json:"image_set_id,omitempty"`
+	// metadata is what the Series' provider says of it. Output only.
+	Metadata *SeriesMetadata `protobuf:"bytes,30,opt,name=metadata,proto3" json:"metadata,omitempty"`
+	// state is output only.
+	State     *SeriesState           `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// version is the version read; an update that carries it is refused
+	// when the Series has changed since.
+	Version string `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	// uid is the Series' lasting id: what its artwork is kept under. Output
+	// only.
+	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Series) Reset() {
 	*x = Series{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[0]
+	mi := &file_clustarr_v1_series_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -387,7 +585,7 @@ func (x *Series) String() string {
 func (*Series) ProtoMessage() {}
 
 func (x *Series) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[0]
+	mi := &file_clustarr_v1_series_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -400,7 +598,7 @@ func (x *Series) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Series.ProtoReflect.Descriptor instead.
 func (*Series) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{0}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Series) GetId() string {
@@ -425,15 +623,50 @@ func (x *Series) GetSeriesType() SeriesType {
 }
 
 func (x *Series) GetMonitored() bool {
-	if x != nil {
-		return x.Monitored
+	if x != nil && x.Monitored != nil {
+		return *x.Monitored
 	}
 	return false
 }
 
-func (x *Series) GetSeasonFolder() bool {
+func (x *Series) GetMonitorNewItems() MonitorNewChildren {
 	if x != nil {
-		return x.SeasonFolder
+		return x.MonitorNewItems
+	}
+	return MonitorNewChildren_MONITOR_NEW_CHILDREN_UNSPECIFIED
+}
+
+func (x *Series) GetSeasons() []*SeasonSpec {
+	if x != nil {
+		return x.Seasons
+	}
+	return nil
+}
+
+func (x *Series) GetAspectRatio() string {
+	if x != nil {
+		return x.AspectRatio
+	}
+	return ""
+}
+
+func (x *Series) GetAspectRatioFix() string {
+	if x != nil {
+		return x.AspectRatioFix
+	}
+	return ""
+}
+
+func (x *Series) GetSeasonAspectRatios() []*SeasonAspectRatio {
+	if x != nil {
+		return x.SeasonAspectRatios
+	}
+	return nil
+}
+
+func (x *Series) GetSeasonFolder() bool {
+	if x != nil && x.SeasonFolder != nil {
+		return *x.SeasonFolder
 	}
 	return false
 }
@@ -460,31 +693,38 @@ func (x *Series) GetRootFolder() string {
 }
 
 func (x *Series) GetDelayProfile() string {
-	if x != nil {
-		return x.DelayProfile
+	if x != nil && x.DelayProfile != nil {
+		return *x.DelayProfile
 	}
 	return ""
 }
 
 func (x *Series) GetTranscodeProfile() string {
-	if x != nil {
-		return x.TranscodeProfile
+	if x != nil && x.TranscodeProfile != nil {
+		return *x.TranscodeProfile
 	}
 	return ""
 }
 
 func (x *Series) GetSubtitleProfile() string {
-	if x != nil {
-		return x.SubtitleProfile
+	if x != nil && x.SubtitleProfile != nil {
+		return *x.SubtitleProfile
 	}
 	return ""
 }
 
 func (x *Series) GetFolder() string {
-	if x != nil {
-		return x.Folder
+	if x != nil && x.Folder != nil {
+		return *x.Folder
 	}
 	return ""
+}
+
+func (x *Series) GetAddOptions() *SeriesAddOptions {
+	if x != nil {
+		return x.AddOptions
+	}
+	return nil
 }
 
 func (x *Series) GetTags() []string {
@@ -494,100 +734,44 @@ func (x *Series) GetTags() []string {
 	return nil
 }
 
-func (x *Series) GetTitle() string {
+func (x *Series) GetSource() *AddSource {
 	if x != nil {
-		return x.Title
-	}
-	return ""
-}
-
-func (x *Series) GetSortTitle() string {
-	if x != nil {
-		return x.SortTitle
-	}
-	return ""
-}
-
-func (x *Series) GetYear() int32 {
-	if x != nil {
-		return x.Year
-	}
-	return 0
-}
-
-func (x *Series) GetOverview() string {
-	if x != nil {
-		return x.Overview
-	}
-	return ""
-}
-
-func (x *Series) GetNetwork() string {
-	if x != nil {
-		return x.Network
-	}
-	return ""
-}
-
-func (x *Series) GetAirTime() string {
-	if x != nil {
-		return x.AirTime
-	}
-	return ""
-}
-
-func (x *Series) GetRuntimeMinutes() int32 {
-	if x != nil {
-		return x.RuntimeMinutes
-	}
-	return 0
-}
-
-func (x *Series) GetGenres() []string {
-	if x != nil {
-		return x.Genres
+		return x.Source
 	}
 	return nil
 }
 
-func (x *Series) GetCertification() string {
+func (x *Series) GetArtwork() []*ArtworkOverride {
 	if x != nil {
-		return x.Certification
+		return x.Artwork
+	}
+	return nil
+}
+
+func (x *Series) GetSeasonArtwork() []*SeasonArtworkOverride {
+	if x != nil {
+		return x.SeasonArtwork
+	}
+	return nil
+}
+
+func (x *Series) GetImageSet() string {
+	if x != nil {
+		return x.ImageSet
 	}
 	return ""
 }
 
-func (x *Series) GetRunStatus() string {
+func (x *Series) GetImageSetId() string {
 	if x != nil {
-		return x.RunStatus
+		return x.ImageSetId
 	}
 	return ""
 }
 
-func (x *Series) GetFirstAired() *timestamppb.Timestamp {
+func (x *Series) GetMetadata() *SeriesMetadata {
 	if x != nil {
-		return x.FirstAired
-	}
-	return nil
-}
-
-func (x *Series) GetExternalIds() map[string]string {
-	if x != nil {
-		return x.ExternalIds
-	}
-	return nil
-}
-
-func (x *Series) GetImages() []*Image {
-	if x != nil {
-		return x.Images
-	}
-	return nil
-}
-
-func (x *Series) GetMetadataRefreshedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.MetadataRefreshedAt
+		return x.Metadata
 	}
 	return nil
 }
@@ -595,13 +779,6 @@ func (x *Series) GetMetadataRefreshedAt() *timestamppb.Timestamp {
 func (x *Series) GetState() *SeriesState {
 	if x != nil {
 		return x.State
-	}
-	return nil
-}
-
-func (x *Series) GetSeasons() []*Season {
-	if x != nil {
-		return x.Seasons
 	}
 	return nil
 }
@@ -620,28 +797,798 @@ func (x *Series) GetVersion() string {
 	return ""
 }
 
+func (x *Series) GetUid() string {
+	if x != nil {
+		return x.Uid
+	}
+	return ""
+}
+
+// AltTitle is another title a Series is known by, for one season of scene
+// releases when it names one.
+type AltTitle struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	SceneSeason   *int32                 `protobuf:"varint,2,opt,name=scene_season,json=sceneSeason,proto3,oneof" json:"scene_season,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AltTitle) Reset() {
+	*x = AltTitle{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AltTitle) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AltTitle) ProtoMessage() {}
+
+func (x *AltTitle) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AltTitle.ProtoReflect.Descriptor instead.
+func (*AltTitle) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *AltTitle) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *AltTitle) GetSceneSeason() int32 {
+	if x != nil && x.SceneSeason != nil {
+		return *x.SceneSeason
+	}
+	return 0
+}
+
+// SeasonImage is an image the provider has of one season.
+type SeasonImage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Season        int32                  `protobuf:"varint,1,opt,name=season,proto3" json:"season,omitempty"`
+	Type          string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
+	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	Order         string                 `protobuf:"bytes,4,opt,name=order,proto3" json:"order,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonImage) Reset() {
+	*x = SeasonImage{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonImage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonImage) ProtoMessage() {}
+
+func (x *SeasonImage) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonImage.ProtoReflect.Descriptor instead.
+func (*SeasonImage) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *SeasonImage) GetSeason() int32 {
+	if x != nil {
+		return x.Season
+	}
+	return 0
+}
+
+func (x *SeasonImage) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *SeasonImage) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *SeasonImage) GetOrder() string {
+	if x != nil {
+		return x.Order
+	}
+	return ""
+}
+
+// PlexSeasonRef is the id Plex knows one season by.
+type PlexSeasonRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Number        int32                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlexSeasonRef) Reset() {
+	*x = PlexSeasonRef{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlexSeasonRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlexSeasonRef) ProtoMessage() {}
+
+func (x *PlexSeasonRef) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlexSeasonRef.ProtoReflect.Descriptor instead.
+func (*PlexSeasonRef) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *PlexSeasonRef) GetNumber() int32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *PlexSeasonRef) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// SeasonTypeRef is one order the provider numbers a Series' seasons in.
+type SeasonTypeRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonTypeRef) Reset() {
+	*x = SeasonTypeRef{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonTypeRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonTypeRef) ProtoMessage() {}
+
+func (x *SeasonTypeRef) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonTypeRef.ProtoReflect.Descriptor instead.
+func (*SeasonTypeRef) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SeasonTypeRef) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SeasonTypeRef) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// SeasonTitle is a season's own name, in one order of seasons.
+type SeasonTitle struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Season        int32                  `protobuf:"varint,1,opt,name=season,proto3" json:"season,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	OriginalTitle string                 `protobuf:"bytes,3,opt,name=original_title,json=originalTitle,proto3" json:"original_title,omitempty"`
+	Order         string                 `protobuf:"bytes,4,opt,name=order,proto3" json:"order,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonTitle) Reset() {
+	*x = SeasonTitle{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonTitle) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonTitle) ProtoMessage() {}
+
+func (x *SeasonTitle) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonTitle.ProtoReflect.Descriptor instead.
+func (*SeasonTitle) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SeasonTitle) GetSeason() int32 {
+	if x != nil {
+		return x.Season
+	}
+	return 0
+}
+
+func (x *SeasonTitle) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SeasonTitle) GetOriginalTitle() string {
+	if x != nil {
+		return x.OriginalTitle
+	}
+	return ""
+}
+
+func (x *SeasonTitle) GetOrder() string {
+	if x != nil {
+		return x.Order
+	}
+	return ""
+}
+
+// SeriesMetadata is what a Series' provider says of it.
+type SeriesMetadata struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Title                string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	SortTitle            string                 `protobuf:"bytes,2,opt,name=sort_title,json=sortTitle,proto3" json:"sort_title,omitempty"`
+	Network              string                 `protobuf:"bytes,3,opt,name=network,proto3" json:"network,omitempty"`
+	AirTime              string                 `protobuf:"bytes,4,opt,name=air_time,json=airTime,proto3" json:"air_time,omitempty"`
+	Overview             string                 `protobuf:"bytes,5,opt,name=overview,proto3" json:"overview,omitempty"`
+	Certification        string                 `protobuf:"bytes,6,opt,name=certification,proto3" json:"certification,omitempty"`
+	Language             string                 `protobuf:"bytes,7,opt,name=language,proto3" json:"language,omitempty"`
+	CertificationCountry string                 `protobuf:"bytes,8,opt,name=certification_country,json=certificationCountry,proto3" json:"certification_country,omitempty"`
+	OriginalLanguage     string                 `protobuf:"bytes,9,opt,name=original_language,json=originalLanguage,proto3" json:"original_language,omitempty"`
+	Year                 int32                  `protobuf:"varint,10,opt,name=year,proto3" json:"year,omitempty"`
+	RuntimeMinutes       int32                  `protobuf:"varint,11,opt,name=runtime_minutes,json=runtimeMinutes,proto3" json:"runtime_minutes,omitempty"`
+	// status is "continuing", "ended", "upcoming", ...
+	Status          string                 `protobuf:"bytes,12,opt,name=status,proto3" json:"status,omitempty"`
+	Genres          []string               `protobuf:"bytes,13,rep,name=genres,proto3" json:"genres,omitempty"`
+	ExternalIds     map[string]string      `protobuf:"bytes,14,rep,name=external_ids,json=externalIds,proto3" json:"external_ids,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Images          []*Image               `protobuf:"bytes,15,rep,name=images,proto3" json:"images,omitempty"`
+	AlternateTitles []*AltTitle            `protobuf:"bytes,16,rep,name=alternate_titles,json=alternateTitles,proto3" json:"alternate_titles,omitempty"`
+	RefreshedAt     *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=refreshed_at,json=refreshedAt,proto3" json:"refreshed_at,omitempty"`
+	FirstAired      *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=first_aired,json=firstAired,proto3" json:"first_aired,omitempty"`
+	Ratings         []*Rating              `protobuf:"bytes,20,rep,name=ratings,proto3" json:"ratings,omitempty"`
+	Tagline         string                 `protobuf:"bytes,21,opt,name=tagline,proto3" json:"tagline,omitempty"`
+	Networks        []string               `protobuf:"bytes,22,rep,name=networks,proto3" json:"networks,omitempty"`
+	Studios         []string               `protobuf:"bytes,23,rep,name=studios,proto3" json:"studios,omitempty"`
+	Countries       []string               `protobuf:"bytes,24,rep,name=countries,proto3" json:"countries,omitempty"`
+	Certifications  []*Certification       `protobuf:"bytes,25,rep,name=certifications,proto3" json:"certifications,omitempty"`
+	OriginalGenres  []string               `protobuf:"bytes,26,rep,name=original_genres,json=originalGenres,proto3" json:"original_genres,omitempty"`
+	SubGenres       []string               `protobuf:"bytes,27,rep,name=sub_genres,json=subGenres,proto3" json:"sub_genres,omitempty"`
+	Keywords        []string               `protobuf:"bytes,28,rep,name=keywords,proto3" json:"keywords,omitempty"`
+	SeasonImages    []*SeasonImage         `protobuf:"bytes,29,rep,name=season_images,json=seasonImages,proto3" json:"season_images,omitempty"`
+	PlexSeasons     []*PlexSeasonRef       `protobuf:"bytes,30,rep,name=plex_seasons,json=plexSeasons,proto3" json:"plex_seasons,omitempty"`
+	SeasonTypes     []*SeasonTypeRef       `protobuf:"bytes,31,rep,name=season_types,json=seasonTypes,proto3" json:"season_types,omitempty"`
+	SeasonTitles    []*SeasonTitle         `protobuf:"bytes,32,rep,name=season_titles,json=seasonTitles,proto3" json:"season_titles,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SeriesMetadata) Reset() {
+	*x = SeriesMetadata{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeriesMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeriesMetadata) ProtoMessage() {}
+
+func (x *SeriesMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeriesMetadata.ProtoReflect.Descriptor instead.
+func (*SeriesMetadata) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *SeriesMetadata) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SeriesMetadata) GetSortTitle() string {
+	if x != nil {
+		return x.SortTitle
+	}
+	return ""
+}
+
+func (x *SeriesMetadata) GetNetwork() string {
+	if x != nil {
+		return x.Network
+	}
+	return ""
+}
+
+func (x *SeriesMetadata) GetAirTime() string {
+	if x != nil {
+		return x.AirTime
+	}
+	return ""
+}
+
+func (x *SeriesMetadata) GetOverview() string {
+	if x != nil {
+		return x.Overview
+	}
+	return ""
+}
+
+func (x *SeriesMetadata) GetCertification() string {
+	if x != nil {
+		return x.Certification
+	}
+	return ""
+}
+
+func (x *SeriesMetadata) GetLanguage() string {
+	if x != nil {
+		return x.Language
+	}
+	return ""
+}
+
+func (x *SeriesMetadata) GetCertificationCountry() string {
+	if x != nil {
+		return x.CertificationCountry
+	}
+	return ""
+}
+
+func (x *SeriesMetadata) GetOriginalLanguage() string {
+	if x != nil {
+		return x.OriginalLanguage
+	}
+	return ""
+}
+
+func (x *SeriesMetadata) GetYear() int32 {
+	if x != nil {
+		return x.Year
+	}
+	return 0
+}
+
+func (x *SeriesMetadata) GetRuntimeMinutes() int32 {
+	if x != nil {
+		return x.RuntimeMinutes
+	}
+	return 0
+}
+
+func (x *SeriesMetadata) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *SeriesMetadata) GetGenres() []string {
+	if x != nil {
+		return x.Genres
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetExternalIds() map[string]string {
+	if x != nil {
+		return x.ExternalIds
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetImages() []*Image {
+	if x != nil {
+		return x.Images
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetAlternateTitles() []*AltTitle {
+	if x != nil {
+		return x.AlternateTitles
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetRefreshedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RefreshedAt
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetFirstAired() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FirstAired
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetRatings() []*Rating {
+	if x != nil {
+		return x.Ratings
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetTagline() string {
+	if x != nil {
+		return x.Tagline
+	}
+	return ""
+}
+
+func (x *SeriesMetadata) GetNetworks() []string {
+	if x != nil {
+		return x.Networks
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetStudios() []string {
+	if x != nil {
+		return x.Studios
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetCountries() []string {
+	if x != nil {
+		return x.Countries
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetCertifications() []*Certification {
+	if x != nil {
+		return x.Certifications
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetOriginalGenres() []string {
+	if x != nil {
+		return x.OriginalGenres
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetSubGenres() []string {
+	if x != nil {
+		return x.SubGenres
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetKeywords() []string {
+	if x != nil {
+		return x.Keywords
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetSeasonImages() []*SeasonImage {
+	if x != nil {
+		return x.SeasonImages
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetPlexSeasons() []*PlexSeasonRef {
+	if x != nil {
+		return x.PlexSeasons
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetSeasonTypes() []*SeasonTypeRef {
+	if x != nil {
+		return x.SeasonTypes
+	}
+	return nil
+}
+
+func (x *SeriesMetadata) GetSeasonTitles() []*SeasonTitle {
+	if x != nil {
+		return x.SeasonTitles
+	}
+	return nil
+}
+
+// SeriesClassification is what the Series was classed as when it was
+// added: an anime takes the type and the profile its root folder keeps for
+// anime.
+type SeriesClassification struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Anime          bool                   `protobuf:"varint,1,opt,name=anime,proto3" json:"anime,omitempty"`
+	AppliedAt      *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=applied_at,json=appliedAt,proto3" json:"applied_at,omitempty"`
+	QualityProfile string                 `protobuf:"bytes,3,opt,name=quality_profile,json=qualityProfile,proto3" json:"quality_profile,omitempty"`
+	SeriesType     SeriesType             `protobuf:"varint,4,opt,name=series_type,json=seriesType,proto3,enum=clustarr.v1.SeriesType" json:"series_type,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *SeriesClassification) Reset() {
+	*x = SeriesClassification{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeriesClassification) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeriesClassification) ProtoMessage() {}
+
+func (x *SeriesClassification) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeriesClassification.ProtoReflect.Descriptor instead.
+func (*SeriesClassification) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *SeriesClassification) GetAnime() bool {
+	if x != nil {
+		return x.Anime
+	}
+	return false
+}
+
+func (x *SeriesClassification) GetAppliedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AppliedAt
+	}
+	return nil
+}
+
+func (x *SeriesClassification) GetQualityProfile() string {
+	if x != nil {
+		return x.QualityProfile
+	}
+	return ""
+}
+
+func (x *SeriesClassification) GetSeriesType() SeriesType {
+	if x != nil {
+		return x.SeriesType
+	}
+	return SeriesType_SERIES_TYPE_UNSPECIFIED
+}
+
+// SeasonStatus is where one season stands, as the Series counts it.
+type SeasonStatus struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Number           int32                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
+	Monitored        bool                   `protobuf:"varint,2,opt,name=monitored,proto3" json:"monitored,omitempty"`
+	AppliedMonitored *bool                  `protobuf:"varint,3,opt,name=applied_monitored,json=appliedMonitored,proto3,oneof" json:"applied_monitored,omitempty"`
+	EpisodeCount     int32                  `protobuf:"varint,4,opt,name=episode_count,json=episodeCount,proto3" json:"episode_count,omitempty"`
+	EpisodeFileCount int32                  `protobuf:"varint,5,opt,name=episode_file_count,json=episodeFileCount,proto3" json:"episode_file_count,omitempty"`
+	SizeBytes        int64                  `protobuf:"varint,6,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	NextAiring       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=next_airing,json=nextAiring,proto3" json:"next_airing,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SeasonStatus) Reset() {
+	*x = SeasonStatus{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonStatus) ProtoMessage() {}
+
+func (x *SeasonStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonStatus.ProtoReflect.Descriptor instead.
+func (*SeasonStatus) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *SeasonStatus) GetNumber() int32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *SeasonStatus) GetMonitored() bool {
+	if x != nil {
+		return x.Monitored
+	}
+	return false
+}
+
+func (x *SeasonStatus) GetAppliedMonitored() bool {
+	if x != nil && x.AppliedMonitored != nil {
+		return *x.AppliedMonitored
+	}
+	return false
+}
+
+func (x *SeasonStatus) GetEpisodeCount() int32 {
+	if x != nil {
+		return x.EpisodeCount
+	}
+	return 0
+}
+
+func (x *SeasonStatus) GetEpisodeFileCount() int32 {
+	if x != nil {
+		return x.EpisodeFileCount
+	}
+	return 0
+}
+
+func (x *SeasonStatus) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *SeasonStatus) GetNextAiring() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NextAiring
+	}
+	return nil
+}
+
+// SeriesState is where a Series stands.
 type SeriesState struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Phase SeriesPhase            `protobuf:"varint,1,opt,name=phase,proto3,enum=clustarr.v1.SeriesPhase" json:"phase,omitempty"`
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Conditions     []*Condition           `protobuf:"bytes,1,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	Classification *SeriesClassification  `protobuf:"bytes,2,opt,name=classification,proto3" json:"classification,omitempty"`
+	Phase          SeriesPhase            `protobuf:"varint,3,opt,name=phase,proto3,enum=clustarr.v1.SeriesPhase" json:"phase,omitempty"`
 	// path is the Series' folder on the media volume.
-	Path                    string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	EpisodeCount            int32                  `protobuf:"varint,3,opt,name=episode_count,json=episodeCount,proto3" json:"episode_count,omitempty"`
-	EpisodeFileCount        int32                  `protobuf:"varint,4,opt,name=episode_file_count,json=episodeFileCount,proto3" json:"episode_file_count,omitempty"`
-	MissingEpisodeCount     int32                  `protobuf:"varint,5,opt,name=missing_episode_count,json=missingEpisodeCount,proto3" json:"missing_episode_count,omitempty"`
-	DownloadingEpisodeCount int32                  `protobuf:"varint,6,opt,name=downloading_episode_count,json=downloadingEpisodeCount,proto3" json:"downloading_episode_count,omitempty"`
-	NextAiring              *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=next_airing,json=nextAiring,proto3" json:"next_airing,omitempty"`
-	PreviousAiring          *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=previous_airing,json=previousAiring,proto3" json:"previous_airing,omitempty"`
-	LastSearchedAt          *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
-	Downloads               []*Download            `protobuf:"bytes,10,rep,name=downloads,proto3" json:"downloads,omitempty"`
-	DeleteRequested         bool                   `protobuf:"varint,11,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
-	DeleteError             string                 `protobuf:"bytes,12,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	Path                    string                 `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	Seasons                 []*SeasonStatus        `protobuf:"bytes,5,rep,name=seasons,proto3" json:"seasons,omitempty"`
+	EpisodeCount            int32                  `protobuf:"varint,6,opt,name=episode_count,json=episodeCount,proto3" json:"episode_count,omitempty"`
+	EpisodeFileCount        int32                  `protobuf:"varint,7,opt,name=episode_file_count,json=episodeFileCount,proto3" json:"episode_file_count,omitempty"`
+	MissingEpisodeCount     int32                  `protobuf:"varint,8,opt,name=missing_episode_count,json=missingEpisodeCount,proto3" json:"missing_episode_count,omitempty"`
+	DownloadingEpisodeCount int32                  `protobuf:"varint,9,opt,name=downloading_episode_count,json=downloadingEpisodeCount,proto3" json:"downloading_episode_count,omitempty"`
+	DownloadPhase           DownloadPhase          `protobuf:"varint,10,opt,name=download_phase,json=downloadPhase,proto3,enum=clustarr.v1.DownloadPhase" json:"download_phase,omitempty"`
+	NextAiring              *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=next_airing,json=nextAiring,proto3" json:"next_airing,omitempty"`
+	PreviousAiring          *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=previous_airing,json=previousAiring,proto3" json:"previous_airing,omitempty"`
+	LastSearchedAt          *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
+	// season_search is the search of its seasons a person asked for, in
+	// progress or last made.
+	SeasonSearch *SeasonSearchState `protobuf:"bytes,14,opt,name=season_search,json=seasonSearch,proto3" json:"season_search,omitempty"`
+	Artwork      []*Artwork         `protobuf:"bytes,15,rep,name=artwork,proto3" json:"artwork,omitempty"`
+	Overlay      *OverlayEntry      `protobuf:"bytes,16,opt,name=overlay,proto3" json:"overlay,omitempty"`
+	ImageSet     *ImageSetStatus    `protobuf:"bytes,17,opt,name=image_set,json=imageSet,proto3" json:"image_set,omitempty"`
+	Downloads    []*Download        `protobuf:"bytes,30,rep,name=downloads,proto3" json:"downloads,omitempty"`
+	// grabs_pending is how many releases are chosen and wait out a delay.
+	GrabsPending       int32  `protobuf:"varint,31,opt,name=grabs_pending,json=grabsPending,proto3" json:"grabs_pending,omitempty"`
+	DeleteRequested    bool   `protobuf:"varint,32,opt,name=delete_requested,json=deleteRequested,proto3" json:"delete_requested,omitempty"`
+	DeleteError        string `protobuf:"bytes,33,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
+	DeleteFiles        bool   `protobuf:"varint,34,opt,name=delete_files,json=deleteFiles,proto3" json:"delete_files,omitempty"`
+	DeleteAddExclusion bool   `protobuf:"varint,35,opt,name=delete_add_exclusion,json=deleteAddExclusion,proto3" json:"delete_add_exclusion,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *SeriesState) Reset() {
 	*x = SeriesState{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[1]
+	mi := &file_clustarr_v1_series_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -653,7 +1600,7 @@ func (x *SeriesState) String() string {
 func (*SeriesState) ProtoMessage() {}
 
 func (x *SeriesState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[1]
+	mi := &file_clustarr_v1_series_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -666,7 +1613,21 @@ func (x *SeriesState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeriesState.ProtoReflect.Descriptor instead.
 func (*SeriesState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{1}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *SeriesState) GetConditions() []*Condition {
+	if x != nil {
+		return x.Conditions
+	}
+	return nil
+}
+
+func (x *SeriesState) GetClassification() *SeriesClassification {
+	if x != nil {
+		return x.Classification
+	}
+	return nil
 }
 
 func (x *SeriesState) GetPhase() SeriesPhase {
@@ -681,6 +1642,13 @@ func (x *SeriesState) GetPath() string {
 		return x.Path
 	}
 	return ""
+}
+
+func (x *SeriesState) GetSeasons() []*SeasonStatus {
+	if x != nil {
+		return x.Seasons
+	}
+	return nil
 }
 
 func (x *SeriesState) GetEpisodeCount() int32 {
@@ -711,6 +1679,13 @@ func (x *SeriesState) GetDownloadingEpisodeCount() int32 {
 	return 0
 }
 
+func (x *SeriesState) GetDownloadPhase() DownloadPhase {
+	if x != nil {
+		return x.DownloadPhase
+	}
+	return DownloadPhase_DOWNLOAD_PHASE_UNSPECIFIED
+}
+
 func (x *SeriesState) GetNextAiring() *timestamppb.Timestamp {
 	if x != nil {
 		return x.NextAiring
@@ -732,11 +1707,46 @@ func (x *SeriesState) GetLastSearchedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *SeriesState) GetSeasonSearch() *SeasonSearchState {
+	if x != nil {
+		return x.SeasonSearch
+	}
+	return nil
+}
+
+func (x *SeriesState) GetArtwork() []*Artwork {
+	if x != nil {
+		return x.Artwork
+	}
+	return nil
+}
+
+func (x *SeriesState) GetOverlay() *OverlayEntry {
+	if x != nil {
+		return x.Overlay
+	}
+	return nil
+}
+
+func (x *SeriesState) GetImageSet() *ImageSetStatus {
+	if x != nil {
+		return x.ImageSet
+	}
+	return nil
+}
+
 func (x *SeriesState) GetDownloads() []*Download {
 	if x != nil {
 		return x.Downloads
 	}
 	return nil
+}
+
+func (x *SeriesState) GetGrabsPending() int32 {
+	if x != nil {
+		return x.GrabsPending
+	}
+	return 0
 }
 
 func (x *SeriesState) GetDeleteRequested() bool {
@@ -751,6 +1761,20 @@ func (x *SeriesState) GetDeleteError() string {
 		return x.DeleteError
 	}
 	return ""
+}
+
+func (x *SeriesState) GetDeleteFiles() bool {
+	if x != nil {
+		return x.DeleteFiles
+	}
+	return false
+}
+
+func (x *SeriesState) GetDeleteAddExclusion() bool {
+	if x != nil {
+		return x.DeleteAddExclusion
+	}
+	return false
 }
 
 // Season is one season of a Series. It is a part of its Series, not a
@@ -775,7 +1799,7 @@ type Season struct {
 
 func (x *Season) Reset() {
 	*x = Season{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[2]
+	mi := &file_clustarr_v1_series_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -787,7 +1811,7 @@ func (x *Season) String() string {
 func (*Season) ProtoMessage() {}
 
 func (x *Season) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[2]
+	mi := &file_clustarr_v1_series_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -800,7 +1824,7 @@ func (x *Season) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Season.ProtoReflect.Descriptor instead.
 func (*Season) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{2}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Season) GetSeries() string {
@@ -866,6 +1890,77 @@ func (x *Season) GetNextAiring() *timestamppb.Timestamp {
 	return nil
 }
 
+// SceneNumbering is where an episode stands in the numbering scene
+// releases use, when it differs.
+type SceneNumbering struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Season   *int32                 `protobuf:"varint,1,opt,name=season,proto3,oneof" json:"season,omitempty"`
+	Episode  *int32                 `protobuf:"varint,2,opt,name=episode,proto3,oneof" json:"episode,omitempty"`
+	Absolute *int32                 `protobuf:"varint,3,opt,name=absolute,proto3,oneof" json:"absolute,omitempty"`
+	// unverified says the provider has not confirmed the numbering.
+	Unverified    bool `protobuf:"varint,4,opt,name=unverified,proto3" json:"unverified,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SceneNumbering) Reset() {
+	*x = SceneNumbering{}
+	mi := &file_clustarr_v1_series_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SceneNumbering) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SceneNumbering) ProtoMessage() {}
+
+func (x *SceneNumbering) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_series_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SceneNumbering.ProtoReflect.Descriptor instead.
+func (*SceneNumbering) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *SceneNumbering) GetSeason() int32 {
+	if x != nil && x.Season != nil {
+		return *x.Season
+	}
+	return 0
+}
+
+func (x *SceneNumbering) GetEpisode() int32 {
+	if x != nil && x.Episode != nil {
+		return *x.Episode
+	}
+	return 0
+}
+
+func (x *SceneNumbering) GetAbsolute() int32 {
+	if x != nil && x.Absolute != nil {
+		return *x.Absolute
+	}
+	return 0
+}
+
+func (x *SceneNumbering) GetUnverified() bool {
+	if x != nil {
+		return x.Unverified
+	}
+	return false
+}
+
 // Episode is one episode of a Series.
 type Episode struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -876,31 +1971,35 @@ type Episode struct {
 	SeasonNumber  int32  `protobuf:"varint,3,opt,name=season_number,json=seasonNumber,proto3" json:"season_number,omitempty"`
 	EpisodeNumber int32  `protobuf:"varint,4,opt,name=episode_number,json=episodeNumber,proto3" json:"episode_number,omitempty"`
 	// What a person sets.
-	Monitored bool `protobuf:"varint,5,opt,name=monitored,proto3" json:"monitored,omitempty"`
-	// What the metadata provider says. Output only.
-	Title          string                 `protobuf:"bytes,10,opt,name=title,proto3" json:"title,omitempty"`
-	Overview       string                 `protobuf:"bytes,11,opt,name=overview,proto3" json:"overview,omitempty"`
-	AirDate        *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=air_date,json=airDate,proto3" json:"air_date,omitempty"`
-	RuntimeMinutes int32                  `protobuf:"varint,13,opt,name=runtime_minutes,json=runtimeMinutes,proto3" json:"runtime_minutes,omitempty"`
-	// absolute_number is the episode's number across the whole run, when the
-	// provider gives one.
-	AbsoluteNumber *int32   `protobuf:"varint,14,opt,name=absolute_number,json=absoluteNumber,proto3,oneof" json:"absolute_number,omitempty"`
-	TvdbId         int64    `protobuf:"varint,15,opt,name=tvdb_id,json=tvdbId,proto3" json:"tvdb_id,omitempty"`
-	Images         []*Image `protobuf:"bytes,16,rep,name=images,proto3" json:"images,omitempty"`
-	// finale_type is "series", "season" or "midseason" for a finale.
-	FinaleType string `protobuf:"bytes,17,opt,name=finale_type,json=finaleType,proto3" json:"finale_type,omitempty"`
-	// Where it stands, and its files. Output only; a list carries the files
-	// only when asked.
-	State         *EpisodeState `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
-	Files         []*MediaFile  `protobuf:"bytes,21,rep,name=files,proto3" json:"files,omitempty"`
-	Version       string        `protobuf:"bytes,30,opt,name=version,proto3" json:"version,omitempty"`
+	Monitored *bool `protobuf:"varint,5,opt,name=monitored,proto3,oneof" json:"monitored,omitempty"`
+	// What the provider says of it. Output only.
+	TvdbId         int64                  `protobuf:"varint,10,opt,name=tvdb_id,json=tvdbId,proto3" json:"tvdb_id,omitempty"`
+	PlexId         string                 `protobuf:"bytes,11,opt,name=plex_id,json=plexId,proto3" json:"plex_id,omitempty"`
+	Title          string                 `protobuf:"bytes,12,opt,name=title,proto3" json:"title,omitempty"`
+	Overview       string                 `protobuf:"bytes,13,opt,name=overview,proto3" json:"overview,omitempty"`
+	AirDate        *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=air_date,json=airDate,proto3" json:"air_date,omitempty"`
+	RuntimeMinutes int32                  `protobuf:"varint,15,opt,name=runtime_minutes,json=runtimeMinutes,proto3" json:"runtime_minutes,omitempty"`
+	// absolute_number is its number counted through the whole Series, as
+	// anime is numbered.
+	AbsoluteNumber *int32          `protobuf:"varint,16,opt,name=absolute_number,json=absoluteNumber,proto3,oneof" json:"absolute_number,omitempty"`
+	SceneNumbering *SceneNumbering `protobuf:"bytes,17,opt,name=scene_numbering,json=sceneNumbering,proto3" json:"scene_numbering,omitempty"`
+	// finale_type is "season", "midseason" or "series" for a finale.
+	FinaleType string   `protobuf:"bytes,18,opt,name=finale_type,json=finaleType,proto3" json:"finale_type,omitempty"`
+	Images     []*Image `protobuf:"bytes,19,rep,name=images,proto3" json:"images,omitempty"`
+	// files are the episode's files, when asked for. Output only.
+	Files []*MediaFile `protobuf:"bytes,30,rep,name=files,proto3" json:"files,omitempty"`
+	// state is output only.
+	State         *EpisodeState          `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Version       string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
+	Uid           string                 `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Episode) Reset() {
 	*x = Episode{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[3]
+	mi := &file_clustarr_v1_series_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -912,7 +2011,7 @@ func (x *Episode) String() string {
 func (*Episode) ProtoMessage() {}
 
 func (x *Episode) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[3]
+	mi := &file_clustarr_v1_series_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -925,7 +2024,7 @@ func (x *Episode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Episode.ProtoReflect.Descriptor instead.
 func (*Episode) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{3}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Episode) GetId() string {
@@ -957,10 +2056,24 @@ func (x *Episode) GetEpisodeNumber() int32 {
 }
 
 func (x *Episode) GetMonitored() bool {
-	if x != nil {
-		return x.Monitored
+	if x != nil && x.Monitored != nil {
+		return *x.Monitored
 	}
 	return false
+}
+
+func (x *Episode) GetTvdbId() int64 {
+	if x != nil {
+		return x.TvdbId
+	}
+	return 0
+}
+
+func (x *Episode) GetPlexId() string {
+	if x != nil {
+		return x.PlexId
+	}
+	return ""
 }
 
 func (x *Episode) GetTitle() string {
@@ -998,16 +2111,9 @@ func (x *Episode) GetAbsoluteNumber() int32 {
 	return 0
 }
 
-func (x *Episode) GetTvdbId() int64 {
+func (x *Episode) GetSceneNumbering() *SceneNumbering {
 	if x != nil {
-		return x.TvdbId
-	}
-	return 0
-}
-
-func (x *Episode) GetImages() []*Image {
-	if x != nil {
-		return x.Images
+		return x.SceneNumbering
 	}
 	return nil
 }
@@ -1019,9 +2125,9 @@ func (x *Episode) GetFinaleType() string {
 	return ""
 }
 
-func (x *Episode) GetState() *EpisodeState {
+func (x *Episode) GetImages() []*Image {
 	if x != nil {
-		return x.State
+		return x.Images
 	}
 	return nil
 }
@@ -1033,6 +2139,20 @@ func (x *Episode) GetFiles() []*MediaFile {
 	return nil
 }
 
+func (x *Episode) GetState() *EpisodeState {
+	if x != nil {
+		return x.State
+	}
+	return nil
+}
+
+func (x *Episode) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
 func (x *Episode) GetVersion() string {
 	if x != nil {
 		return x.Version
@@ -1040,25 +2160,42 @@ func (x *Episode) GetVersion() string {
 	return ""
 }
 
+func (x *Episode) GetUid() string {
+	if x != nil {
+		return x.Uid
+	}
+	return ""
+}
+
+// EpisodeState is where an episode stands in the pipeline.
 type EpisodeState struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Phase       EpisodePhase           `protobuf:"varint,1,opt,name=phase,proto3,enum=clustarr.v1.EpisodePhase" json:"phase,omitempty"`
-	HasFile     bool                   `protobuf:"varint,2,opt,name=has_file,json=hasFile,proto3" json:"has_file,omitempty"`
-	FileQuality *Quality               `protobuf:"bytes,3,opt,name=file_quality,json=fileQuality,proto3" json:"file_quality,omitempty"`
-	CutoffMet   bool                   `protobuf:"varint,4,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
-	// cutoff_reason says why a file falls short of its cutoff.
-	CutoffReason string `protobuf:"bytes,5,opt,name=cutoff_reason,json=cutoffReason,proto3" json:"cutoff_reason,omitempty"`
-	// wrong_language says the file's sound is not in a wanted language.
-	WrongLanguage  bool                   `protobuf:"varint,6,opt,name=wrong_language,json=wrongLanguage,proto3" json:"wrong_language,omitempty"`
-	DownloadPhase  DownloadPhase          `protobuf:"varint,7,opt,name=download_phase,json=downloadPhase,proto3,enum=clustarr.v1.DownloadPhase" json:"download_phase,omitempty"`
-	LastSearchedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Conditions      []*Condition           `protobuf:"bytes,1,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	Phase           EpisodePhase           `protobuf:"varint,2,opt,name=phase,proto3,enum=clustarr.v1.EpisodePhase" json:"phase,omitempty"`
+	HasFile         bool                   `protobuf:"varint,3,opt,name=has_file,json=hasFile,proto3" json:"has_file,omitempty"`
+	FileQuality     *Quality               `protobuf:"bytes,4,opt,name=file_quality,json=fileQuality,proto3" json:"file_quality,omitempty"`
+	FileFormatScore int32                  `protobuf:"varint,5,opt,name=file_format_score,json=fileFormatScore,proto3" json:"file_format_score,omitempty"`
+	// cutoff_met says the file is as good as the quality profile asks for;
+	// cutoff_reason why it is not.
+	CutoffMet    bool   `protobuf:"varint,6,opt,name=cutoff_met,json=cutoffMet,proto3" json:"cutoff_met,omitempty"`
+	CutoffReason string `protobuf:"bytes,7,opt,name=cutoff_reason,json=cutoffReason,proto3" json:"cutoff_reason,omitempty"`
+	// wrong_language says the file's audio is not in a wanted language.
+	WrongLanguage bool `protobuf:"varint,8,opt,name=wrong_language,json=wrongLanguage,proto3" json:"wrong_language,omitempty"`
+	// active_download is the id of the download in hand for the episode.
+	ActiveDownload   *string                `protobuf:"bytes,9,opt,name=active_download,json=activeDownload,proto3,oneof" json:"active_download,omitempty"`
+	DownloadPhase    DownloadPhase          `protobuf:"varint,10,opt,name=download_phase,json=downloadPhase,proto3,enum=clustarr.v1.DownloadPhase" json:"download_phase,omitempty"`
+	LastSearchedAt   *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_searched_at,json=lastSearchedAt,proto3" json:"last_searched_at,omitempty"`
+	LastLiveSearchAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_live_search_at,json=lastLiveSearchAt,proto3" json:"last_live_search_at,omitempty"`
+	Audio            *AudioState            `protobuf:"bytes,13,opt,name=audio,proto3" json:"audio,omitempty"`
+	// grab_pending says a release is chosen and waits out its delay.
+	GrabPending   bool `protobuf:"varint,20,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EpisodeState) Reset() {
 	*x = EpisodeState{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[4]
+	mi := &file_clustarr_v1_series_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1070,7 +2207,7 @@ func (x *EpisodeState) String() string {
 func (*EpisodeState) ProtoMessage() {}
 
 func (x *EpisodeState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[4]
+	mi := &file_clustarr_v1_series_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1083,7 +2220,14 @@ func (x *EpisodeState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpisodeState.ProtoReflect.Descriptor instead.
 func (*EpisodeState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{4}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *EpisodeState) GetConditions() []*Condition {
+	if x != nil {
+		return x.Conditions
+	}
+	return nil
 }
 
 func (x *EpisodeState) GetPhase() EpisodePhase {
@@ -1107,6 +2251,13 @@ func (x *EpisodeState) GetFileQuality() *Quality {
 	return nil
 }
 
+func (x *EpisodeState) GetFileFormatScore() int32 {
+	if x != nil {
+		return x.FileFormatScore
+	}
+	return 0
+}
+
 func (x *EpisodeState) GetCutoffMet() bool {
 	if x != nil {
 		return x.CutoffMet
@@ -1128,6 +2279,13 @@ func (x *EpisodeState) GetWrongLanguage() bool {
 	return false
 }
 
+func (x *EpisodeState) GetActiveDownload() string {
+	if x != nil && x.ActiveDownload != nil {
+		return *x.ActiveDownload
+	}
+	return ""
+}
+
 func (x *EpisodeState) GetDownloadPhase() DownloadPhase {
 	if x != nil {
 		return x.DownloadPhase
@@ -1142,6 +2300,27 @@ func (x *EpisodeState) GetLastSearchedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *EpisodeState) GetLastLiveSearchAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastLiveSearchAt
+	}
+	return nil
+}
+
+func (x *EpisodeState) GetAudio() *AudioState {
+	if x != nil {
+		return x.Audio
+	}
+	return nil
+}
+
+func (x *EpisodeState) GetGrabPending() bool {
+	if x != nil {
+		return x.GrabPending
+	}
+	return false
+}
+
 type GetSeriesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1151,7 +2330,7 @@ type GetSeriesRequest struct {
 
 func (x *GetSeriesRequest) Reset() {
 	*x = GetSeriesRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[5]
+	mi := &file_clustarr_v1_series_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1163,7 +2342,7 @@ func (x *GetSeriesRequest) String() string {
 func (*GetSeriesRequest) ProtoMessage() {}
 
 func (x *GetSeriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[5]
+	mi := &file_clustarr_v1_series_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1176,7 +2355,7 @@ func (x *GetSeriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSeriesRequest.ProtoReflect.Descriptor instead.
 func (*GetSeriesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{5}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GetSeriesRequest) GetId() string {
@@ -1207,7 +2386,7 @@ type ListSeriesRequest struct {
 
 func (x *ListSeriesRequest) Reset() {
 	*x = ListSeriesRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[6]
+	mi := &file_clustarr_v1_series_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1219,7 +2398,7 @@ func (x *ListSeriesRequest) String() string {
 func (*ListSeriesRequest) ProtoMessage() {}
 
 func (x *ListSeriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[6]
+	mi := &file_clustarr_v1_series_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1232,7 +2411,7 @@ func (x *ListSeriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSeriesRequest.ProtoReflect.Descriptor instead.
 func (*ListSeriesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{6}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListSeriesRequest) GetPageSize() int32 {
@@ -1316,7 +2495,7 @@ type ListSeriesResponse struct {
 
 func (x *ListSeriesResponse) Reset() {
 	*x = ListSeriesResponse{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[7]
+	mi := &file_clustarr_v1_series_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1328,7 +2507,7 @@ func (x *ListSeriesResponse) String() string {
 func (*ListSeriesResponse) ProtoMessage() {}
 
 func (x *ListSeriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[7]
+	mi := &file_clustarr_v1_series_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1341,7 +2520,7 @@ func (x *ListSeriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSeriesResponse.ProtoReflect.Descriptor instead.
 func (*ListSeriesResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{7}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListSeriesResponse) GetSeries() []*Series {
@@ -1379,7 +2558,7 @@ type CreateSeriesRequest struct {
 
 func (x *CreateSeriesRequest) Reset() {
 	*x = CreateSeriesRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[8]
+	mi := &file_clustarr_v1_series_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1391,7 +2570,7 @@ func (x *CreateSeriesRequest) String() string {
 func (*CreateSeriesRequest) ProtoMessage() {}
 
 func (x *CreateSeriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[8]
+	mi := &file_clustarr_v1_series_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1404,7 +2583,7 @@ func (x *CreateSeriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSeriesRequest.ProtoReflect.Descriptor instead.
 func (*CreateSeriesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{8}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *CreateSeriesRequest) GetSeries() *Series {
@@ -1435,7 +2614,7 @@ type UpdateSeriesRequest struct {
 
 func (x *UpdateSeriesRequest) Reset() {
 	*x = UpdateSeriesRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[9]
+	mi := &file_clustarr_v1_series_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1447,7 +2626,7 @@ func (x *UpdateSeriesRequest) String() string {
 func (*UpdateSeriesRequest) ProtoMessage() {}
 
 func (x *UpdateSeriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[9]
+	mi := &file_clustarr_v1_series_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1460,7 +2639,7 @@ func (x *UpdateSeriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSeriesRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSeriesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{9}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *UpdateSeriesRequest) GetSeries() *Series {
@@ -1488,7 +2667,7 @@ type DeleteSeriesRequest struct {
 
 func (x *DeleteSeriesRequest) Reset() {
 	*x = DeleteSeriesRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[10]
+	mi := &file_clustarr_v1_series_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1500,7 +2679,7 @@ func (x *DeleteSeriesRequest) String() string {
 func (*DeleteSeriesRequest) ProtoMessage() {}
 
 func (x *DeleteSeriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[10]
+	mi := &file_clustarr_v1_series_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1513,7 +2692,7 @@ func (x *DeleteSeriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSeriesRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSeriesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{10}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *DeleteSeriesRequest) GetId() string {
@@ -1545,7 +2724,7 @@ type DeleteSeriesResponse struct {
 
 func (x *DeleteSeriesResponse) Reset() {
 	*x = DeleteSeriesResponse{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[11]
+	mi := &file_clustarr_v1_series_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1557,7 +2736,7 @@ func (x *DeleteSeriesResponse) String() string {
 func (*DeleteSeriesResponse) ProtoMessage() {}
 
 func (x *DeleteSeriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[11]
+	mi := &file_clustarr_v1_series_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1570,7 +2749,7 @@ func (x *DeleteSeriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSeriesResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSeriesResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{11}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{23}
 }
 
 type RefreshSeriesMetadataRequest struct {
@@ -1582,7 +2761,7 @@ type RefreshSeriesMetadataRequest struct {
 
 func (x *RefreshSeriesMetadataRequest) Reset() {
 	*x = RefreshSeriesMetadataRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[12]
+	mi := &file_clustarr_v1_series_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1594,7 +2773,7 @@ func (x *RefreshSeriesMetadataRequest) String() string {
 func (*RefreshSeriesMetadataRequest) ProtoMessage() {}
 
 func (x *RefreshSeriesMetadataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[12]
+	mi := &file_clustarr_v1_series_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1607,7 +2786,7 @@ func (x *RefreshSeriesMetadataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshSeriesMetadataRequest.ProtoReflect.Descriptor instead.
 func (*RefreshSeriesMetadataRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{12}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *RefreshSeriesMetadataRequest) GetId() string {
@@ -1626,7 +2805,7 @@ type SearchSeriesRequest struct {
 
 func (x *SearchSeriesRequest) Reset() {
 	*x = SearchSeriesRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[13]
+	mi := &file_clustarr_v1_series_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1638,7 +2817,7 @@ func (x *SearchSeriesRequest) String() string {
 func (*SearchSeriesRequest) ProtoMessage() {}
 
 func (x *SearchSeriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[13]
+	mi := &file_clustarr_v1_series_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1651,7 +2830,7 @@ func (x *SearchSeriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchSeriesRequest.ProtoReflect.Descriptor instead.
 func (*SearchSeriesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{13}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *SearchSeriesRequest) GetId() string {
@@ -1671,7 +2850,7 @@ type SearchSeriesResponse struct {
 
 func (x *SearchSeriesResponse) Reset() {
 	*x = SearchSeriesResponse{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[14]
+	mi := &file_clustarr_v1_series_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1683,7 +2862,7 @@ func (x *SearchSeriesResponse) String() string {
 func (*SearchSeriesResponse) ProtoMessage() {}
 
 func (x *SearchSeriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[14]
+	mi := &file_clustarr_v1_series_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1696,7 +2875,7 @@ func (x *SearchSeriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchSeriesResponse.ProtoReflect.Descriptor instead.
 func (*SearchSeriesResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{14}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SearchSeriesResponse) GetSearch() string {
@@ -1715,7 +2894,7 @@ type ListSeasonsRequest struct {
 
 func (x *ListSeasonsRequest) Reset() {
 	*x = ListSeasonsRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[15]
+	mi := &file_clustarr_v1_series_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1727,7 +2906,7 @@ func (x *ListSeasonsRequest) String() string {
 func (*ListSeasonsRequest) ProtoMessage() {}
 
 func (x *ListSeasonsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[15]
+	mi := &file_clustarr_v1_series_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1740,7 +2919,7 @@ func (x *ListSeasonsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSeasonsRequest.ProtoReflect.Descriptor instead.
 func (*ListSeasonsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{15}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListSeasonsRequest) GetSeries() string {
@@ -1759,7 +2938,7 @@ type ListSeasonsResponse struct {
 
 func (x *ListSeasonsResponse) Reset() {
 	*x = ListSeasonsResponse{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[16]
+	mi := &file_clustarr_v1_series_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1771,7 +2950,7 @@ func (x *ListSeasonsResponse) String() string {
 func (*ListSeasonsResponse) ProtoMessage() {}
 
 func (x *ListSeasonsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[16]
+	mi := &file_clustarr_v1_series_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1784,7 +2963,7 @@ func (x *ListSeasonsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSeasonsResponse.ProtoReflect.Descriptor instead.
 func (*ListSeasonsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{16}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListSeasonsResponse) GetSeasons() []*Season {
@@ -1804,7 +2983,7 @@ type GetSeasonRequest struct {
 
 func (x *GetSeasonRequest) Reset() {
 	*x = GetSeasonRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[17]
+	mi := &file_clustarr_v1_series_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1816,7 +2995,7 @@ func (x *GetSeasonRequest) String() string {
 func (*GetSeasonRequest) ProtoMessage() {}
 
 func (x *GetSeasonRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[17]
+	mi := &file_clustarr_v1_series_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1829,7 +3008,7 @@ func (x *GetSeasonRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSeasonRequest.ProtoReflect.Descriptor instead.
 func (*GetSeasonRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{17}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GetSeasonRequest) GetSeries() string {
@@ -1857,7 +3036,7 @@ type UpdateSeasonRequest struct {
 
 func (x *UpdateSeasonRequest) Reset() {
 	*x = UpdateSeasonRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[18]
+	mi := &file_clustarr_v1_series_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1869,7 +3048,7 @@ func (x *UpdateSeasonRequest) String() string {
 func (*UpdateSeasonRequest) ProtoMessage() {}
 
 func (x *UpdateSeasonRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[18]
+	mi := &file_clustarr_v1_series_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1882,7 +3061,7 @@ func (x *UpdateSeasonRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSeasonRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSeasonRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{18}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *UpdateSeasonRequest) GetSeason() *Season {
@@ -1902,7 +3081,7 @@ type SearchSeasonRequest struct {
 
 func (x *SearchSeasonRequest) Reset() {
 	*x = SearchSeasonRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[19]
+	mi := &file_clustarr_v1_series_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1914,7 +3093,7 @@ func (x *SearchSeasonRequest) String() string {
 func (*SearchSeasonRequest) ProtoMessage() {}
 
 func (x *SearchSeasonRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[19]
+	mi := &file_clustarr_v1_series_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1927,7 +3106,7 @@ func (x *SearchSeasonRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchSeasonRequest.ProtoReflect.Descriptor instead.
 func (*SearchSeasonRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{19}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *SearchSeasonRequest) GetSeries() string {
@@ -1964,7 +3143,7 @@ type ListEpisodesRequest struct {
 
 func (x *ListEpisodesRequest) Reset() {
 	*x = ListEpisodesRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[20]
+	mi := &file_clustarr_v1_series_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1976,7 +3155,7 @@ func (x *ListEpisodesRequest) String() string {
 func (*ListEpisodesRequest) ProtoMessage() {}
 
 func (x *ListEpisodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[20]
+	mi := &file_clustarr_v1_series_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1989,7 +3168,7 @@ func (x *ListEpisodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEpisodesRequest.ProtoReflect.Descriptor instead.
 func (*ListEpisodesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{20}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListEpisodesRequest) GetSeries() string {
@@ -2066,7 +3245,7 @@ type ListEpisodesResponse struct {
 
 func (x *ListEpisodesResponse) Reset() {
 	*x = ListEpisodesResponse{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[21]
+	mi := &file_clustarr_v1_series_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2078,7 +3257,7 @@ func (x *ListEpisodesResponse) String() string {
 func (*ListEpisodesResponse) ProtoMessage() {}
 
 func (x *ListEpisodesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[21]
+	mi := &file_clustarr_v1_series_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2091,7 +3270,7 @@ func (x *ListEpisodesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEpisodesResponse.ProtoReflect.Descriptor instead.
 func (*ListEpisodesResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{21}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ListEpisodesResponse) GetEpisodes() []*Episode {
@@ -2128,7 +3307,7 @@ type GetEpisodeRequest struct {
 
 func (x *GetEpisodeRequest) Reset() {
 	*x = GetEpisodeRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[22]
+	mi := &file_clustarr_v1_series_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2140,7 +3319,7 @@ func (x *GetEpisodeRequest) String() string {
 func (*GetEpisodeRequest) ProtoMessage() {}
 
 func (x *GetEpisodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[22]
+	mi := &file_clustarr_v1_series_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2153,7 +3332,7 @@ func (x *GetEpisodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEpisodeRequest.ProtoReflect.Descriptor instead.
 func (*GetEpisodeRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{22}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *GetEpisodeRequest) GetId() string {
@@ -2194,7 +3373,7 @@ type UpdateEpisodeRequest struct {
 
 func (x *UpdateEpisodeRequest) Reset() {
 	*x = UpdateEpisodeRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[23]
+	mi := &file_clustarr_v1_series_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2206,7 +3385,7 @@ func (x *UpdateEpisodeRequest) String() string {
 func (*UpdateEpisodeRequest) ProtoMessage() {}
 
 func (x *UpdateEpisodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[23]
+	mi := &file_clustarr_v1_series_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2219,7 +3398,7 @@ func (x *UpdateEpisodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateEpisodeRequest.ProtoReflect.Descriptor instead.
 func (*UpdateEpisodeRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{23}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *UpdateEpisodeRequest) GetEpisode() *Episode {
@@ -2238,7 +3417,7 @@ type SearchEpisodeRequest struct {
 
 func (x *SearchEpisodeRequest) Reset() {
 	*x = SearchEpisodeRequest{}
-	mi := &file_clustarr_v1_series_proto_msgTypes[24]
+	mi := &file_clustarr_v1_series_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2250,7 +3429,7 @@ func (x *SearchEpisodeRequest) String() string {
 func (*SearchEpisodeRequest) ProtoMessage() {}
 
 func (x *SearchEpisodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_series_proto_msgTypes[24]
+	mi := &file_clustarr_v1_series_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2263,7 +3442,7 @@ func (x *SearchEpisodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchEpisodeRequest.ProtoReflect.Descriptor instead.
 func (*SearchEpisodeRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{24}
+	return file_clustarr_v1_series_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *SearchEpisodeRequest) GetId() string {
@@ -2277,64 +3456,173 @@ var File_clustarr_v1_series_proto protoreflect.FileDescriptor
 
 const file_clustarr_v1_series_proto_rawDesc = "" +
 	"\n" +
-	"\x18clustarr/v1/series.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf7\t\n" +
+	"\x18clustarr/v1/series.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"U\n" +
+	"\n" +
+	"SeasonSpec\x12\x16\n" +
+	"\x06number\x18\x01 \x01(\x05R\x06number\x12!\n" +
+	"\tmonitored\x18\x02 \x01(\bH\x00R\tmonitored\x88\x01\x01B\f\n" +
+	"\n" +
+	"_monitored\"N\n" +
+	"\x11SeasonAspectRatio\x12\x16\n" +
+	"\x06number\x18\x01 \x01(\x05R\x06number\x12!\n" +
+	"\faspect_ratio\x18\x02 \x01(\tR\vaspectRatio\"\xce\x02\n" +
+	"\x10SeriesAddOptions\x12\x18\n" +
+	"\amonitor\x18\x01 \x01(\tR\amonitor\x12;\n" +
+	"\x1aignore_episodes_with_files\x18\x02 \x01(\bR\x17ignoreEpisodesWithFiles\x12A\n" +
+	"\x1dignore_episodes_without_files\x18\x03 \x01(\bR\x1aignoreEpisodesWithoutFiles\x121\n" +
+	"\x12search_for_missing\x18\x04 \x01(\bH\x00R\x10searchForMissing\x88\x01\x01\x12:\n" +
+	"\x17search_for_cutoff_unmet\x18\x05 \x01(\bH\x01R\x14searchForCutoffUnmet\x88\x01\x01B\x15\n" +
+	"\x13_search_for_missingB\x1a\n" +
+	"\x18_search_for_cutoff_unmet\"\x88\v\n" +
 	"\x06Series\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\atvdb_id\x18\x02 \x01(\x03R\x06tvdbId\x128\n" +
 	"\vseries_type\x18\x03 \x01(\x0e2\x17.clustarr.v1.SeriesTypeR\n" +
-	"seriesType\x12\x1c\n" +
-	"\tmonitored\x18\x04 \x01(\bR\tmonitored\x12#\n" +
-	"\rseason_folder\x18\x05 \x01(\bR\fseasonFolder\x12>\n" +
-	"\repisode_order\x18\x06 \x01(\x0e2\x19.clustarr.v1.EpisodeOrderR\fepisodeOrder\x12'\n" +
-	"\x0fquality_profile\x18\a \x01(\tR\x0equalityProfile\x12\x1f\n" +
-	"\vroot_folder\x18\b \x01(\tR\n" +
-	"rootFolder\x12#\n" +
-	"\rdelay_profile\x18\t \x01(\tR\fdelayProfile\x12+\n" +
-	"\x11transcode_profile\x18\n" +
-	" \x01(\tR\x10transcodeProfile\x12)\n" +
-	"\x10subtitle_profile\x18\v \x01(\tR\x0fsubtitleProfile\x12\x16\n" +
-	"\x06folder\x18\f \x01(\tR\x06folder\x12\x12\n" +
-	"\x04tags\x18\r \x03(\tR\x04tags\x12\x14\n" +
-	"\x05title\x18\x14 \x01(\tR\x05title\x12\x1d\n" +
-	"\n" +
-	"sort_title\x18\x15 \x01(\tR\tsortTitle\x12\x12\n" +
-	"\x04year\x18\x16 \x01(\x05R\x04year\x12\x1a\n" +
-	"\boverview\x18\x17 \x01(\tR\boverview\x12\x18\n" +
-	"\anetwork\x18\x18 \x01(\tR\anetwork\x12\x19\n" +
-	"\bair_time\x18\x19 \x01(\tR\aairTime\x12'\n" +
-	"\x0fruntime_minutes\x18\x1a \x01(\x05R\x0eruntimeMinutes\x12\x16\n" +
-	"\x06genres\x18\x1b \x03(\tR\x06genres\x12$\n" +
-	"\rcertification\x18\x1c \x01(\tR\rcertification\x12\x1d\n" +
-	"\n" +
-	"run_status\x18\x1d \x01(\tR\trunStatus\x12;\n" +
-	"\vfirst_aired\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"firstAired\x12G\n" +
-	"\fexternal_ids\x18\x1f \x03(\v2$.clustarr.v1.Series.ExternalIdsEntryR\vexternalIds\x12*\n" +
-	"\x06images\x18  \x03(\v2\x12.clustarr.v1.ImageR\x06images\x12N\n" +
-	"\x15metadata_refreshed_at\x18! \x01(\v2\x1a.google.protobuf.TimestampR\x13metadataRefreshedAt\x12.\n" +
-	"\x05state\x18( \x01(\v2\x18.clustarr.v1.SeriesStateR\x05state\x12-\n" +
-	"\aseasons\x18) \x03(\v2\x13.clustarr.v1.SeasonR\aseasons\x129\n" +
+	"seriesType\x12!\n" +
+	"\tmonitored\x18\x04 \x01(\bH\x00R\tmonitored\x88\x01\x01\x12K\n" +
+	"\x11monitor_new_items\x18\x05 \x01(\x0e2\x1f.clustarr.v1.MonitorNewChildrenR\x0fmonitorNewItems\x121\n" +
+	"\aseasons\x18\x06 \x03(\v2\x17.clustarr.v1.SeasonSpecR\aseasons\x12!\n" +
+	"\faspect_ratio\x18\a \x01(\tR\vaspectRatio\x12(\n" +
+	"\x10aspect_ratio_fix\x18\b \x01(\tR\x0easpectRatioFix\x12P\n" +
+	"\x14season_aspect_ratios\x18\t \x03(\v2\x1e.clustarr.v1.SeasonAspectRatioR\x12seasonAspectRatios\x12(\n" +
+	"\rseason_folder\x18\n" +
+	" \x01(\bH\x01R\fseasonFolder\x88\x01\x01\x12>\n" +
+	"\repisode_order\x18\v \x01(\x0e2\x19.clustarr.v1.EpisodeOrderR\fepisodeOrder\x12'\n" +
+	"\x0fquality_profile\x18\f \x01(\tR\x0equalityProfile\x12\x1f\n" +
+	"\vroot_folder\x18\r \x01(\tR\n" +
+	"rootFolder\x12(\n" +
+	"\rdelay_profile\x18\x0e \x01(\tH\x02R\fdelayProfile\x88\x01\x01\x120\n" +
+	"\x11transcode_profile\x18\x0f \x01(\tH\x03R\x10transcodeProfile\x88\x01\x01\x12.\n" +
+	"\x10subtitle_profile\x18\x10 \x01(\tH\x04R\x0fsubtitleProfile\x88\x01\x01\x12\x1b\n" +
+	"\x06folder\x18\x11 \x01(\tH\x05R\x06folder\x88\x01\x01\x12>\n" +
+	"\vadd_options\x18\x12 \x01(\v2\x1d.clustarr.v1.SeriesAddOptionsR\n" +
+	"addOptions\x12\x12\n" +
+	"\x04tags\x18\x13 \x03(\tR\x04tags\x12.\n" +
+	"\x06source\x18\x14 \x01(\v2\x16.clustarr.v1.AddSourceR\x06source\x126\n" +
+	"\aartwork\x18\x15 \x03(\v2\x1c.clustarr.v1.ArtworkOverrideR\aartwork\x12I\n" +
+	"\x0eseason_artwork\x18\x16 \x03(\v2\".clustarr.v1.SeasonArtworkOverrideR\rseasonArtwork\x12\x1b\n" +
+	"\timage_set\x18\x17 \x01(\tR\bimageSet\x12 \n" +
+	"\fimage_set_id\x18\x18 \x01(\tR\n" +
+	"imageSetId\x127\n" +
+	"\bmetadata\x18\x1e \x01(\v2\x1b.clustarr.v1.SeriesMetadataR\bmetadata\x12.\n" +
+	"\x05state\x18( \x01(\v2\x18.clustarr.v1.SeriesStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aversion\x183 \x01(\tR\aversion\x1a>\n" +
+	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
+	"\x03uid\x184 \x01(\tR\x03uidB\f\n" +
+	"\n" +
+	"_monitoredB\x10\n" +
+	"\x0e_season_folderB\x10\n" +
+	"\x0e_delay_profileB\x14\n" +
+	"\x12_transcode_profileB\x13\n" +
+	"\x11_subtitle_profileB\t\n" +
+	"\a_folder\"Y\n" +
+	"\bAltTitle\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12&\n" +
+	"\fscene_season\x18\x02 \x01(\x05H\x00R\vsceneSeason\x88\x01\x01B\x0f\n" +
+	"\r_scene_season\"a\n" +
+	"\vSeasonImage\x12\x16\n" +
+	"\x06season\x18\x01 \x01(\x05R\x06season\x12\x12\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\x12\x10\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\x12\x14\n" +
+	"\x05order\x18\x04 \x01(\tR\x05order\"7\n" +
+	"\rPlexSeasonRef\x12\x16\n" +
+	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"3\n" +
+	"\rSeasonTypeRef\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"x\n" +
+	"\vSeasonTitle\x12\x16\n" +
+	"\x06season\x18\x01 \x01(\x05R\x06season\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12%\n" +
+	"\x0eoriginal_title\x18\x03 \x01(\tR\roriginalTitle\x12\x14\n" +
+	"\x05order\x18\x04 \x01(\tR\x05order\"\xe3\n" +
+	"\n" +
+	"\x0eSeriesMetadata\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12\x1d\n" +
+	"\n" +
+	"sort_title\x18\x02 \x01(\tR\tsortTitle\x12\x18\n" +
+	"\anetwork\x18\x03 \x01(\tR\anetwork\x12\x19\n" +
+	"\bair_time\x18\x04 \x01(\tR\aairTime\x12\x1a\n" +
+	"\boverview\x18\x05 \x01(\tR\boverview\x12$\n" +
+	"\rcertification\x18\x06 \x01(\tR\rcertification\x12\x1a\n" +
+	"\blanguage\x18\a \x01(\tR\blanguage\x123\n" +
+	"\x15certification_country\x18\b \x01(\tR\x14certificationCountry\x12+\n" +
+	"\x11original_language\x18\t \x01(\tR\x10originalLanguage\x12\x12\n" +
+	"\x04year\x18\n" +
+	" \x01(\x05R\x04year\x12'\n" +
+	"\x0fruntime_minutes\x18\v \x01(\x05R\x0eruntimeMinutes\x12\x16\n" +
+	"\x06status\x18\f \x01(\tR\x06status\x12\x16\n" +
+	"\x06genres\x18\r \x03(\tR\x06genres\x12O\n" +
+	"\fexternal_ids\x18\x0e \x03(\v2,.clustarr.v1.SeriesMetadata.ExternalIdsEntryR\vexternalIds\x12*\n" +
+	"\x06images\x18\x0f \x03(\v2\x12.clustarr.v1.ImageR\x06images\x12@\n" +
+	"\x10alternate_titles\x18\x10 \x03(\v2\x15.clustarr.v1.AltTitleR\x0falternateTitles\x12=\n" +
+	"\frefreshed_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x12;\n" +
+	"\vfirst_aired\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"firstAired\x12-\n" +
+	"\aratings\x18\x14 \x03(\v2\x13.clustarr.v1.RatingR\aratings\x12\x18\n" +
+	"\atagline\x18\x15 \x01(\tR\atagline\x12\x1a\n" +
+	"\bnetworks\x18\x16 \x03(\tR\bnetworks\x12\x18\n" +
+	"\astudios\x18\x17 \x03(\tR\astudios\x12\x1c\n" +
+	"\tcountries\x18\x18 \x03(\tR\tcountries\x12B\n" +
+	"\x0ecertifications\x18\x19 \x03(\v2\x1a.clustarr.v1.CertificationR\x0ecertifications\x12'\n" +
+	"\x0foriginal_genres\x18\x1a \x03(\tR\x0eoriginalGenres\x12\x1d\n" +
+	"\n" +
+	"sub_genres\x18\x1b \x03(\tR\tsubGenres\x12\x1a\n" +
+	"\bkeywords\x18\x1c \x03(\tR\bkeywords\x12=\n" +
+	"\rseason_images\x18\x1d \x03(\v2\x18.clustarr.v1.SeasonImageR\fseasonImages\x12=\n" +
+	"\fplex_seasons\x18\x1e \x03(\v2\x1a.clustarr.v1.PlexSeasonRefR\vplexSeasons\x12=\n" +
+	"\fseason_types\x18\x1f \x03(\v2\x1a.clustarr.v1.SeasonTypeRefR\vseasonTypes\x12=\n" +
+	"\rseason_titles\x18  \x03(\v2\x18.clustarr.v1.SeasonTitleR\fseasonTitles\x1a>\n" +
 	"\x10ExternalIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xdf\x04\n" +
-	"\vSeriesState\x12.\n" +
-	"\x05phase\x18\x01 \x01(\x0e2\x18.clustarr.v1.SeriesPhaseR\x05phase\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\x12#\n" +
-	"\repisode_count\x18\x03 \x01(\x05R\fepisodeCount\x12,\n" +
-	"\x12episode_file_count\x18\x04 \x01(\x05R\x10episodeFileCount\x122\n" +
-	"\x15missing_episode_count\x18\x05 \x01(\x05R\x13missingEpisodeCount\x12:\n" +
-	"\x19downloading_episode_count\x18\x06 \x01(\x05R\x17downloadingEpisodeCount\x12;\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xca\x01\n" +
+	"\x14SeriesClassification\x12\x14\n" +
+	"\x05anime\x18\x01 \x01(\bR\x05anime\x129\n" +
+	"\n" +
+	"applied_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tappliedAt\x12'\n" +
+	"\x0fquality_profile\x18\x03 \x01(\tR\x0equalityProfile\x128\n" +
+	"\vseries_type\x18\x04 \x01(\x0e2\x17.clustarr.v1.SeriesTypeR\n" +
+	"seriesType\"\xbb\x02\n" +
+	"\fSeasonStatus\x12\x16\n" +
+	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x1c\n" +
+	"\tmonitored\x18\x02 \x01(\bR\tmonitored\x120\n" +
+	"\x11applied_monitored\x18\x03 \x01(\bH\x00R\x10appliedMonitored\x88\x01\x01\x12#\n" +
+	"\repisode_count\x18\x04 \x01(\x05R\fepisodeCount\x12,\n" +
+	"\x12episode_file_count\x18\x05 \x01(\x05R\x10episodeFileCount\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x06 \x01(\x03R\tsizeBytes\x12;\n" +
 	"\vnext_airing\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"nextAiringB\x14\n" +
+	"\x12_applied_monitored\"\xb8\t\n" +
+	"\vSeriesState\x126\n" +
+	"\n" +
+	"conditions\x18\x01 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
+	"conditions\x12I\n" +
+	"\x0eclassification\x18\x02 \x01(\v2!.clustarr.v1.SeriesClassificationR\x0eclassification\x12.\n" +
+	"\x05phase\x18\x03 \x01(\x0e2\x18.clustarr.v1.SeriesPhaseR\x05phase\x12\x12\n" +
+	"\x04path\x18\x04 \x01(\tR\x04path\x123\n" +
+	"\aseasons\x18\x05 \x03(\v2\x19.clustarr.v1.SeasonStatusR\aseasons\x12#\n" +
+	"\repisode_count\x18\x06 \x01(\x05R\fepisodeCount\x12,\n" +
+	"\x12episode_file_count\x18\a \x01(\x05R\x10episodeFileCount\x122\n" +
+	"\x15missing_episode_count\x18\b \x01(\x05R\x13missingEpisodeCount\x12:\n" +
+	"\x19downloading_episode_count\x18\t \x01(\x05R\x17downloadingEpisodeCount\x12A\n" +
+	"\x0edownload_phase\x18\n" +
+	" \x01(\x0e2\x1a.clustarr.v1.DownloadPhaseR\rdownloadPhase\x12;\n" +
+	"\vnext_airing\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"nextAiring\x12C\n" +
-	"\x0fprevious_airing\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x0epreviousAiring\x12D\n" +
-	"\x10last_searched_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x0elastSearchedAt\x123\n" +
-	"\tdownloads\x18\n" +
-	" \x03(\v2\x15.clustarr.v1.DownloadR\tdownloads\x12)\n" +
-	"\x10delete_requested\x18\v \x01(\bR\x0fdeleteRequested\x12!\n" +
-	"\fdelete_error\x18\f \x01(\tR\vdeleteError\"\xc7\x02\n" +
+	"\x0fprevious_airing\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x0epreviousAiring\x12D\n" +
+	"\x10last_searched_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\x0elastSearchedAt\x12C\n" +
+	"\rseason_search\x18\x0e \x01(\v2\x1e.clustarr.v1.SeasonSearchStateR\fseasonSearch\x12.\n" +
+	"\aartwork\x18\x0f \x03(\v2\x14.clustarr.v1.ArtworkR\aartwork\x123\n" +
+	"\aoverlay\x18\x10 \x01(\v2\x19.clustarr.v1.OverlayEntryR\aoverlay\x128\n" +
+	"\timage_set\x18\x11 \x01(\v2\x1b.clustarr.v1.ImageSetStatusR\bimageSet\x123\n" +
+	"\tdownloads\x18\x1e \x03(\v2\x15.clustarr.v1.DownloadR\tdownloads\x12#\n" +
+	"\rgrabs_pending\x18\x1f \x01(\x05R\fgrabsPending\x12)\n" +
+	"\x10delete_requested\x18  \x01(\bR\x0fdeleteRequested\x12!\n" +
+	"\fdelete_error\x18! \x01(\tR\vdeleteError\x12!\n" +
+	"\fdelete_files\x18\" \x01(\bR\vdeleteFiles\x120\n" +
+	"\x14delete_add_exclusion\x18# \x01(\bR\x12deleteAddExclusion\"\xc7\x02\n" +
 	"\x06Season\x12\x16\n" +
 	"\x06series\x18\x01 \x01(\tR\x06series\x12\x16\n" +
 	"\x06number\x18\x02 \x01(\x05R\x06number\x12\x1c\n" +
@@ -2346,37 +3634,65 @@ const file_clustarr_v1_series_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\b \x01(\x03R\tsizeBytes\x12;\n" +
 	"\vnext_airing\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"nextAiring\"\xce\x04\n" +
+	"nextAiring\"\xb1\x01\n" +
+	"\x0eSceneNumbering\x12\x1b\n" +
+	"\x06season\x18\x01 \x01(\x05H\x00R\x06season\x88\x01\x01\x12\x1d\n" +
+	"\aepisode\x18\x02 \x01(\x05H\x01R\aepisode\x88\x01\x01\x12\x1f\n" +
+	"\babsolute\x18\x03 \x01(\x05H\x02R\babsolute\x88\x01\x01\x12\x1e\n" +
+	"\n" +
+	"unverified\x18\x04 \x01(\bR\n" +
+	"unverifiedB\t\n" +
+	"\a_seasonB\n" +
+	"\n" +
+	"\b_episodeB\v\n" +
+	"\t_absolute\"\x8d\x06\n" +
 	"\aEpisode\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06series\x18\x02 \x01(\tR\x06series\x12#\n" +
 	"\rseason_number\x18\x03 \x01(\x05R\fseasonNumber\x12%\n" +
-	"\x0eepisode_number\x18\x04 \x01(\x05R\repisodeNumber\x12\x1c\n" +
-	"\tmonitored\x18\x05 \x01(\bR\tmonitored\x12\x14\n" +
-	"\x05title\x18\n" +
-	" \x01(\tR\x05title\x12\x1a\n" +
-	"\boverview\x18\v \x01(\tR\boverview\x125\n" +
-	"\bair_date\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\aairDate\x12'\n" +
-	"\x0fruntime_minutes\x18\r \x01(\x05R\x0eruntimeMinutes\x12,\n" +
-	"\x0fabsolute_number\x18\x0e \x01(\x05H\x00R\x0eabsoluteNumber\x88\x01\x01\x12\x17\n" +
-	"\atvdb_id\x18\x0f \x01(\x03R\x06tvdbId\x12*\n" +
-	"\x06images\x18\x10 \x03(\v2\x12.clustarr.v1.ImageR\x06images\x12\x1f\n" +
-	"\vfinale_type\x18\x11 \x01(\tR\n" +
-	"finaleType\x12/\n" +
-	"\x05state\x18\x14 \x01(\v2\x19.clustarr.v1.EpisodeStateR\x05state\x12,\n" +
-	"\x05files\x18\x15 \x03(\v2\x16.clustarr.v1.MediaFileR\x05files\x12\x18\n" +
-	"\aversion\x18\x1e \x01(\tR\aversionB\x12\n" +
-	"\x10_absolute_number\"\x87\x03\n" +
-	"\fEpisodeState\x12/\n" +
-	"\x05phase\x18\x01 \x01(\x0e2\x19.clustarr.v1.EpisodePhaseR\x05phase\x12\x19\n" +
-	"\bhas_file\x18\x02 \x01(\bR\ahasFile\x127\n" +
-	"\ffile_quality\x18\x03 \x01(\v2\x14.clustarr.v1.QualityR\vfileQuality\x12\x1d\n" +
+	"\x0eepisode_number\x18\x04 \x01(\x05R\repisodeNumber\x12!\n" +
+	"\tmonitored\x18\x05 \x01(\bH\x00R\tmonitored\x88\x01\x01\x12\x17\n" +
+	"\atvdb_id\x18\n" +
+	" \x01(\x03R\x06tvdbId\x12\x17\n" +
+	"\aplex_id\x18\v \x01(\tR\x06plexId\x12\x14\n" +
+	"\x05title\x18\f \x01(\tR\x05title\x12\x1a\n" +
+	"\boverview\x18\r \x01(\tR\boverview\x125\n" +
+	"\bair_date\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\aairDate\x12'\n" +
+	"\x0fruntime_minutes\x18\x0f \x01(\x05R\x0eruntimeMinutes\x12,\n" +
+	"\x0fabsolute_number\x18\x10 \x01(\x05H\x01R\x0eabsoluteNumber\x88\x01\x01\x12D\n" +
+	"\x0fscene_numbering\x18\x11 \x01(\v2\x1b.clustarr.v1.SceneNumberingR\x0esceneNumbering\x12\x1f\n" +
+	"\vfinale_type\x18\x12 \x01(\tR\n" +
+	"finaleType\x12*\n" +
+	"\x06images\x18\x13 \x03(\v2\x12.clustarr.v1.ImageR\x06images\x12,\n" +
+	"\x05files\x18\x1e \x03(\v2\x16.clustarr.v1.MediaFileR\x05files\x12/\n" +
+	"\x05state\x18( \x01(\v2\x19.clustarr.v1.EpisodeStateR\x05state\x129\n" +
 	"\n" +
-	"cutoff_met\x18\x04 \x01(\bR\tcutoffMet\x12#\n" +
-	"\rcutoff_reason\x18\x05 \x01(\tR\fcutoffReason\x12%\n" +
-	"\x0ewrong_language\x18\x06 \x01(\bR\rwrongLanguage\x12A\n" +
-	"\x0edownload_phase\x18\a \x01(\x0e2\x1a.clustarr.v1.DownloadPhaseR\rdownloadPhase\x12D\n" +
-	"\x10last_searched_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x0elastSearchedAt\"\"\n" +
+	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
+	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
+	"\x03uid\x184 \x01(\tR\x03uidB\f\n" +
+	"\n" +
+	"_monitoredB\x12\n" +
+	"\x10_absolute_number\"\xca\x05\n" +
+	"\fEpisodeState\x126\n" +
+	"\n" +
+	"conditions\x18\x01 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
+	"conditions\x12/\n" +
+	"\x05phase\x18\x02 \x01(\x0e2\x19.clustarr.v1.EpisodePhaseR\x05phase\x12\x19\n" +
+	"\bhas_file\x18\x03 \x01(\bR\ahasFile\x127\n" +
+	"\ffile_quality\x18\x04 \x01(\v2\x14.clustarr.v1.QualityR\vfileQuality\x12*\n" +
+	"\x11file_format_score\x18\x05 \x01(\x05R\x0ffileFormatScore\x12\x1d\n" +
+	"\n" +
+	"cutoff_met\x18\x06 \x01(\bR\tcutoffMet\x12#\n" +
+	"\rcutoff_reason\x18\a \x01(\tR\fcutoffReason\x12%\n" +
+	"\x0ewrong_language\x18\b \x01(\bR\rwrongLanguage\x12,\n" +
+	"\x0factive_download\x18\t \x01(\tH\x00R\x0eactiveDownload\x88\x01\x01\x12A\n" +
+	"\x0edownload_phase\x18\n" +
+	" \x01(\x0e2\x1a.clustarr.v1.DownloadPhaseR\rdownloadPhase\x12D\n" +
+	"\x10last_searched_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x0elastSearchedAt\x12I\n" +
+	"\x13last_live_search_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x10lastLiveSearchAt\x12-\n" +
+	"\x05audio\x18\r \x01(\v2\x17.clustarr.v1.AudioStateR\x05audio\x12!\n" +
+	"\fgrab_pending\x18\x14 \x01(\bR\vgrabPendingB\x12\n" +
+	"\x10_active_download\"\"\n" +
 	"\x10GetSeriesRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x96\x03\n" +
 	"\x11ListSeriesRequest\x12\x1b\n" +
@@ -2524,118 +3840,172 @@ func file_clustarr_v1_series_proto_rawDescGZIP() []byte {
 }
 
 var file_clustarr_v1_series_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_clustarr_v1_series_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_clustarr_v1_series_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_clustarr_v1_series_proto_goTypes = []any{
 	(SeriesType)(0),                      // 0: clustarr.v1.SeriesType
 	(EpisodeOrder)(0),                    // 1: clustarr.v1.EpisodeOrder
 	(SeriesPhase)(0),                     // 2: clustarr.v1.SeriesPhase
 	(EpisodePhase)(0),                    // 3: clustarr.v1.EpisodePhase
 	(SeriesOrder)(0),                     // 4: clustarr.v1.SeriesOrder
-	(*Series)(nil),                       // 5: clustarr.v1.Series
-	(*SeriesState)(nil),                  // 6: clustarr.v1.SeriesState
-	(*Season)(nil),                       // 7: clustarr.v1.Season
-	(*Episode)(nil),                      // 8: clustarr.v1.Episode
-	(*EpisodeState)(nil),                 // 9: clustarr.v1.EpisodeState
-	(*GetSeriesRequest)(nil),             // 10: clustarr.v1.GetSeriesRequest
-	(*ListSeriesRequest)(nil),            // 11: clustarr.v1.ListSeriesRequest
-	(*ListSeriesResponse)(nil),           // 12: clustarr.v1.ListSeriesResponse
-	(*CreateSeriesRequest)(nil),          // 13: clustarr.v1.CreateSeriesRequest
-	(*UpdateSeriesRequest)(nil),          // 14: clustarr.v1.UpdateSeriesRequest
-	(*DeleteSeriesRequest)(nil),          // 15: clustarr.v1.DeleteSeriesRequest
-	(*DeleteSeriesResponse)(nil),         // 16: clustarr.v1.DeleteSeriesResponse
-	(*RefreshSeriesMetadataRequest)(nil), // 17: clustarr.v1.RefreshSeriesMetadataRequest
-	(*SearchSeriesRequest)(nil),          // 18: clustarr.v1.SearchSeriesRequest
-	(*SearchSeriesResponse)(nil),         // 19: clustarr.v1.SearchSeriesResponse
-	(*ListSeasonsRequest)(nil),           // 20: clustarr.v1.ListSeasonsRequest
-	(*ListSeasonsResponse)(nil),          // 21: clustarr.v1.ListSeasonsResponse
-	(*GetSeasonRequest)(nil),             // 22: clustarr.v1.GetSeasonRequest
-	(*UpdateSeasonRequest)(nil),          // 23: clustarr.v1.UpdateSeasonRequest
-	(*SearchSeasonRequest)(nil),          // 24: clustarr.v1.SearchSeasonRequest
-	(*ListEpisodesRequest)(nil),          // 25: clustarr.v1.ListEpisodesRequest
-	(*ListEpisodesResponse)(nil),         // 26: clustarr.v1.ListEpisodesResponse
-	(*GetEpisodeRequest)(nil),            // 27: clustarr.v1.GetEpisodeRequest
-	(*UpdateEpisodeRequest)(nil),         // 28: clustarr.v1.UpdateEpisodeRequest
-	(*SearchEpisodeRequest)(nil),         // 29: clustarr.v1.SearchEpisodeRequest
-	nil,                                  // 30: clustarr.v1.Series.ExternalIdsEntry
-	(*timestamppb.Timestamp)(nil),        // 31: google.protobuf.Timestamp
-	(*Image)(nil),                        // 32: clustarr.v1.Image
-	(*Download)(nil),                     // 33: clustarr.v1.Download
-	(*MediaFile)(nil),                    // 34: clustarr.v1.MediaFile
-	(*Quality)(nil),                      // 35: clustarr.v1.Quality
-	(DownloadPhase)(0),                   // 36: clustarr.v1.DownloadPhase
-	(*fieldmaskpb.FieldMask)(nil),        // 37: google.protobuf.FieldMask
+	(*SeasonSpec)(nil),                   // 5: clustarr.v1.SeasonSpec
+	(*SeasonAspectRatio)(nil),            // 6: clustarr.v1.SeasonAspectRatio
+	(*SeriesAddOptions)(nil),             // 7: clustarr.v1.SeriesAddOptions
+	(*Series)(nil),                       // 8: clustarr.v1.Series
+	(*AltTitle)(nil),                     // 9: clustarr.v1.AltTitle
+	(*SeasonImage)(nil),                  // 10: clustarr.v1.SeasonImage
+	(*PlexSeasonRef)(nil),                // 11: clustarr.v1.PlexSeasonRef
+	(*SeasonTypeRef)(nil),                // 12: clustarr.v1.SeasonTypeRef
+	(*SeasonTitle)(nil),                  // 13: clustarr.v1.SeasonTitle
+	(*SeriesMetadata)(nil),               // 14: clustarr.v1.SeriesMetadata
+	(*SeriesClassification)(nil),         // 15: clustarr.v1.SeriesClassification
+	(*SeasonStatus)(nil),                 // 16: clustarr.v1.SeasonStatus
+	(*SeriesState)(nil),                  // 17: clustarr.v1.SeriesState
+	(*Season)(nil),                       // 18: clustarr.v1.Season
+	(*SceneNumbering)(nil),               // 19: clustarr.v1.SceneNumbering
+	(*Episode)(nil),                      // 20: clustarr.v1.Episode
+	(*EpisodeState)(nil),                 // 21: clustarr.v1.EpisodeState
+	(*GetSeriesRequest)(nil),             // 22: clustarr.v1.GetSeriesRequest
+	(*ListSeriesRequest)(nil),            // 23: clustarr.v1.ListSeriesRequest
+	(*ListSeriesResponse)(nil),           // 24: clustarr.v1.ListSeriesResponse
+	(*CreateSeriesRequest)(nil),          // 25: clustarr.v1.CreateSeriesRequest
+	(*UpdateSeriesRequest)(nil),          // 26: clustarr.v1.UpdateSeriesRequest
+	(*DeleteSeriesRequest)(nil),          // 27: clustarr.v1.DeleteSeriesRequest
+	(*DeleteSeriesResponse)(nil),         // 28: clustarr.v1.DeleteSeriesResponse
+	(*RefreshSeriesMetadataRequest)(nil), // 29: clustarr.v1.RefreshSeriesMetadataRequest
+	(*SearchSeriesRequest)(nil),          // 30: clustarr.v1.SearchSeriesRequest
+	(*SearchSeriesResponse)(nil),         // 31: clustarr.v1.SearchSeriesResponse
+	(*ListSeasonsRequest)(nil),           // 32: clustarr.v1.ListSeasonsRequest
+	(*ListSeasonsResponse)(nil),          // 33: clustarr.v1.ListSeasonsResponse
+	(*GetSeasonRequest)(nil),             // 34: clustarr.v1.GetSeasonRequest
+	(*UpdateSeasonRequest)(nil),          // 35: clustarr.v1.UpdateSeasonRequest
+	(*SearchSeasonRequest)(nil),          // 36: clustarr.v1.SearchSeasonRequest
+	(*ListEpisodesRequest)(nil),          // 37: clustarr.v1.ListEpisodesRequest
+	(*ListEpisodesResponse)(nil),         // 38: clustarr.v1.ListEpisodesResponse
+	(*GetEpisodeRequest)(nil),            // 39: clustarr.v1.GetEpisodeRequest
+	(*UpdateEpisodeRequest)(nil),         // 40: clustarr.v1.UpdateEpisodeRequest
+	(*SearchEpisodeRequest)(nil),         // 41: clustarr.v1.SearchEpisodeRequest
+	nil,                                  // 42: clustarr.v1.SeriesMetadata.ExternalIdsEntry
+	(MonitorNewChildren)(0),              // 43: clustarr.v1.MonitorNewChildren
+	(*AddSource)(nil),                    // 44: clustarr.v1.AddSource
+	(*ArtworkOverride)(nil),              // 45: clustarr.v1.ArtworkOverride
+	(*SeasonArtworkOverride)(nil),        // 46: clustarr.v1.SeasonArtworkOverride
+	(*timestamppb.Timestamp)(nil),        // 47: google.protobuf.Timestamp
+	(*Image)(nil),                        // 48: clustarr.v1.Image
+	(*Rating)(nil),                       // 49: clustarr.v1.Rating
+	(*Certification)(nil),                // 50: clustarr.v1.Certification
+	(*Condition)(nil),                    // 51: clustarr.v1.Condition
+	(DownloadPhase)(0),                   // 52: clustarr.v1.DownloadPhase
+	(*SeasonSearchState)(nil),            // 53: clustarr.v1.SeasonSearchState
+	(*Artwork)(nil),                      // 54: clustarr.v1.Artwork
+	(*OverlayEntry)(nil),                 // 55: clustarr.v1.OverlayEntry
+	(*ImageSetStatus)(nil),               // 56: clustarr.v1.ImageSetStatus
+	(*Download)(nil),                     // 57: clustarr.v1.Download
+	(*MediaFile)(nil),                    // 58: clustarr.v1.MediaFile
+	(*Quality)(nil),                      // 59: clustarr.v1.Quality
+	(*AudioState)(nil),                   // 60: clustarr.v1.AudioState
+	(*fieldmaskpb.FieldMask)(nil),        // 61: google.protobuf.FieldMask
 }
 var file_clustarr_v1_series_proto_depIdxs = []int32{
 	0,  // 0: clustarr.v1.Series.series_type:type_name -> clustarr.v1.SeriesType
-	1,  // 1: clustarr.v1.Series.episode_order:type_name -> clustarr.v1.EpisodeOrder
-	31, // 2: clustarr.v1.Series.first_aired:type_name -> google.protobuf.Timestamp
-	30, // 3: clustarr.v1.Series.external_ids:type_name -> clustarr.v1.Series.ExternalIdsEntry
-	32, // 4: clustarr.v1.Series.images:type_name -> clustarr.v1.Image
-	31, // 5: clustarr.v1.Series.metadata_refreshed_at:type_name -> google.protobuf.Timestamp
-	6,  // 6: clustarr.v1.Series.state:type_name -> clustarr.v1.SeriesState
-	7,  // 7: clustarr.v1.Series.seasons:type_name -> clustarr.v1.Season
-	31, // 8: clustarr.v1.Series.created_at:type_name -> google.protobuf.Timestamp
-	2,  // 9: clustarr.v1.SeriesState.phase:type_name -> clustarr.v1.SeriesPhase
-	31, // 10: clustarr.v1.SeriesState.next_airing:type_name -> google.protobuf.Timestamp
-	31, // 11: clustarr.v1.SeriesState.previous_airing:type_name -> google.protobuf.Timestamp
-	31, // 12: clustarr.v1.SeriesState.last_searched_at:type_name -> google.protobuf.Timestamp
-	33, // 13: clustarr.v1.SeriesState.downloads:type_name -> clustarr.v1.Download
-	32, // 14: clustarr.v1.Season.images:type_name -> clustarr.v1.Image
-	31, // 15: clustarr.v1.Season.next_airing:type_name -> google.protobuf.Timestamp
-	31, // 16: clustarr.v1.Episode.air_date:type_name -> google.protobuf.Timestamp
-	32, // 17: clustarr.v1.Episode.images:type_name -> clustarr.v1.Image
-	9,  // 18: clustarr.v1.Episode.state:type_name -> clustarr.v1.EpisodeState
-	34, // 19: clustarr.v1.Episode.files:type_name -> clustarr.v1.MediaFile
-	3,  // 20: clustarr.v1.EpisodeState.phase:type_name -> clustarr.v1.EpisodePhase
-	35, // 21: clustarr.v1.EpisodeState.file_quality:type_name -> clustarr.v1.Quality
-	36, // 22: clustarr.v1.EpisodeState.download_phase:type_name -> clustarr.v1.DownloadPhase
-	31, // 23: clustarr.v1.EpisodeState.last_searched_at:type_name -> google.protobuf.Timestamp
-	0,  // 24: clustarr.v1.ListSeriesRequest.series_types:type_name -> clustarr.v1.SeriesType
-	4,  // 25: clustarr.v1.ListSeriesRequest.order_by:type_name -> clustarr.v1.SeriesOrder
-	5,  // 26: clustarr.v1.ListSeriesResponse.series:type_name -> clustarr.v1.Series
-	5,  // 27: clustarr.v1.CreateSeriesRequest.series:type_name -> clustarr.v1.Series
-	5,  // 28: clustarr.v1.UpdateSeriesRequest.series:type_name -> clustarr.v1.Series
-	37, // 29: clustarr.v1.UpdateSeriesRequest.update_mask:type_name -> google.protobuf.FieldMask
-	7,  // 30: clustarr.v1.ListSeasonsResponse.seasons:type_name -> clustarr.v1.Season
-	7,  // 31: clustarr.v1.UpdateSeasonRequest.season:type_name -> clustarr.v1.Season
-	3,  // 32: clustarr.v1.ListEpisodesRequest.phases:type_name -> clustarr.v1.EpisodePhase
-	8,  // 33: clustarr.v1.ListEpisodesResponse.episodes:type_name -> clustarr.v1.Episode
-	8,  // 34: clustarr.v1.UpdateEpisodeRequest.episode:type_name -> clustarr.v1.Episode
-	10, // 35: clustarr.v1.SeriesService.GetSeries:input_type -> clustarr.v1.GetSeriesRequest
-	11, // 36: clustarr.v1.SeriesService.ListSeries:input_type -> clustarr.v1.ListSeriesRequest
-	13, // 37: clustarr.v1.SeriesService.CreateSeries:input_type -> clustarr.v1.CreateSeriesRequest
-	14, // 38: clustarr.v1.SeriesService.UpdateSeries:input_type -> clustarr.v1.UpdateSeriesRequest
-	15, // 39: clustarr.v1.SeriesService.DeleteSeries:input_type -> clustarr.v1.DeleteSeriesRequest
-	17, // 40: clustarr.v1.SeriesService.RefreshSeriesMetadata:input_type -> clustarr.v1.RefreshSeriesMetadataRequest
-	18, // 41: clustarr.v1.SeriesService.SearchSeries:input_type -> clustarr.v1.SearchSeriesRequest
-	20, // 42: clustarr.v1.SeriesService.ListSeasons:input_type -> clustarr.v1.ListSeasonsRequest
-	22, // 43: clustarr.v1.SeriesService.GetSeason:input_type -> clustarr.v1.GetSeasonRequest
-	23, // 44: clustarr.v1.SeriesService.UpdateSeason:input_type -> clustarr.v1.UpdateSeasonRequest
-	24, // 45: clustarr.v1.SeriesService.SearchSeason:input_type -> clustarr.v1.SearchSeasonRequest
-	25, // 46: clustarr.v1.SeriesService.ListEpisodes:input_type -> clustarr.v1.ListEpisodesRequest
-	27, // 47: clustarr.v1.SeriesService.GetEpisode:input_type -> clustarr.v1.GetEpisodeRequest
-	28, // 48: clustarr.v1.SeriesService.UpdateEpisode:input_type -> clustarr.v1.UpdateEpisodeRequest
-	29, // 49: clustarr.v1.SeriesService.SearchEpisode:input_type -> clustarr.v1.SearchEpisodeRequest
-	5,  // 50: clustarr.v1.SeriesService.GetSeries:output_type -> clustarr.v1.Series
-	12, // 51: clustarr.v1.SeriesService.ListSeries:output_type -> clustarr.v1.ListSeriesResponse
-	5,  // 52: clustarr.v1.SeriesService.CreateSeries:output_type -> clustarr.v1.Series
-	5,  // 53: clustarr.v1.SeriesService.UpdateSeries:output_type -> clustarr.v1.Series
-	16, // 54: clustarr.v1.SeriesService.DeleteSeries:output_type -> clustarr.v1.DeleteSeriesResponse
-	5,  // 55: clustarr.v1.SeriesService.RefreshSeriesMetadata:output_type -> clustarr.v1.Series
-	19, // 56: clustarr.v1.SeriesService.SearchSeries:output_type -> clustarr.v1.SearchSeriesResponse
-	21, // 57: clustarr.v1.SeriesService.ListSeasons:output_type -> clustarr.v1.ListSeasonsResponse
-	7,  // 58: clustarr.v1.SeriesService.GetSeason:output_type -> clustarr.v1.Season
-	7,  // 59: clustarr.v1.SeriesService.UpdateSeason:output_type -> clustarr.v1.Season
-	19, // 60: clustarr.v1.SeriesService.SearchSeason:output_type -> clustarr.v1.SearchSeriesResponse
-	26, // 61: clustarr.v1.SeriesService.ListEpisodes:output_type -> clustarr.v1.ListEpisodesResponse
-	8,  // 62: clustarr.v1.SeriesService.GetEpisode:output_type -> clustarr.v1.Episode
-	8,  // 63: clustarr.v1.SeriesService.UpdateEpisode:output_type -> clustarr.v1.Episode
-	19, // 64: clustarr.v1.SeriesService.SearchEpisode:output_type -> clustarr.v1.SearchSeriesResponse
-	50, // [50:65] is the sub-list for method output_type
-	35, // [35:50] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	43, // 1: clustarr.v1.Series.monitor_new_items:type_name -> clustarr.v1.MonitorNewChildren
+	5,  // 2: clustarr.v1.Series.seasons:type_name -> clustarr.v1.SeasonSpec
+	6,  // 3: clustarr.v1.Series.season_aspect_ratios:type_name -> clustarr.v1.SeasonAspectRatio
+	1,  // 4: clustarr.v1.Series.episode_order:type_name -> clustarr.v1.EpisodeOrder
+	7,  // 5: clustarr.v1.Series.add_options:type_name -> clustarr.v1.SeriesAddOptions
+	44, // 6: clustarr.v1.Series.source:type_name -> clustarr.v1.AddSource
+	45, // 7: clustarr.v1.Series.artwork:type_name -> clustarr.v1.ArtworkOverride
+	46, // 8: clustarr.v1.Series.season_artwork:type_name -> clustarr.v1.SeasonArtworkOverride
+	14, // 9: clustarr.v1.Series.metadata:type_name -> clustarr.v1.SeriesMetadata
+	17, // 10: clustarr.v1.Series.state:type_name -> clustarr.v1.SeriesState
+	47, // 11: clustarr.v1.Series.created_at:type_name -> google.protobuf.Timestamp
+	42, // 12: clustarr.v1.SeriesMetadata.external_ids:type_name -> clustarr.v1.SeriesMetadata.ExternalIdsEntry
+	48, // 13: clustarr.v1.SeriesMetadata.images:type_name -> clustarr.v1.Image
+	9,  // 14: clustarr.v1.SeriesMetadata.alternate_titles:type_name -> clustarr.v1.AltTitle
+	47, // 15: clustarr.v1.SeriesMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
+	47, // 16: clustarr.v1.SeriesMetadata.first_aired:type_name -> google.protobuf.Timestamp
+	49, // 17: clustarr.v1.SeriesMetadata.ratings:type_name -> clustarr.v1.Rating
+	50, // 18: clustarr.v1.SeriesMetadata.certifications:type_name -> clustarr.v1.Certification
+	10, // 19: clustarr.v1.SeriesMetadata.season_images:type_name -> clustarr.v1.SeasonImage
+	11, // 20: clustarr.v1.SeriesMetadata.plex_seasons:type_name -> clustarr.v1.PlexSeasonRef
+	12, // 21: clustarr.v1.SeriesMetadata.season_types:type_name -> clustarr.v1.SeasonTypeRef
+	13, // 22: clustarr.v1.SeriesMetadata.season_titles:type_name -> clustarr.v1.SeasonTitle
+	47, // 23: clustarr.v1.SeriesClassification.applied_at:type_name -> google.protobuf.Timestamp
+	0,  // 24: clustarr.v1.SeriesClassification.series_type:type_name -> clustarr.v1.SeriesType
+	47, // 25: clustarr.v1.SeasonStatus.next_airing:type_name -> google.protobuf.Timestamp
+	51, // 26: clustarr.v1.SeriesState.conditions:type_name -> clustarr.v1.Condition
+	15, // 27: clustarr.v1.SeriesState.classification:type_name -> clustarr.v1.SeriesClassification
+	2,  // 28: clustarr.v1.SeriesState.phase:type_name -> clustarr.v1.SeriesPhase
+	16, // 29: clustarr.v1.SeriesState.seasons:type_name -> clustarr.v1.SeasonStatus
+	52, // 30: clustarr.v1.SeriesState.download_phase:type_name -> clustarr.v1.DownloadPhase
+	47, // 31: clustarr.v1.SeriesState.next_airing:type_name -> google.protobuf.Timestamp
+	47, // 32: clustarr.v1.SeriesState.previous_airing:type_name -> google.protobuf.Timestamp
+	47, // 33: clustarr.v1.SeriesState.last_searched_at:type_name -> google.protobuf.Timestamp
+	53, // 34: clustarr.v1.SeriesState.season_search:type_name -> clustarr.v1.SeasonSearchState
+	54, // 35: clustarr.v1.SeriesState.artwork:type_name -> clustarr.v1.Artwork
+	55, // 36: clustarr.v1.SeriesState.overlay:type_name -> clustarr.v1.OverlayEntry
+	56, // 37: clustarr.v1.SeriesState.image_set:type_name -> clustarr.v1.ImageSetStatus
+	57, // 38: clustarr.v1.SeriesState.downloads:type_name -> clustarr.v1.Download
+	48, // 39: clustarr.v1.Season.images:type_name -> clustarr.v1.Image
+	47, // 40: clustarr.v1.Season.next_airing:type_name -> google.protobuf.Timestamp
+	47, // 41: clustarr.v1.Episode.air_date:type_name -> google.protobuf.Timestamp
+	19, // 42: clustarr.v1.Episode.scene_numbering:type_name -> clustarr.v1.SceneNumbering
+	48, // 43: clustarr.v1.Episode.images:type_name -> clustarr.v1.Image
+	58, // 44: clustarr.v1.Episode.files:type_name -> clustarr.v1.MediaFile
+	21, // 45: clustarr.v1.Episode.state:type_name -> clustarr.v1.EpisodeState
+	47, // 46: clustarr.v1.Episode.created_at:type_name -> google.protobuf.Timestamp
+	51, // 47: clustarr.v1.EpisodeState.conditions:type_name -> clustarr.v1.Condition
+	3,  // 48: clustarr.v1.EpisodeState.phase:type_name -> clustarr.v1.EpisodePhase
+	59, // 49: clustarr.v1.EpisodeState.file_quality:type_name -> clustarr.v1.Quality
+	52, // 50: clustarr.v1.EpisodeState.download_phase:type_name -> clustarr.v1.DownloadPhase
+	47, // 51: clustarr.v1.EpisodeState.last_searched_at:type_name -> google.protobuf.Timestamp
+	47, // 52: clustarr.v1.EpisodeState.last_live_search_at:type_name -> google.protobuf.Timestamp
+	60, // 53: clustarr.v1.EpisodeState.audio:type_name -> clustarr.v1.AudioState
+	0,  // 54: clustarr.v1.ListSeriesRequest.series_types:type_name -> clustarr.v1.SeriesType
+	4,  // 55: clustarr.v1.ListSeriesRequest.order_by:type_name -> clustarr.v1.SeriesOrder
+	8,  // 56: clustarr.v1.ListSeriesResponse.series:type_name -> clustarr.v1.Series
+	8,  // 57: clustarr.v1.CreateSeriesRequest.series:type_name -> clustarr.v1.Series
+	8,  // 58: clustarr.v1.UpdateSeriesRequest.series:type_name -> clustarr.v1.Series
+	61, // 59: clustarr.v1.UpdateSeriesRequest.update_mask:type_name -> google.protobuf.FieldMask
+	18, // 60: clustarr.v1.ListSeasonsResponse.seasons:type_name -> clustarr.v1.Season
+	18, // 61: clustarr.v1.UpdateSeasonRequest.season:type_name -> clustarr.v1.Season
+	3,  // 62: clustarr.v1.ListEpisodesRequest.phases:type_name -> clustarr.v1.EpisodePhase
+	20, // 63: clustarr.v1.ListEpisodesResponse.episodes:type_name -> clustarr.v1.Episode
+	20, // 64: clustarr.v1.UpdateEpisodeRequest.episode:type_name -> clustarr.v1.Episode
+	22, // 65: clustarr.v1.SeriesService.GetSeries:input_type -> clustarr.v1.GetSeriesRequest
+	23, // 66: clustarr.v1.SeriesService.ListSeries:input_type -> clustarr.v1.ListSeriesRequest
+	25, // 67: clustarr.v1.SeriesService.CreateSeries:input_type -> clustarr.v1.CreateSeriesRequest
+	26, // 68: clustarr.v1.SeriesService.UpdateSeries:input_type -> clustarr.v1.UpdateSeriesRequest
+	27, // 69: clustarr.v1.SeriesService.DeleteSeries:input_type -> clustarr.v1.DeleteSeriesRequest
+	29, // 70: clustarr.v1.SeriesService.RefreshSeriesMetadata:input_type -> clustarr.v1.RefreshSeriesMetadataRequest
+	30, // 71: clustarr.v1.SeriesService.SearchSeries:input_type -> clustarr.v1.SearchSeriesRequest
+	32, // 72: clustarr.v1.SeriesService.ListSeasons:input_type -> clustarr.v1.ListSeasonsRequest
+	34, // 73: clustarr.v1.SeriesService.GetSeason:input_type -> clustarr.v1.GetSeasonRequest
+	35, // 74: clustarr.v1.SeriesService.UpdateSeason:input_type -> clustarr.v1.UpdateSeasonRequest
+	36, // 75: clustarr.v1.SeriesService.SearchSeason:input_type -> clustarr.v1.SearchSeasonRequest
+	37, // 76: clustarr.v1.SeriesService.ListEpisodes:input_type -> clustarr.v1.ListEpisodesRequest
+	39, // 77: clustarr.v1.SeriesService.GetEpisode:input_type -> clustarr.v1.GetEpisodeRequest
+	40, // 78: clustarr.v1.SeriesService.UpdateEpisode:input_type -> clustarr.v1.UpdateEpisodeRequest
+	41, // 79: clustarr.v1.SeriesService.SearchEpisode:input_type -> clustarr.v1.SearchEpisodeRequest
+	8,  // 80: clustarr.v1.SeriesService.GetSeries:output_type -> clustarr.v1.Series
+	24, // 81: clustarr.v1.SeriesService.ListSeries:output_type -> clustarr.v1.ListSeriesResponse
+	8,  // 82: clustarr.v1.SeriesService.CreateSeries:output_type -> clustarr.v1.Series
+	8,  // 83: clustarr.v1.SeriesService.UpdateSeries:output_type -> clustarr.v1.Series
+	28, // 84: clustarr.v1.SeriesService.DeleteSeries:output_type -> clustarr.v1.DeleteSeriesResponse
+	8,  // 85: clustarr.v1.SeriesService.RefreshSeriesMetadata:output_type -> clustarr.v1.Series
+	31, // 86: clustarr.v1.SeriesService.SearchSeries:output_type -> clustarr.v1.SearchSeriesResponse
+	33, // 87: clustarr.v1.SeriesService.ListSeasons:output_type -> clustarr.v1.ListSeasonsResponse
+	18, // 88: clustarr.v1.SeriesService.GetSeason:output_type -> clustarr.v1.Season
+	18, // 89: clustarr.v1.SeriesService.UpdateSeason:output_type -> clustarr.v1.Season
+	31, // 90: clustarr.v1.SeriesService.SearchSeason:output_type -> clustarr.v1.SearchSeriesResponse
+	38, // 91: clustarr.v1.SeriesService.ListEpisodes:output_type -> clustarr.v1.ListEpisodesResponse
+	20, // 92: clustarr.v1.SeriesService.GetEpisode:output_type -> clustarr.v1.Episode
+	20, // 93: clustarr.v1.SeriesService.UpdateEpisode:output_type -> clustarr.v1.Episode
+	31, // 94: clustarr.v1.SeriesService.SearchEpisode:output_type -> clustarr.v1.SearchSeriesResponse
+	80, // [80:95] is the sub-list for method output_type
+	65, // [65:80] is the sub-list for method input_type
+	65, // [65:65] is the sub-list for extension type_name
+	65, // [65:65] is the sub-list for extension extendee
+	0,  // [0:65] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_series_proto_init() }
@@ -2644,16 +4014,23 @@ func file_clustarr_v1_series_proto_init() {
 		return
 	}
 	file_clustarr_v1_common_proto_init()
+	file_clustarr_v1_series_proto_msgTypes[0].OneofWrappers = []any{}
+	file_clustarr_v1_series_proto_msgTypes[2].OneofWrappers = []any{}
 	file_clustarr_v1_series_proto_msgTypes[3].OneofWrappers = []any{}
-	file_clustarr_v1_series_proto_msgTypes[6].OneofWrappers = []any{}
-	file_clustarr_v1_series_proto_msgTypes[20].OneofWrappers = []any{}
+	file_clustarr_v1_series_proto_msgTypes[4].OneofWrappers = []any{}
+	file_clustarr_v1_series_proto_msgTypes[11].OneofWrappers = []any{}
+	file_clustarr_v1_series_proto_msgTypes[14].OneofWrappers = []any{}
+	file_clustarr_v1_series_proto_msgTypes[15].OneofWrappers = []any{}
+	file_clustarr_v1_series_proto_msgTypes[16].OneofWrappers = []any{}
+	file_clustarr_v1_series_proto_msgTypes[18].OneofWrappers = []any{}
+	file_clustarr_v1_series_proto_msgTypes[32].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_series_proto_rawDesc), len(file_clustarr_v1_series_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   26,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

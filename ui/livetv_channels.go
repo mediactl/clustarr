@@ -30,9 +30,8 @@ import (
 	"strconv"
 	"strings"
 
-	"k8s.io/apimachinery/pkg/types"
+	"google.golang.org/protobuf/proto"
 
-	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/iptv/filter"
 	"github.com/mediactl/clustarr/pkg/iptv/lineup"
@@ -105,11 +104,11 @@ func filterChannels(rows []projection.ChannelRow, f views.ChannelFilter) []proje
 
 // lineupPlanOf is provider p's lineup plan as the lineup controller stored
 // it, while p's spec.lineup stands; nil without one.
-func (s *Server) lineupPlanOf(ctx context.Context, p *clustarrv1.IPTVProvider) *livetvstore.LineupPlan {
-	if p.Spec.Lineup == nil {
+func (s *Server) lineupPlanOf(ctx context.Context, p *pb.IptvProvider) *livetvstore.LineupPlan {
+	if p.GetLineup() == nil {
 		return nil
 	}
-	lp, ok := s.liveTV.LineupPlan(ctx, types.NamespacedName{Namespace: p.Namespace, Name: p.Name})
+	lp, ok := s.liveTV.LineupPlan(ctx, s.liveTVKey(p.GetId()))
 	if !ok {
 		return nil
 	}
@@ -126,9 +125,9 @@ func (s *Server) channelRows(ctx context.Context, in projection.LiveTVInputs) []
 		dropped    map[string]string
 		categories []string
 	}
-	plans := map[types.NamespacedName]*planned{}
-	for i := range in.Providers {
-		lp := s.lineupPlanOf(ctx, &in.Providers[i])
+	plans := map[string]*planned{}
+	for _, p := range in.Providers {
+		lp := s.lineupPlanOf(ctx, p)
 		if lp == nil {
 			continue
 		}
@@ -139,10 +138,10 @@ func (s *Server) channelRows(ctx context.Context, in projection.LiveTVInputs) []
 		for _, c := range lp.Categories {
 			pl.categories = append(pl.categories, c.Name)
 		}
-		plans[types.NamespacedName{Namespace: in.Providers[i].Namespace, Name: in.Providers[i].Name}] = pl
+		plans[p.GetId()] = pl
 	}
 	for i := range rows {
-		pl := plans[types.NamespacedName{Namespace: rows[i].Namespace, Name: rows[i].Provider}]
+		pl := plans[rows[i].Provider]
 		if pl == nil || !rows[i].InLineup() {
 			continue
 		}
@@ -160,12 +159,12 @@ var dryRunReasons = []string{lineup.ReasonExcluded, lineup.ReasonDuplicate, line
 
 // dryRunBanner is provider p's dry run (spec.lineup's categories, not
 // enabled) from its stored plan; false for a provider in no dry run.
-func (s *Server) dryRunBanner(ctx context.Context, p *clustarrv1.IPTVProvider) (views.DryRunBanner, bool) {
-	l := p.Spec.Lineup
-	if l == nil || l.Enabled || len(l.Categories) == 0 {
+func (s *Server) dryRunBanner(ctx context.Context, p *pb.IptvProvider) (views.DryRunBanner, bool) {
+	l := p.GetLineup()
+	if l == nil || l.GetEnabled() || len(l.GetCategories()) == 0 {
 		return views.DryRunBanner{}, false
 	}
-	b := views.DryRunBanner{Provider: p.Namespace + "/" + p.Name, Name: p.Name}
+	b := views.DryRunBanner{Provider: s.opts.Namespace + "/" + p.GetId(), Name: p.GetId()}
 	lp := s.lineupPlanOf(ctx, p)
 	if lp == nil {
 		return b, true
@@ -205,23 +204,24 @@ func (s *Server) channelsPage(ctx context.Context, f views.ChannelFilter, pane u
 		p.Groups = append(p.Groups, g)
 	}
 	slices.Sort(p.Groups)
-	for i, pr := range in.Providers {
-		p.Providers = append(p.Providers, views.ProviderOption{Value: pr.Namespace + "/" + pr.Name, Label: pr.Name})
-		if b, ok := s.dryRunBanner(ctx, &in.Providers[i]); ok {
+	for _, pr := range in.Providers {
+		p.Providers = append(p.Providers, views.ProviderOption{Value: in.Namespace + "/" + pr.GetId(), Label: pr.GetId()})
+		if b, ok := s.dryRunBanner(ctx, pr); ok {
 			p.DryRuns = append(p.DryRuns, b)
 		}
-		for _, b := range pr.Status.Blocks {
-			if b.URI == "" {
+		for _, b := range pr.GetState().GetBlocks() {
+			uri := b.GetUri()
+			if uri == "" {
 				continue
 			}
-			p.Links = append(p.Links, views.BlockLinks{Provider: pr.Name, Start: b.Start, HDHR: b.URI, M3U: b.URI + "/playlist.m3u", EPG: b.URI + "/xmltv.xml"})
+			p.Links = append(p.Links, views.BlockLinks{Provider: pr.GetId(), Start: b.GetStart(), HDHR: uri, M3U: uri + "/playlist.m3u", EPG: uri + "/xmltv.xml"})
 		}
 	}
 	if pane.Get("provider") == "" {
 		if f.Provider != "" {
 			pane.Set("provider", f.Provider)
 		} else if len(in.Providers) > 0 {
-			pane.Set("provider", in.Providers[0].Namespace+"/"+in.Providers[0].Name)
+			pane.Set("provider", in.Namespace+"/"+in.Providers[0].GetId())
 		}
 	}
 	p.Pane = s.playlistPane(ctx, in, pane)
@@ -305,12 +305,11 @@ func (s *Server) handleEditChannel(w http.ResponseWriter, r *http.Request) {
 			s.answerInPlace(w, r, err)
 			return
 		}
-		// The row is drawn from the page's read of the channel with its
-		// settings as the edit left them: the read may not have seen the
-		// write yet.
-		for i := range in.Channels {
-			if in.Channels[i].Namespace == ns && in.Channels[i].Name == name && len(edited) == 1 {
-				setChannel(&in.Channels[i], edited[0])
+		// The row is drawn from the channel as the edit left it: the
+		// page's read may not have seen the write yet.
+		for i, ch := range in.Channels {
+			if ns == in.Namespace && ch.GetId() == name && len(edited) == 1 {
+				in.Channels[i] = withSettings(ch, edited[0])
 			}
 		}
 	}
@@ -329,49 +328,41 @@ func (s *Server) handleEditChannel(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// setChannel sets a channel as the page read it to the settings the data
-// service answered an edit with.
-func setChannel(ch *clustarrv1.IPTVChannel, m *pb.IptvChannel) {
-	sp := &ch.Spec
-	sp.Active, sp.Number, sp.Name, sp.Group, sp.Logo, sp.Category = m.GetActive(), m.GetNumber(), m.GetName(), m.GetGroup(), m.GetLogo(), m.Category
-	ch.Generation = m.GetGeneration()
-	guide := m.GetEpg()
-	if guide == nil {
-		sp.EPG = nil
-		return
+// withSettings is ch as the page read it with the settings the data
+// service answered an edit with: what the tuner and the lineup wrote of it
+// since are the read's.
+func withSettings(ch, edited *pb.IptvChannel) *pb.IptvChannel {
+	out := proto.Clone(edited).(*pb.IptvChannel)
+	if out.GetState() == nil {
+		out.State = ch.GetState()
 	}
-	if sp.EPG == nil {
-		sp.EPG = &clustarrv1.ChannelEPG{}
-	}
-	sp.EPG.ChannelID, sp.EPG.Dummy, sp.EPG.DummyMinutes = guide.GetChannelId(), guide.GetDummy(), guide.DummyMinutes
-	sp.EPG.Plex = nil
-	if plex := guide.GetPlex(); plex != nil {
-		sp.EPG.Plex = &clustarrv1.ChannelPlex{Station: plex.GetStation(), Off: plex.GetOff()}
-	}
+	return out
 }
 
 // lineupOwns is channel ns/name's provider's lineup enabled: the lineup
-// controller writes its spec.number and spec.active, so the page writes
-// neither (a written one would be reverted at its next apply).
+// controller writes its number and active, so the page writes neither (a
+// written one would be reverted at its next apply).
 func lineupOwns(in projection.LiveTVInputs, ns, name string) bool {
+	if ns != in.Namespace {
+		return false
+	}
 	for _, ch := range in.Channels {
-		if ch.Namespace == ns && ch.Name == name {
-			return lineupEnabled(in, &ch)
+		if ch.GetId() == name {
+			return lineupEnabled(in, ch)
 		}
 	}
 	return false
 }
 
-// lineupEnabled is ch's provider's spec.lineup enabled.
-func lineupEnabled(in projection.LiveTVInputs, ch *clustarrv1.IPTVChannel) bool {
-	p, ok := providerOf(in, ch.Namespace+"/"+ch.Spec.ProviderRef)
-	return ok && p.Spec.Lineup != nil && p.Spec.Lineup.Enabled
+// lineupEnabled is ch's provider's lineup enabled.
+func lineupEnabled(in projection.LiveTVInputs, ch *pb.IptvChannel) bool {
+	p, ok := providerOf(in, in.Namespace+"/"+ch.GetProvider())
+	return ok && p.GetLineup().GetEnabled()
 }
 
 // handleDeleteChannel deletes a channel; the empty answer removes its row.
 func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {
-	k, _ := actions.ConfigKindBySlug("iptvchannels")
-	if err := s.opts.Actions.DeleteConfig(r.Context(), k, r.PathValue("namespace"), r.PathValue("name")); err != nil {
+	if err := s.opts.Actions.DeleteChannel(r.Context(), r.PathValue("name")); err != nil {
 		s.answerInPlace(w, r, err)
 		return
 	}
@@ -404,7 +395,7 @@ func (s *Server) handleChannelSheet(w http.ResponseWriter, r *http.Request) {
 // bulkItem is one selected channel: the channel and the generation the
 // page read.
 type bulkItem struct {
-	ch  *clustarrv1.IPTVChannel
+	ch  *pb.IptvChannel
 	gen int64
 }
 
@@ -413,7 +404,7 @@ type bulkItem struct {
 // about first: without confirm=yes it answers the question, carrying the
 // items, and deletes nothing.
 func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil || s.opts.Reader == nil {
+	if err := r.ParseForm(); err != nil || s.opts.Data == nil {
 		s.finishActionWith(w, r, fmt.Errorf("%w: unreadable form", actions.ErrInvalid), "")
 		return
 	}
@@ -422,19 +413,19 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 		ref, g, _ := strings.Cut(it, "@")
 		ns, name, ok := strings.Cut(ref, "/")
 		gen, err := strconv.ParseInt(g, 10, 64)
-		var ch clustarrv1.IPTVChannel
-		if !ok || err != nil || gen < 1 || s.opts.Reader.Get(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, &ch) != nil {
+		ch, found := s.getIPTVChannel(r.Context(), name)
+		if !ok || ns != s.opts.Namespace || err != nil || gen < 1 || !found {
 			s.finishActionWith(w, r, fmt.Errorf("%w: no channel %q", actions.ErrInvalid, it), "")
 			return
 		}
-		items = append(items, bulkItem{ch: &ch, gen: gen})
+		items = append(items, bulkItem{ch: ch, gen: gen})
 	}
 	if len(items) == 0 {
 		s.finishActionWith(w, r, fmt.Errorf("%w: no channel selected", actions.ErrInvalid), "")
 		return
 	}
 	op := r.PostForm.Get("op")
-	providers := projection.LiveTVInputs{Providers: s.listIPTVProviders(r.Context())}
+	providers := projection.LiveTVInputs{Namespace: s.opts.Namespace, Providers: s.listIPTVProviders(r.Context())}
 	// The bulk sheet (op=edit, 2026-11-28) sends several changes at once:
 	// a state, a group, a renumbering, applied in that order to each.
 	state := r.PostForm.Get("state")
@@ -453,16 +444,15 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 		start = n
 		for _, it := range items {
 			if lineupEnabled(providers, it.ch) {
-				s.finishActionWith(w, r, fmt.Errorf("%w: channel %s is numbered by %s's lineup", actions.ErrInvalid, it.ch.Spec.Number, it.ch.Spec.ProviderRef), "")
+				s.finishActionWith(w, r, fmt.Errorf("%w: channel %s is numbered by %s's lineup", actions.ErrInvalid, it.ch.GetNumber(), it.ch.GetProvider()), "")
 				return
 			}
 		}
-		slices.SortStableFunc(items, func(a, b bulkItem) int { return xmltv.CompareNumbers(a.ch.Spec.Number, b.ch.Spec.Number) })
+		slices.SortStableFunc(items, func(a, b bulkItem) int { return xmltv.CompareNumbers(a.ch.GetNumber(), b.ch.GetNumber()) })
 	}
-	byNS := map[string][]actions.ChannelEdit{}
-	var nsOrder []string
+	var edits []actions.ChannelEdit
 	for i, it := range items {
-		e := actions.ChannelEdit{Name: it.ch.Name, Generation: it.gen}
+		e := actions.ChannelEdit{Name: it.ch.GetId(), Generation: it.gen}
 		if op == "edit" {
 			if state != "" {
 				s.bulkActive(&e, providers, it.ch, state == "active")
@@ -478,10 +468,7 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 				s.finishActionWith(w, r, fmt.Errorf("%w: nothing to change", actions.ErrInvalid), "")
 				return
 			}
-			if _, seen := byNS[it.ch.Namespace]; !seen {
-				nsOrder = append(nsOrder, it.ch.Namespace)
-			}
-			byNS[it.ch.Namespace] = append(byNS[it.ch.Namespace], e)
+			edits = append(edits, e)
 			continue
 		}
 		switch op {
@@ -510,10 +497,7 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 			s.finishActionWith(w, r, fmt.Errorf("%w: no bulk op %q", actions.ErrInvalid, op), "")
 			return
 		}
-		if _, seen := byNS[it.ch.Namespace]; !seen {
-			nsOrder = append(nsOrder, it.ch.Namespace)
-		}
-		byNS[it.ch.Namespace] = append(byNS[it.ch.Namespace], e)
+		edits = append(edits, e)
 	}
 	var err error
 	if op == "delete" {
@@ -524,21 +508,13 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		refs := map[string][]actions.ChannelRef{}
+		refs := make([]actions.ChannelRef, 0, len(items))
 		for _, it := range items {
-			refs[it.ch.Namespace] = append(refs[it.ch.Namespace], actions.ChannelRef{Name: it.ch.Name, Generation: it.gen})
+			refs = append(refs, actions.ChannelRef{Name: it.ch.GetId(), Generation: it.gen})
 		}
-		for _, ns := range nsOrder {
-			if _, err = s.opts.Actions.DeleteChannels(r.Context(), refs[ns]); err != nil {
-				break
-			}
-		}
+		_, err = s.opts.Actions.DeleteChannels(r.Context(), refs)
 	} else {
-		for _, ns := range nsOrder {
-			if _, err = s.opts.Actions.EditChannels(r.Context(), byNS[ns]); err != nil {
-				break
-			}
-		}
+		_, err = s.opts.Actions.EditChannels(r.Context(), edits)
 	}
 	done := fmt.Sprintf("%d channels updated", len(items))
 	if err == nil && r.PostForm.Get("sheet") == "1" && isHTMX(r) {
@@ -558,7 +534,7 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 // bulkActive sets a channel active or not: spec.active, or, under an
 // enabled lineup, which writes spec.active, the category override that
 // turns it off every DVR (Off) or back to the rules (Automatic).
-func (s *Server) bulkActive(e *actions.ChannelEdit, providers projection.LiveTVInputs, ch *clustarrv1.IPTVChannel, on bool) {
+func (s *Server) bulkActive(e *actions.ChannelEdit, providers projection.LiveTVInputs, ch *pb.IptvChannel, on bool) {
 	if lineupEnabled(providers, ch) {
 		c := actions.CategoryOff
 		if on {
@@ -599,10 +575,9 @@ func (s *Server) handleChannelsBulkEdit(w http.ResponseWriter, r *http.Request) 
 }
 
 // providerOf is the provider a "namespace/name" value names; false for none.
-func providerOf(in projection.LiveTVInputs, value string) (*clustarrv1.IPTVProvider, bool) {
-	for i := range in.Providers {
-		p := &in.Providers[i]
-		if p.Namespace+"/"+p.Name == value {
+func providerOf(in projection.LiveTVInputs, value string) (*pb.IptvProvider, bool) {
+	for _, p := range in.Providers {
+		if in.Namespace+"/"+p.GetId() == value {
 			return p, true
 		}
 	}
@@ -611,12 +586,12 @@ func providerOf(in projection.LiveTVInputs, value string) (*clustarrv1.IPTVProvi
 
 // filterRules is a provider's filters as the tuner applies them
 // (pkg/iptv/filter), so the pane marks the entries a channel can come from.
-func filterRules(p *clustarrv1.IPTVProvider) []filter.Rule {
+func filterRules(p *pb.IptvProvider) []filter.Rule {
 	var rules []filter.Rule
-	for _, f := range p.Spec.Filters {
+	for _, f := range p.GetFilters() {
 		rules = append(rules, filter.Rule{
-			Name: f.Name, Type: string(f.Type), Match: f.Match, Include: f.Include,
-			Exclude: f.Exclude, CaseSensitive: f.CaseSensitive, Enabled: f.EnabledOrDefault(),
+			Name: f.GetName(), Type: camel(f.GetType()), Match: f.GetMatch(), Include: f.GetInclude(),
+			Exclude: f.GetExclude(), CaseSensitive: f.GetCaseSensitive(), Enabled: f.Enabled == nil || f.GetEnabled(),
 		})
 	}
 	return rules
@@ -636,9 +611,9 @@ func (s *Server) playlistPane(ctx context.Context, in projection.LiveTVInputs, q
 	if !ok {
 		return pane
 	}
-	key := types.NamespacedName{Namespace: p.Namespace, Name: p.Name}
-	for _, f := range p.Spec.Filters {
-		pane.Filters = append(pane.Filters, cmp.Or(f.Name, f.Match))
+	key := s.liveTVKey(p.GetId())
+	for _, f := range p.GetFilters() {
+		pane.Filters = append(pane.Filters, cmp.Or(f.GetName(), f.GetMatch()))
 	}
 	pl, ok := s.liveTV.Playlist(ctx, key)
 	if !ok {
@@ -647,8 +622,8 @@ func (s *Server) playlistPane(ctx context.Context, in projection.LiveTVInputs, q
 	pane.Loaded, pane.Groups = true, pl.Groups
 	numbers := map[string]string{}
 	for _, ch := range in.Channels {
-		if ch.Namespace == p.Namespace && ch.Spec.ProviderRef == p.Name {
-			numbers[ch.Spec.Key] = ch.Spec.Number
+		if ch.GetProvider() == p.GetId() {
+			numbers[ch.GetKey()] = ch.GetNumber()
 		}
 	}
 	rules := filterRules(p)
@@ -696,7 +671,7 @@ type planMarks struct {
 }
 
 // planMarks is p's stored lineup plan by key; empty without one.
-func (s *Server) planMarks(ctx context.Context, p *clustarrv1.IPTVProvider) planMarks {
+func (s *Server) planMarks(ctx context.Context, p *pb.IptvProvider) planMarks {
 	lp := s.lineupPlanOf(ctx, p)
 	if lp == nil {
 		return planMarks{}
@@ -738,19 +713,19 @@ func (s *Server) handlePlaylistPane(w http.ResponseWriter, r *http.Request) {
 
 // nextChannelNumber is one past the provider's greatest whole channel
 // number, else its spec.channelNumberStart.
-func nextChannelNumber(in projection.LiveTVInputs, p *clustarrv1.IPTVProvider) string {
+func nextChannelNumber(in projection.LiveTVInputs, p *pb.IptvProvider) string {
 	top := -1
 	for _, ch := range in.Channels {
-		if ch.Namespace != p.Namespace || ch.Spec.ProviderRef != p.Name {
+		if ch.GetProvider() != p.GetId() {
 			continue
 		}
-		major, _, _ := strings.Cut(ch.Spec.Number, ".")
+		major, _, _ := strings.Cut(ch.GetNumber(), ".")
 		if n, err := strconv.Atoi(major); err == nil && n > top {
 			top = n
 		}
 	}
 	if top < 0 {
-		return strconv.Itoa(int(p.Spec.ChannelNumberStartOrDefault()))
+		return strconv.Itoa(int(projection.ChannelNumberStart(p)))
 	}
 	return strconv.Itoa(top + 1)
 }
@@ -769,9 +744,9 @@ func (s *Server) handleAddChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key, name := r.PostForm.Get("key"), strings.TrimSpace(r.PostForm.Get("name"))
-	entry := views.PlaylistPaneEntry{ID: paneEntryID(key), Key: key, Name: name, Provider: p.Namespace + "/" + p.Name, Candidate: true}
+	entry := views.PlaylistPaneEntry{ID: paneEntryID(key), Key: key, Name: name, Provider: in.Namespace + "/" + p.GetId(), Candidate: true}
 	s.planMarks(r.Context(), p).mark(&entry)
-	ch, err := s.opts.Actions.AddChannel(r.Context(), p.Name, key, nextChannelNumber(in, p), name)
+	ch, err := s.opts.Actions.AddChannel(r.Context(), p.GetId(), key, nextChannelNumber(in, p), name)
 	switch {
 	case err == nil:
 		entry.Number = ch.GetNumber()
@@ -780,9 +755,8 @@ func (s *Server) handleAddChannel(w http.ResponseWriter, r *http.Request) {
 		s.answerInPlace(w, r, err)
 		return
 	default: // added before: the row names the channel it is
-		var existing clustarrv1.IPTVChannel
-		if s.opts.Reader != nil && s.opts.Reader.Get(r.Context(), types.NamespacedName{Namespace: p.Namespace, Name: names.ChannelObjectName(p.Name, key)}, &existing) == nil {
-			entry.Number = existing.Spec.Number
+		if existing, ok := s.getIPTVChannel(r.Context(), names.ChannelObjectName(p.GetId(), key)); ok {
+			entry.Number = existing.GetNumber()
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -797,23 +771,23 @@ func (s *Server) handleAddChannel(w http.ResponseWriter, r *http.Request) {
 // name.
 func (s *Server) handleChannelEPG(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	var ch clustarrv1.IPTVChannel
-	if s.opts.Reader == nil || s.opts.Reader.Get(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, &ch) != nil {
+	ch, ok := s.getIPTVChannel(r.Context(), name)
+	if !ok || ns != s.opts.Namespace {
 		notFound(w, r)
 		return
 	}
-	pkey := types.NamespacedName{Namespace: ns, Name: ch.Spec.ProviderRef}
+	pkey := s.liveTVKey(ch.GetProvider())
 	q := r.URL.Query()
 	query := strings.TrimSpace(q.Get("q"))
 	if !q.Has("q") {
-		query = ch.Spec.Name
+		query = ch.GetName()
 		if pl, ok := s.liveTV.Playlist(r.Context(), pkey); ok && query == "" {
-			if i, ok := pl.ByKey[ch.Spec.Key]; ok {
+			if i, ok := pl.ByKey[ch.GetKey()]; ok {
 				query = pl.Entries[i].Name
 			}
 		}
 	}
-	picker := views.EPGPicker{Namespace: ns, Name: name, Generation: ch.Generation, Q: query, Choices: []views.EPGChoice{
+	picker := views.EPGPicker{Namespace: ns, Name: name, Generation: ch.GetGeneration(), Q: query, Choices: []views.EPGChoice{
 		{Value: "", Label: "Automatic", Hint: "by the playlist's tvg-id or name"},
 		{Value: "dummy", Label: "Dummy guide", Hint: "hourly blocks titled by the channel"},
 	}}
@@ -893,18 +867,18 @@ func (s *Server) handleChannelCategory(w http.ResponseWriter, r *http.Request) {
 // search (the Plex native guide design §5.7).
 func (s *Server) handleChannelPlex(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	var ch clustarrv1.IPTVChannel
-	if s.opts.Reader == nil || s.opts.Reader.Get(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, &ch) != nil {
+	ch, ok := s.getIPTVChannel(r.Context(), name)
+	if !ok || ns != s.opts.Namespace {
 		notFound(w, r)
 		return
 	}
-	pkey := types.NamespacedName{Namespace: ns, Name: ch.Spec.ProviderRef}
+	pkey := s.liveTVKey(ch.GetProvider())
 	q := r.URL.Query()
 	query := strings.TrimSpace(q.Get("q"))
 	if !q.Has("q") {
-		query = ch.Spec.Name
+		query = ch.GetName()
 	}
-	picker := views.EPGPicker{Namespace: ns, Name: name, Generation: ch.Generation, Q: query, Plex: true, Choices: []views.EPGChoice{
+	picker := views.EPGPicker{Namespace: ns, Name: name, Generation: ch.GetGeneration(), Q: query, Plex: true, Choices: []views.EPGChoice{
 		{Value: "", Label: "Automatic", Hint: "by the guide id's call sign and the name"},
 		{Value: "off", Label: "Keep off Plex", Hint: "on no Plex DVR"},
 	}}

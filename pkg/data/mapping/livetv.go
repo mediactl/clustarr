@@ -38,7 +38,7 @@ var (
 	_ = enum[clustarrv1.FilterType, pb.ChannelFilterType](clustarrv1.FilterGroupTitle, clustarrv1.FilterCustom)
 	_ = enum[clustarrv1.PlexMatch, pb.ChannelPlexMatch](
 		clustarrv1.PlexMatchManual, clustarrv1.PlexMatchAutomatic, clustarrv1.PlexMatchAmbiguous, clustarrv1.PlexMatchTaken,
-		clustarrv1.PlexMatchTimeshifted, clustarrv1.PlexMatchNotInLineup)
+		clustarrv1.PlexMatchTimeshifted, clustarrv1.PlexMatchNotInLineup, clustarrv1.PlexMatchOff, clustarrv1.PlexMatchNoLineup)
 
 	IptvProviders = Kind[clustarrv1.IPTVProvider, *clustarrv1.IPTVProvider, *pb.IptvProvider]{
 		GVK: clustarrv1.GroupVersion.WithKind("IPTVProvider"),

@@ -85,34 +85,6 @@ enum ContainerPhase {
   CONTAINER_PHASE_UNMONITORED = 3;
 }
 
-// Rating is one source's rating of an item.
-message Rating {
-  // source is "imdb", "tmdb", "musicbrainz", ...
-  string source = 1;
-  // value_centis is the rating out of ten, in hundredths: 785 for 7.85.
-  int32 value_centis = 2;
-  int32 votes = 3;
-}
-
-// Link is a page about an item elsewhere.
-message Link {
-  string type = 1;
-  string url = 2;
-}
-
-// ArtworkOverride is a picture a person chose over the providers'.
-message ArtworkOverride {
-  // type is "poster", "fanart", "banner", ...
-  string type = 1;
-  string url = 2;
-}
-
-// AddSource says what added an item, when it was not a person.
-message AddSource {
-  // import_list is the id of the ImportList that added it.
-  string import_list = 1;
-}
-
 // NfoState is the metadata file written beside an item's files.
 message NfoState {
   string hash = 1;
@@ -367,8 +339,10 @@ message UpdateArtistRequest {
   // artist names it by its id and carries its settings: a setting left out
   // is cleared.
   Artist artist = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 
@@ -425,8 +399,10 @@ message UpdateAlbumRequest {
   // album names it by its id and carries its settings: a setting left out
   // is cleared.
   Album album = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 

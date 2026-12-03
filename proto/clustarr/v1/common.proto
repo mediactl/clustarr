@@ -93,6 +93,12 @@ message MediaInfo {
   int32 chapters = 13;
   // page_count is the pages of a book or an issue.
   int32 page_count = 14;
+  // transcode_profile is the profile and its version a transcode of
+  // clustarr's tagged the file with; video_encoder is the encoder the
+  // file's video names, and transcoded_elsewhere says another tool wrote it.
+  string transcode_profile = 15;
+  string video_encoder = 16;
+  bool transcoded_elsewhere = 17;
 }
 
 // Artwork is one image kept for an item: which it is, where it came from,
@@ -106,6 +112,38 @@ message Artwork {
   string digest = 4;
   int64 size_bytes = 5;
   google.protobuf.Timestamp updated_at = 6;
+}
+
+// SeasonSearchRequest names the search a person asked for that a season
+// search answers; empty for one the manager began of itself.
+message SeasonSearchRequest {
+  string name = 1;
+  string uid = 2;
+}
+
+// SeasonSearchProgress is where the search of one season of a series, or of
+// a comic's one volume (its season 1), stands.
+message SeasonSearchProgress {
+  int32 number = 1;
+  // phase is "Queued", "Searching", "Answered", "Skipped", "Failed" or
+  // "Canceled"; reason says why it was skipped or failed.
+  string phase = 2;
+  string reason = 3;
+  int32 attempts = 4;
+  google.protobuf.Timestamp answered_at = 5;
+  // candidates are the releases the search found, approved the ones it
+  // would grab.
+  int32 candidates = 6;
+  int32 approved = 7;
+}
+
+// SeasonSearchState is the search of a series' seasons, or of a comic's
+// volume, in progress or last made.
+message SeasonSearchState {
+  SeasonSearchRequest request = 1;
+  google.protobuf.Timestamp started_at = 2;
+  google.protobuf.Timestamp finished_at = 3;
+  repeated SeasonSearchProgress seasons = 4;
 }
 
 // MarkerSegment is one marked stretch of a file: an intro, the credits.
@@ -124,6 +162,8 @@ message FileMarkers {
   repeated MarkerSegment segments = 2;
   // analysis_result is what the file's own analysis came to.
   string analysis_result = 3;
+  // message says why the markers could not be asked for.
+  string message = 4;
 }
 
 enum TranscodePhase {
@@ -159,6 +199,10 @@ message Transcode {
   // blocked says it will not be tried again until something changes.
   bool blocked = 12;
   google.protobuf.Timestamp next_attempt_at = 13;
+  // plan is what the transcode will do, in a line; pool is the worker pool
+  // it runs on.
+  string plan = 14;
+  string pool = 15;
 }
 
 // MediaFile is one file on the media volume. It is read only: a file
@@ -196,6 +240,14 @@ message MediaFile {
   // part_index is the file's place among the parts of one item, when its
   // name or its tags gave it one: an audiobook's parts are read in order.
   int32 part_index = 23;
+  // undecodable_video is the file's video codec when no GPU of the pools
+  // decodes it (its transcode is skipped and a release of any quality
+  // replaces it), else "". transcoded says the file is one a transcode
+  // wrote -- clustarr's or another tool's -- and upgradeable that it is
+  // still read as the release it was imported from.
+  string undecodable_video = 24;
+  bool transcoded = 25;
+  bool upgradeable = 26;
 }
 
 // Sidecar is one subtitle file beside a media file.
@@ -216,6 +268,19 @@ message FileSubtitles {
   // wanted are the subtitles the profile asks for and the file has not.
   repeated string wanted = 5;
   bool cutoff_met = 6;
+  repeated SubtitleItem items = 7;
+}
+
+// SubtitleItem is one language a file wants a subtitle in, and where its
+// search stands.
+message SubtitleItem {
+  string lang_key = 1;
+  string state = 2;
+  string provider = 3;
+  int32 score = 4;
+  int32 score_out_of = 5;
+  string last_error = 6;
+  google.protobuf.Timestamp next_search_at = 7;
 }
 
 enum DownloadPhase {
@@ -365,4 +430,118 @@ message MediaRef {
   repeated string keys = 3;
   // track narrows an album to one of its tracks, by the track's id.
   string track = 4;
+}
+
+// Rating is one source's rating of an item.
+message Rating {
+  // source is "imdb", "tmdb", "musicbrainz", ...
+  string source = 1;
+  // value_centis is the rating out of ten, in hundredths: 785 for 7.85.
+  int32 value_centis = 2;
+  int32 votes = 3;
+}
+
+// Link is a page about an item elsewhere.
+message Link {
+  string type = 1;
+  string url = 2;
+}
+
+// ArtworkOverride is a picture a person chose over the providers'.
+message ArtworkOverride {
+  // type is "poster", "fanart", "banner", ...
+  string type = 1;
+  string url = 2;
+}
+
+// AddSource says what added an item, when it was not a person.
+message AddSource {
+  // import_list is the id of the ImportList that added it.
+  string import_list = 1;
+}
+
+// ReleaseDate is one release of a film in one country.
+message ReleaseDate {
+  string country = 1;
+  // type is the provider's kind of release: premiere, theatrical, digital,
+  // physical, ...
+  int32 type = 2;
+  google.protobuf.Timestamp date = 3;
+  string certification = 4;
+}
+
+// Certification is an item's age rating in one country.
+message Certification {
+  string country = 1;
+  string rating = 2;
+}
+
+// OverlayEntry is a poster rendered with an overlay on it.
+message OverlayEntry {
+  string profile = 1;
+  string digest = 2;
+  string rendered_from = 3;
+  google.protobuf.Timestamp updated_at = 4;
+}
+
+// SeasonArtworkOverride is an image a person chose for one season, or for
+// one episode of it.
+message SeasonArtworkOverride {
+  int32 season = 1;
+  optional int32 episode = 2;
+  string type = 3;
+  string url = 4;
+}
+
+// ImageSetSource is one set of images an item's artwork was taken from.
+message ImageSetSource {
+  string set_id = 1;
+  string title = 2;
+  string creator = 3;
+  string kind = 4;
+  string url = 5;
+  int32 images = 6;
+}
+
+// ImageSetStatus is the set of images found for an item, and what it gave.
+message ImageSetStatus {
+  string provider = 1;
+  string set_id = 2;
+  string title = 3;
+  string creator = 4;
+  string url = 5;
+  google.protobuf.Timestamp updated_at = 6;
+  google.protobuf.Timestamp checked_at = 7;
+  bool not_found = 8;
+  string message = 9;
+  repeated ArtworkOverride artwork = 10;
+  repeated SeasonArtworkOverride season_artwork = 11;
+  repeated ImageSetSource sets = 12;
+}
+
+// AudioDonor is the file an audio track was taken from.
+message AudioDonor {
+  string path = 1;
+  string release = 2;
+  string download = 3;
+  google.protobuf.Timestamp imported_at = 4;
+}
+
+// AudioState is where an item's audio languages stand: the ones wanted,
+// the ones its file has, and the graft of a missing one.
+message AudioState {
+  repeated string wanted = 1;
+  repeated string present = 2;
+  repeated string missing = 3;
+  string graft = 4;
+  string reason = 5;
+  AudioDonor donor = 6;
+  repeated string rejected_releases = 7;
+}
+
+// MonitorNewChildren is whether an author's later books are monitored.
+enum MonitorNewChildren {
+  MONITOR_NEW_CHILDREN_UNSPECIFIED = 0;
+  MONITOR_NEW_CHILDREN_ALL = 1;
+  MONITOR_NEW_CHILDREN_NONE = 2;
 }

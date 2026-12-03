@@ -43,6 +43,24 @@ service ItemService {
   // CancelItemDelete withdraws a removal that was asked for and has not
   // been carried out, or one that was refused.
   rpc CancelItemDelete(CancelItemDeleteRequest) returns (CancelItemDeleteResponse);
+  // ListItemFiles lists an item's files by path: its own, and of a series,
+  // an artist, an author and a comic those of its episodes, albums, books
+  // and issues. An item with more files than the limit answers none and
+  // says so: a page that shows a thousand files shows their count.
+  rpc ListItemFiles(ListItemFilesRequest) returns (ListItemFilesResponse);
+  // GetItemFolder says where an item's folder is: the root folder it lives
+  // under and its path below that root, which a scan of the item names.
+  // Both are empty for a kind with no folder of its own (an album, an
+  // episode, an issue, an author's book), an item with nothing on disk
+  // yet, and a folder outside its root.
+  rpc GetItemFolder(GetItemFolderRequest) returns (ItemFolder);
+  // ApplyImageSet sets a movie's or a series' artwork from an image set: a
+  // MediUX or ThePosterDB set in Kometa's image-files format. The set's
+  // entry for the item's own provider id (its only entry when it names
+  // another) replaces the item's images of the types it has, and of a
+  // series the seasons' and episodes' it has; the item's other overrides
+  // are kept.
+  rpc ApplyImageSet(ApplyImageSetRequest) returns (ApplyImageSetResponse);
 }
 
 message SetItemMonitoredRequest {
@@ -80,3 +98,41 @@ message CancelItemDeleteRequest {
 }
 
 message CancelItemDeleteResponse {}
+
+message ListItemFilesRequest {
+  MediaKind kind = 1;
+  string id = 2;
+  // limit is the most files answered: 500 when unset, and at most 500.
+  int32 limit = 3;
+}
+
+message ListItemFilesResponse {
+  repeated MediaFile files = 1;
+  // over_limit says the item has more files than the limit, and none are
+  // listed.
+  bool over_limit = 2;
+}
+
+message GetItemFolderRequest {
+  MediaKind kind = 1;
+  string id = 2;
+}
+
+message ItemFolder {
+  string root_folder = 1;
+  string subpath = 2;
+}
+
+
+message ApplyImageSetRequest {
+  MediaKind kind = 1;
+  string id = 2;
+  // yaml is the set as it was exported.
+  string yaml = 3;
+}
+
+message ApplyImageSetResponse {
+  // images and season_images are how many of the set's images were taken.
+  int32 images = 1;
+  int32 season_images = 2;
+}

@@ -25,8 +25,6 @@ import (
 	"strings"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
@@ -43,7 +41,7 @@ import (
 type guide struct {
 	query    url.Values
 	provider string
-	key      types.NamespacedName
+	key      projection.ProviderKey
 	view     *guideView
 	from     time.Time
 	rows     []views.GuideChannel
@@ -58,15 +56,15 @@ func (s *Server) loadGuide(ctx context.Context, q url.Values) guide {
 	g := guide{query: url.Values{}, provider: q.Get("provider"), streams: map[string]string{}}
 	g.page.Q, g.page.Group = strings.TrimSpace(q.Get("q")), q.Get("group")
 	for _, p := range in.Providers {
-		v := p.Namespace + "/" + p.Name
-		g.page.Providers = append(g.page.Providers, views.ProviderOption{Value: v, Label: p.Name})
+		v := in.Namespace + "/" + p.GetId()
+		g.page.Providers = append(g.page.Providers, views.ProviderOption{Value: v, Label: p.GetId()})
 		if g.provider == "" {
 			g.provider = v
 		}
 	}
 	g.page.Provider = g.provider
 	ns, name, _ := strings.Cut(g.provider, "/")
-	g.key = types.NamespacedName{Namespace: ns, Name: name}
+	g.key = projection.ProviderKey{Namespace: ns, Name: name}
 	for k, v := range map[string]string{"provider": g.provider, "group": g.page.Group, "q": g.page.Q} {
 		if v != "" {
 			g.query.Set(k, v)

@@ -113,6 +113,16 @@ func (a *Actions) DeleteChannels(ctx context.Context, refs []ChannelRef) (int, e
 	return int(resp.GetRemoved()), err
 }
 
+// DeleteChannel removes one channel, as Edit Channel's Delete asks. A
+// channel its provider's playlist still carries is made again, off, by
+// the next sync.
+func (a *Actions) DeleteChannel(ctx context.Context, name string) error {
+	_, err := ask(ctx, a, "DeleteChannel", channelService, func(ctx context.Context, c pb.IptvChannelServiceClient) (*pb.DeleteIptvChannelResponse, error) {
+		return c.DeleteIptvChannel(ctx, &pb.DeleteIptvChannelRequest{Id: name})
+	})
+	return err
+}
+
 // AddChannel adds the playlist entry key of provider as an active channel
 // at number, under the one id a key's channel has: a second add of the
 // same key is [ErrConflict].
