@@ -28,6 +28,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/events/schema/schematest"
+	"github.com/mediactl/clustarr/pkg/library"
 )
 
 // envelopeFor encodes p and wraps it in an Envelope with key as Clustarr-Key,
@@ -314,6 +315,55 @@ func TestEveryPayloadHasAResolver(t *testing.T) {
 	for name := range neverDeadLettered {
 		require.Truef(t, listed[name], "exemption %s names no payload in schematest.Payloads", name)
 	}
+}
+
+// TestResolve_LibraryChange: a change relayed from the library store's feed
+// resolves to the row it names, as the relay publishes it (its key is the
+// row's); a relist marker names no row; a kind the table does not know is
+// not guessed at. Falsify by resolving a change to its key's namespace
+// alone.
+func TestResolve_LibraryChange(t *testing.T) {
+	change := schema.LibraryChange{
+		Kind: "MediaFile", Ref: schema.Ref{Namespace: "media", Name: "heat-2160p"}, Version: 41, Op: schema.LibraryModified,
+	}
+	require.Equal(t, history.Target{Namespace: "media", Name: "heat-2160p", Kind: "MediaFile", APIVersion: "catalog.clustarr.io/v1alpha1"},
+		history.Resolve(envelopeFor(t, change.Ref.Key(), change)))
+
+	relist := schema.LibraryChange{Kind: "Episode", Version: 90, Op: schema.LibraryRelist}
+	got := history.Resolve(envelopeFor(t, relist.Ref.Key(), relist))
+	require.False(t, got.KindKnown())
+	require.False(t, got.HasNamespace())
+
+	unknown := schema.LibraryChange{Kind: "Movie", Ref: schema.Ref{Namespace: "films", Name: "heat"}, Op: schema.LibraryAdded}
+	require.Equal(t, history.Target{Namespace: "films"}, history.Resolve(envelopeFor(t, unknown.Ref.Key(), unknown)))
+}
+
+// TestResolve_TrailerTasks: a trailer look resolves to its item; the
+// removal of a gone item's trailer names nothing. Falsify by resolving a
+// look to its key's namespace alone.
+func TestResolve_TrailerTasks(t *testing.T) {
+	look := schema.TrailerLookTask{
+		Item: schema.ItemRef{Kind: "Movie", Ref: schema.Ref{Namespace: "films", Name: "heat", UID: "u1"}},
+		Root: "/data/movies",
+	}
+	require.Equal(t, history.Target{Namespace: "films", Name: "heat", Kind: "Movie", APIVersion: "catalog.clustarr.io/v1alpha1"},
+		history.Resolve(envelopeFor(t, "films/heat", look)))
+	require.Equal(t, history.Target{},
+		history.Resolve(envelopeFor(t, "movie/u1", schema.TrailerForgetTask{Key: "movie/u1", Roots: []string{"/data/movies"}})))
+}
+
+// TestLibraryKindNamesAreTheStores: the resolver's table of library kinds
+// is the library store's, each in the group the store keeps it under.
+// Falsify by dropping a kind from the table.
+func TestLibraryKindNamesAreTheStores(t *testing.T) {
+	schemas, err := library.Embedded()
+	require.NoError(t, err)
+	store := map[string]bool{}
+	for _, sch := range schemas.Sorted() {
+		store[sch.GVK.Kind] = true
+		require.Equal(t, "catalog.clustarr.io/v1alpha1", sch.GVK.GroupVersion().String(), sch.GVK.Kind)
+	}
+	require.Equal(t, store, history.LibraryKindNames())
 }
 
 // TestTargetObjectCarriesOnlyIdentity: the DLQ projector merge-patches onto
