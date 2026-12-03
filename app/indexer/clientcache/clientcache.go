@@ -313,7 +313,7 @@ func buildWireClientFor(
 		}
 		return tc, nil
 	}
-	def, err := idxclients.ResolveDefinition(ctx, c, idx.Spec)
+	def, err := idxclients.ResolveDefinition(ctx, c, c, idx.Spec)
 	if err != nil {
 		return nil, err
 	}

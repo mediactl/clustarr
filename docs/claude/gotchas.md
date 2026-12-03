@@ -1568,6 +1568,16 @@ recorded here.
   deadline test hang for the child's whole lifetime. `Par2Runner.Repair`
   sets `Setpgid`, a `Cancel` that kills the process group, and
   `WaitDelay`; do the same for any subprocess given a deadline.
+- **The manager's cached IndexerDefinitions have an empty `spec.yaml`**
+  (2026-12-02). `idxclients.StripDefinitionYAML` drops it in the manager's
+  cache only (4.9 of the 5.7 MB of talos's 750 definitions); spec.replaces,
+  status and metadata stay. Read the YAML through the API reader: the
+  IndexerDefinition reconciler's `APIReader`, `idxclients.ResolveDefinition`'s
+  `full` reader (the manager passes its API reader, an agent its own
+  client). The bundle loader compares the bundle's digest against
+  `status.sha256` at the current generation when the cached YAML is empty.
+  A cached read of `.Spec.YAML` in the manager sees "" silently: a status
+  computed from it would describe an empty definition.
 - **Every cache strips `managedFields`, and the cache-sync timeout is ten
   minutes.** On the owner's library (15,630 Episodes, a 57 MB list that
   `kubectl` alone takes 40 s to fetch) caption crash-looped on

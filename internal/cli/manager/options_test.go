@@ -23,8 +23,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/k8s"
 )
 
@@ -55,9 +57,27 @@ func TestManagerCacheOptions(t *testing.T) {
 	// EndpointSlices, which say whether the Live TV executor is reachable
 	// (ADR-0025 part 8); no apps/v1 or MediaFile entry, and never the
 	// cluster's every slice.
-	require.Len(t, opts.Cache.ByObject, 2)
+	require.Len(t, opts.Cache.ByObject, 3)
 	selected := map[string]string{}
 	for obj, by := range opts.Cache.ByObject {
+		if _, ok := obj.(*indexv1alpha1.IndexerDefinition); ok {
+			// spec.yaml is read through the API reader alone; the rest stays,
+			// managedFields stripped as everywhere.
+			require.NotNil(t, by.Transform)
+			d := &indexv1alpha1.IndexerDefinition{
+				ObjectMeta: metav1.ObjectMeta{Name: "1337x", ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "x"}}},
+				Spec:       indexv1alpha1.IndexerDefinitionSpec{YAML: "id: 1337x\n", Replaces: new("old")},
+				Status:     indexv1alpha1.IndexerDefinitionStatus{ID: "1337x", Sha256: "abc"},
+			}
+			out, err := by.Transform(d)
+			require.NoError(t, err)
+			held := out.(*indexv1alpha1.IndexerDefinition)
+			assert.Empty(t, held.Spec.YAML)
+			assert.Empty(t, held.ManagedFields)
+			assert.Equal(t, "old", *held.Spec.Replaces)
+			assert.Equal(t, "1337x", held.Status.ID)
+			continue
+		}
 		require.NotNil(t, by.Label)
 		assert.Contains(t, by.Namespaces, "clustarr-system")
 		assert.Len(t, by.Namespaces, 1)
