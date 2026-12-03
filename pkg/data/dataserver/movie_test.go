@@ -51,6 +51,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/data/dataserver"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	libstore "github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/test/librarytest"
@@ -82,7 +83,9 @@ type rig struct {
 	// api is the manager's client: what the test builds the library with
 	// and reads back what a call wrote.
 	api client.Client
-	c   *dataclient.Client
+	// kube is the apiserver alone, under api's routing to the store.
+	kube client.Client
+	c    *dataclient.Client
 	// informers stand for the manager's cache: a test hands them the
 	// changes of a custom resource a watch is to see.
 	informers *informertest.FakeInformers
@@ -91,6 +94,13 @@ type rig struct {
 // newRig builds the rig. withStore runs it over a real Postgres, where a
 // Movie's files are (the test is skipped without one).
 func newRig(t *testing.T, withStore bool, token, clientToken string) *rig {
+	t.Helper()
+	return newRigOf(t, withStore, nil, token, clientToken)
+}
+
+// newRigOf is newRig with the store's kinds given: nil is the build's
+// (library.Embedded).
+func newRigOf(t *testing.T, withStore bool, schemas libstore.Schemas, token, clientToken string) *rig {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	var groups []string
@@ -102,10 +112,11 @@ func newRig(t *testing.T, withStore bool, token, clientToken string) *rig {
 		groups = append(groups, b.GroupVersion.Group)
 	}
 	var api client.Client = fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(statusKinds...).Build()
+	kube := api
 	informers := &informertest.FakeInformers{Scheme: scheme}
 	o := data.Options{Client: api, Groups: groups, Informers: informers}
 	if withStore {
-		st := librarytest.Start(t).Store(t, nil)
+		st := librarytest.Start(t).Store(t, schemas)
 		api = readwrite.NewClient(api, st, false, "clustarr")
 		o.Client, o.Store = api, st
 	}
@@ -124,7 +135,7 @@ func newRig(t *testing.T, withStore bool, token, clientToken string) *rig {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
-	return &rig{t: t, api: api, c: c, informers: informers}
+	return &rig{t: t, api: api, kube: kube, c: c, informers: informers}
 }
 
 // film is a Movie as the library holds one: what a person set, and what

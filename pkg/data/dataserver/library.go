@@ -322,20 +322,7 @@ func (m *cardMemo) of(ctx context.Context, s *Server, k cardKind) ([]cards.Libra
 		}
 		return nil
 	}
-	var err error
-	if s.layer.InStore(k.gvk) {
-		_, err = s.layer.List(ctx, k.gvk, data.Query{Namespace: s.namespace, Where: k.where}, func(o data.Object) error {
-			return keep(o.Name, o.ResourceVersion, func() (client.Object, error) {
-				obj := k.object()
-				return obj, decodeObject(o, obj)
-			})
-		})
-	} else {
-		err = s.layer.Cached(ctx, k.gvk, s.namespace, func(o client.Object) error {
-			return keep(o.GetName(), o.GetResourceVersion(), func() (client.Object, error) { return o, nil })
-		})
-	}
-	if err != nil {
+	if err := s.eachItem(ctx, k.gvk, k.object, itemRead{where: k.where}, keep); err != nil {
 		return nil, err
 	}
 	m.byKind[k.gvk] = next
