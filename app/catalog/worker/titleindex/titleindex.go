@@ -24,15 +24,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package titleindex
 
 import (
-	"strconv"
-
 	"github.com/mediactl/clustarr/app/catalog/identity"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/k8s"
-	"github.com/mediactl/clustarr/pkg/release"
 )
 
 // The index names. They keep the RSS matcher's prefix: a field index name
@@ -41,12 +38,12 @@ const (
 	// IndexMovieTitle indexes Movie by release.CleanTitle of every title it
 	// is known by, yearless: the search worker's namesake lookup (series
 	// search design §9).
-	IndexMovieTitle = "rssmatcher.clustarr.io/movie-title"
+	IndexMovieTitle = identity.IndexMovieTitle
 
 	// IndexSeriesTitleYear indexes Series by SeriesTitleKey: its clean title
 	// alone, and its clean title with its first-aired year appended -- for
 	// its title and every alternate title.
-	IndexSeriesTitleYear = "rssmatcher.clustarr.io/series-title-year"
+	IndexSeriesTitleYear = identity.IndexSeriesTitleYear
 
 	// IndexEpisodeSeriesSeason indexes Episode by "<seriesRef>/<season>"
 	// (SeasonKey), so one List resolves a whole season.
@@ -66,52 +63,18 @@ func SearchIndexes() []k8s.FieldIndex {
 }
 
 // MovieTitleKey is the IndexMovieTitle value of one title.
-func MovieTitleKey(title string) string { return release.CleanTitle(title) }
+func MovieTitleKey(title string) string { return identity.MovieTitleKey(title) }
 
-// MovieTitleKeys is IndexMovieTitle's value function: MovieTitleKey of the
-// movie's title, original title and every alternate title, deduplicated.
-// A movie whose metadata has not landed is not indexed.
-func MovieTitleKeys(o client.Object) []string {
-	m, ok := o.(*catalogv1alpha1.Movie)
-	if !ok || m.Status.Metadata == nil {
-		return nil
-	}
-	md := m.Status.Metadata
-	keys := []string{MovieTitleKey(md.Title), MovieTitleKey(md.OriginalTitle)}
-	for _, alt := range md.AlternateTitles {
-		keys = append(keys, MovieTitleKey(alt))
-	}
-	return DedupeNonEmpty(keys...)
-}
+// MovieTitleKeys is IndexMovieTitle's value function (identity's: the
+// manager registers the same).
+func MovieTitleKeys(o client.Object) []string { return identity.MovieTitleKeys(o) }
 
 // SeriesTitleKey is the IndexSeriesTitleYear value a series title is
-// looked up by: release.CleanTitle of the title, with year appended when it
-// is non-zero. A TV release rarely carries a year, and when it does the
-// parser leaves it inside the series title, so a series is indexed under
-// both its yearless and its year-suffixed key (see the RSS matcher's
-// SeriesTitleKey).
-func SeriesTitleKey(title string, year int32) string {
-	if year > 0 {
-		title += " " + strconv.Itoa(int(year))
-	}
-	return release.CleanTitle(title)
-}
+// looked up by (identity.SeriesTitleKey).
+func SeriesTitleKey(title string, year int32) string { return identity.SeriesTitleKey(title, year) }
 
-// SeriesTitleYearKeys is IndexSeriesTitleYear's value function: the
-// SeriesTitleKey of its title and every alternate title, yearless and with
-// its first-aired year.
-func SeriesTitleYearKeys(o client.Object) []string {
-	s, ok := o.(*catalogv1alpha1.Series)
-	if !ok || s.Status.Metadata == nil {
-		return nil
-	}
-	md := s.Status.Metadata
-	keys := []string{SeriesTitleKey(md.Title, 0), SeriesTitleKey(md.Title, md.Year)}
-	for _, alt := range md.AlternateTitles {
-		keys = append(keys, SeriesTitleKey(alt.Title, 0), SeriesTitleKey(alt.Title, md.Year))
-	}
-	return DedupeNonEmpty(keys...)
-}
+// SeriesTitleYearKeys is IndexSeriesTitleYear's value function (identity's).
+func SeriesTitleYearKeys(o client.Object) []string { return identity.SeriesTitleYearKeys(o) }
 
 // SeasonKey is the IndexEpisodeSeriesSeason value of one season of a
 // series.

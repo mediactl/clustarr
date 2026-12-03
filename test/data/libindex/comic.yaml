@@ -1,0 +1,51 @@
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: Comic
+metadata:
+  name: saga-rich
+  namespace: media
+  annotations:
+    clustarr.io/replay: "2026-12-02T12:00:00Z"
+    clustarr.io/refresh-metadata: "2026-12-02T12:00:00Z"
+    catalog.clustarr.io/delete: records
+spec:
+  source: comicvine
+  sourceID: "49901"
+  qualityProfileRef: comics
+  rootFolderRef: comics
+status:
+  phase: Ready
+  metadata: {title: Saga, year: 2012}
+  metadataDispatch:
+    seq: 1
+    dispatchedAt: "2026-03-01T10:00:00Z"
+    inputs: abc123
+  volumeSearch:
+    request: {name: v1, uid: 55555555-5555-4555-8555-555555555555}
+    startedAt: "2026-03-01T10:00:00Z"
+    seasons: [{number: 1, phase: Searching}]
+    dispatch:
+      seq: 2
+      answeredSeq: 1
+      dispatchedAt: "2026-03-01T10:00:00Z"
+  downloads:
+    - id: dl-1
+      uid: 22222222-2222-4222-8222-222222222222
+      client: usenet
+      engine: usenet-0
+      phase: Downloading
+      grabbedBy: search
+      grabbedAt: "2026-03-01T10:00:00Z"
+      release: {title: Some.Release.1080p, protocol: usenet}
+      source: {nzbURL: "https://indexer.example/get/1"}
+      dispatch: {seq: 1, dispatchedAt: "2026-03-01T10:00:00Z"}
+---
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: Comic
+metadata:
+  name: watchmen-bare
+  namespace: media
+spec:
+  source: comicvine
+  sourceID: "2127"
+  qualityProfileRef: comics
+  rootFolderRef: comics

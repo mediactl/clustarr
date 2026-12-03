@@ -82,22 +82,10 @@ func creditKeys(credit string) []string {
 var pairKey = identity.PairKey
 
 // artistNameKeys indexes an Artist under its name and sort name.
-func artistNameKeys(o client.Object) []string {
-	a, ok := o.(*catalogv1alpha1.Artist)
-	if !ok || a.Status.Metadata == nil {
-		return nil
-	}
-	return dedupeNonEmpty(append(nameKeys(a.Status.Metadata.Name), nameKeys(a.Status.Metadata.SortName)...)...)
-}
+var artistNameKeys = identity.ArtistNameKeys
 
 // authorNameKeys indexes an Author under its name and sort name.
-func authorNameKeys(o client.Object) []string {
-	a, ok := o.(*catalogv1alpha1.Author)
-	if !ok || a.Status.Metadata == nil {
-		return nil
-	}
-	return dedupeNonEmpty(append(nameKeys(a.Status.Metadata.Name), nameKeys(a.Status.Metadata.SortName)...)...)
-}
+var authorNameKeys = identity.AuthorNameKeys
 
 // albumKeys indexes an Album under "<artistRef>|<clean title>" for every
 // title its identity knows (search.AlbumIdentity).
@@ -116,13 +104,7 @@ var bookKeys = identity.BookKeys
 var audiobookKeys = identity.AudiobookKeys
 
 // comicTitleKeys indexes a Comic under its clean title.
-func comicTitleKeys(o client.Object) []string {
-	c, ok := o.(*catalogv1alpha1.Comic)
-	if !ok || c.Status.Metadata == nil {
-		return nil
-	}
-	return dedupeNonEmpty(release.CleanTitle(c.Status.Metadata.Title))
-}
+var comicTitleKeys = identity.ComicTitleKeys
 
 // issueKeys indexes an Issue under "<comicRef>#<issue number key>".
 var issueKeys = identity.IssueKeys
