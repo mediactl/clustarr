@@ -405,6 +405,15 @@ type MetadataRequest struct {
 	// configured provider is of answers an error naming it. Optional, so
 	// the wire shape stays v1.
 	Source string `json:"source,omitempty"`
+
+	// ArtistMBID, on a release group's lookup (Kind album, IDs carrying
+	// mb-release-group), is the MusicBrainz id of the Artist the Album is
+	// of. A gateway with no listing of the group lists the artist's
+	// releases at once, which fills every listing of the artist, and
+	// answers Busy until it has (app/catalog/metadata's Listings, owner
+	// 2026-12-03). Empty asks for the group alone. Optional, so the wire
+	// shape stays v1.
+	ArtistMBID string `json:"artistMbid,omitempty"`
 }
 
 // Schema implements Payload.

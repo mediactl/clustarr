@@ -82,6 +82,20 @@ type Registry struct {
 	Trailers []TrailerProvider
 }
 
+// ArtistReleaser is the first ArtistProvider in priority order that lists an
+// artist's releases (ArtistReleaser), or nil when none does.
+func (r *Registry) ArtistReleaser() ArtistReleaser {
+	if r == nil {
+		return nil
+	}
+	for _, p := range r.Artists {
+		if ar, ok := p.(ArtistReleaser); ok {
+			return ar
+		}
+	}
+	return nil
+}
+
 // Lookup fetches a single entity of kind, identified by ids, from the first
 // provider in priority order whose call succeeds. "First-wins" here means
 // the first provider whose call succeeds, not a field-level merge across

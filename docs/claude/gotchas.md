@@ -572,7 +572,15 @@ recorded here.
   `MinCallTime` (2 s) before the deadline (a call with less left takes only
   a free token), and `lookuphold` keeps 16,384 holds. The same wait,
   unbounded, is in the subtitle providers, `cardigann`, `plexgrid` and the
-  indexer fetch; torznab paces its own (`WaitTurn`, above).
+  indexer fetch; torznab paces its own (`WaitTurn`, above). The demand was
+  cut too (owner, the same day): each release group's listing is kept 30
+  days in the metadata cache's KV tier (`app/catalog/metadata` Listings),
+  so a restart asks MusicBrainz nothing. A lookup that names its Album's
+  artist and finds no listing queues one browse of the artist's every
+  release (`/release?artist=`, a few pages), which lists all its Albums at
+  once, and is answered Busy meanwhile. Multi-artist search
+  (`arid:A OR arid:B`) was weighed and not used: it returns no nested data,
+  so no listing, and artists are 387 of the lookups' load.
 - **A failed grab's retry is the whole pipeline again -- a search, a pick,
   a download, an import and the file's work -- and two things had ended it
   with approved releases left** (owner, 2026-11-17: "Shouldn't we exhaust

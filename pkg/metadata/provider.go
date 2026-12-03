@@ -149,6 +149,28 @@ type ArtistProvider interface {
 	Album(ctx context.Context, mbReleaseGroupID string) (*Album, error)
 }
 
+// ArtistReleaser is an ArtistProvider that can also list every release an
+// artist is credited on, each under its release group, with its media and
+// tracks: one browse fills the track listing of every Album of the artist,
+// where Album asks for one release group at a time (the gateway's artist
+// batch, 2026-12-03). The MusicBrainz client implements it.
+type ArtistReleaser interface {
+	ArtistReleases(ctx context.Context, mbArtistID string, maxPages int) (ArtistReleases, error)
+}
+
+// ArtistReleases is an artist's releases by release group (ArtistReleaser).
+type ArtistReleases struct {
+	// Groups maps a release group's MBID to the artist's releases of it,
+	// each as Album.Releases holds one.
+	Groups map[string][]AlbumRelease
+	// Complete says every release the artist is credited on was read. A
+	// browse cut short at its page bound is not, and any group in it may
+	// lack releases.
+	Complete bool
+	// Total is how many releases the provider says the artist has.
+	Total int
+}
+
 // BookProvider fetches authors, works and editions.
 type BookProvider interface {
 	Provider

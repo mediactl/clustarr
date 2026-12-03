@@ -59,6 +59,10 @@ type Handler struct {
 
 	Registry *pkgmetadata.Registry
 	Cache    pkgmetadata.Cache
+	// Listings keeps each release group's track listing past the
+	// document's 7 days (Listings): an Album's refresh writes its group's.
+	// Nil keeps none.
+	Listings *Listings
 
 	// Records is the item-metadata records writer, the answer's only path.
 	// The artwork fetcher, in this same process, writes its failures
@@ -315,6 +319,9 @@ func (h *Handler) Handle(ctx context.Context, m events.Message) error {
 			// A cache-write failure must not fail the task: the record
 			// below is what the item key depends on.
 			tracing.RecordError(span, fmt.Errorf("metadata: cache set (non-fatal): %w", err))
+		}
+		if album, ok := result.(*pkgmetadata.Album); ok {
+			h.Listings.Put(ctx, ids[pkgmetadata.KeyMBReleaseGroup], album.Releases)
 		}
 	}
 
