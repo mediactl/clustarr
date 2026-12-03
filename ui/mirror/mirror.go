@@ -29,7 +29,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -201,6 +200,12 @@ type Mirror struct {
 
 	mu   sync.RWMutex
 	objs map[pb.ResourceKind]map[string]proto.Message
+	// sorted is a kind's objects in id order, built by the first All after
+	// the kind last changed and dropped by its next change. A projection
+	// round reads every kind, and most kinds have not changed since the
+	// last round. On talos (2026-12-03) re-sorting every kind on every
+	// call, comparing ids through reflection, was a third of the ui's CPU.
+	sorted map[pb.ResourceKind][]proto.Message
 }
 
 // New is a mirror of kinds over c; onChange, which may be nil, is called
@@ -210,7 +215,11 @@ func New(c *dataclient.Client, onChange func(), kinds ...Kind) *Mirror {
 	if onChange == nil {
 		onChange = func() {}
 	}
-	return &Mirror{c: c, kinds: kinds, onChange: onChange, objs: map[pb.ResourceKind]map[string]proto.Message{}}
+	return &Mirror{
+		c: c, kinds: kinds, onChange: onChange,
+		objs:   map[pb.ResourceKind]map[string]proto.Message{},
+		sorted: map[pb.ResourceKind][]proto.Message{},
+	}
 }
 
 // Watched reports whether the mirror follows every change: its watch in
@@ -351,6 +360,7 @@ func (m *Mirror) Refresh(ctx context.Context) error {
 	}
 	m.mu.Lock()
 	m.objs = fresh
+	m.sorted = map[pb.ResourceKind][]proto.Message{}
 	m.mu.Unlock()
 	m.listed.Store(true)
 	m.onChange()
@@ -361,6 +371,7 @@ func (m *Mirror) Refresh(ctx context.Context) error {
 func (m *Mirror) apply(ev *pb.Event) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	delete(m.sorted, ev.GetKind())
 	byID := m.objs[ev.GetKind()]
 	if byID == nil {
 		byID = map[string]proto.Message{}
@@ -397,17 +408,44 @@ func idOf(msg proto.Message) string {
 // All is every object of kind k the mirror holds, by id. A message of
 // another type than T is passed over.
 func All[T proto.Message](m *Mirror, k Kind) []T {
-	m.mu.RLock()
-	byID := m.objs[k.Resource]
-	out := make([]T, 0, len(byID))
-	for _, msg := range byID {
+	msgs := m.inOrder(k.Resource)
+	out := make([]T, 0, len(msgs))
+	for _, msg := range msgs {
 		if t, ok := msg.(T); ok {
 			out = append(out, t)
 		}
 	}
-	m.mu.RUnlock()
-	slices.SortFunc(out, func(a, b T) int { return strings.Compare(idOf(a), idOf(b)) })
 	return out
+}
+
+// inOrder is kind r's objects in id order: the slice the last call built,
+// unless the kind changed since. The ids are the keys the objects are held
+// under (idOf at a list, the event's id at a change), so no message is read
+// to sort them. The slice is shared: callers copy, never write it.
+func (m *Mirror) inOrder(r pb.ResourceKind) []proto.Message {
+	m.mu.RLock()
+	msgs, ok := m.sorted[r]
+	m.mu.RUnlock()
+	if ok {
+		return msgs
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if msgs, ok := m.sorted[r]; ok {
+		return msgs
+	}
+	byID := m.objs[r]
+	ids := make([]string, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	msgs = make([]proto.Message, len(ids))
+	for i, id := range ids {
+		msgs[i] = byID[id]
+	}
+	m.sorted[r] = msgs
+	return msgs
 }
 
 // Get is the object of kind k with id, and false when the mirror holds

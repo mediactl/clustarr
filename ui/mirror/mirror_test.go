@@ -100,6 +100,45 @@ func TestAMirrorListsOnceAndFollowsTheWatch(t *testing.T) {
 	assert.Empty(t, mirror.All[*pb.RootFolder](m, mirror.RootFolders))
 }
 
+// All answers a kind by id however its changes arrive: the order a call
+// keeps for an unchanged kind is put right by the kind's next change, an
+// addition sorted in and a deletion taken out, and another kind's change
+// leaves it as it was.
+func TestAllKeepsIDOrderThroughChanges(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	sch := scheme(t)
+	c := fake.NewClientBuilder().WithScheme(sch).WithObjects(movie("heat", "hd", ""), movie("ronin", "hd", "")).Build()
+	informers := &informertest.FakeInformers{Scheme: sch}
+	served := datatest.Serve(t, c, datatest.Options{Namespace: ns, Layer: func(o *data.Options) { o.Informers = informers }})
+	m := mirror.New(served, nil, mirror.Movies, mirror.RootFolders)
+	go func() { _ = m.Run(ctx) }()
+	require.Eventually(t, m.Watched, 5*time.Second, 10*time.Millisecond)
+	ids := func() []string {
+		var out []string
+		for _, mv := range mirror.All[*pb.Movie](m, mirror.Movies) {
+			out = append(out, mv.GetId()+"="+mv.GetQualityProfile())
+		}
+		return out
+	}
+	require.Equal(t, []string{"heat=hd", "ronin=hd"}, ids())
+	require.Equal(t, ids(), ids(), "an unchanged kind is answered alike")
+
+	movies, err := informers.FakeInformerFor(ctx, &catalogv1.Movie{})
+	require.NoError(t, err)
+	movies.Add(movie("alien", "hd", "1"))
+	movies.Update(movie("ronin", "hd", "2"), movie("ronin", "uhd", "3"))
+	require.Eventually(t, func() bool {
+		return assert.ObjectsAreEqual([]string{"alien=hd", "heat=hd", "ronin=uhd"}, ids())
+	}, 5*time.Second, 10*time.Millisecond, "an addition is sorted in and a change replaces")
+
+	movies.Delete(movie("heat", "hd", "4"))
+	require.Eventually(t, func() bool {
+		return assert.ObjectsAreEqual([]string{"alien=hd", "ronin=uhd"}, ids())
+	}, 5*time.Second, 10*time.Millisecond, "a deletion is taken out")
+	assert.Empty(t, mirror.All[*pb.RootFolder](m, mirror.RootFolders))
+}
+
 // Where no watch can be had the mirror is not watched, and each refresh
 // lists every kind again in place of what it held; with no client there is
 // nothing to read.
