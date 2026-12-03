@@ -23,7 +23,7 @@ import (
 	"strconv"
 	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/release"
@@ -52,28 +52,28 @@ const (
 // collectionKey is a collection's ratingKey: the Plex id PMS will ask for
 // it by once it holds the collection under its plex:// GUID, else
 // tmdb-collection-<id>.
-func (u urls) collectionKey(c catalogv1.CollectionRef) string {
+func (u urls) collectionKey(c *pb.CollectionRef) string {
 	if u.plexCollection(c) {
-		return c.PlexID
+		return c.PlexId
 	}
-	return collectionKeyPrefix + strconv.FormatInt(c.TmdbID, 10)
+	return collectionKeyPrefix + strconv.FormatInt(c.TmdbId, 10)
 }
 
 // plexCollection reports whether c is answered with its plex:// GUID: the
 // GUIDs are on and its Plex id names this collection and no other.
-func (u urls) plexCollection(c catalogv1.CollectionRef) bool {
-	if !u.plexGUIDs || u.idx == nil || !plexIDPattern.MatchString(c.PlexID) {
+func (u urls) plexCollection(c *pb.CollectionRef) bool {
+	if !u.plexGUIDs || u.idx == nil || !plexIDPattern.MatchString(c.PlexId) {
 		return false
 	}
-	id, ok := u.idx.CollectionByPlexID(c.PlexID)
-	return ok && id == c.TmdbID
+	id, ok := u.idx.CollectionByPlexID(c.PlexId)
+	return ok && id == c.TmdbId
 }
 
-func (u urls) collectionGuid(root rootDef, c catalogv1.CollectionRef) string {
+func (u urls) collectionGuid(root rootDef, c *pb.CollectionRef) string {
 	if u.plexCollection(c) {
-		return plexScheme + "://" + metadataTypeCollection + "/" + c.PlexID
+		return plexScheme + "://" + metadataTypeCollection + "/" + c.PlexId
 	}
-	return GUID(root.identifier, metadataTypeCollection, collectionKeyPrefix+strconv.FormatInt(c.TmdbID, 10))
+	return GUID(root.identifier, metadataTypeCollection, collectionKeyPrefix+strconv.FormatInt(c.TmdbId, 10))
 }
 
 func collectionChildrenKey(key string) string {
@@ -83,8 +83,8 @@ func collectionChildrenKey(key string) string {
 // movieCollectionRef is a movie's single Collection[] entry: the
 // collection's GUID, the key its items are listed at, and its name. The
 // summary and artwork are added from the movie's extended document.
-func movieCollectionRef(root rootDef, u urls, c catalogv1.CollectionRef) CollectionRef {
-	if !root.collections || c.TmdbID == 0 {
+func movieCollectionRef(root rootDef, u urls, c *pb.CollectionRef) CollectionRef {
+	if !root.collections || c.TmdbId == 0 {
 		return CollectionRef{Tag: c.Name}
 	}
 	return CollectionRef{
@@ -107,7 +107,7 @@ func withCollectionDoc(u urls, ref *CollectionRef, doc *extended.Collection) {
 // resolveCollection resolves a collection key -- its Plex id or
 // tmdb-collection-<id> -- to the library's movies in it, oldest first;
 // false for a collection no movie belongs to.
-func resolveCollection(idx *projection.Index, key string) ([]*catalogv1.Movie, bool) {
+func resolveCollection(idx *projection.Index, key string) ([]*pb.Movie, bool) {
 	var tmdbID int64
 	switch {
 	case plexIDPattern.MatchString(key):
@@ -131,14 +131,14 @@ func resolveCollection(idx *projection.Index, key string) ([]*catalogv1.Movie, b
 
 // collectionDoc is the collection's summary and artwork from the first
 // member movie whose extended document carries them.
-func (h *handler) collectionDoc(ctx context.Context, movies []*catalogv1.Movie) *extended.Collection {
+func (h *handler) collectionDoc(ctx context.Context, movies []*pb.Movie) *extended.Collection {
 	if h.opts.Extended == nil {
 		return nil
 	}
 	rctx, cancel := context.WithTimeout(ctx, ExtendedReadTimeout)
 	defer cancel()
 	for _, m := range movies {
-		doc, ok, err := h.opts.Extended(rctx, mediakind.Movie, m.UID)
+		doc, ok, err := h.opts.Extended(rctx, mediakind.Movie, m.GetUid())
 		if err != nil {
 			logging.FromContext(ctx).WarnContext(ctx, "plex: read a collection's extended document", "err", err)
 			return nil
@@ -153,8 +153,8 @@ func (h *handler) collectionDoc(ctx context.Context, movies []*catalogv1.Movie) 
 // buildCollectionMetadata is a collection's own Metadata object: type
 // collection, its name, the count and year span of its movies in the
 // library, and its summary and artwork.
-func (h *handler) buildCollectionMetadata(ctx context.Context, root rootDef, u urls, movies []*catalogv1.Movie) Metadata {
-	ref := *movies[0].Status.Metadata.Collection
+func (h *handler) buildCollectionMetadata(ctx context.Context, root rootDef, u urls, movies []*pb.Movie) Metadata {
+	ref := movies[0].GetMetadata().GetCollection()
 	key := u.collectionKey(ref)
 	md := Metadata{
 		RatingKey:  key,
@@ -165,7 +165,7 @@ func (h *handler) buildCollectionMetadata(ctx context.Context, root rootDef, u u
 		ChildCount: len(movies),
 	}
 	for _, m := range movies {
-		y := m.Status.Metadata.Year
+		y := m.GetMetadata().Year
 		if y == 0 {
 			continue
 		}
@@ -239,12 +239,12 @@ func (h *handler) matchCollections(ctx context.Context, root rootDef, u urls, id
 		want := release.TitleNorm(req.Title)
 		seen := map[int64]bool{}
 		for _, m := range idx.Movies() {
-			md := m.Status.Metadata
-			if md == nil || md.Collection == nil || seen[md.Collection.TmdbID] || release.TitleNorm(md.Collection.Name) != want {
+			md := m.GetMetadata()
+			if md == nil || md.Collection == nil || seen[md.Collection.TmdbId] || release.TitleNorm(md.Collection.Name) != want {
 				continue
 			}
-			seen[md.Collection.TmdbID] = true
-			keys = append(keys, collectionKeyPrefix+strconv.FormatInt(md.Collection.TmdbID, 10))
+			seen[md.Collection.TmdbId] = true
+			keys = append(keys, collectionKeyPrefix+strconv.FormatInt(md.Collection.TmdbId, 10))
 		}
 	}
 	var out []Metadata

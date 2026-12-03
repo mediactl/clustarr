@@ -39,7 +39,7 @@ func TestRatingsFiltersToTheFourPlexSources(t *testing.T) {
 		{Source: catalogv1.RatingSourceIMDb, ValueCentis: 870},
 	}
 
-	got := ratings(in)
+	got := ratings(ratingsMsg(in))
 	require.Equal(t, []RatingObj{
 		{Image: ratingImageIMDb, Type: "audience", Value: 8.7},
 		{Image: ratingImageTMDB, Type: "audience", Value: 8.3},
@@ -64,7 +64,7 @@ func TestRatingsBadgeRottenTomatoesScoresByTheFreshThreshold(t *testing.T) {
 		{catalogv1.RatingSourceRTAudience, 5999, ratingImageRTSpilled},
 		{catalogv1.RatingSourceRTAudience, 1200, ratingImageRTSpilled},
 	} {
-		got := ratings([]catalogv1.Rating{{Source: tc.source, ValueCentis: tc.centis}})
+		got := ratings(ratingsMsg([]catalogv1.Rating{{Source: tc.source, ValueCentis: tc.centis}}))
 		require.Len(t, got, 1)
 		require.Equal(t, tc.image, got[0].Image, "%s at %d", tc.source, tc.centis)
 	}
@@ -74,7 +74,7 @@ func TestRatingsBadgeRottenTomatoesScoresByTheFreshThreshold(t *testing.T) {
 // 8.31, which must round to 8.3, not truncate or carry the extra digit into
 // the response.
 func TestRatingsRoundsToOneDecimal(t *testing.T) {
-	got := ratings([]catalogv1.Rating{{Source: catalogv1.RatingSourceTMDB, ValueCentis: 831}})
+	got := ratings(ratingsMsg([]catalogv1.Rating{{Source: catalogv1.RatingSourceTMDB, ValueCentis: 831}}))
 	require.Len(t, got, 1)
 	require.InDelta(t, 8.3, got[0].Value, 0.0001)
 }
@@ -82,7 +82,7 @@ func TestRatingsRoundsToOneDecimal(t *testing.T) {
 // TestRatingsEmptyForNoAcceptedSource proves an item with only the
 // overlay-only sources sends Plex nothing, not a zero-value Rating.
 func TestRatingsEmptyForNoAcceptedSource(t *testing.T) {
-	got := ratings([]catalogv1.Rating{{Source: catalogv1.RatingSourceMetacritic, ValueCentis: 7500}})
+	got := ratings(ratingsMsg([]catalogv1.Rating{{Source: catalogv1.RatingSourceMetacritic, ValueCentis: 7500}}))
 	require.Empty(t, got)
 }
 

@@ -22,19 +22,17 @@ import (
 	"errors"
 	"maps"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // overlaid reports whether kind/t can have an overlay: movie and series
 // posters only (artwork design §B.3). Every other image goes straight to its
 // original, with no overlay probe.
-func overlaid(kind mediakind.Kind, t catalogv1.ImageType) bool {
-	return t == catalogv1.ImageTypePoster && (kind == mediakind.Movie || kind == mediakind.Series)
+func overlaid(kind mediakind.Kind, t string) bool {
+	return t == projection.ImagePoster && (kind == mediakind.Movie || kind == mediakind.Series)
 }
 
 // artSizeCompact is /art's one size: the compact rendition of a movie's or
@@ -46,7 +44,7 @@ const artSizeCompact = "compact"
 // artVariants are the two variants one size of an image is served from:
 // the renderer's when there is one, else the metadata agent's. ok false is
 // a size the image has none of.
-func artVariants(kind mediakind.Kind, t catalogv1.ImageType, size string) (rendered, plain string, ok bool) {
+func artVariants(kind mediakind.Kind, t string, size string) (rendered, plain string, ok bool) {
 	switch size {
 	case "":
 		if overlaid(kind, t) {
@@ -73,16 +71,16 @@ func artVariants(kind mediakind.Kind, t catalogv1.ImageType, size string) (rende
 // compact overlay and the compact poster, and not found when the image has
 // neither: never the regular poster, which its caller takes a 404 to mean.
 // Any other size is not found.
-func (s *Server) chooseArt(ctx context.Context, kind mediakind.Kind, uid types.UID, t catalogv1.ImageType, size string,
+func (s *Server) chooseArt(ctx context.Context, kind mediakind.Kind, uid, t, size string,
 ) (name string, e objindex.Entry, err error) {
 	rendered, plain, ok := artVariants(kind, t, size)
 	if !ok {
 		return "", objindex.Entry{}, events.ErrObjectNotFound
 	}
-	plainKey := events.ArtworkKey(kind, uid, string(t), plain)
+	plainKey := events.ArtworkKeyOf(string(kind), uid, t, plain)
 	renderedKey := ""
 	if rendered != "" {
-		renderedKey = events.ArtworkKey(kind, uid, string(t), rendered)
+		renderedKey = events.ArtworkKeyOf(string(kind), uid, t, rendered)
 	}
 	if s.artIndex != nil && s.artIndex.Synced() {
 		if renderedKey != "" {
@@ -119,11 +117,11 @@ func (s *Server) chooseArt(ctx context.Context, kind mediakind.Kind, uid types.U
 // side. It is narrower than what /art?size=compact answers, which falls
 // back from a compact overlay to the compact poster: the list never pairs
 // a poster that carries a badge with a twin that carries none.
-func (s *Server) compactArt(kind mediakind.Kind, uid types.UID, overlaid bool) (digest string, ok bool) {
+func (s *Server) compactArt(kind mediakind.Kind, uid string, overlaid bool) (digest string, ok bool) {
 	if s.artIndex == nil || !s.artIndex.Synced() {
 		return "", false
 	}
-	rendered, plain, ok := artVariants(kind, catalogv1.ImageTypePoster, artSizeCompact)
+	rendered, plain, ok := artVariants(kind, projection.ImagePoster, artSizeCompact)
 	if !ok {
 		return "", false
 	}
@@ -131,7 +129,7 @@ func (s *Server) compactArt(kind mediakind.Kind, uid types.UID, overlaid bool) (
 	if overlaid {
 		variant = rendered
 	}
-	e, ok := s.artIndex.Lookup(events.ArtworkKey(kind, uid, string(catalogv1.ImageTypePoster), variant))
+	e, ok := s.artIndex.Lookup(events.ArtworkKeyOf(string(kind), uid, string(projection.ImagePoster), variant))
 	if !ok || s.artUnreadable.has(e.Digest, s.now()) {
 		return "", false
 	}

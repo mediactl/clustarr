@@ -21,9 +21,7 @@ import (
 	"path"
 	"strings"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -49,14 +47,14 @@ func cleanRelative(filename string) (string, bool) {
 }
 
 // filesFor returns the MediaFiles of kind whose path ends with filename.
-func filesFor(idx *projection.Index, filename string, kind mediakind.Kind) []*catalogv1.MediaFile {
+func filesFor(idx *projection.Index, filename string, kind mediakind.Kind) []*pb.MediaFile {
 	rel, ok := cleanRelative(filename)
 	if !ok {
 		return nil
 	}
-	var out []*catalogv1.MediaFile
+	var out []*pb.MediaFile
 	for _, f := range idx.FilesEndingWith(rel) {
-		if f.Spec.MediaRef.Kind == kind {
+		if projection.KindOf(f.GetMedia().GetKind()) == kind {
 			out = append(out, f)
 		}
 	}
@@ -64,14 +62,14 @@ func filesFor(idx *projection.Index, filename string, kind mediakind.Kind) []*ca
 }
 
 // movieByFile is rule 0 for type 1.
-func movieByFile(idx *projection.Index, filename string) (*catalogv1.Movie, bool) {
-	var found *catalogv1.Movie
+func movieByFile(idx *projection.Index, filename string) (*pb.Movie, bool) {
+	var found *pb.Movie
 	for _, f := range filesFor(idx, filename, mediakind.Movie) {
-		m, ok := idx.MovieByName(f.Namespace, f.Spec.MediaRef.Name)
+		m, ok := idx.MovieByName(idx.Namespace(), f.GetMedia().Name)
 		if !ok {
 			continue
 		}
-		if found != nil && found.UID != m.UID {
+		if found != nil && found.GetUid() != m.GetUid() {
 			return nil, false
 		}
 		found = m
@@ -81,17 +79,17 @@ func movieByFile(idx *projection.Index, filename string) (*catalogv1.Movie, bool
 
 // episodesByFile returns every distinct Episode the file backs: the one
 // spec.mediaRef names and, for a multi-episode file, those its keys name.
-func episodesByFile(idx *projection.Index, filename string) []*catalogv1.Episode {
-	seen := map[types.UID]bool{}
-	var out []*catalogv1.Episode
+func episodesByFile(idx *projection.Index, filename string) []*pb.Episode {
+	seen := map[string]bool{}
+	var out []*pb.Episode
 	for _, f := range filesFor(idx, filename, mediakind.Episode) {
-		names := append([]string{f.Spec.MediaRef.Name}, f.Spec.MediaRef.Keys...)
+		names := append([]string{f.GetMedia().Name}, f.GetMedia().Keys...)
 		for _, n := range names {
-			e, ok := idx.EpisodeByName(f.Namespace, n)
-			if !ok || seen[e.UID] {
+			e, ok := idx.EpisodeByName(idx.Namespace(), n)
+			if !ok || seen[e.GetUid()] {
 				continue
 			}
-			seen[e.UID] = true
+			seen[e.GetUid()] = true
 			out = append(out, e)
 		}
 	}
@@ -100,14 +98,14 @@ func episodesByFile(idx *projection.Index, filename string) []*catalogv1.Episode
 
 // showByFile is rule 0 for types 2 and 3: the one Series every Episode of
 // the file belongs to.
-func showByFile(idx *projection.Index, filename string) (*catalogv1.Series, bool) {
-	var found *catalogv1.Series
+func showByFile(idx *projection.Index, filename string) (*pb.Series, bool) {
+	var found *pb.Series
 	for _, e := range episodesByFile(idx, filename) {
-		s, ok := idx.SeriesOfEpisode(e.UID)
+		s, ok := idx.SeriesOfEpisode(e.GetUid())
 		if !ok {
 			continue
 		}
-		if found != nil && found.UID != s.UID {
+		if found != nil && found.GetUid() != s.GetUid() {
 			return nil, false
 		}
 		found = s
@@ -117,7 +115,7 @@ func showByFile(idx *projection.Index, filename string) (*catalogv1.Series, bool
 
 // episodeByFile is rule 0 for type 4: the file's Episode numbered as the
 // request asks, else the file's only Episode.
-func episodeByFile(idx *projection.Index, req matchRequest) (*catalogv1.Series, *catalogv1.Episode, bool) {
+func episodeByFile(idx *projection.Index, req matchRequest) (*pb.Series, *pb.Episode, bool) {
 	s, ok := showByFile(idx, req.Filename)
 	if !ok {
 		return nil, nil, false
@@ -125,7 +123,7 @@ func episodeByFile(idx *projection.Index, req matchRequest) (*catalogv1.Series, 
 	eps := episodesByFile(idx, req.Filename)
 	if req.Index != nil && req.ParentIndex != nil {
 		for _, e := range eps {
-			if e.Spec.SeasonNumber == *req.ParentIndex && e.Spec.EpisodeNumber == *req.Index {
+			if e.GetSeasonNumber() == *req.ParentIndex && e.GetEpisodeNumber() == *req.Index {
 				return s, e, true
 			}
 		}
@@ -139,10 +137,10 @@ func episodeByFile(idx *projection.Index, req matchRequest) (*catalogv1.Series, 
 // leadWith puts first at the head of rest, dropping it from rest: a manual
 // match (Plex's "Fix Match") lists the file's item first and the title
 // search's other candidates after it.
-func leadWith[T interface{ GetUID() types.UID }](first T, rest []T) []T {
+func leadWith[T interface{ GetUid() string }](first T, rest []T) []T {
 	out := []T{first}
 	for _, r := range rest {
-		if r.GetUID() != first.GetUID() {
+		if r.GetUid() != first.GetUid() {
 			out = append(out, r)
 		}
 	}

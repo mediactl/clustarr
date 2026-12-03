@@ -21,7 +21,7 @@ import (
 	"net/http"
 	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
 // locale is what Plex asks the provider for (research §3): the country a
@@ -61,7 +61,7 @@ func localeOf(r *http.Request) locale {
 // gateway chose for the configured region, prefixed with the country it
 // chose it from. A rating from outside the US is written "<cc>/<rating>" in
 // lower case, as the protocol requires.
-func contentRating(certs []catalogv1.Certification, stored catalogv1.Certification, loc locale) string {
+func contentRating(certs []*pb.Certification, stored *pb.Certification, loc locale) string {
 	if loc.Country != "" {
 		for _, c := range certs {
 			if c.Country == loc.Country {
@@ -78,7 +78,7 @@ func contentRating(certs []catalogv1.Certification, stored catalogv1.Certificati
 	// A document written before the gateway recorded the country: the US
 	// when it has that rating (a region-less install falls back to the US
 	// last), else the first country that does.
-	var match *catalogv1.Certification
+	var match *pb.Certification
 	for i := range certs {
 		if certs[i].Rating != stored.Rating {
 			continue
@@ -87,16 +87,16 @@ func contentRating(certs []catalogv1.Certification, stored catalogv1.Certificati
 			return stored.Rating
 		}
 		if match == nil {
-			match = &certs[i]
+			match = certs[i]
 		}
 	}
 	if match == nil {
 		return stored.Rating
 	}
-	return prefixed(*match)
+	return prefixed(match)
 }
 
-func prefixed(c catalogv1.Certification) string {
+func prefixed(c *pb.Certification) string {
 	if c.Country == "" || c.Country == "US" {
 		return c.Rating
 	}

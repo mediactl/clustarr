@@ -30,13 +30,11 @@ import (
 	"sync"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // validArtKinds is every mediakind.Kind [handleArt] accepts in its
@@ -58,19 +56,19 @@ var validArtKinds = map[mediakind.Kind]bool{
 	mediakind.Issue:     true,
 }
 
-// validArtTypes is every catalogv1.ImageType [handleArt] accepts in its
+// validArtTypes is every string [handleArt] accepts in its
 // {type} path segment -- the CRD's declared ImageType enum
 // (api/catalog/v1alpha1/shared_types.go).
-var validArtTypes = map[catalogv1.ImageType]bool{
-	catalogv1.ImageTypePoster:     true,
-	catalogv1.ImageTypeFanart:     true,
-	catalogv1.ImageTypeBanner:     true,
-	catalogv1.ImageTypeLogo:       true,
-	catalogv1.ImageTypeClearart:   true,
-	catalogv1.ImageTypeThumb:      true,
-	catalogv1.ImageTypeScreenshot: true,
-	catalogv1.ImageTypeDisc:       true,
-	catalogv1.ImageTypeHeadshot:   true,
+var validArtTypes = map[string]bool{
+	projection.ImagePoster:     true,
+	projection.ImageFanart:     true,
+	projection.ImageBanner:     true,
+	projection.ImageLogo:       true,
+	projection.ImageClearart:   true,
+	projection.ImageThumb:      true,
+	projection.ImageScreenshot: true,
+	projection.ImageDisc:       true,
+	projection.ImageHeadshot:   true,
 }
 
 // handleArt serves one artwork object from Options.Artwork:
@@ -102,8 +100,8 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 	}
 
 	kind := mediakind.Kind(r.PathValue("kind"))
-	uid := types.UID(r.PathValue("uid"))
-	imgType := catalogv1.ImageType(r.PathValue("type"))
+	uid := r.PathValue("uid")
+	imgType := r.PathValue("type")
 	if !validArtKinds[kind] || uid == "" || !validArtTypes[imgType] {
 		notFound(w, r)
 		return
@@ -136,7 +134,7 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 		// The overlay could not be read, twice: serve what it was drawn on.
 		s.artUnreadable.mark(chosen.Digest, s.now())
 		logging.FromContext(ctx).Warn("art: the overlay could not be read; serving the original",
-			"kind", string(kind), "type", string(imgType), "err", err)
+			"kind", string(kind), "type", imgType, "err", err)
 		if name, e, err = s.chooseArt(ctx, kind, uid, imgType, size); err == nil {
 			body, e, err = s.artBytes(ctx, kind, uid, imgType, size, name, e)
 		}
@@ -166,9 +164,9 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 
 // isOverlay reports whether name is the renderer's object of kind/uid/t at
 // size: its overlay, or its compact overlay.
-func (s *Server) isOverlay(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType, size, name string) bool {
+func (s *Server) isOverlay(kind mediakind.Kind, uid string, t string, size, name string) bool {
 	rendered, _, ok := artVariants(kind, t, size)
-	return ok && rendered != "" && name == events.ArtworkKey(kind, uid, string(t), rendered)
+	return ok && rendered != "" && name == events.ArtworkKeyOf(string(kind), uid, t, rendered)
 }
 
 // artUnreadableFor is how long /art passes over an overlay it could not
@@ -225,12 +223,12 @@ func (u *unreadableArt) has(digest string, now time.Time) bool {
 
 // artError answers a failed choice or read: 404 for a missing object, 500
 // otherwise.
-func (s *Server) artError(w http.ResponseWriter, r *http.Request, kind mediakind.Kind, t catalogv1.ImageType, err error) {
+func (s *Server) artError(w http.ResponseWriter, r *http.Request, kind mediakind.Kind, t string, err error) {
 	if errors.Is(err, events.ErrObjectNotFound) {
 		notFound(w, r)
 		return
 	}
-	logging.FromContext(r.Context()).Error("get artwork", "kind", string(kind), "type", string(t), "err", err)
+	logging.FromContext(r.Context()).Error("get artwork", "kind", string(kind), "type", t, "err", err)
 	http.Error(w, "failed to load artwork", http.StatusInternalServerError)
 }
 
@@ -271,7 +269,7 @@ var errArtMoved = errors.New("ui: the artwork object changed while it was read")
 // re-resolves once (chooseArt) and retries, accepting on the retry whatever
 // digest the store then reports, so long as the bytes are its; the bytes go
 // into the cache under the digest they verified against.
-func (s *Server) artBytes(ctx context.Context, kind mediakind.Kind, uid types.UID, t catalogv1.ImageType,
+func (s *Server) artBytes(ctx context.Context, kind mediakind.Kind, uid string, t string,
 	size, name string, e objindex.Entry,
 ) ([]byte, objindex.Entry, error) {
 	want := e.Digest

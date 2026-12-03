@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package projection_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -28,17 +27,17 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
-// TestBuildIndexNilReader proves ui/plex's Plex provider degrades to an
+// TestIndexOfNilMirror proves ui/plex's Plex provider degrades to an
 // empty, still-usable Index rather than an error when no cluster is
 // configured -- the same "missing dependency degrades" pattern every other
 // read-only seam in ui/ follows (ui.Options.Reader, ui.Options.Artwork).
-func TestBuildIndexNilReader(t *testing.T) {
-	idx, err := projection.BuildIndex(context.Background(), nil)
-	require.NoError(t, err)
+func TestIndexOfNilMirror(t *testing.T) {
+	idx := projection.IndexOf(nil, "default", projection.IndexOptions{})
 	require.NotNil(t, idx)
 	_, ok := idx.ByUID("anything")
 	require.False(t, ok)
@@ -47,9 +46,9 @@ func TestBuildIndexNilReader(t *testing.T) {
 // TestIndexLookups exercises every lookup ui/plex's D.4 match logic needs:
 // by UID, by tmdb/tvdb/imdb id, and a series' episodes.
 func TestIndexLookups(t *testing.T) {
-	movieUID := types.UID("11111111-1111-1111-1111-111111111111")
-	seriesUID := types.UID("22222222-2222-2222-2222-222222222222")
-	episodeUID := types.UID("33333333-3333-3333-3333-333333333333")
+	const movieUID = "11111111-1111-1111-1111-111111111111"
+	const seriesUID = "22222222-2222-2222-2222-222222222222"
+	const episodeUID = "33333333-3333-3333-3333-333333333333"
 
 	movie := &catalogv1.Movie{
 		ObjectMeta: metav1.ObjectMeta{Name: "m", Namespace: "default", UID: movieUID},
@@ -78,21 +77,20 @@ func TestIndexLookups(t *testing.T) {
 	scheme := testScheme(t)
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(movie, series, episode).Build()
 
-	idx, err := projection.BuildIndex(context.Background(), c)
-	require.NoError(t, err)
+	idx := indexOver(t, c, projection.IndexOptions{})
 
 	t.Run("ByUID resolves each kind", func(t *testing.T) {
 		obj, ok := idx.ByUID(movieUID)
 		require.True(t, ok)
-		require.IsType(t, &catalogv1.Movie{}, obj)
+		require.IsType(t, &pb.Movie{}, obj)
 
 		obj, ok = idx.ByUID(seriesUID)
 		require.True(t, ok)
-		require.IsType(t, &catalogv1.Series{}, obj)
+		require.IsType(t, &pb.Series{}, obj)
 
 		obj, ok = idx.ByUID(episodeUID)
 		require.True(t, ok)
-		require.IsType(t, &catalogv1.Episode{}, obj)
+		require.IsType(t, &pb.Episode{}, obj)
 
 		_, ok = idx.ByUID("missing")
 		require.False(t, ok)
@@ -101,7 +99,7 @@ func TestIndexLookups(t *testing.T) {
 	t.Run("ByTMDB resolves the movie, not the series", func(t *testing.T) {
 		obj, ok := idx.ByTMDB(mediakind.Movie, 424680)
 		require.True(t, ok)
-		require.Equal(t, movieUID, obj.GetUID())
+		require.Equal(t, movieUID, uidOf(obj))
 
 		_, ok = idx.ByTMDB(mediakind.Series, 424680)
 		require.False(t, ok, "tmdb only ever identifies a Movie's spec.tmdbID")
@@ -110,17 +108,17 @@ func TestIndexLookups(t *testing.T) {
 	t.Run("ByTVDB resolves the series", func(t *testing.T) {
 		s, ok := idx.ByTVDB(298762)
 		require.True(t, ok)
-		require.Equal(t, seriesUID, s.UID)
+		require.Equal(t, seriesUID, s.GetUid())
 	})
 
 	t.Run("ByIMDb resolves per kind", func(t *testing.T) {
 		obj, ok := idx.ByIMDb(mediakind.Movie, "tt0468569")
 		require.True(t, ok)
-		require.Equal(t, movieUID, obj.GetUID())
+		require.Equal(t, movieUID, uidOf(obj))
 
 		obj, ok = idx.ByIMDb(mediakind.Series, "tt7654321")
 		require.True(t, ok)
-		require.Equal(t, seriesUID, obj.GetUID())
+		require.Equal(t, seriesUID, uidOf(obj))
 
 		_, ok = idx.ByIMDb(mediakind.Movie, "tt7654321")
 		require.False(t, ok, "the series' imdb id must not resolve as a movie")
@@ -129,11 +127,11 @@ func TestIndexLookups(t *testing.T) {
 	t.Run("Episodes and SeriesOfEpisode agree", func(t *testing.T) {
 		episodes := idx.Episodes(seriesUID)
 		require.Len(t, episodes, 1)
-		require.Equal(t, episodeUID, episodes[0].UID)
+		require.Equal(t, episodeUID, episodes[0].GetUid())
 
 		owner, ok := idx.SeriesOfEpisode(episodeUID)
 		require.True(t, ok)
-		require.Equal(t, seriesUID, owner.UID)
+		require.Equal(t, seriesUID, owner.GetUid())
 	})
 
 	t.Run("Movies and AllSeries list everything indexed", func(t *testing.T) {
@@ -163,13 +161,12 @@ func TestIndexFilesEndingWith(t *testing.T) {
 
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
 		WithObjects(heat, other, album, movie, episode).Build()
-	idx, err := projection.BuildIndex(context.Background(), c)
-	require.NoError(t, err)
+	idx := indexOver(t, c, projection.IndexOptions{})
 
-	names := func(fs []*catalogv1.MediaFile) []string {
+	names := func(fs []*pb.MediaFile) []string {
 		var out []string
 		for _, f := range fs {
-			out = append(out, f.Name)
+			out = append(out, f.GetId())
 		}
 		return out
 	}
@@ -181,12 +178,12 @@ func TestIndexFilesEndingWith(t *testing.T) {
 
 	m, ok := idx.MovieByName("default", "item-heat")
 	require.True(t, ok)
-	require.Equal(t, movie.UID, m.UID)
+	require.Equal(t, string(movie.UID), m.GetUid())
 	_, ok = idx.MovieByName("elsewhere", "item-heat")
 	require.False(t, ok, "names are per namespace")
 	e, ok := idx.EpisodeByName("default", "ep")
 	require.True(t, ok)
-	require.Equal(t, episode.UID, e.UID)
+	require.Equal(t, string(episode.UID), e.GetUid())
 }
 
 func TestByPlexIDResolvesEveryKindAndRefusesASharedID(t *testing.T) {
@@ -215,20 +212,19 @@ func TestByPlexIDResolvesEveryKindAndRefusesASharedID(t *testing.T) {
 	dupB.Name, dupB.UID = "heat-2", "aaaaaaaa-0000-0000-0000-000000000005"
 
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(movie, series, episode, dupA, dupB).Build()
-	idx, err := projection.BuildIndex(context.Background(), c)
-	require.NoError(t, err)
+	idx := indexOver(t, c, projection.IndexOptions{})
 
 	type want struct {
-		uid      types.UID
+		uid      string
 		season   int32
 		isSeason bool
 		ok       bool
 	}
 	for id, w := range map[string]want{
-		"5d776b83fb0d55001f56a04b": {uid: movie.UID, ok: true},
-		"5d9c086c7d06d9001ffd27aa": {uid: series.UID, ok: true},
-		"5d9c09de08fddd001f2afb4c": {uid: series.UID, season: 1, isSeason: true, ok: true},
-		"5d9c127e4eefaa001f6449c2": {uid: episode.UID, ok: true},
+		"5d776b83fb0d55001f56a04b": {uid: string(movie.UID), ok: true},
+		"5d9c086c7d06d9001ffd27aa": {uid: string(series.UID), ok: true},
+		"5d9c09de08fddd001f2afb4c": {uid: string(series.UID), season: 1, isSeason: true, ok: true},
+		"5d9c127e4eefaa001f6449c2": {uid: string(episode.UID), ok: true},
 		"5d7768254eefaa001f5d0fa1": {},
 		"000000000000000000000000": {},
 	} {
@@ -256,13 +252,12 @@ func TestCollectionsAreTheirMoviesByTMDBOrPlexID(t *testing.T) {
 	dupB := movie("b", "c0000000-0000-0000-0000-000000000006", 2001, &catalogv1.CollectionRef{TmdbID: 2, PlexID: "5ec2eb574592b6004137f999"})
 
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(part3, part1, part2, alone, dupA, dupB).Build()
-	idx, err := projection.BuildIndex(context.Background(), c)
-	require.NoError(t, err)
+	idx := indexOver(t, c, projection.IndexOptions{})
 
-	names := func(ms []*catalogv1.Movie) []string {
+	names := func(ms []*pb.Movie) []string {
 		out := make([]string, len(ms))
 		for i, m := range ms {
-			out[i] = m.Name
+			out[i] = m.GetId()
 		}
 		return out
 	}

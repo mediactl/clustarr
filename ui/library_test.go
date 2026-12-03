@@ -457,7 +457,7 @@ func tabFixtures() (movie, series projection.LibraryItem) {
 	movie = projection.LibraryItem{
 		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Year: 2016,
-		Poster:            projection.ArtURL(mediakind.Movie, "arrival-uid", catalogv1.ImageTypePoster, "arrival-digest"),
+		Poster:            projection.ArtPath(string(mediakind.Movie), "arrival-uid", projection.ImagePoster, "arrival-digest"),
 		QualityProfileRef: "hd-bluray-web", Monitored: true, Phase: "Imported", HasFile: true,
 	}
 	series = projection.LibraryItem{

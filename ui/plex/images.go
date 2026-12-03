@@ -22,9 +22,7 @@ import (
 	"net/url"
 	"strings"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -42,7 +40,7 @@ type Image struct {
 
 // Plex image types this provider ever populates (research §7's five values;
 // backgroundSquare is recommended too, but nothing in the catalog's own
-// ArtworkEntry types distinguishes a square crop from [catalogv1.ImageTypeFanart],
+// ArtworkEntry types distinguishes a square crop from [projection.ImageFanart],
 // so it is left out rather than duplicating background under a second name).
 const (
 	plexImageBackground  = "background"
@@ -60,27 +58,27 @@ const (
 // result's ([urls.sourced]).
 type artworkFor struct {
 	kind    mediakind.Kind
-	uid     types.UID
-	artwork []catalogv1.ArtworkEntry
-	overlay *catalogv1.OverlayEntry
+	uid     string
+	artwork []*pb.Artwork
+	overlay *pb.OverlayEntry
 	sourced bool
 	// contentType is Options.ArtContentType.
-	contentType func(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType) string
+	contentType func(kind mediakind.Kind, uid string, t string) string
 	// thumbAsPoster serves the thumb artwork as the poster when no poster
 	// was fetched: an artist's (design §7.4), since fanart.tv's artistthumb
-	// is stored as [catalogv1.ImageTypeThumb] and nothing fetches an artist
+	// is stored as [projection.ImageThumb] and nothing fetches an artist
 	// a poster of its own.
 	thumbAsPoster bool
 }
 
 // entry finds t in af.artwork, reporting false when it was never fetched.
-func (af artworkFor) entry(t catalogv1.ImageType) (catalogv1.ArtworkEntry, bool) {
+func (af artworkFor) entry(t string) (*pb.Artwork, bool) {
 	for _, a := range af.artwork {
 		if a.Type == t {
 			return a, true
 		}
 	}
-	return catalogv1.ArtworkEntry{}, false
+	return nil, false
 }
 
 // url returns the URL PMS is given for image type t, false when nothing has
@@ -103,23 +101,23 @@ func (af artworkFor) entry(t catalogv1.ImageType) (catalogv1.ArtworkEntry, bool)
 // ([projection.ArtNoWebP]), which also makes it a new URL, so PMS downloads
 // it as a new file at the item's next refresh rather than keep the WebP it
 // holds.
-func (af artworkFor) url(externalURL string, t catalogv1.ImageType) (string, bool) {
+func (af artworkFor) url(externalURL string, t string) (string, bool) {
 	a, ok := af.entry(t)
-	if !ok && t == catalogv1.ImageTypePoster && af.thumbAsPoster {
-		if a, ok = af.entry(catalogv1.ImageTypeThumb); ok {
-			t = catalogv1.ImageTypeThumb
+	if !ok && t == projection.ImagePoster && af.thumbAsPoster {
+		if a, ok = af.entry(projection.ImageThumb); ok {
+			t = projection.ImageThumb
 		}
 	}
-	if af.sourced && ok && publicURL(a.SourceURL) {
-		return a.SourceURL, true
+	if af.sourced && ok && publicURL(a.SourceUrl) {
+		return a.SourceUrl, true
 	}
 	base := trimBase(externalURL)
 	var u string
 	switch {
-	case t == catalogv1.ImageTypePoster && af.overlay != nil && !af.sourced:
-		u = base + projection.ArtURL(af.kind, af.uid, t, af.overlay.Digest)
+	case t == projection.ImagePoster && af.overlay != nil && !af.sourced:
+		u = base + projection.ArtPath(string(af.kind), af.uid, t, af.overlay.GetDigest())
 	case ok:
-		u = base + projection.ArtURL(af.kind, af.uid, t, a.Digest)
+		u = base + projection.ArtPath(string(af.kind), af.uid, t, a.GetDigest())
 	default:
 		return "", false
 	}
@@ -141,13 +139,13 @@ func publicURL(s string) bool {
 // entirely (spec §D.5: "omitted, never blanked").
 func buildImages(externalURL string, af artworkFor) []Image {
 	var out []Image
-	if u, ok := af.url(externalURL, catalogv1.ImageTypePoster); ok {
+	if u, ok := af.url(externalURL, projection.ImagePoster); ok {
 		out = append(out, Image{Type: plexImageCoverPoster, URL: u})
 	}
-	if u, ok := af.url(externalURL, catalogv1.ImageTypeFanart); ok {
+	if u, ok := af.url(externalURL, projection.ImageFanart); ok {
 		out = append(out, Image{Type: plexImageBackground, URL: u})
 	}
-	if u, ok := af.url(externalURL, catalogv1.ImageTypeLogo); ok {
+	if u, ok := af.url(externalURL, projection.ImageLogo); ok {
 		out = append(out, Image{Type: plexImageClearLogo, URL: u})
 	}
 	return out
@@ -157,13 +155,13 @@ func buildImages(externalURL string, af artworkFor) []Image {
 // still (status.images, type screenshot) as Plex's snapshot, through the
 // photo proxy since a still is a provider URL with no artwork object (spec
 // 2026-09-30 §5.1).
-func buildEpisodeImages(u urls, e *catalogv1.Episode) []Image {
-	for _, img := range e.Status.Images {
-		if img.Type != catalogv1.ImageTypeScreenshot {
+func buildEpisodeImages(u urls, e *pb.Episode) []Image {
+	for _, img := range e.GetImages() {
+		if img.Type != projection.ImageScreenshot {
 			continue
 		}
-		if url := u.proxied(img.URL); url != "" {
-			return []Image{{Type: plexImageSnapshot, URL: url, Alt: e.Status.Title}}
+		if url := u.proxied(img.Url); url != "" {
+			return []Image{{Type: plexImageSnapshot, URL: url, Alt: e.GetTitle()}}
 		}
 	}
 	return nil
@@ -175,8 +173,8 @@ func buildEpisodeImages(u urls, e *catalogv1.Episode) []Image {
 // the wire (research §7's open question: which one PMS actually downloads is
 // unverified, so this provider populates both).
 func thumbAndArt(externalURL string, af artworkFor) (thumb, art string) {
-	thumb, _ = af.url(externalURL, catalogv1.ImageTypePoster)
-	art, _ = af.url(externalURL, catalogv1.ImageTypeFanart)
+	thumb, _ = af.url(externalURL, projection.ImagePoster)
+	art, _ = af.url(externalURL, projection.ImageFanart)
 	return thumb, art
 }
 
@@ -241,7 +239,7 @@ func resolveArtwork(root rootDef, idx *projection.Index, ratingKey string) (artw
 		if !ok {
 			return artworkFor{}, false
 		}
-		return artworkFor{kind: mediakind.Series, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay}, true
+		return artworkFor{kind: mediakind.Series, uid: s.GetUid(), artwork: s.GetState().GetArtwork(), overlay: s.GetState().GetOverlay()}, true
 	}
 
 	obj, ok := idx.ByUID(k.UID)
@@ -249,12 +247,12 @@ func resolveArtwork(root rootDef, idx *projection.Index, ratingKey string) (artw
 		return artworkFor{}, false
 	}
 	switch v := obj.(type) {
-	case *catalogv1.Movie:
-		return artworkFor{kind: mediakind.Movie, uid: v.UID, artwork: v.Status.Artwork, overlay: v.Status.Overlay}, true
-	case *catalogv1.Series:
-		return artworkFor{kind: mediakind.Series, uid: v.UID, artwork: v.Status.Artwork, overlay: v.Status.Overlay}, true
-	case *catalogv1.Episode:
-		return artworkFor{kind: mediakind.Episode, uid: v.UID}, true
+	case *pb.Movie:
+		return artworkFor{kind: mediakind.Movie, uid: v.GetUid(), artwork: v.GetState().GetArtwork(), overlay: v.GetState().GetOverlay()}, true
+	case *pb.Series:
+		return artworkFor{kind: mediakind.Series, uid: v.GetUid(), artwork: v.GetState().GetArtwork(), overlay: v.GetState().GetOverlay()}, true
+	case *pb.Episode:
+		return artworkFor{kind: mediakind.Episode, uid: v.GetUid()}, true
 	default:
 		return artworkFor{}, false
 	}

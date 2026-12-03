@@ -20,9 +20,9 @@ package plex
 import (
 	"strconv"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -48,30 +48,30 @@ type artistLevel struct {
 	af       artworkFor
 
 	// Exactly one of these is set, for the level's children.
-	artist    *catalogv1.Artist
-	author    *catalogv1.Author
+	artist    *pb.Artist
+	author    *pb.Author
 	synthetic *syntheticAuthor
 }
 
 // artistLevelOf is an Artist as the artist level.
-func artistLevelOf(a *catalogv1.Artist) artistLevel {
-	lvl := artistLevel{key: RatingKey(a.UID), af: artistArtwork(a), artist: a}
-	if md := a.Status.Metadata; md != nil {
+func artistLevelOf(a *pb.Artist) artistLevel {
+	lvl := artistLevel{key: RatingKey(a.GetUid()), af: artistArtwork(a), artist: a}
+	if md := a.GetMetadata(); md != nil {
 		lvl.title, lvl.sortName, lvl.summary = md.Name, md.SortName, md.Overview
 		lvl.genres, lvl.country = md.Genres, md.Country
 	}
-	if a.Spec.MusicBrainzID != "" {
+	if a.GetMusicBrainzId() != "" {
 		// mbid:// is the scheme Plex's own music items carry (inferred).
-		lvl.guids = []GuidRef{{ID: "mbid://" + a.Spec.MusicBrainzID}}
+		lvl.guids = []GuidRef{{ID: "mbid://" + a.GetMusicBrainzId()}}
 	}
 	return lvl
 }
 
 // authorLevelOf is an Author as the audiobooks root's artist (design §7.4:
 // "author as artist"). An Open Library id has no Plex scheme, so no Guid.
-func authorLevelOf(a *catalogv1.Author) artistLevel {
-	lvl := artistLevel{key: RatingKey(a.UID), af: authorArtwork(a), author: a}
-	if md := a.Status.Metadata; md != nil {
+func authorLevelOf(a *pb.Author) artistLevel {
+	lvl := artistLevel{key: RatingKey(a.GetUid()), af: authorArtwork(a), author: a}
+	if md := a.GetMetadata(); md != nil {
 		lvl.title, lvl.sortName, lvl.summary, lvl.genres = md.Name, md.SortName, md.Overview, md.Genres
 	}
 	return lvl
@@ -88,9 +88,9 @@ func syntheticLevelOf(s syntheticAuthor) artistLevel {
 func (lvl artistLevel) children(root rootDef, u urls, idx *projection.Index) []Metadata {
 	switch {
 	case lvl.artist != nil:
-		return albumChildren(root, u, idx, idx.AlbumsOf(lvl.artist.UID))
+		return albumChildren(root, u, idx, idx.AlbumsOf(lvl.artist.GetUid()))
 	case lvl.author != nil:
-		return audiobookChildren(root, u, idx, idx.AudiobooksOf(lvl.author.UID))
+		return audiobookChildren(root, u, idx, idx.AudiobooksOf(lvl.author.GetUid()))
 	case lvl.synthetic != nil:
 		return audiobookChildren(root, u, idx, lvl.synthetic.audiobooks)
 	default:
@@ -153,8 +153,8 @@ func setGrandparent(md *Metadata, root rootDef, u urls, lvl artistLevel) {
 
 // albumArtistLevel is an Album's artist level, false for an Album whose
 // spec.artistRef names no indexed Artist.
-func albumArtistLevel(idx *projection.Index, al *catalogv1.Album) (artistLevel, bool) {
-	a, ok := idx.ArtistOfAlbum(al.UID)
+func albumArtistLevel(idx *projection.Index, al *pb.Album) (artistLevel, bool) {
+	a, ok := idx.ArtistOfAlbum(al.GetUid())
 	if !ok {
 		return artistLevel{}, false
 	}
@@ -164,8 +164,8 @@ func albumArtistLevel(idx *projection.Index, al *catalogv1.Album) (artistLevel, 
 // audiobookArtistLevel is an Audiobook's artist level: its Author through
 // spec.authorRef, else the synthetic artist of its first credited author
 // (design §7.2). Every Audiobook has one.
-func audiobookArtistLevel(idx *projection.Index, ab *catalogv1.Audiobook) artistLevel {
-	if a, ok := idx.AuthorOfAudiobook(ab.UID); ok {
+func audiobookArtistLevel(idx *projection.Index, ab *pb.Audiobook) artistLevel {
+	if a, ok := idx.AuthorOfAudiobook(ab.GetUid()); ok {
 		return authorLevelOf(a)
 	}
 	return syntheticLevelOf(syntheticAuthorOf(idx, ab))
@@ -173,20 +173,19 @@ func audiobookArtistLevel(idx *projection.Index, ab *catalogv1.Audiobook) artist
 
 // dateString is a date as Plex's originallyAvailableAt spells it, "" for
 // none.
-func dateString(t *metav1.Time) string {
+func dateString(t *timestamppb.Timestamp) string {
 	if t == nil {
 		return ""
 	}
-	return t.UTC().Format("2006-01-02")
+	return t.AsTime().UTC().Format("2006-01-02")
 }
 
-// yearOf is a date's year, 0 for none; always UTC first (CLAUDE.md: a
-// metav1.Time comes back in the replica's zone).
-func yearOf(t *metav1.Time) int32 {
+// yearOf is a date's year, 0 for none, in UTC.
+func yearOf(t *timestamppb.Timestamp) int32 {
 	if t == nil {
 		return 0
 	}
-	return int32(t.UTC().Year())
+	return int32(t.AsTime().UTC().Year()) //nolint:gosec // a year
 }
 
 // buildAlbumMetadata builds an album's Metadata object (design §7.4,
@@ -196,15 +195,15 @@ func yearOf(t *metav1.Time) int32 {
 // parent*, Rating[] from the MusicBrainz score (badge-less), and Children
 // of tracks when includeChildren. It carries no index: Plex numbers no
 // album.
-func buildAlbumMetadata(root rootDef, u urls, idx *projection.Index, al *catalogv1.Album, includeChildren bool) Metadata {
-	key := RatingKey(al.UID)
+func buildAlbumMetadata(root rootDef, u urls, idx *projection.Index, al *pb.Album, includeChildren bool) Metadata {
+	key := RatingKey(al.GetUid())
 	md := Metadata{
 		RatingKey: key,
 		Key:       metadataKey(key, true),
 		Guid:      GUID(root.identifier, metadataTypeAlbum, key),
 		Type:      metadataTypeAlbum,
 	}
-	if meta := al.Status.Metadata; meta != nil {
+	if meta := al.GetMetadata(); meta != nil {
 		md.Title = meta.Title
 		md.TitleSort = meta.Title
 		md.Summary = meta.Overview
@@ -214,8 +213,8 @@ func buildAlbumMetadata(root rootDef, u urls, idx *projection.Index, al *catalog
 		md.Genre = genres(meta.Genres)
 		md.Rating = musicRatings(meta.Ratings)
 	}
-	if al.Spec.ReleaseGroupID != "" {
-		md.Guids = []GuidRef{{ID: "mbid://" + al.Spec.ReleaseGroupID}}
+	if al.GetReleaseGroupId() != "" {
+		md.Guids = []GuidRef{{ID: "mbid://" + al.GetReleaseGroupId()}}
 	}
 	af := withURLs(albumArtwork(al), u)
 	md.Thumb, md.Art = thumbAndArt(u.external, af)
@@ -237,9 +236,9 @@ func buildAlbumMetadata(root rootDef, u urls, idx *projection.Index, al *catalog
 // from the album artist -- waits on a credit per track, which
 // Album.status.tracks does not record, so none is emitted. A track without
 // a file is built like any other (Q4).
-func buildTrackMetadata(root rootDef, u urls, idx *projection.Index, al *catalogv1.Album, tr *catalogv1.Track) Metadata {
-	albumKey := RatingKey(al.UID)
-	key := TrackKey(al.UID, tr.RecordingID)
+func buildTrackMetadata(root rootDef, u urls, idx *projection.Index, al *pb.Album, tr *pb.Track) Metadata {
+	albumKey := RatingKey(al.GetUid())
+	key := TrackKey(al.GetUid(), tr.RecordingId)
 	af := withURLs(albumArtwork(al), u)
 	thumb, art := thumbAndArt(u.external, af)
 	md := Metadata{
@@ -258,7 +257,7 @@ func buildTrackMetadata(root rootDef, u urls, idx *projection.Index, al *catalog
 		ParentThumb:     thumb,
 		ParentArt:       art,
 	}
-	if meta := al.Status.Metadata; meta != nil {
+	if meta := al.GetMetadata(); meta != nil {
 		md.ParentTitle = meta.Title
 		md.Year = yearOf(meta.ReleaseDate)
 		md.OriginallyAvailableAt = dateString(meta.ReleaseDate)
@@ -272,8 +271,8 @@ func buildTrackMetadata(root rootDef, u urls, idx *projection.Index, al *catalog
 	if tr.DurationMs > 0 {
 		md.Duration = int64(tr.DurationMs)
 	}
-	if tr.RecordingID != "" {
-		md.Guids = []GuidRef{{ID: "mbid://" + tr.RecordingID}}
+	if tr.RecordingId != "" {
+		md.Guids = []GuidRef{{ID: "mbid://" + tr.RecordingId}}
 	}
 	if len(md.Image) == 0 {
 		md.Image = withAlt(buildImages(u.external, af), md.Title)
@@ -291,8 +290,8 @@ func buildTrackMetadata(root rootDef, u urls, idx *projection.Index, al *catalog
 // and isbn:// when known, Rating[] from the Audnexus score, the author (or
 // synthetic artist) as parent*, and Children of parts when
 // includeChildren.
-func buildAudiobookMetadata(root rootDef, u urls, idx *projection.Index, ab *catalogv1.Audiobook, includeChildren bool) Metadata {
-	key := RatingKey(ab.UID)
+func buildAudiobookMetadata(root rootDef, u urls, idx *projection.Index, ab *pb.Audiobook, includeChildren bool) Metadata {
+	key := RatingKey(ab.GetUid())
 	md := Metadata{
 		RatingKey: key,
 		Key:       metadataKey(key, true),
@@ -300,7 +299,7 @@ func buildAudiobookMetadata(root rootDef, u urls, idx *projection.Index, ab *cat
 		Type:      metadataTypeAlbum,
 	}
 	isbn := ""
-	if meta := ab.Status.Metadata; meta != nil {
+	if meta := ab.GetMetadata(); meta != nil {
 		md.Title = meta.Title
 		md.TitleSort = meta.Title
 		md.Summary = meta.Overview
@@ -319,13 +318,13 @@ func buildAudiobookMetadata(root rootDef, u urls, idx *projection.Index, ab *cat
 		for _, a := range meta.Authors {
 			md.Writer = append(md.Writer, PersonTag{Tag: a.Name, Role: "Author"})
 		}
-		isbn = meta.ISBN
+		isbn = meta.Isbn
 		if isbn == "" {
-			isbn = meta.ExternalIDs["isbn13"]
+			isbn = meta.ExternalIds["isbn13"]
 		}
 	}
-	if ab.Spec.ASIN != "" {
-		md.Guids = append(md.Guids, GuidRef{ID: "asin://" + ab.Spec.ASIN})
+	if ab.GetAsin() != "" {
+		md.Guids = append(md.Guids, GuidRef{ID: "asin://" + ab.GetAsin()})
 	}
 	if isbn != "" {
 		md.Guids = append(md.Guids, GuidRef{ID: "isbn://" + isbn})
@@ -342,8 +341,8 @@ func buildAudiobookMetadata(root rootDef, u urls, idx *projection.Index, ab *cat
 
 // partTitle is a part's title (design §7.4): the chapter's title when the
 // parts and chapters align one to one, else "Part N".
-func partTitle(ab *catalogv1.Audiobook, part int32) string {
-	if meta := ab.Status.Metadata; meta != nil && len(meta.Chapters) == partCount(ab) && part >= 1 && int(part) <= len(meta.Chapters) {
+func partTitle(ab *pb.Audiobook, part int32) string {
+	if meta := ab.GetMetadata(); meta != nil && len(meta.Chapters) == partCount(ab) && part >= 1 && int(part) <= len(meta.Chapters) {
 		if t := meta.Chapters[part-1].Title; t != "" {
 			return t
 		}
@@ -353,24 +352,24 @@ func partTitle(ab *catalogv1.Audiobook, part int32) string {
 
 // partDuration is a part's duration in milliseconds from its file's probe,
 // 0 when the file is unknown or unprobed.
-func partDuration(idx *projection.Index, ab *catalogv1.Audiobook, part int32) int64 {
+func partDuration(idx *projection.Index, ab *pb.Audiobook, part int32) int64 {
 	if part < 1 || int(part) > partCount(ab) {
 		return 0
 	}
-	f, ok := idx.MediaFileByName(ab.Namespace, ab.Status.FileRefs[part-1])
-	if !ok || f.Status.MediaInfo == nil {
+	f, ok := idx.MediaFileByName(idx.Namespace(), ab.GetState().GetFiles()[part-1])
+	if !ok || f.GetMediaInfo() == nil {
 		return 0
 	}
-	return f.Status.MediaInfo.RuntimeMillis
+	return f.GetMediaInfo().RuntimeMillis
 }
 
 // buildPartMetadata builds an audiobook part as a track (design §7.4): title
 // ([partTitle]), index (the part number), duration from the part's probe,
 // the audiobook as parent*, the author as grandparent*, and the
 // audiobook's cover as its thumb.
-func buildPartMetadata(root rootDef, u urls, idx *projection.Index, ab *catalogv1.Audiobook, part int32) Metadata {
-	bookKey := RatingKey(ab.UID)
-	key := PartKey(ab.UID, part)
+func buildPartMetadata(root rootDef, u urls, idx *projection.Index, ab *pb.Audiobook, part int32) Metadata {
+	bookKey := RatingKey(ab.GetUid())
+	key := PartKey(ab.GetUid(), part)
 	af := withURLs(audiobookArtwork(ab), u)
 	thumb, art := thumbAndArt(u.external, af)
 	md := Metadata{
@@ -390,7 +389,7 @@ func buildPartMetadata(root rootDef, u urls, idx *projection.Index, ab *catalogv
 		ParentThumb:     thumb,
 		ParentArt:       art,
 	}
-	if meta := ab.Status.Metadata; meta != nil {
+	if meta := ab.GetMetadata(); meta != nil {
 		md.ParentTitle = meta.Title
 		md.Year = yearOf(meta.ReleaseDate)
 		md.OriginallyAvailableAt = dateString(meta.ReleaseDate)

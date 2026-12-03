@@ -22,9 +22,6 @@ import (
 	"strings"
 	"sync"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -94,12 +91,12 @@ func (a *artEvents) changed(c objindex.Change) {
 	if !ok {
 		return
 	}
-	key := string(kind) + "/" + string(uid) + "/" + string(t)
+	key := string(kind) + "/" + uid + "/" + t
 	overlayEntry, hasOverlay := objindex.Entry{}, false
 	if overlaid(kind, t) {
-		overlayEntry, hasOverlay = a.index.Lookup(events.ArtworkKey(kind, uid, string(t), events.ArtworkVariantOverlay))
+		overlayEntry, hasOverlay = a.index.Lookup(events.ArtworkKeyOf(string(kind), uid, t, events.ArtworkVariantOverlay))
 	}
-	original, hasOriginal := a.index.Lookup(events.ArtworkKey(kind, uid, string(t), events.ArtworkVariantOriginal))
+	original, hasOriginal := a.index.Lookup(events.ArtworkKeyOf(string(kind), uid, t, events.ArtworkVariantOriginal))
 	served := ""
 	switch {
 	case hasOverlay:
@@ -134,17 +131,17 @@ func (a *artEvents) changed(c objindex.Change) {
 }
 
 // parseArtName reads an ArtworkKey back: "<kind>/<uid>/<type>/<variant>".
-func parseArtName(name string) (mediakind.Kind, types.UID, catalogv1.ImageType, string, bool) {
+func parseArtName(name string) (mediakind.Kind, string, string, string, bool) {
 	parts := strings.Split(name, "/")
 	if len(parts) != 4 || parts[1] == "" {
 		return "", "", "", "", false
 	}
-	kind, t, variant := mediakind.Kind(parts[0]), catalogv1.ImageType(parts[2]), parts[3]
+	kind, t, variant := mediakind.Kind(parts[0]), parts[2], parts[3]
 	if !validArtKinds[kind] || !validArtTypes[t] ||
 		(variant != events.ArtworkVariantOriginal && variant != events.ArtworkVariantOverlay) {
 		return "", "", "", "", false
 	}
-	return kind, types.UID(parts[1]), t, variant, true
+	return kind, parts[1], t, variant, true
 }
 
 // parseArtKey validates an image key, "<kind>/<uid>/<type>", as /art
@@ -152,7 +149,7 @@ func parseArtName(name string) (mediakind.Kind, types.UID, catalogv1.ImageType, 
 func parseArtKey(key string) bool {
 	parts := strings.Split(key, "/")
 	return len(parts) == 3 && validArtKinds[mediakind.Kind(parts[0])] && parts[1] != "" &&
-		validArtTypes[catalogv1.ImageType(parts[2])]
+		validArtTypes[parts[2]]
 }
 
 // itemOfArtKey is an image key's "<kind>/<uid>", the item it shows.

@@ -30,7 +30,7 @@ import (
 // forces absolute order; only spec.episodeOrder changes it.
 func TestEffectiveOrderAnimeKeepsTheOfficialOrder(t *testing.T) {
 	s := &catalogv1.Series{Spec: catalogv1.SeriesSpec{SeriesType: catalogv1.SeriesTypeAnime}}
-	require.Equal(t, catalogv1.EpisodeOrderOfficial, effectiveOrder(s))
+	require.Equal(t, string(catalogv1.EpisodeOrderOfficial), effectiveOrder(seriesMsg(s)))
 	s.Spec.EpisodeOrder = catalogv1.EpisodeOrderAbsolute
-	require.Equal(t, catalogv1.EpisodeOrderAbsolute, effectiveOrder(s))
+	require.Equal(t, string(catalogv1.EpisodeOrderAbsolute), effectiveOrder(seriesMsg(s)))
 }

@@ -54,7 +54,7 @@ func newCountingMemo(t *testing.T) (*projection.IndexMemo, *atomic.Int32, *memoC
 	clock := &memoClock{now: time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)}
 	memo := projection.NewIndexMemoFunc(func(ctx context.Context) (*projection.Index, error) {
 		builds.Add(1)
-		return projection.BuildIndex(ctx, nil)
+		return projection.IndexOf(nil, "default", projection.IndexOptions{}), nil
 	}, projection.IndexTTL, clock.Now)
 	return memo, &builds, clock
 }
@@ -91,7 +91,7 @@ func TestIndexMemoSharesOneBuildBetweenConcurrentCallers(t *testing.T) {
 		builds.Add(1)
 		once.Do(func() { close(started) })
 		<-release
-		return projection.BuildIndex(ctx, nil)
+		return projection.IndexOf(nil, "default", projection.IndexOptions{}), nil
 	}, projection.IndexTTL, time.Now)
 
 	const callers = 16
@@ -125,7 +125,7 @@ func TestIndexMemoFailuresAndCancellation(t *testing.T) {
 		if calls.Add(1) == 1 {
 			return nil, errors.New("cache not synced")
 		}
-		return projection.BuildIndex(ctx, nil)
+		return projection.IndexOf(nil, "default", projection.IndexOptions{}), nil
 	}, projection.IndexTTL, time.Now)
 
 	_, err := memo.Get(ctx)
@@ -137,7 +137,7 @@ func TestIndexMemoFailuresAndCancellation(t *testing.T) {
 	release := make(chan struct{})
 	slow := projection.NewIndexMemoFunc(func(ctx context.Context) (*projection.Index, error) {
 		<-release
-		return projection.BuildIndex(ctx, nil)
+		return projection.IndexOf(nil, "default", projection.IndexOptions{}), nil
 	}, projection.IndexTTL, time.Now)
 	cctx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)

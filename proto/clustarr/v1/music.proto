@@ -231,6 +231,8 @@ message Track {
   string title = 5;
   int32 duration_ms = 6;
   bool explicit = 7;
+  // file is the id of the file that holds the track, once one does.
+  optional string file = 8;
   // media_file is the track's file, on a read that asks for files.
   MediaFile media_file = 20;
 }

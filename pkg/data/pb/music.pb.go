@@ -1145,6 +1145,8 @@ type Track struct {
 	Title          string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
 	DurationMs     int32  `protobuf:"varint,6,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
 	Explicit       bool   `protobuf:"varint,7,opt,name=explicit,proto3" json:"explicit,omitempty"`
+	// file is the id of the file that holds the track, once one does.
+	File *string `protobuf:"bytes,8,opt,name=file,proto3,oneof" json:"file,omitempty"`
 	// media_file is the track's file, on a read that asks for files.
 	MediaFile     *MediaFile `protobuf:"bytes,20,opt,name=media_file,json=mediaFile,proto3" json:"media_file,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1228,6 +1230,13 @@ func (x *Track) GetExplicit() bool {
 		return x.Explicit
 	}
 	return false
+}
+
+func (x *Track) GetFile() string {
+	if x != nil && x.File != nil {
+		return *x.File
+	}
+	return ""
 }
 
 func (x *Track) GetMediaFile() *MediaFile {
@@ -2937,7 +2946,7 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\vtrack_count\x18\t \x01(\x05R\n" +
 	"trackCount\x12)\n" +
 	"\x05media\x18\n" +
-	" \x03(\v2\x13.clustarr.v1.MediumR\x05media\"\x8d\x02\n" +
+	" \x03(\v2\x13.clustarr.v1.MediumR\x05media\"\xaf\x02\n" +
 	"\x05Track\x12!\n" +
 	"\frecording_id\x18\x01 \x01(\tR\vrecordingId\x12\x16\n" +
 	"\x06medium\x18\x02 \x01(\x05R\x06medium\x12\x16\n" +
@@ -2946,9 +2955,11 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\x05title\x18\x05 \x01(\tR\x05title\x12\x1f\n" +
 	"\vduration_ms\x18\x06 \x01(\x05R\n" +
 	"durationMs\x12\x1a\n" +
-	"\bexplicit\x18\a \x01(\bR\bexplicit\x125\n" +
+	"\bexplicit\x18\a \x01(\bR\bexplicit\x12\x17\n" +
+	"\x04file\x18\b \x01(\tH\x00R\x04file\x88\x01\x01\x125\n" +
 	"\n" +
-	"media_file\x18\x14 \x01(\v2\x16.clustarr.v1.MediaFileR\tmediaFile\"\x8f\x05\n" +
+	"media_file\x18\x14 \x01(\v2\x16.clustarr.v1.MediaFileR\tmediaFileB\a\n" +
+	"\x05_file\"\x8f\x05\n" +
 	"\x05Album\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06artist\x18\x02 \x01(\tR\x06artist\x12(\n" +
@@ -3301,6 +3312,7 @@ func file_clustarr_v1_music_proto_init() {
 	file_clustarr_v1_common_proto_init()
 	file_clustarr_v1_music_proto_msgTypes[2].OneofWrappers = []any{}
 	file_clustarr_v1_music_proto_msgTypes[3].OneofWrappers = []any{}
+	file_clustarr_v1_music_proto_msgTypes[8].OneofWrappers = []any{}
 	file_clustarr_v1_music_proto_msgTypes[9].OneofWrappers = []any{}
 	file_clustarr_v1_music_proto_msgTypes[11].OneofWrappers = []any{}
 	file_clustarr_v1_music_proto_msgTypes[13].OneofWrappers = []any{}

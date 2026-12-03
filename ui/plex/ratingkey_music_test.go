@@ -22,7 +22,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui/plex"
 )
@@ -31,7 +30,7 @@ import (
 // video roots' two: every minter's key parses back to what it named, and
 // nothing else parses.
 func TestParseKeyGrammars(t *testing.T) {
-	uid := types.UID("88888888-8888-8888-8888-888888888888")
+	uid := "88888888-8888-8888-8888-888888888888"
 	rec := "aa11bb22-cc33-dd44-ee55-ff6677889900"
 
 	for _, tc := range []struct {
@@ -39,7 +38,7 @@ func TestParseKeyGrammars(t *testing.T) {
 		key  string
 		want plex.Key
 	}{
-		{"an item's UID", string(uid), plex.Key{UID: uid}},
+		{"an item's UID", uid, plex.Key{UID: uid}},
 		{"a season", plex.SeasonKey(uid, 7), plex.Key{UID: uid, Season: 7, IsSeason: true}},
 		{"a track", plex.TrackKey(uid, rec), plex.Key{UID: uid, Track: rec}},
 		{"a part", plex.PartKey(uid, 3), plex.Key{UID: uid, Part: 3, IsPart: true}},
@@ -53,9 +52,9 @@ func TestParseKeyGrammars(t *testing.T) {
 		})
 	}
 
-	require.Equal(t, string(uid)+"-t"+rec, plex.TrackKey(uid, rec))
-	require.Equal(t, string(uid)+"-p03", plex.PartKey(uid, 3))
-	require.Equal(t, string(uid)+"-p100", plex.PartKey(uid, 100))
+	require.Equal(t, uid+"-t"+rec, plex.TrackKey(uid, rec))
+	require.Equal(t, uid+"-p03", plex.PartKey(uid, 3))
+	require.Equal(t, uid+"-p100", plex.PartKey(uid, 100))
 	require.Regexp(t, regexp.MustCompile(`^a-[0-9a-f]{16}$`), plex.SyntheticArtistKey("Ines Varga"))
 	require.Equal(t, plex.SyntheticArtistKey("Ines Varga"), plex.SyntheticArtistKey("Ines Varga"), "the same name mints the same key")
 	require.NotEqual(t, plex.SyntheticArtistKey("Ines Varga"), plex.SyntheticArtistKey("Ada Marsh"))
@@ -83,7 +82,7 @@ func TestParseKeyRefusesWhatNoMinterSpells(t *testing.T) {
 // still reads a UID and a season, and never a music grammar -- a Plex id
 // check against a track key must fail, not mistake its album for the item.
 func TestParseRatingKeyIsTheVideoRootsReading(t *testing.T) {
-	uid := types.UID("88888888-8888-8888-8888-888888888888")
+	uid := "88888888-8888-8888-8888-888888888888"
 	got, _, isSeason, ok := plex.ParseRatingKey(plex.SeasonKey(uid, 2))
 	require.True(t, ok && isSeason)
 	require.Equal(t, uid, got)

@@ -132,7 +132,7 @@ func movieFixture(t *testing.T, withActions bool) (*ui.Server, client.Client) {
 		return projection.LibraryItem{
 			Ref: projection.Ref{Namespace: "default", Name: name}, Kind: mediakind.Movie, Tab: projection.TabMovies,
 			Title: title, Year: 2016, Monitored: true, Phase: "Imported", HasFile: true, QualityProfileRef: "hd-bluray-web",
-			Poster: projection.ArtURL(mediakind.Movie, types.UID(name+"-uid"), catalogv1.ImageTypePoster, name+"-poster-digest"),
+			Poster: projection.ArtPath(string(mediakind.Movie), name+"-uid", projection.ImagePoster, name+"-poster-digest"),
 		}
 	}
 	opts := ui.Options{
@@ -182,8 +182,8 @@ func TestMoviePageHeroReadsTheGatheredMetadata(t *testing.T) {
 	heroAt := strings.Index(body, `data-hero`)
 	heroBody := section(t, body, `data-hero`)
 
-	backdropURL := projection.ArtURL(mediakind.Movie, "nerve-uid", catalogv1.ImageTypeFanart, nerveFanartDigest)
-	posterURL := projection.ArtURL(mediakind.Movie, "nerve-uid", catalogv1.ImageTypePoster, "nerve-poster-digest")
+	backdropURL := projection.ArtPath(string(mediakind.Movie), "nerve-uid", projection.ImageFanart, nerveFanartDigest)
+	posterURL := projection.ArtPath(string(mediakind.Movie), "nerve-uid", projection.ImagePoster, "nerve-poster-digest")
 	requireTag(t, heroBody, `data-backdrop`, `src="`+backdropURL+`"`)
 	requireTag(t, heroBody, `alt="Nerve"`, `src="`+posterURL+`"`)
 	require.NotRegexp(t, regexp.MustCompile(`<img[^>]*src="https?://`), body,

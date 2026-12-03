@@ -19,385 +19,260 @@ package projection
 
 import (
 	"cmp"
-	"context"
-	"fmt"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/ui/mirror"
 )
 
-// controllingOwnerUID returns the UID of obj's controlling owner reference,
-// per metav1.GetControllerOf, falling back to the first owner reference
-// when none is marked as controller.
-func controllingOwnerUID(obj metav1.Object) (types.UID, bool) {
-	if ref := metav1.GetControllerOf(obj); ref != nil {
-		return ref.UID, true
-	}
-	refs := obj.GetOwnerReferences()
-	if len(refs) == 0 {
-		return "", false
-	}
-	return refs[0].UID, true
-}
-
-// ArtURL is [ArtPath] of a custom resource's image, for the Plex
-// provider until it reads messages too.
-func ArtURL(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType, digest string) string {
-	return ArtPath(string(kind), string(uid), string(t), digest)
-}
-
-// ArtKey is [ArtKeyOf] of a custom resource's image.
-func ArtKey(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType) string {
-	return ArtKeyOf(string(kind), string(uid), string(t))
-}
-
-// Index is the lookup ui/plex needs over the catalog's Movie, Series and
-// Episode objects: by object UID (Plex's ratingKey, D.3), by the external
-// ids a Plex match request's guid carries (tmdb, tvdb, imdb -- D.4), a
-// series' episodes (for the /children and /grandchildren routes, D.2), and
-// the movie and episode files by path suffix (rule 0 of the filename-match
-// spec, 2026-09-30) -- and, under [IndexOptions.Music], the same over
-// Artist, Album, Author and Audiobook for the music and audiobook roots
-// (2026-11-10 design §7.5). It is
-// built on demand (BuildIndex) rather than riding the shared Projection
-// ticker: unlike the streamed pages, the Plex provider is an occasional,
-// unauthenticated protocol call from Plex Media Server, not an open SSE
-// connection, so there is no steady subscriber to broadcast to. Plex asks
-// in bursts, though, so ui memoises one Index for [IndexTTL]
-// ([IndexMemo]): an Index is shared by concurrent requests and must be
-// treated as read-only.
+// Index is the lookup ui/plex needs over the catalogue's movies, series and
+// episodes, as the data service carries them: by lasting id (Plex's
+// ratingKey, D.3), by the external ids a Plex match request's guid carries
+// (tmdb, tvdb, imdb -- D.4), a series' episodes (for the /children and
+// /grandchildren routes, D.2), and the movie and episode files by path
+// suffix (rule 0 of the filename-match spec, 2026-09-30) -- and, under
+// [IndexOptions.Music], the same over artists, albums, authors and
+// audiobooks for the music and audiobook roots (2026-11-10 design §7.5).
+// It is built from the projection's mirror ([IndexOf]) on demand: the Plex
+// provider is an occasional, unauthenticated protocol call from Plex Media
+// Server, which asks in bursts, so ui memoises one Index for [IndexTTL]
+// ([IndexMemo]). An Index is shared by concurrent requests and is
+// read-only; the messages it holds are the mirror's, never changed.
 type Index struct {
-	movies   map[types.UID]*catalogv1.Movie
-	series   map[types.UID]*catalogv1.Series
-	episodes map[types.UID]*catalogv1.Episode
+	// ns is the namespace the data service serves, which every object here
+	// is of: a name lookup in another finds nothing.
+	ns string
 
-	tmdbMovies map[int64]*catalogv1.Movie
-	tmdbSeries map[int64]*catalogv1.Series
-	tvdbSeries map[int64]*catalogv1.Series
-	imdbMovies map[string]*catalogv1.Movie
-	imdbSeries map[string]*catalogv1.Series
+	movies   map[string]*pb.Movie
+	series   map[string]*pb.Series
+	episodes map[string]*pb.Episode
+
+	tmdbMovies map[int64]*pb.Movie
+	tmdbSeries map[int64]*pb.Series
+	tvdbSeries map[int64]*pb.Series
+	imdbMovies map[string]*pb.Movie
+	imdbSeries map[string]*pb.Series
 
 	// plexIDs maps a Plex metadata id to what it names ([Index.ByPlexID]);
 	// plexShared holds the ids two items claim, which name neither.
 	plexIDs    map[string]plexRef
 	plexShared map[string]bool
-
-	// collections buckets Movies by their TMDB collection id
-	// (status.metadata.collection), and collectionPlex maps a collection's
-	// Plex id to that TMDB id ([Index.CollectionByPlexID]); a Plex id two
-	// collections claim is in collectionPlexShared and names neither.
-	collections          map[int64][]*catalogv1.Movie
+	// collections buckets movies by their TMDB collection id, and
+	// collectionPlex maps a collection's Plex id to that TMDB id
+	// ([Index.CollectionByPlexID]); a Plex id two collections claim is in
+	// collectionPlexShared and names neither.
+	collections          map[int64][]*pb.Movie
 	collectionPlex       map[string]int64
 	collectionPlexShared map[string]bool
 
-	// episodesBySeries buckets every Episode by its owning Series' UID
-	// (metav1.GetControllerOf, exactly relatedIndex's own reading of
-	// app/catalog/controller/series/reconciler.go's
-	// k8s.SetControllerReference(s, &ep, r.Scheme)) -- not by
-	// EpisodeSpec.SeriesRef, which is the Series' Name, not its UID, and so
-	// no more trustworthy here than it is for relatedIndex (see that type's
-	// own doc comment).
-	episodesBySeries map[types.UID][]*catalogv1.Episode
+	// episodesBySeries buckets every episode by its series' lasting id;
+	// episodeSeries is its reverse, for [Index.SeriesOfEpisode].
+	episodesBySeries map[string][]*pb.Episode
+	episodeSeries    map[string]string
+	// The same objects by name, which a file's media reference names them
+	// by.
+	movieByName   map[string]*pb.Movie
+	episodeByName map[string]*pb.Episode
+	// filesByBase buckets every movie and episode file -- and, under
+	// [IndexOptions.Music], every album and audiobook one -- by its base
+	// name, for [Index.FilesEndingWith].
+	filesByBase map[string][]*pb.MediaFile
 
-	// episodeSeries is episodesBySeries' reverse: one Episode's UID to its
-	// owning Series' UID, for [Index.SeriesOfEpisode].
-	episodeSeries map[types.UID]types.UID
-
-	// movieByName and episodeByName key the same objects by namespace and
-	// name: a MediaFile's spec.mediaRef names its item that way, not by
-	// UID.
-	movieByName   map[types.NamespacedName]*catalogv1.Movie
-	episodeByName map[types.NamespacedName]*catalogv1.Episode
-
-	// filesByBase buckets every movie and episode MediaFile -- and, under
-	// [IndexOptions.Music], every album and audiobook one -- by its file's
-	// base name, for [Index.FilesEndingWith].
-	filesByBase map[string][]*catalogv1.MediaFile
-
-	// The music and audiobook roots' lookups (2026-11-10 design §7.5),
-	// built only under [IndexOptions.Music]: a cluster with the roots off
-	// lists no Artist, Album, Author or Audiobook and pays nothing for
-	// them. music records whether they were built ([Index.Music]).
+	// The music and audiobook roots' lookups, built only under
+	// [IndexOptions.Music]; music records whether they were.
 	music      bool
-	artists    map[types.UID]*catalogv1.Artist
-	albums     map[types.UID]*catalogv1.Album
-	authors    map[types.UID]*catalogv1.Author
-	audiobooks map[types.UID]*catalogv1.Audiobook
+	artists    map[string]*pb.Artist
+	albums     map[string]*pb.Album
+	authors    map[string]*pb.Author
+	audiobooks map[string]*pb.Audiobook
 
-	// The same objects by namespace and name: an Album's spec.artistRef,
-	// an Audiobook's spec.authorRef and a MediaFile's spec.mediaRef name
-	// their item that way, not by UID.
-	artistByName    map[types.NamespacedName]*catalogv1.Artist
-	albumByName     map[types.NamespacedName]*catalogv1.Album
-	authorByName    map[types.NamespacedName]*catalogv1.Author
-	audiobookByName map[types.NamespacedName]*catalogv1.Audiobook
-
+	artistByName    map[string]*pb.Artist
+	albumByName     map[string]*pb.Album
+	authorByName    map[string]*pb.Author
+	audiobookByName map[string]*pb.Audiobook
 	// mbArtists and mbAlbums resolve a match request's "mbid://" guid
-	// ([Index.ByMBID]): an Artist by spec.musicBrainzID, an Album by
-	// spec.releaseGroupID. asins resolves an "asin://" guid
-	// ([Index.ByASIN]) by Audiobook spec.asin.
-	mbArtists map[string]*catalogv1.Artist
-	mbAlbums  map[string]*catalogv1.Album
-	asins     map[string]*catalogv1.Audiobook
-
-	// albumsByArtist buckets every Album by its Artist's UID, through
-	// spec.artistRef (the Artist's name in the Album's namespace), sorted
-	// by release date then title; albumArtist is its reverse. The
-	// audiobook pair is the same through spec.authorRef (design D11), and
-	// unlinkedAudiobooks buckets the Audiobooks with no authorRef by their
+	// ([Index.ByMBID]); asins an "asin://" one ([Index.ByASIN]).
+	mbArtists map[string]*pb.Artist
+	mbAlbums  map[string]*pb.Album
+	asins     map[string]*pb.Audiobook
+	// albumsByArtist buckets every album by its artist's lasting id, by
+	// release date then title; albumArtist is its reverse. The audiobook
+	// pair is the same through an audiobook's author (design D11), and
+	// unlinkedAudiobooks buckets the audiobooks with no author by their
 	// first credited author's name, for the audiobooks root's synthetic
 	// artist (design §7.2).
-	albumsByArtist     map[types.UID][]*catalogv1.Album
-	albumArtist        map[types.UID]types.UID
-	audiobooksByAuthor map[types.UID][]*catalogv1.Audiobook
-	audiobookAuthor    map[types.UID]types.UID
-	unlinkedAudiobooks map[string][]*catalogv1.Audiobook
+	albumsByArtist     map[string][]*pb.Album
+	albumArtist        map[string]string
+	audiobooksByAuthor map[string][]*pb.Audiobook
+	audiobookAuthor    map[string]string
+	unlinkedAudiobooks map[string][]*pb.Audiobook
 
-	// mediaFileByName keys the album and audiobook MediaFiles by name, the
-	// way an Album's status.tracks[].fileRef and an Audiobook's
-	// status.fileRefs name them.
-	mediaFileByName map[types.NamespacedName]*catalogv1.MediaFile
+	mediaFileByName map[string]*pb.MediaFile
 }
 
-// IndexOptions says what [BuildIndexWith] builds beyond the movie and TV
-// lookups. Music adds the music and audiobook roots' lists and maps
-// (2026-11-10 design §7.5), which only `--plex-music-provider` needs.
+// IndexOptions are what [IndexOf] builds beyond the movies, series and
+// episodes.
 type IndexOptions struct {
+	// Music builds the music and audiobook roots' lookups.
 	Music bool
 }
 
-// BuildIndex lists every Movie, Series and Episode once each and returns the
-// [Index] ui/plex's routes look everything up through. A nil reader (no
-// cluster configured) returns an empty, still-usable Index rather than an
-// error, matching every other read-only seam in this package (a nil
-// Options.Reader renders "nothing to show", never a 500). opts are passed to
-// every List ([NewIndexMemo] passes client.UnsafeDisableDeepCopy). It is
-// [BuildIndexWith] with no music lookups.
-func BuildIndex(ctx context.Context, r client.Reader, opts ...client.ListOption) (*Index, error) {
-	return BuildIndexWith(ctx, r, IndexOptions{}, opts...)
+// Namespace is the namespace every object of the index is of: the data
+// service's.
+func (idx *Index) Namespace() string { return idx.ns }
+
+// key is the name lookup's key of name in namespace: name in the
+// service's namespace, nothing in another.
+func (idx *Index) key(namespace, name string) string {
+	if namespace != idx.ns {
+		return "\x00"
+	}
+	return name
 }
 
-// BuildIndexWith is [BuildIndex] with [IndexOptions]: under o.Music it
-// also lists every Artist, Album, Author and Audiobook, for the music and
-// audiobook roots (2026-11-10 design §7.5).
-func BuildIndexWith(ctx context.Context, r client.Reader, o IndexOptions, opts ...client.ListOption) (*Index, error) {
+// IndexOf builds the Index of what m holds, in namespace ns. A nil mirror
+// is an empty Index.
+func IndexOf(m *mirror.Mirror, ns string, o IndexOptions) *Index {
 	idx := &Index{
-		movies:           map[types.UID]*catalogv1.Movie{},
-		series:           map[types.UID]*catalogv1.Series{},
-		episodes:         map[types.UID]*catalogv1.Episode{},
-		tmdbMovies:       map[int64]*catalogv1.Movie{},
-		tmdbSeries:       map[int64]*catalogv1.Series{},
-		tvdbSeries:       map[int64]*catalogv1.Series{},
-		imdbMovies:       map[string]*catalogv1.Movie{},
-		imdbSeries:       map[string]*catalogv1.Series{},
-		episodesBySeries: map[types.UID][]*catalogv1.Episode{},
-		episodeSeries:    map[types.UID]types.UID{},
-		movieByName:      map[types.NamespacedName]*catalogv1.Movie{},
-		episodeByName:    map[types.NamespacedName]*catalogv1.Episode{},
-		filesByBase:      map[string][]*catalogv1.MediaFile{},
-		plexIDs:          map[string]plexRef{},
-		plexShared:       map[string]bool{},
-
-		collections:          map[int64][]*catalogv1.Movie{},
-		collectionPlex:       map[string]int64{},
-		collectionPlexShared: map[string]bool{},
-
-		music:              o.Music,
-		artists:            map[types.UID]*catalogv1.Artist{},
-		albums:             map[types.UID]*catalogv1.Album{},
-		authors:            map[types.UID]*catalogv1.Author{},
-		audiobooks:         map[types.UID]*catalogv1.Audiobook{},
-		artistByName:       map[types.NamespacedName]*catalogv1.Artist{},
-		albumByName:        map[types.NamespacedName]*catalogv1.Album{},
-		authorByName:       map[types.NamespacedName]*catalogv1.Author{},
-		audiobookByName:    map[types.NamespacedName]*catalogv1.Audiobook{},
-		mbArtists:          map[string]*catalogv1.Artist{},
-		mbAlbums:           map[string]*catalogv1.Album{},
-		asins:              map[string]*catalogv1.Audiobook{},
-		albumsByArtist:     map[types.UID][]*catalogv1.Album{},
-		albumArtist:        map[types.UID]types.UID{},
-		audiobooksByAuthor: map[types.UID][]*catalogv1.Audiobook{},
-		audiobookAuthor:    map[types.UID]types.UID{},
-		unlinkedAudiobooks: map[string][]*catalogv1.Audiobook{},
-		mediaFileByName:    map[types.NamespacedName]*catalogv1.MediaFile{},
+		ns:     ns,
+		movies: map[string]*pb.Movie{}, series: map[string]*pb.Series{}, episodes: map[string]*pb.Episode{},
+		tmdbMovies: map[int64]*pb.Movie{}, tmdbSeries: map[int64]*pb.Series{}, tvdbSeries: map[int64]*pb.Series{},
+		imdbMovies: map[string]*pb.Movie{}, imdbSeries: map[string]*pb.Series{},
+		plexIDs: map[string]plexRef{}, plexShared: map[string]bool{},
+		collections: map[int64][]*pb.Movie{}, collectionPlex: map[string]int64{}, collectionPlexShared: map[string]bool{},
+		episodesBySeries: map[string][]*pb.Episode{}, episodeSeries: map[string]string{},
+		movieByName: map[string]*pb.Movie{}, episodeByName: map[string]*pb.Episode{},
+		filesByBase: map[string][]*pb.MediaFile{},
+		music:       o.Music,
+		artists:     map[string]*pb.Artist{}, albums: map[string]*pb.Album{}, authors: map[string]*pb.Author{},
+		audiobooks:   map[string]*pb.Audiobook{},
+		artistByName: map[string]*pb.Artist{}, albumByName: map[string]*pb.Album{}, authorByName: map[string]*pb.Author{},
+		audiobookByName: map[string]*pb.Audiobook{},
+		mbArtists:       map[string]*pb.Artist{}, mbAlbums: map[string]*pb.Album{}, asins: map[string]*pb.Audiobook{},
+		albumsByArtist: map[string][]*pb.Album{}, albumArtist: map[string]string{},
+		audiobooksByAuthor: map[string][]*pb.Audiobook{}, audiobookAuthor: map[string]string{},
+		unlinkedAudiobooks: map[string][]*pb.Audiobook{},
+		mediaFileByName:    map[string]*pb.MediaFile{},
 	}
-	if r == nil {
-		return idx, nil
+	if m == nil {
+		return idx
 	}
-
-	var movies catalogv1.MovieList
-	if err := r.List(ctx, &movies, opts...); err != nil {
-		return nil, fmt.Errorf("projection: list movies: %w", err)
-	}
-	for i := range movies.Items {
-		m := &movies.Items[i]
-		idx.movies[m.UID] = m
-		idx.movieByName[types.NamespacedName{Namespace: m.Namespace, Name: m.Name}] = m
-		if m.Spec.TmdbID != 0 {
-			idx.tmdbMovies[m.Spec.TmdbID] = m
+	for _, mv := range mirror.All[*pb.Movie](m, mirror.Movies) {
+		idx.movies[mv.GetUid()] = mv
+		idx.movieByName[mv.GetId()] = mv
+		if id := mv.GetTmdbId(); id != 0 {
+			idx.tmdbMovies[id] = mv
 		}
-		if md := m.Status.Metadata; md != nil {
-			if imdb := md.ExternalIDs["imdb"]; imdb != "" {
-				idx.imdbMovies[imdb] = m
-			}
-			idx.addPlexID(md.ExternalIDs["plex"], plexRef{uid: m.UID})
-			if col := md.Collection; col != nil && col.TmdbID != 0 {
-				idx.collections[col.TmdbID] = append(idx.collections[col.TmdbID], m)
-				idx.addCollectionPlexID(col.PlexID, col.TmdbID)
-			}
+		md := mv.GetMetadata()
+		if imdb := md.GetExternalIds()["imdb"]; imdb != "" {
+			idx.imdbMovies[imdb] = mv
+		}
+		idx.addPlexID(md.GetExternalIds()["plex"], plexRef{uid: mv.GetUid()})
+		if col := md.GetCollection(); col.GetTmdbId() != 0 {
+			idx.collections[col.GetTmdbId()] = append(idx.collections[col.GetTmdbId()], mv)
+			idx.addCollectionPlexID(col.GetPlexId(), col.GetTmdbId())
 		}
 	}
 	for _, ms := range idx.collections {
-		slices.SortFunc(ms, func(a, b *catalogv1.Movie) int {
-			if c := cmp.Compare(a.Status.Metadata.Year, b.Status.Metadata.Year); c != 0 {
-				return c
-			}
-			return cmp.Compare(a.Name, b.Name)
+		slices.SortFunc(ms, func(a, b *pb.Movie) int {
+			return cmp.Or(cmp.Compare(a.GetMetadata().GetYear(), b.GetMetadata().GetYear()), cmp.Compare(a.GetId(), b.GetId()))
 		})
 	}
-
-	var series catalogv1.SeriesList
-	if err := r.List(ctx, &series, opts...); err != nil {
-		return nil, fmt.Errorf("projection: list series: %w", err)
-	}
-	for i := range series.Items {
-		s := &series.Items[i]
-		idx.series[s.UID] = s
-		if s.Spec.TvdbID != 0 {
-			idx.tvdbSeries[s.Spec.TvdbID] = s
+	seriesByName := map[string]*pb.Series{}
+	for _, s := range mirror.All[*pb.Series](m, mirror.Series) {
+		idx.series[s.GetUid()] = s
+		seriesByName[s.GetId()] = s
+		if id := s.GetTvdbId(); id != 0 {
+			idx.tvdbSeries[id] = s
 		}
-		if md := s.Status.Metadata; md != nil {
-			if imdb := md.ExternalIDs["imdb"]; imdb != "" {
-				idx.imdbSeries[imdb] = s
-			}
-			if tmdb, err := strconv.ParseInt(md.ExternalIDs["tmdb"], 10, 64); err == nil && tmdb != 0 {
-				idx.tmdbSeries[tmdb] = s
-			}
-			idx.addPlexID(md.ExternalIDs["plex"], plexRef{uid: s.UID})
-			for _, ps := range md.PlexSeasons {
-				idx.addPlexID(ps.ID, plexRef{uid: s.UID, season: ps.Number, isSeason: true})
-			}
+		md := s.GetMetadata()
+		if imdb := md.GetExternalIds()["imdb"]; imdb != "" {
+			idx.imdbSeries[imdb] = s
+		}
+		if tmdb, err := strconv.ParseInt(md.GetExternalIds()["tmdb"], 10, 64); err == nil && tmdb != 0 {
+			idx.tmdbSeries[tmdb] = s
+		}
+		idx.addPlexID(md.GetExternalIds()["plex"], plexRef{uid: s.GetUid()})
+		for _, ps := range md.GetPlexSeasons() {
+			idx.addPlexID(ps.GetId(), plexRef{uid: s.GetUid(), season: ps.GetNumber(), isSeason: true})
 		}
 	}
-
-	var episodes catalogv1.EpisodeList
-	if err := r.List(ctx, &episodes, opts...); err != nil {
-		return nil, fmt.Errorf("projection: list episodes: %w", err)
-	}
-	for i := range episodes.Items {
-		ep := &episodes.Items[i]
-		idx.episodes[ep.UID] = ep
-		idx.addPlexID(ep.Status.PlexID, plexRef{uid: ep.UID})
-		idx.episodeByName[types.NamespacedName{Namespace: ep.Namespace, Name: ep.Name}] = ep
-		if owner, ok := controllingOwnerUID(ep); ok {
-			idx.episodesBySeries[owner] = append(idx.episodesBySeries[owner], ep)
-			idx.episodeSeries[ep.UID] = owner
+	for _, ep := range mirror.All[*pb.Episode](m, mirror.Episodes) {
+		idx.episodes[ep.GetUid()] = ep
+		idx.addPlexID(ep.GetPlexId(), plexRef{uid: ep.GetUid()})
+		idx.episodeByName[ep.GetId()] = ep
+		if s, ok := seriesByName[ep.GetSeries()]; ok {
+			idx.episodesBySeries[s.GetUid()] = append(idx.episodesBySeries[s.GetUid()], ep)
+			idx.episodeSeries[ep.GetUid()] = s.GetUid()
 		}
 	}
-
 	if o.Music {
-		if err := idx.listMusic(ctx, r, opts...); err != nil {
-			return nil, err
-		}
+		idx.indexMusic(m)
 	}
-
-	var files catalogv1.MediaFileList
-	if err := r.List(ctx, &files, opts...); err != nil {
-		return nil, fmt.Errorf("projection: list media files: %w", err)
-	}
-	for i := range files.Items {
-		f := &files.Items[i]
-		switch f.Spec.MediaRef.Kind {
+	for _, f := range mirror.All[*pb.MediaFile](m, mirror.Files) {
+		switch kindOf(f.GetMedia().GetKind()) {
 		case mediakind.Movie, mediakind.Episode:
 		case mediakind.Album, mediakind.Audiobook:
 			if !o.Music {
 				continue
 			}
-			idx.mediaFileByName[types.NamespacedName{Namespace: f.Namespace, Name: f.Name}] = f
+			idx.mediaFileByName[f.GetId()] = f
 		default:
 			continue
 		}
-		if f.Spec.Path == "" {
+		if f.GetPath() == "" {
 			continue
 		}
-		base := path.Base(f.Spec.Path)
+		base := path.Base(f.GetPath())
 		idx.filesByBase[base] = append(idx.filesByBase[base], f)
 	}
-
-	return idx, nil
+	return idx
 }
 
-// listMusic lists every Artist, Album, Author and Audiobook once each into
-// the music maps (design §7.5). Artists before Albums and Authors before
-// Audiobooks, since a child is bucketed under its container by the name
-// its spec names.
-func (idx *Index) listMusic(ctx context.Context, r client.Reader, opts ...client.ListOption) error {
-	var artists catalogv1.ArtistList
-	if err := r.List(ctx, &artists, opts...); err != nil {
-		return fmt.Errorf("projection: list artists: %w", err)
-	}
-	for i := range artists.Items {
-		a := &artists.Items[i]
-		idx.artists[a.UID] = a
-		idx.artistByName[types.NamespacedName{Namespace: a.Namespace, Name: a.Name}] = a
-		if a.Spec.MusicBrainzID != "" {
-			idx.mbArtists[a.Spec.MusicBrainzID] = a
+// indexMusic builds the music and audiobook roots' lookups.
+func (idx *Index) indexMusic(m *mirror.Mirror) {
+	for _, a := range mirror.All[*pb.Artist](m, mirror.Artists) {
+		idx.artists[a.GetUid()] = a
+		idx.artistByName[a.GetId()] = a
+		if id := a.GetMusicBrainzId(); id != "" {
+			idx.mbArtists[id] = a
 		}
 	}
-
-	var albums catalogv1.AlbumList
-	if err := r.List(ctx, &albums, opts...); err != nil {
-		return fmt.Errorf("projection: list albums: %w", err)
-	}
-	for i := range albums.Items {
-		al := &albums.Items[i]
-		idx.albums[al.UID] = al
-		idx.albumByName[types.NamespacedName{Namespace: al.Namespace, Name: al.Name}] = al
-		if al.Spec.ReleaseGroupID != "" {
-			idx.mbAlbums[al.Spec.ReleaseGroupID] = al
+	for _, al := range mirror.All[*pb.Album](m, mirror.Albums) {
+		idx.albums[al.GetUid()] = al
+		idx.albumByName[al.GetId()] = al
+		if id := al.GetReleaseGroupId(); id != "" {
+			idx.mbAlbums[id] = al
 		}
-		if artist, ok := idx.artistByName[types.NamespacedName{Namespace: al.Namespace, Name: al.Spec.ArtistRef}]; ok {
-			idx.albumsByArtist[artist.UID] = append(idx.albumsByArtist[artist.UID], al)
-			idx.albumArtist[al.UID] = artist.UID
+		if artist, ok := idx.artistByName[al.GetArtist()]; ok {
+			idx.albumsByArtist[artist.GetUid()] = append(idx.albumsByArtist[artist.GetUid()], al)
+			idx.albumArtist[al.GetUid()] = artist.GetUid()
 		}
 	}
 	for _, als := range idx.albumsByArtist {
 		slices.SortFunc(als, compareAlbums)
 	}
-
-	var authors catalogv1.AuthorList
-	if err := r.List(ctx, &authors, opts...); err != nil {
-		return fmt.Errorf("projection: list authors: %w", err)
+	for _, a := range mirror.All[*pb.Author](m, mirror.Authors) {
+		idx.authors[a.GetUid()] = a
+		idx.authorByName[a.GetId()] = a
 	}
-	for i := range authors.Items {
-		a := &authors.Items[i]
-		idx.authors[a.UID] = a
-		idx.authorByName[types.NamespacedName{Namespace: a.Namespace, Name: a.Name}] = a
-	}
-
-	var audiobooks catalogv1.AudiobookList
-	if err := r.List(ctx, &audiobooks, opts...); err != nil {
-		return fmt.Errorf("projection: list audiobooks: %w", err)
-	}
-	for i := range audiobooks.Items {
-		ab := &audiobooks.Items[i]
-		idx.audiobooks[ab.UID] = ab
-		idx.audiobookByName[types.NamespacedName{Namespace: ab.Namespace, Name: ab.Name}] = ab
-		if ab.Spec.ASIN != "" {
-			idx.asins[ab.Spec.ASIN] = ab
+	for _, ab := range mirror.All[*pb.Audiobook](m, mirror.Audiobooks) {
+		idx.audiobooks[ab.GetUid()] = ab
+		idx.audiobookByName[ab.GetId()] = ab
+		if asin := ab.GetAsin(); asin != "" {
+			idx.asins[asin] = ab
 		}
-		if ref := ab.Spec.AuthorRef; ref != nil && *ref != "" {
-			if author, ok := idx.authorByName[types.NamespacedName{Namespace: ab.Namespace, Name: *ref}]; ok {
-				idx.audiobooksByAuthor[author.UID] = append(idx.audiobooksByAuthor[author.UID], ab)
-				idx.audiobookAuthor[ab.UID] = author.UID
+		if ref := ab.GetAuthor(); ref != "" {
+			if author, ok := idx.authorByName[ref]; ok {
+				idx.audiobooksByAuthor[author.GetUid()] = append(idx.audiobooksByAuthor[author.GetUid()], ab)
+				idx.audiobookAuthor[ab.GetUid()] = author.GetUid()
 				continue
 			}
 		}
@@ -410,45 +285,35 @@ func (idx *Index) listMusic(ctx context.Context, r client.Reader, opts ...client
 	for _, abs := range idx.unlinkedAudiobooks {
 		slices.SortFunc(abs, compareAudiobooks)
 	}
-	return nil
 }
 
-// FirstAuthorName is an Audiobook's first credited author's name
-// (status.metadata.authors[0]), "" when it has none: what the audiobooks
-// root's synthetic artist is keyed by for an Audiobook with no authorRef
-// (design §7.2).
-func FirstAuthorName(ab *catalogv1.Audiobook) string {
-	if md := ab.Status.Metadata; md != nil && len(md.Authors) > 0 {
-		return md.Authors[0].Name
+// FirstAuthorName is an audiobook's first credited author's name, "" for
+// one crediting nobody.
+func FirstAuthorName(ab *pb.Audiobook) string {
+	if authors := ab.GetMetadata().GetAuthors(); len(authors) > 0 {
+		return authors[0].GetName()
 	}
 	return ""
 }
 
-// compareAlbums orders an artist's albums by release date, then title, then
-// name, so a listing is stable across builds.
-func compareAlbums(a, b *catalogv1.Album) int {
-	if c := compareDates(albumReleaseDate(a), albumReleaseDate(b)); c != 0 {
-		return c
-	}
-	if c := cmp.Compare(albumTitle(a), albumTitle(b)); c != 0 {
-		return c
-	}
-	return cmp.Compare(a.Name, b.Name)
+func compareAlbums(a, b *pb.Album) int {
+	return cmp.Or(
+		compareDates(a.GetMetadata().GetReleaseDate(), b.GetMetadata().GetReleaseDate()),
+		cmp.Compare(a.GetMetadata().GetTitle(), b.GetMetadata().GetTitle()),
+		cmp.Compare(a.GetId(), b.GetId()),
+	)
 }
 
-// compareAudiobooks is [compareAlbums] for an author's audiobooks.
-func compareAudiobooks(a, b *catalogv1.Audiobook) int {
-	if c := compareDates(audiobookReleaseDate(a), audiobookReleaseDate(b)); c != 0 {
-		return c
-	}
-	if c := cmp.Compare(audiobookTitle(a), audiobookTitle(b)); c != 0 {
-		return c
-	}
-	return cmp.Compare(a.Name, b.Name)
+func compareAudiobooks(a, b *pb.Audiobook) int {
+	return cmp.Or(
+		compareDates(a.GetMetadata().GetReleaseDate(), b.GetMetadata().GetReleaseDate()),
+		cmp.Compare(a.GetMetadata().GetTitle(), b.GetMetadata().GetTitle()),
+		cmp.Compare(a.GetId(), b.GetId()),
+	)
 }
 
-// compareDates orders two optional dates, an unknown one last.
-func compareDates(a, b *metav1.Time) int {
+// compareDates orders two dates, an unknown one last.
+func compareDates(a, b *timestamppb.Timestamp) int {
 	switch {
 	case a == nil && b == nil:
 		return 0
@@ -457,42 +322,14 @@ func compareDates(a, b *metav1.Time) int {
 	case b == nil:
 		return -1
 	}
-	return a.Compare(b.Time)
-}
-
-func albumReleaseDate(a *catalogv1.Album) *metav1.Time {
-	if a.Status.Metadata == nil {
-		return nil
-	}
-	return a.Status.Metadata.ReleaseDate
-}
-
-func albumTitle(a *catalogv1.Album) string {
-	if a.Status.Metadata == nil {
-		return ""
-	}
-	return a.Status.Metadata.Title
-}
-
-func audiobookReleaseDate(a *catalogv1.Audiobook) *metav1.Time {
-	if a.Status.Metadata == nil {
-		return nil
-	}
-	return a.Status.Metadata.ReleaseDate
-}
-
-func audiobookTitle(a *catalogv1.Audiobook) string {
-	if a.Status.Metadata == nil {
-		return ""
-	}
-	return a.Status.Metadata.Title
+	return a.AsTime().Compare(b.AsTime())
 }
 
 // ByUID returns the Movie, Series or Episode with the given UID -- Plex's
 // ratingKey, per D.3, always addresses exactly one of the three. A season
 // has no object of its own (it is derived from a Series' status.seasons, see
 // ui/plex/ratingkey.go's SeasonKey), so this never resolves one.
-func (idx *Index) ByUID(uid types.UID) (client.Object, bool) {
+func (idx *Index) ByUID(uid string) (proto.Message, bool) {
 	if m, ok := idx.movies[uid]; ok {
 		return m, true
 	}
@@ -518,19 +355,19 @@ func (idx *Index) ByUID(uid types.UID) (client.Object, bool) {
 }
 
 // MovieByUID narrows [Index.ByUID] to a Movie.
-func (idx *Index) MovieByUID(uid types.UID) (*catalogv1.Movie, bool) {
+func (idx *Index) MovieByUID(uid string) (*pb.Movie, bool) {
 	m, ok := idx.movies[uid]
 	return m, ok
 }
 
 // SeriesByUID narrows [Index.ByUID] to a Series.
-func (idx *Index) SeriesByUID(uid types.UID) (*catalogv1.Series, bool) {
+func (idx *Index) SeriesByUID(uid string) (*pb.Series, bool) {
 	s, ok := idx.series[uid]
 	return s, ok
 }
 
 // EpisodeByUID narrows [Index.ByUID] to an Episode.
-func (idx *Index) EpisodeByUID(uid types.UID) (*catalogv1.Episode, bool) {
+func (idx *Index) EpisodeByUID(uid string) (*pb.Episode, bool) {
 	e, ok := idx.episodes[uid]
 	return e, ok
 }
@@ -540,7 +377,7 @@ func (idx *Index) EpisodeByUID(uid types.UID) (*catalogv1.Episode, bool) {
 // spec identity is the tvdbID, [Index.ByTVDB], but the metadata gateway
 // records the TMDB id too, and a Plex library's folder hints or its own
 // agent's guids may name a show by either).
-func (idx *Index) ByTMDB(kind mediakind.Kind, id int64) (client.Object, bool) {
+func (idx *Index) ByTMDB(kind mediakind.Kind, id int64) (proto.Message, bool) {
 	switch kind {
 	case mediakind.Movie:
 		m, ok := idx.tmdbMovies[id]
@@ -555,7 +392,7 @@ func (idx *Index) ByTMDB(kind mediakind.Kind, id int64) (client.Object, bool) {
 
 // ByTVDB resolves a match request's "tvdb://<id>" guid (D.4 rule 1) against
 // spec.tvdbID -- Series only, the one catalog kind with a tvdbID.
-func (idx *Index) ByTVDB(id int64) (*catalogv1.Series, bool) {
+func (idx *Index) ByTVDB(id int64) (*pb.Series, bool) {
 	s, ok := idx.tvdbSeries[id]
 	return s, ok
 }
@@ -563,7 +400,7 @@ func (idx *Index) ByTVDB(id int64) (*catalogv1.Series, bool) {
 // plexRef is what a Plex id names: an item's UID and, for a season, its
 // number.
 type plexRef struct {
-	uid      types.UID
+	uid      string
 	season   int32
 	isSeason bool
 }
@@ -593,7 +430,7 @@ func (idx *Index) addCollectionPlexID(id string, tmdbID int64) {
 
 // CollectionMovies is the library's movies of TMDB collection tmdbID,
 // oldest first; none for a collection no Movie belongs to.
-func (idx *Index) CollectionMovies(tmdbID int64) []*catalogv1.Movie {
+func (idx *Index) CollectionMovies(tmdbID int64) []*pb.Movie {
 	return idx.collections[tmdbID]
 }
 
@@ -613,7 +450,7 @@ func (idx *Index) CollectionByPlexID(id string) (int64, bool) {
 // that GUID -- to what it names, in plex.ParseRatingKey's shape: a Movie,
 // Series or Episode UID, or a Series UID and season number. An id two
 // items claim resolves to neither: the provider never guesses.
-func (idx *Index) ByPlexID(id string) (uid types.UID, season int32, isSeason, ok bool) {
+func (idx *Index) ByPlexID(id string) (uid string, season int32, isSeason, ok bool) {
 	ref, found := idx.plexIDs[id]
 	if !found || idx.plexShared[id] {
 		return "", 0, false, false
@@ -625,7 +462,7 @@ func (idx *Index) ByPlexID(id string) (uid types.UID, season int32, isSeason, ok
 // status.metadata.externalIDs.imdb, for whichever kind the request names
 // (movie or show; D.4's guid resolution never targets a season or episode
 // directly -- rule 3 resolves their show first, by this same method).
-func (idx *Index) ByIMDb(kind mediakind.Kind, id string) (client.Object, bool) {
+func (idx *Index) ByIMDb(kind mediakind.Kind, id string) (proto.Message, bool) {
 	switch kind {
 	case mediakind.Movie:
 		m, ok := idx.imdbMovies[id]
@@ -641,8 +478,8 @@ func (idx *Index) ByIMDb(kind mediakind.Kind, id string) (client.Object, bool) {
 // Movies returns every indexed Movie, for D.4 rule 2's title/alternate-title
 // scan when no guid resolves a match. Order is unspecified; a caller that
 // needs a stable order (ui/plex/match.go) sorts it.
-func (idx *Index) Movies() []*catalogv1.Movie {
-	out := make([]*catalogv1.Movie, 0, len(idx.movies))
+func (idx *Index) Movies() []*pb.Movie {
+	out := make([]*pb.Movie, 0, len(idx.movies))
 	for _, m := range idx.movies {
 		out = append(out, m)
 	}
@@ -651,8 +488,8 @@ func (idx *Index) Movies() []*catalogv1.Movie {
 
 // AllSeries returns every indexed Series, [Index.Movies]'s counterpart for
 // D.4 rule 2's show matching.
-func (idx *Index) AllSeries() []*catalogv1.Series {
-	out := make([]*catalogv1.Series, 0, len(idx.series))
+func (idx *Index) AllSeries() []*pb.Series {
+	out := make([]*pb.Series, 0, len(idx.series))
 	for _, s := range idx.series {
 		out = append(out, s)
 	}
@@ -665,8 +502,8 @@ func (idx *Index) AllSeries() []*catalogv1.Series {
 // season and episode number. The slice is a copy: an Index is shared by
 // every request inside [IndexTTL], and a caller sorting the index's own
 // slice in place would race every other reader.
-func (idx *Index) Episodes(seriesUID types.UID) []*catalogv1.Episode {
-	return append([]*catalogv1.Episode(nil), idx.episodesBySeries[seriesUID]...)
+func (idx *Index) Episodes(seriesUID string) []*pb.Episode {
+	return append([]*pb.Episode(nil), idx.episodesBySeries[seriesUID]...)
 }
 
 // SeriesOfEpisode returns the Series that owns the Episode with the given
@@ -674,7 +511,7 @@ func (idx *Index) Episodes(seriesUID types.UID) []*catalogv1.Episode {
 // to an Episode (spec §D.3: an episode's ratingKey is its own UID, with no
 // season or series segment), which still needs its show and season to build
 // its parent/grandparent fields (spec §D.5).
-func (idx *Index) SeriesOfEpisode(episodeUID types.UID) (*catalogv1.Series, bool) {
+func (idx *Index) SeriesOfEpisode(episodeUID string) (*pb.Series, bool) {
 	owner, ok := idx.episodeSeries[episodeUID]
 	if !ok {
 		return nil, false
@@ -688,11 +525,11 @@ func (idx *Index) SeriesOfEpisode(episodeUID types.UID) (*catalogv1.Series, bool
 // ends with "/"+rel. rel is a clean relative path to the file from some
 // folder above it, as Plex names a match request's file relative to its
 // own library folder; the caller cleans and vets it.
-func (idx *Index) FilesEndingWith(rel string) []*catalogv1.MediaFile {
+func (idx *Index) FilesEndingWith(rel string) []*pb.MediaFile {
 	suffix := "/" + rel
-	var out []*catalogv1.MediaFile
+	var out []*pb.MediaFile
 	for _, f := range idx.filesByBase[path.Base(rel)] {
-		if strings.HasSuffix(f.Spec.Path, suffix) {
+		if strings.HasSuffix(f.GetPath(), suffix) {
 			out = append(out, f)
 		}
 	}
@@ -700,14 +537,14 @@ func (idx *Index) FilesEndingWith(rel string) []*catalogv1.MediaFile {
 }
 
 // MovieByName returns the Movie a MediaFile's spec.mediaRef names.
-func (idx *Index) MovieByName(namespace, name string) (*catalogv1.Movie, bool) {
-	m, ok := idx.movieByName[types.NamespacedName{Namespace: namespace, Name: name}]
+func (idx *Index) MovieByName(namespace, name string) (*pb.Movie, bool) {
+	m, ok := idx.movieByName[idx.key(namespace, name)]
 	return m, ok
 }
 
 // EpisodeByName returns the Episode a MediaFile's spec.mediaRef names.
-func (idx *Index) EpisodeByName(namespace, name string) (*catalogv1.Episode, bool) {
-	e, ok := idx.episodeByName[types.NamespacedName{Namespace: namespace, Name: name}]
+func (idx *Index) EpisodeByName(namespace, name string) (*pb.Episode, bool) {
+	e, ok := idx.episodeByName[idx.key(namespace, name)]
 	return e, ok
 }
 
@@ -716,33 +553,33 @@ func (idx *Index) EpisodeByName(namespace, name string) (*catalogv1.Episode, boo
 func (idx *Index) Music() bool { return idx.music }
 
 // ArtistByUID narrows [Index.ByUID] to an Artist.
-func (idx *Index) ArtistByUID(uid types.UID) (*catalogv1.Artist, bool) {
+func (idx *Index) ArtistByUID(uid string) (*pb.Artist, bool) {
 	a, ok := idx.artists[uid]
 	return a, ok
 }
 
 // AlbumByUID narrows [Index.ByUID] to an Album.
-func (idx *Index) AlbumByUID(uid types.UID) (*catalogv1.Album, bool) {
+func (idx *Index) AlbumByUID(uid string) (*pb.Album, bool) {
 	a, ok := idx.albums[uid]
 	return a, ok
 }
 
 // AuthorByUID narrows [Index.ByUID] to an Author.
-func (idx *Index) AuthorByUID(uid types.UID) (*catalogv1.Author, bool) {
+func (idx *Index) AuthorByUID(uid string) (*pb.Author, bool) {
 	a, ok := idx.authors[uid]
 	return a, ok
 }
 
 // AudiobookByUID narrows [Index.ByUID] to an Audiobook.
-func (idx *Index) AudiobookByUID(uid types.UID) (*catalogv1.Audiobook, bool) {
+func (idx *Index) AudiobookByUID(uid string) (*pb.Audiobook, bool) {
 	a, ok := idx.audiobooks[uid]
 	return a, ok
 }
 
 // Artists returns every indexed Artist, for the music root's title match.
 // Order is unspecified; the caller sorts.
-func (idx *Index) Artists() []*catalogv1.Artist {
-	out := make([]*catalogv1.Artist, 0, len(idx.artists))
+func (idx *Index) Artists() []*pb.Artist {
+	out := make([]*pb.Artist, 0, len(idx.artists))
 	for _, a := range idx.artists {
 		out = append(out, a)
 	}
@@ -750,8 +587,8 @@ func (idx *Index) Artists() []*catalogv1.Artist {
 }
 
 // Albums returns every indexed Album. Order is unspecified.
-func (idx *Index) Albums() []*catalogv1.Album {
-	out := make([]*catalogv1.Album, 0, len(idx.albums))
+func (idx *Index) Albums() []*pb.Album {
+	out := make([]*pb.Album, 0, len(idx.albums))
 	for _, a := range idx.albums {
 		out = append(out, a)
 	}
@@ -759,8 +596,8 @@ func (idx *Index) Albums() []*catalogv1.Album {
 }
 
 // Authors returns every indexed Author. Order is unspecified.
-func (idx *Index) Authors() []*catalogv1.Author {
-	out := make([]*catalogv1.Author, 0, len(idx.authors))
+func (idx *Index) Authors() []*pb.Author {
+	out := make([]*pb.Author, 0, len(idx.authors))
 	for _, a := range idx.authors {
 		out = append(out, a)
 	}
@@ -768,8 +605,8 @@ func (idx *Index) Authors() []*catalogv1.Author {
 }
 
 // Audiobooks returns every indexed Audiobook. Order is unspecified.
-func (idx *Index) Audiobooks() []*catalogv1.Audiobook {
-	out := make([]*catalogv1.Audiobook, 0, len(idx.audiobooks))
+func (idx *Index) Audiobooks() []*pb.Audiobook {
+	out := make([]*pb.Audiobook, 0, len(idx.audiobooks))
 	for _, a := range idx.audiobooks {
 		out = append(out, a)
 	}
@@ -779,13 +616,13 @@ func (idx *Index) Audiobooks() []*catalogv1.Audiobook {
 // AlbumsOf returns the Albums whose spec.artistRef names the Artist with
 // the given UID, by release date then title (the music root's
 // artist->albums children). The slice is a copy, as [Index.Episodes]' is.
-func (idx *Index) AlbumsOf(artistUID types.UID) []*catalogv1.Album {
-	return append([]*catalogv1.Album(nil), idx.albumsByArtist[artistUID]...)
+func (idx *Index) AlbumsOf(artistUID string) []*pb.Album {
+	return append([]*pb.Album(nil), idx.albumsByArtist[artistUID]...)
 }
 
 // ArtistOfAlbum returns the Artist an Album's spec.artistRef names,
 // [Index.AlbumsOf]'s reverse.
-func (idx *Index) ArtistOfAlbum(albumUID types.UID) (*catalogv1.Artist, bool) {
+func (idx *Index) ArtistOfAlbum(albumUID string) (*pb.Artist, bool) {
 	owner, ok := idx.albumArtist[albumUID]
 	if !ok {
 		return nil, false
@@ -796,13 +633,13 @@ func (idx *Index) ArtistOfAlbum(albumUID types.UID) (*catalogv1.Artist, bool) {
 
 // AudiobooksOf returns the Audiobooks whose spec.authorRef names the Author
 // with the given UID, by release date then title. The slice is a copy.
-func (idx *Index) AudiobooksOf(authorUID types.UID) []*catalogv1.Audiobook {
-	return append([]*catalogv1.Audiobook(nil), idx.audiobooksByAuthor[authorUID]...)
+func (idx *Index) AudiobooksOf(authorUID string) []*pb.Audiobook {
+	return append([]*pb.Audiobook(nil), idx.audiobooksByAuthor[authorUID]...)
 }
 
 // AuthorOfAudiobook returns the Author an Audiobook's spec.authorRef names,
 // false for an Audiobook without one (see [Index.UnlinkedAudiobooks]).
-func (idx *Index) AuthorOfAudiobook(audiobookUID types.UID) (*catalogv1.Author, bool) {
+func (idx *Index) AuthorOfAudiobook(audiobookUID string) (*pb.Author, bool) {
 	owner, ok := idx.audiobookAuthor[audiobookUID]
 	if !ok {
 		return nil, false
@@ -816,10 +653,10 @@ func (idx *Index) AuthorOfAudiobook(audiobookUID types.UID) (*catalogv1.Author, 
 // ([FirstAuthorName]; "" for one crediting nobody), each bucket by release
 // date then title: the audiobooks root's synthetic artists (design §7.2).
 // The map and its slices are copies.
-func (idx *Index) UnlinkedAudiobooks() map[string][]*catalogv1.Audiobook {
-	out := make(map[string][]*catalogv1.Audiobook, len(idx.unlinkedAudiobooks))
+func (idx *Index) UnlinkedAudiobooks() map[string][]*pb.Audiobook {
+	out := make(map[string][]*pb.Audiobook, len(idx.unlinkedAudiobooks))
 	for name, abs := range idx.unlinkedAudiobooks {
-		out[name] = append([]*catalogv1.Audiobook(nil), abs...)
+		out[name] = append([]*pb.Audiobook(nil), abs...)
 	}
 	return out
 }
@@ -829,7 +666,7 @@ func (idx *Index) UnlinkedAudiobooks() map[string][]*catalogv1.Audiobook {
 // spec.releaseGroupID for kind album. A recording id names no object of
 // its own (a track is a slice of its Album's status.tracks), so no other
 // kind resolves.
-func (idx *Index) ByMBID(kind mediakind.Kind, id string) (client.Object, bool) {
+func (idx *Index) ByMBID(kind mediakind.Kind, id string) (proto.Message, bool) {
 	switch kind {
 	case mediakind.Artist:
 		a, ok := idx.mbArtists[id]
@@ -844,39 +681,39 @@ func (idx *Index) ByMBID(kind mediakind.Kind, id string) (client.Object, bool) {
 
 // ByASIN resolves a match request's "asin://<ASIN>" guid against Audiobook
 // spec.asin (design §7.3).
-func (idx *Index) ByASIN(asin string) (*catalogv1.Audiobook, bool) {
+func (idx *Index) ByASIN(asin string) (*pb.Audiobook, bool) {
 	a, ok := idx.asins[asin]
 	return a, ok
 }
 
 // ArtistByName returns the Artist an Album's spec.artistRef names.
-func (idx *Index) ArtistByName(namespace, name string) (*catalogv1.Artist, bool) {
-	a, ok := idx.artistByName[types.NamespacedName{Namespace: namespace, Name: name}]
+func (idx *Index) ArtistByName(namespace, name string) (*pb.Artist, bool) {
+	a, ok := idx.artistByName[idx.key(namespace, name)]
 	return a, ok
 }
 
 // AlbumByName returns the Album a MediaFile's spec.mediaRef names.
-func (idx *Index) AlbumByName(namespace, name string) (*catalogv1.Album, bool) {
-	a, ok := idx.albumByName[types.NamespacedName{Namespace: namespace, Name: name}]
+func (idx *Index) AlbumByName(namespace, name string) (*pb.Album, bool) {
+	a, ok := idx.albumByName[idx.key(namespace, name)]
 	return a, ok
 }
 
 // AuthorByName returns the Author an Audiobook's spec.authorRef names.
-func (idx *Index) AuthorByName(namespace, name string) (*catalogv1.Author, bool) {
-	a, ok := idx.authorByName[types.NamespacedName{Namespace: namespace, Name: name}]
+func (idx *Index) AuthorByName(namespace, name string) (*pb.Author, bool) {
+	a, ok := idx.authorByName[idx.key(namespace, name)]
 	return a, ok
 }
 
 // AudiobookByName returns the Audiobook a MediaFile's spec.mediaRef names.
-func (idx *Index) AudiobookByName(namespace, name string) (*catalogv1.Audiobook, bool) {
-	a, ok := idx.audiobookByName[types.NamespacedName{Namespace: namespace, Name: name}]
+func (idx *Index) AudiobookByName(namespace, name string) (*pb.Audiobook, bool) {
+	a, ok := idx.audiobookByName[idx.key(namespace, name)]
 	return a, ok
 }
 
 // MediaFileByName returns the album or audiobook MediaFile an Album's
 // status.tracks[].fileRef or an Audiobook's status.fileRefs names, under
 // [IndexOptions.Music] only.
-func (idx *Index) MediaFileByName(namespace, name string) (*catalogv1.MediaFile, bool) {
-	f, ok := idx.mediaFileByName[types.NamespacedName{Namespace: namespace, Name: name}]
+func (idx *Index) MediaFileByName(namespace, name string) (*pb.MediaFile, bool) {
+	f, ok := idx.mediaFileByName[idx.key(namespace, name)]
 	return f, ok
 }

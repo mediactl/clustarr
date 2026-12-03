@@ -735,7 +735,14 @@ func MsgIDForImageSetAt(itemUID string, seq int64, at time.Time) string {
 // -- is a value the caller controls, not user input, so a panic here is a
 // caller bug, not a runtime condition to recover from.
 func ArtworkKey(kind commonv1.MediaKind, uid types.UID, imageType, variant string) string {
-	parts := []string{string(kind), string(uid), imageType, variant}
+	return ArtworkKeyOf(string(kind), string(uid), imageType, variant)
+}
+
+// ArtworkKeyOf is [ArtworkKey] of an item named in plain words, as the
+// data service's messages name it (ADR-0028): what the ui, which holds no
+// API type, builds the name with.
+func ArtworkKeyOf(kind, uid, imageType, variant string) string {
+	parts := []string{kind, uid, imageType, variant}
 	for _, p := range parts {
 		if p == "" {
 			panic("events: ArtworkKey: empty part")

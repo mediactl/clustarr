@@ -159,8 +159,8 @@ func musicFixture(t *testing.T) (*ui.Server, client.Client) {
 		{
 			Ref: projection.Ref{Namespace: "default", Name: "pink-floyd"}, Kind: mediakind.Artist,
 			Tab: projection.TabMusic, Title: "Pink Floyd", QualityProfileRef: "music-lossless", Monitored: true, HasFile: true,
-			Poster: projection.ArtURL(mediakind.Artist, "pf-uid", catalogv1.ImageTypePoster, "pf-poster"),
-			ArtKey: projection.ArtKey(mediakind.Artist, "pf-uid", catalogv1.ImageTypePoster),
+			Poster: projection.ArtPath(string(mediakind.Artist), "pf-uid", projection.ImagePoster, "pf-poster"),
+			ArtKey: projection.ArtKeyOf(string(mediakind.Artist), "pf-uid", projection.ImagePoster),
 		},
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{

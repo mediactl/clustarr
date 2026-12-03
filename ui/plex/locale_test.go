@@ -24,29 +24,30 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
 func TestContentRatingPrefixesOutsideTheUS(t *testing.T) {
-	certs := []catalogv1.Certification{{Country: "GB", Rating: "18"}, {Country: "US", Rating: "R"}}
+	certs := []*pb.Certification{{Country: "GB", Rating: "18"}, {Country: "US", Rating: "R"}}
 	us, gb := certs[1], certs[0]
 	assert.Equal(t, "R", contentRating(certs, us, locale{Country: "US"}))
 	assert.Equal(t, "gb/18", contentRating(certs, us, locale{Country: "GB"}))
 	assert.Equal(t, "gb/18", contentRating(certs[:1], gb, locale{Country: "FR"}), "no FR rating: the stored one, prefixed with its country")
 	assert.Equal(t, "R", contentRating(certs[1:], us, locale{Country: "FR"}))
 	assert.Equal(t, "R", contentRating(certs, us, locale{}), "no country asked: the stored rating")
-	assert.Equal(t, "PG", contentRating(nil, catalogv1.Certification{Rating: "PG"}, locale{}), "no list: the stored rating as it is")
-	assert.Equal(t, "", contentRating(nil, catalogv1.Certification{}, locale{Country: "GB"}))
+	assert.Equal(t, "PG", contentRating(nil, &pb.Certification{Rating: "PG"}, locale{}), "no list: the stored rating as it is")
+	assert.Equal(t, "", contentRating(nil, &pb.Certification{}, locale{Country: "GB"}))
 }
 
 // The stored rating is prefixed with the country the gateway chose it for,
 // not the first country that happens to share its value: Ireland and the UK
 // both rate films "15", and a GB install listing IE first was shown "ie/15".
 func TestContentRatingPrefixesTheStoredRatingsOwnCountry(t *testing.T) {
-	certs := []catalogv1.Certification{{Country: "IE", Rating: "15"}, {Country: "GB", Rating: "15"}}
-	stored := catalogv1.Certification{Country: "GB", Rating: "15"}
+	certs := []*pb.Certification{{Country: "IE", Rating: "15"}, {Country: "GB", Rating: "15"}}
+	stored := &pb.Certification{Country: "GB", Rating: "15"}
 	assert.Equal(t, "gb/15", contentRating(certs, stored, locale{Country: "FR"}))
 	assert.Equal(t, "gb/15", contentRating(certs, stored, locale{}))
-	assert.Equal(t, "ie/15", contentRating(certs, catalogv1.Certification{Rating: "15"}, locale{}),
+	assert.Equal(t, "ie/15", contentRating(certs, &pb.Certification{Rating: "15"}, locale{}),
 		"a document written before the gateway stored the country falls back to the first match")
 }
 
@@ -83,10 +84,10 @@ func TestSeasonPostersFollowTheStoredOrder(t *testing.T) {
 			{Season: 2, Type: catalogv1.ImageTypePoster, URL: "https://artworks.thetvdb.com/s2-legacy.jpg"},
 		}},
 	}}
-	assert.Equal(t, "https://artworks.thetvdb.com/s1-dvd.jpg", seasonPoster(s, 1))
-	assert.Equal(t, "https://artworks.thetvdb.com/s2-legacy.jpg", seasonPoster(s, 2), "no DVD poster: the aired order's")
+	assert.Equal(t, "https://artworks.thetvdb.com/s1-dvd.jpg", seasonPoster(seriesMsg(s), 1))
+	assert.Equal(t, "https://artworks.thetvdb.com/s2-legacy.jpg", seasonPoster(seriesMsg(s), 2), "no DVD poster: the aired order's")
 	s.Spec.EpisodeOrder = ""
-	assert.Equal(t, "https://artworks.thetvdb.com/s1-aired.jpg", seasonPoster(s, 1))
+	assert.Equal(t, "https://artworks.thetvdb.com/s1-aired.jpg", seasonPoster(seriesMsg(s), 1))
 }
 
 // A series rated by translation stores a US rating no country published
@@ -94,8 +95,8 @@ func TestSeasonPostersFollowTheStoredOrder(t *testing.T) {
 // Witch): Plex shows it as a US rating, and a client in a country that has
 // a published one is still shown that.
 func TestContentRatingShowsATranslatedRatingAsTheUSOne(t *testing.T) {
-	certs := []catalogv1.Certification{{Country: "DE", Rating: "16+"}}
-	stored := catalogv1.Certification{Country: "US", Rating: "TV-MA"}
+	certs := []*pb.Certification{{Country: "DE", Rating: "16+"}}
+	stored := &pb.Certification{Country: "US", Rating: "TV-MA"}
 	assert.Equal(t, "TV-MA", contentRating(certs, stored, locale{Country: "US"}))
 	assert.Equal(t, "TV-MA", contentRating(certs, stored, locale{}))
 	assert.Equal(t, "TV-MA", contentRating(certs, stored, locale{Country: "FR"}))

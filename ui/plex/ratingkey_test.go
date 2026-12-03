@@ -21,7 +21,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui/plex"
 )
@@ -30,7 +29,7 @@ import (
 // invert each other, per ratingKeyPattern
 // `^([0-9a-f-]{36})(?:-s(\d{2,4}))?$`.
 func TestSeasonKeyRoundTrips(t *testing.T) {
-	uid := types.UID("22222222-2222-2222-2222-222222222222")
+	uid := "22222222-2222-2222-2222-222222222222"
 	key := plex.SeasonKey(uid, 7)
 	require.Equal(t, "22222222-2222-2222-2222-222222222222-s07", key)
 
@@ -44,8 +43,8 @@ func TestSeasonKeyRoundTrips(t *testing.T) {
 // TestParseRatingKeyPlainUID is a Movie/Series/Episode's own ratingKey: no
 // season suffix.
 func TestParseRatingKeyPlainUID(t *testing.T) {
-	uid := types.UID("11111111-1111-1111-1111-111111111111")
-	gotUID, season, isSeason, ok := plex.ParseRatingKey(string(uid))
+	uid := "11111111-1111-1111-1111-111111111111"
+	gotUID, season, isSeason, ok := plex.ParseRatingKey(uid)
 	require.True(t, ok)
 	require.False(t, isSeason)
 	require.Equal(t, uid, gotUID)
@@ -68,7 +67,7 @@ func TestParseRatingKeyMalformed(t *testing.T) {
 // TestSeasonKeyZeroPads proves season 0 (the specials season) round-trips
 // too, not just a season number that happens to already be two digits.
 func TestSeasonKeyZeroPads(t *testing.T) {
-	uid := types.UID("22222222-2222-2222-2222-222222222222")
+	uid := "22222222-2222-2222-2222-222222222222"
 	key := plex.SeasonKey(uid, 0)
 	require.Equal(t, "22222222-2222-2222-2222-222222222222-s00", key)
 
@@ -84,7 +83,7 @@ func TestSeasonKeyZeroPads(t *testing.T) {
 // old two-digit pattern refused -- the key Plex was handed could never be
 // fetched back.
 func TestSeasonKeyRoundTripsEverySeasonWidth(t *testing.T) {
-	uid := types.UID("22222222-2222-2222-2222-222222222222")
+	uid := "22222222-2222-2222-2222-222222222222"
 	for _, n := range []int32{0, 1, 99, 100, 2024, 9999} {
 		key := plex.SeasonKey(uid, n)
 		gotUID, season, isSeason, ok := plex.ParseRatingKey(key)

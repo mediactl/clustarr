@@ -20,7 +20,18 @@ package plex
 import (
 	"math"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
+)
+
+// The rating sources the provider reads, as the metadata providers name
+// them (catalogv1.RatingSource's values).
+const (
+	ratingIMDb        = "imdb"
+	ratingTMDB        = "tmdb"
+	ratingRTCritic    = "rottenTomatoesCritic"
+	ratingRTAudience  = "rottenTomatoesAudience"
+	ratingMusicBrainz = "musicbrainz"
+	ratingAudnexus    = "audnexus"
 )
 
 // Tag is the shape shared by Genre[], Country[] and Network[] entries
@@ -100,23 +111,23 @@ func rtImage(centis int32, good, bad string) string {
 // regardless of the input slice's own order (a +listType=map field, whose
 // order the apiserver does not guarantee), so the response is deterministic
 // call to call.
-func ratings(rs []catalogv1.Rating) []RatingObj {
-	by := make(map[catalogv1.RatingSource]catalogv1.Rating, len(rs))
+func ratings(rs []*pb.Rating) []RatingObj {
+	by := make(map[string]*pb.Rating, len(rs))
 	for _, r := range rs {
 		by[r.Source] = r
 	}
 
 	var out []RatingObj
-	if r, ok := by[catalogv1.RatingSourceIMDb]; ok {
+	if r, ok := by[ratingIMDb]; ok {
 		out = append(out, RatingObj{Image: ratingImageIMDb, Type: "audience", Value: roundOneDecimal(float64(r.ValueCentis) / 100.0)})
 	}
-	if r, ok := by[catalogv1.RatingSourceTMDB]; ok {
+	if r, ok := by[ratingTMDB]; ok {
 		out = append(out, RatingObj{Image: ratingImageTMDB, Type: "audience", Value: roundOneDecimal(float64(r.ValueCentis) / 100.0)})
 	}
-	if r, ok := by[catalogv1.RatingSourceRTCritic]; ok {
+	if r, ok := by[ratingRTCritic]; ok {
 		out = append(out, RatingObj{Image: rtImage(r.ValueCentis, ratingImageRTRipe, ratingImageRTRotten), Type: "critic", Value: roundOneDecimal(float64(r.ValueCentis) / 1000.0)})
 	}
-	if r, ok := by[catalogv1.RatingSourceRTAudience]; ok {
+	if r, ok := by[ratingRTAudience]; ok {
 		out = append(out, RatingObj{Image: rtImage(r.ValueCentis, ratingImageRTUpright, ratingImageRTSpilled), Type: "audience", Value: roundOneDecimal(float64(r.ValueCentis) / 1000.0)})
 	}
 	return out
@@ -127,13 +138,13 @@ func ratings(rs []catalogv1.Rating) []RatingObj {
 // audience ratings, in that fixed order. Plex's badge vocabulary names no
 // music source, so Image stays empty (inferred: how Plex's own music items
 // carry a rating is unverified).
-func musicRatings(rs []catalogv1.Rating) []RatingObj {
-	by := make(map[catalogv1.RatingSource]catalogv1.Rating, len(rs))
+func musicRatings(rs []*pb.Rating) []RatingObj {
+	by := make(map[string]*pb.Rating, len(rs))
 	for _, r := range rs {
 		by[r.Source] = r
 	}
 	var out []RatingObj
-	for _, src := range []catalogv1.RatingSource{catalogv1.RatingSourceMusicBrainz, catalogv1.RatingSourceAudnexus} {
+	for _, src := range []string{ratingMusicBrainz, ratingAudnexus} {
 		if r, ok := by[src]; ok {
 			out = append(out, RatingObj{Type: "audience", Value: roundOneDecimal(float64(r.ValueCentis) / 100.0)})
 		}

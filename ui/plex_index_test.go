@@ -14,70 +14,58 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-
 package ui_test
 
 import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/mirror"
 )
 
-// movieListCounter counts the MovieList reads the Plex provider makes --
-// one per catalogue index build -- and records whether each asked to skip
-// the deep copy.
-type movieListCounter struct {
-	client.Reader
-	lists    atomic.Int32
-	deepCopy atomic.Int32
-}
-
-func (r *movieListCounter) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
-	if _, ok := list.(*catalogv1.MovieList); ok {
-		r.lists.Add(1)
-		var lo client.ListOptions
-		lo.ApplyOptions(opts)
-		if lo.UnsafeDisableDeepCopy == nil || !*lo.UnsafeDisableDeepCopy {
-			r.deepCopy.Add(1)
+// TestPlexRequestsShareOneCatalogueIndex is the review's per-request rebuild
+// seen through the real Server: the Plex provider reads the index the
+// mirror's movies are built into once per projection.IndexTTL, so a movie
+// the mirror learns between two requests inside it is not in the second.
+// (The TTL's expiry is ui/projection/index_memo_test.go's, against a
+// settable clock.)
+func TestPlexRequestsShareOneCatalogueIndex(t *testing.T) {
+	movie := func(name, uid string, tmdb int64) *catalogv1.Movie {
+		return &catalogv1.Movie{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", UID: types.UID(uid)},
+			Spec:       catalogv1.MovieSpec{TmdbID: tmdb, QualityProfileRef: "q", RootFolderRef: "r"},
+			Status:     catalogv1.MovieStatus{Metadata: &catalogv1.MovieMetadata{Title: name, Year: 1995}},
 		}
 	}
-	return r.Reader.List(ctx, list, opts...)
-}
-
-// TestPlexRequestsShareOneCatalogueIndex is the review's per-request rebuild
-// seen through the real Server: two Plex requests inside
-// projection.IndexTTL list the catalogue once, and list it without a deep
-// copy -- the index is read-only. (The TTL's expiry is
-// ui/projection/index_memo_test.go's, against a settable clock.)
-func TestPlexRequestsShareOneCatalogueIndex(t *testing.T) {
-	movie := &catalogv1.Movie{
-		ObjectMeta: metav1.ObjectMeta{Name: "heat", Namespace: "default", UID: "11111111-1111-1111-1111-111111111111"},
-		Spec:       catalogv1.MovieSpec{TmdbID: 949, QualityProfileRef: "q", RootFolderRef: "r"},
-		Status:     catalogv1.MovieStatus{Metadata: &catalogv1.MovieMetadata{Title: "Heat", Year: 1995}},
-	}
-	reader := &movieListCounter{
-		Reader: fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(movie).Build(),
-	}
+	const heat, ronin = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(movie("heat", heat, 949)).Build()
+	m := mirror.New(datatest.Serve(t, c, datatest.Options{Namespace: "default"}), nil,
+		mirror.Movies, mirror.Series, mirror.Episodes, mirror.Files)
+	require.NoError(t, m.Refresh(t.Context()))
 	h := ui.NewServer(context.Background(), ui.Options{
-		Reader: reader,
-		Plex:   &ui.PlexOptions{ExternalURL: "http://ui.example"},
+		Namespace: "default",
+		Mirror:    m,
+		Plex:      &ui.PlexOptions{ExternalURL: "http://ui.example"},
 	}).Handler()
-
-	for range 2 {
+	get := func(uid string) int {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/plex/movies/library/metadata/"+string(movie.UID), nil))
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/plex/movies/library/metadata/"+uid, nil))
+		return rec.Code
 	}
-	require.EqualValues(t, 1, reader.lists.Load(), "two Plex requests within the TTL built the index twice")
-	require.Zero(t, reader.deepCopy.Load(), "the read-only index was listed with a deep copy")
+
+	require.Equal(t, http.StatusOK, get(heat))
+	require.NoError(t, c.Create(t.Context(), movie("ronin", ronin, 8195)))
+	require.NoError(t, m.Refresh(t.Context()))
+	require.Equal(t, http.StatusNotFound, get(ronin), "the second request inside the TTL built the index again")
+	require.Equal(t, http.StatusOK, get(heat))
 }

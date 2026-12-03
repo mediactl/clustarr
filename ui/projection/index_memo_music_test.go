@@ -39,13 +39,13 @@ func TestNewIndexMemoWithMusicListsTheArtists(t *testing.T) {
 		&catalogv1.Artist{ObjectMeta: metav1.ObjectMeta{Name: "rh", Namespace: "media", UID: "rh-uid"}, Spec: catalogv1.ArtistSpec{MusicBrainzID: mbid}},
 	).Build()
 
-	withMusic, err := projection.NewIndexMemoWith(c, projection.IndexOptions{Music: true}).Get(t.Context())
+	withMusic, err := projection.NewIndexMemoOf(mirrorOver(t, c, "media"), "media", projection.IndexOptions{Music: true}).Get(t.Context())
 	require.NoError(t, err)
 	got, ok := withMusic.ByMBID(mediakind.Artist, mbid)
 	require.True(t, ok)
-	require.Equal(t, "rh", got.GetName())
+	require.Equal(t, "rh", idOf(got))
 
-	plain, err := projection.NewIndexMemo(c).Get(t.Context())
+	plain, err := projection.NewIndexMemoOf(mirrorOver(t, c, "media"), "media", projection.IndexOptions{}).Get(t.Context())
 	require.NoError(t, err)
 	_, ok = plain.ByMBID(mediakind.Artist, mbid)
 	require.False(t, ok, "the plain memo lists no music")

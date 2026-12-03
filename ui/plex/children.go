@@ -21,7 +21,7 @@ import (
 	"net/http"
 	"sort"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -83,7 +83,7 @@ func (h *handler) handleGrandchildren(root rootDef) http.HandlerFunc {
 			return
 		}
 
-		episodes := append([]*catalogv1.Episode(nil), idx.Episodes(s.UID)...)
+		episodes := append([]*pb.Episode(nil), idx.Episodes(s.GetUid())...)
 		if u.otherOrder(s) {
 			episodes = nil // no season data for an order clustarr does not store
 		}
@@ -122,9 +122,9 @@ func (h *handler) childrenOf(root rootDef, u urls, idx *projection.Index, rating
 		if u.otherOrder(s) {
 			return []Metadata{}, true
 		}
-		var episodes []*catalogv1.Episode
-		for _, e := range idx.Episodes(s.UID) {
-			if e.Spec.SeasonNumber == k.Season {
+		var episodes []*pb.Episode
+		for _, e := range idx.Episodes(s.GetUid()) {
+			if e.GetSeasonNumber() == k.Season {
 				episodes = append(episodes, e)
 			}
 		}
@@ -143,7 +143,7 @@ func (h *handler) childrenOf(root rootDef, u urls, idx *projection.Index, rating
 	if u.otherOrder(s) {
 		return []Metadata{}, true
 	}
-	seasons := append([]catalogv1.SeasonStatus(nil), s.Status.Seasons...)
+	seasons := append([]*pb.SeasonStatus(nil), s.GetState().GetSeasons()...)
 	sort.Slice(seasons, func(i, j int) bool { return seasons[i].Number < seasons[j].Number })
 	out := make([]Metadata, 0, len(seasons))
 	for _, season := range seasons {
@@ -159,12 +159,12 @@ func (h *handler) childrenOf(root rootDef, u urls, idx *projection.Index, rating
 // ordering both /children (a season's episodes, where every entry shares
 // one season number) and /grandchildren (a show's, across every season)
 // need.
-func sortEpisodes(episodes []*catalogv1.Episode) {
+func sortEpisodes(episodes []*pb.Episode) {
 	sort.Slice(episodes, func(i, j int) bool {
-		if episodes[i].Spec.SeasonNumber != episodes[j].Spec.SeasonNumber {
-			return episodes[i].Spec.SeasonNumber < episodes[j].Spec.SeasonNumber
+		if episodes[i].GetSeasonNumber() != episodes[j].GetSeasonNumber() {
+			return episodes[i].GetSeasonNumber() < episodes[j].GetSeasonNumber()
 		}
-		return episodes[i].Spec.EpisodeNumber < episodes[j].Spec.EpisodeNumber
+		return episodes[i].GetEpisodeNumber() < episodes[j].GetEpisodeNumber()
 	})
 }
 

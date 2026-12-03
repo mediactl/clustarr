@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package plex_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -26,7 +25,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -69,11 +67,9 @@ func TestAWebPImageIsOfferedAsJPEG(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(fixtureMovie()).Build()
 	h := plex.Handler(plex.Options{
 		ExternalURL: externalURLFixture,
-		Index: func(ctx context.Context) (*projection.Index, error) {
-			return projection.BuildIndex(ctx, c)
-		},
-		ArtContentType: func(_ mediakind.Kind, _ types.UID, it catalogv1.ImageType) string {
-			if it == catalogv1.ImageTypeFanart {
+		Index:       indexOver(t, c, projection.IndexOptions{}),
+		ArtContentType: func(_ mediakind.Kind, _ string, it string) string {
+			if it == string(catalogv1.ImageTypeFanart) {
 				return "image/webp"
 			}
 			return "image/jpeg"

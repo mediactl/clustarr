@@ -21,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mediactl/clustarr/pkg/data/datatest"
@@ -41,3 +43,26 @@ func projectionOver(t *testing.T, c client.Client, ns string, interval time.Dura
 func mirrorMovie(p *projection.Projection, id string) (*pb.Movie, bool) {
 	return mirror.Get[*pb.Movie](p.Mirror(), mirror.Movies, id)
 }
+
+// mirrorOver is a mirror of every kind the Index reads, over the data
+// service served on c in namespace ns, listed once.
+func mirrorOver(t *testing.T, c client.Client, ns string) *mirror.Mirror {
+	t.Helper()
+	m := mirror.New(datatest.Serve(t, c, datatest.Options{Namespace: ns}), nil,
+		mirror.Movies, mirror.Series, mirror.Episodes, mirror.Files,
+		mirror.Artists, mirror.Albums, mirror.Authors, mirror.Audiobooks)
+	require.NoError(t, m.Refresh(t.Context()))
+	return m
+}
+
+// indexOver is the Index of what the data service served on c holds in
+// namespace "default", as the Plex provider builds it.
+func indexOver(t *testing.T, c client.Client, o projection.IndexOptions) *projection.Index {
+	t.Helper()
+	return projection.IndexOf(mirrorOver(t, c, "default"), "default", o)
+}
+
+// uidOf and idOf are a message's uid and id, whichever kind it is.
+func uidOf(m proto.Message) string { return m.(interface{ GetUid() string }).GetUid() }
+
+func idOf(m proto.Message) string { return m.(interface{ GetId() string }).GetId() }

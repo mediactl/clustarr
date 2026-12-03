@@ -205,6 +205,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			Plex:                 buildPlexOptions(plexProvider, externalURL, plexGUIDs, plexMusicProvider, pathMappings),
 			Dashboard:            proj.Dashboard,
 			Downloads:            proj.Downloads,
+			Mirror:               proj.Mirror(),
 			Metrics:              prom.New(metricsURL),
 			TransferProgress:     b.progress,
 			ImportDetail:         b.imports,

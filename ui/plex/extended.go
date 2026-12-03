@@ -21,12 +21,11 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -54,7 +53,7 @@ type urls struct {
 	// source URL rather than the ui's ([artworkFor.url]).
 	sourced bool
 	// artType is Options.ArtContentType.
-	artType func(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType) string
+	artType func(kind mediakind.Kind, uid string, t string) string
 }
 
 // proxied is the URL PMS is given for src (Options.PhotoURL), "" when there
@@ -115,32 +114,39 @@ func tags(ss []string) []Tag {
 // (app/catalog/episodeorder), which ui cannot import: the requested order,
 // official when unset. Series type anime no longer forces absolute order
 // (2026-10-06, anime dual-audio spec §3).
-func effectiveOrder(s *catalogv1.Series) catalogv1.EpisodeOrder {
-	if s.Spec.EpisodeOrder == "" {
-		return catalogv1.EpisodeOrderOfficial
+func effectiveOrder(s *pb.Series) string {
+	if w := strings.ToLower(projection.Word(s.GetEpisodeOrder())); w != "" {
+		return w
 	}
-	return s.Spec.EpisodeOrder
+	return orderOfficial
 }
+
+// The orders clustarr stores, as their words.
+const (
+	orderOfficial = "official"
+	orderDVD      = "dvd"
+	orderAbsolute = "absolute"
+)
 
 // orderNames are TheTVDB's own names for the orders clustarr stores, used
 // until a refresh records the series' seasonTypes.
 var orderNames = map[string]string{
-	string(catalogv1.EpisodeOrderOfficial): "Aired Order",
-	string(catalogv1.EpisodeOrderDVD):      "DVD Order",
-	string(catalogv1.EpisodeOrderAbsolute): "Absolute Order",
+	orderOfficial: "Aired Order",
+	orderDVD:      "DVD Order",
+	orderAbsolute: "Absolute Order",
 }
 
 // seasonTypes is a show's SeasonType array: the one order clustarr stores
 // for the series (spec 2026-09-30 §5.1), named as TheTVDB names it.
-func seasonTypes(s *catalogv1.Series) []SeasonType {
-	id := string(effectiveOrder(s))
+func seasonTypes(s *pb.Series) []SeasonType {
+	id := effectiveOrder(s)
 	name := orderNames[id]
 	if name == "" {
 		name = id
 	}
-	if meta := s.Status.Metadata; meta != nil {
+	if meta := s.GetMetadata(); meta != nil {
 		for _, st := range meta.SeasonTypes {
-			if st.ID == id {
+			if st.GetId() == id {
 				name = st.Name
 			}
 		}
@@ -157,16 +163,16 @@ const ExtendedReadTimeout = 2 * time.Second
 // extended-metadata document (pkg/metadata/extended). A missing document,
 // or one that cannot be read, is no people -- never an error: Plex should
 // still get everything else.
-func (h *handler) enrichExtended(ctx context.Context, u urls, md *Metadata, kind mediakind.Kind, uid types.UID, idx *projection.Index) {
+func (h *handler) enrichExtended(ctx context.Context, u urls, md *Metadata, kind mediakind.Kind, uid string, idx *projection.Index) {
 	h.enrichExtendedWith(ctx, u, md, kind, uid, idx, h.seriesCast())
 }
 
 // seriesCast reads a series' cast from its extended document, once per
 // series for the reader's life: an episode listing's episodes share it.
-func (h *handler) seriesCast() func(ctx context.Context, series types.UID) []extended.Person {
+func (h *handler) seriesCast() func(ctx context.Context, series string) []extended.Person {
 	var mu sync.Mutex
-	cache := map[types.UID][]extended.Person{}
-	return func(ctx context.Context, series types.UID) []extended.Person {
+	cache := map[string][]extended.Person{}
+	return func(ctx context.Context, series string) []extended.Person {
 		mu.Lock()
 		ps, seen := cache[series]
 		mu.Unlock()
@@ -191,8 +197,8 @@ func (h *handler) seriesCast() func(ctx context.Context, series types.UID) []ext
 // episode's guest stars and crew; Cyberpunk: Edgerunners' episodes list
 // producers alone, 2026-10-21) carries its show's cast, as Plex's own
 // agent shows it.
-func (h *handler) enrichExtendedWith(ctx context.Context, u urls, md *Metadata, kind mediakind.Kind, uid types.UID, idx *projection.Index,
-	seriesCast func(context.Context, types.UID) []extended.Person,
+func (h *handler) enrichExtendedWith(ctx context.Context, u urls, md *Metadata, kind mediakind.Kind, uid string, idx *projection.Index,
+	seriesCast func(context.Context, string) []extended.Person,
 ) {
 	if h.opts.Extended == nil {
 		return
@@ -223,7 +229,7 @@ func (h *handler) enrichExtendedWith(ctx context.Context, u urls, md *Metadata, 
 	}
 	md.Role = people(doc.Role, false)
 	if len(md.Role) == 0 && kind == mediakind.Episode && md.GrandparentRatingKey != "" && seriesCast != nil {
-		md.Role = people(seriesCast(rctx, types.UID(md.GrandparentRatingKey)), false)
+		md.Role = people(seriesCast(rctx, md.GrandparentRatingKey), false)
 	}
 	md.Director = people(doc.Director, true)
 	md.Writer = people(doc.Writer, true)
@@ -270,7 +276,7 @@ func (h *handler) enrichEpisodes(ctx context.Context, u urls, items []Metadata, 
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			h.enrichExtendedWith(ctx, u, md, mediakind.Episode, types.UID(md.RatingKey), idx, cast)
+			h.enrichExtendedWith(ctx, u, md, mediakind.Episode, md.RatingKey, idx, cast)
 		}()
 	}
 	wg.Wait()
@@ -282,15 +288,15 @@ func (h *handler) enrichEpisodes(ctx context.Context, u urls, items []Metadata, 
 func similarGuid(u urls, s extended.Similar, idx *projection.Index) string {
 	if s.TmdbID != 0 {
 		if obj, ok := idx.ByTMDB(mediakind.Movie, s.TmdbID); ok {
-			if m, ok := obj.(*catalogv1.Movie); ok {
-				return u.guid(moviesRoot.identifier, metadataTypeMovie, RatingKey(m.UID), moviePlexID(m))
+			if m, ok := obj.(*pb.Movie); ok {
+				return u.guid(moviesRoot.identifier, metadataTypeMovie, RatingKey(m.GetUid()), moviePlexID(m))
 			}
 		}
 		return "tmdb://" + strconv.FormatInt(s.TmdbID, 10)
 	}
 	if s.TvdbID != 0 {
 		if sr, ok := idx.ByTVDB(s.TvdbID); ok {
-			return u.guid(tvRoot.identifier, metadataTypeShow, RatingKey(sr.UID), seriesPlexID(sr))
+			return u.guid(tvRoot.identifier, metadataTypeShow, RatingKey(sr.GetUid()), seriesPlexID(sr))
 		}
 		return "tvdb://" + strconv.FormatInt(s.TvdbID, 10)
 	}
@@ -302,7 +308,7 @@ func similarGuid(u urls, s extended.Similar, idx *projection.Index) string {
 // data then (spec 2026-09-30 §5.5). An id clustarr never advertises -- one
 // left from the show's previous agent, or Plex's own -- is answered with
 // the stored order, rather than a show with no seasons.
-func (u urls) otherOrder(s *catalogv1.Series) bool {
+func (u urls) otherOrder(s *pb.Series) bool {
 	_, known := orderNames[u.episodeOrder]
-	return known && u.episodeOrder != string(effectiveOrder(s))
+	return known && u.episodeOrder != effectiveOrder(s)
 }

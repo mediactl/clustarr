@@ -23,9 +23,7 @@ import (
 	"net/http"
 	"slices"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/trailers"
@@ -57,7 +55,7 @@ type Options struct {
 	// clustarr-metadata-extended bucket (pkg/metadata/extended); ok is false
 	// when the item has no document. Nil reads none. ui/ is handed this
 	// closure, never a KV handle, so it cannot write (TestUINeverWrites).
-	Extended func(ctx context.Context, kind mediakind.Kind, uid types.UID) (doc extended.Doc, ok bool, err error)
+	Extended func(ctx context.Context, kind mediakind.Kind, uid string) (doc extended.Doc, ok bool, err error)
 
 	// PhotoURL is the URL PMS is given for a provider-hosted image: the
 	// image's own public URL, or "" for one it may not have (the ui's
@@ -94,14 +92,14 @@ type Options struct {
 	// /art for it in a format PMS decodes ([projection.ArtNoWebP]): PMS keeps
 	// the bytes it downloads, and its UltraBlur processor decodes no WebP.
 	// Nil asks for none.
-	ArtContentType func(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType) string
+	ArtContentType func(kind mediakind.Kind, uid string, t string) string
 
 	// Compact is the digest of the compact twin of a movie's or a series'
 	// poster, false when it has none: the compact overlay when overlaid
 	// (the poster Plex holds is the overlay), else the compact poster. It
 	// is what the pairing list (CompactPostersPath) is built from. Nil
 	// lists nothing.
-	Compact func(kind mediakind.Kind, uid types.UID, overlaid bool) (digest string, ok bool)
+	Compact func(kind mediakind.Kind, uid string, overlaid bool) (digest string, ok bool)
 
 	// MusicProvider also serves the music and audiobook roots, /plex/music
 	// and /plex/audiobooks (`--plex-music-provider`; 2026-11-10 design
@@ -222,9 +220,9 @@ func (r rootDef) declares(t int) bool {
 // the same numbers, so the type alone cannot tell them apart.
 func (r rootDef) serves(obj any) bool {
 	switch obj.(type) {
-	case *catalogv1.Artist, *catalogv1.Album:
+	case *pb.Artist, *pb.Album:
 		return r.music && !r.audiobooks
-	case *catalogv1.Author, *catalogv1.Audiobook:
+	case *pb.Author, *pb.Audiobook:
 		return r.audiobooks
 	default:
 		return r.declares(providerType(obj))

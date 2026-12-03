@@ -23,7 +23,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -31,28 +30,27 @@ import (
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
-// ArtURL builds the exact route ui/art.go's handleArt serves, with the
+// ArtPath builds the exact route ui/art.go's handleArt serves, with the
 // digest carried as ?v so a cache can tell a fresh link from a stale one.
-func TestArtURL(t *testing.T) {
-	got := projection.ArtURL(mediakind.Movie, types.UID("11111111-1111-1111-1111-111111111111"),
-		catalogv1.ImageTypePoster, "deadbeef")
+func TestArtPath(t *testing.T) {
+	got := projection.ArtPath(string(mediakind.Movie), "11111111-1111-1111-1111-111111111111", projection.ImagePoster, "deadbeef")
 	require.Equal(t, "/art/movie/11111111-1111-1111-1111-111111111111/poster?v=deadbeef", got)
 }
 
-// TestArtURLVariesByEveryPart: two calls differing in only one part of the
+// TestArtPathVariesByEveryPart: two calls differing in only one part of the
 // path or the digest never collide, since handleArt keys strictly on
 // kind/uid/type and compares ?v against the digest it actually served.
 func TestArtURLVariesByEveryPart(t *testing.T) {
-	base := projection.ArtURL(mediakind.Movie, "uid", catalogv1.ImageTypePoster, "digest")
-	require.NotEqual(t, base, projection.ArtURL(mediakind.Series, "uid", catalogv1.ImageTypePoster, "digest"))
-	require.NotEqual(t, base, projection.ArtURL(mediakind.Movie, "other-uid", catalogv1.ImageTypePoster, "digest"))
-	require.NotEqual(t, base, projection.ArtURL(mediakind.Movie, "uid", catalogv1.ImageTypeFanart, "digest"))
-	require.NotEqual(t, base, projection.ArtURL(mediakind.Movie, "uid", catalogv1.ImageTypePoster, "other-digest"))
+	base := projection.ArtPath(string(mediakind.Movie), "uid", projection.ImagePoster, "digest")
+	require.NotEqual(t, base, projection.ArtPath(string(mediakind.Series), "uid", projection.ImagePoster, "digest"))
+	require.NotEqual(t, base, projection.ArtPath(string(mediakind.Movie), "other-uid", projection.ImagePoster, "digest"))
+	require.NotEqual(t, base, projection.ArtPath(string(mediakind.Movie), "uid", projection.ImageFanart, "digest"))
+	require.NotEqual(t, base, projection.ArtPath(string(mediakind.Movie), "uid", projection.ImagePoster, "other-digest"))
 }
 
 // TestLibraryPosterPrefersOverlayOverArtworkOnMovieAndSeries: when the
 // renderer has written status.overlay (Movie and Series only, spec §B.3),
-// the card's Poster is the overlay's ArtURL, not the plain status.artwork
+// the card's Poster is the overlay's ArtPath, not the plain status.artwork
 // poster entry's -- a viewer sees the rating badge, not the bare original.
 func TestLibraryPosterPrefersOverlayOverArtworkOnMovieAndSeries(t *testing.T) {
 	movie := &catalogv1.Movie{
@@ -103,9 +101,9 @@ func TestLibraryPosterPrefersOverlayOverArtworkOnMovieAndSeries(t *testing.T) {
 	}
 
 	require.Equal(t,
-		projection.ArtURL(mediakind.Movie, "arrival-uid", catalogv1.ImageTypePoster, "overlay-digest"),
+		projection.ArtPath(string(mediakind.Movie), "arrival-uid", projection.ImagePoster, "overlay-digest"),
 		byName["arrival"].Poster, "the overlay, not the plain artwork entry")
 	require.Equal(t,
-		projection.ArtURL(mediakind.Series, "andor-uid", catalogv1.ImageTypePoster, "series-overlay-digest"),
+		projection.ArtPath(string(mediakind.Series), "andor-uid", projection.ImagePoster, "series-overlay-digest"),
 		byName["andor"].Poster, "the overlay, not the plain artwork entry")
 }

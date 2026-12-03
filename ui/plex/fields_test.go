@@ -30,7 +30,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -48,19 +47,19 @@ func photoURL(src string) string {
 
 // newFullHandler is newTestHandler with the extended-metadata read and the
 // photo proxy wired, as ui/routes.go wires them.
-func newFullHandler(t *testing.T, ext func(context.Context, mediakind.Kind, types.UID) (extended.Doc, bool, error), objs ...client.Object) http.Handler {
+func newFullHandler(t *testing.T, ext func(context.Context, mediakind.Kind, string) (extended.Doc, bool, error), objs ...client.Object) http.Handler {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
 	return plex.Handler(plex.Options{
 		ExternalURL: externalURLFixture,
-		Index:       func(ctx context.Context) (*projection.Index, error) { return projection.BuildIndex(ctx, c) },
+		Index:       indexOver(t, c, projection.IndexOptions{}),
 		Extended:    ext,
 		PhotoURL:    photoURL,
 	})
 }
 
-func docs(m map[types.UID]extended.Doc) func(context.Context, mediakind.Kind, types.UID) (extended.Doc, bool, error) {
-	return func(_ context.Context, _ mediakind.Kind, uid types.UID) (extended.Doc, bool, error) {
+func docs(m map[string]extended.Doc) func(context.Context, mediakind.Kind, string) (extended.Doc, bool, error) {
+	return func(_ context.Context, _ mediakind.Kind, uid string) (extended.Doc, bool, error) {
 		d, ok := m[uid]
 		return d, ok, nil
 	}
@@ -90,7 +89,7 @@ func TestMovieEmitsTheFullMetadataFields(t *testing.T) {
 	m.Status.Metadata.Adult = true
 	m.Status.Metadata.Certification = "15"
 	remake := fixtureMovieRemake() // tmdb 9001, in the catalog
-	h := newFullHandler(t, docs(map[types.UID]extended.Doc{m.UID: {
+	h := newFullHandler(t, docs(map[string]extended.Doc{string(m.UID): {
 		Role:     []extended.Person{{Name: "Tom Cullen", Character: "Russell", Order: 0, Photo: "https://image.tmdb.org/t/p/w185/tom.jpg"}},
 		Director: []extended.Person{{Name: "Andrew Haigh", Job: "Director"}},
 		Writer:   []extended.Person{{Name: "Andrew Haigh", Job: "Screenplay"}},
@@ -129,7 +128,7 @@ func TestShowEmitsNetworksAndItsStoredSeasonType(t *testing.T) {
 	for _, e := range eps {
 		objs = append(objs, e)
 	}
-	h := newFullHandler(t, docs(map[types.UID]extended.Doc{s.UID: {Role: []extended.Person{{Name: "Jane Doe", Character: "Mayor"}}}}), objs...)
+	h := newFullHandler(t, docs(map[string]extended.Doc{string(s.UID): {Role: []extended.Person{{Name: "Jane Doe", Character: "Mayor"}}}}), objs...)
 
 	md := metadataOf(t, h, "/plex/tv/library/metadata/"+string(s.UID))
 	assert.Equal(t, []any{map[string]any{"tag": "AMC"}, map[string]any{"tag": "AMC+"}}, md["Network"])
@@ -149,12 +148,12 @@ func TestSeasonUsesItsOwnPosterAndSpecialsIsNamed(t *testing.T) {
 	}
 	h := newFullHandler(t, nil, objs...)
 
-	md := metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 1))
+	md := metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(string(s.UID), 1))
 	assert.Equal(t, photoURL("https://artworks.thetvdb.com/s1.jpg"), md["thumb"])
 	assert.NotEmpty(t, md["parentArt"])
 	assert.NotEqual(t, md["thumb"], md["parentThumb"], "the season's own poster, not the series'")
 
-	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 0))
+	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(string(s.UID), 0))
 	assert.Equal(t, "Specials", md["title"])
 	assert.Equal(t, md["parentThumb"], md["thumb"], "no season poster: the series'")
 }
@@ -188,9 +187,9 @@ func TestEpisodeEmitsItsTVDBGuidAndItsPeople(t *testing.T) {
 		objs = append(objs, e)
 	}
 	asked := map[mediakind.Kind]int{}
-	ext := func(_ context.Context, kind mediakind.Kind, uid types.UID) (extended.Doc, bool, error) {
+	ext := func(_ context.Context, kind mediakind.Kind, uid string) (extended.Doc, bool, error) {
 		asked[kind]++
-		if uid != eps[0].UID {
+		if uid != string(eps[0].UID) {
 			return extended.Doc{}, false, nil
 		}
 		return extended.Doc{
@@ -230,15 +229,15 @@ func TestEpisodesCarryTheirPeopleWhereverTheirSeasonListsThem(t *testing.T) {
 		Director: []extended.Person{{Name: "Keith Boak", Job: "Director"}},
 		Writer:   []extended.Person{{Name: "Russell T Davies", Job: "Writer"}},
 	}
-	h := newFullHandler(t, docs(map[types.UID]extended.Doc{eps[0].UID: people}), objs...)
-	season := plex.SeasonKey(s.UID, eps[0].Spec.SeasonNumber)
+	h := newFullHandler(t, docs(map[string]extended.Doc{string(eps[0].UID): people}), objs...)
+	season := plex.SeasonKey(string(s.UID), eps[0].Spec.SeasonNumber)
 
 	assertPeople := func(t *testing.T, where string, items []any) {
 		t.Helper()
 		var found bool
 		for _, it := range items {
 			md := it.(map[string]any)
-			if md["ratingKey"] != plex.RatingKey(eps[0].UID) {
+			if md["ratingKey"] != plex.RatingKey(string(eps[0].UID)) {
 				assert.NotContains(t, md, "Director", "%s: an episode with no document has no people", where)
 				continue
 			}
@@ -257,7 +256,7 @@ func TestEpisodesCarryTheirPeopleWhereverTheirSeasonListsThem(t *testing.T) {
 
 	for _, path := range []string{
 		"/plex/tv/library/metadata/" + season + "/children",
-		"/plex/tv/library/metadata/" + plex.RatingKey(s.UID) + "/grandchildren",
+		"/plex/tv/library/metadata/" + plex.RatingKey(string(s.UID)) + "/grandchildren",
 	} {
 		rec := getJSON(t, h, path)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -273,9 +272,9 @@ func TestEpisodesCarryTheirPeopleWhereverTheirSeasonListsThem(t *testing.T) {
 
 func TestNoExtendedDocMeansNoPeopleAndAnErrorIsNotAFailure(t *testing.T) {
 	m := fixtureMovie()
-	for name, ext := range map[string]func(context.Context, mediakind.Kind, types.UID) (extended.Doc, bool, error){
+	for name, ext := range map[string]func(context.Context, mediakind.Kind, string) (extended.Doc, bool, error){
 		"absent": docs(nil),
-		"error": func(context.Context, mediakind.Kind, types.UID) (extended.Doc, bool, error) {
+		"error": func(context.Context, mediakind.Kind, string) (extended.Doc, bool, error) {
 			return extended.Doc{}, false, errors.New("nats: timeout")
 		},
 		"unwired": nil,
@@ -293,7 +292,7 @@ func TestNoExtendedDocMeansNoPeopleAndAnErrorIsNotAFailure(t *testing.T) {
 func TestTheExtendedReadHasADeadlineOfItsOwn(t *testing.T) {
 	m := fixtureMovie()
 	var deadline time.Duration
-	ext := func(ctx context.Context, _ mediakind.Kind, _ types.UID) (extended.Doc, bool, error) {
+	ext := func(ctx context.Context, _ mediakind.Kind, _ string) (extended.Doc, bool, error) {
 		dl, ok := ctx.Deadline()
 		if ok {
 			deadline = time.Until(dl)
@@ -441,19 +440,19 @@ func TestSeasonIsTitledByItsOwnName(t *testing.T) {
 		objs = append(objs, e)
 	}
 	h := newFullHandler(t, nil, objs...)
-	md := metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 1))
+	md := metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(string(s.UID), 1))
 	assert.Equal(t, "Book 1: Water", md["title"], "the aired order's title, the series' order")
 	assert.EqualValues(t, 1, md["index"], "the number stays the index")
-	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 2))
+	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(string(s.UID), 2))
 	assert.Equal(t, "Book 2: Earth", md["title"])
 	md = metadataOf(t, h, "/plex/tv/library/metadata/"+string(eps[0].UID))
 	assert.Equal(t, "Book 1: Water", md["parentTitle"])
 
 	s.Spec.EpisodeOrder = catalogv1.EpisodeOrderDVD
 	h = newFullHandler(t, nil, objs...)
-	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 1))
+	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(string(s.UID), 1))
 	assert.Equal(t, "Book One (DVD)", md["title"], "the series' own order's title")
-	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 2))
+	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(string(s.UID), 2))
 	assert.Equal(t, "Book 2: Earth", md["title"], "no DVD title: the aired order's")
 }
 
@@ -478,10 +477,10 @@ func TestSeasonAndEpisodeTakeTheImageSetsOverrides(t *testing.T) {
 		objs = append(objs, e)
 	}
 	h := newFullHandler(t, nil, objs...)
-	md := metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 1))
+	md := metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(string(s.UID), 1))
 	assert.Equal(t, photoURL("https://api.mediux.pro/assets/s1"), md["thumb"], "the set's season poster, not TheTVDB's")
 	assert.Equal(t, photoURL("https://api.mediux.pro/assets/s1-bg"), md["art"], "the set's season background, not the series'")
-	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 2))
+	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(string(s.UID), 2))
 	assert.Equal(t, photoURL("https://artworks.thetvdb.com/s2.jpg"), md["thumb"], "a season the set does not name keeps TheTVDB's")
 	assert.NotEqual(t, photoURL("https://api.mediux.pro/assets/s1-bg"), md["art"])
 	var first *catalogv1.Episode
@@ -508,15 +507,15 @@ func TestEpisodeWithoutItsOwnCastCarriesTheShows(t *testing.T) {
 		objs = append(objs, e)
 	}
 	seriesCast := []extended.Person{{Name: "KENN", Character: "David Martinez"}, {Name: "Aoi Yuki", Character: "Lucy"}}
-	d := map[types.UID]extended.Doc{
-		s.UID:      {Role: seriesCast},
-		eps[0].UID: {Producer: []extended.Person{{Name: "Rafal Jaki", Job: "Executive Producer"}}},
-		eps[1].UID: {Role: []extended.Person{{Name: "Guest", Character: "Someone"}}},
+	d := map[string]extended.Doc{
+		string(s.UID):      {Role: seriesCast},
+		string(eps[0].UID): {Producer: []extended.Person{{Name: "Rafal Jaki", Job: "Executive Producer"}}},
+		string(eps[1].UID): {Role: []extended.Person{{Name: "Guest", Character: "Someone"}}},
 	}
 	reads := map[mediakind.Kind]int{}
 	var mu sync.Mutex
 	read := docs(d)
-	counting := func(ctx context.Context, kind mediakind.Kind, uid types.UID) (extended.Doc, bool, error) {
+	counting := func(ctx context.Context, kind mediakind.Kind, uid string) (extended.Doc, bool, error) {
 		mu.Lock()
 		reads[kind]++
 		mu.Unlock()
@@ -533,7 +532,7 @@ func TestEpisodeWithoutItsOwnCastCarriesTheShows(t *testing.T) {
 	mu.Lock()
 	reads = map[mediakind.Kind]int{}
 	mu.Unlock()
-	season := metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 1)+"?includeChildren=1")
+	season := metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(string(s.UID), 1)+"?includeChildren=1")
 	children := season["Children"].(map[string]any)["Metadata"].([]any)
 	assert.GreaterOrEqual(t, len(children), 2)
 	for _, c := range children {
@@ -567,9 +566,9 @@ func TestAChosenImageSetServesSeasonsBelowThePastedOne(t *testing.T) {
 		objs = append(objs, e)
 	}
 	h := newFullHandler(t, nil, objs...)
-	md := metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 1))
+	md := metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(string(s.UID), 1))
 	assert.Equal(t, photoURL("https://theposterdb.com/api/assets/s1"), md["thumb"], "the pasted set's season poster wins")
-	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(s.UID, 2))
+	md = metadataOf(t, h, "/plex/tv/library/metadata/"+plex.SeasonKey(string(s.UID), 2))
 	assert.Equal(t, photoURL("https://images.mediux.io/assets/s2?key=jpg"), md["thumb"], "the chosen set's where nothing was pasted")
 	for _, e := range eps {
 		if e.Spec.SeasonNumber == 1 && e.Spec.EpisodeNumber == 1 {

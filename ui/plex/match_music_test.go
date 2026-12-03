@@ -187,6 +187,39 @@ func TestMatchAudiobookRoot(t *testing.T) {
 	require.Equal(t, []string{plex.PartKey(audiobookUID, 2)}, matchedRatingKeys(t, rec.Body.Bytes()), "a part by its chapter's title")
 }
 
+// TestAPartIsPlacedByTheAudiobooksFileList: a file the importer gave no
+// part index is still the part its place in the Audiobook's file list
+// says, so the list must reach the provider through the data service.
+func TestAPartIsPlacedByTheAudiobooksFileList(t *testing.T) {
+	objs := []client.Object{fixtureAuthor(), fixtureAudiobook()}
+	for _, f := range fixtureAudiobookFiles() {
+		f.Spec.PartIndex = 0
+		objs = append(objs, f)
+	}
+	h := newMusicHandler(t, externalURLFixture, objs...)
+	rec := postJSON(t, h, "/plex/audiobooks/library/metadata/matches", map[string]any{
+		"type": 10, "filename": "The Long Dock (2020)/The Long Dock - Part 02.m4b",
+	})
+	require.Equal(t, []string{plex.PartKey(audiobookUID, 2)}, matchedRatingKeys(t, rec.Body.Bytes()))
+}
+
+// TestATrackIsPlacedByItsFileRef: a file the importer named no recording
+// for is still the track whose fileRef names it, so the track's file must
+// reach the provider through the data service.
+func TestATrackIsPlacedByItsFileRef(t *testing.T) {
+	file := fixtureAlbumFile()
+	file.Spec.MediaRef.Track = ""
+	objs := []client.Object{fixtureArtist(), file}
+	for _, al := range fixtureAlbums() {
+		objs = append(objs, al)
+	}
+	h := newMusicHandler(t, externalURLFixture, objs...)
+	rec := postJSON(t, h, "/plex/music/library/metadata/matches", map[string]any{
+		"type": 10, "filename": "Low Water (2016)/01 - The Tide Comes In.flac",
+	})
+	require.Equal(t, []string{plex.TrackKey(albumUID, recording1)}, matchedRatingKeys(t, rec.Body.Bytes()))
+}
+
 // TestMusicRootsServeOnlyTheirOwnKinds: both music roots declare 8, 9 and
 // 10, so the type alone cannot tell an Artist from an Author; each root
 // still answers only its own kinds, on every route, and neither answers a

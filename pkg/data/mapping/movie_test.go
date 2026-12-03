@@ -271,3 +271,19 @@ func TestAnItemSaysTheFileItNames(t *testing.T) {
 	assert.Equal(t, "heat-a", Issues.Message(i).GetState().GetFile())
 	assert.Nil(t, Movies.Message(&catalogv1.Movie{}).GetState().File, "none named")
 }
+
+// An album's track says the file that holds it, and an audiobook the files
+// of its parts in the order they play.
+func TestTracksAndPartsSayTheirFiles(t *testing.T) {
+	file := "ok-computer-01"
+	al := &catalogv1.Album{ObjectMeta: metav1.ObjectMeta{Name: "ok-computer"}}
+	al.Status.Tracks = []catalogv1.Track{{Number: 1, Title: "Airbag", FileRef: &file}, {Number: 2, Title: "Paranoid Android"}}
+	tracks := Albums.Message(al).GetTracks()
+	require.Len(t, tracks, 2)
+	assert.Equal(t, "ok-computer-01", tracks[0].GetFile())
+	assert.Nil(t, tracks[1].File, "a track no file holds names none")
+
+	ab := &catalogv1.Audiobook{ObjectMeta: metav1.ObjectMeta{Name: "dune"}}
+	ab.Status.FileRefs = []string{"dune-part-1", "dune-part-2"}
+	assert.Equal(t, []string{"dune-part-1", "dune-part-2"}, Audiobooks.Message(ab).GetState().GetFiles())
+}

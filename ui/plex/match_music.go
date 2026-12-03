@@ -23,7 +23,7 @@ import (
 	"slices"
 	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/release"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -121,36 +121,36 @@ func unique[T any](cands []T, manual bool) []T {
 
 // artistNames are the names an Artist is known by: its name, sort name and
 // aliases.
-func artistNames(a *catalogv1.Artist) []string {
-	md := a.Status.Metadata
+func artistNames(a *pb.Artist) []string {
+	md := a.GetMetadata()
 	if md == nil {
 		return nil
 	}
 	return append([]string{md.Name, md.SortName}, md.Aliases...)
 }
 
-func artistName(a *catalogv1.Artist) string {
-	if a.Status.Metadata == nil {
+func artistName(a *pb.Artist) string {
+	if a.GetMetadata() == nil {
 		return ""
 	}
-	return a.Status.Metadata.Name
+	return a.GetMetadata().Name
 }
 
 // artistsNamed are the Artists whose name, sort name or an alias
 // normalises to title, by name then UID.
-func artistsNamed(idx *projection.Index, title string) []*catalogv1.Artist {
+func artistsNamed(idx *projection.Index, title string) []*pb.Artist {
 	norm := nameNorm(title)
-	var out []*catalogv1.Artist
+	var out []*pb.Artist
 	for _, a := range idx.Artists() {
 		if nameMatches(norm, artistNames(a)...) {
 			out = append(out, a)
 		}
 	}
-	slices.SortFunc(out, func(a, b *catalogv1.Artist) int {
+	slices.SortFunc(out, func(a, b *pb.Artist) int {
 		if c := cmp.Compare(artistName(a), artistName(b)); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.UID, b.UID)
+		return cmp.Compare(a.GetUid(), b.GetUid())
 	})
 	return out
 }
@@ -160,16 +160,16 @@ func artistsNamed(idx *projection.Index, title string) []*catalogv1.Artist {
 // title against every Artist's names. A manual match lists the file's
 // artist first and the title's candidates after it, as the video roots'
 // Fix Match does.
-func matchArtists(idx *projection.Index, req matchRequest, manual bool) []*catalogv1.Artist {
+func matchArtists(idx *projection.Index, req matchRequest, manual bool) []*pb.Artist {
 	if a, ok := artistByGuid(idx, req.Guid); ok {
-		return []*catalogv1.Artist{a}
+		return []*pb.Artist{a}
 	}
-	var fileArtist *catalogv1.Artist
+	var fileArtist *pb.Artist
 	if al, _, ok := albumByFile(idx, req.Filename); ok {
-		if a, ok := idx.ArtistOfAlbum(al.UID); ok {
+		if a, ok := idx.ArtistOfAlbum(al.GetUid()); ok {
 			fileArtist = a
 			if !manual {
-				return []*catalogv1.Artist{a}
+				return []*pb.Artist{a}
 			}
 		}
 	}
@@ -181,7 +181,7 @@ func matchArtists(idx *projection.Index, req matchRequest, manual bool) []*catal
 }
 
 // artistByGuid resolves a match request's "mbid://<artist MBID>" guid.
-func artistByGuid(idx *projection.Index, guid string) (*catalogv1.Artist, bool) {
+func artistByGuid(idx *projection.Index, guid string) (*pb.Artist, bool) {
 	scheme, id, ok := splitGuid(guid)
 	if !ok || scheme != "mbid" {
 		return nil, false
@@ -190,13 +190,13 @@ func artistByGuid(idx *projection.Index, guid string) (*catalogv1.Artist, bool) 
 	if !ok {
 		return nil, false
 	}
-	a, ok := obj.(*catalogv1.Artist)
+	a, ok := obj.(*pb.Artist)
 	return a, ok
 }
 
 // albumByGuid resolves a match request's "mbid://<release-group MBID>"
 // guid.
-func albumByGuid(idx *projection.Index, guid string) (*catalogv1.Album, bool) {
+func albumByGuid(idx *projection.Index, guid string) (*pb.Album, bool) {
 	scheme, id, ok := splitGuid(guid)
 	if !ok || scheme != "mbid" {
 		return nil, false
@@ -205,7 +205,7 @@ func albumByGuid(idx *projection.Index, guid string) (*catalogv1.Album, bool) {
 	if !ok {
 		return nil, false
 	}
-	al, ok := obj.(*catalogv1.Album)
+	al, ok := obj.(*pb.Album)
 	return al, ok
 }
 
@@ -215,28 +215,28 @@ func albumByGuid(idx *projection.Index, guid string) (*catalogv1.Album, bool) {
 // (the recording), else as the track whose fileRef names it. Two files
 // resolving to two Albums answer nothing; two tracks of one Album answer
 // the Album alone.
-func albumByFile(idx *projection.Index, filename string) (*catalogv1.Album, *catalogv1.Track, bool) {
-	var album *catalogv1.Album
-	var track *catalogv1.Track
+func albumByFile(idx *projection.Index, filename string) (*pb.Album, *pb.Track, bool) {
+	var album *pb.Album
+	var track *pb.Track
 	ambiguousTrack := false
 	for _, f := range filesFor(idx, filename, mediakind.Album) {
-		al, ok := idx.AlbumByName(f.Namespace, f.Spec.MediaRef.Name)
+		al, ok := idx.AlbumByName(idx.Namespace(), f.GetMedia().Name)
 		if !ok {
 			continue
 		}
-		if album != nil && album.UID != al.UID {
+		if album != nil && album.GetUid() != al.GetUid() {
 			return nil, nil, false
 		}
 		album = al
-		tr := trackByRecording(al, f.Spec.MediaRef.Track)
+		tr := trackByRecording(al, f.GetMedia().Track)
 		if tr == nil {
-			tr = trackByFileRef(al, f.Name)
+			tr = trackByFileRef(al, f.GetId())
 		}
 		switch {
 		case tr == nil:
 		case track == nil:
 			track = tr
-		case track.RecordingID != tr.RecordingID:
+		case track.RecordingId != tr.RecordingId:
 			ambiguousTrack = true
 		}
 	}
@@ -247,10 +247,10 @@ func albumByFile(idx *projection.Index, filename string) (*catalogv1.Album, *cat
 }
 
 // trackByFileRef is the Album's track whose fileRef names the MediaFile.
-func trackByFileRef(al *catalogv1.Album, fileName string) *catalogv1.Track {
-	for i := range al.Status.Tracks {
-		if ref := al.Status.Tracks[i].FileRef; ref != nil && *ref == fileName {
-			return &al.Status.Tracks[i]
+func trackByFileRef(al *pb.Album, fileName string) *pb.Track {
+	for _, tr := range al.GetTracks() {
+		if tr.File != nil && tr.GetFile() == fileName {
+			return tr
 		}
 	}
 	return nil
@@ -258,21 +258,21 @@ func trackByFileRef(al *catalogv1.Album, fileName string) *catalogv1.Track {
 
 // albumTitles are the names an Album is known by: its title, with and
 // without its disambiguation.
-func albumTitles(al *catalogv1.Album) []string {
-	if al.Status.Metadata == nil {
+func albumTitles(al *pb.Album) []string {
+	if al.GetMetadata() == nil {
 		return nil
 	}
-	return []string{al.Status.Metadata.Title}
+	return []string{al.GetMetadata().Title}
 }
 
 // albumsNamed are the Albums among pool whose title normalises to title,
 // within one year of year when one is given (strict: a year off by more
 // is refused, as the video roots refuse it for an automatic match), by
 // year tier then title then UID.
-func albumsNamed(pool []*catalogv1.Album, title string, year int32, strict bool) []*catalogv1.Album {
+func albumsNamed(pool []*pb.Album, title string, year int32, strict bool) []*pb.Album {
 	norm := nameNorm(title)
 	type candidate struct {
-		album *catalogv1.Album
+		album *pb.Album
 		tier  int
 	}
 	var cands []candidate
@@ -281,7 +281,7 @@ func albumsNamed(pool []*catalogv1.Album, title string, year int32, strict bool)
 			continue
 		}
 		var y int32
-		if md := al.Status.Metadata; md != nil {
+		if md := al.GetMetadata(); md != nil {
 			y = yearOf(md.ReleaseDate)
 		}
 		tier := yearTier(y, year)
@@ -297,9 +297,9 @@ func albumsNamed(pool []*catalogv1.Album, title string, year int32, strict bool)
 		if c := cmp.Compare(albumTitle(a.album), albumTitle(b.album)); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.album.UID, b.album.UID)
+		return cmp.Compare(a.album.GetUid(), b.album.GetUid())
 	})
-	out := make([]*catalogv1.Album, 0, len(cands))
+	out := make([]*pb.Album, 0, len(cands))
 	for i, c := range cands {
 		if !strict || i == 0 || c.tier == cands[0].tier {
 			out = append(out, c.album)
@@ -308,22 +308,22 @@ func albumsNamed(pool []*catalogv1.Album, title string, year int32, strict bool)
 	return out
 }
 
-func albumTitle(al *catalogv1.Album) string {
-	if al.Status.Metadata == nil {
+func albumTitle(al *pb.Album) string {
+	if al.GetMetadata() == nil {
 		return ""
 	}
-	return al.Status.Metadata.Title
+	return al.GetMetadata().Title
 }
 
 // albumPool is the Albums an album match searches: the albums of the
 // Artists parentTitle names when it names any (design §7.3: "the artist
 // resolved first narrows the albums"), else every Album.
-func albumPool(idx *projection.Index, artistTitle string) []*catalogv1.Album {
+func albumPool(idx *projection.Index, artistTitle string) []*pb.Album {
 	if artistTitle != "" {
 		if artists := artistsNamed(idx, artistTitle); len(artists) > 0 {
-			var pool []*catalogv1.Album
+			var pool []*pb.Album
 			for _, a := range artists {
-				pool = append(pool, idx.AlbumsOf(a.UID)...)
+				pool = append(pool, idx.AlbumsOf(a.GetUid())...)
 			}
 			return pool
 		}
@@ -334,13 +334,13 @@ func albumPool(idx *projection.Index, artistTitle string) []*catalogv1.Album {
 // matchAlbums is type 9 on the music root (design §7.3): a "mbid://"
 // release-group guid, else the file, else parentTitle (the artist) and
 // title (the album) with the year within one of the release date.
-func matchAlbums(idx *projection.Index, req matchRequest, manual bool) []*catalogv1.Album {
+func matchAlbums(idx *projection.Index, req matchRequest, manual bool) []*pb.Album {
 	if al, ok := albumByGuid(idx, req.Guid); ok {
-		return []*catalogv1.Album{al}
+		return []*pb.Album{al}
 	}
 	fileAlbum, _, byFile := albumByFile(idx, req.Filename)
 	if byFile && !manual {
-		return []*catalogv1.Album{fileAlbum}
+		return []*pb.Album{fileAlbum}
 	}
 	albums := unique(albumsNamed(albumPool(idx, req.ParentTitle), req.Title, req.Year, !manual), manual)
 	if byFile {
@@ -354,7 +354,7 @@ func matchAlbums(idx *projection.Index, req matchRequest, manual bool) []*catalo
 // parentTitle (the album) resolve the album, and parentIndex (the disc)
 // with index (the track number) pick the track, else the title against the
 // tracks' titles. One track or none.
-func matchTrack(idx *projection.Index, req matchRequest) (*catalogv1.Album, *catalogv1.Track) {
+func matchTrack(idx *projection.Index, req matchRequest) (*pb.Album, *pb.Track) {
 	if al, tr, ok := albumByFile(idx, req.Filename); ok && tr != nil {
 		return al, tr
 	}
@@ -376,10 +376,9 @@ func matchTrack(idx *projection.Index, req matchRequest) (*catalogv1.Album, *cat
 
 // trackByNumber is the Album's track numbered n on disc (any disc when
 // nil), nil when none or more than one is.
-func trackByNumber(al *catalogv1.Album, disc *int32, n int32) *catalogv1.Track {
-	var found *catalogv1.Track
-	for i := range al.Status.Tracks {
-		tr := &al.Status.Tracks[i]
+func trackByNumber(al *pb.Album, disc *int32, n int32) *pb.Track {
+	var found *pb.Track
+	for _, tr := range al.GetTracks() {
 		if tr.Number != n || (disc != nil && tr.Medium != *disc) {
 			continue
 		}
@@ -393,14 +392,13 @@ func trackByNumber(al *catalogv1.Album, disc *int32, n int32) *catalogv1.Track {
 
 // trackByTitle is the Album's one track whose title normalises to title,
 // nil when none or several do.
-func trackByTitle(al *catalogv1.Album, title string) *catalogv1.Track {
+func trackByTitle(al *pb.Album, title string) *pb.Track {
 	norm := nameNorm(title)
 	if norm == "" {
 		return nil
 	}
-	var found *catalogv1.Track
-	for i := range al.Status.Tracks {
-		tr := &al.Status.Tracks[i]
+	var found *pb.Track
+	for _, tr := range al.GetTracks() {
 		if !nameMatches(norm, tr.Title) {
 			continue
 		}
@@ -451,7 +449,7 @@ func authorsNamed(idx *projection.Index, title string) []artistLevel {
 	norm := nameNorm(title)
 	var out []artistLevel
 	for _, a := range idx.Authors() {
-		if md := a.Status.Metadata; md != nil && nameMatches(norm, md.Name, md.SortName) {
+		if md := a.GetMetadata(); md != nil && nameMatches(norm, md.Name, md.SortName) {
 			out = append(out, authorLevelOf(a))
 		}
 	}
@@ -498,7 +496,7 @@ func matchAuthors(idx *projection.Index, req matchRequest, manual bool) []artist
 }
 
 // audiobookByGuid resolves a match request's "asin://<ASIN>" guid.
-func audiobookByGuid(idx *projection.Index, guid string) (*catalogv1.Audiobook, bool) {
+func audiobookByGuid(idx *projection.Index, guid string) (*pb.Audiobook, bool) {
 	scheme, id, ok := splitGuid(guid)
 	if !ok || !strings.EqualFold(scheme, "asin") {
 		return nil, false
@@ -510,22 +508,22 @@ func audiobookByGuid(idx *projection.Index, guid string) (*catalogv1.Audiobook, 
 // named file is a part of, and which part it is -- its 1-based position in
 // status.fileRefs, else its spec.partIndex, else 0 for a file the
 // Audiobook does not place.
-func audiobookByFile(idx *projection.Index, filename string) (*catalogv1.Audiobook, int32, bool) {
-	var book *catalogv1.Audiobook
+func audiobookByFile(idx *projection.Index, filename string) (*pb.Audiobook, int32, bool) {
+	var book *pb.Audiobook
 	var part int32
 	for _, f := range filesFor(idx, filename, mediakind.Audiobook) {
-		ab, ok := idx.AudiobookByName(f.Namespace, f.Spec.MediaRef.Name)
+		ab, ok := idx.AudiobookByName(idx.Namespace(), f.GetMedia().Name)
 		if !ok {
 			continue
 		}
-		if book != nil && book.UID != ab.UID {
+		if book != nil && book.GetUid() != ab.GetUid() {
 			return nil, 0, false
 		}
 		book = ab
-		if i := slices.Index(ab.Status.FileRefs, f.Name); i >= 0 {
+		if i := slices.Index(ab.GetState().GetFiles(), f.GetId()); i >= 0 {
 			part = int32(i + 1)
-		} else if f.Spec.PartIndex > 0 && int(f.Spec.PartIndex) <= partCount(ab) {
-			part = f.Spec.PartIndex
+		} else if f.GetPartIndex() > 0 && int(f.GetPartIndex()) <= partCount(ab) {
+			part = f.GetPartIndex()
 		}
 	}
 	return book, part, book != nil
@@ -533,8 +531,8 @@ func audiobookByFile(idx *projection.Index, filename string) (*catalogv1.Audiobo
 
 // audiobookTitles are the names an Audiobook is known by: its title, and
 // its title with its subtitle.
-func audiobookTitles(ab *catalogv1.Audiobook) []string {
-	md := ab.Status.Metadata
+func audiobookTitles(ab *pb.Audiobook) []string {
+	md := ab.GetMetadata()
 	if md == nil {
 		return nil
 	}
@@ -546,10 +544,10 @@ func audiobookTitles(ab *catalogv1.Audiobook) []string {
 }
 
 // audiobooksNamed is [albumsNamed] for Audiobooks.
-func audiobooksNamed(pool []*catalogv1.Audiobook, title string, year int32, strict bool) []*catalogv1.Audiobook {
+func audiobooksNamed(pool []*pb.Audiobook, title string, year int32, strict bool) []*pb.Audiobook {
 	norm := nameNorm(title)
 	type candidate struct {
-		book *catalogv1.Audiobook
+		book *pb.Audiobook
 		tier int
 	}
 	var cands []candidate
@@ -558,7 +556,7 @@ func audiobooksNamed(pool []*catalogv1.Audiobook, title string, year int32, stri
 			continue
 		}
 		var y int32
-		if md := ab.Status.Metadata; md != nil {
+		if md := ab.GetMetadata(); md != nil {
 			y = yearOf(md.ReleaseDate)
 		}
 		tier := yearTier(y, year)
@@ -574,9 +572,9 @@ func audiobooksNamed(pool []*catalogv1.Audiobook, title string, year int32, stri
 		if c := cmp.Compare(audiobookTitle(a.book), audiobookTitle(b.book)); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.book.UID, b.book.UID)
+		return cmp.Compare(a.book.GetUid(), b.book.GetUid())
 	})
-	out := make([]*catalogv1.Audiobook, 0, len(cands))
+	out := make([]*pb.Audiobook, 0, len(cands))
 	for i, c := range cands {
 		if !strict || i == 0 || c.tier == cands[0].tier {
 			out = append(out, c.book)
@@ -585,23 +583,23 @@ func audiobooksNamed(pool []*catalogv1.Audiobook, title string, year int32, stri
 	return out
 }
 
-func audiobookTitle(ab *catalogv1.Audiobook) string {
-	if ab.Status.Metadata == nil {
+func audiobookTitle(ab *pb.Audiobook) string {
+	if ab.GetMetadata() == nil {
 		return ""
 	}
-	return ab.Status.Metadata.Title
+	return ab.GetMetadata().Title
 }
 
 // audiobookPool is the Audiobooks an audiobook match searches: those of the
 // artist levels parentTitle names when it names any, else every Audiobook.
-func audiobookPool(idx *projection.Index, authorTitle string) []*catalogv1.Audiobook {
+func audiobookPool(idx *projection.Index, authorTitle string) []*pb.Audiobook {
 	if authorTitle != "" {
 		if levels := authorsNamed(idx, authorTitle); len(levels) > 0 {
-			var pool []*catalogv1.Audiobook
+			var pool []*pb.Audiobook
 			for _, lvl := range levels {
 				switch {
 				case lvl.author != nil:
-					pool = append(pool, idx.AudiobooksOf(lvl.author.UID)...)
+					pool = append(pool, idx.AudiobooksOf(lvl.author.GetUid())...)
 				case lvl.synthetic != nil:
 					pool = append(pool, lvl.synthetic.audiobooks...)
 				}
@@ -615,13 +613,13 @@ func audiobookPool(idx *projection.Index, authorTitle string) []*catalogv1.Audio
 // matchAudiobooks is type 9 on the audiobooks root: an "asin://" guid, else
 // the file, else parentTitle (the author) and title with the year within
 // one of the release date.
-func matchAudiobooks(idx *projection.Index, req matchRequest, manual bool) []*catalogv1.Audiobook {
+func matchAudiobooks(idx *projection.Index, req matchRequest, manual bool) []*pb.Audiobook {
 	if ab, ok := audiobookByGuid(idx, req.Guid); ok {
-		return []*catalogv1.Audiobook{ab}
+		return []*pb.Audiobook{ab}
 	}
 	fileBook, _, byFile := audiobookByFile(idx, req.Filename)
 	if byFile && !manual {
-		return []*catalogv1.Audiobook{fileBook}
+		return []*pb.Audiobook{fileBook}
 	}
 	abs := unique(audiobooksNamed(audiobookPool(idx, req.ParentTitle), req.Title, req.Year, !manual), manual)
 	if byFile {
@@ -634,7 +632,7 @@ func matchAudiobooks(idx *projection.Index, req matchRequest, manual bool) []*ca
 // grandparentTitle (the author) and parentTitle (the audiobook) resolve the
 // Audiobook and index picks the part, else the title against the parts'
 // titles. One part or none (0).
-func matchPart(idx *projection.Index, req matchRequest) (*catalogv1.Audiobook, int32) {
+func matchPart(idx *projection.Index, req matchRequest) (*pb.Audiobook, int32) {
 	if ab, part, ok := audiobookByFile(idx, req.Filename); ok && part > 0 {
 		return ab, part
 	}
