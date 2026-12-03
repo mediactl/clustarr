@@ -21,39 +21,49 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
 // The TV Guide (the direct-tuners and ui design §5.6): Dispatcharr's grid
-// from the tuner's guide index, server-rendered six hours at a time. The
-// canvas spans the index's seven days from its first; window k is
+// from the provider's guide rows, server-rendered six hours at a time. The
+// canvas spans the guide's seven days from its first; window k is
 // [From + k·6h, From + (k+1)·6h), and a programme belongs to the window it
-// starts in, drawn whole across the window's edge.
+// starts in, drawn whole across the window's edge. Every read is a page of
+// the data service's guide (GetGuideWindow), per request.
 
-// guide is one request's guide: the provider, its index and the rows the
-// filters leave.
+// guide is one request's guide: the provider, whether it has a guide, and
+// the rows the filters leave.
 type guide struct {
 	query    url.Values
 	provider string
 	key      views.ProviderKey
-	view     *guideView
+	built    bool
+	filtered bool
 	from     time.Time
 	rows     []views.GuideChannel
+	offs     []int             // rows' offsets in the guide's own order
 	streams  map[string]string // number -> the tuner's stream URL
 	page     views.GuidePage
 }
 
-// loadGuide reads the provider the query names (else the first), its
-// guide index, and the channel rows the group and q filters leave.
-func (s *Server) loadGuide(ctx context.Context, q url.Values) guide {
+// loadGuide reads the provider the query names (else the first) and its
+// guide's start. withRows also lists the guide's channels the group and q
+// filters leave (the page); withStreams reads the lineup's channels for the
+// tuner's stream URLs (the programme dialog). A filter needs the lineup's
+// groups and the channel rows both.
+func (s *Server) loadGuide(ctx context.Context, q url.Values, withRows, withStreams bool) guide {
 	in := s.liveTVInputs(ctx)
 	g := guide{query: url.Values{}, provider: q.Get("provider"), streams: map[string]string{}}
 	g.page.Q, g.page.Group = strings.TrimSpace(q.Get("q")), q.Get("group")
+	g.filtered = g.page.Q != "" || g.page.Group != ""
 	for _, p := range in.Providers {
 		v := in.Namespace + "/" + p.GetId()
 		g.page.Providers = append(g.page.Providers, views.ProviderOption{Value: v, Label: p.GetId()})
@@ -69,40 +79,55 @@ func (s *Server) loadGuide(ctx context.Context, q url.Values) guide {
 			g.query.Set(k, v)
 		}
 	}
-	groups, seen := map[string]string{}, map[string]bool{}
-	for _, r := range views.ChannelRows(in) {
-		if r.Namespace != ns || r.Provider != name || !r.Active {
-			continue
-		}
-		groups[r.Number], g.streams[r.Number] = r.Group, r.StreamURL
-		if r.Group != "" && !seen[r.Group] {
-			seen[r.Group] = true
-			g.page.Groups = append(g.page.Groups, r.Group)
+	groups := map[string]string{}
+	if withRows || withStreams || g.filtered {
+		seen := map[string]bool{}
+		for _, r := range views.ChannelRows(in) {
+			if r.Namespace != ns || r.Provider != name || !r.Active {
+				continue
+			}
+			groups[r.Number], g.streams[r.Number] = r.Group, r.StreamURL
+			if r.Group != "" && !seen[r.Group] {
+				seen[r.Group] = true
+				g.page.Groups = append(g.page.Groups, r.Group)
+			}
 		}
 	}
-	v, ok := s.liveTV.GuideIndex(ctx, g.key)
+	src, ok := s.guideSources(ctx, name)[guideKind]
 	if !ok {
 		return g
 	}
-	g.view, g.from = v, v.Index.From
-	if g.from.IsZero() {
+	g.built = true
+	if g.from = src.GetFetchedAt().AsTime(); src.GetFetchedAt() == nil || g.from.IsZero() {
 		g.from = s.now().UTC().Truncate(24 * time.Hour)
 	}
+	if !withRows && !g.filtered {
+		return g
+	}
 	needle := strings.ToLower(g.page.Q)
-	for _, c := range v.Index.Channels {
-		if g.page.Group != "" && groups[c.Number] != g.page.Group {
+	for i, c := range s.guideNumbers(ctx, name) {
+		if g.page.Group != "" && groups[c.GetNumber()] != g.page.Group {
 			continue
 		}
-		if needle != "" && !strings.Contains(strings.ToLower(c.Name), needle) && !strings.HasPrefix(c.Number, g.page.Q) {
+		if needle != "" && !strings.Contains(strings.ToLower(c.GetName()), needle) && !strings.HasPrefix(c.GetNumber(), g.page.Q) {
 			continue
 		}
-		row := views.GuideChannel{Number: c.Number, Name: c.Name}
-		if c.Logo != "" {
-			row.LogoPath = views.LogoPath(g.key, c.Logo)
+		row := views.GuideChannel{Number: c.GetNumber(), Name: c.GetName()}
+		if c.GetLogo() != "" {
+			row.LogoPath = views.LogoPath(g.key, c.GetLogo())
 		}
-		g.rows = append(g.rows, row)
+		g.rows, g.offs = append(g.rows, row), append(g.offs, i)
 	}
 	return g
+}
+
+// programmeOf is a service programme as the guide's index drew it.
+func programmeOf(p *pb.Programme) livetvstore.IndexProgramme {
+	return livetvstore.IndexProgramme{
+		Channel: p.GetChannel(), Start: p.GetStart().AsTime(), Stop: p.GetStop().AsTime(), Title: p.GetTitle(), SubTitle: p.GetSubTitle(),
+		Desc: p.GetDesc(), Episode: p.GetEpisode(), Image: p.GetImage(), Poster: p.GetPoster(), Backdrop: p.GetBackdrop(), Still: p.GetStill(),
+		PlexGUID: p.GetPlexGuid(), Categories: p.GetCategories(), Live: p.GetLive(), New: p.GetNew(),
+	}
 }
 
 // windowOf is the window a time falls in, -1 before the guide.
@@ -123,17 +148,59 @@ func (g guide) header(k int) views.GuideHeader {
 	return h
 }
 
+// bandRow is one channel of a band: its row on the canvas and its offset in
+// the guide's own order.
+type bandRow struct {
+	row, off int
+	number   string
+}
+
 // tile is tile (k, b): the programmes starting in window k on the
 // channels of band b. A programme belongs to the window it starts in, so
 // one that began earlier and airs on into window k is the tile before's;
-// guide.js loads that tile with this one.
-func (g guide) tile(k, b int) views.GuideTile {
+// guide.js loads that tile with this one. Without a filter the band is one
+// page of the service's guide; with one, the band's channels are scattered
+// in the guide, so the pages spanning them are read and the band's
+// programmes taken from those. False for a band the guide has not.
+func (g guide) tile(ctx context.Context, s *Server, k, b int) (views.GuideTile, bool) {
 	start := g.from.Add(time.Duration(k) * views.GuideWindow)
+	end := start.Add(views.GuideWindow)
 	t := views.GuideTile{K: k, B: b}
-	last := min((b+1)*views.GuideBandRows, len(g.rows))
-	for i := b * views.GuideBandRows; i < last; i++ {
-		c := g.rows[i]
-		for _, p := range g.view.ByChannel[c.Number] {
+	var band []bandRow
+	var progs []*pb.Programme
+	if !g.filtered {
+		resp := s.guideWindow(ctx, g.key.Name, start, end, b*views.GuideBandRows, views.GuideBandRows)
+		if resp == nil || b >= views.GuideBands(int(resp.GetTotal())) {
+			return t, false
+		}
+		for j, c := range resp.GetChannels() {
+			band = append(band, bandRow{row: b*views.GuideBandRows + j, off: b*views.GuideBandRows + j, number: c.GetNumber()})
+		}
+		progs = resp.GetProgrammes()
+	} else {
+		lo, hi := b*views.GuideBandRows, min((b+1)*views.GuideBandRows, len(g.rows))
+		if lo >= hi {
+			return t, false
+		}
+		for i := lo; i < hi; i++ {
+			band = append(band, bandRow{row: i, off: g.offs[i], number: g.rows[i].Number})
+		}
+		first, last := g.offs[lo], g.offs[hi-1]
+		for off := first; off <= last; off += maxGuideCall {
+			resp := s.guideWindow(ctx, g.key.Name, start, end, off, min(maxGuideCall, last-off+1))
+			if resp == nil {
+				break
+			}
+			progs = append(progs, resp.GetProgrammes()...)
+		}
+	}
+	byChannel := map[string][]*pb.Programme{}
+	for _, p := range progs {
+		byChannel[p.GetChannel()] = append(byChannel[p.GetChannel()], p)
+	}
+	for _, c := range band {
+		for _, pp := range byChannel[c.number] {
+			p := programmeOf(pp)
 			at := p.Start
 			if at.Before(g.from) {
 				at = g.from
@@ -142,17 +209,17 @@ func (g guide) tile(k, b int) views.GuideTile {
 				continue
 			}
 			t.Blocks = append(t.Blocks, views.GuideBlock{
-				IndexProgramme: p, Row: i, Start: at,
+				IndexProgramme: p, Row: c.row, Start: at,
 				Left:  views.GuideMinutePx * at.Sub(start).Minutes(),
 				Width: max(views.GuideMinutePx*p.Stop.Sub(at).Minutes()-2, 1),
 				URL: "/livetv/guide/programme?" + url.Values{
-					"provider": {g.provider}, "channel": {c.Number},
+					"provider": {g.provider}, "channel": {c.number}, "off": {strconv.Itoa(c.off)},
 					"start": {p.Start.UTC().Format(time.RFC3339)},
 				}.Encode(),
 			})
 		}
 	}
-	return t
+	return t, true
 }
 
 // handleLiveTVGuide renders the TV Guide: every window's time header, a
@@ -162,9 +229,9 @@ func (g guide) tile(k, b int) views.GuideTile {
 // 19:10 -- is the window before's). guide.js fetches every other tile as
 // it nears the screen.
 func (s *Server) handleLiveTVGuide(w http.ResponseWriter, r *http.Request) {
-	g := s.loadGuide(r.Context(), r.URL.Query())
+	g := s.loadGuide(r.Context(), r.URL.Query(), true, true)
 	p := g.page
-	if g.view != nil {
+	if g.built {
 		p.Built, p.From, p.Rows = true, g.from, g.rows
 		p.TileQuery = g.query.Encode()
 		for k := range views.GuideWindows {
@@ -173,7 +240,9 @@ func (s *Server) handleLiveTVGuide(w http.ResponseWriter, r *http.Request) {
 		if len(g.rows) > 0 {
 			k := min(max(g.windowOf(s.now().Add(-30*time.Minute)), 0), views.GuideWindows-1)
 			for i := max(k-1, 0); i <= k; i++ {
-				p.Tiles = append(p.Tiles, g.tile(i, 0))
+				if t, ok := g.tile(r.Context(), s, i, 0); ok {
+					p.Tiles = append(p.Tiles, t)
+				}
 			}
 		}
 	}
@@ -195,11 +264,15 @@ func (s *Server) handleLiveTVGuideTile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	g := s.loadGuide(r.Context(), q)
-	if g.view == nil || k < 0 || k >= views.GuideWindows || b < 0 || b >= views.GuideBands(len(g.rows)) {
+	g := s.loadGuide(r.Context(), q, false, false)
+	if !g.built || k < 0 || k >= views.GuideWindows || b < 0 {
 		return
 	}
-	if err := views.GuideTileView(g.tile(k, b)).Render(r.Context(), w); err != nil {
+	t, ok := g.tile(r.Context(), s, k, b)
+	if !ok {
+		return
+	}
+	if err := views.GuideTileView(t).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render a TV Guide tile", "err", err)
 	}
 }
@@ -228,28 +301,46 @@ func plexItemURL(guid string) string {
 
 // handleLiveTVProgramme renders a programme's details dialog: its still,
 // else its poster, else its icon, its backdrop behind it, and a link to its
-// Plex page when the guide names its Plex identity.
+// Plex page when the guide names its Plex identity. The programme's URL
+// carries its channel's offset in the guide, which is read with a window
+// of the instant it starts; a URL whose offset is not that channel's finds
+// the channel's offset first.
 func (s *Server) handleLiveTVProgramme(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	g := s.loadGuide(r.Context(), q)
+	g := s.loadGuide(r.Context(), q, false, true)
 	start, err := time.Parse(time.RFC3339, q.Get("start"))
-	if g.view == nil || err != nil {
+	if !g.built || err != nil {
 		notFound(w, r)
 		return
 	}
 	channel := q.Get("channel")
-	for _, p := range g.view.ByChannel[channel] {
-		if !p.Start.Equal(start) {
+	off, _ := strconv.Atoi(q.Get("off"))
+	at := func(off int) *pb.GetGuideWindowResponse {
+		resp := s.guideWindow(r.Context(), g.key.Name, start, start.Add(time.Second), max(off, 0), 1)
+		if resp == nil || len(resp.GetChannels()) != 1 || resp.GetChannels()[0].GetNumber() != channel {
+			return nil
+		}
+		return resp
+	}
+	resp := at(off)
+	if resp == nil {
+		i := slices.IndexFunc(s.guideNumbers(r.Context(), g.key.Name), func(c *pb.GuideNumber) bool { return c.GetNumber() == channel })
+		if i >= 0 {
+			resp = at(i)
+		}
+	}
+	if resp == nil {
+		notFound(w, r)
+		return
+	}
+	for _, pp := range resp.GetProgrammes() {
+		p := programmeOf(pp)
+		if p.Channel != channel || !p.Start.Equal(start) {
 			continue
 		}
 		d := views.ProgrammeDialog{
-			IndexProgramme: p, Channel: channel, StreamURL: g.streams[channel],
+			IndexProgramme: p, Channel: channel, ChannelName: resp.GetChannels()[0].GetName(), StreamURL: g.streams[channel],
 			Image: s.firstSearchArt(p.Still, p.Poster, p.Image), Backdrop: s.searchArt.URL(p.Backdrop), PlexURL: plexItemURL(p.PlexGUID),
-		}
-		for _, c := range g.view.Index.Channels {
-			if c.Number == channel {
-				d.ChannelName = c.Name
-			}
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := views.ProgrammeDialogView(d).Render(r.Context(), w); err != nil {

@@ -169,10 +169,11 @@ type Options struct {
 	Artwork events.ObjectStore
 
 	// LiveTV is the clustarr-livetv object store the Live TV pages read the
-	// tuner's objects from (the direct-tuners and ui design §5.1): each
-	// provider's playlist, its guide's channels, its guide index and the
+	// tuner's small objects from (the direct-tuners and ui design §5.1): each
+	// provider's Plex lineup and lineup plan, read whole per request, and the
 	// processed channel logos (pkg/iptv/livetvstore), bound in cmd/ui like
-	// Artwork and read through Info and Get alone. A nil LiveTV is legal:
+	// Artwork and read through Info and Get alone. A provider's playlist and
+	// guide are the data service's rows, not objects. A nil LiveTV is legal:
 	// the pages say what is not fetched yet and logos show as numbers.
 	LiveTV events.ObjectStore
 
@@ -379,9 +380,6 @@ type Server struct {
 	// served them, by slug (servedForm).
 	settingsForms sync.Map
 
-	// liveTV reads Options.LiveTV's objects for the Live TV pages.
-	liveTV *liveTVStore
-
 	// now is the clock the Live TV pages read; time.Now outside tests.
 	now func() time.Time
 
@@ -414,7 +412,7 @@ func NewServer(ctx context.Context, opts Options) *Server {
 		opts:             opts,
 		searchArt:        newSearchArt(opts.ArtSigningKey),
 		addSearchTimeout: defaultAddSearchTimeout,
-		liveTV:           newLiveTVStore(opts.LiveTV), now: time.Now,
+		now:              time.Now,
 	}
 	return s
 }

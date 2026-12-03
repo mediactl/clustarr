@@ -35,7 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/ui"
 )
 
@@ -73,14 +73,14 @@ func tvProvider() *clustarrv1.IPTVProvider {
 // its Live TV clock at tvNow.
 func tvServer(t *testing.T, objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
-	return tvServerWith(t, liveTVStore(t), objs...)
+	return tvServerWith(t, liveTVObjects(t), objs...)
 }
 
 // tvServerWith is tvServer reading store.
-func tvServerWith(t *testing.T, store events.ObjectStore, objs ...client.Object) (*ui.Server, client.Client) {
+func tvServerWith(t *testing.T, store tvStore, objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", LiveTV: store})
+	srv := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, "media"), Data: datatest.Serve(t, c, datatest.Options{Namespace: "media", Origin: "ui", Guides: store.reader}), Namespace: "media", LiveTV: store.objects})
 	ui.SetNowForTest(srv, func() time.Time { return tvNow })
 	return srv, c
 }

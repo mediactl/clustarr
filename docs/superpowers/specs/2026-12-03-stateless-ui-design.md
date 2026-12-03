@@ -280,8 +280,17 @@ match by name, audiobooks with no author). The work:
   per request. `artIndex`, `artCache` and `--art-cache-bytes` are deleted. The compact
   posters pair from each poster's renditions (none without a public URL). Art events
   follow a store `Watch` per stream, the stream's keys only.
-- **Live TV**: the rows and the service are built (`2026-12-03-livetv-rows-design.md`);
-  the ui's pages move onto them next.
+- **Live TV**: the executor's rows and `LiveTVGuideService` (`2026-12-03-livetv-rows-design.md`);
+  the pages read a page or a lookup per request: a channel row's entry
+  (`GetPlaylistEntries`), the add-from-playlist pane (`ListPlaylistEntries`, the
+  provider's filters applied in SQL), the EPG picker (`FindGuideChannels`), a TV Guide
+  tile (`GetGuideWindow`, 20 channels). `liveTVStore` is deleted; the lineup plan and the
+  Plex lineup (small objects) are read per request, nothing kept.
+- **What still reads a list whole, bounded and known**: the TV Guide's group and search
+  filters read the guide's channels (its channel count, low thousands, a number and a
+  name each) and the active channel rows, and filter them in the ui; the Plex lineup's
+  stations (one object) are ranked per request. Next if they matter: a query on
+  `GetGuideWindow` and a group on `ListIptvChannels`.
 - **Guards**: `test/guards/ui_stateless_test.go` -- cmd/ui links no `objindex` and no
   module `container/list` cache (cardigann's compiled-regex LRU allowlisted), and no
   `ui.Server` field or package variable under `ui/` holds a slice or map of `pb`
