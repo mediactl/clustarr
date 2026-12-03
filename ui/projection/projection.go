@@ -77,12 +77,23 @@ type Projection struct {
 	// rounds counts the completed rounds.
 	rounds atomic.Int64
 
+	// The grab rows and the dashboard are built from the mirror when a
+	// reader asks for them, once per round: a round that only feeds the
+	// library's streams builds neither. On talos (2026-12-03) the two were
+	// 60% of a round's CPU, rebuilt every five seconds while a Library page
+	// stayed open through an album metadata refresh. rowsRound and
+	// dashRound are the rounds they were last built for.
+	rowsMu    sync.Mutex
+	rowsRound int64
+	downloads []DownloadRow
+	dashMu    sync.Mutex
+	dashRound int64
+	dashboard Dashboard
+
 	mu             sync.Mutex
-	downloads      []DownloadRow
 	library        []LibraryItem
 	unmatched      []UnmatchedEntry
 	importLists    []ImportListEntry
-	dashboard      Dashboard
 	librarySubs    map[chan []LibraryItem]struct{}
 	unmatchedSubs  map[chan []UnmatchedEntry]struct{}
 	importListSubs map[chan []ImportListEntry]struct{}
@@ -241,7 +252,7 @@ func (p *Projection) runRound(ctx context.Context, due func() bool) {
 	}
 	started := time.Now()
 	p.dirty.Store(false)
-	downloads, library, unmatched, importLists, dashboard, err := p.project(ctx)
+	library, unmatched, importLists, err := p.project(ctx)
 	if err != nil {
 		p.dirty.Store(true)
 		if !errors.Is(err, errListing) {
@@ -258,11 +269,9 @@ func (p *Projection) runRound(ctx context.Context, due func() bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	defer p.projected.Store(true)
-	p.downloads = downloads
 	p.library = library
 	p.unmatched = unmatched
 	p.importLists = importLists
-	p.dashboard = dashboard
 	for ch := range p.librarySubs {
 		publish(ch, library)
 	}
@@ -316,18 +325,43 @@ func publish[T any](ch chan T, v T) {
 // below do the same.
 func (p *Projection) Downloads(ctx context.Context) []DownloadRow {
 	p.refresh(ctx)
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	return p.rowsFor(p.rounds.Load())
+}
+
+// rowsFor is the grab rows as of round, built from the mirror by the first
+// reader after it.
+func (p *Projection) rowsFor(round int64) []DownloadRow {
+	p.rowsMu.Lock()
+	defer p.rowsMu.Unlock()
+	if round == 0 || p.mirror == nil {
+		return nil
+	}
+	if p.rowsRound != round {
+		p.downloads = rowsOf(p.mirror, p.namespace)
+		p.rowsRound = round
+	}
 	return p.downloads
 }
 
-// Dashboard returns the most recently computed dashboard summary: every
-// MediaFile's transcode and every grab entry's download, counted by state
-// (buildDashboard). Like [Downloads] it never blocks on the data service.
+// Dashboard returns the dashboard summary as of the most recent round:
+// every MediaFile's transcode and every grab entry's download, counted by
+// state (buildDashboard), built by the first reader after the round. Like
+// [Downloads] it never blocks on the data service.
 func (p *Projection) Dashboard(ctx context.Context) Dashboard {
 	p.refresh(ctx)
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	round := p.rounds.Load()
+	p.dashMu.Lock()
+	defer p.dashMu.Unlock()
+	if round == 0 || p.mirror == nil {
+		return Dashboard{}
+	}
+	if p.dashRound != round {
+		// Kept for every reader of this round: one reader's cancelled
+		// request must not leave it without the running transcodes' percent.
+		files := mirror.All[*pb.MediaFile](p.mirror, mirror.Files)
+		p.dashboard = buildDashboard(context.WithoutCancel(ctx), p.namespace, files, p.rowsFor(round), p.progress)
+		p.dashRound = round
+	}
 	return p.dashboard
 }
 
@@ -436,40 +470,38 @@ func (p *Projection) SubscribeImportLists() (<-chan []ImportListEntry, func()) {
 	return ch, unsubscribe
 }
 
-// project computes one round from the mirror: the grab rows, the library's
-// cards, the unmatched files, the import lists and the dashboard. An
+// project computes one round from the mirror: the library's cards, the
+// unmatched files and the import lists, what the streams are sent. The grab
+// rows and the dashboard are built when read (Downloads, Dashboard). An
 // unwatched mirror is listed first; with no data service the round has no
 // rows.
-func (p *Projection) project(ctx context.Context) ([]DownloadRow, []LibraryItem, []UnmatchedEntry, []ImportListEntry, Dashboard, error) {
+func (p *Projection) project(ctx context.Context) ([]LibraryItem, []UnmatchedEntry, []ImportListEntry, error) {
 	m := p.mirror
 	if m == nil {
-		return nil, nil, nil, nil, Dashboard{}, nil
+		return nil, nil, nil, nil
 	}
 	if !m.Watched() {
 		// The mirror's own loop lists under its watch: one listing at a
 		// time (two would hold two decoded copies of the library and ask
 		// the manager for both). With no watch to be had, the round lists.
 		if m.Following() {
-			return nil, nil, nil, nil, Dashboard{}, errListing
+			return nil, nil, nil, errListing
 		}
 		if err := m.Refresh(ctx); err != nil {
-			return nil, nil, nil, nil, Dashboard{}, err
+			return nil, nil, nil, err
 		}
 	}
-	all := mirror.All[*pb.MediaFile](m, mirror.Files)
-	files := indexFiles(all)
+	files := indexFiles(mirror.All[*pb.MediaFile](m, mirror.Files))
 	animeRoots := map[string]bool{}
 	for _, rf := range mirror.All[*pb.RootFolder](m, mirror.RootFolders) {
 		if AnimeRootOf(rf) {
 			animeRoots[rf.GetId()] = true
 		}
 	}
-	downloads := rowsOf(m, p.namespace)
 	library := libraryOf(m, p.namespace, files, animeRoots)
 	unmatched := unmatchedOf(m, p.namespace)
 	importLists := importListsOf(m, p.namespace)
-	dashboard := buildDashboard(ctx, p.namespace, all, downloads, p.progress)
-	return downloads, library, unmatched, importLists, dashboard, nil
+	return library, unmatched, importLists, nil
 }
 
 // Mirror is the projection's mirror of the data service, nil without one:
