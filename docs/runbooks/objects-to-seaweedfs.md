@@ -116,3 +116,37 @@ Until step 6, set the image tags back to the ones before step 3: the old binarie
 JetStream object stores, which still hold everything they held at `T0`, and what was written
 since is written again by its writers. SeaweedFS can stay; nothing reads it. After step 6 there
 is no way back but a fetch and render of every image again.
+
+## As run on talos (2026-12-03)
+
+The cutover rolled with main a7604fd4, the data service's merge (ADR-0028), which the steps
+above predate. What differed:
+
+- **Step 1's chart is not main's.** Main's chart hands the manager `--data-bind-address` and
+  `--trailers`, and takes the ui's library DSN away: the running images (sha-3b15561) refuse the
+  first and the ui reads nothing without the second, so "main's chart with the old tags" does not
+  start. Step 1 rolled **0.6.25 = the published 0.6.24 plus the seaweedfs subchart and main's
+  `seaweedfs:` values** (and its schema entry), and step 3 rolled **0.6.26 = main's chart**, both
+  with 0.6.24's `deployments` rule so the usenet fleet stays off.
+- **Resources.** talos-10-1-40-33 had 20m of CPU requests free, so the third volume server stayed
+  Pending until `seaweedfs.volume.resources.requests.cpu: 10m` (and clustarr-f2's in-place
+  resizes there). The filers were OOM-killed five times each at the chart's 512Mi during the
+  first copy; the talos values give them `limits.memory: 1536Mi`, `requests.memory: 256Mi`.
+- **The copy ran in the cluster, not through port-forwards.** Through them it moved about
+  0.5 MB/s, and its read of an index stream ended early and called it the end (1568 of 25132
+  artwork records). The tool was fixed (ae58b19c: a plain pull consumer, every record counted
+  against the stream's subjects, a lagging source refused, a deadline an object), built static
+  (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./hack/objects-to-s3`) and run in a pod
+  (`busybox:1.37`, non-root, the S3 admin keys from `clustarr-seaweedfs-s3-secret`, `NATS_URL`
+  and `CLUSTARR_S3_ENDPOINT` the in-cluster Services) with `kubectl cp` and `kubectl exec`;
+  delete the pod after step 4. Its dry run read every store in 4 minutes.
+- **The run.** Step 1 at 05:35Z (rev 349-351), the copy at 06:03Z: fingerprints 26992,
+  artwork 24809 (3.43 GB, 519 failed on the OOM-killed filers), livetv 11074 (27 failed),
+  payloads 290; the rerun after the filers' raise filled all 546, none failed. CRDs at 06:37Z,
+  0.6.26 with sha-a7604fd at 06:37:43Z (rev 352): the Live TV executor served every plan at
+  06:38:19, the ui was ready once its first listing through the data service finished (about
+  100 s of the manager's work at its 500m limit). The `--since` pass found nothing newer. Checks:
+  no `objects:` or `ErrNoBlobStore` in any workload's log, the indexes hold 26992, 11074 and
+  290 records (artwork 49029: each width is its own), the library's posters are served from S3.
+  The `OBJ_*`/`OBJMETA_*` streams are kept (step 6 waits on the owner's word); no public
+  artwork host yet, so pages and Plex read `/art`.
