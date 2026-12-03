@@ -62,6 +62,8 @@ type Schema struct {
 	// fieldSQL is, for each selectable field the database can filter by,
 	// the expression that reads it from a row (fieldExpr).
 	fieldSQL map[string]string
+	// typed are the kind's typed columns (typed.go).
+	typed []typedColumn
 
 	structural      *structuralschema.Structural
 	validator       *validate.SchemaValidator
@@ -216,6 +218,9 @@ func NewSchema(crdYAML []byte) (*Schema, error) {
 		if expr, ok := fieldExpr(structural, path); ok {
 			s.fieldSQL[path] = expr
 		}
+	}
+	if err := s.setTyped(typedColumns[gvk.Kind]); err != nil {
+		return nil, err
 	}
 	if err := checkRules(structural, gvk.Kind); err != nil {
 		return nil, err
