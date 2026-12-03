@@ -170,25 +170,31 @@ func (h *handler) enrichExtended(ctx context.Context, u urls, md *Metadata, kind
 // seriesCast reads a series' cast from its extended document, once per
 // series for the reader's life: an episode listing's episodes share it.
 func (h *handler) seriesCast() func(ctx context.Context, series string) []extended.Person {
+	// One read a series: the listing's episodes are enriched at once, and
+	// the first to ask reads while the rest wait for it.
+	type read struct {
+		once sync.Once
+		ps   []extended.Person
+	}
 	var mu sync.Mutex
-	cache := map[string][]extended.Person{}
+	cache := map[string]*read{}
 	return func(ctx context.Context, series string) []extended.Person {
 		mu.Lock()
-		ps, seen := cache[series]
-		mu.Unlock()
-		if seen {
-			return ps
+		r, ok := cache[series]
+		if !ok {
+			r = &read{}
+			cache[series] = r
 		}
-		doc, ok, err := h.opts.Extended(ctx, mediakind.Series, series)
-		if err != nil {
-			logging.FromContext(ctx).WarnContext(ctx, "plex: read the series' extended metadata document for its episode", "err", err)
-		} else if ok {
-			ps = doc.Role
-		}
-		mu.Lock()
-		cache[series] = ps
 		mu.Unlock()
-		return ps
+		r.once.Do(func() {
+			doc, ok, err := h.opts.Extended(ctx, mediakind.Series, series)
+			if err != nil {
+				logging.FromContext(ctx).WarnContext(ctx, "plex: read the series' extended metadata document for its episode", "err", err)
+			} else if ok {
+				r.ps = doc.Role
+			}
+		})
+		return r.ps
 	}
 }
 

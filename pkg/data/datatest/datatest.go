@@ -56,6 +56,36 @@ type Options struct {
 // API group of c's scheme that is clustarr's is served.
 func Serve(t testing.TB, c client.Client, o Options) *dataclient.Client {
 	t.Helper()
+	lis := bufconn.Listen(1 << 20)
+	serve(t, c, o, lis)
+	dc, err := dataclient.Dial("passthrough:///data", dataclient.Options{
+		Origin:      o.Origin,
+		DialOptions: []grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) })},
+	})
+	if err != nil {
+		t.Fatalf("datatest: the client: %v", err)
+	}
+	t.Cleanup(func() { _ = dc.Close() })
+	return dc
+}
+
+// Listen serves the real layer and services over c, as [Serve] does, on a
+// TCP port of the loopback, and returns its address: for a test that
+// starts a command which dials the service itself (cmd/ui's
+// --data-address). The service asks for no token.
+func Listen(t testing.TB, c client.Client, o Options) string {
+	t.Helper()
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("datatest: listen: %v", err)
+	}
+	serve(t, c, o, lis)
+	return lis.Addr().String()
+}
+
+// serve runs the layer over c and the services on lis until the test ends.
+func serve(t testing.TB, c client.Client, o Options, lis net.Listener) {
+	t.Helper()
 	lo := data.Options{Client: c}
 	seen := map[string]bool{}
 	for gvk := range c.Scheme().AllKnownTypes() {
@@ -73,23 +103,12 @@ func Serve(t testing.TB, c client.Client, o Options) *dataclient.Client {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { _ = layer.Start(ctx) }()
-	lis := bufconn.Listen(1 << 20)
 	served := make(chan error, 1)
 	go func() {
 		served <- dataserver.Serve(ctx, lis, layer, dataserver.Options{Namespace: o.Namespace, Now: o.Now, Secrets: c})
 	}()
-	dc, err := dataclient.Dial("passthrough:///data", dataclient.Options{
-		Origin:      o.Origin,
-		DialOptions: []grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) })},
-	})
-	if err != nil {
-		cancel()
-		t.Fatalf("datatest: the client: %v", err)
-	}
 	t.Cleanup(func() {
-		_ = dc.Close()
 		cancel()
 		_ = <-served
 	})
-	return dc
 }

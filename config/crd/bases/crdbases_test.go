@@ -18,6 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package crdbases_test
 
 import (
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -53,5 +55,22 @@ func TestEveryEditableKindHasAnEmbeddedSchema(t *testing.T) {
 	require.Error(t, err, "an unknown kind is an error, not a nil")
 	// The custom resources only: a library kind's CRD file is its schema
 	// under pkg/library/schemas (ADR-0024), not a file here.
-	require.Len(t, crdbases.All(), 26, "every generated CRD is embedded (IPTVProvider and IPTVChannel among them); regenerate with make manifests")
+	require.Len(t, crdbases.All(), kustomizedCRDs(t), "every generated CRD is embedded (IPTVProvider and IPTVChannel among them); regenerate with make manifests")
+}
+
+// kustomizedCRDs is the number of CRDs the tree declares: config/crd's
+// kustomization's "- bases/..." entries. Counted, not restated: a constant
+// fell behind when the Plex users kinds were added (26 against 29).
+func kustomizedCRDs(t *testing.T) int {
+	t.Helper()
+	b, err := os.ReadFile("../kustomization.yaml")
+	require.NoError(t, err)
+	n := 0
+	for line := range strings.Lines(string(b)) {
+		if strings.HasPrefix(strings.TrimSpace(line), "- bases/") {
+			n++
+		}
+	}
+	require.Positive(t, n, "the kustomization lists no CRD")
+	return n
 }
