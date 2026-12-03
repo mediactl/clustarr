@@ -47,6 +47,19 @@ Three things have changed since:
    (about 2,350 Movie and Series status applies went to the apiserver in the burst ADR-0025
    measured).
 
+**What moves, measured on talos (2026-12-03, read only).** `apiserver_resource_objects`
+counts: Movie 1,295, Series 758, Artist 387, Author 2, Comic 0 (2,442 objects, against the
+72,000 of ADR-0024). One `kubectl get <kind> -A -o json --show-managed-fields` per kind,
+decoded and counted compactly: Movie 23.3 MB (average 18 KB, largest 31 KB), Series 15.1 MB
+(average 20 KB, largest 186 KB), Artist 3.7 MB (average 9.7 KB), Author 14 KB, Comic nothing:
+42.1 MB in all, of which `managedFields` is 14.4 MB (34%: Movie 34%, Series 32%, Artist 44%).
+The five hold about 0.04 GiB of serialized data, well under ADR-0024's 0.2 GiB bound. No
+manifest in the cluster workspace (`~/src/tfc/cluster`) or in this repo names one of the five
+(the workspace's only `catalog.clustarr.io` mention is the settings kinds), so nothing declared
+by Terraform or Helm moves. The 2026-12-02 profile does not split its 44 MiB of informers by
+kind; by serialized size Movie and Series are nearly all of it (the settings kinds are a few
+hundred small objects), which is an inference, not a measurement.
+
 The mechanism for moving a kind exists and has run on talos once (2026-11-26): the kind's Go
 type and markers stay, its CRD file becomes its schema, the store makes its table, the
 manager's client and mapper serve it, a guard refuses an informer for it, and the copy tool and
