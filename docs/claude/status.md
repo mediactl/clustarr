@@ -947,3 +947,19 @@ rows the executor writes (`pkg/iptv/tables`, `LiveTVGuideService`). `ui/mirror`,
 MiB) written, not yet run on kind. Not deployed: the Movie CRD by hand, one manager
 start with `CLUSTARR_REMEDIATION_START=full`, `objectStorage.publicURL` and its route
 for s3.appkins.io, optionally `library.livetv.role`.
+
+**The declared kinds into Postgres (2026-12-03, ADR-0030 Accepted, owner: "Approve, push to
+main").** Movie, Series, Artist, Author and Comic are library kinds in the code, on branch
+`feat/library-typed-columns` (plan `docs/superpowers/plans/2026-12-03-declared-kinds-into-postgres.md`,
+tasks 1-18, 21, 22 done): no informer of them in the manager, the ui or the agents, their
+tables with typed columns (44) and event triggers, the chart carrying no RBAC for them, a copy
+tool taking the five (`hack/librarycopy`: `--kind` list, refuses while the manager's lease is
+held, drops the events its inserts wrote) and the cutover runbook
+(`docs/runbooks/declared-kinds-into-postgres.md`, written, not rehearsed). The typed-columns
+phases 1-3b (columns, queries, events with the notifier, the activity columns) are pushed to
+main; **nothing is deployed**. The write bar is raised for MediaFile (about +120-140 µs under
+load, the subtitles activity columns kept) and the Movie/Series download-phase writes
+(+105 and +115 µs) are accepted, both by the owner. **Next:** cluster-plex's push cutover
+running on talos (the gate; cluster-plex tasks 23-25, or the fallback of two table sources),
+the kind rehearsal and e2e (tasks 19, 20), the one full run and the review (26, 27), then the
+talos cutover on the owner's word (28).
