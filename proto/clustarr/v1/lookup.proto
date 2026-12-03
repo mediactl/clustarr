@@ -1,0 +1,193 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "clustarr/v1/library.proto";
+import "clustarr/v1/movie.proto";
+import "clustarr/v1/music.proto";
+import "clustarr/v1/books.proto";
+import "clustarr/v1/series.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// LookupService is the Plex provider's reads (the stateless ui design,
+// 2026-12-03, phase 4): one item by one key, an item's children, the files
+// a path's tail names, the items a title is known by, a collection's
+// movies, and the library's posters a page at a time. Each is an index
+// where the items are -- a field index on the manager's cache or the
+// store's index tables -- never a copy of the library in the caller.
+service LookupService {
+  // LookupItem is the item one key names; NotFound when none does, and when
+  // two items claim one Plex id (the provider never guesses).
+  rpc LookupItem(LookupItemRequest) returns (LookupItemResponse);
+  // ListChildren are a series' episodes, an artist's albums (by release
+  // date, then title), an author's audiobooks (likewise), by the parent's
+  // uid.
+  rpc ListChildren(ListChildrenRequest) returns (ListChildrenResponse);
+  // FindFiles are the files whose path ends with a path's tail, of the
+  // kinds asked.
+  rpc FindFiles(FindFilesRequest) returns (FindFilesResponse);
+  // MatchTitle are the items of a kind one of whose titles has the key
+  // asked (pkg/plex/titles): the candidates of a match by title, which the
+  // caller ranks by year.
+  rpc MatchTitle(MatchTitleRequest) returns (MatchTitleResponse);
+  // ListCollection is a TMDB collection's movies, by year then id; by its
+  // id, its Plex id, or (all collections whose name has the key) its name.
+  rpc ListCollection(ListCollectionRequest) returns (ListCollectionResponse);
+  // ListPosters are the movies' and the series' poster artwork, a page at
+  // a time, in uid order.
+  rpc ListPosters(ListPostersRequest) returns (ListPostersResponse);
+  // ListUnlinkedAudiobooks are the audiobooks no author holds, under the
+  // name of their first author; one name's, or every name when none is
+  // asked.
+  rpc ListUnlinkedAudiobooks(ListUnlinkedAudiobooksRequest) returns (ListUnlinkedAudiobooksResponse);
+}
+
+// ExternalID is an id at a provider: tmdb, tvdb, imdb, musicbrainz
+// (an artist's or an album's release group), asin.
+message ExternalID {
+  MediaKind kind = 1;
+  string source = 2;
+  string id = 3;
+}
+
+message LookupItemRequest {
+  oneof key {
+    // uid is any item's, or a file's, lasting id.
+    string uid = 1;
+    ExternalID external = 2;
+    // plex_id is a movie's, a series', a season's or an episode's id in
+    // Plex's own metadata service.
+    string plex_id = 3;
+    // name is an item's (or, kind unspecified, a file's) name.
+    LibraryItemRef name = 4;
+  }
+  // kind narrows a uid's lookup to one kind of item (MEDIA_KIND_UNSPECIFIED
+  // with a uid: any item, then a file).
+  MediaKind kind = 10;
+}
+
+message LookupItemResponse {
+  oneof item {
+    Movie movie = 1;
+    Series series = 2;
+    Episode episode = 3;
+    Artist artist = 4;
+    Album album = 5;
+    Author author = 6;
+    Audiobook audiobook = 7;
+    MediaFile file = 8;
+  }
+  // season is the season a Plex id names, with the series as the item.
+  int32 season = 20;
+  bool is_season = 21;
+}
+
+message ListChildrenRequest {
+  string parent_uid = 1;
+}
+
+message ListChildrenResponse {
+  repeated Episode episodes = 1;
+  repeated Album albums = 2;
+  repeated Audiobook audiobooks = 3;
+}
+
+message FindFilesRequest {
+  // tail is a path relative to a root, as Plex sends it; a file whose path
+  // ends with it, at a path segment, is answered.
+  string tail = 1;
+  // kinds keeps the files of these kinds of item; every kind when empty.
+  repeated MediaKind kinds = 2;
+}
+
+message FindFilesResponse {
+  repeated MediaFile files = 1;
+}
+
+message MatchTitleRequest {
+  // kind is a movie, series, artist, album, author or audiobook.
+  MediaKind kind = 1;
+  // key is the request's title as its key (pkg/plex/titles.VideoNorm for a
+  // movie or a series, NameNorm for the rest).
+  string key = 2;
+}
+
+message MatchTitleResponse {
+  repeated Movie movies = 1;
+  repeated Series series = 2;
+  repeated Artist artists = 3;
+  repeated Album albums = 4;
+  repeated Author authors = 5;
+  repeated Audiobook audiobooks = 6;
+}
+
+message ListCollectionRequest {
+  oneof key {
+    int64 tmdb_id = 1;
+    string plex_id = 2;
+    // name_key is a collection's name as its key (titles.VideoNorm).
+    string name_key = 3;
+  }
+}
+
+// MovieCollection is one TMDB collection and its movies, by year then id.
+message MovieCollection {
+  int64 tmdb_id = 1;
+  string name = 2;
+  repeated Movie movies = 3;
+}
+
+message ListCollectionResponse {
+  repeated MovieCollection collections = 1;
+}
+
+message ListPostersRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+// ItemPoster is an item's poster artwork: its kind, lasting id, artwork
+// and rendered overlay.
+message ItemPoster {
+  MediaKind kind = 1;
+  string uid = 2;
+  repeated Artwork artwork = 3;
+  OverlayEntry overlay = 4;
+}
+
+message ListPostersResponse {
+  repeated ItemPoster posters = 1;
+  string next_page_token = 2;
+}
+
+message ListUnlinkedAudiobooksRequest {
+  // author is the first author's name asked; every name when empty.
+  string author = 1;
+}
+
+// UnlinkedAuthor is the audiobooks no author holds under one first
+// author's name, by release date, then title.
+message UnlinkedAuthor {
+  string name = 1;
+  repeated Audiobook audiobooks = 2;
+}
+
+message ListUnlinkedAudiobooksResponse {
+  repeated UnlinkedAuthor authors = 1;
+}
