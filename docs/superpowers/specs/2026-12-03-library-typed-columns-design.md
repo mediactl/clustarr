@@ -434,3 +434,66 @@ composites maintained, a whole-row `status` update on the workstation (loaded) t
 70 µs more per row, on a status of 3.8 KB stored as well as one of a few hundred bytes. That is
 on top of phase 3's +72 µs: past the 100 µs bar taken together; `subtitles_since` and
 `subtitles_list` are about half of it.
+
+## Phase 4, the five declared kinds, as built and as measured (2026-12-03)
+
+ADR-0030 moves Movie, Series, Artist, Author and Comic into the store. Their columns
+(`pkg/library/typed.go`, each path checked against the kind's CRD file by `NewSchema`):
+
+| Kind | Columns | Evented | Composite indexes |
+|---|---|---|---|
+| Movie | title, sort_title, year (integer), monitored, phase (partial), has_file, download_phase, quality_profile_ref, root_folder_ref, created | has-file, download-phase | sort_page (sort_title), year_page, added_page (created), each with namespace, name |
+| Series | title, sort_title, year, monitored, series_type, phase (partial), download_phase, quality_profile_ref, root_folder_ref, next_airing, created | download-phase | sort_page, year_page, added_page, airing_page (next_airing) |
+| Artist | artist_name, sort_name, monitored, quality_profile_ref, root_folder_ref, musicbrainz_id, created | none | sort_page (sort_name) |
+| Author | author_name, sort_name, monitored, quality_profile_ref, root_folder_ref, openlibrary_id, created | none | sort_page (sort_name) |
+| Comic | title, sort_title, year, monitored, download_phase, quality_profile_ref, root_folder_ref, source_id, created | download-phase | sort_page (sort_title) |
+
+`quality_profile_ref`, `root_folder_ref`, `phase` and `download_phase` carry a plain btree (phase a
+partial one); `musicbrainz_id`, `openlibrary_id` and `source_id` are the CRDs' selectable text
+fields, so their column's btree serves the selector and the `_sel_` expression index is not made.
+`spec.tmdbID` and `spec.tvdbID` are int64 selectable fields: their `_sel_` expression index
+stays and no column is added (a column would not serve the selector and would cost a write).
+The plan's `imdb_id`, `plex_id`, Series' `tmdb_id` and `first_aired` are not made: no page, join
+or event reads them. Artist and Author have no phase, Series and Comic no `has_file`: their CRDs
+have neither. A descending page is not served by the composites, as before.
+
+**Write bar.** Postgres 18 in Docker (`shared_buffers` 512 MB, `fsync` off), the real migration,
+and synthetic rows built from the API's own types at the measured size: no talos dump of these
+kinds exists (they were custom resources), so 1,295 Movies of 5.6 KB (body plus status) and 758
+Series of 22 KB (twelve `plexSeasons`) in one database, copied by `CREATE DATABASE ... TEMPLATE`
+into a plain twin with the typed columns, the events trigger and the typed indexes dropped (and
+the `download_phase` expression index back, as the plain kind had it). 4,000 Movie and 3,750
+Series `UPDATE`s of one status field in a `DO` loop, `synchronous_commit` off, alternated eight
+times, backend CPU from `/proc/<pid>/schedstat`, on an idle workstation:
+
+| CPU, µs/write | typed median (range) | plain median (range) | added |
+|---|---|---|---|
+| Movie, a field no column reads | 364 (358-373) | 281 (274-290) | 82 |
+| Movie, `downloadPhase` moving | 390 (385-391) | 285 (281-290) | 105 |
+| Series, a field no column reads | 844 (829-881) | 759 (757-779) | 84 |
+| Series, `downloadPhase` moving | 884 (865-936) | 769 (757-783) | 115 |
+
+**Against the 100 µs bar:** met by a write that moves no evented column (82 and 84), **missed by
+one that moves the download phase** (105 and 115): that write also inserts the outbox row and
+changes an index entry (the phase's btree, and the partial `phase` index when the phase moves
+too). A phase move is a handful of writes per item per download, not the bulk of a reconcile
+pass. Cost is about 8 µs per generated column, in line with phase 3's MediaFile (72) and Album
+(24), and is per column, not per byte of status: Series' status is four times a Movie's and
+costs the same. (A first run on a loaded workstation gave 245 µs for one Series pair; the idle
+repeat above is the figure.) Cutting `title` and `created` from each kind would save about
+16 µs; they stay because the library page searches by title and orders by when an item was added.
+
+**Get and a page** (SQL only, no decode, 3,885 Movie and 2,274 Series reads): a Get by key is
+9-10 µs (Movie) and 10-11 µs (Series), typed and plain alike. A page of 50 ordered by title:
+14 µs (Movie) and 15 µs (Series) on the composite, against 11.5 ms and 17 ms ordered by the JSON
+expression, which reads every row's status. A page before the move was an in-memory sort of the
+informer cache, not measured here.
+
+**Migration.** The five tables, 1,295 Movies and 758 Series populated, three artists-to-comics
+tables empty, 0.52-0.57 s from a plain copy including connection and the whole library's checks;
+a second start 0.13 s; nothing is rewritten on a second start (the tests hold it).
+
+Not measured here, and left to the rehearsal (plan tasks 19, 20) and the first rollout: the
+manager's heap at start and after an hour of load with no informer of the five against the
+272 MiB baseline, its first pass at 500m, and the kind apiserver's heap with and without the five
+CRDs. Each needs the whole stack running; none can be read from a database.
