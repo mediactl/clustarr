@@ -90,6 +90,8 @@ type Client struct {
 	Activity pb.ActivityServiceClient
 	// Lookup is the Plex provider's reads.
 	Lookup pb.LookupServiceClient
+	// LiveTVGuide pages Live TV's playlists and guides.
+	LiveTVGuide pb.LiveTVGuideServiceClient
 	// The settings forms: each settings kind's form, and the credentials
 	// a form collects, written and never read.
 	SettingsForms      pb.SettingsFormServiceClient
@@ -182,6 +184,7 @@ func Dial(target string, o Options) (*Client, error) {
 		Library:            pb.NewLibraryServiceClient(conn),
 		Activity:           pb.NewActivityServiceClient(conn),
 		Lookup:             pb.NewLookupServiceClient(conn),
+		LiveTVGuide:        pb.NewLiveTVGuideServiceClient(conn),
 		SettingsForms:      pb.NewSettingsFormServiceClient(conn),
 		Secrets:            pb.NewSecretServiceClient(conn),
 		Indexers:           pb.NewIndexerServiceClient(conn),

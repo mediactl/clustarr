@@ -28,6 +28,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -57,6 +58,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
+	"github.com/mediactl/clustarr/pkg/iptv/tables"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/obsflags"
@@ -190,7 +192,21 @@ func run(args []string, getenv func(string) string) int {
 	}
 	defer busconn.ShutdownAfter(ctx, shutdownBudget, bus, nc)()
 
-	tn, runner := wire(bus, secrets, *f.bind, need["POD_NAME"])
+	// The playlists' and guides' rows (the Live TV rows design,
+	// 2026-12-03), when the executor has a database: written as it stores
+	// the objects, read by the data service a page at a time.
+	var rows *tables.Writer
+	if dsn := getenv(tables.EnvDSN); dsn != "" {
+		db, err := sql.Open("pgx", dsn)
+		if err != nil {
+			log.ErrorContext(ctx, "the Live TV database", "err", err)
+			return exitMisconfigured
+		}
+		db.SetMaxOpenConns(4)
+		defer func() { _ = db.Close() }()
+		rows = tables.NewWriter(db)
+	}
+	tn, runner := wire(bus, secrets, rows, *f.bind, need["POD_NAME"])
 
 	// /readyz is green once the tuner listens and serves every plan that was
 	// on record: from then Plex is answered with what the manager last
@@ -255,7 +271,7 @@ func registerRuntimeMetrics(r prometheus.Registerer) error {
 
 // wire builds the executor as it runs: the tuner over the bus's Live TV
 // store, and the runner that gives it the plans and publishes what it says.
-func wire(bus events.Bus, secrets tunerconfig.SecretGetter, bind, pod string) (*tuner.Tuner, *executor.Runner) {
+func wire(bus events.Bus, secrets tunerconfig.SecretGetter, rows *tables.Writer, bind, pod string) (*tuner.Tuner, *executor.Runner) {
 	runner := &executor.Runner{
 		Plans:   bus.KV(events.BucketLiveTVPlans),
 		Secrets: secrets,
@@ -264,6 +280,7 @@ func wire(bus events.Bus, secrets tunerconfig.SecretGetter, bind, pod string) (*
 	tn := tuner.New(tuner.Options{
 		BindAddress: bind,
 		Store:       bus.ObjectStore(events.BucketLiveTV),
+		Tables:      rows,
 		// No overall timeout: streams are long. A stream's headers must come
 		// within streamHeaderTimeout, a playlist's or guide's within
 		// fetchHeaderTimeout.

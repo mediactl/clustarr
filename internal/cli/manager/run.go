@@ -68,6 +68,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/pkg/grouplang"
+	"github.com/mediactl/clustarr/pkg/iptv/tables"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/lastrun"
 	"github.com/mediactl/clustarr/pkg/library"
@@ -139,6 +140,14 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("manager: %w", err)
 	}
 	defer func() { _ = store.Close() }()
+	// Live TV's playlists and guides as rows (the Live TV rows design,
+	// 2026-12-03): the executor writes them, the data service pages them,
+	// and the manager makes their schema, as it makes the library's.
+	if store != nil {
+		if err := tables.Migrate(ctx, store.DB(), o.LiveTVRole); err != nil {
+			return fmt.Errorf("manager: %w", err)
+		}
+	}
 	// The store's connection pool, as database/sql counts it (go_sql_*,
 	// db_name="library"): connections in use and idle, and how often and
 	// how long a caller waited for one. Sixteen pass workers, the feeds, the

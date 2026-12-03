@@ -86,7 +86,7 @@ func TestTheExecutorServesAPlanOnRecord(t *testing.T) {
 	bind := l.Addr().String()
 	require.NoError(t, l.Close())
 
-	tn, runner := wire(bus, secrets, bind, "livetv-0")
+	tn, runner := wire(bus, secrets, nil, bind, "livetv-0")
 	assert.False(t, ready(tn, runner), "an executor that has not started is not ready")
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)

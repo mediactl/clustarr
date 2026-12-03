@@ -30,6 +30,7 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/iptv/m3u"
+	"github.com/mediactl/clustarr/pkg/iptv/tables"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
@@ -172,6 +173,10 @@ func (t *Tuner) loadCache(p *provider, c Config) {
 		p.entries, p.playlistFetched = entries, true
 		p.playlist.Hash, p.playlist.FetchedAt = pl.Hash, pl.FetchedAt
 		p.storedPlaylistHash = pl.Hash
+		// The rows of a playlist stored before the executor wrote rows
+		// come from the stored one, at the start; the same hash writes
+		// nothing.
+		t.tablePlaylist(t.base, p, pl)
 		p.playlistDue, p.playlistNext = false, pl.FetchedAt.Add(c.Every)
 		if !p.playlistNext.After(now) {
 			p.playlistDue = true
@@ -279,7 +284,24 @@ func (t *Tuner) putPlaylistCache(ctx context.Context, p *provider, c Config, has
 		return false
 	}
 	t.putJSON(ctx, livetvstore.PlaylistObject(p.key), pl)
+	t.tablePlaylist(ctx, p, pl)
 	return true
+}
+
+// tablePlaylist writes pl as p's playlist rows, by its hash: nothing when
+// they are its already, or when the tuner writes no rows.
+func (t *Tuner) tablePlaylist(ctx context.Context, p *provider, pl livetvstore.Playlist) {
+	if t.o.Tables == nil {
+		return
+	}
+	if _, err := t.o.Tables.ReplacePlaylist(ctx, tableProvider(p), pl.Hash, pl); err != nil {
+		logging.FromContext(ctx).Warn("livetv: write the playlist's rows; the last rows stay", "provider", label(p.key), "err", err)
+	}
+}
+
+// tableProvider is p as the rows name it.
+func tableProvider(p *provider) tables.Provider {
+	return tables.Provider{Namespace: p.key.Namespace, Name: p.key.Name}
 }
 
 // putGuideCache stores the guide object for a fetched guide.

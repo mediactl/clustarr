@@ -1,0 +1,167 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// LiveTVGuideService pages a provider's playlist and guide (the Live TV
+// rows design, 2026-12-03): the Live TV executor writes them as rows of
+// Postgres as it fetches them, and each call here is one page of them by
+// SQL -- no caller decodes a whole playlist or guide.
+service LiveTVGuideService {
+  // GetSources is what a provider's rows were made from, by kind
+  // (playlist, guide-channels, guide): digest, account, fetch time, rows.
+  rpc GetSources(GetSourcesRequest) returns (GetSourcesResponse);
+  // ListPlaylistEntries is a page of a provider's playlist by name, of one
+  // group or holding a query, with how many match and the groups.
+  rpc ListPlaylistEntries(ListPlaylistEntriesRequest) returns (ListPlaylistEntriesResponse);
+  // GetPlaylistEntries are the entries of a provider's playlist the keys
+  // name.
+  rpc GetPlaylistEntries(GetPlaylistEntriesRequest) returns (GetPlaylistEntriesResponse);
+  // FindGuideChannels are a provider's guide channels a query names, the
+  // closest first.
+  rpc FindGuideChannels(FindGuideChannelsRequest) returns (FindGuideChannelsResponse);
+  // GetGuideWindow is a page of a provider's guide channels and their
+  // programmes overlapping a window.
+  rpc GetGuideWindow(GetGuideWindowRequest) returns (GetGuideWindowResponse);
+}
+
+message GetSourcesRequest {
+  // provider is the IptvProvider's id.
+  string provider = 1;
+}
+
+message GuideSource {
+  string kind = 1;
+  string digest = 2;
+  string account = 3;
+  google.protobuf.Timestamp fetched_at = 4;
+  int32 rows = 5;
+}
+
+message GetSourcesResponse {
+  repeated GuideSource sources = 1;
+}
+
+// PlaylistEntry is one live entry of a playlist; its url is templated with
+// {username} and {password}, never a credential.
+message PlaylistEntry {
+  string key = 1;
+  string name = 2;
+  string group = 3;
+  string tvg_id = 4;
+  string guide_id = 5;
+  string tvg_name = 6;
+  string logo = 7;
+  string url = 8;
+  string user_agent = 9;
+}
+
+message PlaylistGroup {
+  string name = 1;
+  int32 entries = 2;
+}
+
+message ListPlaylistEntriesRequest {
+  string provider = 1;
+  string group = 2;
+  // query keeps the entries whose name holds it, in any case.
+  string query = 3;
+  // page_size is the most entries answered (100 when 0, 1000 at most);
+  // offset is where the page starts.
+  int32 page_size = 4;
+  int32 offset = 5;
+  // include_groups answers the playlist's groups too.
+  bool include_groups = 6;
+}
+
+message ListPlaylistEntriesResponse {
+  repeated PlaylistEntry entries = 1;
+  int32 total = 2;
+  repeated PlaylistGroup groups = 3;
+}
+
+message GetPlaylistEntriesRequest {
+  string provider = 1;
+  repeated string keys = 2;
+}
+
+message GetPlaylistEntriesResponse {
+  repeated PlaylistEntry entries = 1;
+}
+
+message GuideChannel {
+  string id = 1;
+  string display_name = 2;
+  string icon = 3;
+}
+
+message FindGuideChannelsRequest {
+  string provider = 1;
+  string query = 2;
+  // limit is the most channels answered (50 when 0, 1000 at most).
+  int32 limit = 3;
+}
+
+message FindGuideChannelsResponse {
+  repeated GuideChannel channels = 1;
+}
+
+// GuideNumber is one channel of the guide, by the number Plex is given.
+message GuideNumber {
+  string number = 1;
+  string name = 2;
+  string logo = 3;
+}
+
+message Programme {
+  string channel = 1;
+  google.protobuf.Timestamp start = 2;
+  google.protobuf.Timestamp stop = 3;
+  string title = 4;
+  string sub_title = 5;
+  string desc = 6;
+  string episode = 7;
+  string image = 8;
+  string poster = 9;
+  string backdrop = 10;
+  string still = 11;
+  string plex_guid = 12;
+  repeated string categories = 13;
+  bool live = 14;
+  bool new = 15;
+}
+
+message GetGuideWindowRequest {
+  string provider = 1;
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+  // page_size is the most channels answered (100 when 0, 1000 at most);
+  // offset is where the page starts, in the guide's order.
+  int32 page_size = 4;
+  int32 offset = 5;
+}
+
+message GetGuideWindowResponse {
+  repeated GuideNumber channels = 1;
+  int32 total = 2;
+  repeated Programme programmes = 3;
+  // from is when the guide starts.
+  google.protobuf.Timestamp guide_from = 4;
+}

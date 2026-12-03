@@ -85,6 +85,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.StringVar(&d.LibraryReadRole, "library-read-role", cli.EnvOr("CLUSTARR_LIBRARY_READ_ROLE", d.LibraryReadRole),
 		"Database role the agents and cluster-plex connect to the library store as: granted reads alone. "+
 			"Empty grants nothing. Defaults to $CLUSTARR_LIBRARY_READ_ROLE.")
+	fs.StringVar(&d.LiveTVRole, "livetv-db-role", cli.EnvOr("CLUSTARR_LIVETV_DB_ROLE", d.LiveTVRole),
+		"Database role the Live TV executor connects as to write its playlists' and guides' rows: granted the "+
+			"livetv schema's writes. Empty grants nothing. Defaults to $CLUSTARR_LIVETV_DB_ROLE.")
 	fs.StringVar(&d.DataClaim, "data-claim", cli.EnvOr(cli.EnvDataClaim, d.DataClaim),
 		"RWX PersistentVolumeClaim the engines and the transcode pools mount at --data-dir. "+
 			"Defaults to $"+cli.EnvDataClaim+".")

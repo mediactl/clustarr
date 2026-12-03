@@ -37,6 +37,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/data/dataserver"
+	"github.com/mediactl/clustarr/pkg/iptv/tables"
 )
 
 // Options are a served data service's.
@@ -49,6 +50,8 @@ type Options struct {
 	Origin string
 	// Layer adds to the layer's options (a store, informers).
 	Layer func(*data.Options)
+	// Guides reads Live TV's rows (pkg/iptv/tables); nil serves none.
+	Guides *tables.Reader
 }
 
 // Serve serves the data service over c, the manager's client as the test
@@ -105,7 +108,7 @@ func serve(t testing.TB, c client.Client, o Options, lis net.Listener) {
 	go func() { _ = layer.Start(ctx) }()
 	served := make(chan error, 1)
 	go func() {
-		served <- dataserver.Serve(ctx, lis, layer, dataserver.Options{Namespace: o.Namespace, Now: o.Now, Secrets: c})
+		served <- dataserver.Serve(ctx, lis, layer, dataserver.Options{Namespace: o.Namespace, Now: o.Now, Secrets: c, Guides: o.Guides})
 	}()
 	t.Cleanup(func() {
 		cancel()

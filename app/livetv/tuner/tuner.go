@@ -47,6 +47,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/m3u"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
+	"github.com/mediactl/clustarr/pkg/iptv/tables"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
@@ -78,6 +79,10 @@ type Options struct {
 	BindAddress string
 	// Store is the clustarr-livetv object store.
 	Store events.ObjectStore
+	// Tables writes the playlists and guides as rows of Postgres as well
+	// (pkg/iptv/tables; the Live TV rows design, 2026-12-03), which the
+	// data service pages; nil writes none.
+	Tables *tables.Writer
 	// HTTP fetches streams. It must carry no overall Timeout: streams are
 	// long.
 	HTTP *http.Client
