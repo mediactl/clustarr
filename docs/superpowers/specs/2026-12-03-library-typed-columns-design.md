@@ -242,3 +242,59 @@ noisier than phase 0's, whose idle-machine baselines were about half as slow.
   migration passes (14.5 s of 60); the write bar passes for Album and is over for
   MediaFile by about 40 µs on a loaded machine.
 
+
+## Phase 3, as measured (2026-12-03)
+
+Queries read the columns, and the data service's ordered pages have composite
+indexes.
+
+**What reads a column** (`pkg/library/rowread.go`; `Mask` stays on the JSON, `CountRows` follows
+`planRows`). A path reads the column of the registry whose `Path` it is:
+
+- **Where** compares in the column's type. A boolean column takes `true` and `false`;
+  an integer or bigint column takes a value only when it is exactly the text of an
+  integer (`05`, `+5`, `5.0`, ` 5` and a number past int64 never equalled a JSON number's
+  text, and match nothing now, as then; no value is an error). OrAbsent is `col IS NULL`; on a
+  selectable (COALESCEd) column it is `col = '' AND <json read> IS NULL`, which keeps the
+  index and tells an absent field from a stored `''`. A value list naming `''` on a
+  COALESCEd column reads the JSON.
+- **OrderBy**: an integer or bigint column orders by the column (`Numeric`), or by its text
+  (not `Numeric`, as the JSON read did); a boolean by the column; a text column by the
+  column, `Numeric` keeping the regex `CASE` over it. A COALESCEd (selectable) column orders
+  by the JSON read, since `''` would sort first where absent sorted last.
+- **Search**: `lower(col)` for a text column.
+
+The results equal the JSON reads for every value the CRD admits. The one difference: a
+number or boolean column is NULL for a value of another type (a string in an integer field),
+where the JSON text read compared it as text.
+
+**Indexes.** `TypedIndex{Name, Columns}` per kind, composite btrees, all ascending NULLS LAST as
+`RowQuery` orders: Album (artist_ref, release_date, namespace, name); Book and Audiobook
+(title, namespace, name); Issue (comic_ref, calculated_number_centis, namespace, name);
+Episode (series_ref, season_number, episode_number, namespace, name). A descending page is not
+served by them (the tie-breakers stay ascending). A column's own btree is not made when a
+composite is led by it (`artist_ref`, `series_ref`, `comic_ref`): the composite serves the
+equality (`Schema.ColumnIndexName`), and the selector test holds it to that. Each typed index carries the hash of its
+definition in `COMMENT ON INDEX`; the migration drops an index named `<table>_t_*` the registry
+no longer names, and drops and makes again one whose definition changed (phase 1's fingerprint
+covered columns only). An index made before the comment is made again once.
+
+**Write bar, re-measured.** Postgres 18.7 in Docker (`shared_buffers` 1 GB), talos's restored
+tables (MediaFile 35,651 rows, Album 6,897), the real migration with phase 3's indexes
+(21.7 s for the first `Open`; a second took 0.1 s). Two databases from one restore
+(`CREATE DATABASE ... TEMPLATE`), the plain one without the `_sel_` indexes the typed one
+replaces, 4,000 `UPDATE`s in a `DO` loop, `synchronous_commit` off, alternated eight times.
+**The workstation was not idle** (load average 10 to 12 throughout; it was 7.2 at the start
+and never held under 8), so the figure is the backend's own CPU time
+(`/proc/<pid>/schedstat`), not wall time, which phase 1 measured and which load inflated:
+
+| CPU, µs/write | typed (8 runs) median / min | plain median / min | added (median / min) |
+|---|---|---|---|
+| MediaFile | 271 / 260 | 199 / 195 | 72 / 65 |
+| Album | 306 / 301 | 281 / 262 | 24 / 39 |
+
+Both are under the 100 µs bar, with phase 3's indexes in place; **no index was removed**
+(`subtitles_phase` and `graft_phase` stay: they are selectable fields, and
+`TestEverySelectableFieldHasTheIndexItsListUses` holds their selector to the column's index).
+The measure ran before the three redundant single-column btrees were dropped (above), so the
+typed figures carry three more btrees than the committed registry. Two of the eight pairs (runs 2 and 3) were disturbed by other load and are in the medians.
