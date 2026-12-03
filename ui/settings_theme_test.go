@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -28,14 +27,14 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	indexv1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	subtitlev1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
 	transcodev1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
-	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The settings pages are built from shadcn-templ's components on the
@@ -133,15 +132,18 @@ func TestSettingsPagesUseComponentsOnTheTheme(t *testing.T) {
 }
 
 func TestImportListsPageUsesComponentsOnTheTheme(t *testing.T) {
-	entries := []projection.ImportListEntry{
-		{
-			Ref: projection.Ref{Namespace: "media", Name: "watch"}, Enabled: true, SourceType: "trakt", SyncLevel: "logOnly", Kinds: []string{"movie"},
-			Auth: &projection.AuthView{State: "pending", UserCode: "AB12", VerificationURL: "https://trakt.tv/activate"}, LastError: "token expired",
-		},
-		{Ref: projection.Ref{Namespace: "media", Name: "off"}, SourceType: "plex"},
+	lists := []client.Object{
+		importList("media", "watch", func(l *catalogv1.ImportList) {
+			l.Spec.Enabled, l.Spec.SyncLevel = ptr.To(true), catalogv1.SyncLevelLogOnly
+			l.Status.LastError = "token expired"
+			l.Status.Auth = &catalogv1.DeviceAuth{State: catalogv1.DeviceAuthStatePending, UserCode: "AB12", VerificationURL: "https://trakt.tv/activate"}
+		}),
+		importList("media", "off", func(l *catalogv1.ImportList) {
+			l.Spec.Trakt, l.Spec.Plex, l.Spec.Enabled = nil, &catalogv1.PlexWatchlist{}, ptr.To(false)
+		}),
 	}
-	for _, e := range [][]projection.ImportListEntry{entries, nil} {
-		srv := ui.NewServer(t.Context(), ui.Options{ImportLists: func(context.Context) []projection.ImportListEntry { return e }})
+	for _, objs := range [][]client.Object{lists, nil} {
+		srv := importListsServer(t, "media", objs...)
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/import-lists", nil))
 		require.Equal(t, http.StatusOK, rec.Code)

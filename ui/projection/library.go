@@ -20,60 +20,12 @@ package projection
 import (
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/mirror"
 )
-
-// UnmatchedEntry is one row on the Unmatched page (amendment §A3.4): one file
-// from one LibraryScan's status.unmatched list (A1.5's never-guess output),
-// plus enough of the scan's own identity for the row to be useful without a
-// second lookup: a file's manual-assign form (Task G3-4) needs no more, and
-// a folder's Add buttons (the 2026-11-10 non-video libraries design's D20)
-// read Folder, Tab and Kind.
-type UnmatchedEntry struct {
-	// ScanRef names the LibraryScan this file was reported by.
-	ScanRef Ref
-
-	// RootFolder is the scan's spec.rootFolderRef: which RootFolder was
-	// being walked when this file turned up unattributable.
-	RootFolder string
-
-	// Path is the file path relative to the root folder.
-	Path string
-
-	// Reason explains why the scanner could not attribute the file.
-	Reason string
-
-	// Candidates lists catalog items the scanner considered but could not
-	// confidently match to; for a Folder entry, the provider's hits, each
-	// "Name (disambiguation) [id]" ([ParseFolderCandidate]).
-	Candidates []string
-
-	// Folder marks an entry that is a folder the scan could not identify
-	// as an Artist, Author or Audiobook (UnmatchedFile.Folder; the
-	// 2026-11-10 non-video libraries design's D16): Path is the folder,
-	// relative to the root, and its files are counted among those awaiting
-	// their item's children, not listed. The Unmatched page offers its
-	// candidates as the item to add, the folder pinned (D20).
-	Folder bool
-
-	// Tab and Kind are, for a Folder entry, the library tab whose Add New
-	// the folder is added through and the kind it is added as: a music
-	// root's folder is an Artist, a book root's an Author, an audiobook
-	// root's an Audiobook ([FolderKind]), read off the scan's RootFolder.
-	// Both are empty for a file entry, and for a folder whose RootFolder
-	// could not be read or holds another kind, which the page then offers
-	// nothing to add for.
-	Tab  Tab
-	Kind mediakind.Kind
-
-	// SeenAt is when the scanner last observed this file.
-	SeenAt time.Time
-}
 
 // FolderKind is the kind a folder directly under a RootFolder of kind rk
 // is added as, and the tab that adds it -- a music root's folder is an
@@ -198,64 +150,5 @@ func libraryOf(m *mirror.Mirror, ns string, animeRoots map[string]bool) []Librar
 		}
 		return out[i].Ref.Name < out[j].Ref.Name
 	})
-	return out
-}
-
-// unmatchedOf flattens every scan's unmatched files into one slice, newest
-// first across scans. A Folder entry is given the tab and kind its root
-// folder's folders are added as ([FolderKind]); one an item of the round
-// already holds ([FolderHolderOf]) is left out: the scan's state stands
-// until the root's next scan, and its Add buttons would otherwise offer to
-// add a second item to a folder that has one.
-func unmatchedOf(m *mirror.Mirror, ns string) []UnmatchedEntry {
-	var out []UnmatchedEntry
-	var holders []FolderItem
-	held := false
-	holdersOf := func() []FolderItem {
-		if !held {
-			held = true
-			holders = folderItems(m)
-		}
-		return holders
-	}
-	for _, scan := range mirror.All[*pb.LibraryScan](m, mirror.LibraryScans) {
-		root := scan.GetRootFolder()
-		for _, u := range scan.GetState().GetUnmatched() {
-			e := UnmatchedEntry{
-				ScanRef:    Ref{Namespace: ns, Name: scan.GetId()},
-				RootFolder: root,
-				Path:       u.GetPath(),
-				Reason:     u.GetReason(),
-				Candidates: u.GetCandidates(),
-				Folder:     u.GetFolder(),
-				SeenAt:     momentOf(u.GetSeenAt()),
-			}
-			if u.GetFolder() {
-				rf, _ := mirror.Get[*pb.RootFolder](m, mirror.RootFolders, root)
-				if _, holds := FolderHolderOf(holdersOf(), root, rf.GetPath(), u.GetPath()); holds {
-					continue
-				}
-				e.Kind, e.Tab = FolderKind(rf.GetKind())
-			}
-			out = append(out, e)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].SeenAt.After(out[j].SeenAt) })
-	return out
-}
-
-// folderItems are the items that may hold a folder of their root: the
-// artists, authors and audiobooks.
-func folderItems(m *mirror.Mirror) []FolderItem {
-	var out []FolderItem
-	for _, v := range mirror.All[*pb.Artist](m, mirror.Artists) {
-		out = append(out, FolderItem{Name: v.GetId(), Root: v.GetRootFolder(), Pin: v.GetFolder(), Path: v.GetState().GetPath()})
-	}
-	for _, v := range mirror.All[*pb.Author](m, mirror.Authors) {
-		out = append(out, FolderItem{Name: v.GetId(), Root: v.GetRootFolder(), Pin: v.GetFolder(), Path: v.GetState().GetPath()})
-	}
-	for _, v := range mirror.All[*pb.Audiobook](m, mirror.Audiobooks) {
-		out = append(out, FolderItem{Name: v.GetId(), Root: v.GetRootFolder(), Pin: v.GetFolder(), Path: v.GetState().GetPath()})
-	}
 	return out
 }

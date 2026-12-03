@@ -29,8 +29,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // freeAddr reserves an ephemeral TCP port and immediately releases it, so
@@ -76,16 +76,16 @@ func freeAddr(t *testing.T) string {
 // under load (-race beside a compile) every goroutine waits its turn.
 func TestRunEndsAnOpenSSEStreamOnContextCancel(t *testing.T) {
 	addr := freeAddr(t)
-	unmatched := func(context.Context) []projection.UnmatchedEntry {
-		return []projection.UnmatchedEntry{{RootFolder: "movies", Path: "Unknown (2019)/file.mkv", Reason: "no_match"}}
-	}
+	// A scan with one unmatched file, so the stream has a frame to send.
+	scan := unmatchedScan("media", "scan", "movies", catalogv1.UnmatchedFile{Path: "Unknown (2019)/file.mkv", Reason: "no_match"})
+	data := withData(t, ui.Options{Namespace: "media"}, libraryClient(t, scan), "media")
 
 	runCtx, cancelRun := context.WithCancel(context.Background())
 	defer cancelRun()
 
 	runErr := make(chan error, 1)
 	go func() {
-		runErr <- ui.Run(runCtx, ui.Options{BindAddress: addr, AuthMode: ui.AuthModeAnonymous, Unmatched: unmatched})
+		runErr <- ui.Run(runCtx, ui.Options{BindAddress: addr, AuthMode: ui.AuthModeAnonymous, Data: data.Data, Actions: data.Actions, Namespace: "media"})
 	}()
 
 	// shutdownGrace is ui's: what Shutdown is given for the open stream.

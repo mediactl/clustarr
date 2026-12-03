@@ -34,7 +34,11 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	LibraryService_QueryLibrary_FullMethodName = "/clustarr.v1.LibraryService/QueryLibrary"
+	LibraryService_QueryLibrary_FullMethodName    = "/clustarr.v1.LibraryService/QueryLibrary"
+	LibraryService_GetLibraryItems_FullMethodName = "/clustarr.v1.LibraryService/GetLibraryItems"
+	LibraryService_FindLibrary_FullMethodName     = "/clustarr.v1.LibraryService/FindLibrary"
+	LibraryService_CountLibrary_FullMethodName    = "/clustarr.v1.LibraryService/CountLibrary"
+	LibraryService_InLibrary_FullMethodName       = "/clustarr.v1.LibraryService/InLibrary"
 )
 
 // LibraryServiceClient is the client API for LibraryService service.
@@ -54,6 +58,19 @@ type LibraryServiceClient interface {
 	// tab's items carry for the custom filter's choices. A word it does not
 	// know is INVALID_ARGUMENT.
 	QueryLibrary(ctx context.Context, in *QueryLibraryRequest, opts ...grpc.CallOption) (*QueryLibraryResponse, error)
+	// GetLibraryItems answers the items named, in that order, each with
+	// everything its card knows of it (an item's pages, a bulk edit's
+	// selection, a collection's members); a name the library does not hold
+	// is left out. For one item, it answers its neighbours on its tab too.
+	GetLibraryItems(ctx context.Context, in *GetLibraryItemsRequest, opts ...grpc.CallOption) (*GetLibraryItemsResponse, error)
+	// FindLibrary is the find box's: the items whose title, or provider id
+	// ("tmdb:603"), the query matches, the best first.
+	FindLibrary(ctx context.Context, in *FindLibraryRequest, opts ...grpc.CallOption) (*FindLibraryResponse, error)
+	// CountLibrary is how many items each tab holds.
+	CountLibrary(ctx context.Context, in *CountLibraryRequest, opts ...grpc.CallOption) (*CountLibraryResponse, error)
+	// InLibrary is which of the provider ids asked for an item of a kind
+	// already holds, and its name: what Add New marks as in the library.
+	InLibrary(ctx context.Context, in *InLibraryRequest, opts ...grpc.CallOption) (*InLibraryResponse, error)
 }
 
 type libraryServiceClient struct {
@@ -68,6 +85,46 @@ func (c *libraryServiceClient) QueryLibrary(ctx context.Context, in *QueryLibrar
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(QueryLibraryResponse)
 	err := c.cc.Invoke(ctx, LibraryService_QueryLibrary_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *libraryServiceClient) GetLibraryItems(ctx context.Context, in *GetLibraryItemsRequest, opts ...grpc.CallOption) (*GetLibraryItemsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetLibraryItemsResponse)
+	err := c.cc.Invoke(ctx, LibraryService_GetLibraryItems_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *libraryServiceClient) FindLibrary(ctx context.Context, in *FindLibraryRequest, opts ...grpc.CallOption) (*FindLibraryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FindLibraryResponse)
+	err := c.cc.Invoke(ctx, LibraryService_FindLibrary_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *libraryServiceClient) CountLibrary(ctx context.Context, in *CountLibraryRequest, opts ...grpc.CallOption) (*CountLibraryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CountLibraryResponse)
+	err := c.cc.Invoke(ctx, LibraryService_CountLibrary_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *libraryServiceClient) InLibrary(ctx context.Context, in *InLibraryRequest, opts ...grpc.CallOption) (*InLibraryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InLibraryResponse)
+	err := c.cc.Invoke(ctx, LibraryService_InLibrary_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +148,19 @@ type LibraryServiceServer interface {
 	// tab's items carry for the custom filter's choices. A word it does not
 	// know is INVALID_ARGUMENT.
 	QueryLibrary(context.Context, *QueryLibraryRequest) (*QueryLibraryResponse, error)
+	// GetLibraryItems answers the items named, in that order, each with
+	// everything its card knows of it (an item's pages, a bulk edit's
+	// selection, a collection's members); a name the library does not hold
+	// is left out. For one item, it answers its neighbours on its tab too.
+	GetLibraryItems(context.Context, *GetLibraryItemsRequest) (*GetLibraryItemsResponse, error)
+	// FindLibrary is the find box's: the items whose title, or provider id
+	// ("tmdb:603"), the query matches, the best first.
+	FindLibrary(context.Context, *FindLibraryRequest) (*FindLibraryResponse, error)
+	// CountLibrary is how many items each tab holds.
+	CountLibrary(context.Context, *CountLibraryRequest) (*CountLibraryResponse, error)
+	// InLibrary is which of the provider ids asked for an item of a kind
+	// already holds, and its name: what Add New marks as in the library.
+	InLibrary(context.Context, *InLibraryRequest) (*InLibraryResponse, error)
 	mustEmbedUnimplementedLibraryServiceServer()
 }
 
@@ -103,6 +173,18 @@ type UnimplementedLibraryServiceServer struct{}
 
 func (UnimplementedLibraryServiceServer) QueryLibrary(context.Context, *QueryLibraryRequest) (*QueryLibraryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method QueryLibrary not implemented")
+}
+func (UnimplementedLibraryServiceServer) GetLibraryItems(context.Context, *GetLibraryItemsRequest) (*GetLibraryItemsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetLibraryItems not implemented")
+}
+func (UnimplementedLibraryServiceServer) FindLibrary(context.Context, *FindLibraryRequest) (*FindLibraryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method FindLibrary not implemented")
+}
+func (UnimplementedLibraryServiceServer) CountLibrary(context.Context, *CountLibraryRequest) (*CountLibraryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CountLibrary not implemented")
+}
+func (UnimplementedLibraryServiceServer) InLibrary(context.Context, *InLibraryRequest) (*InLibraryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method InLibrary not implemented")
 }
 func (UnimplementedLibraryServiceServer) mustEmbedUnimplementedLibraryServiceServer() {}
 func (UnimplementedLibraryServiceServer) testEmbeddedByValue()                        {}
@@ -143,6 +225,78 @@ func _LibraryService_QueryLibrary_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _LibraryService_GetLibraryItems_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetLibraryItemsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(LibraryServiceServer).GetLibraryItems(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: LibraryService_GetLibraryItems_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(LibraryServiceServer).GetLibraryItems(ctx, req.(*GetLibraryItemsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _LibraryService_FindLibrary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FindLibraryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(LibraryServiceServer).FindLibrary(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: LibraryService_FindLibrary_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(LibraryServiceServer).FindLibrary(ctx, req.(*FindLibraryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _LibraryService_CountLibrary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CountLibraryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(LibraryServiceServer).CountLibrary(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: LibraryService_CountLibrary_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(LibraryServiceServer).CountLibrary(ctx, req.(*CountLibraryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _LibraryService_InLibrary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InLibraryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(LibraryServiceServer).InLibrary(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: LibraryService_InLibrary_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(LibraryServiceServer).InLibrary(ctx, req.(*InLibraryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // LibraryService_ServiceDesc is the grpc.ServiceDesc for LibraryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -153,6 +307,22 @@ var LibraryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "QueryLibrary",
 			Handler:    _LibraryService_QueryLibrary_Handler,
+		},
+		{
+			MethodName: "GetLibraryItems",
+			Handler:    _LibraryService_GetLibraryItems_Handler,
+		},
+		{
+			MethodName: "FindLibrary",
+			Handler:    _LibraryService_FindLibrary_Handler,
+		},
+		{
+			MethodName: "CountLibrary",
+			Handler:    _LibraryService_CountLibrary_Handler,
+		},
+		{
+			MethodName: "InLibrary",
+			Handler:    _LibraryService_InLibrary_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

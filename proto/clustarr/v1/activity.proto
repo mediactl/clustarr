@@ -1,0 +1,179 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "clustarr/v1/downloads.proto";
+import "clustarr/v1/imports.proto";
+import "clustarr/v1/rootfolder.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// ActivityService answers the dashboard's and the Activity pages' lists
+// (the stateless ui design, 2026-12-03, phase 2): each state of the
+// transcodes, the downloads, the subtitles and the markers, counted and
+// ordered where the files and items are, a page at a time; and the files
+// the library's scans could not attribute. A caller holds and computes
+// nothing over the library.
+service ActivityService {
+  // ListActivity answers each list asked for: its total, and the page of
+  // its rows the request names, in the order the pages show them (the
+  // longest-waiting first for what is running or waiting, the newest first
+  // for what has ended); and the counts the dashboard shows beside them.
+  rpc ListActivity(ListActivityRequest) returns (ListActivityResponse);
+  // GetDownload is one grab of one item, as a list's row.
+  rpc GetDownload(GetDownloadRequest) returns (DownloadActivity);
+  // ListUnmatched is what every library scan could not attribute, newest
+  // first across the scans, less the folders an item already holds.
+  rpc ListUnmatched(ListUnmatchedRequest) returns (ListUnmatchedResponse);
+}
+
+// ActivityList is one state of one activity: the dashboard's and the
+// Activity pages' tabs.
+enum ActivityList {
+  ACTIVITY_LIST_UNSPECIFIED = 0;
+  // A file's transcode: running or swapping; pending, planned or queued;
+  // failed; skipped.
+  ACTIVITY_LIST_TRANSCODES_RUNNING = 1;
+  ACTIVITY_LIST_TRANSCODES_PENDING = 2;
+  ACTIVITY_LIST_TRANSCODES_FAILED = 3;
+  ACTIVITY_LIST_TRANSCODES_SKIPPED = 4;
+  // An item's grab: downloading; pending, assigned, queued or paused;
+  // failed or blocklisted; past its transfer (completed, seeding, imported,
+  // removing).
+  ACTIVITY_LIST_DOWNLOADS_ACTIVE = 5;
+  ACTIVITY_LIST_DOWNLOADS_PENDING = 6;
+  ACTIVITY_LIST_DOWNLOADS_FAILED = 7;
+  ACTIVITY_LIST_DOWNLOADS_COMPLETED = 8;
+  // A file's subtitles: a fetch outstanding; a language wanted; blocked or
+  // a fetch failed; every wanted language present.
+  ACTIVITY_LIST_SUBTITLES_SEARCHING = 9;
+  ACTIVITY_LIST_SUBTITLES_WANTED = 10;
+  ACTIVITY_LIST_SUBTITLES_FAILED = 11;
+  ACTIVITY_LIST_SUBTITLES_SATISFIED = 12;
+  // A video file's markers: not looked for yet; found; none found; the
+  // look failed.
+  ACTIVITY_LIST_MARKERS_PENDING = 13;
+  ACTIVITY_LIST_MARKERS_FOUND = 14;
+  ACTIVITY_LIST_MARKERS_NOT_FOUND = 15;
+  ACTIVITY_LIST_MARKERS_ERROR = 16;
+}
+
+// ActivityPageRequest asks for one list: limit rows from offset on (none
+// for a total alone).
+message ActivityPageRequest {
+  ActivityList list = 1;
+  int32 offset = 2;
+  int32 limit = 3;
+}
+
+message ListActivityRequest {
+  repeated ActivityPageRequest lists = 1;
+}
+
+// TranscodeActivity is one file's transcode.
+message TranscodeActivity {
+  // file is the file's id, file_uid its lasting id; name its base name.
+  string file = 1;
+  string file_uid = 2;
+  string name = 3;
+  // item_kind and item name what the file backs.
+  MediaKind item_kind = 4;
+  string item = 5;
+  // phase is the transcode's phase as a word: "Running", "Queued", ...
+  string phase = 6;
+  string profile = 7;
+  string class = 8;
+  string plan = 9;
+  string reason = 10;
+  string message = 11;
+  // since is when the phase began, as the list orders it.
+  google.protobuf.Timestamp since = 12;
+}
+
+// FileActivity is one file's subtitles or markers.
+message FileActivity {
+  string file = 1;
+  string name = 2;
+  MediaKind item_kind = 3;
+  string item = 4;
+  // state is the file's state in the list's words ("Searching", "Found");
+  // detail what it is about (the languages, the segments); message why it
+  // failed.
+  string state = 5;
+  string detail = 6;
+  string message = 7;
+  google.protobuf.Timestamp since = 8;
+}
+
+// DownloadActivity is one grab of one item: the item, its lasting id, the
+// grab, and the episodes or issues it covers by their ids.
+message DownloadActivity {
+  MediaKind owner_kind = 1;
+  string owner = 2;
+  string owner_uid = 3;
+  Download download = 4;
+  repeated string covered = 5;
+}
+
+// ActivityPage is one list's total and the page asked for, in the rows of
+// its activity.
+message ActivityPage {
+  ActivityList list = 1;
+  int32 total = 2;
+  repeated TranscodeActivity transcodes = 3;
+  repeated DownloadActivity downloads = 4;
+  repeated FileActivity files = 5;
+}
+
+message ListActivityResponse {
+  repeated ActivityPage lists = 1;
+  // The counts the dashboard shows of what is done: the files transcoded,
+  // and the grabs imported.
+  int32 transcodes_succeeded = 2;
+  int32 downloads_imported = 3;
+}
+
+message GetDownloadRequest {
+  DownloadRef download = 1;
+}
+
+// UnmatchedEntry is one file, or one folder, a scan could not attribute.
+message UnmatchedEntry {
+  // scan is the LibraryScan that reported it; root_folder the root folder
+  // it walked, root_kind that root's kind (what a folder is added as).
+  string scan = 1;
+  string root_folder = 2;
+  RootFolderKind root_kind = 3;
+  UnmatchedFile file = 4;
+}
+
+message ListUnmatchedRequest {
+  // page_size is the most entries answered: every one when 0.
+  int32 page_size = 1;
+  string page_token = 2;
+  // offset is where the page starts, for a pager that names its pages by
+  // number; it is read when no page_token is given.
+  int32 offset = 3;
+}
+
+message ListUnmatchedResponse {
+  repeated UnmatchedEntry entries = 1;
+  string next_page_token = 2;
+  int32 total = 3;
+}

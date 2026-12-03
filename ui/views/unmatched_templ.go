@@ -89,7 +89,7 @@ import (
 // htmx's SSE extension replaces that element's innerHTML with the named
 // event's data, so everything inside it (and only what's inside it) must be
 // exactly what UnmatchedRows renders.
-func Unmatched(p paging.Page, entries []projection.UnmatchedEntry) templ.Component {
+func Unmatched(p paging.Page, entries []UnmatchedEntry) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -156,7 +156,7 @@ func Unmatched(p paging.Page, entries []projection.UnmatchedEntry) templ.Compone
 // UnmatchedList is what #unmatched-rows holds and what every
 // /events/unmatched frame carries: the pager, the page's rows, the pager
 // again. entries is already the page's window.
-func UnmatchedList(p paging.Page, entries []projection.UnmatchedEntry) templ.Component {
+func UnmatchedList(p paging.Page, entries []UnmatchedEntry) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -194,7 +194,7 @@ func UnmatchedList(p paging.Page, entries []projection.UnmatchedEntry) templ.Com
 // renders into each SSE event's data, so the initial page render and every
 // live update produce byte-for-byte the same markup for #unmatched-rows's
 // contents.
-func UnmatchedRows(entries []projection.UnmatchedEntry) templ.Component {
+func UnmatchedRows(entries []UnmatchedEntry) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -254,7 +254,7 @@ func UnmatchedRows(entries []projection.UnmatchedEntry) templ.Component {
 // folder's data-folder (ruling R8): the UI tests assert on these
 // attributes, not on visible copy, so a wording change does not break a
 // test and a markup change does not pass one.
-func unmatchedRow(e projection.UnmatchedEntry) templ.Component {
+func unmatchedRow(e UnmatchedEntry) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -526,7 +526,7 @@ func unmatchedRow(e projection.UnmatchedEntry) templ.Component {
 // "Search Add New" opens the tab's Add New on the folder's name, the folder
 // and root riding along so the hit chosen there pins it too. A folder whose
 // root folder the projection could not read offers neither.
-func folderActions(e projection.UnmatchedEntry) templ.Component {
+func folderActions(e UnmatchedEntry) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -805,7 +805,7 @@ func folderActions(e projection.UnmatchedEntry) templ.Component {
 // hit ("Name (disambiguation) [id]", projection.ParseFolderCandidate), in
 // the scan's order; any other string is shown among the candidates but
 // offers no button.
-func folderCandidates(e projection.UnmatchedEntry) []projection.FolderCandidate {
+func folderCandidates(e UnmatchedEntry) []projection.FolderCandidate {
 	out := make([]projection.FolderCandidate, 0, len(e.Candidates))
 	for _, raw := range e.Candidates {
 		if c, ok := projection.ParseFolderCandidate(raw); ok {
@@ -818,7 +818,7 @@ func folderCandidates(e projection.UnmatchedEntry) []projection.FolderCandidate 
 // folderAuthor is the author an audiobook folder names, its first segment
 // ("<author>/<title>", the layout an audiobook root's scan reads); "" for
 // any other kind, or a folder of one segment.
-func folderAuthor(e projection.UnmatchedEntry) string {
+func folderAuthor(e UnmatchedEntry) string {
 	if e.Kind != mediakind.Audiobook {
 		return ""
 	}
@@ -832,7 +832,7 @@ func folderAuthor(e projection.UnmatchedEntry) string {
 // folderSearchURL is the folder's tab's Add New, its search box filled with
 // the folder's own name (an audiobook's title, the last segment) and the
 // folder and root carried for the hit's form to pin (AddPageData.Folder).
-func folderSearchURL(e projection.UnmatchedEntry) string {
+func folderSearchURL(e UnmatchedEntry) string {
 	q := url.Values{"q": {path.Base(e.Path)}}
 	return "/library/" + string(e.Tab) + "/add?" + q.Encode() + "&" + AddFolderQuery(e.Path, e.ScanRef.Namespace+"/"+e.RootFolder)
 }
@@ -852,7 +852,7 @@ func folderSearchURL(e projection.UnmatchedEntry) string {
 // on failure it renders through routes.go's finishAction exactly like the
 // Library page's own actions, so actions.ErrNoWriter and actions.ErrInvalid
 // are visible rather than silently doing nothing.
-func manualAssignForm(e projection.UnmatchedEntry) templ.Component {
+func manualAssignForm(e UnmatchedEntry) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1216,7 +1216,7 @@ func manualAssignForm(e projection.UnmatchedEntry) templ.Component {
 // manualAssignRowID builds a stable, HTML-id-safe identifier for one row's
 // form elements from its scan name and path, replacing characters a file
 // path may contain but an id attribute should not (spaces, slashes, dots).
-func manualAssignRowID(e projection.UnmatchedEntry) string {
+func manualAssignRowID(e UnmatchedEntry) string {
 	r := strings.NewReplacer(" ", "-", "/", "-", ".", "-", "(", "", ")", "")
 	return r.Replace(e.ScanRef.Name + "-" + e.Path)
 }

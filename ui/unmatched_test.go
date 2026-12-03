@@ -29,14 +29,35 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/import/importtarget"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 )
+
+// unmatchedScan is a LibraryScan of root in namespace ns whose status
+// lists files as the scanner left them.
+func unmatchedScan(ns, name, root string, files ...catalogv1.UnmatchedFile) *catalogv1.LibraryScan {
+	for i := range files {
+		if files[i].SeenAt.IsZero() {
+			files[i].SeenAt = metav1.NewTime(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC).Add(-time.Duration(i) * time.Minute))
+		}
+	}
+	return &catalogv1.LibraryScan{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		Spec:       catalogv1.LibraryScanSpec{RootFolderRef: root},
+		Status:     catalogv1.LibraryScanStatus{Unmatched: files},
+	}
+}
+
+// scansServer serves objs through the data service in namespace ns.
+func scansServer(t *testing.T, ns string, objs ...client.Object) *ui.Server {
+	t.Helper()
+	return ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: ns}, libraryClient(t, objs...), ns))
+}
 
 // TestUnmatchedPageRendersWithoutACluster proves GET /unmatched survives
 // Options.Unmatched being nil (no cluster configured at all), mirroring
@@ -58,18 +79,11 @@ func TestUnmatchedPageRendersWithoutACluster(t *testing.T) {
 // read-only (G3-4 adds the manual-assign action once G2-4 lands it in
 // import), so there is deliberately no action form to assert on here.
 func TestUnmatchedPageRendersEntriesWithDataAttributes(t *testing.T) {
-	entry := projection.UnmatchedEntry{
-		ScanRef:    projection.Ref{Namespace: "default", Name: "movies-scan-abc12"},
-		RootFolder: "movies",
+	srv := scansServer(t, "default", unmatchedScan("default", "movies-scan-abc12", "movies", catalogv1.UnmatchedFile{
 		Path:       "Some.Movie.2024.mkv",
 		Reason:     "ambiguous title match",
 		Candidates: []string{"some-movie-2023", "some-movie-2024-remaster"},
-		SeenAt:     time.Now(),
-	}
-
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Unmatched: func(context.Context) []projection.UnmatchedEntry { return []projection.UnmatchedEntry{entry} },
-	})
+	}))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/unmatched", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -95,25 +109,13 @@ func TestUnmatchedPageEmptyStateCarriesNoRowAttributes(t *testing.T) {
 
 // TestUnmatchedEventsStreamReflectsAChangeBetweenTicks mirrors this task's
 // own TestLibraryEventsStreamReflectsAStatusChangeBetweenTicks and
-// ui/server_test.go's downloads-stream analogue: pushing two slices on
-// Options.SubscribeUnmatched's channel exercises the "next slice this
-// channel yields" contract without waiting on a real timer.
+// ui/server_test.go's downloads-stream analogue: changing the scans in the
+// store between two frames exercises the "next frame the stream sends"
+// contract -- the stream asks the data service again at
+// Options.LibraryRecheck and sends only what changed.
 func TestUnmatchedEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
-	first := projection.UnmatchedEntry{
-		ScanRef: projection.Ref{Namespace: "default", Name: "scan-a"}, RootFolder: "movies",
-		Path: "a.mkv", Reason: "no embedded id",
-	}
-	second := projection.UnmatchedEntry{
-		ScanRef: projection.Ref{Namespace: "default", Name: "scan-b"}, RootFolder: "tv",
-		Path: "b.mkv", Reason: "ambiguous title",
-	}
-
-	ch := make(chan []projection.UnmatchedEntry, 2)
-	ch <- []projection.UnmatchedEntry{first}
-
-	srv := ui.NewServer(t.Context(), ui.Options{
-		SubscribeUnmatched: func() (<-chan []projection.UnmatchedEntry, func()) { return ch, func() {} },
-	})
+	c := libraryClient(t, unmatchedScan("default", "scan-a", "movies", catalogv1.UnmatchedFile{Path: "a.mkv", Reason: "no embedded id"}))
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "default", LibraryRecheck: 50 * time.Millisecond}, c, "default"))
 
 	httpSrv := httptest.NewServer(srv.Handler())
 	defer httpSrv.Close()
@@ -133,7 +135,8 @@ func TestUnmatchedEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 	require.Contains(t, firstFrame, "event: unmatched")
 	require.Contains(t, firstFrame, `data-path="a.mkv"`)
 
-	ch <- []projection.UnmatchedEntry{second}
+	require.NoError(t, c.Delete(ctx, unmatchedScan("default", "scan-a", "movies")))
+	require.NoError(t, c.Create(ctx, unmatchedScan("default", "scan-b", "tv", catalogv1.UnmatchedFile{Path: "b.mkv", Reason: "ambiguous title"})))
 	secondFrame := readSSEEvent(t, reader)
 	require.Contains(t, secondFrame, `data-path="b.mkv"`)
 	require.NotContains(t, secondFrame, `data-path="a.mkv"`,
@@ -148,16 +151,11 @@ func TestUnmatchedEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 // field's list attribute references -- the "picker built from the row's
 // candidates... plus a free-form kind/name" this task asks for.
 func TestUnmatchedPageRendersManualAssignFormPerRow(t *testing.T) {
-	entry := projection.UnmatchedEntry{
-		ScanRef:    projection.Ref{Namespace: "media", Name: "movies-scan-abc12"},
-		RootFolder: "movies",
+	srv := scansServer(t, "media", unmatchedScan("media", "movies-scan-abc12", "movies", catalogv1.UnmatchedFile{
 		Path:       "Some Movie (2024)/Some.Movie.2024.mkv",
 		Reason:     "ambiguous title match",
 		Candidates: []string{"some-movie-2023", "some-movie-2024-remaster"},
-	}
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Unmatched: func(context.Context) []projection.UnmatchedEntry { return []projection.UnmatchedEntry{entry} },
-	})
+	}))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/unmatched", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -181,12 +179,7 @@ func TestUnmatchedPageRendersManualAssignFormPerRow(t *testing.T) {
 // entry with no candidates still renders the free-form kind/name/key
 // fallback, without a stray empty <datalist>.
 func TestUnmatchedPageManualAssignFormOmitsDatalistWithoutCandidates(t *testing.T) {
-	entry := projection.UnmatchedEntry{
-		ScanRef: projection.Ref{Namespace: "media", Name: "scan-a"}, RootFolder: "movies", Path: "x.mkv",
-	}
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Unmatched: func(context.Context) []projection.UnmatchedEntry { return []projection.UnmatchedEntry{entry} },
-	})
+	srv := scansServer(t, "media", unmatchedScan("media", "scan-a", "movies", catalogv1.UnmatchedFile{Path: "x.mkv"}))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/unmatched", nil))
 	require.Equal(t, http.StatusOK, rec.Code)

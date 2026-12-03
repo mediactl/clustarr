@@ -51,7 +51,7 @@ import (
 // htmx's SSE extension replaces that element's innerHTML with the named
 // event's data, so everything inside it (and only what's inside it) must be
 // exactly what UnmatchedRows renders.
-templ Unmatched(p paging.Page, entries []projection.UnmatchedEntry) {
+templ Unmatched(p paging.Page, entries []UnmatchedEntry) {
 	@Layout("Unmatched") {
 		<header data-page-header class="mb-(--lead-gap)">
 			<h1>Unmatched</h1>
@@ -73,7 +73,7 @@ templ Unmatched(p paging.Page, entries []projection.UnmatchedEntry) {
 // UnmatchedList is what #unmatched-rows holds and what every
 // /events/unmatched frame carries: the pager, the page's rows, the pager
 // again. entries is already the page's window.
-templ UnmatchedList(p paging.Page, entries []projection.UnmatchedEntry) {
+templ UnmatchedList(p paging.Page, entries []UnmatchedEntry) {
 	@Pager(p, "/unmatched")
 	@UnmatchedRows(entries)
 	@Pager(p, "/unmatched")
@@ -84,7 +84,7 @@ templ UnmatchedList(p paging.Page, entries []projection.UnmatchedEntry) {
 // renders into each SSE event's data, so the initial page render and every
 // live update produce byte-for-byte the same markup for #unmatched-rows's
 // contents.
-templ UnmatchedRows(entries []projection.UnmatchedEntry) {
+templ UnmatchedRows(entries []UnmatchedEntry) {
 	if len(entries) == 0 {
 		@emptyState("circle-check", "Nothing Unmatched", "Every scanned file belongs to an item.", templ.Attributes{"data-empty": "unmatched", "data-tone": "ok"})
 	}
@@ -104,7 +104,7 @@ templ UnmatchedRows(entries []projection.UnmatchedEntry) {
 // folder's data-folder (ruling R8): the UI tests assert on these
 // attributes, not on visible copy, so a wording change does not break a
 // test and a markup change does not pass one.
-templ unmatchedRow(e projection.UnmatchedEntry) {
+templ unmatchedRow(e UnmatchedEntry) {
 	@item.Item(item.Props{
 		Variant: item.VariantOutline,
 		Class:   "flex-wrap items-start",
@@ -165,7 +165,7 @@ templ unmatchedRow(e projection.UnmatchedEntry) {
 // "Search Add New" opens the tab's Add New on the folder's name, the folder
 // and root riding along so the hit chosen there pins it too. A folder whose
 // root folder the projection could not read offers neither.
-templ folderActions(e projection.UnmatchedEntry) {
+templ folderActions(e UnmatchedEntry) {
 	<div class="flex w-full flex-wrap items-center gap-2 border-t border-border pt-3" data-folder-actions={ e.Path }>
 		if e.Tab == "" {
 			@item.Description() {
@@ -209,7 +209,7 @@ templ folderActions(e projection.UnmatchedEntry) {
 // hit ("Name (disambiguation) [id]", projection.ParseFolderCandidate), in
 // the scan's order; any other string is shown among the candidates but
 // offers no button.
-func folderCandidates(e projection.UnmatchedEntry) []projection.FolderCandidate {
+func folderCandidates(e UnmatchedEntry) []projection.FolderCandidate {
 	out := make([]projection.FolderCandidate, 0, len(e.Candidates))
 	for _, raw := range e.Candidates {
 		if c, ok := projection.ParseFolderCandidate(raw); ok {
@@ -222,7 +222,7 @@ func folderCandidates(e projection.UnmatchedEntry) []projection.FolderCandidate 
 // folderAuthor is the author an audiobook folder names, its first segment
 // ("<author>/<title>", the layout an audiobook root's scan reads); "" for
 // any other kind, or a folder of one segment.
-func folderAuthor(e projection.UnmatchedEntry) string {
+func folderAuthor(e UnmatchedEntry) string {
 	if e.Kind != mediakind.Audiobook {
 		return ""
 	}
@@ -236,7 +236,7 @@ func folderAuthor(e projection.UnmatchedEntry) string {
 // folderSearchURL is the folder's tab's Add New, its search box filled with
 // the folder's own name (an audiobook's title, the last segment) and the
 // folder and root carried for the hit's form to pin (AddPageData.Folder).
-func folderSearchURL(e projection.UnmatchedEntry) string {
+func folderSearchURL(e UnmatchedEntry) string {
 	q := url.Values{"q": {path.Base(e.Path)}}
 	return "/library/" + string(e.Tab) + "/add?" + q.Encode() + "&" + AddFolderQuery(e.Path, e.ScanRef.Namespace+"/"+e.RootFolder)
 }
@@ -256,7 +256,7 @@ func folderSearchURL(e projection.UnmatchedEntry) string {
 // on failure it renders through routes.go's finishAction exactly like the
 // Library page's own actions, so actions.ErrNoWriter and actions.ErrInvalid
 // are visible rather than silently doing nothing.
-templ manualAssignForm(e projection.UnmatchedEntry) {
+templ manualAssignForm(e UnmatchedEntry) {
 	<form
 		method="post"
 		action="/unmatched/assign"
@@ -316,7 +316,7 @@ templ manualAssignForm(e projection.UnmatchedEntry) {
 // manualAssignRowID builds a stable, HTML-id-safe identifier for one row's
 // form elements from its scan name and path, replacing characters a file
 // path may contain but an id attribute should not (spaces, slashes, dots).
-func manualAssignRowID(e projection.UnmatchedEntry) string {
+func manualAssignRowID(e UnmatchedEntry) string {
 	r := strings.NewReplacer(" ", "-", "/", "-", ".", "-", "(", "", ")", "")
 	return r.Replace(e.ScanRef.Name + "-" + e.Path)
 }

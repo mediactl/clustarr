@@ -17,6 +17,7 @@ syntax = "proto3";
 package clustarr.v1;
 
 import "clustarr/v1/common.proto";
+import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
 
@@ -33,6 +34,133 @@ service LibraryService {
   // tab's items carry for the custom filter's choices. A word it does not
   // know is INVALID_ARGUMENT.
   rpc QueryLibrary(QueryLibraryRequest) returns (QueryLibraryResponse);
+  // GetLibraryItems answers the items named, in that order, each with
+  // everything its card knows of it (an item's pages, a bulk edit's
+  // selection, a collection's members); a name the library does not hold
+  // is left out. For one item, it answers its neighbours on its tab too.
+  rpc GetLibraryItems(GetLibraryItemsRequest) returns (GetLibraryItemsResponse);
+  // FindLibrary is the find box's: the items whose title, or provider id
+  // ("tmdb:603"), the query matches, the best first.
+  rpc FindLibrary(FindLibraryRequest) returns (FindLibraryResponse);
+  // CountLibrary is how many items each tab holds.
+  rpc CountLibrary(CountLibraryRequest) returns (CountLibraryResponse);
+  // InLibrary is which of the provider ids asked for an item of a kind
+  // already holds, and its name: what Add New marks as in the library.
+  rpc InLibrary(InLibraryRequest) returns (InLibraryResponse);
+}
+
+// LibraryItemRef names an item: its kind and its name.
+message LibraryItemRef {
+  MediaKind kind = 1;
+  string name = 2;
+}
+
+// LibraryItem is everything an item's card knows of it
+// (pkg/data/cards.LibraryItem), field for field: what its pages read, and
+// what the library's filters and sorts read.
+message LibraryItem {
+  string name = 1;
+  MediaKind kind = 2;
+  string tab = 3;
+  string title = 4;
+  bool monitored = 5;
+  string phase = 6;
+  bool has_file = 7;
+  int32 missing_episodes = 8;
+  int32 downloading_episodes = 9;
+  int32 missing_children = 10;
+  int32 downloading_children = 11;
+  int32 cutoff_unmet_children = 12;
+  int32 child_file_count = 13;
+  string delete_mode = 14;
+  bool delete_exclude = 15;
+  string delete_error = 16;
+  int32 year = 17;
+  string poster = 18;
+  string art_key = 19;
+  string quality_profile = 20;
+  string provider_id = 21;
+  google.protobuf.Timestamp added = 22;
+  string root_folder = 23;
+  string path = 24;
+  repeated string tags = 25;
+  repeated string genres = 26;
+  repeated string sub_genres = 27;
+  repeated string keywords = 28;
+  repeated string studios = 29;
+  repeated string networks = 30;
+  repeated string countries = 31;
+  string original_language = 32;
+  string certification = 33;
+  int32 runtime_minutes = 34;
+  repeated Rating ratings = 35;
+  string collection = 36;
+  string release_status = 37;
+  string minimum_availability = 38;
+  google.protobuf.Timestamp in_cinemas = 39;
+  google.protobuf.Timestamp digital_release = 40;
+  google.protobuf.Timestamp physical_release = 41;
+  google.protobuf.Timestamp released = 42;
+  string series_type = 43;
+  google.protobuf.Timestamp first_aired = 44;
+  google.protobuf.Timestamp next_airing = 45;
+  google.protobuf.Timestamp previous_airing = 46;
+  int32 season_count = 47;
+  int32 episode_count = 48;
+  int32 episode_file_count = 49;
+  int64 size_bytes = 50;
+  string quality = 51;
+  string video_codec = 52;
+  string hdr = 53;
+  repeated string audio_languages = 54;
+}
+
+message GetLibraryItemsRequest {
+  repeated LibraryItemRef items = 1;
+  // neighbours asks, for one item, for the items before and after it on
+  // its tab, in title order.
+  bool neighbours = 2;
+}
+
+message GetLibraryItemsResponse {
+  repeated LibraryItem items = 1;
+  // previous and next are the one item's neighbours; unset at an end.
+  LibraryItemRef previous = 2;
+  LibraryItemRef next = 3;
+}
+
+message FindLibraryRequest {
+  // tab is the tab to find on; every tab when empty.
+  string tab = 1;
+  string query = 2;
+  // kinds keeps the items of these kinds; every kind when empty.
+  repeated MediaKind kinds = 3;
+  // unmonitored finds unmonitored items too.
+  bool unmonitored = 4;
+  // limit is the most items answered; 20 when 0.
+  int32 limit = 5;
+}
+
+message FindLibraryResponse {
+  repeated LibraryItem items = 1;
+}
+
+message CountLibraryRequest {}
+
+message CountLibraryResponse {
+  // tabs is each tab's count, by tab.
+  map<string, int32> tabs = 1;
+}
+
+message InLibraryRequest {
+  MediaKind kind = 1;
+  // provider_ids are ids as cards carry them: "603", "olid:OL1W", ...
+  repeated string provider_ids = 2;
+}
+
+message InLibraryResponse {
+  // items are the ids held, each with its item's name.
+  map<string, string> items = 1;
 }
 
 // LibraryCondition is one row of a custom filter: a field, a predicate and

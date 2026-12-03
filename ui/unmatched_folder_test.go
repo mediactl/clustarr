@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"html"
 	"net/http"
 	"net/url"
@@ -37,7 +36,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 const (
@@ -106,19 +104,11 @@ func unmatchedFolderScans() []client.Object {
 	}
 }
 
-// unmatchedServer serves the Unmatched page off a real projection over c,
+// unmatchedServer serves the Unmatched page off the data service over c,
 // with Add New's create on the same client.
 func unmatchedServer(t *testing.T, c client.Client) *ui.Server {
 	t.Helper()
-	proj := projection.New(dataOf(t, c, "media"), "media", time.Hour)
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
-	go func() { _ = proj.Run(ctx) }()
-	require.Eventually(t, func() bool { return len(proj.Unmatched(ctx)) == 3 }, 2*time.Second, 10*time.Millisecond,
-		"the projection never listed the scans' entries")
-	return ui.NewServer(t.Context(), ui.Options{
-		Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Unmatched: proj.Unmatched,
-	})
+	return ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media"})
 }
 
 // folderAddForm is the folder row's form for the candidate id: its action,

@@ -31,6 +31,7 @@ import (
 // These names are theirs until the projection is deleted (its phase 4).
 
 type (
+	FolderItem    = cards.FolderItem
 	Avail         = cards.Avail
 	Condition     = cards.Condition
 	Enum          = cards.Enum
@@ -120,6 +121,8 @@ const (
 )
 
 var (
+	Find               = cards.Find
+	FolderHolderOf     = cards.FolderHolderOf
 	AnimeRootOf        = cards.AnimeRootOf
 	Arrange            = cards.Arrange
 	ArtKeyOf           = cards.ArtKeyOf

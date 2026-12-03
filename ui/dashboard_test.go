@@ -30,13 +30,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/prom"
 )
 
@@ -47,43 +45,22 @@ func TestTheIndexIsTheDashboard(t *testing.T) {
 	assert.Equal(t, "/dashboard", rec.Header().Get("Location"))
 }
 
-func dashboardFixture() projection.Dashboard {
-	row := func(name string, phase catalogv1.TranscodePhase) projection.TranscodeRow {
-		return projection.TranscodeRow{
-			File: projection.Ref{Namespace: "media", Name: name}, Name: name + ".mkv",
-			ItemURL: "/library/media/episode/" + name, Phase: string(phase), Message: "why " + name, Percent: -1,
-		}
+// dashboardServer serves the dashboard's objects through the data service.
+func dashboardServer(t *testing.T, edit func(*ui.Options), objs ...client.Object) *ui.Server {
+	t.Helper()
+	opts := activityOpts(t, "media", 42, append(dashboardObjects("media"), objs...)...)
+	if edit != nil {
+		edit(&opts)
 	}
-	grab := func(id string, phase commonv1.DownloadPhase) projection.DownloadRow {
-		return projection.DownloadRow{
-			Owner: schema.ItemRef{Namespace: "media", Name: "monster"}, OwnerKind: mediakind.Series,
-			Entry: pbGrab(catalogv1.DownloadEntry{ID: id, UID: "uid-" + id, Phase: phase, Release: catalogv1.DownloadRelease{Title: "Monster.S01E" + id}}),
-		}
-	}
-	running := row("tenma", catalogv1.TranscodePhaseRunning)
-	running.Percent = 42
-	return projection.Dashboard{
-		Transcodes: projection.TranscodeSummary{
-			Running: projection.TranscodeList{Rows: []projection.TranscodeRow{running}, Total: 1},
-			Pending: projection.TranscodeList{Rows: []projection.TranscodeRow{row("nina", catalogv1.TranscodePhasePlanned)}, Total: 30},
-			Failed:  projection.TranscodeList{Rows: []projection.TranscodeRow{row("johan", catalogv1.TranscodePhaseFailed)}, Total: 1},
-			Skipped: projection.TranscodeList{Rows: []projection.TranscodeRow{row("grimmer", catalogv1.TranscodePhaseSkipped)}, Total: 2},
-		},
-		Downloads: projection.DownloadSummary{
-			Active:  projection.DownloadList{Rows: []projection.DownloadRow{grab("02", commonv1.DownloadPhaseDownloading)}, Total: 1},
-			Pending: projection.DownloadList{Rows: []projection.DownloadRow{grab("03", commonv1.DownloadPhaseQueued)}, Total: 1},
-			Failed:  projection.DownloadList{Rows: []projection.DownloadRow{grab("04", commonv1.DownloadPhaseFailed)}, Total: 1},
-		},
-	}
+	return ui.NewServer(t.Context(), opts)
 }
 
 func TestTheDashboardShowsWhatIsRunningPendingFailedAndSkipped(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Dashboard: func(context.Context) projection.Dashboard { return dashboardFixture() },
-		Metrics:   prom.New(""),
-		TransferProgress: func(_ context.Context, uid string) (schema.DownloadProgress, bool, error) {
+	srv := dashboardServer(t, func(o *ui.Options) {
+		o.Metrics = prom.New("")
+		o.TransferProgress = func(_ context.Context, uid string) (schema.DownloadProgress, bool, error) {
 			return schema.DownloadProgress{DownRateBytesPerSec: 2 << 20, ETASeconds: 90}, true, nil
-		},
+		}
 	})
 
 	rec := get(t, srv, "/dashboard")
@@ -135,9 +112,9 @@ func TestTheDashboardShowsWhatIsRunningPendingFailedAndSkipped(t *testing.T) {
 	assert.Regexp(t, `aria-selected="true"[^>]*data-templ-value="running"`, downloads)
 	assert.Regexp(t, `data-list="transcodes-pending"[\s\S]*?data-dashboard-page-list="transcodes-pending" data-dashboard-page="1"[\s\S]*?data-pager="transcodes-pending"`, body)
 	pending := body[strings.Index(body, `data-list="transcodes-pending"`):strings.Index(body, `data-list="transcodes-failed"`)]
-	assert.Equal(t, 1, strings.Count(pending, `data-transcode="`), "the fixture's one pending row, of a total of 30, on the first page")
+	assert.Equal(t, 4, strings.Count(pending, `data-transcode="`), "four rows, of a total of 30, on the first page")
 	// A row's percent sits at the right of the line under its bar.
-	assert.Regexp(t, `>why tenma</span>\s*<span[^>]*data-percent>42%</span>`, body)
+	assert.Regexp(t, `>why tenma( · [^<]*)?</span>\s*<span[^>]*data-percent>42%</span>`, body)
 	assert.Regexp(t, `>2.00 MiB/s · ETA 1m30s</span>\s*<span[^>]*data-percent>0%</span>`, body)
 	assert.Contains(t, body, `hx-get="/dashboard/summary"`, "the summary refreshes itself")
 	assert.Regexp(t, `<script src="/static/dashboard\.js\?v=[0-9a-f]+" defer>`, body, "the script that keeps a card's tab across refreshes")
@@ -146,7 +123,7 @@ func TestTheDashboardShowsWhatIsRunningPendingFailedAndSkipped(t *testing.T) {
 }
 
 func TestTheSummaryRefreshesAlone(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{Dashboard: func(context.Context) projection.Dashboard { return dashboardFixture() }})
+	srv := dashboardServer(t, nil)
 
 	rec := get(t, srv, "/dashboard/summary")
 
@@ -164,7 +141,7 @@ func TestTheSummaryRefreshesAlone(t *testing.T) {
 // The summary poller says which tab each card shows (ui/static/dashboard.js),
 // and the refresh keeps it open; a tab the card has not is the default.
 func TestTheSummaryKeepsTheOpenTab(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{Dashboard: func(context.Context) projection.Dashboard { return dashboardFixture() }})
+	srv := dashboardServer(t, nil)
 
 	body := get(t, srv, "/dashboard/summary?tab-downloads=failed&tab-transcodes=skipped").Body.String()
 	split := strings.Index(body, `id="dashboard-live-transcodes"`)
@@ -180,16 +157,13 @@ func TestTheSummaryKeepsTheOpenTab(t *testing.T) {
 // (owner, 2026-11-04); the summary poller asks for the page a list shows,
 // and a page past the last is the last.
 func TestTheRunningListsPage(t *testing.T) {
-	d := dashboardFixture()
-	running := d.Transcodes.Running.Rows[0]
-	d.Transcodes.Running.Rows = nil
+	// Seven running files, all started before the fixture's tenma: the
+	// second page holds the last three of them and tenma.
+	var running []client.Object
 	for i := range 7 {
-		r := running
-		r.File.Name = fmt.Sprintf("run%d", i)
-		d.Transcodes.Running.Rows = append(d.Transcodes.Running.Rows, r)
+		running = append(running, actTranscode("media", fmt.Sprintf("run%d", i), catalogv1.TranscodePhaseRunning, i-20, ""))
 	}
-	d.Transcodes.Running.Total = 7
-	srv := ui.NewServer(t.Context(), ui.Options{Dashboard: func(context.Context) projection.Dashboard { return d }})
+	srv := dashboardServer(t, nil, running...)
 	list := func(body string) string {
 		at := strings.Index(body, `data-list="transcodes-running"`)
 		require.Positive(t, at)
@@ -213,7 +187,7 @@ func TestTheRunningListsPage(t *testing.T) {
 	past := list(get(t, srv, "/dashboard/summary?page-transcodes-running=9").Body.String())
 	assert.Contains(t, past, `data-dashboard-page="2"`, "a page past the last is the last")
 
-	one := list(get(t, ui.NewServer(t.Context(), ui.Options{Dashboard: func(context.Context) projection.Dashboard { return dashboardFixture() }}), "/dashboard").Body.String())
+	one := list(get(t, dashboardServer(t, nil), "/dashboard").Body.String())
 	assert.Contains(t, one, `data-pager="transcodes-running"`, "a pager under every list, one page or many")
 	assert.Regexp(t, `<button[^>]*disabled[^>]*>[^<]*(<svg[\s\S]*?</svg>)?\s*<span[^>]*>Next</span>|data-dashboard-goto="2"[^>]*disabled`, one, "one page offers no second")
 }

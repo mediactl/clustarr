@@ -403,6 +403,17 @@ func libraryKinds(tab projection.Tab) []pb.ResourceKind {
 // again after a pause, with a signal, since changes may have been missed.
 // Each event's object is dropped as it is read: nothing is kept.
 func (s *Server) libraryWatch(ctx context.Context, tab projection.Tab) <-chan struct{} {
+	return s.watchKinds(ctx, string(tab), libraryKinds(tab))
+}
+
+// watchKinds follows a Watch of kinds until ctx ends and signals on the
+// channel it answers once the changes of a burst have settled
+// (librarySettle); its first signal is when the watch is in place, so the
+// stream's first read comes after it. A watch that ends is opened again
+// after a pause, with a signal, since changes may have been missed. what
+// names the stream in the log. Each event's object is dropped as it is
+// read: nothing is kept.
+func (s *Server) watchKinds(ctx context.Context, what string, kinds []pb.ResourceKind) <-chan struct{} {
 	out := make(chan struct{}, 1)
 	signal := func() {
 		select {
@@ -415,7 +426,7 @@ func (s *Server) libraryWatch(ctx context.Context, tab projection.Tab) <-chan st
 		return out
 	}
 	req := &pb.WatchRequest{}
-	for _, k := range libraryKinds(tab) {
+	for _, k := range kinds {
 		req.Selectors = append(req.Selectors, &pb.WatchSelector{Kind: k})
 	}
 	go func() {
@@ -433,7 +444,7 @@ func (s *Server) libraryWatch(ctx context.Context, tab projection.Tab) <-chan st
 			if ctx.Err() != nil {
 				return
 			}
-			logging.FromContext(ctx).Debug("the library's watch ended; watching again", "tab", tab, "err", err)
+			logging.FromContext(ctx).Debug("a watch ended; watching again", "stream", what, "err", err)
 			signal()
 			select {
 			case <-ctx.Done():

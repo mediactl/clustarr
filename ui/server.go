@@ -273,21 +273,10 @@ type Options struct {
 	// the namespace input blank.
 	Namespace string
 
-	// Dashboard reads the projection's per-state lists of downloads,
-	// transcodes, subtitles and markers (projection.Projection.Dashboard),
-	// which the dashboard and the Activity pages show. A nil Dashboard
-	// renders every list empty.
-	Dashboard func(context.Context) projection.Dashboard
-
 	// Mirror is the projection's mirror of the data service
 	// (projection.Projection.Mirror): what the Plex provider's index is
 	// built from. A nil Mirror answers Plex from an empty index.
 	Mirror *mirror.Mirror
-
-	// Downloads reads the projection's grab rows
-	// (projection.Projection.Downloads): what an entry's import page and
-	// actions find their row among. A nil Downloads finds none.
-	Downloads func(context.Context) []projection.DownloadRow
 
 	// Metrics answers the dashboard charts' range queries against a
 	// Prometheus-compatible API (--metrics-url). One without a URL
@@ -299,6 +288,12 @@ type Options struct {
 	// read-only bus under a short deadline; false when there is none. A nil
 	// TransferProgress renders rows without telemetry.
 	TransferProgress func(ctx context.Context, entryUID string) (schema.DownloadProgress, bool, error)
+
+	// TranscodeProgress reads a running transcode's percent by its file's
+	// uid (clustarr-progress), bound in cmd/ui to the read-only bus under a
+	// short deadline; false when there is none. A nil TranscodeProgress
+	// renders running transcodes without a bar.
+	TranscodeProgress func(ctx context.Context, fileUID string) (percent int32, ok bool, err error)
 
 	// ImportDetail reads one of an entry's import records from
 	// clustarr-imports (phase "inspect" or "execute"), bound in cmd/ui to
@@ -312,7 +307,8 @@ type Options struct {
 	// separate cluster read of its own), tests inject a fixture directly. A
 	// nil Library behaves as if it always returned no rows.
 	// LibraryRecheck is how often a library tab's stream asks for its
-	// manifest though no change was seen; libraryRecheck when zero.
+	// manifest, and the Unmatched and Import Lists streams for their
+	// rows, though no change was seen; libraryRecheck when zero.
 	LibraryRecheck time.Duration
 
 	Library func(context.Context) []projection.LibraryItem
@@ -324,28 +320,6 @@ type Options struct {
 	// ui` process too short-lived to have wired one -- defaults in
 	// [NewServer] to a per-connection poll of Library.
 	SubscribeLibrary func() (<-chan []projection.LibraryItem, func())
-
-	// Unmatched returns the current unmatched-files projection for the
-	// Unmatched page (Task G3-3, amendment §A3.4) and its SSE stream:
-	// LibraryScan.status.unmatched flattened across every current scan. A
-	// nil Unmatched behaves as if it always returned no rows.
-	Unmatched func(context.Context) []projection.UnmatchedEntry
-
-	// SubscribeUnmatched is SubscribeLibrary's Unmatched-page counterpart,
-	// with the same nil-defaults-to-a-per-connection-poll fallback.
-	SubscribeUnmatched func() (<-chan []projection.UnmatchedEntry, func())
-
-	// ImportLists returns the current import-list projection for the Import
-	// Lists page (Task G3-4, amendment §A3.4: "each list, its schedule, last
-	// sync, item counts, and the Trakt device-code flow when authorization is
-	// pending") and its SSE stream, mirroring Library and Unmatched. A nil
-	// ImportLists behaves as if it always returned no rows.
-	ImportLists func(context.Context) []projection.ImportListEntry
-
-	// SubscribeImportLists is SubscribeLibrary's Import Lists page
-	// counterpart, with the same nil-defaults-to-a-per-connection-poll
-	// fallback.
-	SubscribeImportLists func() (<-chan []projection.ImportListEntry, func())
 
 	// Projected reports whether the shared projection has completed its
 	// first round -- projection.Projection.Projected; a round lists the data
@@ -477,18 +451,6 @@ func NewServer(ctx context.Context, opts Options) *Server {
 	if opts.SubscribeLibrary == nil {
 		// Defaulted from the already-defaulted Library above.
 		opts.SubscribeLibrary = defaultSubscribeLibrary(opts.Library)
-	}
-	if opts.Unmatched == nil {
-		opts.Unmatched = func(context.Context) []projection.UnmatchedEntry { return nil }
-	}
-	if opts.SubscribeUnmatched == nil {
-		opts.SubscribeUnmatched = defaultSubscribeUnmatched(opts.Unmatched)
-	}
-	if opts.ImportLists == nil {
-		opts.ImportLists = func(context.Context) []projection.ImportListEntry { return nil }
-	}
-	if opts.SubscribeImportLists == nil {
-		opts.SubscribeImportLists = defaultSubscribeImportLists(opts.ImportLists)
 	}
 	if opts.Projected == nil {
 		opts.Projected = func() bool { return true }

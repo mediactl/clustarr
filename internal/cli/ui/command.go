@@ -211,47 +211,41 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		// round has it, what the decoding left behind goes back to the OS
 		// rather than wait for the scavenger (2026-12-03: 381 MiB of the
 		// ui's heap sat idle after the start, 142 MiB of it released).
-		proj := buildProjection(ctx, data, namespace, projection.WithTranscodeProgress(b.transcode),
-			projection.WithFirstRound(debug.FreeOSMemory))
+		proj := buildProjection(ctx, data, namespace, projection.WithFirstRound(debug.FreeOSMemory))
 		tracing := *to
 		tracing.ServiceName = "ui"
 		// Every cluster-derived field; cmd/ui's wiring test executes the
 		// command and fails on any func, pointer or interface field of
 		// ui.Options left nil.
 		return run(ctx, ui.Options{
-			BindAddress:          bindAddress,
-			MetricsBindAddress:   metricsBindAddress,
-			PprofBindAddress:     pprofBindAddress,
-			AuthMode:             ui.AuthMode(authMode),
-			Projected:            proj.Projected,
-			Actions:              acts,
-			Data:                 data,
-			Namespace:            namespace,
-			Artwork:              b.artwork,
-			LiveTV:               b.liveTV,
-			ArtCacheBytes:        artCacheBytes,
-			ServiceWorker:        serviceWorker,
-			MetadataSearch:       b.search,
-			MetadataLookup:       b.lookup,
-			PlexExtended:         b.extended,
-			PlexExtras:           b.extras,
-			PlexTrailer:          b.trailer,
-			ArtSigningKey:        signingKey,
-			Plex:                 buildPlexOptions(plexProvider, externalURL, plexGUIDs, plexMusicProvider, pathMappings),
-			Dashboard:            proj.Dashboard,
-			Downloads:            proj.Downloads,
-			Mirror:               proj.Mirror(),
-			Metrics:              prom.New(metricsURL),
-			TransferProgress:     b.progress,
-			ImportDetail:         b.imports,
-			Library:              proj.Library,
-			SubscribeLibrary:     proj.SubscribeLibrary,
-			Unmatched:            proj.Unmatched,
-			SubscribeUnmatched:   proj.SubscribeUnmatched,
-			ImportLists:          proj.ImportLists,
-			SubscribeImportLists: proj.SubscribeImportLists,
-			Logging:              *lo,
-			Tracing:              tracing,
+			BindAddress:        bindAddress,
+			MetricsBindAddress: metricsBindAddress,
+			PprofBindAddress:   pprofBindAddress,
+			AuthMode:           ui.AuthMode(authMode),
+			Projected:          proj.Projected,
+			Actions:            acts,
+			Data:               data,
+			Namespace:          namespace,
+			Artwork:            b.artwork,
+			LiveTV:             b.liveTV,
+			ArtCacheBytes:      artCacheBytes,
+			ServiceWorker:      serviceWorker,
+			MetadataSearch:     b.search,
+			MetadataLookup:     b.lookup,
+			PlexExtended:       b.extended,
+			PlexExtras:         b.extras,
+			PlexTrailer:        b.trailer,
+			ArtSigningKey:      signingKey,
+			Plex:               buildPlexOptions(plexProvider, externalURL, plexGUIDs, plexMusicProvider, pathMappings),
+			Mirror:             proj.Mirror(),
+			Metrics:            prom.New(metricsURL),
+			TransferProgress:   b.progress,
+			TranscodeProgress:  b.transcode,
+			ImportDetail:       b.imports,
+			Library:            proj.Library,
+			SubscribeLibrary:   proj.SubscribeLibrary,
+			Logging:            *lo,
+			Tracing:            tracing,
 		})
 	}
 	return root

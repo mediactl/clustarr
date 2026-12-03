@@ -32,7 +32,6 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -63,8 +62,8 @@ func countedClient(c client.WithWatch, calls *atomic.Int64) client.Client {
 
 // listCallsPerRound is one list of each kind the projection's mirror holds
 // (each one page here), which an unwatched mirror makes every round: the
-// ten kinds of item, files, library scans, import lists and root folders.
-const listCallsPerRound = 10 + 1 + 1 + 1 + 1
+// ten kinds of item, files and root folders.
+const listCallsPerRound = 10 + 1 + 1
 
 // grabEntry is a minimal grab entry in phase on its owner's status.downloads.
 func grabEntry(id string, phase commonv1.DownloadPhase) catalogv1.DownloadEntry {
@@ -164,42 +163,6 @@ func TestUnsubscribeStopsDelivery(t *testing.T) {
 		t.Fatalf("received a value after unsubscribe (ok=%v, len=%d); unsubscribe did not remove the channel", ok, len(v))
 	default:
 	}
-}
-
-// TestOwnershipIndexingPutsADownloadUnderTheRightMovie: a grab entry in
-// Movie A's state (the owner holds it since ADR-0019; there is no Download
-// object to resolve) is one row owned by Movie A, and Movie B, which has
-// no grab, owns none.
-func TestOwnershipIndexingPutsADownloadUnderTheRightMovie(t *testing.T) {
-	movieA := &catalogv1.Movie{
-		ObjectMeta: metav1.ObjectMeta{Name: "movie-a", Namespace: "default", UID: "movie-a-uid"},
-		Status:     catalogv1.MovieStatus{Metadata: &catalogv1.MovieMetadata{Title: "Movie A"}},
-	}
-	movieB := &catalogv1.Movie{
-		ObjectMeta: metav1.ObjectMeta{Name: "movie-b", Namespace: "default", UID: "movie-b-uid"},
-		Status:     catalogv1.MovieStatus{Metadata: &catalogv1.MovieMetadata{Title: "Movie B"}},
-	}
-	movieA.Status.Downloads = []catalogv1.DownloadEntry{grabEntry("movie-a-download", commonv1.DownloadPhaseDownloading)}
-
-	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithObjects(movieA, movieB).Build()
-
-	proj := projectionOver(t, fakeClient, "default", time.Hour)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = proj.Run(ctx) }()
-
-	var rows []projection.DownloadRow
-	require.Eventually(t, func() bool {
-		rows = proj.Downloads(ctx)
-		return len(rows) > 0
-	}, 2*time.Second, 10*time.Millisecond, "projection never produced the grab")
-	require.Len(t, rows, 1)
-	require.Equal(t, "movie-a", rows[0].Owner.Name)
-	require.Equal(t, "movie-a-uid", rows[0].Owner.UID)
-	require.Equal(t, "Movie", rows[0].Owner.Kind)
-	require.Equal(t, "movie-a-download", rows[0].Entry.GetId())
-	require.Equal(t, pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, rows[0].Entry.GetPhase())
 }
 
 // TestLibraryProjectionDerivesMonitoredPhaseAndHasFilePerKind is Task G3-3's
@@ -353,224 +316,6 @@ func TestLibraryProjectionDerivesMonitoredPhaseAndHasFilePerKind(t *testing.T) {
 	require.True(t, cm.HasFile, "issueFileCount > 0 must read as hasFile for a collection parent")
 
 	require.NotContains(t, byName, "issue-1", "an issue is a comic's child, not a library card")
-}
-
-// TestUnmatchedProjectionFlattensAndSortsAcrossScans proves [Projection.
-// Unmatched] merges status.unmatched across every current LibraryScan
-// (rather than only the most recent one) and re-sorts the merged result
-// newest-first by SeenAt, since concatenating separate scans' already
-// newest-first lists in List order would not itself be sorted.
-func TestUnmatchedProjectionFlattensAndSortsAcrossScans(t *testing.T) {
-	older := metav1.NewTime(time.Now().Add(-time.Hour))
-	newer := metav1.NewTime(time.Now())
-
-	scanA := &catalogv1.LibraryScan{
-		ObjectMeta: metav1.ObjectMeta{Name: "scan-a", Namespace: "default", UID: "scan-a-uid"},
-		Spec:       catalogv1.LibraryScanSpec{RootFolderRef: "movies"},
-		Status: catalogv1.LibraryScanStatus{
-			Unmatched: []catalogv1.UnmatchedFile{
-				{Path: "old-file.mkv", Reason: "no embedded id", SeenAt: older},
-			},
-		},
-	}
-	scanB := &catalogv1.LibraryScan{
-		ObjectMeta: metav1.ObjectMeta{Name: "scan-b", Namespace: "default", UID: "scan-b-uid"},
-		Spec:       catalogv1.LibraryScanSpec{RootFolderRef: "tv"},
-		Status: catalogv1.LibraryScanStatus{
-			Unmatched: []catalogv1.UnmatchedFile{
-				{Path: "new-file.mkv", Reason: "ambiguous title", Candidates: []string{"movie-a", "movie-b"}, SeenAt: newer},
-			},
-		},
-	}
-
-	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(scanA, scanB).Build()
-
-	proj := projectionOver(t, fakeClient, "default", time.Hour)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = proj.Run(ctx) }()
-
-	var entries []projection.UnmatchedEntry
-	require.Eventually(t, func() bool {
-		entries = proj.Unmatched(ctx)
-		return len(entries) == 2
-	}, 2*time.Second, 10*time.Millisecond, "projection never produced both unmatched files")
-
-	require.Equal(t, "new-file.mkv", entries[0].Path, "the newer file (scan-b) must sort first")
-	require.Equal(t, "tv", entries[0].RootFolder)
-	require.Equal(t, projection.Ref{Namespace: "default", Name: "scan-b"}, entries[0].ScanRef)
-	require.Equal(t, []string{"movie-a", "movie-b"}, entries[0].Candidates)
-
-	require.Equal(t, "old-file.mkv", entries[1].Path)
-	require.Equal(t, "movies", entries[1].RootFolder)
-	require.Equal(t, "no embedded id", entries[1].Reason)
-}
-
-// TestImportListProjectionDerivesScheduleCountsAndDeviceAuth proves
-// [buildImportListEntries] (via [Projection.ImportLists]) reads an
-// ImportList's schedule, sync counts and in-flight Trakt device-code
-// authorization exactly as the Import Lists page needs them (§A3.4: "each
-// list, its schedule, last sync, item counts, and the Trakt device-code flow
-// when authorization is pending"), and that a nil status.auth reads as no
-// pending flow rather than a zero-valued one.
-func TestImportListProjectionDerivesScheduleCountsAndDeviceAuth(t *testing.T) {
-	lastSync := metav1.NewTime(time.Now().Add(-time.Hour))
-	nextSync := metav1.NewTime(time.Now().Add(time.Hour))
-	expiresAt := metav1.NewTime(time.Now().Add(10 * time.Minute))
-
-	pending := &catalogv1.ImportList{
-		ObjectMeta: metav1.ObjectMeta{Name: "trakt-watchlist", Namespace: "default"},
-		Spec: catalogv1.ImportListSpec{
-			Kinds:   []string{"movie", "series"},
-			Enabled: new(true),
-			Trakt:   &catalogv1.TraktList{ListType: catalogv1.TraktListTypeWatchlist},
-			Defaults: catalogv1.ListDefaults{
-				QualityProfileRef: "hd-1080p", RootFolderRef: "movies",
-			},
-			SyncLevel: catalogv1.SyncLevelLogOnly,
-		},
-		Status: catalogv1.ImportListStatus{
-			LastSyncAt: &lastSync, NextSyncAt: &nextSync,
-			ItemCount: 42, AddedCount: 3, ExcludedCount: 1, RemovedCount: 0,
-			Auth: &catalogv1.DeviceAuth{
-				State: catalogv1.DeviceAuthStatePending, UserCode: "AB12-CD34",
-				VerificationURL: "https://trakt.tv/activate", ExpiresAt: &expiresAt,
-			},
-		},
-	}
-	noAuth := &catalogv1.ImportList{
-		ObjectMeta: metav1.ObjectMeta{Name: "plex-watchlist", Namespace: "default"},
-		Spec: catalogv1.ImportListSpec{
-			Kinds: []string{"movie"}, Enabled: new(false),
-			Plex: &catalogv1.PlexWatchlist{},
-			Defaults: catalogv1.ListDefaults{
-				QualityProfileRef: "hd-1080p", RootFolderRef: "movies",
-			},
-		},
-	}
-
-	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(pending, noAuth).Build()
-	proj := projectionOver(t, fakeClient, "default", time.Hour)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = proj.Run(ctx) }()
-
-	var entries []projection.ImportListEntry
-	require.Eventually(t, func() bool {
-		entries = proj.ImportLists(ctx)
-		return len(entries) == 2
-	}, 2*time.Second, 10*time.Millisecond, "projection never produced both import lists")
-
-	byName := map[string]projection.ImportListEntry{}
-	for _, e := range entries {
-		byName[e.Ref.Name] = e
-	}
-
-	tw := byName["trakt-watchlist"]
-	require.True(t, tw.Enabled)
-	require.Equal(t, "trakt", tw.SourceType)
-	require.Equal(t, string(catalogv1.SyncLevelLogOnly), tw.SyncLevel)
-	require.Equal(t, []string{"movie", "series"}, tw.Kinds)
-	require.NotNil(t, tw.LastSyncAt)
-	require.NotNil(t, tw.NextSyncAt)
-	require.EqualValues(t, 42, tw.ItemCount)
-	require.EqualValues(t, 3, tw.AddedCount)
-	require.EqualValues(t, 1, tw.ExcludedCount)
-	require.NotNil(t, tw.Auth, "a pending device-code flow must project through")
-	require.Equal(t, "AB12-CD34", tw.Auth.UserCode)
-	require.Equal(t, "https://trakt.tv/activate", tw.Auth.VerificationURL)
-	require.NotNil(t, tw.Auth.ExpiresAt)
-
-	pw := byName["plex-watchlist"]
-	require.False(t, pw.Enabled)
-	require.Equal(t, "plex", pw.SourceType)
-	require.Nil(t, pw.Auth, "no status.auth must project as no pending flow, not a zero-valued one")
-}
-
-// TestLibraryAndUnmatchedSubscribersShareThePipelineListRound is Task
-// G3-3's own generalisation of TestDownloadsSubscribersShareThePipelineListRound
-// (ruling R4), extended by Task G3-4 to cover SubscribeImportLists too: none
-// of SubscribeLibrary, SubscribeUnmatched or SubscribeImportLists may add a
-// List call of its own beyond the one shared round listCallsPerRound already
-// accounts for -- Library reuses listItems' ten List calls, Unmatched adds
-// exactly one LibraryScan List call, and ImportLists adds exactly one
-// ImportList List call, both folded into listCallsPerRound above.
-func TestLibraryAndUnmatchedSubscribersShareThePipelineListRound(t *testing.T) {
-	movie := &catalogv1.Movie{
-		ObjectMeta: metav1.ObjectMeta{Name: "shawshank-redemption", Namespace: "default", UID: "movie-uid"},
-		Status:     catalogv1.MovieStatus{Metadata: &catalogv1.MovieMetadata{Title: "The Shawshank Redemption"}},
-	}
-	scan := &catalogv1.LibraryScan{
-		ObjectMeta: metav1.ObjectMeta{Name: "scan-a", Namespace: "default", UID: "scan-a-uid"},
-		Spec:       catalogv1.LibraryScanSpec{RootFolderRef: "movies"},
-		Status: catalogv1.LibraryScanStatus{
-			Unmatched: []catalogv1.UnmatchedFile{{Path: "x.mkv", Reason: "no id", SeenAt: metav1.Now()}},
-		},
-	}
-	list := &catalogv1.ImportList{
-		ObjectMeta: metav1.ObjectMeta{Name: "trakt-watchlist", Namespace: "default"},
-		Spec: catalogv1.ImportListSpec{
-			Kinds: []string{"movie"}, Trakt: &catalogv1.TraktList{ListType: catalogv1.TraktListTypeWatchlist},
-			Defaults: catalogv1.ListDefaults{QualityProfileRef: "hd-1080p", RootFolderRef: "movies"},
-		},
-	}
-	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(movie, scan, list).Build()
-
-	var calls atomic.Int64
-	proj := projectionOver(t, countedClient(fakeClient, &calls), "default", time.Hour)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = proj.Run(ctx) }()
-
-	libraryCh, unsubLibrary := proj.SubscribeLibrary()
-	defer unsubLibrary()
-	unmatchedCh, unsubUnmatched := proj.SubscribeUnmatched()
-	defer unsubUnmatched()
-	importListsCh, unsubImportLists := proj.SubscribeImportLists()
-	defer unsubImportLists()
-
-	deadline := time.After(2 * time.Second)
-	var gotLibrary []projection.LibraryItem
-	for len(gotLibrary) == 0 {
-		select {
-		case gotLibrary = <-libraryCh:
-		case <-deadline:
-			t.Fatal("timed out waiting for a non-empty library projection")
-		}
-	}
-	require.Len(t, gotLibrary, 1)
-	require.Equal(t, "shawshank-redemption", gotLibrary[0].Ref.Name)
-
-	deadline = time.After(2 * time.Second)
-	var gotUnmatched []projection.UnmatchedEntry
-	for len(gotUnmatched) == 0 {
-		select {
-		case gotUnmatched = <-unmatchedCh:
-		case <-deadline:
-			t.Fatal("timed out waiting for a non-empty unmatched projection")
-		}
-	}
-	require.Len(t, gotUnmatched, 1)
-	require.Equal(t, "x.mkv", gotUnmatched[0].Path)
-
-	deadline = time.After(2 * time.Second)
-	var gotImportLists []projection.ImportListEntry
-	for len(gotImportLists) == 0 {
-		select {
-		case gotImportLists = <-importListsCh:
-		case <-deadline:
-			t.Fatal("timed out waiting for a non-empty import-lists projection")
-		}
-	}
-	require.Len(t, gotImportLists, 1)
-	require.Equal(t, "trakt-watchlist", gotImportLists[0].Ref.Name)
-
-	// Give any errant extra tick or extra List a moment to happen before
-	// asserting the call count, exactly as TestSubscribersShareOneListRound
-	// does: interval is an hour, so nothing further should arrive.
-	time.Sleep(50 * time.Millisecond)
-	require.EqualValues(t, listCallsPerRound, calls.Load(),
-		"library, unmatched and import-list subscribers must add no List call beyond the one shared round")
 }
 
 // failingClient fails every List until ok is set, standing in for a data

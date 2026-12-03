@@ -166,3 +166,36 @@ duration_seconds` per method.
   token, the facets over the tab), `pkg/data/cards` through `pkg/data/mapping`, the
   movie controller's envtest for the facts (falsified: no facts, no codec in the file
   signature), the ui's library tests over `datatest`.
+
+### Phase 2: dashboard, activity, downloads, unmatched, import lists (2026-12-03)
+
+- **`clustarr.v1.ActivityService`** (`proto/clustarr/v1/activity.proto`,
+  `pkg/data/dataserver/activity.go`): `ListActivity` (each list's total and a page,
+  plus the succeeded and imported counts), `GetDownload`, `ListUnmatched` (offset or
+  token paging). The design's `Summary` became `ListActivity` with total-only pages: the
+  dashboard asks its lists in one call.
+- **The rules moved**: `ui/projection`'s dashboard, activity and grab-row rules are
+  `pkg/data/activity` (one file's or grab's list and row, each list's order);
+  `FolderHolderOf` is `pkg/data/cards`'.
+- **Where the files are picked**: a list's files are picked in the store by the state
+  their status holds (`status.transcode.phase`, `status.subtitles.phase`, a video
+  file's `spec.mediaRef.kind`), cut to the paths a row reads, ordered and paged in the
+  manager. The succeeded transcodes are a count in SQL. The markers' and the satisfied
+  subtitles' lists read every such file per ask: when the typed columns
+  (`feat/library-typed-columns`) land, their order and counts move into the query.
+- **Grabs** are read from every grab-holding item (the custom resources from the
+  cache, the rows cut to their grabs); a series' or comic's grab names the episodes or
+  issues it covers, read for the page's rows only.
+- **The ui**: rows mapped one message at a time; pollers unchanged (one call a poll);
+  Unmatched and Import Lists follow a Watch. `Options.Dashboard`, `Downloads`,
+  `Unmatched`, `ImportLists` and their subscriptions, and the projection's code for
+  them, are deleted; the mirror no longer holds scans or import lists.
+
+### Phase 3, the service's half (2026-12-03)
+
+`LibraryService.GetLibraryItems` (items by kind and name, with everything their cards
+know, `clustarr.v1.LibraryItem`, and one item's neighbours on its tab),
+`FindLibrary` (the find box: `cards.Find`, moved from the projection, on a tab or
+across them; unmonitored items when asked), `CountLibrary` (each tab's count) and
+`InLibrary` (which provider ids an item of a kind holds). `cards.ItemMessage` and
+`cards.ItemOf` carry an item field for field (`TestAnItemSurvivesItsMessage`).

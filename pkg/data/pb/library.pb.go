@@ -24,6 +24,7 @@ package pb
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -35,6 +36,948 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+// LibraryItemRef names an item: its kind and its name.
+type LibraryItemRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          MediaKind              `protobuf:"varint,1,opt,name=kind,proto3,enum=clustarr.v1.MediaKind" json:"kind,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryItemRef) Reset() {
+	*x = LibraryItemRef{}
+	mi := &file_clustarr_v1_library_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryItemRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryItemRef) ProtoMessage() {}
+
+func (x *LibraryItemRef) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_library_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryItemRef.ProtoReflect.Descriptor instead.
+func (*LibraryItemRef) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *LibraryItemRef) GetKind() MediaKind {
+	if x != nil {
+		return x.Kind
+	}
+	return MediaKind_MEDIA_KIND_UNSPECIFIED
+}
+
+func (x *LibraryItemRef) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// LibraryItem is everything an item's card knows of it
+// (pkg/data/cards.LibraryItem), field for field: what its pages read, and
+// what the library's filters and sorts read.
+type LibraryItem struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Name                string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Kind                MediaKind              `protobuf:"varint,2,opt,name=kind,proto3,enum=clustarr.v1.MediaKind" json:"kind,omitempty"`
+	Tab                 string                 `protobuf:"bytes,3,opt,name=tab,proto3" json:"tab,omitempty"`
+	Title               string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	Monitored           bool                   `protobuf:"varint,5,opt,name=monitored,proto3" json:"monitored,omitempty"`
+	Phase               string                 `protobuf:"bytes,6,opt,name=phase,proto3" json:"phase,omitempty"`
+	HasFile             bool                   `protobuf:"varint,7,opt,name=has_file,json=hasFile,proto3" json:"has_file,omitempty"`
+	MissingEpisodes     int32                  `protobuf:"varint,8,opt,name=missing_episodes,json=missingEpisodes,proto3" json:"missing_episodes,omitempty"`
+	DownloadingEpisodes int32                  `protobuf:"varint,9,opt,name=downloading_episodes,json=downloadingEpisodes,proto3" json:"downloading_episodes,omitempty"`
+	MissingChildren     int32                  `protobuf:"varint,10,opt,name=missing_children,json=missingChildren,proto3" json:"missing_children,omitempty"`
+	DownloadingChildren int32                  `protobuf:"varint,11,opt,name=downloading_children,json=downloadingChildren,proto3" json:"downloading_children,omitempty"`
+	CutoffUnmetChildren int32                  `protobuf:"varint,12,opt,name=cutoff_unmet_children,json=cutoffUnmetChildren,proto3" json:"cutoff_unmet_children,omitempty"`
+	ChildFileCount      int32                  `protobuf:"varint,13,opt,name=child_file_count,json=childFileCount,proto3" json:"child_file_count,omitempty"`
+	DeleteMode          string                 `protobuf:"bytes,14,opt,name=delete_mode,json=deleteMode,proto3" json:"delete_mode,omitempty"`
+	DeleteExclude       bool                   `protobuf:"varint,15,opt,name=delete_exclude,json=deleteExclude,proto3" json:"delete_exclude,omitempty"`
+	DeleteError         string                 `protobuf:"bytes,16,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
+	Year                int32                  `protobuf:"varint,17,opt,name=year,proto3" json:"year,omitempty"`
+	Poster              string                 `protobuf:"bytes,18,opt,name=poster,proto3" json:"poster,omitempty"`
+	ArtKey              string                 `protobuf:"bytes,19,opt,name=art_key,json=artKey,proto3" json:"art_key,omitempty"`
+	QualityProfile      string                 `protobuf:"bytes,20,opt,name=quality_profile,json=qualityProfile,proto3" json:"quality_profile,omitempty"`
+	ProviderId          string                 `protobuf:"bytes,21,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	Added               *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=added,proto3" json:"added,omitempty"`
+	RootFolder          string                 `protobuf:"bytes,23,opt,name=root_folder,json=rootFolder,proto3" json:"root_folder,omitempty"`
+	Path                string                 `protobuf:"bytes,24,opt,name=path,proto3" json:"path,omitempty"`
+	Tags                []string               `protobuf:"bytes,25,rep,name=tags,proto3" json:"tags,omitempty"`
+	Genres              []string               `protobuf:"bytes,26,rep,name=genres,proto3" json:"genres,omitempty"`
+	SubGenres           []string               `protobuf:"bytes,27,rep,name=sub_genres,json=subGenres,proto3" json:"sub_genres,omitempty"`
+	Keywords            []string               `protobuf:"bytes,28,rep,name=keywords,proto3" json:"keywords,omitempty"`
+	Studios             []string               `protobuf:"bytes,29,rep,name=studios,proto3" json:"studios,omitempty"`
+	Networks            []string               `protobuf:"bytes,30,rep,name=networks,proto3" json:"networks,omitempty"`
+	Countries           []string               `protobuf:"bytes,31,rep,name=countries,proto3" json:"countries,omitempty"`
+	OriginalLanguage    string                 `protobuf:"bytes,32,opt,name=original_language,json=originalLanguage,proto3" json:"original_language,omitempty"`
+	Certification       string                 `protobuf:"bytes,33,opt,name=certification,proto3" json:"certification,omitempty"`
+	RuntimeMinutes      int32                  `protobuf:"varint,34,opt,name=runtime_minutes,json=runtimeMinutes,proto3" json:"runtime_minutes,omitempty"`
+	Ratings             []*Rating              `protobuf:"bytes,35,rep,name=ratings,proto3" json:"ratings,omitempty"`
+	Collection          string                 `protobuf:"bytes,36,opt,name=collection,proto3" json:"collection,omitempty"`
+	ReleaseStatus       string                 `protobuf:"bytes,37,opt,name=release_status,json=releaseStatus,proto3" json:"release_status,omitempty"`
+	MinimumAvailability string                 `protobuf:"bytes,38,opt,name=minimum_availability,json=minimumAvailability,proto3" json:"minimum_availability,omitempty"`
+	InCinemas           *timestamppb.Timestamp `protobuf:"bytes,39,opt,name=in_cinemas,json=inCinemas,proto3" json:"in_cinemas,omitempty"`
+	DigitalRelease      *timestamppb.Timestamp `protobuf:"bytes,40,opt,name=digital_release,json=digitalRelease,proto3" json:"digital_release,omitempty"`
+	PhysicalRelease     *timestamppb.Timestamp `protobuf:"bytes,41,opt,name=physical_release,json=physicalRelease,proto3" json:"physical_release,omitempty"`
+	Released            *timestamppb.Timestamp `protobuf:"bytes,42,opt,name=released,proto3" json:"released,omitempty"`
+	SeriesType          string                 `protobuf:"bytes,43,opt,name=series_type,json=seriesType,proto3" json:"series_type,omitempty"`
+	FirstAired          *timestamppb.Timestamp `protobuf:"bytes,44,opt,name=first_aired,json=firstAired,proto3" json:"first_aired,omitempty"`
+	NextAiring          *timestamppb.Timestamp `protobuf:"bytes,45,opt,name=next_airing,json=nextAiring,proto3" json:"next_airing,omitempty"`
+	PreviousAiring      *timestamppb.Timestamp `protobuf:"bytes,46,opt,name=previous_airing,json=previousAiring,proto3" json:"previous_airing,omitempty"`
+	SeasonCount         int32                  `protobuf:"varint,47,opt,name=season_count,json=seasonCount,proto3" json:"season_count,omitempty"`
+	EpisodeCount        int32                  `protobuf:"varint,48,opt,name=episode_count,json=episodeCount,proto3" json:"episode_count,omitempty"`
+	EpisodeFileCount    int32                  `protobuf:"varint,49,opt,name=episode_file_count,json=episodeFileCount,proto3" json:"episode_file_count,omitempty"`
+	SizeBytes           int64                  `protobuf:"varint,50,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Quality             string                 `protobuf:"bytes,51,opt,name=quality,proto3" json:"quality,omitempty"`
+	VideoCodec          string                 `protobuf:"bytes,52,opt,name=video_codec,json=videoCodec,proto3" json:"video_codec,omitempty"`
+	Hdr                 string                 `protobuf:"bytes,53,opt,name=hdr,proto3" json:"hdr,omitempty"`
+	AudioLanguages      []string               `protobuf:"bytes,54,rep,name=audio_languages,json=audioLanguages,proto3" json:"audio_languages,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *LibraryItem) Reset() {
+	*x = LibraryItem{}
+	mi := &file_clustarr_v1_library_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryItem) ProtoMessage() {}
+
+func (x *LibraryItem) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_library_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryItem.ProtoReflect.Descriptor instead.
+func (*LibraryItem) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *LibraryItem) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetKind() MediaKind {
+	if x != nil {
+		return x.Kind
+	}
+	return MediaKind_MEDIA_KIND_UNSPECIFIED
+}
+
+func (x *LibraryItem) GetTab() string {
+	if x != nil {
+		return x.Tab
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetMonitored() bool {
+	if x != nil {
+		return x.Monitored
+	}
+	return false
+}
+
+func (x *LibraryItem) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetHasFile() bool {
+	if x != nil {
+		return x.HasFile
+	}
+	return false
+}
+
+func (x *LibraryItem) GetMissingEpisodes() int32 {
+	if x != nil {
+		return x.MissingEpisodes
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetDownloadingEpisodes() int32 {
+	if x != nil {
+		return x.DownloadingEpisodes
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetMissingChildren() int32 {
+	if x != nil {
+		return x.MissingChildren
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetDownloadingChildren() int32 {
+	if x != nil {
+		return x.DownloadingChildren
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetCutoffUnmetChildren() int32 {
+	if x != nil {
+		return x.CutoffUnmetChildren
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetChildFileCount() int32 {
+	if x != nil {
+		return x.ChildFileCount
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetDeleteMode() string {
+	if x != nil {
+		return x.DeleteMode
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetDeleteExclude() bool {
+	if x != nil {
+		return x.DeleteExclude
+	}
+	return false
+}
+
+func (x *LibraryItem) GetDeleteError() string {
+	if x != nil {
+		return x.DeleteError
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetYear() int32 {
+	if x != nil {
+		return x.Year
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetPoster() string {
+	if x != nil {
+		return x.Poster
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetArtKey() string {
+	if x != nil {
+		return x.ArtKey
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetQualityProfile() string {
+	if x != nil {
+		return x.QualityProfile
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetAdded() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Added
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetRootFolder() string {
+	if x != nil {
+		return x.RootFolder
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetTags() []string {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetGenres() []string {
+	if x != nil {
+		return x.Genres
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetSubGenres() []string {
+	if x != nil {
+		return x.SubGenres
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetKeywords() []string {
+	if x != nil {
+		return x.Keywords
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetStudios() []string {
+	if x != nil {
+		return x.Studios
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetNetworks() []string {
+	if x != nil {
+		return x.Networks
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetCountries() []string {
+	if x != nil {
+		return x.Countries
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetOriginalLanguage() string {
+	if x != nil {
+		return x.OriginalLanguage
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetCertification() string {
+	if x != nil {
+		return x.Certification
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetRuntimeMinutes() int32 {
+	if x != nil {
+		return x.RuntimeMinutes
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetRatings() []*Rating {
+	if x != nil {
+		return x.Ratings
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetCollection() string {
+	if x != nil {
+		return x.Collection
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetReleaseStatus() string {
+	if x != nil {
+		return x.ReleaseStatus
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetMinimumAvailability() string {
+	if x != nil {
+		return x.MinimumAvailability
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetInCinemas() *timestamppb.Timestamp {
+	if x != nil {
+		return x.InCinemas
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetDigitalRelease() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DigitalRelease
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetPhysicalRelease() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PhysicalRelease
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetReleased() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Released
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetSeriesType() string {
+	if x != nil {
+		return x.SeriesType
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetFirstAired() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FirstAired
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetNextAiring() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NextAiring
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetPreviousAiring() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PreviousAiring
+	}
+	return nil
+}
+
+func (x *LibraryItem) GetSeasonCount() int32 {
+	if x != nil {
+		return x.SeasonCount
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetEpisodeCount() int32 {
+	if x != nil {
+		return x.EpisodeCount
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetEpisodeFileCount() int32 {
+	if x != nil {
+		return x.EpisodeFileCount
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *LibraryItem) GetQuality() string {
+	if x != nil {
+		return x.Quality
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetVideoCodec() string {
+	if x != nil {
+		return x.VideoCodec
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetHdr() string {
+	if x != nil {
+		return x.Hdr
+	}
+	return ""
+}
+
+func (x *LibraryItem) GetAudioLanguages() []string {
+	if x != nil {
+		return x.AudioLanguages
+	}
+	return nil
+}
+
+type GetLibraryItemsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Items []*LibraryItemRef      `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// neighbours asks, for one item, for the items before and after it on
+	// its tab, in title order.
+	Neighbours    bool `protobuf:"varint,2,opt,name=neighbours,proto3" json:"neighbours,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetLibraryItemsRequest) Reset() {
+	*x = GetLibraryItemsRequest{}
+	mi := &file_clustarr_v1_library_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLibraryItemsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLibraryItemsRequest) ProtoMessage() {}
+
+func (x *GetLibraryItemsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_library_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLibraryItemsRequest.ProtoReflect.Descriptor instead.
+func (*GetLibraryItemsRequest) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *GetLibraryItemsRequest) GetItems() []*LibraryItemRef {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *GetLibraryItemsRequest) GetNeighbours() bool {
+	if x != nil {
+		return x.Neighbours
+	}
+	return false
+}
+
+type GetLibraryItemsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Items []*LibraryItem         `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// previous and next are the one item's neighbours; unset at an end.
+	Previous      *LibraryItemRef `protobuf:"bytes,2,opt,name=previous,proto3" json:"previous,omitempty"`
+	Next          *LibraryItemRef `protobuf:"bytes,3,opt,name=next,proto3" json:"next,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetLibraryItemsResponse) Reset() {
+	*x = GetLibraryItemsResponse{}
+	mi := &file_clustarr_v1_library_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLibraryItemsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLibraryItemsResponse) ProtoMessage() {}
+
+func (x *GetLibraryItemsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_library_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLibraryItemsResponse.ProtoReflect.Descriptor instead.
+func (*GetLibraryItemsResponse) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *GetLibraryItemsResponse) GetItems() []*LibraryItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *GetLibraryItemsResponse) GetPrevious() *LibraryItemRef {
+	if x != nil {
+		return x.Previous
+	}
+	return nil
+}
+
+func (x *GetLibraryItemsResponse) GetNext() *LibraryItemRef {
+	if x != nil {
+		return x.Next
+	}
+	return nil
+}
+
+type FindLibraryRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// tab is the tab to find on; every tab when empty.
+	Tab   string `protobuf:"bytes,1,opt,name=tab,proto3" json:"tab,omitempty"`
+	Query string `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	// kinds keeps the items of these kinds; every kind when empty.
+	Kinds []MediaKind `protobuf:"varint,3,rep,packed,name=kinds,proto3,enum=clustarr.v1.MediaKind" json:"kinds,omitempty"`
+	// unmonitored finds unmonitored items too.
+	Unmonitored bool `protobuf:"varint,4,opt,name=unmonitored,proto3" json:"unmonitored,omitempty"`
+	// limit is the most items answered; 20 when 0.
+	Limit         int32 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FindLibraryRequest) Reset() {
+	*x = FindLibraryRequest{}
+	mi := &file_clustarr_v1_library_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FindLibraryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FindLibraryRequest) ProtoMessage() {}
+
+func (x *FindLibraryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_library_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FindLibraryRequest.ProtoReflect.Descriptor instead.
+func (*FindLibraryRequest) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *FindLibraryRequest) GetTab() string {
+	if x != nil {
+		return x.Tab
+	}
+	return ""
+}
+
+func (x *FindLibraryRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *FindLibraryRequest) GetKinds() []MediaKind {
+	if x != nil {
+		return x.Kinds
+	}
+	return nil
+}
+
+func (x *FindLibraryRequest) GetUnmonitored() bool {
+	if x != nil {
+		return x.Unmonitored
+	}
+	return false
+}
+
+func (x *FindLibraryRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type FindLibraryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*LibraryItem         `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FindLibraryResponse) Reset() {
+	*x = FindLibraryResponse{}
+	mi := &file_clustarr_v1_library_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FindLibraryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FindLibraryResponse) ProtoMessage() {}
+
+func (x *FindLibraryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_library_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FindLibraryResponse.ProtoReflect.Descriptor instead.
+func (*FindLibraryResponse) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *FindLibraryResponse) GetItems() []*LibraryItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type CountLibraryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountLibraryRequest) Reset() {
+	*x = CountLibraryRequest{}
+	mi := &file_clustarr_v1_library_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountLibraryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountLibraryRequest) ProtoMessage() {}
+
+func (x *CountLibraryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_library_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountLibraryRequest.ProtoReflect.Descriptor instead.
+func (*CountLibraryRequest) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{6}
+}
+
+type CountLibraryResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// tabs is each tab's count, by tab.
+	Tabs          map[string]int32 `protobuf:"bytes,1,rep,name=tabs,proto3" json:"tabs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountLibraryResponse) Reset() {
+	*x = CountLibraryResponse{}
+	mi := &file_clustarr_v1_library_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountLibraryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountLibraryResponse) ProtoMessage() {}
+
+func (x *CountLibraryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_library_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountLibraryResponse.ProtoReflect.Descriptor instead.
+func (*CountLibraryResponse) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *CountLibraryResponse) GetTabs() map[string]int32 {
+	if x != nil {
+		return x.Tabs
+	}
+	return nil
+}
+
+type InLibraryRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Kind  MediaKind              `protobuf:"varint,1,opt,name=kind,proto3,enum=clustarr.v1.MediaKind" json:"kind,omitempty"`
+	// provider_ids are ids as cards carry them: "603", "olid:OL1W", ...
+	ProviderIds   []string `protobuf:"bytes,2,rep,name=provider_ids,json=providerIds,proto3" json:"provider_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InLibraryRequest) Reset() {
+	*x = InLibraryRequest{}
+	mi := &file_clustarr_v1_library_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InLibraryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InLibraryRequest) ProtoMessage() {}
+
+func (x *InLibraryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_library_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InLibraryRequest.ProtoReflect.Descriptor instead.
+func (*InLibraryRequest) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *InLibraryRequest) GetKind() MediaKind {
+	if x != nil {
+		return x.Kind
+	}
+	return MediaKind_MEDIA_KIND_UNSPECIFIED
+}
+
+func (x *InLibraryRequest) GetProviderIds() []string {
+	if x != nil {
+		return x.ProviderIds
+	}
+	return nil
+}
+
+type InLibraryResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// items are the ids held, each with its item's name.
+	Items         map[string]string `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InLibraryResponse) Reset() {
+	*x = InLibraryResponse{}
+	mi := &file_clustarr_v1_library_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InLibraryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InLibraryResponse) ProtoMessage() {}
+
+func (x *InLibraryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_library_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InLibraryResponse.ProtoReflect.Descriptor instead.
+func (*InLibraryResponse) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *InLibraryResponse) GetItems() map[string]string {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
 
 // LibraryCondition is one row of a custom filter: a field, a predicate and
 // its values (any of them), as pkg/data/cards.Condition reads it.
@@ -51,7 +994,7 @@ type LibraryCondition struct {
 
 func (x *LibraryCondition) Reset() {
 	*x = LibraryCondition{}
-	mi := &file_clustarr_v1_library_proto_msgTypes[0]
+	mi := &file_clustarr_v1_library_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -63,7 +1006,7 @@ func (x *LibraryCondition) String() string {
 func (*LibraryCondition) ProtoMessage() {}
 
 func (x *LibraryCondition) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_library_proto_msgTypes[0]
+	mi := &file_clustarr_v1_library_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -76,7 +1019,7 @@ func (x *LibraryCondition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LibraryCondition.ProtoReflect.Descriptor instead.
 func (*LibraryCondition) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{0}
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *LibraryCondition) GetField() string {
@@ -132,7 +1075,7 @@ type QueryLibraryRequest struct {
 
 func (x *QueryLibraryRequest) Reset() {
 	*x = QueryLibraryRequest{}
-	mi := &file_clustarr_v1_library_proto_msgTypes[1]
+	mi := &file_clustarr_v1_library_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -144,7 +1087,7 @@ func (x *QueryLibraryRequest) String() string {
 func (*QueryLibraryRequest) ProtoMessage() {}
 
 func (x *QueryLibraryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_library_proto_msgTypes[1]
+	mi := &file_clustarr_v1_library_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -157,7 +1100,7 @@ func (x *QueryLibraryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryLibraryRequest.ProtoReflect.Descriptor instead.
 func (*QueryLibraryRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{1}
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *QueryLibraryRequest) GetTab() string {
@@ -263,7 +1206,7 @@ type LibraryCard struct {
 
 func (x *LibraryCard) Reset() {
 	*x = LibraryCard{}
-	mi := &file_clustarr_v1_library_proto_msgTypes[2]
+	mi := &file_clustarr_v1_library_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -275,7 +1218,7 @@ func (x *LibraryCard) String() string {
 func (*LibraryCard) ProtoMessage() {}
 
 func (x *LibraryCard) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_library_proto_msgTypes[2]
+	mi := &file_clustarr_v1_library_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -288,7 +1231,7 @@ func (x *LibraryCard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LibraryCard.ProtoReflect.Descriptor instead.
 func (*LibraryCard) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{2}
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *LibraryCard) GetName() string {
@@ -409,7 +1352,7 @@ type LibraryAvailability struct {
 
 func (x *LibraryAvailability) Reset() {
 	*x = LibraryAvailability{}
-	mi := &file_clustarr_v1_library_proto_msgTypes[3]
+	mi := &file_clustarr_v1_library_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -421,7 +1364,7 @@ func (x *LibraryAvailability) String() string {
 func (*LibraryAvailability) ProtoMessage() {}
 
 func (x *LibraryAvailability) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_library_proto_msgTypes[3]
+	mi := &file_clustarr_v1_library_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -434,7 +1377,7 @@ func (x *LibraryAvailability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LibraryAvailability.ProtoReflect.Descriptor instead.
 func (*LibraryAvailability) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{3}
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *LibraryAvailability) GetHave() int32 {
@@ -499,7 +1442,7 @@ type LibraryManifestEntry struct {
 
 func (x *LibraryManifestEntry) Reset() {
 	*x = LibraryManifestEntry{}
-	mi := &file_clustarr_v1_library_proto_msgTypes[4]
+	mi := &file_clustarr_v1_library_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -511,7 +1454,7 @@ func (x *LibraryManifestEntry) String() string {
 func (*LibraryManifestEntry) ProtoMessage() {}
 
 func (x *LibraryManifestEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_library_proto_msgTypes[4]
+	mi := &file_clustarr_v1_library_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -524,7 +1467,7 @@ func (x *LibraryManifestEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LibraryManifestEntry.ProtoReflect.Descriptor instead.
 func (*LibraryManifestEntry) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{4}
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *LibraryManifestEntry) GetName() string {
@@ -563,7 +1506,7 @@ type LibraryJump struct {
 
 func (x *LibraryJump) Reset() {
 	*x = LibraryJump{}
-	mi := &file_clustarr_v1_library_proto_msgTypes[5]
+	mi := &file_clustarr_v1_library_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -575,7 +1518,7 @@ func (x *LibraryJump) String() string {
 func (*LibraryJump) ProtoMessage() {}
 
 func (x *LibraryJump) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_library_proto_msgTypes[5]
+	mi := &file_clustarr_v1_library_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -588,7 +1531,7 @@ func (x *LibraryJump) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LibraryJump.ProtoReflect.Descriptor instead.
 func (*LibraryJump) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{5}
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *LibraryJump) GetLetter() string {
@@ -631,7 +1574,7 @@ type LibraryFacet struct {
 
 func (x *LibraryFacet) Reset() {
 	*x = LibraryFacet{}
-	mi := &file_clustarr_v1_library_proto_msgTypes[6]
+	mi := &file_clustarr_v1_library_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -643,7 +1586,7 @@ func (x *LibraryFacet) String() string {
 func (*LibraryFacet) ProtoMessage() {}
 
 func (x *LibraryFacet) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_library_proto_msgTypes[6]
+	mi := &file_clustarr_v1_library_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -656,7 +1599,7 @@ func (x *LibraryFacet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LibraryFacet.ProtoReflect.Descriptor instead.
 func (*LibraryFacet) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{6}
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *LibraryFacet) GetField() string {
@@ -691,7 +1634,7 @@ type QueryLibraryResponse struct {
 
 func (x *QueryLibraryResponse) Reset() {
 	*x = QueryLibraryResponse{}
-	mi := &file_clustarr_v1_library_proto_msgTypes[7]
+	mi := &file_clustarr_v1_library_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -703,7 +1646,7 @@ func (x *QueryLibraryResponse) String() string {
 func (*QueryLibraryResponse) ProtoMessage() {}
 
 func (x *QueryLibraryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_library_proto_msgTypes[7]
+	mi := &file_clustarr_v1_library_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -716,7 +1659,7 @@ func (x *QueryLibraryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryLibraryResponse.ProtoReflect.Descriptor instead.
 func (*QueryLibraryResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{7}
+	return file_clustarr_v1_library_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *QueryLibraryResponse) GetCards() []*LibraryCard {
@@ -772,7 +1715,110 @@ var File_clustarr_v1_library_proto protoreflect.FileDescriptor
 
 const file_clustarr_v1_library_proto_rawDesc = "" +
 	"\n" +
-	"\x19clustarr/v1/library.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\"P\n" +
+	"\x19clustarr/v1/library.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"P\n" +
+	"\x0eLibraryItemRef\x12*\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x16.clustarr.v1.MediaKindR\x04kind\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\x89\x10\n" +
+	"\vLibraryItem\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12*\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x16.clustarr.v1.MediaKindR\x04kind\x12\x10\n" +
+	"\x03tab\x18\x03 \x01(\tR\x03tab\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12\x1c\n" +
+	"\tmonitored\x18\x05 \x01(\bR\tmonitored\x12\x14\n" +
+	"\x05phase\x18\x06 \x01(\tR\x05phase\x12\x19\n" +
+	"\bhas_file\x18\a \x01(\bR\ahasFile\x12)\n" +
+	"\x10missing_episodes\x18\b \x01(\x05R\x0fmissingEpisodes\x121\n" +
+	"\x14downloading_episodes\x18\t \x01(\x05R\x13downloadingEpisodes\x12)\n" +
+	"\x10missing_children\x18\n" +
+	" \x01(\x05R\x0fmissingChildren\x121\n" +
+	"\x14downloading_children\x18\v \x01(\x05R\x13downloadingChildren\x122\n" +
+	"\x15cutoff_unmet_children\x18\f \x01(\x05R\x13cutoffUnmetChildren\x12(\n" +
+	"\x10child_file_count\x18\r \x01(\x05R\x0echildFileCount\x12\x1f\n" +
+	"\vdelete_mode\x18\x0e \x01(\tR\n" +
+	"deleteMode\x12%\n" +
+	"\x0edelete_exclude\x18\x0f \x01(\bR\rdeleteExclude\x12!\n" +
+	"\fdelete_error\x18\x10 \x01(\tR\vdeleteError\x12\x12\n" +
+	"\x04year\x18\x11 \x01(\x05R\x04year\x12\x16\n" +
+	"\x06poster\x18\x12 \x01(\tR\x06poster\x12\x17\n" +
+	"\aart_key\x18\x13 \x01(\tR\x06artKey\x12'\n" +
+	"\x0fquality_profile\x18\x14 \x01(\tR\x0equalityProfile\x12\x1f\n" +
+	"\vprovider_id\x18\x15 \x01(\tR\n" +
+	"providerId\x120\n" +
+	"\x05added\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\x05added\x12\x1f\n" +
+	"\vroot_folder\x18\x17 \x01(\tR\n" +
+	"rootFolder\x12\x12\n" +
+	"\x04path\x18\x18 \x01(\tR\x04path\x12\x12\n" +
+	"\x04tags\x18\x19 \x03(\tR\x04tags\x12\x16\n" +
+	"\x06genres\x18\x1a \x03(\tR\x06genres\x12\x1d\n" +
+	"\n" +
+	"sub_genres\x18\x1b \x03(\tR\tsubGenres\x12\x1a\n" +
+	"\bkeywords\x18\x1c \x03(\tR\bkeywords\x12\x18\n" +
+	"\astudios\x18\x1d \x03(\tR\astudios\x12\x1a\n" +
+	"\bnetworks\x18\x1e \x03(\tR\bnetworks\x12\x1c\n" +
+	"\tcountries\x18\x1f \x03(\tR\tcountries\x12+\n" +
+	"\x11original_language\x18  \x01(\tR\x10originalLanguage\x12$\n" +
+	"\rcertification\x18! \x01(\tR\rcertification\x12'\n" +
+	"\x0fruntime_minutes\x18\" \x01(\x05R\x0eruntimeMinutes\x12-\n" +
+	"\aratings\x18# \x03(\v2\x13.clustarr.v1.RatingR\aratings\x12\x1e\n" +
+	"\n" +
+	"collection\x18$ \x01(\tR\n" +
+	"collection\x12%\n" +
+	"\x0erelease_status\x18% \x01(\tR\rreleaseStatus\x121\n" +
+	"\x14minimum_availability\x18& \x01(\tR\x13minimumAvailability\x129\n" +
+	"\n" +
+	"in_cinemas\x18' \x01(\v2\x1a.google.protobuf.TimestampR\tinCinemas\x12C\n" +
+	"\x0fdigital_release\x18( \x01(\v2\x1a.google.protobuf.TimestampR\x0edigitalRelease\x12E\n" +
+	"\x10physical_release\x18) \x01(\v2\x1a.google.protobuf.TimestampR\x0fphysicalRelease\x126\n" +
+	"\breleased\x18* \x01(\v2\x1a.google.protobuf.TimestampR\breleased\x12\x1f\n" +
+	"\vseries_type\x18+ \x01(\tR\n" +
+	"seriesType\x12;\n" +
+	"\vfirst_aired\x18, \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"firstAired\x12;\n" +
+	"\vnext_airing\x18- \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"nextAiring\x12C\n" +
+	"\x0fprevious_airing\x18. \x01(\v2\x1a.google.protobuf.TimestampR\x0epreviousAiring\x12!\n" +
+	"\fseason_count\x18/ \x01(\x05R\vseasonCount\x12#\n" +
+	"\repisode_count\x180 \x01(\x05R\fepisodeCount\x12,\n" +
+	"\x12episode_file_count\x181 \x01(\x05R\x10episodeFileCount\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x182 \x01(\x03R\tsizeBytes\x12\x18\n" +
+	"\aquality\x183 \x01(\tR\aquality\x12\x1f\n" +
+	"\vvideo_codec\x184 \x01(\tR\n" +
+	"videoCodec\x12\x10\n" +
+	"\x03hdr\x185 \x01(\tR\x03hdr\x12'\n" +
+	"\x0faudio_languages\x186 \x03(\tR\x0eaudioLanguages\"k\n" +
+	"\x16GetLibraryItemsRequest\x121\n" +
+	"\x05items\x18\x01 \x03(\v2\x1b.clustarr.v1.LibraryItemRefR\x05items\x12\x1e\n" +
+	"\n" +
+	"neighbours\x18\x02 \x01(\bR\n" +
+	"neighbours\"\xb3\x01\n" +
+	"\x17GetLibraryItemsResponse\x12.\n" +
+	"\x05items\x18\x01 \x03(\v2\x18.clustarr.v1.LibraryItemR\x05items\x127\n" +
+	"\bprevious\x18\x02 \x01(\v2\x1b.clustarr.v1.LibraryItemRefR\bprevious\x12/\n" +
+	"\x04next\x18\x03 \x01(\v2\x1b.clustarr.v1.LibraryItemRefR\x04next\"\xa2\x01\n" +
+	"\x12FindLibraryRequest\x12\x10\n" +
+	"\x03tab\x18\x01 \x01(\tR\x03tab\x12\x14\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\x12,\n" +
+	"\x05kinds\x18\x03 \x03(\x0e2\x16.clustarr.v1.MediaKindR\x05kinds\x12 \n" +
+	"\vunmonitored\x18\x04 \x01(\bR\vunmonitored\x12\x14\n" +
+	"\x05limit\x18\x05 \x01(\x05R\x05limit\"E\n" +
+	"\x13FindLibraryResponse\x12.\n" +
+	"\x05items\x18\x01 \x03(\v2\x18.clustarr.v1.LibraryItemR\x05items\"\x15\n" +
+	"\x13CountLibraryRequest\"\x90\x01\n" +
+	"\x14CountLibraryResponse\x12?\n" +
+	"\x04tabs\x18\x01 \x03(\v2+.clustarr.v1.CountLibraryResponse.TabsEntryR\x04tabs\x1a7\n" +
+	"\tTabsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01\"a\n" +
+	"\x10InLibraryRequest\x12*\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x16.clustarr.v1.MediaKindR\x04kind\x12!\n" +
+	"\fprovider_ids\x18\x02 \x03(\tR\vproviderIds\"\x8e\x01\n" +
+	"\x11InLibraryResponse\x12?\n" +
+	"\x05items\x18\x01 \x03(\v2).clustarr.v1.InLibraryResponse.ItemsEntryR\x05items\x1a8\n" +
+	"\n" +
+	"ItemsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"P\n" +
 	"\x10LibraryCondition\x12\x14\n" +
 	"\x05field\x18\x01 \x01(\tR\x05field\x12\x0e\n" +
 	"\x02op\x18\x02 \x01(\tR\x02op\x12\x16\n" +
@@ -837,9 +1883,13 @@ const file_clustarr_v1_library_proto_rawDesc = "" +
 	"\x04kept\x18\x04 \x01(\x05R\x04kept\x12=\n" +
 	"\bmanifest\x18\x05 \x03(\v2!.clustarr.v1.LibraryManifestEntryR\bmanifest\x12.\n" +
 	"\x05jumps\x18\x06 \x03(\v2\x18.clustarr.v1.LibraryJumpR\x05jumps\x121\n" +
-	"\x06facets\x18\a \x03(\v2\x19.clustarr.v1.LibraryFacetR\x06facets2e\n" +
+	"\x06facets\x18\a \x03(\v2\x19.clustarr.v1.LibraryFacetR\x06facets2\xb6\x03\n" +
 	"\x0eLibraryService\x12S\n" +
-	"\fQueryLibrary\x12 .clustarr.v1.QueryLibraryRequest\x1a!.clustarr.v1.QueryLibraryResponseB-Z+github.com/mediactl/clustarr/pkg/data/pb;pbb\x06proto3"
+	"\fQueryLibrary\x12 .clustarr.v1.QueryLibraryRequest\x1a!.clustarr.v1.QueryLibraryResponse\x12\\\n" +
+	"\x0fGetLibraryItems\x12#.clustarr.v1.GetLibraryItemsRequest\x1a$.clustarr.v1.GetLibraryItemsResponse\x12P\n" +
+	"\vFindLibrary\x12\x1f.clustarr.v1.FindLibraryRequest\x1a .clustarr.v1.FindLibraryResponse\x12S\n" +
+	"\fCountLibrary\x12 .clustarr.v1.CountLibraryRequest\x1a!.clustarr.v1.CountLibraryResponse\x12J\n" +
+	"\tInLibrary\x12\x1d.clustarr.v1.InLibraryRequest\x1a\x1e.clustarr.v1.InLibraryResponseB-Z+github.com/mediactl/clustarr/pkg/data/pb;pbb\x06proto3"
 
 var (
 	file_clustarr_v1_library_proto_rawDescOnce sync.Once
@@ -853,35 +1903,77 @@ func file_clustarr_v1_library_proto_rawDescGZIP() []byte {
 	return file_clustarr_v1_library_proto_rawDescData
 }
 
-var file_clustarr_v1_library_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_clustarr_v1_library_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_clustarr_v1_library_proto_goTypes = []any{
-	(*LibraryCondition)(nil),     // 0: clustarr.v1.LibraryCondition
-	(*QueryLibraryRequest)(nil),  // 1: clustarr.v1.QueryLibraryRequest
-	(*LibraryCard)(nil),          // 2: clustarr.v1.LibraryCard
-	(*LibraryAvailability)(nil),  // 3: clustarr.v1.LibraryAvailability
-	(*LibraryManifestEntry)(nil), // 4: clustarr.v1.LibraryManifestEntry
-	(*LibraryJump)(nil),          // 5: clustarr.v1.LibraryJump
-	(*LibraryFacet)(nil),         // 6: clustarr.v1.LibraryFacet
-	(*QueryLibraryResponse)(nil), // 7: clustarr.v1.QueryLibraryResponse
-	(MediaKind)(0),               // 8: clustarr.v1.MediaKind
+	(*LibraryItemRef)(nil),          // 0: clustarr.v1.LibraryItemRef
+	(*LibraryItem)(nil),             // 1: clustarr.v1.LibraryItem
+	(*GetLibraryItemsRequest)(nil),  // 2: clustarr.v1.GetLibraryItemsRequest
+	(*GetLibraryItemsResponse)(nil), // 3: clustarr.v1.GetLibraryItemsResponse
+	(*FindLibraryRequest)(nil),      // 4: clustarr.v1.FindLibraryRequest
+	(*FindLibraryResponse)(nil),     // 5: clustarr.v1.FindLibraryResponse
+	(*CountLibraryRequest)(nil),     // 6: clustarr.v1.CountLibraryRequest
+	(*CountLibraryResponse)(nil),    // 7: clustarr.v1.CountLibraryResponse
+	(*InLibraryRequest)(nil),        // 8: clustarr.v1.InLibraryRequest
+	(*InLibraryResponse)(nil),       // 9: clustarr.v1.InLibraryResponse
+	(*LibraryCondition)(nil),        // 10: clustarr.v1.LibraryCondition
+	(*QueryLibraryRequest)(nil),     // 11: clustarr.v1.QueryLibraryRequest
+	(*LibraryCard)(nil),             // 12: clustarr.v1.LibraryCard
+	(*LibraryAvailability)(nil),     // 13: clustarr.v1.LibraryAvailability
+	(*LibraryManifestEntry)(nil),    // 14: clustarr.v1.LibraryManifestEntry
+	(*LibraryJump)(nil),             // 15: clustarr.v1.LibraryJump
+	(*LibraryFacet)(nil),            // 16: clustarr.v1.LibraryFacet
+	(*QueryLibraryResponse)(nil),    // 17: clustarr.v1.QueryLibraryResponse
+	nil,                             // 18: clustarr.v1.CountLibraryResponse.TabsEntry
+	nil,                             // 19: clustarr.v1.InLibraryResponse.ItemsEntry
+	(MediaKind)(0),                  // 20: clustarr.v1.MediaKind
+	(*timestamppb.Timestamp)(nil),   // 21: google.protobuf.Timestamp
+	(*Rating)(nil),                  // 22: clustarr.v1.Rating
 }
 var file_clustarr_v1_library_proto_depIdxs = []int32{
-	0,  // 0: clustarr.v1.QueryLibraryRequest.conditions:type_name -> clustarr.v1.LibraryCondition
-	8,  // 1: clustarr.v1.LibraryCard.kind:type_name -> clustarr.v1.MediaKind
-	3,  // 2: clustarr.v1.LibraryCard.availability:type_name -> clustarr.v1.LibraryAvailability
-	8,  // 3: clustarr.v1.LibraryManifestEntry.kind:type_name -> clustarr.v1.MediaKind
-	8,  // 4: clustarr.v1.LibraryJump.kind:type_name -> clustarr.v1.MediaKind
-	2,  // 5: clustarr.v1.QueryLibraryResponse.cards:type_name -> clustarr.v1.LibraryCard
-	4,  // 6: clustarr.v1.QueryLibraryResponse.manifest:type_name -> clustarr.v1.LibraryManifestEntry
-	5,  // 7: clustarr.v1.QueryLibraryResponse.jumps:type_name -> clustarr.v1.LibraryJump
-	6,  // 8: clustarr.v1.QueryLibraryResponse.facets:type_name -> clustarr.v1.LibraryFacet
-	1,  // 9: clustarr.v1.LibraryService.QueryLibrary:input_type -> clustarr.v1.QueryLibraryRequest
-	7,  // 10: clustarr.v1.LibraryService.QueryLibrary:output_type -> clustarr.v1.QueryLibraryResponse
-	10, // [10:11] is the sub-list for method output_type
-	9,  // [9:10] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	20, // 0: clustarr.v1.LibraryItemRef.kind:type_name -> clustarr.v1.MediaKind
+	20, // 1: clustarr.v1.LibraryItem.kind:type_name -> clustarr.v1.MediaKind
+	21, // 2: clustarr.v1.LibraryItem.added:type_name -> google.protobuf.Timestamp
+	22, // 3: clustarr.v1.LibraryItem.ratings:type_name -> clustarr.v1.Rating
+	21, // 4: clustarr.v1.LibraryItem.in_cinemas:type_name -> google.protobuf.Timestamp
+	21, // 5: clustarr.v1.LibraryItem.digital_release:type_name -> google.protobuf.Timestamp
+	21, // 6: clustarr.v1.LibraryItem.physical_release:type_name -> google.protobuf.Timestamp
+	21, // 7: clustarr.v1.LibraryItem.released:type_name -> google.protobuf.Timestamp
+	21, // 8: clustarr.v1.LibraryItem.first_aired:type_name -> google.protobuf.Timestamp
+	21, // 9: clustarr.v1.LibraryItem.next_airing:type_name -> google.protobuf.Timestamp
+	21, // 10: clustarr.v1.LibraryItem.previous_airing:type_name -> google.protobuf.Timestamp
+	0,  // 11: clustarr.v1.GetLibraryItemsRequest.items:type_name -> clustarr.v1.LibraryItemRef
+	1,  // 12: clustarr.v1.GetLibraryItemsResponse.items:type_name -> clustarr.v1.LibraryItem
+	0,  // 13: clustarr.v1.GetLibraryItemsResponse.previous:type_name -> clustarr.v1.LibraryItemRef
+	0,  // 14: clustarr.v1.GetLibraryItemsResponse.next:type_name -> clustarr.v1.LibraryItemRef
+	20, // 15: clustarr.v1.FindLibraryRequest.kinds:type_name -> clustarr.v1.MediaKind
+	1,  // 16: clustarr.v1.FindLibraryResponse.items:type_name -> clustarr.v1.LibraryItem
+	18, // 17: clustarr.v1.CountLibraryResponse.tabs:type_name -> clustarr.v1.CountLibraryResponse.TabsEntry
+	20, // 18: clustarr.v1.InLibraryRequest.kind:type_name -> clustarr.v1.MediaKind
+	19, // 19: clustarr.v1.InLibraryResponse.items:type_name -> clustarr.v1.InLibraryResponse.ItemsEntry
+	10, // 20: clustarr.v1.QueryLibraryRequest.conditions:type_name -> clustarr.v1.LibraryCondition
+	20, // 21: clustarr.v1.LibraryCard.kind:type_name -> clustarr.v1.MediaKind
+	13, // 22: clustarr.v1.LibraryCard.availability:type_name -> clustarr.v1.LibraryAvailability
+	20, // 23: clustarr.v1.LibraryManifestEntry.kind:type_name -> clustarr.v1.MediaKind
+	20, // 24: clustarr.v1.LibraryJump.kind:type_name -> clustarr.v1.MediaKind
+	12, // 25: clustarr.v1.QueryLibraryResponse.cards:type_name -> clustarr.v1.LibraryCard
+	14, // 26: clustarr.v1.QueryLibraryResponse.manifest:type_name -> clustarr.v1.LibraryManifestEntry
+	15, // 27: clustarr.v1.QueryLibraryResponse.jumps:type_name -> clustarr.v1.LibraryJump
+	16, // 28: clustarr.v1.QueryLibraryResponse.facets:type_name -> clustarr.v1.LibraryFacet
+	11, // 29: clustarr.v1.LibraryService.QueryLibrary:input_type -> clustarr.v1.QueryLibraryRequest
+	2,  // 30: clustarr.v1.LibraryService.GetLibraryItems:input_type -> clustarr.v1.GetLibraryItemsRequest
+	4,  // 31: clustarr.v1.LibraryService.FindLibrary:input_type -> clustarr.v1.FindLibraryRequest
+	6,  // 32: clustarr.v1.LibraryService.CountLibrary:input_type -> clustarr.v1.CountLibraryRequest
+	8,  // 33: clustarr.v1.LibraryService.InLibrary:input_type -> clustarr.v1.InLibraryRequest
+	17, // 34: clustarr.v1.LibraryService.QueryLibrary:output_type -> clustarr.v1.QueryLibraryResponse
+	3,  // 35: clustarr.v1.LibraryService.GetLibraryItems:output_type -> clustarr.v1.GetLibraryItemsResponse
+	5,  // 36: clustarr.v1.LibraryService.FindLibrary:output_type -> clustarr.v1.FindLibraryResponse
+	7,  // 37: clustarr.v1.LibraryService.CountLibrary:output_type -> clustarr.v1.CountLibraryResponse
+	9,  // 38: clustarr.v1.LibraryService.InLibrary:output_type -> clustarr.v1.InLibraryResponse
+	34, // [34:39] is the sub-list for method output_type
+	29, // [29:34] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_library_proto_init() }
@@ -896,7 +1988,7 @@ func file_clustarr_v1_library_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_library_proto_rawDesc), len(file_clustarr_v1_library_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

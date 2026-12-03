@@ -35,6 +35,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // libraryService is clustarr.v1.LibraryService: the library page's query
@@ -339,4 +340,154 @@ func (m *cardMemo) of(ctx context.Context, s *Server, k cardKind) ([]cards.Libra
 	}
 	m.byKind[k.gvk] = next
 	return out, nil
+}
+
+// tabsOf are the tabs an item of kind may be carded on: a series' are TV
+// and Anime, by its root folder.
+func tabsOf(kind pb.MediaKind) []cards.Tab {
+	switch kind {
+	case pb.MediaKind_MEDIA_KIND_MOVIE:
+		return []cards.Tab{cards.TabMovies}
+	case pb.MediaKind_MEDIA_KIND_SERIES:
+		return []cards.Tab{cards.TabTV, cards.TabAnime}
+	case pb.MediaKind_MEDIA_KIND_ARTIST:
+		return []cards.Tab{cards.TabMusic}
+	case pb.MediaKind_MEDIA_KIND_AUTHOR, pb.MediaKind_MEDIA_KIND_BOOK:
+		return []cards.Tab{cards.TabBooks}
+	case pb.MediaKind_MEDIA_KIND_AUDIOBOOK:
+		return []cards.Tab{cards.TabAudiobooks}
+	case pb.MediaKind_MEDIA_KIND_COMIC:
+		return []cards.Tab{cards.TabComics}
+	}
+	return nil
+}
+
+// GetLibraryItems implements clustarr.v1.LibraryService.
+func (s libraryService) GetLibraryItems(ctx context.Context, req *pb.GetLibraryItemsRequest) (*pb.GetLibraryItemsResponse, error) {
+	if req.GetNeighbours() && len(req.GetItems()) != 1 {
+		return nil, status.Error(codes.InvalidArgument, "neighbours are asked of one item")
+	}
+	read := map[cards.Tab][]cards.LibraryItem{}
+	resp := &pb.GetLibraryItemsResponse{}
+	for _, ref := range req.GetItems() {
+		tabs := tabsOf(ref.GetKind())
+		if len(tabs) == 0 {
+			return nil, status.Errorf(codes.InvalidArgument, "a %s has no card", ref.GetKind())
+		}
+		kind := cards.KindOf(ref.GetKind())
+		for _, tab := range tabs {
+			items, ok := read[tab]
+			if !ok {
+				var err error
+				if items, err = s.tab(ctx, tab); err != nil {
+					return nil, refusal(err)
+				}
+				read[tab] = items
+			}
+			i := slices.IndexFunc(items, func(li cards.LibraryItem) bool { return li.Kind == kind && li.Ref.Name == ref.GetName() })
+			if i < 0 {
+				continue
+			}
+			resp.Items = append(resp.Items, cards.ItemMessage(items[i]))
+			if req.GetNeighbours() {
+				if i > 0 {
+					resp.Previous = &pb.LibraryItemRef{Kind: cards.KindEnum(items[i-1].Kind), Name: items[i-1].Ref.Name}
+				}
+				if i+1 < len(items) {
+					resp.Next = &pb.LibraryItemRef{Kind: cards.KindEnum(items[i+1].Kind), Name: items[i+1].Ref.Name}
+				}
+			}
+			break
+		}
+	}
+	return resp, nil
+}
+
+// CountLibrary implements clustarr.v1.LibraryService.
+func (s libraryService) CountLibrary(ctx context.Context, _ *pb.CountLibraryRequest) (*pb.CountLibraryResponse, error) {
+	resp := &pb.CountLibraryResponse{Tabs: map[string]int32{}}
+	for _, tab := range cards.Tabs() {
+		items, err := s.tab(ctx, tab)
+		if err != nil {
+			return nil, refusal(err)
+		}
+		resp.Tabs[string(tab)] = int32(len(items)) //nolint:gosec // a tab's count
+	}
+	return resp, nil
+}
+
+// InLibrary implements clustarr.v1.LibraryService.
+func (s libraryService) InLibrary(ctx context.Context, req *pb.InLibraryRequest) (*pb.InLibraryResponse, error) {
+	tabs := tabsOf(req.GetKind())
+	if len(tabs) == 0 {
+		return nil, status.Errorf(codes.InvalidArgument, "a %s has no card", req.GetKind())
+	}
+	want := map[string]bool{}
+	for _, id := range req.GetProviderIds() {
+		want[id] = true
+	}
+	kind := cards.KindOf(req.GetKind())
+	resp := &pb.InLibraryResponse{Items: map[string]string{}}
+	for _, tab := range tabs {
+		items, err := s.tab(ctx, tab)
+		if err != nil {
+			return nil, refusal(err)
+		}
+		for _, li := range items {
+			if li.Kind == kind && li.ProviderID != "" && want[li.ProviderID] {
+				resp.Items[li.ProviderID] = li.Ref.Name
+			}
+		}
+	}
+	return resp, nil
+}
+
+// findLimit is a find's limit when the request names none.
+const findLimit = 20
+
+// FindLibrary implements clustarr.v1.LibraryService.
+func (s libraryService) FindLibrary(ctx context.Context, req *pb.FindLibraryRequest) (*pb.FindLibraryResponse, error) {
+	tabs := cards.Tabs()
+	if req.GetTab() != "" {
+		tab, ok := cards.ParseTab(req.GetTab())
+		if !ok {
+			return nil, status.Errorf(codes.InvalidArgument, "%q is no library tab", req.GetTab())
+		}
+		tabs = []cards.Tab{tab}
+	}
+	limit := int(req.GetLimit())
+	if limit <= 0 {
+		limit = findLimit
+	}
+	var kinds []mediakind.Kind
+	for _, k := range req.GetKinds() {
+		kinds = append(kinds, cards.KindOf(k))
+	}
+	var pool []cards.LibraryItem
+	// The items as they are, by kind and name: what is answered, an
+	// unmonitored one as unmonitored though it was found.
+	as := map[string]cards.LibraryItem{}
+	for _, tab := range tabs {
+		items, err := s.tab(ctx, tab)
+		if err != nil {
+			return nil, refusal(err)
+		}
+		for _, li := range items {
+			if len(kinds) > 0 && !slices.Contains(kinds, li.Kind) {
+				continue
+			}
+			as[string(li.Kind)+"/"+li.Ref.Name] = li
+			if req.GetUnmonitored() {
+				// Find answers monitored items only; asked for every one,
+				// each is found as if it were.
+				li.Monitored = true
+			}
+			pool = append(pool, li)
+		}
+	}
+	resp := &pb.FindLibraryResponse{}
+	for _, li := range cards.Find(pool, req.GetQuery(), limit) {
+		resp.Items = append(resp.Items, cards.ItemMessage(as[string(li.Kind)+"/"+li.Ref.Name]))
+	}
+	return resp, nil
 }

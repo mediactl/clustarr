@@ -27,7 +27,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/paging"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -36,18 +35,10 @@ import (
 // Options.Library when Options.SubscribeLibrary is left nil.
 const libraryPushInterval = 5 * time.Second
 
-// unmatchedPushInterval is how often [defaultSubscribeUnmatched] polls
-// Options.Unmatched when Options.SubscribeUnmatched is left nil.
-const unmatchedPushInterval = 5 * time.Second
-
-// importListsPushInterval is how often [defaultSubscribeImportLists] polls
-// Options.ImportLists when Options.SubscribeImportLists is left nil.
-const importListsPushInterval = 5 * time.Second
-
 // downloadViews joins a page's rows with their transfer telemetry
 // (Options.TransferProgress); a row whose read fails or finds nothing
 // renders without it.
-func (s *Server) downloadViews(ctx context.Context, rows []projection.DownloadRow) []views.DownloadView {
+func (s *Server) downloadViews(ctx context.Context, rows []views.DownloadRow) []views.DownloadView {
 	out := make([]views.DownloadView, len(rows))
 	for i := range rows {
 		out[i].Row = rows[i]
@@ -148,142 +139,6 @@ func writeArtEvent(w http.ResponseWriter, e artEvent) bool {
 	return err == nil
 }
 
-// handleUnmatchedEvents streams the Unmatched page's projection as
-// Server-Sent Events, mirroring handleLibraryEvents for the
-// LibraryScan.status.unmatched data (amendment §A3.4: "SSE on scan").
-func (s *Server) handleUnmatchedEvents(w http.ResponseWriter, r *http.Request) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
-
-	ctx := r.Context()
-	ch, unsubscribe := s.opts.SubscribeUnmatched()
-	defer unsubscribe()
-
-	want := paging.Parse(r.URL.Query())
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case entries := <-ch:
-			p := want.Page(len(entries))
-			if !writeUnmatchedEvent(w, ctx, p, paging.Window(entries, p)) {
-				return
-			}
-			flusher.Flush()
-		}
-	}
-}
-
-// writeUnmatchedEvent writes one "unmatched" SSE event for entries and
-// reports whether the write succeeded, mirroring writeLibraryEvent.
-func writeUnmatchedEvent(w http.ResponseWriter, ctx context.Context, p paging.Page, entries []projection.UnmatchedEntry) bool {
-	if entries == nil {
-		entries = []projection.UnmatchedEntry{}
-	}
-
-	var fragment bytes.Buffer
-	if err := views.UnmatchedList(p, entries).Render(ctx, &fragment); err != nil {
-		logging.FromContext(ctx).Error("render unmatched rows for sse", "err", err)
-		return false
-	}
-
-	var buf bytes.Buffer
-	buf.WriteString("event: unmatched\n")
-	for _, line := range bytes.Split(fragment.Bytes(), []byte{'\n'}) {
-		buf.WriteString("data: ")
-		buf.Write(line)
-		buf.WriteByte('\n')
-	}
-	buf.WriteByte('\n')
-
-	if _, err := w.Write(buf.Bytes()); err != nil {
-		return false
-	}
-	return true
-}
-
-// handleImportListsEvents streams the Import Lists page's projection as
-// Server-Sent Events (Task G3-4, amendment §A3.4: "Poll on sync"), mirroring
-// handleLibraryEvents and handleUnmatchedEvents. Each event's data is the
-// same HTML fragment views.ImportListRows renders for the initial GET
-// /import-lists inside #import-lists-rows; the Import Lists page wires
-// hx-ext="sse" sse-connect="/events/import-lists" sse-swap="import-lists"
-// onto that element, and htmx's SSE extension swaps its innerHTML with the
-// named event's data verbatim.
-//
-// Like the other pages' event handlers, this subscribes once via
-// Options.SubscribeImportLists and relays whatever arrives until the client
-// goes away. In production Options.SubscribeImportLists is backed by the
-// same *projection.Projection as every other stream -- one list round
-// feeding all of them (design plan ruling R4, Task G3-4); a nil
-// Options.SubscribeImportLists falls back to [defaultSubscribeImportLists],
-// a per-connection poll of Options.ImportLists.
-func (s *Server) handleImportListsEvents(w http.ResponseWriter, r *http.Request) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
-
-	ctx := r.Context()
-	ch, unsubscribe := s.opts.SubscribeImportLists()
-	defer unsubscribe()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case entries := <-ch:
-			if !writeImportListsEvent(w, ctx, entries) {
-				return
-			}
-			flusher.Flush()
-		}
-	}
-}
-
-// writeImportListsEvent writes one "import-lists" SSE event for entries and
-// reports whether the write succeeded, mirroring writeLibraryEvent and
-// writeUnmatchedEvent.
-func writeImportListsEvent(w http.ResponseWriter, ctx context.Context, entries []projection.ImportListEntry) bool {
-	if entries == nil {
-		entries = []projection.ImportListEntry{}
-	}
-
-	var fragment bytes.Buffer
-	if err := views.ImportListRows(entries).Render(ctx, &fragment); err != nil {
-		logging.FromContext(ctx).Error("render import list rows for sse", "err", err)
-		return false
-	}
-
-	var buf bytes.Buffer
-	buf.WriteString("event: import-lists\n")
-	for _, line := range bytes.Split(fragment.Bytes(), []byte{'\n'}) {
-		buf.WriteString("data: ")
-		buf.Write(line)
-		buf.WriteByte('\n')
-	}
-	buf.WriteByte('\n')
-
-	if _, err := w.Write(buf.Bytes()); err != nil {
-		return false
-	}
-	return true
-}
-
 // defaultSubscribeLibrary is the Library page's fallback subscription
 // (Task G3-3): it adapts Options.Library, a plain poll function, to the
 // SubscribeLibrary shape /events/library consumes, by polling it on
@@ -294,24 +149,6 @@ func writeImportListsEvent(w http.ResponseWriter, ctx context.Context, entries [
 // poll is the Library func itself.
 func defaultSubscribeLibrary(library func(context.Context) []projection.LibraryItem) func() (<-chan []projection.LibraryItem, func()) {
 	return pollingSubscribe(libraryPushInterval, library)
-}
-
-// defaultSubscribeUnmatched is [defaultSubscribeLibrary]'s Unmatched-page
-// analogue, polling Options.Unmatched for the same reason: the
-// LibraryScan-flattening logic lives in ui/projection, unexported, so
-// Options.Unmatched itself is the only thing to poll.
-func defaultSubscribeUnmatched(unmatched func(context.Context) []projection.UnmatchedEntry) func() (<-chan []projection.UnmatchedEntry, func()) {
-	return pollingSubscribe(unmatchedPushInterval, unmatched)
-}
-
-// defaultSubscribeImportLists is [defaultSubscribeLibrary]'s Import Lists
-// page analogue (Task G3-4), polling Options.ImportLists for the same
-// reason: the ImportList-to-entry derivation lives in ui/projection,
-// unexported, so Options.ImportLists itself is the only thing to poll.
-func defaultSubscribeImportLists(
-	importLists func(context.Context) []projection.ImportListEntry,
-) func() (<-chan []projection.ImportListEntry, func()) {
-	return pollingSubscribe(importListsPushInterval, importLists)
 }
 
 // pollingSubscribe adapts poll -- a plain per-call snapshot function -- to

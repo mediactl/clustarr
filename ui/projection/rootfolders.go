@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package projection
 
 import (
-	"path"
 	"slices"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
@@ -63,39 +62,4 @@ func OnTab(rf *pb.RootFolder, tab Tab) bool {
 		return !AnimeRootOf(rf)
 	}
 	return true
-}
-
-// FolderItem is an item that may hold a folder of its root: its name, the
-// root folder it is under, the folder its settings pin, and the path it
-// stands at.
-type FolderItem struct {
-	Name, Root, Pin, Path string
-}
-
-// FolderHolderOf is the item among items that holds folder, a path
-// relative to the root folder named root whose path is rootPath: one of
-// that root whose pin is the folder, or whose path is it -- never compared
-// when rootPath is "". False for none. One folder holds one item (the
-// 2026-11-10 non-video libraries design's D20).
-func FolderHolderOf(items []FolderItem, root, rootPath, folder string) (FolderItem, bool) {
-	if folder == "" {
-		return FolderItem{}, false
-	}
-	want := path.Clean(folder)
-	abs := ""
-	if rootPath != "" {
-		abs = path.Join(rootPath, want)
-	}
-	for _, it := range items {
-		if it.Root != root {
-			continue
-		}
-		if it.Pin != "" && path.Clean(it.Pin) == want {
-			return it, true
-		}
-		if abs != "" && it.Path != "" && path.Clean(it.Path) == abs {
-			return it, true
-		}
-	}
-	return FolderItem{}, false
 }

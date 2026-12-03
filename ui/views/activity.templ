@@ -36,7 +36,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/popover"
 	"github.com/mediactl/clustarr/ui/components/tabs"
 	"github.com/mediactl/clustarr/ui/components/utils"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // ActivityRefresh is how often an Activity page's lists are fetched again.
@@ -51,7 +50,7 @@ type ActivityView struct {
 	// Section is the page's: downloads, transcodes, subtitles or markers.
 	Section, Title string
 	// Summary holds the section's lists, each cut to its page.
-	Summary projection.Dashboard
+	Summary ActivitySummary
 	// Active are the running downloads' page with their transfer
 	// telemetry.
 	Active []DownloadView
@@ -153,7 +152,7 @@ func activityTabs(v ActivityView) []statTab {
 		}
 	case "transcodes":
 		t := v.Summary.Transcodes
-		rows := func(tab string, rows []projection.TranscodeRow, none string) templ.Component {
+		rows := func(tab string, rows []TranscodeRow, none string) templ.Component {
 			return activityTranscodes(v.Section, tab, rows, pg(tab), none)
 		}
 		return []statTab{
@@ -164,7 +163,7 @@ func activityTabs(v ActivityView) []statTab {
 		}
 	case "subtitles":
 		s := v.Summary.Subtitles
-		rows := func(tab string, rows []projection.FileRow, none string) templ.Component {
+		rows := func(tab string, rows []ActivityFileRow, none string) templ.Component {
 			return activityFiles(v.Section, tab, rows, pg(tab), none)
 		}
 		return []statTab{
@@ -175,7 +174,7 @@ func activityTabs(v ActivityView) []statTab {
 		}
 	case "markers":
 		m := v.Summary.Markers
-		rows := func(tab string, rows []projection.FileRow, none string) templ.Component {
+		rows := func(tab string, rows []ActivityFileRow, none string) templ.Component {
 			return activityFiles(v.Section, tab, rows, pg(tab), none)
 		}
 		return []statTab{
@@ -207,7 +206,7 @@ templ activityDownloads(section, tab string, rows []DownloadView, pg ListPage, n
 }
 
 // activityTranscodes is a transcodes tab: a file's transcode a row.
-templ activityTranscodes(section, tab string, rows []projection.TranscodeRow, pg ListPage, none string) {
+templ activityTranscodes(section, tab string, rows []TranscodeRow, pg ListPage, none string) {
 	if len(rows) == 0 {
 		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1"})
 	} else {
@@ -222,7 +221,7 @@ templ activityTranscodes(section, tab string, rows []projection.TranscodeRow, pg
 }
 
 // activityFiles is a subtitles or markers tab: a file a row.
-templ activityFiles(section, tab string, rows []projection.FileRow, pg ListPage, none string) {
+templ activityFiles(section, tab string, rows []ActivityFileRow, pg ListPage, none string) {
 	if len(rows) == 0 {
 		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1"})
 	} else {
@@ -608,7 +607,7 @@ templ downloadInfo(id string, d DownloadView) {
 // expectedFiles are what a grab is expected to bring, a file each: the
 // episodes its entry names in order ("S02E01"), a comic's issues ("#12"),
 // and for an item that is one file -- a movie, a book -- the item.
-func expectedFiles(r projection.DownloadRow) []string {
+func expectedFiles(r DownloadRow) []string {
 	eps := slices.Clone(r.Entry.GetEpisodes())
 	slices.SortFunc(eps, func(a, b *pb.EpisodeNumber) int {
 		return cmp.Or(cmp.Compare(a.GetSeason(), b.GetSeason()), cmp.Compare(a.GetNumber(), b.GetNumber()))
@@ -667,7 +666,7 @@ type rowAction struct {
 // downloadActionList are an entry's actions by its phase, the one a person
 // most likely wants first: pause or unpause while it transfers, import
 // again once it has, else remove. A removal is always last.
-func downloadActionList(r projection.DownloadRow) []rowAction {
+func downloadActionList(r DownloadRow) []rowAction {
 	var out []rowAction
 	// Only the action the row's state calls for (the designer's component
 	// round, 2026-11-28, as Monitor or Unmonitor): a running transfer
@@ -695,7 +694,7 @@ func downloadActionList(r projection.DownloadRow) []rowAction {
 // button that is aligned to the right of each row"): a button group of its
 // first action and a menu of the rest, each a patch of one annotation on
 // the owner (ADR-0019 §6.10) answered into #action-status.
-templ downloadActions(id string, r projection.DownloadRow) {
+templ downloadActions(id string, r DownloadRow) {
 	{{ acts := downloadActionList(r) }}
 	if len(acts) > 0 {
 		@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: id}) {
@@ -739,7 +738,7 @@ func menuVariant(a rowAction) dropdownmenu.ItemVariant {
 
 // transcodeRow is one MediaFile's transcode: the file linking to its item,
 // the bar or the plan, and its phase.
-templ transcodeRow(r projection.TranscodeRow) {
+templ transcodeRow(r TranscodeRow) {
 	{{ head, sub := headline(r.Name, "") }}
 	@activityRow(activityRowView{
 		Attrs: templ.Attributes{"data-transcode": r.File.Name, "data-phase": string(r.Phase)},
@@ -755,7 +754,7 @@ templ transcodeRow(r projection.TranscodeRow) {
 }
 
 // transcodeLine is a transcode's line, as the dashboard's row has it.
-templ transcodeLine(r projection.TranscodeRow) {
+templ transcodeLine(r TranscodeRow) {
 	switch  {
 		case r.Percent >= 0:
 			@rowProgress(transcodeDetail(r), r.Percent)
@@ -768,7 +767,7 @@ templ transcodeLine(r projection.TranscodeRow) {
 
 // transcodeInfo is a transcode's popover: what it is to do, on what, and
 // what the last attempt said.
-templ transcodeInfo(id string, r projection.TranscodeRow) {
+templ transcodeInfo(id string, r TranscodeRow) {
 	@rowInfo(id, r.Name) {
 		@infoFacts() {
 			@infoFact("Profile", r.Profile)
@@ -786,7 +785,7 @@ templ transcodeInfo(id string, r projection.TranscodeRow) {
 // fileRow is one file's subtitles or markers: its name linking to its
 // item, the languages or segments and when, or why it failed, and its
 // state.
-templ fileRow(r projection.FileRow) {
+templ fileRow(r ActivityFileRow) {
 	{{ head, sub := headline(r.Name, "") }}
 	@activityRow(activityRowView{
 		Attrs: templ.Attributes{"data-file": r.File.Name, "data-state": r.State},
@@ -802,7 +801,7 @@ templ fileRow(r projection.FileRow) {
 }
 
 // fileLine is a file row's line: a failure's text, else its detail.
-templ fileLine(r projection.FileRow) {
+templ fileLine(r ActivityFileRow) {
 	if r.Message != "" {
 		@rowFailure(r.Message)
 	} else {
@@ -811,7 +810,7 @@ templ fileLine(r projection.FileRow) {
 }
 
 // fileInfo is a file row's popover.
-templ fileInfo(id string, r projection.FileRow) {
+templ fileInfo(id string, r ActivityFileRow) {
 	@rowInfo(id, r.Name) {
 		@infoFacts() {
 			@infoFact("State", r.State)
@@ -826,12 +825,12 @@ templ fileInfo(id string, r projection.FileRow) {
 }
 
 // fileDetail is a file row's line: its detail and when.
-func fileDetail(r projection.FileRow, now time.Time) string {
+func fileDetail(r ActivityFileRow, now time.Time) string {
 	return joinDot(nonEmpty(r.Detail, fileWhen(r, now)))
 }
 
 // fileWhen dates a file row: a time ahead read as the next search.
-func fileWhen(r projection.FileRow, now time.Time) string {
+func fileWhen(r ActivityFileRow, now time.Time) string {
 	switch {
 	case r.Since.IsZero():
 		return ""

@@ -142,6 +142,7 @@ func NewGRPC(layer *data.Layer, o Options) *grpc.Server {
 	// that are requests of no kind: of downloads, of files, of changes.
 	pb.RegisterMovieServiceServer(g, movieService{Server: s})
 	pb.RegisterLibraryServiceServer(g, libraryService{Server: s})
+	pb.RegisterActivityServiceServer(g, activityService{Server: s})
 	pb.RegisterSeriesServiceServer(g, seriesService{Server: s})
 	pb.RegisterRootFolderServiceServer(g, rootFolderService{Server: s})
 	pb.RegisterPlexCollectionServiceServer(g, plexCollectionService{Server: s})
