@@ -600,11 +600,11 @@ rehearsals and the runbook a quarter; the rest is small.
 
 | Task | State | Commits | Notes |
 |---|---|---|---|
-| 1 numbers | | | |
-| 2 projectors | | | |
-| 3 builder watches | | | |
+| 1 numbers | done | `docs: ADR-0030's numbers -- what the five kinds hold on talos` | 2,442 objects (Movie 1,295, Series 758, Artist 387, Author 2, Comic 0); 42.1 MB with `managedFields` (14.4 MB, 34%); in ADR-0030's Context. The design's phase-4 section is the other session's: not edited |
+| 2 projectors | done | `catalog: the item watches on Movie, Series, Artist, Author and Comic compare by projection` | Only three predicates were no projector (Series' and Comic's own `AnnotationsChanged`, the Episode's `seriesMonitoredChanged`); the rest already were. Adds `k8s.UpdateOf` (an updates-only projector the feed honours: a Projector's creates and deletes otherwise always pass, which would have woken every Episode at start) and `k8s.LabelsChanged` |
+| 3 builder watches | done | `catalog: overlayprofile and search watch a library kind by its change feed when it is one` | New package `app/catalog/controller/watch` (`watch.Kind`); both controllers gain `Library`. The informer branch is tested with a fake informer cache; the plan's `ErrLibraryInformer` is what the real cache gives, the fake gives silence, so the falsification shows as a missing request |
 | 4 data service List | | | needs clustarr-39 |
-| 5a-5e envtest harness | | | |
+| 5a-5e envtest harness | done (one change) | `test: internal/cli/manager's envtest reads a CRD that stays a CRD` | The plan's premise was stale: every envtest suite that plants the five already builds through `librarytest`, `looptest`, `itemtest` or `starttest`, or through `readwrite.NewClient`; the file list the plan's grep gives is comments and fake-client tests. The one real change is `applied_envtest_test.go` (read the movies CRD). Left to B1, which the unconverted-suite falsification cannot show before it: `pkg/crdcheck` (`admission_test.go` plants an Artist through a dynamic client; `budget_test.go` reads the Movie and Series CRD files), `test/e2e/main_test.go`'s CRD count and `crdKustomization` |
 | 6 B1 the flip | | | |
 | 7 loop sources | | | |
 | 8 rollup watches | | | |
