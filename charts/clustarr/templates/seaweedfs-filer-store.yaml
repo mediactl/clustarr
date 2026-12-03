@@ -1,0 +1,93 @@
+{{/*
+The SeaweedFS filers' metadata store: one database, "seaweedfs", in the
+CloudNativePG Cluster this chart renders, owned by a role of its own, and the
+password Secret the Cluster's managed role and the filers both read. Only the
+filer's index lives there (a table per bucket, one row per entry); the bytes
+stay on the volume servers. The filers' own settings are values.yaml's
+seaweedfs.filer.extraEnvironmentVars.
+
+Why a shared store: each filer used to keep its own leveldb, synced to its
+peers a moment late, so an operation that reached another filer than the one
+before it could miss an entry ("filer: no entry is found in filer store":
+4 of 200 temp-file-then-rename writes through a weed mount given all three
+filers, 0 of 400 through one). One store has no moment.
+
+Declarative, not bootstrapped: a Cluster that exists never runs
+bootstrap.initdb again, so the role is a managed role (postgres-cluster.yaml)
+and the database a CNPG Database resource, both created on the running
+Cluster. The role owns the database, which is all postgres2 needs: it
+creates its bucket tables itself (CREATE TABLE IF NOT EXISTS) in the public
+schema, whose owner on Postgres 15 and later is the database's owner.
+
+The Secret's name is fixed, not release-prefixed: the subchart's
+secretExtraEnvironmentVars takes a literal secretKeyRef, which Helm does not
+template. The password is generated once and kept by lookup.
+*/}}
+{{- define "clustarr.seaweedfsFilerSecret" -}}
+clustarr-seaweedfs-filer-store
+{{- end -}}
+
+{{- define "clustarr.seaweedfsFilerRole" -}}
+name: seaweedfs
+ensure: present
+login: true
+{{- /* The Cluster allows 100 connections, the library store's among them,
+       and postgres2 opens a connection per concurrent operation (its pool
+       has no upper bound: a listing runs a second query inside the first's
+       callback). The cap makes a burst fail in the filers, not in the
+       manager. */}}
+connectionLimit: 40
+passwordSecret:
+  name: {{ include "clustarr.seaweedfsFilerSecret" . }}
+{{- end -}}
+
+{{- if and .Values.seaweedfs.enabled (or .Values.postgres.enabled .Values.library.cluster) }}
+{{- $secret := include "clustarr.seaweedfsFilerSecret" . }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $secret }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secret }}
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: seaweedfs-filer-store
+    # The operator reads a managed role's password from this Secret and
+    # follows its changes.
+    cnpg.io/reload: "true"
+  annotations:
+    helm.sh/resource-policy: keep
+type: kubernetes.io/basic-auth
+data:
+  username: {{ "seaweedfs" | b64enc }}
+  {{- if and $existing (index ($existing.data | default dict) "password") }}
+  password: {{ index $existing.data "password" }}
+  {{- else }}
+  password: {{ randAlphaNum 40 | b64enc }}
+  {{- end }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ include "clustarr.fullname" . }}-seaweedfs
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: seaweedfs-filer-store
+  annotations:
+    # The filers' index is the only map from a path to its blobs: the
+    # database outlives the release, like the Cluster.
+    helm.sh/resource-policy: keep
+spec:
+  cluster:
+    name: {{ include "clustarr.fullname" . }}-postgres
+  name: seaweedfs
+  owner: seaweedfs
+  # Retain (the default, said here): deleting this resource never drops the
+  # database. No template is named: CNPG's initdb makes template1 UTF8 and
+  # C, which these locales match (CREATE DATABASE refuses other locales
+  # from template1), and a spec.template key would also trip the guards
+  # that read every rendered document as a workload.
+  databaseReclaimPolicy: retain
+  encoding: UTF8
+  localeCType: C
+  localeCollate: C
+{{- end }}

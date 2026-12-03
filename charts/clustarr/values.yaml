@@ -353,15 +353,19 @@ seaweedfs:
         drop: ["ALL"]
     # The needle index in leveldb, not memory.
     index: leveldb
-    # maxVolumes x master.volumeSizeLimitMB is a server's ceiling: 10 GiB.
-    # Never 0 (the server's free disk), which on a control plane is the
-    # partition etcd lives on.
+    # maxVolumes x master.volumeSizeLimitMB is a server's ceiling: 50 GiB
+    # (200 x 256 MB; owner, 2026-12-03, after talos held 108 of 120). Each
+    # bucket grows writable volumes of its own, a few at a time, so a bucket
+    # takes more volumes than its bytes fill: 480 MB took 7. Never 0 (the
+    # server's free disk), which on a control plane is the partition etcd
+    # lives on. size is the claim's request and a StatefulSet's claim
+    # template cannot change, so it stays; local-path does not enforce it.
     dataDirs:
     - name: data
       type: persistentVolumeClaim
       size: 10Gi
       storageClass: ""
-      maxVolumes: 40
+      maxVolumes: 200
     resizeHook:
       enabled: false
     # 10m: at 25m talos's third volume server stayed Pending on a full
@@ -410,7 +414,36 @@ seaweedfs:
       allowPrivilegeEscalation: false
       capabilities:
         drop: ["ALL"]
-    # Each filer's own leveldb (the default store), on its claim.
+    # The three filers share ONE metadata store: the "seaweedfs" database in
+    # the Postgres Cluster below (postgres2, a table per bucket), created by
+    # templates/seaweedfs-filer-store.yaml. Each filer used to keep its own
+    # leveldb, synced to its peers a moment late, and an operation that
+    # reached another filer than the one before it missed the entry (a
+    # rename through a weed mount, an S3 GET after a PUT: "filer: no entry is
+    # found in filer store"). Only the index is there; the bytes stay on the
+    # volume servers. The claim below keeps what is left of a filer's local
+    # state (its log, and the leveldb a roll back to it would read).
+    # The host is the Cluster's read-write Service, <fullname>-postgres-rw,
+    # worked out here as clustarr.fullname does (these strings are templated
+    # in the subchart's context). sslmode require: CNPG serves TLS signed by
+    # its own CA. max_idle 10 each: the Cluster allows 100 connections and
+    # the library store's are among them; the role is capped at 40.
+    extraEnvironmentVars:
+      WEED_LEVELDB2_ENABLED: "false"
+      WEED_POSTGRES2_ENABLED: "true"
+      WEED_POSTGRES2_HOSTNAME: '{{ if contains "clustarr" .Release.Name }}{{ .Release.Name }}{{ else }}{{ .Release.Name }}-clustarr{{ end }}-postgres-rw'
+      WEED_POSTGRES2_PORT: "5432"
+      WEED_POSTGRES2_DATABASE: seaweedfs
+      WEED_POSTGRES2_USERNAME: seaweedfs
+      WEED_POSTGRES2_SSLMODE: require
+      WEED_POSTGRES2_CONNECTION_MAX_IDLE: "10"
+    # The role's password: the Secret templates/seaweedfs-filer-store.yaml
+    # generates and the managed role reads (its name is literal in both).
+    secretExtraEnvironmentVars:
+      WEED_POSTGRES2_PASSWORD:
+        secretKeyRef:
+          name: clustarr-seaweedfs-filer-store
+          key: password
     data:
       type: persistentVolumeClaim
       size: 1Gi

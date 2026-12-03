@@ -2151,8 +2151,26 @@ recorded here.
     chrislusf/seaweedfs:4.55 server -s3`).
   - **A SeaweedFS volume server's `maxVolumes: 0` is the node's free disk**,
     which on a control plane is the partition etcd lives on: the chart caps
-    it at 40 volumes of 256 MB. Each S3 bucket is a collection with volumes
-    of its own, grown `copy_2 = 2` at a time.
+    it at 200 volumes of 256 MB (40 until 2026-12-03, when talos held 108 of
+    120). Each S3 bucket is a collection with volumes of its own, grown
+    `copy_2 = 2` at a time, and writes spread over several: 480 MB took 7.
+    The claim's `size` is in the StatefulSet's claim template, which cannot
+    change on an installed release.
+  - **The three SeaweedFS filers share one Postgres store** (`postgres2`: the
+    `seaweedfs` database in the chart's CNPG Cluster, a table per bucket; owner,
+    2026-12-03), not a leveldb each. Three leveldb2 stores synced to each other
+    a moment late made consecutive operations that reached different filers
+    miss entries: 4 of 200 temp-file-then-rename writes through a `weed mount`
+    given all three failed ("filer: no entry is found in filer store"), 0 of
+    400 through one (a docker rehearsal: 7 of 2,400 against 0 on Postgres).
+    The same gap could 404 an S3 GET after a PUT on another filer, though
+    4,500 such pairs in the rehearsal never did. Only the index is there. The database must be `LC_COLLATE C`
+    (`templates/seaweedfs-filer-store.yaml` says so) or S3 listings are not
+    in byte order, and the role is capped at 40 of the Cluster's 100
+    connections. Role and database exist by `managed.roles` and a CNPG
+    `Database`, not `bootstrap.initdb`, which never reruns on a live Cluster.
+    A filer's store switch loses nothing only with `fs.meta.save` and
+    `fs.meta.load`: `docs/runbooks/seaweedfs-filer-store-to-postgres.md`.
   - **The S3 keys are a Helm hook Secret the subchart keeps**
     (`<release>-seaweedfs-s3-secret`, `pre-install,pre-upgrade`,
     `resource-policy: keep`, its values found again by `lookup`): `helm
