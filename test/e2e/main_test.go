@@ -44,6 +44,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package e2e
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -66,13 +67,17 @@ import (
 	"github.com/mediactl/clustarr/test/fixtures/seed"
 )
 
+// KubeContext is the kind context hack/kind.sh creates: kind-clustarr, or
+// kind-$KIND_CLUSTER_NAME, the cluster hack/e2e.sh brought up and loaded.
+// A suite run against a cluster other than the one hack/e2e.sh prepared
+// tests workloads it did not deploy (2026-12-02: a second cluster's run
+// asserted against the first's).
+var KubeContext = "kind-" + cmp.Or(os.Getenv("KIND_CLUSTER_NAME"), "clustarr")
+
 const (
 	// Namespace is where every Clustarr Deployment and every CR this suite
 	// creates lives; config/default declares exactly one namespace.
 	Namespace = "clustarr-system"
-
-	// KubeContext is the kind context hack/kind.sh creates.
-	KubeContext = "kind-clustarr"
 
 	// PartOfLabel selects everything config/crd, config/manager and
 	// config/e2e label as belonging to Clustarr.
