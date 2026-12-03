@@ -66,7 +66,7 @@ func TestTheApplyMemorysSchemasMoveWithACRD(t *testing.T) {
 	c, err := client.New(cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 	var crd apiextensionsv1.CustomResourceDefinition
-	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Name: "movies.catalog.clustarr.io"}, &crd))
+	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Name: "qualityprofiles.catalog.clustarr.io"}, &crd))
 	crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Description = "changed for a test"
 	require.NoError(t, c.Update(t.Context(), &crd))
 	require.Eventually(t, func() bool {
