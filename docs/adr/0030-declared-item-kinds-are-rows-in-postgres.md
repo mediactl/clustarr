@@ -160,8 +160,8 @@ a runbook carry the existing objects over.
     changed".
   - No informer of Movie or Series in the manager (its start no longer warms them,
     `internal/cli/manager/run.go`), none in the ui, and no apiserver heap for the five. The
-    plan measures the manager's heap and the apiserver's before and after; none is claimed
-    here.
+    plan measures the manager's heap and the apiserver's before and after (the rehearsal and
+    the rollout; none is claimed here).
   - One store for every item: one backup, one feed, one set of tests (the envtest suites that
     plant a Movie already run an embedded Postgres beside envtest).
   - The ui's library page is queried (SQL order and page) and not cached.
@@ -197,8 +197,18 @@ a runbook carry the existing objects over.
     as already holds for MediaFile.
   - **A bigger first start.** The store lists five more kinds; the plan measures the manager's
     first pass at 500m, with resume mode.
-  - **A wider migration.** Five new tables and about 50 new typed columns; the tables are small
-    (a few thousand rows), so the migration is quick; the plan times it.
+  - **A wider migration.** Five new tables and 44 typed columns (Movie 10, Series 11, Artist 7,
+    Author 7, Comic 9, plus their composite indexes). Measured 2026-12-03 on Postgres 18 with
+    synthetic rows of the talos sizes (1,295 Movies of 5.6 KB, 758 Series of 22 KB): the
+    migration of the populated tables took 0.5 to 0.6 s, a second start 0.13 s.
+  - **A dearer write.** A status write into a Movie or Series costs 82 and 84 µs more backend
+    CPU with the columns than without (under the 100 µs bar), and a write that moves the
+    download phase 105 and 115 µs, which misses it: about 8 µs per generated column, with the
+    outbox row and the index entry on top. In exchange a page of 50 ordered by title reads in
+    14 to 15 µs on its composite index, where the JSON expression took 11 to 17 ms; a Get is
+    unchanged (9 to 11 µs). Numbers and method: the typed-columns design, "Phase 4". The
+    manager's heap, its first pass at 500m and the apiserver's heap are not measured yet: the
+    rehearsal and the first rollout read them.
 - **Operations.** A second one-time cutover on talos: a window with the manager and ui down
   (its length is measured on a kind rig first, not guessed), cluster-plex already in push
   mode, the five CRDs applied by hand removed afterwards, `chart` RBAC and cluster-plex's

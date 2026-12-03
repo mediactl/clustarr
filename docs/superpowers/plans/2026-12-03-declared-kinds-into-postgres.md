@@ -613,10 +613,10 @@ rehearsals and the runbook a quarter; the rest is small.
 | 11 collector | done | `library: the collector sweeps the children of the five within one store` | The collector's own change is in task 6's commit (it found the informer ask). The old collector tests use a RootFolder as the owner left that is no row |
 | 12 manager start | done | `manager: the start holds no informer of Movie, Series, Artist, Author or Comic -- ADR-0025 decision 7 for every item kind` | A manager built by `register` alone does not show the collector's ask (Run adds it): the test runs `manager.Run` |
 | 13 ui | done by clustarr-39 on main | `ui: creating and editing the five declared kinds is a row write through the data service -- ADR-0030's plan, task 13` (7e08ad909) | Deviation: no ui-role test (no ui role since the stateless ui: the ui holds no database role, so the plan's column-grant test has no subject) |
-| 14 agents | | | |
-| 15 chart and RBAC | | | |
-| 16 typed columns | | | needs the pkg/library session |
-| 17 measure | | | |
+| 14 agents | done | `agents: the catalog and import agents read the five kinds from the store with the read-only client -- ADR-0030's plan, task 14` | No agent code changed: `WireReadOnly` wires every kind the registry holds and the agents' lookups are index rows the manager keeps (task 9). The trailers and caption agents read none of the five. The test is a store-level one (`internal/cli/librarycli`), not a started `cmd/agent` (native assets) |
+| 15 chart and RBAC | done | `chart: no RBAC for the five kinds -- they are rows (ADR-0030, plan task 15)` | The ui role (config and the chart's copy) lost the five; values.yaml and the README name none; NOTES.txt says to delete the CRDs by hand. Guard `TestNoIdentityReadsTheFiveFromTheApiserver` (config/rbac parsed, chart templates scanned) |
+| 16 typed columns | done | `library: typed columns for Movie, Series, Artist, Author and Comic -- titles, year, monitored, phase, provider ids, download phase, profile and root folder, with their pages' indexes` | 44 columns, 11 composites; deviations: no tmdb_id/tvdb_id (int selectable: expression index stays), no imdb/plex/first_aired, `artist_name`/`author_name` (`name` is reserved), added `next_airing` and `series_type`. Columns and indexes per kind: the design doc's Phase 4 |
+| 17 measure | partly | `docs: the five kinds' typed columns, as measured` | Done: migration (0.5-0.6 s), Movie/Series write (+82/+84 µs; +105/+115 when the download phase moves: over the bar), Get (unchanged), a page (14-15 µs vs 11-17 ms). Not done, need the stack: manager heap and first pass at 500m, apiserver heap with and without the CRDs (rehearsal, tasks 19-20) |
 | 18 copy tool | | | |
 | 19 rehearsal | | | own kind cluster, own kubeconfig |
 | 20 e2e | | | own kind cluster, own kubeconfig |
