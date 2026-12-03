@@ -38,7 +38,9 @@ import (
 
 // feedEventOf is the event a feed source delivers for old becoming nw:
 // each projection changed when its value moved (every one at a create and
-// a delete), and a kept one's old value in Previous -- libfeed's rule.
+// a delete), and a kept one's old value in Previous -- libfeed's rule. A
+// Modified with no old object is a change at the source's first sight of the
+// row: every projection changed, no Previous.
 func feedEventOf(projs []libfeed.Projection, typ watch.EventType, old, nw client.Object) libfeed.Event {
 	obj := nw
 	if typ == watch.Deleted {
@@ -46,9 +48,9 @@ func feedEventOf(projs []libfeed.Projection, typ watch.EventType, old, nw client
 	}
 	e := libfeed.Event{Type: typ, Key: types.NamespacedName{Namespace: obj.GetNamespace(), Name: obj.GetName()}, Object: obj, Changed: map[string]bool{}}
 	for _, p := range projs {
-		if typ != watch.Modified || p.Of(old) != p.Of(nw) {
+		if typ != watch.Modified || old == nil || p.Of(old) != p.Of(nw) {
 			e.Changed[p.Name] = true
-			if p.Keep && typ != watch.Added {
+			if p.Keep && typ != watch.Added && old != nil {
 				if e.Previous == nil {
 					e.Previous = map[string]string{}
 				}
