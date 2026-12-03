@@ -78,12 +78,9 @@ func TestTheMetadataEncodingRoundTrips(t *testing.T) {
 func TestTheEncodingIsCanonical(t *testing.T) {
 	a := artworkMeta(7)
 	b := map[string]string{}
-	keys := make([]string, 0, len(a))
-	for k := range a {
-		keys = append(keys, k)
-	}
-	for i := len(keys) - 1; i >= 0; i-- {
-		b[keys[i]] = a[keys[i]]
+	keys := slices.Collect(maps.Keys(a))
+	for _, k := range slices.Backward(keys) {
+		b[k] = a[k]
 	}
 	assert.Equal(t, encodeMeta(a), encodeMeta(b))
 	b[events.ArtworkMetaKeyFit] = "3"
@@ -261,8 +258,10 @@ func TestAnEntryCostsUnderAKiB(t *testing.T) {
 	}
 	old := map[string]oldEntry{}
 	perOld := measure(func(e events.ObjectInfo) {
-		old[e.Name] = oldEntry{Digest: e.Digest, Size: e.Size, ContentType: e.Headers[events.HeaderContentType],
-			ModTime: e.ModTime, Metadata: maps.Clone(e.Metadata), Blob: e.Blob}
+		old[e.Name] = oldEntry{
+			Digest: e.Digest, Size: e.Size, ContentType: e.Headers[events.HeaderContentType],
+			ModTime: e.ModTime, Metadata: maps.Clone(e.Metadata), Blob: e.Blob,
+		}
 	})
 	t.Logf("per object: encoded %.0f B, map %.0f B", perEncoded, perOld)
 	assert.Less(t, perEncoded, 1024.0)

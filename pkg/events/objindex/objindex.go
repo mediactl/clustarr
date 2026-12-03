@@ -189,7 +189,7 @@ func (x *Index) Run(ctx context.Context) error {
 	for {
 		replayed, recreated, err := x.session(ctx)
 		if ctx.Err() != nil {
-			return nil
+			return nil //nolint:nilerr // Run's contract: nil once ctx ends, whatever the last watch said
 		}
 		x.setUnsynced()
 		if replayed {
@@ -198,10 +198,10 @@ func (x *Index) Run(ctx context.Context) error {
 			backoff = max(backoff, unreplayedBackoff)
 		}
 		if recreated {
-			log.Info("object store re-created under the watch; reopening")
+			log.InfoContext(ctx, "object store re-created under the watch; reopening")
 			continue // the new bucket's replay replaces the map at once
 		}
-		log.Warn("object watch closed; reopening", "after", backoff, "err", err)
+		log.WarnContext(ctx, "object watch closed; reopening", "after", backoff, "err", err)
 		select {
 		case <-ctx.Done():
 			return nil
