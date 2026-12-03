@@ -1,0 +1,128 @@
+# The ui serves pages and holds nothing: design
+
+Date: 2026-12-03. Owner: "The UI should only be a service for sending htmx pages to
+the web app - it should be calling standard grpc endpoints, it should not modify the
+data it retrieves, and it should not be caching. The other layers are supposed to
+provide a framework where the UI's sole responsibility is to serve web pages and
+remote data." Decisions of the same day: the page-shaped queries are the data
+service's, answered by SQL in the library store where the data lives; the Plex
+provider stays in the ui, stateless; artwork is served straight from S3.
+
+This reverses the 2026-12-02 choice of list-and-watch in the ui (design of the data
+service, §6), which kept the manager's CPU for reconciling by moving the whole
+library into the ui.
+
+## What the ui holds and computes today (talos, sha-50f7a97)
+
+| Holder | What | Cost |
+| --- | --- | --- |
+| `ui/mirror` | every Movie, Series, Episode, MediaFile, Album, Artist, Author, Book, Audiobook, Comic, Issue, LibraryScan, ImportList and RootFolder, decoded | 247 MiB live (wire 77 MiB), a full list at every start |
+| `ui/projection` | the library's cards, the download rows, the dashboard, the activity pages, unmatched, import lists, recomputed from the mirror on every change while a stream is open | 75% of the ui's CPU (clustarr-12's profile: bursts of 200-700m every 5 s with a library page open) |
+| `projection.Index` + `IndexMemo` | the Plex provider's lookups (uid, TMDB/TVDB/IMDb/Plex id, file name, a show's episodes, music) over the mirror, rebuilt every 5 s under Plex | per Plex window |
+| `objindex.Index` (`artIndex`) | the artwork store's index, about 49,000 records | in memory, followed |
+| `artCache` | /art's image bytes | 64 MiB |
+| `liveTVStore` | decoded playlists, guides and lineups | per provider |
+
+The pod rests at 520-630 MiB and takes 60-200 s to be ready (its start lists the
+library through the manager, which serves it at its 500m limit).
+
+## The rule
+
+1. **No copy.** The ui keeps no message beyond the request that read it: no mirror,
+   index, memo or byte cache, at package level or on the Server.
+2. **No computation over a collection.** Filtering, sorting, searching, paging,
+   counting and joining (an item's files, a series' episodes) are the data service's.
+   The ui maps a message's fields to a view's (formatting a date, a size, a word),
+   one message at a time.
+3. **Live pages follow, they do not recompute.** A stream opens a `Watch` selected to
+   what its page shows; an event re-reads the one object it names and swaps its
+   fragment (htmx out-of-band). Nothing is rebuilt for a change elsewhere.
+4. **A request costs a page.** Every call the ui makes is bounded by what one page
+   shows (a page of cards, one item and its children, one lookup).
+
+Held by guards (§Guards) and by a memory budget on the e2e cluster.
+
+## The framework below: what the data service gains
+
+The layer already pushes a query down for the library kinds (`pkg/library`
+`RowQuery`: field selectors, `Where` matches, search, `OrderBy`, `Limit`/`Continue`,
+`Mask`, `CountRows`) and reads the custom resources from the manager's cache, which
+it holds for reconciling anyway. The services expose little of it: a list takes a
+page token and one or two filters. The additions, all in `proto/clustarr/v1`:
+
+- **Lists take a query.** Every `List*Request` of an item kind and of files gains
+  `filter` (the kind's filters as words: monitored, missing, wanted, transcoding,
+  ...), `order_by`, `search` and `read_mask`. The service turns each into a `Match`,
+  an `Order` and a `Mask`; an unknown word is `InvalidArgument`.
+- **`LibraryService.QueryLibrary`** (tab, filter, sort, search, page): the library
+  page's cards, each a `LibraryCard` holding only what a card shows (title, year,
+  poster URL, status word, profile, the sort key's value, the file facts the card
+  shows). Every sort key the page offers (title, year, profile, status, added, size,
+  rating, runtime, released, network, next/previous airing or release, episodes) is
+  a field an item's status carries, written by its controller: what the projection
+  derives today from the files and children (size on disk, episode and file counts,
+  the status word) moves into the item's status, so the query orders by a column.
+- **`LibraryService.Summary`**: the dashboard's counts, grouped in SQL (`COUNT ...
+  GROUP BY` on the store, a count over the cache for the custom resources), and the
+  markers', subtitles' and transcodes' totals the dashboard shows.
+- **Activity** is `ListFiles` with a filter (transcoding, queued, failed; subtitles
+  wanted; markers missing) and `ListDownloads` with one (active, failed).
+- **Lookups** (`ItemService.Lookup`): by uid; by an external id (tmdb, tvdb, imdb,
+  musicbrainz, asin) and kind; by a Plex id; by a file name's tail (indexed on the
+  base name); "is it in the library" for the add pages. Each is an index: an
+  expression index on the store's table, a field index on the manager's cache.
+- **Children** are the existing selected lists (a series' episodes, an artist's
+  albums, an author's books, a comic's issues), with `read_mask`.
+
+The manager's cost per call is a page or a lookup decoded and encoded, not the
+library. Measured after each phase: the manager's CPU, and `clustarr_data_request_
+duration_seconds` per method.
+
+## The ui after
+
+- Every page handler calls the service for what it shows and renders it. The 37
+  reads of `Options.Library` (detail pages finding neighbours, the add pages' "in
+  library", bulk edits) become a `Get`, a selected list or a `Lookup`.
+- Streams: `/events/library` follows `Watch` with the page's kind and re-renders the
+  changed card; the dashboard's and activity's streams likewise for theirs.
+- **Plex provider** (stays in the ui): each Plex request is the lookups and gets it
+  needs, no index and no memo. A Plex scan becomes many small indexed calls; the
+  provider's metadata answers read the one item they describe.
+- **Artwork:** pages and Plex link the stored image's URL in S3, which status already
+  carries (`renditions`, ADR-0029) once `objectStorage.publicURL` is set. `/art`
+  remains only as a redirect for links already handed out (Plex stores them), read
+  from the item's status per request. No `artIndex`, no `artCache`.
+- **Live TV** pages read playlists and guides through the service per request (a
+  `LiveTVService` read of the executor's records), no `liveTVStore`.
+- Removed: `ui/mirror`, `ui/projection` (its view-mapping helpers move to the pages
+  that use them), `pkg/events/objindex` from the ui, `--art-cache-bytes`.
+
+## Guards
+
+- `cmd/ui`'s dependency graph links no `ui/mirror`, no `objindex` and no
+  `container/list`-based cache (`test/guards`, as `TestUIHoldsNoClientOf...`).
+- No field of `ui.Server` and no package-level variable under `ui/` holds a slice or
+  map of `pb` messages (an AST guard).
+- The e2e suite's ui pod stays under a memory budget (100 MiB) after the library
+  page, the dashboard and a Plex scan have been served.
+
+## Order of work, each phase shippable
+
+1. **The library page and its stream** (the most CPU and the memory): the list
+   queries, `QueryLibrary`, the card facts into status, the stream on a selected
+   `Watch`. The projection stops computing the library.
+2. **Dashboard, activity, downloads, unmatched, import lists**: `Summary`, the
+   filtered lists. The projection is gone.
+3. **Detail pages**: the 37 `Options.Library` reads.
+4. **Plex provider** on `Lookup`; `Index`/`IndexMemo` and `ui/mirror` deleted.
+5. **Artwork and Live TV**: the public artwork host, direct URLs, `/art` as a
+   redirect; `artIndex`, `artCache`, `liveTVStore` deleted. The guards land here.
+
+## Open
+
+- **The public artwork host** (phase 5): a host Plex and browsers reach, its DNS
+  record and the Gateway listener (`objectStorage.publicURL`, `publicRoute`). Until
+  it is set, `/art` proxies the blob from S3 per request, uncached.
+- The page size of the library (today the projection hands the page every card; the
+  query pages by 60, the grid's first screen, and the grid asks for the next page as
+  it scrolls).
