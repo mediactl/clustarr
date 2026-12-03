@@ -86,3 +86,16 @@ func (sch *Schema) Check(obj map[string]any) field.ErrorList {
 	errs = append(errs, validateValues(sch.statusValidator, field.NewPath("status"), obj["status"])...)
 	return append(errs, validateRules(sch.structural, obj, nil)...)
 }
+
+// DropEventsAfter removes a kind's outbox rows above seq (EventHead, read
+// before the copy) and says how many.
+// A copied row's INSERT counts as a move of every evented column from NULL
+// and writes an event for it; the copy is no such move, and the relay
+// would publish them as if it were.
+func (s *Store) DropEventsAfter(ctx context.Context, seq int64, kind string) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM library.event WHERE seq > $1 AND kind = $2`, seq, kind)
+	if err != nil {
+		return 0, fmt.Errorf("library: drop the copy's events: %w", err)
+	}
+	return res.RowsAffected()
+}
