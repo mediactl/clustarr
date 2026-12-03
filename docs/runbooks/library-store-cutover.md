@@ -78,7 +78,6 @@ Terraform's: values change in the cluster workspace, not with `helm` by hand.
 
 - The five kinds a person declares (Movie, Series, Artist, Author, Comic) moved the same way
   under ADR-0030: `declared-kinds-into-postgres.md`.
-
 - Delete `hack/librarycopy` once every install has been cut over.
 - A person reads the library with the read-only role:
   `select name, body->'spec'->>'path' from library.mediafile where body->'spec'->'mediaRef'->>'name' = '<episode>'`.
