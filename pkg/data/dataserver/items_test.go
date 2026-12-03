@@ -416,7 +416,15 @@ func TestAFileIsReadAndAskedOfByItsOwnService(t *testing.T) {
 	named, err := r.c.Files.ListFiles(ctx, &pb.ListFilesRequest{Media: "heat"})
 	require.NoError(t, err)
 	assert.Len(t, named.GetFiles(), 3)
-	_, err = r.c.Files.ListFiles(ctx, &pb.ListFilesRequest{})
+	// With no item, every file, by id; a kind alone names no item.
+	every, err := r.c.Files.ListFiles(ctx, &pb.ListFilesRequest{PageSize: 2})
+	require.NoError(t, err)
+	require.Len(t, every.GetFiles(), 2, "paged")
+	require.NotEmpty(t, every.GetNextPageToken())
+	rest, err := r.c.Files.ListFiles(ctx, &pb.ListFilesRequest{PageSize: 500, PageToken: every.GetNextPageToken()})
+	require.NoError(t, err)
+	assert.Len(t, append(every.GetFiles(), rest.GetFiles()...), 4, "heat's three and ronin's")
+	_, err = r.c.Files.ListFiles(ctx, &pb.ListFilesRequest{MediaKind: pb.MediaKind_MEDIA_KIND_MOVIE})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
 
 	// The requests made once: each a nonce of the time it was asked.

@@ -48,22 +48,22 @@ func (s fileService) GetFile(ctx context.Context, req *pb.GetFileRequest) (*pb.M
 }
 
 // ListFiles implements clustarr.v1.FileService: by the item the files
-// name, which the store indexes.
+// name, which the store indexes, or every file, by id, for none.
 func (s fileService) ListFiles(ctx context.Context, req *pb.ListFilesRequest) (*pb.ListFilesResponse, error) {
-	if req.GetMedia() == "" {
-		return nil, status.Error(codes.InvalidArgument, "files are listed by the item they are of")
-	}
-	of := fields.OneTermEqualSelector("spec.mediaRef.name", req.GetMedia())
-	if req.GetMediaKind() != pb.MediaKind_MEDIA_KIND_UNSPECIFIED {
-		kind := mapping.MediaKindName(req.GetMediaKind())
-		if kind == "" {
-			return nil, status.Errorf(codes.InvalidArgument, "kind %d is no kind of item", req.GetMediaKind())
+	q := data.Query{Namespace: s.namespace, Limit: pageSize(req.GetPageSize()), Continue: req.GetPageToken()}
+	switch {
+	case req.GetMedia() != "":
+		of := fields.OneTermEqualSelector("spec.mediaRef.name", req.GetMedia())
+		if req.GetMediaKind() != pb.MediaKind_MEDIA_KIND_UNSPECIFIED {
+			kind := mapping.MediaKindName(req.GetMediaKind())
+			if kind == "" {
+				return nil, status.Errorf(codes.InvalidArgument, "kind %d is no kind of item", req.GetMediaKind())
+			}
+			of = fields.AndSelectors(of, fields.OneTermEqualSelector("spec.mediaRef.kind", kind))
 		}
-		of = fields.AndSelectors(of, fields.OneTermEqualSelector("spec.mediaRef.kind", kind))
-	}
-	q := data.Query{
-		Namespace: s.namespace, Fields: of, OrderBy: []data.Order{{Path: "spec.path"}},
-		Limit: pageSize(req.GetPageSize()), Continue: req.GetPageToken(),
+		q.Fields, q.OrderBy = of, []data.Order{{Path: "spec.path"}}
+	case req.GetMediaKind() != pb.MediaKind_MEDIA_KIND_UNSPECIFIED:
+		return nil, status.Error(codes.InvalidArgument, "a kind of item names no item without its id")
 	}
 	resp := &pb.ListFilesResponse{}
 	meta, err := s.layer.List(ctx, mediaFileKind, q, func(o data.Object) error {

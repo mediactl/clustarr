@@ -490,6 +490,8 @@ message SearchSeasonRequest {
 }
 
 message ListEpisodesRequest {
+  // series names the Series whose episodes are read; empty reads every
+  // episode, by id (and then no season_number).
   string series = 1;
   // season_number, when set, reads that season alone.
   optional int32 season_number = 2;

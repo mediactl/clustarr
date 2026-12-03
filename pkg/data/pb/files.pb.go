@@ -84,7 +84,8 @@ type ListFilesRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	PageSize  int32                  `protobuf:"varint,1,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	PageToken string                 `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
-	// media_kind and media name the item whose files are read.
+	// media_kind and media name the item whose files are read; with no
+	// media every file is read, by id.
 	MediaKind     MediaKind `protobuf:"varint,3,opt,name=media_kind,json=mediaKind,proto3,enum=clustarr.v1.MediaKind" json:"media_kind,omitempty"`
 	Media         string    `protobuf:"bytes,4,opt,name=media,proto3" json:"media,omitempty"`
 	unknownFields protoimpl.UnknownFields
