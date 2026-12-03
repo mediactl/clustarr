@@ -26,7 +26,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mediactl/clustarr/pkg/iptv/filter"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
+	"github.com/mediactl/clustarr/pkg/iptv/m3u"
 	"github.com/mediactl/clustarr/pkg/iptv/tables"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
@@ -67,19 +69,19 @@ func TestAPlaylistIsReplacedByDigestAndReadAPageAtATime(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, done, "the same digest writes nothing")
 
-	page, total, err := r.PlaylistPage(ctx, argon, "", "", 10, 20)
+	page, total, err := r.PlaylistPage(ctx, argon, tables.PlaylistQuery{Limit: 10, Offset: 20})
 	require.NoError(t, err)
 	assert.Equal(t, 250, total, "a duplicate key is one entry")
 	require.Len(t, page, 10)
 	assert.Equal(t, "Channel 020", page[0].Name)
-	_, total, err = r.PlaylistPage(ctx, argon, "Sports", "", 10, 0)
+	_, total, err = r.PlaylistPage(ctx, argon, tables.PlaylistQuery{Group: "Sports", Limit: 10})
 	require.NoError(t, err)
 	assert.Equal(t, 125, total)
-	hits, total, err := r.PlaylistPage(ctx, argon, "", "NEL 024", 10, 0)
+	hits, total, err := r.PlaylistPage(ctx, argon, tables.PlaylistQuery{Query: "NEL 024", Limit: 10})
 	require.NoError(t, err)
 	assert.Equal(t, 1, total, "a name's piece, in any case: 024")
 	assert.Equal(t, "k024", hits[0].Key)
-	_, total, err = r.PlaylistPage(ctx, argon, "", "100%", 10, 0)
+	_, total, err = r.PlaylistPage(ctx, argon, tables.PlaylistQuery{Query: "100%", Limit: 10})
 	require.NoError(t, err)
 	assert.Zero(t, total, "a query's % is a character, not a pattern")
 
@@ -95,7 +97,7 @@ func TestAPlaylistIsReplacedByDigestAndReadAPageAtATime(t *testing.T) {
 	done, err = w.ReplacePlaylist(ctx, argon, "d2", livetvstore.Playlist{Entries: []livetvstore.PlaylistEntry{{Key: "only", Name: "Only", URL: "u"}}})
 	require.NoError(t, err)
 	assert.True(t, done)
-	_, total, err = r.PlaylistPage(ctx, argon, "", "", 10, 0)
+	_, total, err = r.PlaylistPage(ctx, argon, tables.PlaylistQuery{Limit: 10})
 	require.NoError(t, err)
 	assert.Equal(t, 1, total)
 	src, err := r.Sources(ctx, argon)
@@ -150,4 +152,52 @@ func TestAGuideIsReadAWindowAtATime(t *testing.T) {
 		ids = append(ids, c.ID)
 	}
 	assert.Equal(t, []string{"one.us", "bbc.uk", "xone"}, ids, "equal, then the rest by name")
+}
+
+// A provider's filters select in SQL exactly what pkg/iptv/filter selects:
+// a groupTitle rule by its group, a custom one by a piece of the name, then
+// include and exclude, any case unless the rule says otherwise; no rule,
+// nothing.
+func TestTheFiltersSelectInSQLWhatTheySelectInGo(t *testing.T) {
+	db := open(t)
+	ctx := t.Context()
+	w, r := tables.NewWriter(db), tables.NewReader(db)
+	names := []string{"BBC One HD", "bbc two", "CNN International", "Sky Sports 1", "sky sports news", "Disney Junior", "ESPN 2 [backup]", "UK: ITV 1"}
+	groups := []string{"UK | Entertainment", "uk | entertainment", "US | News", "UK | Sports", "Misc"}
+	var entries []livetvstore.PlaylistEntry
+	var m3us []m3u.Entry
+	for i := range 80 {
+		e := livetvstore.PlaylistEntry{Key: fmt.Sprintf("k%02d", i), Name: names[i%len(names)], Group: groups[i%len(groups)], URL: "u"}
+		entries = append(entries, e)
+		m3us = append(m3us, m3u.Entry{Key: e.Key, Name: e.Name, Group: e.Group})
+	}
+	_, err := w.ReplacePlaylist(ctx, argon, "d", livetvstore.Playlist{Entries: entries})
+	require.NoError(t, err)
+	for name, rules := range map[string][]filter.Rule{
+		"none":            nil,
+		"disabled":        {{Type: filter.TypeGroupTitle, Match: "Misc"}},
+		"group any case":  {{Type: filter.TypeGroupTitle, Match: "UK | ENTERTAINMENT", Enabled: true}},
+		"group exact":     {{Type: filter.TypeGroupTitle, Match: "UK | Entertainment", CaseSensitive: true, Enabled: true}},
+		"custom":          {{Type: filter.TypeCustom, Match: "sports", Enabled: true}},
+		"custom exact":    {{Type: filter.TypeCustom, Match: "Sports", CaseSensitive: true, Enabled: true}},
+		"include exclude": {{Type: filter.TypeGroupTitle, Match: "uk | sports", Include: []string{"sky", "espn"}, Exclude: []string{"news"}, Enabled: true}},
+		"unknown type":    {{Type: "regex", Match: ".*", Enabled: true}},
+		"either": {
+			{Type: filter.TypeCustom, Match: "bbc", Enabled: true},
+			{Type: filter.TypeGroupTitle, Match: "Misc", Enabled: true},
+		},
+	} {
+		want := map[string]bool{}
+		for _, e := range filter.Candidates(m3us, rules) {
+			want[e.Key] = true
+		}
+		page, total, err := r.PlaylistPage(ctx, argon, tables.PlaylistQuery{Candidates: true, Rules: rules, Limit: 1000})
+		require.NoError(t, err, name)
+		got := map[string]bool{}
+		for _, e := range page {
+			got[e.Key] = true
+		}
+		assert.Equal(t, want, got, name)
+		assert.Equal(t, len(want), total, name)
+	}
 }

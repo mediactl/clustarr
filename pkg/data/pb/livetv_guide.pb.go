@@ -376,6 +376,11 @@ type ListPlaylistEntriesRequest struct {
 	Offset   int32 `protobuf:"varint,5,opt,name=offset,proto3" json:"offset,omitempty"`
 	// include_groups answers the playlist's groups too.
 	IncludeGroups bool `protobuf:"varint,6,opt,name=include_groups,json=includeGroups,proto3" json:"include_groups,omitempty"`
+	// candidates keeps only the entries one of rules selects (the provider's
+	// filters, pkg/iptv/filter's rule): with no rule, none. Without it rules
+	// are not read.
+	Candidates    bool            `protobuf:"varint,7,opt,name=candidates,proto3" json:"candidates,omitempty"`
+	Rules         []*PlaylistRule `protobuf:"bytes,8,rep,name=rules,proto3" json:"rules,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -452,6 +457,109 @@ func (x *ListPlaylistEntriesRequest) GetIncludeGroups() bool {
 	return false
 }
 
+func (x *ListPlaylistEntriesRequest) GetCandidates() bool {
+	if x != nil {
+		return x.Candidates
+	}
+	return false
+}
+
+func (x *ListPlaylistEntriesRequest) GetRules() []*PlaylistRule {
+	if x != nil {
+		return x.Rules
+	}
+	return nil
+}
+
+// PlaylistRule is one of a provider's filters, as pkg/iptv/filter reads
+// it: a groupTitle rule selects an entry whose group is match, a custom one
+// an entry whose name holds it; either then needs the name to hold one of
+// include (when set) and none of exclude; any case unless case_sensitive.
+// A disabled rule, or one of another type, selects nothing.
+type PlaylistRule struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Match         string                 `protobuf:"bytes,2,opt,name=match,proto3" json:"match,omitempty"`
+	Include       []string               `protobuf:"bytes,3,rep,name=include,proto3" json:"include,omitempty"`
+	Exclude       []string               `protobuf:"bytes,4,rep,name=exclude,proto3" json:"exclude,omitempty"`
+	CaseSensitive bool                   `protobuf:"varint,5,opt,name=case_sensitive,json=caseSensitive,proto3" json:"case_sensitive,omitempty"`
+	Enabled       bool                   `protobuf:"varint,6,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlaylistRule) Reset() {
+	*x = PlaylistRule{}
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlaylistRule) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlaylistRule) ProtoMessage() {}
+
+func (x *PlaylistRule) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlaylistRule.ProtoReflect.Descriptor instead.
+func (*PlaylistRule) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *PlaylistRule) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *PlaylistRule) GetMatch() string {
+	if x != nil {
+		return x.Match
+	}
+	return ""
+}
+
+func (x *PlaylistRule) GetInclude() []string {
+	if x != nil {
+		return x.Include
+	}
+	return nil
+}
+
+func (x *PlaylistRule) GetExclude() []string {
+	if x != nil {
+		return x.Exclude
+	}
+	return nil
+}
+
+func (x *PlaylistRule) GetCaseSensitive() bool {
+	if x != nil {
+		return x.CaseSensitive
+	}
+	return false
+}
+
+func (x *PlaylistRule) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
 type ListPlaylistEntriesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Entries       []*PlaylistEntry       `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
@@ -463,7 +571,7 @@ type ListPlaylistEntriesResponse struct {
 
 func (x *ListPlaylistEntriesResponse) Reset() {
 	*x = ListPlaylistEntriesResponse{}
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[6]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -475,7 +583,7 @@ func (x *ListPlaylistEntriesResponse) String() string {
 func (*ListPlaylistEntriesResponse) ProtoMessage() {}
 
 func (x *ListPlaylistEntriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[6]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -488,7 +596,7 @@ func (x *ListPlaylistEntriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlaylistEntriesResponse.ProtoReflect.Descriptor instead.
 func (*ListPlaylistEntriesResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{6}
+	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListPlaylistEntriesResponse) GetEntries() []*PlaylistEntry {
@@ -522,7 +630,7 @@ type GetPlaylistEntriesRequest struct {
 
 func (x *GetPlaylistEntriesRequest) Reset() {
 	*x = GetPlaylistEntriesRequest{}
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[7]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -534,7 +642,7 @@ func (x *GetPlaylistEntriesRequest) String() string {
 func (*GetPlaylistEntriesRequest) ProtoMessage() {}
 
 func (x *GetPlaylistEntriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[7]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -547,7 +655,7 @@ func (x *GetPlaylistEntriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlaylistEntriesRequest.ProtoReflect.Descriptor instead.
 func (*GetPlaylistEntriesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{7}
+	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetPlaylistEntriesRequest) GetProvider() string {
@@ -573,7 +681,7 @@ type GetPlaylistEntriesResponse struct {
 
 func (x *GetPlaylistEntriesResponse) Reset() {
 	*x = GetPlaylistEntriesResponse{}
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[8]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -585,7 +693,7 @@ func (x *GetPlaylistEntriesResponse) String() string {
 func (*GetPlaylistEntriesResponse) ProtoMessage() {}
 
 func (x *GetPlaylistEntriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[8]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -598,7 +706,7 @@ func (x *GetPlaylistEntriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlaylistEntriesResponse.ProtoReflect.Descriptor instead.
 func (*GetPlaylistEntriesResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{8}
+	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetPlaylistEntriesResponse) GetEntries() []*PlaylistEntry {
@@ -619,7 +727,7 @@ type GuideChannel struct {
 
 func (x *GuideChannel) Reset() {
 	*x = GuideChannel{}
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[9]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -631,7 +739,7 @@ func (x *GuideChannel) String() string {
 func (*GuideChannel) ProtoMessage() {}
 
 func (x *GuideChannel) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[9]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -644,7 +752,7 @@ func (x *GuideChannel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GuideChannel.ProtoReflect.Descriptor instead.
 func (*GuideChannel) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{9}
+	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GuideChannel) GetId() string {
@@ -680,7 +788,7 @@ type FindGuideChannelsRequest struct {
 
 func (x *FindGuideChannelsRequest) Reset() {
 	*x = FindGuideChannelsRequest{}
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[10]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -692,7 +800,7 @@ func (x *FindGuideChannelsRequest) String() string {
 func (*FindGuideChannelsRequest) ProtoMessage() {}
 
 func (x *FindGuideChannelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[10]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -705,7 +813,7 @@ func (x *FindGuideChannelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindGuideChannelsRequest.ProtoReflect.Descriptor instead.
 func (*FindGuideChannelsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{10}
+	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *FindGuideChannelsRequest) GetProvider() string {
@@ -738,7 +846,7 @@ type FindGuideChannelsResponse struct {
 
 func (x *FindGuideChannelsResponse) Reset() {
 	*x = FindGuideChannelsResponse{}
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[11]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -750,7 +858,7 @@ func (x *FindGuideChannelsResponse) String() string {
 func (*FindGuideChannelsResponse) ProtoMessage() {}
 
 func (x *FindGuideChannelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[11]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -763,7 +871,7 @@ func (x *FindGuideChannelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindGuideChannelsResponse.ProtoReflect.Descriptor instead.
 func (*FindGuideChannelsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{11}
+	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *FindGuideChannelsResponse) GetChannels() []*GuideChannel {
@@ -785,7 +893,7 @@ type GuideNumber struct {
 
 func (x *GuideNumber) Reset() {
 	*x = GuideNumber{}
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[12]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -797,7 +905,7 @@ func (x *GuideNumber) String() string {
 func (*GuideNumber) ProtoMessage() {}
 
 func (x *GuideNumber) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[12]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -810,7 +918,7 @@ func (x *GuideNumber) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GuideNumber.ProtoReflect.Descriptor instead.
 func (*GuideNumber) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{12}
+	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GuideNumber) GetNumber() string {
@@ -857,7 +965,7 @@ type Programme struct {
 
 func (x *Programme) Reset() {
 	*x = Programme{}
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[13]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -869,7 +977,7 @@ func (x *Programme) String() string {
 func (*Programme) ProtoMessage() {}
 
 func (x *Programme) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[13]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -882,7 +990,7 @@ func (x *Programme) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Programme.ProtoReflect.Descriptor instead.
 func (*Programme) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{13}
+	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Programme) GetChannel() string {
@@ -1005,7 +1113,7 @@ type GetGuideWindowRequest struct {
 
 func (x *GetGuideWindowRequest) Reset() {
 	*x = GetGuideWindowRequest{}
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[14]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1017,7 +1125,7 @@ func (x *GetGuideWindowRequest) String() string {
 func (*GetGuideWindowRequest) ProtoMessage() {}
 
 func (x *GetGuideWindowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[14]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1030,7 +1138,7 @@ func (x *GetGuideWindowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGuideWindowRequest.ProtoReflect.Descriptor instead.
 func (*GetGuideWindowRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{14}
+	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetGuideWindowRequest) GetProvider() string {
@@ -1081,7 +1189,7 @@ type GetGuideWindowResponse struct {
 
 func (x *GetGuideWindowResponse) Reset() {
 	*x = GetGuideWindowResponse{}
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[15]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1093,7 +1201,7 @@ func (x *GetGuideWindowResponse) String() string {
 func (*GetGuideWindowResponse) ProtoMessage() {}
 
 func (x *GetGuideWindowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[15]
+	mi := &file_clustarr_v1_livetv_guide_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1106,7 +1214,7 @@ func (x *GetGuideWindowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGuideWindowResponse.ProtoReflect.Descriptor instead.
 func (*GetGuideWindowResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{15}
+	return file_clustarr_v1_livetv_guide_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetGuideWindowResponse) GetChannels() []*GuideNumber {
@@ -1166,14 +1274,25 @@ const file_clustarr_v1_livetv_guide_proto_rawDesc = "" +
 	"user_agent\x18\t \x01(\tR\tuserAgent\"=\n" +
 	"\rPlaylistGroup\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
-	"\aentries\x18\x02 \x01(\x05R\aentries\"\xc0\x01\n" +
+	"\aentries\x18\x02 \x01(\x05R\aentries\"\x91\x02\n" +
 	"\x1aListPlaylistEntriesRequest\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05group\x18\x02 \x01(\tR\x05group\x12\x14\n" +
 	"\x05query\x18\x03 \x01(\tR\x05query\x12\x1b\n" +
 	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\x12\x16\n" +
 	"\x06offset\x18\x05 \x01(\x05R\x06offset\x12%\n" +
-	"\x0einclude_groups\x18\x06 \x01(\bR\rincludeGroups\"\x9d\x01\n" +
+	"\x0einclude_groups\x18\x06 \x01(\bR\rincludeGroups\x12\x1e\n" +
+	"\n" +
+	"candidates\x18\a \x01(\bR\n" +
+	"candidates\x12/\n" +
+	"\x05rules\x18\b \x03(\v2\x19.clustarr.v1.PlaylistRuleR\x05rules\"\xad\x01\n" +
+	"\fPlaylistRule\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x14\n" +
+	"\x05match\x18\x02 \x01(\tR\x05match\x12\x18\n" +
+	"\ainclude\x18\x03 \x03(\tR\ainclude\x12\x18\n" +
+	"\aexclude\x18\x04 \x03(\tR\aexclude\x12%\n" +
+	"\x0ecase_sensitive\x18\x05 \x01(\bR\rcaseSensitive\x12\x18\n" +
+	"\aenabled\x18\x06 \x01(\bR\aenabled\"\x9d\x01\n" +
 	"\x1bListPlaylistEntriesResponse\x124\n" +
 	"\aentries\x18\x01 \x03(\v2\x1a.clustarr.v1.PlaylistEntryR\aentries\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x05R\x05total\x122\n" +
@@ -1250,7 +1369,7 @@ func file_clustarr_v1_livetv_guide_proto_rawDescGZIP() []byte {
 	return file_clustarr_v1_livetv_guide_proto_rawDescData
 }
 
-var file_clustarr_v1_livetv_guide_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_clustarr_v1_livetv_guide_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_clustarr_v1_livetv_guide_proto_goTypes = []any{
 	(*GetSourcesRequest)(nil),           // 0: clustarr.v1.GetSourcesRequest
 	(*GuideSource)(nil),                 // 1: clustarr.v1.GuideSource
@@ -1258,47 +1377,49 @@ var file_clustarr_v1_livetv_guide_proto_goTypes = []any{
 	(*PlaylistEntry)(nil),               // 3: clustarr.v1.PlaylistEntry
 	(*PlaylistGroup)(nil),               // 4: clustarr.v1.PlaylistGroup
 	(*ListPlaylistEntriesRequest)(nil),  // 5: clustarr.v1.ListPlaylistEntriesRequest
-	(*ListPlaylistEntriesResponse)(nil), // 6: clustarr.v1.ListPlaylistEntriesResponse
-	(*GetPlaylistEntriesRequest)(nil),   // 7: clustarr.v1.GetPlaylistEntriesRequest
-	(*GetPlaylistEntriesResponse)(nil),  // 8: clustarr.v1.GetPlaylistEntriesResponse
-	(*GuideChannel)(nil),                // 9: clustarr.v1.GuideChannel
-	(*FindGuideChannelsRequest)(nil),    // 10: clustarr.v1.FindGuideChannelsRequest
-	(*FindGuideChannelsResponse)(nil),   // 11: clustarr.v1.FindGuideChannelsResponse
-	(*GuideNumber)(nil),                 // 12: clustarr.v1.GuideNumber
-	(*Programme)(nil),                   // 13: clustarr.v1.Programme
-	(*GetGuideWindowRequest)(nil),       // 14: clustarr.v1.GetGuideWindowRequest
-	(*GetGuideWindowResponse)(nil),      // 15: clustarr.v1.GetGuideWindowResponse
-	(*timestamppb.Timestamp)(nil),       // 16: google.protobuf.Timestamp
+	(*PlaylistRule)(nil),                // 6: clustarr.v1.PlaylistRule
+	(*ListPlaylistEntriesResponse)(nil), // 7: clustarr.v1.ListPlaylistEntriesResponse
+	(*GetPlaylistEntriesRequest)(nil),   // 8: clustarr.v1.GetPlaylistEntriesRequest
+	(*GetPlaylistEntriesResponse)(nil),  // 9: clustarr.v1.GetPlaylistEntriesResponse
+	(*GuideChannel)(nil),                // 10: clustarr.v1.GuideChannel
+	(*FindGuideChannelsRequest)(nil),    // 11: clustarr.v1.FindGuideChannelsRequest
+	(*FindGuideChannelsResponse)(nil),   // 12: clustarr.v1.FindGuideChannelsResponse
+	(*GuideNumber)(nil),                 // 13: clustarr.v1.GuideNumber
+	(*Programme)(nil),                   // 14: clustarr.v1.Programme
+	(*GetGuideWindowRequest)(nil),       // 15: clustarr.v1.GetGuideWindowRequest
+	(*GetGuideWindowResponse)(nil),      // 16: clustarr.v1.GetGuideWindowResponse
+	(*timestamppb.Timestamp)(nil),       // 17: google.protobuf.Timestamp
 }
 var file_clustarr_v1_livetv_guide_proto_depIdxs = []int32{
-	16, // 0: clustarr.v1.GuideSource.fetched_at:type_name -> google.protobuf.Timestamp
+	17, // 0: clustarr.v1.GuideSource.fetched_at:type_name -> google.protobuf.Timestamp
 	1,  // 1: clustarr.v1.GetSourcesResponse.sources:type_name -> clustarr.v1.GuideSource
-	3,  // 2: clustarr.v1.ListPlaylistEntriesResponse.entries:type_name -> clustarr.v1.PlaylistEntry
-	4,  // 3: clustarr.v1.ListPlaylistEntriesResponse.groups:type_name -> clustarr.v1.PlaylistGroup
-	3,  // 4: clustarr.v1.GetPlaylistEntriesResponse.entries:type_name -> clustarr.v1.PlaylistEntry
-	9,  // 5: clustarr.v1.FindGuideChannelsResponse.channels:type_name -> clustarr.v1.GuideChannel
-	16, // 6: clustarr.v1.Programme.start:type_name -> google.protobuf.Timestamp
-	16, // 7: clustarr.v1.Programme.stop:type_name -> google.protobuf.Timestamp
-	16, // 8: clustarr.v1.GetGuideWindowRequest.from:type_name -> google.protobuf.Timestamp
-	16, // 9: clustarr.v1.GetGuideWindowRequest.to:type_name -> google.protobuf.Timestamp
-	12, // 10: clustarr.v1.GetGuideWindowResponse.channels:type_name -> clustarr.v1.GuideNumber
-	13, // 11: clustarr.v1.GetGuideWindowResponse.programmes:type_name -> clustarr.v1.Programme
-	16, // 12: clustarr.v1.GetGuideWindowResponse.guide_from:type_name -> google.protobuf.Timestamp
-	0,  // 13: clustarr.v1.LiveTVGuideService.GetSources:input_type -> clustarr.v1.GetSourcesRequest
-	5,  // 14: clustarr.v1.LiveTVGuideService.ListPlaylistEntries:input_type -> clustarr.v1.ListPlaylistEntriesRequest
-	7,  // 15: clustarr.v1.LiveTVGuideService.GetPlaylistEntries:input_type -> clustarr.v1.GetPlaylistEntriesRequest
-	10, // 16: clustarr.v1.LiveTVGuideService.FindGuideChannels:input_type -> clustarr.v1.FindGuideChannelsRequest
-	14, // 17: clustarr.v1.LiveTVGuideService.GetGuideWindow:input_type -> clustarr.v1.GetGuideWindowRequest
-	2,  // 18: clustarr.v1.LiveTVGuideService.GetSources:output_type -> clustarr.v1.GetSourcesResponse
-	6,  // 19: clustarr.v1.LiveTVGuideService.ListPlaylistEntries:output_type -> clustarr.v1.ListPlaylistEntriesResponse
-	8,  // 20: clustarr.v1.LiveTVGuideService.GetPlaylistEntries:output_type -> clustarr.v1.GetPlaylistEntriesResponse
-	11, // 21: clustarr.v1.LiveTVGuideService.FindGuideChannels:output_type -> clustarr.v1.FindGuideChannelsResponse
-	15, // 22: clustarr.v1.LiveTVGuideService.GetGuideWindow:output_type -> clustarr.v1.GetGuideWindowResponse
-	18, // [18:23] is the sub-list for method output_type
-	13, // [13:18] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	6,  // 2: clustarr.v1.ListPlaylistEntriesRequest.rules:type_name -> clustarr.v1.PlaylistRule
+	3,  // 3: clustarr.v1.ListPlaylistEntriesResponse.entries:type_name -> clustarr.v1.PlaylistEntry
+	4,  // 4: clustarr.v1.ListPlaylistEntriesResponse.groups:type_name -> clustarr.v1.PlaylistGroup
+	3,  // 5: clustarr.v1.GetPlaylistEntriesResponse.entries:type_name -> clustarr.v1.PlaylistEntry
+	10, // 6: clustarr.v1.FindGuideChannelsResponse.channels:type_name -> clustarr.v1.GuideChannel
+	17, // 7: clustarr.v1.Programme.start:type_name -> google.protobuf.Timestamp
+	17, // 8: clustarr.v1.Programme.stop:type_name -> google.protobuf.Timestamp
+	17, // 9: clustarr.v1.GetGuideWindowRequest.from:type_name -> google.protobuf.Timestamp
+	17, // 10: clustarr.v1.GetGuideWindowRequest.to:type_name -> google.protobuf.Timestamp
+	13, // 11: clustarr.v1.GetGuideWindowResponse.channels:type_name -> clustarr.v1.GuideNumber
+	14, // 12: clustarr.v1.GetGuideWindowResponse.programmes:type_name -> clustarr.v1.Programme
+	17, // 13: clustarr.v1.GetGuideWindowResponse.guide_from:type_name -> google.protobuf.Timestamp
+	0,  // 14: clustarr.v1.LiveTVGuideService.GetSources:input_type -> clustarr.v1.GetSourcesRequest
+	5,  // 15: clustarr.v1.LiveTVGuideService.ListPlaylistEntries:input_type -> clustarr.v1.ListPlaylistEntriesRequest
+	8,  // 16: clustarr.v1.LiveTVGuideService.GetPlaylistEntries:input_type -> clustarr.v1.GetPlaylistEntriesRequest
+	11, // 17: clustarr.v1.LiveTVGuideService.FindGuideChannels:input_type -> clustarr.v1.FindGuideChannelsRequest
+	15, // 18: clustarr.v1.LiveTVGuideService.GetGuideWindow:input_type -> clustarr.v1.GetGuideWindowRequest
+	2,  // 19: clustarr.v1.LiveTVGuideService.GetSources:output_type -> clustarr.v1.GetSourcesResponse
+	7,  // 20: clustarr.v1.LiveTVGuideService.ListPlaylistEntries:output_type -> clustarr.v1.ListPlaylistEntriesResponse
+	9,  // 21: clustarr.v1.LiveTVGuideService.GetPlaylistEntries:output_type -> clustarr.v1.GetPlaylistEntriesResponse
+	12, // 22: clustarr.v1.LiveTVGuideService.FindGuideChannels:output_type -> clustarr.v1.FindGuideChannelsResponse
+	16, // 23: clustarr.v1.LiveTVGuideService.GetGuideWindow:output_type -> clustarr.v1.GetGuideWindowResponse
+	19, // [19:24] is the sub-list for method output_type
+	14, // [14:19] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_livetv_guide_proto_init() }
@@ -1312,7 +1433,7 @@ func file_clustarr_v1_livetv_guide_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_livetv_guide_proto_rawDesc), len(file_clustarr_v1_livetv_guide_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

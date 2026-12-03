@@ -89,6 +89,25 @@ message ListPlaylistEntriesRequest {
   int32 offset = 5;
   // include_groups answers the playlist's groups too.
   bool include_groups = 6;
+  // candidates keeps only the entries one of rules selects (the provider's
+  // filters, pkg/iptv/filter's rule): with no rule, none. Without it rules
+  // are not read.
+  bool candidates = 7;
+  repeated PlaylistRule rules = 8;
+}
+
+// PlaylistRule is one of a provider's filters, as pkg/iptv/filter reads
+// it: a groupTitle rule selects an entry whose group is match, a custom one
+// an entry whose name holds it; either then needs the name to hold one of
+// include (when set) and none of exclude; any case unless case_sensitive.
+// A disabled rule, or one of another type, selects nothing.
+message PlaylistRule {
+  string type = 1;
+  string match = 2;
+  repeated string include = 3;
+  repeated string exclude = 4;
+  bool case_sensitive = 5;
+  bool enabled = 6;
 }
 
 message ListPlaylistEntriesResponse {

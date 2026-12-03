@@ -26,6 +26,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/iptv/filter"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/iptv/tables"
 )
@@ -102,7 +103,14 @@ func (s liveTVGuideService) ListPlaylistEntries(ctx context.Context, req *pb.Lis
 	if req.GetOffset() < 0 {
 		return nil, status.Error(codes.InvalidArgument, "the offset is out of range")
 	}
-	entries, total, err := s.guides.PlaylistPage(ctx, p, req.GetGroup(), req.GetQuery(), size, int(req.GetOffset()))
+	q := tables.PlaylistQuery{Group: req.GetGroup(), Query: req.GetQuery(), Candidates: req.GetCandidates(), Limit: size, Offset: int(req.GetOffset())}
+	for _, r := range req.GetRules() {
+		q.Rules = append(q.Rules, filter.Rule{
+			Type: r.GetType(), Match: r.GetMatch(), Include: r.GetInclude(), Exclude: r.GetExclude(),
+			CaseSensitive: r.GetCaseSensitive(), Enabled: r.GetEnabled(),
+		})
+	}
+	entries, total, err := s.guides.PlaylistPage(ctx, p, q)
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, err.Error())
 	}
