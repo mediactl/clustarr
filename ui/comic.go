@@ -24,7 +24,10 @@ import (
 	"strings"
 	"time"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -77,40 +80,57 @@ func (s *Server) handleComicPage(w http.ResponseWriter, r *http.Request) {
 // alone.
 func (s *Server) comicPage(ctx context.Context, item projection.LibraryItem) (views.ComicView, error) {
 	v := views.ComicView{Detail: s.itemDetail(ctx, item)}
-	var co catalogv1.Comic
-	if !s.getObject(ctx, item.Ref, &co) {
+	co, ok := s.getComic(ctx, item.Ref.Name)
+	if !ok {
 		return v, nil
 	}
-	fillComic(&v, &co)
+	fillComic(&v, co)
 	issues, err := s.issueRows(ctx, item.Ref.Namespace, item.Ref.Name)
 	if err != nil {
 		return v, err
 	}
 	v.Issues = issues
-	v.Volume = comicVolumeBadge(co.Status.VolumeSearch, time.Now())
+	v.Volume = comicVolumeBadge(co.GetState().GetVolumeSearch(), time.Now())
 	return v, nil
 }
 
 // fillComic reads the Comic into the view: the detail's path, overview,
 // genres, language, background, alternative titles and provider links, and
 // the comic's own facts.
-func fillComic(v *views.ComicView, co *catalogv1.Comic) {
-	v.Path = co.Status.Path
-	v.Kind = string(co.Spec.Kind)
-	v.IssueFiles = co.Status.IssueFileCount
-	if t := co.Status.NextPullDate; t != nil {
-		v.NextPull = t.UTC().Format(time.DateOnly)
+func fillComic(v *views.ComicView, co *pb.Comic) {
+	st := co.GetState()
+	v.Path = st.GetPath()
+	v.Kind = lower(co.GetKind())
+	v.IssueFiles = st.GetIssueFileCount()
+	if pull, ok := at(st.GetNextPullDate()); ok {
+		v.NextPull = pull.Format(time.DateOnly)
 	}
-	v.Backdrop = backdropArt(mediakind.Comic, co.GetUID(), co.Status.Artwork)
+	v.Backdrop, _ = art(mediakind.Comic, co.GetUid(), st.GetArtwork(), artFanart)
 	v.Links = comicLinks(co)
-	md := co.Status.Metadata
+	md := co.GetMetadata()
 	if md == nil {
 		return
 	}
-	v.Overview, v.Genres, v.Language, v.AltTitles = md.Overview, md.Genres, languageName(md.OriginalLanguage), md.AlternateTitles
-	v.Publisher, v.StartYear, v.EndYear = md.Publisher, md.Year, md.EndYear
-	v.VolumeNumber, v.IssueCount = md.VolumeNumber, md.IssueCount
-	v.Manga, v.RunStatus, v.AgeRating = string(md.Manga), string(md.Status), md.AgeRating
+	v.Overview, v.Genres, v.Language, v.AltTitles = md.GetOverview(), md.GetGenres(), languageName(md.GetOriginalLanguage()), md.GetAlternateTitles()
+	v.Publisher, v.StartYear, v.EndYear = md.GetPublisher(), md.GetYear(), md.GetEndYear()
+	v.VolumeNumber, v.IssueCount = md.GetVolumeNumber(), md.GetIssueCount()
+	v.Manga, v.RunStatus, v.AgeRating = camel(md.GetManga()), md.GetStatus(), md.GetAgeRating()
+}
+
+// getComic reads a comic from the data service; false when it is not
+// there, the service is away or none is configured.
+func (s *Server) getComic(ctx context.Context, name string) (*pb.Comic, bool) {
+	if s.opts.Data == nil {
+		return nil, false
+	}
+	got, err := s.opts.Data.Comics.GetComic(ctx, &pb.GetComicRequest{Id: name})
+	if err != nil {
+		if status.Code(err) != codes.NotFound {
+			logging.FromContext(ctx).Error("read a comic for its page", "comic", name, "err", err)
+		}
+		return nil, false
+	}
+	return got, true
 }
 
 // comicLinks are the comic's provider pages, each with its logo (design
@@ -122,22 +142,20 @@ func fillComic(v *views.ComicView, co *catalogv1.Comic) {
 // page ask for a ComicVine-sourced one by the id its crosswalk added; a
 // Metron id alone makes no link here), then the ids the metadata's
 // externalIDs carry for the other providers.
-func comicLinks(co *catalogv1.Comic) []views.Link {
+func comicLinks(co *pb.Comic) []views.Link {
 	ids := map[string]string{}
 	var metron string
-	if md := co.Status.Metadata; md != nil {
-		for k, v := range md.ExternalIDs {
-			ids[k] = v
-		}
-		for _, l := range md.Links {
-			if l.Type == views.ProviderMetron && l.URL != "" {
-				metron = l.URL
-			}
+	for k, v := range co.GetMetadata().GetExternalIds() {
+		ids[k] = v
+	}
+	for _, l := range co.GetMetadata().GetLinks() {
+		if l.GetType() == views.ProviderMetron && l.GetUrl() != "" {
+			metron = l.GetUrl()
 		}
 	}
-	if co.Spec.SourceID != "" {
-		if _, ok := ids[string(co.Spec.Source)]; !ok {
-			ids[string(co.Spec.Source)] = co.Spec.SourceID
+	if co.GetSourceId() != "" {
+		if _, ok := ids[co.GetSource()]; !ok {
+			ids[co.GetSource()] = co.GetSourceId()
 		}
 	}
 	var links []views.Link
@@ -221,27 +239,27 @@ func (s *Server) handleComicVolumeSearch(w http.ResponseWriter, r *http.Request)
 // status.seasonSearch: Queued, Searching, or "Searched: N approved". A state
 // serving a person's planned volume Search (the state names it) says so in
 // the tooltip; the automatic volume search names none.
-func comicVolumeBadge(st *catalogv1.SeasonSearchState, now time.Time) views.SeasonSearchBadge {
+func comicVolumeBadge(st *pb.SeasonSearchState, now time.Time) views.SeasonSearchBadge {
 	if st == nil {
 		return views.SeasonSearchBadge{}
 	}
 	in := ""
-	if st.Request.UID != "" {
-		in = fmt.Sprintf(" (the search %s)", st.Request.Name)
+	if st.GetRequest().GetUid() != "" {
+		in = fmt.Sprintf(" (the search %s)", st.GetRequest().GetName())
 	}
-	for _, se := range st.Seasons {
-		if se.Number != comicVolumeNumber {
+	for _, se := range st.GetSeasons() {
+		if se.GetNumber() != comicVolumeNumber {
 			continue
 		}
-		switch se.Phase {
-		case catalogv1.SeasonSearchQueued:
-			return views.SeasonSearchBadge{Phase: string(se.Phase), Label: "Queued", Title: "The volume waits its turn to be searched" + in}
-		case catalogv1.SeasonSearchSearching:
-			return views.SeasonSearchBadge{Phase: string(se.Phase), Label: "Searching", Title: "The volume is being searched for a pack" + in}
-		case catalogv1.SeasonSearchAnswered:
-			b := views.SeasonSearchBadge{Phase: string(se.Phase), Label: fmt.Sprintf("Searched: %d approved", se.Approved)}
-			if se.AnsweredAt != nil {
-				b.Title = fmt.Sprintf("%d releases, %d approved, %s ago%s", se.Candidates, se.Approved, ageLabel(now.Sub(se.AnsweredAt.Time)), in)
+		switch se.GetPhase() {
+		case seasonSearchQueued:
+			return views.SeasonSearchBadge{Phase: se.GetPhase(), Label: "Queued", Title: "The volume waits its turn to be searched" + in}
+		case seasonSearchSearching:
+			return views.SeasonSearchBadge{Phase: se.GetPhase(), Label: "Searching", Title: "The volume is being searched for a pack" + in}
+		case seasonSearchAnswered:
+			b := views.SeasonSearchBadge{Phase: se.GetPhase(), Label: fmt.Sprintf("Searched: %d approved", se.GetApproved())}
+			if answered, ok := at(se.GetAnsweredAt()); ok {
+				b.Title = fmt.Sprintf("%d releases, %d approved, %s ago%s", se.GetCandidates(), se.GetApproved(), ageLabel(now.Sub(answered)), in)
 			}
 			return b
 		}

@@ -173,6 +173,9 @@ message ComicState {
   bool delete_files = 23;
   bool delete_add_exclusion = 24;
   repeated Artwork artwork = 25;
+  // volume_search is the search of the comic's volume, in progress or
+  // last made.
+  SeasonSearchState volume_search = 26;
 }
 
 // Credit is a person an issue credits and what for.
@@ -268,8 +271,10 @@ message UpdateComicRequest {
   // comic names it by its id and carries its settings: a setting left out
   // is cleared.
   Comic comic = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 
@@ -326,8 +331,10 @@ message UpdateIssueRequest {
   // issue names it by its id and carries its settings: a setting left out
   // is cleared.
   Issue issue = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 

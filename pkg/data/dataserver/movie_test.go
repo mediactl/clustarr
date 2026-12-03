@@ -205,8 +205,8 @@ func TestAMovieIsOneMessageWithItsFile(t *testing.T) {
 
 	got, err := r.c.Movies.GetMovie(ctx, &pb.GetMovieRequest{Id: "heat"})
 	require.NoError(t, err)
-	assert.Equal(t, "Heat", got.GetTitle())
-	assert.Equal(t, int32(1995), got.GetYear())
+	assert.Equal(t, "Heat", got.GetMetadata().GetTitle())
+	assert.Equal(t, int32(1995), got.GetMetadata().GetYear())
 	assert.Equal(t, pb.MoviePhase_MOVIE_PHASE_IMPORTED, got.GetState().GetPhase())
 	require.Len(t, got.GetFiles(), 1, "the Movie carries its file")
 	f := got.GetFiles()[0]
@@ -299,7 +299,7 @@ func TestAMovieIsAddedChangedAndRemovedThroughItsService(t *testing.T) {
 
 	made, err := r.c.Movies.CreateMovie(ctx, &pb.CreateMovieRequest{
 		Movie: &pb.Movie{
-			Title: "Heat", TmdbId: 949, Monitored: true, QualityProfile: "hd", RootFolder: "movies",
+			Metadata: &pb.MovieMetadata{Title: "Heat"}, TmdbId: 949, Monitored: ptr.To(true), QualityProfile: "hd", RootFolder: "movies",
 			MinimumAvailability: pb.MinimumAvailability_MINIMUM_AVAILABILITY_RELEASED, Tags: []string{"crime"},
 		},
 		SearchOnAdd: true,
@@ -314,16 +314,21 @@ func TestAMovieIsAddedChangedAndRemovedThroughItsService(t *testing.T) {
 		AddOptions: catalogv1.MovieAddOptions{SearchForMovie: ptr.To(true)},
 	}, m.Spec)
 
-	_, err = r.c.Movies.CreateMovie(ctx, &pb.CreateMovieRequest{Movie: &pb.Movie{Title: "Heat", TmdbId: 949, QualityProfile: "hd", RootFolder: "movies"}})
+	_, err = r.c.Movies.CreateMovie(ctx, &pb.CreateMovieRequest{Movie: &pb.Movie{Metadata: &pb.MovieMetadata{Title: "Heat"}, TmdbId: 949, QualityProfile: "hd", RootFolder: "movies"}})
 	assert.Equal(t, codes.AlreadyExists, status.Code(err), "%v", err)
-	_, err = r.c.Movies.CreateMovie(ctx, &pb.CreateMovieRequest{Movie: &pb.Movie{Id: "x", TmdbId: 1, State: &pb.MovieState{HasFile: true}}})
-	assert.Equal(t, codes.InvalidArgument, status.Code(err), "a state is output only: %v", err)
+	// What only a controller writes makes nothing of a new Movie.
+	stated, err := r.c.Movies.CreateMovie(ctx, &pb.CreateMovieRequest{Movie: &pb.Movie{Id: "x", TmdbId: 1, State: &pb.MovieState{HasFile: true}}})
+	require.NoError(t, err)
+	assert.False(t, stated.GetState().GetHasFile(), "a state is output only")
+	assert.False(t, r.stored("x").Status.HasFile)
+	_, err = r.c.Movies.CreateMovie(ctx, &pb.CreateMovieRequest{Movie: &pb.Movie{Id: "y", Metadata: &pb.MovieMetadata{Title: "No id"}}})
+	assert.Equal(t, codes.InvalidArgument, status.Code(err), "a movie is added by its TMDB id: %v", err)
 	_, err = r.c.Movies.CreateMovie(ctx, &pb.CreateMovieRequest{Movie: &pb.Movie{TmdbId: 2}})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "no id and no title to make one from: %v", err)
 
 	// An update changes what its mask names, and nothing else.
 	changed, err := r.c.Movies.UpdateMovie(ctx, &pb.UpdateMovieRequest{
-		Movie:      &pb.Movie{Id: id, Monitored: false, QualityProfile: "uhd", RootFolder: "ignored", Tags: nil},
+		Movie:      &pb.Movie{Id: id, Monitored: ptr.To(false), QualityProfile: "uhd", RootFolder: "ignored", Tags: nil},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored", "quality_profile", "tags"}},
 	})
 	require.NoError(t, err)
@@ -335,12 +340,12 @@ func TestAMovieIsAddedChangedAndRemovedThroughItsService(t *testing.T) {
 	assert.Equal(t, "movies", m.Spec.RootFolderRef, "a field outside the mask is left as it was")
 	assert.Empty(t, m.Spec.Tags, "a list set to nothing is cleared")
 
-	_, err = r.c.Movies.UpdateMovie(ctx, &pb.UpdateMovieRequest{Movie: &pb.Movie{Id: id, Title: "Cold"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}})
-	assert.Equal(t, codes.InvalidArgument, status.Code(err), "a title is the provider's: %v", err)
-	_, err = r.c.Movies.UpdateMovie(ctx, &pb.UpdateMovieRequest{Movie: &pb.Movie{Id: "nothing", Monitored: true}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored"}}})
+	_, err = r.c.Movies.UpdateMovie(ctx, &pb.UpdateMovieRequest{Movie: &pb.Movie{Id: id, Metadata: &pb.MovieMetadata{Title: "Cold"}}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"metadata"}}})
+	assert.Equal(t, codes.InvalidArgument, status.Code(err), "its metadata is the provider's: %v", err)
+	_, err = r.c.Movies.UpdateMovie(ctx, &pb.UpdateMovieRequest{Movie: &pb.Movie{Id: "nothing", Monitored: ptr.To(true)}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored"}}})
 	assert.Equal(t, codes.NotFound, status.Code(err), "%v", err)
 	_, err = r.c.Movies.UpdateMovie(ctx, &pb.UpdateMovieRequest{
-		Movie: &pb.Movie{Id: id, Monitored: true, Version: "1"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored"}},
+		Movie: &pb.Movie{Id: id, Monitored: ptr.To(true), Version: "1"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored"}},
 	})
 	assert.Equal(t, codes.Aborted, status.Code(err), "an update read at an older version is refused: %v", err)
 

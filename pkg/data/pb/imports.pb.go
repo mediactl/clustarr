@@ -2690,8 +2690,10 @@ type UpdateImportListRequest struct {
 	// import_list names it by its id and carries its settings: a setting left out
 	// is cleared.
 	ImportList *ImportList `protobuf:"bytes,1,opt,name=import_list,json=importList,proto3" json:"import_list,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3019,8 +3021,10 @@ type UpdateImportExclusionRequest struct {
 	// import_exclusion names it by its id and carries its settings: a setting left out
 	// is cleared.
 	ImportExclusion *ImportExclusion `protobuf:"bytes,1,opt,name=import_exclusion,json=importExclusion,proto3" json:"import_exclusion,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3348,8 +3352,10 @@ type UpdateBacklogSearchRequest struct {
 	// backlog_search names it by its id and carries its settings: a setting left out
 	// is cleared.
 	BacklogSearch *BacklogSearch `protobuf:"bytes,1,opt,name=backlog_search,json=backlogSearch,proto3" json:"backlog_search,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

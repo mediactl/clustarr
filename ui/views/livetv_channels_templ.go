@@ -66,7 +66,7 @@ import (
 	"strings"
 	"time"
 
-	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/iptv/lineup"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/components/alert"
@@ -4829,15 +4829,15 @@ func plexLabel(r projection.ChannelRow) string {
 	case r.Plex == nil:
 		return "Not paired yet"
 	case r.OnPlex():
-		return r.Plex.CallSign + " " + r.Plex.VCN
-	case r.Plex.Match == clustarrv1.PlexMatchNotInLineup:
+		return r.Plex.CallSign + " " + r.Plex.Vcn
+	case r.Plex.Match == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_NOT_IN_LINEUP:
 		return "Not in the lineup"
-	case r.Plex.Match == clustarrv1.PlexMatchOff:
+	case r.Plex.Match == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_OFF:
 		return "Off Plex"
-	case r.Plex.Match == clustarrv1.PlexMatchNoLineup:
+	case r.Plex.Match == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_NO_LINEUP:
 		return "No lineup yet"
 	}
-	return string(r.Plex.Match)
+	return projection.Word(r.Plex.Match)
 }
 
 // plexTitle is plexLabel's tooltip: the station's title and how it was
@@ -4847,12 +4847,12 @@ func plexTitle(r projection.ChannelRow) string {
 	case r.Plex == nil:
 		return "Change the Plex station"
 	case r.OnPlex():
-		return r.Plex.Title + " (" + strings.ToLower(string(r.Plex.Match)) + ")"
-	case r.Plex.Match == clustarrv1.PlexMatchAmbiguous:
+		return r.Plex.Title + " (" + strings.ToLower(projection.Word(r.Plex.Match)) + ")"
+	case r.Plex.Match == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_AMBIGUOUS:
 		return "Several stations match: " + strings.Join(r.Plex.Candidates, "; ")
-	case r.Plex.Match == clustarrv1.PlexMatchTaken:
+	case r.Plex.Match == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_TAKEN:
 		return r.Plex.CallSign + " is channel " + r.Plex.TakenBy + "'s"
-	case r.Plex.Match == clustarrv1.PlexMatchTimeshifted:
+	case r.Plex.Match == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_TIMESHIFTED:
 		return "Plex's guide cannot shift a channel's times"
 	}
 	return "Change the Plex station"

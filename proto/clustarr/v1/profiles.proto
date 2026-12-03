@@ -537,8 +537,10 @@ message UpdateQualityProfileRequest {
   // quality_profile names it by its id and carries its settings: a setting left out
   // is cleared.
   QualityProfile quality_profile = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 
@@ -571,8 +573,10 @@ message UpdateDelayProfileRequest {
   // delay_profile names it by its id and carries its settings: a setting left out
   // is cleared.
   DelayProfile delay_profile = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 
@@ -605,8 +609,10 @@ message UpdateTranscodeProfileRequest {
   // transcode_profile names it by its id and carries its settings: a setting left out
   // is cleared.
   TranscodeProfile transcode_profile = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 
@@ -639,8 +645,10 @@ message UpdateSubtitleProfileRequest {
   // subtitle_profile names it by its id and carries its settings: a setting left out
   // is cleared.
   SubtitleProfile subtitle_profile = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 
@@ -673,8 +681,10 @@ message UpdateOverlayProfileRequest {
   // overlay_profile names it by its id and carries its settings: a setting left out
   // is cleared.
   OverlayProfile overlay_profile = 1;
-  // update_mask names the settings to replace, each whole, by the names
-  // of their fields; empty replaces every setting.
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("naming.dialect"), the rest of it kept; empty replaces every
+  // setting.
   google.protobuf.FieldMask update_mask = 2;
 }
 

@@ -36,6 +36,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -140,10 +141,11 @@ func movieFixture(t *testing.T, withActions bool) (*ui.Server, client.Client) {
 			return []projection.LibraryItem{mk("alien", "Alien"), mk("nerve", "Nerve"), mk("zulu", "Zulu")}
 		},
 	}
-	if withActions {
-		// The actions as cmd/ui builds them: the cluster writer, and the
-		// manager's data service, served here over the same objects.
-		opts = withData(t, opts, c, "default")
+	// The manager's data service, served here over the same objects, which
+	// the pages read; and, when asked, the actions as cmd/ui builds them.
+	opts = withData(t, opts, c, "default")
+	if !withActions {
+		opts.Actions = nil
 	}
 	return ui.NewServer(t.Context(), opts), c
 }
@@ -581,7 +583,10 @@ func containerServer(t testing.TB, objs []client.Object, items ...projection.Lib
 		WithObjects(objs...).Build()
 	reader := &countingReader{Reader: c}
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader:  reader,
+		Reader: reader,
+		// The pages read the data service, whose own reads are the ones
+		// counted.
+		Data:    datatest.Serve(t, readsThrough{Client: c, reads: reader}, datatest.Options{Namespace: "default", Origin: "ui"}),
 		Library: func(context.Context) []projection.LibraryItem { return items },
 	}), reader
 }
@@ -595,12 +600,13 @@ func seriesCard(name string, files int32, size int64) projection.LibraryItem {
 
 // A container's page reads its children's files for its Size fact and its
 // Delete dialog only up to a bound (ui.maxContainerFiles, 500): a series the
-// rollup counts over it is read no further -- no episode List, no MediaFile
-// Get -- its hero's Size fact falls back to the size on disk its card
+// rollup counts over it is read no further -- the data service is not
+// asked, so no episode is listed and no file read -- its hero's Size fact
+// falls back to the size on disk its card
 // carries (views.heroSize), and its Delete dialog counts from the rollup,
 // the count and the seasons' size its card carries; a series under it
 // reads one file per episode, as before. An artist's rollup counts albums,
-// not tracks, so its albums are listed and the Gets are skipped once the
+// not tracks, so the service lists its albums and reads no file once the
 // tracks' files run over the bound; its dialog, with no rollup count of
 // files at hand, names the folder alone, and its card, carrying no size,
 // gives its hero no Size fact.
@@ -652,7 +658,7 @@ func TestContainerFilesAreBoundedByTheRollup(t *testing.T) {
 	require.NotContains(t, page, `data-delete-files`, "an artist's rollup counts albums, not files, so the dialog names the folder alone")
 	require.Contains(t, page, `data-delete-folder>/data/music/Prolific<`)
 	require.Zero(t, reader.fileGets, "600 track files are over the bound")
-	require.Equal(t, 1, reader.lists, "the albums were listed once to learn that; the page's own albums table is read of the data service")
+	require.Equal(t, 2, reader.lists, "the albums were listed once to learn that, and once for the page's own albums table")
 }
 
 // BenchmarkContainerFiles times a series page's render over the fake

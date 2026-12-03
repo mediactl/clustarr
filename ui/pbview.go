@@ -67,6 +67,14 @@ func deleteMode(requested, files bool) string {
 	return "records"
 }
 
+// The phases of a season's or a volume's search the pages draw a badge
+// for, as the manager writes them.
+const (
+	seasonSearchQueued    = "Queued"
+	seasonSearchSearching = "Searching"
+	seasonSearchAnswered  = "Answered"
+)
+
 // at is a time of a message, and false for none.
 func at(ts *timestamppb.Timestamp) (time.Time, bool) {
 	if ts == nil {

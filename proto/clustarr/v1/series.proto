@@ -99,67 +99,209 @@ enum EpisodePhase {
   EPISODE_PHASE_UNMONITORED = 9;
 }
 
-// Series is one show in the library.
+// SeasonSpec is what a person set for one season of a Series.
+message SeasonSpec {
+  int32 number = 1;
+  optional bool monitored = 2;
+}
+
+// SeasonAspectRatio is the shape one season is kept in, where it is not
+// the Series'.
+message SeasonAspectRatio {
+  int32 number = 1;
+  string aspect_ratio = 2;
+}
+
+// SeriesAddOptions say what is done once with a Series that was just
+// added.
+message SeriesAddOptions {
+  // monitor is which episodes are monitored at first: "all", "future",
+  // "missing", "existing", "firstSeason", "lastSeason", "pilot", "recent",
+  // "monitorSpecials", "unmonitorSpecials", "none" or "skip".
+  string monitor = 1;
+  bool ignore_episodes_with_files = 2;
+  bool ignore_episodes_without_files = 3;
+  optional bool search_for_missing = 4;
+  optional bool search_for_cutoff_unmet = 5;
+}
+
+// Series is one show in the library: what a person set for it, what its
+// metadata provider says of it, and where it stands. Its own fields are
+// its settings.
 message Series {
   // id names the Series. It is given at creation, or made from the title
   // and the TVDB id, and never changes.
   string id = 1;
-
-  // What a person sets. tvdb_id is set at creation and never changes.
   int64 tvdb_id = 2;
   SeriesType series_type = 3;
-  bool monitored = 4;
-  // season_folder keeps each season's files in a folder of its own.
-  bool season_folder = 5;
-  EpisodeOrder episode_order = 6;
-  string quality_profile = 7;
-  string root_folder = 8;
-  string delay_profile = 9;
-  string transcode_profile = 10;
-  string subtitle_profile = 11;
-  string folder = 12;
-  repeated string tags = 13;
+  optional bool monitored = 4;
+  MonitorNewChildren monitor_new_items = 5;
+  // seasons are the seasons a person set something for; ListSeasons
+  // answers every season as it stands.
+  repeated SeasonSpec seasons = 6;
+  // aspect_ratio is the shape the Series' video is kept in ("widescreen",
+  // "fullscreen" or "any"), and aspect_ratio_fix what is done with a file
+  // of another.
+  string aspect_ratio = 7;
+  string aspect_ratio_fix = 8;
+  repeated SeasonAspectRatio season_aspect_ratios = 9;
+  optional bool season_folder = 10;
+  EpisodeOrder episode_order = 11;
+  string quality_profile = 12;
+  string root_folder = 13;
+  optional string delay_profile = 14;
+  optional string transcode_profile = 15;
+  optional string subtitle_profile = 16;
+  // folder pins the Series' folder under its root folder.
+  optional string folder = 17;
+  SeriesAddOptions add_options = 18;
+  repeated string tags = 19;
+  AddSource source = 20;
+  // artwork and season_artwork are images a person chose in place of the
+  // provider's.
+  repeated ArtworkOverride artwork = 21;
+  repeated SeasonArtworkOverride season_artwork = 22;
+  // image_set says whether a set of images is looked for of itself
+  // ("auto") or not ("none"); image_set_id pins one set.
+  string image_set = 23;
+  string image_set_id = 24;
 
-  // What the metadata provider says. Output only.
-  string title = 20;
-  string sort_title = 21;
-  int32 year = 22;
-  string overview = 23;
-  string network = 24;
-  // air_time is the time of day it airs, as its network gives it.
-  string air_time = 25;
-  int32 runtime_minutes = 26;
-  repeated string genres = 27;
-  string certification = 28;
-  // run_status is "continuing", "ended" or "upcoming".
-  string run_status = 29;
-  google.protobuf.Timestamp first_aired = 30;
-  map<string, string> external_ids = 31;
-  repeated Image images = 32;
-  google.protobuf.Timestamp metadata_refreshed_at = 33;
+  // metadata is what the Series' provider says of it. Output only.
+  SeriesMetadata metadata = 30;
 
-  // Where it stands, and its seasons. Output only.
+  // state is output only.
   SeriesState state = 40;
-  repeated Season seasons = 41;
-
   google.protobuf.Timestamp created_at = 50;
+  // version is the version read; an update that carries it is refused
+  // when the Series has changed since.
   string version = 51;
+  // uid is the Series' lasting id: what its artwork is kept under. Output
+  // only.
+  string uid = 52;
 }
 
-message SeriesState {
-  SeriesPhase phase = 1;
-  // path is the Series' folder on the media volume.
-  string path = 2;
-  int32 episode_count = 3;
-  int32 episode_file_count = 4;
-  int32 missing_episode_count = 5;
-  int32 downloading_episode_count = 6;
+// AltTitle is another title a Series is known by, for one season of scene
+// releases when it names one.
+message AltTitle {
+  string title = 1;
+  optional int32 scene_season = 2;
+}
+
+// SeasonImage is an image the provider has of one season.
+message SeasonImage {
+  int32 season = 1;
+  string type = 2;
+  string url = 3;
+  string order = 4;
+}
+
+// PlexSeasonRef is the id Plex knows one season by.
+message PlexSeasonRef {
+  int32 number = 1;
+  string id = 2;
+}
+
+// SeasonTypeRef is one order the provider numbers a Series' seasons in.
+message SeasonTypeRef {
+  string id = 1;
+  string name = 2;
+}
+
+// SeasonTitle is a season's own name, in one order of seasons.
+message SeasonTitle {
+  int32 season = 1;
+  string title = 2;
+  string original_title = 3;
+  string order = 4;
+}
+
+// SeriesMetadata is what a Series' provider says of it.
+message SeriesMetadata {
+  string title = 1;
+  string sort_title = 2;
+  string network = 3;
+  string air_time = 4;
+  string overview = 5;
+  string certification = 6;
+  string language = 7;
+  string certification_country = 8;
+  string original_language = 9;
+  int32 year = 10;
+  int32 runtime_minutes = 11;
+  // status is "continuing", "ended", "upcoming", ...
+  string status = 12;
+  repeated string genres = 13;
+  map<string, string> external_ids = 14;
+  repeated Image images = 15;
+  repeated AltTitle alternate_titles = 16;
+  google.protobuf.Timestamp refreshed_at = 17;
+  google.protobuf.Timestamp first_aired = 19;
+  repeated Rating ratings = 20;
+  string tagline = 21;
+  repeated string networks = 22;
+  repeated string studios = 23;
+  repeated string countries = 24;
+  repeated Certification certifications = 25;
+  repeated string original_genres = 26;
+  repeated string sub_genres = 27;
+  repeated string keywords = 28;
+  repeated SeasonImage season_images = 29;
+  repeated PlexSeasonRef plex_seasons = 30;
+  repeated SeasonTypeRef season_types = 31;
+  repeated SeasonTitle season_titles = 32;
+}
+
+// SeriesClassification is what the Series was classed as when it was
+// added: an anime takes the type and the profile its root folder keeps for
+// anime.
+message SeriesClassification {
+  bool anime = 1;
+  google.protobuf.Timestamp applied_at = 2;
+  string quality_profile = 3;
+  SeriesType series_type = 4;
+}
+
+// SeasonStatus is where one season stands, as the Series counts it.
+message SeasonStatus {
+  int32 number = 1;
+  bool monitored = 2;
+  optional bool applied_monitored = 3;
+  int32 episode_count = 4;
+  int32 episode_file_count = 5;
+  int64 size_bytes = 6;
   google.protobuf.Timestamp next_airing = 7;
-  google.protobuf.Timestamp previous_airing = 8;
-  google.protobuf.Timestamp last_searched_at = 9;
-  repeated Download downloads = 10;
-  bool delete_requested = 11;
-  string delete_error = 12;
+}
+
+// SeriesState is where a Series stands.
+message SeriesState {
+  repeated Condition conditions = 1;
+  SeriesClassification classification = 2;
+  SeriesPhase phase = 3;
+  // path is the Series' folder on the media volume.
+  string path = 4;
+  repeated SeasonStatus seasons = 5;
+  int32 episode_count = 6;
+  int32 episode_file_count = 7;
+  int32 missing_episode_count = 8;
+  int32 downloading_episode_count = 9;
+  DownloadPhase download_phase = 10;
+  google.protobuf.Timestamp next_airing = 11;
+  google.protobuf.Timestamp previous_airing = 12;
+  google.protobuf.Timestamp last_searched_at = 13;
+  // season_search is the search of its seasons a person asked for, in
+  // progress or last made.
+  SeasonSearchState season_search = 14;
+  repeated Artwork artwork = 15;
+  OverlayEntry overlay = 16;
+  ImageSetStatus image_set = 17;
+
+  repeated Download downloads = 30;
+  // grabs_pending is how many releases are chosen and wait out a delay.
+  int32 grabs_pending = 31;
+  bool delete_requested = 32;
+  string delete_error = 33;
+  bool delete_files = 34;
+  bool delete_add_exclusion = 35;
 }
 
 // Season is one season of a Series. It is a part of its Series, not a
@@ -179,6 +321,16 @@ message Season {
   google.protobuf.Timestamp next_airing = 9;
 }
 
+// SceneNumbering is where an episode stands in the numbering scene
+// releases use, when it differs.
+message SceneNumbering {
+  optional int32 season = 1;
+  optional int32 episode = 2;
+  optional int32 absolute = 3;
+  // unverified says the provider has not confirmed the numbering.
+  bool unverified = 4;
+}
+
 // Episode is one episode of a Series.
 message Episode {
   string id = 1;
@@ -188,40 +340,54 @@ message Episode {
   int32 season_number = 3;
   int32 episode_number = 4;
   // What a person sets.
-  bool monitored = 5;
+  optional bool monitored = 5;
 
-  // What the metadata provider says. Output only.
-  string title = 10;
-  string overview = 11;
-  google.protobuf.Timestamp air_date = 12;
-  int32 runtime_minutes = 13;
-  // absolute_number is the episode's number across the whole run, when the
-  // provider gives one.
-  optional int32 absolute_number = 14;
-  int64 tvdb_id = 15;
-  repeated Image images = 16;
-  // finale_type is "series", "season" or "midseason" for a finale.
-  string finale_type = 17;
+  // What the provider says of it. Output only.
+  int64 tvdb_id = 10;
+  string plex_id = 11;
+  string title = 12;
+  string overview = 13;
+  google.protobuf.Timestamp air_date = 14;
+  int32 runtime_minutes = 15;
+  // absolute_number is its number counted through the whole Series, as
+  // anime is numbered.
+  optional int32 absolute_number = 16;
+  SceneNumbering scene_numbering = 17;
+  // finale_type is "season", "midseason" or "series" for a finale.
+  string finale_type = 18;
+  repeated Image images = 19;
 
-  // Where it stands, and its files. Output only; a list carries the files
-  // only when asked.
-  EpisodeState state = 20;
-  repeated MediaFile files = 21;
+  // files are the episode's files, when asked for. Output only.
+  repeated MediaFile files = 30;
 
-  string version = 30;
+  // state is output only.
+  EpisodeState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+  string uid = 52;
 }
 
+// EpisodeState is where an episode stands in the pipeline.
 message EpisodeState {
-  EpisodePhase phase = 1;
-  bool has_file = 2;
-  Quality file_quality = 3;
-  bool cutoff_met = 4;
-  // cutoff_reason says why a file falls short of its cutoff.
-  string cutoff_reason = 5;
-  // wrong_language says the file's sound is not in a wanted language.
-  bool wrong_language = 6;
-  DownloadPhase download_phase = 7;
-  google.protobuf.Timestamp last_searched_at = 8;
+  repeated Condition conditions = 1;
+  EpisodePhase phase = 2;
+  bool has_file = 3;
+  Quality file_quality = 4;
+  int32 file_format_score = 5;
+  // cutoff_met says the file is as good as the quality profile asks for;
+  // cutoff_reason why it is not.
+  bool cutoff_met = 6;
+  string cutoff_reason = 7;
+  // wrong_language says the file's audio is not in a wanted language.
+  bool wrong_language = 8;
+  // active_download is the id of the download in hand for the episode.
+  optional string active_download = 9;
+  DownloadPhase download_phase = 10;
+  google.protobuf.Timestamp last_searched_at = 11;
+  google.protobuf.Timestamp last_live_search_at = 12;
+  AudioState audio = 13;
+  // grab_pending says a release is chosen and waits out its delay.
+  bool grab_pending = 20;
 }
 
 message GetSeriesRequest {

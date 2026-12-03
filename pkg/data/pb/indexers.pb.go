@@ -1556,8 +1556,10 @@ type UpdateIndexerRequest struct {
 	// indexer names it by its id and carries its settings: a setting left out
 	// is cleared.
 	Indexer *Indexer `protobuf:"bytes,1,opt,name=indexer,proto3" json:"indexer,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1885,8 +1887,10 @@ type UpdateIndexerDefinitionRequest struct {
 	// indexer_definition names it by its id and carries its settings: a setting left out
 	// is cleared.
 	IndexerDefinition *IndexerDefinition `protobuf:"bytes,1,opt,name=indexer_definition,json=indexerDefinition,proto3" json:"indexer_definition,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2214,8 +2218,10 @@ type UpdateIndexerProxyRequest struct {
 	// indexer_proxy names it by its id and carries its settings: a setting left out
 	// is cleared.
 	IndexerProxy *IndexerProxy `protobuf:"bytes,1,opt,name=indexer_proxy,json=indexerProxy,proto3" json:"indexer_proxy,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

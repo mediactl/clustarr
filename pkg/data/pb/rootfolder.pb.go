@@ -1136,8 +1136,10 @@ type UpdateRootFolderRequest struct {
 	// root_folder names the root folder by its id and carries its settings:
 	// a setting left out is cleared.
 	RootFolder *RootFolder `protobuf:"bytes,1,opt,name=root_folder,json=rootFolder,proto3" json:"root_folder,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names of
-	// their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

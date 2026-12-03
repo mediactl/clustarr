@@ -68,21 +68,21 @@ var watchable = map[string]watched{
 		if err := decodeObject(o, m); err != nil {
 			return nil, err
 		}
-		return mapping.Movie(m, nil), nil
+		return mapping.Movies.Message(m), nil
 	}},
 	"series": {gvk: seriesKind, message: func(o data.Object) (proto.Message, error) {
 		m := &catalogv1.Series{}
 		if err := decodeObject(o, m); err != nil {
 			return nil, err
 		}
-		return mapping.Series(m), nil
+		return mapping.Shows.Message(m), nil
 	}},
 	"episode": {gvk: episodeKind, message: func(o data.Object) (proto.Message, error) {
 		e := &catalogv1.Episode{}
 		if err := decodeObject(o, e); err != nil {
 			return nil, err
 		}
-		return mapping.Episode(e, nil), nil
+		return mapping.Episodes.Message(e), nil
 	}},
 	"file": {gvk: mediaFileKind, message: func(o data.Object) (proto.Message, error) {
 		f := &catalogv1.MediaFile{}

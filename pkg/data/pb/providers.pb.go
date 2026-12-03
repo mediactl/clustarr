@@ -1041,8 +1041,10 @@ type UpdateMetadataProviderRequest struct {
 	// metadata_provider names it by its id and carries its settings: a setting left out
 	// is cleared.
 	MetadataProvider *MetadataProvider `protobuf:"bytes,1,opt,name=metadata_provider,json=metadataProvider,proto3" json:"metadata_provider,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1370,8 +1372,10 @@ type UpdateSubtitleProviderRequest struct {
 	// subtitle_provider names it by its id and carries its settings: a setting left out
 	// is cleared.
 	SubtitleProvider *SubtitleProvider `protobuf:"bytes,1,opt,name=subtitle_provider,json=subtitleProvider,proto3" json:"subtitle_provider,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

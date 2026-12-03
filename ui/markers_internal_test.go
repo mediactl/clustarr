@@ -34,14 +34,14 @@ func TestFileRowListsTheFilesMarkers(t *testing.T) {
 		{Kind: catalogv1.MarkerIntro, StartMs: 228664, EndMs: 246143},
 		{Kind: catalogv1.MarkerCredits, StartMs: 3431000, EndMs: 3480000},
 	}}
-	rows, _ := fileRows("/data/media/tv/Breaking Bad", f)
-	assert.Equal(t, "intro 3:48–4:06 (TheIntroDB), credits 57:11–58:00 (TheIntroDB)", rows[0].Markers)
+	row, _ := fileRowOf("/data/media/tv/Breaking Bad", fileMsg(f))
+	assert.Equal(t, "intro 3:48–4:06 (TheIntroDB), credits 57:11–58:00 (TheIntroDB)", row.Markers)
 
 	f.Status.Markers = &catalogv1.FileMarkers{Result: catalogv1.MarkersNotFound}
-	rows, _ = fileRows("", f)
-	assert.Equal(t, "none found", rows[0].Markers)
+	row, _ = fileRowOf("", fileMsg(f))
+	assert.Equal(t, "none found", row.Markers)
 
 	f.Status.Markers = nil
-	rows, _ = fileRows("", f)
-	assert.Empty(t, rows[0].Markers)
+	row, _ = fileRowOf("", fileMsg(f))
+	assert.Empty(t, row.Markers)
 }

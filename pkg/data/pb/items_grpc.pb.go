@@ -38,6 +38,9 @@ const (
 	ItemService_RefreshItemMetadata_FullMethodName = "/clustarr.v1.ItemService/RefreshItemMetadata"
 	ItemService_DeleteItem_FullMethodName          = "/clustarr.v1.ItemService/DeleteItem"
 	ItemService_CancelItemDelete_FullMethodName    = "/clustarr.v1.ItemService/CancelItemDelete"
+	ItemService_ListItemFiles_FullMethodName       = "/clustarr.v1.ItemService/ListItemFiles"
+	ItemService_GetItemFolder_FullMethodName       = "/clustarr.v1.ItemService/GetItemFolder"
+	ItemService_ApplyImageSet_FullMethodName       = "/clustarr.v1.ItemService/ApplyImageSet"
 )
 
 // ItemServiceClient is the client API for ItemService service.
@@ -67,6 +70,24 @@ type ItemServiceClient interface {
 	// CancelItemDelete withdraws a removal that was asked for and has not
 	// been carried out, or one that was refused.
 	CancelItemDelete(ctx context.Context, in *CancelItemDeleteRequest, opts ...grpc.CallOption) (*CancelItemDeleteResponse, error)
+	// ListItemFiles lists an item's files by path: its own, and of a series,
+	// an artist, an author and a comic those of its episodes, albums, books
+	// and issues. An item with more files than the limit answers none and
+	// says so: a page that shows a thousand files shows their count.
+	ListItemFiles(ctx context.Context, in *ListItemFilesRequest, opts ...grpc.CallOption) (*ListItemFilesResponse, error)
+	// GetItemFolder says where an item's folder is: the root folder it lives
+	// under and its path below that root, which a scan of the item names.
+	// Both are empty for a kind with no folder of its own (an album, an
+	// episode, an issue, an author's book), an item with nothing on disk
+	// yet, and a folder outside its root.
+	GetItemFolder(ctx context.Context, in *GetItemFolderRequest, opts ...grpc.CallOption) (*ItemFolder, error)
+	// ApplyImageSet sets a movie's or a series' artwork from an image set: a
+	// MediUX or ThePosterDB set in Kometa's image-files format. The set's
+	// entry for the item's own provider id (its only entry when it names
+	// another) replaces the item's images of the types it has, and of a
+	// series the seasons' and episodes' it has; the item's other overrides
+	// are kept.
+	ApplyImageSet(ctx context.Context, in *ApplyImageSetRequest, opts ...grpc.CallOption) (*ApplyImageSetResponse, error)
 }
 
 type itemServiceClient struct {
@@ -117,6 +138,36 @@ func (c *itemServiceClient) CancelItemDelete(ctx context.Context, in *CancelItem
 	return out, nil
 }
 
+func (c *itemServiceClient) ListItemFiles(ctx context.Context, in *ListItemFilesRequest, opts ...grpc.CallOption) (*ListItemFilesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListItemFilesResponse)
+	err := c.cc.Invoke(ctx, ItemService_ListItemFiles_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *itemServiceClient) GetItemFolder(ctx context.Context, in *GetItemFolderRequest, opts ...grpc.CallOption) (*ItemFolder, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ItemFolder)
+	err := c.cc.Invoke(ctx, ItemService_GetItemFolder_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *itemServiceClient) ApplyImageSet(ctx context.Context, in *ApplyImageSetRequest, opts ...grpc.CallOption) (*ApplyImageSetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyImageSetResponse)
+	err := c.cc.Invoke(ctx, ItemService_ApplyImageSet_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ItemServiceServer is the server API for ItemService service.
 // All implementations must embed UnimplementedItemServiceServer
 // for forward compatibility.
@@ -144,6 +195,24 @@ type ItemServiceServer interface {
 	// CancelItemDelete withdraws a removal that was asked for and has not
 	// been carried out, or one that was refused.
 	CancelItemDelete(context.Context, *CancelItemDeleteRequest) (*CancelItemDeleteResponse, error)
+	// ListItemFiles lists an item's files by path: its own, and of a series,
+	// an artist, an author and a comic those of its episodes, albums, books
+	// and issues. An item with more files than the limit answers none and
+	// says so: a page that shows a thousand files shows their count.
+	ListItemFiles(context.Context, *ListItemFilesRequest) (*ListItemFilesResponse, error)
+	// GetItemFolder says where an item's folder is: the root folder it lives
+	// under and its path below that root, which a scan of the item names.
+	// Both are empty for a kind with no folder of its own (an album, an
+	// episode, an issue, an author's book), an item with nothing on disk
+	// yet, and a folder outside its root.
+	GetItemFolder(context.Context, *GetItemFolderRequest) (*ItemFolder, error)
+	// ApplyImageSet sets a movie's or a series' artwork from an image set: a
+	// MediUX or ThePosterDB set in Kometa's image-files format. The set's
+	// entry for the item's own provider id (its only entry when it names
+	// another) replaces the item's images of the types it has, and of a
+	// series the seasons' and episodes' it has; the item's other overrides
+	// are kept.
+	ApplyImageSet(context.Context, *ApplyImageSetRequest) (*ApplyImageSetResponse, error)
 	mustEmbedUnimplementedItemServiceServer()
 }
 
@@ -165,6 +234,15 @@ func (UnimplementedItemServiceServer) DeleteItem(context.Context, *DeleteItemReq
 }
 func (UnimplementedItemServiceServer) CancelItemDelete(context.Context, *CancelItemDeleteRequest) (*CancelItemDeleteResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CancelItemDelete not implemented")
+}
+func (UnimplementedItemServiceServer) ListItemFiles(context.Context, *ListItemFilesRequest) (*ListItemFilesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListItemFiles not implemented")
+}
+func (UnimplementedItemServiceServer) GetItemFolder(context.Context, *GetItemFolderRequest) (*ItemFolder, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetItemFolder not implemented")
+}
+func (UnimplementedItemServiceServer) ApplyImageSet(context.Context, *ApplyImageSetRequest) (*ApplyImageSetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApplyImageSet not implemented")
 }
 func (UnimplementedItemServiceServer) mustEmbedUnimplementedItemServiceServer() {}
 func (UnimplementedItemServiceServer) testEmbeddedByValue()                     {}
@@ -259,6 +337,60 @@ func _ItemService_CancelItemDelete_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ItemService_ListItemFiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListItemFilesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ItemServiceServer).ListItemFiles(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ItemService_ListItemFiles_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ItemServiceServer).ListItemFiles(ctx, req.(*ListItemFilesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ItemService_GetItemFolder_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetItemFolderRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ItemServiceServer).GetItemFolder(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ItemService_GetItemFolder_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ItemServiceServer).GetItemFolder(ctx, req.(*GetItemFolderRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ItemService_ApplyImageSet_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyImageSetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ItemServiceServer).ApplyImageSet(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ItemService_ApplyImageSet_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ItemServiceServer).ApplyImageSet(ctx, req.(*ApplyImageSetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ItemService_ServiceDesc is the grpc.ServiceDesc for ItemService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -281,6 +413,18 @@ var ItemService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CancelItemDelete",
 			Handler:    _ItemService_CancelItemDelete_Handler,
+		},
+		{
+			MethodName: "ListItemFiles",
+			Handler:    _ItemService_ListItemFiles_Handler,
+		},
+		{
+			MethodName: "GetItemFolder",
+			Handler:    _ItemService_GetItemFolder_Handler,
+		},
+		{
+			MethodName: "ApplyImageSet",
+			Handler:    _ItemService_ApplyImageSet_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

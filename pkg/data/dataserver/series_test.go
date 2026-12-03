@@ -149,12 +149,13 @@ func TestASeriesIsReadDownToItsEpisodesAndTheirFiles(t *testing.T) {
 		},
 	}))
 
-	// The Series carries its seasons: the ones it counts and the one a
-	// person set, in order.
+	// The Series' own seasons are what a person set; its seasons as they
+	// stand -- the ones it counts and the one a person set, in order -- are
+	// listed of it.
 	got, err := r.c.Series.GetSeries(ctx, &pb.GetSeriesRequest{Id: "the-wire"})
 	require.NoError(t, err)
-	assert.Equal(t, "The Wire", got.GetTitle())
-	require.Len(t, got.GetSeasons(), 3)
+	assert.Equal(t, "The Wire", got.GetMetadata().GetTitle())
+	require.Len(t, got.GetState().GetSeasons(), 2)
 	seasons, err := r.c.Series.ListSeasons(ctx, &pb.ListSeasonsRequest{Series: "the-wire"})
 	require.NoError(t, err)
 	require.Len(t, seasons.GetSeasons(), 3)
@@ -234,7 +235,7 @@ func TestASeriesIsReadDownToItsEpisodesAndTheirFiles(t *testing.T) {
 
 	// An episode's monitoring is what a person sets of it: the row's spec,
 	// its status left as the loop wrote it.
-	changed, err := r.c.Series.UpdateEpisode(ctx, &pb.UpdateEpisodeRequest{Episode: &pb.Episode{Id: first, Monitored: false, Title: "ignored"}})
+	changed, err := r.c.Series.UpdateEpisode(ctx, &pb.UpdateEpisodeRequest{Episode: &pb.Episode{Id: first, Monitored: ptr.To(false), Title: "ignored"}})
 	require.NoError(t, err)
 	assert.False(t, changed.GetMonitored())
 	assert.Equal(t, "Chapter 1.1", changed.GetTitle())
@@ -242,7 +243,7 @@ func TestASeriesIsReadDownToItsEpisodesAndTheirFiles(t *testing.T) {
 	require.NoError(t, r.api.Get(ctx, types.NamespacedName{Namespace: ns, Name: first}, &e))
 	assert.False(t, ptr.Deref(e.Spec.Monitored, true))
 	assert.Equal(t, catalogv1.EpisodePhaseImported, e.Status.Phase)
-	_, err = r.c.Series.UpdateEpisode(ctx, &pb.UpdateEpisodeRequest{Episode: &pb.Episode{Id: first, Monitored: true, Version: "1"}})
+	_, err = r.c.Series.UpdateEpisode(ctx, &pb.UpdateEpisodeRequest{Episode: &pb.Episode{Id: first, Monitored: ptr.To(true), Version: "1"}})
 	assert.Equal(t, codes.Aborted, status.Code(err), "an update read at an older version is refused: %v", err)
 	_, err = r.c.Series.UpdateEpisode(ctx, &pb.UpdateEpisodeRequest{Episode: &pb.Episode{Id: "nothing"}})
 	assert.Equal(t, codes.NotFound, status.Code(err), "%v", err)
@@ -315,8 +316,9 @@ func TestASeriesIsAddedChangedAndRemovedThroughItsService(t *testing.T) {
 
 	made, err := r.c.Series.CreateSeries(ctx, &pb.CreateSeriesRequest{
 		Series: &pb.Series{
-			Title: "The Wire", TvdbId: 79126, Monitored: true, SeasonFolder: true, QualityProfile: "hd", RootFolder: "tv",
-			SeriesType: pb.SeriesType_SERIES_TYPE_STANDARD, SubtitleProfile: "english",
+			Metadata: &pb.SeriesMetadata{Title: "The Wire"}, TvdbId: 79126, Monitored: ptr.To(true), SeasonFolder: ptr.To(true),
+			QualityProfile: "hd", RootFolder: "tv",
+			SeriesType: pb.SeriesType_SERIES_TYPE_STANDARD, SubtitleProfile: ptr.To("english"),
 		},
 		SearchOnAdd: true,
 	})
@@ -329,17 +331,22 @@ func TestASeriesIsAddedChangedAndRemovedThroughItsService(t *testing.T) {
 		AddOptions: catalogv1.SeriesAddOptions{SearchForMissing: ptr.To(true)},
 	}, r.show(id).Spec)
 
-	_, err = r.c.Series.CreateSeries(ctx, &pb.CreateSeriesRequest{Series: &pb.Series{Title: "The Wire", TvdbId: 79126, QualityProfile: "hd", RootFolder: "tv"}})
+	_, err = r.c.Series.CreateSeries(ctx, &pb.CreateSeriesRequest{Series: &pb.Series{Metadata: &pb.SeriesMetadata{Title: "The Wire"}, TvdbId: 79126, QualityProfile: "hd", RootFolder: "tv"}})
 	assert.Equal(t, codes.AlreadyExists, status.Code(err), "%v", err)
-	_, err = r.c.Series.CreateSeries(ctx, &pb.CreateSeriesRequest{Series: &pb.Series{Id: "x", TvdbId: 1, Seasons: []*pb.Season{{Number: 1}}}})
-	assert.Equal(t, codes.InvalidArgument, status.Code(err), "seasons are output only: %v", err)
-	_, err = r.c.Series.CreateSeries(ctx, &pb.CreateSeriesRequest{Series: &pb.Series{Id: "x", Title: "X"}})
+	// What only a controller writes makes nothing of a new Series; the
+	// seasons a person sets are its settings.
+	stated, err := r.c.Series.CreateSeries(ctx, &pb.CreateSeriesRequest{Series: &pb.Series{
+		Id: "x", TvdbId: 1, Seasons: []*pb.SeasonSpec{{Number: 1, Monitored: ptr.To(false)}}, State: &pb.SeriesState{EpisodeCount: 3}}})
+	require.NoError(t, err)
+	assert.Zero(t, stated.GetState().GetEpisodeCount(), "a state is output only")
+	assert.Equal(t, []catalogv1.SeasonSpec{{Number: 1, Monitored: ptr.To(false)}}, r.show("x").Spec.Seasons)
+	_, err = r.c.Series.CreateSeries(ctx, &pb.CreateSeriesRequest{Series: &pb.Series{Id: "y", Metadata: &pb.SeriesMetadata{Title: "X"}}})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "no TVDB id: %v", err)
 	_, err = r.c.Series.CreateSeries(ctx, &pb.CreateSeriesRequest{Series: &pb.Series{TvdbId: 2}})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "no id and no title to make one from: %v", err)
 
 	changed, err := r.c.Series.UpdateSeries(ctx, &pb.UpdateSeriesRequest{
-		Series:     &pb.Series{Id: id, Monitored: false, SeriesType: pb.SeriesType_SERIES_TYPE_ANIME, RootFolder: "ignored", SubtitleProfile: ""},
+		Series:     &pb.Series{Id: id, Monitored: ptr.To(false), SeriesType: pb.SeriesType_SERIES_TYPE_ANIME, RootFolder: "ignored"},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored", "series_type", "subtitle_profile"}},
 	})
 	require.NoError(t, err)
@@ -349,12 +356,11 @@ func TestASeriesIsAddedChangedAndRemovedThroughItsService(t *testing.T) {
 	assert.Equal(t, catalogv1.SeriesTypeAnime, m.Spec.SeriesType)
 	assert.Equal(t, "tv", m.Spec.RootFolderRef, "a field outside the mask is left as it was")
 	assert.Nil(t, m.Spec.SubtitleProfileRef, "a reference set to nothing is cleared")
-	_, err = r.c.Series.UpdateSeries(ctx, &pb.UpdateSeriesRequest{Series: &pb.Series{Id: id}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"series_type"}}})
-	assert.Equal(t, codes.InvalidArgument, status.Code(err), "a type is set to a type: %v", err)
-	_, err = r.c.Series.UpdateSeries(ctx, &pb.UpdateSeriesRequest{Series: &pb.Series{Id: id, Title: "Cold"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}})
-	assert.Equal(t, codes.InvalidArgument, status.Code(err), "a title is the provider's: %v", err)
 	_, err = r.c.Series.UpdateSeries(ctx, &pb.UpdateSeriesRequest{
-		Series: &pb.Series{Id: id, Monitored: true, Version: "1"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored"}},
+		Series: &pb.Series{Id: id, Metadata: &pb.SeriesMetadata{Title: "Cold"}}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"metadata"}}})
+	assert.Equal(t, codes.InvalidArgument, status.Code(err), "its metadata is the provider's: %v", err)
+	_, err = r.c.Series.UpdateSeries(ctx, &pb.UpdateSeriesRequest{
+		Series: &pb.Series{Id: id, Monitored: ptr.To(true), Version: "1"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored"}},
 	})
 	assert.Equal(t, codes.Aborted, status.Code(err), "an update read at an older version is refused: %v", err)
 

@@ -26,9 +26,7 @@ import (
 	"time"
 
 	"github.com/a-h/templ"
-	"k8s.io/apimachinery/pkg/types"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
@@ -106,7 +104,7 @@ func (s *Server) handleRowsBulk(w http.ResponseWriter, r *http.Request) {
 	case len(refs) > maxBulkItems:
 		s.finishActionWith(w, r, fmt.Errorf("%w: %d rows selected, at most %d at once", actions.ErrInvalid, len(refs), maxBulkItems), "")
 		return
-	case s.opts.Reader == nil:
+	case s.opts.Data == nil:
 		s.finishActionWith(w, r, actions.ErrNoWriter, "")
 		return
 	}
@@ -180,12 +178,13 @@ func (s *Server) handleRowsBulk(w http.ResponseWriter, r *http.Request) {
 // childOf reads the child ns/name and the name of the container it
 // belongs to.
 func (s *Server) childOf(ctx context.Context, ns string, kind mediakind.Kind, name string) (any, string, error) {
-	key := types.NamespacedName{Namespace: ns, Name: name}
 	switch kind {
 	case mediakind.Episode:
-		var o catalogv1.Episode
-		err := s.opts.Reader.Get(ctx, key, &o)
-		return &o, o.Spec.SeriesRef, err
+		o, ok := s.getEpisode(ctx, name)
+		if !ok {
+			return nil, "", fmt.Errorf("%w: episode %s", actions.ErrNotFound, name)
+		}
+		return o, o.GetSeries(), nil
 	case mediakind.Album:
 		// An album is read of the data service, as its pages read it.
 		o, ok := s.getAlbum(ctx, name)
@@ -200,9 +199,11 @@ func (s *Server) childOf(ctx context.Context, ns string, kind mediakind.Kind, na
 		}
 		return o, o.GetAuthor(), nil
 	case mediakind.Issue:
-		var o catalogv1.Issue
-		err := s.opts.Reader.Get(ctx, key, &o)
-		return &o, o.Spec.ComicRef, err
+		o, ok := s.getIssue(ctx, name)
+		if !ok {
+			return nil, "", fmt.Errorf("%w: issue %s", actions.ErrNotFound, name)
+		}
+		return o, o.GetComic(), nil
 	}
 	return nil, "", fmt.Errorf("%w: %s rows are not selectable", actions.ErrInvalid, kind)
 }
@@ -241,14 +242,14 @@ func (s *Server) bulkMonitor(ctx context.Context, ns string, kind mediakind.Kind
 // monitored or not.
 func setRowMonitored(obj any, monitored bool) {
 	switch o := obj.(type) {
-	case *catalogv1.Episode:
-		o.Spec.Monitored = &monitored
+	case *pb.Episode:
+		o.Monitored = &monitored
 	case *pb.Album:
 		o.Monitored = &monitored
 	case *pb.Book:
 		o.Monitored = &monitored
-	case *catalogv1.Issue:
-		o.Spec.Monitored = &monitored
+	case *pb.Issue:
+		o.Monitored = &monitored
 	}
 }
 
@@ -262,18 +263,18 @@ func (s *Server) bulkSearch(ctx context.Context, ns string, containerKind mediak
 	volume := false
 	switch containerKind {
 	case mediakind.Series:
-		all, err := s.listEpisodes(ctx, ns, container)
+		all, err := s.listEpisodes(ctx, container, nil, false)
 		if err != nil {
 			return "", []error{err}
 		}
 		total := map[int32]int{}
-		for i := range all {
-			total[all[i].Spec.SeasonNumber]++
+		for _, ep := range all {
+			total[ep.GetSeasonNumber()]++
 		}
 		picked := map[int32][]string{}
 		for _, row := range rows {
-			ep := row.obj.(*catalogv1.Episode)
-			picked[ep.Spec.SeasonNumber] = append(picked[ep.Spec.SeasonNumber], row.name)
+			ep := row.obj.(*pb.Episode)
+			picked[ep.GetSeasonNumber()] = append(picked[ep.GetSeasonNumber()], row.name)
 		}
 		for n, names := range picked {
 			if len(names) > 1 && len(names) == total[n] {
@@ -283,7 +284,7 @@ func (s *Server) bulkSearch(ctx context.Context, ns string, containerKind mediak
 			}
 		}
 	case mediakind.Comic:
-		all, err := s.listIssues(ctx, ns, container)
+		all, err := s.listIssues(ctx, container)
 		if err != nil {
 			return "", []error{err}
 		}
@@ -326,14 +327,14 @@ func (s *Server) bulkSearch(ctx context.Context, ns string, containerKind mediak
 // rowView is a child's row as its container's page draws it.
 func (s *Server) rowView(ctx context.Context, ns string, obj any, now time.Time) templ.Component {
 	switch o := obj.(type) {
-	case *catalogv1.Episode:
-		return views.EpisodeRowView(episodeRow(o, s.episodeFile(ctx, o), now))
+	case *pb.Episode:
+		return views.EpisodeRowView(episodeRow(ns, o, now))
 	case *pb.Album:
 		return views.AlbumRowView(albumTableRow(ns, o, now))
 	case *pb.Book:
 		return views.BookRowView(bookRow(ns, o, now))
-	case *catalogv1.Issue:
-		return views.IssueRowView(issueRow(o, now))
+	case *pb.Issue:
+		return views.IssueRowView(issueRow(ns, o, now))
 	}
 	return nil
 }

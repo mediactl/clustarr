@@ -44,6 +44,13 @@ type Data struct {
 	Searches    pb.SearchServiceClient
 	RootFolders pb.RootFolderServiceClient
 	Series      pb.SeriesServiceClient
+	Movies      pb.MovieServiceClient
+	Artists     pb.ArtistServiceClient
+	Albums      pb.AlbumServiceClient
+	Authors     pb.AuthorServiceClient
+	Books       pb.BookServiceClient
+	Audiobooks  pb.AudiobookServiceClient
+	Comics      pb.ComicServiceClient
 
 	IptvProviders pb.IptvProviderServiceClient
 	IptvChannels  pb.IptvChannelServiceClient
@@ -65,6 +72,8 @@ func DataOf(c *dataclient.Client) Data {
 	}
 	return Data{
 		Downloads: c.Downloads, Items: c.Items, Searches: c.Searches, RootFolders: c.RootFolders, Series: c.Series,
+		Movies: c.Movies, Artists: c.Artists, Albums: c.Albums, Authors: c.Authors, Books: c.Books,
+		Audiobooks: c.Audiobooks, Comics: c.Comics,
 		IptvProviders: c.IptvProviders, IptvChannels: c.IptvChannels,
 		QualityProfiles: c.QualityProfiles, Indexers: c.Indexers, DownloadClients: c.DownloadClients,
 		MetadataProviders: c.MetadataProviders, SubtitleProviders: c.SubtitleProviders,

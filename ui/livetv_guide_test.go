@@ -131,7 +131,7 @@ func TestGuidePageDrawsTheTilesAroundNow(t *testing.T) {
 	rows := regexp.MustCompile(`data-guide-channel="([0-9.]+)"`).FindAllStringSubmatch(body, -1)
 	require.Len(t, rows, 2)
 	assert.Equal(t, []string{"1001", "1002"}, []string{rows[0][1], rows[1][1]})
-	requireTag(t, body, `src="`+projection.LogoPath(tvKey, "https://epg.example/espn.png")+`"`)
+	requireTag(t, body, `src="`+projection.LogoPath(projection.ProviderKey(tvKey), "https://epg.example/espn.png")+`"`)
 	requireTag(t, body, `id="guide-now"`)
 
 	// The filter redraws the guide alone, never its own form (2026-11-17):

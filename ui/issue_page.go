@@ -23,9 +23,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/views"
@@ -66,57 +64,57 @@ func (s *Server) renderIssuePage(w http.ResponseWriter, r *http.Request, preload
 // profile, publisher, language, genres and provider links, and the issues
 // either side of it.
 func (s *Server) issuePage(ctx context.Context, ns, name string) (views.IssueView, bool) {
-	var iss catalogv1.Issue
-	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &iss) {
+	iss, ok := s.getIssue(ctx, name)
+	if !ok {
 		return views.IssueView{}, false
 	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Comic), iss.Spec.ComicRef)
+	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Comic), iss.GetComic())
 	if !ok {
 		return views.IssueView{}, false
 	}
 	v := views.IssueView{
 		Detail:       views.Detail{Item: item, ShowFiles: true},
-		Row:          issueRow(&iss, time.Now()),
-		CutoffReason: iss.Status.CutoffReason,
-		Credits:      issueCredits(iss.Status.Credits),
-		Cover:        s.searchArt.URL(iss.Status.CoverURL),
+		Row:          issueRow(ns, iss, time.Now()),
+		CutoffReason: iss.GetState().GetCutoffReason(),
+		Credits:      issueCredits(iss.GetCredits()),
+		Cover:        s.searchArt.URL(iss.GetCoverUrl()),
 	}
 	folder := ""
-	var co catalogv1.Comic
-	if s.getObject(ctx, item.Ref, &co) {
-		folder = co.Status.Path
+	co, _ := s.getComic(ctx, item.Ref.Name)
+	if co != nil {
+		folder = co.GetState().GetPath()
 		v.Path = folder
-		v.Backdrop = backdropArt(mediakind.Comic, co.GetUID(), co.Status.Artwork)
-		v.ComicLinks = captionedLinks(comicLinks(&co), "comic")
-		if md := co.Status.Metadata; md != nil {
-			v.Publisher, v.Genres, v.Language = md.Publisher, md.Genres, languageName(md.OriginalLanguage)
+		v.Backdrop, _ = art(mediakind.Comic, co.GetUid(), co.GetState().GetArtwork(), artFanart)
+		v.ComicLinks = captionedLinks(comicLinks(co), "comic")
+		if md := co.GetMetadata(); md != nil {
+			v.Publisher, v.Genres, v.Language = md.GetPublisher(), md.GetGenres(), languageName(md.GetOriginalLanguage())
 		}
 	}
-	// The issue's own over its comic's: the overview is the issue's.
-	v.Overview, v.Links = iss.Status.Overview, issueLinks(&iss, &co)
-	if f := s.issueFile(ctx, &iss); f != nil {
-		v.Files, v.Extras = fileRows(folder, f)
-		v.Path = filepath.Dir(f.Spec.Path)
+	v.Overview, v.Links = iss.GetOverview(), issueLinks(iss, co)
+	if f := issueFile(iss); f != nil {
+		row, extras := fileRowOf(folder, f)
+		v.Files, v.Extras = []views.FileRow{row}, extras
+		v.Path = filepath.Dir(f.GetPath())
 	}
-	v.Prev, v.Next = s.issueNeighbours(ctx, &iss)
+	v.Prev, v.Next = s.issueNeighbours(ctx, ns, iss)
 	return v, true
 }
 
 // issueLinks are the issue's own provider pages: its ComicVine issue page
 // (status.sourceIDs' comicvine id, else the source id of a ComicVine comic)
 // and its MangaDex chapter.
-func issueLinks(iss *catalogv1.Issue, co *catalogv1.Comic) []views.Link {
+func issueLinks(iss *pb.Issue, co *pb.Comic) []views.Link {
 	var links []views.Link
-	cv := iss.Status.SourceIDs["comicvine"]
-	if cv == "" && co.Spec.Source == catalogv1.ComicSourceComicVine {
-		cv = iss.Status.SourceID
+	cv := iss.GetSourceIds()["comicvine"]
+	if cv == "" && co.GetSource() == "comicvine" {
+		cv = iss.GetSourceId()
 	}
 	if cv != "" {
 		links = append(links, views.Link{Label: "ComicVine", Href: "https://comicvine.gamespot.com/issue/" + comicVineGUID("4000", cv) + "/", Provider: views.ProviderComicVine})
 	}
-	md := iss.Status.SourceIDs["mangadex"]
-	if md == "" && co.Spec.Source == catalogv1.ComicSourceMangaDex {
-		md = iss.Status.SourceID
+	md := iss.GetSourceIds()["mangadex"]
+	if md == "" && co.GetSource() == "mangadex" {
+		md = iss.GetSourceId()
 	}
 	if md != "" {
 		links = append(links, views.Link{Label: "MangaDex", Href: "https://mangadex.org/chapter/" + md, Provider: views.ProviderMangaDex})
@@ -137,23 +135,23 @@ func captionedLinks(parent []views.Link, caption string) []views.Link {
 
 // issueNeighbours are the pages of the issues either side of iss in its
 // comic, in the number order the comic's page lists them.
-func (s *Server) issueNeighbours(ctx context.Context, iss *catalogv1.Issue) (prev, next string) {
-	issues, err := s.listIssues(ctx, iss.Namespace, iss.Spec.ComicRef)
+func (s *Server) issueNeighbours(ctx context.Context, ns string, iss *pb.Issue) (prev, next string) {
+	issues, err := s.listIssues(ctx, iss.GetComic())
 	if err != nil {
 		logging.FromContext(ctx).Error("list issues for an issue's neighbours", "err", err)
 		return "", ""
 	}
 	sortIssues(issues)
-	url := func(i *catalogv1.Issue) string { return views.IssueRow{Namespace: i.Namespace, Name: i.Name}.URL() }
+	url := func(i *pb.Issue) string { return views.IssueRow{Namespace: ns, Name: i.GetId()}.URL() }
 	for i := range issues {
-		if issues[i].Name != iss.Name {
+		if issues[i].GetId() != iss.GetId() {
 			continue
 		}
 		if i > 0 {
-			prev = url(&issues[i-1])
+			prev = url(issues[i-1])
 		}
 		if i+1 < len(issues) {
-			next = url(&issues[i+1])
+			next = url(issues[i+1])
 		}
 		break
 	}

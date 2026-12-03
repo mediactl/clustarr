@@ -25,6 +25,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -38,12 +39,12 @@ func TestSeasonCountsReadTheEpisodesAsTheirRows(t *testing.T) {
 	aired := metav1.NewTime(now.AddDate(0, -1, 0))
 	future := metav1.NewTime(now.AddDate(0, 1, 0))
 	off := false
-	ep := func(season int32, st catalogv1.EpisodeStatus, monitored *bool) catalogv1.Episode {
+	ep := func(season int32, st catalogv1.EpisodeStatus, monitored *bool) *pb.Episode {
 		e := catalogv1.Episode{}
 		e.Spec.SeasonNumber, e.Spec.Monitored, e.Status = season, monitored, st
-		return e
+		return episodeMsg(&e, nil)
 	}
-	episodes := []catalogv1.Episode{
+	episodes := []*pb.Episode{
 		ep(1, catalogv1.EpisodeStatus{AirDate: &aired, HasFile: true}, nil),
 		ep(1, catalogv1.EpisodeStatus{AirDate: &aired}, nil),
 		ep(1, catalogv1.EpisodeStatus{AirDate: &aired, Phase: catalogv1.EpisodePhaseDownloading}, nil),

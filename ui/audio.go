@@ -20,7 +20,7 @@ package ui
 import (
 	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -37,26 +37,26 @@ var graftLabels = map[string]string{
 // its episode row: the dubs it lacks and what the graft is doing about
 // them, or that a dub was grafted in; nothing when there is nothing to say.
 // A failure's reason is the note's tooltip.
-func audioNote(a *catalogv1.AudioState) views.AudioNote {
+func audioNote(a *pb.AudioState) views.AudioNote {
 	if a == nil {
 		return views.AudioNote{}
 	}
-	if len(a.Missing) == 0 {
-		if a.Graft == "done" {
+	if len(a.GetMissing()) == 0 {
+		if a.GetGraft() == "done" {
 			// status.audio does not say which wanted language is the
 			// original, so the note does not guess which is the dub.
 			return views.AudioNote{Text: "dub grafted"}
 		}
 		return views.AudioNote{}
 	}
-	langs := strings.Join(a.Missing, ", ")
-	label, grafts := graftLabels[a.Graft]
+	langs := strings.Join(a.GetMissing(), ", ")
+	label, grafts := graftLabels[a.GetGraft()]
 	if !grafts {
 		return views.AudioNote{Text: "no " + langs + " audio", Warn: true}
 	}
-	n := views.AudioNote{Text: "no " + langs + " dub · " + label, Warn: a.Graft == "failed"}
-	if a.Graft == "failed" {
-		n.Title = a.Reason
+	n := views.AudioNote{Text: "no " + langs + " dub · " + label, Warn: a.GetGraft() == "failed"}
+	if a.GetGraft() == "failed" {
+		n.Title = a.GetReason()
 	}
 	return n
 }

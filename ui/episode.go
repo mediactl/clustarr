@@ -24,9 +24,6 @@ import (
 	"slices"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/rankscore"
@@ -212,30 +209,29 @@ func (s *Server) renderSearchPanel(w http.ResponseWriter, r *http.Request, p vie
 // view on its Details tab. False when the episode, its series' card or the
 // reader is missing.
 func (s *Server) episodeDetail(ctx context.Context, ns, name string) (views.EpisodeDetail, bool) {
-	var ep catalogv1.Episode
-	if !s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: name}, &ep) {
-		return views.EpisodeDetail{}, false
-	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Series), ep.Spec.SeriesRef)
+	ep, ok := s.getEpisode(ctx, name)
 	if !ok {
 		return views.EpisodeDetail{}, false
 	}
-	mf := s.episodeFile(ctx, &ep)
+	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Series), ep.GetSeries())
+	if !ok {
+		return views.EpisodeDetail{}, false
+	}
 	d := views.EpisodeDetail{
-		Row:         episodeRow(&ep, mf, time.Now()),
+		Row:         episodeRow(ns, ep, time.Now()),
 		SeriesTitle: item.Title,
 		SeriesURL:   views.DetailPath(item),
-		Overview:    ep.Status.Overview,
-		Runtime:     runtimeLabel(ep.Status.RuntimeMinutes),
+		Overview:    ep.GetOverview(),
+		Runtime:     runtimeLabel(ep.GetRuntimeMinutes()),
 		Tab:         "details",
 	}
-	if mf != nil {
+	if mf := episodeFile(ep); mf != nil {
 		folder := ""
-		if series, ok := s.getSeries(ctx, item.Ref); ok {
-			folder = series.Status.Path
+		if series, ok := s.getSeries(ctx, item.Ref.Name); ok {
+			folder = series.GetState().GetPath()
 		}
-		rows, _ := fileRows(folder, mf)
-		d.File = &rows[0]
+		row, _ := fileRowOf(folder, mf)
+		d.File = &row
 	}
 	return d, true
 }
@@ -253,7 +249,7 @@ func (s *Server) searchPanelFor(ctx context.Context, ns string, search *pb.Searc
 }
 
 // The words the search controller says a search's state in, as the panel
-// names them (catalogv1.SearchPhaseFailed and the two conditions, which
+// names them (the Failed phase and the two conditions, which
 // TestThePanelNamesASearchAsItsControllerDoes holds these to).
 const (
 	searchFailed          = "Failed"

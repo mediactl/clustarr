@@ -24,12 +24,11 @@ import (
 	"sync"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // liveTVStore reads the tuner's objects in the clustarr-livetv store for
@@ -123,8 +122,8 @@ type playlistView struct {
 }
 
 // Playlist is key's playlist; false before the tuner stored one.
-func (l *liveTVStore) Playlist(ctx context.Context, key types.NamespacedName) (*playlistView, bool) {
-	v, ok := l.read(ctx, livetvstore.PlaylistObject(key), func(r io.Reader) (any, error) {
+func (l *liveTVStore) Playlist(ctx context.Context, key projection.ProviderKey) (*playlistView, bool) {
+	v, ok := l.read(ctx, livetvstore.PlaylistObjectOf(key.Namespace, key.Name), func(r io.Reader) (any, error) {
 		var pl livetvstore.Playlist
 		if err := livetvstore.Decode(r, &pl); err != nil {
 			return nil, err
@@ -157,8 +156,8 @@ type guideChannelsView struct {
 
 // GuideChannels is key's guide channels; false before the tuner stored
 // them.
-func (l *liveTVStore) GuideChannels(ctx context.Context, key types.NamespacedName) (*guideChannelsView, bool) {
-	v, ok := l.read(ctx, livetvstore.GuideChannelsObject(key), func(r io.Reader) (any, error) {
+func (l *liveTVStore) GuideChannels(ctx context.Context, key projection.ProviderKey) (*guideChannelsView, bool) {
+	v, ok := l.read(ctx, livetvstore.GuideChannelsObjectOf(key.Namespace, key.Name), func(r io.Reader) (any, error) {
 		var cs []livetvstore.GuideChannel
 		if err := livetvstore.Decode(r, &cs); err != nil {
 			return nil, err
@@ -183,8 +182,8 @@ type guideView struct {
 }
 
 // GuideIndex is key's guide index; false before the tuner stored one.
-func (l *liveTVStore) GuideIndex(ctx context.Context, key types.NamespacedName) (*guideView, bool) {
-	v, ok := l.read(ctx, livetvstore.GuideIndexObject(key), func(r io.Reader) (any, error) {
+func (l *liveTVStore) GuideIndex(ctx context.Context, key projection.ProviderKey) (*guideView, bool) {
+	v, ok := l.read(ctx, livetvstore.GuideIndexObjectOf(key.Namespace, key.Name), func(r io.Reader) (any, error) {
 		var ix livetvstore.GuideIndex
 		if err := livetvstore.Decode(r, &ix); err != nil {
 			return nil, err
@@ -208,8 +207,8 @@ func (l *liveTVStore) GuideIndex(ctx context.Context, key types.NamespacedName) 
 
 // PlexLineup is key's Plex lineup (spec.plexGuide), for the Plex station
 // picker; false before the tuner stored one.
-func (l *liveTVStore) PlexLineup(ctx context.Context, key types.NamespacedName) (*plexguide.Lineup, bool) {
-	v, ok := l.read(ctx, livetvstore.PlexLineupObject(key), func(r io.Reader) (any, error) {
+func (l *liveTVStore) PlexLineup(ctx context.Context, key projection.ProviderKey) (*plexguide.Lineup, bool) {
+	v, ok := l.read(ctx, livetvstore.PlexLineupObjectOf(key.Namespace, key.Name), func(r io.Reader) (any, error) {
 		var lu plexguide.Lineup
 		if err := livetvstore.Decode(r, &lu); err != nil {
 			return nil, err
@@ -225,8 +224,8 @@ func (l *liveTVStore) PlexLineup(ctx context.Context, key types.NamespacedName) 
 // LineupPlan is key's lineup plan (spec.lineup), as the lineup controller
 // stored it last: the Channels page's dry-run banner and the playlist
 // pane's categories; false before the controller stored one.
-func (l *liveTVStore) LineupPlan(ctx context.Context, key types.NamespacedName) (*livetvstore.LineupPlan, bool) {
-	v, ok := l.read(ctx, livetvstore.LineupPlanObject(key), func(r io.Reader) (any, error) {
+func (l *liveTVStore) LineupPlan(ctx context.Context, key projection.ProviderKey) (*livetvstore.LineupPlan, bool) {
+	v, ok := l.read(ctx, livetvstore.LineupPlanObjectOf(key.Namespace, key.Name), func(r io.Reader) (any, error) {
 		var lp livetvstore.LineupPlan
 		if err := livetvstore.Decode(r, &lp); err != nil {
 			return nil, err

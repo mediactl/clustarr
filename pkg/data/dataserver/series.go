@@ -25,13 +25,13 @@ import (
 	"google.golang.org/grpc/status"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/utils/ptr"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/pkg/names"
 )
 
 var (
@@ -51,13 +51,26 @@ type seriesService struct {
 	*Server
 }
 
+// shows is the Series as every item is served, and episodes its episodes,
+// each read with its file.
+var (
+	shows = item[catalogv1.Series, *catalogv1.Series, *pb.Series]{
+		settings: settingsOf(mapping.Shows), media: commonv1.MediaKindSeries,
+		name:        mapping.SeriesName,
+		searchOnAdd: func(m *catalogv1.Series) { m.Spec.AddOptions.SearchForMissing = ptr.To(true) },
+	}
+	episodes = item[catalogv1.Episode, *catalogv1.Episode, *pb.Episode]{
+		settings: settingsOf(mapping.Episodes), media: commonv1.MediaKindEpisode,
+		files: func(e *catalogv1.Episode) []string { return one(e.Status.FileRef) },
+		join: func(e *catalogv1.Episode, p *pb.Episode, file func(string) *pb.MediaFile) {
+			p.Files = every(one(e.Status.FileRef), file)
+		},
+	}
+)
+
 // GetSeries implements clustarr.v1.SeriesService.
 func (s seriesService) GetSeries(ctx context.Context, req *pb.GetSeriesRequest) (*pb.Series, error) {
-	var m catalogv1.Series
-	if err := s.read(ctx, seriesKind, req.GetId(), &m); err != nil {
-		return nil, refusal(err)
-	}
-	return mapping.Series(&m), nil
+	return shows.get(ctx, s.Server, req.GetId())
 }
 
 func seriesQuery(namespace string, req *pb.ListSeriesRequest) (data.Query, error) {
@@ -118,7 +131,7 @@ func (s seriesService) ListSeries(ctx context.Context, req *pb.ListSeriesRequest
 		if err := decodeObject(o, m); err != nil {
 			return err
 		}
-		resp.Series = append(resp.Series, mapping.Series(m))
+		resp.Series = append(resp.Series, mapping.Shows.Message(m))
 		return nil
 	})
 	if err != nil {
@@ -128,54 +141,26 @@ func (s seriesService) ListSeries(ctx context.Context, req *pb.ListSeriesRequest
 	return resp, nil
 }
 
-// CreateSeries implements clustarr.v1.SeriesService.
+// CreateSeries implements clustarr.v1.SeriesService: a Series of the
+// message's settings, named for its title and its TVDB id when it names no
+// id.
 func (s seriesService) CreateSeries(ctx context.Context, req *pb.CreateSeriesRequest) (*pb.Series, error) {
-	p := req.GetSeries()
-	if p == nil {
-		return nil, status.Error(codes.InvalidArgument, "the request carries no series")
+	if req.GetSeries().GetTvdbId() <= 0 {
+		return nil, status.Error(codes.InvalidArgument, "a series is added by its TVDB id")
 	}
-	name := p.GetId()
-	if name == "" {
-		if p.GetTitle() == "" {
-			return nil, status.Error(codes.InvalidArgument, "a new series names its id, or the title its id is made from")
-		}
-		name = names.Series(p.GetTitle(), p.GetTvdbId())
-	}
-	m, err := mapping.NewSeries(p, s.namespace, name)
-	if err != nil {
-		return nil, refusal(err)
-	}
-	if req.GetSearchOnAdd() {
-		m.Spec.AddOptions.SearchForMissing = new(true)
-	}
-	if err := s.create(ctx, seriesKind, m); err != nil {
-		return nil, refusal(err)
-	}
-	return mapping.Series(m), nil
+	return shows.create(ctx, s.Server, req.GetSeries(), req.GetSearchOnAdd())
 }
 
-func (s seriesService) patched(ctx context.Context, id string, patch []byte, err error) (*pb.Series, error) {
-	if err != nil {
-		return nil, refusal(err)
-	}
-	var m catalogv1.Series
-	if err := s.patch(ctx, seriesKind, id, patch, &m); err != nil {
-		return nil, refusal(err)
-	}
-	return mapping.Series(&m), nil
-}
-
-// UpdateSeries implements clustarr.v1.SeriesService.
+// UpdateSeries implements clustarr.v1.SeriesService: the Series' settings
+// set to the message's, or the ones its mask names.
 func (s seriesService) UpdateSeries(ctx context.Context, req *pb.UpdateSeriesRequest) (*pb.Series, error) {
-	patch, err := mapping.SeriesPatch(req.GetSeries(), req.GetUpdateMask().GetPaths())
-	return s.patched(ctx, req.GetSeries().GetId(), patch, err)
+	return shows.update(ctx, s.Server, req.GetSeries(), req.GetUpdateMask().GetPaths())
 }
 
-// DeleteSeries implements clustarr.v1.SeriesService: it asks for the
-// removal, which the library-delete controller carries out.
+// DeleteSeries implements clustarr.v1.SeriesService: the request the
+// library-delete controller carries out.
 func (s seriesService) DeleteSeries(ctx context.Context, req *pb.DeleteSeriesRequest) (*pb.DeleteSeriesResponse, error) {
-	patch, err := mapping.DeletePatch(req.GetDeleteFiles(), req.GetAddExclusion())
-	if _, err := s.patched(ctx, req.GetId(), patch, err); err != nil {
+	if err := shows.requestDelete(ctx, s.Server, req.GetId(), req.GetDeleteFiles(), req.GetAddExclusion()); err != nil {
 		return nil, err
 	}
 	return &pb.DeleteSeriesResponse{}, nil
@@ -183,8 +168,7 @@ func (s seriesService) DeleteSeries(ctx context.Context, req *pb.DeleteSeriesReq
 
 // RefreshSeriesMetadata implements clustarr.v1.SeriesService.
 func (s seriesService) RefreshSeriesMetadata(ctx context.Context, req *pb.RefreshSeriesMetadataRequest) (*pb.Series, error) {
-	patch, err := mapping.RefreshPatch(s.now())
-	return s.patched(ctx, req.GetId(), patch, err)
+	return shows.refresh(ctx, s.Server, req.GetId())
 }
 
 // searched asks for a search of what ref names, once the Series (or the
@@ -278,21 +262,6 @@ func (s seriesService) SearchSeason(ctx context.Context, req *pb.SearchSeasonReq
 	return s.searched(ctx, commonv1.MediaRef{Kind: commonv1.MediaKindSeries, Name: m.Name}, &n)
 }
 
-// episode maps e with its file.
-func (s seriesService) episode(ctx context.Context, e *catalogv1.Episode, withFiles bool) (*pb.Episode, error) {
-	var files []*catalogv1.MediaFile
-	if withFiles {
-		f, err := s.file(ctx, e.Status.FileRef)
-		if err != nil {
-			return nil, err
-		}
-		if f != nil {
-			files = append(files, f)
-		}
-	}
-	return mapping.Episode(e, files), nil
-}
-
 // episodesOf is the query of a Series' episodes, of one season when
 // named, in the order of their numbers: by the Series they name, which the
 // store indexes.
@@ -338,21 +307,21 @@ func (s seriesService) ListEpisodes(ctx context.Context, req *pb.ListEpisodesReq
 		}
 	}
 	q.Limit, q.Continue = pageSize(req.GetPageSize()), req.GetPageToken()
-	var episodes []*catalogv1.Episode
+	var listed []*catalogv1.Episode
 	meta, err := s.layer.List(ctx, episodeKind, q, func(o data.Object) error {
 		e := &catalogv1.Episode{}
 		if err := decodeObject(o, e); err != nil {
 			return err
 		}
-		episodes = append(episodes, e)
+		listed = append(listed, e)
 		return nil
 	})
 	if err != nil {
 		return nil, refusal(err)
 	}
 	// The files are read after the list, which holds a snapshot open.
-	for _, e := range episodes {
-		out, err := s.episode(ctx, e, req.GetIncludeFiles())
+	for _, e := range listed {
+		out, err := episodes.message(ctx, s.Server, e, req.GetIncludeFiles())
 		if err != nil {
 			return nil, refusal(err)
 		}
@@ -394,7 +363,7 @@ func (s seriesService) GetEpisode(ctx context.Context, req *pb.GetEpisodeRequest
 	if err != nil {
 		return nil, refusal(err)
 	}
-	out, err := s.episode(ctx, e, true)
+	out, err := episodes.message(ctx, s.Server, e, true)
 	return out, refusal(err)
 }
 
@@ -409,7 +378,7 @@ func (s seriesService) UpdateEpisode(ctx context.Context, req *pb.UpdateEpisodeR
 	if err := s.patch(ctx, episodeKind, p.GetId(), patch, &e); err != nil {
 		return nil, refusal(err)
 	}
-	out, err := s.episode(ctx, &e, true)
+	out, err := episodes.message(ctx, s.Server, &e, true)
 	return out, refusal(err)
 }
 

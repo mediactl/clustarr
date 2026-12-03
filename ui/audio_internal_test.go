@@ -47,7 +47,7 @@ func TestAudioNoteSaysWhatTheGraftIsDoing(t *testing.T) {
 		{missing("", ""), "no en audio", ""},
 	}
 	for _, c := range cases {
-		n := audioNote(c.a)
+		n := audioNote(audioMsg(c.a))
 		assert.Equal(t, c.text, n.Text, "%+v", c.a)
 		assert.Equal(t, c.hint, n.Title, "%+v", c.a)
 	}

@@ -23,13 +23,13 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/utils/ptr"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/pkg/names"
 )
 
 var (
@@ -63,29 +63,23 @@ func (s *Server) file(ctx context.Context, ref *string) (*catalogv1.MediaFile, e
 	return &mf, nil
 }
 
-// movie maps m with its file.
-func (s movieService) movie(ctx context.Context, m *catalogv1.Movie, withFiles bool) (*pb.Movie, error) {
-	var files []*catalogv1.MediaFile
-	if withFiles {
-		f, err := s.file(ctx, m.Status.FileRef)
-		if err != nil {
-			return nil, err
-		}
-		if f != nil {
-			files = append(files, f)
-		}
-	}
-	return mapping.Movie(m, files), nil
+// movies is the Movie as every item is served: read with its file, added
+// under the name every other adder gives it, changed by its settings or
+// the ones a mask names, and removed, refreshed and searched for by the
+// request its controllers act on.
+var movies = item[catalogv1.Movie, *catalogv1.Movie, *pb.Movie]{
+	settings: settingsOf(mapping.Movies), media: commonv1.MediaKindMovie,
+	name:        mapping.MovieName,
+	searchOnAdd: func(m *catalogv1.Movie) { m.Spec.AddOptions.SearchForMovie = ptr.To(true) },
+	files:       func(m *catalogv1.Movie) []string { return one(m.Status.FileRef) },
+	join: func(m *catalogv1.Movie, p *pb.Movie, file func(string) *pb.MediaFile) {
+		p.Files = every(one(m.Status.FileRef), file)
+	},
 }
 
 // GetMovie implements clustarr.v1.MovieService.
 func (s movieService) GetMovie(ctx context.Context, req *pb.GetMovieRequest) (*pb.Movie, error) {
-	var m catalogv1.Movie
-	if err := s.read(ctx, movieKind, req.GetId(), &m); err != nil {
-		return nil, refusal(err)
-	}
-	out, err := s.movie(ctx, &m, true)
-	return out, refusal(err)
+	return movies.get(ctx, s.Server, req.GetId())
 }
 
 // movieQuery is a list request as the layer reads it, its page aside.
@@ -143,21 +137,21 @@ func (s movieService) ListMovies(ctx context.Context, req *pb.ListMoviesRequest)
 		}
 	}
 	q.Limit, q.Continue = pageSize(req.GetPageSize()), req.GetPageToken()
-	var movies []*catalogv1.Movie
+	var listed []*catalogv1.Movie
 	meta, err := s.layer.List(ctx, movieKind, q, func(o data.Object) error {
 		m := &catalogv1.Movie{}
 		if err := decodeObject(o, m); err != nil {
 			return err
 		}
-		movies = append(movies, m)
+		listed = append(listed, m)
 		return nil
 	})
 	if err != nil {
 		return nil, refusal(err)
 	}
 	// The files are read after the list, which may hold a snapshot open.
-	for _, m := range movies {
-		out, err := s.movie(ctx, m, req.GetIncludeFiles())
+	for _, m := range listed {
+		out, err := movies.message(ctx, s.Server, m, req.GetIncludeFiles())
 		if err != nil {
 			return nil, refusal(err)
 		}
@@ -167,56 +161,30 @@ func (s movieService) ListMovies(ctx context.Context, req *pb.ListMoviesRequest)
 	return resp, nil
 }
 
-// CreateMovie implements clustarr.v1.MovieService.
+// CreateMovie implements clustarr.v1.MovieService: a Movie of the
+// message's settings, named for its title and its TMDB id when it names no
+// id.
 func (s movieService) CreateMovie(ctx context.Context, req *pb.CreateMovieRequest) (*pb.Movie, error) {
-	p := req.GetMovie()
-	if p == nil {
-		return nil, status.Error(codes.InvalidArgument, "the request carries no movie")
+	if req.GetMovie().GetTmdbId() <= 0 {
+		return nil, status.Error(codes.InvalidArgument, "a movie is added by its TMDB id")
 	}
-	name := p.GetId()
-	if name == "" {
-		if p.GetTitle() == "" {
-			return nil, status.Error(codes.InvalidArgument, "a new movie names its id, or the title its id is made from")
-		}
-		name = names.Movie(p.GetTitle(), p.GetTmdbId())
-	}
-	m, err := mapping.NewMovie(p, s.namespace, name)
-	if err != nil {
-		return nil, refusal(err)
-	}
-	if req.GetSearchOnAdd() {
-		m.Spec.AddOptions.SearchForMovie = new(true)
-	}
-	if err := s.create(ctx, movieKind, m); err != nil {
-		return nil, refusal(err)
-	}
-	return mapping.Movie(m, nil), nil
+	return movies.create(ctx, s.Server, req.GetMovie(), req.GetSearchOnAdd())
 }
 
-// patched applies a merge patch to a Movie and answers it as it then stands.
-func (s movieService) patched(ctx context.Context, id string, patch []byte, err error) (*pb.Movie, error) {
-	if err != nil {
-		return nil, refusal(err)
-	}
-	var m catalogv1.Movie
-	if err := s.patch(ctx, movieKind, id, patch, &m); err != nil {
-		return nil, refusal(err)
-	}
-	out, err := s.movie(ctx, &m, true)
-	return out, refusal(err)
-}
-
-// UpdateMovie implements clustarr.v1.MovieService.
+// UpdateMovie implements clustarr.v1.MovieService: the Movie's settings
+// set to the message's, or the ones its mask names, and the Movie answered
+// as it then stands, with its file.
 func (s movieService) UpdateMovie(ctx context.Context, req *pb.UpdateMovieRequest) (*pb.Movie, error) {
-	patch, err := mapping.MoviePatch(req.GetMovie(), req.GetUpdateMask().GetPaths())
-	return s.patched(ctx, req.GetMovie().GetId(), patch, err)
+	if _, err := movies.update(ctx, s.Server, req.GetMovie(), req.GetUpdateMask().GetPaths()); err != nil {
+		return nil, err
+	}
+	return movies.get(ctx, s.Server, req.GetMovie().GetId())
 }
 
-// DeleteMovie implements clustarr.v1.MovieService: it asks for the removal,
-// which the library-delete controller carries out.
+// DeleteMovie implements clustarr.v1.MovieService: the request the
+// library-delete controller carries out.
 func (s movieService) DeleteMovie(ctx context.Context, req *pb.DeleteMovieRequest) (*pb.DeleteMovieResponse, error) {
-	patch, err := mapping.DeletePatch(req.GetDeleteFiles(), req.GetAddExclusion())
-	if _, err := s.patched(ctx, req.GetId(), patch, err); err != nil {
+	if err := movies.requestDelete(ctx, s.Server, req.GetId(), req.GetDeleteFiles(), req.GetAddExclusion()); err != nil {
 		return nil, err
 	}
 	return &pb.DeleteMovieResponse{}, nil
@@ -224,20 +192,14 @@ func (s movieService) DeleteMovie(ctx context.Context, req *pb.DeleteMovieReques
 
 // RefreshMetadata implements clustarr.v1.MovieService.
 func (s movieService) RefreshMetadata(ctx context.Context, req *pb.RefreshMovieMetadataRequest) (*pb.Movie, error) {
-	patch, err := mapping.RefreshPatch(s.now())
-	return s.patched(ctx, req.GetId(), patch, err)
+	return movies.refresh(ctx, s.Server, req.GetId())
 }
 
-// Search implements clustarr.v1.MovieService: a Search request object for
-// the Movie, which the search controller acts on, grabbing the best release.
+// Search implements clustarr.v1.MovieService.
 func (s movieService) Search(ctx context.Context, req *pb.SearchMovieRequest) (*pb.SearchMovieResponse, error) {
-	var m catalogv1.Movie
-	if err := s.read(ctx, movieKind, req.GetId(), &m); err != nil {
-		return nil, refusal(err)
-	}
-	id, err := s.search(ctx, commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: m.Name}, nil)
+	id, err := movies.search(ctx, s.Server, req.GetId())
 	if err != nil {
-		return nil, refusal(err)
+		return nil, err
 	}
 	return &pb.SearchMovieResponse{Search: id}, nil
 }

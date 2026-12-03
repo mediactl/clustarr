@@ -162,7 +162,8 @@ var (
 		Computed: append([]string{"state.downloads"}, removal...),
 		Unexposed: []string{
 			"status.addOptionsApplied", "status.downloadNonces", "status.downloads",
-			"status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrabs", "status.volumeSearch",
+			"status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrabs",
+			"status.volumeSearch.dispatch", "status.volumeSearch.seasons.seq",
 		},
 		Read: func(c *catalogv1.Comic, p *pb.Comic) {
 			asked(c, p)

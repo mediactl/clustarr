@@ -48,13 +48,13 @@ func TestComicLinksTakeTheMetronPageFromTheMetadatasLinksAlone(t *testing.T) {
 	require.Equal(t, []views.Link{
 		comicVine, metron,
 		{Label: "AniList", Href: "https://anilist.co/manga/98765", Provider: views.ProviderAniList},
-	}, comicLinks(withLink), "the links entry's page, after the source's and before the ids' pages")
+	}, comicLinks(comicMsg(withLink)), "the links entry's page, after the source's and before the ids' pages")
 
 	idAlone := comic(catalogv1.ComicMetadata{ExternalIDs: map[string]string{"metron": "1"}})
-	require.Equal(t, []views.Link{comicVine}, comicLinks(idAlone), "a Metron id alone addresses no page on its site")
+	require.Equal(t, []views.Link{comicVine}, comicLinks(comicMsg(idAlone)), "a Metron id alone addresses no page on its site")
 
 	noURL := comic(catalogv1.ComicMetadata{Links: []catalogv1.Link{{Type: "metron"}}})
-	require.Equal(t, []views.Link{comicVine}, comicLinks(noURL), "a links entry without a URL makes no link")
+	require.Equal(t, []views.Link{comicVine}, comicLinks(comicMsg(noURL)), "a links entry without a URL makes no link")
 
-	require.Equal(t, []views.Link{comicVine}, comicLinks(comic(catalogv1.ComicMetadata{})), "no links, no Metron")
+	require.Equal(t, []views.Link{comicVine}, comicLinks(comicMsg(comic(catalogv1.ComicMetadata{}))), "no links, no Metron")
 }

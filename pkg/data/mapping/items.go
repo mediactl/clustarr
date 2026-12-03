@@ -199,3 +199,45 @@ func AssignTarget(ref *pb.MediaRef) (string, error) {
 	}
 	return target, nil
 }
+
+// MergeArtwork is current with set's entries replacing those of the same
+// type, set's order first.
+func MergeArtwork(current, set []catalogv1.ArtworkOverride) []catalogv1.ArtworkOverride {
+	out := append([]catalogv1.ArtworkOverride(nil), set...)
+	for _, c := range current {
+		if !slices.ContainsFunc(set, func(n catalogv1.ArtworkOverride) bool { return n.Type == c.Type }) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// MergeSeasonArtwork is current with set's entries replacing those of the
+// same season, episode and type.
+func MergeSeasonArtwork(current, set []catalogv1.SeasonArtworkOverride) []catalogv1.SeasonArtworkOverride {
+	out := append([]catalogv1.SeasonArtworkOverride(nil), set...)
+	for _, c := range current {
+		if !slices.ContainsFunc(set, func(n catalogv1.SeasonArtworkOverride) bool { return sameSeasonImage(n, c) }) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func sameSeasonImage(a, b catalogv1.SeasonArtworkOverride) bool {
+	if a.Season != b.Season || a.Type != b.Type || (a.Episode == nil) != (b.Episode == nil) {
+		return false
+	}
+	return a.Episode == nil || *a.Episode == *b.Episode
+}
+
+// ArtworkPatch is the merge patch that sets an item's artwork overrides --
+// and a series' seasons', when seasons is not nil -- of the item as it was
+// read: a merge patch replaces a list whole.
+func ArtworkPatch(artwork []catalogv1.ArtworkOverride, seasons []catalogv1.SeasonArtworkOverride, version string) ([]byte, error) {
+	spec := map[string]any{"artwork": artwork}
+	if seasons != nil {
+		spec["seasonArtwork"] = seasons
+	}
+	return versioned(map[string]any{"spec": spec}, version)
+}

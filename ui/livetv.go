@@ -25,56 +25,90 @@ import (
 	"slices"
 	"strings"
 
-	"k8s.io/apimachinery/pkg/types"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
-	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The Live TV section's shared reads (the direct-tuners and ui design
-// 2026-10-27 §5): the providers and channels through Options.Reader, as the
-// Settings page reads its kinds, and the tuner's objects through the
-// Live TV store.
+// 2026-10-27 §5): the providers and channels of the data service
+// (ADR-0028), in the namespace this ui serves, and the tuner's objects
+// through the Live TV store.
 
-// listIPTVProviders lists every IPTVProvider, by namespace and name.
-func (s *Server) listIPTVProviders(ctx context.Context) []clustarrv1.IPTVProvider {
-	if s.opts.Reader == nil {
+// listIPTVProviders lists every IPTVProvider, by name.
+func (s *Server) listIPTVProviders(ctx context.Context) []*pb.IptvProvider {
+	if s.opts.Data == nil {
 		return nil
 	}
-	var list clustarrv1.IPTVProviderList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		logging.FromContext(ctx).Error("list IPTV providers", "err", err)
-		return nil
+	var out []*pb.IptvProvider
+	req := &pb.ListIptvProvidersRequest{PageSize: listPage}
+	for {
+		page, err := s.opts.Data.IptvProviders.ListIptvProviders(ctx, req)
+		if err != nil {
+			logging.FromContext(ctx).Error("list IPTV providers", "err", err)
+			return nil
+		}
+		out = append(out, page.GetIptvProviders()...)
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			slices.SortFunc(out, func(a, b *pb.IptvProvider) int { return strings.Compare(a.GetId(), b.GetId()) })
+			return out
+		}
 	}
-	slices.SortFunc(list.Items, func(a, b clustarrv1.IPTVProvider) int {
-		return strings.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name)
-	})
-	return list.Items
 }
 
 // listIPTVChannels lists every IPTVChannel.
-func (s *Server) listIPTVChannels(ctx context.Context) []clustarrv1.IPTVChannel {
-	if s.opts.Reader == nil {
+func (s *Server) listIPTVChannels(ctx context.Context) []*pb.IptvChannel {
+	if s.opts.Data == nil {
 		return nil
 	}
-	var list clustarrv1.IPTVChannelList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		logging.FromContext(ctx).Error("list IPTV channels", "err", err)
-		return nil
+	var out []*pb.IptvChannel
+	req := &pb.ListIptvChannelsRequest{PageSize: listPage}
+	for {
+		page, err := s.opts.Data.IptvChannels.ListIptvChannels(ctx, req)
+		if err != nil {
+			logging.FromContext(ctx).Error("list IPTV channels", "err", err)
+			return nil
+		}
+		out = append(out, page.GetIptvChannels()...)
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			return out
+		}
 	}
-	return list.Items
+}
+
+// getIPTVChannel reads one IPTVChannel; false when there is none.
+func (s *Server) getIPTVChannel(ctx context.Context, name string) (*pb.IptvChannel, bool) {
+	if s.opts.Data == nil || name == "" {
+		return nil, false
+	}
+	ch, err := s.opts.Data.IptvChannels.GetIptvChannel(ctx, &pb.GetIptvChannelRequest{Id: name})
+	if err != nil {
+		if status.Code(err) != codes.NotFound {
+			logging.FromContext(ctx).Error("read an IPTV channel", "channel", name, "err", err)
+		}
+		return nil, false
+	}
+	return ch, true
+}
+
+// liveTVKey is a provider of the namespace this ui serves, as the Live TV
+// store keys its objects.
+func (s *Server) liveTVKey(provider string) projection.ProviderKey {
+	return projection.ProviderKey{Namespace: s.opts.Namespace, Name: provider}
 }
 
 // liveTVInputs is the rows' inputs: every provider and channel, and the
 // store's playlists and guide indexes as lookups.
 func (s *Server) liveTVInputs(ctx context.Context) projection.LiveTVInputs {
-	in := projection.LiveTVInputs{Providers: s.listIPTVProviders(ctx), Channels: s.listIPTVChannels(ctx)}
-	playlists := map[types.NamespacedName]*playlistView{}
-	guides := map[types.NamespacedName]*guideView{}
+	in := projection.LiveTVInputs{Namespace: s.opts.Namespace, Providers: s.listIPTVProviders(ctx), Channels: s.listIPTVChannels(ctx)}
+	playlists := map[projection.ProviderKey]*playlistView{}
+	guides := map[projection.ProviderKey]*guideView{}
 	for _, p := range in.Providers {
-		key := types.NamespacedName{Namespace: p.Namespace, Name: p.Name}
+		key := s.liveTVKey(p.GetId())
 		if v, ok := s.liveTV.Playlist(ctx, key); ok {
 			playlists[key] = v
 		}
@@ -82,7 +116,7 @@ func (s *Server) liveTVInputs(ctx context.Context) projection.LiveTVInputs {
 			guides[key] = v
 		}
 	}
-	in.Playlist = func(provider types.NamespacedName, key string) (livetvstore.PlaylistEntry, bool) {
+	in.Playlist = func(provider projection.ProviderKey, key string) (livetvstore.PlaylistEntry, bool) {
 		v := playlists[provider]
 		if v == nil {
 			return livetvstore.PlaylistEntry{}, false
@@ -93,7 +127,7 @@ func (s *Server) liveTVInputs(ctx context.Context) projection.LiveTVInputs {
 		}
 		return v.Entries[i], true
 	}
-	in.GuideLogo = func(provider types.NamespacedName, number string) string {
+	in.GuideLogo = func(provider projection.ProviderKey, number string) string {
 		if g := guides[provider]; g != nil {
 			return g.Logos[number]
 		}

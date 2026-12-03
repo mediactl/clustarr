@@ -50,9 +50,9 @@ func TestARowItsContainerGatesIsUnmonitoredNotMissing(t *testing.T) {
 	for name, st := range map[string]views.RowStatus{
 		"album":     albumStatus(albumMsg(album), true, now),
 		"book":      bookStatus(bookMsg(book), true, now),
-		"issue":     issueStatus(issue, true, now),
+		"issue":     issueStatus(issueMsg(issue), true, now),
 		"audiobook": audiobookStatus(audiobookMsg(audiobook), true, now),
-		"episode":   episodeStatus(episode, true, now),
+		"episode":   episodeStatus(episodeMsg(episode, nil), true, now),
 	} {
 		assert.Equal(t, "unmonitored", st.Kind, name)
 	}

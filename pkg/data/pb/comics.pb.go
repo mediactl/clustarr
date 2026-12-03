@@ -745,8 +745,11 @@ type ComicState struct {
 	DeleteFiles           bool                   `protobuf:"varint,23,opt,name=delete_files,json=deleteFiles,proto3" json:"delete_files,omitempty"`
 	DeleteAddExclusion    bool                   `protobuf:"varint,24,opt,name=delete_add_exclusion,json=deleteAddExclusion,proto3" json:"delete_add_exclusion,omitempty"`
 	Artwork               []*Artwork             `protobuf:"bytes,25,rep,name=artwork,proto3" json:"artwork,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// volume_search is the search of the comic's volume, in progress or
+	// last made.
+	VolumeSearch  *SeasonSearchState `protobuf:"bytes,26,opt,name=volume_search,json=volumeSearch,proto3" json:"volume_search,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ComicState) Reset() {
@@ -901,6 +904,13 @@ func (x *ComicState) GetDeleteAddExclusion() bool {
 func (x *ComicState) GetArtwork() []*Artwork {
 	if x != nil {
 		return x.Artwork
+	}
+	return nil
+}
+
+func (x *ComicState) GetVolumeSearch() *SeasonSearchState {
+	if x != nil {
+		return x.VolumeSearch
 	}
 	return nil
 }
@@ -1550,8 +1560,10 @@ type UpdateComicRequest struct {
 	// comic names it by its id and carries its settings: a setting left out
 	// is cleared.
 	Comic *Comic `protobuf:"bytes,1,opt,name=comic,proto3" json:"comic,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2046,8 +2058,10 @@ type UpdateIssueRequest struct {
 	// issue names it by its id and carries its settings: a setting left out
 	// is cleared.
 	Issue *Issue `protobuf:"bytes,1,opt,name=issue,proto3" json:"issue,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2254,7 +2268,7 @@ const file_clustarr_v1_comics_proto_rawDesc = "" +
 	"\frefreshed_at\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x1a>\n" +
 	"\x10ExternalIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb3\a\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf8\a\n" +
 	"\n" +
 	"ComicState\x126\n" +
 	"\n" +
@@ -2277,7 +2291,8 @@ const file_clustarr_v1_comics_proto_rawDesc = "" +
 	"\fdelete_error\x18\x16 \x01(\tR\vdeleteError\x12!\n" +
 	"\fdelete_files\x18\x17 \x01(\bR\vdeleteFiles\x120\n" +
 	"\x14delete_add_exclusion\x18\x18 \x01(\bR\x12deleteAddExclusion\x12.\n" +
-	"\aartwork\x18\x19 \x03(\v2\x14.clustarr.v1.ArtworkR\aartwork\"0\n" +
+	"\aartwork\x18\x19 \x03(\v2\x14.clustarr.v1.ArtworkR\aartwork\x12C\n" +
+	"\rvolume_search\x18\x1a \x01(\v2\x1e.clustarr.v1.SeasonSearchStateR\fvolumeSearch\"0\n" +
 	"\x06Credit\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\"\x92\x06\n" +
@@ -2493,10 +2508,11 @@ var file_clustarr_v1_comics_proto_goTypes = []any{
 	(DownloadPhase)(0),                  // 37: clustarr.v1.DownloadPhase
 	(*Download)(nil),                    // 38: clustarr.v1.Download
 	(*Artwork)(nil),                     // 39: clustarr.v1.Artwork
-	(*MediaFile)(nil),                   // 40: clustarr.v1.MediaFile
-	(LeafPhase)(0),                      // 41: clustarr.v1.LeafPhase
-	(*Quality)(nil),                     // 42: clustarr.v1.Quality
-	(*fieldmaskpb.FieldMask)(nil),       // 43: google.protobuf.FieldMask
+	(*SeasonSearchState)(nil),           // 40: clustarr.v1.SeasonSearchState
+	(*MediaFile)(nil),                   // 41: clustarr.v1.MediaFile
+	(LeafPhase)(0),                      // 42: clustarr.v1.LeafPhase
+	(*Quality)(nil),                     // 43: clustarr.v1.Quality
+	(*fieldmaskpb.FieldMask)(nil),       // 44: google.protobuf.FieldMask
 }
 var file_clustarr_v1_comics_proto_depIdxs = []int32{
 	1,  // 0: clustarr.v1.ComicAddOptions.monitor:type_name -> clustarr.v1.ComicMonitor
@@ -2522,53 +2538,54 @@ var file_clustarr_v1_comics_proto_depIdxs = []int32{
 	31, // 20: clustarr.v1.ComicState.next_pull_date:type_name -> google.protobuf.Timestamp
 	38, // 21: clustarr.v1.ComicState.downloads:type_name -> clustarr.v1.Download
 	39, // 22: clustarr.v1.ComicState.artwork:type_name -> clustarr.v1.Artwork
-	31, // 23: clustarr.v1.Issue.date:type_name -> google.protobuf.Timestamp
-	31, // 24: clustarr.v1.Issue.store_date:type_name -> google.protobuf.Timestamp
-	8,  // 25: clustarr.v1.Issue.credits:type_name -> clustarr.v1.Credit
-	28, // 26: clustarr.v1.Issue.source_ids:type_name -> clustarr.v1.Issue.SourceIdsEntry
-	40, // 27: clustarr.v1.Issue.files:type_name -> clustarr.v1.MediaFile
-	10, // 28: clustarr.v1.Issue.state:type_name -> clustarr.v1.IssueState
-	31, // 29: clustarr.v1.Issue.created_at:type_name -> google.protobuf.Timestamp
-	35, // 30: clustarr.v1.IssueState.conditions:type_name -> clustarr.v1.Condition
-	41, // 31: clustarr.v1.IssueState.phase:type_name -> clustarr.v1.LeafPhase
-	42, // 32: clustarr.v1.IssueState.file_quality:type_name -> clustarr.v1.Quality
-	37, // 33: clustarr.v1.IssueState.download_phase:type_name -> clustarr.v1.DownloadPhase
-	31, // 34: clustarr.v1.IssueState.last_searched_at:type_name -> google.protobuf.Timestamp
-	31, // 35: clustarr.v1.IssueState.last_live_search_at:type_name -> google.protobuf.Timestamp
-	5,  // 36: clustarr.v1.ListComicsResponse.comics:type_name -> clustarr.v1.Comic
-	5,  // 37: clustarr.v1.CreateComicRequest.comic:type_name -> clustarr.v1.Comic
-	5,  // 38: clustarr.v1.UpdateComicRequest.comic:type_name -> clustarr.v1.Comic
-	43, // 39: clustarr.v1.UpdateComicRequest.update_mask:type_name -> google.protobuf.FieldMask
-	9,  // 40: clustarr.v1.ListIssuesResponse.issues:type_name -> clustarr.v1.Issue
-	9,  // 41: clustarr.v1.UpdateIssueRequest.issue:type_name -> clustarr.v1.Issue
-	43, // 42: clustarr.v1.UpdateIssueRequest.update_mask:type_name -> google.protobuf.FieldMask
-	11, // 43: clustarr.v1.ComicService.GetComic:input_type -> clustarr.v1.GetComicRequest
-	12, // 44: clustarr.v1.ComicService.ListComics:input_type -> clustarr.v1.ListComicsRequest
-	14, // 45: clustarr.v1.ComicService.CreateComic:input_type -> clustarr.v1.CreateComicRequest
-	15, // 46: clustarr.v1.ComicService.UpdateComic:input_type -> clustarr.v1.UpdateComicRequest
-	16, // 47: clustarr.v1.ComicService.DeleteComic:input_type -> clustarr.v1.DeleteComicRequest
-	18, // 48: clustarr.v1.ComicService.RefreshComicMetadata:input_type -> clustarr.v1.RefreshComicMetadataRequest
-	19, // 49: clustarr.v1.ComicService.SearchComic:input_type -> clustarr.v1.SearchComicRequest
-	21, // 50: clustarr.v1.IssueService.GetIssue:input_type -> clustarr.v1.GetIssueRequest
-	22, // 51: clustarr.v1.IssueService.ListIssues:input_type -> clustarr.v1.ListIssuesRequest
-	24, // 52: clustarr.v1.IssueService.UpdateIssue:input_type -> clustarr.v1.UpdateIssueRequest
-	25, // 53: clustarr.v1.IssueService.SearchIssue:input_type -> clustarr.v1.SearchIssueRequest
-	5,  // 54: clustarr.v1.ComicService.GetComic:output_type -> clustarr.v1.Comic
-	13, // 55: clustarr.v1.ComicService.ListComics:output_type -> clustarr.v1.ListComicsResponse
-	5,  // 56: clustarr.v1.ComicService.CreateComic:output_type -> clustarr.v1.Comic
-	5,  // 57: clustarr.v1.ComicService.UpdateComic:output_type -> clustarr.v1.Comic
-	17, // 58: clustarr.v1.ComicService.DeleteComic:output_type -> clustarr.v1.DeleteComicResponse
-	5,  // 59: clustarr.v1.ComicService.RefreshComicMetadata:output_type -> clustarr.v1.Comic
-	20, // 60: clustarr.v1.ComicService.SearchComic:output_type -> clustarr.v1.SearchComicResponse
-	9,  // 61: clustarr.v1.IssueService.GetIssue:output_type -> clustarr.v1.Issue
-	23, // 62: clustarr.v1.IssueService.ListIssues:output_type -> clustarr.v1.ListIssuesResponse
-	9,  // 63: clustarr.v1.IssueService.UpdateIssue:output_type -> clustarr.v1.Issue
-	26, // 64: clustarr.v1.IssueService.SearchIssue:output_type -> clustarr.v1.SearchIssueResponse
-	54, // [54:65] is the sub-list for method output_type
-	43, // [43:54] is the sub-list for method input_type
-	43, // [43:43] is the sub-list for extension type_name
-	43, // [43:43] is the sub-list for extension extendee
-	0,  // [0:43] is the sub-list for field type_name
+	40, // 23: clustarr.v1.ComicState.volume_search:type_name -> clustarr.v1.SeasonSearchState
+	31, // 24: clustarr.v1.Issue.date:type_name -> google.protobuf.Timestamp
+	31, // 25: clustarr.v1.Issue.store_date:type_name -> google.protobuf.Timestamp
+	8,  // 26: clustarr.v1.Issue.credits:type_name -> clustarr.v1.Credit
+	28, // 27: clustarr.v1.Issue.source_ids:type_name -> clustarr.v1.Issue.SourceIdsEntry
+	41, // 28: clustarr.v1.Issue.files:type_name -> clustarr.v1.MediaFile
+	10, // 29: clustarr.v1.Issue.state:type_name -> clustarr.v1.IssueState
+	31, // 30: clustarr.v1.Issue.created_at:type_name -> google.protobuf.Timestamp
+	35, // 31: clustarr.v1.IssueState.conditions:type_name -> clustarr.v1.Condition
+	42, // 32: clustarr.v1.IssueState.phase:type_name -> clustarr.v1.LeafPhase
+	43, // 33: clustarr.v1.IssueState.file_quality:type_name -> clustarr.v1.Quality
+	37, // 34: clustarr.v1.IssueState.download_phase:type_name -> clustarr.v1.DownloadPhase
+	31, // 35: clustarr.v1.IssueState.last_searched_at:type_name -> google.protobuf.Timestamp
+	31, // 36: clustarr.v1.IssueState.last_live_search_at:type_name -> google.protobuf.Timestamp
+	5,  // 37: clustarr.v1.ListComicsResponse.comics:type_name -> clustarr.v1.Comic
+	5,  // 38: clustarr.v1.CreateComicRequest.comic:type_name -> clustarr.v1.Comic
+	5,  // 39: clustarr.v1.UpdateComicRequest.comic:type_name -> clustarr.v1.Comic
+	44, // 40: clustarr.v1.UpdateComicRequest.update_mask:type_name -> google.protobuf.FieldMask
+	9,  // 41: clustarr.v1.ListIssuesResponse.issues:type_name -> clustarr.v1.Issue
+	9,  // 42: clustarr.v1.UpdateIssueRequest.issue:type_name -> clustarr.v1.Issue
+	44, // 43: clustarr.v1.UpdateIssueRequest.update_mask:type_name -> google.protobuf.FieldMask
+	11, // 44: clustarr.v1.ComicService.GetComic:input_type -> clustarr.v1.GetComicRequest
+	12, // 45: clustarr.v1.ComicService.ListComics:input_type -> clustarr.v1.ListComicsRequest
+	14, // 46: clustarr.v1.ComicService.CreateComic:input_type -> clustarr.v1.CreateComicRequest
+	15, // 47: clustarr.v1.ComicService.UpdateComic:input_type -> clustarr.v1.UpdateComicRequest
+	16, // 48: clustarr.v1.ComicService.DeleteComic:input_type -> clustarr.v1.DeleteComicRequest
+	18, // 49: clustarr.v1.ComicService.RefreshComicMetadata:input_type -> clustarr.v1.RefreshComicMetadataRequest
+	19, // 50: clustarr.v1.ComicService.SearchComic:input_type -> clustarr.v1.SearchComicRequest
+	21, // 51: clustarr.v1.IssueService.GetIssue:input_type -> clustarr.v1.GetIssueRequest
+	22, // 52: clustarr.v1.IssueService.ListIssues:input_type -> clustarr.v1.ListIssuesRequest
+	24, // 53: clustarr.v1.IssueService.UpdateIssue:input_type -> clustarr.v1.UpdateIssueRequest
+	25, // 54: clustarr.v1.IssueService.SearchIssue:input_type -> clustarr.v1.SearchIssueRequest
+	5,  // 55: clustarr.v1.ComicService.GetComic:output_type -> clustarr.v1.Comic
+	13, // 56: clustarr.v1.ComicService.ListComics:output_type -> clustarr.v1.ListComicsResponse
+	5,  // 57: clustarr.v1.ComicService.CreateComic:output_type -> clustarr.v1.Comic
+	5,  // 58: clustarr.v1.ComicService.UpdateComic:output_type -> clustarr.v1.Comic
+	17, // 59: clustarr.v1.ComicService.DeleteComic:output_type -> clustarr.v1.DeleteComicResponse
+	5,  // 60: clustarr.v1.ComicService.RefreshComicMetadata:output_type -> clustarr.v1.Comic
+	20, // 61: clustarr.v1.ComicService.SearchComic:output_type -> clustarr.v1.SearchComicResponse
+	9,  // 62: clustarr.v1.IssueService.GetIssue:output_type -> clustarr.v1.Issue
+	23, // 63: clustarr.v1.IssueService.ListIssues:output_type -> clustarr.v1.ListIssuesResponse
+	9,  // 64: clustarr.v1.IssueService.UpdateIssue:output_type -> clustarr.v1.Issue
+	26, // 65: clustarr.v1.IssueService.SearchIssue:output_type -> clustarr.v1.SearchIssueResponse
+	55, // [55:66] is the sub-list for method output_type
+	44, // [44:55] is the sub-list for method input_type
+	44, // [44:44] is the sub-list for extension type_name
+	44, // [44:44] is the sub-list for extension extendee
+	0,  // [0:44] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_comics_proto_init() }

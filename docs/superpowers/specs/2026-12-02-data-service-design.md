@@ -430,20 +430,35 @@ references were `commonv1.MediaKind`). Its `Kind` is still the custom resource's
 under an alias, in that one file, so the unconverted pages keep compiling; it becomes
 `string` there when the last of them has moved.
 
-**Where it stands (2026-12-02):** drawn from messages alone: the album, artist, author,
-book and audiobook pages and their rows (`album.go`, `artist.go`, `author.go`, `book.go`,
-`book_page.go`, `audiobook.go`, the two searches beside them). An audiobook's files come
-in the order its parts play (the service orders them by `catalogctx.PartNumbers`, the
-controller's rule, and says how many it names: `state.file_count`). 75 of the ui's
-production files still import `api/*` (91 before the kinds), 85 on the ratchet with the
-Kubernetes clients. Left, in the order they depend on each other:
+**Where it stands (2026-12-02):** drawn from messages alone: every item page and its
+rows -- movie, series, season, episode, album, artist, author, book, audiobook, comic
+and issue -- and the shared detail and file code (`detail.go`, `episodefile.go`,
+`series.go`, `episode.go`, `episode_page.go`, `season_search.go`, `audio.go`,
+`rows_bulk.go`, and the music, book and comic pages). Movie, Series and Episode are
+mapped by name now (§3A), as every other kind is. What the pages drew of a custom
+resource that no message carried was added to the messages: a series' and a comic's
+season search (`SeasonSearchState`); a file's `undecodable_video`, `transcoded`,
+`upgradeable`, its probe's `transcode_profile`, `video_encoder` and
+`transcoded_elsewhere`, its transcode's `plan` (in a line) and `pool`, its subtitles'
+per-language `items` and its markers' `message`. Two reads a page made of children it
+does not show became calls: `ItemService.ListItemFiles` (an item's files, a container's
+its children's, through their parent's index, none and `over_limit` past 500) and
+`ItemService.GetItemFolder` (the root folder and the path below it a scan names, worked
+out of the item and its root, the standalone book's rules with it). An audiobook's
+files come in the order its parts play (the service orders them by
+`catalogctx.PartNumbers`, the controller's rule, and says how many it names:
+`state.file_count`). The Edit dialog reads its kind fields from messages and saves as
+one typed `Update<Kind>` with a field mask; a mask may now name a part of a setting by
+a dotted path (`metadata_profile.min_pages`), the rest of it kept, so an author's
+filters are edited without the popularity floor the dialog has no control for. A
+series switched on in it goes through `SetItemMonitored`, the seasons rule's one home.
+An image set is `ItemService.ApplyImageSet` (the YAML read, the item's entry chosen and
+merged with what it keeps, in the manager); the MediUX choice is a masked update of
+`image_set` and `image_set_id`. 68 files are left on the ratchet. Left, in the order
+they depend on each other:
 
-- the comic and issue pages, then series and episode: they share a season's search
-  state (`status.volumeSearch`, `status.seasonSearch`), which no message carries yet;
-- the movie, series and episode pages need Movie and Series mapped by name, as every
-  other kind is (§3A);
-- the shared detail and file code (`detail.go`, `episodefile.go`), which every item
-  page's hero and Files table still go through for the kinds above;
+- the Add flow (`add.go`, `ui/actions/add.go`) and the root folder and profile
+  lists the library toolbar and the settings pages still read through the reader;
 - Live TV, the Plex collections and hubs, the settings forms;
 - the projection (library, activity, dashboard): it is built from lists of custom
   resources on a loop, and needs list-and-watch over the service or aggregate calls

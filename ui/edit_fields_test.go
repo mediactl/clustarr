@@ -91,6 +91,24 @@ func editFixture(t *testing.T) (*ui.Server, client.Client) {
 			MonitorNewIssues: new(false), QualityProfileRef: "cbz", RootFolderRef: "comics",
 		},
 	}
+	// A comic that says nothing of new issues monitors them, and its
+	// special version is offered as the CRD spells it.
+	monstress := &catalogv1.Comic{
+		ObjectMeta: metav1.ObjectMeta{Name: "monstress", Namespace: "default"},
+		Spec: catalogv1.ComicSpec{
+			Source: catalogv1.ComicSourceComicVine, SourceID: "2", Kind: catalogv1.ComicKindComic, SpecialVersion: catalogv1.ComicSpecialVersionOneShot,
+			QualityProfileRef: "cbz", RootFolderRef: "comics",
+		},
+	}
+	// An audiobook linked to another author's book is offered that book
+	// too, by its title.
+	crossed := &catalogv1.Audiobook{
+		ObjectMeta: metav1.ObjectMeta{Name: "crossed-ab", Namespace: "default"},
+		Spec: catalogv1.AudiobookSpec{
+			ASIN: "B00ABC1235", Region: catalogv1.AudiobookRegionUK, AuthorRef: new("le-guin"), BookRef: new("neuromancer"),
+			QualityProfileRef: "m4b", RootFolderRef: "audiobooks",
+		},
+	}
 	audiobook := &catalogv1.Audiobook{
 		ObjectMeta: metav1.ObjectMeta{Name: "earthsea-ab", Namespace: "default"},
 		Spec: catalogv1.AudiobookSpec{
@@ -144,7 +162,7 @@ func editFixture(t *testing.T) (*ui.Server, client.Client) {
 		WithIndex(&catalogv1.Album{}, ui.AlbumArtistRefField, ui.IndexAlbumByArtistRef).
 		WithIndex(&catalogv1.Issue{}, ui.IssueComicRefField, ui.IndexIssueByComicRef).
 		WithObjects(
-			artist, okComputer, leGuin, gibson, comic, audiobook, standalone,
+			artist, okComputer, leGuin, gibson, comic, monstress, audiobook, crossed, standalone,
 			book("wizard", "le-guin", "A Wizard of Earthsea"), book("tombs", "le-guin", "The Tombs of Atuan"), book("neuromancer", "gibson", "Neuromancer"),
 			root("books", "default", catalogv1.RootFolderKindBook), root("books-2", "default", catalogv1.RootFolderKindBook),
 			root("books-other", "other", catalogv1.RootFolderKindBook), root("comics", "default", catalogv1.RootFolderKindComic),
@@ -214,6 +232,9 @@ func TestEditFieldsRouteServesEachKindsBlock(t *testing.T) {
 	require.Contains(t, comic, `data-templ-value="volumeAsIssue"`)
 	require.False(t, editChecked(t, comic, "edit-monitorNewIssues-saga"), "new issues are not monitored")
 	requireTag(t, comic, `name="monitorNewIssues"`, `value="false"`)
+	comic = fields("/library/default/comic/monstress/edit/fields")
+	requireTag(t, comic, `name="specialVersion"`, `value="oneShot"`)
+	require.True(t, editChecked(t, comic, "edit-monitorNewIssues-monstress"), "unset, new issues are monitored")
 
 	audiobook := fields("/library/default/audiobook/earthsea-ab/edit/fields")
 	requireTag(t, audiobook, `name="fields"`, `value="audiobook"`)
@@ -227,6 +248,10 @@ func TestEditFieldsRouteServesEachKindsBlock(t *testing.T) {
 	require.Contains(t, audiobook, `data-templ-value="tombs"`, "the linked author's books")
 	require.Contains(t, audiobook, "The Tombs of Atuan")
 	require.NotContains(t, audiobook, `data-templ-value="neuromancer"`, "another author's book is not offered")
+	audiobook = fields("/library/default/audiobook/crossed-ab/edit/fields")
+	requireTag(t, audiobook, `name="bookRef"`, `value="neuromancer"`)
+	require.Contains(t, audiobook, `data-templ-value="neuromancer"`, "the book it names, though another author's")
+	require.Contains(t, audiobook, ">Neuromancer<", "by its title")
 
 	standalone := fields("/library/default/book/standalone/edit/fields")
 	requireTag(t, standalone, `name="fields"`, `value="book"`)

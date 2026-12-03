@@ -194,27 +194,56 @@ func (k Kind[T, PT, M]) Message(obj PT) M {
 func (k Kind[T, PT, M]) Apply(msg M, obj PT) error { return k.ApplyMasked(msg, obj, nil) }
 
 // ApplyMasked is Apply of the settings mask names alone, each by the name
-// of its field in the message; of every setting for an empty mask. A name
-// that is no setting -- the id, a state, a part of a setting -- is refused.
+// of its field in the message; of every setting for an empty mask. A path
+// of names joined by dots names a part of a setting that is a message
+// ("metadata_profile.min_pages"), the rest of it kept. A name that is no
+// setting -- the id, a state -- and a part of what has no parts are
+// refused.
 func (k Kind[T, PT, M]) ApplyMasked(msg M, obj PT, mask []string) error {
 	spec := reflect.ValueOf(obj).Elem().FieldByName("Spec")
 	own := k.own()
 	if len(mask) == 0 {
 		return fromMessage(msg.ProtoReflect(), spec, own)
 	}
-	fields := messageFields(msg.ProtoReflect().Descriptor())
+	md := msg.ProtoReflect().Descriptor()
+	byName := messageFields(md)
 	settings := map[string]bool{}
 	for _, f := range goFields(spec.Type()) {
-		if fd := find(fields, f.json, own); fd != nil {
+		if fd := find(byName, f.json, own); fd != nil {
 			settings[string(fd.Name())] = true
 		}
 	}
-	only := map[string]bool{}
-	for _, name := range mask {
-		if !settings[name] {
-			return apierrors.NewBadRequest(fmt.Sprintf("%q is no setting of a %s: a mask names settings, each whole", name, k.GVK.Kind))
+	only := fields{}
+	for _, path := range mask {
+		names := strings.Split(path, ".")
+		if !settings[names[0]] {
+			return apierrors.NewBadRequest(fmt.Sprintf("%q is no setting of a %s: a mask names settings, or parts of one", path, k.GVK.Kind))
 		}
-		only[name] = true
+		fd := md.Fields().ByName(protoreflect.Name(names[0]))
+		node := only
+		for i, name := range names {
+			if i > 0 {
+				if fd.Kind() != protoreflect.MessageKind || fd.IsList() || fd.IsMap() {
+					return apierrors.NewBadRequest(fmt.Sprintf("%q: %s has no parts", path, strings.Join(names[:i], ".")))
+				}
+				if fd = fd.Message().Fields().ByName(protoreflect.Name(name)); fd == nil {
+					return apierrors.NewBadRequest(fmt.Sprintf("%q: %s has no part %s", path, strings.Join(names[:i], "."), name))
+				}
+			}
+			parts, seen := node[name]
+			if i == len(names)-1 {
+				node[name] = nil // the whole of it, whatever else names its parts
+				break
+			}
+			if seen && parts == nil {
+				break // named whole already
+			}
+			if parts == nil {
+				parts = fields{}
+				node[name] = parts
+			}
+			node = parts
+		}
 	}
 	return fromMessageOnly(msg.ProtoReflect(), spec, own, only)
 }

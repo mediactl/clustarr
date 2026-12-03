@@ -27,10 +27,7 @@ import (
 	"strings"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -41,14 +38,14 @@ import (
 // non-video kinds' own fields are fetched as the dialog opens
 // (views.editFieldsPlaceholder, GET .../edit/fields) and saved with the
 // dialog's form (handleEditItem), so every page's dialog has them whatever
-// its Detail carries. Reads go through Options.Reader; nothing here writes.
+// its Detail carries. Reads are of the data service; nothing here writes.
 
 // handleEditFields serves GET /library/{namespace}/{kind}/{name}/edit/fields:
 // the Edit dialog's kind block for the item, its current values and the
 // choices its selects offer (views.EditKindFields). A kind without a block,
-// or an item the reader does not hold, is not found.
+// or an item the data service does not hold, is not found.
 func (s *Server) handleEditFields(w http.ResponseWriter, r *http.Request) {
-	f, ok := s.editFields(r.Context(), r.PathValue("namespace"), mediakind.Kind(r.PathValue("kind")), r.PathValue("name"))
+	f, ok := s.editFields(r.Context(), mediakind.Kind(r.PathValue("kind")), r.PathValue("name"))
 	if !ok {
 		notFound(w, r)
 		return
@@ -76,107 +73,75 @@ var (
 // album's profile override over the music profiles (its artist's named as
 // the choice that clears it) and its release choice over the release
 // group's releases (design §9.2). false for a kind without a block or an
-// item the reader does not hold.
-func (s *Server) editFields(ctx context.Context, ns string, kind mediakind.Kind, name string) (views.EditFields, bool) {
+// item the data service does not hold.
+func (s *Server) editFields(ctx context.Context, kind mediakind.Kind, name string) (views.EditFields, bool) {
 	f := views.EditFields{Kind: kind, Item: name}
-	if s.opts.Reader == nil {
-		return f, false
-	}
-	ref := types.NamespacedName{Namespace: ns, Name: name}
 	switch kind {
 	case mediakind.Artist:
-		var a catalogv1.Artist
-		if !s.getObject(ctx, ref, &a) {
+		a, ok := s.getArtist(ctx, name)
+		if !ok {
 			return f, false
 		}
-		f.MonitorNewItems = string(a.Spec.MonitorNewItems)
-		mp := a.Spec.MetadataProfile
-		f.PrimaryTypes = orDefault(mp.PrimaryTypes, defaultPrimaryTypes)
-		f.SecondaryTypes = orDefault(mp.SecondaryTypes, defaultSecondaryTypes)
-		f.ReleaseStatuses = orDefault(mp.ReleaseStatuses, defaultReleaseStatuses)
+		f.MonitorNewItems = lower(a.GetMonitorNewItems())
+		mp := a.GetMetadataProfile()
+		f.PrimaryTypes = orDefault(mp.GetPrimaryTypes(), defaultPrimaryTypes)
+		f.SecondaryTypes = orDefault(mp.GetSecondaryTypes(), defaultSecondaryTypes)
+		f.ReleaseStatuses = orDefault(mp.GetReleaseStatuses(), defaultReleaseStatuses)
 	case mediakind.Author:
-		var a catalogv1.Author
-		if !s.getObject(ctx, ref, &a) {
+		a, ok := s.getAuthor(ctx, name)
+		if !ok {
 			return f, false
 		}
-		f.MonitorNewItems = string(a.Spec.MonitorNewItems)
-		mp := a.Spec.MetadataProfile
-		f.AllowedLanguages = mp.AllowedLanguages
-		f.SkipMissingDate, f.SkipMissingISBN = mp.SkipMissingDate, mp.SkipMissingISBN
-		f.SkipPartsAndSets, f.SkipSeriesSecondary = mp.SkipPartsAndSets, mp.SkipSeriesSecondary
-		f.MinPages = mp.MinPages
+		f.MonitorNewItems = lower(a.GetMonitorNewItems())
+		mp := a.GetMetadataProfile()
+		f.AllowedLanguages = mp.GetAllowedLanguages()
+		f.SkipMissingDate, f.SkipMissingISBN = mp.GetSkipMissingDate(), mp.GetSkipMissingIsbn()
+		f.SkipPartsAndSets, f.SkipSeriesSecondary = mp.GetSkipPartsAndSets(), mp.GetSkipSeriesSecondary()
+		f.MinPages = mp.GetMinPages()
 	case mediakind.Comic:
-		var c catalogv1.Comic
-		if !s.getObject(ctx, ref, &c) {
+		c, ok := s.getComic(ctx, name)
+		if !ok {
 			return f, false
 		}
-		f.ComicKind, f.SpecialVersion = string(c.Spec.Kind), string(c.Spec.SpecialVersion)
-		f.MonitorNewIssues = c.Spec.MonitorNewIssues == nil || *c.Spec.MonitorNewIssues
+		f.ComicKind, f.SpecialVersion = lower(c.GetKind()), camel(c.GetSpecialVersion())
+		f.MonitorNewIssues = c.MonitorNewIssues == nil || c.GetMonitorNewIssues()
 	case mediakind.Audiobook:
-		var a catalogv1.Audiobook
-		if !s.getObject(ctx, ref, &a) {
+		a, ok := s.getAudiobook(ctx, name)
+		if !ok {
 			return f, false
 		}
-		f.Region = string(a.Spec.Region)
-		if a.Spec.AuthorRef != nil {
-			f.AuthorRef = *a.Spec.AuthorRef
-		}
-		if a.Spec.BookRef != nil {
-			f.BookRef = *a.Spec.BookRef
-		}
-		f.Authors = s.authorOptions(ctx, ns)
-		f.Books = s.bookOptions(ctx, ns, f.AuthorRef, f.BookRef)
+		f.Region, f.AuthorRef, f.BookRef = a.GetRegion(), a.GetAuthor(), a.GetBook()
+		f.Authors = s.authorOptions(ctx)
+		f.Books = s.bookOptions(ctx, f.AuthorRef, f.BookRef)
 	case mediakind.Album:
-		var a catalogv1.Album
-		if !s.getObject(ctx, ref, &a) {
+		a, ok := s.getAlbum(ctx, name)
+		if !ok {
 			return f, false
 		}
-		if a.Spec.QualityProfileRef != nil {
-			f.QualityProfileRef = *a.Spec.QualityProfileRef
+		f.QualityProfileRef = a.GetQualityProfile()
+		f.AnyReleaseOk = a.AnyReleaseOk == nil || a.GetAnyReleaseOk()
+		f.ReleaseID = a.GetReleaseId()
+		if artist, ok := s.getArtist(ctx, a.GetArtist()); ok {
+			f.ParentProfile = artist.GetQualityProfile()
 		}
-		f.AnyReleaseOk = a.Spec.AnyReleaseOk == nil || *a.Spec.AnyReleaseOk
-		if a.Spec.ReleaseID != nil {
-			f.ReleaseID = *a.Spec.ReleaseID
-		}
-		var artist catalogv1.Artist
-		if s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: a.Spec.ArtistRef}, &artist) {
-			f.ParentProfile = artist.Spec.QualityProfileRef
-		}
-		for _, qp := range s.listQualityProfiles(ctx) {
-			if qp.Spec.MediaKind == catalogv1.ProfileMediaKindMusic {
-				f.Profiles = append(f.Profiles, views.AddOption{Value: qp.Name, Label: qp.Name})
-			}
-		}
-		if md := a.Status.Metadata; md != nil {
-			for _, r := range md.Releases {
-				f.Releases = append(f.Releases, views.AddOption{Value: r.ID, Label: releaseLabel(r, r.ID == md.SelectedReleaseID)})
-			}
+		f.Profiles = s.profileOptionsOf(ctx, pb.ProfileMediaKind_PROFILE_MEDIA_KIND_MUSIC)
+		md := a.GetMetadata()
+		for _, r := range md.GetReleases() {
+			f.Releases = append(f.Releases, views.AddOption{Value: r.GetId(), Label: releaseLabel(r, r.GetId() == md.GetSelectedReleaseId())})
 		}
 	case mediakind.Book:
-		var b catalogv1.Book
-		if !s.getObject(ctx, ref, &b) {
+		b, ok := s.getBook(ctx, name)
+		if !ok {
 			return f, false
 		}
-		f.Standalone = b.Spec.AuthorRef == nil || *b.Spec.AuthorRef == ""
+		f.Standalone = b.GetAuthor() == ""
 		if !f.Standalone {
 			return f, true
 		}
-		if b.Spec.QualityProfileRef != nil {
-			f.QualityProfileRef = *b.Spec.QualityProfileRef
-		}
-		if b.Spec.RootFolderRef != nil {
-			f.RootFolderRef = *b.Spec.RootFolderRef
-		}
-		for _, qp := range s.listQualityProfiles(ctx) {
-			if qp.Spec.MediaKind == catalogv1.ProfileMediaKindBook {
-				f.Profiles = append(f.Profiles, views.AddOption{Value: qp.Name, Label: qp.Name})
-			}
-		}
-		// A rootFolderRef names a RootFolder of the book's own namespace.
-		for _, rf := range s.listRootFolders(ctx) {
-			if rf.Namespace == ns && rf.Spec.Kind == catalogv1.RootFolderKindBook {
-				f.RootFolders = append(f.RootFolders, views.AddOption{Value: rf.Name, Label: rf.Name + " (" + rf.Spec.Path + ")"})
-			}
+		f.QualityProfileRef, f.RootFolderRef = b.GetQualityProfile(), b.GetRootFolder()
+		f.Profiles = s.profileOptionsOf(ctx, pb.ProfileMediaKind_PROFILE_MEDIA_KIND_BOOK)
+		for _, rf := range s.rootFoldersOf(ctx, pb.RootFolderKind_ROOT_FOLDER_KIND_BOOK) {
+			f.RootFolders = append(f.RootFolders, views.AddOption{Value: rf.GetId(), Label: rf.GetId() + " (" + rf.GetPath() + ")"})
 		}
 	default:
 		return f, false
@@ -189,29 +154,29 @@ func (s *Server) editFields(ctx context.Context, ns string, kind mediakind.Kind,
 // the date, the track count, the label and catalogue number, a status other
 // than Official, each left out when unknown, and "(selected)" on the one
 // the tracks were taken from.
-func releaseLabel(r catalogv1.ReleaseSummary, selected bool) string {
+func releaseLabel(r *pb.ReleaseSummary, selected bool) string {
 	var parts []string
 	add := func(p string) {
 		if p != "" {
 			parts = append(parts, p)
 		}
 	}
-	add(r.Title)
-	add(r.Disambiguation)
-	add(r.Country)
-	if r.ReleaseDate != nil {
-		add(r.ReleaseDate.UTC().Format(time.DateOnly))
+	add(r.GetTitle())
+	add(r.GetDisambiguation())
+	add(r.GetCountry())
+	if released, ok := at(r.GetReleaseDate()); ok {
+		add(released.Format(time.DateOnly))
 	}
-	if r.TrackCount > 0 {
-		add(fmt.Sprintf("%d tracks", r.TrackCount))
+	if r.GetTrackCount() > 0 {
+		add(fmt.Sprintf("%d tracks", r.GetTrackCount()))
 	}
-	add(r.Label)
-	add(r.CatalogNumber)
-	if r.Status != "" && !strings.EqualFold(r.Status, "official") {
-		add(r.Status)
+	add(r.GetLabel())
+	add(r.GetCatalogNumber())
+	if r.GetStatus() != "" && !strings.EqualFold(r.GetStatus(), "official") {
+		add(r.GetStatus())
 	}
 	if len(parts) == 0 {
-		add(r.ID)
+		add(r.GetId())
 	}
 	label := strings.Join(parts, " · ")
 	if selected {
@@ -228,45 +193,52 @@ func orDefault(values, def []string) []string {
 	return values
 }
 
-// authorOptions lists the Authors of ns for an audiobook's author link,
-// by their names: the metadata's when gathered, else the object's.
-func (s *Server) authorOptions(ctx context.Context, ns string) []views.AddOption {
-	var list catalogv1.AuthorList
-	if err := s.opts.Reader.List(ctx, &list, client.InNamespace(ns)); err != nil {
-		logging.FromContext(ctx).Error("list authors for the edit dialog", "namespace", ns, "err", err)
+// authorOptions lists the Authors for an audiobook's author link, by
+// their names: the metadata's when gathered, else the id.
+func (s *Server) authorOptions(ctx context.Context) []views.AddOption {
+	if s.opts.Data == nil {
 		return nil
 	}
-	opts := make([]views.AddOption, 0, len(list.Items))
-	for i := range list.Items {
-		a := &list.Items[i]
-		label := a.Name
-		if md := a.Status.Metadata; md != nil && md.Name != "" {
-			label = md.Name
+	var opts []views.AddOption
+	req := &pb.ListAuthorsRequest{PageSize: listPage}
+	for {
+		page, err := s.opts.Data.Authors.ListAuthors(ctx, req)
+		if err != nil {
+			logging.FromContext(ctx).Error("list authors for the edit dialog", "err", err)
+			return nil
 		}
-		opts = append(opts, views.AddOption{Value: a.Name, Label: label})
+		for _, a := range page.GetAuthors() {
+			label := a.GetId()
+			if n := a.GetMetadata().GetName(); n != "" {
+				label = n
+			}
+			opts = append(opts, views.AddOption{Value: a.GetId(), Label: label})
+		}
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			break
+		}
 	}
 	sortOptions(opts)
 	return opts
 }
 
 // bookOptions lists the Books an audiobook's book link may name: the
-// linked author's, through the reader's author index, and the one it
-// names now when that is another (a standalone book).
-func (s *Server) bookOptions(ctx context.Context, ns, author, current string) []views.AddOption {
+// linked author's, and the one it names now when that is another (a
+// standalone book).
+func (s *Server) bookOptions(ctx context.Context, author, current string) []views.AddOption {
 	var opts []views.AddOption
 	if author != "" {
-		var list catalogv1.BookList
-		if err := s.opts.Reader.List(ctx, &list, client.InNamespace(ns), client.MatchingFields{BookAuthorRefField: author}); err != nil {
-			logging.FromContext(ctx).Error("list an author's books for the edit dialog", "namespace", ns, "author", author, "err", err)
+		books, err := s.bookXList(ctx, author)
+		if err != nil {
+			logging.FromContext(ctx).Error("list an author's books for the edit dialog", "author", author, "err", err)
 		}
-		for i := range list.Items {
-			opts = append(opts, bookOption(&list.Items[i]))
+		for _, b := range books {
+			opts = append(opts, bookOption(b))
 		}
 	}
 	if current != "" && !slices.ContainsFunc(opts, func(o views.AddOption) bool { return o.Value == current }) {
-		var b catalogv1.Book
-		if s.getObject(ctx, types.NamespacedName{Namespace: ns, Name: current}, &b) {
-			opts = append(opts, bookOption(&b))
+		if b, ok := s.getBook(ctx, current); ok {
+			opts = append(opts, bookOption(b))
 		} else {
 			opts = append(opts, views.AddOption{Value: current, Label: current})
 		}
@@ -275,12 +247,12 @@ func (s *Server) bookOptions(ctx context.Context, ns, author, current string) []
 	return opts
 }
 
-func bookOption(b *catalogv1.Book) views.AddOption {
-	label := b.Name
-	if md := b.Status.Metadata; md != nil && md.Title != "" {
-		label = md.Title
+func bookOption(b *pb.Book) views.AddOption {
+	label := b.GetId()
+	if t := b.GetMetadata().GetTitle(); t != "" {
+		label = t
 	}
-	return views.AddOption{Value: b.Name, Label: label}
+	return views.AddOption{Value: b.GetId(), Label: label}
 }
 
 func sortOptions(opts []views.AddOption) {
@@ -290,6 +262,59 @@ func sortOptions(opts []views.AddOption) {
 		}
 		return opts[i].Value < opts[j].Value
 	})
+}
+
+// profileOptionsOf are the quality profiles of one kind of media, by name.
+func (s *Server) profileOptionsOf(ctx context.Context, kind pb.ProfileMediaKind) []views.AddOption {
+	var out []views.AddOption
+	for _, qp := range s.qualityProfiles(ctx) {
+		if qp.GetMediaKind() == kind {
+			out = append(out, views.AddOption{Value: qp.GetId(), Label: qp.GetId()})
+		}
+	}
+	return out
+}
+
+// qualityProfiles are every QualityProfile, by name.
+func (s *Server) qualityProfiles(ctx context.Context) []*pb.QualityProfile {
+	if s.opts.Data == nil {
+		return nil
+	}
+	var out []*pb.QualityProfile
+	req := &pb.ListQualityProfilesRequest{PageSize: listPage}
+	for {
+		page, err := s.opts.Data.QualityProfiles.ListQualityProfiles(ctx, req)
+		if err != nil {
+			logging.FromContext(ctx).Error("list quality profiles", "err", err)
+			return nil
+		}
+		out = append(out, page.GetQualityProfiles()...)
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			sort.Slice(out, func(i, j int) bool { return out[i].GetId() < out[j].GetId() })
+			return out
+		}
+	}
+}
+
+// rootFoldersOf are the RootFolders of one kind, by name.
+func (s *Server) rootFoldersOf(ctx context.Context, kind pb.RootFolderKind) []*pb.RootFolder {
+	if s.opts.Data == nil {
+		return nil
+	}
+	var out []*pb.RootFolder
+	req := &pb.ListRootFoldersRequest{PageSize: listPage, Kinds: []pb.RootFolderKind{kind}}
+	for {
+		page, err := s.opts.Data.RootFolders.ListRootFolders(ctx, req)
+		if err != nil {
+			logging.FromContext(ctx).Error("list root folders", "err", err)
+			return nil
+		}
+		out = append(out, page.GetRootFolders()...)
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			sort.Slice(out, func(i, j int) bool { return out[i].GetId() < out[j].GetId() })
+			return out
+		}
+	}
 }
 
 // editRequest reads the Edit dialog's form for kind: the profile (an

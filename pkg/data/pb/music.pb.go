@@ -230,222 +230,6 @@ func (ArtistMonitor) EnumDescriptor() ([]byte, []int) {
 	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{2}
 }
 
-// Rating is one source's rating of an item.
-type Rating struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// source is "imdb", "tmdb", "musicbrainz", ...
-	Source string `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
-	// value_centis is the rating out of ten, in hundredths: 785 for 7.85.
-	ValueCentis   int32 `protobuf:"varint,2,opt,name=value_centis,json=valueCentis,proto3" json:"value_centis,omitempty"`
-	Votes         int32 `protobuf:"varint,3,opt,name=votes,proto3" json:"votes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Rating) Reset() {
-	*x = Rating{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Rating) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Rating) ProtoMessage() {}
-
-func (x *Rating) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Rating.ProtoReflect.Descriptor instead.
-func (*Rating) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *Rating) GetSource() string {
-	if x != nil {
-		return x.Source
-	}
-	return ""
-}
-
-func (x *Rating) GetValueCentis() int32 {
-	if x != nil {
-		return x.ValueCentis
-	}
-	return 0
-}
-
-func (x *Rating) GetVotes() int32 {
-	if x != nil {
-		return x.Votes
-	}
-	return 0
-}
-
-// Link is a page about an item elsewhere.
-type Link struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
-	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Link) Reset() {
-	*x = Link{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Link) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Link) ProtoMessage() {}
-
-func (x *Link) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Link.ProtoReflect.Descriptor instead.
-func (*Link) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *Link) GetType() string {
-	if x != nil {
-		return x.Type
-	}
-	return ""
-}
-
-func (x *Link) GetUrl() string {
-	if x != nil {
-		return x.Url
-	}
-	return ""
-}
-
-// ArtworkOverride is a picture a person chose over the providers'.
-type ArtworkOverride struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// type is "poster", "fanart", "banner", ...
-	Type          string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
-	Url           string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ArtworkOverride) Reset() {
-	*x = ArtworkOverride{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ArtworkOverride) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ArtworkOverride) ProtoMessage() {}
-
-func (x *ArtworkOverride) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ArtworkOverride.ProtoReflect.Descriptor instead.
-func (*ArtworkOverride) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *ArtworkOverride) GetType() string {
-	if x != nil {
-		return x.Type
-	}
-	return ""
-}
-
-func (x *ArtworkOverride) GetUrl() string {
-	if x != nil {
-		return x.Url
-	}
-	return ""
-}
-
-// AddSource says what added an item, when it was not a person.
-type AddSource struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// import_list is the id of the ImportList that added it.
-	ImportList    string `protobuf:"bytes,1,opt,name=import_list,json=importList,proto3" json:"import_list,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AddSource) Reset() {
-	*x = AddSource{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AddSource) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AddSource) ProtoMessage() {}
-
-func (x *AddSource) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AddSource.ProtoReflect.Descriptor instead.
-func (*AddSource) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *AddSource) GetImportList() string {
-	if x != nil {
-		return x.ImportList
-	}
-	return ""
-}
-
 // NfoState is the metadata file written beside an item's files.
 type NfoState struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -459,7 +243,7 @@ type NfoState struct {
 
 func (x *NfoState) Reset() {
 	*x = NfoState{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[4]
+	mi := &file_clustarr_v1_music_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -471,7 +255,7 @@ func (x *NfoState) String() string {
 func (*NfoState) ProtoMessage() {}
 
 func (x *NfoState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[4]
+	mi := &file_clustarr_v1_music_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -484,7 +268,7 @@ func (x *NfoState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NfoState.ProtoReflect.Descriptor instead.
 func (*NfoState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{4}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *NfoState) GetHash() string {
@@ -530,7 +314,7 @@ type MusicMetadataProfile struct {
 
 func (x *MusicMetadataProfile) Reset() {
 	*x = MusicMetadataProfile{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[5]
+	mi := &file_clustarr_v1_music_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -542,7 +326,7 @@ func (x *MusicMetadataProfile) String() string {
 func (*MusicMetadataProfile) ProtoMessage() {}
 
 func (x *MusicMetadataProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[5]
+	mi := &file_clustarr_v1_music_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -555,7 +339,7 @@ func (x *MusicMetadataProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MusicMetadataProfile.ProtoReflect.Descriptor instead.
 func (*MusicMetadataProfile) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{5}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *MusicMetadataProfile) GetPrimaryTypes() []string {
@@ -589,7 +373,7 @@ type ArtistAddOptions struct {
 
 func (x *ArtistAddOptions) Reset() {
 	*x = ArtistAddOptions{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[6]
+	mi := &file_clustarr_v1_music_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -601,7 +385,7 @@ func (x *ArtistAddOptions) String() string {
 func (*ArtistAddOptions) ProtoMessage() {}
 
 func (x *ArtistAddOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[6]
+	mi := &file_clustarr_v1_music_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -614,7 +398,7 @@ func (x *ArtistAddOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtistAddOptions.ProtoReflect.Descriptor instead.
 func (*ArtistAddOptions) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{6}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ArtistAddOptions) GetMonitor() ArtistMonitor {
@@ -664,7 +448,7 @@ type Artist struct {
 
 func (x *Artist) Reset() {
 	*x = Artist{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[7]
+	mi := &file_clustarr_v1_music_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -676,7 +460,7 @@ func (x *Artist) String() string {
 func (*Artist) ProtoMessage() {}
 
 func (x *Artist) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[7]
+	mi := &file_clustarr_v1_music_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -689,7 +473,7 @@ func (x *Artist) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Artist.ProtoReflect.Descriptor instead.
 func (*Artist) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{7}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Artist) GetId() string {
@@ -847,7 +631,7 @@ type ArtistMetadata struct {
 
 func (x *ArtistMetadata) Reset() {
 	*x = ArtistMetadata{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[8]
+	mi := &file_clustarr_v1_music_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -859,7 +643,7 @@ func (x *ArtistMetadata) String() string {
 func (*ArtistMetadata) ProtoMessage() {}
 
 func (x *ArtistMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[8]
+	mi := &file_clustarr_v1_music_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -872,7 +656,7 @@ func (x *ArtistMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtistMetadata.ProtoReflect.Descriptor instead.
 func (*ArtistMetadata) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{8}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ArtistMetadata) GetName() string {
@@ -1030,7 +814,7 @@ type ArtistState struct {
 
 func (x *ArtistState) Reset() {
 	*x = ArtistState{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[9]
+	mi := &file_clustarr_v1_music_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1042,7 +826,7 @@ func (x *ArtistState) String() string {
 func (*ArtistState) ProtoMessage() {}
 
 func (x *ArtistState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[9]
+	mi := &file_clustarr_v1_music_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1055,7 +839,7 @@ func (x *ArtistState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtistState.ProtoReflect.Descriptor instead.
 func (*ArtistState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{9}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ArtistState) GetConditions() []*Condition {
@@ -1181,7 +965,7 @@ type Medium struct {
 
 func (x *Medium) Reset() {
 	*x = Medium{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[10]
+	mi := &file_clustarr_v1_music_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1193,7 +977,7 @@ func (x *Medium) String() string {
 func (*Medium) ProtoMessage() {}
 
 func (x *Medium) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[10]
+	mi := &file_clustarr_v1_music_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1206,7 +990,7 @@ func (x *Medium) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Medium.ProtoReflect.Descriptor instead.
 func (*Medium) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{10}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Medium) GetNumber() int32 {
@@ -1242,7 +1026,7 @@ type ReleaseSummary struct {
 
 func (x *ReleaseSummary) Reset() {
 	*x = ReleaseSummary{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[11]
+	mi := &file_clustarr_v1_music_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1254,7 +1038,7 @@ func (x *ReleaseSummary) String() string {
 func (*ReleaseSummary) ProtoMessage() {}
 
 func (x *ReleaseSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[11]
+	mi := &file_clustarr_v1_music_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1267,7 +1051,7 @@ func (x *ReleaseSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseSummary.ProtoReflect.Descriptor instead.
 func (*ReleaseSummary) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{11}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ReleaseSummary) GetId() string {
@@ -1359,7 +1143,7 @@ type Track struct {
 
 func (x *Track) Reset() {
 	*x = Track{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[12]
+	mi := &file_clustarr_v1_music_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1371,7 +1155,7 @@ func (x *Track) String() string {
 func (*Track) ProtoMessage() {}
 
 func (x *Track) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[12]
+	mi := &file_clustarr_v1_music_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1384,7 +1168,7 @@ func (x *Track) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Track.ProtoReflect.Descriptor instead.
 func (*Track) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{12}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Track) GetRecordingId() string {
@@ -1471,7 +1255,7 @@ type Album struct {
 
 func (x *Album) Reset() {
 	*x = Album{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[13]
+	mi := &file_clustarr_v1_music_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1483,7 +1267,7 @@ func (x *Album) String() string {
 func (*Album) ProtoMessage() {}
 
 func (x *Album) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[13]
+	mi := &file_clustarr_v1_music_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1496,7 +1280,7 @@ func (x *Album) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Album.ProtoReflect.Descriptor instead.
 func (*Album) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{13}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Album) GetId() string {
@@ -1623,7 +1407,7 @@ type AlbumMetadata struct {
 
 func (x *AlbumMetadata) Reset() {
 	*x = AlbumMetadata{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[14]
+	mi := &file_clustarr_v1_music_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1635,7 +1419,7 @@ func (x *AlbumMetadata) String() string {
 func (*AlbumMetadata) ProtoMessage() {}
 
 func (x *AlbumMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[14]
+	mi := &file_clustarr_v1_music_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1648,7 +1432,7 @@ func (x *AlbumMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlbumMetadata.ProtoReflect.Descriptor instead.
 func (*AlbumMetadata) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{14}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *AlbumMetadata) GetTitle() string {
@@ -1810,7 +1594,7 @@ type AlbumState struct {
 
 func (x *AlbumState) Reset() {
 	*x = AlbumState{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[15]
+	mi := &file_clustarr_v1_music_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1822,7 +1606,7 @@ func (x *AlbumState) String() string {
 func (*AlbumState) ProtoMessage() {}
 
 func (x *AlbumState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[15]
+	mi := &file_clustarr_v1_music_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1835,7 +1619,7 @@ func (x *AlbumState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlbumState.ProtoReflect.Descriptor instead.
 func (*AlbumState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{15}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AlbumState) GetConditions() []*Condition {
@@ -2001,7 +1785,7 @@ type GetArtistRequest struct {
 
 func (x *GetArtistRequest) Reset() {
 	*x = GetArtistRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[16]
+	mi := &file_clustarr_v1_music_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2013,7 +1797,7 @@ func (x *GetArtistRequest) String() string {
 func (*GetArtistRequest) ProtoMessage() {}
 
 func (x *GetArtistRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[16]
+	mi := &file_clustarr_v1_music_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2026,7 +1810,7 @@ func (x *GetArtistRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArtistRequest.ProtoReflect.Descriptor instead.
 func (*GetArtistRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{16}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetArtistRequest) GetId() string {
@@ -2053,7 +1837,7 @@ type ListArtistsRequest struct {
 
 func (x *ListArtistsRequest) Reset() {
 	*x = ListArtistsRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[17]
+	mi := &file_clustarr_v1_music_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2065,7 +1849,7 @@ func (x *ListArtistsRequest) String() string {
 func (*ListArtistsRequest) ProtoMessage() {}
 
 func (x *ListArtistsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[17]
+	mi := &file_clustarr_v1_music_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2078,7 +1862,7 @@ func (x *ListArtistsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArtistsRequest.ProtoReflect.Descriptor instead.
 func (*ListArtistsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{17}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListArtistsRequest) GetPageSize() int32 {
@@ -2134,7 +1918,7 @@ type ListArtistsResponse struct {
 
 func (x *ListArtistsResponse) Reset() {
 	*x = ListArtistsResponse{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[18]
+	mi := &file_clustarr_v1_music_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2146,7 +1930,7 @@ func (x *ListArtistsResponse) String() string {
 func (*ListArtistsResponse) ProtoMessage() {}
 
 func (x *ListArtistsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[18]
+	mi := &file_clustarr_v1_music_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2159,7 +1943,7 @@ func (x *ListArtistsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArtistsResponse.ProtoReflect.Descriptor instead.
 func (*ListArtistsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{18}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListArtistsResponse) GetArtists() []*Artist {
@@ -2196,7 +1980,7 @@ type CreateArtistRequest struct {
 
 func (x *CreateArtistRequest) Reset() {
 	*x = CreateArtistRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[19]
+	mi := &file_clustarr_v1_music_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2208,7 +1992,7 @@ func (x *CreateArtistRequest) String() string {
 func (*CreateArtistRequest) ProtoMessage() {}
 
 func (x *CreateArtistRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[19]
+	mi := &file_clustarr_v1_music_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2221,7 +2005,7 @@ func (x *CreateArtistRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateArtistRequest.ProtoReflect.Descriptor instead.
 func (*CreateArtistRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{19}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CreateArtistRequest) GetArtist() *Artist {
@@ -2243,8 +2027,10 @@ type UpdateArtistRequest struct {
 	// artist names it by its id and carries its settings: a setting left out
 	// is cleared.
 	Artist *Artist `protobuf:"bytes,1,opt,name=artist,proto3" json:"artist,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2252,7 +2038,7 @@ type UpdateArtistRequest struct {
 
 func (x *UpdateArtistRequest) Reset() {
 	*x = UpdateArtistRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[20]
+	mi := &file_clustarr_v1_music_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2264,7 +2050,7 @@ func (x *UpdateArtistRequest) String() string {
 func (*UpdateArtistRequest) ProtoMessage() {}
 
 func (x *UpdateArtistRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[20]
+	mi := &file_clustarr_v1_music_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2277,7 +2063,7 @@ func (x *UpdateArtistRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateArtistRequest.ProtoReflect.Descriptor instead.
 func (*UpdateArtistRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{20}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *UpdateArtistRequest) GetArtist() *Artist {
@@ -2307,7 +2093,7 @@ type DeleteArtistRequest struct {
 
 func (x *DeleteArtistRequest) Reset() {
 	*x = DeleteArtistRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[21]
+	mi := &file_clustarr_v1_music_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2319,7 +2105,7 @@ func (x *DeleteArtistRequest) String() string {
 func (*DeleteArtistRequest) ProtoMessage() {}
 
 func (x *DeleteArtistRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[21]
+	mi := &file_clustarr_v1_music_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2332,7 +2118,7 @@ func (x *DeleteArtistRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteArtistRequest.ProtoReflect.Descriptor instead.
 func (*DeleteArtistRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{21}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DeleteArtistRequest) GetId() string {
@@ -2364,7 +2150,7 @@ type DeleteArtistResponse struct {
 
 func (x *DeleteArtistResponse) Reset() {
 	*x = DeleteArtistResponse{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[22]
+	mi := &file_clustarr_v1_music_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2376,7 +2162,7 @@ func (x *DeleteArtistResponse) String() string {
 func (*DeleteArtistResponse) ProtoMessage() {}
 
 func (x *DeleteArtistResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[22]
+	mi := &file_clustarr_v1_music_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2389,7 +2175,7 @@ func (x *DeleteArtistResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteArtistResponse.ProtoReflect.Descriptor instead.
 func (*DeleteArtistResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{22}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{18}
 }
 
 type RefreshArtistMetadataRequest struct {
@@ -2401,7 +2187,7 @@ type RefreshArtistMetadataRequest struct {
 
 func (x *RefreshArtistMetadataRequest) Reset() {
 	*x = RefreshArtistMetadataRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[23]
+	mi := &file_clustarr_v1_music_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2413,7 +2199,7 @@ func (x *RefreshArtistMetadataRequest) String() string {
 func (*RefreshArtistMetadataRequest) ProtoMessage() {}
 
 func (x *RefreshArtistMetadataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[23]
+	mi := &file_clustarr_v1_music_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2426,7 +2212,7 @@ func (x *RefreshArtistMetadataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshArtistMetadataRequest.ProtoReflect.Descriptor instead.
 func (*RefreshArtistMetadataRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{23}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RefreshArtistMetadataRequest) GetId() string {
@@ -2445,7 +2231,7 @@ type SearchArtistRequest struct {
 
 func (x *SearchArtistRequest) Reset() {
 	*x = SearchArtistRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[24]
+	mi := &file_clustarr_v1_music_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2457,7 +2243,7 @@ func (x *SearchArtistRequest) String() string {
 func (*SearchArtistRequest) ProtoMessage() {}
 
 func (x *SearchArtistRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[24]
+	mi := &file_clustarr_v1_music_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2470,7 +2256,7 @@ func (x *SearchArtistRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchArtistRequest.ProtoReflect.Descriptor instead.
 func (*SearchArtistRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{24}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SearchArtistRequest) GetId() string {
@@ -2490,7 +2276,7 @@ type SearchArtistResponse struct {
 
 func (x *SearchArtistResponse) Reset() {
 	*x = SearchArtistResponse{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[25]
+	mi := &file_clustarr_v1_music_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2502,7 +2288,7 @@ func (x *SearchArtistResponse) String() string {
 func (*SearchArtistResponse) ProtoMessage() {}
 
 func (x *SearchArtistResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[25]
+	mi := &file_clustarr_v1_music_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2515,7 +2301,7 @@ func (x *SearchArtistResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchArtistResponse.ProtoReflect.Descriptor instead.
 func (*SearchArtistResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{25}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *SearchArtistResponse) GetSearch() string {
@@ -2534,7 +2320,7 @@ type GetAlbumRequest struct {
 
 func (x *GetAlbumRequest) Reset() {
 	*x = GetAlbumRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[26]
+	mi := &file_clustarr_v1_music_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2546,7 +2332,7 @@ func (x *GetAlbumRequest) String() string {
 func (*GetAlbumRequest) ProtoMessage() {}
 
 func (x *GetAlbumRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[26]
+	mi := &file_clustarr_v1_music_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2559,7 +2345,7 @@ func (x *GetAlbumRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAlbumRequest.ProtoReflect.Descriptor instead.
 func (*GetAlbumRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{26}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *GetAlbumRequest) GetId() string {
@@ -2590,7 +2376,7 @@ type ListAlbumsRequest struct {
 
 func (x *ListAlbumsRequest) Reset() {
 	*x = ListAlbumsRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[27]
+	mi := &file_clustarr_v1_music_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2602,7 +2388,7 @@ func (x *ListAlbumsRequest) String() string {
 func (*ListAlbumsRequest) ProtoMessage() {}
 
 func (x *ListAlbumsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[27]
+	mi := &file_clustarr_v1_music_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2615,7 +2401,7 @@ func (x *ListAlbumsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAlbumsRequest.ProtoReflect.Descriptor instead.
 func (*ListAlbumsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{27}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ListAlbumsRequest) GetPageSize() int32 {
@@ -2685,7 +2471,7 @@ type ListAlbumsResponse struct {
 
 func (x *ListAlbumsResponse) Reset() {
 	*x = ListAlbumsResponse{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[28]
+	mi := &file_clustarr_v1_music_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2697,7 +2483,7 @@ func (x *ListAlbumsResponse) String() string {
 func (*ListAlbumsResponse) ProtoMessage() {}
 
 func (x *ListAlbumsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[28]
+	mi := &file_clustarr_v1_music_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2710,7 +2496,7 @@ func (x *ListAlbumsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAlbumsResponse.ProtoReflect.Descriptor instead.
 func (*ListAlbumsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{28}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ListAlbumsResponse) GetAlbums() []*Album {
@@ -2739,8 +2525,10 @@ type UpdateAlbumRequest struct {
 	// album names it by its id and carries its settings: a setting left out
 	// is cleared.
 	Album *Album `protobuf:"bytes,1,opt,name=album,proto3" json:"album,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2748,7 +2536,7 @@ type UpdateAlbumRequest struct {
 
 func (x *UpdateAlbumRequest) Reset() {
 	*x = UpdateAlbumRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[29]
+	mi := &file_clustarr_v1_music_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2760,7 +2548,7 @@ func (x *UpdateAlbumRequest) String() string {
 func (*UpdateAlbumRequest) ProtoMessage() {}
 
 func (x *UpdateAlbumRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[29]
+	mi := &file_clustarr_v1_music_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2773,7 +2561,7 @@ func (x *UpdateAlbumRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAlbumRequest.ProtoReflect.Descriptor instead.
 func (*UpdateAlbumRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{29}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *UpdateAlbumRequest) GetAlbum() *Album {
@@ -2803,7 +2591,7 @@ type DeleteAlbumRequest struct {
 
 func (x *DeleteAlbumRequest) Reset() {
 	*x = DeleteAlbumRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[30]
+	mi := &file_clustarr_v1_music_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2815,7 +2603,7 @@ func (x *DeleteAlbumRequest) String() string {
 func (*DeleteAlbumRequest) ProtoMessage() {}
 
 func (x *DeleteAlbumRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[30]
+	mi := &file_clustarr_v1_music_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2828,7 +2616,7 @@ func (x *DeleteAlbumRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAlbumRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAlbumRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{30}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DeleteAlbumRequest) GetId() string {
@@ -2860,7 +2648,7 @@ type DeleteAlbumResponse struct {
 
 func (x *DeleteAlbumResponse) Reset() {
 	*x = DeleteAlbumResponse{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[31]
+	mi := &file_clustarr_v1_music_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2872,7 +2660,7 @@ func (x *DeleteAlbumResponse) String() string {
 func (*DeleteAlbumResponse) ProtoMessage() {}
 
 func (x *DeleteAlbumResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[31]
+	mi := &file_clustarr_v1_music_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2885,7 +2673,7 @@ func (x *DeleteAlbumResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAlbumResponse.ProtoReflect.Descriptor instead.
 func (*DeleteAlbumResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{31}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{27}
 }
 
 type RefreshAlbumMetadataRequest struct {
@@ -2897,7 +2685,7 @@ type RefreshAlbumMetadataRequest struct {
 
 func (x *RefreshAlbumMetadataRequest) Reset() {
 	*x = RefreshAlbumMetadataRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[32]
+	mi := &file_clustarr_v1_music_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2909,7 +2697,7 @@ func (x *RefreshAlbumMetadataRequest) String() string {
 func (*RefreshAlbumMetadataRequest) ProtoMessage() {}
 
 func (x *RefreshAlbumMetadataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[32]
+	mi := &file_clustarr_v1_music_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2922,7 +2710,7 @@ func (x *RefreshAlbumMetadataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshAlbumMetadataRequest.ProtoReflect.Descriptor instead.
 func (*RefreshAlbumMetadataRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{32}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RefreshAlbumMetadataRequest) GetId() string {
@@ -2941,7 +2729,7 @@ type SearchAlbumRequest struct {
 
 func (x *SearchAlbumRequest) Reset() {
 	*x = SearchAlbumRequest{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[33]
+	mi := &file_clustarr_v1_music_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2953,7 +2741,7 @@ func (x *SearchAlbumRequest) String() string {
 func (*SearchAlbumRequest) ProtoMessage() {}
 
 func (x *SearchAlbumRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[33]
+	mi := &file_clustarr_v1_music_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2966,7 +2754,7 @@ func (x *SearchAlbumRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchAlbumRequest.ProtoReflect.Descriptor instead.
 func (*SearchAlbumRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{33}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *SearchAlbumRequest) GetId() string {
@@ -2986,7 +2774,7 @@ type SearchAlbumResponse struct {
 
 func (x *SearchAlbumResponse) Reset() {
 	*x = SearchAlbumResponse{}
-	mi := &file_clustarr_v1_music_proto_msgTypes[34]
+	mi := &file_clustarr_v1_music_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2998,7 +2786,7 @@ func (x *SearchAlbumResponse) String() string {
 func (*SearchAlbumResponse) ProtoMessage() {}
 
 func (x *SearchAlbumResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_music_proto_msgTypes[34]
+	mi := &file_clustarr_v1_music_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3011,7 +2799,7 @@ func (x *SearchAlbumResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchAlbumResponse.ProtoReflect.Descriptor instead.
 func (*SearchAlbumResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{34}
+	return file_clustarr_v1_music_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *SearchAlbumResponse) GetSearch() string {
@@ -3025,20 +2813,7 @@ var File_clustarr_v1_music_proto protoreflect.FileDescriptor
 
 const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\n" +
-	"\x17clustarr/v1/music.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"Y\n" +
-	"\x06Rating\x12\x16\n" +
-	"\x06source\x18\x01 \x01(\tR\x06source\x12!\n" +
-	"\fvalue_centis\x18\x02 \x01(\x05R\vvalueCentis\x12\x14\n" +
-	"\x05votes\x18\x03 \x01(\x05R\x05votes\",\n" +
-	"\x04Link\x12\x12\n" +
-	"\x04type\x18\x01 \x01(\tR\x04type\x12\x10\n" +
-	"\x03url\x18\x02 \x01(\tR\x03url\"7\n" +
-	"\x0fArtworkOverride\x12\x12\n" +
-	"\x04type\x18\x01 \x01(\tR\x04type\x12\x10\n" +
-	"\x03url\x18\x02 \x01(\tR\x03url\",\n" +
-	"\tAddSource\x12\x1f\n" +
-	"\vimport_list\x18\x01 \x01(\tR\n" +
-	"importList\"\x83\x01\n" +
+	"\x17clustarr/v1/music.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x83\x01\n" +
 	"\bNfoState\x12\x12\n" +
 	"\x04hash\x18\x01 \x01(\tR\x04hash\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x14\n" +
@@ -3354,51 +3129,51 @@ func file_clustarr_v1_music_proto_rawDescGZIP() []byte {
 }
 
 var file_clustarr_v1_music_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_clustarr_v1_music_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_clustarr_v1_music_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_clustarr_v1_music_proto_goTypes = []any{
 	(LeafPhase)(0),                       // 0: clustarr.v1.LeafPhase
 	(ContainerPhase)(0),                  // 1: clustarr.v1.ContainerPhase
 	(ArtistMonitor)(0),                   // 2: clustarr.v1.ArtistMonitor
-	(*Rating)(nil),                       // 3: clustarr.v1.Rating
-	(*Link)(nil),                         // 4: clustarr.v1.Link
-	(*ArtworkOverride)(nil),              // 5: clustarr.v1.ArtworkOverride
-	(*AddSource)(nil),                    // 6: clustarr.v1.AddSource
-	(*NfoState)(nil),                     // 7: clustarr.v1.NfoState
-	(*MusicMetadataProfile)(nil),         // 8: clustarr.v1.MusicMetadataProfile
-	(*ArtistAddOptions)(nil),             // 9: clustarr.v1.ArtistAddOptions
-	(*Artist)(nil),                       // 10: clustarr.v1.Artist
-	(*ArtistMetadata)(nil),               // 11: clustarr.v1.ArtistMetadata
-	(*ArtistState)(nil),                  // 12: clustarr.v1.ArtistState
-	(*Medium)(nil),                       // 13: clustarr.v1.Medium
-	(*ReleaseSummary)(nil),               // 14: clustarr.v1.ReleaseSummary
-	(*Track)(nil),                        // 15: clustarr.v1.Track
-	(*Album)(nil),                        // 16: clustarr.v1.Album
-	(*AlbumMetadata)(nil),                // 17: clustarr.v1.AlbumMetadata
-	(*AlbumState)(nil),                   // 18: clustarr.v1.AlbumState
-	(*GetArtistRequest)(nil),             // 19: clustarr.v1.GetArtistRequest
-	(*ListArtistsRequest)(nil),           // 20: clustarr.v1.ListArtistsRequest
-	(*ListArtistsResponse)(nil),          // 21: clustarr.v1.ListArtistsResponse
-	(*CreateArtistRequest)(nil),          // 22: clustarr.v1.CreateArtistRequest
-	(*UpdateArtistRequest)(nil),          // 23: clustarr.v1.UpdateArtistRequest
-	(*DeleteArtistRequest)(nil),          // 24: clustarr.v1.DeleteArtistRequest
-	(*DeleteArtistResponse)(nil),         // 25: clustarr.v1.DeleteArtistResponse
-	(*RefreshArtistMetadataRequest)(nil), // 26: clustarr.v1.RefreshArtistMetadataRequest
-	(*SearchArtistRequest)(nil),          // 27: clustarr.v1.SearchArtistRequest
-	(*SearchArtistResponse)(nil),         // 28: clustarr.v1.SearchArtistResponse
-	(*GetAlbumRequest)(nil),              // 29: clustarr.v1.GetAlbumRequest
-	(*ListAlbumsRequest)(nil),            // 30: clustarr.v1.ListAlbumsRequest
-	(*ListAlbumsResponse)(nil),           // 31: clustarr.v1.ListAlbumsResponse
-	(*UpdateAlbumRequest)(nil),           // 32: clustarr.v1.UpdateAlbumRequest
-	(*DeleteAlbumRequest)(nil),           // 33: clustarr.v1.DeleteAlbumRequest
-	(*DeleteAlbumResponse)(nil),          // 34: clustarr.v1.DeleteAlbumResponse
-	(*RefreshAlbumMetadataRequest)(nil),  // 35: clustarr.v1.RefreshAlbumMetadataRequest
-	(*SearchAlbumRequest)(nil),           // 36: clustarr.v1.SearchAlbumRequest
-	(*SearchAlbumResponse)(nil),          // 37: clustarr.v1.SearchAlbumResponse
-	nil,                                  // 38: clustarr.v1.ArtistMetadata.ExternalIdsEntry
-	nil,                                  // 39: clustarr.v1.AlbumMetadata.ExternalIdsEntry
-	(*timestamppb.Timestamp)(nil),        // 40: google.protobuf.Timestamp
-	(MonitorNewItems)(0),                 // 41: clustarr.v1.MonitorNewItems
-	(*Image)(nil),                        // 42: clustarr.v1.Image
+	(*NfoState)(nil),                     // 3: clustarr.v1.NfoState
+	(*MusicMetadataProfile)(nil),         // 4: clustarr.v1.MusicMetadataProfile
+	(*ArtistAddOptions)(nil),             // 5: clustarr.v1.ArtistAddOptions
+	(*Artist)(nil),                       // 6: clustarr.v1.Artist
+	(*ArtistMetadata)(nil),               // 7: clustarr.v1.ArtistMetadata
+	(*ArtistState)(nil),                  // 8: clustarr.v1.ArtistState
+	(*Medium)(nil),                       // 9: clustarr.v1.Medium
+	(*ReleaseSummary)(nil),               // 10: clustarr.v1.ReleaseSummary
+	(*Track)(nil),                        // 11: clustarr.v1.Track
+	(*Album)(nil),                        // 12: clustarr.v1.Album
+	(*AlbumMetadata)(nil),                // 13: clustarr.v1.AlbumMetadata
+	(*AlbumState)(nil),                   // 14: clustarr.v1.AlbumState
+	(*GetArtistRequest)(nil),             // 15: clustarr.v1.GetArtistRequest
+	(*ListArtistsRequest)(nil),           // 16: clustarr.v1.ListArtistsRequest
+	(*ListArtistsResponse)(nil),          // 17: clustarr.v1.ListArtistsResponse
+	(*CreateArtistRequest)(nil),          // 18: clustarr.v1.CreateArtistRequest
+	(*UpdateArtistRequest)(nil),          // 19: clustarr.v1.UpdateArtistRequest
+	(*DeleteArtistRequest)(nil),          // 20: clustarr.v1.DeleteArtistRequest
+	(*DeleteArtistResponse)(nil),         // 21: clustarr.v1.DeleteArtistResponse
+	(*RefreshArtistMetadataRequest)(nil), // 22: clustarr.v1.RefreshArtistMetadataRequest
+	(*SearchArtistRequest)(nil),          // 23: clustarr.v1.SearchArtistRequest
+	(*SearchArtistResponse)(nil),         // 24: clustarr.v1.SearchArtistResponse
+	(*GetAlbumRequest)(nil),              // 25: clustarr.v1.GetAlbumRequest
+	(*ListAlbumsRequest)(nil),            // 26: clustarr.v1.ListAlbumsRequest
+	(*ListAlbumsResponse)(nil),           // 27: clustarr.v1.ListAlbumsResponse
+	(*UpdateAlbumRequest)(nil),           // 28: clustarr.v1.UpdateAlbumRequest
+	(*DeleteAlbumRequest)(nil),           // 29: clustarr.v1.DeleteAlbumRequest
+	(*DeleteAlbumResponse)(nil),          // 30: clustarr.v1.DeleteAlbumResponse
+	(*RefreshAlbumMetadataRequest)(nil),  // 31: clustarr.v1.RefreshAlbumMetadataRequest
+	(*SearchAlbumRequest)(nil),           // 32: clustarr.v1.SearchAlbumRequest
+	(*SearchAlbumResponse)(nil),          // 33: clustarr.v1.SearchAlbumResponse
+	nil,                                  // 34: clustarr.v1.ArtistMetadata.ExternalIdsEntry
+	nil,                                  // 35: clustarr.v1.AlbumMetadata.ExternalIdsEntry
+	(*timestamppb.Timestamp)(nil),        // 36: google.protobuf.Timestamp
+	(MonitorNewItems)(0),                 // 37: clustarr.v1.MonitorNewItems
+	(*AddSource)(nil),                    // 38: clustarr.v1.AddSource
+	(*ArtworkOverride)(nil),              // 39: clustarr.v1.ArtworkOverride
+	(*Image)(nil),                        // 40: clustarr.v1.Image
+	(*Rating)(nil),                       // 41: clustarr.v1.Rating
+	(*Link)(nil),                         // 42: clustarr.v1.Link
 	(*Condition)(nil),                    // 43: clustarr.v1.Condition
 	(*Artwork)(nil),                      // 44: clustarr.v1.Artwork
 	(*MediaFile)(nil),                    // 45: clustarr.v1.MediaFile
@@ -3408,83 +3183,83 @@ var file_clustarr_v1_music_proto_goTypes = []any{
 	(*fieldmaskpb.FieldMask)(nil),        // 49: google.protobuf.FieldMask
 }
 var file_clustarr_v1_music_proto_depIdxs = []int32{
-	40, // 0: clustarr.v1.NfoState.written_at:type_name -> google.protobuf.Timestamp
+	36, // 0: clustarr.v1.NfoState.written_at:type_name -> google.protobuf.Timestamp
 	2,  // 1: clustarr.v1.ArtistAddOptions.monitor:type_name -> clustarr.v1.ArtistMonitor
-	41, // 2: clustarr.v1.Artist.monitor_new_items:type_name -> clustarr.v1.MonitorNewItems
-	8,  // 3: clustarr.v1.Artist.metadata_profile:type_name -> clustarr.v1.MusicMetadataProfile
-	9,  // 4: clustarr.v1.Artist.add_options:type_name -> clustarr.v1.ArtistAddOptions
-	6,  // 5: clustarr.v1.Artist.source:type_name -> clustarr.v1.AddSource
-	5,  // 6: clustarr.v1.Artist.artwork:type_name -> clustarr.v1.ArtworkOverride
-	11, // 7: clustarr.v1.Artist.metadata:type_name -> clustarr.v1.ArtistMetadata
-	12, // 8: clustarr.v1.Artist.state:type_name -> clustarr.v1.ArtistState
-	40, // 9: clustarr.v1.Artist.created_at:type_name -> google.protobuf.Timestamp
-	38, // 10: clustarr.v1.ArtistMetadata.external_ids:type_name -> clustarr.v1.ArtistMetadata.ExternalIdsEntry
-	42, // 11: clustarr.v1.ArtistMetadata.images:type_name -> clustarr.v1.Image
-	3,  // 12: clustarr.v1.ArtistMetadata.ratings:type_name -> clustarr.v1.Rating
-	4,  // 13: clustarr.v1.ArtistMetadata.links:type_name -> clustarr.v1.Link
-	40, // 14: clustarr.v1.ArtistMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
+	37, // 2: clustarr.v1.Artist.monitor_new_items:type_name -> clustarr.v1.MonitorNewItems
+	4,  // 3: clustarr.v1.Artist.metadata_profile:type_name -> clustarr.v1.MusicMetadataProfile
+	5,  // 4: clustarr.v1.Artist.add_options:type_name -> clustarr.v1.ArtistAddOptions
+	38, // 5: clustarr.v1.Artist.source:type_name -> clustarr.v1.AddSource
+	39, // 6: clustarr.v1.Artist.artwork:type_name -> clustarr.v1.ArtworkOverride
+	7,  // 7: clustarr.v1.Artist.metadata:type_name -> clustarr.v1.ArtistMetadata
+	8,  // 8: clustarr.v1.Artist.state:type_name -> clustarr.v1.ArtistState
+	36, // 9: clustarr.v1.Artist.created_at:type_name -> google.protobuf.Timestamp
+	34, // 10: clustarr.v1.ArtistMetadata.external_ids:type_name -> clustarr.v1.ArtistMetadata.ExternalIdsEntry
+	40, // 11: clustarr.v1.ArtistMetadata.images:type_name -> clustarr.v1.Image
+	41, // 12: clustarr.v1.ArtistMetadata.ratings:type_name -> clustarr.v1.Rating
+	42, // 13: clustarr.v1.ArtistMetadata.links:type_name -> clustarr.v1.Link
+	36, // 14: clustarr.v1.ArtistMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
 	43, // 15: clustarr.v1.ArtistState.conditions:type_name -> clustarr.v1.Condition
 	1,  // 16: clustarr.v1.ArtistState.phase:type_name -> clustarr.v1.ContainerPhase
-	40, // 17: clustarr.v1.ArtistState.next_release_date:type_name -> google.protobuf.Timestamp
-	40, // 18: clustarr.v1.ArtistState.previous_release_date:type_name -> google.protobuf.Timestamp
-	7,  // 19: clustarr.v1.ArtistState.nfo:type_name -> clustarr.v1.NfoState
+	36, // 17: clustarr.v1.ArtistState.next_release_date:type_name -> google.protobuf.Timestamp
+	36, // 18: clustarr.v1.ArtistState.previous_release_date:type_name -> google.protobuf.Timestamp
+	3,  // 19: clustarr.v1.ArtistState.nfo:type_name -> clustarr.v1.NfoState
 	44, // 20: clustarr.v1.ArtistState.artwork:type_name -> clustarr.v1.Artwork
-	40, // 21: clustarr.v1.ReleaseSummary.release_date:type_name -> google.protobuf.Timestamp
-	13, // 22: clustarr.v1.ReleaseSummary.media:type_name -> clustarr.v1.Medium
+	36, // 21: clustarr.v1.ReleaseSummary.release_date:type_name -> google.protobuf.Timestamp
+	9,  // 22: clustarr.v1.ReleaseSummary.media:type_name -> clustarr.v1.Medium
 	45, // 23: clustarr.v1.Track.media_file:type_name -> clustarr.v1.MediaFile
-	5,  // 24: clustarr.v1.Album.artwork:type_name -> clustarr.v1.ArtworkOverride
-	17, // 25: clustarr.v1.Album.metadata:type_name -> clustarr.v1.AlbumMetadata
-	15, // 26: clustarr.v1.Album.tracks:type_name -> clustarr.v1.Track
-	18, // 27: clustarr.v1.Album.state:type_name -> clustarr.v1.AlbumState
-	40, // 28: clustarr.v1.Album.created_at:type_name -> google.protobuf.Timestamp
-	40, // 29: clustarr.v1.AlbumMetadata.release_date:type_name -> google.protobuf.Timestamp
-	14, // 30: clustarr.v1.AlbumMetadata.releases:type_name -> clustarr.v1.ReleaseSummary
-	42, // 31: clustarr.v1.AlbumMetadata.images:type_name -> clustarr.v1.Image
-	3,  // 32: clustarr.v1.AlbumMetadata.ratings:type_name -> clustarr.v1.Rating
-	39, // 33: clustarr.v1.AlbumMetadata.external_ids:type_name -> clustarr.v1.AlbumMetadata.ExternalIdsEntry
-	40, // 34: clustarr.v1.AlbumMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
+	39, // 24: clustarr.v1.Album.artwork:type_name -> clustarr.v1.ArtworkOverride
+	13, // 25: clustarr.v1.Album.metadata:type_name -> clustarr.v1.AlbumMetadata
+	11, // 26: clustarr.v1.Album.tracks:type_name -> clustarr.v1.Track
+	14, // 27: clustarr.v1.Album.state:type_name -> clustarr.v1.AlbumState
+	36, // 28: clustarr.v1.Album.created_at:type_name -> google.protobuf.Timestamp
+	36, // 29: clustarr.v1.AlbumMetadata.release_date:type_name -> google.protobuf.Timestamp
+	10, // 30: clustarr.v1.AlbumMetadata.releases:type_name -> clustarr.v1.ReleaseSummary
+	40, // 31: clustarr.v1.AlbumMetadata.images:type_name -> clustarr.v1.Image
+	41, // 32: clustarr.v1.AlbumMetadata.ratings:type_name -> clustarr.v1.Rating
+	35, // 33: clustarr.v1.AlbumMetadata.external_ids:type_name -> clustarr.v1.AlbumMetadata.ExternalIdsEntry
+	36, // 34: clustarr.v1.AlbumMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
 	43, // 35: clustarr.v1.AlbumState.conditions:type_name -> clustarr.v1.Condition
 	0,  // 36: clustarr.v1.AlbumState.phase:type_name -> clustarr.v1.LeafPhase
 	46, // 37: clustarr.v1.AlbumState.file_quality:type_name -> clustarr.v1.Quality
 	47, // 38: clustarr.v1.AlbumState.download_phase:type_name -> clustarr.v1.DownloadPhase
-	40, // 39: clustarr.v1.AlbumState.last_searched_at:type_name -> google.protobuf.Timestamp
-	40, // 40: clustarr.v1.AlbumState.last_live_search_at:type_name -> google.protobuf.Timestamp
-	7,  // 41: clustarr.v1.AlbumState.nfo:type_name -> clustarr.v1.NfoState
+	36, // 39: clustarr.v1.AlbumState.last_searched_at:type_name -> google.protobuf.Timestamp
+	36, // 40: clustarr.v1.AlbumState.last_live_search_at:type_name -> google.protobuf.Timestamp
+	3,  // 41: clustarr.v1.AlbumState.nfo:type_name -> clustarr.v1.NfoState
 	48, // 42: clustarr.v1.AlbumState.downloads:type_name -> clustarr.v1.Download
 	44, // 43: clustarr.v1.AlbumState.artwork:type_name -> clustarr.v1.Artwork
-	10, // 44: clustarr.v1.ListArtistsResponse.artists:type_name -> clustarr.v1.Artist
-	10, // 45: clustarr.v1.CreateArtistRequest.artist:type_name -> clustarr.v1.Artist
-	10, // 46: clustarr.v1.UpdateArtistRequest.artist:type_name -> clustarr.v1.Artist
+	6,  // 44: clustarr.v1.ListArtistsResponse.artists:type_name -> clustarr.v1.Artist
+	6,  // 45: clustarr.v1.CreateArtistRequest.artist:type_name -> clustarr.v1.Artist
+	6,  // 46: clustarr.v1.UpdateArtistRequest.artist:type_name -> clustarr.v1.Artist
 	49, // 47: clustarr.v1.UpdateArtistRequest.update_mask:type_name -> google.protobuf.FieldMask
-	16, // 48: clustarr.v1.ListAlbumsResponse.albums:type_name -> clustarr.v1.Album
-	16, // 49: clustarr.v1.UpdateAlbumRequest.album:type_name -> clustarr.v1.Album
+	12, // 48: clustarr.v1.ListAlbumsResponse.albums:type_name -> clustarr.v1.Album
+	12, // 49: clustarr.v1.UpdateAlbumRequest.album:type_name -> clustarr.v1.Album
 	49, // 50: clustarr.v1.UpdateAlbumRequest.update_mask:type_name -> google.protobuf.FieldMask
-	19, // 51: clustarr.v1.ArtistService.GetArtist:input_type -> clustarr.v1.GetArtistRequest
-	20, // 52: clustarr.v1.ArtistService.ListArtists:input_type -> clustarr.v1.ListArtistsRequest
-	22, // 53: clustarr.v1.ArtistService.CreateArtist:input_type -> clustarr.v1.CreateArtistRequest
-	23, // 54: clustarr.v1.ArtistService.UpdateArtist:input_type -> clustarr.v1.UpdateArtistRequest
-	24, // 55: clustarr.v1.ArtistService.DeleteArtist:input_type -> clustarr.v1.DeleteArtistRequest
-	26, // 56: clustarr.v1.ArtistService.RefreshArtistMetadata:input_type -> clustarr.v1.RefreshArtistMetadataRequest
-	27, // 57: clustarr.v1.ArtistService.SearchArtist:input_type -> clustarr.v1.SearchArtistRequest
-	29, // 58: clustarr.v1.AlbumService.GetAlbum:input_type -> clustarr.v1.GetAlbumRequest
-	30, // 59: clustarr.v1.AlbumService.ListAlbums:input_type -> clustarr.v1.ListAlbumsRequest
-	32, // 60: clustarr.v1.AlbumService.UpdateAlbum:input_type -> clustarr.v1.UpdateAlbumRequest
-	33, // 61: clustarr.v1.AlbumService.DeleteAlbum:input_type -> clustarr.v1.DeleteAlbumRequest
-	35, // 62: clustarr.v1.AlbumService.RefreshAlbumMetadata:input_type -> clustarr.v1.RefreshAlbumMetadataRequest
-	36, // 63: clustarr.v1.AlbumService.SearchAlbum:input_type -> clustarr.v1.SearchAlbumRequest
-	10, // 64: clustarr.v1.ArtistService.GetArtist:output_type -> clustarr.v1.Artist
-	21, // 65: clustarr.v1.ArtistService.ListArtists:output_type -> clustarr.v1.ListArtistsResponse
-	10, // 66: clustarr.v1.ArtistService.CreateArtist:output_type -> clustarr.v1.Artist
-	10, // 67: clustarr.v1.ArtistService.UpdateArtist:output_type -> clustarr.v1.Artist
-	25, // 68: clustarr.v1.ArtistService.DeleteArtist:output_type -> clustarr.v1.DeleteArtistResponse
-	10, // 69: clustarr.v1.ArtistService.RefreshArtistMetadata:output_type -> clustarr.v1.Artist
-	28, // 70: clustarr.v1.ArtistService.SearchArtist:output_type -> clustarr.v1.SearchArtistResponse
-	16, // 71: clustarr.v1.AlbumService.GetAlbum:output_type -> clustarr.v1.Album
-	31, // 72: clustarr.v1.AlbumService.ListAlbums:output_type -> clustarr.v1.ListAlbumsResponse
-	16, // 73: clustarr.v1.AlbumService.UpdateAlbum:output_type -> clustarr.v1.Album
-	34, // 74: clustarr.v1.AlbumService.DeleteAlbum:output_type -> clustarr.v1.DeleteAlbumResponse
-	16, // 75: clustarr.v1.AlbumService.RefreshAlbumMetadata:output_type -> clustarr.v1.Album
-	37, // 76: clustarr.v1.AlbumService.SearchAlbum:output_type -> clustarr.v1.SearchAlbumResponse
+	15, // 51: clustarr.v1.ArtistService.GetArtist:input_type -> clustarr.v1.GetArtistRequest
+	16, // 52: clustarr.v1.ArtistService.ListArtists:input_type -> clustarr.v1.ListArtistsRequest
+	18, // 53: clustarr.v1.ArtistService.CreateArtist:input_type -> clustarr.v1.CreateArtistRequest
+	19, // 54: clustarr.v1.ArtistService.UpdateArtist:input_type -> clustarr.v1.UpdateArtistRequest
+	20, // 55: clustarr.v1.ArtistService.DeleteArtist:input_type -> clustarr.v1.DeleteArtistRequest
+	22, // 56: clustarr.v1.ArtistService.RefreshArtistMetadata:input_type -> clustarr.v1.RefreshArtistMetadataRequest
+	23, // 57: clustarr.v1.ArtistService.SearchArtist:input_type -> clustarr.v1.SearchArtistRequest
+	25, // 58: clustarr.v1.AlbumService.GetAlbum:input_type -> clustarr.v1.GetAlbumRequest
+	26, // 59: clustarr.v1.AlbumService.ListAlbums:input_type -> clustarr.v1.ListAlbumsRequest
+	28, // 60: clustarr.v1.AlbumService.UpdateAlbum:input_type -> clustarr.v1.UpdateAlbumRequest
+	29, // 61: clustarr.v1.AlbumService.DeleteAlbum:input_type -> clustarr.v1.DeleteAlbumRequest
+	31, // 62: clustarr.v1.AlbumService.RefreshAlbumMetadata:input_type -> clustarr.v1.RefreshAlbumMetadataRequest
+	32, // 63: clustarr.v1.AlbumService.SearchAlbum:input_type -> clustarr.v1.SearchAlbumRequest
+	6,  // 64: clustarr.v1.ArtistService.GetArtist:output_type -> clustarr.v1.Artist
+	17, // 65: clustarr.v1.ArtistService.ListArtists:output_type -> clustarr.v1.ListArtistsResponse
+	6,  // 66: clustarr.v1.ArtistService.CreateArtist:output_type -> clustarr.v1.Artist
+	6,  // 67: clustarr.v1.ArtistService.UpdateArtist:output_type -> clustarr.v1.Artist
+	21, // 68: clustarr.v1.ArtistService.DeleteArtist:output_type -> clustarr.v1.DeleteArtistResponse
+	6,  // 69: clustarr.v1.ArtistService.RefreshArtistMetadata:output_type -> clustarr.v1.Artist
+	24, // 70: clustarr.v1.ArtistService.SearchArtist:output_type -> clustarr.v1.SearchArtistResponse
+	12, // 71: clustarr.v1.AlbumService.GetAlbum:output_type -> clustarr.v1.Album
+	27, // 72: clustarr.v1.AlbumService.ListAlbums:output_type -> clustarr.v1.ListAlbumsResponse
+	12, // 73: clustarr.v1.AlbumService.UpdateAlbum:output_type -> clustarr.v1.Album
+	30, // 74: clustarr.v1.AlbumService.DeleteAlbum:output_type -> clustarr.v1.DeleteAlbumResponse
+	12, // 75: clustarr.v1.AlbumService.RefreshAlbumMetadata:output_type -> clustarr.v1.Album
+	33, // 76: clustarr.v1.AlbumService.SearchAlbum:output_type -> clustarr.v1.SearchAlbumResponse
 	64, // [64:77] is the sub-list for method output_type
 	51, // [51:64] is the sub-list for method input_type
 	51, // [51:51] is the sub-list for extension type_name
@@ -3498,19 +3273,19 @@ func file_clustarr_v1_music_proto_init() {
 		return
 	}
 	file_clustarr_v1_common_proto_init()
-	file_clustarr_v1_music_proto_msgTypes[6].OneofWrappers = []any{}
-	file_clustarr_v1_music_proto_msgTypes[7].OneofWrappers = []any{}
+	file_clustarr_v1_music_proto_msgTypes[2].OneofWrappers = []any{}
+	file_clustarr_v1_music_proto_msgTypes[3].OneofWrappers = []any{}
+	file_clustarr_v1_music_proto_msgTypes[9].OneofWrappers = []any{}
+	file_clustarr_v1_music_proto_msgTypes[11].OneofWrappers = []any{}
 	file_clustarr_v1_music_proto_msgTypes[13].OneofWrappers = []any{}
-	file_clustarr_v1_music_proto_msgTypes[15].OneofWrappers = []any{}
-	file_clustarr_v1_music_proto_msgTypes[17].OneofWrappers = []any{}
-	file_clustarr_v1_music_proto_msgTypes[27].OneofWrappers = []any{}
+	file_clustarr_v1_music_proto_msgTypes[23].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_music_proto_rawDesc), len(file_clustarr_v1_music_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   37,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

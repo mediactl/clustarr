@@ -3506,8 +3506,10 @@ type UpdateQualityProfileRequest struct {
 	// quality_profile names it by its id and carries its settings: a setting left out
 	// is cleared.
 	QualityProfile *QualityProfile `protobuf:"bytes,1,opt,name=quality_profile,json=qualityProfile,proto3" json:"quality_profile,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3835,8 +3837,10 @@ type UpdateDelayProfileRequest struct {
 	// delay_profile names it by its id and carries its settings: a setting left out
 	// is cleared.
 	DelayProfile *DelayProfile `protobuf:"bytes,1,opt,name=delay_profile,json=delayProfile,proto3" json:"delay_profile,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4164,8 +4168,10 @@ type UpdateTranscodeProfileRequest struct {
 	// transcode_profile names it by its id and carries its settings: a setting left out
 	// is cleared.
 	TranscodeProfile *TranscodeProfile `protobuf:"bytes,1,opt,name=transcode_profile,json=transcodeProfile,proto3" json:"transcode_profile,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4493,8 +4499,10 @@ type UpdateSubtitleProfileRequest struct {
 	// subtitle_profile names it by its id and carries its settings: a setting left out
 	// is cleared.
 	SubtitleProfile *SubtitleProfile `protobuf:"bytes,1,opt,name=subtitle_profile,json=subtitleProfile,proto3" json:"subtitle_profile,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4822,8 +4830,10 @@ type UpdateOverlayProfileRequest struct {
 	// overlay_profile names it by its id and carries its settings: a setting left out
 	// is cleared.
 	OverlayProfile *OverlayProfile `protobuf:"bytes,1,opt,name=overlay_profile,json=overlayProfile,proto3" json:"overlay_profile,omitempty"`
-	// update_mask names the settings to replace, each whole, by the names
-	// of their fields; empty replaces every setting.
+	// update_mask names the settings to replace by the names of their
+	// fields, a part of one that is a message by a dotted path
+	// ("naming.dialect"), the rest of it kept; empty replaces every
+	// setting.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

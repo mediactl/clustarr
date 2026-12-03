@@ -28,6 +28,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/searchplan"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -65,7 +66,7 @@ func TestIssueStatusIsTheEpisodes(t *testing.T) {
 		"store date out, missing": {catalogv1.IssueStatus{Phase: catalogv1.IssuePhaseWanted, Date: &future, StoreDate: &past}, true, "missing", "Missing", false},
 	} {
 		iss := &catalogv1.Issue{Status: tc.status}
-		got := issueStatus(iss, tc.monitored, now)
+		got := issueStatus(issueMsg(iss), tc.monitored, now)
 		assert.Equal(t, tc.kind, got.Kind, name)
 		assert.Equal(t, tc.label, got.Label, name)
 		assert.Equal(t, tc.warn, got.Warn, name)
@@ -103,7 +104,7 @@ func TestComicVolumeBadge(t *testing.T) {
 		"skipped":        {state(catalogv1.SeasonSearchSeason{Number: 1, Phase: catalogv1.SeasonSearchSkipped, Reason: catalogv1.SeasonSearchNothingWanted}), views.SeasonSearchBadge{}},
 		"another season": {state(catalogv1.SeasonSearchSeason{Number: 2, Phase: catalogv1.SeasonSearchSearching}), views.SeasonSearchBadge{}},
 	} {
-		assert.Equal(t, tc.want, comicVolumeBadge(tc.state, now), name)
+		assert.Equal(t, tc.want, comicVolumeBadge(volumeSearchMsg(tc.state), now), name)
 	}
 }
 
@@ -114,29 +115,29 @@ func TestComicVolumeBadge(t *testing.T) {
 func TestComicLinksFollowTheSourceAndTheExternalIDs(t *testing.T) {
 	comicvine := &catalogv1.Comic{Spec: catalogv1.ComicSpec{Source: catalogv1.ComicSourceComicVine, SourceID: "56582"}}
 	comicvine.Status.Metadata = &catalogv1.ComicMetadata{ExternalIDs: map[string]string{"metron": "12", "anilist": "98765", "mal": "4"}}
-	links := comicLinks(comicvine)
+	links := comicLinks(comicMsg(comicvine))
 	require.Len(t, links, 3)
 	assert.Equal(t, views.Link{Label: "ComicVine", Href: "https://comicvine.gamespot.com/volume/4050-56582/", Provider: views.ProviderComicVine}, links[0])
 	assert.Equal(t, views.Link{Label: "AniList", Href: "https://anilist.co/manga/98765", Provider: views.ProviderAniList}, links[1])
 	assert.Equal(t, views.Link{Label: "MyAnimeList", Href: "https://myanimelist.net/manga/4", Provider: views.ProviderMAL}, links[2])
 
 	mangadex := &catalogv1.Comic{Spec: catalogv1.ComicSpec{Source: catalogv1.ComicSourceMangaDex, SourceID: "a1b2c3"}}
-	links = comicLinks(mangadex)
+	links = comicLinks(comicMsg(mangadex))
 	require.Len(t, links, 1, "no metadata yet: the source alone")
 	assert.Equal(t, "https://mangadex.org/title/a1b2c3", links[0].Href)
 	assert.Equal(t, views.ProviderMangaDex, links[0].Provider)
 
 	guid := &catalogv1.Comic{Spec: catalogv1.ComicSpec{Source: catalogv1.ComicSourceComicVine, SourceID: "4050-18257"}}
-	assert.Equal(t, "https://comicvine.gamespot.com/volume/4050-18257/", comicLinks(guid)[0].Href, "a guid is kept")
+	assert.Equal(t, "https://comicvine.gamespot.com/volume/4050-18257/", comicLinks(comicMsg(guid))[0].Href, "a guid is kept")
 
 	// An issue's links: the ComicVine issue page by its sourceIDs' id, else
 	// a ComicVine comic's source id; a MangaDex chapter likewise.
 	iss := &catalogv1.Issue{Status: catalogv1.IssueStatus{SourceID: "4000-1", SourceIDs: map[string]string{"comicvine": "4000-2"}}}
-	assert.Equal(t, "https://comicvine.gamespot.com/issue/4000-2/", issueLinks(iss, comicvine)[0].Href, "sourceIDs win")
+	assert.Equal(t, "https://comicvine.gamespot.com/issue/4000-2/", issueLinks(issueMsg(iss), comicMsg(comicvine))[0].Href, "sourceIDs win")
 	iss = &catalogv1.Issue{Status: catalogv1.IssueStatus{SourceID: "99"}}
-	assert.Equal(t, "https://comicvine.gamespot.com/issue/4000-99/", issueLinks(iss, comicvine)[0].Href, "the source id, prefixed")
-	assert.Equal(t, "https://mangadex.org/chapter/99", issueLinks(iss, mangadex)[0].Href)
-	assert.Empty(t, issueLinks(&catalogv1.Issue{}, &catalogv1.Comic{}), "nothing to link")
+	assert.Equal(t, "https://comicvine.gamespot.com/issue/4000-99/", issueLinks(issueMsg(iss), comicMsg(comicvine))[0].Href, "the source id, prefixed")
+	assert.Equal(t, "https://mangadex.org/chapter/99", issueLinks(issueMsg(iss), comicMsg(mangadex))[0].Href)
+	assert.Empty(t, issueLinks(issueMsg(&catalogv1.Issue{}), comicMsg(&catalogv1.Comic{})), "nothing to link")
 	assert.Equal(t, []views.Link{{Label: "ComicVine (comic)", Href: links[0].Href, Provider: links[0].Provider}},
 		captionedLinks([]views.Link{{Label: "ComicVine", Href: links[0].Href, Provider: links[0].Provider}}, "comic"))
 }
@@ -145,23 +146,23 @@ func TestComicLinksFollowTheSourceAndTheExternalIDs(t *testing.T) {
 // else the frozen quality's, else nothing; a file-less issue has none
 // whatever the fields say.
 func TestIssueFormatPrefersTheLadderName(t *testing.T) {
-	assert.Equal(t, "CBZ", issueFormat(&catalogv1.Issue{Status: catalogv1.IssueStatus{HasFile: true, FileFormat: "CBZ", FileQuality: &commonv1.Quality{Name: "CBR"}}}))
-	assert.Equal(t, "CBR", issueFormat(&catalogv1.Issue{Status: catalogv1.IssueStatus{HasFile: true, FileQuality: &commonv1.Quality{Name: "CBR"}}}))
-	assert.Equal(t, "", issueFormat(&catalogv1.Issue{Status: catalogv1.IssueStatus{HasFile: true}}))
-	assert.Equal(t, "", issueFormat(&catalogv1.Issue{Status: catalogv1.IssueStatus{FileFormat: "CBZ"}}), "no file, no format")
+	assert.Equal(t, "CBZ", issueFormat(issueMsg(&catalogv1.Issue{Status: catalogv1.IssueStatus{HasFile: true, FileFormat: "CBZ", FileQuality: &commonv1.Quality{Name: "CBR"}}})))
+	assert.Equal(t, "CBR", issueFormat(issueMsg(&catalogv1.Issue{Status: catalogv1.IssueStatus{HasFile: true, FileQuality: &commonv1.Quality{Name: "CBR"}}})))
+	assert.Equal(t, "", issueFormat(issueMsg(&catalogv1.Issue{Status: catalogv1.IssueStatus{HasFile: true}})))
+	assert.Equal(t, "", issueFormat(issueMsg(&catalogv1.Issue{Status: catalogv1.IssueStatus{FileFormat: "CBZ"}})), "no file, no format")
 }
 
 // sortIssues is Mylar's order: by the calculated number, then by the number
 // as printed.
 func TestSortIssuesIsByCalculatedNumber(t *testing.T) {
-	iss := func(number string, centis int32) catalogv1.Issue {
-		return catalogv1.Issue{Spec: catalogv1.IssueSpec{Number: number, CalculatedNumberCentis: centis}}
+	iss := func(number string, centis int32) *pb.Issue {
+		return issueMsg(&catalogv1.Issue{Spec: catalogv1.IssueSpec{Number: number, CalculatedNumberCentis: centis}})
 	}
-	issues := []catalogv1.Issue{iss("12.HU", 1210), iss("Annual 1", 100000), iss("2", 200), iss("12", 1200), iss("1", 100), iss("12a", 1200)}
+	issues := []*pb.Issue{iss("12.HU", 1210), iss("Annual 1", 100000), iss("2", 200), iss("12", 1200), iss("1", 100), iss("12a", 1200)}
 	sortIssues(issues)
 	var numbers []string
 	for _, i := range issues {
-		numbers = append(numbers, i.Spec.Number)
+		numbers = append(numbers, i.GetNumber())
 	}
 	assert.Equal(t, []string{"1", "2", "12", "12a", "12.HU", "Annual 1"}, numbers)
 }

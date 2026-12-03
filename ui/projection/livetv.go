@@ -23,31 +23,90 @@ import (
 	"strings"
 	"time"
 
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
-	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
 )
 
 // The Live TV pages' rows (the direct-tuners and ui design 2026-10-27
 // §5.4, §5.5): built per page read from the providers and channels the
-// ui's cache holds and the tuner's objects in the store, which the caller
-// reads and hands in as lookups. Pure, so a page's every case is tested
-// without a cluster or a bus.
+// data service answers (ADR-0028) and the tuner's objects in the store,
+// which the caller reads and hands in as lookups. Pure, so a page's every
+// case is tested without a cluster or a bus.
 
-// LiveTVInputs is what the rows are built from.
+// The words of a provider's and a channel's state the rows read, as the
+// manager writes them.
+const (
+	ConditionReady          = "Ready"
+	ConditionValid          = "Valid"
+	ConditionPlexGuideReady = "PlexGuideReady"
+	ReasonMissing           = "Missing"
+	ReasonTooMany           = "TooMany"
+	// ProviderTypeXtream is a provider's type when it names none;
+	// ProviderTypeM3U a plain playlist's.
+	ProviderTypeXtream = "Xtream"
+	ProviderTypeM3U    = "M3U"
+	// DefaultChannelNumberStart is the first number of a provider that
+	// names none.
+	DefaultChannelNumberStart = 1000
+)
+
+// ProviderKey names a provider and the namespace it is in: the key of its
+// objects in the Live TV store.
+type ProviderKey struct{ Namespace, Name string }
+
+// LiveTVInputs is what the rows are built from: the providers and channels
+// of one namespace.
 type LiveTVInputs struct {
-	Providers []clustarrv1.IPTVProvider
-	Channels  []clustarrv1.IPTVChannel
+	Namespace string
+	Providers []*pb.IptvProvider
+	Channels  []*pb.IptvChannel
 	// Playlist answers a provider's playlist entry for a key; false when
 	// the playlist lacks it or is not loaded.
-	Playlist func(provider types.NamespacedName, key string) (livetvstore.PlaylistEntry, bool)
+	Playlist func(provider ProviderKey, key string) (livetvstore.PlaylistEntry, bool)
 	// GuideLogo answers the logo the guide index gives an active channel
 	// (the one Plex is given), "" when none.
-	GuideLogo func(provider types.NamespacedName, number string) string
+	GuideLogo func(provider ProviderKey, number string) string
+}
+
+// ConditionOf is the condition of conds of a type; nil for none.
+func ConditionOf(conds []*pb.Condition, kind string) *pb.Condition {
+	for _, c := range conds {
+		if c.GetType() == kind {
+			return c
+		}
+	}
+	return nil
+}
+
+// ProviderType is a provider's type, Xtream when it names none.
+func ProviderType(p *pb.IptvProvider) string {
+	if t := p.GetType(); t != "" {
+		return t
+	}
+	return ProviderTypeXtream
+}
+
+// ProviderEnabled is a provider's enabled, true when unset.
+func ProviderEnabled(p *pb.IptvProvider) bool { return p.Enabled == nil || p.GetEnabled() }
+
+// ChannelNumberStart is a provider's first channel number, 1000 when
+// unset.
+func ChannelNumberStart(p *pb.IptvProvider) int32 {
+	if p.ChannelNumberStart == nil {
+		return DefaultChannelNumberStart
+	}
+	return p.GetChannelNumberStart()
+}
+
+// PlexLineupID is the 24-hex id of the Plex lineup a provider pairs with,
+// its lineup:// prefix and #title cut.
+func PlexLineupID(p *pb.IptvProvider) string {
+	id := strings.TrimPrefix(p.GetPlexGuide().GetLineup(), "lineup://tv.plex.providers.epg.cloud/")
+	id, _, _ = strings.Cut(id, "#")
+	return id
 }
 
 // ChannelRow is one IPTVChannel on the Channels page.
@@ -79,7 +138,7 @@ type ChannelRow struct {
 	PlexChoice string
 	// Plex is the channel's pairing (status.plex); nil before the tuner
 	// paired it.
-	Plex *clustarrv1.ChannelPlexStatus
+	Plex *pb.ChannelPlexState
 
 	// The automatic lineup (the custom-guides design §5.7). LineupOn is
 	// the provider's spec.lineup enabled, which numbers its channels;
@@ -114,89 +173,90 @@ func (r ChannelRow) InLineup() bool { return r.LineupOn || r.DryRun }
 
 // OnPlex is a channel paired with a station of its provider's Plex lineup.
 func (r ChannelRow) OnPlex() bool {
-	return r.Plex != nil && (r.Plex.Match == clustarrv1.PlexMatchManual || r.Plex.Match == clustarrv1.PlexMatchAutomatic)
+	m := r.Plex.GetMatch()
+	return r.Plex != nil && (m == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_MANUAL || m == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_AUTOMATIC)
 }
 
 // LiveTVChannels is every channel's row, by number, then provider.
 func LiveTVChannels(in LiveTVInputs) []ChannelRow {
-	providers := map[types.NamespacedName]*clustarrv1.IPTVProvider{}
-	for i := range in.Providers {
-		p := &in.Providers[i]
-		providers[types.NamespacedName{Namespace: p.Namespace, Name: p.Name}] = p
+	providers := map[string]*pb.IptvProvider{}
+	for _, p := range in.Providers {
+		providers[p.GetId()] = p
 	}
 	columns := false
-	categories := map[types.NamespacedName][]string{}
-	for key, p := range providers {
-		columns = columns || p.Spec.Lineup != nil || p.Spec.GuideSources != nil
-		for _, c := range p.Status.Categories {
-			categories[key] = append(categories[key], c.Name)
+	categories := map[string][]string{}
+	for name, p := range providers {
+		columns = columns || p.GetLineup() != nil || p.GetGuideSources() != nil
+		for _, c := range p.GetState().GetCategories() {
+			categories[name] = append(categories[name], c.GetName())
 		}
 	}
 	rows := make([]ChannelRow, 0, len(in.Channels))
-	for i := range in.Channels {
-		ch := &in.Channels[i]
-		pkey := types.NamespacedName{Namespace: ch.Namespace, Name: ch.Spec.ProviderRef}
+	for _, ch := range in.Channels {
+		provider := ch.GetProvider()
+		pkey := ProviderKey{Namespace: in.Namespace, Name: provider}
 		var pe livetvstore.PlaylistEntry
 		if in.Playlist != nil {
-			pe, _ = in.Playlist(pkey, ch.Spec.Key)
+			pe, _ = in.Playlist(pkey, ch.GetKey())
 		}
+		st := ch.GetState()
 		r := ChannelRow{
-			Namespace: ch.Namespace, Name: ch.Name, Generation: ch.Generation, Provider: ch.Spec.ProviderRef,
-			Key: ch.Spec.Key, TvgID: pe.TvgID, Number: ch.Spec.Number,
-			DisplayName:    firstOf(ch.Spec.Name, pe.Name, ch.Spec.Key),
-			NameOverridden: ch.Spec.Name != "",
-			Group:          firstOf(ch.Spec.Group, pe.Group),
-			Active:         ch.Spec.Active, Guide: ch.Status.Guide,
+			Namespace: in.Namespace, Name: ch.GetId(), Generation: ch.GetGeneration(), Provider: provider,
+			Key: ch.GetKey(), TvgID: pe.TvgID, Number: ch.GetNumber(),
+			DisplayName:    firstOf(ch.GetName(), pe.Name, ch.GetKey()),
+			NameOverridden: ch.GetName() != "",
+			Group:          firstOf(ch.GetGroup(), pe.Group),
+			Active:         ch.GetActive(), Guide: st.GetGuide(),
 		}
-		if e := ch.Spec.EPG; e != nil {
-			r.EPG = e.ChannelID
-			if e.Dummy {
+		if e := ch.GetEpg(); e != nil {
+			r.EPG = e.GetChannelId()
+			if e.GetDummy() {
 				r.EPG = "dummy"
 			}
-			if x := e.Plex; x != nil {
-				r.PlexChoice = x.Station
-				if x.Off {
+			if x := e.GetPlex(); x != nil {
+				r.PlexChoice = x.GetStation()
+				if x.GetOff() {
 					r.PlexChoice = "off"
 				}
 			}
 		}
-		r.Plex = ch.Status.Plex
-		if c := meta.FindStatusCondition(ch.Status.Conditions, clustarrv1.ConditionReady); c != nil {
-			r.Ready, r.Reason, r.Message = c.Status == "True", c.Reason, c.Message
-			r.Missing = c.Reason == clustarrv1.ReasonMissing
+		r.Plex = st.GetPlex()
+		if c := ConditionOf(st.GetConditions(), ConditionReady); c != nil {
+			r.Ready, r.Reason, r.Message = c.GetStatus() == pb.ConditionStatus_CONDITION_STATUS_TRUE, c.GetReason(), c.GetMessage()
+			r.Missing = c.GetReason() == ReasonMissing
 		}
 		guideLogo := ""
 		if r.Active && in.GuideLogo != nil {
 			guideLogo = in.GuideLogo(pkey, r.Number)
 		}
-		r.Logo = firstOf(guideLogo, ch.Spec.Logo, pe.Logo)
+		r.Logo = firstOf(guideLogo, ch.GetLogo(), pe.Logo)
 		if r.Logo != "" {
 			r.LogoPath = LogoPath(pkey, r.Logo)
 		}
-		p := providers[pkey]
-		if p != nil && p.Spec.PlexGuide != nil {
-			r.PlexGuide, r.PlexOn = true, p.Spec.PlexGuide.Enabled
+		p := providers[provider]
+		if g := p.GetPlexGuide(); g != nil {
+			r.PlexGuide, r.PlexOn = true, g.GetEnabled()
 		}
 		r.LineupColumns = columns
 		r.Source, _, _ = strings.Cut(r.Guide, "/")
-		if p != nil && p.Spec.Lineup != nil {
-			r.LineupOn = p.Spec.Lineup.Enabled
-			r.DryRun = !r.LineupOn && len(p.Spec.Lineup.Categories) > 0
-			r.CategoryOverride, r.Categories = ch.Spec.Category, categories[pkey]
-			if l := ch.Status.Lineup; l != nil {
-				r.Category, r.Rule, r.LineupName, r.LineupNumber, r.DuplicateOf = l.Category, l.Rule, l.Name, l.Number, l.DuplicateOf
+		if l := p.GetLineup(); l != nil {
+			r.LineupOn = l.GetEnabled()
+			r.DryRun = !r.LineupOn && len(l.GetCategories()) > 0
+			r.CategoryOverride, r.Categories = ch.Category, categories[provider]
+			if l := st.GetLineup(); l != nil {
+				r.Category, r.Rule, r.LineupName, r.LineupNumber, r.DuplicateOf = l.GetCategory(), l.GetRule(), l.GetName(), l.GetNumber(), l.GetDuplicateOf()
 				// An applied lineup's channel goes by its trimmed name
 				// unless the person named it (the tuner's rule).
-				if r.LineupOn && !r.NameOverridden && l.Name != "" {
-					r.DisplayName = l.Name
+				if r.LineupOn && !r.NameOverridden && l.GetName() != "" {
+					r.DisplayName = l.GetName()
 				}
 			}
 		}
 		if p != nil && r.Active && r.Ready && (!r.PlexOn || r.OnPlex()) {
-			if b, ok := BlockOf(p.Status.Blocks, r.Number); ok {
-				r.BlockStart, r.Owner = b.Start, b.Owner
-				if b.URI != "" {
-					r.StreamURL = b.URI + "/stream/" + r.Number
+			if b, ok := BlockOf(p.GetState().GetBlocks(), r.Number); ok {
+				r.BlockStart, r.Owner = b.GetStart(), b.GetOwner()
+				if b.GetUri() != "" {
+					r.StreamURL = b.GetUri() + "/stream/" + r.Number
 				}
 			}
 		}
@@ -232,22 +292,21 @@ func nameDuplicates(rows []ChannelRow) {
 
 // BlockOf is the block number belongs to: the last whose start is at or
 // below it (Live TV spec §3.1).
-func BlockOf(blocks []clustarrv1.BlockStatus, number string) (clustarrv1.BlockStatus, bool) {
-	var out clustarrv1.BlockStatus
-	found := false
+func BlockOf(blocks []*pb.TunerBlock, number string) (*pb.TunerBlock, bool) {
+	var out *pb.TunerBlock
 	for _, b := range blocks {
-		if xmltv.CompareNumbers(b.Start, number) <= 0 && (!found || xmltv.CompareNumbers(out.Start, b.Start) < 0) {
-			out, found = b, true
+		if xmltv.CompareNumbers(b.GetStart(), number) <= 0 && (out == nil || xmltv.CompareNumbers(out.GetStart(), b.GetStart()) < 0) {
+			out = b
 		}
 	}
-	return out, found
+	return out, out != nil
 }
 
 // LogoPath is the ui's route to provider's stored copy of the logo at
 // source (livetvstore.LogoObject), which the browser fetches instead of
 // the logo's own host (ADR-0011).
-func LogoPath(provider types.NamespacedName, source string) string {
-	name := livetvstore.LogoObject(provider, source)
+func LogoPath(provider ProviderKey, source string) string {
+	name := livetvstore.LogoObjectOf(provider.Namespace, provider.Name, source)
 	return "/livetv/logo/" + provider.Namespace + "/" + provider.Name + "/" + name[strings.LastIndex(name, "/")+1:]
 }
 
@@ -280,7 +339,7 @@ type SourceRow struct {
 	// Plex is the provider's Plex lineup (status.plexGuide) when spec names
 	// one; PlexOn its channels being on it, PlexLineup the lineup as spec
 	// names it.
-	Plex                    *clustarrv1.PlexGuideStatus
+	Plex                    *pb.PlexGuideState
 	PlexOn                  bool
 	PlexLineup              string
 	PlexReason, PlexMessage string
@@ -288,10 +347,10 @@ type SourceRow struct {
 	// spec.guideSources.plex names one: its lineups, stations, grids, last
 	// fetch, rate-limit hold and error; GuideSourcesHeld its hold lasting
 	// past now.
-	GuideSources     *clustarrv1.PlexSourceStatus
+	GuideSources     *pb.PlexSourceState
 	GuideSourcesHeld bool
 	// Categories are the lineup's category blocks (status.categories).
-	Categories []clustarrv1.CategoryStatus
+	Categories []*pb.CategoryState
 }
 
 // BlockRow is one of a provider's blocks: one Plex DVR.
@@ -303,77 +362,77 @@ type BlockRow struct {
 // expiresSoonWithin is how close an account's expiry is shown in bold.
 const expiresSoonWithin = 7 * 24 * time.Hour
 
-// LiveTVSources is every provider's row, by namespace and name.
-func LiveTVSources(providers []clustarrv1.IPTVProvider, now time.Time) []SourceRow {
+// LiveTVSources is every provider of namespace's row, by name.
+func LiveTVSources(namespace string, providers []*pb.IptvProvider, now time.Time) []SourceRow {
 	rows := make([]SourceRow, 0, len(providers))
-	for i := range providers {
-		p := &providers[i]
+	for _, p := range providers {
+		st := p.GetState()
 		r := SourceRow{
-			Namespace: p.Namespace, Name: p.Name, Type: string(p.Spec.TypeOrDefault()), Server: p.Spec.Server,
-			Enabled: p.Spec.EnabledOrDefault(),
+			Namespace: namespace, Name: p.GetId(), Type: ProviderType(p), Server: p.GetServer(),
+			Enabled: ProviderEnabled(p),
 		}
-		if c := meta.FindStatusCondition(p.Status.Conditions, clustarrv1.ConditionReady); c != nil {
-			r.Ready, r.Reason, r.Message = c.Status == "True", c.Reason, c.Message
+		if c := ConditionOf(st.GetConditions(), ConditionReady); c != nil {
+			r.Ready, r.Reason, r.Message = c.GetStatus() == pb.ConditionStatus_CONDITION_STATUS_TRUE, c.GetReason(), c.GetMessage()
 		}
-		if c := meta.FindStatusCondition(p.Status.Conditions, clustarrv1.ConditionValid); c != nil && c.Status == "False" {
-			r.Reason, r.Message = c.Reason, c.Message
+		if c := ConditionOf(st.GetConditions(), ConditionValid); c != nil && c.GetStatus() == pb.ConditionStatus_CONDITION_STATUS_FALSE {
+			r.Reason, r.Message = c.GetReason(), c.GetMessage()
 		}
-		if t := p.Status.Tuners; t != nil {
-			r.TunersTotal, r.TunersInUse = t.Total, t.InUse
+		if t := st.GetTuners(); t != nil {
+			r.TunersTotal, r.TunersInUse = t.GetTotal(), t.GetInUse()
 		}
-		if a := p.Status.Account; a != nil {
-			r.AccountStatus, r.AccountError = a.Status, a.Error
-			if a.ExpiresAt != nil {
-				e := a.ExpiresAt.UTC()
-				r.Expires, r.ExpiresSoon = &e, e.Sub(now) < expiresSoonWithin
+		if a := st.GetAccount(); a != nil {
+			r.AccountStatus, r.AccountError = a.GetStatus(), a.GetError()
+			if e := TimeOf(a.GetExpiresAt()); e != nil {
+				r.Expires, r.ExpiresSoon = e, e.Sub(now) < expiresSoonWithin
 			}
 		}
-		if pl := p.Status.Playlist; pl != nil {
-			r.Entries, r.Groups, r.Candidates, r.PlaylistError = pl.Entries, pl.Groups, pl.Candidates, pl.Error
-			r.Updated = timeOf(pl.FetchedAt)
+		if pl := st.GetPlaylist(); pl != nil {
+			r.Entries, r.Groups, r.Candidates, r.PlaylistError = pl.GetEntries(), pl.GetGroups(), pl.GetCandidates(), pl.GetError()
+			r.Updated = TimeOf(pl.GetFetchedAt())
 		}
-		if l := p.Status.Lineup; l != nil {
-			r.Active = l.Active
+		if l := st.GetLineup(); l != nil {
+			r.Active = l.GetActive()
 		}
-		m3u := p.Spec.TypeOrDefault() == clustarrv1.ProviderTypeM3U
+		m3u := ProviderType(p) == ProviderTypeM3U
 		if m3u {
 			// The playlist URL's host alone: its path and query may name
 			// the account.
-			if u, err := url.Parse(p.Spec.PlaylistURL); err == nil {
+			if u, err := url.Parse(p.GetPlaylistUrl()); err == nil {
 				r.Server = u.Host
 			}
 		} else {
-			r.GuideSource = strings.TrimRight(p.Spec.Server, "/") + "/xmltv.php"
+			r.GuideSource = strings.TrimRight(p.GetServer(), "/") + "/xmltv.php"
 		}
-		if g := strings.TrimSpace(p.Spec.GuideURL); g != "" {
+		if g := strings.TrimSpace(p.GetGuideUrl()); g != "" {
 			r.GuideSource, r.GuideFallback = g, !m3u
 		}
-		if g := p.Status.Guide; g != nil {
-			r.GuideChannels, r.GuideProgrammes, r.GuideError = g.Channels, g.Programmes, g.Error
-			r.GuideUpdated = timeOf(g.FetchedAt)
+		if g := st.GetGuide(); g != nil {
+			r.GuideChannels, r.GuideProgrammes, r.GuideError = g.GetChannels(), g.GetProgrammes(), g.GetError()
+			r.GuideUpdated = TimeOf(g.GetFetchedAt())
 		}
-		if g := p.Spec.PlexGuide; g != nil {
-			r.PlexOn, r.PlexLineup = g.Enabled, g.LineupID()
-			r.Plex = p.Status.PlexGuide
+		if g := p.GetPlexGuide(); g != nil {
+			r.PlexOn, r.PlexLineup = g.GetEnabled(), PlexLineupID(p)
+			r.Plex = st.GetPlexGuide()
 			if r.Plex == nil {
-				r.Plex = &clustarrv1.PlexGuideStatus{}
+				r.Plex = &pb.PlexGuideState{}
 			}
-			if c := meta.FindStatusCondition(p.Status.Conditions, clustarrv1.ConditionPlexGuideReady); c != nil {
-				r.PlexReason, r.PlexMessage = c.Reason, c.Message
+			if c := ConditionOf(st.GetConditions(), ConditionPlexGuideReady); c != nil {
+				r.PlexReason, r.PlexMessage = c.GetReason(), c.GetMessage()
 			}
 		}
-		if g := p.Spec.GuideSources; g != nil && g.Plex != nil {
-			r.GuideSources = &clustarrv1.PlexSourceStatus{}
-			if st := p.Status.GuideSources; st != nil && st.Plex != nil {
-				r.GuideSources = st.Plex
+		if p.GetGuideSources().GetPlex() != nil {
+			r.GuideSources = &pb.PlexSourceState{}
+			if src := st.GetGuideSources().GetPlex(); src != nil {
+				r.GuideSources = src
 			}
-			r.GuideSourcesHeld = r.GuideSources.HoldUntil != nil && r.GuideSources.HoldUntil.After(now)
+			hold := TimeOf(r.GuideSources.GetHoldUntil())
+			r.GuideSourcesHeld = hold != nil && hold.After(now)
 		}
-		r.Categories = p.Status.Categories
-		for _, b := range p.Status.Blocks {
+		r.Categories = st.GetCategories()
+		for _, b := range st.GetBlocks() {
 			r.Blocks = append(r.Blocks, BlockRow{
-				Start: b.Start, First: b.First, Last: b.Last, DeviceID: b.DeviceID, URI: b.URI, FriendlyName: b.FriendlyName,
-				Owner: b.Owner, LineupHash: short(b.LineupHash), GuideHash: short(b.GuideHash), Channels: b.Channels, MapBytes: b.MapBytes,
+				Start: b.GetStart(), First: b.GetFirst(), Last: b.GetLast(), DeviceID: b.GetDeviceId(), URI: b.GetUri(), FriendlyName: b.GetFriendlyName(),
+				Owner: b.GetOwner(), LineupHash: short(b.GetLineupHash()), GuideHash: short(b.GetGuideHash()), Channels: b.GetChannels(), MapBytes: b.GetMapBytes(),
 			})
 		}
 		rows = append(rows, r)
@@ -398,11 +457,11 @@ func short(hash string) string {
 	return hash
 }
 
-// timeOf is a status time as a *time.Time in UTC, nil when unset.
-func timeOf(t *metav1.Time) *time.Time {
+// TimeOf is a message's time as a *time.Time in UTC, nil when unset.
+func TimeOf(t *timestamppb.Timestamp) *time.Time {
 	if t == nil {
 		return nil
 	}
-	u := t.UTC()
+	u := t.AsTime().UTC()
 	return &u
 }

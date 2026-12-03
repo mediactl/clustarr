@@ -23,13 +23,11 @@ import (
 	"strconv"
 	"time"
 
-	"google.golang.org/protobuf/proto"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/names"
 )
 
 var moviePhases = map[catalogv1.MoviePhase]pb.MoviePhase{
@@ -77,49 +75,38 @@ func minimumAvailabilityName(v pb.MinimumAvailability) (catalogv1.MinimumAvailab
 	return "", apierrors.NewBadRequest(fmt.Sprintf("minimum_availability %d is no availability", v))
 }
 
-// Movie maps a Movie and its files to the message.
-func Movie(m *catalogv1.Movie, files []*catalogv1.MediaFile) *pb.Movie {
-	out := &pb.Movie{
-		Id: m.Name, TmdbId: m.Spec.TmdbID, Monitored: ptr.Deref(m.Spec.Monitored, false),
-		MinimumAvailability:   minimumAvailabilities[m.Spec.MinimumAvailability],
-		AvailabilityDelayDays: m.Spec.AvailabilityDelayDays,
-		QualityProfile:        m.Spec.QualityProfileRef, RootFolder: m.Spec.RootFolderRef,
-		DelayProfile: ptr.Deref(m.Spec.DelayProfileRef, ""), TranscodeProfile: ptr.Deref(m.Spec.TranscodeProfileRef, ""),
-		SubtitleProfile: ptr.Deref(m.Spec.SubtitleProfileRef, ""), Folder: ptr.Deref(m.Spec.Folder, ""),
-		Region: m.Spec.Region, Tags: m.Spec.Tags,
-		CreatedAt: timeValue(m.CreationTimestamp), Version: m.ResourceVersion,
-	}
-	if md := m.Status.Metadata; md != nil {
-		out.Title, out.OriginalTitle, out.SortTitle, out.Year = md.Title, md.OriginalTitle, md.SortTitle, md.Year
-		out.Overview, out.RuntimeMinutes, out.Genres, out.Certification = md.Overview, md.RuntimeMinutes, md.Genres, md.Certification
-		out.Tagline, out.Studios, out.ReleaseStatus = md.Tagline, md.Studios, string(md.Status)
-		out.InCinemas, out.DigitalRelease, out.PhysicalRelease = timeOf(md.InCinemas), timeOf(md.DigitalRelease), timeOf(md.PhysicalRelease)
-		out.ExternalIds, out.Images, out.MetadataRefreshedAt = md.ExternalIDs, Images(md.Images), timeValue(md.RefreshedAt)
-	}
-	st := m.Status
-	out.State = &pb.MovieState{
-		Phase: moviePhases[st.Phase], Available: st.Available, AvailableAt: timeOf(st.AvailableAt), Path: st.Path,
-		HasFile: st.HasFile, CutoffMet: st.CutoffMet, Downloads: Downloads(st.Downloads), LastSearchedAt: timeOf(st.LastSearchedAt),
-		DeleteRequested: m.Annotations[catalogv1.AnnotationDelete] != "", DeleteError: m.Annotations[catalogv1.AnnotationDeleteError],
-	}
-	if st.FileQuality != nil {
-		out.State.FileQuality = Quality(*st.FileQuality)
-	}
-	for _, f := range files {
-		out.Files = append(out.Files, MediaFile(f))
-	}
-	return out
-}
+// Movie: its metadata is its provider's and is lifted beside its settings;
+// its files are joined by the service; what a controller keeps for its own
+// bookkeeping is left out.
+var (
+	_ = enumTable(moviePhases)
 
-// movieSettable is p with only what a person sets, and the title a new
-// Movie's id is made from.
-func movieSettable(p *pb.Movie) *pb.Movie {
-	return &pb.Movie{
-		Id: p.GetId(), TmdbId: p.GetTmdbId(), Monitored: p.GetMonitored(), MinimumAvailability: p.GetMinimumAvailability(),
-		AvailabilityDelayDays: p.GetAvailabilityDelayDays(), QualityProfile: p.GetQualityProfile(), RootFolder: p.GetRootFolder(),
-		DelayProfile: p.GetDelayProfile(), TranscodeProfile: p.GetTranscodeProfile(), SubtitleProfile: p.GetSubtitleProfile(),
-		Folder: p.GetFolder(), Region: p.GetRegion(), Tags: p.GetTags(), Title: p.GetTitle(),
+	Movies = Kind[catalogv1.Movie, *catalogv1.Movie, *pb.Movie]{
+		GVK: catalogv1.GroupVersion.WithKind("Movie"), Lifted: []string{"metadata"},
+		Computed: append([]string{"files", "state.downloads", "state.grab_pending"}, removal...),
+		Unexposed: []string{
+			"status.addOptionsApplied", "status.donorSearchAttempts", "status.downloadNonces", "status.downloads",
+			"status.fileRef", "status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrab",
+			"status.searchAttempts", "status.searchDispatch",
+		},
+		Read: func(m *catalogv1.Movie, p *pb.Movie) {
+			asked(m, p)
+			p.State.Downloads = Downloads(m.Status.Downloads)
+			p.State.GrabPending = m.Status.PendingGrab != nil
+		},
 	}
+)
+
+// MovieName is the name of a new Movie that names no id: made from its
+// title and its TMDB id, as every other adder makes it.
+func MovieName(p *pb.Movie) (string, error) {
+	if p.GetTmdbId() <= 0 {
+		return "", apierrors.NewBadRequest("a movie is added by its TMDB id")
+	}
+	if p.GetMetadata().GetTitle() == "" {
+		return "", apierrors.NewBadRequest("a new movie names its id, or the title (in its metadata) its id is made from")
+	}
+	return names.Movie(p.GetMetadata().GetTitle(), p.GetTmdbId()), nil
 }
 
 func optional(s string) *string {
@@ -127,70 +114,6 @@ func optional(s string) *string {
 		return nil
 	}
 	return &s
-}
-
-// NewMovie is the Movie a create request asks for, named name: its spec
-// from what the message sets. A message that sets what only a provider or
-// a controller writes is refused.
-func NewMovie(p *pb.Movie, namespace, name string) (*catalogv1.Movie, error) {
-	if !proto.Equal(p, movieSettable(p)) {
-		return nil, apierrors.NewBadRequest("a new movie carries what a person sets, and a title to name it by: its metadata, state and files are output only")
-	}
-	if p.GetTmdbId() <= 0 {
-		return nil, apierrors.NewBadRequest("a movie is added by its TMDB id")
-	}
-	availability, err := minimumAvailabilityName(p.GetMinimumAvailability())
-	if err != nil {
-		return nil, err
-	}
-	m := &catalogv1.Movie{
-		TypeMeta:   metav1.TypeMeta{APIVersion: catalogv1.GroupVersion.String(), Kind: "Movie"},
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
-		Spec: catalogv1.MovieSpec{
-			TmdbID: p.GetTmdbId(), Monitored: ptr.To(p.GetMonitored()), MinimumAvailability: availability,
-			AvailabilityDelayDays: p.GetAvailabilityDelayDays(), QualityProfileRef: p.GetQualityProfile(), RootFolderRef: p.GetRootFolder(),
-			DelayProfileRef: optional(p.GetDelayProfile()), TranscodeProfileRef: optional(p.GetTranscodeProfile()),
-			SubtitleProfileRef: optional(p.GetSubtitleProfile()), Folder: optional(p.GetFolder()), Region: p.GetRegion(), Tags: p.GetTags(),
-		},
-	}
-	return m, nil
-}
-
-// movieFields are the settings an update's mask may name: each is the spec
-// leaf it is, and its value in a merge patch (nil clears an optional one).
-var movieFields = map[string]field[*pb.Movie]{
-	"monitored": func(p *pb.Movie) (string, any, error) { return "monitored", p.GetMonitored(), nil },
-	"minimum_availability": func(p *pb.Movie) (string, any, error) {
-		v, err := minimumAvailabilityName(p.GetMinimumAvailability())
-		if err == nil && v == "" {
-			err = apierrors.NewBadRequest("minimum_availability is set to an availability")
-		}
-		return "minimumAvailability", string(v), err
-	},
-	"availability_delay_days": func(p *pb.Movie) (string, any, error) {
-		return "availabilityDelayDays", p.GetAvailabilityDelayDays(), nil
-	},
-	"quality_profile": func(p *pb.Movie) (string, any, error) {
-		return "qualityProfileRef", p.GetQualityProfile(), required("quality_profile", p.GetQualityProfile())
-	},
-	"root_folder": func(p *pb.Movie) (string, any, error) {
-		return "rootFolderRef", p.GetRootFolder(), required("root_folder", p.GetRootFolder())
-	},
-	"delay_profile": func(p *pb.Movie) (string, any, error) { return "delayProfileRef", clearable(p.GetDelayProfile()), nil },
-	"transcode_profile": func(p *pb.Movie) (string, any, error) {
-		return "transcodeProfileRef", clearable(p.GetTranscodeProfile()), nil
-	},
-	"subtitle_profile": func(p *pb.Movie) (string, any, error) {
-		return "subtitleProfileRef", clearable(p.GetSubtitleProfile()), nil
-	},
-	"folder": func(p *pb.Movie) (string, any, error) { return "folder", clearable(p.GetFolder()), nil },
-	"region": func(p *pb.Movie) (string, any, error) { return "region", clearable(p.GetRegion()), nil },
-	"tags": func(p *pb.Movie) (string, any, error) {
-		if len(p.GetTags()) == 0 {
-			return "tags", nil, nil
-		}
-		return "tags", p.GetTags(), nil
-	},
 }
 
 func required(field, v string) error {
@@ -206,13 +129,6 @@ func clearable(s string) any {
 		return nil
 	}
 	return s
-}
-
-// MoviePatch is the merge patch an update of the fields mask names makes:
-// each named field's spec leaf, and the version the update was read at
-// when it carries one.
-func MoviePatch(p *pb.Movie, mask []string) ([]byte, error) {
-	return specPatch("movie", p, mask, movieFields, p.GetVersion())
 }
 
 // DeletePatch is the merge patch that asks for an item's removal from the
