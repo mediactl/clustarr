@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -472,4 +473,75 @@ func TestArtistMapsAliasesAndAnnotation(t *testing.T) {
 	require.Empty(t, a.Overview, "Muse's annotation is empty; the gateway asks wikipedia")
 	require.Empty(t, a.BiographySource)
 	require.Equal(t, "GB", a.Country)
+}
+
+// artistReleasesServer answers /release?artist= with pages of total releases,
+// per a page, each release in the group groupOf names, and records each
+// request's query.
+func artistReleasesServer(t *testing.T, total, perPage int, groupOf func(i int) string, queries *[]map[string]string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/release/", r.URL.Path)
+		q := r.URL.Query()
+		*queries = append(*queries, map[string]string{"artist": q.Get("artist"), "inc": q.Get("inc"), "offset": q.Get("offset")})
+		var offset int
+		_, _ = fmt.Sscan(q.Get("offset"), &offset)
+		var rels []string
+		for i := offset; i < min(offset+perPage, total); i++ {
+			rels = append(rels, fmt.Sprintf(`{"id":"00000000-0000-0000-0000-%012d","title":"R%d","status":"Official","release-group":{"id":%q}}`, i, i, groupOf(i)))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"release-count":%d,"release-offset":%d,"releases":[%s]}`, total, offset, strings.Join(rels, ","))
+	}))
+}
+
+// An artist's releases are browsed page by page with their release groups,
+// and filed under them: one browse is every Album's listing.
+func TestArtistReleasesFilesEveryReleaseUnderItsGroup(t *testing.T) {
+	var queries []map[string]string
+	groups := []string{"group-a", "group-b", "group-a"}
+	srv := artistReleasesServer(t, 3, 2, func(i int) string { return groups[i] }, &queries)
+	defer srv.Close()
+	c, err := musicbrainz.New("Clustarr/0.1 (https://github.com/mediactl/clustarr)", srv.Client(), srv.URL, metadata.NewLimiter(rate.Inf, 1))
+	require.NoError(t, err)
+
+	got, err := c.ArtistReleases(context.Background(), "artist-mbid", 25)
+
+	require.NoError(t, err)
+	require.True(t, got.Complete)
+	require.Equal(t, 3, got.Total)
+	require.Len(t, queries, 2)
+	require.Equal(t, "artist-mbid", queries[0]["artist"])
+	require.Contains(t, queries[0]["inc"], "release-groups", "each release says which group it is")
+	require.Contains(t, queries[0]["inc"], "recordings", "with its tracks, as Album's own browse")
+	require.Equal(t, "2", queries[1]["offset"], "the second page starts where the first ended")
+	require.Len(t, got.Groups["group-a"], 2)
+	require.Equal(t, "00000000-0000-0000-0000-000000000002", got.Groups["group-a"][1].IDs[metadata.KeyMBRelease])
+	require.Len(t, got.Groups["group-b"], 1)
+}
+
+// A browse its page bound cuts short says so; an artist with more releases
+// than the bound could hold at 100 a page is not read past its first page.
+func TestArtistReleasesStopsAtItsPageBound(t *testing.T) {
+	for name, tc := range map[string]struct {
+		total, perPage, maxPages, requests int
+	}{
+		"pages that end before the releases do": {total: 150, perPage: 1, maxPages: 2, requests: 2},
+		"more releases than the bound can hold": {total: 100000, perPage: 100, maxPages: 5, requests: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var queries []map[string]string
+			srv := artistReleasesServer(t, tc.total, tc.perPage, func(int) string { return "group" }, &queries)
+			defer srv.Close()
+			c, err := musicbrainz.New("Clustarr/0.1 (https://github.com/mediactl/clustarr)", srv.Client(), srv.URL, metadata.NewLimiter(rate.Inf, 1))
+			require.NoError(t, err)
+
+			got, err := c.ArtistReleases(context.Background(), "artist-mbid", tc.maxPages)
+
+			require.NoError(t, err)
+			require.False(t, got.Complete)
+			require.Equal(t, tc.total, got.Total)
+			require.Len(t, queries, tc.requests)
+		})
+	}
 }

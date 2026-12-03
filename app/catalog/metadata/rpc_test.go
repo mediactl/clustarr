@@ -830,7 +830,7 @@ func TestServeRPCLookupEpisodesSurvivesPlexFailing(t *testing.T) {
 // them when it ends (ServeRPC returns its stop since ADR-0020 §1).
 func mustServeRPC(t *testing.T, bus events.Requester, reg *pkgmetadata.Registry) {
 	t.Helper()
-	stop, err := ServeRPC(bus, reg, nil)
+	stop, err := ServeRPC(bus, reg, nil, nil)
 	require.NoError(t, err)
 	t.Cleanup(stop)
 }
@@ -1071,7 +1071,7 @@ func TestServeRPCCountsEachLookupByHowItEnded(t *testing.T) {
 	ask := func(t *testing.T, cache pkgmetadata.Cache, p pkgmetadata.ArtistProvider) schema.MetadataResponse {
 		t.Helper()
 		bus := newTestBus(t)
-		stop, err := ServeRPC(bus, &pkgmetadata.Registry{Artists: []pkgmetadata.ArtistProvider{p}}, cache)
+		stop, err := ServeRPC(bus, &pkgmetadata.Registry{Artists: []pkgmetadata.ArtistProvider{p}}, cache, nil)
 		require.NoError(t, err)
 		t.Cleanup(stop)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

@@ -118,14 +118,16 @@ func Setup(ctx context.Context, o Options) (stop func(), err error) {
 	if err != nil {
 		return nil, fmt.Errorf("metadata: build L1 cache: %w", err)
 	}
-	cache := newTieredCache(l1, newKVCache(o.Bus.KV(events.BucketMetadataCache), clock))
+	l2 := newKVCache(o.Bus.KV(events.BucketMetadataCache), clock)
+	cache := newTieredCache(l1, l2)
+	listings := NewListings(l2, reg, clock)
 
 	spec, ok := events.Default().Consumer(events.ConsumerCatalogMetadata)
 	if !ok {
 		return nil, fmt.Errorf("metadata: consumer %q missing from the default topology", events.ConsumerCatalogMetadata)
 	}
 	h := &Handler{
-		Client: o.Client, Reader: o.Reader, Registry: reg, Cache: cache,
+		Client: o.Client, Reader: o.Reader, Registry: reg, Cache: cache, Listings: listings,
 		Records:   o.Records,
 		Extended:  o.Bus.KV(events.BucketMetadataExtended),
 		Languages: Languages(providers.Items),
@@ -152,8 +154,10 @@ func Setup(ctx context.Context, o Options) (stop func(), err error) {
 		}
 	}
 
-	stopRPC, err := ServeRPC(o.Bus, reg, cache)
+	stopBatches := listings.Start(context.WithoutCancel(logging.Subsystem(ctx, "catalog.metadata")))
+	stopRPC, err := ServeRPC(o.Bus, reg, cache, listings)
 	if err != nil {
+		stopBatches()
 		stopSub()
 		stopMarkers()
 		stopImageSets()
@@ -161,6 +165,7 @@ func Setup(ctx context.Context, o Options) (stop func(), err error) {
 	}
 	stopExtras, err := ServeExtras(o.Bus, o.Bus.KV(events.BucketPlexExtras), reg, clock)
 	if err != nil {
+		stopBatches()
 		stopRPC()
 		stopSub()
 		stopMarkers()
@@ -169,6 +174,7 @@ func Setup(ctx context.Context, o Options) (stop func(), err error) {
 	}
 	stopTrailers, err := ServeTrailers(o.Bus, reg)
 	if err != nil {
+		stopBatches()
 		stopExtras()
 		stopRPC()
 		stopSub()
@@ -178,5 +184,7 @@ func Setup(ctx context.Context, o Options) (stop func(), err error) {
 	}
 	// The responders drain with the consumers (ADR-0020 §1): a request
 	// already buffered when the agent stops is still answered.
-	return func() { stopConcurrently(stopRPC, stopExtras, stopTrailers, stopSub, stopMarkers, stopImageSets) }, nil
+	return func() {
+		stopConcurrently(stopRPC, stopExtras, stopTrailers, stopSub, stopMarkers, stopImageSets, stopBatches)
+	}, nil
 }

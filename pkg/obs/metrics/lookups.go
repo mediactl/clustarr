@@ -30,6 +30,17 @@ var (
 		"Metadata gateway requests, by verb, kind and outcome.",
 		"verb", "kind", "outcome",
 	)
+	// MetadataArtistBatchesTotal counts the gateway's artist batches -- one
+	// browse of every release an artist is credited on, filling the track
+	// listing of each of its Albums -- by outcome: complete (the listings
+	// were cached), partial (the browse was cut short at its page bound;
+	// nothing cached, the Albums ask one group at a time) or failed (the
+	// artist is batched again after a while).
+	MetadataArtistBatchesTotal = newCounterVec(
+		"clustarr_metadata_artist_batches_total",
+		"Artist release batches the metadata gateway ran, by outcome.",
+		"outcome",
+	)
 	// ListingRefreshKeptTotal counts the passes that kept an item's synced
 	// listing over a lookup that did not succeed (rollup.KeptOverFailure),
 	// by the item's kind and the failure's class: nothing is written for

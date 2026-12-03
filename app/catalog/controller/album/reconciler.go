@@ -558,7 +558,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, alb *catalogv1alpha1.A
 
 	// Track-listing RPC sync and release selection (per §8.1's ordering): a
 	// failure surfaces on conditionTracksSynced without blocking the patch.
-	ts := r.syncTracks(ctx, alb, artistObj.Spec.MetadataProfile, files)
+	ts := r.syncTracks(ctx, alb, artistObj.Spec.MusicBrainzID, artistObj.Spec.MetadataProfile, files)
 	tracksSynced := false
 	switch {
 	case rollup.KeptOverFailure("Album", alb.Status.Conditions, conditionTracksSynced, ts.err):
@@ -809,7 +809,7 @@ type trackSync struct {
 // for a wait that grows with how long it has been failing
 // (ReleaseCache.Failed); a pass inside the hold reports the same failure
 // and returns retryAt for the reconcile's requeue.
-func (r *Reconciler) syncTracks(ctx context.Context, alb *catalogv1alpha1.Album, profile catalogv1alpha1.MusicMetadataProfile, files map[string]string) trackSync {
+func (r *Reconciler) syncTracks(ctx context.Context, alb *catalogv1alpha1.Album, artistMBID string, profile catalogv1alpha1.MusicMetadataProfile, files map[string]string) trackSync {
 	previous := ""
 	if alb.Status.Metadata != nil {
 		previous = alb.Status.Metadata.SelectedReleaseID
@@ -838,9 +838,13 @@ func (r *Reconciler) syncTracks(ctx context.Context, alb *catalogv1alpha1.Album,
 			ts.retryAt = hold.Until
 			return ts
 		}
+		// The Artist's id lets a gateway with no listing of the group list
+		// the artist's releases at once, every Album of its in one browse
+		// (schema.MetadataRequest.ArtistMBID).
 		req := schema.MetadataRequest{
-			Kind: commonv1.MediaKindAlbum,
-			IDs:  map[string]string{pkgmetadata.KeyMBReleaseGroup: alb.Spec.ReleaseGroupID},
+			Kind:       commonv1.MediaKindAlbum,
+			IDs:        map[string]string{pkgmetadata.KeyMBReleaseGroup: alb.Spec.ReleaseGroupID},
+			ArtistMBID: artistMBID,
 		}
 		rpcCtx, cancel := context.WithTimeout(ctx, metadataSyncRPCTimeout)
 		defer cancel()

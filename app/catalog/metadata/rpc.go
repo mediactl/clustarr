@@ -66,10 +66,13 @@ type rpcVerb struct {
 //
 // stop drains the three responders (events.Requester.Serve's stop), for the
 // gateway's runnable to call at <-ctx.Done() (ADR-0020 §1).
-func ServeRPC(bus events.Requester, reg *pkgmetadata.Registry, cache pkgmetadata.Cache) (stop func(), err error) {
+//
+// listings is the store of release-group track listings and the artist
+// batches that fill it (Listings); nil keeps none.
+func ServeRPC(bus events.Requester, reg *pkgmetadata.Registry, cache pkgmetadata.Cache, listings *Listings) (stop func(), err error) {
 	verbs := map[string]rpcVerb{
 		events.RPCMetadataLookup: {name: "lookup", fn: func(ctx context.Context, req schema.MetadataRequest) schema.MetadataResponse {
-			return lookupWith(ctx, reg, cache, req)
+			return lookupWith(ctx, reg, cache, listings, req)
 		}},
 		events.RPCMetadataSearch: {name: "search", fn: func(ctx context.Context, req schema.MetadataRequest) schema.MetadataResponse {
 			return search(ctx, reg, req)
@@ -152,12 +155,16 @@ func ServeRPC(bus events.Requester, reg *pkgmetadata.Registry, cache pkgmetadata
 // which no Open Library lookup sets -- goes to lookupAudiobookAuthor and
 // reg.AudiobookAuthors (Audnexus), for Add New's author link.
 func lookup(ctx context.Context, reg *pkgmetadata.Registry, req schema.MetadataRequest) schema.MetadataResponse {
-	return lookupWith(ctx, reg, nil, req)
+	return lookupWith(ctx, reg, nil, nil, req)
 }
 
-// lookupWith is lookup with the gateway's cache, which answers a release
-// group's lookup (cachedAlbum) before any provider is asked.
-func lookupWith(ctx context.Context, reg *pkgmetadata.Registry, cache pkgmetadata.Cache, req schema.MetadataRequest) schema.MetadataResponse {
+// lookupWith is lookup with the gateway's cache and listings, which answer a
+// release group's lookup before any provider is asked: the refresh's
+// document (cachedAlbum), then the group's listing (listedAlbum). With
+// neither, a lookup that names its Album's artist waits for the artist's
+// batch (Listings.Want, answered Busy); any other asks the provider for the
+// group, whose listing it caches.
+func lookupWith(ctx context.Context, reg *pkgmetadata.Registry, cache pkgmetadata.Cache, listings *Listings, req schema.MetadataRequest) schema.MetadataResponse {
 	ctx, span := tracing.Start(ctx, "metadata.rpc.lookup")
 	defer span.End()
 
@@ -172,6 +179,12 @@ func lookupWith(ctx context.Context, reg *pkgmetadata.Registry, cache pkgmetadat
 		}
 		if resp, ok := cachedAlbum(ctx, cache, req); ok {
 			return resp
+		}
+		if resp, ok := listedAlbum(ctx, listings, req); ok {
+			return resp
+		}
+		if listings.Want(ctx, req.ArtistMBID) {
+			return awaitingBatch(req)
 		}
 	case commonv1.MediaKindBook:
 		if _, ok := req.IDs[pkgmetadata.KeyOpenLibraryAuthor]; ok {
@@ -192,6 +205,9 @@ func lookupWith(ctx context.Context, reg *pkgmetadata.Registry, cache pkgmetadat
 		return failure(req.Kind, err, false)
 	}
 	fetchSpan.End()
+	if album, ok := v.(*pkgmetadata.Album); ok {
+		listings.Put(ctx, req.IDs[pkgmetadata.KeyMBReleaseGroup], album.Releases)
+	}
 
 	result, err := json.Marshal(v)
 	if err != nil {

@@ -94,7 +94,7 @@ func newAlbumHarness(t *testing.T, cache pkgmetadata.Cache) albumHarness {
 	reg := &pkgmetadata.Registry{Artists: []pkgmetadata.ArtistProvider{
 		countingAlbumProvider{stubArtistOnlyProvider: stubArtistOnlyProvider{album: doc}, calls: calls},
 	}}
-	stop, err := metadata.ServeRPC(h.bus, reg, cache)
+	stop, err := metadata.ServeRPC(h.bus, reg, cache, nil)
 	require.NoError(t, err)
 	t.Cleanup(stop)
 	return albumHarness{
@@ -140,10 +140,11 @@ func TestAnAlbumLookupIsAnsweredFromTheDocumentTheWorkerCached(t *testing.T) {
 	require.EqualValues(t, 1, h.calls.Load(), "the lookup is answered from the cache, the provider is not asked again")
 }
 
-// A lookup the cache cannot answer asks the provider, and caches nothing:
-// the worker caches a document only after enriching it (crosswalk ids,
-// artwork), and a refresh that took the lookup's bare document from the
-// cache would serve the Album without them.
+// A lookup the cache cannot answer asks the provider, and caches no
+// document: the worker caches a document only after enriching it (crosswalk
+// ids, artwork), and a refresh that took the lookup's bare document from the
+// cache would serve the Album without them. (The group's track listing is
+// kept under a key of its own, which no refresh reads: Listings.)
 func TestAnAlbumLookupTheCacheLacksAsksTheProviderAndLeavesTheCacheToTheWorker(t *testing.T) {
 	cache, err := pkgmetadata.NewLRUCache(16, clockwork.NewRealClock())
 	require.NoError(t, err)
@@ -189,7 +190,7 @@ func TestAnArtistsAlbumListIsAnsweredFromTheCacheForADay(t *testing.T) {
 		lists:  new(atomic.Int32),
 		albums: []pkgmetadata.Album{{IDs: pkgmetadata.ExternalIDs{pkgmetadata.KeyMBReleaseGroup: "believe-group"}, Title: "Believe"}},
 	}
-	stop, err := metadata.ServeRPC(h.bus, &pkgmetadata.Registry{Artists: []pkgmetadata.ArtistProvider{prov}}, cache)
+	stop, err := metadata.ServeRPC(h.bus, &pkgmetadata.Registry{Artists: []pkgmetadata.ArtistProvider{prov}}, cache, nil)
 	require.NoError(t, err)
 	t.Cleanup(stop)
 	ask := func() schema.MetadataResponse {

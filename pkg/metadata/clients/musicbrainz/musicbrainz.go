@@ -103,6 +103,10 @@ var releaseIncludes = []string{"artist-credits", "labels", "media", "recordings"
 // short of the most-reissued few hundred.
 const maxReleasePages = 10
 
+// artistReleaseIncludes are releaseIncludes plus each release's release
+// group, which ArtistReleases files it under.
+var artistReleaseIncludes = append(slices.Clone(releaseIncludes), "release-groups")
+
 // searchLimit is how many artists SearchArtists asks for: MusicBrainz's own
 // default page size (musicbrainzws2.DefaultLimit), which is plenty for a
 // title-resolution caller that takes the best-scored hit.
@@ -352,7 +356,62 @@ func (c *Client) releases(ctx context.Context, mbReleaseGroupID string) ([]metad
 	return out, nil
 }
 
-var _ metadata.ArtistProvider = (*Client)(nil)
+// ArtistReleases browses every release mbArtistID is credited on
+// (/ws/2/release?artist=), with the media, tracks and labels Album's own
+// release browse asks for and each release's group, page by page up to
+// maxPages, and files each release under its release group: one browse of a
+// few pages fills the track listing of every Album of the artist, where
+// Album asks one release group and its releases at a time (talos,
+// 2026-12-03: 6,897 Albums of 387 Artists). An artist with more releases
+// than maxPages could hold even at 100 a page is not read past the first
+// page, and a browse cut short is returned with Complete false: a group in
+// it may lack releases. An error from any page fails the call, and nothing
+// it read is returned.
+func (c *Client) ArtistReleases(ctx context.Context, mbArtistID string, maxPages int) (metadata.ArtistReleases, error) {
+	ctx, span := tracing.Start(ctx, "metadata.musicbrainz.ArtistReleases")
+	defer span.End()
+
+	filter := mb.ReleaseFilter{ArtistMBID: mbtypes.MBID(mbArtistID), Includes: artistReleaseIncludes}
+	out := metadata.ArtistReleases{Groups: map[string][]metadata.AlbumRelease{}}
+	offset := 0
+	for range maxPages {
+		if err := metadata.Wait(ctx, c.limiter); err != nil {
+			tracing.RecordError(span, err)
+			return metadata.ArtistReleases{}, err
+		}
+		pageCtx, outcome := withOutcome(ctx)
+		result, err := c.raw.BrowseReleases(pageCtx, filter, mb.Paginator{Offset: offset, Limit: mb.MaxLimit})
+		if err != nil {
+			mapped := mapError(err, outcome)
+			tracing.RecordError(span, mapped)
+			return metadata.ArtistReleases{}, mapped
+		}
+		out.Total = result.Count
+		for _, r := range result.Releases {
+			if r.ReleaseGroup == nil || r.ReleaseGroup.ID == "" {
+				continue
+			}
+			group := string(r.ReleaseGroup.ID)
+			out.Groups[group] = append(out.Groups[group], mapRelease(r))
+		}
+		offset += len(result.Releases)
+		if len(result.Releases) == 0 || offset >= result.Count {
+			out.Complete = true
+			return out, nil
+		}
+		if result.Count > maxPages*mb.MaxLimit {
+			break // more releases than maxPages can hold: no page more is worth its request
+		}
+	}
+	logging.FromContext(ctx).InfoContext(ctx, "musicbrainz: artist release browse cut short", "mbid", mbArtistID,
+		"fetched", offset, "total", out.Total, "pages", maxPages)
+	return out, nil
+}
+
+var (
+	_ metadata.ArtistProvider = (*Client)(nil)
+	_ metadata.ArtistReleaser = (*Client)(nil)
+)
 
 // mapArtist converts a raw musicbrainzws2.Artist into the normalized model.
 func mapArtist(raw mb.Artist) *metadata.Artist {
