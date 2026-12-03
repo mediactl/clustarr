@@ -135,3 +135,31 @@ func TestAFileSaysWhenItsTranscodeAndSubtitlesSettled(t *testing.T) {
 	mf.Status.Transcode = &catalogv1.TranscodeState{Phase: catalogv1.TranscodePhaseFailed, ProfileTag: "hevc@abc"}
 	assert.Equal(t, pb.TranscodePhase_TRANSCODE_PHASE_FAILED, MediaFile(mf).GetTranscode().GetPhase(), "a written phase stands")
 }
+
+// A file carries what the activity summaries read of it: its uid, when it
+// was made, the probe it was read by, when its transcode was planned and
+// on what class, when its markers were fetched and analysed, and when each
+// subtitle's fetch was asked and last tried.
+func TestAFileCarriesWhatActivityReadsOfIt(t *testing.T) {
+	at := func(d int) metav1.Time { return metav1.NewTime(time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC)) }
+	planned, tried := at(2), at(3)
+	mf := &catalogv1.MediaFile{ObjectMeta: metav1.ObjectMeta{Name: "heat-a", UID: "u-heat-a", CreationTimestamp: at(1)}}
+	mf.Status.ProbeHash = "p1"
+	mf.Status.Transcode = &catalogv1.TranscodeState{Phase: catalogv1.TranscodePhaseQueued, PlannedAt: &planned, Class: catalogv1.TranscodeClassCPU}
+	mf.Status.Markers = &catalogv1.FileMarkers{FetchedAt: at(4), Analysis: &catalogv1.SegmentAnalysis{AnalyzedAt: at(5), Message: "no audio"}}
+	mf.Status.Subtitles = &catalogv1.SubtitlesStatus{Items: []catalogv1.SubtitleItemStatus{{
+		LangKey: "en", Attempts: commonv1.Attempts{Latest: &tried}, Dispatch: &catalogv1.Dispatch{DispatchedAt: at(6)},
+	}}}
+	got := MediaFile(mf)
+	assert.Equal(t, "u-heat-a", got.GetUid())
+	assert.Equal(t, at(1).Time, got.GetCreatedAt().AsTime())
+	assert.Equal(t, "p1", got.GetProbeHash())
+	assert.Equal(t, planned.Time, got.GetTranscode().GetPlannedAt().AsTime())
+	assert.Equal(t, "cpu", got.GetTranscode().GetClass())
+	assert.Equal(t, at(4).Time, got.GetMarkers().GetFetchedAt().AsTime())
+	assert.Equal(t, at(5).Time, got.GetMarkers().GetAnalyzedAt().AsTime())
+	assert.Equal(t, "no audio", got.GetMarkers().GetAnalysisMessage())
+	item := got.GetSubtitles().GetItems()[0]
+	assert.Equal(t, tried.Time, item.GetLastAttemptAt().AsTime())
+	assert.Equal(t, at(6).Time, item.GetDispatchedAt().AsTime())
+}

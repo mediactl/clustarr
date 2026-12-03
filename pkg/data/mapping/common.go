@@ -118,7 +118,8 @@ func MediaFile(mf *catalogv1.MediaFile) *pb.MediaFile {
 		Quality: Quality(mf.Spec.Quality), Revision: mf.Spec.Revision.Version, ReleaseGroup: mf.Spec.ReleaseGroup,
 		Edition: mf.Spec.Edition, Languages: mf.Spec.Languages, FormatScore: mf.Spec.FormatScore,
 		MatchedFormats: mf.Spec.MatchedFormats, ProbedAt: timeOf(mf.Status.ProbedAt), Version: mf.ResourceVersion,
-		PartIndex: mf.Spec.PartIndex,
+		PartIndex: mf.Spec.PartIndex, Uid: string(mf.UID), CreatedAt: timeValue(mf.CreationTimestamp),
+		ProbeHash: mf.Status.ProbeHash,
 	}
 	if mf.Spec.ImportedFrom != nil {
 		out.Download = mf.Spec.ImportedFrom.DownloadRef
@@ -151,6 +152,7 @@ func MediaFile(mf *catalogv1.MediaFile) *pb.MediaFile {
 			StartedAt: timeOf(t.StartedAt), FinishedAt: timeOf(t.FinishedAt), Compliant: t.Compliant,
 			Suspended: t.Suspended, Priority: t.Priority, Hardware: string(t.Hardware), Blocked: t.Blocked,
 			NextAttemptAt: timeOf(t.NextAttemptAt), Plan: t.Plan.Describe(), Pool: t.Pool, ProfileTag: t.ProfileTag,
+			PlannedAt: timeOf(t.PlannedAt), Class: string(t.Class),
 		}
 		// A block with no phase that names the profile it was made by is
 		// one written before phases were: it reads as Succeeded (the
@@ -169,7 +171,11 @@ func MediaFile(mf *catalogv1.MediaFile) *pb.MediaFile {
 			out.Subtitles.Items = append(out.Subtitles.Items, &pb.SubtitleItem{
 				LangKey: it.LangKey, State: string(it.State), Provider: it.Provider, Score: it.Score, ScoreOutOf: it.ScoreOutOf,
 				LastError: it.LastError, NextSearchAt: timeOf(it.NextSearchAt), DownloadedAt: timeOf(it.DownloadedAt),
+				LastAttemptAt: timeOf(it.Attempts.Latest),
 			})
+			if it.Dispatch != nil {
+				out.Subtitles.Items[len(out.Subtitles.Items)-1].DispatchedAt = timeValue(it.Dispatch.DispatchedAt)
+			}
 		}
 	}
 	for _, sc := range mf.Status.Sidecars {
@@ -180,9 +186,10 @@ func MediaFile(mf *catalogv1.MediaFile) *pb.MediaFile {
 	out.AudioLanguages = decision.AudioLanguages(mf.Status.MediaInfo)
 	out.UndecodableVideo, out.Transcoded, out.Upgradeable = mf.UndecodableVideo(), mf.Transcoded(), mf.Upgradeable()
 	if m := mf.Status.Markers; m != nil {
-		out.Markers = &pb.FileMarkers{Result: string(m.Result), Message: m.Message}
+		out.Markers = &pb.FileMarkers{Result: string(m.Result), Message: m.Message, FetchedAt: timeValue(m.FetchedAt)}
 		if m.Analysis != nil {
 			out.Markers.AnalysisResult = string(m.Analysis.Result)
+			out.Markers.AnalyzedAt, out.Markers.AnalysisMessage = timeValue(m.Analysis.AnalyzedAt), m.Analysis.Message
 		}
 		for _, sg := range m.Segments {
 			out.Markers.Segments = append(out.Markers.Segments, &pb.MarkerSegment{

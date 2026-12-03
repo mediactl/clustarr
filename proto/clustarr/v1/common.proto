@@ -164,6 +164,10 @@ message FileMarkers {
   string analysis_result = 3;
   // message says why the markers could not be asked for.
   string message = 4;
+  google.protobuf.Timestamp fetched_at = 5;
+  google.protobuf.Timestamp analyzed_at = 6;
+  // analysis_message says why the analysis failed.
+  string analysis_message = 7;
 }
 
 enum TranscodePhase {
@@ -207,6 +211,12 @@ message Transcode {
   // by; a block from before phases were written with one reads as
   // SUCCEEDED.
   string profile_tag = 16;
+  // planned_at is when the file's transcode was first planned: the order
+  // admission takes waiting files in.
+  google.protobuf.Timestamp planned_at = 17;
+  // class is the class of encoder the transcode was sent to ("cpu",
+  // "nvenc", ...).
+  string class = 18;
 }
 
 // MediaFile is one file on the media volume. It is read only: a file
@@ -252,6 +262,13 @@ message MediaFile {
   string undecodable_video = 24;
   bool transcoded = 25;
   bool upgradeable = 26;
+  // uid is the file's lasting id: what its transcode's progress is kept
+  // under.
+  string uid = 27;
+  google.protobuf.Timestamp created_at = 28;
+  // probe_hash names the probe the file was last read by; empty until it
+  // is probed.
+  string probe_hash = 29;
 }
 
 // Sidecar is one subtitle file beside a media file.
@@ -286,6 +303,10 @@ message SubtitleItem {
   string last_error = 6;
   google.protobuf.Timestamp next_search_at = 7;
   google.protobuf.Timestamp downloaded_at = 8;
+  // dispatched_at is when the language's running fetch was asked;
+  // last_attempt_at when a fetch of it was last tried.
+  google.protobuf.Timestamp dispatched_at = 9;
+  google.protobuf.Timestamp last_attempt_at = 10;
 }
 
 enum DownloadPhase {
