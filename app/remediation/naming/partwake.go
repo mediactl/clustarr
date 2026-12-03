@@ -115,7 +115,9 @@ func audiobookPartFeed(c client.Reader) ([]libfeed.Projection, remediation.FeedF
 				was.Name = e.Key.Name
 			}
 			nw := partOf(e.Object)
-			if was == nil || !partOrderMoved(was, nw) {
+			// No previous part (a first sight of a change after a start)
+			// is a part that may have moved: wake.
+			if was != nil && !partOrderMoved(was, nw) {
 				return
 			}
 			wakeAudiobookSiblings(ctx, c, q, nw, was)
