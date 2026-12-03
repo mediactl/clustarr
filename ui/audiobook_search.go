@@ -21,7 +21,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // An audiobook's interactive search (2026-11-10 design §9.5) is the

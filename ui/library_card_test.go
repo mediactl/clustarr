@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -26,10 +25,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"k8s.io/utils/ptr"
 
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/cards"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // tagWith returns the whole opening tag in body that carries attr, so a
@@ -54,23 +55,20 @@ func tagWith(t *testing.T, body, attr string) string {
 // and the quality profile. Every data attribute the earlier tests key on
 // stays on the card element.
 func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
-	arrivalPoster := projection.ArtPath(string(mediakind.Movie), "arrival-uid", projection.ImagePoster, "arrival-digest")
-	arrival := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
-		Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
-		QualityProfileRef: "hd-bluray-web", Poster: arrivalPoster,
-	}
-	heat := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
-		Tab: projection.TabMovies, Title: "Heat", Year: 1995, Monitored: true, Phase: "Wanted",
-	}
-	alien := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "alien"}, Kind: mediakind.Movie,
-		Tab: projection.TabMovies, Title: "Alien", Year: 1979, Phase: "Unmonitored",
-	}
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{arrival, heat, alien} },
+	arrivalPoster := cards.ArtPath(string(mediakind.Movie), "arrival-uid", cards.ImagePoster, "arrival-digest")
+	arrival := libMovie("default", "arrival", "Arrival", 2016, func(m *catalogv1.Movie) {
+		m.Spec.QualityProfileRef = "hd-bluray-web"
+		m.Status.Phase, m.Status.HasFile = catalogv1.MoviePhaseImported, true
+		withPoster(m, "arrival-digest")
 	})
+	heat := libMovie("default", "heat", "Heat", 1995, func(m *catalogv1.Movie) {
+		m.Status.Phase = catalogv1.MoviePhaseWanted
+	})
+	alien := libMovie("default", "alien", "Alien", 1979, func(m *catalogv1.Movie) {
+		m.Spec.Monitored = ptr.To(false)
+		m.Status.Phase = catalogv1.MoviePhaseUnmonitored
+	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", arrival, heat, alien))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -149,26 +147,26 @@ func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
 // unmonitored with nothing on disk idle.
 func TestLibraryStripeColourFollowsState(t *testing.T) {
 	for name, tc := range map[string]struct {
-		item   projection.LibraryItem
-		status string
-		class  string
+		monitored, hasFile bool
+		phase              catalogv1.MoviePhase
+		status             string
+		class              string
 	}{
-		"on disk":            {projection.LibraryItem{HasFile: true, Monitored: true, Phase: "Imported"}, "downloaded", `data-tone="ok"`},
-		"transcoded":         {projection.LibraryItem{HasFile: true, Monitored: true, Phase: "Transcoded"}, "downloaded", `data-tone="ok"`},
-		"cutoff unmet":       {projection.LibraryItem{HasFile: true, Monitored: true, Phase: "CutoffUnmet"}, "cutoff-unmet", `data-tone="warn"`},
-		"cutoff unevaluated": {projection.LibraryItem{HasFile: true, Monitored: true, Phase: "CutoffUnevaluated"}, "cutoff-unmet", `data-tone="warn"`},
-		"downloading":        {projection.LibraryItem{Monitored: true, Phase: "Downloading"}, "downloading", `data-tone="busy"`},
-		"delayed":            {projection.LibraryItem{Monitored: true, Phase: "Delayed"}, "downloading", `data-tone="busy"`},
-		"missing":            {projection.LibraryItem{Monitored: true, Phase: "Wanted"}, "missing", `data-tone="missing"`},
-		"unmonitored":        {projection.LibraryItem{Monitored: false, Phase: "Unmonitored"}, "unmonitored", `data-tone="idle"`},
+		"on disk":            {true, true, catalogv1.MoviePhaseImported, "downloaded", `data-tone="ok"`},
+		"transcoded":         {true, true, catalogv1.MoviePhaseTranscoded, "downloaded", `data-tone="ok"`},
+		"cutoff unmet":       {true, true, catalogv1.MoviePhaseCutoffUnmet, "cutoff-unmet", `data-tone="warn"`},
+		"cutoff unevaluated": {true, true, catalogv1.MoviePhaseCutoffUnevaluated, "cutoff-unmet", `data-tone="warn"`},
+		"downloading":        {true, false, catalogv1.MoviePhaseDownloading, "downloading", `data-tone="busy"`},
+		"delayed":            {true, false, catalogv1.MoviePhaseDelayed, "downloading", `data-tone="busy"`},
+		"missing":            {true, false, catalogv1.MoviePhaseWanted, "missing", `data-tone="missing"`},
+		"unmonitored":        {false, false, catalogv1.MoviePhaseUnmonitored, "unmonitored", `data-tone="idle"`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			it := tc.item
-			it.Ref = projection.Ref{Namespace: "default", Name: "x"}
-			it.Kind, it.Tab, it.Title = mediakind.Movie, projection.TabMovies, "X"
-			srv := ui.NewServer(t.Context(), ui.Options{
-				Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{it} },
+			x := libMovie("default", "x", "X", 0, func(m *catalogv1.Movie) {
+				m.Spec.Monitored = ptr.To(tc.monitored)
+				m.Status.Phase, m.Status.HasFile = tc.phase, tc.hasFile
 			})
+			srv := ui.NewServer(t.Context(), libraryOpts(t, "default", x))
 			rec := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
 			require.Equal(t, http.StatusOK, rec.Code)

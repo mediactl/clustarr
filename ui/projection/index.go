@@ -28,7 +28,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/mirror"
 )
 

@@ -27,8 +27,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -53,9 +53,11 @@ func findLibrary() []projection.LibraryItem {
 
 func findServer(t *testing.T) http.Handler {
 	t.Helper()
-	return ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return findLibrary() },
-	}).Handler()
+	// The find box's items are Options.Library's; the tabs the box sits on
+	// are pages of the data service, which holds nothing here.
+	opts := libraryOpts(t, "media")
+	opts.Library = func(context.Context) []projection.LibraryItem { return findLibrary() }
+	return ui.NewServer(t.Context(), opts).Handler()
 }
 
 func findGet(t *testing.T, h http.Handler, path string) (int, string) {

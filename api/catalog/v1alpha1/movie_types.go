@@ -538,6 +538,24 @@ type MovieStatus struct {
 	// +optional
 	FileFormatScore int32 `json:"fileFormatScore,omitempty"`
 
+	// FileSizeBytes, FileVideoCodec, FileHdr and FileAudioLanguages are
+	// what the library page reads of the file: its size, the probe's video
+	// codec and HDR format, and its audio tracks' languages as pkg/lang
+	// tags (rollup.ProbedAudioLanguages). The page is a query of the items,
+	// never a join of their files (the stateless ui design, 2026-12-03), so
+	// the Movie carries them; each is empty while there is no file or no
+	// probe.
+	// +optional
+	FileSizeBytes int64 `json:"fileSizeBytes,omitempty"`
+	// +optional
+	FileVideoCodec string `json:"fileVideoCodec,omitempty"`
+	// +optional
+	FileHdr commonv1.HdrFormat `json:"fileHdr,omitempty"`
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=32
+	FileAudioLanguages []string `json:"fileAudioLanguages,omitempty"`
+
 	// CutoffMet is true when the imported file meets the profile cutoff.
 	// +optional
 	CutoffMet bool `json:"cutoffMet,omitempty"`

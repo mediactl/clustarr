@@ -15,12 +15,12 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package projection
+package cards
 
 import (
 	"testing"
 
-	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 
 	"github.com/stretchr/testify/assert"
 )

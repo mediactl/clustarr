@@ -491,14 +491,13 @@ func (p *Projection) project(ctx context.Context) ([]LibraryItem, []UnmatchedEnt
 			return nil, nil, nil, err
 		}
 	}
-	files := indexFiles(mirror.All[*pb.MediaFile](m, mirror.Files))
 	animeRoots := map[string]bool{}
 	for _, rf := range mirror.All[*pb.RootFolder](m, mirror.RootFolders) {
 		if AnimeRootOf(rf) {
 			animeRoots[rf.GetId()] = true
 		}
 	}
-	library := libraryOf(m, p.namespace, files, animeRoots)
+	library := libraryOf(m, p.namespace, animeRoots)
 	unmatched := unmatchedOf(m, p.namespace)
 	importLists := importListsOf(m, p.namespace)
 	return library, unmatched, importLists, nil

@@ -15,7 +15,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package projection_test
+package cards_test
 
 import (
 	"context"
@@ -30,8 +30,8 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
 	"github.com/mediactl/clustarr/app/catalog/itemread"
-	"github.com/mediactl/clustarr/ui/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/data/cards"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // The mark tracks monitored releases only, as the controllers want them
@@ -50,39 +50,39 @@ func TestAnAlbumIsWantedOnlyWhileItsArtistIs(t *testing.T) {
 		released bool
 	}
 	albums := []album{{"on-disk", true, true}, {"missing", false, true}, {"unreleased", false, false}}
-	tiles := func(artistMonitored bool) map[string]projection.Avail {
+	tiles := func(artistMonitored bool) map[string]cards.Avail {
 		artist := &catalogv1.Artist{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "savage"}}
 		artist.Spec.Monitored = ptr.To(artistMonitored)
 		c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(artist).Build()
-		out := map[string]projection.Avail{}
+		out := map[string]cards.Avail{}
 		for _, a := range albums {
 			al := &catalogv1.Album{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: a.name}}
 			al.Spec.ArtistRef, al.Spec.Monitored = "savage", ptr.To(true)
 			monitored, err := itemread.Monitored(context.Background(), c, al)
 			require.NoError(t, err)
 			phase, _ := rollup.LeafPhase(rollup.LeafInputs{Monitored: monitored, MetadataReady: true, Released: a.released, HasFile: a.hasFile, CutoffEvaluated: a.hasFile, CutoffMet: a.hasFile})
-			out[a.name] = projection.LeafAvail(a.hasFile, ptr.Deref(al.Spec.Monitored, true), string(phase))
+			out[a.name] = cards.LeafAvail(a.hasFile, ptr.Deref(al.Spec.Monitored, true), string(phase))
 		}
 		return out
 	}
 
 	off := tiles(false)
-	assert.Equal(t, projection.Avail{Have: 1, Total: 1}, off["on-disk"], "on disk, not wanted")
-	assert.Equal(t, projection.Avail{}, off["missing"], "an unmonitored artist's album is never missing")
-	assert.Equal(t, projection.Avail{}, off["unreleased"])
+	assert.Equal(t, cards.Avail{Have: 1, Total: 1}, off["on-disk"], "on disk, not wanted")
+	assert.Equal(t, cards.Avail{}, off["missing"], "an unmonitored artist's album is never missing")
+	assert.Equal(t, cards.Avail{}, off["unreleased"])
 	for name, a := range off {
 		assert.False(t, a.Wanted, name)
 		assert.Empty(t, a.Glyph(), name)
 	}
 
 	on := tiles(true)
-	assert.Equal(t, projection.Avail{Have: 1, Total: 1, Wanted: true}, on["on-disk"])
-	assert.Equal(t, projection.Avail{Missing: 1, Total: 1, Wanted: true}, on["missing"])
-	assert.Equal(t, projection.Avail{Wanted: true}, on["unreleased"], "monitored, not released: not on the bar")
+	assert.Equal(t, cards.Avail{Have: 1, Total: 1, Wanted: true}, on["on-disk"])
+	assert.Equal(t, cards.Avail{Missing: 1, Total: 1, Wanted: true}, on["missing"])
+	assert.Equal(t, cards.Avail{Wanted: true}, on["unreleased"], "monitored, not released: not on the bar")
 	assert.Equal(t, "missing", on["missing"].Glyph())
 
 	// The artist's own card reads the rollup the controllers keep, which
 	// counts its albums by the same gate; its flag is its want.
-	card := projection.LibraryItem{Kind: mediakind.Artist, ChildFileCount: 1, HasFile: true}
-	assert.Equal(t, projection.Avail{Have: 1, Total: 1}, projection.Availability(card))
+	card := cards.LibraryItem{Kind: mediakind.Artist, ChildFileCount: 1, HasFile: true}
+	assert.Equal(t, cards.Avail{Have: 1, Total: 1}, cards.Availability(card))
 }

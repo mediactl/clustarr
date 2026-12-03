@@ -317,7 +317,7 @@ func TestSettingsActionWithNoWriterRendersVisibleError(t *testing.T) {
 // ui/library_test.go's TestLibraryNavLinksOnEveryPage to the two pages this
 // task adds.
 func TestSettingsAndImportListsNavLinksOnEveryPage(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{})
+	srv := ui.NewServer(t.Context(), emptyLibraryOpts(t))
 
 	for _, path := range []string{"/activity/downloads", "/activity/markers", "/library/movies", "/unmatched", "/import-lists", "/settings"} {
 		rec := httptest.NewRecorder()

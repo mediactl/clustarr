@@ -51,24 +51,11 @@ func cardsOf(t *testing.T, n int, objs ...client.Object) (map[string]projection.
 	return out, proj.Downloads(ctx)
 }
 
-func cardFile(name, item string, size int64, made time.Time) *catalogv1.MediaFile {
-	return &catalogv1.MediaFile{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "media", CreationTimestamp: metav1.NewTime(made)},
-		Spec: catalogv1.MediaFileSpec{
-			Path: "/data/media/movies/" + name + ".mkv", SizeBytes: size,
-			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: item},
-		},
-	}
-}
-
-// A movie's card reads the file the movie names as its own, else the
-// newest file naming it; a removal asked of an item says whether it takes
-// the files.
-func TestAMovieCardReadsItsOwnFileAndItsRemoval(t *testing.T) {
-	day := func(d int) time.Time { return time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC) }
-	own := "heat-old"
+// A removal asked of an item says whether it takes the files. (A movie's
+// file facts are its status', which the movie controller keeps from the
+// file it names: pkg/data/cards and the controller's envtest.)
+func TestAMovieCardReadsItsRemoval(t *testing.T) {
 	heat := &catalogv1.Movie{ObjectMeta: metav1.ObjectMeta{Name: "heat", Namespace: "media", UID: "heat-uid"}}
-	heat.Status.FileRef = &own
 	ronin := &catalogv1.Movie{ObjectMeta: metav1.ObjectMeta{
 		Name: "ronin", Namespace: "media", UID: "ronin-uid",
 		Annotations: map[string]string{catalogv1.AnnotationDelete: catalogv1.DeleteFiles},
@@ -77,12 +64,7 @@ func TestAMovieCardReadsItsOwnFileAndItsRemoval(t *testing.T) {
 		Name: "thief", Namespace: "media", UID: "thief-uid",
 		Annotations: map[string]string{catalogv1.AnnotationDelete: catalogv1.DeleteRecords},
 	}}
-	cards, _ := cardsOf(t, 3, heat, ronin, thief,
-		cardFile("heat-old", "heat", 100, day(1)), cardFile("heat-new", "heat", 200, day(2)),
-		cardFile("ronin-old", "ronin", 300, day(1)), cardFile("ronin-new", "ronin", 400, day(3)), cardFile("ronin-mid", "ronin", 500, day(2)),
-	)
-	assert.EqualValues(t, 100, cards["heat"].SizeBytes, "the file the movie names, not the newer one")
-	assert.EqualValues(t, 400, cards["ronin"].SizeBytes, "with none named, the newest")
+	cards, _ := cardsOf(t, 3, heat, ronin, thief)
 	assert.Equal(t, "files", cards["ronin"].DeleteMode)
 	assert.Equal(t, "records", cards["thief"].DeleteMode)
 	assert.Empty(t, cards["heat"].DeleteMode)

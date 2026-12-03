@@ -226,6 +226,14 @@ message MovieState {
   // file is the file the item names as its own; others may name it while
   // an upgrade replaces it.
   optional string file = 36;
+  // What the library page reads of the file, kept on the Movie so the page
+  // is a query of the items: its size, the probe's video codec and HDR
+  // format ("none", "hdr10", "dolbyVision", ...), and its audio tracks'
+  // languages as language tags. Empty while there is no file or no probe.
+  int64 file_size_bytes = 37;
+  string file_video_codec = 38;
+  string file_hdr = 39;
+  repeated string file_audio_languages = 40;
 }
 
 message GetMovieRequest {

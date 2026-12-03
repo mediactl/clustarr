@@ -31,9 +31,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // openStream GETs path on srv as an event stream, for up to 10 s, and
@@ -71,32 +70,29 @@ func readArtEvent(t *testing.T, r *bufio.Reader) (key, digest string) {
 }
 
 // TestLibraryStreamCarriesArtEventsForItsPage: a library tab's stream
-// carries the SSE art event for the items on the page it last sent, and
-// only those (W4.109): a changed cover of movie u1, on the page, arrives as
-// `event: art`; a changed cover of u2, which is not, does not. u2 changes
-// first, so had its event been relayed it would be read first.
+// carries the SSE art event for the kinds of its tab, and only those
+// (W4.109): a changed cover of movie u1, a Movies card, arrives as `event:
+// art` on the Movies stream; a changed cover of series u2, which is not of
+// that tab, does not. u2 changes first, so had its event been relayed it
+// would be read first. Adapted with the stateless ui design (2026-12-03):
+// the stream holds no page of items any more, so an event is kept by its
+// kind's tab, not by the item being on the page last sent.
 func TestLibraryStreamCarriesArtEventsForItsPage(t *testing.T) {
 	store := newArtStore(t)
-	onPage := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
-		Tab: projection.TabMovies, Title: "Arrival", Monitored: true, ArtKey: "movie/u1/poster",
-	}
-	frames := make(chan []projection.LibraryItem, 1)
-	frames <- []projection.LibraryItem{onPage}
-	s := newSyncedArtServer(t, ui.Options{
-		Artwork:          store,
-		SubscribeLibrary: func() (<-chan []projection.LibraryItem, func()) { return frames, func() {} },
-	})
+	arrival := libMovie("default", "arrival", "Arrival", 0, nil)
+	opts := libraryOpts(t, "default", arrival)
+	opts.Artwork = store
+	s := newSyncedArtServer(t, opts)
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 
 	r := openStream(t, srv, "/events/library/movies")
 	require.Contains(t, readSSEEvent(t, r), "data: card-movie-default-arrival ", "the page's first manifest")
 
-	putArt(t, store, posterKey(mediakind.Movie, "u2", events.ArtworkVariantOriginal), "image/png", "not on the page")
-	u1 := putArt(t, store, posterKey(mediakind.Movie, "u1", events.ArtworkVariantOriginal), "image/png", "on the page")
+	putArt(t, store, posterKey(mediakind.Series, "u2", events.ArtworkVariantOriginal), "image/png", "not on the tab")
+	u1 := putArt(t, store, posterKey(mediakind.Movie, "u1", events.ArtworkVariantOriginal), "image/png", "on the tab")
 	key, v := readArtEvent(t, r)
-	require.Equal(t, "movie/u1/poster", key, "only an item on the page gets an art event")
+	require.Equal(t, "movie/u1/poster", key, "only a kind of the tab gets an art event")
 	require.Equal(t, u1.Digest, v)
 }
 

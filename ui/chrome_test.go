@@ -29,8 +29,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -157,9 +157,7 @@ func TestLayoutHasASidebarAndTheComponentScripts(t *testing.T) {
 }
 
 func TestLibraryPageHasSidebarRowsASectionStripAndAJumpBar(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return letteredLibrary(120) },
-	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", letteredMovies("default", 120)...))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/tv", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -286,9 +284,7 @@ func TestTheItemsTabIsActiveOnItsPage(t *testing.T) {
 // cards and names every one in its manifest, from which the page fetches
 // the rest (requireEveryCardOnThePage).
 func TestTheLibraryIsOnePage(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return letteredLibrary(120) },
-	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", letteredMovies("default", 120)...))
 	for _, path := range []string{"/library/movies", "/library/movies?per=25", "/library/movies?page=3&pages=2&per=25", "/library/movies?jump=M"} {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))

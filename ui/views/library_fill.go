@@ -17,13 +17,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package views
 
-import (
-	"strconv"
-	"strings"
-
-	"github.com/mediactl/clustarr/ui/projection"
-)
-
 // LibraryFirstCards is how many cards a library tab's page renders itself;
 // the page names the rest in its manifest (LibraryManifest, inlined as
 // #library-manifest), and ui/static/library.js fetches them from POST
@@ -37,29 +30,3 @@ import (
 // 175 ms of htmx processing), with nothing on screen meanwhile. Sixty
 // cards are more than two screens of a desktop grid.
 const LibraryFirstCards = 60
-
-// leadingCards are the cards a tab's page renders itself.
-func leadingCards(items []projection.LibraryItem) []projection.LibraryItem {
-	if len(items) > LibraryFirstCards {
-		return items[:LibraryFirstCards]
-	}
-	return items
-}
-
-// LibraryManifest is a library-manifest's data, the stream's event and the
-// page's inline #library-manifest alike: "total <n>", the tab's item count,
-// then a line per card the view keeps, in order, of its CardID and
-// CardFingerprint.
-func LibraryManifest(rows []projection.LibraryItem, total int) string {
-	var b strings.Builder
-	b.Grow(16 + len(rows)*64)
-	b.WriteString("total ")
-	b.WriteString(strconv.Itoa(total))
-	for _, li := range rows {
-		b.WriteByte('\n')
-		b.WriteString(CardID(li))
-		b.WriteByte(' ')
-		b.WriteString(CardFingerprint(li))
-	}
-	return b.String()
-}

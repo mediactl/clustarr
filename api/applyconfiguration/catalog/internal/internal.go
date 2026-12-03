@@ -4171,13 +4171,28 @@ var schemaYAML = typed.YAMLObject(`types:
           elementType:
             namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.DownloadEntry
           elementRelationship: atomic
+    - name: fileAudioLanguages
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: atomic
     - name: fileFormatScore
       type:
         scalar: numeric
+    - name: fileHdr
+      type:
+        namedType: com.github.mediactl.clustarr.api.common.v1alpha1.HdrFormat
     - name: fileQuality
       type:
         namedType: com.github.mediactl.clustarr.api.common.v1alpha1.Quality
     - name: fileRef
+      type:
+        scalar: string
+    - name: fileSizeBytes
+      type:
+        scalar: numeric
+    - name: fileVideoCodec
       type:
         scalar: string
     - name: hasFile

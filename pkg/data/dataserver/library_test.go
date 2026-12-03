@@ -1,0 +1,240 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package dataserver_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
+
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
+)
+
+// The library page is a query of the items (the stateless ui design,
+// 2026-12-03): the service applies the view -- the sort, the preset, the
+// custom conditions -- pages the cards, and answers the manifest, the A-Z
+// bar and the filter's choices, so the ui holds and computes nothing over
+// the library.
+
+func (r *rig) film(name, title string, year int32, monitored bool, phase catalogv1.MoviePhase, size int64, codec string) {
+	r.t.Helper()
+	m := &catalogv1.Movie{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		Spec:       catalogv1.MovieSpec{TmdbID: int64(year), Monitored: ptr.To(monitored), QualityProfileRef: "hd", RootFolderRef: "movies"},
+	}
+	require.NoError(r.t, r.api.Create(r.t.Context(), m))
+	r.status(m, func() {
+		m.Status = catalogv1.MovieStatus{
+			Phase: phase, HasFile: size > 0, FileSizeBytes: size, FileVideoCodec: codec,
+			Metadata: &catalogv1.MovieMetadata{Title: title, Year: year},
+		}
+	})
+}
+
+func (r *rig) query(req *pb.QueryLibraryRequest) *pb.QueryLibraryResponse {
+	r.t.Helper()
+	resp, err := r.c.Library.QueryLibrary(r.t.Context(), req)
+	require.NoError(r.t, err)
+	return resp
+}
+
+func cardNames(cs []*pb.LibraryCard) []string {
+	out := []string{}
+	for _, c := range cs {
+		out = append(out, c.GetName())
+	}
+	return out
+}
+
+func manifestNames(m []*pb.LibraryManifestEntry) []string {
+	out := []string{}
+	for _, e := range m {
+		out = append(out, e.GetName())
+	}
+	return out
+}
+
+func TestTheLibraryPageIsAQueryOfItsItems(t *testing.T) {
+	r := newRig(t, true, "", "")
+	r.film("heat", "Heat", 1995, true, catalogv1.MoviePhaseTranscoded, 30_000_000_000, "hevc")
+	r.film("alien", "Alien", 1979, true, catalogv1.MoviePhaseCutoffUnmet, 10_000_000_000, "h264")
+	r.film("ronin", "Ronin", 1998, true, catalogv1.MoviePhaseWanted, 0, "")
+	r.film("brazil", "Brazil", 1985, false, catalogv1.MoviePhaseUnmonitored, 0, "")
+
+	// The default view: title order, a page at a time, the manifest of
+	// every kept card and the A-Z bar.
+	first := r.query(&pb.QueryLibraryRequest{Tab: "movies", PageSize: 2, IncludeManifest: true})
+	assert.Equal(t, []string{"alien", "brazil"}, cardNames(first.GetCards()))
+	assert.EqualValues(t, 4, first.GetTotal())
+	assert.EqualValues(t, 4, first.GetKept())
+	assert.Equal(t, []string{"alien", "brazil", "heat", "ronin"}, manifestNames(first.GetManifest()))
+	var letters []string
+	for _, j := range first.GetJumps() {
+		letters = append(letters, j.GetLetter()+":"+j.GetName())
+	}
+	assert.Equal(t, []string{"A:alien", "B:brazil", "H:heat", "R:ronin"}, letters)
+	require.NotEmpty(t, first.GetNextPageToken())
+	second := r.query(&pb.QueryLibraryRequest{Tab: "movies", PageSize: 2, PageToken: first.GetNextPageToken()})
+	assert.Equal(t, []string{"heat", "ronin"}, cardNames(second.GetCards()))
+	assert.Empty(t, second.GetNextPageToken(), "the last page")
+
+	// A card is what the page shows of it.
+	heat := first.GetManifest()[2]
+	assert.Equal(t, pb.MediaKind_MEDIA_KIND_MOVIE, heat.GetKind())
+	alien := first.GetCards()[0]
+	assert.Equal(t, "Alien", alien.GetTitle())
+	assert.EqualValues(t, 1979, alien.GetYear())
+	assert.Equal(t, "cutoff-unmet", alien.GetStatus())
+	assert.Equal(t, "hd", alien.GetQualityProfile())
+	assert.EqualValues(t, 1, alien.GetAvailability().GetHave())
+	assert.True(t, alien.GetAvailability().GetCutoff())
+	assert.Equal(t, first.GetManifest()[0].GetFingerprint(), alien.GetFingerprint())
+
+	// A sort and a custom condition on the file's facts, which the movie's
+	// status carries: no file is read.
+	bySize := r.query(&pb.QueryLibraryRequest{
+		Tab: "movies", Sort: "size", Descending: true, PageSize: 10,
+		Conditions: []*pb.LibraryCondition{{Field: "videoCodec", Op: "in", Values: []string{"hevc", "h264"}}},
+	})
+	assert.Equal(t, []string{"heat", "alien"}, cardNames(bySize.GetCards()))
+	assert.EqualValues(t, 2, bySize.GetKept())
+	assert.Empty(t, bySize.GetJumps(), "no bar but in title order")
+
+	// A preset: monitored, nothing on disk.
+	missing := r.query(&pb.QueryLibraryRequest{Tab: "movies", Filter: "missing", IncludeManifest: true})
+	assert.Equal(t, []string{"ronin"}, manifestNames(missing.GetManifest()))
+	assert.Empty(t, missing.GetCards(), "a manifest alone asks for no page")
+
+	// Named cards, in the order asked, whichever the view keeps.
+	named := r.query(&pb.QueryLibraryRequest{Tab: "movies", Filter: "missing", Names: []string{"heat", "nope", "brazil"}})
+	assert.Equal(t, []string{"heat", "brazil"}, cardNames(named.GetCards()))
+
+	// The custom filter's choices: the values the tab's items carry, the
+	// view's or not.
+	facets := r.query(&pb.QueryLibraryRequest{Tab: "movies", Filter: "missing", Facets: []string{"videoCodec", "profile"}})
+	require.Len(t, facets.GetFacets(), 2)
+	assert.Equal(t, []string{"h264", "hevc"}, facets.GetFacets()[0].GetValues())
+	assert.Equal(t, []string{"hd"}, facets.GetFacets()[1].GetValues())
+
+	// A changed item's card changes; the others' fingerprints stand.
+	var m catalogv1.Movie
+	m.Name = "alien"
+	r.status(&m, func() { m.Status.Metadata.Title = "Aliens" })
+	after := r.query(&pb.QueryLibraryRequest{Tab: "movies", IncludeManifest: true})
+	assert.Equal(t, []string{"alien", "brazil", "heat", "ronin"}, manifestNames(after.GetManifest()), "Aliens still files first")
+	assert.NotEqual(t, first.GetManifest()[0].GetFingerprint(), after.GetManifest()[0].GetFingerprint(), "a changed title moves its card")
+	for i := 1; i < 4; i++ {
+		assert.Equal(t, first.GetManifest()[i].GetFingerprint(), after.GetManifest()[i].GetFingerprint())
+	}
+
+	// A word the tab does not know is refused.
+	for _, req := range []*pb.QueryLibraryRequest{
+		{Tab: "films"},
+		{Tab: "movies", Sort: "network"},
+		{Tab: "movies", Filter: "continuing"},
+		{Tab: "movies", Conditions: []*pb.LibraryCondition{{Field: "network", Op: "contains", Values: []string{"x"}}}},
+		{Tab: "movies", Facets: []string{"seriesType"}},
+		{Tab: "movies", PageSize: 2, PageToken: "x"},
+	} {
+		_, err := r.c.Library.QueryLibrary(t.Context(), req)
+		assert.Equal(t, codes.InvalidArgument, status.Code(err), "%v: %v", req, err)
+	}
+}
+
+// A series is carded on Anime while its root folder is an anime root, read
+// at each query: a root folder made one moves its series though they do
+// not change.
+func TestASeriesIsCardedOnAnimeByItsRootFolder(t *testing.T) {
+	r := newRig(t, false, "", "")
+	ctx := t.Context()
+	root := func(name string, anime bool) *catalogv1.RootFolder {
+		rf := &catalogv1.RootFolder{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+			Spec:       catalogv1.RootFolderSpec{Path: "/data/media/" + name, Kind: catalogv1.RootFolderKindSeries},
+		}
+		if anime {
+			rf.Spec.Defaults.SeriesType = catalogv1.SeriesTypeAnime
+		}
+		require.NoError(t, r.api.Create(ctx, rf))
+		return rf
+	}
+	tv := root("tv", false)
+	root("anime", true)
+	for _, s := range []struct{ name, title, root string }{{"wire", "The Wire", "tv"}, {"frieren", "Frieren", "anime"}} {
+		series := &catalogv1.Series{
+			ObjectMeta: metav1.ObjectMeta{Name: s.name, Namespace: ns},
+			Spec:       catalogv1.SeriesSpec{TvdbID: 1, QualityProfileRef: "hd", RootFolderRef: s.root},
+		}
+		require.NoError(t, r.api.Create(ctx, series))
+		r.status(series, func() { series.Status.Metadata = &catalogv1.SeriesMetadata{Title: s.title} })
+	}
+	tab := func(name string) []string {
+		return manifestNames(r.query(&pb.QueryLibraryRequest{Tab: name, IncludeManifest: true}).GetManifest())
+	}
+	assert.Equal(t, []string{"wire"}, tab("tv"))
+	assert.Equal(t, []string{"frieren"}, tab("anime"))
+
+	r.get("tv", tv)
+	tv.Spec.Defaults.SeriesType = catalogv1.SeriesTypeAnime
+	require.NoError(t, r.api.Update(ctx, tv))
+	assert.Empty(t, tab("tv"))
+	assert.Equal(t, []string{"frieren", "wire"}, tab("anime"))
+}
+
+// The Books tab cards authors and the books no author holds: an author's
+// book is carded under its author.
+func TestTheBooksTabCardsAuthorsAndStandaloneBooks(t *testing.T) {
+	r := newRig(t, true, "", "")
+	ctx := t.Context()
+	author := &catalogv1.Author{
+		ObjectMeta: metav1.ObjectMeta{Name: "le-guin", Namespace: ns},
+		Spec:       catalogv1.AuthorSpec{OpenLibraryID: "OL1A", QualityProfileRef: "ebook", RootFolderRef: "books"},
+	}
+	require.NoError(t, r.api.Create(ctx, author))
+	r.status(author, func() { author.Status.Metadata = &catalogv1.AuthorMetadata{Name: "Ursula K. Le Guin"} })
+	book := func(name, title, owner string) {
+		b := &catalogv1.Book{
+			ObjectMeta: metav1.ObjectMeta{Name: strings.ToLower(name), Namespace: ns},
+			Spec:       catalogv1.BookSpec{WorkID: name, QualityProfileRef: ptr.To("ebook"), RootFolderRef: ptr.To("books")},
+		}
+		if owner != "" {
+			b.Spec.AuthorRef = ptr.To(owner)
+		}
+		require.NoError(t, r.api.Create(ctx, b))
+		r.status(b, func() {
+			b.Status.Metadata = &catalogv1.BookMetadata{Title: title}
+			b.Status.HasFile = true
+			b.Status.FileQuality = &commonv1.Quality{Name: "EPUB"}
+		})
+	}
+	book("OL1W", "The Dispossessed", "le-guin")
+	book("OL2W", "Dune", "")
+
+	resp := r.query(&pb.QueryLibraryRequest{Tab: "books", PageSize: 10})
+	assert.Equal(t, []string{"ol2w", "le-guin"}, cardNames(resp.GetCards()), "Dune, then Ursula K. Le Guin")
+	assert.Equal(t, pb.MediaKind_MEDIA_KIND_BOOK, resp.GetCards()[0].GetKind())
+	assert.Equal(t, pb.MediaKind_MEDIA_KIND_AUTHOR, resp.GetCards()[1].GetKind())
+}

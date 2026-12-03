@@ -17,7 +17,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -27,7 +26,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // A dialog htmx swaps in -- the episode, book and season-search modals --
@@ -36,7 +34,7 @@ import (
 // panel never polled (2026-10-19). Every page links portals.js, which
 // processes such a dialog once the swap that declared it has loaded.
 func TestEveryPageProcessesTheDialogsHTMXSwapsIn(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{Library: func(context.Context) []projection.LibraryItem { return nil }})
+	srv := ui.NewServer(t.Context(), emptyLibraryOpts(t))
 	h := srv.Handler()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/tv", nil))

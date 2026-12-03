@@ -656,6 +656,9 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, m *catalogv1alpha1.Mov
 	if fileQuality != nil {
 		statusAC = statusAC.WithFileQuality(*fileQuality)
 	}
+	if hasFile {
+		statusAC = withFileFacts(statusAC, fileFactsOf(mf, audio))
+	}
 	if dl != nil {
 		statusAC = statusAC.WithActiveDownloadRef(dl.ID)
 	}
@@ -818,6 +821,9 @@ func reassertKnownStatus(statusAC *catalogac.MovieStatusApplyConfiguration, m *c
 		statusAC = statusAC.WithFileQuality(*m.Status.FileQuality)
 	}
 	statusAC = statusAC.WithFileFormatScore(m.Status.FileFormatScore)
+	statusAC = withFileFacts(statusAC, fileFacts{
+		size: m.Status.FileSizeBytes, videoCodec: m.Status.FileVideoCodec, hdr: m.Status.FileHdr, audioLanguages: m.Status.FileAudioLanguages,
+	})
 	statusAC = statusAC.WithCutoffMet(m.Status.CutoffMet)
 	if m.Status.ActiveDownloadRef != nil {
 		statusAC = statusAC.WithActiveDownloadRef(*m.Status.ActiveDownloadRef)

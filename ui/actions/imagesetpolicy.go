@@ -22,8 +22,8 @@ import (
 	"fmt"
 	"regexp"
 
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // setIDRE is a MediUX set id: its digits.

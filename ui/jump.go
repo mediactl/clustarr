@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui
 
 import (
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -29,37 +30,26 @@ import (
 
 const jumpLetters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-// jumpKey is projection.JumpLetter as the byte the bar indexes by.
-func jumpKey(title string) byte { return projection.JumpLetter(title)[0] }
-
-// jumpIndex is the index of the first title filing under letter or
-// later, given items in title order; the last index when no title does,
-// 0 for no items.
-func jumpIndex(items []projection.LibraryItem, letter byte) int {
-	for i, it := range items {
-		if jumpKey(it.Title) >= letter {
-			return i
-		}
+// jumps builds the bar from the service's (pb.LibraryJump, each letter a
+// kept title files under, with its first card): a link per such letter to
+// that card (#<card id>, for a reader without JavaScript) with its index
+// for ui/static/jump.js, and a disabled entry per letter none does. kept is
+// how many cards the view keeps.
+func jumps(ns string, got []*pb.LibraryJump, kept int) []views.Jump {
+	if kept == 0 {
+		return nil
 	}
-	return max(len(items)-1, 0)
-}
-
-// jumps builds the bar over a tab's arranged items: a link per letter some
-// title files under, to its first title's card (#<card id>, for a reader
-// without JavaScript) with that card's index for ui/static/jump.js, and a
-// disabled entry per letter none does.
-func jumps(items []projection.LibraryItem) []views.Jump {
-	present := map[byte]bool{}
-	for _, it := range items {
-		present[jumpKey(it.Title)] = true
+	at := make(map[string]*pb.LibraryJump, len(got))
+	for _, j := range got {
+		at[j.GetLetter()] = j
 	}
 	out := make([]views.Jump, 0, len(jumpLetters))
 	for i := range len(jumpLetters) {
-		letter := jumpLetters[i]
-		j := views.Jump{Letter: string(letter), Enabled: present[letter]}
-		if j.Enabled {
-			j.Index = jumpIndex(items, letter)
-			j.Href = "#" + views.CardID(items[j.Index])
+		letter := string(jumpLetters[i])
+		j := views.Jump{Letter: letter}
+		if first, ok := at[letter]; ok {
+			j.Enabled, j.Index = true, int(first.GetIndex())
+			j.Href = "#" + views.CardID(projection.KindOf(first.GetKind()), ns, first.GetName())
 		}
 		out = append(out, j)
 	}

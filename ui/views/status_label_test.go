@@ -22,7 +22,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -49,8 +49,8 @@ func TestStatusLabelReadsAnUnmonitoredContainerAsUnmonitored(t *testing.T) {
 // alone (an artist's, an author's; 2026-11-10 design §9.1), and each tab
 // names what it holds and what it adds (design D1).
 func TestCardLabelAndTabWordsForTheSixTabs(t *testing.T) {
-	require.Equal(t, "Björk", cardLabel(projection.LibraryItem{Title: "Björk", Kind: mediakind.Artist}))
-	require.Equal(t, "Saga (2012)", cardLabel(projection.LibraryItem{Title: "Saga", Year: 2012, Kind: mediakind.Comic}))
+	require.Equal(t, "Björk", cardLabel(Card{Title: "Björk", Kind: mediakind.Artist}))
+	require.Equal(t, "Saga (2012)", cardLabel(Card{Title: "Saga", Year: 2012, Kind: mediakind.Comic}))
 	for tab, want := range map[projection.Tab][3]string{
 		projection.TabMovies:     {"Movies", "movie", "movies"},
 		projection.TabTV:         {"TV", "series", "series"},

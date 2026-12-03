@@ -34,7 +34,7 @@ import (
 // PlexSharing is the server's side of sharing: the defaults a new share
 // starts with, and in status the library catalog -- each library with the
 // content ratings in it -- and the Plex users no PlexUser declares.
-// cluster-plex writes its status.
+// The manager writes its status.
 type PlexSharingApplyConfiguration struct {
 	v1.TypeMetaApplyConfiguration    `json:""`
 	*v1.ObjectMetaApplyConfiguration `json:"metadata,omitempty"`

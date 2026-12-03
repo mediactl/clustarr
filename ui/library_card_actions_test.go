@@ -31,8 +31,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -45,7 +45,7 @@ import (
 // the card under the pointer and names that card's route.
 
 func TestTheCardsShareOneActionBar(t *testing.T) {
-	h, _ := bulkServer(t)
+	h, _ := bulkServer(t, bulkMovie("arrival", false), bulkMovie("heat", false))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -99,11 +99,9 @@ func TestTheCardsShareOneActionBar(t *testing.T) {
 }
 
 func TestTheMonitorToggleReadsTheItemsState(t *testing.T) {
-	items := bulkLibrary()
-	items[0].Monitored = true
-	srv := ui.NewServer(t.Context(), ui.Options{Library: func(context.Context) []projection.LibraryItem { return items }})
+	h, _ := bulkServer(t, bulkMovie("arrival", true), bulkMovie("heat", false))
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
 	requireTag(t, rec.Body.String(), `data-ref="media/arrival"`, `data-monitored="true"`, `group/card`)
 	requireTag(t, rec.Body.String(), `data-ref="media/heat"`, `data-monitored="false"`, `group/card`)
 }

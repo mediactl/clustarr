@@ -20,8 +20,6 @@ package views
 import (
 	"context"
 	"fmt"
-	"hash/fnv"
-	"strconv"
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
@@ -41,7 +39,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/tooltip"
 	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/projection"
-	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // Library renders the Library page (amendment §A3.4, Task G3-3): every
@@ -70,7 +68,7 @@ import (
 //
 // moves are the root folders the bulk bar's Move offers: the other
 // library's, on TV and Anime; none draws no Move.
-templ Library(tab projection.Tab, items []projection.LibraryItem, tb LibraryToolbar, rootFolders []*pb.RootFolder, jumpsFor []Jump, moves []AddOption) {
+templ Library(tab projection.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []*pb.RootFolder, jumpsFor []Jump, moves []AddOption) {
 	@Shell(Chrome{Title: "Library", Crumbs: []Crumb{{Label: "Library", Href: "/library"}, {Label: tabLabel(tab)}}, Tab: tab, HideScrollbar: true}) {
 		// hx-history="false": htmx writes no history snapshot while a library
 		// page is in the document (Movies' was 4 MB, about 450 ms at every
@@ -90,13 +88,13 @@ templ Library(tab projection.Tab, items []projection.LibraryItem, tb LibraryTool
 			<div
 				id="library-rows"
 				data-tab={ string(tab) }
-				data-total={ fmt.Sprint(len(items)) }
+				data-total={ fmt.Sprint(page.Kept) }
 				hx-ext="sse"
 				sse-connect={ libraryStreamURL(tab, tb.Query) }
 				hx-trigger="sse:art, sse:library-manifest"
 				class="space-y-4"
 			>
-				@LibraryRows(items, tb.Filtered, tb.Total)
+				@LibraryRows(page, tb.Filtered)
 			</div>
 			@jumpBar(jumpsFor)
 			@cardActionBar()
@@ -176,28 +174,28 @@ templ jumpBar(jumpsFor []Jump) {
 // view keeps more, the manifest of every card (#library-manifest), from
 // which library.js fetches the rest once the page has painted. total is the
 // tab's item count, the manifest's first line.
-templ LibraryRows(items []projection.LibraryItem, filtered bool, total int) {
+templ LibraryRows(page LibraryPage, filtered bool) {
 	if filtered {
-		@emptyState("funnel", "Nothing matches this filter.", "Change the filter, or clear it to see the whole tab.", emptyAttrs(len(items)))
+		@emptyState("funnel", "Nothing matches this filter.", "Change the filter, or clear it to see the whole tab.", emptyAttrs(page.Kept))
 	} else {
-		@emptyState("library", "Nothing in the library yet.", "Add a title from Add New, or scan a root folder in Settings.", emptyAttrs(len(items)))
+		@emptyState("library", "Nothing in the library yet.", "Add a title from Add New, or scan a root folder in Settings.", emptyAttrs(page.Kept))
 	}
 	// The column width is the Options menu's poster size
 	// (--library-poster-width, set on <html> by ui/static/library.js).
 	@item.Group(item.GroupProps{Class: "grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true, "data-row-menu": "posters-menu"}}) {
-		@LibraryCards(leadingCards(items))
+		@LibraryCards(page.Cards)
 	}
-	if len(items) > LibraryFirstCards {
-		@templ.JSONScript("library-manifest", LibraryManifest(items, total))
+	if page.Kept > len(page.Cards) {
+		@templ.JSONScript("library-manifest", page.Manifest)
 	}
 	@posterRowMenu()
 }
 
 // LibraryCards are the cards alone, what POST /library/{tab}/cards
 // answers for the stream's new and changed cards.
-templ LibraryCards(items []projection.LibraryItem) {
-	for _, li := range items {
-		@libraryCard(li)
+templ LibraryCards(items []Card) {
+	for _, c := range items {
+		@libraryCard(c)
 	}
 }
 
@@ -229,31 +227,31 @@ func emptyAttrs(cards int) templ.Attributes {
 // ui/static/library.js moves into the card under the pointer (2026-11-10:
 // four buttons a card were half of a card's 10 KB, and a grid of a
 // thousand cards renders them all).
-templ libraryCard(li projection.LibraryItem) {
+templ libraryCard(li Card) {
 	@item.Item(item.Props{
 		Variant: item.VariantMuted,
-		ID:      CardID(li),
+		ID:      li.id(),
 		Class:   "group/card relative flex-col flex-nowrap items-stretch gap-0 rounded-lg border-0 bg-transparent p-0 hover:bg-transparent",
 		Attributes: templ.Attributes{
-			"data-ref":       li.Ref.String(),
+			"data-ref":       li.Namespace + "/" + li.Name,
 			"data-rm-row":    true,
 			"data-rm-title":  cardLabel(li),
-			"data-wanted":    fmt.Sprintf("%t", projection.Availability(li).Wanted),
+			"data-wanted":    fmt.Sprintf("%t", li.Avail.Wanted),
 			"data-kind":      string(li.Kind),
 			"data-monitored": fmt.Sprintf("%t", li.Monitored),
 			"data-phase":     li.Phase,
 			"data-hasfile":   fmt.Sprintf("%t", li.HasFile),
 			"data-year":      fmt.Sprint(li.Year),
-			"data-profile":   li.QualityProfileRef,
+			"data-profile":   li.Profile,
 			"data-poster":    posterState(li.Poster),
-			"data-fp":        CardFingerprint(li),
+			"data-fp":        li.Fingerprint,
 			"data-parallax":  true,
 		},
 	}) {
 		<a
 			data-card-link
 			preload="mouseover"
-			href={ templ.SafeURL(libraryDetailPath(li)) }
+			href={ templ.SafeURL(li.path()) }
 			aria-label={ cardName(li) }
 			data-card-name={ cardLabel(li) }
 			class="absolute inset-0 z-[1] rounded-[inherit] outline-none"
@@ -291,7 +289,7 @@ templ libraryCard(li projection.LibraryItem) {
 
 // cardLabel is the card's accessible name and tooltip: the title and year.
 // The tooltip is not rendered with the card (cardTooltip).
-func cardLabel(li projection.LibraryItem) string {
+func cardLabel(li Card) string {
 	if li.Year > 0 {
 		return fmt.Sprintf("%s (%d)", li.Title, li.Year)
 	}
@@ -300,8 +298,8 @@ func cardLabel(li projection.LibraryItem) string {
 
 // cardName is the card link's accessible name: its title and year, then
 // its availability in words (VoiceOver reads what the mark draws).
-func cardName(li projection.LibraryItem) string {
-	if w := availWords(li, projection.Availability(li)); w != "" {
+func cardName(li Card) string {
+	if w := availWords(li.Kind, li.Avail); w != "" {
 		return cardLabel(li) + ", " + w
 	}
 	return cardLabel(li)
@@ -309,15 +307,15 @@ func cardName(li projection.LibraryItem) string {
 
 // cardDetails is the card's details line: "Unmonitored" when it is,
 // the profile, a parent's count ("41 of 44 episodes", of what is tracked).
-func cardDetails(li projection.LibraryItem) string {
+func cardDetails(li Card) string {
 	var parts []string
 	if !li.Monitored {
 		parts = append(parts, "Unmonitored")
 	}
-	if li.QualityProfileRef != "" {
-		parts = append(parts, li.QualityProfileRef)
+	if li.Profile != "" {
+		parts = append(parts, li.Profile)
 	}
-	if c := availCount(li.Kind, projection.Availability(li)); c != "" {
+	if c := availCount(li.Kind, li.Avail); c != "" {
 		parts = append(parts, c)
 	}
 	return strings.Join(parts, " · ")
@@ -434,22 +432,6 @@ func cardDeleteAttrs() templ.Attributes {
 	return attrs
 }
 
-// CardFingerprint is what a card shows, as a short hash: the stream's
-// manifest carries it, and ui/static/library.js fetches the card again
-// only when it moves. Every field libraryCard renders goes in it
-// (TestCardFingerprintMovesWithEveryRenderedField).
-func CardFingerprint(li projection.LibraryItem) string {
-	h := fnv.New64a()
-	for _, part := range []string{
-		li.Ref.String(), string(li.Kind), li.Title, fmt.Sprint(li.Year), fmt.Sprint(li.Monitored),
-		li.Phase, fmt.Sprint(li.HasFile), li.QualityProfileRef, li.Poster, li.ArtKey,
-		projection.LibraryStatus(li), fmt.Sprint(projection.Availability(li)),
-	} {
-		h.Write([]byte(part))
-		h.Write([]byte{0})
-	}
-	return strconv.FormatUint(h.Sum64(), 36)
-}
 
 // ActionStatus is what a card's action answers into #action-status: a
 // toast saying it was done (shadcn-templ's, since 2026-11-04: the marker
@@ -1084,13 +1066,6 @@ func libraryActionURL(item projection.LibraryItem, action string) string {
 	return fmt.Sprintf("%s/%s", libraryDetailPath(item), action)
 }
 
-// CardID names a library card: the stream's manifest lists cards by it,
-// ui/static/library.js finds, morphs, moves and drops them by it (a
-// morphed card keeps its node -- its loaded poster, its hover state, its
-// tooltip), and an A-Z letter links to its first title's card by it.
-func CardID(li projection.LibraryItem) string {
-	return "card-" + string(li.Kind) + "-" + li.Ref.Namespace + "-" + li.Ref.Name
-}
 
 // cardStatus is a poster's availability mark (style guide §7.4, the
 // designer's ruling, 2026-11-28, after the owner's "complete, missing,
@@ -1100,11 +1075,9 @@ func CardID(li projection.LibraryItem) string {
 // one glyph when something needs attention. Monitoring is the art's dim
 // (input.css), never the bar. data-status and data-tone name the state for
 // the tests and the stream's fingerprint.
-templ cardStatus(li projection.LibraryItem) {
-	{{ status := projection.LibraryStatus(li) }}
-	{{ a := projection.Availability(li) }}
-	<div data-status={ status } data-tone={ statusTone(status) } data-avail data-avail-glyph?={ a.Glyph() != "" } class="pointer-events-none absolute inset-0">
-		@availMark(a, availWords(li, a))
+templ cardStatus(li Card) {
+	<div data-status={ li.Status } data-tone={ statusTone(li.Status) } data-avail data-avail-glyph?={ li.Avail.Glyph() != "" } class="pointer-events-none absolute inset-0">
+		@availMark(li.Avail, availWords(li.Kind, li.Avail))
 	</div>
 }
 
@@ -1209,12 +1182,12 @@ func statusTone(status string) string {
 // availWords is a card's state in words: the glyph's tooltip and part of
 // the card's accessible name ("41 of 62 episodes, 2 downloading, missing
 // 19", "Complete", "Below cutoff", "Unmonitored").
-func availWords(li projection.LibraryItem, a projection.Avail) string {
+func availWords(kind mediakind.Kind, a projection.Avail) string {
 	var parts []string
 	if a.Deleting {
 		return "Deleting"
 	}
-	if c := availCount(li.Kind, a); c != "" {
+	if c := availCount(kind, a); c != "" {
 		parts = append(parts, c)
 	} else if a.Have > 0 && !a.Cutoff {
 		parts = append(parts, "Complete")

@@ -22,8 +22,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -31,8 +31,8 @@ import (
 // libraryView is the library toolbar's state (design 2026-09-24, after
 // Radarr's): ?sort with ?dir, the ?filter preset and, since 2026-11-10, the
 // custom filter's conditions, a repeated ?f (projection.Condition). The
-// page and its SSE stream parse it the same way and apply it through
-// projection.Arrange, so a frame never shows rows the page would not.
+// page and its SSE stream parse it the same way and ask the data service
+// for it (request), so a frame never shows rows the page would not.
 type libraryView struct {
 	Tab        projection.Tab
 	Sort       projection.LibrarySort
@@ -87,14 +87,40 @@ func (v libraryView) dir() string {
 	return "asc"
 }
 
-// query is the view as projection.Arrange reads it, at now.
-func (v libraryView) query(now time.Time) projection.LibraryQuery {
-	return projection.LibraryQuery{Tab: v.Tab, Sort: v.Sort, Desc: v.Desc, Filter: v.Filter, Conditions: v.Conditions, Now: now}
+// request is the view as the data service's query of it.
+func (v libraryView) request() *pb.QueryLibraryRequest {
+	req := &pb.QueryLibraryRequest{Tab: string(v.Tab), Sort: string(v.Sort), Descending: v.Desc, Filter: string(v.Filter)}
+	for _, c := range v.Conditions {
+		req.Conditions = append(req.Conditions, &pb.LibraryCondition{Field: c.Field, Op: string(c.Op), Values: c.Values})
+	}
+	return req
 }
 
-// arrange applies the view to a tab's items.
-func (v libraryView) arrange(items []projection.LibraryItem) []projection.LibraryItem {
-	return projection.Arrange(items, v.query(time.Now()))
+// facets are the fields whose values the custom filter's rows list: the
+// conditions' that choose from them.
+func (v libraryView) facets() []string {
+	var out []string
+	for _, c := range v.Conditions {
+		if f, ok := projection.LookupField(v.Tab, c.Field); ok && hasChoices(f) && !slices.Contains(out, f.Key) {
+			out = append(out, f.Key)
+		}
+	}
+	return out
+}
+
+// hasChoices reports whether a builder row of f lists values to choose
+// from: an enum's or a list's.
+func hasChoices(f projection.Field) bool {
+	return f.Type == projection.FieldEnum || f.Type == projection.FieldList
+}
+
+// rowField is the field a builder row of key tests: the tab's first when
+// key is none of its fields.
+func rowField(tab projection.Tab, key string) projection.Field {
+	if f, ok := projection.LookupField(tab, key); ok {
+		return f
+	}
+	return projection.LibraryFields(tab)[0]
 }
 
 // filtered reports whether the view keeps less than the whole tab.
@@ -103,14 +129,15 @@ func (v libraryView) filtered() bool {
 }
 
 // toolbar builds the Sort and Filter menus, the active filter's chips and
-// the custom filter builder for a page at base over the tab's items: every
-// entry links to its view, the current sort's entry to the same sort the
-// other way round, as Radarr flips a sort by choosing it again. shown is
-// how many items the view keeps.
-func (v libraryView) toolbar(base string, items []projection.LibraryItem, shown int) views.LibraryToolbar {
+// the custom filter builder for a page at base: every entry links to its
+// view, the current sort's entry to the same sort the other way round, as
+// Radarr flips a sort by choosing it again. facets are the values the
+// tab's items carry for the conditions' fields (the service's), total the
+// tab's items and shown how many the view keeps.
+func (v libraryView) toolbar(base string, facets map[string][]string, total, shown int) views.LibraryToolbar {
 	tb := views.LibraryToolbar{
 		Tab: string(v.Tab), Sort: string(v.Sort), Dir: v.dir(), Filter: string(v.Filter),
-		Query: v.values().Encode(), Shown: shown, Total: len(items), Filtered: v.filtered(),
+		Query: v.values().Encode(), Shown: shown, Total: total, Filtered: v.filtered(),
 	}
 	for _, s := range projection.LibrarySorts(v.Tab) {
 		w := v
@@ -144,20 +171,21 @@ func (v libraryView) toolbar(base string, items []projection.LibraryItem, shown 
 		w.Filter, w.Conditions = projection.FilterAll, nil
 		tb.ClearHref = w.href(base)
 	}
-	tb.Builder = v.builder(items)
+	tb.Builder = v.builder(facets)
 	return tb
 }
 
 // builder is the custom filter dialog's state: the view's conditions as
 // rows (one empty row when there are none), and what keeps the rest of the
 // view when the dialog applies.
-func (v libraryView) builder(items []projection.LibraryItem) views.FilterBuilder {
+func (v libraryView) builder(facets map[string][]string) views.FilterBuilder {
 	b := views.FilterBuilder{Tab: string(v.Tab), Sort: string(v.Sort), Desc: v.Desc, Filter: string(v.Filter)}
 	for i, c := range v.Conditions {
-		b.Rows = append(b.Rows, filterRow(v.Tab, items, strconv.Itoa(i), c.Field, c.Op, c.Values))
+		b.Rows = append(b.Rows, filterRow(v.Tab, facets[c.Field], strconv.Itoa(i), c.Field, c.Op, c.Values))
 	}
 	if len(b.Rows) == 0 {
-		b.Rows = append(b.Rows, filterRow(v.Tab, items, "0", "", "", nil))
+		first := rowField(v.Tab, "")
+		b.Rows = append(b.Rows, filterRow(v.Tab, facets[first.Key], "0", "", "", nil))
 	}
 	return b
 }
@@ -174,12 +202,10 @@ func filterFields(tab projection.Tab) []views.Choice {
 
 // filterRow is one builder row: field key (the tab's first field when
 // unknown) with op (the field's first when it does not take op) and the
-// values chosen, over the tab's items for an enum's or a list's choices.
-func filterRow(tab projection.Tab, items []projection.LibraryItem, index, key string, op projection.Op, values []string) views.FilterRow {
-	f, ok := projection.LookupField(tab, key)
-	if !ok {
-		f = projection.LibraryFields(tab)[0]
-	}
+// values chosen; choices are an enum's or a list's values the tab's items
+// carry, as the service answers them.
+func filterRow(tab projection.Tab, choices []string, index, key string, op projection.Op, values []string) views.FilterRow {
+	f := rowField(tab, key)
 	ops := projection.Ops(f.Type)
 	if !slices.Contains(ops, op) {
 		op = ops[0]
@@ -201,7 +227,7 @@ func filterRow(tab projection.Tab, items []projection.LibraryItem, index, key st
 	case projection.FieldDate:
 		row.Unit = ""
 	case projection.FieldEnum, projection.FieldList:
-		for _, val := range f.FieldValues(items) {
+		for _, val := range choices {
 			row.Options = append(row.Options, views.FilterOption{
 				Value: val, Label: fieldValueLabel(f, val), Checked: slices.Contains(values, val),
 			})

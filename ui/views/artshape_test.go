@@ -25,8 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/mediactl/clustarr/ui/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // Music's images are square (owner, 2026-11-16: "use square image
@@ -45,7 +44,7 @@ func TestMusicCardsAreSquareAndTheRestPosters(t *testing.T) {
 		mediakind.Book:      "--ratio: 2/3",
 		mediakind.Comic:     "--ratio: 2/3",
 	} {
-		li := projection.LibraryItem{Kind: kind, Title: "X", Ref: projection.Ref{Namespace: "ns", Name: "x"}, Poster: "/art/x"}
+		li := Card{Kind: kind, Title: "X", Namespace: "ns", Name: "x", Poster: "/art/x"}
 		var buf bytes.Buffer
 		require.NoError(t, libraryCard(li).Render(context.Background(), &buf))
 		assert.Contains(t, buf.String(), want, "%s card", kind)

@@ -84,6 +84,8 @@ type Client struct {
 	Searches  pb.SearchServiceClient
 	Downloads pb.DownloadServiceClient
 	Items     pb.ItemServiceClient
+	// Library is the library page's query (the stateless ui design).
+	Library pb.LibraryServiceClient
 	// The settings forms: each settings kind's form, and the credentials
 	// a form collects, written and never read.
 	SettingsForms      pb.SettingsFormServiceClient
@@ -173,6 +175,7 @@ func Dial(target string, o Options) (*Client, error) {
 		Searches:           pb.NewSearchServiceClient(conn),
 		Downloads:          pb.NewDownloadServiceClient(conn),
 		Items:              pb.NewItemServiceClient(conn),
+		Library:            pb.NewLibraryServiceClient(conn),
 		SettingsForms:      pb.NewSettingsFormServiceClient(conn),
 		Secrets:            pb.NewSecretServiceClient(conn),
 		Indexers:           pb.NewIndexerServiceClient(conn),

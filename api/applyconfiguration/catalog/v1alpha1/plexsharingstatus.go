@@ -27,7 +27,7 @@ import (
 // PlexSharingStatusApplyConfiguration represents a declarative configuration of the PlexSharingStatus type for use
 // with apply.
 //
-// PlexSharingStatus is cluster-plex's, alone.
+// PlexSharingStatus is the manager's, alone.
 type PlexSharingStatusApplyConfiguration struct {
 	ObservedGeneration *int64                                `json:"observedGeneration,omitempty"`
 	Server             *PlexServerIdentityApplyConfiguration `json:"server,omitempty"`

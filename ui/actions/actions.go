@@ -21,7 +21,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // LabelOrigin marks an object made for a caller of the data service, and

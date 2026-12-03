@@ -28,14 +28,14 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -54,22 +54,6 @@ var activeAttr = regexp.MustCompile(`\sdata-active(\s|>)`)
 
 // checkedAttr is a checkbox's checked attribute, not aria-checked.
 var checkedAttr = regexp.MustCompile(`\schecked(\s|>|=|/)`)
-
-func mixedLibrary() []projection.LibraryItem {
-	mk := func(name string, monitored, hasFile bool, phase string, year int32, profile string) projection.LibraryItem {
-		return projection.LibraryItem{
-			Ref: projection.Ref{Namespace: "default", Name: strings.ToLower(name)}, Kind: mediakind.Movie,
-			Tab: projection.TabMovies, Title: name, Monitored: monitored, HasFile: hasFile, Phase: phase, Year: year, QualityProfileRef: profile,
-		}
-	}
-	return []projection.LibraryItem{
-		mk("Alien", false, false, "Unmonitored", 1979, "sd"),
-		mk("Arrival", true, true, "Imported", 2016, "uhd"),
-		mk("Brazil", true, false, "Wanted", 1985, "hd"),
-		mk("Dune", true, false, "Downloading", 2021, "uhd"),
-		mk("Heat", true, true, "CutoffUnmet", 1995, "hd"),
-	}
-}
 
 // manifestRefs are the movie names a library-manifest event lists, in
 // order (views.CardID is card-<kind>-<namespace>-<name>).
@@ -98,10 +82,8 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "movies-4k", Namespace: "default"},
 		Spec:       catalogv1.RootFolderSpec{Path: "/data/media/movies-4k", Kind: catalogv1.RootFolderKindMovie},
 	}
-	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(rf, rf4k).Build()
-	srv := ui.NewServer(t.Context(), withData(t, ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return letteredLibrary(120) },
-	}, c, "default"))
+	c := libraryClient(t, append(letteredMovies("default", 120), rf, rf4k)...)
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "default"}, c, "default"))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies?per=25", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -216,9 +198,7 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 }
 
 func TestLibraryViewRidesEveryLink(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return letteredLibrary(120) },
-	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", letteredMovies("default", 120)...))
 	get := func(path string) string {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -266,9 +246,7 @@ func TestLibraryViewRidesEveryLink(t *testing.T) {
 }
 
 func TestLibraryCustomFilterRidesTheURL(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return mixedLibrary() },
-	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", mixedMovies("default")...))
 	get := func(path string) string {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -321,9 +299,7 @@ func TestLibraryCustomFilterRidesTheURL(t *testing.T) {
 }
 
 func TestTheFilterDialogAppliesItsRowsAsTheURL(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return mixedLibrary() },
-	})
+	srv := ui.NewServer(t.Context(), ui.Options{})
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies/filter?sort=year&filter=monitored"+
 		"&row=a&field.a=year&op.a=gte&value.a=1990"+
@@ -341,12 +317,10 @@ func TestTheFilterDialogAppliesItsRowsAsTheURL(t *testing.T) {
 }
 
 func TestAFilterRowRedrawsForItsField(t *testing.T) {
-	items := mixedLibrary()
-	items[0].Genres = []string{"Horror", "Science Fiction"}
-	items[1].Genres = []string{"Drama", "Science Fiction"}
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return items },
-	})
+	items := mixedMovies("default")
+	items[0].(*catalogv1.Movie).Status.Metadata.Genres = []string{"Horror", "Science Fiction"}
+	items[1].(*catalogv1.Movie).Status.Metadata.Genres = []string{"Drama", "Science Fiction"}
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", items...))
 	get := func(path string) string {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -386,9 +360,7 @@ func TestAFilterRowRedrawsForItsField(t *testing.T) {
 }
 
 func TestLibraryCardsAnswerTheNamedCards(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return mixedLibrary() },
-	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", mixedMovies("default")...))
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/library/movies/cards",
 		strings.NewReader("id=card-movie-default-heat&id=card-movie-default-gone&id=card-movie-default-alien"))
@@ -401,9 +373,7 @@ func TestLibraryCardsAnswerTheNamedCards(t *testing.T) {
 }
 
 func TestTheLibraryPageIsGzippedForABrowserThatTakesIt(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return letteredLibrary(120) },
-	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", letteredMovies("default", 120)...))
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/library/movies", nil)
 	req.Header.Set("Accept-Encoding", "gzip, deflate, br")
@@ -423,12 +393,9 @@ func TestTheLibraryPageIsGzippedForABrowserThatTakesIt(t *testing.T) {
 }
 
 func TestLibraryPageAndStreamApplyTheView(t *testing.T) {
-	items := make(chan []projection.LibraryItem, 1)
-	items <- mixedLibrary()
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library:          func(context.Context) []projection.LibraryItem { return mixedLibrary() },
-		SubscribeLibrary: func() (<-chan []projection.LibraryItem, func()) { return items, func() {} },
-	})
+	c := libraryClient(t, mixedMovies("default")...)
+	opts := withData(t, ui.Options{Namespace: "default", LibraryRecheck: 50 * time.Millisecond}, c, "default")
+	srv := ui.NewServer(t.Context(), opts)
 	get := func(path string) string {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -445,7 +412,7 @@ func TestLibraryPageAndStreamApplyTheView(t *testing.T) {
 
 	httpSrv := httptest.NewServer(srv.Handler())
 	defer httpSrv.Close()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, httpSrv.URL+"/events/library/movies?filter=missing&sort=year&dir=desc", nil)
 	require.NoError(t, err)
@@ -460,13 +427,15 @@ func TestLibraryPageAndStreamApplyTheView(t *testing.T) {
 	require.Equal(t, []string{"dune", "brazil"}, manifestRefs(frame), "the stream filters and orders every frame as the page does")
 	require.NotContains(t, frame, "data-ref", "a manifest carries no markup")
 
-	// The same cards again send nothing; a change sends the manifest anew,
-	// the changed card's fingerprint moved.
+	// The same cards again send nothing (the stream rechecks every 50ms,
+	// and the next frame is the change's, not a repeat); a change sends the
+	// manifest anew, the changed card's fingerprint moved.
 	before := frame
-	items <- mixedLibrary()
-	changed := mixedLibrary()
-	changed[2].QualityProfileRef = "uhd" // Brazil
-	items <- changed
+	time.Sleep(200 * time.Millisecond)
+	var brazil catalogv1.Movie
+	require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "brazil"}, &brazil))
+	brazil.Spec.QualityProfileRef = "uhd"
+	require.NoError(t, c.Update(ctx, &brazil))
 	frame = readSSEEvent(t, r)
 	require.Equal(t, []string{"dune", "brazil"}, manifestRefs(frame))
 	fp := func(frame, name string) string {

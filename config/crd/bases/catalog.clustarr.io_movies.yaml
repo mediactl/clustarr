@@ -1371,11 +1371,33 @@ spec:
                 maxItems: 8
                 type: array
                 x-kubernetes-list-type: atomic
+              fileAudioLanguages:
+                items:
+                  type: string
+                maxItems: 32
+                type: array
+                x-kubernetes-list-type: atomic
               fileFormatScore:
                 description: FileFormatScore is the custom-format score of the imported
                   file.
                 format: int32
                 type: integer
+              fileHdr:
+                description: |-
+                  HdrFormat is the high-dynamic-range format of a video stream, using the
+                  *arr vocabulary.
+                enum:
+                - none
+                - pq10
+                - hdr10
+                - hdr10plus
+                - hlg10
+                - dolbyVision
+                - dolbyVisionHdr10
+                - dolbyVisionSdr
+                - dolbyVisionHlg
+                - dolbyVisionHdr10Plus
+                type: string
               fileQuality:
                 description: FileQuality is the quality of the imported file.
                 properties:
@@ -1426,6 +1448,19 @@ spec:
                 type: object
               fileRef:
                 description: FileRef is the name of the MediaFile backing the movie.
+                type: string
+              fileSizeBytes:
+                description: |-
+                  FileSizeBytes, FileVideoCodec, FileHdr and FileAudioLanguages are
+                  what the library page reads of the file: its size, the probe's video
+                  codec and HDR format, and its audio tracks' languages as pkg/lang
+                  tags (rollup.ProbedAudioLanguages). The page is a query of the items,
+                  never a join of their files (the stateless ui design, 2026-12-03), so
+                  the Movie carries them; each is empty while there is no file or no
+                  probe.
+                format: int64
+                type: integer
+              fileVideoCodec:
                 type: string
               hasFile:
                 description: HasFile is true while a MediaFile backs the movie.

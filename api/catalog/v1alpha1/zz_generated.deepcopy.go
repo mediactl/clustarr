@@ -4306,6 +4306,11 @@ func (in *MovieStatus) DeepCopyInto(out *MovieStatus) {
 		*out = new(commonv1alpha1.Quality)
 		**out = **in
 	}
+	if in.FileAudioLanguages != nil {
+		in, out := &in.FileAudioLanguages, &out.FileAudioLanguages
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.ActiveDownloadRef != nil {
 		in, out := &in.ActiveDownloadRef, &out.ActiveDownloadRef
 		*out = new(string)

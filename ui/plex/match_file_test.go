@@ -29,8 +29,8 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/naming"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // plexEngine renders paths the way import names files under a Plex
