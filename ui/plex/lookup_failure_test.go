@@ -28,7 +28,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/plex"
 )
 
@@ -49,7 +48,7 @@ func TestALookupTheServiceCannotAnswerIsA500NotA404(t *testing.T) {
 	h := plex.Handler(plex.Options{
 		ExternalURL: externalURLFixture,
 		Index:       plex.LookupIndex(downLookup{}, fixtureNS, false),
-		Compact:     func(_ mediakind.Kind, _ string, _ bool) (string, bool) { return "d", true },
+		Compact:     func(*pb.ItemPoster) (string, bool) { return "d", true },
 	})
 	for _, path := range []string{
 		"/plex/movies/library/metadata/11111111-1111-1111-1111-111111111111",

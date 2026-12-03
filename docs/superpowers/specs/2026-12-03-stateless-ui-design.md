@@ -268,3 +268,21 @@ match by name, audiobooks with no author). The work:
   answers paged views (a playlist's page, the guide's window of channels and hours).
   The ui then reads pages, and `liveTVStore` (which decoded the 16 MB playlist in the
   ui) is deleted. The manager does no parsing (its rule: no heavy work in the manager).
+
+### Phase 5, as built so far (2026-12-03)
+
+- **Artwork**: `/art` holds nothing. It picks the variant per request (`Info`, the
+  overlay first for a movie's or a series' poster), answers 304 on a matching ETag
+  without a read, and with the public URL known (`--artwork-public-url`,
+  `$CLUSTARR_S3_PUBLIC_URL`, the chart's `objectStorage.publicURL` -- `https://s3.appkins.io`)
+  redirects (302: a URL without `?v` names whatever image is current) to the blob; with
+  none, or a WebP asked as JPEG (`nowebp`), it reads the blob per request and converts it
+  per request. `artIndex`, `artCache` and `--art-cache-bytes` are deleted. The compact
+  posters pair from each poster's renditions (none without a public URL). Art events
+  follow a store `Watch` per stream, the stream's keys only.
+- **Live TV**: the rows and the service are built (`2026-12-03-livetv-rows-design.md`);
+  the ui's pages move onto them next.
+- **Guards**: `test/guards/ui_stateless_test.go` -- cmd/ui links no `objindex` and no
+  module `container/list` cache (cardigann's compiled-regex LRU allowlisted), and no
+  `ui.Server` field or package variable under `ui/` holds a slice or map of `pb`
+  messages (type-checked).

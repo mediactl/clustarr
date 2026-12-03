@@ -19,12 +19,13 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"strings"
-	"sync"
+	"time"
 
 	"github.com/mediactl/clustarr/pkg/events"
-	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/mediakind"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
 // artEvent is one SSE art event (artwork design §B.8 as amended 2026-10-07,
@@ -36,98 +37,115 @@ type artEvent struct {
 	V   string `json:"v"`
 }
 
-// artSubscriberBuffer is each SSE connection's art buffer. A full one loses
-// events; the next projection tick re-renders the same URL anyway.
-const artSubscriberBuffer = 64
+// artWatchRetry is the pause before a stream's artwork watch that ended is
+// opened again.
+const artWatchRetry = 2 * time.Second
 
-// artEvents maps the artwork index's digest changes to the digest /art
-// serves for each image -- the overlay if present, else the original -- and
-// fans an event out to every open stream only when that served digest
-// changes. An original re-Put under an existing overlay serves nothing new
-// and emits nothing until the renderer Puts the overlay. It reads the index
-// and writes nothing; its fan-out is broadcast, never Publish
-// (TestUINeverWrites).
-type artEvents struct {
-	index *objindex.Index
-	// changes is the index's subscription, taken as the artEvents is made
-	// (newArtEvents) rather than when run gets its turn, so a change
-	// landing after NewServer returns -- a test's Put the moment the index
-	// reads synced -- is on the channel for run to follow; stop ends it.
-	changes <-chan objindex.Change
-	stop    func()
-
-	mu sync.Mutex
-	// last is the served digest last emitted per key.
-	last map[string]string
-	subs map[chan artEvent]struct{}
-}
-
-func newArtEvents(index *objindex.Index) *artEvents {
-	a := &artEvents{index: index, last: map[string]string{}, subs: map[chan artEvent]struct{}{}}
-	a.changes, a.stop = index.Subscribe()
-	return a
-}
-
-// run follows the index's changes until ctx ends.
-func (a *artEvents) run(ctx context.Context) {
-	defer a.stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case c, ok := <-a.changes:
-			if !ok {
-				return
-			}
-			a.changed(c)
-		}
+// watchArt follows a Watch of the artwork store's changes for one SSE
+// stream until ctx ends, and answers the events for the images wants names
+// -- the stream's page's own keys (the stateless ui design, phase 5). The
+// watch is opened before watchArt returns, so a change made once the caller
+// holds its response is on the channel. A change of one of those images'
+// objects costs Info reads of the digest /art now serves -- the overlay if
+// present, else the original -- and an event only when that digest is not
+// the one last sent. Nothing is kept beyond the stream's own set of
+// last-sent digests: no index, and no copy shared between streams. A change
+// no key of the stream names is dropped before any read. A watch that ends
+// is opened again after a pause.
+//
+// A nil Options.Artwork answers a channel that never delivers.
+func (s *Server) watchArt(ctx context.Context, wants func(key string) bool) <-chan artEvent {
+	if s.opts.Artwork == nil {
+		return nil
 	}
+	out := make(chan artEvent, 16)
+	changes, err := s.opts.Artwork.Watch(ctx, events.WatchUpdatesOnly())
+	if err != nil {
+		logging.FromContext(ctx).Warn("watch the artwork store", "err", err)
+		changes = nil
+	}
+	go func() {
+		last := map[string]string{}
+		for {
+			if changes == nil {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(artWatchRetry):
+				}
+				if changes, err = s.opts.Artwork.Watch(ctx, events.WatchUpdatesOnly()); err != nil {
+					changes = nil
+					continue
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case ev, ok := <-changes:
+				if !ok {
+					changes = nil
+					continue
+				}
+				if ev.Synced {
+					continue
+				}
+				e, send := s.artChanged(ctx, ev, wants, last)
+				if !send {
+					continue
+				}
+				select {
+				case out <- e:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}()
+	return out
 }
 
-// changed recomputes the served digest of the image c's object belongs to
-// and broadcasts it if it moved.
-func (a *artEvents) changed(c objindex.Change) {
-	kind, uid, t, variant, ok := parseArtName(c.Name)
+// artChanged turns one change of the store into the event it owes the
+// stream, if it owes one, and updates last.
+func (s *Server) artChanged(ctx context.Context, ev events.ObjectEvent, wants func(string) bool, last map[string]string) (artEvent, bool) {
+	kind, uid, t, variant, ok := parseArtName(ev.Info.Name)
 	if !ok {
-		return
+		return artEvent{}, false
 	}
 	key := string(kind) + "/" + uid + "/" + t
-	overlayEntry, hasOverlay := objindex.Entry{}, false
-	if overlaid(kind, t) {
-		overlayEntry, hasOverlay = a.index.Lookup(events.ArtworkKeyOf(string(kind), uid, t, events.ArtworkVariantOverlay))
+	if !wants(key) {
+		return artEvent{}, false
 	}
-	original, hasOriginal := a.index.Lookup(events.ArtworkKeyOf(string(kind), uid, t, events.ArtworkVariantOriginal))
-	served := ""
+	served, hidden := "", false
 	switch {
-	case hasOverlay:
-		served = overlayEntry.Digest
-	case hasOriginal:
-		served = original.Digest
-	}
-
-	a.mu.Lock()
-	before, known := a.last[key]
-	if !known {
-		// What the image served before this change, read off the change.
-		switch {
-		case variant == events.ArtworkVariantOriginal && hasOverlay:
-			before = overlayEntry.Digest // the overlay hid the original, and still does
-		case c.OldDigest != "":
-			before = c.OldDigest
-		case variant == events.ArtworkVariantOverlay && hasOriginal:
-			before = original.Digest // a new overlay replaces the original
+	case variant == events.ArtworkVariantOverlay && !ev.Deleted:
+		// The overlay /art serves is the one this change wrote.
+		served = ev.Info.Digest
+	default:
+		if overlaid(kind, t) {
+			info, err := s.opts.Artwork.Info(ctx, events.ArtworkKeyOf(string(kind), uid, t, events.ArtworkVariantOverlay))
+			if err == nil {
+				served, hidden = info.Digest, variant == events.ArtworkVariantOriginal
+			} else if !errors.Is(err, events.ErrObjectNotFound) {
+				return artEvent{}, false
+			}
+		}
+		if served == "" {
+			info, err := s.opts.Artwork.Info(ctx, events.ArtworkKeyOf(string(kind), uid, t, events.ArtworkVariantOriginal))
+			if err != nil {
+				delete(last, key)
+				return artEvent{}, false // nothing to point an img at: the next render shows the placeholder
+			}
+			served = info.Digest
 		}
 	}
-	if served == "" {
-		delete(a.last, key)
-		a.mu.Unlock()
-		return // nothing to point an img at: the next tick renders the placeholder
+	before, known := last[key]
+	if !known && hidden {
+		// An original changed under an overlay serves nothing new, and
+		// the stream has told the page nothing about this image yet.
+		return artEvent{}, false
 	}
-	a.last[key] = served
-	a.mu.Unlock()
-	if served != before {
-		a.broadcast(artEvent{Key: key, V: served})
-	}
+	last[key] = served
+	return artEvent{Key: key, V: served}, !known || served != before
 }
 
 // parseArtName reads an ArtworkKey back: "<kind>/<uid>/<type>/<variant>".
@@ -150,44 +168,4 @@ func parseArtKey(key string) bool {
 	parts := strings.Split(key, "/")
 	return len(parts) == 3 && validArtKinds[mediakind.Kind(parts[0])] && parts[1] != "" &&
 		validArtTypes[parts[2]]
-}
-
-// itemOfArtKey is an image key's "<kind>/<uid>", the item it shows.
-func itemOfArtKey(key string) string {
-	if i := strings.LastIndex(key, "/"); i >= 0 {
-		return key[:i]
-	}
-	return key
-}
-
-// subscribe registers a stream and returns its channel and a cancel func.
-// A nil artEvents (no artwork store) returns a channel that never delivers.
-func (a *artEvents) subscribe() (<-chan artEvent, func()) {
-	if a == nil {
-		return nil, func() {}
-	}
-	ch := make(chan artEvent, artSubscriberBuffer)
-	a.mu.Lock()
-	a.subs[ch] = struct{}{}
-	a.mu.Unlock()
-	var once sync.Once
-	return ch, func() {
-		once.Do(func() {
-			a.mu.Lock()
-			delete(a.subs, ch)
-			a.mu.Unlock()
-		})
-	}
-}
-
-// broadcast hands e to every stream without blocking.
-func (a *artEvents) broadcast(e artEvent) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for ch := range a.subs {
-		select {
-		case ch <- e:
-		default:
-		}
-	}
 }

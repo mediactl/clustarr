@@ -432,8 +432,10 @@ spec:
               name: {{ include "clustarr.fullname" $ }}-manager-data-token
               key: token
         {{- end }}
-        {{- /* The ui only reads the object stores: the read-only keys. */}}
-        {{- include "clustarr.s3Env" (dict "root" $ "readOnly" true) | nindent 8 }}
+        {{- /* The ui only reads the object stores: the read-only keys. It
+               is given the artwork's public URL, as the manager is: /art
+               redirects there. */}}
+        {{- include "clustarr.s3Env" (dict "root" $ "readOnly" true "publicURL" true) | nindent 8 }}
         {{- /* ui.automemlimit: the share of resources.limits.memory the ui
                takes as its Go memory limit, in place of automemlimit's 0.9.
                Unset by default; a large library's ui rests at whatever the

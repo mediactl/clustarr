@@ -231,20 +231,18 @@ func TestUIPassesPlexGUIDs(t *testing.T) {
 	}
 }
 
-// TestUIWiresTheArtCacheFlag: --art-cache-bytes sizes /art's digest-keyed
-// byte cache (W4.110; artwork design §B.8 as amended 2026-10-07), with
-// ui.DefaultArtCacheBytes when unset and 0 turning the cache off.
-func TestUIWiresTheArtCacheFlag(t *testing.T) {
+// TestUIWiresTheArtworkPublicURL: --artwork-public-url, else the
+// $CLUSTARR_S3_PUBLIC_URL the chart sets on the manager too, is the public
+// host /art redirects to; unset, /art reads the blob per request.
+func TestUIWiresTheArtworkPublicURL(t *testing.T) {
 	useUnreachableKubeconfig(t)
-	for _, tc := range []struct {
-		args []string
-		want int64
-	}{
-		{nil, ui.DefaultArtCacheBytes},
-		{[]string{"--art-cache-bytes=1048576"}, 1 << 20},
-		{[]string{"--art-cache-bytes=0"}, 0},
-	} {
-		o := captureUIOptions(t, append([]string{"--bind-address", "127.0.0.1:0", "--auth-mode", "anonymous"}, tc.args...)...)
-		require.Equal(t, tc.want, o.ArtCacheBytes, "%v", tc.args)
-	}
+	base := []string{"--bind-address", "127.0.0.1:0", "--auth-mode", "anonymous"}
+
+	require.Empty(t, captureUIOptions(t, base...).ArtworkPublicURL)
+
+	t.Setenv("CLUSTARR_S3_PUBLIC_URL", "https://s3.example")
+	require.Equal(t, "https://s3.example", captureUIOptions(t, base...).ArtworkPublicURL)
+
+	o := captureUIOptions(t, append(base, "--artwork-public-url=https://flag.example")...)
+	require.Equal(t, "https://flag.example", o.ArtworkPublicURL)
 }

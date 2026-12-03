@@ -32,7 +32,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/events"
-	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
@@ -71,28 +70,30 @@ var validArtTypes = map[string]bool{
 	cards.ImageHeadshot:   true,
 }
 
-// handleArt serves one artwork object from Options.Artwork:
-// GET /art/{kind}/{uid}/{type}, the rating-badge overlay when the renderer
-// has written one, falling back to the metadata gateway's original
-// otherwise, both missing answering 404 rather than a broken image
-// (ADR-0011, spec §B.8-§B.9). This is the only route that ever reads the
-// object store: cards.ArtPath and ui/detail.go's imageOf build every
-// link to here instead of a provider's own URL, so the browser's request
-// always lands on this ui and a metadata provider never sees a Clustarr
-// user's address.
+// handleArt answers GET /art/{kind}/{uid}/{type}: the rating-badge overlay
+// when the renderer has written one, falling back to the metadata gateway's
+// original otherwise, both missing answering 404 rather than a broken image
+// (ADR-0011, spec §B.8-§B.9). cards.ArtPath and ui/detail.go's imageOf build
+// every link to here, and Plex stores the ones it was handed, so the route
+// keeps its contract; but it holds nothing (the stateless ui design, phase
+// 5): no index, no cache.
 //
-// As amended 2026-10-07 (artwork design §B.8): the variant comes from the
-// ui's read-only index of the bucket (chooseArt), the ETag and caching from
-// the chosen entry's digest before any byte is read -- so a matching
-// If-None-Match answers 304 with no store call -- and the bytes from a
-// digest-keyed cache, or a whole, verified read (artBytes). A 200 never
-// begins before the bytes are in hand.
+//   - The variant is chosen per request with Info (chooseArt), the ETag and
+//     caching from the chosen object's digest before any byte is read, so a
+//     matching If-None-Match answers 304 with no read of the blob.
+//   - With Options.ArtworkPublicURL set and no WebP conversion asked, the
+//     answer is a 302 to the blob at the public host (events.ArtworkURL). 302,
+//     not 301: the URL without ?v names whatever image is current, so its
+//     target moves when the poster is refreshed, and a permanent redirect
+//     would be kept past that. The Cache-Control the route sets still
+//     applies to the redirect, so a link whose ?v names the digest is
+//     kept as immutable, redirect and all.
+//   - Otherwise the blob is read here, whole, bounded and checked against its
+//     digest (artBytes), and sent; a WebP is converted for ?nowebp per
+//     request (decodableArt). A 200 never begins before the bytes are in hand.
 //
-// Options.Artwork == nil (no NATS endpoint reachable, or a test that builds
-// Options directly) answers 404 for every request, the same way a nil
-// Options.Reader answers 404 for a library-scan detail page: an artwork
-// object store is optional exactly like the cluster reader is, and a ui
-// process with neither still serves its pages, only with placeholder art.
+// Options.Artwork == nil answers 404 for every request, the same way a nil
+// Options.Reader answers 404 for a library-scan detail page.
 func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Artwork == nil {
 		notFound(w, r)
@@ -111,7 +112,7 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 	// size is "" for the image as it is, or artSizeCompact; chooseArt
 	// answers not found for any other.
 	size := r.URL.Query().Get("size")
-	name, e, err := s.chooseArt(ctx, kind, uid, imgType, size)
+	name, info, err := s.chooseArt(ctx, kind, uid, imgType, size)
 	if err != nil {
 		s.artError(w, r, kind, imgType, err)
 		return
@@ -121,15 +122,24 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 	// carried on a 304 too, as both are meant to be): a conditional request
 	// still needs to learn the digest it already matched and how long its
 	// own cached copy is now good for.
-	etag := artETag(r, e)
+	etag := artETag(r, info)
 	if inm := r.Header.Get("If-None-Match"); inm != "" && inm == etag {
-		setArtCaching(w, r, e.Digest, etag)
+		setArtCaching(w, r, info.Digest, etag)
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 
-	chosen := e
-	body, e, err := s.artBytes(ctx, kind, uid, imgType, size, name, e)
+	if !convertsWebP(r, info) {
+		if u := events.ArtworkURL(s.opts.ArtworkPublicURL, info.Blob); u != "" {
+			setArtCaching(w, r, info.Digest, etag)
+			w.Header().Set("Location", u)
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+	}
+
+	chosen := info
+	body, info, err := s.artBytes(ctx, kind, uid, imgType, size, name, info)
 	if err != nil && (errors.Is(err, errArtMoved) || errors.Is(err, events.ErrObjectNotFound)) && s.isOverlay(kind, uid, imgType, size, name) {
 		// The overlay could not be read, twice -- its record names a blob
 		// the store does not hold, or its bytes changed under every read:
@@ -137,23 +147,23 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 		s.artUnreadable.mark(chosen.Digest, s.now())
 		logging.FromContext(ctx).Warn("art: the overlay could not be read; serving the original",
 			"kind", string(kind), "type", imgType, "err", err)
-		if name, e, err = s.chooseArt(ctx, kind, uid, imgType, size); err == nil {
-			body, e, err = s.artBytes(ctx, kind, uid, imgType, size, name, e)
+		if name, info, err = s.chooseArt(ctx, kind, uid, imgType, size); err == nil {
+			body, info, err = s.artBytes(ctx, kind, uid, imgType, size, name, info)
 		}
 	}
 	if err != nil {
 		s.artError(w, r, kind, imgType, err)
 		return
 	}
-	contentType := e.ContentType
-	if convertsWebP(r, e) {
-		if body, contentType, err = s.decodableArt(e.Digest, body); err != nil {
+	contentType := artContentTypeOf(info)
+	if convertsWebP(r, info) {
+		if body, contentType, err = decodableArt(info.Digest, body); err != nil {
 			s.artError(w, r, kind, imgType, err)
 			return
 		}
 	}
-	// The entry artBytes served, so the ETag names the bytes actually sent.
-	setArtCaching(w, r, e.Digest, artETag(r, e))
+	// The object artBytes served, so the ETag names the bytes actually sent.
+	setArtCaching(w, r, info.Digest, artETag(r, info))
 	if contentType != "" {
 		w.Header().Set("Content-Type", contentType)
 	}
@@ -255,34 +265,29 @@ func setArtCaching(w http.ResponseWriter, r *http.Request, digest, etag string) 
 var artReadTimeout = 10 * time.Second
 
 // errArtMoved is a read that did not return the chosen object's bytes: it
-// was overwritten or deleted mid-read, or the index trailed the store.
+// was overwritten or deleted mid-read.
 var errArtMoved = errors.New("ui: the artwork object changed while it was read")
 
-// artBytes returns the bytes of name, which chooseArt picked with entry e,
-// and the entry they are: from the cache by digest, else a whole read under
-// artReadTimeout, bounded by events.ArtworkMaxImageBytes and checked against
-// the digest. A read that stalls, finds another digest or a missing object
-// re-resolves once (chooseArt) and retries, accepting on the retry whatever
-// digest the store then reports, so long as the bytes are its; the bytes go
-// into the cache under the digest they verified against.
+// artBytes returns the bytes of name, which chooseArt picked with info, and
+// the info they are: a whole read under artReadTimeout, bounded by
+// events.ArtworkMaxImageBytes and checked against the digest, and kept
+// nowhere. A read that stalls, finds another digest or a missing object
+// re-chooses once (chooseArt) and retries, accepting on the retry whatever
+// digest the store then reports, so long as the bytes are its.
 func (s *Server) artBytes(ctx context.Context, kind mediakind.Kind, uid string, t string,
-	size, name string, e objindex.Entry,
-) ([]byte, objindex.Entry, error) {
-	want := e.Digest
+	size, name string, info events.ObjectInfo,
+) ([]byte, events.ObjectInfo, error) {
+	want := info.Digest
 	for attempt := 0; ; attempt++ {
-		if b, ok := s.artCache.get(e.Digest); ok {
-			return b, e, nil
-		}
 		b, got, err := s.readArt(ctx, name, want)
 		if err == nil {
-			s.artCache.add(got.Digest, b)
 			return b, got, nil
 		}
 		if attempt > 0 || (!errors.Is(err, errArtMoved) && !errors.Is(err, events.ErrObjectNotFound)) {
-			return nil, objindex.Entry{}, err
+			return nil, events.ObjectInfo{}, err
 		}
-		if name, e, err = s.chooseArt(ctx, kind, uid, t, size); err != nil {
-			return nil, objindex.Entry{}, err
+		if name, _, err = s.chooseArt(ctx, kind, uid, t, size); err != nil {
+			return nil, events.ObjectInfo{}, err
 		}
 		want = ""
 	}
@@ -291,32 +296,32 @@ func (s *Server) artBytes(ctx context.Context, kind mediakind.Kind, uid string, 
 // readArt reads name whole. With want set, an object whose digest is not
 // want is errArtMoved; either way the bytes must hash to the digest the
 // store reported.
-func (s *Server) readArt(ctx context.Context, name, want string) ([]byte, objindex.Entry, error) {
+func (s *Server) readArt(ctx context.Context, name, want string) ([]byte, events.ObjectInfo, error) {
 	rctx, cancel := context.WithTimeout(ctx, artReadTimeout)
 	defer cancel()
 	info, rc, err := s.opts.Artwork.Get(rctx, name)
 	if err != nil {
-		return nil, objindex.Entry{}, err
+		return nil, events.ObjectInfo{}, err
 	}
 	defer func() { _ = rc.Close() }()
 	if want != "" && info.Digest != want {
-		return nil, objindex.Entry{}, fmt.Errorf("%w: %s is %s, not %s", errArtMoved, name, info.Digest, want)
+		return nil, events.ObjectInfo{}, fmt.Errorf("%w: %s is %s, not %s", errArtMoved, name, info.Digest, want)
 	}
 	b, err := io.ReadAll(io.LimitReader(rc, events.ArtworkMaxImageBytes+1))
 	if err != nil {
 		if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 			if ctx.Err() != nil {
-				return nil, objindex.Entry{}, ctx.Err() // the request's own end, not a stall
+				return nil, events.ObjectInfo{}, ctx.Err() // the request's own end, not a stall
 			}
-			return nil, objindex.Entry{}, fmt.Errorf("%w: reading %s stalled: %w", errArtMoved, name, err)
+			return nil, events.ObjectInfo{}, fmt.Errorf("%w: reading %s stalled: %w", errArtMoved, name, err)
 		}
-		return nil, objindex.Entry{}, fmt.Errorf("ui: read %s: %w", name, err)
+		return nil, events.ObjectInfo{}, fmt.Errorf("ui: read %s: %w", name, err)
 	}
 	if len(b) > events.ArtworkMaxImageBytes {
-		return nil, objindex.Entry{}, fmt.Errorf("ui: %s is over %d bytes", name, events.ArtworkMaxImageBytes)
+		return nil, events.ObjectInfo{}, fmt.Errorf("ui: %s is over %d bytes", name, events.ArtworkMaxImageBytes)
 	}
 	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != info.Digest {
-		return nil, objindex.Entry{}, fmt.Errorf("%w: %s's bytes do not hash to %s", errArtMoved, name, info.Digest)
+		return nil, events.ObjectInfo{}, fmt.Errorf("%w: %s's bytes do not hash to %s", errArtMoved, name, info.Digest)
 	}
-	return b, artEntryOf(info), nil
+	return b, info, nil
 }

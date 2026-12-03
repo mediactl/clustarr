@@ -82,7 +82,7 @@ func TestLibraryStreamCarriesArtEventsForItsPage(t *testing.T) {
 	arrival := libMovie("default", "arrival", "Arrival", 0, nil)
 	opts := libraryOpts(t, "default", arrival)
 	opts.Artwork = store
-	s := newSyncedArtServer(t, opts)
+	s := newArtServer(t, opts)
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 
@@ -101,7 +101,7 @@ func TestLibraryStreamCarriesArtEventsForItsPage(t *testing.T) {
 // W4.109); a malformed key, no key and more than 16 keys are 400.
 func TestArtEventsStreamOnlyTheAskedKeys(t *testing.T) {
 	store := newArtStore(t)
-	s := newSyncedArtServer(t, ui.Options{Artwork: store})
+	s := newArtServer(t, ui.Options{Artwork: store})
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 

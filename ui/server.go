@@ -35,7 +35,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/events"
-	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
@@ -185,10 +184,13 @@ type Options struct {
 	// keeps the one it has until the script at its URL changes.
 	ServiceWorker bool
 
-	// ArtCacheBytes bounds the digest-keyed byte cache /art serves from
-	// (artwork design §B.8 as amended 2026-10-07); 0 disables it. cmd/ui's
-	// --art-cache-bytes sets it, DefaultArtCacheBytes by default.
-	ArtCacheBytes int64
+	// ArtworkPublicURL is the public host of the artwork bucket, as the
+	// manager is given it (objectStorage.publicURL; cmd/ui's
+	// --artwork-public-url or CLUSTARR_S3_PUBLIC_URL). With it set /art
+	// answers a redirect to the stored image there instead of reading and
+	// sending it, and the pairing list (plex.CompactPostersPath) has its
+	// renditions to pair; "" has /art read the blob per request.
+	ArtworkPublicURL string
 
 	// MetadataSearch asks catalog's metadata gateway to search one kind
 	// by title (Add New, 2026-09-29). cmd/ui binds it to
@@ -369,20 +371,9 @@ type Server struct {
 	// addSearchTimeout bounds one Add New metadata search.
 	addSearchTimeout time.Duration
 
-	// artIndex is the read-only index of Options.Artwork's bucket /art
-	// chooses from, kept by one watch (pkg/events/objindex); nil without
-	// Artwork.
-	artIndex *objindex.Index
-
-	// artCache holds whole artwork objects by digest, ArtCacheBytes of them.
-	artCache *artCache
-
-	// artUnreadable is the overlays /art could not read and passes over.
+	// artUnreadable is the overlays /art could not read and passes over: a
+	// bounded set of digests, not library data.
 	artUnreadable unreadableArt
-
-	// artEvents turns artIndex's changes into SSE art events; nil without
-	// Artwork.
-	artEvents *artEvents
 
 	// settingsForms are the settings kinds' forms as the data service
 	// served them, by slug (servedForm).
@@ -398,11 +389,6 @@ type Server struct {
 	join joinGate
 }
 
-// DefaultArtCacheBytes is --art-cache-bytes' default: 64 MiB of artwork kept
-// in memory by digest, inside the ui's 256 MiB limit (split spec §3.6 as
-// amended 2026-10-07).
-const DefaultArtCacheBytes = 64 << 20
-
 // NewServer builds a Server from opts and logs [authWarning] through the
 // logger ctx carries. Construction never fails and never touches the
 // network; call [Server.Handler] to get something an http.Server (or
@@ -411,9 +397,7 @@ const DefaultArtCacheBytes = 64 << 20
 // ctx is not retained on the struct: CLAUDE.md's logging invariant is that
 // the logger travels in the context, never on a struct, and the warning is
 // the one line this service logs outside a request. Everything else logs
-// through logging.FromContext(r.Context()). With Options.Artwork set, ctx
-// also bounds the artwork index's watch, started here and stopped when ctx
-// ends ([Run] cancels it on shutdown).
+// through logging.FromContext(r.Context()).
 func NewServer(ctx context.Context, opts Options) *Server {
 	ctx = logging.Subsystem(ctx, "ui")
 	if opts.DataReady == nil {
@@ -429,17 +413,8 @@ func NewServer(ctx context.Context, opts Options) *Server {
 	s := &Server{
 		opts:             opts,
 		searchArt:        newSearchArt(opts.ArtSigningKey),
-		addSearchTimeout: defaultAddSearchTimeout, artCache: newArtCache(opts.ArtCacheBytes),
-		liveTV: newLiveTVStore(opts.LiveTV), now: time.Now,
-	}
-	if opts.Artwork != nil {
-		// One read-only watch per process (artwork design §B.8 as amended
-		// 2026-10-07): /art chooses from it, and the SSE art event follows
-		// its changes.
-		s.artIndex = objindex.New(opts.Artwork)
-		s.artEvents = newArtEvents(s.artIndex)
-		go s.artEvents.run(ctx)
-		go func() { _ = s.artIndex.Run(ctx) }()
+		addSearchTimeout: defaultAddSearchTimeout,
+		liveTV:           newLiveTVStore(opts.LiveTV), now: time.Now,
 	}
 	return s
 }

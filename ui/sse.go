@@ -79,7 +79,7 @@ func (s *Server) handleArtEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		asked[k] = true
 	}
-	if s.artEvents == nil {
+	if s.opts.Artwork == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -88,28 +88,23 @@ func (s *Server) handleArtEvents(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	// Subscribed before the headers go out, so a change made once the
-	// client holds the response is on the channel: until 2026-11-10 the
-	// stream subscribed after its first flush, and a Put landing between
-	// the two was never relayed (TestArtEventsStreamOnlyTheAskedKeys read
-	// nothing until its deadline beside a concurrent compile).
-	art, unsubscribe := s.artEvents.subscribe()
-	defer unsubscribe()
+	// Watched before the headers go out, so a change made once the client
+	// holds the response is on the channel: until 2026-11-10 the stream
+	// subscribed after its first flush, and a Put landing between the two
+	// was never relayed. The watch is the stream's own, for its asked keys.
+	ctx := r.Context()
+	art := s.watchArt(ctx, func(key string) bool { return asked[key] })
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	ctx := r.Context()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case e := <-art:
-			if !asked[e.Key] {
-				continue
-			}
 			if !writeArtEvent(w, e) {
 				return
 			}

@@ -31,7 +31,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -231,22 +230,10 @@ func (c *countingStore) asked() []string {
 	return slices.Clone(c.infoNames)
 }
 
-// unsyncedStore is a store whose Watch never replays, so the ui's artwork
-// index never syncs and /art must ask the store.
-type unsyncedStore struct{ *countingStore }
-
-func (unsyncedStore) Watch(ctx context.Context, _ ...events.WatchOption) (<-chan events.ObjectEvent, error) {
-	return make(chan events.ObjectEvent), nil
-}
-
-// newSyncedArtServer is NewServer over store, once its artwork index has
-// replayed the bucket.
-func newSyncedArtServer(t *testing.T, opts ui.Options) *ui.Server {
+// newArtServer is NewServer over opts.
+func newArtServer(t *testing.T, opts ui.Options) *ui.Server {
 	t.Helper()
-	s := ui.NewServer(t.Context(), opts)
-	require.Eventually(t, func() bool { return ui.ArtIndexSyncedForTest(s) }, 10*time.Second, 10*time.Millisecond,
-		"the artwork index never synced")
-	return s
+	return ui.NewServer(t.Context(), opts)
 }
 
 func posterKey(kind mediakind.Kind, uid types.UID, variant string) string {
@@ -263,30 +250,110 @@ func getArt(s *ui.Server, path string, header ...string) *httptest.ResponseRecor
 	return rec
 }
 
-// TestArt304MakesNoStoreCalls: with the index synced, a matching
-// If-None-Match answers 304 from the index alone. /art used to Get the whole
-// object -- a direct get plus an ordered consumer created and deleted -- before
-// it checked the header (artwork design §B.8 as amended 2026-10-07).
-func TestArt304MakesNoStoreCalls(t *testing.T) {
+// TestArt304ReadsNoBlob: a matching If-None-Match answers 304 from one Info
+// (the digest the ETag names) and never reads the blob.
+func TestArt304ReadsNoBlob(t *testing.T) {
 	store := &countingStore{ObjectStore: newArtStore(t)}
 	info := putArt(t, store.ObjectStore, posterKey(mediakind.Movie, "u1", events.ArtworkVariantOriginal), "image/png", "png")
-	s := newSyncedArtServer(t, ui.Options{Artwork: store})
+	s := newArtServer(t, ui.Options{Artwork: store, ArtworkPublicURL: "https://s3.example"})
 
-	rec := getArt(s, "/art/movie/u1/poster", "If-None-Match", `"`+info.Digest+`"`)
-	require.Equal(t, http.StatusNotModified, rec.Code)
-	require.Equal(t, `"`+info.Digest+`"`, rec.Header().Get("ETag"))
-	require.Zero(t, store.gets.Load()+store.infos.Load(), "a 304 must cost no store call")
+	for _, public := range []bool{true, false} {
+		if !public {
+			s = newArtServer(t, ui.Options{Artwork: store})
+		}
+		rec := getArt(s, "/art/movie/u1/poster", "If-None-Match", `"`+info.Digest+`"`)
+		require.Equal(t, http.StatusNotModified, rec.Code)
+		require.Equal(t, `"`+info.Digest+`"`, rec.Header().Get("ETag"))
+		require.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+		require.Empty(t, rec.Body.String())
+	}
+	require.Zero(t, store.gets.Load(), "a 304 reads no blob")
+}
+
+// TestArtRedirectsToThePublicHost: with the public URL known and no
+// conversion asked, /art answers a 302 to the chosen blob at that host --
+// the overlay's when there is one -- under the route's ETag and
+// Cache-Control, and reads no blob.
+func TestArtRedirectsToThePublicHost(t *testing.T) {
+	store := &countingStore{ObjectStore: newArtStore(t)}
+	putArt(t, store.ObjectStore, posterKey(mediakind.Movie, "u1", events.ArtworkVariantOriginal), "image/jpeg", "original")
+	overlay := putArt(t, store.ObjectStore, posterKey(mediakind.Movie, "u1", events.ArtworkVariantOverlay), "image/jpeg", "overlay")
+	original2 := putArt(t, store.ObjectStore, posterKey(mediakind.Series, "u2", events.ArtworkVariantOriginal), "image/webp", "webp-bytes")
+	s := newArtServer(t, ui.Options{Artwork: store, ArtworkPublicURL: "https://s3.example/"})
+
+	rec := getArt(s, "/art/movie/u1/poster?v="+overlay.Digest)
+	require.Equal(t, http.StatusFound, rec.Code)
+	require.NotEmpty(t, overlay.Blob)
+	require.Equal(t, events.ArtworkURL("https://s3.example", overlay.Blob), rec.Header().Get("Location"))
+	require.Equal(t, `"`+overlay.Digest+`"`, rec.Header().Get("ETag"))
+	require.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
+
+	rec = getArt(s, "/art/movie/u1/poster")
+	require.Equal(t, http.StatusFound, rec.Code)
+	require.Equal(t, "no-cache", rec.Header().Get("Cache-Control"), "no ?v: the target moves with the poster")
+
+	// An overlay fallback: a series with only its original is sent there.
+	rec = getArt(s, "/art/series/u2/poster")
+	require.Equal(t, http.StatusFound, rec.Code)
+	require.Equal(t, events.ArtworkURL("https://s3.example", original2.Blob), rec.Header().Get("Location"))
+
+	require.Equal(t, http.StatusNotFound, getArt(s, "/art/movie/none/poster").Code)
+	require.Zero(t, store.gets.Load(), "a redirect reads no blob")
+}
+
+// TestArtProxiesWithoutAPublicURL: with none, the blob is read per request,
+// kept nowhere -- two requests, two reads -- and sent with the route's ETag.
+func TestArtProxiesWithoutAPublicURL(t *testing.T) {
+	store := &countingStore{ObjectStore: newArtStore(t)}
+	info := putArt(t, store.ObjectStore, posterKey(mediakind.Movie, "u6", events.ArtworkVariantOriginal), "image/png", strings.Repeat("s", 100))
+	s := newArtServer(t, ui.Options{Artwork: store})
+
+	for range 2 {
+		rec := getArt(s, "/art/movie/u6/poster")
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, strings.Repeat("s", 100), rec.Body.String())
+		require.Equal(t, `"`+info.Digest+`"`, rec.Header().Get("ETag"))
+		require.Empty(t, rec.Header().Get("Location"))
+	}
+	require.Equal(t, int32(2), store.gets.Load(), "nothing is kept between requests")
+}
+
+// TestArtConvertsWebPPerRequestEvenWithAPublicURL: nowebp asked of a WebP is
+// answered by a read and a conversion, not a redirect to the WebP; the same
+// WebP without nowebp is a redirect; a JPEG under nowebp is a redirect too.
+func TestArtConvertsWebPPerRequestEvenWithAPublicURL(t *testing.T) {
+	store := &countingStore{ObjectStore: newArtStore(t)}
+	webp := putFixture(t, store.ObjectStore, "w1", catalogv1.ImageTypeFanart, "fanart-8x4.webp", "image/webp")
+	jpg := putArt(t, store.ObjectStore, events.ArtworkKey(commonv1.MediaKindMovie, "j1", string(catalogv1.ImageTypeFanart), events.ArtworkVariantOriginal),
+		"image/jpeg", "jpeg-bytes")
+	s := newArtServer(t, ui.Options{Artwork: store, ArtworkPublicURL: "https://s3.example"})
+
+	rec := getArt(s, "/art/movie/w1/fanart?nowebp=1")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "image/jpeg", rec.Header().Get("Content-Type"))
+	require.Equal(t, `"`+webp.Digest+`-nowebp"`, rec.Header().Get("ETag"))
+	require.Equal(t, int32(1), store.gets.Load())
+	getArt(s, "/art/movie/w1/fanart?nowebp=1")
+	require.Equal(t, int32(2), store.gets.Load(), "converted again, per request")
+
+	rec = getArt(s, "/art/movie/w1/fanart")
+	require.Equal(t, http.StatusFound, rec.Code)
+	require.Equal(t, events.ArtworkURL("https://s3.example", webp.Blob), rec.Header().Get("Location"))
+
+	rec = getArt(s, "/art/movie/j1/fanart?nowebp=1")
+	require.Equal(t, http.StatusFound, rec.Code)
+	require.Equal(t, events.ArtworkURL("https://s3.example", jpg.Blob), rec.Header().Get("Location"))
+	require.Equal(t, int32(2), store.gets.Load())
 }
 
 // TestArtSkipsOverlayForKindsWithoutOverlays: only movie and series posters
-// can have an overlay (artwork design §B.3); with no synced index, an artist
-// poster asks the store for its original alone, while a movie poster asks
-// for the overlay first.
+// can have an overlay (artwork design §B.3); an artist poster asks the store
+// for its original alone, while a movie poster asks for the overlay first.
 func TestArtSkipsOverlayForKindsWithoutOverlays(t *testing.T) {
 	inner := &countingStore{ObjectStore: newArtStore(t)}
 	putArt(t, inner.ObjectStore, posterKey(mediakind.Artist, "u2", events.ArtworkVariantOriginal), "image/jpeg", "artist")
 	putArt(t, inner.ObjectStore, posterKey(mediakind.Movie, "u3", events.ArtworkVariantOriginal), "image/jpeg", "movie")
-	s := ui.NewServer(t.Context(), ui.Options{Artwork: unsyncedStore{inner}})
+	s := newArtServer(t, ui.Options{Artwork: inner})
 
 	rec := getArt(s, "/art/artist/u2/poster")
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -301,52 +368,6 @@ func TestArtSkipsOverlayForKindsWithoutOverlays(t *testing.T) {
 		posterKey(mediakind.Movie, "u3", events.ArtworkVariantOverlay),
 		posterKey(mediakind.Movie, "u3", events.ArtworkVariantOriginal),
 	}, inner.asked(), "a movie poster looks for its overlay first")
-}
-
-// TestArtMissWithUnsyncedIndexAsksTheStore: an unsynced index never makes a
-// miss authoritative -- an object the index has not seen is served from the
-// store -- while a synced index's miss is a 404 with no store call.
-func TestArtMissWithUnsyncedIndexAsksTheStore(t *testing.T) {
-	inner := &countingStore{ObjectStore: newArtStore(t)}
-	putArt(t, inner.ObjectStore, posterKey(mediakind.Movie, "u4", events.ArtworkVariantOriginal), "image/jpeg", "unseen")
-	s := ui.NewServer(t.Context(), ui.Options{Artwork: unsyncedStore{inner}})
-	require.False(t, ui.ArtIndexSyncedForTest(s))
-
-	rec := getArt(s, "/art/movie/u4/poster")
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.Equal(t, "unseen", rec.Body.String())
-	require.Positive(t, inner.infos.Load(), "the unsynced index's miss went to the store")
-
-	synced := &countingStore{ObjectStore: newArtStore(t)}
-	ss := newSyncedArtServer(t, ui.Options{Artwork: synced})
-	require.Equal(t, http.StatusNotFound, getArt(ss, "/art/movie/u5/poster").Code)
-	require.Zero(t, synced.gets.Load()+synced.infos.Load(), "a synced index's miss is authoritative")
-}
-
-// TestArtServesFromTheDigestCache: the second request for one digest makes
-// no Get; an object larger than a quarter of the cache is served but not kept.
-func TestArtServesFromTheDigestCache(t *testing.T) {
-	store := &countingStore{ObjectStore: newArtStore(t)}
-	small := putArt(t, store.ObjectStore, posterKey(mediakind.Movie, "u6", events.ArtworkVariantOriginal), "image/png",
-		strings.Repeat("s", 100))
-	putArt(t, store.ObjectStore, posterKey(mediakind.Movie, "u7", events.ArtworkVariantOriginal), "image/png",
-		strings.Repeat("l", 300))
-	s := newSyncedArtServer(t, ui.Options{Artwork: store, ArtCacheBytes: 1024})
-
-	for range 2 {
-		rec := getArt(s, "/art/movie/u6/poster")
-		require.Equal(t, http.StatusOK, rec.Code)
-		require.Equal(t, strings.Repeat("s", 100), rec.Body.String())
-		require.Equal(t, `"`+small.Digest+`"`, rec.Header().Get("ETag"))
-	}
-	require.Equal(t, int32(1), store.gets.Load(), "the second request for one digest is served from the cache")
-
-	for range 2 {
-		rec := getArt(s, "/art/movie/u7/poster")
-		require.Equal(t, http.StatusOK, rec.Code)
-		require.Len(t, rec.Body.String(), 300)
-	}
-	require.Equal(t, int32(3), store.gets.Load(), "an object over a quarter of the cache is read every time")
 }
 
 // overwritingStore's first Get returns a reader that, after 128 KiB, Puts
@@ -411,7 +432,7 @@ func TestArtServesWholeBytesOfAnObjectOverwrittenMidRead(t *testing.T) {
 	require.NoError(t, err)
 	replacement := bytes.Repeat([]byte{0xCD}, 1<<10)
 
-	s := newSyncedArtServer(t, ui.Options{Artwork: &overwritingStore{ObjectStore: store, t: t, replacement: replacement}})
+	s := newArtServer(t, ui.Options{Artwork: &overwritingStore{ObjectStore: store, t: t, replacement: replacement}})
 
 	rec := getArt(s, "/art/movie/u8/poster")
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -449,7 +470,7 @@ func TestArtServesTheOriginalForAnOverlayItCannotRead(t *testing.T) {
 	_, err := store.ObjectStore.Info(t.Context(), overlayKey)
 	require.NoError(t, err, "the record stands: the overlay still looks present")
 
-	s := newSyncedArtServer(t, ui.Options{Artwork: store, ArtCacheBytes: 1 << 20})
+	s := newArtServer(t, ui.Options{Artwork: store})
 
 	rec1 := getArt(s, "/art/series/u9/poster?v="+overlay.Digest)
 	require.Equal(t, http.StatusOK, rec1.Code)
@@ -462,5 +483,5 @@ func TestArtServesTheOriginalForAnOverlayItCannotRead(t *testing.T) {
 	rec2 := getArt(s, "/art/series/u9/poster?v="+overlay.Digest)
 	require.Equal(t, http.StatusOK, rec2.Code)
 	require.Equal(t, "the poster", rec2.Body.String())
-	require.Equal(t, tried, store.gets.Load(), "the overlay is passed over, and the original is cached")
+	require.Equal(t, tried+1, store.gets.Load(), "the overlay is passed over: one read, of the original")
 }

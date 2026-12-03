@@ -212,7 +212,8 @@ func (s *Server) routes() http.Handler {
 			PhotoURL:       plexPhotoURL(s.searchArt),
 			ArtContentType: s.artContentType,
 			// The compact rendition /art serves at ?size=compact, for the
-			// pairing list (plex.CompactPostersPath).
+			// pairing list (plex.CompactPostersPath), read from a poster's
+			// own renditions.
 			Compact: s.compactArt,
 		}))
 	}
