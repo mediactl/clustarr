@@ -463,6 +463,30 @@
             "serverURL": { "type": "string", "pattern": "^$|^https?://", "description": "The Plex server. Empty is the subchart's Plex Service on 32400." }
           }
         },
+        "notifications": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The manager posts the library events that match a rule to a webhook whose address is in a Secret (--notify-secret, --notify-secret-key, --notify-rule). Off unless enabled and secretName is set.",
+          "properties": {
+            "enabled": { "type": "boolean", "description": "Post matching library events; needs secretName." },
+            "secretName": { "type": "string", "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "description": "The Secret, in the release namespace, that holds the webhook address." },
+            "secretKey": { "type": "string", "minLength": 1, "description": "The Secret's key holding the address." },
+            "rules": {
+              "type": "array",
+              "description": "The events to post.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "event"],
+                "properties": {
+                  "kind": { "type": "string", "pattern": "^[A-Za-z]+$", "description": "The library kind (MediaFile, Episode, Album, Book, Audiobook, Issue)." },
+                  "event": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "description": "The event's name in the library registry (transcode-phase, subtitles-phase, download-phase, has-file)." },
+                  "new": { "type": "string", "pattern": "^[^=/]*$", "description": "The value the column moved to; empty or absent is any move." }
+                }
+              }
+            }
+          }
+        },
         "intelWorkLease": {
           "type": "string",
           "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",

@@ -53,3 +53,23 @@ func TestLibrarySubjectsAndMsgIDs(t *testing.T) {
 	assert.Equal(t, "library/Episode/relist/42", events.MsgIDForLibraryRelist("Episode", 42))
 	assert.NotEqual(t, events.MsgIDForLibraryChange("Episode", 42), events.MsgIDForLibraryChange("Album", 42))
 }
+
+// TestLibraryEventSubjectsAndMsgIDs: an event's subject has four tokens, so
+// the notifier's filter takes it and never a kind's change subject, and the
+// stream carries it.
+func TestLibraryEventSubjectsAndMsgIDs(t *testing.T) {
+	subject := events.LibraryEventSubject("MediaFile", "transcode-phase")
+	assert.Equal(t, "clustarr.library.mediafile.transcode-phase", subject)
+	assert.True(t, events.SubjectMatches(events.FilterLibraryEvents, subject))
+	assert.False(t, events.SubjectMatches(events.FilterLibraryEvents, events.LibrarySubject("MediaFile")))
+	s, ok := events.Default().StreamForSubject(subject)
+	require.True(t, ok)
+	assert.Equal(t, events.StreamLibrary, s.Name)
+	assert.Equal(t, "library/Episode/event/42", events.MsgIDForLibraryEvent("Episode", 42))
+	assert.NotEqual(t, events.MsgIDForLibraryChange("Episode", 42), events.MsgIDForLibraryEvent("Episode", 42))
+	c, ok := events.Default().Consumer(events.ConsumerNotifyLibrary)
+	require.True(t, ok)
+	assert.Equal(t, events.StreamLibrary, c.Stream)
+	assert.Equal(t, []string{events.FilterLibraryEvents}, c.Filters)
+	require.NoError(t, events.Default().Validate())
+}

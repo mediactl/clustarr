@@ -47,6 +47,7 @@ import (
 	"github.com/mediactl/clustarr/app/grab/controller/downloadclient"
 	idxclients "github.com/mediactl/clustarr/app/indexer/clients"
 	livetvmanager "github.com/mediactl/clustarr/app/livetv/manager"
+	"github.com/mediactl/clustarr/app/notify"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/childsync"
 	remediationmanager "github.com/mediactl/clustarr/app/remediation/manager"
@@ -158,6 +159,15 @@ type Options struct {
 	PlexAPIURL    string
 	PlexServerURL string
 
+	// NotifySecret is --notify-secret: the Secret in --namespace whose
+	// NotifySecretKey (--notify-secret-key) holds the webhook's address the
+	// notifier posts library events to (app/notify). Empty, or with no
+	// --notify-rule, posts nothing and no consumer reads the events.
+	// NotifyRules are the --notify-rule values, "<kind>/<event>[=<new value>]".
+	NotifySecret    string
+	NotifySecretKey string
+	NotifyRules     []string
+
 	CardigannDefinitionsDir string
 	CardigannBundled        bool
 	TraktBaseURL            string
@@ -260,6 +270,7 @@ func DefaultOptions() Options {
 	o.CardigannBundled = true
 	o.FacadeAPIKeySecret = DefaultFacadeAPIKeySecret
 	o.PlexTokenSecret = DefaultPlexTokenSecret
+	o.NotifySecretKey = DefaultNotifySecretKey
 	o.RemediationConcurrency = remediation.DefaultConcurrency
 	o.RemediationBulkWritesPerSecond = remediation.DefaultBulkWritesPerSecond
 	o.AuditPeriod = remediation.DefaultAuditPeriod
@@ -308,6 +319,12 @@ func (o Options) Validate() error {
 		if strings.TrimSpace(req.value) == "" {
 			errs = append(errs, fmt.Errorf("%s is required", req.flag))
 		}
+	}
+	if _, err := notify.ParseRules(o.NotifyRules); err != nil {
+		errs = append(errs, fmt.Errorf("--notify-rule: %w", err))
+	}
+	if o.NotifySecret != "" && strings.TrimSpace(o.NotifySecretKey) == "" {
+		errs = append(errs, errors.New("--notify-secret-key is required with --notify-secret"))
 	}
 	for _, l := range []struct{ flag, key string }{
 		{"--gpu-node-label-nvidia", o.NodeLabelNVIDIA}, {"--gpu-node-label-intel", o.NodeLabelIntel},

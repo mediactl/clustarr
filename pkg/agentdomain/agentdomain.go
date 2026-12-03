@@ -197,6 +197,7 @@ func Fixed() map[string]string {
 		events.ConsumerIntakeScan:          "manager: the leader-only scan intake, acked after the scan applier writes (app/intake, ADR-0019 §8.4)",
 		events.ConsumerTaskEvents:          "manager: the leader-only advisory intake, nak and term advisories to delivery state (app/intake/advisory, ADR-0019 §8.2)",
 		events.ConsumerCatalogHistory:      "manager: the leader-only history sink, domain events to Kubernetes Events (app/catalog/worker/history, ADR-0019 §7.7)",
+		events.ConsumerNotifyLibrary:       "manager: the leader-only notifier, library events matching a rule to a webhook (app/notify)",
 		events.ConsumerDLQProjector:        "manager: the leader-only DLQ projector, shared with the advisory intake's second net (app/catalog/worker/history, ADR-0019 §8.5)",
 	}
 }

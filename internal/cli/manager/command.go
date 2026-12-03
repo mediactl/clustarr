@@ -167,6 +167,14 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.StringVar(&d.PlexServerURL, "plex-server-url", d.PlexServerURL,
 		"The Plex server (cluster-plex's Plex Service, http://<name>.<namespace>.svc:32400), asked for its "+
 			"identity and its libraries' content ratings and labels by the PlexUser reconciler.")
+	fs.StringVar(&d.NotifySecret, "notify-secret", d.NotifySecret,
+		"Secret in --namespace whose --notify-secret-key holds the webhook address the notifier posts library "+
+			"events to (a JSON body {kind, namespace, name, event, old, new, version, at}). Empty posts nothing.")
+	fs.StringVar(&d.NotifySecretKey, "notify-secret-key", d.NotifySecretKey,
+		"Key of the webhook's address in --notify-secret.")
+	fs.StringArrayVar(&d.NotifyRules, "notify-rule", d.NotifyRules,
+		"A library event to post, \"<kind>/<event>[=<new value>]\", e.g. MediaFile/transcode-phase=Failed; "+
+			"without a value, any move of the column. Repeat for more. With no rule nothing is posted.")
 	fs.StringVar(&d.TraktBaseURL, "trakt-base-url", cli.EnvOr(cli.EnvTraktBaseURL, d.TraktBaseURL),
 		"Trakt API the ImportList controller's device-code flow reaches; the import agent's syncs must name "+
 			"the same host. Empty is https://api.trakt.tv. Defaults to $"+cli.EnvTraktBaseURL+".")
