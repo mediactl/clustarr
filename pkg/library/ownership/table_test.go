@@ -97,13 +97,18 @@ func TestEverySchemaPathHasAnOwner(t *testing.T) {
 	tab := ownership.Default()
 	files, err := filepath.Glob("../schemas/*.yaml")
 	require.NoError(t, err)
-	require.Len(t, files, 6)
+	require.Len(t, files, 11)
+	declared := 0
 	for _, file := range files {
 		raw, err := os.ReadFile(file)
 		require.NoError(t, err)
 		var crd apiextensionsv1.CustomResourceDefinition
 		require.NoError(t, yaml.Unmarshal(raw, &crd))
 		kind := crd.Spec.Names.Kind
+		if len(tab.Rules(kind)) == 0 {
+			continue // the five declared kinds (ADR-0030) have no table: static ownership is not built for them
+		}
+		declared++
 		root := crd.Spec.Versions[0].Schema.OpenAPIV3Schema
 		for _, top := range []string{"spec", "status"} {
 			s := root.Properties[top]
@@ -113,6 +118,7 @@ func TestEverySchemaPathHasAnOwner(t *testing.T) {
 			}
 		}
 	}
+	require.Equal(t, len(tab.Kinds()), declared, "every kind the table declares has a schema")
 }
 
 // TestTheTableIsWellFormed: no kind names one path twice, a rule's shares

@@ -21,7 +21,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,109 +32,73 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	libstore "github.com/mediactl/clustarr/pkg/library"
 )
 
-// ADR-0030 moves the declared item kinds -- Movie, Series, Artist, Author
+// ADR-0030 moved the declared item kinds -- Movie, Series, Artist, Author
 // and Comic -- from custom resources into rows of the library store. Every
-// read of a whole item kind goes through one helper (eachItem), which
-// reads the manager's cache while a kind is a custom resource and the
-// store's rows once it is one, so the service answers alike either way.
-// Until the flip, the test makes the five rows itself: it adds their CRDs
-// to the store's kinds, and the manager's client (readwrite) then keeps
-// them as rows.
-
-// declaredCRDs are the five kinds' CRD files, as make manifests writes them.
-var declaredCRDs = []string{"movies", "series", "artists", "authors", "comics"}
-
-// schemasWithTheDeclared are the build's library kinds and the five.
-func schemasWithTheDeclared(t *testing.T) libstore.Schemas {
-	t.Helper()
-	out, err := libstore.Embedded()
-	require.NoError(t, err)
-	for _, plural := range declaredCRDs {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "config", "crd", "bases", "catalog.clustarr.io_"+plural+".yaml"))
-		require.NoError(t, err)
-		sch, err := libstore.NewSchema(raw)
-		require.NoError(t, err, plural)
-		out[sch.GVK.GroupKind()] = sch
-	}
-	return out
-}
+// read of a whole item kind goes through one helper (eachItem), which reads
+// the store's rows once a kind is one; this test holds that the service
+// answers from the five as rows: the library page, the posters, the
+// audiobooks no author holds, the grabs and the scans' unmatched entries.
 
 func TestTheDeclaredKindsReadAlikeAsRows(t *testing.T) {
-	for _, mode := range []struct {
-		name string
-		rows bool
-	}{{"custom resources", false}, {"rows", true}} {
-		t.Run(mode.name, func(t *testing.T) {
-			var schemas libstore.Schemas
-			if mode.rows {
-				schemas = schemasWithTheDeclared(t)
-			}
-			r := newRigOf(t, true, schemas, "", "")
-			ctx := t.Context()
-			r.declaredLibrary()
+	r := newRigOf(t, true, nil, "", "")
+	ctx := t.Context()
+	r.declaredLibrary()
 
-			// The five are kept where the mode says.
-			var movies catalogv1.MovieList
-			require.NoError(t, r.kube.List(ctx, &movies))
-			if mode.rows {
-				assert.Empty(t, movies.Items, "a row is not on the apiserver")
-			} else {
-				assert.Len(t, movies.Items, 1)
-			}
+	// The five are rows: none is on the apiserver.
+	var movies catalogv1.MovieList
+	require.NoError(t, r.kube.List(ctx, &movies))
+	assert.Empty(t, movies.Items, "a row is not on the apiserver")
 
-			// The library page: each kind carded on its tab.
-			for tab, want := range map[string][]string{
-				"movies": {"heat"}, "tv": {"wire"}, "music": {"miles"}, "books": {"austen"}, "comics": {"saga"},
-			} {
-				assert.Equal(t, want, cardNames(r.query(&pb.QueryLibraryRequest{Tab: tab, PageSize: 10}).GetCards()), tab)
-			}
-
-			// The posters: the movie's and the series', by their uids.
-			var heat catalogv1.Movie
-			var wire catalogv1.Series
-			r.get("heat", &heat)
-			r.get("wire", &wire)
-			posters, err := r.c.Lookup.ListPosters(ctx, &pb.ListPostersRequest{})
-			require.NoError(t, err)
-			var uids []string
-			for _, p := range posters.GetPosters() {
-				uids = append(uids, p.GetUid())
-			}
-			want := []string{string(heat.UID), string(wire.UID)}
-			slices.Sort(want)
-			assert.Equal(t, want, uids)
-
-			// The audiobooks no author holds: the one whose reference names
-			// an author is held.
-			unlinked, err := r.c.Lookup.ListUnlinkedAudiobooks(ctx, &pb.ListUnlinkedAudiobooksRequest{})
-			require.NoError(t, err)
-			var authors []string
-			for _, a := range unlinked.GetAuthors() {
-				authors = append(authors, a.GetName())
-			}
-			assert.Equal(t, []string{"Frank Herbert"}, authors)
-
-			// The grabs: the movie's and the series'.
-			active := r.activity(page(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_ACTIVE, 0, 10)).GetLists()[0].GetDownloads()
-			var grabs []string
-			for _, d := range active {
-				grabs = append(grabs, d.GetDownload().GetId())
-			}
-			assert.Equal(t, []string{"wire-pack", "heat-new"}, grabs, "the oldest grab first")
-
-			// What the scans could not attribute, less the artist's folder.
-			unmatched, err := r.c.Activity.ListUnmatched(ctx, &pb.ListUnmatchedRequest{})
-			require.NoError(t, err)
-			var paths []string
-			for _, e := range unmatched.GetEntries() {
-				paths = append(paths, e.GetFile().GetPath())
-			}
-			assert.Equal(t, []string{"Coltrane"}, paths, "Miles Davis's folder is held")
-		})
+	// The library page: each kind carded on its tab.
+	for tab, want := range map[string][]string{
+		"movies": {"heat"}, "tv": {"wire"}, "music": {"miles"}, "books": {"austen"}, "comics": {"saga"},
+	} {
+		assert.Equal(t, want, cardNames(r.query(&pb.QueryLibraryRequest{Tab: tab, PageSize: 10}).GetCards()), tab)
 	}
+
+	// The posters: the movie's and the series', by their uids.
+	var heat catalogv1.Movie
+	var wire catalogv1.Series
+	r.get("heat", &heat)
+	r.get("wire", &wire)
+	posters, err := r.c.Lookup.ListPosters(ctx, &pb.ListPostersRequest{})
+	require.NoError(t, err)
+	var uids []string
+	for _, p := range posters.GetPosters() {
+		uids = append(uids, p.GetUid())
+	}
+	want := []string{string(heat.UID), string(wire.UID)}
+	slices.Sort(want)
+	assert.Equal(t, want, uids)
+
+	// The audiobooks no author holds: the one whose reference names
+	// an author is held.
+	unlinked, err := r.c.Lookup.ListUnlinkedAudiobooks(ctx, &pb.ListUnlinkedAudiobooksRequest{})
+	require.NoError(t, err)
+	var authors []string
+	for _, a := range unlinked.GetAuthors() {
+		authors = append(authors, a.GetName())
+	}
+	assert.Equal(t, []string{"Frank Herbert"}, authors)
+
+	// The grabs: the movie's and the series'.
+	active := r.activity(page(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_ACTIVE, 0, 10)).GetLists()[0].GetDownloads()
+	var grabs []string
+	for _, d := range active {
+		grabs = append(grabs, d.GetDownload().GetId())
+	}
+	assert.Equal(t, []string{"wire-pack", "heat-new"}, grabs, "the oldest grab first")
+
+	// What the scans could not attribute, less the artist's folder.
+	unmatched, err := r.c.Activity.ListUnmatched(ctx, &pb.ListUnmatchedRequest{})
+	require.NoError(t, err)
+	var paths []string
+	for _, e := range unmatched.GetEntries() {
+		paths = append(paths, e.GetFile().GetPath())
+	}
+	assert.Equal(t, []string{"Coltrane"}, paths, "Miles Davis's folder is held")
 }
 
 // declaredLibrary plants one of each declared kind, with what the pages

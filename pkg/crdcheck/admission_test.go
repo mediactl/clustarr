@@ -28,6 +28,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+
+	"github.com/mediactl/clustarr/pkg/library"
 )
 
 // admissionCase is one object sent to a real apiserver as a server-side
@@ -42,7 +44,6 @@ type admissionCase struct {
 
 var (
 	gvrIndexerProxies = schema.GroupVersionResource{Group: "index.clustarr.io", Version: "v1alpha1", Resource: "indexerproxies"}
-	gvrArtists        = schema.GroupVersionResource{Group: "catalog.clustarr.io", Version: "v1alpha1", Resource: "artists"}
 	gvrTranscodeProfs = schema.GroupVersionResource{Group: "transcode.clustarr.io", Version: "v1alpha1", Resource: "transcodeprofiles"}
 	gvrImportLists    = schema.GroupVersionResource{Group: "catalog.clustarr.io", Version: "v1alpha1", Resource: "importlists"}
 	gvrRootFolders    = schema.GroupVersionResource{Group: "catalog.clustarr.io", Version: "v1alpha1", Resource: "rootfolders"}
@@ -77,7 +78,6 @@ func TestAdmission(t *testing.T) {
 
 	cases := []admissionCase{}
 	cases = append(cases, indexerProxyPortCases()...)
-	cases = append(cases, artistSecondaryTypeCases()...)
 	cases = append(cases, transcodeProfileCases()...)
 	cases = append(cases, importListKindCases()...)
 	cases = append(cases, rootFolderPathCases()...)
@@ -126,10 +126,16 @@ func indexerProxyPortCases() []admissionCase {
 	}
 }
 
-// artistSecondaryTypeCases: MusicBrainz's twelfth secondary release-group
+// TestArtistSecondaryTypes: MusicBrainz's twelfth secondary release-group
 // type, "Field recording", has a CRD token (fieldRecording) like the other
-// eleven; before, a profile could not name it at all.
-func artistSecondaryTypeCases() []admissionCase {
+// eleven; before, a profile could not name it at all. Artist is a row of
+// the library store (ADR-0030), so its schema decides here, not an
+// apiserver: Check is what the store holds a write to.
+func TestArtistSecondaryTypes(t *testing.T) {
+	schemas, err := library.Embedded()
+	require.NoError(t, err)
+	sch := schemas[schema.GroupKind{Group: "catalog.clustarr.io", Kind: "Artist"}]
+	require.NotNil(t, sch)
 	artist := func(secondary ...any) map[string]any {
 		return map[string]any{
 			"apiVersion": "catalog.clustarr.io/v1alpha1",
@@ -141,12 +147,13 @@ func artistSecondaryTypeCases() []admissionCase {
 				"rootFolderRef":     "r",
 				"metadataProfile":   map[string]any{"secondaryTypes": secondary},
 			},
+			"status": map[string]any{},
 		}
 	}
-	return []admissionCase{
-		{"Artist profile accepting fieldRecording is admitted", gvrArtists, artist("studio", "fieldRecording"), ""},
-		{"Artist profile with an unknown secondary type is refused", gvrArtists, artist("Field recording"), "secondaryTypes"},
-	}
+	require.Empty(t, sch.Check(artist("studio", "fieldRecording")), "an artist profile accepting fieldRecording is admitted")
+	errs := sch.Check(artist("Field recording"))
+	require.NotEmpty(t, errs, "an unknown secondary type is refused")
+	require.Contains(t, errs.ToAggregate().Error(), "secondaryTypes")
 }
 
 // transcodeProfile builds a cluster-scoped TranscodeProfile whose spec is the

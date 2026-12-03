@@ -7,12 +7,7 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - artists
-  - authors
-  - comics
-  - movies
   - qualityprofiles
-  - series
   verbs:
   - get
   - list

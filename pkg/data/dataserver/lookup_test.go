@@ -19,6 +19,7 @@ package dataserver_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -29,7 +30,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -48,14 +48,17 @@ import (
 // its name; a parent's children; the files a path's tail names; the items a
 // title is known by; a collection's movies; the posters, a page at a time.
 
-func (r *rig) movieWith(name string, uid types.UID, tmdb int64, md *catalogv1.MovieMetadata) {
+// movieWith makes a Movie and answers its uid, which the store assigns: a
+// row's uid is its own (ADR-0030), never one a test chose.
+func (r *rig) movieWith(name string, tmdb int64, md *catalogv1.MovieMetadata) string {
 	r.t.Helper()
 	m := &catalogv1.Movie{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, UID: uid},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 		Spec:       catalogv1.MovieSpec{TmdbID: tmdb, QualityProfileRef: "hd", RootFolderRef: "movies"},
 	}
 	require.NoError(r.t, r.api.Create(r.t.Context(), m))
 	r.status(m, func() { m.Status.Metadata = md })
+	return string(m.UID)
 }
 
 func lookupOf(t *testing.T, r *rig, req *pb.LookupItemRequest) (*pb.LookupItemResponse, error) {
@@ -66,17 +69,17 @@ func lookupOf(t *testing.T, r *rig, req *pb.LookupItemRequest) (*pb.LookupItemRe
 func TestAnItemIsLookedUpByOneKey(t *testing.T) {
 	r := newRig(t, true, "", "")
 	ctx := t.Context()
-	r.movieWith("matrix", "matrix-uid", 603, &catalogv1.MovieMetadata{
+	matrixUID := r.movieWith("matrix", 603, &catalogv1.MovieMetadata{
 		Title: "The Matrix", Year: 1999, AlternateTitles: []string{"Matrix"},
 		ExternalIDs: map[string]string{"imdb": "tt0133093", "plex": "5d776825880197001ec967c8"},
-		Collection:  &catalogv1.CollectionRef{TmdbID: 2344, Name: "The Matrix Collection", PlexID: "col-1"},
+		Collection:  &catalogv1.CollectionRef{TmdbID: 2344, Name: "The Matrix Collection", PlexID: "5d776825880197001ec96800"},
 	})
-	r.movieWith("reloaded", "reloaded-uid", 604, &catalogv1.MovieMetadata{
+	reloadedUID := r.movieWith("reloaded", 604, &catalogv1.MovieMetadata{
 		Title: "The Matrix Reloaded", Year: 2003, ExternalIDs: map[string]string{"plex": "5d776825880197001ec96700"},
-		Collection: &catalogv1.CollectionRef{TmdbID: 2344, Name: "The Matrix Collection", PlexID: "col-1"},
+		Collection: &catalogv1.CollectionRef{TmdbID: 2344, Name: "The Matrix Collection", PlexID: "5d776825880197001ec96800"},
 	})
 	series := &catalogv1.Series{
-		ObjectMeta: metav1.ObjectMeta{Name: "americans", Namespace: ns, UID: "americans-uid"},
+		ObjectMeta: metav1.ObjectMeta{Name: "americans", Namespace: ns},
 		Spec:       catalogv1.SeriesSpec{TvdbID: 261690, QualityProfileRef: "hd", RootFolderRef: "tv"},
 	}
 	require.NoError(t, r.api.Create(ctx, series))
@@ -103,14 +106,14 @@ func TestAnItemIsLookedUpByOneKey(t *testing.T) {
 	r.file("ep-file", commonv1.MediaKindEpisode, "americans-s01e01", func(*catalogv1.MediaFile) {})
 
 	// By uid, any kind; a store kind's too.
-	got, err := lookupOf(t, r, &pb.LookupItemRequest{Key: &pb.LookupItemRequest_Uid{Uid: "matrix-uid"}})
+	got, err := lookupOf(t, r, &pb.LookupItemRequest{Key: &pb.LookupItemRequest_Uid{Uid: matrixUID}})
 	require.NoError(t, err)
 	assert.Equal(t, "matrix", got.GetMovie().GetId())
 	r.get("americans-s01e02", &ep)
 	got, err = lookupOf(t, r, &pb.LookupItemRequest{Key: &pb.LookupItemRequest_Uid{Uid: string(ep.UID)}, Kind: pb.MediaKind_MEDIA_KIND_EPISODE})
 	require.NoError(t, err)
 	assert.Equal(t, "americans-s01e02", got.GetEpisode().GetId())
-	_, err = lookupOf(t, r, &pb.LookupItemRequest{Key: &pb.LookupItemRequest_Uid{Uid: "matrix-uid"}, Kind: pb.MediaKind_MEDIA_KIND_SERIES})
+	_, err = lookupOf(t, r, &pb.LookupItemRequest{Key: &pb.LookupItemRequest_Uid{Uid: matrixUID}, Kind: pb.MediaKind_MEDIA_KIND_SERIES})
 	assert.Equal(t, codes.NotFound, status.Code(err), "the kind narrows the lookup")
 
 	// By a provider's id.
@@ -145,7 +148,7 @@ func TestAnItemIsLookedUpByOneKey(t *testing.T) {
 	assert.Equal(t, "ep-file", got.GetFile().GetId())
 
 	// A series' episodes, by its uid.
-	kids, err := r.c.Lookup.ListChildren(ctx, &pb.ListChildrenRequest{ParentUid: "americans-uid"})
+	kids, err := r.c.Lookup.ListChildren(ctx, &pb.ListChildrenRequest{ParentUid: string(series.UID)})
 	require.NoError(t, err)
 	require.Len(t, kids.GetEpisodes(), 2)
 	assert.Equal(t, "americans-s01e01", kids.GetEpisodes()[0].GetId())
@@ -177,7 +180,7 @@ func TestAnItemIsLookedUpByOneKey(t *testing.T) {
 	// A collection's movies, by its TMDB id, its Plex id and its name.
 	for _, req := range []*pb.ListCollectionRequest{
 		{Key: &pb.ListCollectionRequest_TmdbId{TmdbId: 2344}},
-		{Key: &pb.ListCollectionRequest_PlexId{PlexId: "col-1"}},
+		{Key: &pb.ListCollectionRequest_PlexId{PlexId: "5d776825880197001ec96800"}},
 		{Key: &pb.ListCollectionRequest_NameKey{NameKey: titles.VideoNorm("The Matrix Collection")}},
 	} {
 		cols, err := r.c.Lookup.ListCollection(ctx, req)
@@ -192,11 +195,13 @@ func TestAnItemIsLookedUpByOneKey(t *testing.T) {
 	page, err := r.c.Lookup.ListPosters(ctx, &pb.ListPostersRequest{PageSize: 2})
 	require.NoError(t, err)
 	require.Len(t, page.GetPosters(), 2)
-	assert.Equal(t, "americans-uid", page.GetPosters()[0].GetUid())
+	uids := []string{matrixUID, reloadedUID, string(series.UID)}
+	slices.Sort(uids)
+	assert.Equal(t, uids[:2], []string{page.GetPosters()[0].GetUid(), page.GetPosters()[1].GetUid()})
 	rest, err := r.c.Lookup.ListPosters(ctx, &pb.ListPostersRequest{PageSize: 2, PageToken: page.GetNextPageToken()})
 	require.NoError(t, err)
 	require.Len(t, rest.GetPosters(), 1)
-	assert.Equal(t, "reloaded-uid", rest.GetPosters()[0].GetUid())
+	assert.Equal(t, uids[2], rest.GetPosters()[0].GetUid())
 	assert.Empty(t, rest.GetNextPageToken())
 }
 
@@ -206,7 +211,7 @@ func TestTheMusicLookups(t *testing.T) {
 	r := newRig(t, true, "", "")
 	ctx := t.Context()
 	artist := &catalogv1.Artist{
-		ObjectMeta: metav1.ObjectMeta{Name: "miles", Namespace: ns, UID: "miles-uid"},
+		ObjectMeta: metav1.ObjectMeta{Name: "miles", Namespace: ns},
 		Spec:       catalogv1.ArtistSpec{MusicBrainzID: "561d854a", QualityProfileRef: "lossless", RootFolderRef: "music"},
 	}
 	require.NoError(t, r.api.Create(ctx, artist))
@@ -227,7 +232,7 @@ func TestTheMusicLookups(t *testing.T) {
 	album("bitches-brew", "Bitches Brew", time.Date(1970, 3, 30, 0, 0, 0, 0, time.UTC))
 	album("kind-of-blue", "Kind of Blue", time.Date(1959, 8, 17, 0, 0, 0, 0, time.UTC))
 
-	kids, err := r.c.Lookup.ListChildren(ctx, &pb.ListChildrenRequest{ParentUid: "miles-uid"})
+	kids, err := r.c.Lookup.ListChildren(ctx, &pb.ListChildrenRequest{ParentUid: string(artist.UID)})
 	require.NoError(t, err)
 	require.Len(t, kids.GetAlbums(), 2)
 	assert.Equal(t, "kind-of-blue", kids.GetAlbums()[0].GetId(), "by release date")

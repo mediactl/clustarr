@@ -71,5 +71,4 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // uncached.
 //
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=overlayprofiles,verbs=get;list;watch
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series,verbs=get;list;watch
 package artwork

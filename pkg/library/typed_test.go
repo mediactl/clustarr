@@ -116,7 +116,12 @@ func TestAFreshMigrationAddsTheTypedColumns(t *testing.T) {
 	for _, sch := range st.Schemas().Sorted() {
 		got := generated(t, st.DB(), sch.Table)
 		cols := append(sch.TypedColumns(), sch.DerivedColumns()...)
-		require.NotEmpty(t, cols, sch.GVK.Kind)
+		if len(cols) == 0 {
+			// The five declared kinds (ADR-0030) get theirs in plan task 16;
+			// until then they have no column, and none is added.
+			assert.Empty(t, got, sch.GVK.Kind)
+			continue
+		}
 		require.Len(t, got, len(cols), sch.GVK.Kind)
 		for _, c := range cols {
 			g, ok := got[c.Name]
@@ -143,7 +148,13 @@ func TestASecondMigrationAltersNothing(t *testing.T) {
 	log := recordAlters(t)
 	dsn := librarytest.Start(t).DSN(t)
 	first := migrate(t, dsn, nil)
-	assert.Equal(t, len(first.Schemas()), log.total(), "one ALTER per kind on a fresh database")
+	withColumns := 0
+	for _, sch := range first.Schemas() {
+		if len(sch.TypedColumns())+len(sch.DerivedColumns()) > 0 {
+			withColumns++ // the five declared kinds have none until plan task 16
+		}
+	}
+	assert.Equal(t, withColumns, log.total(), "one ALTER per kind with columns on a fresh database")
 	before := relfilenode(t, first.DB(), "mediafile")
 	log.reset()
 	second := migrate(t, dsn, nil)

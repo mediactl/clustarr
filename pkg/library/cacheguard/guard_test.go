@@ -61,6 +61,11 @@ func TestTheManagerCacheRefusesALibraryInformer(t *testing.T) {
 		{&catalogv1.Episode{}, &catalogv1.EpisodeList{}},
 		{&catalogv1.Issue{}, &catalogv1.IssueList{}},
 		{&catalogv1.MediaFile{}, &catalogv1.MediaFileList{}},
+		{&catalogv1.Movie{}, &catalogv1.MovieList{}},
+		{&catalogv1.Series{}, &catalogv1.SeriesList{}},
+		{&catalogv1.Artist{}, &catalogv1.ArtistList{}},
+		{&catalogv1.Author{}, &catalogv1.AuthorList{}},
+		{&catalogv1.Comic{}, &catalogv1.ComicList{}},
 	} {
 		gvks, _, err := scheme.ObjectKinds(tc.obj)
 		require.NoError(t, err)
@@ -77,7 +82,7 @@ func TestTheManagerCacheRefusesALibraryInformer(t *testing.T) {
 		refused("List", c.List(ctx, tc.list))
 	}
 
-	_, err = c.GetInformer(ctx, &catalogv1.Movie{})
+	_, err = c.GetInformer(ctx, &catalogv1.RootFolder{})
 	assert.NoError(t, err, "a custom resource's informer is the cache's")
-	assert.NoError(t, c.IndexField(ctx, &catalogv1.Series{}, "spec.x", noIndex))
+	assert.NoError(t, c.IndexField(ctx, &catalogv1.QualityProfile{}, "spec.x", noIndex))
 }

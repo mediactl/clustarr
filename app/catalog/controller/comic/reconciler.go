@@ -94,9 +94,6 @@ type bus interface {
 	Request(ctx context.Context, subject string, in, out any) error
 }
 
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=comics,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=comics/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=comics/finalizers,verbs=update
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=rootfolders,verbs=get;list;watch
 // The Recorder is a k8s.io/client-go/tools/events.EventRecorder, handed in by
 // mgr.GetEventRecorder, and it writes events.k8s.io/v1 -- so events.k8s.io is

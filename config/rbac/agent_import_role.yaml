@@ -14,15 +14,10 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - artists
-  - authors
-  - comics
   - importlists
   - libraryscans
-  - movies
   - qualityprofiles
   - rootfolders
-  - series
   verbs:
   - get
   - list

@@ -13,12 +13,7 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - artists
-  - authors
-  - comics
   - metadataproviders
-  - movies
-  - series
   verbs:
   - get
   - list

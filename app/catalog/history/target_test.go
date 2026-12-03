@@ -364,7 +364,7 @@ func TestResolve_LibraryEvent(t *testing.T) {
 	require.Equal(t, history.Target{Namespace: "media", Name: "heat-2160p", Kind: "MediaFile", APIVersion: "catalog.clustarr.io/v1alpha1"},
 		history.Resolve(envelopeFor(t, event.Ref.Key(), event)))
 
-	unknown := schema.LibraryEvent{Kind: "Movie", Ref: schema.Ref{Namespace: "films", Name: "heat"}, Event: "x"}
+	unknown := schema.LibraryEvent{Kind: "RootFolder", Ref: schema.Ref{Namespace: "films", Name: "heat"}, Event: "x"}
 	require.Equal(t, history.Target{Namespace: "films"}, history.Resolve(envelopeFor(t, unknown.Ref.Key(), unknown)))
 }
 

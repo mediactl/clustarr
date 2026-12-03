@@ -29,14 +29,16 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 )
 
 // libraryOwnerKinds are the kinds whose controllers set an owner reference
 // on a library object: a Series on its Episodes, an Artist on its Albums,
-// an Author on its Books and Audiobooks, a Comic on its Issues. The manager
-// reconciles each, so its cache holds them all; the collector reads the
-// cache for these and no other kind.
+// an Author on its Books and Audiobooks, a Comic on its Issues. Each is a
+// row of the same store as its children (ADR-0030), so the collector asks
+// the store whether an owner is there, and hears of its delete from the
+// kind's change feed; no informer of one exists.
 var libraryOwnerKinds = []schema.GroupVersionKind{
 	catalogv1.GroupVersion.WithKind("Series"),
 	catalogv1.GroupVersion.WithKind("Artist"),
@@ -44,23 +46,39 @@ var libraryOwnerKinds = []schema.GroupVersionKind{
 	catalogv1.GroupVersion.WithKind("Comic"),
 }
 
-// newCollector builds the library's collector on the manager's own cache
-// (ADR-0025, part 4): an owner the cache holds is there without asking the
-// apiserver, and an owner's delete reaches the collector as the event the
-// kind's informer already delivers, so nothing polls. api is the manager's
-// uncached reader, which alone may say an owner is gone.
-func newCollector(mgr ctrl.Manager, store *library.Store, api client.Reader) *readwrite.Collector {
+// newCollector builds the library's collector (ADR-0025, part 4): an
+// owner's delete reaches it as the event the owner kind's change feed
+// delivers, through a durable follower, so nothing polls. api is the
+// manager's uncached reader, which alone may say an owner that is no row is
+// gone; an owner that is a row is asked of the store.
+func newCollector(mgr ctrl.Manager, store *library.Store, api client.Reader, positions libfeed.Positions) *readwrite.Collector {
 	c := &readwrite.Collector{
 		Store: store, Owners: api,
 		OwnerKinds: libraryOwnerKinds, Cache: mgr.GetCache(), Scheme: mgr.GetScheme(),
 	}
 	c.Watch = func(ctx context.Context, gvk schema.GroupVersionKind) error {
-		informer, err := mgr.GetCache().GetInformerForKind(ctx, gvk)
-		if err != nil {
+		sch := store.Schemas().For(gvk)
+		if sch == nil {
+			informer, err := mgr.GetCache().GetInformerForKind(ctx, gvk)
+			if err != nil {
+				return err
+			}
+			_, err = informer.AddEventHandler(ownerEvents(c, gvk))
 			return err
 		}
-		_, err = informer.AddEventHandler(ownerEvents(c, gvk))
-		return err
+		go func() {
+			_ = libfeed.RunDeletes(ctx, libfeed.DeleteOptions{
+				Store: store, Schema: sch, Source: libfeed.DeleteSource("collector", gvk.Kind), Positions: positions,
+				Handle: func(_ context.Context, d libfeed.Deleted) error {
+					c.OwnerDeleted(gvk, d.Key.Namespace, d.Key.Name, d.UID)
+					return nil
+				},
+				// Run sweeps once at its start already; a follow that lost
+				// deletes behind the feed's trim asks for another.
+				Sweep: func(context.Context) error { c.SweepSoon(); return nil },
+			})
+		}()
+		return nil
 	}
 	return c
 }
