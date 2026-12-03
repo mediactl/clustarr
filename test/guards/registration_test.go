@@ -957,3 +957,49 @@ func TestLeaderOnlyRunnablesLiveInTheManager(t *testing.T) {
 	require.GreaterOrEqual(t, sites, 4, "found %d leader-only wiring sites; this guard is not looking where it thinks it is", sites)
 	t.Logf("checked %d leader-only wiring sites", sites)
 }
+
+// TestNoControllerIsRegisteredInALoop (2026-12-02): a controller costs its
+// queue's five goroutines, its start and its workers whatever it does, and
+// the manager registered 29 of its 54 in three loops of one controller per
+// kind -- library delete, metadata refresh, history replay -- for
+// annotations a person sets by hand. One controller serves several kinds
+// through a queue keyed by kind (k8s.KindRequest, k8s.ByKind): a builder's
+// Named inside a for or range statement is the pattern that guard replaced.
+func TestNoControllerIsRegisteredInALoop(t *testing.T) {
+	linked := moduleDirs(depguard.Load(t, mod+"cmd/manager", linuxStatic...))
+	var chains int
+	for p, file := range productionFiles(t) {
+		if !linked[filepath.ToSlash(filepath.Dir(p))] {
+			continue
+		}
+		var stack []ast.Node
+		ast.Inspect(file, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			stack = append(stack, n)
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Named" || !builderChain(sel.X) {
+				return true
+			}
+			chains++
+			for i := len(stack) - 2; i >= 0; i-- { // the nearest enclosing loop or closure decides
+				switch stack[i].(type) {
+				case *ast.FuncLit:
+					return true // a closure runs where it is called; a loop around it is not this one's
+				case *ast.ForStmt, *ast.RangeStmt:
+					t.Errorf("%s: a controller is registered inside a loop; serve the kinds from one controller "+
+						"keyed by kind (k8s.KindRequest, k8s.ByKind)", p)
+					return true
+				}
+			}
+			return true
+		})
+	}
+	require.GreaterOrEqual(t, chains, 20, "found only %d controller builders; this guard is not looking where it thinks it is", chains)
+}

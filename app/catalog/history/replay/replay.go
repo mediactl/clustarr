@@ -43,6 +43,7 @@ import (
 	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/history"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -128,40 +129,53 @@ type Replayer struct {
 // NewReplayer returns a Replayer over d.
 func NewReplayer(d ReplayDeps) *Replayer { return &Replayer{Deps: d} }
 
-// SetupWithManager registers one metadata-only controller per kind in
-// [ReplayKinds]. It is leader-only, like every controller: a replay must
-// happen once, not once per replica.
+// SetupWithManager registers one controller for every kind in
+// [ReplayKinds], its queue keyed by kind and name (k8s.KindRequest): a
+// custom resource's requests from the cache's typed watch of its kind, a
+// library kind's from its change feed. It is leader-only, like every
+// controller: a replay must happen once, not once per replica. Until
+// 2026-12-02 it was one controller per kind, thirteen queues for requests
+// a person makes by hand, and each custom resource kind watched a second
+// time, metadata only.
 func (p *Replayer) SetupWithManager(mgr ctrl.Manager) error {
 	if err := RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return err
 	}
+	b := builder.TypedControllerManagedBy[k8s.KindRequest](mgr).Named("replay")
+	byKind := replayKinds{}
 	for _, gvk := range ReplayKinds {
-		b := ctrl.NewControllerManagedBy(mgr).Named("replay-" + strings.ToLower(gvk.Kind))
-		if sch := p.libSchema(gvk); sch != nil {
+		newObj := func() client.Object { o, _ := mgr.GetScheme().New(gvk); return o.(client.Object) }
+		switch sch := p.libSchema(gvk); {
+		case sch != nil:
 			// A library kind: its requests from its change feed, and those
 			// made while no manager ran from its index (E3).
-			newObj := func() client.Object { o, _ := mgr.GetScheme().New(gvk); return o.(client.Object) }
-			b = b.WatchesRawSource(libfeed.Marked(libfeed.MarkedOptions{
+			b = b.WatchesRawSource(libfeed.MarkedFor(libfeed.MarkedOptions{
 				Store: p.Deps.Library, Schema: sch, New: newObj, Consumer: "history-replay",
 				Marker: func(o client.Object) (string, bool) {
 					v, ok := o.GetAnnotations()[history.AnnotationReplay]
 					return v, ok
 				},
 				Index: ReplayIndex, Value: "true",
-			}))
-		} else if library.IsKind(gvk.GroupKind()) {
+			}, k8s.KindRequestFor(gvk)))
+		case library.IsKind(gvk.GroupKind()):
 			return fmt.Errorf("history: the replay of %s follows its change feed, and has no library store", gvk.Kind)
-		} else {
-			obj := &metav1.PartialObjectMetadata{}
-			obj.SetGroupVersionKind(gvk)
-			b = b.For(obj, builder.WithPredicates(replayRequested()))
+		default:
+			b = b.WatchesRawSource(k8s.KindSource(mgr.GetCache(), gvk, newObj(), replayRequested()))
 		}
-		if err := b.WithOptions(controller.Options{RecoverPanic: new(true), ReconciliationTimeout: time.Minute}).
-			Complete(&replayKind{p: p, gvk: gvk}); err != nil {
-			return fmt.Errorf("history: replay controller for %s: %w", gvk.Kind, err)
-		}
+		byKind[gvk] = &replayKind{p: p, gvk: gvk}
+	}
+	if err := b.WithOptions(controller.TypedOptions[k8s.KindRequest]{RecoverPanic: new(true), ReconciliationTimeout: time.Minute}).
+		Complete(byKind); err != nil {
+		return fmt.Errorf("history: replay controller: %w", err)
 	}
 	return nil
+}
+
+// replayKinds is the replay controller's reconciler: each kind's, by kind.
+type replayKinds k8s.ByKind
+
+func (r replayKinds) Reconcile(ctx context.Context, req k8s.KindRequest) (ctrl.Result, error) {
+	return k8s.ByKind(r).Dispatch(logging.Subsystem(ctx, "catalog.history.replay"), req)
 }
 
 // ReplayIndex indexes the library kinds' objects carrying the replay
@@ -231,9 +245,8 @@ type replayKind struct {
 
 func (k *replayKind) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	ctx = logging.Subsystem(ctx, "catalog.history.replay")
-	obj := &metav1.PartialObjectMetadata{}
-	obj.SetGroupVersionKind(k.gvk)
-	if err := k.p.Deps.Client.Get(ctx, req.NamespacedName, obj); err != nil {
+	obj, err := k8s.MetadataOf(ctx, k.p.Deps.Client, k.gvk, req.NamespacedName)
+	if err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	return k.p.Replay(ctx, obj)
