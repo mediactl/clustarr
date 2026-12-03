@@ -3124,8 +3124,10 @@ func (x *SearchSeasonRequest) GetNumber() int32 {
 }
 
 type ListEpisodesRequest struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	Series string                 `protobuf:"bytes,1,opt,name=series,proto3" json:"series,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// series names the Series whose episodes are read; empty reads every
+	// episode, by id (and then no season_number).
+	Series string `protobuf:"bytes,1,opt,name=series,proto3" json:"series,omitempty"`
 	// season_number, when set, reads that season alone.
 	SeasonNumber *int32 `protobuf:"varint,2,opt,name=season_number,json=seasonNumber,proto3,oneof" json:"season_number,omitempty"`
 	// page_size is the most episodes answered: 50 when 0, 500 at most.

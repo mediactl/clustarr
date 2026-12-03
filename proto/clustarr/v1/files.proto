@@ -51,7 +51,8 @@ message GetFileRequest {
 message ListFilesRequest {
   int32 page_size = 1;
   string page_token = 2;
-  // media_kind and media name the item whose files are read.
+  // media_kind and media name the item whose files are read; with no
+  // media every file is read, by id.
   MediaKind media_kind = 3;
   string media = 4;
 }

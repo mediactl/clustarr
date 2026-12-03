@@ -235,7 +235,13 @@ func TestASeriesIsReadDownToItsEpisodesAndTheirFiles(t *testing.T) {
 	assert.Equal(t, codes.NotFound, status.Code(err), "another series' episode is not this one's: %v", err)
 	_, err = r.c.Series.GetEpisode(ctx, &pb.GetEpisodeRequest{})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
-	_, err = r.c.Series.ListEpisodes(ctx, &pb.ListEpisodesRequest{})
+	// With no series, every episode, every series'; a season names none
+	// without its series.
+	every, err := r.c.Series.ListEpisodes(ctx, &pb.ListEpisodesRequest{PageSize: 500, IncludeTotal: true})
+	require.NoError(t, err)
+	assert.EqualValues(t, all.GetTotal()+1, every.GetTotal(), "the wire's and treme's")
+	assert.Len(t, every.GetEpisodes(), int(every.GetTotal()))
+	_, err = r.c.Series.ListEpisodes(ctx, &pb.ListEpisodesRequest{SeasonNumber: ptr.To(int32(1))})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
 
 	// An episode's monitoring is what a person sets of it: the row's spec,

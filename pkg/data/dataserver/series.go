@@ -278,10 +278,13 @@ func episodesOf(namespace, series string, seasonNumber *int32) data.Query {
 
 // ListEpisodes implements clustarr.v1.SeriesService.
 func (s seriesService) ListEpisodes(ctx context.Context, req *pb.ListEpisodesRequest) (*pb.ListEpisodesResponse, error) {
-	if req.GetSeries() == "" {
-		return nil, status.Error(codes.InvalidArgument, "episodes are listed by their series")
+	q := data.Query{Namespace: s.namespace}
+	switch {
+	case req.GetSeries() != "":
+		q = episodesOf(s.namespace, req.GetSeries(), req.SeasonNumber)
+	case req.SeasonNumber != nil:
+		return nil, status.Error(codes.InvalidArgument, "a season is read of its series")
 	}
-	q := episodesOf(s.namespace, req.GetSeries(), req.SeasonNumber)
 	if req.Monitored != nil {
 		q.Where = append(q.Where, boolMatch("spec.monitored", req.GetMonitored()))
 	}
