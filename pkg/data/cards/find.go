@@ -60,7 +60,7 @@ var providerAliases = map[string]string{"musicbrainz": "mbid", "openlibrary": Pr
 // found, and a query with nothing to match finds nothing.
 //
 // A ProviderID that carries its provider ("comicvine:4050-18166",
-// "asin:B0036I54I6", "olid:OL45883W"; [describeLibraryItem]) is matched by
+// "asin:B0036I54I6", "olid:OL45883W"; the builders, build.go) is matched by
 // its bare id, and by a prefixed query only when the query's provider is
 // its own, so "mangadex:4050-18166" never finds a ComicVine volume; a
 // bare ProviderID (a movie's TMDB id) is matched by any provider's prefix,

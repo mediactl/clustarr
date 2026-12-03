@@ -37,13 +37,13 @@ import (
 )
 
 // An item's page (design 2026-09-24, after Radarr's movie page) is filled
-// from what the cluster already holds: the projection's item and its
+// from what the cluster already holds: the library item and its
 // neighbours on the tab, and -- of the data service -- the item's gathered
 // metadata and, for a movie, its file. Nothing here fetches from a
 // provider, and nothing here writes.
 
 // itemDetail builds views.Detail for item. With no data service (no
-// cluster) the page shows the projection's item alone.
+// cluster) the page shows the item's card alone.
 func (s *Server) itemDetail(ctx context.Context, item cards.LibraryItem, nb around) views.Detail {
 	d := views.Detail{Item: item, CanScan: hasFolder(item.Kind), HasFolder: hasFolder(item.Kind), ShowFiles: item.Kind == mediakind.Movie}
 	d.Prev, d.Next = nb.prev, nb.next

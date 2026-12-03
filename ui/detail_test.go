@@ -50,7 +50,7 @@ import (
 // original language), genres and the overview; then Files, the extra
 // files (sidecars) and the alternative titles. Everything on it is read
 // from the Movie's gathered metadata and its MediaFile through the
-// reader; with no reader the hero still renders from the projection's
+// reader; with no reader the hero still renders from the library
 // item.
 
 const nervePath = "/data/media/movies/Nerve (2016) {tmdb-328387}"

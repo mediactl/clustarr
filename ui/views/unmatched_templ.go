@@ -525,7 +525,7 @@ func unmatchedRow(e UnmatchedEntry) templ.Component {
 // defaults and starts no search, as the scan's own create would have.
 // "Search Add New" opens the tab's Add New on the folder's name, the folder
 // and root riding along so the hit chosen there pins it too. A folder whose
-// root folder the projection could not read offers neither.
+// root folder the data service could not read offers neither.
 func folderActions(e UnmatchedEntry) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

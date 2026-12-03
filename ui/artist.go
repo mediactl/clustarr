@@ -38,11 +38,11 @@ import (
 // An artist's page (2026-11-10 design §9.2; plan W4b.1) is Lidarr's: the
 // item page's hero on the artist's fanart with its facts and the rollup's
 // status, the action bar, and the Albums table grouped by type. It is
-// filled from what the cluster already holds -- the projection's card, the
+// filled from what the cluster already holds -- the library card, the
 // Artist and its Albums through the reader -- and nothing here writes.
 
 // handleArtistPage serves GET /library/{namespace}/artist/{name}. An artist
-// the projection does not list is not found, unless Add New just created
+// the library does not list is not found, unless Add New just created
 // it, when the page says so and reloads.
 func (s *Server) handleArtistPage(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")

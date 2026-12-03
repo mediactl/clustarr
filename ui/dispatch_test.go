@@ -28,7 +28,7 @@ import (
 
 // Every kind's items are reached at /library/{ns}/{kind}/{name} -- the
 // path a library card links to, the Activity and dashboard lists' ItemURL
-// and a download's owner link build (ui/projection, views.ownerURL) -- and
+// and a download's owner link build (views.ownerURL) -- and
 // each lands on the kind's own page (2026-11-10 design §9; plan W4c item
 // 3): the pages' literal routes serve the shape, and the shared {kind}
 // route delegates to the same handlers.

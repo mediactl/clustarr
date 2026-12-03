@@ -29,7 +29,7 @@ import (
 
 // The library toolbar's view (design 2026-09-24, after Radarr's): a sort
 // key with a direction and a filter preset, applied by Arrange to a tab's
-// items. Everything here is a pure function of the projection's rows, so
+// items. Everything here is a pure function of the cards, so
 // the page and its SSE stream apply one rule and a test needs no server.
 
 // LibraryStatus is the state Radarr's stripe under a poster shows, from
@@ -153,7 +153,7 @@ func statusRank(status string) int {
 type LibrarySort string
 
 const (
-	// SortTitle is the default: the projection's own order, by title.
+	// SortTitle is the default: the cards' own order, by title.
 	SortTitle LibrarySort = "title"
 	// SortYear orders by release year, unknown (0) first.
 	SortYear LibrarySort = "year"

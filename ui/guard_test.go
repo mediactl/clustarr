@@ -350,8 +350,8 @@ func writeArt(store interface{ Put() }) {
 }
 
 // parseNonTestGoFiles parses every .go file under the current package
-// directory (ui/, when this test runs, and recursively ui/actions, ui/views
-// and ui/projection) whose name does not end in _test.go.
+// directory (ui/, when this test runs, and recursively ui/actions and ui/views)
+// whose name does not end in _test.go.
 func parseNonTestGoFiles(t *testing.T) []goFile {
 	t.Helper()
 	var files []goFile

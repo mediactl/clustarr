@@ -39,7 +39,7 @@ const maxBulkItems = 500
 // Sonarr's): POST /library/{tab}/bulk with an "action" -- monitor,
 // unmonitor, search, refresh or delete -- and the selected items as
 // repeated "item" fields, each namespace/kind/name. Every item must be on
-// the tab in the library projection, so the form can only reach what the
+// the tab in the library, so the form can only reach what the
 // page showed; each is then the item page's own action (handleSetMonitored,
 // handleSearchNow, handleRefreshMetadata with scan, handleRequestDelete
 // with "files" and "exclude"), through Options.Actions, never a write of

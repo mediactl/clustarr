@@ -25,7 +25,7 @@ import (
 )
 
 // The tabs' root folders as the data service answers them (ADR-0028): the
-// rules [RootFolderKinds], [RootFolderOnTab] and [FolderHolder] hold of a
+// rules [RootKindsOf], [OnTab] and cards.FolderHolderOf hold of a
 // custom resource, held of the message. The library's own build moves to
 // these when it reads messages too.
 

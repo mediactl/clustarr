@@ -278,7 +278,7 @@ func TestStandaloneBookScansAndRenamesItsOwnFolder(t *testing.T) {
 	requireTag(t, body, `data-edit-dialog`)
 	requireTag(t, body, `data-action="delete"`)
 	// Its sibling with a file placed offers both (served over the same
-	// cluster by a server whose library lists it, as the projection would
+	// cluster by a server whose library lists it, as the data service would
 	// once its scan has run).
 	onDisk := srv
 	page = getPath(t, onDisk, "/library/default/book/standalone-on-disk", false)
@@ -337,7 +337,7 @@ func bookXOneLine(s string) string { return strings.ReplaceAll(s, "\n", " ") }
 // While import carries a standalone book's delete out the page hides the
 // Delete button and the status fact reads Deleting with a Cancel; a refused
 // one reads why and offers Retry beside it -- the book's own card carries
-// the delete annotations, as the projection reads them.
+// the delete annotations, as the data service sets them.
 func TestStandaloneBookPageShowsAPendingDeleteAndHidesTheButton(t *testing.T) {
 	_, c := bookFixture(t)
 	serve := func(failure string) string {

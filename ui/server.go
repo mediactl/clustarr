@@ -104,7 +104,7 @@ type PlexOptions struct {
 	// /plex/music and /plex/audiobooks (`--plex-music-provider`,
 	// plex.Options.MusicProvider; 2026-11-10 design §7.1). The catalogue
 	// index the roots read through is then built with
-	// projection.IndexOptions.Music, so the Artist, Album, Author and
+	// the music flag (plex.LookupIndex, ui/routes.go), so the Artist, Album, Author and
 	// Audiobook lookups exist. Off by default: PMS through 1.43.5.11079
 	// refuses a custom provider declaring types 8, 9 or 10 (§7.6).
 	MusicProvider bool

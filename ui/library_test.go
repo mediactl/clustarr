@@ -159,7 +159,7 @@ func TestLibraryPageRescanIsEnabledOnlyForATabWithARootFolder(t *testing.T) {
 
 // TestLibraryDetailPageRendersActionsAndAttributes proves GET
 // /library/{namespace}/{kind}/{name} finds the item in the current library
-// projection and renders its own monitor/unmonitor and search-now forms
+// listing and renders its own monitor/unmonitor and search-now forms
 // (§A3.2's per-item actions -- rescan is RootFolder-scoped, so it does not
 // appear here).
 func TestLibraryDetailPageRendersActionsAndAttributes(t *testing.T) {
@@ -183,7 +183,7 @@ func TestLibraryDetailPageRendersActionsAndAttributes(t *testing.T) {
 }
 
 // TestLibraryDetailPageNotFoundForAnUnknownItem proves a namespace/kind/name
-// with no match in the current library projection 404s rather than panics
+// with no match in the current library 404s rather than panics
 // or renders an empty page as if it were a real item.
 func TestLibraryDetailPageNotFoundForAnUnknownItem(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{})

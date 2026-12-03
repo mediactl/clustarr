@@ -51,7 +51,7 @@ const comicVolumeNumber = actions.VolumeNumber
 
 // handleComicPage serves GET /library/{namespace}/comic/{name}: the comic's
 // page, which beats the shared item route by its literal segment. A comic
-// the projection does not list is not found, unless Add New just created
+// the library does not list is not found, unless Add New just created
 // it, when the page says so and reloads.
 func (s *Server) handleComicPage(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
@@ -76,7 +76,7 @@ func (s *Server) handleComicPage(w http.ResponseWriter, r *http.Request) {
 // comicPage builds a comic's page: the shared detail (the folder, the
 // neighbours on the Comics tab, the Edit dialog's profiles), the Comic's
 // metadata and rollup, its issues in number order and its volume search's
-// badge. With no reader (no cluster) it renders the projection's item
+// badge. With no reader (no cluster) it renders the item it was given
 // alone.
 func (s *Server) comicPage(ctx context.Context, item cards.LibraryItem, nb around) (views.ComicView, error) {
 	v := views.ComicView{Detail: s.itemDetail(ctx, item, nb)}
