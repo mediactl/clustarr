@@ -46,14 +46,14 @@ var guideFrom = time.Date(2026, 10, 27, 0, 0, 0, 0, time.UTC)
 func guideFixture(t *testing.T, withIndex bool) (*ui.Server, client.Client) {
 	t.Helper()
 	store := liveTVStore(t)
-	putObject(t, store, livetvstore.PlaylistObject(tvKey), livetvstore.Playlist{Entries: []livetvstore.PlaylistEntry{
+	store.playlist(t, livetvstore.Playlist{Entries: []livetvstore.PlaylistEntry{
 		{Key: "n:espn", Name: "ESPN HD", Group: "USA: SPORTS"}, {Key: "n:cnn", Name: "CNN", Group: "USA: NEWS"},
 	}})
 	if withIndex {
 		at := func(h, m int) time.Time {
 			return guideFrom.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute)
 		}
-		putObject(t, store, livetvstore.GuideIndexObject(tvKey), livetvstore.GuideIndex{
+		store.guide(t, livetvstore.GuideIndex{
 			From:     guideFrom,
 			Channels: []livetvstore.IndexChannel{{Number: "1001", Name: "ESPN HD", Logo: "https://epg.example/espn.png"}, {Number: "1002", Name: "CNN"}},
 			Programmes: []livetvstore.IndexProgramme{
@@ -149,7 +149,7 @@ func TestGuidePageDrawsTheTilesAroundNow(t *testing.T) {
 
 func TestTheGuideOpensWithWhatIsAiringThoughItStartedBeforeTheWindow(t *testing.T) {
 	store := liveTVStore(t)
-	putObject(t, store, livetvstore.GuideIndexObject(tvKey), livetvstore.GuideIndex{
+	store.guide(t, livetvstore.GuideIndex{
 		From:     guideFrom,
 		Channels: []livetvstore.IndexChannel{{Number: "1001", Name: "ESPN HD"}},
 		Programmes: []livetvstore.IndexProgramme{
@@ -199,7 +199,7 @@ func TestGuideBandsAreTwentyChannelsTall(t *testing.T) {
 		progs = append(progs, livetvstore.IndexProgramme{Channel: n, Start: guideFrom.Add(19 * time.Hour), Stop: guideFrom.Add(20 * time.Hour), Title: "Show " + n})
 		crs = append(crs, tvChannel("argon-tv-"+n, "n:"+n, n, true, "Active", "xmltv/US-"+n))
 	}
-	putObject(t, store, livetvstore.GuideIndexObject(tvKey), livetvstore.GuideIndex{From: guideFrom, Channels: chans, Programmes: progs})
+	store.guide(t, livetvstore.GuideIndex{From: guideFrom, Channels: chans, Programmes: progs})
 	srv, _ := tvServerWith(t, store, append([]client.Object{tvProvider()}, crs...)...)
 	body := get(t, srv, "/livetv/guide").Body.String()
 	assert.Equal(t, 56, strings.Count(body, `data-guide-tile `), "28 windows, two bands")
@@ -230,6 +230,19 @@ func TestGuideFiltersByGroupAndSearch(t *testing.T) {
 	assert.Contains(t, body, `data-guide-channel="1002"`)
 	body = get(t, srv, "/livetv/guide?q=1001").Body.String()
 	assert.Contains(t, body, `data-guide-channel="1001"`)
+}
+
+// A filtered guide's band holds channels that are scattered in the guide's
+// own order: its tile still carries the programmes of the channels the
+// filter kept, on the rows the filter left, and its programme link names
+// the channel's offset in the guide.
+func TestAFilteredGuidesTileHoldsTheKeptChannelsProgrammes(t *testing.T) {
+	srv, _ := guideFixture(t, true)
+	body := get(t, srv, "/livetv/guide/tile?k=3&b=0&group=USA%3A+NEWS").Body.String()
+	assert.Contains(t, body, ">News<")
+	assert.NotContains(t, body, ">NFL Football<", "ESPN is filtered out")
+	assert.Contains(t, body, "off=1", "CNN is the guide's second channel")
+	assert.Contains(t, block(t, body, "News"), "top:0px", "and the first row the filter left")
 }
 
 func TestProgrammeDialogShowsDetailsAndTheStreamURL(t *testing.T) {
@@ -264,7 +277,7 @@ func TestTheProgrammeDialogShowsTheStillAndThePlexLink(t *testing.T) {
 	)
 	at := func(h int) time.Time { return guideFrom.Add(time.Duration(h) * time.Hour) }
 	store := liveTVStore(t)
-	putObject(t, store, livetvstore.GuideIndexObject(tvKey), livetvstore.GuideIndex{
+	store.guide(t, livetvstore.GuideIndex{
 		From:     guideFrom,
 		Channels: []livetvstore.IndexChannel{{Number: "1001", Name: "ESPN HD"}},
 		Programmes: []livetvstore.IndexProgramme{

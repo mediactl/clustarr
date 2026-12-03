@@ -20,6 +20,7 @@ package ui_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -31,20 +32,66 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
+	"github.com/mediactl/clustarr/pkg/iptv/tables"
+	"github.com/mediactl/clustarr/test/librarytest"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
-// liveTVStore is a membus clustarr-livetv bucket.
-func liveTVStore(t *testing.T) events.ObjectStore {
+// tvStore is what the Live TV pages read: the membus clustarr-livetv bucket
+// holding the plans and the logos, and the rows of the embedded Postgres
+// holding the playlists and guides, written by the executor's writer
+// (pkg/iptv/tables) and served through the data service.
+type tvStore struct {
+	objects events.ObjectStore
+	writer  *tables.Writer
+	reader  *tables.Reader
+}
+
+// liveTVObjects is a membus clustarr-livetv bucket; a tvStore of it alone
+// serves no rows.
+func liveTVObjects(t *testing.T) tvStore {
 	t.Helper()
 	bus := membus.New(nil)
 	require.NoError(t, bus.Ensure(context.Background(), events.Default().ForSingleNode()))
-	return bus.ObjectStore(events.BucketLiveTV)
+	return tvStore{objects: bus.ObjectStore(events.BucketLiveTV)}
+}
+
+// liveTVStore is a tvStore with its rows on an embedded Postgres.
+func liveTVStore(t *testing.T) tvStore {
+	t.Helper()
+	s := liveTVObjects(t)
+	db, err := sql.Open("pgx", librarytest.Start(t).DSN(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	require.NoError(t, tables.Migrate(t.Context(), db, ""))
+	s.writer, s.reader = tables.NewWriter(db), tables.NewReader(db)
+	return s
+}
+
+// tvRowsKey is argon-tv's rows' key, as the data service reads it.
+var tvRowsKey = tables.Provider{Namespace: tvKey.Namespace, Name: tvKey.Name}
+
+func (s tvStore) playlist(t *testing.T, pl livetvstore.Playlist) {
+	t.Helper()
+	_, err := s.writer.ReplacePlaylist(t.Context(), tvRowsKey, "p", pl)
+	require.NoError(t, err)
+}
+
+func (s tvStore) guideChannels(t *testing.T, gc []livetvstore.GuideChannel) {
+	t.Helper()
+	_, err := s.writer.ReplaceGuideChannels(t.Context(), tvRowsKey, "c", gc)
+	require.NoError(t, err)
+}
+
+func (s tvStore) guide(t *testing.T, ix livetvstore.GuideIndex) {
+	t.Helper()
+	_, err := s.writer.ReplaceGuide(t.Context(), tvRowsKey, "g", ix)
+	require.NoError(t, err)
 }
 
 func TestLogoRouteServesTheStoredCopyAndRefusesABadHash(t *testing.T) {
-	store := liveTVStore(t)
+	store := liveTVObjects(t).objects
 	key := types.NamespacedName{Namespace: "media", Name: "argon-tv"}
 	src := "https://pl.example/espn.png"
 	png := []byte("\x89PNG\r\n\x1a\nlogo")

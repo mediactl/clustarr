@@ -36,8 +36,9 @@ import (
 
 // The Live TV section's shared reads (the direct-tuners and ui design
 // 2026-10-27 §5): the providers and channels of the data service
-// (ADR-0028), in the namespace this ui serves, and the tuner's objects
-// through the Live TV store.
+// (ADR-0028), in the namespace this ui serves, and the tuner's playlists
+// and guides through its LiveTVGuideService, its small plans through the
+// Live TV store.
 
 // listIPTVProviders lists every IPTVProvider, by name.
 func (s *Server) listIPTVProviders(ctx context.Context) []*pb.IptvProvider {
@@ -101,37 +102,42 @@ func (s *Server) liveTVKey(provider string) views.ProviderKey {
 	return views.ProviderKey{Namespace: s.opts.Namespace, Name: provider}
 }
 
-// liveTVInputs is the rows' inputs: every provider and channel, and the
-// store's playlists and guide indexes as lookups.
+// liveTVInputs is the rows' inputs: every provider and channel, and a
+// provider's playlist entries and guide logos as lookups of the data
+// service, each asked once per request when first needed, for the channels
+// the request holds, and kept by none.
 func (s *Server) liveTVInputs(ctx context.Context) views.LiveTVInputs {
 	in := views.LiveTVInputs{Namespace: s.opts.Namespace, Providers: s.listIPTVProviders(ctx), Channels: s.listIPTVChannels(ctx)}
-	playlists := map[views.ProviderKey]*playlistView{}
-	guides := map[views.ProviderKey]*guideView{}
-	for _, p := range in.Providers {
-		key := s.liveTVKey(p.GetId())
-		if v, ok := s.liveTV.Playlist(ctx, key); ok {
-			playlists[key] = v
-		}
-		if v, ok := s.liveTV.GuideIndex(ctx, key); ok {
-			guides[key] = v
-		}
+	keys := map[string][]string{}
+	for _, ch := range in.Channels {
+		keys[ch.GetProvider()] = append(keys[ch.GetProvider()], ch.GetKey())
 	}
+	playlists := map[string]map[string]*pb.PlaylistEntry{}
+	logos := map[string]map[string]string{}
 	in.Playlist = func(provider views.ProviderKey, key string) (livetvstore.PlaylistEntry, bool) {
-		v := playlists[provider]
-		if v == nil {
-			return livetvstore.PlaylistEntry{}, false
+		entries, ok := playlists[provider.Name]
+		if !ok {
+			entries = s.playlistEntries(ctx, provider.Name, keys[provider.Name])
+			playlists[provider.Name] = entries
 		}
-		i, ok := v.ByKey[key]
+		e, ok := entries[key]
 		if !ok {
 			return livetvstore.PlaylistEntry{}, false
 		}
-		return v.Entries[i], true
+		return livetvstore.PlaylistEntry{Key: e.GetKey(), Name: e.GetName(), Group: e.GetGroup(), TvgID: e.GetTvgId(), GuideID: e.GetGuideId(), TvgName: e.GetTvgName(), Logo: e.GetLogo()}, true
 	}
 	in.GuideLogo = func(provider views.ProviderKey, number string) string {
-		if g := guides[provider]; g != nil {
-			return g.Logos[number]
+		byNumber, ok := logos[provider.Name]
+		if !ok {
+			byNumber = map[string]string{}
+			for _, c := range s.guideNumbers(ctx, provider.Name) {
+				if c.GetLogo() != "" {
+					byNumber[c.GetNumber()] = c.GetLogo()
+				}
+			}
+			logos[provider.Name] = byNumber
 		}
-		return ""
+		return byNumber[number]
 	}
 	return in
 }

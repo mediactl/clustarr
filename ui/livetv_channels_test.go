@@ -99,7 +99,7 @@ func channelsFixture(t *testing.T) (*ui.Server, client.Client) {
 			URL: "http://provider.example/live/{username}/{password}/x.ts",
 		})
 	}
-	putObject(t, store, livetvstore.PlaylistObject(tvKey), pl)
+	store.playlist(t, pl)
 	gc := []livetvstore.GuideChannel{
 		{ID: "US-ESPN", DisplayName: "ESPN"},
 		{ID: "US-ESPN2", DisplayName: "ESPN 2"},
@@ -110,8 +110,8 @@ func channelsFixture(t *testing.T) (*ui.Server, client.Client) {
 	for i := range 8 {
 		gc = append(gc, livetvstore.GuideChannel{ID: fmt.Sprintf("US-X%d", i), DisplayName: fmt.Sprintf("Other %d", i)})
 	}
-	putObject(t, store, livetvstore.GuideChannelsObject(tvKey), gc)
-	putObject(t, store, livetvstore.GuideIndexObject(tvKey), livetvstore.GuideIndex{
+	store.guideChannels(t, gc)
+	store.guide(t, livetvstore.GuideIndex{
 		Channels: []livetvstore.IndexChannel{{Number: "1001", Name: "ESPN HD", Logo: "https://epg.example/espn.png"}, {Number: "1002", Name: "CNN"}},
 	})
 	return tvServerWith(t, store, p, espn, cnn, gone, hbo)
@@ -394,6 +394,18 @@ func TestThePlaylistPanePagesAndSearchesServerSide(t *testing.T) {
 	body = get(t, srv, "/livetv/channels/playlist?provider=media%2Fargon-tv&all=1&q=hbo").Body.String()
 	assert.Contains(t, body, "1010")
 	requireTag(t, body, `data-playlist-added`) // an entry that is a channel says so in its gray line (no wall of filter chips, 2026-11-28)
+
+	// A group narrows the service's page; a page past the end is the last.
+	body = get(t, srv, "/livetv/channels/playlist?provider=media%2Fargon-tv&all=1&group=USA%3A+NEWS").Body.String()
+	assert.Equal(t, 1, strings.Count(body, "data-playlist-entry="), "the group's one entry")
+	assert.Contains(t, body, `data-playlist-entry="n:cnn"`)
+	body = get(t, srv, "/livetv/channels/playlist?provider=media%2Fargon-tv&all=1&page=99").Body.String()
+	assert.Equal(t, 20, strings.Count(body, "data-playlist-entry="), "the last page of 120 by 50")
+	// The candidates pass reads the service's pages and keeps one.
+	body = get(t, srv, "/livetv/channels/playlist?provider=media%2Fargon-tv").Body.String()
+	assert.Equal(t, 50, strings.Count(body, "data-playlist-entry="), "the first of 119 candidates' pages")
+	body = get(t, srv, "/livetv/channels/playlist?provider=media%2Fargon-tv&page=99").Body.String()
+	assert.Equal(t, 19, strings.Count(body, "data-playlist-entry="), "the last page of 119 candidates")
 }
 
 func TestAddAsChannelTakesTheNextFreeNumber(t *testing.T) {
@@ -486,7 +498,7 @@ func lineupFixture(t *testing.T, enabled bool, plan *livetvstore.LineupPlan) (*u
 	off.Status.Lineup = &clustarrv1.ChannelLineupStatus{Name: "Shop"}
 
 	store := liveTVStore(t)
-	putObject(t, store, livetvstore.PlaylistObject(tvKey), livetvstore.Playlist{Entries: []livetvstore.PlaylistEntry{
+	store.playlist(t, livetvstore.Playlist{Entries: []livetvstore.PlaylistEntry{
 		{Key: "n:cnn", Name: "CNN", Group: "USA: NEWS"},
 		{Key: "n:espn", Name: "ESPN HD", Group: "USA: SPORTS"},
 		{Key: "n:espn2", Name: "ESPN [720p]", Group: "USA: SPORTS"},
@@ -494,7 +506,7 @@ func lineupFixture(t *testing.T, enabled bool, plan *livetvstore.LineupPlan) (*u
 		{Key: "n:hbo", Name: "HBO", Group: "USA: MOVIES"},
 	}})
 	if plan != nil {
-		putObject(t, store, livetvstore.LineupPlanObject(tvKey), *plan)
+		putObject(t, store.objects, livetvstore.LineupPlanObject(tvKey), *plan)
 	}
 	return tvServerWith(t, store, p, cnn, espn, espn2, off)
 }

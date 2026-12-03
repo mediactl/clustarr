@@ -107,7 +107,7 @@ func (s *Server) lineupPlanOf(ctx context.Context, p *pb.IptvProvider) *livetvst
 	if p.GetLineup() == nil {
 		return nil
 	}
-	lp, ok := s.liveTV.LineupPlan(ctx, s.liveTVKey(p.GetId()))
+	lp, ok := s.lineupPlan(ctx, s.liveTVKey(p.GetId()))
 	if !ok {
 		return nil
 	}
@@ -602,8 +602,10 @@ func paneEntryID(key string) string {
 	return "pl-" + hex.EncodeToString(sum[:])[:12]
 }
 
-// playlistPane is the provider's playlist, filtered and paged: q over name,
-// tvg-id and group; candidates of the provider's filters only unless all.
+// playlistPane is the provider's playlist, filtered and paged: q over the
+// entry's name, the group the pane names; candidates of the provider's
+// filters only unless all. The service does all three in SQL, a page a
+// request, and the ui holds nothing after it.
 func (s *Server) playlistPane(ctx context.Context, in views.LiveTVInputs, q url.Values) views.PlaylistPane {
 	pane := views.PlaylistPane{Provider: q.Get("provider"), Q: strings.TrimSpace(q.Get("q")), Group: q.Get("group"), All: q.Get("all") == "1"}
 	p, ok := providerOf(in, pane.Provider)
@@ -614,11 +616,14 @@ func (s *Server) playlistPane(ctx context.Context, in views.LiveTVInputs, q url.
 	for _, f := range p.GetFilters() {
 		pane.Filters = append(pane.Filters, cmp.Or(f.GetName(), f.GetMatch()))
 	}
-	pl, ok := s.liveTV.Playlist(ctx, key)
-	if !ok {
+	svc := s.guideService()
+	if svc == nil {
 		return pane
 	}
-	pane.Loaded, pane.Groups = true, pl.Groups
+	if _, stored := s.guideSources(ctx, p.GetId())[playlistKind]; !stored {
+		return pane
+	}
+	pane.Loaded = true
 	numbers := map[string]string{}
 	for _, ch := range in.Channels {
 		if ch.GetProvider() == p.GetId() {
@@ -627,39 +632,65 @@ func (s *Server) playlistPane(ctx context.Context, in views.LiveTVInputs, q url.
 	}
 	rules := filterRules(p)
 	marks := s.planMarks(ctx, p)
-	needle := strings.ToLower(pane.Q)
-	var matched []views.PlaylistPaneEntry
-	for _, e := range pl.Entries {
-		if pane.Group != "" && e.Group != pane.Group {
-			continue
-		}
-		if needle != "" && !strings.Contains(strings.ToLower(e.Name), needle) && !strings.Contains(strings.ToLower(e.TvgID), needle) &&
-			!strings.Contains(strings.ToLower(e.Group), needle) {
-			continue
-		}
-		candidate := slices.ContainsFunc(rules, func(r filter.Rule) bool {
-			return filter.Matches(r, m3u.Entry{Key: e.Key, Name: e.Name, Group: e.Group, TvgID: e.TvgID, TvgName: e.TvgName})
-		})
-		if !candidate && !pane.All {
-			continue
-		}
+	entryOf := func(e *pb.PlaylistEntry, candidate bool) views.PlaylistPaneEntry {
 		pe := views.PlaylistPaneEntry{
-			ID: paneEntryID(e.Key), Key: e.Key, Name: e.Name, Group: e.Group, TvgID: e.TvgID,
-			Provider: pane.Provider, Number: numbers[e.Key], Candidate: candidate,
+			ID: paneEntryID(e.GetKey()), Key: e.GetKey(), Name: e.GetName(), Group: e.GetGroup(), TvgID: e.GetTvgId(),
+			Provider: pane.Provider, Number: numbers[e.GetKey()], Candidate: candidate,
 		}
 		marks.mark(&pe)
-		if e.Logo != "" {
-			pe.LogoPath = views.LogoPath(key, e.Logo)
+		if e.GetLogo() != "" {
+			pe.LogoPath = views.LogoPath(key, e.GetLogo())
 		}
-		matched = append(matched, pe)
+		return pe
 	}
-	pane.Total = len(matched)
+	list := func(offset, size int, groups bool) *pb.ListPlaylistEntriesResponse {
+		resp, err := svc.ListPlaylistEntries(ctx, &pb.ListPlaylistEntriesRequest{
+			Provider: p.GetId(), Group: pane.Group, Query: pane.Q, PageSize: int32(size), Offset: int32(offset), IncludeGroups: groups, //nolint:gosec // a page of at most 1000
+			Candidates: !pane.All, Rules: playlistRules(rules),
+		})
+		if err != nil {
+			logging.FromContext(ctx).Error("list a playlist", "provider", p.GetId(), "err", err)
+			return &pb.ListPlaylistEntriesResponse{}
+		}
+		return resp
+	}
+	setGroups := func(resp *pb.ListPlaylistEntriesResponse) {
+		for _, g := range resp.GetGroups() {
+			pane.Groups = append(pane.Groups, g.GetName())
+		}
+	}
+	page, _ := strconv.Atoi(q.Get("page"))
+	page = max(page, 1)
+	pane.Page, pane.Pages = 1, 1
+
+	// The service's pages are the pane's; without all it keeps the entries
+	// the provider's rules select, in SQL.
+	resp := list((page-1)*playlistPageSize, playlistPageSize, true)
+	setGroups(resp)
+	pane.Total = int(resp.GetTotal())
 	pane.Pages = max(1, (pane.Total+playlistPageSize-1)/playlistPageSize)
-	pane.Page, _ = strconv.Atoi(q.Get("page"))
-	pane.Page = min(max(pane.Page, 1), pane.Pages)
-	from := (pane.Page - 1) * playlistPageSize
-	pane.Entries = matched[from:min(from+playlistPageSize, len(matched))]
+	pane.Page = min(page, pane.Pages)
+	if pane.Page != page {
+		resp = list((pane.Page-1)*playlistPageSize, playlistPageSize, false)
+	}
+	for _, e := range resp.GetEntries() {
+		pane.Entries = append(pane.Entries, entryOf(e, !pane.All || slices.ContainsFunc(rules, func(r filter.Rule) bool { return matchesEntry(r, e) })))
+	}
 	return pane
+}
+
+// playlistRules are rules as the service applies them.
+func playlistRules(rules []filter.Rule) []*pb.PlaylistRule {
+	out := make([]*pb.PlaylistRule, 0, len(rules))
+	for _, r := range rules {
+		out = append(out, &pb.PlaylistRule{Type: r.Type, Match: r.Match, Include: r.Include, Exclude: r.Exclude, CaseSensitive: r.CaseSensitive, Enabled: r.Enabled})
+	}
+	return out
+}
+
+// matchesEntry is whether rule r keeps playlist entry e.
+func matchesEntry(r filter.Rule, e *pb.PlaylistEntry) bool {
+	return filter.Matches(r, m3u.Entry{Key: e.GetKey(), Name: e.GetName(), Group: e.GetGroup(), TvgID: e.GetTvgId(), TvgName: e.GetTvgName()})
 }
 
 // planMarks are a provider's lineup plan by playlist key: the category each
@@ -775,14 +806,13 @@ func (s *Server) handleChannelEPG(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
-	pkey := s.liveTVKey(ch.GetProvider())
 	q := r.URL.Query()
 	query := strings.TrimSpace(q.Get("q"))
 	if !q.Has("q") {
 		query = ch.GetName()
-		if pl, ok := s.liveTV.Playlist(r.Context(), pkey); ok && query == "" {
-			if i, ok := pl.ByKey[ch.GetKey()]; ok {
-				query = pl.Entries[i].Name
+		if query == "" {
+			if e, ok := s.playlistEntries(r.Context(), ch.GetProvider(), []string{ch.GetKey()})[ch.GetKey()]; ok {
+				query = e.GetName()
 			}
 		}
 	}
@@ -790,50 +820,29 @@ func (s *Server) handleChannelEPG(w http.ResponseWriter, r *http.Request) {
 		{Value: "", Label: "Automatic", Hint: "by the playlist's tvg-id or name"},
 		{Value: "dummy", Label: "Dummy guide", Hint: "hourly blocks titled by the channel"},
 	}}
-	if gc, ok := s.liveTV.GuideChannels(r.Context(), pkey); ok {
-		picker.Choices = append(picker.Choices, rankGuideChannels(gc, query)...)
-	}
+	picker.Choices = append(picker.Choices, s.guideChoices(r.Context(), ch.GetProvider(), query)...)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.EPGPickerDialog(picker).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render the EPG picker", "err", err)
 	}
 }
 
-// rankGuideChannels is the guide channels matching q, exact before prefix
-// before substring, at most epgChoicesMax.
-func rankGuideChannels(gc *guideChannelsView, q string) []views.EPGChoice {
-	needle := strings.ToLower(q)
-	type scored struct {
-		score int
-		c     views.EPGChoice
+// guideChoices are the provider's guide channels matching q, at most
+// epgChoicesMax, in the service's order: an equal name first, then a prefix,
+// then the rest by name.
+func (s *Server) guideChoices(ctx context.Context, provider, q string) []views.EPGChoice {
+	svc := s.guideService()
+	if svc == nil {
+		return nil
 	}
-	var out []scored
-	for _, c := range gc.Channels {
-		id, label := strings.ToLower(c.ID), strings.ToLower(c.DisplayName)
-		score := -1
-		switch {
-		case needle == "":
-			score = 2
-		case id == needle || label == needle:
-			score = 0
-		case strings.HasPrefix(id, needle) || strings.HasPrefix(label, needle):
-			score = 1
-		case strings.Contains(id, needle) || strings.Contains(label, needle):
-			score = 2
-		}
-		if score >= 0 {
-			out = append(out, scored{score, views.EPGChoice{Value: c.ID, Label: cmp.Or(c.DisplayName, c.ID), Hint: c.ID}})
-		}
+	resp, err := svc.FindGuideChannels(ctx, &pb.FindGuideChannelsRequest{Provider: provider, Query: q, Limit: epgChoicesMax})
+	if err != nil {
+		logging.FromContext(ctx).Error("find guide channels", "provider", provider, "err", err)
+		return nil
 	}
-	slices.SortStableFunc(out, func(a, b scored) int {
-		if a.score != b.score {
-			return a.score - b.score
-		}
-		return strings.Compare(a.c.Label, b.c.Label)
-	})
-	choices := make([]views.EPGChoice, 0, min(len(out), epgChoicesMax))
-	for _, s := range out[:min(len(out), epgChoicesMax)] {
-		choices = append(choices, s.c)
+	choices := make([]views.EPGChoice, 0, len(resp.GetChannels()))
+	for _, c := range resp.GetChannels() {
+		choices = append(choices, views.EPGChoice{Value: c.GetId(), Label: cmp.Or(c.GetDisplayName(), c.GetId()), Hint: c.GetId()})
 	}
 	return choices
 }
@@ -881,7 +890,7 @@ func (s *Server) handleChannelPlex(w http.ResponseWriter, r *http.Request) {
 		{Value: "", Label: "Automatic", Hint: "by the guide id's call sign and the name"},
 		{Value: "off", Label: "Keep off Plex", Hint: "on no Plex DVR"},
 	}}
-	if lu, ok := s.liveTV.PlexLineup(r.Context(), pkey); ok {
+	if lu, ok := s.plexLineup(r.Context(), pkey); ok {
 		picker.Choices = append(picker.Choices, rankStations(lu.Stations, query)...)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -891,7 +900,9 @@ func (s *Server) handleChannelPlex(w http.ResponseWriter, r *http.Request) {
 }
 
 // rankStations is the stations matching q by call sign, title or number,
-// exact before prefix before substring, at most epgChoicesMax.
+// exact before prefix before substring, at most epgChoicesMax. The stations
+// are one small object the request read whole (the Plex lineup), so ranking
+// that one list per request is the one place the ui ranks a list.
 func rankStations(stations []plexguide.Station, q string) []views.EPGChoice {
 	needle := strings.ToLower(q)
 	type scored struct {
