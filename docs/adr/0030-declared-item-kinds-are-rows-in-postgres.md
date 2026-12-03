@@ -125,6 +125,18 @@ a runbook carry the existing objects over.
    release starts; and only after it has run and been checked are the five CRDs'
    finalizers stripped and the CRDs deleted. Until that last step the old release can start
    again with nothing lost.
+   *Amended 2026-12-03 (the final review).* The deletion is a separate, later step after a
+   confidence period (one week, the owner's call), so the old release can start for that long
+   with every uid kept. The copy refuses a kind whose table holds rows unless `--replace`,
+   removes its outbox rows even when it fails, and writes a row per finished kind to
+   `library.copied`; the manager refuses to start while the apiserver serves one of the five
+   CRDs and the store has no such row for it (an empty table at that start would have the
+   collector and the artwork reaper delete every child and its artwork). The finalizers are
+   stripped from every object the apiserver lists, not the store's names. After the CRDs are
+   deleted, the way back restores objects under new uids, which the old collector would read
+   as owners gone: `hack/librarycopy --reparent` rewrites the children's owner references
+   from the dump's uids to the restored ones first. Artwork, keyed by uid in the object store,
+   is not remapped and is fetched again.
 7. **Rollback differs from ADR-0024's, because these are declared intent.** A library kind's
    state can be re-derived by a rescan; a Movie's `monitored`, quality profile and root
    folder, a Series' monitor mode and its grab history cannot. Before the CRDs are deleted the

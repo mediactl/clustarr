@@ -1,6 +1,6 @@
 # Cold cutover: Movie, Series, Artist, Author and Comic from custom resources to the library store
 
-**Status:** written 2026-12-03, rehearsed the same day on a kind cluster of its own (plan task
+**Status:** written 2026-12-03, revised the same day for the final review's five findings (task 27), rehearsed the same day on a kind cluster of its own (plan task
 19; the rehearsal's timings are in the table at the end, the fixes it forced are in the text).
 It is modelled on `library-store-cutover.md` (the 2026-11-26 run of the six kinds). The
 rehearsal ran on the kustomize rig (`config/e2e`, 2,445 synthetic objects of the five), not on
@@ -14,7 +14,8 @@ store (tables `library.movie`, `library.series`, `library.artist`, `library.auth
 `library.comic`, with typed columns), not custom resources. The release that carries it has no
 migration (owner, 2026-10-07: cold turkey) and never reads one of them from the apiserver. What
 a running install holds as custom resources is copied into the store once, by hand, with
-`hack/librarycopy`, and the custom resources and their CRDs are then removed.
+`hack/librarycopy`, and the custom resources and their CRDs are removed only after a confidence
+period (step 10: one week, the owner's call), during which going back keeps every uid.
 
 **What is copied.** Every object of the five kinds as it stands: uid, creation time,
 generation, finalizers, owner references, labels, annotations, spec, status and ownership
@@ -58,7 +59,7 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
 4. No Terraform or manifest creates a Movie, Series, Artist, Author or Comic (task 1 of the
    plan checked `~/src/tfc/cluster` and this repository).
 5. Announce it. Live TV is down while the manager is (about ten minutes after it starts); nothing
-   is grabbed, imported or transcoded between steps 1 and 9 below.
+   is grabbed, imported or transcoded between steps 2 and 8 below.
 
 ## The window
 
@@ -144,18 +145,36 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
    if the lease is elsewhere), copies each kind in pages of `--page` (500), prints
    `read / wrote / already there` per kind, and then removes the `library.event` rows its own
    inserts wrote (an insert moves each evented column from NULL; the relay would publish one
-   `download-phase` or `has-file` event per copied row). It can be run again after a failure: a row already
-   there is left alone.
+   `download-phase` or `has-file` event per copied row; it removes them even when a kind's copy fails).
+   **A kind whose table already holds rows is refused** (a copy over rows would keep one the
+   apiserver no longer has): the first real copy finds every table empty, and a kind that
+   copies must print `already there 0` (the tool fails otherwise and marks nothing). After a
+   failed copy, or in going forward again after a way back, run it with `--replace`, which
+   deletes the kind's rows first and copies afresh (each deleted row is a delete in the change
+   feed, as any delete is: do it with the manager at 0, before the new release's next start,
+   or its artwork reaper will reap by uid the artwork of rows that come straight back, which
+   the gateway then fetches again). When a kind's copy finishes the tool writes a row for it to
+   `library.copied`: **the new release's manager refuses to start while the apiserver still
+   serves the CRD of one of the five and `library.copied` has no row for it** (an empty table
+   at that start would have the collector delete every Episode, Album, Book, Audiobook and
+   Issue, the artwork reaper delete their artwork, and the import lists make Movies and Series
+   again under new uids). A fresh install, or a cluster whose CRDs are gone, starts normally.
 6. **Check the copy.**
    - The `read` numbers (the dry run's, and the real run's) equal step 3's. A real run prints
      `removed N event rows the copy wrote` under each kind (the rehearsal's Movie line read
-     1,414 for 1,296 rows: more than one evented column moved per row); a second copy wrote 0
-     rows and removed 0.
+     1,414 for 1,296 rows: more than one evented column moved per row); a second copy is refused
+     (`--replace` copies afresh).
    - `$K exec clustarr-postgres-2 -c postgres -- psql -U postgres -d clustarr -c "select 'movie' k, count(*) from library.movie union all select 'series', count(*) from library.series union all select 'artist', count(*) from library.artist union all select 'author', count(*) from library.author union all select 'comic', count(*) from library.comic"`
      equals them, and `select kind, seq from library.head where kind in ('Movie','Series','Artist','Author','Comic')`
      shows each kind's sequence at its count (a kind copied twice reads higher: the trigger runs
      before the insert that is skipped, harmless).
    - `select count(*) from library.event where kind in ('Movie','Series','Artist','Author','Comic')` is 0.
+     If it is not 0 (a copy that was killed outright cannot remove its own events), nothing has
+     published them while the manager is down: delete them by their time, the copy's window, with
+     `delete from library.event where kind in ('Movie','Series','Artist','Author','Comic') and at < '<when the copy ended>'`,
+     and only before the new manager has started; once it has, rows here may be real events, and
+     the way is `--replace` again with the manager at 0.
+   - `select kind, rows from library.copied` has the five kinds, each at its step 3 count.
    - `$K exec librarycopy -- /tmp/librarycopy --verify`: every row decodes into its Go type and
      none would be refused a write by the store's schema (it prints `rows`, `at version`,
      `undecodable` and `refused` per kind; both of the last two must be 0). Anything it names
@@ -170,7 +189,7 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
 7. **Check what owns what in the apiserver.** The garbage collector deletes an object whose
    owner it can look up and finds gone, which is what deleting a CRD makes of every object that
    names one of the five as its owner (the 2026-11-26 graft-Job lesson). List them, and take
-   the `ownerReferences` off each before step 9, putting them back after if the object must
+   the `ownerReferences` off each before step 10, putting them back after if the object must
    keep them:
    ```sh
    $K get jobs,pods,persistentvolumeclaims,configmaps,searches.catalog.clustarr.io,backlogsearches.catalog.clustarr.io -o json \
@@ -183,35 +202,47 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
    ever on talos: `kubectl --context admin@talos apply --server-side -f config/crd/bases/`
    (the five are not in that directory any more; their files are in `pkg/library/schemas/`).
    Then the chart with the new images through the cluster workspace, as for any release. The
-   manager starts, finds every kind in the store, takes the lease and lists the five from it
+   manager starts (it checks `library.copied` first, above), finds every kind in the store, takes the lease and lists the five from it
    with no informer. Scale the ui and the agents back up where the Helm run left them at 0.
    Cluster-plex's manager comes back in push mode.
-9. **Watch it settle, then delete the five CRDs.** Only after the new release has run and been
-   checked (the old release can still be started until then, with nothing lost):
+9. **Watch it settle, with the five CRDs and their objects still installed.** Leave them
+   installed for a confidence period (one week, the owner's call). The new release never reads
+   them (no RBAC, no informer), so they cost the apiserver only their etcd space, and they are
+   what the cheap way back below stands on. Check meanwhile:
    - the manager's lease and restarts; `clustarr_remediation_passes_total` by kind; its first
      pass over the library (not measured yet: the plan's rehearsal reads it); a library page
      for movies and series in the ui; cluster-plex's sync applying 0 and deleting 0; a new grab
      imported end to end; `kubectl exec <manager pod> -- manager library audit` after the start
      (the on-demand audit, ADR-0025);
-   - strip the finalizers by name from the store's list, so no list reaches etcd, then delete
-     the CRDs, which deletes the objects:
-     ```sh
-     for t in movie:movies series:series artist:artists author:authors comic:comics; do
-       $K exec clustarr-postgres-2 -c postgres -- psql -U postgres -d clustarr -Atc "select name from library.${t%%:*}" \
-         | sed "s#^#${t##*:}.catalog.clustarr.io/#" \
-         | xargs -r -n 100 -P 4 kubectl --context admin@talos -n clustarr-system patch --type merge -p '{"metadata":{"finalizers":null}}'
-     done
-     kubectl --context admin@talos delete crd movies.catalog.clustarr.io series.catalog.clustarr.io \
-       artists.catalog.clustarr.io authors.catalog.clustarr.io comics.catalog.clustarr.io
-     ```
-     A name that is not in the apiserver (one the new release made after the copy) makes `patch`
-     print NotFound for it; that is expected (the rehearsal's one: a Movie added through the ui
-     after the copy). Plan the time: the strip took 128 s for 2,445 objects on the kind rig
-     (one `patch` call per 100 names, four at a time), the deletion of the five CRDs 11 s.
-     After this step going back is the way back below.
    - `$K delete pod librarycopy`.
+10. **After the confidence period: delete the five CRDs.** A separate, later window with no
+    scaling; it needs the owner's word. Until it, going back keeps every uid. Strip the
+    finalizers of **every object the apiserver lists**, by kind, not those in the store: a
+    Movie deleted in the ui after the copy is gone from the store but its custom resource keeps
+    its finalizer, which would hold the CRD's deletion forever (`kubectl delete crd` hangs in
+    Terminating until the last object goes). `get -o name` lists one kind from the apiserver
+    (one list per kind, accepted once) and `patch` takes its `kind.group/name` words:
+    ```sh
+    for r in movies series artists authors comics; do
+      kubectl --context admin@talos -n clustarr-system get $r.catalog.clustarr.io -o name \
+        | xargs -r -n 100 -P 4 kubectl --context admin@talos -n clustarr-system patch --type merge -p '{"metadata":{"finalizers":null}}'
+    done
+    kubectl --context admin@talos get movies,series,artists,authors,comics -A --no-headers | grep -v ' clustarr-system ' || true
+    kubectl --context admin@talos delete crd movies.catalog.clustarr.io series.catalog.clustarr.io \
+      artists.catalog.clustarr.io authors.catalog.clustarr.io comics.catalog.clustarr.io
+    ```
+    The `-A` line must print nothing (the copy and the strip took `clustarr-system` only; an
+    object in another namespace needs the same strip with its `-n`). A name that vanishes
+    between the list and its patch prints NotFound; that is expected. Before the delete,
+    `kubectl --context admin@talos get movies,series,artists,authors,comics -A -o json | jq '[.items[]|select(.metadata.finalizers)]|length'`
+    prints 0. Plan the time: the strip took 128 s for 2,445 objects on the kind rig (one
+    `patch` call per 100 names, four at a time), the deletion of the five CRDs 11 s. **After
+    this step going back is the way back after step 10, below: new uids, the reparent tool,
+    and a known loss.** Capture the dump again first if rows changed since step 4 and the way
+    back should keep them: `kubectl get` is gone once the CRDs are, so the only record of
+    what the apiserver held is step 4's file.
 
-## The checks after
+## The checks after (step 10)
 
 - `kubectl --context admin@talos get crd | grep -E 'movies|series|artists|authors|comics'` prints
   nothing; `$K get movies` answers "Unable to list ... the server could not find the requested resource".
@@ -221,19 +252,44 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
 - Each kube-apiserver's `go_memstats_next_gc_bytes` and heap fall (the plan wants the number
   with and without the five: record it in the as-run table).
 - Delete the dump from the cluster's volumes when it is no longer wanted; keep the off-cluster
-  JSON until the next release has run a week.
+  JSON for good until the CRDs are deleted, and a week after that.
 
 ## The way back
 
-Decision 7 of ADR-0030, and the owner's answer of 2026-12-03: a dump kept off-cluster before the
-CRDs are deleted is the whole export. **Before step 9 deletes the CRDs**, going back is
-cheap: scale the new release to 0 (all of it, as in step 2), start the old release (old chart and
-images), and nothing was lost; the custom resources were never touched, and the rows the new
-release wrote to the five tables are left (they are ignored by the old release; drop the five
-tables with `drop table library.movie, ...` only if a later attempt should copy afresh, after
-`delete from library.head where kind in (...)`).
+Decision 7 of ADR-0030, and the owner's answer of 2026-12-03: a dump kept off-cluster before
+the CRDs are deleted is the whole export. There are two ways back, and the first is the one to
+want.
 
-**After step 9**, the way back is the dump:
+### Before step 10 (the five CRDs and their objects are installed): every uid kept
+
+1. Scale the new release to 0 (all of it, as in step 2).
+2. Start the old release (old chart and images, its RBAC with them). Nothing was restored: the
+   custom resources were never touched, so each Movie, Series, Artist, Author and Comic is
+   under its old uid, and the old collector and artwork reaper find every owner and every
+   artwork key where they were. `truncate library.applied` first (the manager's apply memory
+   is its own; the new build's digests mean nothing to the old one).
+3. The rows the new release wrote to the five tables are left (the old release ignores them).
+
+**What is lost:** everything written to the five kinds after the cutover: an item made or edited
+in the ui (its spec patch went to a row, not to the custom resource), and each item's grab history
+and status since. The custom resources are as step 2 left them. A children's row (Episode,
+Album, Book, Audiobook, Issue, MediaFile) keeps what the new release did to it, which the old
+release reads.
+
+Going forward again after this: the five tables hold the first copy, `library.copied` has its
+rows, and the custom resources may have changed since. `librarycopy` refuses a kind with rows:
+run it with `--replace` (manager at 0), which deletes the kind's rows and copies afresh, and
+check as in step 6. A drop of the tables is not needed and not advised (the change feed and the
+indexes follow the rows).
+
+### After step 10 (the CRDs are deleted): new uids, reparented
+
+The dump of step 4 is the way back, and the restore gives each object a new uid. That is what
+makes it dangerous: the old release's collector deletes every Episode, Album, Book, Audiobook
+and Issue whose owner reference names an owner it finds under another uid (owner references are
+written when a child is made and never again), and its artwork reaper's start check deletes the
+artwork of every item whose uid it does not find. The old release must not start before the
+children are reparented.
 
 1. Scale the new release to 0, as in step 2.
 2. Re-install the five CRDs from the commit's schema files:
@@ -244,18 +300,40 @@ tables with `drop table library.movie, ...` only if a later attempt should copy 
    jq '{apiVersion:"v1",kind:"List",items:[.items[]|del(.status,.metadata.uid,.metadata.resourceVersion,.metadata.managedFields,.metadata.generation,.metadata.creationTimestamp)]}' declared-kinds-<date>.json \
      | $K apply --server-side --force-conflicts -f -
    ```
-4. Start the old release (old chart, old images; its RBAC with it: the new chart's lets no
-   identity list the five). The controllers rebuild each object's derived status from its
-   spec and the library. The rehearsal ran this (scale to 0 2 s, CRDs 1 s, the 2,445 objects
-   applied in 17 s, the old release up in 13 s): counts equal the dump's, finalizers, labels
-   and specs came back, every Movie's phase was rebuilt within a minute from its spec
-   (`Unmonitored`, `Pending`), the Episode rows were untouched (a Series was `Ready` with its
-   two Episodes), and `status.downloads`, the grab history and `pendingGrab` were gone, as
-   below. A Movie added through the ui after the dump was not there.
+4. **Reparent**, from the pod of step 5 (same ServiceAccount and DSN; it opens the store without
+   migrating and writes nothing unless `--write`). It reads the dump (old uid by kind, namespace
+   and name), lists the restored objects (new uid by name) and rewrites, in every table of the
+   store, each owner reference naming one of them from the old uid to the new, and the ownership
+   records with it:
+   ```sh
+   $K cp declared-kinds-<date>.json librarycopy:/tmp/dump.json -c copy
+   $K exec librarycopy -- /tmp/librarycopy --reparent --dump /tmp/dump.json --namespace clustarr-system
+   $K exec librarycopy -- /tmp/librarycopy --reparent --dump /tmp/dump.json --namespace clustarr-system --write
+   ```
+   The dry run prints, per kind, how many objects were `restored under a new uid`, how many have
+   the `same uid`, how many are `in the dump, not restored`, and how many child rows it
+   `would rewrite`. The first column equals the dump's count for the kind, the third is 0, and a
+   second `--write` rewrites 0. A name `not restored` is a child whose owner is gone: the old
+   collector deletes it.
+5. `truncate library.applied` in `psql`, then start the old release (old chart, old images, its
+   RBAC). The controllers rebuild each object's derived status from its spec and the library. The
+   rehearsal ran the restore without the reparent step (scale to 0 2 s, CRDs 1 s, the 2,445
+   objects applied in 17 s, the old release up in 13 s): counts equal the dump's, finalizers, labels
+   and specs came back, every Movie's phase was rebuilt within a minute from its spec, and
+   `status.downloads`, the grab history and `pendingGrab` were gone. That rehearsal did not have
+   children whose owner changed uid; the reparent is proved by `TestReparent`, on a real
+   apiserver and the collector of the build that holds the five as custom resources, which
+   deletes the child without it and nothing with it.
 
-**What comes back:** each object's spec, labels and annotations. **What is lost:** every item's
-`status.downloads` history and its pending grab (status is not applied from the dump), and
-anything written to the rows after the copy. The five tables in the store are then unused.
+**What comes back:** each object's spec, labels and annotations. **What is lost, and stays lost:**
+every item's `status.downloads` history and its pending grab (status is not applied from the
+dump); anything written to the rows after the copy; and **the artwork of the five kinds**. Artwork
+is keyed `<kind>/<uid>/...` in the object store (S3 blobs and a NATS KV index, outside Postgres),
+the restored objects have new uids, and the tool has no handle on that store, so nothing is
+remapped: the old release's reaper deletes it after its 30-minute grace and the metadata gateway
+fetches it again. The five tables in the store are then unused.
+
+Going forward again after this one is the same as after the first: `--replace`.
 
 ## After
 
@@ -303,7 +381,7 @@ and Postgres will differ.
 | 6 | counts equal, `library.head` at 2,592 / 1,518 / 774 / 4 / 2 after two copies, 0 event rows, `--verify` 0 undecodable and 0 refused; samples (uid, finalizers, spec id, grab count, pending grab, title, year, phase, monitored) equal the dump | 1 s for `--verify` |
 | 7 | ownership scan: empty; with a probe owned by a Movie, named | 1 s |
 | 8 | the new images loaded (rig only), the CRDs and the manifests applied, everything scaled up; the manager ready 7 s after the scale, every workload 116 s | 12 s, 3 s, 7 s, 116 s |
-| 9 | finalizers stripped from 2,445 names (one NotFound: the ui-made Movie); the five CRDs deleted | 128 s; 11 s |
+| 9 (now 10) | finalizers stripped from 2,445 names (one NotFound: the ui-made Movie); the five CRDs deleted | 128 s; 11 s |
 | after | counts 1,297 / 759 / 387 / 2 / 1 (the one added through the ui), nothing marked for deletion, no restart, no `forbidden` in any log; `kubectl get movies` answered "could not find the requested resource" | |
 | way back | scale to 0, the five CRDs from `pkg/library/schemas`, the dump applied, the old release started | 2 s; 1 s; 17 s; 13 s |
 
@@ -318,6 +396,6 @@ heap 0.71-0.77 GB to 0.44-0.52 GB after the five CRDs went). The new Movie's met
 the dispatch ledger behind 1,664 synthetic items the stub could not answer: a rig artefact of
 seeding invented ids, not of the move.
 
-Not rehearsed: the cluster-plex hazard (plan task 19, step 4: watch and push mode against the
-post-flip cluster), which waits on cluster-plex's tasks 23-25; the way back *before* step 9
+Not rehearsed on kind: the revision after the final review (2026-12-03) -- the copy marker and the manager's start guard, `--replace`, the strip over the apiserver's own list, the confidence period and `--reparent` (they are proved by tests: `TestACopyOverRowsIsRefusedUnlessReplaced`, `TestAFailedCopyLeavesNoEventRows`, `TestReparent`, `TestTheManagerRefusesToStartOnUncopiedFiveAndStartsOnceCopied`). Not rehearsed: the cluster-plex hazard (plan task 19, step 4: watch and push mode against the
+post-flip cluster), which waits on cluster-plex's tasks 23-25; the way back *before* step 10
 (the custom resources were never touched, so nothing needs restoring).
