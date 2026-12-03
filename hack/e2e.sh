@@ -160,10 +160,18 @@ go clean -testcache || die "go clean -testcache failed"
 # this script never has to restate (and eventually drift from) that command.
 # The suite reads and writes the library kinds where the manager does: in
 # the store, through a port-forward to its primary, as the app role.
+# A port-forward ends when its connection to the pod drops, and every
+# scenario after it then failed on "connection refused" (kind, 2026-12-02:
+# ten of them): the forward is started again whenever it ends.
 log "forwarding the library store to 127.0.0.1:15432"
-kubectl --context "${CONTEXT}" -n "${NAMESPACE}" port-forward svc/clustarr-postgres-rw 15432:5432 >/dev/null 2>&1 &
+(
+  while true; do
+    kubectl --context "${CONTEXT}" -n "${NAMESPACE}" port-forward svc/clustarr-postgres-rw 15432:5432 >/dev/null 2>&1
+    sleep 1
+  done
+) &
 library_pf=$!
-trap 'kill "${library_pf}" 2>/dev/null || true' EXIT
+trap 'pkill -P "${library_pf}" 2>/dev/null; kill "${library_pf}" 2>/dev/null || true' EXIT
 sleep 2
 library_uri="$(kubectl --context "${CONTEXT}" -n "${NAMESPACE}" get secret clustarr-postgres-app -o jsonpath='{.data.uri}' | base64 -d)"
 [[ -n "${library_uri}" ]] || die "the library store's app Secret has no uri"
