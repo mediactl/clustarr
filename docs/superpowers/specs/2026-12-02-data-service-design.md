@@ -454,12 +454,21 @@ filters are edited without the popularity floor the dialog has no control for. A
 series switched on in it goes through `SetItemMonitored`, the seasons rule's one home.
 An image set is `ItemService.ApplyImageSet` (the YAML read, the item's entry chosen and
 merged with what it keeps, in the manager); the MediUX choice is a masked update of
-`image_set` and `image_set_id`. 68 files are left on the ratchet. Left, in the order
-they depend on each other:
+`image_set` and `image_set_id`. Live TV (channels, sources, guide) reads IptvProvider
+and IptvChannel messages in the namespace the ui serves (`ChannelPlexMatch` gained OFF
+and NO_LINEUP, which read as unspecified before). The Collections and Hubs pages hold
+`PlexCollection` and `PlexHubLayout` messages: `pkg/plexfilter` (only the ui uses it)
+describes and checks the message; a collection is written whole held to the generation
+the editor read; a hub edit reads the layout of the service, applies itself and writes
+the hubs alone held to the generation that read found; a reset is stamped by the
+manager, and the layout's message says when one was asked (`state.reset_requested`).
+Add New creates through the typed `Create<Kind>` calls (the item named as import names
+it, an existing one answered as existing), reads its root folders and profiles of the
+service, and checks a pinned folder against the items of the service; the ui is one
+namespace's, the data service's, so a root folder of another is none of its. 51 files
+are left on the ratchet. Left, in the order they depend on each other:
 
-- the Add flow (`add.go`, `ui/actions/add.go`) and the root folder and profile
-  lists the library toolbar and the settings pages still read through the reader;
-- Live TV, the Plex collections and hubs, the settings forms;
+- the settings forms (the generic config kinds, validate-only, write-only secrets);
 - the projection (library, activity, dashboard): it is built from lists of custom
   resources on a loop, and needs list-and-watch over the service or aggregate calls
   the service does not have (§6 item 4);

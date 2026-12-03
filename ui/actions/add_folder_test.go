@@ -41,7 +41,7 @@ func TestAddItemPinsTheFolder(t *testing.T) {
 
 	artist := base
 	artist.Kind, artist.Title, artist.ProviderID, artist.Folder = mediakind.Artist, "Sunn O)))", "5b11f4ce-a62d-471e-81fc-a69a8278c7da", " Sunn O)))/ "
-	name, _, err := actions.AddItem(ctx, c, artist)
+	name, _, err := addActions(t, c, "media").AddItem(ctx, artist)
 	require.NoError(t, err)
 	require.Equal(t, names.Artist("Sunn O)))", artist.ProviderID), name)
 	var ar catalogv1.Artist
@@ -51,7 +51,7 @@ func TestAddItemPinsTheFolder(t *testing.T) {
 
 	author := base
 	author.Kind, author.Title, author.ProviderID, author.Folder = mediakind.Author, "Frank Herbert", "OL79034A", "Frank Herbert"
-	name, _, err = actions.AddItem(ctx, c, author)
+	name, _, err = addActions(t, c, "media").AddItem(ctx, author)
 	require.NoError(t, err)
 	var au catalogv1.Author
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "media", Name: name}, &au))
@@ -59,7 +59,7 @@ func TestAddItemPinsTheFolder(t *testing.T) {
 
 	book := base
 	book.Kind, book.Title, book.ProviderID, book.Folder = mediakind.Audiobook, "Dune", "B002V1OF70", "Frank Herbert/Dune"
-	name, _, err = actions.AddItem(ctx, c, book)
+	name, _, err = addActions(t, c, "media").AddItem(ctx, book)
 	require.NoError(t, err)
 	var ab catalogv1.Audiobook
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "media", Name: name}, &ab))
@@ -67,7 +67,7 @@ func TestAddItemPinsTheFolder(t *testing.T) {
 
 	plain := base
 	plain.Kind, plain.Title, plain.ProviderID = mediakind.Artist, "Radiohead", "a74b1b7f-71a5-4011-9441-d0b5e4122711"
-	name, _, err = actions.AddItem(ctx, c, plain)
+	name, _, err = addActions(t, c, "media").AddItem(ctx, plain)
 	require.NoError(t, err)
 	var unpinned catalogv1.Artist
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "media", Name: name}, &unpinned))
@@ -75,7 +75,7 @@ func TestAddItemPinsTheFolder(t *testing.T) {
 
 	movie := base
 	movie.Kind, movie.Title, movie.ProviderID, movie.Folder = mediakind.Movie, "Heat", "949", "Heat (1995)"
-	name, _, err = actions.AddItem(ctx, c, movie)
+	name, _, err = addActions(t, c, "media").AddItem(ctx, movie)
 	require.NoError(t, err)
 	var m catalogv1.Movie
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "media", Name: name}, &m))
@@ -92,7 +92,7 @@ func TestAddItemRefusesAFolderOutsideTheRoot(t *testing.T) {
 			Kind: mediakind.Artist, Namespace: "media", Title: "Nirvana", ProviderID: "5b11f4ce-a62d-471e-81fc-a69a8278c7da",
 			RootFolderRef: "root", QualityProfileRef: "profile", Folder: folder,
 		}
-		_, _, err := actions.AddItem(t.Context(), c, req)
+		_, _, err := addActions(t, c, "media").AddItem(t.Context(), req)
 		require.ErrorIs(t, err, actions.ErrInvalid, folder)
 		require.ErrorIs(t, actions.Validate(req), actions.ErrInvalid, folder)
 	}

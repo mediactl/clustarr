@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
@@ -40,8 +40,8 @@ type AddKind struct {
 	Kind        mediakind.Kind
 	Label       string
 	IDKey       string
-	RootKind    catalogv1.RootFolderKind
-	ProfileKind catalogv1.ProfileMediaKind
+	RootKind    pb.RootFolderKind
+	ProfileKind pb.ProfileMediaKind
 	Monitor     []AddOption
 	MonitorNew  []AddOption
 	// SeriesTypes are the series types the kind's form offers: a TV
@@ -234,13 +234,17 @@ func monitorNewDefault(d AddResultsData) string {
 	return d.Kind.MonitorNew[0].Value
 }
 
+// regionUS is the Audible region an audiobook takes when nothing names
+// one, as the CRD defaults it.
+const regionUS = "us"
+
 // regionDefault is the Audible region an audiobook's form starts on: an
 // Unmatched folder's root's (us when it sets none, as the CRD defaults
 // it), else the search's region.
 func regionDefault(d AddResultsData) string {
 	if fd := d.FolderDefaults; fd != nil {
 		if fd.Region == "" {
-			return string(catalogv1.AudiobookRegionUS)
+			return regionUS
 		}
 		return fd.Region
 	}

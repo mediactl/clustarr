@@ -26,10 +26,19 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/mediakind"
 )
+
+// addActions are the actions over the data service serving c in
+// namespace.
+func addActions(t testing.TB, c client.Client, namespace string) *actions.Actions {
+	t.Helper()
+	data := datatest.Serve(t, c, datatest.Options{Namespace: namespace, Origin: actions.OriginUI})
+	return (*actions.Actions)(nil).WithData(actions.DataOf(data))
+}
 
 func addClient(t *testing.T) client.Client {
 	t.Helper()
@@ -42,7 +51,7 @@ func TestAddItemBuildsEachKindsSpec(t *testing.T) {
 	c := addClient(t)
 	ctx := t.Context()
 
-	name, existed, err := actions.AddItem(ctx, c, actions.AddRequest{
+	name, existed, err := addActions(t, c, "media").AddItem(ctx, actions.AddRequest{
 		Kind: mediakind.Movie, Namespace: "media", Title: "Heat", ProviderID: "949",
 		RootFolderRef: "movies", QualityProfileRef: "hd", Monitored: true, Monitor: "movieOnly",
 		SearchOnAdd: true, MinimumAvailability: "released",
@@ -63,7 +72,7 @@ func TestAddItemBuildsEachKindsSpec(t *testing.T) {
 	require.Empty(t, m.Spec.Source.ImportListRef, "added by hand")
 	require.Equal(t, catalogv1.MovieStatus{}, m.Status, "the UI never writes status")
 
-	name, _, err = actions.AddItem(ctx, c, actions.AddRequest{
+	name, _, err = addActions(t, c, "media").AddItem(ctx, actions.AddRequest{
 		Kind: mediakind.Series, Namespace: "media", Title: "Breaking Bad", ProviderID: "81189",
 		RootFolderRef: "tv", QualityProfileRef: "hd", Monitored: true, Monitor: "future",
 		SearchOnAdd: true, SeriesType: "standard", SeasonFolder: true, SearchCutoffUnmet: true, MonitorNewItems: "all",
@@ -79,7 +88,7 @@ func TestAddItemBuildsEachKindsSpec(t *testing.T) {
 	require.Equal(t, catalogv1.SeriesType("standard"), s.Spec.SeriesType)
 	require.Equal(t, catalogv1.MonitorNewChildrenMode("all"), s.Spec.MonitorNewItems)
 
-	name, _, err = actions.AddItem(ctx, c, actions.AddRequest{
+	name, _, err = addActions(t, c, "media").AddItem(ctx, actions.AddRequest{
 		Kind: mediakind.Artist, Namespace: "media", Title: "Radiohead", ProviderID: "a74b1b7f-71a5-4011-9441-d0b5e4122711",
 		RootFolderRef: "music", QualityProfileRef: "lossless", Monitored: true, Monitor: "all", SearchOnAdd: true, MonitorNewItems: "new",
 	})
@@ -90,7 +99,7 @@ func TestAddItemBuildsEachKindsSpec(t *testing.T) {
 	require.Equal(t, catalogv1.MonitorNewItemsMode("new"), ar.Spec.MonitorNewItems)
 	require.True(t, *ar.Spec.AddOptions.SearchForMissing)
 
-	name, _, err = actions.AddItem(ctx, c, actions.AddRequest{
+	name, _, err = addActions(t, c, "media").AddItem(ctx, actions.AddRequest{
 		Kind: mediakind.Author, Namespace: "media", Title: "Jane Austen", ProviderID: "OL21594A",
 		RootFolderRef: "books", QualityProfileRef: "ebook", Monitored: false, Monitor: "none", MonitorNewItems: "none",
 	})
@@ -110,10 +119,10 @@ func TestAddItemBuildsEachKindsSpec(t *testing.T) {
 func TestAddItemLandsOnTheExistingItem(t *testing.T) {
 	c := addClient(t)
 	req := actions.AddRequest{Kind: mediakind.Movie, Namespace: "media", Title: "Heat", ProviderID: "949", RootFolderRef: "movies", QualityProfileRef: "hd", Monitored: true, Monitor: "movieOnly"}
-	first, existed, err := actions.AddItem(t.Context(), c, req)
+	first, existed, err := addActions(t, c, "media").AddItem(t.Context(), req)
 	require.NoError(t, err)
 	require.False(t, existed)
-	second, existed, err := actions.AddItem(t.Context(), c, req)
+	second, existed, err := addActions(t, c, "media").AddItem(t.Context(), req)
 	require.NoError(t, err)
 	require.True(t, existed)
 	require.Equal(t, first, second)
@@ -136,7 +145,7 @@ func TestAddItemRefusesAnIncompleteRequest(t *testing.T) {
 	} {
 		r := ok
 		mutate(&r)
-		_, _, err := actions.AddItem(t.Context(), c, r)
+		_, _, err := addActions(t, c, "media").AddItem(t.Context(), r)
 		require.ErrorIs(t, err, actions.ErrInvalid, name)
 		require.ErrorIs(t, actions.Validate(r), actions.ErrInvalid, "Validate refuses what AddItem refuses: %s", name)
 	}
@@ -156,7 +165,7 @@ func TestAddItemBuildsTheNonVideoKinds(t *testing.T) {
 	c := addClient(t)
 	ctx := t.Context()
 
-	name, existed, err := actions.AddItem(ctx, c, actions.AddRequest{
+	name, existed, err := addActions(t, c, "media").AddItem(ctx, actions.AddRequest{
 		Kind: mediakind.Comic, Namespace: "media", Title: "Saga", ProviderID: "56907", Source: "comicvine",
 		RootFolderRef: "comics", QualityProfileRef: "cbz", Monitored: true, Monitor: "missing", SearchOnAdd: true,
 		ComicKind: "comic", MonitorNewItems: "none",
@@ -179,7 +188,7 @@ func TestAddItemBuildsTheNonVideoKinds(t *testing.T) {
 	require.Empty(t, co.Spec.AddSource.ImportListRef, "added by hand")
 	require.Equal(t, catalogv1.ComicStatus{}, co.Status, "the UI never writes status")
 
-	name, _, err = actions.AddItem(ctx, c, actions.AddRequest{
+	name, _, err = addActions(t, c, "media").AddItem(ctx, actions.AddRequest{
 		Kind: mediakind.Comic, Namespace: "media", Title: "Berserk", ProviderID: "801513ba-a712-498c-8f57-cae55b38cc92", Source: "mangadex",
 		RootFolderRef: "comics", QualityProfileRef: "cbz", Monitored: true, Monitor: "all", ComicKind: "manga",
 	})
@@ -190,7 +199,7 @@ func TestAddItemBuildsTheNonVideoKinds(t *testing.T) {
 	require.Nil(t, co.Spec.MonitorNewIssues, "unsaid, the CRD default")
 	require.NotEqual(t, names.Comic("Berserk", "comicvine", "801513ba-a712-498c-8f57-cae55b38cc92"), name, "the source is part of the identity")
 
-	name, _, err = actions.AddItem(ctx, c, actions.AddRequest{
+	name, _, err = addActions(t, c, "media").AddItem(ctx, actions.AddRequest{
 		Kind: mediakind.Audiobook, Namespace: "media", Title: "Dune", ProviderID: "B002V1OF70", Region: "uk",
 		RootFolderRef: "audiobooks", QualityProfileRef: "m4b", Monitored: false, SearchOnAdd: true,
 	})
@@ -207,7 +216,7 @@ func TestAddItemBuildsTheNonVideoKinds(t *testing.T) {
 
 	// The author link (design D11, §5.6): the Author the hit's first author
 	// resolved to, which ui/add.go passes as AuthorRef.
-	name, _, err = actions.AddItem(ctx, c, actions.AddRequest{
+	name, _, err = addActions(t, c, "media").AddItem(ctx, actions.AddRequest{
 		Kind: mediakind.Audiobook, Namespace: "media", Title: "Children of Dune", ProviderID: "B002V0QK4C", Region: "us",
 		RootFolderRef: "audiobooks", QualityProfileRef: "m4b", Monitored: true, SearchOnAdd: false, AuthorRef: "frank-herbert-x",
 	})
@@ -217,7 +226,7 @@ func TestAddItemBuildsTheNonVideoKinds(t *testing.T) {
 	require.Equal(t, "frank-herbert-x", *ab.Spec.AuthorRef)
 	require.False(t, *ab.Spec.AddOptions.SearchForMissing, "false is sent, not dropped")
 
-	name, _, err = actions.AddItem(ctx, c, actions.AddRequest{
+	name, _, err = addActions(t, c, "media").AddItem(ctx, actions.AddRequest{
 		Kind: mediakind.Book, Namespace: "media", Title: "Dune", ProviderID: "OL893415W",
 		RootFolderRef: "books", QualityProfileRef: "ebook", Monitored: true, SearchOnAdd: true,
 	})
@@ -242,7 +251,7 @@ func TestAddItemRefusesAComicWithoutASourceAndABookWithoutAWorkKey(t *testing.T)
 		"unknown source": {Kind: mediakind.Comic, Namespace: "media", Title: "Saga", ProviderID: "1", Source: "metron", RootFolderRef: "r", QualityProfileRef: "p"},
 		"an author key":  {Kind: mediakind.Book, Namespace: "media", Title: "Dune", ProviderID: "OL21594A", RootFolderRef: "r", QualityProfileRef: "p"},
 	} {
-		_, _, err := actions.AddItem(t.Context(), c, req)
+		_, _, err := addActions(t, c, "media").AddItem(t.Context(), req)
 		require.ErrorIs(t, err, actions.ErrInvalid, name)
 	}
 	var comics catalogv1.ComicList

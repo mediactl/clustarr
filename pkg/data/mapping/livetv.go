@@ -47,7 +47,8 @@ var (
 		},
 	}
 	IptvChannels = Kind[clustarrv1.IPTVChannel, *clustarrv1.IPTVChannel, *pb.IptvChannel]{
-		GVK: clustarrv1.GroupVersion.WithKind("IPTVChannel")}
+		GVK: clustarrv1.GroupVersion.WithKind("IPTVChannel"),
+	}
 )
 
 // LiveTVRefreshPatch is the merge patch that asks for a provider's sources

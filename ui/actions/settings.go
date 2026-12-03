@@ -42,7 +42,8 @@ func only(paths ...string) *fieldmaskpb.FieldMask { return &fieldmaskpb.FieldMas
 func (a *Actions) SetRootFolderScanSchedule(ctx context.Context, name, schedule string) error {
 	_, err := ask(ctx, a, "SetRootFolderScanSchedule", rootFolderService, func(ctx context.Context, c pb.RootFolderServiceClient) (*pb.RootFolder, error) {
 		return c.UpdateRootFolder(ctx, &pb.UpdateRootFolderRequest{
-			RootFolder: &pb.RootFolder{Id: name, ScanSchedule: schedule}, UpdateMask: only("scan_schedule")})
+			RootFolder: &pb.RootFolder{Id: name, ScanSchedule: schedule}, UpdateMask: only("scan_schedule"),
+		})
 	})
 	return err
 }
@@ -53,7 +54,8 @@ func (a *Actions) SetQualityProfileUpgradeAllowed(ctx context.Context, name stri
 	_, err := ask(ctx, a, "SetQualityProfileUpgradeAllowed", func(d Data) pb.QualityProfileServiceClient { return d.QualityProfiles },
 		func(ctx context.Context, c pb.QualityProfileServiceClient) (*pb.QualityProfile, error) {
 			return c.UpdateQualityProfile(ctx, &pb.UpdateQualityProfileRequest{
-				QualityProfile: &pb.QualityProfile{Id: name, UpgradeAllowed: &upgradeAllowed}, UpdateMask: only("upgrade_allowed")})
+				QualityProfile: &pb.QualityProfile{Id: name, UpgradeAllowed: &upgradeAllowed}, UpdateMask: only("upgrade_allowed"),
+			})
 		})
 	return err
 }
@@ -67,7 +69,8 @@ func (a *Actions) SetIndexerSettings(ctx context.Context, name string, enabled b
 	_, err := ask(ctx, a, "SetIndexerSettings", func(d Data) pb.IndexerServiceClient { return d.Indexers },
 		func(ctx context.Context, c pb.IndexerServiceClient) (*pb.Indexer, error) {
 			return c.UpdateIndexer(ctx, &pb.UpdateIndexerRequest{
-				Indexer: &pb.Indexer{Id: name, Enabled: &enabled, Priority: priority}, UpdateMask: enabledPriority})
+				Indexer: &pb.Indexer{Id: name, Enabled: &enabled, Priority: priority}, UpdateMask: enabledPriority,
+			})
 		})
 	return err
 }
@@ -78,7 +81,8 @@ func (a *Actions) SetDownloadClientSettings(ctx context.Context, name string, en
 	_, err := ask(ctx, a, "SetDownloadClientSettings", func(d Data) pb.DownloadClientServiceClient { return d.DownloadClients },
 		func(ctx context.Context, c pb.DownloadClientServiceClient) (*pb.DownloadClient, error) {
 			return c.UpdateDownloadClient(ctx, &pb.UpdateDownloadClientRequest{
-				DownloadClient: &pb.DownloadClient{Id: name, Enabled: &enabled, Priority: priority}, UpdateMask: enabledPriority})
+				DownloadClient: &pb.DownloadClient{Id: name, Enabled: &enabled, Priority: priority}, UpdateMask: enabledPriority,
+			})
 		})
 	return err
 }
@@ -89,7 +93,8 @@ func (a *Actions) SetMetadataProviderSettings(ctx context.Context, name string, 
 	_, err := ask(ctx, a, "SetMetadataProviderSettings", func(d Data) pb.MetadataProviderServiceClient { return d.MetadataProviders },
 		func(ctx context.Context, c pb.MetadataProviderServiceClient) (*pb.MetadataProvider, error) {
 			return c.UpdateMetadataProvider(ctx, &pb.UpdateMetadataProviderRequest{
-				MetadataProvider: &pb.MetadataProvider{Id: name, Enabled: &enabled, Priority: priority}, UpdateMask: enabledPriority})
+				MetadataProvider: &pb.MetadataProvider{Id: name, Enabled: &enabled, Priority: priority}, UpdateMask: enabledPriority,
+			})
 		})
 	return err
 }
@@ -100,7 +105,8 @@ func (a *Actions) SetSubtitleProviderSettings(ctx context.Context, name string, 
 	_, err := ask(ctx, a, "SetSubtitleProviderSettings", func(d Data) pb.SubtitleProviderServiceClient { return d.SubtitleProviders },
 		func(ctx context.Context, c pb.SubtitleProviderServiceClient) (*pb.SubtitleProvider, error) {
 			return c.UpdateSubtitleProvider(ctx, &pb.UpdateSubtitleProviderRequest{
-				SubtitleProvider: &pb.SubtitleProvider{Id: name, Enabled: &enabled, Priority: priority}, UpdateMask: enabledPriority})
+				SubtitleProvider: &pb.SubtitleProvider{Id: name, Enabled: &enabled, Priority: priority}, UpdateMask: enabledPriority,
+			})
 		})
 	return err
 }
@@ -111,7 +117,8 @@ func (a *Actions) SetSubtitleProfileDefault(ctx context.Context, name string, is
 	_, err := ask(ctx, a, "SetSubtitleProfileDefault", func(d Data) pb.SubtitleProfileServiceClient { return d.SubtitleProfiles },
 		func(ctx context.Context, c pb.SubtitleProfileServiceClient) (*pb.SubtitleProfile, error) {
 			return c.UpdateSubtitleProfile(ctx, &pb.UpdateSubtitleProfileRequest{
-				SubtitleProfile: &pb.SubtitleProfile{Id: name, Default: isDefault}, UpdateMask: only("default")})
+				SubtitleProfile: &pb.SubtitleProfile{Id: name, Default: isDefault}, UpdateMask: only("default"),
+			})
 		})
 	return err
 }
@@ -122,7 +129,8 @@ func (a *Actions) SetTranscodeProfilePriority(ctx context.Context, name string, 
 	_, err := ask(ctx, a, "SetTranscodeProfilePriority", func(d Data) pb.TranscodeProfileServiceClient { return d.TranscodeProfiles },
 		func(ctx context.Context, c pb.TranscodeProfileServiceClient) (*pb.TranscodeProfile, error) {
 			return c.UpdateTranscodeProfile(ctx, &pb.UpdateTranscodeProfileRequest{
-				TranscodeProfile: &pb.TranscodeProfile{Id: name, Priority: priority}, UpdateMask: only("priority")})
+				TranscodeProfile: &pb.TranscodeProfile{Id: name, Priority: priority}, UpdateMask: only("priority"),
+			})
 		})
 	return err
 }

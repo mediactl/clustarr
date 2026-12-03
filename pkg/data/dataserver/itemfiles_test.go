@@ -156,8 +156,10 @@ func TestAnItemsFolderIsItsRootAndItsPathBelowIt(t *testing.T) {
 		works++
 		b := &catalogv1.Book{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-			Spec: catalogv1.BookSpec{AuthorRef: author, RootFolderRef: ptr.To("books"), QualityProfileRef: ptr.To("ebook"),
-				WorkID: fmt.Sprintf("OL%dW", works), Monitored: ptr.To(true)},
+			Spec: catalogv1.BookSpec{
+				AuthorRef: author, RootFolderRef: ptr.To("books"), QualityProfileRef: ptr.To("ebook"),
+				WorkID: fmt.Sprintf("OL%dW", works), Monitored: ptr.To(true),
+			},
 		}
 		require.NoError(t, r.api.Create(ctx, b))
 		r.get(name, b)

@@ -202,7 +202,11 @@ func (s *Server) handleCollectionsBulk(w http.ResponseWriter, r *http.Request) {
 	case op == "delete":
 		for _, it := range items {
 			ns, name := splitRef(it)
-			if err = s.opts.Actions.DeletePlexCollection(r.Context(), ns, name); err != nil {
+			if ns != s.opts.Namespace {
+				err = fmt.Errorf("%w: no collection %s", actions.ErrInvalid, it)
+				break
+			}
+			if err = s.opts.Actions.DeletePlexCollection(r.Context(), name); err != nil {
 				err = fmt.Errorf("%s: %w", name, err)
 				break
 			}
@@ -232,7 +236,7 @@ func (s *Server) handleCollectionsBulk(w http.ResponseWriter, r *http.Request) {
 					break
 				}
 				ref, _ := actions.ParseHubRef("col:" + f.Collection)
-				if _, err = s.opts.Actions.EditPlexHubLayout(r.Context(), f.Namespace, f.Layout, f.Library,
+				if _, err = s.opts.Actions.EditPlexHubLayout(r.Context(), f.Layout, f.Library,
 					actions.HubEdit{Op: actions.HubSetFlag, Ref: ref, Flag: t.Name, On: v == "true"}); err != nil {
 					err = fmt.Errorf("%s: %w", f.Collection, err)
 					break

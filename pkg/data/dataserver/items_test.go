@@ -41,8 +41,10 @@ func (r *rig) fileOf(name string, ref commonv1.MediaRef, path string) {
 	r.t.Helper()
 	require.NoError(r.t, r.api.Create(r.t.Context(), &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-		Spec: catalogv1.MediaFileSpec{MediaRef: ref, Path: path, SizeBytes: 40 << 20,
-			Quality: commonv1.Quality{Name: "FLAC", Source: commonv1.SourceUnknown}},
+		Spec: catalogv1.MediaFileSpec{
+			MediaRef: ref, Path: path, SizeBytes: 40 << 20,
+			Quality: commonv1.Quality{Name: "FLAC", Source: commonv1.SourceUnknown},
+		},
 	}))
 }
 
@@ -183,7 +185,8 @@ func TestTheMusicLibraryIsArtistsAlbumsAndTracksWithTheirFiles(t *testing.T) {
 
 	// A change by mask leaves the rest, and the row's status, alone.
 	changed, err := r.c.Albums.UpdateAlbum(ctx, &pb.UpdateAlbumRequest{
-		Album: &pb.Album{Id: "kind-of-blue", Monitored: ptr.To(false)}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored"}}})
+		Album: &pb.Album{Id: "kind-of-blue", Monitored: ptr.To(false)}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored"}},
+	})
 	require.NoError(t, err)
 	assert.False(t, changed.GetMonitored())
 	var stored catalogv1.Album
@@ -192,7 +195,8 @@ func TestTheMusicLibraryIsArtistsAlbumsAndTracksWithTheirFiles(t *testing.T) {
 	assert.Equal(t, ptr.To(false), stored.Spec.Monitored)
 	assert.Len(t, stored.Status.Tracks, 2)
 	_, err = r.c.Albums.UpdateAlbum(ctx, &pb.UpdateAlbumRequest{
-		Album: &pb.Album{Id: "kind-of-blue"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"tracks"}}})
+		Album: &pb.Album{Id: "kind-of-blue"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"tracks"}},
+	})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "its tracks are the provider's: %v", err)
 
 	// The requests: a refresh and a removal are annotations, a search a
@@ -247,7 +251,8 @@ func TestBooksAudiobooksAndComicsAreServedWithTheirFiles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, names.Book("The Dispossessed", "OL59800W"), book.GetId())
 	_, err = r.c.Books.CreateBook(ctx, &pb.CreateBookRequest{Book: &pb.Book{
-		Id: "dune", WorkId: "OL893415W", QualityProfile: ptr.To("ebook"), RootFolder: ptr.To("books")}})
+		Id: "dune", WorkId: "OL893415W", QualityProfile: ptr.To("ebook"), RootFolder: ptr.To("books"),
+	}})
 	require.NoError(t, err)
 	var b catalogv1.Book
 	b.Name = book.GetId()
@@ -296,9 +301,11 @@ func TestBooksAudiobooksAndComicsAreServedWithTheirFiles(t *testing.T) {
 	// wherever its path sorts.
 	require.NoError(t, r.api.Create(ctx, &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: "dune-prologue", Namespace: ns},
-		Spec: catalogv1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: a.Name},
-			Path: "/data/media/audiobooks/Dune/Dune - Prologue.m4b", SizeBytes: 1 << 20, PartIndex: 1,
-			Quality: commonv1.Quality{Name: "M4B", Source: commonv1.SourceUnknown}},
+		Spec: catalogv1.MediaFileSpec{
+			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: a.Name},
+			Path:     "/data/media/audiobooks/Dune/Dune - Prologue.m4b", SizeBytes: 1 << 20, PartIndex: 1,
+			Quality: commonv1.Quality{Name: "M4B", Source: commonv1.SourceUnknown},
+		},
 	}))
 	r.status(&a, func() { a.Status.FileRefs = []string{"dune-part-2", "dune-part-1", "dune-prologue", "dune-gone"} })
 	heard, err = r.c.Audiobooks.GetAudiobook(ctx, &pb.GetAudiobookRequest{Id: a.Name})
@@ -346,7 +353,8 @@ func TestBooksAudiobooksAndComicsAreServedWithTheirFiles(t *testing.T) {
 	require.Len(t, issues.GetIssues()[1].GetFiles(), 1)
 	assert.Equal(t, "/data/media/comics/Saga/Saga 002.cbz", issues.GetIssues()[1].GetFiles()[0].GetPath())
 	_, err = r.c.Issues.UpdateIssue(ctx, &pb.UpdateIssueRequest{
-		Issue: &pb.Issue{Id: "saga-10", Monitored: ptr.To(false)}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored"}}})
+		Issue: &pb.Issue{Id: "saga-10", Monitored: ptr.To(false)}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored"}},
+	})
 	require.NoError(t, err)
 	var stored catalogv1.Issue
 	r.get("saga-10", &stored)
@@ -354,7 +362,8 @@ func TestBooksAudiobooksAndComicsAreServedWithTheirFiles(t *testing.T) {
 	assert.Equal(t, "10", stored.Spec.Number)
 	assert.Equal(t, "Chapter 10", stored.Status.Title)
 	_, err = r.c.Issues.UpdateIssue(ctx, &pb.UpdateIssueRequest{
-		Issue: &pb.Issue{Id: "saga-10", Title: "mine"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}})
+		Issue: &pb.Issue{Id: "saga-10", Title: "mine"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+	})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "a title is the provider's: %v", err)
 	single, err := r.c.Issues.SearchIssue(ctx, &pb.SearchIssueRequest{Id: "saga-10"})
 	require.NoError(t, err)
@@ -428,7 +437,8 @@ func TestAFileIsReadAndAskedOfByItsOwnService(t *testing.T) {
 
 	// The standing ones: what the request carries is set, the rest left.
 	_, err = r.c.Files.SetTranscodeOptions(ctx, &pb.SetTranscodeOptionsRequest{
-		Id: "heat-a", Suspended: ptr.To(true), Priority: ptr.To(int32(-3)), Hardware: pb.Hardware_HARDWARE_NVIDIA, Excluded: ptr.To(true)})
+		Id: "heat-a", Suspended: ptr.To(true), Priority: ptr.To(int32(-3)), Hardware: pb.Hardware_HARDWARE_NVIDIA, Excluded: ptr.To(true),
+	})
 	require.NoError(t, err)
 	r.get("heat-a", &mf)
 	assert.Equal(t, "true", mf.Annotations[catalogv1.AnnotationTranscodeSuspend])
@@ -436,7 +446,8 @@ func TestAFileIsReadAndAskedOfByItsOwnService(t *testing.T) {
 	assert.Equal(t, "nvidia", mf.Annotations[catalogv1.AnnotationTranscodeHardware])
 	assert.Equal(t, "true", mf.Annotations[catalogv1.AnnotationTranscodeExclude])
 	_, err = r.c.Files.SetTranscodeOptions(ctx, &pb.SetTranscodeOptionsRequest{
-		Id: "heat-a", Suspended: ptr.To(false), ClearPriority: true, Upgradeable: ptr.To(true)})
+		Id: "heat-a", Suspended: ptr.To(false), ClearPriority: true, Upgradeable: ptr.To(true),
+	})
 	require.NoError(t, err)
 	r.get("heat-a", &mf)
 	assert.NotContains(t, mf.Annotations, catalogv1.AnnotationTranscodeSuspend)

@@ -52,6 +52,9 @@ type Data struct {
 	Audiobooks  pb.AudiobookServiceClient
 	Comics      pb.ComicServiceClient
 
+	PlexCollections pb.PlexCollectionServiceClient
+	PlexHubLayouts  pb.PlexHubLayoutServiceClient
+
 	IptvProviders pb.IptvProviderServiceClient
 	IptvChannels  pb.IptvChannelServiceClient
 
@@ -74,6 +77,7 @@ func DataOf(c *dataclient.Client) Data {
 		Downloads: c.Downloads, Items: c.Items, Searches: c.Searches, RootFolders: c.RootFolders, Series: c.Series,
 		Movies: c.Movies, Artists: c.Artists, Albums: c.Albums, Authors: c.Authors, Books: c.Books,
 		Audiobooks: c.Audiobooks, Comics: c.Comics,
+		PlexCollections: c.PlexCollections, PlexHubLayouts: c.PlexHubLayouts,
 		IptvProviders: c.IptvProviders, IptvChannels: c.IptvChannels,
 		QualityProfiles: c.QualityProfiles, Indexers: c.Indexers, DownloadClients: c.DownloadClients,
 		MetadataProviders: c.MetadataProviders, SubtitleProviders: c.SubtitleProviders,

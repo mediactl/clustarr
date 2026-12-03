@@ -95,8 +95,10 @@ func post(t *testing.T, srv *ui.Server, path string, form url.Values) *httptest.
 func settingsPages(t *testing.T, srv *ui.Server) string {
 	t.Helper()
 	var b strings.Builder
-	for _, k := range []string{"rootfolders", "qualityprofiles", "indexers", "indexerproxies", "downloadclients",
-		"metadataproviders", "subtitleproviders", "subtitleprofiles", "transcodeprofiles"} {
+	for _, k := range []string{
+		"rootfolders", "qualityprofiles", "indexers", "indexerproxies", "downloadclients",
+		"metadataproviders", "subtitleproviders", "subtitleprofiles", "transcodeprofiles",
+	} {
 		rec := get(t, srv, "/settings/"+k)
 		require.Equal(t, http.StatusOK, rec.Code, k)
 		b.WriteString(rec.Body.String())

@@ -68,8 +68,10 @@ func TestAnItemsMessageCarriesWhatItsPageDraws(t *testing.T) {
 	assert.False(t, st.GetDeleteAddExclusion())
 	assert.Nil(t, st.ActiveDownload)
 	assert.False(t, st.GetGrabPending())
-	plain := Artists.Message(&catalogv1.Artist{ObjectMeta: metav1.ObjectMeta{Name: "pink-floyd", UID: "uid-2"},
-		Status: catalogv1.ArtistStatus{Artwork: []catalogv1.ArtworkEntry{{Type: catalogv1.ImageTypeFanart, Digest: "sha256:def"}}}})
+	plain := Artists.Message(&catalogv1.Artist{
+		ObjectMeta: metav1.ObjectMeta{Name: "pink-floyd", UID: "uid-2"},
+		Status:     catalogv1.ArtistStatus{Artwork: []catalogv1.ArtworkEntry{{Type: catalogv1.ImageTypeFanart, Digest: "sha256:def"}}},
+	})
 	assert.Equal(t, "uid-2", plain.GetUid())
 	assert.Equal(t, "fanart", plain.GetState().GetArtwork()[0].GetType())
 	assert.False(t, plain.GetState().GetDeleteRequested())
@@ -85,9 +87,11 @@ func TestAFilesMessageCarriesWhatTheFilesTableDraws(t *testing.T) {
 		Spec:       catalogv1.MediaFileSpec{Path: "/data/a.flac", Languages: []string{"English"}},
 		Status: catalogv1.MediaFileStatus{
 			MediaInfo: &commonv1.MediaInfo{PageCount: 212, Audio: []commonv1.AudioStream{
-				{Codec: "flac", Language: "eng", SampleRateHz: 96000, BitDepth: 24}, {Codec: "ac3", Language: "fre"}}},
+				{Codec: "flac", Language: "eng", SampleRateHz: 96000, BitDepth: 24}, {Codec: "ac3", Language: "fre"},
+			}},
 			Markers: &catalogv1.FileMarkers{Result: catalogv1.MarkersFound, Segments: []catalogv1.MarkerSegment{
-				{Kind: catalogv1.MarkerIntro, StartMs: 1000, EndMs: 61000, Source: catalogv1.SegmentSourceChapters}}},
+				{Kind: catalogv1.MarkerIntro, StartMs: 1000, EndMs: 61000, Source: catalogv1.SegmentSourceChapters},
+			}},
 		},
 	}
 	msg := MediaFile(mf)

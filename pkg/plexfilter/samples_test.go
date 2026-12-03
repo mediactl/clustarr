@@ -48,7 +48,7 @@ func TestThePlexCollectionSamplesAreTheReferences(t *testing.T) {
 		assert.Equal(t, "PlexCollection", pc.Kind, file)
 		assert.Equal(t, "clustarr-system", pc.Namespace, file)
 		assert.Equal(t, want, pc.Spec, file)
-		assert.NoError(t, plexfilter.Validate(pc.Spec), file)
+		assert.NoError(t, plexfilter.Validate(msg(pc.Spec)), file)
 	}
 }
 

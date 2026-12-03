@@ -18,8 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package projection
 
 import (
-	"github.com/mediactl/clustarr/ui/mediakind"
 	"testing"
+
+	"github.com/mediactl/clustarr/ui/mediakind"
 
 	"github.com/stretchr/testify/assert"
 )

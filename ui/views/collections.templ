@@ -23,7 +23,7 @@ import (
 	"slices"
 	"strconv"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/plexfilter"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/badge"
@@ -83,7 +83,7 @@ type CollectionEditor struct {
 	// Generation is the spec's generation the editor read, which a save
 	// must still find.
 	Generation int64
-	Spec       catalogv1.PlexCollectionSpec
+	Spec       *pb.PlexCollection
 	// Libraries are the library titles the existing collections name.
 	Libraries []string
 	// Suggestions are values for a field's value box, by field key.
@@ -138,11 +138,11 @@ func SuggestionListID(field string) string {
 	return string(out)
 }
 
-func fieldChoices(t catalogv1.PlexItemType) []Choice {
+func fieldChoices(t pb.PlexItemType) []Choice {
 	var out []Choice
 	for _, f := range plexfilter.Fields(t) {
 		label := f.Title
-		if t != catalogv1.PlexItemMovie && len(f.Key) > 8 && f.Key[:8] == "episode." {
+		if t != pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE && len(f.Key) > 8 && f.Key[:8] == "episode." {
 			label = "Episode " + f.Title
 		}
 		out = append(out, Choice{Key: f.Key, Label: label})
@@ -150,20 +150,20 @@ func fieldChoices(t catalogv1.PlexItemType) []Choice {
 	return out
 }
 
-func operatorChoices(t catalogv1.PlexItemType, field string) []Choice {
+func operatorChoices(t pb.PlexItemType, field string) []Choice {
 	f, ok := plexfilter.Lookup(t, field)
 	if !ok {
 		return nil
 	}
 	var out []Choice
 	for _, op := range plexfilter.Operators(f.Type) {
-		out = append(out, Choice{Key: string(op), Label: plexfilter.OperatorLabel(op)})
+		out = append(out, Choice{Key: plexfilter.Word(op), Label: plexfilter.OperatorLabel(op)})
 	}
 	return out
 }
 
-func takesValue(op catalogv1.PlexOperator) bool {
-	return op != catalogv1.PlexOpIsTrue && op != catalogv1.PlexOpIsFalse
+func takesValue(op pb.PlexOperator) bool {
+	return op != pb.PlexOperator_PLEX_OPERATOR_IS_TRUE && op != pb.PlexOperator_PLEX_OPERATOR_IS_FALSE
 }
 
 func valueAttrs(e CollectionEditor, field string) templ.Attributes {
@@ -184,10 +184,10 @@ func sortedSuggestionKeys(m map[string][]string) []string {
 }
 
 var itemTypeChoices = []Choice{
-	{Key: string(catalogv1.PlexItemMovie), Label: "Movies"},
-	{Key: string(catalogv1.PlexItemShow), Label: "Shows"},
-	{Key: string(catalogv1.PlexItemSeason), Label: "Seasons"},
-	{Key: string(catalogv1.PlexItemEpisode), Label: "Episodes"},
+	{Key: plexfilter.Word(pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE), Label: "Movies"},
+	{Key: plexfilter.Word(pb.PlexItemType_PLEX_ITEM_TYPE_SHOW), Label: "Shows"},
+	{Key: plexfilter.Word(pb.PlexItemType_PLEX_ITEM_TYPE_SEASON), Label: "Seasons"},
+	{Key: plexfilter.Word(pb.PlexItemType_PLEX_ITEM_TYPE_EPISODE), Label: "Episodes"},
 }
 
 var kindChoices = []Choice{
@@ -197,15 +197,15 @@ var kindChoices = []Choice{
 }
 
 var matchChoices = []Choice{
-	{Key: string(catalogv1.PlexMatchAll), Label: "Match all of the following"},
-	{Key: string(catalogv1.PlexMatchAny), Label: "Match any of the following"},
+	{Key: plexfilter.Word(pb.PlexMatch_PLEX_MATCH_ALL), Label: "Match all of the following"},
+	{Key: plexfilter.Word(pb.PlexMatch_PLEX_MATCH_ANY), Label: "Match any of the following"},
 }
 
 func editorKind(e CollectionEditor) string {
 	switch {
-	case e.Spec.TMDBCollection != nil:
+	case e.Spec.GetTmdbCollection() != nil:
 		return "tmdb"
-	case e.Spec.Members != nil:
+	case e.Spec.GetMembers() != nil:
 		return "normal"
 	}
 	return "smart"
@@ -214,21 +214,21 @@ func editorKind(e CollectionEditor) string {
 // tmdbCollectionID is the editor's value for a TMDB collection's id: empty
 // before one is typed.
 func tmdbCollectionID(e CollectionEditor) string {
-	if e.Spec.TMDBCollection == nil || e.Spec.TMDBCollection.ID == 0 {
+	if e.Spec.GetTmdbCollection().GetId() == 0 {
 		return ""
 	}
-	return strconv.FormatInt(e.Spec.TMDBCollection.ID, 10)
+	return strconv.FormatInt(e.Spec.GetTmdbCollection().GetId(), 10)
 }
 
 func filterMatch(e CollectionEditor) string {
-	if e.Spec.Filter == nil || e.Spec.Filter.Match == "" {
-		return string(catalogv1.PlexMatchAll)
+	if e.Spec.GetFilter().GetMatch() == pb.PlexMatch_PLEX_MATCH_UNSPECIFIED {
+		return plexfilter.Word(pb.PlexMatch_PLEX_MATCH_ALL)
 	}
-	return string(e.Spec.Filter.Match)
+	return plexfilter.Word(e.Spec.GetFilter().GetMatch())
 }
 
 func sortField(e CollectionEditor) string {
-	if e.Spec.Sort == nil {
+	if e.Spec.GetSort() == nil {
 		return keepPlex
 	}
 	return e.Spec.Sort.Field
@@ -240,7 +240,7 @@ func sortField(e CollectionEditor) string {
 func sortChoices(e CollectionEditor) []Choice {
 	out := []Choice{{Key: keepPlex, Label: "Plex's own"}}
 	listed := false
-	for _, s := range plexfilter.Sorts(e.Spec.ItemType) {
+	for _, s := range plexfilter.Sorts(e.Spec.GetItemType()) {
 		out = append(out, Choice{Key: s.Key, Label: s.Title})
 		listed = listed || e.Spec.Sort != nil && s.Key == e.Spec.Sort.Field
 	}
@@ -251,10 +251,10 @@ func sortChoices(e CollectionEditor) []Choice {
 }
 
 func limitValue(e CollectionEditor) string {
-	if e.Spec.Limit == nil {
+	if e.Spec.GetLimit() == 0 {
 		return ""
 	}
-	return strconv.Itoa(int(*e.Spec.Limit))
+	return strconv.Itoa(int(e.Spec.GetLimit()))
 }
 
 func strValue(p *string) string {
@@ -293,38 +293,33 @@ const keepPlex = "keep"
 
 var modeChoices = []Choice{
 	{Key: keepPlex, Label: "Keep Plex's"},
-	{Key: string(catalogv1.PlexModeDefault), Label: "Library default"},
-	{Key: string(catalogv1.PlexModeHideCollection), Label: "Hide collection"},
-	{Key: string(catalogv1.PlexModeHideItems), Label: "Hide items in this collection"},
-	{Key: string(catalogv1.PlexModeShowCollectionAndItems), Label: "Show collection and items"},
+	{Key: plexfilter.Word(pb.PlexCollectionMode_PLEX_COLLECTION_MODE_DEFAULT), Label: "Library default"},
+	{Key: plexfilter.Word(pb.PlexCollectionMode_PLEX_COLLECTION_MODE_HIDE_COLLECTION), Label: "Hide collection"},
+	{Key: plexfilter.Word(pb.PlexCollectionMode_PLEX_COLLECTION_MODE_HIDE_ITEMS), Label: "Hide items in this collection"},
+	{Key: plexfilter.Word(pb.PlexCollectionMode_PLEX_COLLECTION_MODE_SHOW_COLLECTION_AND_ITEMS), Label: "Show collection and items"},
 }
 
 var orderChoices = []Choice{
 	{Key: keepPlex, Label: "Keep Plex's"},
-	{Key: string(catalogv1.PlexOrderReleaseDate), Label: "Release date"},
-	{Key: string(catalogv1.PlexOrderAlphabetical), Label: "Alphabetical"},
+	{Key: plexfilter.Word(pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_RELEASE_DATE), Label: "Release date"},
+	{Key: plexfilter.Word(pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_ALPHABETICAL), Label: "Alphabetical"},
 }
 
 func settingsMode(e CollectionEditor) string {
-	if e.Spec.Settings == nil || e.Spec.Settings.Mode == "" {
+	if e.Spec.GetSettings().GetMode() == pb.PlexCollectionMode_PLEX_COLLECTION_MODE_UNSPECIFIED {
 		return keepPlex
 	}
-	return string(e.Spec.Settings.Mode)
+	return plexfilter.Word(e.Spec.GetSettings().GetMode())
 }
 
 func settingsOrder(e CollectionEditor) string {
-	if e.Spec.Settings == nil || e.Spec.Settings.Order == "" {
+	if e.Spec.GetSettings().GetOrder() == pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_UNSPECIFIED {
 		return keepPlex
 	}
-	return string(e.Spec.Settings.Order)
+	return plexfilter.Word(e.Spec.GetSettings().GetOrder())
 }
 
-func imageURL(img *catalogv1.PlexImage) string {
-	if img == nil {
-		return ""
-	}
-	return img.URL
-}
+func imageURL(img *pb.PlexImage) string { return img.GetUrl() }
 
 func memberLabel(m CollectionMember) string {
 	if m.Year > 0 {
@@ -333,12 +328,12 @@ func memberLabel(m CollectionMember) string {
 	return m.Title
 }
 
-func memberSearchPath(t catalogv1.PlexItemType) string {
-	return "/library/collections/members?itemType=" + url.QueryEscape(string(t))
+func memberSearchPath(t pb.PlexItemType) string {
+	return "/library/collections/members?itemType=" + url.QueryEscape(plexfilter.Word(t))
 }
 
 func visibilityOn(e CollectionEditor, which string) bool {
-	v := e.Spec.Visibility
+	v := e.Spec.GetVisibility()
 	if v == nil {
 		return false
 	}
@@ -618,7 +613,7 @@ templ editorGeneral(e CollectionEditor) {
 					@field.Label() {
 						Holds
 					}
-					@editorSelect("collection-itemType", "itemType", "Holds", itemTypeChoices, string(e.Spec.ItemType), e.Name != "")
+					@editorSelect("collection-itemType", "itemType", "Holds", itemTypeChoices, plexfilter.Word(e.Spec.GetItemType()), e.Name != "")
 				}
 				@field.Field() {
 					@field.Label() {
@@ -685,11 +680,11 @@ templ editorFilter(e CollectionEditor) {
 			}
 		</div>
 		<div class="space-y-3" data-editor-rules>
-			for i, r := range e.Spec.Filter.Rules {
-				if r.Match != "" {
+			for i, r := range e.Spec.GetFilter().GetRules() {
+				if r.GetMatch() != pb.PlexMatch_PLEX_MATCH_UNSPECIFIED {
 					@editorGroup(e, i, r)
 				} else {
-					@editorCondition(e, fmt.Sprintf("rule.%d.", i), catalogv1.PlexCondition{Field: r.Field, Operator: r.Operator, Value: r.Value}, strconv.Itoa(i))
+					@editorCondition(e, fmt.Sprintf("rule.%d.", i), &pb.PlexCondition{Field: r.GetField(), Operator: r.GetOperator(), Value: r.GetValue()}, strconv.Itoa(i))
 				}
 			}
 		</div>
@@ -701,7 +696,7 @@ templ editorFilter(e CollectionEditor) {
 				@editorSelect("collection-sort", "sort.field", "Sort by", sortChoices(e), sortField(e), false)
 			}
 			@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
-				@checkbox.Checkbox(checkbox.Props{ID: "collection-sort-desc", Name: "sort.descending", Value: "1", DefaultChecked: e.Spec.Sort != nil && e.Spec.Sort.Descending})
+				@checkbox.Checkbox(checkbox.Props{ID: "collection-sort-desc", Name: "sort.descending", Value: "1", DefaultChecked: e.Spec.GetSort().GetDescending()})
 				@field.Label(field.LabelProps{For: "collection-sort-desc"}) {
 					Descending
 				}
@@ -716,11 +711,11 @@ templ editorFilter(e CollectionEditor) {
 	</section>
 }
 
-templ editorGroup(e CollectionEditor, i int, r catalogv1.PlexFilterRule) {
+templ editorGroup(e CollectionEditor, i int, r *pb.PlexFilterRule) {
 	<div class="space-y-3 rounded-lg border border-border p-3" data-editor-group={ strconv.Itoa(i) }>
 		<div class="flex flex-wrap items-center gap-2">
 			<div class="w-72">
-				@editorSelect(fmt.Sprintf("collection-rule-%d-match", i), fmt.Sprintf("rule.%d.match", i), "Group match", matchChoices, string(r.Match), false)
+				@editorSelect(fmt.Sprintf("collection-rule-%d-match", i), fmt.Sprintf("rule.%d.match", i), "Group match", matchChoices, plexfilter.Word(r.GetMatch()), false)
 			</div>
 			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: editorOpAttrs("add-rule", strconv.Itoa(i), "Add a condition to the group")}) {
 				@icon.Icon("plus")()
@@ -736,16 +731,16 @@ templ editorGroup(e CollectionEditor, i int, r catalogv1.PlexFilterRule) {
 	</div>
 }
 
-templ editorCondition(e CollectionEditor, prefix string, c catalogv1.PlexCondition, at string) {
+templ editorCondition(e CollectionEditor, prefix string, c *pb.PlexCondition, at string) {
 	// Two rows below xl (field and operator, then the value beside its
 	// remove), one row from it: on one row at every width the value box
 	// was 40px wide on a portrait tablet.
 	<div class="grid grid-cols-2 items-start gap-2 xl:grid-cols-[13rem_11rem_minmax(10rem,1fr)_auto]" data-editor-condition={ at }>
-		@conditionSelect(prefix+"field", "Field", fieldChoices(e.Spec.ItemType), c.Field)
-		@conditionSelect(prefix+"operator", "Operator", operatorChoices(e.Spec.ItemType, c.Field), string(c.Operator))
+		@conditionSelect(prefix+"field", "Field", fieldChoices(e.Spec.GetItemType()), c.GetField())
+		@conditionSelect(prefix+"operator", "Operator", operatorChoices(e.Spec.GetItemType(), c.GetField()), plexfilter.Word(c.GetOperator()))
 		<div class="col-span-2 flex items-start gap-2 xl:contents">
-			if takesValue(c.Operator) {
-				@input.Input(input.Props{Name: prefix + "value", Value: c.Value, Class: "min-w-0 flex-1", Attributes: valueAttrs(e, c.Field)})
+			if takesValue(c.GetOperator()) {
+				@input.Input(input.Props{Name: prefix + "value", Value: c.GetValue(), Class: "min-w-0 flex-1", Attributes: valueAttrs(e, c.GetField())})
 			} else {
 				<div class="flex-1"></div>
 			}
@@ -796,7 +791,7 @@ templ editorMembers(e CollectionEditor) {
 				Attributes: templ.Attributes{
 					"form":         "collection-member-search-none",
 					"autocomplete": "off",
-					"hx-get":       memberSearchPath(e.Spec.ItemType),
+					"hx-get":       memberSearchPath(e.Spec.GetItemType()),
 					"hx-trigger":   "input changed delay:300ms, search",
 					"hx-target":    "#collection-member-hits",
 					// Its own swap: inherited from the editor it would be the
@@ -908,12 +903,12 @@ templ editorSettings(e CollectionEditor) {
 			Once a library's hub layout lists the collection -- from the Hubs page, or the switches on the Collections list -- those switches decide where it shows, not the setting below.
 		</p>
 		@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
-			@switchcomp.Switch(switchcomp.Props{ID: "collection-visibility-managed", Name: "visibility.managed", Value: "1", DefaultChecked: e.Spec.Visibility != nil})
+			@switchcomp.Switch(switchcomp.Props{ID: "collection-visibility-managed", Name: "visibility.managed", Value: "1", DefaultChecked: e.Spec.GetVisibility() != nil})
 			@field.Label(field.LabelProps{For: "collection-visibility-managed"}) {
 				Set where it is visible
 			}
 		}
-		if e.Spec.Visibility != nil {
+		if e.Spec.GetVisibility() != nil {
 			<div class="grid gap-3 sm:grid-cols-3" data-editor-visibility>
 				@visibilitySwitch("libraryRecommended", "Library Recommended", visibilityOn(e, "libraryRecommended"))
 				@visibilitySwitch("home", "Home", visibilityOn(e, "home"))

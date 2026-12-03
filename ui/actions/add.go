@@ -19,21 +19,17 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/protobuf/proto"
 
-	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
@@ -99,188 +95,195 @@ var AddableKinds = []mediakind.Kind{
 	mediakind.Comic, mediakind.Audiobook, mediakind.Book,
 }
 
-// AddItem creates the catalog item req describes, with spec only and under
-// FieldManager, named as import names it (pkg/names), so an item the UI
-// adds and one a list or the rescan finds are one object. An item that
-// already exists under that name is not an error: existed is true. The
-// apiserver validates every enum; a request with no namespace, id, root
-// folder or profile, a kind Add New does not add, an id that cannot key
-// the kind, or a folder pin that cannot lie under the root is ErrInvalid
-// and writes nothing.
-func AddItem(ctx context.Context, c Creator, req AddRequest) (name string, existed bool, err error) {
-	ctx, span := tracing.Start(ctx, "ui.actions.AddItem")
-	defer span.End()
-
-	obj, err := buildItem(req)
+// AddItem adds the item req describes, asked of the data service
+// (ADR-0028): the kind's message with the settings Add New gives it, named
+// as import names it (pkg/names), so an item the UI adds and one a list or
+// the rescan finds are one object. An item that already exists under that
+// name is not an error: existed is true. The apiserver validates every
+// enum; a request with no namespace, id, root folder or profile, a kind
+// Add New does not add, an id that cannot key the kind, or a folder pin
+// that cannot lie under the root is ErrInvalid and asks nothing.
+func (a *Actions) AddItem(ctx context.Context, req AddRequest) (name string, existed bool, err error) {
+	name, spec, err := buildItem(req)
 	if err != nil {
-		tracing.RecordError(span, err)
 		return "", false, err
 	}
-	name = obj.GetName()
-	if err := c.Create(ctx, obj, client.FieldOwner(FieldManager)); err != nil {
-		if apierrors.IsAlreadyExists(err) {
-			return name, true, nil
+	var msg proto.Message
+	switch req.Kind {
+	case mediakind.Movie:
+		msg = &pb.Movie{Id: name}
+	case mediakind.Series:
+		msg = &pb.Series{Id: name}
+	case mediakind.Artist:
+		msg = &pb.Artist{Id: name}
+	case mediakind.Author:
+		msg = &pb.Author{Id: name}
+	case mediakind.Comic:
+		msg = &pb.Comic{Id: name}
+	case mediakind.Audiobook:
+		msg = &pb.Audiobook{Id: name}
+	case mediakind.Book:
+		msg = &pb.Book{Id: name}
+	}
+	if _, err := setAll(msg.ProtoReflect(), "", spec); err != nil {
+		return "", false, err
+	}
+	_, err = ask(ctx, a, "AddItem", func(d Data) Data { return d }, func(ctx context.Context, d Data) (proto.Message, error) {
+		switch msg := msg.(type) {
+		case *pb.Movie:
+			return d.Movies.CreateMovie(ctx, &pb.CreateMovieRequest{Movie: msg})
+		case *pb.Series:
+			return d.Series.CreateSeries(ctx, &pb.CreateSeriesRequest{Series: msg})
+		case *pb.Artist:
+			return d.Artists.CreateArtist(ctx, &pb.CreateArtistRequest{Artist: msg})
+		case *pb.Author:
+			return d.Authors.CreateAuthor(ctx, &pb.CreateAuthorRequest{Author: msg})
+		case *pb.Comic:
+			return d.Comics.CreateComic(ctx, &pb.CreateComicRequest{Comic: msg})
+		case *pb.Audiobook:
+			return d.Audiobooks.CreateAudiobook(ctx, &pb.CreateAudiobookRequest{Audiobook: msg})
+		case *pb.Book:
+			return d.Books.CreateBook(ctx, &pb.CreateBookRequest{Book: msg})
 		}
-		err = fmt.Errorf("actions: add %s %s/%s: %w", req.Kind, req.Namespace, name, err)
-		tracing.RecordError(span, err)
+		return nil, fmt.Errorf("%w: %q is not a kind Add New adds", ErrInvalid, req.Kind)
+	})
+	if errors.Is(err, ErrConflict) {
+		return name, true, nil
+	}
+	if err != nil {
 		return "", false, err
 	}
-	logging.FromContext(ctx).Info("ui action: item added", "kind", req.Kind, "namespace", req.Namespace, "name", name)
+	logging.FromContext(ctx).Info("ui action: item added", "kind", req.Kind, "name", name)
 	return name, false, nil
 }
 
-// Validate is AddItem's own check of req without the write: the ErrInvalid
-// buildItem raises for a request with no namespace, id, root folder or
-// profile, a kind Add New does not add, an id that cannot key the kind or
-// a folder pin that cannot lie under the root, else nil. ui/add.go asks it before the work an add spends ahead of the
-// write (an audiobook's author lookup, a gateway round trip), so a form
-// AddItem would refuse costs none of it.
+// Validate is what AddItem refuses before asking anything: a request with
+// no namespace, id, root folder or profile, a kind Add New does not add,
+// an id that cannot key the kind or a folder pin that cannot lie under the
+// root, else nil. ui/add.go asks it before the work an add spends ahead of
+// the write (an audiobook's author lookup, a gateway round trip), so a
+// form that cannot be added is refused at once.
 func Validate(req AddRequest) error {
-	_, err := buildItem(req)
+	_, _, err := buildItem(req)
 	return err
 }
 
-// buildItem renders req as the object AddItem creates.
-func buildItem(req AddRequest) (client.Object, error) {
+// buildItem is the item req describes: its name, and its settings by their
+// names in the custom resource's spec, as [setAll] writes them into the
+// kind's message.
+func buildItem(req AddRequest) (string, map[string]any, error) {
 	if req.Namespace == "" || req.ProviderID == "" || req.RootFolderRef == "" || req.QualityProfileRef == "" {
-		return nil, fmt.Errorf("%w: an add needs a namespace, a provider id, a root folder and a quality profile", ErrInvalid)
+		return "", nil, fmt.Errorf("%w: an add needs a namespace, a provider id, a root folder and a quality profile", ErrInvalid)
 	}
 	folder, err := folderPin(req.Folder)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	source := &commonv1.AddSource{} // an empty importListRef: added by hand
+	// An empty source names no import list: added by hand.
+	source := map[string]any{}
+	common := func(spec map[string]any) map[string]any {
+		spec["monitored"] = req.Monitored
+		spec["qualityProfileRef"], spec["rootFolderRef"] = req.QualityProfileRef, req.RootFolderRef
+		return spec
+	}
+	withFolder := func(spec map[string]any) map[string]any {
+		if folder != nil {
+			spec["folder"] = *folder
+		}
+		if len(req.Tags) > 0 {
+			spec["tags"] = req.Tags
+		}
+		return spec
+	}
+	opt := func(spec map[string]any, key, value string) {
+		if value != "" {
+			spec[key] = value
+		}
+	}
 	switch req.Kind {
 	case mediakind.Movie:
 		id, err := positiveID(req.ProviderID)
 		if err != nil {
-			return nil, err
+			return "", nil, err
 		}
-		return &catalogv1alpha1.Movie{
-			ObjectMeta: metav1.ObjectMeta{Name: names.Movie(req.Title, id), Namespace: req.Namespace},
-			Spec: catalogv1alpha1.MovieSpec{
-				TmdbID: id, Monitored: new(req.Monitored),
-				QualityProfileRef: req.QualityProfileRef, RootFolderRef: req.RootFolderRef,
-				MinimumAvailability: catalogv1alpha1.MinimumAvailability(req.MinimumAvailability),
-				AddOptions: catalogv1alpha1.MovieAddOptions{
-					Monitor: catalogv1alpha1.MovieMonitorMode(req.Monitor), SearchForMovie: new(req.SearchOnAdd),
-				},
-				Source: source,
-			},
-		}, nil
+		spec := common(map[string]any{"tmdbID": id, "source": source})
+		opt(spec, "minimumAvailability", req.MinimumAvailability)
+		add := map[string]any{"searchForMovie": req.SearchOnAdd}
+		opt(add, "monitor", req.Monitor)
+		spec["addOptions"] = add
+		return names.Movie(req.Title, id), spec, nil
 	case mediakind.Series:
 		id, err := positiveID(req.ProviderID)
 		if err != nil {
-			return nil, err
+			return "", nil, err
 		}
-		return &catalogv1alpha1.Series{
-			ObjectMeta: metav1.ObjectMeta{Name: names.Series(req.Title, id), Namespace: req.Namespace},
-			Spec: catalogv1alpha1.SeriesSpec{
-				TvdbID: id, Monitored: new(req.Monitored),
-				SeriesType:        catalogv1alpha1.SeriesType(req.SeriesType),
-				MonitorNewItems:   catalogv1alpha1.MonitorNewChildrenMode(req.MonitorNewItems),
-				SeasonFolder:      new(req.SeasonFolder),
-				QualityProfileRef: req.QualityProfileRef, RootFolderRef: req.RootFolderRef,
-				AddOptions: catalogv1alpha1.SeriesAddOptions{
-					Monitor:              catalogv1alpha1.SeriesMonitorMode(req.Monitor),
-					SearchForMissing:     new(req.SearchOnAdd),
-					SearchForCutoffUnmet: new(req.SearchCutoffUnmet),
-				},
-				Source: source,
-			},
-		}, nil
+		spec := common(map[string]any{"tvdbID": id, "source": source, "seasonFolder": req.SeasonFolder})
+		opt(spec, "seriesType", req.SeriesType)
+		opt(spec, "monitorNewItems", req.MonitorNewItems)
+		add := map[string]any{"searchForMissing": req.SearchOnAdd, "searchForCutoffUnmet": req.SearchCutoffUnmet}
+		opt(add, "monitor", req.Monitor)
+		spec["addOptions"] = add
+		return names.Series(req.Title, id), spec, nil
 	case mediakind.Artist:
-		return &catalogv1alpha1.Artist{
-			ObjectMeta: metav1.ObjectMeta{Name: names.Artist(req.Title, req.ProviderID), Namespace: req.Namespace},
-			Spec: catalogv1alpha1.ArtistSpec{
-				MusicBrainzID: req.ProviderID, Monitored: new(req.Monitored),
-				MonitorNewItems:   catalogv1alpha1.MonitorNewItemsMode(req.MonitorNewItems),
-				QualityProfileRef: req.QualityProfileRef, RootFolderRef: req.RootFolderRef, Folder: folder,
-				Tags: req.Tags,
-				AddOptions: catalogv1alpha1.ArtistAddOptions{
-					Monitor: catalogv1alpha1.ArtistMonitorMode(req.Monitor), SearchForMissing: ptr.To(req.SearchOnAdd),
-				},
-				Source: source,
-			},
-		}, nil
+		spec := withFolder(common(map[string]any{"musicBrainzID": req.ProviderID, "source": source}))
+		opt(spec, "monitorNewItems", req.MonitorNewItems)
+		add := map[string]any{"searchForMissing": req.SearchOnAdd}
+		opt(add, "monitor", req.Monitor)
+		spec["addOptions"] = add
+		return names.Artist(req.Title, req.ProviderID), spec, nil
 	case mediakind.Author:
-		return &catalogv1alpha1.Author{
-			ObjectMeta: metav1.ObjectMeta{Name: names.Author(req.Title, req.ProviderID), Namespace: req.Namespace},
-			Spec: catalogv1alpha1.AuthorSpec{
-				OpenLibraryID: req.ProviderID, Monitored: new(req.Monitored),
-				MonitorNewItems:   catalogv1alpha1.MonitorNewChildrenMode(req.MonitorNewItems),
-				QualityProfileRef: req.QualityProfileRef, RootFolderRef: req.RootFolderRef, Folder: folder,
-				Tags: req.Tags,
-				AddOptions: catalogv1alpha1.AuthorAddOptions{
-					Monitor: catalogv1alpha1.AuthorMonitorMode(req.Monitor), SearchForMissing: ptr.To(req.SearchOnAdd),
-				},
-				MetadataProfile: catalogv1alpha1.BookMetadataProfile{AllowedLanguages: []string{addedAuthorLanguage}},
-				Source:          source,
-			},
-		}, nil
+		spec := withFolder(common(map[string]any{
+			"openLibraryID": req.ProviderID, "source": source,
+			"metadataProfile": map[string]any{"allowedLanguages": []string{addedAuthorLanguage}},
+		}))
+		opt(spec, "monitorNewItems", req.MonitorNewItems)
+		add := map[string]any{"searchForMissing": req.SearchOnAdd}
+		opt(add, "monitor", req.Monitor)
+		spec["addOptions"] = add
+		return names.Author(req.Title, req.ProviderID), spec, nil
 	case mediakind.Comic:
-		// The source is the volume's identity with the id (spec.source and
-		// spec.sourceID, both immutable), so it is never guessed from the
-		// id's shape.
-		src := catalogv1alpha1.ComicSourceProvider(req.Source)
-		if src != catalogv1alpha1.ComicSourceComicVine && src != catalogv1alpha1.ComicSourceMangaDex {
-			return nil, fmt.Errorf("%w: %q is not a comic source (comicvine, mangadex)", ErrInvalid, req.Source)
+		if req.Source != comicVine && req.Source != mangaDex {
+			return "", nil, fmt.Errorf("%w: %q is not a comic source (comicvine, mangadex)", ErrInvalid, req.Source)
 		}
-		spec := catalogv1alpha1.ComicSpec{
-			Source: src, SourceID: req.ProviderID, Kind: catalogv1alpha1.ComicKind(req.ComicKind),
-			Monitored:         new(req.Monitored),
-			QualityProfileRef: req.QualityProfileRef, RootFolderRef: req.RootFolderRef,
-			AddOptions: catalogv1alpha1.ComicAddOptions{
-				Monitor: catalogv1alpha1.ComicMonitorMode(req.Monitor), SearchForMissing: ptr.To(req.SearchOnAdd),
-			},
-			AddSource: source,
-		}
-		// A comic has no monitor-new mode, only the flag: the form's
-		// "all"/"none" is spec.monitorNewIssues; unsaid, the CRD default.
+		spec := common(map[string]any{"source": req.Source, "sourceID": req.ProviderID, "addSource": source})
+		opt(spec, "kind", req.ComicKind)
 		switch req.MonitorNewItems {
-		case string(catalogv1alpha1.MonitorNewChildrenAll):
-			spec.MonitorNewIssues = ptr.To(true)
-		case string(catalogv1alpha1.MonitorNewChildrenNone):
-			spec.MonitorNewIssues = ptr.To(false)
+		case monitorNewAll:
+			spec["monitorNewIssues"] = true
+		case monitorNewNone:
+			spec["monitorNewIssues"] = false
 		}
-		return &catalogv1alpha1.Comic{
-			ObjectMeta: metav1.ObjectMeta{Name: names.Comic(req.Title, req.Source, req.ProviderID), Namespace: req.Namespace},
-			Spec:       spec,
-		}, nil
+		add := map[string]any{"searchForMissing": req.SearchOnAdd}
+		opt(add, "monitor", req.Monitor)
+		spec["addOptions"] = add
+		return names.Comic(req.Title, req.Source, req.ProviderID), spec, nil
 	case mediakind.Audiobook:
-		spec := catalogv1alpha1.AudiobookSpec{
-			ASIN: req.ProviderID, Region: catalogv1alpha1.AudiobookRegion(req.Region), Monitored: new(req.Monitored),
-			QualityProfileRef: req.QualityProfileRef, RootFolderRef: req.RootFolderRef, Folder: folder,
-			Tags:       req.Tags,
-			AddOptions: catalogv1alpha1.AudiobookAddOptions{SearchForMissing: ptr.To(req.SearchOnAdd)},
-			Source:     source,
-		}
-		// The author link, when the hit's author resolved to an Author of
-		// the namespace (D11); unset, not "", so an unlinked audiobook
-		// carries no authorRef at all.
-		if req.AuthorRef != "" {
-			spec.AuthorRef = ptr.To(req.AuthorRef)
-		}
-		return &catalogv1alpha1.Audiobook{
-			ObjectMeta: metav1.ObjectMeta{Name: names.Audiobook(req.Title, req.ProviderID), Namespace: req.Namespace},
-			Spec:       spec,
-		}, nil
+		spec := withFolder(common(map[string]any{
+			"asin": req.ProviderID, "source": source, "addOptions": map[string]any{"searchForMissing": req.SearchOnAdd},
+		}))
+		opt(spec, "region", req.Region)
+		opt(spec, "authorRef", req.AuthorRef)
+		return names.Audiobook(req.Title, req.ProviderID), spec, nil
 	case mediakind.Book:
-		// A standalone book: no author, so its profile and root folder are
-		// its own (the CRD's rule for a book without an authorRef).
+		// A standalone book (2026-11-10 design §9.3): no author, a root and
+		// a profile of its own (the CRD's rule for a book without an
+		// authorRef).
 		if !openLibraryWorkID.MatchString(req.ProviderID) {
-			return nil, fmt.Errorf("%w: %q is not an Open Library work key", ErrInvalid, req.ProviderID)
+			return "", nil, fmt.Errorf("%w: %q is not an Open Library work key", ErrInvalid, req.ProviderID)
 		}
-		return &catalogv1alpha1.Book{
-			ObjectMeta: metav1.ObjectMeta{Name: names.Book(req.Title, req.ProviderID), Namespace: req.Namespace},
-			Spec: catalogv1alpha1.BookSpec{
-				WorkID: req.ProviderID, Monitored: new(req.Monitored),
-				QualityProfileRef: ptr.To(req.QualityProfileRef), RootFolderRef: ptr.To(req.RootFolderRef),
-			},
-		}, nil
+		return names.Book(req.Title, req.ProviderID), common(map[string]any{"workID": req.ProviderID}), nil
 	}
-	return nil, fmt.Errorf("%w: %q is not a kind Add New adds", ErrInvalid, req.Kind)
+	return "", nil, fmt.Errorf("%w: %q is not a kind Add New adds", ErrInvalid, req.Kind)
 }
+
+// The words of the comic sources and the new-children modes, as the
+// custom resources spell them.
+const (
+	comicVine      = "comicvine"
+	mangaDex       = "mangadex"
+	monitorNewAll  = "all"
+	monitorNewNone = "none"
+)
 
 // folderPin is AddRequest.Folder as the spec.folder it pins: nil for an
 // empty or blank one, else its value with the surrounding whitespace and
@@ -324,12 +327,4 @@ func positiveID(s string) (int64, error) {
 		return 0, fmt.Errorf("%w: %q is not a provider id", ErrInvalid, s)
 	}
 	return id, nil
-}
-
-// AddItem is [AddItem] over the Actions' writer.
-func (a *Actions) AddItem(ctx context.Context, req AddRequest) (string, bool, error) {
-	if a == nil || a.w == nil {
-		return "", false, ErrNoWriter
-	}
-	return AddItem(ctx, a.w, req)
 }

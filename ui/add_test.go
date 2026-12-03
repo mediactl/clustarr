@@ -52,7 +52,7 @@ func addServer(t *testing.T, search ui.MetadataSearch, objs ...client.Object) (*
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", MetadataSearch: search,
+		Reader: c, Actions: acts(t, c, addNS), Data: dataOf(t, c, addNS), Namespace: addNS, MetadataSearch: search,
 		Library: func(context.Context) []projection.LibraryItem {
 			return []projection.LibraryItem{{
 				Ref: types.NamespacedName{Namespace: "media", Name: "heat-x"}, Kind: mediakind.Movie,
@@ -82,7 +82,7 @@ func answer(resp schema.MetadataResponse) ui.MetadataSearch {
 
 var (
 	moviesRoot = &catalogv1.RootFolder{
-		ObjectMeta: metav1.ObjectMeta{Name: "movies", Namespace: "library"},
+		ObjectMeta: metav1.ObjectMeta{Name: "movies", Namespace: "media"},
 		Spec:       catalogv1.RootFolderSpec{Path: "/data/media/movies", Kind: catalogv1.RootFolderKindMovie},
 	}
 	tvRoot = &catalogv1.RootFolder{
@@ -147,21 +147,25 @@ func TestAddSearchErrors(t *testing.T) {
 	require.NotContains(t, get(t, srv, "/library/movies/add/search?q=h").Body.String(), "No matches", "one character is not searched")
 }
 
-// TestAddCreatesTheItemInTheRootFoldersNamespace: the root folder lives in
-// "library", the ui in "media"; the movie must be created beside its root
-// folder or its rootFolderRef names nothing.
+// addNS is the namespace the Add tests' ui serves, and its data service:
+// the root folders and the items added are its.
+const addNS = "media"
+
+// TestAddCreatesTheItemInTheRootFoldersNamespace: the movie is created
+// beside its root folder, in the namespace the ui serves, or its
+// rootFolderRef names nothing.
 func TestAddCreatesTheItemInTheRootFoldersNamespace(t *testing.T) {
 	srv, c := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile)
 	form := url.Values{
-		"title": {"Fight Club"}, "id": {"550"}, "rootFolder": {"library/movies"}, "qualityProfile": {"hd"},
+		"title": {"Fight Club"}, "id": {"550"}, "rootFolder": {"media/movies"}, "qualityProfile": {"hd"},
 		"monitored": {"false", "true"}, "monitor": {"movieOnly"}, "minimumAvailability": {"released"}, "searchOnAdd": {"false", "true"},
 	}
 	rec := post(t, srv, "/library/movies/add", form)
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	name := names.Movie("Fight Club", 550)
-	require.Equal(t, "/library/library/movie/"+name, rec.Header().Get("Location"))
+	require.Equal(t, "/library/media/movie/"+name, rec.Header().Get("Location"))
 	var m catalogv1.Movie
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "library", Name: name}, &m))
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "media", Name: name}, &m))
 	require.Equal(t, "movies", m.Spec.RootFolderRef)
 	require.True(t, *m.Spec.Monitored, "the checkbox's true follows its hidden false")
 	require.True(t, *m.Spec.AddOptions.SearchForMovie)
@@ -177,7 +181,7 @@ func TestAddCreatesTheItemInTheRootFoldersNamespace(t *testing.T) {
 func TestAddOfAnItemAlreadyInTheLibraryGoesToIt(t *testing.T) {
 	srv, c := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile)
 	rec := post(t, srv, "/library/movies/add", url.Values{
-		"title": {"Heat (Director's Cut)"}, "id": {"949"}, "rootFolder": {"library/movies"}, "qualityProfile": {"hd"}, "monitor": {"movieOnly"},
+		"title": {"Heat (Director's Cut)"}, "id": {"949"}, "rootFolder": {"media/movies"}, "qualityProfile": {"hd"}, "monitor": {"movieOnly"},
 	})
 	require.Equal(t, http.StatusSeeOther, rec.Code)
 	require.Equal(t, "/library/media/movie/heat-x", rec.Header().Get("Location"))
@@ -192,7 +196,7 @@ func TestAddOfAnItemAlreadyInTheLibraryGoesToIt(t *testing.T) {
 func TestAddRejectionRerendersTheForm(t *testing.T) {
 	srv, _ := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile)
 	rec := post(t, srv, "/library/movies/add", url.Values{
-		"q": {"fight"}, "title": {"Fight Club"}, "id": {"550"}, "rootFolder": {"library/movies"},
+		"q": {"fight"}, "title": {"Fight Club"}, "id": {"550"}, "rootFolder": {"media/movies"},
 		"qualityProfile": {""}, "monitor": {"none"}, "minimumAvailability": {"inCinemas"},
 		"monitored": {"false"}, "searchOnAdd": {"false"},
 	})
@@ -213,7 +217,7 @@ func TestAddPageOffersTheKindsOwnChoices(t *testing.T) {
 	for _, want := range []string{`name="seriesType"`, `name="seasonFolder"`, `name="searchCutoffUnmet"`, `data-templ-value="pilot"`, `data-templ-value="media/tv"`, "Breaking Bad"} {
 		require.Contains(t, body, want)
 	}
-	require.NotContains(t, body, "library/movies", "a movie root folder is not offered for a series")
+	require.NotContains(t, body, "media/movies", "a movie root folder is not offered for a series")
 	// A series starts with every season but the specials monitored unless
 	// the owner picks otherwise (owner, 2026-10-27).
 	requireTag(t, body, `name="monitor"`, `value="unmonitorSpecials"`)
@@ -230,17 +234,17 @@ func TestAddPageOffersTheKindsOwnChoices(t *testing.T) {
 // reloads, rather than answering 404 (final review, 2026-09-29).
 func TestAFreshlyAddedItemDoesNotLandOnA404(t *testing.T) {
 	fresh := &catalogv1.Movie{
-		ObjectMeta: metav1.ObjectMeta{Name: "fight-club-x", Namespace: "library"},
+		ObjectMeta: metav1.ObjectMeta{Name: "fight-club-x", Namespace: "media"},
 		Spec:       catalogv1.MovieSpec{TmdbID: 550, RootFolderRef: "movies", QualityProfileRef: "hd"},
 	}
 	srv, _ := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile, fresh)
-	rec := get(t, srv, "/library/library/movie/fight-club-x")
+	rec := get(t, srv, "/library/media/movie/fight-club-x")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), "being added")
 	require.Contains(t, rec.Body.String(), `http-equiv="refresh"`)
 
-	require.Equal(t, http.StatusNotFound, get(t, srv, "/library/library/movie/no-such-movie").Code, "an item that does not exist is still 404")
-	require.Equal(t, http.StatusNotFound, get(t, srv, "/library/library/nonsense/fight-club-x").Code)
+	require.Equal(t, http.StatusNotFound, get(t, srv, "/library/media/movie/no-such-movie").Code, "an item that does not exist is still 404")
+	require.Equal(t, http.StatusNotFound, get(t, srv, "/library/media/nonsense/fight-club-x").Code)
 }
 
 // TestAddOffersOnlyRootFoldersOfTheKind: an Author goes in a book root
@@ -261,7 +265,7 @@ func TestAddOffersOnlyRootFoldersOfTheKind(t *testing.T) {
 // namespace or a root folder of another kind.
 func TestAddRefusesARootFolderThePageDidNotOffer(t *testing.T) {
 	srv, c := addServer(t, hits(mediakind.Movie), moviesRoot, tvRoot, hdProfile)
-	for _, root := range []string{"kube-system/movies", "media/tv", "library/nope"} {
+	for _, root := range []string{"kube-system/movies", "media/tv", "media/nope"} {
 		rec := post(t, srv, "/library/movies/add", url.Values{
 			"title": {"Fight Club"}, "id": {"550"}, "rootFolder": {root}, "qualityProfile": {"hd"}, "monitor": {"movieOnly"},
 		})
@@ -277,18 +281,18 @@ func TestAddRefusesARootFolderThePageDidNotOffer(t *testing.T) {
 // profile of each kind.
 var (
 	comicsRoot = &catalogv1.RootFolder{
-		ObjectMeta: metav1.ObjectMeta{Name: "comics", Namespace: "library"},
+		ObjectMeta: metav1.ObjectMeta{Name: "comics", Namespace: "media"},
 		Spec:       catalogv1.RootFolderSpec{Path: "/data/media/comics", Kind: catalogv1.RootFolderKindComic},
 	}
 	audiobooksRoot = &catalogv1.RootFolder{
-		ObjectMeta: metav1.ObjectMeta{Name: "audiobooks", Namespace: "library"},
+		ObjectMeta: metav1.ObjectMeta{Name: "audiobooks", Namespace: "media"},
 		Spec: catalogv1.RootFolderSpec{
 			Path: "/data/media/audiobooks", Kind: catalogv1.RootFolderKindAudiobook,
 			Defaults: catalogv1.RootDefaults{Region: catalogv1.AudiobookRegionUK},
 		},
 	}
 	booksRoot = &catalogv1.RootFolder{
-		ObjectMeta: metav1.ObjectMeta{Name: "books", Namespace: "library"},
+		ObjectMeta: metav1.ObjectMeta{Name: "books", Namespace: "media"},
 		Spec:       catalogv1.RootFolderSpec{Path: "/data/media/books", Kind: catalogv1.RootFolderKindBook},
 	}
 	cbzProfile = &catalogv1.QualityProfile{
@@ -345,21 +349,21 @@ func TestAddComicsReadsEachHitsSourceAndCreatesTheComic(t *testing.T) {
 	requireTag(t, body, `data-add-hit="801513ba"`, `data-add-source="mangadex"`)
 	require.Contains(t, body, `href="/library/media/comic/berserk-x"`, "the manga in the library links to it, by its source-prefixed id")
 	require.NotContains(t, body, "No source we add", "a hit with neither id is dropped")
-	for _, want := range []string{`name="comicKind"`, `data-templ-value="manga"`, `name="monitor"`, `data-templ-value="missing"`, "Monitor new issues", `data-templ-value="library/comics"`, `data-templ-value="cbz"`, "Start search for missing issues"} {
+	for _, want := range []string{`name="comicKind"`, `data-templ-value="manga"`, `name="monitor"`, `data-templ-value="missing"`, "Monitor new issues", `data-templ-value="media/comics"`, `data-templ-value="cbz"`, "Start search for missing issues"} {
 		require.Contains(t, body, want)
 	}
-	require.NotContains(t, body, "library/movies", "a movie root is not offered for a comic")
+	require.NotContains(t, body, "media/movies", "a movie root is not offered for a comic")
 	require.NotContains(t, body, `data-templ-value="hd"`, "a video profile is not offered for a comic")
 
 	rec = post(t, srv, "/library/comics/add", url.Values{
-		"title": {"Saga"}, "id": {"56907"}, "source": {"comicvine"}, "rootFolder": {"library/comics"}, "qualityProfile": {"cbz"},
+		"title": {"Saga"}, "id": {"56907"}, "source": {"comicvine"}, "rootFolder": {"media/comics"}, "qualityProfile": {"cbz"},
 		"monitor": {"missing"}, "comicKind": {"comic"}, "monitorNewItems": {"none"}, "monitored": {"false", "true"}, "searchOnAdd": {"false", "true"},
 	})
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	name := names.Comic("Saga", "comicvine", "56907")
-	require.Equal(t, "/library/library/comic/"+name, rec.Header().Get("Location"), "the comic's own page")
+	require.Equal(t, "/library/media/comic/"+name, rec.Header().Get("Location"), "the comic's own page")
 	var co catalogv1.Comic
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "library", Name: name}, &co))
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "media", Name: name}, &co))
 	require.Equal(t, catalogv1.ComicSourceComicVine, co.Spec.Source)
 	require.Equal(t, "56907", co.Spec.SourceID)
 	require.Equal(t, catalogv1.ComicKindComic, co.Spec.Kind)
@@ -369,12 +373,12 @@ func TestAddComicsReadsEachHitsSourceAndCreatesTheComic(t *testing.T) {
 	require.True(t, *co.Spec.AddOptions.SearchForMissing, "the form's search checkbox is spec.addOptions.searchForMissing, as a Series' is")
 
 	// The manga the library holds is not created twice: its add goes to it.
-	rec = post(t, srv, "/library/comics/add", url.Values{"title": {"Berserk"}, "id": {"801513ba"}, "source": {"mangadex"}, "rootFolder": {"library/comics"}, "qualityProfile": {"cbz"}, "monitor": {"all"}})
+	rec = post(t, srv, "/library/comics/add", url.Values{"title": {"Berserk"}, "id": {"801513ba"}, "source": {"mangadex"}, "rootFolder": {"media/comics"}, "qualityProfile": {"cbz"}, "monitor": {"all"}})
 	require.Equal(t, http.StatusSeeOther, rec.Code)
 	require.Equal(t, "/library/media/comic/berserk-x", rec.Header().Get("Location"))
 
 	// A comic posted without its source is refused, and the form comes back.
-	rec = post(t, srv, "/library/comics/add", url.Values{"q": {"saga"}, "title": {"Saga"}, "id": {"1"}, "rootFolder": {"library/comics"}, "qualityProfile": {"cbz"}, "monitor": {"all"}})
+	rec = post(t, srv, "/library/comics/add", url.Values{"q": {"saga"}, "title": {"Saga"}, "id": {"1"}, "rootFolder": {"media/comics"}, "qualityProfile": {"cbz"}, "monitor": {"all"}})
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	require.Contains(t, rec.Body.String(), "comic source")
 }
@@ -408,17 +412,17 @@ func TestAddAudiobooksSearchesInTheRootsRegion(t *testing.T) {
 	require.NotContains(t, body, `name="monitor"`, "an audiobook has no monitor modes")
 	require.Contains(t, body, `name="monitored"`)
 	require.Contains(t, body, `name="searchOnAdd"`)
-	require.NotContains(t, body, "library/books", "a book root is not offered for an audiobook")
+	require.NotContains(t, body, "media/books", "a book root is not offered for an audiobook")
 
 	rec := post(t, srv, "/library/audiobooks/add", url.Values{
-		"title": {"Dune"}, "id": {"B002V1OF70"}, "rootFolder": {"library/audiobooks"}, "qualityProfile": {"m4b"},
+		"title": {"Dune"}, "id": {"B002V1OF70"}, "rootFolder": {"media/audiobooks"}, "qualityProfile": {"m4b"},
 		"region": {"uk"}, "monitored": {"false", "true"}, "searchOnAdd": {"false"},
 	})
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	name := names.Audiobook("Dune", "B002V1OF70")
-	require.Equal(t, "/library/library/audiobook/"+name, rec.Header().Get("Location"))
+	require.Equal(t, "/library/media/audiobook/"+name, rec.Header().Get("Location"))
 	var ab catalogv1.Audiobook
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "library", Name: name}, &ab))
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "media", Name: name}, &ab))
 	require.Equal(t, "B002V1OF70", ab.Spec.ASIN)
 	require.Equal(t, catalogv1.AudiobookRegionUK, ab.Spec.Region)
 	require.False(t, *ab.Spec.AddOptions.SearchForMissing)
@@ -465,9 +469,9 @@ func TestAddBooksOffersAnAuthorOrAStandaloneBook(t *testing.T) {
 	requireTag(t, body, `data-add-hit="OL893415W"`)
 	requireTag(t, body, `name="kind"`, `value="book"`)
 	require.Contains(t, body, `action="/library/books/add"`)
-	require.Contains(t, body, `data-templ-value="library/books"`)
+	require.Contains(t, body, `data-templ-value="media/books"`)
 	require.Contains(t, body, `data-templ-value="ebook"`)
-	require.NotContains(t, body, "library/audiobooks", "an audiobook root is not offered for a book")
+	require.NotContains(t, body, "media/audiobooks", "an audiobook root is not offered for a book")
 	require.NotContains(t, body, `name="monitor"`, "a book has no monitor modes")
 	require.NotContains(t, body, `name="searchOnAdd"`, "a book has no add options")
 	require.NotContains(t, body, `name="monitorNewItems"`)
@@ -475,14 +479,14 @@ func TestAddBooksOffersAnAuthorOrAStandaloneBook(t *testing.T) {
 	require.Contains(t, body, "/art/search?src=", "an Open Library cover goes through the proxy")
 
 	rec := post(t, srv, "/library/books/add", url.Values{
-		"kind": {"book"}, "title": {"Dune"}, "id": {"OL893415W"}, "rootFolder": {"library/books"}, "qualityProfile": {"ebook"},
+		"kind": {"book"}, "title": {"Dune"}, "id": {"OL893415W"}, "rootFolder": {"media/books"}, "qualityProfile": {"ebook"},
 		"monitored": {"false", "true"},
 	})
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	name := names.Book("Dune", "OL893415W")
-	require.Equal(t, "/library/library/book/"+name, rec.Header().Get("Location"), "the book's own page")
+	require.Equal(t, "/library/media/book/"+name, rec.Header().Get("Location"), "the book's own page")
 	var bk catalogv1.Book
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "library", Name: name}, &bk))
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "media", Name: name}, &bk))
 	require.Equal(t, "OL893415W", bk.Spec.WorkID)
 	require.Nil(t, bk.Spec.AuthorRef, "a standalone book")
 	require.Equal(t, "ebook", *bk.Spec.QualityProfileRef)
@@ -558,7 +562,7 @@ func addServerOpts(t *testing.T, search ui.MetadataSearch, lookup ui.MetadataLoo
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", MetadataSearch: search, MetadataLookup: lookup,
+		Reader: c, Actions: acts(t, c, addNS), Data: dataOf(t, c, addNS), Namespace: addNS, MetadataSearch: search, MetadataLookup: lookup,
 		Library: func(context.Context) []projection.LibraryItem { return library },
 	}), c
 }
@@ -711,11 +715,11 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 	dune := `{"ids":{"asin":"B002V1OF70"},"title":"Dune","year":2008,"releaseDate":"2008-08-12T00:00:00Z","publisher":"Macmillan Audio",` +
 		`"authors":[{"name":"Frank Herbert","asin":"B000AP9A6K"},{"name":"Somebody Else","asin":"B0ELSE"}],"narrators":["Scott Brick","Orlagh Cassidy"]}`
 	search := hits(mediakind.Audiobook, dune)
-	herbert := anAuthor("library", "frank-herbert-x", "Frank Herbert")
-	elsewhere := anAuthor("media", "frank-herbert-media", "Frank Herbert")
-	unnamed := anAuthor("library", "unnamed-x", "")
-	namesake := anAuthor("library", "frank-herbert-ii", "Frank  Herbert.")
-	brian := anAuthor("library", "brian-herbert-x", "Brian Herbert")
+	herbert := anAuthor("media", "frank-herbert-x", "Frank Herbert")
+	elsewhere := anAuthor("other", "frank-herbert-other", "Frank Herbert")
+	unnamed := anAuthor("media", "unnamed-x", "")
+	namesake := anAuthor("media", "frank-herbert-ii", "Frank  Herbert.")
+	brian := anAuthor("media", "brian-herbert-x", "Brian Herbert")
 
 	type lookupCall struct {
 		mu    sync.Mutex
@@ -738,7 +742,7 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 	}
 	found := answering("frank herbert")
 	form := url.Values{
-		"title": {"Dune"}, "id": {"B002V1OF70"}, "rootFolder": {"library/audiobooks"}, "qualityProfile": {"m4b"},
+		"title": {"Dune"}, "id": {"B002V1OF70"}, "rootFolder": {"media/audiobooks"}, "qualityProfile": {"m4b"},
 		"region": {"uk"}, "monitored": {"false", "true"}, "searchOnAdd": {"false", "true"},
 		"authorName": {"Frank Herbert"}, "authorASIN": {"B000AP9A6K"},
 	}
@@ -746,7 +750,7 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 	added := func(t *testing.T, c client.Client) catalogv1.Audiobook {
 		t.Helper()
 		var ab catalogv1.Audiobook
-		require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "library", Name: name}, &ab))
+		require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "media", Name: name}, &ab))
 		return ab
 	}
 
@@ -766,7 +770,7 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 
 		rec := post(t, srv, "/library/audiobooks/add", form)
 		require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
-		require.Equal(t, "/library/library/audiobook/"+name, rec.Header().Get("Location"))
+		require.Equal(t, "/library/media/audiobook/"+name, rec.Header().Get("Location"))
 		ab := added(t, c)
 		require.NotNil(t, ab.Spec.AuthorRef, "the Author of the root's namespace whose name the lookup answered")
 		require.Equal(t, "frank-herbert-x", *ab.Spec.AuthorRef)

@@ -59,9 +59,13 @@ func TestChannelsAreEditedAndRemovedAsAPageReadThem(t *testing.T) {
 		r.get(name, &ch)
 		return &ch
 	}
-	espn := add("espn", "7", clustarrv1.IPTVChannelSpec{Active: true, Name: "ESPN HD", Group: "Sports", Logo: "https://logos/espn.png",
-		Category: ptr.To("Sports"), EPG: &clustarrv1.ChannelEPG{Dummy: true, DummyMinutes: ptr.To(int32(30)),
-			Plex: &clustarrv1.ChannelPlex{Off: true}}})
+	espn := add("espn", "7", clustarrv1.IPTVChannelSpec{
+		Active: true, Name: "ESPN HD", Group: "Sports", Logo: "https://logos/espn.png",
+		Category: ptr.To("Sports"), EPG: &clustarrv1.ChannelEPG{
+			Dummy: true, DummyMinutes: ptr.To(int32(30)),
+			Plex: &clustarrv1.ChannelPlex{Off: true},
+		},
+	})
 	cnn := add("cnn", "9", clustarrv1.IPTVChannelSpec{Active: true, EPG: &clustarrv1.ChannelEPG{ChannelID: "cnn.us"}})
 	require.Equal(t, int64(3), espn, "the test's channels stand at the generation it gave them")
 
@@ -74,8 +78,10 @@ func TestChannelsAreEditedAndRemovedAsAPageReadThem(t *testing.T) {
 	// the rest.
 	station := strings.Repeat("0123456789abcdef", 2)[:24]
 	got, err := channels.EditIptvChannels(ctx, &pb.EditIptvChannelsRequest{Edits: []*pb.IptvChannelEdit{
-		{Id: "espn", Generation: espn, Active: ptr.To(false), Number: ptr.To("1001"), Name: ptr.To(""), Logo: ptr.To("https://logos/new.png"),
-			Guide: ptr.To("espn.us"), Plex: ptr.To(station), Category: ptr.To("Off")},
+		{
+			Id: "espn", Generation: espn, Active: ptr.To(false), Number: ptr.To("1001"), Name: ptr.To(""), Logo: ptr.To("https://logos/new.png"),
+			Guide: ptr.To("espn.us"), Plex: ptr.To(station), Category: ptr.To("Off"),
+		},
 		{Id: "cnn", Generation: cnn, Guide: ptr.To("dummy"), Plex: ptr.To("off"), Category: ptr.To("News")},
 	}})
 	require.NoError(t, err)
@@ -138,7 +144,8 @@ func TestChannelsAreEditedAndRemovedAsAPageReadThem(t *testing.T) {
 	assert.Contains(t, status.Convert(err).Message(), "reload")
 	assert.Equal(t, "9", stored("cnn").Spec.Number, "refused whole: nothing is written")
 	_, err = channels.RemoveIptvChannels(ctx, &pb.RemoveIptvChannelsRequest{Channels: []*pb.IptvChannelRef{
-		{Id: "cnn", Generation: cnn}, {Id: "espn", Generation: espn}}})
+		{Id: "cnn", Generation: cnn}, {Id: "espn", Generation: espn},
+	}})
 	assert.Equal(t, codes.Aborted, status.Code(err), "%v", err)
 	stored("cnn")
 
@@ -153,7 +160,8 @@ func TestChannelsAreEditedAndRemovedAsAPageReadThem(t *testing.T) {
 		"a guide channel too long": {Id: "cnn", Generation: cnn, Guide: ptr.To(strings.Repeat("g", 257))},
 	} {
 		_, err := channels.EditIptvChannels(ctx, &pb.EditIptvChannelsRequest{Edits: []*pb.IptvChannelEdit{
-			{Id: "cnn", Generation: cnn, Number: ptr.To("12")}, bad}})
+			{Id: "cnn", Generation: cnn, Number: ptr.To("12")}, bad,
+		}})
 		assert.Equal(t, codes.InvalidArgument, status.Code(err), "%s: %v", name, err)
 	}
 	assert.Equal(t, "9", stored("cnn").Spec.Number)
@@ -162,7 +170,8 @@ func TestChannelsAreEditedAndRemovedAsAPageReadThem(t *testing.T) {
 
 	// A removal, of the channels as read.
 	removed, err := channels.RemoveIptvChannels(ctx, &pb.RemoveIptvChannelsRequest{Channels: []*pb.IptvChannelRef{
-		{Id: "cnn", Generation: cnn}, {Id: "espn", Generation: stored("espn").Generation}}})
+		{Id: "cnn", Generation: cnn}, {Id: "espn", Generation: stored("espn").Generation},
+	}})
 	require.NoError(t, err)
 	assert.Equal(t, int32(2), removed.GetRemoved())
 	err = r.api.Get(ctx, types.NamespacedName{Namespace: ns, Name: "cnn"}, &clustarrv1.IPTVChannel{})

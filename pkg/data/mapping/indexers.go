@@ -36,9 +36,11 @@ var (
 
 	Indexers           = Kind[indexv1.Indexer, *indexv1.Indexer, *pb.Indexer]{GVK: indexv1.GroupVersion.WithKind("Indexer")}
 	IndexerDefinitions = Kind[indexv1.IndexerDefinition, *indexv1.IndexerDefinition, *pb.IndexerDefinition]{
-		GVK: indexv1.GroupVersion.WithKind("IndexerDefinition")}
+		GVK: indexv1.GroupVersion.WithKind("IndexerDefinition"),
+	}
 	IndexerProxies = Kind[indexv1.IndexerProxy, *indexv1.IndexerProxy, *pb.IndexerProxy]{
-		GVK: indexv1.GroupVersion.WithKind("IndexerProxy")}
+		GVK: indexv1.GroupVersion.WithKind("IndexerProxy"),
+	}
 )
 
 // DownloadClient.
@@ -49,5 +51,6 @@ var (
 	// A pod's resource claims are no setting of an engine; resyncSeq is the
 	// engines' own counter.
 	DownloadClients = Kind[downloadv1.DownloadClient, *downloadv1.DownloadClient, *pb.DownloadClient]{
-		GVK: downloadv1.GroupVersion.WithKind("DownloadClient"), Unexposed: []string{"spec.resources.claims", "status.resyncSeq"}}
+		GVK: downloadv1.GroupVersion.WithKind("DownloadClient"), Unexposed: []string{"spec.resources.claims", "status.resyncSeq"},
+	}
 )

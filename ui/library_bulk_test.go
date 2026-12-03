@@ -63,7 +63,7 @@ func bulkServer(t *testing.T, objs ...client.Object) (http.Handler, client.Clien
 	t.Helper()
 	writer := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(objs...).Build()
 	srv := ui.NewServer(t.Context(), ui.Options{
-		Actions: acts(t, writer, "media"), Data: dataOf(t, writer, "media"),
+		Actions: acts(t, writer, "media"), Data: dataOf(t, writer, "media"), Namespace: "media",
 		Library: func(context.Context) []projection.LibraryItem { return bulkLibrary() },
 	})
 	return srv.Handler(), writer
@@ -240,7 +240,7 @@ func TestBulkMoveStoresASeriesUnderTheOtherLibrarysRootFolder(t *testing.T) {
 		{Ref: types.NamespacedName{Namespace: "media", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "heat"},
 	}
 	h := ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Library: func(context.Context) []projection.LibraryItem { return library },
+		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Library: func(context.Context) []projection.LibraryItem { return library },
 	}).Handler()
 	spec := func(name string) catalogv1.SeriesSpec {
 		var s catalogv1.Series
@@ -308,7 +308,7 @@ func TestTheBulkBarOffersMoveBetweenTVAndAnime(t *testing.T) {
 		root("movies", catalogv1.RootFolderKindMovie, ""),
 	).Build()
 	h := ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Library: func(context.Context) []projection.LibraryItem { return nil },
+		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Library: func(context.Context) []projection.LibraryItem { return nil },
 	}).Handler()
 	page := func(tab string) string {
 		rec := httptest.NewRecorder()
@@ -359,7 +359,7 @@ func TestTheEditDialogLeavesBeingAnimeToTheRootFolder(t *testing.T) {
 		item("frieren", catalogv1.SeriesTypeAnime, projection.TabTV),
 	}
 	h := ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Library: func(context.Context) []projection.LibraryItem { return library },
+		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Library: func(context.Context) []projection.LibraryItem { return library },
 	}).Handler()
 	edit := func(name, typ string) *httptest.ResponseRecorder {
 		return bulkPost(t, h, "/library/media/series/"+name+"/edit", url.Values{

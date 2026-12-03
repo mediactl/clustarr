@@ -34,11 +34,10 @@ import (
 
 // TestAddItemAgainstARealAPIServer is Add New's apiserver proof
 // (docs/superpowers/specs/2026-09-29-add-new-design.md, Testing): each of
-// the four kinds is accepted by its CRD's schema and CEL rules, owned by
-// clustarr-ui with no status field; a second add lands on the first; a
-// value the CRD enum refuses is returned, not swallowed; and every write
-// is a (group, resource, verb) actions.Grants() declares, which
-// cmd/clustarr/ui_rbac_test.go holds the role to (envtest enforces no RBAC).
+// the four kinds, asked of the data service (ADR-0028) over the
+// apiserver, is accepted by its CRD's schema and CEL rules with no status
+// field; a second add lands on the first; and a value the CRD enum refuses
+// is returned, not swallowed.
 func TestAddItemAgainstARealAPIServer(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("KUBEBUILDER_ASSETS is unset; run via `make test`")
@@ -53,7 +52,6 @@ func TestAddItemAgainstARealAPIServer(t *testing.T) {
 	c, err := librarytest.NewClient(cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 	ctx := t.Context()
-	rec := &recordingWriter{c: c}
 	const ns = "default"
 
 	reqs := []actions.AddRequest{
@@ -62,14 +60,10 @@ func TestAddItemAgainstARealAPIServer(t *testing.T) {
 		{Kind: mediakind.Artist, Title: "Radiohead", ProviderID: "a74b1b7f-71a5-4011-9441-d0b5e4122711", Monitor: "all", MonitorNewItems: "new"},
 		{Kind: mediakind.Author, Title: "Jane Austen", ProviderID: "OL21594A", Monitor: "all", MonitorNewItems: "all"},
 	}
-	grants := map[actions.Grant]bool{}
-	for _, g := range actions.Grants() {
-		grants[g] = true
-	}
 	for _, req := range reqs {
 		req.Namespace, req.RootFolderRef, req.QualityProfileRef, req.Monitored, req.SearchOnAdd = ns, "root", "profile", true, true
 		t.Run(string(req.Kind), func(t *testing.T) {
-			name, existed, err := actions.AddItem(ctx, rec, req)
+			name, existed, err := addActions(t, c, ns).AddItem(ctx, req)
 			require.NoError(t, err)
 			require.False(t, existed)
 
@@ -79,7 +73,7 @@ func TestAddItemAgainstARealAPIServer(t *testing.T) {
 			requireNeverOnStatus(t, got)
 			require.Nil(t, got.Object["status"], "nothing but spec was written")
 
-			_, existed, err = actions.AddItem(ctx, rec, req)
+			_, existed, err = addActions(t, c, ns).AddItem(ctx, req)
 			require.NoError(t, err)
 			require.True(t, existed, "the second add lands on the first")
 		})
@@ -87,12 +81,6 @@ func TestAddItemAgainstARealAPIServer(t *testing.T) {
 
 	bad := reqs[0]
 	bad.Namespace, bad.RootFolderRef, bad.QualityProfileRef, bad.ProviderID, bad.Monitor = ns, "root", "profile", "550", "bogus"
-	_, _, err = actions.AddItem(ctx, rec, bad)
+	_, _, err = addActions(t, c, ns).AddItem(ctx, bad)
 	require.Error(t, err, "the CRD enum refuses monitor=bogus, and the error is returned")
-
-	for _, call := range rec.calls() {
-		gvk := mustGVK(t, call.obj, scheme)
-		resource := map[string]string{"Movie": "movies", "Series": "series", "Artist": "artists", "Author": "authors"}[gvk.Kind]
-		require.True(t, grants[actions.Grant{Group: gvk.Group, Resource: resource, Verb: call.verb}], "%s %s is not in actions.Grants()", call.verb, gvk.Kind)
-	}
 }

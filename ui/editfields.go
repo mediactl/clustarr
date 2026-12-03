@@ -296,13 +296,17 @@ func (s *Server) qualityProfiles(ctx context.Context) []*pb.QualityProfile {
 	}
 }
 
-// rootFoldersOf are the RootFolders of one kind, by name.
+// rootFoldersOf are the RootFolders of one kind, by name; of every kind
+// for the unspecified one.
 func (s *Server) rootFoldersOf(ctx context.Context, kind pb.RootFolderKind) []*pb.RootFolder {
 	if s.opts.Data == nil {
 		return nil
 	}
 	var out []*pb.RootFolder
-	req := &pb.ListRootFoldersRequest{PageSize: listPage, Kinds: []pb.RootFolderKind{kind}}
+	req := &pb.ListRootFoldersRequest{PageSize: listPage}
+	if kind != pb.RootFolderKind_ROOT_FOLDER_KIND_UNSPECIFIED {
+		req.Kinds = []pb.RootFolderKind{kind}
+	}
 	for {
 		page, err := s.opts.Data.RootFolders.ListRootFolders(ctx, req)
 		if err != nil {
@@ -397,4 +401,9 @@ func linkValue(v string) *string {
 		v = ""
 	}
 	return &v
+}
+
+// allRootFolders are every RootFolder of the data service, by name.
+func (s *Server) allRootFolders(ctx context.Context) []*pb.RootFolder {
+	return s.rootFoldersOf(ctx, pb.RootFolderKind_ROOT_FOLDER_KIND_UNSPECIFIED)
 }

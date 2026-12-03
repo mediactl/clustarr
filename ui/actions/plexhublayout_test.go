@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package actions_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"testing"
@@ -32,6 +33,9 @@ import (
 	"sigs.k8s.io/yaml"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
+	"github.com/mediactl/clustarr/pkg/data/mapping"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/actions"
 )
 
@@ -64,7 +68,22 @@ func hubLayout(spec []catalogv1.PlexHubEntry, status []catalogv1.PlexHubStatus) 
 	}
 }
 
-func refs(entries []catalogv1.PlexHubEntry) []string {
+// msgOf is a layout as the data service answers it.
+func msgOf(l *catalogv1.PlexHubLayout) *pb.PlexHubLayout { return mapping.PlexHubLayouts.Message(l) }
+
+// plain is entries as the custom resource spells them, to compare.
+func plain(entries []*pb.PlexHubEntry) []catalogv1.PlexHubEntry {
+	out := make([]catalogv1.PlexHubEntry, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, catalogv1.PlexHubEntry{
+			Identifier: e.GetIdentifier(), Collection: e.GetCollection(), CollectionTitle: e.GetCollectionTitle(),
+			LibraryRecommended: e.GetLibraryRecommended(), Home: e.GetHome(), FriendsHome: e.GetFriendsHome(),
+		})
+	}
+	return out
+}
+
+func refs(entries []*pb.PlexHubEntry) []string {
 	out := make([]string, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, actions.HubRefOf(e).Key())
@@ -78,7 +97,7 @@ func TestHubRowsAreTheSpecThenTheUnlistedPlexHubs(t *testing.T) {
 		{Identifier: "movie.genre"},
 		{Collection: "ghibli", Home: true},
 	}, plexHubs())
-	rows := actions.HubRows(l)
+	rows := actions.HubRows(msgOf(l))
 	var keys []string
 	for _, r := range rows {
 		keys = append(keys, r.Ref.Key())
@@ -87,17 +106,17 @@ func TestHubRowsAreTheSpecThenTheUnlistedPlexHubs(t *testing.T) {
 
 	assert.True(t, rows[0].Listed)
 	assert.Equal(t, "A24", rows[0].Title)
-	assert.Equal(t, catalogv1.PlexHubCollection, rows[0].Kind)
+	assert.Equal(t, pb.PlexHubKind_PLEX_HUB_KIND_COLLECTION, rows[0].Kind)
 	assert.True(t, rows[0].LibraryRecommended, "a listed hub shows the spec's flags")
 	assert.False(t, rows[0].Home)
 	assert.True(t, rows[0].InPlex)
 
 	assert.Equal(t, "Top Movies in (Genre)", rows[1].Title)
-	assert.Equal(t, catalogv1.PlexHubBuiltin, rows[1].Kind)
+	assert.Equal(t, pb.PlexHubKind_PLEX_HUB_KIND_BUILTIN, rows[1].Kind)
 
 	assert.Equal(t, "ghibli", rows[2].Title, "a collection Plex has no hub for yet is titled by its name")
 	assert.False(t, rows[2].InPlex)
-	assert.Equal(t, catalogv1.PlexHubCollection, rows[2].Kind)
+	assert.Equal(t, pb.PlexHubKind_PLEX_HUB_KIND_COLLECTION, rows[2].Kind)
 
 	assert.False(t, rows[3].Listed)
 	assert.True(t, rows[3].Home, "an unlisted hub shows Plex's flags")
@@ -121,34 +140,35 @@ func TestHubRefKeysRoundTrip(t *testing.T) {
 
 func TestAFlagOnAnUnlistedHubMaterialisesTheOrderUpToIt(t *testing.T) {
 	l := hubLayout(nil, plexHubs())
-	got, err := actions.EditHubs(l, actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Collection: "pixar"}, Flag: actions.HubFlagHome, On: true})
+	got, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Collection: "pixar"}, Flag: actions.HubFlagHome, On: true})
 	require.NoError(t, err)
 	assert.Equal(t, []catalogv1.PlexHubEntry{
 		{Identifier: "movie.recentlyreleased", LibraryRecommended: true, Home: true},
 		{Identifier: "movie.genre", LibraryRecommended: true},
 		{Collection: "pixar", LibraryRecommended: true, Home: true},
-	}, got, "the hubs before it keep their place and flags; those after stay Plex's")
+	}, plain(got), "the hubs before it keep their place and flags; those after stay Plex's")
 }
 
 func TestAFlagOnAListedHubChangesThatEntryAlone(t *testing.T) {
 	l := hubLayout([]catalogv1.PlexHubEntry{{Identifier: "movie.genre", LibraryRecommended: true}, {CollectionTitle: "A24", Home: true}}, plexHubs())
-	got, err := actions.EditHubs(l, actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Identifier: "movie.genre"}, Flag: actions.HubFlagLibraryRecommended, On: false})
+	read := msgOf(l)
+	got, err := actions.EditHubs(read, actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Identifier: "movie.genre"}, Flag: actions.HubFlagLibraryRecommended, On: false})
 	require.NoError(t, err)
-	assert.Equal(t, []catalogv1.PlexHubEntry{{Identifier: "movie.genre"}, {CollectionTitle: "A24", Home: true}}, got)
-	assert.True(t, l.Spec.Hubs[0].LibraryRecommended, "the layout read is not changed")
+	assert.Equal(t, []catalogv1.PlexHubEntry{{Identifier: "movie.genre"}, {CollectionTitle: "A24", Home: true}}, plain(got))
+	assert.True(t, read.GetHubs()[0].GetLibraryRecommended(), "the layout read is not changed")
 }
 
 func TestAFlagOnACollectionWithNoHubAddsItLast(t *testing.T) {
 	l := hubLayout(nil, plexHubs())
-	got, err := actions.EditHubs(l, actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Collection: "ghibli"}, Flag: actions.HubFlagFriendsHome, On: true})
+	got, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Collection: "ghibli"}, Flag: actions.HubFlagFriendsHome, On: true})
 	require.NoError(t, err)
 	require.Len(t, got, 6)
 	assert.Equal(t, []string{"id:movie.recentlyreleased", "id:movie.genre", "col:pixar", "title:A24", "id:movie.seasonal", "col:ghibli"}, refs(got))
-	assert.Equal(t, catalogv1.PlexHubEntry{Collection: "ghibli", FriendsHome: true}, got[5])
+	assert.Equal(t, catalogv1.PlexHubEntry{Collection: "ghibli", FriendsHome: true}, plain(got)[5])
 
-	_, err = actions.EditHubs(l, actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Identifier: "movie.unknown"}, Flag: actions.HubFlagHome, On: true})
+	_, err = actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Identifier: "movie.unknown"}, Flag: actions.HubFlagHome, On: true})
 	assert.ErrorIs(t, err, actions.ErrInvalid, "a built-in hub Plex does not report cannot be invented")
-	_, err = actions.EditHubs(l, actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Collection: "pixar"}, Flag: "everywhere", On: true})
+	_, err = actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Collection: "pixar"}, Flag: "everywhere", On: true})
 	assert.ErrorIs(t, err, actions.ErrInvalid)
 }
 
@@ -157,51 +177,51 @@ func TestMoveMaterialisesAsFarAsItReaches(t *testing.T) {
 	// pixar, seasonal.
 	l := hubLayout([]catalogv1.PlexHubEntry{{CollectionTitle: "A24", Home: true}}, plexHubs())
 
-	down, err := actions.EditHubs(l, actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{CollectionTitle: "A24"}, To: 1})
+	down, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{CollectionTitle: "A24"}, To: 1})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"id:movie.recentlyreleased", "title:A24"}, refs(down))
 
-	up, err := actions.EditHubs(l, actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{Collection: "pixar"}, To: 0})
+	up, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{Collection: "pixar"}, To: 0})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"col:pixar", "title:A24", "id:movie.recentlyreleased", "id:movie.genre"}, refs(up))
-	assert.True(t, up[0].LibraryRecommended, "it keeps Plex's flags")
+	assert.True(t, up[0].GetLibraryRecommended(), "it keeps Plex's flags")
 
-	last, err := actions.EditHubs(l, actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{CollectionTitle: "A24"}, To: 99})
+	last, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{CollectionTitle: "A24"}, To: 99})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"id:movie.recentlyreleased", "id:movie.genre", "col:pixar", "id:movie.seasonal", "title:A24"}, refs(last), "a position past the end is the end")
 
-	same, err := actions.EditHubs(l, actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{CollectionTitle: "A24"}, To: -3})
+	same, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{CollectionTitle: "A24"}, To: -3})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"title:A24"}, refs(same))
 
-	_, err = actions.EditHubs(l, actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{Identifier: "nope"}, To: 0})
+	_, err = actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{Identifier: "nope"}, To: 0})
 	assert.ErrorIs(t, err, actions.ErrInvalid)
 }
 
 func TestAddACollectionHub(t *testing.T) {
 	l := hubLayout([]catalogv1.PlexHubEntry{{Identifier: "movie.genre"}}, plexHubs())
-	got, err := actions.EditHubs(l, actions.HubEdit{Op: actions.HubAdd, Ref: actions.HubRef{Collection: "ghibli"}})
+	got, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubAdd, Ref: actions.HubRef{Collection: "ghibli"}})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"id:movie.genre", "id:movie.recentlyreleased", "col:pixar", "title:A24", "id:movie.seasonal", "col:ghibli"}, refs(got),
 		"the whole order is kept and the collection comes last")
-	assert.Equal(t, catalogv1.PlexHubEntry{Collection: "ghibli", LibraryRecommended: true}, got[5], "a new hub starts on Library Recommended")
+	assert.Equal(t, catalogv1.PlexHubEntry{Collection: "ghibli", LibraryRecommended: true}, plain(got)[5], "a new hub starts on Library Recommended")
 
 	// One Plex already shows as a hub is listed where it is, with its flags.
-	got, err = actions.EditHubs(l, actions.HubEdit{Op: actions.HubAdd, Ref: actions.HubRef{Collection: "pixar"}})
+	got, err = actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubAdd, Ref: actions.HubRef{Collection: "pixar"}})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"id:movie.genre", "id:movie.recentlyreleased", "col:pixar"}, refs(got))
 
-	_, err = actions.EditHubs(l, actions.HubEdit{Op: actions.HubAdd, Ref: actions.HubRef{Identifier: "movie.genre"}})
+	_, err = actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubAdd, Ref: actions.HubRef{Identifier: "movie.genre"}})
 	assert.ErrorIs(t, err, actions.ErrInvalid, "only a collection is added")
 }
 
 func TestRemoveDropsAListedEntry(t *testing.T) {
 	l := hubLayout([]catalogv1.PlexHubEntry{{Identifier: "movie.genre"}, {Collection: "pixar"}}, plexHubs())
-	got, err := actions.EditHubs(l, actions.HubEdit{Op: actions.HubRemove, Ref: actions.HubRef{Identifier: "movie.genre"}})
+	got, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubRemove, Ref: actions.HubRef{Identifier: "movie.genre"}})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"col:pixar"}, refs(got))
 
-	_, err = actions.EditHubs(l, actions.HubEdit{Op: actions.HubRemove, Ref: actions.HubRef{Identifier: "movie.seasonal"}})
+	_, err = actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubRemove, Ref: actions.HubRef{Identifier: "movie.seasonal"}})
 	assert.ErrorIs(t, err, actions.ErrInvalid, "an unlisted hub is not removed")
 }
 
@@ -211,9 +231,9 @@ func TestALayoutListsAtMostAHundredHubs(t *testing.T) {
 		status = append(status, builtin(fmt.Sprintf("movie.hub%d", i), "", false, false, false))
 	}
 	l := hubLayout(nil, status)
-	_, err := actions.EditHubs(l, actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Identifier: "movie.hub110"}, Flag: actions.HubFlagHome, On: true})
+	_, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Identifier: "movie.hub110"}, Flag: actions.HubFlagHome, On: true})
 	assert.ErrorIs(t, err, actions.ErrInvalid)
-	got, err := actions.EditHubs(l, actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Identifier: "movie.hub99"}, Flag: actions.HubFlagHome, On: true})
+	got, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Identifier: "movie.hub99"}, Flag: actions.HubFlagHome, On: true})
 	require.NoError(t, err)
 	assert.Len(t, got, 100)
 }
@@ -224,10 +244,14 @@ func TestPlexHubLayoutName(t *testing.T) {
 	assert.Regexp(t, `^hubs-[0-9a-f]{10}$`, actions.PlexHubLayoutName("映画"))
 }
 
-func hubClient(t *testing.T, objs ...client.Object) client.Client {
+// hubActions are the actions over the data service serving objs, which
+// asks the time of now.
+func hubActions(t *testing.T, now time.Time, objs ...client.Object) (*actions.Actions, client.Client) {
 	t.Helper()
-	return fake.NewClientBuilder().WithScheme(catalogScheme(t)).WithObjects(objs...).
+	c := fake.NewClientBuilder().WithScheme(catalogScheme(t)).WithObjects(objs...).
 		WithStatusSubresource(&catalogv1.PlexHubLayout{}).Build()
+	data := datatest.Serve(t, c, datatest.Options{Namespace: hubNS, Origin: actions.OriginUI, Now: func() time.Time { return now }})
+	return (*actions.Actions)(nil).WithData(actions.DataOf(data)), c
 }
 
 func getLayout(t *testing.T, c client.Client, name string) catalogv1.PlexHubLayout {
@@ -238,66 +262,82 @@ func getLayout(t *testing.T, c client.Client, name string) catalogv1.PlexHubLayo
 }
 
 func TestEditPlexHubLayoutCreatesTheLayoutOnFirstWrite(t *testing.T) {
-	c := hubClient(t)
-	made, err := actions.EditPlexHubLayout(t.Context(), c, c, hubNS, "tv-shows", "TV Shows", actions.HubEdit{Op: actions.HubEnsure})
+	a, c := hubActions(t, time.Now())
+	made, err := a.EditPlexHubLayout(t.Context(), "tv-shows", "TV Shows", actions.HubEdit{Op: actions.HubEnsure})
 	require.NoError(t, err)
-	assert.Equal(t, "TV Shows", made.Spec.Library)
+	assert.Equal(t, "TV Shows", made.GetLibrary())
 	got := getLayout(t, c, "tv-shows")
 	assert.Equal(t, catalogv1.PlexHubLayoutSpec{Library: "TV Shows"}, got.Spec)
 	assert.Equal(t, catalogv1.PlexHubLayoutStatus{}, got.Status)
 
 	// A collection's switch before cluster-plex reported anything.
-	_, err = actions.EditPlexHubLayout(t.Context(), c, c, hubNS, "movies", "Movies",
+	_, err = a.EditPlexHubLayout(t.Context(), "movies", "Movies",
 		actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Collection: "pixar"}, Flag: actions.HubFlagHome, On: true})
 	require.NoError(t, err)
 	assert.Equal(t, []catalogv1.PlexHubEntry{{Collection: "pixar", Home: true}}, getLayout(t, c, "movies").Spec.Hubs)
 
-	_, err = actions.EditPlexHubLayout(t.Context(), c, c, hubNS, "music", "", actions.HubEdit{Op: actions.HubEnsure})
+	_, err = a.EditPlexHubLayout(t.Context(), "music", "", actions.HubEdit{Op: actions.HubEnsure})
 	assert.ErrorIs(t, err, actions.ErrInvalid, "a new layout needs its library")
 }
 
-func TestEditPlexHubLayoutPatchesTheHubsAlone(t *testing.T) {
+func TestEditPlexHubLayoutWritesTheHubsAlone(t *testing.T) {
 	l := hubLayout(nil, plexHubs())
 	l.Annotations = map[string]string{"example.com/kept": "yes"}
-	c := hubClient(t, l)
-	left, err := actions.EditPlexHubLayout(t.Context(), c, c, hubNS, "movies", "Movies",
+	a, c := hubActions(t, time.Now(), l)
+	left, err := a.EditPlexHubLayout(t.Context(), "movies", "Movies",
 		actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{Identifier: "movie.genre"}, To: 0})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"id:movie.genre", "id:movie.recentlyreleased"}, refs(left.Spec.Hubs), "the layout as written comes back")
-	assert.Equal(t, plexHubs(), left.Status.Hubs)
+	assert.Equal(t, []string{"id:movie.genre", "id:movie.recentlyreleased"}, refs(left.GetHubs()), "the layout as written comes back")
+	assert.Len(t, left.GetState().GetHubs(), len(plexHubs()))
 	got := getLayout(t, c, "movies")
-	assert.Equal(t, []string{"id:movie.genre", "id:movie.recentlyreleased"}, refs(got.Spec.Hubs))
+	assert.Equal(t, []string{"id:movie.genre", "id:movie.recentlyreleased"}, refs(msgOf(&got).GetHubs()))
 	assert.Equal(t, "Movies", got.Spec.Library)
 	assert.Equal(t, plexHubs(), got.Status.Hubs, "status is cluster-plex's")
 	assert.Equal(t, "yes", got.Annotations["example.com/kept"])
 
 	// Ensuring a layout that exists writes nothing.
-	_, err = actions.EditPlexHubLayout(t.Context(), c, c, hubNS, "movies", "Movies", actions.HubEdit{Op: actions.HubEnsure})
+	_, err = a.EditPlexHubLayout(t.Context(), "movies", "Movies", actions.HubEdit{Op: actions.HubEnsure})
 	require.NoError(t, err)
 	assert.Equal(t, got.ResourceVersion, getLayout(t, c, "movies").ResourceVersion)
 }
 
-func TestResetPlexHubLayoutSetsTheNonceAndClearsTheHubsInOnePatch(t *testing.T) {
-	c := hubClient(t, hubLayout([]catalogv1.PlexHubEntry{{Identifier: "movie.genre"}}, plexHubs()))
+// An edit reads the layout as it now stands -- the data service's, not
+// the page's read of it -- so two quick edits build on one another; the
+// write is held to the generation that read found.
+func TestEditPlexHubLayoutBuildsOnTheLayoutAsItStands(t *testing.T) {
+	l := hubLayout([]catalogv1.PlexHubEntry{{Identifier: "movie.genre"}}, plexHubs())
+	a, c := hubActions(t, time.Now(), l)
+	other := getLayout(t, c, "movies")
+	other.Spec.Hubs = []catalogv1.PlexHubEntry{{Collection: "pixar"}}
+	other.Generation++
+	require.NoError(t, c.Update(t.Context(), &other))
+	_, err := a.EditPlexHubLayout(t.Context(), "movies", "Movies", actions.HubEdit{Op: actions.HubRemove, Ref: actions.HubRef{Collection: "pixar"}})
+	require.NoError(t, err)
+	assert.Empty(t, getLayout(t, c, "movies").Spec.Hubs)
+}
+
+func TestResetPlexHubLayoutSetsTheNonceAndClearsTheHubs(t *testing.T) {
 	at := time.Date(2026, 11, 16, 20, 30, 0, 0, time.UTC)
+	a, c := hubActions(t, at, hubLayout([]catalogv1.PlexHubEntry{{Identifier: "movie.genre"}}, plexHubs()))
 	before := getLayout(t, c, "movies")
-	require.NoError(t, actions.ResetPlexHubLayout(t.Context(), c, hubNS, "movies", "Movies", at))
+	require.NoError(t, a.ResetPlexHubLayout(t.Context(), "movies", "Movies"))
 	got := getLayout(t, c, "movies")
 	assert.Equal(t, "2026-11-16T20:30:00Z", got.Annotations[catalogv1.AnnotationPlexHubsReset])
 	assert.Empty(t, got.Spec.Hubs)
 	assert.Equal(t, "Movies", got.Spec.Library)
 	assert.NotEqual(t, before.ResourceVersion, got.ResourceVersion)
+	assert.Equal(t, "2026-11-16T20:30:00Z", msgOf(&got).GetState().GetResetRequested(), "the message says the reset was asked")
 
 	// A library with no layout yet gets one carrying the request.
-	require.NoError(t, actions.ResetPlexHubLayout(t.Context(), c, hubNS, "tv-shows", "TV Shows", at))
+	require.NoError(t, a.ResetPlexHubLayout(t.Context(), "tv-shows", "TV Shows"))
 	tv := getLayout(t, c, "tv-shows")
 	assert.Equal(t, "2026-11-16T20:30:00Z", tv.Annotations[catalogv1.AnnotationPlexHubsReset])
 	assert.Equal(t, "TV Shows", tv.Spec.Library)
 }
 
 func TestDeletePlexHubLayout(t *testing.T) {
-	c := hubClient(t, hubLayout(nil, nil))
-	require.NoError(t, actions.DeletePlexHubLayout(t.Context(), c, hubNS, "movies"))
+	a, c := hubActions(t, time.Now(), hubLayout(nil, nil))
+	require.NoError(t, a.DeletePlexHubLayout(t.Context(), "movies"))
 	var got catalogv1.PlexHubLayout
 	assert.Error(t, c.Get(t.Context(), client.ObjectKey{Namespace: hubNS, Name: "movies"}, &got))
 }
@@ -335,10 +375,45 @@ func TestThePlexHubLayoutSampleDecodes(t *testing.T) {
 			}
 		}
 		assert.Equal(t, 1, set, "%+v", h)
-		key := actions.HubRefOf(h).Key()
+		key := actions.HubRefOf(&pb.PlexHubEntry{Identifier: h.Identifier, Collection: h.Collection, CollectionTitle: h.CollectionTitle}).Key()
 		assert.False(t, seen[key], key)
 		seen[key] = true
 	}
-	_, err = actions.EditHubs(&l, actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRefOf(l.Spec.Hubs[0]), To: 1})
+	msg := msgOf(&l)
+	_, err = actions.EditHubs(msg, actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRefOf(msg.GetHubs()[0]), To: 1})
 	assert.NoError(t, err)
+}
+
+// editedBetween is a client on which someone else's edit of every layout
+// lands between the action's read of it and its write: each Get after the
+// first sees the generation moved on.
+type editedBetween struct {
+	client.Client
+	reads int
+}
+
+func (c *editedBetween) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if err := c.Client.Get(ctx, key, obj, opts...); err != nil {
+		return err
+	}
+	if l, ok := obj.(*catalogv1.PlexHubLayout); ok {
+		c.reads++
+		if c.reads > 1 {
+			l.Generation++
+		}
+	}
+	return nil
+}
+
+// An edit is held to the generation of the layout it read: one edited
+// between the read and the write is a conflict, and nothing is written.
+func TestEditPlexHubLayoutRefusesALayoutEditedBetweenItsReadAndItsWrite(t *testing.T) {
+	c := &editedBetween{Client: fake.NewClientBuilder().WithScheme(catalogScheme(t)).
+		WithObjects(hubLayout([]catalogv1.PlexHubEntry{{Identifier: "movie.genre"}}, plexHubs())).
+		WithStatusSubresource(&catalogv1.PlexHubLayout{}).Build()}
+	data := datatest.Serve(t, c, datatest.Options{Namespace: hubNS, Origin: actions.OriginUI})
+	a := (*actions.Actions)(nil).WithData(actions.DataOf(data))
+	_, err := a.EditPlexHubLayout(t.Context(), "movies", "Movies", actions.HubEdit{Op: actions.HubRemove, Ref: actions.HubRef{Identifier: "movie.genre"}})
+	require.ErrorIs(t, err, actions.ErrConflict)
+	assert.Equal(t, []catalogv1.PlexHubEntry{{Identifier: "movie.genre"}}, getLayout(t, c.Client, "movies").Spec.Hubs)
 }

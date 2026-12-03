@@ -69,13 +69,17 @@ func card(kind mediakind.Kind, name string) projection.LibraryItem {
 func TestAnItemsPageReadsItsSettingsInTheDialogsWords(t *testing.T) {
 	movie := &catalogv1.Movie{
 		ObjectMeta: metav1.ObjectMeta{Name: "heat", Namespace: "default"},
-		Spec: catalogv1.MovieSpec{TmdbID: 949, QualityProfileRef: "hd", RootFolderRef: "movies",
-			MinimumAvailability: catalogv1.MinimumAvailabilityInCinemas, ImageSet: catalogv1.ImageSetNone},
+		Spec: catalogv1.MovieSpec{
+			TmdbID: 949, QualityProfileRef: "hd", RootFolderRef: "movies",
+			MinimumAvailability: catalogv1.MinimumAvailabilityInCinemas, ImageSet: catalogv1.ImageSetNone,
+		},
 	}
 	series := &catalogv1.Series{
 		ObjectMeta: metav1.ObjectMeta{Name: "frieren", Namespace: "default"},
-		Spec: catalogv1.SeriesSpec{TvdbID: 424536, QualityProfileRef: "hd", RootFolderRef: "anime", SeriesType: catalogv1.SeriesTypeAnime,
-			SeasonArtwork: []catalogv1.SeasonArtworkOverride{{Season: 1, Type: catalogv1.ImageTypePoster, URL: "https://x/s1.jpg"}}},
+		Spec: catalogv1.SeriesSpec{
+			TvdbID: 424536, QualityProfileRef: "hd", RootFolderRef: "anime", SeriesType: catalogv1.SeriesTypeAnime,
+			SeasonArtwork: []catalogv1.SeasonArtworkOverride{{Season: 1, Type: catalogv1.ImageTypePoster, URL: "https://x/s1.jpg"}},
+		},
 	}
 	srv := videoServer(t, []client.Object{movie, series}, card(mediakind.Movie, "heat"), card(mediakind.Series, "frieren"))
 
@@ -153,8 +157,10 @@ func TestAnEpisodesPageAndRow(t *testing.T) {
 	mid.Status.HasFile, mid.Status.FileRef = true, new("s01e02-file")
 	objs = append(objs, &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: "s01e02-file", Namespace: "default"},
-		Spec: catalogv1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: mediakind.Episode, Name: mid.Name},
-			Path: "/data/tv/Andor/Season 01/Andor - S01E02.mkv"},
+		Spec: catalogv1.MediaFileSpec{
+			MediaRef: commonv1.MediaRef{Kind: mediakind.Episode, Name: mid.Name},
+			Path:     "/data/tv/Andor/Season 01/Andor - S01E02.mkv",
+		},
 	})
 	srv := videoServer(t, objs, card(mediakind.Series, "andor"))
 

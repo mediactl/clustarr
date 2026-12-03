@@ -29,14 +29,23 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
+	"github.com/mediactl/clustarr/pkg/data/mapping"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/actions"
 )
 
-func plexCollectionClient(t *testing.T) client.Client {
+// plexActions are the actions over the data service, serving c in the
+// namespace the collections and layouts are in; c's status is a
+// subresource, as cluster-plex writes it.
+func plexActions(t *testing.T, objs ...client.Object) (*actions.Actions, client.Client) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, catalogv1.AddToScheme(scheme))
-	return fake.NewClientBuilder().WithScheme(scheme).Build()
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).
+		WithStatusSubresource(&catalogv1.PlexCollection{}, &catalogv1.PlexHubLayout{}).Build()
+	data := datatest.Serve(t, c, datatest.Options{Namespace: "clustarr-system", Origin: actions.OriginUI})
+	return (*actions.Actions)(nil).WithData(actions.DataOf(data)), c
 }
 
 func upSpec() catalogv1.PlexCollectionSpec {
@@ -52,71 +61,77 @@ func upSpec() catalogv1.PlexCollectionSpec {
 	}
 }
 
-func TestCreatePlexCollectionWritesTheSpecAlone(t *testing.T) {
-	c := plexCollectionClient(t)
-	pc, err := actions.CreatePlexCollection(t.Context(), c, "clustarr-system", "up", upSpec())
-	require.NoError(t, err)
-	assert.Equal(t, "up", pc.Name)
+// settingsOf is a spec as the editor holds it: the message of its
+// settings.
+func settingsOf(spec catalogv1.PlexCollectionSpec) *pb.PlexCollection {
+	return mapping.PlexCollections.Message(&catalogv1.PlexCollection{Spec: spec})
+}
 
-	var got catalogv1.PlexCollection
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: "up"}, &got))
+func getCollection(t *testing.T, c client.Client, name string) catalogv1.PlexCollection {
+	t.Helper()
+	var pc catalogv1.PlexCollection
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: name}, &pc))
+	return pc
+}
+
+// A collection is made with its settings alone, under the name given; a
+// second of the name is a conflict.
+func TestCreatePlexCollectionWritesTheSettingsAlone(t *testing.T) {
+	a, c := plexActions(t)
+	pc, err := a.CreatePlexCollection(t.Context(), "up", settingsOf(upSpec()))
+	require.NoError(t, err)
+	assert.Equal(t, "up", pc.GetId())
+	got := getCollection(t, c, "up")
 	assert.Equal(t, upSpec(), got.Spec)
 	assert.Equal(t, catalogv1.PlexCollectionStatus{}, got.Status)
+	_, err = a.CreatePlexCollection(t.Context(), "up", settingsOf(upSpec()))
+	require.ErrorIs(t, err, actions.ErrConflict)
+	_, err = a.CreatePlexCollection(t.Context(), "Not A Name", settingsOf(upSpec()))
+	require.ErrorIs(t, err, actions.ErrInvalid)
 }
 
 func TestUpdatePlexCollectionReplacesTheWholeSpec(t *testing.T) {
-	c := plexCollectionClient(t)
 	spec := upSpec()
 	spec.Poster = &catalogv1.PlexImage{URL: "https://image.tmdb.org/t/p/original/a.jpg"}
 	spec.Summary = ptr.To("Every Up film.")
-	_, err := actions.CreatePlexCollection(t.Context(), c, "clustarr-system", "up", spec)
-	require.NoError(t, err)
+	a, c := plexActions(t, &catalogv1.PlexCollection{ObjectMeta: meta("up", "clustarr-system"), Spec: spec})
 	bumpGeneration(t, c, "up") // the apiserver's 1 on create
-	var read catalogv1.PlexCollection
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: "up"}, &read))
+	read := getCollection(t, c, "up")
 
-	// The poster and summary cleared in the editor: a merge patch of the
-	// spec would leave them standing.
+	// The poster and summary cleared in the editor: a merge of the
+	// settings would leave them standing.
 	edited := upSpec()
 	edited.Title = "Up Series"
-	require.NoError(t, actions.UpdatePlexCollection(t.Context(), c, "clustarr-system", "up", read.Generation, edited))
-
-	var got catalogv1.PlexCollection
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: "up"}, &got))
+	require.NoError(t, a.UpdatePlexCollection(t.Context(), "up", read.Generation, settingsOf(edited)))
+	got := getCollection(t, c, "up")
 	assert.Equal(t, edited, got.Spec)
 	assert.Nil(t, got.Spec.Poster)
 	assert.Nil(t, got.Spec.Summary)
+	require.ErrorIs(t, a.UpdatePlexCollection(t.Context(), "up", 0, settingsOf(edited)), actions.ErrInvalid, "no generation read")
 }
 
 func TestUpdatePlexCollectionRefusesAStaleRead(t *testing.T) {
-	c := plexCollectionClient(t)
-	_, err := actions.CreatePlexCollection(t.Context(), c, "clustarr-system", "up", upSpec())
-	require.NoError(t, err)
+	a, c := plexActions(t, &catalogv1.PlexCollection{ObjectMeta: meta("up", "clustarr-system"), Spec: upSpec()})
 	bumpGeneration(t, c, "up") // the apiserver's 1 on create
-	var read catalogv1.PlexCollection
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: "up"}, &read))
+	read := getCollection(t, c, "up")
 
 	// Someone else's edit lands first. The apiserver moves the generation
 	// with every spec change; the fake client does not, so the test does.
 	other := upSpec()
 	other.Title = "UP (theirs)"
-	require.NoError(t, actions.UpdatePlexCollection(t.Context(), c, "clustarr-system", "up", read.Generation, other))
+	require.NoError(t, a.UpdatePlexCollection(t.Context(), "up", read.Generation, settingsOf(other)))
 	bumpGeneration(t, c, "up")
 
 	mine := upSpec()
 	mine.Title = "UP (mine)"
-	require.Error(t, actions.UpdatePlexCollection(t.Context(), c, "clustarr-system", "up", read.Generation, mine))
-
-	var got catalogv1.PlexCollection
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: "up"}, &got))
-	assert.Equal(t, "UP (theirs)", got.Spec.Title)
+	require.ErrorIs(t, a.UpdatePlexCollection(t.Context(), "up", read.Generation, settingsOf(mine)), actions.ErrConflict)
+	assert.Equal(t, "UP (theirs)", getCollection(t, c, "up").Spec.Title)
 }
 
 // bumpGeneration does what the apiserver does on a spec change.
 func bumpGeneration(t *testing.T, c client.Client, name string) {
 	t.Helper()
-	var pc catalogv1.PlexCollection
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: name}, &pc))
+	pc := getCollection(t, c, name)
 	pc.Generation++
 	require.NoError(t, c.Update(t.Context(), &pc))
 }
@@ -125,36 +140,28 @@ func bumpGeneration(t *testing.T, c client.Client, name string) {
 // 10 minutes; that moves the resourceVersion, never the generation, and
 // must not refuse an edit.
 func TestUpdatePlexCollectionIgnoresAStatusWrite(t *testing.T) {
-	scheme := runtime.NewScheme()
-	require.NoError(t, catalogv1.AddToScheme(scheme))
-	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&catalogv1.PlexCollection{}).Build()
-	_, err := actions.CreatePlexCollection(t.Context(), c, "clustarr-system", "up", upSpec())
-	require.NoError(t, err)
+	a, c := plexActions(t, &catalogv1.PlexCollection{ObjectMeta: meta("up", "clustarr-system"), Spec: upSpec()})
 	bumpGeneration(t, c, "up") // the apiserver's 1 on create
-	var read catalogv1.PlexCollection
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: "up"}, &read))
+	read := getCollection(t, c, "up")
 
 	synced := read.DeepCopy()
 	synced.Status.RatingKey = "26252"
 	require.NoError(t, c.Status().Update(t.Context(), synced))
-	var now catalogv1.PlexCollection
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: "up"}, &now))
+	now := getCollection(t, c, "up")
 	require.NotEqual(t, read.ResourceVersion, now.ResourceVersion)
 
 	edited := upSpec()
 	edited.Title = "Up Series"
-	require.NoError(t, actions.UpdatePlexCollection(t.Context(), c, "clustarr-system", "up", read.Generation, edited))
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: "up"}, &now))
-	assert.Equal(t, "Up Series", now.Spec.Title)
+	require.NoError(t, a.UpdatePlexCollection(t.Context(), "up", read.Generation, settingsOf(edited)))
+	assert.Equal(t, "Up Series", getCollection(t, c, "up").Spec.Title)
 }
 
 func TestDeletePlexCollection(t *testing.T) {
-	c := plexCollectionClient(t)
-	_, err := actions.CreatePlexCollection(t.Context(), c, "clustarr-system", "up", upSpec())
-	require.NoError(t, err)
-	require.NoError(t, actions.DeletePlexCollection(t.Context(), c, "clustarr-system", "up"))
-	err = c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: "up"}, &catalogv1.PlexCollection{})
+	a, c := plexActions(t, &catalogv1.PlexCollection{ObjectMeta: meta("up", "clustarr-system"), Spec: upSpec()})
+	require.NoError(t, a.DeletePlexCollection(t.Context(), "up"))
+	err := c.Get(t.Context(), client.ObjectKey{Namespace: "clustarr-system", Name: "up"}, &catalogv1.PlexCollection{})
 	assert.True(t, apierrors.IsNotFound(err), "got %v", err)
+	require.ErrorIs(t, a.DeletePlexCollection(t.Context(), "up"), actions.ErrNotFound)
 }
 
 func TestPlexCollectionName(t *testing.T) {

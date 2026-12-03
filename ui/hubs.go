@@ -27,12 +27,10 @@ import (
 	"strconv"
 	"strings"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/views"
@@ -44,63 +42,88 @@ import (
 // edit, and the reset. The Collections page's three switches post the same
 // edit.
 
-func (s *Server) plexHubLayouts(ctx context.Context) ([]catalogv1.PlexHubLayout, error) {
-	if s.opts.Reader == nil {
+// conditionReady is a layout's condition that cluster-plex has Plex's hubs
+// as it says.
+const conditionReady = "Ready"
+
+func (s *Server) plexHubLayouts(ctx context.Context) ([]*pb.PlexHubLayout, error) {
+	if s.opts.Data == nil {
 		return nil, nil
 	}
-	var list catalogv1.PlexHubLayoutList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		return nil, fmt.Errorf("list hub layouts: %w", err)
+	var out []*pb.PlexHubLayout
+	req := &pb.ListPlexHubLayoutsRequest{PageSize: listPage}
+	for {
+		page, err := s.opts.Data.PlexHubLayouts.ListPlexHubLayouts(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("list hub layouts: %w", err)
+		}
+		out = append(out, page.GetPlexHubLayouts()...)
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			return out, nil
+		}
 	}
-	return list.Items, nil
 }
 
-// libraryKey tells one namespace's library from another's of the title.
-type libraryKey struct{ namespace, title string }
+// getPlexHubLayout reads one layout; false when there is none, and
+// answered when the read failed otherwise.
+func (s *Server) getPlexHubLayout(w http.ResponseWriter, r *http.Request) (*pb.PlexHubLayout, bool) {
+	if s.opts.Data == nil || r.PathValue("namespace") != s.opts.Namespace {
+		notFound(w, r)
+		return nil, false
+	}
+	l, err := s.opts.Data.PlexHubLayouts.GetPlexHubLayout(r.Context(), &pb.GetPlexHubLayoutRequest{Id: r.PathValue("name")})
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			notFound(w, r)
+			return nil, false
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return nil, false
+	}
+	return l, true
+}
 
 // hubLayouts are the layouts by library. Two layouts of one library are
 // one too many; the first by name stands.
-func hubLayouts(layouts []catalogv1.PlexHubLayout) map[libraryKey]*catalogv1.PlexHubLayout {
-	out := map[libraryKey]*catalogv1.PlexHubLayout{}
-	for i := range layouts {
-		l := &layouts[i]
-		k := libraryKey{l.Namespace, l.Spec.Library}
-		if have, ok := out[k]; !ok || l.Name < have.Name {
+func hubLayouts(layouts []*pb.PlexHubLayout) map[string]*pb.PlexHubLayout {
+	out := map[string]*pb.PlexHubLayout{}
+	for _, l := range layouts {
+		k := l.GetLibrary()
+		if have, ok := out[k]; !ok || l.GetId() < have.GetId() {
 			out[k] = l
 		}
 	}
 	return out
 }
 
-// hubLibrary is a library's section: l is its layout, or nil for a library
-// none holds yet, which namespace, name and title then describe.
-func hubLibrary(l *catalogv1.PlexHubLayout, namespace, name, title string, collections []catalogv1.PlexCollection) views.HubLibrary {
+// hubLibrary is a library's section in namespace: l is its layout, or nil
+// for a library none holds yet, which name and title then describe.
+func hubLibrary(namespace string, l *pb.PlexHubLayout, name, title string, collections []*pb.PlexCollection) views.HubLibrary {
 	v := views.HubLibrary{Namespace: namespace, Name: name, Title: title}
 	if l == nil {
 		return v
 	}
-	v.Namespace, v.Name, v.Title, v.Exists = l.Namespace, l.Name, l.Spec.Library, true
-	ready := meta.FindStatusCondition(l.Status.Conditions, catalogv1.PlexHubLayoutConditionReady)
-	v.Reported = ready != nil || len(l.Status.Hubs) > 0 || l.Status.ObservedGeneration > 0
-	if ready != nil && ready.Status != metav1.ConditionTrue {
-		v.NotReady = ready.Message
+	st := l.GetState()
+	v.Name, v.Title, v.Exists = l.GetId(), l.GetLibrary(), true
+	ready := conditionOf(st.GetConditions(), conditionReady)
+	v.Reported = ready != nil || len(st.GetHubs()) > 0 || st.GetSectionKey() != "" || st.GetResetHandled() != ""
+	if ready != nil && ready.GetStatus() != pb.ConditionStatus_CONDITION_STATUS_TRUE {
+		v.NotReady = ready.GetMessage()
 		if v.NotReady == "" {
-			v.NotReady = ready.Reason
+			v.NotReady = ready.GetReason()
 		}
 	}
-	if at := l.Annotations[catalogv1.AnnotationPlexHubsReset]; at != "" {
-		v.ResetPending = at != l.Status.ResetHandled
+	if at := st.GetResetRequested(); at != "" {
+		v.ResetPending = at != st.GetResetHandled()
 	}
 	titles := map[string]string{}
 	for _, pc := range collections {
-		if pc.Namespace == l.Namespace {
-			titles[pc.Name] = collectionTitle(pc.Spec)
-		}
+		titles[pc.GetId()] = collectionTitle(pc)
 	}
 	shown := map[string]bool{}
 	for _, r := range actions.HubRows(l) {
 		row := views.HubRow{
-			Key: r.Ref.Key(), Title: r.Title, Collection: r.Kind == catalogv1.PlexHubCollection,
+			Key: r.Ref.Key(), Title: r.Title, Collection: r.Kind == pb.PlexHubKind_PLEX_HUB_KIND_COLLECTION,
 			Listed: r.Listed, InPlex: r.InPlex,
 			LibraryRecommended: r.LibraryRecommended, Home: r.Home, FriendsHome: r.FriendsHome,
 		}
@@ -115,8 +138,8 @@ func hubLibrary(l *catalogv1.PlexHubLayout, namespace, name, title string, colle
 		v.Rows = append(v.Rows, row)
 	}
 	for _, pc := range collections {
-		if pc.Namespace == l.Namespace && pc.Spec.Library == l.Spec.Library && !shown[pc.Name] {
-			v.Addable = append(v.Addable, views.Choice{Key: pc.Name, Label: collectionTitle(pc.Spec)})
+		if pc.GetLibrary() == l.GetLibrary() && !shown[pc.GetId()] {
+			v.Addable = append(v.Addable, views.Choice{Key: pc.GetId(), Label: collectionTitle(pc)})
 		}
 	}
 	slices.SortFunc(v.Addable, func(a, b views.Choice) int {
@@ -137,17 +160,17 @@ func (s *Server) hubsPage(ctx context.Context) views.HubsPage {
 	byLibrary := hubLayouts(layouts)
 	var p views.HubsPage
 	for _, l := range byLibrary {
-		p.Libraries = append(p.Libraries, hubLibrary(l, "", "", "", collections))
+		p.Libraries = append(p.Libraries, hubLibrary(s.opts.Namespace, l, "", "", collections))
 	}
 	// The libraries the Collections page knows, which no layout holds yet.
-	seen := map[libraryKey]bool{}
+	seen := map[string]bool{}
 	for _, pc := range collections {
-		k := libraryKey{pc.Namespace, pc.Spec.Library}
-		if byLibrary[k] != nil || seen[k] {
+		lib := pc.GetLibrary()
+		if byLibrary[lib] != nil || seen[lib] {
 			continue
 		}
-		seen[k] = true
-		p.Libraries = append(p.Libraries, hubLibrary(nil, k.namespace, actions.PlexHubLayoutName(k.title), k.title, nil))
+		seen[lib] = true
+		p.Libraries = append(p.Libraries, hubLibrary(s.opts.Namespace, nil, actions.PlexHubLayoutName(lib), lib, nil))
 	}
 	slices.SortFunc(p.Libraries, func(a, b views.HubLibrary) int {
 		if c := strings.Compare(a.Title, b.Title); c != 0 {
@@ -162,20 +185,20 @@ func (s *Server) hubsPage(ctx context.Context) views.HubsPage {
 // page: its entry's in the library's layout when one lists it, else what
 // Plex reports for its hub, else its own spec.visibility, which holds
 // until a layout lists it.
-func collectionHubFlags(pc catalogv1.PlexCollection, l *catalogv1.PlexHubLayout) views.HubFlags {
+func collectionHubFlags(namespace string, pc *pb.PlexCollection, l *pb.PlexHubLayout) views.HubFlags {
 	f := views.HubFlags{
-		Namespace: pc.Namespace, Layout: actions.PlexHubLayoutName(pc.Spec.Library),
-		Library: pc.Spec.Library, Collection: pc.Name,
+		Namespace: namespace, Layout: actions.PlexHubLayoutName(pc.GetLibrary()),
+		Library: pc.GetLibrary(), Collection: pc.GetId(),
 	}
-	if v := pc.Spec.Visibility; v != nil {
-		f.LibraryRecommended, f.Home, f.FriendsHome = v.LibraryRecommended, v.Home, v.FriendsHome
+	if v := pc.GetVisibility(); v != nil {
+		f.LibraryRecommended, f.Home, f.FriendsHome = v.GetLibraryRecommended(), v.GetHome(), v.GetFriendsHome()
 	}
 	if l == nil {
 		return f
 	}
-	f.Layout = l.Name
+	f.Layout = l.GetId()
 	for _, r := range actions.HubRows(l) {
-		if r.Ref.Collection == pc.Name {
+		if r.Ref.Collection == pc.GetId() {
 			f.LibraryRecommended, f.Home, f.FriendsHome = r.LibraryRecommended, r.Home, r.FriendsHome
 			break
 		}
@@ -193,23 +216,13 @@ func (s *Server) handleHubs(w http.ResponseWriter, r *http.Request) {
 // handleHubSection answers one library's section, which asks for itself
 // while it waits on cluster-plex.
 func (s *Server) handleHubSection(w http.ResponseWriter, r *http.Request) {
-	if s.opts.Reader == nil {
-		notFound(w, r)
-		return
-	}
-	var l catalogv1.PlexHubLayout
-	key := client.ObjectKey{Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}
-	if err := s.opts.Reader.Get(r.Context(), key, &l); err != nil {
-		if apierrors.IsNotFound(err) {
-			notFound(w, r)
-			return
-		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	l, ok := s.getPlexHubLayout(w, r)
+	if !ok {
 		return
 	}
 	collections, _ := s.plexCollections(r.Context())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.HubLibrarySection(hubLibrary(&l, "", "", "", collections)).Render(r.Context(), w); err != nil {
+	if err := views.HubLibrarySection(hubLibrary(s.opts.Namespace, l, "", "", collections)).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render a hub library", "err", err)
 	}
 }
@@ -278,16 +291,13 @@ func (s *Server) handleHubEdit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	name := r.PathValue("name")
 	e, err := parseHubEdit(r.PostForm)
-	var l *catalogv1.PlexHubLayout
+	var l *pb.PlexHubLayout
 	if err == nil {
-		l, err = s.opts.Actions.EditPlexHubLayout(r.Context(), ns, name, r.PostForm.Get("library"), e)
-		switch {
-		case apierrors.IsAlreadyExists(err):
-			err = errors.New("the library's layout was created meanwhile: try again")
-		case apierrors.IsConflict(err), err != nil && strings.Contains(err.Error(), "/metadata/generation"):
-			err = errors.New("the layout was edited meanwhile: try again")
+		l, err = s.opts.Actions.EditPlexHubLayout(r.Context(), name, r.PostForm.Get("library"), e)
+		if errors.Is(err, actions.ErrConflict) {
+			err = errors.New("the layout was made or edited meanwhile: try again")
 		}
 	}
 	done := hubEditDone(e.Op)
@@ -296,7 +306,7 @@ func (s *Server) handleHubEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	collections, _ := s.plexCollections(r.Context())
-	lib := hubLibrary(l, "", "", "", collections)
+	lib := hubLibrary(s.opts.Namespace, l, "", "", collections)
 	// A switch in a hub's sheet is answered with the sheet's switches too.
 	var sheet *views.HubRow
 	if r.PostForm.Get("sheet") == "1" {
@@ -304,9 +314,8 @@ func (s *Server) handleHubEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	view := views.HubEditAnswer(done, lib, sheet)
 	if r.PostForm.Get("view") == "collection" && e.Ref.Collection != "" {
-		pc := catalogv1.PlexCollection{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: e.Ref.Collection}}
-		pc.Spec.Library = l.Spec.Library
-		view = views.CollectionFlagsAnswer(done, collectionHubFlags(pc, l))
+		pc := &pb.PlexCollection{Id: e.Ref.Collection, Library: l.GetLibrary()}
+		view = views.CollectionFlagsAnswer(done, collectionHubFlags(s.opts.Namespace, pc, l))
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := view.Render(r.Context(), w); err != nil {
@@ -332,22 +341,12 @@ func (s *Server) handleHubSheet(w http.ResponseWriter, r *http.Request) {
 		redirectToModal(w, r, "/library/hubs")
 		return
 	}
-	if s.opts.Reader == nil {
-		notFound(w, r)
-		return
-	}
-	var l catalogv1.PlexHubLayout
-	key := client.ObjectKey{Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}
-	if err := s.opts.Reader.Get(r.Context(), key, &l); err != nil {
-		if apierrors.IsNotFound(err) {
-			notFound(w, r)
-			return
-		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	l, ok := s.getPlexHubLayout(w, r)
+	if !ok {
 		return
 	}
 	collections, _ := s.plexCollections(r.Context())
-	lib := hubLibrary(&l, "", "", "", collections)
+	lib := hubLibrary(s.opts.Namespace, l, "", "", collections)
 	row := hubRowByKey(lib, r.URL.Query().Get("hub"))
 	if row == nil {
 		notFound(w, r)
@@ -362,6 +361,6 @@ func (s *Server) handleHubReset(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	err := s.opts.Actions.ResetPlexHubLayout(r.Context(), r.PathValue("namespace"), r.PathValue("name"), r.PostForm.Get("library"), s.now())
+	err := s.opts.Actions.ResetPlexHubLayout(r.Context(), r.PathValue("name"), r.PostForm.Get("library"))
 	s.finishActionWith(w, r, err, "Reset requested")
 }
