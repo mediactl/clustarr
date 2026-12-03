@@ -139,6 +139,11 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("manager: %w", err)
 	}
 	defer func() { _ = store.Close() }()
+	// Before any controller, collector or reaper exists: the five declared
+	// kinds' tables must hold their copy while their CRDs are served.
+	if err := checkDeclaredCopyFor(ctx, cfg, store); err != nil {
+		return fmt.Errorf("manager: %w", err)
+	}
 	// Live TV's playlists and guides as rows (the Live TV rows design,
 	// 2026-12-03): the executor writes them, the data service pages them,
 	// and the manager makes their schema, as it makes the library's.
