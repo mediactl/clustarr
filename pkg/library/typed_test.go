@@ -116,12 +116,7 @@ func TestAFreshMigrationAddsTheTypedColumns(t *testing.T) {
 	for _, sch := range st.Schemas().Sorted() {
 		got := generated(t, st.DB(), sch.Table)
 		cols := append(sch.TypedColumns(), sch.DerivedColumns()...)
-		if len(cols) == 0 {
-			// The five declared kinds (ADR-0030) get theirs in plan task 16;
-			// until then they have no column, and none is added.
-			assert.Empty(t, got, sch.GVK.Kind)
-			continue
-		}
+		require.NotEmpty(t, cols, "%s has typed columns", sch.GVK.Kind)
 		require.Len(t, got, len(cols), sch.GVK.Kind)
 		for _, c := range cols {
 			g, ok := got[c.Name]
@@ -135,7 +130,14 @@ func TestAFreshMigrationAddsTheTypedColumns(t *testing.T) {
 			require.NoError(t, st.DB().QueryRowContext(t.Context(),
 				`SELECT count(*) FROM pg_indexes WHERE schemaname = 'library' AND tablename = $1 AND indexname LIKE '%\_sel\_%'`, sch.Table).Scan(&n))
 			_ = path
-			if sch.Table != "mediafile" {
+			switch sch.Table {
+			case "mediafile":
+			case "movie", "series":
+				// Their provider ids (spec.tmdbID, spec.tvdbID) are integers: the
+				// selector reads the JSON expression, which keeps its index; the
+				// download phase's column replaced its own.
+				assert.Equal(t, 1, n, "%s keeps the provider id's expression index and no other", sch.Table)
+			default:
 				assert.Zero(t, n, "%s keeps an expression index a typed column replaces", sch.Table)
 			}
 		}
@@ -151,7 +153,7 @@ func TestASecondMigrationAltersNothing(t *testing.T) {
 	withColumns := 0
 	for _, sch := range first.Schemas() {
 		if len(sch.TypedColumns())+len(sch.DerivedColumns()) > 0 {
-			withColumns++ // the five declared kinds have none until plan task 16
+			withColumns++
 		}
 	}
 	assert.Equal(t, withColumns, log.total(), "one ALTER per kind with columns on a fresh database")
