@@ -36,3 +36,17 @@ func TestPlexMusicProviderFlagParsesAndDefaultsOff(t *testing.T) {
 	require.NoError(t, cmd.Flags().Parse([]string{"--plex-music-provider=true"}))
 	require.Equal(t, "true", f.Value.String())
 }
+
+// TestPlexFormerLibrariesParse: --plex-former-library pairs read as each
+// former title to the title it became, trimmed; a pair missing either half,
+// or a former title named twice (without case), is refused. Falsify by
+// accepting an empty half.
+func TestPlexFormerLibrariesParse(t *testing.T) {
+	got, err := parseFormerLibraries([]string{"Clustarr Movies=Movies", " Clustarr TV = TV Shows "})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"Clustarr Movies": "Movies", "Clustarr TV": "TV Shows"}, got)
+	for _, bad := range [][]string{{"Movies"}, {"=Movies"}, {"Clustarr Movies="}, {"A=B", "a=C"}} {
+		_, err := parseFormerLibraries(bad)
+		require.Error(t, err, "%q", bad)
+	}
+}

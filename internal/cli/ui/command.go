@@ -24,6 +24,7 @@ import (
 	"context"
 	"fmt"
 	"runtime/debug"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -55,6 +56,28 @@ func NewCommand() *cobra.Command { return NewCommandWith(ui.Run) }
 // ui.NewServer, not this func, is what logs the "no --external-url" warning
 // once at startup. musicProvider also serves the music and audiobook roots
 // (2026-11-10 design §7.1), off by default.
+// parseFormerLibraries reads --plex-former-library's "<former>=<title>"
+// pairs: the former title up to the first "=", the title after it, neither
+// empty, and no former title twice.
+func parseFormerLibraries(pairs []string) (map[string]string, error) {
+	out := make(map[string]string, len(pairs))
+	seen := map[string]bool{}
+	for _, p := range pairs {
+		former, now, ok := strings.Cut(p, "=")
+		former, now = strings.TrimSpace(former), strings.TrimSpace(now)
+		if !ok || former == "" || now == "" {
+			return nil, fmt.Errorf("--plex-former-library %q: want \"<former title>=<title>\"", p)
+		}
+		key := strings.ToLower(former)
+		if seen[key] {
+			return nil, fmt.Errorf("--plex-former-library %q: %q is named twice", p, former)
+		}
+		seen[key] = true
+		out[former] = now
+	}
+	return out, nil
+}
+
 func buildPlexOptions(enabled bool, externalURL string, plexGUIDs, musicProvider bool, pathMappings []trailers.PathMapping) *ui.PlexOptions {
 	if !enabled {
 		return nil
@@ -83,6 +106,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	var plexGUIDs bool
 	var plexMusicProvider bool
 	var plexPathMaps []string
+	var plexFormerLibraries []string
 	var externalURL string
 	var pipelineHistory int
 	var artCacheBytes int64
@@ -126,6 +150,11 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"Where Plex mounts a directory of the media volume, as \"<clustarr path>=<plex path>\" "+
 			"(for example /data/media/movies=/media/movies); repeat for each. With it the Plex provider "+
 			"answers an item's own trailer, which the trailers agent fetched, by its file.")
+	fs.StringArrayVar(&plexFormerLibraries, "plex-former-library", nil,
+		"A Plex library's former title and the title it became, as \"<former>=<title>\" (for example "+
+			"\"Clustarr Movies=Movies\"); repeat for each. The chart renders them from "+
+			"cluster-plex.plex.libraries[].formerNames. A collection naming a former title is shown and "+
+			"laid out under the library it became, and no hub layout is made for a former title.")
 	fs.BoolVar(&plexMusicProvider, "plex-music-provider", false,
 		"Also serve the Plex provider's music and audiobook roots, /plex/music and /plex/audiobooks "+
 			"(types 8, 9 and 10; 2026-11-10 design §7). Off by default: PMS through 1.43.5.11079 refuses "+
@@ -166,12 +195,16 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			}
 			pathMappings = append(pathMappings, m)
 		}
+		formerLibraries, err := parseFormerLibraries(plexFormerLibraries)
+		if err != nil {
+			return err
+		}
 		// The manager's data service (ADR-0028): everything the ui reads and
 		// every change it asks for. The ui holds no client of the cluster or
 		// of the database.
 		data, closeData := buildData(ctx, dataAddress)
 		defer closeData()
-		acts := actions.New(actions.DataOf(data))
+		acts := actions.New(actions.DataOf(data)).WithFormerLibraries(formerLibraries)
 		b := buildBus(ctx, natsURL)
 		defer b.close()
 		// The start lists and decodes the whole library: once the first

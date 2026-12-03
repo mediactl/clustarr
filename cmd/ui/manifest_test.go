@@ -130,3 +130,18 @@ func TestTheServiceWorkerSwitchReachesTheUI(t *testing.T) {
 	require.Contains(t, argv, "--service-worker=false", "argv %v", argv)
 	require.False(t, captureUIOptions(t, argv...).ServiceWorker)
 }
+
+// TestTheFormerLibraryTitlesReachTheUI: the chart renders the libraries'
+// formerNames -- the list cluster-plex reads -- as --plex-former-library,
+// and the command's actions read each old title as the one it became, so
+// the Hubs page makes no layout under it. Falsify by rendering none.
+func TestTheFormerLibraryTitlesReachTheUI(t *testing.T) {
+	useUnreachableKubeconfig(t)
+
+	argv := uiArgs(t, installtest.RenderChart(t))
+	require.Contains(t, argv, "--plex-former-library=Clustarr Movies=Movies", "argv %v", argv)
+	require.Contains(t, argv, "--plex-former-library=Clustarr TV=TV Shows", "argv %v", argv)
+	now, former := captureUIOptions(t, argv...).Actions.LibraryTitle("clustarr tv")
+	require.True(t, former)
+	require.Equal(t, "TV Shows", now)
+}

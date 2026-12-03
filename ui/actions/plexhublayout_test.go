@@ -26,6 +26,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -335,13 +336,6 @@ func TestResetPlexHubLayoutSetsTheNonceAndClearsTheHubs(t *testing.T) {
 	assert.Equal(t, "TV Shows", tv.Spec.Library)
 }
 
-func TestDeletePlexHubLayout(t *testing.T) {
-	a, c := hubActions(t, time.Now(), hubLayout(nil, nil))
-	require.NoError(t, a.DeletePlexHubLayout(t.Context(), "movies"))
-	var got catalogv1.PlexHubLayout
-	assert.Error(t, c.Get(t.Context(), client.ObjectKey{Namespace: hubNS, Name: "movies"}, &got))
-}
-
 func catalogScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -410,4 +404,68 @@ func TestEditPlexHubLayoutRefusesALayoutEditedBetweenItsReadAndItsWrite(t *testi
 	_, err := a.EditPlexHubLayout(t.Context(), "movies", "Movies", actions.HubEdit{Op: actions.HubRemove, Ref: actions.HubRef{Identifier: "movie.genre"}})
 	require.ErrorIs(t, err, actions.ErrConflict)
 	assert.Equal(t, []catalogv1.PlexHubEntry{{Identifier: "movie.genre"}}, getLayout(t, c.Client, "movies").Spec.Hubs)
+}
+
+// layoutIn is a layout of library whose Ready condition cluster-plex wrote
+// as status for reason.
+func layoutIn(name, library string, status metav1.ConditionStatus, reason string) *catalogv1.PlexHubLayout {
+	return &catalogv1.PlexHubLayout{
+		Namespace: hubNS, Name: name, Generation: 1,
+		Spec: catalogv1.PlexHubLayoutSpec{Library: library},
+		Status: catalogv1.PlexHubLayoutStatus{ObservedGeneration: 1, Conditions: []metav1.Condition{{
+			Type: catalogv1.PlexHubLayoutConditionReady, Status: status, Reason: reason, Message: reason, LastTransitionTime: metav1.Now(),
+		}}},
+	}
+}
+
+// TestOnlyALayoutThatChangesNothingInPlexIsDeleted: a layout cluster-plex
+// holds in conflict with an older one of its library, or for a library
+// Plex does not hold by its title, is deleted; one Plex holds, or one an
+// edit can mend, is refused and stays. Falsify by deleting whatever the
+// reason.
+func TestOnlyALayoutThatChangesNothingInPlexIsDeleted(t *testing.T) {
+	a, c := hubActions(t, time.Now(),
+		layoutIn("movies", "Movies", metav1.ConditionTrue, "Synced"),
+		layoutIn("clustarr-movies", "Clustarr Movies", metav1.ConditionFalse, actions.HubLayoutConflict),
+		layoutIn("music", "Music", metav1.ConditionFalse, actions.HubLayoutLibraryNotFound),
+		layoutIn("tv-shows", "TV Shows", metav1.ConditionFalse, "CollectionNotReady"),
+	)
+	for _, name := range []string{"movies", "tv-shows"} {
+		require.ErrorIs(t, a.DeletePlexHubLayout(t.Context(), name), actions.ErrInvalid, name)
+		getLayout(t, c, name)
+	}
+	for _, name := range []string{"clustarr-movies", "music"} {
+		require.NoError(t, a.DeletePlexHubLayout(t.Context(), name), name)
+		err := c.Get(t.Context(), client.ObjectKey{Namespace: hubNS, Name: name}, &catalogv1.PlexHubLayout{})
+		assert.True(t, apierrors.IsNotFound(err), "%s is gone: %v", name, err)
+	}
+	assert.ErrorIs(t, a.DeletePlexHubLayout(t.Context(), "nope"), actions.ErrNotFound)
+}
+
+// TestAFormerLibraryTitleIsNeverLaidOut: with the chart's former titles,
+// a library's old title reads as the one it became, without case, and an
+// edit or a reset naming it is refused before any layout is made: a
+// layout under it is a second one of a library already laid out
+// (2026-12-03, PlexHubLayout clustarr-movies). Falsify by not refusing.
+func TestAFormerLibraryTitleIsNeverLaidOut(t *testing.T) {
+	a, c := hubActions(t, time.Now())
+	a.WithFormerLibraries(map[string]string{"Clustarr Movies": "Movies"})
+	now, former := a.LibraryTitle("clustarr movies")
+	assert.Equal(t, "Movies", now)
+	assert.True(t, former)
+	now, former = a.LibraryTitle("Movies")
+	assert.Equal(t, "Movies", now)
+	assert.False(t, former)
+
+	_, err := a.EditPlexHubLayout(t.Context(), "clustarr-movies", "Clustarr Movies",
+		actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Collection: "the-up-series"}, Flag: actions.HubFlagHome, On: true})
+	require.ErrorIs(t, err, actions.ErrInvalid)
+	require.ErrorContains(t, err, `lay out the hubs of "Movies"`)
+	require.ErrorIs(t, a.ResetPlexHubLayout(t.Context(), "clustarr-movies", "Clustarr Movies"), actions.ErrInvalid)
+	var made catalogv1.PlexHubLayoutList
+	require.NoError(t, c.List(t.Context(), &made))
+	assert.Empty(t, made.Items, "no layout was made")
+
+	_, err = a.EditPlexHubLayout(t.Context(), "movies", "Movies", actions.HubEdit{Op: actions.HubEnsure})
+	require.NoError(t, err, "the library's own title is laid out")
 }

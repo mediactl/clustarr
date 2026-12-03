@@ -65,6 +65,9 @@ func MediaKinds() []mediakind.Kind {
 // returns [ErrNoWriter] from that action.
 type Actions struct {
 	data Data
+	// formerLibraries are the Plex libraries' former titles, lowercased,
+	// each to the title it became ([Actions.WithFormerLibraries]).
+	formerLibraries map[string]string
 }
 
 // New returns the [Actions] over the data service's clients d; cmd/ui
