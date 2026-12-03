@@ -155,7 +155,7 @@ func TestItemRequestsAreAskedOfTheDataService(t *testing.T) {
 
 	// With no data service there is nothing to ask: a cluster writer is
 	// not one.
-	for name, none := range map[string]*actions.Actions{"nil": nil, "a cluster writer alone": actions.New(c)} {
+	for name, none := range map[string]*actions.Actions{"nil": nil, "no data service": actions.New(actions.Data{})} {
 		require.ErrorIs(t, none.SetMonitored(ctx, "movie", "heat", true), actions.ErrNoWriter, name)
 		require.ErrorIs(t, none.RefreshMetadata(ctx, "movie", "heat"), actions.ErrNoWriter, name)
 		require.ErrorIs(t, none.RequestDelete(ctx, "movie", "heat", false, false), actions.ErrNoWriter, name)
@@ -256,7 +256,7 @@ func TestSearchesAreAskedOfTheDataService(t *testing.T) {
 
 	var none *actions.Actions
 	require.ErrorIs(t, none.SearchNow(ctx, "movie", "heat"), actions.ErrNoWriter)
-	require.ErrorIs(t, actions.New(c).SearchVolume(ctx, "saga"), actions.ErrNoWriter)
+	require.ErrorIs(t, actions.New(actions.Data{}).SearchVolume(ctx, "saga"), actions.ErrNoWriter)
 	_, err = none.GrabRelease(ctx, interactive.GetId(), "guid-a", false)
 	require.ErrorIs(t, err, actions.ErrNoWriter)
 }
@@ -326,7 +326,7 @@ func TestScansAreAskedOfTheDataService(t *testing.T) {
 	var none *actions.Actions
 	_, err = none.Rescan(ctx, "movies")
 	require.ErrorIs(t, err, actions.ErrNoWriter)
-	_, err = actions.New(c).ManualAssign(ctx, "movies", "x", actions.ManualAssignTarget{Kind: "movie", Name: "heat"})
+	_, err = actions.New(actions.Data{}).ManualAssign(ctx, "movies", "x", actions.ManualAssignTarget{Kind: "movie", Name: "heat"})
 	require.ErrorIs(t, err, actions.ErrNoWriter)
 	assert.Equal(t, pb.MediaKind_MEDIA_KIND_COMIC, actions.MediaKind("comic"))
 }

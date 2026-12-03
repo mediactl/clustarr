@@ -125,20 +125,10 @@ const modulePrefix = "github.com/mediactl/clustarr/"
 const bannedK8sImport = modulePrefix + "pkg/k8s"
 
 // actionsModuleImports are the only packages from this module that
-// ui/actions may import: API types, and logging/tracing. The per-service
-// status packages (app/grab/status, app/indexer/status, ...) write status with a
-// call named Patch -- which the selector checks above allow inside
-// ui/actions -- so an allowlist on imports, not a denylist on names, is what
-// keeps a status writer from being reached that way.
-//
-// pkg/events/schema is deliberately not on it (test batch D5 ruling,
-// 2026-10-07): the download intents (ADR-0019 §6.10) are annotation patches
-// on the grab's owner, never bus messages, and RetryImport's target is a
-// kind and a name in the API's own vocabulary (actions.ImportTarget), so
-// ui/actions has no use for the bus's wire schema. Admitting it would invite
-// building bus messages into the one package allowed to write.
+// ui/actions may import: logging and tracing, the data service's client
+// and messages, and the ui's own names. No API type (ADR-0028: the ui holds
+// none of the custom resources' types) and no package that could write.
 var actionsModuleImports = []string{
-	modulePrefix + "api/",
 	modulePrefix + "pkg/obs/",
 	// pkg/names imports only the standard library: Add New names an item
 	// exactly as import does (2026-09-29).
@@ -255,7 +245,7 @@ func TestUINeverWrites(t *testing.T) {
 		}
 	})
 
-	t.Run("ui/actions imports nothing from this module but api/ and pkg/obs/", func(t *testing.T) {
+	t.Run("ui/actions imports nothing from this module but what it may", func(t *testing.T) {
 		for _, f := range files {
 			if !f.inActions {
 				continue
@@ -272,10 +262,8 @@ func TestUINeverWrites(t *testing.T) {
 					}
 				}
 				if !allowed {
-					t.Errorf("%s:%d: ui/actions imports %s. Inside ui/actions a call named Patch or "+
-						"Create is allowed, so a module package whose Patch writes status (every "+
-						"<service>/status package does) would slip past the selector checks; ui/actions "+
-						"may import only %v from this module",
+					t.Errorf("%s:%d: ui/actions imports %s. ui/actions asks the data service for every "+
+						"write and holds no API type (ADR-0028); it may import only %v from this module",
 						f.path, imp.line, imp.path, actionsModuleImports)
 				}
 			}

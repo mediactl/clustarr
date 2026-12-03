@@ -185,13 +185,3 @@ func TestPlexCollectionName(t *testing.T) {
 	}
 	assert.NotEqual(t, actions.PlexCollectionName("ポケモン"), actions.PlexCollectionName("東京"))
 }
-
-func TestGrantsIncludePlexCollectionWrites(t *testing.T) {
-	grants := actions.Grants()
-	for _, verb := range []string{"create", "patch", "delete"} {
-		assert.Contains(t, grants, actions.Grant{Group: "catalog.clustarr.io", Resource: "plexcollections", Verb: verb})
-	}
-	for _, g := range grants {
-		assert.NotEqual(t, "plexcollections/status", g.Resource)
-	}
-}

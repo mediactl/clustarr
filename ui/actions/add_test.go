@@ -262,18 +262,11 @@ func TestAddItemRefusesAComicWithoutASourceAndABookWithoutAWorkKey(t *testing.T)
 	require.Empty(t, books.Items)
 }
 
-// AddableKinds is what Grants derives the create verbs from: every kind an
-// Add New page creates, and each one AddItem builds.
+// AddableKinds is every kind an Add New page creates, each one AddItem
+// builds.
 func TestAddableKindsAreTheOnesAddNewCreates(t *testing.T) {
 	require.ElementsMatch(t, []mediakind.Kind{
 		mediakind.Movie, mediakind.Series, mediakind.Artist, mediakind.Author,
 		mediakind.Comic, mediakind.Audiobook, mediakind.Book,
 	}, actions.AddableKinds)
-	for _, g := range []actions.Grant{
-		{Group: "catalog.clustarr.io", Resource: "comics", Verb: "create"},
-		{Group: "catalog.clustarr.io", Resource: "audiobooks", Verb: "create"},
-		{Group: "catalog.clustarr.io", Resource: "books", Verb: "create"},
-	} {
-		require.Contains(t, actions.Grants(), g)
-	}
 }

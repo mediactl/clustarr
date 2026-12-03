@@ -145,6 +145,6 @@ func TestTheSettingsPagesQuickEditsChangeOnlyTheirOwnSettings(t *testing.T) {
 	} {
 		require.ErrorIs(t, do(a), actions.ErrNotFound, name)
 		require.ErrorIs(t, do(nil), actions.ErrNoWriter, name)
-		require.ErrorIs(t, do(actions.New(c)), actions.ErrNoWriter, name)
+		require.ErrorIs(t, do(actions.New(actions.Data{})), actions.ErrNoWriter, name)
 	}
 }

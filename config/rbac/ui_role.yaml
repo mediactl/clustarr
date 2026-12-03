@@ -19,38 +19,15 @@
 # indexerdefinitions and indexerproxies followed with the settings CRUD
 # design (2026-09-24), which lists them in the Indexer form's pickers.
 #
-# Writes (Phase G ruling R2, docs/superpowers/plans/2026-09-23-phase-g-parity.md;
-# amendment §A3.2 and, for the Settings-page patches, the G3-4 note under
-# ruling R2): exactly what ui/actions' actions still write themselves and
-# nothing else. The searches, the scans and what an item is asked whatever
-# its kind are asked of the manager's data service (ADR-0028, 2026-12-02)
-# and are the manager's writes: this role shrinks as the actions move, to
-# no write at all. What is left: create on movies,
-# series, artists and authors ("Add New", 2026-09-29) and, since the
-# 2026-11-10 non-video libraries design (§9.1), comics, audiobooks and
-# books (the Comics and Audiobooks tabs' Add New, and a standalone Book
-# from the Books tab's), patch on
-# the ten catalog kinds (the Edit dialog, artwork, the image-set policy), and
-# patch on each of the eight Settings-page kinds (RootFolder, QualityProfile,
-# MetadataProvider, Indexer, DownloadClient, SubtitleProvider,
-# SubtitleProfile, TranscodeProfile), each sent as a JSON merge patch of that
-# kind's own modest field set (ui/actions/settings.go) under field manager
-# clustarr-ui. ui/actions.Grants() declares the same set; the RBAC guard
-# holds this file's write verbs to exactly it.
+# Writes: none. Every write the ui makes is asked of the manager's data
+# service (ADR-0028, 2026-12-02), and is the manager's: a search, a scan, an
+# item's add, edit and requests, the Settings page's kinds, the Plex
+# collections and hubs, Live TV's channels and the Secrets a form fills.
+# The reads above go with the Plex provider and the ui's wiring, when they
+# read the data service too.
 #
-# Settings CRUD (docs/superpowers/specs/2026-09-24-settings-crud-design.md):
-# create and delete on the same eight kinds, so the Settings page can add
-# and remove what it edits, and create, patch and delete on importlists,
-# which the Import Lists page manages through the same forms (2026-09-24), and
-# on plexcollections, which the Collections page edits (2026-11-10), and on
-# plexhublayouts, which the Hubs page edits (2026-11-16); create and patch on secrets -- never get, list
-# or watch -- so the credentials a form collects can be stored without any
-# page being able to read one back; and reads on indexerdefinitions and
-# indexerproxies for the Indexer form's pickers.
-#
-# Never: any resource ending in "/status" (not even to read it), update or
-# deletecollection, a wildcard, or a write verb on any resource outside
-# that set. The UI edits spec; the controllers own status.
+# Never: any resource ending in "/status" (not even to read it), a write
+# verb of any kind, a wildcard. The UI edits nothing here; the manager does.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -122,86 +99,3 @@ rules:
   - get
   - list
   - watch
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - artists
-  - authors
-  - comics
-  - movies
-  - series
-  verbs:
-  - create
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - artists
-  - authors
-  - comics
-  - movies
-  - series
-  verbs:
-  - patch
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - importlists
-  - metadataproviders
-  - plexcollections
-  - plexhublayouts
-  - qualityprofiles
-  - rootfolders
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - index.clustarr.io
-  resources:
-  - indexerproxies
-  - indexers
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - download.clustarr.io
-  resources:
-  - downloadclients
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - subtitle.clustarr.io
-  resources:
-  - subtitleprofiles
-  - subtitleproviders
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - transcode.clustarr.io
-  resources:
-  - transcodeprofiles
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - clustarr.io
-  resources:
-  - iptvchannels
-  - iptvproviders
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - ""
-  resources:
-  - secrets
-  verbs:
-  - create
-  - patch

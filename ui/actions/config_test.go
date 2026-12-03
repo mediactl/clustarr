@@ -251,21 +251,3 @@ func TestWriteSecretIsAskedOfTheDataService(t *testing.T) {
 	}
 	assert.Equal(t, 2, patches, "a refused write makes no call")
 }
-
-func TestGrantsCoverTheSettingsWritesAndOnlyWriteSecrets(t *testing.T) {
-	have := map[actions.Grant]bool{}
-	for _, g := range actions.Grants() {
-		have[g] = true
-	}
-	for _, k := range actions.ConfigKinds() {
-		for _, verb := range []string{"create", "patch", "delete"} {
-			require.True(t, have[actions.Grant{Group: k.Group, Resource: k.Resource, Verb: verb}], "%s %s", verb, k.Resource)
-		}
-	}
-	require.True(t, have[actions.Grant{Group: "", Resource: "secrets", Verb: "create"}])
-	require.True(t, have[actions.Grant{Group: "", Resource: "secrets", Verb: "patch"}])
-	for _, verb := range []string{"get", "list", "watch", "delete", "update"} {
-		require.False(t, have[actions.Grant{Group: "", Resource: "secrets", Verb: verb}], "the UI never %ss a Secret", verb)
-	}
-	require.False(t, have[actions.Grant{Group: "catalog.clustarr.io", Resource: "movies", Verb: "delete"}], "delete stays on the settings kinds only")
-}
