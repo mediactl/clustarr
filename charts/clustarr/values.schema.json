@@ -136,7 +136,8 @@
         "existingSecret": { "type": "string", "description": "Secret holding the manager's connection address; empty is the rendered Cluster's app Secret." },
         "secretKey": { "type": "string", "description": "Key of that Secret holding the address; empty is uri." },
         "ui": { "$ref": "#/$defs/libraryRole" },
-        "readOnly": { "$ref": "#/$defs/libraryRole" }
+        "readOnly": { "$ref": "#/$defs/libraryRole" },
+        "livetv": { "$ref": "#/$defs/libraryRole" }
       }
     },
     "postgres": {

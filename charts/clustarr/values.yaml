@@ -493,6 +493,16 @@ library:
     existingSecret: ""
     secretKey: ""
     role: ""
+  # The Live TV executor's: it writes its playlists and guides as rows of
+  # the livetv schema (the Live TV rows design, 2026-12-03), which the data
+  # service pages for the ui. A Secret and key (empty is the manager's) and
+  # the role it connects as, which the manager grants the livetv schema's
+  # writes when it migrates (empty grants nothing: the address is then the
+  # manager's own).
+  livetv:
+    existingSecret: ""
+    secretKey: ""
+    role: ""
 
 # Release index on Postgres (optional, design spec 2026-09-24 §A; ADR-0010)
 # --------------------------------------------------------------------------
