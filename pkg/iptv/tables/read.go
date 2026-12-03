@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/iptv/filter"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 )
 
@@ -75,18 +76,34 @@ func likePattern(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(s))
 }
 
-// PlaylistPage is a page of p's playlist by name: of one group when group
-// is set, of the entries whose name holds query when query is set; and how
+// PlaylistQuery picks a page of a playlist: of one group when Group is
+// set, of the entries whose name holds Query when it is set, and -- with
+// Candidates -- of the entries one of Rules selects (pkg/iptv/filter's
+// rule, in SQL; with no rule, none).
+type PlaylistQuery struct {
+	Group, Query  string
+	Candidates    bool
+	Rules         []filter.Rule
+	Limit, Offset int
+}
+
+// PlaylistPage is a page of p's playlist by name, as q picks it, and how
 // many entries match.
-func (r *Reader) PlaylistPage(ctx context.Context, p Provider, group, query string, limit, offset int) ([]livetvstore.PlaylistEntry, int, error) {
+func (r *Reader) PlaylistPage(ctx context.Context, p Provider, q PlaylistQuery) ([]livetvstore.PlaylistEntry, int, error) {
 	where := `namespace = $1 AND provider = $2 AND ($3 = '' OR grp = $3) AND ($4 = '' OR lower(name) LIKE '%' || $4 || '%')`
-	args := []any{p.Namespace, p.Name, group, likePattern(query)}
+	args := []any{p.Namespace, p.Name, q.Group, likePattern(q.Query)}
+	if q.Candidates {
+		clause, more := rulesSQL(q.Rules, len(args))
+		where += ` AND ` + clause
+		args = append(args, more...)
+	}
 	var total int
 	if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM livetv.playlist_entry WHERE `+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("livetv tables: playlist of %s/%s: %w", p.Namespace, p.Name, err)
 	}
+	n := len(args)
 	rows, err := r.db.QueryContext(ctx, `SELECT `+entryColumns+` FROM livetv.playlist_entry WHERE `+where+
-		` ORDER BY lower(name), key LIMIT $5 OFFSET $6`, append(args, limit, offset)...)
+		fmt.Sprintf(` ORDER BY lower(name), key LIMIT $%d OFFSET $%d`, n+1, n+2), append(args, q.Limit, q.Offset)...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("livetv tables: playlist of %s/%s: %w", p.Namespace, p.Name, err)
 	}
@@ -100,6 +117,54 @@ func (r *Reader) PlaylistPage(ctx context.Context, p Provider, group, query stri
 		out = append(out, e)
 	}
 	return out, total, rows.Err()
+}
+
+// rulesSQL is rules as one condition -- an entry some rule selects, as
+// filter.Matches reads a rule -- and its arguments, numbered after the
+// query's first n. No enabled rule of a known type selects nothing.
+func rulesSQL(rules []filter.Rule, n int) (string, []any) {
+	var args []any
+	arg := func(v string) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", n+len(args))
+	}
+	var clauses []string
+	for _, rule := range rules {
+		if !rule.Enabled {
+			continue
+		}
+		fold := func(col string) string { return "lower(" + col + ")" }
+		foldArg := func(v string) string { return "lower(" + arg(v) + ")" }
+		if rule.CaseSensitive {
+			fold = func(col string) string { return col }
+			foldArg = arg
+		}
+		holds := func(w string) string { return "strpos(" + fold("name") + ", " + foldArg(w) + ") > 0" }
+		var parts []string
+		switch rule.Type {
+		case filter.TypeGroupTitle:
+			parts = append(parts, fold("grp")+" = "+foldArg(rule.Match))
+		case filter.TypeCustom:
+			parts = append(parts, holds(rule.Match))
+		default:
+			continue
+		}
+		if len(rule.Include) > 0 {
+			var inc []string
+			for _, w := range rule.Include {
+				inc = append(inc, holds(w))
+			}
+			parts = append(parts, "("+strings.Join(inc, " OR ")+")")
+		}
+		for _, w := range rule.Exclude {
+			parts = append(parts, "NOT "+holds(w))
+		}
+		clauses = append(clauses, "("+strings.Join(parts, " AND ")+")")
+	}
+	if len(clauses) == 0 {
+		return "false", nil
+	}
+	return "(" + strings.Join(clauses, " OR ") + ")", args
 }
 
 // Group is one of a playlist's groups and how many entries it holds.

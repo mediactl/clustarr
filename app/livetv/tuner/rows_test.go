@@ -49,11 +49,11 @@ func TestTheTunerWritesItsPlaylistAndGuideAsRows(t *testing.T) {
 	prov := tables.Provider{Namespace: key.Namespace, Name: key.Name}
 	var entries int
 	require.Eventually(t, func() bool {
-		_, entries, err = r.PlaylistPage(t.Context(), prov, "", "", 100, 0)
+		_, entries, err = r.PlaylistPage(t.Context(), prov, tables.PlaylistQuery{Limit: 100})
 		return err == nil && entries > 0
 	}, 5*time.Second, 20*time.Millisecond, "the playlist's rows are written")
 	assert.Equal(t, 6, entries, "every live entry")
-	page, _, err := r.PlaylistPage(t.Context(), prov, "", "", 100, 0)
+	page, _, err := r.PlaylistPage(t.Context(), prov, tables.PlaylistQuery{Limit: 100})
 	require.NoError(t, err)
 	for _, e := range page {
 		assert.NotContains(t, e.URL, "/user/", e.Key)
