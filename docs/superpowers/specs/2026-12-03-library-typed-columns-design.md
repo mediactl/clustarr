@@ -372,3 +372,65 @@ moves `transcode_phase`, trigger on 314 (306); moves it, trigger off 285 (271).
 
 Both are under the 100 µs bar, and the move costs 23 µs more than the write that moves none
 with the trigger on. The workstation was loaded throughout (load average 23 to 31).
+
+## Phase 3b, the activity columns (2026-12-03)
+
+The data service's dashboard activity lists (`ActivityService.ListActivity`) read every movie
+and episode file for the markers lists, and every file with a subtitles phase for the
+subtitles lists, to apply `pkg/data/activity`'s rules in Go (about 6 s of manager CPU per 10 s
+poll on talos). Six **derived columns** on MediaFile (`typed_derived.go`) move the rules into
+the row. A derived column is a typed column whose value is a rule over several fields, not
+one field; it has no JSON path, so its `RowQuery` path is virtual (`derived.<name>`), and
+`Schema.DerivedColumns()` lists them apart from `TypedColumns()`.
+
+| Column | `RowQuery` path | Value | Go twin |
+|---|---|---|---|
+| `probed` (boolean) | `derived.probed` | `status.probeHash <> ''` | `MediaFile.ProbeHash` |
+| `markers_state` | `derived.markersState` | `pending`, `found`, `none` or `error` for a movie or episode file with a probe hash; NULL otherwise | `activity.Markers`' list |
+| `markers_since` | `derived.markersSince` | creation time while pending, else the later of `fetchedAt` and the analysis' `analyzedAt` | `Markers`' Since |
+| `subtitles_list` (new) | `derived.subtitlesList` | `searching`, `failed`, `wanted` or `satisfied`; NULL for a file in none | `activity.Subtitles`' list |
+| `subtitles_since` | `derived.subtitlesSince` | by that list: earliest `dispatch.dispatchedAt` of the `searching` items; latest `attempts.latest` (else the creation time); earliest `nextSearchAt`; latest `downloadedAt` | `Subtitles`' Since |
+| `transcode_since` | `derived.transcodeSince` | by phase: `startedAt` then `plannedAt` (Running, Swapping); `plannedAt` (Pending, Planned, Queued); `finishedAt` then `plannedAt` (Failed, Skipped); NULL for any other | `activity.Transcode`' Since |
+
+`subtitles_list` is not one the data service asked for: the Failed list takes a Wanted file
+with a failed language, so the list cannot be had from `subtitles_phase` alone.
+
+**Times and order.** A time stays text (RFC 3339 UTC, fixed width, so text order is time
+order; the min, max and GREATEST compare under `COLLATE "C"`). A *since* column is `''` for a
+file that is in the list but has no time, and NULL for a file in no list. `''` sorts before
+every time, which is Go's zero time, so `ORDER BY since ASC` is the longest-waiting-first
+order and `DESC` the newest-first one, exactly `activity.Order`'s; ties break by namespace and
+name.
+
+**The item aggregates.** A generated column holds no subquery and no aggregate, and the
+subtitles' times are a min or a max over `status.subtitles.items[]`. They are written as one
+SQL helper, `library.items_extreme_<hash>(items, state, path, want_max)`, an IMMUTABLE
+function over `jsonb_array_elements`, which a generated column may call. The migration makes
+it before the ALTER; its name carries the hash of its body, so a changed body is a changed
+expression (the column is added again) and the older function is dropped once nothing calls
+it. This keeps the rule in `pkg/library`: no status field, no CRD change, no second writer in
+the remediation loop. (The alternative is a `status.subtitles.since` the loop writes in the
+same apply as the items; it would need the whole list rule copied into `app/remediation` and
+the field backfilled by every MediaFile's next reconcile.)
+
+**Indexes.** Two composites serve the pages and their counts: `mediafile_t_markers_page`
+(`markers_state, markers_since, namespace, name`) and `mediafile_t_subtitles_page`
+(`subtitles_list, subtitles_since, namespace, name`). An ascending page is read in index order
+with no sort; a descending (newest-first) page reads its state's rows and sorts them, since
+`RowQuery`'s tie-breakers ascend.
+
+**Tests.** `typed_derived_test.go`: 2,500 MediaFiles built from the API's own types over every
+branch of the three rules (kinds, probe hashes, markers with and without a result, segments,
+analysis, every subtitles phase and item state, every transcode phase, times from a pool that
+ties), written through the store, each column compared with the Go function for the same file
+(the seed must reach each list at least 20 times); and 1,500 files read by list and ordered by
+the column against `activity.Order`. Falsified by breaking each expression (probed's empty
+test, the analysis' error, GREATEST for LEAST, the Wanted-with-failed rule, the transcode
+time order, the wanted min as a max, the searching filter, the failed fallback).
+
+**Cost.** The six expressions cost 0.25 to 1 µs each to evaluate, and `subtitles_since` 6 µs
+(the helper). Written into a MediaFile that already has the other typed columns, with the two
+composites maintained, a whole-row `status` update on the workstation (loaded) took 50 to
+70 µs more per row, on a status of 3.8 KB stored as well as one of a few hundred bytes. That is
+on top of phase 3's +72 µs: past the 100 µs bar taken together; `subtitles_since` and
+`subtitles_list` are about half of it.

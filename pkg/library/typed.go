@@ -174,7 +174,11 @@ var typedIndexes = map[string][]TypedIndex{
 	"Book":      {{"title_page", []string{"title", "namespace", "name"}}},
 	"Audiobook": {{"title_page", []string{"title", "namespace", "name"}}},
 	"Issue":     {{"comic_number", []string{"comic_ref", "calculated_number_centis", "namespace", "name"}}},
-	"Episode":   {{"series_order", []string{"series_ref", "season_number", "episode_number", "namespace", "name"}}},
+	"MediaFile": {
+		{"markers_page", []string{"markers_state", "markers_since", "namespace", "name"}},
+		{"subtitles_page", []string{"subtitles_list", "subtitles_since", "namespace", "name"}},
+	},
+	"Episode": {{"series_order", []string{"series_ref", "season_number", "episode_number", "namespace", "name"}}},
 }
 
 // wantedIndex is an index the registry asks for: its name, the definition
@@ -191,6 +195,9 @@ type typedColumn struct {
 	fingerprint string // what the column's comment holds
 	// selector is true when a selectable field's equality reads the column.
 	selector bool
+	// derived marks a DerivedColumn: its Path is virtual (no JSON field is at
+	// it), so only a RowQuery's path reaches it.
+	derived bool
 }
 
 // typedPrefix starts the comment of a column the registry owns; a column with
@@ -198,10 +205,25 @@ type typedColumn struct {
 const typedPrefix = "clustarr:typed:"
 
 // TypedColumns are the kind's typed columns, in declaration order.
+// The DerivedColumns are not among them (DerivedColumns).
 func (s *Schema) TypedColumns() []TypedColumn {
-	out := make([]TypedColumn, len(s.typed))
-	for i, c := range s.typed {
-		out[i] = c.TypedColumn
+	out := make([]TypedColumn, 0, len(s.typed))
+	for _, c := range s.typed {
+		if !c.derived {
+			out = append(out, c.TypedColumn)
+		}
+	}
+	return out
+}
+
+// DerivedColumns are the kind's derived columns, in declaration order, as
+// the typed columns they are: Path is the virtual path a RowQuery names.
+func (s *Schema) DerivedColumns() []TypedColumn {
+	var out []TypedColumn
+	for _, c := range s.typed {
+		if c.derived {
+			out = append(out, c.TypedColumn)
+		}
 	}
 	return out
 }
@@ -270,6 +292,11 @@ func (s *Schema) setTyped(cols []TypedColumn, indexes []TypedIndex) error {
 		sum := sha256.Sum256([]byte(string(c.Type) + "|" + expr))
 		typed = append(typed, typedColumn{TypedColumn: c, expr: expr, fingerprint: hex.EncodeToString(sum[:]), selector: selectable})
 	}
+	derived, err := s.resolveDerived(seen)
+	if err != nil {
+		return err
+	}
+	typed = append(typed, derived...)
 	names := map[string]bool{"namespace": true, "name": true}
 	for _, c := range typed {
 		names[c.Name] = true
@@ -391,6 +418,9 @@ var alterHook func(table, stmt string)
 // sends none. Then the columns' indexes, and the drop of the selectable
 // field indexes the columns replace.
 func (s *Store) migrateTyped(ctx context.Context, tx *sql.Tx, sch *Schema) error {
+	if err := ensureTypedFunctions(ctx, tx, sch); err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT a.attname, d.description
 		FROM pg_attribute a
@@ -450,6 +480,9 @@ func (s *Store) migrateTyped(ctx context.Context, tx *sql.Tx, sch *Schema) error
 		}
 		logging.FromContext(ctx).Info("the typed columns of a library table are altered", "table", sch.Table,
 			"dropped", len(clauses)-len(comments), "added", len(comments), "seconds", time.Since(start).Seconds())
+	}
+	if err := dropStaleTypedFunctions(ctx, tx); err != nil {
+		return err
 	}
 	if err := s.migrateTypedIndexes(ctx, tx, sch); err != nil {
 		return err

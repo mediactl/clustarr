@@ -115,7 +115,7 @@ func TestAFreshMigrationAddsTheTypedColumns(t *testing.T) {
 	st := librarytest.Start(t).Store(t, nil)
 	for _, sch := range st.Schemas().Sorted() {
 		got := generated(t, st.DB(), sch.Table)
-		cols := sch.TypedColumns()
+		cols := append(sch.TypedColumns(), sch.DerivedColumns()...)
 		require.NotEmpty(t, cols, sch.GVK.Kind)
 		require.Len(t, got, len(cols), sch.GVK.Kind)
 		for _, c := range cols {
