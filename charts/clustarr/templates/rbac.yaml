@@ -560,7 +560,9 @@ subjects:
      read until they read the data service, and no write at all: every write
      the ui makes is asked of the manager's data service (ADR-0028). This is
      a byte-for-byte copy of config/rbac/ui_role.yaml's rules -- see the note
-     at the top of that file for why it is hand-written. */}}
+     at the top of that file for why it is hand-written. Movie, Series,
+     Artist, Author and Comic are rows in Postgres (ADR-0030), so no role
+     names them. */}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -571,21 +573,16 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - artists
-  - authors
-  - comics
   - delayprofiles
   - importexclusions
   - importlists
   - libraryscans
   - metadataproviders
-  - movies
   - plexcollections
   - plexhublayouts
   - qualityprofiles
   - rootfolders
   - searches
-  - series
   verbs:
   - get
   - list
