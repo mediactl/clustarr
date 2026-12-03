@@ -20,6 +20,7 @@ package metadata
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"golang.org/x/time/rate"
 )
@@ -68,13 +69,41 @@ func NewLimiter(l rate.Limit, burst int) *rate.Limiter {
 	return rate.NewLimiter(l, burst)
 }
 
+// MinCallTime is the least of its deadline a call that waited for its turn
+// is admitted with: Wait waits for a token only until MinCallTime before
+// ctx's deadline. A token granted later buys a request that cannot finish
+// and takes the turn of one that could (talos, 2026-12-03: with album
+// lookups queued at MusicBrainz's one request a second, each admitted call
+// started with tenths of a second left, timed out on its first attempt, and
+// 10 of some 27,000 lookups in 80 minutes were answered). Every caller gives
+// a lookup 10 s or more.
+const MinCallTime = 2 * time.Second
+
 // Wait is l.Wait(ctx) with its refusal marked ErrLimiterRefused: the limiter
-// cannot admit the call before ctx's deadline (rate's "would exceed context
-// deadline"), or ctx ended while it waited. Either way the provider was not
-// asked for this call. Every client waits through it, so a gateway can tell
-// a lookup its own limiter turned away from one a provider failed.
+// cannot admit the call with MinCallTime of ctx's deadline still left
+// (rate's "would exceed context deadline"), or ctx ended while it waited. A
+// call with less than MinCallTime left takes a token free at once and waits
+// for none. Either way a refused call was not sent to the provider and took
+// no token. Every client waits through it, so a gateway can tell a lookup
+// its own limiter turned away from one a provider failed.
 func Wait(ctx context.Context, l *rate.Limiter) error {
-	if err := l.Wait(ctx); err != nil {
+	wait := ctx
+	if deadline, ok := ctx.Deadline(); ok {
+		if left := time.Until(deadline); left < MinCallTime {
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("%w: %w", ErrLimiterRefused, err)
+			}
+			if l.Allow() {
+				return nil
+			}
+			return fmt.Errorf("%w: no token free, and %v of the call's deadline left is less than %v to wait in",
+				ErrLimiterRefused, left.Round(time.Millisecond), MinCallTime)
+		}
+		var cancel context.CancelFunc
+		wait, cancel = context.WithDeadline(ctx, deadline.Add(-MinCallTime))
+		defer cancel()
+	}
+	if err := l.Wait(wait); err != nil {
 		return fmt.Errorf("%w: %w", ErrLimiterRefused, err)
 	}
 	return nil
