@@ -183,6 +183,17 @@ duration_seconds` per method.
   manager. The succeeded transcodes are a count in SQL. The markers' and the satisfied
   subtitles' lists read every such file per ask: when the typed columns
   (`feat/library-typed-columns`) land, their order and counts move into the query.
+  **As of 2026-12-03 (later), they have**: a transcode, subtitles or markers list is a
+  page of SQL over MediaFile's activity columns (`derived.transcodeSince`,
+  `derived.subtitlesList`/`subtitlesSince`, `derived.markersState`/`markersSince`,
+  the typed-columns design's phase 3b): the list's files picked and ordered by the
+  column, `Limit` offset+limit (the store pages by its own token, so a page at an
+  offset passes the rows before it by), the page alone decoded and mapped by
+  `pkg/data/activity`'s rule, the total a count. No list reads a file its page does
+  not show. Measured on talos before this: ~6 s of manager CPU a dashboard poll
+  (the markers ~3.9 s, the subtitles ~1.4 s). Test:
+  `TestAnActivityPageIsWhatTheRulesMakeOfEveryFile` (80 files in every state through
+  the store; each list whole and at four windows against the rules over every file).
 - **Grabs** are read from every grab-holding item (the custom resources from the
   cache, the rows cut to their grabs); a series' or comic's grab names the episodes or
   issues it covers, read for the page's rows only.

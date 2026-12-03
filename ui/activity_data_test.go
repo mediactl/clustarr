@@ -118,7 +118,7 @@ func dashboardObjects(ns string) []client.Object {
 // ns, and the transcode progress of every running file as pct.
 func activityOpts(t *testing.T, ns string, pct int32, objs ...client.Object) ui.Options {
 	t.Helper()
-	opts := libraryOpts(t, ns, objs...)
+	opts := storeOpts(t, ns, objs...)
 	opts.TranscodeProgress = func(context.Context, string) (int32, bool, error) { return pct, true, nil }
 	return opts
 }
