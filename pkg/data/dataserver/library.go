@@ -288,6 +288,9 @@ var cardKinds = []cardKind{
 type cardMemo struct {
 	mu     sync.Mutex
 	byKind map[schema.GroupVersionKind]map[string]memoCard
+	// feeds are the library kinds' cards, kept by their change feeds
+	// (cardFeed): a read of one reads none of its rows.
+	feeds map[schema.GroupVersionKind]*cardFeed
 }
 
 type memoCard struct {
@@ -296,8 +299,23 @@ type memoCard struct {
 	carded  bool
 }
 
-// of is every card of k's objects in the server's namespace.
+// of is every card of k's objects in the server's namespace: a library
+// kind's from its feed-kept cards, a custom resource's from the manager's
+// cache, built again for what changed since the last read.
 func (m *cardMemo) of(ctx context.Context, s *Server, k cardKind) ([]cards.LibraryItem, error) {
+	if s.layer.InStore(k.gvk) {
+		m.mu.Lock()
+		if m.feeds == nil {
+			m.feeds = map[schema.GroupVersionKind]*cardFeed{}
+		}
+		f := m.feeds[k.gvk]
+		if f == nil {
+			f = newCardFeed()
+			m.feeds[k.gvk] = f
+		}
+		m.mu.Unlock()
+		return f.of(ctx, s, k)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.byKind == nil {

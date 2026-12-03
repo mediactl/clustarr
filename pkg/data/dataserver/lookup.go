@@ -444,14 +444,22 @@ func (s lookupService) ListPosters(ctx context.Context, req *pb.ListPostersReque
 	}
 	var all []held
 	for _, k := range []lookupKind{lookMovie, lookSeries} {
-		err := s.eachItem(ctx, k.gvk, k.object, itemRead{}, func(_, _ string, decode func() (client.Object, error)) error {
-			o, err := decode()
-			if err != nil {
-				return err
-			}
-			all = append(all, held{string(o.GetUID()), o})
-			return nil
-		})
+		keep := func(o client.Object) { all = append(all, held{string(o.GetUID()), o}) }
+		var err error
+		if s.layer.InStore(k.gvk) {
+			// A row is read cut to its poster, in uid order, no further than
+			// the page reaches.
+			err = s.posterRows(ctx, k, from+size, keep)
+		} else {
+			err = s.eachItem(ctx, k.gvk, k.object, itemRead{}, func(_, _ string, decode func() (client.Object, error)) error {
+				o, err := decode()
+				if err != nil {
+					return err
+				}
+				keep(o)
+				return nil
+			})
+		}
 		if err != nil {
 			return nil, refusal(err)
 		}
@@ -472,6 +480,25 @@ func (s lookupService) ListPosters(ctx context.Context, req *pb.ListPostersReque
 		resp.NextPageToken = "o" + strconv.Itoa(to)
 	}
 	return resp, nil
+}
+
+// posterMask is what a poster reads of a row: its lasting id, and its
+// artwork as chosen, fetched and overlaid.
+var posterMask = []string{"metadata.name", "metadata.uid", "spec.artwork", "status.artwork", "status.overlay"}
+
+// posterRows hands visit the first limit of a library kind's objects in
+// uid order, each cut to posterMask.
+func (s lookupService) posterRows(ctx context.Context, k lookupKind, limit int, visit func(client.Object)) error {
+	q := data.Query{Namespace: s.namespace, Mask: posterMask, OrderBy: []data.Order{{Path: "metadata.uid"}}, Limit: int64(limit)}
+	_, err := s.layer.List(ctx, k.gvk, q, func(o data.Object) error {
+		obj := k.object()
+		if err := decodeObject(o, obj); err != nil {
+			return err
+		}
+		visit(obj)
+		return nil
+	})
+	return err
 }
 
 // ListUnlinkedAudiobooks implements clustarr.v1.LookupService: the

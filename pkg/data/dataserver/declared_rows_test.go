@@ -73,7 +73,7 @@ func TestTheDeclaredKindsReadAlikeAsRows(t *testing.T) {
 			if mode.rows {
 				schemas = schemasWithTheDeclared(t)
 			}
-			r := newRigOf(t, true, schemas, "", "")
+			r := newRigOf(t, true, schemas, nil, "", "")
 			ctx := t.Context()
 			r.declaredLibrary()
 
