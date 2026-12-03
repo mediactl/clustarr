@@ -180,4 +180,9 @@ them: a public GET route, `/art` kept as the fallback, responsive widths.
 environment; the chart's `seaweedfs` dependency and `objectStorage` values;
 `config/seaweedfs`; `test/guards`'s `TestEveryObjectStoreUserCarriesTheS3`.
 The blob contract passed against SeaweedFS 4.55 itself (anonymous and with
-keys) as well as gofakes3. Not yet proven on kind or rolled to talos.
+keys) as well as gofakes3. On kind, 2026-12-03, a fresh cluster: the new
+`TestArtworkIsStoredAtEverySizeInS3` passes (a poster fetched, stored at
+500x750, 342x513 and 185x278, each URL in status served at its size,
+`Cache-Control` immutable), as do the Live TV scenarios, whose plans and
+renders live in `clustarr-livetv`, and every download scenario. Not rolled to
+talos.

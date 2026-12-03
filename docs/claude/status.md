@@ -893,8 +893,24 @@ filers (S3 embedded), one of each per control-plane node, replication 001,
 generated keys; `config/seaweedfs` is one anonymous server for kind. The
 blob contract passed against SeaweedFS 4.55 in docker, with and without
 keys. The talos cut-over is `docs/runbooks/objects-to-seaweedfs.md` with
-`hack/objects-to-s3`. **Next:** `hack/e2e.sh` on kind, then the cut-over on
-the owner's word.
+`hack/objects-to-s3`. **Amended the same day** (f7e8346f, 43238ffd): every
+artwork size is its own S3 object named `<W>x<H>-<digest>.<ext>`, with
+responsive widths, WebP stored converted, and the URLs in
+`status.artwork[].renditions` / `status.overlay.renditions` under
+`CLUSTARR_S3_PUBLIC_URL`; a GET/HEAD-only public route and anonymous read on
+the artwork bucket; `/art` kept as the fallback; the copy tool writes the
+final layout. **On kind** (a fresh cluster, `KIND_CLUSTER_NAME=clustarr-s3`,
+2026-12-03): 25 of 42 scenarios pass, among them
+`TestArtworkIsStoredAtEverySizeInS3` (new: every size in S3, its URL in
+status, served with its size), the three Live TV scenarios (their plans and
+renders in the `clustarr-livetv` store), the Plex provider and every download
+scenario; the 17 that fail do so on library import, scans, subtitles, the ui
+pages, stale names (`svc/grab`, the `index` Deployment) and the egress probe,
+with no object-store error in any workload's log. The runs needed three
+harness fixes: the suite's context follows `KIND_CLUSTER_NAME`, the library
+store's port-forward restarts, and the CRD gate counts the tree. **Next:** the
+cut-over on the owner's word (its public host first: runbook, before the
+day, step 4).
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
