@@ -59,6 +59,11 @@ const maxMessage = 800
 type Reconciler struct {
 	Client client.Client
 
+	// APIReader reads the definition it validates: the manager's cache
+	// keeps no spec.yaml (clients.StripDefinitionYAML). SetupWithManager
+	// fills it from the manager when it is nil; nil falls back to Client.
+	APIReader client.Reader
+
 	// Recorder is optional; a nil Recorder disables events rather than
 	// panicking, which is what lets a unit test construct a Reconciler with
 	// nothing but a client.
@@ -78,7 +83,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	log := logging.FromContext(ctx).With("indexerdefinition", req.Name)
 
 	var def indexv1alpha1.IndexerDefinition
-	if err := r.Client.Get(ctx, req.NamespacedName, &def); err != nil {
+	reader := client.Reader(r.Client)
+	if r.APIReader != nil {
+		reader = r.APIReader
+	}
+	if err := reader.Get(ctx, req.NamespacedName, &def); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if summarised(&def) {
@@ -204,6 +213,9 @@ func truncate(s string, n int) string {
 // SetupWithManager registers the IndexerDefinition controller. Task D1-8 calls
 // NewReconciler(...).SetupWithManager(mgr); see doc.go for the exact call.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if r.APIReader == nil {
+		r.APIReader = mgr.GetAPIReader()
+	}
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("indexerdefinition").
 		For(&indexv1alpha1.IndexerDefinition{}, builder.WithPredicates(k8s.GenerationChanged())).

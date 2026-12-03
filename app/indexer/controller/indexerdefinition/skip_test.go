@@ -39,6 +39,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	indexac "github.com/mediactl/clustarr/api/applyconfiguration/index/v1alpha1"
 	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	"github.com/mediactl/clustarr/app/indexer/bundle/embedded"
 	"github.com/mediactl/clustarr/pkg/cardigann"
@@ -131,4 +132,36 @@ func TestTheSummaryVersionPinsTheSummaries(t *testing.T) {
 	case got != string(want):
 		t.Fatalf("the golden is %q; run with -update", strings.TrimSpace(string(want)))
 	}
+}
+
+// TestTheReconcilerReadsTheDefinitionWhole: the manager's cache keeps no
+// spec.yaml (clients.StripDefinitionYAML), so the reconciler reads through
+// its API reader: a definition summarised there is skipped, and one that
+// is not is validated from the reader's spec.yaml, never from the cached
+// copy's empty one. Falsify by reading through Client.
+func TestTheReconcilerReadsTheDefinitionWhole(t *testing.T) {
+	corpus, err := embedded.FS()
+	require.NoError(t, err)
+	yaml, err := fs.ReadFile(corpus, "1337x.yml")
+	require.NoError(t, err)
+	whole := &indexv1alpha1.IndexerDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "1337x", Generation: 2},
+		Spec:       indexv1alpha1.IndexerDefinitionSpec{YAML: string(yaml)},
+	}
+	cached := whole.DeepCopy()
+	cached.Spec.YAML = ""
+
+	var applied *indexac.IndexerDefinitionApplyConfiguration
+	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(cached).WithStatusSubresource(cached).
+		WithInterceptorFuncs(interceptor.Funcs{SubResourceApply: func(_ context.Context, _ client.Client, _ string, ac runtime.ApplyConfiguration, _ ...client.SubResourceApplyOption) error {
+			applied = ac.(*indexac.IndexerDefinitionApplyConfiguration)
+			return nil
+		}}).Build()
+	reader := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(whole).Build()
+	_, err = (&Reconciler{Client: c, APIReader: reader}).Reconcile(t.Context(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "1337x"}})
+	require.NoError(t, err)
+	require.NotNil(t, applied, "the definition was not summarised")
+	require.NotNil(t, applied.Status)
+	assert.Equal(t, digest(string(yaml)), *applied.Status.Sha256, "the summary is not of the reader's spec.yaml")
+	assert.Equal(t, "1337x", *applied.Status.ID)
 }

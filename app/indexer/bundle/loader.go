@@ -19,6 +19,8 @@ package bundle
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
@@ -131,7 +133,7 @@ func (l *Loader) SyncOnce(ctx context.Context) (Result, error) {
 		case err != nil && !apierrors.IsNotFound(err):
 			tracing.RecordError(span, err)
 			return res, fmt.Errorf("bundle: get IndexerDefinition %s: %w", name, err)
-		case err == nil && existing.Spec.YAML == string(def.YAML):
+		case err == nil && current(&existing, def.YAML):
 			// The bundle's own object already says this, so an apply would
 			// change nothing and still cost the apiserver a request and a
 			// merge: 752 of them at every leader start on talos, with the
@@ -152,6 +154,20 @@ func (l *Loader) SyncOnce(ctx context.Context) (Result, error) {
 		res.Applied++
 	}
 	return res, nil
+}
+
+// current reports whether existing already says yaml: its spec.yaml, or --
+// in the manager, whose cache keeps no spec.yaml
+// (clients.StripDefinitionYAML) -- the digest its reconciler recorded for
+// the generation it holds. A digest of an older generation is not current:
+// the apply goes ahead, as it would have for a differing spec.
+func current(existing *indexv1alpha1.IndexerDefinition, yaml []byte) bool {
+	if existing.Spec.YAML != "" {
+		return existing.Spec.YAML == string(yaml)
+	}
+	sum := sha256.Sum256(yaml)
+	return existing.Status.Sha256 != "" && existing.Status.ObservedGeneration == existing.Generation &&
+		existing.Status.Sha256 == hex.EncodeToString(sum[:])
 }
 
 // applied reports whether every definition the bundle would apply is
@@ -191,7 +207,7 @@ func (l *Loader) applied(ctx context.Context, fsys fs.FS) (Result, bool, error) 
 			return Result{}, false, fmt.Errorf("bundle: get IndexerDefinition %s: %w", name, err)
 		case existing.Labels[LabelBundled] != "true":
 			res.Kept++
-		case existing.Spec.YAML == string(d.YAML):
+		case current(&existing, d.YAML):
 			res.Unchanged++
 		default:
 			return Result{}, false, nil

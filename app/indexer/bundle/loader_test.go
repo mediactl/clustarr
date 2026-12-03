@@ -18,7 +18,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package bundle
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io/fs"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -84,4 +87,47 @@ func TestAnAppliedBundleIsNotParsed(t *testing.T) {
 	assert.Equal(t, 1, loads, "a definition that differs from its object was not loaded")
 	sync(object("1337x", string(file("1337x.yml")), true))
 	assert.Equal(t, 2, loads, "a definition with no object was not loaded")
+}
+
+// TestAStrippedCacheSkipsWhatItsDigestSays: in the manager, whose cache
+// keeps no spec.yaml, a bundled definition is current when the digest its
+// reconciler recorded for the generation it holds is the bundle's; a
+// digest of an older generation, or of other bytes, is not. Falsify by
+// comparing spec.yaml alone.
+func TestAStrippedCacheSkipsWhatItsDigestSays(t *testing.T) {
+	corpus, err := embedded.FS()
+	require.NoError(t, err)
+	data, err := fs.ReadFile(corpus, "1337x.yml")
+	require.NoError(t, err)
+	fsys := fstest.MapFS{"1337x.yml": {Data: data}}
+	sum := sha256.Sum256(data)
+	held := func(digest string, generation, observed int64) *indexv1alpha1.IndexerDefinition {
+		return &indexv1alpha1.IndexerDefinition{
+			ObjectMeta: metav1.ObjectMeta{Name: "1337x", Generation: generation, Labels: map[string]string{LabelBundled: "true"}},
+			Status:     indexv1alpha1.IndexerDefinitionStatus{Sha256: digest, ObservedGeneration: observed},
+		}
+	}
+	loads := 0
+	saved := loadBundle
+	t.Cleanup(func() { loadBundle = saved })
+	loadBundle = func(fs.FS) ([]cardigann.BundledDefinition, []cardigann.BundleIssue, error) {
+		loads++
+		return nil, nil, nil
+	}
+	sync := func(o *indexv1alpha1.IndexerDefinition) Result {
+		t.Helper()
+		c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(o).WithStatusSubresource(o).Build()
+		res, err := (&Loader{Client: c, FS: fsys}).SyncOnce(t.Context())
+		require.NoError(t, err)
+		return res
+	}
+
+	assert.Equal(t, Result{Unchanged: 1}, sync(held(hex.EncodeToString(sum[:]), 3, 3)))
+	assert.Zero(t, loads, "a definition its digest says is current was parsed")
+	sync(held(hex.EncodeToString(sum[:]), 4, 3))
+	assert.Equal(t, 1, loads, "a digest of an older generation was taken as current")
+	sync(held(strings.Repeat("0", 64), 3, 3))
+	assert.Equal(t, 2, loads, "another digest was taken as current")
+	sync(held("", 3, 3))
+	assert.Equal(t, 3, loads, "no digest was taken as current")
 }

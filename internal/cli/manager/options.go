@@ -40,8 +40,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
 	"github.com/mediactl/clustarr/app/grab/controller/downloadclient"
+	idxclients "github.com/mediactl/clustarr/app/indexer/clients"
 	livetvmanager "github.com/mediactl/clustarr/app/livetv/manager"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/childsync"
@@ -369,7 +371,18 @@ func managerOptions(o Options) ctrl.Options {
 	opts := o.ManagerOptions(LeaderElectionID, o.LeaderElect)
 	opts.Client.FieldOwner = string(k8s.DefaultFieldOwner)
 	opts.Client.Cache = &client.CacheOptions{DisableFor: append([]client.Object{&corev1.Secret{}, &corev1.ConfigMap{}}, libraryKinds...)}
-	opts.Cache.ByObject = map[client.Object]cache.ByObject{&batchv1.Job{}: pool.PoolJobCache(o.Namespace)}
+	opts.Cache.ByObject = map[client.Object]cache.ByObject{
+		&batchv1.Job{}: pool.PoolJobCache(o.Namespace),
+		// 4.9 of the 5.7 MB of talos's 750 definitions is spec.yaml, which
+		// the manager reads through its API reader alone.
+		&indexv1alpha1.IndexerDefinition{}: {Transform: func(obj any) (any, error) {
+			obj, err := k8s.CacheTransform(obj)
+			if err != nil {
+				return obj, err
+			}
+			return idxclients.StripDefinitionYAML(obj)
+		}},
+	}
 	if o.LiveTVBindAddress != k8s.DisabledBindAddress && o.LiveTVService != "" {
 		// The provider controller reads whether the Live TV executor is
 		// reachable from the livetv Service's EndpointSlices (ADR-0025 part

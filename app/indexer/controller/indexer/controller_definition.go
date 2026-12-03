@@ -66,7 +66,7 @@ func (r *Reconciler) reconcileDefinition(
 	defer span.End()
 	log := logging.FromContext(ctx).With("indexer", client.ObjectKeyFromObject(idx))
 
-	def, err := idxclients.ResolveDefinition(ctx, r.Client, idx.Spec)
+	def, err := idxclients.ResolveDefinition(ctx, r.Client, r.fullReader(), idx.Spec)
 	if err != nil {
 		tracing.RecordError(span, err)
 		reason := k8s.ReasonDependencyNotReady
@@ -247,4 +247,14 @@ func (r *Reconciler) refreshWorkerFields(ctx context.Context, idx *indexv1alpha1
 	st.LastRssNewCount = ls.LastRssNewCount
 	st.IndexedReleases = ls.IndexedReleases
 	return false, nil
+}
+
+// fullReader reads a definition whole: the manager's cache keeps no
+// spec.yaml (idxclients.StripDefinitionYAML), so the API reader; Client
+// when none is set (a unit test's fake client holds the objects whole).
+func (r *Reconciler) fullReader() client.Reader {
+	if r.APIReader != nil {
+		return r.APIReader
+	}
+	return r.Client
 }
