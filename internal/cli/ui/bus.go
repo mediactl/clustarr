@@ -23,8 +23,6 @@ import (
 	"errors"
 	"time"
 
-	"sigs.k8s.io/controller-runtime/pkg/log"
-
 	"github.com/mediactl/clustarr/internal/cli"
 	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/events"
@@ -71,11 +69,11 @@ import (
 // defers it around run, so the connection is drained when ui shuts down
 // rather than left to the process exit. It is never nil.
 func buildBus(ctx context.Context, natsURL string) uiBus {
-	logger := log.FromContext(ctx).WithName("ui")
+	logger := logging.FromContext(ctx)
 	bus, nc, err := busconn.Connect(natsURL, "ui", busconn.WithHooks(obs.BusHooks()),
 		busconn.WithLogger(logging.FromContext(ctx)))
 	if err != nil {
-		logger.Error(err, "connect ui to NATS; ui will serve placeholder art and no metadata search")
+		logger.Error("connect ui to NATS; ui will serve placeholder art and no metadata search", "err", err)
 		return uiBus{close: func() {}}
 	}
 	if !nc.IsConnected() {

@@ -109,14 +109,14 @@ func comicFixture(t *testing.T) (*ui.Server, client.Client) {
 		ObjectMeta: metav1.ObjectMeta{Name: "saga-001.0-file", Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
 			Path: "/data/comics/Saga (2012)/Saga 001 (2012).cbz", SizeBytes: 40 << 20,
-			MediaRef: commonv1.MediaRef{Kind: mediakind.Issue, Name: "saga-001.0"},
+			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindIssue, Name: "saga-001.0"},
 			Quality:  commonv1.Quality{Name: "CBZ"}, FormatScore: 10, ReleaseGroup: "Zone-Empire",
 		},
 		Status: catalogv1.MediaFileStatus{MediaInfo: &commonv1.MediaInfo{PageCount: 44}},
 	}
 	answered := &catalogv1.Search{
 		ObjectMeta: metav1.ObjectMeta{Name: "saga-004.0-abc12", Namespace: "default"},
-		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: mediakind.Issue, Name: "saga-004.0"}},
+		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindIssue, Name: "saga-004.0"}},
 		Status: catalogv1.SearchStatus{
 			Phase:           catalogv1.SearchPhaseCompleted,
 			IndexerOutcomes: []catalogv1.IndexerOutcome{{Name: "nzbgeek", State: catalogv1.IndexerOutcomeOK, Count: 2}},
@@ -147,7 +147,6 @@ func comicFixture(t *testing.T) (*ui.Server, client.Client) {
 		Poster: "/art/comic/uid-saga/poster?v=p0st3r", ArtKey: "comic/uid-saga/poster",
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
-		Reader:  c,
 		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
 	})
@@ -288,7 +287,7 @@ func TestComicVolumeSearchPlansTheVolume(t *testing.T) {
 	var list catalogv1.SearchList
 	require.NoError(t, c.List(t.Context(), &list, client.InNamespace("default"), client.MatchingLabels{actions.LabelOrigin: actions.OriginUI}))
 	require.Len(t, list.Items, 1)
-	require.Equal(t, &commonv1.MediaRef{Kind: mediakind.Comic, Name: "saga"}, list.Items[0].Spec.MediaRef)
+	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindComic, Name: "saga"}, list.Items[0].Spec.MediaRef)
 	require.True(t, list.Items[0].Spec.GrabBest, "the volume search grabs its best")
 	require.NotNil(t, list.Items[0].Spec.Season)
 	require.Equal(t, actions.VolumeNumber, *list.Items[0].Spec.Season, "the Comic's one season, its volume")
@@ -330,7 +329,7 @@ func TestComicInteractiveVolumeSearchOpensTheVolumeModal(t *testing.T) {
 	require.NoError(t, c.List(t.Context(), &list, client.InNamespace("default"), client.MatchingLabels{actions.LabelOrigin: actions.OriginUI}))
 	require.Len(t, list.Items, 1)
 	s := list.Items[0]
-	require.Equal(t, &commonv1.MediaRef{Kind: mediakind.Comic, Name: "saga"}, s.Spec.MediaRef)
+	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindComic, Name: "saga"}, s.Spec.MediaRef)
 	require.False(t, s.Spec.GrabBest, "the person picks")
 	require.Equal(t, actions.VolumeNumber, *s.Spec.Season)
 	require.False(t, s.Spec.PlannedBySeries(), "an interactive volume search is the Search controller's own")

@@ -51,7 +51,7 @@ func liveUnmatchedServer(t *testing.T, c client.Client) *ui.Server {
 	go func() { _ = proj.Run(ctx) }()
 	require.Eventually(t, func() bool { return proj.Projected() }, 2*time.Second, 5*time.Millisecond)
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Unmatched: proj.Unmatched,
+		Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Unmatched: proj.Unmatched,
 	})
 }
 
@@ -77,7 +77,7 @@ func unmatchedBody(t *testing.T, srv *ui.Server, ok func(string) bool) string {
 // already holds, never a refusal.
 func TestAFolderHoldsOneItem(t *testing.T) {
 	objs := append(unmatchedFolderScans(), scannedMusicRoot, scannedAudioRoot, losslessProfile, m4bProfile)
-	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
 	srv := liveUnmatchedServer(t, c)
 
 	body := unmatchedBody(t, srv, func(b string) bool { return strings.Contains(b, `data-folder-add="`+sixtiesBand+`"`) })
@@ -122,7 +122,7 @@ func TestAFolderItsItemResolvedToIsHeld(t *testing.T) {
 		},
 	}
 	objs := append(unmatchedFolderScans(), scannedMusicRoot, scannedAudioRoot, losslessProfile, m4bProfile, placed, elsewhere)
-	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
 	srv := liveUnmatchedServer(t, c)
 
 	body := unmatchedBody(t, srv, func(b string) bool { return strings.Contains(b, `data-path="Frank Herbert/Dune"`) })
@@ -150,7 +150,7 @@ func TestTheConfirmationTakesTheRootsTags(t *testing.T) {
 	audio := scannedAudioRoot.DeepCopy()
 	audio.Spec.Defaults.Tags = []string{"spoken"}
 	objs := append(unmatchedFolderScans(), music, audio, losslessProfile, m4bProfile)
-	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
 	srv := unmatchedServer(t, c)
 	body := get(t, srv, "/unmatched").Body.String()
 

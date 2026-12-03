@@ -30,7 +30,6 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -57,7 +56,7 @@ func cardFile(name, item string, size int64, made time.Time) *catalogv1.MediaFil
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "media", CreationTimestamp: metav1.NewTime(made)},
 		Spec: catalogv1.MediaFileSpec{
 			Path: "/data/media/movies/" + name + ".mkv", SizeBytes: size,
-			MediaRef: commonv1.MediaRef{Kind: mediakind.Movie, Name: item},
+			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: item},
 		},
 	}
 }

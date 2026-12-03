@@ -203,8 +203,7 @@ func TestReplyAlbumRow(t *testing.T) {
 		Spec:       catalogv1.AlbumSpec{ArtistRef: "pink-floyd", ReleaseGroupID: "rg", Monitored: new(true)},
 		Status:     catalogv1.AlbumStatus{Phase: catalogv1.AlbumPhaseWanted, Metadata: &catalogv1.AlbumMetadata{Title: "The Dark Side of the Moon", ReleaseDate: &released}},
 	}
-	scheme, err := NewReaderScheme()
-	require.NoError(t, err)
+	scheme := FixtureScheme()
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(current).Build()
 	srv := NewServer(t.Context(), Options{Data: datatest.Serve(t, c, datatest.Options{Namespace: "default"})})
 
@@ -244,8 +243,7 @@ func TestDurationLabel(t *testing.T) {
 // several tracks -- one rip of a whole side -- is one row of the Files
 // section while every one of its tracks shows it.
 func TestAnAlbumsFilesAreListedOnce(t *testing.T) {
-	scheme, err := NewReaderScheme()
-	require.NoError(t, err)
+	scheme := FixtureScheme()
 	file := func(name string) *catalogv1.MediaFile {
 		return &catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},

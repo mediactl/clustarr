@@ -211,33 +211,23 @@ func (s *Server) routes() http.Handler {
 // depend on the cluster, NATS, or anything else that could be down while the
 // process itself is fine -- a probe that fails for the wrong reason causes
 // Kubernetes to restart a healthy process. /readyz is where a dependency
-// belongs; this one never gates on Options.Reader or anything else.
+// belongs; this one never gates on the data service or anything else.
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte("ok"))
 }
 
-// handleReadyz answers the readiness probe. Ruling R2:
-// config/manager/ui.yaml used to point both probes at /healthz with a
-// comment that ui "has no external dependency yet" -- Options.Reader makes
-// that untrue, so a probe that stopped meaning anything would report a UI
-// whose caches never finish their initial List as Ready forever, serving
-// empty pages indefinitely with no signal anything is wrong.
+// handleReadyz answers the readiness probe (ruling R2): a ui whose data
+// has not arrived must not report Ready and serve empty pages.
 //
-// It answers 503 while Options.WaitForSync reports the cache has not
-// finished syncing or Options.Projected reports no projection round has
-// completed, and 200 once both have. A nil Options (no cluster
-// configured at all) defaults WaitForSync to a function that always returns
-// true -- see [NewServer] -- so this never blocks a cluster-less `clustarr
-// ui` from becoming Ready.
-func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
+// It answers 503 while Options.Projected reports no projection round has
+// completed -- a round lists the data service unless the mirror already
+// holds a full listing -- and 200 once one has. A nil Projected (nothing
+// configured) defaults to true -- see [NewServer] -- so this never blocks
+// a `clustarr ui` run alone from becoming Ready.
+func (s *Server) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	if !s.opts.WaitForSync(r.Context()) {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write([]byte("cluster reader is not synced yet"))
-		return
-	}
 	if !s.opts.Projected() {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = w.Write([]byte("the first projection round has not completed yet"))

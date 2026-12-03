@@ -64,8 +64,8 @@ func usenetClient() *downloadv1.DownloadClient {
 
 func settingsServer(t *testing.T, objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
-	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
-	return ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media"}), c
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
+	return ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media"}), c
 }
 
 func get(t *testing.T, srv *ui.Server, path string) *httptest.ResponseRecorder {

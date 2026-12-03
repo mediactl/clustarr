@@ -41,7 +41,7 @@ func mediaFile(name string, phase catalogv1.TranscodePhase, at time.Time) *catal
 		ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name, UID: types.UID("uid-" + name)},
 		Spec: catalogv1.MediaFileSpec{
 			Path:     "/data/media/tv/Monster/Season 01/" + name + ".mkv",
-			MediaRef: commonv1.MediaRef{Kind: mediakind.Episode, Name: "monster-" + name},
+			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "monster-" + name},
 		},
 	}
 	if phase != "" {

@@ -79,8 +79,8 @@ func tvServer(t *testing.T, objs ...client.Object) (*ui.Server, client.Client) {
 // tvServerWith is tvServer reading store.
 func tvServerWith(t *testing.T, store events.ObjectStore, objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
-	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", LiveTV: store})
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
+	srv := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", LiveTV: store})
 	ui.SetNowForTest(srv, func() time.Time { return tvNow })
 	return srv, c
 }

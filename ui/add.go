@@ -426,7 +426,7 @@ func (s *Server) addSearch(ctx context.Context, k views.AddKind, q string, res *
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			resp, err := s.opts.MetadataSearch(searchCtx, schema.MetadataRequest{Kind: k.Kind, Text: q, Region: res.Region, Source: src.Source})
+			resp, err := s.opts.MetadataSearch(searchCtx, schema.MetadataRequest{Kind: schema.KindOf(k.Kind), Text: q, Region: res.Region, Source: src.Source})
 			answers[i] = sourceAnswer{source: src, resp: resp, err: err}
 		}()
 	}
@@ -908,7 +908,7 @@ func (s *Server) lookupAuthorName(ctx context.Context, log *slog.Logger, asin, r
 	if region != "" {
 		ids["region"] = region
 	}
-	resp, err := s.opts.MetadataLookup(ctx, schema.MetadataRequest{Kind: mediakind.Author, IDs: ids})
+	resp, err := s.opts.MetadataLookup(ctx, schema.MetadataRequest{Kind: schema.KindOf(mediakind.Author), IDs: ids})
 	switch {
 	case err != nil:
 		log.Warn("add new: audiobook author lookup failed; the hit's name alone is matched", "err", err)

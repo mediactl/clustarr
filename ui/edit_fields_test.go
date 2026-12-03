@@ -153,7 +153,7 @@ func editFixture(t *testing.T) (*ui.Server, client.Client) {
 	file := func(name, path string, size int64) *catalogv1.MediaFile {
 		return &catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
-			Spec:       catalogv1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: mediakind.Episode, Name: name}, Path: path, SizeBytes: size},
+			Spec:       catalogv1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: name}, Path: path, SizeBytes: size},
 		}
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).
@@ -176,7 +176,7 @@ func editFixture(t *testing.T) (*ui.Server, client.Client) {
 		{Ref: projection.Ref{Namespace: "default", Name: "saga"}, Kind: mediakind.Comic, Tab: projection.TabComics, Title: "Saga", Monitored: true, QualityProfileRef: "cbz"},
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
+		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return items },
 	})
 	return srv, c

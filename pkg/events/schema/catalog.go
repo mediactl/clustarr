@@ -362,6 +362,10 @@ type WantedScan struct {
 // Schema implements Payload.
 func (WantedScan) Schema() string { return "catalog.WantedScan.v1" }
 
+// KindOf is a media kind named by any string type -- the ui's word for
+// one, which holds no API type (ADR-0028) -- as a request carries it.
+func KindOf[K ~string](k K) commonv1.MediaKind { return commonv1.MediaKind(k) }
+
 // MetadataRequest is the request half of the metadata gateway RPC.
 // Subject: clustarr.rpc.catalog.metadata.<lookup|search|resolve>.
 type MetadataRequest struct {

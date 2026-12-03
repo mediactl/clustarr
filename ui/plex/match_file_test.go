@@ -43,7 +43,7 @@ var plexEngine = naming.NewEngine(naming.Config{Dialect: naming.DialectPlex})
 func movieRel(t *testing.T, m *catalogv1.Movie) string {
 	t.Helper()
 	c := naming.Context{
-		Kind:   mediakind.Movie,
+		Kind:   commonv1.MediaKindMovie,
 		Title:  m.Status.Metadata.Title,
 		Year:   int(m.Status.Metadata.Year),
 		TmdbID: strconv.FormatInt(m.Spec.TmdbID, 10),
@@ -64,7 +64,7 @@ func episodeRel(t *testing.T, s *catalogv1.Series, season int32, eps ...int32) s
 		nums[i] = int(e)
 	}
 	c := naming.Context{
-		Kind:        mediakind.Episode,
+		Kind:        commonv1.MediaKindEpisode,
 		SeriesTitle: s.Status.Metadata.Title,
 		SeriesYear:  int(s.Status.Metadata.Year),
 		Title:       s.Status.Metadata.Title,
@@ -86,7 +86,7 @@ func mediaFile(name string, kind mediakind.Kind, item string, p string, keys ...
 	return &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
-			MediaRef: commonv1.MediaRef{Kind: kind, Name: item, Keys: keys},
+			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKind(kind), Name: item, Keys: keys},
 			Path:     p,
 		},
 	}

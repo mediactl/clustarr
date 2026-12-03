@@ -28,7 +28,6 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // A movie's interactive search is Radarr's: an "Interactive Search" button
@@ -64,7 +63,7 @@ func TestMovieToolbarOpensRadarrsInteractiveSearch(t *testing.T) {
 	require.NoError(t, c.List(t.Context(), &list, client.InNamespace("default")))
 	require.Len(t, list.Items, 1)
 	created := list.Items[0]
-	require.Equal(t, &commonv1.MediaRef{Kind: mediakind.Movie, Name: "nerve"}, created.Spec.MediaRef)
+	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "nerve"}, created.Spec.MediaRef)
 	require.False(t, created.Spec.GrabBest, "an interactive search grabs only what a person picks")
 	require.Contains(t, modal, `data-movie-search-modal="nerve"`)
 	require.Contains(t, modal, ">Interactive Search<")

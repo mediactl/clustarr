@@ -117,7 +117,7 @@ func unmatchedServer(t *testing.T, c client.Client) *ui.Server {
 	require.Eventually(t, func() bool { return len(proj.Unmatched(ctx)) == 3 }, 2*time.Second, 10*time.Millisecond,
 		"the projection never listed the scans' entries")
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Unmatched: proj.Unmatched,
+		Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Unmatched: proj.Unmatched,
 	})
 }
 
@@ -148,7 +148,7 @@ func folderAddForm(t *testing.T, body, id string) (action string, form url.Value
 func TestTheUnmatchedPageConfirmsAFolder(t *testing.T) {
 	objs := append(unmatchedFolderScans(), scannedMusicRoot, scannedAudioRoot, losslessProfile, m4bProfile,
 		anAuthor("media", "frank-herbert-x", "Frank Herbert"))
-	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
 	srv := unmatchedServer(t, c)
 
 	rec := get(t, srv, "/unmatched")
@@ -213,7 +213,7 @@ func TestTheUnmatchedPageConfirmsAFolder(t *testing.T) {
 
 // A folder whose RootFolder is gone offers nothing to add it as.
 func TestAFolderOfAGoneRootOffersNoAdd(t *testing.T) {
-	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(unmatchedFolderScans()...).Build()
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(unmatchedFolderScans()...).Build()
 	body := get(t, unmatchedServer(t, c), "/unmatched").Body.String()
 	requireTag(t, body, `data-path="Nirvana"`, ` data-folder`)
 	require.Contains(t, body, `data-folder-actions="Nirvana"`)

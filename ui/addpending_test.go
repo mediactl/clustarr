@@ -57,7 +57,6 @@ func TestNonVideoPagesWaitForAnItemAddNewJustCreated(t *testing.T) {
 		},
 	).Build()
 	srv := ui.NewServer(t.Context(), ui.Options{
-		Reader:    c,
 		Data:      dataOf(t, c, "default"),
 		Namespace: "default",
 		Library:   func(context.Context) []projection.LibraryItem { return nil },

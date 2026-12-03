@@ -246,6 +246,21 @@ func TestUILinksNoAppOrManagerCode(t *testing.T) {
 	g.Require(t, mod+"ui/plex", "anchor")
 }
 
+// The ui reads and writes through the manager's data service alone
+// (ADR-0028; the owner's ruling of 2026-12-02 that the ui holds no
+// Kubernetes or manifest type): it links no Kubernetes client, no informer
+// cache, no library store and no database driver. No file of its own names
+// an API type (TestTheUIMovesOffKubernetes); the types still reach it
+// through the shared packages it calls (pkg/events/schema, pkg/release,
+// pkg/metadata, pkg/iptv/lineup).
+func TestUIHoldsNoClientOfTheClusterOrTheDatabase(t *testing.T) {
+	g := depsGraph(t, mod+"cmd/ui", linuxStatic...)
+	g.Deny(t, depsRules("the ui reads the data service alone (ADR-0028)",
+		"k8s.io/client-go", "sigs.k8s.io/controller-runtime/pkg/client", "sigs.k8s.io/controller-runtime/pkg/cache",
+		mod+"pkg/library", "github.com/jackc/pgx", mod+"pkg/k8s"))
+	g.Require(t, mod+"pkg/data/dataclient", "anchor: the ui's one seam")
+}
+
 // R13: the agent builds with cgo, so seeding torrents keep the SQLite piece
 // completion. The chain go-llsqlite/adapter <- anacrolix/torrent/storage
 // exists only under cgo, so a cgo-free agent fails here before every

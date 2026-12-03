@@ -47,8 +47,7 @@ import (
 // the earlier tests key on stays on the row's element.
 
 func TestDownloadRowsAreItems(t *testing.T) {
-	scheme, err := ui.NewReaderScheme()
-	require.NoError(t, err)
+	scheme := ui.FixtureScheme()
 	d := grabbingMovie("arrival", grabEntry("arrival", commonv1.DownloadPhaseDownloading))
 	enabled := true
 	c := &downloadv1.DownloadClient{
@@ -66,7 +65,6 @@ func TestDownloadRowsAreItems(t *testing.T) {
 	// The progress bar's percent is the transfer's clustarr-progress
 	// telemetry, not a field of the entry.
 	srv := ui.NewServer(t.Context(), withData(t, ui.Options{
-		Reader: reader,
 		Dashboard: func(context.Context) projection.Dashboard {
 			var dash projection.Dashboard
 			dash.Downloads.Active = projection.DownloadList{Rows: rows, Total: len(rows)}

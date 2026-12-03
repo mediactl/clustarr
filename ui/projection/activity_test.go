@@ -37,7 +37,7 @@ func atAgo(d time.Duration) *metav1.Time { t := metav1.NewTime(a0.Add(d)); retur
 func activityFile(name string, kind mediakind.Kind) *catalogv1.MediaFile {
 	mf := &catalogv1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name, CreationTimestamp: *atAgo(-48 * time.Hour)}}
 	mf.Spec.Path = "/data/tv/" + name + ".mkv"
-	mf.Spec.MediaRef = commonv1.MediaRef{Kind: kind, Name: name}
+	mf.Spec.MediaRef = commonv1.MediaRef{Kind: commonv1.MediaKind(kind), Name: name}
 	mf.Status.ProbeHash = "h-" + name
 	return mf
 }

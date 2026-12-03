@@ -25,9 +25,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // TestArtEventOnlyForServedDigestChanges: the SSE art event follows the
@@ -40,8 +40,8 @@ func TestArtEventOnlyForServedDigestChanges(t *testing.T) {
 	bus := membus.New(nil)
 	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
 	store := bus.ObjectStore(events.BucketArtwork)
-	original := events.ArtworkKey(mediakind.Movie, "u1", string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal)
-	overlay := events.ArtworkKey(mediakind.Movie, "u1", string(catalogv1.ImageTypePoster), events.ArtworkVariantOverlay)
+	original := events.ArtworkKey(commonv1.MediaKindMovie, "u1", string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal)
+	overlay := events.ArtworkKey(commonv1.MediaKindMovie, "u1", string(catalogv1.ImageTypePoster), events.ArtworkVariantOverlay)
 	put := func(name, body string) events.ObjectInfo {
 		t.Helper()
 		info, err := store.Put(t.Context(), name, strings.NewReader(body),
@@ -98,7 +98,7 @@ func TestACompactObjectRaisesNoArtEvent(t *testing.T) {
 	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
 	store := bus.ObjectStore(events.BucketArtwork)
 	key := func(variant string) string {
-		return events.ArtworkKey(mediakind.Movie, "u1", string(catalogv1.ImageTypePoster), variant)
+		return events.ArtworkKey(commonv1.MediaKindMovie, "u1", string(catalogv1.ImageTypePoster), variant)
 	}
 	put := func(name, body string) events.ObjectInfo {
 		t.Helper()

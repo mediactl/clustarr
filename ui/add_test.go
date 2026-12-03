@@ -35,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/metadata"
@@ -49,9 +50,9 @@ import (
 // (TMDB 949) as media/heat-x.
 func addServer(t *testing.T, search ui.MetadataSearch, objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
-	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: acts(t, c, addNS), Data: dataOf(t, c, addNS), Namespace: addNS, MetadataSearch: search,
+		Actions: acts(t, c, addNS), Data: dataOf(t, c, addNS), Namespace: addNS, MetadataSearch: search,
 		Library: func(context.Context) []projection.LibraryItem {
 			return []projection.LibraryItem{{
 				Ref: projection.Ref{Namespace: "media", Name: "heat-x"}, Kind: mediakind.Movie,
@@ -64,10 +65,10 @@ func addServer(t *testing.T, search ui.MetadataSearch, objs ...client.Object) (*
 // hits is a metadata search answering kind with docs, one JSON hit each.
 func hits(kind mediakind.Kind, docs ...string) ui.MetadataSearch {
 	return func(_ context.Context, req schema.MetadataRequest) (schema.MetadataResponse, error) {
-		if req.Kind != kind {
+		if string(req.Kind) != string(kind) {
 			return schema.MetadataResponse{Error: "wrong kind " + string(req.Kind)}, nil
 		}
-		out := schema.MetadataResponse{Kind: kind}
+		out := schema.MetadataResponse{Kind: commonv1.MediaKind(kind)}
 		for _, d := range docs {
 			out.Results = append(out.Results, []byte(d))
 		}
@@ -401,7 +402,7 @@ func TestAddAudiobooksSearchesInTheRootsRegion(t *testing.T) {
 	}}
 	srv, c := addServerWith(t, search, inLibrary, audiobooksRoot, m4bProfile, booksRoot, ebookProfile)
 	body := get(t, srv, "/library/audiobooks/add/search?q=dune").Body.String()
-	require.Equal(t, mediakind.Audiobook, asked.Kind)
+	require.Equal(t, commonv1.MediaKindAudiobook, asked.Kind)
 	require.Equal(t, "uk", asked.Region, "the audiobook root's marketplace")
 	requireTag(t, body, `data-add-hit="B002V1OF70"`)
 	require.Contains(t, body, "/art/search?src=", "Audible's image host goes through the proxy")
@@ -559,9 +560,9 @@ func TestAHitsFieldsRoundTripFromTheGatewaysSearchHit(t *testing.T) {
 // for its author (ui.Options.MetadataLookup).
 func addServerOpts(t *testing.T, search ui.MetadataSearch, lookup ui.MetadataLookup, library []projection.LibraryItem, objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
-	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).Build()
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader: c, Actions: acts(t, c, addNS), Data: dataOf(t, c, addNS), Namespace: addNS, MetadataSearch: search, MetadataLookup: lookup,
+		Actions: acts(t, c, addNS), Data: dataOf(t, c, addNS), Namespace: addNS, MetadataSearch: search, MetadataLookup: lookup,
 		Library: func(context.Context) []projection.LibraryItem { return library },
 	}), c
 }
@@ -607,8 +608,8 @@ func recordingSearch(answers map[string]schema.MetadataResponse, errs map[string
 func TestAddComicsAsksEachSourceAndShowsTheVolumesFields(t *testing.T) {
 	saga := `{"ids":{"comicvine":"56907"},"title":"Saga","year":2012,"publisher":"Image Comics","issueCount":66,"startYear":2012}`
 	berserk := `{"ids":{"mangadex":"801513ba","comicvine":"999"},"title":"Berserk","startYear":1989,"issueCount":41,"authors":[{"name":"Kentaro Miura"}]}`
-	comicVine := schema.MetadataResponse{Kind: mediakind.Comic, Results: [][]byte{[]byte(saga)}}
-	mangaDex := schema.MetadataResponse{Kind: mediakind.Comic, Results: [][]byte{[]byte(berserk)}}
+	comicVine := schema.MetadataResponse{Kind: commonv1.MediaKindComic, Results: [][]byte{[]byte(saga)}}
+	mangaDex := schema.MetadataResponse{Kind: commonv1.MediaKindComic, Results: [][]byte{[]byte(berserk)}}
 	noMangaDex := schema.MetadataResponse{Error: `metadata: no comic metadata provider of type "mangadex" is configured to search`}
 	noComicVine := schema.MetadataResponse{Error: `metadata: no comic metadata provider of type "comicvine" is configured to search`}
 
@@ -623,7 +624,7 @@ func TestAddComicsAsksEachSourceAndShowsTheVolumesFields(t *testing.T) {
 		require.Len(t, reqs, 2, "one request per source")
 		var sources []string
 		for _, r := range reqs {
-			require.Equal(t, mediakind.Comic, r.Kind)
+			require.Equal(t, commonv1.MediaKindComic, r.Kind)
 			require.Equal(t, "saga", r.Text)
 			sources = append(sources, r.Source)
 		}
@@ -735,7 +736,7 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 	// answering is the gateway's author answer naming the ASIN's author name.
 	answering := func(name string) schema.MetadataResponse {
 		return schema.MetadataResponse{
-			Kind: mediakind.Author, Provider: "audnexus", IDs: map[string]string{"asin": "B000AP9A6K"},
+			Kind: commonv1.MediaKindAuthor, Provider: "audnexus", IDs: map[string]string{"asin": "B000AP9A6K"},
 			Result: []byte(`{"ids":{"asin":"B000AP9A6K"},"name":"` + name + `","genres":["Science Fiction & Fantasy"]}`),
 		}
 	}
@@ -775,7 +776,7 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 		require.Equal(t, "frank-herbert-x", *ab.Spec.AuthorRef)
 		require.True(t, *ab.Spec.AddOptions.SearchForMissing, "the form's search checkbox is spec.addOptions.searchForMissing")
 		require.Equal(t, catalogv1.AudiobookRegionUK, ab.Spec.Region)
-		require.Equal(t, []schema.MetadataRequest{{Kind: mediakind.Author, IDs: map[string]string{"asin": "B000AP9A6K", "region": "uk"}}}, calls.asked,
+		require.Equal(t, []schema.MetadataRequest{{Kind: commonv1.MediaKindAuthor, IDs: map[string]string{"asin": "B000AP9A6K", "region": "uk"}}}, calls.asked,
 			"one lookup, Kind author by ASIN in the form's region")
 	})
 

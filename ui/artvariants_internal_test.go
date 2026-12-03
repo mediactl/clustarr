@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -57,7 +58,7 @@ func TestArtVariantsBySize(t *testing.T) {
 	}
 
 	s := &Server{}
-	key := func(variant string) string { return events.ArtworkKey(mediakind.Movie, "u", "poster", variant) }
+	key := func(variant string) string { return events.ArtworkKey(commonv1.MediaKindMovie, "u", "poster", variant) }
 	assert.True(t, s.isOverlay(mediakind.Movie, "u", poster, "", key(events.ArtworkVariantOverlay)))
 	assert.False(t, s.isOverlay(mediakind.Movie, "u", poster, "", key(events.ArtworkVariantOriginal)))
 	assert.True(t, s.isOverlay(mediakind.Movie, "u", poster, artSizeCompact, key(events.ArtworkVariantOverlayCompact)))

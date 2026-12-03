@@ -37,7 +37,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // library is what the request tests ask things of: a Movie, an unmonitored
@@ -207,16 +206,16 @@ func TestSearchesAreAskedOfTheDataService(t *testing.T) {
 
 	made := searches(t, c)
 	require.Len(t, made, 6)
-	assert.Equal(t, catalogv1alpha1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: mediakind.Movie, Name: "heat"}, GrabBest: true}, made["heat best"].Spec)
+	assert.Equal(t, catalogv1alpha1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "heat"}, GrabBest: true}, made["heat best"].Spec)
 	assert.Contains(t, made["heat best"].Name, "heat-", "named for its item")
 	episode := made["andor-s01e01"]
-	assert.Equal(t, catalogv1alpha1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: mediakind.Episode, Name: "andor-s01e01"}}, episode.Spec)
+	assert.Equal(t, catalogv1alpha1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "andor-s01e01"}}, episode.Spec)
 	assert.Equal(t, episode.Name, interactive.GetId(), "the answer is the search made")
 	assert.Equal(t, new(int32(0)), made["andor best"].Spec.Season, "the specials are season 0")
 	assert.Equal(t, new(int32(2)), made["andor"].Spec.Season)
 	assert.Equal(t, made["andor"].Name, season.GetId())
 	assert.Equal(t, int32(2), season.GetSeason())
-	assert.Equal(t, mediakind.Comic, made["saga best"].Spec.MediaRef.Kind)
+	assert.Equal(t, commonv1.MediaKindComic, made["saga best"].Spec.MediaRef.Kind)
 	assert.Equal(t, new(actions.VolumeNumber), made["saga best"].Spec.Season)
 	assert.Equal(t, new(actions.VolumeNumber), made["saga"].Spec.Season)
 	assert.False(t, made["saga"].Spec.GrabBest)
@@ -290,11 +289,11 @@ func TestScansAreAskedOfTheDataService(t *testing.T) {
 	assert.Equal(t, catalogv1alpha1.LibraryScanSpec{RootFolderRef: "movies", Subpath: "Heat.1995.mkv", Mode: catalogv1alpha1.ScanModeFull}, assigned.Spec)
 	d, err := importtarget.ReadDirectives(assigned.Annotations)
 	require.NoError(t, err, "the import worker must parse what the service writes")
-	assert.Equal(t, &importtarget.ImportTarget{Kind: mediakind.Movie, Name: "heat"}, d.Target)
+	assert.Equal(t, &importtarget.ImportTarget{Kind: commonv1.MediaKindMovie, Name: "heat"}, d.Target)
 	keyed := scan(a.ManualAssign(ctx, "movies", "x", actions.ManualAssignTarget{Kind: "comic", Name: "saga", Key: "saga-00001.0"}))
 	d, err = importtarget.ReadDirectives(keyed.Annotations)
 	require.NoError(t, err)
-	assert.Equal(t, &importtarget.ImportTarget{Kind: mediakind.Comic, Name: "saga", Key: "saga-00001.0"}, d.Target)
+	assert.Equal(t, &importtarget.ImportTarget{Kind: commonv1.MediaKindComic, Name: "saga", Key: "saga-00001.0"}, d.Target)
 
 	var before catalogv1alpha1.LibraryScanList
 	require.NoError(t, c.List(ctx, &before))

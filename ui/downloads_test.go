@@ -31,6 +31,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -311,12 +312,12 @@ func (erroringReader) List(context.Context, client.ObjectList, ...client.ListOpt
 	return errors.New("boom")
 }
 
-// TestDownloadsPageToleratesAListErrorFromTheReader proves a List error
-// degrades to an empty-but-200 page rather than a 500: Options.Reader is a
-// best-effort, read-only seam (see routes.go's downloadClients doc comment),
-// and a transient list failure is not a reason to fail the whole request.
-func TestDownloadsPageToleratesAListErrorFromTheReader(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: erroringReader{}})
+// TestDownloadsPageToleratesAListErrorFromTheService proves a list the
+// data service fails degrades to an empty-but-200 page rather than a 500:
+// a transient list failure is not a reason to fail the whole request.
+func TestDownloadsPageToleratesAListErrorFromTheService(t *testing.T) {
+	c := readsThrough{Client: fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).Build(), reads: erroringReader{}}
+	srv := ui.NewServer(t.Context(), ui.Options{Data: dataOf(t, c, "default"), Namespace: "default"})
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/activity/downloads", nil))
 	require.Equal(t, http.StatusOK, rec.Code)

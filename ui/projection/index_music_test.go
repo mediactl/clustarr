@@ -81,14 +81,14 @@ func musicFixtures() []client.Object {
 		&catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Name: "track-file", Namespace: "default"},
 			Spec: catalogv1.MediaFileSpec{
-				MediaRef: commonv1.MediaRef{Kind: mediakind.Album, Name: "album-new", Track: "rec-1"},
+				MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAlbum, Name: "album-new", Track: "rec-1"},
 				Path:     "/data/media/music/Artist/New/01 - One.flac",
 			},
 		},
 		&catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Name: "part-file", Namespace: "default"},
 			Spec: catalogv1.MediaFileSpec{
-				MediaRef: commonv1.MediaRef{Kind: mediakind.Audiobook, Name: "book-linked"},
+				MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "book-linked"},
 				Path:     "/data/media/audiobooks/Author/Book/Book - Part 01.m4b",
 			},
 		},

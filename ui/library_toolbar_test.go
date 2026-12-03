@@ -100,7 +100,6 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(rf, rf4k).Build()
 	srv := ui.NewServer(t.Context(), withData(t, ui.Options{
-		Reader:  c,
 		Library: func(context.Context) []projection.LibraryItem { return letteredLibrary(120) },
 	}, c, "default"))
 	rec := httptest.NewRecorder()

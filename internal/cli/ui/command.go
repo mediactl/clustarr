@@ -23,14 +23,12 @@ package uicli
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/mediactl/clustarr/internal/cli"
 	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/data/dataclient"
-	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui"
@@ -112,11 +110,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"than failing the process.")
 	fs.StringVar(&dataAddress, "data-address", cli.EnvOr(cli.EnvDataAddress, ""),
 		"Address (host:port) of the manager's data service (ADR-0028), which the ui reads and writes the library through; "+
-			"its token is $"+cli.EnvDataToken+". Empty: the actions that are asked of it are refused.")
-	fs.StringVar(&libraryDSN, "library-dsn", "",
-		"Postgres address of the library store, which holds the kinds a controller creates (ADR-0024). "+
-			"It carries a password: prefer $"+library.EnvDSN+", which is read when this is empty. "+
-			"Unset or unreachable, ui serves empty pages and refuses every action, as with no cluster.")
+			"its token is $"+cli.EnvDataToken+". Empty: the pages are empty and every action is refused.")
+	fs.StringVar(&libraryDSN, "library-dsn", "", "Ignored: the ui reads the library through the data service.")
+	_ = fs.MarkDeprecated("library-dsn", "the ui reads the library through the data service (ADR-0028); the flag does nothing")
 	fs.BoolVar(&plexProvider, "plex-provider", true,
 		"Serve the Plex Custom Metadata Provider at /plex/movies and /plex/tv (design spec §D). "+
 			"Unauthenticated by protocol: it must not sit behind a public ingress.")
@@ -150,7 +146,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"; empty shows the charts as not configured. The ui only reads it, and the browser never does.")
 
 	root.RunE = func(cmd *cobra.Command, _ []string) error {
-		ctx := cmd.Context()
+		// What the command logs before ui.Run's bootstrap installs the root
+		// logger is logged by the same options.
+		ctx := logging.Subsystem(logging.NewContext(cmd.Context(), logging.New(*lo)), "ui")
 		signingKey, err := artSigningKey()
 		if err != nil {
 			return err
@@ -163,14 +161,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			}
 			pathMappings = append(pathMappings, m)
 		}
-		if libraryDSN == "" {
-			libraryDSN = os.Getenv(library.EnvDSN)
-		}
-		reader, waitForSync, closeCluster := buildCluster(ctx, libraryDSN)
-		defer closeCluster()
-		// The manager's data service (ADR-0028): what the ui moves onto, an
-		// action and a page at a time, until it holds no client of the
-		// cluster or of the database.
+		// The manager's data service (ADR-0028): everything the ui reads and
+		// every change it asks for. The ui holds no client of the cluster or
+		// of the database.
 		data, closeData := buildData(ctx, dataAddress)
 		defer closeData()
 		acts := actions.New(actions.DataOf(data))
@@ -187,8 +180,6 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			MetricsBindAddress:   metricsBindAddress,
 			PprofBindAddress:     pprofBindAddress,
 			AuthMode:             ui.AuthMode(authMode),
-			Reader:               reader,
-			WaitForSync:          waitForSync,
 			Projected:            proj.Projected,
 			Actions:              acts,
 			Data:                 data,

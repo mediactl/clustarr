@@ -42,14 +42,13 @@ import (
 	"github.com/mediactl/clustarr/ui/views"
 )
 
-// libraryTestScheme registers the one API group ui.NewReaderScheme would
+// libraryTestScheme registers the one API group ui.FixtureScheme would
 // register that these tests need: catalog (Movie and LibraryScan/RootFolder
 // live there, and actions.New's writer needs the scheme too, since it
 // builds real typed objects to Create and Patch).
 func libraryTestScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
-	scheme, err := ui.NewReaderScheme()
-	require.NoError(t, err)
+	scheme := ui.FixtureScheme()
 	return scheme
 }
 
@@ -152,7 +151,7 @@ func TestLibraryPageRescanIsEnabledOnlyForATabWithARootFolder(t *testing.T) {
 		Spec:       catalogv1.RootFolderSpec{Path: "/data/media/movies", Kind: catalogv1.RootFolderKindMovie},
 	}
 	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(rf).Build()
-	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Reader: reader, Namespace: "default"}, reader, "default"))
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "default"}, reader, "default"))
 
 	get := func(path string) string {
 		rec := httptest.NewRecorder()
@@ -335,7 +334,7 @@ func TestRescanActionScansEveryRootFolderOfTheTab(t *testing.T) {
 	// The data service scans the root folders it holds itself: the ones
 	// the page listed.
 	writer := reader
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: reader, Actions: acts(t, writer, "default"), Data: dataOf(t, writer, "default")})
+	srv := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, writer, "default"), Data: dataOf(t, writer, "default")})
 
 	post := func(form url.Values) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -558,7 +557,7 @@ func TestMonitoringAnUnmonitoredSeriesMonitorsItsSeasons(t *testing.T) {
 		Status: catalogv1.SeriesStatus{Seasons: []catalogv1.SeasonStatus{{Number: 1}, {Number: 2}}},
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(off, on).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: acts(t, c, "default"), Data: dataOf(t, c, "default")})
+	srv := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, "default"), Data: dataOf(t, c, "default")})
 	monitor := func(name string) {
 		rec := httptest.NewRecorder()
 		form := url.Values{"monitored": {"true"}, "return": {"/library/default/series/" + name}}
