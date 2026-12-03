@@ -157,9 +157,21 @@ nats:
       kubernetes.io/hostname:
         maxSkew: 1
         whenUnsatisfiable: DoNotSchedule
-  # The NATS dashboards' exporter (prometheus-nats-exporter).
+  # The NATS server's own metrics (owner, 2026-12-03): the chart's
+  # prometheus-nats-exporter sidecar reads the monitor port (varz, connz,
+  # routez, subz, jsz=all) and serves :7777 as port prom-metrics, a name a
+  # kubernetes-pods scrape keeping ports named *metrics picks up (talos's
+  # vmagent does, as job "nats"). Without it nothing records the servers'
+  # memory or JetStream storage over time.
   promExporter:
-    enabled: false
+    enabled: true
+    merge:
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
   # Sized for a reconnect storm, not the steady state: with 1Gi the server
   # was OOM-killed when every client reconnected at once during the first
   # upgrade of a library of 15,000 episodes and 12,000 files (smoke finding
