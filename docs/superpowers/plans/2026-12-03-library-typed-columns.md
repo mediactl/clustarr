@@ -190,5 +190,6 @@ was approved by the owner (2026-12-03, "Approve all phases").
 | 1 registry + migration | done; the MediaFile write measure repeated in phase 3 (+72 µs CPU) | 0a0159c9, and the measurement commit | design "Phase 1, as measured"; MediaFile +140 µs/write on a loaded machine (bar 100) |
 | 3 queries | done | the commit "library: queries read the typed columns" (see git log) | design "Phase 3, as measured"; MediaFile +72 µs/write CPU, Album +24 (bar 100); no index removed |
 | 2 events | done | the commits "library: events" (outbox, trigger, relay) and "notify: library events to a webhook" (see git log) | design "Phase 2, as built and as measured"; +10 µs/write moving none, +29 µs moving an evented column (bar 100); not deployed |
+| 3b activity columns | done | the commit "library: the activity columns" (see git log) | design "Phase 3b"; six derived MediaFile columns, differential-tested against pkg/data/activity; +50 to 70 µs/write (phase 3's +72 on top: past the bar together) |
 | 4 declared kinds | | | |
 | final review + e2e | | | |
