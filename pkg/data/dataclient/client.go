@@ -88,6 +88,8 @@ type Client struct {
 	Library pb.LibraryServiceClient
 	// Activity is the dashboard's and the Activity pages' lists.
 	Activity pb.ActivityServiceClient
+	// Lookup is the Plex provider's reads.
+	Lookup pb.LookupServiceClient
 	// The settings forms: each settings kind's form, and the credentials
 	// a form collects, written and never read.
 	SettingsForms      pb.SettingsFormServiceClient
@@ -179,6 +181,7 @@ func Dial(target string, o Options) (*Client, error) {
 		Items:              pb.NewItemServiceClient(conn),
 		Library:            pb.NewLibraryServiceClient(conn),
 		Activity:           pb.NewActivityServiceClient(conn),
+		Lookup:             pb.NewLookupServiceClient(conn),
 		SettingsForms:      pb.NewSettingsFormServiceClient(conn),
 		Secrets:            pb.NewSecretServiceClient(conn),
 		Indexers:           pb.NewIndexerServiceClient(conn),

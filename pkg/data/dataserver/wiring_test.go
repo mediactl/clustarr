@@ -42,7 +42,7 @@ import (
 var byMask = map[string]bool{
 	"Movies": true, "Series": true, "Downloads": true, "Items": true, "Searches": true, "Files": true, "Events": true,
 	"Artists": true, "Albums": true, "Authors": true, "Books": true, "Audiobooks": true, "Comics": true, "Issues": true,
-	"SettingsForms": true, "Secrets": true, "Library": true, "Activity": true,
+	"SettingsForms": true, "Secrets": true, "Library": true, "Activity": true, "Lookup": true,
 }
 
 // call calls a method of a client with a request built by fill.

@@ -35,6 +35,7 @@ import (
 	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/dataserver"
+	"github.com/mediactl/clustarr/pkg/data/lookup"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
@@ -90,6 +91,14 @@ func Register(mgr ctrl.Manager, store *library.Store, o Options) error {
 		if strings.HasSuffix(gvk.Group, groupSuffix) && !seen[gvk.Group] {
 			seen[gvk.Group] = true
 			groups = append(groups, gvk.Group)
+		}
+	}
+	// The Plex provider's lookups read by these (pkg/data/lookup): a
+	// custom resource's on the manager's cache, a library kind's in the
+	// store's index tables (libindex).
+	for _, i := range lookup.Indexes() {
+		if err := mgr.GetFieldIndexer().IndexField(context.Background(), i.Object, i.Name, i.Extract); err != nil {
+			return fmt.Errorf("data service: the lookup index %s of %s: %w", i.Name, i.Kind(), err)
 		}
 	}
 	layer, err := data.New(data.Options{
