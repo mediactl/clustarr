@@ -101,6 +101,10 @@ const (
 // k8sClient is built once in TestMain and only read afterwards.
 var k8sClient client.Client
 
+// libraryStore is the store k8sClient's library kinds live in: a scenario that
+// asserts what the rows hold (typed columns, index rows) reads it with SQL.
+var libraryStore *library.Store
+
 func TestMain(m *testing.M) {
 	// gate() owns every deferred cleanup, because os.Exit skips defers:
 	// TestMain itself does nothing but translate its verdict into an exit
@@ -158,6 +162,7 @@ func gate() int {
 		return 1
 	}
 	k8sClient = readwrite.NewClient(c, store, false, ownership.DefaultOwner)
+	libraryStore = store
 
 	if err := checkDataDir(); err != nil {
 		fmt.Fprintf(os.Stderr, "e2e: %v\n", err)
