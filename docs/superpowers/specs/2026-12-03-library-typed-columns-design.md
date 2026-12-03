@@ -53,8 +53,8 @@ took a huge performance hit."
   them from the feed with the informers' index functions. They are untouched.
 - The CRD as the kind's schema (`pkg/library/schemas`). A typed column names a CRD path,
   and the migration refuses a path the CRD lacks.
-- The per-kind `.sql` files under `schemas/ddl` are the deleted native layout's. Nothing
-  reads them; they go in phase 1.
+- The per-kind `.sql` files under `schemas/ddl` were the deleted native layout's. Nothing
+  read them; phase 1 removed them.
 
 ## Approaches considered
 
@@ -198,3 +198,47 @@ immutable and a generated column must be.
 - The foreign-key policy, per relationship.
 - Whether an event carries the whole new object or only the changed columns (the relay
   today sends a reference and the version).
+
+## Phase 1, as measured (2026-12-03)
+
+The real migration (`library.Open` with `Migrate`, the embedded schemas, a throwaway
+program) against the phase-0 restore of talos's tables (MediaFile 35,651 rows, Album
+6,897), Postgres 18 in Docker (`shared_buffers` 1 GB). **The workstation was loaded
+(load average 25-33 from other sessions) during every number below**, so they are
+noisier than phase 0's, whose idle-machine baselines were about half as slow.
+
+- **Columns added:** MediaFile 7, Episode 7, Album 5, Book 10, Audiobook 10, Issue 3.
+- **The migration:** the whole `Open` took 14.5 s on the restored dump.
+  - MediaFile's one ALTER: 11.3 s. Album's: 2.7 s.
+  - The empty kinds' ALTERs: under 6 ms each.
+  - A second `Open` sent no ALTER.
+  - Table sizes: MediaFile 174.2 to 180.1 MB (+3%), Album 47.9 to 49.6 MB. The
+    columns are narrower than phase 0's ten, with no path column.
+- **Writes, CPU only.** One session, 4,000 `UPDATE`s of distinct rows in a single
+  `DO` loop, `synchronous_commit` off, alternating typed and plain four times on the
+  same database (the plain state is the same tables with the typed columns dropped,
+  which drops their indexes too; the `_sel_` expression indexes the columns replace
+  are in neither state):
+
+  | | typed (4 runs, µs/write) | plain (4 runs) | added, medians |
+  |---|---|---|---|
+  | MediaFile | 643, 512, 537, 523 | 384, 392, 463, 331 | about 140 µs (min to min 180) |
+  | Album | 506, 557, 722, 378 | 503, 539, 460, 460 | about 50 µs |
+
+  - **MediaFile misses the 100 µs bar** under this load. Its seven columns make every
+    update read `body` and `status` and keep six btrees, four of them over text
+    phases that move rarely.
+  - Album is inside it, but its runs vary 2x.
+  - **To settle it:** repeat on an idle machine; if MediaFile still adds over 100 µs,
+    take `subtitles_phase` and `graft_phase` out of the btree set (their selectors are
+    rare) before phase 2.
+- **pgbench**, 15 s cells, `-c 1`, p50 in µs (two repetitions, A then B; A is before
+  the migration, B after): MediaFile Get 204 and 179 against 203 and 184; Album Get
+  275 and 187 against 255 and 397. The MediaFile Get is unchanged. The Album Get and
+  every pgbench write cell are noise-bound (the same configuration differs by 2x
+  between repetitions); the full per-repetition lines are in the session scratchpad's
+  `typed-phase0/summary.txt` (labels `P1A`, `P1B`, `*_nosync`).
+- **Against the bar:** Get passes (MediaFile; Album undecided under load); the
+  migration passes (14.5 s of 60); the write bar passes for Album and is over for
+  MediaFile by about 40 µs on a loaded machine.
+
