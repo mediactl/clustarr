@@ -30,7 +30,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/activity"
 	"github.com/mediactl/clustarr/pkg/data/cards"
@@ -75,16 +74,19 @@ func activityOf(list pb.ActivityList) (int, bool) {
 	return 0, false
 }
 
-// gathered is one activity's lists, each ordered.
+// gathered is the grab lists, each ordered, and the imported grabs
+// counted beside them.
 type gathered struct {
-	transcodes map[pb.ActivityList][]*pb.TranscodeActivity
-	files      map[pb.ActivityList][]*pb.FileActivity
-	downloads  map[pb.ActivityList][]*pb.DownloadActivity
-	succeeded  int
-	imported   int
+	downloads map[pb.ActivityList][]*pb.DownloadActivity
+	imported  int
 }
 
-// ListActivity implements clustarr.v1.ActivityService.
+// ListActivity implements clustarr.v1.ActivityService. A transcode,
+// subtitles or markers list is a page of SQL over MediaFile's activity
+// columns (derived.*, the typed-columns design's phase 3b): the files the
+// page shows are read, in the list's order, and mapped by pkg/data/activity's
+// rule, and the list's length is counted -- no file a page does not show
+// is read. The grab lists read the items' grabs.
 func (s activityService) ListActivity(ctx context.Context, req *pb.ListActivityRequest) (*pb.ListActivityResponse, error) {
 	asked := map[int]bool{}
 	for _, p := range req.GetLists() {
@@ -97,49 +99,51 @@ func (s activityService) ListActivity(ctx context.Context, req *pb.ListActivityR
 		}
 		asked[act] = true
 	}
-	g := gathered{
-		transcodes: map[pb.ActivityList][]*pb.TranscodeActivity{},
-		files:      map[pb.ActivityList][]*pb.FileActivity{},
-		downloads:  map[pb.ActivityList][]*pb.DownloadActivity{},
-	}
-	if asked[actTranscodes] {
-		if err := s.transcodes(ctx, &g); err != nil {
-			return nil, refusal(err)
-		}
-	}
-	if asked[actSubtitles] {
-		if err := s.fileLists(ctx, &g, []data.Match{{Path: "status.subtitles.phase", Values: activity.SubtitlePhases}}, activity.Subtitles); err != nil {
-			return nil, refusal(err)
-		}
-	}
-	if asked[actMarkers] {
-		video := []data.Match{{Path: "spec.mediaRef.kind", Values: []string{string(commonv1.MediaKindMovie), string(commonv1.MediaKindEpisode)}}}
-		if err := s.fileLists(ctx, &g, video, activity.Markers); err != nil {
-			return nil, refusal(err)
-		}
-	}
+	g := gathered{downloads: map[pb.ActivityList][]*pb.DownloadActivity{}}
 	if asked[actDownloads] {
 		if err := s.downloads(ctx, &g); err != nil {
 			return nil, refusal(err)
 		}
 	}
-	resp := &pb.ListActivityResponse{TranscodesSucceeded: int32(g.succeeded), DownloadsImported: int32(g.imported)} //nolint:gosec // counts
+	resp := &pb.ListActivityResponse{DownloadsImported: int32(g.imported)} //nolint:gosec // a count
+	if asked[actTranscodes] {
+		n, err := s.layer.Count(ctx, mediaFileKind, data.Query{
+			Namespace: s.namespace, Where: []data.Match{{Path: "status.transcode.phase", Values: []string{string(catalogv1.TranscodePhaseSucceeded)}}},
+		})
+		if err != nil {
+			return nil, refusal(err)
+		}
+		resp.TranscodesSucceeded = int32(n) //nolint:gosec // a count
+	}
 	for _, p := range req.GetLists() {
-		page := &pb.ActivityPage{List: p.GetList()}
+		list := p.GetList()
+		page := &pb.ActivityPage{List: list}
 		from, limit := int(p.GetOffset()), int(p.GetLimit())
-		switch act, _ := activityOf(p.GetList()); act {
-		case actTranscodes:
-			rows := g.transcodes[p.GetList()]
-			page.Total, page.Transcodes = int32(len(rows)), window(rows, from, limit) //nolint:gosec // a count
+		var err error
+		switch act, _ := activityOf(list); act {
 		case actDownloads:
-			rows := g.downloads[p.GetList()]
+			rows := g.downloads[list]
 			page.Total, page.Downloads = int32(len(rows)), window(rows, from, limit) //nolint:gosec // a count
-			if err := s.cover(ctx, page.Downloads); err != nil {
-				return nil, refusal(err)
-			}
+			err = s.cover(ctx, page.Downloads)
+		case actTranscodes:
+			page.Total, err = s.filePage(ctx, list, from, limit, func(mf *pb.MediaFile) {
+				if row, _, ok := activity.Transcode(mf); ok {
+					page.Transcodes = append(page.Transcodes, row)
+				}
+			})
 		default:
-			rows := g.files[p.GetList()]
-			page.Total, page.Files = int32(len(rows)), window(rows, from, limit) //nolint:gosec // a count
+			rule := activity.Markers
+			if act == actSubtitles {
+				rule = activity.Subtitles
+			}
+			page.Total, err = s.filePage(ctx, list, from, limit, func(mf *pb.MediaFile) {
+				if row, _, ok := rule(mf); ok {
+					page.Files = append(page.Files, row)
+				}
+			})
+		}
+		if err != nil {
+			return nil, refusal(err)
 		}
 		resp.Lists = append(resp.Lists, page)
 	}
@@ -159,60 +163,81 @@ var fileMask = []string{
 	"spec.path", "spec.mediaRef", "status.probeHash", "status.transcode", "status.subtitles", "status.markers",
 }
 
-// files visits each file in the server's namespace that where picks, cut
-// to fileMask, as its message.
-func (s activityService) files(ctx context.Context, where []data.Match, visit func(*pb.MediaFile)) error {
-	q := data.Query{Namespace: s.namespace, Where: where, Mask: fileMask}
-	_, err := s.layer.List(ctx, mediaFileKind, q, func(o data.Object) error {
+// fileList is what picks a file list's files and when each began, by
+// MediaFile's columns: the SQL twins of pkg/data/activity's Transcode,
+// Subtitles and Markers (pkg/library/typed_derived.go).
+type fileList struct {
+	where []data.Match
+	// since is the path of when each file began, as text: '' for a file
+	// with no time, which sorts first as Go's zero time does.
+	since string
+}
+
+func listOf(path string, values ...string) []data.Match {
+	return []data.Match{{Path: path, Values: values}}
+}
+
+const (
+	transcodePhase = "status.transcode.phase"
+	transcodeSince = "derived.transcodeSince"
+	subtitlesList  = "derived.subtitlesList"
+	subtitlesSince = "derived.subtitlesSince"
+	markersState   = "derived.markersState"
+	markersSince   = "derived.markersSince"
+)
+
+var fileLists = map[pb.ActivityList]fileList{
+	pb.ActivityList_ACTIVITY_LIST_TRANSCODES_RUNNING: {listOf(transcodePhase, string(catalogv1.TranscodePhaseRunning), string(catalogv1.TranscodePhaseSwapping)), transcodeSince},
+	pb.ActivityList_ACTIVITY_LIST_TRANSCODES_PENDING: {listOf(transcodePhase, string(catalogv1.TranscodePhasePending), string(catalogv1.TranscodePhasePlanned), string(catalogv1.TranscodePhaseQueued)), transcodeSince},
+	pb.ActivityList_ACTIVITY_LIST_TRANSCODES_FAILED:  {listOf(transcodePhase, string(catalogv1.TranscodePhaseFailed)), transcodeSince},
+	pb.ActivityList_ACTIVITY_LIST_TRANSCODES_SKIPPED: {listOf(transcodePhase, string(catalogv1.TranscodePhaseSkipped)), transcodeSince},
+
+	pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SEARCHING: {listOf(subtitlesList, "searching"), subtitlesSince},
+	pb.ActivityList_ACTIVITY_LIST_SUBTITLES_WANTED:    {listOf(subtitlesList, "wanted"), subtitlesSince},
+	pb.ActivityList_ACTIVITY_LIST_SUBTITLES_FAILED:    {listOf(subtitlesList, "failed"), subtitlesSince},
+	pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SATISFIED: {listOf(subtitlesList, "satisfied"), subtitlesSince},
+
+	pb.ActivityList_ACTIVITY_LIST_MARKERS_PENDING:   {listOf(markersState, "pending"), markersSince},
+	pb.ActivityList_ACTIVITY_LIST_MARKERS_FOUND:     {listOf(markersState, "found"), markersSince},
+	pb.ActivityList_ACTIVITY_LIST_MARKERS_NOT_FOUND: {listOf(markersState, "none"), markersSince},
+	pb.ActivityList_ACTIVITY_LIST_MARKERS_ERROR:     {listOf(markersState, "error"), markersSince},
+}
+
+// filePage hands row each file of one page of list, from offset, in the
+// list's order -- activity.Order's: the newest first for what has ended,
+// the longest-waiting first otherwise, then by name -- each cut to
+// fileMask, and answers how many files the list holds.
+func (s activityService) filePage(ctx context.Context, list pb.ActivityList, offset, limit int, row func(*pb.MediaFile)) (int32, error) {
+	fl, ok := fileLists[list]
+	if !ok {
+		return 0, status.Errorf(codes.Internal, "list %s has no files", list)
+	}
+	n, err := s.layer.Count(ctx, mediaFileKind, data.Query{Namespace: s.namespace, Where: fl.where})
+	if err != nil {
+		return 0, err
+	}
+	if limit == 0 || int64(offset) >= n {
+		return int32(n), nil //nolint:gosec // a count
+	}
+	// The store pages by its own token; a page at an offset reads the rows
+	// before it by the list's index and passes them by.
+	q := data.Query{
+		Namespace: s.namespace, Where: fl.where, Mask: fileMask, Limit: int64(offset + limit),
+		OrderBy: []data.Order{{Path: fl.since, Descending: activity.NewestFirst(list)}},
+	}
+	seen := 0
+	_, err = s.layer.List(ctx, mediaFileKind, q, func(o data.Object) error {
+		if seen++; seen <= offset {
+			return nil
+		}
 		var mf catalogv1.MediaFile
 		if err := decodeObject(o, &mf); err != nil {
 			return err
 		}
-		visit(mapping.MediaFile(&mf))
+		row(mapping.MediaFile(&mf))
 		return nil
 	})
-	return err
-}
-
-// transcodes gathers the files' transcodes: every phase but Succeeded is
-// listed, Succeeded counted.
-func (s activityService) transcodes(ctx context.Context, g *gathered) error {
-	listed := []string{
-		string(catalogv1.TranscodePhaseRunning), string(catalogv1.TranscodePhaseSwapping), string(catalogv1.TranscodePhasePending),
-		string(catalogv1.TranscodePhasePlanned), string(catalogv1.TranscodePhaseQueued), string(catalogv1.TranscodePhaseFailed),
-		string(catalogv1.TranscodePhaseSkipped),
-	}
-	err := s.files(ctx, []data.Match{{Path: "status.transcode.phase", Values: listed}}, func(mf *pb.MediaFile) {
-		if row, list, ok := activity.Transcode(mf); ok {
-			g.transcodes[list] = append(g.transcodes[list], row)
-		}
-	})
-	if err != nil {
-		return err
-	}
-	for list, rows := range g.transcodes {
-		activity.Order(list, rows, (*pb.TranscodeActivity).GetSince)
-	}
-	n, err := s.layer.Count(ctx, mediaFileKind, data.Query{
-		Namespace: s.namespace, Where: []data.Match{{Path: "status.transcode.phase", Values: []string{string(catalogv1.TranscodePhaseSucceeded)}}},
-	})
-	g.succeeded = int(n)
-	return err
-}
-
-// fileLists gathers the files where picks into the lists of rule.
-func (s activityService) fileLists(ctx context.Context, g *gathered, where []data.Match, rule func(*pb.MediaFile) (*pb.FileActivity, pb.ActivityList, bool)) error {
-	seen := map[pb.ActivityList]bool{}
-	err := s.files(ctx, where, func(mf *pb.MediaFile) {
-		if row, list, ok := rule(mf); ok {
-			g.files[list] = append(g.files[list], row)
-			seen[list] = true
-		}
-	})
-	for list := range seen {
-		activity.Order(list, g.files[list], (*pb.FileActivity).GetSince)
-	}
-	return err
+	return int32(n), err //nolint:gosec // a count
 }
 
 // grabbed is an item that holds grabs, as the grab lists read it.
