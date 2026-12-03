@@ -123,14 +123,16 @@ func TestManagerFieldIndexes(t *testing.T) {
 			".spec.qualityProfileRef", "mediafile.clustarr.io/movie-rootfolder", "remediation.item.download",
 			"remediation.item.searchInFlight", "remediation.item.anime", "remediation.item.mal",
 			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked",
-			// The declared kinds are rows (ADR-0030): the agents' lookups are
-			// the manager's to keep.
+			// The declared kinds are rows (ADR-0030): their requests' indexes
+			// and the agents' lookups are the manager's to keep.
+			"librarydelete.requested", "history.replay.requested", "metadata.refresh.requested",
 			"rssmatcher.clustarr.io/movie-tmdbid", "rssmatcher.clustarr.io/movie-title-year", "rssmatcher.clustarr.io/movie-title",
 		},
 		"Series": {
 			".spec.qualityProfileRef", "mediafile.clustarr.io/series-rootfolder", "remediation.item.download",
 			"remediation.series.seasonSearchInFlight", "remediation.item.anime", "remediation.item.mal",
 			"remediation.item.metadataAsked",
+			"librarydelete.requested", "history.replay.requested", "metadata.refresh.requested",
 			"rssmatcher.clustarr.io/series-tvdbid", "rssmatcher.clustarr.io/series-title-year",
 		},
 		"Episode": {".spec.seriesRef", "librarydelete.parent", "remediation.item.searchInFlight",
@@ -146,11 +148,13 @@ func TestManagerFieldIndexes(t *testing.T) {
 			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked",
 			"history.replay.requested", "metadata.refresh.requested", "rssmatcher.clustarr.io/audiobook-author-title"},
 		"Comic": {"remediation.item.download", "remediation.series.seasonSearchInFlight", "remediation.item.metadataAsked",
-			"rssmatcher.clustarr.io/comic-title"},
+			"librarydelete.requested", "history.replay.requested", "metadata.refresh.requested", "rssmatcher.clustarr.io/comic-title"},
 		"Issue": {".spec.comicRef", "librarydelete.parent", "remediation.item.searchInFlight",
 			"remediation.item.backlog", "remediation.item.backlogOldest", "history.replay.requested", "rssmatcher.clustarr.io/issue-comic-number"},
-		"Artist":      {"remediation.item.metadataAsked", "rssmatcher.clustarr.io/artist-name"},
-		"Author":      {"remediation.item.metadataAsked", "rssmatcher.clustarr.io/author-name"},
+		"Artist": {"remediation.item.metadataAsked", "librarydelete.requested", "history.replay.requested", "metadata.refresh.requested",
+			"rssmatcher.clustarr.io/artist-name"},
+		"Author": {"remediation.item.metadataAsked", "librarydelete.requested", "history.replay.requested", "metadata.refresh.requested",
+			"rssmatcher.clustarr.io/author-name"},
 		"Search":      {"remediation.search.series"},
 		"IPTVChannel": {"livetv.spec.providerRef"},
 	}
