@@ -596,14 +596,10 @@ subjects:
 ---
 {{/* ui's ClusterRole is hand-written and stays hand-written (design plan
      ruling R3): get/list/watch over the catalog, download, index, transcode
-     and subtitle groups, plus exactly the writes ui/actions' actions make
-     themselves (Phase G ruling R2; the searches, the scans and what an item
-     is asked whatever its kind are the manager's writes since ADR-0028) --
-     create on the Add New kinds (movies, series, artists, authors), patch
-     on the ten catalog kinds, and patch on the eight
-     Settings-page kinds (Task G3-4) -- and no update, no delete and no
-     resource whose name ends in "status" anywhere in it. This is a
-     byte-for-byte copy of config/rbac/ui_role.yaml's rules -- see the note
+     and subtitle groups, which the Plex provider and the ui's wiring still
+     read until they read the data service, and no write at all: every write
+     the ui makes is asked of the manager's data service (ADR-0028). This is
+     a byte-for-byte copy of config/rbac/ui_role.yaml's rules -- see the note
      at the top of that file for why it is hand-written. */}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -678,89 +674,6 @@ rules:
   - get
   - list
   - watch
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - artists
-  - authors
-  - comics
-  - movies
-  - series
-  verbs:
-  - create
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - artists
-  - authors
-  - comics
-  - movies
-  - series
-  verbs:
-  - patch
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - importlists
-  - metadataproviders
-  - plexcollections
-  - plexhublayouts
-  - qualityprofiles
-  - rootfolders
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - index.clustarr.io
-  resources:
-  - indexerproxies
-  - indexers
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - download.clustarr.io
-  resources:
-  - downloadclients
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - subtitle.clustarr.io
-  resources:
-  - subtitleprofiles
-  - subtitleproviders
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - transcode.clustarr.io
-  resources:
-  - transcodeprofiles
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - clustarr.io
-  resources:
-  - iptvchannels
-  - iptvproviders
-  verbs:
-  - create
-  - patch
-  - delete
-- apiGroups:
-  - ""
-  resources:
-  - secrets
-  verbs:
-  - create
-  - patch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

@@ -25,7 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/mediactl/clustarr/pkg/k8s"
+	clustarrv1alpha1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/ui/actions"
 )
 
@@ -81,10 +81,10 @@ func (f *fakeWriter) Patch(_ context.Context, obj client.Object, patch client.Pa
 	return f.err
 }
 
-// TestFieldManagerIsK8sManagerUI pins ui/actions' restated field manager to
-// pkg/k8s.ManagerUI. ui/ may not import pkg/k8s (ui/guard_test.go), so this
-// is what stops the two strings drifting apart.
-func TestFieldManagerIsK8sManagerUI(t *testing.T) {
-	require.Equal(t, k8s.ManagerUI.String(), actions.FieldManager)
-	require.True(t, k8s.ManagerUI.Valid())
+// TestTheOriginLabelIsTheManagers pins the origin label the ui reads and
+// its value to the API's, which the data service labels what it makes
+// with.
+func TestTheOriginLabelIsTheManagers(t *testing.T) {
+	require.Equal(t, clustarrv1alpha1.LabelOrigin, actions.LabelOrigin)
+	require.Equal(t, clustarrv1alpha1.OriginUI, actions.OriginUI)
 }

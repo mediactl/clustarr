@@ -150,7 +150,7 @@ func TestDownloadActionsAreAskedOfTheDataServiceAndReadByTheLifecycle(t *testing
 	require.ErrorIs(t, a.RemoveDownload(ctx, "movie", "nothing", "e1", false, false), actions.ErrNotFound)
 	var none *actions.Actions
 	require.ErrorIs(t, none.PauseDownload(ctx, "movie", "heat", "e1", true), actions.ErrNoWriter)
-	require.ErrorIs(t, actions.New(c).ResumeDownload(ctx, "movie", "heat", "e1"), actions.ErrNoWriter, "a cluster writer is not the data service")
+	require.ErrorIs(t, actions.New(actions.Data{}).ResumeDownload(ctx, "movie", "heat", "e1"), actions.ErrNoWriter, "no data service of the kind")
 
 	assert.Equal(t, pb.MediaKind_MEDIA_KIND_AUDIOBOOK, actions.MediaKind("audiobook"))
 	assert.Equal(t, pb.MediaKind_MEDIA_KIND_UNSPECIFIED, actions.MediaKind("film"))

@@ -41,7 +41,7 @@ func dataOf(t *testing.T, c client.Client, ns string) *dataclient.Client {
 // and the data service.
 func acts(t *testing.T, c client.Client, ns string) *actions.Actions {
 	t.Helper()
-	return actions.New(c).WithData(actions.DataOf(dataOf(t, c, ns)))
+	return actions.New(actions.DataOf(dataOf(t, c, ns)))
 }
 
 // withData gives opts the actions and the data service over c, as cmd/ui
@@ -49,6 +49,6 @@ func acts(t *testing.T, c client.Client, ns string) *actions.Actions {
 func withData(t *testing.T, opts ui.Options, c client.Client, ns string) ui.Options {
 	t.Helper()
 	opts.Data = dataOf(t, c, ns)
-	opts.Actions = actions.New(c).WithData(actions.DataOf(opts.Data))
+	opts.Actions = actions.New(actions.DataOf(opts.Data))
 	return opts
 }

@@ -342,12 +342,6 @@ func TestDeletePlexHubLayout(t *testing.T) {
 	assert.Error(t, c.Get(t.Context(), client.ObjectKey{Namespace: hubNS, Name: "movies"}, &got))
 }
 
-func TestGrantsCoverTheHubLayoutWrites(t *testing.T) {
-	for _, verb := range []string{"create", "patch", "delete"} {
-		assert.Contains(t, actions.Grants(), actions.Grant{Group: "catalog.clustarr.io", Resource: "plexhublayouts", Verb: verb})
-	}
-}
-
 func catalogScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	scheme := runtime.NewScheme()

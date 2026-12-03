@@ -536,9 +536,13 @@ seen the write. Each goes when its page reads the service.
   `pkg/plexfilter` under them) build a custom resource's spec from the form: they are
   rewritten over `pb.PlexCollection` and `pb.PlexHubLayout`, about 2,100 lines with the
   two action files, read through the service at the same time.
-- *the generic settings forms*: moved (above). `ui/actions/actions.go` still holds the
-  unused cluster writer, its grants and the RBAC role's write verbs, which go together
-  when the role shrinks.
+- *the generic settings forms*: moved (above). **Done 2026-12-02:** `ui/actions` holds
+  no cluster writer (`actions.New(Data)`; no `Writer`, `Grants` or field manager),
+  cmd/ui builds none (and no store writer, `seenWrites`, is left), and the ui's role
+  (`config/rbac/ui_role.yaml` and the chart's copy) grants reads alone, which
+  `TestUIRoleGrantsOnlyReads` holds; ui/actions imports no API type. The reads go
+  with the Plex provider and the wiring; the ui's database role keeps its grants
+  until the DSN goes.
 
 **Owed with them:** an envtest of the data service's writes on a real apiserver (the
 ui's own, `TestUIManagerNeverOwnsStatus` and the settings one, went with the actions they

@@ -91,8 +91,7 @@ func DataOf(c *dataclient.Client) Data {
 }
 
 // WithData gives the actions their data service. It returns a, or a new
-// Actions when a is nil: an action on the data service needs no cluster
-// writer.
+// Actions when a is nil.
 func (a *Actions) WithData(d Data) *Actions {
 	if a == nil {
 		a = &Actions{}

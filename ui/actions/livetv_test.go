@@ -151,7 +151,7 @@ func TestTheLiveTVPagesWritesAreAskedOfTheDataService(t *testing.T) {
 	require.ErrorIs(t, a.RefreshLiveTV(ctx, "nothing"), actions.ErrNotFound)
 
 	// With no data service there is nothing to ask.
-	for name, none := range map[string]*actions.Actions{"nil": nil, "a cluster writer alone": actions.New(c)} {
+	for name, none := range map[string]*actions.Actions{"nil": nil, "no data service": actions.New(actions.Data{})} {
 		_, err := none.EditChannels(ctx, []actions.ChannelEdit{{Name: "cnn", Generation: 1}})
 		require.ErrorIs(t, err, actions.ErrNoWriter, name)
 		_, err = none.DeleteChannels(ctx, []actions.ChannelRef{{Name: "cnn", Generation: 1}})

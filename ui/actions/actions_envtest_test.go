@@ -20,7 +20,6 @@ package actions_test
 import (
 	"context"
 	"encoding/json"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -32,7 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/pkg/data/dataserver"
 	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
@@ -106,48 +105,9 @@ var itemFixtures = map[mediakind.Kind]func(name, ns string) client.Object{
 
 func meta(name, ns string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: ns} }
 
-// The real-apiserver proof that a write of the ui's never lands on status
-// (ruling R2) is each remaining action's own envtest in this package --
-// config, settings, add -- with the helpers below. The actions that were
-// here (monitor, search, grab, rescan, rename) are asked of the manager's
-// data service (ADR-0028), whose writes are no longer the ui's: the same
-// proof for the service's field manager belongs with pkg/data/dataserver.
-
-// recordingWriter is an actions.Writer over a real client that records the
-// object and verb of every call, so the test can map them to the RBAC
-// resource the apiserver routed them to.
-type recordingWriter struct {
-	c   client.Client
-	mu  sync.Mutex
-	log []writeCall
-}
-
-type writeCall struct {
-	obj  client.Object
-	verb string
-}
-
-func (r *recordingWriter) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
-	r.record(obj, "create")
-	return r.c.Create(ctx, obj, opts...)
-}
-
-func (r *recordingWriter) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
-	r.record(obj, "patch")
-	return r.c.Patch(ctx, obj, patch, opts...)
-}
-
-func (r *recordingWriter) record(obj client.Object, verb string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.log = append(r.log, writeCall{obj: obj, verb: verb})
-}
-
-func (r *recordingWriter) calls() []writeCall {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]writeCall(nil), r.log...)
-}
+// The real-apiserver proof that a write the ui asks of the data service
+// never lands on status is each action's own envtest in this package --
+// config, add -- with the helpers below, over the service's field manager.
 
 func mustGVK(t *testing.T, obj runtime.Object, scheme *runtime.Scheme) schema.GroupVersionKind {
 	t.Helper()
@@ -166,38 +126,12 @@ func getUnstructured(
 	return u
 }
 
-// requireNeverOnStatus is the guard itself: no clustarr-ui managedFields
-// entry is on the status subresource, and none mentions f:status.
+// requireNeverOnStatus is the guard itself: no managedFields entry of the
+// data service's field manager is on the status subresource, and none
+// mentions f:status.
 func requireNeverOnStatus(t *testing.T, obj metav1.Object) {
 	t.Helper()
-	for _, e := range obj.GetManagedFields() {
-		if e.Manager != actions.FieldManager {
-			continue
-		}
-		require.NotEqual(t, "status", e.Subresource,
-			"%s/%s: field manager %s has a managedFields entry on the status subresource -- the UI never "+
-				"writes status (amendment §A3.2, ruling R2)", obj.GetNamespace(), obj.GetName(), e.Manager)
-		require.NotContains(t, fieldsOf(t, e), "f:status",
-			"%s/%s: field manager %s owns a status field", obj.GetNamespace(), obj.GetName(), e.Manager)
-	}
-}
-
-// requireOneUIEntry returns obj's single clustarr-ui entry, which must be on
-// the main resource and be an Update (a create or a merge patch, never an
-// apply).
-func requireOneUIEntry(t *testing.T, obj metav1.Object) metav1.ManagedFieldsEntry {
-	t.Helper()
-	var found []metav1.ManagedFieldsEntry
-	for _, e := range obj.GetManagedFields() {
-		if e.Manager == actions.FieldManager {
-			found = append(found, e)
-		}
-	}
-	require.Len(t, found, 1, "%s/%s: want exactly one %s entry, got %+v",
-		obj.GetNamespace(), obj.GetName(), actions.FieldManager, found)
-	require.Empty(t, found[0].Subresource)
-	require.Equal(t, metav1.ManagedFieldsOperationUpdate, found[0].Operation)
-	return found[0]
+	requireNeverOnStatusOf(t, obj, dataserver.FieldManager)
 }
 
 func requireFieldsContain(t *testing.T, e metav1.ManagedFieldsEntry, path ...string) {

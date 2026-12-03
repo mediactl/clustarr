@@ -47,8 +47,8 @@ import (
 var ErrSecretNotFromUI = fmt.Errorf("%w: the Secret was not created by the UI", ErrInvalid)
 
 // ConfigKind is one kind the Settings page configures: the slug its routes
-// use, its API coordinates and the resource RBAC names it by, whether it is
-// namespaced, and the message the data service carries it in.
+// use, its API coordinates, whether it is namespaced, and the message the
+// data service carries it in.
 type ConfigKind struct {
 	Slug       string
 	Group      string
@@ -103,21 +103,6 @@ func ConfigKindBySlug(slug string) (ConfigKind, bool) {
 		}
 	}
 	return ConfigKind{}, false
-}
-
-// configGrants is [Grants]'s share from this file: create, patch and delete
-// on every settings kind, and create and patch on secrets.
-func configGrants() []Grant {
-	var out []Grant
-	for _, k := range configKinds {
-		for _, verb := range []string{"create", "patch", "delete"} {
-			out = append(out, Grant{Group: k.Group, Resource: k.Resource, Verb: verb})
-		}
-	}
-	return append(out,
-		Grant{Group: "", Resource: "secrets", Verb: "create"},
-		Grant{Group: "", Resource: "secrets", Verb: "patch"},
-	)
 }
 
 // rpc is one of a kind's calls: a request of its own type, made empty, and

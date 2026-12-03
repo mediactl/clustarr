@@ -30,9 +30,7 @@ import (
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/yaml"
 
-	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/test/installtest"
-	"github.com/mediactl/clustarr/ui/actions"
 )
 
 // uiReadVerbs may be granted on any resource ui_role.yaml names, except a
@@ -56,99 +54,6 @@ type uiGrant struct {
 	Group, Resource, Verb string
 }
 
-// uiActionGrants is the complete set of write permissions ui_role.yaml may
-// grant -- and must grant, since each is one the UI's actions (amendment
-// §A3.2 and, for the eight Settings-page patches, Task G3-4's note under
-// ruling R2) still make themselves: patch a catalog kind's spec (the Edit
-// dialog, artwork, the image-set policy), and patch the one or two modest
-// fields each Settings-page kind's edit form submits
-// (ui/actions/settings.go). A search, a scan and what an item is asked
-// whatever its kind are asked of the manager's data service (ADR-0028) and
-// are no grant of the ui's: the list shrinks as the actions move. It is written out here rather than derived from
-// ui/actions so a widening shows up in review as an edit to this list; the
-// test then also holds ui/actions.Grants() to it, so the code's declared
-// needs, this list and the role are one set.
-var uiActionGrants = map[uiGrant]bool{
-	{"catalog.clustarr.io", "artists", "patch"}: true,
-	{"catalog.clustarr.io", "authors", "patch"}: true,
-	{"catalog.clustarr.io", "comics", "patch"}:  true,
-	{"catalog.clustarr.io", "movies", "patch"}:  true,
-	{"catalog.clustarr.io", "series", "patch"}:  true,
-
-	// Add New (docs/superpowers/specs/2026-09-29-add-new-design.md): the
-	// library pages create the four addable kinds -- and, since the
-	// 2026-11-10 non-video libraries design (§9.1), a Comic, an Audiobook
-	// and a standalone Book.
-	{"catalog.clustarr.io", "movies", "create"}:  true,
-	{"catalog.clustarr.io", "series", "create"}:  true,
-	{"catalog.clustarr.io", "artists", "create"}: true,
-	{"catalog.clustarr.io", "authors", "create"}: true,
-	{"catalog.clustarr.io", "comics", "create"}:  true,
-
-	// Task G3-4: the Settings page's edit forms, one patch grant per kind.
-	{"catalog.clustarr.io", "rootfolders", "patch"}:         true,
-	{"catalog.clustarr.io", "qualityprofiles", "patch"}:     true,
-	{"catalog.clustarr.io", "metadataproviders", "patch"}:   true,
-	{"index.clustarr.io", "indexers", "patch"}:              true,
-	{"download.clustarr.io", "downloadclients", "patch"}:    true,
-	{"subtitle.clustarr.io", "subtitleproviders", "patch"}:  true,
-	{"subtitle.clustarr.io", "subtitleprofiles", "patch"}:   true,
-	{"transcode.clustarr.io", "transcodeprofiles", "patch"}: true,
-
-	// Settings CRUD (docs/superpowers/specs/2026-09-24-settings-crud-design.md):
-	// the Settings page creates and deletes the same eight kinds, and writes
-	// -- never reads -- the Secrets their credentials live in.
-	{"catalog.clustarr.io", "rootfolders", "create"}:       true,
-	{"catalog.clustarr.io", "rootfolders", "delete"}:       true,
-	{"catalog.clustarr.io", "qualityprofiles", "create"}:   true,
-	{"catalog.clustarr.io", "qualityprofiles", "delete"}:   true,
-	{"catalog.clustarr.io", "metadataproviders", "create"}: true,
-	{"catalog.clustarr.io", "metadataproviders", "delete"}: true,
-	// the Import Lists page manages ImportLists through the same forms (2026-09-24).
-	{"catalog.clustarr.io", "importlists", "create"}:         true,
-	{"catalog.clustarr.io", "importlists", "patch"}:          true,
-	{"catalog.clustarr.io", "importlists", "delete"}:         true,
-	{"index.clustarr.io", "indexers", "create"}:              true,
-	{"index.clustarr.io", "indexers", "delete"}:              true,
-	{"index.clustarr.io", "indexerproxies", "create"}:        true,
-	{"index.clustarr.io", "indexerproxies", "patch"}:         true,
-	{"index.clustarr.io", "indexerproxies", "delete"}:        true,
-	{"download.clustarr.io", "downloadclients", "create"}:    true,
-	{"download.clustarr.io", "downloadclients", "delete"}:    true,
-	{"subtitle.clustarr.io", "subtitleproviders", "create"}:  true,
-	{"subtitle.clustarr.io", "subtitleproviders", "delete"}:  true,
-	{"subtitle.clustarr.io", "subtitleprofiles", "create"}:   true,
-	{"subtitle.clustarr.io", "subtitleprofiles", "delete"}:   true,
-	{"transcode.clustarr.io", "transcodeprofiles", "create"}: true,
-	{"transcode.clustarr.io", "transcodeprofiles", "delete"}: true,
-	{"", "secrets", "create"}:                                true,
-	{"", "secrets", "patch"}:                                 true,
-
-	// The Live TV section (the direct-tuners and ui design 2026-10-27
-	// §5.2): IPTVProviders through the settings forms, IPTVChannels from
-	// the Channels page, and the provider's refresh annotation (a patch).
-	{"clustarr.io", "iptvproviders", "create"}: true,
-	{"clustarr.io", "iptvproviders", "patch"}:  true,
-	{"clustarr.io", "iptvproviders", "delete"}: true,
-	{"clustarr.io", "iptvchannels", "create"}:  true,
-	{"clustarr.io", "iptvchannels", "patch"}:   true,
-	{"clustarr.io", "iptvchannels", "delete"}:  true,
-
-	// The Collections page (docs/superpowers/specs/2026-11-10-plex-collections-design.md):
-	// PlexCollection spec through ui/actions' typed writes; status is
-	// cluster-plex's alone.
-	{"catalog.clustarr.io", "plexcollections", "create"}: true,
-	{"catalog.clustarr.io", "plexcollections", "patch"}:  true,
-	{"catalog.clustarr.io", "plexcollections", "delete"}: true,
-
-	// The Hubs page (docs/superpowers/specs/2026-11-16-plex-hub-layouts-design.md):
-	// PlexHubLayout spec and its reset annotation through ui/actions'
-	// typed writes; status is cluster-plex's alone.
-	{"catalog.clustarr.io", "plexhublayouts", "create"}: true,
-	{"catalog.clustarr.io", "plexhublayouts", "patch"}:  true,
-	{"catalog.clustarr.io", "plexhublayouts", "delete"}: true,
-}
-
 // uiRoleRule mirrors a ClusterRole rules entry, including the fields no rule
 // here should ever use, so the test can refuse them rather than silently
 // not see them.
@@ -168,7 +73,7 @@ type uiRoleDocument struct {
 	Rules []uiRoleRule `json:"rules"`
 }
 
-// TestUIRoleGrantsOnlyReadsAndActionWrites is D3-4's role guard
+// TestUIRoleGrantsOnlyReads is D3-4's role guard
 // (TestUIRoleGrantsOnlyReadVerbs until Phase G), narrowed by ruling R2
 // (docs/superpowers/plans/2026-09-23-phase-g-parity.md) rather than lifted.
 //
@@ -185,11 +90,9 @@ type uiRoleDocument struct {
 //     anything;
 //   - no wildcard group or resource (a "*" resource matches every
 //     subresource, status included), no resourceNames, no nonResourceURLs;
-//   - every other verb is a read, or a write triple in uiActionGrants;
-//   - every triple in uiActionGrants is granted -- the actions need all of
-//     them;
-//   - uiActionGrants is exactly ui/actions.Grants().
-func TestUIRoleGrantsOnlyReadsAndActionWrites(t *testing.T) {
+//   - every verb is a read: every write the ui makes is asked of the
+//     manager's data service (ADR-0028), so the role holds none.
+func TestUIRoleGrantsOnlyReads(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	require.NoError(t, err)
 
@@ -229,45 +132,16 @@ func TestUIRoleGrantsOnlyReadsAndActionWrites(t *testing.T) {
 					require.False(t, uiNeverVerbs[verb],
 						"config/rbac/ui_role.yaml grants %q on %s/%s. The UI never updates, deletes or "+
 							"escalates: its only writes are the ones ui/actions still makes itself", verb, group, resource)
-					if uiReadVerbs[verb] {
-						continue
-					}
-					require.True(t, uiActionGrants[g],
-						"config/rbac/ui_role.yaml grants write verb %q on %s/%s, which no UI action "+
-							"makes. The UI's writes are exactly uiActionGrants (ruling R2): what "+
-							"ui/actions still writes itself",
+					require.True(t, uiReadVerbs[verb],
+						"config/rbac/ui_role.yaml grants write verb %q on %s/%s. The ui writes nothing to the "+
+							"cluster: every write it makes is asked of the manager's data service (ADR-0028)",
 						verb, group, resource)
 					granted[g] = true
 				}
 			}
 		}
 	}
-
-	for g := range uiActionGrants {
-		require.True(t, granted[g],
-			"config/rbac/ui_role.yaml does not grant %q on %s/%s, which ui/actions needs; the action "+
-				"would pass every envtest (no RBAC there) and be Forbidden in a real cluster",
-			g.Verb, g.Group, g.Resource)
-	}
-
-	// A library kind (ADR-0024) is a row in the library store and no
-	// resource of the apiserver's: the role holds no rule for one, and what
-	// the ui may write there is its database role's to say.
-	declared := map[uiGrant]bool{}
-	for _, g := range actions.Grants() {
-		if !library.IsResource(g.Group, g.Resource) {
-			declared[uiGrant{Group: g.Group, Resource: g.Resource, Verb: g.Verb}] = true
-		}
-	}
-	require.Equal(t, uiActionGrants, declared,
-		"ui/actions.Grants(), less the library kinds, and this test's uiActionGrants disagree: the actions' declared needs "+
-			"of the apiserver, this reviewed list and config/rbac/ui_role.yaml must be one set")
-	for _, g := range actions.Grants() {
-		if library.IsResource(g.Group, g.Resource) {
-			require.NotContainsf(t, string(raw), "- "+g.Resource+"\n",
-				"config/rbac/ui_role.yaml names %s, a library kind: it has no rule in any role", g.Resource)
-		}
-	}
+	require.NotEmpty(t, granted)
 }
 
 // The anchors that bracket ui's ClusterRole rules inside the Helm chart.
@@ -292,7 +166,7 @@ const (
 // charts/clustarr/templates/rbac.yaml, guarded by `{{- if .Values.ui.enabled
 // }}`); this test is what stops that copy drifting from the source of
 // truth in config/rbac/ui_role.yaml the way
-// TestUIRoleGrantsOnlyReadsAndActionWrites checks it in the first place.
+// TestUIRoleGrantsOnlyReads checks it in the first place.
 func TestUIRoleChartMatchesConfig(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	require.NoError(t, err)

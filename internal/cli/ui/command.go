@@ -166,14 +166,14 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		if libraryDSN == "" {
 			libraryDSN = os.Getenv(library.EnvDSN)
 		}
-		reader, waitForSync, acts, closeCluster := buildCluster(ctx, libraryDSN)
+		reader, waitForSync, closeCluster := buildCluster(ctx, libraryDSN)
 		defer closeCluster()
 		// The manager's data service (ADR-0028): what the ui moves onto, an
 		// action and a page at a time, until it holds no client of the
 		// cluster or of the database.
 		data, closeData := buildData(ctx, dataAddress)
 		defer closeData()
-		acts = acts.WithData(actions.DataOf(data))
+		acts := actions.New(actions.DataOf(data))
 		b := buildBus(ctx, natsURL)
 		defer b.close()
 		proj := buildProjection(ctx, data, namespace, projection.WithTranscodeProgress(b.transcode))
