@@ -2187,3 +2187,30 @@ differ. What it left as rules:
     the browser's process tree (`ps` by ppid from the launch's `--class=`
     marker) after scrolling it end to end. Chromium keeps RSS at its peak,
     and raster caches grow with content.
+
+**Users** (owner, 2026-12-02: "Investigate wizarr ... implement the basic
+functionality for managing plex users ... invites, statuses, libraries &
+features enabled for user, ratings available for user for library";
+`docs/superpowers/specs/2026-12-02-plex-users-design.md`). The Plex
+section's **Users** row (`/plex/users`, `ui/users.go`, `views/users.templ`)
+lists PlexUsers (state from status, "Pending" until cluster-plex has read
+the generation; each shared library with the ratings the user sees in it),
+PlexInvites (link, uses of max, state computed from the spec and the users
+that name the invite in `spec.invite`) and PlexSharing's
+`status.unmanaged` (**Manage** opens Invite User filled with the share Plex
+already holds, so a save changes nothing in Plex). With no PlexSharing the
+page offers **Set up** (`Actions.EnsurePlexSharing`, named `plex`). Every
+read and write is the data service's (`PlexUserService`, `PlexInviteService`,
+`PlexSharingService`; ADR-0028). The
+user, invite and defaults editors are pages saved by a form post, as the
+Collections editor; their share section (`views.ShareSection`) redraws on
+any change (`POST /plex/share`, nothing written) so each library's line
+strikes the ratings the type's rule hides. Plex filters a library *type*,
+not a library, and the editor says so. **`/join/{code}` is the one page
+meant for people outside**: its own minimal HTML (no Shell, no sidebar),
+`Cache-Control: no-store`, joins serialised and paced (`joinGate`, 10 then
+one per 3 s) so two people cannot take an invite's last use; the ingress
+must expose `/join/` and `/static/` without its authentication. No Plex
+sign-in yet: the invitee names an account and accepts Plex's invitation in
+Plex. Built 2026-12-02 with cluster-plex's `pkg/plex/users`; not deployed,
+not run against plex.tv.

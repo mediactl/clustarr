@@ -110,7 +110,8 @@ Full text and guard tests: `docs/claude/invariants.md`.
 - **The manager is the only writer of every CR and Secret** (ADR-0019). Agents,
   markers, transcode pods and the Live TV executor write no Kubernetes object; a worker answers in a
   record (`pkg/records`, compare-and-swap) or on the intake streams. Exceptions:
-  PlexCollection status + finalizer and PlexHubLayout status are cluster-plex's.
+  PlexCollection and PlexUser status + finalizer, PlexHubLayout and
+  PlexSharing status are cluster-plex's.
 - **One controller-writer per resource.** MediaFile is split spec (import) versus
   status (`catalog`, through the remediation loop), each under its own field manager.
 - **All status writes go through `pkg/k8s.PatchStatus`** (server-side apply, named

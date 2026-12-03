@@ -600,3 +600,795 @@ var PlexHubLayoutService_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "clustarr/v1/plex.proto",
 }
+
+const (
+	PlexUserService_GetPlexUser_FullMethodName    = "/clustarr.v1.PlexUserService/GetPlexUser"
+	PlexUserService_ListPlexUsers_FullMethodName  = "/clustarr.v1.PlexUserService/ListPlexUsers"
+	PlexUserService_CreatePlexUser_FullMethodName = "/clustarr.v1.PlexUserService/CreatePlexUser"
+	PlexUserService_UpdatePlexUser_FullMethodName = "/clustarr.v1.PlexUserService/UpdatePlexUser"
+	PlexUserService_DeletePlexUser_FullMethodName = "/clustarr.v1.PlexUserService/DeletePlexUser"
+)
+
+// PlexUserServiceClient is the client API for PlexUserService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// PlexUserService is the people the Plex server is shared with
+// (docs/superpowers/specs/2026-12-02-plex-users-design.md): a user's
+// account and share are its settings; cluster-plex writes its state.
+type PlexUserServiceClient interface {
+	GetPlexUser(ctx context.Context, in *GetPlexUserRequest, opts ...grpc.CallOption) (*PlexUser, error)
+	ListPlexUsers(ctx context.Context, in *ListPlexUsersRequest, opts ...grpc.CallOption) (*ListPlexUsersResponse, error)
+	CreatePlexUser(ctx context.Context, in *CreatePlexUserRequest, opts ...grpc.CallOption) (*PlexUser, error)
+	// UpdatePlexUser replaces the settings the mask names, held to the
+	// generation the message carries.
+	UpdatePlexUser(ctx context.Context, in *UpdatePlexUserRequest, opts ...grpc.CallOption) (*PlexUser, error)
+	// DeletePlexUser removes the user; cluster-plex's finalizer takes the
+	// share away first.
+	DeletePlexUser(ctx context.Context, in *DeletePlexUserRequest, opts ...grpc.CallOption) (*DeletePlexUserResponse, error)
+}
+
+type plexUserServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewPlexUserServiceClient(cc grpc.ClientConnInterface) PlexUserServiceClient {
+	return &plexUserServiceClient{cc}
+}
+
+func (c *plexUserServiceClient) GetPlexUser(ctx context.Context, in *GetPlexUserRequest, opts ...grpc.CallOption) (*PlexUser, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlexUser)
+	err := c.cc.Invoke(ctx, PlexUserService_GetPlexUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexUserServiceClient) ListPlexUsers(ctx context.Context, in *ListPlexUsersRequest, opts ...grpc.CallOption) (*ListPlexUsersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPlexUsersResponse)
+	err := c.cc.Invoke(ctx, PlexUserService_ListPlexUsers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexUserServiceClient) CreatePlexUser(ctx context.Context, in *CreatePlexUserRequest, opts ...grpc.CallOption) (*PlexUser, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlexUser)
+	err := c.cc.Invoke(ctx, PlexUserService_CreatePlexUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexUserServiceClient) UpdatePlexUser(ctx context.Context, in *UpdatePlexUserRequest, opts ...grpc.CallOption) (*PlexUser, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlexUser)
+	err := c.cc.Invoke(ctx, PlexUserService_UpdatePlexUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexUserServiceClient) DeletePlexUser(ctx context.Context, in *DeletePlexUserRequest, opts ...grpc.CallOption) (*DeletePlexUserResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeletePlexUserResponse)
+	err := c.cc.Invoke(ctx, PlexUserService_DeletePlexUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PlexUserServiceServer is the server API for PlexUserService service.
+// All implementations must embed UnimplementedPlexUserServiceServer
+// for forward compatibility.
+//
+// PlexUserService is the people the Plex server is shared with
+// (docs/superpowers/specs/2026-12-02-plex-users-design.md): a user's
+// account and share are its settings; cluster-plex writes its state.
+type PlexUserServiceServer interface {
+	GetPlexUser(context.Context, *GetPlexUserRequest) (*PlexUser, error)
+	ListPlexUsers(context.Context, *ListPlexUsersRequest) (*ListPlexUsersResponse, error)
+	CreatePlexUser(context.Context, *CreatePlexUserRequest) (*PlexUser, error)
+	// UpdatePlexUser replaces the settings the mask names, held to the
+	// generation the message carries.
+	UpdatePlexUser(context.Context, *UpdatePlexUserRequest) (*PlexUser, error)
+	// DeletePlexUser removes the user; cluster-plex's finalizer takes the
+	// share away first.
+	DeletePlexUser(context.Context, *DeletePlexUserRequest) (*DeletePlexUserResponse, error)
+	mustEmbedUnimplementedPlexUserServiceServer()
+}
+
+// UnimplementedPlexUserServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedPlexUserServiceServer struct{}
+
+func (UnimplementedPlexUserServiceServer) GetPlexUser(context.Context, *GetPlexUserRequest) (*PlexUser, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPlexUser not implemented")
+}
+func (UnimplementedPlexUserServiceServer) ListPlexUsers(context.Context, *ListPlexUsersRequest) (*ListPlexUsersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPlexUsers not implemented")
+}
+func (UnimplementedPlexUserServiceServer) CreatePlexUser(context.Context, *CreatePlexUserRequest) (*PlexUser, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreatePlexUser not implemented")
+}
+func (UnimplementedPlexUserServiceServer) UpdatePlexUser(context.Context, *UpdatePlexUserRequest) (*PlexUser, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdatePlexUser not implemented")
+}
+func (UnimplementedPlexUserServiceServer) DeletePlexUser(context.Context, *DeletePlexUserRequest) (*DeletePlexUserResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeletePlexUser not implemented")
+}
+func (UnimplementedPlexUserServiceServer) mustEmbedUnimplementedPlexUserServiceServer() {}
+func (UnimplementedPlexUserServiceServer) testEmbeddedByValue()                         {}
+
+// UnsafePlexUserServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to PlexUserServiceServer will
+// result in compilation errors.
+type UnsafePlexUserServiceServer interface {
+	mustEmbedUnimplementedPlexUserServiceServer()
+}
+
+func RegisterPlexUserServiceServer(s grpc.ServiceRegistrar, srv PlexUserServiceServer) {
+	// If the following call panics, it indicates UnimplementedPlexUserServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&PlexUserService_ServiceDesc, srv)
+}
+
+func _PlexUserService_GetPlexUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPlexUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexUserServiceServer).GetPlexUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexUserService_GetPlexUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexUserServiceServer).GetPlexUser(ctx, req.(*GetPlexUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexUserService_ListPlexUsers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPlexUsersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexUserServiceServer).ListPlexUsers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexUserService_ListPlexUsers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexUserServiceServer).ListPlexUsers(ctx, req.(*ListPlexUsersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexUserService_CreatePlexUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreatePlexUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexUserServiceServer).CreatePlexUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexUserService_CreatePlexUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexUserServiceServer).CreatePlexUser(ctx, req.(*CreatePlexUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexUserService_UpdatePlexUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdatePlexUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexUserServiceServer).UpdatePlexUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexUserService_UpdatePlexUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexUserServiceServer).UpdatePlexUser(ctx, req.(*UpdatePlexUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexUserService_DeletePlexUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeletePlexUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexUserServiceServer).DeletePlexUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexUserService_DeletePlexUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexUserServiceServer).DeletePlexUser(ctx, req.(*DeletePlexUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// PlexUserService_ServiceDesc is the grpc.ServiceDesc for PlexUserService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var PlexUserService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "clustarr.v1.PlexUserService",
+	HandlerType: (*PlexUserServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetPlexUser",
+			Handler:    _PlexUserService_GetPlexUser_Handler,
+		},
+		{
+			MethodName: "ListPlexUsers",
+			Handler:    _PlexUserService_ListPlexUsers_Handler,
+		},
+		{
+			MethodName: "CreatePlexUser",
+			Handler:    _PlexUserService_CreatePlexUser_Handler,
+		},
+		{
+			MethodName: "UpdatePlexUser",
+			Handler:    _PlexUserService_UpdatePlexUser_Handler,
+		},
+		{
+			MethodName: "DeletePlexUser",
+			Handler:    _PlexUserService_DeletePlexUser_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "clustarr/v1/plex.proto",
+}
+
+const (
+	PlexInviteService_GetPlexInvite_FullMethodName    = "/clustarr.v1.PlexInviteService/GetPlexInvite"
+	PlexInviteService_ListPlexInvites_FullMethodName  = "/clustarr.v1.PlexInviteService/ListPlexInvites"
+	PlexInviteService_CreatePlexInvite_FullMethodName = "/clustarr.v1.PlexInviteService/CreatePlexInvite"
+	PlexInviteService_UpdatePlexInvite_FullMethodName = "/clustarr.v1.PlexInviteService/UpdatePlexInvite"
+	PlexInviteService_DeletePlexInvite_FullMethodName = "/clustarr.v1.PlexInviteService/DeletePlexInvite"
+)
+
+// PlexInviteServiceClient is the client API for PlexInviteService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// PlexInviteService is the invitation links. An invite has no state: its
+// uses are the users that name it.
+type PlexInviteServiceClient interface {
+	GetPlexInvite(ctx context.Context, in *GetPlexInviteRequest, opts ...grpc.CallOption) (*PlexInvite, error)
+	ListPlexInvites(ctx context.Context, in *ListPlexInvitesRequest, opts ...grpc.CallOption) (*ListPlexInvitesResponse, error)
+	CreatePlexInvite(ctx context.Context, in *CreatePlexInviteRequest, opts ...grpc.CallOption) (*PlexInvite, error)
+	UpdatePlexInvite(ctx context.Context, in *UpdatePlexInviteRequest, opts ...grpc.CallOption) (*PlexInvite, error)
+	DeletePlexInvite(ctx context.Context, in *DeletePlexInviteRequest, opts ...grpc.CallOption) (*DeletePlexInviteResponse, error)
+}
+
+type plexInviteServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewPlexInviteServiceClient(cc grpc.ClientConnInterface) PlexInviteServiceClient {
+	return &plexInviteServiceClient{cc}
+}
+
+func (c *plexInviteServiceClient) GetPlexInvite(ctx context.Context, in *GetPlexInviteRequest, opts ...grpc.CallOption) (*PlexInvite, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlexInvite)
+	err := c.cc.Invoke(ctx, PlexInviteService_GetPlexInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexInviteServiceClient) ListPlexInvites(ctx context.Context, in *ListPlexInvitesRequest, opts ...grpc.CallOption) (*ListPlexInvitesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPlexInvitesResponse)
+	err := c.cc.Invoke(ctx, PlexInviteService_ListPlexInvites_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexInviteServiceClient) CreatePlexInvite(ctx context.Context, in *CreatePlexInviteRequest, opts ...grpc.CallOption) (*PlexInvite, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlexInvite)
+	err := c.cc.Invoke(ctx, PlexInviteService_CreatePlexInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexInviteServiceClient) UpdatePlexInvite(ctx context.Context, in *UpdatePlexInviteRequest, opts ...grpc.CallOption) (*PlexInvite, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlexInvite)
+	err := c.cc.Invoke(ctx, PlexInviteService_UpdatePlexInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexInviteServiceClient) DeletePlexInvite(ctx context.Context, in *DeletePlexInviteRequest, opts ...grpc.CallOption) (*DeletePlexInviteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeletePlexInviteResponse)
+	err := c.cc.Invoke(ctx, PlexInviteService_DeletePlexInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PlexInviteServiceServer is the server API for PlexInviteService service.
+// All implementations must embed UnimplementedPlexInviteServiceServer
+// for forward compatibility.
+//
+// PlexInviteService is the invitation links. An invite has no state: its
+// uses are the users that name it.
+type PlexInviteServiceServer interface {
+	GetPlexInvite(context.Context, *GetPlexInviteRequest) (*PlexInvite, error)
+	ListPlexInvites(context.Context, *ListPlexInvitesRequest) (*ListPlexInvitesResponse, error)
+	CreatePlexInvite(context.Context, *CreatePlexInviteRequest) (*PlexInvite, error)
+	UpdatePlexInvite(context.Context, *UpdatePlexInviteRequest) (*PlexInvite, error)
+	DeletePlexInvite(context.Context, *DeletePlexInviteRequest) (*DeletePlexInviteResponse, error)
+	mustEmbedUnimplementedPlexInviteServiceServer()
+}
+
+// UnimplementedPlexInviteServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedPlexInviteServiceServer struct{}
+
+func (UnimplementedPlexInviteServiceServer) GetPlexInvite(context.Context, *GetPlexInviteRequest) (*PlexInvite, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPlexInvite not implemented")
+}
+func (UnimplementedPlexInviteServiceServer) ListPlexInvites(context.Context, *ListPlexInvitesRequest) (*ListPlexInvitesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPlexInvites not implemented")
+}
+func (UnimplementedPlexInviteServiceServer) CreatePlexInvite(context.Context, *CreatePlexInviteRequest) (*PlexInvite, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreatePlexInvite not implemented")
+}
+func (UnimplementedPlexInviteServiceServer) UpdatePlexInvite(context.Context, *UpdatePlexInviteRequest) (*PlexInvite, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdatePlexInvite not implemented")
+}
+func (UnimplementedPlexInviteServiceServer) DeletePlexInvite(context.Context, *DeletePlexInviteRequest) (*DeletePlexInviteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeletePlexInvite not implemented")
+}
+func (UnimplementedPlexInviteServiceServer) mustEmbedUnimplementedPlexInviteServiceServer() {}
+func (UnimplementedPlexInviteServiceServer) testEmbeddedByValue()                           {}
+
+// UnsafePlexInviteServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to PlexInviteServiceServer will
+// result in compilation errors.
+type UnsafePlexInviteServiceServer interface {
+	mustEmbedUnimplementedPlexInviteServiceServer()
+}
+
+func RegisterPlexInviteServiceServer(s grpc.ServiceRegistrar, srv PlexInviteServiceServer) {
+	// If the following call panics, it indicates UnimplementedPlexInviteServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&PlexInviteService_ServiceDesc, srv)
+}
+
+func _PlexInviteService_GetPlexInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPlexInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexInviteServiceServer).GetPlexInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexInviteService_GetPlexInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexInviteServiceServer).GetPlexInvite(ctx, req.(*GetPlexInviteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexInviteService_ListPlexInvites_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPlexInvitesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexInviteServiceServer).ListPlexInvites(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexInviteService_ListPlexInvites_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexInviteServiceServer).ListPlexInvites(ctx, req.(*ListPlexInvitesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexInviteService_CreatePlexInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreatePlexInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexInviteServiceServer).CreatePlexInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexInviteService_CreatePlexInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexInviteServiceServer).CreatePlexInvite(ctx, req.(*CreatePlexInviteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexInviteService_UpdatePlexInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdatePlexInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexInviteServiceServer).UpdatePlexInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexInviteService_UpdatePlexInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexInviteServiceServer).UpdatePlexInvite(ctx, req.(*UpdatePlexInviteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexInviteService_DeletePlexInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeletePlexInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexInviteServiceServer).DeletePlexInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexInviteService_DeletePlexInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexInviteServiceServer).DeletePlexInvite(ctx, req.(*DeletePlexInviteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// PlexInviteService_ServiceDesc is the grpc.ServiceDesc for PlexInviteService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var PlexInviteService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "clustarr.v1.PlexInviteService",
+	HandlerType: (*PlexInviteServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetPlexInvite",
+			Handler:    _PlexInviteService_GetPlexInvite_Handler,
+		},
+		{
+			MethodName: "ListPlexInvites",
+			Handler:    _PlexInviteService_ListPlexInvites_Handler,
+		},
+		{
+			MethodName: "CreatePlexInvite",
+			Handler:    _PlexInviteService_CreatePlexInvite_Handler,
+		},
+		{
+			MethodName: "UpdatePlexInvite",
+			Handler:    _PlexInviteService_UpdatePlexInvite_Handler,
+		},
+		{
+			MethodName: "DeletePlexInvite",
+			Handler:    _PlexInviteService_DeletePlexInvite_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "clustarr/v1/plex.proto",
+}
+
+const (
+	PlexSharingService_GetPlexSharing_FullMethodName    = "/clustarr.v1.PlexSharingService/GetPlexSharing"
+	PlexSharingService_ListPlexSharings_FullMethodName  = "/clustarr.v1.PlexSharingService/ListPlexSharings"
+	PlexSharingService_CreatePlexSharing_FullMethodName = "/clustarr.v1.PlexSharingService/CreatePlexSharing"
+	PlexSharingService_UpdatePlexSharing_FullMethodName = "/clustarr.v1.PlexSharingService/UpdatePlexSharing"
+	PlexSharingService_DeletePlexSharing_FullMethodName = "/clustarr.v1.PlexSharingService/DeletePlexSharing"
+)
+
+// PlexSharingServiceClient is the client API for PlexSharingService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// PlexSharingService is the server's sharing: the defaults a new user is
+// offered, and what cluster-plex read of the server's libraries and of the
+// shares clustarr does not manage.
+type PlexSharingServiceClient interface {
+	GetPlexSharing(ctx context.Context, in *GetPlexSharingRequest, opts ...grpc.CallOption) (*PlexSharing, error)
+	ListPlexSharings(ctx context.Context, in *ListPlexSharingsRequest, opts ...grpc.CallOption) (*ListPlexSharingsResponse, error)
+	CreatePlexSharing(ctx context.Context, in *CreatePlexSharingRequest, opts ...grpc.CallOption) (*PlexSharing, error)
+	UpdatePlexSharing(ctx context.Context, in *UpdatePlexSharingRequest, opts ...grpc.CallOption) (*PlexSharing, error)
+	DeletePlexSharing(ctx context.Context, in *DeletePlexSharingRequest, opts ...grpc.CallOption) (*DeletePlexSharingResponse, error)
+}
+
+type plexSharingServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewPlexSharingServiceClient(cc grpc.ClientConnInterface) PlexSharingServiceClient {
+	return &plexSharingServiceClient{cc}
+}
+
+func (c *plexSharingServiceClient) GetPlexSharing(ctx context.Context, in *GetPlexSharingRequest, opts ...grpc.CallOption) (*PlexSharing, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlexSharing)
+	err := c.cc.Invoke(ctx, PlexSharingService_GetPlexSharing_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexSharingServiceClient) ListPlexSharings(ctx context.Context, in *ListPlexSharingsRequest, opts ...grpc.CallOption) (*ListPlexSharingsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPlexSharingsResponse)
+	err := c.cc.Invoke(ctx, PlexSharingService_ListPlexSharings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexSharingServiceClient) CreatePlexSharing(ctx context.Context, in *CreatePlexSharingRequest, opts ...grpc.CallOption) (*PlexSharing, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlexSharing)
+	err := c.cc.Invoke(ctx, PlexSharingService_CreatePlexSharing_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexSharingServiceClient) UpdatePlexSharing(ctx context.Context, in *UpdatePlexSharingRequest, opts ...grpc.CallOption) (*PlexSharing, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlexSharing)
+	err := c.cc.Invoke(ctx, PlexSharingService_UpdatePlexSharing_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexSharingServiceClient) DeletePlexSharing(ctx context.Context, in *DeletePlexSharingRequest, opts ...grpc.CallOption) (*DeletePlexSharingResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeletePlexSharingResponse)
+	err := c.cc.Invoke(ctx, PlexSharingService_DeletePlexSharing_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PlexSharingServiceServer is the server API for PlexSharingService service.
+// All implementations must embed UnimplementedPlexSharingServiceServer
+// for forward compatibility.
+//
+// PlexSharingService is the server's sharing: the defaults a new user is
+// offered, and what cluster-plex read of the server's libraries and of the
+// shares clustarr does not manage.
+type PlexSharingServiceServer interface {
+	GetPlexSharing(context.Context, *GetPlexSharingRequest) (*PlexSharing, error)
+	ListPlexSharings(context.Context, *ListPlexSharingsRequest) (*ListPlexSharingsResponse, error)
+	CreatePlexSharing(context.Context, *CreatePlexSharingRequest) (*PlexSharing, error)
+	UpdatePlexSharing(context.Context, *UpdatePlexSharingRequest) (*PlexSharing, error)
+	DeletePlexSharing(context.Context, *DeletePlexSharingRequest) (*DeletePlexSharingResponse, error)
+	mustEmbedUnimplementedPlexSharingServiceServer()
+}
+
+// UnimplementedPlexSharingServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedPlexSharingServiceServer struct{}
+
+func (UnimplementedPlexSharingServiceServer) GetPlexSharing(context.Context, *GetPlexSharingRequest) (*PlexSharing, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPlexSharing not implemented")
+}
+func (UnimplementedPlexSharingServiceServer) ListPlexSharings(context.Context, *ListPlexSharingsRequest) (*ListPlexSharingsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPlexSharings not implemented")
+}
+func (UnimplementedPlexSharingServiceServer) CreatePlexSharing(context.Context, *CreatePlexSharingRequest) (*PlexSharing, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreatePlexSharing not implemented")
+}
+func (UnimplementedPlexSharingServiceServer) UpdatePlexSharing(context.Context, *UpdatePlexSharingRequest) (*PlexSharing, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdatePlexSharing not implemented")
+}
+func (UnimplementedPlexSharingServiceServer) DeletePlexSharing(context.Context, *DeletePlexSharingRequest) (*DeletePlexSharingResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeletePlexSharing not implemented")
+}
+func (UnimplementedPlexSharingServiceServer) mustEmbedUnimplementedPlexSharingServiceServer() {}
+func (UnimplementedPlexSharingServiceServer) testEmbeddedByValue()                            {}
+
+// UnsafePlexSharingServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to PlexSharingServiceServer will
+// result in compilation errors.
+type UnsafePlexSharingServiceServer interface {
+	mustEmbedUnimplementedPlexSharingServiceServer()
+}
+
+func RegisterPlexSharingServiceServer(s grpc.ServiceRegistrar, srv PlexSharingServiceServer) {
+	// If the following call panics, it indicates UnimplementedPlexSharingServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&PlexSharingService_ServiceDesc, srv)
+}
+
+func _PlexSharingService_GetPlexSharing_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPlexSharingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexSharingServiceServer).GetPlexSharing(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexSharingService_GetPlexSharing_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexSharingServiceServer).GetPlexSharing(ctx, req.(*GetPlexSharingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexSharingService_ListPlexSharings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPlexSharingsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexSharingServiceServer).ListPlexSharings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexSharingService_ListPlexSharings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexSharingServiceServer).ListPlexSharings(ctx, req.(*ListPlexSharingsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexSharingService_CreatePlexSharing_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreatePlexSharingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexSharingServiceServer).CreatePlexSharing(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexSharingService_CreatePlexSharing_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexSharingServiceServer).CreatePlexSharing(ctx, req.(*CreatePlexSharingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexSharingService_UpdatePlexSharing_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdatePlexSharingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexSharingServiceServer).UpdatePlexSharing(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexSharingService_UpdatePlexSharing_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexSharingServiceServer).UpdatePlexSharing(ctx, req.(*UpdatePlexSharingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexSharingService_DeletePlexSharing_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeletePlexSharingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexSharingServiceServer).DeletePlexSharing(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexSharingService_DeletePlexSharing_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexSharingServiceServer).DeletePlexSharing(ctx, req.(*DeletePlexSharingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// PlexSharingService_ServiceDesc is the grpc.ServiceDesc for PlexSharingService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var PlexSharingService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "clustarr.v1.PlexSharingService",
+	HandlerType: (*PlexSharingServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetPlexSharing",
+			Handler:    _PlexSharingService_GetPlexSharing_Handler,
+		},
+		{
+			MethodName: "ListPlexSharings",
+			Handler:    _PlexSharingService_ListPlexSharings_Handler,
+		},
+		{
+			MethodName: "CreatePlexSharing",
+			Handler:    _PlexSharingService_CreatePlexSharing_Handler,
+		},
+		{
+			MethodName: "UpdatePlexSharing",
+			Handler:    _PlexSharingService_UpdatePlexSharing_Handler,
+		},
+		{
+			MethodName: "DeletePlexSharing",
+			Handler:    _PlexSharingService_DeletePlexSharing_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "clustarr/v1/plex.proto",
+}

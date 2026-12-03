@@ -84,6 +84,9 @@ enum ResourceKind {
   RESOURCE_KIND_PLEX_HUB_LAYOUT = 30;
   RESOURCE_KIND_IPTV_PROVIDER = 31;
   RESOURCE_KIND_IPTV_CHANNEL = 32;
+  RESOURCE_KIND_PLEX_USER = 33;
+  RESOURCE_KIND_PLEX_INVITE = 34;
+  RESOURCE_KIND_PLEX_SHARING = 35;
 }
 
 enum EventType {
@@ -147,5 +150,8 @@ message Event {
     PlexHubLayout plex_hub_layout = 39;
     IptvProvider iptv_provider = 40;
     IptvChannel iptv_channel = 41;
+    PlexUser plex_user = 42;
+    PlexInvite plex_invite = 43;
+    PlexSharing plex_sharing = 44;
   }
 }

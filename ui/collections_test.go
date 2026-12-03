@@ -109,6 +109,13 @@ func refUP() catalogv1.PlexCollectionSpec {
 // textareas, in document order.
 func editorValues(t *testing.T, body string) url.Values {
 	t.Helper()
+	return formValues(t, body, "collection-editor")
+}
+
+// formValues is what the browser posts from the form with id in body: its
+// named inputs, ticked boxes and textareas.
+func formValues(t *testing.T, body, id string) url.Values {
+	t.Helper()
 	doc, err := xhtml.Parse(strings.NewReader(body))
 	require.NoError(t, err)
 	attr := func(n *xhtml.Node, k string) (string, bool) {
@@ -126,7 +133,7 @@ func editorValues(t *testing.T, body string) url.Values {
 			return
 		}
 		if n.Type == xhtml.ElementNode && n.Data == "form" {
-			if id, _ := attr(n, "id"); id == "collection-editor" {
+			if got, _ := attr(n, "id"); got == id {
 				form = n
 				return
 			}
@@ -136,7 +143,7 @@ func editorValues(t *testing.T, body string) url.Values {
 		}
 	}
 	find(doc)
-	require.NotNil(t, form, "no #collection-editor form in the page")
+	require.NotNil(t, form, "no #%s form in the page", id)
 	out := url.Values{}
 	var walk func(*xhtml.Node)
 	walk = func(n *xhtml.Node) {

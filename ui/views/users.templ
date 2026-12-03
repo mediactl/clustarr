@@ -1,0 +1,719 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package views
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/mediactl/clustarr/ui/components/alert"
+	"github.com/mediactl/clustarr/ui/components/badge"
+	"github.com/mediactl/clustarr/ui/components/button"
+	"github.com/mediactl/clustarr/ui/components/checkbox"
+	"github.com/mediactl/clustarr/ui/components/field"
+	"github.com/mediactl/clustarr/ui/components/icon"
+	"github.com/mediactl/clustarr/ui/components/input"
+	"github.com/mediactl/clustarr/ui/components/item"
+	selectcomp "github.com/mediactl/clustarr/ui/components/select"
+	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
+)
+
+// The Users page (docs/superpowers/specs/2026-12-02-plex-users-design.md):
+// the Plex server's users, invite links and the Plex users no PlexUser
+// declares, and their editors. Each editor is a page of its own, saved by
+// a plain form post, as the Collections editor is; its share section is
+// redrawn on a change (POST /plex/share) so each library's line shows the
+// ratings the rule leaves.
+
+templ usersShell(title string) {
+	@Shell(Chrome{Title: title, Nav: UsersPath, Crumbs: usersCrumbs(title)}) {
+		@ActionStatusRegion()
+		{ children... }
+	}
+}
+
+templ Users(p UsersPage) {
+	@usersShell("Users") {
+		<div data-page-header class="mb-(--lead-gap) flex flex-wrap items-end justify-between gap-3">
+			<h1>Users</h1>
+			if !p.SharingMissing {
+				<div data-page-head-actions class="flex flex-wrap gap-2">
+					@button.Button(button.Props{Href: "/plex/users/defaults", Variant: button.VariantGhost, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "sharing-defaults"}}) {
+						Defaults
+					}
+					@button.Button(button.Props{Href: "/plex/invites/new", Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "new-invite"}}) {
+						@icon.Icon("link")()
+						New invite link
+					}
+					@button.Button(button.Props{Href: "/plex/users/new", Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "invite-user"}}) {
+						@icon.Icon("user-plus")()
+						Invite user
+					}
+				</div>
+			}
+		</div>
+		if p.SharingMissing {
+			@emptyState("users", "Plex sharing is not set up", "Set up creates the PlexSharing cluster-plex reports the server's libraries and users into; invites and users follow.", templ.Attributes{"data-sharing-missing": true})
+			<form method="post" action="/plex/users/setup" class="flex justify-center">
+				@button.Button(button.Props{Type: button.TypeSubmit, Attributes: templ.Attributes{"data-action": "sharing-setup"}}) {
+					Set up
+				}
+			</form>
+		} else {
+			<div class="space-y-10">
+				<p class="text-subheadline text-label-2" data-sharing-server>
+					if p.Server != "" {
+						{ p.Server }
+					} else {
+						Waiting for cluster-plex to read the server
+					}
+					if p.SyncReason != "" {
+						<span>· </span>
+						@badge.Badge(badge.Props{Variant: syncedVariant(p.Synced), Attributes: templ.Attributes{"data-synced": p.SyncReason, "title": p.SyncMessage}}) {
+							{ p.SyncReason }
+						}
+					}
+					if p.LastSynced != "" {
+						<span>· read { p.LastSynced }</span>
+					}
+				</p>
+				<section data-users-section="users" class="space-y-3">
+					<h2 data-group-header>Users</h2>
+					if len(p.Users) == 0 {
+						@emptyNote("No users yet. Invite one by their Plex account, or send an invite link.", "", templ.Attributes{"data-users-empty": true})
+					} else {
+						@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
+							for _, u := range p.Users {
+								@userRow(u)
+							}
+						}
+					}
+				</section>
+				<section data-users-section="invites" class="space-y-3">
+					<h2 data-group-header>Invite links</h2>
+					if len(p.Invites) == 0 {
+						@emptyNote("No invite links. A link lets whoever opens it join with their Plex account.", "", templ.Attributes{"data-invites-empty": true})
+					} else {
+						@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
+							for _, inv := range p.Invites {
+								@inviteRow(inv)
+							}
+						}
+					}
+				</section>
+				if len(p.Unmanaged) > 0 {
+					<section data-users-section="unmanaged" class="space-y-3">
+						<h2 data-group-header>Other Plex users</h2>
+						<p class="text-sm text-muted-foreground">Shared in Plex, not here. Manage brings one here with the share it has.</p>
+						@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
+							for _, u := range p.Unmanaged {
+								@unmanagedRow(u)
+							}
+						}
+					</section>
+				}
+			</div>
+		}
+	}
+}
+
+templ userInitial(name string) {
+	@item.Media() {
+		<span data-icon-tile="indigo" aria-hidden="true" class="font-semibold">{ initial(name) }</span>
+	}
+}
+
+templ userRow(u UserRow) {
+	@item.Item(item.Props{Class: "flex-wrap sm:flex-nowrap items-start", Attributes: templ.Attributes{"data-user": u.Namespace + "/" + u.Name}}) {
+		@userInitial(u.Display)
+		@item.Content() {
+			@item.Title() {
+				<a href={ templ.URL(UsersPath + "/" + u.Namespace + "/" + u.Name + "/edit") }>{ u.Display }</a>
+				@badge.Badge(badge.Props{Variant: stateVariant(u.State), Attributes: templ.Attributes{"data-user-state": u.State, "title": u.Message}}) {
+					{ u.State }
+				}
+			}
+			@item.Description() {
+				{ u.Account }
+				if u.Email != "" && u.Email != u.Account {
+					<span>· { u.Email }</span>
+				}
+				if u.Expires != "" {
+					<span data-user-expires>· until { u.Expires }</span>
+				}
+				if u.LastSeen != "" {
+					<span>· seen { u.LastSeen }</span>
+				}
+			}
+			if u.Message != "" && u.State != "Active" {
+				<p class="text-sm text-status-warn" data-user-message>{ u.Reason }: { u.Message }</p>
+			}
+			<div class="mt-1 flex flex-wrap gap-1.5" data-user-features>
+				for _, f := range u.Features {
+					@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
+						{ f }
+					}
+				}
+			</div>
+			for _, r := range u.Restrictions {
+				<p class="text-sm text-muted-foreground" data-user-restriction>{ r }</p>
+			}
+			<details class="mt-1 text-sm" data-user-libraries>
+				<summary class="cursor-pointer text-label-2">
+					if u.AllLibraries {
+						All libraries
+					} else {
+						{ libraryCount(len(u.Libraries)) }
+					}
+				</summary>
+				<ul class="mt-1 space-y-1">
+					for _, l := range u.Libraries {
+						<li data-user-library={ l.Title }>
+							<span class="text-label-1">{ l.Title }</span>
+							if l.Type != "" {
+								<span class="text-label-3">{ libraryTypeLabel(l.Type) }</span>
+							}
+							if l.RatingsKnown {
+								<span class="text-muted-foreground" data-user-library-ratings>
+									if len(l.Ratings) > 0 {
+										— sees { strings.Join(l.Ratings, ", ") }
+									} else if l.Type == "movie" || l.Type == "show" {
+										— sees no rated items
+									}
+								</span>
+							}
+						</li>
+					}
+				</ul>
+			</details>
+		}
+		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-1"}) {
+			@button.Button(button.Props{Href: UsersPath + "/" + u.Namespace + "/" + u.Name + "/edit", Variant: button.VariantGhost, Size: button.SizeSm}) {
+				Edit
+			}
+			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Size: button.SizeSm, Class: "text-destructive", Attributes: templ.Attributes{
+				"hx-post":             UsersPath + "/" + u.Namespace + "/" + u.Name + "/delete",
+				"hx-vals":             hxVals("return", UsersPath),
+				"hx-target":           "#action-status",
+				"hx-swap":             "innerHTML",
+				"hx-confirm":          "Their Plex share is removed too.",
+				"data-confirm-title":  "Remove “" + u.Display + "”?",
+				"data-confirm-action": "Remove User",
+				"data-user-remove":    true,
+			}}) {
+				Remove…
+			}
+		}
+	}
+}
+
+templ inviteRow(r InviteRow) {
+	@item.Item(item.Props{Class: "flex-wrap sm:flex-nowrap items-start", Attributes: templ.Attributes{"data-invite": r.Namespace + "/" + r.Name}}) {
+		@item.Media() {
+			<span data-icon-tile="teal" aria-hidden="true">
+				@icon.Icon("link")()
+			</span>
+		}
+		@item.Content() {
+			@item.Title() {
+				<code class="text-label-1" data-invite-code>{ r.Code }</code>
+				@badge.Badge(badge.Props{Variant: stateVariant(r.State), Attributes: templ.Attributes{"data-invite-state": r.State}}) {
+					{ inviteStateLabel(r.State) }
+				}
+			}
+			@item.Description() {
+				{ usesLabel(r) }
+				if r.Expires != "" {
+					<span>· link until { r.Expires }</span>
+				}
+				if r.AccessFor != "" {
+					<span>· access for { r.AccessFor }</span>
+				}
+			}
+			<input readonly value={ r.Link } aria-label="Invite link" class="mt-1 w-full max-w-md rounded-md border border-input bg-transparent px-2 py-1 text-sm text-label-2" data-invite-link onclick="this.select()"/>
+			<p class="text-sm text-muted-foreground">
+				if len(r.Libraries) == 0 {
+					All libraries
+				} else {
+					{ strings.Join(r.Libraries, ", ") }
+				}
+				for _, f := range r.Features {
+					<span>· { f }</span>
+				}
+			</p>
+			for _, line := range r.Restrictions {
+				<p class="text-sm text-muted-foreground">{ line }</p>
+			}
+		}
+		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-1"}) {
+			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Size: button.SizeSm, Attributes: templ.Attributes{"data-copy-invite": r.Link, "onclick": "navigator.clipboard&&navigator.clipboard.writeText(this.dataset.copyInvite)"}}) {
+				Copy link
+			}
+			@button.Button(button.Props{Href: "/plex/invites/" + r.Namespace + "/" + r.Name + "/edit", Variant: button.VariantGhost, Size: button.SizeSm}) {
+				Edit
+			}
+			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Size: button.SizeSm, Class: "text-destructive", Attributes: templ.Attributes{
+				"hx-post":             "/plex/invites/" + r.Namespace + "/" + r.Name + "/delete",
+				"hx-vals":             hxVals("return", UsersPath),
+				"hx-target":           "#action-status",
+				"hx-swap":             "innerHTML",
+				"hx-confirm":          "The link stops working. People who joined by it keep their access.",
+				"data-confirm-title":  "Delete invite " + r.Code + "?",
+				"data-confirm-action": "Delete Invite",
+				"data-invite-delete":  true,
+			}}) {
+				Delete…
+			}
+		}
+	}
+}
+
+templ unmanagedRow(u UnmanagedRow) {
+	@item.Item(item.Props{Class: "flex-nowrap", Attributes: templ.Attributes{"data-unmanaged": u.Account}}) {
+		@userInitial(u.Display)
+		@item.Content() {
+			@item.Title() {
+				{ u.Display }
+				@badge.Badge(badge.Props{Variant: stateVariant(u.State)}) {
+					{ u.State }
+				}
+			}
+			@item.Description() {
+				{ u.Account }
+				if len(u.Libraries) > 0 {
+					<span>· { strings.Join(u.Libraries, ", ") }</span>
+				}
+				for _, f := range u.Features {
+					<span>· { f }</span>
+				}
+			}
+		}
+		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0"}) {
+			@button.Button(button.Props{Href: "/plex/users/new?adopt=" + urlQuery(u.Account), Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-adopt": u.Account}}) {
+				Manage
+			}
+		}
+	}
+}
+
+templ editorError(what, msg string) {
+	if msg != "" {
+		@alert.Alert(alert.Props{Variant: alert.VariantDestructive, Attributes: templ.Attributes{"data-editor-error": true}}) {
+			@icon.Icon("circle-alert")()
+			@alert.Title() {
+				{ what } was not saved
+			}
+			@alert.Description() {
+				<p class="whitespace-pre-line">{ msg }</p>
+			}
+		}
+	}
+}
+
+templ editorButtons(cancel string) {
+	<div class="flex gap-2">
+		@button.Button(button.Props{Type: button.TypeSubmit, Attributes: templ.Attributes{"data-action": "save"}}) {
+			Save
+		}
+		@button.Button(button.Props{Href: cancel, Variant: button.VariantOutline}) {
+			Cancel
+		}
+	</div>
+}
+
+// UserEditorPage is the editor of a new user (an invite by account) or an
+// existing one.
+templ UserEditorPage(e UserEditor) {
+	@usersShell(userEditorTitle(e)) {
+		<h1 class="mb-6">{ userEditorTitle(e) }</h1>
+		<form id="user-editor" method="post" action={ templ.URL(userEditAction(e)) } class="max-w-3xl space-y-8">
+			<input type="hidden" name="generation" value={ strconv.FormatInt(e.Generation, 10) }/>
+			<input type="hidden" name="invite" value={ e.Invite }/>
+			@editorError("The user", e.Error)
+			<section class="panel space-y-4 p-4" data-editor-section="account">
+				@field.Group() {
+					@field.Field() {
+						@field.Label(field.LabelProps{For: "user-account"}) {
+							Plex username or email
+						}
+						@input.Input(input.Props{ID: "user-account", Name: "account", Value: e.Account, Required: true, ReadOnly: e.Name != "", Attributes: templ.Attributes{"autocomplete": "off", "spellcheck": "false"}})
+						if e.Name == "" {
+							@field.Description() {
+								Plex sends them an invitation; they show as Invited until they accept it.
+							}
+						}
+					}
+					@field.Field() {
+						@field.Label(field.LabelProps{For: "user-expires"}) {
+							Access until
+						}
+						@input.Input(input.Props{ID: "user-expires", Name: "expires", Type: "date", Value: e.Expires, Class: "max-w-48"})
+						@field.Description() {
+							Left empty, no end. Past it, the share is removed.
+						}
+					}
+				}
+			</section>
+			@ShareSection(e.Share)
+			@editorButtons(UsersPath)
+		</form>
+	}
+}
+
+func userEditorTitle(e UserEditor) string {
+	if e.Name == "" {
+		return "Invite User"
+	}
+	return "Edit " + e.Account
+}
+
+// InviteEditorPage is the editor of a new or existing invite link.
+templ InviteEditorPage(e InviteEditor) {
+	@usersShell(inviteEditorTitle(e)) {
+		<h1 class="mb-6">{ inviteEditorTitle(e) }</h1>
+		<form id="invite-editor" method="post" action={ templ.URL(inviteEditAction(e)) } class="max-w-3xl space-y-8">
+			<input type="hidden" name="generation" value={ strconv.FormatInt(e.Generation, 10) }/>
+			<input type="hidden" name="code" value={ e.Code }/>
+			@editorError("The invite", e.Error)
+			<section class="panel space-y-4 p-4" data-editor-section="invite">
+				<div class="grid gap-4 sm:grid-cols-3">
+					@field.Field() {
+						@field.Label(field.LabelProps{For: "invite-expires"}) {
+							Link works until
+						}
+						@input.Input(input.Props{ID: "invite-expires", Name: "expires", Type: "date", Value: e.Expires})
+						@field.Description() {
+							Empty: always.
+						}
+					}
+					@field.Field() {
+						@field.Label(field.LabelProps{For: "invite-maxUses"}) {
+							Uses
+						}
+						@input.Input(input.Props{ID: "invite-maxUses", Name: "maxUses", Type: "number", Value: maxUsesValue(e.MaxUses), Attributes: templ.Attributes{"min": "0", "inputmode": "numeric"}})
+						@field.Description() {
+							How many people may join. Empty: any number.
+						}
+					}
+					@field.Field() {
+						@field.Label(field.LabelProps{For: "invite-accessDays"}) {
+							Access for (days)
+						}
+						@input.Input(input.Props{ID: "invite-accessDays", Name: "accessDays", Type: "number", Value: accessDaysValue(e.AccessDays), Attributes: templ.Attributes{"min": "0", "inputmode": "numeric"}})
+						@field.Description() {
+							From joining. Empty: no end.
+						}
+					}
+				</div>
+			</section>
+			@ShareSection(e.Share)
+			@editorButtons(UsersPath)
+		</form>
+	}
+}
+
+func inviteEditorTitle(e InviteEditor) string {
+	if e.Name == "" {
+		return "New Invite Link"
+	}
+	return "Edit Invite " + e.Code
+}
+
+// DefaultsEditorPage is the editor of the share a new user or invite
+// starts with.
+templ DefaultsEditorPage(e DefaultsEditor) {
+	@usersShell("Sharing Defaults") {
+		<h1 class="mb-2">Sharing Defaults</h1>
+		<p class="mb-6 text-muted-foreground">What a new user or invite link starts with.</p>
+		<form id="defaults-editor" method="post" action="/plex/users/defaults" class="max-w-3xl space-y-8">
+			<input type="hidden" name="generation" value={ strconv.FormatInt(e.Generation, 10) }/>
+			@editorError("The defaults", e.Error)
+			@ShareSection(e.Share)
+			@editorButtons(UsersPath)
+		</form>
+	}
+}
+
+// ShareSection is a share's editor: its libraries, each with the ratings
+// it carries and the ones the rule leaves; the three features; and per
+// library type the rating rule and labels. A change redraws it.
+templ ShareSection(e ShareEditor) {
+	<div
+		id="share-editor"
+		class="space-y-8"
+		hx-post="/plex/share"
+		hx-trigger="change"
+		hx-include="closest form"
+		hx-target="this"
+		hx-swap="outerHTML"
+		hx-sync="this:replace"
+	>
+		<section class="panel space-y-4 p-4" data-editor-section="libraries">
+			<h2 class="text-headline">Libraries</h2>
+			@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
+				@switchcomp.Switch(switchcomp.Props{ID: "share-all", Name: "share.all", Value: "1", DefaultChecked: e.All})
+				@field.Label(field.LabelProps{For: "share-all"}) {
+					All libraries, and any added later
+				}
+			}
+			if len(e.Catalog) == 0 {
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "share-libraries-text"}) {
+						Libraries, by title
+					}
+					@input.Input(input.Props{ID: "share-libraries-text", Name: "share.librariesText", Value: labelsValue(e.Share.GetLibraries())})
+					@field.Description() {
+						cluster-plex has not reported the server's libraries yet: separate titles with commas.
+					}
+				}
+			} else if !e.All {
+				// The list was shown: no box ticked means none, not "not chosen yet".
+				<input type="hidden" name="share.listed" value="1"/>
+				<ul class="space-y-2" data-share-libraries>
+					for _, l := range e.Catalog {
+						<li class="flex items-start gap-3" data-share-library={ l.Title }>
+							@checkbox.Checkbox(checkbox.Props{ID: "share-lib-" + slug(l.Title), Name: "share.libraries", Value: l.Title, DefaultChecked: shareLibraryChosen(e, l.Title)})
+							<label for={ "share-lib-" + slug(l.Title) } class="space-y-0.5">
+								<span class="text-label-1">{ l.Title }</span>
+								<span class="text-sm text-label-3">{ libraryTypeLabel(l.Type) }</span>
+								@libraryRatingsLine(e, l)
+							</label>
+						</li>
+					}
+					for _, t := range unknownLibraries(e) {
+						<li class="flex items-start gap-3" data-share-library-unknown={ t }>
+							@checkbox.Checkbox(checkbox.Props{ID: "share-lib-x-" + slug(t), Name: "share.libraries", Value: t, DefaultChecked: true})
+							<label for={ "share-lib-x-" + slug(t) }>
+								<span class="text-label-1">{ t }</span>
+								<span class="text-sm text-status-warn">not on the server</span>
+							</label>
+						</li>
+					}
+				</ul>
+			} else {
+				<ul class="space-y-1 text-sm" data-share-libraries>
+					for _, l := range e.Catalog {
+						<li data-share-library={ l.Title }>
+							<span class="text-label-1">{ l.Title }</span>
+							<span class="text-label-3">{ libraryTypeLabel(l.Type) }</span>
+							@libraryRatingsLine(e, l)
+						</li>
+					}
+				</ul>
+			}
+		</section>
+		<section class="panel space-y-3 p-4" data-editor-section="features">
+			<h2 class="text-headline">Features</h2>
+			@shareSwitch("allowDownloads", "Downloads", "Save items to their devices.", e.Share.GetAllowDownloads())
+			@shareSwitch("allowLiveTV", "Live TV", "Watch the server's Live TV channels.", e.Share.GetAllowLiveTv())
+			@shareSwitch("allowCameraUpload", "Camera upload", "Upload photos from their phone.", e.Share.GetAllowCameraUpload())
+		</section>
+		<section class="panel space-y-6 p-4" data-editor-section="restrictions">
+			<div>
+				<h2 class="text-headline">Restrictions</h2>
+				<p class="text-sm text-muted-foreground">Plex applies a rule to every library of its type that is shared.</p>
+			</div>
+			for _, t := range shareTypes {
+				@shareTypeRules(e, t.Prefix, t.Label, t.Type, t.Ratings)
+			}
+		</section>
+	</div>
+}
+
+// libraryRatingsLine is a movie or show library's ratings: the ones the
+// type's rule leaves, and the ones it hides struck through.
+templ libraryRatingsLine(e ShareEditor, l CatalogLibrary) {
+	if (l.Type == "movie" || l.Type == "show") && len(l.Ratings) > 0 {
+		{{ visible := VisibleRatings(l.Ratings, FilterFor(e.Share, l.Type)) }}
+		<span class="block text-sm" data-library-ratings>
+			for i, r := range l.Ratings {
+				if i > 0 {
+					<span class="text-label-3">, </span>
+				}
+				if containsString(visible, r) {
+					<span class="text-label-2" data-rating-visible={ r }>{ r }</span>
+				} else {
+					<s class="text-label-3" data-rating-hidden={ r }>{ r }</s>
+				}
+			}
+		</span>
+	}
+}
+
+templ shareSwitch(name, label, description string, on bool) {
+	@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
+		@switchcomp.Switch(switchcomp.Props{ID: "share-" + name, Name: "share." + name, Value: "1", DefaultChecked: on})
+		@field.Content() {
+			@field.Label(field.LabelProps{For: "share-" + name}) {
+				{ label }
+			}
+			@field.Description() {
+				{ description }
+			}
+		}
+	}
+}
+
+templ shareTypeRules(e ShareEditor, prefix, label, libraryType string, ratings bool) {
+	{{ f := FilterFor(e.Share, libraryType) }}
+	<div class="space-y-3" data-share-type={ prefix }>
+		<h3 class="text-subheadline text-label-1">{ label }</h3>
+		if ratings {
+			<div class="grid gap-3 sm:grid-cols-[14rem_1fr]">
+				@field.Field() {
+					@field.Label() {
+						Ratings
+					}
+					@selectcomp.Select(selectcomp.Props{ID: "share-" + prefix + "-mode", Name: "share." + prefix + ".mode", DefaultValue: ratingMode(e, prefix, f), Items: choiceItems(ratingModeChoices)}) {
+						@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: templ.Attributes{"aria-label": label + " ratings"}}) {
+							@selectcomp.Value()
+						}
+						@selectcomp.Content() {
+							@selectcomp.Group() {
+								for _, c := range ratingModeChoices {
+									@selectcomp.Item(selectcomp.ItemProps{Value: c.Key}) {
+										{ c.Label }
+									}
+								}
+							}
+						}
+					}
+				}
+				if ratingMode(e, prefix, f) != "none" {
+					{{ all := typeRatings(e, libraryType) }}
+					if len(all) == 0 {
+						<p class="self-end text-sm text-muted-foreground">No { strings.ToLower(label) } library carries a rating yet.</p>
+					} else {
+						<fieldset class="flex flex-wrap gap-x-4 gap-y-2 self-end" data-share-ratings={ prefix }>
+							<legend class="sr-only">{ label } ratings</legend>
+							for _, r := range all {
+								<label class="flex items-center gap-1.5 text-sm">
+									@checkbox.Checkbox(checkbox.Props{Name: "share." + prefix + ".ratings", Value: r, DefaultChecked: ratingChosen(f, r)})
+									{ r }
+								</label>
+							}
+						</fieldset>
+					}
+				}
+			</div>
+			if libs := typeLibraries(e, libraryType); len(libs) > 0 && ratingMode(e, prefix, f) != "none" {
+				<ul class="space-y-0.5 text-sm" data-share-type-preview={ prefix }>
+					for _, l := range libs {
+						<li>
+							<span class="text-label-2">{ l.Title }</span>
+							<span class="text-muted-foreground">— shows { ratingsWord(VisibleRatings(l.Ratings, f)) }</span>
+						</li>
+					}
+				</ul>
+			}
+		}
+		<div class="grid gap-3 sm:grid-cols-2">
+			@field.Field() {
+				@field.Label(field.LabelProps{For: "share-" + prefix + "-allowLabels"}) {
+					Only items labelled
+				}
+				@input.Input(input.Props{ID: "share-" + prefix + "-allowLabels", Name: "share." + prefix + ".allowLabels", Value: filterLabels(f, true), Placeholder: "any label", Attributes: labelSuggestions(e, libraryType, prefix)})
+			}
+			@field.Field() {
+				@field.Label(field.LabelProps{For: "share-" + prefix + "-excludeLabels"}) {
+					Hide items labelled
+				}
+				@input.Input(input.Props{ID: "share-" + prefix + "-excludeLabels", Name: "share." + prefix + ".excludeLabels", Value: filterLabels(f, false), Placeholder: "none", Attributes: labelSuggestions(e, libraryType, prefix)})
+			}
+		</div>
+		<datalist id={ "share-labels-" + prefix }>
+			for _, l := range typeLabels(e, libraryType) {
+				<option value={ l }></option>
+			}
+		</datalist>
+	</div>
+}
+
+// JoinPageView is the page an invite link opens: outside the app's
+// chrome, since the person opening it is not one of its operators.
+templ JoinPageView(p JoinPage) {
+	<!DOCTYPE html>
+	<html lang="en" class="dark">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+			<meta name="color-scheme" content="dark"/>
+			<meta name="robots" content="noindex"/>
+			<title>Join { joinServer(p) }</title>
+			<link rel="icon" type="image/svg+xml" href="/static/favicon.svg"/>
+			<link rel="stylesheet" href={ templ.SafeURL(staticURL(ctx, "app.css")) }/>
+		</head>
+		<body class="min-h-svh bg-background font-sans text-foreground">
+			<main class="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-6 px-6 py-12" data-join>
+				<h1 class="text-title-2">Join { joinServer(p) }</h1>
+				switch {
+					case !p.Found:
+						<p data-join-state="not-found">This invite link does not exist. Ask for a new one.</p>
+					case p.Joined:
+						<div class="space-y-3" data-join-state="joined">
+							<p>An invitation is on its way to <strong>{ p.Account }</strong>.</p>
+							<p class="text-muted-foreground">Accept it in the Plex app or on <a class="underline" href="https://app.plex.tv" rel="noreferrer">app.plex.tv</a> (it is under Settings, Friends, or in the email Plex sends). It can take a few minutes to arrive.</p>
+						</div>
+					case p.State != "Active":
+						<p data-join-state={ p.State }>
+							if p.State == "Expired" {
+								This invite link has expired. Ask for a new one.
+							} else {
+								This invite link has been used as many times as it may be. Ask for a new one.
+							}
+						</p>
+					default:
+						<div class="space-y-2 text-muted-foreground" data-join-state="open">
+							<p>
+								You are invited to
+								if len(p.Libraries) == 0 {
+									every library
+								} else {
+									{ strings.Join(p.Libraries, ", ") }
+								}
+								on this Plex server.
+							</p>
+							if len(p.Features) > 0 {
+								<p>With { strings.Join(p.Features, ", ") }.</p>
+							}
+							if p.Expires != "" {
+								<p>Access until { p.Expires }.</p>
+							}
+						</div>
+						if p.Error != "" {
+							<p class="text-destructive" data-join-error>{ p.Error }</p>
+						}
+						<form method="post" action={ templ.URL("/join/" + p.Code) } class="space-y-4">
+							@field.Field() {
+								@field.Label(field.LabelProps{For: "join-account"}) {
+									Your Plex username or email
+								}
+								@input.Input(input.Props{ID: "join-account", Name: "account", Value: p.Account, Required: true, Attributes: templ.Attributes{"autocomplete": "email", "autocapitalize": "none", "spellcheck": "false"}})
+								@field.Description() {
+									No Plex account? Make one free at plex.tv first.
+								}
+							}
+							@button.Button(button.Props{Type: button.TypeSubmit, Class: "w-full", Attributes: templ.Attributes{"data-action": "join"}}) {
+								Join
+							}
+						</form>
+				}
+			</main>
+		</body>
+	</html>
+}

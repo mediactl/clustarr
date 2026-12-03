@@ -113,6 +113,9 @@ type Client struct {
 	// Plex and Live TV.
 	PlexCollections pb.PlexCollectionServiceClient
 	PlexHubLayouts  pb.PlexHubLayoutServiceClient
+	PlexUsers       pb.PlexUserServiceClient
+	PlexInvites     pb.PlexInviteServiceClient
+	PlexSharings    pb.PlexSharingServiceClient
 	IptvProviders   pb.IptvProviderServiceClient
 	IptvChannels    pb.IptvChannelServiceClient
 
@@ -190,6 +193,9 @@ func Dial(target string, o Options) (*Client, error) {
 		SubtitleProviders:  pb.NewSubtitleProviderServiceClient(conn),
 		PlexCollections:    pb.NewPlexCollectionServiceClient(conn),
 		PlexHubLayouts:     pb.NewPlexHubLayoutServiceClient(conn),
+		PlexUsers:          pb.NewPlexUserServiceClient(conn),
+		PlexInvites:        pb.NewPlexInviteServiceClient(conn),
+		PlexSharings:       pb.NewPlexSharingServiceClient(conn),
 		IptvProviders:      pb.NewIptvProviderServiceClient(conn),
 		IptvChannels:       pb.NewIptvChannelServiceClient(conn),
 		Events:             pb.NewEventServiceClient(conn),

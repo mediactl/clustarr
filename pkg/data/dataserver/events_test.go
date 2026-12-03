@@ -168,5 +168,5 @@ func TestEveryKindCanBeWatched(t *testing.T) {
 	require.NoError(t, err)
 	_, err = stream.Header()
 	require.NoError(t, err, "every kind is one the layer serves and the service maps")
-	assert.Len(t, every, 32)
+	assert.Len(t, every, 35)
 }

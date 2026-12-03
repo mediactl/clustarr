@@ -82,6 +82,18 @@ var (
 			p.State.ResetRequested = l.Annotations[catalogv1.AnnotationPlexHubsReset]
 		},
 	}
+	// The Plex users, invites and sharing (the 2026-12-02 plex users
+	// design): every field by name. A PlexUser's and a PlexSharing's status
+	// is cluster-plex's; a PlexInvite has none.
+	PlexUsers = Kind[catalogv1.PlexUser, *catalogv1.PlexUser, *pb.PlexUser]{
+		GVK: catalogv1.GroupVersion.WithKind("PlexUser"),
+	}
+	PlexInvites = Kind[catalogv1.PlexInvite, *catalogv1.PlexInvite, *pb.PlexInvite]{
+		GVK: catalogv1.GroupVersion.WithKind("PlexInvite"),
+	}
+	PlexSharings = Kind[catalogv1.PlexSharing, *catalogv1.PlexSharing, *pb.PlexSharing]{
+		GVK: catalogv1.GroupVersion.WithKind("PlexSharing"),
+	}
 )
 
 // HubsResetAt is a reset's request as its annotation carries it: when it

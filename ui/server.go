@@ -444,6 +444,9 @@ type Server struct {
 
 	// now is the clock the Live TV pages read; time.Now outside tests.
 	now func() time.Time
+
+	// join serialises and paces joins by invite link (ui/users.go).
+	join joinGate
 }
 
 // DefaultArtCacheBytes is --art-cache-bytes' default: 64 MiB of artwork kept
