@@ -39,6 +39,10 @@ type OverlayEntryApplyConfiguration struct {
 	RenderedFrom *string `json:"renderedFrom,omitempty"`
 	// UpdatedAt is when the overlay was last rendered.
 	UpdatedAt *v1.Time `json:"updatedAt,omitempty"`
+	// Renditions are the sizes the overlay is stored at and their URLs, as
+	// ArtworkEntry's are: the overlay, its responsive widths and its
+	// compact twin. Empty when the store has no public route.
+	Renditions []ArtworkRenditionApplyConfiguration `json:"renditions,omitempty"`
 }
 
 // OverlayEntryApplyConfiguration constructs a declarative configuration of the OverlayEntry type for use with
@@ -76,5 +80,18 @@ func (b *OverlayEntryApplyConfiguration) WithRenderedFrom(value string) *Overlay
 // If called multiple times, the UpdatedAt field is set to the value of the last call.
 func (b *OverlayEntryApplyConfiguration) WithUpdatedAt(value v1.Time) *OverlayEntryApplyConfiguration {
 	b.UpdatedAt = &value
+	return b
+}
+
+// WithRenditions adds the given value to the Renditions field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Renditions field.
+func (b *OverlayEntryApplyConfiguration) WithRenditions(values ...*ArtworkRenditionApplyConfiguration) *OverlayEntryApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithRenditions")
+		}
+		b.Renditions = append(b.Renditions, *values[i])
+	}
 	return b
 }

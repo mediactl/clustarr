@@ -42,6 +42,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	catalogartwork "github.com/mediactl/clustarr/app/catalog/artwork"
+	"github.com/mediactl/clustarr/app/catalog/artwork/sizes"
 	gateway "github.com/mediactl/clustarr/app/catalog/metadata/artwork"
 	"github.com/mediactl/clustarr/app/catalog/overlayplan"
 	"github.com/mediactl/clustarr/pkg/events"
@@ -520,6 +521,10 @@ func (h *Handler) held(ctx context.Context, overlayKey string, current events.Ob
 
 // clear deletes the overlay object, reporting whether there was one.
 func (h *Handler) clear(ctx context.Context, overlayKey string) (Outcome, error) {
+	// Its widths first: one left behind names an overlay that is gone.
+	if err := sizes.DropWidths(ctx, h.Store, overlayKey, catalogv1alpha1.ImageTypePoster); err != nil {
+		return "", err //nolint:wrapcheck // catalogartwork names the key
+	}
 	err := h.Store.Delete(ctx, overlayKey)
 	switch {
 	case err == nil:
@@ -655,10 +660,17 @@ func (h *Handler) draw(ctx context.Context, it overlayplan.Item, want overlaypla
 				Profile: want.Profile.Name, OriginalDigest: info.Digest, RenderedFrom: tg.renderedFrom,
 			},
 		})
-	overlayKey := objectKey(it, tg.variant)
-	if _, err := h.Store.Put(ctx, overlayKey, &buf, meta); err != nil {
+	// Every size, each named for it (ADR-0029 as amended 2026-12-02): the
+	// overlay and, for the regular one, its responsive widths.
+	stored := sizes.Image{
+		Body: buf.Bytes(), ContentType: ContentTypeJPEG, Width: img.Bounds().Dx(), Height: img.Bounds().Dy(),
+	}
+	sum := sha256.Sum256(stored.Body)
+	stored.Digest = hex.EncodeToString(sum[:])
+	if _, err := sizes.Write(ctx, h.Store, it.Kind, it.Object.GetUID(), catalogv1alpha1.ImageTypePoster,
+		tg.variant, stored, meta); err != nil {
 		tracing.RecordError(span, err)
-		return fmt.Errorf("artwork: put %s: %w", overlayKey, err)
+		return err //nolint:wrapcheck // catalogartwork names the key
 	}
 	return nil
 }

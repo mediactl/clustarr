@@ -105,7 +105,18 @@
             "secretAccessKeyKey": { "type": "string", "minLength": 1 }
           }
         },
-        "region": { "type": "string" }
+        "region": { "type": "string" },
+        "publicURL": { "type": "string", "pattern": "^(https?://[^/]+(/[^?#]*[^/?#])?)?$" },
+        "publicRoute": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "annotations": { "type": "object" },
+            "parentRefs": { "type": "array" },
+            "hostnames": { "type": "array", "items": { "type": "string" } }
+          }
+        }
       }
     },
     "seaweedfs": {

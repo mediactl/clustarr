@@ -33,6 +33,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/lang"
 	"github.com/mediactl/clustarr/pkg/pipeline"
 )
@@ -797,22 +798,83 @@ func ArtKey(kind commonv1.MediaKind, uid types.UID, t catalogv1.ImageType) strin
 	return string(kind) + "/" + string(uid) + "/" + string(t)
 }
 
-// posterArt is a card's poster [ArtURL]: the rating-badge overlay when one
+// The widths a page asks an image at (ADR-0029 as amended 2026-12-02): it
+// gets the narrowest stored size at least that wide.
+const (
+	// ArtWidthRow is a cover in a list row.
+	ArtWidthRow = 185
+	// ArtWidthCard is a library card's poster.
+	ArtWidthCard = 342
+	// ArtWidthFull is the stored image itself: a detail page's backdrop,
+	// and what Plex is handed.
+	ArtWidthFull = 0
+)
+
+// Rendition is the URL of the narrowest of rs of variant base or its widths
+// at least width pixels wide -- the widest when none is, the stored image
+// itself for ArtWidthFull -- and "" when rs has none of them.
+func Rendition(rs []catalogv1.ArtworkRendition, base string, width int) string {
+	var best, widest *catalogv1.ArtworkRendition
+	for i := range rs {
+		r := &rs[i]
+		if b, _, ok := events.ParseArtworkWidthVariant(r.Variant); r.Variant != base && (!ok || b != base) {
+			continue
+		}
+		if width == ArtWidthFull {
+			if r.Variant == base {
+				return r.URL
+			}
+			continue
+		}
+		if widest == nil || r.Width > widest.Width {
+			widest = r
+		}
+		if int(r.Width) >= width && (best == nil || r.Width < best.Width) {
+			best = r
+		}
+	}
+	switch {
+	case best != nil:
+		return best.URL
+	case widest != nil:
+		return widest.URL
+	}
+	return ""
+}
+
+// ArtSrc is an image's URL at width: its stored rendition in the object
+// store when status names one (Rendition), else the ui's own /art
+// (ArtURL), which serves the stored image.
+func ArtSrc(kind commonv1.MediaKind, uid types.UID, t catalogv1.ImageType, digest string,
+	rs []catalogv1.ArtworkRendition, base string, width int,
+) string {
+	if u := Rendition(rs, base, width); u != "" {
+		return u
+	}
+	return ArtURL(kind, uid, t, digest)
+}
+
+// PosterSrc is an item's poster at width: the rating-badge overlay when one
 // has been rendered (overlay is non-nil only for Movie and Series, the only
 // two kinds status.overlay exists on, spec §B.3), else the poster entry in
-// status.artwork, else "" -- which the templates already render as a
-// placeholder rather than an empty <img> (posterFill, poster in
+// status.artwork, else "" -- which the templates render as a placeholder
+// rather than an empty <img> (posterFill, poster in
 // ui/views/library.templ).
-func posterArt(kind commonv1.MediaKind, uid types.UID, artwork []catalogv1.ArtworkEntry, overlay *catalogv1.OverlayEntry) string {
+func PosterSrc(kind commonv1.MediaKind, uid types.UID, artwork []catalogv1.ArtworkEntry, overlay *catalogv1.OverlayEntry, width int) string {
 	if overlay != nil {
-		return ArtURL(kind, uid, catalogv1.ImageTypePoster, overlay.Digest)
+		return ArtSrc(kind, uid, catalogv1.ImageTypePoster, overlay.Digest, overlay.Renditions, events.ArtworkVariantOverlay, width)
 	}
 	for _, a := range artwork {
 		if a.Type == catalogv1.ImageTypePoster {
-			return ArtURL(kind, uid, catalogv1.ImageTypePoster, a.Digest)
+			return ArtSrc(kind, uid, catalogv1.ImageTypePoster, a.Digest, a.Renditions, events.ArtworkVariantOriginal, width)
 		}
 	}
 	return ""
+}
+
+// posterArt is a card's poster (PosterSrc at ArtWidthCard).
+func posterArt(kind commonv1.MediaKind, uid types.UID, artwork []catalogv1.ArtworkEntry, overlay *catalogv1.OverlayEntry) string {
+	return PosterSrc(kind, uid, artwork, overlay, ArtWidthCard)
 }
 
 // monitoredOrDefault reads a spec.monitored pointer, defaulting a nil one to

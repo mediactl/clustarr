@@ -182,6 +182,31 @@ objectStorage:
     secretAccessKeyKey: secret-access-key
 ```
 
+Every size of every image -- the stored original or overlay, its responsive
+widths (posters 185 and 342 wide, backgrounds 780) and a poster's compact
+twin -- is its own object, its key carrying its size
+(`movie/<uid>/poster/original-w342/342x513-<digest>.jpg`). With
+`objectStorage.publicURL` set, the manager puts each one's URL in
+`status.artwork[].renditions` and `status.overlay.renditions`, and the ui's
+pages and the Plex provider load those; without it, and for an image status
+names no URL for, both keep the ui's `/art`. The URLs must be public (Plex
+refuses a private image URL): `objectStorage.publicRoute` adds a Gateway API
+HTTPRoute that sends only GET and HEAD under `/clustarr-artwork/` to
+SeaweedFS, where the artwork bucket alone reads anonymously:
+
+```yaml
+objectStorage:
+  publicURL: https://art.example.com
+  publicRoute:
+    enabled: true
+    parentRefs:
+    - name: cilium
+      namespace: gateway
+      sectionName: https
+    hostnames:
+    - art.example.com
+```
+
 Moving an install whose object stores are JetStream's (charts before
 ADR-0029) is `docs/runbooks/objects-to-seaweedfs.md`.
 

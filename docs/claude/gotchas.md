@@ -2123,6 +2123,20 @@ recorded here.
     template` alone renders new random keys every time, which is harmless
     because the cluster's Secret is kept, and a reinstall after an uninstall
     reuses it.
+  - **Artwork's public read is SeaweedFS's filer IAM, not the key file.**
+    The subchart's `createBuckets` hook (`anonymousRead: true`) runs `weed
+    shell s3.configure --user anonymous --buckets clustarr-artwork --actions
+    Read`, which SeaweedFS honours beside the `-s3.config` identities the
+    chart generates: an anonymous GET or HEAD of an artwork object answers
+    200, a listing, another bucket and any write 403 (smoke cluster,
+    2026-12-02). The hook is a post-install/post-upgrade Job.
+  - **cluster-plex fetches a compact twin only as a ui `/art` path**
+    (`plexposters.twinPath`): `/plex/compact-posters` keeps `/art` twins even
+    where status names stored URLs. Changing it is a change to both repos.
+  - **The manager links no image code** (`TestManagerLinksNoAgentCode`): the
+    scaling and encoding of artwork sizes live in
+    `app/catalog/artwork/sizes`, which only the writers link;
+    `app/catalog/artwork` keeps the widths and keys status needs.
   - **A store's index lost and made again names none of its blobs**: the
     purge keeps a blob older than the index's creation (`OrphanPurge.Kept`,
     logged), and refuses to remove more than a quarter of the records as

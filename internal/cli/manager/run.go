@@ -564,6 +564,9 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				// (ADR-0019 A3.3; A2's hand-off).
 				Dispatch: p.ledger, Inbox: p.inbox, DeliveryWakes: p.tasks.Wakes(), Book: p.book,
 				Artwork: p.artwork,
+				// The base status.artwork and status.overlay URLs name
+				// (ADR-0029 as amended 2026-12-02); "" names none.
+				ArtworkPublicURL: os.Getenv(s3blobs.EnvPublicURL),
 				// The search planner's (A4.2).
 				DonorBudget: p.budget, SearchLivePerMinute: o.SearchLivePerMinute,
 				Backlog:             p.backlog,

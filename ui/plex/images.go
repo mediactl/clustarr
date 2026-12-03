@@ -26,6 +26,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -112,6 +113,19 @@ func (af artworkFor) url(externalURL string, t catalogv1.ImageType) (string, boo
 	}
 	if af.sourced && ok && publicURL(a.SourceURL) {
 		return a.SourceURL, true
+	}
+	// The stored image in the object store, at its full size, when status
+	// names its URL (ADR-0029 as amended 2026-12-02); else /art. A stored
+	// image is never a WebP, so it needs no ArtNoWebP.
+	switch {
+	case t == catalogv1.ImageTypePoster && af.overlay != nil && !af.sourced:
+		if u := projection.Rendition(af.overlay.Renditions, events.ArtworkVariantOverlay, projection.ArtWidthFull); u != "" {
+			return u, true
+		}
+	case ok:
+		if u := projection.Rendition(a.Renditions, events.ArtworkVariantOriginal, projection.ArtWidthFull); u != "" {
+			return u, true
+		}
 	}
 	base := trimBase(externalURL)
 	var u string

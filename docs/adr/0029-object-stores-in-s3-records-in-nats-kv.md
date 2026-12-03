@@ -126,6 +126,52 @@ belong there.
   once (`hack/objects-to-s3`, `docs/runbooks/objects-to-seaweedfs.md`) and
   deletes them.
 
+## Amendment, 2026-12-02: every artwork size in S3, its URL in status
+
+Owner: "All media artwork for all sizes should be stored in s3 with the image
+size in the name. An http url to the s3 image should be referenced in the
+media's metadata instead of using urls from the UI", and on the choices put to
+them: a public GET route, `/art` kept as the fallback, responsive widths.
+
+1. **Every size is an object, its blob named for its size.** A writer names
+   its blob (`ObjectMeta.BlobName`): `<object path>/<W>x<H>-<first 16 of the
+   digest>.<ext>`, so a URL changes exactly when its bytes do and every blob is
+   served `Cache-Control: public, max-age=31536000, immutable`. A named blob
+   names those bytes alone; a failed `Put` never deletes one, since it may be
+   the blob the current record names.
+2. **Responsive widths** (`artwork.RenditionWidths`): a poster original or
+   overlay is also stored 185 and 342 wide, a background, thumb or
+   screenshot 780 wide, never wider than the image, as `original-w185`,
+   `overlay-w342`..., each recording the digest it was scaled from
+   (`clustarr.io/rendition-of`). One write stores them all
+   (`app/catalog/artwork/sizes.Write`, which the manager does not link); a
+   width the image is not wider than is deleted.
+3. **A WebP is stored converted** (JPEG, or PNG with transparency): Plex
+   decodes none, and the stored image's URL is what it is handed.
+4. **Status carries the URLs.** `status.artwork[].renditions` and
+   `status.overlay.renditions` list each stored size -- variant, width,
+   height, URL -- under `CLUSTARR_S3_PUBLIC_URL` (`objectStorage.publicURL`,
+   the manager's alone); a width scaled from an earlier image is left out.
+   The ui's pages take the narrowest size at least as wide as they draw
+   (`projection.Rendition`: 185 in a row, 342 on a card, the full size on a
+   detail page), and the Plex provider hands Plex the full size, overlay
+   first. With no public URL, or an image status names no URL for, both use
+   `/art`, which stays.
+5. **The public route** (`objectStorage.publicRoute`) is a Gateway API
+   HTTPRoute that sends GET and HEAD under `/clustarr-artwork/` to the
+   SeaweedFS S3 Service and nothing else; the bucket reads anonymously (the
+   subchart's `createBuckets` hook, `anonymousRead`), lists nothing and
+   takes no write, and every other bucket stays keyed and in-cluster
+   (proven on the smoke cluster: an anonymous GET and HEAD 200, a listing,
+   another bucket and a PUT 403).
+6. **cluster-plex's compact twins stay `/art` paths**: its proxy fetches a
+   twin only from the ui (`plexposters.twinPath`); the poster URL each pairs
+   with is the stored one, built by the same function.
+7. **The cut-over copies artwork into this layout** (`hack/objects-to-s3`
+   through `sizes.Write`): every size, every WebP converted, before the roll,
+   so nothing is fetched or drawn again but the overlay of a converted
+   original.
+
 ## As built (2026-12-02)
 
 `pkg/events/objects` (store, keys, purge, `MemoryBlobs`),

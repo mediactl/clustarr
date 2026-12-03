@@ -31,20 +31,33 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // ModTime or later is skipped, so it can be run again: --since copies only
 // what NATS recorded after a time, the pass that follows the roll.
 //
+// Artwork is written in its final layout (ADR-0029 as amended 2026-12-02)
+// through app/catalog/artwork.Write, as its writers write it: each blob
+// named for its size and digest, a WebP converted to JPEG or PNG, and each
+// original's and overlay's responsive widths scaled from the copy -- so the
+// cut-over fetches and draws nothing again. A converted image's digest is
+// its new bytes', which an overlay drawn on it notices and is drawn again
+// (in the renderer, not at a provider); an artwork object already copied is
+// skipped only when its widths are there too.
+//
 //	NATS_URL=nats://127.0.0.1:4222 CLUSTARR_S3_ENDPOINT=http://127.0.0.1:8333 \
 //	CLUSTARR_S3_ACCESS_KEY_ID=... CLUSTARR_S3_SECRET_ACCESS_KEY=... \
 //	  go run ./hack/objects-to-s3 [--stores clustarr-artwork,...] [--since 2026-12-02T20:00:00Z] [--dry-run]
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -52,7 +65,12 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"k8s.io/apimachinery/pkg/types"
 
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	catalogartwork "github.com/mediactl/clustarr/app/catalog/artwork"
+	"github.com/mediactl/clustarr/app/catalog/artwork/sizes"
 	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
@@ -248,7 +266,7 @@ func copyObject(ctx context.Context, o options, src jetstream.ObjectStore, index
 	info = *cur
 	modTime := info.ModTime
 	dst := objects.New(spec, index, blobs, objects.WithClock(func() time.Time { return modTime }))
-	if cur, err := dst.Info(ctx, info.Name); err == nil && !info.ModTime.After(cur.ModTime) {
+	if cur, err := dst.Info(ctx, info.Name); err == nil && !info.ModTime.After(cur.ModTime) && complete(ctx, dst, spec.Name, info.Name, cur) {
 		return 0, false, nil
 	} else if err != nil && !errors.Is(err, events.ErrObjectNotFound) && !o.dryRun {
 		return 0, false, err //nolint:wrapcheck // objects names the object
@@ -265,7 +283,11 @@ func copyObject(ctx context.Context, o options, src jetstream.ObjectStore, index
 		return 0, false, fmt.Errorf("read it from NATS: %w", err)
 	}
 	defer func() { _ = r.Close() }()
-	got, err := dst.Put(ctx, info.Name, r, events.ObjectMeta{Headers: headers(info.Headers), Metadata: info.Metadata})
+	meta := events.ObjectMeta{Headers: headers(info.Headers), Metadata: info.Metadata}
+	if kind, uid, t, variant, ok := artworkKey(spec.Name, info.Name); ok {
+		return copyArtwork(ctx, dst, r, kind, uid, t, variant, want, info, meta)
+	}
+	got, err := dst.Put(ctx, info.Name, r, meta)
 	if err != nil {
 		return 0, false, err //nolint:wrapcheck // objects names the object
 	}
@@ -273,6 +295,62 @@ func copyObject(ctx context.Context, o options, src jetstream.ObjectStore, index
 		return 0, false, fmt.Errorf("wrote %d bytes hashing to %s, NATS recorded %d and %x", got.Size, got.Digest, info.Size, want)
 	}
 	return info.Size, true, nil
+}
+
+// artworkKey splits an artwork object's name, "<kind>/<uid>/<type>/<variant>"
+// (events.ArtworkKey); false for any other store or name.
+func artworkKey(store, name string) (commonv1.MediaKind, types.UID, catalogv1alpha1.ImageType, string, bool) {
+	if store != events.BucketArtwork {
+		return "", "", "", "", false
+	}
+	p := strings.Split(name, "/")
+	if len(p) != 4 || p[0] == "" || p[1] == "" || p[2] == "" || !events.KnownArtworkVariant(p[3]) {
+		return "", "", "", "", false
+	}
+	return commonv1.MediaKind(p[0]), types.UID(p[1]), catalogv1alpha1.ImageType(p[2]), p[3], true
+}
+
+// copyArtwork writes one artwork object as its writer would
+// (catalogartwork.Write), its bytes checked against what NATS recorded
+// before any conversion.
+func copyArtwork(ctx context.Context, dst events.ObjectStore, r io.Reader, kind commonv1.MediaKind, uid types.UID,
+	t catalogv1alpha1.ImageType, variant string, want []byte, info jetstream.ObjectInfo, meta events.ObjectMeta,
+) (uint64, bool, error) {
+	body, err := io.ReadAll(io.LimitReader(r, events.ArtworkMaxImageBytes+1))
+	if err != nil {
+		return 0, false, fmt.Errorf("read it from NATS: %w", err)
+	}
+	if sum := sha256.Sum256(body); !bytes.Equal(sum[:], want) {
+		return 0, false, fmt.Errorf("read %d bytes hashing to %x, NATS recorded %x", len(body), sum, want)
+	}
+	img, err := sizes.Storable(body, meta.Headers[events.HeaderContentType])
+	if err != nil {
+		return 0, false, err //nolint:wrapcheck // catalogartwork says what failed
+	}
+	if _, err := sizes.Write(ctx, dst, kind, uid, t, variant, img, meta); err != nil {
+		return 0, false, err //nolint:wrapcheck // catalogartwork names the key
+	}
+	return info.Size, true, nil
+}
+
+// complete reports whether the artwork object named name, at cur, has every
+// width rendition its size calls for, each scaled from it.
+func complete(ctx context.Context, dst events.ObjectStore, store, name string, cur events.ObjectInfo) bool {
+	_, _, t, variant, ok := artworkKey(store, name)
+	if !ok || (variant != events.ArtworkVariantOriginal && variant != events.ArtworkVariantOverlay) {
+		return true
+	}
+	w, _ := strconv.Atoi(cur.Metadata[events.ArtworkMetaKeyWidth])
+	for i, wkey := range catalogartwork.WidthKeys(name, t) {
+		if catalogartwork.RenditionWidths(t)[i] >= w {
+			continue
+		}
+		wi, err := dst.Info(ctx, wkey)
+		if err != nil || wi.Metadata[events.ArtworkMetaKeyRenditionOf] != cur.Digest {
+			return false
+		}
+	}
+	return true
 }
 
 func headers(h nats.Header) map[string]string {

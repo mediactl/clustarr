@@ -218,6 +218,27 @@ objectStorage:
   # The region requests are signed for; empty is us-east-1, which
   # SeaweedFS accepts.
   region: ""
+  # The scheme and host the artwork bucket is served under by its public
+  # route (ADR-0029 as amended 2026-12-02): every stored size of every
+  # image is in status as <publicURL>/clustarr-artwork/<key>, its size in
+  # its name, and the ui's pages and the Plex provider load those URLs.
+  # Empty puts none in status, and both keep using the ui's /art. Plex
+  # refuses an image URL that is not public: this is a host Plex and the
+  # browsers reach.
+  publicURL: ""
+  # The route that serves it: GET and HEAD under /clustarr-artwork/ to the
+  # bundled SeaweedFS's S3, nothing else (templates/artwork-httproute.yaml).
+  # The bucket reads anonymously (seaweedfs.filer.s3.createBuckets below);
+  # every other bucket and every write stays keyed.
+  publicRoute:
+    enabled: false
+    annotations: {}
+    parentRefs: []
+    #  - name: cilium
+    #    namespace: gateway
+    #    sectionName: https
+    hostnames: []
+    #  - art.k8s.example.com
 
 # SeaweedFS (github.com/seaweedfs/seaweedfs), only its S3 API is used:
 # three masters (Raft), three volume servers (the blobs, each on two of
@@ -385,6 +406,13 @@ seaweedfs:
     s3:
       enabled: true
       enableAuth: true
+      # The artwork bucket reads anonymously -- GET and HEAD of an object,
+      # never a listing, never a write -- so its public route
+      # (objectStorage.publicRoute) needs no keys; every other bucket is
+      # keyed. Its hook Job runs at every install and upgrade.
+      createBuckets:
+      - name: clustarr-artwork
+        anonymousRead: true
     resources:
       requests:
         cpu: 25m

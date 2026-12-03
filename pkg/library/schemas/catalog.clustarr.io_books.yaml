@@ -192,6 +192,45 @@ spec:
                       description: Digest is the hex SHA-256 of the stored original
                         image.
                       type: string
+                    renditions:
+                      description: |-
+                        Renditions are the sizes the image is stored at in the object store
+                        and the URLs they are served at by its public route (ADR-0029 as
+                        amended 2026-12-02): the stored original, its responsive widths and,
+                        for a titled poster, its compact twin. Empty when the store has no
+                        public route: a reader then asks the ui's /art.
+                      items:
+                        description: ArtworkRendition is one stored size of an artwork
+                          image.
+                        properties:
+                          height:
+                            format: int32
+                            type: integer
+                          url:
+                            description: URL is where it is served from, its size
+                              in its name.
+                            maxLength: 2048
+                            type: string
+                          variant:
+                            description: |-
+                              Variant is the stored image's variant: original, compact, overlay,
+                              overlay-compact, or a width of an original or an overlay
+                              (original-w185).
+                            maxLength: 32
+                            type: string
+                          width:
+                            description: Width and Height are its size in pixels.
+                            format: int32
+                            type: integer
+                        required:
+                        - height
+                        - url
+                        - variant
+                        - width
+                        type: object
+                      maxItems: 8
+                      type: array
+                      x-kubernetes-list-type: atomic
                     sizeBytes:
                       description: SizeBytes is the size in bytes of the stored original
                         image.

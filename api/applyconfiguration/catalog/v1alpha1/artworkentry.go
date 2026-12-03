@@ -44,6 +44,12 @@ type ArtworkEntryApplyConfiguration struct {
 	SizeBytes *int64 `json:"sizeBytes,omitempty"`
 	// UpdatedAt is when the image was last fetched.
 	UpdatedAt *v1.Time `json:"updatedAt,omitempty"`
+	// Renditions are the sizes the image is stored at in the object store
+	// and the URLs they are served at by its public route (ADR-0029 as
+	// amended 2026-12-02): the stored original, its responsive widths and,
+	// for a titled poster, its compact twin. Empty when the store has no
+	// public route: a reader then asks the ui's /art.
+	Renditions []ArtworkRenditionApplyConfiguration `json:"renditions,omitempty"`
 }
 
 // ArtworkEntryApplyConfiguration constructs a declarative configuration of the ArtworkEntry type for use with
@@ -97,5 +103,18 @@ func (b *ArtworkEntryApplyConfiguration) WithSizeBytes(value int64) *ArtworkEntr
 // If called multiple times, the UpdatedAt field is set to the value of the last call.
 func (b *ArtworkEntryApplyConfiguration) WithUpdatedAt(value v1.Time) *ArtworkEntryApplyConfiguration {
 	b.UpdatedAt = &value
+	return b
+}
+
+// WithRenditions adds the given value to the Renditions field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Renditions field.
+func (b *ArtworkEntryApplyConfiguration) WithRenditions(values ...*ArtworkRenditionApplyConfiguration) *ArtworkEntryApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithRenditions")
+		}
+		b.Renditions = append(b.Renditions, *values[i])
+	}
 	return b
 }

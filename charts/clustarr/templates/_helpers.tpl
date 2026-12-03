@@ -175,6 +175,10 @@ the admin keys.
 - name: CLUSTARR_S3_REGION
   value: {{ . | quote }}
 {{- end }}
+{{- if and .publicURL $o.publicURL }}
+- name: CLUSTARR_S3_PUBLIC_URL
+  value: {{ $o.publicURL | quote }}
+{{- end }}
 {{- end -}}
 
 {{/*
@@ -586,7 +590,8 @@ spec:
         env:
         - name: NATS_URL
           value: {{ include "clustarr.natsUrl" $root | quote }}
-        {{- include "clustarr.s3Env" (dict "root" $root) | nindent 8 }}
+        {{- /* The manager alone puts the artwork's public URLs in status. */}}
+        {{- include "clustarr.s3Env" (dict "root" $root "publicURL" (eq .component "manager")) | nindent 8 }}
         - name: POD_NAME
           valueFrom:
             fieldRef:

@@ -36,6 +36,14 @@ and every change to the proxy runs Helm on the release. Announce the roll before
    `talosctl -n <node> usage /var --depth 1` on each control plane.
 3. **NATS has nothing to give up yet.** The `OBJ_*` streams stay until the last step; the new
    indexes are small (a few hundred bytes an object).
+4. **The artwork's public host.** Pick the host Plex and the browsers load artwork from (Plex
+   refuses a private image URL) and give the release, in cluster-bootstrap's talos values:
+   `objectStorage.publicURL: https://<host>` and `objectStorage.publicRoute: {enabled: true,
+   parentRefs: [<the Gateway listener the ui's route uses>], hostnames: [<host>]}`, with the
+   host's DNS record. Until it is set, status carries no artwork URLs and everything keeps
+   reading `/art`, so this can follow the cut-over.
+5. **The CRDs.** status.artwork and status.overlay gained `renditions`: apply
+   `config/crd/bases/` by hand (`kubectl apply --server-side`) before the roll of step 3.
 
 ## The cutover
 
@@ -62,6 +70,13 @@ and every change to the proxy runs Helm on the release. Announce the roll before
    It prints one line a store: objects, copied, skipped, failed. A failure is named; run it
    again, which copies only what is missing. It reads each store's records from its
    `OBJMETA_` index stream and each object by its chunks, never the whole bucket.
+
+   Artwork is written in its final layout (ADR-0029's amendment): every original and overlay
+   with its responsive widths, each blob named `<W>x<H>-<digest>.<ext>`, every WebP converted
+   to JPEG or PNG. It costs a decode and a few encodes an image in this process, nothing at a
+   provider; an overlay drawn on a converted original is drawn again by the renderer after the
+   roll. Expect the artwork store's copy to take its time: talos's 3-odd GiB is some tens of
+   thousands of images.
 3. **The new images.** Set the three image tags to the cutover's commit. The manager ensures the
    buckets and indexes (they exist), and from now on every process reads and writes SeaweedFS.
    Rolling `image.livetv.tag` cuts the streams being watched: announce it.
@@ -69,7 +84,10 @@ and every change to the proxy runs Helm on the release. Announce the roll before
    `go run ./hack/objects-to-s3 --since "$T0"`. An object a new writer wrote since is newer
    and is skipped.
 5. **Check.**
-   - The ui's Library shows posters; Plex's art loads (`/art` through the ui).
+   - The ui's Library shows posters; Plex's art loads. With `objectStorage.publicURL` set, a
+     Movie's `status.artwork[].renditions` carry `https://<host>/clustarr-artwork/...` URLs
+     within a pass, `curl -I` of one answers 200 `immutable`, and Plex downloads each image
+     once more, from its new URL. Without it, both keep `/art`.
    - The manager logs no `ErrNoBlobStore` and no `objects:` errors:
      `$K logs deploy/clustarr-manager | grep -c 'objects:'`.
    - `clustarr_object_put_errors_total` is flat, `clustarr_object_blob_waits_total{outcome="missing"}`
