@@ -1351,6 +1351,76 @@ func TestMovieReconcilerRealController(t *testing.T) {
 		assert.Equal(t, metav1.ConditionTrue, cond(got, catalogv1alpha1.MovieConditionWrongLanguage).Status)
 	})
 
+	t.Run("the file's size, codec, HDR and audio languages are the Movie's, and a probe alone moves them", func(t *testing.T) {
+		// The stateless ui design (2026-12-03): the library page sorts and
+		// filters movies by these without reading their files.
+		require.NoError(t, c.Create(ctx, testQualityProfile("avail-ns", "facts-at-1080p", "Bluray-1080p")))
+		m := &catalogv1alpha1.Movie{
+			ObjectMeta: metav1.ObjectMeta{Name: "paprika", Namespace: "avail-ns"},
+			Spec: catalogv1alpha1.MovieSpec{
+				TmdbID: 4977, QualityProfileRef: "facts-at-1080p", RootFolderRef: "movies-root",
+				MinimumAvailability: catalogv1alpha1.MinimumAvailabilityTBA,
+			},
+		}
+		require.NoError(t, c.Create(ctx, m))
+		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogWorker, catalogac.Movie(m.Name, m.Namespace).WithStatus(
+			catalogac.MovieStatus().WithMetadata(currentDocument().WithTitle("Paprika").WithYear(2006).
+				WithOriginalLanguage("ja").WithStatus(catalogv1alpha1.MovieReleaseStatusReleased).WithRefreshedAt(metav1.Now()))))
+		require.NoError(t, err)
+		waitForPhase(t, ctx, c, "avail-ns", "paprika")
+		mf := &catalogv1alpha1.MediaFile{
+			ObjectMeta: metav1.ObjectMeta{Name: "paprika-abc1234567", Namespace: "avail-ns"},
+			Spec: catalogv1alpha1.MediaFileSpec{
+				MediaRef:  commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "paprika"},
+				Path:      "/data/media/movies/Paprika (2006)/Paprika.mkv",
+				Quality:   commonv1.Quality{Name: "Bluray-1080p", Resolution: 1080, Source: commonv1.SourceBluray, Modifier: commonv1.ModifierNone},
+				SizeBytes: 7_340_032_000,
+			},
+		}
+		require.NoError(t, c.Create(ctx, mf))
+		probe := func(codec string, hdr commonv1.HdrFormat, langs ...string) {
+			t.Helper()
+			mi := commonv1.MediaInfo{VideoCodec: codec, Hdr: hdr}
+			for _, l := range langs {
+				mi.Audio = append(mi.Audio, commonv1.AudioStream{Language: l})
+			}
+			_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalog, catalogac.MediaFile(mf.Name, "avail-ns").WithStatus(
+				catalogac.MediaFileStatus().WithMediaInfo(mi)))
+			require.NoError(t, err)
+		}
+		facts := func(what string, ok func(m catalogv1alpha1.Movie) bool) catalogv1alpha1.Movie {
+			t.Helper()
+			var got catalogv1alpha1.Movie
+			require.Eventually(t, func() bool {
+				return c.Get(ctx, types.NamespacedName{Namespace: "avail-ns", Name: "paprika"}, &got) == nil && ok(got)
+			}, 5*time.Second, 20*time.Millisecond, what)
+			return got
+		}
+
+		got := facts("an unprobed file's size must be the Movie's", func(m catalogv1alpha1.Movie) bool { return m.Status.FileSizeBytes == 7_340_032_000 })
+		assert.Empty(t, got.Status.FileVideoCodec, "no probe, no codec")
+
+		probe("h264", commonv1.HdrFormatNone, "jpn", "eng", "jpn")
+		got = facts("a probe's codec must be the Movie's", func(m catalogv1alpha1.Movie) bool { return m.Status.FileVideoCodec == "h264" })
+		assert.Equal(t, commonv1.HdrFormatNone, got.Status.FileHdr)
+		assert.Equal(t, []string{"ja", "en"}, got.Status.FileAudioLanguages, "each language once, in track order")
+
+		// The same tracks: only the codec and HDR move, which no other input
+		// of the Movie's status reads (remediation.FileSignature).
+		probe("hevc", commonv1.HdrFormatHDR10, "jpn", "eng", "jpn")
+		got = facts("a re-probe alone must move the codec and HDR", func(m catalogv1alpha1.Movie) bool {
+			return m.Status.FileVideoCodec == "hevc" && m.Status.FileHdr == commonv1.HdrFormatHDR10
+		})
+		assert.Equal(t, []string{"ja", "en"}, got.Status.FileAudioLanguages)
+
+		require.NoError(t, c.Delete(ctx, mf))
+		got = facts("a Movie with no file must hold no facts", func(m catalogv1alpha1.Movie) bool { return !m.Status.HasFile })
+		assert.Zero(t, got.Status.FileSizeBytes)
+		assert.Empty(t, got.Status.FileVideoCodec)
+		assert.Empty(t, got.Status.FileHdr)
+		assert.Empty(t, got.Status.FileAudioLanguages)
+	})
+
 	t.Run("a dual-audio profile reports status.audio and never blocks the video for a missing dub", func(t *testing.T) {
 		// Anime dual-audio spec §5.3: a Japanese-only file under [en, original]
 		// with grafting on is missing English, and that is the graft's job.

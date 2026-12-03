@@ -45,6 +45,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/backlog"
 	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
 	"github.com/mediactl/clustarr/app/catalog/controller/itemstatus"
@@ -771,6 +772,11 @@ type FileSignature struct {
 	// (CutShort). A probe alone can move it, and its item then judges the
 	// length against its listed runtime; a whole file's length wakes none.
 	ShortOfChapters int64
+	// VideoCodec and Hdr are the probe's, which a Movie's status carries
+	// for the library page (status.fileVideoCodec, fileHdr): a re-probe
+	// alone can move them.
+	VideoCodec string
+	Hdr        commonv1.HdrFormat
 }
 
 // SignatureOf is mf's FileSignature.
@@ -792,6 +798,7 @@ func SignatureOf(mf *catalogv1alpha1.MediaFile) FileSignature {
 	s.GraftTag = mf.Status.GraftTag
 	if mi := mf.Status.MediaInfo; mi != nil {
 		s.Aspect = catalogv1alpha1.AspectOf(mi.DisplayAspectMilli)
+		s.VideoCodec, s.Hdr = mi.VideoCodec, mi.Hdr
 	}
 	if mf.TruncatedBy() > 0 {
 		s.ShortOfChapters = mf.Status.MediaInfo.RuntimeMillis

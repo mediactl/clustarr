@@ -15,20 +15,21 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package projection_test
+package cards_test
 
 import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	"github.com/mediactl/clustarr/ui/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/data/cards"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // A container's card -- an artist's, an author's, a comic's -- reads its
@@ -58,26 +59,26 @@ func TestContainerCardsReadTheirStatusFromTheirChildren(t *testing.T) {
 			{"nothing yet and unmonitored", false, 0, 0, 0, false, "unmonitored"},
 			{"missing children of a monitored container", false, 4, 0, 0, true, "missing"},
 		} {
-			li := projection.LibraryItem{
-				Ref: projection.Ref{Namespace: "media", Name: tc.name}, Kind: kind, Monitored: tc.monitored,
+			li := cards.LibraryItem{
+				Ref: cards.Ref{Namespace: "media", Name: tc.name}, Kind: kind, Monitored: tc.monitored,
 				Phase: "Ready", HasFile: tc.hasFile,
 				MissingChildren: tc.missing, DownloadingChildren: tc.downloading, CutoffUnmetChildren: tc.cutoffUnmet,
 			}
-			require.Equal(t, tc.want, projection.LibraryStatus(li), "%s %s", kind, tc.name)
+			require.Equal(t, tc.want, cards.LibraryStatus(li), "%s %s", kind, tc.name)
 			// The presets read the same rollup, so Missing, Wanted,
 			// Cutoff Unmet and Downloading match containers.
-			require.Equal(t, tc.missing > 0 || tc.downloading > 0, projection.FilterMissing.Matches(li), "%s %s: Missing", kind, tc.name)
-			require.Equal(t, tc.missing > 0 || tc.downloading > 0, projection.FilterWanted.Matches(li), "%s %s: Wanted", kind, tc.name)
-			require.Equal(t, tc.want == "cutoff-unmet", projection.FilterCutoffUnmet.Matches(li), "%s %s: Cutoff Unmet", kind, tc.name)
-			require.Equal(t, tc.want == "downloading", projection.FilterDownloading.Matches(li), "%s %s: Downloading", kind, tc.name)
+			require.Equal(t, tc.missing > 0 || tc.downloading > 0, cards.FilterMissing.Matches(li), "%s %s: Missing", kind, tc.name)
+			require.Equal(t, tc.missing > 0 || tc.downloading > 0, cards.FilterWanted.Matches(li), "%s %s: Wanted", kind, tc.name)
+			require.Equal(t, tc.want == "cutoff-unmet", cards.FilterCutoffUnmet.Matches(li), "%s %s: Cutoff Unmet", kind, tc.name)
+			require.Equal(t, tc.want == "downloading", cards.FilterDownloading.Matches(li), "%s %s: Downloading", kind, tc.name)
 		}
 		// A pending delete still reads first.
-		require.Equal(t, "deleting", projection.LibraryStatus(projection.LibraryItem{Kind: kind, DeleteMode: "files", MissingChildren: 1}))
+		require.Equal(t, "deleting", cards.LibraryStatus(cards.LibraryItem{Kind: kind, DeleteMode: "files", MissingChildren: 1}))
 	}
 	// A leaf with the same counts set is not a container: its own rule holds.
-	require.Equal(t, "downloaded", projection.LibraryStatus(projection.LibraryItem{Kind: mediakind.Movie, HasFile: true, Phase: "Imported", MissingChildren: 3}))
+	require.Equal(t, "downloaded", cards.LibraryStatus(cards.LibraryItem{Kind: mediakind.Movie, HasFile: true, Phase: "Imported", MissingChildren: 3}))
 	for _, kind := range []mediakind.Kind{mediakind.Movie, mediakind.Series, mediakind.Book, mediakind.Audiobook, mediakind.Album} {
-		require.False(t, projection.IsContainer(kind), kind)
+		require.False(t, cards.IsContainer(kind), kind)
 	}
 }
 
@@ -117,31 +118,23 @@ func TestContainerRollupsReachTheLibraryCards(t *testing.T) {
 			},
 		},
 	}
-	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
-	proj := projectionOver(t, fakeClient, "media", time.Hour)
-	ctx := t.Context()
-	go func() { _ = proj.Run(ctx) }()
-
-	var items []projection.LibraryItem
-	require.Eventually(t, func() bool {
-		items = proj.Library(ctx)
-		return len(items) == len(objs)
-	}, 2*time.Second, 10*time.Millisecond)
-	byName := map[string]projection.LibraryItem{}
+	items := itemsOf(t, nil, objs...)
+	require.Len(t, items, len(objs))
+	byName := map[string]cards.LibraryItem{}
 	for _, it := range items {
 		byName[it.Ref.Name] = it
 	}
 	rh := byName["rh"]
-	require.Equal(t, "missing", projection.LibraryStatus(rh))
+	require.Equal(t, "missing", cards.LibraryStatus(rh))
 	require.Equal(t, "Ready", rh.Phase)
 	require.EqualValues(t, 2, rh.MissingChildren)
 	require.True(t, rh.NextAiring.Equal(next.Time), "the rollup's next release stands where a series' next airing does: %s", rh.NextAiring)
 	require.Equal(t, "continuing", rh.ReleaseStatus, "the Continuing Only preset reads an artist's run status")
-	require.True(t, projection.FilterContinuing.Matches(rh))
+	require.True(t, cards.FilterContinuing.Matches(rh))
 	require.Equal(t, []string{"Rock"}, rh.Genres)
-	require.Equal(t, "downloaded", projection.LibraryStatus(byName["ja"]))
+	require.Equal(t, "downloaded", cards.LibraryStatus(byName["ja"]))
 	saga := byName["saga"]
-	require.Equal(t, "downloading", projection.LibraryStatus(saga))
+	require.Equal(t, "downloading", cards.LibraryStatus(saga))
 	require.EqualValues(t, 3, saga.CutoffUnmetChildren)
 	require.Equal(t, []string{"Image"}, saga.Studios, "a publisher stands where a studio does")
 	require.Equal(t, "Mature", saga.Certification, "an age rating stands where a certification does")
@@ -153,46 +146,46 @@ func TestContainerRollupsReachTheLibraryCards(t *testing.T) {
 // audiobook's runtime, a run status for an artist or a comic -- and parses
 // only its own.
 func TestTheNonVideoTabsHaveTheirOwnSortsAndFilters(t *testing.T) {
-	for tab, sorts := range map[projection.Tab][]projection.LibrarySort{
-		projection.TabMusic:      {projection.SortNextRelease, projection.SortPreviousRelease, projection.SortRating},
-		projection.TabBooks:      {projection.SortReleased, projection.SortNextRelease, projection.SortPreviousRelease, projection.SortRating},
-		projection.TabComics:     {projection.SortNextRelease, projection.SortPreviousRelease, projection.SortRating},
-		projection.TabAudiobooks: {projection.SortReleased, projection.SortRuntime, projection.SortRating},
+	for tab, sorts := range map[cards.Tab][]cards.LibrarySort{
+		cards.TabMusic:      {cards.SortNextRelease, cards.SortPreviousRelease, cards.SortRating},
+		cards.TabBooks:      {cards.SortReleased, cards.SortNextRelease, cards.SortPreviousRelease, cards.SortRating},
+		cards.TabComics:     {cards.SortNextRelease, cards.SortPreviousRelease, cards.SortRating},
+		cards.TabAudiobooks: {cards.SortReleased, cards.SortRuntime, cards.SortRating},
 	} {
-		want := append([]projection.LibrarySort{
-			projection.SortTitle, projection.SortYear, projection.SortProfile, projection.SortStatus, projection.SortAdded,
+		want := append([]cards.LibrarySort{
+			cards.SortTitle, cards.SortYear, cards.SortProfile, cards.SortStatus, cards.SortAdded,
 		}, sorts...)
-		require.Equal(t, want, projection.LibrarySorts(tab), tab)
+		require.Equal(t, want, cards.LibrarySorts(tab), tab)
 		for _, s := range sorts {
-			got, ok := projection.ParseLibrarySort(tab, string(s))
+			got, ok := cards.ParseLibrarySort(tab, string(s))
 			require.True(t, ok, "%s parses %s", tab, s)
 			require.Equal(t, s, got)
 		}
 	}
-	_, ok := projection.ParseLibrarySort(projection.TabMusic, string(projection.SortEpisodes))
+	_, ok := cards.ParseLibrarySort(cards.TabMusic, string(cards.SortEpisodes))
 	require.False(t, ok, "a music library has no episode progress")
-	require.Equal(t, "Next Release", projection.SortNextRelease.Label())
-	require.Equal(t, "Previous Release", projection.SortPreviousRelease.Label())
+	require.Equal(t, "Next Release", cards.SortNextRelease.Label())
+	require.Equal(t, "Previous Release", cards.SortPreviousRelease.Label())
 
-	for _, tab := range []projection.Tab{projection.TabMusic, projection.TabComics} {
-		for _, f := range []projection.LibraryFilter{projection.FilterContinuing, projection.FilterEnded} {
-			_, ok := projection.ParseLibraryFilter(tab, string(f))
+	for _, tab := range []cards.Tab{cards.TabMusic, cards.TabComics} {
+		for _, f := range []cards.LibraryFilter{cards.FilterContinuing, cards.FilterEnded} {
+			_, ok := cards.ParseLibraryFilter(tab, string(f))
 			require.True(t, ok, "%s parses %s", tab, f)
 		}
 	}
-	for _, tab := range []projection.Tab{projection.TabBooks, projection.TabAudiobooks} {
-		_, ok := projection.ParseLibraryFilter(tab, string(projection.FilterEnded))
+	for _, tab := range []cards.Tab{cards.TabBooks, cards.TabAudiobooks} {
+		_, ok := cards.ParseLibraryFilter(tab, string(cards.FilterEnded))
 		require.False(t, ok, "%s has no run status", tab)
 	}
 
 	// A book's release date sorts as a movie's does, under the one key.
 	released := time.Date(2020, 5, 1, 0, 0, 0, 0, time.UTC)
-	books := []projection.LibraryItem{
-		{Ref: projection.Ref{Name: "later"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Later", Released: released.AddDate(1, 0, 0)},
-		{Ref: projection.Ref{Name: "undated"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Undated"},
-		{Ref: projection.Ref{Name: "earlier"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Earlier", Released: released},
+	books := []cards.LibraryItem{
+		{Ref: cards.Ref{Name: "later"}, Kind: mediakind.Book, Tab: cards.TabBooks, Title: "Later", Released: released.AddDate(1, 0, 0)},
+		{Ref: cards.Ref{Name: "undated"}, Kind: mediakind.Book, Tab: cards.TabBooks, Title: "Undated"},
+		{Ref: cards.Ref{Name: "earlier"}, Kind: mediakind.Book, Tab: cards.TabBooks, Title: "Earlier", Released: released},
 	}
-	got := projection.Arrange(books, projection.LibraryQuery{Tab: projection.TabBooks, Sort: projection.SortReleased, Filter: projection.FilterAll})
+	got := cards.Arrange(books, cards.LibraryQuery{Tab: cards.TabBooks, Sort: cards.SortReleased, Filter: cards.FilterAll})
 	require.Equal(t, []string{"Earlier", "Later", "Undated"}, titles(got), "an unknown date sorts last")
 }
 
@@ -200,14 +193,14 @@ func TestTheNonVideoTabsHaveTheirOwnSortsAndFilters(t *testing.T) {
 // (2026-11-10 design §9.1): no video-only field leaks onto a non-video tab,
 // and each new tab offers what its items have.
 func TestCustomFilterFieldsAreScopedToTheirTabs(t *testing.T) {
-	keys := func(tab projection.Tab) map[string]bool {
+	keys := func(tab cards.Tab) map[string]bool {
 		out := map[string]bool{}
-		for _, f := range projection.LibraryFields(tab) {
+		for _, f := range cards.LibraryFields(tab) {
 			out[f.Key] = true
 		}
 		return out
 	}
-	for _, tab := range []projection.Tab{projection.TabMusic, projection.TabBooks, projection.TabComics, projection.TabAudiobooks} {
+	for _, tab := range []cards.Tab{cards.TabMusic, cards.TabBooks, cards.TabComics, cards.TabAudiobooks} {
 		k := keys(tab)
 		for _, videoOnly := range []string{"size", "videoCodec", "hdr", "audioLanguages", "transcoded", "ratingTmdb", "ratingImdb", "studio", "network", "seasonCount", "episodeProgress", "inCinemas", "seriesType"} {
 			require.False(t, k[videoOnly], "%s offers %s", tab, videoOnly)
@@ -216,24 +209,35 @@ func TestCustomFilterFieldsAreScopedToTheirTabs(t *testing.T) {
 			require.True(t, k[shared], "%s lacks %s", tab, shared)
 		}
 	}
-	require.True(t, keys(projection.TabMusic)["runStatus"])
-	require.True(t, keys(projection.TabMusic)["missingChildren"])
-	require.True(t, keys(projection.TabMusic)["countries"])
-	require.True(t, keys(projection.TabBooks)["released"])
-	require.True(t, keys(projection.TabBooks)["publisher"])
-	require.True(t, keys(projection.TabBooks)["keywords"], "a book's subjects are its keywords")
-	require.True(t, keys(projection.TabComics)["certification"], "a comic's age rating")
-	require.True(t, keys(projection.TabComics)["runStatus"])
-	require.True(t, keys(projection.TabAudiobooks)["runtime"])
-	require.True(t, keys(projection.TabAudiobooks)["originalLanguage"])
-	require.True(t, keys(projection.TabAudiobooks)["released"])
-	require.False(t, keys(projection.TabAudiobooks)["missingChildren"], "an audiobook has no children")
-	require.False(t, keys(projection.TabMovies)["publisher"])
-	require.True(t, keys(projection.TabMovies)["studio"])
+	require.True(t, keys(cards.TabMusic)["runStatus"])
+	require.True(t, keys(cards.TabMusic)["missingChildren"])
+	require.True(t, keys(cards.TabMusic)["countries"])
+	require.True(t, keys(cards.TabBooks)["released"])
+	require.True(t, keys(cards.TabBooks)["publisher"])
+	require.True(t, keys(cards.TabBooks)["keywords"], "a book's subjects are its keywords")
+	require.True(t, keys(cards.TabComics)["certification"], "a comic's age rating")
+	require.True(t, keys(cards.TabComics)["runStatus"])
+	require.True(t, keys(cards.TabAudiobooks)["runtime"])
+	require.True(t, keys(cards.TabAudiobooks)["originalLanguage"])
+	require.True(t, keys(cards.TabAudiobooks)["released"])
+	require.False(t, keys(cards.TabAudiobooks)["missingChildren"], "an audiobook has no children")
+	require.False(t, keys(cards.TabMovies)["publisher"])
+	require.True(t, keys(cards.TabMovies)["studio"])
 
 	// A container's missing-items condition reads the rollup.
-	c, ok := projection.NewCondition(projection.TabMusic, "missingChildren", projection.OpGt, []string{"0"})
+	c, ok := cards.NewCondition(cards.TabMusic, "missingChildren", cards.OpGt, []string{"0"})
 	require.True(t, ok)
-	require.True(t, c.Matches(projection.TabMusic, projection.LibraryItem{Kind: mediakind.Artist, MissingChildren: 2}, time.Now()))
-	require.False(t, c.Matches(projection.TabMusic, projection.LibraryItem{Kind: mediakind.Artist}, time.Now()))
+	require.True(t, c.Matches(cards.TabMusic, cards.LibraryItem{Kind: mediakind.Artist, MissingChildren: 2}, time.Now()))
+	require.False(t, c.Matches(cards.TabMusic, cards.LibraryItem{Kind: mediakind.Artist}, time.Now()))
+}
+
+// An author's book is carded under its author, never on its own; a book no
+// author holds has its own card.
+func TestAnAuthorsBookHasNoCardOfItsOwn(t *testing.T) {
+	owned := &catalogv1.Book{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "ol1w"}, Spec: catalogv1.BookSpec{WorkID: "OL1W", AuthorRef: ptr.To("le-guin")}}
+	alone := &catalogv1.Book{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "ol2w"}, Spec: catalogv1.BookSpec{WorkID: "OL2W"}}
+	items := itemsOf(t, nil, owned, alone)
+	require.Len(t, items, 1)
+	assert.Equal(t, "ol2w", items[0].Ref.Name)
+	assert.Equal(t, cards.TabBooks, items[0].Tab)
 }

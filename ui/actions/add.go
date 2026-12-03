@@ -28,9 +28,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // AddRequest is one Add New submission (docs/superpowers/specs/

@@ -29,7 +29,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // The words a file's subtitles and markers are said in, as the manager

@@ -27,9 +27,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -42,15 +42,12 @@ import (
 // are 120 rows so every page shows the default size, a middle page and a
 // short last page.
 
-func libraryFixture(n int) []projection.LibraryItem {
-	out := make([]projection.LibraryItem, n)
+// libraryFixture are n movies, "Movie 000" on, as their controllers leave
+// them, for the data service to serve.
+func libraryFixture(n int) []client.Object {
+	out := make([]client.Object, n)
 	for i := range out {
-		out[i] = projection.LibraryItem{
-			Ref:   projection.Ref{Namespace: "default", Name: fmt.Sprintf("m-%03d", i)},
-			Kind:  mediakind.Movie,
-			Tab:   projection.TabMovies,
-			Title: fmt.Sprintf("Movie %03d", i),
-		}
+		out[i] = libMovie("default", fmt.Sprintf("m-%03d", i), fmt.Sprintf("Movie %03d", i), 0, nil)
 	}
 	return out
 }
@@ -80,10 +77,9 @@ func getPage(t *testing.T, srv *ui.Server, path string) string {
 // table: the row attribute counted, the path, and which rows must and
 // must not be on it.
 func TestListPagesShowOneWindowOfRows(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library:   func(context.Context) []projection.LibraryItem { return libraryFixture(120) },
-		Unmatched: func(context.Context) []projection.UnmatchedEntry { return unmatchedFixture(120) },
-	})
+	opts := libraryOpts(t, "default", libraryFixture(120)...)
+	opts.Unmatched = func(context.Context) []projection.UnmatchedEntry { return unmatchedFixture(120) }
+	srv := ui.NewServer(t.Context(), opts)
 
 	for name, tc := range map[string]struct {
 		path     string
@@ -127,10 +123,9 @@ func TestListPagesShowOneWindowOfRows(t *testing.T) {
 // page opens carries the page's own ?page and ?per, or the first push
 // would redraw page 1 over whatever page the reader is on.
 func TestListPagesTellTheirStreamWhichPageToPush(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library:   func(context.Context) []projection.LibraryItem { return libraryFixture(120) },
-		Unmatched: func(context.Context) []projection.UnmatchedEntry { return unmatchedFixture(120) },
-	})
+	opts := libraryOpts(t, "default", libraryFixture(120)...)
+	opts.Unmatched = func(context.Context) []projection.UnmatchedEntry { return unmatchedFixture(120) }
+	srv := ui.NewServer(t.Context(), opts)
 	for path, want := range map[string]string{
 		"/unmatched?per=25": `sse-connect="/events/unmatched?page=1&amp;per=25"`,
 		// The library has no pages (2026-11-10): its stream carries the

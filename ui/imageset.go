@@ -23,8 +23,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // imageSetMaxBytes bounds the YAML one Image Set post carries: JoJo's two

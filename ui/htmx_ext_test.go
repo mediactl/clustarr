@@ -26,10 +26,19 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
+
+// arrival is the one movie these tests' library holds, on disk.
+func arrival(t *testing.T) *catalogv1.Movie {
+	t.Helper()
+	return libMovie("default", "arrival", "Arrival", 2016, func(m *catalogv1.Movie) {
+		m.Status.Phase, m.Status.HasFile = catalogv1.MoviePhaseImported, true
+	})
+}
 
 // TestLiveStreamsMorphTheirRows (2026-10-21): every live page's stream
 // container morphs its rows into each frame (idiomorph's htmx extension,
@@ -38,16 +47,10 @@ import (
 // carries an id for idiomorph to pair it by. The extension loads from the
 // embedded static files beside htmx and the SSE extension.
 func TestLiveStreamsMorphTheirRows(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem {
-			return []projection.LibraryItem{{
-				Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
-				Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
-			}}
-		},
-		Unmatched:   func(context.Context) []projection.UnmatchedEntry { return nil },
-		ImportLists: func(context.Context) []projection.ImportListEntry { return nil },
-	})
+	opts := libraryOpts(t, "default", arrival(t))
+	opts.Unmatched = func(context.Context) []projection.UnmatchedEntry { return nil }
+	opts.ImportLists = func(context.Context) []projection.ImportListEntry { return nil }
+	srv := ui.NewServer(t.Context(), opts)
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -99,14 +102,16 @@ func TestLiveStreamsMorphTheirRows(t *testing.T) {
 // serve the click from that fetch -- without a Cache-Control the preload is
 // a wasted request. A page that is not preloaded stays uncacheable.
 func TestLibraryLinksPreload(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem {
-			return []projection.LibraryItem{{
-				Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
-				Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
-			}}
-		},
-	})
+	// The tab is the data service's; the item page still finds its item in
+	// Options.Library.
+	opts := libraryOpts(t, "default", arrival(t))
+	opts.Library = func(context.Context) []projection.LibraryItem {
+		return []projection.LibraryItem{{
+			Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
+			Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
+		}}
+	}
+	srv := ui.NewServer(t.Context(), opts)
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))

@@ -60,10 +60,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/table"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // The Files table's columns per kind (2026-11-10 design §9.6: "FileRow

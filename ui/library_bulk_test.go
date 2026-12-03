@@ -32,8 +32,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -146,7 +146,7 @@ func TestBulkAttemptsEveryItemAndReportsTheFailures(t *testing.T) {
 }
 
 func TestLibraryPageHasTheMassEditor(t *testing.T) {
-	h, _ := bulkServer(t)
+	h, _ := bulkServer(t, bulkMovie("arrival", false), bulkMovie("heat", false))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
 	require.Equal(t, http.StatusOK, rec.Code)

@@ -32,7 +32,7 @@ type PlexUserSpecApplyConfiguration struct {
 	Account *string `json:"account,omitempty"`
 	// Share is what the user sees of the server.
 	Share *PlexShareApplyConfiguration `json:"share,omitempty"`
-	// Expires ends the share: past it cluster-plex removes it and the user
+	// Expires ends the share: past it the manager removes it and the user
 	// reads Expired. Absent: no end.
 	Expires *v1.Time `json:"expires,omitempty"`
 	// Invite is the PlexInvite the user joined by, if any: an invite's uses

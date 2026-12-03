@@ -49,13 +49,6 @@ func RootKindsOf(tab Tab) []pb.RootFolderKind {
 	return nil
 }
 
-// AnimeRootOf reports whether rf is an anime root: a series folder whose
-// default series type is anime.
-func AnimeRootOf(rf *pb.RootFolder) bool {
-	return rf.GetKind() == pb.RootFolderKind_ROOT_FOLDER_KIND_SERIES &&
-		rf.GetDefaults().GetSeriesType() == pb.SeriesType_SERIES_TYPE_ANIME
-}
-
 // OnTab reports whether rf's items are carded on tab: a folder of one of
 // the tab's kinds, and for a series folder the anime roots on Anime and
 // every other on TV.

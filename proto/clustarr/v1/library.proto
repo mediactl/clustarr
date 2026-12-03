@@ -1,0 +1,156 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// LibraryService answers the library page (the stateless ui design,
+// 2026-12-03): a tab's cards in a view -- its preset, its custom conditions
+// and its sort -- filtered, ordered and paged where the items are, so a
+// caller holds and computes nothing over the library. The words a view is
+// made of (tabs, sorts, presets, fields and predicates) are
+// pkg/data/cards'.
+service LibraryService {
+  // QueryLibrary answers one tab in one view: a page of its cards, and as
+  // asked, every kept card's name and fingerprint in order (what a live
+  // page compares to learn what changed), the A-Z bar, and the values the
+  // tab's items carry for the custom filter's choices. A word it does not
+  // know is INVALID_ARGUMENT.
+  rpc QueryLibrary(QueryLibraryRequest) returns (QueryLibraryResponse);
+}
+
+// LibraryCondition is one row of a custom filter: a field, a predicate and
+// its values (any of them), as pkg/data/cards.Condition reads it.
+message LibraryCondition {
+  // field is a field's key: "genres", "size", "nextAiring".
+  string field = 1;
+  // op is its predicate: "in", "gt", "inLast".
+  string op = 2;
+  repeated string values = 3;
+}
+
+message QueryLibraryRequest {
+  // tab is the library tab: movies, tv, anime, music, books, comics,
+  // audiobooks.
+  string tab = 1;
+  // sort is the order's key ("title" when empty), descending its direction.
+  string sort = 2;
+  bool descending = 3;
+  // filter is the preset ("all" when empty); every condition is kept too.
+  string filter = 4;
+  repeated LibraryCondition conditions = 5;
+
+  // page_size is how many of the kept cards are answered whole, from
+  // page_token on; 0 answers none (a manifest alone).
+  int32 page_size = 6;
+  // page_token is the next_page_token of the page before.
+  string page_token = 7;
+  // names, when set, answers the tab's cards of those names, in that order,
+  // whichever the view keeps -- a live page's new and changed cards -- in
+  // place of a page; a name the tab does not hold is left out.
+  repeated string names = 8;
+
+  // include_manifest answers every kept card's name and fingerprint, in
+  // order.
+  bool include_manifest = 9;
+  // facets names the fields whose values the tab's items carry are
+  // answered (the custom filter's choices for an enum or a list).
+  repeated string facets = 10;
+}
+
+// LibraryCard is what one card of the library page shows.
+message LibraryCard {
+  // name is the item's id; kind its kind; tab the tab it is carded on.
+  string name = 1;
+  MediaKind kind = 2;
+  string tab = 3;
+  string title = 4;
+  // year is its release year; 0 for none.
+  int32 year = 5;
+  bool monitored = 6;
+  // phase is its status.phase as a word ("Downloading"); empty for a kind
+  // with none.
+  string phase = 7;
+  bool has_file = 8;
+  string quality_profile = 9;
+  // poster is the poster's URL at a card's width; empty while there is
+  // none. art_key names the image ("<kind>/<uid>/poster"), the key of a
+  // page's art event.
+  string poster = 10;
+  string art_key = 11;
+  // status is the card's state: missing, downloading, cutoff-unmet,
+  // downloaded, unmonitored or deleting.
+  string status = 12;
+  LibraryAvailability availability = 13;
+  // fingerprint changes whenever anything the card shows does.
+  string fingerprint = 14;
+}
+
+// LibraryAvailability is a card's availability mark: how much of the item
+// is here, in units -- a movie's one, a series' episodes, a container's
+// children -- on disk, in flight and wanted but missing, of the monitored
+// releases tracked; whether it is wanted at all, below its cutoff, or
+// being deleted.
+message LibraryAvailability {
+  int32 have = 1;
+  int32 flight = 2;
+  int32 missing = 3;
+  int32 total = 4;
+  bool wanted = 5;
+  bool cutoff = 6;
+  bool deleting = 7;
+}
+
+// LibraryManifestEntry is one kept card of a manifest: its name, kind and
+// fingerprint.
+message LibraryManifestEntry {
+  string name = 1;
+  MediaKind kind = 2;
+  string fingerprint = 3;
+}
+
+// LibraryJump is a letter of the A-Z bar a kept title files under, and
+// the index, name and kind of the first such card. Only a view in title
+// order, A to Z, has a bar.
+message LibraryJump {
+  string letter = 1;
+  int32 index = 2;
+  string name = 3;
+  MediaKind kind = 4;
+}
+
+// LibraryFacet is the values the tab's items carry for one field, in the
+// order the custom filter lists them.
+message LibraryFacet {
+  string field = 1;
+  repeated string values = 2;
+}
+
+message QueryLibraryResponse {
+  repeated LibraryCard cards = 1;
+  // next_page_token is the token for the cards after the page; empty at
+  // the end.
+  string next_page_token = 2;
+  // total is the tab's items; kept how many the view keeps.
+  int32 total = 3;
+  int32 kept = 4;
+  repeated LibraryManifestEntry manifest = 5;
+  repeated LibraryJump jumps = 6;
+  repeated LibraryFacet facets = 7;
+}

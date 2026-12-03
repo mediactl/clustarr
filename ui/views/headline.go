@@ -22,8 +22,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/release"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // headline is a release's or a file's name as a person reads it

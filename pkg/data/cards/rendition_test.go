@@ -15,7 +15,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package projection_test
+package cards_test
 
 import (
 	"testing"
@@ -23,10 +23,10 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/ui/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 var renditions = []catalogv1.ArtworkRendition{
@@ -51,14 +51,14 @@ func movieArt(art []catalogv1.ArtworkEntry, overlay *catalogv1.OverlayEntry) ([]
 func TestARenditionIsTheNarrowestAtLeastAsWide(t *testing.T) {
 	art, _ := movieArt([]catalogv1.ArtworkEntry{{Type: catalogv1.ImageTypePoster, Digest: "d1", Renditions: renditions}}, nil)
 	rs := art[0].GetRenditions()
-	assert.Equal(t, "s3/o185", projection.Rendition(rs, "original", projection.ArtWidthRow))
-	assert.Equal(t, "s3/o342", projection.Rendition(rs, "original", projection.ArtWidthCard))
-	assert.Equal(t, "s3/o342", projection.Rendition(rs, "original", 200))
-	assert.Equal(t, "s3/o500", projection.Rendition(rs, "original", 900), "the widest when none is as wide")
-	assert.Equal(t, "s3/o500", projection.Rendition(rs, "original", projection.ArtWidthFull))
-	assert.Equal(t, "s3/compact", projection.Rendition(rs, "compact", projection.ArtWidthFull))
-	assert.Empty(t, projection.Rendition(rs, "overlay", projection.ArtWidthCard))
-	assert.Empty(t, projection.Rendition(nil, "original", projection.ArtWidthCard))
+	assert.Equal(t, "s3/o185", cards.Rendition(rs, "original", cards.ArtWidthRow))
+	assert.Equal(t, "s3/o342", cards.Rendition(rs, "original", cards.ArtWidthCard))
+	assert.Equal(t, "s3/o342", cards.Rendition(rs, "original", 200))
+	assert.Equal(t, "s3/o500", cards.Rendition(rs, "original", 900), "the widest when none is as wide")
+	assert.Equal(t, "s3/o500", cards.Rendition(rs, "original", cards.ArtWidthFull))
+	assert.Equal(t, "s3/compact", cards.Rendition(rs, "compact", cards.ArtWidthFull))
+	assert.Empty(t, cards.Rendition(rs, "overlay", cards.ArtWidthCard))
+	assert.Empty(t, cards.Rendition(nil, "original", cards.ArtWidthCard))
 }
 
 // TestAPosterWithNoRenditionsIsServedByArt: status without URLs -- no
@@ -67,16 +67,16 @@ func TestAPosterWithNoRenditionsIsServedByArt(t *testing.T) {
 	const uid = "u1"
 	entry := catalogv1.ArtworkEntry{Type: catalogv1.ImageTypePoster, Digest: "d1"}
 	art, _ := movieArt([]catalogv1.ArtworkEntry{entry}, nil)
-	assert.Equal(t, "/art/movie/u1/poster?v=d1", projection.PosterSrc(mediakind.Movie, uid, art, nil, projection.ArtWidthCard))
+	assert.Equal(t, "/art/movie/u1/poster?v=d1", cards.PosterSrc(mediakind.Movie, uid, art, nil, cards.ArtWidthCard))
 	entry.Renditions = renditions
 	art, _ = movieArt([]catalogv1.ArtworkEntry{entry}, nil)
-	assert.Equal(t, "s3/o342", projection.PosterSrc(mediakind.Movie, uid, art, nil, projection.ArtWidthCard))
+	assert.Equal(t, "s3/o342", cards.PosterSrc(mediakind.Movie, uid, art, nil, cards.ArtWidthCard))
 	overlayEntry := &catalogv1.OverlayEntry{Digest: "d2", Renditions: []catalogv1.ArtworkRendition{
 		{Variant: "overlay-w342", Width: 342, URL: "s3/v342"}, {Variant: "overlay", Width: 500, URL: "s3/v500"},
 	}}
 	_, overlay := movieArt(nil, overlayEntry)
-	assert.Equal(t, "s3/v342", projection.PosterSrc(mediakind.Movie, uid, art, overlay, projection.ArtWidthCard), "the overlay first")
+	assert.Equal(t, "s3/v342", cards.PosterSrc(mediakind.Movie, uid, art, overlay, cards.ArtWidthCard), "the overlay first")
 	overlayEntry.Renditions = nil
 	_, overlay = movieArt(nil, overlayEntry)
-	assert.Equal(t, "/art/movie/u1/poster?v=d2", projection.PosterSrc(mediakind.Movie, uid, art, overlay, projection.ArtWidthCard))
+	assert.Equal(t, "/art/movie/u1/poster?v=d2", cards.PosterSrc(mediakind.Movie, uid, art, overlay, cards.ArtWidthCard))
 }

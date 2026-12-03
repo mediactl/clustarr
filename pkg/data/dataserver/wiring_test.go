@@ -37,12 +37,12 @@ import (
 // byMask are the services whose kinds are items of the library, added by
 // an id elsewhere and changed by a mask, the ones that are requests of
 // downloads and of items and no kind, the searches, which are made for
-// something, and the settings forms and the Secrets they fill: their own
-// tests hold them.
+// something, the settings forms and the Secrets they fill, and the
+// library page's query, which is of no one kind: their own tests hold them.
 var byMask = map[string]bool{
 	"Movies": true, "Series": true, "Downloads": true, "Items": true, "Searches": true, "Files": true, "Events": true,
 	"Artists": true, "Albums": true, "Authors": true, "Books": true, "Audiobooks": true, "Comics": true, "Issues": true,
-	"SettingsForms": true, "Secrets": true,
+	"SettingsForms": true, "Secrets": true, "Library": true,
 }
 
 // call calls a method of a client with a request built by fill.

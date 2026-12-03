@@ -20,7 +20,7 @@ package views
 import (
 	"fmt"
 
-	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // SeasonRow is one season component on a series page (spec

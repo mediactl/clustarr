@@ -31,6 +31,9 @@ import (
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/mediactl/clustarr/pkg/data/datatest"
 )
 
 // sample is a counter's or a gauge's value now.
@@ -64,7 +67,9 @@ func observations(t *testing.T) uint64 {
 // 404. Before 2026-11-26 the ui exposed nothing, and a pod holding 250m
 // beside two idle ones could not be asked what it was serving.
 func TestARequestIsCountedByTheRouteItMatched(t *testing.T) {
-	srv := NewServer(t.Context(), Options{Plex: &PlexOptions{ExternalURL: "http://ui.example"}})
+	// The library tab is a query of the data service, which holds nothing.
+	data := datatest.Serve(t, fake.NewClientBuilder().WithScheme(FixtureScheme()).Build(), datatest.Options{Namespace: "default"})
+	srv := NewServer(t.Context(), Options{Data: data, Namespace: "default", Plex: &PlexOptions{ExternalURL: "http://ui.example"}})
 	h := srv.Handler()
 	requests := func(route, method, code string) float64 {
 		return sample(t, httpRequests.WithLabelValues(route, method, code))

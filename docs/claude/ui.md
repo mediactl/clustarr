@@ -273,7 +273,7 @@ libraries so we can mass select and scroll more smoothly";
 movies, 2.6 MB of markup, 225 KB gzipped -- the page is gzipped,
 `compressed`), each card `content-visibility: auto`, and its stream sends
 no markup: a `library-manifest` event lists the cards in order with each
-one's `views.CardFingerprint` (`views.CardID`), only when that list moves,
+one's fingerprint (`views.CardID`), only when that list moves,
 and `ui/static/library.js` fetches the new and changed cards from `POST
 /library/{tab}/cards`, morphs them in with `Idiomorph.morph` (a card keeps
 its loaded poster), drops the rest and reorders, re-applying the selection.
@@ -287,7 +287,28 @@ stream's format); library.js fetches the rest from `POST /cards` 200 at a
 time in the manifest's order, `#library-page[data-filling]` until the grid is
 whole. Every card still ends on the one page; mass select and the A-Z bar
 see the whole grid once it has filled (about two seconds). The tests hold
-the contract (`requireEveryCardOnThePage`). **The progress line**
+the contract (`requireEveryCardOnThePage`). **The library page is a query of the data service** (the stateless ui
+design, 2026-12-03, phase 1; owner: the ui "should not modify the data it
+retrieves, and it should not be caching"): `/library/{tab}`, `POST
+/library/{tab}/cards`, the filter builder's rows and `/events/library/{tab}`
+each ask `clustarr.v1.LibraryService.QueryLibrary` (pkg/data/dataserver
+`library.go`) for the tab in the page's view -- sort, preset, custom
+conditions -- and render `views.Card`s mapped one message at a time
+(`views.CardOf`). The service builds each item's card from its message
+(`pkg/data/cards`, the engine `ui/projection` held: presets, fields,
+predicates, sorts, `Arrange`, status, availability, fingerprint), keeps the
+cards by resource version (`cardMemo`: a query maps only the items changed
+since the last), reads the custom resources from the manager's cache
+uncopied (`data.Layer.Cached`) and the standalone books and audiobooks from
+the store's rows, and answers a page of cards, the manifest, the A-Z bar
+(`pb.LibraryJump`) and the filter's choices (`facets`). A series' Anime/TV
+tab is its root folder's, read at each query. A movie's file facts (size,
+codec, HDR, audio languages) are its status' (`status.fileSizeBytes` ...,
+written by the movie controller), so no file is read. The stream follows a
+`Watch` of the tab's kinds (with the root folders for TV and Anime), asks
+for the manifest 500 ms after a burst settles and every 30 s regardless
+(`Options.LibraryRecheck`), and sends it when it moved; the ui keeps nothing
+but the last manifest string. **The progress line**
 (`#nav-progress`, feedback.js) shows from 150 ms or the swap's start until
 the page has *settled* (it used to end at the answer, before the work), takes
 the fill's share (`window.clustarrProgress`, `data-progress`), and runs out

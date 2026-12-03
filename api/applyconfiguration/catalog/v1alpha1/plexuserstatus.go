@@ -28,7 +28,7 @@ import (
 // PlexUserStatusApplyConfiguration represents a declarative configuration of the PlexUserStatus type for use
 // with apply.
 //
-// PlexUserStatus is cluster-plex's, alone.
+// PlexUserStatus is the manager's, alone.
 type PlexUserStatusApplyConfiguration struct {
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
 	// State is where the share stands on plex.tv.
@@ -44,7 +44,7 @@ type PlexUserStatusApplyConfiguration struct {
 	// Home is true for a member of the owner's Plex Home.
 	Home *bool `json:"home,omitempty"`
 	// InvitedAt and InvitedGeneration are when, and for which generation,
-	// cluster-plex last sent an invite: at most one per generation.
+	// the manager last sent an invite: at most one per generation.
 	InvitedAt         *v1.Time `json:"invitedAt,omitempty"`
 	InvitedGeneration *int64   `json:"invitedGeneration,omitempty"`
 	// LastSeenAt is when the user last used the server, as plex.tv says.

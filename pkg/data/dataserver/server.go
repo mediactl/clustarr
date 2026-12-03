@@ -109,6 +109,9 @@ type Server struct {
 	namespace string
 	now       func() time.Time
 	secrets   SecretWriter
+	// cards is the library's cards by their items' versions
+	// (libraryService).
+	cards *cardMemo
 }
 
 // New is the services over layer.
@@ -117,7 +120,7 @@ func New(layer *data.Layer, o Options) *Server {
 	if now == nil {
 		now = time.Now
 	}
-	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets}
+	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets, cards: &cardMemo{}}
 }
 
 // NewGRPC is a gRPC server holding the typed services and the standard
@@ -138,6 +141,7 @@ func NewGRPC(layer *data.Layer, o Options) *grpc.Server {
 	// The typed services of clustarr.v1, one for each kind, and the ones
 	// that are requests of no kind: of downloads, of files, of changes.
 	pb.RegisterMovieServiceServer(g, movieService{Server: s})
+	pb.RegisterLibraryServiceServer(g, libraryService{Server: s})
 	pb.RegisterSeriesServiceServer(g, seriesService{Server: s})
 	pb.RegisterRootFolderServiceServer(g, rootFolderService{Server: s})
 	pb.RegisterPlexCollectionServiceServer(g, plexCollectionService{Server: s})

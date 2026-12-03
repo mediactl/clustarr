@@ -32,6 +32,12 @@ import (
 	"github.com/mediactl/clustarr/ui"
 )
 
+// withServiceWorker serves the worker too.
+func withServiceWorker(o ui.Options) ui.Options {
+	o.ServiceWorker = true
+	return o
+}
+
 func pwaGet(t *testing.T, h http.Handler, path string, header ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -56,7 +62,7 @@ var (
 // -- is answered with the file and never kept, and a bare path keeps its
 // hour.
 func TestTheHeadNamesItsStaticFilesByTheirDigest(t *testing.T) {
-	h := ui.NewServer(t.Context(), ui.Options{}).Handler()
+	h := ui.NewServer(t.Context(), emptyLibraryOpts(t)).Handler()
 	page := pwaGet(t, h, "/library/tv").Body.String()
 	head := page[:strings.Index(page, "</head>")]
 
@@ -90,7 +96,7 @@ func TestTheHeadNamesItsStaticFilesByTheirDigest(t *testing.T) {
 // which is also what tells the ui's answer from the ingress's login page,
 // and pwa.js reloads a document whose next page body names another build.
 func TestEveryAnswerNamesItsBuild(t *testing.T) {
-	h := ui.NewServer(t.Context(), ui.Options{}).Handler()
+	h := ui.NewServer(t.Context(), emptyLibraryOpts(t)).Handler()
 	page := pwaGet(t, h, "/library/tv")
 	m := dataBuild.FindStringSubmatch(page.Body.String())
 	require.NotNil(t, m, "the document carries data-build")
@@ -109,7 +115,7 @@ func TestEveryAnswerNamesItsBuild(t *testing.T) {
 // one before it starts. The installed app's icons are the operating
 // system's to fetch. And every page registers it.
 func TestTheServiceWorkerIsServedAtTheRoot(t *testing.T) {
-	h := ui.NewServer(t.Context(), ui.Options{ServiceWorker: true}).Handler()
+	h := ui.NewServer(t.Context(), withServiceWorker(emptyLibraryOpts(t))).Handler()
 	page := pwaGet(t, h, "/library/tv").Body.String()
 	head := page[:strings.Index(page, "</head>")]
 	build := dataBuild.FindStringSubmatch(page)[1]
@@ -161,7 +167,7 @@ func TestTheServiceWorkerIsServedAtTheRoot(t *testing.T) {
 // every cache and unregisters, answering no request, and no page asks for
 // a worker to be registered (pwa.js then unregisters what it finds).
 func TestTheServiceWorkerCanBeRetired(t *testing.T) {
-	h := ui.NewServer(t.Context(), ui.Options{}).Handler()
+	h := ui.NewServer(t.Context(), emptyLibraryOpts(t)).Handler()
 	rec := pwaGet(t, h, "/sw.js")
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Header().Get("Content-Type"), "text/javascript")
@@ -181,7 +187,7 @@ func TestTheServiceWorkerCanBeRetired(t *testing.T) {
 // and /offline to a page of the shell, never kept, that says the ui cannot
 // be reached and offers the same Retry.
 func TestAPageCanSayItIsAKeptCopy(t *testing.T) {
-	h := ui.NewServer(t.Context(), ui.Options{ServiceWorker: true}).Handler()
+	h := ui.NewServer(t.Context(), withServiceWorker(emptyLibraryOpts(t))).Handler()
 	for _, path := range []string{"/library/tv", "/activity/downloads", "/offline"} {
 		page := pwaGet(t, h, path).Body.String()
 		banner := tagWith(t, page, `id="kept-banner"`)
@@ -205,7 +211,7 @@ func TestAPageCanSayItIsAKeptCopy(t *testing.T) {
 // TestTheInstalledAppOffersItsPages holds the manifest's shortcuts to pages
 // the ui serves and its launch handler to the window the app already has.
 func TestTheInstalledAppOffersItsPages(t *testing.T) {
-	h := ui.NewServer(t.Context(), ui.Options{}).Handler()
+	h := ui.NewServer(t.Context(), emptyLibraryOpts(t)).Handler()
 	var m struct {
 		Shortcuts []struct {
 			Name string `json:"name"`
@@ -230,7 +236,7 @@ func TestTheInstalledAppOffersItsPages(t *testing.T) {
 // 200 with nothing in it, which the worker then kept over its good copy
 // (seen in a browser, 2026-12-02). A live request is served as ever.
 func TestARequestAfterTheUIBeganToStopIsRefused(t *testing.T) {
-	h := ui.NewServer(t.Context(), ui.Options{}).Handler()
+	h := ui.NewServer(t.Context(), emptyLibraryOpts(t)).Handler()
 
 	ctx, stop := context.WithCancel(t.Context())
 	stop()

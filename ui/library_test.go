@@ -33,13 +33,14 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/cards"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
-	"github.com/mediactl/clustarr/ui/views"
 )
 
 // libraryTestScheme registers the one API group ui.FixtureScheme would
@@ -52,15 +53,22 @@ func libraryTestScheme(t *testing.T) *runtime.Scheme {
 	return scheme
 }
 
-// TestLibraryPageRendersWithoutACluster proves GET /library survives
-// Options.Library being nil (no cluster configured at all), mirroring
-// ui/downloads_test.go's TestDownloadsPageRendersWithoutACluster.
+// TestLibraryPageRendersWithoutACluster proves GET /library survives a
+// library that holds nothing, mirroring ui/downloads_test.go's
+// TestDownloadsPageRendersWithoutACluster. A ui with no data service at all
+// is the stateless ui design's (2026-12-03) deliberate change: the page is
+// a query of the service, so without one it answers 503, not an empty page.
 func TestLibraryPageRendersWithoutACluster(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{})
+	srv := ui.NewServer(t.Context(), emptyLibraryOpts(t))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), "Nothing in the library yet.")
+
+	bare := ui.NewServer(t.Context(), ui.Options{})
+	rec = httptest.NewRecorder()
+	bare.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, "no data service, no library page")
 }
 
 // TestLibraryPageRendersItemsWithDataAttributes proves the handler wiring
@@ -69,19 +77,10 @@ func TestLibraryPageRendersWithoutACluster(t *testing.T) {
 // attributes ruling R8 requires tests to assert against instead of visible
 // copy.
 func TestLibraryPageRendersItemsWithDataAttributes(t *testing.T) {
-	item := projection.LibraryItem{
-		Ref:       projection.Ref{Namespace: "default", Name: "arrival"},
-		Kind:      mediakind.Movie,
-		Tab:       projection.TabMovies,
-		Title:     "Arrival",
-		Monitored: true,
-		Phase:     "Wanted",
-		HasFile:   false,
-	}
-
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
+	arrival := libMovie("default", "arrival", "Arrival", 0, func(m *catalogv1.Movie) {
+		m.Status.Phase = catalogv1.MoviePhaseWanted
 	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", arrival))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -101,14 +100,11 @@ func TestLibraryPageRendersItemsWithDataAttributes(t *testing.T) {
 // like CutoffUnmet, so it takes the amber warning badge rather than the
 // neutral in-flight sky blue every phase this switch does not name gets.
 func TestLibraryPageShowsAnUnevaluatedCutoffAsAWarning(t *testing.T) {
-	for _, phase := range []string{"CutoffUnevaluated", "CutoffUnmet"} {
-		item := projection.LibraryItem{
-			Ref:  projection.Ref{Namespace: "default", Name: "arrival"},
-			Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Arrival", Monitored: true, Phase: phase, HasFile: true,
-		}
-		srv := ui.NewServer(t.Context(), ui.Options{
-			Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
+	for _, phase := range []catalogv1.MoviePhase{catalogv1.MoviePhaseCutoffUnevaluated, catalogv1.MoviePhaseCutoffUnmet} {
+		arrival := libMovie("default", "arrival", "Arrival", 0, func(m *catalogv1.Movie) {
+			m.Status.Phase, m.Status.HasFile = phase, true
 		})
+		srv := ui.NewServer(t.Context(), libraryOpts(t, "default", arrival))
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
 		require.Equal(t, http.StatusOK, rec.Code)
@@ -122,18 +118,15 @@ func TestLibraryPageShowsAnUnevaluatedCutoffAsAWarning(t *testing.T) {
 // Imported, so it takes the same emerald "done" badge rather than the
 // in-flight sky blue every phase the switch does not name gets.
 func TestLibraryPageShowsTranscodedAsDone(t *testing.T) {
-	for _, phase := range []string{"Transcoded", "Imported"} {
-		item := projection.LibraryItem{
-			Ref:  projection.Ref{Namespace: "default", Name: "arrival"},
-			Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Arrival", Monitored: true, Phase: phase, HasFile: true,
-		}
-		srv := ui.NewServer(t.Context(), ui.Options{
-			Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
+	for _, phase := range []catalogv1.MoviePhase{catalogv1.MoviePhaseTranscoded, catalogv1.MoviePhaseImported} {
+		arrival := libMovie("default", "arrival", "Arrival", 0, func(m *catalogv1.Movie) {
+			m.Status.Phase, m.Status.HasFile = phase, true
 		})
+		srv := ui.NewServer(t.Context(), libraryOpts(t, "default", arrival))
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
 		require.Equal(t, http.StatusOK, rec.Code)
-		require.Contains(t, rec.Body.String(), `data-phase="`+phase+`"`)
+		require.Contains(t, rec.Body.String(), `data-phase="`+string(phase)+`"`)
 		// The card's status is done: an item on disk at its cutoff.
 		requireTag(t, rec.Body.String(), `data-status="downloaded"`, `data-tone="ok"`)
 	}
@@ -365,7 +358,7 @@ func TestRescanActionScansEveryRootFolderOfTheTab(t *testing.T) {
 // ui/downloads_test.go's TestDownloadsNavLinkIsOnEveryPage does, extended to
 // the two pages this task adds.
 func TestLibraryNavLinksOnEveryPage(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{})
+	srv := ui.NewServer(t.Context(), emptyLibraryOpts(t))
 
 	for _, path := range []string{"/activity/downloads", "/activity/transcodes", "/library/movies", "/unmatched"} {
 		rec := httptest.NewRecorder()
@@ -375,31 +368,26 @@ func TestLibraryNavLinksOnEveryPage(t *testing.T) {
 	}
 }
 
-// TestLibraryEventsStreamReflectsAStatusChangeBetweenTicks mirrors
-// ui/server_test.go's downloads-stream test of the same shape: pushing two
-// slices on Options.SubscribeLibrary's channel, one per simulated tick,
-// exercises the "next slice this channel yields" contract without waiting
-// on a real timer.
+// TestLibraryEventsStreamReflectsAStatusChangeBetweenTicks: the stream asks
+// the data service for the tab's manifest and sends a frame whenever it
+// changed, at Options.LibraryRecheck when no watch said so. Changing the
+// movie in the store between two frames moves its fingerprint in the next
+// one, which is what the service answers for it, not a hash the test
+// makes.
 func TestLibraryEventsStreamReflectsAStatusChangeBetweenTicks(t *testing.T) {
-	wanted := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
-		Tab: projection.TabMovies, Title: "Arrival", Monitored: true, Phase: "Wanted",
-	}
-	imported := wanted
-	imported.Phase = "Imported"
-	imported.HasFile = true
-
-	ch := make(chan []projection.LibraryItem, 2)
-	ch <- []projection.LibraryItem{wanted}
-
-	srv := ui.NewServer(t.Context(), ui.Options{
-		SubscribeLibrary: func() (<-chan []projection.LibraryItem, func()) { return ch, func() {} },
+	arrival := libMovie("default", "arrival", "Arrival", 0, func(m *catalogv1.Movie) {
+		m.Status.Phase = catalogv1.MoviePhaseWanted
 	})
+	c := libraryClient(t, arrival)
+	opts := withData(t, ui.Options{Namespace: "default", LibraryRecheck: 50 * time.Millisecond}, c, "default")
+	wanted := libraryManifestOf(t, opts, "movies")["arrival"]
+	require.NotEmpty(t, wanted)
+	srv := ui.NewServer(t.Context(), opts)
 
 	httpSrv := httptest.NewServer(srv.Handler())
 	defer httpSrv.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, httpSrv.URL+"/events/library/movies", nil)
 	require.NoError(t, err)
@@ -414,12 +402,18 @@ func TestLibraryEventsStreamReflectsAStatusChangeBetweenTicks(t *testing.T) {
 	fp := regexp.MustCompile(`(?m)^data: card-movie-default-arrival (\S+)$`)
 	first := fp.FindStringSubmatch(readSSEEvent(t, reader))
 	require.Len(t, first, 2)
-	require.Equal(t, views.CardFingerprint(wanted), first[1])
+	require.Equal(t, wanted, first[1])
 
-	ch <- []projection.LibraryItem{imported}
+	var stored catalogv1.Movie
+	require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "arrival"}, &stored))
+	stored.Status.Phase, stored.Status.HasFile = catalogv1.MoviePhaseImported, true
+	require.NoError(t, c.Update(ctx, &stored))
+	imported := libraryManifestOf(t, opts, "movies")["arrival"]
+	require.NotEqual(t, wanted, imported, "the service moves the card's fingerprint with its status")
+
 	second := fp.FindStringSubmatch(readSSEEvent(t, reader))
 	require.Len(t, second, 2)
-	require.Equal(t, views.CardFingerprint(imported), second[1])
+	require.Equal(t, imported, second[1])
 	require.NotEqual(t, first[1], second[1], "the second frame must reflect the status change, not repeat the first frame's card")
 }
 
@@ -452,18 +446,18 @@ func TestLibraryRedirectsToTheMoviesTabAndRefusesOtherTabs(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, rec.Code)
 }
 
-func tabFixtures() (movie, series projection.LibraryItem) {
-	movie = projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
-		Tab: projection.TabMovies, Title: "Arrival", Year: 2016,
-		Poster:            projection.ArtPath(string(mediakind.Movie), "arrival-uid", projection.ImagePoster, "arrival-digest"),
-		QualityProfileRef: "hd-bluray-web", Monitored: true, Phase: "Imported", HasFile: true,
-	}
-	series = projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
-		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: false,
-	}
-	return movie, series
+// tabFixtures are a movie and a series as their controllers leave them:
+// the movie on disk with its poster, the series unmonitored with none.
+func tabFixtures() (movie *catalogv1.Movie, series *catalogv1.Series, poster string) {
+	movie = libMovie("default", "arrival", "Arrival", 2016, func(m *catalogv1.Movie) {
+		m.Spec.QualityProfileRef = "hd-bluray-web"
+		m.Status.Phase, m.Status.HasFile = catalogv1.MoviePhaseImported, true
+		withPoster(m, "arrival-digest")
+	})
+	series = libSeries("default", "andor", "Andor", 2022, func(s *catalogv1.Series) {
+		s.Spec.QualityProfileRef, s.Spec.Monitored = "web-1080p", ptr.To(false)
+	})
+	return movie, series, cards.ArtPath(string(mediakind.Movie), "arrival-uid", cards.ImagePoster, "arrival-digest")
 }
 
 // A tab renders only its own kind's cards, each with the poster at its
@@ -472,10 +466,8 @@ func tabFixtures() (movie, series projection.LibraryItem) {
 // with no poster yet renders a placeholder, never a broken image. The tab
 // strip links every tab and marks the current one.
 func TestLibraryTabRendersItsOwnCardsWithArtYearAndProfile(t *testing.T) {
-	movie, series := tabFixtures()
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{movie, series} },
-	})
+	movie, series, poster := tabFixtures()
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", movie, series))
 
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/tv", nil))
@@ -502,7 +494,7 @@ func TestLibraryTabRendersItsOwnCardsWithArtYearAndProfile(t *testing.T) {
 	body = rec.Body.String()
 	require.Contains(t, body, `data-ref="default/arrival"`)
 	require.NotContains(t, body, `data-ref="default/andor"`)
-	require.Contains(t, body, `src="`+movie.Poster+`"`)
+	require.Contains(t, body, `src="`+poster+`"`)
 	require.Contains(t, body, `loading="lazy"`)
 	require.NotContains(t, body, `referrerpolicy`, "same-origin art has no provider referrer to withhold (ADR-0011)")
 	require.Contains(t, body, `data-profile="hd-bluray-web"`)
@@ -511,12 +503,8 @@ func TestLibraryTabRendersItsOwnCardsWithArtYearAndProfile(t *testing.T) {
 // A tab's stream carries only that tab's rows, so a movie landing does not
 // redraw the TV grid; a stream for a tab that does not exist is not found.
 func TestLibraryTabStreamCarriesOnlyItsRows(t *testing.T) {
-	movie, series := tabFixtures()
-	ch := make(chan []projection.LibraryItem, 1)
-	ch <- []projection.LibraryItem{movie, series}
-	srv := ui.NewServer(t.Context(), ui.Options{
-		SubscribeLibrary: func() (<-chan []projection.LibraryItem, func()) { return ch, func() {} },
-	})
+	movie, series, _ := tabFixtures()
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", movie, series))
 	httpSrv := httptest.NewServer(srv.Handler())
 	defer httpSrv.Close()
 

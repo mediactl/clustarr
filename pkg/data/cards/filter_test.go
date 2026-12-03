@@ -15,22 +15,20 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package projection_test
+package cards_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/ui/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // The library's custom filters (owner, 2026-11-10, after Radarr's and
@@ -40,15 +38,15 @@ import (
 
 var filterNow = time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 
-func filterItem(name string) projection.LibraryItem {
-	return projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: name}, Title: name, Tab: projection.TabMovies,
+func filterItem(name string) cards.LibraryItem {
+	return cards.LibraryItem{
+		Ref: cards.Ref{Namespace: "default", Name: name}, Title: name, Tab: cards.TabMovies,
 		Kind: mediakind.Movie,
 	}
 }
 
 func TestParseConditionsKeepsOnlyWhatTheTabCanTest(t *testing.T) {
-	got := projection.ParseConditions(projection.TabMovies, []string{
+	got := cards.ParseConditions(cards.TabMovies, []string{
 		"year:gte:2000",
 		"genres:in:Anime|Drama|Anime| ",
 		"title:contains:Star Wars: A New Hope", // a value may hold a colon
@@ -65,18 +63,18 @@ func TestParseConditionsKeepsOnlyWhatTheTabCanTest(t *testing.T) {
 		"bogus",
 		"nope:eq:1",
 	})
-	require.Equal(t, []projection.Condition{
-		{Field: "year", Op: projection.OpGte, Values: []string{"2000"}},
-		{Field: "genres", Op: projection.OpIn, Values: []string{"Anime", "Drama"}},
-		{Field: "title", Op: projection.OpContains, Values: []string{"Star Wars: A New Hope"}},
-		{Field: "monitored", Op: projection.OpEq, Values: []string{"true"}},
-		{Field: "added", Op: projection.OpInLast, Values: []string{"7"}},
-		{Field: "added", Op: projection.OpBefore, Values: []string{"2026-01-01"}},
+	require.Equal(t, []cards.Condition{
+		{Field: "year", Op: cards.OpGte, Values: []string{"2000"}},
+		{Field: "genres", Op: cards.OpIn, Values: []string{"Anime", "Drama"}},
+		{Field: "title", Op: cards.OpContains, Values: []string{"Star Wars: A New Hope"}},
+		{Field: "monitored", Op: cards.OpEq, Values: []string{"true"}},
+		{Field: "added", Op: cards.OpInLast, Values: []string{"7"}},
+		{Field: "added", Op: cards.OpBefore, Values: []string{"2026-01-01"}},
 	}, got)
 	require.Equal(t, "genres:in:Anime|Drama", got[1].String(), "a condition prints as it parses")
 
-	tv := projection.ParseConditions(projection.TabTV, []string{"nextAiring:inNext:7", "transcoded:eq:true"})
-	require.Equal(t, []projection.Condition{{Field: "nextAiring", Op: projection.OpInNext, Values: []string{"7"}}}, tv,
+	tv := cards.ParseConditions(cards.TabTV, []string{"nextAiring:inNext:7", "transcoded:eq:true"})
+	require.Equal(t, []cards.Condition{{Field: "nextAiring", Op: cards.OpInNext, Values: []string{"7"}}}, tv,
 		"Transcoded is a movie field")
 }
 
@@ -137,15 +135,15 @@ func TestConditionsMatchByTheirFieldsType(t *testing.T) {
 		{"added:after:2026-11-06", true},
 		{"inCinemas:before:2030-01-01", false}, // unknown is before nothing
 	} {
-		cs := projection.ParseConditions(projection.TabMovies, []string{tc.row})
+		cs := cards.ParseConditions(cards.TabMovies, []string{tc.row})
 		require.Len(t, cs, 1, tc.row)
-		require.Equal(t, tc.want, cs[0].Matches(projection.TabMovies, li, filterNow), tc.row)
+		require.Equal(t, tc.want, cs[0].Matches(cards.TabMovies, li, filterNow), tc.row)
 	}
 }
 
 func TestSeriesFieldsMatch(t *testing.T) {
 	li := filterItem("andor")
-	li.Tab, li.Kind = projection.TabTV, mediakind.Series
+	li.Tab, li.Kind = cards.TabTV, mediakind.Series
 	li.ReleaseStatus, li.SeriesType = "continuing", "standard"
 	li.Networks = []string{"Disney+"}
 	li.EpisodeCount, li.EpisodeFileCount, li.SeasonCount = 24, 18, 2
@@ -163,12 +161,12 @@ func TestSeriesFieldsMatch(t *testing.T) {
 		{"nextAiring:inNext:7", true},
 		{"previousAiring:inLast:7", false},
 	} {
-		cs := projection.ParseConditions(projection.TabTV, []string{tc.row})
+		cs := cards.ParseConditions(cards.TabTV, []string{tc.row})
 		require.Len(t, cs, 1, tc.row)
-		require.Equal(t, tc.want, cs[0].Matches(projection.TabTV, li, filterNow), tc.row)
+		require.Equal(t, tc.want, cs[0].Matches(cards.TabTV, li, filterNow), tc.row)
 	}
-	require.True(t, projection.FilterContinuing.Matches(li))
-	require.False(t, projection.FilterEnded.Matches(li))
+	require.True(t, cards.FilterContinuing.Matches(li))
+	require.False(t, cards.FilterEnded.Matches(li))
 }
 
 func TestArrangeKeepsEveryConditionAndSortsUnknownsLast(t *testing.T) {
@@ -177,53 +175,53 @@ func TestArrangeKeepsEveryConditionAndSortsUnknownsLast(t *testing.T) {
 	b.Genres, b.Year, b.RuntimeMinutes = []string{"Drama", "Crime"}, 2005, 90
 	c.Genres, c.Year = []string{"Crime"}, 2010 // no runtime
 	d.Genres, d.Year, d.RuntimeMinutes = []string{"Comedy"}, 2015, 100
-	items := []projection.LibraryItem{d, c, b, a}
+	items := []cards.LibraryItem{d, c, b, a}
 
-	q := projection.LibraryQuery{
-		Tab: projection.TabMovies, Sort: projection.SortRuntime, Filter: projection.FilterAll, Now: filterNow,
-		Conditions: projection.ParseConditions(projection.TabMovies, []string{"genres:in:Drama|Crime", "year:gte:2000"}),
+	q := cards.LibraryQuery{
+		Tab: cards.TabMovies, Sort: cards.SortRuntime, Filter: cards.FilterAll, Now: filterNow,
+		Conditions: cards.ParseConditions(cards.TabMovies, []string{"genres:in:Drama|Crime", "year:gte:2000"}),
 	}
-	require.Equal(t, []string{"b", "c"}, names(projection.Arrange(items, q)), "both rows kept; an unknown runtime last")
+	require.Equal(t, []string{"b", "c"}, names(cards.Arrange(items, q)), "both rows kept; an unknown runtime last")
 	q.Desc = true
-	require.Equal(t, []string{"b", "c"}, names(projection.Arrange(items, q)), "and last the other way round too")
+	require.Equal(t, []string{"b", "c"}, names(cards.Arrange(items, q)), "and last the other way round too")
 	q.Conditions = nil
-	require.Equal(t, []string{"a", "d", "b", "c"}, names(projection.Arrange(items, q)))
+	require.Equal(t, []string{"a", "d", "b", "c"}, names(cards.Arrange(items, q)))
 }
 
 func TestFieldValuesAreTheTabsOwnOrAFixedSet(t *testing.T) {
 	a, b := filterItem("a"), filterItem("b")
 	a.Genres, b.Genres = []string{"drama", "Anime"}, []string{"Anime", "Crime"}
 	a.QualityProfileRef, b.QualityProfileRef = "uhd", ""
-	items := []projection.LibraryItem{a, b}
+	items := []cards.LibraryItem{a, b}
 
-	genres, ok := projection.LookupField(projection.TabMovies, "genres")
+	genres, ok := cards.LookupField(cards.TabMovies, "genres")
 	require.True(t, ok)
 	require.Equal(t, []string{"Anime", "Crime", "drama"}, genres.FieldValues(items), "distinct, sorted without regard to case")
-	profile, _ := projection.LookupField(projection.TabMovies, "profile")
+	profile, _ := cards.LookupField(cards.TabMovies, "profile")
 	require.Equal(t, []string{"uhd"}, profile.FieldValues(items), "an empty value is no choice")
-	status, _ := projection.LookupField(projection.TabMovies, "status")
+	status, _ := cards.LookupField(cards.TabMovies, "status")
 	require.Equal(t, []string{"missing", "downloading", "cutoff-unmet", "downloaded", "unmonitored"}, status.FieldValues(nil))
 	require.Equal(t, "Cutoff Unmet", status.ValueLabel("cutoff-unmet"))
 
-	for _, tab := range projection.Tabs() {
-		fields := projection.LibraryFields(tab)
+	for _, tab := range cards.Tabs() {
+		fields := cards.LibraryFields(tab)
 		require.NotEmpty(t, fields, tab)
 		seen := map[string]bool{}
 		for _, f := range fields {
 			require.False(t, seen[f.Key], "%s: field %s twice", tab, f.Key)
 			seen[f.Key] = true
 			require.NotEmpty(t, f.Label, f.Key)
-			ops := projection.Ops(f.Type)
+			ops := cards.Ops(f.Type)
 			require.NotEmpty(t, ops, "%s has predicates", f.Key)
 			for _, op := range ops {
-				require.NotEmpty(t, projection.OpLabel(f.Type, op), "%s's %s has words", f.Key, op)
-				require.NotContains(t, projection.OpLabel(f.Type, op), "In", "%s's %s is worded, not its key", f.Key, op)
+				require.NotEmpty(t, cards.OpLabel(f.Type, op), "%s's %s has words", f.Key, op)
+				require.NotContains(t, cards.OpLabel(f.Type, op), "In", "%s's %s is worded, not its key", f.Key, op)
 			}
 		}
 	}
-	movieFields := len(projection.LibraryFields(projection.TabMovies))
+	movieFields := len(cards.LibraryFields(cards.TabMovies))
 	require.Greater(t, movieFields, 30, "the Movies tab has Radarr's breadth of fields")
-	require.Greater(t, len(projection.LibraryFields(projection.TabTV)), 30)
+	require.Greater(t, len(cards.LibraryFields(cards.TabTV)), 30)
 }
 
 // TestLibraryItemsCarryTheFilterFields: the projection reads what the
@@ -242,6 +240,10 @@ func TestLibraryItemsCarryTheFilterFields(t *testing.T) {
 		Status: catalogv1.MovieStatus{
 			Phase: "Transcoded", HasFile: true, FileRef: &fileRef, Path: "/data/movies/Dune (2021)",
 			FileQuality: &commonv1.Quality{Name: "Bluray-1080p"},
+			// The file's facts, as the movie controller keeps them from its
+			// file (status.fileSizeBytes ...; its envtest).
+			FileSizeBytes: 4_500_000_000, FileVideoCodec: "hevc", FileHdr: commonv1.HdrFormatHDR10,
+			FileAudioLanguages: []string{"en", "ja"},
 			Metadata: &catalogv1.MovieMetadata{
 				Title: "Dune", Year: 2021, OriginalLanguage: "eng", Certification: "PG-13", RuntimeMinutes: 155,
 				Genres: []string{"Science Fiction"}, Keywords: []string{"desert"}, Studios: []string{"Legendary"},
@@ -250,16 +252,6 @@ func TestLibraryItemsCarryTheFilterFields(t *testing.T) {
 				Collection: &catalogv1.CollectionRef{Name: "Dune Collection"},
 			},
 		},
-	}
-	file := &catalogv1.MediaFile{
-		ObjectMeta: metav1.ObjectMeta{Name: fileRef, Namespace: "default"},
-		Spec: catalogv1.MediaFileSpec{
-			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "dune"}, SizeBytes: 4_500_000_000,
-		},
-		Status: catalogv1.MediaFileStatus{MediaInfo: &commonv1.MediaInfo{
-			VideoCodec: "hevc", Hdr: "HDR10",
-			Audio: []commonv1.AudioStream{{Language: "eng"}, {Language: "jpn"}, {Language: "und"}, {Language: "eng"}},
-		}},
 	}
 	series := &catalogv1.Series{
 		ObjectMeta: metav1.ObjectMeta{Name: "andor", Namespace: "default", UID: "andor-uid", CreationTimestamp: created},
@@ -273,17 +265,8 @@ func TestLibraryItemsCarryTheFilterFields(t *testing.T) {
 			},
 		},
 	}
-	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(movie, file, series).Build()
-	proj := projectionOver(t, c, "default", time.Hour)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = proj.Run(ctx) }()
-	var items []projection.LibraryItem
-	require.Eventually(t, func() bool {
-		items = proj.Library(ctx)
-		return len(items) == 2
-	}, 2*time.Second, 10*time.Millisecond)
-	byName := map[string]projection.LibraryItem{}
+	items := itemsOf(t, nil, movie, series)
+	byName := map[string]cards.LibraryItem{}
 	for _, it := range items {
 		byName[it.Ref.Name] = it
 	}
@@ -306,8 +289,8 @@ func TestLibraryItemsCarryTheFilterFields(t *testing.T) {
 	require.Equal(t, "Bluray-1080p", m.Quality)
 	require.EqualValues(t, 4_500_000_000, m.SizeBytes, "the file's size")
 	require.Equal(t, "hevc", m.VideoCodec)
-	require.Equal(t, "HDR10", m.HDR)
-	require.Equal(t, []string{"en", "ja"}, m.AudioLanguages, "the probe's tagged languages, once each")
+	require.Equal(t, "hdr10", m.HDR)
+	require.Equal(t, []string{"en", "ja"}, m.AudioLanguages, "the file's tagged languages, as its status keeps them")
 
 	s := byName["andor"]
 	require.Equal(t, "continuing", s.ReleaseStatus)

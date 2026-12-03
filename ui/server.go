@@ -37,12 +37,12 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/mirror"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/prom"
@@ -311,6 +311,10 @@ type Options struct {
 	// shared ui/projection.Projection (ruling R4 -- one list round, no
 	// separate cluster read of its own), tests inject a fixture directly. A
 	// nil Library behaves as if it always returned no rows.
+	// LibraryRecheck is how often a library tab's stream asks for its
+	// manifest though no change was seen; libraryRecheck when zero.
+	LibraryRecheck time.Duration
+
 	Library func(context.Context) []projection.LibraryItem
 
 	// SubscribeLibrary is a channel that receives the current library

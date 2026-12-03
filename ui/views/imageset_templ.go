@@ -59,6 +59,7 @@ import templruntime "github.com/a-h/templ/runtime"
 import (
 	"context"
 
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/field"
@@ -66,7 +67,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/input"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/textarea"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // ImageSettable is whether d's item takes an image set: a movie or a

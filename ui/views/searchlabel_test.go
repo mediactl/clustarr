@@ -20,7 +20,7 @@ package views
 import (
 	"testing"
 
-	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 
 	"github.com/stretchr/testify/require"
 )

@@ -17,7 +17,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package views
 
-import "github.com/mediactl/clustarr/ui/mediakind"
+import "github.com/mediactl/clustarr/pkg/mediakind"
 
 // squareArt reports whether kind's main image is square: an artist's
 // fanart.tv thumb, an album's cover and an audiobook's cover are 1:1, which

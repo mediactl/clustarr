@@ -126,3 +126,43 @@ duration_seconds` per method.
 - The page size of the library (today the projection hands the page every card; the
   query pages by 60, the grid's first screen, and the grid asks for the next page as
   it scrolls).
+
+## As built
+
+### Phase 1: the library page (2026-12-03)
+
+- **`clustarr.v1.LibraryService.QueryLibrary`** (`proto/clustarr/v1/library.proto`,
+  `pkg/data/dataserver/library.go`): tab, sort, direction, preset, conditions, page
+  (size and token), named cards, manifest, facets. It answers `LibraryCard`s (what a
+  card shows, its status word, availability and fingerprint), the manifest (name, kind,
+  fingerprint of every kept card), the A-Z bar and the facets. An unknown word is
+  `InvalidArgument`.
+- **The engine moved, not rewritten**: `ui/projection`'s cards, presets, fields,
+  predicates, sorts and `Arrange` are `pkg/data/cards`, which builds a card from each
+  kind's message (`cards.Movie`, `cards.Series` ...). `ui/projection` keeps aliases to
+  them until it is deleted (phase 4); `ui/mediakind` moved to `pkg/mediakind`.
+- **Not SQL yet, by measurement of where the items are**: Movie, Series, Artist,
+  Author and Comic are custom resources, held by the manager's cache, read uncopied
+  (`data.Layer.Cached`, no JSON encoding); books and audiobooks are rows, the Books tab
+  pushing "no author" down (`spec.authorRef` absent). A tab's cards are arranged in Go
+  over a per-resource-version memo (`cardMemo`), so a query maps only the items changed
+  since the last. When clustarr-12's typed columns land (`2026-12-03-library-typed-
+  columns-design.md`, branch `feat/library-typed-columns`), the row kinds' orders and
+  filters can move into the query.
+- **Card facts in status**: a Movie's `status.fileSizeBytes`, `fileVideoCodec`,
+  `fileHdr`, `fileAudioLanguages` (the movie controller, from the file it names;
+  `remediation.FileSignature` gains the codec and HDR so a re-probe alone wakes it). A
+  Series' size is the sum of its seasons' (its own status), computed in the card.
+  Rollout: an existing Movie gains them at its next reconcile; under the manager's
+  resume start that is not every Movie, so the deploy runs one start with
+  `CLUSTARR_REMEDIATION_START=full` (or a Movie shows no size or codec until it is next
+  reconciled).
+- **The ui**: `views.Card` per message, `views.LibraryPage` (first 60 cards, the kept
+  count, the manifest when more are kept); the stream watches the tab's kinds and asks
+  for the manifest after a change settles (500 ms) and every 30 s. `Options.Library` and
+  the projection still serve the other pages (phases 2-4).
+- Tests: `pkg/data/dataserver/library_test.go` through the real service and the store
+  (falsified: the memo's version check, the anime root, named cards, the bar, the page
+  token, the facets over the tab), `pkg/data/cards` through `pkg/data/mapping`, the
+  movie controller's envtest for the facts (falsified: no facts, no codec in the file
+  signature), the ui's library tests over `datatest`.

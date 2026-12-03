@@ -555,6 +555,42 @@ func (l *Layer) listTyped(ctx context.Context, gvk schema.GroupVersionKind, q Qu
 	return out, nil
 }
 
+// Cached hands visit each object of a custom resource kind in namespace as
+// the manager's cache holds it: the cache's own, never copied or encoded,
+// which visit reads and neither keeps nor changes. It is the cheap read of
+// a whole kind for a caller that keeps its own derivation of each object by
+// its resource version (the library's cards); a library kind, which the
+// cache does not hold, is refused -- List reads it.
+func (l *Layer) Cached(ctx context.Context, gvk schema.GroupVersionKind, namespace string, visit func(client.Object) error) error {
+	if sch, err := l.served(gvk); err != nil {
+		return err
+	} else if sch != nil {
+		return apierrors.NewBadRequest(fmt.Sprintf("data: a %s is a row of the library store, not a cached object", gvk.Kind))
+	}
+	o, err := l.scheme.New(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+	if err != nil {
+		return fmt.Errorf("data: %w", err)
+	}
+	list, ok := o.(client.ObjectList)
+	if !ok {
+		return fmt.Errorf("data: %sList is not a list", gvk.Kind)
+	}
+	opts := []client.ListOption{client.UnsafeDisableDeepCopy}
+	if ns := l.in(gvk, namespace); ns != "" {
+		opts = append(opts, client.InNamespace(ns))
+	}
+	if err := l.o.Client.List(ctx, list, opts...); err != nil {
+		return err
+	}
+	return meta.EachListItem(list, func(item runtime.Object) error {
+		typed, ok := item.(client.Object)
+		if !ok {
+			return fmt.Errorf("data: a %s is not an object", gvk.Kind)
+		}
+		return visit(typed)
+	})
+}
+
 // decode reads an object's JSON as the object a write takes, named with gvk.
 func decode(gvk schema.GroupVersionKind, doc []byte) (*unstructured.Unstructured, error) {
 	u := &unstructured.Unstructured{Object: map[string]any{}}
@@ -698,3 +734,7 @@ func (l *Layer) Start(ctx context.Context) error {
 	l.hub.stop()
 	return nil
 }
+
+// InStore reports whether gvk is a library kind the layer reads from the
+// store's rows, which Cached does not read.
+func (l *Layer) InStore(gvk schema.GroupVersionKind) bool { return l.schemaOf(gvk) != nil }

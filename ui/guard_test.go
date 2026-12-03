@@ -142,7 +142,7 @@ var actionsModuleImports = []string{
 	modulePrefix + "pkg/data/dataclient",
 	modulePrefix + "pkg/data/pb",
 	// The ui's own names for the kinds of item: constants, and no client.
-	modulePrefix + "ui/mediakind",
+	modulePrefix + "pkg/mediakind",
 }
 
 // TestUINeverWrites is D3-4's AST guard, narrowed by ruling R2

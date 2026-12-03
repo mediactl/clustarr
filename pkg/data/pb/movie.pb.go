@@ -1066,9 +1066,17 @@ type MovieState struct {
 	DeleteAddExclusion bool   `protobuf:"varint,35,opt,name=delete_add_exclusion,json=deleteAddExclusion,proto3" json:"delete_add_exclusion,omitempty"`
 	// file is the file the item names as its own; others may name it while
 	// an upgrade replaces it.
-	File          *string `protobuf:"bytes,36,opt,name=file,proto3,oneof" json:"file,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	File *string `protobuf:"bytes,36,opt,name=file,proto3,oneof" json:"file,omitempty"`
+	// What the library page reads of the file, kept on the Movie so the page
+	// is a query of the items: its size, the probe's video codec and HDR
+	// format ("none", "hdr10", "dolbyVision", ...), and its audio tracks'
+	// languages as language tags. Empty while there is no file or no probe.
+	FileSizeBytes      int64    `protobuf:"varint,37,opt,name=file_size_bytes,json=fileSizeBytes,proto3" json:"file_size_bytes,omitempty"`
+	FileVideoCodec     string   `protobuf:"bytes,38,opt,name=file_video_codec,json=fileVideoCodec,proto3" json:"file_video_codec,omitempty"`
+	FileHdr            string   `protobuf:"bytes,39,opt,name=file_hdr,json=fileHdr,proto3" json:"file_hdr,omitempty"`
+	FileAudioLanguages []string `protobuf:"bytes,40,rep,name=file_audio_languages,json=fileAudioLanguages,proto3" json:"file_audio_languages,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *MovieState) Reset() {
@@ -1274,6 +1282,34 @@ func (x *MovieState) GetFile() string {
 		return *x.File
 	}
 	return ""
+}
+
+func (x *MovieState) GetFileSizeBytes() int64 {
+	if x != nil {
+		return x.FileSizeBytes
+	}
+	return 0
+}
+
+func (x *MovieState) GetFileVideoCodec() string {
+	if x != nil {
+		return x.FileVideoCodec
+	}
+	return ""
+}
+
+func (x *MovieState) GetFileHdr() string {
+	if x != nil {
+		return x.FileHdr
+	}
+	return ""
+}
+
+func (x *MovieState) GetFileAudioLanguages() []string {
+	if x != nil {
+		return x.FileAudioLanguages
+	}
+	return nil
 }
 
 type GetMovieRequest struct {
@@ -1970,7 +2006,8 @@ const file_clustarr_v1_movie_proto_rawDesc = "" +
 	"\x05anime\x18\x01 \x01(\bR\x05anime\x129\n" +
 	"\n" +
 	"applied_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tappliedAt\x12'\n" +
-	"\x0fquality_profile\x18\x03 \x01(\tR\x0equalityProfile\"\xce\t\n" +
+	"\x0fquality_profile\x18\x03 \x01(\tR\x0equalityProfile\"\xed\n" +
+	"\n" +
 	"\n" +
 	"MovieState\x126\n" +
 	"\n" +
@@ -2001,7 +2038,11 @@ const file_clustarr_v1_movie_proto_rawDesc = "" +
 	"\fdelete_error\x18! \x01(\tR\vdeleteError\x12!\n" +
 	"\fdelete_files\x18\" \x01(\bR\vdeleteFiles\x120\n" +
 	"\x14delete_add_exclusion\x18# \x01(\bR\x12deleteAddExclusion\x12\x17\n" +
-	"\x04file\x18$ \x01(\tH\x01R\x04file\x88\x01\x01B\x12\n" +
+	"\x04file\x18$ \x01(\tH\x01R\x04file\x88\x01\x01\x12&\n" +
+	"\x0ffile_size_bytes\x18% \x01(\x03R\rfileSizeBytes\x12(\n" +
+	"\x10file_video_codec\x18& \x01(\tR\x0efileVideoCodec\x12\x19\n" +
+	"\bfile_hdr\x18' \x01(\tR\afileHdr\x120\n" +
+	"\x14file_audio_languages\x18( \x03(\tR\x12fileAudioLanguagesB\x12\n" +
 	"\x10_active_downloadB\a\n" +
 	"\x05_file\"!\n" +
 	"\x0fGetMovieRequest\x12\x0e\n" +

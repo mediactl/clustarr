@@ -20,6 +20,7 @@ package ui
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"io"
 	"net/http"
 	"regexp"
@@ -27,7 +28,11 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
@@ -36,13 +41,28 @@ import (
 // The Library page (amendment §A3.4, Task G3-3), one page per tab with
 // every card the view keeps since 2026-11-10 (owner: "We should probably
 // not paginate the libraries so we can mass select and scroll more
-// smoothly"), its custom filter builder's routes, and its stream.
+// smoothly"), its custom filter builder's routes, and its stream. Since the
+// stateless ui design (2026-12-03) every one of them is a query of the data
+// service (clustarr.v1.LibraryService): the service applies the view and
+// answers the cards, the manifest, the A-Z bar and the filter's choices;
+// the page maps each card's message to its markup and holds nothing.
 
-// handleLibrary renders a tab's Library page from the current library
-// projection returned by Options.Library, in the view its query names
-// (libraryView), plus the toolbar's single "Rescan", live when a
-// root folder of the tab's kinds exists (rootFoldersOf, narrowed by
-// rootFoldersFor).
+// queryLibrary asks the data service for tab in view, with what more asks.
+func (s *Server) queryLibrary(ctx context.Context, view libraryView, more func(*pb.QueryLibraryRequest)) (*pb.QueryLibraryResponse, error) {
+	if s.opts.Data == nil {
+		return nil, status.Error(codes.Unavailable, "no data service")
+	}
+	req := view.request()
+	if more != nil {
+		more(req)
+	}
+	return s.opts.Data.Library.QueryLibrary(ctx, req)
+}
+
+// handleLibrary renders a tab's Library page in the view its query names
+// (libraryView): its leading cards, the manifest of the rest, the A-Z bar,
+// plus the toolbar's single "Rescan", live when a root folder of the tab's
+// kinds exists (rootFoldersOf, narrowed by rootFoldersFor).
 func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	tab, ok := projection.ParseTab(r.PathValue("tab"))
 	if !ok {
@@ -50,12 +70,23 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := parseLibraryView(tab, r.URL.Query())
-	all := projection.ForTab(s.opts.Library(r.Context()), tab)
-	items := view.arrange(all)
+	resp, err := s.queryLibrary(r.Context(), view, func(req *pb.QueryLibraryRequest) {
+		req.PageSize, req.IncludeManifest, req.Facets = views.LibraryFirstCards, true, view.facets()
+	})
+	if err != nil {
+		logging.FromContext(r.Context()).Error("query the library", "tab", tab, "err", err)
+		http.Error(w, "The library could not be read; try again shortly.", http.StatusServiceUnavailable)
+		return
+	}
+	ns := s.opts.Namespace
+	page := views.LibraryPage{Cards: views.CardsOf(ns, resp.GetCards()), Kept: int(resp.GetKept())}
+	if page.Kept > len(page.Cards) {
+		page.Manifest = views.LibraryManifest(ns, resp.GetManifest(), int(resp.GetTotal()))
+	}
 	// The bar means nothing under any order but the title's, A to Z.
 	var bar []views.Jump
 	if view.Sort == projection.SortTitle && !view.Desc {
-		bar = jumps(items)
+		bar = jumps(ns, resp.GetJumps(), page.Kept)
 	}
 	every := s.rootFoldersOf(r.Context(), pb.RootFolderKind_ROOT_FOLDER_KIND_UNSPECIFIED)
 	rootFolders := rootFoldersFor(every, tab)
@@ -66,9 +97,19 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	out, done := compressed(w, r)
 	defer done()
 	base := "/library/" + string(tab)
-	if err := views.Library(tab, items, view.toolbar(base, all, len(items)), rootFolders, bar, moveTargets(s.opts.Namespace, s.allRootFolders(r.Context()), tab)).Render(r.Context(), out); err != nil {
+	tb := view.toolbar(base, facetsOf(resp), int(resp.GetTotal()), page.Kept)
+	if err := views.Library(tab, page, tb, rootFolders, bar, moveTargets(s.opts.Namespace, s.allRootFolders(r.Context()), tab)).Render(r.Context(), out); err != nil {
 		logging.FromContext(r.Context()).Error("render library page", "err", err)
 	}
+}
+
+// facetsOf are a query's facets by field.
+func facetsOf(resp *pb.QueryLibraryResponse) map[string][]string {
+	out := map[string][]string{}
+	for _, f := range resp.GetFacets() {
+		out[f.GetField()] = f.GetValues()
+	}
+	return out
 }
 
 // compressed is w gzipped when the browser takes gzip: a tab's page is
@@ -120,7 +161,8 @@ var filterRowIndex = regexp.MustCompile(`^[a-z0-9]{1,16}$`)
 // made here, for "Add condition"; or a row redrawn because its field or
 // predicate changed (?row=<i> with the row's own fields), which keeps the
 // predicate and values only while the field is the one it was drawn for
-// (prev.<i>).
+// (prev.<i>). An enum's or a list's choices are the values the tab's items
+// carry, which the service answers.
 func (s *Server) handleLibraryFilterRow(w http.ResponseWriter, r *http.Request) {
 	tab, ok := projection.ParseTab(r.PathValue("tab"))
 	if !ok {
@@ -138,9 +180,18 @@ func (s *Server) handleLibraryFilterRow(w http.ResponseWriter, r *http.Request) 
 	if key != "" && key == q.Get("prev."+index) {
 		op, values = projection.Op(q.Get("op."+index)), q["value."+index]
 	}
-	all := projection.ForTab(s.opts.Library(r.Context()), tab)
+	var choices []string
+	if f := rowField(tab, key); hasChoices(f) {
+		resp, err := s.queryLibrary(r.Context(), libraryView{Tab: tab, Sort: projection.SortTitle, Filter: projection.FilterAll}, func(req *pb.QueryLibraryRequest) {
+			req.Facets = []string{f.Key}
+		})
+		if err != nil {
+			logging.FromContext(r.Context()).Error("query the library's choices", "tab", tab, "field", f.Key, "err", err)
+		}
+		choices = facetsOf(resp)[f.Key]
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.FilterRowView(string(tab), filterRow(tab, all, index, key, op, values)).Render(r.Context(), w); err != nil {
+	if err := views.FilterRowView(string(tab), filterRow(tab, choices, index, key, op, values)).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render library filter row", "err", err)
 	}
 }
@@ -168,15 +219,24 @@ func (s *Server) handleLibraryCards(w http.ResponseWriter, r *http.Request) {
 	if len(ids) > maxCardsPerRequest {
 		ids = ids[:maxCardsPerRequest]
 	}
-	byID := map[string]projection.LibraryItem{}
-	for _, li := range projection.ForTab(s.opts.Library(r.Context()), tab) {
-		byID[views.CardID(li)] = li
-	}
-	items := make([]projection.LibraryItem, 0, len(ids))
+	ns := s.opts.Namespace
+	names := make([]string, 0, len(ids))
 	for _, id := range ids {
-		if li, ok := byID[id]; ok {
-			items = append(items, li)
+		if name, ok := cardName(id, ns); ok {
+			names = append(names, name)
 		}
+	}
+	var items []views.Card
+	if len(names) > 0 {
+		resp, err := s.queryLibrary(r.Context(), libraryView{Tab: tab, Sort: projection.SortTitle, Filter: projection.FilterAll}, func(req *pb.QueryLibraryRequest) {
+			req.Names = names
+		})
+		if err != nil {
+			logging.FromContext(r.Context()).Error("query library cards", "tab", tab, "err", err)
+			http.Error(w, "The library could not be read; try again shortly.", http.StatusServiceUnavailable)
+			return
+		}
+		items = views.CardsOf(ns, resp.GetCards())
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -187,12 +247,35 @@ func (s *Server) handleLibraryCards(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleLibraryEvents streams a tab's Library page in the page's view.
-// It sends no markup: whenever the cards the view keeps, their order or
-// their fingerprints change, a library-manifest event lists them
-// (libraryManifest), and ui/static/library.js fetches the new and changed
-// ones from handleLibraryCards. One stream per tab, filtered per frame
-// with the rule the page uses; the projection stays one tick.
+// cardName is the item name a CardID in namespace ns names.
+func cardName(id, ns string) (string, bool) {
+	for _, k := range []mediakind.Kind{
+		mediakind.Movie, mediakind.Series, mediakind.Artist, mediakind.Author, mediakind.Book, mediakind.Audiobook, mediakind.Comic,
+	} {
+		if name, ok := strings.CutPrefix(id, views.CardID(k, ns, "")); ok && name != "" {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// libraryRecheck is how often a tab's stream asks for its manifest though
+// no change was seen: a date condition ("added in the last 7 days") moves
+// with the clock, and a change a broken watch missed is caught up.
+const libraryRecheck = 30 * time.Second
+
+// librarySettle is how long a tab's stream waits after a change for the
+// changes that come with it (a pass writes many items at once), so a burst
+// asks for one manifest.
+const librarySettle = 500 * time.Millisecond
+
+// handleLibraryEvents streams a tab's Library page in the page's view. It
+// sends no markup: whenever the cards the view keeps, their order or their
+// fingerprints change, a library-manifest event lists them, and
+// ui/static/library.js fetches the new and changed ones from
+// handleLibraryCards. The stream follows a Watch of the tab's kinds
+// (libraryWatch) and asks the service for the manifest after a change, and
+// at libraryRecheck regardless; the ui computes nothing.
 func (s *Server) handleLibraryEvents(w http.ResponseWriter, r *http.Request) {
 	tab, ok := projection.ParseTab(r.PathValue("tab"))
 	if !ok {
@@ -209,46 +292,188 @@ func (s *Server) handleLibraryEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
 
 	ctx := r.Context()
-	ch, unsubscribe := s.opts.SubscribeLibrary()
-	defer unsubscribe()
 	// The SSE art event (artwork design §B.8 as amended 2026-10-07): a
 	// changed cover of an item on the page.
 	art, unsubscribeArt := s.artEvents.subscribe()
 	defer unsubscribeArt()
-	onPage := map[string]bool{}
+	changed := s.libraryWatch(ctx, tab)
+	recheck := s.opts.LibraryRecheck
+	if recheck <= 0 {
+		recheck = libraryRecheck
+	}
+	ticker := time.NewTicker(recheck)
+	defer ticker.Stop()
 
 	view := parseLibraryView(tab, r.URL.Query())
+	ns := s.opts.Namespace
 	var last string
+	send := func() bool {
+		resp, err := s.queryLibrary(ctx, view, func(req *pb.QueryLibraryRequest) { req.IncludeManifest = true })
+		if err != nil {
+			if ctx.Err() == nil {
+				logging.FromContext(ctx).Warn("query the library's manifest", "tab", tab, "err", err)
+			}
+			return true
+		}
+		m := views.LibraryManifest(ns, resp.GetManifest(), int(resp.GetTotal()))
+		if m == last {
+			return true
+		}
+		if !writeSSEEvent(w, "library-manifest", m) {
+			return false
+		}
+		last = m
+		flusher.Flush()
+		return true
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case items := <-ch:
-			all := projection.ForTab(items, tab)
-			rows := view.arrange(all)
-			clear(onPage)
-			for _, li := range rows {
-				onPage[itemOfArtKey(li.ArtKey)] = true
-			}
-			m := views.LibraryManifest(rows, len(all))
-			if m == last {
-				continue
-			}
-			if !writeSSEEvent(w, "library-manifest", m) {
+		case <-changed:
+			if !send() {
 				return
 			}
-			last = m
-			flusher.Flush()
+		case <-ticker.C:
+			if !send() {
+				return
+			}
 		case e := <-art:
-			if !onPage[itemOfArtKey(e.Key)] {
+			// Of the tab's kinds: a cover no card on the page carries swaps
+			// nothing.
+			if !artOnTab(e.Key, tab) {
 				continue
 			}
 			if !writeArtEvent(w, e) {
 				return
 			}
 			flusher.Flush()
+		}
+	}
+}
+
+// artOnTab reports whether an image key's item is of one of tab's kinds.
+func artOnTab(key string, tab projection.Tab) bool {
+	kind, _, _ := strings.Cut(key, "/")
+	switch mediakind.Kind(kind) {
+	case mediakind.Movie:
+		return tab == projection.TabMovies
+	case mediakind.Series:
+		return tab == projection.TabTV || tab == projection.TabAnime
+	case mediakind.Artist:
+		return tab == projection.TabMusic
+	case mediakind.Author, mediakind.Book:
+		return tab == projection.TabBooks
+	case mediakind.Comic:
+		return tab == projection.TabComics
+	case mediakind.Audiobook:
+		return tab == projection.TabAudiobooks
+	}
+	return false
+}
+
+// libraryKinds are the kinds whose changes move a tab's cards: its items'
+// kinds, and for TV and Anime the root folders, which decide which of the
+// two a series is carded on.
+func libraryKinds(tab projection.Tab) []pb.ResourceKind {
+	switch tab {
+	case projection.TabMovies:
+		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_MOVIE}
+	case projection.TabTV, projection.TabAnime:
+		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_SERIES, pb.ResourceKind_RESOURCE_KIND_ROOT_FOLDER}
+	case projection.TabMusic:
+		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_ARTIST}
+	case projection.TabBooks:
+		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_AUTHOR, pb.ResourceKind_RESOURCE_KIND_BOOK}
+	case projection.TabComics:
+		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_COMIC}
+	case projection.TabAudiobooks:
+		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_AUDIOBOOK}
+	}
+	return nil
+}
+
+// libraryWatch follows a Watch of tab's kinds until ctx ends and signals on
+// the channel it answers once the changes of a burst have settled
+// (librarySettle); its first signal is when the watch is in place, so the
+// stream's first manifest is read after it. A watch that ends is opened
+// again after a pause, with a signal, since changes may have been missed.
+// Each event's object is dropped as it is read: nothing is kept.
+func (s *Server) libraryWatch(ctx context.Context, tab projection.Tab) <-chan struct{} {
+	out := make(chan struct{}, 1)
+	signal := func() {
+		select {
+		case out <- struct{}{}:
+		default:
+		}
+	}
+	if s.opts.Data == nil {
+		signal()
+		return out
+	}
+	req := &pb.WatchRequest{}
+	for _, k := range libraryKinds(tab) {
+		req.Selectors = append(req.Selectors, &pb.WatchSelector{Kind: k})
+	}
+	go func() {
+		pause := time.Second
+		for ctx.Err() == nil {
+			stream, err := s.opts.Data.Events.Watch(ctx, req)
+			if err == nil {
+				_, err = stream.Header()
+			}
+			if err == nil {
+				pause = time.Second
+				signal()
+				err = followLibrary(ctx, stream, signal)
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			logging.FromContext(ctx).Debug("the library's watch ended; watching again", "tab", tab, "err", err)
+			signal()
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(pause):
+			}
+			pause = min(2*pause, time.Minute)
+		}
+	}()
+	return out
+}
+
+// followLibrary reads stream's events until it ends, signalling once each
+// burst has settled.
+func followLibrary(ctx context.Context, stream pb.EventService_WatchClient, signal func()) error {
+	events := make(chan error, 1)
+	go func() {
+		for {
+			if _, err := stream.Recv(); err != nil {
+				events <- err
+				return
+			}
+			events <- nil
+		}
+	}()
+	var settle <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-events:
+			if err != nil {
+				return err
+			}
+			if settle == nil {
+				settle = time.After(librarySettle)
+			}
+		case <-settle:
+			settle = nil
+			signal()
 		}
 	}
 }

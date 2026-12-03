@@ -27,7 +27,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/pkg/data/cards"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -43,13 +44,15 @@ func TestCardFingerprintMovesWithEveryRenderedField(t *testing.T) {
 		Tab: projection.TabMovies, Title: "Dune", Year: 2021, Monitored: true, Phase: "Imported", HasFile: true,
 		QualityProfileRef: "hevc", Poster: "/art/movie/u/poster?v=1", ArtKey: "movie/u/poster",
 	}
+	// The card as the page renders it: the data service's message of the
+	// item (cards.Message), mapped to the view's card.
 	render := func(li projection.LibraryItem) string {
 		var b bytes.Buffer
-		require.NoError(t, libraryCard(li).Render(context.Background(), &b))
+		require.NoError(t, libraryCard(CardOf(li.Ref.Namespace, cards.Message(li))).Render(context.Background(), &b))
 		// The tooltip's ids are random per render; they are no change.
 		return regexp.MustCompile(`id-[A-Z0-9]+|data-fp="[^"]*"`).ReplaceAllString(b.String(), "")
 	}
-	baseHTML, baseFP := render(base), CardFingerprint(base)
+	baseHTML, baseFP := render(base), cards.Fingerprint(base)
 	require.Equal(t, baseHTML, render(base), "a card renders the same twice")
 
 	v := reflect.ValueOf(&base).Elem()
@@ -62,7 +65,7 @@ func TestCardFingerprintMovesWithEveryRenderedField(t *testing.T) {
 			continue
 		}
 		rendered++
-		require.NotEqual(t, baseFP, CardFingerprint(changed), "the card renders %s, so its fingerprint must cover it", f.Name)
+		require.NotEqual(t, baseFP, cards.Fingerprint(changed), "the card renders %s, so its fingerprint must cover it", f.Name)
 	}
 	require.Greater(t, rendered, 8, "the card renders most of what identifies it")
 }

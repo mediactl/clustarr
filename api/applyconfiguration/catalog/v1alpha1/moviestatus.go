@@ -60,6 +60,17 @@ type MovieStatusApplyConfiguration struct {
 	FileQuality *commonv1alpha1.Quality `json:"fileQuality,omitempty"`
 	// FileFormatScore is the custom-format score of the imported file.
 	FileFormatScore *int32 `json:"fileFormatScore,omitempty"`
+	// FileSizeBytes, FileVideoCodec, FileHdr and FileAudioLanguages are
+	// what the library page reads of the file: its size, the probe's video
+	// codec and HDR format, and its audio tracks' languages as pkg/lang
+	// tags (rollup.ProbedAudioLanguages). The page is a query of the items,
+	// never a join of their files (the stateless ui design, 2026-12-03), so
+	// the Movie carries them; each is empty while there is no file or no
+	// probe.
+	FileSizeBytes      *int64                    `json:"fileSizeBytes,omitempty"`
+	FileVideoCodec     *string                   `json:"fileVideoCodec,omitempty"`
+	FileHdr            *commonv1alpha1.HdrFormat `json:"fileHdr,omitempty"`
+	FileAudioLanguages []string                  `json:"fileAudioLanguages,omitempty"`
 	// CutoffMet is true when the imported file meets the profile cutoff.
 	CutoffMet *bool `json:"cutoffMet,omitempty"`
 	// ActiveDownloadRef is the id of the grab entry currently working on this movie.
@@ -224,6 +235,40 @@ func (b *MovieStatusApplyConfiguration) WithFileQuality(value commonv1alpha1.Qua
 // If called multiple times, the FileFormatScore field is set to the value of the last call.
 func (b *MovieStatusApplyConfiguration) WithFileFormatScore(value int32) *MovieStatusApplyConfiguration {
 	b.FileFormatScore = &value
+	return b
+}
+
+// WithFileSizeBytes sets the FileSizeBytes field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the FileSizeBytes field is set to the value of the last call.
+func (b *MovieStatusApplyConfiguration) WithFileSizeBytes(value int64) *MovieStatusApplyConfiguration {
+	b.FileSizeBytes = &value
+	return b
+}
+
+// WithFileVideoCodec sets the FileVideoCodec field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the FileVideoCodec field is set to the value of the last call.
+func (b *MovieStatusApplyConfiguration) WithFileVideoCodec(value string) *MovieStatusApplyConfiguration {
+	b.FileVideoCodec = &value
+	return b
+}
+
+// WithFileHdr sets the FileHdr field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the FileHdr field is set to the value of the last call.
+func (b *MovieStatusApplyConfiguration) WithFileHdr(value commonv1alpha1.HdrFormat) *MovieStatusApplyConfiguration {
+	b.FileHdr = &value
+	return b
+}
+
+// WithFileAudioLanguages adds the given value to the FileAudioLanguages field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the FileAudioLanguages field.
+func (b *MovieStatusApplyConfiguration) WithFileAudioLanguages(values ...string) *MovieStatusApplyConfiguration {
+	for i := range values {
+		b.FileAudioLanguages = append(b.FileAudioLanguages, values[i])
+	}
 	return b
 }
 

@@ -23,8 +23,8 @@ import (
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // ApplyImageSet sets an item's artwork from an image set
