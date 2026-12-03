@@ -64,6 +64,11 @@ type Schema struct {
 	fieldSQL map[string]string
 	// typed are the kind's typed columns (typed.go).
 	typed []typedColumn
+	// jsonReads makes a RowQuery read every path from the JSON, typed
+	// column or none (tests hold the two against each other).
+	jsonReads bool
+	// indexes are the kind's composite typed indexes (typed.go).
+	indexes []TypedIndex
 
 	structural      *structuralschema.Structural
 	validator       *validate.SchemaValidator
@@ -219,7 +224,7 @@ func NewSchema(crdYAML []byte) (*Schema, error) {
 			s.fieldSQL[path] = expr
 		}
 	}
-	if err := s.setTyped(typedColumns[gvk.Kind]); err != nil {
+	if err := s.setTyped(typedColumns[gvk.Kind], typedIndexes[gvk.Kind]); err != nil {
 		return nil, err
 	}
 	if err := checkRules(structural, gvk.Kind); err != nil {

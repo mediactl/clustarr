@@ -269,7 +269,7 @@ func (c *ReadClient) planRows(ctx context.Context, sch *Schema, q RowQuery) (*ro
 		pattern := p.args.add(likePattern(q.Search))
 		var any []string
 		for _, path := range q.SearchPaths {
-			expr, err := pathExpr(path, true)
+			expr, err := sch.searchExpr(path)
 			if err != nil {
 				return nil, err
 			}
@@ -278,35 +278,17 @@ func (c *ReadClient) planRows(ctx context.Context, sch *Schema, q RowQuery) (*ro
 		p.conds = append(p.conds, `(`+strings.Join(any, ` OR `)+`)`)
 	}
 	for _, m := range q.Where {
-		expr, err := pathExpr(m.Path, true)
+		cond, err := sch.whereExpr(m, &p.args)
 		if err != nil {
 			return nil, err
 		}
-		var any []string
-		if len(m.Values) > 0 {
-			marks := make([]string, len(m.Values))
-			for i, v := range m.Values {
-				marks[i] = p.args.add(v)
-			}
-			any = append(any, `(`+expr+`) IN (`+strings.Join(marks, ", ")+`)`)
-		}
-		if m.OrAbsent {
-			any = append(any, `(`+expr+`) IS NULL`)
-		}
-		if len(any) == 0 {
-			return nil, apierrors.NewBadRequest(fmt.Sprintf("library: a match of %s names no value", m.Path))
-		}
-		p.conds = append(p.conds, `(`+strings.Join(any, ` OR `)+`)`)
+		p.conds = append(p.conds, cond)
 	}
 	var order []string
 	for _, o := range q.OrderBy {
-		expr, err := pathExpr(o.Path, true)
+		expr, err := sch.orderExpr(o)
 		if err != nil {
 			return nil, err
-		}
-		if o.Numeric {
-			// A value that is no number orders as none, last.
-			expr = `(CASE WHEN (` + expr + `) ~ '^-?[0-9]+(\.[0-9]+)?$' THEN (` + expr + `)::numeric END)`
 		}
 		dir := ` ASC`
 		if o.Descending {
@@ -328,6 +310,18 @@ func (c *ReadClient) planRows(ctx context.Context, sch *Schema, q RowQuery) (*ro
 		}
 	}
 	return p, nil
+}
+
+// pageSQL is the statement of one page of an ordered or limited read: the
+// keys ordered alone and the rows joined to them, with the limit and the
+// offset the plan's two arguments after its own.
+func (p *rowsPlan) pageSQL(table string) string {
+	limit := "$" + strconv.Itoa(len(p.args.args)+1)
+	off := "$" + strconv.Itoa(len(p.args.args)+2)
+	return `SELECT t.namespace, t.name, t.version, ` + p.body +
+		` FROM (SELECT namespace, name, row_number() OVER (ORDER BY ` + p.order + `) AS rn FROM ` + table + p.where() +
+		` ORDER BY ` + p.order + ` LIMIT ` + limit + ` OFFSET ` + off + `) k` +
+		` JOIN ` + table + ` t ON t.namespace = k.namespace AND t.name = k.name ORDER BY k.rn`
 }
 
 func (p *rowsPlan) where() string {
@@ -435,12 +429,7 @@ func (c *ReadClient) ListBytes(ctx context.Context, sch *Schema, q RowQuery, vis
 	// page at a time, so no statement sorts more than a page of objects
 	// (ordering a kind's documents sorts them on disk: 159 MB for the
 	// MediaFiles of talos, 2026-11-26).
-	limit := "$" + strconv.Itoa(len(p.args.args)+1)
-	off := "$" + strconv.Itoa(len(p.args.args)+2)
-	query := `SELECT t.namespace, t.name, t.version, ` + p.body +
-		` FROM (SELECT namespace, name, row_number() OVER (ORDER BY ` + p.order + `) AS rn FROM ` + table + p.where() +
-		` ORDER BY ` + p.order + ` LIMIT ` + limit + ` OFFSET ` + off + `) k` +
-		` JOIN ` + table + ` t ON t.namespace = k.namespace AND t.name = k.name ORDER BY k.rn`
+	query := p.pageSQL(table)
 	remaining := q.Limit
 	for {
 		page := int64(rowsPage)
