@@ -23,9 +23,8 @@ import (
 	"path"
 	"strings"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/badge"
@@ -331,36 +330,37 @@ func manualAssignRowID(e projection.UnmatchedEntry) string {
 // controller reports it as Failed)"). This is a plain GET of one resource
 // the UI already had create access to -- the UI never writes status, and
 // this page reads it, exactly like every other page's own status reads.
-templ LibraryScanDetail(scan catalogv1.LibraryScan) {
-	@Layout(scan.Name) {
+templ LibraryScanDetail(ns string, scan *pb.LibraryScan) {
+	{{ st := scan.GetState() }}
+	@Layout(scan.GetId()) {
 		@button.Button(button.Props{Variant: button.VariantLink, Size: button.SizeSm, Href: "/unmatched", Class: "px-0 text-muted-foreground"}) {
 			@icon.Icon("arrow-left")()
 			Unmatched
 		}
-		@card.Card(card.Props{Class: "mt-4", Attributes: templ.Attributes{"data-scan": scan.Namespace + "/" + scan.Name, "data-phase": string(scan.Status.Phase)}}) {
+		@card.Card(card.Props{Class: "mt-4", Attributes: templ.Attributes{"data-scan": ns + "/" + scan.GetId(), "data-phase": projection.Word(st.GetPhase())}}) {
 			@card.Header() {
 				@card.Title(card.TitleProps{Class: "text-2xl font-bold"}) {
-					{ scan.Name }
+					{ scan.GetId() }
 				}
 				@card.Description() {
-					root folder { scan.Spec.RootFolderRef }
-					if scan.Spec.Subpath != "" {
-						· { scan.Spec.Subpath }
+					root folder { scan.GetRootFolder() }
+					if scan.GetSubpath() != "" {
+						· { scan.GetSubpath() }
 					}
 				}
 				@card.Action() {
-					@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: scanPhaseTone(scan.Status.Phase)}) {
-						{ scanPhaseLabel(scan.Status.Phase) }
+					@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: scanPhaseTone(st.GetPhase())}) {
+						{ scanPhaseLabel(st.GetPhase()) }
 					}
 				}
 			}
 			@card.Content() {
 				<div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
-					<span>{ fmt.Sprintf("files seen %d", scan.Status.FilesSeen) }</span>
-					<span>{ fmt.Sprintf("files matched %d", scan.Status.FilesMatched) }</span>
-					<span>{ fmt.Sprintf("files skipped %d", scan.Status.FilesSkipped) }</span>
-					<span>{ fmt.Sprintf("items created %d", scan.Status.ItemsCreated) }</span>
-					<span>{ fmt.Sprintf("items updated %d", scan.Status.ItemsUpdated) }</span>
+					<span>{ fmt.Sprintf("files seen %d", st.GetFilesSeen()) }</span>
+					<span>{ fmt.Sprintf("files matched %d", st.GetFilesMatched()) }</span>
+					<span>{ fmt.Sprintf("files skipped %d", st.GetFilesSkipped()) }</span>
+					<span>{ fmt.Sprintf("items created %d", st.GetItemsCreated()) }</span>
+					<span>{ fmt.Sprintf("items updated %d", st.GetItemsUpdated()) }</span>
 				</div>
 				if progress := scanProgress(scan); progress != "" {
 					<p class="mt-3 text-sm text-muted-foreground" data-scan-progress>{ progress }</p>
@@ -395,22 +395,22 @@ templ LibraryScanDetail(scan catalogv1.LibraryScan) {
 // scanPhaseLabel and scanPhaseTone render a LibraryScan's coarse
 // phase, mirroring library.templ's phaseTone for the same
 // unset-phase-still-renders-sensibly reasoning.
-func scanPhaseLabel(phase catalogv1.ScanPhase) string {
-	if phase == "" {
-		return "unset"
+func scanPhaseLabel(phase pb.ScanPhase) string {
+	if w := projection.Word(phase); w != "" {
+		return w
 	}
-	return string(phase)
+	return "unset"
 }
 
 // scanPhaseTone is the phase badge's colour, over the badge component's
 // own shape (shadcn-templ's badge, since 2026-11-04).
-func scanPhaseTone(phase catalogv1.ScanPhase) string {
+func scanPhaseTone(phase pb.ScanPhase) string {
 	switch phase {
-	case catalogv1.ScanPhaseFailed:
+	case pb.ScanPhase_SCAN_PHASE_FAILED:
 		return "bg-red-500/20 text-red-300"
-	case catalogv1.ScanPhaseCompleted:
+	case pb.ScanPhase_SCAN_PHASE_COMPLETED:
 		return "bg-emerald-500/20 text-emerald-300"
-	case "":
+	case pb.ScanPhase_SCAN_PHASE_UNSPECIFIED:
 		return "bg-slate-500/20 text-slate-300"
 	default:
 		return "bg-sky-500/20 text-sky-300"
@@ -424,13 +424,13 @@ func scanPhaseTone(phase catalogv1.ScanPhase) string {
 // and not True: this is where the worker's refusal of a manual assignment
 // (a bad target, a subpath outside the root, a path already recorded
 // elsewhere) surfaces.
-func scanReadyFailure(scan catalogv1.LibraryScan) (reason, message string, ok bool) {
+func scanReadyFailure(scan *pb.LibraryScan) (reason, message string, ok bool) {
 	c, found := scanReady(scan)
-	if !found || c.Status == metav1.ConditionTrue || c.Reason == scanReasonScanning {
+	if !found || c.GetStatus() == pb.ConditionStatus_CONDITION_STATUS_TRUE || c.GetReason() == scanReasonScanning {
 		// A running scan is not failed: its message is its progress.
 		return "", "", false
 	}
-	return c.Reason, c.Message, true
+	return c.GetReason(), c.GetMessage(), true
 }
 
 // scanReasonScanning is the Ready reason of a scan still walking
@@ -440,14 +440,14 @@ func scanReadyFailure(scan catalogv1.LibraryScan) (reason, message string, ok bo
 const scanReasonScanning = "Scanning"
 
 // scanReady is the scan's Ready condition, when it has one.
-func scanReady(scan catalogv1.LibraryScan) (metav1.Condition, bool) {
+func scanReady(scan *pb.LibraryScan) (*pb.Condition, bool) {
 	const conditionReady = "Ready"
-	for _, c := range scan.Status.Conditions {
-		if c.Type == conditionReady {
+	for _, c := range scan.GetState().GetConditions() {
+		if c.GetType() == conditionReady {
 			return c, true
 		}
 	}
-	return metav1.Condition{}, false
+	return nil, false
 }
 
 // scanProgress is the scan's progress line: the Ready condition's message
@@ -456,12 +456,12 @@ func scanReady(scan catalogv1.LibraryScan) (metav1.Condition, bool) {
 // (app/import/scanprogress.Progress.Summary: the counters, then the
 // breakdown the CRD has no field for); "" before the first condition and
 // for a failed scan, whose alert says it.
-func scanProgress(scan catalogv1.LibraryScan) string {
+func scanProgress(scan *pb.LibraryScan) string {
 	c, ok := scanReady(scan)
-	if !ok || (c.Status != metav1.ConditionTrue && c.Reason != scanReasonScanning) {
+	if !ok || (c.GetStatus() != pb.ConditionStatus_CONDITION_STATUS_TRUE && c.GetReason() != scanReasonScanning) {
 		return ""
 	}
-	return c.Message
+	return c.GetMessage()
 }
 
 // scanAwaiting is the summary's clause counting the files that await their
@@ -472,12 +472,12 @@ func scanProgress(scan catalogv1.LibraryScan) string {
 // libraries design's D20) -- read from the Ready condition's message,
 // failed or not, since LibraryScanStatus has no field for it; "" when
 // nothing awaits.
-func scanAwaiting(scan catalogv1.LibraryScan) string {
+func scanAwaiting(scan *pb.LibraryScan) string {
 	c, ok := scanReady(scan)
 	if !ok {
 		return ""
 	}
-	for _, part := range strings.Split(c.Message, "; ") {
+	for _, part := range strings.Split(c.GetMessage(), "; ") {
 		if !strings.Contains(part, " awaiting ") {
 			continue
 		}

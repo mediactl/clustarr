@@ -294,7 +294,7 @@ func TestLibraryScanDetailPageRendersStatus(t *testing.T) {
 		},
 	}
 	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(scan).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: reader})
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "media"}, reader, "media"))
 
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library-scans/media/assign-abc12", nil))
@@ -305,6 +305,10 @@ func TestLibraryScanDetailPageRendersStatus(t *testing.T) {
 	require.Contains(t, body, `data-phase="Failed"`)
 	require.Contains(t, body, "TargetNotFound")
 	require.Contains(t, body, `movie &#34;heat-1995&#34; does not exist`)
+
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library-scans/other/assign-abc12", nil))
+	require.Equal(t, http.StatusNotFound, rec.Code, "a scan of another namespace than the service's is none of the ui's")
 }
 
 // TestLibraryScanDetailPageNotFoundForAnUnknownScan proves a missing scan
@@ -312,7 +316,7 @@ func TestLibraryScanDetailPageRendersStatus(t *testing.T) {
 func TestLibraryScanDetailPageNotFoundForAnUnknownScan(t *testing.T) {
 	scheme := libraryTestScheme(t)
 	reader := fake.NewClientBuilder().WithScheme(scheme).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: reader})
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "media"}, reader, "media"))
 
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library-scans/media/nope", nil))
