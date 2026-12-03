@@ -54,6 +54,7 @@ var driftReasons = map[string]string{
 	driftOwedOrphan:       "the same delete: an owed key's pass of a gone object forgets it",
 	driftMediaRefDangling: "an item's delete waking its files (the item kinds' file maps, E2's parentRef projections)",
 	driftDuplicatePath:    "import's path claim (scanapply): one file on disk is one MediaFile",
+	driftProviderAhead:    "none to fix: a container's daily fan-out (A1-18) applies a provider's change to its children within a day; the audit's forced fan-out got there first. Counted, never alerted (the architect, 2026-12-02)",
 	driftIndexStale:       "a kind's update reaching the leader's indexer through the change feed: the indexer is past the object's version and its rows are older",
 	driftProgressMissing:  "a pass recording its key's progress (floors.go, ended: Passed) after the kind's create woke the key (its own-kind source); a start cut short before every key passed leaves them too, and a resumed start plans them (reason unrecorded)",
 }
@@ -84,8 +85,32 @@ func countDrift(ctx context.Context, k Key, planner, reason string, fields []str
 
 // driftAt is when an audit pass's drift happened against the latest start:
 // the start (when this manager came to hold the lease), the key's last
-// pass before the audit's, and the audit pass's end.
-type driftAt struct{ started, lastPass, now time.Time }
+// pass before the audit's, and the audit pass's end; and whether it was a
+// provider's change ahead of a container's due (providerAheadOfDue).
+type driftAt struct {
+	started, lastPass, now time.Time
+	providerAhead          bool
+}
+
+// driftProviderAhead is an audit pass of a container whose daily fan-out
+// was still due, that wrote only its children's provider fields: a change
+// at the provider the fan-out would have applied within a day.
+const driftProviderAhead = "provider_ahead_of_due"
+
+// providerAheadOfDue reports an audit pass of a container kind whose due
+// on record (dueBefore) was still ahead, and every write of which was its
+// children's provider fields.
+func providerAheadOfDue(kind KeyKind, dueBefore, now time.Time, writers []string) bool {
+	if !kind.Container() || dueBefore.IsZero() || !dueBefore.After(now) || len(writers) == 0 {
+		return false
+	}
+	for _, w := range writers {
+		if w != writerChildProvider {
+			return false
+		}
+	}
+	return true
+}
 
 // sinceStart is the since_start label (the architect's condition B,
 // 2026-12-02): "true" when the key had no pass since the latest start -- a
@@ -106,7 +131,10 @@ func sinceStart(started, lastPass time.Time) string {
 // lane's as audit_wrote.
 func countAuditDrift(ctx context.Context, k Key, triggers []string, planner string, fields []string, at driftAt) {
 	reason := driftAuditWrote
-	if onDemandMiss(triggers) {
+	switch {
+	case at.providerAhead:
+		reason = driftProviderAhead
+	case onDemandMiss(triggers):
 		reason = driftOnDemandWrote
 		metrics.AuditOnDemandMissesTotal.WithLabelValues(string(k.Kind), planner).Inc()
 	}

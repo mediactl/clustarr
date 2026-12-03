@@ -30,6 +30,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/contracttest"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs/s3test"
 )
 
 // startServer boots an embedded JetStream server with its store under the
@@ -75,9 +77,20 @@ func connect(t *testing.T) *nats.Conn {
 	return nc
 }
 
+// s3Blobs is a BlobStore on an in-memory S3 that lives as long as t: the
+// object stores' bytes (ADR-0029), through the adapter production uses.
+func s3Blobs(t *testing.T) events.BlobStore {
+	t.Helper()
+	blobs, err := s3blobs.New(s3test.Server(t))
+	if err != nil {
+		t.Fatalf("s3blobs.New: %v", err)
+	}
+	return blobs
+}
+
 func TestBusContract(t *testing.T) {
 	contracttest.RunBusContract(t, func() events.Bus {
-		bus, err := natsbus.New(connect(t))
+		bus, err := natsbus.New(connect(t), natsbus.WithBlobs(s3Blobs(t)))
 		if err != nil {
 			t.Fatalf("natsbus.New: %v", err)
 		}

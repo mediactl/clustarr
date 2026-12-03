@@ -27,33 +27,36 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"os"
 	"strconv"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
-	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/app/livetv/controller/iptvchannel"
 	"github.com/mediactl/clustarr/app/livetv/controller/iptvprovider"
 	"github.com/mediactl/clustarr/app/livetv/controller/lineup"
-	"github.com/mediactl/clustarr/app/livetv/leaderendpoint"
-	"github.com/mediactl/clustarr/app/livetv/tuner"
+	"github.com/mediactl/clustarr/app/livetv/statussource"
+	"github.com/mediactl/clustarr/app/livetv/tunerconfig"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
+	"github.com/mediactl/clustarr/pkg/records"
+	"github.com/mediactl/clustarr/pkg/version"
 )
 
 // Options configures the livetv step.
 type Options struct {
 	k8s.Options
-	// BindAddress is the tuner's listen address; k8s.DisabledBindAddress
-	// ("0") registers nothing.
+	// BindAddress is k8s.DisabledBindAddress ("0") for a manager with Live
+	// TV off, which registers nothing. Any other value is on: the manager
+	// binds nothing, the tuner's address being the executor's
+	// (--livetv-bind-address stays for the installers that render it).
 	BindAddress string
 	// Service names the livetv Service the installers render, in the
 	// manager's namespace: Plex is given each block at a path on it.
@@ -67,8 +70,8 @@ func ServiceAddress(service, namespace string) string {
 	return service + "." + namespace + ".svc.cluster.local:80"
 }
 
-// notifyBuffer bounds each controller's pending tuner notices. A full
-// channel drops a notice: the next snapshot change notifies again.
+// notifyBuffer is each controller's channel of notices from the status
+// source, which waits for room and drops none.
 const notifyBuffer = 256
 
 // TargetPort is the port of a bind address such as ":5004".
@@ -84,14 +87,14 @@ func TargetPort(bind string) (int32, error) {
 	return int32(n), nil
 }
 
-// Register adds the tuner and the three controllers to mgr.
+// Register adds the three IPTV controllers to mgr, and what they read and
+// write of the Live TV executor (ADR-0025 part 8): the tuner runs in
+// cmd/livetv, so the manager holds no tuner, binds no port and publishes no
+// endpoint. The provider controller writes each provider's plan; all three
+// read the executor's status records.
 func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	if o.BindAddress == k8s.DisabledBindAddress {
 		return nil
-	}
-	port, err := TargetPort(o.BindAddress)
-	if err != nil {
-		return err
 	}
 	providerEvents := make(chan event.GenericEvent, notifyBuffer)
 	channelEvents := make(chan event.GenericEvent, notifyBuffer)
@@ -99,56 +102,37 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	// playlist fetch among them); a full buffer drops a notice like the
 	// others.
 	lineupEvents := make(chan event.GenericEvent, notifyBuffer)
-	notify, notifyTuners := notifiers(providerEvents, channelEvents, lineupEvents)
-	tn := tuner.New(tuner.Options{
-		BindAddress: o.BindAddress,
-		Store:       bus.ObjectStore(events.BucketLiveTV),
-		// No overall timeout: streams are long. A stream's headers must come
-		// within streamHeaderTimeout, a playlist's or guide's within
-		// fetchHeaderTimeout.
-		HTTP:         &http.Client{Transport: transport(streamHeaderTimeout)},
-		Fetch:        &http.Client{Transport: transport(fetchHeaderTimeout)},
-		Now:          time.Now,
-		Debounce:     2 * time.Second,
-		Notify:       notify,
-		NotifyTuners: notifyTuners,
-		// The guide's programme artwork is looked up through the metadata
-		// gateway's search, the Add New search (tuner/artwork.go).
-		Search: func(ctx context.Context, req schema.MetadataRequest) (schema.MetadataResponse, error) {
-			var resp schema.MetadataResponse
-			err := bus.Request(ctx, events.RPCMetadataSearch, req, &resp)
-			return resp, events.DescribeRequestError(events.RPCMetadataSearch, err)
-		},
-	})
-	if err := mgr.Add(tn); err != nil {
-		return fmt.Errorf("livetv: tuner: %w", err)
+	pod := os.Getenv("POD_NAME")
+
+	status := &statussource.Source{
+		Status: bus.KV(events.BucketLiveTVStatus), Providers: providerEvents, Channels: channelEvents, Lineups: lineupEvents,
 	}
-	// The livetv Service has no selector: the leader publishes itself as its
-	// endpoint once the tuner listens (control-plane placement design §5.4).
-	if err := mgr.Add(&leaderendpoint.Publisher{
-		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Tuner: tn, Service: o.Service, Namespace: o.Namespace,
-		PodName: os.Getenv("POD_NAME"), PodIP: os.Getenv("POD_IP"), Port: port,
-	}); err != nil {
-		return fmt.Errorf("livetv: endpoint publisher: %w", err)
+	if err := mgr.Add(status); err != nil {
+		return fmt.Errorf("livetv: status source: %w", err)
 	}
 	provider := &iptvprovider.Reconciler{
-		Client: mgr.GetClient(), SecretReader: mgr.GetAPIReader(), Tuner: tn,
+		Client: mgr.GetClient(), SecretReader: mgr.GetAPIReader(), Tuner: status, Synced: status.WaitForSync,
+		Plans: &tunerconfig.Planner{
+			W:         records.NewWriter(bus.KV(events.BucketLiveTVPlans), tunerconfig.PlanSpec(), pod, version.String()),
+			OnWritten: planWritten,
+		},
 		Address: ServiceAddress(o.Service, o.Namespace), Events: providerEvents,
+		ExecutorService: o.Service, ExecutorNamespace: o.Namespace,
 		PlanReader: readLineupPlan(bus.ObjectStore(events.BucketLiveTV)),
 	}
 	if err := provider.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("livetv: iptvprovider: %w", err)
 	}
-	channel := &iptvchannel.Reconciler{Client: mgr.GetClient(), Snapshots: tn, Events: channelEvents}
+	channel := &iptvchannel.Reconciler{Client: mgr.GetClient(), Snapshots: status, Synced: status.WaitForSync, Events: channelEvents}
 	if err := channel.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("livetv: iptvchannel: %w", err)
 	}
-	// The lineup controller wakes the provider controller after it writes
-	// the plan object through notifyTuners' push, the provider controller
-	// alone: the object's reader is the provider's status and blocks.
+	// The lineup controller reads the playlist the executor's tuner stores,
+	// and wakes the provider controller after it writes the plan object: the
+	// object's reader is the provider's status and blocks.
 	lineups := &lineup.Reconciler{
-		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Entries: tn.Entries, Store: bus.ObjectStore(events.BucketLiveTV),
-		Events: lineupEvents, Now: time.Now, Wake: notifyTuners,
+		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Store: bus.ObjectStore(events.BucketLiveTV),
+		Events: lineupEvents, Now: time.Now, Wake: status.WakeProvider,
 	}
 	if err := lineups.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("livetv: lineup: %w", err)
@@ -156,42 +140,16 @@ func Register(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	return nil
 }
 
-const (
-	// streamHeaderTimeout is how long a stream's upstream may take to answer.
-	streamHeaderTimeout = 10 * time.Second
-	// fetchHeaderTimeout is how long a playlist's or guide's may take. A
-	// panel builds the whole file before it answers: from 18:01 UTC on
-	// 2026-10-20 tvload.win took 13 s to start its 588 MB m3u_plus. Every
-	// fetch failed against the stream's 10 s, and once the manager restarted
-	// no channel had a stream to tune. The tuner's fetchTimeout bounds the
-	// whole fetch.
-	fetchHeaderTimeout = 2 * time.Minute
-)
-
-func transport(headers time.Duration) *http.Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.ResponseHeaderTimeout = headers
-	return t
-}
-
-// notifiers are the tuner's two notices: a snapshot change wakes all three
-// controllers; a change in tuners in use, which only the provider's status
-// shows, wakes the provider controller alone, as does the lineup
-// controller's plan write. A full channel drops a notice: the next change
-// notifies again.
-func notifiers(providers, channels, lineups chan event.GenericEvent) (notify, notifyTuners func(types.NamespacedName)) {
-	send := func(key types.NamespacedName, to ...chan event.GenericEvent) {
-		ev := event.GenericEvent{Object: &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}}}
-		for _, ch := range to {
-			select {
-			case ch <- ev:
-			default:
-			}
-		}
+// planWritten records a plan's size (clustarr_livetv_plan_bytes) and warns
+// once it passes three quarters of what a record may hold: a plan over the
+// limit is refused whole, and a provider must not grow into that unseen.
+func planWritten(ctx context.Context, provider schema.Ref, bytes int) {
+	label := provider.Namespace + "/" + provider.Name
+	metrics.LiveTVPlanBytes.WithLabelValues(label).Set(float64(bytes))
+	if bytes*4 >= tunerconfig.MaxPlanValue*3 {
+		logging.FromContext(ctx).Warn("livetv: a provider's plan is near the size a plan record may be; past it the plan is refused and the provider keeps the plan before",
+			"provider", label, "bytes", bytes, "limit", tunerconfig.MaxPlanValue)
 	}
-	notify = func(key types.NamespacedName) { send(key, providers, channels, lineups) }
-	notifyTuners = func(key types.NamespacedName) { send(key, providers) }
-	return notify, notifyTuners
 }
 
 // planReadTimeout bounds a lineup plan's read from the store.

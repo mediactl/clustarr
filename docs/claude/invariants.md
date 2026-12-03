@@ -71,6 +71,17 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
     `library.change` with its own statements
     (`TestTheTablesAreTheContractClusterPlexReads` runs them). Change both
     repositories together.
+- **The Live TV executor decides nothing and writes no Kubernetes object**
+  (ADR-0025 part 8). `cmd/livetv` serves the tuner Config the manager's
+  provider controller wrote as a plan record, whole or not at all, and says
+  what it serves in a status record; a plan it cannot apply leaves the
+  provider served as it was. Its only use of the Kubernetes API is `get` on
+  the Secrets a plan names, under a namespace Role of that one rule
+  (`TestTheExecutorReadsSecretsAndNothingElse`). It links no controller, no
+  controller-runtime manager or cache and no library store, and the manager
+  links no tuner, relay or executor (`TestTheExecutorLinksNoManagerCode`,
+  `TestTheManagerLinksNoTuner`). No credential is ever in a plan or a status
+  record (`TestAPlanCarriesTheWholeConfigAndNoCredential`).
 - **The manager is the only writer of every CR and Secret** (ADR-0019). Agents,
   markers and transcode pods write no Kubernetes object: an agent's client is
   read-only (`k8s.ReadOnly`, which counts a refused write in
@@ -130,14 +141,37 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   scaled integers for machine telemetry: `Milli` (thousandths, 23.976 fps →
   `23976`), `Centis` (hundredths), `Percent` (whole 0-100).
 - **The manager couples through Kubernetes watches; agents couple through NATS
-  only** (ADR-0019). An agent reads Kubernetes through a read-only cache, takes
+  only** (ADR-0019). The manager's one other outbound call is the post of
+  the library to Plex (ADR-0027, 2026-12-02; off unless `--plex-library-url`):
+  `app/catalog/controller/plexlibrary.Poster` is told of each pass of the
+  remediation loop that ended well over a MediaFile, Movie, Series or Episode
+  (`Reconciler.OnPassed`, chained in `internal/cli/manager`) and posts what
+  moved to cluster-plex's `/api/v1/library` routes through `pkg/plexpush`. It
+  only queues on the loop's side, writes no Kubernetes object and no library
+  row, and runs no ticker. cluster-plex reads nothing of clustarr's under its
+  `source: push`: data for Plex is a field of a posted document, never a
+  resource or a table cluster-plex reads, and the guid rules are
+  `plexlibrary`'s alone (the provider's, `ui/plex`). No agent and no ui code
+  links `pkg/plexpush`'s client (the ui takes its two provider identifiers). An agent reads Kubernetes through a read-only cache, takes
   its tasks from JetStream and answers in records, on `CLUSTARR_INTAKE` (grab
   candidates, scan observations) and in RPC replies; JetStream's nak and term
   advisories reach the manager on `CLUSTARR_TASK_EVENTS`. NATS otherwise carries
   rate-limited or long-running work, RPC, the release firehose, scheduled
   delivery and KV caches.
+- **An object store is an S3 bucket of blobs and a NATS KV index** (ADR-0029,
+  2026-12-02; `pkg/events/objects`, the one implementation both buses bind).
+  A blob is written once under a key of its own (`<escaped name>@<random>`)
+  and never replaced; a `Put` writes the blob, then the record by
+  compare-and-swap, then deletes the replaced blob; `SetMeta` and `Delete` are
+  compare-and-swaps. So a record never names a blob being written, and a
+  reader gets the bytes its record describes (the digest is checked at the
+  read's end). `Watch`, `List` and `Info` read the index alone. Nothing writes
+  either half except through `events.ObjectStore` (the cut-over's
+  `hack/objects-to-s3` goes through it too). Guards: the contract suite over
+  both buses, `pkg/events/objects`' tests, `TestEveryObjectStoreUserCarriesTheS3`.
 - **Only the manager ensures the NATS topology** (`busconn.EnsureTopology`, and
-  `busconn.KeepTopology` after a NATS restart). `Subscribe` binds its durable and
+  `busconn.KeepTopology` after a NATS restart), and the object stores' S3
+  buckets, before their indexes: an index that exists names a bucket that does. `Subscribe` binds its durable and
   its dead-letter watcher and never creates either, so an older agent can never
   revert a newer topology (`TestEveryConsumerHasExactlyOneHome`†).
   The leader also spreads the JetStream leaders, which nats-server never
@@ -227,7 +261,11 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   write already is — the connection is read-only by construction, not by
   omission.
 - **Artwork objects have two writers split by variant, the same discipline
-  as spec versus status on MediaFile.** The metadata gateway (agent
+  as spec versus status on MediaFile.** (Since ADR-0029's amendment of
+  2026-12-02 each also writes its variant's responsive widths, `original-w185`
+  and so on, and every artwork write goes through
+  `app/catalog/artwork/sizes.Write`, which names the blob for its size and
+  digest and converts a WebP.) The metadata gateway (agent
   `metadata`) is the sole writer of `original` objects and their metadata; the
   renderer (agent `catalog`) is the sole writer of `overlay` objects and theirs
   (Movie and Series only). Neither writes status since ADR-0019: the manager's

@@ -1,0 +1,104 @@
+# The Live TV executor (ADR-0025 part 8): cmd/livetv on the clustarr image --
+# the tuner, its relay and its renders, out of the manager. It follows the
+# plan records the manager's IPTVProvider controller writes, reads the
+# Secrets a plan names (config/rbac/livetv_role.yaml: get, in this namespace,
+# and nothing else), serves Plex on the livetv Service (config/livetv), and
+# publishes each provider's status record. One replica, Recreate: one process
+# holds a provider's upstream connections. The chart's is
+# templates/livetv.yaml.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: livetv
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livetv
+  labels:
+    app.kubernetes.io/component: livetv
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: livetv
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: livetv
+    spec:
+      serviceAccountName: livetv
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: livetv
+          image: ghcr.io/mediactl/clustarr:dev
+          command: ["/usr/bin/livetv"]
+          args: ["--livetv-bind-address=:5004", "--metrics-bind-address=:8080"]
+          env:
+            - name: NATS_URL
+              value: nats://nats.clustarr-system.svc:4222
+            # The object stores' bytes (ADR-0029): config/seaweedfs's S3,
+            # anonymous inside the namespace.
+            - name: CLUSTARR_S3_ENDPOINT
+              value: http://seaweedfs-s3.clustarr-system.svc:8333
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          ports:
+            - name: livetv
+              containerPort: 5004
+              protocol: TCP
+            - name: metrics
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          readinessProbe:
+            # The tuner listens and every plan on record is applied.
+            httpGet:
+              path: /readyz
+              port: metrics
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          # The chart's livetv.resources: a first guess, to be set from
+          # measurements (the executor design, E2).
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: logging
+              mountPath: /etc/clustarr
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: logging
+          configMap:
+            name: clustarr-logging

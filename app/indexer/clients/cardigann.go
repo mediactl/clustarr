@@ -94,24 +94,32 @@ const maxDefinitionErr = 800
 // A missing definition is ErrDefinitionNotFound and an unloadable one is
 // ErrDefinitionInvalid: both are the operator's to fix, neither is a
 // transient failure, and the caller reports them as conditions.
-func ResolveDefinition(ctx context.Context, c client.Client, spec indexv1alpha1.IndexerSpec) (*cardigann.Definition, error) {
-	var d indexv1alpha1.IndexerDefinition
+//
+// c resolves which definition is meant (spec.replaces, status and names,
+// all kept by the manager's cache); full reads that definition whole. The
+// manager's cache holds no spec.yaml (StripDefinitionYAML), so the manager
+// passes its API reader as full: one Get of one definition. An agent,
+// whose cache holds every definition whole, passes its client as both.
+func ResolveDefinition(ctx context.Context, c client.Client, full client.Reader, spec indexv1alpha1.IndexerSpec) (*cardigann.Definition, error) {
+	var name string
 	switch {
 	case spec.DefinitionRef != nil:
-		if err := c.Get(ctx, types.NamespacedName{Name: *spec.DefinitionRef}, &d); err != nil {
-			if apierrors.IsNotFound(err) {
-				return nil, fmt.Errorf("%w: IndexerDefinition %q does not exist", ErrDefinitionNotFound, *spec.DefinitionRef)
-			}
-			return nil, err
-		}
+		name = *spec.DefinitionRef
 	case spec.Definition != nil:
 		found, err := definitionByID(ctx, c, *spec.Definition)
 		if err != nil {
 			return nil, err
 		}
-		d = *found
+		name = found.Name
 	default:
 		return nil, errors.New("indexer: not a definition-backed Indexer")
+	}
+	var d indexv1alpha1.IndexerDefinition
+	if err := full.Get(ctx, types.NamespacedName{Name: name}, &d); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("%w: IndexerDefinition %q does not exist", ErrDefinitionNotFound, name)
+		}
+		return nil, err
 	}
 	def, err := cardigann.Load([]byte(d.Spec.YAML))
 	if err != nil {
@@ -145,8 +153,9 @@ func ResolveDefinition(ctx context.Context, c client.Client, spec indexv1alpha1.
 // operator-supplied, and one that declares an id itself must not lose it to
 // another that only claims to have replaced it.
 //
-// The list is read from the cache without its deep copy and only the one
-// found is copied: an Indexer named by id resolves at every reconcile -- its
+// It answers the definition as the cache holds it -- in the manager with no
+// spec.yaml (StripDefinitionYAML) -- for its name. The list is read from
+// the cache without its deep copy and only the one found is copied: an Indexer named by id resolves at every reconcile -- its
 // reprobe and every health, limit and session record -- and a deep copy of
 // every definition each time (750 on talos, each carrying its YAML) was a
 // whole-kind copy on a timer (the ADR-0025 batch, C7's audit, A1-16).
@@ -492,3 +501,22 @@ func ClassifyLogin(err error) ProbeOutcome {
 // SessionRenewMargin renews a session this long before it expires, so a
 // search never races the expiry.
 const SessionRenewMargin = 24 * time.Hour
+
+// StripDefinitionYAML is the manager's cache transform for IndexerDefinition
+// (after k8s.CacheTransform): spec.yaml emptied. The YAML is 4.9 of the
+// 5.7 MB the manager's informer held of talos's 750 definitions
+// (2026-12-02), and the manager reads it in three places only, each
+// through its API reader: ResolveDefinition's full, the IndexerDefinition
+// reconciler's Get, and nowhere else -- the bundle loader compares the
+// bundle's digest against status.sha256 when the cached spec.yaml is
+// empty. spec.replaces, status and metadata are kept: they resolve an id
+// to a name (definitionByID) and wake Indexers (the indexer controller's
+// watch). Nothing applies a definition's spec from a cached copy: the
+// loader renders its apply from the bundle, and the reconciler applies
+// status only.
+func StripDefinitionYAML(obj any) (any, error) {
+	if d, ok := obj.(*indexv1alpha1.IndexerDefinition); ok {
+		d.Spec.YAML = ""
+	}
+	return obj, nil
+}

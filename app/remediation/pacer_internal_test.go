@@ -47,10 +47,16 @@ type lanes struct {
 	// last request recorded as run (C9); mark is its stored position.
 	requested, finished time.Time
 	mark                Key
+	// containers of the keys, from containersAt on, are Artists.
+	containersAt, containers int
 }
 
 func (l *lanes) key(i int) Key {
-	return Key{Kind: KindEpisode, Namespace: "media", Name: fmt.Sprintf("e%06d", i)}
+	kind := KindEpisode
+	if i >= l.containersAt && i < l.containersAt+l.containers {
+		kind = KindArtist
+	}
+	return Key{Kind: kind, Namespace: "media", Name: fmt.Sprintf("e%06d", i)}
 }
 
 func (l *lanes) VersionBehind(_ context.Context, _ map[KeyKind]string, after Key, limit int) ([]Key, error) {
@@ -301,6 +307,42 @@ func TestAnOnDemandAuditPassesEveryKeyFirst(t *testing.T) {
 	version, audit, peak = run(t, p, q, t0.Add(700*time.Second), 600*time.Second)
 	assert.Positive(t, version+audit, "the other lanes resume")
 	assert.LessOrEqual(t, peak, 1, "at their own rate")
+}
+
+// TestAnOnDemandAuditPassesContainersAtTheirProvidersRate (the architect,
+// 2026-12-02): an audit pass of a container asks its provider for the
+// listing of its children, and at the lane's 25 keys a second rev 345's
+// audit sent 387 Artists into MusicBrainz's one request a second in about
+// 15 s; 32 were throttled. The lane releases container keys -- a Series, a
+// Comic, an Artist, an Author -- one a second at most, still in key order
+// and every key once, and the keys around them at its own rate.
+func TestAnOnDemandAuditPassesContainersAtTheirProvidersRate(t *testing.T) {
+	t0 := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	l := &lanes{n: 100, containersAt: 30, containers: 10, requested: t0}
+	p := NewPacer(l, 0, nil)
+	q := &addQueue{}
+	var perTick []int
+	for s := 0; len(q.added) < l.n; s++ {
+		require.Less(t, s, 60, "the walk ends")
+		now := t0.Add(time.Duration(s) * time.Second)
+		p.now = func() time.Time { return now }
+		before := len(q.added)
+		p.tick(context.Background(), q)
+		containers := 0
+		for _, k := range q.added[before:] {
+			if k.Kind.Container() {
+				containers++
+			}
+		}
+		assert.LessOrEqual(t, containers, onDemandContainerRate, "second %d", s)
+		perTick = append(perTick, len(q.added)-before)
+	}
+	for i, k := range q.added {
+		require.Equal(t, l.key(i), k, "in key order, every key once")
+	}
+	// 25, then five and the first Artist, an Artist a second for eight,
+	// the last with 24 of what follows, and the rest.
+	assert.Equal(t, []int{25, 6, 1, 1, 1, 1, 1, 1, 1, 1, 25, 25, 11}, perTick)
 }
 
 // TestOnDemandKeysWaitBehindEvents (C9; the architect): the on-demand lane

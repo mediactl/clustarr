@@ -34,6 +34,11 @@ creates those at runtime, owned by the object that asked for them.
 {{- $managerArgs = append $managerArgs (printf "--remediation-start=%s" .) }}
 {{- end }}
 {{- end }}
+{{- /* The library relay: rendered only when off, the manager's default
+       being on. */}}
+{{- if eq (toString .Values.manager.libraryRelay) "false" }}
+{{- $managerArgs = append $managerArgs "--library-relay=false" }}
+{{- end }}
 {{- /* Transcode admission yields intel to cluster-plex's video conversions. */}}
 {{- with .Values.manager.videoTranscodeLease }}
 {{- $managerArgs = append $managerArgs (printf "--video-transcode-lease=%s" .) }}
@@ -41,6 +46,25 @@ creates those at runtime, owned by the object that asked for them.
 {{- /* Admission publishes its intel work for cluster-plex's CPU video route. */}}
 {{- with .Values.manager.intelWorkLease }}
 {{- $managerArgs = append $managerArgs (printf "--intel-work-lease=%s" .) }}
+{{- end }}
+{{- /* The library is posted to Plex (ADR-0027): the manager posts each file
+       and item to cluster-plex's library routes, on the subchart's workers
+       Service unless another URL is named. cluster-plex must take a pushed
+       library exactly when the manager posts one: under "watch" it refuses
+       every post, and under "push" with no pusher nothing fills Plex. */}}
+{{- $plex := index .Values "cluster-plex" }}
+{{- $plexLibrary := .Values.manager.plexLibrary }}
+{{- $plexSource := dig "plex" "clustarr" "source" "watch" $plex }}
+{{- if and $plex.enabled $plexLibrary.enabled (ne $plexSource "push") }}
+{{- fail "manager.plexLibrary.enabled posts the library to cluster-plex, which takes it only with cluster-plex.plex.clustarr.source: push; set both in one release" }}
+{{- end }}
+{{- if and $plex.enabled (eq $plexSource "push") (not $plexLibrary.enabled) (not $plexLibrary.url) }}
+{{- fail "cluster-plex.plex.clustarr.source: push reads nothing of clustarr's: set manager.plexLibrary.enabled so the manager posts the library, in the same release" }}
+{{- end }}
+{{- if and $plexLibrary.enabled (or $plexLibrary.url $plex.enabled) }}
+{{- $plexName := default .Release.Name $plex.fullnameOverride }}
+{{- $managerArgs = append $managerArgs (printf "--plex-library-url=%s" (default (printf "http://%s-workers.%s.svc:8080" $plexName .Release.Namespace) $plexLibrary.url)) }}
+{{- $managerArgs = append $managerArgs (printf "--plex-token-secret=%s" (default (dig "plex" "clustarr" "tokenSecret" "plex-token" $plex) $plexLibrary.tokenSecret)) }}
 {{- end }}
 {{- /* The facade's API-key Secret: the manager creates it when absent, the
        index agent only reads it, so both name the same one. */}}
@@ -361,6 +385,11 @@ spec:
         {{- with .Values.ui.metrics.url }}
         {{- $uiArgs = append $uiArgs (printf "--metrics-url=%s" .) }}
         {{- end }}
+        {{- /* --service-worker is rendered only to turn the worker off: the
+             binary's default is on, and an unset value leaves it there. */}}
+        {{- if eq (toString .Values.ui.serviceWorker) "false" }}
+        {{- $uiArgs = append $uiArgs "--service-worker=false" }}
+        {{- end }}
         args:
           {{- toYaml $uiArgs | nindent 8 }}
         env:
@@ -382,6 +411,8 @@ spec:
               name: {{ include "clustarr.fullname" $ }}-manager-data-token
               key: token
         {{- end }}
+        {{- /* The ui only reads the object stores: the read-only keys. */}}
+        {{- include "clustarr.s3Env" (dict "root" $ "readOnly" true) | nindent 8 }}
         {{- /* ui.automemlimit: the share of resources.limits.memory the ui
                takes as its Go memory limit, in place of automemlimit's 0.9.
                Unset by default; a large library's ui rests at whatever the

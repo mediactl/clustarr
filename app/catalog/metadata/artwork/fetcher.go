@@ -43,6 +43,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	catalogartwork "github.com/mediactl/clustarr/app/catalog/artwork"
+	"github.com/mediactl/clustarr/app/catalog/artwork/sizes"
 	"github.com/mediactl/clustarr/pkg/events"
 	pkgmetadata "github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/httpjson"
@@ -272,6 +273,9 @@ func (f *Fetcher) Drop(ctx context.Context, ref catalogartwork.ObjectRef, t cata
 	if err := f.Store.Delete(ctx, key); err != nil && !errors.Is(err, events.ErrObjectNotFound) {
 		return fmt.Errorf("%w: delete %s: %w", ErrStore, key, err)
 	}
+	if err := sizes.DropWidths(ctx, f.Store, key, t); err != nil {
+		return fmt.Errorf("%w: %w", ErrStore, err)
+	}
 	return f.dropCompact(ctx, ref, t)
 }
 
@@ -364,9 +368,17 @@ func (f *Fetcher) fetchPlain(ctx context.Context, key string, ref catalogartwork
 func (f *Fetcher) put(ctx context.Context, key string, ref catalogartwork.ObjectRef, t catalogv1alpha1.ImageType,
 	variant string, body []byte, facts catalogartwork.Facts,
 ) error {
-	_, err := f.Store.Put(ctx, key, bytes.NewReader(body), catalogartwork.ObjectMeta(ref, t, variant, facts))
+	// Every size, each named for it (ADR-0029 as amended 2026-12-02): the
+	// image as stored -- a WebP converted, which Plex cannot decode -- and
+	// an original's responsive widths. key is the variant's ArtworkKey.
+	img, err := sizes.Storable(body, facts.ContentType)
 	if err != nil {
-		return fmt.Errorf("%w: put %s: %w", ErrStore, key, err)
+		return fmt.Errorf("%w: %s: %w", ErrNotAnImage, key, err)
+	}
+	facts.ContentType, facts.Width, facts.Height = img.ContentType, img.Width, img.Height
+	if _, err := sizes.Write(ctx, f.Store, ref.Kind, ref.UID, t, variant, img,
+		catalogartwork.ObjectMeta(ref, t, variant, facts)); err != nil {
+		return fmt.Errorf("%w: %w", ErrStore, err)
 	}
 	return nil
 }

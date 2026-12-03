@@ -2,8 +2,7 @@
 # Plex pods, in whichever namespace Plex runs (narrow it with a
 # namespaceSelector naming that namespace). A policy that selects a pod denies
 # every port it does not list, so the manager's other ports (extmetrics,
-# metrics, health, and data, which asks its callers for a token) stay open
-# to all. The chart's is
+# metrics, health) stay open to all. The chart's is
 # templates/livetv-networkpolicy.yaml (livetv.networkPolicy.*).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -14,7 +13,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/component: manager
+      app.kubernetes.io/component: livetv
   policyTypes:
     - Ingress
   ingress:
@@ -27,11 +26,5 @@ spec:
         - port: livetv
           protocol: TCP
     - ports:
-        - port: extmetrics
-          protocol: TCP
         - port: metrics
-          protocol: TCP
-        - port: health
-          protocol: TCP
-        - port: data
           protocol: TCP

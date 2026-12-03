@@ -48,10 +48,58 @@ spec:
           The kind fails closed: past 30 s every Get of it reads the store,
           so the manager is correct but slower. The manager's log names the
           failing read (libfeed, consumer bytecache).
+    - alert: ClustarrLibraryRelayBehind
+      expr: max by (namespace, kind) (clustarr_library_feed_lag_seconds{consumer="relay"}) > 300
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: The library relay has not published a library kind's changes to its head.
+        description: >-
+          The manager's relay of {{ "{{ $labels.kind }}" }} has gone more than five minutes
+          without a read that reached the feed's head, so its changes are not
+          reaching the CLUSTARR_LIBRARY stream and consumers outside the
+          manager are behind. The manager's log (subsystem library.relay)
+          names the failing publish or read. A relay away longer than the
+          feed's retention publishes a relist marker when it is back.
+    - alert: ClustarrLibraryNotifyQueueBacklog
+      expr: max by (namespace) (clustarr_library_notify_queue_usage_ratio) > 0.01
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: The library database's notification queue is backing up.
+        description: >-
+          {{ "{{ $value | humanizePercentage }}" }} of Postgres's LISTEN/NOTIFY queue is
+          held by a listening session that is not reading. Every library
+          write notifies, so each commit slows while it lasts (6-10 times,
+          measured 2026-12-03) and every library write fails once the queue
+          is full. Find the session with pg_stat_activity (state idle, a
+          LISTEN as its last query, on the library database) and end it.
+  - name: clustarr-metadata
+    rules:
+    - alert: ClustarrMetadataLookupsUnanswered
+      expr: >-
+        sum by (namespace, kind) (increase(clustarr_metadata_lookups_total{verb="lookup",outcome="unanswered"}[6h])) > 0
+        unless
+        sum by (namespace, kind) (increase(clustarr_metadata_lookups_total{verb="lookup",outcome="answered"}[6h])) > 0
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: A metadata provider has answered nothing for six hours.
+        description: >-
+          {{ "{{ $value | humanize }}" }} {{ "{{ $labels.kind }}" }} lookup(s) went unanswered in the
+          last six hours -- the gateway's rate limiter refused them or the
+          provider throttled them -- and no provider answered one. An
+          unanswered lookup changes nothing an item stores and is not counted
+          toward its failures, so its listings stay as they are and go stale
+          without a word on any item. The metadata agent's log names the
+          provider ("rate limited", "the rate limiter cannot admit the call").
   - name: clustarr-remediation
     rules:
     - alert: ClustarrAuditDrift
-      expr: sum by (namespace, kind, planner, reason, since_start) (increase(clustarr_audit_drift_total[1h])) > 0
+      expr: sum by (namespace, kind, planner, reason, since_start) (increase(clustarr_audit_drift_total{reason!="provider_ahead_of_due"}[1h])) > 0
       labels:
         severity: warning
       annotations:
@@ -63,7 +111,9 @@ spec:
           (ADR-0025 batch, C4). since_start="true" is a key no pass reached since
           the latest start, one the start should have woken (under resume nothing
           else finds it); "false" an event mapping missed in steady state; empty an
-          invariant. The manager's "remediation: drift" log line names each key,
+          invariant. provider_ahead_of_due -- a provider's change to a container's
+          children ahead of its daily fan-out -- is counted and not alerted.
+          The manager's "remediation: drift" log line names each key,
           its fields and triggers, the start and the key's last pass before it,
           and the mapping to fix.
 {{- end }}

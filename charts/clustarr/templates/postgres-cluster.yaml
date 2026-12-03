@@ -70,6 +70,14 @@ metadata:
 {{- if and $replicated .Values.postgres.cluster.maxSlotWalKeepSize (not (hasKey $parameters "max_slot_wal_keep_size")) }}
 {{- $_ := set $parameters "max_slot_wal_keep_size" .Values.postgres.cluster.maxSlotWalKeepSize }}
 {{- end }}
+{{- /* A session idle inside an open transaction holds back the cleanup of
+       every row written since, the library kinds' head rows among them,
+       which every write updates. */}}
+{{- with .Values.postgres.cluster.idleInTransactionSessionTimeout }}
+{{- if not (hasKey $parameters "idle_in_transaction_session_timeout") }}
+{{- $_ := set $parameters "idle_in_transaction_session_timeout" (toString .) }}
+{{- end }}
+{{- end }}
 spec:
   instances: {{ $instances }}
   {{- with (.Values.postgres.cluster.primaryUpdateMethod | default (ternary "switchover" "" $replicated)) }}

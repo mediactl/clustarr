@@ -127,3 +127,45 @@ func TestObjectName(t *testing.T) {
 		t.Errorf("ObjectName of a 300-character id is %d characters, want 253", len(got))
 	}
 }
+
+// TestScanBundleChoosesTheFilesLoadBundleLoads (the architect, 2026-12-02:
+// the bundle loader parsed and validated all 752 definitions at every
+// manager start, 24% of a start's CPU on talos): ScanBundle reads each
+// file's id from its top-level id line, parsing nothing, and keeps the file
+// LoadBundle would for each id -- the one named after the id, else the first
+// in name order -- counting the others as duplicates. A file whose id line
+// it cannot read says ok false, and LoadBundle decides. Falsify by keeping
+// the first file of an id, or by reading an indented id.
+func TestScanBundleChoosesTheFilesLoadBundleLoads(t *testing.T) {
+	quoted := append([]byte("---\n# a comment\n"), bundleDef("quoted")...)
+	quoted = []byte(strings.Replace(string(quoted), "id: quoted", "id: \"quoted\" # the id", 1))
+	fsys := fstest.MapFS{
+		"btsate.yml":       {Data: bundleDef("btstate")},
+		"btstate.yml":      {Data: bundleDef("btstate")},
+		"one.yml":          {Data: bundleDef("shared")},
+		"two.yml":          {Data: bundleDef("shared")},
+		"quoted.yml":       {Data: quoted},
+		"README.md":        {Data: []byte("not a definition")},
+		"nested/inner.yml": {Data: bundleDef("inner")},
+	}
+	scanned, dups, ok, err := cardigann.ScanBundle(fsys)
+	require.NoError(t, err)
+	require.True(t, ok)
+	var got []string
+	for _, d := range scanned {
+		got = append(got, d.File+"="+d.ID)
+	}
+	assert.Equal(t, []string{"btstate.yml=btstate", "one.yml=shared", "quoted.yml=quoted"}, got)
+	assert.Equal(t, 2, dups)
+	assert.Equal(t, fsys["btstate.yml"].Data, scanned[0].YAML)
+
+	// An id only a parse would find: nested under another key, or absent.
+	for name, data := range map[string]string{
+		"indented.yml": "settings:\n  id: nested\nname: x\n",
+		"none.yml":     "name: x\n",
+	} {
+		_, _, ok, err := cardigann.ScanBundle(fstest.MapFS{name: {Data: []byte(data)}})
+		require.NoError(t, err)
+		assert.False(t, ok, name)
+	}
+}

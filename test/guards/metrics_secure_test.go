@@ -64,7 +64,7 @@ func TestMetricsSecureReachesEveryControllerRuntimeProcess(t *testing.T) {
 			for _, a := range metricsAgents {
 				parse("agent-"+a, ctrlflags.BindAgent)
 			}
-			for _, component := range []string{"ui", "markers"} {
+			for _, component := range []string{"ui", "markers", "livetv"} {
 				for _, a := range installtest.Container(t, r, component).Args {
 					require.NotContains(t, a, "--metrics-secure", "%s binds no --metrics-secure; it would refuse to start", component)
 				}
@@ -76,9 +76,9 @@ func TestMetricsSecureReachesEveryControllerRuntimeProcess(t *testing.T) {
 // TestServiceMonitorsFollowMetricsSecure: a ServiceMonitor scrapes the scheme
 // the pods serve. Plain HTTP carries no service-account token -- nothing on
 // that endpoint reads one, and it would cross the network in the clear -- and
-// no tlsConfig. markers and the ui serve plain HTTP either way (neither runs
-// a controller-runtime manager, so neither has its authn filter) and are
-// scraped that way whatever metrics.secure says.
+// no tlsConfig. markers, the ui and the Live TV executor serve plain HTTP
+// either way (none runs a controller-runtime manager, so none has its authn
+// filter) and are scraped that way whatever metrics.secure says.
 func TestServiceMonitorsFollowMetricsSecure(t *testing.T) {
 	for name, tc := range map[string]struct {
 		args   []string
@@ -96,7 +96,7 @@ func TestServiceMonitorsFollowMetricsSecure(t *testing.T) {
 				}
 				want := tc.scheme
 				switch o.GetLabels()["app.kubernetes.io/component"] {
-				case "markers", "ui":
+				case "markers", "ui", "livetv":
 					want = "http"
 					plain++
 				default:
@@ -115,7 +115,7 @@ func TestServiceMonitorsFollowMetricsSecure(t *testing.T) {
 				require.Equal(t, want == "https", token, "%s: a bearer token belongs to an https scrape only", o.GetName())
 			}
 			require.Equal(t, 1+len(metricsAgents), seen, "one ServiceMonitor for the manager and each agent")
-			require.Equal(t, 2, plain, "and one each for markers and the ui, plain HTTP either way")
+			require.Equal(t, 3, plain, "and one each for markers, the ui and the Live TV executor, plain HTTP either way")
 		})
 	}
 }

@@ -1,0 +1,49 @@
+{{/*
+The artwork bucket's public route (ADR-0029 as amended 2026-12-02), with
+objectStorage.publicRoute.enabled: a Gateway API HTTPRoute that sends GET and
+HEAD under /clustarr-artwork/ -- and nothing else -- to the bundled
+SeaweedFS's S3 Service. Behind it the bucket reads anonymously (the
+seaweedfs subchart's createBuckets hook, anonymousRead) and lists nothing;
+every other bucket and every write stays keyed and in-cluster. Plex and a
+browser load status.artwork's and status.overlay's rendition URLs through
+it: objectStorage.publicURL names it, scheme and host.
+*/}}
+{{- if and .Values.seaweedfs.enabled .Values.objectStorage.publicRoute.enabled }}
+{{- if not .Values.objectStorage.publicRoute.parentRefs }}
+{{- fail "objectStorage.publicRoute.enabled needs objectStorage.publicRoute.parentRefs: the Gateway (name, namespace, sectionName) the artwork route attaches to." -}}
+{{- end }}
+{{- if not .Values.objectStorage.publicURL }}
+{{- fail "objectStorage.publicRoute.enabled needs objectStorage.publicURL: the scheme and host the route serves, which the manager puts in status (https://<one of publicRoute.hostnames>)." -}}
+{{- end }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "clustarr.fullname" . }}-artwork
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: artwork
+  {{- with .Values.objectStorage.publicRoute.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml .Values.objectStorage.publicRoute.parentRefs | nindent 4 }}
+  {{- with .Values.objectStorage.publicRoute.hostnames }}
+  hostnames:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /clustarr-artwork/
+      method: GET
+    - path:
+        type: PathPrefix
+        value: /clustarr-artwork/
+      method: HEAD
+    backendRefs:
+    - name: {{ .Release.Name }}-seaweedfs-s3
+      port: {{ dig "filer" "s3" "port" 8333 .Values.seaweedfs }}
+{{- end }}

@@ -113,6 +113,10 @@ spec:
         # no token (manager.yaml).
         - name: CLUSTARR_DATA_ADDRESS
           value: manager-data.clustarr-system.svc:9090
+        # The object stores' bytes (ADR-0029): config/seaweedfs's S3,
+        # anonymous inside the namespace.
+        - name: CLUSTARR_S3_ENDPOINT
+          value: http://seaweedfs-s3.clustarr-system.svc:8333
         # Signs the /art/search URLs the Plex provider hands Plex, which
         # stores them, so the key must outlive the pod. Kustomize cannot
         # generate a random one: create it once with

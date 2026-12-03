@@ -149,7 +149,7 @@ func buildMovieMetadataAC(m *pkgmetadata.Movie, ratings []catalogv1alpha1.Rating
 	if m.PhysicalRelease != nil {
 		ac.WithPhysicalRelease(metav1.NewTime(*m.PhysicalRelease))
 	}
-	for _, rd := range m.ReleaseDates {
+	for _, rd := range keptReleaseDates(m) {
 		if len(ac.ReleaseDates) >= 60 {
 			break
 		}
@@ -869,6 +869,30 @@ func buildComicMetadataAC(v *pkgmetadata.ComicVolume, ratings []catalogv1alpha1.
 		ac.WithLinks(links...)
 	}
 	return ac
+}
+
+// keptReleaseDates is what status keeps of a movie's release dates: those
+// of its certification country and of the US (DeriveRegionalReleases'
+// fallback), and every entry whose date is one InCinemas, DigitalRelease
+// or PhysicalRelease was read from, wherever it is -- in provider order.
+// The item's metadata record keeps them all; nothing reads the list from
+// status (the three dates and the certification are derived already), and
+// on talos it was 2.53 of Movies' 15 MB, 28.7 entries a movie, 4.7 kept
+// (2026-12-02).
+func keptReleaseDates(m *pkgmetadata.Movie) []pkgmetadata.ReleaseDate {
+	derived := map[time.Time]bool{}
+	for _, t := range []*time.Time{m.InCinemas, m.DigitalRelease, m.PhysicalRelease} {
+		if t != nil {
+			derived[t.UTC()] = true
+		}
+	}
+	var kept []pkgmetadata.ReleaseDate
+	for _, rd := range m.ReleaseDates {
+		if (rd.Country != "" && (rd.Country == m.CertificationCountry || rd.Country == "US")) || derived[rd.Date.UTC()] {
+			kept = append(kept, rd)
+		}
+	}
+	return kept
 }
 
 // idOf returns ids[key], or "" when absent -- a small helper so

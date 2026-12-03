@@ -44,10 +44,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package e2e
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,13 +68,17 @@ import (
 	"github.com/mediactl/clustarr/test/fixtures/seed"
 )
 
+// KubeContext is the kind context hack/kind.sh creates: kind-clustarr, or
+// kind-$KIND_CLUSTER_NAME, the cluster hack/e2e.sh brought up and loaded.
+// A suite run against a cluster other than the one hack/e2e.sh prepared
+// tests workloads it did not deploy (2026-12-02: a second cluster's run
+// asserted against the first's).
+var KubeContext = "kind-" + cmp.Or(os.Getenv("KIND_CLUSTER_NAME"), "clustarr")
+
 const (
 	// Namespace is where every Clustarr Deployment and every CR this suite
 	// creates lives; config/default declares exactly one namespace.
 	Namespace = "clustarr-system"
-
-	// KubeContext is the kind context hack/kind.sh creates.
-	KubeContext = "kind-clustarr"
 
 	// PartOfLabel selects everything config/crd, config/manager and
 	// config/e2e label as belonging to Clustarr.
@@ -84,11 +90,6 @@ const (
 	// QualityProfileName is the profile config/e2e/quality-profile.yaml
 	// installs and every scenario's Movie/Series references.
 	QualityProfileName = "e2e-any"
-
-	// expectedCRDCount is config/crd/kustomization.yaml's 26 entries: the
-	// 32 it had on 2026-11-25 less the six library kinds, which are rows in
-	// the library store and have no CRD (ADR-0024).
-	expectedCRDCount = 26
 
 	// gateTimeout bounds each individual readiness poll.
 	gateTimeout = 5 * time.Minute
@@ -229,13 +230,39 @@ func waitReady(ctx context.Context) error {
 	return nil
 }
 
+// crdKustomization is the list of CRDs config/default installs, and
+// hack/e2e.sh with it (config/e2e builds on config/default).
+const crdKustomization = "../../config/crd/kustomization.yaml"
+
+// expectedCRDs is the number of CRDs the tree declares: config/crd's
+// kustomization's "- bases/..." entries. Counted, not restated: a constant
+// fell behind the tree (26 against 29 when the Plex sharing kinds were
+// added, 2026-12-02), and every run's gate then waited out its timeout.
+func expectedCRDs() (int, error) {
+	b, err := os.ReadFile(crdKustomization)
+	if err != nil {
+		return 0, fmt.Errorf("read %s: %w", crdKustomization, err)
+	}
+	n := 0
+	for line := range strings.Lines(string(b)) {
+		if strings.HasPrefix(strings.TrimSpace(line), "- bases/") {
+			n++
+		}
+	}
+	return n, nil
+}
+
 func crdsInstalled(ctx context.Context) (bool, error) {
+	want, err := expectedCRDs()
+	if err != nil {
+		return false, err
+	}
 	var list apiextensionsv1.CustomResourceDefinitionList
 	if err := k8sClient.List(ctx, &list, client.MatchingLabels{PartOfLabel: PartOfValue}); err != nil {
 		//nolint:nilerr // keep polling: the apiserver may still be settling
 		return false, nil
 	}
-	return len(list.Items) == expectedCRDCount, nil
+	return len(list.Items) == want, nil
 }
 
 // natsReady mirrors hack/kind.sh's wait_for_nats (`rollout status

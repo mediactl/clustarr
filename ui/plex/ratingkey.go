@@ -33,6 +33,8 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+
+	"github.com/mediactl/clustarr/pkg/plexpush"
 )
 
 // Provider identifiers (spec §D.1): the "scheme" a Guid[] entry and a
@@ -44,8 +46,8 @@ import (
 // enforce the prefix even though MediaProvider.md's own JSON example omits
 // it once).
 const (
-	MoviesIdentifier = "tv.plex.agents.custom.clustarr.movies"
-	TVIdentifier     = "tv.plex.agents.custom.clustarr.tv"
+	MoviesIdentifier = plexpush.MoviesIdentifier
+	TVIdentifier     = plexpush.TVIdentifier
 	// MusicIdentifier and AudiobooksIdentifier are the music and audiobook
 	// roots' (2026-11-10 design §7.1), served only under
 	// Options.MusicProvider: PMS through 1.43.5.11079 refuses a custom

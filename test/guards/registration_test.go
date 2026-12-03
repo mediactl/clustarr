@@ -50,7 +50,7 @@ type home struct {
 // registrationBins are the directories each process's registration lives
 // in: the manager's, the agent's and the ui's command packages, and the
 // two credential-less mains.
-var registrationBins = []string{"internal/cli/manager", "internal/cli/agent", "internal/cli/ui", "cmd/markers", "cmd/transcode"}
+var registrationBins = []string{"internal/cli/manager", "internal/cli/agent", "internal/cli/ui", "cmd/livetv", "cmd/markers", "cmd/transcode"}
 
 // regPkg matches a registration package: what a binary imports to register
 // a domain's components (the domain's Register/Registration), as distinct
@@ -820,7 +820,7 @@ type binaryBuild struct {
 
 // nonManagerBinaries are every binary but the manager.
 var nonManagerBinaries = []binaryBuild{
-	{"cmd/agent", linuxCgo}, {"cmd/markers", linuxStatic}, {"cmd/transcode", linuxStatic}, {"cmd/ui", linuxStatic},
+	{"cmd/agent", linuxCgo}, {"cmd/livetv", linuxStatic}, {"cmd/markers", linuxStatic}, {"cmd/transcode", linuxStatic}, {"cmd/ui", linuxStatic},
 }
 
 // binaryDirs is every module directory some binary links: what can run in a
@@ -858,6 +858,7 @@ func TestOnlyTheManagerRegistersControllers(t *testing.T) {
 	require.GreaterOrEqual(t, len(builders), 15, "found only %d packages building a controller; this guard is not looking where it thinks it is", len(builders))
 	allowed := map[string][]string{
 		"cmd/agent":     nil,
+		"cmd/livetv":    nil,
 		"cmd/markers":   nil,
 		"cmd/transcode": nil,
 		"cmd/ui":        nil,
@@ -955,4 +956,50 @@ func TestLeaderOnlyRunnablesLiveInTheManager(t *testing.T) {
 	}
 	require.GreaterOrEqual(t, sites, 4, "found %d leader-only wiring sites; this guard is not looking where it thinks it is", sites)
 	t.Logf("checked %d leader-only wiring sites", sites)
+}
+
+// TestNoControllerIsRegisteredInALoop (2026-12-02): a controller costs its
+// queue's five goroutines, its start and its workers whatever it does, and
+// the manager registered 29 of its 54 in three loops of one controller per
+// kind -- library delete, metadata refresh, history replay -- for
+// annotations a person sets by hand. One controller serves several kinds
+// through a queue keyed by kind (k8s.KindRequest, k8s.ByKind): a builder's
+// Named inside a for or range statement is the pattern that guard replaced.
+func TestNoControllerIsRegisteredInALoop(t *testing.T) {
+	linked := moduleDirs(depguard.Load(t, mod+"cmd/manager", linuxStatic...))
+	var chains int
+	for p, file := range productionFiles(t) {
+		if !linked[filepath.ToSlash(filepath.Dir(p))] {
+			continue
+		}
+		var stack []ast.Node
+		ast.Inspect(file, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			stack = append(stack, n)
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Named" || !builderChain(sel.X) {
+				return true
+			}
+			chains++
+			for i := len(stack) - 2; i >= 0; i-- { // the nearest enclosing loop or closure decides
+				switch stack[i].(type) {
+				case *ast.FuncLit:
+					return true // a closure runs where it is called; a loop around it is not this one's
+				case *ast.ForStmt, *ast.RangeStmt:
+					t.Errorf("%s: a controller is registered inside a loop; serve the kinds from one controller "+
+						"keyed by kind (k8s.KindRequest, k8s.ByKind)", p)
+					return true
+				}
+			}
+			return true
+		})
+	}
+	require.GreaterOrEqual(t, chains, 20, "found only %d controller builders; this guard is not looking where it thinks it is", chains)
 }

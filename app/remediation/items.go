@@ -81,9 +81,9 @@ type ItemReconciler struct {
 	// The loop's own registration uses the Reconciler's.
 	Library    *library.Store
 	FeedFloors map[string]int64
-	Items   map[KeyKind]rollup.Item
-	Stages  []ItemStage
-	Env     *Env
+	Items      map[KeyKind]rollup.Item
+	Stages     []ItemStage
+	Env        *Env
 	// Dispatch is the admission ledger DispatchPublish and DispatchAnswered
 	// confirm; Book the delivery book planners render from.
 	Dispatch *dispatch.Ledger
@@ -146,30 +146,43 @@ func (ir *ItemReconciler) Reconcile(ctx context.Context, k Key) (reconcile.Resul
 		res reconcile.Result
 		err error
 		// unchanged: the kind's catalog apply was kept back as a no-op
-		// (ApplyMemo).
-		unchanged bool
+		// (ApplyMemo); sent: it was sent.
+		unchanged, sent bool
 	)
 	if len(ir.Stages) == 0 || ir.Env == nil {
 		res, err = it.ReconcileItem(ctx, types.NamespacedName{Namespace: k.Namespace, Name: k.Name})
 	} else {
-		res, err = ir.staged(ctx, it, k, &unchanged)
+		res, err = ir.staged(ctx, it, k, &unchanged, &sent)
 	}
-	outcome := passApplied
-	switch {
-	case err != nil:
-		outcome = passError
-	case unchanged:
-		outcome = passUnchanged
+	wrote := true // a pass with no record of its own (a test's) is counted as before
+	if p, ok := ctx.Value(passInfoKey{}).(*passInfo); ok {
+		wrote = p.wrote
 	}
-	metrics.RemediationPassesTotal.WithLabelValues(string(k.Kind), outcome, Triggers(ctx)[0]).Inc()
+	metrics.RemediationPassesTotal.WithLabelValues(string(k.Kind), itemOutcome(err, unchanged, sent, wrote), Triggers(ctx)[0]).Inc()
 	if res.RequeueAfter > 0 && res.Priority == nil {
 		res.Priority = new(PriorityTimed)
 	}
 	return res, err
 }
 
-// staged is one item pass with its stages (A3.3 step 3).
-func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unchanged *bool) (reconcile.Result, error) {
+// itemOutcome is an item pass's outcome: error; unchanged, its catalog
+// apply kept back as the item is; noop, an apply sent that changed nothing
+// (sent and nothing wrote); else applied.
+func itemOutcome(err error, unchanged, sent, wrote bool) string {
+	switch {
+	case err != nil:
+		return passError
+	case unchanged:
+		return passUnchanged
+	case sent && !wrote:
+		return passNoop
+	}
+	return passApplied
+}
+
+// staged is one item pass with its stages (A3.3 step 3). sent says its
+// catalog apply was sent (landed, not kept back).
+func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unchanged, sent *bool) (reconcile.Result, error) {
 	nn := types.NamespacedName{Namespace: k.Namespace, Name: k.Name}
 	clock := ir.Clock
 	if clock == nil {
@@ -275,6 +288,9 @@ func (ir *ItemReconciler) staged(ctx context.Context, it rollup.Item, k Key, unc
 	}
 	observePhase(k.Kind, PassPhaseItem, phaseStart)
 	*unchanged = pass.Unchanged()
+	if _, landed := pass.LandedRV(); landed && !*unchanged {
+		*sent = true
+	}
 	if pass.Wrote() {
 		notePassWrote(ctx, "item")
 		notePassFields(ctx, pass.MovedFields())

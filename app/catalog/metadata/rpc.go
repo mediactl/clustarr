@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -34,6 +35,7 @@ import (
 	pkgmetadata "github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/extid"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
 
@@ -89,7 +91,11 @@ func ServeRPC(bus events.Requester, reg *pkgmetadata.Registry, cache pkgmetadata
 				tracing.RecordError(span, err)
 				return nil, fmt.Errorf("metadata: decode MetadataRequest: %w", err)
 			}
-			resp := v.fn(ctx, req)
+			lookupCtx, cancel := answerable(ctx)
+			lookupCtx, fromCache := withCacheMark(lookupCtx)
+			resp := v.fn(lookupCtx, req)
+			cancel()
+			metrics.MetadataLookupsTotal.WithLabelValues(v.name, string(req.Kind), outcomeOf(resp, fromCache.Load())).Inc()
 			if resp.Error != "" {
 				tracing.RecordError(span, errors.New(resp.Error))
 			}
@@ -229,6 +235,7 @@ func cachedAlbum(ctx context.Context, cache pkgmetadata.Cache, req schema.Metada
 	if err != nil {
 		return schema.MetadataResponse{}, false
 	}
+	answeredFromCache(ctx)
 	return schema.MetadataResponse{Kind: req.Kind, IDs: idsOf(&v), Result: result}, true
 }
 
@@ -258,7 +265,7 @@ func lookupEpisodes(ctx context.Context, reg *pkgmetadata.Registry, req schema.M
 			tracing.RecordError(epSpan, err)
 			epSpan.End()
 			lastErr = err
-			refused = refused || errors.Is(err, pkgmetadata.ErrLimiterRefused)
+			refused = refused || unanswered(err)
 			continue
 		}
 		epSpan.End()
@@ -376,6 +383,7 @@ func lookupAlbums(ctx context.Context, reg *pkgmetadata.Registry, cache pkgmetad
 		if err != nil {
 			logging.FromContext(ctx).WarnContext(ctx, "metadata: artist album list: cache read failed; asking the provider", "mbid", mbArtistID, "err", err)
 		} else if hit {
+			answeredFromCache(ctx)
 			return schema.MetadataResponse{Kind: req.Kind, Provider: cached.Provider, Results: marshalAll(cached.Albums)}
 		}
 	}
@@ -388,7 +396,7 @@ func lookupAlbums(ctx context.Context, reg *pkgmetadata.Registry, cache pkgmetad
 			tracing.RecordError(aSpan, err)
 			aSpan.End()
 			lastErr = err
-			refused = refused || errors.Is(err, pkgmetadata.ErrLimiterRefused)
+			refused = refused || unanswered(err)
 			continue
 		}
 		aSpan.End()
@@ -459,7 +467,7 @@ func lookupBooks(ctx context.Context, reg *pkgmetadata.Registry, req schema.Meta
 			tracing.RecordError(bSpan, err)
 			bSpan.End()
 			lastErr = err
-			refused = refused || errors.Is(err, pkgmetadata.ErrLimiterRefused)
+			refused = refused || unanswered(err)
 			continue
 		}
 		bSpan.End()
@@ -744,13 +752,77 @@ func stopConcurrently(stops ...func()) {
 }
 
 // failure is the reply to a lookup the gateway could not answer. It is
-// Busy when this gateway's own rate limiter turned the call away
-// (pkgmetadata.ErrLimiterRefused), or turned away one of the providers a
-// lookup tries in turn (refused): unanswered, not failed, so the caller
-// keeps what it stores and asks again (schema.MetadataResponse.Busy).
-// 2026-12-01's kill start asked every Artist's album listing at once;
-// MusicBrainz's one request a second turned most away, and each was
-// stored as an RPCError on an Artist whose albums were synced.
+// Busy when the lookup went unanswered rather than failed (unanswered), by
+// this error or by one of the providers a lookup tries in turn (refused):
+// the caller keeps what it stores and asks again
+// (schema.MetadataResponse.Busy). 2026-12-01's kill start asked every
+// Artist's album listing at once; MusicBrainz's one request a second turned
+// most away, and each was stored as an RPCError on an Artist whose albums
+// were synced.
 func failure(kind commonv1.MediaKind, err error, refused bool) schema.MetadataResponse {
-	return schema.MetadataResponse{Kind: kind, Error: err.Error(), Busy: refused || errors.Is(err, pkgmetadata.ErrLimiterRefused)}
+	return schema.MetadataResponse{Kind: kind, Error: err.Error(), Busy: refused || unanswered(err)}
+}
+
+// unanswered reports a provider call that got no answer about the item:
+// this gateway's own rate limiter would not admit it before the deadline
+// (pkgmetadata.ErrLimiterRefused), or the provider throttled it
+// (pkgmetadata.ErrRateLimited; MusicBrainz's 503, a 429). Neither says
+// anything of the item asked about (the architect, 2026-12-02: rev 345's
+// audit forced 387 Artists' listings, MusicBrainz throttled 32, and each
+// stored the failure over a listing it had synced).
+func unanswered(err error) bool {
+	return errors.Is(err, pkgmetadata.ErrLimiterRefused) || errors.Is(err, pkgmetadata.ErrRateLimited)
+}
+
+// cacheMarkKey carries a request's cache mark (withCacheMark).
+type cacheMarkKey struct{}
+
+// withCacheMark gives one request a mark its handler sets when the
+// gateway's cache answered it (answeredFromCache), so the count of lookups
+// keeps the cache's answers apart from a provider's.
+func withCacheMark(ctx context.Context) (context.Context, *atomic.Bool) {
+	mark := &atomic.Bool{}
+	return context.WithValue(ctx, cacheMarkKey{}, mark), mark
+}
+
+// answeredFromCache marks ctx's request as answered by the gateway's cache.
+func answeredFromCache(ctx context.Context) {
+	if mark, ok := ctx.Value(cacheMarkKey{}).(*atomic.Bool); ok {
+		mark.Store(true)
+	}
+}
+
+// outcomeOf is a request's outcome label (metrics.MetadataLookupsTotal).
+func outcomeOf(resp schema.MetadataResponse, fromCache bool) string {
+	switch {
+	case resp.Busy:
+		return "unanswered"
+	case resp.Error != "":
+		return "failed"
+	case fromCache:
+		return "cached"
+	}
+	return "answered"
+}
+
+// answerMarginMax is the most a lookup is cut short of its request's
+// deadline (answerable).
+const answerMarginMax = 2 * time.Second
+
+// answerable bounds a lookup short of its request's deadline -- the
+// caller's remaining time, which pkg/events carries to the responder
+// (events.HeaderTimeout) -- by a tenth of what is left, at most
+// answerMarginMax, so that the gateway's answer is written while the caller
+// still waits for one. Without it a provider call ran until that deadline
+// itself (musicbrainzws2 retries a throttle five times, a second or more
+// apart), the caller read a timeout, and what the provider had said -- a
+// throttle, which changes nothing the caller stores -- never reached it. A
+// request with no deadline is left as it is.
+func answerable(ctx context.Context) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return ctx, func() {}
+	}
+	margin := min(time.Until(deadline)/10, answerMarginMax)
+	return context.WithDeadline(ctx, deadline.Add(-margin))
 }

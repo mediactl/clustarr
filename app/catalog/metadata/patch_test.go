@@ -716,7 +716,7 @@ func TestBuildMovieMetadataACWritesTheFullMetadataFields(t *testing.T) {
 		certs = append(certs, pkgmetadata.Certification{Country: string(rune('A'+i/26)) + string(rune('A'+i%26)), Rating: "R"})
 	}
 	m := &pkgmetadata.Movie{
-		Title: "Weekend", Tagline: "tag", Adult: true, Certification: "18",
+		Title: "Weekend", Tagline: "tag", Adult: true, Certification: "18", CertificationCountry: "GB",
 		Studios: studios, Countries: studios, OriginalGenres: genres, Certifications: certs,
 		ReleaseDates: []pkgmetadata.ReleaseDate{{Country: "GB", Type: 3, Date: time.Now(), Certification: "18"}},
 		Images:       []pkgmetadata.Image{{Type: pkgmetadata.ImageTypeLogo, URL: "u", Language: "en"}},
@@ -916,4 +916,32 @@ func TestNonVideoBuildersChooseImagesPerTypeAndLanguage(t *testing.T) {
 	}
 	require.Contains(t, langs, "ja", "the one Japanese poster survives twenty English ones")
 	require.Contains(t, langs, "en", "an image's language is carried")
+}
+
+// TestStatusKeepsTheReleaseDatesTheMovieIsReadBy: status keeps a movie's
+// release dates of its certification country and of the US, and every
+// entry a derived date (InCinemas, DigitalRelease, PhysicalRelease) was
+// read from wherever it is, in provider order; the rest stay in the item's
+// metadata record. On talos that was 4.7 entries a movie of 28.7
+// (2026-12-02). Falsify by keeping every entry.
+func TestStatusKeepsTheReleaseDatesTheMovieIsReadBy(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2024, 3, d, 0, 0, 0, 0, time.UTC) }
+	digital := day(20)
+	m := &pkgmetadata.Movie{
+		Title: "Weekend", CertificationCountry: "GB", DigitalRelease: &digital,
+		ReleaseDates: []pkgmetadata.ReleaseDate{
+			{Country: "FR", Type: pkgmetadata.ReleaseTypeTheatrical, Date: day(1)},
+			{Country: "GB", Type: pkgmetadata.ReleaseTypeTheatrical, Date: day(2), Certification: "15"},
+			{Country: "DE", Type: pkgmetadata.ReleaseTypeDigital, Date: day(20)},
+			{Country: "JP", Type: pkgmetadata.ReleaseTypeTheatrical, Date: day(3)},
+			{Country: "US", Type: pkgmetadata.ReleaseTypePhysical, Date: day(25)},
+			{Country: "BR", Type: pkgmetadata.ReleaseTypeTheatrical, Date: day(4)},
+		},
+	}
+	ac := buildMovieMetadataAC(m, nil, time.Now())
+	var kept []string
+	for _, rd := range ac.ReleaseDates {
+		kept = append(kept, *rd.Country)
+	}
+	require.Equal(t, []string{"GB", "DE", "US"}, kept)
 }

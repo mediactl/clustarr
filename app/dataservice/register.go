@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
 
+	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/dataserver"
 	"github.com/mediactl/clustarr/pkg/k8s"
@@ -93,6 +94,11 @@ func Register(mgr ctrl.Manager, store *library.Store, o Options) error {
 	}
 	layer, err := data.New(data.Options{
 		Client: mgr.GetClient(), Store: store, Informers: mgr.GetCache(), Groups: groups,
+		// The manager's cache strips an IndexerDefinition's spec.yaml
+		// (internal/cli/manager's cache options): read whole, so the yaml is
+		// served and an update made from the read never writes it away.
+		Whole:     []schema.GroupVersionKind{indexv1alpha1.GroupVersion.WithKind("IndexerDefinition")},
+		APIReader: mgr.GetAPIReader(),
 		Indexes: func(gvk schema.GroupVersionKind) []string {
 			var names []string
 			for name := range libindex.Registered(gvk) {

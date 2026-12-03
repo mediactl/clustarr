@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -110,6 +111,19 @@ func (af artworkFor) url(externalURL string, t string) (string, bool) {
 	}
 	if af.sourced && ok && publicURL(a.SourceUrl) {
 		return a.SourceUrl, true
+	}
+	// The stored image in the object store, at its full size, when status
+	// names its URL (ADR-0029 as amended 2026-12-02); else /art. A stored
+	// image is never a WebP, so it needs no ArtNoWebP.
+	switch {
+	case t == projection.ImagePoster && af.overlay != nil && !af.sourced:
+		if u := projection.Rendition(af.overlay.GetRenditions(), events.ArtworkVariantOverlay, projection.ArtWidthFull); u != "" {
+			return u, true
+		}
+	case ok:
+		if u := projection.Rendition(a.GetRenditions(), events.ArtworkVariantOriginal, projection.ArtWidthFull); u != "" {
+			return u, true
+		}
 	}
 	base := trimBase(externalURL)
 	var u string

@@ -450,9 +450,18 @@ func TestADueLostBeforeItsFlushIsPassedAgain(t *testing.T) {
 	r.due = func(name string) time.Time { return time.Now().Add(3 * time.Second) }
 	r.mu.Unlock()
 	_, p, crash := r.runWith(runOpts{mode: remediation.StartFull, flushEvery: time.Hour, shutdown: time.Second})
-	require.Eventually(t, func() bool { return r.passes(nn.Name) >= 1 }, 30*time.Second, 20*time.Millisecond)
-	require.NoError(t, p.Flush(r.ctx)) // the start pass's due, +3 s, is written
-	require.Eventually(t, func() bool { return r.passes(nn.Name) >= 2 }, 30*time.Second, 20*time.Millisecond,
+	// The start's own passes -- the paced start-up pass and the file's
+	// event -- come together; the timer-only pass is the one after them
+	// (since c244b818 there are two at once, and a wait for the second
+	// pass took the event's for the timer's and flushed after it).
+	require.Eventually(t, func() bool {
+		n := r.passes(nn.Name)
+		time.Sleep(500 * time.Millisecond)
+		return n >= 1 && r.passes(nn.Name) == n
+	}, 30*time.Second, 20*time.Millisecond, "the start's passes never settled")
+	require.NoError(t, p.Flush(r.ctx)) // the last start pass's due, +3 s, is written
+	flushed := r.passes(nn.Name)
+	require.Eventually(t, func() bool { return r.passes(nn.Name) > flushed }, 30*time.Second, 20*time.Millisecond,
 		"the timer-only pass never ran")
 	crash() // its new due is never flushed
 
@@ -567,15 +576,28 @@ type slowStart struct {
 }
 
 func (s slowStart) Cursors(ctx context.Context) (map[string]remediation.StoredCursor, error) {
+	if s.fail {
+		return nil, errors.New("the progress tables could not be read")
+	}
+	return s.StartReader.Cursors(ctx)
+}
+
+// DueAt is the due loader's read, passed through: a slowStart that is not
+// a DueReader leaves the start with no due loader at all.
+func (s slowStart) DueAt(ctx context.Context, until time.Time, limit int) ([]remediation.Key, []time.Time, error) {
+	return s.StartReader.(remediation.DueReader).DueAt(ctx, until, limit)
+}
+
+// Due is the reckoning's own read, held for delay: the floors (Cursors)
+// are read by the rest of the start too, and holding them held the whole
+// start rather than making the reckoning late.
+func (s slowStart) Due(ctx context.Context, until time.Time) ([]remediation.Key, error) {
 	select {
 	case <-time.After(s.delay):
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	if s.fail {
-		return nil, errors.New("the progress tables could not be read")
-	}
-	return s.StartReader.Cursors(ctx)
+	return s.StartReader.Due(ctx, until)
 }
 
 // TestAStartWhoseReckoningFailsPassesEveryKey (D5): a resumed start whose
@@ -604,6 +626,18 @@ func TestAStartWhoseReckoningFailsPassesEveryKey(t *testing.T) {
 				before[nn.Name] = r.passes(nn.Name)
 			}
 			fallbacks := counted(t, metrics.StartFallbackTotal, map[string]string{"reason": tc.reason})
+			if tc.start.delay > 0 {
+				// A reckoning is late only when a pass waited for it and
+				// stopped waiting (shadowWait, a minute). On the change feeds a
+				// library kind's events are held until the reckoning opens the
+				// kind, so the pass comes from the due loader, which reads at
+				// once: a key overdue when the manager starts. Under the
+				// informers the cache's initial list gave every start such a
+				// pass (the architect, 2026-12-02).
+				_, err := r.store.DB().ExecContext(r.ctx, `UPDATE library.progress SET next_due = now() - interval '1 minute'
+					WHERE kind = 'MediaFile' AND namespace = $1 AND name = $2`, ns, files[0].Name)
+				require.NoError(t, err)
+			}
 			_, _, _ = r.runWith(runOpts{mode: remediation.StartResume, flushEvery: 20 * time.Millisecond, flushAtStop: true,
 				start: func(s remediation.StartReader) remediation.StartReader { tc.start.StartReader = s; return tc.start }})
 			for _, nn := range files {

@@ -130,8 +130,10 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 
 	chosen := e
 	body, e, err := s.artBytes(ctx, kind, uid, imgType, size, name, e)
-	if err != nil && errors.Is(err, errArtMoved) && s.isOverlay(kind, uid, imgType, size, name) {
-		// The overlay could not be read, twice: serve what it was drawn on.
+	if err != nil && (errors.Is(err, errArtMoved) || errors.Is(err, events.ErrObjectNotFound)) && s.isOverlay(kind, uid, imgType, size, name) {
+		// The overlay could not be read, twice -- its record names a blob
+		// the store does not hold, or its bytes changed under every read:
+		// serve what it was drawn on.
 		s.artUnreadable.mark(chosen.Digest, s.now())
 		logging.FromContext(ctx).Warn("art: the overlay could not be read; serving the original",
 			"kind", string(kind), "type", imgType, "err", err)
@@ -180,16 +182,16 @@ const artUnreadableMax = 4096
 // unreadableArt is the overlays /art could not read, by digest, each until
 // its time: chooseArt passes over one and picks the original.
 //
-// An overlay's record can outlive its content: a Put that fails after its
-// record was stored leaves the record and no chunk (pkg/events/natsbus's
-// Put says how, and removes the record when it can; the renderer draws such
-// an overlay again when its task comes back). Until one of those repairs
-// it, a read of it stalls to its deadline, twice, and /art answered 500 --
-// a poster with no image for as long as the record stood, which on talos
-// was days (owner, 2026-11-27, of Beef). The original is the same poster
-// without its badge, so it is what a viewer gets, under no-cache (the URL's
-// ?v names the overlay), and the stall is paid once in artUnreadableFor
-// rather than by every request.
+// An overlay's record can outlive its blob: one deleted under it, or lost
+// with a volume server (ADR-0029; the orphan purge removes such a record,
+// and the renderer draws the overlay again when its task comes back).
+// Until then a read of it waits out the store's blob wait and answers not
+// found, and under the JetStream object store the same fault stalled every
+// read and /art answered 500 -- a poster with no image for days (owner,
+// 2026-11-27, of Beef). The original is the same poster without its badge,
+// so it is what a viewer gets, under no-cache (the URL's ?v names the
+// overlay), and the wait is paid once in artUnreadableFor rather than by
+// every request.
 //
 // By digest, so an overlay drawn again from other inputs is served at once;
 // one drawn again to the same bytes waits out the mark.
@@ -247,15 +249,9 @@ func setArtCaching(w http.ResponseWriter, r *http.Request, digest, etag string) 
 	}
 }
 
-// artReadTimeout bounds one whole-object read. An object overwritten while it
-// is read stalls the reader until its deadline, never a digest error
-// (research E14: Put purges the old chunks, and the ordered consumer the read
-// is bound to has nothing more to deliver), and the store reports that read
-// as the read context's own DeadlineExceeded (natsbus's objectReader;
-// nats.go itself said "nats: timeout" or the pipe's "i/o timeout" at random,
-// which is how this handler answered 500 on four reads in ten until
-// 2026-11-10): the bound is what turns the stall into a retry. A var so
-// tests can shorten it.
+// artReadTimeout bounds one whole-object read: a blob store that stops
+// answering mid-read turns into the read context's DeadlineExceeded, which
+// is a retry, never a hung request. A var so tests can shorten it.
 var artReadTimeout = 10 * time.Second
 
 // errArtMoved is a read that did not return the chosen object's bytes: it

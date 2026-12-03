@@ -53,11 +53,11 @@ func TestObjectStoresCarryTheirKeyScheme(t *testing.T) {
 	for _, o := range events.Default().ObjectStores {
 		got[o.Name] = true
 		assert.Equal(t, want[o.Name], o.Metadata, o.Name)
-		cfg := events.ObjectStoreConfig(o)
-		assert.Equal(t, o.Metadata, cfg.Metadata, o.Name)
+		cfg := events.KeyValueConfig(o.IndexBucket())
+		assert.Equal(t, o.Metadata, cfg.Metadata, "%s: its index carries the store's metadata", o.Name)
 		cfg.Metadata[events.BucketMetaKeyKeyScheme] = "changed"
 		assert.Equal(t, want[o.Name][events.BucketMetaKeyKeyScheme], o.Metadata[events.BucketMetaKeyKeyScheme],
-			"%s: ObjectStoreConfig copies the map, so a caller's edit never reaches the topology", o.Name)
+			"%s: the index's config copies the map, so a caller's edit never reaches the topology", o.Name)
 	}
 	assert.Len(t, got, len(want))
 }
@@ -65,41 +65,46 @@ func TestObjectStoresCarryTheirKeyScheme(t *testing.T) {
 // TestValidateRefusesAChunkOverOneMiB is ADR-0020 §5: a chunk is at most an
 // eighth of the servers' 8 MiB max_payload, a store's and a Put's alike;
 // artwork writes 1 MiB chunks and the fingerprints keep nats.go's default.
-func TestValidateRefusesAChunkOverOneMiB(t *testing.T) {
-	assert.EqualValues(t, events.MiB, events.MaxObjectChunkSize)
-	assert.EqualValues(t, 8*events.MiB/8, events.MaxObjectChunkSize, "an eighth of max_payload")
-
+// TestAnObjectStoreIsItsIndexAndItsBlobBucket: ADR-0029. Every object
+// store's index is a durable, single-history KV bucket named after it that
+// ages records out at the store's MaxAge, and a topology lists it among its
+// KV buckets, so agents await it like any bucket.
+func TestAnObjectStoreIsItsIndexAndItsBlobBucket(t *testing.T) {
 	top := events.Default()
 	require.NoError(t, top.Validate())
-	art, ok := top.ObjectStore(events.BucketArtwork)
-	require.True(t, ok)
-	assert.Equal(t, events.ArtworkChunkSize, art.ChunkSize)
-	assert.Equal(t, events.MaxObjectChunkSize, art.ChunkSize, "artwork writes chunks at the cap")
-	fp, ok := top.ObjectStore(events.ObjectStoreFingerprints)
-	require.True(t, ok)
-	assert.Zero(t, fp.ChunkSize, "about 20 KB each: nats.go's 128 KiB default")
-
-	for i := range top.ObjectStores {
-		if top.ObjectStores[i].Name == events.BucketArtwork {
-			top.ObjectStores[i].ChunkSize = events.MaxObjectChunkSize + 1
-		}
+	objects := map[string]bool{}
+	for _, o := range top.Objects() {
+		objects[o.String()] = true
 	}
+	for _, o := range top.ObjectStores {
+		b := o.IndexBucket()
+		assert.Equal(t, o.Name+"-index", b.Name)
+		assert.True(t, b.Durable, "%s: a record lost with NATS would orphan its bytes", o.Name)
+		assert.EqualValues(t, 1, b.History, o.Name)
+		assert.Equal(t, o.MaxAge, b.TTL, o.Name)
+		assert.Equal(t, o.Replicas, b.Replicas, o.Name)
+		assert.True(t, objects["kv "+b.Name], "%s: its index is a topology object", o.Name)
+	}
+	single := top.ForSingleNode()
+	for _, o := range single.ObjectStores {
+		assert.Equal(t, 1, o.Replicas, o.Name)
+		assert.Equal(t, events.StorageFile, o.IndexBucket().Storage, "%s: its index stays on file", o.Name)
+	}
+}
+
+// TestValidateRefusesAnObjectStoreNameS3Refuses: a store's name is its S3
+// bucket's, and its index must not shadow a declared bucket.
+func TestValidateRefusesAnObjectStoreNameS3Refuses(t *testing.T) {
+	for _, name := range []string{"ab", "Clustarr-artwork", "clustarr.artwork", "-clustarr", "clustarr_artwork"} {
+		top := events.Default()
+		top.ObjectStores = append(top.ObjectStores, events.ObjectStoreSpec{Name: name})
+		err := top.Validate()
+		require.Error(t, err, name)
+		assert.Contains(t, err.Error(), "S3 bucket", name)
+	}
+	top := events.Default()
+	top.Buckets = append(top.Buckets, events.BucketSpec{Name: events.ObjectIndexBucket(events.BucketArtwork), History: 1})
 	err := top.Validate()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), events.BucketArtwork+".ChunkSize")
-
-	// A Put's own override is held to the same cap; else the store's
-	// chunk size applies, else nats.go's default (0).
-	got, err := events.ObjectChunkSize(art, events.ObjectMeta{})
-	require.NoError(t, err)
-	assert.Equal(t, events.ArtworkChunkSize, got)
-	got, err = events.ObjectChunkSize(art, events.ObjectMeta{ChunkSize: 64 * events.KiB})
-	require.NoError(t, err)
-	assert.EqualValues(t, 64*events.KiB, got, "a Put's override wins over the store's")
-	got, err = events.ObjectChunkSize(fp, events.ObjectMeta{})
-	require.NoError(t, err)
-	assert.Zero(t, got)
-	_, err = events.ObjectChunkSize(fp, events.ObjectMeta{ChunkSize: events.MaxObjectChunkSize + 1})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "ObjectMeta.ChunkSize")
+	assert.Contains(t, err.Error(), "also a declared bucket")
 }

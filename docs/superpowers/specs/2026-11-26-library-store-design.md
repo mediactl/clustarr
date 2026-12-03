@@ -427,3 +427,30 @@ reader. The first of §3.9's metrics exists for it:
 **cluster-plex** reads MediaFiles and Episodes through its own
 `pkg/clustarrlib` (the tables are the contract; this module's
 `TestTheTablesAreTheContractClusterPlexReads` runs its statements).
+
+**The feed relayed to the bus (2026-12-03).** The owner asked whether the
+change feed should move to logical replication (`pglogrepl`,
+`go-pq-cdc`); it stays the trigger and `library.change`, with `NOTIFY` as
+the wake-up only (talos's numbers that day: about 0.45 writes a second,
+572 feed rows; logical slots would not survive a CNPG switchover with
+`sync_replication_slots` off, a stalled consumer would pin up to 2 GB of
+WAL on the 5Gi volume, and the SQLite dialect the data service plans has
+no equivalent). For what runs outside the manager the leader relays the
+feed to JetStream instead (`pkg/library/librelay`, `--library-relay`, on by
+default): one `schema.LibraryChange` per change on
+`clustarr.library.<kind>` in `CLUSTARR_LIBRARY` (limits retention, a day,
+256 MiB, a ten-minute duplicate window), its Msg-Id the kind and sequence,
+resumed from `library.cursor` under `relay/<Kind>`, a relist marker when
+the feed was trimmed past the relay. A message is a signal (kind, key,
+version, op); a consumer binds its own durable and reads objects through
+the data service or the store. No consumer binds yet: cluster-plex's move
+off its table polling is the data service's phase 5. Measured the same
+day on Postgres 18 (tmpfs, so no fsync or replication in the figures): the
+stamp trigger adds 0.1-0.2 ms to a committed one-row write; a consuming
+listener adds nothing measurable; a listener that stops reading makes each
+notifying commit 6-10 times slower (`ClustarrLibraryNotifyQueueBacklog`);
+a transaction held open anywhere slows each kind's writes with every write,
+since all of them update the kind's one `library.head` row and its dead
+versions cannot be pruned (338 to 832 us over 15,000 writes), which
+`postgres.cluster.idleInTransactionSessionTimeout` (5min) bounds for
+forgotten sessions.

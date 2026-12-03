@@ -95,7 +95,7 @@ func TestSegmentsTopology(t *testing.T) {
 	assert.EqualValues(t, 2*GiB, store.MaxBytes)
 	assert.True(t, store.Cache, "a cache: evicted when nearly full, never left refusing writes at its limit")
 	assert.Equal(t, 90*24*time.Hour, store.MaxAge)
-	assert.Equal(t, 90*24*time.Hour, ObjectStoreConfig(*store).TTL, "Ensure creates it with the age limit")
+	assert.Equal(t, 90*24*time.Hour, KeyValueConfig(store.IndexBucket()).TTL, "Ensure creates its index with the age limit")
 }
 
 // Segment work and TheIntroDB's rescheduled tasks run to thousands of

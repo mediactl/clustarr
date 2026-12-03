@@ -29,14 +29,16 @@ import (
 
 	coordinationv1 "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/app/livetv/index"
-	"github.com/mediactl/clustarr/app/livetv/tuner"
+	"github.com/mediactl/clustarr/app/livetv/tunerconfig"
 	"github.com/mediactl/clustarr/pkg/iptv/blocks"
 	"github.com/mediactl/clustarr/pkg/iptv/hdhr"
 	"github.com/mediactl/clustarr/pkg/iptv/lineup"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
@@ -65,7 +67,18 @@ type plan struct {
 	lineup *livetvstore.LineupPlan
 	// categoryChannels counts the active channels by status.lineup.category.
 	categoryChannels map[string]int32
+	// planned is the digest of the plan record this pass published for the
+	// Live TV executor; "" when it published none (the provider is invalid),
+	// and unplanned when its plan was refused. A planned block is published
+	// in status only once the executor's render of this plan serves it.
+	planned string
+	// executor is ExecutorReporting as this pass found it; its zero value
+	// says nothing, and the condition the status has stands.
+	executor metav1.Condition
 }
+
+// unplanned stands for a plan no record carries: no render is ever of it.
+const unplanned = "-"
 
 // lineupEnabled reports whether spec.lineup numbers and categorises the
 // provider's channels, rather than showing a dry run.
@@ -250,7 +263,7 @@ func lineupIDOf(uri string) string {
 // with the cloud lineup counts (a station of another lineup is none the cloud
 // DVR lists); an empty Lineup is a status from before several lineups, when
 // only the cloud lineup existed.
-func pairedStations(channels []clustarrv1.IPTVChannel, snap tuner.Snapshot, cloud string) map[string]plexguide.Station {
+func pairedStations(channels []clustarrv1.IPTVChannel, snap livetvstatus.Snapshot, cloud string) map[string]plexguide.Station {
 	out := map[string]plexguide.Station{}
 	for i := range channels {
 		ch := &channels[i]
@@ -363,7 +376,7 @@ func (r *Reconciler) packBlocks(ctx context.Context, p *clustarrv1.IPTVProvider,
 	plexOn := catOf == nil && p.Spec.PlexGuide != nil && p.Spec.PlexGuide.Enabled
 	var lineupURI string
 	if plexOn {
-		snap, ok := r.Tuner.Snapshot(types.NamespacedName{Namespace: p.Namespace, Name: p.Name})
+		snap, ok := r.tunerOf(p).Snapshot(types.NamespacedName{Namespace: p.Namespace, Name: p.Name})
 		switch {
 		case !ok || !snap.Plex.Loaded:
 			return keep(clustarrv1.ReasonLineupPending, "waiting for the Plex lineup "+p.Spec.PlexGuide.LineupID()), nil
@@ -510,7 +523,7 @@ func clampRunes(s string, n int) string {
 // URL Plex is given. With no Address the URI is empty, and cluster-plex
 // registers nothing for the block.
 func (r *Reconciler) address(b *clustarrv1.BlockStatus) {
-	b.Path = tuner.DeviceEndpoint(b.DeviceID)
+	b.Path = tunerconfig.DeviceEndpoint(b.DeviceID)
 	b.URI = ""
 	if r.Address != "" && b.DeviceID != "" {
 		b.URI = "http://" + r.Address + b.Path
@@ -583,10 +596,10 @@ func (r *Reconciler) owners(ctx context.Context, namespace string, bs []clustarr
 }
 
 // tunerBlocks is the plan as the tuner takes it.
-func tunerBlocks(pl plan) []tuner.BlockConfig {
-	out := make([]tuner.BlockConfig, 0, len(pl.blocks))
+func tunerBlocks(pl plan) []tunerconfig.BlockConfig {
+	out := make([]tunerconfig.BlockConfig, 0, len(pl.blocks))
 	for _, b := range pl.blocks {
-		out = append(out, tuner.BlockConfig{
+		out = append(out, tunerconfig.BlockConfig{
 			Start: b.Start, DeviceID: b.DeviceID, FriendlyName: b.FriendlyName, Numbers: pl.numbers[b.Start],
 			Lineup: b.Lineup, Category: b.Category,
 		})

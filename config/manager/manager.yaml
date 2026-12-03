@@ -117,6 +117,10 @@ spec:
           env:
             - name: NATS_URL
               value: nats://nats.clustarr-system.svc:4222
+            # The object stores' bytes (ADR-0029): config/seaweedfs's S3,
+            # anonymous inside the namespace.
+            - name: CLUSTARR_S3_ENDPOINT
+              value: http://seaweedfs-s3.clustarr-system.svc:8333
             # The library store (ADR-0024): the kinds a controller creates are rows
             # in Postgres, in config/library's Cluster.
             - name: CLUSTARR_LIBRARY_DSN
@@ -132,12 +136,6 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
-            # The leader publishes this address as the livetv Service's
-            # endpoint (control-plane placement design §5.4).
-            - name: POD_IP
-              valueFrom:
-                fieldRef:
-                  fieldPath: status.podIP
             - name: UMASK
               value: "002"
             # The image of every engine, pool and graft pod (--native-image),
@@ -171,10 +169,6 @@ spec:
           ports:
             - name: extmetrics
               containerPort: 6443
-              protocol: TCP
-            # The Live TV tuner (livetv-service.yaml, livetv-networkpolicy.yaml).
-            - name: livetv
-              containerPort: 5004
               protocol: TCP
             # The data service (ADR-0028), behind the manager-data Service.
             - name: data

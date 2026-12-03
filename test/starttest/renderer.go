@@ -71,7 +71,7 @@ func VerifyRenderer(t testing.TB, cfg *rest.Config, natsURL, name string, viaCon
 		t.Fatalf("connect to %s: %v", natsURL, err)
 	}
 	t.Cleanup(nc.Close)
-	bus, err := natsbus.New(nc)
+	bus, err := natsbus.New(nc, envBlobs(t)...)
 	if err != nil {
 		t.Fatalf("open jetstream: %v", err)
 	}

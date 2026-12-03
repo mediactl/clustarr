@@ -59,6 +59,7 @@
         "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] },
         "clustarr": { "$ref": "#/$defs/imageRef", "description": "The static image: manager and ui." },
         "native": { "$ref": "#/$defs/imageRef", "description": "The FROM-scratch image: agent, markers and transcode on FFmpeg 9 and ONNX Runtime; every agent, markers, the download engines and the transcode pools run it." },
+        "livetv": { "$ref": "#/$defs/imageRef", "description": "The Live TV executor's: the clustarr image under a tag of its own, so the executor rolls only when Live TV changes (a roll cuts every stream being watched). Its tag is required once image.clustarr.tag is set; it never follows the manager's image unasked." },
         "trailers": { "const": "retired: agents.trailers fetches in process and runs image.native (ADR-0026); delete image.trailers" },
         "controller": { "const": "retired in chart 0.5.0: use image.clustarr (README, Upgrading from 0.4.x)" },
         "media": { "const": "retired in chart 0.5.0: everything that used it runs image.native (README, Upgrading from 0.4.x)" },
@@ -85,6 +86,45 @@
         "config": { "type": "object" },
         "promExporter": { "type": "object" },
         "container": { "type": "object" }
+      }
+    },
+    "objectStorage": {
+      "type": "object",
+      "description": "The S3 the object stores keep their bytes in (ADR-0029). An empty endpoint is the bundled seaweedfs subchart's.",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": { "type": "string", "pattern": "^(https?://[^/]+/?)?$" },
+        "existingSecret": { "type": "string" },
+        "accessKeyIDKey": { "type": "string", "minLength": 1 },
+        "secretAccessKeyKey": { "type": "string", "minLength": 1 },
+        "readOnly": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "accessKeyIDKey": { "type": "string", "minLength": 1 },
+            "secretAccessKeyKey": { "type": "string", "minLength": 1 }
+          }
+        },
+        "region": { "type": "string" },
+        "publicURL": { "type": "string", "pattern": "^(https?://[^/]+(/[^?#]*[^/?#])?)?$" },
+        "publicRoute": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "annotations": { "type": "object" },
+            "parentRefs": { "type": "array" },
+            "hostnames": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "seaweedfs": {
+      "type": "object",
+      "description": "The seaweedfs subchart (ADR-0029): only its S3 API is used.",
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" }
       }
     },
     "library": {
@@ -125,6 +165,7 @@
               }
             },
             "maxSlotWalKeepSize": { "type": "string", "description": "max_slot_wal_keep_size with more than one instance." },
+            "idleInTransactionSessionTimeout": { "type": "string", "description": "idle_in_transaction_session_timeout: a session idle inside an open transaction longer than this is ended; \"0\" turns it off." },
             "parameters": { "type": "object", "additionalProperties": { "type": "string" }, "description": "postgresql.parameters, verbatim." },
             "affinity": { "type": "object", "description": "CNPG Cluster.spec.affinity, verbatim, laid over the placement profile's." },
             "storage": {
@@ -345,6 +386,7 @@
         "goMemLimit": { "type": "string", "pattern": "^[0-9]+(B|KiB|MiB|GiB|TiB)?$", "description": "GOMEMLIMIT in Go's syntax, in place of 90% of resources.limits.memory (automemlimit's share)." },
         "automemlimit": { "type": "string", "pattern": "^(0\\.[0-9]+|1(\\.0+)?)$", "description": "AUTOMEMLIMIT: the share of resources.limits.memory the manager takes as its Go memory limit, in place of 0.9; goMemLimit wins over it." },
         "watchReleaseNamespace": { "type": "boolean", "description": "--watch-namespace=<release namespace>: cache only the release's namespace." },
+        "libraryRelay": { "type": "boolean", "description": "--library-relay: the leader relays the library store's change feed to the CLUSTARR_LIBRARY stream; false publishes nothing." },
         "slots": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*=[0-9]+(,[a-z][a-z0-9]*=[0-9]+)*$",
@@ -400,6 +442,16 @@
           "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",
           "description": "<namespace>/<name> of cluster-plex's video-transcode Lease (--video-transcode-lease): while it counts a conversion, no new file is admitted to intel. Empty yields to nothing."
         },
+        "plexLibrary": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The manager posts the library to cluster-plex's /api/v1/library routes (ADR-0027; --plex-library-url, --plex-token-secret).",
+          "properties": {
+            "enabled": { "type": "boolean", "description": "Post the library. Set together with cluster-plex.plex.clustarr.source: push." },
+            "url": { "type": "string", "pattern": "^$|^https?://", "description": "The receiver's API. Empty is the cluster-plex subchart's workers Service on 8080." },
+            "tokenSecret": { "type": "string", "description": "Secret in the release's namespace whose token key the receiver checks. Empty is cluster-plex.plex.clustarr.tokenSecret." }
+          }
+        },
         "intelWorkLease": {
           "type": "string",
           "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",
@@ -439,10 +491,15 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["enabled", "port", "networkPolicy"],
-      "description": "Live TV (spec 2026-10-07): the manager's IPTV tuner, the <release>-livetv Service and the NetworkPolicy on the tuner port.",
+      "description": "Live TV (spec 2026-10-07; ADR-0025 part 8): the Live TV executor (cmd/livetv, one pod: the IPTV tuner), the <release>-livetv Service and the NetworkPolicy on the tuner port.",
       "properties": {
-        "enabled": { "type": "boolean", "description": "false renders --livetv-bind-address=0 and no livetv Service or NetworkPolicy." },
-        "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "The tuner's container port (--livetv-bind-address=:<port>); the livetv Service maps port 80 to it." },
+        "enabled": { "type": "boolean", "description": "false renders --livetv-bind-address=0 on the manager and no executor, livetv Service or NetworkPolicy." },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "The tuner's container port in the executor's pod (--livetv-bind-address=:<port>); the livetv Service maps port 80 to it." },
+        "resources": { "type": "object", "description": "The executor container's resources: a first guess until set from measurements. It needs a memory limit (its Go memory limit is a share of it)." },
+        "placement": { "type": "string", "enum": ["controlPlane", "workers"], "description": "The placement profile the executor takes with placement.enabled (placement.profiles)." },
+        "nodeSelector": { "type": "object", "additionalProperties": { "type": "string" } },
+        "tolerations": { "type": "array", "items": { "type": "object" } },
+        "affinity": { "type": "object" },
         "networkPolicy": {
           "type": "object",
           "additionalProperties": false,
@@ -594,6 +651,7 @@
           }
         },
         "automemlimit": {"type": "string", "pattern": "^(0\\.[0-9]+|1(\\.0+)?)$", "description": "AUTOMEMLIMIT: the share of resources.limits.memory the ui takes as its Go memory limit, in place of 0.9."},
+        "serviceWorker": {"type": "boolean", "description": "The web app's service worker (--service-worker). false serves a worker that unregisters itself and deletes its caches."},
         "pipelineHistory": {"type": "integer", "minimum": 0, "description": "Deprecated and ignored: the pipeline page is gone. Kept so a values file that sets it still validates."},
         "metrics": {
           "type": "object",

@@ -26,6 +26,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package metadataset
 
 import (
+	"slices"
 	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -126,7 +127,8 @@ func storedMetadata(obj client.Object) (map[string]any, bool) {
 }
 
 // SameEntries reports whether a and b record the same artwork, by type,
-// whatever their order (status.artwork is a list-map keyed by type).
+// whatever their order (status.artwork is a list-map keyed by type): every
+// field, its renditions among them.
 func SameEntries(a, b []catalogv1alpha1.ArtworkEntry) bool {
 	if len(a) != len(b) {
 		return false
@@ -135,7 +137,11 @@ func SameEntries(a, b []catalogv1alpha1.ArtworkEntry) bool {
 	for _, e := range b {
 		x, ok := ia[e.Type]
 		if !ok || x.Source != e.Source || x.SourceURL != e.SourceURL || x.Digest != e.Digest ||
-			x.SizeBytes != e.SizeBytes || !x.UpdatedAt.UTC().Truncate(time.Second).Equal(e.UpdatedAt.UTC().Truncate(time.Second)) {
+			x.SizeBytes != e.SizeBytes || !x.UpdatedAt.UTC().Truncate(time.Second).Equal(e.UpdatedAt.UTC().Truncate(time.Second)) ||
+			// A width stored a moment after its image, or a public base
+			// that changed, moves only the renditions (ADR-0029 as amended
+			// 2026-12-02).
+			!slices.Equal(x.Renditions, e.Renditions) {
 			return false
 		}
 	}

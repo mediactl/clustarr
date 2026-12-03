@@ -105,7 +105,7 @@ func fillComic(v *views.ComicView, co *pb.Comic) {
 	if pull, ok := at(st.GetNextPullDate()); ok {
 		v.NextPull = pull.Format(time.DateOnly)
 	}
-	v.Backdrop, _ = art(mediakind.Comic, co.GetUid(), st.GetArtwork(), artFanart)
+	v.Backdrop, _ = artAt(mediakind.Comic, co.GetUid(), st.GetArtwork(), artFanart, projection.ArtWidthFull)
 	v.Links = comicLinks(co)
 	md := co.GetMetadata()
 	if md == nil {

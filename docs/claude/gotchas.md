@@ -247,6 +247,20 @@ recorded here.
   fields zeroed within one tick of the probe that set them. The envtest that
   should have caught it asserted only that `status.caps` was non-nil, which a
   modes-only renderer satisfies. Assert every leaf, not the parent.
+- **`clustarr_remediation_passes_total{outcome="applied"}` counted applies
+  sent, not rows changed (fixed 2026-12-02: an item pass that sent its catalog
+  apply and changed nothing is now `noop`).** On talos rev 344 the 5,302
+  never-passed Episodes (the `unrecorded` drain) read 5,300 applied, and were
+  reported -- then ruled -- as status drift the informers' start-up pass had
+  hidden since October. The rows said otherwise: one Episode change in the
+  drain window, and 4,967 of the drained keys still at versions below the
+  previous head. A key whose apply memo is empty (never passed, or after an
+  `ApplySemanticsVersion` bump) sends its apply, and the store writes nothing
+  when only ownership times would change. Before calling a population stale,
+  read the change feed (`library.change`, it keeps each change's body) or the
+  rows' versions. Drift (`clustarr_audit_drift_total`) was never affected: a
+  pass "wrote" only when an apply returned a new resourceVersion
+  (`itempass.MarkWrote`, the noted client, a set's CAS).
 - **A server-side apply that changes nothing still costs the apiserver a
   whole apply, and a pass that only waits still sends one** (talos,
   2026-11-26). An Album refused a `catalog-metadata` slot asked again every
@@ -1554,6 +1568,16 @@ recorded here.
   deadline test hang for the child's whole lifetime. `Par2Runner.Repair`
   sets `Setpgid`, a `Cancel` that kills the process group, and
   `WaitDelay`; do the same for any subprocess given a deadline.
+- **The manager's cached IndexerDefinitions have an empty `spec.yaml`**
+  (2026-12-02). `idxclients.StripDefinitionYAML` drops it in the manager's
+  cache only (4.9 of the 5.7 MB of talos's 750 definitions); spec.replaces,
+  status and metadata stay. Read the YAML through the API reader: the
+  IndexerDefinition reconciler's `APIReader`, `idxclients.ResolveDefinition`'s
+  `full` reader (the manager passes its API reader, an agent its own
+  client). The bundle loader compares the bundle's digest against
+  `status.sha256` at the current generation when the cached YAML is empty.
+  A cached read of `.Spec.YAML` in the manager sees "" silently: a status
+  computed from it would describe an empty definition.
 - **Every cache strips `managedFields`, and the cache-sync timeout is ten
   minutes.** On the owner's library (15,630 Episodes, a 57 MB list that
   `kubectl` alone takes 40 s to fetch) caption crash-looped on
@@ -2080,6 +2104,54 @@ recorded here.
   or move its deadline, so the bus mutes a lapsed delivery's `InProgress` and
   `Nak` (`Ack` and `Term` still go; `clustarr_bus_muted_total`). Double ack plus
   Msg-Id dedupe is not exactly-once after a lapse; the record fence is.
+- **Object stores since ADR-0029 (2026-12-02): bytes in SeaweedFS, records in
+  NATS KV.** The entries after this one about chunks, `OBJ_*`/`OBJMETA_*`
+  streams, stalls on rewrite, hollow records after a failed `Put` and a
+  bucket refusing writes at its byte limit describe the JetStream object
+  store, which is gone; they stay as the record of why. What holds now:
+  - **A SeaweedFS filer learns of another filer's write a moment later**
+    (each filer keeps its own leveldb and follows its peers asynchronously;
+    deepwiki on seaweedfs, 2026-12-02). A `Get` through the S3 Service can
+    land on a filer that has not seen a blob just written, so
+    `objects.Store.Get` reads the record again and waits for the blob up to
+    `DefaultBlobWait` (3 s) before it answers `ErrObjectNotFound`; membus
+    waits not at all. `clustarr_object_blob_waits_total` counts it.
+  - **gofakes3 cannot decode aws-chunked bodies**, and minio-go signs a
+    payload over plain http as aws-chunked: a multipart part came back with
+    its chunk headers in it. `s3blobs` sends `UNSIGNED-PAYLOAD`
+    (`DisableContentSha256`), which SeaweedFS and gofakes3 both take; the
+    object layer checks the digest itself. The blob contract runs against a
+    real SeaweedFS with `CLUSTARR_S3_TEST_ENDPOINT` (`docker run -p 8333:8333
+    chrislusf/seaweedfs:4.55 server -s3`).
+  - **A SeaweedFS volume server's `maxVolumes: 0` is the node's free disk**,
+    which on a control plane is the partition etcd lives on: the chart caps
+    it at 40 volumes of 256 MB. Each S3 bucket is a collection with volumes
+    of its own, grown `copy_2 = 2` at a time.
+  - **The S3 keys are a Helm hook Secret the subchart keeps**
+    (`<release>-seaweedfs-s3-secret`, `pre-install,pre-upgrade`,
+    `resource-policy: keep`, its values found again by `lookup`): `helm
+    template` alone renders new random keys every time, which is harmless
+    because the cluster's Secret is kept, and a reinstall after an uninstall
+    reuses it.
+  - **Artwork's public read is SeaweedFS's filer IAM, not the key file.**
+    The subchart's `createBuckets` hook (`anonymousRead: true`) runs `weed
+    shell s3.configure --user anonymous --buckets clustarr-artwork --actions
+    Read`, which SeaweedFS honours beside the `-s3.config` identities the
+    chart generates: an anonymous GET or HEAD of an artwork object answers
+    200, a listing, another bucket and any write 403 (smoke cluster,
+    2026-12-02). The hook is a post-install/post-upgrade Job.
+  - **cluster-plex fetches a compact twin only as a ui `/art` path**
+    (`plexposters.twinPath`): `/plex/compact-posters` keeps `/art` twins even
+    where status names stored URLs. Changing it is a change to both repos.
+  - **The manager links no image code** (`TestManagerLinksNoAgentCode`): the
+    scaling and encoding of artwork sizes live in
+    `app/catalog/artwork/sizes`, which only the writers link;
+    `app/catalog/artwork` keeps the widths and keys status needs.
+  - **A store's index lost and made again names none of its blobs**: the
+    purge keeps a blob older than the index's creation (`OrphanPurge.Kept`,
+    logged), and refuses to remove more than a quarter of the records as
+    hollow when that is at least 100 (a filer that lists less than it
+    holds).
 - **Object stores.** `Put` replaces an object's whole metadata (every `Put` is a
   complete declaration, like an SSA apply). Two concurrent `Put`s of one name
   leak a full copy for good, which only `PurgeOrphanChunks` reclaims, since the

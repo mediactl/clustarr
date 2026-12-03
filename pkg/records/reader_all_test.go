@@ -18,7 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package records_test
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,4 +63,63 @@ func TestReaderAllReadsWhatGetReadsOfEveryKey(t *testing.T) {
 		assert.Equal(t, want, s.Record)
 	}
 	assert.Equal(t, []string{"uid-a", "uid-c"}, got, "in revision order, without the absent")
+}
+
+// TestFollowHandsOnTheBucketThenEveryWrite: a follower is handed what the
+// bucket held when it began, told when that is all of it, then handed each
+// write and each delete as it lands.
+func TestFollowHandsOnTheBucketThenEveryWrite(t *testing.T) {
+	kv := newBus(t).KV(bucket)
+	sp := spec()
+	w := records.NewWriter(kv, sp, "writer", "v1")
+	record := func(uid string, seq int64) *rec {
+		return &rec{RecordHeader: schema.RecordHeader{MediaFile: schema.Ref{Namespace: "media", Name: uid, UID: uid}, Seq: seq, State: records.StateAnswered}, Result: uid}
+	}
+	for _, uid := range []string{"a", "b"} {
+		_, err := w.Write(t.Context(), events.RecordKey(uid), record(uid, 1))
+		require.NoError(t, err)
+	}
+
+	type seen struct {
+		key string
+		seq int64
+		ok  bool
+	}
+	got := make(chan seen, 16)
+	synced := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- records.NewReader(kv, sp).Follow(ctx, func(key string, r *rec, ok bool) {
+			s := seen{key: key, ok: ok}
+			if ok {
+				s.seq = r.Seq
+			}
+			got <- s
+		}, func() { close(synced) })
+	}()
+	next := func() seen {
+		select {
+		case s := <-got:
+			return s
+		case <-time.After(5 * time.Second):
+			t.Fatal("the follower was handed nothing")
+			return seen{}
+		}
+	}
+	assert.Equal(t, seen{events.RecordKey("a"), 1, true}, next())
+	assert.Equal(t, seen{events.RecordKey("b"), 1, true}, next())
+	select {
+	case <-synced:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the follower was never told it held the bucket")
+	}
+	_, err := w.Write(t.Context(), events.RecordKey("a"), record("a", 2))
+	require.NoError(t, err)
+	assert.Equal(t, seen{events.RecordKey("a"), 2, true}, next())
+	require.NoError(t, kv.Delete(t.Context(), events.RecordKey("b")))
+	assert.Equal(t, seen{events.RecordKey("b"), 0, false}, next())
+
+	cancel()
+	require.NoError(t, <-done, "a follower whose context ended reports no error")
 }

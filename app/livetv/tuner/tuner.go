@@ -44,6 +44,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/iptv/filter"
 	"github.com/mediactl/clustarr/pkg/iptv/hdhr"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/m3u"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
@@ -96,6 +97,11 @@ type Options struct {
 	// account's report. Neither is a snapshot change.
 	NotifyTuners   func(types.NamespacedName)
 	TunersDebounce time.Duration
+	// OnAuthFailure is told a provider's upstream refused its credentials:
+	// the panel's account report said so, or its playlist answered 401 or
+	// 403. Whoever read the credentials reads them again (the Live TV
+	// executor, which otherwise reads a Secret only when its plan changes).
+	OnAuthFailure func(types.NamespacedName)
 	// Search asks the metadata gateway for a programme title's movies and
 	// series, for the guide's programme artwork; nil adds none.
 	Search SearchFunc
@@ -179,6 +185,12 @@ type provider struct {
 	blocks map[string]*surface
 	// ranges caches each range's guide body until the next render.
 	ranges map[string][]byte
+	// cfgGen counts the Configs applied that differ from the one before in
+	// more than the plan they came from, and snapGen is cfgGen as the render
+	// that built snap read it: while they are equal the snapshot is of this
+	// very Config, and a Config that only names another plan is served
+	// already.
+	cfgGen, snapGen uint64
 	// renderGen counts renders; one that finds a newer started drops its
 	// result.
 	renderGen uint64
@@ -196,7 +208,10 @@ type provider struct {
 	tunersTimer            *time.Timer
 
 	storedPlaylistHash string
-	storedGuideHash    string
+	// playlistNotStored is the last playlist put having stored nothing: an
+	// entry's stream URL could not be templated (cachePlaylist).
+	playlistNotStored bool
+	storedGuideHash   string
 	// rendered is the last guide build, as the store's render object holds
 	// it: a render of the same inputs takes its answer and builds nothing.
 	rendered *renderRecord
@@ -269,6 +284,9 @@ func New(o Options) *Tuner {
 	if o.NotifyTuners == nil {
 		o.NotifyTuners = func(types.NamespacedName) {}
 	}
+	if o.OnAuthFailure == nil {
+		o.OnAuthFailure = func(types.NamespacedName) {}
+	}
 	if o.TunersDebounce <= 0 {
 		o.TunersDebounce = tunersDebounce
 	}
@@ -286,10 +304,10 @@ func New(o Options) *Tuner {
 // the bind failed.
 func (t *Tuner) Listening() <-chan struct{} { return t.listening }
 
-// NeedLeaderElection keeps the tuner on the leader: one process holds a
-// provider's upstream connections, and the leader publishes itself as the
-// livetv endpoint (control-plane placement design §5.4).
-func (t *Tuner) NeedLeaderElection() bool { return true }
+// NeedLeaderElection is false: the tuner runs in the Live TV executor,
+// which holds no lease and is one replica, since one process holds a
+// provider's upstream connections (ADR-0025 part 8).
+func (t *Tuner) NeedLeaderElection() bool { return false }
 
 // Apply sets a provider's configuration. A provider the tuner has not
 // served before starts from its cached playlist and guide, each fetched
@@ -315,6 +333,24 @@ func (t *Tuner) Apply(c Config) {
 	p.mu.Lock()
 	same := p.relay != nil && reflect.DeepEqual(p.cfg, c)
 	first := p.relay == nil
+	if !same && !first && sameButPlan(p.cfg, c) {
+		// The same Config under another plan: a Secret whose metadata was
+		// touched, its credentials as they were. Nothing is rendered and no
+		// stream restarts; the snapshot names the plan at once when it is of
+		// this Config, and otherwise the render already asked for will.
+		p.cfg.Plan = c.Plan
+		stamped := p.notified != nil && p.snapGen == p.cfgGen
+		if stamped {
+			p.snap.Plan = c.Plan
+			n := cloneSnapshot(p.snap)
+			p.notified = &n
+		}
+		p.mu.Unlock()
+		if stamped {
+			t.o.Notify(c.Key)
+		}
+		return
+	}
 	var (
 		changed  []string
 		channels map[string]int
@@ -380,10 +416,18 @@ func (t *Tuner) Apply(c Config) {
 	}
 	t.applyGuideSources(p, c, first, refreshed)
 	p.cfg = c
+	p.cfgGen++
 	t.markWantedGuideDue(p)
 	p.mu.Unlock()
 	t.scheduleRender(p, renderConfig)
 	t.poke()
+}
+
+// sameButPlan reports whether two Configs differ in nothing but the plan
+// they came from.
+func sameButPlan(a, b Config) bool {
+	a.Plan, b.Plan = "", ""
+	return reflect.DeepEqual(a, b)
 }
 
 // effectiveTuners is the relay's limit: the override, else the account's
@@ -487,12 +531,7 @@ func (t *Tuner) Entries(key types.NamespacedName) ([]m3u.Entry, bool) {
 }
 
 // ChannelView is one channel as the tuner last rendered it.
-type ChannelView struct {
-	State ChannelState
-	// Listed is the channel being in the render; PlaylistFetched is the
-	// render having had a playlist. Before the first one nothing is listed.
-	Listed, PlaylistFetched bool
-}
+type ChannelView = livetvstatus.ChannelView
 
 // Channel is one channel's view, without copying the provider's snapshot:
 // the channel controller asks once per channel, and a provider holds

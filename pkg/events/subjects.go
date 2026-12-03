@@ -21,6 +21,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -218,17 +219,16 @@ const (
 	BucketMaintenance = "clustarr-maintenance"
 )
 
-// BucketArtwork is the object-store bucket holding artwork originals and
-// overlays (spec §B.2). Unlike the key/value buckets above it holds objects
-// named by ArtworkKey, but the same NATS bucket-name rule applies: no dots.
+// BucketArtwork is the object store holding artwork originals and overlays
+// (spec §B.2), objects named by ArtworkKey. Its name is its S3 bucket's
+// (ADR-0029).
 const BucketArtwork = "clustarr-artwork"
 
-// ArtworkMaxBytes is the artwork bucket's byte limit, spec §B.2: 8 GiB since
-// 2026-11-28, when talos's bucket was 3.2 GiB of the 5 it had and had doubled
-// in ten days (the anime library, music's covers and discs). The bucket
-// refuses a write it has no room for, and the reaper is what keeps it small;
-// the maintenance loop reports a bucket nearly full
-// (ObjectStoreNearlyFull) long before that.
+// ArtworkMaxBytes is the artwork store's budget, spec §B.2: 8 GiB since
+// 2026-11-28, when talos's bucket was 3.2 GiB and had doubled in ten days
+// (the anime library, music's covers and discs). The reaper is what keeps
+// it small; the maintenance loop reports a store nearly at its budget
+// (ObjectStoreNearlyFull).
 const ArtworkMaxBytes int64 = 8 * GiB
 
 // BucketSegments holds each MediaFile's raw segment analysis, keyed by its
@@ -238,10 +238,6 @@ const BucketSegments = "clustarr-segments"
 // ObjectStoreFingerprints holds segment detection's audio fingerprints,
 // "<probeHash>.start" and "<probeHash>.end".
 const ObjectStoreFingerprints = "clustarr-fingerprints"
-
-// ArtworkChunkSize is BucketArtwork's object chunk size: 1 MiB, so an image
-// of up to 3 MB is at most 3 chunks (ADR-0020 §5).
-const ArtworkChunkSize uint32 = 1 << 20
 
 // FingerprintsMaxBytes bounds ObjectStoreFingerprints: about 12 KB per
 // window and two windows a file, so room for some 80,000 files. The bound is
@@ -327,13 +323,56 @@ const (
 	ArtworkVariantOverlayCompact = "overlay-compact"
 )
 
-// KnownArtworkVariant reports whether v is a variant an ArtworkKey ends in.
+// KnownArtworkVariant reports whether v is a variant an ArtworkKey ends in:
+// one of the four, or a width rendition of an original or an overlay
+// (ArtworkWidthVariant).
 func KnownArtworkVariant(v string) bool {
 	switch v {
 	case ArtworkVariantOriginal, ArtworkVariantOverlay, ArtworkVariantCompact, ArtworkVariantOverlayCompact:
 		return true
 	}
-	return false
+	base, _, ok := ParseArtworkWidthVariant(v)
+	return ok && (base == ArtworkVariantOriginal || base == ArtworkVariantOverlay)
+}
+
+// ArtworkWidthVariant is the variant of base scaled down to width pixels
+// wide (ADR-0029 as amended 2026-12-02: the responsive widths a page loads):
+// "original-w185", "overlay-w342". Its object records the digest of the
+// image it was scaled from under ArtworkMetaKeyRenditionOf, so a width left
+// by an earlier image is told from one of the current.
+func ArtworkWidthVariant(base string, width int) string {
+	return base + "-w" + strconv.Itoa(width)
+}
+
+// ParseArtworkWidthVariant splits an ArtworkWidthVariant into its base
+// variant and width; ok is false for any other variant.
+func ParseArtworkWidthVariant(v string) (base string, width int, ok bool) {
+	i := strings.LastIndex(v, "-w")
+	if i <= 0 {
+		return "", 0, false
+	}
+	w, err := strconv.Atoi(v[i+2:])
+	if err != nil || w <= 0 || strconv.Itoa(w) != v[i+2:] {
+		return "", 0, false
+	}
+	return v[:i], w, true
+}
+
+// ArtworkURL is the address the artwork object whose bytes are blob is
+// served at by the object store's public route (ADR-0029 as amended
+// 2026-12-02): publicBase -- the route's scheme and host, with any path
+// prefix -- the artwork bucket, and the blob's key, each segment escaped.
+// "" when either is: no public route, and readers fall back to the ui's
+// /art.
+func ArtworkURL(publicBase, blob string) string {
+	if publicBase == "" || blob == "" {
+		return ""
+	}
+	segs := strings.Split(blob, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	return strings.TrimSuffix(publicBase, "/") + "/" + BucketArtwork + "/" + strings.Join(segs, "/")
 }
 
 // ArtworkMetaVersion is the version of the metadata set every artwork object
@@ -376,6 +415,9 @@ const (
 	ArtworkMetaKeySourceURL      = "clustarr.io/source-url"
 	ArtworkMetaKeyUpdatedAt      = "clustarr.io/updated-at"
 	ArtworkMetaKeyRenderedFrom   = "clustarr.io/rendered-from"
+	// ArtworkMetaKeyRenditionOf is, on a width rendition
+	// (ArtworkWidthVariant), the digest of the image it was scaled from.
+	ArtworkMetaKeyRenditionOf = "clustarr.io/rendition-of"
 	// ArtworkMetaKeyFit is the fit version an original of a sized image
 	// type was stored under (app/catalog/artwork.FitVersion): scaled into
 	// its type's box and re-encoded. Absent on a type stored as fetched.

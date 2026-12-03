@@ -30,11 +30,13 @@ package e2e
 // profile.
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +46,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -200,8 +203,21 @@ func TestLiveTVLineupGuideAndASharedStream(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(body), &stats))
 	assert.Equal(t, 1, stats.Connections["1"], "two viewers, one upstream")
 
-	code, _ = getBody(ctx, t, base+blocks["1002"].Path+"/stream/1002", "")
-	assert.Equal(t, http.StatusServiceUnavailable, code, "the one tuner is in use")
+	// With the one tuner streaming, a tune of another channel takes it (as
+	// PMS needs: it keeps reading a channel for minutes after its client
+	// left it, and each such tune was "Could not tune" until 2026-10-21);
+	// the channel it was taken from may not take it straight back, and that
+	// tune is the 503 a real HDHomeRun answers with every tuner busy.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+blocks["1002"].Path+"/stream/1002", nil)
+	require.NoError(t, err)
+	second, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = second.Body.Close() }()
+	require.Equal(t, http.StatusOK, second.StatusCode, "a tune of another channel takes the one tuner")
+	_, err = io.CopyN(io.Discard, second.Body, 188)
+	require.NoError(t, err, "the channel that took the tuner streams")
+	code, _ = getBody(ctx, t, base+blocks["1001"].Path+"/stream/1001", "")
+	assert.Equal(t, http.StatusServiceUnavailable, code, "the channel the tuner was just taken from does not take it back")
 }
 
 // TestLiveTVCategoryLineupIsADevicePerCategory: a provider with spec.lineup
@@ -323,4 +339,300 @@ func TestLiveTVCategoryLineupIsADevicePerCategory(t *testing.T) {
 		}
 		assert.Contains(t, body, `<category lang="en">`+w.category+`</category>`, "the %s channels' programmes are classed by their category", w.category)
 	}
+}
+
+// executorSlices are the livetv Service's EndpointSlices, apart: the ones
+// Kubernetes derives from its selector, and any other (the retired leader's).
+func executorSlices(ctx context.Context, t *testing.T) (derived, other []discoveryv1.EndpointSlice) {
+	t.Helper()
+	var all discoveryv1.EndpointSliceList
+	require.NoError(t, k8sClient.List(ctx, &all, client.InNamespace(Namespace), client.MatchingLabels{discoveryv1.LabelServiceName: "livetv"}))
+	for _, sl := range all.Items {
+		if sl.Labels[discoveryv1.LabelManagedBy] == "endpointslice-controller.k8s.io" {
+			derived = append(derived, sl)
+		} else {
+			other = append(other, sl)
+		}
+	}
+	return derived, other
+}
+
+// executorRoutable reports whether the livetv Service has a ready endpoint
+// of the executor's: whether a request of Plex's has anywhere to go.
+func executorRoutable(ctx context.Context, t *testing.T) bool {
+	t.Helper()
+	derived, _ := executorSlices(ctx, t)
+	for _, sl := range derived {
+		for _, e := range sl.Endpoints {
+			if e.Conditions.Ready != nil && *e.Conditions.Ready {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// tryGet asks the executor for path as Plex would be routed to it: only
+// while the Service has a ready endpoint, and through a port-forward of its
+// own. reached is false when there is nowhere to route to, or the forward or
+// the request failed (the pod is being replaced): no answer, which is not a
+// wrong one.
+func tryGet(ctx context.Context, t *testing.T, path string) (code int, body string, reached bool) {
+	t.Helper()
+	if !executorRoutable(ctx, t) {
+		return 0, "", false
+	}
+	pfCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(pfCtx, "kubectl", "--context", KubeContext, "-n", Namespace, "port-forward", "svc/livetv", ":80")
+	stdout, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	if err := cmd.Start(); err != nil {
+		return 0, "", false
+	}
+	defer func() { cancel(); _ = cmd.Wait() }()
+	port := make(chan string, 1)
+	go func() {
+		sc := bufio.NewScanner(stdout)
+		for sc.Scan() {
+			if m := portForwardReadyRe.FindStringSubmatch(sc.Text()); m != nil {
+				select {
+				case port <- m[1]:
+				default:
+				}
+			}
+		}
+		close(port)
+	}()
+	var local string
+	select {
+	case p, ok := <-port:
+		if !ok {
+			return 0, "", false
+		}
+		local = p
+	case <-pfCtx.Done():
+		return 0, "", false
+	}
+	req, err := http.NewRequestWithContext(pfCtx, http.MethodGet, "http://127.0.0.1:"+local+path, nil)
+	require.NoError(t, err)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, "", false
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	return res.StatusCode, string(b), true
+}
+
+func kubectlRun(ctx context.Context, t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := exec.CommandContext(ctx, "kubectl", append([]string{"--context", KubeContext, "-n", Namespace}, args...)...).CombinedOutput()
+	require.NoErrorf(t, err, "kubectl %v: %s", args, out)
+	return string(out)
+}
+
+// TestLiveTVExecutorServesWhatPlexReadsAcrossItsRestart (ADR-0025 part 8, E1
+// task 9): the tuner runs in the Live TV executor's pod, not the manager's.
+//
+//  1. A provider is served through the plan the manager writes and the
+//     status the executor reports: the address and each block's URI are what
+//     Plex and cluster-plex have always been given, and the manager says the
+//     executor is reporting.
+//  2. An executor that is replaced serves the lineup it served before within
+//     ten seconds of being ready, from what the store holds, and the
+//     provider's status never says it went away: a roll is shorter than the
+//     grace.
+//  3. A plan that changes while the executor is being replaced (the
+//     architect's bar, 2026-12-02): throughout, no device status.blocks names
+//     answers 404 or 503 to a request that has somewhere to go, and the new
+//     device is published only once it answers.
+//  4. The cutover's one step that only a live cluster runs (the runbook's
+//     step 6): the retired leader's EndpointSlice, which says "ready" for a
+//     dead address, does not count as the executor, and the runbook's
+//     command removes it, leaving the Service the executor's endpoint alone.
+func TestLiveTVExecutorServesWhatPlexReadsAcrossItsRestart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), scenarioTimeout)
+	defer cancel()
+	requireFixtureService(ctx, t, fixtureIPTVStubService)
+	name := uniqueName("livetv-exec")
+	creds := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: name + "-credentials", Namespace: Namespace},
+		Data:       map[string][]byte{"username": []byte("e2e"), "password": []byte("secret")},
+	}
+	require.NoError(t, k8sClient.Create(ctx, creds))
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), creds) })
+	p := &clustarrv1.IPTVProvider{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: Namespace},
+		Spec: clustarrv1.IPTVProviderSpec{
+			Server:         "http://iptv-stub." + Namespace + ".svc",
+			CredentialsRef: corev1.LocalObjectReference{Name: creds.Name},
+			Filters:        []clustarrv1.ChannelFilter{{Name: "e2e", Type: clustarrv1.FilterGroupTitle, Match: "E2E"}},
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, p))
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), p) })
+	for i, key := range []string{"t:e2e.1", "t:e2e.2"} {
+		ch := &clustarrv1.IPTVChannel{
+			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("%s-%d", name, i), Namespace: Namespace},
+			Spec:       clustarrv1.IPTVChannelSpec{ProviderRef: name, Key: key, Number: fmt.Sprintf("%d", 3001+i), Active: true},
+		}
+		require.NoError(t, k8sClient.Create(ctx, ch))
+		cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), ch) })
+	}
+	var got clustarrv1.IPTVProvider
+	reporting := func() *metav1.Condition {
+		return meta.FindStatusCondition(got.Status.Conditions, clustarrv1.ConditionExecutorReporting)
+	}
+	servedWith := func(blocks int) func(context.Context) (bool, error) {
+		return func(ctx context.Context) (bool, error) {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(p), &got); err != nil {
+				return false, err
+			}
+			if !meta.IsStatusConditionTrue(got.Status.Conditions, clustarrv1.ConditionReady) ||
+				!meta.IsStatusConditionTrue(got.Status.Conditions, clustarrv1.ConditionExecutorReporting) || len(got.Status.Blocks) != blocks {
+				return false, nil
+			}
+			for _, b := range got.Status.Blocks {
+				if b.LineupHash == "" || b.GuideHash == "" {
+					return false, nil
+				}
+			}
+			return true, nil
+		}
+	}
+	say := func() string {
+		return fmt.Sprintf("blocks %+v, conditions %+v", got.Status.Blocks, got.Status.Conditions)
+	}
+
+	// 1. Served, at the address and URIs Plex is given.
+	waitFor(t, ctx, 5*time.Minute, "the provider is Ready, its block served, and the executor reporting", servedWith(1), say)
+	block := got.Status.Blocks[0]
+	assert.Equal(t, "livetv."+Namespace+".svc.cluster.local:80", got.Status.Address, "the address Plex is given is the livetv Service's, as before")
+	assert.Equal(t, "http://"+got.Status.Address+"/hdhr/"+block.DeviceID, block.URI, "and each block's URI")
+	code, before, reached := tryGet(ctx, t, block.Path+"/lineup.json")
+	require.True(t, reached, "the executor is not reachable through its Service")
+	require.Equal(t, http.StatusOK, code, before)
+	var lineup []lineupEntry
+	require.NoError(t, json.Unmarshal([]byte(before), &lineup))
+	require.Len(t, lineup, 2)
+
+	// The retired leader's slice, as a cluster that ran the old manager still
+	// holds it: ready, for an address nothing answers at.
+	yes := true
+	port, proto, portName := int32(5004), corev1.ProtocolTCP, "http"
+	stale := &discoveryv1.EndpointSlice{
+		ObjectMeta: metav1.ObjectMeta{Namespace: Namespace, Name: "livetv-leader-" + name, Labels: map[string]string{
+			discoveryv1.LabelServiceName: "livetv", discoveryv1.LabelManagedBy: "manager.clustarr.io",
+		}},
+		AddressType: discoveryv1.AddressTypeIPv4,
+		Endpoints:   []discoveryv1.Endpoint{{Addresses: []string{"10.255.255.1"}, Conditions: discoveryv1.EndpointConditions{Ready: &yes}}},
+		Ports:       []discoveryv1.EndpointPort{{Name: &portName, Port: &port, Protocol: &proto}},
+	}
+	require.NoError(t, k8sClient.Create(ctx, stale))
+	t.Cleanup(func() { _ = k8sClient.Delete(context.Background(), stale) })
+
+	// 2. Replaced (Recreate: the old pod is gone before the new one starts);
+	// rollout status returns once the new pod is ready.
+	kubectlRolloutRestart(ctx, t, "livetv")
+	ready := time.Now()
+	// The channels, not the bytes: each URL in a lineup is built from the
+	// Host the request dialled, and every request here has a port-forward of
+	// its own.
+	channelsOf := func(body string) string {
+		var entries []lineupEntry
+		if err := json.Unmarshal([]byte(body), &entries); err != nil {
+			return "not a lineup: " + body
+		}
+		var out []string
+		for _, e := range entries {
+			out = append(out, e.GuideNumber+" "+e.GuideName)
+		}
+		return strings.Join(out, "; ")
+	}
+	var after string
+	waitFor(t, ctx, 10*time.Second, "the replaced executor serves the lineup it served before, within ten seconds of being ready", func(context.Context) (bool, error) {
+		code, body, reached := tryGet(ctx, t, block.Path+"/lineup.json")
+		after = body
+		return reached && code == http.StatusOK && channelsOf(body) == channelsOf(before), nil
+	}, func() string {
+		return fmt.Sprintf("%s after the rollout: %s", time.Since(ready).Round(time.Second), after)
+	})
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(p), &got))
+	c := reporting()
+	require.NotNil(t, c)
+	assert.Equal(t, metav1.ConditionTrue, c.Status, c.Message)
+	assert.True(t, c.LastTransitionTime.Time.Before(ready.Add(-time.Second)), "ExecutorReporting flapped across a roll: last transition %s", c.LastTransitionTime)
+	require.Len(t, got.Status.Blocks, 1)
+	assert.Equal(t, block.LineupHash, got.Status.Blocks[0].LineupHash, "the same lineup, so Plex saves no channel map")
+
+	// 3. The plan changes -- one channel a block, so a second device -- and
+	// the executor is replaced in the same breath.
+	one := int32(1)
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(p), &got))
+	got.Spec.DVR.MaxChannels = &one
+	require.NoError(t, k8sClient.Update(ctx, &got))
+	kubectlRun(ctx, t, "rollout", "restart", "deployment/livetv")
+	var wrong []string
+	waitFor(t, ctx, 5*time.Minute, "two blocks are published and both answer, with no published device ever answering wrongly", func(ctx context.Context) (bool, error) {
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(p), &got); err != nil {
+			return false, err
+		}
+		answering := 0
+		for _, b := range got.Status.Blocks {
+			code, body, reached := tryGet(ctx, t, b.Path+"/lineup.json")
+			switch {
+			case !reached:
+				// Nowhere to route to while the pod is replaced: no answer,
+				// which is not a wrong one. (That a device is published only
+				// once a render of its plan serves it is the manager's rule,
+				// pinned where the record can be read:
+				// TestAPlannedBlockIsPublishedOnlyOnceItsPlanIsServed. From
+				// here a device served and then cut off by the restart looks
+				// the same as one never served.)
+			case code == http.StatusOK:
+				answering++
+			default:
+				wrong = append(wrong, fmt.Sprintf("device %s answered %d: %.120s", b.DeviceID, code, body))
+			}
+		}
+		return len(got.Status.Blocks) == 2 && answering == 2, nil
+	}, func() string { return say() + fmt.Sprintf("; wrong answers: %v", wrong) })
+	assert.Empty(t, wrong, "a device the status named answered wrongly while the plan changed under a restart")
+	kubectlRun(ctx, t, "rollout", "status", "deployment/livetv", "--timeout=3m")
+
+	// 4. The retired leader's slice still says ready. With the executor
+	// away past the grace, the manager says so all the same.
+	_, other := executorSlices(ctx, t)
+	require.Len(t, other, 1, "the stand-in for the retired leader's slice is gone before the runbook's step")
+	kubectlRun(ctx, t, "scale", "deployment/livetv", "--replicas=0")
+	t.Cleanup(func() {
+		_, _ = exec.Command("kubectl", "--context", KubeContext, "-n", Namespace, "scale", "deployment/livetv", "--replicas=1").CombinedOutput()
+	})
+	waitFor(t, ctx, 5*time.Minute, "ExecutorReporting is False NoReadyEndpoints though the retired leader's slice says ready", func(ctx context.Context) (bool, error) {
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(p), &got); err != nil {
+			return false, err
+		}
+		c := reporting()
+		return c != nil && c.Status == metav1.ConditionFalse && c.Reason == clustarrv1.ReasonNoReadyEndpoints, nil
+	}, say)
+	assert.Len(t, got.Status.Blocks, 2, "what the executor last reported stands while it is away")
+	kubectlRun(ctx, t, "scale", "deployment/livetv", "--replicas=1")
+	kubectlRun(ctx, t, "rollout", "status", "deployment/livetv", "--timeout=3m")
+	waitFor(t, ctx, 2*time.Minute, "the executor is back, reporting and serving both blocks", servedWith(2), say)
+
+	// The runbook's step 6, as written there.
+	kubectlRun(ctx, t, "delete", "endpointslices", "-l", "kubernetes.io/service-name=livetv,endpointslice.kubernetes.io/managed-by=manager.clustarr.io")
+	derived, other := executorSlices(ctx, t)
+	assert.Empty(t, other, "the runbook's command left a slice that is not the selector's")
+	var addresses []string
+	for _, sl := range derived {
+		for _, e := range sl.Endpoints {
+			addresses = append(addresses, e.Addresses...)
+		}
+	}
+	var pods corev1.PodList
+	require.NoError(t, k8sClient.List(ctx, &pods, client.InNamespace(Namespace), client.MatchingLabels{"app.kubernetes.io/component": "livetv"}))
+	require.Len(t, pods.Items, 1)
+	assert.Equal(t, []string{pods.Items[0].Status.PodIP}, addresses, "the Service routes to the executor's pod and nowhere else")
 }

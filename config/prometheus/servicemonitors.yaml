@@ -232,3 +232,25 @@ spec:
     scheme: http
     interval: 30s
     scrapeTimeout: 10s
+---
+# The Live TV executor: the clustarr_livetv_* series; plain http on 8080, no authn filter.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: livetv
+  labels:
+    app.kubernetes.io/name: clustarr
+    app.kubernetes.io/part-of: clustarr
+    app.kubernetes.io/component: livetv
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clustarr
+      app.kubernetes.io/part-of: clustarr
+      app.kubernetes.io/component: livetv
+  endpoints:
+  - port: metrics
+    path: /metrics
+    scheme: http
+    interval: 30s
+    scrapeTimeout: 10s

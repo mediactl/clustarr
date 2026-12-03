@@ -124,21 +124,10 @@ var ErrDefinitionTooLarge = errors.New("cardigann: definition exceeds the size l
 // meets the pair: it takes its list from indexers.prowlarr.com, which names
 // only current files.
 func LoadBundle(fsys fs.FS) ([]BundledDefinition, []BundleIssue, error) {
-	entries, err := fs.ReadDir(fsys, ".")
+	names, err := bundleFiles(fsys)
 	if err != nil {
-		return nil, nil, fmt.Errorf("cardigann: read bundle: %w", err)
+		return nil, nil, err
 	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		switch strings.ToLower(path.Ext(e.Name())) {
-		case ".yml", ".yaml":
-			names = append(names, e.Name())
-		}
-	}
-	sort.Strings(names)
 
 	var (
 		loaded []BundledDefinition
@@ -196,6 +185,96 @@ func readCapped(fsys fs.FS, name string) ([]byte, error) {
 
 // namedAfterID reports whether b's file name, less its extension, is its
 // definition's id.
-func namedAfterID(b BundledDefinition) bool {
-	return strings.TrimSuffix(b.File, path.Ext(b.File)) == b.ID()
+func namedAfterID(b BundledDefinition) bool { return namedAfter(b.File, b.ID()) }
+
+// namedAfter reports a file named after the id it declares.
+func namedAfter(file, id string) bool { return strings.TrimSuffix(file, path.Ext(file)) == id }
+
+// bundleFiles is every *.yml and *.yaml file at fsys's root, in name order.
+func bundleFiles(fsys fs.FS) ([]string, error) {
+	entries, err := fs.ReadDir(fsys, ".")
+	if err != nil {
+		return nil, fmt.Errorf("cardigann: read bundle: %w", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		switch strings.ToLower(path.Ext(e.Name())) {
+		case ".yml", ".yaml":
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// ScannedDefinition is a bundle file read without a parse: its bytes and the
+// id its top-level id line declares.
+type ScannedDefinition struct {
+	File string
+	YAML []byte
+	ID   string
+}
+
+// ScanBundle reads the files LoadBundle reads and keeps, for each id, the
+// one LoadBundle would load -- the file named after the id, else the first
+// in name order -- taking each id from the document's top-level `id:` line:
+// nothing is parsed or validated (the architect, 2026-12-02: the bundle
+// loader's parse of all 752 definitions was 24% of a manager start's CPU on
+// talos, at every start, for a bundle that changes only with a build).
+// dups counts the files another was kept over. ok is false when a file's id
+// cannot be read from a line -- none at the top level, or a file over
+// MaxDefinitionBytes -- and LoadBundle must decide. The error is fsys's own.
+func ScanBundle(fsys fs.FS) (defs []ScannedDefinition, dups int, ok bool, err error) {
+	names, err := bundleFiles(fsys)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	all := make([]ScannedDefinition, 0, len(names))
+	winner := map[string]int{}
+	for _, name := range names {
+		data, err := readCapped(fsys, name)
+		if err != nil {
+			return nil, 0, false, nil
+		}
+		id := scanID(data)
+		if id == "" {
+			return nil, 0, false, nil
+		}
+		all = append(all, ScannedDefinition{File: name, YAML: data, ID: id})
+		i := len(all) - 1
+		if w, dup := winner[id]; !dup || (!namedAfter(all[w].File, id) && namedAfter(name, id)) {
+			winner[id] = i
+		}
+	}
+	for i, d := range all {
+		if winner[d.ID] != i {
+			dups++
+			continue
+		}
+		defs = append(defs, d)
+	}
+	return defs, dups, true, nil
+}
+
+// scanID is the value of data's first top-level `id:` line, unquoted and
+// without a trailing comment; "" for none.
+func scanID(data []byte) string {
+	for line := range strings.Lines(string(data)) {
+		v, found := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "id:")
+		if !found {
+			continue
+		}
+		if i := strings.Index(v, " #"); i >= 0 {
+			v = v[:i]
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+			v = v[1 : len(v)-1]
+		}
+		return v
+	}
+	return ""
 }

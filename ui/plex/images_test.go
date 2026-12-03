@@ -106,3 +106,32 @@ func TestAWebPImageIsOfferedAsJPEG(t *testing.T) {
 		assert.Equal(t, img.Type == "background", strings.Contains(img.URL, "nowebp=1"), img.Type+": "+img.URL)
 	}
 }
+
+// TestAnImageWithAStoredURLIsHandedAsIt: status that names the stored
+// image's URL in the object store (ADR-0029 as amended 2026-12-02) hands
+// Plex that URL at its full size, the overlay before the original; an
+// image status names no URL for keeps /art.
+func TestAnImageWithAStoredURLIsHandedAsIt(t *testing.T) {
+	m := fixtureMovie()
+	const s3 = "https://art.example/clustarr-artwork/movie/u/poster/"
+	m.Status.Overlay = &catalogv1.OverlayEntry{ProfileRef: "p", Digest: "ov", RenderedFrom: "rf", Renditions: []catalogv1.ArtworkRendition{
+		{Variant: "overlay-w342", Width: 342, Height: 513, URL: s3 + "overlay-w342/342x513-a.jpg"},
+		{Variant: "overlay", Width: 500, Height: 750, URL: s3 + "overlay/500x750-b.jpg"},
+	}}
+	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(m).Build()
+	h := plex.Handler(plex.Options{
+		ExternalURL: externalURLFixture,
+		Index:       indexOver(t, c, projection.IndexOptions{}),
+	})
+	var md struct {
+		MediaContainer struct {
+			Metadata []struct{ Thumb, Art string }
+		}
+	}
+	rec := getJSON(t, h, "/plex/movies/library/metadata/"+string(movieUID))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &md))
+	require.Len(t, md.MediaContainer.Metadata, 1)
+	assert.Equal(t, s3+"overlay/500x750-b.jpg", md.MediaContainer.Metadata[0].Thumb, "the overlay's full size from the store")
+	assert.Contains(t, md.MediaContainer.Metadata[0].Art, "/art/", "a background with no stored URL keeps /art")
+}

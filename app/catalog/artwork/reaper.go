@@ -78,7 +78,7 @@ const (
 //
 // One duty joins the delete (artwork design §B.5 as amended 2026-10-07),
 // inside the sweep that already lists the whole bucket: it purges the
-// orphaned chunks two racing Puts leak (Admin). Its status audit retired
+// orphaned blobs and hollow records of the store (Admin, ADR-0029). Its status audit retired
 // with ADR-0019 (A5.2): status.artwork and status.overlay are rendered from
 // the objects' metadata by the item keys, which plan a missing,
 // metadata-stale or changed object's fetch or render on every pass. It
@@ -118,7 +118,7 @@ type Reaper struct {
 	// Clock is the sweep's "now". Nil is the real clock.
 	Clock clockwork.Clock
 
-	// Admin purges orphaned chunks through the shared events.PurgeOrphans;
+	// Admin purges orphans through the shared events.PurgeOrphans;
 	// nil purges none. The manager passes none: its maintenance loop
 	// (app/maintenance.ObjectStores) purges every object store of the
 	// topology, this bucket included, on this reaper's cadence and grace
@@ -369,8 +369,8 @@ func (r *Reaper) SweepKinds(ctx context.Context, kinds []commonv1.MediaKind, rea
 }
 
 // purge runs the shared orphan purge (events.PurgeOrphans) over Buckets
-// with the reaper's grace, which covers a Put in progress (its chunks
-// precede its meta). own is Store's bucket, "" when its status could not be
+// with the reaper's grace, which covers a Put in progress (its blob
+// precedes its record). own is Store's bucket, "" when its status could not be
 // read. A bucket this deployment never created is skipped.
 func (r *Reaper) purge(ctx context.Context, own string, grace time.Duration) []error {
 	if r.Admin == nil {
@@ -382,8 +382,9 @@ func (r *Reaper) purge(ctx context.Context, own string, grace time.Duration) []e
 	}
 	purged, err := events.PurgeOrphans(ctx, r.Admin, buckets, grace)
 	for _, p := range purged {
-		if p.Subjects > 0 {
-			logging.FromContext(ctx).Info("artwork: purged orphaned chunks", "bucket", p.Bucket, "subjects", p.Subjects, "bytes", p.Bytes)
+		if p.Blobs > 0 || p.Records > 0 {
+			logging.FromContext(ctx).Info("artwork: purged orphans", "bucket", p.Bucket,
+				"blobs", p.Blobs, "bytes", p.Bytes, "records", p.Records)
 		}
 	}
 	if err != nil {

@@ -282,8 +282,8 @@ func (bal *balancer) move(ctx context.Context, m leaderMove) string {
 	}
 }
 
-// leaderStreams are the stream names t's streams, buckets and object stores
-// live in.
+// leaderStreams are the stream names t's streams and buckets live in (an
+// object store's index among the buckets, ADR-0029).
 func leaderStreams(t events.Topology) []string {
 	var out []string
 	for _, o := range t.Objects() {
@@ -293,17 +293,10 @@ func leaderStreams(t events.Topology) []string {
 			name = o.Name
 		case events.TopologyBucket:
 			name = "KV_" + o.Name
-		case events.TopologyObjectStore:
-			name = events.ObjectStoreStream(o.Name)
 		default:
 			continue
 		}
 		if !slices.Contains(out, name) {
-			out = append(out, name)
-		}
-	}
-	for _, o := range t.ObjectStores {
-		if name := events.ObjectMetaIndexStream(o.Name); o.MetaIndex && !slices.Contains(out, name) {
 			out = append(out, name)
 		}
 	}

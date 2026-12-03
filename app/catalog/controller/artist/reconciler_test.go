@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -35,6 +36,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	k8sevents "k8s.io/client-go/tools/events"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
@@ -45,6 +47,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/artist"
+	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
 	"github.com/mediactl/clustarr/app/catalog/controller/lookuphold"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
@@ -292,6 +295,108 @@ func TestAFailedAlbumListingHoldsTheArtistsNextLookup(t *testing.T) {
 		cond := albumsSynced()
 		return cond != nil && cond.Status == metav1.ConditionTrue
 	}, 5*time.Second, 10*time.Millisecond)
+}
+
+// A refresh that fails of a listing an Artist has synced keeps the listing,
+// and writes nothing, until the failure persists: the first and the second
+// timeout in a row leave AlbumsSynced, Ready and the phase as they were,
+// and the third reports. The phase is not its listing's health either way:
+// an unmonitored Artist stays Unmonitored when the failure is reported (the
+// architect, 2026-12-02: rev 345's on-demand audit forced 387 Artists'
+// listings, 32 timed out behind MusicBrainz's throttle, and each read
+// not-Ready and Pending for minutes over albums it had synced -- 32 misses
+// in the audit).
+func TestAFailedRefreshOfASyncedListingKeepsTheArtistUntilItPersists(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg := newTestConfig(t)
+	c := startCacheOnly(t, ctx, cfg)
+	const ns = "artist-refresh-ns"
+	require.NoError(t, c.Create(ctx, testNamespace(ns)))
+	require.NoError(t, c.Create(ctx, testRootFolder(ns, "music-root", "/data/media/music")))
+	a := &catalogv1alpha1.Artist{
+		ObjectMeta: metav1.ObjectMeta{Name: "cher", Namespace: ns},
+		Spec: catalogv1alpha1.ArtistSpec{
+			MusicBrainzID: "bfcc6d75-a6a5-4bc6-8282-47aec8531818", QualityProfileRef: "none", RootFolderRef: "music-root",
+			Monitored:       ptr.To(false),
+			MetadataProfile: catalogv1alpha1.MusicMetadataProfile{PrimaryTypes: []string{"album"}, SecondaryTypes: []string{"studio"}, ReleaseStatuses: []string{"official"}},
+		},
+	}
+	require.NoError(t, c.Create(ctx, a))
+	key := types.NamespacedName{Namespace: ns, Name: a.Name}
+	began := time.Now().UTC().Truncate(time.Second)
+	metaAC := catalogac.Artist(a.Name, a.Namespace).WithStatus(catalogac.ArtistStatus().WithMetadata(
+		currentDocument().WithName("Cher").WithRefreshedAt(metav1.NewTime(began.Add(-time.Hour)))))
+	_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, metaAC)
+	require.NoError(t, err)
+	stored := func() catalogv1alpha1.Artist {
+		var got catalogv1alpha1.Artist
+		require.NoError(t, c.Get(ctx, key, &got))
+		return got
+	}
+	require.Eventually(t, func() bool { return stored().Status.Metadata != nil }, 5*time.Second, 10*time.Millisecond)
+
+	rpc := &switchingAlbumRPC{albums: []pkgmetadata.Album{
+		{IDs: pkgmetadata.ExternalIDs{pkgmetadata.KeyMBReleaseGroup: "rg-believe"}, Title: "Believe", PrimaryType: "Album"},
+	}}
+	r := &artist.Reconciler{
+		Client: c, Scheme: k8s.MustNewScheme(), Recorder: k8sevents.NewFakeRecorder(100),
+		Bus: combinedBus{Publisher: fakePublisher{}, requester: rpc},
+	}
+	// pass runs the Artist's pass at a moment and reports whether it wrote.
+	pass := func(at time.Time) bool {
+		t.Helper()
+		p := &itempass.Pass{Now: at}
+		_, err := r.ReconcileItem(itempass.With(ctx, p), key)
+		require.NoError(t, err)
+		return p.Wrote()
+	}
+	synced := func() (status metav1.ConditionStatus, reason string) {
+		cond := k8s.FindCondition(stored().Status.Conditions, catalogv1alpha1.ArtistConditionAlbumsSynced)
+		if cond == nil {
+			return "", ""
+		}
+		return cond.Status, cond.Reason
+	}
+	settled := func(status metav1.ConditionStatus) {
+		t.Helper()
+		require.Eventually(t, func() bool { got, _ := synced(); return got == status }, 5*time.Second, 10*time.Millisecond)
+	}
+
+	pass(began)
+	settled(metav1.ConditionTrue)
+	require.Eventually(t, func() bool { return stored().Status.Phase == catalogv1alpha1.ContainerPhaseUnmonitored }, 5*time.Second, 10*time.Millisecond)
+	listed := rpc.calls.Load()
+
+	// The listing is asked again once its day is over, and each failure
+	// holds the next back by at most an hour: two days on, two hours apart.
+	rpc.err = fmt.Errorf("request rpc.catalog.metadata.lookup: %w", context.DeadlineExceeded)
+	refresh := began.Add(48 * time.Hour)
+	for n := 1; n < lookuphold.Persistent; n++ {
+		wrote := pass(refresh.Add(time.Duration(n) * 2 * time.Hour))
+		require.EqualValues(t, listed+int32(n), rpc.calls.Load(), "failure %d asked the gateway", n)
+		assert.False(t, wrote, "failure %d of a refresh writes nothing", n)
+		got := stored()
+		status, reason := synced()
+		assert.Equal(t, metav1.ConditionTrue, status, "failure %d keeps the listing", n)
+		assert.Equal(t, k8s.ReasonReconciled, reason)
+		assert.True(t, k8s.IsConditionTrue(got.Status.Conditions, k8s.ConditionReady))
+		assert.Equal(t, catalogv1alpha1.ContainerPhaseUnmonitored, got.Status.Phase)
+	}
+
+	wrote := pass(refresh.Add(lookuphold.Persistent * 2 * time.Hour))
+	assert.True(t, wrote, "a failure that persists is reported")
+	settled(metav1.ConditionFalse)
+	got := stored()
+	_, reason := synced()
+	assert.Equal(t, "RPCTimeout", reason)
+	assert.False(t, k8s.IsConditionTrue(got.Status.Conditions, k8s.ConditionReady), "its health says so")
+	assert.Equal(t, catalogv1alpha1.ContainerPhaseUnmonitored, got.Status.Phase, "and its phase does not: the Artist was listed")
+
+	rpc.err = nil
+	pass(refresh.Add((lookuphold.Persistent + 1) * 2 * time.Hour))
+	settled(metav1.ConditionTrue)
+	assert.Equal(t, catalogv1alpha1.ContainerPhaseUnmonitored, stored().Status.Phase)
 }
 
 // TestArtistReconcilerQueueFull proves ErrQueueFull from Publish sets

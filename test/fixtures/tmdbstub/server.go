@@ -33,6 +33,9 @@ package tmdbstub
 
 import (
 	_ "embed"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"log/slog"
 	"net/http"
 	"os"
@@ -74,6 +77,10 @@ func NewHandler(recordedDir string, logger *slog.Logger) http.Handler {
 	// from recordedDir because they are this package's own data, exactly as
 	// tvdbstub's fixture-owned series 900001/900002 are.
 	mux.HandleFunc("GET /movie/900100", serveBytes(movie900100))
+	// A poster to fetch (ADR-0029 as amended 2026-12-02): the e2e cluster
+	// reaches no image CDN, so a scenario points a Movie's spec.artwork at
+	// this, and proves every stored size in S3.
+	mux.HandleFunc("GET "+PosterPath, servePoster)
 	// The provider's health probe (ProbeMovieID): The Matrix, in the shape
 	// of the recorded movie_27205.json. Embedded, not read from
 	// recordedDir: the stub, not the tmdb client's tests, needs it.
@@ -84,6 +91,21 @@ func NewHandler(recordedDir string, logger *slog.Logger) http.Handler {
 }
 
 // serveBytes answers with fixture bytes compiled into the binary.
+// PosterPath is the stub's poster: a 1000x1500 JPEG, larger than a
+// poster's stored box (500x750), so it is fitted and every width is cut.
+const PosterPath = "/images/poster.jpg"
+
+func servePoster(w http.ResponseWriter, _ *http.Request) {
+	img := image.NewRGBA(image.Rect(0, 0, 1000, 1500))
+	for y := range 1500 {
+		for x := range 1000 {
+			img.Set(x, y, color.RGBA{R: uint8(x / 4), G: uint8(y / 6), B: 0x80, A: 0xff})
+		}
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	_ = jpeg.Encode(w, img, &jpeg.Options{Quality: 85})
+}
+
 func serveBytes(b []byte) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

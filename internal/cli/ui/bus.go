@@ -26,6 +26,7 @@ import (
 	"github.com/mediactl/clustarr/internal/cli"
 	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs"
@@ -75,6 +76,10 @@ func buildBus(ctx context.Context, natsURL string) uiBus {
 	if err != nil {
 		logger.Error("connect ui to NATS; ui will serve placeholder art and no metadata search", "err", err)
 		return uiBus{close: func() {}}
+	}
+	if _, ok := s3blobs.FromEnv(); !ok {
+		logger.Info("no object storage: /art, every Plex image and Live TV's guides will fail -- set $" + s3blobs.EnvEndpoint +
+			" and its credentials (ADR-0029)")
 	}
 	if !nc.IsConnected() {
 		logger.Info("NATS is not connected yet; /art, every Plex image and Add New's search will fail until it is -- "+

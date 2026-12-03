@@ -25,7 +25,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
-	"github.com/mediactl/clustarr/app/livetv/tuner"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 )
 
 func TestValidateSourceURL(t *testing.T) {
@@ -76,7 +76,7 @@ func TestAnM3UProviderNeedsNoSecret(t *testing.T) {
 }
 
 func TestAnM3UProviderWithoutAGuideURLNeedsNoGuide(t *testing.T) {
-	_, guide := fetchConditions(m3uProvider("https://lists.example/all.m3u", ""), tuner.Snapshot{PlaylistFetched: true}, true)
+	_, guide := fetchConditions(m3uProvider("https://lists.example/all.m3u", ""), livetvstatus.Snapshot{PlaylistFetched: true}, true)
 	assert.Equal(t, metav1.ConditionTrue, guide.Status)
 	assert.Equal(t, "NoGuide", guide.Reason)
 }

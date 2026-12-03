@@ -48,6 +48,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/metadatainputs"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/libfeed"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -107,39 +108,52 @@ type Refresher struct{ Deps RefreshDeps }
 // NewRefresher builds a Refresher.
 func NewRefresher(d RefreshDeps) *Refresher { return &Refresher{Deps: d} }
 
-// SetupWithManager registers one metadata-only controller per kind.
+// SetupWithManager registers one controller for every kind in
+// refreshKinds, its queue keyed by kind and name (k8s.KindRequest): a
+// custom resource's requests from the cache's typed watch of its kind, a
+// library kind's from its change feed. Until 2026-12-02 it was one
+// controller per kind, and each custom resource kind watched a second
+// time, metadata only.
 func (r *Refresher) SetupWithManager(mgr ctrl.Manager) error {
 	if err := RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return err
 	}
+	b := builder.TypedControllerManagedBy[k8s.KindRequest](mgr).Named("metadata-refresh")
+	byKind := refreshers{}
 	for gvk, kind := range refreshKinds {
-		b := ctrl.NewControllerManagedBy(mgr).Named("metadata-refresh-" + strings.ToLower(gvk.Kind))
+		newObj := func() client.Object { o, _ := mgr.GetScheme().New(gvk); return o.(client.Object) }
 		var sch *library.Schema
 		if r.Deps.Library != nil {
 			sch = r.Deps.Library.Schemas().For(gvk)
 		}
-		if sch != nil {
+		switch {
+		case sch != nil:
 			// A library kind: its requests from its change feed, and those
 			// made while no manager ran from its index (E3).
-			newObj := func() client.Object { o, _ := mgr.GetScheme().New(gvk); return o.(client.Object) }
-			b = b.WatchesRawSource(libfeed.Marked(libfeed.MarkedOptions{
+			b = b.WatchesRawSource(libfeed.MarkedFor(libfeed.MarkedOptions{
 				Store: r.Deps.Library, Schema: sch, New: newObj, Consumer: "metadata-refresh",
 				Marker: func(o client.Object) (string, bool) { v, ok := o.GetAnnotations()[AnnotationRefresh]; return v, ok },
 				Index:  RefreshIndex, Value: "true",
-			}))
-		} else if library.IsKind(gvk.GroupKind()) {
+			}, k8s.KindRequestFor(gvk)))
+		case library.IsKind(gvk.GroupKind()):
 			return fmt.Errorf("metadata: the refresh of %s follows its change feed, and has no library store", gvk.Kind)
-		} else {
-			obj := &metav1.PartialObjectMetadata{}
-			obj.SetGroupVersionKind(gvk)
-			b = b.For(obj, builder.WithPredicates(refreshRequested()))
+		default:
+			b = b.WatchesRawSource(k8s.KindSource(mgr.GetCache(), gvk, newObj(), refreshRequested()))
 		}
-		if err := b.WithOptions(controller.Options{RecoverPanic: new(true), ReconciliationTimeout: time.Minute}).
-			Complete(&refreshKind{r: r, gvk: gvk, kind: kind}); err != nil {
-			return fmt.Errorf("metadata: refresh controller for %s: %w", gvk.Kind, err)
-		}
+		byKind[gvk] = &refreshKind{r: r, gvk: gvk, kind: kind}
+	}
+	if err := b.WithOptions(controller.TypedOptions[k8s.KindRequest]{RecoverPanic: new(true), ReconciliationTimeout: time.Minute}).
+		Complete(byKind); err != nil {
+		return fmt.Errorf("metadata: refresh controller: %w", err)
 	}
 	return nil
+}
+
+// refreshers is the refresh controller's reconciler: each kind's, by kind.
+type refreshers k8s.ByKind
+
+func (r refreshers) Reconcile(ctx context.Context, req k8s.KindRequest) (ctrl.Result, error) {
+	return k8s.ByKind(r).Dispatch(logging.Subsystem(ctx, "catalog.metadatarefresh"), req)
 }
 
 // RefreshIndex indexes the library kinds' objects carrying the refresh
@@ -196,9 +210,8 @@ type refreshKind struct {
 
 func (k *refreshKind) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	ctx = logging.Subsystem(ctx, "catalog.metadatarefresh")
-	obj := &metav1.PartialObjectMetadata{}
-	obj.SetGroupVersionKind(k.gvk)
-	if err := k.r.Deps.Client.Get(ctx, req.NamespacedName, obj); err != nil {
+	obj, err := k8s.MetadataOf(ctx, k.r.Deps.Client, k.gvk, req.NamespacedName)
+	if err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	return k.r.Refresh(ctx, obj, k.kind)

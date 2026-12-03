@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -46,6 +47,7 @@ import (
 	"github.com/mediactl/clustarr/app/livetv/index"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/iptv/blocks"
+	"github.com/mediactl/clustarr/pkg/iptv/filter"
 	"github.com/mediactl/clustarr/pkg/iptv/lineup"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/iptv/m3u"
@@ -72,9 +74,9 @@ const storeTimeout = 10 * time.Second
 // provider's IPTVChannels.
 type Reconciler struct {
 	client.Client
-	// Entries are the playlist entries the provider's filters admit, as the
-	// tuner holds them (tuner.Tuner.Entries); ok is false before its first
-	// fetch.
+	// Entries, when set, answers the playlist entries the provider's
+	// filters admit; ok is false before the first fetch. Nil reads them from
+	// the playlist object the Live TV executor's tuner stores (entries).
 	Entries func(types.NamespacedName) ([]m3u.Entry, bool)
 	// Store is the clustarr-livetv object store the plan is written to.
 	Store events.ObjectStore
@@ -103,7 +105,7 @@ type Reconciler struct {
 	// this process. Every pass writes the object (a lost one is rewritten at
 	// the next); the digest only keeps the LineupCategoryTooMany Event to a
 	// plan that changed.
-	stored map[types.NamespacedName][sha256.Size]byte
+	stored map[types.NamespacedName]storedPlan
 }
 
 // counts are what one reconcile changed.
@@ -154,13 +156,19 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err != nil {
 		// The provider controller reads the error as InvalidLineup; the last
 		// good plan, and every channel, stand.
-		if _, err := r.storeError(ctx, key, now, !enabled, collapseUsed, err); err != nil {
+		wrote, _, err := r.storeError(ctx, key, now, !enabled, collapseUsed, err)
+		if err != nil {
 			return ctrl.Result{}, err
 		}
-		r.wake(key)
+		if wrote {
+			r.wake(key)
+		}
 		return ctrl.Result{}, nil
 	}
-	entries, ok := r.Entries(key)
+	entries, ok, err := r.entries(ctx, &p)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	if !ok {
 		return ctrl.Result{RequeueAfter: entriesRetry}, nil
 	}
@@ -180,11 +188,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if dropped, active := deactivations(cs, channels); enabled && collapses(dropped, active) {
 		if !allowCollapse || collapseUsed {
 			refusal := fmt.Errorf("the plan would deactivate %d of %d active channels; refusing", dropped, active)
-			changed, err := r.storeError(ctx, key, now, false, collapseUsed, refusal)
+			wrote, changed, err := r.storeError(ctx, key, now, false, collapseUsed, refusal)
 			if err != nil {
 				return ctrl.Result{}, err
 			}
-			r.wake(key)
+			if wrote {
+				r.wake(key)
+			}
 			if changed {
 				how := fmt.Sprintf("set the %s annotation to \"true\" to let it through once", clustarrv1.AnnotationLineupAllowCollapse)
 				if collapseUsed {
@@ -200,7 +210,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		r.event(&p, corev1.EventTypeNormal, ReasonLineupCollapseAllowed,
 			"the %s annotation let a plan through that deactivates %d of %d active channels", clustarrv1.AnnotationLineupAllowCollapse, dropped, active)
 	}
-	planChanged, err := r.storePlan(ctx, key, livetvstore.LineupPlan{PlannedAt: now, DryRun: !enabled, CollapseAllowed: collapseUsed, Plan: plan})
+	planWrote, planChanged, err := r.storePlan(ctx, key, livetvstore.LineupPlan{PlannedAt: now, DryRun: !enabled, CollapseAllowed: collapseUsed, Plan: plan})
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -212,7 +222,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			errs = append(errs, err)
 		}
 	}
-	r.wake(key)
+	// The provider controller reads the plan object and the channels: it
+	// is woken by a pass that wrote either, and by no other.
+	if planWrote || n.any() {
+		r.wake(key)
+	}
 	if !enabled {
 		return ctrl.Result{}, errors.Join(errs...)
 	}
@@ -355,43 +369,63 @@ func (r *Reconciler) event(p *clustarrv1.IPTVProvider, eventType, reason, note s
 	}
 }
 
-// storePlan writes lp as the provider's lineup-plan object, every pass, so
-// an object lost while the manager runs is back at the next; it reports
-// whether the plan differs (PlannedAt aside) from the last this process
-// wrote.
-func (r *Reconciler) storePlan(ctx context.Context, key types.NamespacedName, lp livetvstore.LineupPlan) (bool, error) {
+// storePlan writes lp as the provider's lineup-plan object when it says
+// something the last write of this process did not (PlannedAt aside), or
+// when the object is not there: a pass whose plan is unchanged only looks
+// for the object, so one lost while the manager runs is back at the next
+// pass, and nothing is rewritten for nothing. It was written at every pass
+// until 2026-12-02 (the architect): churn, and each write woke the provider
+// controller into reading the object being replaced -- on talos that read
+// timed out 9 s after an executor restart woke both. wrote reports a write;
+// changed, that the plan differs from the last this process wrote.
+func (r *Reconciler) storePlan(ctx context.Context, key types.NamespacedName, lp livetvstore.LineupPlan) (wrote, changed bool, err error) {
 	digest, err := planDigest(lp)
 	if err != nil {
-		return false, err
-	}
-	var b bytes.Buffer
-	if err := livetvstore.Encode(&b, lp); err != nil {
-		return false, fmt.Errorf("livetv lineup: encode the plan of %s: %w", key, err)
+		return false, false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
 	name := livetvstore.LineupPlanObject(key)
+	// What the object holds beyond what it says: the collapse guard's
+	// memory, which a pass reads back and which moves with no change of
+	// plan (the annotation used, then removed).
+	object := sha256.Sum256(append(digest[:], strconv.FormatBool(lp.CollapseAllowed)...))
+	r.mu.Lock()
+	last, written := r.stored[key]
+	r.mu.Unlock()
+	changed = !written || last.says != digest
+	if written && last.holds == object {
+		switch _, err := r.Store.Info(ctx, name); {
+		case err == nil:
+			return false, false, nil
+		case !errors.Is(err, events.ErrObjectNotFound):
+			return false, false, fmt.Errorf("livetv lineup: look for %s: %w", name, err)
+		}
+	}
+	var b bytes.Buffer
+	if err := livetvstore.Encode(&b, lp); err != nil {
+		return false, false, fmt.Errorf("livetv lineup: encode the plan of %s: %w", key, err)
+	}
 	if _, err := r.Store.Put(ctx, name, &b, objectMeta(name)); err != nil {
-		return false, fmt.Errorf("livetv lineup: store %s: %w", name, err)
+		return false, false, fmt.Errorf("livetv lineup: store %s: %w", name, err)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.stored == nil {
-		r.stored = map[types.NamespacedName][sha256.Size]byte{}
+		r.stored = map[types.NamespacedName]storedPlan{}
 	}
-	changed := r.stored[key] != digest
-	r.stored[key] = digest
-	return changed, nil
+	r.stored[key] = storedPlan{says: digest, holds: object}
+	return true, changed, nil
 }
 
 // storeError stores a plan that failed to compile, or that the collapse
 // guard refused: the error beside the last good plan stored, which stands.
 // collapseAllowed carries the guard's memory of its override. It reports
-// whether the object says something new.
-func (r *Reconciler) storeError(ctx context.Context, key types.NamespacedName, now time.Time, dryRun, collapseAllowed bool, planErr error) (bool, error) {
+// whether the object was written, and whether it says something new.
+func (r *Reconciler) storeError(ctx context.Context, key types.NamespacedName, now time.Time, dryRun, collapseAllowed bool, planErr error) (wrote, changed bool, err error) {
 	lp := livetvstore.LineupPlan{PlannedAt: now, DryRun: dryRun, Error: planErr.Error(), CollapseAllowed: collapseAllowed}
 	if prev, ok, err := r.readPlan(ctx, key); err != nil {
-		return false, err
+		return false, false, err
 	} else if ok {
 		lp.Plan = prev.Plan
 	}
@@ -418,6 +452,12 @@ func (r *Reconciler) readPlan(ctx context.Context, key types.NamespacedName) (*l
 		return nil, false, nil
 	}
 	return &lp, true, nil
+}
+
+// storedPlan is the plan object this process last wrote for a provider:
+// what it says (planDigest), and all it holds but its time.
+type storedPlan struct {
+	says, holds [sha256.Size]byte
 }
 
 // planDigest digests what a plan object says, PlannedAt aside.
@@ -468,4 +508,44 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		b = b.WatchesRawSource(source.Channel(r.Events, &handler.EnqueueRequestForObject{}))
 	}
 	return b.Complete(r)
+}
+
+// entries are the playlist entries p's filters admit: the playlist object
+// the tuner stores at each fetch -- every live entry, its stream URL without
+// a credential -- read through the filters the tuner renders with. ok is
+// false before the tuner's first fetch has stored one. The tuner runs in the
+// Live TV executor (ADR-0025 part 8), so its playlist reaches this
+// controller through the store, as the lineup plan reaches the tuner's
+// side.
+func (r *Reconciler) entries(ctx context.Context, p *clustarrv1.IPTVProvider) ([]m3u.Entry, bool, error) {
+	key := types.NamespacedName{Namespace: p.Namespace, Name: p.Name}
+	if r.Entries != nil {
+		entries, ok := r.Entries(key)
+		return entries, ok, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+	_, rc, err := r.Store.Get(ctx, livetvstore.PlaylistObject(key))
+	if errors.Is(err, events.ErrObjectNotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("lineup: read the playlist: %w", err)
+	}
+	defer func() { _ = rc.Close() }()
+	var pl livetvstore.Playlist
+	if err := livetvstore.Decode(rc, &pl); err != nil {
+		return nil, false, fmt.Errorf("lineup: decode the playlist: %w", err)
+	}
+	if len(pl.Entries) == 0 {
+		return nil, false, nil
+	}
+	all := make([]m3u.Entry, 0, len(pl.Entries))
+	for _, e := range pl.Entries {
+		all = append(all, m3u.Entry{
+			Key: e.Key, Name: e.Name, Group: e.Group, TvgID: e.TvgID, GuideID: e.GuideID, TvgName: e.TvgName, Logo: e.Logo,
+			URL: e.URL, UserAgent: e.UserAgent,
+		})
+	}
+	return filter.Candidates(all, index.FilterRules(p)), true, nil
 }

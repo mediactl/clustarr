@@ -27,8 +27,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
-	"github.com/mediactl/clustarr/app/livetv/tuner"
 	"github.com/mediactl/clustarr/pkg/iptv/hdhr"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
 )
 
@@ -36,13 +36,11 @@ const plexLineupID = "657c8183afd0f02cd353633f"
 
 // snapTuner answers one snapshot.
 type snapTuner struct {
-	snap tuner.Snapshot
+	snap livetvstatus.Snapshot
 	ok   bool
 }
 
-func (*snapTuner) Apply(tuner.Config)                                     {}
-func (*snapTuner) Remove(types.NamespacedName)                            {}
-func (s *snapTuner) Snapshot(types.NamespacedName) (tuner.Snapshot, bool) { return s.snap, s.ok }
+func (s *snapTuner) Snapshot(types.NamespacedName) (livetvstatus.Snapshot, bool) { return s.snap, s.ok }
 
 func plexProvider(enabled bool) *clustarrv1.IPTVProvider {
 	p := &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "news"}}
@@ -61,10 +59,10 @@ func namedChannels(numbers ...string) []clustarrv1.IPTVChannel {
 
 // pairedSnapshot pairs the numbers given with stations of the lineup, the
 // rest not in it.
-func pairedSnapshot(chans []clustarrv1.IPTVChannel, paired ...string) tuner.Snapshot {
-	s := tuner.Snapshot{
-		PlaylistFetched: true, Channels: map[string]tuner.ChannelState{},
-		Plex: tuner.PlexState{LineupID: plexLineupID, Title: "DIRECTV Mobile (1009 channels)", Stations: 1000, Loaded: true},
+func pairedSnapshot(chans []clustarrv1.IPTVChannel, paired ...string) livetvstatus.Snapshot {
+	s := livetvstatus.Snapshot{
+		PlaylistFetched: true, Channels: map[string]livetvstatus.ChannelState{},
+		Plex: livetvstatus.PlexState{LineupID: plexLineupID, Title: "DIRECTV Mobile (1009 channels)", Stations: 1000, Loaded: true},
 	}
 	on := map[string]bool{}
 	for _, n := range paired {
@@ -76,7 +74,7 @@ func pairedSnapshot(chans []clustarrv1.IPTVChannel, paired ...string) tuner.Snap
 			grid := "aaaaaaaaaaaaaaaaaaaa" + ch.Spec.Number
 			p = plexguide.Pairing{Match: plexguide.Automatic, Station: plexguide.Station{ID: plexLineupID + "-" + grid, GridKey: grid, CallSign: "X" + ch.Spec.Number, VCN: "2" + ch.Spec.Number[1:]}}
 		}
-		s.Channels[ch.Name] = tuner.ChannelState{Plex: &p}
+		s.Channels[ch.Name] = livetvstatus.ChannelState{Plex: &p}
 	}
 	return s
 }
@@ -108,7 +106,7 @@ func TestPlexBlocksWaitForTheLineup(t *testing.T) {
 	p.Status.Blocks = []clustarrv1.BlockStatus{{Start: "1001", First: "1001", Last: "1003", DeviceID: "8246E54A", GuidePath: BlockGuidePath}}
 	chans := namedChannels("1001", "1002", "1003")
 	r := fakeReconciler(t, testAddress, p)
-	r.Tuner = &snapTuner{snap: tuner.Snapshot{PlaylistFetched: true}, ok: true}
+	r.Tuner = &snapTuner{snap: livetvstatus.Snapshot{PlaylistFetched: true}, ok: true}
 	pl, err := r.planBlocks(context.Background(), p, chans)
 	require.NoError(t, err)
 	assert.Equal(t, clustarrv1.ReasonLineupPending, pl.reason)
@@ -180,7 +178,7 @@ func TestPlexBlocksWaitForThePlaylist(t *testing.T) {
 	plexDev := hdhr.BlockDeviceID("media", "news", "plex/"+plexLineupID+"/1001")
 	p.Status.Blocks = []clustarrv1.BlockStatus{{Start: "1001", First: "1001", Last: "1003", DeviceID: plexDev, Lineup: plexguide.LineupURI(plexLineupID, "x")}}
 	r := fakeReconciler(t, testAddress, p)
-	r.Tuner = &snapTuner{snap: tuner.Snapshot{PlaylistFetched: false, Plex: tuner.PlexState{LineupID: plexLineupID, Loaded: true}}, ok: true}
+	r.Tuner = &snapTuner{snap: livetvstatus.Snapshot{PlaylistFetched: false, Plex: livetvstatus.PlexState{LineupID: plexLineupID, Loaded: true}}, ok: true}
 	pl, err := r.planBlocks(context.Background(), p, namedChannels("1001", "1002", "1003"))
 	require.NoError(t, err)
 	assert.Equal(t, clustarrv1.ReasonLineupPending, pl.reason)

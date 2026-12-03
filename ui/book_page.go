@@ -163,7 +163,7 @@ func bookXItem(ns string, b *pb.Book, row views.BookRow, parent projection.Libra
 			Title: row.DisplayTitle(), Tab: parent.Tab, RootFolder: parent.RootFolder,
 			QualityProfileRef: parent.QualityProfileRef,
 		}
-		item.Poster, _ = art(mediakind.Book, b.GetUid(), b.GetState().GetArtwork(), artPoster)
+		item.Poster, _ = artAt(mediakind.Book, b.GetUid(), b.GetState().GetArtwork(), artPoster, projection.ArtWidthCard)
 		item.ArtKey = projection.ArtKeyOf(string(mediakind.Book), b.GetUid(), artPoster)
 		if released, ok := at(b.GetMetadata().GetReleaseDate()); ok {
 			item.Year = int32(released.Year()) //nolint:gosec // a year

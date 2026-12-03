@@ -28,6 +28,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/lang"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/mirror"
@@ -761,20 +762,78 @@ const (
 // artPoster is the poster's image type.
 const artPoster = ImagePoster
 
-// posterArt is a card's poster [ArtPath]: the rating-badge overlay when one
+// The widths a page asks an image at (ADR-0029 as amended 2026-12-02): it
+// gets the narrowest stored size at least that wide.
+const (
+	// ArtWidthRow is a cover in a list row.
+	ArtWidthRow = 185
+	// ArtWidthCard is a library card's poster.
+	ArtWidthCard = 342
+	// ArtWidthFull is the stored image itself: a detail page's backdrop,
+	// and what Plex is handed.
+	ArtWidthFull = 0
+)
+
+// Rendition is the URL of the narrowest of rs of variant base or its widths
+// at least width pixels wide -- the widest when none is, the stored image
+// itself for ArtWidthFull -- and "" when rs has none of them.
+func Rendition(rs []*pb.ArtworkRendition, base string, width int) string {
+	var best, widest *pb.ArtworkRendition
+	for _, r := range rs {
+		if b, _, ok := events.ParseArtworkWidthVariant(r.GetVariant()); r.GetVariant() != base && (!ok || b != base) {
+			continue
+		}
+		if width == ArtWidthFull {
+			if r.GetVariant() == base {
+				return r.GetUrl()
+			}
+			continue
+		}
+		if widest == nil || r.GetWidth() > widest.GetWidth() {
+			widest = r
+		}
+		if int(r.GetWidth()) >= width && (best == nil || r.GetWidth() < best.GetWidth()) {
+			best = r
+		}
+	}
+	switch {
+	case best != nil:
+		return best.GetUrl()
+	case widest != nil:
+		return widest.GetUrl()
+	}
+	return ""
+}
+
+// ArtSrc is an image's URL at width: its stored rendition in the object
+// store when status names one (Rendition), else the ui's own /art
+// ([ArtPath]), which serves the stored image.
+func ArtSrc(kind, uid, imageType, digest string, rs []*pb.ArtworkRendition, base string, width int) string {
+	if u := Rendition(rs, base, width); u != "" {
+		return u
+	}
+	return ArtPath(kind, uid, imageType, digest)
+}
+
+// PosterSrc is an item's poster at width: the rating-badge overlay when one
 // has been rendered (a movie's and a series', spec §B.3), else the poster
 // among its artwork, else "" -- which the templates render as a
 // placeholder rather than an empty <img>.
-func posterArt(kind mediakind.Kind, uid string, artwork []*pb.Artwork, overlay *pb.OverlayEntry) string {
+func PosterSrc(kind mediakind.Kind, uid string, artwork []*pb.Artwork, overlay *pb.OverlayEntry, width int) string {
 	if overlay.GetDigest() != "" {
-		return ArtPath(string(kind), uid, artPoster, overlay.GetDigest())
+		return ArtSrc(string(kind), uid, artPoster, overlay.GetDigest(), overlay.GetRenditions(), events.ArtworkVariantOverlay, width)
 	}
 	for _, a := range artwork {
 		if a.GetType() == artPoster {
-			return ArtPath(string(kind), uid, artPoster, a.GetDigest())
+			return ArtSrc(string(kind), uid, artPoster, a.GetDigest(), a.GetRenditions(), events.ArtworkVariantOriginal, width)
 		}
 	}
 	return ""
+}
+
+// posterArt is a card's poster (PosterSrc at ArtWidthCard).
+func posterArt(kind mediakind.Kind, uid string, artwork []*pb.Artwork, overlay *pb.OverlayEntry) string {
+	return PosterSrc(kind, uid, artwork, overlay, ArtWidthCard)
 }
 
 // monitoredOrDefault reads an optional monitored setting, an unset one as

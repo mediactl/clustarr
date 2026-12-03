@@ -166,7 +166,22 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
   `metadata.lookupAlbums`) and a failed listing holds the Artist the same
   way (`lookuphold`, the rule both share; 28 of 145 Artists had no albums
   after five days). The Author and Comic fan-outs still retry their RPCs
-  every 30 s. A music
+  every 30 s. **A failed refresh of a listing already synced keeps the
+  listing** (the architect, 2026-12-02, after rev 345's on-demand audit
+  forced 387 Artists' listings, MusicBrainz throttled 32, and each read
+  not-Ready and Pending for minutes over albums it had synced): a lookup
+  nobody ran -- no agent, a busy one, the gateway's limiter, a provider's
+  throttle (`metadata.unanswered`, answered Busy before the caller's
+  deadline, `metadata.answerable`) -- changes nothing on an item with a
+  synced condition; a timeout or the gateway's error changes nothing on an
+  item whose synced condition is True until it is the third in a row
+  (`lookuphold.Persistent`, counted in the process by `Holds` and
+  `Streaks`), and then reports (`rollup.KeptOverFailure`, all five kinds:
+  Artist, Author, Series, Comic, the Album's tracks). This reverses "a
+  timeout still reports" for a synced item. A container's phase is its
+  lifecycle and not its listing's health: once out of Pending it stays out
+  while its metadata is ready, whatever a refresh does (`rollup.Listed`);
+  the synced condition and Ready carry the failure. A music
   file is probed before it is matched, and `MatchAlbum(absPath, rel, tags,
   cands)` takes the Artist the first segment names (as written, CleanTitle
   or TitleNorm, so 宇多田ヒカル and !!! keep their albums) and the Album by

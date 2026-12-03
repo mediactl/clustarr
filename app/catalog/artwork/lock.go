@@ -24,9 +24,10 @@ import (
 
 // KeyedLock serialises work per key, in process: the gateway's Fetcher.Lock
 // made reusable, so the renderer holds one per item too (artwork design §B.3
-// as amended 2026-10-07). Two Puts of one object name at once leak a full
-// chunk set for good (research E8), and SetMeta has no compare-and-swap, so
-// each variant's writer runs one item at a time. The zero value is ready to
+// as amended 2026-10-07). Each variant's writer runs one item at a time: two
+// Puts of one object name at once each write a blob, and the one whose
+// record loses waits for the orphan purge (ADR-0029); one writer an item
+// keeps a render from racing its own fetch. The zero value is ready to
 // use; it must not be copied after first use.
 type KeyedLock struct {
 	mu    sync.Mutex

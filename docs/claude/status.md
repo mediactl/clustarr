@@ -768,25 +768,133 @@ item's record in `clustarr-trailers` and acks; the leader asks hourly for
 the removal of gone items' trailers. A first slice that mirrored custom
 resources to a bucket was deleted on the owner's word. Deploying it passes
 every item key once (a new stage raises the planners version). **Phase 3
-is begun** on the owner's ruling (2026-12-02: the ui "only uses the grpc
-client and never k8s clients/crds"): `cmd/ui` holds the data service's
-client (`--data-address`), and `TestTheUIMovesOffKubernetes` ratchets the
-rest -- 85 ui files still import a Kubernetes client, a custom resource's
-type or the library store (`test/guards/testdata/ui_kubernetes.txt`, 107
-at the start; 75 of them an `api/*` type). The owner restated it the same day: no Kubernetes or
+is done (2026-12-02)** on the owner's ruling (the ui "only uses the grpc
+client and never k8s clients/crds"; restated the same day: no Kubernetes or
 manifest type in the ui at all, plain Go types that map to the gRPC
-client. Asked of the service so far: downloads, what an item is asked
-whatever its kind (the new `ItemService`), searches and their results
-panel, scans and the Unmatched page's assignment, season toggles, the
-Live TV page's writes (batches held to the generation the page read) and
-the Settings page's eight quick edits; and the first pages are drawn
-from the service's messages alone (album, artist, author, book,
-audiobook), with `ui/mediakind` the ui's own names for the kinds. Still the ui's own writes: add,
-edit, artwork, the Plex collections and hub layouts, and the generic
-settings forms. Nothing of it has run against a cluster. The design's §6
-has what moved, what was found on the way (a zero setting undone by its
-schema's default, cluster-scoped kinds), the order of the rest and what
-each step needs of the API; §7.3 and §9 the rest.
+client): every page reads the service's messages and every action is a call
+of it; the library, activity and dashboard are computed in the ui from
+`ui/mirror`, a list-and-watch of the service (the manager's CPU stays for
+reconciling); the Plex provider's index is built from the mirror;
+`cmd/ui` builds no cluster reader and no library store and is given no DSN,
+and the ui's role grants reads alone. `TestTheUIMovesOffKubernetes` refuses
+a Kubernetes client, an API type, `pkg/k8s` or the store under `ui/`,
+`internal/cli/ui` and `cmd/ui`, and `TestUIHoldsNoClientOfTheClusterOrTheDatabase`
+holds `cmd/ui`'s graph. Owed: the ui's database role (still granted by the
+manager's migration) and an envtest of the service's writes on a real
+apiserver. Nothing of it has run against a cluster. The design's §6 has
+what moved and what was found on the way; §7.3 and §9 the rest.
+
+**The library can be posted to cluster-plex instead of read by it (ADR-0027,
+2026-12-02): built in both repositories, off by default, never run together,
+not deployed.** cluster-plex has the four `/api/v1/library` routes and
+`plex.clustarr.source: push` (its aea2aa6; `watch` stays its default, so
+talos is unchanged). Here: `pkg/plexpush` (the client and the documents) and
+`app/catalog/controller/plexlibrary` (a MediaFile and its Movie, or Series
+and Episodes, as a document with the provider's guid rules; and the
+`Poster`, which the loop tells of each pass that ended well over a MediaFile,
+Movie, Series or Episode, through `Reconciler.OnPassed`, and which posts what
+moved). `--plex-library-url`; chart `manager.plexLibrary.enabled`, which the
+chart refuses without `cluster-plex.plex.clustarr.source: push` and the
+reverse. **Run against a real cluster-plex and a stock PMS on a kind rig,
+2026-12-02** (`TestALivePlexTakesTheLibrary`, the client and the document
+builder as the poster uses them; cluster-plex's design, "As built"): a
+posted file's rows and streams, a transcode's new tracks on the same media
+row, a sync, ratings and a refresh, "Scan library" asking for a sync, a
+delete. Not run: the poster inside a running manager against the library
+store (its wiring is held by `TestTheLoopsPassesReachThePlexPoster` and its
+reads by fakes), which waits for `test/e2e` or the cutover's rehearsal.
+Next, in order: a clustarr chart cut whose cluster-plex dependency carries
+`source` (the repo's `Chart.yaml` stays at 0.4.1, as it does between
+releases), the poster in `test/e2e` with a stand-in receiver, the cutover
+on talos, then the deletion of cluster-plex's watch, `CLUSTARR_LIBRARY_DSN`
+and its read-only role.
+
+**The Live TV executor (ADR-0025 part 8, E1; 2026-12-02): live on talos
+since 20:21:45Z (Helm rev 345, chart 0.6.24, images `sha-3b15561`), proven
+on kind first (`TestLiveTVExecutorServesWhatPlexReadsAcrossItsRestart`); the
+run is recorded in `docs/runbooks/livetv-executor-cutover.md`. What follows
+is the build's record; "left" below is now the five timing tests to explain
+and E2.** Owner, asked whether to raise the manager's
+CPU limit: "avoid heavy work in the manager ... the Live TV tuner and relay
+should likely be moved". `cmd/livetv` is a sixth binary on the clustarr image
+holding the tuner, its relay and its renders; the manager keeps the three
+IPTV controllers and links none of them. Between the two are two record
+buckets: the provider controller writes each provider's whole tuner Config,
+credentials left out, as a plan (`clustarr-livetv-plans`), and the executor
+publishes each provider's status (`clustarr-livetv-status`); the executor
+reads no custom resource and gets only the Secrets a plan names. Design
+`docs/superpowers/specs/2026-12-02-livetv-executor-design.md`, plan
+`docs/superpowers/plans/2026-12-02-livetv-executor.md` (tasks 1 to 8 and 10
+done; its ledger is `.superpowers/sdd/2026-12-02-livetv-executor/`), record
+`docs/claude/livetv.md`. Proven by unit tests, the three controllers'
+envtests, an envtest of the manager's step beside an executor with only the
+bus between them, and the command's own wiring test. The architect's
+whole-change review (2026-12-02) is folded in: the hold-back publishes only
+on evidence, only the selector's EndpointSlices count as the executor, no
+wake of the status source is dropped, a Secret read is bounded, and the
+chart refuses an executor that follows the manager's image unasked; the
+cutover is `docs/runbooks/livetv-executor-cutover.md`. **Left:** the kind
+proof (`test/e2e`: cluster-plex reads the same URLs; a restarted executor
+serves the previous lineup within 10 s), the timing tests that failed under
+a fully parallel run (two in `app/livetv/relay`, two in `app/livetv/tuner`,
+one lease envtest: to reproduce and explain before a counting start), and
+the roll. **The roll is one step:** a chart cut from main (the
+executor's Deployment, ServiceAccount and Role, the Service's selector, the
+manager's role without the endpoint publisher's verbs and with watch on
+endpointslices) with the manager's and the executor's images of one build;
+a manager of this build under an older chart serves no Live TV. talos runs
+chart 0.6.19's RBAC on purpose (the usenet fleet), so that roll also means
+deciding the fleet. E2 (the executor's footprint: the enricher, a streaming
+XMLTV parse, measured resources) follows it.
+
+**Counting start #1 is rev 345's (the architect, 2026-12-02).** The manager
+started in resume mode at 20:22:14Z (planned_keys inflight 4, unrecorded 0,
+no index rebuilt); the on-demand audit asked for at 20:31:26Z released its
+last of 73,158 keys at 21:30:32Z: no invariant drift, no index drift, no
+stuck key, one `provider_ahead_of_due` (a Series, counted and allowed), and
+32 misses, all `Artist/apply/ondemand_wrote`. The 32 are not keys the start
+left undone: the audit forces every Artist's album listing whatever the
+child-sync memo holds, 387 of them in about 15 s at the lane's 25 keys a
+second, MusicBrainz answered 503 to 32, musicbrainzws2 retried each throttle
+until the request's 30 s ran out, and each Artist stored the failure
+(AlbumsSynced False, Ready False, phase Pending) over albums it had synced
+until its retry a few minutes later. The audit found a defect a person could
+see, fixed before the next counting start: a provider's throttle is Busy and
+the gateway answers before its caller stops waiting (f75a505a), a failed
+refresh of a synced listing is kept until the third in a row and a listed
+container's phase does not wait again (8a2151c6), an on-demand audit
+releases one container a second (2d680d40), and the gateway's answers and
+the kept failures are counted, with `ClustarrMetadataLookupsUnanswered` for
+a provider that answers nothing for six hours (0dad0e51). The manager over
+the audit: 0.26 cores of its 500m, 415 Mi of 1536Mi. **The executor-only
+roll** (20:59:28Z, `image.livetv.tag` `sha-8ea79fc` alone, nobody watching):
+"serving every plan that was on record" 4.7 s after the process began and
+9.5 s after the pod was created, a 3.2 s image pull included, which is
+ADR-0025's ten-second line; Live TV was away about 11 s (one replica,
+Recreate); blocks and conditions unchanged; idle at 24 minutes it holds
+54 MiB of heap and 90 MB resident. One error on the manager 9 s after the
+executor was ready -- the provider controller's read of the lineup-plan
+object timed out at its 10 s and was retried -- is unexplained and is to be
+explained before the next executor roll. Of the five timing tests one was a
+test race (5de731ac); the other four pass alone and the final `make test`
+is their check. **Next:** the fixes' roll (manager and agents, on the
+owner's word), the kill -9 start and its audit, the outage start and its
+audit, the executor measured under a watched stream, the final `make test`.
+
+**ADR-0029, the object stores in SeaweedFS (2026-12-02, owner: "Migrate all
+object storage using Nats.io for files, images, etc to SeaweedFS").** Built,
+not proven on kind, not rolled to talos. An object store's bytes are blobs in
+S3 and its records a NATS KV bucket (`<store>-index`), one implementation
+over both buses (`pkg/events/objects`), the S3 adapter on minio-go v7.4.1
+(`pkg/events/s3blobs`); the JetStream object store, its metadata index
+streams, the hollow-record check and the chunk sizes are gone. The chart
+depends on the seaweedfs chart 4.55.0: three masters, volume servers and
+filers (S3 embedded), one of each per control-plane node, replication 001,
+generated keys; `config/seaweedfs` is one anonymous server for kind. The
+blob contract passed against SeaweedFS 4.55 in docker, with and without
+keys. The talos cut-over is `docs/runbooks/objects-to-seaweedfs.md` with
+`hack/objects-to-s3`. **Next:** `hack/e2e.sh` on kind, then the cut-over on
+the owner's word.
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,

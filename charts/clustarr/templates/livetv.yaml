@@ -1,0 +1,166 @@
+{{- if .Values.livetv.enabled }}
+{{/*
+The Live TV executor (ADR-0025 part 8): cmd/livetv on the clustarr image --
+the tuner, its relay and its renders, out of the manager. It follows the plan
+records the manager's IPTVProvider controller writes, reads the Secrets a
+plan names, serves Plex each block's device, guide and streams on
+livetv.port, and publishes each provider's status record.
+
+One replica, replaced by Recreate: one process holds a provider's upstream
+connections, so two pods would open every stream twice, and a roll cuts
+every stream being watched. So it rolls only when Live TV changes: its image
+is image.livetv, a tag of its own that a deploy must name once it names the
+manager's, and its pod template carries no helm.sh/chart label -- every
+other pod template does, and so rolls with every chart version.
+
+Its ServiceAccount may get Secrets in this namespace and nothing else: it
+reads no custom resource, lists nothing, watches nothing and writes no
+Kubernetes object. A provider's Secrets live beside the provider, so a
+provider in another namespace needs this Role there too.
+*/}}
+{{- $name := printf "%s-livetv" (include "clustarr.fullname" .) }}
+{{- /* The executor never follows the manager's image by default: a deploy
+       that names a build for the manager and says nothing of the executor
+       would roll it, and cut every stream, with every such deploy. With
+       neither tag set both run the chart's appVersion. */}}
+{{- if and .Values.image.clustarr.tag (not .Values.image.livetv.tag) }}
+{{- fail "image.livetv.tag is required once image.clustarr.tag is set: the Live TV executor does not follow the manager's image, since its roll cuts every stream being watched. Set it to the tag of the last build that changed Live TV (app/livetv, pkg/iptv), or to image.clustarr.tag's value to roll the executor with this deploy." }}
+{{- end }}
+{{- $tag := .Values.image.livetv.tag | default .Chart.AppVersion }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: livetv
+{{- with .Values.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: livetv
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: livetv
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+- kind: ServiceAccount
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: livetv
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "clustarr.selectorLabels" (dict "root" $ "component" "livetv") | nindent 6 }}
+  template:
+    metadata:
+      {{- /* No helm.sh/chart label, which every other pod template carries
+             and which rolls it with every chart version: a chart bump that
+             changes nothing of the executor rolls nothing here and cuts no
+             stream. The version is its own image's tag. */}}
+      labels:
+        {{- include "clustarr.selectorLabels" (dict "root" $ "component" "livetv") | nindent 8 }}
+        app.kubernetes.io/part-of: clustarr
+        app.kubernetes.io/version: {{ $tag | quote }}
+        app.kubernetes.io/managed-by: {{ .Release.Service }}
+    spec:
+      serviceAccountName: {{ $name }}
+      terminationGracePeriodSeconds: 30
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- omit .Values.podSecurityContext "fsGroup" "fsGroupChangePolicy" | toYaml | nindent 8 }}
+      containers:
+      - name: livetv
+        image: {{ if .Values.image.registry }}{{ .Values.image.registry }}/{{ end }}{{ .Values.image.livetv.repository }}:{{ $tag }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        command:
+        - /usr/bin/livetv
+        args:
+        - --livetv-bind-address=:{{ int .Values.livetv.port }}
+        - --metrics-bind-address=:8080
+        env:
+        - name: NATS_URL
+          value: {{ include "clustarr.natsUrl" . | quote }}
+        {{- include "clustarr.s3Env" (dict "root" .) | nindent 8 }}
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        ports:
+        - name: livetv
+          containerPort: {{ int .Values.livetv.port }}
+          protocol: TCP
+        - name: metrics
+          containerPort: 8080
+          protocol: TCP
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: metrics
+          initialDelaySeconds: 5
+          periodSeconds: 20
+        readinessProbe:
+          # The tuner listens and every plan on record is applied: from then
+          # Plex is answered with what the manager last decided.
+          httpGet:
+            path: /readyz
+            port: metrics
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        resources:
+          {{- toYaml .Values.livetv.resources | nindent 10 }}
+        securityContext:
+          {{- toYaml .Values.securityContext | nindent 10 }}
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        {{- include "clustarr.loggingMount" . | nindent 8 }}
+      {{- with (include "clustarr.placement" (dict "root" $ "values" .Values.livetv "component" "livetv") | trim) }}
+      {{- . | nindent 6 }}
+      {{- end }}
+      volumes:
+      # readOnlyRootFilesystem: true, so /tmp has to be a volume.
+      - name: tmp
+        emptyDir: {}
+      {{- include "clustarr.loggingVolume" . | nindent 6 }}
+{{- end }}

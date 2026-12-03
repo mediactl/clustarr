@@ -1769,6 +1769,60 @@ html[data-nav-done] #nav-progress {
     animation: none;
   }
 }
+/* A document that replaces another (the Dashboard, Settings, a reload
+   after a roll) cross-fades where the browser can; a browser that cannot
+   ignores the rule. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+/* The kept-copy banner (views.keptBanner): shown only in a document the
+   service worker answered from its cache (html[data-kept], ui/sw.js), a
+   glass capsule at the foot of the window, above the phone's tab bar,
+   clear of the toolbar and the search. A kept copy sends no action, and
+   nudges the banner when one is pressed (pwa.js, data-nudge). */
+#kept-banner {
+  display: none;
+}
+html[data-kept] #kept-banner {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: max-content;
+  max-width: min(92vw, 40rem);
+  padding: 0.375rem 0.375rem 0.375rem 0.875rem;
+  border-radius: var(--radius-xl);
+  background: var(--glass-menu-bg);
+  backdrop-filter: var(--glass-menu-filter);
+  box-shadow: var(--glass-edge), var(--shadow-3);
+  color: var(--label-1);
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+  transform: translateX(-50%);
+}
+@media (width < 48rem) {
+  html[data-kept] #kept-banner {
+    bottom: calc(var(--tabbar-bottom) + var(--tabbar-h) + 0.75rem);
+  }
+}
+@keyframes kept-nudge {
+  30% {
+    transform: translateX(-50%) scale(1.04);
+  }
+}
+html[data-kept] #kept-banner[data-nudge] {
+  animation: kept-nudge 260ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-kept] #kept-banner[data-nudge] {
+    animation: none;
+  }
+}
 /* The row pressed is lit at the press, before its page arrives. */
 [data-nav-link].htmx-request {
   background-color: var(--sidebar-accent);

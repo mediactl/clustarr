@@ -44,12 +44,6 @@ rules:
 - apiGroups:
   - ""
   resources:
-  - endpoints
-  verbs:
-  - delete
-- apiGroups:
-  - ""
-  resources:
   - nodes
   verbs:
   - get
@@ -231,12 +225,9 @@ rules:
   resources:
   - endpointslices
   verbs:
-  - create
-  - delete
   - get
   - list
-  - patch
-  - update
+  - watch
 - apiGroups:
   - download.clustarr.io
   resources:

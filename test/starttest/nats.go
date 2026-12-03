@@ -34,8 +34,13 @@ func EmbeddedNATS(t testing.TB) string {
 		Port:       -1,
 		JetStream:  true,
 		StoreDir:   t.TempDir(),
-		NoLog:      true,
-		NoSigs:     true,
+		// The topology's reservations, not the host's free disk: its file
+		// streams and object stores reserve ~22 GiB, past the default of 75%
+		// of a small temp directory's free space, and the payloads store was
+		// refused as "insufficient storage" (the architect, 2026-12-02).
+		JetStreamMaxStore: 64 << 30,
+		NoLog:             true,
+		NoSigs:            true,
 	})
 	if err != nil {
 		t.Fatalf("new NATS server: %v", err)

@@ -35,7 +35,7 @@ import (
 )
 
 // Audit is one object store's metadata audit, run on every sweep: it
-// backfills, with SetMeta and never by re-uploading chunks, the objects
+// backfills, with SetMeta and never by re-uploading bytes, the objects
 // written under an older meta-version (ADR-0021 §3). It returns how many
 // objects it changed.
 type Audit struct {
@@ -54,12 +54,13 @@ type Reap struct {
 }
 
 // ObjectStores is the manager's object-store maintenance loop (ADR-0020 §5):
-// every Interval it purges the orphaned chunks of every object store of
-// Topology through the one shared purge (events.PurgeOrphans), so a store
+// every Interval it purges the orphaned blobs and hollow records of every
+// object store of Topology through the one shared purge
+// (events.PurgeOrphans, ADR-0029), so a store
 // added to the topology later is never forgotten, then runs every Audit. Its
 // cadence and grace are the artwork reaper's.
 type ObjectStores struct {
-	// Admin purges; nil purges nothing (membus has no chunks).
+	// Admin purges; nil purges nothing.
 	Admin events.ObjectStoreAdmin
 	// Topology names the object stores: the manager's ensured topology.
 	Topology events.Topology
@@ -74,7 +75,7 @@ type ObjectStores struct {
 	// limit; it defaults to DefaultFillInterval.
 	FillInterval time.Duration
 	// Interval defaults to DefaultInterval, Grace to
-	// artwork.DefaultReapGrace: a Put's chunks precede its meta, and the
+	// artwork.DefaultReapGrace: a Put's blob precedes its record, and the
 	// grace covers one in progress.
 	Interval, Grace time.Duration
 	// LastRun remembers when a sweep last finished whole, so a manager
@@ -151,8 +152,9 @@ func (m *ObjectStores) Sweep(ctx context.Context) error {
 	if m.Admin != nil {
 		purged, err := events.PurgeOrphans(ctx, m.Admin, m.Topology.ObjectStoreNames(), grace)
 		for _, p := range purged {
-			if p.Subjects > 0 {
-				log.Info("maintenance: purged orphaned chunks", "bucket", p.Bucket, "subjects", p.Subjects, "bytes", p.Bytes)
+			if p.Blobs > 0 || p.Records > 0 {
+				log.Info("maintenance: purged orphans", "bucket", p.Bucket,
+					"blobs", p.Blobs, "bytes", p.Bytes, "records", p.Records)
 			}
 		}
 		if err != nil {

@@ -631,7 +631,7 @@ func TestDefaultObjectStoreIsArtwork(t *testing.T) {
 	// index agent's.
 	pl, ok := names[events.BucketPayloads]
 	if !ok || pl.Storage != events.StorageFile || pl.MaxBytes != events.PayloadsMaxBytes ||
-		pl.MaxAge != events.PayloadsMaxAge || !pl.Cache || !pl.MetaIndex {
+		pl.MaxAge != events.PayloadsMaxAge || !pl.Cache {
 		t.Errorf("%s = %+v, want a file-backed cache of %d bytes that ages out after %s",
 			events.BucketPayloads, pl, events.PayloadsMaxBytes, events.PayloadsMaxAge)
 	}
