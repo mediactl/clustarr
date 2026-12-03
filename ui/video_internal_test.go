@@ -27,7 +27,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -58,7 +57,7 @@ func card(kind mediakind.Kind, name string) projection.LibraryItem {
 	if kind == mediakind.Series {
 		tab = projection.TabTV
 	}
-	return projection.LibraryItem{Ref: types.NamespacedName{Namespace: "default", Name: name}, Kind: kind, Tab: tab, Title: name, Monitored: true}
+	return projection.LibraryItem{Ref: projection.Ref{Namespace: "default", Name: name}, Kind: kind, Tab: tab, Title: name, Monitored: true}
 }
 
 // An item's page reads the settings its Edit dialog shows in the words

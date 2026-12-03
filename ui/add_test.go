@@ -31,7 +31,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -55,7 +54,7 @@ func addServer(t *testing.T, search ui.MetadataSearch, objs ...client.Object) (*
 		Reader: c, Actions: acts(t, c, addNS), Data: dataOf(t, c, addNS), Namespace: addNS, MetadataSearch: search,
 		Library: func(context.Context) []projection.LibraryItem {
 			return []projection.LibraryItem{{
-				Ref: types.NamespacedName{Namespace: "media", Name: "heat-x"}, Kind: mediakind.Movie,
+				Ref: projection.Ref{Namespace: "media", Name: "heat-x"}, Kind: mediakind.Movie,
 				Tab: projection.TabMovies, Title: "Heat", ProviderID: "949",
 			}}
 		},
@@ -332,7 +331,7 @@ func addServerWith(t *testing.T, search ui.MetadataSearch, library []projection.
 // comic the library holds is found under its "<source>:<id>" ProviderID.
 func TestAddComicsReadsEachHitsSourceAndCreatesTheComic(t *testing.T) {
 	inLibrary := []projection.LibraryItem{{
-		Ref: types.NamespacedName{Namespace: "media", Name: "berserk-x"}, Kind: mediakind.Comic,
+		Ref: projection.Ref{Namespace: "media", Name: "berserk-x"}, Kind: mediakind.Comic,
 		Tab: projection.TabComics, Title: "Berserk", ProviderID: "mangadex:801513ba",
 	}}
 	srv, c := addServerWith(t, hits(mediakind.Comic,
@@ -397,7 +396,7 @@ func TestAddAudiobooksSearchesInTheRootsRegion(t *testing.T) {
 		}}, nil
 	}
 	inLibrary := []projection.LibraryItem{{
-		Ref: types.NamespacedName{Namespace: "media", Name: "in-library-x"}, Kind: mediakind.Audiobook,
+		Ref: projection.Ref{Namespace: "media", Name: "in-library-x"}, Kind: mediakind.Audiobook,
 		Tab: projection.TabAudiobooks, Title: "In the library", ProviderID: "asin:B0INLIB",
 	}}
 	srv, c := addServerWith(t, search, inLibrary, audiobooksRoot, m4bProfile, booksRoot, ebookProfile)

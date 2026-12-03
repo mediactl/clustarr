@@ -29,7 +29,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -143,7 +142,7 @@ func comicFixture(t *testing.T) (*ui.Server, client.Client) {
 		issue("paper-girls-001.0", "paper-girls", "1", 100, "Paper Girls #1", catalogv1.IssueStatus{Phase: catalogv1.IssuePhaseWanted}),
 	).WithIndex(&catalogv1.Issue{}, ui.IssueComicRefField, ui.IndexIssueByComicRef).Build()
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "saga"}, Kind: mediakind.Comic,
+		Ref: projection.Ref{Namespace: "default", Name: "saga"}, Kind: mediakind.Comic,
 		Tab: projection.TabComics, Title: "Saga", Year: 2012, QualityProfileRef: "comic", Monitored: true, HasFile: true,
 		Poster: "/art/comic/uid-saga/poster?v=p0st3r", ArtKey: "comic/uid-saga/poster",
 	}

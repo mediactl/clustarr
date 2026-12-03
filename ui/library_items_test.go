@@ -73,7 +73,7 @@ func requireTag(t *testing.T, body, anchor string, attrs ...string) string {
 
 func TestDetailHeaderIsRadarrsHeroWithTheActionsInTheToolbar(t *testing.T) {
 	arrival := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
+		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
 		QualityProfileRef: "hd-bluray-web",
 	}
@@ -185,11 +185,11 @@ func TestArtistAndAuthorPagesListTheirChildrenInlineAndToggleARow(t *testing.T) 
 		).Build()
 	items := []projection.LibraryItem{
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "bjork"}, Kind: mediakind.Artist,
+			Ref: projection.Ref{Namespace: "default", Name: "bjork"}, Kind: mediakind.Artist,
 			Tab: projection.TabMusic, Title: "Björk", QualityProfileRef: "music-lossless", Monitored: true,
 		},
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "le-guin"}, Kind: mediakind.Author,
+			Ref: projection.Ref{Namespace: "default", Name: "le-guin"}, Kind: mediakind.Author,
 			Tab: projection.TabBooks, Title: "Ursula K. Le Guin", QualityProfileRef: "ebook", Monitored: true,
 		},
 	}

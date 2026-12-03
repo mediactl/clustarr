@@ -24,7 +24,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -46,7 +45,7 @@ func TestMusicCardsAreSquareAndTheRestPosters(t *testing.T) {
 		mediakind.Book:      "--ratio: 2/3",
 		mediakind.Comic:     "--ratio: 2/3",
 	} {
-		li := projection.LibraryItem{Kind: kind, Title: "X", Ref: types.NamespacedName{Namespace: "ns", Name: "x"}, Poster: "/art/x"}
+		li := projection.LibraryItem{Kind: kind, Title: "X", Ref: projection.Ref{Namespace: "ns", Name: "x"}, Poster: "/art/x"}
 		var buf bytes.Buffer
 		require.NoError(t, libraryCard(li).Render(context.Background(), &buf))
 		assert.Contains(t, buf.String(), want, "%s card", kind)

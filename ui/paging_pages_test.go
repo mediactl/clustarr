@@ -27,7 +27,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -47,7 +46,7 @@ func libraryFixture(n int) []projection.LibraryItem {
 	out := make([]projection.LibraryItem, n)
 	for i := range out {
 		out[i] = projection.LibraryItem{
-			Ref:   types.NamespacedName{Namespace: "default", Name: fmt.Sprintf("m-%03d", i)},
+			Ref:   projection.Ref{Namespace: "default", Name: fmt.Sprintf("m-%03d", i)},
 			Kind:  mediakind.Movie,
 			Tab:   projection.TabMovies,
 			Title: fmt.Sprintf("Movie %03d", i),
@@ -60,7 +59,7 @@ func unmatchedFixture(n int) []projection.UnmatchedEntry {
 	out := make([]projection.UnmatchedEntry, n)
 	for i := range out {
 		out[i] = projection.UnmatchedEntry{
-			ScanRef:    types.NamespacedName{Namespace: "default", Name: "scan"},
+			ScanRef:    projection.Ref{Namespace: "default", Name: "scan"},
 			RootFolder: "movies",
 			Path:       fmt.Sprintf("Unknown %03d/file.mkv", i),
 			Reason:     "no_match",

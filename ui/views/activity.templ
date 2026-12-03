@@ -26,9 +26,7 @@ import (
 	"strings"
 	"time"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/buttongroup"
@@ -58,7 +56,7 @@ type ActivityView struct {
 	// telemetry.
 	Active []DownloadView
 	// Clients are the DownloadClients, which the Downloads page heads.
-	Clients []downloadv1.DownloadClient
+	Clients []*pb.DownloadClient
 	// Tab is the tab asked for; Pages each list's page.
 	Tab   string
 	Pages map[string]ListPage
@@ -475,17 +473,17 @@ templ infoFact(label, value string) {
 // data-download (the entry id), data-phase and data-protocol (ruling R8):
 // tests assert on those attributes, not on visible copy.
 templ downloadRow(d DownloadView) {
-	{{ id := rowID(string(d.Row.OwnerKind), d.Row.Owner.Name, d.Row.Entry.ID) }}
+	{{ id := rowID(string(d.Row.OwnerKind), d.Row.Owner.Name, d.Row.Entry.GetId()) }}
 	{{ head, sub := headline(downloadTitle(d.Row), d.Row.OwnerKind) }}
 	@activityRow(activityRowView{
 		Attrs: templ.Attributes{
-			"data-download": d.Row.Entry.ID,
+			"data-download": d.Row.Entry.GetId(),
 			"data-rm-row":   true,
 			"data-rm-title": head,
-			"data-entry":    d.Row.Entry.UID,
+			"data-entry":    d.Row.Entry.GetUid(),
 			"data-owner":    string(d.Row.OwnerKind) + "/" + d.Row.Owner.Name,
-			"data-phase":    string(d.Row.Entry.Phase),
-			"data-protocol": string(d.Row.Entry.Release.Protocol),
+			"data-phase":    downloadPhaseWord(d.Row.Entry.GetPhase()),
+			"data-protocol": d.Row.Entry.GetProtocol(),
 		},
 		Title:      head,
 		Name:       downloadTitle(d.Row),
@@ -493,8 +491,8 @@ templ downloadRow(d DownloadView) {
 		Href:       ownerURL(d.Row),
 		Info:       downloadInfo("info-"+id, d),
 		Line:       downloadLine(d),
-		State:      stateBadge(downloadPhaseLabel(d.Row.Entry.Phase), downloadPhaseTone(d.Row.Entry.Phase)),
-		StateKey:   downloadPhaseLabel(d.Row.Entry.Phase),
+		State:      stateBadge(downloadPhaseLabel(d.Row.Entry.GetPhase()), downloadPhaseTone(d.Row.Entry.GetPhase())),
+		StateKey:   downloadPhaseLabel(d.Row.Entry.GetPhase()),
 		Actions:    downloadActions("actions-"+id, d.Row),
 		HasActions: true,
 	})
@@ -506,9 +504,9 @@ templ downloadRow(d DownloadView) {
 templ downloadLine(d DownloadView) {
 	{{ pct := downloadPercent(d) }}
 	switch  {
-		case failed(d.Row.Entry.Phase):
+		case failed(d.Row.Entry.GetPhase()):
 			@rowFailure(downloadFailureDetail(d.Row.Entry))
-		case pct >= 0 && transferring(d.Row.Entry.Phase):
+		case pct >= 0 && transferring(d.Row.Entry.GetPhase()):
 			@rowProgress(downloadDetail(d, time.Now()), pct)
 		default:
 			@rowDetail(downloadDetail(d, time.Now()))
@@ -516,9 +514,9 @@ templ downloadLine(d DownloadView) {
 }
 
 // transferring is a phase whose transfer has yet to finish.
-func transferring(phase commonv1.DownloadPhase) bool {
+func transferring(phase pb.DownloadPhase) bool {
 	switch phase {
-	case commonv1.DownloadPhaseDownloading, commonv1.DownloadPhaseQueued, commonv1.DownloadPhasePaused:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED, pb.DownloadPhase_DOWNLOAD_PHASE_PAUSED:
 		return true
 	}
 	return false
@@ -530,25 +528,25 @@ func transferring(phase commonv1.DownloadPhase) bool {
 func downloadDetail(d DownloadView, now time.Time) string {
 	e := d.Row.Entry
 	if pr := d.Progress; pr != nil {
-		switch e.Phase {
-		case commonv1.DownloadPhaseDownloading, commonv1.DownloadPhaseQueued, commonv1.DownloadPhasePaused:
+		switch e.GetPhase() {
+		case pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED, pb.DownloadPhase_DOWNLOAD_PHASE_PAUSED:
 			return downloadRate(d)
-		case commonv1.DownloadPhaseSeeding:
+		case pb.DownloadPhase_DOWNLOAD_PHASE_SEEDING:
 			return fmt.Sprintf("ratio %s · up %s/s", ratioString(pr.RatioMilli), formatBytes(pr.UpRateBytesPerSec))
 		}
 	}
-	if e.Import != nil {
-		return "import: " + downloadImportDetail(e.Import)
+	if e.GetImport() != nil {
+		return "import: " + downloadImportDetail(e.GetImport())
 	}
 	var parts []string
-	if e.Release.SizeBytes > 0 {
-		parts = append(parts, formatBytes(e.Release.SizeBytes))
+	if e.GetSizeBytes() > 0 {
+		parts = append(parts, formatBytes(e.GetSizeBytes()))
 	}
-	if e.Release.IndexerName != "" {
-		parts = append(parts, e.Release.IndexerName)
+	if e.GetIndexer() != "" {
+		parts = append(parts, e.GetIndexer())
 	}
-	if !e.GrabbedAt.IsZero() {
-		parts = append(parts, "grabbed "+sinceLabel(now.Sub(e.GrabbedAt.Time)))
+	if e.GetGrabbedAt() != nil {
+		parts = append(parts, "grabbed "+sinceLabel(now.Sub(e.GetGrabbedAt().AsTime())))
 	}
 	return joinDot(parts)
 }
@@ -577,31 +575,31 @@ templ downloadInfo(id string, d DownloadView) {
 			<dd class="min-w-0 wrap-anywhere">
 				<a class="underline underline-offset-4" href={ templ.SafeURL(ownerURL(d.Row)) }>{ string(d.Row.OwnerKind) + " " + d.Row.Owner.Name }</a>
 			</dd>
-			if e.Release.SizeBytes > 0 {
-				@infoFact("Size", formatBytes(e.Release.SizeBytes))
+			if e.GetSizeBytes() > 0 {
+				@infoFact("Size", formatBytes(e.GetSizeBytes()))
 			}
-			@infoFact("Indexer", e.Release.IndexerName)
+			@infoFact("Indexer", e.GetIndexer())
 			@infoFact("Client", clientLabel(e))
-			if !e.GrabbedAt.IsZero() {
-				@infoFact("Grabbed", joinDot(nonEmpty(sinceLabel(time.Since(e.GrabbedAt.Time)), string(e.GrabbedBy))))
+			if e.GetGrabbedAt() != nil {
+				@infoFact("Grabbed", joinDot(nonEmpty(sinceLabel(time.Since(e.GetGrabbedAt().AsTime())), e.GetGrabbedBy())))
 			}
 			if pr := d.Progress; pr != nil {
 				@infoFact("Transfer", fmt.Sprintf("down %s/s · up %s/s · ETA %s", formatBytes(pr.DownRateBytesPerSec), formatBytes(pr.UpRateBytesPerSec), formatETA(pr.ETASeconds)))
-				if e.Release.Protocol == commonv1.ProtocolTorrent {
+				if e.GetProtocol() == protocolTorrent {
 					@infoFact("Swarm", fmt.Sprintf("seeders %d · peers %d · ratio %s", pr.Seeders, pr.Peers, ratioString(pr.RatioMilli)))
 				}
 			}
-			if imp := e.Import; imp != nil {
+			if imp := e.GetImport(); imp != nil {
 				@infoFact("Import", downloadImportDetail(imp))
 			}
-			if failed(e.Phase) {
+			if failed(e.GetPhase()) {
 				<dt class="text-muted-foreground">Failure</dt>
 				<dd class="min-w-0 wrap-anywhere text-destructive">{ downloadFailureDetail(e) }</dd>
 			} else {
-				@infoFact("Note", e.Message)
+				@infoFact("Note", e.GetMessage())
 			}
 		}
-		if e.Import != nil {
+		if e.GetImport() != nil {
 			<a class="text-xs font-medium underline underline-offset-4" href={ templ.SafeURL(downloadURL(d.Row, "import")) }>Import detail</a>
 		}
 	}
@@ -611,15 +609,15 @@ templ downloadInfo(id string, d DownloadView) {
 // episodes its entry names in order ("S02E01"), a comic's issues ("#12"),
 // and for an item that is one file -- a movie, a book -- the item.
 func expectedFiles(r projection.DownloadRow) []string {
-	eps := slices.Clone(r.Entry.Episodes)
-	slices.SortFunc(eps, func(a, b catalogv1.EpisodeNumber) int {
-		return cmp.Or(cmp.Compare(a.Season, b.Season), cmp.Compare(a.Number, b.Number))
+	eps := slices.Clone(r.Entry.GetEpisodes())
+	slices.SortFunc(eps, func(a, b *pb.EpisodeNumber) int {
+		return cmp.Or(cmp.Compare(a.GetSeason(), b.GetSeason()), cmp.Compare(a.GetNumber(), b.GetNumber()))
 	})
-	out := make([]string, 0, len(eps)+len(r.Entry.Issues))
+	out := make([]string, 0, len(eps)+len(r.Entry.GetIssues()))
 	for _, e := range eps {
-		out = append(out, fmt.Sprintf("S%02dE%02d", e.Season, e.Number))
+		out = append(out, fmt.Sprintf("S%02dE%02d", e.GetSeason(), e.GetNumber()))
 	}
-	for _, n := range r.Entry.Issues {
+	for _, n := range r.Entry.GetIssues() {
 		out = append(out, "#"+n)
 	}
 	if len(out) == 0 {
@@ -638,12 +636,15 @@ func expectedLabel(files []string) string {
 
 // clientLabel is a grab's client and its protocol, once when the client
 // is named for it.
-func clientLabel(e catalogv1.DownloadEntry) string {
-	if e.Client == string(e.Release.Protocol) {
-		return e.Client
+func clientLabel(e *pb.Download) string {
+	if e.GetClient() == e.GetProtocol() {
+		return e.GetClient()
 	}
-	return joinDot(nonEmpty(e.Client, string(e.Release.Protocol)))
+	return joinDot(nonEmpty(e.GetClient(), e.GetProtocol()))
 }
+
+// protocolTorrent is a torrent grab's protocol, as its entry says it.
+const protocolTorrent = "torrent"
 
 // nonEmpty is parts without the empty ones.
 func nonEmpty(parts ...string) []string {
@@ -672,15 +673,15 @@ func downloadActionList(r projection.DownloadRow) []rowAction {
 	// round, 2026-11-28, as Monitor or Unmonitor): a running transfer
 	// pauses, a paused one resumes -- whether a person paused it or a
 	// health action held it, Resume clears both (handleDownloadAction).
-	switch r.Entry.Phase {
-	case commonv1.DownloadPhaseRemoving:
+	switch r.Entry.GetPhase() {
+	case pb.DownloadPhase_DOWNLOAD_PHASE_REMOVING:
 		return nil
-	case commonv1.DownloadPhasePaused:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_PAUSED:
 		out = append(out, rowAction{Action: "resume", Label: "Resume"})
-	case commonv1.DownloadPhaseQueued, commonv1.DownloadPhaseDownloading, commonv1.DownloadPhaseAssigned:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED, pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, pb.DownloadPhase_DOWNLOAD_PHASE_ASSIGNED:
 		out = append(out, rowAction{Action: "pause", Label: "Pause", Vals: `{"paused":"true"}`})
 	}
-	if r.Entry.Phase == commonv1.DownloadPhaseCompleted {
+	if r.Entry.GetPhase() == pb.DownloadPhase_DOWNLOAD_PHASE_COMPLETED {
 		out = append(out, rowAction{Action: "retry-import", Label: "Import Again", Vals: `{"override":"true"}`})
 	}
 	return append(out,
@@ -748,8 +749,8 @@ templ transcodeRow(r projection.TranscodeRow) {
 		Href:  r.ItemURL,
 		Info:  transcodeInfo("info-"+rowID("transcode", r.File.Name), r),
 		Line:  transcodeLine(r),
-		State:    stateBadge(string(r.Phase), stateTone(string(r.Phase))),
-		StateKey: string(r.Phase),
+		State:    stateBadge(r.Phase, stateTone(r.Phase)),
+		StateKey: r.Phase,
 	})
 }
 
@@ -758,7 +759,7 @@ templ transcodeLine(r projection.TranscodeRow) {
 	switch  {
 		case r.Percent >= 0:
 			@rowProgress(transcodeDetail(r), r.Percent)
-		case r.Phase == catalogv1.TranscodePhaseFailed:
+		case r.Phase == transcodeFailed:
 			@rowFailure(transcodeDetail(r))
 		default:
 			@rowDetail(transcodeDetail(r))

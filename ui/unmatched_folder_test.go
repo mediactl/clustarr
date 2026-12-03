@@ -110,7 +110,7 @@ func unmatchedFolderScans() []client.Object {
 // with Add New's create on the same client.
 func unmatchedServer(t *testing.T, c client.Client) *ui.Server {
 	t.Helper()
-	proj := projection.New(c, time.Hour)
+	proj := projection.New(dataOf(t, c, "media"), "media", time.Hour)
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	go func() { _ = proj.Run(ctx) }()

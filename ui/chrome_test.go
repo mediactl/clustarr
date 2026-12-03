@@ -28,7 +28,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -47,7 +46,7 @@ func letteredLibrary(n int) []projection.LibraryItem {
 	out := make([]projection.LibraryItem, n)
 	for i := range out {
 		out[i] = projection.LibraryItem{
-			Ref:   types.NamespacedName{Namespace: "default", Name: fmt.Sprintf("m-%03d", i)},
+			Ref:   projection.Ref{Namespace: "default", Name: fmt.Sprintf("m-%03d", i)},
 			Kind:  mediakind.Movie,
 			Tab:   projection.TabMovies,
 			Title: fmt.Sprintf("%c%03d", 'A'+i%26, i),

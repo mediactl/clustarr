@@ -24,11 +24,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -42,7 +42,7 @@ var filterNow = time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 
 func filterItem(name string) projection.LibraryItem {
 	return projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: name}, Title: name, Tab: projection.TabMovies,
+		Ref: projection.Ref{Namespace: "default", Name: name}, Title: name, Tab: projection.TabMovies,
 		Kind: mediakind.Movie,
 	}
 }
@@ -89,7 +89,7 @@ func TestConditionsMatchByTheirFieldsType(t *testing.T) {
 	li.AudioLanguages = []string{"en", "ja"}
 	li.SizeBytes = 4_500_000_000
 	li.RuntimeMinutes = 155
-	li.Ratings = []catalogv1.Rating{{Source: catalogv1.RatingSourceTMDB, ValueCentis: 780}}
+	li.Ratings = []*pb.Rating{{Source: "tmdb", ValueCentis: 780}}
 	li.Added = filterNow.AddDate(0, 0, -3)
 	li.DigitalRelease = filterNow.AddDate(0, 0, 10)
 	li.Path = "/data/movies/Dune (2021)"
@@ -274,7 +274,7 @@ func TestLibraryItemsCarryTheFilterFields(t *testing.T) {
 		},
 	}
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(movie, file, series).Build()
-	proj := projection.New(c, time.Hour)
+	proj := projectionOver(t, c, "default", time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = proj.Run(ctx) }()

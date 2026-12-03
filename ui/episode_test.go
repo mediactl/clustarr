@@ -123,7 +123,7 @@ func episodeFixture(t *testing.T) (*ui.Server, client.Client) {
 		episode(6, "", catalogv1.EpisodeStatus{}),
 	).WithIndex(&catalogv1.Episode{}, ui.EpisodeSeriesRefField, ui.IndexEpisodeBySeriesRef).Build()
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
+		Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
 		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: true,
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{

@@ -65,9 +65,7 @@ import (
 	"strings"
 	"time"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/buttongroup"
@@ -97,7 +95,7 @@ type ActivityView struct {
 	// telemetry.
 	Active []DownloadView
 	// Clients are the DownloadClients, which the Downloads page heads.
-	Clients []downloadv1.DownloadClient
+	Clients []*pb.DownloadClient
 	// Tab is the tab asked for; Pages each list's page.
 	Tab   string
 	Pages map[string]ListPage
@@ -147,7 +145,7 @@ func Activity(v ActivityView) templ.Component {
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(v.Title)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 77, Col: 39}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 75, Col: 39}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 			if templ_7745c5c3_Err != nil {
@@ -192,7 +190,7 @@ func Activity(v ActivityView) templ.Component {
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression("/activity/" + v.Section + "/list").Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 89, Col: 95}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 87, Col: 95}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 			if templ_7745c5c3_Err != nil {
@@ -205,7 +203,7 @@ func Activity(v ActivityView) templ.Component {
 			var templ_7745c5c3_Var5 string
 			templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(activityPollTrigger()).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 89, Col: 132}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 87, Col: 132}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 			if templ_7745c5c3_Err != nil {
@@ -293,7 +291,7 @@ func activityCard(v ActivityView, oob bool) templ.Component {
 		var templ_7745c5c3_Var8 string
 		templ_7745c5c3_Var8, templ_7745c5c3_Err = templruntime.NewAttributeExpression(v.Section).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 116, Col: 27}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 114, Col: 27}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var8)
 		if templ_7745c5c3_Err != nil {
@@ -353,7 +351,7 @@ func activityCard(v ActivityView, oob bool) templ.Component {
 						var templ_7745c5c3_Var12 string
 						templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(t.Label)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 125, Col: 15}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 123, Col: 15}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 						if templ_7745c5c3_Err != nil {
@@ -374,7 +372,7 @@ func activityCard(v ActivityView, oob bool) templ.Component {
 							var templ_7745c5c3_Var14 string
 							templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(t.figure())
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 127, Col: 19}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 125, Col: 19}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 							if templ_7745c5c3_Err != nil {
@@ -793,7 +791,7 @@ func activityList(list string, pg ListPage, name, line string, actions bool) tem
 				var templ_7745c5c3_Var27 string
 				templ_7745c5c3_Var27, templ_7745c5c3_Err = templruntime.NewAttributeExpression(list).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 284, Col: 121}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 282, Col: 121}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var27)
 				if templ_7745c5c3_Err != nil {
@@ -806,7 +804,7 @@ func activityList(list string, pg ListPage, name, line string, actions bool) tem
 				var templ_7745c5c3_Var28 string
 				templ_7745c5c3_Var28, templ_7745c5c3_Err = templruntime.NewAttributeExpression(strconv.Itoa(pg.Page)).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 284, Col: 167}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 282, Col: 167}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var28)
 				if templ_7745c5c3_Err != nil {
@@ -873,7 +871,7 @@ func activityList(list string, pg ListPage, name, line string, actions bool) tem
 			var templ_7745c5c3_Var31 string
 			templ_7745c5c3_Var31, templ_7745c5c3_Err = templ.JoinStringErrs(name)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 286, Col: 16}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 284, Col: 16}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var31))
 			if templ_7745c5c3_Err != nil {
@@ -886,7 +884,7 @@ func activityList(list string, pg ListPage, name, line string, actions bool) tem
 			var templ_7745c5c3_Var32 string
 			templ_7745c5c3_Var32, templ_7745c5c3_Err = templ.JoinStringErrs(line)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 287, Col: 16}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 285, Col: 16}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var32))
 			if templ_7745c5c3_Err != nil {
@@ -1012,7 +1010,7 @@ func activityRow(v activityRowView) templ.Component {
 		var templ_7745c5c3_Var36 string
 		templ_7745c5c3_Var36, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(v.Href)).ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 326, Col: 100}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 324, Col: 100}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var36)
 		if templ_7745c5c3_Err != nil {
@@ -1025,7 +1023,7 @@ func activityRow(v activityRowView) templ.Component {
 		var templ_7745c5c3_Var37 string
 		templ_7745c5c3_Var37, templ_7745c5c3_Err = templruntime.NewAttributeExpression(rowTooltip(v)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 326, Col: 124}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 324, Col: 124}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var37)
 		if templ_7745c5c3_Err != nil {
@@ -1038,7 +1036,7 @@ func activityRow(v activityRowView) templ.Component {
 		var templ_7745c5c3_Var38 string
 		templ_7745c5c3_Var38, templ_7745c5c3_Err = templ.JoinStringErrs(v.Title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 326, Col: 151}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 324, Col: 151}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var38))
 		if templ_7745c5c3_Err != nil {
@@ -1056,7 +1054,7 @@ func activityRow(v activityRowView) templ.Component {
 			var templ_7745c5c3_Var39 string
 			templ_7745c5c3_Var39, templ_7745c5c3_Err = templ.JoinStringErrs(v.Sub)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 328, Col: 86}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 326, Col: 86}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var39))
 			if templ_7745c5c3_Err != nil {
@@ -1245,7 +1243,7 @@ func stateBadge(label, tone string) templ.Component {
 			var templ_7745c5c3_Var44 string
 			templ_7745c5c3_Var44, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 405, Col: 9}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 403, Col: 9}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var44))
 			if templ_7745c5c3_Err != nil {
@@ -1302,7 +1300,7 @@ func rowFailure(text string) templ.Component {
 		var templ_7745c5c3_Var46 string
 		templ_7745c5c3_Var46, templ_7745c5c3_Err = templruntime.NewAttributeExpression(text).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 427, Col: 58}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 425, Col: 58}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var46)
 		if templ_7745c5c3_Err != nil {
@@ -1315,7 +1313,7 @@ func rowFailure(text string) templ.Component {
 		var templ_7745c5c3_Var47 string
 		templ_7745c5c3_Var47, templ_7745c5c3_Err = templ.JoinStringErrs(text)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 427, Col: 67}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 425, Col: 67}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var47))
 		if templ_7745c5c3_Err != nil {
@@ -1430,7 +1428,7 @@ func rowInfo(id, title string) templ.Component {
 						var templ_7745c5c3_Var54 string
 						templ_7745c5c3_Var54, templ_7745c5c3_Err = templ.JoinStringErrs(title)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 448, Col: 12}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 446, Col: 12}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var54))
 						if templ_7745c5c3_Err != nil {
@@ -1530,7 +1528,7 @@ func infoFact(label, value string) templ.Component {
 			var templ_7745c5c3_Var57 string
 			templ_7745c5c3_Var57, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 467, Col: 43}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 465, Col: 43}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var57))
 			if templ_7745c5c3_Err != nil {
@@ -1543,7 +1541,7 @@ func infoFact(label, value string) templ.Component {
 			var templ_7745c5c3_Var58 string
 			templ_7745c5c3_Var58, templ_7745c5c3_Err = templ.JoinStringErrs(value)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 468, Col: 43}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 466, Col: 43}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var58))
 			if templ_7745c5c3_Err != nil {
@@ -1580,17 +1578,17 @@ func downloadRow(d DownloadView) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		id := rowID(string(d.Row.OwnerKind), d.Row.Owner.Name, d.Row.Entry.ID)
+		id := rowID(string(d.Row.OwnerKind), d.Row.Owner.Name, d.Row.Entry.GetId())
 		head, sub := headline(downloadTitle(d.Row), d.Row.OwnerKind)
 		templ_7745c5c3_Err = activityRow(activityRowView{
 			Attrs: templ.Attributes{
-				"data-download": d.Row.Entry.ID,
+				"data-download": d.Row.Entry.GetId(),
 				"data-rm-row":   true,
 				"data-rm-title": head,
-				"data-entry":    d.Row.Entry.UID,
+				"data-entry":    d.Row.Entry.GetUid(),
 				"data-owner":    string(d.Row.OwnerKind) + "/" + d.Row.Owner.Name,
-				"data-phase":    string(d.Row.Entry.Phase),
-				"data-protocol": string(d.Row.Entry.Release.Protocol),
+				"data-phase":    downloadPhaseWord(d.Row.Entry.GetPhase()),
+				"data-protocol": d.Row.Entry.GetProtocol(),
 			},
 			Title:      head,
 			Name:       downloadTitle(d.Row),
@@ -1598,8 +1596,8 @@ func downloadRow(d DownloadView) templ.Component {
 			Href:       ownerURL(d.Row),
 			Info:       downloadInfo("info-"+id, d),
 			Line:       downloadLine(d),
-			State:      stateBadge(downloadPhaseLabel(d.Row.Entry.Phase), downloadPhaseTone(d.Row.Entry.Phase)),
-			StateKey:   downloadPhaseLabel(d.Row.Entry.Phase),
+			State:      stateBadge(downloadPhaseLabel(d.Row.Entry.GetPhase()), downloadPhaseTone(d.Row.Entry.GetPhase())),
+			StateKey:   downloadPhaseLabel(d.Row.Entry.GetPhase()),
 			Actions:    downloadActions("actions-"+id, d.Row),
 			HasActions: true,
 		}).Render(ctx, templ_7745c5c3_Buffer)
@@ -1632,12 +1630,12 @@ func downloadLine(d DownloadView) templ.Component {
 		ctx = templ.ClearChildren(ctx)
 		pct := downloadPercent(d)
 		switch {
-		case failed(d.Row.Entry.Phase):
+		case failed(d.Row.Entry.GetPhase()):
 			templ_7745c5c3_Err = rowFailure(downloadFailureDetail(d.Row.Entry)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-		case pct >= 0 && transferring(d.Row.Entry.Phase):
+		case pct >= 0 && transferring(d.Row.Entry.GetPhase()):
 			templ_7745c5c3_Err = rowProgress(downloadDetail(d, time.Now()), pct).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -1653,9 +1651,9 @@ func downloadLine(d DownloadView) templ.Component {
 }
 
 // transferring is a phase whose transfer has yet to finish.
-func transferring(phase commonv1.DownloadPhase) bool {
+func transferring(phase pb.DownloadPhase) bool {
 	switch phase {
-	case commonv1.DownloadPhaseDownloading, commonv1.DownloadPhaseQueued, commonv1.DownloadPhasePaused:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED, pb.DownloadPhase_DOWNLOAD_PHASE_PAUSED:
 		return true
 	}
 	return false
@@ -1667,25 +1665,25 @@ func transferring(phase commonv1.DownloadPhase) bool {
 func downloadDetail(d DownloadView, now time.Time) string {
 	e := d.Row.Entry
 	if pr := d.Progress; pr != nil {
-		switch e.Phase {
-		case commonv1.DownloadPhaseDownloading, commonv1.DownloadPhaseQueued, commonv1.DownloadPhasePaused:
+		switch e.GetPhase() {
+		case pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED, pb.DownloadPhase_DOWNLOAD_PHASE_PAUSED:
 			return downloadRate(d)
-		case commonv1.DownloadPhaseSeeding:
+		case pb.DownloadPhase_DOWNLOAD_PHASE_SEEDING:
 			return fmt.Sprintf("ratio %s · up %s/s", ratioString(pr.RatioMilli), formatBytes(pr.UpRateBytesPerSec))
 		}
 	}
-	if e.Import != nil {
-		return "import: " + downloadImportDetail(e.Import)
+	if e.GetImport() != nil {
+		return "import: " + downloadImportDetail(e.GetImport())
 	}
 	var parts []string
-	if e.Release.SizeBytes > 0 {
-		parts = append(parts, formatBytes(e.Release.SizeBytes))
+	if e.GetSizeBytes() > 0 {
+		parts = append(parts, formatBytes(e.GetSizeBytes()))
 	}
-	if e.Release.IndexerName != "" {
-		parts = append(parts, e.Release.IndexerName)
+	if e.GetIndexer() != "" {
+		parts = append(parts, e.GetIndexer())
 	}
-	if !e.GrabbedAt.IsZero() {
-		parts = append(parts, "grabbed "+sinceLabel(now.Sub(e.GrabbedAt.Time)))
+	if e.GetGrabbedAt() != nil {
+		parts = append(parts, "grabbed "+sinceLabel(now.Sub(e.GetGrabbedAt().AsTime())))
 	}
 	return joinDot(parts)
 }
@@ -1731,7 +1729,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 			var templ_7745c5c3_Var63 string
 			templ_7745c5c3_Var63, templ_7745c5c3_Err = templ.JoinStringErrs(expectedLabel(files))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 564, Col: 80}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 562, Col: 80}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var63))
 			if templ_7745c5c3_Err != nil {
@@ -1761,7 +1759,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 					var templ_7745c5c3_Var65 string
 					templ_7745c5c3_Var65, templ_7745c5c3_Err = templ.JoinStringErrs(name)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 569, Col: 13}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 567, Col: 13}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var65))
 					if templ_7745c5c3_Err != nil {
@@ -1801,7 +1799,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 				var templ_7745c5c3_Var67 string
 				templ_7745c5c3_Var67, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(ownerURL(d.Row))).ResolveURL(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 578, Col: 81}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 576, Col: 81}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var67)
 				if templ_7745c5c3_Err != nil {
@@ -1814,7 +1812,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 				var templ_7745c5c3_Var68 string
 				templ_7745c5c3_Var68, templ_7745c5c3_Err = templ.JoinStringErrs(string(d.Row.OwnerKind) + " " + d.Row.Owner.Name)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 578, Col: 134}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 576, Col: 134}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var68))
 				if templ_7745c5c3_Err != nil {
@@ -1824,8 +1822,8 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				if e.Release.SizeBytes > 0 {
-					templ_7745c5c3_Err = infoFact("Size", formatBytes(e.Release.SizeBytes)).Render(ctx, templ_7745c5c3_Buffer)
+				if e.GetSizeBytes() > 0 {
+					templ_7745c5c3_Err = infoFact("Size", formatBytes(e.GetSizeBytes())).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -1834,7 +1832,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = infoFact("Indexer", e.Release.IndexerName).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = infoFact("Indexer", e.GetIndexer()).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -1842,8 +1840,8 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				if !e.GrabbedAt.IsZero() {
-					templ_7745c5c3_Err = infoFact("Grabbed", joinDot(nonEmpty(sinceLabel(time.Since(e.GrabbedAt.Time)), string(e.GrabbedBy)))).Render(ctx, templ_7745c5c3_Buffer)
+				if e.GetGrabbedAt() != nil {
+					templ_7745c5c3_Err = infoFact("Grabbed", joinDot(nonEmpty(sinceLabel(time.Since(e.GetGrabbedAt().AsTime())), e.GetGrabbedBy()))).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -1857,7 +1855,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					if e.Release.Protocol == commonv1.ProtocolTorrent {
+					if e.GetProtocol() == protocolTorrent {
 						templ_7745c5c3_Err = infoFact("Swarm", fmt.Sprintf("seeders %d · peers %d · ratio %s", pr.Seeders, pr.Peers, ratioString(pr.RatioMilli))).Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
@@ -1868,7 +1866,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				if imp := e.Import; imp != nil {
+				if imp := e.GetImport(); imp != nil {
 					templ_7745c5c3_Err = infoFact("Import", downloadImportDetail(imp)).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
@@ -1878,7 +1876,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				if failed(e.Phase) {
+				if failed(e.GetPhase()) {
 					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 67, "<dt class=\"text-muted-foreground\">Failure</dt><dd class=\"min-w-0 wrap-anywhere text-destructive\">")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
@@ -1886,7 +1884,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 					var templ_7745c5c3_Var69 string
 					templ_7745c5c3_Var69, templ_7745c5c3_Err = templ.JoinStringErrs(downloadFailureDetail(e))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 599, Col: 81}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 597, Col: 81}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var69))
 					if templ_7745c5c3_Err != nil {
@@ -1897,7 +1895,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 						return templ_7745c5c3_Err
 					}
 				} else {
-					templ_7745c5c3_Err = infoFact("Note", e.Message).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = infoFact("Note", e.GetMessage()).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -1908,7 +1906,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if e.Import != nil {
+			if e.GetImport() != nil {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 69, "<a class=\"text-xs font-medium underline underline-offset-4\" href=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -1916,7 +1914,7 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 				var templ_7745c5c3_Var70 string
 				templ_7745c5c3_Var70, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(downloadURL(d.Row, "import"))).ResolveURL(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 605, Col: 113}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 603, Col: 113}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var70)
 				if templ_7745c5c3_Err != nil {
@@ -1941,15 +1939,15 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 // episodes its entry names in order ("S02E01"), a comic's issues ("#12"),
 // and for an item that is one file -- a movie, a book -- the item.
 func expectedFiles(r projection.DownloadRow) []string {
-	eps := slices.Clone(r.Entry.Episodes)
-	slices.SortFunc(eps, func(a, b catalogv1.EpisodeNumber) int {
-		return cmp.Or(cmp.Compare(a.Season, b.Season), cmp.Compare(a.Number, b.Number))
+	eps := slices.Clone(r.Entry.GetEpisodes())
+	slices.SortFunc(eps, func(a, b *pb.EpisodeNumber) int {
+		return cmp.Or(cmp.Compare(a.GetSeason(), b.GetSeason()), cmp.Compare(a.GetNumber(), b.GetNumber()))
 	})
-	out := make([]string, 0, len(eps)+len(r.Entry.Issues))
+	out := make([]string, 0, len(eps)+len(r.Entry.GetIssues()))
 	for _, e := range eps {
-		out = append(out, fmt.Sprintf("S%02dE%02d", e.Season, e.Number))
+		out = append(out, fmt.Sprintf("S%02dE%02d", e.GetSeason(), e.GetNumber()))
 	}
-	for _, n := range r.Entry.Issues {
+	for _, n := range r.Entry.GetIssues() {
 		out = append(out, "#"+n)
 	}
 	if len(out) == 0 {
@@ -1968,12 +1966,15 @@ func expectedLabel(files []string) string {
 
 // clientLabel is a grab's client and its protocol, once when the client
 // is named for it.
-func clientLabel(e catalogv1.DownloadEntry) string {
-	if e.Client == string(e.Release.Protocol) {
-		return e.Client
+func clientLabel(e *pb.Download) string {
+	if e.GetClient() == e.GetProtocol() {
+		return e.GetClient()
 	}
-	return joinDot(nonEmpty(e.Client, string(e.Release.Protocol)))
+	return joinDot(nonEmpty(e.GetClient(), e.GetProtocol()))
 }
+
+// protocolTorrent is a torrent grab's protocol, as its entry says it.
+const protocolTorrent = "torrent"
 
 // nonEmpty is parts without the empty ones.
 func nonEmpty(parts ...string) []string {
@@ -2002,15 +2003,15 @@ func downloadActionList(r projection.DownloadRow) []rowAction {
 	// round, 2026-11-28, as Monitor or Unmonitor): a running transfer
 	// pauses, a paused one resumes -- whether a person paused it or a
 	// health action held it, Resume clears both (handleDownloadAction).
-	switch r.Entry.Phase {
-	case commonv1.DownloadPhaseRemoving:
+	switch r.Entry.GetPhase() {
+	case pb.DownloadPhase_DOWNLOAD_PHASE_REMOVING:
 		return nil
-	case commonv1.DownloadPhasePaused:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_PAUSED:
 		out = append(out, rowAction{Action: "resume", Label: "Resume"})
-	case commonv1.DownloadPhaseQueued, commonv1.DownloadPhaseDownloading, commonv1.DownloadPhaseAssigned:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED, pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, pb.DownloadPhase_DOWNLOAD_PHASE_ASSIGNED:
 		out = append(out, rowAction{Action: "pause", Label: "Pause", Vals: `{"paused":"true"}`})
 	}
-	if r.Entry.Phase == commonv1.DownloadPhaseCompleted {
+	if r.Entry.GetPhase() == pb.DownloadPhase_DOWNLOAD_PHASE_COMPLETED {
 		out = append(out, rowAction{Action: "retry-import", Label: "Import Again", Vals: `{"override":"true"}`})
 	}
 	return append(out,
@@ -2094,7 +2095,7 @@ func downloadActions(id string, r projection.DownloadRow) templ.Component {
 						var templ_7745c5c3_Var75 string
 						templ_7745c5c3_Var75, templ_7745c5c3_Err = templ.JoinStringErrs(acts[0].Label)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 706, Col: 42}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 707, Col: 42}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var75))
 						if templ_7745c5c3_Err != nil {
@@ -2173,7 +2174,7 @@ func downloadActions(id string, r projection.DownloadRow) templ.Component {
 								var templ_7745c5c3_Var79 string
 								templ_7745c5c3_Var79, templ_7745c5c3_Err = templ.JoinStringErrs(a.Label)
 								if templ_7745c5c3_Err != nil {
-									return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 722, Col: 16}
+									return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 723, Col: 16}
 								}
 								_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var79))
 								if templ_7745c5c3_Err != nil {
@@ -2240,8 +2241,8 @@ func transcodeRow(r projection.TranscodeRow) templ.Component {
 			Href:     r.ItemURL,
 			Info:     transcodeInfo("info-"+rowID("transcode", r.File.Name), r),
 			Line:     transcodeLine(r),
-			State:    stateBadge(string(r.Phase), stateTone(string(r.Phase))),
-			StateKey: string(r.Phase),
+			State:    stateBadge(r.Phase, stateTone(r.Phase)),
+			StateKey: r.Phase,
 		}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
@@ -2274,7 +2275,7 @@ func transcodeLine(r projection.TranscodeRow) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-		case r.Phase == catalogv1.TranscodePhaseFailed:
+		case r.Phase == transcodeFailed:
 			templ_7745c5c3_Err = rowFailure(transcodeDetail(r)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -2508,7 +2509,7 @@ func fileInfo(id string, r projection.FileRow) templ.Component {
 					var templ_7745c5c3_Var90 string
 					templ_7745c5c3_Var90, templ_7745c5c3_Err = templ.JoinStringErrs(r.Message)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 821, Col: 66}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 822, Col: 66}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var90))
 					if templ_7745c5c3_Err != nil {

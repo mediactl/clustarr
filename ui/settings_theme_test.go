@@ -28,7 +28,6 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	indexv1 "github.com/mediactl/clustarr/api/index/v1alpha1"
@@ -136,10 +135,10 @@ func TestSettingsPagesUseComponentsOnTheTheme(t *testing.T) {
 func TestImportListsPageUsesComponentsOnTheTheme(t *testing.T) {
 	entries := []projection.ImportListEntry{
 		{
-			Ref: types.NamespacedName{Namespace: "media", Name: "watch"}, Enabled: true, SourceType: "trakt", SyncLevel: "logOnly", Kinds: []string{"movie"},
+			Ref: projection.Ref{Namespace: "media", Name: "watch"}, Enabled: true, SourceType: "trakt", SyncLevel: "logOnly", Kinds: []string{"movie"},
 			Auth: &projection.AuthView{State: "pending", UserCode: "AB12", VerificationURL: "https://trakt.tv/activate"}, LastError: "token expired",
 		},
-		{Ref: types.NamespacedName{Namespace: "media", Name: "off"}, SourceType: "plex"},
+		{Ref: projection.Ref{Namespace: "media", Name: "off"}, SourceType: "plex"},
 	}
 	for _, e := range [][]projection.ImportListEntry{entries, nil} {
 		srv := ui.NewServer(t.Context(), ui.Options{ImportLists: func(context.Context) []projection.ImportListEntry { return e }})

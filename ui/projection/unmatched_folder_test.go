@@ -80,7 +80,7 @@ func TestAFolderEntryCarriesTheKindItsRootAddsItAs(t *testing.T) {
 			catalogv1.UnmatchedFile{Path: "Heat (1995)", Reason: "no movie", Folder: true}),
 	).Build()
 
-	proj := projection.New(c, time.Hour)
+	proj := projectionOver(t, c, "media", time.Hour)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() { _ = proj.Run(ctx) }()

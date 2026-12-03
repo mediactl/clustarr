@@ -482,10 +482,23 @@ before any Secret is written -- on each create and update request. Secrets are
 JSON patch that tests that label first, never read; the manager is now the only writer
 of a Secret. Every object the service creates carries the caller's origin label and is
 refused a name the apiserver would refuse. No file under `ui/` calls a client's
-`Create`, `Patch` or `Delete` any more (`TestUINeverWrites` bans them everywhere). 46
-files are left on the ratchet. Left, in the order they depend on each other:
+`Create`, `Patch` or `Delete` any more (`TestUINeverWrites` bans them everywhere). 34
+files are left on the ratchet (after the projection, below). Left, in the order they depend on each other:
 
-- the projection (library, activity, dashboard). **Decided 2026-12-02: list-and-watch
+- the projection (library, activity, dashboard) -- **built 2026-12-02**: the round
+  reads `ui/mirror` (the items, files, scans, import lists and root folders), driven by
+  the mirror's changes; an unwatched mirror lists every round. Nothing read the
+  pipeline stages since the pipeline page went (2026-11-10), so they were not ported:
+  a card takes its kind, title and id from its item's message. What the pages read
+  that the messages lacked was added: a grab's uid, the episodes or issues it covers
+  and its import (`DownloadImport`); a file's uid, creation, probe hash, transcode plan
+  time, class and profile tag (a pre-phase result maps to SUCCEEDED), its markers'
+  fetch and analysis times and a subtitle's dispatch, last attempt and download times;
+  an item's generation and a condition's observed generation; the file an item names
+  (`state.file`). `--pipeline-history` is accepted and ignored until the chart stops
+  passing it (it does from this change). The ui is one namespace's: an item of another
+  is on no page. Left of the projection: `index.go` and `index_memo.go` (the Plex
+  provider's index), `library_view.go`'s phase words. The decision, as made: **list-and-watch
   in the ui**, not aggregate calls in the manager: the owner's ruling of that day keeps
   the manager's CPU for reconciling (500m stands, heavy work moves out), and the
   projection is a whole-catalogue computation every few seconds. `ui/mirror` (built,

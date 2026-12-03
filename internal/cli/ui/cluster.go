@@ -32,7 +32,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // buildCluster attempts to build ui's two seams onto the cluster -- the
@@ -160,26 +159,6 @@ func (w seenWrites) Update(ctx context.Context, obj client.Object, opts ...clien
 		w.view.Wrote(obj)
 	}
 	return nil
-}
-
-// buildProjection builds and starts Task D3-1's shared pipeline projection
-// loop (ui/projection.Projection) over reader and returns it so the caller
-// can wire every page's accessor and every stream's Subscribe* in
-// ui.Options to the same instance -- one list round feeding the initial
-// render of each page and every open SSE connection (design plan ruling R4).
-//
-// Starting it unconditionally, even over a nil reader, is safe: Projection
-// already treats a nil reader as "project nothing"
-// (ui/projection/projection.go), the same as ui.Options.Entries being unset
-// ever meant.
-func buildProjection(ctx context.Context, reader client.Reader, history int, opts ...projection.Option) *projection.Projection {
-	proj := projection.New(reader, projection.DefaultInterval, append([]projection.Option{projection.WithPipelineHistory(history)}, opts...)...)
-	go func() {
-		if err := proj.Run(ctx); err != nil && ctx.Err() == nil {
-			log.FromContext(ctx).WithName("ui").Error(err, "pipeline projection loop stopped")
-		}
-	}()
-	return proj
 }
 
 // buildData is the ui's connection to the manager's data service (ADR-0028)

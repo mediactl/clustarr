@@ -58,11 +58,12 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import (
 	"fmt"
+	"net"
+	"strconv"
+	"strings"
 	"time"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/card"
@@ -118,7 +119,7 @@ func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRec
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(downloadTitle(r))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 48, Col: 51}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 49, Col: 51}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 			if templ_7745c5c3_Err != nil {
@@ -131,7 +132,7 @@ func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRec
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(ownerURL(r))).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 50, Col: 57}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 51, Col: 57}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 			if templ_7745c5c3_Err != nil {
@@ -144,7 +145,7 @@ func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRec
 			var templ_7745c5c3_Var5 string
 			templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(string(r.OwnerKind) + " " + r.Owner.Name)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 50, Col: 102}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 51, Col: 102}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 			if templ_7745c5c3_Err != nil {
@@ -154,11 +155,11 @@ func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRec
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if imp := r.Entry.Import; imp != nil {
+			if imp := r.Entry.GetImport(); imp != nil {
 				var templ_7745c5c3_Var6 string
 				templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(" · import: " + downloadImportDetail(imp))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 52, Col: 48}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 53, Col: 48}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 				if templ_7745c5c3_Err != nil {
@@ -247,7 +248,7 @@ func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRec
 									var templ_7745c5c3_Var11 string
 									templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(rj.Text)
 									if templ_7745c5c3_Err != nil {
-										return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 67, Col: 44}
+										return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 68, Col: 44}
 									}
 									_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 									if templ_7745c5c3_Err != nil {
@@ -437,7 +438,7 @@ func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRec
 											var templ_7745c5c3_Var22 string
 											templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(f.Path)
 											if templ_7745c5c3_Err != nil {
-												return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 91, Col: 18}
+												return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 92, Col: 18}
 											}
 											_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
 											if templ_7745c5c3_Err != nil {
@@ -464,7 +465,7 @@ func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRec
 											var templ_7745c5c3_Var24 string
 											templ_7745c5c3_Var24, templ_7745c5c3_Err = templ.JoinStringErrs(f.Dest)
 											if templ_7745c5c3_Err != nil {
-												return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 94, Col: 18}
+												return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 95, Col: 18}
 											}
 											_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var24))
 											if templ_7745c5c3_Err != nil {
@@ -496,7 +497,7 @@ func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRec
 												var templ_7745c5c3_Var26 string
 												templ_7745c5c3_Var26, templ_7745c5c3_Err = templ.JoinStringErrs(rj.Text)
 												if templ_7745c5c3_Err != nil {
-													return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 98, Col: 25}
+													return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 99, Col: 25}
 												}
 												_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var26))
 												if templ_7745c5c3_Err != nil {
@@ -612,7 +613,7 @@ func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRec
 								var templ_7745c5c3_Var31 string
 								templ_7745c5c3_Var31, templ_7745c5c3_Err = templ.JoinStringErrs("refused: " + execute.Execute.Refused + " " + execute.Failure)
 								if templ_7745c5c3_Err != nil {
-									return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 116, Col: 70}
+									return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 117, Col: 70}
 								}
 								_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var31))
 								if templ_7745c5c3_Err != nil {
@@ -695,7 +696,7 @@ func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRec
 											var templ_7745c5c3_Var37 string
 											templ_7745c5c3_Var37, templ_7745c5c3_Err = templ.JoinStringErrs(f.Dest)
 											if templ_7745c5c3_Err != nil {
-												return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 126, Col: 18}
+												return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 127, Col: 18}
 											}
 											_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var37))
 											if templ_7745c5c3_Err != nil {
@@ -752,7 +753,7 @@ func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRec
 // downloadClientsSection renders the DownloadClient summary cards named in
 // the D3 plan's Task D3-2 bullet: "A DownloadClient section: protocol,
 // enabled, status.engine, active/queued/seeding counts, free bytes."
-func downloadClientsSection(clients []downloadv1.DownloadClient) templ.Component {
+func downloadClientsSection(clients []*pb.DownloadClient) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -804,7 +805,7 @@ func downloadClientsSection(clients []downloadv1.DownloadClient) templ.Component
 // downloadClientCard renders one DownloadClient as an item: name, the
 // counts and free space, and only what is out of the ordinary: "Off" when
 // disabled, the engine when it is short of ready.
-func downloadClientCard(c downloadv1.DownloadClient) templ.Component {
+func downloadClientCard(c *pb.DownloadClient) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -858,9 +859,9 @@ func downloadClientCard(c downloadv1.DownloadClient) templ.Component {
 					}
 					ctx = templ.InitializeContext(ctx)
 					var templ_7745c5c3_Var44 string
-					templ_7745c5c3_Var44, templ_7745c5c3_Err = templ.JoinStringErrs(c.Name)
+					templ_7745c5c3_Var44, templ_7745c5c3_Err = templ.JoinStringErrs(c.GetId())
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 164, Col: 12}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 165, Col: 15}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var44))
 					if templ_7745c5c3_Err != nil {
@@ -872,33 +873,38 @@ func downloadClientCard(c downloadv1.DownloadClient) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, " <dl data-client-stats class=\"mt-2 flex flex-wrap gap-x-6 gap-y-2\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, " ")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = clientStat("Active", fmt.Sprint(c.Status.Active)).Render(ctx, templ_7745c5c3_Buffer)
+				st := c.GetState()
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "<dl data-client-stats class=\"mt-2 flex flex-wrap gap-x-6 gap-y-2\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = clientStat("Queued", fmt.Sprint(c.Status.Queued)).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = clientStat("Active", fmt.Sprint(st.GetActive())).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				if c.Spec.Protocol == commonv1.ProtocolTorrent {
-					templ_7745c5c3_Err = clientStat("Seeding", fmt.Sprint(c.Status.Seeding)).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = clientStat("Queued", fmt.Sprint(st.GetQueued())).Render(ctx, templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				if c.GetProtocol() == pb.Protocol_PROTOCOL_TORRENT {
+					templ_7745c5c3_Err = clientStat("Seeding", fmt.Sprint(st.GetSeeding())).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 				}
-				templ_7745c5c3_Err = clientStat("Free", formatBytes(c.Status.FreeBytes)).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = clientStat("Free", formatBytes(st.GetFreeBytes())).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</dl>  ")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "</dl>  ")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				if e := c.Status.Engine; e != nil && e.ReadyReplicas < e.Replicas {
+				if e := st.GetEngine(); e != nil && e.GetReadyReplicas() < e.GetReplicas() {
 					templ_7745c5c3_Var45 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 						templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 						templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
@@ -911,20 +917,20 @@ func downloadClientCard(c downloadv1.DownloadClient) templ.Component {
 							}()
 						}
 						ctx = templ.InitializeContext(ctx)
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<span data-source-state=\"held\">")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<span data-source-state=\"held\">")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
 						var templ_7745c5c3_Var46 string
-						templ_7745c5c3_Var46, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("Engine %d of %d ready", e.ReadyReplicas, e.Replicas))
+						templ_7745c5c3_Var46, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("Engine %d of %d ready", e.GetReadyReplicas(), e.GetReplicas()))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 179, Col: 103}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 181, Col: 113}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var46))
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</span>")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</span>")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
@@ -935,7 +941,7 @@ func downloadClientCard(c downloadv1.DownloadClient) templ.Component {
 						return templ_7745c5c3_Err
 					}
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, " ")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, " ")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -955,7 +961,7 @@ func downloadClientCard(c downloadv1.DownloadClient) templ.Component {
 						var templ_7745c5c3_Var48 string
 						templ_7745c5c3_Var48, templ_7745c5c3_Err = templ.JoinStringErrs(via)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 184, Col: 10}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 186, Col: 10}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var48))
 						if templ_7745c5c3_Err != nil {
@@ -999,7 +1005,7 @@ func downloadClientCard(c downloadv1.DownloadClient) templ.Component {
 							}()
 						}
 						ctx = templ.InitializeContext(ctx)
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "Off")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "Off")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
@@ -1022,8 +1028,8 @@ func downloadClientCard(c downloadv1.DownloadClient) templ.Component {
 			Variant: item.VariantOutline,
 			Class:   "flex-nowrap items-start",
 			Attributes: templ.Attributes{
-				"data-client":   c.Name,
-				"data-protocol": string(c.Spec.Protocol),
+				"data-client":   c.GetId(),
+				"data-protocol": strings.ToLower(projection.Word(c.GetProtocol())),
 			},
 		}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var41), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
@@ -1051,33 +1057,33 @@ func clientStat(label, value string) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "<div class=\"flex min-w-0 flex-col\"><dd class=\"order-1 text-title-3 font-semibold whitespace-nowrap text-label-1 tabular-nums\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "<div class=\"flex min-w-0 flex-col\"><dd class=\"order-1 text-title-3 font-semibold whitespace-nowrap text-label-1 tabular-nums\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var52 string
 		templ_7745c5c3_Var52, templ_7745c5c3_Err = templ.JoinStringErrs(value)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 201, Col: 100}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 203, Col: 100}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var52))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</dd><dt class=\"order-2 text-footnote text-label-2\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</dd><dt class=\"order-2 text-footnote text-label-2\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var53 string
 		templ_7745c5c3_Var53, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 202, Col: 56}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/downloads.templ`, Line: 204, Col: 56}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var53))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</dt></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "</dt></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1087,10 +1093,10 @@ func clientStat(label, value string) templ.Component {
 
 // downloadTitle is the entry's release title, else its id.
 func downloadTitle(r projection.DownloadRow) string {
-	if r.Entry.Release.Title != "" {
-		return r.Entry.Release.Title
+	if r.Entry.GetTitle() != "" {
+		return r.Entry.GetTitle()
 	}
-	return r.Entry.ID
+	return r.Entry.GetId()
 }
 
 // ownerURL is the owner's library page.
@@ -1100,7 +1106,7 @@ func ownerURL(r projection.DownloadRow) string {
 
 // downloadURL is one of an entry's routes under /downloads.
 func downloadURL(r projection.DownloadRow, action string) string {
-	return "/downloads/" + r.Owner.Namespace + "/" + string(r.OwnerKind) + "/" + r.Owner.Name + "/" + r.Entry.ID + "/" + action
+	return "/downloads/" + r.Owner.Namespace + "/" + string(r.OwnerKind) + "/" + r.Owner.Name + "/" + r.Entry.GetId() + "/" + action
 }
 
 // downloadActionAttrs are a posting entry action's htmx attributes.
@@ -1138,29 +1144,33 @@ func downloadActionAttrs(r projection.DownloadRow, action, label, vals string) t
 }
 
 // downloadPhaseLabel renders the entry's phase, "unset" for a fresh entry.
-func downloadPhaseLabel(phase commonv1.DownloadPhase) string {
-	if phase == "" {
-		return "unset"
+func downloadPhaseLabel(phase pb.DownloadPhase) string {
+	if w := projection.Word(phase); w != "" {
+		return w
 	}
-	return string(phase)
+	return "unset"
 }
 
+// downloadPhaseWord is the entry's phase as the manager writes it, ""
+// for a fresh entry: what a row's data-phase carries.
+func downloadPhaseWord(phase pb.DownloadPhase) string { return projection.Word(phase) }
+
 // failed reports a phase whose row shows its failure.
-func failed(phase commonv1.DownloadPhase) bool {
-	return phase == commonv1.DownloadPhaseFailed || phase == commonv1.DownloadPhaseBlocklisted
+func failed(phase pb.DownloadPhase) bool {
+	return phase == pb.DownloadPhase_DOWNLOAD_PHASE_FAILED || phase == pb.DownloadPhase_DOWNLOAD_PHASE_BLOCKLISTED
 }
 
 // downloadPhaseTone is a phase badge's colour, grouped by what the phase
 // means rather than its name, so an unlisted phase still renders sensibly.
-func downloadPhaseTone(phase commonv1.DownloadPhase) string {
+func downloadPhaseTone(phase pb.DownloadPhase) string {
 	switch phase {
-	case commonv1.DownloadPhaseFailed:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_FAILED:
 		return "bg-red-500/20 text-red-300"
-	case commonv1.DownloadPhaseBlocklisted:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_BLOCKLISTED:
 		return "bg-amber-500/20 text-amber-300"
-	case commonv1.DownloadPhaseCompleted, commonv1.DownloadPhaseSeeding, commonv1.DownloadPhaseImported:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_COMPLETED, pb.DownloadPhase_DOWNLOAD_PHASE_SEEDING, pb.DownloadPhase_DOWNLOAD_PHASE_IMPORTED:
 		return "bg-emerald-500/20 text-emerald-300"
-	case "":
+	case pb.DownloadPhase_DOWNLOAD_PHASE_UNSPECIFIED:
 		return "bg-slate-500/20 text-slate-300"
 	default:
 		return "bg-sky-500/20 text-sky-300"
@@ -1170,13 +1180,13 @@ func downloadPhaseTone(phase commonv1.DownloadPhase) string {
 // downloadPercent is the progress bar's percentage, or -1 (no bar): the
 // transfer's telemetry while it moves, 100 once fetched.
 func downloadPercent(d DownloadView) int32 {
-	switch d.Row.Entry.Phase {
-	case commonv1.DownloadPhaseDownloading, commonv1.DownloadPhasePaused, commonv1.DownloadPhaseQueued:
+	switch d.Row.Entry.GetPhase() {
+	case pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, pb.DownloadPhase_DOWNLOAD_PHASE_PAUSED, pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED:
 		if d.Progress != nil {
 			return d.Progress.PercentMilli / 1000
 		}
 		return -1
-	case commonv1.DownloadPhaseCompleted, commonv1.DownloadPhaseSeeding, commonv1.DownloadPhaseImported:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_COMPLETED, pb.DownloadPhase_DOWNLOAD_PHASE_SEEDING, pb.DownloadPhase_DOWNLOAD_PHASE_IMPORTED:
 		return 100
 	default:
 		return -1
@@ -1184,25 +1194,25 @@ func downloadPercent(d DownloadView) int32 {
 }
 
 // downloadImportDetail renders an entry's import summary.
-func downloadImportDetail(imp *catalogv1.DownloadImportSummary) string {
-	state := string(imp.Phase)
+func downloadImportDetail(imp *pb.DownloadImport) string {
+	state := strings.ToLower(projection.Word(imp.GetPhase()))
 	if state == "" {
 		state = "unset"
 	}
-	if imp.Message != "" {
-		return fmt.Sprintf("%s (%s)", state, imp.Message)
+	if imp.GetMessage() != "" {
+		return fmt.Sprintf("%s (%s)", state, imp.GetMessage())
 	}
 	return state
 }
 
 // downloadFailureDetail explains a Failed or Blocklisted entry: its
 // message, else its failure reason, else a fixed line.
-func downloadFailureDetail(e catalogv1.DownloadEntry) string {
-	if e.Message != "" {
-		return e.Message
+func downloadFailureDetail(e *pb.Download) string {
+	if e.GetMessage() != "" {
+		return e.GetMessage()
 	}
-	if e.FailureReason != "" {
-		return string(e.FailureReason)
+	if e.GetFailureReason() != "" {
+		return e.GetFailureReason()
 	}
 	return "no failure detail reported"
 }
@@ -1254,22 +1264,23 @@ func formatETA(seconds int64) string {
 // clientProxyLabel names a torrent client's proxy, "via SOCKS5 host:port",
 // with "(UDP)" when the DHT, uTP and UDP trackers go through it too; "" for
 // a client without one.
-func clientProxyLabel(c downloadv1.DownloadClient) string {
-	if c.Spec.Torrent == nil || c.Spec.Torrent.Proxy == nil {
+func clientProxyLabel(c *pb.DownloadClient) string {
+	p := c.GetTorrent().GetProxy()
+	if p == nil {
 		return ""
 	}
-	p := c.Spec.Torrent.Proxy
-	label := "via SOCKS5 " + p.Address()
-	if p.PeerConnectionsOrDefault() && p.UDPOrDefault() {
+	label := "via SOCKS5 " + net.JoinHostPort(p.GetHost(), strconv.Itoa(int(p.GetPort())))
+	// Peer connections and UDP go through the proxy unless set off.
+	if (p.PeerConnections == nil || p.GetPeerConnections()) && (p.Udp == nil || p.GetUdp()) {
 		label += " (UDP)"
 	}
 	return label
 }
 
-// clientEnabled reports spec.enabled, defaulting to true for a nil pointer
-// per DownloadClientSpec's +kubebuilder:default=true.
-func clientEnabled(c downloadv1.DownloadClient) bool {
-	return c.Spec.Enabled == nil || *c.Spec.Enabled
+// clientEnabled reports a client's enabled setting, on when unset as its
+// default is.
+func clientEnabled(c *pb.DownloadClient) bool {
+	return c.Enabled == nil || c.GetEnabled()
 }
 
 var _ = templruntime.GeneratedTemplate

@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
@@ -40,7 +41,7 @@ import (
 // handleLibrary renders a tab's Library page from the current library
 // projection returned by Options.Library, in the view its query names
 // (libraryView), plus the toolbar's single "Rescan", live when a
-// RootFolder of the tab's kinds exists (listRootFolders, narrowed by
+// root folder of the tab's kinds exists (rootFoldersOf, narrowed by
 // rootFoldersFor).
 func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	tab, ok := projection.ParseTab(r.PathValue("tab"))
@@ -56,7 +57,7 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	if view.Sort == projection.SortTitle && !view.Desc {
 		bar = jumps(items)
 	}
-	every := s.listRootFolders(r.Context())
+	every := s.rootFoldersOf(r.Context(), pb.RootFolderKind_ROOT_FOLDER_KIND_UNSPECIFIED)
 	rootFolders := rootFoldersFor(every, tab)
 	// Not preloadable: only the sidebar opens a tab, and its rows are
 	// fetched and kept by the page (ui/static/navcache.js), not the HTTP

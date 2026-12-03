@@ -23,7 +23,6 @@ import (
 	"strings"
 	"time"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/card"
 	"github.com/mediactl/clustarr/ui/components/chart"
@@ -149,6 +148,14 @@ func (v DashboardChartsView) Has(section string) bool {
 // charts, and two hidden pollers refresh them: every SummaryRefresh the
 // live groups, every ChartsRefresh and at a range pick the chart groups,
 // each answered out of band so one request serves every section.
+
+// The transcode phases a row is drawn by, as their words.
+const (
+	transcodeRunning  = "Running"
+	transcodeSwapping = "Swapping"
+	transcodeFailed   = "Failed"
+)
+
 templ Dashboard(v DashboardView) {
 	@Layout("Dashboard") {
 		// The title stands off the content by 2rem on a laptop or wider,
@@ -575,7 +582,7 @@ func rowViews(rows []projection.DownloadRow) []DownloadView {
 
 // dashboardDownload is one grab entry.
 templ dashboardDownload(d DownloadView) {
-	<div class="min-w-0 space-y-1" data-download={ d.Row.Entry.ID } data-phase={ string(d.Row.Entry.Phase) }>
+	<div class="min-w-0 space-y-1" data-download={ d.Row.Entry.GetId() } data-phase={ downloadPhaseWord(d.Row.Entry.GetPhase()) }>
 		<div class="flex items-start justify-between gap-2">
 			{{ head, sub := headline(downloadTitle(d.Row), d.Row.OwnerKind) }}
 			<span class="flex min-w-0 flex-col">
@@ -585,8 +592,8 @@ templ dashboardDownload(d DownloadView) {
 				}
 			</span>
 			<div class="flex flex-none gap-1">
-				@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: downloadPhaseTone(d.Row.Entry.Phase)}) {
-					{ downloadPhaseLabel(d.Row.Entry.Phase) }
+				@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: downloadPhaseTone(d.Row.Entry.GetPhase())}) {
+					{ downloadPhaseLabel(d.Row.Entry.GetPhase()) }
 				}
 			</div>
 		</div>
@@ -596,7 +603,7 @@ templ dashboardDownload(d DownloadView) {
 		} else if detail := downloadRate(d); detail != "" {
 			@rowDetail(detail)
 		}
-		if failed(d.Row.Entry.Phase) {
+		if failed(d.Row.Entry.GetPhase()) {
 			<div class="truncate text-xs text-destructive" title={ downloadFailureDetail(d.Row.Entry) }>{ downloadFailureDetail(d.Row.Entry) }</div>
 		}
 	</div>
@@ -604,7 +611,7 @@ templ dashboardDownload(d DownloadView) {
 
 // dashboardTranscode is one MediaFile's transcode.
 templ dashboardTranscode(r projection.TranscodeRow) {
-	<div class="min-w-0 space-y-1" data-transcode={ r.File.Name } data-phase={ string(r.Phase) }>
+	<div class="min-w-0 space-y-1" data-transcode={ r.File.Name } data-phase={ r.Phase }>
 		<div class="flex items-start justify-between gap-2">
 			{{ head, sub := headline(r.Name, "") }}
 			<span class="flex min-w-0 flex-col">
@@ -657,7 +664,7 @@ func downloadRate(d DownloadView) string {
 // runs on and its age.
 func transcodeDetail(r projection.TranscodeRow) string {
 	var parts []string
-	running := r.Phase == catalogv1.TranscodePhaseRunning || r.Phase == catalogv1.TranscodePhaseSwapping
+	running := r.Phase == transcodeRunning || r.Phase == transcodeSwapping
 	switch {
 	case running && r.Plan != "":
 		// A running transcode's message carries its dispatch's attempt id;

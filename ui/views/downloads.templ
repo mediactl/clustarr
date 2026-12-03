@@ -19,11 +19,12 @@ package views
 
 import (
 	"fmt"
+	"net"
+	"strconv"
+	"strings"
 	"time"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/card"
@@ -48,7 +49,7 @@ templ DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRe
 		<h1 class="mb-2 wrap-anywhere">{ downloadTitle(r) }</h1>
 		<p class="mb-4 text-sm text-muted-foreground">
 			<a class="underline" href={ templ.SafeURL(ownerURL(r)) }>{ string(r.OwnerKind) + " " + r.Owner.Name }</a>
-			if imp := r.Entry.Import; imp != nil {
+			if imp := r.Entry.GetImport(); imp != nil {
 				{ " · import: " + downloadImportDetail(imp) }
 			}
 		</p>
@@ -138,7 +139,7 @@ templ DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRe
 // downloadClientsSection renders the DownloadClient summary cards named in
 // the D3 plan's Task D3-2 bullet: "A DownloadClient section: protocol,
 // enabled, status.engine, active/queued/seeding counts, free bytes."
-templ downloadClientsSection(clients []downloadv1.DownloadClient) {
+templ downloadClientsSection(clients []*pb.DownloadClient) {
 	<h2 data-section-header>Clients</h2>
 	@item.Group(item.GroupProps{Class: "mb-6 grid gap-3 sm:grid-cols-2"}) {
 		for _, c := range clients {
@@ -150,33 +151,34 @@ templ downloadClientsSection(clients []downloadv1.DownloadClient) {
 // downloadClientCard renders one DownloadClient as an item: name, the
 // counts and free space, and only what is out of the ordinary: "Off" when
 // disabled, the engine when it is short of ready.
-templ downloadClientCard(c downloadv1.DownloadClient) {
+templ downloadClientCard(c *pb.DownloadClient) {
 	@item.Item(item.Props{
 		Variant: item.VariantOutline,
 		Class:   "flex-nowrap items-start",
 		Attributes: templ.Attributes{
-			"data-client":   c.Name,
-			"data-protocol": string(c.Spec.Protocol),
+			"data-client":   c.GetId(),
+			"data-protocol": strings.ToLower(projection.Word(c.GetProtocol())),
 		},
 	}) {
 		@item.Content() {
 			@item.Title(item.TitleProps{Class: "text-headline font-semibold"}) {
-				{ c.Name }
+				{ c.GetId() }
 			}
 			// The stat strip (2026-11-28): a value over its label, aligned.
+			{{ st := c.GetState() }}
 			<dl data-client-stats class="mt-2 flex flex-wrap gap-x-6 gap-y-2">
-				@clientStat("Active", fmt.Sprint(c.Status.Active))
-				@clientStat("Queued", fmt.Sprint(c.Status.Queued))
-				if c.Spec.Protocol == commonv1.ProtocolTorrent {
-					@clientStat("Seeding", fmt.Sprint(c.Status.Seeding))
+				@clientStat("Active", fmt.Sprint(st.GetActive()))
+				@clientStat("Queued", fmt.Sprint(st.GetQueued()))
+				if c.GetProtocol() == pb.Protocol_PROTOCOL_TORRENT {
+					@clientStat("Seeding", fmt.Sprint(st.GetSeeding()))
 				}
-				@clientStat("Free", formatBytes(c.Status.FreeBytes))
+				@clientStat("Free", formatBytes(st.GetFreeBytes()))
 			</dl>
 			// The engine is said only when it is short of ready: the normal
 			// state goes unsaid (the designer's round 5).
-			if e := c.Status.Engine; e != nil && e.ReadyReplicas < e.Replicas {
+			if e := st.GetEngine(); e != nil && e.GetReadyReplicas() < e.GetReplicas() {
 				@item.Description() {
-					<span data-source-state="held">{ fmt.Sprintf("Engine %d of %d ready", e.ReadyReplicas, e.Replicas) }</span>
+					<span data-source-state="held">{ fmt.Sprintf("Engine %d of %d ready", e.GetReadyReplicas(), e.GetReplicas()) }</span>
 				}
 			}
 			if via := clientProxyLabel(c); via != "" {
@@ -205,10 +207,10 @@ templ clientStat(label, value string) {
 
 // downloadTitle is the entry's release title, else its id.
 func downloadTitle(r projection.DownloadRow) string {
-	if r.Entry.Release.Title != "" {
-		return r.Entry.Release.Title
+	if r.Entry.GetTitle() != "" {
+		return r.Entry.GetTitle()
 	}
-	return r.Entry.ID
+	return r.Entry.GetId()
 }
 
 // ownerURL is the owner's library page.
@@ -218,7 +220,7 @@ func ownerURL(r projection.DownloadRow) string {
 
 // downloadURL is one of an entry's routes under /downloads.
 func downloadURL(r projection.DownloadRow, action string) string {
-	return "/downloads/" + r.Owner.Namespace + "/" + string(r.OwnerKind) + "/" + r.Owner.Name + "/" + r.Entry.ID + "/" + action
+	return "/downloads/" + r.Owner.Namespace + "/" + string(r.OwnerKind) + "/" + r.Owner.Name + "/" + r.Entry.GetId() + "/" + action
 }
 
 // downloadActionAttrs are a posting entry action's htmx attributes.
@@ -256,29 +258,33 @@ func downloadActionAttrs(r projection.DownloadRow, action, label, vals string) t
 }
 
 // downloadPhaseLabel renders the entry's phase, "unset" for a fresh entry.
-func downloadPhaseLabel(phase commonv1.DownloadPhase) string {
-	if phase == "" {
-		return "unset"
+func downloadPhaseLabel(phase pb.DownloadPhase) string {
+	if w := projection.Word(phase); w != "" {
+		return w
 	}
-	return string(phase)
+	return "unset"
 }
 
+// downloadPhaseWord is the entry's phase as the manager writes it, ""
+// for a fresh entry: what a row's data-phase carries.
+func downloadPhaseWord(phase pb.DownloadPhase) string { return projection.Word(phase) }
+
 // failed reports a phase whose row shows its failure.
-func failed(phase commonv1.DownloadPhase) bool {
-	return phase == commonv1.DownloadPhaseFailed || phase == commonv1.DownloadPhaseBlocklisted
+func failed(phase pb.DownloadPhase) bool {
+	return phase == pb.DownloadPhase_DOWNLOAD_PHASE_FAILED || phase == pb.DownloadPhase_DOWNLOAD_PHASE_BLOCKLISTED
 }
 
 // downloadPhaseTone is a phase badge's colour, grouped by what the phase
 // means rather than its name, so an unlisted phase still renders sensibly.
-func downloadPhaseTone(phase commonv1.DownloadPhase) string {
+func downloadPhaseTone(phase pb.DownloadPhase) string {
 	switch phase {
-	case commonv1.DownloadPhaseFailed:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_FAILED:
 		return "bg-red-500/20 text-red-300"
-	case commonv1.DownloadPhaseBlocklisted:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_BLOCKLISTED:
 		return "bg-amber-500/20 text-amber-300"
-	case commonv1.DownloadPhaseCompleted, commonv1.DownloadPhaseSeeding, commonv1.DownloadPhaseImported:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_COMPLETED, pb.DownloadPhase_DOWNLOAD_PHASE_SEEDING, pb.DownloadPhase_DOWNLOAD_PHASE_IMPORTED:
 		return "bg-emerald-500/20 text-emerald-300"
-	case "":
+	case pb.DownloadPhase_DOWNLOAD_PHASE_UNSPECIFIED:
 		return "bg-slate-500/20 text-slate-300"
 	default:
 		return "bg-sky-500/20 text-sky-300"
@@ -288,13 +294,13 @@ func downloadPhaseTone(phase commonv1.DownloadPhase) string {
 // downloadPercent is the progress bar's percentage, or -1 (no bar): the
 // transfer's telemetry while it moves, 100 once fetched.
 func downloadPercent(d DownloadView) int32 {
-	switch d.Row.Entry.Phase {
-	case commonv1.DownloadPhaseDownloading, commonv1.DownloadPhasePaused, commonv1.DownloadPhaseQueued:
+	switch d.Row.Entry.GetPhase() {
+	case pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, pb.DownloadPhase_DOWNLOAD_PHASE_PAUSED, pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED:
 		if d.Progress != nil {
 			return d.Progress.PercentMilli / 1000
 		}
 		return -1
-	case commonv1.DownloadPhaseCompleted, commonv1.DownloadPhaseSeeding, commonv1.DownloadPhaseImported:
+	case pb.DownloadPhase_DOWNLOAD_PHASE_COMPLETED, pb.DownloadPhase_DOWNLOAD_PHASE_SEEDING, pb.DownloadPhase_DOWNLOAD_PHASE_IMPORTED:
 		return 100
 	default:
 		return -1
@@ -302,25 +308,25 @@ func downloadPercent(d DownloadView) int32 {
 }
 
 // downloadImportDetail renders an entry's import summary.
-func downloadImportDetail(imp *catalogv1.DownloadImportSummary) string {
-	state := string(imp.Phase)
+func downloadImportDetail(imp *pb.DownloadImport) string {
+	state := strings.ToLower(projection.Word(imp.GetPhase()))
 	if state == "" {
 		state = "unset"
 	}
-	if imp.Message != "" {
-		return fmt.Sprintf("%s (%s)", state, imp.Message)
+	if imp.GetMessage() != "" {
+		return fmt.Sprintf("%s (%s)", state, imp.GetMessage())
 	}
 	return state
 }
 
 // downloadFailureDetail explains a Failed or Blocklisted entry: its
 // message, else its failure reason, else a fixed line.
-func downloadFailureDetail(e catalogv1.DownloadEntry) string {
-	if e.Message != "" {
-		return e.Message
+func downloadFailureDetail(e *pb.Download) string {
+	if e.GetMessage() != "" {
+		return e.GetMessage()
 	}
-	if e.FailureReason != "" {
-		return string(e.FailureReason)
+	if e.GetFailureReason() != "" {
+		return e.GetFailureReason()
 	}
 	return "no failure detail reported"
 }
@@ -372,22 +378,23 @@ func formatETA(seconds int64) string {
 // clientProxyLabel names a torrent client's proxy, "via SOCKS5 host:port",
 // with "(UDP)" when the DHT, uTP and UDP trackers go through it too; "" for
 // a client without one.
-func clientProxyLabel(c downloadv1.DownloadClient) string {
-	if c.Spec.Torrent == nil || c.Spec.Torrent.Proxy == nil {
+func clientProxyLabel(c *pb.DownloadClient) string {
+	p := c.GetTorrent().GetProxy()
+	if p == nil {
 		return ""
 	}
-	p := c.Spec.Torrent.Proxy
-	label := "via SOCKS5 " + p.Address()
-	if p.PeerConnectionsOrDefault() && p.UDPOrDefault() {
+	label := "via SOCKS5 " + net.JoinHostPort(p.GetHost(), strconv.Itoa(int(p.GetPort())))
+	// Peer connections and UDP go through the proxy unless set off.
+	if (p.PeerConnections == nil || p.GetPeerConnections()) && (p.Udp == nil || p.GetUdp()) {
 		label += " (UDP)"
 	}
 	return label
 }
 
-// clientEnabled reports spec.enabled, defaulting to true for a nil pointer
-// per DownloadClientSpec's +kubebuilder:default=true.
-func clientEnabled(c downloadv1.DownloadClient) bool {
-	return c.Spec.Enabled == nil || *c.Spec.Enabled
+// clientEnabled reports a client's enabled setting, on when unset as its
+// default is.
+func clientEnabled(c *pb.DownloadClient) bool {
+	return c.Enabled == nil || c.GetEnabled()
 }
 
 

@@ -18,15 +18,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package projection
 
 import (
-	"context"
-	"fmt"
 	"sort"
+	"strings"
+	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/ui/mirror"
 )
 
 // ImportListEntry is one row on the Import Lists page (amendment §A3.4,
@@ -38,7 +37,7 @@ import (
 // the page displays.
 type ImportListEntry struct {
 	// Ref identifies the ImportList.
-	Ref types.NamespacedName
+	Ref Ref
 
 	// Kinds is spec.kinds: the catalog kinds this list may add.
 	Kinds []string
@@ -59,10 +58,10 @@ type ImportListEntry struct {
 	SyncLevel string
 
 	// LastSyncAt is status.lastSyncAt, nil until the first sync completes.
-	LastSyncAt *metav1.Time
+	LastSyncAt *time.Time
 
 	// NextSyncAt is status.nextSyncAt, nil until the list is scheduled.
-	NextSyncAt *metav1.Time
+	NextSyncAt *time.Time
 
 	// ItemCount, AddedCount, ExcludedCount and RemovedCount mirror
 	// ImportListStatus's own fields: how many entries the last sync saw,
@@ -97,86 +96,75 @@ type AuthView struct {
 	VerificationURL string
 
 	// ExpiresAt is when UserCode stops being accepted.
-	ExpiresAt *metav1.Time
+	ExpiresAt *time.Time
 }
 
-// listImportLists lists every current ImportList through r -- one more List
-// call added to the same tick [project] already performs (ruling R4: a new
-// stream shares the one list round rather than starting a ticker of its
-// own), mirroring [listLibraryScans]'s own shape.
-func listImportLists(ctx context.Context, r client.Reader, opts ...client.ListOption) ([]catalogv1.ImportList, error) {
-	var lists catalogv1.ImportListList
-	if err := r.List(ctx, &lists, opts...); err != nil {
-		return nil, fmt.Errorf("projection: list import lists: %w", err)
-	}
-	return lists.Items, nil
-}
-
-// buildImportListEntries derives one [ImportListEntry] per ImportList,
-// sorted by namespace then name for a stable render across ticks.
-func buildImportListEntries(lists []catalogv1.ImportList) []ImportListEntry {
+// importListsOf is every import list the mirror holds, in namespace ns,
+// by name.
+func importListsOf(m *mirror.Mirror, ns string) []ImportListEntry {
+	lists := mirror.All[*pb.ImportList](m, mirror.ImportLists)
 	out := make([]ImportListEntry, 0, len(lists))
-	for i := range lists {
-		out = append(out, describeImportList(&lists[i]))
+	for _, l := range lists {
+		out = append(out, describeImportList(ns, l))
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Ref.Namespace != out[j].Ref.Namespace {
-			return out[i].Ref.Namespace < out[j].Ref.Namespace
-		}
-		return out[i].Ref.Name < out[j].Ref.Name
-	})
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Ref.Name < out[j].Ref.Name })
 	return out
 }
 
-// describeImportList reads one ImportList's spec and status into an
-// [ImportListEntry].
-func describeImportList(l *catalogv1.ImportList) ImportListEntry {
+func describeImportList(ns string, l *pb.ImportList) ImportListEntry {
+	st := l.GetState()
 	entry := ImportListEntry{
-		Ref:           types.NamespacedName{Namespace: l.Namespace, Name: l.Name},
-		Kinds:         l.Spec.Kinds,
-		Enabled:       l.Spec.Enabled == nil || *l.Spec.Enabled,
-		SourceType:    importListSourceType(l.Spec),
-		SyncLevel:     string(l.Spec.SyncLevel),
-		LastSyncAt:    l.Status.LastSyncAt,
-		NextSyncAt:    l.Status.NextSyncAt,
-		ItemCount:     l.Status.ItemCount,
-		AddedCount:    l.Status.AddedCount,
-		ExcludedCount: l.Status.ExcludedCount,
-		RemovedCount:  l.Status.RemovedCount,
-		LastError:     l.Status.LastError,
+		Ref:           Ref{Namespace: ns, Name: l.GetId()},
+		Kinds:         l.GetKinds(),
+		Enabled:       l.Enabled == nil || l.GetEnabled(),
+		SourceType:    importListSourceType(l),
+		SyncLevel:     lowerWord(l.GetSyncLevel()),
+		LastSyncAt:    timeOf(st.GetLastSyncAt()),
+		NextSyncAt:    timeOf(st.GetNextSyncAt()),
+		ItemCount:     st.GetItemCount(),
+		AddedCount:    st.GetAddedCount(),
+		ExcludedCount: st.GetExcludedCount(),
+		RemovedCount:  st.GetRemovedCount(),
+		LastError:     st.GetLastError(),
 	}
-	if l.Status.Auth != nil {
+	if a := st.GetAuth(); a != nil {
 		entry.Auth = &AuthView{
-			State:           string(l.Status.Auth.State),
-			UserCode:        l.Status.Auth.UserCode,
-			VerificationURL: l.Status.Auth.VerificationURL,
-			ExpiresAt:       l.Status.Auth.ExpiresAt,
+			State:           strings.ToLower(Word(a.GetState())),
+			UserCode:        a.GetUserCode(),
+			VerificationURL: a.GetVerificationUrl(),
+			ExpiresAt:       timeOf(a.GetExpiresAt()),
 		}
 	}
 	return entry
 }
 
-// importListSourceType names which one-of source field spec sets, matching
-// the CRD's own XValidation rule's field list. It reads "" for a hand-built
-// fixture with none set, which a real object -- the rule requires exactly
-// one -- never is.
-func importListSourceType(spec catalogv1.ImportListSpec) string {
+// timeOf is t's time, nil for none.
+func timeOf(t *timestamppb.Timestamp) *time.Time {
+	if t == nil {
+		return nil
+	}
+	at := t.AsTime()
+	return &at
+}
+
+// importListSourceType is the word of the provider a list reads.
+func importListSourceType(l *pb.ImportList) string {
 	switch {
-	case spec.Trakt != nil:
+	case l.GetTrakt() != nil:
 		return "trakt"
-	case spec.Plex != nil:
+	case l.GetPlex() != nil:
 		return "plex"
-	case spec.Tmdb != nil:
+	case l.GetTmdb() != nil:
 		return "tmdb"
-	case spec.Mdblist != nil:
+	case l.GetMdblist() != nil:
 		return "mdblist"
-	case spec.StevenLu != nil:
+	case l.GetStevenLu() != nil:
 		return "stevenLu"
-	case spec.ImdbCSV != nil:
+	case l.GetImdbCsv() != nil:
 		return "imdbCSV"
-	case spec.Custom != nil:
+	case l.GetCustom() != nil:
 		return "custom"
-	case spec.Arr != nil:
+	case l.GetArr() != nil:
 		return "arr"
 	default:
 		return ""

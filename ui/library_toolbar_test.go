@@ -31,7 +31,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -59,7 +58,7 @@ var checkedAttr = regexp.MustCompile(`\schecked(\s|>|=|/)`)
 func mixedLibrary() []projection.LibraryItem {
 	mk := func(name string, monitored, hasFile bool, phase string, year int32, profile string) projection.LibraryItem {
 		return projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "default", Name: strings.ToLower(name)}, Kind: mediakind.Movie,
+			Ref: projection.Ref{Namespace: "default", Name: strings.ToLower(name)}, Kind: mediakind.Movie,
 			Tab: projection.TabMovies, Title: name, Monitored: monitored, HasFile: hasFile, Phase: phase, Year: year, QualityProfileRef: profile,
 		}
 	}
@@ -99,10 +98,11 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "movies-4k", Namespace: "default"},
 		Spec:       catalogv1.RootFolderSpec{Path: "/data/media/movies-4k", Kind: catalogv1.RootFolderKindMovie},
 	}
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Reader:  fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(rf, rf4k).Build(),
+	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(rf, rf4k).Build()
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{
+		Reader:  c,
 		Library: func(context.Context) []projection.LibraryItem { return letteredLibrary(120) },
-	})
+	}, c, "default"))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies?per=25", nil))
 	require.Equal(t, http.StatusOK, rec.Code)

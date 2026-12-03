@@ -28,7 +28,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -114,7 +113,7 @@ func seasonSearchFixture(t *testing.T) (*ui.Server, client.Client) {
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(series, withPacks, noPacks, episode).
 		WithIndex(&catalogv1.Episode{}, ui.EpisodeSeriesRefField, ui.IndexEpisodeBySeriesRef).Build()
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
+		Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
 		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: true,
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{

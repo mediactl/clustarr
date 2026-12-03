@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -116,7 +117,7 @@ func TestLibraryProjectionPutsEveryParentInATabWithArtYearAndProfile(t *testing.
 
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).
 		WithObjects(movie, series, pending, artist, author, standalone, owned, audiobook, comic, episode).Build()
-	proj := projection.New(fakeClient, time.Hour)
+	proj := projectionOver(t, fakeClient, "default", time.Hour)
 	ctx := t.Context()
 	go func() { _ = proj.Run(ctx) }()
 
@@ -221,7 +222,7 @@ func TestEveryRootFolderIsOnOneTab(t *testing.T) {
 	} {
 		var on []projection.Tab
 		for _, tab := range projection.Tabs() {
-			if projection.RootFolderOnTab(tc.rf, tab) {
+			if projection.OnTab(mapping.RootFolders.Message(tc.rf), tab) {
 				on = append(on, tab)
 			}
 		}
@@ -259,15 +260,17 @@ func TestASeriesIsCardedByItsRootFolder(t *testing.T) {
 		series("default", "not-moved-yet", "tv", catalogv1.SeriesTypeAnime),
 		series("other", "elsewhere", "anime", catalogv1.SeriesTypeStandard),
 	).Build()
-	proj := projection.New(fakeClient, time.Hour)
+	proj := projectionOver(t, fakeClient, "default", time.Hour)
 	ctx := t.Context()
 	go func() { _ = proj.Run(ctx) }()
 	var items []projection.LibraryItem
 	require.Eventually(t, func() bool {
 		items = proj.Library(ctx)
-		return len(items) == 4
+		return len(items) == 3
 	}, 5*time.Second, 5*time.Millisecond)
 
+	// The ui is one namespace's: another's series and its root folders are
+	// on no page of it.
 	tabOf := map[string]projection.Tab{}
 	for _, it := range items {
 		tabOf[it.Ref.Name] = it.Tab
@@ -276,10 +279,9 @@ func TestASeriesIsCardedByItsRootFolder(t *testing.T) {
 		"frieren":       projection.TabAnime,
 		"andor":         projection.TabTV,
 		"not-moved-yet": projection.TabTV,
-		"elsewhere":     projection.TabTV,
 	}, tabOf)
 	require.Len(t, projection.ForTab(items, projection.TabAnime), 1)
-	require.Len(t, projection.ForTab(items, projection.TabTV), 3)
+	require.Len(t, projection.ForTab(items, projection.TabTV), 2)
 }
 
 // TestLibraryItemsCarryTheirProviderID: Add New marks a search hit already
@@ -303,7 +305,7 @@ func TestLibraryItemsCarryTheirProviderID(t *testing.T) {
 		&catalogv1.Book{ObjectMeta: metav1.ObjectMeta{Name: "lone", Namespace: "media", UID: "lone-uid"}, Spec: catalogv1.BookSpec{WorkID: "OL45883W"}},
 	}
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
-	proj := projection.New(fakeClient, time.Hour)
+	proj := projectionOver(t, fakeClient, "media", time.Hour)
 	ctx := t.Context()
 	go func() { _ = proj.Run(ctx) }()
 
@@ -347,7 +349,7 @@ func TestSeriesCardsReadTheirStatusFromTheirEpisodes(t *testing.T) {
 		series("quiet", 0, 0, 0),
 	}
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
-	proj := projection.New(fakeClient, time.Hour)
+	proj := projectionOver(t, fakeClient, "media", time.Hour)
 	ctx := t.Context()
 	go func() { _ = proj.Run(ctx) }()
 

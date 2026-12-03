@@ -186,11 +186,11 @@ func bookFixture(t *testing.T) (*ui.Server, client.Client) {
 	).WithIndex(&catalogv1.Book{}, ui.BookAuthorRefField, ui.IndexBookByAuthorRef).Build()
 	items := []projection.LibraryItem{
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "le-guin"}, Kind: mediakind.Author,
+			Ref: projection.Ref{Namespace: "default", Name: "le-guin"}, Kind: mediakind.Author,
 			Tab: projection.TabBooks, Title: "Ursula K. Le Guin", QualityProfileRef: "ebook", Monitored: true, HasFile: true,
 		},
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "standalone"}, Kind: mediakind.Book,
+			Ref: projection.Ref{Namespace: "default", Name: "standalone"}, Kind: mediakind.Book,
 			Tab: projection.TabBooks, Title: "A Standalone Book", Monitored: true,
 		},
 	}

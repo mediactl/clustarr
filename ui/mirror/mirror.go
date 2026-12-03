@@ -255,9 +255,17 @@ func (m *Mirror) follow(ctx context.Context) error {
 		return err
 	}
 	// The header says the watch is in place: what is read after it is no
-	// older than what the watch sends.
-	if _, err := stream.Header(); err != nil {
+	// older than what the watch sends. A stream that ends with no header --
+	// the service refused the watch -- says why in its status.
+	md, err := stream.Header()
+	if err != nil {
 		return err
+	}
+	if md == nil {
+		if _, err := stream.Recv(); err != nil {
+			return err
+		}
+		return errNoHeader
 	}
 	// The events are taken off the stream while the kinds are listed, so
 	// the service is not held up; they are applied after the list.
@@ -384,6 +392,10 @@ func Get[T proto.Message](m *Mirror, k Kind, id string) (T, bool) {
 	t, isT := msg.(T)
 	return t, ok && isT
 }
+
+// errNoHeader is a watch that sent an event before it said it was in
+// place, which the service never does.
+var errNoHeader = errors.New("mirror: the watch sent no header")
 
 // ErrNoClient is a refresh of a mirror with no client.
 var ErrNoClient = errors.New("mirror: no data service")

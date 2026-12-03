@@ -35,6 +35,7 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -57,7 +58,7 @@ func grabRow(id string, phase commonv1.DownloadPhase) projection.DownloadRow {
 	return projection.DownloadRow{
 		Owner:     schema.ItemRef{Kind: "Movie", Ref: schema.Ref{Namespace: "default", Name: id, UID: id + "-owner"}},
 		OwnerKind: mediakind.Movie,
-		Entry:     grabEntry(id, phase),
+		Entry:     pbGrab(grabEntry(id, phase)),
 	}
 }
 
@@ -107,7 +108,7 @@ func renderRunning(t *testing.T, rows []views.DownloadView) string {
 func renderClients(t *testing.T, clients ...downloadv1.DownloadClient) string {
 	t.Helper()
 	var buf bytes.Buffer
-	v := views.ActivityView{Section: "downloads", Title: "Downloads", Clients: clients, Pages: map[string]views.ListPage{}}
+	v := views.ActivityView{Section: "downloads", Title: "Downloads", Clients: pbClients(clients), Pages: map[string]views.ListPage{}}
 	require.NoError(t, views.Activity(v).Render(context.Background(), &buf))
 	return buf.String()
 }
@@ -148,7 +149,7 @@ func TestDownloadRowRendersTheZeroValueStatusWithoutError(t *testing.T) {
 	d := views.DownloadView{Row: projection.DownloadRow{
 		OwnerKind: mediakind.Movie,
 		// The entry is deliberately the zero value but for its id.
-		Entry: catalogv1.DownloadEntry{ID: "unclaimed"},
+		Entry: pbGrab(catalogv1.DownloadEntry{ID: "unclaimed"}),
 	}}
 
 	var body string
@@ -224,7 +225,7 @@ func TestDownloadsPageRendersWithoutACluster(t *testing.T) {
 func TestAPacksPopoverListsItsExpectedFilesInOrder(t *testing.T) {
 	row := grabRow("pack", commonv1.DownloadPhaseQueued)
 	row.OwnerKind = mediakind.Series
-	row.Entry.Episodes = []catalogv1.EpisodeNumber{{Season: 2, Number: 10}, {Season: 2, Number: 1}, {Season: 1, Number: 12}}
+	row.Entry.Episodes = []*pb.EpisodeNumber{{Season: 2, Number: 10}, {Season: 2, Number: 1}, {Season: 1, Number: 12}}
 	var d projection.Dashboard
 	d.Downloads.Pending = projection.DownloadList{Rows: []projection.DownloadRow{row}, Total: 1}
 	srv := ui.NewServer(t.Context(), ui.Options{Dashboard: func(context.Context) projection.Dashboard { return d }})

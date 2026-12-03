@@ -24,7 +24,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/mediakind"
 )
@@ -405,7 +404,7 @@ func sortValueOf(sort LibrarySort, li LibraryItem) sortValue {
 	case SortSize:
 		return sortValue{n: float64(li.SizeBytes)}
 	case SortRating:
-		for _, src := range []catalogv1.RatingSource{catalogv1.RatingSourceTMDB, catalogv1.RatingSourceIMDb} {
+		for _, src := range []string{ratingTMDB, ratingIMDb} {
 			if v, ok := rating(src)(li); ok {
 				return sortValue{n: v}
 			}

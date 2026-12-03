@@ -26,7 +26,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -40,7 +39,7 @@ import (
 func findLibrary() []projection.LibraryItem {
 	mk := func(name, title string, kind mediakind.Kind, tab projection.Tab, monitored bool, year int32) projection.LibraryItem {
 		return projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "media", Name: name}, Kind: kind, Tab: tab,
+			Ref: projection.Ref{Namespace: "media", Name: name}, Kind: kind, Tab: tab,
 			Title: title, Monitored: monitored, Year: year, Poster: "/art/media/" + name + "/poster",
 		}
 	}

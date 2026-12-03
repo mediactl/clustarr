@@ -304,6 +304,11 @@ type Options struct {
 	// renders every list empty.
 	Dashboard func(context.Context) projection.Dashboard
 
+	// Downloads reads the projection's grab rows
+	// (projection.Projection.Downloads): what an entry's import page and
+	// actions find their row among. A nil Downloads finds none.
+	Downloads func(context.Context) []projection.DownloadRow
+
 	// Metrics answers the dashboard charts' range queries against a
 	// Prometheus-compatible API (--metrics-url). One without a URL
 	// (prom.New("")) renders the charts' "not configured" card.

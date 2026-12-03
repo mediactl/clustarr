@@ -50,7 +50,7 @@ func bulkMovie(name string, monitored bool) *catalogv1.Movie {
 
 func bulkLibrary() []projection.LibraryItem {
 	mk := func(name string, kind mediakind.Kind, tab projection.Tab) projection.LibraryItem {
-		return projection.LibraryItem{Ref: types.NamespacedName{Namespace: "media", Name: name}, Kind: kind, Tab: tab, Title: name}
+		return projection.LibraryItem{Ref: projection.Ref{Namespace: "media", Name: name}, Kind: kind, Tab: tab, Title: name}
 	}
 	return []projection.LibraryItem{
 		mk("arrival", mediakind.Movie, projection.TabMovies),
@@ -220,7 +220,7 @@ func TestBulkMoveStoresASeriesUnderTheOtherLibrarysRootFolder(t *testing.T) {
 	}
 	item := func(name, rootFolder string, typ catalogv1.SeriesType, tab projection.Tab) projection.LibraryItem {
 		return projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "media", Name: name}, Kind: mediakind.Series, Tab: tab, Title: name,
+			Ref: projection.Ref{Namespace: "media", Name: name}, Kind: mediakind.Series, Tab: tab, Title: name,
 			RootFolder: rootFolder, SeriesType: string(typ), QualityProfileRef: "hd",
 		}
 	}
@@ -237,7 +237,7 @@ func TestBulkMoveStoresASeriesUnderTheOtherLibrarysRootFolder(t *testing.T) {
 	library := []projection.LibraryItem{
 		item("frieren", "tv", catalogv1.SeriesTypeAnime, projection.TabTV), item("andor", "tv", catalogv1.SeriesTypeStandard, projection.TabTV),
 		item("the-daily", "tv", catalogv1.SeriesTypeDaily, projection.TabTV), item("bleach", "anime", catalogv1.SeriesTypeAnime, projection.TabAnime),
-		{Ref: types.NamespacedName{Namespace: "media", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "heat"},
+		{Ref: projection.Ref{Namespace: "media", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "heat"},
 	}
 	h := ui.NewServer(t.Context(), ui.Options{
 		Reader: c, Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Library: func(context.Context) []projection.LibraryItem { return library },
@@ -347,7 +347,7 @@ func TestTheEditDialogLeavesBeingAnimeToTheRootFolder(t *testing.T) {
 	}
 	item := func(name string, typ catalogv1.SeriesType, tab projection.Tab) projection.LibraryItem {
 		return projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "media", Name: name}, Kind: mediakind.Series, Tab: tab, Title: name, SeriesType: string(typ),
+			Ref: projection.Ref{Namespace: "media", Name: name}, Kind: mediakind.Series, Tab: tab, Title: name, SeriesType: string(typ),
 		}
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(

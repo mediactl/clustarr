@@ -117,6 +117,13 @@ func TestAMirrorWithNoWatchIsRefreshed(t *testing.T) {
 	require.NoError(t, m.Refresh(ctx))
 	assert.Equal(t, map[string]string{"heat": "hd"}, profiles(m), "a refresh replaces what the mirror held")
 	assert.False(t, m.Watched(), "the service has no watch of movies to give")
+	refreshes := 0
+	listed := mirror.New(datatest.Serve(t, c, datatest.Options{Namespace: ns}), func() { refreshes++ }, mirror.Movies)
+	followed, stopFollowing := context.WithCancel(ctx)
+	go func() { _ = listed.Run(followed) }()
+	time.Sleep(100 * time.Millisecond)
+	stopFollowing()
+	assert.Zero(t, refreshes, "a refused watch lists nothing")
 
 	for _, name := range []string{"thief", "collateral", "manhunter", "ali"} {
 		require.NoError(t, c.Create(ctx, movie(name, "hd", "")))

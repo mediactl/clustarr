@@ -18,37 +18,29 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package projection
 
 import (
-	"context"
+	"cmp"
 	"fmt"
-	"path"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/lang"
-	"github.com/mediactl/clustarr/pkg/pipeline"
 	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/ui/mirror"
 )
 
-// LibraryItem is one row on the Library page (amendment §A3.4): a thin,
-// generic view over any catalog kind the shared projection already lists for
-// the Pipeline page (Task G3-3). It deliberately does not duplicate
-// pkg/pipeline's per-kind title derivation -- Ref, Kind and Title come
-// straight from the [pipeline.Entry] built for the same item in the same
-// tick, per [buildLibraryItems] -- and adds only what the Pipeline page has
-// no use for: whether the item is monitored, and its own status.phase and
-// hasFile (or their closest equivalent for a collection kind that has
-// neither -- see [describeLibraryItem]).
+// LibraryItem is one card on the Library page (amendment §A3.4): a thin,
+// generic view over any parent kind's message the projection's mirror
+// holds ([cardOf]): its title, whether it is monitored, its phase and
+// whether it has a file (or their closest equivalent for a container kind
+// that has neither), and what the page's filters and sorts read.
 type LibraryItem struct {
-	// Ref identifies the catalog item, exactly as pipeline.Entry.Ref does.
-	Ref types.NamespacedName
+	// Ref names the item: the data service's namespace and its id.
+	Ref Ref
 
 	// Kind is the item's media kind.
 	Kind mediakind.Kind
@@ -147,7 +139,7 @@ type LibraryItem struct {
 	OriginalLanguage            string
 	Certification               string
 	RuntimeMinutes              int32
-	Ratings                     []catalogv1.Rating
+	Ratings                     []*pb.Rating
 	Collection                  string
 	// ReleaseStatus is a movie's status.metadata.status (tba, announced,
 	// inCinemas, released) or a series' (continuing, ended, upcoming).
@@ -228,57 +220,6 @@ func ForTab(items []LibraryItem, tab Tab) []LibraryItem {
 	return out
 }
 
-// RootFolderKinds lists the RootFolder kinds whose folders hold a tab's
-// items. Every RootFolderKind belongs to one tab but series, whose folders
-// TV and Anime divide ([RootFolderOnTab]).
-func RootFolderKinds(tab Tab) []catalogv1.RootFolderKind {
-	switch tab {
-	case TabMovies:
-		return []catalogv1.RootFolderKind{catalogv1.RootFolderKindMovie}
-	case TabTV, TabAnime:
-		return []catalogv1.RootFolderKind{catalogv1.RootFolderKindSeries}
-	case TabMusic:
-		return []catalogv1.RootFolderKind{catalogv1.RootFolderKindMusic}
-	case TabBooks:
-		return []catalogv1.RootFolderKind{catalogv1.RootFolderKindBook}
-	case TabComics:
-		return []catalogv1.RootFolderKind{catalogv1.RootFolderKindComic}
-	case TabAudiobooks:
-		return []catalogv1.RootFolderKind{catalogv1.RootFolderKindAudiobook}
-	}
-	return nil
-}
-
-// RootFolderOnTab reports whether rf's items are carded on tab: a folder of
-// one of the tab's kinds, and for a series folder the anime roots on Anime
-// and every other on TV. Every RootFolder is on exactly one tab; the page's
-// single Rescan (2026-09-24) fans out to those on its own, and Add New
-// offers them.
-func RootFolderOnTab(rf *catalogv1.RootFolder, tab Tab) bool {
-	if !slices.Contains(RootFolderKinds(tab), rf.Spec.Kind) {
-		return false
-	}
-	switch tab {
-	case TabAnime:
-		return rf.Spec.AnimeRoot()
-	case TabTV:
-		return !rf.Spec.AnimeRoot()
-	}
-	return true
-}
-
-// AnimeRoots are the anime roots among folders, by namespace and name: what
-// [buildLibraryItems] cards a Series on Anime by.
-func AnimeRoots(folders []catalogv1.RootFolder) map[types.NamespacedName]bool {
-	out := map[types.NamespacedName]bool{}
-	for i := range folders {
-		if folders[i].Spec.AnimeRoot() {
-			out[types.NamespacedName{Namespace: folders[i].Namespace, Name: folders[i].Name}] = true
-		}
-	}
-	return out
-}
-
 // UnmatchedEntry is one row on the Unmatched page (amendment §A3.4): one file
 // from one LibraryScan's status.unmatched list (A1.5's never-guess output),
 // plus enough of the scan's own identity for the row to be useful without a
@@ -286,8 +227,8 @@ func AnimeRoots(folders []catalogv1.RootFolder) map[types.NamespacedName]bool {
 // a folder's Add buttons (the 2026-11-10 non-video libraries design's D20)
 // read Folder, Tab and Kind.
 type UnmatchedEntry struct {
-	// ScanRef identifies the LibraryScan this file was reported by.
-	ScanRef types.NamespacedName
+	// ScanRef names the LibraryScan this file was reported by.
+	ScanRef Ref
 
 	// RootFolder is the scan's spec.rootFolderRef: which RootFolder was
 	// being walked when this file turned up unattributable.
@@ -323,7 +264,7 @@ type UnmatchedEntry struct {
 	Kind mediakind.Kind
 
 	// SeenAt is when the scanner last observed this file.
-	SeenAt metav1.Time
+	SeenAt time.Time
 }
 
 // FolderKind is the kind a folder directly under a RootFolder of kind rk
@@ -333,13 +274,13 @@ type UnmatchedEntry struct {
 // tab -- the three containers a root scan creates from their folders (the
 // 2026-11-10 non-video libraries design's D16). Any other kind is "", "":
 // a movie's and a series' folders are identified by their files' ids.
-func FolderKind(rk catalogv1.RootFolderKind) (mediakind.Kind, Tab) {
+func FolderKind(rk pb.RootFolderKind) (mediakind.Kind, Tab) {
 	switch rk {
-	case catalogv1.RootFolderKindMusic:
+	case pb.RootFolderKind_ROOT_FOLDER_KIND_MUSIC:
 		return mediakind.Artist, TabMusic
-	case catalogv1.RootFolderKindBook:
+	case pb.RootFolderKind_ROOT_FOLDER_KIND_BOOK:
 		return mediakind.Author, TabBooks
-	case catalogv1.RootFolderKindAudiobook:
+	case pb.RootFolderKind_ROOT_FOLDER_KIND_AUDIOBOOK:
 		return mediakind.Audiobook, TabAudiobooks
 	}
 	return "", ""
@@ -412,91 +353,244 @@ func ParseFolderCandidate(s string) (FolderCandidate, bool) {
 	return c, true
 }
 
-// FolderHolder is the item among objs that holds folder, a path relative
-// to the RootFolder named root in namespace ns whose spec.path is rootPath,
-// or nil: an Artist, an Author or an Audiobook of ns under that root (objs
-// of any other kind are passed over) whose spec.folder pins the folder, or
-// whose status.path is it -- an item the root's naming preset placed
-// there; never compared when rootPath is "". One folder holds one item (the
-// 2026-11-10 non-video libraries design's D20): two make every scan of the
-// folder ambiguous for good, so the Unmatched page drops a folder entry an
-// item holds and Add New refuses to pin a second item to it.
-func FolderHolder(objs []client.Object, ns, root, rootPath, folder string) client.Object {
-	if folder == "" {
-		return nil
-	}
-	want := path.Clean(folder)
-	abs := ""
-	if rootPath != "" {
-		abs = path.Join(rootPath, want)
-	}
-	for _, o := range objs {
-		if o.GetNamespace() != ns {
-			continue
-		}
-		ref, pin, at, ok := folderOf(o)
-		if !ok || ref != root {
-			continue
-		}
-		if pin != nil && *pin != "" && path.Clean(*pin) == want {
-			return o
-		}
-		if abs != "" && at != "" && path.Clean(at) == abs {
-			return o
-		}
-	}
-	return nil
+// files indexes a round's files: by id, and under each item their media
+// reference names (its name and every key), so a file of several episodes
+// is each one's.
+type files struct {
+	byID   map[string]*pb.MediaFile
+	byItem map[string][]*pb.MediaFile
 }
 
-// folderOf is the root folder, the folder pin and the resolved folder of
-// one of the three kinds a root scan creates from their folders; ok false
-// for any other.
-func folderOf(o client.Object) (root string, pin *string, at string, ok bool) {
-	switch v := o.(type) {
-	case *catalogv1.Artist:
-		return v.Spec.RootFolderRef, v.Spec.Folder, v.Status.Path, true
-	case *catalogv1.Author:
-		return v.Spec.RootFolderRef, v.Spec.Folder, v.Status.Path, true
-	case *catalogv1.Audiobook:
-		return v.Spec.RootFolderRef, v.Spec.Folder, v.Status.Path, true
-	}
-	return "", nil, "", false
-}
-
-// buildLibraryItems derives one [LibraryItem] per item, reusing the
-// [pipeline.Entry] already computed for the same item in the same tick
-// (project's own loop) for Ref, Kind and Title rather than re-deriving them:
-// pkg/pipeline's describeItem already solves per-kind title extraction (the
-// provider metadata's title, falling back to the object's own name) and
-// nothing here needs to duplicate that. items and entries must be the same
-// length and in the same order -- project's loop guarantees this by
-// construction, building both from one range over items.
-//
-// animeRoots are the namespace's anime roots ([AnimeRoots]): a Series
-// stored under one is carded on Anime, where describeLibraryItem, which
-// reads the item alone, puts every Series on TV.
-func buildLibraryItems(items []client.Object, entries []pipeline.Entry, fileOf func(client.Object) *catalogv1.MediaFile, animeRoots map[types.NamespacedName]bool) []LibraryItem {
-	out := make([]LibraryItem, 0, len(items))
-	for i, item := range items {
-		card, ok := describeLibraryItem(item)
-		if !ok {
+func indexFiles(all []*pb.MediaFile) files {
+	f := files{byID: make(map[string]*pb.MediaFile, len(all)), byItem: map[string][]*pb.MediaFile{}}
+	for _, mf := range all {
+		f.byID[mf.GetId()] = mf
+		ref := mf.GetMedia()
+		if ref.GetName() == "" {
 			continue
 		}
-		ann := item.GetAnnotations()
-		li := card.item
-		if li.Tab == TabTV && animeRoots[types.NamespacedName{Namespace: item.GetNamespace(), Name: li.RootFolder}] {
+		kind := kindOf(ref.GetKind())
+		f.byItem[fileKey(kind, ref.GetName())] = append(f.byItem[fileKey(kind, ref.GetName())], mf)
+		for _, k := range ref.GetKeys() {
+			if k != "" && k != ref.GetName() {
+				f.byItem[fileKey(kind, k)] = append(f.byItem[fileKey(kind, k)], mf)
+			}
+		}
+	}
+	return f
+}
+
+func fileKey(kind mediakind.Kind, name string) string { return string(kind) + "/" + name }
+
+// of is the file an item of kind named name names as its own (named, its
+// state's file), else the newest file naming the item.
+func (f files) of(kind mediakind.Kind, name, named string) *pb.MediaFile {
+	if mf := f.byID[named]; named != "" && mf != nil {
+		return mf
+	}
+	var newest *pb.MediaFile
+	for _, mf := range f.byItem[fileKey(kind, name)] {
+		if newest == nil || mf.GetCreatedAt().AsTime().After(newest.GetCreatedAt().AsTime()) {
+			newest = mf
+		}
+	}
+	return newest
+}
+
+// kindOf is a message's media kind as the ui names it ("movie").
+func kindOf(k pb.MediaKind) mediakind.Kind { return mediakind.Kind(strings.ToLower(Word(k))) }
+
+// lowerWord is an enum's value as a setting's word: "inCinemas", "anime".
+func lowerWord(e Enum) string {
+	w := Word(e)
+	if w == "" {
+		return ""
+	}
+	return strings.ToLower(w[:1]) + w[1:]
+}
+
+// libraryOf derives one [LibraryItem] per parent item the mirror holds,
+// sorted by title, then name. Episodes, albums, issues and an author's
+// books are children and have no card of their own. A Series stored under
+// one of animeRoots ([AnimeRootOf]) is carded on Anime.
+func libraryOf(m *mirror.Mirror, ns string, f files, animeRoots map[string]bool) []LibraryItem {
+	var out []LibraryItem
+	add := func(li LibraryItem, c card) {
+		li.Ref = Ref{Namespace: ns, Name: c.id}
+		li.Kind, li.Title = c.kind, cmp.Or(c.title, c.id)
+		li.ArtKey = ArtKeyOf(string(c.kind), c.uid, artPoster)
+		li.Added = c.created.AsTime()
+		if c.created == nil {
+			li.Added = time.Time{}
+		}
+		li.Poster = posterArt(c.kind, c.uid, c.artwork, c.overlay)
+		if c.deleteRequested {
+			li.DeleteMode = "records"
+			if c.deleteFiles {
+				li.DeleteMode = "files"
+			}
+		}
+		li.DeleteExclude, li.DeleteError = c.deleteExclude, c.deleteError
+		if li.Tab == TabTV && animeRoots[li.RootFolder] {
 			li.Tab = TabAnime
 		}
-		li.DeleteMode = ann[catalogv1.AnnotationDelete]
-		li.DeleteExclude = ann[catalogv1.AnnotationDeleteAddExclusion] == "true"
-		li.DeleteError = ann[catalogv1.AnnotationDeleteError]
-		li.Ref, li.Kind, li.Title = entries[i].Ref, entries[i].Kind, entries[i].Title
-		li.ArtKey = ArtKey(entries[i].Kind, item.GetUID(), catalogv1.ImageTypePoster)
-		li.Added = item.GetCreationTimestamp().Time
-		if card.ownFile && fileOf != nil {
-			withFile(&li, fileOf(item))
-		}
 		out = append(out, li)
+	}
+	for _, v := range mirror.All[*pb.Movie](m, mirror.Movies) {
+		st, md := v.GetState(), v.GetMetadata()
+		li := LibraryItem{
+			Tab: TabMovies, Monitored: monitoredOrDefault(v.Monitored),
+			Phase: Word(st.GetPhase()), HasFile: st.GetHasFile(), QualityProfileRef: v.GetQualityProfile(),
+			ProviderID: idOf(v.GetTmdbId()),
+			RootFolder: v.GetRootFolder(), Path: st.GetPath(), Tags: v.GetTags(),
+			MinimumAvailability: lowerWord(v.GetMinimumAvailability()),
+			Year:                md.GetYear(),
+			Genres:              md.GetGenres(), Keywords: md.GetKeywords(), Studios: md.GetStudios(), Countries: md.GetCountries(),
+			OriginalLanguage: langTag(md.GetOriginalLanguage()),
+			Certification:    md.GetCertification(), RuntimeMinutes: md.GetRuntimeMinutes(), Ratings: md.GetRatings(),
+			ReleaseStatus: md.GetStatus(), Collection: md.GetCollection().GetName(),
+			InCinemas: momentOf(md.GetInCinemas()), DigitalRelease: momentOf(md.GetDigitalRelease()), PhysicalRelease: momentOf(md.GetPhysicalRelease()),
+		}
+		if st.GetHasFile() {
+			li.Quality = st.GetFileQuality().GetName()
+		}
+		withFile(&li, f.of(mediakind.Movie, v.GetId(), st.GetFile()))
+		add(li, card{
+			id: v.GetId(), kind: mediakind.Movie, title: md.GetTitle(), uid: v.GetUid(), created: v.GetCreatedAt(),
+			artwork: st.GetArtwork(), overlay: st.GetOverlay(),
+			deleteRequested: st.GetDeleteRequested(), deleteFiles: st.GetDeleteFiles(), deleteExclude: st.GetDeleteAddExclusion(), deleteError: st.GetDeleteError(),
+		})
+	}
+	for _, v := range mirror.All[*pb.Series](m, mirror.Series) {
+		st, md := v.GetState(), v.GetMetadata()
+		li := LibraryItem{
+			Tab: TabTV, Monitored: monitoredOrDefault(v.Monitored),
+			Phase: Word(st.GetPhase()), QualityProfileRef: v.GetQualityProfile(),
+			HasFile:         st.GetEpisodeFileCount() > 0,
+			MissingEpisodes: st.GetMissingEpisodeCount(), DownloadingEpisodes: st.GetDownloadingEpisodeCount(),
+			ProviderID: idOf(v.GetTvdbId()),
+			RootFolder: v.GetRootFolder(), Path: st.GetPath(), Tags: v.GetTags(),
+			SeriesType:   lowerWord(v.GetSeriesType()),
+			EpisodeCount: st.GetEpisodeCount(), EpisodeFileCount: st.GetEpisodeFileCount(),
+			NextAiring: momentOf(st.GetNextAiring()), PreviousAiring: momentOf(st.GetPreviousAiring()),
+			Year:   md.GetYear(),
+			Genres: md.GetGenres(), SubGenres: md.GetSubGenres(), Keywords: md.GetKeywords(),
+			Studios: md.GetStudios(), Countries: md.GetCountries(), Networks: md.GetNetworks(),
+			OriginalLanguage: langTag(md.GetOriginalLanguage()),
+			Certification:    md.GetCertification(), RuntimeMinutes: md.GetRuntimeMinutes(), Ratings: md.GetRatings(),
+			ReleaseStatus: md.GetStatus(), FirstAired: momentOf(md.GetFirstAired()),
+		}
+		if len(li.Networks) == 0 && md.GetNetwork() != "" {
+			li.Networks = []string{md.GetNetwork()}
+		}
+		for _, s := range st.GetSeasons() {
+			li.SizeBytes += s.GetSizeBytes()
+			if s.GetNumber() > 0 {
+				li.SeasonCount++
+			}
+		}
+		add(li, card{
+			id: v.GetId(), kind: mediakind.Series, title: md.GetTitle(), uid: v.GetUid(), created: v.GetCreatedAt(),
+			artwork: st.GetArtwork(), overlay: st.GetOverlay(),
+			deleteRequested: st.GetDeleteRequested(), deleteFiles: st.GetDeleteFiles(), deleteExclude: st.GetDeleteAddExclusion(), deleteError: st.GetDeleteError(),
+		})
+	}
+	for _, v := range mirror.All[*pb.Artist](m, mirror.Artists) {
+		st, md := v.GetState(), v.GetMetadata()
+		li := LibraryItem{
+			Tab: TabMusic, Monitored: monitoredOrDefault(v.Monitored),
+			Phase: Word(st.GetPhase()), HasFile: st.GetAlbumFileCount() > 0, QualityProfileRef: v.GetQualityProfile(),
+			ChildFileCount: st.GetAlbumFileCount(),
+			ProviderID:     v.GetMusicBrainzId(), Tags: v.GetTags(), RootFolder: v.GetRootFolder(), Path: st.GetPath(),
+			Genres: md.GetGenres(), Ratings: md.GetRatings(), ReleaseStatus: md.GetStatus(),
+		}
+		withRollup(&li, st)
+		if md.GetCountry() != "" {
+			li.Countries = []string{md.GetCountry()}
+		}
+		add(li, card{
+			id: v.GetId(), kind: mediakind.Artist, title: md.GetName(), uid: v.GetUid(), created: v.GetCreatedAt(), artwork: st.GetArtwork(),
+			deleteRequested: st.GetDeleteRequested(), deleteFiles: st.GetDeleteFiles(), deleteExclude: st.GetDeleteAddExclusion(), deleteError: st.GetDeleteError(),
+		})
+	}
+	for _, v := range mirror.All[*pb.Author](m, mirror.Authors) {
+		st, md := v.GetState(), v.GetMetadata()
+		li := LibraryItem{
+			Tab: TabBooks, Monitored: monitoredOrDefault(v.Monitored),
+			Phase: Word(st.GetPhase()), HasFile: st.GetBookFileCount() > 0, QualityProfileRef: v.GetQualityProfile(),
+			ChildFileCount: st.GetBookFileCount(),
+			ProviderID:     v.GetOpenLibraryId(), Tags: v.GetTags(), RootFolder: v.GetRootFolder(), Path: st.GetPath(),
+			Genres: md.GetGenres(), Ratings: md.GetRatings(),
+		}
+		withRollup(&li, st)
+		add(li, card{
+			id: v.GetId(), kind: mediakind.Author, title: md.GetName(), uid: v.GetUid(), created: v.GetCreatedAt(), artwork: st.GetArtwork(),
+			deleteRequested: st.GetDeleteRequested(), deleteFiles: st.GetDeleteFiles(), deleteExclude: st.GetDeleteAddExclusion(), deleteError: st.GetDeleteError(),
+		})
+	}
+	for _, v := range mirror.All[*pb.Book](m, mirror.Books) {
+		if v.GetAuthor() != "" {
+			continue // an author's book is carded under its author
+		}
+		st, md := v.GetState(), v.GetMetadata()
+		li := LibraryItem{
+			Tab: TabBooks, Monitored: monitoredOrDefault(v.Monitored),
+			Phase: Word(st.GetPhase()), HasFile: st.GetHasFile(),
+			ProviderID: prefixedID(ProviderIDOpenLibrary, v.GetWorkId()), Path: st.GetPath(),
+			QualityProfileRef: v.GetQualityProfile(), RootFolder: v.GetRootFolder(),
+			Released: momentOf(md.GetReleaseDate()), Year: yearOf(md.GetReleaseDate()),
+			Genres: md.GetGenres(), Keywords: md.GetSubjects(), Ratings: md.GetRatings(),
+		}
+		if st.GetHasFile() {
+			li.Quality = st.GetFileQuality().GetName()
+		}
+		if md.GetPublisher() != "" {
+			li.Studios = []string{md.GetPublisher()}
+		}
+		add(li, card{
+			id: v.GetId(), kind: mediakind.Book, title: md.GetTitle(), uid: v.GetUid(), created: v.GetCreatedAt(), artwork: st.GetArtwork(),
+			deleteRequested: st.GetDeleteRequested(), deleteFiles: st.GetDeleteFiles(), deleteExclude: st.GetDeleteAddExclusion(), deleteError: st.GetDeleteError(),
+		})
+	}
+	for _, v := range mirror.All[*pb.Audiobook](m, mirror.Audiobooks) {
+		st, md := v.GetState(), v.GetMetadata()
+		li := LibraryItem{
+			Tab: TabAudiobooks, Monitored: monitoredOrDefault(v.Monitored),
+			Phase: Word(st.GetPhase()), HasFile: st.GetHasFile(), QualityProfileRef: v.GetQualityProfile(),
+			ProviderID: prefixedID(ProviderIDASIN, v.GetAsin()), Tags: v.GetTags(), RootFolder: v.GetRootFolder(), Path: st.GetPath(),
+			Released: momentOf(md.GetReleaseDate()), Year: yearOf(md.GetReleaseDate()),
+			Genres: md.GetGenres(), Ratings: md.GetRatings(), RuntimeMinutes: md.GetRuntimeMinutes(),
+			OriginalLanguage: langTag(md.GetLanguage()),
+		}
+		if st.GetHasFile() {
+			li.Quality = st.GetFileQuality().GetName()
+		}
+		if md.GetPublisher() != "" {
+			li.Studios = []string{md.GetPublisher()}
+		}
+		add(li, card{
+			id: v.GetId(), kind: mediakind.Audiobook, title: md.GetTitle(), uid: v.GetUid(), created: v.GetCreatedAt(), artwork: st.GetArtwork(),
+			deleteRequested: st.GetDeleteRequested(), deleteFiles: st.GetDeleteFiles(), deleteExclude: st.GetDeleteAddExclusion(), deleteError: st.GetDeleteError(),
+		})
+	}
+	for _, v := range mirror.All[*pb.Comic](m, mirror.Comics) {
+		st, md := v.GetState(), v.GetMetadata()
+		li := LibraryItem{
+			Tab: TabComics, Monitored: monitoredOrDefault(v.Monitored),
+			Phase: Word(st.GetPhase()), HasFile: st.GetIssueFileCount() > 0, QualityProfileRef: v.GetQualityProfile(),
+			ChildFileCount: st.GetIssueFileCount(),
+			ProviderID:     prefixedID(v.GetSource(), v.GetSourceId()), Tags: v.GetTags(), RootFolder: v.GetRootFolder(), Path: st.GetPath(),
+			Year: md.GetYear(), Genres: md.GetGenres(), Ratings: md.GetRatings(), Certification: md.GetAgeRating(),
+			ReleaseStatus: md.GetStatus(),
+		}
+		withRollup(&li, st)
+		if md.GetPublisher() != "" {
+			li.Studios = []string{md.GetPublisher()}
+		}
+		add(li, card{
+			id: v.GetId(), kind: mediakind.Comic, title: md.GetTitle(), uid: v.GetUid(), created: v.GetCreatedAt(), artwork: st.GetArtwork(),
+			deleteRequested: st.GetDeleteRequested(), deleteFiles: st.GetDeleteFiles(), deleteExclude: st.GetDeleteAddExclusion(), deleteError: st.GetDeleteError(),
+		})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Title != out[j].Title {
@@ -507,214 +601,58 @@ func buildLibraryItems(items []client.Object, entries []pipeline.Entry, fileOf f
 	return out
 }
 
+// card is what every kind's card takes of its message beside the kind's
+// own fields: its id, kind and title (the provider's, else the id), its
+// lasting id and when it was made, its artwork, and a removal asked of it.
+type card struct {
+	id, uid, title                              string
+	kind                                        mediakind.Kind
+	created                                     *timestamppb.Timestamp
+	artwork                                     []*pb.Artwork
+	overlay                                     *pb.OverlayEntry
+	deleteRequested, deleteFiles, deleteExclude bool
+	deleteError                                 string
+}
+
+// idOf is a provider's numeric id as a card's ProviderID; "" for none.
+func idOf(id int64) string {
+	if id == 0 {
+		return ""
+	}
+	return strconv.FormatInt(id, 10)
+}
+
 // withFile fills what a movie's card reads from its file: the size and,
 // from the probe, the video codec, HDR format and audio languages.
-func withFile(li *LibraryItem, mf *catalogv1.MediaFile) {
+func withFile(li *LibraryItem, mf *pb.MediaFile) {
 	if mf == nil {
 		return
 	}
-	li.SizeBytes = mf.Spec.SizeBytes
-	mi := mf.Status.MediaInfo
+	li.SizeBytes = mf.GetSizeBytes()
+	mi := mf.GetMediaInfo()
 	if mi == nil {
 		return
 	}
-	li.VideoCodec = mi.VideoCodec
-	li.HDR = string(mi.Hdr)
-	for _, a := range mi.Audio {
-		if tag, ok := lang.Normalize(a.Language); ok && !slices.Contains(li.AudioLanguages, string(tag)) {
+	li.VideoCodec = mi.GetVideoCodec()
+	li.HDR = mi.GetHdr()
+	for _, a := range mi.GetAudio() {
+		if tag, ok := lang.Normalize(a.GetLanguage()); ok && !contains(li.AudioLanguages, string(tag)) {
 			li.AudioLanguages = append(li.AudioLanguages, string(tag))
 		}
 	}
 }
 
-// libraryCard is what a parent kind contributes to its card beyond the Ref,
-// Kind, Title and annotations: item is the LibraryItem with every field
-// the kind has filled, and ownFile says the item's file is its own (a
-// Movie's), whose size and probe the card reads.
-type libraryCard struct {
-	item    LibraryItem
-	ownFile bool
-}
-
-// describeLibraryItem reads one catalog item's card, and false for a kind
-// that has no card: Episode, Album and Issue are children of a Series, an
-// Artist and a Comic, and so is a Book with an authorRef (one without is its
-// own parent). Movie, Series, Book and Audiobook carry status.phase
-// directly; Artist, Author and Comic are containers whose phase is the
-// ContainerRollup's (Pending, Ready, Unmonitored), whose hasFile is
-// whether any child has an imported file yet (AlbumFileCount,
-// BookFileCount, IssueFileCount) and whose missing, downloading and
-// cutoff-unmet children the card's status reads ([containerStatus]).
-//
-// The card's year (2026-11-10 design §9.1) reads an Artist's and an
-// Author's nothing, a Comic's start year, an Audiobook's and a standalone
-// Book's release year. ProviderID is a Comic's "<source>:<sourceID>"
-// ("comicvine:4050-18166"), an Audiobook's "asin:<asin>" and a Book's
-// "olid:<workID>" ([ProviderIDASIN], [ProviderIDOpenLibrary]), which the
-// typeahead's prefixed queries match ([Find]); an Artist's and an Author's
-// stay the bare MusicBrainz and Open Library ids Add New compares.
-func describeLibraryItem(item client.Object) (libraryCard, bool) {
-	switch v := item.(type) {
-	case *catalogv1.Movie:
-		li := LibraryItem{
-			Tab: TabMovies, Monitored: monitoredOrDefault(v.Spec.Monitored),
-			Phase: string(v.Status.Phase), HasFile: v.Status.HasFile, QualityProfileRef: v.Spec.QualityProfileRef,
-			Poster:     posterArt(mediakind.Movie, v.GetUID(), v.Status.Artwork, v.Status.Overlay),
-			ProviderID: strconv.FormatInt(v.Spec.TmdbID, 10),
-			RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path, Tags: v.Spec.Tags,
-			MinimumAvailability: string(v.Spec.MinimumAvailability),
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
 		}
-		if q := v.Status.FileQuality; q != nil && v.Status.HasFile {
-			li.Quality = q.Name
-		}
-		if md := v.Status.Metadata; md != nil {
-			li.Year = md.Year
-			li.Genres, li.Keywords, li.Studios, li.Countries = md.Genres, md.Keywords, md.Studios, md.Countries
-			li.OriginalLanguage = langTag(md.OriginalLanguage)
-			li.Certification, li.RuntimeMinutes, li.Ratings = md.Certification, md.RuntimeMinutes, md.Ratings
-			li.ReleaseStatus = string(md.Status)
-			li.InCinemas, li.DigitalRelease, li.PhysicalRelease = momentOf(md.InCinemas), momentOf(md.DigitalRelease), momentOf(md.PhysicalRelease)
-			if md.Collection != nil {
-				li.Collection = md.Collection.Name
-			}
-		}
-		return libraryCard{item: li, ownFile: true}, true
-	case *catalogv1.Series:
-		li := LibraryItem{
-			Tab: TabTV, Monitored: monitoredOrDefault(v.Spec.Monitored),
-			Phase: string(v.Status.Phase), QualityProfileRef: v.Spec.QualityProfileRef,
-			HasFile:         v.Status.EpisodeFileCount > 0,
-			MissingEpisodes: v.Status.MissingEpisodeCount, DownloadingEpisodes: v.Status.DownloadingEpisodeCount,
-			Poster:     posterArt(mediakind.Series, v.GetUID(), v.Status.Artwork, v.Status.Overlay),
-			ProviderID: strconv.FormatInt(v.Spec.TvdbID, 10),
-			RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path, Tags: v.Spec.Tags,
-			SeriesType:   string(v.Spec.SeriesType),
-			EpisodeCount: v.Status.EpisodeCount, EpisodeFileCount: v.Status.EpisodeFileCount,
-			NextAiring: momentOf(v.Status.NextAiring), PreviousAiring: momentOf(v.Status.PreviousAiring),
-		}
-		for _, s := range v.Status.Seasons {
-			li.SizeBytes += s.SizeBytes
-			if s.Number > 0 {
-				li.SeasonCount++
-			}
-		}
-		if md := v.Status.Metadata; md != nil {
-			li.Year = md.Year
-			li.Genres, li.SubGenres, li.Keywords = md.Genres, md.SubGenres, md.Keywords
-			li.Studios, li.Countries = md.Studios, md.Countries
-			li.Networks = md.Networks
-			if len(li.Networks) == 0 && md.Network != "" {
-				li.Networks = []string{md.Network}
-			}
-			li.OriginalLanguage = langTag(md.OriginalLanguage)
-			li.Certification, li.RuntimeMinutes, li.Ratings = md.Certification, md.RuntimeMinutes, md.Ratings
-			li.ReleaseStatus = string(md.Status)
-			li.FirstAired = momentOf(md.FirstAired)
-		}
-		return libraryCard{item: li}, true
-	case *catalogv1.Artist:
-		li := LibraryItem{
-			Tab: TabMusic, Monitored: monitoredOrDefault(v.Spec.Monitored),
-			Phase: string(v.Status.Phase), HasFile: v.Status.AlbumFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
-			ChildFileCount: v.Status.AlbumFileCount,
-			Poster:         posterArt(mediakind.Artist, v.GetUID(), v.Status.Artwork, nil),
-			ProviderID:     v.Spec.MusicBrainzID, Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
-		}
-		withRollup(&li, v.Status.ContainerRollup)
-		if md := v.Status.Metadata; md != nil {
-			li.Genres, li.Ratings = md.Genres, md.Ratings
-			li.ReleaseStatus = string(md.Status)
-			if md.Country != "" {
-				li.Countries = []string{md.Country}
-			}
-		}
-		return libraryCard{item: li}, true
-	case *catalogv1.Author:
-		li := LibraryItem{
-			Tab: TabBooks, Monitored: monitoredOrDefault(v.Spec.Monitored),
-			Phase: string(v.Status.Phase), HasFile: v.Status.BookFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
-			ChildFileCount: v.Status.BookFileCount,
-			Poster:         posterArt(mediakind.Author, v.GetUID(), v.Status.Artwork, nil),
-			ProviderID:     v.Spec.OpenLibraryID, Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
-		}
-		withRollup(&li, v.Status.ContainerRollup)
-		if md := v.Status.Metadata; md != nil {
-			li.Genres, li.Ratings = md.Genres, md.Ratings
-		}
-		return libraryCard{item: li}, true
-	case *catalogv1.Book:
-		if v.Spec.AuthorRef != nil && *v.Spec.AuthorRef != "" {
-			return libraryCard{}, false
-		}
-		li := LibraryItem{
-			Tab: TabBooks, Monitored: monitoredOrDefault(v.Spec.Monitored),
-			Phase: string(v.Status.Phase), HasFile: v.Status.HasFile,
-			Poster:     posterArt(mediakind.Book, v.GetUID(), v.Status.Artwork, nil),
-			ProviderID: prefixedID(ProviderIDOpenLibrary, v.Spec.WorkID), Path: v.Status.Path,
-		}
-		if v.Spec.QualityProfileRef != nil {
-			li.QualityProfileRef = *v.Spec.QualityProfileRef
-		}
-		if v.Spec.RootFolderRef != nil {
-			li.RootFolder = *v.Spec.RootFolderRef
-		}
-		if q := v.Status.FileQuality; q != nil && v.Status.HasFile {
-			li.Quality = q.Name
-		}
-		if md := v.Status.Metadata; md != nil {
-			li.Released = momentOf(md.ReleaseDate)
-			li.Year = yearOf(md.ReleaseDate)
-			li.Genres, li.Keywords, li.Ratings = md.Genres, md.Subjects, md.Ratings
-			if md.Publisher != "" {
-				li.Studios = []string{md.Publisher}
-			}
-		}
-		return libraryCard{item: li}, true
-	case *catalogv1.Audiobook:
-		li := LibraryItem{
-			Tab: TabAudiobooks, Monitored: monitoredOrDefault(v.Spec.Monitored),
-			Phase: string(v.Status.Phase), HasFile: v.Status.HasFile, QualityProfileRef: v.Spec.QualityProfileRef,
-			Poster:     posterArt(mediakind.Audiobook, v.GetUID(), v.Status.Artwork, nil),
-			ProviderID: prefixedID(ProviderIDASIN, v.Spec.ASIN), Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
-		}
-		if q := v.Status.FileQuality; q != nil && v.Status.HasFile {
-			li.Quality = q.Name
-		}
-		if md := v.Status.Metadata; md != nil {
-			li.Released = momentOf(md.ReleaseDate)
-			li.Year = yearOf(md.ReleaseDate)
-			li.Genres, li.Ratings, li.RuntimeMinutes = md.Genres, md.Ratings, md.RuntimeMinutes
-			li.OriginalLanguage = langTag(md.Language)
-			if md.Publisher != "" {
-				li.Studios = []string{md.Publisher}
-			}
-		}
-		return libraryCard{item: li}, true
-	case *catalogv1.Comic:
-		li := LibraryItem{
-			Tab: TabComics, Monitored: monitoredOrDefault(v.Spec.Monitored),
-			Phase: string(v.Status.Phase), HasFile: v.Status.IssueFileCount > 0, QualityProfileRef: v.Spec.QualityProfileRef,
-			ChildFileCount: v.Status.IssueFileCount,
-			Poster:         posterArt(mediakind.Comic, v.GetUID(), v.Status.Artwork, nil),
-			ProviderID:     prefixedID(string(v.Spec.Source), v.Spec.SourceID), Tags: v.Spec.Tags, RootFolder: v.Spec.RootFolderRef, Path: v.Status.Path,
-		}
-		withRollup(&li, v.Status.ContainerRollup)
-		if md := v.Status.Metadata; md != nil {
-			li.Year = md.Year
-			li.Genres, li.Ratings, li.Certification = md.Genres, md.Ratings, md.AgeRating
-			li.ReleaseStatus = string(md.Status)
-			if md.Publisher != "" {
-				li.Studios = []string{md.Publisher}
-			}
-		}
-		return libraryCard{item: li}, true
-	default:
-		return libraryCard{}, false
 	}
+	return false
 }
 
 // The prefixes a Book's and an Audiobook's ProviderID carry, so an id of
-// one provider is never read as another's (a Comic's is its spec.source,
+// one provider is never read as another's (a Comic's is its source,
 // "comicvine" or "mangadex").
 const (
 	ProviderIDOpenLibrary = "olid"
@@ -729,30 +667,37 @@ func prefixedID(prefix, id string) string {
 	return prefix + ":" + id
 }
 
+// rollup is a container's children counts and release dates.
+type rollup interface {
+	GetMissingChildCount() int32
+	GetDownloadingChildCount() int32
+	GetCutoffUnmetChildCount() int32
+	GetNextReleaseDate() *timestamppb.Timestamp
+	GetPreviousReleaseDate() *timestamppb.Timestamp
+}
+
 // withRollup reads a container's children counts and release dates into
 // its card: the next and previous release dates stand where a series'
 // next and previous airing do, so the same sorts and filters read them.
-func withRollup(li *LibraryItem, r catalogv1.ContainerRollup) {
-	li.MissingChildren, li.DownloadingChildren, li.CutoffUnmetChildren = r.MissingChildCount, r.DownloadingChildCount, r.CutoffUnmetChildCount
-	li.NextAiring, li.PreviousAiring = momentOf(r.NextReleaseDate), momentOf(r.PreviousReleaseDate)
+func withRollup(li *LibraryItem, r rollup) {
+	li.MissingChildren, li.DownloadingChildren, li.CutoffUnmetChildren = r.GetMissingChildCount(), r.GetDownloadingChildCount(), r.GetCutoffUnmetChildCount()
+	li.NextAiring, li.PreviousAiring = momentOf(r.GetNextReleaseDate()), momentOf(r.GetPreviousReleaseDate())
 }
 
-// momentOf is t's time, zero for nil.
-func momentOf(t *metav1.Time) time.Time {
+// momentOf is t's time, zero for none.
+func momentOf(t *timestamppb.Timestamp) time.Time {
 	if t == nil {
 		return time.Time{}
 	}
-	return t.Time
+	return t.AsTime()
 }
 
-// yearOf is t's calendar year in UTC, 0 for nil: a metav1.Time comes back
-// from the apiserver in the replica's local zone, so a date read in its
-// own zone is a year off near New Year west of UTC (CLAUDE.md).
-func yearOf(t *metav1.Time) int32 {
+// yearOf is t's calendar year in UTC, 0 for none.
+func yearOf(t *timestamppb.Timestamp) int32 {
 	if t == nil {
 		return 0
 	}
-	return int32(t.UTC().Year()) //nolint:gosec // a year
+	return int32(t.AsTime().UTC().Year()) //nolint:gosec // a year
 }
 
 // langTag is a provider's language code as a pkg/lang tag, the vocabulary
@@ -765,37 +710,30 @@ func langTag(code string) string {
 	return code
 }
 
-// ArtURL is the URL ui/art.go's handleArt serves the artwork object
-// (kind, uid, t) from: /art/<kind>/<uid>/<type>?v=<digest>. It is the only
-// way a page ever links to a catalog item's artwork -- never a provider's
-// own URL -- so the browser's request always lands on this ui, not on
-// whatever CDN status.metadata.images or status.artwork.sourceURL names
-// (ADR-0011).
+// ArtPath is the URL ui/art.go's handleArt serves an item's image from:
+// /art/<kind>/<uid>/<type>?v=<digest>, the item named in plain words (its
+// kind, its lasting id and the image's type: "poster", "fanart", ...). It
+// is the only way a page links to an item's artwork -- never a provider's
+// own URL -- so the browser's request always lands on this ui (ADR-0011).
 //
-// digest is the digest of whichever object handleArt is expected to serve
-// right now (the caller decides which -- see [posterArt]): handleArt
-// compares it against what it actually served and answers
-// "Cache-Control: public, max-age=31536000, immutable" only on a match,
-// "no-cache" otherwise, so a stale digest here costs a cache miss, never a
-// wrong image.
-func ArtURL(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType, digest string) string {
-	return ArtPath(string(kind), string(uid), string(t), digest)
-}
-
-// ArtPath is [ArtURL] of an item named in plain words: its kind, its uid
-// and the image's type ("poster", "fanart", ...), as the data service's
-// messages carry them.
+// digest is the digest of the object handleArt is expected to serve now:
+// handleArt answers "immutable" only on a match, so a stale digest costs a
+// cache miss, never a wrong image.
 func ArtPath(kind, uid, imageType, digest string) string {
 	return fmt.Sprintf("/art/%s/%s/%s?v=%s", kind, uid, imageType, digest)
 }
 
-// ArtKeyOf is [ArtKey] of an item named in plain words.
+// ArtKeyOf is an image's key, "<kind>/<uid>/<type>": the path [ArtPath]
+// serves it at under /art/ and the key of the SSE art event.
 func ArtKeyOf(kind, uid, imageType string) string { return kind + "/" + uid + "/" + imageType }
 
 // Ref names an item: its namespace and its name.
-type Ref = types.NamespacedName
+type Ref struct{ Namespace, Name string }
 
-// ArtNoWebP is the [ArtURL] query parameter ("&nowebp=1") asking handleArt
+// String is "<namespace>/<name>".
+func (r Ref) String() string { return r.Namespace + "/" + r.Name }
+
+// ArtNoWebP is the [ArtPath] query parameter ("&nowebp=1") asking handleArt
 // for a WebP object in a format every Plex component decodes: JPEG, or PNG
 // when it has transparency. Any other object is served as it is. PMS keeps
 // the bytes it downloads, and its UltraBlur processor decodes no WebP: on
@@ -804,118 +742,86 @@ type Ref = types.NamespacedName
 // them (2026-11-03).
 const ArtNoWebP = "nowebp"
 
-// ArtKey is an image's key: "<kind>/<uid>/<type>", the path [ArtURL] serves
-// it at under /art/ and the key of the SSE art event.
-func ArtKey(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType) string {
-	return string(kind) + "/" + string(uid) + "/" + string(t)
-}
+// artPoster is the poster's image type.
+const artPoster = "poster"
 
-// posterArt is a card's poster [ArtURL]: the rating-badge overlay when one
-// has been rendered (overlay is non-nil only for Movie and Series, the only
-// two kinds status.overlay exists on, spec §B.3), else the poster entry in
-// status.artwork, else "" -- which the templates already render as a
-// placeholder rather than an empty <img> (posterFill, poster in
-// ui/views/library.templ).
-func posterArt(kind mediakind.Kind, uid types.UID, artwork []catalogv1.ArtworkEntry, overlay *catalogv1.OverlayEntry) string {
-	if overlay != nil {
-		return ArtURL(kind, uid, catalogv1.ImageTypePoster, overlay.Digest)
+// posterArt is a card's poster [ArtPath]: the rating-badge overlay when one
+// has been rendered (a movie's and a series', spec §B.3), else the poster
+// among its artwork, else "" -- which the templates render as a
+// placeholder rather than an empty <img>.
+func posterArt(kind mediakind.Kind, uid string, artwork []*pb.Artwork, overlay *pb.OverlayEntry) string {
+	if overlay.GetDigest() != "" {
+		return ArtPath(string(kind), uid, artPoster, overlay.GetDigest())
 	}
 	for _, a := range artwork {
-		if a.Type == catalogv1.ImageTypePoster {
-			return ArtURL(kind, uid, catalogv1.ImageTypePoster, a.Digest)
+		if a.GetType() == artPoster {
+			return ArtPath(string(kind), uid, artPoster, a.GetDigest())
 		}
 	}
 	return ""
 }
 
-// monitoredOrDefault reads a spec.monitored pointer, defaulting a nil one to
-// true -- every catalog kind's CRD sets +kubebuilder:default=true on this
-// field, so a nil pointer (a hand-built object in a test, or one read before
-// defaulting applied) means the same thing the apiserver would eventually
-// write, not "false".
+// monitoredOrDefault reads an optional monitored setting, an unset one as
+// its default, true.
 func monitoredOrDefault(m *bool) bool {
 	return m == nil || *m
 }
 
-// listLibraryScans lists every current LibraryScan through r -- one List
-// call, added to the same tick [project] already performs for the Pipeline
-// and Downloads streams, per ruling R4: a third stream shares the one list
-// round rather than starting a ticker of its own.
-func listLibraryScans(ctx context.Context, r client.Reader, opts ...client.ListOption) ([]catalogv1.LibraryScan, error) {
-	var scans catalogv1.LibraryScanList
-	if err := r.List(ctx, &scans, opts...); err != nil {
-		return nil, fmt.Errorf("projection: list library scans: %w", err)
-	}
-	return scans.Items, nil
-}
-
-// unmatchedFromScans flattens every listed LibraryScan's status.unmatched
-// into one slice, newest first across scans (each scan's own list is already
-// newest-first per its doc comment, but multiple scans' entries must be
-// merged and re-sorted rather than concatenated in list order, which is
-// undefined across separate objects). A Folder entry is given the tab and
-// kind its RootFolder's folders are added as ([FolderKind]), each
-// RootFolder read once per round through r -- a Get, which the ui's cache
-// answers, and only for a scan that lists a folder; a RootFolder's kind is
-// immutable, so no round needs to watch it. A Folder entry an item of
-// items already holds ([FolderHolder]) is left out: the scan's status
-// stands until the root's next scan, and its Add buttons would otherwise
-// offer to add a second item to a folder that has one.
-func unmatchedFromScans(ctx context.Context, r client.Reader, scans []catalogv1.LibraryScan, items []client.Object) []UnmatchedEntry {
+// unmatchedOf flattens every scan's unmatched files into one slice, newest
+// first across scans. A Folder entry is given the tab and kind its root
+// folder's folders are added as ([FolderKind]); one an item of the round
+// already holds ([FolderHolderOf]) is left out: the scan's state stands
+// until the root's next scan, and its Add buttons would otherwise offer to
+// add a second item to a folder that has one.
+func unmatchedOf(m *mirror.Mirror, ns string) []UnmatchedEntry {
 	var out []UnmatchedEntry
-	type rootInfo struct {
-		kind catalogv1.RootFolderKind
-		path string
-	}
-	roots := map[types.NamespacedName]rootInfo{}
-	rootOf := func(key types.NamespacedName) rootInfo {
-		if info, ok := roots[key]; ok {
-			return info
-		}
-		var rf catalogv1.RootFolder
-		if r != nil && r.Get(ctx, key, &rf) == nil {
-			roots[key] = rootInfo{kind: rf.Spec.Kind, path: rf.Spec.Path}
-		} else {
-			roots[key] = rootInfo{} // gone, or unreadable: nothing to add the folder as
-		}
-		return roots[key]
-	}
-	// The items that can hold a folder, picked out of the round's items
-	// once, and only for a round whose scans list a folder.
-	var holders []client.Object
-	holdersOf := func() []client.Object {
-		if holders == nil {
-			holders = []client.Object{}
-			for _, o := range items {
-				if _, _, _, ok := folderOf(o); ok {
-					holders = append(holders, o)
-				}
-			}
+	var holders []FolderItem
+	held := false
+	holdersOf := func() []FolderItem {
+		if !held {
+			held = true
+			holders = folderItems(m)
 		}
 		return holders
 	}
-	for i := range scans {
-		scan := &scans[i]
-		for _, u := range scan.Status.Unmatched {
+	for _, scan := range mirror.All[*pb.LibraryScan](m, mirror.LibraryScans) {
+		root := scan.GetRootFolder()
+		for _, u := range scan.GetState().GetUnmatched() {
 			e := UnmatchedEntry{
-				ScanRef:    types.NamespacedName{Namespace: scan.Namespace, Name: scan.Name},
-				RootFolder: scan.Spec.RootFolderRef,
-				Path:       u.Path,
-				Reason:     u.Reason,
-				Candidates: u.Candidates,
-				Folder:     u.Folder,
-				SeenAt:     u.SeenAt,
+				ScanRef:    Ref{Namespace: ns, Name: scan.GetId()},
+				RootFolder: root,
+				Path:       u.GetPath(),
+				Reason:     u.GetReason(),
+				Candidates: u.GetCandidates(),
+				Folder:     u.GetFolder(),
+				SeenAt:     momentOf(u.GetSeenAt()),
 			}
-			if u.Folder {
-				info := rootOf(types.NamespacedName{Namespace: scan.Namespace, Name: scan.Spec.RootFolderRef})
-				if FolderHolder(holdersOf(), scan.Namespace, scan.Spec.RootFolderRef, info.path, u.Path) != nil {
+			if u.GetFolder() {
+				rf, _ := mirror.Get[*pb.RootFolder](m, mirror.RootFolders, root)
+				if _, holds := FolderHolderOf(holdersOf(), root, rf.GetPath(), u.GetPath()); holds {
 					continue
 				}
-				e.Kind, e.Tab = FolderKind(info.kind)
+				e.Kind, e.Tab = FolderKind(rf.GetKind())
 			}
 			out = append(out, e)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].SeenAt.After(out[j].SeenAt.Time) })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].SeenAt.After(out[j].SeenAt) })
+	return out
+}
+
+// folderItems are the items that may hold a folder of their root: the
+// artists, authors and audiobooks.
+func folderItems(m *mirror.Mirror) []FolderItem {
+	var out []FolderItem
+	for _, v := range mirror.All[*pb.Artist](m, mirror.Artists) {
+		out = append(out, FolderItem{Name: v.GetId(), Root: v.GetRootFolder(), Pin: v.GetFolder(), Path: v.GetState().GetPath()})
+	}
+	for _, v := range mirror.All[*pb.Author](m, mirror.Authors) {
+		out = append(out, FolderItem{Name: v.GetId(), Root: v.GetRootFolder(), Pin: v.GetFolder(), Path: v.GetState().GetPath()})
+	}
+	for _, v := range mirror.All[*pb.Audiobook](m, mirror.Audiobooks) {
+		out = append(out, FolderItem{Name: v.GetId(), Root: v.GetRootFolder(), Pin: v.GetFolder(), Path: v.GetState().GetPath()})
+	}
 	return out
 }

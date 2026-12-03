@@ -77,7 +77,7 @@ func TestSubtitlesSortIntoTheirTabs(t *testing.T) {
 		sub("nothing", catalogv1.SubtitlesPhaseNotWanted),
 		activityFile("no-block", mediakind.Episode),
 	}
-	s := buildSubtitles(files)
+	s := buildSubtitles("media", pbFiles(files))
 	assert.Equal(t, []string{"searching"}, fileNames(s.Searching))
 	assert.Equal(t, []string{"sooner", "later"}, fileNames(s.Wanted), "the soonest next search first")
 	assert.ElementsMatch(t, []string{"errored", "blocked"}, fileNames(s.Failed))
@@ -121,7 +121,7 @@ func TestMarkersSortIntoTheirTabs(t *testing.T) {
 	unprobed.Status.ProbeHash = ""
 	album := activityFile("album", mediakind.Album)
 
-	m := buildMarkers([]*catalogv1.MediaFile{found, none, failed, pending, unprobed, album})
+	m := buildMarkers("media", pbFiles([]*catalogv1.MediaFile{found, none, failed, pending, unprobed, album}))
 	assert.Equal(t, []string{"pending"}, fileNames(m.Pending))
 	assert.Equal(t, []string{"found"}, fileNames(m.Found))
 	assert.Equal(t, []string{"none"}, fileNames(m.NotFound))
@@ -139,9 +139,9 @@ func TestMarkersSortIntoTheirTabs(t *testing.T) {
 // the newest first; imported ones are still counted.
 func TestCompletedDownloadsAreListed(t *testing.T) {
 	row := func(id string, phase commonv1.DownloadPhase, grabbed time.Duration) DownloadRow {
-		return DownloadRow{Entry: catalogv1.DownloadEntry{ID: id, Phase: phase, GrabbedAt: *atAgo(grabbed)}}
+		return DownloadRow{Entry: pbEntry(catalogv1.DownloadEntry{ID: id, Phase: phase, GrabbedAt: *atAgo(grabbed)})}
 	}
-	d := buildDashboard(t.Context(), nil, []DownloadRow{
+	d := buildDashboard(t.Context(), "media", nil, []DownloadRow{
 		row("imported", commonv1.DownloadPhaseImported, -3*time.Hour),
 		row("seeding", commonv1.DownloadPhaseSeeding, -2*time.Hour),
 		row("completed", commonv1.DownloadPhaseCompleted, -time.Hour),
@@ -150,7 +150,7 @@ func TestCompletedDownloadsAreListed(t *testing.T) {
 	}, nil)
 	var ids []string
 	for _, r := range d.Downloads.Completed.Rows {
-		ids = append(ids, r.Entry.ID)
+		ids = append(ids, r.Entry.GetId())
 	}
 	assert.Equal(t, []string{"completed", "seeding", "imported", "removing"}, ids)
 	assert.Equal(t, 1, d.Downloads.Imported)

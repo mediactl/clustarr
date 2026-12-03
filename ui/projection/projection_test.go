@@ -19,7 +19,6 @@ package projection_test
 
 import (
 	"context"
-	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,13 +26,13 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/pipeline"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -50,32 +49,22 @@ func testScheme(t *testing.T) *runtime.Scheme {
 	return s
 }
 
-// countingReader wraps a client.Reader and counts every List call, so a
-// test can prove a shared projection computes once per tick no matter how
-// many subscribers are listening -- Subscribe must never trigger a List of
-// its own.
-type countingReader struct {
-	client.Reader
-	calls *atomic.Int64
+// countedClient is c counting every List the data service makes of it, so
+// a test can prove a shared projection lists once per round no matter how
+// many subscribers are listening.
+func countedClient(c client.WithWatch, calls *atomic.Int64) client.Client {
+	return interceptor.NewClient(c, interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			calls.Add(1)
+			return c.List(ctx, list, opts...)
+		},
+	})
 }
 
-func (r *countingReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
-	r.calls.Add(1)
-	return r.Reader.List(ctx, list, opts...)
-}
-
-// listCallsPerTick is buildRelatedIndex's two List calls (MediaFile,
-// Search) plus listItems' ten (Movie, Series, Episode, Album, Artist,
-// Author, Book, Audiobook, Comic, Issue) -- pkg/pipeline/project.go's own
-// describeItem type-switch names exactly those ten catalog kinds, and the
-// grab entries the pipeline and Downloads streams read are on them -- plus
-// two more: project's own listLibraryScans call (Task G3-3, the one new
-// List the Unmatched stream adds to the shared round) and its
-// listImportLists call (Task G3-4, the one new List the Import Lists stream
-// adds), neither running a ticker of its own -- and the RootFolders, which
-// say whether a Series' card is TV's or Anime's (2026-11-25 anime library
-// design §5).
-const listCallsPerTick = 2 + 10 + 1 + 1 + 1
+// listCallsPerRound is one list of each kind the projection's mirror holds
+// (each one page here), which an unwatched mirror makes every round: the
+// ten kinds of item, files, library scans, import lists and root folders.
+const listCallsPerRound = 10 + 1 + 1 + 1 + 1
 
 // grabEntry is a minimal grab entry in phase on its owner's status.downloads.
 func grabEntry(id string, phase commonv1.DownloadPhase) catalogv1.DownloadEntry {
@@ -109,7 +98,7 @@ func receiveRows[T any](t *testing.T, ch <-chan []T, timeout time.Duration) []T 
 // plan, R4): two subscribers must see the same slice computed from a single
 // list round, not one list round each. interval is an hour so exactly one
 // tick -- Run's own immediate one -- happens during the test, making
-// listCallsPerTick an exact, not just an upper, bound.
+// listCallsPerRound an exact, not just an upper, bound.
 func TestSubscribersShareOneListRound(t *testing.T) {
 	movie := &catalogv1.Movie{
 		ObjectMeta: metav1.ObjectMeta{Name: "shawshank-redemption", Namespace: "default", UID: "movie-uid"},
@@ -118,9 +107,7 @@ func TestSubscribersShareOneListRound(t *testing.T) {
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(movie).Build()
 
 	var calls atomic.Int64
-	reader := &countingReader{Reader: fakeClient, calls: &calls}
-
-	proj := projection.New(reader, time.Hour)
+	proj := projectionOver(t, countedClient(fakeClient, &calls), "default", time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = proj.Run(ctx) }()
@@ -137,10 +124,10 @@ func TestSubscribersShareOneListRound(t *testing.T) {
 
 	// Give any errant extra tick a moment to happen before asserting the
 	// call count -- interval is an hour, so nothing should arrive, but a
-	// bug that re-lists per-subscriber would show up as > listCallsPerTick
+	// bug that re-lists per-subscriber would show up as > listCallsPerRound
 	// here rather than racing this assertion.
 	time.Sleep(50 * time.Millisecond)
-	require.EqualValues(t, listCallsPerTick, calls.Load(),
+	require.EqualValues(t, listCallsPerRound, calls.Load(),
 		"two subscribers must not cause more than one list round's worth of List calls")
 }
 
@@ -154,7 +141,7 @@ func TestUnsubscribeStopsDelivery(t *testing.T) {
 	}
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(movie).Build()
 
-	proj := projection.New(fakeClient, 15*time.Millisecond)
+	proj := projectionOver(t, fakeClient, "default", 15*time.Millisecond)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = proj.Run(ctx) }()
@@ -179,11 +166,10 @@ func TestUnsubscribeStopsDelivery(t *testing.T) {
 	}
 }
 
-// TestOwnershipIndexingPutsADownloadUnderTheRightMovie is the ownership
-// half of the D3-1 brief: a grab entry in Movie A's status.downloads (the
-// owner holds it since ADR-0019; there is no Download object to resolve)
-// must show up in Movie A's pipeline row and must not leak into Movie B's,
-// which has no grab at all.
+// TestOwnershipIndexingPutsADownloadUnderTheRightMovie: a grab entry in
+// Movie A's state (the owner holds it since ADR-0019; there is no Download
+// object to resolve) is one row owned by Movie A, and Movie B, which has
+// no grab, owns none.
 func TestOwnershipIndexingPutsADownloadUnderTheRightMovie(t *testing.T) {
 	movieA := &catalogv1.Movie{
 		ObjectMeta: metav1.ObjectMeta{Name: "movie-a", Namespace: "default", UID: "movie-a-uid"},
@@ -198,33 +184,22 @@ func TestOwnershipIndexingPutsADownloadUnderTheRightMovie(t *testing.T) {
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).
 		WithObjects(movieA, movieB).Build()
 
-	proj := projection.New(fakeClient, time.Hour)
+	proj := projectionOver(t, fakeClient, "default", time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = proj.Run(ctx) }()
 
-	var entries []pipeline.Entry
+	var rows []projection.DownloadRow
 	require.Eventually(t, func() bool {
-		entries = proj.Entries(ctx)
-		return len(entries) == 2
-	}, 2*time.Second, 10*time.Millisecond, "projection never produced both movies")
-
-	byName := map[string]pipeline.Entry{}
-	for _, e := range entries {
-		byName[e.Ref.Name] = e
-	}
-
-	a, ok := byName["movie-a"]
-	require.True(t, ok, "movie-a must have a pipeline entry")
-	require.Equal(t, pipeline.StageDownloading, a.Stage,
-		"movie-a holds the grab entry and must show its Downloading stage")
-	require.EqualValues(t, -1, a.Percent,
-		"a grab entry carries no byte counters (clustarr-progress does): the pipeline percent stays unknown")
-
-	b, ok := byName["movie-b"]
-	require.True(t, ok, "movie-b must have a pipeline entry")
-	require.NotEqual(t, pipeline.StageDownloading, b.Stage,
-		"movie-b owns no Download and must not inherit movie-a's stage")
+		rows = proj.Downloads(ctx)
+		return len(rows) > 0
+	}, 2*time.Second, 10*time.Millisecond, "projection never produced the grab")
+	require.Len(t, rows, 1)
+	require.Equal(t, "movie-a", rows[0].Owner.Name)
+	require.Equal(t, "movie-a-uid", rows[0].Owner.UID)
+	require.Equal(t, "Movie", rows[0].Owner.Kind)
+	require.Equal(t, "movie-a-download", rows[0].Entry.GetId())
+	require.Equal(t, pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, rows[0].Entry.GetPhase())
 }
 
 // TestLibraryProjectionDerivesMonitoredPhaseAndHasFilePerKind is Task G3-3's
@@ -321,7 +296,7 @@ func TestLibraryProjectionDerivesMonitoredPhaseAndHasFilePerKind(t *testing.T) {
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).
 		WithObjects(movie, series, episode, album, artist, author, book, audiobook, comic, issue).Build()
 
-	proj := projection.New(fakeClient, time.Hour)
+	proj := projectionOver(t, fakeClient, "default", time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = proj.Run(ctx) }()
@@ -410,7 +385,7 @@ func TestUnmatchedProjectionFlattensAndSortsAcrossScans(t *testing.T) {
 
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(scanA, scanB).Build()
 
-	proj := projection.New(fakeClient, time.Hour)
+	proj := projectionOver(t, fakeClient, "default", time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = proj.Run(ctx) }()
@@ -423,7 +398,7 @@ func TestUnmatchedProjectionFlattensAndSortsAcrossScans(t *testing.T) {
 
 	require.Equal(t, "new-file.mkv", entries[0].Path, "the newer file (scan-b) must sort first")
 	require.Equal(t, "tv", entries[0].RootFolder)
-	require.Equal(t, types.NamespacedName{Namespace: "default", Name: "scan-b"}, entries[0].ScanRef)
+	require.Equal(t, projection.Ref{Namespace: "default", Name: "scan-b"}, entries[0].ScanRef)
 	require.Equal(t, []string{"movie-a", "movie-b"}, entries[0].Candidates)
 
 	require.Equal(t, "old-file.mkv", entries[1].Path)
@@ -475,7 +450,7 @@ func TestImportListProjectionDerivesScheduleCountsAndDeviceAuth(t *testing.T) {
 	}
 
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(pending, noAuth).Build()
-	proj := projection.New(fakeClient, time.Hour)
+	proj := projectionOver(t, fakeClient, "default", time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = proj.Run(ctx) }()
@@ -516,10 +491,10 @@ func TestImportListProjectionDerivesScheduleCountsAndDeviceAuth(t *testing.T) {
 // G3-3's own generalisation of TestDownloadsSubscribersShareThePipelineListRound
 // (ruling R4), extended by Task G3-4 to cover SubscribeImportLists too: none
 // of SubscribeLibrary, SubscribeUnmatched or SubscribeImportLists may add a
-// List call of its own beyond the one shared round listCallsPerTick already
+// List call of its own beyond the one shared round listCallsPerRound already
 // accounts for -- Library reuses listItems' ten List calls, Unmatched adds
 // exactly one LibraryScan List call, and ImportLists adds exactly one
-// ImportList List call, both folded into listCallsPerTick above.
+// ImportList List call, both folded into listCallsPerRound above.
 func TestLibraryAndUnmatchedSubscribersShareThePipelineListRound(t *testing.T) {
 	movie := &catalogv1.Movie{
 		ObjectMeta: metav1.ObjectMeta{Name: "shawshank-redemption", Namespace: "default", UID: "movie-uid"},
@@ -542,9 +517,7 @@ func TestLibraryAndUnmatchedSubscribersShareThePipelineListRound(t *testing.T) {
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(movie, scan, list).Build()
 
 	var calls atomic.Int64
-	reader := &countingReader{Reader: fakeClient, calls: &calls}
-
-	proj := projection.New(reader, time.Hour)
+	proj := projectionOver(t, countedClient(fakeClient, &calls), "default", time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = proj.Run(ctx) }()
@@ -596,22 +569,21 @@ func TestLibraryAndUnmatchedSubscribersShareThePipelineListRound(t *testing.T) {
 	// asserting the call count, exactly as TestSubscribersShareOneListRound
 	// does: interval is an hour, so nothing further should arrive.
 	time.Sleep(50 * time.Millisecond)
-	require.EqualValues(t, listCallsPerTick, calls.Load(),
+	require.EqualValues(t, listCallsPerRound, calls.Load(),
 		"library, unmatched and import-list subscribers must add no List call beyond the one shared round")
 }
 
-// failingReader fails every List until ok is set, standing in for a cluster
-// reader whose first rounds cannot list anything.
-type failingReader struct {
-	client.Reader
-	ok *atomic.Bool
-}
-
-func (r *failingReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
-	if !r.ok.Load() {
-		return context.DeadlineExceeded
-	}
-	return r.Reader.List(ctx, list, opts...)
+// failingClient fails every List until ok is set, standing in for a data
+// service whose first rounds cannot list anything.
+func failingClient(c client.WithWatch, ok *atomic.Bool) client.Client {
+	return interceptor.NewClient(c, interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if !ok.Load() {
+				return context.DeadlineExceeded
+			}
+			return c.List(ctx, list, opts...)
+		},
+	})
 }
 
 // TestProjectedTurnsTrueOnTheFirstCompletedRound is the projection half of
@@ -622,8 +594,7 @@ func (r *failingReader) List(ctx context.Context, list client.ObjectList, opts .
 func TestProjectedTurnsTrueOnTheFirstCompletedRound(t *testing.T) {
 	t.Run("a failing reader keeps it false until a round completes", func(t *testing.T) {
 		var ok atomic.Bool
-		r := &failingReader{Reader: fake.NewClientBuilder().WithScheme(testScheme(t)).Build(), ok: &ok}
-		p := projection.New(r, 20*time.Millisecond)
+		p := projectionOver(t, failingClient(fake.NewClientBuilder().WithScheme(testScheme(t)).Build(), &ok), "default", 20*time.Millisecond)
 		require.False(t, p.Projected(), "Projected before Run")
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -638,37 +609,12 @@ func TestProjectedTurnsTrueOnTheFirstCompletedRound(t *testing.T) {
 			"Projected stayed false after a round completed")
 	})
 
-	t.Run("a nil reader projects at once", func(t *testing.T) {
-		p := projection.New(nil, time.Hour)
+	t.Run("no data service projects at once", func(t *testing.T) {
+		p := projection.New(nil, "default", time.Hour)
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)
 		go func() { _ = p.Run(ctx) }()
 		require.Eventually(t, p.Projected, 5*time.Second, 10*time.Millisecond,
 			"a ui with no cluster never becomes Ready")
 	})
-}
-
-// TestProjectionTrimsThePipelineToItsHistory: the pipeline keeps in-flight
-// entries and only the newest WithPipelineHistory results -- the owner's
-// page listed all ~16,000 catalog items before.
-func TestProjectionTrimsThePipelineToItsHistory(t *testing.T) {
-	var objs []client.Object
-	for i, day := range []int{1, 3, 2} {
-		objs = append(objs, &catalogv1.Episode{ObjectMeta: metav1.ObjectMeta{
-			Name: fmt.Sprintf("episode-%d", i), Namespace: "default", UID: types.UID(fmt.Sprintf("ep-%d", i)),
-			CreationTimestamp: metav1.NewTime(time.Date(2026, 9, day, 0, 0, 0, 0, time.UTC)),
-		}})
-	}
-	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
-
-	proj := projection.New(fakeClient, time.Hour, projection.WithPipelineHistory(2))
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = proj.Run(ctx) }()
-
-	var got []pipeline.Entry
-	require.Eventually(t, func() bool { got = proj.Entries(ctx); return len(got) > 0 }, 2*time.Second, 10*time.Millisecond)
-	require.Len(t, got, 2, "two results kept of three")
-	require.Equal(t, "episode-1", got[0].Ref.Name, "the newest result first")
-	require.Equal(t, "episode-2", got[1].Ref.Name)
 }

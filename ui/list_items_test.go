@@ -23,10 +23,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -57,11 +57,15 @@ func TestDownloadRowsAreItems(t *testing.T) {
 		Status:     downloadv1.DownloadClientStatus{Active: 2, Queued: 1, Seeding: 3, FreeBytes: 1 << 30},
 	}
 	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d, c).Build()
-	rows, err := projection.ListDownloadRows(t.Context(), reader)
-	require.NoError(t, err)
+	proj := projection.New(dataOf(t, reader, "default"), "default", time.Hour)
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	go func() { _ = proj.Run(ctx) }()
+	var rows []projection.DownloadRow
+	require.Eventually(t, func() bool { rows = proj.Downloads(ctx); return len(rows) > 0 }, 5*time.Second, 5*time.Millisecond)
 	// The progress bar's percent is the transfer's clustarr-progress
 	// telemetry, not a field of the entry.
-	srv := ui.NewServer(t.Context(), ui.Options{
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{
 		Reader: reader,
 		Dashboard: func(context.Context) projection.Dashboard {
 			var dash projection.Dashboard
@@ -71,7 +75,7 @@ func TestDownloadRowsAreItems(t *testing.T) {
 		TransferProgress: func(_ context.Context, uid string) (schema.DownloadProgress, bool, error) {
 			return schema.DownloadProgress{PercentMilli: 55000}, uid == "arrival-uid", nil
 		},
-	})
+	}, reader, "default"))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/activity/downloads", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -90,7 +94,7 @@ func TestDownloadRowsAreItems(t *testing.T) {
 func TestUnmatchedRowsAreItems(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{Unmatched: func(context.Context) []projection.UnmatchedEntry {
 		return []projection.UnmatchedEntry{{
-			ScanRef: types.NamespacedName{Namespace: "default", Name: "scan"}, RootFolder: "movies",
+			ScanRef: projection.Ref{Namespace: "default", Name: "scan"}, RootFolder: "movies",
 			Path: "Unknown (2019)/file.mkv", Reason: "no_match", Candidates: []string{"Unknown", "The Unknown"},
 		}}
 	}})
