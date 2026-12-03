@@ -22,9 +22,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // Which stored variants each size of an image is served from, and which of
@@ -32,10 +32,10 @@ import (
 // cannot read to the one beside it (the overlay to the original, the
 // compact overlay to the compact poster), never across sizes.
 func TestArtVariantsBySize(t *testing.T) {
-	poster, fanart := catalogv1.ImageTypePoster, catalogv1.ImageTypeFanart
+	poster, fanart := projection.ImagePoster, projection.ImageFanart
 	for _, tc := range []struct {
 		kind            mediakind.Kind
-		t               catalogv1.ImageType
+		t               string
 		size            string
 		rendered, plain string
 		ok              bool

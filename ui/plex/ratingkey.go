@@ -33,8 +33,6 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
-
-	"k8s.io/apimachinery/pkg/types"
 )
 
 // Provider identifiers (spec §D.1): the "scheme" a Guid[] entry and a
@@ -109,8 +107,8 @@ var ratingKeyPattern = regexp.MustCompile(`^(?:([0-9a-f-]{36})(?:-s(\d{2,4})|-t(
 // Audiobook's ratingKey: its own UID, exactly (spec §D.3). It exists so
 // every call site reads "this is a ratingKey", not a bare string(uid)
 // repeated at each one.
-func RatingKey(uid types.UID) string {
-	return string(uid)
+func RatingKey(uid string) string {
+	return uid
 }
 
 // SeasonKey is a season's ratingKey (spec §D.3): the owning Series' UID plus
@@ -118,7 +116,7 @@ func RatingKey(uid types.UID) string {
 // back). A season has no object of its own -- it is a slice of the Series'
 // status.seasons -- so this is the only place a season's identity is
 // minted.
-func SeasonKey(seriesUID types.UID, number int32) string {
+func SeasonKey(seriesUID string, number int32) string {
 	return fmt.Sprintf("%s-s%02d", seriesUID, number)
 }
 
@@ -126,14 +124,14 @@ func SeasonKey(seriesUID types.UID, number int32) string {
 // "-t<recording MBID>". A track has no object of its own -- it is a slice
 // of the Album's status.tracks, keyed by the recording -- and a recording
 // may be on several albums, so the key carries both.
-func TrackKey(albumUID types.UID, recordingID string) string {
-	return string(albumUID) + "-t" + recordingID
+func TrackKey(albumUID string, recordingID string) string {
+	return albumUID + "-t" + recordingID
 }
 
 // PartKey is an audiobook part's ratingKey (design §7.2): the Audiobook's
 // UID plus "-p<NN>", NN the part's 1-based position in status.fileRefs,
 // zero-padded as [SeasonKey] pads.
-func PartKey(audiobookUID types.UID, part int32) string {
+func PartKey(audiobookUID string, part int32) string {
 	return fmt.Sprintf("%s-p%02d", audiobookUID, part)
 }
 
@@ -152,7 +150,7 @@ func SyntheticArtistKey(authorName string) string {
 // part number -- or, for a synthetic artist, the key itself in Synthetic
 // with no UID.
 type Key struct {
-	UID       types.UID
+	UID       string
 	Season    int32
 	IsSeason  bool
 	Track     string
@@ -174,7 +172,7 @@ func ParseKey(key string) (Key, bool) {
 	if m[5] != "" {
 		return Key{Synthetic: key}, true
 	}
-	k := Key{UID: types.UID(m[1])}
+	k := Key{UID: m[1]}
 	switch {
 	case m[2] != "":
 		n, ok := paddedNumber(m[2])
@@ -209,7 +207,7 @@ func paddedNumber(digits string) (int32, bool) {
 // [SeasonKey], the season number it carries: the video roots' reading of a
 // key. A music key (a track, a part, a synthetic artist) is not one of
 // theirs and does not parse here; [ParseKey] reads every grammar.
-func ParseRatingKey(key string) (uid types.UID, season int32, isSeason bool, ok bool) {
+func ParseRatingKey(key string) (uid string, season int32, isSeason bool, ok bool) {
 	k, ok := ParseKey(key)
 	if !ok || k.Track != "" || k.IsPart || k.Synthetic != "" {
 		return "", 0, false, false

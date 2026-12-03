@@ -23,7 +23,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/mediactl/clustarr/ui/mirror"
 )
 
 // IndexTTL is how long one built [Index] answers Plex requests before the
@@ -54,22 +55,11 @@ type IndexMemo struct {
 	builtAt time.Time
 }
 
-// NewIndexMemo memoises BuildIndex over r for [IndexTTL]. It lists with
-// client.UnsafeDisableDeepCopy: the Index is only ever read, so a deep copy
-// of every catalogue object per build is pure garbage. An informer-backed
-// reader (ui.NewClusterReader) honours it; a direct or fake client ignores
-// it and copies as before. It is [NewIndexMemoWith] with no music lookups.
-func NewIndexMemo(r client.Reader) *IndexMemo {
-	return NewIndexMemoWith(r, IndexOptions{})
-}
-
-// NewIndexMemoWith is [NewIndexMemo] with [IndexOptions]: under o.Music
-// every build also lists the Artists, Albums, Authors and Audiobooks the
-// music and audiobook roots look up (2026-11-10 design §7.5), which
-// ui.NewServer asks for under PlexOptions.MusicProvider.
-func NewIndexMemoWith(r client.Reader, o IndexOptions) *IndexMemo {
-	return NewIndexMemoFunc(func(ctx context.Context) (*Index, error) {
-		return BuildIndexWith(ctx, r, o, client.UnsafeDisableDeepCopy)
+// NewIndexMemoOf memoises the Index of what m holds in namespace ns, for
+// [IndexTTL]. A nil mirror memoises the empty Index.
+func NewIndexMemoOf(m *mirror.Mirror, ns string, o IndexOptions) *IndexMemo {
+	return NewIndexMemoFunc(func(context.Context) (*Index, error) {
+		return IndexOf(m, ns, o), nil
 	}, IndexTTL, time.Now)
 }
 

@@ -133,7 +133,7 @@ func TestLibraryProjectionPutsEveryParentInATabWithArtYearAndProfile(t *testing.
 
 	m := byName["arrival"]
 	require.Equal(t, projection.TabMovies, m.Tab)
-	require.Equal(t, projection.ArtURL(mediakind.Movie, "arrival-uid", catalogv1.ImageTypePoster, "arrival-poster"),
+	require.Equal(t, projection.ArtPath(string(mediakind.Movie), "arrival-uid", projection.ImagePoster, "arrival-poster"),
 		m.Poster, "the poster entry, not the fanart one")
 	require.NotContains(t, m.Poster, "http://")
 	require.NotContains(t, m.Poster, "https://")
@@ -149,7 +149,7 @@ func TestLibraryProjectionPutsEveryParentInATabWithArtYearAndProfile(t *testing.
 	require.Zero(t, byName["pending"].Year)
 
 	require.Equal(t, projection.TabMusic, byName["bjork"].Tab)
-	require.Equal(t, projection.ArtURL(mediakind.Artist, "bjork-uid", catalogv1.ImageTypePoster, "bjork-poster"),
+	require.Equal(t, projection.ArtPath(string(mediakind.Artist), "bjork-uid", projection.ImagePoster, "bjork-poster"),
 		byName["bjork"].Poster)
 	require.Equal(t, "music-lossless", byName["bjork"].QualityProfileRef)
 	require.Zero(t, byName["bjork"].Year, "an artist's card reads no year (2026-11-10 design §9.1)")

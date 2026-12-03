@@ -18,17 +18,16 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package projection_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -103,17 +102,16 @@ func musicFixtures() []client.Object {
 // answers the file-name rule for album and audiobook files.
 func TestIndexMusicLookups(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(musicFixtures()...).Build()
-	idx, err := projection.BuildIndexWith(context.Background(), c, projection.IndexOptions{Music: true})
-	require.NoError(t, err)
+	idx := indexOver(t, c, projection.IndexOptions{Music: true})
 	require.True(t, idx.Music())
 
-	for _, uid := range []types.UID{"a1", "al-new", "au1", "ab-linked", "ab-unlinked"} {
+	for _, uid := range []string{"a1", "al-new", "au1", "ab-linked", "ab-unlinked"} {
 		_, ok := idx.ByUID(uid)
 		require.True(t, ok, "ByUID(%s)", uid)
 	}
 	artist, ok := idx.ArtistByUID("a1")
 	require.True(t, ok)
-	require.Equal(t, "artist-1", artist.Name)
+	require.Equal(t, "artist-1", artist.GetId())
 	_, ok = idx.AlbumByUID("al-new")
 	require.True(t, ok)
 	_, ok = idx.AuthorByUID("au1")
@@ -123,45 +121,45 @@ func TestIndexMusicLookups(t *testing.T) {
 
 	obj, ok := idx.ByMBID(mediakind.Artist, "mb-artist-1")
 	require.True(t, ok)
-	require.Equal(t, types.UID("a1"), obj.GetUID())
+	require.Equal(t, "a1", uidOf(obj))
 	obj, ok = idx.ByMBID(mediakind.Album, "rg-old")
 	require.True(t, ok)
-	require.Equal(t, types.UID("al-old"), obj.GetUID())
+	require.Equal(t, "al-old", uidOf(obj))
 	_, ok = idx.ByMBID(mediakind.Album, "mb-artist-1")
 	require.False(t, ok, "an artist id is no release group")
 	_, ok = idx.ByMBID(mediakind.Movie, "mb-artist-1")
 	require.False(t, ok)
 	ab, ok := idx.ByASIN("B000UNLINKED")
 	require.True(t, ok)
-	require.Equal(t, types.UID("ab-unlinked"), ab.UID)
+	require.Equal(t, "ab-unlinked", ab.GetUid())
 	_, ok = idx.ByASIN("B000NOPE")
 	require.False(t, ok)
 
 	albums := idx.AlbumsOf("a1")
 	require.Len(t, albums, 2, "the other namespace's album is not the artist's")
-	require.Equal(t, []string{"album-old", "album-new"}, []string{albums[0].Name, albums[1].Name}, "oldest first")
+	require.Equal(t, []string{"album-old", "album-new"}, []string{albums[0].GetId(), albums[1].GetId()}, "oldest first")
 	owner, ok := idx.ArtistOfAlbum("al-new")
 	require.True(t, ok)
-	require.Equal(t, types.UID("a1"), owner.UID)
+	require.Equal(t, "a1", owner.GetUid())
 	_, ok = idx.ArtistOfAlbum("al-other")
 	require.False(t, ok)
 
 	books := idx.AudiobooksOf("au1")
 	require.Len(t, books, 1)
-	require.Equal(t, "book-linked", books[0].Name)
+	require.Equal(t, "book-linked", books[0].GetId())
 	author, ok := idx.AuthorOfAudiobook("ab-linked")
 	require.True(t, ok)
-	require.Equal(t, types.UID("au1"), author.UID)
+	require.Equal(t, "au1", author.GetUid())
 	_, ok = idx.AuthorOfAudiobook("ab-unlinked")
 	require.False(t, ok)
 	unlinked := idx.UnlinkedAudiobooks()
 	require.Len(t, unlinked["Ines Varga"], 1)
-	require.Equal(t, "book-unlinked", unlinked["Ines Varga"][0].Name)
+	require.Equal(t, "book-unlinked", unlinked["Ines Varga"][0].GetId())
 	require.Equal(t, "Ines Varga", projection.FirstAuthorName(unlinked["Ines Varga"][0]))
 
 	al, ok := idx.AlbumByName("default", "album-new")
 	require.True(t, ok)
-	require.Equal(t, types.UID("al-new"), al.UID)
+	require.Equal(t, "al-new", al.GetUid())
 	_, ok = idx.AlbumByName("other", "album-new")
 	require.False(t, ok, "names are per namespace")
 	_, ok = idx.ArtistByName("default", "artist-1")
@@ -171,10 +169,10 @@ func TestIndexMusicLookups(t *testing.T) {
 	_, ok = idx.AudiobookByName("default", "book-linked")
 	require.True(t, ok)
 
-	names := func(fs []*catalogv1.MediaFile) []string {
+	names := func(fs []*pb.MediaFile) []string {
 		var out []string
 		for _, f := range fs {
-			out = append(out, f.Name)
+			out = append(out, f.GetId())
 		}
 		return out
 	}
@@ -182,16 +180,15 @@ func TestIndexMusicLookups(t *testing.T) {
 	require.Equal(t, []string{"part-file"}, names(idx.FilesEndingWith("Book/Book - Part 01.m4b")))
 	f, ok := idx.MediaFileByName("default", "track-file")
 	require.True(t, ok)
-	require.Equal(t, "rec-1", f.Spec.MediaRef.Track)
+	require.Equal(t, "rec-1", f.GetMedia().GetTrack())
 }
 
-// TestIndexWithoutMusicListsNoMusic: BuildIndex (the roots off) builds none
+// TestIndexWithoutMusicListsNoMusic: IndexOf (the roots off) builds none
 // of the music lookups -- a cluster with the flag off pays nothing -- and
 // every one answers "not found", the album and audiobook files included.
 func TestIndexWithoutMusicListsNoMusic(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(musicFixtures()...).Build()
-	idx, err := projection.BuildIndex(context.Background(), c)
-	require.NoError(t, err)
+	idx := indexOver(t, c, projection.IndexOptions{})
 	require.False(t, idx.Music())
 
 	_, ok := idx.ByUID("a1")

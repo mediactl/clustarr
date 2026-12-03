@@ -18,13 +18,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package plex_test
 
 import (
-	"context"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -41,12 +39,12 @@ import (
 // whose artist is synthetic. Nothing here names a real artist, record or
 // MusicBrainz id.
 const (
-	artistUID      = types.UID("77777777-7777-7777-7777-777777777777")
-	albumUID       = types.UID("88888888-8888-8888-8888-888888888888")
-	album2UID      = types.UID("89898989-8989-8989-8989-898989898989")
-	authorUID      = types.UID("99999999-9999-9999-9999-999999999999")
-	audiobookUID   = types.UID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
-	unlinkedABUID  = types.UID("abababab-abab-abab-abab-abababababab")
+	artistUID      = "77777777-7777-7777-7777-777777777777"
+	albumUID       = "88888888-8888-8888-8888-888888888888"
+	album2UID      = "89898989-8989-8989-8989-898989898989"
+	authorUID      = "99999999-9999-9999-9999-999999999999"
+	audiobookUID   = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	unlinkedABUID  = "abababab-abab-abab-abab-abababababab"
 	artistMBID     = "0f1a2b3c-4d5e-6f70-8192-a3b4c5d6e7f8"
 	releaseGroupID = "10203040-5060-7080-90a0-b0c0d0e0f001"
 	release2Group  = "10203040-5060-7080-90a0-b0c0d0e0f002"
@@ -288,9 +286,7 @@ func newMusicHandler(t *testing.T, externalURL string, objs ...client.Object) ht
 	return plex.Handler(plex.Options{
 		ExternalURL:   externalURL,
 		MusicProvider: true,
-		Index: func(ctx context.Context) (*projection.Index, error) {
-			return projection.BuildIndexWith(ctx, c, projection.IndexOptions{Music: true})
-		},
+		Index:         indexOver(t, c, projection.IndexOptions{Music: true}),
 	})
 }
 

@@ -24,9 +24,9 @@ import (
 	"net/http"
 	"sort"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // CompactPostersPath is the pairing list's path under the ui: outside /art,
@@ -71,20 +71,20 @@ func (h *handler) handleCompactPosters(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			u, ok := af.url(h.opts.ExternalURL, catalogv1.ImageTypePoster)
+			u, ok := af.url(h.opts.ExternalURL, projection.ImagePoster)
 			if !ok {
 				return
 			}
 			pairs = append(pairs, compactPair{
 				URL:     u,
-				Compact: "/art/" + string(af.kind) + "/" + string(af.uid) + "/" + string(catalogv1.ImageTypePoster) + "?size=compact&v=" + digest,
+				Compact: "/art/" + string(af.kind) + "/" + af.uid + "/" + projection.ImagePoster + "?size=compact&v=" + digest,
 			})
 		}
 		for _, m := range idx.Movies() {
-			add(artworkFor{kind: mediakind.Movie, uid: m.UID, artwork: m.Status.Artwork, overlay: m.Status.Overlay, contentType: h.opts.ArtContentType})
+			add(artworkFor{kind: mediakind.Movie, uid: m.GetUid(), artwork: m.GetState().GetArtwork(), overlay: m.GetState().GetOverlay(), contentType: h.opts.ArtContentType})
 		}
 		for _, s := range idx.AllSeries() {
-			add(artworkFor{kind: mediakind.Series, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay, contentType: h.opts.ArtContentType})
+			add(artworkFor{kind: mediakind.Series, uid: s.GetUid(), artwork: s.GetState().GetArtwork(), overlay: s.GetState().GetOverlay(), contentType: h.opts.ArtContentType})
 		}
 		sort.Slice(pairs, func(i, j int) bool { return pairs[i].URL < pairs[j].URL })
 	}

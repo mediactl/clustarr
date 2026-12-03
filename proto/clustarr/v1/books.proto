@@ -377,6 +377,9 @@ message AudiobookState {
   // file_count is how many files the audiobook names as its parts, whether
   // or not each is still there to read.
   int32 file_count = 28;
+  // files are the ids of the files the audiobook names as its parts, in
+  // the order they play.
+  repeated string files = 29;
 }
 
 message GetAuthorRequest {

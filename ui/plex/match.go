@@ -27,7 +27,7 @@ import (
 	"strconv"
 	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/release"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -176,7 +176,7 @@ func (h *handler) match(ctx context.Context, root rootDef, u urls, idx *projecti
 		if s == nil {
 			return nil
 		}
-		e := resolveEpisode(idx.Episodes(s.UID), req)
+		e := resolveEpisode(idx.Episodes(s.GetUid()), req)
 		if e == nil {
 			return nil
 		}
@@ -191,7 +191,7 @@ func (h *handler) match(ctx context.Context, root rootDef, u urls, idx *projecti
 // rule 3: "resolve their show by 1 or 2"): by guid first, else by title and
 // year, best match only (a season or episode match never returns more than
 // one show's worth of results).
-func resolveShow(idx *projection.Index, title string, year int32, guid string) *catalogv1.Series {
+func resolveShow(idx *projection.Index, title string, year int32, guid string) *pb.Series {
 	if guid != "" {
 		if s, ok := showByGuid(idx, guid); ok {
 			return s
@@ -207,10 +207,10 @@ func resolveShow(idx *projection.Index, title string, year int32, guid string) *
 // resolveEpisode finds one episode among a show's episodes (D.4 rule 3):
 // by parentIndex (season) and index (episode number) when both are given,
 // else by date against airDate.
-func resolveEpisode(episodes []*catalogv1.Episode, req matchRequest) *catalogv1.Episode {
+func resolveEpisode(episodes []*pb.Episode, req matchRequest) *pb.Episode {
 	if req.Index != nil && req.ParentIndex != nil {
 		for _, e := range episodes {
-			if e.Spec.SeasonNumber == *req.ParentIndex && e.Spec.EpisodeNumber == *req.Index {
+			if e.GetSeasonNumber() == *req.ParentIndex && e.GetEpisodeNumber() == *req.Index {
 				return e
 			}
 		}
@@ -218,7 +218,7 @@ func resolveEpisode(episodes []*catalogv1.Episode, req matchRequest) *catalogv1.
 	}
 	if req.Date != "" {
 		for _, e := range episodes {
-			if e.Status.AirDate != nil && e.Status.AirDate.UTC().Format("2006-01-02") == req.Date {
+			if e.GetAirDate() != nil && e.GetAirDate().AsTime().UTC().Format("2006-01-02") == req.Date {
 				return e
 			}
 		}
@@ -228,7 +228,7 @@ func resolveEpisode(episodes []*catalogv1.Episode, req matchRequest) *catalogv1.
 
 // showByGuid resolves a "tmdb://", "tvdb://", "imdb://" or "plex://show/"
 // guid against a Series (D.4 rule 1).
-func showByGuid(idx *projection.Index, guid string) (*catalogv1.Series, bool) {
+func showByGuid(idx *projection.Index, guid string) (*pb.Series, bool) {
 	scheme, id, ok := splitGuid(guid)
 	if !ok {
 		return nil, false
@@ -249,14 +249,14 @@ func showByGuid(idx *projection.Index, guid string) (*catalogv1.Series, bool) {
 		if !ok {
 			return nil, false
 		}
-		s, ok := obj.(*catalogv1.Series)
+		s, ok := obj.(*pb.Series)
 		return s, ok
 	case "imdb":
 		obj, ok := idx.ByIMDb(mediakind.Series, id)
 		if !ok {
 			return nil, false
 		}
-		s, ok := obj.(*catalogv1.Series)
+		s, ok := obj.(*pb.Series)
 		return s, ok
 	case plexScheme:
 		uid, ok := byPlexGUID(idx, metadataTypeShow, id)
@@ -273,7 +273,7 @@ func showByGuid(idx *projection.Index, guid string) (*catalogv1.Series, bool) {
 // guid against a Movie (D.4 rule 1). tvdb never matches a movie -- kept for symmetry with
 // showByGuid and because an unmatched scheme cleanly falls through to
 // title matching rather than erroring.
-func movieByGuid(idx *projection.Index, guid string) (*catalogv1.Movie, bool) {
+func movieByGuid(idx *projection.Index, guid string) (*pb.Movie, bool) {
 	scheme, id, ok := splitGuid(guid)
 	if !ok {
 		return nil, false
@@ -288,14 +288,14 @@ func movieByGuid(idx *projection.Index, guid string) (*catalogv1.Movie, bool) {
 		if !ok {
 			return nil, false
 		}
-		m, ok := obj.(*catalogv1.Movie)
+		m, ok := obj.(*pb.Movie)
 		return m, ok
 	case "imdb":
 		obj, ok := idx.ByIMDb(mediakind.Movie, id)
 		if !ok {
 			return nil, false
 		}
-		m, ok := obj.(*catalogv1.Movie)
+		m, ok := obj.(*pb.Movie)
 		return m, ok
 	case plexScheme:
 		uid, ok := byPlexGUID(idx, metadataTypeMovie, id)
@@ -319,10 +319,10 @@ func splitGuid(guid string) (scheme, id string, ok bool) {
 
 // matchMovies is the movie half of D.4: guid first (rule 1), else a
 // title/alternate-title scan ordered exact-year first (rule 2).
-func matchMovies(idx *projection.Index, req matchRequest, manual bool) []*catalogv1.Movie {
+func matchMovies(idx *projection.Index, req matchRequest, manual bool) []*pb.Movie {
 	if req.Guid != "" {
 		if m, ok := movieByGuid(idx, req.Guid); ok {
-			return []*catalogv1.Movie{m}
+			return []*pb.Movie{m}
 		}
 	}
 	return matchMoviesByTitle(idx, req.Title, req.Year, manual)
@@ -335,7 +335,7 @@ func matchMovies(idx *projection.Index, req matchRequest, manual bool) []*catalo
 // without asking. The any-year tier stays for a request with no year, which
 // cannot be ranked by one, and for manual=1, where Plex shows the user a
 // ranked list to choose from.
-func matchMoviesByTitle(idx *projection.Index, title string, year int32, manual bool) []*catalogv1.Movie {
+func matchMoviesByTitle(idx *projection.Index, title string, year int32, manual bool) []*pb.Movie {
 	if title == "" {
 		return nil
 	}
@@ -343,12 +343,12 @@ func matchMoviesByTitle(idx *projection.Index, title string, year int32, manual 
 	strict := !manual
 
 	type candidate struct {
-		movie *catalogv1.Movie
+		movie *pb.Movie
 		tier  int
 	}
 	var candidates []candidate
 	for _, m := range idx.Movies() {
-		meta := m.Status.Metadata
+		meta := m.GetMetadata()
 		if meta == nil {
 			continue
 		}
@@ -375,18 +375,18 @@ func matchMoviesByTitle(idx *projection.Index, title string, year int32, manual 
 	if manual {
 		n = min(5, len(candidates))
 	}
-	out := make([]*catalogv1.Movie, n)
+	out := make([]*pb.Movie, n)
 	for i := range n {
 		out[i] = candidates[i].movie
 	}
 	return out
 }
 
-func movieTitle(m *catalogv1.Movie) string {
-	if m.Status.Metadata == nil {
+func movieTitle(m *pb.Movie) string {
+	if m.GetMetadata() == nil {
 		return ""
 	}
-	return m.Status.Metadata.Title
+	return m.GetMetadata().Title
 }
 
 // matchShows is the show half of D.4, matchMovies' twin, with the same
@@ -398,10 +398,10 @@ func movieTitle(m *catalogv1.Movie) string {
 // year is the season's or episode's own release year (research §4: "release
 // year"), not the show's -- season 5 of a 2015 show arrives with 2020. It
 // may order candidates but must never exclude the show.
-func matchShows(idx *projection.Index, title string, year int32, guid string, manual, strictYear bool) []*catalogv1.Series {
+func matchShows(idx *projection.Index, title string, year int32, guid string, manual, strictYear bool) []*pb.Series {
 	if guid != "" {
 		if s, ok := showByGuid(idx, guid); ok {
-			return []*catalogv1.Series{s}
+			return []*pb.Series{s}
 		}
 	}
 	if title == "" {
@@ -410,12 +410,12 @@ func matchShows(idx *projection.Index, title string, year int32, guid string, ma
 	norm := release.TitleNorm(title)
 
 	type candidate struct {
-		series *catalogv1.Series
+		series *pb.Series
 		tier   int
 	}
 	var candidates []candidate
 	for _, s := range idx.AllSeries() {
-		meta := s.Status.Metadata
+		meta := s.GetMetadata()
 		if meta == nil {
 			continue
 		}
@@ -446,18 +446,18 @@ func matchShows(idx *projection.Index, title string, year int32, guid string, ma
 	if manual {
 		n = min(5, len(candidates))
 	}
-	out := make([]*catalogv1.Series, n)
+	out := make([]*pb.Series, n)
 	for i := range n {
 		out[i] = candidates[i].series
 	}
 	return out
 }
 
-func seriesTitle(s *catalogv1.Series) string {
-	if s.Status.Metadata == nil {
+func seriesTitle(s *pb.Series) string {
+	if s.GetMetadata() == nil {
 		return ""
 	}
-	return s.Status.Metadata.Title
+	return s.GetMetadata().Title
 }
 
 // titleMatches reports whether norm (already release.TitleNorm-ed) equals

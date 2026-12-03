@@ -104,7 +104,7 @@ var (
 		Unexposed: []string{
 			"status.downloadNonces", "status.downloads",
 			"status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrab", "status.searchAttempts",
-			"status.searchDispatch", "status.tracks.fileRef",
+			"status.searchDispatch",
 		},
 		Read: func(a *catalogv1.Album, p *pb.Album) {
 			asked(a, p)
@@ -142,7 +142,7 @@ var (
 		Computed: append([]string{"files", "state.downloads", "state.grab_pending", "state.file_count"}, removal...),
 		Unexposed: []string{
 			"status.addOptionsApplied", "status.downloadNonces", "status.downloads",
-			"status.fileRefs", "status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrab",
+			"status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrab",
 			"status.searchAttempts", "status.searchDispatch",
 		},
 		Read: func(b *catalogv1.Audiobook, p *pb.Audiobook) {

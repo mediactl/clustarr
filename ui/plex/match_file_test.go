@@ -222,6 +222,7 @@ func TestMatchByFileNeverPicksBetweenTwoItems(t *testing.T) {
 	otherEp := episodes[0].DeepCopy()
 	otherEp.Name, otherEp.UID = "harborview-2-s01e01", "66666666-6666-6666-6666-666666666666"
 	otherEp.OwnerReferences[0].Name, otherEp.OwnerReferences[0].UID = other.Name, other.UID
+	otherEp.Spec.SeriesRef = other.Name
 	epRel := episodeRel(t, series, 1, 1)
 
 	objs := []client.Object{

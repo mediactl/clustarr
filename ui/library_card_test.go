@@ -26,9 +26,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -56,7 +54,7 @@ func tagWith(t *testing.T, body, attr string) string {
 // and the quality profile. Every data attribute the earlier tests key on
 // stays on the card element.
 func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
-	arrivalPoster := projection.ArtURL(mediakind.Movie, types.UID("arrival-uid"), catalogv1.ImageTypePoster, "arrival-digest")
+	arrivalPoster := projection.ArtPath(string(mediakind.Movie), "arrival-uid", projection.ImagePoster, "arrival-digest")
 	arrival := projection.LibraryItem{
 		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,

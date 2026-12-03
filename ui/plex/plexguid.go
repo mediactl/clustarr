@@ -23,9 +23,7 @@ import (
 	"slices"
 	"strings"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
@@ -64,25 +62,25 @@ func (u urls) resolvesTo(plexID, ratingKey string) bool {
 	return ok && wantOK && uid == want && season == wantSeason && isSeason == wantIsSeason
 }
 
-func moviePlexID(m *catalogv1.Movie) string {
-	if md := m.Status.Metadata; md != nil {
-		return md.ExternalIDs[plexScheme]
+func moviePlexID(m *pb.Movie) string {
+	if md := m.GetMetadata(); md != nil {
+		return md.ExternalIds[plexScheme]
 	}
 	return ""
 }
 
-func seriesPlexID(s *catalogv1.Series) string {
-	if md := s.Status.Metadata; md != nil {
-		return md.ExternalIDs[plexScheme]
+func seriesPlexID(s *pb.Series) string {
+	if md := s.GetMetadata(); md != nil {
+		return md.ExternalIds[plexScheme]
 	}
 	return ""
 }
 
-func seasonPlexID(s *catalogv1.Series, number int32) string {
-	if md := s.Status.Metadata; md != nil {
+func seasonPlexID(s *pb.Series, number int32) string {
+	if md := s.GetMetadata(); md != nil {
 		for _, p := range md.PlexSeasons {
 			if p.Number == number {
-				return p.ID
+				return p.GetId()
 			}
 		}
 	}
@@ -91,26 +89,26 @@ func seasonPlexID(s *catalogv1.Series, number int32) string {
 
 // seasonPlexIDs are the Plex ids of a series' seasons in season order,
 // specials (season 0) left out.
-func seasonPlexIDs(s *catalogv1.Series) []string {
-	md := s.Status.Metadata
+func seasonPlexIDs(s *pb.Series) []string {
+	md := s.GetMetadata()
 	if md == nil {
 		return nil
 	}
-	seasons := make([]catalogv1.PlexSeasonRef, 0, len(md.PlexSeasons))
+	seasons := make([]*pb.PlexSeasonRef, 0, len(md.PlexSeasons))
 	for _, p := range md.PlexSeasons {
-		if p.Number > 0 && p.ID != "" {
+		if p.Number > 0 && p.GetId() != "" {
 			seasons = append(seasons, p)
 		}
 	}
-	slices.SortStableFunc(seasons, func(a, b catalogv1.PlexSeasonRef) int { return cmp.Compare(a.Number, b.Number) })
+	slices.SortStableFunc(seasons, func(a, b *pb.PlexSeasonRef) int { return cmp.Compare(a.Number, b.Number) })
 	ids := make([]string, 0, len(seasons))
 	for _, p := range seasons {
-		ids = append(ids, p.ID)
+		ids = append(ids, p.GetId())
 	}
 	return ids
 }
 
-func episodePlexID(e *catalogv1.Episode) string { return e.Status.PlexID }
+func episodePlexID(e *pb.Episode) string { return e.GetPlexId() }
 
 // resolveKey parses a ratingKey route's path value: clustarr's own
 // ratingKey first ([ParseKey], every grammar), then a Plex id, which PMS
@@ -135,7 +133,7 @@ func resolveKey(idx *projection.Index, key string) (Key, bool) {
 
 // byPlexGUID resolves a plex://<metadataType>/<id> match hint's id part
 // ("movie/<id>", as splitGuid leaves it) to a UID, false for another type.
-func byPlexGUID(idx *projection.Index, metadataType, rest string) (types.UID, bool) {
+func byPlexGUID(idx *projection.Index, metadataType, rest string) (string, bool) {
 	id, ok := strings.CutPrefix(rest, metadataType+"/")
 	if !ok || !plexIDPattern.MatchString(id) {
 		return "", false

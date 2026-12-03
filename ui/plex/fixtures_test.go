@@ -29,8 +29,8 @@ import (
 // The fixture uses fictional titles throughout: nothing here names a real
 // film, series or provider ID.
 const (
-	movieUID  = types.UID("11111111-1111-1111-1111-111111111111")
-	seriesUID = types.UID("22222222-2222-2222-2222-222222222222")
+	movieUID  = "11111111-1111-1111-1111-111111111111"
+	seriesUID = "22222222-2222-2222-2222-222222222222"
 
 	externalURLFixture = "https://clustarr.example.com"
 )
@@ -106,7 +106,7 @@ func fixtureMovie() *catalogv1.Movie {
 // remakeMovieUID is a second movie sharing [fixtureMovie]'s title (a
 // fictional "remake" of it), for match_test.go's "two results ordered
 // exact-year first" case (D.4 rule 2).
-const remakeMovieUID = types.UID("44444444-4444-4444-4444-444444444444")
+const remakeMovieUID = "44444444-4444-4444-4444-444444444444"
 
 // fixtureMovieRemake shares fixtureMovie's own title, normalising to the
 // same [release.TitleNorm] key, but carries a different year -- 1999,

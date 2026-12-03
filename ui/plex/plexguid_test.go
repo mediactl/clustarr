@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package plex_test
 
 import (
-	"context"
 	"net/http"
 	"testing"
 
@@ -64,7 +63,7 @@ func plexGUIDHandler(t *testing.T, on bool, objs ...client.Object) http.Handler 
 	return plex.Handler(plex.Options{
 		ExternalURL: "https://clustarr.example",
 		PlexGUIDs:   on,
-		Index:       func(ctx context.Context) (*projection.Index, error) { return projection.BuildIndex(ctx, c) },
+		Index:       indexOver(t, c, projection.IndexOptions{}),
 	})
 }
 

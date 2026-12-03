@@ -76,7 +76,7 @@ func extrasHandler(t *testing.T, extras func(context.Context, string) ([]plex.Ex
 	return plex.Handler(plex.Options{
 		ExternalURL: "https://clustarr.example",
 		Extras:      extras,
-		Index:       func(ctx context.Context) (*projection.Index, error) { return projection.BuildIndex(ctx, c) },
+		Index:       indexOver(t, c, projection.IndexOptions{}),
 	})
 }
 
@@ -268,7 +268,7 @@ func trailerHandler(t *testing.T, extras []plex.Extra, entry *trailers.Entry, re
 			return *entry, true, nil
 		},
 		PathMappings: mappings,
-		Index:        func(ctx context.Context) (*projection.Index, error) { return projection.BuildIndex(ctx, c) },
+		Index:        indexOver(t, c, projection.IndexOptions{}),
 	}), &asked
 }
 

@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package plex_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -27,11 +26,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/plex"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -45,23 +42,21 @@ type compactPair struct {
 // compactHandler is a provider over objs whose compact renditions are
 // compact (by "<kind>/<uid>") and whose stored posters are of the content
 // types webp names.
-func compactHandler(t *testing.T, compact map[string]string, webp map[types.UID]bool, objs ...client.Object) http.Handler {
+func compactHandler(t *testing.T, compact map[string]string, webp map[string]bool, objs ...client.Object) http.Handler {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
 	return plex.Handler(plex.Options{
 		ExternalURL: "https://plex.example:443",
-		Index: func(ctx context.Context) (*projection.Index, error) {
-			return projection.BuildIndex(ctx, c)
-		},
-		Compact: func(kind mediakind.Kind, uid types.UID, overlaid bool) (string, bool) {
-			key := string(kind) + "/" + string(uid)
+		Index:       indexOver(t, c, projection.IndexOptions{}),
+		Compact: func(kind mediakind.Kind, uid string, overlaid bool) (string, bool) {
+			key := string(kind) + "/" + uid
 			if !overlaid {
 				key += "/plain"
 			}
 			d, ok := compact[key]
 			return d, ok
 		},
-		ArtContentType: func(_ mediakind.Kind, uid types.UID, _ catalogv1.ImageType) string {
+		ArtContentType: func(_ mediakind.Kind, uid string, _ string) string {
 			if webp[uid] {
 				return "image/webp"
 			}
@@ -125,7 +120,7 @@ func TestCompactPostersPairsThePosterPlexWasHandedWithItsTwin(t *testing.T) {
 	if len(episodes) > 0 {
 		compact["episode/"+string(episodes[0].UID)] = "stray"
 	}
-	h := compactHandler(t, compact, map[types.UID]bool{webp.UID: true}, objs...)
+	h := compactHandler(t, compact, map[string]bool{string(webp.UID): true}, objs...)
 
 	rec, pairs := compactPosters(t, h)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -186,8 +181,8 @@ func TestCompactPostersNeverPairsABadgedPosterWithABadgelessTwin(t *testing.T) {
 // the list is empty, not an error: the proxy then pairs nothing.
 func TestCompactPostersIsEmptyWithoutALookupOrAnExternalURL(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(fixtureMovie()).Build()
-	index := func(ctx context.Context) (*projection.Index, error) { return projection.BuildIndex(ctx, c) }
-	always := func(mediakind.Kind, types.UID, bool) (string, bool) { return "d", true }
+	index := indexOver(t, c, projection.IndexOptions{})
+	always := func(mediakind.Kind, string, bool) (string, bool) { return "d", true }
 	for name, opts := range map[string]plex.Options{
 		"no lookup":       {ExternalURL: "https://plex.example", Index: index},
 		"no external URL": {Index: index, Compact: always},

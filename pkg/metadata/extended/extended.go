@@ -117,7 +117,13 @@ func FromCollection(c *metadata.Collection) *Collection {
 // Key is the item's key in the bucket: its kind and UID, escaped for the
 // KV key grammar.
 func Key(kind commonv1.MediaKind, uid types.UID) string {
-	return events.KVKeyToken(string(kind) + "/" + string(uid))
+	return KeyOf(string(kind), string(uid))
+}
+
+// KeyOf is [Key] of an item named in plain words, as the data service's
+// messages name it (ADR-0028): what the ui reads the document by.
+func KeyOf(kind, uid string) string {
+	return events.KVKeyToken(kind + "/" + uid)
 }
 
 // FromPeople files a provider's credits under the document's lists, the cast

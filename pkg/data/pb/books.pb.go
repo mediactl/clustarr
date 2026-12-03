@@ -2133,7 +2133,10 @@ type AudiobookState struct {
 	GrabPending        bool                   `protobuf:"varint,27,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
 	// file_count is how many files the audiobook names as its parts, whether
 	// or not each is still there to read.
-	FileCount     int32 `protobuf:"varint,28,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
+	FileCount int32 `protobuf:"varint,28,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
+	// files are the ids of the files the audiobook names as its parts, in
+	// the order they play.
+	Files         []string `protobuf:"bytes,29,rep,name=files,proto3" json:"files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2320,6 +2323,13 @@ func (x *AudiobookState) GetFileCount() int32 {
 		return x.FileCount
 	}
 	return 0
+}
+
+func (x *AudiobookState) GetFiles() []string {
+	if x != nil {
+		return x.Files
+	}
+	return nil
 }
 
 type GetAuthorRequest struct {
@@ -4208,7 +4218,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\frefreshed_at\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x1a>\n" +
 	"\x10ExternalIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf6\a\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8c\b\n" +
 	"\x0eAudiobookState\x126\n" +
 	"\n" +
 	"conditions\x18\x01 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
@@ -4237,7 +4247,8 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x0factive_download\x18\x1a \x01(\tH\x00R\x0eactiveDownload\x88\x01\x01\x12!\n" +
 	"\fgrab_pending\x18\x1b \x01(\bR\vgrabPending\x12\x1d\n" +
 	"\n" +
-	"file_count\x18\x1c \x01(\x05R\tfileCountB\x12\n" +
+	"file_count\x18\x1c \x01(\x05R\tfileCount\x12\x14\n" +
+	"\x05files\x18\x1d \x03(\tR\x05filesB\x12\n" +
 	"\x10_active_download\"\"\n" +
 	"\x10GetAuthorRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\xdc\x01\n" +

@@ -24,10 +24,9 @@ import (
 	"strconv"
 	"strings"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -122,8 +121,8 @@ type ChildrenContainer struct {
 func int32ptr(v int32) *int32 { return &v }
 
 // buildMovieMetadata builds a movie's Metadata object (spec §D.5).
-func buildMovieMetadata(root rootDef, u urls, m *catalogv1.Movie) Metadata {
-	key := RatingKey(m.UID)
+func buildMovieMetadata(root rootDef, u urls, m *pb.Movie) Metadata {
+	key := RatingKey(m.GetUid())
 	md := Metadata{
 		RatingKey: key,
 		Key:       metadataKey(key, false),
@@ -131,21 +130,21 @@ func buildMovieMetadata(root rootDef, u urls, m *catalogv1.Movie) Metadata {
 		Type:      metadataTypeMovie,
 	}
 
-	if meta := m.Status.Metadata; meta != nil {
+	if meta := m.GetMetadata(); meta != nil {
 		md.Title = meta.Title
 		md.TitleSort = meta.SortTitle
 		md.Summary = meta.Overview
-		md.ContentRating = contentRating(meta.Certifications, catalogv1.Certification{Country: meta.CertificationCountry, Rating: meta.Certification}, u.loc)
+		md.ContentRating = contentRating(meta.Certifications, &pb.Certification{Country: meta.CertificationCountry, Rating: meta.Certification}, u.loc)
 		md.Year = meta.Year
 		md.OriginallyAvailableAt = movieAvailableDate(meta)
 		if meta.RuntimeMinutes > 0 {
 			md.Duration = int64(meta.RuntimeMinutes) * 60000
 		}
 		md.Genre = genres(meta.Genres)
-		md.Guids = guidRefs(meta.ExternalIDs)
+		md.Guids = guidRefs(meta.ExternalIds)
 		md.Rating = ratings(meta.Ratings)
 		if meta.Collection != nil {
-			md.Collection = []CollectionRef{movieCollectionRef(root, u, *meta.Collection)}
+			md.Collection = []CollectionRef{movieCollectionRef(root, u, meta.GetCollection())}
 		}
 		md.Tagline = meta.Tagline
 		md.IsAdult = meta.Adult
@@ -163,7 +162,7 @@ func buildMovieMetadata(root rootDef, u urls, m *catalogv1.Movie) Metadata {
 		}
 	}
 
-	af := artworkFor{kind: mediakind.Movie, uid: m.UID, artwork: m.Status.Artwork, overlay: m.Status.Overlay, sourced: u.sourced, contentType: u.artType}
+	af := artworkFor{kind: mediakind.Movie, uid: m.GetUid(), artwork: m.GetState().GetArtwork(), overlay: m.GetState().GetOverlay(), sourced: u.sourced, contentType: u.artType}
 	md.Thumb, md.Art = thumbAndArt(u.external, af)
 	md.Image = withAlt(buildImages(u.external, af), md.Title)
 	return md
@@ -172,27 +171,27 @@ func buildMovieMetadata(root rootDef, u urls, m *catalogv1.Movie) Metadata {
 // movieAvailableDate is originallyAvailableAt for a movie (spec §D.5): the
 // earliest of inCinemas, digitalRelease and physicalRelease, "" when none is
 // known.
-func movieAvailableDate(meta *catalogv1.MovieMetadata) string {
-	var earliest *metav1.Time
-	for _, t := range []*metav1.Time{meta.InCinemas, meta.DigitalRelease, meta.PhysicalRelease} {
+func movieAvailableDate(meta *pb.MovieMetadata) string {
+	var earliest *timestamppb.Timestamp
+	for _, t := range []*timestamppb.Timestamp{meta.GetInCinemas(), meta.GetDigitalRelease(), meta.GetPhysicalRelease()} {
 		if t == nil {
 			continue
 		}
-		if earliest == nil || t.Before(earliest) {
+		if earliest == nil || t.AsTime().Before(earliest.AsTime()) {
 			earliest = t
 		}
 	}
 	if earliest == nil {
 		return ""
 	}
-	return earliest.UTC().Format("2006-01-02")
+	return earliest.AsTime().UTC().Format("2006-01-02")
 }
 
 // buildShowMetadata builds a series' Metadata object (a Plex "show", spec
 // §D.5). includeChildren populates Children with one Metadata per season
 // (research §5.2: "a show returns its seasons").
-func buildShowMetadata(root rootDef, u urls, s *catalogv1.Series, idx *projection.Index, includeChildren bool) Metadata {
-	key := RatingKey(s.UID)
+func buildShowMetadata(root rootDef, u urls, s *pb.Series, idx *projection.Index, includeChildren bool) Metadata {
+	key := RatingKey(s.GetUid())
 	md := Metadata{
 		RatingKey: key,
 		Key:       metadataKey(key, true),
@@ -200,20 +199,20 @@ func buildShowMetadata(root rootDef, u urls, s *catalogv1.Series, idx *projectio
 		Type:      metadataTypeShow,
 	}
 
-	if meta := s.Status.Metadata; meta != nil {
+	if meta := s.GetMetadata(); meta != nil {
 		md.Title = meta.Title
 		md.TitleSort = meta.SortTitle
 		md.Summary = meta.Overview
-		md.ContentRating = contentRating(meta.Certifications, catalogv1.Certification{Country: meta.CertificationCountry, Rating: meta.Certification}, u.loc)
+		md.ContentRating = contentRating(meta.Certifications, &pb.Certification{Country: meta.CertificationCountry, Rating: meta.Certification}, u.loc)
 		md.Year = meta.Year
 		if meta.FirstAired != nil {
-			md.OriginallyAvailableAt = meta.FirstAired.UTC().Format("2006-01-02")
+			md.OriginallyAvailableAt = meta.FirstAired.AsTime().UTC().Format("2006-01-02")
 		}
 		if meta.RuntimeMinutes > 0 {
 			md.Duration = int64(meta.RuntimeMinutes) * 60000
 		}
 		md.Genre = genres(meta.Genres)
-		md.Guids = guidRefs(meta.ExternalIDs)
+		md.Guids = guidRefs(meta.ExternalIds)
 		md.Network = networkTag(meta.Network)
 		if len(meta.Networks) > 0 {
 			md.Network = tags(meta.Networks)
@@ -234,13 +233,13 @@ func buildShowMetadata(root rootDef, u urls, s *catalogv1.Series, idx *projectio
 		md.Genre = withSubGenres(md.Genre, meta.SubGenres)
 	}
 	md.SeasonType = seasonTypes(s)
-	if s.Spec.TvdbID != 0 {
+	if s.GetTvdbId() != 0 {
 		// Plex's own TV theme host, by TVDB id: the only theme-music source
 		// there is (verified 2026-09-30); movies have none.
-		md.Theme = "https://tvthemes.plexapp.com/" + itoa64(s.Spec.TvdbID) + ".mp3"
+		md.Theme = "https://tvthemes.plexapp.com/" + itoa64(s.GetTvdbId()) + ".mp3"
 	}
 
-	af := artworkFor{kind: mediakind.Series, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay, sourced: u.sourced, contentType: u.artType}
+	af := artworkFor{kind: mediakind.Series, uid: s.GetUid(), artwork: s.GetState().GetArtwork(), overlay: s.GetState().GetOverlay(), sourced: u.sourced, contentType: u.artType}
 	md.Thumb, md.Art = thumbAndArt(u.external, af)
 	md.Image = withAlt(buildImages(u.external, af), md.Title)
 
@@ -255,8 +254,8 @@ func buildShowMetadata(root rootDef, u urls, s *catalogv1.Series, idx *projectio
 
 // buildSeasonChildren builds a show's Children block: one Metadata per
 // season in status.seasons, sorted by number.
-func buildSeasonChildren(root rootDef, u urls, s *catalogv1.Series, idx *projection.Index) *ChildrenContainer {
-	seasons := append([]catalogv1.SeasonStatus(nil), s.Status.Seasons...)
+func buildSeasonChildren(root rootDef, u urls, s *pb.Series, idx *projection.Index) *ChildrenContainer {
+	seasons := append([]*pb.SeasonStatus(nil), s.GetState().GetSeasons()...)
 	sort.Slice(seasons, func(i, j int) bool { return seasons[i].Number < seasons[j].Number })
 
 	out := make([]Metadata, 0, len(seasons))
@@ -275,12 +274,12 @@ func buildSeasonChildren(root rootDef, u urls, s *catalogv1.Series, idx *project
 // when number names a season the Series' own status.seasons does not carry
 // (an out-of-range request).
 func buildSeasonMetadata(
-	root rootDef, u urls, s *catalogv1.Series, number int32, idx *projection.Index, includeChildren bool,
+	root rootDef, u urls, s *pb.Series, number int32, idx *projection.Index, includeChildren bool,
 ) (Metadata, bool) {
-	var season *catalogv1.SeasonStatus
-	for i := range s.Status.Seasons {
-		if s.Status.Seasons[i].Number == number {
-			season = &s.Status.Seasons[i]
+	var season *pb.SeasonStatus
+	for _, ss := range s.GetState().GetSeasons() {
+		if ss.GetNumber() == number {
+			season = ss
 			break
 		}
 	}
@@ -288,10 +287,10 @@ func buildSeasonMetadata(
 		return Metadata{}, false
 	}
 
-	seriesKey := RatingKey(s.UID)
-	key := SeasonKey(s.UID, number)
+	seriesKey := RatingKey(s.GetUid())
+	key := SeasonKey(s.GetUid(), number)
 	title := ""
-	if meta := s.Status.Metadata; meta != nil {
+	if meta := s.GetMetadata(); meta != nil {
 		title = meta.Title
 	}
 
@@ -301,7 +300,7 @@ func buildSeasonMetadata(
 		Guid:                  u.guid(root.identifier, metadataTypeSeason, key, seasonPlexID(s, number)),
 		Type:                  metadataTypeSeason,
 		Title:                 seasonTitle(s, number),
-		OriginallyAvailableAt: seasonAvailableDate(idx.Episodes(s.UID), number),
+		OriginallyAvailableAt: seasonAvailableDate(idx.Episodes(s.GetUid()), number),
 		ParentRatingKey:       seriesKey,
 		ParentKey:             metadataKey(seriesKey, true),
 		ParentGuid:            u.guid(root.identifier, metadataTypeShow, seriesKey, seriesPlexID(s)),
@@ -309,11 +308,11 @@ func buildSeasonMetadata(
 		ParentTitle:           title,
 		Index:                 int32ptr(number),
 	}
-	if meta := s.Status.Metadata; meta != nil {
+	if meta := s.GetMetadata(); meta != nil {
 		md.Year = meta.Year
 	}
 
-	af := artworkFor{kind: mediakind.Series, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay, sourced: u.sourced, contentType: u.artType}
+	af := artworkFor{kind: mediakind.Series, uid: s.GetUid(), artwork: s.GetState().GetArtwork(), overlay: s.GetState().GetOverlay(), sourced: u.sourced, contentType: u.artType}
 	md.Thumb, md.Art = thumbAndArt(u.external, af)
 	md.ParentThumb = md.Thumb
 	md.ParentArt = md.Art
@@ -324,7 +323,7 @@ func buildSeasonMetadata(
 		md.Thumb = poster
 		md.Image = replaceImage(md.Image, plexImageCoverPoster, Image{Type: plexImageCoverPoster, URL: poster, Alt: md.Title})
 	}
-	if art := u.proxied(seasonOverride(s, number, nil, catalogv1.ImageTypeFanart)); art != "" {
+	if art := u.proxied(seasonOverride(s, number, nil, projection.ImageFanart)); art != "" {
 		// An image set's season background (spec 2026-10-21).
 		md.Art = art
 		md.Image = replaceImage(md.Image, plexImageBackground, Image{Type: plexImageBackground, URL: art, Alt: md.Title})
@@ -343,7 +342,7 @@ func buildSeasonMetadata(
 // seasonTitles when the provider has one ("Book 1: Water", "Steel Ball
 // Run"; the series' own order's, else the aired order's, as seasonPoster
 // chooses), else spec §D.5's "Season N", and "Specials" for season 0.
-func seasonTitle(s *catalogv1.Series, number int32) string {
+func seasonTitle(s *pb.Series, number int32) string {
 	if t := seasonName(s, number); t != "" {
 		return t
 	}
@@ -355,24 +354,24 @@ func seasonTitle(s *catalogv1.Series, number int32) string {
 
 // seasonName is a season's own name from status.metadata.seasonTitles, ""
 // when there is none.
-func seasonName(s *catalogv1.Series, number int32) string {
-	if s == nil || s.Status.Metadata == nil {
+func seasonName(s *pb.Series, number int32) string {
+	if s == nil || s.GetMetadata() == nil {
 		return ""
 	}
-	order := string(effectiveOrder(s))
+	order := effectiveOrder(s)
 	var aired string
-	for _, st := range s.Status.Metadata.SeasonTitles {
+	for _, st := range s.GetMetadata().SeasonTitles {
 		if st.Season != number || st.Title == "" {
 			continue
 		}
 		o := st.Order
 		if o == "" {
-			o = string(catalogv1.EpisodeOrderOfficial)
+			o = orderOfficial
 		}
 		if o == order {
 			return st.Title
 		}
-		if o == string(catalogv1.EpisodeOrderOfficial) && aired == "" {
+		if o == orderOfficial && aired == "" {
 			aired = st.Title
 		}
 	}
@@ -384,17 +383,17 @@ func seasonName(s *catalogv1.Series, number int32) string {
 // (docs/superpowers/specs/2026-10-21-image-sets-design.md): the owner's
 // spec.seasonArtwork first, else the set the mediux provider chose into
 // status.imageSet (spec 2026-10-22), else "".
-func seasonOverride(s *catalogv1.Series, number int32, episode *int32, t catalogv1.ImageType) string {
-	if u := seasonOverrideIn(s.Spec.SeasonArtwork, number, episode, t); u != "" {
+func seasonOverride(s *pb.Series, number int32, episode *int32, t string) string {
+	if u := seasonOverrideIn(s.GetSeasonArtwork(), number, episode, t); u != "" {
 		return u
 	}
-	if set := s.Status.ImageSet; set != nil {
+	if set := s.GetState().GetImageSet(); set != nil {
 		return seasonOverrideIn(set.SeasonArtwork, number, episode, t)
 	}
 	return ""
 }
 
-func seasonOverrideIn(overrides []catalogv1.SeasonArtworkOverride, number int32, episode *int32, t catalogv1.ImageType) string {
+func seasonOverrideIn(overrides []*pb.SeasonArtworkOverride, number int32, episode *int32, t string) string {
 	for _, o := range overrides {
 		if o.Season != number || o.Type != t {
 			continue
@@ -402,7 +401,7 @@ func seasonOverrideIn(overrides []catalogv1.SeasonArtworkOverride, number int32,
 		if (o.Episode == nil) != (episode == nil) || (episode != nil && *o.Episode != *episode) {
 			continue
 		}
-		return o.URL
+		return o.GetUrl()
 	}
 	return ""
 }
@@ -410,31 +409,31 @@ func seasonOverrideIn(overrides []catalogv1.SeasonArtworkOverride, number int32,
 // seasonPoster is a season's own poster URL: an image set's from
 // spec.seasonArtwork, else status.metadata.seasonImages', "" when there is
 // none.
-func seasonPoster(s *catalogv1.Series, number int32) string {
-	if u := seasonOverride(s, number, nil, catalogv1.ImageTypePoster); u != "" {
+func seasonPoster(s *pb.Series, number int32) string {
+	if u := seasonOverride(s, number, nil, projection.ImagePoster); u != "" {
 		return u
 	}
-	meta := s.Status.Metadata
+	meta := s.GetMetadata()
 	if meta == nil {
 		return ""
 	}
 	// The series' own order's poster, else the aired order's; a poster
 	// written before posters named their order is the aired order's.
-	order := string(effectiveOrder(s))
+	order := effectiveOrder(s)
 	var aired string
 	for _, img := range meta.SeasonImages {
-		if img.Season != number || img.Type != catalogv1.ImageTypePoster {
+		if img.Season != number || img.Type != projection.ImagePoster {
 			continue
 		}
 		o := img.Order
 		if o == "" {
-			o = string(catalogv1.EpisodeOrderOfficial)
+			o = orderOfficial
 		}
 		if o == order {
-			return img.URL
+			return img.Url
 		}
-		if o == string(catalogv1.EpisodeOrderOfficial) && aired == "" {
-			aired = img.URL
+		if o == orderOfficial && aired == "" {
+			aired = img.Url
 		}
 	}
 	return aired
@@ -461,32 +460,32 @@ func replaceImage(images []Image, t string, img Image) []Image {
 
 // seasonAvailableDate is a season's originallyAvailableAt (spec §D.5): the
 // earliest airDate among its episodes, "" when none has aired yet.
-func seasonAvailableDate(episodes []*catalogv1.Episode, seasonNumber int32) string {
-	var earliest *metav1.Time
+func seasonAvailableDate(episodes []*pb.Episode, seasonNumber int32) string {
+	var earliest *timestamppb.Timestamp
 	for _, e := range episodes {
-		if e.Spec.SeasonNumber != seasonNumber || e.Status.AirDate == nil {
+		if e.GetSeasonNumber() != seasonNumber || e.GetAirDate() == nil {
 			continue
 		}
-		if earliest == nil || e.Status.AirDate.Before(earliest) {
-			earliest = e.Status.AirDate
+		if earliest == nil || e.GetAirDate().AsTime().Before(earliest.AsTime()) {
+			earliest = e.GetAirDate()
 		}
 	}
 	if earliest == nil {
 		return ""
 	}
-	return earliest.UTC().Format("2006-01-02")
+	return earliest.AsTime().UTC().Format("2006-01-02")
 }
 
 // buildEpisodeChildren builds a season's Children block: every episode of
 // s owned by that season number, sorted by episode number.
-func buildEpisodeChildren(root rootDef, u urls, s *catalogv1.Series, seasonNumber int32, idx *projection.Index) *ChildrenContainer {
-	var episodes []*catalogv1.Episode
-	for _, e := range idx.Episodes(s.UID) {
-		if e.Spec.SeasonNumber == seasonNumber {
+func buildEpisodeChildren(root rootDef, u urls, s *pb.Series, seasonNumber int32, idx *projection.Index) *ChildrenContainer {
+	var episodes []*pb.Episode
+	for _, e := range idx.Episodes(s.GetUid()) {
+		if e.GetSeasonNumber() == seasonNumber {
 			episodes = append(episodes, e)
 		}
 	}
-	sort.Slice(episodes, func(i, j int) bool { return episodes[i].Spec.EpisodeNumber < episodes[j].Spec.EpisodeNumber })
+	sort.Slice(episodes, func(i, j int) bool { return episodes[i].GetEpisodeNumber() < episodes[j].GetEpisodeNumber() })
 
 	out := make([]Metadata, len(episodes))
 	for i, e := range episodes {
@@ -496,18 +495,18 @@ func buildEpisodeChildren(root rootDef, u urls, s *catalogv1.Series, seasonNumbe
 }
 
 // buildEpisodeMetadata builds one episode's Metadata object (spec §D.5).
-func buildEpisodeMetadata(root rootDef, u urls, s *catalogv1.Series, e *catalogv1.Episode) Metadata {
-	key := RatingKey(e.UID)
-	seriesKey := RatingKey(s.UID)
-	seasonKey := SeasonKey(s.UID, e.Spec.SeasonNumber)
+func buildEpisodeMetadata(root rootDef, u urls, s *pb.Series, e *pb.Episode) Metadata {
+	key := RatingKey(e.GetUid())
+	seriesKey := RatingKey(s.GetUid())
+	seasonKey := SeasonKey(s.GetUid(), e.GetSeasonNumber())
 	seriesTitle := ""
-	if meta := s.Status.Metadata; meta != nil {
+	if meta := s.GetMetadata(); meta != nil {
 		seriesTitle = meta.Title
 	}
 
-	af := artworkFor{kind: mediakind.Series, uid: s.UID, artwork: s.Status.Artwork, overlay: s.Status.Overlay, sourced: u.sourced, contentType: u.artType}
+	af := artworkFor{kind: mediakind.Series, uid: s.GetUid(), artwork: s.GetState().GetArtwork(), overlay: s.GetState().GetOverlay(), sourced: u.sourced, contentType: u.artType}
 	parentThumb, seriesArt := thumbAndArt(u.external, af)
-	if poster := u.proxied(seasonPoster(s, e.Spec.SeasonNumber)); poster != "" {
+	if poster := u.proxied(seasonPoster(s, e.GetSeasonNumber())); poster != "" {
 		parentThumb = poster
 	}
 
@@ -517,7 +516,7 @@ func buildEpisodeMetadata(root rootDef, u urls, s *catalogv1.Series, e *catalogv
 	// and a plex:// episode under clustarr's season GUID contradicts Plex's
 	// own hierarchy: PMS stopped refreshing every such episode (The Dangers
 	// in My Heart season 2, 2026-10-06).
-	seasonGuid := u.guid(root.identifier, metadataTypeSeason, seasonKey, seasonPlexID(s, e.Spec.SeasonNumber))
+	seasonGuid := u.guid(root.identifier, metadataTypeSeason, seasonKey, seasonPlexID(s, e.GetSeasonNumber()))
 	episodeID := episodePlexID(e)
 	if !strings.HasPrefix(seasonGuid, plexScheme+"://") {
 		episodeID = ""
@@ -528,16 +527,16 @@ func buildEpisodeMetadata(root rootDef, u urls, s *catalogv1.Series, e *catalogv
 		Key:       metadataKey(key, false),
 		Guid:      u.guid(root.identifier, metadataTypeEpisode, key, episodeID),
 		Type:      metadataTypeEpisode,
-		Title:     e.Status.Title,
-		Summary:   e.Status.Overview,
+		Title:     e.GetTitle(),
+		Summary:   e.GetOverview(),
 
 		ParentRatingKey: seasonKey,
 		ParentKey:       metadataKey(seasonKey, true),
 		ParentGuid:      seasonGuid,
 		ParentType:      metadataTypeSeason,
-		ParentTitle:     seasonTitle(s, e.Spec.SeasonNumber),
+		ParentTitle:     seasonTitle(s, e.GetSeasonNumber()),
 		ParentThumb:     parentThumb,
-		Index:           int32ptr(e.Spec.EpisodeNumber),
+		Index:           int32ptr(e.GetEpisodeNumber()),
 
 		GrandparentRatingKey: seriesKey,
 		GrandparentKey:       metadataKey(seriesKey, true),
@@ -545,28 +544,28 @@ func buildEpisodeMetadata(root rootDef, u urls, s *catalogv1.Series, e *catalogv
 		GrandparentType:      metadataTypeShow,
 		GrandparentTitle:     seriesTitle,
 		GrandparentThumb:     parentThumb,
-		ParentIndex:          int32ptr(e.Spec.SeasonNumber),
+		ParentIndex:          int32ptr(e.GetSeasonNumber()),
 	}
-	if e.Status.AirDate != nil {
-		md.OriginallyAvailableAt = e.Status.AirDate.UTC().Format("2006-01-02")
+	if e.GetAirDate() != nil {
+		md.OriginallyAvailableAt = e.GetAirDate().AsTime().UTC().Format("2006-01-02")
 	}
-	if e.Status.RuntimeMinutes > 0 {
-		md.Duration = int64(e.Status.RuntimeMinutes) * 60000
+	if e.GetRuntimeMinutes() > 0 {
+		md.Duration = int64(e.GetRuntimeMinutes()) * 60000
 	}
 	// The episode's own TVDB id, as Plex's agents list it, so Plex can
 	// cross-match the episode (2026-10-07).
-	if e.Status.TvdbID != 0 {
-		md.Guids = []GuidRef{{ID: "tvdb://" + itoa64(e.Status.TvdbID)}}
+	if e.GetTvdbId() != 0 {
+		md.Guids = []GuidRef{{ID: "tvdb://" + itoa64(e.GetTvdbId())}}
 	}
 	md.ParentArt = seriesArt
 	md.GrandparentArt = seriesArt
-	if meta := s.Status.Metadata; meta != nil {
-		md.ContentRating = contentRating(meta.Certifications, catalogv1.Certification{Country: meta.CertificationCountry, Rating: meta.Certification}, u.loc)
+	if meta := s.GetMetadata(); meta != nil {
+		md.ContentRating = contentRating(meta.Certifications, &pb.Certification{Country: meta.CertificationCountry, Rating: meta.Certification}, u.loc)
 	}
 	md.Image = buildEpisodeImages(u, e)
-	if still := u.proxied(seasonOverride(s, e.Spec.SeasonNumber, &e.Spec.EpisodeNumber, catalogv1.ImageTypeScreenshot)); still != "" {
+	if still := u.proxied(seasonOverride(s, e.GetSeasonNumber(), new(e.GetEpisodeNumber()), projection.ImageScreenshot)); still != "" {
 		// An image set's episode thumbnail (spec 2026-10-21).
-		md.Image = []Image{{Type: plexImageSnapshot, URL: still, Alt: e.Status.Title}}
+		md.Image = []Image{{Type: plexImageSnapshot, URL: still, Alt: e.GetTitle()}}
 	}
 	if len(md.Image) > 0 {
 		md.Thumb = md.Image[0].URL
@@ -591,11 +590,11 @@ func (h *handler) handleMetadata(root rootDef) http.HandlerFunc {
 		}
 		switch md.Type {
 		case metadataTypeMovie:
-			h.enrichExtended(r.Context(), u, &md, mediakind.Movie, types.UID(md.RatingKey), idx)
+			h.enrichExtended(r.Context(), u, &md, mediakind.Movie, md.RatingKey, idx)
 		case metadataTypeShow:
-			h.enrichExtended(r.Context(), u, &md, mediakind.Series, types.UID(md.RatingKey), idx)
+			h.enrichExtended(r.Context(), u, &md, mediakind.Series, md.RatingKey, idx)
 		case metadataTypeEpisode:
-			h.enrichExtended(r.Context(), u, &md, mediakind.Episode, types.UID(md.RatingKey), idx)
+			h.enrichExtended(r.Context(), u, &md, mediakind.Episode, md.RatingKey, idx)
 		case metadataTypeArtist:
 			// An Artist's or Author's Similar[] comes from its extended
 			// document (design §7.4), which no gateway writes yet
@@ -658,12 +657,12 @@ func (h *handler) resolveMetadata(root rootDef, u urls, idx *projection.Index, r
 		return Metadata{}, false
 	}
 	switch v := obj.(type) {
-	case *catalogv1.Movie:
+	case *pb.Movie:
 		return buildMovieMetadata(root, u, v), true
-	case *catalogv1.Series:
+	case *pb.Series:
 		return buildShowMetadata(root, u, v, idx, includeChildren), true
-	case *catalogv1.Episode:
-		s, ok := idx.SeriesOfEpisode(v.UID)
+	case *pb.Episode:
+		s, ok := idx.SeriesOfEpisode(v.GetUid())
 		if !ok {
 			return Metadata{}, false
 		}
@@ -680,15 +679,15 @@ func (h *handler) resolveMetadata(root rootDef, u urls, idx *projection.Index, r
 // object; their ratingKeys are checked against their type directly.
 func providerType(obj any) int {
 	switch obj.(type) {
-	case *catalogv1.Movie:
+	case *pb.Movie:
 		return typeMovie
-	case *catalogv1.Series:
+	case *pb.Series:
 		return typeShow
-	case *catalogv1.Episode:
+	case *pb.Episode:
 		return typeEpisode
-	case *catalogv1.Artist, *catalogv1.Author:
+	case *pb.Artist, *pb.Author:
 		return typeArtist
-	case *catalogv1.Album, *catalogv1.Audiobook:
+	case *pb.Album, *pb.Audiobook:
 		return typeAlbum
 	default:
 		return 0
@@ -723,7 +722,7 @@ func withOriginalTags(genre []Tag, originals []string) []Tag {
 
 // originalImages are the item's images in its original language, through
 // the photo proxy (they are provider URLs), as Plex's OriginalImage.
-func originalImages(u urls, images []catalogv1.Image, lang, alt string) []Image {
+func originalImages(u urls, images []*pb.Image, lang, alt string) []Image {
 	var out []Image
 	for _, img := range images {
 		if img.Language != lang {
@@ -733,7 +732,7 @@ func originalImages(u urls, images []catalogv1.Image, lang, alt string) []Image 
 		if !ok {
 			continue
 		}
-		if url := u.proxied(img.URL); url != "" {
+		if url := u.proxied(img.Url); url != "" {
 			out = append(out, Image{Type: t, URL: url, Alt: alt})
 		}
 	}
@@ -741,8 +740,8 @@ func originalImages(u urls, images []catalogv1.Image, lang, alt string) []Image 
 }
 
 // plexImageTypes maps the catalog's image types onto Plex's.
-var plexImageTypes = map[catalogv1.ImageType]string{
-	catalogv1.ImageTypePoster: plexImageCoverPoster,
-	catalogv1.ImageTypeFanart: plexImageBackground,
-	catalogv1.ImageTypeLogo:   plexImageClearLogo,
+var plexImageTypes = map[string]string{
+	projection.ImagePoster: plexImageCoverPoster,
+	projection.ImageFanart: plexImageBackground,
+	projection.ImageLogo:   plexImageClearLogo,
 }

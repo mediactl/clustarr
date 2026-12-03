@@ -19,7 +19,6 @@ package plex_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -54,9 +53,7 @@ func newTestHandler(t *testing.T, externalURL string, objs ...client.Object) htt
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
 	return plex.Handler(plex.Options{
 		ExternalURL: externalURL,
-		Index: func(ctx context.Context) (*projection.Index, error) {
-			return projection.BuildIndex(ctx, c)
-		},
+		Index:       indexOver(t, c, projection.IndexOptions{}),
 	})
 }
 

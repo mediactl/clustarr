@@ -482,8 +482,8 @@ before any Secret is written -- on each create and update request. Secrets are
 JSON patch that tests that label first, never read; the manager is now the only writer
 of a Secret. Every object the service creates carries the caller's origin label and is
 refused a name the apiserver would refuse. No file under `ui/` calls a client's
-`Create`, `Patch` or `Delete` any more (`TestUINeverWrites` bans them everywhere). 34
-files are left on the ratchet (after the projection, below). Left, in the order they depend on each other:
+`Create`, `Patch` or `Delete` any more (`TestUINeverWrites` bans them everywhere). 6
+files are left on the ratchet (after the projection and the Plex provider, below). Left, in the order they depend on each other:
 
 - the projection (library, activity, dashboard) -- **built 2026-12-02**: the round
   reads `ui/mirror` (the items, files, scans, import lists and root folders), driven by
@@ -497,8 +497,7 @@ files are left on the ratchet (after the projection, below). Left, in the order 
   an item's generation and a condition's observed generation; the file an item names
   (`state.file`). `--pipeline-history` is accepted and ignored until the chart stops
   passing it (it does from this change). The ui is one namespace's: an item of another
-  is on no page. Left of the projection: `index.go` and `index_memo.go` (the Plex
-  provider's index), `library_view.go`'s phase words. The decision, as made: **list-and-watch
+  is on no page. The decision, as made: **list-and-watch
   in the ui**, not aggregate calls in the manager: the owner's ruling of that day keeps
   the manager's CPU for reconciling (500m stands, heavy work moves out), and the
   projection is a whole-catalogue computation every few seconds. `ui/mirror` (built,
@@ -514,8 +513,18 @@ files are left on the ratchet (after the projection, below). Left, in the order 
   the dashboard, the import lists and the unmatched files over the mirror; the round
   driven by the mirror's changes; then the views and handlers, and `pkg/pipeline`
   deleted;
-- the Plex provider (`ui/plex`), `ui/views`' remaining types, `ui/actions`' last
-  families, and the wiring.
+- the Plex provider (`ui/plex`) -- **built 2026-12-02**: its index
+  (`projection.IndexOf`) is built from the mirror's messages of one namespace, memoised
+  for `IndexTTL` as before; every lookup is by uid or id as a string, an episode's
+  series and an album's or audiobook's owner by the name the message says. A track
+  says the file that holds it (`Track.file`) and an audiobook the files of its parts
+  in order (`AudiobookState.files`): the by-file match places a file the importer gave
+  no recording or part index by them. The art handlers (`ui/art*.go`) take a kind, a
+  uid and an image type as words (`events.ArtworkKeyOf`, `extended.KeyOf`);
+- the wiring: `ui/reader.go` and `Options.Reader` (the library store's reader and the
+  cluster cache, now read by nothing but the wiring), `internal/cli/ui`'s cluster and
+  DSN, `mediakind.Kind` a plain word; then the ratchet is replaced by a guard on
+  `cmd/ui`'s dependencies.
 
 The tests of the ui still build their fixtures as custom resources (107 test files):
 those are the manager's objects, which the test serves through the real data service

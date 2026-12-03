@@ -21,9 +21,7 @@ import (
 	"cmp"
 	"slices"
 
-	"k8s.io/apimachinery/pkg/types"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -43,7 +41,7 @@ import (
 type syntheticAuthor struct {
 	key        string
 	name       string
-	audiobooks []*catalogv1.Audiobook
+	audiobooks []*pb.Audiobook
 }
 
 // title is the synthetic artist's title: the author's name, or a label for
@@ -68,7 +66,7 @@ func syntheticAuthorsOf(idx *projection.Index) map[string]syntheticAuthor {
 // syntheticAuthorOf is the synthetic artist an authorless Audiobook sits
 // under: its first credited author's name, and every unlinked Audiobook of
 // that name.
-func syntheticAuthorOf(idx *projection.Index, ab *catalogv1.Audiobook) syntheticAuthor {
+func syntheticAuthorOf(idx *projection.Index, ab *pb.Audiobook) syntheticAuthor {
 	name := projection.FirstAuthorName(ab)
 	return syntheticAuthor{key: SyntheticArtistKey(name), name: name, audiobooks: idx.UnlinkedAudiobooks()[name]}
 }
@@ -78,12 +76,12 @@ func syntheticAuthorOf(idx *projection.Index, ab *catalogv1.Audiobook) synthetic
 // Album (album and track set), an Author, a synthetic artist, an Audiobook
 // or a part of one (audiobook and part set, part 1-based).
 type musicItem struct {
-	artist    *catalogv1.Artist
-	album     *catalogv1.Album
-	track     *catalogv1.Track
-	author    *catalogv1.Author
+	artist    *pb.Artist
+	album     *pb.Album
+	track     *pb.Track
+	author    *pb.Author
 	synthetic *syntheticAuthor
-	audiobook *catalogv1.Audiobook
+	audiobook *pb.Audiobook
 	part      int32
 }
 
@@ -109,7 +107,7 @@ func resolveMusicItem(root rootDef, idx *projection.Index, k Key) (musicItem, bo
 			return musicItem{synthetic: &s}, true
 		case k.IsPart:
 			ab, ok := idx.AudiobookByUID(k.UID)
-			if !ok || k.Part < 1 || int(k.Part) > len(ab.Status.FileRefs) {
+			if !ok || k.Part < 1 || int(k.Part) > len(ab.GetState().GetFiles()) {
 				return musicItem{}, false
 			}
 			return musicItem{audiobook: ab, part: k.Part}, true
@@ -186,20 +184,20 @@ func (it musicItem) metadata(root rootDef, u urls, idx *projection.Index, includ
 
 // artistArtwork is an Artist's [artworkFor]: fanart.tv stores its
 // artistthumb as the thumb type, which stands in for the poster.
-func artistArtwork(a *catalogv1.Artist) artworkFor {
-	return artworkFor{kind: mediakind.Artist, uid: a.UID, artwork: a.Status.Artwork, thumbAsPoster: true}
+func artistArtwork(a *pb.Artist) artworkFor {
+	return artworkFor{kind: mediakind.Artist, uid: a.GetUid(), artwork: a.GetState().GetArtwork(), thumbAsPoster: true}
 }
 
-func albumArtwork(al *catalogv1.Album) artworkFor {
-	return artworkFor{kind: mediakind.Album, uid: al.UID, artwork: al.Status.Artwork}
+func albumArtwork(al *pb.Album) artworkFor {
+	return artworkFor{kind: mediakind.Album, uid: al.GetUid(), artwork: al.GetState().GetArtwork()}
 }
 
-func authorArtwork(a *catalogv1.Author) artworkFor {
-	return artworkFor{kind: mediakind.Author, uid: a.UID, artwork: a.Status.Artwork, thumbAsPoster: true}
+func authorArtwork(a *pb.Author) artworkFor {
+	return artworkFor{kind: mediakind.Author, uid: a.GetUid(), artwork: a.GetState().GetArtwork(), thumbAsPoster: true}
 }
 
-func audiobookArtwork(ab *catalogv1.Audiobook) artworkFor {
-	return artworkFor{kind: mediakind.Audiobook, uid: ab.UID, artwork: ab.Status.Artwork}
+func audiobookArtwork(ab *pb.Audiobook) artworkFor {
+	return artworkFor{kind: mediakind.Audiobook, uid: ab.GetUid(), artwork: ab.GetState().GetArtwork()}
 }
 
 // withURLs gives af the request's URL choices: a match result's source
@@ -212,10 +210,10 @@ func withURLs(af artworkFor, u urls) artworkFor {
 
 // trackByRecording is the Album's track with the given recording MBID, nil
 // when the selected release does not list it.
-func trackByRecording(al *catalogv1.Album, recordingID string) *catalogv1.Track {
-	for i := range al.Status.Tracks {
-		if al.Status.Tracks[i].RecordingID == recordingID {
-			return &al.Status.Tracks[i]
+func trackByRecording(al *pb.Album, recordingID string) *pb.Track {
+	for i := range al.GetTracks() {
+		if al.GetTracks()[i].RecordingId == recordingID {
+			return al.GetTracks()[i]
 		}
 	}
 	return nil
@@ -226,9 +224,9 @@ func trackByRecording(al *catalogv1.Album, recordingID string) *catalogv1.Track 
 // numbered alike. Every track is listed, a file or not (design §7.4, Q4):
 // Plex matches the file it has to the track it names, as the tv root lists
 // every Episode.
-func sortedTracks(al *catalogv1.Album) []catalogv1.Track {
-	tracks := append([]catalogv1.Track(nil), al.Status.Tracks...)
-	slices.SortFunc(tracks, func(a, b catalogv1.Track) int {
+func sortedTracks(al *pb.Album) []*pb.Track {
+	tracks := append([]*pb.Track(nil), al.GetTracks()...)
+	slices.SortFunc(tracks, func(a, b *pb.Track) int {
 		if c := cmp.Compare(a.Medium, b.Medium); c != 0 {
 			return c
 		}
@@ -238,15 +236,15 @@ func sortedTracks(al *catalogv1.Album) []catalogv1.Track {
 		if c := cmp.Compare(a.AbsoluteNumber, b.AbsoluteNumber); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.RecordingID, b.RecordingID)
+		return cmp.Compare(a.RecordingId, b.RecordingId)
 	})
 	return tracks
 }
 
 // partCount is how many parts an Audiobook has: its files in play order
 // (design D11). An Audiobook without files has no parts to list.
-func partCount(ab *catalogv1.Audiobook) int {
-	return len(ab.Status.FileRefs)
+func partCount(ab *pb.Audiobook) int {
+	return len(ab.GetState().GetFiles())
 }
 
 // musicChildrenOf is [handler.childrenOf] on a music root: an artist's
@@ -259,13 +257,13 @@ func (h *handler) musicChildrenOf(root rootDef, u urls, idx *projection.Index, k
 	}
 	switch {
 	case item.artist != nil:
-		return albumChildren(root, u, idx, idx.AlbumsOf(item.artist.UID)), true
+		return albumChildren(root, u, idx, idx.AlbumsOf(item.artist.GetUid())), true
 	case item.track != nil, item.part != 0:
 		return nil, false
 	case item.album != nil:
 		return trackChildren(root, u, idx, item.album), true
 	case item.author != nil:
-		return audiobookChildren(root, u, idx, idx.AudiobooksOf(item.author.UID)), true
+		return audiobookChildren(root, u, idx, idx.AudiobooksOf(item.author.GetUid())), true
 	case item.synthetic != nil:
 		return audiobookChildren(root, u, idx, item.synthetic.audiobooks), true
 	default:
@@ -275,7 +273,7 @@ func (h *handler) musicChildrenOf(root rootDef, u urls, idx *projection.Index, k
 
 // albumChildren builds one Metadata per album, in the index's order
 // (release date, then title), with no nested Children of its own.
-func albumChildren(root rootDef, u urls, idx *projection.Index, albums []*catalogv1.Album) []Metadata {
+func albumChildren(root rootDef, u urls, idx *projection.Index, albums []*pb.Album) []Metadata {
 	out := make([]Metadata, len(albums))
 	for i, al := range albums {
 		out[i] = buildAlbumMetadata(root, u, idx, al, false)
@@ -285,17 +283,17 @@ func albumChildren(root rootDef, u urls, idx *projection.Index, albums []*catalo
 
 // trackChildren builds one Metadata per track of the album, every track,
 // a file or not ([sortedTracks]).
-func trackChildren(root rootDef, u urls, idx *projection.Index, al *catalogv1.Album) []Metadata {
+func trackChildren(root rootDef, u urls, idx *projection.Index, al *pb.Album) []Metadata {
 	tracks := sortedTracks(al)
 	out := make([]Metadata, len(tracks))
 	for i := range tracks {
-		out[i] = buildTrackMetadata(root, u, idx, al, &tracks[i])
+		out[i] = buildTrackMetadata(root, u, idx, al, tracks[i])
 	}
 	return out
 }
 
 // audiobookChildren is [albumChildren] for an author's audiobooks.
-func audiobookChildren(root rootDef, u urls, idx *projection.Index, abs []*catalogv1.Audiobook) []Metadata {
+func audiobookChildren(root rootDef, u urls, idx *projection.Index, abs []*pb.Audiobook) []Metadata {
 	out := make([]Metadata, len(abs))
 	for i, ab := range abs {
 		out[i] = buildAudiobookMetadata(root, u, idx, ab, false)
@@ -305,7 +303,7 @@ func audiobookChildren(root rootDef, u urls, idx *projection.Index, abs []*catal
 
 // partChildren is [trackChildren] for an audiobook's parts, 1 to
 // [partCount].
-func partChildren(root rootDef, u urls, idx *projection.Index, ab *catalogv1.Audiobook) []Metadata {
+func partChildren(root rootDef, u urls, idx *projection.Index, ab *pb.Audiobook) []Metadata {
 	n := partCount(ab)
 	out := make([]Metadata, n)
 	for i := range n {
@@ -334,25 +332,25 @@ func (h *handler) musicGrandchildren(root rootDef, u urls, idx *projection.Index
 	}
 	switch {
 	case item.artist != nil:
-		sorted := map[types.UID][]catalogv1.Track{}
-		tracksOf := func(al *catalogv1.Album) []catalogv1.Track {
-			if ts, ok := sorted[al.UID]; ok {
+		sorted := map[string][]*pb.Track{}
+		tracksOf := func(al *pb.Album) []*pb.Track {
+			if ts, ok := sorted[al.GetUid()]; ok {
 				return ts
 			}
 			ts := sortedTracks(al)
-			sorted[al.UID] = ts
+			sorted[al.GetUid()] = ts
 			return ts
 		}
-		window, total = pagedListing(idx.AlbumsOf(item.artist.UID), p,
-			func(al *catalogv1.Album) int { return len(al.Status.Tracks) },
-			func(al *catalogv1.Album, i int) Metadata {
-				return buildTrackMetadata(root, u, idx, al, &tracksOf(al)[i])
+		window, total = pagedListing(idx.AlbumsOf(item.artist.GetUid()), p,
+			func(al *pb.Album) int { return len(al.GetTracks()) },
+			func(al *pb.Album, i int) Metadata {
+				return buildTrackMetadata(root, u, idx, al, tracksOf(al)[i])
 			})
 		return window, total, true
 	case item.author != nil, item.synthetic != nil:
 		abs := item.synthetic.booksOr(idx, item.author)
 		window, total = pagedListing(abs, p, partCount,
-			func(ab *catalogv1.Audiobook, i int) Metadata { return buildPartMetadata(root, u, idx, ab, int32(i+1)) })
+			func(ab *pb.Audiobook, i int) Metadata { return buildPartMetadata(root, u, idx, ab, int32(i+1)) })
 		return window, total, true
 	default:
 		return nil, 0, false
@@ -361,11 +359,11 @@ func (h *handler) musicGrandchildren(root rootDef, u urls, idx *projection.Index
 
 // booksOr is the synthetic artist's audiobooks, or the Author's when the
 // item is an Author (s nil).
-func (s *syntheticAuthor) booksOr(idx *projection.Index, author *catalogv1.Author) []*catalogv1.Audiobook {
+func (s *syntheticAuthor) booksOr(idx *projection.Index, author *pb.Author) []*pb.Audiobook {
 	if s != nil {
 		return s.audiobooks
 	}
-	return idx.AudiobooksOf(author.UID)
+	return idx.AudiobooksOf(author.GetUid())
 }
 
 // pagedListing builds page p of a listing made of groups -- an artist's

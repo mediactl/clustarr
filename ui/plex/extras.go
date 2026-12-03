@@ -201,10 +201,10 @@ func extrasPlexIDs(root rootDef, idx *projection.Index, ratingKey string) (ids [
 		return one(seasonPlexID(s, k.Season)), own, true
 	}
 	if m, ok := idx.MovieByUID(k.UID); ok && root.declares(typeMovie) {
-		return one(moviePlexID(m)), trailerOwner{kind: trailers.KindMovie, uid: string(m.UID)}, true
+		return one(moviePlexID(m)), trailerOwner{kind: trailers.KindMovie, uid: m.GetUid()}, true
 	}
 	if s, ok := idx.SeriesByUID(k.UID); ok && root.declares(typeShow) {
-		return append(one(seriesPlexID(s)), seasonPlexIDs(s)...), trailerOwner{kind: trailers.KindSeries, uid: string(s.UID)}, true
+		return append(one(seriesPlexID(s)), seasonPlexIDs(s)...), trailerOwner{kind: trailers.KindSeries, uid: s.GetUid()}, true
 	}
 	if e, ok := idx.EpisodeByUID(k.UID); ok && root.declares(typeEpisode) {
 		return one(episodePlexID(e)), own, true

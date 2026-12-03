@@ -33,7 +33,6 @@ import (
 	"sync"
 	"time"
 
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mediactl/clustarr/pkg/data/dataclient"
@@ -46,6 +45,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/ui/mirror"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/prom"
 )
@@ -229,7 +229,7 @@ type Options struct {
 	// spec 2026-09-30 §4). cmd/ui builds it as a closure over the ui's
 	// read-only bus connection, so ui never holds a KV handle it could write
 	// through (ui/guard_test.go). nil serves no people.
-	PlexExtended func(ctx context.Context, kind mediakind.Kind, uid types.UID) (extended.Doc, bool, error)
+	PlexExtended func(ctx context.Context, kind mediakind.Kind, uid string) (extended.Doc, bool, error)
 
 	// PlexExtras asks catalog's metadata gateway for the extras Plex's
 	// metadata service holds for a Plex id, which the gateway answers from
@@ -303,6 +303,11 @@ type Options struct {
 	// which the dashboard and the Activity pages show. A nil Dashboard
 	// renders every list empty.
 	Dashboard func(context.Context) projection.Dashboard
+
+	// Mirror is the projection's mirror of the data service
+	// (projection.Projection.Mirror): what the Plex provider's index is
+	// built from. A nil Mirror answers Plex from an empty index.
+	Mirror *mirror.Mirror
 
 	// Downloads reads the projection's grab rows
 	// (projection.Projection.Downloads): what an entry's import page and
@@ -526,7 +531,7 @@ func NewServer(ctx context.Context, opts Options) *Server {
 	}
 	s := &Server{
 		opts:             opts,
-		plexIndex:        projection.NewIndexMemoWith(opts.Reader, projection.IndexOptions{Music: opts.Plex != nil && opts.Plex.MusicProvider}),
+		plexIndex:        projection.NewIndexMemoOf(opts.Mirror, opts.Namespace, projection.IndexOptions{Music: opts.Plex != nil && opts.Plex.MusicProvider}),
 		searchArt:        newSearchArt(opts.ArtSigningKey),
 		addSearchTimeout: defaultAddSearchTimeout, artCache: newArtCache(opts.ArtCacheBytes),
 		liveTV: newLiveTVStore(opts.LiveTV), now: time.Now,

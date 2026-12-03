@@ -62,7 +62,7 @@ func bttfMovies(plexID string) []client.Object {
 
 // collectionDoc is the extended document the gateway writes for every
 // member movie.
-func collectionDoc(context.Context, mediakind.Kind, types.UID) (extended.Doc, bool, error) {
+func collectionDoc(context.Context, mediakind.Kind, string) (extended.Doc, bool, error) {
 	return extended.Doc{Collection: &extended.Collection{
 		Summary: "Marty McFly and Doc Brown travel through time.",
 		Poster:  "https://image.tmdb.org/t/p/w500/poster.jpg",
@@ -78,7 +78,7 @@ func collectionHandler(t *testing.T, plexGUIDs bool, objs ...client.Object) http
 		PlexGUIDs:   plexGUIDs,
 		Extended:    collectionDoc,
 		PhotoURL:    func(src string) string { return "https://clustarr.example/art/search?u=" + src },
-		Index:       func(ctx context.Context) (*projection.Index, error) { return projection.BuildIndex(ctx, c) },
+		Index:       indexOver(t, c, projection.IndexOptions{}),
 	})
 }
 

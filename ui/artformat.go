@@ -25,9 +25,7 @@ import (
 	"net/http"
 
 	"golang.org/x/image/webp"
-	"k8s.io/apimachinery/pkg/types"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -88,16 +86,16 @@ func (s *Server) decodableArt(digest string, b []byte) ([]byte, string, error) {
 // takes it, "" while the index has not synced or holds neither. The Plex
 // provider reads it to ask /art for a WebP in a format PMS decodes
 // (plex.Options.ArtContentType).
-func (s *Server) artContentType(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType) string {
+func (s *Server) artContentType(kind mediakind.Kind, uid string, t string) string {
 	if s.artIndex == nil || !s.artIndex.Synced() {
 		return ""
 	}
 	if overlaid(kind, t) {
-		if e, ok := s.artIndex.Lookup(events.ArtworkKey(kind, uid, string(t), events.ArtworkVariantOverlay)); ok {
+		if e, ok := s.artIndex.Lookup(events.ArtworkKeyOf(string(kind), uid, t, events.ArtworkVariantOverlay)); ok {
 			return e.ContentType
 		}
 	}
-	if e, ok := s.artIndex.Lookup(events.ArtworkKey(kind, uid, string(t), events.ArtworkVariantOriginal)); ok {
+	if e, ok := s.artIndex.Lookup(events.ArtworkKeyOf(string(kind), uid, t, events.ArtworkVariantOriginal)); ok {
 		return e.ContentType
 	}
 	return ""

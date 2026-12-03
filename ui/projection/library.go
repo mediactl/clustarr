@@ -397,8 +397,10 @@ func (f files) of(kind mediakind.Kind, name, named string) *pb.MediaFile {
 	return newest
 }
 
-// kindOf is a message's media kind as the ui names it ("movie").
-func kindOf(k pb.MediaKind) mediakind.Kind { return mediakind.Kind(strings.ToLower(Word(k))) }
+// KindOf is a message's media kind as the ui names it ("movie").
+func KindOf(k pb.MediaKind) mediakind.Kind { return mediakind.Kind(strings.ToLower(Word(k))) }
+
+func kindOf(k pb.MediaKind) mediakind.Kind { return KindOf(k) }
 
 // lowerWord is an enum's value as a setting's word: "inCinemas", "anime".
 func lowerWord(e Enum) string {
@@ -742,8 +744,22 @@ func (r Ref) String() string { return r.Namespace + "/" + r.Name }
 // them (2026-11-03).
 const ArtNoWebP = "nowebp"
 
+// The types of an item's images, as the data service's messages say them
+// (catalogv1.ImageType's values).
+const (
+	ImagePoster     = "poster"
+	ImageFanart     = "fanart"
+	ImageBanner     = "banner"
+	ImageLogo       = "logo"
+	ImageClearart   = "clearart"
+	ImageThumb      = "thumb"
+	ImageScreenshot = "screenshot"
+	ImageDisc       = "disc"
+	ImageHeadshot   = "headshot"
+)
+
 // artPoster is the poster's image type.
-const artPoster = "poster"
+const artPoster = ImagePoster
 
 // posterArt is a card's poster [ArtPath]: the rating-badge overlay when one
 // has been rendered (a movie's and a series', spec §B.3), else the poster
