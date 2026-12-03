@@ -270,30 +270,22 @@ func (s activityService) eachGrabbed(ctx context.Context, visit func(pb.MediaKin
 		if err != nil {
 			return err
 		}
-		if s.layer.InStore(gvk) {
-			q := data.Query{Namespace: s.namespace, Mask: []string{"metadata.name", "metadata.uid", "status.downloads"}}
-			_, err = s.layer.List(ctx, gvk, q, func(o data.Object) error {
-				var it grabbed
-				if err := json.Unmarshal(o.JSON, &it); err != nil {
-					return status.Errorf(codes.Internal, "decode %s %s: %v", gvk.Kind, o.Name, err)
-				}
-				if len(it.Status.Downloads) > 0 {
-					visit(kind, it)
-				}
+		// A row is read cut to what a grab list shows of its owner.
+		read := itemRead{mask: []string{"metadata.name", "metadata.uid", "status.downloads"}}
+		err = s.eachItem(ctx, gvk, grabOwnerObject(gvk), read, func(_, _ string, decode func() (client.Object, error)) error {
+			o, err := decode()
+			if err != nil {
+				return err
+			}
+			downloads := downloadsOf(o)
+			if len(downloads) == 0 {
 				return nil
-			})
-		} else {
-			err = s.layer.Cached(ctx, gvk, s.namespace, func(o client.Object) error {
-				downloads := downloadsOf(o)
-				if len(downloads) == 0 {
-					return nil
-				}
-				var it grabbed
-				it.Metadata.Name, it.Metadata.UID, it.Status.Downloads = o.GetName(), string(o.GetUID()), downloads
-				visit(kind, it)
-				return nil
-			})
-		}
+			}
+			var it grabbed
+			it.Metadata.Name, it.Metadata.UID, it.Status.Downloads = o.GetName(), string(o.GetUID()), downloads
+			visit(kind, it)
+			return nil
+		})
 		if err != nil {
 			return err
 		}
@@ -301,7 +293,29 @@ func (s activityService) eachGrabbed(ctx context.Context, visit func(pb.MediaKin
 	return nil
 }
 
-// downloadsOf is a cached item's grabs.
+// grabOwnerObject is a new object of a kind that holds grabs, to decode a
+// row into.
+func grabOwnerObject(gvk schema.GroupVersionKind) func() client.Object {
+	return func() client.Object {
+		switch gvk.Kind {
+		case "Movie":
+			return &catalogv1.Movie{}
+		case "Series":
+			return &catalogv1.Series{}
+		case "Comic":
+			return &catalogv1.Comic{}
+		case "Album":
+			return &catalogv1.Album{}
+		case "Book":
+			return &catalogv1.Book{}
+		case "Audiobook":
+			return &catalogv1.Audiobook{}
+		}
+		return &catalogv1.Movie{} // GrabOwner names no other kind
+	}
+}
+
+// downloadsOf is an item's grabs.
 func downloadsOf(o client.Object) []catalogv1.DownloadEntry {
 	switch v := o.(type) {
 	case *catalogv1.Movie:
@@ -520,19 +534,14 @@ func (s activityService) folderHolders(ctx context.Context) ([]cards.FolderItem,
 				add(m.GetId(), m.GetRootFolder(), m.GetFolder(), m.GetState().GetPath())
 			}
 		}
-		var err error
-		if s.layer.InStore(k.gvk) {
-			_, err = s.layer.List(ctx, k.gvk, data.Query{Namespace: s.namespace}, func(o data.Object) error {
-				obj := k.object()
-				if err := decodeObject(o, obj); err != nil {
-					return err
-				}
-				read(obj)
-				return nil
-			})
-		} else {
-			err = s.layer.Cached(ctx, k.gvk, s.namespace, func(o client.Object) error { read(o); return nil })
-		}
+		err := s.eachItem(ctx, k.gvk, k.object, itemRead{}, func(_, _ string, decode func() (client.Object, error)) error {
+			obj, err := decode()
+			if err != nil {
+				return err
+			}
+			read(obj)
+			return nil
+		})
 		if err != nil {
 			return nil, err
 		}

@@ -354,6 +354,39 @@ func (s *Server) read(ctx context.Context, gvk schema.GroupVersionKind, id strin
 	return decodeObject(got, obj)
 }
 
+// itemRead narrows the rows eachItem reads: where picks them, mask cuts
+// each to the paths it names. A custom resource is read whole from the
+// cache: neither narrows it.
+type itemRead struct {
+	where []data.Match
+	mask  []string
+}
+
+// eachItem is the one read of a whole item kind: it hands visit each object
+// of gvk in the server's namespace, with its name and resource version, and
+// decode, which answers the object itself. While the kind is a custom
+// resource the object is the manager's cache's own, never copied or
+// encoded; once it is a row of the library store (ADR-0024, ADR-0030) it
+// is decoded from the row, and only when visit asks -- a caller that keeps
+// its own derivation by resource version decodes only what changed. visit
+// neither keeps nor changes the object.
+func (s *Server) eachItem(ctx context.Context, gvk schema.GroupVersionKind, object func() client.Object, r itemRead,
+	visit func(name, version string, decode func() (client.Object, error)) error,
+) error {
+	if s.layer.InStore(gvk) {
+		_, err := s.layer.List(ctx, gvk, data.Query{Namespace: s.namespace, Where: r.where, Mask: r.mask}, func(o data.Object) error {
+			return visit(o.Name, o.ResourceVersion, func() (client.Object, error) {
+				obj := object()
+				return obj, decodeObject(o, obj)
+			})
+		})
+		return err
+	}
+	return s.layer.Cached(ctx, gvk, s.namespace, func(o client.Object) error {
+		return visit(o.GetName(), o.GetResourceVersion(), func() (client.Object, error) { return o, nil })
+	})
+}
+
 // decodeObject decodes an object of the layer into its Go type.
 func decodeObject(o data.Object, obj client.Object) error {
 	if err := json.Unmarshal(o.JSON, obj); err != nil {

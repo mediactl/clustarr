@@ -444,7 +444,11 @@ func (s lookupService) ListPosters(ctx context.Context, req *pb.ListPostersReque
 	}
 	var all []held
 	for _, k := range []lookupKind{lookMovie, lookSeries} {
-		err := s.layer.Cached(ctx, k.gvk, s.namespace, func(o client.Object) error {
+		err := s.eachItem(ctx, k.gvk, k.object, itemRead{}, func(_, _ string, decode func() (client.Object, error)) error {
+			o, err := decode()
+			if err != nil {
+				return err
+			}
 			all = append(all, held{string(o.GetUID()), o})
 			return nil
 		})
@@ -475,8 +479,8 @@ func (s lookupService) ListPosters(ctx context.Context, req *pb.ListPostersReque
 // author's name.
 func (s lookupService) ListUnlinkedAudiobooks(ctx context.Context, req *pb.ListUnlinkedAudiobooksRequest) (*pb.ListUnlinkedAudiobooksResponse, error) {
 	authors := map[string]bool{}
-	err := s.layer.Cached(ctx, lookAuthor.gvk, s.namespace, func(o client.Object) error {
-		authors[o.GetName()] = true
+	err := s.eachItem(ctx, lookAuthor.gvk, lookAuthor.object, itemRead{mask: []string{"metadata.name"}}, func(name, _ string, _ func() (client.Object, error)) error {
+		authors[name] = true
 		return nil
 	})
 	if err != nil {
