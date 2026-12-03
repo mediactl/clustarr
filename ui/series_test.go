@@ -153,7 +153,6 @@ func seriesFixtureBuild(t *testing.T, wrap func(client.Reader) client.Reader, wi
 		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: true,
 	}
 	opts := ui.Options{
-		Reader:  wrap(reader),
 		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
 	}
 	// The pages read the manager's data service, served here over the same
@@ -324,7 +323,6 @@ func seriesActionFixture(t *testing.T, withActions bool) (*ui.Server, client.Cli
 		Tab: projection.TabTV, Title: "Andor", QualityProfileRef: "web-1080p", Monitored: true,
 	}
 	opts := ui.Options{
-		Reader:  c,
 		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
 	}
 	if withActions {

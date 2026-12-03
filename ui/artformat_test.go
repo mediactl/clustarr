@@ -31,9 +31,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
 // putFixture stores the artwork fixture file under the item's original of
@@ -42,7 +42,7 @@ func putFixture(t *testing.T, store events.ObjectStore, uid types.UID, it catalo
 	t.Helper()
 	body, err := os.ReadFile("../test/data/artwork/" + file)
 	require.NoError(t, err)
-	return putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(it), events.ArtworkVariantOriginal),
+	return putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(it), events.ArtworkVariantOriginal),
 		contentType, string(body))
 }
 
@@ -114,7 +114,7 @@ func TestArtServesATransparentWebPAsPNGForNoWebP(t *testing.T) {
 func TestArtServesAJPEGUnchangedForNoWebP(t *testing.T) {
 	store := newArtStore(t)
 	uid := types.UID("a0a0a0a0-0000-0000-0000-000000000003")
-	info := putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(catalogv1.ImageTypeFanart), events.ArtworkVariantOriginal),
+	info := putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(catalogv1.ImageTypeFanart), events.ArtworkVariantOriginal),
 		"image/jpeg", "jpeg-bytes")
 	srv := ui.NewServer(t.Context(), ui.Options{Artwork: store})
 

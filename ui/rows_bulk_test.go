@@ -53,7 +53,7 @@ func rowsBulkFixture(t *testing.T) (*ui.Server, client.Client) {
 		Spec:       catalogv1.EpisodeSpec{SeriesRef: "other", SeasonNumber: 1, EpisodeNumber: 1, Monitored: new(true)},
 	})
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(objs...).Build()
-	return ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: acts(t, c, "default"), Data: dataOf(t, c, "default")}), c
+	return ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, "default"), Data: dataOf(t, c, "default")}), c
 }
 
 // postRowsBulk posts the selection bar's request: htmx, aimed at

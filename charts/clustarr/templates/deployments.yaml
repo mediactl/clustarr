@@ -382,8 +382,6 @@ spec:
               name: {{ include "clustarr.fullname" $ }}-manager-data-token
               key: token
         {{- end }}
-        {{- /* The library store (ADR-0024), as the ui's role. */}}
-        {{- include "clustarr.libraryEnv" (dict "root" $ "who" "ui") | nindent 8 }}
         {{- /* ui.automemlimit: the share of resources.limits.memory the ui
                takes as its Go memory limit, in place of automemlimit's 0.9.
                Unset by default; a large library's ui rests at whatever the

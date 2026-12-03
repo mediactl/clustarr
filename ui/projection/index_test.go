@@ -148,7 +148,7 @@ func TestIndexFilesEndingWith(t *testing.T) {
 		return &catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
 			Spec: catalogv1.MediaFileSpec{
-				MediaRef: commonv1.MediaRef{Kind: kind, Name: "item-" + name},
+				MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKind(kind), Name: "item-" + name},
 				Path:     p,
 			},
 		}

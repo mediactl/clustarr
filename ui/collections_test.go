@@ -52,13 +52,13 @@ func collectionsServer(t *testing.T, funcs *interceptor.Funcs, objs ...client.Ob
 // collectionsServerWith is collectionsServer with the Options tweaked.
 func collectionsServerWith(t *testing.T, funcs *interceptor.Funcs, tweak func(*ui.Options), objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
-	b := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).
+	b := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).
 		WithStatusSubresource(&catalogv1.PlexCollection{})
 	if funcs != nil {
 		b = b.WithInterceptorFuncs(*funcs)
 	}
 	c := b.Build()
-	opts := ui.Options{Reader: c, Actions: acts(t, c, pcolNS), Data: dataOf(t, c, pcolNS), Namespace: pcolNS}
+	opts := ui.Options{Actions: acts(t, c, pcolNS), Data: dataOf(t, c, pcolNS), Namespace: pcolNS}
 	if tweak != nil {
 		tweak(&opts)
 	}

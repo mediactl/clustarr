@@ -1,6 +1,0 @@
-internal/cli/ui/bus.go
-internal/cli/ui/cluster.go
-internal/cli/ui/command.go
-ui/mediakind/mediakind.go
-ui/reader.go
-ui/server.go

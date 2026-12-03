@@ -26,10 +26,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr/funcr"
 	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/stretchr/testify/require"
-	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
@@ -50,17 +48,8 @@ import (
 func TestBuildBusLogsAnUnconnectedBus(t *testing.T) {
 	capture := func(t *testing.T, url string) (logged string, warned []string) {
 		t.Helper()
-		var (
-			mu    sync.Mutex
-			lines []string
-		)
-		sink := funcr.New(func(prefix, args string) {
-			mu.Lock()
-			defer mu.Unlock()
-			lines = append(lines, prefix+" "+args)
-		}, funcr.Options{})
-		warns := &warnings{}
-		ctx := log.IntoContext(logging.NewContext(context.Background(), slog.New(warns)), sink)
+		recs := &records{}
+		ctx := logging.NewContext(context.Background(), slog.New(recs))
 
 		b := buildBus(ctx, url)
 		require.NotNil(t, b.artwork)
@@ -78,9 +67,7 @@ func TestBuildBusLogsAnUnconnectedBus(t *testing.T) {
 		require.Less(t, time.Since(start), busShutdownBudget/2,
 			"close waited out the shutdown budget: the drain should end as soon as the connection closes")
 
-		mu.Lock()
-		defer mu.Unlock()
-		return strings.Join(lines, "\n"), warns.lines()
+		return strings.Join(recs.lines(slog.LevelDebug), "\n"), recs.lines(slog.LevelWarn)
 	}
 
 	t.Run("unreachable", func(t *testing.T) {
@@ -101,33 +88,41 @@ func TestBuildBusLogsAnUnconnectedBus(t *testing.T) {
 	})
 }
 
-// warnings is a slog.Handler recording every record at warn or above.
-type warnings struct {
+// records is a slog.Handler recording every record.
+type records struct {
 	mu  sync.Mutex
-	got []string
+	got []slog.Record
 }
 
-func (w *warnings) Enabled(_ context.Context, l slog.Level) bool { return l >= slog.LevelWarn }
+func (r *records) Enabled(context.Context, slog.Level) bool { return true }
 
-func (w *warnings) Handle(_ context.Context, r slog.Record) error {
-	line := r.Message
-	r.Attrs(func(a slog.Attr) bool {
-		line += " " + a.String()
-		return true
-	})
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.got = append(w.got, line)
+func (r *records) Handle(_ context.Context, rec slog.Record) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.got = append(r.got, rec.Clone())
 	return nil
 }
 
-func (w *warnings) WithAttrs([]slog.Attr) slog.Handler { return w }
-func (w *warnings) WithGroup(string) slog.Handler      { return w }
+func (r *records) WithAttrs([]slog.Attr) slog.Handler { return r }
+func (r *records) WithGroup(string) slog.Handler      { return r }
 
-func (w *warnings) lines() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return append([]string(nil), w.got...)
+// lines are the records at min or above, each its message and attributes.
+func (r *records) lines(minLevel slog.Level) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, rec := range r.got {
+		if rec.Level < minLevel {
+			continue
+		}
+		line := rec.Message
+		rec.Attrs(func(a slog.Attr) bool {
+			line += " " + a.String()
+			return true
+		})
+		out = append(out, line)
+	}
+	return out
 }
 
 // freeAddress asks the kernel for an unused port and hands back the address.

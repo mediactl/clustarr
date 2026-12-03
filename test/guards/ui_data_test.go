@@ -21,7 +21,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -31,9 +30,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// uiKubernetesList is the list TestTheUIMovesOffKubernetes holds.
-const uiKubernetesList = "testdata/ui_kubernetes.txt"
 
 // uiKubernetes are the imports the ui is to hold none of (ADR-0028; the
 // owner, 2026-12-02: the ui "only uses the grpc client and never k8s
@@ -51,22 +47,15 @@ var uiKubernetes = []string{
 	mod + "pkg/k8s",
 }
 
-// TestTheUIMovesOffKubernetes is the ratchet of that move. The ui was
-// built on the cluster's clients and the custom resources' types; it moves
-// onto the data service a family of actions and a page at a time. The list
-// names every ui source file that still imports one of uiKubernetes:
-//
-//   - a file that is not on the list may not import one (nothing new is
-//     built on Kubernetes);
-//   - a file on the list that imports none no longer belongs there (what
-//     has moved stays moved): delete its line.
-//
-// The move is done when the list is empty; cmd/ui's dependency graph is
-// then held to linking none of them.
+// TestTheUIMovesOffKubernetes holds the move done (2026-12-02): no source
+// file of the ui (ui/, internal/cli/ui, cmd/ui) imports one of
+// uiKubernetes. It was a ratchet over a list of the files still to move;
+// the list emptied with the wiring. TestUIHoldsNoClientOfTheClusterOrTheDatabase
+// holds cmd/ui's dependency graph to linking no client of either.
 func TestTheUIMovesOffKubernetes(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	require.NoError(t, err)
-	var still []string
+	files := 0
 	for _, dir := range []string{"ui", "internal/cli/ui", "cmd/ui"} {
 		err = filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -76,34 +65,19 @@ func TestTheUIMovesOffKubernetes(t *testing.T) {
 			if err != nil {
 				return err
 			}
+			files++
+			rel, _ := filepath.Rel(root, path)
 			for _, imp := range f.Imports {
 				p, _ := strconv.Unquote(imp.Path.Value)
 				if slices.ContainsFunc(uiKubernetes, func(prefix string) bool { return strings.HasPrefix(p, prefix) }) {
-					rel, _ := filepath.Rel(root, path)
-					still = append(still, filepath.ToSlash(rel))
-					break
+					assert.Fail(t, "the ui imports Kubernetes", "%s imports %s: the ui asks the manager's data service "+
+						"(pkg/data/dataclient, ADR-0028) and holds no client of the cluster, no custom resource's type and no library store",
+						filepath.ToSlash(rel), p)
 				}
 			}
 			return nil
 		})
 		require.NoError(t, err)
 	}
-	slices.Sort(still)
-
-	if os.Getenv("CLUSTARR_UPDATE_UI_KUBERNETES") == "1" {
-		require.NoError(t, os.WriteFile(uiKubernetesList, []byte(strings.Join(still, "\n")+"\n"), 0o644))
-	}
-	raw, err := os.ReadFile(uiKubernetesList)
-	require.NoError(t, err)
-	listed := strings.Fields(string(raw))
-	assert.True(t, slices.IsSorted(listed), "%s is kept sorted", uiKubernetesList)
-
-	for _, f := range still {
-		assert.Contains(t, listed, f,
-			"%s imports a Kubernetes client, the API machinery, a custom resource's type or the library store: the ui asks the manager's data service (pkg/data/dataclient, ADR-0028), and nothing new is built on Kubernetes", f)
-	}
-	for _, f := range listed {
-		assert.Contains(t, still, f, "%s no longer imports any of them: delete its line from %s, so it stays moved", f, uiKubernetesList)
-	}
-	t.Logf("%d ui files still on Kubernetes", len(still))
+	require.Greater(t, files, 100, "the walk found the ui's files")
 }

@@ -69,7 +69,7 @@ func TestSettingsPageRendersWithoutACluster(t *testing.T) {
 // handler wiring reaches every one of them: each row's own data-* attribute
 // and edit-form action path (ruling R8) shows up in the rendered page.
 func TestSettingsPageRendersEachKindWithDataAttributes(t *testing.T) {
-	scheme := ui.MustNewReaderScheme()
+	scheme := ui.FixtureScheme()
 
 	rootFolder := &catalogv1.RootFolder{
 		ObjectMeta: metav1.ObjectMeta{Name: "movies", Namespace: "default"},
@@ -161,7 +161,7 @@ func TestSettingsPageRendersEachKindWithDataAttributes(t *testing.T) {
 // one patches the field it claims to and redirects to /settings (the
 // settingsReturnPath every settings.templ form carries).
 func TestSettingsActionHandlersSucceedAndRedirect(t *testing.T) {
-	scheme := ui.MustNewReaderScheme()
+	scheme := ui.FixtureScheme()
 
 	rootFolder := &catalogv1.RootFolder{
 		ObjectMeta: metav1.ObjectMeta{Name: "movies", Namespace: "default"},

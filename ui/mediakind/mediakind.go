@@ -20,16 +20,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // is also how the data service's MediaKind reads in lower case.
 //
 // The owner's ruling (2026-12-02) is that the ui holds none of the custom
-// resources' types. Kind is the last of them the ui's pages share: while a
-// page that still reads a custom resource remains, it is that type under
-// this name, so the pages move one at a time; when none remains it becomes
-// string here, in this one file, and nothing else changes.
+// resources' types: Kind is the ui's own word, and a request to the
+// manager's bus takes it through schema.KindOf.
 package mediakind
 
-import commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-
 // Kind is a kind of item.
-type Kind = commonv1.MediaKind
+type Kind string
 
 // The kinds of item.
 const (

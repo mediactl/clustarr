@@ -39,9 +39,9 @@ import (
 
 func hubsServer(t *testing.T, objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
-	c := fake.NewClientBuilder().WithScheme(ui.MustNewReaderScheme()).WithObjects(objs...).
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).
 		WithStatusSubresource(&catalogv1.PlexCollection{}, &catalogv1.PlexHubLayout{}).Build()
-	return ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: acts(t, c, pcolNS), Data: dataOf(t, c, pcolNS), Namespace: pcolNS}), c
+	return ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, pcolNS), Data: dataOf(t, c, pcolNS), Namespace: pcolNS}), c
 }
 
 func moviesHubs() []catalogv1.PlexHubStatus {

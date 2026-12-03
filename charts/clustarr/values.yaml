@@ -210,10 +210,12 @@ library:
   # Cluster's app Secret ("<release>-postgres-app", key "uri").
   existingSecret: ""
   secretKey: ""
-  # The ui's and the readers' (agents catalog, events, import and metadata):
-  # each a Secret and key (empty is the manager's) and the database role it
-  # connects as (empty grants nothing: the address is then the manager's
-  # own, or a role granted by hand).
+  # The readers' (agents catalog, events, import and metadata): a Secret and
+  # key (empty is the manager's) and the database role it connects as (empty
+  # grants nothing: the address is then the manager's own, or a role granted
+  # by hand). The ui reads the data service and connects to no database
+  # (ADR-0028): ui.role is only a role the manager's migration still grants,
+  # until the deploy that drops it.
   ui:
     existingSecret: ""
     secretKey: ""

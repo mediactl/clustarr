@@ -40,11 +40,11 @@ const shutdownGrace = 5 * time.Second
 // server fails to serve. It is the same shape as the other services'
 // Run(ctx, Options) entrypoints (see caption.Run, transcode.Run, ...),
 // even though ui needs no controller-runtime manager: it has no CRD of its
-// own. Run itself never touches the cluster -- Options.Reader and
-// Options.WaitForSync are built by the caller (cmd/ui, via
-// [NewClusterReader]) before Run is called, and are already whatever they
-// are going to be, nil included, by the time Options reaches here. Run just
-// hands them to [NewServer] along with everything else.
+// own. Run itself dials nothing -- Options.Data and the projection's
+// functions are built by the caller (cmd/ui) before Run is called, and are
+// already whatever they are going to be, nil included, by the time Options
+// reaches here. Run just hands them to [NewServer] along with everything
+// else.
 func Run(ctx context.Context, o Options) error {
 	// Before the logger, the tracer or the listener: a ui started without
 	// an explicit authentication mode exits here, having served nothing.

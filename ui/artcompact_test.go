@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/types"
 
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -59,8 +60,8 @@ func TestArtServesTheCompactRendition(t *testing.T) {
 	// whatever is stored under the name.
 	put(key(mediakind.Episode, "ep", events.ArtworkVariantOriginal), "episode poster")
 	put(key(mediakind.Episode, "ep", events.ArtworkVariantCompact), "stray")
-	put(events.ArtworkKey(mediakind.Movie, "both", "fanart", events.ArtworkVariantOriginal), "fanart")
-	put(events.ArtworkKey(mediakind.Movie, "both", "fanart", events.ArtworkVariantCompact), "stray")
+	put(events.ArtworkKey(commonv1.MediaKindMovie, "both", "fanart", events.ArtworkVariantOriginal), "fanart")
+	put(events.ArtworkKey(commonv1.MediaKindMovie, "both", "fanart", events.ArtworkVariantCompact), "stray")
 
 	for _, synced := range []bool{true, false} {
 		name := "from the index"

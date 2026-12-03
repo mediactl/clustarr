@@ -254,7 +254,7 @@ func TestLibraryItemsCarryTheFilterFields(t *testing.T) {
 	file := &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: fileRef, Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
-			MediaRef: commonv1.MediaRef{Kind: mediakind.Movie, Name: "dune"}, SizeBytes: 4_500_000_000,
+			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "dune"}, SizeBytes: 4_500_000_000,
 		},
 		Status: catalogv1.MediaFileStatus{MediaInfo: &commonv1.MediaInfo{
 			VideoCodec: "hevc", Hdr: "HDR10",

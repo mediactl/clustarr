@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
@@ -36,8 +37,8 @@ var every = []mediakind.Kind{
 // the library delete's and ExclusionKindFor's.
 func TestTheUIsKindRulesAreTheManagers(t *testing.T) {
 	for _, k := range every {
-		assert.Equal(t, slices.Contains(catalogv1.DeletableKinds(), k), mediakind.Deletable(k), "delete of %s", k)
-		_, excludable := catalogv1.ExclusionKindFor(k)
+		assert.Equal(t, slices.Contains(catalogv1.DeletableKinds(), commonv1.MediaKind(k)), mediakind.Deletable(k), "delete of %s", k)
+		_, excludable := catalogv1.ExclusionKindFor(commonv1.MediaKind(k))
 		assert.Equal(t, excludable, mediakind.Excludable(k), "exclusion of %s", k)
 	}
 }

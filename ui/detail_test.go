@@ -99,7 +99,7 @@ func movieFixture(t *testing.T, withActions bool) (*ui.Server, client.Client) {
 	file := &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: "nerve-file", Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
-			MediaRef:  commonv1.MediaRef{Kind: mediakind.Movie, Name: "nerve"},
+			MediaRef:  commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "nerve"},
 			Path:      nervePath + "/Nerve (2016) {tmdb-328387} - [Bluray-1080p Proper][DTS 5.1][x264]-DRONES.mkv",
 			SizeBytes: 8267000000,
 			Quality:   commonv1.Quality{Name: "Bluray-1080p"}, Revision: commonv1.Revision{Version: 2, Repack: true},
@@ -136,7 +136,6 @@ func movieFixture(t *testing.T, withActions bool) (*ui.Server, client.Client) {
 		}
 	}
 	opts := ui.Options{
-		Reader: c,
 		Library: func(context.Context) []projection.LibraryItem {
 			return []projection.LibraryItem{mk("alien", "Alien"), mk("nerve", "Nerve"), mk("zulu", "Zulu")}
 		},
@@ -563,7 +562,7 @@ func bigSeries(name string, n int, files int32) []client.Object {
 			&catalogv1.MediaFile{
 				ObjectMeta: metav1.ObjectMeta{Name: ep + "-file", Namespace: "default"},
 				Spec: catalogv1.MediaFileSpec{
-					MediaRef: commonv1.MediaRef{Kind: mediakind.Episode, Name: ep},
+					MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: ep},
 					Path:     fmt.Sprintf("/data/tv/%s/Season 01/%s.mkv", name, ep), SizeBytes: 1 << 30,
 				},
 			})
@@ -575,15 +574,13 @@ func bigSeries(name string, n int, files int32) []client.Object {
 // the series and artist cards the pages are reached from.
 func containerServer(t testing.TB, objs []client.Object, items ...projection.LibraryItem) (*ui.Server, *countingReader) {
 	t.Helper()
-	scheme, err := ui.NewReaderScheme() // libraryTestScheme, for a benchmark too
-	require.NoError(t, err)
+	scheme := ui.FixtureScheme() // libraryTestScheme, for a benchmark too
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithIndex(&catalogv1.Episode{}, ui.EpisodeSeriesRefField, ui.IndexEpisodeBySeriesRef).
 		WithIndex(&catalogv1.Album{}, ui.AlbumArtistRefField, ui.IndexAlbumByArtistRef).
 		WithObjects(objs...).Build()
 	reader := &countingReader{Reader: c}
 	return ui.NewServer(t.Context(), ui.Options{
-		Reader: reader,
 		// The pages read the data service, whose own reads are the ones
 		// counted.
 		Data:    datatest.Serve(t, readsThrough{Client: c, reads: reader}, datatest.Options{Namespace: "default", Origin: "ui"}),

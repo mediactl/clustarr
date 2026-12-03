@@ -176,8 +176,8 @@ func resolveKind(stripped string, o Options) commonv1.MediaKind {
 }
 
 // ParseKind is sugar for Parse(title, Options{Kind: kind}).
-func ParseKind(title string, kind commonv1.MediaKind) (*ParsedRelease, error) {
-	return Parse(title, Options{Kind: kind})
+func ParseKind[K ~string](title string, kind K) (*ParsedRelease, error) {
+	return Parse(title, Options{Kind: commonv1.MediaKind(kind)})
 }
 
 // ParsePath strips the directory and extension from path and delegates to

@@ -194,7 +194,6 @@ func TestArtistAndAuthorPagesListTheirChildrenInlineAndToggleARow(t *testing.T) 
 		},
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
-		Reader:  c,
 		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return items },
 	})

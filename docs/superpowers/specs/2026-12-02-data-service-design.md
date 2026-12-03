@@ -326,7 +326,15 @@ is a rewrite of the ui's data model, done a family at a time.
 them. A file not on the list may not import one, so nothing new is built on Kubernetes;
 a file on the list that no longer does must be struck from it, so what has moved stays
 moved. When the list is empty the guard is replaced by one on `cmd/ui`'s dependency
-graph.
+graph. **Done 2026-12-02:** the list emptied with the wiring; `TestTheUIMovesOffKubernetes`
+now refuses any such import under `ui/`, `internal/cli/ui` and `cmd/ui`, and
+`TestUIHoldsNoClientOfTheClusterOrTheDatabase` holds `cmd/ui`'s graph to linking no
+Kubernetes client (`client-go`, controller-runtime's client and cache), no `pkg/k8s`, no
+library store and no Postgres driver. The API's types still reach `cmd/ui` through
+the shared packages it calls (`pkg/events/schema`'s `MetadataRequest.Kind`,
+`pkg/release`, `pkg/metadata`, `pkg/iptv/lineup`), and controller-runtime's `signals`,
+`log` (`pkg/obs`'s bridge) and `scheme` (through the API's group versions); no file of the
+ui names one.
 
 **The foundation (built):** `cmd/ui` takes `--data-address` (`$CLUSTARR_DATA_ADDRESS`)
 and the token `$CLUSTARR_DATA_TOKEN`; the chart sets both from the manager's data Service
@@ -482,8 +490,8 @@ before any Secret is written -- on each create and update request. Secrets are
 JSON patch that tests that label first, never read; the manager is now the only writer
 of a Secret. Every object the service creates carries the caller's origin label and is
 refused a name the apiserver would refuse. No file under `ui/` calls a client's
-`Create`, `Patch` or `Delete` any more (`TestUINeverWrites` bans them everywhere). 6
-files are left on the ratchet (after the projection and the Plex provider, below). Left, in the order they depend on each other:
+`Create`, `Patch` or `Delete` any more (`TestUINeverWrites` bans them everywhere). No
+file is left on the ratchet (after the projection, the Plex provider and the wiring, below). Left, in the order they depend on each other:
 
 - the projection (library, activity, dashboard) -- **built 2026-12-02**: the round
   reads `ui/mirror` (the items, files, scans, import lists and root folders), driven by
@@ -521,10 +529,17 @@ files are left on the ratchet (after the projection and the Plex provider, below
   in order (`AudiobookState.files`): the by-file match places a file the importer gave
   no recording or part index by them. The art handlers (`ui/art*.go`) take a kind, a
   uid and an image type as words (`events.ArtworkKeyOf`, `extended.KeyOf`);
-- the wiring: `ui/reader.go` and `Options.Reader` (the library store's reader and the
-  cluster cache, now read by nothing but the wiring), `internal/cli/ui`'s cluster and
-  DSN, `mediakind.Kind` a plain word; then the ratchet is replaced by a guard on
-  `cmd/ui`'s dependencies.
+- the wiring -- **built 2026-12-02**: `ui/reader.go`, `Options.Reader` and
+  `Options.WaitForSync` are gone (/readyz waits for the first projection round, which
+  lists the service unless the mirror already holds a full listing); `internal/cli/ui`
+  builds no cluster reader, opens no library store (`--library-dsn` is accepted and
+  ignored; the chart and kustomize no longer give the ui `CLUSTARR_LIBRARY_DSN`) and logs
+  what it does before the bootstrap through a logger of its own options on the context;
+  `mediakind.Kind` is a plain word, and a bus request takes it through `schema.KindOf`
+  (`release.ParseKind` takes any string kind). The tests keep building the manager's
+  objects (`ui/fixtures_cluster_test.go`: the scheme and the child indexes the service
+  selects by). **Owed:** the ui's database role -- `library.ui.role`, which the manager's
+  migration still grants (`--library-ui-role`) -- is dropped in the deploy that removes it.
 
 The tests of the ui still build their fixtures as custom resources (107 test files):
 those are the manager's objects, which the test serves through the real data service
@@ -712,7 +727,7 @@ first: the agents by phase 2 (§7.2), the ui by phase 3.
 | --- | --- | --- |
 | 1 | `pkg/data` (the byte face over the existing store and byte cache), the typed services of `clustarr.v1` in the manager (§3A: every kind, and `Watch`) and `dataclient`, the chart's port, Service and token | built on `feat/data-service`; not run against a cluster |
 | 2 | agents handed what a job reads in its task's message, answering in a record (§7.2); no informer and no database in an agent | begun (§7.3): the trailers agent. A first slice that mirrored custom resources on the bus was built and deleted (§7.1) |
-| 3 | the ui on `dataclient` alone: no Kubernetes client, no custom-resource type, no database (§6); the projection as queries, `Watch` for live pages | begun (§6): the guard that ratchets the move, the client in `cmd/ui`, the download actions; 107 files to go |
+| 3 | the ui on `dataclient` alone: no Kubernetes client, no custom-resource type, no database (§6); the projection as queries, `Watch` for live pages | built 2026-12-02 (§6): no file of the ui imports a Kubernetes client, an API type or the store, and `cmd/ui` links no client of the cluster or the database; the projection is list-and-watch in the ui (`ui/mirror`), not queries. Owed: the ui's database role, and an envtest of the service's writes on a real apiserver |
 | 4 | the SQLite dialect | designed (§8) |
 | 5 | library-kind change signals on the bus, for cluster-plex | designed (§5) |
 

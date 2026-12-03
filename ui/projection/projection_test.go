@@ -38,7 +38,7 @@ import (
 )
 
 // testScheme registers every kind buildRelatedIndex and listItems list:
-// corev1 is not needed here, unlike ui.NewReaderScheme, since projection
+// corev1 is not needed here, unlike ui.FixtureScheme, since projection
 // never lists Pods, Nodes or anything outside the catalog API group, the
 // one group it reads since the Download kind and the per-file transcode
 // and subtitle kinds were folded into their owners (ADR-0016, ADR-0019).

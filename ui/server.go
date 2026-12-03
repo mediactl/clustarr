@@ -33,8 +33,6 @@ import (
 	"sync"
 	"time"
 
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
 	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
@@ -157,42 +155,20 @@ type Options struct {
 	// check sits on the production path and not on construction.
 	AuthMode AuthMode
 
-	// Reader is ui's one seam onto the cluster: an informer-backed
-	// [client.Reader], normally built by [NewClusterReader]. It is
-	// client.Reader and never client.Client or client.Writer on purpose --
-	// CLAUDE.md: "The UI never writes status and owns no CRD" -- so the type
-	// itself is the guard against ui ever reaching for Create, Update,
-	// Patch or Delete.
-	//
-	// Reader is nil whenever `clustarr ui` could not reach a cluster (no
-	// kubeconfig, no in-cluster config) or when a test builds Options
-	// directly. That is legal and stays legal: every read of it checks for
-	// nil first, so pages render with no rows and the library-scan detail
-	// page answers 404.
-	//
-	// Server reads it directly for data that does not ride the shared
-	// projection: the Downloads activity page's DownloadClients, the
-	// RootFolders behind the Library page's rescan toolbar, the Settings
-	// page's lists and the library-scan detail page. cmd/ui hands the same
-	// reader to ui/projection, which backs Dashboard, Library, Unmatched
-	// and ImportLists and their streams.
-	Reader client.Reader
-
 	// Artwork is the object store GET /art (ui/art.go's handleArt) serves
 	// every artwork image from -- B1's events.ObjectStore bound to
 	// events.BucketArtwork, connected in cmd/ui (ui never imports
 	// pkg/k8s, ui/guard_test.go), and handed here as an interface so this
 	// package still needs nothing from pkg/events/natsbus. It is the one
 	// seam through which any catalog item's poster, fanart or other image
-	// reaches a page: [projection.ArtURL] and ui/detail.go's backdropArt
+	// reaches a page: [projection.ArtPath] and ui/pbview.go's art
 	// build every image link as a URL into this route, never a provider's
 	// own URL, so the browser's request always lands here (ADR-0011).
 	//
 	// A nil Artwork (no NATS endpoint reachable, or a test that only cares
 	// about routing) is legal and stays legal: handleArt answers 404 for
-	// every request, the same "missing dependency degrades, does not fail
-	// the process" pattern a nil Reader already has for the library-scan
-	// detail page.
+	// every request: a missing dependency degrades, it does not fail the
+	// process.
 	Artwork events.ObjectStore
 
 	// LiveTV is the clustarr-livetv object store the Live TV pages read the
@@ -255,7 +231,7 @@ type Options struct {
 
 	// Plex configures the Plex Custom Metadata Provider (design spec §D):
 	// two read-only roots, /plex/movies and /plex/tv, over the same
-	// catalog data every other page reads through Options.Reader. A nil
+	// catalog data every other page reads of the data service. A nil
 	// Plex means `--plex-provider` is off: ui/routes.go never registers
 	// "/plex/" at all, so a request there answers 404 exactly like any
 	// other unregistered path -- the same "absent means the feature does
@@ -269,27 +245,18 @@ type Options struct {
 	// silently turning the whole feature off.
 	Plex *PlexOptions
 
-	// Actions is ui's one write seam, and deliberately a separate field from
-	// Reader: Reader stays a client.Reader, so every read path is read-only
-	// by type, and the only writes ui can make are the actions behind this
-	// value -- §A3.2's search now, rescan and monitor, the Unmatched page's
-	// manual assignment and the Settings page's spec patches (ui/actions'
-	// package doc). An *actions.Actions exposes those methods and holds its
-	// writer unexported, so nothing here can reach Create or Patch for
-	// anything else; ui/guard_test.go bans those calls outside ui/actions and
-	// bans every status write everywhere in ui/, ui/actions included.
+	// Actions is ui's one write seam: every change a page asks for is one of
+	// its methods, each a call of the data service (ui/actions' package
+	// doc); ui/guard_test.go bans a client's writes everywhere in ui/.
 	//
-	// cmd/ui builds it (actions.New over a client.Client) whenever a
-	// kubeconfig resolves.
-	// A nil Actions is legal -- no cluster configured, or a test that only
+	// cmd/ui builds it over Data. A nil Actions is legal -- a test that only
 	// reads -- and every method on it returns actions.ErrNoWriter.
 	Actions *actions.Actions
 
-	// Data is the manager's data service (ADR-0028): what a page moved off
-	// Reader reads, as the typed messages of clustarr.v1. The owner's
-	// ruling (2026-12-02) is that the ui ends with this and no client of
-	// the cluster; the pages move one at a time (ui/data.go). A nil Data is
-	// legal, as a nil Reader is: what is read of it is then not found.
+	// Data is the manager's data service (ADR-0028): what every page reads,
+	// as the typed messages of clustarr.v1. The owner's ruling (2026-12-02)
+	// is that the ui holds this and no client of the cluster. A nil Data is
+	// legal: what is read of it is then not found.
 	Data *dataclient.Client
 
 	// Namespace is the namespace this process runs in (the --namespace
@@ -368,21 +335,13 @@ type Options struct {
 	// fallback.
 	SubscribeImportLists func() (<-chan []projection.ImportListEntry, func())
 
-	// WaitForSync reports whether Reader's cache has completed its initial
-	// sync -- typically [NewClusterReader]'s own WaitForCacheSync. The
-	// /readyz handler polls it: 503 while it returns false, 200 once it
-	// returns true. A nil WaitForSync defaults to a function that always
-	// returns true, matching a nil Reader: nothing to sync means nothing to
-	// wait for, and a ui with no cluster configured must still become
-	// Ready.
-	WaitForSync func(context.Context) bool
-
 	// Projected reports whether the shared projection has completed its
-	// first round -- projection.Projection.Projected. /readyz answers 503
-	// until it returns true as well as WaitForSync: a synced cache is not
-	// yet a projection, and without this gate a fresh pod reported Ready
-	// and served empty pages until the first round landed. A nil Projected
-	// defaults to always true, like a nil WaitForSync.
+	// first round -- projection.Projection.Projected; a round lists the data
+	// service unless the mirror already holds a full listing. /readyz
+	// answers 503 until it returns true: without this gate a fresh pod
+	// reported Ready and served empty pages until the first round landed.
+	// A nil Projected defaults to always true: nothing configured means
+	// nothing to wait for.
 	Projected func() bool
 
 	// Logging configures the root logger [Run] builds and installs on the
@@ -407,8 +366,8 @@ type Options struct {
 // deploy-manifest test calls on the options every Deployment's argv
 // produces. The one rule is the explicit authentication mode: an empty
 // AuthMode is refused with the flag to set and the modes that exist, and
-// so is a mode this build does not know. ui takes no --role, and reaching
-// a cluster is always optional (Reader may be nil), so nothing else is
+// so is a mode this build does not know. ui takes no --role, and the data
+// service is always optional (Data may be nil), so nothing else is
 // checked.
 func (o Options) Validate() error {
 	if o.AuthMode == "" {
@@ -436,7 +395,7 @@ func authModeList() string {
 // else. It holds no client, no cache and no field manager of its own (its
 // only writes are Options.Actions', made in ui/actions) -- the projection's
 // functions (Options.Dashboard, Library, ...) are how it sees cluster
-// state, and Options.WaitForSync is the only way /readyz does. They are
+// state, and Options.Projected is the only way /readyz does. They are
 // deliberately just functions, not interfaces, so a test can supply
 // cluster state, or its absence, without a cluster.
 type Server struct {
@@ -515,9 +474,6 @@ func NewServer(ctx context.Context, opts Options) *Server {
 	}
 	if opts.SubscribeImportLists == nil {
 		opts.SubscribeImportLists = defaultSubscribeImportLists(opts.ImportLists)
-	}
-	if opts.WaitForSync == nil {
-		opts.WaitForSync = func(context.Context) bool { return true }
 	}
 	if opts.Projected == nil {
 		opts.Projected = func() bool { return true }

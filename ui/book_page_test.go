@@ -282,7 +282,7 @@ func TestStandaloneBookScansAndRenamesItsOwnFolder(t *testing.T) {
 	// Its sibling with a file placed offers both (served over the same
 	// cluster by a server whose library lists it, as the projection would
 	// once its scan has run).
-	onDisk := ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"), Library: func(context.Context) []projection.LibraryItem {
+	onDisk := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"), Library: func(context.Context) []projection.LibraryItem {
 		return []projection.LibraryItem{{
 			Ref: projection.Ref{Namespace: "default", Name: "standalone-on-disk"}, Kind: mediakind.Book,
 			Tab: projection.TabBooks, Title: "A Standalone Book on Disk", Monitored: true, HasFile: true,
@@ -353,7 +353,6 @@ func TestStandaloneBookPageShowsAPendingDeleteAndHidesTheButton(t *testing.T) {
 	}
 	serve := func(li projection.LibraryItem) string {
 		srv := ui.NewServer(t.Context(), ui.Options{
-			Reader:  c,
 			Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 			Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{li} },
 		})

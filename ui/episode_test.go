@@ -85,7 +85,7 @@ func episodeFixture(t *testing.T) (*ui.Server, client.Client) {
 	answered := &catalogv1.Search{
 		ObjectMeta: metav1.ObjectMeta{Name: "andor-s01e02-abc12", Namespace: "default"},
 		Spec: catalogv1.SearchSpec{
-			MediaRef: &commonv1.MediaRef{Kind: mediakind.Episode, Name: "andor-s01e02"},
+			MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "andor-s01e02"},
 			Grab:     []string{"guid-grabbed"},
 		},
 		Status: catalogv1.SearchStatus{
@@ -105,7 +105,7 @@ func episodeFixture(t *testing.T) (*ui.Server, client.Client) {
 	}
 	running := &catalogv1.Search{
 		ObjectMeta: metav1.ObjectMeta{Name: "andor-s01e03-def34", Namespace: "default"},
-		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: mediakind.Episode, Name: "andor-s01e03"}},
+		Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "andor-s01e03"}},
 		Status:     catalogv1.SearchStatus{Phase: catalogv1.SearchPhaseRunning},
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(series, file, answered, running,
@@ -127,7 +127,6 @@ func episodeFixture(t *testing.T) (*ui.Server, client.Client) {
 		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: true,
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
-		Reader:  c,
 		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
 		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
 	})
@@ -364,7 +363,7 @@ func TestInteractiveSearchOpensTheModalOnAPollingPanel(t *testing.T) {
 		}
 	}
 	require.NotNil(t, created)
-	require.Equal(t, &commonv1.MediaRef{Kind: mediakind.Episode, Name: "andor-s01e03"}, created.Spec.MediaRef)
+	require.Equal(t, &commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "andor-s01e03"}, created.Spec.MediaRef)
 	require.False(t, created.Spec.GrabBest, "an interactive search grabs only what a person picks")
 
 	require.Contains(t, body, `data-episode-modal="andor-s01e03"`)
@@ -475,7 +474,7 @@ func TestTheSharedSearchPanelDrawsEachKindsColumns(t *testing.T) {
 	} {
 		search := &catalogv1.Search{
 			ObjectMeta: metav1.ObjectMeta{Name: "kind-" + string(kind), Namespace: "default"},
-			Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: kind, Name: "item-" + string(kind)}},
+			Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKind(kind), Name: "item-" + string(kind)}},
 			Status: catalogv1.SearchStatus{
 				Phase:   catalogv1.SearchPhaseCompleted,
 				Results: []commonv1.ReleaseDecision{release("guid-"+string(kind), 1, "Release."+string(kind))},

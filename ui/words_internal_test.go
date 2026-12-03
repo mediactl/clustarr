@@ -141,8 +141,7 @@ func TestAnItemsArtIsServedUnderItsKindAndUID(t *testing.T) {
 	assert.Empty(t, bookRow("default", bookMsg(&catalogv1.Book{}), time.Now()).Cover)
 
 	// An audiobook's page takes its backdrop the same way.
-	scheme, err := NewReaderScheme()
-	require.NoError(t, err)
+	scheme := FixtureScheme()
 	audiobook := &catalogv1.Audiobook{
 		ObjectMeta: metav1.ObjectMeta{Name: "dune-audio", Namespace: "default", UID: "uid-10"},
 		Spec:       catalogv1.AudiobookSpec{ASIN: "B002V1BPOQ"},
@@ -164,8 +163,7 @@ func TestAnItemsArtIsServedUnderItsKindAndUID(t *testing.T) {
 // read that draws it says: here the stored book and issue still say
 // monitored, as a read racing the write would.
 func TestARowRedrawnAfterItsToggleShowsWhatWasAsked(t *testing.T) {
-	scheme, err := NewReaderScheme()
-	require.NoError(t, err)
+	scheme := FixtureScheme()
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
 		&catalogv1.Book{
 			ObjectMeta: metav1.ObjectMeta{Name: "dune", Namespace: "default"},

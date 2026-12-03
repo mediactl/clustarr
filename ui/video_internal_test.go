@@ -42,8 +42,7 @@ import (
 // library cards given.
 func videoServer(t *testing.T, objs []client.Object, cards ...projection.LibraryItem) *Server {
 	t.Helper()
-	scheme, err := NewReaderScheme()
-	require.NoError(t, err)
+	scheme := FixtureScheme()
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).
 		WithIndex(&catalogv1.Episode{}, EpisodeSeriesRefField, IndexEpisodeBySeriesRef).Build()
 	return NewServer(t.Context(), Options{
@@ -157,7 +156,7 @@ func TestAnEpisodesPageAndRow(t *testing.T) {
 	objs = append(objs, &catalogv1.MediaFile{
 		ObjectMeta: metav1.ObjectMeta{Name: "s01e02-file", Namespace: "default"},
 		Spec: catalogv1.MediaFileSpec{
-			MediaRef: commonv1.MediaRef{Kind: mediakind.Episode, Name: mid.Name},
+			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: mid.Name},
 			Path:     "/data/tv/Andor/Season 01/Andor - S01E02.mkv",
 		},
 	})

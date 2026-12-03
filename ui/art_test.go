@@ -43,6 +43,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
@@ -83,9 +84,9 @@ func artPath(uid types.UID) string {
 func TestHandleArtPrefersOverlayOverOriginal(t *testing.T) {
 	store := newArtStore(t)
 	uid := types.UID("11111111-1111-1111-1111-111111111111")
-	putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
+	putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
 		"image/jpeg", "original-bytes")
-	overlay := putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOverlay),
+	overlay := putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOverlay),
 		"image/png", "overlay-bytes")
 
 	srv := ui.NewServer(t.Context(), ui.Options{Artwork: store})
@@ -104,7 +105,7 @@ func TestHandleArtPrefersOverlayOverOriginal(t *testing.T) {
 func TestHandleArtFallsBackToOriginal(t *testing.T) {
 	store := newArtStore(t)
 	uid := types.UID("22222222-2222-2222-2222-222222222222")
-	original := putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
+	original := putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
 		"image/jpeg", "original-bytes")
 
 	srv := ui.NewServer(t.Context(), ui.Options{Artwork: store})
@@ -167,7 +168,7 @@ func TestHandleArtUnknownTypeIs404(t *testing.T) {
 func TestHandleArtIfNoneMatchIs304WithNoBody(t *testing.T) {
 	store := newArtStore(t)
 	uid := types.UID("44444444-4444-4444-4444-444444444444")
-	info := putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
+	info := putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
 		"image/jpeg", "original-bytes")
 
 	srv := ui.NewServer(t.Context(), ui.Options{Artwork: store})
@@ -188,7 +189,7 @@ func TestHandleArtIfNoneMatchIs304WithNoBody(t *testing.T) {
 func TestHandleArtCacheControlIsImmutableOnlyWhenVMatchesServedDigest(t *testing.T) {
 	store := newArtStore(t)
 	uid := types.UID("55555555-5555-5555-5555-555555555555")
-	info := putArt(t, store, events.ArtworkKey(mediakind.Movie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
+	info := putArt(t, store, events.ArtworkKey(commonv1.MediaKindMovie, uid, string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal),
 		"image/jpeg", "original-bytes")
 
 	srv := ui.NewServer(t.Context(), ui.Options{Artwork: store})
@@ -254,7 +255,7 @@ func newSyncedArtServer(t *testing.T, opts ui.Options) *ui.Server {
 }
 
 func posterKey(kind mediakind.Kind, uid types.UID, variant string) string {
-	return events.ArtworkKey(kind, uid, string(catalogv1.ImageTypePoster), variant)
+	return events.ArtworkKey(commonv1.MediaKind(kind), uid, string(catalogv1.ImageTypePoster), variant)
 }
 
 func getArt(s *ui.Server, path string, header ...string) *httptest.ResponseRecorder {
