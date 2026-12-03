@@ -118,7 +118,14 @@ func TestEveryProjectionStreamIsWiredIntoTheUICommand(t *testing.T) {
 		require.NoError(t, err)
 		src.Write(b)
 	}
+	// The Library page and the item pages ask the data service now (the
+	// stateless ui design, phase 3): the projection's library stream feeds
+	// nothing in the ui until phase 4 deletes the projection.
+	unwired := map[string]bool{"SubscribeLibrary": true}
 	for _, m := range streams {
+		if unwired[m] {
+			continue
+		}
 		// strings.Contains rather than require.Contains, whose failure
 		// message prints the whole source.
 		if !strings.Contains(src.String(), "proj."+m) {

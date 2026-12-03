@@ -137,10 +137,15 @@ func TestUnmatchedEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 
 	require.NoError(t, c.Delete(ctx, unmatchedScan("default", "scan-a", "movies")))
 	require.NoError(t, c.Create(ctx, unmatchedScan("default", "scan-b", "tv", catalogv1.UnmatchedFile{Path: "b.mkv", Reason: "ambiguous title"})))
-	secondFrame := readSSEEvent(t, reader)
-	require.Contains(t, secondFrame, `data-path="b.mkv"`)
-	require.NotContains(t, secondFrame, `data-path="a.mkv"`,
-		"the second frame must reflect the change, not repeat the first frame's file")
+	// The delete and the create are two changes: a frame may show the one
+	// between them (no file at all). The frame that shows b.mkv must not
+	// show a.mkv.
+	var secondFrame string
+	for !strings.Contains(secondFrame, `data-path="b.mkv"`) {
+		secondFrame = readSSEEvent(t, reader)
+		require.NotContains(t, secondFrame, `data-path="a.mkv"`,
+			"a later frame must reflect the change, not repeat the first frame's file")
+	}
 }
 
 // TestUnmatchedPageRendersManualAssignFormPerRow proves the handler wiring

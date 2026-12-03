@@ -383,12 +383,7 @@ func (s *Server) handleUnblockRelease(w http.ResponseWriter, r *http.Request) {
 // redesign): every library with its count, Plex's collections and hubs, and
 // the library's health -- the phone's and the tablet's way into them.
 func (s *Server) handleLibraryIndex(w http.ResponseWriter, r *http.Request) {
-	counts := map[projection.Tab]int{}
-	if s.opts.Library != nil {
-		for _, it := range s.opts.Library(r.Context()) {
-			counts[it.Tab]++
-		}
-	}
+	counts := s.libraryCounts(r.Context())
 	unmatched := s.unmatchedCount(r.Context())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.LibraryRoot(views.LibraryRootRows(counts, unmatched)).Render(r.Context(), w); err != nil {
@@ -438,8 +433,7 @@ func (s *Server) handleLibraryItem(w http.ResponseWriter, r *http.Request) {
 		page(w, r)
 		return
 	}
-	item, ok := findLibraryItem(s.opts.Library(r.Context()),
-		r.PathValue("namespace"), r.PathValue("kind"), r.PathValue("name"))
+	item, nb, ok := s.libraryItemAround(r.Context(), r.PathValue("namespace"), r.PathValue("kind"), r.PathValue("name"))
 	if !ok {
 		// An item Add New just created is in the cluster before the
 		// library view's next rebuild: say so and reload, not 404.
@@ -455,27 +449,14 @@ func (s *Server) handleLibraryItem(w http.ResponseWriter, r *http.Request) {
 	}
 	preloadable(w)
 	if item.Kind == mediakind.Series {
-		s.renderSeriesPage(w, r, item)
+		s.renderSeriesPage(w, r, item, nb)
 		return
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.LibraryDetail(s.itemDetail(r.Context(), item)).Render(r.Context(), w); err != nil {
+	if err := views.LibraryDetail(s.itemDetail(r.Context(), item, nb)).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render library detail page", "err", err)
 	}
-}
-
-// findLibraryItem finds the item in items matching namespace, kind and name
-// -- kind compared as a plain string against LibraryItem.Kind, since the URL
-// path value is untyped input and any string a caller sends is a legal
-// (if non-matching) MediaKind to compare against.
-func findLibraryItem(items []projection.LibraryItem, namespace, kind, name string) (projection.LibraryItem, bool) {
-	for _, item := range items {
-		if item.Ref.Namespace == namespace && string(item.Kind) == kind && item.Ref.Name == name {
-			return item, true
-		}
-	}
-	return projection.LibraryItem{}, false
 }
 
 // handleSetMonitored is the "monitor"/"unmonitor" action (§A3.2) reached
@@ -552,7 +533,7 @@ func (s *Server) handleEditItem(w http.ResponseWriter, r *http.Request) {
 		// library design, 2026-11-25, §1): the dialog cannot make one
 		// anime, nor an anime something else. Move does both, with the
 		// root folder.
-		item, found := findLibraryItem(s.opts.Library(r.Context()), r.PathValue("namespace"), string(kind), r.PathValue("name"))
+		item, found := s.libraryItem(r.Context(), r.PathValue("namespace"), string(kind), r.PathValue("name"))
 		anime := "anime" // the series type an anime root holds
 		switch {
 		case !found:

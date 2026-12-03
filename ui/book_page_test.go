@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -29,7 +28,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -197,8 +195,8 @@ func TestStandaloneBookPageNamesNoAuthor(t *testing.T) {
 	require.Contains(t, page, ">A Standalone Book</h1>")
 	require.NotContains(t, page, `data-author-link`)
 	require.NotContains(t, page, `href="/library/default/author/le-guin">Ursula`, "no author in the trail or the hero")
-	requireTag(t, page, `data-nav="prev"`, `href="/library/default/author/le-guin"`)
-	require.NotContains(t, page, `data-nav="next"`, "the tab's neighbours: the author's card before it, nothing after")
+	require.NotContains(t, page, `data-nav="prev"`, "the tab's neighbours in title order: nothing before it")
+	requireTag(t, page, `data-nav="next"`, `href="/library/default/book/standalone-legacy"`)
 	require.Contains(t, page, "Missing")
 	require.NotContains(t, page, `data-fact="quality"`, "no file, no quality")
 	require.Contains(t, page, "No file on disk.")
@@ -282,12 +280,7 @@ func TestStandaloneBookScansAndRenamesItsOwnFolder(t *testing.T) {
 	// Its sibling with a file placed offers both (served over the same
 	// cluster by a server whose library lists it, as the projection would
 	// once its scan has run).
-	onDisk := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"), Library: func(context.Context) []projection.LibraryItem {
-		return []projection.LibraryItem{{
-			Ref: projection.Ref{Namespace: "default", Name: "standalone-on-disk"}, Kind: mediakind.Book,
-			Tab: projection.TabBooks, Title: "A Standalone Book on Disk", Monitored: true, HasFile: true,
-		}}
-	}})
+	onDisk := srv
 	page = getPath(t, onDisk, "/library/default/book/standalone-on-disk", false)
 	require.Equal(t, http.StatusOK, page.Code)
 	body = page.Body.String()
@@ -347,18 +340,15 @@ func bookXOneLine(s string) string { return strings.ReplaceAll(s, "\n", " ") }
 // the delete annotations, as the projection reads them.
 func TestStandaloneBookPageShowsAPendingDeleteAndHidesTheButton(t *testing.T) {
 	_, c := bookFixture(t)
-	item := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "standalone"}, Kind: mediakind.Book,
-		Tab: projection.TabBooks, Title: "A Standalone Book", Monitored: true, DeleteMode: catalogv1.DeleteRecords,
-	}
-	serve := func(li projection.LibraryItem) string {
-		srv := ui.NewServer(t.Context(), ui.Options{
-			Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
-			Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{li} },
-		})
+	serve := func(failure string) string {
+		var b catalogv1.Book
+		require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "standalone"}, &b))
+		withDeleteRequest(&b, catalogv1.DeleteRecords, failure, false)
+		require.NoError(t, c.Update(t.Context(), &b))
+		srv := ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, "default"), Data: dataOf(t, c, "default")})
 		return getPath(t, srv, "/library/default/book/standalone", false).Body.String()
 	}
-	page := serve(item)
+	page := serve("")
 	require.NotContains(t, page, `data-action="delete"`, "no second request while one is pending")
 	status := section(t, page, `data-fact="status"`)
 	require.Contains(t, status, "Deleting")
@@ -366,8 +356,7 @@ func TestStandaloneBookPageShowsAPendingDeleteAndHidesTheButton(t *testing.T) {
 	requireTag(t, status, `action="/library/default/book/standalone/delete/cancel"`)
 	require.NotContains(t, status, `data-action="delete-retry"`)
 
-	item.DeleteError = "the item's root folder is unknown"
-	page = serve(item)
+	page = serve("the item's root folder is unknown")
 	status = section(t, page, `data-fact="status"`)
 	require.Contains(t, status, "Delete failed: the item&#39;s root folder is unknown")
 	requireTag(t, status, `data-action="delete-retry"`)

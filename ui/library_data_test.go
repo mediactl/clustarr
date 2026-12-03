@@ -18,10 +18,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
 
+	"google.golang.org/grpc"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
@@ -29,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui"
 )
@@ -136,4 +139,89 @@ func libraryManifestOf(t *testing.T, opts ui.Options, tab string) map[string]str
 		out[e.GetName()] = e.GetFingerprint()
 	}
 	return out
+}
+
+// laggingLibrary is a data service's library that has not yet listed what
+// was just created: it holds no item, whatever the store has.
+type laggingLibrary struct{ pb.LibraryServiceClient }
+
+func (laggingLibrary) GetLibraryItems(context.Context, *pb.GetLibraryItemsRequest, ...grpc.CallOption) (*pb.GetLibraryItemsResponse, error) {
+	return &pb.GetLibraryItemsResponse{}, nil
+}
+
+// laggingData is d with its library lagging (see laggingLibrary).
+func laggingData(d *dataclient.Client) *dataclient.Client {
+	d.Library = laggingLibrary{d.Library}
+	return d
+}
+
+// libArtist is an Artist as its controllers leave it.
+func libArtist(ns, name, title string, edit func(*catalogv1.Artist)) *catalogv1.Artist {
+	a := &catalogv1.Artist{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, UID: types.UID(name + "-uid")},
+		Spec:       catalogv1.ArtistSpec{MusicBrainzID: "mbid-" + name, RootFolderRef: "music"},
+		Status:     catalogv1.ArtistStatus{Metadata: &catalogv1.ArtistMetadata{Name: title}},
+	}
+	if edit != nil {
+		edit(a)
+	}
+	return a
+}
+
+// libAuthor is an Author as its controllers leave it.
+func libAuthor(ns, name, title string, edit func(*catalogv1.Author)) *catalogv1.Author {
+	a := &catalogv1.Author{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, UID: types.UID(name + "-uid")},
+		Spec:       catalogv1.AuthorSpec{OpenLibraryID: "OL-" + name, RootFolderRef: "books"},
+		Status:     catalogv1.AuthorStatus{Metadata: &catalogv1.AuthorMetadata{Name: title}},
+	}
+	if edit != nil {
+		edit(a)
+	}
+	return a
+}
+
+// libStandaloneBook is a standalone Book (no author) as its controllers
+// leave it.
+func libStandaloneBook(ns, name, title string, edit func(*catalogv1.Book)) *catalogv1.Book {
+	b := &catalogv1.Book{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, UID: types.UID(name + "-uid")},
+		Spec:       catalogv1.BookSpec{WorkID: "OL-" + name, RootFolderRef: ptr.To("books")},
+		Status:     catalogv1.BookStatus{Metadata: &catalogv1.BookMetadata{Title: title}},
+	}
+	if edit != nil {
+		edit(b)
+	}
+	return b
+}
+
+// libComic is a Comic as its controllers leave it.
+func libComic(ns, name, title string, edit func(*catalogv1.Comic)) *catalogv1.Comic {
+	c := &catalogv1.Comic{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, UID: types.UID(name + "-uid")},
+		Spec:       catalogv1.ComicSpec{Source: catalogv1.ComicSourceComicVine, SourceID: "4050-" + name, Kind: catalogv1.ComicKindComic},
+		Status:     catalogv1.ComicStatus{Metadata: &catalogv1.ComicMetadata{Title: title}},
+	}
+	if edit != nil {
+		edit(c)
+	}
+	return c
+}
+
+// withDeleteRequest marks o as import sees a delete the ui asked for:
+// mode ("files" or "records"), why it failed ("" for none) and whether an
+// exclusion is asked too.
+func withDeleteRequest(o client.Object, mode, failure string, exclude bool) {
+	a := o.GetAnnotations()
+	if a == nil {
+		a = map[string]string{}
+	}
+	a[catalogv1.AnnotationDelete] = mode
+	if failure != "" {
+		a[catalogv1.AnnotationDeleteError] = failure
+	}
+	if exclude {
+		a[catalogv1.AnnotationDeleteAddExclusion] = "true"
+	}
+	o.SetAnnotations(a)
 }

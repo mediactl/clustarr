@@ -164,17 +164,10 @@ func TestLibraryPageRescanIsEnabledOnlyForATabWithARootFolder(t *testing.T) {
 // (§A3.2's per-item actions -- rescan is RootFolder-scoped, so it does not
 // appear here).
 func TestLibraryDetailPageRendersActionsAndAttributes(t *testing.T) {
-	item := projection.LibraryItem{
-		Ref:       projection.Ref{Namespace: "default", Name: "arrival"},
-		Kind:      mediakind.Movie,
-		Tab:       projection.TabMovies,
-		Title:     "Arrival",
-		Monitored: true,
-		Phase:     "Wanted",
-	}
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
-	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", libMovie("default", "arrival", "Arrival", 0, func(m *catalogv1.Movie) {
+		m.Spec.Monitored = ptr.To(true)
+		m.Status.Phase = catalogv1.MoviePhaseWanted
+	})))
 
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/default/movie/arrival", nil))
@@ -424,9 +417,7 @@ func boolPtr(b bool) *bool { return &b }
 // grouped list of every library with its count, and a tab that is not one
 // of them is not found rather than an empty grid.
 func TestLibraryRedirectsToTheMoviesTabAndRefusesOtherTabs(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return letteredLibrary(3) },
-	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", letteredMovies("default", 3)...))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library", nil))
 	require.Equal(t, http.StatusOK, rec.Code)

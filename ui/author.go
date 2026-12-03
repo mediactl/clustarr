@@ -48,14 +48,14 @@ import (
 // view's next rebuild, and is told to wait rather than 404.
 func (s *Server) handleAuthorXPage(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Author), name)
+	item, nb, ok := s.libraryItemAround(r.Context(), ns, string(mediakind.Author), name)
 	if !ok {
 		s.notFoundUnlessJustAdded(w, r, ns, string(mediakind.Author), name)
 		return
 	}
 	preloadable(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.AuthorXPage(s.authorXPage(r.Context(), item)).Render(r.Context(), w); err != nil {
+	if err := views.AuthorXPage(s.authorXPage(r.Context(), item, nb)).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render author page", "err", err)
 	}
 }
@@ -63,8 +63,8 @@ func (s *Server) handleAuthorXPage(w http.ResponseWriter, r *http.Request) {
 // authorXPage builds the author's page: the item page's details (the
 // photo, path, overview, genres, neighbours and the Edit dialog's profiles,
 // itemDetail's), the Author's own dates, links and counts, and its books.
-func (s *Server) authorXPage(ctx context.Context, item projection.LibraryItem) views.AuthorXView {
-	v := views.AuthorXView{Detail: s.itemDetail(ctx, item)}
+func (s *Server) authorXPage(ctx context.Context, item projection.LibraryItem, nb around) views.AuthorXView {
+	v := views.AuthorXView{Detail: s.itemDetail(ctx, item, nb)}
 	if a, ok := s.getAuthor(ctx, item.Ref.Name); ok {
 		st := a.GetState()
 		v.Links = authorXLinks(a)

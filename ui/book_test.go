@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -35,10 +34,8 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	bookctl "github.com/mediactl/clustarr/app/catalog/controller/book"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/naming/catalogctx"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // bookFixture is an author with books in every state the status cell
@@ -184,19 +181,8 @@ func bookFixture(t *testing.T) (*ui.Server, client.Client) {
 		book("poems", "le-guin", "Collected Poems", nil, catalogv1.BookStatus{Phase: catalogv1.BookPhaseWanted}),
 		book("neuromancer", "gibson", "Neuromancer", date(1984, time.July, 1), catalogv1.BookStatus{}),
 	).WithIndex(&catalogv1.Book{}, ui.BookAuthorRefField, ui.IndexBookByAuthorRef).Build()
-	items := []projection.LibraryItem{
-		{
-			Ref: projection.Ref{Namespace: "default", Name: "le-guin"}, Kind: mediakind.Author,
-			Tab: projection.TabBooks, Title: "Ursula K. Le Guin", QualityProfileRef: "ebook", Monitored: true, HasFile: true,
-		},
-		{
-			Ref: projection.Ref{Namespace: "default", Name: "standalone"}, Kind: mediakind.Book,
-			Tab: projection.TabBooks, Title: "A Standalone Book", Monitored: true,
-		},
-	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
-		Library: func(context.Context) []projection.LibraryItem { return items },
 	})
 	return srv, c
 }

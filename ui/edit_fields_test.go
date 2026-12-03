@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -32,9 +31,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The Edit dialog's kind block (2026-11-10 design §9.2-§9.5): the
@@ -138,7 +135,7 @@ func editFixture(t *testing.T) (*ui.Server, client.Client) {
 	series := &catalogv1.Series{
 		ObjectMeta: metav1.ObjectMeta{Name: "andor", Namespace: "default"},
 		Spec:       catalogv1.SeriesSpec{TvdbID: 393187, QualityProfileRef: "hd", RootFolderRef: "tv", Monitored: new(true)},
-		Status:     catalogv1.SeriesStatus{Path: "/data/tv/Andor"},
+		Status:     catalogv1.SeriesStatus{Path: "/data/tv/Andor", Metadata: &catalogv1.SeriesMetadata{Title: "Andor"}},
 	}
 	episode := func(name, fileRef string) *catalogv1.Episode {
 		ep := &catalogv1.Episode{
@@ -171,13 +168,8 @@ func editFixture(t *testing.T) (*ui.Server, client.Client) {
 			series, episode("andor-s01e01", "andor-f1"), episode("andor-s01e02", "andor-f2"), episode("andor-s01e03", ""),
 			file("andor-f1", "/data/tv/Andor/Season 01/Andor - S01E01.mkv", 3<<30), file("andor-f2", "/data/tv/Andor/Season 01/Andor - S01E02.mkv", 2<<30),
 		).Build()
-	items := []projection.LibraryItem{
-		{Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series, Tab: projection.TabTV, Title: "Andor", Monitored: true, QualityProfileRef: "hd"},
-		{Ref: projection.Ref{Namespace: "default", Name: "saga"}, Kind: mediakind.Comic, Tab: projection.TabComics, Title: "Saga", Monitored: true, QualityProfileRef: "cbz"},
-	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
-		Library: func(context.Context) []projection.LibraryItem { return items },
 	})
 	return srv, c
 }

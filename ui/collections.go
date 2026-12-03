@@ -28,6 +28,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -169,15 +170,22 @@ func (s *Server) editorModel(ctx context.Context, namespace, name string, genera
 	slices.Sort(e.Libraries)
 	e.Suggestions = s.valueSuggestions(ctx, spec.GetItemType())
 	if spec.GetMembers() != nil {
-		byRef := map[string]projection.LibraryItem{}
-		if s.opts.Library != nil {
-			for _, it := range s.opts.Library(ctx) {
-				byRef[it.Ref.Name] = it
+		// The members' cards, in one ask: the title, year and poster each
+		// shows; a member the library no longer holds keeps its name.
+		var refs []*pb.LibraryItemRef
+		for _, m := range spec.GetMembers().GetItems() {
+			if ref, ok := refOf(strings.ToLower(m.GetKind()), m.GetName()); ok {
+				refs = append(refs, ref)
 			}
+		}
+		held, _ := s.libraryItems(ctx, namespace, false, refs...)
+		byRef := make(map[string]projection.LibraryItem, len(held))
+		for _, it := range held {
+			byRef[memberKind(it.Kind)+"/"+it.Ref.Name] = it
 		}
 		for _, m := range spec.GetMembers().GetItems() {
 			c := views.CollectionMember{Kind: m.GetKind(), Name: m.GetName(), Title: m.GetName()}
-			if it, ok := byRef[m.GetName()]; ok && memberKind(it.Kind) == m.GetKind() {
+			if it, ok := byRef[m.GetKind()+"/"+m.GetName()]; ok {
 				c.Title, c.Year, c.Poster = it.Title, it.Year, it.Poster
 			}
 			e.Members = append(e.Members, c)
@@ -212,19 +220,12 @@ func (s *Server) handleCollectionMembers(w http.ResponseWriter, r *http.Request)
 	if enumOf[pb.PlexItemType](r.URL.Query().Get("itemType")) == pb.PlexItemType_PLEX_ITEM_TYPE_SHOW {
 		want = "Series"
 	}
-	var pool []projection.LibraryItem
-	if s.opts.Library != nil {
-		for _, it := range s.opts.Library(r.Context()) {
-			if memberKind(it.Kind) == want {
-				// A collection holds unmonitored items too, and Find
-				// answers only monitored ones.
-				it.Monitored = true
-				pool = append(pool, it)
-			}
-		}
-	}
+	// A collection holds unmonitored items too, which the find box alone
+	// leaves out unless asked.
 	var hits []views.CollectionMember
-	for _, it := range projection.Find(pool, r.URL.Query().Get("q"), 10) {
+	for _, it := range s.findIn(r.Context(), &pb.FindLibraryRequest{
+		Query: r.URL.Query().Get("q"), Kinds: []pb.MediaKind{cards.KindEnum(mediakind.Kind(strings.ToLower(want)))}, Unmonitored: true, Limit: 10,
+	}) {
 		hits = append(hits, views.CollectionMember{Kind: want, Name: it.Ref.Name, Title: it.Title, Year: it.Year, Poster: it.Poster})
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -235,9 +236,8 @@ func (s *Server) handleCollectionMembers(w http.ResponseWriter, r *http.Request)
 
 // valueSuggestions are the values clustarr's own metadata offers for a
 // field -- where Plex got them, clustarr being its metadata provider, and
-// cluster-plex writing a TMDB keyword as a Plex label -- read from the
-// library projection, which already holds each item's genres, keywords,
-// studios and networks.
+// cluster-plex writing a TMDB keyword as a Plex label -- asked of the
+// data service: the values the library's tabs carry for each field.
 func (s *Server) valueSuggestions(ctx context.Context, t pb.PlexItemType) map[string][]string {
 	sets := map[string]map[string]bool{}
 	add := func(field string, vals ...string) {
@@ -251,21 +251,14 @@ func (s *Server) valueSuggestions(ctx context.Context, t pb.PlexItemType) map[st
 			sets[field][v] = true
 		}
 	}
-	if s.opts.Library != nil {
-		for _, it := range s.opts.Library(ctx) {
-			switch {
-			case t == pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE && it.Kind == mediakind.Movie:
-				add("genre", it.Genres...)
-				add("studio", it.Studios...)
-				add("label", it.Keywords...)
-			case t != pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE && it.Kind == mediakind.Series:
-				// Plex lists a series' sub-genres as further genres.
-				add("show.genre", it.Genres...)
-				add("show.genre", it.SubGenres...)
-				add("show.network", it.Networks...)
-				add("show.studio", it.Studios...)
-				add("show.label", it.Keywords...)
-			}
+	if t == pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE {
+		for _, f := range s.facetValues(ctx, []string{"movies"}, "genres", "studio", "keywords") {
+			add(map[string]string{"genres": "genre", "studio": "studio", "keywords": "label"}[f.GetField()], f.GetValues()...)
+		}
+	} else {
+		// Plex lists a series' sub-genres as further genres.
+		for _, f := range s.facetValues(ctx, []string{"tv", "anime"}, "genres", "subGenres", "network", "studio", "keywords") {
+			add(map[string]string{"genres": "show.genre", "subGenres": "show.genre", "network": "show.network", "studio": "show.studio", "keywords": "show.label"}[f.GetField()], f.GetValues()...)
 		}
 	}
 	for _, f := range plexfilter.Fields(t) {

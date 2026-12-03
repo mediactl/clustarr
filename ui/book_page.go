@@ -93,13 +93,13 @@ func (s *Server) bookXPage(ctx context.Context, ns, name string) (views.BookXVie
 	}
 	st, md := b.GetState(), b.GetMetadata()
 	row := bookRow(ns, b, time.Now())
-	library := s.opts.Library(ctx)
 	v := views.BookXView{Row: row, Standalone: row.Author == "", CutoffReason: st.GetCutoffReason()}
 	var parent projection.LibraryItem
+	var nb around // a standalone book's neighbours on its tab
 	if v.Standalone {
-		parent, ok = findLibraryItem(library, ns, string(mediakind.Book), b.GetId())
+		parent, nb, ok = s.libraryItemAround(ctx, ns, string(mediakind.Book), b.GetId())
 	} else {
-		parent, ok = findLibraryItem(library, ns, string(mediakind.Author), row.Author)
+		parent, ok = s.libraryItem(ctx, ns, string(mediakind.Author), row.Author)
 	}
 	if !ok {
 		return views.BookXView{}, false
@@ -142,7 +142,7 @@ func (s *Server) bookXPage(ctx context.Context, ns, name string) (views.BookXVie
 		}
 	}
 	if v.Standalone {
-		v.Prev, v.Next = neighbours(library, v.Item)
+		v.Prev, v.Next = nb.prev, nb.next
 	} else {
 		v.Prev, v.Next, v.NeighbourOrder = s.bookXNeighbours(ctx, ns, b)
 	}

@@ -93,7 +93,7 @@ func (s *Server) albumWithArtist(ctx context.Context, ns, name string) (*pb.Albu
 	if !ok {
 		return nil, projection.LibraryItem{}, false
 	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Artist), a.GetArtist())
+	item, ok := s.libraryItem(ctx, ns, string(mediakind.Artist), a.GetArtist())
 	if !ok {
 		return nil, projection.LibraryItem{}, false
 	}

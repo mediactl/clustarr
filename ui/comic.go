@@ -55,12 +55,12 @@ const comicVolumeNumber = actions.VolumeNumber
 // it, when the page says so and reloads.
 func (s *Server) handleComicPage(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Comic), name)
+	item, nb, ok := s.libraryItemAround(r.Context(), ns, string(mediakind.Comic), name)
 	if !ok {
 		s.notFoundUnlessJustAdded(w, r, ns, string(mediakind.Comic), name)
 		return
 	}
-	v, err := s.comicPage(r.Context(), item)
+	v, err := s.comicPage(r.Context(), item, nb)
 	if err != nil {
 		logging.FromContext(r.Context()).Error("list issues for comic page", "comic", item.Ref.String(), "err", err)
 		http.Error(w, "could not list issues", http.StatusInternalServerError)
@@ -78,8 +78,8 @@ func (s *Server) handleComicPage(w http.ResponseWriter, r *http.Request) {
 // metadata and rollup, its issues in number order and its volume search's
 // badge. With no reader (no cluster) it renders the projection's item
 // alone.
-func (s *Server) comicPage(ctx context.Context, item projection.LibraryItem) (views.ComicView, error) {
-	v := views.ComicView{Detail: s.itemDetail(ctx, item)}
+func (s *Server) comicPage(ctx context.Context, item projection.LibraryItem, nb around) (views.ComicView, error) {
+	v := views.ComicView{Detail: s.itemDetail(ctx, item, nb)}
 	co, ok := s.getComic(ctx, item.Ref.Name)
 	if !ok {
 		return v, nil
@@ -202,7 +202,7 @@ func comicVineGUID(resourceType, id string) string {
 // since the comic's routes are the plan's (routes_comics.go).
 func (s *Server) handleComicVolumeSearch(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Comic), name)
+	item, nb, ok := s.libraryItemAround(r.Context(), ns, string(mediakind.Comic), name)
 	if !ok {
 		notFound(w, r)
 		return
@@ -229,7 +229,7 @@ func (s *Server) handleComicVolumeSearch(w http.ResponseWriter, r *http.Request)
 	}
 	p = withFilter(p, "all")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if rerr := views.VolumeSearchModal(s.itemDetail(r.Context(), item), p).Render(r.Context(), w); rerr != nil {
+	if rerr := views.VolumeSearchModal(s.itemDetail(r.Context(), item, nb), p).Render(r.Context(), w); rerr != nil {
 		logging.FromContext(r.Context()).Error("render volume search modal", "err", rerr)
 	}
 }

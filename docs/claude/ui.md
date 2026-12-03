@@ -463,7 +463,12 @@ again only when its digest moves (`ui/livetvstore.go`), and serves logos
 at `/livetv/logo/...` from the tuner's stored copies. There is no playback
 in the browser and no DVR page (design §5.8, §5.9).
 
-**The dashboard, the Activity pages, Unmatched and Import Lists are queries
+**An item's pages read their item from the data service** (the stateless
+ui design, phase 3, 2026-12-03; `ui/library_item.go`): `GetLibraryItems`
+(with its neighbours for prev/next), `FindLibrary` for the find boxes,
+`CountLibrary` for the Library root, `InLibrary` for Add New's marks, and
+`QueryLibrary` facets for a collection's suggestions; `Options.Library` is
+gone. **The dashboard, the Activity pages, Unmatched and Import Lists are queries
 of the data service** (the stateless ui design, phase 2, 2026-12-03):
 `clustarr.v1.ActivityService.ListActivity` answers each asked list -- a
 state of the transcodes, downloads, subtitles or markers -- with its total

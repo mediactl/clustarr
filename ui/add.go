@@ -34,6 +34,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
@@ -294,19 +295,23 @@ func (s *Server) addRegion(ctx context.Context, k views.AddKind) string {
 	return regionUS
 }
 
-// inLibrary maps each provider id of k's kind in the library to the
-// item's detail path. The ids are the projection's ProviderIDs: a comic's
-// "<source>:<id>", an audiobook's "asin:<id>", a book's "olid:<id>"
-// (providerKey), a movie's bare TMDB id.
-func (s *Server) inLibrary(ctx context.Context, k views.AddKind) map[string]string {
+// inLibrary maps each of the provider ids asked for that an item of k's
+// kind holds to the item's detail path, as the data service answers them
+// (InLibrary): a comic's "<source>:<id>", an audiobook's "asin:<id>", a
+// book's "olid:<id>" (providerKey), a movie's bare TMDB id.
+func (s *Server) inLibrary(ctx context.Context, k views.AddKind, ids []string) map[string]string {
 	out := map[string]string{}
-	if s.opts.Library == nil {
+	ns := s.opts.Namespace
+	if s.opts.Data == nil || s.opts.Data.Library == nil || len(ids) == 0 {
 		return out
 	}
-	for _, it := range s.opts.Library(ctx) {
-		if it.Kind == k.Kind && it.ProviderID != "" {
-			out[it.ProviderID] = "/library/" + it.Ref.Namespace + "/" + string(it.Kind) + "/" + it.Ref.Name
-		}
+	resp, err := s.opts.Data.Library.InLibrary(ctx, &pb.InLibraryRequest{Kind: cards.KindEnum(k.Kind), ProviderIds: ids})
+	if err != nil {
+		logging.FromContext(ctx).Error("ask the library for the ids held", "err", err)
+		return out
+	}
+	for id, name := range resp.GetItems() {
+		out[id] = "/library/" + ns + "/" + string(k.Kind) + "/" + name
 	}
 	return out
 }
@@ -485,8 +490,12 @@ func noProviderConfigured(msg string) bool {
 // comic whatever other ids it names; a search that named no source takes
 // the first key a hit carries, which also names the hit's source.
 func (s *Server) addHits(ctx context.Context, k views.AddKind, source string, results [][]byte) []views.AddHit {
-	library := s.inLibrary(ctx, k)
-	hits := make([]views.AddHit, 0, len(results))
+	type found struct {
+		h                 searchHit
+		id, src, srcLabel string
+	}
+	decoded := make([]found, 0, len(results))
+	keys := make([]string, 0, len(results))
 	for _, raw := range results {
 		var h searchHit
 		if json.Unmarshal(raw, &h) != nil {
@@ -496,6 +505,13 @@ func (s *Server) addHits(ctx context.Context, k views.AddKind, source string, re
 		if id == "" {
 			continue
 		}
+		decoded = append(decoded, found{h: h, id: id, src: src, srcLabel: sourceLabel})
+		keys = append(keys, providerKey(k, src, id))
+	}
+	library := s.inLibrary(ctx, k, keys)
+	hits := make([]views.AddHit, 0, len(decoded))
+	for _, f := range decoded {
+		h, id, src, sourceLabel := f.h, f.id, f.src, f.srcLabel
 		hit := views.AddHit{
 			ID: id, Source: src, SourceLabel: sourceLabel, Title: h.Title, Year: h.Year,
 			Poster: s.searchArt.URL(h.Poster), InLibrary: library[providerKey(k, src, id)],
@@ -563,7 +579,8 @@ func (s *Server) handleAddCreate(w http.ResponseWriter, r *http.Request) {
 	// The library may hold this item under another name -- a retitled
 	// film, one a rescan named from its folder -- so it is looked up by
 	// provider id first; the name only guards a concurrent add.
-	if path, ok := s.inLibrary(r.Context(), k)[providerKey(k, source, id)]; ok && id != "" {
+	key := providerKey(k, source, id)
+	if path, ok := s.inLibrary(r.Context(), k, []string{key})[key]; ok && id != "" {
 		http.Redirect(w, r, path, http.StatusSeeOther)
 		return
 	}

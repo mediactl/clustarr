@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -34,7 +33,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The ui holds none of the custom resources' types (the owner, 2026-12-02),
@@ -150,9 +148,6 @@ func TestAnItemsArtIsServedUnderItsKindAndUID(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(audiobook).Build()
 	srv := NewServer(t.Context(), Options{
 		Data: datatest.Serve(t, c, datatest.Options{Namespace: "default"}),
-		Library: func(context.Context) []projection.LibraryItem {
-			return []projection.LibraryItem{{Ref: projection.Ref{Namespace: "default", Name: "dune-audio"}, Kind: mediakind.Audiobook, Title: "Dune"}}
-		},
 	})
 	v, ok := srv.audiobookView(t.Context(), "default", "dune-audio")
 	require.True(t, ok)

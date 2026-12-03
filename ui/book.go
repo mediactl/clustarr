@@ -118,7 +118,7 @@ func (s *Server) bookDetail(ctx context.Context, ns, name string) (views.BookDet
 	if row.Author != "" {
 		kind, parentName = mediakind.Author, row.Author
 	}
-	parent, ok := findLibraryItem(s.opts.Library(ctx), ns, string(kind), parentName)
+	parent, ok := s.libraryItem(ctx, ns, string(kind), parentName)
 	if !ok {
 		return views.BookDetail{}, false
 	}

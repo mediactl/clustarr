@@ -164,7 +164,6 @@ var tickers = map[string]periodic{
 	"ui/library_page.go:(*Server).handleLibraryEvents":                            {Class: classInProcess, Why: "A library tab's open stream asks the data service for its manifest every libraryRecheck (30 s) though no change was seen: a date condition moves with the clock, and a change a broken watch missed is caught up. Changes themselves arrive by Watch."},
 	"ui/lists_page.go:(*Server).streamFragment":                                   {Class: classInProcess, Why: "The Unmatched and Import Lists streams ask the data service for their page again every libraryRecheck (30 s) though no change was seen, and send only what changed: a root folder's or an item's change that moves a folder's hold is caught up. Changes themselves arrive by Watch."},
 	"ui/library_page.go:followLibrary":                                            {Class: classInProcess, Why: "Lets a burst of a tab's Watch events settle (librarySettle, 500 ms) before the stream asks for one manifest; a debounce, the changes arrive as events."},
-	"ui/sse.go:pollingSubscribe":                                                  {Class: classInProcess, Why: "Every interval (5 s) re-reads the projection's already-built snapshot for one open SSE connection and pushes it; per-connection push of an in-memory view."},
 }
 
 // constRequeues is every constant-period requeue, by "<file>:<enclosing

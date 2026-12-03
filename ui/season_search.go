@@ -72,7 +72,7 @@ func (s *Server) handleSeasonInteractiveSearch(w http.ResponseWriter, r *http.Re
 		notFound(w, r)
 		return
 	}
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Series), name)
+	item, nb, ok := s.libraryItemAround(r.Context(), ns, string(mediakind.Series), name)
 	if !ok {
 		notFound(w, r)
 		return
@@ -99,7 +99,7 @@ func (s *Server) handleSeasonInteractiveSearch(w http.ResponseWriter, r *http.Re
 		p = withFilter(p, "")
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if rerr := views.SeasonSearchModal(s.itemDetail(r.Context(), item), seasonRow(ns, series, int32(n)), p).Render(r.Context(), w); rerr != nil {
+	if rerr := views.SeasonSearchModal(s.itemDetail(r.Context(), item, nb), seasonRow(ns, series, int32(n)), p).Render(r.Context(), w); rerr != nil {
 		logging.FromContext(r.Context()).Error("render season search modal", "err", rerr)
 	}
 }

@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -33,10 +32,8 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // seasonSearchFixture is a series with four seasons in each state of the
@@ -51,6 +48,7 @@ func seasonSearchFixture(t *testing.T) (*ui.Server, client.Client) {
 		ObjectMeta: metav1.ObjectMeta{Name: "andor", Namespace: "default"},
 		Spec:       catalogv1.SeriesSpec{TvdbID: 393189, QualityProfileRef: "web-1080p", RootFolderRef: "tv"},
 		Status: catalogv1.SeriesStatus{
+			Metadata: &catalogv1.SeriesMetadata{Title: "Andor", Year: 2022},
 			Seasons: []catalogv1.SeasonStatus{
 				{Number: 1, Monitored: true, EpisodeCount: 12},
 				{Number: 2, Monitored: true, EpisodeCount: 12},
@@ -112,13 +110,8 @@ func seasonSearchFixture(t *testing.T) (*ui.Server, client.Client) {
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(series, withPacks, noPacks, episode).
 		WithIndex(&catalogv1.Episode{}, ui.EpisodeSeriesRefField, ui.IndexEpisodeBySeriesRef).Build()
-	item := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
-		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: true,
-	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
 	})
 	return srv, c
 }

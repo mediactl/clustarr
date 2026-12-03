@@ -23,17 +23,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
-
-// libraryPushInterval is how often [defaultSubscribeLibrary] polls
-// Options.Library when Options.SubscribeLibrary is left nil.
-const libraryPushInterval = 5 * time.Second
 
 // downloadViews joins a page's rows with their transfer telemetry
 // (Options.TransferProgress); a row whose read fails or finds nothing
@@ -137,73 +131,4 @@ func writeArtEvent(w http.ResponseWriter, e artEvent) bool {
 	buf.WriteString("\n\n")
 	_, err = w.Write(buf.Bytes())
 	return err == nil
-}
-
-// defaultSubscribeLibrary is the Library page's fallback subscription
-// (Task G3-3): it adapts Options.Library, a plain poll function, to the
-// SubscribeLibrary shape /events/library consumes, by polling it on
-// libraryPushInterval from a goroutine private to each subscription. There
-// is no direct-Reader path to fall back to: Library's per-kind
-// monitored/phase/hasFile derivation lives in ui/projection
-// (describeLibraryItem), unexported, so the only thing this package can
-// poll is the Library func itself.
-func defaultSubscribeLibrary(library func(context.Context) []projection.LibraryItem) func() (<-chan []projection.LibraryItem, func()) {
-	return pollingSubscribe(libraryPushInterval, library)
-}
-
-// pollingSubscribe adapts poll -- a plain per-call snapshot function -- to
-// the Subscribe shape an SSE handler consumes, by polling it on interval
-// from a goroutine private to each subscription. It is the shared
-// implementation behind the default subscriptions: each call opens its own
-// goroutine and its own ticker -- the per-connection re-poll Task D3-1
-// replaced with ui/projection.Projection's shared broadcaster -- kept here
-// only as the fallback for when nothing shares a single projection.
-func pollingSubscribe[T any](interval time.Duration, poll func(context.Context) T) func() (<-chan T, func()) {
-	return func() (<-chan T, func()) {
-		ch := make(chan T, 1)
-		ctx, cancel := context.WithCancel(context.Background())
-
-		send := func() { publishSSE(ch, poll(ctx)) }
-		send()
-
-		go func() {
-			ticker := time.NewTicker(interval)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					send()
-				}
-			}
-		}()
-
-		return ch, cancel
-	}
-}
-
-// publishSSE delivers v to ch without blocking, replacing whatever stale
-// frame is already buffered rather than blocking the sender -- the same
-// "newest projection is the only one worth delivering" rule
-// ui/projection.Projection's own broadcaster uses (design plan, Task D3-1).
-// It is needed here too: [pollingSubscribe]'s stop signal is ctx
-// cancellation, not the handler draining ch, so an unbuffered or blocking
-// send could hang a goroutine past the point its subscriber stopped
-// reading. Generic over the payload so every default subscription shares
-// the one implementation.
-func publishSSE[T any](ch chan T, v T) {
-	select {
-	case ch <- v:
-		return
-	default:
-	}
-	select {
-	case <-ch:
-	default:
-	}
-	select {
-	case ch <- v:
-	default:
-	}
 }

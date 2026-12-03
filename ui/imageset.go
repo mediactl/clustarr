@@ -46,7 +46,7 @@ func (s *Server) handleImageSet(w http.ResponseWriter, r *http.Request) {
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	kind := mediakind.Kind(r.PathValue("kind"))
-	if _, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(kind), name); !ok {
+	if _, ok := s.libraryItem(r.Context(), ns, string(kind), name); !ok {
 		notFound(w, r)
 		return
 	}
@@ -98,7 +98,7 @@ func (s *Server) handleImageSetPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	kind := mediakind.Kind(r.PathValue("kind"))
-	if _, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(kind), name); !ok {
+	if _, ok := s.libraryItem(r.Context(), ns, string(kind), name); !ok {
 		notFound(w, r)
 		return
 	}

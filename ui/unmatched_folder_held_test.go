@@ -216,6 +216,10 @@ func TestAnUnmatchedFoldersAddNewStartsFromTheRootsDefaults(t *testing.T) {
 	require.Equal(t, []string{"false"}, form["searchOnAdd"], "confirming a folder starts no search")
 	require.Equal(t, "Nirvana", form.Get("folder"))
 
+	// Asked before the artist is added: once it is in the library its hit
+	// is marked so, and offers no form.
+	plain := browserPost(t, get(t, srv, "/library/music/add/search?q=nirvana").Body.String())
+
 	rec := post(t, srv, "/library/music/add", form)
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	var artist catalogv1.Artist
@@ -227,7 +231,6 @@ func TestAnUnmatchedFoldersAddNewStartsFromTheRootsDefaults(t *testing.T) {
 	require.False(t, *artist.Spec.AddOptions.SearchForMissing)
 	require.Equal(t, "Nirvana", *artist.Spec.Folder)
 
-	plain := browserPost(t, get(t, srv, "/library/music/add/search?q=nirvana").Body.String())
 	require.Equal(t, "lossless", plain.Get("qualityProfile"), "two profiles and no folder: the root's default, never \"—\" (the designer's round 8)")
 	require.Equal(t, "new", plain.Get("monitorNewItems"), "the root's monitor-new mode")
 	require.Equal(t, "none", plain.Get("monitor"), "the root's albums are opt-in")

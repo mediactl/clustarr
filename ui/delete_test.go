@@ -17,25 +17,24 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
-func deleteServer(t *testing.T, item projection.LibraryItem) *ui.Server {
+// deleteServer is a ui whose data service holds item.
+func deleteServer(t *testing.T, item client.Object) *ui.Server {
 	t.Helper()
-	return ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
-	})
+	return ui.NewServer(t.Context(), libraryOpts(t, "default", item))
 }
 
 // Every container's page offers Delete, and the exclusion box wherever
@@ -45,15 +44,15 @@ func deleteServer(t *testing.T, item projection.LibraryItem) *ui.Server {
 func TestEveryItemPageOffersDelete(t *testing.T) {
 	for _, tc := range []struct {
 		kind    mediakind.Kind
-		tab     projection.Tab
+		item    client.Object
 		exclude bool
 	}{
-		{mediakind.Movie, projection.TabMovies, true},
-		{mediakind.Series, projection.TabTV, true},
-		{mediakind.Artist, projection.TabMusic, true},
-		{mediakind.Author, projection.TabBooks, true},
+		{mediakind.Movie, libMovie("default", "x", "X", 0, nil), true},
+		{mediakind.Series, libSeries("default", "x", "X", 0, nil), true},
+		{mediakind.Artist, libArtist("default", "x", "X", nil), true},
+		{mediakind.Author, libAuthor("default", "x", "X", nil), true},
 	} {
-		item := projection.LibraryItem{Ref: projection.Ref{Namespace: "default", Name: "x"}, Kind: tc.kind, Tab: tc.tab, Title: "X", Monitored: true}
+		item := tc.item
 		body := detailPage(t, deleteServer(t, item), "/library/default/"+string(tc.kind)+"/x")
 		requireTag(t, body, `data-action="delete"`)
 		requireTag(t, body, `action="/library/default/`+string(tc.kind)+`/x/delete"`)
@@ -67,15 +66,12 @@ func TestEveryItemPageOffersDelete(t *testing.T) {
 }
 
 func TestAPendingDeleteReadsDeletingAndAFailedOneOffersRetry(t *testing.T) {
-	item := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
-		Tab: projection.TabMovies, Title: "Heat", DeleteMode: "files",
-	}
+	item := libMovie("default", "heat", "Heat", 0, nil)
+	withDeleteRequest(item, catalogv1.DeleteFiles, "", false)
 	body := detailPage(t, deleteServer(t, item), "/library/default/movie/heat")
 	require.Contains(t, section(t, body, `data-fact="status"`), "Deleting")
 
-	item.DeleteError = "folder also holds media file ronin-file"
-	item.DeleteExclude = true
+	withDeleteRequest(item, catalogv1.DeleteFiles, "folder also holds media file ronin-file", true)
 	body = detailPage(t, deleteServer(t, item), "/library/default/movie/heat")
 	require.Contains(t, section(t, body, `data-fact="status"`), "Delete failed: folder also holds media file ronin-file")
 	requireTag(t, body, `data-action="delete-retry"`)
@@ -98,10 +94,7 @@ func TestDeleteDialogNamesTheFilesFolderWhenItDiffers(t *testing.T) {
 // files is permanent (final review, finding 3). Same-origin browser posts
 // and non-browser clients still reach the handler.
 func TestTheUIRefusesCrossSitePosts(t *testing.T) {
-	srv := deleteServer(t, projection.LibraryItem{
-		Ref:  projection.Ref{Namespace: "default", Name: "heat"},
-		Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Heat",
-	})
+	srv := deleteServer(t, libMovie("default", "heat", "Heat", 0, nil))
 	send := func(site string) int {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/library/default/movie/heat/delete", strings.NewReader("files=true"))
@@ -119,14 +112,12 @@ func TestTheUIRefusesCrossSitePosts(t *testing.T) {
 
 // A pending or failed delete can be cancelled from the page.
 func TestAPendingOrFailedDeleteCanBeCancelled(t *testing.T) {
-	item := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
-		Tab: projection.TabMovies, Title: "Heat", DeleteMode: "files",
-	}
+	item := libMovie("default", "heat", "Heat", 0, nil)
+	withDeleteRequest(item, catalogv1.DeleteFiles, "", false)
 	body := detailPage(t, deleteServer(t, item), "/library/default/movie/heat")
 	requireTag(t, body, `data-action="delete-cancel"`)
 	requireTag(t, body, `action="/library/default/movie/heat/delete/cancel"`)
-	item.DeleteError = "refused"
+	withDeleteRequest(item, catalogv1.DeleteFiles, "refused", false)
 	body = detailPage(t, deleteServer(t, item), "/library/default/movie/heat")
 	requireTag(t, body, `data-action="delete-cancel"`)
 }

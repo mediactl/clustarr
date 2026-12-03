@@ -18,15 +18,15 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // An author's page (2026-11-10 design §9.3) is the series page's shape
@@ -100,13 +100,14 @@ func TestAuthorPageIsTheSeriesPageWithItsBooksInline(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, getPath(t, srv, "/library/default/author/nope", false).Code)
 }
 
-// With no cluster the author's page still renders from the card alone:
-// no books, no dates, no counts.
+// An author the service holds with no books or facts yet renders from its
+// card alone: no books, no dates, no counts.
 func TestAuthorPageRendersFromTheCardWithoutAReader(t *testing.T) {
-	items := []projection.LibraryItem{{
-		Ref: bookXCardRef("default", "le-guin"), Kind: "author", Tab: projection.TabBooks, Title: "Ursula K. Le Guin", Monitored: true,
-	}}
-	srv := ui.NewServer(t.Context(), ui.Options{Library: func(context.Context) []projection.LibraryItem { return items }})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", &catalogv1.Author{
+		ObjectMeta: metav1.ObjectMeta{Name: "le-guin", Namespace: "default", UID: "le-guin-uid"},
+		Spec:       catalogv1.AuthorSpec{OpenLibraryID: "OL1A", Monitored: new(true)},
+		Status:     catalogv1.AuthorStatus{Metadata: &catalogv1.AuthorMetadata{Name: "Ursula K. Le Guin"}},
+	}))
 	rec := getPath(t, srv, "/library/default/author/le-guin", false)
 	require.Equal(t, http.StatusOK, rec.Code)
 	page := rec.Body.String()
