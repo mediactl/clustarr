@@ -588,6 +588,11 @@ type ObjectInfo struct {
 	// Metadata is the object's metadata map, ObjectMeta.Metadata as the last
 	// Put or SetMeta sent it (artwork design §B.2 as amended 2026-10-07).
 	Metadata map[string]string
+
+	// Blob is the key of the object's bytes in its BlobStore bucket
+	// (ADR-0029): with the store's public base, the address its bytes are
+	// served at. Empty on a tombstone.
+	Blob string
 }
 
 // ObjectMeta is everything an object carries besides its bytes (artwork
@@ -605,6 +610,15 @@ type ObjectMeta struct {
 	// Metadata says whose bytes they are: the clustarr.io/* keys of the
 	// artwork design §B.2 as amended (ArtworkMetaKey* in subjects.go).
 	Metadata map[string]string
+
+	// BlobName, when set, names the Put's blob: its key is the object's
+	// name as a path, "/", and BlobName -- "185x278-<digest>.jpg" for an
+	// artwork rendition (ADR-0029 as amended 2026-12-02) -- in place of a
+	// random one. It must name these bytes alone (carry their digest): a
+	// Put of other bytes under the same BlobName would replace a blob a
+	// record names. Letters, digits, '.', '-' and '_', at most 128,
+	// starting with a letter or digit. SetMeta ignores it.
+	BlobName string
 }
 
 // ObjectEvent is one object-store watch delivery (artwork design §B.1 as

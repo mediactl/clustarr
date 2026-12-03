@@ -21,6 +21,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -314,13 +315,56 @@ const (
 	ArtworkVariantOverlayCompact = "overlay-compact"
 )
 
-// KnownArtworkVariant reports whether v is a variant an ArtworkKey ends in.
+// KnownArtworkVariant reports whether v is a variant an ArtworkKey ends in:
+// one of the four, or a width rendition of an original or an overlay
+// (ArtworkWidthVariant).
 func KnownArtworkVariant(v string) bool {
 	switch v {
 	case ArtworkVariantOriginal, ArtworkVariantOverlay, ArtworkVariantCompact, ArtworkVariantOverlayCompact:
 		return true
 	}
-	return false
+	base, _, ok := ParseArtworkWidthVariant(v)
+	return ok && (base == ArtworkVariantOriginal || base == ArtworkVariantOverlay)
+}
+
+// ArtworkWidthVariant is the variant of base scaled down to width pixels
+// wide (ADR-0029 as amended 2026-12-02: the responsive widths a page loads):
+// "original-w185", "overlay-w342". Its object records the digest of the
+// image it was scaled from under ArtworkMetaKeyRenditionOf, so a width left
+// by an earlier image is told from one of the current.
+func ArtworkWidthVariant(base string, width int) string {
+	return base + "-w" + strconv.Itoa(width)
+}
+
+// ParseArtworkWidthVariant splits an ArtworkWidthVariant into its base
+// variant and width; ok is false for any other variant.
+func ParseArtworkWidthVariant(v string) (base string, width int, ok bool) {
+	i := strings.LastIndex(v, "-w")
+	if i <= 0 {
+		return "", 0, false
+	}
+	w, err := strconv.Atoi(v[i+2:])
+	if err != nil || w <= 0 || strconv.Itoa(w) != v[i+2:] {
+		return "", 0, false
+	}
+	return v[:i], w, true
+}
+
+// ArtworkURL is the address the artwork object whose bytes are blob is
+// served at by the object store's public route (ADR-0029 as amended
+// 2026-12-02): publicBase -- the route's scheme and host, with any path
+// prefix -- the artwork bucket, and the blob's key, each segment escaped.
+// "" when either is: no public route, and readers fall back to the ui's
+// /art.
+func ArtworkURL(publicBase, blob string) string {
+	if publicBase == "" || blob == "" {
+		return ""
+	}
+	segs := strings.Split(blob, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	return strings.TrimSuffix(publicBase, "/") + "/" + BucketArtwork + "/" + strings.Join(segs, "/")
 }
 
 // ArtworkMetaVersion is the version of the metadata set every artwork object
@@ -363,6 +407,9 @@ const (
 	ArtworkMetaKeySourceURL      = "clustarr.io/source-url"
 	ArtworkMetaKeyUpdatedAt      = "clustarr.io/updated-at"
 	ArtworkMetaKeyRenderedFrom   = "clustarr.io/rendered-from"
+	// ArtworkMetaKeyRenditionOf is, on a width rendition
+	// (ArtworkWidthVariant), the digest of the image it was scaled from.
+	ArtworkMetaKeyRenditionOf = "clustarr.io/rendition-of"
 	// ArtworkMetaKeyFit is the fit version an original of a sized image
 	// type was stored under (app/catalog/artwork.FitVersion): scaled into
 	// its type's box and re-encoded. Absent on a type stored as fetched.

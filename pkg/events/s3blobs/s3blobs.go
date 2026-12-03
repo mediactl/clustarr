@@ -49,11 +49,20 @@ const (
 	// EnvRegion is the region requests are signed for; DefaultRegion when
 	// empty.
 	EnvRegion = "CLUSTARR_S3_REGION"
+	// EnvPublicURL is the base the artwork bucket is served under by the
+	// store's public route, read by the manager alone (ADR-0029 as amended
+	// 2026-12-02): "https://art.example.org" serves
+	// https://art.example.org/clustarr-artwork/<key>. Unset puts no URL in
+	// status, and readers ask the ui's /art.
+	EnvPublicURL = "CLUSTARR_S3_PUBLIC_URL"
 )
 
 // DefaultRegion is the region a request is signed for when none is set:
 // SeaweedFS accepts any, and it is AWS's default.
 const DefaultRegion = "us-east-1"
+
+// ImmutableCacheControl is every blob's Cache-Control.
+const ImmutableCacheControl = "public, max-age=31536000, immutable"
 
 // partSize is the part of a multipart upload, and the most a Put holds in
 // memory: a blob shorter than it is one PUT of known length.
@@ -170,7 +179,14 @@ func (s *Store) PutBlob(ctx context.Context, bucket, key string, r io.Reader, si
 	// UNSIGNED-PAYLOAD: a body that is not part of the signature goes as
 	// plain bytes, where a signed one over http is aws-chunked; the reader
 	// checks the digest of what it reads (pkg/events/objects).
-	opts := minio.PutObjectOptions{ContentType: contentType, PartSize: partSize, DisableContentSha256: true}
+	opts := minio.PutObjectOptions{
+		ContentType: contentType, PartSize: partSize, DisableContentSha256: true,
+		// A blob is written once under a key no other bytes ever take (a
+		// random one, or an artwork rendition's size and digest): whatever
+		// keeps it may keep it for good. The artwork bucket's public route
+		// serves it with this.
+		CacheControl: ImmutableCacheControl,
+	}
 	if size < 0 {
 		var head bytes.Buffer
 		n, err := io.Copy(&head, io.LimitReader(r, partSize))

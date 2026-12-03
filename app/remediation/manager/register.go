@@ -138,6 +138,11 @@ type Options struct {
 	// changes wake the items (S26). Nil runs no artwork stage and keeps
 	// every stored status.artwork.
 	Artwork *objindex.Index
+	// ArtworkPublicURL is the base the object store's public route serves
+	// the artwork bucket under (CLUSTARR_S3_PUBLIC_URL, ADR-0029 as
+	// amended 2026-12-02): status.artwork's and status.overlay's renditions
+	// carry URLs under it. "" carries none, and readers ask the ui's /art.
+	ArtworkPublicURL string
 	// Dubs is the process's MAL-Dubs index, whose changes wake the anime
 	// they move.
 	Dubs                *dubs.Index
@@ -333,7 +338,7 @@ func Stages(d Deps) []remediation.ItemStage {
 	meta := metadatastage.Options{Bus: d.Env.Bus}
 	if idx := d.Options.Artwork; idx != nil {
 		meta.Artwork = func(obj client.Object) ([]catalogv1alpha1.ArtworkEntry, bool) {
-			return catalogartwork.Entries(idx, obj)
+			return catalogartwork.Entries(idx, obj, d.Options.ArtworkPublicURL)
 		}
 	}
 	stages = append(stages, metadatastage.New(meta))
@@ -343,7 +348,7 @@ func Stages(d Deps) []remediation.ItemStage {
 		Reader: d.Manager.GetClient(), Bus: d.Env.Bus, Dispatch: d.Options.Dispatch,
 	}))
 	if d.Options.Artwork != nil {
-		art := artworkstage.Options{Bus: d.Env.Bus, Index: d.Options.Artwork, Dispatch: d.Options.Dispatch}
+		art := artworkstage.Options{Bus: d.Env.Bus, Index: d.Options.Artwork, Dispatch: d.Options.Dispatch, PublicURL: d.Options.ArtworkPublicURL}
 		stages = append(stages, artworkstage.New(art), artworkstage.NewOverlay(art))
 	}
 	// The nfo stage (2026-11-10 design §8.2): an album's or audiobook's

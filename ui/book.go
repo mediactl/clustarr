@@ -28,6 +28,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
@@ -162,7 +163,8 @@ func bookRow(b *catalogv1.Book, now time.Time) views.BookRow {
 	row.Status = bookStatus(b, row.Monitored, now)
 	for _, a := range b.Status.Artwork {
 		if a.Type == catalogv1.ImageTypePoster {
-			row.Cover = projection.ArtURL(commonv1.MediaKindBook, b.GetUID(), catalogv1.ImageTypePoster, a.Digest)
+			row.Cover = projection.ArtSrc(commonv1.MediaKindBook, b.GetUID(), catalogv1.ImageTypePoster, a.Digest,
+				a.Renditions, events.ArtworkVariantOriginal, projection.ArtWidthRow)
 		}
 	}
 	return row

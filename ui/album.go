@@ -29,6 +29,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
@@ -293,7 +294,8 @@ func albumLinks(a *catalogv1.Album) []views.Link {
 func albumCover(a *catalogv1.Album) (url, key string) {
 	for _, e := range a.Status.Artwork {
 		if e.Type == catalogv1.ImageTypePoster {
-			return projection.ArtURL(commonv1.MediaKindAlbum, a.GetUID(), catalogv1.ImageTypePoster, e.Digest),
+			return projection.ArtSrc(commonv1.MediaKindAlbum, a.GetUID(), catalogv1.ImageTypePoster, e.Digest,
+					e.Renditions, events.ArtworkVariantOriginal, projection.ArtWidthCard),
 				projection.ArtKey(commonv1.MediaKindAlbum, a.GetUID(), catalogv1.ImageTypePoster)
 		}
 	}

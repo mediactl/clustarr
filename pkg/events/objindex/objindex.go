@@ -55,6 +55,8 @@ type Entry struct {
 	// Metadata is the object's metadata map. It is shared with the index:
 	// read it, never modify it.
 	Metadata map[string]string
+	// Blob is the key of the object's bytes in the blob store (ADR-0029).
+	Blob string
 }
 
 // Change is one name whose digest changed; NewDigest is "" on a delete and
@@ -262,6 +264,7 @@ func entryOf(info events.ObjectInfo) Entry {
 		ContentType: info.Headers[events.HeaderContentType],
 		ModTime:     info.ModTime,
 		Metadata:    maps.Clone(info.Metadata),
+		Blob:        info.Blob,
 	}
 }
 

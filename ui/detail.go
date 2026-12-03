@@ -33,6 +33,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -276,7 +277,8 @@ func imageSetHref(set *catalogv1.ImageSetStatus) string {
 func backdropArt(kind commonv1.MediaKind, uid types.UID, artwork []catalogv1.ArtworkEntry) string {
 	for _, a := range artwork {
 		if a.Type == catalogv1.ImageTypeFanart {
-			return projection.ArtURL(kind, uid, catalogv1.ImageTypeFanart, a.Digest)
+			return projection.ArtSrc(kind, uid, catalogv1.ImageTypeFanart, a.Digest, a.Renditions,
+				events.ArtworkVariantOriginal, projection.ArtWidthFull)
 		}
 	}
 	return ""
@@ -287,7 +289,8 @@ func backdropArt(kind commonv1.MediaKind, uid types.UID, artwork []catalogv1.Art
 func logoArt(kind commonv1.MediaKind, uid types.UID, artwork []catalogv1.ArtworkEntry) string {
 	for _, a := range artwork {
 		if a.Type == catalogv1.ImageTypeLogo {
-			return projection.ArtURL(kind, uid, catalogv1.ImageTypeLogo, a.Digest)
+			return projection.ArtSrc(kind, uid, catalogv1.ImageTypeLogo, a.Digest, a.Renditions,
+				events.ArtworkVariantOriginal, projection.ArtWidthFull)
 		}
 	}
 	return ""

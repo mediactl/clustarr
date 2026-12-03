@@ -141,6 +141,7 @@ func (s *Server) compactArt(kind commonv1.MediaKind, uid types.UID, overlaid boo
 // artEntryOf is info as the index would hold it.
 func artEntryOf(info events.ObjectInfo) objindex.Entry {
 	return objindex.Entry{
+		Blob:        info.Blob,
 		Digest:      info.Digest,
 		Size:        info.Size,
 		ContentType: info.Headers[events.HeaderContentType],

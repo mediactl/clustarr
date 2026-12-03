@@ -74,7 +74,7 @@ var GatewayFields = []string{"artwork", "metadata"}
 // are required by the CRD and [ArtworkEntries] sends every one of them on
 // every apply; SSA tracks ownership per leaf, so a renderer that sent five
 // would release the sixth.
-var ArtworkEntryLeaves = []string{"digest", "sizeBytes", "source", "sourceURL", "type", "updatedAt"}
+var ArtworkEntryLeaves = []string{"digest", "renditions", "sizeBytes", "source", "sourceURL", "type", "updatedAt"}
 
 // ArtworkEntries renders status.artwork's apply configuration: one entry
 // per element, every leaf set. It is the only renderer of the list, so a
@@ -90,7 +90,19 @@ func ArtworkEntries(entries []catalogv1alpha1.ArtworkEntry) []*catalogac.Artwork
 			WithSourceURL(e.SourceURL).
 			WithDigest(e.Digest).
 			WithSizeBytes(e.SizeBytes).
-			WithUpdatedAt(e.UpdatedAt))
+			WithUpdatedAt(e.UpdatedAt).
+			WithRenditions(Renditions(e.Renditions)...))
+	}
+	return out
+}
+
+// Renditions is the apply configuration of an entry's renditions (ADR-0029
+// as amended 2026-12-02): an atomic list, sent whole or, empty, released.
+func Renditions(rs []catalogv1alpha1.ArtworkRendition) []*catalogac.ArtworkRenditionApplyConfiguration {
+	out := make([]*catalogac.ArtworkRenditionApplyConfiguration, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, catalogac.ArtworkRendition().
+			WithVariant(r.Variant).WithWidth(r.Width).WithHeight(r.Height).WithURL(r.URL))
 	}
 	return out
 }
@@ -109,7 +121,7 @@ var RendererFields = []string{"overlay"}
 // OverlayEntryLeaves are the leaves of status.overlay. All four are required
 // by the CRD and every apply sends every one; SSA tracks ownership per
 // leaf, so an apply that sent three would release the fourth.
-var OverlayEntryLeaves = []string{"digest", "profileRef", "renderedFrom", "updatedAt"}
+var OverlayEntryLeaves = []string{"digest", "profileRef", "renderedFrom", "renditions", "updatedAt"}
 
 // HasOverlay reports whether kind carries status.overlay: Movie and Series
 // (spec §B.6). It is the one statement of that rule -- the gateway asks it
@@ -128,7 +140,8 @@ func OverlayEntryAC(e catalogv1alpha1.OverlayEntry) *catalogac.OverlayEntryApply
 		WithProfileRef(e.ProfileRef).
 		WithDigest(e.Digest).
 		WithRenderedFrom(e.RenderedFrom).
-		WithUpdatedAt(e.UpdatedAt)
+		WithUpdatedAt(e.UpdatedAt).
+		WithRenditions(Renditions(e.Renditions)...)
 }
 
 // OwnedStatusPaths returns every status leaf manager owns through the

@@ -603,6 +603,37 @@ type ArtworkEntry struct {
 	// UpdatedAt is when the image was last fetched.
 	// +required
 	UpdatedAt metav1.Time `json:"updatedAt"`
+
+	// Renditions are the sizes the image is stored at in the object store
+	// and the URLs they are served at by its public route (ADR-0029 as
+	// amended 2026-12-02): the stored original, its responsive widths and,
+	// for a titled poster, its compact twin. Empty when the store has no
+	// public route: a reader then asks the ui's /art.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=8
+	Renditions []ArtworkRendition `json:"renditions,omitempty"`
+}
+
+// ArtworkRendition is one stored size of an artwork image.
+type ArtworkRendition struct {
+	// Variant is the stored image's variant: original, compact, overlay,
+	// overlay-compact, or a width of an original or an overlay
+	// (original-w185).
+	// +required
+	// +kubebuilder:validation:MaxLength=32
+	Variant string `json:"variant"`
+
+	// Width and Height are its size in pixels.
+	// +required
+	Width int32 `json:"width"`
+	// +required
+	Height int32 `json:"height"`
+
+	// URL is where it is served from, its size in its name.
+	// +required
+	// +kubebuilder:validation:MaxLength=2048
+	URL string `json:"url"`
 }
 
 // OverlayEntry records the rating-badge overlay rendered onto a Movie or
@@ -625,6 +656,14 @@ type OverlayEntry struct {
 	// UpdatedAt is when the overlay was last rendered.
 	// +required
 	UpdatedAt metav1.Time `json:"updatedAt"`
+
+	// Renditions are the sizes the overlay is stored at and their URLs, as
+	// ArtworkEntry's are: the overlay, its responsive widths and its
+	// compact twin. Empty when the store has no public route.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=8
+	Renditions []ArtworkRendition `json:"renditions,omitempty"`
 }
 
 // RatingSource is an upstream rating provider.

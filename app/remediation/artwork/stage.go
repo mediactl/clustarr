@@ -47,6 +47,9 @@ type Options struct {
 	// Index is the manager's objindex over clustarr-artwork. Required.
 	Index    *objindex.Index
 	Dispatch *dispatch.Ledger
+	// PublicURL is the base status.overlay's renditions are served under
+	// (remediation manager Options.ArtworkPublicURL); "" names none.
+	PublicURL string
 	// Clock is the stage's clock; nil is time.Now.
 	Clock func() time.Time
 }

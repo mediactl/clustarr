@@ -261,7 +261,11 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   write already is — the connection is read-only by construction, not by
   omission.
 - **Artwork objects have two writers split by variant, the same discipline
-  as spec versus status on MediaFile.** The metadata gateway (agent
+  as spec versus status on MediaFile.** (Since ADR-0029's amendment of
+  2026-12-02 each also writes its variant's responsive widths, `original-w185`
+  and so on, and every artwork write goes through
+  `app/catalog/artwork/sizes.Write`, which names the blob for its size and
+  digest and converts a WebP.) The metadata gateway (agent
   `metadata`) is the sole writer of `original` objects and their metadata; the
   renderer (agent `catalog`) is the sole writer of `overlay` objects and theirs
   (Movie and Series only). Neither writes status since ADR-0019: the manager's

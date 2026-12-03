@@ -163,6 +163,7 @@ func decode(v []byte) (record, error) {
 func infoOf(name string, rec record) events.ObjectInfo {
 	return events.ObjectInfo{
 		Name:     name,
+		Blob:     rec.Blob,
 		Size:     rec.Size,
 		Digest:   rec.Digest,
 		ModTime:  rec.ModTime,
@@ -296,10 +297,23 @@ func (s *Store) Put(ctx context.Context, name string, r io.Reader, meta events.O
 		size = int64(l.Len())
 	}
 	blob := newBlobKey(name)
+	if meta.BlobName != "" {
+		if !validBlobName(meta.BlobName) {
+			return events.ObjectInfo{}, fmt.Errorf("objects: put %s/%s: blob name %q: letters, digits, '.', '-' and '_', at most 128, from a letter or digit",
+				s.name, name, meta.BlobName)
+		}
+		blob = strings.TrimSuffix(BlobPrefix(name), "@") + "/" + meta.BlobName
+	}
 	c := &counter{r: r, h: sha256.New()}
+	// A named blob may be the one the current record names (the same bytes
+	// written again): a failure never deletes it, and the purge takes it if
+	// nothing names it.
+	named := meta.BlobName != ""
 	if err := s.blobs.PutBlob(ctx, s.name, blob, c, size, meta.Headers["Content-Type"]); err != nil {
 		metrics.ObjectPutErrorsTotal.WithLabelValues(s.name, putFailure(ctx, "blob")).Inc()
-		s.dropBlob(ctx, blob)
+		if !named {
+			s.dropBlob(ctx, blob)
+		}
 		return events.ObjectInfo{}, fmt.Errorf("objects: put %s/%s: write its bytes: %w", s.name, name, err)
 	}
 	rec := record{
@@ -309,7 +323,9 @@ func (s *Store) Put(ctx context.Context, name string, r io.Reader, meta events.O
 	replaced, err := s.swap(ctx, name, func(record, bool) (record, error) { return rec, nil })
 	if err != nil {
 		metrics.ObjectPutErrorsTotal.WithLabelValues(s.name, putFailure(ctx, "index")).Inc()
-		s.dropBlob(ctx, blob)
+		if !named {
+			s.dropBlob(ctx, blob)
+		}
 		return events.ObjectInfo{}, fmt.Errorf("objects: put %s/%s: %w", s.name, name, err)
 	}
 	if replaced != "" && replaced != blob {

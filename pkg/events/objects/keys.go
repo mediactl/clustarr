@@ -54,6 +54,19 @@ func BlobPrefix(name string) string {
 	return strings.ReplaceAll(Key(name), ".", "/") + "@"
 }
 
+// validBlobName reports a name ObjectMeta.BlobName may carry.
+func validBlobName(s string) bool {
+	if s == "" || len(s) > 128 || !plain(s[0]) || strings.Contains(s, "..") {
+		return false
+	}
+	for i := range len(s) {
+		if !plain(s[i]) && s[i] != '.' {
+			return false
+		}
+	}
+	return true
+}
+
 // validName refuses a name with an empty segment: a leading, trailing or
 // doubled '/'. Every name clustarr writes is a path of segments, and List's
 // prefix filter relies on it.

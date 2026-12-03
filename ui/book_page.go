@@ -29,6 +29,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
@@ -169,7 +170,8 @@ func bookXItem(b *catalogv1.Book, row views.BookRow, parent projection.LibraryIt
 		}
 		for _, a := range b.Status.Artwork {
 			if a.Type == catalogv1.ImageTypePoster {
-				item.Poster = projection.ArtURL(commonv1.MediaKindBook, b.GetUID(), catalogv1.ImageTypePoster, a.Digest)
+				item.Poster = projection.ArtSrc(commonv1.MediaKindBook, b.GetUID(), catalogv1.ImageTypePoster, a.Digest,
+					a.Renditions, events.ArtworkVariantOriginal, projection.ArtWidthCard)
 			}
 		}
 		item.ArtKey = projection.ArtKey(commonv1.MediaKindBook, b.GetUID(), catalogv1.ImageTypePoster)

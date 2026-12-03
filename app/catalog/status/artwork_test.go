@@ -40,7 +40,8 @@ func TestArtworkEntriesSendsEveryLeaf(t *testing.T) {
 	full := catalogv1alpha1.ArtworkEntry{
 		Type: catalogv1alpha1.ImageTypePoster, Source: catalogv1alpha1.ArtworkSourceCustom,
 		SourceURL: "https://example.org/p.jpg", Digest: "abc", SizeBytes: 42,
-		UpdatedAt: metav1.NewTime(time.Date(2026, 9, 24, 0, 0, 0, 0, time.UTC)),
+		UpdatedAt:  metav1.NewTime(time.Date(2026, 9, 24, 0, 0, 0, 0, time.UTC)),
+		Renditions: []catalogv1alpha1.ArtworkRendition{{Variant: "original", Width: 500, Height: 750, URL: "https://art.example/a.jpg"}},
 	}
 	acs := status.ArtworkEntries([]catalogv1alpha1.ArtworkEntry{full})
 	require.Len(t, acs, 1)
@@ -98,7 +99,8 @@ func TestOwnedStatusPathsReadsLeavesPerManagerAndSubresource(t *testing.T) {
 func TestOverlayEntryACSendsEveryLeaf(t *testing.T) {
 	full := catalogv1alpha1.OverlayEntry{
 		ProfileRef: "critics", Digest: "abc", RenderedFrom: "def",
-		UpdatedAt: metav1.NewTime(time.Date(2026, 9, 24, 0, 0, 0, 0, time.UTC)),
+		UpdatedAt:  metav1.NewTime(time.Date(2026, 9, 24, 0, 0, 0, 0, time.UTC)),
+		Renditions: []catalogv1alpha1.ArtworkRendition{{Variant: "overlay", Width: 500, Height: 750, URL: "https://art.example/o.jpg"}},
 	}
 	ac := status.OverlayEntryAC(full)
 
