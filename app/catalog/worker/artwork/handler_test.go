@@ -89,12 +89,15 @@ func envtestClient(t *testing.T) client.Client {
 func TestMain(m *testing.M) { os.Exit(m.Run()) }
 
 // countingStore counts Puts and lets a test act in the middle of a Put or
-// before a Get.
+// before a Get. puts counts the objects drawn (an overlay, a compact
+// rendition); widths the responsive widths each overlay is also stored at
+// (ADR-0029 as amended), which follow it and are no render of their own.
 type countingStore struct {
 	events.ObjectStore
-	puts  atomic.Int32
-	onPut func(name string)
-	onGet func(name string)
+	puts   atomic.Int32
+	widths atomic.Int32
+	onPut  func(name string)
+	onGet  func(name string)
 }
 
 func (s *countingStore) Get(ctx context.Context, name string) (events.ObjectInfo, io.ReadCloser, error) {
@@ -105,7 +108,11 @@ func (s *countingStore) Get(ctx context.Context, name string) (events.ObjectInfo
 }
 
 func (s *countingStore) Put(ctx context.Context, name string, r io.Reader, meta events.ObjectMeta) (events.ObjectInfo, error) {
-	s.puts.Add(1)
+	if _, _, ok := events.ParseArtworkWidthVariant(name[strings.LastIndex(name, "/")+1:]); ok {
+		s.widths.Add(1)
+	} else {
+		s.puts.Add(1)
+	}
 	info, err := s.ObjectStore.Put(ctx, name, r, meta)
 	if s.onPut != nil {
 		s.onPut(name)
@@ -390,10 +397,13 @@ func TestUnchangedInputsSkipTheRender(t *testing.T) {
 	first := f.get()
 	firstFrom := f.renderedFrom()
 	require.EqualValues(t, 2, f.store.puts.Load(), "the overlay and its compact rendition")
+	widths := f.store.widths.Load()
+	require.Positive(t, widths, "the overlay's widths are stored with it")
 
 	require.NoError(t, f.handle())
 	again := f.get()
 	assert.EqualValues(t, 2, f.store.puts.Load(), "equal inputs: no Put")
+	assert.Equal(t, widths, f.store.widths.Load(), "nor of a width")
 	assert.Equal(t, first.Object.GetResourceVersion(), again.Object.GetResourceVersion(), "and no status write")
 
 	// A new rating is a new input.
