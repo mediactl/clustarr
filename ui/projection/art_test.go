@@ -87,7 +87,7 @@ func TestLibraryPosterPrefersOverlayOverArtworkOnMovieAndSeries(t *testing.T) {
 	}
 
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(movie, series).Build()
-	proj := projection.New(fakeClient, time.Hour)
+	proj := projectionOver(t, fakeClient, "default", time.Hour)
 	ctx := t.Context()
 	go func() { _ = proj.Run(ctx) }()
 

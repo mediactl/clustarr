@@ -130,7 +130,7 @@ func movieFixture(t *testing.T, withActions bool) (*ui.Server, client.Client) {
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(movie, file, rf).Build()
 	mk := func(name, title string) projection.LibraryItem {
 		return projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "default", Name: name}, Kind: mediakind.Movie, Tab: projection.TabMovies,
+			Ref: projection.Ref{Namespace: "default", Name: name}, Kind: mediakind.Movie, Tab: projection.TabMovies,
 			Title: title, Year: 2016, Monitored: true, Phase: "Imported", HasFile: true, QualityProfileRef: "hd-bluray-web",
 			Poster: projection.ArtURL(mediakind.Movie, types.UID(name+"-uid"), catalogv1.ImageTypePoster, name+"-poster-digest"),
 		}
@@ -357,7 +357,7 @@ func subtitleRow(t *testing.T, sub, lang string) string {
 
 func TestMoviePageWithoutAReaderStillRendersTheHero(t *testing.T) {
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies,
+		Ref: projection.Ref{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies,
 		Title: "Heat", Year: 1995, Monitored: false, Phase: "Wanted",
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
@@ -504,7 +504,7 @@ func TestSeriesPageStatusReadsItsEpisodes(t *testing.T) {
 		{"gaps", true, 2, "Missing"},
 	} {
 		item := projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "default", Name: tc.name}, Kind: mediakind.Series, Tab: projection.TabTV,
+			Ref: projection.Ref{Namespace: "default", Name: tc.name}, Kind: mediakind.Series, Tab: projection.TabTV,
 			Title: tc.name, Monitored: true, Phase: "Ready", HasFile: tc.hasFile, MissingEpisodes: tc.missing,
 		}
 		srv := ui.NewServer(t.Context(), ui.Options{
@@ -593,7 +593,7 @@ func containerServer(t testing.TB, objs []client.Object, items ...projection.Lib
 
 func seriesCard(name string, files int32, size int64) projection.LibraryItem {
 	return projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: name}, Kind: mediakind.Series, Tab: projection.TabTV,
+		Ref: projection.Ref{Namespace: "default", Name: name}, Kind: mediakind.Series, Tab: projection.TabTV,
 		Title: name, Monitored: true, QualityProfileRef: "hd", EpisodeFileCount: files, SizeBytes: size,
 	}
 }
@@ -650,7 +650,7 @@ func TestContainerFilesAreBoundedByTheRollup(t *testing.T) {
 		albums = append(albums, album)
 	}
 	srv, reader = containerServer(t, albums, projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "prolific"}, Kind: mediakind.Artist, Tab: projection.TabMusic,
+		Ref: projection.Ref{Namespace: "default", Name: "prolific"}, Kind: mediakind.Artist, Tab: projection.TabMusic,
 		Title: "Prolific", Monitored: true, QualityProfileRef: "lossless",
 	})
 	page = detailPage(t, srv, "/library/default/artist/prolific")

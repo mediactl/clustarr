@@ -21,7 +21,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -33,7 +32,7 @@ import (
 
 func viewItem(name string, monitored, hasFile bool, phase string, year int32, profile string) projection.LibraryItem {
 	return projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: name}, Title: name,
+		Ref: projection.Ref{Namespace: "default", Name: name}, Title: name,
 		Monitored: monitored, HasFile: hasFile, Phase: phase, Year: year, QualityProfileRef: profile,
 	}
 }

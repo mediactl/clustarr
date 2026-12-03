@@ -29,7 +29,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/ui"
@@ -79,7 +78,7 @@ func readArtEvent(t *testing.T, r *bufio.Reader) (key, digest string) {
 func TestLibraryStreamCarriesArtEventsForItsPage(t *testing.T) {
 	store := newArtStore(t)
 	onPage := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
+		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Monitored: true, ArtKey: "movie/u1/poster",
 	}
 	frames := make(chan []projection.LibraryItem, 1)

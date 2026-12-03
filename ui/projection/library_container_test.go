@@ -23,7 +23,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -60,7 +59,7 @@ func TestContainerCardsReadTheirStatusFromTheirChildren(t *testing.T) {
 			{"missing children of a monitored container", false, 4, 0, 0, true, "missing"},
 		} {
 			li := projection.LibraryItem{
-				Ref: types.NamespacedName{Namespace: "media", Name: tc.name}, Kind: kind, Monitored: tc.monitored,
+				Ref: projection.Ref{Namespace: "media", Name: tc.name}, Kind: kind, Monitored: tc.monitored,
 				Phase: "Ready", HasFile: tc.hasFile,
 				MissingChildren: tc.missing, DownloadingChildren: tc.downloading, CutoffUnmetChildren: tc.cutoffUnmet,
 			}
@@ -119,7 +118,7 @@ func TestContainerRollupsReachTheLibraryCards(t *testing.T) {
 		},
 	}
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
-	proj := projection.New(fakeClient, time.Hour)
+	proj := projectionOver(t, fakeClient, "media", time.Hour)
 	ctx := t.Context()
 	go func() { _ = proj.Run(ctx) }()
 
@@ -189,9 +188,9 @@ func TestTheNonVideoTabsHaveTheirOwnSortsAndFilters(t *testing.T) {
 	// A book's release date sorts as a movie's does, under the one key.
 	released := time.Date(2020, 5, 1, 0, 0, 0, 0, time.UTC)
 	books := []projection.LibraryItem{
-		{Ref: types.NamespacedName{Name: "later"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Later", Released: released.AddDate(1, 0, 0)},
-		{Ref: types.NamespacedName{Name: "undated"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Undated"},
-		{Ref: types.NamespacedName{Name: "earlier"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Earlier", Released: released},
+		{Ref: projection.Ref{Name: "later"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Later", Released: released.AddDate(1, 0, 0)},
+		{Ref: projection.Ref{Name: "undated"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Undated"},
+		{Ref: projection.Ref{Name: "earlier"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Earlier", Released: released},
 	}
 	got := projection.Arrange(books, projection.LibraryQuery{Tab: projection.TabBooks, Sort: projection.SortReleased, Filter: projection.FilterAll})
 	require.Equal(t, []string{"Earlier", "Later", "Undated"}, titles(got), "an unknown date sorts last")

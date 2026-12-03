@@ -27,7 +27,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -53,7 +52,7 @@ func TestImportListsPageRendersWithoutACluster(t *testing.T) {
 // and URL clearly while authorization is pending").
 func TestImportListsPageRendersEntriesWithDataAttributes(t *testing.T) {
 	entry := projection.ImportListEntry{
-		Ref:        types.NamespacedName{Namespace: "default", Name: "trakt-watchlist"},
+		Ref:        projection.Ref{Namespace: "default", Name: "trakt-watchlist"},
 		Kinds:      []string{"movie", "series"},
 		Enabled:    true,
 		SourceType: "trakt",
@@ -98,10 +97,10 @@ func TestImportListsPageEmptyStateCarriesNoRowAttributes(t *testing.T) {
 // "next slice this channel yields" contract without waiting on a real timer.
 func TestImportListsEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 	first := projection.ImportListEntry{
-		Ref: types.NamespacedName{Namespace: "default", Name: "list-a"}, SourceType: "trakt", Enabled: true,
+		Ref: projection.Ref{Namespace: "default", Name: "list-a"}, SourceType: "trakt", Enabled: true,
 	}
 	second := projection.ImportListEntry{
-		Ref: types.NamespacedName{Namespace: "default", Name: "list-b"}, SourceType: "plex", Enabled: false,
+		Ref: projection.Ref{Namespace: "default", Name: "list-b"}, SourceType: "plex", Enabled: false,
 	}
 
 	ch := make(chan []projection.ImportListEntry, 2)
@@ -142,7 +141,7 @@ func TestImportListsEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 // for a list that has none.
 func TestImportListsNoAuthRendersNoAuthState(t *testing.T) {
 	entry := projection.ImportListEntry{
-		Ref: types.NamespacedName{Namespace: "default", Name: "plex-watchlist"}, SourceType: "plex", Enabled: true,
+		Ref: projection.Ref{Namespace: "default", Name: "plex-watchlist"}, SourceType: "plex", Enabled: true,
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		ImportLists: func(context.Context) []projection.ImportListEntry { return []projection.ImportListEntry{entry} },
@@ -163,7 +162,7 @@ func TestImportListsNoAuthRendersNoAuthState(t *testing.T) {
 // and switches ride the SSE-swapped rows, so they survive a refresh.
 func TestImportListsPageHasAddEditAndDelete(t *testing.T) {
 	entry := projection.ImportListEntry{
-		Ref: types.NamespacedName{Namespace: "media", Name: "trakt-watchlist"}, Kinds: []string{"movie"}, SourceType: "trakt",
+		Ref: projection.Ref{Namespace: "media", Name: "trakt-watchlist"}, Kinds: []string{"movie"}, SourceType: "trakt",
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		ImportLists: func(context.Context) []projection.ImportListEntry { return []projection.ImportListEntry{entry} },

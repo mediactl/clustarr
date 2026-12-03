@@ -120,12 +120,12 @@ func audiobookFixture(t *testing.T) (*ui.Server, client.Client) {
 	).Build()
 	items := []projection.LibraryItem{
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "earthsea-ab"}, Kind: mediakind.Audiobook,
+			Ref: projection.Ref{Namespace: "default", Name: "earthsea-ab"}, Kind: mediakind.Audiobook,
 			Tab: projection.TabAudiobooks, Title: "A Wizard of Earthsea", Year: 2010, QualityProfileRef: "audiobook",
 			Monitored: true, Phase: "CutoffUnmet", HasFile: true,
 		},
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "left-hand-ab"}, Kind: mediakind.Audiobook,
+			Ref: projection.Ref{Namespace: "default", Name: "left-hand-ab"}, Kind: mediakind.Audiobook,
 			Tab: projection.TabAudiobooks, Title: "The Left Hand of Darkness", QualityProfileRef: "audiobook", Monitored: true, Phase: "Wanted",
 		},
 	}

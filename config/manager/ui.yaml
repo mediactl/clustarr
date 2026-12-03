@@ -92,9 +92,8 @@ spec:
         # example) or as a further --external-url arg. See
         # charts/clustarr/README.md's "Plex provider" section before setting
         # it on anything but a private, cluster-internal network -- the
-        # provider is unauthenticated by protocol. --pipeline-history is the
-        # binary's default, named for the same reason as --plex-provider.
-        args: ["--auth-mode=anonymous", "--plex-provider=true", "--plex-guids=true", "--pipeline-history=100"]
+        # provider is unauthenticated by protocol.
+        args: ["--auth-mode=anonymous", "--plex-provider=true", "--plex-guids=true"]
         env:
         - name: POD_NAMESPACE
           valueFrom:

@@ -29,7 +29,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -60,12 +59,12 @@ func TestUnmatchedPageRendersWithoutACluster(t *testing.T) {
 // import), so there is deliberately no action form to assert on here.
 func TestUnmatchedPageRendersEntriesWithDataAttributes(t *testing.T) {
 	entry := projection.UnmatchedEntry{
-		ScanRef:    types.NamespacedName{Namespace: "default", Name: "movies-scan-abc12"},
+		ScanRef:    projection.Ref{Namespace: "default", Name: "movies-scan-abc12"},
 		RootFolder: "movies",
 		Path:       "Some.Movie.2024.mkv",
 		Reason:     "ambiguous title match",
 		Candidates: []string{"some-movie-2023", "some-movie-2024-remaster"},
-		SeenAt:     metav1.Now(),
+		SeenAt:     time.Now(),
 	}
 
 	srv := ui.NewServer(t.Context(), ui.Options{
@@ -101,11 +100,11 @@ func TestUnmatchedPageEmptyStateCarriesNoRowAttributes(t *testing.T) {
 // channel yields" contract without waiting on a real timer.
 func TestUnmatchedEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 	first := projection.UnmatchedEntry{
-		ScanRef: types.NamespacedName{Namespace: "default", Name: "scan-a"}, RootFolder: "movies",
+		ScanRef: projection.Ref{Namespace: "default", Name: "scan-a"}, RootFolder: "movies",
 		Path: "a.mkv", Reason: "no embedded id",
 	}
 	second := projection.UnmatchedEntry{
-		ScanRef: types.NamespacedName{Namespace: "default", Name: "scan-b"}, RootFolder: "tv",
+		ScanRef: projection.Ref{Namespace: "default", Name: "scan-b"}, RootFolder: "tv",
 		Path: "b.mkv", Reason: "ambiguous title",
 	}
 
@@ -150,7 +149,7 @@ func TestUnmatchedEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 // candidates... plus a free-form kind/name" this task asks for.
 func TestUnmatchedPageRendersManualAssignFormPerRow(t *testing.T) {
 	entry := projection.UnmatchedEntry{
-		ScanRef:    types.NamespacedName{Namespace: "media", Name: "movies-scan-abc12"},
+		ScanRef:    projection.Ref{Namespace: "media", Name: "movies-scan-abc12"},
 		RootFolder: "movies",
 		Path:       "Some Movie (2024)/Some.Movie.2024.mkv",
 		Reason:     "ambiguous title match",
@@ -183,7 +182,7 @@ func TestUnmatchedPageRendersManualAssignFormPerRow(t *testing.T) {
 // fallback, without a stray empty <datalist>.
 func TestUnmatchedPageManualAssignFormOmitsDatalistWithoutCandidates(t *testing.T) {
 	entry := projection.UnmatchedEntry{
-		ScanRef: types.NamespacedName{Namespace: "media", Name: "scan-a"}, RootFolder: "movies", Path: "x.mkv",
+		ScanRef: projection.Ref{Namespace: "media", Name: "scan-a"}, RootFolder: "movies", Path: "x.mkv",
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Unmatched: func(context.Context) []projection.UnmatchedEntry { return []projection.UnmatchedEntry{entry} },

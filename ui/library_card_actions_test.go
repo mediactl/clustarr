@@ -165,7 +165,7 @@ func TestACardsMonitorToggleNeverAnswersWithARow(t *testing.T) {
 	h := ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, writer, "media"), Data: dataOf(t, writer, "media"),
 		Library: func(context.Context) []projection.LibraryItem {
-			return []projection.LibraryItem{{Ref: types.NamespacedName{Namespace: "media", Name: "dune"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Dune"}}
+			return []projection.LibraryItem{{Ref: projection.Ref{Namespace: "media", Name: "dune"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Dune"}}
 		},
 	}).Handler()
 	rec := cardPost(t, h, "/library/media/book/dune/monitor", url.Values{"monitored": {"true"}})

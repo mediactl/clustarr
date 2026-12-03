@@ -25,7 +25,7 @@ import (
 	"net/http"
 	"time"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/paging"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -51,18 +51,18 @@ func (s *Server) downloadViews(ctx context.Context, rows []projection.DownloadRo
 	out := make([]views.DownloadView, len(rows))
 	for i := range rows {
 		out[i].Row = rows[i]
-		if s.opts.TransferProgress == nil || rows[i].Entry.UID == "" {
+		if s.opts.TransferProgress == nil || rows[i].Entry.GetUid() == "" {
 			continue
 		}
-		switch rows[i].Entry.Phase {
-		case commonv1.DownloadPhaseQueued, commonv1.DownloadPhaseDownloading, commonv1.DownloadPhasePaused,
-			commonv1.DownloadPhaseSeeding, commonv1.DownloadPhaseCompleted:
+		switch rows[i].Entry.GetPhase() {
+		case pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED, pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, pb.DownloadPhase_DOWNLOAD_PHASE_PAUSED,
+			pb.DownloadPhase_DOWNLOAD_PHASE_SEEDING, pb.DownloadPhase_DOWNLOAD_PHASE_COMPLETED:
 		default:
 			continue
 		}
-		pr, ok, err := s.opts.TransferProgress(ctx, rows[i].Entry.UID)
+		pr, ok, err := s.opts.TransferProgress(ctx, rows[i].Entry.GetUid())
 		if err != nil {
-			logging.FromContext(ctx).Debug("read transfer progress", "entry", rows[i].Entry.ID, "err", err)
+			logging.FromContext(ctx).Debug("read transfer progress", "entry", rows[i].Entry.GetId(), "err", err)
 			continue
 		}
 		if ok {

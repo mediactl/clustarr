@@ -22,14 +22,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sort"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
@@ -255,35 +254,15 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/dashboard", http.StatusFound)
 }
 
-// downloadClients is every DownloadClient through Options.Reader, sorted
-// by name. A nil Reader or a List error is "nothing to show", never a 500.
-func (s *Server) downloadClients(ctx context.Context) []downloadv1.DownloadClient {
-	if s.opts.Reader == nil {
-		return nil
-	}
-	var clientList downloadv1.DownloadClientList
-	if err := s.opts.Reader.List(ctx, &clientList); err != nil {
-		logging.FromContext(ctx).Error("list download clients", "err", err)
-	}
-	clients := clientList.Items
-	sort.Slice(clients, func(i, j int) bool { return clients[i].Name < clients[j].Name })
-	return clients
-}
-
 // findDownload is the grab row the path names: namespace, owner kind,
-// owner and entry id.
+// owner and entry id, among the projection's rows.
 func (s *Server) findDownload(ctx context.Context, r *http.Request) (projection.DownloadRow, bool) {
-	if s.opts.Reader == nil {
-		return projection.DownloadRow{}, false
-	}
-	rows, err := projection.ListDownloadRows(ctx, s.opts.Reader)
-	if err != nil {
-		logging.FromContext(ctx).Error("list grab rows", "err", err)
+	if s.opts.Downloads == nil {
 		return projection.DownloadRow{}, false
 	}
 	ns, kind, owner, entry := r.PathValue("namespace"), r.PathValue("kind"), r.PathValue("owner"), r.PathValue("entry")
-	for _, row := range rows {
-		if row.Owner.Namespace == ns && string(row.OwnerKind) == kind && row.Owner.Name == owner && row.Entry.ID == entry {
+	for _, row := range s.opts.Downloads(ctx) {
+		if row.Owner.Namespace == ns && string(row.OwnerKind) == kind && row.Owner.Name == owner && row.Entry.GetId() == entry {
 			return row, true
 		}
 	}
@@ -301,10 +280,10 @@ func (s *Server) handleDownloadImport(w http.ResponseWriter, r *http.Request) {
 	}
 	var inspect, execute *schema.ImportRecord
 	if s.opts.ImportDetail != nil {
-		if rec, ok, err := s.opts.ImportDetail(r.Context(), row.Entry.UID, schema.ImportSubInspect); err == nil && ok {
+		if rec, ok, err := s.opts.ImportDetail(r.Context(), row.Entry.GetUid(), schema.ImportSubInspect); err == nil && ok {
 			inspect = &rec
 		}
-		if rec, ok, err := s.opts.ImportDetail(r.Context(), row.Entry.UID, schema.ImportSubExecute); err == nil && ok {
+		if rec, ok, err := s.opts.ImportDetail(r.Context(), row.Entry.GetUid(), schema.ImportSubExecute); err == nil && ok {
 			execute = &rec
 		}
 	}
@@ -413,24 +392,6 @@ func (s *Server) handleLibraryIndex(w http.ResponseWriter, r *http.Request) {
 	if err := views.LibraryRoot(views.LibraryRootRows(counts, unmatched)).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render the library root", "err", err)
 	}
-}
-
-// listRootFolders lists every RootFolder through Options.Reader, sorted by
-// name for a stable render -- downloadClients' own pattern for config-like
-// data that does not need to ride the shared projection's live stream.
-func (s *Server) listRootFolders(ctx context.Context) []catalogv1.RootFolder {
-	if s.opts.Reader == nil {
-		return nil
-	}
-
-	var list catalogv1.RootFolderList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		logging.FromContext(ctx).Error("list root folders", "err", err)
-		return nil
-	}
-	rootFolders := list.Items
-	sort.Slice(rootFolders, func(i, j int) bool { return rootFolders[i].Name < rootFolders[j].Name })
-	return rootFolders
 }
 
 // kindPage is the page handler of a kind with a page of its own, registered
@@ -712,27 +673,27 @@ func (s *Server) handleRescan(w http.ResponseWriter, r *http.Request) {
 		s.finishAction(w, r, fmt.Errorf("%w: unknown library %q", actions.ErrInvalid, r.FormValue("tab")))
 		return
 	}
-	folders := rootFoldersFor(s.listRootFolders(r.Context()), tab)
+	folders := rootFoldersFor(s.rootFoldersOf(r.Context(), pb.RootFolderKind_ROOT_FOLDER_KIND_UNSPECIFIED), tab)
 	if len(folders) == 0 {
 		s.finishAction(w, r, fmt.Errorf("%w: no root folder holds %s yet", actions.ErrInvalid, tab))
 		return
 	}
 	for _, rf := range folders {
-		if _, err := s.opts.Actions.Rescan(r.Context(), rf.Name); err != nil {
-			s.finishAction(w, r, fmt.Errorf("rescan %s: %w", rf.Name, err))
+		if _, err := s.opts.Actions.Rescan(r.Context(), rf.GetId()); err != nil {
+			s.finishAction(w, r, fmt.Errorf("rescan %s: %w", rf.GetId(), err))
 			return
 		}
 	}
 	s.finishActionWith(w, r, nil, "Scan requested")
 }
 
-// rootFoldersFor keeps the RootFolders whose kind belongs to tab
-// (projection.RootFolderKinds), in their existing order.
-func rootFoldersFor(folders []catalogv1.RootFolder, tab projection.Tab) []catalogv1.RootFolder {
-	out := make([]catalogv1.RootFolder, 0, len(folders))
-	for i := range folders {
-		if projection.RootFolderOnTab(&folders[i], tab) {
-			out = append(out, folders[i])
+// rootFoldersFor keeps the root folders whose items are carded on tab
+// (projection.OnTab), in their existing order.
+func rootFoldersFor(folders []*pb.RootFolder, tab projection.Tab) []*pb.RootFolder {
+	out := make([]*pb.RootFolder, 0, len(folders))
+	for _, rf := range folders {
+		if projection.OnTab(rf, tab) {
+			out = append(out, rf)
 		}
 	}
 	return out

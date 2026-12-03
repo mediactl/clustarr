@@ -24,7 +24,7 @@ import (
 	"strconv"
 	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/aspectratio"
 	"github.com/mediactl/clustarr/ui/components/alertdialog"
@@ -70,7 +70,7 @@ import (
 //
 // moves are the root folders the bulk bar's Move offers: the other
 // library's, on TV and Anime; none draws no Move.
-templ Library(tab projection.Tab, items []projection.LibraryItem, tb LibraryToolbar, rootFolders []catalogv1.RootFolder, jumpsFor []Jump, moves []AddOption) {
+templ Library(tab projection.Tab, items []projection.LibraryItem, tb LibraryToolbar, rootFolders []*pb.RootFolder, jumpsFor []Jump, moves []AddOption) {
 	@Shell(Chrome{Title: "Library", Crumbs: []Crumb{{Label: "Library", Href: "/library"}, {Label: tabLabel(tab)}}, Tab: tab, HideScrollbar: true}) {
 		// hx-history="false": htmx writes no history snapshot while a library
 		// page is in the document (Movies' was 4 MB, about 450 ms at every
@@ -601,7 +601,7 @@ type LibraryToolbar struct {
 // page as a prominent circle. It renders outside the SSE-swapped rows: the view only changes
 // when the reader chooses, and every menu link swaps the whole page as the
 // sidebar's tab entries do so the stream reconnects with the new view.
-templ libraryToolbar(tab projection.Tab, tb LibraryToolbar, rootFolders []catalogv1.RootFolder) {
+templ libraryToolbar(tab projection.Tab, tb LibraryToolbar, rootFolders []*pb.RootFolder) {
 	@toolbar(templ.Attributes{"data-current-sort": tb.Sort, "data-current-dir": tb.Dir, "data-current-filter": tb.Filter}) {
 		@rescanForm(tab, len(rootFolders) > 0)
 		@selectToggle()

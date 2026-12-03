@@ -28,7 +28,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -38,7 +37,7 @@ import (
 func activityDashboard() projection.Dashboard {
 	file := func(name, state, detail, message string) projection.FileRow {
 		return projection.FileRow{
-			File: types.NamespacedName{Namespace: "media", Name: name}, Name: name + ".mkv",
+			File: projection.Ref{Namespace: "media", Name: name}, Name: name + ".mkv",
 			ItemURL: "/library/media/episode/" + name, State: state, Detail: detail, Message: message,
 			Since: time.Now().Add(-2 * time.Hour),
 		}

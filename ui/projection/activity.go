@@ -26,11 +26,28 @@ import (
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/mediakind"
+)
+
+// The words a file's subtitles and markers are said in, as the manager
+// writes them.
+const (
+	subsWanted    = "Wanted"
+	subsSearching = "Searching"
+	subsSatisfied = "Satisfied"
+	subsBlocked   = "Blocked"
+
+	subPending     = "pending"
+	subSearching   = "searching"
+	subDownloaded  = "downloaded"
+	subUpgradable  = "upgradable"
+	subUnavailable = "unavailable"
+	subFailed      = "failed"
+
+	markersError = "Error"
 )
 
 // SubtitleSummary is every MediaFile's status.subtitles by state, the
@@ -59,7 +76,7 @@ type FileList struct {
 
 // FileRow is one MediaFile's subtitles or markers.
 type FileRow struct {
-	File    types.NamespacedName
+	File    Ref
 	Name    string // the file's base name
 	ItemURL string // the library page of the item it backs
 	// State is the row's badge: the subtitles' phase, or the markers'
@@ -74,53 +91,55 @@ type FileRow struct {
 	Since time.Time
 }
 
-// buildSubtitles sorts every file with a subtitles block into its tab.
-func buildSubtitles(files []*catalogv1.MediaFile) SubtitleSummary {
+// buildSubtitles sorts the files of namespace ns by where their subtitles
+// stand: a fetch outstanding, a language waiting for its next search, a
+// plan blocked or a fetch failed, every language present.
+func buildSubtitles(ns string, files []*pb.MediaFile) SubtitleSummary {
 	var searching, wanted, failed, satisfied []FileRow
 	for _, mf := range files {
-		st := mf.Status.Subtitles
+		st := mf.GetSubtitles()
 		if st == nil {
 			continue
 		}
-		row := fileRow(mf)
-		row.State = string(st.Phase)
+		row := fileRow(ns, mf)
+		row.State = st.GetPhase()
 		row.Detail = subtitleDetail(st)
-		if st.Reason != "" || st.Message != "" {
-			row.Message = strings.TrimSpace(st.Reason + ": " + st.Message)
+		if st.GetReason() != "" || st.GetMessage() != "" {
+			row.Message = strings.TrimSpace(st.GetReason() + ": " + st.GetMessage())
 			row.Message = strings.TrimPrefix(row.Message, ": ")
 		}
 		failedItem := false
-		for _, it := range st.Items {
-			if it.State == catalogv1.SubtitleStateFailed {
+		for _, it := range st.GetItems() {
+			if it.GetState() == subFailed {
 				failedItem = true
-				if row.Message == "" && it.LastError != "" {
-					row.Message = it.LangKey + ": " + it.LastError
+				if row.Message == "" && it.GetLastError() != "" {
+					row.Message = it.GetLangKey() + ": " + it.GetLastError()
 				}
 			}
 		}
-		switch {
-		case st.Phase == catalogv1.SubtitlesPhaseSearching:
-			row.Since = earliest(st.Items, func(it catalogv1.SubtitleItemStatus) *metav1.Time {
-				if it.Dispatch == nil || it.State != catalogv1.SubtitleStateSearching {
+		switch phase := st.GetPhase(); {
+		case phase == subsSearching:
+			row.Since = earliest(st.GetItems(), func(it *pb.SubtitleItem) *timestamppb.Timestamp {
+				if it.GetState() != subSearching {
 					return nil
 				}
-				return &it.Dispatch.DispatchedAt
+				return it.GetDispatchedAt()
 			})
 			searching = append(searching, row)
-		case st.Phase == catalogv1.SubtitlesPhaseBlocked || (failedItem && st.Phase == catalogv1.SubtitlesPhaseWanted):
-			row.Since = latest(st.Items, func(it catalogv1.SubtitleItemStatus) *metav1.Time { return it.Attempts.Latest })
+		case phase == subsBlocked || (failedItem && phase == subsWanted):
+			row.Since = latest(st.GetItems(), (*pb.SubtitleItem).GetLastAttemptAt)
 			if row.Since.IsZero() {
-				row.Since = mf.CreationTimestamp.UTC()
+				row.Since = momentOf(mf.GetCreatedAt()).UTC()
 			}
-			if st.Phase == catalogv1.SubtitlesPhaseWanted {
+			if phase == subsWanted {
 				row.State = "Failed"
 			}
 			failed = append(failed, row)
-		case st.Phase == catalogv1.SubtitlesPhaseWanted:
-			row.Since = earliest(st.Items, func(it catalogv1.SubtitleItemStatus) *metav1.Time { return it.NextSearchAt })
+		case phase == subsWanted:
+			row.Since = earliest(st.GetItems(), (*pb.SubtitleItem).GetNextSearchAt)
 			wanted = append(wanted, row)
-		case st.Phase == catalogv1.SubtitlesPhaseSatisfied:
-			row.Since = latest(st.Items, func(it catalogv1.SubtitleItemStatus) *metav1.Time { return it.DownloadedAt })
+		case phase == subsSatisfied:
+			row.Since = latest(st.GetItems(), (*pb.SubtitleItem).GetDownloadedAt)
 			satisfied = append(satisfied, row)
 		}
 	}
@@ -137,18 +156,18 @@ func buildSubtitles(files []*catalogv1.MediaFile) SubtitleSummary {
 // "French · not yet available"), else the ones present with their
 // providers ("English from opensubtitles"). The profile's name is left out:
 // it is the language again more often than not.
-func subtitleDetail(st *catalogv1.SubtitlesStatus) string {
+func subtitleDetail(st *pb.FileSubtitles) string {
 	var missing, present []string
-	for _, it := range st.Items {
-		lang := subtitleLanguage(it.LangKey)
-		switch it.State {
-		case catalogv1.SubtitleStateDownloaded, catalogv1.SubtitleStateUpgradable:
-			if it.Provider != "" {
-				lang += " from " + it.Provider
+	for _, it := range st.GetItems() {
+		lang := subtitleLanguage(it.GetLangKey())
+		switch it.GetState() {
+		case subDownloaded, subUpgradable:
+			if it.GetProvider() != "" {
+				lang += " from " + it.GetProvider()
 			}
 			present = append(present, lang)
 		default:
-			missing = append(missing, lang+" · "+subtitleStateWords(it.State))
+			missing = append(missing, lang+" · "+subtitleStateWords(it.GetState()))
 		}
 	}
 	if len(missing) > 0 {
@@ -177,52 +196,52 @@ func subtitleLanguage(key string) string {
 }
 
 // subtitleStateWords is why a language is missing, in words.
-func subtitleStateWords(s catalogv1.SubtitleState) string {
+func subtitleStateWords(s string) string {
 	switch s {
-	case catalogv1.SubtitleStateUnavailable:
+	case subUnavailable:
 		return "not yet available"
-	case catalogv1.SubtitleStateFailed:
+	case subFailed:
 		return "failed"
-	case catalogv1.SubtitleStateSearching:
+	case subSearching:
 		return "searching"
-	case catalogv1.SubtitleStatePending, "":
+	case subPending, "":
 		return "pending"
 	}
-	return strings.ToLower(string(s))
+	return strings.ToLower(s)
 }
 
-// buildMarkers sorts every probed movie or episode file into its markers
-// tab.
-func buildMarkers(files []*catalogv1.MediaFile) MarkerSummary {
+// buildMarkers sorts the probed video files of namespace ns by where their
+// markers stand: not looked at yet, segments found, none found, an error.
+func buildMarkers(ns string, files []*pb.MediaFile) MarkerSummary {
 	var pending, found, notFound, failed []FileRow
 	for _, mf := range files {
-		if k := mf.Spec.MediaRef.Kind; k != mediakind.Movie && k != mediakind.Episode {
+		if k := kindOf(mf.GetMedia().GetKind()); k != mediakind.Movie && k != mediakind.Episode {
 			continue
 		}
-		if mf.Status.ProbeHash == "" {
+		if mf.GetProbeHash() == "" {
 			continue
 		}
-		row := fileRow(mf)
-		m := mf.Status.Markers
+		row := fileRow(ns, mf)
+		m := mf.GetMarkers()
 		if m == nil {
 			row.State, row.Detail = "Pending", "not looked at yet"
-			row.Since = mf.CreationTimestamp.UTC()
+			row.Since = momentOf(mf.GetCreatedAt()).UTC()
 			pending = append(pending, row)
 			continue
 		}
-		row.Since = m.FetchedAt.UTC()
-		if a := m.Analysis; a != nil && a.AnalyzedAt.After(row.Since) {
-			row.Since = a.AnalyzedAt.UTC()
+		row.Since = momentOf(m.GetFetchedAt()).UTC()
+		if a := momentOf(m.GetAnalyzedAt()); a.After(row.Since) {
+			row.Since = a.UTC()
 		}
 		switch {
-		case len(m.Segments) > 0:
-			row.State, row.Detail = "Found", segmentsDetail(m.Segments)
+		case len(m.GetSegments()) > 0:
+			row.State, row.Detail = "Found", segmentsDetail(m.GetSegments())
 			found = append(found, row)
-		case m.Result == catalogv1.MarkersError || (m.Result == "" && m.Analysis != nil && m.Analysis.Result == catalogv1.MarkersError):
+		case m.GetResult() == markersError || (m.GetResult() == "" && m.GetAnalysisResult() == markersError):
 			row.State, row.Detail = "Error", markersSources(m)
-			row.Message = m.Message
-			if row.Message == "" && m.Analysis != nil {
-				row.Message = m.Analysis.Message
+			row.Message = m.GetMessage()
+			if row.Message == "" {
+				row.Message = m.GetAnalysisMessage()
 			}
 			failed = append(failed, row)
 		default:
@@ -240,26 +259,26 @@ func buildMarkers(files []*catalogv1.MediaFile) MarkerSummary {
 
 // segmentsDetail names a file's segments with their times and sources:
 // "intro 0:42-2:12 (theintrodb) · credits 41:10-42:30 (chapters)".
-func segmentsDetail(segs []catalogv1.MarkerSegment) string {
+func segmentsDetail(segs []*pb.MarkerSegment) string {
 	parts := make([]string, 0, len(segs))
 	for _, s := range segs {
-		src := string(s.Source)
+		src := s.GetSource()
 		if src == "" {
 			src = "theintrodb"
 		}
-		parts = append(parts, fmt.Sprintf("%s %s-%s (%s)", s.Kind, clock(s.StartMs), clock(s.EndMs), src))
+		parts = append(parts, fmt.Sprintf("%s %s-%s (%s)", s.GetKind(), clock(s.GetStartMs()), clock(s.GetEndMs()), src))
 	}
 	return strings.Join(parts, " · ")
 }
 
 // markersSources says who looked: TheIntroDB's result and the analysis'.
-func markersSources(m *catalogv1.FileMarkers) string {
+func markersSources(m *pb.FileMarkers) string {
 	var parts []string
-	if m.Result != "" {
-		parts = append(parts, "TheIntroDB: "+string(m.Result))
+	if m.GetResult() != "" {
+		parts = append(parts, "TheIntroDB: "+m.GetResult())
 	}
-	if a := m.Analysis; a != nil {
-		parts = append(parts, "analysis: "+string(a.Result))
+	if a := m.GetAnalysisResult(); a != "" {
+		parts = append(parts, "analysis: "+a)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -274,19 +293,15 @@ func clock(ms int64) string {
 }
 
 // fileRow is mf's row without its state.
-func fileRow(mf *catalogv1.MediaFile) FileRow {
-	return FileRow{
-		File:    types.NamespacedName{Namespace: mf.Namespace, Name: mf.Name},
-		Name:    path.Base(mf.Spec.Path),
-		ItemURL: "/library/" + mf.Namespace + "/" + string(mf.Spec.MediaRef.Kind) + "/" + mf.Spec.MediaRef.Name,
-	}
+func fileRow(ns string, mf *pb.MediaFile) FileRow {
+	return FileRow{File: Ref{Namespace: ns, Name: mf.GetId()}, Name: path.Base(mf.GetPath()), ItemURL: itemURL(ns, mf)}
 }
 
 // earliest is the earliest of the items' times at, zero for none.
-func earliest(items []catalogv1.SubtitleItemStatus, at func(catalogv1.SubtitleItemStatus) *metav1.Time) time.Time {
+func earliest(items []*pb.SubtitleItem, at func(*pb.SubtitleItem) *timestamppb.Timestamp) time.Time {
 	var out time.Time
 	for _, it := range items {
-		if t := at(it); t != nil && !t.IsZero() && (out.IsZero() || t.Before(&metav1.Time{Time: out})) {
+		if t := momentOf(at(it)); !t.IsZero() && (out.IsZero() || t.Before(out)) {
 			out = t.UTC()
 		}
 	}
@@ -294,10 +309,10 @@ func earliest(items []catalogv1.SubtitleItemStatus, at func(catalogv1.SubtitleIt
 }
 
 // latest is the latest of the items' times at, zero for none.
-func latest(items []catalogv1.SubtitleItemStatus, at func(catalogv1.SubtitleItemStatus) *metav1.Time) time.Time {
+func latest(items []*pb.SubtitleItem, at func(*pb.SubtitleItem) *timestamppb.Timestamp) time.Time {
 	var out time.Time
 	for _, it := range items {
-		if t := at(it); t != nil && t.After(out) {
+		if t := momentOf(at(it)); t.After(out) {
 			out = t.UTC()
 		}
 	}

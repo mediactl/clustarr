@@ -59,10 +59,10 @@ func grab(id string, phase commonv1.DownloadPhase, at time.Time) DownloadRow {
 	return DownloadRow{
 		Owner:     schema.ItemRef{Namespace: "media", Name: "monster"},
 		OwnerKind: mediakind.Series,
-		Entry: catalogv1.DownloadEntry{
+		Entry: pbEntry(catalogv1.DownloadEntry{
 			ID: id, UID: "uid-" + id, Phase: phase, GrabbedAt: metav1.NewTime(at),
 			Release: catalogv1.DownloadRelease{Title: "Monster.S01E" + id},
-		},
+		}),
 	}
 }
 
@@ -87,7 +87,7 @@ func TestTheDashboardCountsEveryTranscodePhaseAndDownloadPhase(t *testing.T) {
 		grab("06", commonv1.DownloadPhaseImported, t0),
 	}
 
-	d := buildDashboard(context.Background(), files, rows, nil)
+	d := buildDashboard(context.Background(), "media", pbFiles(files), rows, nil)
 
 	tc := d.Transcodes
 	assert.Equal(t, 2, tc.Running.Total, "Running and Swapping")
@@ -102,7 +102,7 @@ func TestTheDashboardCountsEveryTranscodePhaseAndDownloadPhase(t *testing.T) {
 	assert.Equal(t, 2, dl.Pending.Total, "Queued and Assigned")
 	assert.Equal(t, 2, dl.Failed.Total, "Failed and Blocklisted")
 	assert.Equal(t, 1, dl.Imported)
-	assert.Equal(t, "01", dl.Active.Rows[0].Entry.ID)
+	assert.Equal(t, "01", dl.Active.Rows[0].Entry.GetId())
 }
 
 func TestTheDashboardsListsAreCappedNewestFailureFirst(t *testing.T) {
@@ -111,7 +111,7 @@ func TestTheDashboardsListsAreCappedNewestFailureFirst(t *testing.T) {
 		files = append(files, mediaFile(fmt.Sprintf("f%02d", i), catalogv1.TranscodePhaseFailed, t0.Add(time.Duration(i)*time.Minute)))
 	}
 
-	d := buildDashboard(context.Background(), files, nil, nil)
+	d := buildDashboard(context.Background(), "media", pbFiles(files), nil, nil)
 
 	require.Len(t, d.Transcodes.Failed.Rows, DashboardRows)
 	assert.Equal(t, DashboardRows+5, d.Transcodes.Failed.Total)
@@ -120,9 +120,9 @@ func TestTheDashboardsListsAreCappedNewestFailureFirst(t *testing.T) {
 
 func TestARunningTranscodeCarriesItsProgressAndItsItem(t *testing.T) {
 	files := []*catalogv1.MediaFile{mediaFile("a", catalogv1.TranscodePhaseRunning, t0)}
-	progress := func(_ context.Context, uid types.UID) (int32, bool, error) { return 42, uid == "uid-a", nil }
+	progress := func(_ context.Context, uid string) (int32, bool, error) { return 42, uid == "uid-a", nil }
 
-	d := buildDashboard(context.Background(), files, nil, progress)
+	d := buildDashboard(context.Background(), "media", pbFiles(files), nil, progress)
 
 	r := d.Transcodes.Running.Rows[0]
 	assert.Equal(t, int32(42), r.Percent)
@@ -133,7 +133,7 @@ func TestARunningTranscodeCarriesItsProgressAndItsItem(t *testing.T) {
 }
 
 func TestATranscodeWithoutProgressReadsMinusOne(t *testing.T) {
-	d := buildDashboard(context.Background(), []*catalogv1.MediaFile{mediaFile("a", catalogv1.TranscodePhaseQueued, t0)}, nil, nil)
+	d := buildDashboard(context.Background(), "media", pbFiles([]*catalogv1.MediaFile{mediaFile("a", catalogv1.TranscodePhaseQueued, t0)}), nil, nil)
 
 	assert.Equal(t, int32(-1), d.Transcodes.Pending.Rows[0].Percent)
 }

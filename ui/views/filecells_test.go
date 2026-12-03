@@ -26,7 +26,6 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -129,7 +128,7 @@ func TestFileCellsPerKind(t *testing.T) {
 // only for a deletable kind.
 func TestItemActionsComposeByName(t *testing.T) {
 	audiobook := views.Detail{Item: projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "media", Name: "dune"}, Kind: mediakind.Audiobook,
+		Ref: projection.Ref{Namespace: "media", Name: "dune"}, Kind: mediakind.Audiobook,
 		Tab: projection.TabAudiobooks, Title: "Dune", Monitored: true,
 	}, CanScan: true, HasFolder: true}
 	html := render(t, views.ItemActions(audiobook, []views.Action{views.ActionRefresh, views.ActionSearch, views.ActionInteractive, views.ActionRename, views.ActionImages, views.ActionDelete}))
@@ -151,7 +150,7 @@ func TestItemActionsComposeByName(t *testing.T) {
 	// Without a folder: Refresh alone, no Rename; a page asking for fewer
 	// buttons gets fewer.
 	issue := views.Detail{Item: projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "media", Name: "saga-1"}, Kind: mediakind.Issue, Tab: projection.TabComics, Title: "Saga #1",
+		Ref: projection.Ref{Namespace: "media", Name: "saga-1"}, Kind: mediakind.Issue, Tab: projection.TabComics, Title: "Saga #1",
 	}}
 	html = render(t, views.ItemActions(issue, []views.Action{views.ActionRename, views.ActionInteractive, views.ActionRefresh}))
 	names = nil
@@ -167,7 +166,7 @@ func TestItemActionsComposeByName(t *testing.T) {
 	// The item pages' default composition is every action; a series' and a
 	// container's bar still shows no interactive search of its own.
 	movie := views.Detail{Item: projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "media", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Heat",
+		Ref: projection.Ref{Namespace: "media", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Heat",
 	}, CanScan: true}
 	require.Equal(t, []views.Action{views.ActionRefresh, views.ActionSearch, views.ActionInteractive, views.ActionRename, views.ActionEdit, views.ActionImages, views.ActionDelete}, views.DefaultActions(movie))
 	require.Contains(t, render(t, views.ItemActions(movie, views.DefaultActions(movie))), `data-action="movie-interactive-search"`)

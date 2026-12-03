@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -40,7 +39,7 @@ import (
 // the card's markup changes, the fingerprint must too.
 func TestCardFingerprintMovesWithEveryRenderedField(t *testing.T) {
 	base := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "dune"}, Kind: mediakind.Movie,
+		Ref: projection.Ref{Namespace: "default", Name: "dune"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Dune", Year: 2021, Monitored: true, Phase: "Imported", HasFile: true,
 		QualityProfileRef: "hevc", Poster: "/art/movie/u/poster?v=1", ArtKey: "movie/u/poster",
 	}
@@ -82,6 +81,8 @@ func mutate(t *testing.T, field reflect.Value, name string) {
 		switch field.Type().Elem().Kind() {
 		case reflect.String:
 			field.Set(reflect.Append(field, reflect.ValueOf("x")))
+		case reflect.Pointer:
+			field.Set(reflect.Append(field, reflect.New(field.Type().Elem().Elem())))
 		default:
 			field.Set(reflect.Append(field, reflect.New(field.Type().Elem()).Elem()))
 		}
@@ -89,8 +90,8 @@ func mutate(t *testing.T, field reflect.Value, name string) {
 		switch field.Type() {
 		case reflect.TypeFor[time.Time]():
 			field.Set(reflect.ValueOf(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
-		case reflect.TypeFor[types.NamespacedName]():
-			field.Set(reflect.ValueOf(types.NamespacedName{Namespace: "other", Name: "other"}))
+		case reflect.TypeFor[projection.Ref]():
+			field.Set(reflect.ValueOf(projection.Ref{Namespace: "other", Name: "other"}))
 		default:
 			t.Fatalf("mutate: LibraryItem.%s is a %s; teach mutate to change it", name, field.Type())
 		}

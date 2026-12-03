@@ -22,8 +22,6 @@ import (
 	"strings"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/card"
 	"github.com/mediactl/clustarr/ui/components/icon"
@@ -216,16 +214,16 @@ func importListMeta(e projection.ImportListEntry) string {
 }
 
 // syncedLabel is when a list last synced, in words relative to now.
-func syncedLabel(t *metav1.Time) string {
+func syncedLabel(t *time.Time) string {
 	if t == nil {
 		return "Never synced"
 	}
-	return "Synced " + sinceLabel(time.Since(t.Time))
+	return "Synced " + sinceLabel(time.Since(*t))
 }
 
 // nextSyncLabel is when a list syncs next, in words relative to now.
-func nextSyncLabel(t *metav1.Time) string {
-	d := time.Until(t.Time)
+func nextSyncLabel(t *time.Time) string {
+	d := time.Until(*t)
 	switch {
 	case d <= time.Minute:
 		return "next any moment"
@@ -255,18 +253,18 @@ func importListAuthState(e projection.ImportListEntry) string {
 	return e.Auth.State
 }
 
-// importListTimeAttr renders a *metav1.Time as RFC3339 for a data-* attribute,
+// importListTimeAttr renders a time as RFC3339 for a data-* attribute,
 // or "" when nil -- a stable, machine-parseable value distinct from
 // importListTimeLabel's human-readable placeholder.
-func importListTimeAttr(t *metav1.Time) string {
+func importListTimeAttr(t *time.Time) string {
 	if t == nil {
 		return ""
 	}
 	return t.Format(time.RFC3339)
 }
 
-// importListTimeLabel renders a *metav1.Time for display, or "-" when nil.
-func importListTimeLabel(t *metav1.Time) string {
+// importListTimeLabel renders a time for display, or "-" when nil.
+func importListTimeLabel(t *time.Time) string {
 	if t == nil {
 		return "-"
 	}

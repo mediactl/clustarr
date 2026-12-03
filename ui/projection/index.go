@@ -23,101 +23,20 @@ import (
 	"fmt"
 	"path"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/events/schema"
-	"github.com/mediactl/clustarr/pkg/pipeline"
 	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
-// relatedIndex buckets every resource pipeline.Project needs beyond the
-// catalog item itself.
-//
-// Searches are owned directly by the catalog item they target
-// (app/catalog/controller/search calls k8s.OwnerReferenceAC against the
-// resolved item), and that owner reference is what this index reads: a
-// metav1.OwnerReference's UID cannot resolve to a newer object that reused
-// a deleted one's name. Grabs are no objects of their own (ADR-0019 §6.2):
-// each item's entries are read off the items themselves (entryIndex).
-//
-// MediaFiles are bucketed by spec.mediaRef instead (loop spec §7.7): no
-// production MediaFile carries an owner reference -- the import links a
-// file to its item only through spec.mediaRef -- so an owner-keyed bucket
-// was always empty and no pipeline row ever advanced past Imported. A file
-// is the item's by name, in the item's namespace; Related prefers the file
-// the item's status.fileRef names, which the item's own reconciler wrote.
-// The file's status.transcode and status.subtitles carry what the per-file
-// objects ADR-0016 folded into it used to.
-type relatedIndex struct {
-	searches map[types.UID][]catalogv1.Search
-
-	// files buckets every MediaFile under each item its spec.mediaRef names,
-	// "<namespace>/<kind>/<name>" for mediaRef.name and every mediaRef.keys
-	// entry, so a multi-episode file belongs to each of its Episodes.
-	files  map[string][]*catalogv1.MediaFile
-	byName map[types.NamespacedName]*catalogv1.MediaFile
-
-	// progress reads a running transcode's percent; nil renders none.
-	progress TranscodeProgressFunc
-}
-
-// buildRelatedIndex lists Search and MediaFile once each -- two List calls
-// total, whatever the catalogue's size or the number of open SSE
-// connections -- and buckets searches by their owning item's UID and files
-// by the items their spec.mediaRef names.
-func buildRelatedIndex(ctx context.Context, r client.Reader, opts ...client.ListOption) (*relatedIndex, error) {
-	idx := &relatedIndex{
-		searches: map[types.UID][]catalogv1.Search{},
-		files:    map[string][]*catalogv1.MediaFile{},
-		byName:   map[types.NamespacedName]*catalogv1.MediaFile{},
-	}
-
-	var mediaFiles catalogv1.MediaFileList
-	if err := r.List(ctx, &mediaFiles, opts...); err != nil {
-		return nil, fmt.Errorf("projection: list media files: %w", err)
-	}
-	for i := range mediaFiles.Items {
-		mf := &mediaFiles.Items[i]
-		idx.byName[types.NamespacedName{Namespace: mf.Namespace, Name: mf.Name}] = mf
-		ref := mf.Spec.MediaRef
-		if ref.Name == "" {
-			continue
-		}
-		idx.files[itemKey(mf.Namespace, ref.Kind, ref.Name)] = append(idx.files[itemKey(mf.Namespace, ref.Kind, ref.Name)], mf)
-		for _, k := range ref.Keys {
-			if k != "" && k != ref.Name {
-				idx.files[itemKey(mf.Namespace, ref.Kind, k)] = append(idx.files[itemKey(mf.Namespace, ref.Kind, k)], mf)
-			}
-		}
-	}
-
-	var searches catalogv1.SearchList
-	if err := r.List(ctx, &searches, opts...); err != nil {
-		return nil, fmt.Errorf("projection: list searches: %w", err)
-	}
-	for i := range searches.Items {
-		if owner, ok := controllingOwnerUID(&searches.Items[i]); ok {
-			idx.searches[owner] = append(idx.searches[owner], searches.Items[i])
-		}
-	}
-
-	return idx, nil
-}
-
 // controllingOwnerUID returns the UID of obj's controlling owner reference,
-// per metav1.GetControllerOf -- the one owner reference Kubernetes garbage
-// collection itself treats as authoritative -- falling back to the first
-// owner reference when none is marked as controller, so a non-controlling
-// reference (k8s.SetOwnerReference, used for a shared, non-exclusive link)
-// still resolves.
+// per metav1.GetControllerOf, falling back to the first owner reference
+// when none is marked as controller.
 func controllingOwnerUID(obj metav1.Object) (types.UID, bool) {
 	if ref := metav1.GetControllerOf(obj); ref != nil {
 		return ref.UID, true
@@ -129,100 +48,15 @@ func controllingOwnerUID(obj metav1.Object) (types.UID, bool) {
 	return refs[0].UID, true
 }
 
-// progressTimeout bounds one transcode-progress read.
-const progressTimeout = 2 * time.Second
-
-// Related returns the Related bundle buildRelatedIndex has for the catalog
-// item: everything pipeline.Project needs beyond the item itself and its
-// grab entries. An item this index has no data for returns the zero
-// Related, exactly as pipeline.Project already treats "nothing to report".
-// A running transcode's percent is read from clustarr-progress under
-// progressTimeout; a failed read renders no percent.
-func (idx *relatedIndex) Related(ctx context.Context, item client.Object) pipeline.Related {
-	r := pipeline.Related{Search: latestSearch(idx.searches[item.GetUID()]), MediaFile: idx.fileOf(item)}
-	if mf := r.MediaFile; mf != nil && idx.progress != nil && mf.Status.Transcode != nil &&
-		mf.Status.Transcode.Phase == catalogv1.TranscodePhaseRunning {
-		pctx, cancel := context.WithTimeout(ctx, progressTimeout)
-		if pct, ok, err := idx.progress(pctx, mf.UID); err == nil && ok {
-			r.TranscodePercent = &pct
-		}
-		cancel()
-	}
-	return r
+// ArtURL is [ArtPath] of a custom resource's image, for the Plex
+// provider until it reads messages too.
+func ArtURL(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType, digest string) string {
+	return ArtPath(string(kind), string(uid), string(t), digest)
 }
 
-func itemKey(ns string, kind mediakind.Kind, name string) string {
-	return ns + "/" + string(kind) + "/" + name
-}
-
-// fileOf is the file status.fileRef names (Movie, Episode, Book, Issue),
-// else the newest file bucketed under the item.
-func (idx *relatedIndex) fileOf(item client.Object) *catalogv1.MediaFile {
-	var kind mediakind.Kind
-	var ref *string
-	switch o := item.(type) {
-	case *catalogv1.Movie:
-		kind, ref = mediakind.Movie, o.Status.FileRef
-	case *catalogv1.Episode:
-		kind, ref = mediakind.Episode, o.Status.FileRef
-	case *catalogv1.Book:
-		kind, ref = mediakind.Book, o.Status.FileRef
-	case *catalogv1.Issue:
-		kind, ref = mediakind.Issue, o.Status.FileRef
-	case *catalogv1.Album:
-		kind = mediakind.Album
-	case *catalogv1.Audiobook:
-		kind = mediakind.Audiobook
-	default:
-		return nil
-	}
-	if ref != nil && *ref != "" {
-		if mf := idx.byName[types.NamespacedName{Namespace: item.GetNamespace(), Name: *ref}]; mf != nil {
-			return mf
-		}
-	}
-	var newest *catalogv1.MediaFile
-	for _, mf := range idx.files[itemKey(item.GetNamespace(), kind, item.GetName())] {
-		if newest == nil || mf.CreationTimestamp.After(newest.CreationTimestamp.Time) {
-			newest = mf
-		}
-	}
-	return newest
-}
-
-// latestSearch picks the Search Project should use when an item has more
-// than one. pipeline.Related.Search's doc comment calls for "the active or
-// most recent interactive Search for this item": an active search (Pending
-// or Running) wins outright over a finished one regardless of age, and
-// among searches with the same activity ranking the most recently created
-// wins.
-func latestSearch(searches []catalogv1.Search) *catalogv1.Search {
-	var best *catalogv1.Search
-	for i := range searches {
-		s := &searches[i]
-		switch {
-		case best == nil:
-			best = s
-		case searchRank(s) != searchRank(best):
-			if searchRank(s) > searchRank(best) {
-				best = s
-			}
-		case s.CreationTimestamp.After(best.CreationTimestamp.Time):
-			best = s
-		}
-	}
-	return best
-}
-
-// searchRank orders a Search's activity for [latestSearch]: an active
-// search outranks a finished one.
-func searchRank(s *catalogv1.Search) int {
-	switch s.Status.Phase {
-	case catalogv1.SearchPhasePending, catalogv1.SearchPhaseRunning:
-		return 1
-	default:
-		return 0
-	}
+// ArtKey is [ArtKeyOf] of a custom resource's image.
+func ArtKey(kind mediakind.Kind, uid types.UID, t catalogv1.ImageType) string {
+	return ArtKeyOf(string(kind), string(uid), string(t))
 }
 
 // Index is the lookup ui/plex needs over the catalog's Movie, Series and
@@ -1045,175 +879,4 @@ func (idx *Index) AudiobookByName(namespace, name string) (*catalogv1.Audiobook,
 func (idx *Index) MediaFileByName(namespace, name string) (*catalogv1.MediaFile, bool) {
 	f, ok := idx.mediaFileByName[types.NamespacedName{Namespace: namespace, Name: name}]
 	return f, ok
-}
-
-// DownloadRow is one grab entry on the Downloads page (ADR-0019 §6.12): the
-// owner whose status.downloads holds it, the entry, and for a Series or
-// Comic entry the names of the episodes or issues it covers.
-type DownloadRow struct {
-	Owner     schema.ItemRef
-	OwnerKind mediakind.Kind
-	Entry     catalogv1.DownloadEntry
-	Covered   []string
-}
-
-// entryIndex reads the grab entries off a round's items: each owner's own
-// (one DownloadRow per entry), and an Episode's or Issue's view of its
-// Series' or Comic's entries covering it.
-type entryIndex struct {
-	series   map[types.NamespacedName]*catalogv1.Series
-	comics   map[types.NamespacedName]*catalogv1.Comic
-	episodes map[types.NamespacedName]map[episodeNo]string // series -> number -> episode name
-	issues   map[types.NamespacedName]map[string]string    // comic -> number -> issue name
-}
-
-type episodeNo struct{ season, number int32 }
-
-// buildEntryIndex indexes items' Series, Comics and their children.
-func buildEntryIndex(items []client.Object) *entryIndex {
-	x := &entryIndex{
-		series:   map[types.NamespacedName]*catalogv1.Series{},
-		comics:   map[types.NamespacedName]*catalogv1.Comic{},
-		episodes: map[types.NamespacedName]map[episodeNo]string{},
-		issues:   map[types.NamespacedName]map[string]string{},
-	}
-	for _, it := range items {
-		switch t := it.(type) {
-		case *catalogv1.Series:
-			x.series[types.NamespacedName{Namespace: t.Namespace, Name: t.Name}] = t
-		case *catalogv1.Comic:
-			x.comics[types.NamespacedName{Namespace: t.Namespace, Name: t.Name}] = t
-		case *catalogv1.Episode:
-			k := types.NamespacedName{Namespace: t.Namespace, Name: t.Spec.SeriesRef}
-			if x.episodes[k] == nil {
-				x.episodes[k] = map[episodeNo]string{}
-			}
-			x.episodes[k][episodeNo{t.Spec.SeasonNumber, t.Spec.EpisodeNumber}] = t.Name
-		case *catalogv1.Issue:
-			k := types.NamespacedName{Namespace: t.Namespace, Name: t.Spec.ComicRef}
-			if x.issues[k] == nil {
-				x.issues[k] = map[string]string{}
-			}
-			x.issues[k][t.Spec.Number] = t.Name
-		}
-	}
-	return x
-}
-
-// entriesFor is the grab entries covering item: an owner's own, an
-// Episode's Series' entries naming its number, an Issue's Comic's naming
-// its number.
-func (x *entryIndex) entriesFor(item client.Object) []catalogv1.DownloadEntry {
-	switch t := item.(type) {
-	case *catalogv1.Episode:
-		s := x.series[types.NamespacedName{Namespace: t.Namespace, Name: t.Spec.SeriesRef}]
-		if s == nil {
-			return nil
-		}
-		var out []catalogv1.DownloadEntry
-		for i := range s.Status.Downloads {
-			for _, n := range s.Status.Downloads[i].Episodes {
-				if n.Season == t.Spec.SeasonNumber && n.Number == t.Spec.EpisodeNumber {
-					out = append(out, s.Status.Downloads[i])
-					break
-				}
-			}
-		}
-		return out
-	case *catalogv1.Issue:
-		c := x.comics[types.NamespacedName{Namespace: t.Namespace, Name: t.Spec.ComicRef}]
-		if c == nil {
-			return nil
-		}
-		var out []catalogv1.DownloadEntry
-		for i := range c.Status.Downloads {
-			if slices.Contains(c.Status.Downloads[i].Issues, t.Spec.Number) {
-				out = append(out, c.Status.Downloads[i])
-			}
-		}
-		return out
-	}
-	entries, _ := ownerEntries(item)
-	return entries
-}
-
-// ownerEntries is an owner kind's status.downloads and its MediaKind.
-func ownerEntries(o client.Object) ([]catalogv1.DownloadEntry, mediakind.Kind) {
-	switch t := o.(type) {
-	case *catalogv1.Movie:
-		return t.Status.Downloads, mediakind.Movie
-	case *catalogv1.Series:
-		return t.Status.Downloads, mediakind.Series
-	case *catalogv1.Album:
-		return t.Status.Downloads, mediakind.Album
-	case *catalogv1.Book:
-		return t.Status.Downloads, mediakind.Book
-	case *catalogv1.Audiobook:
-		return t.Status.Downloads, mediakind.Audiobook
-	case *catalogv1.Comic:
-		return t.Status.Downloads, mediakind.Comic
-	}
-	return nil, ""
-}
-
-// rows is one DownloadRow per entry of every owner in items, sorted by
-// entry id for a stable render across frames.
-func (x *entryIndex) rows(items []client.Object) []DownloadRow {
-	var out []DownloadRow
-	for _, it := range items {
-		entries, kind := ownerEntries(it)
-		if kind == "" {
-			continue
-		}
-		owner := schema.ItemRef{Kind: objectKind(kind), Ref: schema.Ref{
-			Namespace: it.GetNamespace(), Name: it.GetName(), UID: string(it.GetUID()),
-		}}
-		key := types.NamespacedName{Namespace: it.GetNamespace(), Name: it.GetName()}
-		for i := range entries {
-			e := entries[i]
-			r := DownloadRow{Owner: owner, OwnerKind: kind, Entry: e}
-			for _, n := range e.Episodes {
-				if name, ok := x.episodes[key][episodeNo{n.Season, n.Number}]; ok {
-					r.Covered = append(r.Covered, name)
-				}
-			}
-			for _, n := range e.Issues {
-				if name, ok := x.issues[key][n]; ok {
-					r.Covered = append(r.Covered, name)
-				}
-			}
-			out = append(out, r)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Entry.ID != out[j].Entry.ID {
-			return out[i].Entry.ID < out[j].Entry.ID
-		}
-		return out[i].Entry.UID < out[j].Entry.UID
-	})
-	return out
-}
-
-// objectKind is a MediaKind as its object Kind ("audiobook" -> "Audiobook").
-func objectKind(k mediakind.Kind) string {
-	s := string(k)
-	if s == "" {
-		return ""
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
-}
-
-// ListDownloadRows lists the six owner kinds, and the Episodes and Issues
-// that name what their entries cover, through r and builds the Downloads
-// page's rows: GET /downloads' read when no projection is wired.
-func ListDownloadRows(ctx context.Context, r client.Reader) ([]DownloadRow, error) {
-	if r == nil {
-		return nil, nil
-	}
-	p := &Projection{reader: r}
-	items, err := p.listItems(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return buildEntryIndex(items).rows(items), nil
 }

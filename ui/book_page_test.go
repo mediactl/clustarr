@@ -26,7 +26,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -36,8 +35,8 @@ import (
 )
 
 // bookXCardRef is a library card's reference.
-func bookXCardRef(ns, name string) types.NamespacedName {
-	return types.NamespacedName{Namespace: ns, Name: name}
+func bookXCardRef(ns, name string) projection.Ref {
+	return projection.Ref{Namespace: ns, Name: name}
 }
 
 // A book's page (2026-11-10 design §9.3) is the movie page for one book:
@@ -285,7 +284,7 @@ func TestStandaloneBookScansAndRenamesItsOwnFolder(t *testing.T) {
 	// once its scan has run).
 	onDisk := ui.NewServer(t.Context(), ui.Options{Reader: c, Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"), Library: func(context.Context) []projection.LibraryItem {
 		return []projection.LibraryItem{{
-			Ref: types.NamespacedName{Namespace: "default", Name: "standalone-on-disk"}, Kind: mediakind.Book,
+			Ref: projection.Ref{Namespace: "default", Name: "standalone-on-disk"}, Kind: mediakind.Book,
 			Tab: projection.TabBooks, Title: "A Standalone Book on Disk", Monitored: true, HasFile: true,
 		}}
 	}})
@@ -349,7 +348,7 @@ func bookXOneLine(s string) string { return strings.ReplaceAll(s, "\n", " ") }
 func TestStandaloneBookPageShowsAPendingDeleteAndHidesTheButton(t *testing.T) {
 	_, c := bookFixture(t)
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "standalone"}, Kind: mediakind.Book,
+		Ref: projection.Ref{Namespace: "default", Name: "standalone"}, Kind: mediakind.Book,
 		Tab: projection.TabBooks, Title: "A Standalone Book", Monitored: true, DeleteMode: catalogv1.DeleteRecords,
 	}
 	serve := func(li projection.LibraryItem) string {

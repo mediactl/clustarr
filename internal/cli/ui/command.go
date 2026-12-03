@@ -29,7 +29,9 @@ import (
 
 	"github.com/mediactl/clustarr/internal/cli"
 	"github.com/mediactl/clustarr/pkg/busconn"
+	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
@@ -136,9 +138,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"Absolute base every thumb, art and Image[].url the Plex provider hands Plex is built on, "+
 			"e.g. https://clustarr.example.com. Defaults to $"+cli.EnvExternalURL+". Required for "+
 			"--plex-provider to serve anything but 503.")
-	fs.IntVar(&pipelineHistory, "pipeline-history", projection.DefaultPipelineHistory,
-		"How many results the pipeline page keeps beside its in-flight entries, newest first "+
-			"(two pages at the default page size); 0 shows in-flight entries only.")
+	fs.IntVar(&pipelineHistory, "pipeline-history", 0,
+		"Ignored: the pipeline page is gone. Accepted until the chart stops passing it.")
+	_ = fs.MarkDeprecated("pipeline-history", "the pipeline page is gone; the flag does nothing")
 	fs.Int64Var(&artCacheBytes, "art-cache-bytes", ui.DefaultArtCacheBytes,
 		"Bytes of artwork the ui keeps in memory, by digest, to serve GET /art without a NATS read; "+
 			"0 disables the cache (artwork design §B.8 as amended 2026-10-07).")
@@ -174,7 +176,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		acts = acts.WithData(actions.DataOf(data))
 		b := buildBus(ctx, natsURL)
 		defer b.close()
-		proj := buildProjection(ctx, reader, pipelineHistory, projection.WithTranscodeProgress(b.transcode))
+		proj := buildProjection(ctx, data, namespace, projection.WithTranscodeProgress(b.transcode))
 		tracing := *to
 		tracing.ServiceName = "ui"
 		// Every cluster-derived field; cmd/ui's wiring test executes the
@@ -202,6 +204,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			ArtSigningKey:        signingKey,
 			Plex:                 buildPlexOptions(plexProvider, externalURL, plexGUIDs, plexMusicProvider, pathMappings),
 			Dashboard:            proj.Dashboard,
+			Downloads:            proj.Downloads,
 			Metrics:              prom.New(metricsURL),
 			TransferProgress:     b.progress,
 			ImportDetail:         b.imports,
@@ -216,4 +219,21 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		})
 	}
 	return root
+}
+
+// buildProjection builds and starts the ui's projection loop
+// (ui/projection.Projection) over the data service, its rounds computed
+// from a mirror of the service's messages, and returns it so the caller
+// can wire every page's accessor and every stream's Subscribe* in
+// ui.Options to the same instance -- one round feeding the initial render
+// of each page and every open SSE connection (design plan ruling R4). A
+// nil data service projects nothing.
+func buildProjection(ctx context.Context, data *dataclient.Client, namespace string, opts ...projection.Option) *projection.Projection {
+	proj := projection.New(data, namespace, projection.DefaultInterval, opts...)
+	go func() {
+		if err := proj.Run(ctx); err != nil && ctx.Err() == nil {
+			logging.FromContext(ctx).Error("the projection loop stopped", "err", err)
+		}
+	}()
+	return proj
 }

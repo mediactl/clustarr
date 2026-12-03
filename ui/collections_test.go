@@ -30,7 +30,6 @@ import (
 	"github.com/stretchr/testify/require"
 	xhtml "golang.org/x/net/html"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -349,12 +348,12 @@ func TestValueSuggestions(t *testing.T) {
 	}}
 	srv, _ := collectionsServerWith(t, funcs, libraryWith(
 		projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: pcolNS, Name: "a"}, Kind: mediakind.Series,
+			Ref: projection.Ref{Namespace: pcolNS, Name: "a"}, Kind: mediakind.Series,
 			Genres: []string{"Drama", "Anime"}, SubGenres: []string{"Dark Comedy"}, Networks: []string{"Netflix", "HBO"}, Keywords: []string{"time travel"},
 		},
-		projection.LibraryItem{Ref: types.NamespacedName{Namespace: pcolNS, Name: "b"}, Kind: mediakind.Series, Genres: []string{"Anime"}},
+		projection.LibraryItem{Ref: projection.Ref{Namespace: pcolNS, Name: "b"}, Kind: mediakind.Series, Genres: []string{"Anime"}},
 		projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: pcolNS, Name: "m"}, Kind: mediakind.Movie,
+			Ref: projection.Ref{Namespace: pcolNS, Name: "m"}, Kind: mediakind.Movie,
 			Genres: []string{"Documentary"}, Studios: []string{"Pixar", "A24"}, Keywords: []string{"heist"},
 		},
 	))
@@ -449,8 +448,8 @@ func libraryWith(items ...projection.LibraryItem) func(*ui.Options) {
 
 func TestMemberSearchListsOnlyTheCollectionsType(t *testing.T) {
 	srv, _ := collectionsServerWith(t, nil, libraryWith(
-		projection.LibraryItem{Ref: types.NamespacedName{Namespace: pcolNS, Name: "my-neighbor-totoro-1988"}, Kind: mediakind.Movie, Title: "My Neighbor Totoro", Year: 1988},
-		projection.LibraryItem{Ref: types.NamespacedName{Namespace: pcolNS, Name: "totoro-tales"}, Kind: mediakind.Series, Title: "Totoro Tales"},
+		projection.LibraryItem{Ref: projection.Ref{Namespace: pcolNS, Name: "my-neighbor-totoro-1988"}, Kind: mediakind.Movie, Title: "My Neighbor Totoro", Year: 1988},
+		projection.LibraryItem{Ref: projection.Ref{Namespace: pcolNS, Name: "totoro-tales"}, Kind: mediakind.Series, Title: "Totoro Tales"},
 	))
 	body := get(t, srv, "/library/collections/members?itemType=movie&q=tot").Body.String()
 	assert.Contains(t, body, "My Neighbor Totoro")

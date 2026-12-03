@@ -22,7 +22,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui/mediakind"
 	"github.com/mediactl/clustarr/ui/projection"
@@ -30,7 +29,7 @@ import (
 
 func movie(title string, year int32, monitored bool, providerID string) projection.LibraryItem {
 	return projection.LibraryItem{
-		Ref:  types.NamespacedName{Namespace: "media", Name: fmt.Sprintf("%s-%d", title, year)},
+		Ref:  projection.Ref{Namespace: "media", Name: fmt.Sprintf("%s-%d", title, year)},
 		Kind: mediakind.Movie, Tab: projection.TabMovies,
 		Title: title, Year: year, Monitored: monitored, ProviderID: providerID,
 	}
@@ -95,7 +94,7 @@ func TestFindMatchesAProviderID(t *testing.T) {
 func TestFindMatchesAPrefixedProviderID(t *testing.T) {
 	item := func(kind mediakind.Kind, tab projection.Tab, title, providerID string) projection.LibraryItem {
 		return projection.LibraryItem{
-			Ref: types.NamespacedName{Namespace: "media", Name: title}, Kind: kind, Tab: tab,
+			Ref: projection.Ref{Namespace: "media", Name: title}, Kind: kind, Tab: tab,
 			Title: title, Monitored: true, ProviderID: providerID,
 		}
 	}

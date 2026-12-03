@@ -45,7 +45,7 @@ import (
 // after an add sees it.
 func liveUnmatchedServer(t *testing.T, c client.Client) *ui.Server {
 	t.Helper()
-	proj := projection.New(c, 5*time.Millisecond)
+	proj := projection.New(dataOf(t, c, "media"), "media", 5*time.Millisecond)
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	go func() { _ = proj.Run(ctx) }()

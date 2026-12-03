@@ -23,11 +23,9 @@ import (
 	"sort"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
 // DashboardRows caps each list the dashboard and the Activity pages show,
@@ -65,19 +63,19 @@ type TranscodeList struct {
 
 // TranscodeRow is one MediaFile's transcode.
 type TranscodeRow struct {
-	File    types.NamespacedName
+	File    Ref
 	Name    string // the file's base name
 	ItemURL string // the library page of the item it backs
-	Phase   catalogv1.TranscodePhase
+	Phase   string // the phase's word: "Running", "Queued", ...
 	Profile string
-	Class   catalogv1.TranscodeClass
+	Class   string
 	Plan    string // TranscodePlan.Describe, or empty
 	Reason  string
 	Message string
 	Since   time.Time
 	Percent int32 // a running transcode's progress, else -1
 
-	uid types.UID // for the progress read
+	uid string // for the progress read
 }
 
 // DownloadSummary is every grab entry by phase.
@@ -97,26 +95,27 @@ type DownloadList struct {
 	Total int
 }
 
-// buildDashboard counts files and rows into a Dashboard. progress, when
-// set, gives each listed running transcode its percent.
-func buildDashboard(ctx context.Context, files []*catalogv1.MediaFile, rows []DownloadRow, progress TranscodeProgressFunc) Dashboard {
+// buildDashboard summarises a round's files and grab rows in namespace ns:
+// the transcodes by phase (a running one's percent read through progress),
+// the grabs by phase, the subtitles and the markers.
+func buildDashboard(ctx context.Context, ns string, files []*pb.MediaFile, rows []DownloadRow, progress TranscodeProgressFunc) Dashboard {
 	var running, pending, failed, skipped []TranscodeRow
 	succeeded := 0
 	for _, mf := range files {
-		ts := mf.Status.Transcode
+		ts := mf.GetTranscode()
 		if ts == nil {
 			continue
 		}
-		switch ts.Phase {
-		case catalogv1.TranscodePhaseRunning, catalogv1.TranscodePhaseSwapping:
-			running = append(running, transcodeRow(mf, ts.StartedAt, ts.PlannedAt))
-		case catalogv1.TranscodePhasePending, catalogv1.TranscodePhasePlanned, catalogv1.TranscodePhaseQueued:
-			pending = append(pending, transcodeRow(mf, ts.PlannedAt, nil))
-		case catalogv1.TranscodePhaseFailed:
-			failed = append(failed, transcodeRow(mf, ts.FinishedAt, ts.PlannedAt))
-		case catalogv1.TranscodePhaseSkipped:
-			skipped = append(skipped, transcodeRow(mf, ts.FinishedAt, ts.PlannedAt))
-		case catalogv1.TranscodePhaseSucceeded:
+		switch ts.GetPhase() {
+		case pb.TranscodePhase_TRANSCODE_PHASE_RUNNING, pb.TranscodePhase_TRANSCODE_PHASE_SWAPPING:
+			running = append(running, transcodeRow(ns, mf, ts.GetStartedAt(), ts.GetPlannedAt()))
+		case pb.TranscodePhase_TRANSCODE_PHASE_PENDING, pb.TranscodePhase_TRANSCODE_PHASE_PLANNED, pb.TranscodePhase_TRANSCODE_PHASE_QUEUED:
+			pending = append(pending, transcodeRow(ns, mf, ts.GetPlannedAt()))
+		case pb.TranscodePhase_TRANSCODE_PHASE_FAILED:
+			failed = append(failed, transcodeRow(ns, mf, ts.GetFinishedAt(), ts.GetPlannedAt()))
+		case pb.TranscodePhase_TRANSCODE_PHASE_SKIPPED:
+			skipped = append(skipped, transcodeRow(ns, mf, ts.GetFinishedAt(), ts.GetPlannedAt()))
+		case pb.TranscodePhase_TRANSCODE_PHASE_SUCCEEDED:
 			succeeded++
 		}
 	}
@@ -130,25 +129,27 @@ func buildDashboard(ctx context.Context, files []*catalogv1.MediaFile, rows []Do
 	if progress != nil {
 		for i := range d.Transcodes.Running.Rows {
 			r := &d.Transcodes.Running.Rows[i]
-			if pct, ok, err := progress(ctx, r.uid); err == nil && ok {
+			pctx, cancel := context.WithTimeout(ctx, progressTimeout)
+			if pct, ok, err := progress(pctx, r.uid); err == nil && ok {
 				r.Percent = pct
 			}
+			cancel()
 		}
 	}
-
 	var active, waiting, broken, done []DownloadRow
 	for _, row := range rows {
-		switch row.Entry.Phase {
-		case commonv1.DownloadPhaseDownloading:
+		switch row.Entry.GetPhase() {
+		case pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING:
 			active = append(active, row)
-		case commonv1.DownloadPhasePending, commonv1.DownloadPhaseAssigned, commonv1.DownloadPhaseQueued, commonv1.DownloadPhasePaused:
+		case pb.DownloadPhase_DOWNLOAD_PHASE_PENDING, pb.DownloadPhase_DOWNLOAD_PHASE_ASSIGNED,
+			pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED, pb.DownloadPhase_DOWNLOAD_PHASE_PAUSED:
 			waiting = append(waiting, row)
-		case commonv1.DownloadPhaseFailed, commonv1.DownloadPhaseBlocklisted:
+		case pb.DownloadPhase_DOWNLOAD_PHASE_FAILED, pb.DownloadPhase_DOWNLOAD_PHASE_BLOCKLISTED:
 			broken = append(broken, row)
-		case commonv1.DownloadPhaseImported:
+		case pb.DownloadPhase_DOWNLOAD_PHASE_IMPORTED:
 			d.Downloads.Imported++
 			done = append(done, row)
-		case commonv1.DownloadPhaseCompleted, commonv1.DownloadPhaseSeeding, commonv1.DownloadPhaseRemoving:
+		case pb.DownloadPhase_DOWNLOAD_PHASE_COMPLETED, pb.DownloadPhase_DOWNLOAD_PHASE_SEEDING, pb.DownloadPhase_DOWNLOAD_PHASE_REMOVING:
 			done = append(done, row)
 		}
 	}
@@ -156,41 +157,48 @@ func buildDashboard(ctx context.Context, files []*catalogv1.MediaFile, rows []Do
 	d.Downloads.Pending = downloadList(waiting, oldestFirst, DashboardRows)
 	d.Downloads.Failed = downloadList(broken, newestFirst, DashboardRows)
 	d.Downloads.Completed = downloadList(done, newestFirst, DashboardRows)
-	d.Subtitles = buildSubtitles(files)
-	d.Markers = buildMarkers(files)
+	d.Subtitles = buildSubtitles(ns, files)
+	d.Markers = buildMarkers(ns, files)
 	return d
 }
+
+// progressTimeout bounds one transcode-progress read.
+const progressTimeout = 2 * time.Second
 
 const (
 	oldestFirst = false
 	newestFirst = true
 )
 
-// transcodeRow is mf's row, dated by the first of at that is set.
-func transcodeRow(mf *catalogv1.MediaFile, at ...*metav1.Time) TranscodeRow {
-	ts := mf.Status.Transcode
+// transcodeRow is one file's transcode as a row: since the first of at
+// that is set.
+func transcodeRow(ns string, mf *pb.MediaFile, at ...*timestamppb.Timestamp) TranscodeRow {
+	ts := mf.GetTranscode()
 	r := TranscodeRow{
-		File:    types.NamespacedName{Namespace: mf.Namespace, Name: mf.Name},
-		Name:    path.Base(mf.Spec.Path),
-		ItemURL: "/library/" + mf.Namespace + "/" + string(mf.Spec.MediaRef.Kind) + "/" + mf.Spec.MediaRef.Name,
-		Phase:   ts.Phase,
-		Profile: ts.Profile,
-		Class:   ts.Class,
-		Reason:  ts.Reason,
-		Message: ts.Message,
+		File:    Ref{Namespace: ns, Name: mf.GetId()},
+		Name:    path.Base(mf.GetPath()),
+		ItemURL: itemURL(ns, mf),
+		Phase:   Word(ts.GetPhase()),
+		Profile: ts.GetProfile(),
+		Class:   ts.GetClass(),
+		Plan:    ts.GetPlan(),
+		Reason:  ts.GetReason(),
+		Message: ts.GetMessage(),
 		Percent: -1,
-		uid:     mf.UID,
-	}
-	if ts.Plan != nil {
-		r.Plan = ts.Plan.Describe()
+		uid:     mf.GetUid(),
 	}
 	for _, t := range at {
-		if t != nil && !t.IsZero() {
-			r.Since = t.UTC()
+		if t != nil && !t.AsTime().IsZero() {
+			r.Since = t.AsTime().UTC()
 			break
 		}
 	}
 	return r
+}
+
+// itemURL is the library page of the item a file backs.
+func itemURL(ns string, mf *pb.MediaFile) string {
+	return "/library/" + ns + "/" + string(kindOf(mf.GetMedia().GetKind())) + "/" + mf.GetMedia().GetName()
 }
 
 // transcodeList sorts rows by Since and keeps the first keep.
@@ -208,7 +216,7 @@ func transcodeList(rows []TranscodeRow, newest bool, keep int) TranscodeList {
 // keep.
 func downloadList(rows []DownloadRow, newest bool, keep int) DownloadList {
 	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := rows[i].Entry.GrabbedAt.Time, rows[j].Entry.GrabbedAt.Time
+		a, b := rows[i].Entry.GetGrabbedAt().AsTime(), rows[j].Entry.GetGrabbedAt().AsTime()
 		if newest {
 			return a.After(b)
 		}

@@ -58,16 +58,16 @@ func tagWith(t *testing.T, body, attr string) string {
 func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
 	arrivalPoster := projection.ArtURL(mediakind.Movie, types.UID("arrival-uid"), catalogv1.ImageTypePoster, "arrival-digest")
 	arrival := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
+		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
 		QualityProfileRef: "hd-bluray-web", Poster: arrivalPoster,
 	}
 	heat := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
+		Ref: projection.Ref{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Heat", Year: 1995, Monitored: true, Phase: "Wanted",
 	}
 	alien := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "alien"}, Kind: mediakind.Movie,
+		Ref: projection.Ref{Namespace: "default", Name: "alien"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Alien", Year: 1979, Phase: "Unmonitored",
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
@@ -166,7 +166,7 @@ func TestLibraryStripeColourFollowsState(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			it := tc.item
-			it.Ref = types.NamespacedName{Namespace: "default", Name: "x"}
+			it.Ref = projection.Ref{Namespace: "default", Name: "x"}
 			it.Kind, it.Tab, it.Title = mediakind.Movie, projection.TabMovies, "X"
 			srv := ui.NewServer(t.Context(), ui.Options{
 				Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{it} },

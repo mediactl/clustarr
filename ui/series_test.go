@@ -149,7 +149,7 @@ func seriesFixtureBuild(t *testing.T, wrap func(client.Reader) client.Reader, wi
 		other,
 	).WithIndex(&catalogv1.Episode{}, ui.EpisodeSeriesRefField, ui.IndexEpisodeBySeriesRef).Build()
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
+		Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
 		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: true,
 	}
 	opts := ui.Options{
@@ -320,7 +320,7 @@ func seriesActionFixture(t *testing.T, withActions bool) (*ui.Server, client.Cli
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(series, episode).Build()
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
+		Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
 		Tab: projection.TabTV, Title: "Andor", QualityProfileRef: "web-1080p", Monitored: true,
 	}
 	opts := ui.Options{
@@ -433,7 +433,7 @@ func TestRefreshMetadataButtonPostsTheAnnotationAndRedirects(t *testing.T) {
 
 	// The generic detail page (a movie) carries the button too.
 	movie := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
+		Ref: projection.Ref{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Heat", Monitored: true,
 	}
 	plain := ui.NewServer(t.Context(), ui.Options{

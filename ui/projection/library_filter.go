@@ -22,8 +22,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 )
 
 // The library's custom filters (owner, 2026-11-10: "many more filtering
@@ -241,9 +239,9 @@ var libraryFields = []Field{
 		Key: "runtime", Label: "Runtime", Type: FieldNumber, Unit: "minutes", tabs: runtimeTabs,
 		number: positive(func(li LibraryItem) float64 { return float64(li.RuntimeMinutes) }),
 	},
-	{Key: "ratingTmdb", Label: "TMDB Rating", Type: FieldNumber, tabs: videoTabs, number: rating(catalogv1.RatingSourceTMDB)},
-	{Key: "ratingImdb", Label: "IMDb Rating", Type: FieldNumber, tabs: videoTabs, number: rating(catalogv1.RatingSourceIMDb)},
-	{Key: "ratingRt", Label: "Rotten Tomatoes", Type: FieldNumber, Unit: "%", tabs: movieTab, number: rating(catalogv1.RatingSourceRTCritic)},
+	{Key: "ratingTmdb", Label: "TMDB Rating", Type: FieldNumber, tabs: videoTabs, number: rating(ratingTMDB)},
+	{Key: "ratingImdb", Label: "IMDb Rating", Type: FieldNumber, tabs: videoTabs, number: rating(ratingIMDb)},
+	{Key: "ratingRt", Label: "Rotten Tomatoes", Type: FieldNumber, Unit: "%", tabs: movieTab, number: rating(ratingRTCritic)},
 	{
 		Key: "size", Label: "Size on Disk", Type: FieldNumber, Unit: "GB", tabs: videoTabs,
 		number: func(li LibraryItem) (float64, bool) { return float64(li.SizeBytes) / 1e9, true },
@@ -334,13 +332,21 @@ func positive(f func(LibraryItem) float64) func(LibraryItem) (float64, bool) {
 	}
 }
 
+// The rating sources the filters and sorts read, as the providers name
+// them.
+const (
+	ratingTMDB     = "tmdb"
+	ratingIMDb     = "imdb"
+	ratingRTCritic = "rottenTomatoesCritic"
+)
+
 // rating reads the item's rating from source on its own scale: out of 10
 // for TMDB and IMDb, a percentage for Rotten Tomatoes.
-func rating(source catalogv1.RatingSource) func(LibraryItem) (float64, bool) {
+func rating(source string) func(LibraryItem) (float64, bool) {
 	return func(li LibraryItem) (float64, bool) {
 		for _, r := range li.Ratings {
-			if r.Source == source {
-				return float64(r.ValueCentis) / 100, true
+			if r.GetSource() == source {
+				return float64(r.GetValueCentis()) / 100, true
 			}
 		}
 		return 0, false

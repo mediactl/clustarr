@@ -153,11 +153,11 @@ func musicFixture(t *testing.T) (*ui.Server, client.Client) {
 	).WithIndex(&catalogv1.Album{}, ui.AlbumArtistRefField, ui.IndexAlbumByArtistRef).Build()
 	items := []projection.LibraryItem{
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "led-zeppelin"}, Kind: mediakind.Artist,
+			Ref: projection.Ref{Namespace: "default", Name: "led-zeppelin"}, Kind: mediakind.Artist,
 			Tab: projection.TabMusic, Title: "Led Zeppelin", QualityProfileRef: "music-lossless", Monitored: true,
 		},
 		{
-			Ref: types.NamespacedName{Namespace: "default", Name: "pink-floyd"}, Kind: mediakind.Artist,
+			Ref: projection.Ref{Namespace: "default", Name: "pink-floyd"}, Kind: mediakind.Artist,
 			Tab: projection.TabMusic, Title: "Pink Floyd", QualityProfileRef: "music-lossless", Monitored: true, HasFile: true,
 			Poster: projection.ArtURL(mediakind.Artist, "pf-uid", catalogv1.ImageTypePoster, "pf-poster"),
 			ArtKey: projection.ArtKey(mediakind.Artist, "pf-uid", catalogv1.ImageTypePoster),

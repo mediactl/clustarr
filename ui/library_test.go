@@ -71,7 +71,7 @@ func TestLibraryPageRendersWithoutACluster(t *testing.T) {
 // copy.
 func TestLibraryPageRendersItemsWithDataAttributes(t *testing.T) {
 	item := projection.LibraryItem{
-		Ref:       types.NamespacedName{Namespace: "default", Name: "arrival"},
+		Ref:       projection.Ref{Namespace: "default", Name: "arrival"},
 		Kind:      mediakind.Movie,
 		Tab:       projection.TabMovies,
 		Title:     "Arrival",
@@ -104,7 +104,7 @@ func TestLibraryPageRendersItemsWithDataAttributes(t *testing.T) {
 func TestLibraryPageShowsAnUnevaluatedCutoffAsAWarning(t *testing.T) {
 	for _, phase := range []string{"CutoffUnevaluated", "CutoffUnmet"} {
 		item := projection.LibraryItem{
-			Ref:  types.NamespacedName{Namespace: "default", Name: "arrival"},
+			Ref:  projection.Ref{Namespace: "default", Name: "arrival"},
 			Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Arrival", Monitored: true, Phase: phase, HasFile: true,
 		}
 		srv := ui.NewServer(t.Context(), ui.Options{
@@ -125,7 +125,7 @@ func TestLibraryPageShowsAnUnevaluatedCutoffAsAWarning(t *testing.T) {
 func TestLibraryPageShowsTranscodedAsDone(t *testing.T) {
 	for _, phase := range []string{"Transcoded", "Imported"} {
 		item := projection.LibraryItem{
-			Ref:  types.NamespacedName{Namespace: "default", Name: "arrival"},
+			Ref:  projection.Ref{Namespace: "default", Name: "arrival"},
 			Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Arrival", Monitored: true, Phase: phase, HasFile: true,
 		}
 		srv := ui.NewServer(t.Context(), ui.Options{
@@ -152,7 +152,7 @@ func TestLibraryPageRescanIsEnabledOnlyForATabWithARootFolder(t *testing.T) {
 		Spec:       catalogv1.RootFolderSpec{Path: "/data/media/movies", Kind: catalogv1.RootFolderKindMovie},
 	}
 	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(rf).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: reader})
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Reader: reader, Namespace: "default"}, reader, "default"))
 
 	get := func(path string) string {
 		rec := httptest.NewRecorder()
@@ -173,7 +173,7 @@ func TestLibraryPageRescanIsEnabledOnlyForATabWithARootFolder(t *testing.T) {
 // appear here).
 func TestLibraryDetailPageRendersActionsAndAttributes(t *testing.T) {
 	item := projection.LibraryItem{
-		Ref:       types.NamespacedName{Namespace: "default", Name: "arrival"},
+		Ref:       projection.Ref{Namespace: "default", Name: "arrival"},
 		Kind:      mediakind.Movie,
 		Tab:       projection.TabMovies,
 		Title:     "Arrival",
@@ -383,7 +383,7 @@ func TestLibraryNavLinksOnEveryPage(t *testing.T) {
 // on a real timer.
 func TestLibraryEventsStreamReflectsAStatusChangeBetweenTicks(t *testing.T) {
 	wanted := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
+		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Monitored: true, Phase: "Wanted",
 	}
 	imported := wanted
@@ -455,13 +455,13 @@ func TestLibraryRedirectsToTheMoviesTabAndRefusesOtherTabs(t *testing.T) {
 
 func tabFixtures() (movie, series projection.LibraryItem) {
 	movie = projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
+		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Arrival", Year: 2016,
 		Poster:            projection.ArtURL(mediakind.Movie, "arrival-uid", catalogv1.ImageTypePoster, "arrival-digest"),
 		QualityProfileRef: "hd-bluray-web", Monitored: true, Phase: "Imported", HasFile: true,
 	}
 	series = projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
+		Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
 		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: false,
 	}
 	return movie, series

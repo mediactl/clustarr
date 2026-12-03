@@ -24,7 +24,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/mediakind"
@@ -54,7 +53,7 @@ func TestEveryItemPageOffersDelete(t *testing.T) {
 		{mediakind.Artist, projection.TabMusic, true},
 		{mediakind.Author, projection.TabBooks, true},
 	} {
-		item := projection.LibraryItem{Ref: types.NamespacedName{Namespace: "default", Name: "x"}, Kind: tc.kind, Tab: tc.tab, Title: "X", Monitored: true}
+		item := projection.LibraryItem{Ref: projection.Ref{Namespace: "default", Name: "x"}, Kind: tc.kind, Tab: tc.tab, Title: "X", Monitored: true}
 		body := detailPage(t, deleteServer(t, item), "/library/default/"+string(tc.kind)+"/x")
 		requireTag(t, body, `data-action="delete"`)
 		requireTag(t, body, `action="/library/default/`+string(tc.kind)+`/x/delete"`)
@@ -69,7 +68,7 @@ func TestEveryItemPageOffersDelete(t *testing.T) {
 
 func TestAPendingDeleteReadsDeletingAndAFailedOneOffersRetry(t *testing.T) {
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
+		Ref: projection.Ref{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Heat", DeleteMode: "files",
 	}
 	body := detailPage(t, deleteServer(t, item), "/library/default/movie/heat")
@@ -100,7 +99,7 @@ func TestDeleteDialogNamesTheFilesFolderWhenItDiffers(t *testing.T) {
 // and non-browser clients still reach the handler.
 func TestTheUIRefusesCrossSitePosts(t *testing.T) {
 	srv := deleteServer(t, projection.LibraryItem{
-		Ref:  types.NamespacedName{Namespace: "default", Name: "heat"},
+		Ref:  projection.Ref{Namespace: "default", Name: "heat"},
 		Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Heat",
 	})
 	send := func(site string) int {
@@ -121,7 +120,7 @@ func TestTheUIRefusesCrossSitePosts(t *testing.T) {
 // A pending or failed delete can be cancelled from the page.
 func TestAPendingOrFailedDeleteCanBeCancelled(t *testing.T) {
 	item := projection.LibraryItem{
-		Ref: types.NamespacedName{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
+		Ref: projection.Ref{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
 		Tab: projection.TabMovies, Title: "Heat", DeleteMode: "files",
 	}
 	body := detailPage(t, deleteServer(t, item), "/library/default/movie/heat")

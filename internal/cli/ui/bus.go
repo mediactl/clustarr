@@ -163,10 +163,10 @@ func buildBus(ctx context.Context, natsURL string) uiBus {
 	// A running transcode's percent (loop spec §7.7): the transcode
 	// worker's 1 Hz record, keyed "transcode.<mediafile-uid>" by
 	// events.TranscodeProgressKey, the builder the worker writes it under.
-	transcode := func(ctx context.Context, uid types.UID) (int32, bool, error) {
+	transcode := func(ctx context.Context, uid string) (int32, bool, error) {
 		ctx, cancel := context.WithTimeout(ctx, busReadTimeout)
 		defer cancel()
-		e, err := progressKV.Get(ctx, events.TranscodeProgressKey(string(uid)))
+		e, err := progressKV.Get(ctx, events.TranscodeProgressKey(uid))
 		if errors.Is(err, events.ErrKeyNotFound) {
 			return 0, false, nil
 		}

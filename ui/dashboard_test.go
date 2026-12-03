@@ -30,7 +30,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -51,14 +50,14 @@ func TestTheIndexIsTheDashboard(t *testing.T) {
 func dashboardFixture() projection.Dashboard {
 	row := func(name string, phase catalogv1.TranscodePhase) projection.TranscodeRow {
 		return projection.TranscodeRow{
-			File: types.NamespacedName{Namespace: "media", Name: name}, Name: name + ".mkv",
-			ItemURL: "/library/media/episode/" + name, Phase: phase, Message: "why " + name, Percent: -1,
+			File: projection.Ref{Namespace: "media", Name: name}, Name: name + ".mkv",
+			ItemURL: "/library/media/episode/" + name, Phase: string(phase), Message: "why " + name, Percent: -1,
 		}
 	}
 	grab := func(id string, phase commonv1.DownloadPhase) projection.DownloadRow {
 		return projection.DownloadRow{
 			Owner: schema.ItemRef{Namespace: "media", Name: "monster"}, OwnerKind: mediakind.Series,
-			Entry: catalogv1.DownloadEntry{ID: id, UID: "uid-" + id, Phase: phase, Release: catalogv1.DownloadRelease{Title: "Monster.S01E" + id}},
+			Entry: pbGrab(catalogv1.DownloadEntry{ID: id, UID: "uid-" + id, Phase: phase, Release: catalogv1.DownloadRelease{Title: "Monster.S01E" + id}}),
 		}
 	}
 	running := row("tenma", catalogv1.TranscodePhaseRunning)

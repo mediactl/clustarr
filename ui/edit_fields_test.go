@@ -172,8 +172,8 @@ func editFixture(t *testing.T) (*ui.Server, client.Client) {
 			file("andor-f1", "/data/tv/Andor/Season 01/Andor - S01E01.mkv", 3<<30), file("andor-f2", "/data/tv/Andor/Season 01/Andor - S01E02.mkv", 2<<30),
 		).Build()
 	items := []projection.LibraryItem{
-		{Ref: types.NamespacedName{Namespace: "default", Name: "andor"}, Kind: mediakind.Series, Tab: projection.TabTV, Title: "Andor", Monitored: true, QualityProfileRef: "hd"},
-		{Ref: types.NamespacedName{Namespace: "default", Name: "saga"}, Kind: mediakind.Comic, Tab: projection.TabComics, Title: "Saga", Monitored: true, QualityProfileRef: "cbz"},
+		{Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series, Tab: projection.TabTV, Title: "Andor", Monitored: true, QualityProfileRef: "hd"},
+		{Ref: projection.Ref{Namespace: "default", Name: "saga"}, Kind: mediakind.Comic, Tab: projection.TabComics, Title: "Saga", Monitored: true, QualityProfileRef: "cbz"},
 	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Reader: c, Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),

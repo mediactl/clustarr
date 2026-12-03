@@ -28,44 +28,33 @@ package projection
 
 import (
 	"context"
-	"fmt"
-	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
-	toolscache "k8s.io/client-go/tools/cache"
-	"sigs.k8s.io/controller-runtime/pkg/cache"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/dataclient"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/pkg/pipeline"
+	"github.com/mediactl/clustarr/ui/mirror"
 )
 
 // DefaultInterval is how often a Projection recomputes when cmd/clustarr
 // does not choose its own.
 const DefaultInterval = 5 * time.Second
 
-// Projection computes the ui's pages over a client.Reader on a fixed
-// interval, in one list round (ruling R4): the items' []pipeline.Entry, from
-// which the Library page's rows are built, the grab entries read off the
-// same items (one DownloadRow per entry, ADR-0019 §6.12) and the Dashboard
-// and Activity pages' summary. It broadcasts the Library page's
-// []LibraryItem to every current [SubscribeLibrary]r, the Unmatched page's
-// []UnmatchedEntry to every current [SubscribeUnmatched]r and the Import
-// Lists page's []ImportListEntry to every current [SubscribeImportLists]r,
-// so every stream comes from the one round rather than each running its
-// own. The pipeline and downloads streams went with the pipeline page
-// (owner, 2026-11-10: the Activity group).
+// Projection computes the ui's whole-catalogue pages from its mirror of the
+// data service (ADR-0028, the design's §6 item 4: list-and-watch in the
+// ui, so the manager lists once and streams the changes): the Library
+// page's []LibraryItem, the grab rows read off the items (one DownloadRow
+// per entry, ADR-0019 §6.12), the Unmatched page's []UnmatchedEntry, the
+// Import Lists page's []ImportListEntry and the Dashboard and Activity
+// pages' summary, in one round (ruling R4). It broadcasts the library,
+// unmatched and import-list slices to every current subscriber, so every
+// stream comes from the one round rather than each running its own.
 type Projection struct {
-	reader   client.Reader
-	interval time.Duration
-	// history is how many settled pipeline entries a round keeps
-	// (pipeline.Trim); WithPipelineHistory sets it.
-	history int
+	mirror    *mirror.Mirror
+	namespace string
+	interval  time.Duration
 	// progress reads a running transcode's percent; WithTranscodeProgress
 	// sets it, and nil renders none.
 	progress TranscodeProgressFunc
@@ -73,19 +62,18 @@ type Projection struct {
 	// projected is set once the first round has completed; see Projected.
 	projected atomic.Bool
 
-	// tracked is set once every kind a round lists has an event handler on
-	// the reader's informers (watchChanges): from then on dirty is true only
-	// when something changed since the last round began. An untracked
-	// reader -- a raw or fake client -- is always dirty, as every round was.
-	tracked atomic.Bool
-	dirty   atomic.Bool
+	// dirty is set by every change the mirror applies: a watched mirror
+	// projects a round only when something changed since the last began.
+	// An unwatched one is always dirty, and each round lists again.
+	dirty atomic.Bool
 	// round serialises rounds -- Run's ticks and a page read's on-demand
 	// refresh -- and lastRound is when the newest completed one began.
 	round     sync.Mutex
 	lastRound atomic.Int64 // unix nanoseconds
+	// rounds counts the completed rounds.
+	rounds atomic.Int64
 
 	mu             sync.Mutex
-	entries        []pipeline.Entry
 	downloads      []DownloadRow
 	library        []LibraryItem
 	unmatched      []UnmatchedEntry
@@ -96,20 +84,30 @@ type Projection struct {
 	importListSubs map[chan []ImportListEntry]struct{}
 }
 
-// New builds a Projection over r, recomputed every interval once [Run] is
-// called. r may be nil -- see ui.Options.Reader's own doc comment -- in
-// which case every tick yields no rows rather than reaching for a client
-// that does not exist; [Entries] and the Subscribe* streams stay legal to call,
-// they just never see any rows. Nothing here starts anything; call [Run] to
-// begin projecting.
-func New(r client.Reader, interval time.Duration, opts ...Option) *Projection {
+// The kinds the projection's mirror holds: the items, their files, the
+// scans' unmatched files, the import lists and the root folders (a series
+// under an anime root is carded on Anime, a folder is added as its root's
+// kind).
+var mirrored = []mirror.Kind{
+	mirror.Movies, mirror.Series, mirror.Episodes, mirror.Artists, mirror.Albums, mirror.Authors,
+	mirror.Books, mirror.Audiobooks, mirror.Comics, mirror.Issues, mirror.Files,
+	mirror.LibraryScans, mirror.ImportLists, mirror.RootFolders,
+}
+
+// New builds a Projection over the data service c serves in namespace,
+// recomputed every interval once [Run] is called. c may be nil -- a ui
+// with no data service -- and then every round yields no rows. Nothing
+// here starts anything; call [Run] to begin projecting.
+func New(c *dataclient.Client, namespace string, interval time.Duration, opts ...Option) *Projection {
 	p := &Projection{
-		reader:         r,
+		namespace:      namespace,
 		interval:       interval,
-		history:        DefaultPipelineHistory,
 		librarySubs:    make(map[chan []LibraryItem]struct{}),
 		unmatchedSubs:  make(map[chan []UnmatchedEntry]struct{}),
 		importListSubs: make(map[chan []ImportListEntry]struct{}),
+	}
+	if c != nil {
+		p.mirror = mirror.New(c, func() { p.dirty.Store(true) }, mirrored...)
 	}
 	for _, o := range opts {
 		o(p)
@@ -117,24 +115,13 @@ func New(r client.Reader, interval time.Duration, opts ...Option) *Projection {
 	return p
 }
 
-// DefaultPipelineHistory is how many results the pipeline page keeps
-// beside its in-flight entries: two pages at paging.DefaultPer. The page
-// is for what is happening and what just finished; the history stream is
-// the record.
-const DefaultPipelineHistory = 100
-
 // Option configures a Projection.
 type Option func(*Projection)
 
-// WithPipelineHistory keeps the n newest settled pipeline entries
-// (pipeline.Trim); 0 keeps in-flight entries only.
-func WithPipelineHistory(n int) Option {
-	return func(p *Projection) { p.history = n }
-}
-
-// TranscodeProgressFunc reads a MediaFile's running transcode progress from
-// clustarr-progress (internal/cli/ui binds it over the ui's read-only bus).
-type TranscodeProgressFunc func(ctx context.Context, mediaFile types.UID) (percent int32, ok bool, err error)
+// TranscodeProgressFunc reads a file's running transcode progress, by the
+// file's uid, from clustarr-progress (internal/cli/ui binds it over the
+// ui's read-only bus).
+type TranscodeProgressFunc func(ctx context.Context, fileUID string) (percent int32, ok bool, err error)
 
 // WithTranscodeProgress gives running transcodes their percent.
 func WithTranscodeProgress(f TranscodeProgressFunc) Option {
@@ -148,7 +135,9 @@ func WithTranscodeProgress(f TranscodeProgressFunc) Option {
 // previous snapshot keeps serving -- rather than tearing down every open
 // page on one transient cluster hiccup; Run itself only stops via ctx.
 func (p *Projection) Run(ctx context.Context) error {
-	p.watchChanges(ctx)
+	if p.mirror != nil {
+		go func() { _ = p.mirror.Run(ctx) }()
+	}
 	p.tick(ctx)
 
 	ticker := time.NewTicker(p.interval)
@@ -195,8 +184,10 @@ func (p *Projection) refresh(ctx context.Context) {
 }
 
 // isDirty reports whether a round could see something the last one did
-// not: always for an untracked reader.
-func (p *Projection) isDirty() bool { return !p.tracked.Load() || p.dirty.Load() }
+// not: always while the mirror is not watched.
+func (p *Projection) isDirty() bool {
+	return p.mirror == nil || !p.mirror.Watched() || p.dirty.Load()
+}
 
 func (p *Projection) hasSubscribers() bool {
 	p.mu.Lock()
@@ -222,18 +213,18 @@ func (p *Projection) runRound(ctx context.Context, due func() bool) {
 	}
 	started := time.Now()
 	p.dirty.Store(false)
-	entries, downloads, library, unmatched, importLists, dashboard, err := p.project(ctx)
+	downloads, library, unmatched, importLists, dashboard, err := p.project(ctx)
 	if err != nil {
 		p.dirty.Store(true)
-		logging.FromContext(ctx).Error("compute pipeline projection", "err", err)
+		logging.FromContext(ctx).Error("compute the projection", "err", err)
 		return
 	}
 	p.lastRound.Store(started.UnixNano())
+	p.rounds.Add(1)
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	defer p.projected.Store(true)
-	p.entries = entries
 	p.downloads = downloads
 	p.library = library
 	p.unmatched = unmatched
@@ -284,24 +275,12 @@ func publish[T any](ch chan T, v T) {
 	}
 }
 
-// Entries returns the most recently computed projection. It never blocks on
-// the cluster: [Run] populates it in the background, and a Projection that
-// has not ticked yet (or was built over a nil Reader) returns nil, which
-// every caller here -- ui.Server among them -- already treats the same as
-// "no rows". Over the ui's cache a read may first project a change the
-// ticks left for it (see refresh): from memory, never from the cluster.
-// The other accessors below do the same.
-func (p *Projection) Entries(ctx context.Context) []pipeline.Entry {
-	p.refresh(ctx)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.entries
-}
-
-// Downloads returns the most recently computed grab rows -- the analogue
-// of [Entries] for the Downloads page, for the same reasons: it never blocks on
-// the cluster, and a Projection that has not ticked yet (or was built over
-// a nil Reader) returns nil.
+// Downloads returns the most recently computed grab rows. It never blocks
+// on the data service: [Run] populates it in the background, and a
+// Projection that has not ticked yet (or has no data service) returns nil,
+// which every caller treats as "no rows". A read may first project a change
+// the ticks left for it (see refresh), from the mirror. The other accessors
+// below do the same.
 func (p *Projection) Downloads(ctx context.Context) []DownloadRow {
 	p.refresh(ctx)
 	p.mu.Lock()
@@ -311,7 +290,7 @@ func (p *Projection) Downloads(ctx context.Context) []DownloadRow {
 
 // Dashboard returns the most recently computed dashboard summary: every
 // MediaFile's transcode and every grab entry's download, counted by state
-// (buildDashboard). Like [Entries] it never blocks on the cluster.
+// (buildDashboard). Like [Downloads] it never blocks on the data service.
 func (p *Projection) Dashboard(ctx context.Context) Dashboard {
 	p.refresh(ctx)
 	p.mu.Lock()
@@ -320,9 +299,9 @@ func (p *Projection) Dashboard(ctx context.Context) Dashboard {
 }
 
 // Library returns the most recently computed library slice -- the Task
-// G3-3 analogue of [Entries] for the Library page, for the same reasons: it
-// never blocks on the cluster, and a Projection that has not ticked yet (or
-// was built over a nil Reader) returns nil.
+// G3-3 analogue of [Downloads] for the Library page, for the same reasons: it
+// never blocks on the data service, and a Projection that has not ticked yet (or
+// was built over no data service) returns nil.
 func (p *Projection) Library(ctx context.Context) []LibraryItem {
 	p.refresh(ctx)
 	p.mu.Lock()
@@ -331,9 +310,9 @@ func (p *Projection) Library(ctx context.Context) []LibraryItem {
 }
 
 // Unmatched returns the most recently computed unmatched-files slice -- the
-// Task G3-3 analogue of [Entries] for the Unmatched page, for the same
-// reasons: it never blocks on the cluster, and a Projection that has not
-// ticked yet (or was built over a nil Reader) returns nil.
+// Task G3-3 analogue of [Downloads] for the Unmatched page, for the same
+// reasons: it never blocks on the data service, and a Projection that has not
+// ticked yet (or was built over no data service) returns nil.
 func (p *Projection) Unmatched(ctx context.Context) []UnmatchedEntry {
 	p.refresh(ctx)
 	p.mu.Lock()
@@ -342,9 +321,9 @@ func (p *Projection) Unmatched(ctx context.Context) []UnmatchedEntry {
 }
 
 // ImportLists returns the most recently computed import-list slice -- the
-// Task G3-4 analogue of [Entries] for the Import Lists page, for the same
-// reasons: it never blocks on the cluster, and a Projection that has not
-// ticked yet (or was built over a nil Reader) returns nil.
+// Task G3-4 analogue of [Downloads] for the Import Lists page, for the same
+// reasons: it never blocks on the data service, and a Projection that has not
+// ticked yet (or was built over no data service) returns nil.
 func (p *Projection) ImportLists(ctx context.Context) []ImportListEntry {
 	p.refresh(ctx)
 	p.mu.Lock()
@@ -424,251 +403,37 @@ func (p *Projection) SubscribeImportLists() (<-chan []ImportListEntry, func()) {
 	return ch, unsubscribe
 }
 
-// informerSource is what the ui's reader -- ui.NewClusterReader's
-// informer-backed cache, handed over as a client.Reader -- offers beyond
-// reads: an informer per kind to hang a change handler on. Registering one
-// writes nothing.
-type informerSource interface {
-	GetInformer(ctx context.Context, obj client.Object, opts ...cache.InformerGetOption) (cache.Informer, error)
-}
-
-// viewSource is what the ui's reader offers for the library kinds, which
-// no cache holds: the view's change hook, which runs once per window of
-// changes it has applied (pkg/library/libview).
-type viewSource interface {
-	Holds(obj runtime.Object) bool
-	OnChange(fn func())
-}
-
-// watchedKinds is every kind a round lists (listItems, buildRelatedIndex,
-// listLibraryScans, listImportLists, and the RootFolders a Series' tab is
-// told by); a change to any of them marks the projection dirty. TestEveryListedKindIsWatched holds the two together.
-func watchedKinds() []client.Object {
-	return []client.Object{
-		&catalogv1.Movie{}, &catalogv1.Series{}, &catalogv1.Episode{},
-		&catalogv1.Album{}, &catalogv1.Artist{}, &catalogv1.Author{},
-		&catalogv1.Book{}, &catalogv1.Audiobook{}, &catalogv1.Comic{}, &catalogv1.Issue{},
-		&catalogv1.MediaFile{}, &catalogv1.Search{},
-		&catalogv1.LibraryScan{}, &catalogv1.ImportList{}, &catalogv1.RootFolder{},
+// project computes one round from the mirror: the grab rows, the library's
+// cards, the unmatched files, the import lists and the dashboard. An
+// unwatched mirror is listed first; with no data service the round has no
+// rows.
+func (p *Projection) project(ctx context.Context) ([]DownloadRow, []LibraryItem, []UnmatchedEntry, []ImportListEntry, Dashboard, error) {
+	m := p.mirror
+	if m == nil {
+		return nil, nil, nil, nil, Dashboard{}, nil
 	}
-}
-
-// watchChanges hangs a handler that marks the projection dirty on the
-// informer of every custom resource kind a round lists, when the reader has
-// informers, and on the view's changes for the library kinds.
-// Registered before the first round, so no change after it is missed (an
-// informer's initial list arrives as adds and marks it too). Any failure
-// leaves the projection untracked -- always dirty, every tick with a
-// subscriber a round, as before -- rather than trusting a partial watch.
-func (p *Projection) watchChanges(ctx context.Context) {
-	src, ok := p.reader.(informerSource)
-	if !ok {
-		return
-	}
-	mark := func() { p.dirty.Store(true) }
-	handler := toolscache.ResourceEventHandlerFuncs{
-		AddFunc:    func(any) { mark() },
-		UpdateFunc: func(any, any) { mark() },
-		DeleteFunc: func(any) { mark() },
-	}
-	view, hasView := p.reader.(viewSource)
-	if hasView {
-		// The library kinds' changes, once per window the view applies.
-		view.OnChange(mark)
-	}
-	for _, obj := range watchedKinds() {
-		if hasView && view.Holds(obj) {
-			continue
-		}
-		// Not blocking on the sync: the first round's Lists wait for it.
-		inf, err := src.GetInformer(ctx, obj, cache.BlockUntilSynced(false))
-		if err == nil {
-			_, err = inf.AddEventHandler(handler)
-		}
-		if err != nil {
-			logging.FromContext(ctx).Error("watch for projection changes; projecting every tick instead",
-				"kind", fmt.Sprintf("%T", obj), "err", err)
-			return
+	if !m.Watched() {
+		if err := m.Refresh(ctx); err != nil {
+			return nil, nil, nil, nil, Dashboard{}, err
 		}
 	}
-	p.dirty.Store(true)
-	p.tracked.Store(true)
+	all := mirror.All[*pb.MediaFile](m, mirror.Files)
+	files := indexFiles(all)
+	animeRoots := map[string]bool{}
+	for _, rf := range mirror.All[*pb.RootFolder](m, mirror.RootFolders) {
+		if AnimeRootOf(rf) {
+			animeRoots[rf.GetId()] = true
+		}
+	}
+	downloads := rowsOf(m, p.namespace)
+	library := libraryOf(m, p.namespace, files, animeRoots)
+	unmatched := unmatchedOf(m, p.namespace)
+	importLists := importListsOf(m, p.namespace)
+	dashboard := buildDashboard(ctx, p.namespace, all, downloads, p.progress)
+	return downloads, library, unmatched, importLists, dashboard, nil
 }
 
-// listOpts is every round's List options. client.UnsafeDisableDeepCopy
-// hands back the informer cache's own objects (a raw or fake client
-// ignores it and copies as before): a round only reads them, and nothing
-// it publishes writes through them -- LibraryItem and pipeline.Entry are
-// plain values; the DownloadRow, UnmatchedEntry and ImportListEntry slices a
-// stream or page renders share the cache's nested slices and pointers,
-// which no renderer modifies (sorts reorder the round's own slices, never
-// an object's fields). The objects of one round used to be a deep copy of
-// the whole library every five seconds.
-var listOpts = []client.ListOption{client.UnsafeDisableDeepCopy}
-
-// project lists every catalog kind pkg/pipeline's describeItem handles plus
-// everything index.go's buildRelatedIndex needs, then calls pipeline.Project
-// once per catalog item. It also returns the Downloads page's rows, read
-// off the same items' grab entries (ruling R4: no List call for the
-// downloads stream), the Library page's []LibraryItem derived from the same items and
-// entries (Task G3-3, again no second List call), the Unmatched page's
-// []UnmatchedEntry from one additional LibraryScan List call, and the
-// Import Lists page's []ImportListEntry from one additional ImportList List
-// call (Task G3-4) -- each the one new List its own task added to the
-// shared round, rather than a ticker of its own. A nil reader (no cluster
-// configured) yields no rows without listing anything.
-func (p *Projection) project(
-	ctx context.Context,
-) ([]pipeline.Entry, []DownloadRow, []LibraryItem, []UnmatchedEntry, []ImportListEntry, Dashboard, error) {
-	if p.reader == nil {
-		return nil, nil, nil, nil, nil, Dashboard{}, nil
-	}
-
-	idx, err := buildRelatedIndex(ctx, p.reader, listOpts...)
-	if err != nil {
-		return nil, nil, nil, nil, nil, Dashboard{}, err
-	}
-	idx.progress = p.progress
-
-	items, err := p.listItems(ctx)
-	if err != nil {
-		return nil, nil, nil, nil, nil, Dashboard{}, err
-	}
-
-	grabs := buildEntryIndex(items)
-	entries := make([]pipeline.Entry, 0, len(items))
-	for _, item := range items {
-		related := idx.Related(ctx, item)
-		related.Entries = grabs.entriesFor(item)
-		entries = append(entries, pipeline.Project(item, related))
-	}
-
-	var folders catalogv1.RootFolderList
-	if err := p.reader.List(ctx, &folders, listOpts...); err != nil {
-		return nil, nil, nil, nil, nil, Dashboard{}, err
-	}
-	library := buildLibraryItems(items, entries, idx.fileOf, AnimeRoots(folders.Items))
-
-	// Stages are evaluated in reverse-completion order internally
-	// (pipeline.Project's own doc comment); the page itself sorts rows
-	// newest-first by when each entered its current stage, so whatever just
-	// moved is at the top.
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Since.After(entries[j].Since) })
-	// Then only the in-flight entries and the newest results
-	// (--pipeline-history): one entry per catalog item was ~16,000 rows.
-	entries = pipeline.Trim(entries, p.history)
-
-	// One row per grab entry, sorted by entry id: a stable render across
-	// successive SSE frames.
-	downloads := grabs.rows(items)
-
-	scans, err := listLibraryScans(ctx, p.reader, listOpts...)
-	if err != nil {
-		return nil, nil, nil, nil, nil, Dashboard{}, err
-	}
-	unmatched := unmatchedFromScans(ctx, p.reader, scans, items)
-
-	lists, err := listImportLists(ctx, p.reader, listOpts...)
-	if err != nil {
-		return nil, nil, nil, nil, nil, Dashboard{}, err
-	}
-	importLists := buildImportListEntries(lists)
-
-	files := make([]*catalogv1.MediaFile, 0, len(idx.byName))
-	for _, mf := range idx.byName {
-		files = append(files, mf)
-	}
-	dashboard := buildDashboard(ctx, files, downloads, p.progress)
-
-	return entries, downloads, library, unmatched, importLists, dashboard, nil
-}
-
-// listItems lists the ten catalog kinds pkg/pipeline/project.go's
-// describeItem type-switches over (Movie, Series, Episode, Album, Artist,
-// Author, Book, Audiobook, Comic, Issue) and returns every item as a
-// client.Object, so project can hand each one straight to pipeline.Project.
-func (p *Projection) listItems(ctx context.Context) ([]client.Object, error) {
-	var items []client.Object
-
-	var movies catalogv1.MovieList
-	if err := p.reader.List(ctx, &movies, listOpts...); err != nil {
-		return nil, fmt.Errorf("projection: list movies: %w", err)
-	}
-	for i := range movies.Items {
-		items = append(items, &movies.Items[i])
-	}
-
-	var series catalogv1.SeriesList
-	if err := p.reader.List(ctx, &series, listOpts...); err != nil {
-		return nil, fmt.Errorf("projection: list series: %w", err)
-	}
-	for i := range series.Items {
-		items = append(items, &series.Items[i])
-	}
-
-	var episodes catalogv1.EpisodeList
-	if err := p.reader.List(ctx, &episodes, listOpts...); err != nil {
-		return nil, fmt.Errorf("projection: list episodes: %w", err)
-	}
-	for i := range episodes.Items {
-		items = append(items, &episodes.Items[i])
-	}
-
-	var albums catalogv1.AlbumList
-	if err := p.reader.List(ctx, &albums, listOpts...); err != nil {
-		return nil, fmt.Errorf("projection: list albums: %w", err)
-	}
-	for i := range albums.Items {
-		items = append(items, &albums.Items[i])
-	}
-
-	var artists catalogv1.ArtistList
-	if err := p.reader.List(ctx, &artists, listOpts...); err != nil {
-		return nil, fmt.Errorf("projection: list artists: %w", err)
-	}
-	for i := range artists.Items {
-		items = append(items, &artists.Items[i])
-	}
-
-	var authors catalogv1.AuthorList
-	if err := p.reader.List(ctx, &authors, listOpts...); err != nil {
-		return nil, fmt.Errorf("projection: list authors: %w", err)
-	}
-	for i := range authors.Items {
-		items = append(items, &authors.Items[i])
-	}
-
-	var books catalogv1.BookList
-	if err := p.reader.List(ctx, &books, listOpts...); err != nil {
-		return nil, fmt.Errorf("projection: list books: %w", err)
-	}
-	for i := range books.Items {
-		items = append(items, &books.Items[i])
-	}
-
-	var audiobooks catalogv1.AudiobookList
-	if err := p.reader.List(ctx, &audiobooks, listOpts...); err != nil {
-		return nil, fmt.Errorf("projection: list audiobooks: %w", err)
-	}
-	for i := range audiobooks.Items {
-		items = append(items, &audiobooks.Items[i])
-	}
-
-	var comics catalogv1.ComicList
-	if err := p.reader.List(ctx, &comics, listOpts...); err != nil {
-		return nil, fmt.Errorf("projection: list comics: %w", err)
-	}
-	for i := range comics.Items {
-		items = append(items, &comics.Items[i])
-	}
-
-	var issues catalogv1.IssueList
-	if err := p.reader.List(ctx, &issues, listOpts...); err != nil {
-		return nil, fmt.Errorf("projection: list issues: %w", err)
-	}
-	for i := range issues.Items {
-		items = append(items, &issues.Items[i])
-	}
-
-	return items, nil
-}
+// Mirror is the projection's mirror of the data service, nil without one:
+// what a page that reads the whole catalogue (the Downloads page's rows)
+// reads too.
+func (p *Projection) Mirror() *mirror.Mirror { return p.mirror }

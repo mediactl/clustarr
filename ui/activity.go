@@ -60,7 +60,7 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if v.Section == "downloads" {
-		v.Clients = s.downloadClients(r.Context())
+		v.Clients = s.listDownloadClients(r.Context())
 	}
 	// Not preloadable: the sub-menu's rows are fetched and kept by the page
 	// (ui/static/navcache.js), as the Library's are.
