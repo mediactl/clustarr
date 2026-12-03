@@ -68,7 +68,7 @@ func (s iptvChannelService) CreateIptvChannel(ctx context.Context, req *pb.Creat
 	// A channel a person adds says who made it; the lineup's own are the
 	// lineup's to remove, and this is never one of those.
 	obj.SetLabels(map[string]string{clustarrv1.LabelOrigin: origin(ctx)})
-	if err := s.create(ctx, iptvChannels.GVK, obj); err != nil {
+	if err := s.createChecked(ctx, iptvChannels.GVK, obj, req.GetValidateOnly()); err != nil {
 		return nil, refusal(err)
 	}
 	return iptvChannels.Message(obj), nil

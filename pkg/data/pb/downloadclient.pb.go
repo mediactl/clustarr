@@ -1674,8 +1674,11 @@ type CreateDownloadClientRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// download_client carries its id and its settings; its state is ignored.
 	DownloadClient *DownloadClient `protobuf:"bytes,1,opt,name=download_client,json=downloadClient,proto3" json:"download_client,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateDownloadClientRequest) Reset() {
@@ -1715,6 +1718,13 @@ func (x *CreateDownloadClientRequest) GetDownloadClient() *DownloadClient {
 	return nil
 }
 
+func (x *CreateDownloadClientRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
+}
+
 type UpdateDownloadClientRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// download_client names it by its id and carries its settings: a setting left out
@@ -1724,7 +1734,10 @@ type UpdateDownloadClientRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1771,6 +1784,13 @@ func (x *UpdateDownloadClientRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateDownloadClientRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteDownloadClientRequest struct {
@@ -2044,13 +2064,15 @@ const file_clustarr_v1_downloadclient_proto_rawDesc = "" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\"\x8d\x01\n" +
 	"\x1bListDownloadClientsResponse\x12F\n" +
 	"\x10download_clients\x18\x01 \x03(\v2\x1b.clustarr.v1.DownloadClientR\x0fdownloadClients\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"c\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x88\x01\n" +
 	"\x1bCreateDownloadClientRequest\x12D\n" +
-	"\x0fdownload_client\x18\x01 \x01(\v2\x1b.clustarr.v1.DownloadClientR\x0edownloadClient\"\xa0\x01\n" +
+	"\x0fdownload_client\x18\x01 \x01(\v2\x1b.clustarr.v1.DownloadClientR\x0edownloadClient\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"\xc5\x01\n" +
 	"\x1bUpdateDownloadClientRequest\x12D\n" +
 	"\x0fdownload_client\x18\x01 \x01(\v2\x1b.clustarr.v1.DownloadClientR\x0edownloadClient\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"-\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\"-\n" +
 	"\x1bDeleteDownloadClientRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1e\n" +
 	"\x1cDeleteDownloadClientResponse*`\n" +

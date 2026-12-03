@@ -51,11 +51,11 @@ func (s importListService) ListImportLists(ctx context.Context, req *pb.ListImpo
 }
 
 func (s importListService) CreateImportList(ctx context.Context, req *pb.CreateImportListRequest) (*pb.ImportList, error) {
-	return importLists.create(ctx, s.Server, req.GetImportList())
+	return importLists.createChecked(ctx, s.Server, req.GetImportList(), req.GetValidateOnly())
 }
 
 func (s importListService) UpdateImportList(ctx context.Context, req *pb.UpdateImportListRequest) (*pb.ImportList, error) {
-	return importLists.update(ctx, s.Server, req.GetImportList(), req.GetUpdateMask().GetPaths())
+	return importLists.updateChecked(ctx, s.Server, req.GetImportList(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s importListService) DeleteImportList(ctx context.Context, req *pb.DeleteImportListRequest) (*pb.DeleteImportListResponse, error) {

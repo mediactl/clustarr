@@ -3138,7 +3138,10 @@ func (x *ListIptvProvidersResponse) GetNextPageToken() string {
 type CreateIptvProviderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// iptv_provider carries its id and its settings; its state is ignored.
-	IptvProvider  *IptvProvider `protobuf:"bytes,1,opt,name=iptv_provider,json=iptvProvider,proto3" json:"iptv_provider,omitempty"`
+	IptvProvider *IptvProvider `protobuf:"bytes,1,opt,name=iptv_provider,json=iptvProvider,proto3" json:"iptv_provider,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3180,6 +3183,13 @@ func (x *CreateIptvProviderRequest) GetIptvProvider() *IptvProvider {
 	return nil
 }
 
+func (x *CreateIptvProviderRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
+}
+
 type UpdateIptvProviderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// iptv_provider names it by its id and carries its settings: a setting left out
@@ -3189,7 +3199,10 @@ type UpdateIptvProviderRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3236,6 +3249,13 @@ func (x *UpdateIptvProviderRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateIptvProviderRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteIptvProviderRequest struct {
@@ -3589,7 +3609,10 @@ type UpdateIptvChannelRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3636,6 +3659,13 @@ func (x *UpdateIptvChannelRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateIptvChannelRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteIptvChannelRequest struct {
@@ -3719,8 +3749,11 @@ func (*DeleteIptvChannelResponse) Descriptor() ([]byte, []int) {
 }
 
 type CreateIptvChannelRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	IptvChannel   *IptvChannel           `protobuf:"bytes,1,opt,name=iptv_channel,json=iptvChannel,proto3" json:"iptv_channel,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	IptvChannel *IptvChannel           `protobuf:"bytes,1,opt,name=iptv_channel,json=iptvChannel,proto3" json:"iptv_channel,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3760,6 +3793,13 @@ func (x *CreateIptvChannelRequest) GetIptvChannel() *IptvChannel {
 		return x.IptvChannel
 	}
 	return nil
+}
+
+func (x *CreateIptvChannelRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 var File_clustarr_v1_livetv_proto protoreflect.FileDescriptor
@@ -4070,13 +4110,15 @@ const file_clustarr_v1_livetv_proto_rawDesc = "" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\"\x85\x01\n" +
 	"\x19ListIptvProvidersResponse\x12@\n" +
 	"\x0eiptv_providers\x18\x01 \x03(\v2\x19.clustarr.v1.IptvProviderR\riptvProviders\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"[\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x80\x01\n" +
 	"\x19CreateIptvProviderRequest\x12>\n" +
-	"\riptv_provider\x18\x01 \x01(\v2\x19.clustarr.v1.IptvProviderR\fiptvProvider\"\x98\x01\n" +
+	"\riptv_provider\x18\x01 \x01(\v2\x19.clustarr.v1.IptvProviderR\fiptvProvider\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"\xbd\x01\n" +
 	"\x19UpdateIptvProviderRequest\x12>\n" +
 	"\riptv_provider\x18\x01 \x01(\v2\x19.clustarr.v1.IptvProviderR\fiptvProvider\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"+\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\"+\n" +
 	"\x19DeleteIptvProviderRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1c\n" +
 	"\x1aDeleteIptvProviderResponse\",\n" +
@@ -4095,16 +4137,18 @@ const file_clustarr_v1_livetv_proto_rawDesc = "" +
 	"\bcategory\x18\x04 \x01(\tR\bcategory\"\x81\x01\n" +
 	"\x18ListIptvChannelsResponse\x12=\n" +
 	"\riptv_channels\x18\x01 \x03(\v2\x18.clustarr.v1.IptvChannelR\fiptvChannels\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x94\x01\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xb9\x01\n" +
 	"\x18UpdateIptvChannelRequest\x12;\n" +
 	"\fiptv_channel\x18\x01 \x01(\v2\x18.clustarr.v1.IptvChannelR\viptvChannel\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"*\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\"*\n" +
 	"\x18DeleteIptvChannelRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1b\n" +
-	"\x19DeleteIptvChannelResponse\"W\n" +
+	"\x19DeleteIptvChannelResponse\"|\n" +
 	"\x18CreateIptvChannelRequest\x12;\n" +
-	"\fiptv_channel\x18\x01 \x01(\v2\x18.clustarr.v1.IptvChannelR\viptvChannel*}\n" +
+	"\fiptv_channel\x18\x01 \x01(\v2\x18.clustarr.v1.IptvChannelR\viptvChannel\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly*}\n" +
 	"\x11ChannelFilterType\x12#\n" +
 	"\x1fCHANNEL_FILTER_TYPE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fCHANNEL_FILTER_TYPE_GROUP_TITLE\x10\x01\x12\x1e\n" +

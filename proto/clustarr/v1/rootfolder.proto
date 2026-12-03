@@ -189,6 +189,9 @@ message ListRootFoldersResponse {
 message CreateRootFolderRequest {
   // root_folder carries its id and its settings; its state is ignored.
   RootFolder root_folder = 1;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 2;
 }
 
 message UpdateRootFolderRequest {
@@ -200,6 +203,9 @@ message UpdateRootFolderRequest {
   // ("naming.dialect"), the rest of it kept; empty replaces every
   // setting.
   google.protobuf.FieldMask update_mask = 2;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 3;
 }
 
 message DeleteRootFolderRequest {

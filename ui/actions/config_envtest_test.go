@@ -18,23 +18,25 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package actions_test
 
 import (
-	"context"
 	"os"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
+	"github.com/mediactl/clustarr/pkg/data/dataserver"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
+	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/test/librarytest"
 	"github.com/mediactl/clustarr/ui/actions"
+	uischema "github.com/mediactl/clustarr/ui/schema"
 )
 
 // configField is one top-level spec field a fixture sets or changes, and the
@@ -178,19 +180,14 @@ var configFixtures = map[string]configFixture{
 }
 
 // TestConfigActionsAgainstARealAPIServer proves the Settings page's
-// configuration writes (config.go) against a real apiserver, for every kind
-// in actions.ConfigKinds() and for the Secrets their credentials live in.
-// config_test.go's fakeWriter shows what the actions send; only an apiserver
-// can show what the CRDs make of it: the required fields and CEL rules a
-// minimal spec must satisfy, a merge patch's null actually removing a field,
-// a rejected spec surfacing as Invalid through the wrapper, and
+// writes, asked of the data service (ADR-0028) served over a real
+// apiserver, as the form makes them: each kind's spec carried in its
+// message by the form the service serves, a check that stores nothing, a
+// create the CRD defaults and validates, an update whose mask clears a
+// setting the message leaves out, a refusal as the actions' own error, and
 // metadata.managedFields -- read through the direct client, since every
-// cache strips them -- recording clustarr-ui on spec and never on status.
-//
-// Every write goes through a recording Writer so the last subtest can map
-// each (group, resource, verb) the actions hit to actions.Grants(), which
-// cmd/clustarr/ui_rbac_test.go holds config/rbac/ui_role.yaml to: envtest
-// enforces no RBAC, so this is where an undeclared grant would show.
+// cache strips them -- recording the service's manager on spec and never
+// on status; and the Secrets, written into only when they are the ui's.
 func TestConfigActionsAgainstARealAPIServer(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("KUBEBUILDER_ASSETS is unset; run via `make test`")
@@ -201,13 +198,12 @@ func TestConfigActionsAgainstARealAPIServer(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, env.Stop()) })
 
-	scheme := runtime.NewScheme()
-	require.NoError(t, corev1.AddToScheme(scheme))
+	scheme := configScheme(t)
 	c, err := librarytest.NewClient(cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 
 	ctx := t.Context()
-	rec := &recordingConfigWriter{c: c}
+	a := (*actions.Actions)(nil).WithData(actions.DataOf(datatest.Serve(t, c, datatest.Options{Namespace: "default", Origin: actions.OriginUI})))
 	kinds := actions.ConfigKinds()
 	require.Len(t, configFixtures, len(kinds), "one fixture per Settings kind, and none for a kind that is gone")
 
@@ -220,23 +216,33 @@ func TestConfigActionsAgainstARealAPIServer(t *testing.T) {
 				ns = "default"
 			}
 			name := "cfg-" + k.Slug
-			gvk := k.GroupVersionKind()
-
-			t.Run("a dry-run create validates and stores nothing", func(t *testing.T) {
-				require.NoError(t, actions.CheckCreateConfig(ctx, rec, k, ns, name, fx.createSpec()))
+			gvk := schema.GroupVersionKind{Group: k.Group, Version: k.Version, Kind: k.Kind}
+			form, err := mapping.SettingsForms[k.Message]()
+			require.NoError(t, err)
+			root := uischema.FromForm(form)
+			message := func(spec map[string]any) proto.Message {
+				t.Helper()
+				m := a.NewConfig(k)
+				require.NoError(t, uischema.FromSpec(root, spec, m.ProtoReflect()))
+				return m
+			}
+			absent := func(name string) {
+				t.Helper()
 				u := &unstructured.Unstructured{}
 				u.SetGroupVersionKind(gvk)
 				getErr := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, u)
-				require.True(t, apierrors.IsNotFound(getErr), "a dry run must create nothing: %v", getErr)
+				require.True(t, apierrors.IsNotFound(getErr), "want nothing stored, got %v", getErr)
+			}
 
-				err := actions.CheckCreateConfig(ctx, rec, k, ns, name+"-invalid", fx.invalid)
-				require.True(t, apierrors.IsInvalid(err), "the dry run must refuse what the create would (%s), got %v", fx.rejects, err)
+			t.Run("a checked create validates and stores nothing", func(t *testing.T) {
+				require.NoError(t, a.CreateConfig(ctx, k, name, message(fx.createSpec()), true))
+				absent(name)
+				err := a.CreateConfig(ctx, k, name+"-invalid", message(fx.invalid), true)
+				require.ErrorIs(t, err, actions.ErrInvalid, "the check must refuse what the create would (%s)", fx.rejects)
 			})
 
 			t.Run("create labels the object and owns spec, never status", func(t *testing.T) {
-				created, err := actions.CreateConfig(ctx, rec, k, ns, name, fx.createSpec())
-				require.NoError(t, err)
-				require.Equal(t, name, created.GetName())
+				require.NoError(t, a.CreateConfig(ctx, k, name, message(fx.createSpec()), false))
 
 				got := getUnstructured(ctx, t, c, gvk, name, ns)
 				require.Equal(t, actions.OriginUI, got.GetLabels()[actions.LabelOrigin])
@@ -248,181 +254,158 @@ func TestConfigActionsAgainstARealAPIServer(t *testing.T) {
 					requireSpecFieldPresent(t, got, key)
 				}
 
-				entry := requireOneUIEntry(t, got)
+				entry := requireOneEntryOf(t, got, dataserver.FieldManager)
 				requireFieldsContain(t, entry, "f:metadata", "f:labels", "f:"+actions.LabelOrigin)
 				requireFieldsContain(t, entry, "f:spec", "f:"+fx.nullable.key)
-				for key := range fx.minimal {
-					requireFieldsContain(t, entry, "f:spec", "f:"+key)
-				}
-				requireNeverOnStatus(t, got)
+				requireNeverOnStatusOf(t, got, dataserver.FieldManager)
 			})
 
-			t.Run("a dry run of a taken name is AlreadyExists and an update's dry run changes nothing", func(t *testing.T) {
-				err := actions.CheckCreateConfig(ctx, rec, k, ns, name, fx.createSpec())
-				require.True(t, apierrors.IsAlreadyExists(err), "want AlreadyExists, got %v", err)
+			t.Run("a checked create of a taken name conflicts and a checked update changes nothing", func(t *testing.T) {
+				require.ErrorIs(t, a.CreateConfig(ctx, k, name, message(fx.createSpec()), true), actions.ErrConflict)
 
 				before := getUnstructured(ctx, t, c, gvk, name, ns)
-				require.NoError(t, actions.CheckUpdateConfig(ctx, rec, k, ns, name, fx.updatePatch()))
+				patch := fx.updatePatch()
+				require.NoError(t, a.UpdateConfig(ctx, k, name, message(patch), uischema.Mask(root, patch), true))
 				after := getUnstructured(ctx, t, c, gvk, name, ns)
-				require.Equal(t, before.GetResourceVersion(), after.GetResourceVersion(), "a dry run must write nothing")
+				require.Equal(t, before.GetResourceVersion(), after.GetResourceVersion(), "a check must write nothing")
 			})
 
-			t.Run("update changes one field and a null removes another", func(t *testing.T) {
-				_, err := actions.UpdateConfig(ctx, rec, k, ns, name, fx.updatePatch())
-				require.NoError(t, err)
+			t.Run("update changes one setting and the mask clears another", func(t *testing.T) {
+				patch := fx.updatePatch()
+				mask := uischema.Mask(root, patch)
+				require.Len(t, mask, 2, "the change and the cleared setting: %v", mask)
+				require.NoError(t, a.UpdateConfig(ctx, k, name, message(patch), mask, false))
 
 				got := getUnstructured(ctx, t, c, gvk, name, ns)
 				requireSpecField(t, got, fx.change.key, fx.change.value)
 				_, found, err := unstructured.NestedFieldNoCopy(got.Object, "spec", fx.nullable.key)
 				require.NoError(t, err)
-				require.False(t, found, "spec.%s was nulled by the merge patch and must be gone", fx.nullable.key)
+				require.False(t, found, "spec.%s was masked and left out, and must be gone", fx.nullable.key)
 				for key := range fx.minimal {
 					requireSpecFieldPresent(t, got, key)
 				}
-
-				entry := requireOneUIEntry(t, got)
-				requireFieldsContain(t, entry, "f:spec", "f:"+fx.change.key)
-				requireNeverOnStatus(t, got)
+				requireNeverOnStatusOf(t, got, dataserver.FieldManager)
 			})
 
-			t.Run("an empty patch sends nothing and succeeds", func(t *testing.T) {
+			t.Run("an empty mask sends nothing", func(t *testing.T) {
 				before := getUnstructured(ctx, t, c, gvk, name, ns)
-				patches := rec.count("patch")
-				for _, patch := range []map[string]any{nil, {}} {
-					u, err := actions.UpdateConfig(ctx, rec, k, ns, name, patch)
-					require.NoError(t, err)
-					require.Equal(t, name, u.GetName())
-				}
-				require.Equal(t, patches, rec.count("patch"), "an empty patch must send no request")
+				require.NoError(t, a.UpdateConfig(ctx, k, name, message(nil), nil, false))
 				after := getUnstructured(ctx, t, c, gvk, name, ns)
 				require.Equal(t, before.GetResourceVersion(), after.GetResourceVersion(), "nothing may have been written")
 			})
 
 			t.Run("delete removes the object", func(t *testing.T) {
-				require.NoError(t, actions.DeleteConfig(ctx, rec, k, ns, name))
-				u := &unstructured.Unstructured{}
-				u.SetGroupVersionKind(gvk)
-				getErr := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, u)
-				require.True(t, apierrors.IsNotFound(getErr), "want NotFound after the delete, got %v", getErr)
+				require.NoError(t, a.DeleteConfig(ctx, k, name))
+				absent(name)
+				require.ErrorIs(t, a.DeleteConfig(ctx, k, name), actions.ErrNotFound)
 			})
 
-			t.Run("a spec the CRD rejects is Invalid through the wrapper and creates nothing", func(t *testing.T) {
+			t.Run("a spec the CRD rejects is refused and creates nothing", func(t *testing.T) {
 				bad := name + "-invalid"
-				_, err := actions.CreateConfig(ctx, rec, k, ns, bad, fx.invalid)
-				require.Error(t, err)
-				require.True(t, apierrors.IsInvalid(err), "want Invalid from %s, got %v", fx.rejects, err)
-				var status *apierrors.StatusError
-				require.ErrorAs(t, err, &status, "the apiserver's error must be wrapped, not replaced")
-				require.ErrorContains(t, err, "actions: create "+k.Kind)
-
-				u := &unstructured.Unstructured{}
-				u.SetGroupVersionKind(gvk)
-				getErr := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: bad}, u)
-				require.True(t, apierrors.IsNotFound(getErr), "the rejected create must have created nothing: %v", getErr)
+				require.ErrorIs(t, a.CreateConfig(ctx, k, bad, message(fx.invalid), false), actions.ErrInvalid, fx.rejects)
+				absent(bad)
 			})
 		})
 	}
 
-	t.Run("WriteSecret creates, then patches only the given keys", func(t *testing.T) {
-		const ns, name = "default", "cfg-credentials"
-		creates, patches := rec.count("create"), rec.count("patch")
-
-		require.NoError(t, actions.WriteSecret(ctx, rec, ns, name, map[string]string{"apikey": "a", "username": "u"}))
-		require.NoError(t, actions.WriteSecret(ctx, rec, ns, name, map[string]string{"password": "p"}))
-		require.Equal(t, creates+2, rec.count("create"), "each write tries the create first")
-		require.Equal(t, patches+1, rec.count("patch"), "the second is told AlreadyExists and patches")
+	t.Run("WriteSecret creates, then writes only the given keys", func(t *testing.T) {
+		const name = "cfg-credentials"
+		require.NoError(t, a.WriteSecret(ctx, name, map[string]string{"apikey": "a", "username": "u"}))
+		require.NoError(t, a.WriteSecret(ctx, name, map[string]string{"password": "p"}))
 
 		var s corev1.Secret
-		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &s))
+		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "default", Name: name}, &s))
 		require.Equal(t, map[string][]byte{"apikey": []byte("a"), "username": []byte("u"), "password": []byte("p")}, s.Data,
-			"the patch must add password and keep the keys it did not send")
+			"the second write must add password and keep the keys it did not send")
 		require.Empty(t, s.StringData, "stringData is write-only; the apiserver folds it into data")
 		require.Equal(t, actions.OriginUI, s.Labels[actions.LabelOrigin])
 
-		entry := requireOneUIEntry(t, &s)
-		requireFieldsContain(t, entry, "f:data", "f:apikey")
-		requireFieldsContain(t, entry, "f:data", "f:username")
+		entry := requireOneEntryOf(t, &s, dataserver.FieldManager)
 		requireFieldsContain(t, entry, "f:data", "f:password")
 	})
 
-	// The UI's role may create and patch any Secret and read none, so the
-	// patch carries its own ownership check: a JSON Patch whose first op
-	// tests the origin label. A Secret the UI did not create -- a TLS key,
-	// a Helm release, another app's credentials -- is refused whole.
-	t.Run("WriteSecret refuses a Secret the UI did not create and changes nothing", func(t *testing.T) {
-		const ns = "default"
+	// The service may create and patch any Secret of its namespace and the
+	// ui reads none, so the patch carries its own ownership check: a JSON
+	// Patch whose first op tests the origin label. A Secret the ui did not
+	// create -- a TLS key, a Helm release, another app's credentials -- is
+	// refused whole.
+	t.Run("WriteSecret refuses a Secret the ui did not create and changes nothing", func(t *testing.T) {
 		for name, labels := range map[string]map[string]string{
 			"foreign-unlabelled":   nil,
 			"foreign-other-labels": {"app.kubernetes.io/name": "ingress"},
 			"foreign-other-origin": {actions.LabelOrigin: "helm"},
 		} {
 			orig := &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: labels},
+				ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: name, Labels: labels},
 				Data:       map[string][]byte{"tls.key": []byte("orig")},
 			}
 			require.NoError(t, c.Create(ctx, orig), name)
 
-			err := actions.WriteSecret(ctx, rec, ns, name, map[string]string{"tls.key": "injected", "extra": "x"})
+			err := a.WriteSecret(ctx, name, map[string]string{"tls.key": "injected", "extra": "x"})
 			require.ErrorIs(t, err, actions.ErrSecretNotFromUI, name)
 			require.ErrorIs(t, err, actions.ErrInvalid, "%s: the form shows it as a bad request", name)
 			require.ErrorContains(t, err, "kubectl", name)
 
 			var got corev1.Secret
-			require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &got))
+			require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "default", Name: name}, &got))
 			require.Equal(t, map[string][]byte{"tls.key": []byte("orig")}, got.Data, "%s: the Secret must be untouched", name)
 			require.Equal(t, orig.ResourceVersion, got.ResourceVersion, "%s: nothing may have been written", name)
-			for _, e := range got.ManagedFields {
-				require.NotEqual(t, actions.FieldManager, e.Manager, "%s: %s must own nothing", name, actions.FieldManager)
-			}
 		}
 	})
 
-	t.Run("WriteSecret patches a Secret made elsewhere that carries the UI's label", func(t *testing.T) {
-		const ns, name = "default", "labelled-by-hand"
+	t.Run("WriteSecret writes into a Secret made elsewhere that carries the ui's label", func(t *testing.T) {
+		const name = "labelled-by-hand"
 		require.NoError(t, c.Create(ctx, &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: map[string]string{actions.LabelOrigin: actions.OriginUI}},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: name, Labels: map[string]string{actions.LabelOrigin: actions.OriginUI}},
 			Data:       map[string][]byte{"username": []byte("u")},
 		}))
-		require.NoError(t, actions.WriteSecret(ctx, rec, ns, name, map[string]string{"password": "p"}))
+		require.NoError(t, a.WriteSecret(ctx, name, map[string]string{"password": "p"}))
 		var got corev1.Secret
-		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &got))
+		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "default", Name: name}, &got))
 		require.Equal(t, map[string][]byte{"username": []byte("u"), "password": []byte("p")}, got.Data)
 
 		// The apiserver's refusal of the patched Secret itself names a
 		// field, and is not mistaken for the failed ownership test.
 		const frozen = "labelled-immutable"
 		require.NoError(t, c.Create(ctx, &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: frozen, Labels: map[string]string{actions.LabelOrigin: actions.OriginUI}},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: frozen, Labels: map[string]string{actions.LabelOrigin: actions.OriginUI}},
 			Data:       map[string][]byte{"username": []byte("u")},
 			Immutable:  new(true),
 		}))
-		err := actions.WriteSecret(ctx, rec, ns, frozen, map[string]string{"password": "p"})
-		require.True(t, apierrors.IsInvalid(err), "want the apiserver's Invalid, got %v", err)
-		require.NotErrorIs(t, err, actions.ErrSecretNotFromUI, "the Secret is the UI's; the apiserver refused the change")
+		err := a.WriteSecret(ctx, frozen, map[string]string{"password": "p"})
+		require.Error(t, err)
+		require.NotErrorIs(t, err, actions.ErrSecretNotFromUI, "the Secret is the ui's; the apiserver refused the change")
 	})
+}
 
-	t.Run("every grant the config actions used is declared in actions.Grants()", func(t *testing.T) {
-		used := map[actions.Grant]bool{}
-		for _, call := range rec.calls() {
-			gvk, err := apiutil.GVKForObject(call.obj, scheme)
-			require.NoError(t, err)
-			mapping, err := c.RESTMapper().RESTMapping(gvk.GroupKind(), gvk.Version)
-			require.NoError(t, err)
-			used[actions.Grant{Group: mapping.Resource.Group, Resource: mapping.Resource.Resource, Verb: call.verb}] = true
+// requireOneEntryOf returns obj's single entry of manager, which must be on
+// the main resource and be an Update (a create or a patch, never an
+// apply).
+func requireOneEntryOf(t *testing.T, obj metav1.Object, manager string) metav1.ManagedFieldsEntry {
+	t.Helper()
+	var found []metav1.ManagedFieldsEntry
+	for _, e := range obj.GetManagedFields() {
+		if e.Manager == manager {
+			found = append(found, e)
 		}
-		declared := map[actions.Grant]bool{}
-		for _, g := range actions.Grants() {
-			declared[g] = true
+	}
+	require.Len(t, found, 1, "%s/%s: want exactly one %s entry, got %+v", obj.GetNamespace(), obj.GetName(), manager, found)
+	require.Empty(t, found[0].Subresource)
+	require.Equal(t, metav1.ManagedFieldsOperationUpdate, found[0].Operation)
+	return found[0]
+}
+
+// requireNeverOnStatusOf is the guard: no entry of manager is on the
+// status subresource, and none mentions f:status.
+func requireNeverOnStatusOf(t *testing.T, obj metav1.Object, manager string) {
+	t.Helper()
+	for _, e := range obj.GetManagedFields() {
+		if e.Manager != manager {
+			continue
 		}
-		for g := range used {
-			require.True(t, declared[g],
-				"the config actions hit %+v on a real apiserver, but actions.Grants() does not declare it -- "+
-					"config/rbac/ui_role.yaml would never grant it, so this passes here and is Forbidden only in "+
-					"a real cluster", g)
-		}
-		require.Len(t, used, 3*len(kinds)+2,
-			"create, patch and delete on every Settings kind, plus create and patch on secrets")
-	})
+		require.NotEqual(t, "status", e.Subresource, "%s/%s: %s wrote status", obj.GetNamespace(), obj.GetName(), manager)
+		require.NotContains(t, fieldsOf(t, e), "f:status", "%s/%s: %s owns a status field", obj.GetNamespace(), obj.GetName(), manager)
+	}
 }
 
 // requireSpecField asserts spec.<key> is present and equal to want.
@@ -439,55 +422,4 @@ func requireSpecFieldPresent(t *testing.T, obj *unstructured.Unstructured, key s
 	require.NoError(t, err)
 	require.True(t, found, "%s/%s: spec.%s is missing", obj.GetNamespace(), obj.GetName(), key)
 	return got
-}
-
-// recordingConfigWriter is an actions.Writer over a real client that records
-// the object and verb of every call, so the test can count what an action
-// sent and map each call to the RBAC resource the apiserver routed it to.
-type recordingConfigWriter struct {
-	c   client.Client
-	mu  sync.Mutex
-	log []configCall
-}
-
-type configCall struct {
-	obj  client.Object
-	verb string
-}
-
-func (r *recordingConfigWriter) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
-	r.record(obj, "create")
-	return r.c.Create(ctx, obj, opts...)
-}
-
-func (r *recordingConfigWriter) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
-	r.record(obj, "patch")
-	return r.c.Patch(ctx, obj, patch, opts...)
-}
-
-func (r *recordingConfigWriter) Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error {
-	r.record(obj, "delete")
-	return r.c.Delete(ctx, obj, opts...)
-}
-
-func (r *recordingConfigWriter) record(obj client.Object, verb string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.log = append(r.log, configCall{obj: obj, verb: verb})
-}
-
-func (r *recordingConfigWriter) calls() []configCall {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]configCall(nil), r.log...)
-}
-
-func (r *recordingConfigWriter) count(verb string) int {
-	n := 0
-	for _, call := range r.calls() {
-		if call.verb == verb {
-			n++
-		}
-	}
-	return n
 }

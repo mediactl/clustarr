@@ -19,53 +19,36 @@ package actions
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"strings"
 
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/validation"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	clustarrv1alpha1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
-	downloadv1alpha1 "github.com/mediactl/clustarr/api/download/v1alpha1"
-	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
-	subtitlev1alpha1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
-	transcodev1alpha1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
 
 // This file is the Settings page's configuration writes (settings CRUD
-// design, docs/superpowers/specs/2026-09-24-settings-crud-design.md): the
-// UI creates, edits and deletes the kinds the page shows (and Live TV's two,
-// from the Live TV pages), and writes
-// the Secrets their credentials live in. The spec of a created or edited
-// object is whatever ui/schema decoded from the form -- an unstructured
-// map, typed by the kind's own CRD schema and validated by the apiserver
-// -- so this file names kinds, not fields. Every write carries
-// [FieldManager]; every created object carries [LabelOrigin]. A Secret is
-// created or patched, never read: the role grants create and patch on
-// secrets and nothing else, so no page can ever read one back. Since that
-// role reaches every Secret in the cluster, a patch proves the Secret is
-// the UI's own inside the request itself (see [WriteSecret]).
+// design, docs/superpowers/specs/2026-09-24-settings-crud-design.md), asked
+// of the data service (ADR-0028): the ui creates, edits and deletes the
+// kinds the page shows (and Live TV's two, from the Live TV pages) by the
+// kind's own messages, and stores the credentials they name in Secrets it
+// never reads. The settings of a created or edited one are the message the
+// form's spec carries (ui/schema), so this file names kinds, not fields.
 
-// ErrSecretNotFromUI is returned by [WriteSecret] for an existing Secret
-// that does not carry [LabelOrigin]=[OriginUI]: one kubectl, Helm or
-// another app made, which the UI must not write into. It wraps
-// [ErrInvalid], so a form shows it as a bad request.
+// ErrSecretNotFromUI is returned by [Actions.WriteSecret] for an existing
+// Secret the ui did not make: one kubectl, Helm or another app made, which
+// the ui must not write into. It wraps [ErrInvalid], so a form shows it as
+// a bad request.
 var ErrSecretNotFromUI = fmt.Errorf("%w: the Secret was not created by the UI", ErrInvalid)
 
 // ConfigKind is one kind the Settings page configures: the slug its routes
-// use, its API coordinates, the resource RBAC names it by, and whether it
-// is namespaced.
+// use, its API coordinates and the resource RBAC names it by, whether it is
+// namespaced, and the message the data service carries it in.
 type ConfigKind struct {
 	Slug       string
 	Group      string
@@ -73,28 +56,35 @@ type ConfigKind struct {
 	Kind       string
 	Resource   string
 	Namespaced bool
+	Message    string
 }
 
-// GroupVersionKind is the kind's coordinates.
-func (k ConfigKind) GroupVersionKind() schema.GroupVersionKind {
-	return schema.GroupVersionKind{Group: k.Group, Version: k.Version, Kind: k.Kind}
-}
+// The kinds' API groups, as their CRDs name them.
+const (
+	groupCatalog   = "catalog.clustarr.io"
+	groupIndex     = "index.clustarr.io"
+	groupDownload  = "download.clustarr.io"
+	groupSubtitle  = "subtitle.clustarr.io"
+	groupTranscode = "transcode.clustarr.io"
+	groupClustarr  = "clustarr.io"
+	configVersion  = "v1alpha1"
+)
 
 var configKinds = []ConfigKind{
-	{Slug: "rootfolders", Group: catalogv1alpha1.GroupVersion.Group, Version: catalogv1alpha1.GroupVersion.Version, Kind: "RootFolder", Resource: "rootfolders", Namespaced: true},
-	{Slug: "qualityprofiles", Group: catalogv1alpha1.GroupVersion.Group, Version: catalogv1alpha1.GroupVersion.Version, Kind: "QualityProfile", Resource: "qualityprofiles"},
-	{Slug: "metadataproviders", Group: catalogv1alpha1.GroupVersion.Group, Version: catalogv1alpha1.GroupVersion.Version, Kind: "MetadataProvider", Resource: "metadataproviders", Namespaced: true},
-	{Slug: "importlists", Group: catalogv1alpha1.GroupVersion.Group, Version: catalogv1alpha1.GroupVersion.Version, Kind: "ImportList", Resource: "importlists", Namespaced: true},
-	{Slug: "indexers", Group: indexv1alpha1.GroupVersion.Group, Version: indexv1alpha1.GroupVersion.Version, Kind: "Indexer", Resource: "indexers", Namespaced: true},
-	{Slug: "indexerproxies", Group: indexv1alpha1.GroupVersion.Group, Version: indexv1alpha1.GroupVersion.Version, Kind: "IndexerProxy", Resource: "indexerproxies", Namespaced: true},
-	{Slug: "downloadclients", Group: downloadv1alpha1.GroupVersion.Group, Version: downloadv1alpha1.GroupVersion.Version, Kind: "DownloadClient", Resource: "downloadclients", Namespaced: true},
-	{Slug: "subtitleproviders", Group: subtitlev1alpha1.GroupVersion.Group, Version: subtitlev1alpha1.GroupVersion.Version, Kind: "SubtitleProvider", Resource: "subtitleproviders", Namespaced: true},
-	{Slug: "subtitleprofiles", Group: subtitlev1alpha1.GroupVersion.Group, Version: subtitlev1alpha1.GroupVersion.Version, Kind: "SubtitleProfile", Resource: "subtitleprofiles"},
-	{Slug: "transcodeprofiles", Group: transcodev1alpha1.GroupVersion.Group, Version: transcodev1alpha1.GroupVersion.Version, Kind: "TranscodeProfile", Resource: "transcodeprofiles"},
+	{Slug: "rootfolders", Group: groupCatalog, Version: configVersion, Kind: "RootFolder", Resource: "rootfolders", Namespaced: true, Message: "RootFolder"},
+	{Slug: "qualityprofiles", Group: groupCatalog, Version: configVersion, Kind: "QualityProfile", Resource: "qualityprofiles", Message: "QualityProfile"},
+	{Slug: "metadataproviders", Group: groupCatalog, Version: configVersion, Kind: "MetadataProvider", Resource: "metadataproviders", Namespaced: true, Message: "MetadataProvider"},
+	{Slug: "importlists", Group: groupCatalog, Version: configVersion, Kind: "ImportList", Resource: "importlists", Namespaced: true, Message: "ImportList"},
+	{Slug: "indexers", Group: groupIndex, Version: configVersion, Kind: "Indexer", Resource: "indexers", Namespaced: true, Message: "Indexer"},
+	{Slug: "indexerproxies", Group: groupIndex, Version: configVersion, Kind: "IndexerProxy", Resource: "indexerproxies", Namespaced: true, Message: "IndexerProxy"},
+	{Slug: "downloadclients", Group: groupDownload, Version: configVersion, Kind: "DownloadClient", Resource: "downloadclients", Namespaced: true, Message: "DownloadClient"},
+	{Slug: "subtitleproviders", Group: groupSubtitle, Version: configVersion, Kind: "SubtitleProvider", Resource: "subtitleproviders", Namespaced: true, Message: "SubtitleProvider"},
+	{Slug: "subtitleprofiles", Group: groupSubtitle, Version: configVersion, Kind: "SubtitleProfile", Resource: "subtitleprofiles", Message: "SubtitleProfile"},
+	{Slug: "transcodeprofiles", Group: groupTranscode, Version: configVersion, Kind: "TranscodeProfile", Resource: "transcodeprofiles", Message: "TranscodeProfile"},
 	// Live TV's (the direct-tuners and ui design 2026-10-27 §5.2): the
 	// M3U/EPG Manager and the Channels page open these forms.
-	{Slug: "iptvproviders", Group: clustarrv1alpha1.GroupVersion.Group, Version: clustarrv1alpha1.GroupVersion.Version, Kind: "IPTVProvider", Resource: "iptvproviders", Namespaced: true},
-	{Slug: "iptvchannels", Group: clustarrv1alpha1.GroupVersion.Group, Version: clustarrv1alpha1.GroupVersion.Version, Kind: "IPTVChannel", Resource: "iptvchannels", Namespaced: true},
+	{Slug: "iptvproviders", Group: groupClustarr, Version: configVersion, Kind: "IPTVProvider", Resource: "iptvproviders", Namespaced: true, Message: "IptvProvider"},
+	{Slug: "iptvchannels", Group: groupClustarr, Version: configVersion, Kind: "IPTVChannel", Resource: "iptvchannels", Namespaced: true, Message: "IptvChannel"},
 }
 
 // ConfigKinds returns the kinds the Settings page configures, in the order
@@ -130,317 +120,249 @@ func configGrants() []Grant {
 	)
 }
 
-// Deleter is the one method [DeleteConfig] needs.
-type Deleter interface {
-	Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error
+// rpc is one of a kind's calls: a request of its own type, made empty, and
+// the call that sends it.
+type rpc struct {
+	request func() protoreflect.Message
+	call    func(context.Context, protoreflect.Message) (proto.Message, error)
 }
 
-// validateConfigTarget checks the namespace against the kind's scope and
-// the name against what the apiserver accepts, before any request.
-func validateConfigTarget(k ConfigKind, namespace, name string) error {
-	if k.Kind == "" {
-		return fmt.Errorf("%w: unknown settings kind", ErrInvalid)
+func rpcOf[Req, Resp proto.Message](f func(context.Context, Req, ...grpc.CallOption) (Resp, error)) rpc {
+	return rpc{
+		request: func() protoreflect.Message {
+			var r Req
+			return r.ProtoReflect().Type().New()
+		},
+		call: func(ctx context.Context, req protoreflect.Message) (proto.Message, error) {
+			r, _ := req.Interface().(Req)
+			return f(ctx, r)
+		},
 	}
-	if k.Namespaced && namespace == "" {
-		return fmt.Errorf("%w: %s is namespaced; need a namespace", ErrInvalid, k.Kind)
+}
+
+// configRPCs are a kind's four calls. Each kind's requests are alike: Get
+// and Delete name it by id; Create and Update carry it as their field 1,
+// with validate_only, and Update its update_mask.
+type configRPCs struct{ get, create, update, del rpc }
+
+// rpcsOf are the kind's calls on the data service, and false when the ui
+// has none of its service.
+func (d Data) rpcsOf(message string) (configRPCs, bool) {
+	switch message {
+	case "RootFolder":
+		if c := d.RootFolders; c != nil {
+			return configRPCs{rpcOf(c.GetRootFolder), rpcOf(c.CreateRootFolder), rpcOf(c.UpdateRootFolder), rpcOf(c.DeleteRootFolder)}, true
+		}
+	case "QualityProfile":
+		if c := d.QualityProfiles; c != nil {
+			return configRPCs{rpcOf(c.GetQualityProfile), rpcOf(c.CreateQualityProfile), rpcOf(c.UpdateQualityProfile), rpcOf(c.DeleteQualityProfile)}, true
+		}
+	case "MetadataProvider":
+		if c := d.MetadataProviders; c != nil {
+			return configRPCs{rpcOf(c.GetMetadataProvider), rpcOf(c.CreateMetadataProvider), rpcOf(c.UpdateMetadataProvider), rpcOf(c.DeleteMetadataProvider)}, true
+		}
+	case "ImportList":
+		if c := d.ImportLists; c != nil {
+			return configRPCs{rpcOf(c.GetImportList), rpcOf(c.CreateImportList), rpcOf(c.UpdateImportList), rpcOf(c.DeleteImportList)}, true
+		}
+	case "Indexer":
+		if c := d.Indexers; c != nil {
+			return configRPCs{rpcOf(c.GetIndexer), rpcOf(c.CreateIndexer), rpcOf(c.UpdateIndexer), rpcOf(c.DeleteIndexer)}, true
+		}
+	case "IndexerProxy":
+		if c := d.IndexerProxies; c != nil {
+			return configRPCs{rpcOf(c.GetIndexerProxy), rpcOf(c.CreateIndexerProxy), rpcOf(c.UpdateIndexerProxy), rpcOf(c.DeleteIndexerProxy)}, true
+		}
+	case "DownloadClient":
+		if c := d.DownloadClients; c != nil {
+			return configRPCs{rpcOf(c.GetDownloadClient), rpcOf(c.CreateDownloadClient), rpcOf(c.UpdateDownloadClient), rpcOf(c.DeleteDownloadClient)}, true
+		}
+	case "SubtitleProvider":
+		if c := d.SubtitleProviders; c != nil {
+			return configRPCs{rpcOf(c.GetSubtitleProvider), rpcOf(c.CreateSubtitleProvider), rpcOf(c.UpdateSubtitleProvider), rpcOf(c.DeleteSubtitleProvider)}, true
+		}
+	case "SubtitleProfile":
+		if c := d.SubtitleProfiles; c != nil {
+			return configRPCs{rpcOf(c.GetSubtitleProfile), rpcOf(c.CreateSubtitleProfile), rpcOf(c.UpdateSubtitleProfile), rpcOf(c.DeleteSubtitleProfile)}, true
+		}
+	case "TranscodeProfile":
+		if c := d.TranscodeProfiles; c != nil {
+			return configRPCs{rpcOf(c.GetTranscodeProfile), rpcOf(c.CreateTranscodeProfile), rpcOf(c.UpdateTranscodeProfile), rpcOf(c.DeleteTranscodeProfile)}, true
+		}
+	case "IptvProvider":
+		if c := d.IptvProviders; c != nil {
+			return configRPCs{rpcOf(c.GetIptvProvider), rpcOf(c.CreateIptvProvider), rpcOf(c.UpdateIptvProvider), rpcOf(c.DeleteIptvProvider)}, true
+		}
+	case "IptvChannel":
+		if c := d.IptvChannels; c != nil {
+			return configRPCs{rpcOf(c.GetIptvChannel), rpcOf(c.CreateIptvChannel), rpcOf(c.UpdateIptvChannel), rpcOf(c.DeleteIptvChannel)}, true
+		}
 	}
-	if !k.Namespaced && namespace != "" {
-		return fmt.Errorf("%w: %s is cluster-scoped; got namespace %q", ErrInvalid, k.Kind, namespace)
+	return configRPCs{}, false
+}
+
+// configCall sends one of k's calls, req filled by fill, under a span named
+// for action: ErrNoWriter when the ui has no service of the kind, the
+// call's error as the actions' own.
+func (a *Actions) configCall(
+	ctx context.Context, action string, k ConfigKind, pick func(configRPCs) rpc, fill func(req protoreflect.Message) error,
+) (proto.Message, error) {
+	return ask(ctx, a, action, func(d Data) *configRPCs {
+		if rpcs, ok := d.rpcsOf(k.Message); ok {
+			return &rpcs
+		}
+		return nil
+	}, func(ctx context.Context, rpcs *configRPCs) (proto.Message, error) {
+		r := pick(*rpcs)
+		req := r.request()
+		if err := fill(req); err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+		return r.call(ctx, req)
+	})
+}
+
+// setNamed sets the field of req named name.
+func setNamed(req protoreflect.Message, name string, v protoreflect.Value) error {
+	fd := req.Descriptor().Fields().ByName(protoreflect.Name(name))
+	if fd == nil {
+		return fmt.Errorf("%s has no field %s", req.Descriptor().FullName(), name)
 	}
-	if errs := validation.IsDNS1123Subdomain(name); len(errs) > 0 {
-		return fmt.Errorf("%w: name %q: %s", ErrInvalid, name, strings.Join(errs, "; "))
-	}
+	req.Set(fd, v)
 	return nil
 }
 
-func configObject(k ConfigKind, namespace, name string) *unstructured.Unstructured {
-	u := &unstructured.Unstructured{}
-	u.SetGroupVersionKind(k.GroupVersionKind())
-	u.SetNamespace(namespace)
-	u.SetName(name)
-	return u
+// carry sets req's field 1 to m, which must be the kind's message, named
+// name.
+func carry(req protoreflect.Message, m proto.Message, name string) error {
+	fd := req.Descriptor().Fields().ByNumber(1)
+	if fd == nil || fd.Message() == nil || m == nil || fd.Message().FullName() != m.ProtoReflect().Descriptor().FullName() {
+		return fmt.Errorf("%s does not carry %T", req.Descriptor().FullName(), m)
+	}
+	m = proto.Clone(m)
+	if err := setNamed(m.ProtoReflect(), "id", protoreflect.ValueOfString(name)); err != nil {
+		return err
+	}
+	req.Set(fd, protoreflect.ValueOfMessage(m.ProtoReflect()))
+	return nil
 }
 
-// CreateConfig creates one object of kind k with the given spec (a map as
-// ui/schema decodes it), labelled UI-made, under [FieldManager]. The
-// apiserver validates the spec; its error is wrapped so errors.As still
-// reaches it.
-func CreateConfig(
-	ctx context.Context, c Creator, k ConfigKind, namespace, name string, spec map[string]any,
-) (*unstructured.Unstructured, error) {
-	ctx, span := tracing.Start(ctx, "ui.actions.CreateConfig")
-	defer span.End()
+// NewConfig is an empty message of the kind, for a form to fill; nil for a
+// kind the ui has no service of.
+func (a *Actions) NewConfig(k ConfigKind) proto.Message {
+	var d Data
+	if a != nil {
+		d = a.data
+	}
+	rpcs, ok := d.rpcsOf(k.Message)
+	if !ok {
+		return nil
+	}
+	fd := rpcs.create.request().Descriptor().Fields().ByNumber(1)
+	if fd == nil || fd.Message() == nil {
+		return nil
+	}
+	return rpcs.create.request().NewField(fd).Message().Interface()
+}
 
-	u, err := createConfig(ctx, c, k, namespace, name, spec)
+// GetConfig reads the kind's one named name: its settings as its message.
+func (a *Actions) GetConfig(ctx context.Context, k ConfigKind, name string) (proto.Message, error) {
+	return a.configCall(ctx, "GetConfig", k, func(r configRPCs) rpc { return r.get }, func(req protoreflect.Message) error {
+		return setNamed(req, "id", protoreflect.ValueOfString(name))
+	})
+}
+
+// CreateConfig creates the kind's one named name with the settings m
+// carries (the kind's own message). With validateOnly the service checks
+// the create as it would make it -- the name free, the settings valid --
+// and stores nothing: a form runs that before it writes any Secret, so a
+// create that would fail writes none.
+func (a *Actions) CreateConfig(ctx context.Context, k ConfigKind, name string, m proto.Message, validateOnly bool) error {
+	_, err := a.configCall(ctx, "CreateConfig", k, func(r configRPCs) rpc { return r.create }, func(req protoreflect.Message) error {
+		if err := carry(req, m, name); err != nil {
+			return err
+		}
+		return setNamed(req, "validate_only", protoreflect.ValueOfBool(validateOnly))
+	})
+	if err == nil && !validateOnly {
+		logging.FromContext(ctx).Info("ui action: settings object created", "kind", k.Kind, "name", name)
+	}
+	return err
+}
+
+// UpdateConfig replaces the settings mask names (the message's field
+// paths, a part of one by a dotted path) of the kind's one named name with
+// m's, the rest kept; an empty mask sends nothing. With validateOnly the
+// service checks the update and stores nothing, as for [CreateConfig].
+func (a *Actions) UpdateConfig(ctx context.Context, k ConfigKind, name string, m proto.Message, mask []string, validateOnly bool) error {
+	if len(mask) == 0 {
+		return nil
+	}
+	_, err := a.configCall(ctx, "UpdateConfig", k, func(r configRPCs) rpc { return r.update }, func(req protoreflect.Message) error {
+		if err := carry(req, m, name); err != nil {
+			return err
+		}
+		paths := &fieldmaskpb.FieldMask{Paths: mask}
+		if err := setNamed(req, "update_mask", protoreflect.ValueOfMessage(paths.ProtoReflect())); err != nil {
+			return err
+		}
+		return setNamed(req, "validate_only", protoreflect.ValueOfBool(validateOnly))
+	})
+	if err == nil && !validateOnly {
+		logging.FromContext(ctx).Info("ui action: settings object updated", "kind", k.Kind, "name", name)
+	}
+	return err
+}
+
+// SetConfigEnabled switches the kind's one named name on or off: its
+// enabled setting alone. A kind with no such setting is refused.
+func (a *Actions) SetConfigEnabled(ctx context.Context, k ConfigKind, name string, enabled bool) error {
+	m := a.NewConfig(k)
+	if m == nil {
+		return ErrNoWriter
+	}
+	if err := setNamed(m.ProtoReflect(), "enabled", protoreflect.ValueOfBool(enabled)); err != nil {
+		return fmt.Errorf("%w: a %s is not switched on or off", ErrInvalid, k.Kind)
+	}
+	return a.UpdateConfig(ctx, k, name, m, []string{"enabled"}, false)
+}
+
+// DeleteConfig deletes the kind's one named name. The controllers'
+// finalizers, where a kind has any, do their work as for any delete.
+func (a *Actions) DeleteConfig(ctx context.Context, k ConfigKind, name string) error {
+	_, err := a.configCall(ctx, "DeleteConfig", k, func(r configRPCs) rpc { return r.del }, func(req protoreflect.Message) error {
+		return setNamed(req, "id", protoreflect.ValueOfString(name))
+	})
+	if err == nil {
+		logging.FromContext(ctx).Info("ui action: settings object deleted", "kind", k.Kind, "name", name)
+	}
+	return err
+}
+
+// WriteSecret stores the given entries in the Secret name, beside the
+// settings: the service makes it, marked the ui's, or into one it made
+// writes exactly those entries -- so an entry the form left blank, and so
+// never passed here, keeps its stored value. Nothing reads a Secret back.
+// One the ui did not make is refused, [ErrSecretNotFromUI]; one with no
+// name or nothing to hold, [ErrInvalid].
+func (a *Actions) WriteSecret(ctx context.Context, name string, data map[string]string) error {
+	_, err := ask(ctx, a, "WriteSecret", func(d Data) pb.SecretServiceClient { return d.Secrets },
+		func(ctx context.Context, c pb.SecretServiceClient) (*pb.WriteSecretResponse, error) {
+			resp, err := c.WriteSecret(ctx, &pb.WriteSecretRequest{Name: name, Data: data})
+			if status.Code(err) == codes.FailedPrecondition {
+				// Not a status, so it is the actions' error as it stands.
+				return nil, fmt.Errorf("%w: Secret %s is not the UI's own, so the UI will not write into it; "+
+					"edit it with kubectl, or name a new Secret", ErrSecretNotFromUI, name)
+			}
+			return resp, err
+		})
 	if err != nil {
-		tracing.RecordError(span, err)
-		return nil, err
-	}
-	logging.FromContext(ctx).Info("ui action: settings object created", "kind", k.Kind, "namespace", namespace, "name", name)
-	return u, nil
-}
-
-// CheckCreateConfig is [CreateConfig] as a server-side dry run: the
-// apiserver admits or refuses the object -- its name free, its spec valid
-// -- exactly as it would the create, and stores nothing. The form runs it
-// before writing any Secret, so a create that would fail writes none.
-func CheckCreateConfig(ctx context.Context, c Creator, k ConfigKind, namespace, name string, spec map[string]any) error {
-	ctx, span := tracing.Start(ctx, "ui.actions.CheckCreateConfig")
-	defer span.End()
-
-	if _, err := createConfig(ctx, c, k, namespace, name, spec, client.DryRunAll); err != nil {
-		tracing.RecordError(span, err)
-		return err
-	}
-	return nil
-}
-
-func createConfig(
-	ctx context.Context, c Creator, k ConfigKind, namespace, name string, spec map[string]any, opts ...client.CreateOption,
-) (*unstructured.Unstructured, error) {
-	if err := validateConfigTarget(k, namespace, name); err != nil {
-		return nil, err
-	}
-	u := configObject(k, namespace, name)
-	u.SetLabels(map[string]string{LabelOrigin: OriginUI})
-	if spec == nil {
-		spec = map[string]any{}
-	}
-	u.Object["spec"] = spec
-	if err := c.Create(ctx, u, append(opts, client.FieldOwner(FieldManager))...); err != nil {
-		return nil, fmt.Errorf("actions: create %s %s/%s: %w", k.Kind, namespace, name, err)
-	}
-	return u, nil
-}
-
-type specPatch struct {
-	Spec map[string]any `json:"spec"`
-}
-
-// UpdateConfig sends patch -- the merge patch of spec ui/schema.Patch
-// computed, nulls included -- to the object, under [FieldManager]. An empty
-// patch sends nothing.
-func UpdateConfig(
-	ctx context.Context, p Patcher, k ConfigKind, namespace, name string, patch map[string]any,
-) (*unstructured.Unstructured, error) {
-	ctx, span := tracing.Start(ctx, "ui.actions.UpdateConfig")
-	defer span.End()
-
-	u, sent, err := updateConfig(ctx, p, k, namespace, name, patch)
-	if err != nil {
-		tracing.RecordError(span, err)
-		return nil, err
-	}
-	if sent {
-		logging.FromContext(ctx).Info("ui action: settings object updated", "kind", k.Kind, "namespace", namespace, "name", name)
-	}
-	return u, nil
-}
-
-// CheckUpdateConfig is [UpdateConfig] as a server-side dry run: the
-// apiserver validates the patched object and stores nothing. The form runs
-// it before writing any Secret, as [CheckCreateConfig] for a create.
-func CheckUpdateConfig(ctx context.Context, p Patcher, k ConfigKind, namespace, name string, patch map[string]any) error {
-	ctx, span := tracing.Start(ctx, "ui.actions.CheckUpdateConfig")
-	defer span.End()
-
-	if _, _, err := updateConfig(ctx, p, k, namespace, name, patch, client.DryRunAll); err != nil {
-		tracing.RecordError(span, err)
-		return err
-	}
-	return nil
-}
-
-// updateConfig sends the patch, reporting whether it sent one.
-func updateConfig(
-	ctx context.Context, p Patcher, k ConfigKind, namespace, name string, patch map[string]any, opts ...client.PatchOption,
-) (*unstructured.Unstructured, bool, error) {
-	if err := validateConfigTarget(k, namespace, name); err != nil {
-		return nil, false, err
-	}
-	u := configObject(k, namespace, name)
-	if len(patch) == 0 {
-		return u, false, nil
-	}
-	raw, err := json.Marshal(specPatch{Spec: patch})
-	if err != nil {
-		return nil, false, fmt.Errorf("actions: encode %s patch: %w", k.Kind, err)
-	}
-	if err := p.Patch(ctx, u, client.RawPatch(types.MergePatchType, raw), append(opts, client.FieldOwner(FieldManager))...); err != nil {
-		return nil, false, fmt.Errorf("actions: update %s %s/%s: %w", k.Kind, namespace, name, err)
-	}
-	return u, true, nil
-}
-
-// DeleteConfig deletes one object of kind k. The controllers' finalizers,
-// where a kind has any, do their work as for any delete.
-func DeleteConfig(ctx context.Context, d Deleter, k ConfigKind, namespace, name string) error {
-	ctx, span := tracing.Start(ctx, "ui.actions.DeleteConfig")
-	defer span.End()
-
-	if err := validateConfigTarget(k, namespace, name); err != nil {
-		tracing.RecordError(span, err)
-		return err
-	}
-	if err := d.Delete(ctx, configObject(k, namespace, name)); err != nil {
-		err = fmt.Errorf("actions: delete %s %s/%s: %w", k.Kind, namespace, name, err)
-		tracing.RecordError(span, err)
-		return err
-	}
-	logging.FromContext(ctx).Info("ui action: settings object deleted", "kind", k.Kind, "namespace", namespace, "name", name)
-	return nil
-}
-
-// jsonPatchOp is one RFC 6902 operation.
-type jsonPatchOp struct {
-	Op    string `json:"op"`
-	Path  string `json:"path"`
-	Value any    `json:"value"`
-}
-
-// originLabelPointer is [LabelOrigin] as an RFC 6901 JSON Pointer into
-// metadata.labels: its "/" is escaped "~1" ("~" would be "~0", first).
-var originLabelPointer = "/metadata/labels/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(LabelOrigin)
-
-// WriteSecret stores the given entries in the Secret namespace/name: it
-// creates the Secret, labelled [LabelOrigin]=[OriginUI], and when one
-// exists sends exactly those entries -- so an entry the form left blank,
-// and so never passed here, keeps its stored value. It never reads the
-// Secret, and the role lets it neither. Values travel as stringData, never
-// base64 in this package: the apiserver folds stringData into data when it
-// decodes the patched v1 Secret, as it does for a create.
-//
-// The role's create and patch reach every Secret in the cluster and the UI
-// is anonymous, so the existing-Secret path is a JSON Patch whose first op
-// tests the origin label: the apiserver applies the ops atomically, so a
-// Secret the UI did not create (no label, or another origin) fails the
-// test and is not written at all -- [ErrSecretNotFromUI]. That proves
-// ownership without a get the role must never grant.
-func WriteSecret(ctx context.Context, w Writer, namespace, name string, data map[string]string) error {
-	ctx, span := tracing.Start(ctx, "ui.actions.WriteSecret")
-	defer span.End()
-
-	if namespace == "" || name == "" {
-		err := fmt.Errorf("%w: need a namespace and a name (got %q/%q)", ErrInvalid, namespace, name)
-		tracing.RecordError(span, err)
-		return err
-	}
-	if len(data) == 0 {
-		err := fmt.Errorf("%w: nothing to write into Secret %s/%s", ErrInvalid, namespace, name)
-		tracing.RecordError(span, err)
 		return err
 	}
 	keys := make([]string, 0, len(data))
 	for k := range data {
-		// A bad key would be the apiserver's Invalid too, but checked here
-		// it can never be mistaken for the failed ownership test below.
-		if errs := validation.IsConfigMapKey(k); len(errs) > 0 {
-			err := fmt.Errorf("%w: Secret key %q: %s", ErrInvalid, k, strings.Join(errs, "; "))
-			tracing.RecordError(span, err)
-			return err
-		}
 		keys = append(keys, k)
 	}
-	s := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, Labels: map[string]string{LabelOrigin: OriginUI}},
-		StringData: data,
-	}
-	err := w.Create(ctx, s, client.FieldOwner(FieldManager))
-	if apierrors.IsAlreadyExists(err) {
-		// stringData is write-only, never stored, so an existing Secret has
-		// none and "add" sets the whole object.
-		raw, mErr := json.Marshal([]jsonPatchOp{
-			{Op: "test", Path: originLabelPointer, Value: OriginUI},
-			{Op: "add", Path: "/stringData", Value: data},
-		})
-		if mErr != nil {
-			return fmt.Errorf("actions: encode Secret patch: %w", mErr)
-		}
-		obj := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
-		err = w.Patch(ctx, obj, client.RawPatch(types.JSONPatchType, raw), client.FieldOwner(FieldManager))
-		if failedPatchTest(err) {
-			err = fmt.Errorf("%w: Secret %s/%s has no %s=%s label, so the UI did not create it and will not "+
-				"write into it; edit it with kubectl, or name a new Secret", ErrSecretNotFromUI, namespace, name, LabelOrigin, OriginUI)
-			tracing.RecordError(span, err)
-			return err
-		}
-	}
-	if err != nil {
-		err = fmt.Errorf("actions: write Secret %s/%s: %w", namespace, name, err)
-		tracing.RecordError(span, err)
-		return err
-	}
-	logging.FromContext(ctx).Info("ui action: secret written", "namespace", namespace, "secret", name, "keys", keys)
+	logging.FromContext(ctx).Info("ui action: secret written", "secret", name, "keys", keys)
 	return nil
-}
-
-// failedPatchTest reports whether err is the apiserver failing to apply a
-// JSON Patch: a 422 Invalid naming no field (a 1.37 apiserver sends empty
-// details and a generic message), as against a validation error of the
-// patched object, whose every cause names the field it rejects (an
-// immutable Secret's data, say). WriteSecret's only op that can fail to
-// apply is its "test", and its keys are checked before it is sent.
-func failedPatchTest(err error) bool {
-	var status *apierrors.StatusError
-	if !apierrors.IsInvalid(err) || !errors.As(err, &status) {
-		return false
-	}
-	if details := status.ErrStatus.Details; details != nil {
-		for _, cause := range details.Causes {
-			if cause.Field != "" {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// --- Actions methods ---------------------------------------------------------
-
-// CreateConfig is [CreateConfig] over the Actions' writer.
-func (a *Actions) CreateConfig(ctx context.Context, k ConfigKind, namespace, name string, spec map[string]any) (*unstructured.Unstructured, error) {
-	if a == nil || a.w == nil {
-		return nil, ErrNoWriter
-	}
-	return CreateConfig(ctx, a.w, k, namespace, name, spec)
-}
-
-// UpdateConfig is [UpdateConfig] over the Actions' writer.
-func (a *Actions) UpdateConfig(ctx context.Context, k ConfigKind, namespace, name string, patch map[string]any) (*unstructured.Unstructured, error) {
-	if a == nil || a.w == nil {
-		return nil, ErrNoWriter
-	}
-	return UpdateConfig(ctx, a.w, k, namespace, name, patch)
-}
-
-// DeleteConfig is [DeleteConfig] over the Actions' writer.
-func (a *Actions) DeleteConfig(ctx context.Context, k ConfigKind, namespace, name string) error {
-	if a == nil || a.w == nil {
-		return ErrNoWriter
-	}
-	return DeleteConfig(ctx, a.w, k, namespace, name)
-}
-
-// CheckCreateConfig is [CheckCreateConfig] over the Actions' writer.
-func (a *Actions) CheckCreateConfig(ctx context.Context, k ConfigKind, namespace, name string, spec map[string]any) error {
-	if a == nil || a.w == nil {
-		return ErrNoWriter
-	}
-	return CheckCreateConfig(ctx, a.w, k, namespace, name, spec)
-}
-
-// CheckUpdateConfig is [CheckUpdateConfig] over the Actions' writer.
-func (a *Actions) CheckUpdateConfig(ctx context.Context, k ConfigKind, namespace, name string, patch map[string]any) error {
-	if a == nil || a.w == nil {
-		return ErrNoWriter
-	}
-	return CheckUpdateConfig(ctx, a.w, k, namespace, name, patch)
-}
-
-// WriteSecret is [WriteSecret] over the Actions' writer.
-func (a *Actions) WriteSecret(ctx context.Context, namespace, name string, data map[string]string) error {
-	if a == nil || a.w == nil {
-		return ErrNoWriter
-	}
-	return WriteSecret(ctx, a.w, namespace, name, data)
 }

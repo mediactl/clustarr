@@ -1089,7 +1089,10 @@ func (x *ListRootFoldersResponse) GetNextPageToken() string {
 type CreateRootFolderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// root_folder carries its id and its settings; its state is ignored.
-	RootFolder    *RootFolder `protobuf:"bytes,1,opt,name=root_folder,json=rootFolder,proto3" json:"root_folder,omitempty"`
+	RootFolder *RootFolder `protobuf:"bytes,1,opt,name=root_folder,json=rootFolder,proto3" json:"root_folder,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1131,6 +1134,13 @@ func (x *CreateRootFolderRequest) GetRootFolder() *RootFolder {
 	return nil
 }
 
+func (x *CreateRootFolderRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
+}
+
 type UpdateRootFolderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// root_folder names the root folder by its id and carries its settings:
@@ -1140,7 +1150,10 @@ type UpdateRootFolderRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1187,6 +1200,13 @@ func (x *UpdateRootFolderRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateRootFolderRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteRootFolderRequest struct {
@@ -1504,15 +1524,17 @@ const file_clustarr_v1_rootfolder_proto_rawDesc = "" +
 	"\x05kinds\x18\x03 \x03(\x0e2\x1b.clustarr.v1.RootFolderKindR\x05kinds\"}\n" +
 	"\x17ListRootFoldersResponse\x12:\n" +
 	"\froot_folders\x18\x01 \x03(\v2\x17.clustarr.v1.RootFolderR\vrootFolders\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"S\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"x\n" +
 	"\x17CreateRootFolderRequest\x128\n" +
 	"\vroot_folder\x18\x01 \x01(\v2\x17.clustarr.v1.RootFolderR\n" +
-	"rootFolder\"\x90\x01\n" +
+	"rootFolder\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"\xb5\x01\n" +
 	"\x17UpdateRootFolderRequest\x128\n" +
 	"\vroot_folder\x18\x01 \x01(\v2\x17.clustarr.v1.RootFolderR\n" +
 	"rootFolder\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\")\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\")\n" +
 	"\x17DeleteRootFolderRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1a\n" +
 	"\x18DeleteRootFolderResponse\"\xe5\x01\n" +

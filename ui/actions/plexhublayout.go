@@ -288,7 +288,7 @@ func EditHubs(l *pb.PlexHubLayout, e HubEdit) ([]*pb.PlexHubEntry, error) {
 		to := min(max(e.To, 0), len(rows)-1)
 		through(max(at, to))
 		moved := hubs[at]
-		hubs = slices.Delete(hubs, at, at+1)
+		hubs = append(hubs[:at:at], hubs[at+1:]...)
 		hubs = slices.Insert(hubs, to, moved)
 	case HubAdd:
 		if e.Ref.Collection == "" {
@@ -304,7 +304,7 @@ func EditHubs(l *pb.PlexHubLayout, e HubEdit) ([]*pb.PlexHubEntry, error) {
 		if at < 0 || at >= len(hubs) {
 			return nil, fmt.Errorf("%w: the layout does not list %q", ErrInvalid, e.Ref.Key())
 		}
-		hubs = slices.Delete(hubs, at, at+1)
+		hubs = append(hubs[:at:at], hubs[at+1:]...)
 	default:
 		return nil, fmt.Errorf("%w: hub edit %q", ErrInvalid, e.Op)
 	}

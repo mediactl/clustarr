@@ -76,6 +76,12 @@ func (k settings[T, PT, M]) list(ctx context.Context, s *Server, p page, where .
 }
 
 func (k settings[T, PT, M]) create(ctx context.Context, s *Server, msg M) (M, error) {
+	return k.createChecked(ctx, s, msg, false)
+}
+
+// createChecked is create, or with validateOnly the apiserver's check of
+// it, storing nothing.
+func (k settings[T, PT, M]) createChecked(ctx context.Context, s *Server, msg M, validateOnly bool) (M, error) {
 	var none M
 	if !msg.ProtoReflect().IsValid() {
 		return none, status.Errorf(codes.InvalidArgument, "the request carries no %s", k.GVK.Kind)
@@ -84,7 +90,7 @@ func (k settings[T, PT, M]) create(ctx context.Context, s *Server, msg M) (M, er
 	if err != nil {
 		return none, refusal(err)
 	}
-	if err := s.create(ctx, k.GVK, obj); err != nil {
+	if err := s.createChecked(ctx, k.GVK, obj, validateOnly); err != nil {
 		return none, refusal(err)
 	}
 	return k.Message(obj), nil
@@ -97,6 +103,12 @@ func (k settings[T, PT, M]) create(ctx context.Context, s *Server, msg M) (M, er
 // in msg a change made since it was read refuses the update, and with none
 // the update is made again over the newer object.
 func (k settings[T, PT, M]) update(ctx context.Context, s *Server, msg M, mask []string) (M, error) {
+	return k.updateChecked(ctx, s, msg, mask, false)
+}
+
+// updateChecked is update, or with validateOnly the apiserver's check of
+// it, storing nothing.
+func (k settings[T, PT, M]) updateChecked(ctx context.Context, s *Server, msg M, mask []string, validateOnly bool) (M, error) {
 	var none M
 	if !msg.ProtoReflect().IsValid() {
 		return none, status.Errorf(codes.InvalidArgument, "the request carries no %s", k.GVK.Kind)
@@ -126,7 +138,7 @@ func (k settings[T, PT, M]) update(ctx context.Context, s *Server, msg M, mask [
 		if err != nil {
 			return status.Errorf(codes.Internal, "encode the %s: %v", k.GVK.Kind, err)
 		}
-		got, err := s.layer.Update(ctx, k.GVK, doc, data.WriteOptions{FieldManager: FieldManager})
+		got, err := s.layer.Update(ctx, k.GVK, doc, data.WriteOptions{FieldManager: FieldManager, DryRun: validateOnly})
 		if err != nil {
 			return err
 		}

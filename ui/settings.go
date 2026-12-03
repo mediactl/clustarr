@@ -21,13 +21,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"sort"
+	"slices"
 	"strconv"
+	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	indexv1 "github.com/mediactl/clustarr/api/index/v1alpha1"
-	subtitlev1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
-	transcodev1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/dataclient"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/views"
@@ -37,16 +36,11 @@ import (
 // quality profiles, indexers, download clients, providers and profiles,
 // each rendered from the corresponding resources with an edit form that
 // patches spec". Unlike every live page, Settings has "None" for live
-// updates, so it reads directly through Options.Reader on every GET --
-// listRootFolders (ui/routes.go) and downloadClients
-// already do this for the Library and Downloads pages' own config
-// sections -- rather than riding ui/projection's shared tick. Every write
-// goes through Options.Actions' Settings-page methods (ui/actions/
-// settings.go) and ui/routes.go's existing finishAction, exactly like the
-// Library page's own actions.
+// updates, so it asks the data service (ADR-0028) on every GET rather than
+// riding ui/projection's shared tick. Every write goes through
+// Options.Actions' Settings-page methods and ui/routes.go's finishAction,
+// exactly like the Library page's own actions.
 
-// handleSettings renders the Settings page from the current cluster state,
-// read directly through Options.Reader for every kind the page shows.
 // handleSettingsKind renders one Settings category's page (2026-11-28,
 // the Liquid Glass redesign: the Settings page lists the categories, each
 // opening its own page of cards and Add).
@@ -58,171 +52,144 @@ func (s *Server) handleSettingsKind(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	l := views.SettingsLists{
-		RootFolders:       s.listRootFolders(ctx),
-		QualityProfiles:   s.listQualityProfiles(ctx),
+	if err := views.SettingsCategory(kind, s.settingsLists(ctx)).Render(ctx, w); err != nil {
+		logging.FromContext(ctx).Error("render settings category", "kind", kind, "err", err)
+	}
+}
+
+// handleSettings renders the Settings page: every category, with what it
+// holds.
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := views.Settings(s.settingsLists(ctx)).Render(ctx, w); err != nil {
+		logging.FromContext(ctx).Error("render settings page", "err", err)
+	}
+}
+
+// settingsLists are every settings kind's objects, each by name.
+func (s *Server) settingsLists(ctx context.Context) views.SettingsLists {
+	return views.SettingsLists{
+		Namespace:         s.opts.Namespace,
+		RootFolders:       s.rootFoldersOf(ctx, pb.RootFolderKind_ROOT_FOLDER_KIND_UNSPECIFIED),
+		QualityProfiles:   s.qualityProfiles(ctx),
 		Indexers:          s.listIndexers(ctx),
 		IndexerProxies:    s.listIndexerProxies(ctx),
-		DownloadClients:   s.downloadClients(ctx),
+		DownloadClients:   s.listDownloadClients(ctx),
 		MetadataProviders: s.listMetadataProviders(ctx),
 		SubtitleProviders: s.listSubtitleProviders(ctx),
 		SubtitleProfiles:  s.listSubtitleProfiles(ctx),
 		TranscodeProfiles: s.listTranscodeProfiles(ctx),
 	}
-	if err := views.SettingsCategory(kind, l).Render(ctx, w); err != nil {
-		logging.FromContext(ctx).Error("render settings category", "kind", kind, "err", err)
+}
+
+// configName is the name of the kind's one a route names by namespace and
+// name: a namespaced kind's in the data service's namespace, a
+// cluster-scoped one's under none ("" or "-"). Any other is none the ui
+// can reach, so not found.
+func (s *Server) configName(k actions.ConfigKind, namespace, name string) (string, error) {
+	if namespace == clusterScopedNamespace {
+		namespace = ""
+	}
+	want := ""
+	if k.Namespaced {
+		want = s.opts.Namespace
+	}
+	if namespace != want || name == "" {
+		return "", fmt.Errorf("%w: no %s %s in %q", actions.ErrNotFound, k.Kind, name, namespace)
+	}
+	return name, nil
+}
+
+// setConfigEnabled switches the kind's one a route names on or off.
+func (s *Server) setConfigEnabled(ctx context.Context, k actions.ConfigKind, namespace, name string, enabled bool) error {
+	name, err := s.configName(k, namespace, name)
+	if err != nil {
+		return err
+	}
+	return s.opts.Actions.SetConfigEnabled(ctx, k, name, enabled)
+}
+
+// named is a message of a kind the data service names by id.
+type named interface{ GetId() string }
+
+// listAll reads every page of one of the data service's lists -- list
+// asks for the page after token, listPage at a time -- by id; nil when the
+// ui has no data service or the list fails (logged as what).
+func listAll[T named, Resp interface{ GetNextPageToken() string }](
+	ctx context.Context, s *Server, what string, list func(ctx context.Context, d *dataclient.Client, token string) (Resp, error), items func(Resp) []T,
+) []T {
+	if s.opts.Data == nil {
+		return nil
+	}
+	var out []T
+	token := ""
+	for {
+		resp, err := list(ctx, s.opts.Data, token)
+		if err != nil {
+			logging.FromContext(ctx).Error("list "+what, "err", err)
+			return nil
+		}
+		out = append(out, items(resp)...)
+		if token = resp.GetNextPageToken(); token == "" {
+			slices.SortFunc(out, func(a, b T) int { return strings.Compare(a.GetId(), b.GetId()) })
+			return out
+		}
 	}
 }
 
-func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	downloadClients := s.downloadClients(ctx)
-	if err := views.Settings(
-		s.listRootFolders(ctx),
-		s.listQualityProfiles(ctx),
-		s.listIndexers(ctx),
-		s.listIndexerProxies(ctx),
-		downloadClients,
-		s.listMetadataProviders(ctx),
-		s.listSubtitleProviders(ctx),
-		s.listSubtitleProfiles(ctx),
-		s.listTranscodeProfiles(ctx),
-	).Render(ctx, w); err != nil {
-		logging.FromContext(ctx).Error("render settings page", "err", err)
-	}
+func (s *Server) listIndexers(ctx context.Context) []*pb.Indexer {
+	return listAll(ctx, s, "indexers", func(ctx context.Context, d *dataclient.Client, token string) (*pb.ListIndexersResponse, error) {
+		return d.Indexers.ListIndexers(ctx, &pb.ListIndexersRequest{PageSize: listPage, PageToken: token})
+	}, (*pb.ListIndexersResponse).GetIndexers)
 }
 
-// listQualityProfiles lists every QualityProfile through Options.Reader,
-// sorted by name, mirroring listRootFolders' own shape.
-func (s *Server) listQualityProfiles(ctx context.Context) []catalogv1.QualityProfile {
-	if s.opts.Reader == nil {
-		return nil
-	}
-	var list catalogv1.QualityProfileList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		logging.FromContext(ctx).Error("list quality profiles", "err", err)
-		return nil
-	}
-	items := list.Items
-	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
-	return items
+func (s *Server) listIndexerProxies(ctx context.Context) []*pb.IndexerProxy {
+	return listAll(ctx, s, "indexer proxies", func(ctx context.Context, d *dataclient.Client, token string) (*pb.ListIndexerProxiesResponse, error) {
+		return d.IndexerProxies.ListIndexerProxies(ctx, &pb.ListIndexerProxiesRequest{PageSize: listPage, PageToken: token})
+	}, (*pb.ListIndexerProxiesResponse).GetIndexerProxies)
 }
 
-// listIndexers lists every Indexer through Options.Reader, sorted by
-// namespace then name.
-func (s *Server) listIndexers(ctx context.Context) []indexv1.Indexer {
-	if s.opts.Reader == nil {
-		return nil
-	}
-	var list indexv1.IndexerList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		logging.FromContext(ctx).Error("list indexers", "err", err)
-		return nil
-	}
-	items := list.Items
-	sort.Slice(items, func(i, j int) bool {
-		return namespacedLess(items[i].Namespace, items[i].Name, items[j].Namespace, items[j].Name)
-	})
-	return items
+func (s *Server) listIndexerDefinitions(ctx context.Context) []*pb.IndexerDefinition {
+	return listAll(ctx, s, "indexer definitions", func(ctx context.Context, d *dataclient.Client, token string) (*pb.ListIndexerDefinitionsResponse, error) {
+		return d.IndexerDefinitions.ListIndexerDefinitions(ctx, &pb.ListIndexerDefinitionsRequest{PageSize: listPage, PageToken: token})
+	}, (*pb.ListIndexerDefinitionsResponse).GetIndexerDefinitions)
 }
 
-// listIndexerProxies lists every IndexerProxy through Options.Reader, sorted
-// by namespace then name.
-func (s *Server) listIndexerProxies(ctx context.Context) []indexv1.IndexerProxy {
-	if s.opts.Reader == nil {
-		return nil
-	}
-	var list indexv1.IndexerProxyList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		logging.FromContext(ctx).Error("list indexer proxies", "err", err)
-		return nil
-	}
-	items := list.Items
-	sort.Slice(items, func(i, j int) bool {
-		return namespacedLess(items[i].Namespace, items[i].Name, items[j].Namespace, items[j].Name)
-	})
-	return items
+func (s *Server) listDownloadClients(ctx context.Context) []*pb.DownloadClient {
+	return listAll(ctx, s, "download clients", func(ctx context.Context, d *dataclient.Client, token string) (*pb.ListDownloadClientsResponse, error) {
+		return d.DownloadClients.ListDownloadClients(ctx, &pb.ListDownloadClientsRequest{PageSize: listPage, PageToken: token})
+	}, (*pb.ListDownloadClientsResponse).GetDownloadClients)
 }
 
-// listMetadataProviders lists every MetadataProvider through Options.Reader,
-// sorted by namespace then name.
-func (s *Server) listMetadataProviders(ctx context.Context) []catalogv1.MetadataProvider {
-	if s.opts.Reader == nil {
-		return nil
-	}
-	var list catalogv1.MetadataProviderList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		logging.FromContext(ctx).Error("list metadata providers", "err", err)
-		return nil
-	}
-	items := list.Items
-	sort.Slice(items, func(i, j int) bool {
-		return namespacedLess(items[i].Namespace, items[i].Name, items[j].Namespace, items[j].Name)
-	})
-	return items
+func (s *Server) listMetadataProviders(ctx context.Context) []*pb.MetadataProvider {
+	return listAll(ctx, s, "metadata providers", func(ctx context.Context, d *dataclient.Client, token string) (*pb.ListMetadataProvidersResponse, error) {
+		return d.MetadataProviders.ListMetadataProviders(ctx, &pb.ListMetadataProvidersRequest{PageSize: listPage, PageToken: token})
+	}, (*pb.ListMetadataProvidersResponse).GetMetadataProviders)
 }
 
-// listSubtitleProviders lists every SubtitleProvider through Options.Reader,
-// sorted by namespace then name.
-func (s *Server) listSubtitleProviders(ctx context.Context) []subtitlev1.SubtitleProvider {
-	if s.opts.Reader == nil {
-		return nil
-	}
-	var list subtitlev1.SubtitleProviderList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		logging.FromContext(ctx).Error("list subtitle providers", "err", err)
-		return nil
-	}
-	items := list.Items
-	sort.Slice(items, func(i, j int) bool {
-		return namespacedLess(items[i].Namespace, items[i].Name, items[j].Namespace, items[j].Name)
-	})
-	return items
+func (s *Server) listSubtitleProviders(ctx context.Context) []*pb.SubtitleProvider {
+	return listAll(ctx, s, "subtitle providers", func(ctx context.Context, d *dataclient.Client, token string) (*pb.ListSubtitleProvidersResponse, error) {
+		return d.SubtitleProviders.ListSubtitleProviders(ctx, &pb.ListSubtitleProvidersRequest{PageSize: listPage, PageToken: token})
+	}, (*pb.ListSubtitleProvidersResponse).GetSubtitleProviders)
 }
 
-// listSubtitleProfiles lists every SubtitleProfile (cluster-scoped) through
-// Options.Reader, sorted by name.
-func (s *Server) listSubtitleProfiles(ctx context.Context) []subtitlev1.SubtitleProfile {
-	if s.opts.Reader == nil {
-		return nil
-	}
-	var list subtitlev1.SubtitleProfileList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		logging.FromContext(ctx).Error("list subtitle profiles", "err", err)
-		return nil
-	}
-	items := list.Items
-	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
-	return items
+func (s *Server) listSubtitleProfiles(ctx context.Context) []*pb.SubtitleProfile {
+	return listAll(ctx, s, "subtitle profiles", func(ctx context.Context, d *dataclient.Client, token string) (*pb.ListSubtitleProfilesResponse, error) {
+		return d.SubtitleProfiles.ListSubtitleProfiles(ctx, &pb.ListSubtitleProfilesRequest{PageSize: listPage, PageToken: token})
+	}, (*pb.ListSubtitleProfilesResponse).GetSubtitleProfiles)
 }
 
-// listTranscodeProfiles lists every TranscodeProfile (cluster-scoped)
-// through Options.Reader, sorted by name.
-func (s *Server) listTranscodeProfiles(ctx context.Context) []transcodev1.TranscodeProfile {
-	if s.opts.Reader == nil {
-		return nil
-	}
-	var list transcodev1.TranscodeProfileList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		logging.FromContext(ctx).Error("list transcode profiles", "err", err)
-		return nil
-	}
-	items := list.Items
-	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
-	return items
+func (s *Server) listTranscodeProfiles(ctx context.Context) []*pb.TranscodeProfile {
+	return listAll(ctx, s, "transcode profiles", func(ctx context.Context, d *dataclient.Client, token string) (*pb.ListTranscodeProfilesResponse, error) {
+		return d.TranscodeProfiles.ListTranscodeProfiles(ctx, &pb.ListTranscodeProfilesRequest{PageSize: listPage, PageToken: token})
+	}, (*pb.ListTranscodeProfilesResponse).GetTranscodeProfiles)
 }
 
-// namespacedLess orders two (namespace, name) pairs by namespace then name,
-// the same stable-render rule listRootFolders and downloadClients apply to
-// their own single-namespace lists, generalised here because several
-// Settings-page kinds are namespaced and this file lists them all the same
-// way.
-func namespacedLess(ns1, name1, ns2, name2 string) bool {
-	if ns1 != ns2 {
-		return ns1 < ns2
-	}
-	return name1 < name2
+func (s *Server) listDelayProfiles(ctx context.Context) []*pb.DelayProfile {
+	return listAll(ctx, s, "delay profiles", func(ctx context.Context, d *dataclient.Client, token string) (*pb.ListDelayProfilesResponse, error) {
+		return d.DelayProfiles.ListDelayProfiles(ctx, &pb.ListDelayProfilesRequest{PageSize: listPage, PageToken: token})
+	}, (*pb.ListDelayProfilesResponse).GetDelayProfiles)
 }
 
 // handleSetRootFolderScanSchedule is the RootFolder edit form's action: POST
@@ -372,7 +339,7 @@ func (s *Server) handleSetImportListEnabled(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	k, _ := actions.ConfigKindBySlug("importlists")
-	_, err := s.opts.Actions.UpdateConfig(r.Context(), k, r.PathValue("namespace"), r.PathValue("name"), map[string]any{"enabled": enabled})
+	err := s.setConfigEnabled(r.Context(), k, r.PathValue("namespace"), r.PathValue("name"), enabled)
 	done := "Disabled"
 	if enabled {
 		done = "Enabled"

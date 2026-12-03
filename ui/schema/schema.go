@@ -15,21 +15,22 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Package schema turns a CRD's spec schema into the field tree the
-// Settings forms render from, decodes a posted form back into a spec by
-// that tree, and computes the merge patch an edit sends (Diff) (settings CRUD
-// design, 2026-09-24). The schema is the one the apiserver enforces
-// (config/crd/bases, embedded), so a new API field reaches the forms
-// without anyone hand-writing it; the per-kind overlay in ui/settings only
-// arranges what this package finds.
+// Package schema turns a settings kind's form, as the data service
+// answers it (clustarr.v1 SettingsFormService, ADR-0028), into the field
+// tree the Settings forms render from, decodes a posted form back into a
+// spec by that tree, computes what an edit changed (Diff), and carries a
+// spec to the kind's message and back (ToSpec, FromSpec) (settings CRUD
+// design, 2026-09-24). The form is the schema the apiserver enforces, in
+// the message's terms, so a new API field reaches the forms without anyone
+// hand-writing it; the per-kind overlay in ui/forms only arranges what
+// this package finds.
 package schema
 
 import (
 	"encoding/json"
-	"sort"
 	"strings"
 
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
 // Type is a field's kind as a form sees it: the JSON type, plus map for a
@@ -56,13 +57,22 @@ type Field struct {
 	// Form input names are the path with the index filled in
 	// ("usenet.providers.0.host").
 	Path string
-	// Name is the last path segment.
-	Name        string
+	// Name is the last path segment: the name the form gives the setting.
+	Name string
+	// Field is the message field the setting is, by its name in the
+	// proto; empty at the root and for an array's item or a map's value.
+	Field string
+	// Reference marks an object that names another by its name alone
+	// ({"name": ...}), which the message field holds as that name.
+	Reference   bool
 	Type        Type
 	Description string
 	// Required is whether the parent object's required list names it.
 	Required bool
-	Enum     []string
+	// Enum is an enumerated setting's words; EnumValues the message's
+	// value for each.
+	Enum       []string
+	EnumValues map[string]string
 	// Default is the schema default decoded as JSON does (numbers are
 	// float64), nil when none.
 	Default          any
@@ -77,60 +87,46 @@ type Field struct {
 	Values *Field
 }
 
-// Walk builds the tree of spec.
-func Walk(spec *apiextensionsv1.JSONSchemaProps) *Field {
-	return walk("", "", spec, false)
+// FromForm builds the tree of a settings kind's form.
+func FromForm(form *pb.SettingField) *Field {
+	return fromForm("", form)
 }
 
-func walk(path, name string, s *apiextensionsv1.JSONSchemaProps, required bool) *Field {
-	f := &Field{Path: path, Name: name, Description: s.Description, Required: required, Pattern: s.Pattern, Format: s.Format, Minimum: s.Minimum, Maximum: s.Maximum}
-	if s.Default != nil {
-		_ = json.Unmarshal(s.Default.Raw, &f.Default)
+func fromForm(path string, s *pb.SettingField) *Field {
+	f := &Field{
+		Path: path, Name: s.GetName(), Field: s.GetField(), Type: Type(s.GetType()), Description: s.GetDescription(),
+		Required: s.GetRequired(), Pattern: s.GetPattern(), Format: s.GetFormat(), Minimum: s.Minimum, Maximum: s.Maximum,
+		Reference: s.GetReference(),
 	}
-	for _, e := range s.Enum {
-		var v any
-		if json.Unmarshal(e.Raw, &v) == nil {
-			if str, ok := v.(string); ok {
-				f.Enum = append(f.Enum, str)
-			}
-		}
+	if f.Type == "" {
+		f.Type = TypeString
 	}
-	switch {
-	case s.XIntOrString:
-		f.Type = TypeQuantity
-	case s.Type == "object" && s.AdditionalProperties != nil:
-		f.Type = TypeMap
-		if s.AdditionalProperties.Schema != nil {
-			f.Values = walk(path+"{}", "", s.AdditionalProperties.Schema, false)
-		} else {
-			f.Values = &Field{Path: path + "{}", Type: TypeString}
+	if d := s.GetDefaultJson(); d != "" {
+		_ = json.Unmarshal([]byte(d), &f.Default)
+	}
+	for _, e := range s.GetEnum() {
+		if f.EnumValues == nil {
+			f.EnumValues = map[string]string{}
 		}
-	case s.Type == "object":
-		f.Type = TypeObject
-		req := map[string]bool{}
-		for _, r := range s.Required {
-			req[r] = true
+		f.Enum = append(f.Enum, e.GetWord())
+		f.EnumValues[e.GetWord()] = e.GetValue()
+	}
+	switch f.Type {
+	case TypeObject:
+		for _, c := range s.GetFields() {
+			f.Fields = append(f.Fields, fromForm(join(path, c.GetName()), c))
 		}
-		names := make([]string, 0, len(s.Properties))
-		for n := range s.Properties {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		for _, n := range names {
-			child := s.Properties[n]
-			f.Fields = append(f.Fields, walk(join(path, n), n, &child, req[n]))
-		}
-	case s.Type == "array":
-		f.Type = TypeArray
-		if s.Items != nil && s.Items.Schema != nil {
-			f.Items = walk(path+"[]", "", s.Items.Schema, false)
+	case TypeArray:
+		if s.GetItems() != nil {
+			f.Items = fromForm(path+"[]", s.GetItems())
 		} else {
 			f.Items = &Field{Path: path + "[]", Type: TypeString}
 		}
-	default:
-		f.Type = Type(s.Type)
-		if f.Type == "" {
-			f.Type = TypeString
+	case TypeMap:
+		if s.GetValues() != nil {
+			f.Values = fromForm(path+"{}", s.GetValues())
+		} else {
+			f.Values = &Field{Path: path + "{}", Type: TypeString}
 		}
 	}
 	return f

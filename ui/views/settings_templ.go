@@ -60,15 +60,7 @@ import (
 	"fmt"
 	"strings"
 
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
-	indexv1 "github.com/mediactl/clustarr/api/index/v1alpha1"
-	subtitlev1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
-	transcodev1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/card"
@@ -79,6 +71,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/input"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/utils"
+	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // settingsReturnPath is every Settings-page form's "return" field: back to
@@ -101,17 +94,7 @@ const settingsReturnPath = "/settings"
 // only the Secret's name, never a value read from it (this task's own
 // instruction) -- and none of these kinds' Get calls ever read a Secret at
 // all, so there is nothing to accidentally leak.
-func Settings(
-	rootFolders []catalogv1.RootFolder,
-	qualityProfiles []catalogv1.QualityProfile,
-	indexers []indexv1.Indexer,
-	indexerProxies []indexv1.IndexerProxy,
-	downloadClients []downloadv1.DownloadClient,
-	metadataProviders []catalogv1.MetadataProvider,
-	subtitleProviders []subtitlev1.SubtitleProvider,
-	subtitleProfiles []subtitlev1.SubtitleProfile,
-	transcodeProfiles []transcodev1.TranscodeProfile,
-) templ.Component {
+func Settings(l SettingsLists) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -128,7 +111,6 @@ func Settings(
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		l := SettingsLists{rootFolders, qualityProfiles, indexers, indexerProxies, downloadClients, metadataProviders, subtitleProviders, subtitleProfiles, transcodeProfiles}
 		templ_7745c5c3_Var2 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 			templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
@@ -153,7 +135,7 @@ func Settings(
 				var templ_7745c5c3_Var3 string
 				templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(g.Label)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 82, Col: 36}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 64, Col: 36}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 				if templ_7745c5c3_Err != nil {
@@ -206,17 +188,20 @@ func Settings(
 	})
 }
 
-// SettingsLists are every settings kind's objects.
+// SettingsLists are every settings kind's objects, as the data service
+// carries them.
 type SettingsLists struct {
-	RootFolders       []catalogv1.RootFolder
-	QualityProfiles   []catalogv1.QualityProfile
-	Indexers          []indexv1.Indexer
-	IndexerProxies    []indexv1.IndexerProxy
-	DownloadClients   []downloadv1.DownloadClient
-	MetadataProviders []catalogv1.MetadataProvider
-	SubtitleProviders []subtitlev1.SubtitleProvider
-	SubtitleProfiles  []subtitlev1.SubtitleProfile
-	TranscodeProfiles []transcodev1.TranscodeProfile
+	// Namespace is the namespaced kinds' namespace: the data service's.
+	Namespace         string
+	RootFolders       []*pb.RootFolder
+	QualityProfiles   []*pb.QualityProfile
+	Indexers          []*pb.Indexer
+	IndexerProxies    []*pb.IndexerProxy
+	DownloadClients   []*pb.DownloadClient
+	MetadataProviders []*pb.MetadataProvider
+	SubtitleProviders []*pb.SubtitleProvider
+	SubtitleProfiles  []*pb.SubtitleProfile
+	TranscodeProfiles []*pb.TranscodeProfile
 }
 
 // names are a kind's objects' names, for its row's count and summary.
@@ -337,7 +322,7 @@ func settingsRow(slug string, names []string) templ.Component {
 				var templ_7745c5c3_Var8 string
 				templ_7745c5c3_Var8, templ_7745c5c3_Err = templruntime.NewAttributeExpression(settingsTile(slug)).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 180, Col: 44}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 165, Col: 44}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var8)
 				if templ_7745c5c3_Err != nil {
@@ -388,7 +373,7 @@ func settingsRow(slug string, names []string) templ.Component {
 					var templ_7745c5c3_Var11 string
 					templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(settingsTitle(slug))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 186, Col: 25}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 171, Col: 25}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 					if templ_7745c5c3_Err != nil {
@@ -416,7 +401,7 @@ func settingsRow(slug string, names []string) templ.Component {
 						var templ_7745c5c3_Var13 string
 						templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(namesSummary(names))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 190, Col: 26}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 175, Col: 26}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 						if templ_7745c5c3_Err != nil {
@@ -454,7 +439,7 @@ func settingsRow(slug string, names []string) templ.Component {
 				var templ_7745c5c3_Var15 string
 				templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprint(len(names)))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 195, Col: 84}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 180, Col: 84}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 				if templ_7745c5c3_Err != nil {
@@ -522,7 +507,7 @@ func SettingsCategory(slug string, l SettingsLists) templ.Component {
 			var templ_7745c5c3_Var18 string
 			templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(settingsTitle(slug))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 206, Col: 28}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 191, Col: 28}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 			if templ_7745c5c3_Err != nil {
@@ -559,7 +544,7 @@ func SettingsCategory(slug string, l SettingsLists) templ.Component {
 				var templ_7745c5c3_Var19 string
 				templ_7745c5c3_Var19, templ_7745c5c3_Err = templruntime.NewAttributeExpression("menu-" + slug).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 213, Col: 142}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 198, Col: 142}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var19)
 				if templ_7745c5c3_Err != nil {
@@ -586,7 +571,7 @@ func SettingsCategory(slug string, l SettingsLists) templ.Component {
 			var templ_7745c5c3_Var20 string
 			templ_7745c5c3_Var20, templ_7745c5c3_Err = templruntime.NewAttributeExpression(slug).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 214, Col: 17}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 199, Col: 17}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var20)
 			if templ_7745c5c3_Err != nil {
@@ -599,7 +584,7 @@ func SettingsCategory(slug string, l SettingsLists) templ.Component {
 			var templ_7745c5c3_Var21 string
 			templ_7745c5c3_Var21, templ_7745c5c3_Err = templruntime.NewAttributeExpression(slug).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 214, Col: 95}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 199, Col: 95}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var21)
 			if templ_7745c5c3_Err != nil {
@@ -612,7 +597,7 @@ func SettingsCategory(slug string, l SettingsLists) templ.Component {
 			var templ_7745c5c3_Var22 string
 			templ_7745c5c3_Var22, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprint(len(l.names(slug)))).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 214, Col: 150}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 199, Col: 150}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var22)
 			if templ_7745c5c3_Err != nil {
@@ -679,7 +664,7 @@ func settingsKindCards(slug string, l SettingsLists) templ.Component {
 				}
 			}
 			for _, rf := range l.RootFolders {
-				templ_7745c5c3_Err = rootFolderCard(rf).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = rootFolderCard(l.Namespace, rf).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -705,7 +690,7 @@ func settingsKindCards(slug string, l SettingsLists) templ.Component {
 				}
 			}
 			for _, idx := range l.Indexers {
-				templ_7745c5c3_Err = indexerCard(idx).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = indexerCard(l.Namespace, idx).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -718,7 +703,7 @@ func settingsKindCards(slug string, l SettingsLists) templ.Component {
 				}
 			}
 			for _, p := range l.IndexerProxies {
-				templ_7745c5c3_Err = indexerProxyCard(p).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = indexerProxyCard(l.Namespace, p).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -731,7 +716,7 @@ func settingsKindCards(slug string, l SettingsLists) templ.Component {
 				}
 			}
 			for _, dc := range l.DownloadClients {
-				templ_7745c5c3_Err = downloadClientSettingsCard(dc).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = downloadClientSettingsCard(l.Namespace, dc).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -744,7 +729,7 @@ func settingsKindCards(slug string, l SettingsLists) templ.Component {
 				}
 			}
 			for _, mp := range l.MetadataProviders {
-				templ_7745c5c3_Err = metadataProviderCard(mp).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = metadataProviderCard(l.Namespace, mp).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -757,7 +742,7 @@ func settingsKindCards(slug string, l SettingsLists) templ.Component {
 				}
 			}
 			for _, sp := range l.SubtitleProviders {
-				templ_7745c5c3_Err = subtitleProviderCard(sp).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = subtitleProviderCard(l.Namespace, sp).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -844,15 +829,24 @@ func settingsTile(slug string) string {
 }
 
 // objectNames lists items' names, for a section's count and summary.
-func objectNames[T any, P interface {
-	*T
-	GetName() string
-}](items []T) []string {
+func objectNames[T interface{ GetId() string }](items []T) []string {
 	out := make([]string, 0, len(items))
-	for i := range items {
-		out = append(out, P(&items[i]).GetName())
+	for _, it := range items {
+		out = append(out, it.GetId())
 	}
 	return out
+}
+
+// settingWord is an enumerated setting as its form says it ("video",
+// "torrent").
+func settingWord(e projection.Enum) string {
+	return strings.ToLower(projection.Word(e))
+}
+
+// enabledOrDefault is an optional enabled setting: on when unset, as its
+// default is.
+func enabledOrDefault(enabled *bool) bool {
+	return enabled == nil || *enabled
 }
 
 // namesSummary is a closed section's line of what it holds: the first
@@ -1041,7 +1035,7 @@ func settingsEmpty(message string) templ.Component {
 					var templ_7745c5c3_Var32 string
 					templ_7745c5c3_Var32, templ_7745c5c3_Err = templ.JoinStringErrs(message)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 407, Col: 13}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 401, Col: 13}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var32))
 					if templ_7745c5c3_Err != nil {
@@ -1130,7 +1124,7 @@ func settingsCard(name string, attrs templ.Attributes, badges templ.Component, d
 					var templ_7745c5c3_Var37 string
 					templ_7745c5c3_Var37, templ_7745c5c3_Err = templ.JoinStringErrs(name)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 421, Col: 10}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 415, Col: 10}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var37))
 					if templ_7745c5c3_Err != nil {
@@ -1247,7 +1241,7 @@ func detailLines(lines ...string) templ.Component {
 				var templ_7745c5c3_Var41 string
 				templ_7745c5c3_Var41, templ_7745c5c3_Err = templ.JoinStringErrs(l)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 443, Col: 30}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 437, Col: 30}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var41))
 				if templ_7745c5c3_Err != nil {
@@ -1306,7 +1300,7 @@ func kindBadge(text string) templ.Component {
 				var templ_7745c5c3_Var44 string
 				templ_7745c5c3_Var44, templ_7745c5c3_Err = templ.JoinStringErrs(text)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 461, Col: 9}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 455, Col: 9}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var44))
 				if templ_7745c5c3_Err != nil {
@@ -1358,7 +1352,7 @@ func enabledBadge(enabled bool) templ.Component {
 				var templ_7745c5c3_Var47 string
 				templ_7745c5c3_Var47, templ_7745c5c3_Err = templ.JoinStringErrs(enabledLabel(true))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 471, Col: 23}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 465, Col: 23}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var47))
 				if templ_7745c5c3_Err != nil {
@@ -1386,7 +1380,7 @@ func enabledBadge(enabled bool) templ.Component {
 				var templ_7745c5c3_Var49 string
 				templ_7745c5c3_Var49, templ_7745c5c3_Err = templ.JoinStringErrs(enabledLabel(false))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 475, Col: 24}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 469, Col: 24}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var49))
 				if templ_7745c5c3_Err != nil {
@@ -1454,7 +1448,7 @@ func defaultBadge(isDefault bool) templ.Component {
 // immutable (path and kind) nor a nested struct with no single obviously
 // safe leaf (ui/actions/settings.go's own doc comment on
 // SetRootFolderScanSchedule).
-func rootFolderCard(rf catalogv1.RootFolder) templ.Component {
+func rootFolderCard(ns string, rf *pb.RootFolder) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1500,9 +1494,9 @@ func rootFolderCard(rf catalogv1.RootFolder) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var55 string
-				templ_7745c5c3_Var55, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(fmt.Sprintf("/settings/rootfolders/%s/%s", rf.Namespace, rf.Name))).ResolveURL(ctx)
+				templ_7745c5c3_Var55, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(fmt.Sprintf("/settings/rootfolders/%s/%s", ns, rf.GetId()))).ResolveURL(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 497, Col: 108}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 491, Col: 101}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var55)
 				if templ_7745c5c3_Err != nil {
@@ -1515,7 +1509,7 @@ func rootFolderCard(rf catalogv1.RootFolder) templ.Component {
 				var templ_7745c5c3_Var56 string
 				templ_7745c5c3_Var56, templ_7745c5c3_Err = templruntime.NewAttributeExpression(settingsReturnPath).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 498, Col: 65}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 492, Col: 65}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var56)
 				if templ_7745c5c3_Err != nil {
@@ -1555,11 +1549,11 @@ func rootFolderCard(rf catalogv1.RootFolder) templ.Component {
 						}
 						return nil
 					})
-					templ_7745c5c3_Err = field.Label(field.LabelProps{For: "scanSchedule-" + rf.Name, Class: "text-xs text-muted-foreground"}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var58), templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = field.Label(field.LabelProps{For: "scanSchedule-" + rf.GetId(), Class: "text-xs text-muted-foreground"}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var58), templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = input.Input(input.Props{ID: "scanSchedule-" + rf.Name, Name: "scanSchedule", Value: rf.Spec.ScanSchedule, Placeholder: "e.g. 0 3 * * *", Class: "h-8"}).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = input.Input(input.Props{ID: "scanSchedule-" + rf.GetId(), Name: "scanSchedule", Value: rf.GetScanSchedule(), Placeholder: "e.g. 0 3 * * *", Class: "h-8"}).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -1601,13 +1595,13 @@ func rootFolderCard(rf catalogv1.RootFolder) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = configActions("rootfolders", rf.Namespace, rf.Name).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = configActions("rootfolders", ns, rf.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = settingsCard(rf.Name, templ.Attributes{"data-root-folder": rf.Namespace + "/" + rf.Name, "data-scan-schedule": rf.Spec.ScanSchedule}, kindBadge(string(rf.Spec.Kind)), detailLines(rf.Spec.Path)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var53), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = settingsCard(rf.GetId(), templ.Attributes{"data-root-folder": ns + "/" + rf.GetId(), "data-scan-schedule": rf.GetScanSchedule()}, kindBadge(settingWord(rf.GetKind())), detailLines(rf.GetPath())).Render(templ.WithChildren(ctx, templ_7745c5c3_Var53), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1621,7 +1615,7 @@ func rootFolderCard(rf catalogv1.RootFolder) templ.Component {
 // hiding the form), and a rejection surfaces through routes.go's
 // finishAction -> views.ActionError, per this task's "handle the rejection
 // visibly" instruction.
-func qualityProfileCard(qp catalogv1.QualityProfile) templ.Component {
+func qualityProfileCard(qp *pb.QualityProfile) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1667,9 +1661,9 @@ func qualityProfileCard(qp catalogv1.QualityProfile) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var63 string
-				templ_7745c5c3_Var63, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(fmt.Sprintf("/settings/qualityprofiles/%s", qp.Name))).ResolveURL(ctx)
+				templ_7745c5c3_Var63, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(fmt.Sprintf("/settings/qualityprofiles/%s", qp.GetId()))).ResolveURL(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 523, Col: 95}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 517, Col: 98}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var63)
 				if templ_7745c5c3_Err != nil {
@@ -1682,7 +1676,7 @@ func qualityProfileCard(qp catalogv1.QualityProfile) templ.Component {
 				var templ_7745c5c3_Var64 string
 				templ_7745c5c3_Var64, templ_7745c5c3_Err = templruntime.NewAttributeExpression(settingsReturnPath).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 524, Col: 65}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 518, Col: 65}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var64)
 				if templ_7745c5c3_Err != nil {
@@ -1704,7 +1698,7 @@ func qualityProfileCard(qp catalogv1.QualityProfile) templ.Component {
 						}()
 					}
 					ctx = templ.InitializeContext(ctx)
-					if qualityProfileUpgradeAllowed(qp) {
+					if enabledOrDefault(qp.UpgradeAllowed) {
 						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "Disable upgrades")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
@@ -1717,7 +1711,7 @@ func qualityProfileCard(qp catalogv1.QualityProfile) templ.Component {
 					}
 					return nil
 				})
-				templ_7745c5c3_Err = button.Button(button.Props{Type: "submit", Size: button.SizeSm, Variant: button.VariantSecondary, Attributes: templ.Attributes{"name": "upgradeAllowed", "value": fmt.Sprintf("%t", !qualityProfileUpgradeAllowed(qp)), "data-action": "set-upgrade-allowed"}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var65), templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = button.Button(button.Props{Type: "submit", Size: button.SizeSm, Variant: button.VariantSecondary, Attributes: templ.Attributes{"name": "upgradeAllowed", "value": fmt.Sprintf("%t", !enabledOrDefault(qp.UpgradeAllowed)), "data-action": "set-upgrade-allowed"}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var65), templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -1731,13 +1725,13 @@ func qualityProfileCard(qp catalogv1.QualityProfile) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = configActions("qualityprofiles", "", qp.Name).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = configActions("qualityprofiles", "", qp.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = settingsCard(qp.Name, templ.Attributes{"data-quality-profile": qp.Name, "data-built-in": fmt.Sprintf("%t", qp.Spec.BuiltIn), "data-upgrade-allowed": fmt.Sprintf("%t", qualityProfileUpgradeAllowed(qp))}, builtInBadge(qp.Spec.BuiltIn), detailLines(string(qp.Spec.MediaKind)+" · cutoff "+qp.Spec.Cutoff)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var61), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = settingsCard(qp.GetId(), templ.Attributes{"data-quality-profile": qp.GetId(), "data-built-in": fmt.Sprintf("%t", qp.GetBuiltIn()), "data-upgrade-allowed": fmt.Sprintf("%t", enabledOrDefault(qp.UpgradeAllowed))}, builtInBadge(qp.GetBuiltIn()), detailLines(settingWord(qp.GetMediaKind())+" · cutoff "+qp.GetCutoff())).Render(templ.WithChildren(ctx, templ_7745c5c3_Var61), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1772,23 +1766,12 @@ func builtInBadge(builtIn bool) templ.Component {
 	})
 }
 
-func qualityProfileUpgradeAllowed(qp catalogv1.QualityProfile) bool {
-	return qp.Spec.UpgradeAllowed == nil || *qp.Spec.UpgradeAllowed
-}
-
-func secretName(ref *corev1.LocalObjectReference) string {
-	if ref == nil {
-		return ""
-	}
-	return ref.Name
-}
-
 // indexerCard renders one Indexer with a combined edit form for
 // spec.enabled and spec.priority, submitted together as one merge patch
 // (ui/actions.SetIndexerSettings). SecretRef is shown only by name, per this
 // task's "never expose a Secret's contents" instruction -- there is no path
 // here that reads the Secret at all.
-func indexerCard(idx indexv1.Indexer) templ.Component {
+func indexerCard(ns string, idx *pb.Indexer) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1829,7 +1812,7 @@ func indexerCard(idx indexv1.Indexer) templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = enabledPriorityForm(fmt.Sprintf("/settings/indexers/%s/%s", idx.Namespace, idx.Name), indexerEnabled(idx), idx.Spec.Priority, "indexer-"+idx.Name).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = enabledPriorityForm(fmt.Sprintf("/settings/indexers/%s/%s", ns, idx.GetId()), enabledOrDefault(idx.Enabled), idx.GetPriority(), "indexer-"+idx.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -1839,13 +1822,13 @@ func indexerCard(idx indexv1.Indexer) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = configActions("indexers", idx.Namespace, idx.Name).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = configActions("indexers", ns, idx.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = settingsCard(idx.Name, templ.Attributes{"data-indexer": idx.Namespace + "/" + idx.Name, "data-enabled": fmt.Sprintf("%t", indexerEnabled(idx)), "data-priority": fmt.Sprintf("%d", idx.Spec.Priority)}, enabledBadge(indexerEnabled(idx)), detailLines(idx.Spec.BaseURL, credentialsLine(secretName(idx.Spec.SecretRef)))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var68), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = settingsCard(idx.GetId(), templ.Attributes{"data-indexer": ns + "/" + idx.GetId(), "data-enabled": fmt.Sprintf("%t", enabledOrDefault(idx.Enabled)), "data-priority": fmt.Sprintf("%d", idx.GetPriority())}, enabledBadge(enabledOrDefault(idx.Enabled)), detailLines(idx.GetBaseUrl(), credentialsLine(idx.GetSecret()))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var68), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1853,14 +1836,10 @@ func indexerCard(idx indexv1.Indexer) templ.Component {
 	})
 }
 
-func indexerEnabled(idx indexv1.Indexer) bool {
-	return idx.Spec.Enabled == nil || *idx.Spec.Enabled
-}
-
 // indexerProxyCard renders one IndexerProxy: its type and address, whether
 // the proxy controller reached it, and its Secret's name. An Indexer uses it
 // through its own Proxy choice (spec.proxyRef).
-func indexerProxyCard(p indexv1.IndexerProxy) templ.Component {
+func indexerProxyCard(ns string, p *pb.IndexerProxy) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1889,13 +1868,13 @@ func indexerProxyCard(p indexv1.IndexerProxy) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = configActions("indexerproxies", p.Namespace, p.Name).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = configActions("indexerproxies", ns, p.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = settingsCard(p.Name, templ.Attributes{"data-indexer-proxy": p.Namespace + "/" + p.Name}, readyBadge(p.Status.Conditions), detailLines(fmt.Sprintf("%s · %s:%d", p.Spec.Type, p.Spec.Host, p.Spec.Port), credentialsLine(secretName(p.Spec.SecretRef)))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var71), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = settingsCard(p.GetId(), templ.Attributes{"data-indexer-proxy": ns + "/" + p.GetId()}, readyBadge(p.GetState().GetConditions()), detailLines(fmt.Sprintf("%s · %s:%d", settingWord(p.GetType()), p.GetHost(), p.GetPort()), credentialsLine(p.GetSecret()))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var71), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1905,7 +1884,7 @@ func indexerProxyCard(p indexv1.IndexerProxy) templ.Component {
 
 // readyBadge is an object's Ready condition: nothing until the controller
 // has reported, then "ready" or "not ready".
-func readyBadge(conds []metav1.Condition) templ.Component {
+func readyBadge(conds []*pb.Condition) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1922,52 +1901,54 @@ func readyBadge(conds []metav1.Condition) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		if c := meta.FindStatusCondition(conds, "Ready"); c != nil {
-			if c.Status == metav1.ConditionTrue {
-				templ_7745c5c3_Var73 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-					templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-					templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-					if !templ_7745c5c3_IsBuffer {
-						defer func() {
-							templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-							if templ_7745c5c3_Err == nil {
-								templ_7745c5c3_Err = templ_7745c5c3_BufErr
-							}
-						}()
-					}
-					ctx = templ.InitializeContext(ctx)
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "ready")
+		for _, c := range conds {
+			if c.GetType() == "Ready" {
+				if c.GetStatus() == pb.ConditionStatus_CONDITION_STATUS_TRUE {
+					templ_7745c5c3_Var73 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+						templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+						templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+						if !templ_7745c5c3_IsBuffer {
+							defer func() {
+								templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+								if templ_7745c5c3_Err == nil {
+									templ_7745c5c3_Err = templ_7745c5c3_BufErr
+								}
+							}()
+						}
+						ctx = templ.InitializeContext(ctx)
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "ready")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						return nil
+					})
+					templ_7745c5c3_Err = badge.Badge(badge.Props{Variant: badge.VariantSecondary}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var73), templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					return nil
-				})
-				templ_7745c5c3_Err = badge.Badge(badge.Props{Variant: badge.VariantSecondary}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var73), templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-			} else {
-				templ_7745c5c3_Var74 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-					templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-					templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-					if !templ_7745c5c3_IsBuffer {
-						defer func() {
-							templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-							if templ_7745c5c3_Err == nil {
-								templ_7745c5c3_Err = templ_7745c5c3_BufErr
-							}
-						}()
-					}
-					ctx = templ.InitializeContext(ctx)
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "not ready")
+				} else {
+					templ_7745c5c3_Var74 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+						templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+						templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+						if !templ_7745c5c3_IsBuffer {
+							defer func() {
+								templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+								if templ_7745c5c3_Err == nil {
+									templ_7745c5c3_Err = templ_7745c5c3_BufErr
+								}
+							}()
+						}
+						ctx = templ.InitializeContext(ctx)
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "not ready")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						return nil
+					})
+					templ_7745c5c3_Err = badge.Badge(badge.Props{Variant: badge.VariantDestructive, Attributes: templ.Attributes{"title": c.GetMessage()}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var74), templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					return nil
-				})
-				templ_7745c5c3_Err = badge.Badge(badge.Props{Variant: badge.VariantDestructive, Attributes: templ.Attributes{"title": c.Message}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var74), templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
 				}
 			}
 		}
@@ -1978,7 +1959,7 @@ func readyBadge(conds []metav1.Condition) templ.Component {
 // downloadClientSettingsCard is downloads.templ's downloadClientCard's own
 // Settings-page counterpart: same identifying data, plus the edit form
 // downloads.templ's read-only summary card has no reason to carry.
-func downloadClientSettingsCard(dc downloadv1.DownloadClient) templ.Component {
+func downloadClientSettingsCard(ns string, dc *pb.DownloadClient) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2019,7 +2000,7 @@ func downloadClientSettingsCard(dc downloadv1.DownloadClient) templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = enabledPriorityForm(fmt.Sprintf("/settings/downloadclients/%s/%s", dc.Namespace, dc.Name), downloadClientEnabled(dc), dc.Spec.Priority, "downloadclient-"+dc.Name).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = enabledPriorityForm(fmt.Sprintf("/settings/downloadclients/%s/%s", ns, dc.GetId()), enabledOrDefault(dc.Enabled), dc.GetPriority(), "downloadclient-"+dc.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -2029,13 +2010,13 @@ func downloadClientSettingsCard(dc downloadv1.DownloadClient) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = configActions("downloadclients", dc.Namespace, dc.Name).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = configActions("downloadclients", ns, dc.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = settingsCard(dc.Name, templ.Attributes{"data-download-client": dc.Namespace + "/" + dc.Name, "data-enabled": fmt.Sprintf("%t", downloadClientEnabled(dc)), "data-priority": fmt.Sprintf("%d", dc.Spec.Priority)}, enabledBadge(downloadClientEnabled(dc)), detailLines(string(dc.Spec.Protocol))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var76), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = settingsCard(dc.GetId(), templ.Attributes{"data-download-client": ns + "/" + dc.GetId(), "data-enabled": fmt.Sprintf("%t", enabledOrDefault(dc.Enabled)), "data-priority": fmt.Sprintf("%d", dc.GetPriority())}, enabledBadge(enabledOrDefault(dc.Enabled)), detailLines(settingWord(dc.GetProtocol()))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var76), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2043,13 +2024,9 @@ func downloadClientSettingsCard(dc downloadv1.DownloadClient) templ.Component {
 	})
 }
 
-func downloadClientEnabled(dc downloadv1.DownloadClient) bool {
-	return dc.Spec.Enabled == nil || *dc.Spec.Enabled
-}
-
 // metadataProviderCard renders one MetadataProvider with the same
 // enabled/priority edit form as Indexer and DownloadClient.
-func metadataProviderCard(mp catalogv1.MetadataProvider) templ.Component {
+func metadataProviderCard(ns string, mp *pb.MetadataProvider) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2090,7 +2067,7 @@ func metadataProviderCard(mp catalogv1.MetadataProvider) templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = enabledPriorityForm(fmt.Sprintf("/settings/metadataproviders/%s/%s", mp.Namespace, mp.Name), metadataProviderEnabled(mp), mp.Spec.Priority, "metadataprovider-"+mp.Name).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = enabledPriorityForm(fmt.Sprintf("/settings/metadataproviders/%s/%s", ns, mp.GetId()), enabledOrDefault(mp.Enabled), mp.GetPriority(), "metadataprovider-"+mp.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -2100,13 +2077,13 @@ func metadataProviderCard(mp catalogv1.MetadataProvider) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = configActions("metadataproviders", mp.Namespace, mp.Name).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = configActions("metadataproviders", ns, mp.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = settingsCard(mp.Name, templ.Attributes{"data-metadata-provider": mp.Namespace + "/" + mp.Name, "data-enabled": fmt.Sprintf("%t", metadataProviderEnabled(mp)), "data-priority": fmt.Sprintf("%d", mp.Spec.Priority)}, enabledBadge(metadataProviderEnabled(mp)), detailLines(string(mp.Spec.Type), credentialsLine(secretName(mp.Spec.SecretRef)))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var79), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = settingsCard(mp.GetId(), templ.Attributes{"data-metadata-provider": ns + "/" + mp.GetId(), "data-enabled": fmt.Sprintf("%t", enabledOrDefault(mp.Enabled)), "data-priority": fmt.Sprintf("%d", mp.GetPriority())}, enabledBadge(enabledOrDefault(mp.Enabled)), detailLines(mp.GetType(), credentialsLine(mp.GetSecret()))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var79), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2114,14 +2091,10 @@ func metadataProviderCard(mp catalogv1.MetadataProvider) templ.Component {
 	})
 }
 
-func metadataProviderEnabled(mp catalogv1.MetadataProvider) bool {
-	return mp.Spec.Enabled == nil || *mp.Spec.Enabled
-}
-
 // subtitleProviderCard renders one SubtitleProvider with the same
-// enabled/priority edit form as the other three; a nil spec.enabled reads as
+// enabled/priority edit form as the other three; an unset enabled reads as
 // its CRD default, true.
-func subtitleProviderCard(sp subtitlev1.SubtitleProvider) templ.Component {
+func subtitleProviderCard(ns string, sp *pb.SubtitleProvider) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2162,7 +2135,7 @@ func subtitleProviderCard(sp subtitlev1.SubtitleProvider) templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = enabledPriorityForm(fmt.Sprintf("/settings/subtitleproviders/%s/%s", sp.Namespace, sp.Name), sp.Spec.EnabledOrDefault(), sp.Spec.Priority, "subtitleprovider-"+sp.Name).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = enabledPriorityForm(fmt.Sprintf("/settings/subtitleproviders/%s/%s", ns, sp.GetId()), enabledOrDefault(sp.Enabled), sp.GetPriority(), "subtitleprovider-"+sp.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -2172,13 +2145,13 @@ func subtitleProviderCard(sp subtitlev1.SubtitleProvider) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = configActions("subtitleproviders", sp.Namespace, sp.Name).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = configActions("subtitleproviders", ns, sp.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = settingsCard(sp.Name, templ.Attributes{"data-subtitle-provider": sp.Namespace + "/" + sp.Name, "data-enabled": fmt.Sprintf("%t", sp.Spec.EnabledOrDefault()), "data-priority": fmt.Sprintf("%d", sp.Spec.Priority)}, enabledBadge(sp.Spec.EnabledOrDefault()), detailLines(string(sp.Spec.Type), credentialsLine(secretName(sp.Spec.SecretRef)))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var82), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = settingsCard(sp.GetId(), templ.Attributes{"data-subtitle-provider": ns + "/" + sp.GetId(), "data-enabled": fmt.Sprintf("%t", enabledOrDefault(sp.Enabled)), "data-priority": fmt.Sprintf("%d", sp.GetPriority())}, enabledBadge(enabledOrDefault(sp.Enabled)), detailLines(sp.GetType(), credentialsLine(sp.GetSecret()))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var82), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2188,7 +2161,7 @@ func subtitleProviderCard(sp subtitlev1.SubtitleProvider) templ.Component {
 
 // subtitleProfileCard renders one SubtitleProfile (cluster-scoped) with an
 // edit form for spec.default.
-func subtitleProfileCard(sp subtitlev1.SubtitleProfile) templ.Component {
+func subtitleProfileCard(sp *pb.SubtitleProfile) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2234,9 +2207,9 @@ func subtitleProfileCard(sp subtitlev1.SubtitleProfile) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var87 string
-				templ_7745c5c3_Var87, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(fmt.Sprintf("/settings/subtitleprofiles/%s", sp.Name))).ResolveURL(ctx)
+				templ_7745c5c3_Var87, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(fmt.Sprintf("/settings/subtitleprofiles/%s", sp.GetId()))).ResolveURL(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 646, Col: 96}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 619, Col: 99}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var87)
 				if templ_7745c5c3_Err != nil {
@@ -2249,7 +2222,7 @@ func subtitleProfileCard(sp subtitlev1.SubtitleProfile) templ.Component {
 				var templ_7745c5c3_Var88 string
 				templ_7745c5c3_Var88, templ_7745c5c3_Err = templruntime.NewAttributeExpression(settingsReturnPath).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 647, Col: 65}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 620, Col: 65}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var88)
 				if templ_7745c5c3_Err != nil {
@@ -2271,7 +2244,7 @@ func subtitleProfileCard(sp subtitlev1.SubtitleProfile) templ.Component {
 						}()
 					}
 					ctx = templ.InitializeContext(ctx)
-					if sp.Spec.Default {
+					if sp.GetDefault() {
 						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "Unset as default")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
@@ -2284,7 +2257,7 @@ func subtitleProfileCard(sp subtitlev1.SubtitleProfile) templ.Component {
 					}
 					return nil
 				})
-				templ_7745c5c3_Err = button.Button(button.Props{Type: "submit", Size: button.SizeSm, Variant: button.VariantSecondary, Attributes: templ.Attributes{"name": "default", "value": fmt.Sprintf("%t", !sp.Spec.Default), "data-action": "set-default"}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var89), templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = button.Button(button.Props{Type: "submit", Size: button.SizeSm, Variant: button.VariantSecondary, Attributes: templ.Attributes{"name": "default", "value": fmt.Sprintf("%t", !sp.GetDefault()), "data-action": "set-default"}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var89), templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -2298,13 +2271,13 @@ func subtitleProfileCard(sp subtitlev1.SubtitleProfile) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = configActions("subtitleprofiles", "", sp.Name).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = configActions("subtitleprofiles", "", sp.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = settingsCard(sp.Name, templ.Attributes{"data-subtitle-profile": sp.Name, "data-default": fmt.Sprintf("%t", sp.Spec.Default)}, defaultBadge(sp.Spec.Default), detailLines(fmt.Sprintf("%d languages", len(sp.Spec.Languages)))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var85), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = settingsCard(sp.GetId(), templ.Attributes{"data-subtitle-profile": sp.GetId(), "data-default": fmt.Sprintf("%t", sp.GetDefault())}, defaultBadge(sp.GetDefault()), detailLines(fmt.Sprintf("%d languages", len(sp.GetLanguages())))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var85), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2314,7 +2287,7 @@ func subtitleProfileCard(sp subtitlev1.SubtitleProfile) templ.Component {
 
 // transcodeProfileCard renders one TranscodeProfile (cluster-scoped) with an
 // edit form for spec.priority.
-func transcodeProfileCard(tp transcodev1.TranscodeProfile) templ.Component {
+func transcodeProfileCard(tp *pb.TranscodeProfile) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2360,9 +2333,9 @@ func transcodeProfileCard(tp transcodev1.TranscodeProfile) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var93 string
-				templ_7745c5c3_Var93, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(fmt.Sprintf("/settings/transcodeprofiles/%s", tp.Name))).ResolveURL(ctx)
+				templ_7745c5c3_Var93, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(fmt.Sprintf("/settings/transcodeprofiles/%s", tp.GetId()))).ResolveURL(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 666, Col: 97}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 639, Col: 100}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var93)
 				if templ_7745c5c3_Err != nil {
@@ -2375,7 +2348,7 @@ func transcodeProfileCard(tp transcodev1.TranscodeProfile) templ.Component {
 				var templ_7745c5c3_Var94 string
 				templ_7745c5c3_Var94, templ_7745c5c3_Err = templruntime.NewAttributeExpression(settingsReturnPath).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 667, Col: 65}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 640, Col: 65}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var94)
 				if templ_7745c5c3_Err != nil {
@@ -2415,11 +2388,11 @@ func transcodeProfileCard(tp transcodev1.TranscodeProfile) templ.Component {
 						}
 						return nil
 					})
-					templ_7745c5c3_Err = field.Label(field.LabelProps{For: "priority-" + tp.Name, Class: "text-xs text-muted-foreground"}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var96), templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = field.Label(field.LabelProps{For: "priority-" + tp.GetId(), Class: "text-xs text-muted-foreground"}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var96), templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = input.Input(input.Props{ID: "priority-" + tp.Name, Name: "priority", Type: "number", Value: fmt.Sprintf("%d", tp.Spec.Priority), Class: "h-8 w-24"}).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = input.Input(input.Props{ID: "priority-" + tp.GetId(), Name: "priority", Type: "number", Value: fmt.Sprintf("%d", tp.GetPriority()), Class: "h-8 w-24"}).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -2461,13 +2434,13 @@ func transcodeProfileCard(tp transcodev1.TranscodeProfile) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = configActions("transcodeprofiles", "", tp.Name).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = configActions("transcodeprofiles", "", tp.GetId()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = settingsCard(tp.Name, templ.Attributes{"data-transcode-profile": tp.Name, "data-priority": fmt.Sprintf("%d", tp.Spec.Priority)}, defaultBadge(tp.Spec.Default), detailLines(string(tp.Spec.Hardware)+" · "+string(tp.Spec.Container))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var91), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = settingsCard(tp.GetId(), templ.Attributes{"data-transcode-profile": tp.GetId(), "data-priority": fmt.Sprintf("%d", tp.GetPriority())}, defaultBadge(tp.GetDefault()), detailLines(settingWord(tp.GetHardware())+" · "+settingWord(tp.GetContainer()))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var91), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2506,7 +2479,7 @@ func enabledPriorityForm(action string, enabled bool, priority int32, idPrefix s
 		var templ_7745c5c3_Var99 string
 		templ_7745c5c3_Var99, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(action)).ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 691, Col: 47}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 664, Col: 47}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var99)
 		if templ_7745c5c3_Err != nil {
@@ -2519,7 +2492,7 @@ func enabledPriorityForm(action string, enabled bool, priority int32, idPrefix s
 		var templ_7745c5c3_Var100 string
 		templ_7745c5c3_Var100, templ_7745c5c3_Err = templruntime.NewAttributeExpression(settingsReturnPath).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 692, Col: 63}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/settings.templ`, Line: 665, Col: 63}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var100)
 		if templ_7745c5c3_Err != nil {

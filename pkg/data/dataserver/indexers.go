@@ -49,11 +49,11 @@ func (s indexerService) ListIndexers(ctx context.Context, req *pb.ListIndexersRe
 }
 
 func (s indexerService) CreateIndexer(ctx context.Context, req *pb.CreateIndexerRequest) (*pb.Indexer, error) {
-	return indexers.create(ctx, s.Server, req.GetIndexer())
+	return indexers.createChecked(ctx, s.Server, req.GetIndexer(), req.GetValidateOnly())
 }
 
 func (s indexerService) UpdateIndexer(ctx context.Context, req *pb.UpdateIndexerRequest) (*pb.Indexer, error) {
-	return indexers.update(ctx, s.Server, req.GetIndexer(), req.GetUpdateMask().GetPaths())
+	return indexers.updateChecked(ctx, s.Server, req.GetIndexer(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s indexerService) DeleteIndexer(ctx context.Context, req *pb.DeleteIndexerRequest) (*pb.DeleteIndexerResponse, error) {
@@ -109,11 +109,11 @@ func (s indexerProxyService) ListIndexerProxies(ctx context.Context, req *pb.Lis
 }
 
 func (s indexerProxyService) CreateIndexerProxy(ctx context.Context, req *pb.CreateIndexerProxyRequest) (*pb.IndexerProxy, error) {
-	return indexerProxies.create(ctx, s.Server, req.GetIndexerProxy())
+	return indexerProxies.createChecked(ctx, s.Server, req.GetIndexerProxy(), req.GetValidateOnly())
 }
 
 func (s indexerProxyService) UpdateIndexerProxy(ctx context.Context, req *pb.UpdateIndexerProxyRequest) (*pb.IndexerProxy, error) {
-	return indexerProxies.update(ctx, s.Server, req.GetIndexerProxy(), req.GetUpdateMask().GetPaths())
+	return indexerProxies.updateChecked(ctx, s.Server, req.GetIndexerProxy(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s indexerProxyService) DeleteIndexerProxy(ctx context.Context, req *pb.DeleteIndexerProxyRequest) (*pb.DeleteIndexerProxyResponse, error) {

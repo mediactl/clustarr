@@ -19,205 +19,239 @@ package actions_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	clustarrv1alpha1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
+	downloadv1alpha1 "github.com/mediactl/clustarr/api/download/v1alpha1"
+	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
+	subtitlev1alpha1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
+	transcodev1alpha1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/actions"
 )
 
-// The eight Settings-page kinds the UI configures (settings CRUD design,
-// 2026-09-24), each with the group, kind and resource its writes name and
-// whether it is namespaced.
+// The kinds the Settings page and Live TV's pages configure (settings CRUD
+// design, 2026-09-24), each with the group, kind and resource its role
+// names, whether it is namespaced and the message the data service
+// carries it in.
 func TestConfigKindsAreTheSettingsPageKinds(t *testing.T) {
 	kinds := actions.ConfigKinds()
 	bySlug := map[string]actions.ConfigKind{}
 	for _, k := range kinds {
 		bySlug[k.Slug] = k
 	}
-	require.Len(t, kinds, 12)
-	for slug, want := range map[string]struct {
-		group, kind, resource string
-		namespaced            bool
+	want := map[string]struct {
+		group, kind, resource, message string
+		namespaced                     bool
 	}{
-		"rootfolders":       {"catalog.clustarr.io", "RootFolder", "rootfolders", true},
-		"qualityprofiles":   {"catalog.clustarr.io", "QualityProfile", "qualityprofiles", false},
-		"metadataproviders": {"catalog.clustarr.io", "MetadataProvider", "metadataproviders", true},
-		"indexers":          {"index.clustarr.io", "Indexer", "indexers", true},
-		"indexerproxies":    {"index.clustarr.io", "IndexerProxy", "indexerproxies", true},
-		"downloadclients":   {"download.clustarr.io", "DownloadClient", "downloadclients", true},
-		"subtitleproviders": {"subtitle.clustarr.io", "SubtitleProvider", "subtitleproviders", true},
-		"subtitleprofiles":  {"subtitle.clustarr.io", "SubtitleProfile", "subtitleprofiles", false},
-		"transcodeprofiles": {"transcode.clustarr.io", "TranscodeProfile", "transcodeprofiles", false},
-		"iptvproviders":     {"clustarr.io", "IPTVProvider", "iptvproviders", true},
-		"iptvchannels":      {"clustarr.io", "IPTVChannel", "iptvchannels", true},
-	} {
+		"rootfolders":       {"catalog.clustarr.io", "RootFolder", "rootfolders", "RootFolder", true},
+		"qualityprofiles":   {"catalog.clustarr.io", "QualityProfile", "qualityprofiles", "QualityProfile", false},
+		"metadataproviders": {"catalog.clustarr.io", "MetadataProvider", "metadataproviders", "MetadataProvider", true},
+		"importlists":       {"catalog.clustarr.io", "ImportList", "importlists", "ImportList", true},
+		"indexers":          {"index.clustarr.io", "Indexer", "indexers", "Indexer", true},
+		"indexerproxies":    {"index.clustarr.io", "IndexerProxy", "indexerproxies", "IndexerProxy", true},
+		"downloadclients":   {"download.clustarr.io", "DownloadClient", "downloadclients", "DownloadClient", true},
+		"subtitleproviders": {"subtitle.clustarr.io", "SubtitleProvider", "subtitleproviders", "SubtitleProvider", true},
+		"subtitleprofiles":  {"subtitle.clustarr.io", "SubtitleProfile", "subtitleprofiles", "SubtitleProfile", false},
+		"transcodeprofiles": {"transcode.clustarr.io", "TranscodeProfile", "transcodeprofiles", "TranscodeProfile", false},
+		"iptvproviders":     {"clustarr.io", "IPTVProvider", "iptvproviders", "IptvProvider", true},
+		"iptvchannels":      {"clustarr.io", "IPTVChannel", "iptvchannels", "IptvChannel", true},
+	}
+	require.Len(t, kinds, len(want))
+	for slug, w := range want {
 		k, ok := bySlug[slug]
 		require.True(t, ok, slug)
-		require.Equal(t, want.group, k.Group, slug)
-		require.Equal(t, want.kind, k.Kind, slug)
-		require.Equal(t, want.resource, k.Resource, slug)
-		require.Equal(t, want.namespaced, k.Namespaced, slug)
-		require.Equal(t, "v1alpha1", k.Version, slug)
+		assert.Equal(t, w.group, k.Group, slug)
+		assert.Equal(t, w.kind, k.Kind, slug)
+		assert.Equal(t, w.resource, k.Resource, slug)
+		assert.Equal(t, w.namespaced, k.Namespaced, slug)
+		assert.Equal(t, w.message, k.Message, slug)
+		assert.Equal(t, "v1alpha1", k.Version, slug)
 		got, ok := actions.ConfigKindBySlug(slug)
 		require.True(t, ok)
-		require.Equal(t, k, got)
+		assert.Equal(t, k, got)
 	}
 	_, ok := actions.ConfigKindBySlug("secrets")
-	require.False(t, ok, "a Secret is not a settings kind; WriteSecret is its own action")
+	assert.False(t, ok, "a Secret is not a settings kind; WriteSecret is its own action")
 }
 
-// CreateConfig sends one unstructured object of the kind under the UI's
-// manager, labelled as UI-made like every object this package creates.
-func TestCreateConfigSendsOneLabelledObjectUnderTheUIManager(t *testing.T) {
-	w := &fakeWriter{}
-	dc, _ := actions.ConfigKindBySlug("downloadclients")
-	spec := map[string]any{"protocol": "torrent", "torrent": map[string]any{"listenPort": int64(51413)}}
-	obj, err := actions.CreateConfig(context.Background(), w, dc, "media", "qbit", spec)
-	require.NoError(t, err)
-	require.Len(t, w.creates, 1)
-	require.Empty(t, w.patches)
-	u, ok := w.creates[0].obj.(*unstructured.Unstructured)
-	require.True(t, ok, "the object is unstructured: the spec is whatever the form decoded, not a typed struct")
-	require.Same(t, u, obj)
-	require.Equal(t, schema.GroupVersionKind{Group: "download.clustarr.io", Version: "v1alpha1", Kind: "DownloadClient"}, u.GroupVersionKind())
-	require.Equal(t, "media", u.GetNamespace())
-	require.Equal(t, "qbit", u.GetName())
-	require.Equal(t, actions.OriginUI, u.GetLabels()[actions.LabelOrigin])
-	require.Equal(t, spec, u.Object["spec"])
-	require.Equal(t, actions.FieldManager, w.creates[0].opts.FieldManager)
-
-	qp, _ := actions.ConfigKindBySlug("qualityprofiles")
-	obj, err = actions.CreateConfig(context.Background(), w, qp, "", "my-hd", map[string]any{"mediaKind": "video"})
-	require.NoError(t, err)
-	require.Empty(t, obj.GetNamespace(), "a cluster-scoped kind has no namespace")
-
-	for name, tc := range map[string]struct {
-		kind     actions.ConfigKind
-		ns, name string
-	}{
-		"cluster-scoped kind with a namespace":    {qp, "media", "x"},
-		"namespaced kind without a namespace":     {dc, "", "x"},
-		"a name that is not a DNS-1123 subdomain": {dc, "media", "Not Valid"},
-		"an empty name": {dc, "media", ""},
+// configScheme holds every settings kind and Secrets.
+func configScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{
+		corev1.AddToScheme, catalogv1alpha1.AddToScheme, clustarrv1alpha1.AddToScheme, downloadv1alpha1.AddToScheme,
+		indexv1alpha1.AddToScheme, subtitlev1alpha1.AddToScheme, transcodev1alpha1.AddToScheme,
 	} {
-		_, err := actions.CreateConfig(context.Background(), &fakeWriter{}, tc.kind, tc.ns, tc.name, map[string]any{})
-		require.ErrorIs(t, err, actions.ErrInvalid, name)
+		require.NoError(t, add(scheme))
 	}
-	_, err = actions.CreateConfig(context.Background(), &fakeWriter{err: errors.New("boom")}, dc, "media", "x", map[string]any{})
-	require.ErrorContains(t, err, "boom")
-	require.ErrorContains(t, err, "DownloadClient media/x")
+	return scheme
 }
 
-// UpdateConfig sends the spec merge patch it is given, under the manager;
-// an empty patch sends nothing.
-func TestUpdateConfigSendsTheMergePatchOfSpec(t *testing.T) {
-	w := &fakeWriter{}
-	idx, _ := actions.ConfigKindBySlug("indexers")
-	patch := map[string]any{"priority": int64(3), "limits": nil}
-	obj, err := actions.UpdateConfig(context.Background(), w, idx, "media", "rarbg", patch)
-	require.NoError(t, err)
-	require.Len(t, w.patches, 1)
-	require.Equal(t, types.MergePatchType, w.patches[0].patchType)
-	require.JSONEq(t, `{"spec":{"priority":3,"limits":null}}`, string(w.patches[0].data))
-	require.Equal(t, actions.FieldManager, w.patches[0].opts.FieldManager)
-	require.Equal(t, "media", obj.GetNamespace())
-	require.Equal(t, "rarbg", obj.GetName())
-	require.Equal(t, "Indexer", obj.GetKind())
-
-	w = &fakeWriter{}
-	_, err = actions.UpdateConfig(context.Background(), w, idx, "media", "rarbg", map[string]any{})
-	require.NoError(t, err)
-	require.Empty(t, w.patches, "nothing changed, nothing sent")
-
-	_, err = actions.UpdateConfig(context.Background(), w, idx, "", "rarbg", patch)
-	require.ErrorIs(t, err, actions.ErrInvalid)
+// configActions are the actions over the data service served on c in
+// namespace media, as the ui asks it.
+func configActions(t *testing.T, c client.Client) *actions.Actions {
+	t.Helper()
+	return (*actions.Actions)(nil).WithData(actions.DataOf(datatest.Serve(t, c, datatest.Options{Namespace: "media", Origin: actions.OriginUI})))
 }
 
-// DeleteConfig deletes the one object.
-func TestDeleteConfigDeletesTheObject(t *testing.T) {
-	w := &fakeWriter{}
-	rf, _ := actions.ConfigKindBySlug("rootfolders")
-	require.NoError(t, actions.DeleteConfig(context.Background(), w, rf, "media", "movies"))
-	require.Len(t, w.deletes, 1)
-	require.Equal(t, "media", w.deletes[0].GetNamespace())
-	require.Equal(t, "movies", w.deletes[0].GetName())
-	require.Equal(t, "RootFolder", w.deletes[0].(*unstructured.Unstructured).GetKind())
-	require.ErrorIs(t, actions.DeleteConfig(context.Background(), w, rf, "media", ""), actions.ErrInvalid)
-	err := actions.DeleteConfig(context.Background(), &fakeWriter{err: apierrors.NewNotFound(schema.GroupResource{Group: "catalog.clustarr.io", Resource: "rootfolders"}, "movies")}, rf, "media", "movies")
-	require.True(t, apierrors.IsNotFound(err), "the apiserver's error is wrapped, not replaced: %v", err)
-}
+// Every kind has its four calls on the data service, and an empty message
+// of its own to fill; with no data service there is none.
+func TestEveryConfigKindIsAskedOfItsService(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(configScheme(t)).Build()
+	a := configActions(t, c)
+	for _, k := range actions.ConfigKinds() {
+		m := a.NewConfig(k)
+		require.NotNil(t, m, k.Slug)
+		assert.Equal(t, k.Message, string(m.ProtoReflect().Descriptor().Name()), k.Slug)
+		_, err := a.GetConfig(t.Context(), k, "nothing")
+		assert.ErrorIs(t, err, actions.ErrNotFound, "%s is read of its service", k.Slug)
+		assert.ErrorIs(t, a.DeleteConfig(t.Context(), k, "nothing"), actions.ErrNotFound, k.Slug)
+	}
 
-// WriteSecret creates the Secret with the given entries, and when it
-// exists patches exactly those entries in, never reading it and never
-// touching an entry it was not given (a blank password input must not
-// clear the stored one).
-func TestWriteSecretCreatesThenPatchesOnlyTheGivenKeys(t *testing.T) {
-	w := &fakeWriter{}
-	require.NoError(t, actions.WriteSecret(context.Background(), w, "media", "rarbg-credentials", map[string]string{"apikey": "k1"}))
-	require.Len(t, w.creates, 1)
-	s, ok := w.creates[0].obj.(*corev1.Secret)
-	require.True(t, ok)
-	require.Equal(t, "media", s.Namespace)
-	require.Equal(t, "rarbg-credentials", s.Name)
-	require.Equal(t, map[string]string{"apikey": "k1"}, s.StringData)
-	require.Empty(t, s.Data, "entries go through stringData; this package never base64s a credential")
-	require.Equal(t, actions.OriginUI, s.Labels[actions.LabelOrigin])
-	require.Equal(t, actions.FieldManager, w.creates[0].opts.FieldManager)
-	require.Empty(t, w.patches)
-
-	exists := &fakeWriter{createErr: apierrors.NewAlreadyExists(schema.GroupResource{Resource: "secrets"}, "rarbg-credentials")}
-	require.NoError(t, actions.WriteSecret(context.Background(), exists, "media", "rarbg-credentials", map[string]string{"password": "p2"}))
-	require.Len(t, exists.creates, 1)
-	require.Len(t, exists.patches, 1)
-	require.Equal(t, types.JSONPatchType, exists.patches[0].patchType)
-	require.JSONEq(t, `[
-		{"op":"test","path":"/metadata/labels/clustarr.io~1origin","value":"ui"},
-		{"op":"add","path":"/stringData","value":{"password":"p2"}}
-	]`, string(exists.patches[0].data), "the patch first tests the Secret is the UI's, then adds only the given keys")
-	require.Equal(t, actions.FieldManager, exists.patches[0].opts.FieldManager)
-
-	require.ErrorIs(t, actions.WriteSecret(context.Background(), w, "media", "x", map[string]string{}), actions.ErrInvalid, "nothing to write")
-	require.ErrorIs(t, actions.WriteSecret(context.Background(), w, "", "x", map[string]string{"a": "b"}), actions.ErrInvalid)
-	require.ErrorIs(t, actions.WriteSecret(context.Background(), w, "media", "", map[string]string{"a": "b"}), actions.ErrInvalid)
-	w = &fakeWriter{}
-	require.ErrorIs(t, actions.WriteSecret(context.Background(), w, "media", "x", map[string]string{"not/a key": "b"}), actions.ErrInvalid)
-	require.Empty(t, w.creates, "a key no Secret can hold is refused before any request")
-}
-
-// CheckCreateConfig and CheckUpdateConfig are CreateConfig and UpdateConfig
-// as server-side dry runs: the same object or patch, under the same manager,
-// with dryRun=All, so the apiserver validates it and stores nothing.
-func TestCheckConfigSendsADryRunOfTheWrite(t *testing.T) {
-	w := &fakeWriter{}
+	var none *actions.Actions
 	dc, _ := actions.ConfigKindBySlug("downloadclients")
-	require.NoError(t, actions.CheckCreateConfig(context.Background(), w, dc, "media", "qbit", map[string]any{"protocol": "torrent"}))
-	require.Len(t, w.creates, 1)
-	require.Equal(t, []string{metav1.DryRunAll}, w.creates[0].opts.DryRun)
-	require.Equal(t, actions.FieldManager, w.creates[0].opts.FieldManager)
-	require.Equal(t, actions.OriginUI, w.creates[0].obj.GetLabels()[actions.LabelOrigin])
-
-	require.NoError(t, actions.CheckUpdateConfig(context.Background(), w, dc, "media", "qbit", map[string]any{"priority": int64(3)}))
-	require.Len(t, w.patches, 1)
-	require.Equal(t, []string{metav1.DryRunAll}, w.patches[0].opts.DryRun)
-	require.Equal(t, types.MergePatchType, w.patches[0].patchType)
-	require.JSONEq(t, `{"spec":{"priority":3}}`, string(w.patches[0].data))
-
-	require.NoError(t, actions.CheckUpdateConfig(context.Background(), w, dc, "media", "qbit", nil))
-	require.Len(t, w.patches, 1, "an empty patch checks nothing")
-	require.ErrorIs(t, actions.CheckCreateConfig(context.Background(), w, dc, "", "qbit", nil), actions.ErrInvalid)
+	assert.Nil(t, none.NewConfig(dc))
+	_, err := none.GetConfig(t.Context(), dc, "x")
+	assert.ErrorIs(t, err, actions.ErrNoWriter)
+	assert.ErrorIs(t, none.CreateConfig(t.Context(), dc, "x", &pb.DownloadClient{}, false), actions.ErrNoWriter)
+	assert.ErrorIs(t, none.UpdateConfig(t.Context(), dc, "x", &pb.DownloadClient{}, []string{"priority"}, false), actions.ErrNoWriter)
+	assert.ErrorIs(t, none.DeleteConfig(t.Context(), dc, "x"), actions.ErrNoWriter)
+	assert.ErrorIs(t, none.SetConfigEnabled(t.Context(), dc, "x", true), actions.ErrNoWriter)
+	assert.ErrorIs(t, none.WriteSecret(t.Context(), "x", map[string]string{"a": "b"}), actions.ErrNoWriter)
 }
 
-// Grants grows by create, patch and delete on every settings kind and
-// create and patch on secrets: never get, list or watch on a Secret.
+// A settings object is made, checked, changed and deleted by its message:
+// a check stores nothing, a create is the ui's, an update replaces the
+// settings its mask names and keeps the rest, an empty mask sends nothing,
+// the enabled switch is that setting alone, and what is refused is said as
+// the actions' own errors.
+func TestConfigWritesAreTheKindsMessages(t *testing.T) {
+	ctx := t.Context()
+	c := fake.NewClientBuilder().WithScheme(configScheme(t)).Build()
+	a := configActions(t, c)
+	k, _ := actions.ConfigKindBySlug("downloadclients")
+	stored := func() *downloadv1alpha1.DownloadClient {
+		t.Helper()
+		var dc downloadv1alpha1.DownloadClient
+		if err := c.Get(ctx, types.NamespacedName{Namespace: "media", Name: "qbit"}, &dc); apierrors.IsNotFound(err) {
+			return nil
+		} else {
+			require.NoError(t, err)
+		}
+		return &dc
+	}
+	msg := &pb.DownloadClient{
+		Protocol: pb.Protocol_PROTOCOL_TORRENT, Priority: 3, Categories: map[string]string{"movie": "films"},
+		Torrent: &pb.TorrentSettings{ListenPort: 51413},
+	}
+
+	require.NoError(t, a.CreateConfig(ctx, k, "qbit", msg, true))
+	require.Nil(t, stored(), "a check stores nothing")
+	require.NoError(t, a.CreateConfig(ctx, k, "qbit", msg, false))
+	dc := stored()
+	require.NotNil(t, dc)
+	assert.Equal(t, actions.OriginUI, dc.Labels[actions.LabelOrigin], "what the ui makes is marked the ui's")
+	assert.EqualValues(t, 3, dc.Spec.Priority)
+	assert.EqualValues(t, 51413, dc.Spec.Torrent.ListenPort)
+	assert.Empty(t, msg.GetId(), "the caller's message is left as it was")
+
+	got, err := a.GetConfig(ctx, k, "qbit")
+	require.NoError(t, err)
+	assert.Equal(t, "qbit", got.(*pb.DownloadClient).GetId())
+	assert.Equal(t, map[string]string{"movie": "films"}, got.(*pb.DownloadClient).GetCategories())
+
+	// The mask's settings are replaced, the rest kept.
+	change := &pb.DownloadClient{Priority: 9}
+	require.NoError(t, a.UpdateConfig(ctx, k, "qbit", change, []string{"priority", "categories"}, true))
+	assert.EqualValues(t, 3, stored().Spec.Priority, "a check changes nothing")
+	require.NoError(t, a.UpdateConfig(ctx, k, "qbit", change, []string{"priority", "categories"}, false))
+	dc = stored()
+	assert.EqualValues(t, 9, dc.Spec.Priority)
+	assert.Empty(t, dc.Spec.Categories, "a masked setting the message leaves out is cleared")
+	assert.EqualValues(t, 51413, dc.Spec.Torrent.ListenPort, "a setting the mask does not name is kept")
+	before := dc.ResourceVersion
+	require.NoError(t, a.UpdateConfig(ctx, k, "qbit", &pb.DownloadClient{Priority: 1}, nil, false))
+	assert.Equal(t, before, stored().ResourceVersion, "an empty mask sends nothing")
+
+	require.NoError(t, a.SetConfigEnabled(ctx, k, "qbit", false))
+	dc = stored()
+	require.NotNil(t, dc.Spec.Enabled)
+	assert.False(t, *dc.Spec.Enabled)
+	assert.EqualValues(t, 9, dc.Spec.Priority, "the switch is enabled alone")
+	qp, _ := actions.ConfigKindBySlug("qualityprofiles")
+	assert.ErrorIs(t, a.SetConfigEnabled(ctx, qp, "hd", true), actions.ErrInvalid, "a profile is not switched on or off")
+
+	assert.ErrorIs(t, a.CreateConfig(ctx, k, "qbit", msg, false), actions.ErrConflict, "a name taken")
+	assert.ErrorIs(t, a.CreateConfig(ctx, k, "Bad Name", msg, false), actions.ErrInvalid, "a name the apiserver refuses")
+	assert.ErrorIs(t, a.CreateConfig(ctx, k, "other", &pb.QualityProfile{}, false), actions.ErrInvalid, "another kind's message")
+	assert.ErrorIs(t, a.UpdateConfig(ctx, k, "nothing", change, []string{"priority"}, false), actions.ErrNotFound)
+
+	require.NoError(t, a.DeleteConfig(ctx, k, "qbit"))
+	assert.Nil(t, stored())
+
+	// A cluster-scoped kind is named without a namespace.
+	sp, _ := actions.ConfigKindBySlug("subtitleprofiles")
+	require.NoError(t, a.CreateConfig(ctx, sp, "english", &pb.SubtitleProfile{Languages: []*pb.SubtitleLanguage{{Key: "en", Language: "en"}}}, false))
+	var profile subtitlev1alpha1.SubtitleProfile
+	require.NoError(t, c.Get(ctx, types.NamespacedName{Name: "english"}, &profile))
+	assert.Equal(t, actions.OriginUI, profile.Labels[actions.LabelOrigin])
+}
+
+// A Secret is written, never read: made marked the ui's, written into
+// again with exactly the entries given, and refused when it is another's;
+// a Secret with no name or nothing to hold is refused before any call.
+func TestWriteSecretIsAskedOfTheDataService(t *testing.T) {
+	ctx := t.Context()
+	var patches int
+	c := interceptor.NewClient(fake.NewClientBuilder().WithScheme(configScheme(t)).WithObjects(
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "helm-made"}},
+	).Build(), interceptor.Funcs{
+		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+			patches++
+			if obj.GetName() == "helm-made" {
+				// The apiserver's answer to a JSON Patch whose test fails.
+				return apierrors.NewInvalid(schema.GroupKind{Kind: "Secret"}, obj.GetName(), nil)
+			}
+			return c.Patch(ctx, obj, patch, opts...)
+		},
+	})
+	a := configActions(t, c)
+
+	require.NoError(t, a.WriteSecret(ctx, "eweka-credentials", map[string]string{"username": "u", "password": "p"}))
+	var s corev1.Secret
+	require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "media", Name: "eweka-credentials"}, &s))
+	assert.Equal(t, actions.OriginUI, s.Labels[actions.LabelOrigin])
+	assert.Equal(t, map[string]string{"username": "u", "password": "p"}, s.StringData)
+	assert.Zero(t, patches, "a new Secret is made, not patched")
+
+	require.NoError(t, a.WriteSecret(ctx, "eweka-credentials", map[string]string{"password": "q"}))
+	assert.Equal(t, 1, patches, "an existing one is written into")
+
+	err := a.WriteSecret(ctx, "helm-made", map[string]string{"password": "q"})
+	require.ErrorIs(t, err, actions.ErrSecretNotFromUI)
+	require.ErrorIs(t, err, actions.ErrInvalid)
+
+	for name, data := range map[string]map[string]string{"": {"a": "b"}, "empty": nil} {
+		assert.ErrorIs(t, a.WriteSecret(ctx, name, data), actions.ErrInvalid, "%q", name)
+	}
+	assert.Equal(t, 2, patches, "a refused write makes no call")
+}
+
 func TestGrantsCoverTheSettingsWritesAndOnlyWriteSecrets(t *testing.T) {
 	have := map[actions.Grant]bool{}
 	for _, g := range actions.Grants() {
@@ -234,18 +268,4 @@ func TestGrantsCoverTheSettingsWritesAndOnlyWriteSecrets(t *testing.T) {
 		require.False(t, have[actions.Grant{Group: "", Resource: "secrets", Verb: verb}], "the UI never %ss a Secret", verb)
 	}
 	require.False(t, have[actions.Grant{Group: "catalog.clustarr.io", Resource: "movies", Verb: "delete"}], "delete stays on the settings kinds only")
-
-	// The Actions methods refuse without a writer, like every other action.
-	var a *actions.Actions
-	dc, _ := actions.ConfigKindBySlug("downloadclients")
-	_, err := a.CreateConfig(context.Background(), dc, "media", "x", map[string]any{})
-	require.ErrorIs(t, err, actions.ErrNoWriter)
-	_, err = a.UpdateConfig(context.Background(), dc, "media", "x", map[string]any{"a": 1})
-	require.ErrorIs(t, err, actions.ErrNoWriter)
-	require.ErrorIs(t, a.DeleteConfig(context.Background(), dc, "media", "x"), actions.ErrNoWriter)
-	require.ErrorIs(t, a.WriteSecret(context.Background(), "media", "x", map[string]string{"a": "b"}), actions.ErrNoWriter)
-	require.ErrorIs(t, a.CheckCreateConfig(context.Background(), dc, "media", "x", map[string]any{}), actions.ErrNoWriter)
-	require.ErrorIs(t, a.CheckUpdateConfig(context.Background(), dc, "media", "x", map[string]any{"a": 1}), actions.ErrNoWriter)
 }
-
-var _ client.Object = (*unstructured.Unstructured)(nil)

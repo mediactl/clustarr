@@ -70,6 +70,11 @@ type Patcher interface {
 	Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error
 }
 
+// Deleter is the delete a [Writer] carries.
+type Deleter interface {
+	Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error
+}
+
 // Getter is the one read an action that writes a list under the version it
 // read needs: the object as it stands.
 type Getter interface {

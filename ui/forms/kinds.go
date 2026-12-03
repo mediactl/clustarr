@@ -195,7 +195,7 @@ var kinds = []Kind{
 			"bitrateLimits":       when("mediaKind", "video"),
 		},
 		Checks:         []string{"enabledFormatGroups"},
-		Hidden:         []string{"builtIn", "seedHash", "formatScores"},
+		Hidden:         []string{"builtIn", "formatScores"},
 		Labels:         map[string]string{"cutoff": "Cutoff tier", "scoreSet": "Score set", "sizeTable": "Size table", "audio.languages": "Audio languages", "audio.graft": "Graft missing audio", "audio.default": "Default audio language", "audio.completeFirst": "Rank complete audio first", "bitrateLimits": "Bitrate limits (bytes per second)"},
 		ReadOnlyOnEdit: []string{"mediaKind"},
 		// The graft checkbox always posts, so an untouched Audio group decodes
@@ -507,7 +507,7 @@ var kinds = []Kind{
 			{Title: "Policy", Paths: []string{"policy"}, Advanced: true},
 			{Title: "Resources", Paths: []string{"resources.limits", "resources.requests", "scratch", "activeDeadline", "gpu.count", "gpu.runtimeClassName"}, Advanced: true},
 		},
-		Hidden: []string{"chunking", "ttlSecondsAfterFinished", "gpu.nodeSelector", "gpu.tolerations", "resources.claims", "selector.matchExpressions"},
+		Hidden: []string{"chunking", "ttlSecondsAfterFinished", "gpu.nodeSelector", "gpu.tolerations", "selector.matchExpressions"},
 		Labels: map[string]string{"default": "Cluster default", "maxConcurrent": "Max concurrent jobs", "selector.matchLabels": "Applies to files labelled", "audio.languages": "Keep audio languages", "subtitles.languages": "Keep subtitle languages", "policy.keepCodecs": "Keep codecs (never encoded)"},
 		Checks: []string{"policy.keepCodecs"},
 		// A CPU profile schedules no GPU.

@@ -25,6 +25,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
@@ -440,4 +441,38 @@ func TestLiveTVProvidersAndTheirChannels(t *testing.T) {
 	assert.Equal(t, ptr.To("News"), ch.Spec.Category)
 	assert.Equal(t, "CNN", ch.Spec.Name)
 	assert.True(t, ch.Spec.Active)
+}
+
+// TestAValidateOnlyWriteStoresNothing (clustarr.v1, the settings forms): a
+// create or an update asked to validate only is the apiserver's check of
+// the write -- it answers as the write would (and, on an apiserver,
+// refuses as the write would: a fake client checks no dry run) -- and
+// stores nothing. The settings forms ask it before they write
+// a credential, so a write the apiserver refuses changes no Secret.
+func TestAValidateOnlyWriteStoresNothing(t *testing.T) {
+	r := newRig(t, false, "", "")
+	ctx := t.Context()
+	rf := r.c.RootFolders
+	checked, err := rf.CreateRootFolder(ctx, &pb.CreateRootFolderRequest{ValidateOnly: true, RootFolder: &pb.RootFolder{
+		Id: "tv", Path: "/data/media/tv", Kind: pb.RootFolderKind_ROOT_FOLDER_KIND_SERIES,
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, "/data/media/tv", checked.GetPath())
+	var stored catalogv1.RootFolder
+	err = r.api.Get(ctx, types.NamespacedName{Namespace: ns, Name: "tv"}, &stored)
+	assert.True(t, apierrors.IsNotFound(err), "a check stores nothing: %v", err)
+
+	_, err = rf.CreateRootFolder(ctx, &pb.CreateRootFolderRequest{RootFolder: &pb.RootFolder{
+		Id: "tv", Path: "/data/media/tv", Kind: pb.RootFolderKind_ROOT_FOLDER_KIND_SERIES,
+	}})
+	require.NoError(t, err)
+
+	checked, err = rf.UpdateRootFolder(ctx, &pb.UpdateRootFolderRequest{
+		ValidateOnly: true,
+		RootFolder:   &pb.RootFolder{Id: "tv", ScanSchedule: "0 4 * * *"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"scan_schedule"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "0 4 * * *", checked.GetScanSchedule(), "answered as the update would leave it")
+	r.get("tv", &stored)
+	assert.Empty(t, stored.Spec.ScanSchedule, "and nothing stored")
 }

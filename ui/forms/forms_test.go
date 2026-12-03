@@ -23,7 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	crdbases "github.com/mediactl/clustarr/config/crd/bases"
+	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/forms"
 	"github.com/mediactl/clustarr/ui/schema"
@@ -31,9 +31,11 @@ import (
 
 func rootOf(t *testing.T, k forms.Kind) *schema.Field {
 	t.Helper()
-	crd, err := crdbases.Load(k.Group, k.Kind)
+	form, ok := mapping.SettingsForms[k.Message]
+	require.True(t, ok, "the data service serves no form of %s", k.Message)
+	f, err := form()
 	require.NoError(t, err)
-	return schema.Walk(crdbases.SpecSchema(crd, "v1alpha1"))
+	return schema.FromForm(f)
 }
 
 func kind(t *testing.T, slug string) forms.Kind {

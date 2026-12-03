@@ -395,6 +395,9 @@ message ListImportListsResponse {
 message CreateImportListRequest {
   // import_list carries its id and its settings; its state is ignored.
   ImportList import_list = 1;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 2;
 }
 
 message UpdateImportListRequest {
@@ -406,6 +409,9 @@ message UpdateImportListRequest {
   // ("naming.dialect"), the rest of it kept; empty replaces every
   // setting.
   google.protobuf.FieldMask update_mask = 2;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 3;
 }
 
 message DeleteImportListRequest {

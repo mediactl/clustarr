@@ -1509,7 +1509,10 @@ func (x *ListIndexersResponse) GetNextPageToken() string {
 type CreateIndexerRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// indexer carries its id and its settings; its state is ignored.
-	Indexer       *Indexer `protobuf:"bytes,1,opt,name=indexer,proto3" json:"indexer,omitempty"`
+	Indexer *Indexer `protobuf:"bytes,1,opt,name=indexer,proto3" json:"indexer,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1551,6 +1554,13 @@ func (x *CreateIndexerRequest) GetIndexer() *Indexer {
 	return nil
 }
 
+func (x *CreateIndexerRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
+}
+
 type UpdateIndexerRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// indexer names it by its id and carries its settings: a setting left out
@@ -1560,7 +1570,10 @@ type UpdateIndexerRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1607,6 +1620,13 @@ func (x *UpdateIndexerRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateIndexerRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteIndexerRequest struct {
@@ -2171,7 +2191,10 @@ func (x *ListIndexerProxiesResponse) GetNextPageToken() string {
 type CreateIndexerProxyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// indexer_proxy carries its id and its settings; its state is ignored.
-	IndexerProxy  *IndexerProxy `protobuf:"bytes,1,opt,name=indexer_proxy,json=indexerProxy,proto3" json:"indexer_proxy,omitempty"`
+	IndexerProxy *IndexerProxy `protobuf:"bytes,1,opt,name=indexer_proxy,json=indexerProxy,proto3" json:"indexer_proxy,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2213,6 +2236,13 @@ func (x *CreateIndexerProxyRequest) GetIndexerProxy() *IndexerProxy {
 	return nil
 }
 
+func (x *CreateIndexerProxyRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
+}
+
 type UpdateIndexerProxyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// indexer_proxy names it by its id and carries its settings: a setting left out
@@ -2222,7 +2252,10 @@ type UpdateIndexerProxyRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2269,6 +2302,13 @@ func (x *UpdateIndexerProxyRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateIndexerProxyRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteIndexerProxyRequest struct {
@@ -2512,13 +2552,15 @@ const file_clustarr_v1_indexers_proto_rawDesc = "" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\"p\n" +
 	"\x14ListIndexersResponse\x120\n" +
 	"\bindexers\x18\x01 \x03(\v2\x14.clustarr.v1.IndexerR\bindexers\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"F\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"k\n" +
 	"\x14CreateIndexerRequest\x12.\n" +
-	"\aindexer\x18\x01 \x01(\v2\x14.clustarr.v1.IndexerR\aindexer\"\x83\x01\n" +
+	"\aindexer\x18\x01 \x01(\v2\x14.clustarr.v1.IndexerR\aindexer\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"\xa8\x01\n" +
 	"\x14UpdateIndexerRequest\x12.\n" +
 	"\aindexer\x18\x01 \x01(\v2\x14.clustarr.v1.IndexerR\aindexer\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"&\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\"&\n" +
 	"\x14DeleteIndexerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
 	"\x15DeleteIndexerResponse\"-\n" +
@@ -2548,13 +2590,15 @@ const file_clustarr_v1_indexers_proto_rawDesc = "" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\"\x88\x01\n" +
 	"\x1aListIndexerProxiesResponse\x12B\n" +
 	"\x0findexer_proxies\x18\x01 \x03(\v2\x19.clustarr.v1.IndexerProxyR\x0eindexerProxies\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"[\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x80\x01\n" +
 	"\x19CreateIndexerProxyRequest\x12>\n" +
-	"\rindexer_proxy\x18\x01 \x01(\v2\x19.clustarr.v1.IndexerProxyR\findexerProxy\"\x98\x01\n" +
+	"\rindexer_proxy\x18\x01 \x01(\v2\x19.clustarr.v1.IndexerProxyR\findexerProxy\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"\xbd\x01\n" +
 	"\x19UpdateIndexerProxyRequest\x12>\n" +
 	"\rindexer_proxy\x18\x01 \x01(\v2\x19.clustarr.v1.IndexerProxyR\findexerProxy\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"+\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\"+\n" +
 	"\x19DeleteIndexerProxyRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1c\n" +
 	"\x1aDeleteIndexerProxyResponse*P\n" +

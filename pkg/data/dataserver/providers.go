@@ -48,11 +48,11 @@ func (s metadataProviderService) ListMetadataProviders(ctx context.Context, req 
 }
 
 func (s metadataProviderService) CreateMetadataProvider(ctx context.Context, req *pb.CreateMetadataProviderRequest) (*pb.MetadataProvider, error) {
-	return metadataProviders.create(ctx, s.Server, req.GetMetadataProvider())
+	return metadataProviders.createChecked(ctx, s.Server, req.GetMetadataProvider(), req.GetValidateOnly())
 }
 
 func (s metadataProviderService) UpdateMetadataProvider(ctx context.Context, req *pb.UpdateMetadataProviderRequest) (*pb.MetadataProvider, error) {
-	return metadataProviders.update(ctx, s.Server, req.GetMetadataProvider(), req.GetUpdateMask().GetPaths())
+	return metadataProviders.updateChecked(ctx, s.Server, req.GetMetadataProvider(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s metadataProviderService) DeleteMetadataProvider(ctx context.Context, req *pb.DeleteMetadataProviderRequest) (*pb.DeleteMetadataProviderResponse, error) {
@@ -78,11 +78,11 @@ func (s subtitleProviderService) ListSubtitleProviders(ctx context.Context, req 
 }
 
 func (s subtitleProviderService) CreateSubtitleProvider(ctx context.Context, req *pb.CreateSubtitleProviderRequest) (*pb.SubtitleProvider, error) {
-	return subtitleProviders.create(ctx, s.Server, req.GetSubtitleProvider())
+	return subtitleProviders.createChecked(ctx, s.Server, req.GetSubtitleProvider(), req.GetValidateOnly())
 }
 
 func (s subtitleProviderService) UpdateSubtitleProvider(ctx context.Context, req *pb.UpdateSubtitleProviderRequest) (*pb.SubtitleProvider, error) {
-	return subtitleProviders.update(ctx, s.Server, req.GetSubtitleProvider(), req.GetUpdateMask().GetPaths())
+	return subtitleProviders.updateChecked(ctx, s.Server, req.GetSubtitleProvider(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s subtitleProviderService) DeleteSubtitleProvider(ctx context.Context, req *pb.DeleteSubtitleProviderRequest) (*pb.DeleteSubtitleProviderResponse, error) {

@@ -21,15 +21,7 @@ import (
 	"fmt"
 	"strings"
 
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
-	indexv1 "github.com/mediactl/clustarr/api/index/v1alpha1"
-	subtitlev1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
-	transcodev1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/card"
@@ -40,6 +32,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/components/input"
 	"github.com/mediactl/clustarr/ui/components/item"
+	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // settingsReturnPath is every Settings-page form's "return" field: back to
@@ -62,18 +55,7 @@ const settingsReturnPath = "/settings"
 // only the Secret's name, never a value read from it (this task's own
 // instruction) -- and none of these kinds' Get calls ever read a Secret at
 // all, so there is nothing to accidentally leak.
-templ Settings(
-	rootFolders []catalogv1.RootFolder,
-	qualityProfiles []catalogv1.QualityProfile,
-	indexers []indexv1.Indexer,
-	indexerProxies []indexv1.IndexerProxy,
-	downloadClients []downloadv1.DownloadClient,
-	metadataProviders []catalogv1.MetadataProvider,
-	subtitleProviders []subtitlev1.SubtitleProvider,
-	subtitleProfiles []subtitlev1.SubtitleProfile,
-	transcodeProfiles []transcodev1.TranscodeProfile,
-) {
-	{{ l := SettingsLists{rootFolders, qualityProfiles, indexers, indexerProxies, downloadClients, metadataProviders, subtitleProviders, subtitleProfiles, transcodeProfiles} }}
+templ Settings(l SettingsLists) {
 	@Layout("Settings") {
 		<h1 class="mb-(--lead-gap)">Settings</h1>
 		<div class="max-w-(--measure-list) space-y-7" data-settings-sections>
@@ -91,17 +73,20 @@ templ Settings(
 	}
 }
 
-// SettingsLists are every settings kind's objects.
+// SettingsLists are every settings kind's objects, as the data service
+// carries them.
 type SettingsLists struct {
-	RootFolders       []catalogv1.RootFolder
-	QualityProfiles   []catalogv1.QualityProfile
-	Indexers          []indexv1.Indexer
-	IndexerProxies    []indexv1.IndexerProxy
-	DownloadClients   []downloadv1.DownloadClient
-	MetadataProviders []catalogv1.MetadataProvider
-	SubtitleProviders []subtitlev1.SubtitleProvider
-	SubtitleProfiles  []subtitlev1.SubtitleProfile
-	TranscodeProfiles []transcodev1.TranscodeProfile
+	// Namespace is the namespaced kinds' namespace: the data service's.
+	Namespace         string
+	RootFolders       []*pb.RootFolder
+	QualityProfiles   []*pb.QualityProfile
+	Indexers          []*pb.Indexer
+	IndexerProxies    []*pb.IndexerProxy
+	DownloadClients   []*pb.DownloadClient
+	MetadataProviders []*pb.MetadataProvider
+	SubtitleProviders []*pb.SubtitleProvider
+	SubtitleProfiles  []*pb.SubtitleProfile
+	TranscodeProfiles []*pb.TranscodeProfile
 }
 
 // names are a kind's objects' names, for its row's count and summary.
@@ -228,7 +213,7 @@ templ settingsKindCards(slug string, l SettingsLists) {
 				@settingsEmpty("No root folders configured.")
 			}
 			for _, rf := range l.RootFolders {
-				@rootFolderCard(rf)
+				@rootFolderCard(l.Namespace, rf)
 			}
 		case "qualityprofiles":
 			if len(l.QualityProfiles) == 0 {
@@ -242,35 +227,35 @@ templ settingsKindCards(slug string, l SettingsLists) {
 				@settingsEmpty("No indexers configured.")
 			}
 			for _, idx := range l.Indexers {
-				@indexerCard(idx)
+				@indexerCard(l.Namespace, idx)
 			}
 		case "indexerproxies":
 			if len(l.IndexerProxies) == 0 {
 				@settingsEmpty("No indexer proxies configured.")
 			}
 			for _, p := range l.IndexerProxies {
-				@indexerProxyCard(p)
+				@indexerProxyCard(l.Namespace, p)
 			}
 		case "downloadclients":
 			if len(l.DownloadClients) == 0 {
 				@settingsEmpty("No download clients configured.")
 			}
 			for _, dc := range l.DownloadClients {
-				@downloadClientSettingsCard(dc)
+				@downloadClientSettingsCard(l.Namespace, dc)
 			}
 		case "metadataproviders":
 			if len(l.MetadataProviders) == 0 {
 				@settingsEmpty("No metadata providers configured.")
 			}
 			for _, mp := range l.MetadataProviders {
-				@metadataProviderCard(mp)
+				@metadataProviderCard(l.Namespace, mp)
 			}
 		case "subtitleproviders":
 			if len(l.SubtitleProviders) == 0 {
 				@settingsEmpty("No subtitle providers configured.")
 			}
 			for _, sp := range l.SubtitleProviders {
-				@subtitleProviderCard(sp)
+				@subtitleProviderCard(l.Namespace, sp)
 			}
 		case "subtitleprofiles":
 			if len(l.SubtitleProfiles) == 0 {
@@ -340,15 +325,24 @@ func settingsTile(slug string) string {
 }
 
 // objectNames lists items' names, for a section's count and summary.
-func objectNames[T any, P interface {
-	*T
-	GetName() string
-}](items []T) []string {
+func objectNames[T interface{ GetId() string }](items []T) []string {
 	out := make([]string, 0, len(items))
-	for i := range items {
-		out = append(out, P(&items[i]).GetName())
+	for _, it := range items {
+		out = append(out, it.GetId())
 	}
 	return out
+}
+
+// settingWord is an enumerated setting as its form says it ("video",
+// "torrent").
+func settingWord(e projection.Enum) string {
+	return strings.ToLower(projection.Word(e))
+}
+
+// enabledOrDefault is an optional enabled setting: on when unset, as its
+// default is.
+func enabledOrDefault(enabled *bool) bool {
+	return enabled == nil || *enabled
 }
 
 // namesSummary is a closed section's line of what it holds: the first
@@ -491,23 +485,23 @@ templ defaultBadge(isDefault bool) {
 // immutable (path and kind) nor a nested struct with no single obviously
 // safe leaf (ui/actions/settings.go's own doc comment on
 // SetRootFolderScanSchedule).
-templ rootFolderCard(rf catalogv1.RootFolder) {
-	@settingsCard(rf.Name, templ.Attributes{"data-root-folder": rf.Namespace + "/" + rf.Name, "data-scan-schedule": rf.Spec.ScanSchedule}, kindBadge(string(rf.Spec.Kind)), detailLines(rf.Spec.Path)) {
+templ rootFolderCard(ns string, rf *pb.RootFolder) {
+	@settingsCard(rf.GetId(), templ.Attributes{"data-root-folder": ns + "/" + rf.GetId(), "data-scan-schedule": rf.GetScanSchedule()}, kindBadge(settingWord(rf.GetKind())), detailLines(rf.GetPath())) {
 		@card.Content() {
-			<form method="post" action={ templ.URL(fmt.Sprintf("/settings/rootfolders/%s/%s", rf.Namespace, rf.Name)) } class="flex items-end gap-2">
+			<form method="post" action={ templ.URL(fmt.Sprintf("/settings/rootfolders/%s/%s", ns, rf.GetId())) } class="flex items-end gap-2">
 				<input type="hidden" name="return" value={ settingsReturnPath }/>
 				@field.Field(field.Props{Class: "flex-1 gap-1.5"}) {
-					@field.Label(field.LabelProps{For: "scanSchedule-" + rf.Name, Class: "text-xs text-muted-foreground"}) {
+					@field.Label(field.LabelProps{For: "scanSchedule-" + rf.GetId(), Class: "text-xs text-muted-foreground"}) {
 						Scan schedule (cron)
 					}
-					@input.Input(input.Props{ID: "scanSchedule-" + rf.Name, Name: "scanSchedule", Value: rf.Spec.ScanSchedule, Placeholder: "e.g. 0 3 * * *", Class: "h-8"})
+					@input.Input(input.Props{ID: "scanSchedule-" + rf.GetId(), Name: "scanSchedule", Value: rf.GetScanSchedule(), Placeholder: "e.g. 0 3 * * *", Class: "h-8"})
 				}
 				@button.Button(button.Props{Type: "submit", Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "save"}}) {
 					Save
 				}
 			</form>
 		}
-		@configActions("rootfolders", rf.Namespace, rf.Name)
+		@configActions("rootfolders", ns, rf.GetId())
 	}
 }
 
@@ -517,13 +511,13 @@ templ rootFolderCard(rf catalogv1.RootFolder) {
 // hiding the form), and a rejection surfaces through routes.go's
 // finishAction -> views.ActionError, per this task's "handle the rejection
 // visibly" instruction.
-templ qualityProfileCard(qp catalogv1.QualityProfile) {
-	@settingsCard(qp.Name, templ.Attributes{"data-quality-profile": qp.Name, "data-built-in": fmt.Sprintf("%t", qp.Spec.BuiltIn), "data-upgrade-allowed": fmt.Sprintf("%t", qualityProfileUpgradeAllowed(qp))}, builtInBadge(qp.Spec.BuiltIn), detailLines(string(qp.Spec.MediaKind)+" · cutoff "+qp.Spec.Cutoff)) {
+templ qualityProfileCard(qp *pb.QualityProfile) {
+	@settingsCard(qp.GetId(), templ.Attributes{"data-quality-profile": qp.GetId(), "data-built-in": fmt.Sprintf("%t", qp.GetBuiltIn()), "data-upgrade-allowed": fmt.Sprintf("%t", enabledOrDefault(qp.UpgradeAllowed))}, builtInBadge(qp.GetBuiltIn()), detailLines(settingWord(qp.GetMediaKind())+" · cutoff "+qp.GetCutoff())) {
 		@card.Content() {
-			<form method="post" action={ templ.URL(fmt.Sprintf("/settings/qualityprofiles/%s", qp.Name)) }>
+			<form method="post" action={ templ.URL(fmt.Sprintf("/settings/qualityprofiles/%s", qp.GetId())) }>
 				<input type="hidden" name="return" value={ settingsReturnPath }/>
-				@button.Button(button.Props{Type: "submit", Size: button.SizeSm, Variant: button.VariantSecondary, Attributes: templ.Attributes{"name": "upgradeAllowed", "value": fmt.Sprintf("%t", !qualityProfileUpgradeAllowed(qp)), "data-action": "set-upgrade-allowed"}}) {
-					if qualityProfileUpgradeAllowed(qp) {
+				@button.Button(button.Props{Type: "submit", Size: button.SizeSm, Variant: button.VariantSecondary, Attributes: templ.Attributes{"name": "upgradeAllowed", "value": fmt.Sprintf("%t", !enabledOrDefault(qp.UpgradeAllowed)), "data-action": "set-upgrade-allowed"}}) {
+					if enabledOrDefault(qp.UpgradeAllowed) {
 						Disable upgrades
 					} else {
 						Enable upgrades
@@ -531,7 +525,7 @@ templ qualityProfileCard(qp catalogv1.QualityProfile) {
 				}
 			</form>
 		}
-		@configActions("qualityprofiles", "", qp.Name)
+		@configActions("qualityprofiles", "", qp.GetId())
 	}
 }
 
@@ -541,55 +535,42 @@ templ builtInBadge(builtIn bool) {
 	}
 }
 
-func qualityProfileUpgradeAllowed(qp catalogv1.QualityProfile) bool {
-	return qp.Spec.UpgradeAllowed == nil || *qp.Spec.UpgradeAllowed
-}
-
-func secretName(ref *corev1.LocalObjectReference) string {
-	if ref == nil {
-		return ""
-	}
-	return ref.Name
-}
-
 // indexerCard renders one Indexer with a combined edit form for
 // spec.enabled and spec.priority, submitted together as one merge patch
 // (ui/actions.SetIndexerSettings). SecretRef is shown only by name, per this
 // task's "never expose a Secret's contents" instruction -- there is no path
 // here that reads the Secret at all.
-templ indexerCard(idx indexv1.Indexer) {
-	@settingsCard(idx.Name, templ.Attributes{"data-indexer": idx.Namespace + "/" + idx.Name, "data-enabled": fmt.Sprintf("%t", indexerEnabled(idx)), "data-priority": fmt.Sprintf("%d", idx.Spec.Priority)}, enabledBadge(indexerEnabled(idx)), detailLines(idx.Spec.BaseURL, credentialsLine(secretName(idx.Spec.SecretRef)))) {
+templ indexerCard(ns string, idx *pb.Indexer) {
+	@settingsCard(idx.GetId(), templ.Attributes{"data-indexer": ns + "/" + idx.GetId(), "data-enabled": fmt.Sprintf("%t", enabledOrDefault(idx.Enabled)), "data-priority": fmt.Sprintf("%d", idx.GetPriority())}, enabledBadge(enabledOrDefault(idx.Enabled)), detailLines(idx.GetBaseUrl(), credentialsLine(idx.GetSecret()))) {
 		@card.Content() {
-			@enabledPriorityForm(fmt.Sprintf("/settings/indexers/%s/%s", idx.Namespace, idx.Name), indexerEnabled(idx), idx.Spec.Priority, "indexer-"+idx.Name)
+			@enabledPriorityForm(fmt.Sprintf("/settings/indexers/%s/%s", ns, idx.GetId()), enabledOrDefault(idx.Enabled), idx.GetPriority(), "indexer-"+idx.GetId())
 		}
-		@configActions("indexers", idx.Namespace, idx.Name)
+		@configActions("indexers", ns, idx.GetId())
 	}
-}
-
-func indexerEnabled(idx indexv1.Indexer) bool {
-	return idx.Spec.Enabled == nil || *idx.Spec.Enabled
 }
 
 // indexerProxyCard renders one IndexerProxy: its type and address, whether
 // the proxy controller reached it, and its Secret's name. An Indexer uses it
 // through its own Proxy choice (spec.proxyRef).
-templ indexerProxyCard(p indexv1.IndexerProxy) {
-	@settingsCard(p.Name, templ.Attributes{"data-indexer-proxy": p.Namespace + "/" + p.Name}, readyBadge(p.Status.Conditions), detailLines(fmt.Sprintf("%s · %s:%d", p.Spec.Type, p.Spec.Host, p.Spec.Port), credentialsLine(secretName(p.Spec.SecretRef)))) {
-		@configActions("indexerproxies", p.Namespace, p.Name)
+templ indexerProxyCard(ns string, p *pb.IndexerProxy) {
+	@settingsCard(p.GetId(), templ.Attributes{"data-indexer-proxy": ns + "/" + p.GetId()}, readyBadge(p.GetState().GetConditions()), detailLines(fmt.Sprintf("%s · %s:%d", settingWord(p.GetType()), p.GetHost(), p.GetPort()), credentialsLine(p.GetSecret()))) {
+		@configActions("indexerproxies", ns, p.GetId())
 	}
 }
 
 // readyBadge is an object's Ready condition: nothing until the controller
 // has reported, then "ready" or "not ready".
-templ readyBadge(conds []metav1.Condition) {
-	if c := meta.FindStatusCondition(conds, "Ready"); c != nil {
-		if c.Status == metav1.ConditionTrue {
-			@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
-				ready
-			}
-		} else {
-			@badge.Badge(badge.Props{Variant: badge.VariantDestructive, Attributes: templ.Attributes{"title": c.Message}}) {
-				not ready
+templ readyBadge(conds []*pb.Condition) {
+	for _, c := range conds {
+		if c.GetType() == "Ready" {
+			if c.GetStatus() == pb.ConditionStatus_CONDITION_STATUS_TRUE {
+				@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+					ready
+				}
+			} else {
+				@badge.Badge(badge.Props{Variant: badge.VariantDestructive, Attributes: templ.Attributes{"title": c.GetMessage()}}) {
+					not ready
+				}
 			}
 		}
 	}
@@ -598,55 +579,47 @@ templ readyBadge(conds []metav1.Condition) {
 // downloadClientSettingsCard is downloads.templ's downloadClientCard's own
 // Settings-page counterpart: same identifying data, plus the edit form
 // downloads.templ's read-only summary card has no reason to carry.
-templ downloadClientSettingsCard(dc downloadv1.DownloadClient) {
-	@settingsCard(dc.Name, templ.Attributes{"data-download-client": dc.Namespace + "/" + dc.Name, "data-enabled": fmt.Sprintf("%t", downloadClientEnabled(dc)), "data-priority": fmt.Sprintf("%d", dc.Spec.Priority)}, enabledBadge(downloadClientEnabled(dc)), detailLines(string(dc.Spec.Protocol))) {
+templ downloadClientSettingsCard(ns string, dc *pb.DownloadClient) {
+	@settingsCard(dc.GetId(), templ.Attributes{"data-download-client": ns + "/" + dc.GetId(), "data-enabled": fmt.Sprintf("%t", enabledOrDefault(dc.Enabled)), "data-priority": fmt.Sprintf("%d", dc.GetPriority())}, enabledBadge(enabledOrDefault(dc.Enabled)), detailLines(settingWord(dc.GetProtocol()))) {
 		@card.Content() {
-			@enabledPriorityForm(fmt.Sprintf("/settings/downloadclients/%s/%s", dc.Namespace, dc.Name), downloadClientEnabled(dc), dc.Spec.Priority, "downloadclient-"+dc.Name)
+			@enabledPriorityForm(fmt.Sprintf("/settings/downloadclients/%s/%s", ns, dc.GetId()), enabledOrDefault(dc.Enabled), dc.GetPriority(), "downloadclient-"+dc.GetId())
 		}
-		@configActions("downloadclients", dc.Namespace, dc.Name)
+		@configActions("downloadclients", ns, dc.GetId())
 	}
-}
-
-func downloadClientEnabled(dc downloadv1.DownloadClient) bool {
-	return dc.Spec.Enabled == nil || *dc.Spec.Enabled
 }
 
 // metadataProviderCard renders one MetadataProvider with the same
 // enabled/priority edit form as Indexer and DownloadClient.
-templ metadataProviderCard(mp catalogv1.MetadataProvider) {
-	@settingsCard(mp.Name, templ.Attributes{"data-metadata-provider": mp.Namespace + "/" + mp.Name, "data-enabled": fmt.Sprintf("%t", metadataProviderEnabled(mp)), "data-priority": fmt.Sprintf("%d", mp.Spec.Priority)}, enabledBadge(metadataProviderEnabled(mp)), detailLines(string(mp.Spec.Type), credentialsLine(secretName(mp.Spec.SecretRef)))) {
+templ metadataProviderCard(ns string, mp *pb.MetadataProvider) {
+	@settingsCard(mp.GetId(), templ.Attributes{"data-metadata-provider": ns + "/" + mp.GetId(), "data-enabled": fmt.Sprintf("%t", enabledOrDefault(mp.Enabled)), "data-priority": fmt.Sprintf("%d", mp.GetPriority())}, enabledBadge(enabledOrDefault(mp.Enabled)), detailLines(mp.GetType(), credentialsLine(mp.GetSecret()))) {
 		@card.Content() {
-			@enabledPriorityForm(fmt.Sprintf("/settings/metadataproviders/%s/%s", mp.Namespace, mp.Name), metadataProviderEnabled(mp), mp.Spec.Priority, "metadataprovider-"+mp.Name)
+			@enabledPriorityForm(fmt.Sprintf("/settings/metadataproviders/%s/%s", ns, mp.GetId()), enabledOrDefault(mp.Enabled), mp.GetPriority(), "metadataprovider-"+mp.GetId())
 		}
-		@configActions("metadataproviders", mp.Namespace, mp.Name)
+		@configActions("metadataproviders", ns, mp.GetId())
 	}
 }
 
-func metadataProviderEnabled(mp catalogv1.MetadataProvider) bool {
-	return mp.Spec.Enabled == nil || *mp.Spec.Enabled
-}
-
 // subtitleProviderCard renders one SubtitleProvider with the same
-// enabled/priority edit form as the other three; a nil spec.enabled reads as
+// enabled/priority edit form as the other three; an unset enabled reads as
 // its CRD default, true.
-templ subtitleProviderCard(sp subtitlev1.SubtitleProvider) {
-	@settingsCard(sp.Name, templ.Attributes{"data-subtitle-provider": sp.Namespace + "/" + sp.Name, "data-enabled": fmt.Sprintf("%t", sp.Spec.EnabledOrDefault()), "data-priority": fmt.Sprintf("%d", sp.Spec.Priority)}, enabledBadge(sp.Spec.EnabledOrDefault()), detailLines(string(sp.Spec.Type), credentialsLine(secretName(sp.Spec.SecretRef)))) {
+templ subtitleProviderCard(ns string, sp *pb.SubtitleProvider) {
+	@settingsCard(sp.GetId(), templ.Attributes{"data-subtitle-provider": ns + "/" + sp.GetId(), "data-enabled": fmt.Sprintf("%t", enabledOrDefault(sp.Enabled)), "data-priority": fmt.Sprintf("%d", sp.GetPriority())}, enabledBadge(enabledOrDefault(sp.Enabled)), detailLines(sp.GetType(), credentialsLine(sp.GetSecret()))) {
 		@card.Content() {
-			@enabledPriorityForm(fmt.Sprintf("/settings/subtitleproviders/%s/%s", sp.Namespace, sp.Name), sp.Spec.EnabledOrDefault(), sp.Spec.Priority, "subtitleprovider-"+sp.Name)
+			@enabledPriorityForm(fmt.Sprintf("/settings/subtitleproviders/%s/%s", ns, sp.GetId()), enabledOrDefault(sp.Enabled), sp.GetPriority(), "subtitleprovider-"+sp.GetId())
 		}
-		@configActions("subtitleproviders", sp.Namespace, sp.Name)
+		@configActions("subtitleproviders", ns, sp.GetId())
 	}
 }
 
 // subtitleProfileCard renders one SubtitleProfile (cluster-scoped) with an
 // edit form for spec.default.
-templ subtitleProfileCard(sp subtitlev1.SubtitleProfile) {
-	@settingsCard(sp.Name, templ.Attributes{"data-subtitle-profile": sp.Name, "data-default": fmt.Sprintf("%t", sp.Spec.Default)}, defaultBadge(sp.Spec.Default), detailLines(fmt.Sprintf("%d languages", len(sp.Spec.Languages)))) {
+templ subtitleProfileCard(sp *pb.SubtitleProfile) {
+	@settingsCard(sp.GetId(), templ.Attributes{"data-subtitle-profile": sp.GetId(), "data-default": fmt.Sprintf("%t", sp.GetDefault())}, defaultBadge(sp.GetDefault()), detailLines(fmt.Sprintf("%d languages", len(sp.GetLanguages())))) {
 		@card.Content() {
-			<form method="post" action={ templ.URL(fmt.Sprintf("/settings/subtitleprofiles/%s", sp.Name)) }>
+			<form method="post" action={ templ.URL(fmt.Sprintf("/settings/subtitleprofiles/%s", sp.GetId())) }>
 				<input type="hidden" name="return" value={ settingsReturnPath }/>
-				@button.Button(button.Props{Type: "submit", Size: button.SizeSm, Variant: button.VariantSecondary, Attributes: templ.Attributes{"name": "default", "value": fmt.Sprintf("%t", !sp.Spec.Default), "data-action": "set-default"}}) {
-					if sp.Spec.Default {
+				@button.Button(button.Props{Type: "submit", Size: button.SizeSm, Variant: button.VariantSecondary, Attributes: templ.Attributes{"name": "default", "value": fmt.Sprintf("%t", !sp.GetDefault()), "data-action": "set-default"}}) {
+					if sp.GetDefault() {
 						Unset as default
 					} else {
 						Set as default
@@ -654,29 +627,29 @@ templ subtitleProfileCard(sp subtitlev1.SubtitleProfile) {
 				}
 			</form>
 		}
-		@configActions("subtitleprofiles", "", sp.Name)
+		@configActions("subtitleprofiles", "", sp.GetId())
 	}
 }
 
 // transcodeProfileCard renders one TranscodeProfile (cluster-scoped) with an
 // edit form for spec.priority.
-templ transcodeProfileCard(tp transcodev1.TranscodeProfile) {
-	@settingsCard(tp.Name, templ.Attributes{"data-transcode-profile": tp.Name, "data-priority": fmt.Sprintf("%d", tp.Spec.Priority)}, defaultBadge(tp.Spec.Default), detailLines(string(tp.Spec.Hardware)+" · "+string(tp.Spec.Container))) {
+templ transcodeProfileCard(tp *pb.TranscodeProfile) {
+	@settingsCard(tp.GetId(), templ.Attributes{"data-transcode-profile": tp.GetId(), "data-priority": fmt.Sprintf("%d", tp.GetPriority())}, defaultBadge(tp.GetDefault()), detailLines(settingWord(tp.GetHardware())+" · "+settingWord(tp.GetContainer()))) {
 		@card.Content() {
-			<form method="post" action={ templ.URL(fmt.Sprintf("/settings/transcodeprofiles/%s", tp.Name)) } class="flex items-end gap-2">
+			<form method="post" action={ templ.URL(fmt.Sprintf("/settings/transcodeprofiles/%s", tp.GetId())) } class="flex items-end gap-2">
 				<input type="hidden" name="return" value={ settingsReturnPath }/>
 				@field.Field(field.Props{Class: "w-auto gap-1.5"}) {
-					@field.Label(field.LabelProps{For: "priority-" + tp.Name, Class: "text-xs text-muted-foreground"}) {
+					@field.Label(field.LabelProps{For: "priority-" + tp.GetId(), Class: "text-xs text-muted-foreground"}) {
 						Priority
 					}
-					@input.Input(input.Props{ID: "priority-" + tp.Name, Name: "priority", Type: "number", Value: fmt.Sprintf("%d", tp.Spec.Priority), Class: "h-8 w-24"})
+					@input.Input(input.Props{ID: "priority-" + tp.GetId(), Name: "priority", Type: "number", Value: fmt.Sprintf("%d", tp.GetPriority()), Class: "h-8 w-24"})
 				}
 				@button.Button(button.Props{Type: "submit", Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "save"}}) {
 					Save
 				}
 			</form>
 		}
-		@configActions("transcodeprofiles", "", tp.Name)
+		@configActions("transcodeprofiles", "", tp.GetId())
 	}
 }
 

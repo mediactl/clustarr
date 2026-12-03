@@ -117,7 +117,7 @@ func Register(mgr ctrl.Manager, store *library.Store, o Options) error {
 		if err != nil {
 			return fmt.Errorf("data service: listen on %s: %w", o.BindAddress, err)
 		}
-		return dataserver.Serve(ctx, lis, layer, dataserver.Options{Token: o.Token, Namespace: o.Namespace})
+		return dataserver.Serve(ctx, lis, layer, dataserver.Options{Token: o.Token, Namespace: o.Namespace, Secrets: mgr.GetClient()})
 	})); err != nil {
 		return fmt.Errorf("data service: %w", err)
 	}
