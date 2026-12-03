@@ -36,6 +36,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/dataserver"
 	"github.com/mediactl/clustarr/pkg/data/lookup"
+	"github.com/mediactl/clustarr/pkg/iptv/tables"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
@@ -132,7 +133,13 @@ func Register(mgr ctrl.Manager, store *library.Store, o Options) error {
 		if err != nil {
 			return fmt.Errorf("data service: listen on %s: %w", o.BindAddress, err)
 		}
-		return dataserver.Serve(ctx, lis, layer, dataserver.Options{Token: o.Token, Namespace: o.Namespace, Secrets: mgr.GetClient()})
+		so := dataserver.Options{Token: o.Token, Namespace: o.Namespace, Secrets: mgr.GetClient()}
+		if store != nil {
+			// Live TV's playlists and guides, as the executor writes them
+			// (the Live TV rows design, 2026-12-03).
+			so.Guides = tables.NewReader(store.DB())
+		}
+		return dataserver.Serve(ctx, lis, layer, so)
 	})); err != nil {
 		return fmt.Errorf("data service: %w", err)
 	}

@@ -50,6 +50,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/iptv/tables"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -101,6 +102,9 @@ type Options struct {
 	// Secrets writes the Secrets the settings forms fill; with none the
 	// secret service refuses every write.
 	Secrets SecretWriter
+	// Guides reads Live TV's playlists and guides as rows (the Live TV rows
+	// design); with none the guide service is unavailable.
+	Guides *tables.Reader
 }
 
 // Server is the typed services over a Layer.
@@ -112,6 +116,8 @@ type Server struct {
 	// cards is the library's cards by their items' versions
 	// (libraryService).
 	cards *cardMemo
+	// guides reads Live TV's rows (liveTVGuideService).
+	guides *tables.Reader
 }
 
 // New is the services over layer.
@@ -120,7 +126,7 @@ func New(layer *data.Layer, o Options) *Server {
 	if now == nil {
 		now = time.Now
 	}
-	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets, cards: &cardMemo{}}
+	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets, cards: &cardMemo{}, guides: o.Guides}
 }
 
 // NewGRPC is a gRPC server holding the typed services and the standard
@@ -144,6 +150,7 @@ func NewGRPC(layer *data.Layer, o Options) *grpc.Server {
 	pb.RegisterLibraryServiceServer(g, libraryService{Server: s})
 	pb.RegisterActivityServiceServer(g, activityService{Server: s})
 	pb.RegisterLookupServiceServer(g, lookupService{Server: s})
+	pb.RegisterLiveTVGuideServiceServer(g, liveTVGuideService{Server: s})
 	pb.RegisterSeriesServiceServer(g, seriesService{Server: s})
 	pb.RegisterRootFolderServiceServer(g, rootFolderService{Server: s})
 	pb.RegisterPlexCollectionServiceServer(g, plexCollectionService{Server: s})

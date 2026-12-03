@@ -542,6 +542,14 @@ func (t *Tuner) storeGuides(p *provider, cfg Config, lineupChans []xmltv.LineupC
 			ok = ok && stored
 		}
 	}
+	// The guide's rows follow the index the store holds: written when its
+	// digest moved, from the build in hand, and once for an index stored
+	// before the executor wrote rows (the same digest writes nothing).
+	if t.o.Tables != nil && whole.err == nil && whole.indexErr == nil && rec.IndexDigest != "" {
+		if _, err := t.o.Tables.ReplaceGuide(t.base, tableProvider(p), rec.IndexDigest, whole.index); err != nil {
+			t.logger().Warn("livetv: write the guide's rows; the last rows stay", "provider", label(p.key), "err", err)
+		}
+	}
 	for i, b := range cfg.Blocks {
 		sf := &surface{block: b}
 		if b.Lineup != "" {

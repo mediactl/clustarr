@@ -633,7 +633,12 @@ func (t *Tuner) putGuideChannels(ctx context.Context, p *provider, chans []xmltv
 		}
 		rows = append(rows, r)
 	}
-	t.putJSON(ctx, livetvstore.GuideChannelsObject(p.key), rows)
+	digest, stored := t.storeJSON(ctx, livetvstore.GuideChannelsObject(p.key), rows)
+	if t.o.Tables != nil && stored && digest != "" {
+		if _, err := t.o.Tables.ReplaceGuideChannels(ctx, tableProvider(p), digest, rows); err != nil {
+			logging.FromContext(ctx).Warn("livetv: write the guide channels' rows; the last rows stay", "provider", label(p.key), "err", err)
+		}
+	}
 }
 
 // putJSON stores v as gzip JSON.

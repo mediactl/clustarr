@@ -104,6 +104,10 @@ type Options struct {
 	// status, and the read-only one the agents and cluster-plex connect as.
 	// Empty grants nothing: every process then shares the manager's role.
 	LibraryUIRole, LibraryReadRole string
+	// LiveTVRole is the Live TV executor's database role, which the manager
+	// grants the livetv schema's writes when it migrates it (the Live TV rows
+	// design, 2026-12-03). Empty grants nothing.
+	LiveTVRole string
 	// EngineServiceAccount is the ServiceAccount the engine pods run as.
 	EngineServiceAccount string
 	// EngineMemoryLimitTorrent and EngineMemoryLimitUsenet are the memory
