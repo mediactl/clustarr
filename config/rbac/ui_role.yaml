@@ -19,6 +19,10 @@
 # indexerdefinitions and indexerproxies followed with the settings CRUD
 # design (2026-09-24), which lists them in the Indexer form's pickers.
 #
+# Movie, Series, Artist, Author and Comic are rows in Postgres (ADR-0030):
+# they are not here, and no identity's role names them
+# (TestNoIdentityReadsTheFiveFromTheApiserver).
+#
 # Writes: none. Every write the ui makes is asked of the manager's data
 # service (ADR-0028, 2026-12-02), and is the manager's: a search, a scan, an
 # item's add, edit and requests, the Settings page's kinds, the Plex
@@ -36,21 +40,16 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - artists
-  - authors
-  - comics
   - delayprofiles
   - importexclusions
   - importlists
   - libraryscans
   - metadataproviders
-  - movies
   - plexcollections
   - plexhublayouts
   - qualityprofiles
   - rootfolders
   - searches
-  - series
   verbs:
   - get
   - list

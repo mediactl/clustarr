@@ -110,3 +110,8 @@ metrics.serviceMonitor.enabled=true if you run the Prometheus Operator.
 
 Next: create a RootFolder and a QualityProfile, then your first Movie or
 Series. See config/samples/README.md.
+
+Movie, Series, Artist, Author and Comic are rows in the library store (ADR-0030), not
+custom resources, and this chart ships no CRD for them. After the copy into the store,
+delete their CRDs by hand: kubectl delete crd movies.catalog.clustarr.io series.catalog.clustarr.io \
+  artists.catalog.clustarr.io authors.catalog.clustarr.io comics.catalog.clustarr.io
