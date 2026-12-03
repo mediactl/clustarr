@@ -395,8 +395,12 @@ func libraryOptions(o Options, store *library.Store) (ctrl.Options, error) {
 	return opts, err
 }
 
-// DefaultLibraryCacheBytes is --library-cache-bytes' default: 64 MiB.
-const DefaultLibraryCacheBytes = 64 << 20
+// DefaultLibraryCacheBytes is --library-cache-bytes' default: 32 MiB. The
+// cache compresses what it holds (about 5x) and counts each entry's own
+// cost, so 32 MiB holds about half of talos's library (some 35,000
+// objects) where 64 MiB of uncompressed JSON held about 20,000 and cost
+// about 71 MiB of heap (2026-12-02).
+const DefaultLibraryCacheBytes = 32 << 20
 
 // queriedOptions is libraryOptions and the manager client's Query (the
 // ADR-0025 batch, E4): its reads of the library kinds go to the store,

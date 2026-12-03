@@ -380,7 +380,15 @@ var (
 	// The manager's byte cache of library objects (the ADR-0025 batch, E4):
 	// what it holds, and its Gets answered from it or from the store.
 	LibraryCacheBytes = newGaugeVec("clustarr_library_cache_bytes",
-		"Bytes the manager's library byte cache holds: the objects' stored JSON and their keys.")
+		"Bytes the manager's library byte cache counts against its limit: the objects' compressed JSON, their keys and each entry's own cost.")
+	// LibraryCacheRawBytes is the held objects' JSON as the store answered
+	// it, before compression: with LibraryCacheBytes, the ratio the
+	// dictionaries reach.
+	LibraryCacheRawBytes = newGaugeVec("clustarr_library_cache_raw_bytes",
+		"Bytes of stored JSON the manager's library byte cache holds, counted before compression.")
+	// LibraryCacheEntries is how many objects the byte cache holds.
+	LibraryCacheEntries = newGaugeVec("clustarr_library_cache_entries",
+		"Objects the manager's library byte cache holds.")
 	// LibraryCacheLimitBytes is the byte cache's bound as the manager was
 	// given it (--library-cache-bytes; the architect's L3): F5 holds the
 	// heap against it.
