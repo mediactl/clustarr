@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package musicbrainz
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"syscall"
@@ -37,6 +38,16 @@ import (
 func TestMapError(t *testing.T) {
 	outcome := func(status int, err error) *callOutcome {
 		o := &callOutcome{}
+		var resp *http.Response
+		if status != 0 {
+			resp = &http.Response{StatusCode: status}
+		}
+		o.record(resp, err)
+		return o
+	}
+	// then is one more round trip of the same call, as the library's own
+	// retries make them: a status, or the error that left none.
+	then := func(o *callOutcome, status int, err error) *callOutcome {
 		var resp *http.Response
 		if status != 0 {
 			resp = &http.Response{StatusCode: status}
@@ -64,6 +75,13 @@ func TestMapError(t *testing.T) {
 		{name: "connection refused", err: flattened, outcome: outcome(0, syscall.ECONNREFUSED), is: syscall.ECONNREFUSED, isNot: metadata.ErrDecode},
 		{name: "oversized body", err: flattened, outcome: outcome(0, metadata.ErrResponseTooLarge), is: metadata.ErrResponseTooLarge, isNot: metadata.ErrDecode},
 		{name: "no round trip at all", err: errors.New("building the request failed"), outcome: &callOutcome{}, isNot: metadata.ErrDecode},
+		// The library retries a throttle itself; a call whose context runs
+		// out during those retries was throttled, whatever ended it.
+		{name: "a throttle's retry cut in its round trip", err: flattened, outcome: then(outcome(503, nil), 0, context.DeadlineExceeded), is: metadata.ErrRateLimited, isNot: metadata.ErrDecode, rateLimd: true},
+		{name: "the cut is still named", err: flattened, outcome: then(outcome(503, nil), 0, context.DeadlineExceeded), is: context.DeadlineExceeded},
+		{name: "a throttle cut between its retries", err: flattened, outcome: outcome(429, nil), is: metadata.ErrRateLimited, rateLimd: true},
+		{name: "a retry that was answered is judged by that answer", err: flattened, outcome: then(outcome(503, nil), 200, nil), is: metadata.ErrDecode, isNot: metadata.ErrRateLimited},
+		{name: "a failure after an answered retry is not a throttle", err: flattened, outcome: then(then(outcome(503, nil), 200, nil), 0, syscall.ECONNREFUSED), is: syscall.ECONNREFUSED, isNot: metadata.ErrRateLimited},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

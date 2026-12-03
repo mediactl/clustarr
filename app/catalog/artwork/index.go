@@ -18,6 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package artwork
 
 import (
+	"strconv"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -52,10 +54,64 @@ func EntryOf(t catalogv1alpha1.ImageType, e objindex.Entry) (catalogv1alpha1.Art
 	}, true
 }
 
+// RenditionsOf is every stored size of the item's variant of type t, whose
+// index entry is e, with the URLs publicBase serves them at (ADR-0029 as
+// amended 2026-12-02): the image itself, each width scaled from it (one
+// scaled from an earlier image is passed over), and twin, the variant drawn
+// for a client that shows it small ("" for none), narrowest first. nil with
+// no public base: readers then ask the ui's /art.
+func RenditionsOf(idx *objindex.Index, kind commonv1.MediaKind, uid types.UID, t catalogv1alpha1.ImageType,
+	variant string, e objindex.Entry, twin, publicBase string,
+) []catalogv1alpha1.ArtworkRendition {
+	if publicBase == "" {
+		return nil
+	}
+	var out []catalogv1alpha1.ArtworkRendition
+	add := func(v string, x objindex.Entry) {
+		if u := events.ArtworkURL(publicBase, x.Blob); u != "" {
+			out = append(out, catalogv1alpha1.ArtworkRendition{
+				Variant: v, Width: atoi32(x.Metadata[events.ArtworkMetaKeyWidth]),
+				Height: atoi32(x.Metadata[events.ArtworkMetaKeyHeight]), URL: u,
+			})
+		}
+	}
+	for _, w := range RenditionWidths(t) {
+		wv := events.ArtworkWidthVariant(variant, w)
+		if x, ok := idx.Lookup(events.ArtworkKey(kind, uid, string(t), wv)); ok && x.Metadata[events.ArtworkMetaKeyRenditionOf] == e.Digest {
+			add(wv, x)
+		}
+	}
+	add(variant, e)
+	if twin != "" {
+		if x, ok := idx.Lookup(events.ArtworkKey(kind, uid, string(t), twin)); ok {
+			add(twin, x)
+		}
+	}
+	return out
+}
+
+func atoi32(s string) int32 {
+	n, err := strconv.ParseInt(s, 10, 32)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return int32(n)
+}
+
+// originalTwin is the twin an original of type t may have: a poster's
+// compact.
+func originalTwin(t catalogv1alpha1.ImageType) string {
+	if t == catalogv1alpha1.ImageTypePoster {
+		return events.ArtworkVariantCompact
+	}
+	return ""
+}
+
 // EntriesFromIndex is status.artwork as the index's original objects of the
 // item describe it, in the ImageType enum's order: only objects whose
-// metadata is current (EntryOf). A lost bucket reads as no artwork at once.
-func EntriesFromIndex(idx *objindex.Index, kind commonv1.MediaKind, uid types.UID) []catalogv1alpha1.ArtworkEntry {
+// metadata is current (EntryOf), each with its renditions' URLs under
+// publicBase. A lost bucket reads as no artwork at once.
+func EntriesFromIndex(idx *objindex.Index, kind commonv1.MediaKind, uid types.UID, publicBase string) []catalogv1alpha1.ArtworkEntry {
 	var out []catalogv1alpha1.ArtworkEntry
 	for _, t := range ImageTypes {
 		e, ok := idx.Lookup(events.ArtworkKey(kind, uid, string(t), events.ArtworkVariantOriginal))
@@ -63,6 +119,7 @@ func EntriesFromIndex(idx *objindex.Index, kind commonv1.MediaKind, uid types.UI
 			continue
 		}
 		if entry, ok := EntryOf(t, e); ok {
+			entry.Renditions = RenditionsOf(idx, kind, uid, t, events.ArtworkVariantOriginal, e, originalTwin(t), publicBase)
 			out = append(out, entry)
 		}
 	}
@@ -74,8 +131,9 @@ func EntriesFromIndex(idx *objindex.Index, kind commonv1.MediaKind, uid types.UI
 // metadata predates events.ArtworkMetaVersion keeps the entry status
 // already records until its backfill lands -- the index cannot describe it,
 // which is not the same as its being gone. false while the index has not
-// synced: then nothing is known and status stands as it is.
-func Entries(idx *objindex.Index, obj client.Object) ([]catalogv1alpha1.ArtworkEntry, bool) {
+// synced: then nothing is known and status stands as it is. Each entry
+// carries its renditions' URLs under publicBase.
+func Entries(idx *objindex.Index, obj client.Object, publicBase string) ([]catalogv1alpha1.ArtworkEntry, bool) {
 	if idx == nil || !idx.Synced() {
 		return nil, false
 	}
@@ -91,6 +149,7 @@ func Entries(idx *objindex.Index, obj client.Object) ([]catalogv1alpha1.ArtworkE
 			continue
 		}
 		if entry, ok := EntryOf(t, e); ok {
+			entry.Renditions = RenditionsOf(idx, it.Kind, obj.GetUID(), t, events.ArtworkVariantOriginal, e, originalTwin(t), publicBase)
 			out = append(out, entry)
 			continue
 		}
@@ -153,8 +212,9 @@ func ObjectsFromIndex(idx *objindex.Index, kind commonv1.MediaKind, uid types.UI
 // (ADR-0019 §7.2): its profile, digest, inputs digest and update time. The
 // entry is the index's, ok false when there is no overlay object; current
 // false when its metadata predates events.ArtworkMetaVersion (the renderer
-// backfills it), and the overlay is then nil.
-func OverlayOf(idx *objindex.Index, kind commonv1.MediaKind, uid types.UID) (overlay *catalogv1alpha1.OverlayEntry, e objindex.Entry, ok, current bool) {
+// backfills it), and the overlay is then nil. The entry carries its
+// renditions' URLs under publicBase.
+func OverlayOf(idx *objindex.Index, kind commonv1.MediaKind, uid types.UID, publicBase string) (overlay *catalogv1alpha1.OverlayEntry, e objindex.Entry, ok, current bool) {
 	e, ok = idx.Lookup(events.ArtworkKey(kind, uid, string(catalogv1alpha1.ImageTypePoster), events.ArtworkVariantOverlay))
 	if !ok {
 		return nil, e, false, false
@@ -169,6 +229,8 @@ func OverlayOf(idx *objindex.Index, kind commonv1.MediaKind, uid types.UID) (ove
 		Digest:       e.Digest,
 		RenderedFrom: m[events.ArtworkMetaKeyRenderedFrom],
 		UpdatedAt:    metav1.NewTime(at),
+		Renditions: RenditionsOf(idx, kind, uid, catalogv1alpha1.ImageTypePoster, events.ArtworkVariantOverlay, e,
+			events.ArtworkVariantOverlayCompact, publicBase),
 	}, e, true, true
 }
 

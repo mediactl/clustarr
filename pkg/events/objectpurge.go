@@ -24,11 +24,18 @@ import (
 	"time"
 )
 
-// OrphanPurge is one object store's PurgeOrphanChunks outcome.
+// OrphanPurge is one object store's PurgeOrphanBlobs outcome.
 type OrphanPurge struct {
-	Bucket   string
-	Subjects int
-	Bytes    uint64
+	Bucket string
+	// Blobs and Bytes are the blobs no record named, removed.
+	Blobs int
+	Bytes uint64
+	// Records are the records whose blob the store did not hold, removed:
+	// the object's writer finds it missing and writes it again.
+	Records int
+	// Kept are unnamed blobs written before the index was created, left
+	// alone (ObjectStoreAdmin.PurgeOrphanBlobs).
+	Kept int
 }
 
 // ObjectStoreNames lists the names of every object store of t, in order: the
@@ -42,15 +49,14 @@ func (t Topology) ObjectStoreNames() []string {
 	return out
 }
 
-// PurgeOrphans is the one orphan-chunk purge (ADR-0020 §5): it runs
-// admin.PurgeOrphanChunks over every bucket with grace, which covers a Put in
-// progress (its chunks precede its meta). The manager's maintenance loop
+// PurgeOrphans is the one orphan purge (ADR-0020 §5, ADR-0029): it runs
+// admin.PurgeOrphanBlobs over every bucket with grace, which covers a Put in
+// progress (its blob precedes its record). The manager's maintenance loop
 // calls it over every object store of the topology
 // (Topology.ObjectStoreNames); the artwork reaper calls it over its own
-// bucket. A bucket this deployment never created is skipped
-// (ErrBucketNotFound, ErrStreamNotFound); every other failure is joined into
-// the error, and the pass carries on past it. It returns every bucket's
-// outcome, purged or not.
+// bucket. A store this deployment never created is skipped
+// (ErrBucketNotFound); every other failure is joined into the error, and the
+// pass carries on past it. It returns every bucket's outcome, purged or not.
 func PurgeOrphans(ctx context.Context, admin ObjectStoreAdmin, buckets []string, grace time.Duration) ([]OrphanPurge, error) {
 	if admin == nil {
 		return nil, nil
@@ -58,11 +64,12 @@ func PurgeOrphans(ctx context.Context, admin ObjectStoreAdmin, buckets []string,
 	out := make([]OrphanPurge, 0, len(buckets))
 	var errs []error
 	for _, b := range buckets {
-		n, freed, err := admin.PurgeOrphanChunks(ctx, b, grace)
-		if err != nil && !errors.Is(err, ErrBucketNotFound) && !errors.Is(err, ErrStreamNotFound) {
-			errs = append(errs, fmt.Errorf("events: purge orphaned chunks of %s: %w", b, err))
+		p, err := admin.PurgeOrphanBlobs(ctx, b, grace)
+		if err != nil && !errors.Is(err, ErrBucketNotFound) {
+			errs = append(errs, fmt.Errorf("events: purge orphans of %s: %w", b, err))
 		}
-		out = append(out, OrphanPurge{Bucket: b, Subjects: n, Bytes: freed})
+		p.Bucket = b
+		out = append(out, p)
 	}
 	return out, errors.Join(errs...)
 }

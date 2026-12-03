@@ -47,6 +47,8 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/album"
+	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
+	"github.com/mediactl/clustarr/app/catalog/controller/lookuphold"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
@@ -811,14 +813,28 @@ func TestAlbumReconcilerSelectsAReleaseAndAttributesTracks(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 	assert.Equal(t, "official", got.Status.Metadata.SelectedReleaseID, "a gateway apply released selectedReleaseID")
 
-	// A transient RPC failure in this steady state keeps the listing, the
-	// attribution and the selection.
+	// An RPC failure in this steady state keeps the listing, the
+	// attribution and the selection, whether it is kept or reported.
 	reconcileWith(fakeAlbumLookupRPC{album: fetched}) // the new title's path
 	var steady catalogv1alpha1.Album
 	require.Eventually(t, func() bool {
 		return c.Get(ctx, key, &steady) == nil && strings.HasSuffix(steady.Status.Path, "(Remastered)")
 	}, 5*time.Second, 10*time.Millisecond)
-	reconcileWith(fakeAlbumLookupRPC{err: errors.New("nats: timeout")})
+	// One failed refresh of a synced listing is a hiccup and writes
+	// nothing; the third in a row is a failure that persists, and is
+	// reported (rollup.KeptOverFailure; the architect, 2026-12-02). One
+	// reconciler counts them, each asked once the hold before it has ended.
+	failing := &album.Reconciler{
+		Client: c, Scheme: k8s.MustNewScheme(), Recorder: k8sevents.NewFakeRecorder(10),
+		Bus: combinedBus{Publisher: fakePublisher{}, requester: fakeAlbumLookupRPC{err: errors.New("nats: timeout")}},
+	}
+	blipAt := time.Now().UTC()
+	for n := 1; n <= lookuphold.Persistent; n++ {
+		p := &itempass.Pass{Now: blipAt.Add(time.Duration(n) * 2 * time.Hour)}
+		_, err := failing.ReconcileItem(itempass.With(ctx, p), key)
+		require.NoError(t, err)
+		assert.Equal(t, n == lookuphold.Persistent, p.Wrote(), "failure %d in a row", n)
+	}
 	require.Eventually(t, func() bool {
 		if c.Get(ctx, key, &got) != nil {
 			return false

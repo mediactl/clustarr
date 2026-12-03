@@ -78,9 +78,30 @@ func (t *Tuner) getWith(ctx context.Context, cfg Config, url string, header http
 	}
 	if resp.StatusCode >= 300 {
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("status %d from %s", resp.StatusCode, cfg.redact(url))
+		return nil, &statusError{code: resp.StatusCode, msg: fmt.Sprintf("status %d from %s", resp.StatusCode, cfg.redact(url))}
 	}
 	return resp.Body, nil
+}
+
+// statusError is get's error for an answer of 300 or more.
+type statusError struct {
+	code int
+	msg  string
+}
+
+func (e *statusError) Error() string { return e.msg }
+
+// errRefused is the panel's own report that it does not know the account.
+var errRefused = errors.New("the panel refused the account's credentials")
+
+// credentialsRefused reports an upstream that refused the provider's
+// credentials, rather than one that is down or wrong some other way.
+func credentialsRefused(err error) bool {
+	var se *statusError
+	if errors.As(err, &se) {
+		return se.code == http.StatusUnauthorized || se.code == http.StatusForbidden
+	}
+	return errors.Is(err, errRefused)
 }
 
 // fetchError is a fetch's error with its message redacted and scrubbed of
@@ -144,6 +165,9 @@ func (t *Tuner) fetchPlaylist(ctx context.Context, p *provider, cfg Config) {
 		sum string
 	)
 	body, err := t.get(ctx, cfg, cfg.PlaylistURL())
+	if credentialsRefused(err) {
+		t.o.OnAuthFailure(p.key)
+	}
 	if err == nil {
 		h := sha256.New()
 		pl, err = m3u.Parse(io.TeeReader(body, h))
@@ -240,8 +264,11 @@ func (t *Tuner) fetchAccount(ctx context.Context, p *provider, cfg Config) {
 		err = json.NewDecoder(io.LimitReader(body, maxAccountBytes)).Decode(&rep)
 		_ = body.Close()
 		if err == nil && flexInt(rep.UserInfo.Auth) != 1 {
-			err = errors.New("the panel refused the account's credentials")
+			err = errRefused
 		}
+	}
+	if credentialsRefused(err) {
+		t.o.OnAuthFailure(p.key)
 	}
 
 	p.mu.Lock()

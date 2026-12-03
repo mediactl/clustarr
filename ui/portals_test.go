@@ -44,7 +44,7 @@ func TestEveryPageProcessesTheDialogsHTMXSwapsIn(t *testing.T) {
 	body := rec.Body.String()
 	headEnd := strings.Index(body, "</head>")
 	require.GreaterOrEqual(t, headEnd, 0)
-	require.Regexp(t, regexp.MustCompile(`<script[^>]*src="/static/portals.js"`), body[:headEnd])
+	require.Regexp(t, regexp.MustCompile(`<script[^>]*src="/static/portals\.js\?v=[0-9a-f]+"`), body[:headEnd])
 
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/portals.js", nil))

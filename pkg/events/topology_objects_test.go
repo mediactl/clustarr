@@ -37,7 +37,8 @@ func TestTopologyObjectsListsEveryObjectInKindOrder(t *testing.T) {
 	for _, o := range topo.Objects() {
 		got = append(got, o.String())
 	}
-	assert.Equal(t, []string{"stream S1", "stream S2", "consumer S2/c1", "kv b1", "object store o1"}, got)
+	assert.Equal(t, []string{"stream S1", "stream S2", "consumer S2/c1", "kv b1", "kv o1-index"}, got,
+		"an object store is its index among the KV buckets (ADR-0029)")
 }
 
 // Missing reports by these names, so two objects of the default topology

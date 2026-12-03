@@ -568,6 +568,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: digest
       type:
         scalar: string
+    - name: renditions
+      type:
+        list:
+          elementType:
+            namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ArtworkRendition
+          elementRelationship: atomic
     - name: sizeBytes
       type:
         scalar: numeric
@@ -592,6 +598,21 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: url
       type:
         scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.ArtworkRendition
+  map:
+    fields:
+    - name: height
+      type:
+        scalar: numeric
+    - name: url
+      type:
+        scalar: string
+    - name: variant
+      type:
+        scalar: string
+    - name: width
+      type:
+        scalar: numeric
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.ArtworkSource
   scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.AspectRatio
@@ -4330,6 +4351,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: renderedFrom
       type:
         scalar: string
+    - name: renditions
+      type:
+        list:
+          elementType:
+            namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ArtworkRendition
+          elementRelationship: atomic
     - name: updatedAt
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time

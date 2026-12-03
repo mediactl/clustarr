@@ -1,0 +1,19 @@
+# In-cluster S3 for kind/dev (ADR-0029): one SeaweedFS server -- master,
+# volume, filer and its S3 gateway in one process -- on a PVC, anonymous,
+# reached only from inside the namespace. Included by config/default.
+# Production installs use the seaweedfs Helm chart (charts/clustarr pulls
+# seaweedfs 4.55.0): three of each, control-plane nodes, generated keys.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: clustarr-system
+
+labels:
+- includeSelectors: true
+  pairs:
+    app.kubernetes.io/name: seaweedfs
+    app.kubernetes.io/part-of: clustarr
+
+resources:
+- service.yaml
+- statefulset.yaml

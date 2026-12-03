@@ -273,6 +273,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 	}
 	ctx = context.WithValue(withTriggers(logging.Subsystem(ctx, "remediation"), r.wakes.take(k)), passInfoKey{}, info)
 	defer r.wakes.done()
+	// The pass's lists of a library kind are read once (the architect,
+	// 2026-12-02: its stages and its kind's own pass each listed a series'
+	// Episodes, 41% of the settled manager's allocation); a write through
+	// the store forgets them, and they end with the pass.
+	ctx, doneLists := library.WithListMemo(ctx)
+	defer doneLists()
 	// An audit pass's key's due as it stood before the pass (its own flush
 	// may move it): the drift line needs it (C4); and when the key was last
 	// passed before it, which tells a key the start should have woken from
@@ -295,7 +301,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, k Key) (reconcile.Result, er
 		r.OnPassed(k, passBegan)
 	}
 	if planner, drifted := driftOf(Triggers(ctx), dueBefore, now, info); drifted && err == nil {
-		countAuditDrift(ctx, k, Triggers(ctx), planner, info.fields, driftAt{started: r.wakes.shadowOf().startedAt(), lastPass: lastPass, now: now})
+		countAuditDrift(ctx, k, Triggers(ctx), planner, info.fields, driftAt{started: r.wakes.shadowOf().startedAt(), lastPass: lastPass, now: now,
+			providerAhead: providerAheadOfDue(k.Kind, dueBefore, now, info.writers)})
 	}
 	r.auditIndex(ctx, info)
 	// A due beyond the loader's window is on the key's progress row now
@@ -333,10 +340,14 @@ func observePhase(kind KeyKind, phase string, start time.Time) {
 const (
 	passApplied   = "applied"
 	passUnchanged = "unchanged"
-	passConflict  = "conflict"
-	passStale     = "stale"
-	passPaced     = "paced"
-	passError     = "error"
+	// passNoop is an item pass that sent its catalog apply and changed
+	// nothing: the store wrote none of what it sent (the architect,
+	// 2026-12-02; "applied" read as "changed" once too often).
+	passNoop     = "noop"
+	passConflict = "conflict"
+	passStale    = "stale"
+	passPaced    = "paced"
+	passError    = "error"
 )
 
 func (r *Reconciler) count(ctx context.Context, outcome string, res reconcile.Result) reconcile.Result {

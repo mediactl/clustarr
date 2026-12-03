@@ -389,6 +389,12 @@ templ Shell(c Chrome) {
 		if c.HideScrollbar {
 			data-scrollbar="hidden"
 		}
+		if build(ctx).ID != "" {
+			data-build={ build(ctx).ID }
+		}
+		if build(ctx).Worker {
+			data-worker
+		}
 	>
 		<head>
 			<meta charset="UTF-8"/>
@@ -412,36 +418,22 @@ templ Shell(c Chrome) {
 				<link rel="apple-touch-startup-image" media={ l.Media(true) } href={ l.Href(true) }/>
 			}
 			@appResume()
-			<link rel="stylesheet" href="/static/app.css"/>
-			<script src="/static/htmx.min.js"></script>
-			<script src="/static/htmx-ext-sse.js"></script>
-			<script src="/static/idiomorph-ext.min.js"></script>
-			<script src="/static/htmx-ext-preload.js"></script>
-			<script src="/static/jump.js" defer></script>
-			<script src="/static/find.js" defer></script>
-			<script src="/static/settings.js" defer></script>
-			<script src="/static/library.js" defer></script>
-			<script src="/static/navcache.js" defer></script>
-			<script src="/static/art.js" defer></script>
-			<script src="/static/portals.js" defer></script>
-			<script src="/static/livetv.js" defer></script>
-			<script src="/static/listselect.js" defer></script>
-			<script src="/static/guide.js" defer></script>
-			<script src="/static/dashboard.js" defer></script>
-			<script src="/static/confirm.js" defer></script>
-			<script src="/static/shell.js" defer></script>
-			<script src="/static/feedback.js" defer></script>
-			<script src="/static/rowselect.js" defer></script>
-			<script src="/static/rowmenu.js" defer></script>
-			<script src="/static/hubs.js" defer></script>
-			<script src="/static/parallax.js" defer></script>
-			<script src="/static/glass.js" defer></script>
-			<script src="/static/modal.js" defer></script>
+			// The stylesheet and every script are named by the digest of their
+			// bytes (staticURL, 2026-12-02): the server answers such a URL
+			// immutable, and a deploy's page names new ones at once.
+			<link rel="stylesheet" href={ templ.SafeURL(staticURL(ctx, "app.css")) }/>
+			for _, name := range headLibraries {
+				<script src={ staticURL(ctx, name) }></script>
+			}
+			for _, name := range headScripts {
+				<script src={ staticURL(ctx, name) } defer></script>
+			}
 			@components.Scripts()
 		</head>
 		<body class="min-h-svh bg-transparent font-sans text-foreground" hx-ext="preload, morph">
 			<a href="#page-body" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-full focus:bg-popover focus:px-3 focus:py-2 focus:text-sm focus:text-popover-foreground">Skip to content</a>
 			<div id="nav-progress" aria-hidden="true"></div>
+			@keptBanner()
 			@actionStatusRegion()
 			@sidebar.Provider(sidebar.ProviderProps{ID: sidebarID, DisableDefaultOpen: shellState(ctx).SidebarCollapsed}) {
 				@sidebar.Sidebar(sidebar.Props{Collapsible: sidebar.CollapsibleOffcanvas, Variant: sidebar.VariantFloating}) {
@@ -708,6 +700,21 @@ templ actionStatusRegion() {
 	<div id="action-status" aria-live="polite" class="fixed top-[calc(env(safe-area-inset-top)+0.75rem)] left-1/2 z-[60] w-max max-w-[90vw] -translate-x-1/2 empty:hidden"></div>
 }
 
+// keptBanner says the page is a kept copy (html[data-kept], which the
+// service worker writes into a document it answers from its cache because
+// the ui could not be reached; ui/sw.js). It is in every page, hidden
+// until then; pwa.js writes when the copy was kept and reloads the page at
+// Retry or when the browser is back online. A kept copy sends no action.
+templ keptBanner() {
+	<div id="kept-banner" role="status" aria-live="polite">
+		@icon.Icon("cloud-off")(icon.Props{Class: "size-4 shrink-0"})
+		<span>Clustarr cannot be reached. This page is as it was <time data-kept-time>earlier</time>.</span>
+		@button.Button(button.Props{Variant: button.VariantSecondary, Size: button.SizeSm, Class: "rounded-full", Attributes: templ.Attributes{"data-kept-retry": true, "type": "button"}}) {
+			Retry
+		}
+	</div>
+}
+
 // appResume reopens an installed app where it was (the owner, 2026-12-01:
 // "the screen goes black and returns to the dashboard"). iOS relaunches a
 // Home Screen app at its start -- the Dashboard -- whenever it has evicted
@@ -840,4 +847,19 @@ func confirmOKAttrs(variant string, hidden bool) templ.Attributes {
 		attrs["hidden"] = true
 	}
 	return attrs
+}
+
+// Offline is /offline: the page the service worker answers a navigation
+// with when the ui cannot be reached and it keeps no copy of the page asked
+// for (ui/sw.go). It is the shell with no page lit, so a row of the sidebar
+// opens that page's kept copy if there is one.
+templ Offline() {
+	@Shell(Chrome{Title: "Offline", Nav: "none"}) {
+		@emptyState("cloud-off", "Clustarr cannot be reached", "This page was not kept on this device. Pages you opened recently still open from the sidebar.", templ.Attributes{"data-offline": true})
+		<div class="flex justify-center">
+			@button.Button(button.Props{Variant: button.VariantSecondary, Class: "rounded-full", Attributes: templ.Attributes{"type": "button", "data-kept-retry": true}}) {
+				Retry
+			}
+		</div>
+	}
 }

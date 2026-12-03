@@ -510,8 +510,8 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Art
 	// the flip's apply or a conflicted apply included (syncKey).
 	// No agent answered: AlbumsSynced stays as stored, whatever it
 	// says, Ready and the rollups read it, and the pass asks again at its
-	// retry (rollup.KeptWithoutAgent).
-	kept := rollup.KeptWithoutAgent(a.Status.Conditions, catalogv1alpha1.ArtistConditionAlbumsSynced, syncErr)
+	// retry (rollup.KeptOverFailure).
+	kept := rollup.KeptOverFailure("Artist", a.Status.Conditions, catalogv1alpha1.ArtistConditionAlbumsSynced, syncErr)
 	synced := fan.synced
 	if kept {
 		synced = k8s.IsConditionTrue(a.Status.Conditions, catalogv1alpha1.ArtistConditionAlbumsSynced)
@@ -545,7 +545,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Art
 	// the metadata is fetched and the albums listed (the Series' rule),
 	// Unmonitored, else Ready; the counts and the release dates from the
 	// albums' phases.
-	roll := rollup.Container(monitored, metaReady && synced, Children(fan.albums), now)
+	roll := rollup.Container(monitored, metaReady && rollup.Listed(synced, a.Status.Phase), Children(fan.albums), now)
 	statusAC = withContainerRollup(statusAC, roll)
 
 	// Lidarr's RefreshArtist, then RescanArtist (smoke finding O8, design
@@ -725,8 +725,12 @@ func (r *Reconciler) syncAlbums(ctx context.Context, a *catalogv1alpha1.Artist, 
 	}
 	failed := func(err error) (fanOut, error) {
 		since := lookuphold.Since(a.Status.Conditions, catalogv1alpha1.ArtistConditionAlbumsSynced, now, "MetadataPending")
-		out.retryAt = r.holds.Failed(hk, now, since, err).Until
-		return out, err
+		// The hold's error is err with the count of this listing's
+		// failures in a row, which decides whether a synced listing is
+		// kept (rollup.KeptOverFailure).
+		hold := r.holds.Failed(hk, now, since, err)
+		out.retryAt = hold.Until
+		return out, hold.Err
 	}
 
 	req := schema.MetadataRequest{

@@ -31,7 +31,7 @@ import (
 
 	clustarrac "github.com/mediactl/clustarr/api/applyconfiguration/clustarr/v1alpha1"
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
-	"github.com/mediactl/clustarr/app/livetv/tuner"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstatus"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
 	"github.com/mediactl/clustarr/pkg/k8s"
 )
@@ -41,7 +41,7 @@ import (
 // the status already says, so an early return never releases a field
 // (CLAUDE.md's SSA gotchas).
 func (r *Reconciler) writeStatus(ctx context.Context, p *clustarrv1.IPTVProvider, pl plan, valid metav1.Condition, res resolved, disabled bool, now time.Time) error {
-	_, err := k8s.PatchStatus(ctx, r.Client, k8s.ManagerLiveTV, render(p, r.Address, pl, r.Tuner, valid, res, disabled, now))
+	_, err := k8s.PatchStatus(ctx, r.Client, k8s.ManagerLiveTV, render(p, r.Address, pl, r.tunerOf(p), valid, res, disabled, now))
 	return err
 }
 
@@ -102,9 +102,21 @@ func render(p *clustarrv1.IPTVProvider, address string, pl plan, tn Tuner, valid
 	}
 	if p.Spec.Lineup != nil {
 		set(lineupCondition(p, pl))
+		if ok && snap.Playlist.NotStored {
+			// The lineup controller plans from the playlist the tuner
+			// stores; one it could not store leaves nothing to plan from,
+			// which must be said (the architect, 2026-12-02).
+			set(metav1.Condition{
+				Type: clustarrv1.ConditionLineupApplied, Status: metav1.ConditionFalse, Reason: clustarrv1.ReasonPlaylistNotCached,
+				Message: "the tuner could not store the playlist (a stream URL names the account in a way it cannot template out), so the lineup is not planned",
+			})
+		}
 	}
 	if guideSourcesOn {
 		set(guideSourcesCondition(p, snap, ok, res, now))
+	}
+	if pl.executor.Type != "" {
+		set(pl.executor)
 	}
 	for _, c := range conds {
 		if !ownedCondition(p, c.Type) {
@@ -121,7 +133,8 @@ func render(p *clustarrv1.IPTVProvider, address string, pl plan, tn Tuner, valid
 // it reports on is set, so it is released with that block.
 func ownedCondition(p *clustarrv1.IPTVProvider, t string) bool {
 	switch t {
-	case clustarrv1.ConditionReady, clustarrv1.ConditionValid, clustarrv1.ConditionPlaylistFetched, clustarrv1.ConditionGuidesFetched:
+	case clustarrv1.ConditionReady, clustarrv1.ConditionValid, clustarrv1.ConditionPlaylistFetched, clustarrv1.ConditionGuidesFetched,
+		clustarrv1.ConditionExecutorReporting:
 		return true
 	case clustarrv1.ConditionPlexGuideReady:
 		return p.Spec.PlexGuide != nil
@@ -147,8 +160,8 @@ func ownedCondition(p *clustarrv1.IPTVProvider, t string) bool {
 // deleted before the new device registered. The tuner's Notify wakes the
 // controller when the render lands, and that reconcile publishes the plan.
 // It returns the blocks it wrote.
-func withBlocks(st *clustarrac.IPTVProviderStatusApplyConfiguration, p *clustarrv1.IPTVProvider, pl plan, snap tuner.Snapshot, ok bool) []clustarrv1.BlockStatus {
-	rendered := map[string]tuner.BlockState{}
+func withBlocks(st *clustarrac.IPTVProviderStatusApplyConfiguration, p *clustarrv1.IPTVProvider, pl plan, snap livetvstatus.Snapshot, ok bool) []clustarrv1.BlockStatus {
+	rendered := map[string]livetvstatus.BlockState{}
 	served := map[string]bool{}
 	if ok {
 		for _, b := range snap.Blocks {
@@ -162,9 +175,19 @@ func withBlocks(st *clustarrac.IPTVProviderStatusApplyConfiguration, p *clustarr
 	for _, b := range p.Status.Blocks {
 		known[b.DeviceID] = b
 	}
-	blocks := pl.blocks
-	if ok && snap.PlaylistFetched && !allServed(pl.blocks, served) {
-		blocks = p.Status.Blocks
+	// The planned blocks are published only on evidence that they are
+	// served (the architect, 2026-12-02): the executor reports this
+	// provider, has rendered a playlist, its render is of the plan this pass
+	// published -- a device id is kept across plans, so its being served
+	// says too little -- and every planned device is in that render. With
+	// anything less the status keeps the blocks it has, none for a new
+	// provider: an executor that has just started and loaded nothing, one
+	// that refused the plan, a provider made again under its old name, or no
+	// plan written this pass. Nothing waits on status.blocks to be served
+	// (the executor serves the plan record), so holding cannot deadlock.
+	blocks := p.Status.Blocks
+	if ok && snap.PlaylistFetched && snap.Plan == pl.planned && allServed(pl.blocks, served) {
+		blocks = pl.blocks
 	}
 	for _, b := range blocks {
 		ac := clustarrac.BlockStatus().WithStart(b.Start).WithChannels(b.Channels).WithFirst(b.First).WithLast(b.Last).
@@ -213,7 +236,7 @@ func withBlocks(st *clustarrac.IPTVProviderStatusApplyConfiguration, p *clustarr
 // Nothing is written before a block is published and a guide hash is known,
 // nor for a block on Plex's own lineup; a tuner with no hash yet (a manager
 // just started) keeps the status's, as the blocks keep theirs.
-func withDVR(st *clustarrac.IPTVProviderStatusApplyConfiguration, p *clustarrv1.IPTVProvider, address string, published []clustarrv1.BlockStatus, snap tuner.Snapshot, ok bool) {
+func withDVR(st *clustarrac.IPTVProviderStatusApplyConfiguration, p *clustarrv1.IPTVProvider, address string, published []clustarrv1.BlockStatus, snap livetvstatus.Snapshot, ok bool) {
 	if !p.Spec.DVR.SingleDVR() || len(published) == 0 || address == "" {
 		return
 	}
@@ -341,7 +364,7 @@ func lineupCondition(p *clustarrv1.IPTVProvider, pl plan) metav1.Condition {
 
 // guideSourcesStatus is the grid fetch loop's state as
 // status.guideSources.plex. Its counts are no omitempty fields: always sent.
-func guideSourcesStatus(s tuner.GuideSourcesState) *clustarrac.GuideSourcesStatusApplyConfiguration {
+func guideSourcesStatus(s livetvstatus.GuideSourcesState) *clustarrac.GuideSourcesStatusApplyConfiguration {
 	ps := clustarrac.PlexSourceStatus().WithLineups(int32(s.Lineups)).WithStations(int32(s.Stations)).WithGrids(int32(s.Grids))
 	if !s.FetchedAt.IsZero() {
 		ps.WithFetchedAt(metav1.NewTime(s.FetchedAt))
@@ -361,7 +384,7 @@ const maxSourceError = 1024
 // guideSourcesCondition is GuideSourcesReady: the token's Secret first, then
 // the grid loop's rate-limit hold, its last failure, and its first pass;
 // carried over from the status when the tuner does not answer.
-func guideSourcesCondition(p *clustarrv1.IPTVProvider, s tuner.Snapshot, ok bool, res resolved, now time.Time) metav1.Condition {
+func guideSourcesCondition(p *clustarrv1.IPTVProvider, s livetvstatus.Snapshot, ok bool, res resolved, now time.Time) metav1.Condition {
 	c := metav1.Condition{Type: clustarrv1.ConditionGuideSourcesReady, Status: metav1.ConditionFalse}
 	g := s.GuideSources
 	switch {
@@ -406,7 +429,7 @@ func allServed(blocks []clustarrv1.BlockStatus, served map[string]bool) bool {
 
 // fetchConditions are PlaylistFetched and GuidesFetched: from the snapshot,
 // else carried over from the status.
-func fetchConditions(p *clustarrv1.IPTVProvider, snap tuner.Snapshot, ok bool) (playlist, guide metav1.Condition) {
+func fetchConditions(p *clustarrv1.IPTVProvider, snap livetvstatus.Snapshot, ok bool) (playlist, guide metav1.Condition) {
 	carry := func(t, reason, msg string) metav1.Condition {
 		if c := meta.FindStatusCondition(p.Status.Conditions, t); c != nil {
 			return *c
@@ -451,7 +474,7 @@ func fetchConditions(p *clustarrv1.IPTVProvider, snap tuner.Snapshot, ok bool) (
 	return playlist, guide
 }
 
-func fromSnapshot(st *clustarrac.IPTVProviderStatusApplyConfiguration, s tuner.Snapshot) {
+func fromSnapshot(st *clustarrac.IPTVProviderStatusApplyConfiguration, s livetvstatus.Snapshot) {
 	pl := clustarrac.PlaylistStatus().WithEntries(int32(s.Playlist.Entries)).WithGroups(int32(s.Playlist.Groups)).
 		WithCandidates(int32(s.Playlist.Candidates))
 	if !s.Playlist.FetchedAt.IsZero() {
@@ -587,7 +610,7 @@ func reassertKnownStatus(st *clustarrac.IPTVProviderStatusApplyConfiguration, p 
 
 // plexGuideStatus is the snapshot's Plex lineup and how the channels
 // paired with it.
-func plexGuideStatus(s tuner.Snapshot) *clustarrac.PlexGuideStatusApplyConfiguration {
+func plexGuideStatus(s livetvstatus.Snapshot) *clustarrac.PlexGuideStatusApplyConfiguration {
 	counts := map[plexguide.Match]int32{}
 	for _, c := range s.Channels {
 		if c.Plex != nil {
@@ -616,7 +639,7 @@ func plexGuideStatus(s tuner.Snapshot) *clustarrac.PlexGuideStatusApplyConfigura
 // plexGuideCondition is PlexGuideReady: the lineup held, its last fetch's
 // failure, or none yet; carried over from the status when the tuner does
 // not answer.
-func plexGuideCondition(p *clustarrv1.IPTVProvider, s tuner.Snapshot, ok bool) metav1.Condition {
+func plexGuideCondition(p *clustarrv1.IPTVProvider, s livetvstatus.Snapshot, ok bool) metav1.Condition {
 	c := metav1.Condition{Type: clustarrv1.ConditionPlexGuideReady}
 	switch {
 	case !ok:

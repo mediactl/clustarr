@@ -167,7 +167,7 @@ func TestTheFindKeysScriptIsServedAndLoaded(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	require.Contains(t, js, "data-find-input", "the script drives the typeahead box")
 	_, page := findGet(t, h, "/library/movies")
-	require.Regexp(t, regexp.MustCompile(`<script[^>]*src="/static/find.js"`), page)
+	require.Regexp(t, regexp.MustCompile(`<script[^>]*src="/static/find\.js\?v=[0-9a-f]+"`), page)
 }
 
 // On the Books tab the empty state offers both of the tab's kinds -- an

@@ -285,7 +285,13 @@ func TestFetchOneDecodesAWebP(t *testing.T) {
 		"a webp served as image/webp decodes (golang.org/x/image/webp is registered)")
 	info, err := fx.store.Info(fx.ctx, fx.key(catalogv1alpha1.ImageTypePoster))
 	require.NoError(t, err)
-	assert.Equal(t, digestOf(body), info.Digest)
+	// Stored converted (ADR-0029 as amended 2026-12-02): Plex decodes no
+	// WebP, and the stored image's URL is what it is handed.
+	assert.NotEqual(t, digestOf(body), info.Digest)
+	assert.Contains(t, []string{"image/jpeg", "image/png"}, info.Headers["Content-Type"])
+	assert.Equal(t, "4", info.Metadata[events.ArtworkMetaKeyWidth])
+	assert.Equal(t, "6", info.Metadata[events.ArtworkMetaKeyHeight])
+	assert.Regexp(t, `/poster/original/4x6-[0-9a-f]{16}\.(jpg|png)$`, info.Blob, "the blob is named for its size")
 }
 
 // A custom URL that fails stores nothing, and the fetcher never substitutes

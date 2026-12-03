@@ -185,6 +185,13 @@ type Options struct {
 	// Indexes names the registered indexes of a kind, for Kinds; nil names
 	// none.
 	Indexes func(schema.GroupVersionKind) []string
+	// Whole names the kinds the manager's cache keeps less than whole of (a
+	// transform strips a field: IndexerDefinition's spec.yaml), and
+	// APIReader reads them: a Get of one goes to the apiserver, so what is
+	// read, and what an update made from it writes back, is the whole
+	// object. A nil APIReader reads them through Client.
+	Whole     []schema.GroupVersionKind
+	APIReader client.Reader
 }
 
 // Layer is the data layer's byte face.
@@ -336,7 +343,11 @@ func (l *Layer) Get(ctx context.Context, gvk schema.GroupVersionKind, key client
 		if err != nil {
 			return Object{}, err
 		}
-		if err := l.o.Client.Get(ctx, key, typed); err != nil {
+		reader := client.Reader(l.o.Client)
+		if l.o.APIReader != nil && slices.Contains(l.o.Whole, gvk) {
+			reader = l.o.APIReader
+		}
+		if err := reader.Get(ctx, key, typed); err != nil {
 			return Object{}, err
 		}
 		if obj, err = typedObject(gvk, typed); err != nil {

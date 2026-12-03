@@ -1,0 +1,10 @@
+# The artwork's public base (ADR-0029 as amended 2026-12-02): the manager
+# puts every stored size's URL in status under it. The e2e cluster has no
+# public route, so it is config/seaweedfs's S3 itself, which reads
+# anonymously; test/e2e's TestArtworkIsStoredAtEverySizeInS3 reaches it
+# through a port-forward and GETs every URL status names.
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: CLUSTARR_S3_PUBLIC_URL
+    value: http://seaweedfs-s3.clustarr-system.svc:8333

@@ -59,7 +59,7 @@ func shippedBinaries(t *testing.T, root string) map[string][]string {
 func TestEveryContainerNamesItsBinary(t *testing.T) {
 	root := installtest.RepoRoot(t)
 	shipped := shippedBinaries(t, root)
-	assert.ElementsMatch(t, []string{binpath.Manager, binpath.UI}, shipped[clustarrRepo])
+	assert.ElementsMatch(t, []string{binpath.Manager, binpath.UI, binpath.LiveTV}, shipped[clustarrRepo])
 	assert.ElementsMatch(t, []string{binpath.Agent, binpath.Markers, binpath.Transcode}, shipped[nativeRepo])
 	for name, r := range installers(t) {
 		workloads := installtest.Workloads(r)

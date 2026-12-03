@@ -44,6 +44,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
+	"github.com/mediactl/clustarr/pkg/library/libindex"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/test/librarytest"
 	"github.com/mediactl/clustarr/test/starttest"
@@ -326,6 +327,12 @@ func TestAReplaysDryRunOnlyNamesKeys(t *testing.T) {
 	// runs to use the bus meanwhile.
 	go func() { _ = mgr.GetCache().Start(ctx) }()
 	require.True(t, mgr.GetCache().WaitForCacheSync(ctx))
+	// And the library's indexer, which the leader runs (queried.Add): a map
+	// function's MatchingFields on a library kind reads its index tables, and
+	// with no manager started nothing built them -- the list waited for an
+	// index never usable, and the test hung (the architect, 2026-12-02).
+	indexer := &libindex.Indexer{Store: librarytest.For(t, env.Config), Scheme: mgr.GetScheme()}
+	go func() { _ = indexer.Start(ctx) }()
 	read := func(o client.Object, name string) client.Object {
 		require.Eventually(t, func() bool {
 			return mgr.GetClient().Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, o) == nil

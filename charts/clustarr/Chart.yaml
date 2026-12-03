@@ -10,6 +10,8 @@ keywords:
 - automation
 - nats
 - jetstream
+- seaweedfs
+- s3
 maintainers:
 - name: mediactl
   url: https://github.com/mediactl
@@ -23,7 +25,7 @@ appVersion: "0.1.0"
 # on by default) and keep one replica below it.
 kubeVersion: ">=1.31.0-0"
 
-# Umbrella chart. Both dependencies are conditional, so `helm dependency
+# Umbrella chart. Every dependency is conditional, so `helm dependency
 # update` must run before install/lint/template even if you enable none of
 # them -- Helm checks that every declared dependency is present in charts/.
 dependencies:
@@ -48,6 +50,17 @@ dependencies:
   version: 0.29.1
   repository: https://cloudnative-pg.github.io/charts
   condition: cloudnative-pg.enabled
+# SeaweedFS: the S3 the object stores keep their bytes in (ADR-0029). Only
+# its S3 API is used -- three masters, volume servers and filers, the S3
+# gateway in the filers -- sized to the minimum in values.yaml. Disable it
+# only to point objectStorage.endpoint at an S3 you already run.
+#
+# Pinned to 4.55.0 (SeaweedFS 4.55, 2026-11-16), the newest release at least
+# two weeks old on 2026-12-02.
+- name: seaweedfs
+  version: 4.55.0
+  repository: https://seaweedfs.github.io/seaweedfs/helm
+  condition: seaweedfs.enabled
 # Plex, through cluster-plex (github.com/mediactl/clusterplex): every pod runs
 # Plex against one library in PostgreSQL, clustarr is its metadata provider,
 # and it seeds clustarr's probes and markers. Off by default. Its database is

@@ -156,7 +156,7 @@ func Backfill(name, writtenBy string) (events.ObjectMeta, bool) {
 // BackfillStore is the fingerprint store's maintenance audit
 // (ADR-0021 §3, run by the manager's maintenance loop): every object with no
 // meta-version gets Backfill's complete metadata through SetMeta,
-// never a re-upload of its chunks. A name that is not a fingerprint key is
+// never a re-upload of its bytes. A name that is not a fingerprint key is
 // left alone; an object deleted meanwhile is skipped. It returns how many
 // objects it backfilled.
 func BackfillStore(ctx context.Context, store events.ObjectStore, writtenBy string) (int, error) {

@@ -19,10 +19,12 @@ package indexerdefinition
 
 import (
 	"context"
+	"fmt"
 	"time"
 	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -57,6 +59,11 @@ const maxMessage = 800
 type Reconciler struct {
 	Client client.Client
 
+	// APIReader reads the definition it validates: the manager's cache
+	// keeps no spec.yaml (clients.StripDefinitionYAML). SetupWithManager
+	// fills it from the manager when it is nil; nil falls back to Client.
+	APIReader client.Reader
+
 	// Recorder is optional; a nil Recorder disables events rather than
 	// panicking, which is what lets a unit test construct a Reconciler with
 	// nothing but a client.
@@ -76,8 +83,15 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	log := logging.FromContext(ctx).With("indexerdefinition", req.Name)
 
 	var def indexv1alpha1.IndexerDefinition
-	if err := r.Client.Get(ctx, req.NamespacedName, &def); err != nil {
+	reader := client.Reader(r.Client)
+	if r.APIReader != nil {
+		reader = r.APIReader
+	}
+	if err := reader.Get(ctx, req.NamespacedName, &def); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if summarised(&def) {
+		return ctrl.Result{}, nil
 	}
 
 	conditions := append([]metav1.Condition(nil), def.Status.Conditions...)
@@ -86,7 +100,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	// every field it cannot recompute instead of releasing it.
 	owned := summaryFrom(def.Status)
 
-	parsed, err := cardigann.Load([]byte(def.Spec.YAML))
+	parsed, err := load([]byte(def.Spec.YAML))
 	if err != nil {
 		tracing.RecordError(span, err)
 		message := truncate(err.Error(), maxMessage)
@@ -114,13 +128,47 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 
 	owned = summarise(parsed, def.Spec.YAML)
 	k8s.MarkTrue(&def, &conditions, indexv1alpha1.IndexerDefinitionConditionValid,
-		k8s.ReasonReconciled, "validated against the bundled Cardigann v11 schema")
+		k8s.ReasonReconciled, "%s", validMessage())
 	log.Debug("definition validated", "id", owned.ID, "modes", len(owned.Modes), "categories", len(owned.Categories))
 
 	if err := r.patch(ctx, &def, owned, conditions); err != nil {
 		return ctrl.Result{}, err
 	}
 	return ctrl.Result{}, nil
+}
+
+// load is cardigann.Load, swapped by the test that counts the parses.
+var load = cardigann.Load
+
+// summaryVersion names what this build's validator and summariser
+// (cardigann.Load, summarise) make of a spec.yaml. Bump it with any change
+// to their output: every definition is then summarised again, once.
+// TestTheSummaryVersionPinsTheSummaries holds it to a digest of their output
+// over the embedded corpus.
+const summaryVersion = 1
+
+// validMessage is the Valid condition's message this build writes.
+func validMessage() string {
+	return fmt.Sprintf("validated against the bundled Cardigann v11 schema (summary %d)", summaryVersion)
+}
+
+// summarised reports a definition whose status is already what this build
+// makes of its spec.yaml: observed at its generation, summarised from these
+// bytes (status.sha256), and Valid at that generation with this summary
+// version's message. Such a definition is neither parsed nor written: at
+// every manager start the informer's initial list reconciled all 750,
+// 5.5 s of rev 344's first minute on talos (the architect, 2026-12-02).
+// The status's only inputs are spec.yaml and the build's validator and
+// summariser; a status field taken from any other object would have to
+// join this comparison, or the skip would freeze it.
+func summarised(def *indexv1alpha1.IndexerDefinition) bool {
+	st := def.Status
+	if st.ObservedGeneration != def.Generation || st.Sha256 == "" || st.Sha256 != digest(def.Spec.YAML) {
+		return false
+	}
+	c := meta.FindStatusCondition(st.Conditions, indexv1alpha1.IndexerDefinitionConditionValid)
+	return c != nil && c.Status == metav1.ConditionTrue && c.ObservedGeneration == def.Generation &&
+		c.Reason == k8s.ReasonReconciled && c.Message == validMessage()
 }
 
 // patch is the only status write in this package, so that "declare the
@@ -165,6 +213,9 @@ func truncate(s string, n int) string {
 // SetupWithManager registers the IndexerDefinition controller. Task D1-8 calls
 // NewReconciler(...).SetupWithManager(mgr); see doc.go for the exact call.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if r.APIReader == nil {
+		r.APIReader = mgr.GetAPIReader()
+	}
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("indexerdefinition").
 		For(&indexv1alpha1.IndexerDefinition{}, builder.WithPredicates(k8s.GenerationChanged())).

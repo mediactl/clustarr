@@ -118,25 +118,25 @@ func TestResolveDefinition(t *testing.T) {
 	)
 	ctx := context.Background()
 
-	def, err := ResolveDefinition(ctx, c, indexv1alpha1.IndexerSpec{DefinitionRef: new("by-name")})
+	def, err := ResolveDefinition(ctx, c, c, indexv1alpha1.IndexerSpec{DefinitionRef: new("by-name")})
 	require.NoError(t, err)
 	require.Equal(t, "synthetic-search-error", def.ID)
 
 	// spec.definition resolves through spec.replaces first ...
-	def, err = ResolveDefinition(ctx, c, indexv1alpha1.IndexerSpec{Definition: new("1337x")})
+	def, err = ResolveDefinition(ctx, c, c, indexv1alpha1.IndexerSpec{Definition: new("1337x")})
 	require.NoError(t, err)
 	require.Equal(t, "synthetic-search-error", def.ID)
 
 	// ... and through a parsed status.id second.
-	def, err = ResolveDefinition(ctx, c, indexv1alpha1.IndexerSpec{Definition: new("synthetic-search-error")})
+	def, err = ResolveDefinition(ctx, c, c, indexv1alpha1.IndexerSpec{Definition: new("synthetic-search-error")})
 	require.NoError(t, err)
 	require.NotNil(t, def)
 
-	_, err = ResolveDefinition(ctx, c, indexv1alpha1.IndexerSpec{Definition: new("unknown")})
+	_, err = ResolveDefinition(ctx, c, c, indexv1alpha1.IndexerSpec{Definition: new("unknown")})
 	require.ErrorIs(t, err, ErrDefinitionNotFound)
-	_, err = ResolveDefinition(ctx, c, indexv1alpha1.IndexerSpec{DefinitionRef: new("missing")})
+	_, err = ResolveDefinition(ctx, c, c, indexv1alpha1.IndexerSpec{DefinitionRef: new("missing")})
 	require.ErrorIs(t, err, ErrDefinitionNotFound)
-	_, err = ResolveDefinition(ctx, c, indexv1alpha1.IndexerSpec{DefinitionRef: new("broken")})
+	_, err = ResolveDefinition(ctx, c, c, indexv1alpha1.IndexerSpec{DefinitionRef: new("broken")})
 	require.ErrorIs(t, err, ErrDefinitionInvalid)
 	require.LessOrEqual(t, len(err.Error()), maxDefinitionErr+200, "a schema error must fit a condition message")
 }
@@ -157,7 +157,7 @@ func TestResolveDefinitionThroughReplacedIDs(t *testing.T) {
 
 	c := fakeClient(t, renamed, second)
 	for _, old := range []string{"old-tracker", "older-tracker"} {
-		def, err := ResolveDefinition(ctx, c, indexv1alpha1.IndexerSpec{Definition: new(old)})
+		def, err := ResolveDefinition(ctx, c, c, indexv1alpha1.IndexerSpec{Definition: new(old)})
 		require.NoError(t, err, "the retired id %q must resolve", old)
 		require.Equal(t, "synthetic-search-error", def.ID, "%q resolved to the wrong definition", old)
 	}
@@ -283,4 +283,43 @@ func TestSessionStoreIgnoresASecretOwnedByAnotherIndexer(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	require.Equal(t, "a=b", got.CookieHeader())
+}
+
+// stripped is d as the manager's cache holds it (StripDefinitionYAML).
+func stripped(t *testing.T, d *indexv1alpha1.IndexerDefinition) *indexv1alpha1.IndexerDefinition {
+	t.Helper()
+	obj, err := StripDefinitionYAML(d.DeepCopy())
+	require.NoError(t, err)
+	return obj.(*indexv1alpha1.IndexerDefinition)
+}
+
+// TestAStrippedCacheResolvesThroughTheFullReader: the manager's cache
+// keeps no spec.yaml, and an Indexer still resolves, by name and by id,
+// through the reader that holds the definitions whole; the stripped copy
+// keeps what an id resolves by. Falsify by loading the cached copy.
+func TestAStrippedCacheResolvesThroughTheFullReader(t *testing.T) {
+	yaml := cardigannFixture(t, "search-error.yml")
+	byName := idxDefinition("by-name", yaml, nil, "synthetic-search-error")
+	override := idxDefinition("overrides-1337x", yaml, new("1337x"), "synthetic-search-error")
+	override.Status.Replaces = []string{"retired"}
+	ctx := context.Background()
+
+	cached := fakeClient(t, stripped(t, byName), stripped(t, override))
+	full := fakeClient(t, byName, override)
+	held := stripped(t, override)
+	require.Empty(t, held.Spec.YAML)
+	require.Equal(t, override.Spec.Replaces, held.Spec.Replaces)
+	require.Equal(t, override.Status, held.Status)
+
+	for _, spec := range []indexv1alpha1.IndexerSpec{
+		{DefinitionRef: new("by-name")}, {Definition: new("1337x")}, {Definition: new("retired")},
+	} {
+		def, err := ResolveDefinition(ctx, cached, full, spec)
+		require.NoError(t, err)
+		require.Equal(t, "synthetic-search-error", def.ID)
+		_, err = ResolveDefinition(ctx, cached, cached, spec)
+		require.ErrorIs(t, err, ErrDefinitionInvalid, "the stripped copy has nothing to load")
+	}
+	_, err := ResolveDefinition(ctx, cached, full, indexv1alpha1.IndexerSpec{DefinitionRef: new("missing")})
+	require.ErrorIs(t, err, ErrDefinitionNotFound)
 }

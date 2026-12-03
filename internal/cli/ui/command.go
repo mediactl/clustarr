@@ -85,6 +85,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	var externalURL string
 	var pipelineHistory int
 	var artCacheBytes int64
+	var serviceWorker bool
 	var metricsURL string
 	var metricsBindAddress string
 	var pprofBindAddress string
@@ -137,6 +138,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.IntVar(&pipelineHistory, "pipeline-history", 0,
 		"Ignored: the pipeline page is gone. Accepted until the chart stops passing it.")
 	_ = fs.MarkDeprecated("pipeline-history", "the pipeline page is gone; the flag does nothing")
+	fs.BoolVar(&serviceWorker, "service-worker", true,
+		"Serve the web app's service worker at /sw.js and register it from every page: static files and artwork from its cache, "+
+			"and a page's last copy when the ui cannot be reached. false serves a worker that unregisters itself and deletes its caches.")
 	fs.Int64Var(&artCacheBytes, "art-cache-bytes", ui.DefaultArtCacheBytes,
 		"Bytes of artwork the ui keeps in memory, by digest, to serve GET /art without a NATS read; "+
 			"0 disables the cache (artwork design §B.8 as amended 2026-10-07).")
@@ -187,6 +191,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			Artwork:              b.artwork,
 			LiveTV:               b.liveTV,
 			ArtCacheBytes:        artCacheBytes,
+			ServiceWorker:        serviceWorker,
 			MetadataSearch:       b.search,
 			MetadataLookup:       b.lookup,
 			PlexExtended:         b.extended,

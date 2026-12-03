@@ -32,6 +32,7 @@ import "github.com/mediactl/clustarr/pkg/events/schema"
 func Payloads() []schema.Payload {
 	return []schema.Payload{
 		schema.ItemEvent{},
+		schema.LibraryChange{},
 		schema.ReleaseEvent{},
 		schema.MediaFileEvent{},
 		schema.ImportListSynced{},

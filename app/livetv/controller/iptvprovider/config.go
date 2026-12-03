@@ -32,9 +32,10 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
-	"github.com/mediactl/clustarr/app/livetv/tuner"
+	"github.com/mediactl/clustarr/app/livetv/index"
+	"github.com/mediactl/clustarr/app/livetv/tunerconfig"
 	"github.com/mediactl/clustarr/pkg/iptv"
-	"github.com/mediactl/clustarr/pkg/iptv/filter"
+	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/iptv/plexguide"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
 )
@@ -51,6 +52,10 @@ type resolved struct {
 	// is GuideSourcesReady's reason for it (SecretNotFound,
 	// SecretKeyNotFound).
 	guideToken, guideTokenError, guideTokenReason string
+	// refs names the Secrets those came from, each with the resourceVersion
+	// read: the plan carries them to the Live TV executor, which reads the
+	// values itself, and a Secret rewritten in place is a new plan.
+	refs tunerconfig.SecretRefs
 }
 
 // NormalizeServer is spec.server as the panel's root: a scheme (https when
@@ -102,30 +107,35 @@ func (r *Reconciler) resolve(ctx context.Context, p *clustarrv1.IPTVProvider) (r
 		return out, valid
 	}
 	if g := p.Spec.PlexGuide; g != nil {
-		out.plexToken, _, out.plexTokenError = r.plexToken(ctx, p.Namespace, g.CredentialsRef)
+		var version string
+		out.plexToken, _, out.plexTokenError, version = r.plexToken(ctx, p.Namespace, g.CredentialsRef)
+		out.refs.PlexGuide = &tunerconfig.KeyRef{Name: g.CredentialsRef.Name, Key: g.CredentialsRef.Key, Version: version}
 	}
 	if gs := p.Spec.GuideSources; gs != nil && gs.Plex != nil {
-		out.guideToken, out.guideTokenReason, out.guideTokenError = r.plexToken(ctx, p.Namespace, gs.Plex.CredentialsRef)
+		var version string
+		out.guideToken, out.guideTokenReason, out.guideTokenError, version = r.plexToken(ctx, p.Namespace, gs.Plex.CredentialsRef)
+		out.refs.GuideSources = &tunerconfig.KeyRef{Name: gs.Plex.CredentialsRef.Name, Key: gs.Plex.CredentialsRef.Key, Version: version}
 	}
 	return out, valid
 }
 
 // plexToken reads a Plex account token from a Secret key, trimmed. Without
 // one, reason (SecretNotFound, SecretKeyNotFound) and message say why,
-// naming the Secret and key, never a value.
-func (r *Reconciler) plexToken(ctx context.Context, namespace string, ref corev1.SecretKeySelector) (token, reason, message string) {
+// naming the Secret and key, never a value. version is the Secret's
+// resourceVersion as read, "" for one that could not be.
+func (r *Reconciler) plexToken(ctx context.Context, namespace string, ref corev1.SecretKeySelector) (token, reason, message, version string) {
 	var s corev1.Secret
 	err := r.SecretReader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: ref.Name}, &s)
 	switch {
 	case apierrors.IsNotFound(err):
-		return "", clustarrv1.ReasonSecretNotFound, fmt.Sprintf("the Plex token Secret %s/%s does not exist", namespace, ref.Name)
+		return "", clustarrv1.ReasonSecretNotFound, fmt.Sprintf("the Plex token Secret %s/%s does not exist", namespace, ref.Name), ""
 	case err != nil:
-		return "", clustarrv1.ReasonSecretNotFound, fmt.Sprintf("the Plex token Secret %s/%s cannot be read: %v", namespace, ref.Name, err)
+		return "", clustarrv1.ReasonSecretNotFound, fmt.Sprintf("the Plex token Secret %s/%s cannot be read: %v", namespace, ref.Name, err), ""
 	}
 	if v := bytes.TrimSpace(s.Data[ref.Key]); len(v) > 0 {
-		return string(v), "", ""
+		return string(v), "", "", s.ResourceVersion
 	}
-	return "", clustarrv1.ReasonSecretKeyNotFound, fmt.Sprintf("the Plex token Secret %s/%s has no key %q", namespace, ref.Name, ref.Key)
+	return "", clustarrv1.ReasonSecretKeyNotFound, fmt.Sprintf("the Plex token Secret %s/%s has no key %q", namespace, ref.Name, ref.Key), s.ResourceVersion
 }
 
 // resolveAccount reads the panel's or playlist's settings and credentials.
@@ -134,7 +144,7 @@ func (r *Reconciler) resolveAccount(ctx context.Context, p *clustarrv1.IPTVProvi
 		return resolved{}, metav1.Condition{Type: clustarrv1.ConditionValid, Status: metav1.ConditionFalse, Reason: reason, Message: fmt.Sprintf(format, args...)}
 	}
 	m3u := p.Spec.TypeOrDefault() == clustarrv1.ProviderTypeM3U
-	var out resolved
+	out := resolved{refs: tunerconfig.SecretRefs{Namespace: p.Namespace}}
 	if m3u {
 		if err := ValidateSourceURL(p.Spec.PlaylistURL); err != nil {
 			return invalid(clustarrv1.ReasonInvalidPlaylistURL, "playlistURL %s: %v", iptv.Redact(p.Spec.PlaylistURL), err)
@@ -164,6 +174,7 @@ func (r *Reconciler) resolveAccount(ctx context.Context, p *clustarrv1.IPTVProvi
 	case err != nil:
 		return invalid(clustarrv1.ReasonSecretNotFound, "Secret %s/%s cannot be read: %v", p.Namespace, name, err)
 	}
+	out.refs.Account = &tunerconfig.KeyRef{Name: name, Version: s.ResourceVersion}
 	for key, dst := range map[string]*string{clustarrv1.CredentialsKeyUsername: &out.username, clustarrv1.CredentialsKeyPassword: &out.password} {
 		// kubectl --from-file and a YAML "|" block both end the value in a
 		// newline, which no credential carries.
@@ -183,8 +194,8 @@ func (r *Reconciler) resolveAccount(ctx context.Context, p *clustarrv1.IPTVProvi
 // buildConfig is the provider as the tuner sees it: every spec field read
 // through its accessor, its credentials resolved, its channels mapped, its
 // blocks as planned.
-func buildConfig(p *clustarrv1.IPTVProvider, blocks []tuner.BlockConfig, res resolved, channels []clustarrv1.IPTVChannel) tuner.Config {
-	c := tuner.Config{
+func buildConfig(p *clustarrv1.IPTVProvider, blocks []tunerconfig.BlockConfig, res resolved, channels []clustarrv1.IPTVChannel) tunerconfig.Config {
+	c := tunerconfig.Config{
 		Key:                 types.NamespacedName{Namespace: p.Namespace, Name: p.Name},
 		Blocks:              blocks,
 		Type:                string(p.Spec.TypeOrDefault()),
@@ -203,13 +214,13 @@ func buildConfig(p *clustarrv1.IPTVProvider, blocks []tuner.BlockConfig, res res
 		UserAgents:          slices.Clone(p.Spec.Stream.UserAgents),
 	}
 	if g := p.Spec.PlexGuide; g != nil {
-		c.Plex = &tuner.PlexConfig{LineupID: g.LineupID(), Token: res.plexToken, TokenError: res.plexTokenError, Enabled: g.Enabled}
+		c.Plex = &tunerconfig.PlexConfig{LineupID: g.LineupID(), Token: res.plexToken, TokenError: res.plexTokenError, Enabled: g.Enabled}
 	}
 	if l := p.Spec.Lineup; l != nil {
 		c.Trim = slices.Clone(l.Trim)
 	}
 	if gs := p.Spec.GuideSources; gs != nil && gs.Plex != nil {
-		c.GuideSources = &tuner.GuideSourcesConfig{
+		c.GuideSources = &tunerconfig.GuideSourcesConfig{
 			Lineups: slices.Clone(gs.Plex.Lineups), Token: res.guideToken, TokenError: res.guideTokenError,
 			Refresh: gs.Plex.RefreshOrDefault(), Rate: int(gs.Plex.RateOrDefault()),
 		}
@@ -218,15 +229,10 @@ func buildConfig(p *clustarrv1.IPTVProvider, blocks []tuner.BlockConfig, res res
 	// is classed by its category unless a person set its own; a dry run is
 	// shown in the channels' status alone, never in what Plex shows.
 	applied := lineupEnabled(p)
-	for _, f := range p.Spec.Filters {
-		c.Filters = append(c.Filters, filter.Rule{
-			Name: f.Name, Type: string(f.Type), Match: f.Match, Include: f.Include,
-			Exclude: f.Exclude, CaseSensitive: f.CaseSensitive, Enabled: f.EnabledOrDefault(),
-		})
-	}
+	c.Filters = index.FilterRules(p)
 	for i := range channels {
 		ch := &channels[i]
-		cc := tuner.ChannelConfig{
+		cc := tunerconfig.ChannelConfig{
 			Object: ch.Name, Key: ch.Spec.Key, Number: ch.Spec.Number, Name: ch.Spec.Name,
 			Group: ch.Spec.Group, Logo: ch.Spec.Logo, Active: ch.Spec.Active, TimeshiftMinutes: int(ch.Spec.TimeshiftMinutes),
 			Language: ch.Spec.Language,
@@ -235,7 +241,7 @@ func buildConfig(p *clustarrv1.IPTVProvider, blocks []tuner.BlockConfig, res res
 			if e.Dummy {
 				cc.DummyMinutes = int(e.DummyMinutesOrDefault())
 			} else if e.ChannelID != "" {
-				cc.Map = &xmltv.Mapping{Guide: tuner.GuideName, ChannelID: e.ChannelID}
+				cc.Map = &xmltv.Mapping{Guide: livetvstore.GuideName, ChannelID: e.ChannelID}
 			}
 			if e.Plex != nil {
 				cc.PlexStation, cc.PlexOff = e.Plex.Station, e.Plex.Off

@@ -26,6 +26,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -147,7 +148,7 @@ func bookRow(ns string, b *pb.Book, now time.Time) views.BookRow {
 		row.ReleaseDateLabel = releaseDateLabel(released, now)
 	}
 	row.Status = bookStatus(b, row.Monitored, now)
-	row.Cover, _ = art(mediakind.Book, b.GetUid(), st.GetArtwork(), artPoster)
+	row.Cover, _ = artAt(mediakind.Book, b.GetUid(), st.GetArtwork(), artPoster, projection.ArtWidthRow)
 	return row
 }
 

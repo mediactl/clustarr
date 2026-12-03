@@ -53,6 +53,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/iptv/m3u"
 	"github.com/mediactl/clustarr/pkg/iptv/plexgrid"
 	"github.com/mediactl/clustarr/pkg/iptv/xmltv"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 )
 
 var (
@@ -178,6 +179,11 @@ func newProvider(t *testing.T) *provider {
 			}
 			_, _ = w.Write([]byte(body))
 		case r.URL.Path == "/player_api.php":
+			if r.URL.Query().Get("password") != "pass" {
+				// A panel answers a wrong password with auth 0, not a status.
+				_, _ = w.Write([]byte(`{"user_info":{"auth":0}}`))
+				return
+			}
 			_, _ = fmt.Fprintf(w, `{"user_info":{"username":"user","password":"pass","auth":1,"status":"Active","exp_date":"1792556379","active_cons":"0","max_connections":"%d"}}`, p.maxConns.Load())
 		case strings.HasPrefix(r.URL.Path, "/live/"):
 			w.Header().Set("Content-Type", "video/mp2t")
@@ -1090,10 +1096,15 @@ func TestACachedGuideOfAnotherSourceIsFetchedAgain(t *testing.T) {
 	cfg := config(p.srv.URL)
 	h := start(t, store, cfg)
 	h.fetched(t)
+	// Both caches: the second start serves and keeps the playlist's, and the
+	// first tuner writes each after its fetch is already on show (waiting
+	// for the guide's alone failed 10 runs in 30 under the race detector:
+	// the second start found no playlist, answered 404 and fetched one).
 	require.Eventually(t, func() bool {
-		_, err := store.Info(context.Background(), livetvstore.GuideCacheObject(key))
-		return err == nil
-	}, 2*time.Second, 10*time.Millisecond)
+		_, e1 := store.Info(context.Background(), livetvstore.PlaylistObject(key))
+		_, e2 := store.Info(context.Background(), livetvstore.GuideCacheObject(key))
+		return e1 == nil && e2 == nil
+	}, 5*time.Second, 10*time.Millisecond)
 	playlists := p.count("/get.php")
 	other := cfg
 	other.GuideURL = guideURL(p)
@@ -1791,4 +1802,153 @@ func TestTheWholeGuideIsServedFromTheStoreUnderItsHash(t *testing.T) {
 	resp = h.do(t, "x", "/livetv/media/news/xmltv.xml", http.Header{"If-None-Match": {`"` + snap.GuideHash[:32] + `"`}})
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusNotModified, resp.StatusCode)
+}
+
+// TestASnapshotNamesThePlanItsRenderWasBuiltFrom (ADR-0025 part 8): the
+// provider controller publishes a planned block only once the render of
+// that plan serves it, so the snapshot says which plan its render was built
+// from -- the one applied when the render began, and the next only once a
+// render of the next has ended. Falsify by leaving the plan out of the
+// snapshot a render sets.
+func TestASnapshotNamesThePlanItsRenderWasBuiltFrom(t *testing.T) {
+	p := newProvider(t)
+	cfg := config(p.srv.URL)
+	cfg.Plan = "plan-1"
+	h := start(t, newStore(t), cfg)
+	assert.Equal(t, "plan-1", h.fetched(t).Plan)
+
+	// The same Config under another plan (a Secret whose metadata was
+	// touched: its resourceVersion moved, its credentials did not) is served
+	// already: the snapshot names it at once, with no render, the same
+	// lineup, and the controller told.
+	// Once the start's own renders are over (the guide's, the logos' and
+	// the account's follow the first), so that any render after this is the
+	// plan's doing.
+	settled, renders := time.Now(), rendersOf(t, key)
+	require.Eventually(t, func() bool {
+		if n := rendersOf(t, key); n != renders {
+			settled, renders = time.Now(), n
+		}
+		return time.Since(settled) > 300*time.Millisecond
+	}, 10*time.Second, 20*time.Millisecond, "the start's renders never settled")
+	before := h.fetched(t)
+	notices := h.notifed.Load()
+	cfg.Plan = "plan-2"
+	h.tn.Apply(cfg)
+	s, ok := h.tn.Snapshot(key)
+	require.True(t, ok)
+	assert.Equal(t, "plan-2", s.Plan, "a plan that changed nothing served was not named at once")
+	assert.Equal(t, before.Blocks, s.Blocks, "the lineup moved")
+	assert.Greater(t, h.notifed.Load(), notices, "the controller was not told the plan is served")
+	require.Never(t, func() bool { return rendersOf(t, key) > renders }, 300*time.Millisecond, 20*time.Millisecond, "a plan that changed nothing served was rendered")
+
+	// A plan that changes what is served is named only once its render ends.
+	cfg.Plan, cfg.Refresh = "plan-3", "again"
+	h.tn.Apply(cfg)
+	s, _ = h.tn.Snapshot(key)
+	assert.Equal(t, "plan-2", s.Plan, "a plan was named before its render")
+	require.Eventually(t, func() bool {
+		s, ok := h.tn.Snapshot(key)
+		return ok && s.Plan == "plan-3" && len(s.Blocks) == 2
+	}, 5*time.Second, 10*time.Millisecond, "the render of the next plan never named it")
+
+	// A plan that only renames the one before, arriving while that one's
+	// render is still owed or running, is named by that render: the
+	// controller never waits for a plan nothing will render.
+	cfg.Plan, cfg.Refresh = "plan-4", "once more"
+	h.tn.Apply(cfg)
+	cfg.Plan = "plan-5"
+	h.tn.Apply(cfg)
+	require.Eventually(t, func() bool {
+		s, ok := h.tn.Snapshot(key)
+		return ok && s.Plan == "plan-5"
+	}, 5*time.Second, 10*time.Millisecond, "a plan renamed under a pending render was never named")
+}
+
+// TestARefusedAccountIsSaidToWhoeverReadsTheCredentials (ADR-0025 part 8):
+// the executor reads a provider's Secret again when its panel refuses the
+// account, and never on a timer, so the tuner says when that happens: the
+// panel's own answer (auth 0), or a 401 or 403 for the playlist. A panel
+// that is merely down says nothing. Falsify by not telling.
+func TestARefusedAccountIsSaidToWhoeverReadsTheCredentials(t *testing.T) {
+	p := newProvider(t)
+	var refused atomic.Int32
+	cfg := config(p.srv.URL)
+	cfg.Password = "rotated-away"
+	h := startWith(t, newStore(t), cfg, now, func(o *tuner.Options) {
+		o.OnAuthFailure = func(k types.NamespacedName) {
+			if k == key {
+				refused.Add(1)
+			}
+		}
+	})
+	require.Eventually(t, func() bool { return refused.Load() > 0 }, 5*time.Second, 10*time.Millisecond, "a refused account was not said")
+	s, _ := h.tn.Snapshot(key)
+	assert.NotContains(t, s.Account.Error, "rotated-away")
+
+	down := newProvider(t)
+	down.failPlaylist.Store(true)
+	var said atomic.Int32
+	hd := startWith(t, newStore(t), config(down.srv.URL), now, func(o *tuner.Options) {
+		o.OnAuthFailure = func(types.NamespacedName) { said.Add(1) }
+	})
+	require.Eventually(t, func() bool {
+		s, ok := hd.tn.Snapshot(key)
+		return ok && s.Playlist.Error != "" && !s.Account.FetchedAt.IsZero()
+	}, 5*time.Second, 10*time.Millisecond)
+	assert.Zero(t, said.Load(), "a panel that is down is no refusal")
+}
+
+// rendersOf is how many renders the tuner has counted for a provider
+// (clustarr_livetv_renders_total, every reason).
+func rendersOf(t *testing.T, key types.NamespacedName) float64 {
+	t.Helper()
+	families, err := ctrlmetrics.Registry.Gather()
+	require.NoError(t, err)
+	var n float64
+	for _, f := range families {
+		if f.GetName() != "clustarr_livetv_renders_total" {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "provider" && l.GetValue() == key.Namespace+"/"+key.Name {
+					n += m.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	return n
+}
+
+// TestAPlaylistThatCannotBeStoredIsSaid (the architect, 2026-12-02): the
+// lineup controller plans from the playlist the tuner stores, and the tuner
+// stores none when a stream URL names the account in a way it cannot
+// template out (userinfo), rather than store a credential. The snapshot
+// says so, so the provider's status can: nothing is planned in silence.
+// Falsify by leaving the snapshot as it was.
+func TestAPlaylistThatCannotBeStoredIsSaid(t *testing.T) {
+	p := newProvider(t)
+	store := newStore(t)
+	h := start(t, store, config(p.srv.URL))
+	assert.False(t, h.fetched(t).Playlist.NotStored, "a playlist that was stored")
+
+	extra := "#EXTINF:-1 tvg-id=\"userinfo.uk\" group-title=\"UK | News\",Userinfo\nhttp://user:pass@other.example/live/9.ts\n"
+	p.extraPlaylist.Store(&extra)
+	cfg := config(p.srv.URL)
+	cfg.Refresh = "again"
+	h.tn.Apply(cfg)
+	require.Eventually(t, func() bool {
+		s, ok := h.tn.Snapshot(key)
+		return ok && s.Playlist.NotStored
+	}, 5*time.Second, 10*time.Millisecond, "a playlist that could not be stored was not said")
+
+	// Stored again once every URL can be.
+	p.extraPlaylist.Store(nil)
+	cfg.Refresh = "once more"
+	h.tn.Apply(cfg)
+	require.Eventually(t, func() bool {
+		s, ok := h.tn.Snapshot(key)
+		return ok && !s.Playlist.NotStored
+	}, 5*time.Second, 10*time.Millisecond, "a playlist stored again still read as not stored")
 }

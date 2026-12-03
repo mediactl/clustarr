@@ -31,6 +31,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/mediakind"
+	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -117,7 +118,7 @@ func (s *Server) audiobookView(ctx context.Context, ns, name string) (views.Audi
 			v.Profiles = append(v.Profiles, views.AddOption{Value: qp.GetId(), Label: qp.GetId()})
 		}
 	}
-	v.Backdrop, _ = art(mediakind.Audiobook, a.GetUid(), st.GetArtwork(), artFanart)
+	v.Backdrop, _ = artAt(mediakind.Audiobook, a.GetUid(), st.GetArtwork(), artFanart, projection.ArtWidthFull)
 	if ref := a.GetAuthor(); ref != "" {
 		v.AuthorHref = "/library/" + ns + "/author/" + url.PathEscape(ref)
 	}

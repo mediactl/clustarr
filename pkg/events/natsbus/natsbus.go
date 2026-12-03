@@ -73,6 +73,8 @@ type options struct {
 	// and how long a responder drops before it leaves and stays out.
 	peers                 PeerCounter
 	slowLeave, slowRejoin time.Duration
+	// blobs holds the object stores' bytes (WithBlobs, ADR-0029).
+	blobs events.BlobStore
 }
 
 // Option configures the bus.
@@ -120,24 +122,20 @@ func WithHooks(h events.Hooks) Option {
 
 // Bus is a JetStream-backed events.Bus.
 type Bus struct {
-	nc *nats.Conn
-	js jetstream.JetStream
-	// jsObjects is js with objectStoreTimeout for its default: every object
-	// store is bound through it.
-	jsObjects jetstream.JetStream
-	opts      options
+	nc   *nats.Conn
+	js   jetstream.JetStream
+	opts options
 
 	mu     sync.Mutex
 	closed bool
 	// draining is set by Drain: new subscriptions and responders are
 	// refused, while publishes, requests and KV writes still work.
-	draining     bool
-	topology     events.Topology
-	buckets      map[string]jetstream.KeyValue
-	objectStores map[string]jetstream.ObjectStore
-	responders   []*responder
-	subs         []*subscription
-	cores        []*coreSub
+	draining   bool
+	topology   events.Topology
+	buckets    map[string]jetstream.KeyValue
+	responders []*responder
+	subs       []*subscription
+	cores      []*coreSub
 	// retired keeps, per retired durable, what Ensure found of it
 	// (events.MergeRetired).
 	retired map[string]events.RetiredReport
@@ -192,25 +190,19 @@ func New(nc *nats.Conn, opts ...Option) (*Bus, error) {
 	if err != nil {
 		return nil, fmt.Errorf("natsbus: open jetstream: %w", err)
 	}
-	jsObjects, err := open(jetstream.WithDefaultTimeout(objectStoreTimeout))
-	if err != nil {
-		return nil, fmt.Errorf("natsbus: open jetstream for object stores: %w", err)
-	}
 	base := context.Background()
 	if o.log != nil {
 		base = logging.NewContext(base, o.log)
 	}
 	serveCtx, serveCancel := context.WithCancel(base)
 	b := &Bus{
-		serveCtx:     serveCtx,
-		serveCancel:  serveCancel,
-		nc:           nc,
-		js:           js,
-		jsObjects:    jsObjects,
-		opts:         o,
-		buckets:      map[string]jetstream.KeyValue{},
-		objectStores: map[string]jetstream.ObjectStore{},
-		retired:      map[string]events.RetiredReport{},
+		serveCtx:    serveCtx,
+		serveCancel: serveCancel,
+		nc:          nc,
+		js:          js,
+		opts:        o,
+		buckets:     map[string]jetstream.KeyValue{},
+		retired:     map[string]events.RetiredReport{},
 	}
 	// Every core subscription's dropped count, sampled until Drain or
 	// Close (ADR-0020 §3).
@@ -225,6 +217,9 @@ func (b *Bus) JetStream() jetstream.JetStream { return b.js }
 // Ensure applies t and remembers it, so Publish can resolve a subject to its
 // stream without a round trip, then retires t.Retired (events.Retire).
 func (b *Bus) Ensure(ctx context.Context, t events.Topology) error {
+	if err := b.ensureBlobBuckets(ctx, t); err != nil {
+		return err
+	}
 	if err := events.EnsureTopology(ctx, b.js, t); err != nil {
 		return err
 	}

@@ -55,6 +55,10 @@ patches:
   path: agent-import-e2e-patch.yaml
 - target:
     kind: Deployment
+    name: manager
+  path: manager-artwork-e2e-patch.yaml
+- target:
+    kind: Deployment
     name: agent-import
   path: agent-import-e2e-patch.yaml
 - target:

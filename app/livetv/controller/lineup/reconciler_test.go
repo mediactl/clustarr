@@ -18,8 +18,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package lineup
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -719,8 +721,7 @@ func TestAPlanWriteWakesTheProviderController(t *testing.T) {
 
 	f.woken = nil
 	f.reconcile()
-	assert.Equal(t, []types.NamespacedName{testKey}, f.woken, "every pass writes the plan, so every pass wakes it")
-	f.woken = nil
+	assert.Empty(t, f.woken, "a pass that wrote neither the plan nor a channel does not wake it")
 
 	f.setProvider(func(p *clustarrv1.IPTVProvider) {
 		p.Spec.Lineup.Categories = append(p.Spec.Lineup.Categories, category("Kids", 5000, "("))
@@ -850,9 +851,51 @@ func TestARawSpecNameIsNoOverride(t *testing.T) {
 	assert.Equal(t, raw, got[keyOf(raw)].Spec.Name, "spec.name is never the lineup's to write")
 }
 
-// TestALostPlanObjectIsWrittenAgain: every pass writes the plan object, so
-// one lost while the manager runs is back at the next pass, the plan
-// unchanged.
+// putCounter counts the objects written through a store.
+type putCounter struct {
+	events.ObjectStore
+	puts int
+}
+
+func (p *putCounter) Put(ctx context.Context, name string, r io.Reader, meta events.ObjectMeta) (events.ObjectInfo, error) {
+	p.puts++
+	return p.ObjectStore.Put(ctx, name, r, meta)
+}
+
+// TestAnUnchangedPlanIsNotWrittenAgain (the architect, 2026-12-02): the
+// plan object was written at every pass, and each write woke the provider
+// controller, which reads the same object -- churn, and the window in which
+// its read met the rewrite: on talos its read timed out 9 s after an
+// executor restart woke both. A pass whose plan says what the last one
+// stored writes nothing and wakes nobody; a plan that changed is written,
+// and its time with it.
+func TestAnUnchangedPlanIsNotWrittenAgain(t *testing.T) {
+	f := newFixture(t, provider(false, news()))
+	store := &putCounter{ObjectStore: f.store}
+	f.r.Store = store
+	f.entries = []m3u.Entry{entry("CNN")}
+	f.reconcile()
+	require.Equal(t, 1, store.puts)
+	first := f.plan()
+
+	f.woken = nil
+	f.now = f.now.Add(time.Minute)
+	f.reconcile()
+	f.reconcile()
+	assert.Equal(t, 1, store.puts, "nothing changed, nothing written")
+	assert.Empty(t, f.woken)
+	assert.Equal(t, first.PlannedAt, f.plan().PlannedAt, "the object is the one first written")
+
+	f.entries = append(f.entries, entry("BBC NEWS"))
+	f.reconcile()
+	assert.Equal(t, 2, store.puts, "a plan that changed is written")
+	assert.Equal(t, []types.NamespacedName{testKey}, f.woken)
+	assert.True(t, f.plan().PlannedAt.After(first.PlannedAt))
+}
+
+// TestALostPlanObjectIsWrittenAgain: a pass whose plan is unchanged still
+// looks for the object, so one lost while the manager runs is back at the
+// next pass, the plan unchanged.
 func TestALostPlanObjectIsWrittenAgain(t *testing.T) {
 	f := newFixture(t, provider(true, news()))
 	f.entries = []m3u.Entry{entry("CNN")}
@@ -904,4 +947,39 @@ func TestOnlyWhatHappenedIsCounted(t *testing.T) {
 	f.now = f.now.Add(DeleteAbsentAfter + time.Minute)
 	f.reconcile()
 	assert.Empty(t, f.events(), "a delete that found nothing is no change")
+}
+
+// TestTheLineupReadsThePlaylistObject (ADR-0025 part 8): the tuner runs in
+// the Live TV executor, so the lineup is planned from the playlist object
+// the tuner stores at each fetch, read through the provider's filters as
+// the tuner renders through them; before a playlist is stored there is
+// nothing to plan from. Falsify by planning from every entry of the object.
+func TestTheLineupReadsThePlaylistObject(t *testing.T) {
+	p := &clustarrv1.IPTVProvider{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: testProvider}}
+	p.Spec.Filters = []clustarrv1.ChannelFilter{{Name: "news", Type: clustarrv1.FilterGroupTitle, Match: "News"}}
+	f := newFixture(t, p)
+	f.r.Entries = nil
+	ctx := context.Background()
+
+	_, ok, err := f.r.entries(ctx, p)
+	require.NoError(t, err)
+	assert.False(t, ok, "no playlist is stored yet")
+
+	pl := livetvstore.Playlist{Hash: "9f2c", FetchedAt: f.now, Entries: []livetvstore.PlaylistEntry{
+		{Key: "100", Name: "CNN", Group: "News", TvgID: "cnn.us", URL: "https://panel.example/live/{username}/{password}/100.ts"},
+		{Key: "200", Name: "Cartoons", Group: "Kids", URL: "https://panel.example/live/{username}/{password}/200.ts"},
+		{Key: "300", Name: "BBC News", Group: "News", GuideID: "bbc.uk", URL: "https://panel.example/live/{username}/{password}/300.ts"},
+	}}
+	var b bytes.Buffer
+	require.NoError(t, livetvstore.Encode(&b, pl))
+	name := livetvstore.PlaylistObject(testKey)
+	_, err = f.store.Put(ctx, name, &b, objectMeta(name))
+	require.NoError(t, err)
+
+	got, ok, err := f.r.entries(ctx, p)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Len(t, got, 2, "the provider's filters admit the news alone")
+	assert.Equal(t, m3u.Entry{Key: "100", Name: "CNN", Group: "News", TvgID: "cnn.us", URL: "https://panel.example/live/{username}/{password}/100.ts"}, got[0])
+	assert.Equal(t, "bbc.uk", got[1].GuideID)
 }

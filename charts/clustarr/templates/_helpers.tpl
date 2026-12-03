@@ -71,19 +71,14 @@ adding the chart version here would break every upgrade.
 */}}
 {{/*
 clustarr.managerPorts is the manager container's ports besides metrics and
-health, as a JSON list: the External Metrics API's, the Live TV tuner's and
-the data service's (ADR-0028).
-The Deployment and the Live TV NetworkPolicy both read it, so the policy
-leaves every port the manager declares open (Live TV spec §5.3; held by
-test/guards/livetv).
+health, as a JSON list: the External Metrics API's and the data service's
+(ADR-0028). The Live TV tuner's port is the executor's (templates/livetv.yaml;
+ADR-0025 part 8).
 */}}
 {{- define "clustarr.managerPorts" -}}
 {{- $ports := list }}
 {{- if .Values.autoscaling.enabled }}
 {{- $ports = append $ports (dict "name" "extmetrics" "containerPort" 6443) }}
-{{- end }}
-{{- if .Values.livetv.enabled }}
-{{- $ports = append $ports (dict "name" "livetv" "containerPort" (int .Values.livetv.port)) }}
 {{- end }}
 {{- if .Values.manager.data.enabled }}
 {{- $ports = append $ports (dict "name" "data" "containerPort" (int .Values.manager.data.port)) }}
@@ -121,6 +116,73 @@ service (the nats chart names its client service after the release).
 {{- else -}}
 {{- printf "nats://%s-nats.%s.svc:4222" .Release.Name .Release.Namespace -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+The S3 the object stores keep their bytes in (ADR-0029): an explicit
+objectStorage.endpoint wins, otherwise the bundled seaweedfs subchart's S3
+Service (its fullname, <release>-seaweedfs, then -s3) on the filers' port.
+*/}}
+{{- define "clustarr.s3Endpoint" -}}
+{{- if .Values.objectStorage.endpoint -}}
+{{- .Values.objectStorage.endpoint -}}
+{{- else if .Values.seaweedfs.enabled -}}
+{{- printf "http://%s-seaweedfs-s3.%s.svc:%v" .Release.Name .Release.Namespace (dig "filer" "s3" "port" 8333 .Values.seaweedfs) -}}
+{{- else -}}
+{{- fail "objectStorage.endpoint is required when seaweedfs.enabled is false: the object stores keep their bytes in S3 (ADR-0029)" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The Secret holding the S3 key pair: objectStorage.existingSecret, else the
+one the seaweedfs subchart generates and keeps.
+*/}}
+{{- define "clustarr.s3Secret" -}}
+{{- if .Values.objectStorage.existingSecret -}}
+{{- .Values.objectStorage.existingSecret -}}
+{{- else if .Values.seaweedfs.enabled -}}
+{{- printf "%s-seaweedfs-s3-secret" .Release.Name -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+clustarr.s3Env is the CLUSTARR_S3_* environment of every process that binds
+an object store (pkg/events/s3blobs). Call with (dict "root" $ "readOnly"
+bool): a reader alone (the ui) signs with objectStorage.readOnly's keys --
+with the bundled subchart its Read and List identity -- every writer with
+the admin keys.
+*/}}
+{{- define "clustarr.s3Env" -}}
+{{- $root := .root -}}
+{{- $o := $root.Values.objectStorage -}}
+{{- $idKey := $o.accessKeyIDKey -}}
+{{- $secretKey := $o.secretAccessKeyKey -}}
+{{- if .readOnly -}}
+{{- $idKey = $o.readOnly.accessKeyIDKey -}}
+{{- $secretKey = $o.readOnly.secretAccessKeyKey -}}
+{{- end -}}
+- name: CLUSTARR_S3_ENDPOINT
+  value: {{ include "clustarr.s3Endpoint" $root | quote }}
+{{- with include "clustarr.s3Secret" $root }}
+- name: CLUSTARR_S3_ACCESS_KEY_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ . }}
+      key: {{ $idKey }}
+- name: CLUSTARR_S3_SECRET_ACCESS_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ . }}
+      key: {{ $secretKey }}
+{{- end }}
+{{- with $o.region }}
+- name: CLUSTARR_S3_REGION
+  value: {{ . | quote }}
+{{- end }}
+{{- if and .publicURL $o.publicURL }}
+- name: CLUSTARR_S3_PUBLIC_URL
+  value: {{ $o.publicURL | quote }}
+{{- end }}
 {{- end -}}
 
 {{/*
@@ -532,6 +594,8 @@ spec:
         env:
         - name: NATS_URL
           value: {{ include "clustarr.natsUrl" $root | quote }}
+        {{- /* The manager alone puts the artwork's public URLs in status. */}}
+        {{- include "clustarr.s3Env" (dict "root" $root "publicURL" (eq .component "manager")) | nindent 8 }}
         - name: POD_NAME
           valueFrom:
             fieldRef:
@@ -540,14 +604,6 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
-        {{- if .leaderElect }}
-        {{- /* The leader publishes this address as the livetv Service's
-               endpoint (control-plane placement design §5.4). */}}
-        - name: POD_IP
-          valueFrom:
-            fieldRef:
-              fieldPath: status.podIP
-        {{- end }}
         {{- if .nodeName }}
         - name: NODE_NAME
           valueFrom:

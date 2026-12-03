@@ -193,7 +193,7 @@ func (b *Bus) Message(ctx context.Context, stream string, seq uint64) (string, *
 }
 
 // Missing implements events.StreamAdmin. Each object is looked up afresh by
-// name: the bus's bound KV and object-store handles are not consulted, because
+// name: the bus's bound KV handles are not consulted, because
 // a NATS restart can delete a memory-backed bucket under a live handle.
 func (b *Bus) Missing(ctx context.Context, t events.Topology) ([]string, error) {
 	var out []string
@@ -206,8 +206,6 @@ func (b *Bus) Missing(ctx context.Context, t events.Topology) ([]string, error) 
 			_, err = b.js.Consumer(ctx, o.Stream, o.Name)
 		case events.TopologyBucket:
 			_, err = b.js.KeyValue(ctx, o.Name)
-		case events.TopologyObjectStore:
-			_, err = b.js.ObjectStore(ctx, o.Name)
 		}
 		switch {
 		case err == nil:

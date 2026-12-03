@@ -34,31 +34,28 @@ import (
 	"github.com/mediactl/clustarr/pkg/segments/fingerprintmeta"
 )
 
-// fillUntilRefused writes 64 KiB objects named <prefix>NNN to store until the
-// broker refuses one for room, and returns the names it stored, oldest first.
-func fillUntilRefused(t *testing.T, store events.ObjectStore, prefix string) []string {
+// fillPast writes 64 KiB objects named <prefix>NNN to store until it holds
+// more than budget, and returns the names it stored, oldest first. Nothing
+// refuses a write past a store's budget (ADR-0029).
+func fillPast(t *testing.T, store events.ObjectStore, prefix string, budget int) []string {
 	t.Helper()
 	body := bytes.Repeat([]byte{0xA5}, 64<<10)
 	var names []string
-	for i := range 200 {
+	for i := 0; len(names)*len(body) <= budget; i++ {
 		name := fmt.Sprintf("%s%03d", prefix, i)
 		_, err := store.Put(t.Context(), name, bytes.NewReader(body), events.ObjectMeta{})
-		if err != nil {
-			require.ErrorIs(t, err, events.ErrObjectStoreFull, "a bucket at its byte limit refuses a write as full")
-			return names
-		}
+		require.NoError(t, err, "a write past the budget is taken")
 		names = append(names, name)
 	}
-	t.Fatal("the bucket never filled")
-	return nil
+	return names
 }
 
-// A cache store at its byte limit refuses every write (its stream discards
-// new), which is where talos's fingerprint store stood on 2026-11-28. The
-// fill check deletes its oldest-written objects until it is back at
-// ObjectStoreEvictTo of the limit: the newest stay, the next write is taken,
-// and the size and the limit are both reported. A store that is no cache
-// keeps everything, and is only reported.
+// A cache store past its budget -- where talos's fingerprint store stood on
+// 2026-11-28, refusing every write under the JetStream object store -- has
+// its oldest-written objects deleted by the fill check until it is back at
+// ObjectStoreEvictTo of the budget: the newest stay, and the size and the
+// budget are both reported. A store that is no cache keeps everything, and
+// is only reported.
 func TestACacheStoreNearlyFullGivesUpItsOldest(t *testing.T) {
 	ctx := t.Context()
 	bus, _ := natsBus(t)
@@ -69,8 +66,8 @@ func TestACacheStoreNearlyFullGivesUpItsOldest(t *testing.T) {
 		events.ObjectStoreSpec{Name: "clustarr-test-kept", Storage: events.StorageFile, MaxBytes: limit, Replicas: 1})
 	require.NoError(t, bus.Ensure(ctx, top))
 	cache, kept := bus.ObjectStore("clustarr-test-cache"), bus.ObjectStore("clustarr-test-kept")
-	cached := fillUntilRefused(t, cache, "c")
-	held := fillUntilRefused(t, kept, "k")
+	cached := fillPast(t, cache, "c", limit)
+	held := fillPast(t, kept, "k", limit)
 	require.Greater(t, len(cached), 10)
 
 	m := &maintenance.ObjectStores{Topology: top, Stores: bus.ObjectStore}
@@ -78,7 +75,7 @@ func TestACacheStoreNearlyFullGivesUpItsOldest(t *testing.T) {
 
 	st, err := cache.Status(ctx)
 	require.NoError(t, err)
-	assert.EqualValues(t, limit, st.MaxBytes, "a store's status carries its byte limit")
+	assert.EqualValues(t, limit, st.MaxBytes, "a store's status carries its budget")
 	assert.Less(t, float64(st.Bytes), events.ObjectStoreNearlyFull*limit, "the cache is no longer nearly full")
 	left, err := cache.List(ctx, "")
 	require.NoError(t, err)
@@ -92,7 +89,7 @@ func TestACacheStoreNearlyFullGivesUpItsOldest(t *testing.T) {
 	}
 	assert.ElementsMatch(t, want, got, "the oldest-written objects are the ones evicted")
 	_, err = cache.Put(ctx, "after", bytes.NewReader(bytes.Repeat([]byte{1}, 64<<10)), events.ObjectMeta{})
-	require.NoError(t, err, "a write is taken again")
+	require.NoError(t, err)
 
 	all, err := kept.List(ctx, "")
 	require.NoError(t, err)

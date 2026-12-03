@@ -48,6 +48,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
@@ -601,4 +602,55 @@ func TestFileSignatureMovesWithThePicturesShape(t *testing.T) {
 	scope := mf.DeepCopy()
 	scope.Status.MediaInfo.DisplayAspectMilli = 2400
 	assert.Equal(t, SignatureOf(wide), SignatureOf(scope), "a wider widescreen is the same shape")
+}
+
+// memoItem records whether its pass's context keeps the library's lists.
+type memoItem struct {
+	active bool
+	ctx    context.Context
+}
+
+func (m *memoItem) ReconcileItem(ctx context.Context, _ types.NamespacedName) (reconcile.Result, error) {
+	m.active, m.ctx = library.ListMemoActive(ctx), ctx
+	return reconcile.Result{}, nil
+}
+
+func (m *memoItem) Watches() []rollup.Watch { return nil }
+
+// TestAPassKeepsItsListsUntilItEnds (the architect, 2026-12-02): every
+// pass's context keeps the library's lists (library.WithListMemo), so its
+// stages and its kind's own pass read one list once; once the pass ends
+// the memo is done, and a goroutine that outlives the pass on its context
+// reads afresh. Falsify by not installing the memo in Reconcile, or not
+// ending it.
+func TestAPassKeepsItsListsUntilItEnds(t *testing.T) {
+	item := &memoItem{}
+	r := &Reconciler{Items: ItemReconciler{Items: map[KeyKind]rollup.Item{KindMovie: item}}}
+	_, err := r.Reconcile(context.Background(), Key{Kind: KindMovie, Namespace: "media", Name: "heat"})
+	require.NoError(t, err)
+	assert.True(t, item.active, "the pass's lists were not kept")
+	assert.False(t, library.ListMemoActive(item.ctx), "the pass's memo outlived it")
+}
+
+// TestAPassThatSentAndChangedNothingIsANoop (the architect, 2026-12-02): a
+// pass's outcome says whether it changed anything, not whether it sent an
+// apply. 5,300 never-passed Episodes on talos read as "applied" though the
+// store wrote none of them. Falsify by counting sends.
+func TestAPassThatSentAndChangedNothingIsANoop(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		err                    error
+		unchanged, sent, wrote bool
+		want                   string
+	}{
+		{name: "an apply sent that changed the item", sent: true, wrote: true, want: passApplied},
+		{name: "an apply sent that changed nothing", sent: true, want: passNoop},
+		{name: "an apply kept back as the item is", unchanged: true, want: passUnchanged},
+		{name: "no apply, an effect that wrote", wrote: true, want: passApplied},
+		{name: "a pass that failed", err: errors.New("x"), sent: true, want: passError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, itemOutcome(tc.err, tc.unchanged, tc.sent, tc.wrote))
+		})
+	}
 }

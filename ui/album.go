@@ -162,7 +162,7 @@ func (s *Server) albumPage(ctx context.Context, ns, name string) (views.AlbumVie
 		Row:    row,
 	}
 	if artist, ok := s.getArtist(ctx, item.Ref.Name); ok {
-		v.Backdrop, _ = art(mediakind.Artist, artist.GetUid(), artist.GetState().GetArtwork(), artFanart)
+		v.Backdrop, _ = artAt(mediakind.Artist, artist.GetUid(), artist.GetState().GetArtwork(), artFanart, projection.ArtWidthFull)
 		// The album's files live in the artist's folder, which import leaves
 		// standing: the Delete dialog names the album's own folder only
 		// (views.DeleteFolder; librarydelete's Target.Keep).
@@ -309,12 +309,12 @@ func albumLinks(a *pb.Album) []views.Link {
 	return links
 }
 
-// albumCover is the album's own cover through /art (the poster of its
-// artwork, which the Cover Art Archive's front image is filed under) and
-// its image key; "" when none has been fetched yet. Never a provider's own
-// URL (ADR-0011).
+// albumCover is the album's own cover (the poster of its artwork, which
+// the Cover Art Archive's front image is filed under) at a card's width,
+// and its image key; "" when none has been fetched yet. Never a provider's
+// own URL (ADR-0011).
 func albumCover(a *pb.Album) (url, key string) {
-	return art(mediakind.Album, a.GetUid(), a.GetState().GetArtwork(), artPoster)
+	return artAt(mediakind.Album, a.GetUid(), a.GetState().GetArtwork(), artPoster, projection.ArtWidthCard)
 }
 
 // albumFileRows are the album's files, each once, in its tracks' order: a

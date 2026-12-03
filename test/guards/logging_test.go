@@ -123,6 +123,7 @@ func TestNoGlobalLogger(t *testing.T) {
 // its logger exists, or a child whose stderr its parent reads.
 var stderrExempt = map[string]string{
 	"internal/cli/main.go":   "the CLI's one error print, before a logger exists",
+	"cmd/livetv/main.go":     "a flag or environment error before the logger exists",
 	"cmd/markers/main.go":    "a flag or environment error before the logger exists",
 	"cmd/transcode/main.go":  "a flag or environment error before the logger exists",
 	"pkg/par2child/child.go": "the par2 child process, whose stderr its parent reads as the repair's output",
@@ -384,6 +385,7 @@ func TestEveryBinaryNamesItsProcessSubsystem(t *testing.T) {
 		"internal/cli/manager/run.go": "manager",
 		"internal/cli/agent/run.go":   "agent",
 		"ui/run.go":                   "ui",
+		"cmd/livetv/main.go":          "livetv",
 		"cmd/markers/main.go":         "markers",
 		"cmd/transcode/main.go":       "transcode",
 	} {

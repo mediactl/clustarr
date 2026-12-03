@@ -77,6 +77,31 @@ spec:
     scheme: http
     interval: {{ .Values.metrics.serviceMonitor.interval }}
 {{- end }}
+{{- if .Values.livetv.enabled }}
+---
+{{/* The Live TV executor serves /metrics over plain http on 8080 (no
+     controller-runtime manager, no authn filter): the clustarr_livetv_*
+     series, which were the manager's until ADR-0025 part 8. */}}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "clustarr.fullname" . }}-livetv
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: livetv
+    {{- with .Values.metrics.serviceMonitor.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "clustarr.selectorLabels" (dict "root" $ "component" "livetv") | nindent 6 }}
+  endpoints:
+  - port: metrics
+    path: /metrics
+    scheme: http
+    interval: {{ .Values.metrics.serviceMonitor.interval }}
+{{- end }}
 {{- if .Values.ui.enabled }}
 ---
 {{/* ui serves /metrics over plain http on 8081, apart from its pages'

@@ -106,6 +106,9 @@ type cnpgCluster struct {
 			Size         string `json:"size"`
 			StorageClass string `json:"storageClass"`
 		} `json:"storage"`
+		Postgresql struct {
+			Parameters map[string]string `json:"parameters"`
+		} `json:"postgresql"`
 		Bootstrap struct {
 			Initdb struct {
 				Database string `json:"database"`

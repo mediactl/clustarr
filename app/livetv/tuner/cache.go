@@ -269,14 +269,17 @@ func (t *Tuner) readJSON(name string, v any) bool {
 	return livetvstore.Decode(rc, v) == nil
 }
 
-// putPlaylistCache stores the playlist object for a fetched playlist.
-func (t *Tuner) putPlaylistCache(ctx context.Context, p *provider, c Config, hash string, fetchedAt time.Time, entries []m3u.Entry) {
+// putPlaylistCache stores the playlist object for a fetched playlist, and
+// reports whether there was one to store: false when an entry's stream URL
+// cannot be templated, which stores nothing rather than a credential.
+func (t *Tuner) putPlaylistCache(ctx context.Context, p *provider, c Config, hash string, fetchedAt time.Time, entries []m3u.Entry) bool {
 	pl, ok := cachePlaylist(c, hash, fetchedAt, entries)
 	if !ok {
-		logging.FromContext(ctx).Warn("livetv: a stream URL names the account another way; the playlist is not cached", "provider", label(p.key))
-		return
+		logging.FromContext(ctx).Warn("livetv: a stream URL names the account another way; the playlist is not cached, and the lineup controller, which plans from the stored playlist, plans nothing for the provider", "provider", label(p.key))
+		return false
 	}
 	t.putJSON(ctx, livetvstore.PlaylistObject(p.key), pl)
+	return true
 }
 
 // putGuideCache stores the guide object for a fetched guide.

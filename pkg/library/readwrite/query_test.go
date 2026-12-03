@@ -20,7 +20,11 @@ package readwrite_test
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"sort"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,6 +51,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/library/libindex"
 	"github.com/mediactl/clustarr/pkg/library/queried"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
@@ -64,6 +69,7 @@ type queryRig struct {
 	other   *readwrite.Client // a writer the queried client is not told of
 	cache   *bytecache.Cache
 	indexer *libindex.Indexer
+	query   *library.Query
 }
 
 func shelf(o client.Object) []string {
@@ -91,6 +97,7 @@ func newQueryRig(t *testing.T) *queryRig {
 	inner := fake.NewClientBuilder().WithScheme(scheme).Build()
 	r.c = readwrite.NewClient(inner, st, true, "clustarr")
 	r.c.WithQuery(q)
+	r.query = q
 	r.other = readwrite.NewClient(inner, st, false, "clustarr")
 	return r
 }
@@ -438,4 +445,132 @@ func TestAWokenPassReadsItsChange(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the change woke nothing")
 	}
+}
+
+// TestAPassListsAKindOnce (the architect, 2026-12-02: 41% of the settled
+// manager's allocation was a pass's stages and its kind's own pass each
+// listing a series' Episodes again): within library.WithListMemo, a List of
+// a library kind with the same options is answered from the pass's first
+// read -- no rows are read again, and a write another process makes
+// meanwhile is not seen, as a pass is one instant -- while each caller gets
+// its own items, a write through the store in the pass forgets what was
+// read, and once the pass is done every List reads. Falsify by not memoising,
+// by handing out the stored slice, or by not forgetting on a write.
+func TestAPassListsAKindOnce(t *testing.T) {
+	r := newQueryRig(t)
+	for _, n := range []string{"a", "b", "c"} {
+		r.create(r.c, n, true)
+	}
+	ctx, done := library.WithListMemo(t.Context())
+	list := func(ctx context.Context) []catalogv1.Issue {
+		var l catalogv1.IssueList
+		require.NoError(t, r.c.List(ctx, &l, client.InNamespace("default")))
+		return l.Items
+	}
+	itemNames := func(items []catalogv1.Issue) []string {
+		out := []string{}
+		for _, is := range items {
+			out = append(out, is.Name)
+		}
+		sort.Strings(out)
+		return out
+	}
+	read := func() float64 { return counter(t, metrics.LibraryListRows.WithLabelValues("Issue")) }
+
+	first := list(ctx)
+	require.Len(t, first, 3)
+	rows := read()
+	r.create(r.other, "d", true) // another process's write, not this pass's
+	assert.Equal(t, []string{"a", "b", "c"}, itemNames(list(ctx)), "the pass's second list is its first")
+	assert.Equal(t, rows, read(), "the second list read rows")
+	assert.Equal(t, []string{"a", "b", "c", "d"}, itemNames(list(t.Context())), "outside the pass a list reads")
+
+	// What a caller does to the items it was given is its own.
+	first[0].Name = "renamed"
+	first[1].Spec.Number = "99"
+	sort.Slice(first, func(i, j int) bool { return first[i].Name > first[j].Name })
+	again := list(ctx)
+	assert.Equal(t, []string{"a", "b", "c"}, itemNames(again), "a caller's change reached the next caller")
+	for _, is := range again {
+		assert.Equal(t, "1", is.Spec.Number, "a caller's change reached the next caller")
+	}
+
+	// A write through the store in the pass forgets what the pass read.
+	require.NoError(t, r.c.Create(ctx, &catalogv1.Issue{
+		ObjectMeta: metav1.ObjectMeta{Name: "e", Namespace: "default"},
+		Spec:       catalogv1.IssueSpec{ComicRef: "saga", Number: "2", CalculatedNumberCentis: 200, Monitored: ptr.To(true)},
+	}))
+	assert.Equal(t, []string{"a", "b", "c", "d", "e"}, itemNames(list(ctx)), "the pass's own write was not read")
+
+	// Other options are another read; a done pass reads every time.
+	var one catalogv1.IssueList
+	require.NoError(t, r.c.List(ctx, &one, client.InNamespace("default"), client.MatchingLabels{"none": "x"}))
+	assert.Empty(t, one.Items)
+	done()
+	r.create(r.other, "f", true)
+	assert.Contains(t, itemNames(list(ctx)), "f", "a done pass's list was answered from its memo")
+}
+
+// TestNoPassMutatesAMemoisedList (the architect, 2026-12-02): what a pass's
+// lists share beneath their item structs -- maps, a slice's elements -- must
+// not be written, or the pass's next caller reads the change. Under
+// librarytest the memo keeps a digest of each list it keeps and compares it
+// when the pass's lists are dropped, naming the kind and the caller that
+// listed it; the test that let a pass write one fails. Falsify by not
+// comparing.
+func TestNoPassMutatesAMemoisedList(t *testing.T) {
+	r := newQueryRig(t)
+	r.create(r.c, "a", true)
+	ctx, done := library.WithListMemo(t.Context())
+	var l catalogv1.IssueList
+	require.NoError(t, r.c.List(ctx, &l, client.InNamespace("default")))
+	require.Len(t, l.Items, 1)
+	l.Items[0].Labels = map[string]string{} // its own: the item struct is the caller's
+	l.Items = append(l.Items, catalogv1.Issue{})
+	done()
+	assert.Empty(t, library.ListMemoViolations(), "a caller's own fields read as a change to the kept list")
+
+	ctx, done = library.WithListMemo(t.Context())
+	var again catalogv1.IssueList
+	require.NoError(t, r.c.List(ctx, &again, client.InNamespace("default")))
+	require.NoError(t, r.c.List(ctx, &again, client.InNamespace("default"))) // from the memo
+	*again.Items[0].Spec.Monitored = false                                   // beneath the item: the kept list's own pointer
+	done()
+	found := library.ListMemoViolations()
+	require.Len(t, found, 1, "a write beneath a kept item went unseen")
+	assert.Contains(t, found[0], "Issue")
+	assert.Contains(t, found[0], "TestNoPassMutatesAMemoisedList", "the violation names the caller that listed it")
+}
+
+// TestAListWaitingOnAnUnbuiltIndexSaysSoOnce (the architect, 2026-12-02):
+// off the leader a list by an index waits until the manager's indexer has
+// built it -- a fresh install's agents and ui wait for the manager's first
+// build -- and a wait that says nothing looks like a hang. After a while it
+// is logged once, naming the kind and the index; it goes on waiting.
+// Falsify by not logging, or logging at every poll.
+func TestAListWaitingOnAnUnbuiltIndexSaysSoOnce(t *testing.T) {
+	r := newQueryRig(t) // the indexer is never run: the shelf index is never built
+	r.query.WaitLogAfter = 200 * time.Millisecond
+	var logged strings.Builder
+	ctx, cancel := context.WithTimeout(logging.NewContext(t.Context(), slog.New(slog.NewTextHandler(&lockedWriter{w: &logged}, nil))), 3500*time.Millisecond)
+	defer cancel()
+	var l catalogv1.IssueList
+	err := r.c.List(ctx, &l, client.MatchingFields{"shelf": "saga:true"})
+	require.Error(t, err, "the list read an index never built")
+	out := logged.String()
+	assert.Equal(t, 1, strings.Count(out, "waits for an index"), "the wait was not said once: %s", out)
+	assert.Contains(t, out, "Issue")
+	assert.Contains(t, out, "shelf")
+}
+
+// lockedWriter is a writer the log's handler and the test share.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }

@@ -45,9 +45,15 @@ var passTriggers = []string{
 	"S22/admission", "S24/Comic", "S24/Series", "S25/clustarr-item-metadata", "S26/clustarr-artwork", "S27/clustarr-image-sets",
 	"S27/clustarr-transfers", "S28/clustarr-imports", "S29/clustarr-searches", "S3'/Episode", "S30", "S31/Search", "S32/Album", "S32/Audiobook",
 	"S32/Book", "S32/Episode", "S32/Issue", "S32/Movie", "S33/Comic", "S33/MetadataProvider", "S4'/Series", "S40/clustarr-nfo", "S41/OverlayProfile",
-	"backlog", "delivery", "dubs", "due", "engines/clustarr-engines", "intent/Album", "intent/Audiobook", "intent/Book", "intent/Comic", "intent/Movie",
+	// catchup, change, fallback, gone, inflight, resource and unrecorded are
+	// the start plan's reasons (clustarr_start_planned_keys{reason}), and
+	// plan@start its source: every key a start plans passes through it at
+	// the bulk rate (the ADR-0025 batch, D3 and its rev 344 follow-ups).
+	"backlog", "catchup", "change", "delivery", "dubs", "due", "engines/clustarr-engines", "fallback", "gone", "inflight",
+	"intent/Album", "intent/Audiobook", "intent/Book", "intent/Comic", "intent/Movie",
 	"intent/Series", "invariant", "ledger", "owed", "own/Album", "own/Artist", "own/Audiobook", "own/Author", "own/Book", "own/Comic", "own/Episode", "own/Issue",
-	"own/Movie", "own/QualityProfile", "own/RootFolder", "own/Series", "pacer", "reckon", "seed/clustarr-transfers", "slots/wake", "version",
+	"own/Movie", "own/QualityProfile", "own/RootFolder", "own/Series", "pacer", "plan@start", "reckon", "resource", "seed/clustarr-transfers", "slots/wake",
+	"unrecorded", "version",
 }
 
 func TestEveryPassTriggerIsListed(t *testing.T) {

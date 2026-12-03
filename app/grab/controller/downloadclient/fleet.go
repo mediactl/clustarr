@@ -625,24 +625,49 @@ func validatePools(dc *downloadv1alpha1.DownloadClient) error {
 }
 
 // retireDeployment deletes the Deployment a usenet engine ran as before it
-// was a StatefulSet, and reports whether it is gone. The delete is
-// foreground, so the Deployment stays until its pod has stopped: the
-// StatefulSet is applied only after that, and two engines never run under
-// one identity on one working area.
-func (r *Reconciler) retireDeployment(ctx context.Context, namespace, name string) (bool, error) {
+// was a StatefulSet, and reports whether it is gone, with the Deployment as
+// it was found while it is not. The delete is foreground, so the Deployment
+// stays until its pod has stopped: the StatefulSet is applied only after
+// that, and two engines never run under one identity on one working area.
+func (r *Reconciler) retireDeployment(ctx context.Context, namespace, name string) (bool, *appsv1.Deployment, error) {
 	var live appsv1.Deployment
 	if err := r.Client.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, &live); err != nil {
 		if apierrors.IsNotFound(err) {
-			return true, nil
+			return true, nil, nil
 		}
-		return false, fmt.Errorf("downloadclient: get Deployment %s: %w", name, err)
+		return false, nil, fmt.Errorf("downloadclient: get Deployment %s: %w", name, err)
 	}
 	if live.DeletionTimestamp == nil {
-		logging.FromContext(ctx).Info("downloadclient: the usenet engine becomes a StatefulSet; stopping its Deployment first", "deployment", name)
 		if err := r.Client.Delete(ctx, &live, client.PropagationPolicy(metav1.DeletePropagationForeground),
 			client.Preconditions{UID: &live.UID}); err != nil && !apierrors.IsNotFound(err) {
-			return false, fmt.Errorf("downloadclient: delete Deployment %s: %w", name, err)
+			return false, &live, fmt.Errorf("downloadclient: delete Deployment %s: %w", name, err)
 		}
+		logging.FromContext(ctx).Info("downloadclient: the usenet engine becomes a StatefulSet; stopping its Deployment first", "deployment", name)
 	}
-	return false, nil
+	return false, &live, nil
+}
+
+// runsOnAsDeployment is a usenet client whose engine stays the Deployment
+// it ran as, because this manager's role may not delete Deployments -- a
+// chart from before the fleet (talos ran 0.6.19's RBAC from rev 340). The
+// engine runs on, the reconcile goes on with the Deployment's replicas --
+// the budgets, the durables and the status are written -- and nothing is
+// retried: no retry can change a role, and the chart that grants the delete
+// restarts the manager, which reconciles again (the architect, 2026-12-02:
+// it aborted and retried every 70 s instead, and wrote none of those). It
+// is warned of once a client.
+func (r *Reconciler) runsOnAsDeployment(ctx context.Context, dc *downloadv1alpha1.DownloadClient, live *appsv1.Deployment, want int32, refused error) (desired, replicas, readyReplicas int32, err error) {
+	nn := types.NamespacedName{Namespace: dc.Namespace, Name: dc.Name}
+	r.mu.Lock()
+	warned := r.retireRefused[nn]
+	if r.retireRefused == nil {
+		r.retireRefused = map[types.NamespacedName]bool{}
+	}
+	r.retireRefused[nn] = true
+	r.mu.Unlock()
+	if !warned {
+		logging.FromContext(ctx).Warn("downloadclient: this manager's role may not delete Deployments, so the usenet engine runs on as its Deployment until a chart grants the delete",
+			"deployment", live.Name, "err", refused)
+	}
+	return want, live.Status.Replicas, live.Status.ReadyReplicas, nil
 }

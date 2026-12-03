@@ -85,3 +85,41 @@ func (r *Reader[R]) All(ctx context.Context) ([]Stored[R], error) {
 	}
 	return out, nil
 }
+
+// Follow hands on every record the bucket holds, in revision order, calls
+// synced once those are delivered, then hands on each write as it lands,
+// until ctx ends (nil) or the watch closes under it (an error: the caller
+// follows again, and is handed the bucket whole again). ok is false for a
+// key that was deleted or whose value is no record of this bucket; rec is
+// then the zero value. on and synced run on Follow's goroutine, one at a
+// time, so a slow on holds the next entry back and loses none.
+func (r *Reader[R]) Follow(ctx context.Context, on func(key string, rec R, ok bool), synced func()) error {
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ch, err := r.s.kv.Watch(wctx, ">", events.WatchMarkSynced())
+	if err != nil {
+		r.s.count("get")
+		return fmt.Errorf("records: watch %s: %w", r.s.spec.Bucket, err)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case e, open := <-ch:
+			if !open {
+				if ctx.Err() != nil {
+					return nil
+				}
+				return fmt.Errorf("records: the watch of %s closed", r.s.spec.Bucket)
+			}
+			if e.Operation == events.KVSynced {
+				if synced != nil {
+					synced()
+				}
+				continue
+			}
+			rec, ok := r.s.decode(e)
+			on(e.Key, rec, ok)
+		}
+	}
+}

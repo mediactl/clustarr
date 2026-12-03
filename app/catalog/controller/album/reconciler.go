@@ -561,7 +561,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, alb *catalogv1alpha1.A
 	ts := r.syncTracks(ctx, alb, artistObj.Spec.MetadataProfile, files)
 	tracksSynced := false
 	switch {
-	case rollup.KeptWithoutAgent(alb.Status.Conditions, conditionTracksSynced, ts.err):
+	case rollup.KeptOverFailure("Album", alb.Status.Conditions, conditionTracksSynced, ts.err):
 		// No agent answered: TracksSynced stays as stored, Ready reads it,
 		// and the pass asks again at its retry (ts.retryAt).
 		tracksSynced = k8s.IsConditionTrue(alb.Status.Conditions, conditionTracksSynced)
@@ -830,8 +830,12 @@ func (r *Reconciler) syncTracks(ctx context.Context, alb *catalogv1alpha1.Album,
 			return ts
 		}
 		failed := func(err error) trackSync {
-			ts := kept(err)
-			ts.retryAt = cache.Failed(alb, itempass.Now(ctx), err).Until
+			// The hold's error is err with the count of this lookup's
+			// failures in a row, which decides whether a synced listing is
+			// kept (rollup.KeptOverFailure).
+			hold := cache.Failed(alb, itempass.Now(ctx), err)
+			ts := kept(hold.Err)
+			ts.retryAt = hold.Until
 			return ts
 		}
 		req := schema.MetadataRequest{

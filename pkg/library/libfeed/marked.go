@@ -61,39 +61,47 @@ const markedIndexWait = time.Second
 // from then each object whose mark appears or changes, from the kind's
 // change feed. A delete takes the mark with it and asks nothing.
 func Marked(o MarkedOptions) source.TypedSource[reconcile.Request] {
+	return MarkedFor(o, func(key types.NamespacedName) reconcile.Request { return reconcile.Request{NamespacedName: key} })
+}
+
+// MarkedFor is Marked for a controller whose request is not a
+// reconcile.Request: request makes each marked object's (one controller
+// serving several kinds keys its queue by kind and name, k8s.KindRequest).
+func MarkedFor[R comparable](o MarkedOptions, request func(types.NamespacedName) R) source.TypedSource[R] {
 	marker := func(obj client.Object) string {
 		if v, ok := o.Marker(obj); ok {
 			return v
 		}
 		return "\x00"
 	}
-	feed := Source(SourceOptions[reconcile.Request]{
+	feed := Source(SourceOptions[R]{
 		Store: o.Store, Schema: o.Schema, New: o.New, Consumer: o.Consumer,
 		Projections: []Projection{{Name: "marker", Of: marker}},
-		Handle: func(_ context.Context, e Event, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+		Handle: func(_ context.Context, e Event, q workqueue.TypedRateLimitingInterface[R]) {
 			if e.Type == watch.Deleted || e.Object == nil || !e.Changed["marker"] {
 				return
 			}
 			if _, ok := o.Marker(e.Object); !ok {
 				return
 			}
-			q.Add(reconcile.Request{NamespacedName: e.Key})
+			q.Add(request(e.Key))
 		},
 	})
-	return &markedSource{o: o, feed: feed}
+	return &markedSource[R]{o: o, feed: feed, request: request}
 }
 
-type markedSource struct {
-	o    MarkedOptions
-	feed source.TypedSource[reconcile.Request]
+type markedSource[R comparable] struct {
+	o       MarkedOptions
+	feed    source.TypedSource[R]
+	request func(types.NamespacedName) R
 }
 
-func (s *markedSource) String() string {
+func (s *markedSource[R]) String() string {
 	return "library marks " + s.o.Schema.GVK.Kind + " (" + s.o.Consumer + ")"
 }
 
 // Start follows the feed from the head, then hands the index's marked set.
-func (s *markedSource) Start(ctx context.Context, q workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
+func (s *markedSource[R]) Start(ctx context.Context, q workqueue.TypedRateLimitingInterface[R]) error {
 	if err := s.feed.Start(ctx, q); err != nil {
 		return err
 	}
@@ -106,7 +114,7 @@ func (s *markedSource) Start(ctx context.Context, q workqueue.TypedRateLimitingI
 			return
 		}
 		for _, k := range keys {
-			q.Add(reconcile.Request{NamespacedName: k})
+			q.Add(s.request(k))
 		}
 	}()
 	return nil
@@ -115,7 +123,7 @@ func (s *markedSource) Start(ctx context.Context, q workqueue.TypedRateLimitingI
 // marked is the index's marked set, once the index is built: on the
 // leader once its indexer has caught the kind up (Store.IndexReady, the
 // architect's L2), else once the index is usable at all.
-func (s *markedSource) marked(ctx context.Context) ([]types.NamespacedName, error) {
+func (s *markedSource[R]) marked(ctx context.Context) ([]types.NamespacedName, error) {
 	if ready := s.o.Store.IndexReady(s.o.Schema.GVK); ready != nil {
 		select {
 		case <-ready:

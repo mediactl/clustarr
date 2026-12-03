@@ -41,6 +41,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
 	"github.com/mediactl/clustarr/app/catalog/controller/itemstatus"
+	"github.com/mediactl/clustarr/app/catalog/controller/lookuphold"
 	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
 	"github.com/mediactl/clustarr/app/catalog/metadatainputs"
 	"github.com/mediactl/clustarr/app/remediation/childsync"
@@ -150,6 +151,11 @@ type Reconciler struct {
 	// ChildSync keeps the fan-out memo beyond the process (childsync.Store,
 	// the library store's); nil keeps it in the process alone.
 	ChildSync childsync.Store
+
+	// streaks counts each item's failed listing lookups in a row, so a
+	// refresh that failed of a listing already synced keeps it until the
+	// failure persists (rollup.KeptOverFailure).
+	streaks lookuphold.Streaks[types.UID]
 }
 
 // RegisterIndexes registers the Issue-by-spec.comicRef index under its
@@ -472,8 +478,8 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, c *catalogv1alpha1.Com
 	issuesSynced, issues, syncErr := r.syncIssues(ctx, c, now)
 	// No agent answered: IssuesSynced stays as stored, whatever it
 	// says, Ready and the rollups read it, and the pass asks again at its
-	// retry (rollup.KeptWithoutAgent).
-	kept := rollup.KeptWithoutAgent(c.Status.Conditions, catalogv1alpha1.ComicConditionIssuesSynced, syncErr)
+	// retry (rollup.KeptOverFailure).
+	kept := rollup.KeptOverFailure("Comic", c.Status.Conditions, catalogv1alpha1.ComicConditionIssuesSynced, syncErr)
 	synced := issuesSynced
 	if kept {
 		synced = k8s.IsConditionTrue(c.Status.Conditions, catalogv1alpha1.ComicConditionIssuesSynced)
@@ -517,7 +523,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, c *catalogv1alpha1.Com
 	// The ContainerRollup (2026-11-10 design §4.1, §5.2): the Series'
 	// rollup for the Comic, Pending while its metadata or its issue list is
 	// not in yet, as series.Phase reads it.
-	cr := rollup.Container(monitored, metaReady && synced, children, now)
+	cr := rollup.Container(monitored, metaReady && rollup.Listed(synced, c.Status.Phase), children, now)
 	statusAC = withContainerRollup(statusAC, cr)
 	if next := NextPullDate(issues, now); next != nil {
 		statusAC = statusAC.WithNextPullDate(*next)
@@ -672,11 +678,12 @@ func (r *Reconciler) syncIssues(ctx context.Context, c *catalogv1alpha1.Comic, n
 	// An idempotent lookup: every class retries on the reconciler's
 	// requeue, and the condition names the class (ADR-0020 §4).
 	if rpcErr := r.Bus.Request(rpcCtx, events.RPCMetadataLookup, req, &resp); rpcErr != nil {
-		return false, done(), events.DescribeRequestError(events.RPCMetadataLookup, rpcErr)
+		return false, done(), r.streaks.Failed(c.UID, events.DescribeRequestError(events.RPCMetadataLookup, rpcErr))
 	}
 	if err := rollup.GatewayError(resp); err != nil {
-		return false, done(), err
+		return false, done(), r.streaks.Failed(c.UID, err)
 	}
+	r.streaks.Clear(c.UID)
 
 	fetched := make([]metadata.ComicIssue, 0, len(resp.Results))
 	for _, raw := range resp.Results {

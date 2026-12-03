@@ -87,14 +87,14 @@ func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) vi
 			d.Path = a.GetState().GetPath()
 			known = a.GetState().GetAlbumFileCount() // albums with a file: a floor on the track files
 			d.Overview, d.Genres = a.GetMetadata().GetOverview(), a.GetMetadata().GetGenres()
-			d.Backdrop, _ = art(mediakind.Artist, a.GetUid(), a.GetState().GetArtwork(), artFanart)
+			d.Backdrop, _ = artAt(mediakind.Artist, a.GetUid(), a.GetState().GetArtwork(), artFanart, projection.ArtWidthFull)
 		}
 	case mediakind.Author:
 		if a, ok := s.getAuthor(ctx, name); ok {
 			d.Path = a.GetState().GetPath()
 			known = a.GetState().GetBookFileCount()
 			d.Overview, d.Genres = a.GetMetadata().GetOverview(), a.GetMetadata().GetGenres()
-			d.Backdrop, _ = art(mediakind.Author, a.GetUid(), a.GetState().GetArtwork(), artFanart)
+			d.Backdrop, _ = artAt(mediakind.Author, a.GetUid(), a.GetState().GetArtwork(), artFanart, projection.ArtWidthFull)
 		}
 	case mediakind.Comic:
 		if c, ok := s.getComic(ctx, name); ok {
@@ -165,8 +165,8 @@ func fillMovie(d *views.Detail, m *pb.Movie) {
 	}
 	d.Certification, d.Runtime, d.Overview, d.Genres = md.GetCertification(), runtimeLabel(md.GetRuntimeMinutes()), md.GetOverview(), md.GetGenres()
 	d.Language = languageName(md.GetOriginalLanguage())
-	d.Backdrop, _ = art(mediakind.Movie, m.GetUid(), m.GetState().GetArtwork(), artFanart)
-	d.Logo, _ = art(mediakind.Movie, m.GetUid(), m.GetState().GetArtwork(), artLogo)
+	d.Backdrop, _ = artAt(mediakind.Movie, m.GetUid(), m.GetState().GetArtwork(), artFanart, projection.ArtWidthFull)
+	d.Logo, _ = artAt(mediakind.Movie, m.GetUid(), m.GetState().GetArtwork(), artLogo, projection.ArtWidthFull)
 	d.AltTitles = md.GetAlternateTitles()
 	if id := md.GetExternalIds()[idIMDb]; id != "" {
 		d.Links = append(d.Links, views.Link{Label: "IMDb", Href: "https://www.imdb.com/title/" + id + "/", Provider: views.ProviderIMDb})
@@ -184,8 +184,8 @@ func fillSeries(d *views.Detail, sr *pb.Series) {
 	}
 	d.Certification, d.Runtime, d.Overview, d.Genres = md.GetCertification(), runtimeLabel(md.GetRuntimeMinutes()), md.GetOverview(), md.GetGenres()
 	d.Language, d.Network = languageName(md.GetOriginalLanguage()), md.GetNetwork()
-	d.Backdrop, _ = art(mediakind.Series, sr.GetUid(), sr.GetState().GetArtwork(), artFanart)
-	d.Logo, _ = art(mediakind.Series, sr.GetUid(), sr.GetState().GetArtwork(), artLogo)
+	d.Backdrop, _ = artAt(mediakind.Series, sr.GetUid(), sr.GetState().GetArtwork(), artFanart, projection.ArtWidthFull)
+	d.Logo, _ = artAt(mediakind.Series, sr.GetUid(), sr.GetState().GetArtwork(), artLogo, projection.ArtWidthFull)
 	for _, t := range md.GetAlternateTitles() {
 		d.AltTitles = append(d.AltTitles, t.GetTitle())
 	}

@@ -39,11 +39,14 @@ ARTIFACTS_DIR="${REPO_ROOT}/test/e2e/artifacts"
 KUSTOMIZE="$(go env GOPATH)/bin/kustomize"
 
 # Every workload readiness waits on, in the order it is most useful to see
-# fail: the stubs first (a broken fixture image is the cheapest failure), then
-# the Clustarr workloads (config/manager: the manager, six agents, markers and
-# the ui). The autoscaled ones keep a replica in e2e
+# fail: the object store's S3 (config/seaweedfs, ADR-0029: the manager does
+# not start without it), the stubs (a broken fixture image is the cheapest
+# failure), then
+# the Clustarr workloads (config/manager: the manager, six agents, markers,
+# the ui and the Live TV executor). The autoscaled ones keep a replica in e2e
 # (config/e2e/autoscale-e2e-patch.yaml), so each has a rollout to wait on.
 WORKLOADS=(
+  statefulset/seaweedfs
   deployment/tmdb-stub
   deployment/tvdb-stub
   deployment/torznab-stub
@@ -59,6 +62,7 @@ WORKLOADS=(
   deployment/agent-caption
   deployment/markers
   deployment/ui
+  deployment/livetv
   statefulset/nats
 )
 
@@ -109,6 +113,18 @@ log "applying config/e2e"
 "${KUSTOMIZE}" build config/e2e | kubectl --context "${CONTEXT}" apply --server-side --force-conflicts -f - \
   || die "config/e2e apply failed"
 
+# Every image is tagged :dev and pulled IfNotPresent, so on a cluster that
+# already ran a suite the apply above changes no pod template and every pod
+# goes on running the image it started with: on 2026-12-02 a manager built
+# 90 minutes and two fixes earlier judged the executor's scenario. The
+# Deployments are restarted so that what is tested is what was just loaded.
+log "restarting the workloads onto the images just loaded"
+for workload in "${WORKLOADS[@]}"; do
+  [[ "${workload}" == deployment/* ]] || continue
+  kubectl --context "${CONTEXT}" -n "${NAMESPACE}" rollout restart "${workload}" >/dev/null \
+    || die "${workload} could not be restarted"
+done
+
 log "seeding the probe clip into ${CLUSTARR_DATA_DIR}/.e2e-fixtures"
 mkdir -p "${CLUSTARR_DATA_DIR}"
 # --user: the fixture image runs as uid 65532, but the hostPath directory
@@ -144,10 +160,18 @@ go clean -testcache || die "go clean -testcache failed"
 # this script never has to restate (and eventually drift from) that command.
 # The suite reads and writes the library kinds where the manager does: in
 # the store, through a port-forward to its primary, as the app role.
+# A port-forward ends when its connection to the pod drops, and every
+# scenario after it then failed on "connection refused" (kind, 2026-12-02:
+# ten of them): the forward is started again whenever it ends.
 log "forwarding the library store to 127.0.0.1:15432"
-kubectl --context "${CONTEXT}" -n "${NAMESPACE}" port-forward svc/clustarr-postgres-rw 15432:5432 >/dev/null 2>&1 &
+(
+  while true; do
+    kubectl --context "${CONTEXT}" -n "${NAMESPACE}" port-forward svc/clustarr-postgres-rw 15432:5432 >/dev/null 2>&1
+    sleep 1
+  done
+) &
 library_pf=$!
-trap 'kill "${library_pf}" 2>/dev/null || true' EXIT
+trap 'pkill -P "${library_pf}" 2>/dev/null; kill "${library_pf}" 2>/dev/null || true' EXIT
 sleep 2
 library_uri="$(kubectl --context "${CONTEXT}" -n "${NAMESPACE}" get secret clustarr-postgres-app -o jsonpath='{.data.uri}' | base64 -d)"
 [[ -n "${library_uri}" ]] || die "the library store's app Secret has no uri"

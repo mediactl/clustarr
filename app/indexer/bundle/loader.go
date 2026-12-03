@@ -19,6 +19,8 @@ package bundle
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
@@ -72,7 +74,12 @@ func (l *Loader) Run(ctx context.Context) error {
 	return nil
 }
 
-// SyncOnce loads the bundle and applies every accepted definition.
+// loadBundle is cardigann.LoadBundle, swapped by the test that counts the
+// parses.
+var loadBundle = cardigann.LoadBundle
+
+// SyncOnce loads the bundle and applies every accepted definition -- unless
+// every one is already applied (applied), when it parses nothing.
 func (l *Loader) SyncOnce(ctx context.Context) (Result, error) {
 	ctx, span := tracing.Start(ctx, "bundle.Loader.SyncOnce")
 	defer span.End()
@@ -82,7 +89,13 @@ func (l *Loader) SyncOnce(ctx context.Context) (Result, error) {
 	if fsys == nil {
 		fsys = os.DirFS(l.Dir)
 	}
-	defs, issues, err := cardigann.LoadBundle(fsys)
+	if res, ok, err := l.applied(ctx, fsys); err != nil || ok {
+		if err != nil {
+			tracing.RecordError(span, err)
+		}
+		return res, err
+	}
+	defs, issues, err := loadBundle(fsys)
 	if err != nil {
 		tracing.RecordError(span, err)
 		return Result{}, fmt.Errorf("bundle: load %s: %w", l.Dir, err)
@@ -120,7 +133,7 @@ func (l *Loader) SyncOnce(ctx context.Context) (Result, error) {
 		case err != nil && !apierrors.IsNotFound(err):
 			tracing.RecordError(span, err)
 			return res, fmt.Errorf("bundle: get IndexerDefinition %s: %w", name, err)
-		case err == nil && existing.Spec.YAML == string(def.YAML):
+		case err == nil && current(&existing, def.YAML):
 			// The bundle's own object already says this, so an apply would
 			// change nothing and still cost the apiserver a request and a
 			// merge: 752 of them at every leader start on talos, with the
@@ -141,4 +154,64 @@ func (l *Loader) SyncOnce(ctx context.Context) (Result, error) {
 		res.Applied++
 	}
 	return res, nil
+}
+
+// current reports whether existing already says yaml: its spec.yaml, or --
+// in the manager, whose cache keeps no spec.yaml
+// (clients.StripDefinitionYAML) -- the digest its reconciler recorded for
+// the generation it holds. A digest of an older generation is not current:
+// the apply goes ahead, as it would have for a differing spec.
+func current(existing *indexv1alpha1.IndexerDefinition, yaml []byte) bool {
+	if existing.Spec.YAML != "" {
+		return existing.Spec.YAML == string(yaml)
+	}
+	sum := sha256.Sum256(yaml)
+	return existing.Status.Sha256 != "" && existing.Status.ObservedGeneration == existing.Generation &&
+		existing.Status.Sha256 == hex.EncodeToString(sum[:])
+}
+
+// applied reports whether every definition the bundle would apply is
+// already its IndexerDefinition, byte for byte -- or an operator's object of
+// that name, which the load would leave alone -- so the start parses none
+// of it: the files are matched to their objects by the id line alone
+// (cardigann.ScanBundle), and only a definition that differs, or has no
+// object, sends the start down the whole load. The bundle changes only with
+// a build; parsing and validating all 752 definitions at every start was
+// 24% of a manager start's CPU on talos (the architect, 2026-12-02), and the
+// embedded corpus is validated at build time instead
+// (TestEveryEmbeddedDefinitionLoads). An id the line misreads names another
+// object, whose bytes differ: the whole load, never a skip. The reads are
+// the manager's cache.
+func (l *Loader) applied(ctx context.Context, fsys fs.FS) (Result, bool, error) {
+	scanned, dups, ok, err := cardigann.ScanBundle(fsys)
+	if err != nil {
+		return Result{}, false, fmt.Errorf("bundle: scan %s: %w", l.Dir, err)
+	}
+	if !ok {
+		return Result{}, false, nil
+	}
+	res := Result{Refused: dups}
+	seen := make(map[string]bool, len(scanned))
+	for _, d := range scanned {
+		name := cardigann.ObjectName(d.ID)
+		if name == "" || seen[name] {
+			return Result{}, false, nil
+		}
+		seen[name] = true
+		var existing indexv1alpha1.IndexerDefinition
+		err := l.Client.Get(ctx, client.ObjectKey{Name: name}, &existing)
+		switch {
+		case apierrors.IsNotFound(err):
+			return Result{}, false, nil
+		case err != nil:
+			return Result{}, false, fmt.Errorf("bundle: get IndexerDefinition %s: %w", name, err)
+		case existing.Labels[LabelBundled] != "true":
+			res.Kept++
+		case current(&existing, d.YAML):
+			res.Unchanged++
+		default:
+			return Result{}, false, nil
+		}
+	}
+	return res, true, nil
 }

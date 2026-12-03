@@ -21,6 +21,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -294,52 +295,45 @@ type BucketSpec struct {
 	MaxBytes int64
 	// MaxValueSize bounds one value; 0 is the server's limit.
 	MaxValueSize int32
+	// Metadata is the bucket's own metadata, ensured by Ensure (an object
+	// store's index carries the store's, ObjectStoreSpec.Metadata).
+	Metadata map[string]string
 }
 
-// ObjectStoreSpec is the declarative configuration of one object-store
-// bucket (spec §B.1).
+// ObjectStoreSpec is the declarative configuration of one object store
+// (spec §B.1, ADR-0029): an index, the KV bucket ObjectIndexBucket(Name)
+// that holds every object's record, and a BlobStore bucket named Name that
+// holds the bytes. Ensure creates both.
 type ObjectStoreSpec struct {
+	// Name is the store's, its blob bucket's and, with "-index", its
+	// index's: a valid S3 bucket name (3 to 63 lowercase letters, digits
+	// and hyphens) whose index name is a valid KV bucket name.
 	Name        string
 	Description string
-	Storage     Storage
-	MaxBytes    int64
-	Replicas    int
-	// MaxAge expires objects this old; zero keeps them. An object store
-	// has no expiry per object, so it applies to the whole bucket.
+	// Storage and Replicas are the index's (BucketSpec.Storage, Replicas);
+	// the blob bucket's copies are the BlobStore's own setting (the
+	// SeaweedFS chart's defaultReplication).
+	Storage  Storage
+	Replicas int
+	// MaxBytes is the store's budget: the maintenance loop reports a store
+	// nearly at it (ObjectStoreNearlyFull) and evicts a Cache store's
+	// oldest objects. Nothing refuses a write past it.
+	MaxBytes int64
+	// MaxAge expires objects this old; zero keeps them. It is the index's
+	// TTL: a record older than it goes, and the orphan purge then removes
+	// the blob it named. A record SetMeta wrote again is a new value, so
+	// it ages from then.
 	MaxAge time.Duration
-	// Metadata is the bucket's own metadata, ensured by Ensure: its key
-	// scheme (BucketMetaKeyKeyScheme) and, for the artwork bucket, the
+	// Metadata is the index's own metadata, ensured by Ensure: its key
+	// scheme (BucketMetaKeyKeyScheme) and, for the artwork store, the
 	// object metadata version its writers use (artwork design §B.2 as
 	// amended 2026-10-07) -- the scheme, not a claim the backfill finished.
 	Metadata map[string]string
-	// ChunkSize is the largest chunk a Put to the store writes, in bytes
-	// (jetstream.ObjectMetaOptions.ChunkSize on every Put); 0 is nats.go's
-	// default, 128 KiB. At most MaxObjectChunkSize, which Validate
-	// enforces. ObjectMeta.ChunkSize overrides it per object (ADR-0020 §5).
-	ChunkSize uint32
-	// MetaIndex keeps a copy of the bucket's metadata records in a stream
-	// of their own, ObjectMetaIndexStream, which the server fills from the
-	// bucket's stream (a JetStream source filtered to the metadata
-	// subjects), and which a Watch replays, and a List and the orphan purge
-	// read, in place of the bucket's stream.
-	// A bucket's metadata records lie between its chunks, so the server
-	// reads the whole bucket to replay them: on talos, 2026-11-17, each
-	// watch of the 1.46 GiB artwork bucket took 1.5 GB of a NATS server's
-	// heap for its 15 MB of metadata, at every ui and manager start. The
-	// index is a derived copy with no writer but the server; a reader that
-	// finds it missing, older than its bucket or behind it reads the
-	// bucket itself. membus ignores it.
-	MetaIndex bool
 	// Cache marks a store whose every object can be made again from what
 	// the library holds: the maintenance loop deletes its oldest-written
 	// objects when it is nearly full (ObjectStoreNearlyFull down to
-	// ObjectStoreEvictTo), so a write is not refused for room. A bucket's
-	// stream discards new, and JetStream's own discard-old would not do:
-	// it drops messages, not objects, and an object's chunks are older
-	// than a record SetMeta wrote again, so it would leave records with no
-	// content. A store that is not a cache is only reported when nearly
-	// full. talos, 2026-11-28: the fingerprint store had stood at its
-	// limit, refusing every write, since it filled.
+	// ObjectStoreEvictTo). A store that is not a cache is only reported
+	// when nearly full.
 	Cache bool
 }
 
@@ -351,35 +345,23 @@ const (
 	ObjectStoreEvictTo    = 0.70
 )
 
-// ObjectStoreStream is the JetStream stream an object-store bucket lives in.
-func ObjectStoreStream(bucket string) string { return "OBJ_" + bucket }
+// ObjectIndexBucket is the KV bucket that holds the records of the object
+// store named store (ADR-0029).
+func ObjectIndexBucket(store string) string { return store + "-index" }
 
-// ObjectMetaSubjects is the subject filter of every metadata record of an
-// object-store bucket: one subject per object name.
-func ObjectMetaSubjects(bucket string) string { return "$O." + bucket + ".M.>" }
-
-// ObjectMetaIndexStream is the stream an ObjectStoreSpec.MetaIndex bucket's
-// metadata records are copied into. It does not start with OBJ_, which the
-// nats CLI reads as a bucket.
-func ObjectMetaIndexStream(bucket string) string { return "OBJMETA_" + bucket }
-
-// MaxObjectChunkSize is the largest object-store chunk Validate admits: an
-// eighth of the servers' 8 MiB max_payload, so a chunk never approaches a
-// server limit (ADR-0020 §5).
-const MaxObjectChunkSize uint32 = 1 << 20
-
-// ObjectChunkSize is the chunk size a Put of meta to store writes: meta's
-// own override, else the store's, else 0 (nats.go's 128 KiB). An override
-// above MaxObjectChunkSize is refused, as Validate refuses a store's.
-func ObjectChunkSize(store ObjectStoreSpec, meta ObjectMeta) (uint32, error) {
-	if meta.ChunkSize > MaxObjectChunkSize {
-		return 0, fieldErr("ObjectMeta.ChunkSize",
-			fmt.Sprintf("%d is above MaxObjectChunkSize (%d)", meta.ChunkSize, MaxObjectChunkSize))
+// IndexBucket is o's index as a KV bucket: one record per live object,
+// History 1, on file storage in ForSingleNode too, aged out at MaxAge.
+func (o ObjectStoreSpec) IndexBucket() BucketSpec {
+	return BucketSpec{
+		Name:        ObjectIndexBucket(o.Name),
+		Description: "The records of object store " + o.Name + ": " + o.Description,
+		TTL:         o.MaxAge,
+		History:     1,
+		Storage:     o.Storage,
+		Replicas:    o.Replicas,
+		Durable:     true,
+		Metadata:    maps.Clone(o.Metadata),
 	}
-	if meta.ChunkSize > 0 {
-		return meta.ChunkSize, nil
-	}
-	return min(store.ChunkSize, MaxObjectChunkSize), nil
 }
 
 // Topology is the full broker layout Clustarr expects: every stream, durable
@@ -398,10 +380,9 @@ type Topology struct {
 type TopologyKind string
 
 const (
-	TopologyStream      TopologyKind = "stream"
-	TopologyConsumer    TopologyKind = "consumer"
-	TopologyBucket      TopologyKind = "kv"
-	TopologyObjectStore TopologyKind = "object store"
+	TopologyStream   TopologyKind = "stream"
+	TopologyConsumer TopologyKind = "consumer"
+	TopologyBucket   TopologyKind = "kv"
 )
 
 // TopologyObject is one stream, consumer, KV bucket or object store that a
@@ -414,8 +395,8 @@ type TopologyObject struct {
 }
 
 // String names o as StreamAdmin.Missing reports it: "stream CLUSTARR_EVENTS",
-// "consumer CLUSTARR_WORK_CATALOG/catalog-metadata", "kv <bucket>",
-// "object store clustarr-artwork".
+// "consumer CLUSTARR_WORK_CATALOG/catalog-metadata", "kv <bucket>" (an
+// object store's index among them: "kv clustarr-artwork-index").
 func (o TopologyObject) String() string {
 	if o.Kind == TopologyConsumer {
 		return string(o.Kind) + " " + o.Stream + "/" + o.Name
@@ -423,8 +404,11 @@ func (o TopologyObject) String() string {
 	return string(o.Kind) + " " + o.Name
 }
 
-// Objects lists every object t declares: its streams, then its consumers, then
-// its KV buckets, then its object stores, each in declaration order.
+// Objects lists every NATS object t declares: its streams, then its
+// consumers, then its KV buckets, then its object stores' indexes, each in
+// declaration order. An object store's blob bucket is not among them: the
+// manager ensures it before the index, so an index that exists names a
+// bucket that does.
 func (t Topology) Objects() []TopologyObject {
 	out := make([]TopologyObject, 0, len(t.Streams)+len(t.Consumers)+len(t.Buckets)+len(t.ObjectStores))
 	for _, s := range t.Streams {
@@ -437,7 +421,7 @@ func (t Topology) Objects() []TopologyObject {
 		out = append(out, TopologyObject{Kind: TopologyBucket, Name: b.Name})
 	}
 	for _, o := range t.ObjectStores {
-		out = append(out, TopologyObject{Kind: TopologyObjectStore, Name: o.Name})
+		out = append(out, TopologyObject{Kind: TopologyBucket, Name: ObjectIndexBucket(o.Name)})
 	}
 	return out
 }
@@ -531,16 +515,29 @@ func (t Topology) ForSingleNode() Topology {
 			out.Buckets[i].Storage = StorageMemory
 		}
 	}
-	// Object stores keep their file storage: the artwork bucket reserves
-	// 5 GiB (ArtworkMaxBytes), which no single node's memory store holds --
-	// config/nats caps it at 256Mi, and mapping the bucket to memory
-	// crash-looped every controller on kind (2026-09-24). Its bytes are
-	// artwork originals, which belong on the NATS volume anyway; only the
-	// replica count drops.
+	// An object store's index keeps its file storage (IndexBucket is
+	// Durable): a record lost with a NATS restart would orphan bytes the
+	// blob store still holds. Only the replica count drops.
 	for i := range out.ObjectStores {
 		out.ObjectStores[i].Replicas = 1
 	}
 	return out
+}
+
+// validBlobBucketName reports whether name is a valid S3 bucket name of the
+// plain kind: 3 to 63 lowercase letters, digits and hyphens, a letter or
+// digit at each end. Such a name has no dot, so its index (name + "-index")
+// is a valid KV bucket name too.
+func validBlobBucketName(name string) bool {
+	if len(name) < 3 || len(name) > 63 || name[0] == '-' || name[len(name)-1] == '-' {
+		return false
+	}
+	for _, r := range name {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // singleNodeMinStreamBytes keeps a proportionally tiny stream usable. A
@@ -778,16 +775,13 @@ func (t Topology) Validate() error {
 			errs = append(errs, fieldErr("ObjectStoreSpec.Name", "duplicate object store "+o.Name))
 		}
 		objectStores[o.Name] = true
-		if o.ChunkSize > MaxObjectChunkSize {
-			errs = append(errs, fieldErr(o.Name+".ChunkSize",
-				fmt.Sprintf("%d is above MaxObjectChunkSize (%d), an eighth of the 8 MiB max_payload", o.ChunkSize, MaxObjectChunkSize)))
+		if !validBlobBucketName(o.Name) {
+			errs = append(errs, fieldErr("ObjectStoreSpec.Name",
+				"an object store's name is its S3 bucket's: 3 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or digit: "+o.Name))
 		}
-		for _, r := range o.Name {
-			if r == '.' {
-				errs = append(errs, fieldErr("ObjectStoreSpec.Name",
-					"object store names cannot contain dots: "+o.Name))
-				break
-			}
+		if index := ObjectIndexBucket(o.Name); buckets[index] {
+			errs = append(errs, fieldErr("ObjectStoreSpec.Name",
+				"object store "+o.Name+"'s index "+index+" is also a declared bucket"))
 		}
 	}
 	for _, r := range t.Retired {
@@ -859,7 +853,7 @@ func fieldErr(field, msg string) error {
 // task-events stream over every Dispatched durable.
 func Default() Topology {
 	return withAgentTopology(Topology{
-		Streams:      append(defaultStreams(), probeStream()),
+		Streams:      append(defaultStreams(), probeStream(), libraryStream()),
 		Consumers:    withDeadLetterWatchers(append(defaultConsumers(), probeConsumers()...)),
 		Buckets:      append(append(defaultBuckets(), probeBucket()), recordBuckets()...),
 		ObjectStores: defaultObjectStores(),
@@ -1355,10 +1349,8 @@ func defaultBuckets() []BucketSpec {
 	}
 }
 
-// defaultObjectStores is the object-store half of the topology, spec §B.2.
-// Ensure's creation side (jetstream.ObjectStore) is task B1's; this only
-// declares the layout so Validate, clone and ForSingleNode have something to
-// walk.
+// defaultObjectStores is the object-store half of the topology, spec §B.2
+// and ADR-0029: each store's index in NATS, its bytes in the BlobStore.
 func defaultObjectStores() []ObjectStoreSpec {
 	return []ObjectStoreSpec{
 		{
@@ -1370,10 +1362,7 @@ func defaultObjectStores() []ObjectStoreSpec {
 			MaxBytes:    FingerprintsMaxBytes,
 			MaxAge:      90 * 24 * time.Hour,
 			Replicas:    3,
-			// The maintenance sweep lists it for the orphan purge, the
-			// metadata audit and the reap of fingerprints no file has.
-			MetaIndex: true,
-			Cache:     true,
+			Cache:       true,
 			Metadata: map[string]string{
 				BucketMetaKeyKeyScheme: FingerprintKeyScheme,
 				ObjectMetaKeyVersion:   FingerprintMetaVersion,
@@ -1385,12 +1374,6 @@ func defaultObjectStores() []ObjectStoreSpec {
 			Storage:     StorageFile,
 			MaxBytes:    ArtworkMaxBytes,
 			Replicas:    3,
-			// An image of up to 3 MB is at most 3 chunks (ADR-0020 §5);
-			// fingerprints, about 20 KB each, keep the default.
-			ChunkSize: ArtworkChunkSize,
-			// The manager and every ui replica index the bucket at start,
-			// and the reaper and the orphan purge list it.
-			MetaIndex: true,
 			Metadata: map[string]string{
 				BucketMetaKeyKeyScheme: ArtworkKeyScheme,
 				ArtworkMetaKeyVersion:  ArtworkMetaVersion,
@@ -1404,7 +1387,6 @@ func defaultObjectStores() []ObjectStoreSpec {
 			Storage:     StorageFile,
 			MaxBytes:    LiveTVMaxBytes,
 			Replicas:    3,
-			MetaIndex:   true, // the orphan purge lists it
 			Metadata: map[string]string{
 				BucketMetaKeyKeyScheme: LiveTVKeyScheme,
 				ObjectMetaKeyVersion:   LiveTVMetaVersion,
@@ -1419,10 +1401,7 @@ func defaultObjectStores() []ObjectStoreSpec {
 			MaxBytes:    PayloadsMaxBytes,
 			MaxAge:      PayloadsMaxAge,
 			Replicas:    3,
-			// A season pack's .nzb is tens of MB: 1 MiB chunks, as artwork.
-			ChunkSize: ArtworkChunkSize,
-			MetaIndex: true, // the orphan purge and an eviction list it
-			Cache:     true,
+			Cache:       true,
 			Metadata: map[string]string{
 				BucketMetaKeyKeyScheme: PayloadsKeyScheme,
 				ObjectMetaKeyVersion:   PayloadsMetaVersion,

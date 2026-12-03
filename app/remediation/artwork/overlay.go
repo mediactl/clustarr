@@ -85,7 +85,7 @@ func (s *OverlayStage) Plan(ctx context.Context, env *remediation.Env, v *remedi
 		compact = e.Digest
 	}
 	want := overlayplan.Plan(it, profiles.Items, poster).WithCompact(it, compact)
-	recorded, _, present, current := catalogartwork.OverlayOf(s.o.Index, it.Kind, uid)
+	recorded, _, present, current := catalogartwork.OverlayOf(s.o.Index, it.Kind, uid, s.o.PublicURL)
 	// The compact rendition is the renderer's too, and has no place in
 	// status: it is stale when the object does not record the plan's
 	// digest, and left behind when the item wants no overlay.

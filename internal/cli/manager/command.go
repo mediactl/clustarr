@@ -149,6 +149,13 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"Secret in --namespace the manager creates with one random API key for the index agent's Torznab "+
 			"facade when it is absent; it never changes an existing one. Must name the Secret the agent's "+
 			"--facade-api-key-secret reads. Empty creates none. Defaults to $"+cli.EnvFacadeAPIKeySecret+".")
+	fs.StringVar(&d.PlexLibraryURL, "plex-library-url", d.PlexLibraryURL,
+		"API of the Plex deployment the manager posts the library to (cluster-plex's manager port, "+
+			"http://<name>-workers.<namespace>.svc:8080, with its plex.clustarr.source set to push): each file with "+
+			"its tracks and the items it is on, items' ratings and refreshes, as the loop's passes over them end "+
+			"(ADR-0027). Empty posts nothing.")
+	fs.StringVar(&d.PlexTokenSecret, "plex-token-secret", d.PlexTokenSecret,
+		"Secret in --namespace whose \"token\" key is the Plex token --plex-library-url's receiver checks.")
 	fs.StringVar(&d.TraktBaseURL, "trakt-base-url", cli.EnvOr(cli.EnvTraktBaseURL, d.TraktBaseURL),
 		"Trakt API the ImportList controller's device-code flow reaches; the import agent's syncs must name "+
 			"the same host. Empty is https://api.trakt.tv. Defaults to $"+cli.EnvTraktBaseURL+".")
@@ -162,7 +169,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"the owed keys, the floors' replay and the dues) and passes every key only when its reckoning falls back "+
 			"(the chart's manager.remediation.start; $CLUSTARR_REMEDIATION_START).")
 	fs.Int64Var(&d.LibraryCacheBytes, "library-cache-bytes", d.LibraryCacheBytes,
-		"Bytes of library objects (their stored JSON) the manager keeps to answer a Get without a read of the "+
+		"Bytes of library objects (their stored JSON, compressed) the manager keeps to answer a Get without a read of the "+
 			"library store, least recently read first out; each kind's change feed keeps it current. 0 keeps none.")
 	fs.DurationVar(&d.AuditPeriod, "audit-period", d.AuditPeriod,
 		"How often the remediation pacer audits every key (at least an hour): the audit-age line is 1.5 periods. "+
@@ -182,6 +189,10 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"Spread the replicated JetStream streams' and durables' leaders over the NATS servers by measured load "+
 			"(traffic, stored bytes and count), at the manager's start and once a NATS restart's leader elections "+
 			"settle. Ignored with --nats-single-node.")
+
+	fs.BoolVar(&d.LibraryRelay, "library-relay", d.LibraryRelay,
+		"Relay the library store's change feed to the bus: the leader publishes each library change to the "+
+			"CLUSTARR_LIBRARY stream (clustarr.library.<kind>) for consumers outside the manager. Off publishes nothing.")
 
 	fs.BoolVar(&d.Autoscale, "autoscale", d.Autoscale,
 		"Scale the autoscaled agent domains with HPAs the manager renders, fed by its own External Metrics API. "+

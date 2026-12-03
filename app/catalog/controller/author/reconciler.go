@@ -42,6 +42,7 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/controller/folderscan"
 	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
 	"github.com/mediactl/clustarr/app/catalog/controller/itemstatus"
+	"github.com/mediactl/clustarr/app/catalog/controller/lookuphold"
 	"github.com/mediactl/clustarr/app/catalog/controller/rollup"
 	"github.com/mediactl/clustarr/app/catalog/metadatainputs"
 	"github.com/mediactl/clustarr/app/remediation/childsync"
@@ -134,6 +135,11 @@ type Reconciler struct {
 	// ChildSync keeps the fan-out memo beyond the process (childsync.Store,
 	// the library store's); nil keeps it in the process alone.
 	ChildSync childsync.Store
+
+	// streaks counts each item's failed listing lookups in a row, so a
+	// refresh that failed of a listing already synced keeps it until the
+	// failure persists (rollup.KeptOverFailure).
+	streaks lookuphold.Streaks[types.UID]
 }
 
 // RegisterIndexes registers the Book-by-spec.authorRef index under its
@@ -524,8 +530,8 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 	// the flip's apply or a conflicted apply included (syncKey).
 	// No agent answered: BooksSynced stays as stored, whatever it
 	// says, Ready and the rollups read it, and the pass asks again at its
-	// retry (rollup.KeptWithoutAgent).
-	kept := rollup.KeptWithoutAgent(a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced, syncErr)
+	// retry (rollup.KeptOverFailure).
+	kept := rollup.KeptOverFailure("Author", a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced, syncErr)
 	synced := fan.synced
 	if kept {
 		synced = k8s.IsConditionTrue(a.Status.Conditions, catalogv1alpha1.AuthorConditionBooksSynced)
@@ -559,7 +565,7 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 	// the metadata is fetched and the books listed (the Series' rule),
 	// Unmonitored, else Ready; the counts and the release dates from the
 	// books' phases.
-	roll := rollup.Container(monitored, metaReady && synced, Children(fan.books), now)
+	roll := rollup.Container(monitored, metaReady && rollup.Listed(synced, a.Status.Phase), Children(fan.books), now)
 	statusAC = withContainerRollup(statusAC, roll)
 
 	// Readarr's RefreshAuthor, then RescanAuthor (smoke finding O8, design
@@ -731,11 +737,12 @@ func (r *Reconciler) syncBooks(ctx context.Context, a *catalogv1alpha1.Author, n
 	// An idempotent lookup: every class retries on the reconciler's
 	// requeue, and the condition names the class (ADR-0020 §4).
 	if rpcErr := r.Bus.Request(rpcCtx, events.RPCMetadataLookup, req, &resp); rpcErr != nil {
-		return out, events.DescribeRequestError(events.RPCMetadataLookup, rpcErr)
+		return out, r.streaks.Failed(a.UID, events.DescribeRequestError(events.RPCMetadataLookup, rpcErr))
 	}
 	if err := rollup.GatewayError(resp); err != nil {
-		return out, err
+		return out, r.streaks.Failed(a.UID, err)
 	}
+	r.streaks.Clear(a.UID)
 
 	fetched := make([]metadata.Book, 0, len(resp.Results))
 	for _, raw := range resp.Results {

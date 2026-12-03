@@ -235,6 +235,19 @@ func (n *notifier) wake(kind string) {
 	}
 }
 
+// NotifyQueueUsage is the share of the database's LISTEN/NOTIFY queue in
+// use: pg_notification_queue_usage(). It rises above zero only while a
+// listening session is behind -- a client that stopped reading its
+// connection holds the queue's tail -- and a full queue fails every commit
+// that notifies, which is every library write.
+func (s *Store) NotifyQueueUsage(ctx context.Context) (float64, error) {
+	var usage float64
+	if err := s.db.QueryRowContext(ctx, `SELECT pg_notification_queue_usage()`).Scan(&usage); err != nil {
+		return 0, fmt.Errorf("library: read the notification queue's usage: %w", err)
+	}
+	return usage, nil
+}
+
 // listen holds the LISTEN connection until the store closes, reconnecting
 // when it is lost. A notification is only a wake-up: every watcher also
 // polls, so a lost one delays a change and never loses it.

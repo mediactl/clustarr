@@ -41,6 +41,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mediactl/clustarr/pkg/library/bytecache"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
@@ -54,6 +55,9 @@ type Query struct {
 	Bytes *bytecache.Cache
 	// Index is a registered index of a kind, by its name: its extractor.
 	Index func(gvk schema.GroupVersionKind, name string) (func(client.Object) []string, bool)
+	// WaitLogAfter is how long a list waits on an index before the wait is
+	// logged, once; 0 is 30 s.
+	WaitLogAfter time.Duration
 	// Managed keeps each object's ownership records in what a read answers:
 	// for a wiring whose cache never stripped them (a test's manager); the
 	// binaries' wiring omits them (Wiring.OmitManagedFields), as their
@@ -74,6 +78,10 @@ type Query struct {
 
 // indexWait is how often a list asks again for an index not yet usable.
 const indexWait = time.Second
+
+// indexWaitLogAfter is how long a list waits on an index before the wait is
+// logged, once, unless the Query says (WaitLogAfter).
+const indexWaitLogAfter = 30 * time.Second
 
 // WithQuery makes c read the library kinds as q says.
 func (c *ReadClient) WithQuery(q *Query) *ReadClient {
@@ -126,6 +134,10 @@ func (c *ReadClient) getQueried(ctx context.Context, sch *Schema, key client.Obj
 func (c *ReadClient) listQueried(ctx context.Context, sch *Schema, list client.ObjectList, opts ...client.ListOption) error {
 	lo := client.ListOptions{}
 	lo.ApplyOptions(opts)
+	memo, key, memoable := listMemoFor(ctx, list, lo)
+	if memoable && memo.get(sch.GVK.Kind, key, list) {
+		return nil
+	}
 	indexes, rest, err := c.indexed(sch, lo.FieldSelector)
 	if err != nil {
 		return err
@@ -134,7 +146,13 @@ func (c *ReadClient) listQueried(ctx context.Context, sch *Schema, list client.O
 		return err
 	}
 	lo.FieldSelector = rest
-	return c.store.listInto(ctx, sch, c.Scheme(), list, lo, indexes, c.query.Managed)
+	if err := c.store.listInto(ctx, sch, c.Scheme(), list, lo, indexes, c.query.Managed); err != nil {
+		return err
+	}
+	if memoable {
+		memo.put(sch.GVK.Kind, key, list)
+	}
+	return nil
 }
 
 // indexed takes the requirements on a registered index out of sel: each
@@ -201,14 +219,32 @@ func (c *ReadClient) waitIndex(ctx context.Context, sch *Schema, ix string) erro
 	if _, ok := c.query.ready.Load(kind); ok {
 		return nil
 	}
+	// A wait that says nothing looks like a hang: after indexWaitLogAfter it
+	// is said once, naming the index (the architect, 2026-12-02). Off the
+	// leader it lasts until the manager's indexer first builds the index --
+	// on a fresh install, the manager's first start.
+	after := c.query.WaitLogAfter
+	if after <= 0 {
+		after = indexWaitLogAfter
+	}
+	say := time.After(after)
+	waiting := func() {
+		say = nil
+		logging.FromContext(ctx).Info("library: a list waits for an index the manager's indexer has not built yet",
+			"kind", kind, "index", ix, "after", after.String())
+	}
 	if c.query.Ready != nil {
 		if ch := c.query.Ready(sch.GVK); ch != nil {
-			select {
-			case <-ch:
-				c.query.ready.Store(kind, struct{}{})
-				return nil
-			case <-ctx.Done():
-				return fmt.Errorf("library: the %s index %s was not caught up: %w", kind, ix, ctx.Err())
+			for {
+				select {
+				case <-ch:
+					c.query.ready.Store(kind, struct{}{})
+					return nil
+				case <-say:
+					waiting()
+				case <-ctx.Done():
+					return fmt.Errorf("library: the %s index %s was not caught up: %w", kind, ix, ctx.Err())
+				}
 			}
 		}
 	}
@@ -223,6 +259,8 @@ func (c *ReadClient) waitIndex(ctx context.Context, sch *Schema, ix string) erro
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("library: the %s index %s was not built: %w", kind, ix, ctx.Err())
+		case <-say:
+			waiting()
 		case <-time.After(indexWait):
 		}
 	}

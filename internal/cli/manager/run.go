@@ -66,12 +66,14 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/pkg/grouplang"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/lastrun"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
+	"github.com/mediactl/clustarr/pkg/library/librelay"
 	"github.com/mediactl/clustarr/pkg/library/queried"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/obs"
@@ -206,7 +208,12 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("manager: %w", err)
 	}
 
-	// 5. The bus.
+	// 5. The bus, and the S3 its object stores keep their bytes in
+	// (ADR-0029): the manager ensures their buckets, so it does not start
+	// without one.
+	if _, ok := s3blobs.FromEnv(); !ok {
+		return fmt.Errorf("manager: $%s is required: the object stores keep their bytes in S3 (ADR-0029)", s3blobs.EnvEndpoint)
+	}
 	bus, nc, err := busconn.Connect(o.NATSURL, "manager", busconn.WithHooks(obs.BusHooks()),
 		busconn.WithLogger(logging.FromContext(ctx)))
 	if err != nil {
@@ -242,6 +249,21 @@ func Run(ctx context.Context, o Options) error {
 		})); err != nil {
 			return fmt.Errorf("manager: add the NATS leader balancer: %w", err)
 		}
+	}
+	// The library's change feed, relayed to the bus for what runs outside
+	// the manager (the data service design's §5, phase 5); and the
+	// database's notification queue, whose backlog behind a stalled
+	// listener slows and then fails every library write.
+	if o.LibraryRelay {
+		relay := &librelay.Relay{Store: store, Positions: o.progress, Bus: bus, Source: "manager@" + version.String()}
+		if err := mgr.Add(k8s.LeaderOnly(relay.Start)); err != nil {
+			return fmt.Errorf("manager: add the library relay: %w", err)
+		}
+	}
+	if err := mgr.Add(k8s.LeaderOnly(func(ctx context.Context) error {
+		return readwrite.SampleNotifyQueue(ctx, store)
+	})); err != nil {
+		return fmt.Errorf("manager: add the notification queue's sampler: %w", err)
 	}
 	if err := mgr.Add(k8s.EveryReplica(func(ctx context.Context) error {
 		return groups.Run(ctx, bus.KV(events.BucketReleaseGroups))
@@ -499,6 +521,12 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 	if err := mgr.Add(objectStoreMaintenance(bus, mgr.GetClient(), o)); err != nil {
 		return nil, fmt.Errorf("manager: add the object-store maintenance loop: %w", err)
 	}
+	// The poster of the library to Plex (ADR-0027): the remediation step
+	// has the loop tell it of each pass that ended well.
+	plexPoster, err := newPlexPoster(mgr, o)
+	if err != nil {
+		return nil, err
+	}
 	type step struct {
 		name string
 		add  func() error
@@ -559,6 +587,9 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				// (ADR-0019 A3.3; A2's hand-off).
 				Dispatch: p.ledger, Inbox: p.inbox, DeliveryWakes: p.tasks.Wakes(), Book: p.book,
 				Artwork: p.artwork,
+				// The base status.artwork and status.overlay URLs name
+				// (ADR-0029 as amended 2026-12-02); "" names none.
+				ArtworkPublicURL: os.Getenv(s3blobs.EnvPublicURL),
 				// The search planner's (A4.2).
 				DonorBudget: p.budget, SearchLivePerMinute: o.SearchLivePerMinute,
 				Backlog:             p.backlog,
@@ -573,6 +604,7 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 				Triggers:            o.triggers,
 				RawSources:          o.rawSources,
 				Loop: func(r *remediation.Reconciler) {
+					tellPlexPoster(r, plexPoster)
 					if o.loopEnd != nil {
 						o.loopEnd.Loop(r)
 					}

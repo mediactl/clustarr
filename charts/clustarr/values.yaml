@@ -86,6 +86,16 @@ image:
   native:
     repository: mediactl/clustarr/native
     tag: ""
+  # The Live TV executor's: the clustarr image under a tag of its own, so a
+  # deploy that moves image.clustarr.tag for the manager or the ui does not
+  # roll the executor, whose roll cuts every stream being watched. Move it
+  # when app/livetv, pkg/iptv or what they link changed. Required once
+  # image.clustarr.tag is set (the chart refuses to render otherwise): the
+  # executor never follows the manager's image unasked. With neither set
+  # both run the chart's appVersion.
+  livetv:
+    repository: mediactl/clustarr
+    tag: ""
 imagePullSecrets: []
 
 # --------------------------------------------------------------------------
@@ -112,12 +122,14 @@ nats:
     jetstream:
       enabled: true
       fileStore:
-        # The default topology reserves 18.5 GiB per server at R3 (streams
-        # 9.8, KV buckets 1.7, object stores 7.0 -- pkg/events.Default);
         # JetStream refuses a stream whose MaxBytes the file store cannot
-        # reserve, so the store is sized above that. Changing the claim size
-        # of a running release needs the StatefulSet recreated with
-        # --cascade=orphan and the existing claims expanded.
+        # reserve, so the store is sized above what pkg/events.Default
+        # reserves per server at R3. The object stores reserve nothing here
+        # since ADR-0029 (their bytes are SeaweedFS's, their indexes
+        # unbounded KV buckets); 30Gi is what talos's claims were made at.
+        # Changing the claim size of a running release needs the
+        # StatefulSet recreated with --cascade=orphan and the existing
+        # claims expanded.
         maxSize: 30Gi
         pvc:
           size: 30Gi
@@ -174,6 +186,258 @@ nats:
         limits:
           cpu: "1"
           memory: 2Gi
+
+# --------------------------------------------------------------------------
+# Object storage (ADR-0029)
+# --------------------------------------------------------------------------
+# The object stores' bytes -- artwork, fingerprints, Live TV's playlists and
+# guides, fetched .nzb bodies -- are blobs in S3, one bucket per store; each
+# object's record is in a NATS KV bucket (<store>-index). Every process that
+# binds an object store (the manager, the ui, the agents, markers, the Live
+# TV executor) is given CLUSTARR_S3_ENDPOINT and the key pair; the manager
+# creates the buckets.
+#
+# Leave endpoint empty to use the bundled seaweedfs subchart's S3. Set it,
+# with existingSecret, to point at an S3 you run (and set
+# seaweedfs.enabled=false).
+objectStorage:
+  # http(s)://host:port of the S3 API, path-style.
+  endpoint: ""
+  # The Secret holding the access key pair, and its two keys. Empty with
+  # the bundled subchart: the Secret it generates
+  # (<release>-seaweedfs-s3-secret, kept across upgrades), its admin pair.
+  existingSecret: ""
+  accessKeyIDKey: admin_access_key_id
+  secretAccessKeyKey: admin_secret_access_key
+  # The ui only reads: it signs with these keys of the same Secret -- the
+  # bundled subchart's Read and List identity. Point them at the admin keys
+  # for an S3 with one key pair.
+  readOnly:
+    accessKeyIDKey: read_access_key_id
+    secretAccessKeyKey: read_secret_access_key
+  # The region requests are signed for; empty is us-east-1, which
+  # SeaweedFS accepts.
+  region: ""
+  # The scheme and host the artwork bucket is served under by its public
+  # route (ADR-0029 as amended 2026-12-02): every stored size of every
+  # image is in status as <publicURL>/clustarr-artwork/<key>, its size in
+  # its name, and the ui's pages and the Plex provider load those URLs.
+  # Empty puts none in status, and both keep using the ui's /art. Plex
+  # refuses an image URL that is not public: this is a host Plex and the
+  # browsers reach.
+  publicURL: ""
+  # The route that serves it: GET and HEAD under /clustarr-artwork/ to the
+  # bundled SeaweedFS's S3, nothing else (templates/artwork-httproute.yaml).
+  # The bucket reads anonymously (seaweedfs.filer.s3.createBuckets below);
+  # every other bucket and every write stays keyed.
+  publicRoute:
+    enabled: false
+    annotations: {}
+    parentRefs: []
+    #  - name: cilium
+    #    namespace: gateway
+    #    sectionName: https
+    hostnames: []
+    #  - art.k8s.example.com
+
+# SeaweedFS (github.com/seaweedfs/seaweedfs), only its S3 API is used:
+# three masters (Raft), three volume servers (the blobs, each on two of
+# them: replication 001) and three filers (each with its own leveldb, the
+# S3 gateway embedded), one of each per control-plane node. Everything else
+# the chart offers is off. A filer learns of a blob another filer took a
+# moment later, which a read waits out (pkg/events/objects, DefaultBlobWait).
+# Its pods take their placement literally under these values, as the nats
+# subchart's do: the control-plane node affinity and toleration, and
+# required hostname anti-affinity, so three replicas need three
+# control-plane nodes. A single-node cluster sets the three replicas to 1.
+seaweedfs:
+  enabled: true
+  global:
+    seaweedfs:
+      # The ClusterRole is the chart's master-migration hack; the pods talk
+      # to no Kubernetes API.
+      createClusterRole: false
+      automountServiceAccountToken: false
+      # Every blob on two volume servers: any one node can go.
+      enableReplication: true
+      replicationPlacement: "001"
+  master:
+    replicas: 3
+    # PodSecurity "restricted": weed runs as the image's seaweed user
+    # (1000) -- the chart starts it through sh, never the image's
+    # root-then-su-exec entrypoint -- and the claims are given to its group.
+    podSecurityContext:
+      enabled: true
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      enabled: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    # Small volumes, each bucket a collection of its own: four stores fill
+    # few of the volume servers' slots, and a vacuum rewrites little.
+    volumeSizeLimitMB: 256
+    config: |-
+      [master.volume_growth]
+      copy_1 = 1
+      copy_2 = 2
+      copy_3 = 1
+      copy_other = 1
+    data:
+      type: persistentVolumeClaim
+      size: 1Gi
+      storageClass: ""
+    logs:
+      type: ""
+    resources:
+      requests:
+        cpu: 10m
+        memory: 48Mi
+      limits:
+        memory: 192Mi
+    affinity: |
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+          - matchExpressions:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ template "seaweedfs.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: master
+          topologyKey: kubernetes.io/hostname
+    tolerations: |
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+  volume:
+    replicas: 3
+    # PodSecurity "restricted": weed runs as the image's seaweed user
+    # (1000) -- the chart starts it through sh, never the image's
+    # root-then-su-exec entrypoint -- and the claims are given to its group.
+    podSecurityContext:
+      enabled: true
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      enabled: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    # The needle index in leveldb, not memory.
+    index: leveldb
+    # maxVolumes x master.volumeSizeLimitMB is a server's ceiling: 10 GiB.
+    # Never 0 (the server's free disk), which on a control plane is the
+    # partition etcd lives on.
+    dataDirs:
+    - name: data
+      type: persistentVolumeClaim
+      size: 10Gi
+      storageClass: ""
+      maxVolumes: 40
+    resizeHook:
+      enabled: false
+    resources:
+      requests:
+        cpu: 25m
+        memory: 96Mi
+      limits:
+        memory: 384Mi
+    affinity: |
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+          - matchExpressions:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ template "seaweedfs.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: volume
+          topologyKey: kubernetes.io/hostname
+    tolerations: |
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+  filer:
+    replicas: 3
+    # PodSecurity "restricted": weed runs as the image's seaweed user
+    # (1000) -- the chart starts it through sh, never the image's
+    # root-then-su-exec entrypoint -- and the claims are given to its group.
+    podSecurityContext:
+      enabled: true
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      enabled: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    # Each filer's own leveldb (the default store), on its claim.
+    data:
+      type: persistentVolumeClaim
+      size: 1Gi
+      storageClass: ""
+    logs:
+      type: ""
+    s3:
+      enabled: true
+      enableAuth: true
+      # The artwork bucket reads anonymously -- GET and HEAD of an object,
+      # never a listing, never a write -- so its public route
+      # (objectStorage.publicRoute) needs no keys; every other bucket is
+      # keyed. Its hook Job runs at every install and upgrade.
+      createBuckets:
+      - name: clustarr-artwork
+        anonymousRead: true
+    resources:
+      requests:
+        cpu: 25m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
+    affinity: |
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+          - matchExpressions:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ template "seaweedfs.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: filer
+          topologyKey: kubernetes.io/hostname
+    tolerations: |
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
 
 # --------------------------------------------------------------------------
 # The library store (ADR-0024; design 2026-11-26)
@@ -276,6 +540,14 @@ postgres:
     # standby's slot may hold. local-path enforces no claim size, so
     # unbounded slot WAL would fill the node's filesystem.
     maxSlotWalKeepSize: 2GB
+    # idle_in_transaction_session_timeout: a session left idle inside an
+    # open transaction is ended after this. An open transaction anywhere
+    # holds back the cleanup of every row written since, and each library
+    # write updates its kind's one head row, so a forgotten session made
+    # those writes slower with every write (measured 2026-12-03: 338 to 832
+    # us over 15,000). Nothing of clustarr's idles in a transaction; "0"
+    # turns the bound off.
+    idleInTransactionSessionTimeout: 5min
     # postgresql.parameters, verbatim.
     parameters: {}
     # The Cluster's own affinity -- CNPG's spec.affinity, verbatim
@@ -649,6 +921,21 @@ manager:
   # publishes nothing. With cluster-plex's CPU pool on, set it to
   # <release namespace>/clustarr-intel-work.
   intelWorkLease: ""
+  # The library is posted to Plex (ADR-0027): the manager posts each file
+  # (its path, its video, audio and subtitle tracks, its markers, the
+  # subtitle files beside it, and the items it is on) and each item's
+  # ratings and refreshes to cluster-plex's /api/v1/library routes as the
+  # loop's passes over them end, in place of cluster-plex reading clustarr's
+  # Movies, Series, Episodes and MediaFiles. Off by default: it is turned on
+  # together with cluster-plex.plex.clustarr.source: push, in one release
+  # (the chart refuses one without the other). url names another Plex
+  # deployment's API (default: the subchart's workers Service on 8080), and
+  # tokenSecret the Secret in the release's namespace holding the Plex token
+  # it checks under "token" (default: cluster-plex.plex.clustarr.tokenSecret).
+  plexLibrary:
+    enabled: false
+    url: ""
+    tokenSecret: ""
   # The memory limit a download engine pod gets when its DownloadClient's
   # spec.resources sets none (--engine-memory-limit-torrent/-usenet); the
   # engine's Go memory limit is 90% of it, and it requests 512Mi (or the limit,
@@ -713,25 +1000,49 @@ manager:
   # automemlimit: "0.8"
   # goMemLimit: 1GiB
   watchReleaseNamespace: false
+  # libraryRelay relays the library store's change feed to the bus
+  # (--library-relay): the leader publishes each library change to the
+  # CLUSTARR_LIBRARY stream (clustarr.library.<kind>) for consumers outside
+  # the manager. false publishes nothing.
+  libraryRelay: true
   # Placement profile (placement.profiles), used only with placement.enabled.
   placement: controlPlane
   nodeSelector: {}
   tolerations: []
   affinity: {}
 
-# Live TV (spec 2026-10-07): the manager runs the IPTVProvider and IPTVChannel
-# controllers and an HDHomeRun tuner that cluster-plex adds to Plex as DVRs.
+# Live TV (spec 2026-10-07; ADR-0025 part 8): the manager runs the
+# IPTVProvider, IPTVChannel and lineup controllers, and the Live TV executor
+# (cmd/livetv, one pod) runs the HDHomeRun tuner that cluster-plex adds to
+# Plex as DVRs.
 livetv:
-  # false renders --livetv-bind-address=0: no tuner, Service or policy.
+  # false renders --livetv-bind-address=0 on the manager and no executor,
+  # Service or policy.
   enabled: true
-  # The tuner's port in the manager pod; the <release>-livetv Service maps
-  # port 80 to it. Plex is given each block at /hdhr/<deviceID> on the
+  # The tuner's port in the executor's pod; the <release>-livetv Service
+  # maps port 80 to it. Plex is given each block at /hdhr/<deviceID> on the
   # Service (status.blocks[].uri).
   port: 5004
+  # The executor's resources: a first guess, to be set from measurements
+  # (the executor design, E2). It holds the stream buffers (about 128Mi) and
+  # the renders that were the manager's; no CPU limit, since a throttled
+  # relay stalls every stream it carries.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
+  # Placement profile (placement.profiles), used only with
+  # placement.enabled: the workers', since it relays every stream.
+  placement: workers
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
   networkPolicy:
-    # A NetworkPolicy on the manager pod that admits the tuner port only from
-    # allowFrom, and keeps every other manager port open. false for a CNI
-    # that enforces no policies.
+    # A NetworkPolicy on the executor's pod that admits the tuner port only
+    # from allowFrom, and keeps its metrics port open. false for a CNI that
+    # enforces no policies.
     enabled: true
     # Peers allowed to reach the tuner port (NetworkPolicyPeer list).
     # Default: cluster-plex's Plex pods, in whichever namespace Plex runs.
@@ -951,6 +1262,11 @@ ui:
   # and never be exposed directly (amendment §A3.5).
   auth:
     mode: anonymous
+  # The web app's service worker (--service-worker): static files and
+  # artwork from the browser's cache, and a page's last copy when the ui
+  # cannot be reached. false retires it: /sw.js then unregisters the worker
+  # a browser holds and deletes its caches, at that browser's next page.
+  serviceWorker: true
   # automemlimit is the share of resources.limits.memory the ui takes as
   # its Go memory limit (AUTOMEMLIMIT, in place of 0.9). A large library's
   # ui rests at whatever the share allows; a lower share trades some

@@ -29,7 +29,9 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -39,9 +41,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
 	"github.com/mediactl/clustarr/app/dataservice"
 	"github.com/mediactl/clustarr/app/grab/controller/downloadclient"
+	idxclients "github.com/mediactl/clustarr/app/indexer/clients"
 	livetvmanager "github.com/mediactl/clustarr/app/livetv/manager"
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/app/remediation/childsync"
@@ -65,6 +69,10 @@ import (
 // LeaderElectionID is the one lease every reconciler runs under (spec §3.11):
 // the six <svc>.clustarr.io leases became this one.
 const LeaderElectionID = "manager.clustarr.io"
+
+// DefaultPlexTokenSecret is the Secret cluster-plex keeps the server's
+// plex.tv account token in (its chart's plex.clustarr.tokenSecret).
+const DefaultPlexTokenSecret = "plex-token"
 
 // DefaultFacadeAPIKeySecret is the Torznab facade's API-key Secret the
 // manager creates when absent: the index agent's default name, so an
@@ -130,6 +138,14 @@ type Options struct {
 	// publishes nothing.
 	IntelWorkLease types.NamespacedName
 
+	// PlexLibraryURL is --plex-library-url: the API of the Plex deployment
+	// the manager posts the library to (ADR-0027; cluster-plex's
+	// /api/v1/library routes under its plex.clustarr.source: push). Empty
+	// posts nothing. PlexTokenSecret is --plex-token-secret: the Secret in
+	// --namespace whose "token" key is the Plex token the receiver checks.
+	PlexLibraryURL  string
+	PlexTokenSecret string
+
 	CardigannDefinitionsDir string
 	CardigannBundled        bool
 	TraktBaseURL            string
@@ -161,6 +177,11 @@ type Options struct {
 	// durables' leaders over the NATS servers by measured load
 	// (natsbus.Bus.BalanceLeaders); single-node NATS has none to spread.
 	BalanceNATSLeaders bool
+	// LibraryRelay relays the library store's change feed to the bus
+	// (--library-relay, on by default; librelay): the leader publishes each
+	// library change to events.StreamLibrary for what runs outside the
+	// manager. Off, nothing is published and the stream stays empty.
+	LibraryRelay bool
 
 	Autoscale                  bool
 	ExternalMetricsBindAddress string
@@ -226,6 +247,7 @@ func DefaultOptions() Options {
 	o.GraftConcurrency = graftplan.DefaultConcurrency
 	o.CardigannBundled = true
 	o.FacadeAPIKeySecret = DefaultFacadeAPIKeySecret
+	o.PlexTokenSecret = DefaultPlexTokenSecret
 	o.RemediationConcurrency = remediation.DefaultConcurrency
 	o.RemediationBulkWritesPerSecond = remediation.DefaultBulkWritesPerSecond
 	o.AuditPeriod = remediation.DefaultAuditPeriod
@@ -234,6 +256,7 @@ func DefaultOptions() Options {
 	o.RemediationIOWorkers = remediation.DefaultIOWorkers
 	o.SearchLivePerMinute = records.DefaultRates()[records.PaceSearch]
 	o.BalanceNATSLeaders = true
+	o.LibraryRelay = true
 	o.Autoscale = true
 	o.ExternalMetricsBindAddress, o.ExternalMetricsService, o.ExternalMetricsSecret = ":6443", "external-metrics", "external-metrics-tls"
 	o.LiveTVBindAddress, o.LiveTVService = ":5004", "livetv"
@@ -369,7 +392,27 @@ func managerOptions(o Options) ctrl.Options {
 	opts := o.ManagerOptions(LeaderElectionID, o.LeaderElect)
 	opts.Client.FieldOwner = string(k8s.DefaultFieldOwner)
 	opts.Client.Cache = &client.CacheOptions{DisableFor: append([]client.Object{&corev1.Secret{}, &corev1.ConfigMap{}}, libraryKinds...)}
-	opts.Cache.ByObject = map[client.Object]cache.ByObject{&batchv1.Job{}: pool.PoolJobCache(o.Namespace)}
+	opts.Cache.ByObject = map[client.Object]cache.ByObject{
+		&batchv1.Job{}: pool.PoolJobCache(o.Namespace),
+		// 4.9 of the 5.7 MB of talos's 750 definitions is spec.yaml, which
+		// the manager reads through its API reader alone.
+		&indexv1alpha1.IndexerDefinition{}: {Transform: func(obj any) (any, error) {
+			obj, err := k8s.CacheTransform(obj)
+			if err != nil {
+				return obj, err
+			}
+			return idxclients.StripDefinitionYAML(obj)
+		}},
+	}
+	if o.LiveTVBindAddress != k8s.DisabledBindAddress && o.LiveTVService != "" {
+		// The provider controller reads whether the Live TV executor is
+		// reachable from the livetv Service's EndpointSlices (ADR-0025 part
+		// 8): those slices alone are cached, never the cluster's.
+		opts.Cache.ByObject[&discoveryv1.EndpointSlice{}] = cache.ByObject{
+			Namespaces: map[string]cache.Config{o.Namespace: {}},
+			Label:      labels.SelectorFromSet(labels.Set{discoveryv1.LabelServiceName: o.LiveTVService}),
+		}
+	}
 	if o.SkipNameValidation {
 		opts.Controller.SkipNameValidation = new(true)
 	}
@@ -386,8 +429,12 @@ func libraryOptions(o Options, store *library.Store) (ctrl.Options, error) {
 	return opts, err
 }
 
-// DefaultLibraryCacheBytes is --library-cache-bytes' default: 64 MiB.
-const DefaultLibraryCacheBytes = 64 << 20
+// DefaultLibraryCacheBytes is --library-cache-bytes' default: 32 MiB. The
+// cache compresses what it holds (about 5x) and counts each entry's own
+// cost, so 32 MiB holds about half of talos's library (some 35,000
+// objects) where 64 MiB of uncompressed JSON held about 20,000 and cost
+// about 71 MiB of heap (2026-12-02).
+const DefaultLibraryCacheBytes = 32 << 20
 
 // queriedOptions is libraryOptions and the manager client's Query (the
 // ADR-0025 batch, E4): its reads of the library kinds go to the store,

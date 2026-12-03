@@ -61,6 +61,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.ArtworkEntryApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ArtworkOverride"):
 		return &catalogv1alpha1.ArtworkOverrideApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ArtworkRendition"):
+		return &catalogv1alpha1.ArtworkRenditionApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("Audiobook"):
 		return &catalogv1alpha1.AudiobookApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("AudiobookAddOptions"):

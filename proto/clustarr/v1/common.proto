@@ -112,6 +112,19 @@ message Artwork {
   string digest = 4;
   int64 size_bytes = 5;
   google.protobuf.Timestamp updated_at = 6;
+  // renditions are the sizes the image is stored at in the object store
+  // and their URLs (ADR-0029 as amended 2026-12-02).
+  repeated ArtworkRendition renditions = 7;
+}
+
+// ArtworkRendition is one size an image is stored at: its variant
+// ("original", "original-w342", "overlay", ...), its size in pixels and the
+// URL it is served at.
+message ArtworkRendition {
+  string variant = 1;
+  int32 width = 2;
+  int32 height = 3;
+  string url = 4;
 }
 
 // SeasonSearchRequest names the search a person asked for that a season
@@ -520,6 +533,8 @@ message OverlayEntry {
   string digest = 2;
   string rendered_from = 3;
   google.protobuf.Timestamp updated_at = 4;
+  // renditions are the sizes the overlay is stored at and their URLs.
+  repeated ArtworkRendition renditions = 5;
 }
 
 // SeasonArtworkOverride is an image a person chose for one season, or for
