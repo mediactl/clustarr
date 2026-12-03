@@ -26,7 +26,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/card"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // ImportLists renders the Import Lists page (amendment §A3.4, Task G3-4):
@@ -46,7 +45,7 @@ import (
 // 2026-09-24), not on the Settings page.
 const importListsReturnPath = "/import-lists"
 
-templ ImportLists(entries []projection.ImportListEntry) {
+templ ImportLists(entries []ImportListEntry) {
 	@Layout("Import Lists") {
 		<div data-page-header class="mb-(--lead-gap) flex items-end justify-between gap-4">
 			<h1>Import Lists</h1>
@@ -79,7 +78,7 @@ templ ImportLists(entries []projection.ImportListEntry) {
 // /events/import-lists renders into each SSE event's data, so the initial
 // page render and every live update produce byte-for-byte the same markup
 // for #import-lists-rows's contents.
-templ ImportListRows(entries []projection.ImportListEntry) {
+templ ImportListRows(entries []ImportListEntry) {
 	if len(entries) == 0 {
 		@settingsEmpty("No import lists configured.")
 	}
@@ -98,7 +97,7 @@ templ ImportListRows(entries []projection.ImportListEntry) {
 // data-next-sync and data-auth-state (ruling R8): the UI tests assert on
 // these attributes, not on visible copy, so a wording change does not break
 // a test and a markup change does not pass one.
-templ importListRow(e projection.ImportListEntry) {
+templ importListRow(e ImportListEntry) {
 	@settingsCard(e.Ref.Name, templ.Attributes{
 		"data-list":       importListRef(e),
 		"data-enabled":    fmt.Sprintf("%t", e.Enabled),
@@ -173,7 +172,7 @@ templ importListRow(e projection.ImportListEntry) {
 }
 
 // importListSwitch is a list's Enabled switch, in its card's header.
-templ importListSwitch(e projection.ImportListEntry) {
+templ importListSwitch(e ImportListEntry) {
 	@switchcomp.Switch(switchcomp.Props{
 		Checked: &e.Enabled,
 		Attributes: templ.Attributes{
@@ -188,7 +187,7 @@ templ importListSwitch(e projection.ImportListEntry) {
 	})
 }
 
-func importListNS(e projection.ImportListEntry) string {
+func importListNS(e ImportListEntry) string {
 	if e.Ref.Namespace == "" {
 		return "-"
 	}
@@ -198,11 +197,11 @@ func importListNS(e projection.ImportListEntry) string {
 // importListDetails is a list's description, one gray line: its provider,
 // its sync level and the kinds it adds (2026-11-28: the badges, "enabled"
 // among them, were chrome; the switch says whether it is on).
-templ importListDetails(e projection.ImportListEntry) {
+templ importListDetails(e ImportListEntry) {
 	<span data-list-meta>{ importListMeta(e) }</span>
 }
 
-func importListMeta(e projection.ImportListEntry) string {
+func importListMeta(e ImportListEntry) string {
 	parts := []string{humanize(e.SourceType)}
 	if e.SyncLevel != "" {
 		parts = append(parts, humanize(e.SyncLevel))
@@ -239,14 +238,14 @@ func nextSyncLabel(t *time.Time) string {
 // importListRef renders an ImportListEntry's namespace/name for its
 // data-list attribute, mirroring projection.LibraryItem.Ref.String() used on
 // the Library page's own rows.
-func importListRef(e projection.ImportListEntry) string {
+func importListRef(e ImportListEntry) string {
 	return fmt.Sprintf("%s/%s", e.Ref.Namespace, e.Ref.Name)
 }
 
 // importListAuthState reads e.Auth.State, or "" when no auth flow is
 // tracked at all -- distinct from the CRD's own explicit "none" state, which
 // a real object may set once a flow has completed.
-func importListAuthState(e projection.ImportListEntry) string {
+func importListAuthState(e ImportListEntry) string {
 	if e.Auth == nil {
 		return ""
 	}

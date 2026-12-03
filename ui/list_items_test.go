@@ -23,17 +23,16 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The unmatched rows and the download clients are shadcn-templ items like
@@ -56,20 +55,10 @@ func TestDownloadRowsAreItems(t *testing.T) {
 		Status:     downloadv1.DownloadClientStatus{Active: 2, Queued: 1, Seeding: 3, FreeBytes: 1 << 30},
 	}
 	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d, c).Build()
-	proj := projection.New(dataOf(t, reader, "default"), "default", time.Hour)
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
-	go func() { _ = proj.Run(ctx) }()
-	var rows []projection.DownloadRow
-	require.Eventually(t, func() bool { rows = proj.Downloads(ctx); return len(rows) > 0 }, 5*time.Second, 5*time.Millisecond)
 	// The progress bar's percent is the transfer's clustarr-progress
 	// telemetry, not a field of the entry.
 	srv := ui.NewServer(t.Context(), withData(t, ui.Options{
-		Dashboard: func(context.Context) projection.Dashboard {
-			var dash projection.Dashboard
-			dash.Downloads.Active = projection.DownloadList{Rows: rows, Total: len(rows)}
-			return dash
-		},
+		Namespace: "default",
 		TransferProgress: func(_ context.Context, uid string) (schema.DownloadProgress, bool, error) {
 			return schema.DownloadProgress{PercentMilli: 55000}, uid == "arrival-uid", nil
 		},
@@ -90,12 +79,14 @@ func TestDownloadRowsAreItems(t *testing.T) {
 }
 
 func TestUnmatchedRowsAreItems(t *testing.T) {
-	srv := ui.NewServer(t.Context(), ui.Options{Unmatched: func(context.Context) []projection.UnmatchedEntry {
-		return []projection.UnmatchedEntry{{
-			ScanRef: projection.Ref{Namespace: "default", Name: "scan"}, RootFolder: "movies",
-			Path: "Unknown (2019)/file.mkv", Reason: "no_match", Candidates: []string{"Unknown", "The Unknown"},
-		}}
-	}})
+	scan := &catalogv1.LibraryScan{
+		ObjectMeta: metav1.ObjectMeta{Name: "scan", Namespace: "default"},
+		Spec:       catalogv1.LibraryScanSpec{RootFolderRef: "movies"},
+		Status: catalogv1.LibraryScanStatus{Unmatched: []catalogv1.UnmatchedFile{{
+			Path: "Unknown (2019)/file.mkv", Reason: "no_match", Candidates: []string{"Unknown", "The Unknown"}, SeenAt: metav1.Now(),
+		}}},
+	}
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "default"}, libraryClient(t, scan), "default"))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/unmatched", nil))
 	require.Equal(t, http.StatusOK, rec.Code)

@@ -48,8 +48,6 @@ func arrival(t *testing.T) *catalogv1.Movie {
 // embedded static files beside htmx and the SSE extension.
 func TestLiveStreamsMorphTheirRows(t *testing.T) {
 	opts := libraryOpts(t, "default", arrival(t))
-	opts.Unmatched = func(context.Context) []projection.UnmatchedEntry { return nil }
-	opts.ImportLists = func(context.Context) []projection.ImportListEntry { return nil }
 	srv := ui.NewServer(t.Context(), opts)
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()

@@ -20,13 +20,3 @@ package projection
 // Rounds is how many rounds p has completed, for the tests of when a round
 // runs.
 func Rounds(p *Projection) int64 { return p.rounds.Load() }
-
-// Built is the rounds p's grab rows and dashboard were last built for, 0
-// for never.
-func Built(p *Projection) (rows, dashboard int64) {
-	p.dashMu.Lock()
-	defer p.dashMu.Unlock()
-	p.rowsMu.Lock()
-	defer p.rowsMu.Unlock()
-	return p.rowsRound, p.dashRound
-}

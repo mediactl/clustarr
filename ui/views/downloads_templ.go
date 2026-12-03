@@ -76,14 +76,14 @@ import (
 // read it off its owner (ADR-0019 §6.12), and the transfer's 1 Hz
 // telemetry from clustarr-progress when the engine has published any.
 type DownloadView struct {
-	Row      projection.DownloadRow
+	Row      DownloadRow
 	Progress *schema.DownloadProgress
 }
 
 // DownloadImport renders an entry's import records: the inspect's files
 // with every rejection, and what the execute placed or why it refused,
 // each a card holding a table (shadcn-templ's, since 2026-11-04).
-func DownloadImport(r projection.DownloadRow, inspect, execute *schema.ImportRecord) templ.Component {
+func DownloadImport(r DownloadRow, inspect, execute *schema.ImportRecord) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1092,7 +1092,7 @@ func clientStat(label, value string) templ.Component {
 }
 
 // downloadTitle is the entry's release title, else its id.
-func downloadTitle(r projection.DownloadRow) string {
+func downloadTitle(r DownloadRow) string {
 	if r.Entry.GetTitle() != "" {
 		return r.Entry.GetTitle()
 	}
@@ -1100,17 +1100,17 @@ func downloadTitle(r projection.DownloadRow) string {
 }
 
 // ownerURL is the owner's library page.
-func ownerURL(r projection.DownloadRow) string {
+func ownerURL(r DownloadRow) string {
 	return "/library/" + r.Owner.Namespace + "/" + string(r.OwnerKind) + "/" + r.Owner.Name
 }
 
 // downloadURL is one of an entry's routes under /downloads.
-func downloadURL(r projection.DownloadRow, action string) string {
+func downloadURL(r DownloadRow, action string) string {
 	return "/downloads/" + r.Owner.Namespace + "/" + string(r.OwnerKind) + "/" + r.Owner.Name + "/" + r.Entry.GetId() + "/" + action
 }
 
 // downloadActionAttrs are a posting entry action's htmx attributes.
-func downloadActionAttrs(r projection.DownloadRow, action, label, vals string) templ.Attributes {
+func downloadActionAttrs(r DownloadRow, action, label, vals string) templ.Attributes {
 	attrs := templ.Attributes{
 		"data-download-action": action,
 		"aria-label":           label,

@@ -29,9 +29,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/components/chart"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/prom"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -266,8 +266,14 @@ const chartsTimeout = 15 * time.Second
 // handleDashboard is the page, its cards on the tabs and pages the URL
 // names, as the pollers ask (a page link's fallback without JavaScript).
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	summary, err := s.dashboardSummary(r.Context(), r)
+	if err != nil {
+		// The page still draws, its lists empty, and the summary poller
+		// fills it in once the service answers.
+		activityLog(r.Context(), "the dashboard", err)
+	}
 	v := views.DashboardView{
-		Summary: s.dashboardSummary(r.Context(), r),
+		Summary: summary,
 		Charts:  s.dashboardCharts(r.Context(), dashRangeNamed(r.URL.Query().Get("range"))),
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -280,7 +286,12 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 // the tab, and each running list on the page, the poller says it shows
 // (tab-<section>, page-<list>, ui/static/dashboard.js).
 func (s *Server) handleDashboardSummary(w http.ResponseWriter, r *http.Request) {
-	v := s.dashboardSummary(r.Context(), r)
+	v, err := s.dashboardSummary(r.Context(), r)
+	if err != nil {
+		activityLog(r.Context(), "the dashboard's summary", err)
+		http.Error(w, "The dashboard could not be read; try again shortly.", http.StatusServiceUnavailable)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.DashboardSummary(v).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render dashboard summary", "err", err)
@@ -313,50 +324,58 @@ func (s *Server) handleDashboardCharts(w http.ResponseWriter, r *http.Request) {
 // then "reduce the max rows ... to 4" so the cards fit beside their charts).
 const listPerPage = 4
 
-// dashboardSummary is the projection's dashboard on the tabs and the
-// lists' pages r asks for (tab-<section>, page-<list>): every list cut to
-// its page, and the active downloads on theirs with their transfer
-// telemetry.
-func (s *Server) dashboardSummary(ctx context.Context, r *http.Request) views.DashboardSummaryView {
-	var d projection.Dashboard
-	if s.opts.Dashboard != nil {
-		d = s.opts.Dashboard(ctx)
-	}
+// dashboardSummary is the data service's dashboard on the tabs and the
+// lists' pages r asks for (tab-<section>, page-<list>): each running,
+// queued and failed list its page (listPerPage rows) and total, the other
+// lists their totals, and the active downloads on their page with their
+// transfer telemetry.
+func (s *Server) dashboardSummary(ctx context.Context, r *http.Request) (views.DashboardSummaryView, error) {
 	q := r.URL.Query()
-	v := views.DashboardSummaryView{Summary: d, Tabs: map[string]string{}, Pages: map[string]views.ListPage{}}
+	v := views.DashboardSummaryView{Tabs: map[string]string{}, Pages: map[string]views.ListPage{}}
 	for _, section := range []string{"downloads", "transcodes"} {
 		v.Tabs[section] = q.Get("tab-" + section)
 	}
-	pageNum := func(list string) int {
-		n, _ := strconv.Atoi(q.Get("page-" + list))
+	page := func(key string) int {
+		n, _ := strconv.Atoi(q.Get("page-" + key))
 		return n
 	}
-	var active []projection.DownloadRow
-	active, v.Pages["downloads-running"] = pageOf(d.Downloads.Active.Rows, pageNum("downloads-running"))
-	v.Active = s.downloadViews(ctx, active)
-	dl, tc := &v.Summary.Downloads, &v.Summary.Transcodes
-	dl.Pending.Rows, v.Pages["downloads-queued"] = pageOf(d.Downloads.Pending.Rows, pageNum("downloads-queued"))
-	dl.Failed.Rows, v.Pages["downloads-failed"] = pageOf(d.Downloads.Failed.Rows, pageNum("downloads-failed"))
-	tc.Running.Rows, v.Pages["transcodes-running"] = pageOf(d.Transcodes.Running.Rows, pageNum("transcodes-running"))
-	tc.Pending.Rows, v.Pages["transcodes-pending"] = pageOf(d.Transcodes.Pending.Rows, pageNum("transcodes-pending"))
-	tc.Failed.Rows, v.Pages["transcodes-failed"] = pageOf(d.Transcodes.Failed.Rows, pageNum("transcodes-failed"))
-	tc.Skipped.Rows, v.Pages["transcodes-skipped"] = pageOf(d.Transcodes.Skipped.Rows, pageNum("transcodes-skipped"))
-	return v
-}
-
-// pageOf is page n (from 1, clamped to the pages there are) of rows,
-// listPerPage to a page.
-func pageOf[T any](rows []T, n int) ([]T, views.ListPage) {
-	return pageOfSize(rows, n, listPerPage)
-}
-
-// pageOfSize is page n (from 1, clamped to the pages there are) of rows,
-// per to a page.
-func pageOfSize[T any](rows []T, n, per int) ([]T, views.ListPage) {
-	pages := max(1, (len(rows)+per-1)/per)
-	n = min(max(n, 1), pages)
-	from := (n - 1) * per
-	return rows[from:min(from+per, len(rows))], views.ListPage{Page: n, Pages: pages}
+	got, err := s.askActivity(ctx, page, []activityAsk{
+		{pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_ACTIVE, "downloads-running", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_PENDING, "downloads-queued", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_FAILED, "downloads-failed", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_RUNNING, "transcodes-running", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_PENDING, "transcodes-pending", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_FAILED, "transcodes-failed", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_SKIPPED, "transcodes-skipped", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SEARCHING, "", 0},
+		{pb.ActivityList_ACTIVITY_LIST_SUBTITLES_WANTED, "", 0},
+		{pb.ActivityList_ACTIVITY_LIST_SUBTITLES_FAILED, "", 0},
+		{pb.ActivityList_ACTIVITY_LIST_MARKERS_PENDING, "", 0},
+		{pb.ActivityList_ACTIVITY_LIST_MARKERS_FOUND, "", 0},
+		{pb.ActivityList_ACTIVITY_LIST_MARKERS_ERROR, "", 0},
+	})
+	v.Pages = got.paged
+	if err != nil {
+		return v, err
+	}
+	ns := s.opts.Namespace
+	d := &v.Summary
+	d.Downloads.Active = s.downloadRowsOf(got.page(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_ACTIVE))
+	d.Downloads.Pending = s.downloadRowsOf(got.page(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_PENDING))
+	d.Downloads.Failed = s.downloadRowsOf(got.page(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_FAILED))
+	d.Transcodes.Running = views.TranscodeListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_RUNNING))
+	d.Transcodes.Pending = views.TranscodeListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_PENDING))
+	d.Transcodes.Failed = views.TranscodeListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_FAILED))
+	d.Transcodes.Skipped = views.TranscodeListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_SKIPPED))
+	d.Subtitles.Searching = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SEARCHING))
+	d.Subtitles.Wanted = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_WANTED))
+	d.Subtitles.Failed = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_FAILED))
+	d.Markers.Pending = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_MARKERS_PENDING))
+	d.Markers.Found = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_MARKERS_FOUND))
+	d.Markers.Error = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_MARKERS_ERROR))
+	s.withTranscodeProgress(ctx, d.Transcodes.Running.Rows)
+	v.Active = s.downloadViews(ctx, d.Downloads.Active.Rows)
+	return v, nil
 }
 
 // dashboardCharts queries every panel over rg, all at once.

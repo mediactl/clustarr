@@ -36,11 +36,9 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -55,8 +53,8 @@ func grabEntry(id string, phase commonv1.DownloadPhase) catalogv1.DownloadEntry 
 
 // grabRow is the Downloads-page row of a grab entry with id in phase, held
 // by a Movie of the same name.
-func grabRow(id string, phase commonv1.DownloadPhase) projection.DownloadRow {
-	return projection.DownloadRow{
+func grabRow(id string, phase commonv1.DownloadPhase) views.DownloadRow {
+	return views.DownloadRow{
 		Owner:     schema.ItemRef{Kind: "Movie", Ref: schema.Ref{Namespace: "default", Name: id, UID: id + "-owner"}},
 		OwnerKind: mediakind.Movie,
 		Entry:     pbGrab(grabEntry(id, phase)),
@@ -147,7 +145,7 @@ func TestAllElevenDownloadPhasesRenderWithoutPanicking(t *testing.T) {
 // with every other field at its zero value, and no telemetry exists for it.
 // The row must render, not panic and not error.
 func TestDownloadRowRendersTheZeroValueStatusWithoutError(t *testing.T) {
-	d := views.DownloadView{Row: projection.DownloadRow{
+	d := views.DownloadView{Row: views.DownloadRow{
 		OwnerKind: mediakind.Movie,
 		// The entry is deliberately the zero value but for its id.
 		Entry: pbGrab(catalogv1.DownloadEntry{ID: "unclaimed"}),
@@ -224,12 +222,9 @@ func TestDownloadsPageRendersWithoutACluster(t *testing.T) {
 // files"): a pack's popover names every episode its entry covers, in
 // order, whatever order the entry holds them in.
 func TestAPacksPopoverListsItsExpectedFilesInOrder(t *testing.T) {
-	row := grabRow("pack", commonv1.DownloadPhaseQueued)
-	row.OwnerKind = mediakind.Series
-	row.Entry.Episodes = []*pb.EpisodeNumber{{Season: 2, Number: 10}, {Season: 2, Number: 1}, {Season: 1, Number: 12}}
-	var d projection.Dashboard
-	d.Downloads.Pending = projection.DownloadList{Rows: []projection.DownloadRow{row}, Total: 1}
-	srv := ui.NewServer(t.Context(), ui.Options{Dashboard: func(context.Context) projection.Dashboard { return d }})
+	pack := grabEntry("pack", commonv1.DownloadPhaseQueued)
+	pack.Episodes = []catalogv1.EpisodeNumber{{Season: 2, Number: 10}, {Season: 2, Number: 1}, {Season: 1, Number: 12}}
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "default"}, libraryClient(t, actSeries("default", "pack-show", pack)), "default"))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/activity/downloads?tab=queued", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -241,14 +236,13 @@ func TestAPacksPopoverListsItsExpectedFilesInOrder(t *testing.T) {
 	require.Greater(t, at("S02E10"), at("S02E01"))
 }
 
-// TestDownloadsPageListsTheProjectionsRows proves the handler wiring end to
-// end: the grab rows come from the projection (Options.Dashboard), the
-// running one on the Running tab, a failed one on the Failed tab.
-func TestDownloadsPageListsTheProjectionsRows(t *testing.T) {
-	var d projection.Dashboard
-	d.Downloads.Active = projection.DownloadList{Rows: []projection.DownloadRow{grabRow("arrival", commonv1.DownloadPhaseDownloading)}, Total: 1}
-	d.Downloads.Failed = projection.DownloadList{Rows: []projection.DownloadRow{grabRow("heat", commonv1.DownloadPhaseFailed)}, Total: 1}
-	srv := ui.NewServer(t.Context(), ui.Options{Dashboard: func(context.Context) projection.Dashboard { return d }})
+// TestDownloadsPageListsTheServicesRows proves the handler wiring end to
+// end: the grab rows come from the data service, the running one on the
+// Running tab, a failed one on the Failed tab.
+func TestDownloadsPageListsTheServicesRows(t *testing.T) {
+	arrival := grabbingMovie("arrival", grabEntry("arrival", commonv1.DownloadPhaseDownloading))
+	heat := grabbingMovie("heat", grabEntry("heat", commonv1.DownloadPhaseFailed))
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "default"}, libraryClient(t, arrival, heat), "default"))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/activity/downloads", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -350,4 +344,30 @@ func TestDownloadsPageShowsATorrentClientsProxy(t *testing.T) {
 
 	c.Spec.Torrent.Proxy.UDP = &udpOff
 	require.Contains(t, renderClients(t, c), "via SOCKS5 10.64.0.1:1080<")
+}
+
+// A grab's import page finds its row by asking the data service for that
+// one grab (ActivityService.GetDownload): the item holding it, the grab by
+// its id; what the service has no such grab for, and a namespace that is
+// not the service's, is a 404.
+func TestADownloadsImportPageFindsItsGrabThroughTheService(t *testing.T) {
+	arrival := grabbingMovie("arrival", grabEntry("arrival", commonv1.DownloadPhaseCompleted))
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "default"}, libraryClient(t, arrival), "default"))
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/downloads/default/movie/arrival/arrival/import", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), "Example Release")
+	require.Contains(t, rec.Body.String(), `href="/library/default/movie/arrival"`)
+
+	for _, path := range []string{
+		"/downloads/default/movie/arrival/nope/import",
+		"/downloads/default/movie/ghost/arrival/import",
+		"/downloads/other/movie/arrival/arrival/import",
+		"/downloads/default/podcast/arrival/arrival/import",
+	} {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusNotFound, rec.Code, path)
+	}
 }

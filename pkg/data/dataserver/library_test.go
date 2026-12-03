@@ -238,3 +238,76 @@ func TestTheBooksTabCardsAuthorsAndStandaloneBooks(t *testing.T) {
 	assert.Equal(t, pb.MediaKind_MEDIA_KIND_BOOK, resp.GetCards()[0].GetKind())
 	assert.Equal(t, pb.MediaKind_MEDIA_KIND_AUTHOR, resp.GetCards()[1].GetKind())
 }
+
+// An item's pages, a bulk edit and a collection read items by name, with
+// everything their cards know; the library root counts each tab; Add New
+// asks which ids are held.
+func TestItemsAreReadByNameCountedAndLookedUp(t *testing.T) {
+	r := newRig(t, false, "", "")
+	r.film("heat", "Heat", 1995, true, catalogv1.MoviePhaseTranscoded, 30_000_000_000, "hevc")
+	r.film("alien", "Alien", 1979, true, catalogv1.MoviePhaseCutoffUnmet, 10_000_000_000, "h264")
+	r.film("ronin", "Ronin", 1998, true, catalogv1.MoviePhaseWanted, 0, "")
+	ctx := t.Context()
+	movie := func(name string) *pb.LibraryItemRef {
+		return &pb.LibraryItemRef{Kind: pb.MediaKind_MEDIA_KIND_MOVIE, Name: name}
+	}
+
+	got, err := r.c.Library.GetLibraryItems(ctx, &pb.GetLibraryItemsRequest{Items: []*pb.LibraryItemRef{movie("ronin"), movie("nope"), movie("heat")}})
+	require.NoError(t, err)
+	require.Len(t, got.GetItems(), 2, "a name the library does not hold is left out")
+	assert.Equal(t, "ronin", got.GetItems()[0].GetName())
+	heat := got.GetItems()[1]
+	assert.Equal(t, "Heat", heat.GetTitle())
+	assert.EqualValues(t, 30_000_000_000, heat.GetSizeBytes())
+	assert.Equal(t, "hevc", heat.GetVideoCodec())
+	assert.Equal(t, "1995", heat.GetProviderId())
+	assert.Nil(t, got.GetPrevious(), "neighbours only when asked")
+
+	one, err := r.c.Library.GetLibraryItems(ctx, &pb.GetLibraryItemsRequest{Items: []*pb.LibraryItemRef{movie("heat")}, Neighbours: true})
+	require.NoError(t, err)
+	assert.Equal(t, "alien", one.GetPrevious().GetName(), "the title before it on its tab")
+	assert.Equal(t, "ronin", one.GetNext().GetName())
+	first, err := r.c.Library.GetLibraryItems(ctx, &pb.GetLibraryItemsRequest{Items: []*pb.LibraryItemRef{movie("alien")}, Neighbours: true})
+	require.NoError(t, err)
+	assert.Nil(t, first.GetPrevious(), "the first has none before it")
+	_, err = r.c.Library.GetLibraryItems(ctx, &pb.GetLibraryItemsRequest{Items: []*pb.LibraryItemRef{movie("alien"), movie("heat")}, Neighbours: true})
+	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+
+	counts, err := r.c.Library.CountLibrary(ctx, &pb.CountLibraryRequest{})
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, counts.GetTabs()["movies"])
+	assert.EqualValues(t, 0, counts.GetTabs()["tv"])
+
+	held, err := r.c.Library.InLibrary(ctx, &pb.InLibraryRequest{Kind: pb.MediaKind_MEDIA_KIND_MOVIE, ProviderIds: []string{"1995", "603"}})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"1995": "heat"}, held.GetItems())
+}
+
+// The find box finds by title, or by a provider's id, on a tab or across
+// them; an unmonitored item only when asked, and answered as it is.
+func TestTheFindBoxIsTheServices(t *testing.T) {
+	r := newRig(t, false, "", "")
+	r.film("heat", "Heat", 1995, true, catalogv1.MoviePhaseTranscoded, 1, "hevc")
+	r.film("heathers", "Heathers", 1988, false, catalogv1.MoviePhaseUnmonitored, 0, "")
+	r.film("alien", "Alien", 1979, true, catalogv1.MoviePhaseWanted, 0, "")
+	ctx := t.Context()
+	find := func(req *pb.FindLibraryRequest) []string {
+		t.Helper()
+		resp, err := r.c.Library.FindLibrary(ctx, req)
+		require.NoError(t, err)
+		var out []string
+		for _, it := range resp.GetItems() {
+			out = append(out, it.GetName())
+		}
+		return out
+	}
+	assert.Equal(t, []string{"heat"}, find(&pb.FindLibraryRequest{Query: "hea"}), "an unmonitored item is not found")
+	assert.Equal(t, []string{"heat", "heathers"}, find(&pb.FindLibraryRequest{Tab: "movies", Query: "hea", Unmonitored: true}))
+	assert.Equal(t, []string{"alien"}, find(&pb.FindLibraryRequest{Query: "tmdb:1979"}))
+	assert.Empty(t, find(&pb.FindLibraryRequest{Tab: "tv", Query: "hea"}))
+	assert.Empty(t, find(&pb.FindLibraryRequest{Query: "hea", Kinds: []pb.MediaKind{pb.MediaKind_MEDIA_KIND_SERIES}}))
+	resp, err := r.c.Library.FindLibrary(ctx, &pb.FindLibraryRequest{Query: "heathers", Unmonitored: true})
+	require.NoError(t, err)
+	require.Len(t, resp.GetItems(), 1)
+	assert.False(t, resp.GetItems()[0].GetMonitored(), "found as if monitored, answered as it is")
+}

@@ -32,7 +32,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/paging"
 	"github.com/mediactl/clustarr/ui/plex"
 	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
@@ -266,19 +265,13 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/dashboard", http.StatusFound)
 }
 
-// findDownload is the grab row the path names: namespace, owner kind,
-// owner and entry id, among the projection's rows.
-func (s *Server) findDownload(ctx context.Context, r *http.Request) (projection.DownloadRow, bool) {
-	if s.opts.Downloads == nil {
-		return projection.DownloadRow{}, false
+// findDownload is the grab row the path names -- namespace, owner kind,
+// owner and entry id -- asked of the data service; false for none, a 404.
+func (s *Server) findDownload(ctx context.Context, r *http.Request) (views.DownloadRow, bool) {
+	if r.PathValue("namespace") != s.opts.Namespace {
+		return views.DownloadRow{}, false
 	}
-	ns, kind, owner, entry := r.PathValue("namespace"), r.PathValue("kind"), r.PathValue("owner"), r.PathValue("entry")
-	for _, row := range s.opts.Downloads(ctx) {
-		if row.Owner.Namespace == ns && string(row.OwnerKind) == kind && row.Owner.Name == owner && row.Entry.GetId() == entry {
-			return row, true
-		}
-	}
-	return projection.DownloadRow{}, false
+	return s.downloadActivity(ctx, r.PathValue("kind"), r.PathValue("owner"), r.PathValue("entry"))
 }
 
 // handleDownloadImport renders an entry's import records
@@ -396,10 +389,7 @@ func (s *Server) handleLibraryIndex(w http.ResponseWriter, r *http.Request) {
 			counts[it.Tab]++
 		}
 	}
-	unmatched := 0
-	if s.opts.Unmatched != nil {
-		unmatched = len(s.opts.Unmatched(r.Context()))
-	}
+	unmatched := s.unmatchedCount(r.Context())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.LibraryRoot(views.LibraryRootRows(counts, unmatched)).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render the library root", "err", err)
@@ -753,20 +743,6 @@ func actionErrorCode(err error) (code string, status int) {
 		return "forbidden", http.StatusForbidden
 	default:
 		return "failed", http.StatusInternalServerError
-	}
-}
-
-// handleUnmatched renders the Unmatched page (amendment §A3.4, Task G3-3)
-// from the current unmatched-files projection returned by Options.Unmatched.
-// Read-only in this task: no action handler here reaches
-// Options.Actions -- the manual-assign action's mechanism is being defined
-// by G2-4 in import, and G3-4 adds it once that lands.
-func (s *Server) handleUnmatched(w http.ResponseWriter, r *http.Request) {
-	entries := s.opts.Unmatched(r.Context())
-	p := paging.Parse(r.URL.Query()).Page(len(entries))
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.Unmatched(p, paging.Window(entries, p)).Render(r.Context(), w); err != nil {
-		logging.FromContext(r.Context()).Error("render unmatched page", "err", err)
 	}
 }
 

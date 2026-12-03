@@ -29,13 +29,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // cardsOf runs a projection over objs in namespace media until it has n
-// cards, and answers them by name, with its grab rows.
-func cardsOf(t *testing.T, n int, objs ...client.Object) (map[string]projection.LibraryItem, []projection.DownloadRow) {
+// cards, and answers them by name.
+func cardsOf(t *testing.T, n int, objs ...client.Object) map[string]projection.LibraryItem {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
 	proj := projectionOver(t, c, "media", time.Hour)
@@ -48,7 +47,7 @@ func cardsOf(t *testing.T, n int, objs ...client.Object) (map[string]projection.
 	for _, it := range items {
 		out[it.Ref.Name] = it
 	}
-	return out, proj.Downloads(ctx)
+	return out
 }
 
 // A removal asked of an item says whether it takes the files. (A movie's
@@ -64,29 +63,8 @@ func TestAMovieCardReadsItsRemoval(t *testing.T) {
 		Name: "thief", Namespace: "media", UID: "thief-uid",
 		Annotations: map[string]string{catalogv1.AnnotationDelete: catalogv1.DeleteRecords},
 	}}
-	cards, _ := cardsOf(t, 3, heat, ronin, thief)
+	cards := cardsOf(t, 3, heat, ronin, thief)
 	assert.Equal(t, "files", cards["ronin"].DeleteMode)
 	assert.Equal(t, "records", cards["thief"].DeleteMode)
 	assert.Empty(t, cards["heat"].DeleteMode)
-}
-
-// A series grab's row names the episodes it covers by their ids, by season
-// and number.
-func TestASeriesGrabNamesTheEpisodesItCovers(t *testing.T) {
-	wire := &catalogv1.Series{ObjectMeta: metav1.ObjectMeta{Name: "wire", Namespace: "media", UID: "wire-uid"}}
-	wire.Status.Downloads = []catalogv1.DownloadEntry{{
-		ID: "pack", Phase: commonv1.DownloadPhaseDownloading,
-		Episodes: []catalogv1.EpisodeNumber{{Season: 1, Number: 2}, {Season: 3, Number: 1}},
-	}}
-	episode := func(name string, season, number int32) *catalogv1.Episode {
-		return &catalogv1.Episode{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "media"},
-			Spec:       catalogv1.EpisodeSpec{SeriesRef: "wire", SeasonNumber: season, EpisodeNumber: number},
-		}
-	}
-	_, rows := cardsOf(t, 1, wire,
-		episode("wire-s01e02", 1, 2), episode("wire-s02e01", 2, 1), episode("wire-s03e01", 3, 1), episode("wire-s01e03", 1, 3))
-	require.Len(t, rows, 1)
-	assert.Equal(t, []string{"wire-s01e02", "wire-s03e01"}, rows[0].Covered)
-	assert.Equal(t, "Series", rows[0].Owner.Kind)
 }

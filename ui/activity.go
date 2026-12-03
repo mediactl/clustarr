@@ -22,8 +22,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -54,10 +54,15 @@ func redirectTo(target string) http.HandlerFunc {
 // handleActivity is an Activity page, on the tab and the page the URL
 // names (?tab=&page=).
 func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.activityView(r.Context(), r)
+	v, ok, err := s.activityView(r.Context(), r)
 	if !ok {
 		notFound(w, r)
 		return
+	}
+	if err != nil {
+		// The page still draws, its lists empty: a read that failed is not a
+		// reason to fail the request, and the page's poller fills it in.
+		activityLog(r.Context(), "the activity page", err)
 	}
 	if v.Section == "downloads" {
 		v.Clients = s.listDownloadClients(r.Context())
@@ -73,9 +78,14 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 // handleActivityList answers an Activity page's poller and pagers: its
 // card, out of band, on the tab and pages ui/static/dashboard.js reports.
 func (s *Server) handleActivityList(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.activityView(r.Context(), r)
+	v, ok, err := s.activityView(r.Context(), r)
 	if !ok {
 		notFound(w, r)
+		return
+	}
+	if err != nil {
+		activityLog(r.Context(), "the activity list", err)
+		http.Error(w, "The activity could not be read; try again shortly.", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -84,18 +94,14 @@ func (s *Server) handleActivityList(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// activityView is the section's lists from the projection, each cut to the
-// page r asks for, and the running downloads' page joined with their
+// activityView is the section's four lists, each the page r asks for, asked
+// of the data service, and the running downloads' page joined with their
 // transfer telemetry; false for no such section.
-func (s *Server) activityView(ctx context.Context, r *http.Request) (views.ActivityView, bool) {
+func (s *Server) activityView(ctx context.Context, r *http.Request) (views.ActivityView, bool, error) {
 	section := r.PathValue("section")
 	title, ok := activityTitles[section]
 	if !ok {
-		return views.ActivityView{}, false
-	}
-	var d projection.Dashboard
-	if s.opts.Dashboard != nil {
-		d = s.opts.Dashboard(ctx)
+		return views.ActivityView{}, false, nil
 	}
 	q := r.URL.Query()
 	// The page's own URL names the open tab and its page (?tab=&page=,
@@ -106,7 +112,7 @@ func (s *Server) activityView(ctx context.Context, r *http.Request) (views.Activ
 	if tab == "" {
 		tab = q.Get("tab")
 	}
-	v := views.ActivityView{Section: section, Title: title, Summary: d, Tab: tab, Pages: map[string]views.ListPage{}}
+	v := views.ActivityView{Section: section, Title: title, Tab: tab}
 	page := func(list string) int {
 		asked := q.Get("page-" + list)
 		if asked == "" && list == section+"-"+tab {
@@ -115,33 +121,72 @@ func (s *Server) activityView(ctx context.Context, r *http.Request) (views.Activ
 		n, _ := strconv.Atoi(asked)
 		return n
 	}
+	ask := func(list pb.ActivityList, key string) activityAsk { return activityAsk{list, key, activityPerPage} }
+	ns := s.opts.Namespace
+	d := &v.Summary
 	switch section {
 	case "downloads":
-		dl := &v.Summary.Downloads
-		var active []projection.DownloadRow
-		active, v.Pages["downloads-running"] = pageOfSize(d.Downloads.Active.Rows, page("downloads-running"), activityPerPage)
-		v.Active = s.downloadViews(ctx, active)
-		dl.Pending.Rows, v.Pages["downloads-queued"] = pageOfSize(d.Downloads.Pending.Rows, page("downloads-queued"), activityPerPage)
-		dl.Completed.Rows, v.Pages["downloads-completed"] = pageOfSize(d.Downloads.Completed.Rows, page("downloads-completed"), activityPerPage)
-		dl.Failed.Rows, v.Pages["downloads-failed"] = pageOfSize(d.Downloads.Failed.Rows, page("downloads-failed"), activityPerPage)
+		got, err := s.askActivity(ctx, page, []activityAsk{
+			ask(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_ACTIVE, "downloads-running"),
+			ask(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_PENDING, "downloads-queued"),
+			ask(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_COMPLETED, "downloads-completed"),
+			ask(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_FAILED, "downloads-failed"),
+		})
+		v.Pages = got.paged
+		if err != nil {
+			return v, true, err
+		}
+		d.Downloads.Active = s.downloadRowsOf(got.page(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_ACTIVE))
+		d.Downloads.Pending = s.downloadRowsOf(got.page(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_PENDING))
+		d.Downloads.Completed = s.downloadRowsOf(got.page(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_COMPLETED))
+		d.Downloads.Failed = s.downloadRowsOf(got.page(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_FAILED))
+		v.Active = s.downloadViews(ctx, d.Downloads.Active.Rows)
 	case "transcodes":
-		tc := &v.Summary.Transcodes
-		tc.Running.Rows, v.Pages["transcodes-running"] = pageOfSize(d.Transcodes.Running.Rows, page("transcodes-running"), activityPerPage)
-		tc.Pending.Rows, v.Pages["transcodes-pending"] = pageOfSize(d.Transcodes.Pending.Rows, page("transcodes-pending"), activityPerPage)
-		tc.Failed.Rows, v.Pages["transcodes-failed"] = pageOfSize(d.Transcodes.Failed.Rows, page("transcodes-failed"), activityPerPage)
-		tc.Skipped.Rows, v.Pages["transcodes-skipped"] = pageOfSize(d.Transcodes.Skipped.Rows, page("transcodes-skipped"), activityPerPage)
+		got, err := s.askActivity(ctx, page, []activityAsk{
+			ask(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_RUNNING, "transcodes-running"),
+			ask(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_PENDING, "transcodes-pending"),
+			ask(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_FAILED, "transcodes-failed"),
+			ask(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_SKIPPED, "transcodes-skipped"),
+		})
+		v.Pages = got.paged
+		if err != nil {
+			return v, true, err
+		}
+		d.Transcodes.Running = views.TranscodeListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_RUNNING))
+		d.Transcodes.Pending = views.TranscodeListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_PENDING))
+		d.Transcodes.Failed = views.TranscodeListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_FAILED))
+		d.Transcodes.Skipped = views.TranscodeListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_SKIPPED))
+		s.withTranscodeProgress(ctx, d.Transcodes.Running.Rows)
 	case "subtitles":
-		st := &v.Summary.Subtitles
-		st.Searching.Rows, v.Pages["subtitles-searching"] = pageOfSize(d.Subtitles.Searching.Rows, page("subtitles-searching"), activityPerPage)
-		st.Wanted.Rows, v.Pages["subtitles-wanted"] = pageOfSize(d.Subtitles.Wanted.Rows, page("subtitles-wanted"), activityPerPage)
-		st.Failed.Rows, v.Pages["subtitles-failed"] = pageOfSize(d.Subtitles.Failed.Rows, page("subtitles-failed"), activityPerPage)
-		st.Satisfied.Rows, v.Pages["subtitles-done"] = pageOfSize(d.Subtitles.Satisfied.Rows, page("subtitles-done"), activityPerPage)
+		got, err := s.askActivity(ctx, page, []activityAsk{
+			ask(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SEARCHING, "subtitles-searching"),
+			ask(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_WANTED, "subtitles-wanted"),
+			ask(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_FAILED, "subtitles-failed"),
+			ask(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SATISFIED, "subtitles-done"),
+		})
+		v.Pages = got.paged
+		if err != nil {
+			return v, true, err
+		}
+		d.Subtitles.Searching = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SEARCHING))
+		d.Subtitles.Wanted = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_WANTED))
+		d.Subtitles.Failed = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_FAILED))
+		d.Subtitles.Satisfied = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SATISFIED))
 	case "markers":
-		mk := &v.Summary.Markers
-		mk.Pending.Rows, v.Pages["markers-pending"] = pageOfSize(d.Markers.Pending.Rows, page("markers-pending"), activityPerPage)
-		mk.Found.Rows, v.Pages["markers-found"] = pageOfSize(d.Markers.Found.Rows, page("markers-found"), activityPerPage)
-		mk.NotFound.Rows, v.Pages["markers-none"] = pageOfSize(d.Markers.NotFound.Rows, page("markers-none"), activityPerPage)
-		mk.Error.Rows, v.Pages["markers-error"] = pageOfSize(d.Markers.Error.Rows, page("markers-error"), activityPerPage)
+		got, err := s.askActivity(ctx, page, []activityAsk{
+			ask(pb.ActivityList_ACTIVITY_LIST_MARKERS_PENDING, "markers-pending"),
+			ask(pb.ActivityList_ACTIVITY_LIST_MARKERS_FOUND, "markers-found"),
+			ask(pb.ActivityList_ACTIVITY_LIST_MARKERS_NOT_FOUND, "markers-none"),
+			ask(pb.ActivityList_ACTIVITY_LIST_MARKERS_ERROR, "markers-error"),
+		})
+		v.Pages = got.paged
+		if err != nil {
+			return v, true, err
+		}
+		d.Markers.Pending = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_MARKERS_PENDING))
+		d.Markers.Found = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_MARKERS_FOUND))
+		d.Markers.NotFound = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_MARKERS_NOT_FOUND))
+		d.Markers.Error = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_MARKERS_ERROR))
 	}
-	return v, true
+	return v, true, nil
 }

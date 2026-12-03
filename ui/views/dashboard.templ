@@ -33,7 +33,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/tabs"
 	"github.com/mediactl/clustarr/ui/components/togglegroup"
 	"github.com/mediactl/clustarr/ui/components/utils"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // DashboardView is the dashboard, the ui's home page (2026-10-22): what is
@@ -48,7 +47,7 @@ type DashboardView struct {
 // SummaryRefresh: the projection's counts and lists, and the active
 // downloads with their transfer telemetry.
 type DashboardSummaryView struct {
-	Summary projection.Dashboard
+	Summary ActivitySummary
 	Active  []DownloadView
 	// Tabs is the tab each section card shows, by section key, as the
 	// summary poller reports it (ui/static/dashboard.js), so a refresh
@@ -389,7 +388,7 @@ templ dashboardStatus(v DashboardSummaryView, oob bool) {
 	>{ statusSentence(v.Summary) }</p>
 }
 
-func statusSentence(d projection.Dashboard) string {
+func statusSentence(d ActivitySummary) string {
 	var parts []string
 	if n := d.Downloads.Active.Total; n > 0 {
 		parts = append(parts, thousands(n)+" downloading")
@@ -415,7 +414,7 @@ type dashTile struct {
 	Failed                       int
 }
 
-func dashTiles(d projection.Dashboard) []dashTile {
+func dashTiles(d ActivitySummary) []dashTile {
 	return []dashTile{
 		{"downloads", "Downloading", "/activity/downloads", "download", "green", d.Downloads.Active.Total,
 			thousands(d.Downloads.Pending.Total) + " queued", d.Downloads.Failed.Total},
@@ -483,7 +482,7 @@ templ downloadRows(list string, rows []DownloadView, pg ListPage, none string) {
 }
 
 // transcodeRows is a transcode tab's content, as downloadRows.
-templ transcodeRows(list string, rows []projection.TranscodeRow, pg ListPage, none string) {
+templ transcodeRows(list string, rows []TranscodeRow, pg ListPage, none string) {
 	if len(rows) == 0 {
 		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": list, "data-dashboard-page": "1"})
 	} else {
@@ -572,7 +571,7 @@ func gotoAttrs(list string, n int) templ.Attributes {
 
 // rowViews are grab entries without transfer telemetry, as the queued and
 // failed tabs list them.
-func rowViews(rows []projection.DownloadRow) []DownloadView {
+func rowViews(rows []DownloadRow) []DownloadView {
 	out := make([]DownloadView, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, DownloadView{Row: r})
@@ -610,7 +609,7 @@ templ dashboardDownload(d DownloadView) {
 }
 
 // dashboardTranscode is one MediaFile's transcode.
-templ dashboardTranscode(r projection.TranscodeRow) {
+templ dashboardTranscode(r TranscodeRow) {
 	<div class="min-w-0 space-y-1" data-transcode={ r.File.Name } data-phase={ r.Phase }>
 		<div class="flex items-start justify-between gap-2">
 			{{ head, sub := headline(r.Name, "") }}
@@ -662,7 +661,7 @@ func downloadRate(d DownloadView) string {
 
 // transcodeDetail is a row's second line: its plan or verdict, the class it
 // runs on and its age.
-func transcodeDetail(r projection.TranscodeRow) string {
+func transcodeDetail(r TranscodeRow) string {
 	var parts []string
 	running := r.Phase == transcodeRunning || r.Phase == transcodeSwapping
 	switch {

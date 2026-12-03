@@ -463,7 +463,22 @@ again only when its digest moves (`ui/livetvstore.go`), and serves logos
 at `/livetv/logo/...` from the tuner's stored copies. There is no playback
 in the browser and no DVR page (design §5.8, §5.9).
 
-**Activity** (owner, 2026-11-10: "Move pipeline and downloads into a new
+**The dashboard, the Activity pages, Unmatched and Import Lists are queries
+of the data service** (the stateless ui design, phase 2, 2026-12-03):
+`clustarr.v1.ActivityService.ListActivity` answers each asked list -- a
+state of the transcodes, downloads, subtitles or markers -- with its total
+and the page the URL names (offset and limit), ordered by
+`pkg/data/activity`'s rules (what runs or waits the longest-waiting first,
+what ended the newest first); `GetDownload` is one grab (an entry's import
+page); `ListUnmatched` the scans' unattributable files, newest first, held
+folders left out; Import Lists read `ImportListService`. The ui maps each
+message to its row (`ui/views/activity_rows.go`, `lists_rows.go`) and reads
+a running transcode's percent per row on the page only. The dashboard and
+Activity pollers ask once a poll; the Unmatched and Import Lists streams
+follow a Watch of their kinds (`watchKinds`, `streamFragment`) and send a
+fragment only when it changed. The projection's dashboard, rows, import
+lists and unmatched code are gone. What the text below says of
+`projection.Dashboard` and its rounds is history. **Activity** (owner, 2026-11-10: "Move pipeline and downloads into a new
 group Activity ... Downloads, Transcodes, Subtitles, Markers. Each page
 should have tabs like Running, Failed, etc like on the dashboard. We can
 remove the pipeline page entirely") is a sidebar entry after Live TV whose

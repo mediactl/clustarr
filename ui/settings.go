@@ -314,18 +314,6 @@ func parseEnabledPriorityForm(r *http.Request) (enabled bool, priority int32, er
 	return r.FormValue("enabled") == "true", int32(p), nil
 }
 
-// handleImportLists renders the Import Lists page (amendment §A3.4, Task
-// G3-4) from the current import-list projection returned by
-// Options.ImportLists. Read-only: no action handler here reaches
-// Options.Actions.
-func (s *Server) handleImportLists(w http.ResponseWriter, r *http.Request) {
-	entries := s.opts.ImportLists(r.Context())
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.ImportLists(entries).Render(r.Context(), w); err != nil {
-		logging.FromContext(r.Context()).Error("render import lists page", "err", err)
-	}
-}
-
 // handleSetImportListEnabled is a list card's Enabled switch (2026-11-28,
 // the Liquid Glass redesign): spec.enabled through the settings forms' one
 // patch, as the Live TV providers' switch.

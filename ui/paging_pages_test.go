@@ -29,8 +29,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -52,17 +52,14 @@ func libraryFixture(n int) []client.Object {
 	return out
 }
 
-func unmatchedFixture(n int) []projection.UnmatchedEntry {
-	out := make([]projection.UnmatchedEntry, n)
-	for i := range out {
-		out[i] = projection.UnmatchedEntry{
-			ScanRef:    projection.Ref{Namespace: "default", Name: "scan"},
-			RootFolder: "movies",
-			Path:       fmt.Sprintf("Unknown %03d/file.mkv", i),
-			Reason:     "no_match",
-		}
+// unmatchedFixture is a scan of movies listing n files, "Unknown 000" the
+// newest.
+func unmatchedFixture(n int) client.Object {
+	files := make([]catalogv1.UnmatchedFile, n)
+	for i := range files {
+		files[i] = catalogv1.UnmatchedFile{Path: fmt.Sprintf("Unknown %03d/file.mkv", i), Reason: "no_match"}
 	}
-	return out
+	return unmatchedScan("default", "scan", "movies", files...)
 }
 
 func getPage(t *testing.T, srv *ui.Server, path string) string {
@@ -77,8 +74,7 @@ func getPage(t *testing.T, srv *ui.Server, path string) string {
 // table: the row attribute counted, the path, and which rows must and
 // must not be on it.
 func TestListPagesShowOneWindowOfRows(t *testing.T) {
-	opts := libraryOpts(t, "default", libraryFixture(120)...)
-	opts.Unmatched = func(context.Context) []projection.UnmatchedEntry { return unmatchedFixture(120) }
+	opts := libraryOpts(t, "default", append(libraryFixture(120), unmatchedFixture(120))...)
 	srv := ui.NewServer(t.Context(), opts)
 
 	for name, tc := range map[string]struct {
@@ -123,8 +119,7 @@ func TestListPagesShowOneWindowOfRows(t *testing.T) {
 // page opens carries the page's own ?page and ?per, or the first push
 // would redraw page 1 over whatever page the reader is on.
 func TestListPagesTellTheirStreamWhichPageToPush(t *testing.T) {
-	opts := libraryOpts(t, "default", libraryFixture(120)...)
-	opts.Unmatched = func(context.Context) []projection.UnmatchedEntry { return unmatchedFixture(120) }
+	opts := libraryOpts(t, "default", append(libraryFixture(120), unmatchedFixture(120))...)
 	srv := ui.NewServer(t.Context(), opts)
 	for path, want := range map[string]string{
 		"/unmatched?per=25": `sse-connect="/events/unmatched?page=1&amp;per=25"`,
@@ -140,15 +135,7 @@ func TestListPagesTellTheirStreamWhichPageToPush(t *testing.T) {
 // and ?per slices every push to that window, so a 120-row list pushes 20
 // rows to a reader on the last page, not 120.
 func TestListStreamsPushOnlyTheRequestedWindow(t *testing.T) {
-	// Every subscription gets a channel of its own holding one push, so a
-	// case never waits on a push an earlier case's handler took.
-	srv := ui.NewServer(t.Context(), ui.Options{
-		SubscribeUnmatched: func() (<-chan []projection.UnmatchedEntry, func()) {
-			ch := make(chan []projection.UnmatchedEntry, 1)
-			ch <- unmatchedFixture(120)
-			return ch, func() {}
-		},
-	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", unmatchedFixture(120)))
 	httpSrv := httptest.NewServer(srv.Handler())
 	defer httpSrv.Close()
 
@@ -178,4 +165,25 @@ func TestListStreamsPushOnlyTheRequestedWindow(t *testing.T) {
 			require.Contains(t, frame, `data-pager`, "the pager rides the frame so its counts stay live")
 		})
 	}
+}
+
+// A page past the last is the last, as the paging's clamp has always made
+// it, though the service pages by offset: the page asks again for the last.
+func TestUnmatchedPagePastTheLastIsTheLast(t *testing.T) {
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", unmatchedFixture(120)))
+
+	body := getPage(t, srv, "/unmatched?per=25&page=99")
+	require.Equal(t, 20, strings.Count(body, `data-path="`), "the last page's rows")
+	require.Contains(t, body, `Unknown 119/file.mkv`)
+	require.Contains(t, body, `data-page="5"`)
+}
+
+// The Library root's Unmatched row counts what the service lists.
+func TestTheLibraryRootCountsTheUnmatchedFiles(t *testing.T) {
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", unmatchedFixture(3)))
+
+	body := getPage(t, srv, "/library")
+	row := body[strings.Index(body, `data-root-row="Unmatched"`):]
+	row = row[:strings.Index(row, "</a>")]
+	require.Regexp(t, `>3</span>`, row)
 }

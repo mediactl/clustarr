@@ -28,13 +28,12 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // buildBus connects a bus under ui's own service name and returns the
@@ -280,7 +279,7 @@ type uiBus struct {
 	imports  func(ctx context.Context, entryUID, phase string) (schema.ImportRecord, bool, error)
 	// transcode reads a MediaFile's running transcode percent from
 	// clustarr-progress, for the pipeline projection.
-	transcode projection.TranscodeProgressFunc
+	transcode func(ctx context.Context, fileUID string) (percent int32, ok bool, err error)
 	// close drains the connection; never nil.
 	close func()
 }

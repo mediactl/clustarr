@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -28,36 +27,49 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
-// activityDashboard is a projection with rows in every Activity list.
-func activityDashboard() projection.Dashboard {
-	file := func(name, state, detail, message string) projection.FileRow {
-		return projection.FileRow{
-			File: projection.Ref{Namespace: "media", Name: name}, Name: name + ".mkv",
-			ItemURL: "/library/media/episode/" + name, State: state, Detail: detail, Message: message,
-			Since: time.Now().Add(-2 * time.Hour),
-		}
+// activityObjects are the files the Activity pages' tests show, in
+// namespace media: a subtitle search under way (a), a blocked one (b), a
+// found marker (c) and thirty files whose markers nothing has looked for
+// (p-00 ... p-29, the oldest first).
+func activityObjects() []client.Object {
+	ago := metav1.NewTime(time.Now().Add(-2 * time.Hour))
+	episode := func(name string, set func(*catalogv1.MediaFile)) client.Object {
+		return actFile("media", name, commonv1.MediaKindEpisode, name, set)
 	}
-	var d projection.Dashboard
-	d.Subtitles.Searching = projection.FileList{Rows: []projection.FileRow{file("a", "Searching", "english · missing en searching", "")}, Total: 1}
-	d.Subtitles.Failed = projection.FileList{Rows: []projection.FileRow{file("b", "Blocked", "", "NoProfile: no SubtitleProfile")}, Total: 1}
-	d.Markers.Found = projection.FileList{Rows: []projection.FileRow{file("c", "Found", "intro 0:42-2:12 (theintrodb)", "")}, Total: 1}
-	rows := make([]projection.FileRow, 30)
-	for i := range rows {
-		rows[i] = file(fmt.Sprintf("p-%02d", i), "Pending", "not looked at yet", "")
+	objs := []client.Object{
+		episode("a", func(mf *catalogv1.MediaFile) {
+			mf.Status.Subtitles = &catalogv1.SubtitlesStatus{Phase: catalogv1.SubtitlesPhaseSearching, Items: []catalogv1.SubtitleItemStatus{
+				{LangKey: "en", State: catalogv1.SubtitleStateSearching, Dispatch: &catalogv1.Dispatch{DispatchedAt: ago}},
+			}}
+		}),
+		episode("b", func(mf *catalogv1.MediaFile) {
+			mf.Status.Subtitles = &catalogv1.SubtitlesStatus{Phase: catalogv1.SubtitlesPhaseBlocked, Reason: "NoProfile", Message: "no SubtitleProfile"}
+		}),
+		episode("c", func(mf *catalogv1.MediaFile) {
+			mf.Status.ProbeHash = "pc"
+			mf.Status.Markers = &catalogv1.FileMarkers{FetchedAt: ago, Segments: []catalogv1.MarkerSegment{{Kind: "intro", StartMs: 42_000, EndMs: 132_000}}}
+		}),
 	}
-	d.Markers.Pending = projection.FileList{Rows: rows, Total: 30}
-	return d
+	for i := range 30 {
+		objs = append(objs, episode(fmt.Sprintf("p-%02d", i), func(mf *catalogv1.MediaFile) {
+			mf.Status.ProbeHash = "p"
+			mf.CreationTimestamp = metav1.NewTime(time.Date(2026, 11, 1, 12, i, 0, 0, time.UTC))
+		}))
+	}
+	return objs
 }
 
 func activityServer(t *testing.T) *ui.Server {
 	t.Helper()
-	d := activityDashboard()
-	return ui.NewServer(t.Context(), ui.Options{Dashboard: func(context.Context) projection.Dashboard { return d }})
+	return ui.NewServer(t.Context(), activityOpts(t, "media", 0, activityObjects()...))
 }
 
 // TestEveryActivityPageIsATabbedCard (owner, 2026-11-10; 2026-11-27: "the
@@ -98,7 +110,7 @@ func TestActivityFileRowsShowTheirStateDetailAndFailure(t *testing.T) {
 	body := getPage(t, srv, "/activity/subtitles")
 	requireTag(t, body, `data-file="a"`, `data-state="Searching"`)
 	require.Contains(t, body, `href="/library/media/episode/a"`)
-	require.Contains(t, body, "english · missing en searching · 2h ago")
+	require.Contains(t, body, "English · searching · 2h ago")
 	require.Contains(t, body, "NoProfile: no SubtitleProfile")
 	requireTag(t, body, `data-stat="Searching"`, `data-count="1"`)
 

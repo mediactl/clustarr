@@ -27,10 +27,35 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
+
+// importList is an ImportList as its controller leaves it, in namespace ns:
+// enabled and following a Trakt watchlist unless edit changes it.
+func importList(ns, name string, edit func(*catalogv1.ImportList)) *catalogv1.ImportList {
+	l := &catalogv1.ImportList{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		Spec: catalogv1.ImportListSpec{
+			Kinds: []string{"movie"}, Trakt: &catalogv1.TraktList{ListType: catalogv1.TraktListTypeWatchlist},
+			Defaults: catalogv1.ListDefaults{QualityProfileRef: "hd-1080p", RootFolderRef: "movies"},
+		},
+	}
+	if edit != nil {
+		edit(l)
+	}
+	return l
+}
+
+// importListsServer serves lists through the data service.
+func importListsServer(t *testing.T, ns string, lists ...client.Object) *ui.Server {
+	t.Helper()
+	return ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: ns}, libraryClient(t, lists...), ns))
+}
 
 // TestImportListsPageRendersWithoutACluster proves GET /import-lists
 // survives Options.ImportLists being nil (no cluster configured at all),
@@ -51,21 +76,13 @@ func TestImportListsPageRendersWithoutACluster(t *testing.T) {
 // verification URL this task's own instruction calls out ("Show the code
 // and URL clearly while authorization is pending").
 func TestImportListsPageRendersEntriesWithDataAttributes(t *testing.T) {
-	entry := projection.ImportListEntry{
-		Ref:        projection.Ref{Namespace: "default", Name: "trakt-watchlist"},
-		Kinds:      []string{"movie", "series"},
-		Enabled:    true,
-		SourceType: "trakt",
-		SyncLevel:  "logOnly",
-		ItemCount:  10,
-		Auth: &projection.AuthView{
-			State: "pending", UserCode: "AB12-CD34", VerificationURL: "https://trakt.tv/activate",
-		},
-	}
-
-	srv := ui.NewServer(t.Context(), ui.Options{
-		ImportLists: func(context.Context) []projection.ImportListEntry { return []projection.ImportListEntry{entry} },
-	})
+	srv := importListsServer(t, "default", importList("default", "trakt-watchlist", func(l *catalogv1.ImportList) {
+		l.Spec.Kinds = []string{"movie", "series"}
+		l.Spec.Enabled = ptr.To(true)
+		l.Spec.SyncLevel = catalogv1.SyncLevelLogOnly
+		l.Status.ItemCount = 10
+		l.Status.Auth = &catalogv1.DeviceAuth{State: catalogv1.DeviceAuthStatePending, UserCode: "AB12-CD34", VerificationURL: "https://trakt.tv/activate"}
+	}))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/import-lists", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -93,22 +110,12 @@ func TestImportListsPageEmptyStateCarriesNoRowAttributes(t *testing.T) {
 
 // TestImportListsEventsStreamReflectsAChangeBetweenTicks mirrors
 // ui/unmatched_test.go's TestUnmatchedEventsStreamReflectsAChangeBetweenTicks:
-// pushing two slices on Options.SubscribeImportLists's channel exercises the
-// "next slice this channel yields" contract without waiting on a real timer.
+// changing the lists in the store between two frames exercises the "next
+// frame the stream sends" contract: the stream asks the data service again
+// at Options.LibraryRecheck and sends only what changed.
 func TestImportListsEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
-	first := projection.ImportListEntry{
-		Ref: projection.Ref{Namespace: "default", Name: "list-a"}, SourceType: "trakt", Enabled: true,
-	}
-	second := projection.ImportListEntry{
-		Ref: projection.Ref{Namespace: "default", Name: "list-b"}, SourceType: "plex", Enabled: false,
-	}
-
-	ch := make(chan []projection.ImportListEntry, 2)
-	ch <- []projection.ImportListEntry{first}
-
-	srv := ui.NewServer(t.Context(), ui.Options{
-		SubscribeImportLists: func() (<-chan []projection.ImportListEntry, func()) { return ch, func() {} },
-	})
+	c := libraryClient(t, importList("default", "list-a", nil))
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "default", LibraryRecheck: 50 * time.Millisecond}, c, "default"))
 
 	httpSrv := httptest.NewServer(srv.Handler())
 	defer httpSrv.Close()
@@ -128,7 +135,10 @@ func TestImportListsEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 	require.Contains(t, firstFrame, "event: import-lists")
 	require.Contains(t, firstFrame, `data-list="default/list-a"`)
 
-	ch <- []projection.ImportListEntry{second}
+	require.NoError(t, c.Delete(ctx, importList("default", "list-a", nil)))
+	require.NoError(t, c.Create(ctx, importList("default", "list-b", func(l *catalogv1.ImportList) {
+		l.Spec.Trakt, l.Spec.Plex, l.Spec.Enabled = nil, &catalogv1.PlexWatchlist{}, ptr.To(false)
+	})))
 	secondFrame := readSSEEvent(t, reader)
 	require.Contains(t, secondFrame, `data-list="default/list-b"`)
 	require.NotContains(t, secondFrame, `data-list="default/list-a"`,
@@ -140,12 +150,9 @@ func TestImportListsEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 // or verification URL -- the page must not fabricate an authorization box
 // for a list that has none.
 func TestImportListsNoAuthRendersNoAuthState(t *testing.T) {
-	entry := projection.ImportListEntry{
-		Ref: projection.Ref{Namespace: "default", Name: "plex-watchlist"}, SourceType: "plex", Enabled: true,
-	}
-	srv := ui.NewServer(t.Context(), ui.Options{
-		ImportLists: func(context.Context) []projection.ImportListEntry { return []projection.ImportListEntry{entry} },
-	})
+	srv := importListsServer(t, "default", importList("default", "plex-watchlist", func(l *catalogv1.ImportList) {
+		l.Spec.Trakt, l.Spec.Plex = nil, &catalogv1.PlexWatchlist{}
+	}))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/import-lists", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -161,12 +168,7 @@ func TestImportListsNoAuthRendersNoAuthState(t *testing.T) {
 // 2026-11-28), every link returning to this page -- and the cards' links
 // and switches ride the SSE-swapped rows, so they survive a refresh.
 func TestImportListsPageHasAddEditAndDelete(t *testing.T) {
-	entry := projection.ImportListEntry{
-		Ref: projection.Ref{Namespace: "media", Name: "trakt-watchlist"}, Kinds: []string{"movie"}, SourceType: "trakt",
-	}
-	srv := ui.NewServer(t.Context(), ui.Options{
-		ImportLists: func(context.Context) []projection.ImportListEntry { return []projection.ImportListEntry{entry} },
-	})
+	srv := importListsServer(t, "media", importList("media", "trakt-watchlist", nil))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/import-lists", nil))
 	require.Equal(t, http.StatusOK, rec.Code)

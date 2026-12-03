@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"html"
 	"net/http"
 	"net/url"
@@ -37,27 +36,17 @@ import (
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
-// liveUnmatchedServer serves the Unmatched page off a projection that
-// rounds again on every read after a few milliseconds, so a page read
-// after an add sees it.
+// liveUnmatchedServer serves the Unmatched page off the data service over
+// c, which asks the store afresh on every read, so a page read after an add
+// sees it.
 func liveUnmatchedServer(t *testing.T, c client.Client) *ui.Server {
 	t.Helper()
-	proj := projection.New(dataOf(t, c, "media"), "media", 5*time.Millisecond)
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
-	go func() { _ = proj.Run(ctx) }()
-	require.Eventually(t, func() bool { return proj.Projected() }, 2*time.Second, 5*time.Millisecond)
-	return ui.NewServer(t.Context(), ui.Options{
-		Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media", Unmatched: proj.Unmatched,
-	})
+	return ui.NewServer(t.Context(), ui.Options{Actions: acts(t, c, "media"), Data: dataOf(t, c, "media"), Namespace: "media"})
 }
 
-// unmatchedBody is the Unmatched page once it satisfies ok, read until it
-// does: the projection rounds on a read, so the page catches up within a
-// read or two.
+// unmatchedBody is the Unmatched page once it satisfies ok.
 func unmatchedBody(t *testing.T, srv *ui.Server, ok func(string) bool) string {
 	t.Helper()
 	var body string
