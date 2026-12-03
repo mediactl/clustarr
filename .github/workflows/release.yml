@@ -260,6 +260,7 @@ jobs:
         run: |
           helm repo add nats https://nats-io.github.io/k8s/helm/charts/
           helm repo add cloudnative-pg https://cloudnative-pg.github.io/charts
+          helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm
           helm dependency build charts/clustarr
 
       - name: Lint and render
@@ -296,6 +297,7 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           helm repo add nats https://nats-io.github.io/k8s/helm/charts/
           helm repo add cloudnative-pg https://cloudnative-pg.github.io/charts
+          helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm
           helm dependency build charts/clustarr
           # The CRDs live once, in config/crd/bases; a published chart carries
           # them (charts/clustarr/crds/README.md).
