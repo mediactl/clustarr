@@ -352,9 +352,11 @@ seaweedfs:
       maxVolumes: 40
     resizeHook:
       enabled: false
+    # 10m: at 25m talos's third volume server stayed Pending on a full
+    # control plane (2026-12-03); it idles at 3-4m.
     resources:
       requests:
-        cpu: 25m
+        cpu: 10m
         memory: 96Mi
       limits:
         memory: 384Mi
@@ -413,12 +415,15 @@ seaweedfs:
       createBuckets:
       - name: clustarr-artwork
         anonymousRead: true
+    # A filer holds what it relays to the volume servers: at 512Mi each was
+    # OOM-killed five times under the talos cut-over's copy (2026-12-03), and
+    # it idles at 180-240Mi.
     resources:
       requests:
         cpu: 25m
-        memory: 128Mi
+        memory: 256Mi
       limits:
-        memory: 512Mi
+        memory: 1536Mi
     affinity: |
       nodeAffinity:
         requiredDuringSchedulingIgnoredDuringExecution:
