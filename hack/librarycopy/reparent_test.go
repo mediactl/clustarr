@@ -155,4 +155,3 @@ func (s *scenario) episodeExists(t *testing.T) bool {
 	require.NoError(t, s.st.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM library.episode WHERE name = 'ep'`).Scan(&n))
 	return n == 1
 }
-
