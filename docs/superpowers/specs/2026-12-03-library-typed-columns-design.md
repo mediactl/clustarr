@@ -441,6 +441,38 @@ composites maintained, a whole-row `status` update on the workstation (loaded) t
 on top of phase 3's +72 µs: past the 100 µs bar taken together; `subtitles_since` and
 `subtitles_list` are about half of it.
 
+## Phases 1-3b, as deployed on talos (2026-12-03)
+
+Pushed to main as 7e08ad909..dd59dc52b (owner: "Approve, push to main"). Deployed by
+clustarr-39 in Helm rev 364 (chart 0.6.30, main 16c607af, 19:41:42Z), with the data
+service's `ListActivity` moved onto the `derived.*` columns in the same roll.
+
+- **The migration:** "the library store is migrated" in 24.8 s on the manager's first
+  start, one transaction for every kind. It met no stall (no open transaction before the
+  roll), and the manager logged no error after it.
+- **The dashboard and activity pages,** timed through the ui (three runs each):
+
+  | Page | Before | After |
+  |---|---|---|
+  | `/dashboard/summary` | 7.3, 7.3, 10.0 s | 0.47, 0.62, 0.51 s |
+  | `/activity/markers/list` | 4.3, 4.0, 4.3 s | 0.37, 0.12, 0.10 s |
+  | `/activity/subtitles/list` | 1.7, 1.1, 1.3 s | 0.48, 0.07, 0.08 s |
+  | `/activity/transcodes/list` | (not measured) | 0.25, 0.05, 0.07 s |
+  | markers "found", page 3 | (not measured) | 0.31, 0.12, 0.18 s |
+
+- **The tab counts equal SQL over the columns:**
+  - markers: found 17,971, none 1,284;
+  - subtitles: wanted 629, failed 36, satisfied 3,161;
+  - transcodes: failed 97, skipped 81, succeeded 18,058.
+- **The write bar,** as the owner settled it: MediaFile's is raised to cover the subtitles
+  columns (+120-140 µs measured under load), and Movie and Series writes that move
+  `download_phase` (+105, +115 µs, the outbox row) are accepted on the same ground.
+  - The cost is about 25 µs of Postgres CPU a second at talos's write rate.
+  - It removes several seconds of the manager's CPU per dashboard poll.
+- **17,416 MediaFiles hold `transcode_phase = ''`**, by design. A selectable field's
+  column is `COALESCE(..., '')`, so the selector keeps the apiserver's meaning (absent
+  equals `''`). `RowQuery`'s OrAbsent on it reads the JSON as well.
+
 ## Phase 4, the five declared kinds, as built and as measured (2026-12-03)
 
 ADR-0030 moves Movie, Series, Artist, Author and Comic into the store. Their columns
