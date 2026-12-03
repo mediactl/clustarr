@@ -45,6 +45,18 @@ const (
 	Issue     Kind = "issue"
 )
 
+// Deletable reports whether the library delete acts on an item of kind k
+// (the Delete button): the parents and an album, and a book (a standalone
+// one only, which the page decides). An episode and an issue go with
+// their series and comic.
+func Deletable(k Kind) bool {
+	switch k {
+	case Movie, Series, Artist, Author, Audiobook, Comic, Album, Book:
+		return true
+	}
+	return false
+}
+
 // Excludable reports whether a kind has an import exclusion: a removal of
 // one of it may keep import lists from adding it again. Every child kind
 // has none, and neither has an album, whose artist's fan-out reads no

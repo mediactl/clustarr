@@ -284,7 +284,7 @@ func TestTheScanPageShowsWhatAwaitsItsChildren(t *testing.T) {
 		},
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(scan).Build()
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: c})
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "media"}, c, "media"))
 
 	rec := get(t, srv, "/library-scans/media/music-scan")
 	require.Equal(t, http.StatusOK, rec.Code)

@@ -25,10 +25,5 @@ ui/plex/provider.go
 ui/plex/ratingkey.go
 ui/projection/index.go
 ui/projection/index_memo.go
-ui/projection/library_view.go
 ui/reader.go
-ui/routes.go
 ui/server.go
-ui/views/artshape.go
-ui/views/delete_templ.go
-ui/views/unmatched_templ.go

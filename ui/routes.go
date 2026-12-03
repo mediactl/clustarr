@@ -24,10 +24,9 @@ import (
 	"net/http"
 	"strings"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -551,7 +550,7 @@ func (s *Server) handleEditItem(w http.ResponseWriter, r *http.Request) {
 		// anime, nor an anime something else. Move does both, with the
 		// root folder.
 		item, found := findLibraryItem(s.opts.Library(r.Context()), r.PathValue("namespace"), string(kind), r.PathValue("name"))
-		anime := string(catalogv1.SeriesTypeAnime)
+		anime := "anime" // the series type an anime root holds
 		switch {
 		case !found:
 		case item.Tab == projection.TabAnime:
@@ -729,15 +728,15 @@ func actionErrorCode(err error) (code string, status int) {
 	switch {
 	case errors.Is(err, actions.ErrNoWriter):
 		return "no-writer", http.StatusServiceUnavailable
-	case errors.Is(err, actions.ErrInvalid), apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
-		// The apiserver's own rejection (a CEL rule, a required field) reads
-		// as invalid too: the settings forms show its message.
+	case errors.Is(err, actions.ErrInvalid):
+		// The data service's refusal (a CEL rule, a required field) reads
+		// as invalid: the settings forms show its message.
 		return "invalid", http.StatusBadRequest
-	case apierrors.IsNotFound(err), errors.Is(err, actions.ErrNotFound):
+	case errors.Is(err, actions.ErrNotFound):
 		return "not-found", http.StatusNotFound
-	case apierrors.IsAlreadyExists(err), apierrors.IsConflict(err), errors.Is(err, actions.ErrConflict):
+	case errors.Is(err, actions.ErrConflict):
 		return "conflict", http.StatusConflict
-	case apierrors.IsForbidden(err), errors.Is(err, actions.ErrForbidden):
+	case errors.Is(err, actions.ErrForbidden):
 		return "forbidden", http.StatusForbidden
 	default:
 		return "failed", http.StatusInternalServerError
@@ -799,39 +798,27 @@ func libraryScanDetailPath(namespace, name string) string {
 	return fmt.Sprintf("/library-scans/%s/%s", namespace, name)
 }
 
-// handleLibraryScanDetail renders one LibraryScan's status (Task G3-4): a
-// single Get through Options.Reader, exactly the same read-only seam every
-// other page uses -- this is where a manual assignment's outcome (accepted,
-// or refused with a reason) becomes visible, per this task's own
-// instruction, and it is a read: the UI never writes status, and reading
-// one object's status here is no different from the Library and Downloads
-// pages already rendering status fields they never write.
-//
-// A nil Reader answers 404 as if the scan does not exist, mirroring
-// handleLibraryItem's own "nothing to show without a cluster" behaviour --
-// there being no cluster and the scan being genuinely absent look the same
-// to a caller with no other way to tell them apart.
+// handleLibraryScanDetail renders one LibraryScan's state (Task G3-4), read
+// of the data service: where a manual assignment's outcome (accepted, or
+// refused with a reason) becomes visible. A scan of another namespace than
+// the service's, or with no data service, is not found.
 func (s *Server) handleLibraryScanDetail(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if s.opts.Reader == nil {
+	if s.opts.Data == nil || r.PathValue("namespace") != s.opts.Namespace {
 		notFound(w, r)
 		return
 	}
-
-	var scan catalogv1.LibraryScan
-	key := client.ObjectKey{Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}
-	if err := s.opts.Reader.Get(ctx, key, &scan); err != nil {
-		if apierrors.IsNotFound(err) {
-			notFound(w, r)
-			return
-		}
-		logging.FromContext(ctx).Error("get library scan", "err", err)
-		http.Error(w, "failed to load library scan", http.StatusInternalServerError)
+	scan, err := s.opts.Data.LibraryScans.GetLibraryScan(ctx, &pb.GetLibraryScanRequest{Id: r.PathValue("name")})
+	if status.Code(err) == codes.NotFound {
+		notFound(w, r)
 		return
 	}
-
+	if err != nil {
+		serverError(w, r, "read the library scan", err)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.LibraryScanDetail(scan).Render(ctx, w); err != nil {
+	if err := views.LibraryScanDetail(s.opts.Namespace, scan).Render(ctx, w); err != nil {
 		logging.FromContext(ctx).Error("render library scan detail page", "err", err)
 	}
 }

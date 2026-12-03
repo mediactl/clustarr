@@ -21,10 +21,8 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui/components/alertdialog"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
@@ -93,7 +91,7 @@ func insideFolder(path, dir string) bool {
 }
 
 // deletable is whether the item has the Delete button: a kind the library
-// delete acts on (catalogv1.DeletableKinds) -- a Book only when standalone,
+// delete acts on (mediakind.Deletable) -- a Book only when standalone,
 // the same spec.rootFolderRef that gives it a folder of its own and makes
 // it editable (d.CanScan, ui.bookHasFolder; 2026-11-10 design §9.3), since
 // an author's book goes with its author and librarydelete refuses it.
@@ -101,7 +99,7 @@ func deletable(d Detail) bool {
 	if d.Item.Kind == mediakind.Book {
 		return d.CanScan
 	}
-	return slices.Contains(catalogv1.DeletableKinds(), d.Item.Kind)
+	return mediakind.Deletable(d.Item.Kind)
 }
 
 // excludable is whether the dialog offers "Add import list exclusion".
@@ -218,7 +216,7 @@ templ deleteAlert(d Detail, trigger bool) {
 templ deleteRetry(d Detail) {
 	<form method="post" action={ templ.URL(libraryActionURL(d.Item, "delete")) } class="inline">
 		<input type="hidden" name="return" value={ libraryDetailPath(d.Item) }/>
-		if d.Item.DeleteMode == catalogv1.DeleteFiles {
+		if d.Item.DeleteMode == "files" {
 			<input type="hidden" name="files" value="true"/>
 		}
 		if d.Item.DeleteExclude {

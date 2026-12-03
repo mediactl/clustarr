@@ -24,7 +24,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/mediakind"
 )
 
@@ -571,13 +570,24 @@ func (a Avail) Glyph() string {
 	return ""
 }
 
+// The words of a leaf's phase (an album, a book, an issue) a card reads,
+// as the manager writes them.
+const (
+	leafUnmonitored       = "Unmonitored"
+	leafCutoffUnmet       = "CutoffUnmet"
+	leafCutoffUnevaluated = "CutoffUnevaluated"
+	leafDownloading       = "Downloading"
+	leafDelayed           = "Delayed"
+	leafWanted            = "Wanted"
+)
+
 // LeafWanted is whether a leaf -- an album, a book, an issue -- is
 // monitored as the controllers read it: its own flag and its container's
 // (itemread.Monitored), which its phase carries. An album of an
 // unmonitored artist reads Unmonitored however its own flag is set, and
 // is never searched.
 func LeafWanted(monitored bool, phase string) bool {
-	return monitored && phase != string(commonv1.LeafPhaseUnmonitored)
+	return monitored && phase != leafUnmonitored
 }
 
 // LeafAvail is a one-file item's mark from its own state, as its tile
@@ -590,10 +600,10 @@ func LeafAvail(hasFile, monitored bool, phase string) Avail {
 	switch {
 	case hasFile:
 		a.Have = 1
-		a.Cutoff = wanted && (phase == string(commonv1.LeafPhaseCutoffUnmet) || phase == string(commonv1.LeafPhaseCutoffUnevaluated))
-	case phase == string(commonv1.LeafPhaseDownloading) || phase == string(commonv1.LeafPhaseDelayed) || phase == "Grabbed":
+		a.Cutoff = wanted && (phase == leafCutoffUnmet || phase == leafCutoffUnevaluated)
+	case phase == leafDownloading || phase == leafDelayed || phase == "Grabbed":
 		a.Flight = 1
-	case phase == string(commonv1.LeafPhaseWanted):
+	case phase == leafWanted:
 		a.Missing = 1
 	}
 	a.Total = a.Have + a.Flight + a.Missing
