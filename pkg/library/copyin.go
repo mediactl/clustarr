@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -96,6 +97,113 @@ func (s *Store) DropEventsAfter(ctx context.Context, seq int64, kind string) (in
 	res, err := s.db.ExecContext(ctx, `DELETE FROM library.event WHERE seq > $1 AND kind = $2`, seq, kind)
 	if err != nil {
 		return 0, fmt.Errorf("library: drop the copy's events: %w", err)
+	}
+	return res.RowsAffected()
+}
+
+// RowCount is how many rows the kind's table holds, whatever their
+// namespace.
+func (s *Store) RowCount(ctx context.Context, sch *Schema) (int64, error) {
+	var n int64
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM library.`+sch.Table).Scan(&n); err != nil {
+		return 0, fmt.Errorf("library: count the %s rows: %w", sch.GVK.Kind, err)
+	}
+	return n, nil
+}
+
+// ReplaceRows deletes every row of the kind's table, and the kind's copy
+// marker with them, in one transaction: the first step of a copy made again
+// over a copy that failed or that was gone back from (hack/librarycopy
+// --replace). Each deleted row is written to the change feed as any delete
+// is (the indexes follow the feed, so a stale index entry would otherwise
+// outlive its row). It answers how many rows went.
+func (s *Store) ReplaceRows(ctx context.Context, sch *Schema) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("library: replace the %s rows: %w", sch.GVK.Kind, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `DELETE FROM library.`+sch.Table)
+	if err != nil {
+		return 0, fmt.Errorf("library: replace the %s rows: %w", sch.GVK.Kind, err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM library.copied WHERE kind = $1`, sch.GVK.Kind); err != nil {
+		return 0, fmt.Errorf("library: replace the %s rows: %w", sch.GVK.Kind, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
+}
+
+// MarkCopied records that the cutover's copy of the kind finished, leaving
+// rows rows.
+func (s *Store) MarkCopied(ctx context.Context, kind string, rows int64) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO library.copied (kind, rows) VALUES ($1, $2)
+		ON CONFLICT (kind) DO UPDATE SET rows = EXCLUDED.rows, at = now()`, kind, rows)
+	if err != nil {
+		return fmt.Errorf("library: mark %s copied: %w", kind, err)
+	}
+	return nil
+}
+
+// Copied answers the kinds the cutover's copy finished, with when.
+func (s *Store) Copied(ctx context.Context) (map[string]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, at FROM library.copied`)
+	if err != nil {
+		return nil, fmt.Errorf("library: read the copy markers: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var (
+			k  string
+			at time.Time
+		)
+		if err := rows.Scan(&k, &at); err != nil {
+			return nil, fmt.Errorf("library: read the copy markers: %w", err)
+		}
+		out[k] = at
+	}
+	return out, rows.Err()
+}
+
+// OwnerRef names an owner as an owner reference does, with its namespace
+// (an owned object lives in it).
+type OwnerRef struct {
+	Namespace, Kind, Name, UID string
+}
+
+// Reparent moves the objects of the kind that name owner from owner.UID to
+// newUID: in each object's ownerReferences, and in its ownership records
+// (an apply that leaves the old uid there would release the reference). With
+// write false it only counts them. It is the way back after the five CRDs
+// were deleted and restored under new uids (hack/librarycopy --reparent):
+// the old release's collector deletes every object whose owner it finds
+// under another uid. An UPDATE through the store's trigger, so each
+// object gets a version and a feed entry.
+func (s *Store) Reparent(ctx context.Context, sch *Schema, owner OwnerRef, newUID string, write bool) (int64, error) {
+	match, err := json.Marshal([]map[string]string{{"uid": owner.UID, "kind": owner.Kind, "name": owner.Name}})
+	if err != nil {
+		return 0, err
+	}
+	if !write {
+		var n int64
+		err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM library.`+sch.Table+` WHERE `+OwnersExpr+` @> $1::jsonb AND namespace = $2`,
+			string(match), owner.Namespace).Scan(&n)
+		return n, err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE library.`+sch.Table+` SET
+		body = jsonb_set(body, '{metadata,ownerReferences}', (
+			SELECT jsonb_agg(CASE WHEN o->>'uid' = $1::text AND o->>'kind' = $3::text AND o->>'name' = $4::text
+				THEN jsonb_set(o, '{uid}', to_jsonb($2::text)) ELSE o END ORDER BY ord)
+			FROM jsonb_array_elements(body->'metadata'->'ownerReferences') WITH ORDINALITY AS e(o, ord))),
+		managed = replace(managed::text, $1::text, $2::text)::jsonb
+		WHERE `+OwnersExpr+` @> $5::jsonb AND namespace = $6`,
+		owner.UID, newUID, owner.Kind, owner.Name, string(match), owner.Namespace)
+	if err != nil {
+		return 0, fmt.Errorf("library: reparent the %s objects of %s %s/%s: %w", sch.GVK.Kind, owner.Kind, owner.Namespace, owner.Name, err)
 	}
 	return res.RowsAffected()
 }

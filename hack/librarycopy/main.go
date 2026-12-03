@@ -43,7 +43,23 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // value counts as a move from NULL, and the relay would publish a
 // "download-phase" event for every copied row the day the manager starts.
 //
-//	CLUSTARR_LIBRARY_DSN=... go run ./hack/librarycopy --namespace clustarr-system [--kind Movie,Series] [--dry-run]
+// A kind whose table already holds rows is refused unless --replace, which
+// deletes them first: a copy made again must not keep a row the apiserver
+// no longer has. The copy finishes a kind by writing a row to library.copied;
+// the manager of the build that holds the five as rows refuses to start
+// while their CRDs are served and a kind has none. The event rows are
+// removed even when a kind's copy fails.
+//
+// --reparent is the way back after the CRDs were deleted (step 9) and
+// restored from the dump: they come back under new uids, and the old
+// release's collector deletes every child whose owner it finds under
+// another uid. Given the dump (old uid by kind and name) and the restored
+// objects (new uid by name), it rewrites each row's owner references, in
+// every table, from the old uid to the new one, before the old release
+// starts. It is a dry run unless --write.
+//
+//	CLUSTARR_LIBRARY_DSN=... go run ./hack/librarycopy --namespace clustarr-system [--kind Movie,Series] [--dry-run] [--replace]
+//	CLUSTARR_LIBRARY_DSN=... go run ./hack/librarycopy --reparent --dump declared-kinds.json [--write]
 package main
 
 import (
@@ -81,6 +97,10 @@ func run(ctx context.Context) error {
 	verify := flag.Bool("verify", false, "read the store alone: decode every row as the manager will and report what a write of it would be refused for")
 	leaseNamespace := flag.String("lease-namespace", "clustarr-system", "the namespace of the manager's lease")
 	allowRunning := flag.Bool("allow-running-manager", false, "copy although the manager's lease is held (for a rehearsal on a cluster nobody uses)")
+	replace := flag.Bool("replace", false, "copy over a kind whose table already holds rows: delete them first (a copy made again after a failure, or after going back); without it a kind with rows is refused")
+	reparentMode := flag.Bool("reparent", false, "the way back after the CRDs were deleted and restored under new uids: rewrite the owner references of the rows from the dump's uids to the restored objects' (dry run unless --write; needs --dump)")
+	dump := flag.String("dump", "", "reparent: the off-cluster dump (kubectl get ... -o json) taken before the CRDs were deleted")
+	write := flag.Bool("write", false, "reparent: write the new owner references (without it, count what would change)")
 	flag.Parse()
 
 	dsn := os.Getenv(library.EnvDSN)
@@ -88,7 +108,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("set $%s to the library store's address (the manager's role)", library.EnvDSN)
 	}
 	// Migrate: the copy may run before any manager of the new build has.
-	store, err := library.Open(ctx, dsn, library.Options{Migrate: !*dryRun && !*verify})
+	store, err := library.Open(ctx, dsn, library.Options{Migrate: !*dryRun && !*verify && !*reparentMode})
 	if err != nil {
 		return err
 	}
@@ -99,6 +119,20 @@ func run(ctx context.Context) error {
 	}
 	if *verify {
 		return verifyRows(ctx, store, *namespace, kinds)
+	}
+	if *reparentMode {
+		if *dump == "" {
+			return fmt.Errorf("--reparent needs --dump")
+		}
+		cfg, err := ctrl.GetConfig()
+		if err != nil {
+			return fmt.Errorf("kubeconfig: %w", err)
+		}
+		dyn, err := dynamic.NewForConfig(cfg)
+		if err != nil {
+			return err
+		}
+		return reparent(ctx, dyn, store, kinds, reparentOptions{dump: *dump, namespace: *namespace, page: *page, write: *write, out: os.Stdout})
 	}
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
@@ -122,27 +156,9 @@ func run(ctx context.Context) error {
 		}
 	}
 
-	for _, sch := range kinds {
-		var eventHead int64
-		if !*dryRun {
-			if eventHead, err = store.EventHead(ctx, sch.GVK.Kind); err != nil {
-				return err
-			}
-		}
-		read, wrote, err := copyKind(ctx, dyn, store, sch, *namespace, *page, *dryRun)
-		fmt.Printf("%-10s read %6d  wrote %6d  already there %6d\n", sch.GVK.Kind, read, wrote, read-wrote)
-		if err != nil {
-			return fmt.Errorf("%s: %w", sch.GVK.Kind, err)
-		}
-		if !*dryRun {
-			dropped, err := store.DropEventsAfter(ctx, eventHead, sch.GVK.Kind)
-			if err != nil {
-				return fmt.Errorf("%s: %w", sch.GVK.Kind, err)
-			}
-			fmt.Printf("%-10s removed %d event rows the copy wrote\n", "", dropped)
-		}
-	}
-	return nil
+	return copyKinds(ctx, dyn, store, kinds, copyOptions{
+		namespace: *namespace, page: *page, dryRun: *dryRun, replace: *replace, out: os.Stdout,
+	})
 }
 
 // declaredKinds are the kinds this use of the tool copies by default.
