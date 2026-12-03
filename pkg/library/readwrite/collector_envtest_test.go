@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
@@ -411,4 +412,89 @@ func TestTheCollectorWorksFromWhatChanged(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, n, "and its new owner is there")
 	assert.False(t, gone("crossover-1"))
+}
+
+// TestTheCollectorSweepsTheChildrenOfARowWithinOneStore (ADR-0030, plan
+// task 11): a Series, an Artist, an Author or a Comic is a row of the store
+// that holds its children, so the collector asks the store, not an
+// apiserver, whether an owner is there. A Series row deleted: its Episodes
+// are collected by the sweep, and not before; an Episode whose owner uid
+// differs from the row now at its owner's name (the Series made again) is
+// collected; an object with one live owner stays. No apiserver is asked.
+func TestTheCollectorSweepsTheChildrenOfARowWithinOneStore(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	scheme := runtime.NewScheme()
+	require.NoError(t, catalogv1.AddToScheme(scheme))
+	asked := &countingReader{Reader: failingReader{}}
+	c := readwrite.NewClient(fake.NewClientBuilder().WithScheme(scheme).Build(), st, false, "clustarr")
+	ctx := t.Context()
+
+	series := func(name string, tvdb int64) *catalogv1.Series {
+		s := &catalogv1.Series{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Spec:       catalogv1.SeriesSpec{TvdbID: tvdb, QualityProfileRef: "any", RootFolderRef: "tv"},
+		}
+		require.NoError(t, c.Create(ctx, s))
+		return s
+	}
+	episodeOf := func(name string, owners ...*catalogv1.Series) {
+		ep := &catalogv1.Episode{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Spec:       catalogv1.EpisodeSpec{SeriesRef: "x", SeasonNumber: 1, EpisodeNumber: 1},
+		}
+		for _, o := range owners {
+			require.NoError(t, controllerutil.SetOwnerReference(o, ep, scheme))
+		}
+		require.NoError(t, c.Create(ctx, ep))
+	}
+	gone := func(name string) bool {
+		var ep catalogv1.Episode
+		err := c.Get(ctx, client.ObjectKey{Namespace: "default", Name: name}, &ep)
+		if apierrors.IsNotFound(err) {
+			return true
+		}
+		require.NoError(t, err)
+		return false
+	}
+
+	wire, oz, treme := series("wire", 79126), series("oz", 75011), series("treme", 79288)
+	episodeOf("wire-1", wire)
+	episodeOf("oz-1", oz)
+	episodeOf("shared-1", wire, treme) // two owners
+	episodeOf("treme-1", treme)
+
+	collector := &readwrite.Collector{Store: st, Owners: asked}
+	n, err := collector.Sweep(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, n, "every owner is there")
+
+	require.NoError(t, c.Delete(ctx, wire))
+	assert.False(t, gone("wire-1"), "the sweep has not run: the Episode is still there")
+	n, err = collector.Sweep(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n, "the Episode that only the deleted Series owned")
+	assert.True(t, gone("wire-1"))
+	assert.False(t, gone("shared-1"), "an Episode with one live owner stays")
+	assert.False(t, gone("oz-1"))
+
+	t.Log("the Series made again under its name is another owner, by uid")
+	require.NoError(t, c.Delete(ctx, oz))
+	again := series("oz", 75011)
+	require.NotEqual(t, oz.UID, again.UID, "a delete and a create are another uid")
+	n, err = collector.Sweep(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n, "oz-1 names the Series that is gone")
+	assert.True(t, gone("oz-1"))
+	assert.Zero(t, asked.gets.Load(), "no apiserver was asked: the owners are rows")
+}
+
+// failingReader fails every read: a test that must not reach an apiserver.
+type failingReader struct{}
+
+func (failingReader) Get(context.Context, client.ObjectKey, client.Object, ...client.GetOption) error {
+	return apierrors.NewServiceUnavailable("no apiserver")
+}
+
+func (failingReader) List(context.Context, client.ObjectList, ...client.ListOption) error {
+	return apierrors.NewServiceUnavailable("no apiserver")
 }
