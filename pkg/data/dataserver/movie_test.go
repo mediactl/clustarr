@@ -95,12 +95,13 @@ type rig struct {
 // Movie's files are (the test is skipped without one).
 func newRig(t *testing.T, withStore bool, token, clientToken string) *rig {
 	t.Helper()
-	return newRigOf(t, withStore, nil, token, clientToken)
+	return newRigOf(t, withStore, nil, nil, token, clientToken)
 }
 
-// newRigOf is newRig with the store's kinds given: nil is the build's
-// (library.Embedded).
-func newRigOf(t *testing.T, withStore bool, schemas libstore.Schemas, token, clientToken string) *rig {
+// newRigOf is newRig with the store's kinds given -- nil is the build's
+// (library.Embedded) -- and, when wrap is set, the manager's client as wrap
+// makes it of the store's (a test that counts the store's reads).
+func newRigOf(t *testing.T, withStore bool, schemas libstore.Schemas, wrap func(*readwrite.Client) client.Client, token, clientToken string) *rig {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	var groups []string
@@ -117,7 +118,11 @@ func newRigOf(t *testing.T, withStore bool, schemas libstore.Schemas, token, cli
 	o := data.Options{Client: api, Groups: groups, Informers: informers}
 	if withStore {
 		st := librarytest.Start(t).Store(t, schemas)
-		api = readwrite.NewClient(api, st, false, "clustarr")
+		rw := readwrite.NewClient(api, st, false, "clustarr")
+		api = rw
+		if wrap != nil {
+			api = wrap(rw)
+		}
 		o.Client, o.Store = api, st
 	}
 	layer, err := data.New(o)

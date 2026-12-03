@@ -738,3 +738,14 @@ func (l *Layer) Start(ctx context.Context) error {
 // InStore reports whether gvk is a library kind the layer reads from the
 // store's rows, which Cached does not read.
 func (l *Layer) InStore(gvk schema.GroupVersionKind) bool { return l.schemaOf(gvk) != nil }
+
+// Head is a library kind's sequence: the version of its latest write in
+// any namespace. A reader that has applied every change up to it holds the
+// kind as it stands.
+func (l *Layer) Head(ctx context.Context, gvk schema.GroupVersionKind) (int64, error) {
+	sch := l.schemaOf(gvk)
+	if sch == nil {
+		return 0, apierrors.NewBadRequest(fmt.Sprintf("data: a %s is not a row of the library store", gvk.Kind))
+	}
+	return l.o.Store.Head(ctx, sch)
+}

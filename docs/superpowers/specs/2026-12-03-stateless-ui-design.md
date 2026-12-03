@@ -149,6 +149,21 @@ duration_seconds` per method.
   since the last. When clustarr-12's typed columns land (`2026-12-03-library-typed-
   columns-design.md`, branch `feat/library-typed-columns`), the row kinds' orders and
   filters can move into the query.
+  **Later (owner, 2026-12-03: "Feed-kept card memo")**, ahead of ADR-0030 making
+  Movie, Series, Artist, Author and Comic rows: a library kind's cards are kept by its
+  change feed (`cardFeed`, `pkg/data/dataserver/cardfeed.go`). The kind is read whole
+  at the first read of a tab, through `Layer.Subscribe` taken before the read, and each
+  change after it is carded again, or dropped, by the object's version. A read first
+  reads the kind's head (`Layer.Head`, one row) and waits up to 2 s for the cards to
+  reach it, so it shows every write made before it. A feed that fell behind, was
+  trimmed past or ended is read whole again at the next read. The card build declines
+  what the kind's match leaves out (an author's book), so a change needs no match.
+  Custom-resource kinds keep the per-read memo over the cache. `ListPosters` reads a
+  row kind cut to its poster (`posterMask`), in uid order, no further than the page.
+  Tests: `TestTheLibraryCardsFollowTheirKindsFeed`, with the five as rows and the
+  store's lists counted: one whole read per kind, and every change shown by the read
+  right after it. Falsified: always reading whole, never applying a change, and
+  reading without waiting for the head (that one fails every time).
 - **Card facts in status**: a Movie's `status.fileSizeBytes`, `fileVideoCodec`,
   `fileHdr`, `fileAudioLanguages` (the movie controller, from the file it names;
   `remediation.FileSignature` gains the codec and HDR so a re-probe alone wakes it). A
