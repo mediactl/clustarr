@@ -284,7 +284,14 @@ match by name, audiobooks with no author). The work:
 - **The public artwork host is `s3.appkins.io`** (`objectStorage.publicURL`): pages
   and Plex link a stored image's rendition there; `/art` stays only as a redirect to
   it (and, where an image has no rendition yet, a read of the blob per request, kept
-  nowhere).
+  nowhere). **Live on talos since rev 365 (2026-12-03, 21:21Z).** At rev 359 the
+  host was a Cloudflare R2 custom domain, and its renditions answered 403, so rev
+  360 unset it. The owner then deleted the R2 mapping. The chart's
+  `clustarr-artwork` HTTPRoute (public Gateway, GET and HEAD under
+  `/clustarr-artwork/` only) was applied by hand with Helm adoption metadata and
+  proven with a poster before any URL went into status. Rev 365 set `publicURL`
+  with one full start (49 min); rev 366 set resume again. After it, every card on
+  the first page of each tab links `s3.appkins.io`, and `/art` answers 302 to it.
 - **Live TV playlists and guides are batched into native PostgreSQL by the Live TV
   executor** (owner: "batch it and possibly store it in native postgresql. This would
   allow us to have greater flexibility and not need to pull every entry every time.
