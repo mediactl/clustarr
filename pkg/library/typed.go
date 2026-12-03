@@ -148,6 +148,64 @@ var typedColumns = map[string][]TypedColumn{
 		{"download_phase", "status.downloadPhase", TypeText, IndexBtree, "download-phase"},
 		{"created", "metadata.creationTimestamp", TypeText, IndexNone, ""},
 	},
+	// The five declared kinds (ADR-0030). A column is stored where a page
+	// filters or orders by it, a join or an event reads it; a provider id a
+	// selector finds rows by stays the CRD's selectable-field expression index
+	// (tmdbID and tvdbID are integers, which a column does not replace).
+	"Movie": {
+		{"title", "status.metadata.title", TypeText, IndexNone, ""},
+		{"sort_title", "status.metadata.sortTitle", TypeText, IndexNone, ""},
+		{"year", "status.metadata.year", TypeInteger, IndexNone, ""},
+		{"monitored", "spec.monitored", TypeBoolean, IndexNone, ""},
+		{"phase", "status.phase", TypeText, IndexPartial, ""},
+		{"has_file", "status.hasFile", TypeBoolean, IndexNone, "has-file"},
+		{"download_phase", "status.downloadPhase", TypeText, IndexBtree, "download-phase"},
+		{"quality_profile_ref", "spec.qualityProfileRef", TypeText, IndexBtree, ""},
+		{"root_folder_ref", "spec.rootFolderRef", TypeText, IndexBtree, ""},
+		{"created", "metadata.creationTimestamp", TypeText, IndexNone, ""},
+	},
+	"Series": {
+		{"title", "status.metadata.title", TypeText, IndexNone, ""},
+		{"sort_title", "status.metadata.sortTitle", TypeText, IndexNone, ""},
+		{"year", "status.metadata.year", TypeInteger, IndexNone, ""},
+		{"monitored", "spec.monitored", TypeBoolean, IndexNone, ""},
+		{"series_type", "spec.seriesType", TypeText, IndexNone, ""},
+		{"phase", "status.phase", TypeText, IndexPartial, ""},
+		{"download_phase", "status.downloadPhase", TypeText, IndexBtree, "download-phase"},
+		{"quality_profile_ref", "spec.qualityProfileRef", TypeText, IndexBtree, ""},
+		{"root_folder_ref", "spec.rootFolderRef", TypeText, IndexBtree, ""},
+		{"next_airing", "status.nextAiring", TypeText, IndexNone, ""},
+		{"created", "metadata.creationTimestamp", TypeText, IndexNone, ""},
+	},
+	"Artist": {
+		{"artist_name", "status.metadata.name", TypeText, IndexNone, ""},
+		{"sort_name", "status.metadata.sortName", TypeText, IndexNone, ""},
+		{"monitored", "spec.monitored", TypeBoolean, IndexNone, ""},
+		{"quality_profile_ref", "spec.qualityProfileRef", TypeText, IndexBtree, ""},
+		{"root_folder_ref", "spec.rootFolderRef", TypeText, IndexBtree, ""},
+		{"musicbrainz_id", "spec.musicBrainzID", TypeText, IndexBtree, ""},
+		{"created", "metadata.creationTimestamp", TypeText, IndexNone, ""},
+	},
+	"Author": {
+		{"author_name", "status.metadata.name", TypeText, IndexNone, ""},
+		{"sort_name", "status.metadata.sortName", TypeText, IndexNone, ""},
+		{"monitored", "spec.monitored", TypeBoolean, IndexNone, ""},
+		{"quality_profile_ref", "spec.qualityProfileRef", TypeText, IndexBtree, ""},
+		{"root_folder_ref", "spec.rootFolderRef", TypeText, IndexBtree, ""},
+		{"openlibrary_id", "spec.openLibraryID", TypeText, IndexBtree, ""},
+		{"created", "metadata.creationTimestamp", TypeText, IndexNone, ""},
+	},
+	"Comic": {
+		{"title", "status.metadata.title", TypeText, IndexNone, ""},
+		{"sort_title", "status.metadata.sortTitle", TypeText, IndexNone, ""},
+		{"year", "status.metadata.year", TypeInteger, IndexNone, ""},
+		{"monitored", "spec.monitored", TypeBoolean, IndexNone, ""},
+		{"download_phase", "status.downloadPhase", TypeText, IndexBtree, "download-phase"},
+		{"quality_profile_ref", "spec.qualityProfileRef", TypeText, IndexBtree, ""},
+		{"root_folder_ref", "spec.rootFolderRef", TypeText, IndexBtree, ""},
+		{"source_id", "spec.sourceID", TypeText, IndexBtree, ""},
+		{"created", "metadata.creationTimestamp", TypeText, IndexNone, ""},
+	},
 	"Issue": {
 		{"comic_ref", "spec.comicRef", TypeText, IndexBtree, ""},
 		{"calculated_number_centis", "spec.calculatedNumberCentis", TypeBigint, IndexNone, ""},
@@ -170,6 +228,20 @@ type TypedIndex struct {
 // typedIndexes are the kinds' composite indexes, beside the single-column
 // ones the columns' Index asks for.
 var typedIndexes = map[string][]TypedIndex{
+	"Movie": {
+		{"sort_page", []string{"sort_title", "namespace", "name"}},
+		{"year_page", []string{"year", "namespace", "name"}},
+		{"added_page", []string{"created", "namespace", "name"}},
+	},
+	"Series": {
+		{"sort_page", []string{"sort_title", "namespace", "name"}},
+		{"year_page", []string{"year", "namespace", "name"}},
+		{"added_page", []string{"created", "namespace", "name"}},
+		{"airing_page", []string{"next_airing", "namespace", "name"}},
+	},
+	"Comic":     {{"sort_page", []string{"sort_title", "namespace", "name"}}},
+	"Artist":    {{"sort_page", []string{"sort_name", "namespace", "name"}}},
+	"Author":    {{"sort_page", []string{"sort_name", "namespace", "name"}}},
 	"Album":     {{"artist_release", []string{"artist_ref", "release_date", "namespace", "name"}}},
 	"Book":      {{"title_page", []string{"title", "namespace", "name"}}},
 	"Audiobook": {{"title_page", []string{"title", "namespace", "name"}}},
