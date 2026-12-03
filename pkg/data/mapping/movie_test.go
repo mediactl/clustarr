@@ -252,3 +252,22 @@ func TestAnItemCarriesItsGenerationAndWhatItsConditionsReportOn(t *testing.T) {
 	al := &catalogv1.Album{ObjectMeta: metav1.ObjectMeta{Name: "ok-computer", Generation: 5}}
 	assert.EqualValues(t, 5, Albums.Message(al).GetGeneration())
 }
+
+// A movie, an episode, a book and an issue say the file they name as their
+// own.
+func TestAnItemSaysTheFileItNames(t *testing.T) {
+	file := "heat-a"
+	m := &catalogv1.Movie{ObjectMeta: metav1.ObjectMeta{Name: "heat"}}
+	m.Status.FileRef = &file
+	assert.Equal(t, "heat-a", Movies.Message(m).GetState().GetFile())
+	e := &catalogv1.Episode{ObjectMeta: metav1.ObjectMeta{Name: "wire-s01e01"}}
+	e.Status.FileRef = &file
+	assert.Equal(t, "heat-a", Episodes.Message(e).GetState().GetFile())
+	b := &catalogv1.Book{ObjectMeta: metav1.ObjectMeta{Name: "dune"}}
+	b.Status.FileRef = &file
+	assert.Equal(t, "heat-a", Books.Message(b).GetState().GetFile())
+	i := &catalogv1.Issue{ObjectMeta: metav1.ObjectMeta{Name: "saga-1"}}
+	i.Status.FileRef = &file
+	assert.Equal(t, "heat-a", Issues.Message(i).GetState().GetFile())
+	assert.Nil(t, Movies.Message(&catalogv1.Movie{}).GetState().File, "none named")
+}

@@ -1064,8 +1064,11 @@ type MovieState struct {
 	DeleteError        string `protobuf:"bytes,33,opt,name=delete_error,json=deleteError,proto3" json:"delete_error,omitempty"`
 	DeleteFiles        bool   `protobuf:"varint,34,opt,name=delete_files,json=deleteFiles,proto3" json:"delete_files,omitempty"`
 	DeleteAddExclusion bool   `protobuf:"varint,35,opt,name=delete_add_exclusion,json=deleteAddExclusion,proto3" json:"delete_add_exclusion,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// file is the file the item names as its own; others may name it while
+	// an upgrade replaces it.
+	File          *string `protobuf:"bytes,36,opt,name=file,proto3,oneof" json:"file,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MovieState) Reset() {
@@ -1264,6 +1267,13 @@ func (x *MovieState) GetDeleteAddExclusion() bool {
 		return x.DeleteAddExclusion
 	}
 	return false
+}
+
+func (x *MovieState) GetFile() string {
+	if x != nil && x.File != nil {
+		return *x.File
+	}
+	return ""
 }
 
 type GetMovieRequest struct {
@@ -1960,7 +1970,7 @@ const file_clustarr_v1_movie_proto_rawDesc = "" +
 	"\x05anime\x18\x01 \x01(\bR\x05anime\x129\n" +
 	"\n" +
 	"applied_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tappliedAt\x12'\n" +
-	"\x0fquality_profile\x18\x03 \x01(\tR\x0equalityProfile\"\xac\t\n" +
+	"\x0fquality_profile\x18\x03 \x01(\tR\x0equalityProfile\"\xce\t\n" +
 	"\n" +
 	"MovieState\x126\n" +
 	"\n" +
@@ -1990,8 +2000,10 @@ const file_clustarr_v1_movie_proto_rawDesc = "" +
 	"\x10delete_requested\x18  \x01(\bR\x0fdeleteRequested\x12!\n" +
 	"\fdelete_error\x18! \x01(\tR\vdeleteError\x12!\n" +
 	"\fdelete_files\x18\" \x01(\bR\vdeleteFiles\x120\n" +
-	"\x14delete_add_exclusion\x18# \x01(\bR\x12deleteAddExclusionB\x12\n" +
-	"\x10_active_download\"!\n" +
+	"\x14delete_add_exclusion\x18# \x01(\bR\x12deleteAddExclusion\x12\x17\n" +
+	"\x04file\x18$ \x01(\tH\x01R\x04file\x88\x01\x01B\x12\n" +
+	"\x10_active_downloadB\a\n" +
+	"\x05_file\"!\n" +
 	"\x0fGetMovieRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\xdc\x03\n" +
 	"\x11ListMoviesRequest\x12\x1b\n" +

@@ -103,7 +103,7 @@ var (
 		},
 		Computed: []string{"files", "state.grab_pending"},
 		Unexposed: []string{
-			"status.donorSearchAttempts", "status.fileRef", "status.pendingGrab", "status.searchAttempts", "status.searchDispatch",
+			"status.donorSearchAttempts", "status.pendingGrab", "status.searchAttempts", "status.searchDispatch",
 		},
 		Read: func(e *catalogv1.Episode, p *pb.Episode) { p.State.GrabPending = e.Status.PendingGrab != nil },
 	}

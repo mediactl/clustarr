@@ -86,7 +86,7 @@ var (
 		Computed: append([]string{"files", "state.downloads", "state.grab_pending"}, removal...),
 		Unexposed: []string{
 			"status.addOptionsApplied", "status.donorSearchAttempts", "status.downloadNonces", "status.downloads",
-			"status.fileRef", "status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrab",
+			"status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrab",
 			"status.searchAttempts", "status.searchDispatch",
 		},
 		Read: func(m *catalogv1.Movie, p *pb.Movie) {

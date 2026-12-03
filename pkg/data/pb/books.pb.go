@@ -1355,7 +1355,10 @@ type BookState struct {
 	// active_download is the id of the download in hand for the book.
 	ActiveDownload *string `protobuf:"bytes,26,opt,name=active_download,json=activeDownload,proto3,oneof" json:"active_download,omitempty"`
 	// grab_pending says a release is chosen and waits out its delay.
-	GrabPending   bool `protobuf:"varint,27,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
+	GrabPending bool `protobuf:"varint,27,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
+	// file is the file the item names as its own; others may name it while
+	// an upgrade replaces it.
+	File          *string `protobuf:"bytes,28,opt,name=file,proto3,oneof" json:"file,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1528,6 +1531,13 @@ func (x *BookState) GetGrabPending() bool {
 		return x.GrabPending
 	}
 	return false
+}
+
+func (x *BookState) GetFile() string {
+	if x != nil && x.File != nil {
+		return *x.File
+	}
+	return ""
 }
 
 type AudiobookAddOptions struct {
@@ -4100,7 +4110,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\frefreshed_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x1a>\n" +
 	"\x10ExternalIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xab\a\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcd\a\n" +
 	"\tBookState\x126\n" +
 	"\n" +
 	"conditions\x18\x01 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
@@ -4126,8 +4136,10 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x14delete_add_exclusion\x18\x18 \x01(\bR\x12deleteAddExclusion\x12.\n" +
 	"\aartwork\x18\x19 \x03(\v2\x14.clustarr.v1.ArtworkR\aartwork\x12,\n" +
 	"\x0factive_download\x18\x1a \x01(\tH\x00R\x0eactiveDownload\x88\x01\x01\x12!\n" +
-	"\fgrab_pending\x18\x1b \x01(\bR\vgrabPendingB\x12\n" +
-	"\x10_active_download\"_\n" +
+	"\fgrab_pending\x18\x1b \x01(\bR\vgrabPending\x12\x17\n" +
+	"\x04file\x18\x1c \x01(\tH\x01R\x04file\x88\x01\x01B\x12\n" +
+	"\x10_active_downloadB\a\n" +
+	"\x05_file\"_\n" +
 	"\x13AudiobookAddOptions\x121\n" +
 	"\x12search_for_missing\x18\x01 \x01(\bH\x00R\x10searchForMissing\x88\x01\x01B\x15\n" +
 	"\x13_search_for_missing\"2\n" +
