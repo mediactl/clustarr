@@ -40,8 +40,8 @@ const shutdownGrace = 5 * time.Second
 // server fails to serve. It is the same shape as the other services'
 // Run(ctx, Options) entrypoints (see caption.Run, transcode.Run, ...),
 // even though ui needs no controller-runtime manager: it has no CRD of its
-// own. Run itself dials nothing -- Options.Data and the projection's
-// functions are built by the caller (cmd/ui) before Run is called, and are
+// own. Run itself dials nothing -- Options.Data and the other functions
+// are built by the caller (cmd/ui) before Run is called, and are
 // already whatever they are going to be, nil included, by the time Options
 // reaches here. Run just hands them to [NewServer] along with everything
 // else.

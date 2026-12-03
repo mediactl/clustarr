@@ -538,7 +538,7 @@ func TestAlbumInteractiveSearchOpensLidarrsColumnsThroughTheSharedPanel(t *testi
 // button and the status fact reads Deleting with a Cancel; a refused one
 // reads why and offers Retry as it was asked (files, no exclusion) beside
 // the Cancel -- the album's card carries its delete annotations as a
-// projection card does (ui.albumItem).
+// library card does (ui.albumItem).
 // An album's Delete dialog names the album's own folder alone (design
 // §9.2): an album whose files lie straight in its artist's folder -- its
 // status.path the artist's, or a preset folder not on disk beside files

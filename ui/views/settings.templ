@@ -46,7 +46,7 @@ const settingsReturnPath = "/settings"
 // "each rendered from the corresponding resources with an edit form that
 // patches spec". Unlike every other live page, Settings has no SSE stream
 // (§A3.4: "None") -- config like this does not need to ride the shared
-// projection's live cadence, the same reasoning ui/routes.go's
+// live cadence, the same reasoning ui/routes.go's
 // listRootFolders and listDownloads already give for the Library and
 // Downloads pages' own config sections -- so a plain GET is the whole page,
 // no #settings-rows sse-swap target.

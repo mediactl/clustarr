@@ -34,7 +34,7 @@ import (
 // The library's custom filters (owner, 2026-11-10, after Radarr's and
 // Sonarr's): a Condition per row, carried as ?f=<field>:<op>:<values>,
 // every row kept and a row's values any of them, over the fields the
-// projection now reads off each Movie and Series and their files.
+// cards now read off each Movie and Series (a movie's file facts are its status').
 
 var filterNow = time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 
@@ -224,7 +224,7 @@ func TestFieldValuesAreTheTabsOwnOrAFixedSet(t *testing.T) {
 	require.Greater(t, len(cards.LibraryFields(cards.TabTV)), 30)
 }
 
-// TestLibraryItemsCarryTheFilterFields: the projection reads what the
+// TestLibraryItemsCarryTheFilterFields: the cards read what the
 // filters test off the Movie, the Series and the Movie's MediaFile.
 func TestLibraryItemsCarryTheFilterFields(t *testing.T) {
 	created := metav1.NewTime(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))

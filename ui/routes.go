@@ -422,9 +422,9 @@ func (s *Server) kindPage(kind mediakind.Kind) (http.HandlerFunc, bool) {
 
 // handleLibraryItem renders one catalog item's detail view (§A3.4's "detail
 // modal", Task G3-3). It looks the item up in the current library
-// projection rather than reading the cluster directly a second time, so the
+// listing rather than reading the cluster directly a second time, so the
 // detail view and the grid it was reached from always agree -- and so this
-// handler needs no per-kind Get, which ui/projection's describeLibraryItem
+// handler needs no per-kind Get, which the library read behind libraryItem
 // already solves once for the whole package. A kind with a page of its own
 // (kindPage) is sent to it: the cards link to /library/{ns}/{kind}/{name},
 // the shape the pages' literal routes serve.
@@ -634,7 +634,7 @@ func (s *Server) handleRenameItem(w http.ResponseWriter, r *http.Request) {
 // handleRescan is the "rescan" action (§A3.2): POST /library/rescan. The
 // Library page's single "Rescan" (2026-09-24) posts the "tab" it shows, and
 // the action fans out to every RootFolder of that tab's kinds
-// (projection.RootFolderKinds), one LibraryScan each through
+// (rootFoldersFor), one LibraryScan each through
 // Options.Actions.Rescan -- rescan stays RootFolder-scoped, the page just
 // asks for all of its folders at once. A form naming one "rootFolder" (with
 // its "namespace") still rescans that folder alone, which is what kubectl's

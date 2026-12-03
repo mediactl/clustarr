@@ -85,7 +85,7 @@ var addKinds = map[cards.Tab]views.AddKind{
 		SearchOnAdd: "Start search for missing",
 	},
 	// TV and Anime both add a Series, to the folders that are theirs
-	// (projection.RootFolderOnTab). TV offers the two types a TV series has;
+	// (views.OnTab). TV offers the two types a TV series has;
 	// Anime offers none, a series under an anime root being anime (anime
 	// library design, 2026-11-25, §5). An anime added on TV is created
 	// standard and moved to the anime root by its classification.
@@ -315,8 +315,8 @@ func (s *Server) inLibrary(ctx context.Context, k views.AddKind, ids []string) m
 	return out
 }
 
-// providerKey is the projection's ProviderID for a hit of k's kind, the
-// key inLibrary's map carries (ui/projection.describeLibraryItem).
+// providerKey is the library card's ProviderID for a hit of k's kind, the
+// key inLibrary's map carries (the ids InLibrary is asked in).
 func providerKey(k views.AddKind, source, id string) string {
 	switch k.Kind {
 	case mediakind.Comic:
@@ -653,7 +653,7 @@ func seriesTypeChoice(types []views.AddOption) string {
 }
 
 // checkFolderFree refuses an add that pins req.Folder when an item of the
-// root already holds that folder (projection.FolderHolder: pins it, or
+// root already holds that folder (cards.FolderHolderOf: pins it, or
 // resolved its status.path to it), read through the ui's reader: one
 // folder holds one item (the 2026-11-10 non-video libraries design's D20).
 // The Unmatched page's folder row stands until the root's next scan, so a

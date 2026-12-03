@@ -83,7 +83,7 @@ func TestContainerCardsReadTheirStatusFromTheirChildren(t *testing.T) {
 }
 
 // The rollup's counts reach the card from the real objects: a container's
-// ContainerRollup is what describeLibraryItem reads, so an Artist with
+// ContainerRollup is what the card builders read (build.go), so an Artist with
 // missing albums is Missing on the Music tab and a Comic with an issue
 // downloading is Downloading on the Comics tab, while an Author whose every
 // book is on disk is Downloaded.

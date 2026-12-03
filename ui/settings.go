@@ -36,8 +36,8 @@ import (
 // quality profiles, indexers, download clients, providers and profiles,
 // each rendered from the corresponding resources with an edit form that
 // patches spec". Unlike every live page, Settings has "None" for live
-// updates, so it asks the data service (ADR-0028) on every GET rather than
-// riding ui/projection's shared tick. Every write goes through
+// updates, so it asks the data service (ADR-0028) on every GET. Every write
+// goes through
 // Options.Actions' Settings-page methods and ui/routes.go's finishAction,
 // exactly like the Library page's own actions.
 

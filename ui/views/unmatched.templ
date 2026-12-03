@@ -164,7 +164,7 @@ templ unmatchedRow(e UnmatchedEntry) {
 // defaults and starts no search, as the scan's own create would have.
 // "Search Add New" opens the tab's Add New on the folder's name, the folder
 // and root riding along so the hit chosen there pins it too. A folder whose
-// root folder the projection could not read offers neither.
+// root folder the data service could not read offers neither.
 templ folderActions(e UnmatchedEntry) {
 	<div class="flex w-full flex-wrap items-center gap-2 border-t border-border pt-3" data-folder-actions={ e.Path }>
 		if e.Tab == "" {

@@ -2797,7 +2797,7 @@ func totalSize(files []FileRow) int64 {
 
 // heroSize is the hero's Size fact: the files the page read, together,
 // or, when it read none, the card's size on disk (LibraryItem.SizeBytes,
-// the projection's sum over the item's files) -- a container over the
+// the data service's sum over the item's files) -- a container over the
 // bound on the files a page reads (ui.containerFiles, 500) still shows
 // what its card carries. 0 is no fact.
 func heroSize(d Detail) int64 {

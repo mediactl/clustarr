@@ -85,7 +85,7 @@ func (s *Server) standaloneBookJustAdded(ctx context.Context, ns, name string) b
 // bookXPage builds a book's page. The book's card is its author's card
 // with the book's own cover, title, year, monitoring and profile (the
 // book's own, else the author's), or the standalone book's own card from
-// the projection.
+// the data service.
 func (s *Server) bookXPage(ctx context.Context, ns, name string) (views.BookXView, bool) {
 	b, ok := s.getBook(ctx, name)
 	if !ok {
@@ -150,7 +150,7 @@ func (s *Server) bookXPage(ctx context.Context, ns, name string) (views.BookXVie
 }
 
 // bookXItem is the book's library card as its page reads it: a standalone
-// book's own card from the projection, else one built from the Book over
+// book's own card from the data service, else one built from the Book over
 // its author's -- the author's tab, root folder and quality profile unless
 // the book names its own -- with the book's cover from status.artwork
 // (through /art, ADR-0011), its first publication year, its monitoring,
@@ -175,7 +175,7 @@ func bookXItem(ns string, b *pb.Book, row views.BookRow, parent cards.LibraryIte
 	if ref := b.GetRootFolder(); ref != "" {
 		item.RootFolder = ref
 	}
-	// The page reads the live Book, not the card a projection tick ago.
+	// The page reads the live Book, not a card read earlier.
 	item.Monitored, item.Phase, item.HasFile = row.Monitored, row.Phase, row.HasFile
 	return item
 }

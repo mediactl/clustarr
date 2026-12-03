@@ -35,8 +35,8 @@ import (
 )
 
 // LibraryItem is one card on the Library page (amendment §A3.4): a thin,
-// generic view over any parent kind's message the projection's mirror
-// holds ([cardOf]): its title, whether it is monitored, its phase and
+// generic view over any parent kind's message the data service answers
+// (build.go): its title, whether it is monitored, its phase and
 // whether it has a file (or their closest equivalent for a container kind
 // that has neither), and what the page's filters and sorts read.
 type LibraryItem struct {
@@ -65,7 +65,7 @@ type LibraryItem struct {
 	// HasFile is true once at least one file is imported for this item, or
 	// the closest available proxy for a collection kind with no hasFile
 	// field of its own (Artist, Author and Comic report it via their
-	// child-file counts instead -- see [describeLibraryItem]).
+	// child-file counts instead -- see build.go).
 	HasFile bool
 
 	// MissingEpisodes and DownloadingEpisodes are a Series' counts of
@@ -108,7 +108,7 @@ type LibraryItem struct {
 	// ArtKey is the poster's image key, "<kind>/<uid>/poster" ([ArtKey]):
 	// the key of the SSE art event (artwork design §B.8 as amended
 	// 2026-10-07), which swaps every img carrying it as data-art to the
-	// digest /art now serves, without waiting for the next projection tick.
+	// digest /art now serves, without waiting for its card to be read again.
 	ArtKey string
 	// QualityProfileRef is spec.qualityProfileRef, or "" for a kind that
 	// inherits one (a Book with no profile of its own).

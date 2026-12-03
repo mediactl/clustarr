@@ -40,7 +40,7 @@ import (
 // seriesFixture is one series with two seasons on the cluster -- season 2
 // unmonitored by a spec override the status rollup has not caught up with
 // -- plus season 1's two episodes and one of season 2's, and the library
-// card the projection would build for it.
+// card the data service would build for it.
 func seriesFixture(t *testing.T) *ui.Server {
 	t.Helper()
 	return seriesFixtureOver(t, func(r client.Reader) client.Reader { return r })

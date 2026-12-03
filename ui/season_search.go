@@ -63,7 +63,7 @@ func seasonSearchDone(season int32) string {
 // /library/{namespace}/series/{name}/seasons/{n}/search/interactive: it
 // starts an interactive season search and answers htmx with the season's
 // modal, its results panel polling, season packs listed by default; a form
-// post is sent to the panel's page. A series the projection or the cache
+// post is sent to the panel's page. A series the library or the cache
 // does not hold is not found, and nothing is created for it.
 func (s *Server) handleSeasonInteractiveSearch(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")

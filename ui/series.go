@@ -36,7 +36,7 @@ import (
 
 // The series page and the season route (spec 2026-09-23-library-page-design,
 // decision 3) read at request time from the data service (ADR-0028)
-// rather than from the projection's snapshot:
+// rather than from an earlier snapshot:
 // a season's episodes are fetched when it is first expanded, and after a
 // toggle the component must show the value just written, not the one the
 // last tick saw. Nothing here writes.
@@ -70,7 +70,7 @@ func (s *Server) renderSeriesPage(w http.ResponseWriter, r *http.Request, item c
 
 // handleSeason serves GET /library/{namespace}/series/{name}/seasons/{n}:
 // the episodes component to htmx, a full page to anyone else. A series the
-// projection does not list, a series the cache does not hold or a season
+// library does not list, a series the cache does not hold or a season
 // that is not a number is not found.
 func (s *Server) handleSeason(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")

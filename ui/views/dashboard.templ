@@ -36,7 +36,7 @@ import (
 )
 
 // DashboardView is the dashboard, the ui's home page (2026-10-22): what is
-// running, waiting, failed and skipped now, from the projection, and charts
+// running, waiting, failed and skipped now, from the data service, and charts
 // of clustarr's and Plex's metrics, from the metrics store.
 type DashboardView struct {
 	Summary DashboardSummaryView
@@ -44,7 +44,7 @@ type DashboardView struct {
 }
 
 // DashboardSummaryView is the dashboard's live part, re-fetched every
-// SummaryRefresh: the projection's counts and lists, and the active
+// SummaryRefresh: the data service's counts and lists, and the active
 // downloads with their transfer telemetry.
 type DashboardSummaryView struct {
 	Summary ActivitySummary
@@ -111,7 +111,7 @@ const (
 
 // dashboardSection is one subject of the dashboard (owner, 2026-11-04:
 // "order sections based on the subject"): its key, its heading, and
-// whether it has live cards (a summary and lists from the projection) as
+// whether it has live cards (a summary and lists from the data service) as
 // well as charts.
 type dashboardSection struct {
 	Key, Title string

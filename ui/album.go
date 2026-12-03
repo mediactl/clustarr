@@ -189,7 +189,7 @@ func (s *Server) albumPage(ctx context.Context, ns, name string) (views.AlbumVie
 // its artist's tab and root folder, the quality profile its spec overrides
 // else the artist's, its cover (through /art, ADR-0011), its release year,
 // the live Album's monitoring, phase and file, and its pending delete --
-// the three delete annotations, as the projection reads a card's -- so the
+// the three delete annotations, as a library card carries them -- so the
 // Delete button hides while import carries one out and the status fact
 // offers Retry and Cancel. The Edit and Delete dialogs' triggers, forms
 // and returns are built from it (views.editDialog, views.deleteDialog), and

@@ -25,7 +25,7 @@ import (
 )
 
 // pbGrab is a grab entry as the data service carries it, which the
-// projection's rows hold.
+// Downloads rows hold.
 func pbGrab(e catalogv1.DownloadEntry) *pb.Download {
 	return mapping.Downloads([]catalogv1.DownloadEntry{e})[0]
 }

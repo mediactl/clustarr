@@ -127,7 +127,7 @@ func folderAddForm(t *testing.T, body, id string) (action string, form url.Value
 
 // The Unmatched page confirms a folder the scan could not identify (the
 // 2026-11-10 non-video libraries design's D20): the folder's row, built by
-// the projection from the scan's status, offers one "Add as artist" button
+// the data service from the scan's status, offers one "Add as artist" button
 // per candidate -- a form posting Add New's create to the Music tab with
 // the hit's title and MusicBrainz id, the scan's root and the folder -- and
 // a "Search Add New" link carrying the folder's name, the folder and the

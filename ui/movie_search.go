@@ -31,7 +31,7 @@ import (
 // episode's interactive search for the movie (startInteractiveSearch, the
 // /searches routes) and answers htmx with the movie's search modal, its
 // results panel polling; a form post is sent to the panel's page. A movie
-// the projection does not hold is not found, and nothing is created for
+// the library does not hold is not found, and nothing is created for
 // it.
 func (s *Server) handleMovieInteractiveSearch(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")

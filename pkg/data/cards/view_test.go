@@ -26,7 +26,7 @@ import (
 )
 
 // The library toolbar's Sort and Filter menus (design 2026-09-24, after
-// Radarr's) are pure functions over the projection's items: LibraryStatus
+// Radarr's) are pure functions over the cards' items: LibraryStatus
 // is the stripe under a poster, a LibraryFilter keeps the items Radarr's
 // preset of that name keeps, and Arrange filters then orders a tab.
 

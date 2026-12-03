@@ -72,8 +72,8 @@ import (
 	"github.com/mediactl/clustarr/ui/components/table"
 )
 
-// DownloadView is one Downloads-page row: a grab entry as the projection
-// read it off its owner (ADR-0019 §6.12), and the transfer's 1 Hz
+// DownloadView is one Downloads-page row: a grab entry as the data service
+// reads it off its owner (ADR-0019 §6.12), and the transfer's 1 Hz
 // telemetry from clustarr-progress when the engine has published any.
 type DownloadView struct {
 	Row      DownloadRow
