@@ -44,7 +44,12 @@ const (
 )
 
 // size bounds how many items' holds are kept, least recently used out first.
-const size = 4096
+// It covers the library: a hold evicted while its item still fails takes the
+// growth of its wait with it, and the item asks again after Min (talos,
+// 2026-12-03: 6,897 Albums failing at once through 4,096 holds re-asked
+// MusicBrainz every 15-30 s). A hold is a few hundred bytes, kept only
+// while its item fails.
+const size = 16384
 
 // Hold is a failed lookup an item waits out before it asks again.
 type Hold struct {

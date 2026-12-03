@@ -100,3 +100,22 @@ func TestStreaksCountALookupsFailuresInARow(t *testing.T) {
 	streaks.Clear("a")
 	assert.Equal(t, 1, lookuphold.Consecutive(streaks.Failed("a", timeout)))
 }
+
+// A library's worth of items failing at once keeps every hold, so each
+// item's wait grows: a hold evicted while its item still fails sends it back
+// to asking every Min (talos, 2026-12-03: 6,897 Albums through 4,096 holds
+// asked MusicBrainz every 15-30 s, far past its one request a second).
+func TestHoldsKeepALibraryOfFailures(t *testing.T) {
+	var h lookuphold.Holds[int]
+	now := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
+	failing := now.Add(-2 * time.Hour)
+	const items = 10000
+	for k := range items {
+		h.Failed(k, now, failing, errors.New("unanswered"))
+	}
+	for _, k := range []int{0, items / 2, items - 1} {
+		hold, held := h.Held(k, now.Add(time.Minute))
+		require.True(t, held, "item %d's hold was evicted", k)
+		assert.False(t, hold.Until.Before(now.Add(lookuphold.Max/2)), "item %d waits the longest, failing for hours", k)
+	}
+}
