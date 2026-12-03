@@ -29,7 +29,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // and swaps it in at the replay's end, so lookups keep answering from the
 // old map meanwhile.
 //
-// It costs about 250 bytes per object: some 2.5 MB at 10,000 objects.
+// An entry keeps the object's metadata as one encoded string (meta.go):
+// its keys are numbers from a table every index shares, its values the
+// bytes themselves, and Lookup builds the map a caller reads. On talos an
+// artwork object's metadata is about fifteen pairs whose keys are the same
+// twenty-character strings everywhere; as a map per object, with the keys
+// and values decoded from the watch held by it, an object cost about 1.4
+// KiB (24,799 objects held 34.5 MiB, 2026-12-02). Encoded it costs about
+// 750 bytes, the name and the digest included (TestAnEntryCostsUnderAKiB).
 //
 // It writes nothing and imports only pkg/events (and logging), so ui/ may
 // import it.
@@ -38,9 +45,10 @@ package objindex
 import (
 	"context"
 	"errors"
-	"maps"
+	"strings"
 	"sync"
 	"time"
+	"unique"
 
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -52,8 +60,8 @@ type Entry struct {
 	Size        int64
 	ContentType string // the Content-Type header
 	ModTime     time.Time
-	// Metadata is the object's metadata map. It is shared with the index:
-	// read it, never modify it.
+	// Metadata is the object's metadata map, built for this caller by the
+	// Lookup or change that returned it: nil when the object has none.
 	Metadata map[string]string
 	// Blob is the key of the object's bytes in the blob store (ADR-0029).
 	Blob string
@@ -62,8 +70,7 @@ type Entry struct {
 // Change is one name whose digest changed; NewDigest is "" on a delete and
 // OldDigest "" for a name the index did not hold. Metadata is the object's
 // metadata after the change, or before a delete -- what names the item it
-// belongs to (ADR-0019 S26) -- shared with the index: read it, never
-// modify it. Under WithMetadataChanges a metadata-only change (a SetMeta)
+// belongs to (ADR-0019 S26), built for the change. Under WithMetadataChanges a metadata-only change (a SetMeta)
 // is a Change with OldDigest equal to NewDigest.
 type Change struct {
 	Name, OldDigest, NewDigest string
@@ -114,7 +121,7 @@ type Index struct {
 	metaChanges bool
 
 	mu      sync.RWMutex
-	entries map[string]Entry
+	entries map[string]stored
 	synced  bool
 
 	subMu sync.Mutex
@@ -127,7 +134,7 @@ func New(store events.ObjectStore, opts ...Option) *Index {
 	x := &Index{
 		store:      store,
 		checkEvery: defaultCheckEvery,
-		entries:    map[string]Entry{},
+		entries:    map[string]stored{},
 		subs:       map[chan Change]struct{}{},
 	}
 	for _, o := range opts {
@@ -140,9 +147,12 @@ func New(store events.ObjectStore, opts ...Option) *Index {
 // authoritative only while Synced is true.
 func (x *Index) Lookup(name string) (Entry, bool) {
 	x.mu.RLock()
-	defer x.mu.RUnlock()
-	e, ok := x.entries[name]
-	return e, ok
+	s, ok := x.entries[name]
+	x.mu.RUnlock()
+	if !ok {
+		return Entry{}, false
+	}
+	return s.entry(), true
 }
 
 // Synced reports whether the index has finished a replay and its watch is
@@ -218,7 +228,7 @@ func (x *Index) session(ctx context.Context) (replayed, recreated bool, err erro
 	check := time.NewTicker(x.checkEvery)
 	defer check.Stop()
 
-	fresh := map[string]Entry{}
+	fresh := map[string]stored{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -245,7 +255,7 @@ func (x *Index) session(ctx context.Context) (replayed, recreated bool, err erro
 				if e.Deleted {
 					delete(fresh, e.Info.Name)
 				} else {
-					fresh[e.Info.Name] = entryOf(e.Info)
+					fresh[strings.Clone(e.Info.Name)] = storedOf(e.Info)
 				}
 				continue
 			}
@@ -257,20 +267,41 @@ func (x *Index) session(ctx context.Context) (replayed, recreated bool, err erro
 // errWatchClosed is a watch channel that closed while ctx was live.
 var errWatchClosed = errors.New("objindex: the watch channel closed")
 
-func entryOf(info events.ObjectInfo) Entry {
+// stored is an entry as the index holds it: the metadata encoded, the
+// content type shared with every entry of the same type. Nothing in it
+// points into the watch event it came from, so the event's decoded strings
+// are not kept alive by the index.
+type stored struct {
+	digest      string
+	size        int64
+	contentType string
+	modTime     time.Time
+	meta        string
+	blob        string
+}
+
+func storedOf(info events.ObjectInfo) stored {
+	return stored{
+		digest:      strings.Clone(info.Digest),
+		size:        info.Size,
+		contentType: unique.Make(info.Headers[events.HeaderContentType]).Value(),
+		modTime:     info.ModTime,
+		meta:        encodeMeta(info.Metadata),
+		blob:        strings.Clone(info.Blob),
+	}
+}
+
+// entry is s as a caller's Entry, its metadata map built for the caller.
+func (s stored) entry() Entry {
 	return Entry{
-		Digest:      info.Digest,
-		Size:        info.Size,
-		ContentType: info.Headers[events.HeaderContentType],
-		ModTime:     info.ModTime,
-		Metadata:    maps.Clone(info.Metadata),
-		Blob:        info.Blob,
+		Digest: s.digest, Size: s.size, ContentType: s.contentType, ModTime: s.modTime,
+		Metadata: decodeMeta(s.meta), Blob: s.blob,
 	}
 }
 
 // swap installs a replay's map, marks the index synced and emits a change
 // for every name whose digest differs between the old map and the new.
-func (x *Index) swap(fresh map[string]Entry) {
+func (x *Index) swap(fresh map[string]stored) {
 	x.mu.Lock()
 	old := x.entries
 	x.entries = fresh
@@ -278,13 +309,13 @@ func (x *Index) swap(fresh map[string]Entry) {
 	x.mu.Unlock()
 	var changes []Change
 	for name, e := range fresh {
-		if o, ok := old[name]; !ok || o.Digest != e.Digest || (x.metaChanges && !maps.Equal(o.Metadata, e.Metadata)) {
-			changes = append(changes, Change{Name: name, OldDigest: o.Digest, NewDigest: e.Digest, Metadata: e.Metadata})
+		if o, ok := old[name]; !ok || o.digest != e.digest || (x.metaChanges && o.meta != e.meta) {
+			changes = append(changes, Change{Name: name, OldDigest: o.digest, NewDigest: e.digest, Metadata: decodeMeta(e.meta)})
 		}
 	}
 	for name, o := range old {
 		if _, ok := fresh[name]; !ok {
-			changes = append(changes, Change{Name: name, OldDigest: o.Digest, Metadata: o.Metadata})
+			changes = append(changes, Change{Name: name, OldDigest: o.digest, Metadata: decodeMeta(o.meta)})
 		}
 	}
 	for _, c := range changes {
@@ -306,15 +337,15 @@ func (x *Index) apply(e events.ObjectEvent) {
 		delete(x.entries, name)
 		x.mu.Unlock()
 		if had {
-			x.emit(Change{Name: name, OldDigest: old.Digest, Metadata: old.Metadata})
+			x.emit(Change{Name: name, OldDigest: old.digest, Metadata: decodeMeta(old.meta)})
 		}
 		return
 	}
-	n := entryOf(e.Info)
-	x.entries[name] = n
+	n := storedOf(e.Info)
+	x.entries[strings.Clone(name)] = n
 	x.mu.Unlock()
-	if !had || old.Digest != n.Digest || (x.metaChanges && !maps.Equal(old.Metadata, n.Metadata)) {
-		x.emit(Change{Name: name, OldDigest: old.Digest, NewDigest: n.Digest, Metadata: n.Metadata})
+	if !had || old.digest != n.digest || (x.metaChanges && old.meta != n.meta) {
+		x.emit(Change{Name: name, OldDigest: old.digest, NewDigest: n.digest, Metadata: decodeMeta(n.meta)})
 	}
 }
 
