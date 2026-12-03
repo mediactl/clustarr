@@ -29,10 +29,13 @@ import (
 	"k8s.io/client-go/util/workqueue"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/controller/comic"
 	"github.com/mediactl/clustarr/app/remediation"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library/libfeed"
 )
 
@@ -71,5 +74,45 @@ func TestTheWantedFeedWakesWhatTheWatchDid(t *testing.T) {
 		}
 		feed(context.Background(), e, fq)
 		assert.ElementsMatch(t, iq.keys, fq.keys, tc.name)
+	}
+}
+
+// TestTheVolumeFeedWakesWhatTheWatchDid (ADR-0030, plan task 7): S33 on a
+// Comic's feed wakes the Comic's Issues when, and only when, its volume
+// search's phase or reason moves -- as its informer handler did.
+func TestTheVolumeFeedWakesWhatTheWatchDid(t *testing.T) {
+	var issues []client.Object
+	for _, n := range []string{"1", "2"} {
+		issues = append(issues, &catalogv1alpha1.Issue{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "saga-" + n},
+			Spec: catalogv1alpha1.IssueSpec{ComicRef: "saga", Number: n}})
+	}
+	r := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).
+		WithIndex(&catalogv1alpha1.Issue{}, comic.IssueByComicRefIndex, func(o client.Object) []string {
+			return []string{o.(*catalogv1alpha1.Issue).Spec.ComicRef}
+		}).WithObjects(issues...).Build()
+	volume := func(phase catalogv1alpha1.SeasonSearchPhase, observed int64) client.Object {
+		return &catalogv1alpha1.Comic{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "saga"},
+			Status: catalogv1alpha1.ComicStatus{ObservedGeneration: observed,
+				VolumeSearch: &catalogv1alpha1.SeasonSearchState{Seasons: []catalogv1alpha1.SeasonSearchSeason{{Number: 1, Phase: phase}}}}}
+	}
+	h := volumeWakes(r)
+	projs, feed := volumeProjections(), volumeFeed(r)
+	for _, tc := range []struct {
+		name     string
+		old, nw  client.Object
+		wakeSome bool
+	}{
+		{"the volume answered", volume(catalogv1alpha1.SeasonSearchSearching, 1), volume(catalogv1alpha1.SeasonSearchAnswered, 1), true},
+		{"a field the stage does not read", volume(catalogv1alpha1.SeasonSearchSearching, 1), volume(catalogv1alpha1.SeasonSearchSearching, 2), false},
+	} {
+		iq, fq := &keysQueue{}, &keysQueue{}
+		h.Update(context.Background(), event.TypedUpdateEvent[client.Object]{ObjectOld: tc.old, ObjectNew: tc.nw}, iq)
+		e := libfeed.Event{Type: watch.Modified, Key: types.NamespacedName{Namespace: "media", Name: "saga"}, Object: tc.nw, Changed: map[string]bool{}}
+		for _, p := range projs {
+			e.Changed[p.Name] = p.Of(tc.old) != p.Of(tc.nw)
+		}
+		feed(context.Background(), e, fq)
+		assert.ElementsMatch(t, iq.keys, fq.keys, tc.name)
+		assert.Equal(t, tc.wakeSome, len(fq.keys) > 0, tc.name)
 	}
 }

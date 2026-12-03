@@ -60,8 +60,10 @@ func (ir *ItemReconciler) sources(mgr ctrl.Manager) ([]Source, error) {
 	out = append(out,
 		// S24 answers an update by what moved between the old object and
 		// the new: a replay, which has no old object, names every child.
-		Source{Name: "S24/Series", Object: &catalogv1alpha1.Series{}, Handler: containerWakes(c, KindSeries), Replay: ContainerChildren(c, KindSeries)},
-		Source{Name: "S24/Comic", Object: &catalogv1alpha1.Comic{}, Handler: containerWakes(c, KindComic), Replay: ContainerChildren(c, KindComic)},
+		Source{Name: "S24/Series", Object: &catalogv1alpha1.Series{}, Handler: containerWakes(c, KindSeries), Replay: ContainerChildren(c, KindSeries),
+			Projections: containerProjections(KindSeries), Feed: containerFeed(c, KindSeries)},
+		Source{Name: "S24/Comic", Object: &catalogv1alpha1.Comic{}, Handler: containerWakes(c, KindComic), Replay: ContainerChildren(c, KindComic),
+			Projections: containerProjections(KindComic), Feed: containerFeed(c, KindComic)},
 	)
 	for _, kind := range []KeyKind{KindMovie, KindSeries, KindAlbum, KindBook, KindAudiobook, KindComic} {
 		obj, _ := newItemObject(kind)
@@ -232,6 +234,66 @@ func containerWakes(c client.Reader, kind KeyKind) handler.TypedEventHandler[cli
 				}
 			}
 		},
+	}
+}
+
+// containerProjections are what S24 keeps of a Series or Comic on its feed,
+// which holds no old object: the coverage of its entries and pending grabs
+// (rollup.Coverage) and, for a Series, its season search (rollup.SeasonSearchKept).
+func containerProjections(kind KeyKind) []libfeed.Projection {
+	cov := libfeed.Projection{Name: containerCoverage(kind), Keep: true, Of: func(o client.Object) string {
+		switch v := o.(type) {
+		case *catalogv1alpha1.Series:
+			return rollup.CoverageOf(v.Status.Downloads, v.Status.PendingGrabs).Encode()
+		case *catalogv1alpha1.Comic:
+			return rollup.CoverageOf(v.Status.Downloads, v.Status.PendingGrabs).Encode()
+		}
+		return ""
+	}}
+	if kind != KindSeries {
+		return []libfeed.Projection{cov}
+	}
+	return []libfeed.Projection{cov, {Name: containerSeasons, Keep: true, Of: func(o client.Object) string {
+		if v, ok := o.(*catalogv1alpha1.Series); ok {
+			return rollup.SeasonSearchKept(v.Status.SeasonSearch)
+		}
+		return ""
+	}}}
+}
+
+func containerCoverage(kind KeyKind) string { return "S24/" + string(kind) + "/coverage" }
+
+const containerSeasons = "S24/Series/seasons"
+
+// containerFeed is containerWakes on the container's feed: the same wakes,
+// from the kept values of the coverage and the seasons an update moved.
+func containerFeed(c client.Reader, kind KeyKind) FeedFunc {
+	cov := containerCoverage(kind)
+	return func(ctx context.Context, e libfeed.Event, q workqueue.TypedRateLimitingInterface[Key]) {
+		if e.Type != watch.Modified || e.Object == nil {
+			return
+		}
+		switch n := e.Object.(type) {
+		case *catalogv1alpha1.Series:
+			if e.Changed[containerSeasons] {
+				for _, k := range seasonEpisodeKeys(ctx, c, n, rollup.SeasonsChangedKept(e.Previous[containerSeasons], rollup.SeasonSearchKept(n.Status.SeasonSearch))) {
+					addWithPriority(q, k, handler.LowPriority)
+				}
+			}
+			if e.Changed[cov] {
+				covered, _ := rollup.MovedCoverageOf(rollup.DecodeCoverage(e.Previous[cov]), rollup.CoverageOf(n.Status.Downloads, n.Status.PendingGrabs))
+				for _, k := range coveredEpisodeKeys(ctx, c, n, covered) {
+					q.Add(k)
+				}
+			}
+		case *catalogv1alpha1.Comic:
+			if e.Changed[cov] {
+				_, covered := rollup.MovedCoverageOf(rollup.DecodeCoverage(e.Previous[cov]), rollup.CoverageOf(n.Status.Downloads, n.Status.PendingGrabs))
+				for _, k := range coveredIssueKeys(ctx, c, n, covered) {
+					q.Add(k)
+				}
+			}
+		}
 	}
 }
 

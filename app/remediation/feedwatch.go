@@ -176,6 +176,13 @@ func feedOf(name string, h handlerOf, predicates []predicate.Predicate, explicit
 	return projs, feed, nil
 }
 
+// SourceFeed is the feed the loop answers a library kind's source from: its
+// own, or its map's under its projector predicates. It is how a test holds a
+// source to what its informer handler woke.
+func SourceFeed(s Source) ([]libfeed.Projection, FeedFunc, error) {
+	return feedOf(s.Name, s.Handler, s.Predicates, s.Feed, s.Projections)
+}
+
 // feedEvent hands one feed event to every source of the kind: the floor's
 // bookkeeping as for a watch event -- the event's sequence is the row's --
 // and each source's feed.

@@ -18,6 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package rollup
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"hash/fnv"
 	"slices"
@@ -220,6 +222,72 @@ func CoveredEpisodes(entries []catalogv1alpha1.DownloadEntry, pending []catalogv
 // passes of a settled half hour on talos. An entry is known by its id; a
 // pending grab, which has none, by what it says.
 func MovedCoverage(oldEntries, newEntries []catalogv1alpha1.DownloadEntry, oldPending, newPending []catalogv1alpha1.PendingGrab) (episodes []catalogv1alpha1.EpisodeNumber, issues []string) {
+	return MovedCoverageOf(CoverageOf(oldEntries, oldPending), CoverageOf(newEntries, newPending))
+}
+
+// Coverage is a container's entries and pending grabs reduced to what S24
+// compares: each entry's id, the digest of its signature and the numbers it
+// covers, and the same of each pending grab. A change feed holds no old
+// object, so a feed's source keeps this, encoded, as the value S24 compares
+// the next change against (CoverageOf, MovedCoverageOf).
+type Coverage struct {
+	Entries []CoveredBy `json:"entries,omitempty"`
+	Pending []CoveredBy `json:"pending,omitempty"`
+}
+
+// CoveredBy is one entry, or one pending grab, as S24 reads it.
+type CoveredBy struct {
+	// ID is an entry's id; empty for a pending grab, which has none.
+	ID string `json:"id,omitempty"`
+	// Sum is the digest of the entry's signature, or of the pending grab whole.
+	Sum      string                          `json:"sum"`
+	Episodes []catalogv1alpha1.EpisodeNumber `json:"episodes,omitempty"`
+	Issues   []string                        `json:"issues,omitempty"`
+}
+
+func digest(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:16])
+}
+
+// CoverageOf reduces entries and pending grabs to their Coverage.
+func CoverageOf(entries []catalogv1alpha1.DownloadEntry, pending []catalogv1alpha1.PendingGrab) Coverage {
+	var c Coverage
+	for i := range entries {
+		e := &entries[i]
+		c.Entries = append(c.Entries, CoveredBy{ID: e.ID, Sum: digest(entrySignature(e)), Episodes: e.Episodes, Issues: e.Issues})
+	}
+	for i := range pending {
+		p := &pending[i]
+		c.Pending = append(c.Pending, CoveredBy{Sum: digest(pendingSignature(p)), Episodes: p.Episodes, Issues: p.Issues})
+	}
+	return c
+}
+
+// Encode is c as a string a change feed keeps; nothing covered is "".
+func (c Coverage) Encode() string {
+	if len(c.Entries) == 0 && len(c.Pending) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// DecodeCoverage is Encode's Coverage; what does not decode is nothing
+// covered, so a change from it wakes everything the new reading covers.
+func DecodeCoverage(s string) Coverage {
+	var c Coverage
+	if s != "" {
+		_ = json.Unmarshal([]byte(s), &c)
+	}
+	return c
+}
+
+// MovedCoverageOf is MovedCoverage over two Coverages.
+func MovedCoverageOf(oldC, newC Coverage) (episodes []catalogv1alpha1.EpisodeNumber, issues []string) {
 	add := func(eps []catalogv1alpha1.EpisodeNumber, iss []string) {
 		for _, n := range eps {
 			if !slices.Contains(episodes, n) {
@@ -232,45 +300,78 @@ func MovedCoverage(oldEntries, newEntries []catalogv1alpha1.DownloadEntry, oldPe
 			}
 		}
 	}
-	was := make(map[string]*catalogv1alpha1.DownloadEntry, len(oldEntries))
-	for i := range oldEntries {
-		was[oldEntries[i].ID] = &oldEntries[i]
+	was := make(map[string]*CoveredBy, len(oldC.Entries))
+	for i := range oldC.Entries {
+		was[oldC.Entries[i].ID] = &oldC.Entries[i]
 	}
-	seen := make(map[string]struct{}, len(newEntries))
-	for i := range newEntries {
-		e := &newEntries[i]
+	seen := make(map[string]struct{}, len(newC.Entries))
+	for i := range newC.Entries {
+		e := &newC.Entries[i]
 		seen[e.ID] = struct{}{}
 		o, had := was[e.ID]
 		switch {
 		case !had:
 			add(e.Episodes, e.Issues)
-		case entrySignature(o) != entrySignature(e):
+		case o.Sum != e.Sum:
 			add(o.Episodes, o.Issues)
 			add(e.Episodes, e.Issues)
 		}
 	}
-	for i := range oldEntries {
-		if _, kept := seen[oldEntries[i].ID]; !kept {
-			add(oldEntries[i].Episodes, oldEntries[i].Issues)
+	for i := range oldC.Entries {
+		if _, kept := seen[oldC.Entries[i].ID]; !kept {
+			add(oldC.Entries[i].Episodes, oldC.Entries[i].Issues)
 		}
 	}
 	// Pending grabs: those said on one side and not, or not as often, on
 	// the other.
 	count := map[string]int{}
-	for i := range oldPending {
-		count[pendingSignature(&oldPending[i])]++
+	for i := range oldC.Pending {
+		count[oldC.Pending[i].Sum]++
 	}
-	for i := range newPending {
-		count[pendingSignature(&newPending[i])]--
+	for i := range newC.Pending {
+		count[newC.Pending[i].Sum]--
 	}
-	for _, side := range [][]catalogv1alpha1.PendingGrab{oldPending, newPending} {
+	for _, side := range [][]CoveredBy{oldC.Pending, newC.Pending} {
 		for i := range side {
-			if count[pendingSignature(&side[i])] != 0 {
+			if count[side[i].Sum] != 0 {
 				add(side[i].Episodes, side[i].Issues)
 			}
 		}
 	}
 	return episodes, issues
+}
+
+// SeasonSearchKept is a season search reduced to what SeasonsChanged reads
+// -- the request's uid and each season's phase and reason -- as a string a
+// change feed keeps; no search is "".
+func SeasonSearchKept(s *catalogv1alpha1.SeasonSearchState) string {
+	if s == nil {
+		return ""
+	}
+	r := catalogv1alpha1.SeasonSearchState{Request: catalogv1alpha1.SeasonSearchRequest{UID: s.Request.UID}}
+	for _, se := range s.Seasons {
+		r.Seasons = append(r.Seasons, catalogv1alpha1.SeasonSearchSeason{Number: se.Number, Phase: se.Phase, Reason: se.Reason})
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// SeasonsChangedKept is SeasonsChanged between two SeasonSearchKept values.
+func SeasonsChangedKept(oldKept, newKept string) []int32 {
+	read := func(s string) *catalogv1alpha1.SeasonSearchState {
+		if s == "" {
+			return nil
+		}
+		var r catalogv1alpha1.SeasonSearchState
+		if json.Unmarshal([]byte(s), &r) != nil {
+			return nil
+		}
+		return &r
+	}
+	return SeasonsChanged(read(oldKept), read(newKept))
 }
 
 // entrySignature is one entry as a child's view reads it: what
