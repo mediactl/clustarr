@@ -215,8 +215,15 @@ a runbook carry the existing objects over.
   - **Kubernetes Events** recorded against a Movie or Series (`recorder("series")` and the
     like) still reach the apiserver, whose `kubectl describe` can no longer find the object,
     as already holds for MediaFile.
-  - **A bigger first start.** The store lists five more kinds; the plan measures the manager's
-    first pass at 500m, with resume mode.
+  - **A bigger first start.** The store lists five more kinds. Measured on the kind rehearsal
+    (2026-12-03, plan task 19: 2,445 objects of the five, a new manager on the branch build,
+    no CPU limit): the store is migrated 0.03 s after the process starts, the lease is taken
+    0.3 s later, the start's reckoning (2,444 keys due) is made 1.0 s after that, and the
+    shadow start is over 5 s later (19 s on a second start while the agents came up). The
+    five kinds are listed from the store once each (`clustarr_library_list_rows_total`: 7,070
+    Artist rows, 4,309 Movie, 2,532 Series after three minutes: the loop's lists, not an
+    informer), and the apiserver sees no list of them after the flip. Not measured: the pass
+    at 500m (kind gave the manager the whole node).
   - **A wider migration.** Five new tables and 44 typed columns (Movie 10, Series 11, Artist 7,
     Author 7, Comic 9, plus their composite indexes). Measured 2026-12-03 on Postgres 18 with
     synthetic rows of the talos sizes (1,295 Movies of 5.6 KB, 758 Series of 22 KB): the
@@ -227,8 +234,14 @@ a runbook carry the existing objects over.
     outbox row and the index entry on top. In exchange a page of 50 ordered by title reads in
     14 to 15 µs on its composite index, where the JSON expression took 11 to 17 ms; a Get is
     unchanged (9 to 11 µs). Numbers and method: the typed-columns design, "Phase 4". The
-    manager's heap, its first pass at 500m and the apiserver's heap are not measured yet: the
-    rehearsal and the first rollout read them.
+    manager's memory and the apiserver's were read on the kind rehearsal (2,445 objects of the
+    five, Movie 1,296, Series 759, Artist 387, Author 2, Comic 1; synthetic, so the sizes are
+    the rig's, the ratios are what carries): the manager held 80 MB of Go heap and 212 MB
+    resident as a custom-resource manager and holds 36 MB and 159 MB (99 MiB working set at
+    its peak in the first 100 s) with no informer of the five; the kube-apiserver's
+    `go_memstats_heap_alloc_bytes` fell from 0.71-0.77 GB to 0.44-0.52 GB when the five CRDs
+    were deleted (its resident size stays at 1.1 GB: Go keeps it). talos's own numbers are the
+    first rollout's to read.
 - **Operations.** A second one-time cutover on talos: a window with the manager and ui down
   (its length is measured on a kind rig first, not guessed), cluster-plex already in push
   mode, the five CRDs applied by hand removed afterwards, `chart` RBAC and cluster-plex's
