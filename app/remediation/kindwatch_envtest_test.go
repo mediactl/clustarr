@@ -57,10 +57,15 @@ func TestTheLoopsWatchSaysWhenItsInitialListIsDealtWith(t *testing.T) {
 	t.Cleanup(cancel)
 	const ns = "kind-watch"
 	require.NoError(t, client.IgnoreAlreadyExists(e.Admin.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})))
-	require.NoError(t, client.IgnoreAlreadyExists(e.Admin.Create(ctx, &catalogv1alpha1.Movie{
-		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "heat"},
-		Spec:       catalogv1alpha1.MovieSpec{TmdbID: 949, QualityProfileRef: "hd", RootFolderRef: "movies"},
-	})))
+	// A custom resource: every item kind is a row since ADR-0030, and a row has
+	// no informer (its watch follows the change feed).
+	folder := func(name string) *catalogv1alpha1.RootFolder {
+		return &catalogv1alpha1.RootFolder{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name},
+			Spec:       catalogv1alpha1.RootFolderSpec{Path: "/data/media/" + name, Kind: catalogv1alpha1.RootFolderKindMovie},
+		}
+	}
+	require.NoError(t, client.IgnoreAlreadyExists(e.Admin.Create(ctx, folder("heat"))))
 
 	opts := ctrl.Options{
 		Scheme:                 k8s.MustNewScheme(),
@@ -85,7 +90,7 @@ func TestTheLoopsWatchSaysWhenItsInitialListIsDealtWith(t *testing.T) {
 			live = append(live, ev.Object.GetName())
 		},
 	}
-	src, listed := remediation.KindWatchForTest(mgr.GetCache(), &catalogv1alpha1.Movie{}, h)
+	src, listed := remediation.KindWatchForTest(mgr.GetCache(), &catalogv1alpha1.RootFolder{}, h)
 	q := priorityqueue.New[remediation.Key]("kind-watch-test")
 	t.Cleanup(q.ShutDown)
 	go func() { _ = mgr.Start(ctx) }()
@@ -119,10 +124,7 @@ func TestTheLoopsWatchSaysWhenItsInitialListIsDealtWith(t *testing.T) {
 	assert.Equal(t, []string{"heat"}, initial)
 
 	// What appears afterwards is a live event.
-	require.NoError(t, e.Admin.Create(ctx, &catalogv1alpha1.Movie{
-		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "ronin"},
-		Spec:       catalogv1alpha1.MovieSpec{TmdbID: 8195, QualityProfileRef: "hd", RootFolderRef: "movies"},
-	}))
+	require.NoError(t, e.Admin.Create(ctx, folder("ronin")))
 	require.Eventually(t, func() bool { return len(live) == 1 }, 30*time.Second, 20*time.Millisecond, "an object that appeared after the list never reached the handler as a live event")
 	assert.Equal(t, []string{"ronin"}, live)
 }

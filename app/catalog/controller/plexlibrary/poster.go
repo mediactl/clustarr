@@ -106,7 +106,6 @@ func valid(id string) []string {
 // through the manager's client with no rule here), and the Plex token the
 // receiver checks, from its Secret at each post (internal/cli/manager's
 // newPlexPoster).
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get
 
 // Receiver is what the poster needs of plexpush.Client.

@@ -59,7 +59,6 @@ const (
 // The reaper lists each kind's metadata, uncached, to learn which UIDs
 // are live; it reads nothing else.
 //
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series;artists;authors;comics,verbs=list
 
 // Reaper deletes the artwork of items that no longer exist (spec §B.5):
 // every object in events.BucketArtwork whose "<kind>/<uid>" prefix names no
@@ -142,16 +141,29 @@ func (r *Reaper) clock() clockwork.Clock {
 	return clockwork.NewRealClock()
 }
 
-// customKinds are the artwork kinds that are custom resources: their
-// deletes come from their informers.
-var customKinds = []commonv1.MediaKind{
+// artworkKinds are the kinds that have artwork. Each is a row of the library
+// store when the Reaper has one that holds it (ADR-0024; Movie, Series,
+// Artist, Author and Comic since ADR-0030): its deletes come from its change
+// feed. A kind the store does not hold is a custom resource, whose deletes
+// come from its informer.
+var artworkKinds = []commonv1.MediaKind{
 	commonv1.MediaKindMovie, commonv1.MediaKindSeries, commonv1.MediaKindArtist,
 	commonv1.MediaKindAuthor, commonv1.MediaKindComic,
+	commonv1.MediaKindAlbum, commonv1.MediaKindBook, commonv1.MediaKindAudiobook,
 }
 
-// libraryKinds are the artwork kinds the library store holds: their
-// deletes come from their change feeds.
-var libraryKinds = []commonv1.MediaKind{commonv1.MediaKindAlbum, commonv1.MediaKindBook, commonv1.MediaKindAudiobook}
+// kindsByStore splits artworkKinds into the custom resources and the rows.
+func (r *Reaper) kindsByStore() (custom, rows []commonv1.MediaKind) {
+	for _, kind := range artworkKinds {
+		gvk, _ := gvkFor(kind)
+		if r.Library != nil && r.Library.Schemas().For(gvk.GroupVersion().WithKind(strings.TrimSuffix(gvk.Kind, "List"))) != nil {
+			rows = append(rows, kind)
+			continue
+		}
+		custom = append(custom, kind)
+	}
+	return custom, rows
+}
 
 func (r *Reaper) grace() time.Duration {
 	if r.Grace > 0 {
@@ -166,6 +178,7 @@ func (r *Reaper) grace() time.Duration {
 func (r *Reaper) Start(ctx context.Context) error {
 	ctx = logging.Subsystem(ctx, "catalog.artwork.reaper")
 	log := logging.FromContext(ctx)
+	customKinds, libraryKinds := r.kindsByStore()
 	if r.Informers != nil {
 		for _, kind := range customKinds {
 			if err := r.watchDeletes(ctx, kind); err != nil {
@@ -186,11 +199,7 @@ func (r *Reaper) Start(ctx context.Context) error {
 		schemas := make(map[commonv1.MediaKind]*library.Schema, len(libraryKinds))
 		for _, kind := range libraryKinds {
 			gvk, _ := gvkFor(kind)
-			sch := r.Library.Schemas().For(gvk.GroupVersion().WithKind(strings.TrimSuffix(gvk.Kind, "List")))
-			if sch == nil {
-				return fmt.Errorf("artwork: %s is no library kind", kind)
-			}
-			schemas[kind] = sch
+			schemas[kind] = r.Library.Schemas().For(gvk.GroupVersion().WithKind(strings.TrimSuffix(gvk.Kind, "List")))
 		}
 		for _, kind := range libraryKinds {
 			sch := schemas[kind]
@@ -211,9 +220,6 @@ func (r *Reaper) Start(ctx context.Context) error {
 		}
 	}
 	check := customKinds
-	if r.Library == nil {
-		check = append(slices.Clone(customKinds), libraryKinds...)
-	}
 	reader := r.Cache
 	if reader == nil {
 		reader = r.Client
@@ -303,7 +309,7 @@ func (r *Reaper) OnDelete(ctx context.Context, kind commonv1.MediaKind, uid type
 // objects it deleted. Its error joins every List and Delete that failed;
 // the pass carries on past each.
 func (r *Reaper) Sweep(ctx context.Context) (deleted int, err error) {
-	return r.SweepKinds(ctx, append(slices.Clone(customKinds), libraryKinds...), r.Client)
+	return r.SweepKinds(ctx, artworkKinds, r.Client)
 }
 
 // SweepKinds is a pass over the objects of kinds, each kind's live items

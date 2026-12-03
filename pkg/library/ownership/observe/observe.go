@@ -48,6 +48,13 @@ func New(t *ownership.Table) library.Observer { return &observer{t: t} }
 
 func (o *observer) Observe(ctx context.Context, sch *library.Schema, w library.ObservedWrite, live, result *unstructured.Unstructured) {
 	kind := sch.GVK.Kind
+	if len(o.t.Rules(kind)) == 0 {
+		// A kind the table does not declare is not observed: refusing every
+		// path of it would say nothing of a writer. The five declared kinds
+		// (ADR-0030) have no census, and static ownership is not built for
+		// them.
+		return
+	}
 	share := ownership.Share{Manager: w.Manager}
 	sub := "main"
 	if w.Status {

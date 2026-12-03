@@ -40,12 +40,13 @@ import (
 	"github.com/mediactl/clustarr/test/librarytest"
 )
 
-// TestTheCollectorDeletesWhatItsOwnerLeftBehind is design §3.4: a Comic is
-// a custom resource and its Issues are rows, so the apiserver's garbage
-// collector no longer deletes an Issue with its Comic. The collector does,
-// by that collector's rule. An Issue whose Comic is there is kept; with the
-// Comic deleted it is deleted, held by its finalizer as a delete of it is;
-// one whose Comic was made again under the same name belongs to the Comic
+// TestTheCollectorDeletesWhatItsOwnerLeftBehind is design §3.4: an owner
+// that is a custom resource (a RootFolder here: every item kind that owns a
+// row is a row itself since ADR-0030) and an object that is a row, so the
+// apiserver's garbage collector no longer deletes the object with its owner. The collector does,
+// by that collector's rule. An Issue whose owner is there is kept; with the
+// owner deleted it is deleted, held by its finalizer as a delete of it is;
+// one whose owner was made again under the same name belongs to the owner
 // that is gone and goes too; one with no owner is nobody's to collect.
 func TestTheCollectorDeletesWhatItsOwnerLeftBehind(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
@@ -66,16 +67,13 @@ func TestTheCollectorDeletesWhatItsOwnerLeftBehind(t *testing.T) {
 	c := readwrite.NewClient(api, st, false, "clustarr")
 	ctx := t.Context()
 
-	comic := func(name string) *catalogv1.Comic {
-		return &catalogv1.Comic{
+	comic := func(name string) *catalogv1.RootFolder {
+		return &catalogv1.RootFolder{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
-			Spec: catalogv1.ComicSpec{
-				Source: catalogv1.ComicSourceComicVine, SourceID: "4050-" + name,
-				QualityProfileRef: "any", RootFolderRef: "comics",
-			},
+			Spec:       catalogv1.RootFolderSpec{Path: "/data/media/" + name, Kind: catalogv1.RootFolderKindComic},
 		}
 	}
-	issueOf := func(owner *catalogv1.Comic, name string, finalizer bool) *catalogv1.Issue {
+	issueOf := func(owner *catalogv1.RootFolder, name string, finalizer bool) *catalogv1.Issue {
 		iss := &catalogv1.Issue{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
 			Spec:       catalogv1.IssueSpec{ComicRef: "x", Number: "1", CalculatedNumberCentis: 100},
@@ -160,11 +158,11 @@ func (r *countingReader) Get(ctx context.Context, key client.ObjectKey, obj clie
 // held for held's name.
 type staleReader struct {
 	client.Reader
-	held *catalogv1.Comic
+	held *catalogv1.RootFolder
 }
 
 func (r *staleReader) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-	if c, ok := obj.(*catalogv1.Comic); ok && key.Name == r.held.Name && key.Namespace == r.held.Namespace {
+	if c, ok := obj.(*catalogv1.RootFolder); ok && key.Name == r.held.Name && key.Namespace == r.held.Namespace {
 		r.held.DeepCopyInto(c)
 		return nil
 	}
@@ -228,20 +226,17 @@ func TestTheCollectorWorksFromWhatChanged(t *testing.T) {
 	require.NoError(t, err)
 	c := readwrite.NewClient(api, st, false, "clustarr")
 	ctx := t.Context()
-	comicKind := catalogv1.GroupVersion.WithKind("Comic")
+	comicKind := catalogv1.GroupVersion.WithKind("RootFolder")
 
-	comic := func(name string) *catalogv1.Comic {
-		cm := &catalogv1.Comic{
+	comic := func(name string) *catalogv1.RootFolder {
+		cm := &catalogv1.RootFolder{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
-			Spec: catalogv1.ComicSpec{
-				Source: catalogv1.ComicSourceComicVine, SourceID: "4050-" + name,
-				QualityProfileRef: "any", RootFolderRef: "comics",
-			},
+			Spec:       catalogv1.RootFolderSpec{Path: "/data/media/" + name, Kind: catalogv1.RootFolderKindComic},
 		}
 		require.NoError(t, c.Create(ctx, cm))
 		return cm
 	}
-	issueOf := func(name string, owners ...*catalogv1.Comic) {
+	issueOf := func(name string, owners ...*catalogv1.RootFolder) {
 		iss := &catalogv1.Issue{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
 			Spec:       catalogv1.IssueSpec{ComicRef: "x", Number: "1", CalculatedNumberCentis: 100},

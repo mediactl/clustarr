@@ -112,8 +112,7 @@ func (d Deps) evaluate() EvaluateFunc {
 	return decision.EvaluateRelease
 }
 
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series;qualityprofiles,verbs=get;list;watch
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=artists;authors;comics,verbs=get;list;watch
+// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=qualityprofiles,verbs=get;list;watch
 
 // Handler is the catalog-rss-matcher consumer.
 type Handler struct {

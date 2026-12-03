@@ -43,4 +43,4 @@ package agent
 // identity has a generated one today, test/guards'
 // TestEachServiceAccountHoldsExactlyItsOwnRole), which is the step that
 // removes it.
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series;rootfolders,verbs=get;list;watch
+// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=rootfolders,verbs=get;list;watch

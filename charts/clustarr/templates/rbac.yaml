@@ -132,16 +132,12 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - artists
-  - authors
   - backlogsearches
-  - comics
   - delayprofiles
   - importexclusions
   - importlists
   - libraryscans
   - metadataproviders
-  - movies
   - overlayprofiles
   - plexcollections
   - plexhublayouts
@@ -151,7 +147,6 @@ rules:
   - qualityprofiles
   - rootfolders
   - searches
-  - series
   verbs:
   - create
   - delete
@@ -163,38 +158,28 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - artists/finalizers
-  - authors/finalizers
-  - comics/finalizers
-  - importexclusions/finalizers
-  - movies/finalizers
-  - plexusers/finalizers
-  - series/finalizers
-  verbs:
-  - update
-- apiGroups:
-  - catalog.clustarr.io
-  resources:
-  - artists/status
-  - authors/status
   - backlogsearches/status
-  - comics/status
   - delayprofiles/status
   - importexclusions/status
   - importlists/status
   - libraryscans/status
   - metadataproviders/status
-  - movies/status
   - overlayprofiles/status
   - plexsharings/status
   - plexusers/status
   - qualityprofiles/status
   - rootfolders/status
   - searches/status
-  - series/status
   verbs:
   - get
   - patch
+  - update
+- apiGroups:
+  - catalog.clustarr.io
+  resources:
+  - importexclusions/finalizers
+  - plexusers/finalizers
+  verbs:
   - update
 - apiGroups:
   - clustarr.io
@@ -343,14 +328,9 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - artists
-  - authors
-  - comics
-  - movies
   - overlayprofiles
   - qualityprofiles
   - searches
-  - series
   verbs:
   - get
   - list
@@ -371,12 +351,7 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - artists
-  - authors
-  - comics
-  - movies
   - qualityprofiles
-  - series
   verbs:
   - get
   - list
@@ -403,12 +378,7 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - artists
-  - authors
-  - comics
   - metadataproviders
-  - movies
-  - series
   verbs:
   - get
   - list
@@ -436,15 +406,10 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - artists
-  - authors
-  - comics
   - importlists
   - libraryscans
-  - movies
   - qualityprofiles
   - rootfolders
-  - series
   verbs:
   - get
   - list
@@ -522,9 +487,7 @@ rules:
 - apiGroups:
   - catalog.clustarr.io
   resources:
-  - movies
   - rootfolders
-  - series
   verbs:
   - get
   - list

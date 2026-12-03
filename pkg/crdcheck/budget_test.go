@@ -35,8 +35,8 @@ import (
 // a name, a reason or a message, never a free-form document.
 const unboundedString = 256
 
-// budgetKinds are the kinds held to the budget: the library's two largest
-// rows and the custom resources a status write lands in etcd for.
+// budgetKinds are the kinds held to the budget: the library's largest rows:
+// every row is a Postgres row now, none an etcd object.
 var budgetKinds = []struct {
 	name string
 	file string
@@ -44,8 +44,8 @@ var budgetKinds = []struct {
 	{"MediaFile", "../library/schemas/catalog.clustarr.io_mediafiles.yaml"},
 	{"Episode", "../library/schemas/catalog.clustarr.io_episodes.yaml"},
 	{"Album", "../library/schemas/catalog.clustarr.io_albums.yaml"},
-	{"Series", "../../config/crd/bases/catalog.clustarr.io_series.yaml"},
-	{"Movie", "../../config/crd/bases/catalog.clustarr.io_movies.yaml"},
+	{"Series", "../library/schemas/catalog.clustarr.io_series.yaml"},
+	{"Movie", "../library/schemas/catalog.clustarr.io_movies.yaml"},
 }
 
 // overBudget are the kinds whose caps, as declared, do not hold them under
