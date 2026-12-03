@@ -27,10 +27,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -88,14 +88,14 @@ func (s *Server) handleAlbumDetails(w http.ResponseWriter, r *http.Request) {
 
 // albumWithArtist reads an album and its artist's library card. False when
 // the album, that card or the reader is missing.
-func (s *Server) albumWithArtist(ctx context.Context, ns, name string) (*pb.Album, projection.LibraryItem, bool) {
+func (s *Server) albumWithArtist(ctx context.Context, ns, name string) (*pb.Album, cards.LibraryItem, bool) {
 	a, ok := s.getAlbum(ctx, name)
 	if !ok {
-		return nil, projection.LibraryItem{}, false
+		return nil, cards.LibraryItem{}, false
 	}
 	item, ok := s.libraryItem(ctx, ns, string(mediakind.Artist), a.GetArtist())
 	if !ok {
-		return nil, projection.LibraryItem{}, false
+		return nil, cards.LibraryItem{}, false
 	}
 	return a, item, true
 }
@@ -162,7 +162,7 @@ func (s *Server) albumPage(ctx context.Context, ns, name string) (views.AlbumVie
 		Row:    row,
 	}
 	if artist, ok := s.getArtist(ctx, item.Ref.Name); ok {
-		v.Backdrop, _ = artAt(mediakind.Artist, artist.GetUid(), artist.GetState().GetArtwork(), artFanart, projection.ArtWidthFull)
+		v.Backdrop, _ = artAt(mediakind.Artist, artist.GetUid(), artist.GetState().GetArtwork(), artFanart, cards.ArtWidthFull)
 		// The album's files live in the artist's folder, which import leaves
 		// standing: the Delete dialog names the album's own folder only
 		// (views.DeleteFolder; librarydelete's Target.Keep).
@@ -196,10 +196,10 @@ func (s *Server) albumPage(ctx context.Context, ns, name string) (views.AlbumVie
 // the hero's profile fact reads it; the artist's own card is
 // AlbumView.Artist, for the poster, the fanart, the artist link and the
 // rename pair.
-func albumItem(ns string, a *pb.Album, artist projection.LibraryItem, row views.AlbumRow) projection.LibraryItem {
+func albumItem(ns string, a *pb.Album, artist cards.LibraryItem, row views.AlbumRow) cards.LibraryItem {
 	st := a.GetState()
-	item := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: ns, Name: a.GetId()}, Kind: mediakind.Album,
+	item := cards.LibraryItem{
+		Ref: cards.Ref{Namespace: ns, Name: a.GetId()}, Kind: mediakind.Album,
 		Title: row.DisplayTitle(), Tab: artist.Tab, RootFolder: artist.RootFolder, QualityProfileRef: artist.QualityProfileRef,
 		Monitored: row.Monitored, Phase: row.Phase, HasFile: row.HasFile,
 		DeleteMode:    deleteMode(st.GetDeleteRequested(), st.GetDeleteFiles()),
@@ -314,7 +314,7 @@ func albumLinks(a *pb.Album) []views.Link {
 // and its image key; "" when none has been fetched yet. Never a provider's
 // own URL (ADR-0011).
 func albumCover(a *pb.Album) (url, key string) {
-	return artAt(mediakind.Album, a.GetUid(), a.GetState().GetArtwork(), artPoster, projection.ArtWidthCard)
+	return artAt(mediakind.Album, a.GetUid(), a.GetState().GetArtwork(), artPoster, cards.ArtWidthCard)
 }
 
 // albumFileRows are the album's files, each once, in its tracks' order: a

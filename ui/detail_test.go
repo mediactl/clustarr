@@ -36,11 +36,11 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The movie page follows Radarr's (design 2026-09-24): a toolbar row of
@@ -57,7 +57,7 @@ const nervePath = "/data/media/movies/Nerve (2016) {tmdb-328387}"
 
 // nervePosterDigest and nerveFanartDigest are the fixture's stored artwork
 // digests: what the movie's status.artwork carries and what the hero's
-// poster and backdrop [projection.ArtURL]s are built from, so a test can
+// poster and backdrop cards.ArtPaths are built from, so a test can
 // assert the exact route without hand-formatting it twice.
 const (
 	nervePosterDigest = "nerve-poster-digest"
@@ -179,8 +179,8 @@ func TestMoviePageHeroReadsTheGatheredMetadata(t *testing.T) {
 	heroAt := strings.Index(body, `data-hero`)
 	heroBody := section(t, body, `data-hero`)
 
-	backdropURL := projection.ArtPath(string(mediakind.Movie), "nerve-uid", projection.ImageFanart, nerveFanartDigest)
-	posterURL := projection.ArtPath(string(mediakind.Movie), "nerve-uid", projection.ImagePoster, "nerve-poster-digest")
+	backdropURL := cards.ArtPath(string(mediakind.Movie), "nerve-uid", cards.ImageFanart, nerveFanartDigest)
+	posterURL := cards.ArtPath(string(mediakind.Movie), "nerve-uid", cards.ImagePoster, "nerve-poster-digest")
 	requireTag(t, heroBody, `data-backdrop`, `src="`+backdropURL+`"`)
 	requireTag(t, heroBody, `alt="Nerve"`, `src="`+posterURL+`"`)
 	require.NotRegexp(t, regexp.MustCompile(`<img[^>]*src="https?://`), body,

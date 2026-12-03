@@ -31,10 +31,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -64,7 +64,7 @@ func (s *Server) queryLibrary(ctx context.Context, view libraryView, more func(*
 // plus the toolbar's single "Rescan", live when a root folder of the tab's
 // kinds exists (rootFoldersOf, narrowed by rootFoldersFor).
 func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
-	tab, ok := projection.ParseTab(r.PathValue("tab"))
+	tab, ok := cards.ParseTab(r.PathValue("tab"))
 	if !ok {
 		notFound(w, r)
 		return
@@ -85,7 +85,7 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	// The bar means nothing under any order but the title's, A to Z.
 	var bar []views.Jump
-	if view.Sort == projection.SortTitle && !view.Desc {
+	if view.Sort == cards.SortTitle && !view.Desc {
 		bar = jumps(ns, resp.GetJumps(), page.Kept)
 	}
 	every := s.rootFoldersOf(r.Context(), pb.RootFolderKind_ROOT_FOLDER_KIND_UNSPECIFIED)
@@ -143,7 +143,7 @@ func acceptsGzip(r *http.Request) bool {
 // ask for (viewFromBuilder), as the page's own URL -- a redirect, so the
 // address bar, the stream and a shared link all carry the filter as ?f.
 func (s *Server) handleLibraryFilter(w http.ResponseWriter, r *http.Request) {
-	tab, ok := projection.ParseTab(r.PathValue("tab"))
+	tab, ok := cards.ParseTab(r.PathValue("tab"))
 	if !ok {
 		notFound(w, r)
 		return
@@ -164,7 +164,7 @@ var filterRowIndex = regexp.MustCompile(`^[a-z0-9]{1,16}$`)
 // (prev.<i>). An enum's or a list's choices are the values the tab's items
 // carry, which the service answers.
 func (s *Server) handleLibraryFilterRow(w http.ResponseWriter, r *http.Request) {
-	tab, ok := projection.ParseTab(r.PathValue("tab"))
+	tab, ok := cards.ParseTab(r.PathValue("tab"))
 	if !ok {
 		notFound(w, r)
 		return
@@ -175,14 +175,14 @@ func (s *Server) handleLibraryFilterRow(w http.ResponseWriter, r *http.Request) 
 		index = strconv.FormatInt(time.Now().UnixNano(), 36)
 	}
 	key := q.Get("field." + index)
-	var op projection.Op
+	var op cards.Op
 	var values []string
 	if key != "" && key == q.Get("prev."+index) {
-		op, values = projection.Op(q.Get("op."+index)), q["value."+index]
+		op, values = cards.Op(q.Get("op."+index)), q["value."+index]
 	}
 	var choices []string
 	if f := rowField(tab, key); hasChoices(f) {
-		resp, err := s.queryLibrary(r.Context(), libraryView{Tab: tab, Sort: projection.SortTitle, Filter: projection.FilterAll}, func(req *pb.QueryLibraryRequest) {
+		resp, err := s.queryLibrary(r.Context(), libraryView{Tab: tab, Sort: cards.SortTitle, Filter: cards.FilterAll}, func(req *pb.QueryLibraryRequest) {
 			req.Facets = []string{f.Key}
 		})
 		if err != nil {
@@ -205,7 +205,7 @@ const maxCardsPerRequest = 20000
 // order, any the tab no longer holds left out. A read, posted only
 // because a list of ids can outgrow a URL.
 func (s *Server) handleLibraryCards(w http.ResponseWriter, r *http.Request) {
-	tab, ok := projection.ParseTab(r.PathValue("tab"))
+	tab, ok := cards.ParseTab(r.PathValue("tab"))
 	if !ok {
 		notFound(w, r)
 		return
@@ -228,7 +228,7 @@ func (s *Server) handleLibraryCards(w http.ResponseWriter, r *http.Request) {
 	}
 	var items []views.Card
 	if len(names) > 0 {
-		resp, err := s.queryLibrary(r.Context(), libraryView{Tab: tab, Sort: projection.SortTitle, Filter: projection.FilterAll}, func(req *pb.QueryLibraryRequest) {
+		resp, err := s.queryLibrary(r.Context(), libraryView{Tab: tab, Sort: cards.SortTitle, Filter: cards.FilterAll}, func(req *pb.QueryLibraryRequest) {
 			req.Names = names
 		})
 		if err != nil {
@@ -277,7 +277,7 @@ const librarySettle = 500 * time.Millisecond
 // (libraryWatch) and asks the service for the manifest after a change, and
 // at libraryRecheck regardless; the ui computes nothing.
 func (s *Server) handleLibraryEvents(w http.ResponseWriter, r *http.Request) {
-	tab, ok := projection.ParseTab(r.PathValue("tab"))
+	tab, ok := cards.ParseTab(r.PathValue("tab"))
 	if !ok {
 		notFound(w, r)
 		return
@@ -356,21 +356,21 @@ func (s *Server) handleLibraryEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 // artOnTab reports whether an image key's item is of one of tab's kinds.
-func artOnTab(key string, tab projection.Tab) bool {
+func artOnTab(key string, tab cards.Tab) bool {
 	kind, _, _ := strings.Cut(key, "/")
 	switch mediakind.Kind(kind) {
 	case mediakind.Movie:
-		return tab == projection.TabMovies
+		return tab == cards.TabMovies
 	case mediakind.Series:
-		return tab == projection.TabTV || tab == projection.TabAnime
+		return tab == cards.TabTV || tab == cards.TabAnime
 	case mediakind.Artist:
-		return tab == projection.TabMusic
+		return tab == cards.TabMusic
 	case mediakind.Author, mediakind.Book:
-		return tab == projection.TabBooks
+		return tab == cards.TabBooks
 	case mediakind.Comic:
-		return tab == projection.TabComics
+		return tab == cards.TabComics
 	case mediakind.Audiobook:
-		return tab == projection.TabAudiobooks
+		return tab == cards.TabAudiobooks
 	}
 	return false
 }
@@ -378,19 +378,19 @@ func artOnTab(key string, tab projection.Tab) bool {
 // libraryKinds are the kinds whose changes move a tab's cards: its items'
 // kinds, and for TV and Anime the root folders, which decide which of the
 // two a series is carded on.
-func libraryKinds(tab projection.Tab) []pb.ResourceKind {
+func libraryKinds(tab cards.Tab) []pb.ResourceKind {
 	switch tab {
-	case projection.TabMovies:
+	case cards.TabMovies:
 		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_MOVIE}
-	case projection.TabTV, projection.TabAnime:
+	case cards.TabTV, cards.TabAnime:
 		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_SERIES, pb.ResourceKind_RESOURCE_KIND_ROOT_FOLDER}
-	case projection.TabMusic:
+	case cards.TabMusic:
 		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_ARTIST}
-	case projection.TabBooks:
+	case cards.TabBooks:
 		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_AUTHOR, pb.ResourceKind_RESOURCE_KIND_BOOK}
-	case projection.TabComics:
+	case cards.TabComics:
 		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_COMIC}
-	case projection.TabAudiobooks:
+	case cards.TabAudiobooks:
 		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_AUDIOBOOK}
 	}
 	return nil
@@ -402,7 +402,7 @@ func libraryKinds(tab projection.Tab) []pb.ResourceKind {
 // stream's first manifest is read after it. A watch that ends is opened
 // again after a pause, with a signal, since changes may have been missed.
 // Each event's object is dropped as it is read: nothing is kept.
-func (s *Server) libraryWatch(ctx context.Context, tab projection.Tab) <-chan struct{} {
+func (s *Server) libraryWatch(ctx context.Context, tab cards.Tab) <-chan struct{} {
 	return s.watchKinds(ctx, string(tab), libraryKinds(tab))
 }
 

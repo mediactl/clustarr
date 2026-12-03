@@ -42,7 +42,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -70,7 +69,7 @@ func parseChannelFilter(q url.Values) views.ChannelFilter {
 }
 
 // channelCounts are rows' totals before any filter: the subtitle's.
-func channelCounts(rows []projection.ChannelRow) views.ChannelCounts {
+func channelCounts(rows []views.ChannelRow) views.ChannelCounts {
 	c := views.ChannelCounts{Total: len(rows)}
 	for _, r := range rows {
 		if r.Active {
@@ -83,9 +82,9 @@ func channelCounts(rows []projection.ChannelRow) views.ChannelCounts {
 // filterChannels is rows narrowed by f: q over the name and the number's
 // prefix; "no guide" a channel on no guide or a dummy; "no logo" one with
 // none.
-func filterChannels(rows []projection.ChannelRow, f views.ChannelFilter) []projection.ChannelRow {
+func filterChannels(rows []views.ChannelRow, f views.ChannelFilter) []views.ChannelRow {
 	q := strings.ToLower(f.Q)
-	var out []projection.ChannelRow
+	var out []views.ChannelRow
 	for _, r := range rows {
 		switch {
 		case q != "" && !strings.Contains(strings.ToLower(r.DisplayName), q) && !strings.HasPrefix(r.Number, f.Q):
@@ -115,12 +114,12 @@ func (s *Server) lineupPlanOf(ctx context.Context, p *pb.IptvProvider) *livetvst
 	return lp
 }
 
-// channelRows is every channel's row (projection.LiveTVChannels) with what
+// channelRows is every channel's row (views.ChannelRows) with what
 // only the stored lineup plan says: why a channel is left out, and, while
 // the provider's status names no category (a dry run), the plan's
 // categories as the override's choices.
-func (s *Server) channelRows(ctx context.Context, in projection.LiveTVInputs) []projection.ChannelRow {
-	rows := projection.LiveTVChannels(in)
+func (s *Server) channelRows(ctx context.Context, in views.LiveTVInputs) []views.ChannelRow {
+	rows := views.ChannelRows(in)
 	type planned struct {
 		dropped    map[string]string
 		categories []string
@@ -342,7 +341,7 @@ func withSettings(ch, edited *pb.IptvChannel) *pb.IptvChannel {
 // lineupOwns is channel ns/name's provider's lineup enabled: the lineup
 // controller writes its number and active, so the page writes neither (a
 // written one would be reverted at its next apply).
-func lineupOwns(in projection.LiveTVInputs, ns, name string) bool {
+func lineupOwns(in views.LiveTVInputs, ns, name string) bool {
 	if ns != in.Namespace {
 		return false
 	}
@@ -355,7 +354,7 @@ func lineupOwns(in projection.LiveTVInputs, ns, name string) bool {
 }
 
 // lineupEnabled is ch's provider's lineup enabled.
-func lineupEnabled(in projection.LiveTVInputs, ch *pb.IptvChannel) bool {
+func lineupEnabled(in views.LiveTVInputs, ch *pb.IptvChannel) bool {
 	p, ok := providerOf(in, in.Namespace+"/"+ch.GetProvider())
 	return ok && p.GetLineup().GetEnabled()
 }
@@ -425,7 +424,7 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op := r.PostForm.Get("op")
-	providers := projection.LiveTVInputs{Namespace: s.opts.Namespace, Providers: s.listIPTVProviders(r.Context())}
+	providers := views.LiveTVInputs{Namespace: s.opts.Namespace, Providers: s.listIPTVProviders(r.Context())}
 	// The bulk sheet (op=edit, 2026-11-28) sends several changes at once:
 	// a state, a group, a renumbering, applied in that order to each.
 	state := r.PostForm.Get("state")
@@ -534,7 +533,7 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 // bulkActive sets a channel active or not: spec.active, or, under an
 // enabled lineup, which writes spec.active, the category override that
 // turns it off every DVR (Off) or back to the rules (Automatic).
-func (s *Server) bulkActive(e *actions.ChannelEdit, providers projection.LiveTVInputs, ch *pb.IptvChannel, on bool) {
+func (s *Server) bulkActive(e *actions.ChannelEdit, providers views.LiveTVInputs, ch *pb.IptvChannel, on bool) {
 	if lineupEnabled(providers, ch) {
 		c := actions.CategoryOff
 		if on {
@@ -561,7 +560,7 @@ func (s *Server) handleChannelsBulkEdit(w http.ResponseWriter, r *http.Request) 
 		ref, _, _ := strings.Cut(it, "@")
 		want[ref] = true
 	}
-	var rows []projection.ChannelRow
+	var rows []views.ChannelRow
 	for _, row := range s.channelRows(r.Context(), in) {
 		if want[row.Namespace+"/"+row.Name] {
 			rows = append(rows, row)
@@ -575,7 +574,7 @@ func (s *Server) handleChannelsBulkEdit(w http.ResponseWriter, r *http.Request) 
 }
 
 // providerOf is the provider a "namespace/name" value names; false for none.
-func providerOf(in projection.LiveTVInputs, value string) (*pb.IptvProvider, bool) {
+func providerOf(in views.LiveTVInputs, value string) (*pb.IptvProvider, bool) {
 	for _, p := range in.Providers {
 		if in.Namespace+"/"+p.GetId() == value {
 			return p, true
@@ -605,7 +604,7 @@ func paneEntryID(key string) string {
 
 // playlistPane is the provider's playlist, filtered and paged: q over name,
 // tvg-id and group; candidates of the provider's filters only unless all.
-func (s *Server) playlistPane(ctx context.Context, in projection.LiveTVInputs, q url.Values) views.PlaylistPane {
+func (s *Server) playlistPane(ctx context.Context, in views.LiveTVInputs, q url.Values) views.PlaylistPane {
 	pane := views.PlaylistPane{Provider: q.Get("provider"), Q: strings.TrimSpace(q.Get("q")), Group: q.Get("group"), All: q.Get("all") == "1"}
 	p, ok := providerOf(in, pane.Provider)
 	if !ok {
@@ -650,7 +649,7 @@ func (s *Server) playlistPane(ctx context.Context, in projection.LiveTVInputs, q
 		}
 		marks.mark(&pe)
 		if e.Logo != "" {
-			pe.LogoPath = projection.LogoPath(key, e.Logo)
+			pe.LogoPath = views.LogoPath(key, e.Logo)
 		}
 		matched = append(matched, pe)
 	}
@@ -713,7 +712,7 @@ func (s *Server) handlePlaylistPane(w http.ResponseWriter, r *http.Request) {
 
 // nextChannelNumber is one past the provider's greatest whole channel
 // number, else its spec.channelNumberStart.
-func nextChannelNumber(in projection.LiveTVInputs, p *pb.IptvProvider) string {
+func nextChannelNumber(in views.LiveTVInputs, p *pb.IptvProvider) string {
 	top := -1
 	for _, ch := range in.Channels {
 		if ch.GetProvider() != p.GetId() {
@@ -725,7 +724,7 @@ func nextChannelNumber(in projection.LiveTVInputs, p *pb.IptvProvider) string {
 		}
 	}
 	if top < 0 {
-		return strconv.Itoa(int(projection.ChannelNumberStart(p)))
+		return strconv.Itoa(int(views.ChannelNumberStart(p)))
 	}
 	return strconv.Itoa(top + 1)
 }

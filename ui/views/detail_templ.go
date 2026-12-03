@@ -64,6 +64,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
@@ -72,7 +73,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/utils"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // An item's page follows Radarr's movie page (design 2026-09-24): the
@@ -888,7 +888,7 @@ func heroBanner(backdrop, logo, title string) templ.Component {
 
 // Detail is everything an item's page shows beyond its library card.
 type Detail struct {
-	Item     projection.LibraryItem
+	Item     cards.LibraryItem
 	Backdrop string
 	// Logo is the item's title logo (status.artwork's logo), which a
 	// phone's hero shows over its banner in the title's place; "" when the
@@ -955,7 +955,7 @@ type Detail struct {
 }
 
 // DetailPath is the item's page.
-func DetailPath(li projection.LibraryItem) string { return libraryDetailPath(li) }
+func DetailPath(li cards.LibraryItem) string { return libraryDetailPath(li) }
 
 // LibraryDetail is a movie's (or any other standalone item's) page.
 func LibraryDetail(d Detail) templ.Component {
@@ -1056,7 +1056,7 @@ func DefaultActions(Detail) []Action {
 // artist's, an author's, a comic's) its children's, so neither bar shows
 // one.
 func InteractiveSearchable(kind mediakind.Kind) bool {
-	return kind != mediakind.Series && !projection.IsContainer(kind)
+	return kind != mediakind.Series && !cards.IsContainer(kind)
 }
 
 // itemToolbar is the item page's toolbar (actionBar): Radarr's "Refresh &
@@ -1157,7 +1157,7 @@ func actionSet(name string, wanted bool, monitor, refresh, search, interactive t
 // the page's bar has.
 func primaryAction(d Detail, actions []Action) Action {
 	want := ActionRefresh
-	switch projection.LibraryStatus(d.Item) {
+	switch cards.LibraryStatus(d.Item) {
 	case "missing", "cutoff-unmet":
 		want = ActionSearch
 	}
@@ -2261,9 +2261,9 @@ func informationSection(d Detail) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var82 string
-				templ_7745c5c3_Var82, templ_7745c5c3_Err = templruntime.NewAttributeExpression(projection.LibraryStatus(li)).Resolve(ctx)
+				templ_7745c5c3_Var82, templ_7745c5c3_Err = templruntime.NewAttributeExpression(cards.LibraryStatus(li)).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 817, Col: 53}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 817, Col: 48}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var82)
 				if templ_7745c5c3_Err != nil {
@@ -2273,7 +2273,7 @@ func informationSection(d Detail) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				var templ_7745c5c3_Var83 = []any{"inline-block size-2 shrink-0 rounded-full " + stripeColour(projection.LibraryStatus(li))}
+				var templ_7745c5c3_Var83 = []any{"inline-block size-2 shrink-0 rounded-full " + stripeColour(cards.LibraryStatus(li))}
 				templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var83...)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -2634,7 +2634,7 @@ func fact(key, label string) templ.Component {
 // (The glyph is drawn 20px tall -- a 24px icon whose path and stroke span
 // 20 -- and the providers' logos beside it are 20px, so the row's marks are
 // one height: owner, 2026-11-17.)
-func monitorBookmark(li projection.LibraryItem) templ.Component {
+func monitorBookmark(li cards.LibraryItem) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2756,8 +2756,8 @@ func bookmarkLabel(monitored bool) string {
 }
 
 // statusLabel is Radarr's Status fact: the file's state in words.
-func statusLabel(li projection.LibraryItem) string {
-	switch projection.LibraryStatus(li) {
+func statusLabel(li cards.LibraryItem) string {
+	switch cards.LibraryStatus(li) {
 	case "deleting":
 		if li.DeleteError != "" {
 			return "Delete failed: " + li.DeleteError
@@ -2777,7 +2777,7 @@ func statusLabel(li projection.LibraryItem) string {
 		// 2026-11-10 design §9.1) with nothing on disk and nothing wanted.
 		// A movie keeps Radarr's word for an unmonitored item without a
 		// file, Missing.
-		if li.Kind == mediakind.Series || projection.IsContainer(li.Kind) {
+		if li.Kind == mediakind.Series || cards.IsContainer(li.Kind) {
 			return "Unmonitored"
 		}
 		return "Missing"
@@ -3639,7 +3639,7 @@ func humanize(s string) string {
 
 // artKeyAs is li's image key for type t: its poster key, "<kind>/<uid>/poster",
 // with the type swapped.
-func artKeyAs(li projection.LibraryItem, t string) string {
+func artKeyAs(li cards.LibraryItem, t string) string {
 	i := strings.LastIndex(li.ArtKey, "/")
 	if i < 0 {
 		return ""

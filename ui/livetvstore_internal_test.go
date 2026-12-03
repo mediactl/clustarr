@@ -32,10 +32,10 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/ui/views"
 )
 
-var tvKey = projection.ProviderKey{Namespace: "media", Name: "argon-tv"}
+var tvKey = views.ProviderKey{Namespace: "media", Name: "argon-tv"}
 
 // countingStore counts Gets and can be told to fail them.
 type countingStore struct {

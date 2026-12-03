@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -41,7 +40,7 @@ import (
 type guide struct {
 	query    url.Values
 	provider string
-	key      projection.ProviderKey
+	key      views.ProviderKey
 	view     *guideView
 	from     time.Time
 	rows     []views.GuideChannel
@@ -64,14 +63,14 @@ func (s *Server) loadGuide(ctx context.Context, q url.Values) guide {
 	}
 	g.page.Provider = g.provider
 	ns, name, _ := strings.Cut(g.provider, "/")
-	g.key = projection.ProviderKey{Namespace: ns, Name: name}
+	g.key = views.ProviderKey{Namespace: ns, Name: name}
 	for k, v := range map[string]string{"provider": g.provider, "group": g.page.Group, "q": g.page.Q} {
 		if v != "" {
 			g.query.Set(k, v)
 		}
 	}
 	groups, seen := map[string]string{}, map[string]bool{}
-	for _, r := range projection.LiveTVChannels(in) {
+	for _, r := range views.ChannelRows(in) {
 		if r.Namespace != ns || r.Provider != name || !r.Active {
 			continue
 		}
@@ -99,7 +98,7 @@ func (s *Server) loadGuide(ctx context.Context, q url.Values) guide {
 		}
 		row := views.GuideChannel{Number: c.Number, Name: c.Name}
 		if c.Logo != "" {
-			row.LogoPath = projection.LogoPath(g.key, c.Logo)
+			row.LogoPath = views.LogoPath(g.key, c.Logo)
 		}
 		g.rows = append(g.rows, row)
 	}

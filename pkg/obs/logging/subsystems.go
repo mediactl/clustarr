@@ -133,5 +133,4 @@ var Subsystems = []string{
 	"transcode.graft",
 	"transcode.transcodeprofile",
 	"ui",
-	"ui.mirror",
 }

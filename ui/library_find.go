@@ -21,8 +21,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -34,7 +34,7 @@ const findLimit = 10
 // monitored items matching ?q, asked of the data service. A blank query answers
 // nothing, which empties and so hides the dropdown.
 func (s *Server) handleLibraryFind(w http.ResponseWriter, r *http.Request) {
-	tab, ok := projection.ParseTab(r.PathValue("tab"))
+	tab, ok := cards.ParseTab(r.PathValue("tab"))
 	if !ok {
 		notFound(w, r)
 		return

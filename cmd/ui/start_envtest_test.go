@@ -42,10 +42,10 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/pkg/events/s3blobs/s3test"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/test/librarytest"
 	"github.com/mediactl/clustarr/test/starttest"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // TestUIStartsAndServes starts the real ui command (cmd/ui's root, ui.Run

@@ -29,7 +29,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/icon"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/table"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui/components/utils"
 )
 
@@ -41,7 +41,7 @@ import (
 // and a layout's creation are plain form posts back to the page.
 
 // HubsTab marks the Library sub-menu's Hubs entry.
-const HubsTab projection.Tab = "hubs"
+const HubsTab cards.Tab = "hubs"
 
 // HubsPage is the page, one section per Plex library.
 type HubsPage struct {

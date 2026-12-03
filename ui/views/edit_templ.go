@@ -62,6 +62,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
@@ -72,7 +73,6 @@ import (
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	"github.com/mediactl/clustarr/ui/components/spinner"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // editableKinds are the kinds whose page has the Edit dialog: the ones
@@ -1426,7 +1426,7 @@ func editTriggerAttrs(ctx context.Context) templ.Attributes {
 // anime not moved to the Anime library yet, the type it has, so saving
 // another field does not change it.
 func seriesTypeChoices(d Detail) []AddOption {
-	if d.Item.Tab == projection.TabAnime {
+	if d.Item.Tab == cards.TabAnime {
 		return nil
 	}
 	if d.SeriesType == "anime" {

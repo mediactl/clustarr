@@ -26,9 +26,9 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // itoa64 is strconv.FormatInt base 10, named for the call sites that build
@@ -190,7 +190,7 @@ func movieAvailableDate(meta *pb.MovieMetadata) string {
 // buildShowMetadata builds a series' Metadata object (a Plex "show", spec
 // §D.5). includeChildren populates Children with one Metadata per season
 // (research §5.2: "a show returns its seasons").
-func buildShowMetadata(root rootDef, u urls, s *pb.Series, idx *projection.Index, includeChildren bool) Metadata {
+func buildShowMetadata(root rootDef, u urls, s *pb.Series, idx Index, includeChildren bool) Metadata {
 	key := RatingKey(s.GetUid())
 	md := Metadata{
 		RatingKey: key,
@@ -254,7 +254,7 @@ func buildShowMetadata(root rootDef, u urls, s *pb.Series, idx *projection.Index
 
 // buildSeasonChildren builds a show's Children block: one Metadata per
 // season in status.seasons, sorted by number.
-func buildSeasonChildren(root rootDef, u urls, s *pb.Series, idx *projection.Index) *ChildrenContainer {
+func buildSeasonChildren(root rootDef, u urls, s *pb.Series, idx Index) *ChildrenContainer {
 	seasons := append([]*pb.SeasonStatus(nil), s.GetState().GetSeasons()...)
 	sort.Slice(seasons, func(i, j int) bool { return seasons[i].Number < seasons[j].Number })
 
@@ -274,7 +274,7 @@ func buildSeasonChildren(root rootDef, u urls, s *pb.Series, idx *projection.Ind
 // when number names a season the Series' own status.seasons does not carry
 // (an out-of-range request).
 func buildSeasonMetadata(
-	root rootDef, u urls, s *pb.Series, number int32, idx *projection.Index, includeChildren bool,
+	root rootDef, u urls, s *pb.Series, number int32, idx Index, includeChildren bool,
 ) (Metadata, bool) {
 	var season *pb.SeasonStatus
 	for _, ss := range s.GetState().GetSeasons() {
@@ -323,7 +323,7 @@ func buildSeasonMetadata(
 		md.Thumb = poster
 		md.Image = replaceImage(md.Image, plexImageCoverPoster, Image{Type: plexImageCoverPoster, URL: poster, Alt: md.Title})
 	}
-	if art := u.proxied(seasonOverride(s, number, nil, projection.ImageFanart)); art != "" {
+	if art := u.proxied(seasonOverride(s, number, nil, cards.ImageFanart)); art != "" {
 		// An image set's season background (spec 2026-10-21).
 		md.Art = art
 		md.Image = replaceImage(md.Image, plexImageBackground, Image{Type: plexImageBackground, URL: art, Alt: md.Title})
@@ -410,7 +410,7 @@ func seasonOverrideIn(overrides []*pb.SeasonArtworkOverride, number int32, episo
 // spec.seasonArtwork, else status.metadata.seasonImages', "" when there is
 // none.
 func seasonPoster(s *pb.Series, number int32) string {
-	if u := seasonOverride(s, number, nil, projection.ImagePoster); u != "" {
+	if u := seasonOverride(s, number, nil, cards.ImagePoster); u != "" {
 		return u
 	}
 	meta := s.GetMetadata()
@@ -422,7 +422,7 @@ func seasonPoster(s *pb.Series, number int32) string {
 	order := effectiveOrder(s)
 	var aired string
 	for _, img := range meta.SeasonImages {
-		if img.Season != number || img.Type != projection.ImagePoster {
+		if img.Season != number || img.Type != cards.ImagePoster {
 			continue
 		}
 		o := img.Order
@@ -478,7 +478,7 @@ func seasonAvailableDate(episodes []*pb.Episode, seasonNumber int32) string {
 
 // buildEpisodeChildren builds a season's Children block: every episode of
 // s owned by that season number, sorted by episode number.
-func buildEpisodeChildren(root rootDef, u urls, s *pb.Series, seasonNumber int32, idx *projection.Index) *ChildrenContainer {
+func buildEpisodeChildren(root rootDef, u urls, s *pb.Series, seasonNumber int32, idx Index) *ChildrenContainer {
 	var episodes []*pb.Episode
 	for _, e := range idx.Episodes(s.GetUid()) {
 		if e.GetSeasonNumber() == seasonNumber {
@@ -563,7 +563,7 @@ func buildEpisodeMetadata(root rootDef, u urls, s *pb.Series, e *pb.Episode) Met
 		md.ContentRating = contentRating(meta.Certifications, &pb.Certification{Country: meta.CertificationCountry, Rating: meta.Certification}, u.loc)
 	}
 	md.Image = buildEpisodeImages(u, e)
-	if still := u.proxied(seasonOverride(s, e.GetSeasonNumber(), new(e.GetEpisodeNumber()), projection.ImageScreenshot)); still != "" {
+	if still := u.proxied(seasonOverride(s, e.GetSeasonNumber(), new(e.GetEpisodeNumber()), cards.ImageScreenshot)); still != "" {
 		// An image set's episode thumbnail (spec 2026-10-21).
 		md.Image = []Image{{Type: plexImageSnapshot, URL: still, Alt: e.GetTitle()}}
 	}
@@ -626,7 +626,7 @@ func (h *handler) handleMetadata(root rootDef) http.HandlerFunc {
 // resolveMetadata looks ratingKey up in idx and builds its Metadata object,
 // false when ratingKey names nothing this index knows or names something
 // root does not serve ([rootDef.serves]).
-func (h *handler) resolveMetadata(root rootDef, u urls, idx *projection.Index, ratingKey string, includeChildren bool) (Metadata, bool) {
+func (h *handler) resolveMetadata(root rootDef, u urls, idx Index, ratingKey string, includeChildren bool) (Metadata, bool) {
 	k, ok := resolveKey(idx, ratingKey)
 	if !ok {
 		return Metadata{}, false
@@ -741,7 +741,7 @@ func originalImages(u urls, images []*pb.Image, lang, alt string) []Image {
 
 // plexImageTypes maps the catalog's image types onto Plex's.
 var plexImageTypes = map[string]string{
-	projection.ImagePoster: plexImageCoverPoster,
-	projection.ImageFanart: plexImageBackground,
-	projection.ImageLogo:   plexImageClearLogo,
+	cards.ImagePoster: plexImageCoverPoster,
+	cards.ImageFanart: plexImageBackground,
+	cards.ImageLogo:   plexImageClearLogo,
 }

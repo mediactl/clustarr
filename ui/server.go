@@ -43,8 +43,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/mirror"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/prom"
 )
 
@@ -161,7 +159,7 @@ type Options struct {
 	// pkg/k8s, ui/guard_test.go), and handed here as an interface so this
 	// package still needs nothing from pkg/events/natsbus. It is the one
 	// seam through which any catalog item's poster, fanart or other image
-	// reaches a page: [projection.ArtPath] and ui/pbview.go's art
+	// reaches a page: [cards.ArtPath] and ui/pbview.go's art
 	// build every image link as a URL into this route, never a provider's
 	// own URL, so the browser's request always lands here (ADR-0011).
 	//
@@ -273,11 +271,6 @@ type Options struct {
 	// the namespace input blank.
 	Namespace string
 
-	// Mirror is the projection's mirror of the data service
-	// (projection.Projection.Mirror): what the Plex provider's index is
-	// built from. A nil Mirror answers Plex from an empty index.
-	Mirror *mirror.Mirror
-
 	// Metrics answers the dashboard charts' range queries against a
 	// Prometheus-compatible API (--metrics-url). One without a URL
 	// (prom.New("")) renders the charts' "not configured" card.
@@ -306,14 +299,13 @@ type Options struct {
 	// rows, though no change was seen; libraryRecheck when zero.
 	LibraryRecheck time.Duration
 
-	// Projected reports whether the shared projection has completed its
-	// first round -- projection.Projection.Projected; a round lists the data
-	// service unless the mirror already holds a full listing. /readyz
-	// answers 503 until it returns true: without this gate a fresh pod
-	// reported Ready and served empty pages until the first round landed.
-	// A nil Projected defaults to always true: nothing configured means
+	// DataReady reports whether the data service is reachable: /readyz
+	// answers 503 until it returns true (cmd/ui binds it to the client's
+	// connection state). The ui holds no copy of the library to wait for,
+	// so the service is all a fresh pod needs before it serves a page. A
+	// nil DataReady defaults to always true: nothing configured means
 	// nothing to wait for.
-	Projected func() bool
+	DataReady func() bool
 
 	// Logging configures the root logger [Run] builds and installs on the
 	// context every request descends from. The zero value is a reasonable
@@ -364,17 +356,11 @@ func authModeList() string {
 
 // Server is the ui service's whole surface: an HTTP handler and nothing
 // else. It holds no client, no cache and no field manager of its own (its
-// only writes are Options.Actions', made in ui/actions) -- the projection's
-// functions (Options.Dashboard, Library, ...) are how it sees cluster
-// state, and Options.Projected is the only way /readyz does. They are
-// deliberately just functions, not interfaces, so a test can supply
-// cluster state, or its absence, without a cluster.
+// only writes are Options.Actions', made in ui/actions) -- Options.Data
+// is how it sees the library and the cluster, a call at a time, and
+// Options.DataReady is the only way /readyz does.
 type Server struct {
 	opts Options
-
-	// plexIndex memoises the catalogue index the Plex provider reads
-	// through, one per Server so every Handler() shares it.
-	plexIndex *projection.IndexMemo
 
 	// searchArt serves Add New's search posters (GET /art/search) with a
 	// per-process signing key.
@@ -430,8 +416,8 @@ const DefaultArtCacheBytes = 64 << 20
 // ends ([Run] cancels it on shutdown).
 func NewServer(ctx context.Context, opts Options) *Server {
 	ctx = logging.Subsystem(ctx, "ui")
-	if opts.Projected == nil {
-		opts.Projected = func() bool { return true }
+	if opts.DataReady == nil {
+		opts.DataReady = func() bool { return true }
 	}
 	logging.FromContext(ctx).Warn(authWarning)
 	if opts.Plex != nil && opts.Plex.ExternalURL == "" {
@@ -442,7 +428,6 @@ func NewServer(ctx context.Context, opts Options) *Server {
 	}
 	s := &Server{
 		opts:             opts,
-		plexIndex:        projection.NewIndexMemoOf(opts.Mirror, opts.Namespace, projection.IndexOptions{Music: opts.Plex != nil && opts.Plex.MusicProvider}),
 		searchArt:        newSearchArt(opts.ArtSigningKey),
 		addSearchTimeout: defaultAddSearchTimeout, artCache: newArtCache(opts.ArtCacheBytes),
 		liveTV: newLiveTVStore(opts.LiveTV), now: time.Now,

@@ -35,7 +35,6 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui/plex"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // gateway is the metadata gateway answering rpc.catalog.metadata.extras
@@ -76,7 +75,7 @@ func extrasHandler(t *testing.T, extras func(context.Context, string) ([]plex.Ex
 	return plex.Handler(plex.Options{
 		ExternalURL: "https://clustarr.example",
 		Extras:      extras,
-		Index:       indexOver(t, c, projection.IndexOptions{}),
+		Index:       indexOver(t, c, indexOptions{}),
 	})
 }
 
@@ -268,7 +267,7 @@ func trailerHandler(t *testing.T, extras []plex.Extra, entry *trailers.Entry, re
 			return *entry, true, nil
 		},
 		PathMappings: mappings,
-		Index:        indexOver(t, c, projection.IndexOptions{}),
+		Index:        indexOver(t, c, indexOptions{}),
 	}), &asked
 }
 

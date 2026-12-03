@@ -23,10 +23,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -85,7 +85,7 @@ func (s *Server) issuePage(ctx context.Context, ns, name string) (views.IssueVie
 	if co != nil {
 		folder = co.GetState().GetPath()
 		v.Path = folder
-		v.Backdrop, _ = artAt(mediakind.Comic, co.GetUid(), co.GetState().GetArtwork(), artFanart, projection.ArtWidthFull)
+		v.Backdrop, _ = artAt(mediakind.Comic, co.GetUid(), co.GetState().GetArtwork(), artFanart, cards.ArtWidthFull)
 		v.ComicLinks = captionedLinks(comicLinks(co), "comic")
 		if md := co.GetMetadata(); md != nil {
 			v.Publisher, v.Genres, v.Language = md.GetPublisher(), md.GetGenres(), languageName(md.GetOriginalLanguage())

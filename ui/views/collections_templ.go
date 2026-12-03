@@ -62,6 +62,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/plexfilter"
 	"github.com/mediactl/clustarr/ui/components/alert"
@@ -75,7 +76,6 @@ import (
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/textarea"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The Collections page (docs/superpowers/specs/2026-11-10-plex-collections-design.md):
@@ -85,7 +85,7 @@ import (
 // (/library/collections/editor), and Save is a plain form post.
 
 // CollectionsTab marks the Library sub-menu's Collections entry.
-const CollectionsTab projection.Tab = "collections"
+const CollectionsTab cards.Tab = "collections"
 
 // CollectionsPage is the list, one section per Plex library.
 type CollectionsPage struct {

@@ -15,7 +15,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package projection_test
+package views
 
 import (
 	"testing"
@@ -26,10 +26,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 const tvAddress = "clustarr-livetv.media.svc.cluster.local:80"
@@ -81,16 +81,16 @@ func channels(cs ...clustarrv1.IPTVChannel) []*pb.IptvChannel {
 	return out
 }
 
-func tvInputs(chs ...clustarrv1.IPTVChannel) projection.LiveTVInputs {
-	return projection.LiveTVInputs{
+func tvInputs(chs ...clustarrv1.IPTVChannel) LiveTVInputs {
+	return LiveTVInputs{
 		Namespace: "media",
 		Providers: providers(tvProvider()),
 		Channels:  channels(chs...),
-		Playlist: func(_ projection.ProviderKey, key string) (livetvstore.PlaylistEntry, bool) {
+		Playlist: func(_ ProviderKey, key string) (livetvstore.PlaylistEntry, bool) {
 			e, ok := playlist[key]
 			return e, ok
 		},
-		GuideLogo: func(_ projection.ProviderKey, number string) string {
+		GuideLogo: func(_ ProviderKey, number string) string {
 			if number == "1001" {
 				return "https://epg.example/espn.png"
 			}
@@ -99,21 +99,21 @@ func tvInputs(chs ...clustarrv1.IPTVChannel) projection.LiveTVInputs {
 	}
 }
 
-func TestLiveTVChannelsResolveNamesGroupsAndLogos(t *testing.T) {
+func TestChannelRowsResolveNamesGroupsAndLogos(t *testing.T) {
 	espn := tvChannel("argon-tv-espn", "n:espn", "1001", true, clustarrv1.ReasonActive)
 	cnn := tvChannel("argon-tv-cnn", "n:cnn", "1002", true, clustarrv1.ReasonActive)
 	cnn.Spec.Name, cnn.Spec.Group, cnn.Spec.Logo = "CNN US", "News", "https://own.example/cnn.png"
 	hbo := tvChannel("argon-tv-hbo", "n:hbo", "1010", false, clustarrv1.ReasonInactive)
-	rows := projection.LiveTVChannels(tvInputs(espn, cnn, hbo))
+	rows := ChannelRows(tvInputs(espn, cnn, hbo))
 	require.Len(t, rows, 3)
-	key := projection.ProviderKey{Namespace: "media", Name: "argon-tv"}
+	key := ProviderKey{Namespace: "media", Name: "argon-tv"}
 
 	assert.Equal(t, "ESPN HD", rows[0].DisplayName, "the playlist's name")
 	assert.False(t, rows[0].NameOverridden)
 	assert.Equal(t, "USA: SPORTS", rows[0].Group)
 	assert.Equal(t, "espn.us", rows[0].TvgID)
 	assert.Equal(t, "https://epg.example/espn.png", rows[0].Logo, "an active channel's logo is the one Plex is given")
-	assert.Equal(t, projection.LogoPath(key, "https://epg.example/espn.png"), rows[0].LogoPath)
+	assert.Equal(t, LogoPath(key, "https://epg.example/espn.png"), rows[0].LogoPath)
 
 	assert.Equal(t, "CNN US", rows[1].DisplayName, "the override")
 	assert.True(t, rows[1].NameOverridden)
@@ -128,11 +128,11 @@ func TestLiveTVChannelsResolveNamesGroupsAndLogos(t *testing.T) {
 	assert.Equal(t, "media", rows[2].Namespace)
 }
 
-func TestLiveTVChannelsPlaceActiveChannelsInTheirBlock(t *testing.T) {
+func TestChannelRowsPlaceActiveChannelsInTheirBlock(t *testing.T) {
 	a := tvChannel("a", "n:espn", "1001", true, clustarrv1.ReasonActive)
 	b := tvChannel("b", "n:cnn", "1250", true, clustarrv1.ReasonActive)
 	off := tvChannel("c", "n:hbo", "1300", false, clustarrv1.ReasonInactive)
-	rows := projection.LiveTVChannels(tvInputs(a, b, off))
+	rows := ChannelRows(tvInputs(a, b, off))
 	assert.Equal(t, "1001", rows[0].BlockStart)
 	assert.Equal(t, "plex-a", rows[0].Owner)
 	assert.Equal(t, "http://"+tvAddress+"/hdhr/AAAA0001/stream/1001", rows[0].StreamURL)
@@ -142,8 +142,8 @@ func TestLiveTVChannelsPlaceActiveChannelsInTheirBlock(t *testing.T) {
 	assert.Empty(t, rows[2].BlockStart)
 }
 
-func TestLiveTVChannelsSortByNumber(t *testing.T) {
-	rows := projection.LiveTVChannels(tvInputs(
+func TestChannelRowsSortByNumber(t *testing.T) {
+	rows := ChannelRows(tvInputs(
 		tvChannel("ten", "n:hbo", "10", true, clustarrv1.ReasonActive),
 		tvChannel("nine-two", "n:cnn", "9.2", true, clustarrv1.ReasonActive),
 		tvChannel("nine", "n:espn", "9", true, clustarrv1.ReasonActive),
@@ -157,7 +157,7 @@ func TestLiveTVChannelsSortByNumber(t *testing.T) {
 
 func TestAMissingPlaylistEntryReadsMissing(t *testing.T) {
 	c := tvChannel("gone", "n:gone", "1003", true, clustarrv1.ReasonMissing)
-	rows := projection.LiveTVChannels(tvInputs(c))
+	rows := ChannelRows(tvInputs(c))
 	require.Len(t, rows, 1)
 	assert.True(t, rows[0].Missing)
 	assert.False(t, rows[0].Ready)
@@ -174,12 +174,12 @@ func TestTheChannelsEPGChoiceIsRead(t *testing.T) {
 	mapped := tvChannel("mapped", "n:hbo", "1003", true, clustarrv1.ReasonActive)
 	mapped.Spec.EPG = &clustarrv1.ChannelEPG{ChannelID: "US-HBO"}
 	mapped.Status.Guide = "xmltv/US-HBO"
-	rows := projection.LiveTVChannels(tvInputs(auto, dummy, mapped))
+	rows := ChannelRows(tvInputs(auto, dummy, mapped))
 	assert.Equal(t, []string{"", "dummy", "US-HBO"}, []string{rows[0].EPG, rows[1].EPG, rows[2].EPG})
 	assert.Equal(t, "xmltv/US-HBO", rows[2].Guide)
 }
 
-func TestLiveTVSourcesFlagAnAccountExpiringWithinAWeek(t *testing.T) {
+func TestSourceRowsFlagAnAccountExpiringWithinAWeek(t *testing.T) {
 	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
 	soon, later := metav1.NewTime(now.Add(3*24*time.Hour)), metav1.NewTime(now.Add(30*24*time.Hour))
 	a, b := tvProvider(), tvProvider()
@@ -188,7 +188,7 @@ func TestLiveTVSourcesFlagAnAccountExpiringWithinAWeek(t *testing.T) {
 	b.Status.Account = &clustarrv1.AccountStatus{Status: "Active", ExpiresAt: &later}
 	a.Status.Tuners = &clustarrv1.TunerStatus{Total: 4, InUse: 1}
 	a.Status.Conditions = []metav1.Condition{{Type: clustarrv1.ConditionReady, Status: metav1.ConditionTrue, Reason: "Ready", Message: "serving 257 channels"}}
-	rows := projection.LiveTVSources("media", providers(b, a), now)
+	rows := SourceRows("media", providers(b, a), now)
 	require.Len(t, rows, 2)
 	assert.Equal(t, "argon-tv", rows[0].Name, "by namespace and name")
 	assert.True(t, rows[0].ExpiresSoon)
@@ -204,36 +204,36 @@ func TestLiveTVSourcesFlagAnAccountExpiringWithinAWeek(t *testing.T) {
 
 func TestTheGuideSourceNeverCarriesTheAccount(t *testing.T) {
 	p := tvProvider()
-	rows := projection.LiveTVSources("media", providers(p), time.Now())
+	rows := SourceRows("media", providers(p), time.Now())
 	assert.Equal(t, "https://panel.example:8080/xmltv.php", rows[0].GuideSource)
 	assert.False(t, rows[0].GuideFallback)
 	p.Spec.GuideURL = "https://epg.example/{username}/guide.xml?key={password}"
-	rows = projection.LiveTVSources("media", providers(p), time.Now())
+	rows = SourceRows("media", providers(p), time.Now())
 	assert.Equal(t, "https://epg.example/{username}/guide.xml?key={password}", rows[0].GuideSource, "as written")
 	assert.True(t, rows[0].GuideFallback, "the panel's guide fills the channels it lacks")
 }
 
 func TestBlockOfIsTheLastBlockStartingAtOrBelow(t *testing.T) {
 	bs := providers(tvProvider())[0].GetState().GetBlocks()
-	b, ok := projection.BlockOf(bs, "1199")
+	b, ok := BlockOf(bs, "1199")
 	require.True(t, ok)
 	assert.Equal(t, "1001", b.GetStart())
-	b, _ = projection.BlockOf(bs, "1200")
+	b, _ = BlockOf(bs, "1200")
 	assert.Equal(t, "1200", b.GetStart())
-	_, ok = projection.BlockOf(bs, "999")
+	_, ok = BlockOf(bs, "999")
 	assert.False(t, ok)
 }
 
-func TestLiveTVSourcesShowAnM3UProvidersType(t *testing.T) {
+func TestSourceRowsShowAnM3UProvidersType(t *testing.T) {
 	p := tvProvider()
 	p.Spec.Type, p.Spec.Server = clustarrv1.ProviderTypeM3U, ""
 	p.Spec.PlaylistURL = "https://lists.example/{username}/all.m3u?key={password}"
-	rows := projection.LiveTVSources("media", providers(p), time.Now())
+	rows := SourceRows("media", providers(p), time.Now())
 	assert.Equal(t, "M3U", rows[0].Type)
 	assert.Equal(t, "lists.example", rows[0].Server, "the playlist URL's host, no path or query")
 	assert.Empty(t, rows[0].GuideSource, "no guideURL, no panel: no guide")
 	p.Spec.GuideURL = "https://epg.example/guide.xml"
-	rows = projection.LiveTVSources("media", providers(p), time.Now())
+	rows = SourceRows("media", providers(p), time.Now())
 	assert.Equal(t, "https://epg.example/guide.xml", rows[0].GuideSource)
 	assert.False(t, rows[0].GuideFallback, "no panel guide to fall back to")
 }
@@ -249,10 +249,10 @@ func TestAChannelsPlexPairingReadsAsTheTunerWroteIt(t *testing.T) {
 	} {
 		c := tvChannel("espn", "n:espn", "1001", true, clustarrv1.ReasonActive)
 		c.Status.Plex = &clustarrv1.ChannelPlexStatus{Match: match, CallSign: "ESPN"}
-		rows := projection.LiveTVChannels(tvInputs(c))
+		rows := ChannelRows(tvInputs(c))
 		require.Len(t, rows, 1)
 		assert.Equal(t, on, rows[0].OnPlex(), match)
-		assert.Equal(t, string(match), projection.Word(rows[0].Plex.GetMatch()))
+		assert.Equal(t, string(match), cards.Word(rows[0].Plex.GetMatch()))
 	}
 }
 
@@ -272,7 +272,7 @@ func TestADryRunIsALineupWithCategoriesNotEnabled(t *testing.T) {
 		p.Spec.Lineup = tc.lineup
 		in := tvInputs(c)
 		in.Providers = providers(p)
-		r := projection.LiveTVChannels(in)[0]
+		r := ChannelRows(in)[0]
 		assert.Equal(t, tc.dry, r.DryRun)
 		assert.Equal(t, tc.on, r.LineupOn)
 	}
@@ -292,16 +292,16 @@ func TestASourcesRowReadsItsConditionsLineupAndHold(t *testing.T) {
 	p.Spec.GuideSources = &clustarrv1.GuideSources{Plex: &clustarrv1.PlexGuideSource{}}
 	hold := metav1.NewTime(now.Add(time.Hour))
 	p.Status.GuideSources = &clustarrv1.GuideSourcesStatus{Plex: &clustarrv1.PlexSourceStatus{HoldUntil: &hold, Grids: 7}}
-	r := projection.LiveTVSources("media", providers(p), now)[0]
+	r := SourceRows("media", providers(p), now)[0]
 	assert.Equal(t, clustarrv1.ReasonInvalidServer, r.Reason)
 	assert.Equal(t, "no scheme", r.Message)
 	assert.Equal(t, "5e2b1a2b3c4d5e6f7a8b9c0d", r.PlexLineup)
 	assert.True(t, r.PlexOn)
 	assert.True(t, r.GuideSourcesHeld)
 	assert.Equal(t, int32(7), r.GuideSources.GetGrids())
-	assert.False(t, projection.LiveTVSources("media", providers(p), now.Add(2*time.Hour))[0].GuideSourcesHeld, "a hold that has passed")
+	assert.False(t, SourceRows("media", providers(p), now.Add(2*time.Hour))[0].GuideSourcesHeld, "a hold that has passed")
 
 	p.Status.Conditions[1].Status = metav1.ConditionTrue
-	r = projection.LiveTVSources("media", providers(p), now)[0]
+	r = SourceRows("media", providers(p), now)[0]
 	assert.Equal(t, "NotReady", r.Reason, "a valid spec says nothing over Ready")
 }

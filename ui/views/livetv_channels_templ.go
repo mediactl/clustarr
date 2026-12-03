@@ -66,6 +66,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/iptv/lineup"
 	"github.com/mediactl/clustarr/ui/actions"
@@ -87,7 +88,6 @@ import (
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/table"
 	"github.com/mediactl/clustarr/ui/components/utils"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // ChannelFilter is the Channels table's filters.
@@ -173,7 +173,7 @@ type BlockLinks struct{ Provider, Start, HDHR, M3U, EPG string }
 
 // ChannelsPage is the Channels page's view.
 type ChannelsPage struct {
-	Rows   []projection.ChannelRow
+	Rows   []ChannelRow
 	Filter ChannelFilter
 	// Counts are every channel's, the filter aside: the subtitle's.
 	Counts    ChannelCounts
@@ -1661,7 +1661,7 @@ func channelsBulkForm() templ.Component {
 
 // ChannelsTable is the channels table, which fetches itself again on
 // every channels-changed event (a bulk edit, an added channel).
-func ChannelsTable(rows []projection.ChannelRow, f ChannelFilter, c ChannelCounts) templ.Component {
+func ChannelsTable(rows []ChannelRow, f ChannelFilter, c ChannelCounts) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2047,7 +2047,7 @@ func ChannelsTable(rows []projection.ChannelRow, f ChannelFilter, c ChannelCount
 
 // channelPost are an in-place edit's htmx attributes: post the field with
 // the version the page read, answered by the row.
-func channelPost(r projection.ChannelRow, vals string) templ.Attributes {
+func channelPost(r ChannelRow, vals string) templ.Attributes {
 	return templ.Attributes{
 		"hx-post":   "/livetv/channels/" + r.Namespace + "/" + r.Name,
 		"hx-vals":   vals,
@@ -2057,7 +2057,7 @@ func channelPost(r projection.ChannelRow, vals string) templ.Attributes {
 }
 
 // genVals are an in-place edit's hx-vals: the generation the page read.
-func genVals(r projection.ChannelRow) string {
+func genVals(r ChannelRow) string {
 	return hxVals("gen", strconv.FormatInt(r.Generation, 10))
 }
 
@@ -2065,7 +2065,7 @@ func genVals(r projection.ChannelRow) string {
 // under an enabled lineup, which writes spec.active, the category override
 // that turns the channel off every DVR (Off) or back to the lineup's rules
 // (Automatic).
-func activeVals(r projection.ChannelRow) string {
+func activeVals(r ChannelRow) string {
 	gen := strconv.FormatInt(r.Generation, 10)
 	if r.LineupOn {
 		c := actions.CategoryAutomatic
@@ -2078,7 +2078,7 @@ func activeVals(r projection.ChannelRow) string {
 }
 
 // bulkValue is a row's selection value: namespace/name@generation.
-func bulkValue(r projection.ChannelRow) string {
+func bulkValue(r ChannelRow) string {
 	return r.Namespace + "/" + r.Name + "@" + strconv.FormatInt(r.Generation, 10)
 }
 
@@ -2095,7 +2095,7 @@ func hxVals(kv ...string) string {
 // ChannelRowView is one channel's row (2026-11-28, after Mail): the row
 // is the target, opening Edit Channel; its Active switch is its accessory;
 // its actions are its context menu (ui/static/livetv.js), never a "…".
-func ChannelRowView(r projection.ChannelRow) templ.Component {
+func ChannelRowView(r ChannelRow) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2653,7 +2653,7 @@ func ChannelRowView(r projection.ChannelRow) templ.Component {
 // ChannelsBulkSheet is "Edit N Channels" (design spec §6.19): every field
 // starts at Leave As Is, so Save sends only what changed; the stream URLs
 // to copy; Delete, asked first. It posts to the bulk handler (op=edit).
-func ChannelsBulkSheet(rows []projection.ChannelRow) templ.Component {
+func ChannelsBulkSheet(rows []ChannelRow) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2926,7 +2926,7 @@ func ChannelsBulkSheet(rows []projection.ChannelRow) templ.Component {
 	})
 }
 
-func channelsBulkDelete(rows []projection.ChannelRow) templ.Component {
+func channelsBulkDelete(rows []ChannelRow) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2976,7 +2976,7 @@ func channelsBulkDelete(rows []projection.ChannelRow) templ.Component {
 
 // channelsBulkDeleteAttrs post the bulk delete, which answers its own
 // question (ChannelsDeleteConfirm) into #action-status.
-func channelsBulkDeleteAttrs(rows []projection.ChannelRow) templ.Attributes {
+func channelsBulkDeleteAttrs(rows []ChannelRow) templ.Attributes {
 	items := make([]string, 0, len(rows))
 	for _, r := range rows {
 		items = append(items, bulkValue(r))
@@ -2992,7 +2992,7 @@ func channelsBulkDeleteAttrs(rows []projection.ChannelRow) templ.Attributes {
 }
 
 // streamURLs are rows' stream URLs, one a line.
-func streamURLs(rows []projection.ChannelRow) string {
+func streamURLs(rows []ChannelRow) string {
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
 		if r.StreamURL != "" {
@@ -3077,12 +3077,12 @@ func namedSegment(name, value, label string, on bool) templ.Component {
 }
 
 // channelEditPath is a channel's Edit Channel sheet.
-func channelEditPath(r projection.ChannelRow) string {
+func channelEditPath(r ChannelRow) string {
 	return "/livetv/channels/" + r.Namespace + "/" + r.Name + "/edit"
 }
 
 // channelSettingsPath is every setting of a channel, the generic form.
-func channelSettingsPath(r projection.ChannelRow) string {
+func channelSettingsPath(r ChannelRow) string {
 	return "/settings/edit/iptvchannels/" + r.Namespace + "/" + r.Name + "?return=" + channelsReturnPath
 }
 
@@ -3091,7 +3091,7 @@ func channelSettingsPath(r projection.ChannelRow) string {
 // (category, guide channel, Plex lineup: their pickers); Stream (the URL
 // and Copy); All Settings; Delete Channel. Save posts the changed fields to
 // the channel's edit, which answers its row and closes the sheet.
-func ChannelSheet(r projection.ChannelRow) templ.Component {
+func ChannelSheet(r ChannelRow) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -3632,7 +3632,7 @@ func sheetPickerRow(label, value, href, class string) templ.Component {
 	})
 }
 
-func channelSheetDelete(r projection.ChannelRow) templ.Component {
+func channelSheetDelete(r ChannelRow) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -3675,7 +3675,7 @@ func channelSheetDelete(r projection.ChannelRow) templ.Component {
 	})
 }
 
-func channelSheetDeleteAttrs(r projection.ChannelRow) templ.Attributes {
+func channelSheetDeleteAttrs(r ChannelRow) templ.Attributes {
 	a := confirmAttrs("Delete “"+r.DisplayName+"”?", "Channel "+r.Number+"'s number, name and guide mapping go with it.", "Delete Channel")
 	a["hx-post"] = "/livetv/channels/" + r.Namespace + "/" + r.Name + "/delete"
 	a["hx-vals"] = hxVals("sheet", "1")
@@ -4010,8 +4010,8 @@ func channelsEmpty(f ChannelFilter, c ChannelCounts) templ.Component {
 }
 
 // lineupColumns is the table showing the Category and Source columns: its
-// rows' (projection.ChannelRow.LineupColumns), the same on each.
-func lineupColumns(rows []projection.ChannelRow) bool {
+// rows' (ChannelRow.LineupColumns), the same on each.
+func lineupColumns(rows []ChannelRow) bool {
 	return len(rows) > 0 && rows[0].LineupColumns
 }
 
@@ -4019,7 +4019,7 @@ func lineupColumns(rows []projection.ChannelRow) bool {
 // custom-guides design §5.7): the category, the rule that placed it or why
 // it is left out, the number a dry run would give it, and the override's
 // select. Empty for a channel whose provider has no lineup.
-func categoryCell(r projection.ChannelRow) templ.Component {
+func categoryCell(r ChannelRow) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -4219,7 +4219,7 @@ func categoryCell(r projection.ChannelRow) templ.Component {
 
 // categoryWord is a channel's place in its lineup in a word: its category,
 // else why it is left out.
-func categoryWord(r projection.ChannelRow) string {
+func categoryWord(r ChannelRow) string {
 	switch {
 	case r.Category != "":
 		return r.Category
@@ -4232,7 +4232,7 @@ func categoryWord(r projection.ChannelRow) string {
 	return "No category"
 }
 
-func categoryCellAttrs(r projection.ChannelRow) templ.Attributes {
+func categoryCellAttrs(r ChannelRow) templ.Attributes {
 	if !r.InLineup() {
 		return nil
 	}
@@ -4262,7 +4262,7 @@ type CategoryPicker struct {
 }
 
 // NewCategoryPicker is r's category picker.
-func NewCategoryPicker(r projection.ChannelRow) CategoryPicker {
+func NewCategoryPicker(r ChannelRow) CategoryPicker {
 	return CategoryPicker{Namespace: r.Namespace, Name: r.Name, Generation: r.Generation, Value: categoryChoice(r), Options: categoryOptions(r)}
 }
 
@@ -4542,7 +4542,7 @@ func pickerSearch(placeholder string, attrs templ.Attributes) templ.Component {
 
 // categoryChoice is the select's value for spec.category: Automatic for
 // none, Off for the empty category, else its name.
-func categoryChoice(r projection.ChannelRow) string {
+func categoryChoice(r ChannelRow) string {
 	switch {
 	case r.CategoryOverride == nil:
 		return actions.CategoryAutomatic
@@ -4556,7 +4556,7 @@ func categoryChoice(r projection.ChannelRow) string {
 // provider's categories and an override naming one it no longer has. A
 // category named as one of the two choices cannot be told from it, so is
 // not offered.
-func categoryOptions(r projection.ChannelRow) []ProviderOption {
+func categoryOptions(r ChannelRow) []ProviderOption {
 	opts := []ProviderOption{{Value: actions.CategoryAutomatic, Label: actions.CategoryAutomatic}, {Value: actions.CategoryOff, Label: actions.CategoryOff}}
 	seen := map[string]bool{actions.CategoryAutomatic: true, actions.CategoryOff: true}
 	names := r.Categories
@@ -4595,7 +4595,7 @@ const inPlaceInputClass = "h-8 border-transparent px-1 shadow-none hover:border-
 
 // inPlaceAttrs are an in-place input's attributes: the row's post on
 // change, its label and, when set, its input mode.
-func inPlaceAttrs(r projection.ChannelRow, label, mode string) templ.Attributes {
+func inPlaceAttrs(r ChannelRow, label, mode string) templ.Attributes {
 	attrs := channelPost(r, genVals(r))
 	attrs["hx-trigger"] = "change"
 	attrs["aria-label"] = label
@@ -4824,7 +4824,7 @@ func channelLogo(path, number string) templ.Component {
 // plexLabel is a channel's pairing with its provider's Plex lineup, as the
 // Plex column shows it: the station and its number there, or why it is off
 // Plex.
-func plexLabel(r projection.ChannelRow) string {
+func plexLabel(r ChannelRow) string {
 	switch {
 	case r.Plex == nil:
 		return "Not paired yet"
@@ -4837,17 +4837,17 @@ func plexLabel(r projection.ChannelRow) string {
 	case r.Plex.Match == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_NO_LINEUP:
 		return "No lineup yet"
 	}
-	return projection.Word(r.Plex.Match)
+	return cards.Word(r.Plex.Match)
 }
 
 // plexTitle is plexLabel's tooltip: the station's title and how it was
 // chosen, the candidates or the holder.
-func plexTitle(r projection.ChannelRow) string {
+func plexTitle(r ChannelRow) string {
 	switch {
 	case r.Plex == nil:
 		return "Change the Plex station"
 	case r.OnPlex():
-		return r.Plex.Title + " (" + strings.ToLower(projection.Word(r.Plex.Match)) + ")"
+		return r.Plex.Title + " (" + strings.ToLower(cards.Word(r.Plex.Match)) + ")"
 	case r.Plex.Match == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_AMBIGUOUS:
 		return "Several stations match: " + strings.Join(r.Plex.Candidates, "; ")
 	case r.Plex.Match == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_TAKEN:

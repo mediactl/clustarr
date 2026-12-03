@@ -751,7 +751,7 @@ func nextSyncLabel(t *time.Time) string {
 }
 
 // importListRef renders an ImportListEntry's namespace/name for its
-// data-list attribute, mirroring projection.LibraryItem.Ref.String() used on
+// data-list attribute, mirroring cards.LibraryItem.Ref.String() used on
 // the Library page's own rows.
 func importListRef(e ImportListEntry) string {
 	return fmt.Sprintf("%s/%s", e.Ref.Namespace, e.Ref.Name)

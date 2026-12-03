@@ -24,10 +24,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -46,7 +46,7 @@ const maxBulkItems = 500
 // its own. Every item is attempted; the failures are reported together
 // through finishAction, which otherwise redirects to "return".
 func (s *Server) handleLibraryBulk(w http.ResponseWriter, r *http.Request) {
-	tab, ok := projection.ParseTab(r.PathValue("tab"))
+	tab, ok := cards.ParseTab(r.PathValue("tab"))
 	if !ok {
 		notFound(w, r)
 		return
@@ -88,11 +88,11 @@ func (s *Server) handleLibraryBulk(w http.ResponseWriter, r *http.Request) {
 		asked = append(asked, pbRef)
 	}
 	held, _ := s.libraryItems(r.Context(), ns, false, asked...)
-	byRef := make(map[string]projection.LibraryItem, len(held))
+	byRef := make(map[string]cards.LibraryItem, len(held))
 	for _, it := range held {
 		byRef[it.Ref.Namespace+"/"+string(it.Kind)+"/"+it.Ref.Name] = it
 	}
-	items := make([]projection.LibraryItem, 0, len(refs))
+	items := make([]cards.LibraryItem, 0, len(refs))
 	for _, ref := range refs {
 		item, found := byRef[ref]
 		if !found || item.Tab != tab {
@@ -112,7 +112,7 @@ func (s *Server) handleLibraryBulk(w http.ResponseWriter, r *http.Request) {
 }
 
 // bulkOne applies the action to one item, as its own page's action does.
-func (s *Server) bulkOne(r *http.Request, action string, item projection.LibraryItem) error {
+func (s *Server) bulkOne(r *http.Request, action string, item cards.LibraryItem) error {
 	ctx, kind, name := r.Context(), item.Kind, item.Ref.Name
 	switch action {
 	case "monitor", "unmonitor":
@@ -148,7 +148,7 @@ func (s *Server) bulkOne(r *http.Request, action string, item projection.Library
 // series' own where the folder names none -- through the item's Edit. Its
 // files follow by themselves, one at a time (the rename actuator's
 // relocation). A series already there is left.
-func (s *Server) moveSeries(ctx context.Context, item projection.LibraryItem, target string) error {
+func (s *Server) moveSeries(ctx context.Context, item cards.LibraryItem, target string) error {
 	if item.Kind != mediakind.Series {
 		return fmt.Errorf("%w: only a series is moved between root folders", actions.ErrInvalid)
 	}
@@ -168,7 +168,7 @@ func (s *Server) moveSeries(ctx context.Context, item projection.LibraryItem, ta
 		req.QualityProfileRef = p
 	}
 	switch {
-	case projection.AnimeRootOf(rf):
+	case cards.AnimeRootOf(rf):
 		req.SeriesType = seriesTypeAnime
 	case item.SeriesType == seriesTypeAnime:
 		req.SeriesType = lower(rf.GetDefaults().GetSeriesType())
@@ -182,18 +182,18 @@ func (s *Server) moveSeries(ctx context.Context, item projection.LibraryItem, ta
 // moveTargets are the root folders the tab's Move offers: every series
 // root folder that is not the tab's own, so TV offers the anime roots and
 // Anime the others. No other tab moves anything.
-func moveTargets(namespace string, folders []*pb.RootFolder, tab projection.Tab) []views.AddOption {
-	if tab != projection.TabTV && tab != projection.TabAnime {
+func moveTargets(namespace string, folders []*pb.RootFolder, tab cards.Tab) []views.AddOption {
+	if tab != cards.TabTV && tab != cards.TabAnime {
 		return nil
 	}
 	var out []views.AddOption
 	for _, rf := range folders {
-		if rf.GetKind() != pb.RootFolderKind_ROOT_FOLDER_KIND_SERIES || projection.OnTab(rf, tab) {
+		if rf.GetKind() != pb.RootFolderKind_ROOT_FOLDER_KIND_SERIES || views.OnTab(rf, tab) {
 			continue
 		}
-		to := projection.TabTV
-		if projection.AnimeRootOf(rf) {
-			to = projection.TabAnime
+		to := cards.TabTV
+		if cards.AnimeRootOf(rf) {
+			to = cards.TabAnime
 		}
 		out = append(out, views.AddOption{Value: namespace + "/" + rf.GetId(), Label: views.TabLabel(to) + " · " + rf.GetId() + " (" + rf.GetPath() + ")"})
 	}

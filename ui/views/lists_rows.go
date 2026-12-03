@@ -23,9 +23,9 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The Unmatched and Import Lists pages' rows (the stateless ui design,
@@ -40,7 +40,7 @@ import (
 // design's D20) read Folder, Tab and Kind.
 type UnmatchedEntry struct {
 	// ScanRef names the LibraryScan this file was reported by.
-	ScanRef projection.Ref
+	ScanRef cards.Ref
 
 	// RootFolder is the scan's spec.rootFolderRef: which RootFolder was
 	// being walked when this file turned up unattributable.
@@ -54,7 +54,7 @@ type UnmatchedEntry struct {
 
 	// Candidates lists catalog items the scanner considered but could not
 	// confidently match to; for a Folder entry, the provider's hits, each
-	// "Name (disambiguation) [id]" (projection.ParseFolderCandidate).
+	// "Name (disambiguation) [id]" (ParseFolderCandidate).
 	Candidates []string
 
 	// Folder marks an entry that is a folder the scan could not identify
@@ -64,9 +64,9 @@ type UnmatchedEntry struct {
 
 	// Tab and Kind are, for a Folder entry, the library tab whose Add New
 	// the folder is added through and the kind it is added as
-	// (projection.FolderKind of its root folder's kind). Both are empty
+	// (FolderKind of its root folder's kind). Both are empty
 	// for a file entry, and for a folder whose root holds another kind.
-	Tab  projection.Tab
+	Tab  cards.Tab
 	Kind mediakind.Kind
 
 	// SeenAt is when the scanner last observed this file.
@@ -77,7 +77,7 @@ type UnmatchedEntry struct {
 func UnmatchedEntryOf(ns string, m *pb.UnmatchedEntry) UnmatchedEntry {
 	u := m.GetFile()
 	e := UnmatchedEntry{
-		ScanRef:    projection.Ref{Namespace: ns, Name: m.GetScan()},
+		ScanRef:    cards.Ref{Namespace: ns, Name: m.GetScan()},
 		RootFolder: m.GetRootFolder(),
 		Path:       u.GetPath(),
 		Reason:     u.GetReason(),
@@ -88,7 +88,7 @@ func UnmatchedEntryOf(ns string, m *pb.UnmatchedEntry) UnmatchedEntry {
 		e.SeenAt = t.AsTime()
 	}
 	if u.GetFolder() {
-		e.Kind, e.Tab = projection.FolderKind(m.GetRootKind())
+		e.Kind, e.Tab = FolderKind(m.GetRootKind())
 	}
 	return e
 }
@@ -99,7 +99,7 @@ func UnmatchedEntryOf(ns string, m *pb.UnmatchedEntry) UnmatchedEntry {
 // read-only, so this type carries only what the page displays.
 type ImportListEntry struct {
 	// Ref identifies the ImportList.
-	Ref projection.Ref
+	Ref cards.Ref
 
 	// Kinds is spec.kinds: the catalog kinds this list may add.
 	Kinds []string
@@ -157,11 +157,11 @@ type AuthView struct {
 func ImportListEntryOf(ns string, l *pb.ImportList) ImportListEntry {
 	st := l.GetState()
 	entry := ImportListEntry{
-		Ref:           projection.Ref{Namespace: ns, Name: l.GetId()},
+		Ref:           cards.Ref{Namespace: ns, Name: l.GetId()},
 		Kinds:         l.GetKinds(),
 		Enabled:       l.Enabled == nil || l.GetEnabled(),
 		SourceType:    importListSourceType(l),
-		SyncLevel:     lowerFirst(projection.Word(l.GetSyncLevel())),
+		SyncLevel:     lowerFirst(cards.Word(l.GetSyncLevel())),
 		LastSyncAt:    timeOf(st.GetLastSyncAt()),
 		NextSyncAt:    timeOf(st.GetNextSyncAt()),
 		ItemCount:     st.GetItemCount(),
@@ -172,7 +172,7 @@ func ImportListEntryOf(ns string, l *pb.ImportList) ImportListEntry {
 	}
 	if a := st.GetAuth(); a != nil {
 		entry.Auth = &AuthView{
-			State:           strings.ToLower(projection.Word(a.GetState())),
+			State:           strings.ToLower(cards.Word(a.GetState())),
 			UserCode:        a.GetUserCode(),
 			VerificationURL: a.GetVerificationUrl(),
 			ExpiresAt:       timeOf(a.GetExpiresAt()),

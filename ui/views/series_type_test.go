@@ -22,7 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 )
 
 // The Edit dialog's series types (anime library design, 2026-11-25, §5):
@@ -31,16 +31,16 @@ import (
 // own type beside them, so the select shows what the series is and saving
 // another field keeps it.
 func TestTheEditDialogOffersTheTypesTheRootFolderAllows(t *testing.T) {
-	values := func(tab projection.Tab, typ string) []string {
+	values := func(tab cards.Tab, typ string) []string {
 		var out []string
-		for _, o := range seriesTypeChoices(Detail{Item: projection.LibraryItem{Tab: tab}, SeriesType: typ}) {
+		for _, o := range seriesTypeChoices(Detail{Item: cards.LibraryItem{Tab: tab}, SeriesType: typ}) {
 			out = append(out, o.Value)
 		}
 		return out
 	}
-	assert.Empty(t, values(projection.TabAnime, "anime"))
-	assert.Equal(t, []string{"standard", "daily"}, values(projection.TabTV, "standard"))
-	assert.Equal(t, []string{"standard", "daily"}, values(projection.TabTV, "daily"))
-	assert.Equal(t, []string{"standard", "daily", "anime"}, values(projection.TabTV, "anime"))
+	assert.Empty(t, values(cards.TabAnime, "anime"))
+	assert.Equal(t, []string{"standard", "daily"}, values(cards.TabTV, "standard"))
+	assert.Equal(t, []string{"standard", "daily"}, values(cards.TabTV, "daily"))
+	assert.Equal(t, []string{"standard", "daily", "anime"}, values(cards.TabTV, "anime"))
 	assert.Len(t, seriesTypeOptions, 2, "the shared list is not appended to")
 }

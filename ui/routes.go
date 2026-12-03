@@ -27,13 +27,13 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/plex"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -197,10 +197,10 @@ func (s *Server) routes() http.Handler {
 		mux.Handle("/plex/", plex.Handler(plex.Options{
 			ExternalURL: s.opts.Plex.ExternalURL,
 			PlexGUIDs:   s.opts.Plex.PlexGUIDs,
-			// The music and audiobook roots, whose index NewServer builds
-			// under the same flag (2026-11-10 design §7.1).
+			// The music and audiobook roots, whose lookups answer under
+			// the same flag (2026-11-10 design §7.1).
 			MusicProvider: s.opts.Plex.MusicProvider,
-			Index:         s.plexIndex.Get,
+			Index:         s.plexIndex(),
 			Extras:        s.opts.PlexExtras,
 			Trailer:       s.opts.PlexTrailer,
 			PathMappings:  s.opts.Plex.PathMappings,
@@ -241,18 +241,17 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 // handleReadyz answers the readiness probe (ruling R2): a ui whose data
-// has not arrived must not report Ready and serve empty pages.
+// service cannot be reached must not report Ready and serve empty pages.
 //
-// It answers 503 while Options.Projected reports no projection round has
-// completed -- a round lists the data service unless the mirror already
-// holds a full listing -- and 200 once one has. A nil Projected (nothing
-// configured) defaults to true -- see [NewServer] -- so this never blocks
-// a `clustarr ui` run alone from becoming Ready.
+// It answers 503 while Options.DataReady reports the service unreachable,
+// and 200 once it is. A nil DataReady (nothing configured) defaults to
+// true -- see [NewServer] -- so this never blocks a `clustarr ui` run alone
+// from becoming Ready.
 func (s *Server) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	if !s.opts.Projected() {
+	if !s.opts.DataReady() {
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write([]byte("the first projection round has not completed yet"))
+		_, _ = w.Write([]byte("the data service is not reachable yet"))
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -537,7 +536,7 @@ func (s *Server) handleEditItem(w http.ResponseWriter, r *http.Request) {
 		anime := "anime" // the series type an anime root holds
 		switch {
 		case !found:
-		case item.Tab == projection.TabAnime:
+		case item.Tab == cards.TabAnime:
 			req.SeriesType = ""
 		case req.SeriesType == anime && item.SeriesType != anime:
 			s.finishAction(w, r, fmt.Errorf("%w: a series becomes anime by moving it to the Anime library", actions.ErrInvalid))
@@ -651,7 +650,7 @@ func (s *Server) handleRescan(w http.ResponseWriter, r *http.Request) {
 		s.finishActionWith(w, r, err, "Scan requested")
 		return
 	}
-	tab, ok := projection.ParseTab(r.FormValue("tab"))
+	tab, ok := cards.ParseTab(r.FormValue("tab"))
 	if !ok {
 		s.finishAction(w, r, fmt.Errorf("%w: unknown library %q", actions.ErrInvalid, r.FormValue("tab")))
 		return
@@ -671,11 +670,11 @@ func (s *Server) handleRescan(w http.ResponseWriter, r *http.Request) {
 }
 
 // rootFoldersFor keeps the root folders whose items are carded on tab
-// (projection.OnTab), in their existing order.
-func rootFoldersFor(folders []*pb.RootFolder, tab projection.Tab) []*pb.RootFolder {
+// (views.OnTab), in their existing order.
+func rootFoldersFor(folders []*pb.RootFolder, tab cards.Tab) []*pb.RootFolder {
 	out := make([]*pb.RootFolder, 0, len(folders))
 	for _, rf := range folders {
-		if projection.OnTab(rf, tab) {
+		if views.OnTab(rf, tab) {
 			out = append(out, rf)
 		}
 	}
@@ -818,4 +817,14 @@ func preloadable(w http.ResponseWriter) {
 	// The shell is rendered from two cookies (the sidebar's state): a page
 	// preloaded before a toggle must not be reused after it.
 	w.Header().Add("Vary", "Cookie")
+}
+
+// plexIndex is the Plex provider's index: one request's reads of the data
+// service's LookupService, nothing kept between requests. A nil Data
+// answers from an empty library.
+func (s *Server) plexIndex() plex.IndexFunc {
+	if s.opts.Data == nil {
+		return nil
+	}
+	return plex.LookupIndex(s.opts.Data.Lookup, s.opts.Namespace, s.opts.Plex.MusicProvider)
 }

@@ -15,14 +15,14 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package projection_test
+package views_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 )
 
 // FolderHolderOf finds the item of the root that pins a folder or resolved
@@ -30,24 +30,24 @@ import (
 // of another root holds none, and without the root's path only the pins
 // are compared.
 func TestFolderHolderOf(t *testing.T) {
-	pinned := projection.FolderItem{Name: "herbert", Root: "books", Pin: "Frank Herbert/"}
-	placed := projection.FolderItem{Name: "dune", Root: "audio", Path: "/data/audio/Frank Herbert/Dune/"}
-	otherRoot := projection.FolderItem{Name: "nirvana-2", Root: "music-2", Pin: "Nirvana"}
-	items := []projection.FolderItem{otherRoot, pinned, placed}
+	pinned := cards.FolderItem{Name: "herbert", Root: "books", Pin: "Frank Herbert/"}
+	placed := cards.FolderItem{Name: "dune", Root: "audio", Path: "/data/audio/Frank Herbert/Dune/"}
+	otherRoot := cards.FolderItem{Name: "nirvana-2", Root: "music-2", Pin: "Nirvana"}
+	items := []cards.FolderItem{otherRoot, pinned, placed}
 
-	got, ok := projection.FolderHolderOf(items, "books", "/data/books", "Frank Herbert")
+	got, ok := cards.FolderHolderOf(items, "books", "/data/books", "Frank Herbert")
 	require.True(t, ok)
 	require.Equal(t, pinned, got)
-	got, ok = projection.FolderHolderOf(items, "books", "", "Frank Herbert")
+	got, ok = cards.FolderHolderOf(items, "books", "", "Frank Herbert")
 	require.True(t, ok, "a pin needs no root path")
 	require.Equal(t, pinned, got)
-	got, ok = projection.FolderHolderOf(items, "audio", "/data/audio/", "Frank Herbert/Dune")
+	got, ok = cards.FolderHolderOf(items, "audio", "/data/audio/", "Frank Herbert/Dune")
 	require.True(t, ok)
 	require.Equal(t, placed, got)
-	_, ok = projection.FolderHolderOf(items, "audio", "", "Frank Herbert/Dune")
+	_, ok = cards.FolderHolderOf(items, "audio", "", "Frank Herbert/Dune")
 	require.False(t, ok, "a resolved path needs the root's")
-	_, ok = projection.FolderHolderOf(items, "music", "/data/music", "Nirvana")
+	_, ok = cards.FolderHolderOf(items, "music", "/data/music", "Nirvana")
 	require.False(t, ok, "another root's holds none")
-	_, ok = projection.FolderHolderOf(items, "books", "/data/books", "")
+	_, ok = cards.FolderHolderOf(items, "books", "/data/books", "")
 	require.False(t, ok)
 }

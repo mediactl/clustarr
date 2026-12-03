@@ -22,7 +22,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -35,7 +34,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // unreachableKubeconfig is a well-formed kubeconfig naming a server nothing
@@ -70,12 +68,10 @@ func useUnreachableKubeconfig(t *testing.T) {
 }
 
 // TestUIWiresEveryUIOption (the loop spec's TestBothUICommandsWireEveryUIOption,
-// renamed with the binary split, W5.11) is the behavioural half of
-// wiring_projection_test.go. That test reads internal/cli/ui as text, which
-// is cheap and names the gap precisely, but a text match passes for a field
-// that is named and never reaches the run -- F-6 found exactly that shape.
-// This one EXECUTES `ui` (internal/cli/ui; `clustarr all` is gone, §3.10)
-// with a recording run and inspects the ui.Options it actually hands over.
+// renamed with the binary split, W5.11) EXECUTES `ui` (internal/cli/ui;
+// `clustarr all` is gone, §3.10) with a recording run and inspects the
+// ui.Options it actually hands over: a text match passes for a field that is
+// named and never reaches the run -- F-6 found exactly that shape.
 //
 // It asserts, on the value itself:
 //
@@ -87,9 +83,6 @@ func useUnreachableKubeconfig(t *testing.T) {
 //     unset from G3-1 to G3-5 while every monitor, search, rescan, assign and
 //     settings form returned 503. Walking the struct by reflection means a
 //     field added later is covered the day it appears;
-//   - every field named after a *projection.Projection method is that
-//     method's value, so the pages and streams share the one projection loop
-//     (design plan ruling R4) instead of each polling on its own;
 //   - Actions carries a real writer: an empty request comes back
 //     actions.ErrInvalid, which Actions only reaches past its no-writer check.
 //
@@ -167,12 +160,6 @@ func runUICommand(t *testing.T, argv ...string) (ui.Options, error) {
 func requireEveryUIOptionWired(t *testing.T, command string, o ui.Options) {
 	t.Helper()
 
-	projMethods := map[string]bool{}
-	pt := reflect.TypeOf(&projection.Projection{})
-	for i := range pt.NumMethod() {
-		projMethods[pt.Method(i).Name] = true
-	}
-
 	v := reflect.ValueOf(o)
 	for i := range v.NumField() {
 		field := v.Type().Field(i)
@@ -188,15 +175,6 @@ func requireEveryUIOptionWired(t *testing.T, command string, o ui.Options) {
 				"so nothing else in the tree goes red. Wire it in internal/cli/ui.",
 				command, field.Name)
 			continue
-		}
-		if fv.Kind() == reflect.Func && projMethods[field.Name] {
-			name := runtime.FuncForPC(fv.Pointer()).Name()
-			want := "ui/projection.(*Projection)." + field.Name + "-fm"
-			if !strings.HasSuffix(name, want) {
-				t.Errorf("%s sets ui.Options.%s to %s, not the shared projection's own %s method: "+
-					"every page and stream must come from the one projection loop (ruling R4)",
-					command, field.Name, name, field.Name)
-			}
 		}
 	}
 

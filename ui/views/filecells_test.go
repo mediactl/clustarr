@@ -27,8 +27,8 @@ import (
 	"github.com/a-h/templ"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -127,9 +127,9 @@ func TestFileCellsPerKind(t *testing.T) {
 // Edit and Images come only for the kinds their dialogs know, and Delete
 // only for a deletable kind.
 func TestItemActionsComposeByName(t *testing.T) {
-	audiobook := views.Detail{Item: projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "media", Name: "dune"}, Kind: mediakind.Audiobook,
-		Tab: projection.TabAudiobooks, Title: "Dune", Monitored: true,
+	audiobook := views.Detail{Item: cards.LibraryItem{
+		Ref: cards.Ref{Namespace: "media", Name: "dune"}, Kind: mediakind.Audiobook,
+		Tab: cards.TabAudiobooks, Title: "Dune", Monitored: true,
 	}, CanScan: true, HasFolder: true}
 	html := render(t, views.ItemActions(audiobook, []views.Action{views.ActionRefresh, views.ActionSearch, views.ActionInteractive, views.ActionRename, views.ActionImages, views.ActionDelete}))
 	actions := regexp.MustCompile(`data-action="([^"]+)"`).FindAllStringSubmatch(html, -1)
@@ -149,8 +149,8 @@ func TestItemActionsComposeByName(t *testing.T) {
 
 	// Without a folder: Refresh alone, no Rename; a page asking for fewer
 	// buttons gets fewer.
-	issue := views.Detail{Item: projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "media", Name: "saga-1"}, Kind: mediakind.Issue, Tab: projection.TabComics, Title: "Saga #1",
+	issue := views.Detail{Item: cards.LibraryItem{
+		Ref: cards.Ref{Namespace: "media", Name: "saga-1"}, Kind: mediakind.Issue, Tab: cards.TabComics, Title: "Saga #1",
 	}}
 	html = render(t, views.ItemActions(issue, []views.Action{views.ActionRename, views.ActionInteractive, views.ActionRefresh}))
 	names = nil
@@ -165,8 +165,8 @@ func TestItemActionsComposeByName(t *testing.T) {
 
 	// The item pages' default composition is every action; a series' and a
 	// container's bar still shows no interactive search of its own.
-	movie := views.Detail{Item: projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "media", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies, Title: "Heat",
+	movie := views.Detail{Item: cards.LibraryItem{
+		Ref: cards.Ref{Namespace: "media", Name: "heat"}, Kind: mediakind.Movie, Tab: cards.TabMovies, Title: "Heat",
 	}, CanScan: true}
 	require.Equal(t, []views.Action{views.ActionRefresh, views.ActionSearch, views.ActionInteractive, views.ActionRename, views.ActionEdit, views.ActionImages, views.ActionDelete}, views.DefaultActions(movie))
 	require.Contains(t, render(t, views.ItemActions(movie, views.DefaultActions(movie))), `data-action="movie-interactive-search"`)

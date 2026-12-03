@@ -36,7 +36,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/item"
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	"github.com/mediactl/clustarr/ui/paging"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
@@ -206,13 +206,13 @@ templ folderActions(e UnmatchedEntry) {
 }
 
 // folderCandidates are a folder entry's candidates that name a provider
-// hit ("Name (disambiguation) [id]", projection.ParseFolderCandidate), in
+// hit ("Name (disambiguation) [id]", ParseFolderCandidate), in
 // the scan's order; any other string is shown among the candidates but
 // offers no button.
-func folderCandidates(e UnmatchedEntry) []projection.FolderCandidate {
-	out := make([]projection.FolderCandidate, 0, len(e.Candidates))
+func folderCandidates(e UnmatchedEntry) []FolderCandidate {
+	out := make([]FolderCandidate, 0, len(e.Candidates))
 	for _, raw := range e.Candidates {
-		if c, ok := projection.ParseFolderCandidate(raw); ok {
+		if c, ok := ParseFolderCandidate(raw); ok {
 			out = append(out, c)
 		}
 	}
@@ -337,7 +337,7 @@ templ LibraryScanDetail(ns string, scan *pb.LibraryScan) {
 			@icon.Icon("arrow-left")()
 			Unmatched
 		}
-		@card.Card(card.Props{Class: "mt-4", Attributes: templ.Attributes{"data-scan": ns + "/" + scan.GetId(), "data-phase": projection.Word(st.GetPhase())}}) {
+		@card.Card(card.Props{Class: "mt-4", Attributes: templ.Attributes{"data-scan": ns + "/" + scan.GetId(), "data-phase": cards.Word(st.GetPhase())}}) {
 			@card.Header() {
 				@card.Title(card.TitleProps{Class: "text-2xl font-bold"}) {
 					{ scan.GetId() }
@@ -396,7 +396,7 @@ templ LibraryScanDetail(ns string, scan *pb.LibraryScan) {
 // phase, mirroring library.templ's phaseTone for the same
 // unset-phase-still-renders-sensibly reasoning.
 func scanPhaseLabel(phase pb.ScanPhase) string {
-	if w := projection.Word(phase); w != "" {
+	if w := cards.Word(phase); w != "" {
 		return w
 	}
 	return "unset"

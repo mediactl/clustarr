@@ -61,6 +61,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
@@ -69,7 +70,6 @@ import (
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/table"
 	"github.com/mediactl/clustarr/ui/components/utils"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The Hubs page (docs/superpowers/specs/2026-11-16-plex-hub-layouts-design.md):
@@ -80,7 +80,7 @@ import (
 // and a layout's creation are plain form posts back to the page.
 
 // HubsTab marks the Library sub-menu's Hubs entry.
-const HubsTab projection.Tab = "hubs"
+const HubsTab cards.Tab = "hubs"
 
 // HubsPage is the page, one section per Plex library.
 type HubsPage struct {

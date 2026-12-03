@@ -25,11 +25,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // urls is how a builder makes an absolute URL: external is --external-url,
@@ -48,7 +48,7 @@ type urls struct {
 	// plexGUIDs is Options.PlexGUIDs.
 	plexGUIDs bool
 	// idx is the request's index, which a plex:// GUID is checked against.
-	idx *projection.Index
+	idx Index
 	// sourced is set for a match result, whose artwork PMS is given by its
 	// source URL rather than the ui's ([artworkFor.url]).
 	sourced bool
@@ -66,7 +66,7 @@ func (u urls) proxied(src string) string {
 }
 
 // urlsFor is the urls every builder of one request uses, over idx.
-func (h *handler) urlsFor(r *http.Request, idx *projection.Index) urls {
+func (h *handler) urlsFor(r *http.Request, idx Index) urls {
 	return urls{
 		external: h.opts.ExternalURL, photo: h.opts.PhotoURL, loc: localeOf(r),
 		episodeOrder: r.URL.Query().Get("episodeOrder"),
@@ -115,7 +115,7 @@ func tags(ss []string) []Tag {
 // official when unset. Series type anime no longer forces absolute order
 // (2026-10-06, anime dual-audio spec §3).
 func effectiveOrder(s *pb.Series) string {
-	if w := strings.ToLower(projection.Word(s.GetEpisodeOrder())); w != "" {
+	if w := strings.ToLower(cards.Word(s.GetEpisodeOrder())); w != "" {
 		return w
 	}
 	return orderOfficial
@@ -163,7 +163,7 @@ const ExtendedReadTimeout = 2 * time.Second
 // extended-metadata document (pkg/metadata/extended). A missing document,
 // or one that cannot be read, is no people -- never an error: Plex should
 // still get everything else.
-func (h *handler) enrichExtended(ctx context.Context, u urls, md *Metadata, kind mediakind.Kind, uid string, idx *projection.Index) {
+func (h *handler) enrichExtended(ctx context.Context, u urls, md *Metadata, kind mediakind.Kind, uid string, idx Index) {
 	h.enrichExtendedWith(ctx, u, md, kind, uid, idx, h.seriesCast())
 }
 
@@ -203,7 +203,7 @@ func (h *handler) seriesCast() func(ctx context.Context, series string) []extend
 // episode's guest stars and crew; Cyberpunk: Edgerunners' episodes list
 // producers alone, 2026-10-21) carries its show's cast, as Plex's own
 // agent shows it.
-func (h *handler) enrichExtendedWith(ctx context.Context, u urls, md *Metadata, kind mediakind.Kind, uid string, idx *projection.Index,
+func (h *handler) enrichExtendedWith(ctx context.Context, u urls, md *Metadata, kind mediakind.Kind, uid string, idx Index,
 	seriesCast func(context.Context, string) []extended.Person,
 ) {
 	if h.opts.Extended == nil {
@@ -263,7 +263,7 @@ const listingReads = 8
 // it. Other items are left as they are. The reads share one
 // ExtendedReadTimeout, so a stalled bus costs a listing its people once,
 // not once per episode.
-func (h *handler) enrichEpisodes(ctx context.Context, u urls, items []Metadata, idx *projection.Index) {
+func (h *handler) enrichEpisodes(ctx context.Context, u urls, items []Metadata, idx Index) {
 	if h.opts.Extended == nil {
 		return
 	}
@@ -272,6 +272,11 @@ func (h *handler) enrichEpisodes(ctx context.Context, u urls, items []Metadata, 
 	slots := make(chan struct{}, listingReads)
 	cast := h.seriesCast()
 	var wg sync.WaitGroup
+	// A lookup the data service could not answer fails the request
+	// (recoverLookups); one made on a goroutine here is carried back to the
+	// request's own, where it is recovered, rather than ending the process.
+	var mu sync.Mutex
+	var failed any
 	for i := range items {
 		if items[i].Type != metadataTypeEpisode {
 			continue
@@ -282,16 +287,29 @@ func (h *handler) enrichEpisodes(ctx context.Context, u urls, items []Metadata, 
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
+			defer func() {
+				if rec := recover(); rec != nil {
+					if _, ok := failureOf(rec); !ok {
+						panic(rec)
+					}
+					mu.Lock()
+					failed = rec
+					mu.Unlock()
+				}
+			}()
 			h.enrichExtendedWith(ctx, u, md, mediakind.Episode, md.RatingKey, idx, cast)
 		}()
 	}
 	wg.Wait()
+	if failed != nil {
+		panic(failed)
+	}
 }
 
 // similarGuid is a similar title's guid: clustarr's own, or its plex://
 // GUID, when the title is in the catalog, so Plex can link it, else
 // tmdb:// or tvdb://.
-func similarGuid(u urls, s extended.Similar, idx *projection.Index) string {
+func similarGuid(u urls, s extended.Similar, idx Index) string {
 	if s.TmdbID != 0 {
 		if obj, ok := idx.ByTMDB(mediakind.Movie, s.TmdbID); ok {
 			if m, ok := obj.(*pb.Movie); ok {

@@ -61,6 +61,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/components/alert"
@@ -78,7 +79,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/toggle"
 	"github.com/mediactl/clustarr/ui/components/tooltip"
 	"github.com/mediactl/clustarr/ui/components/utils"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // Library renders the Library page (amendment §A3.4, Task G3-3): every
@@ -107,7 +107,7 @@ import (
 //
 // moves are the root folders the bulk bar's Move offers: the other
 // library's, on TV and Anime; none draws no Move.
-func Library(tab projection.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []*pb.RootFolder, jumpsFor []Jump, moves []AddOption) templ.Component {
+func Library(tab cards.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []*pb.RootFolder, jumpsFor []Jump, moves []AddOption) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -337,7 +337,7 @@ func Library(tab projection.Tab, page LibraryPage, tb LibraryToolbar, rootFolder
 }
 
 // libraryStreamURL is the tab's stream in the page's view.
-func libraryStreamURL(tab projection.Tab, query string) string {
+func libraryStreamURL(tab cards.Tab, query string) string {
 	if query == "" {
 		return "/events/library/" + string(tab)
 	}
@@ -1268,7 +1268,7 @@ func ActionErrorToast(code, message string) templ.Component {
 }
 
 // posterFill is the poster filling a 2:3 aspect-ratio box: the art at its
-// [projection.ArtURL] (lazily, as poster's own doc says -- ui/art.go serves
+// cards.ArtPath (lazily, as poster's own doc says -- ui/art.go serves
 // it, same-origin, so there is no referrer to withhold, ADR-0011), or a
 // placeholder that names the film when there is none, as Radarr's does.
 // data-art is its image key, which the SSE art event (ui/static/art.js)
@@ -1437,7 +1437,7 @@ func monitoredBadge(monitored bool) templ.Component {
 	})
 }
 
-// poster renders the cover art at its [projection.ArtURL] -- ui/art.go's
+// poster renders the cover art at its cards.ArtPath -- ui/art.go's
 // own route, same-origin, never a provider's URL (ADR-0011, superseding
 // spec 2026-09-23-library-page-design decision 1): lazily, so a long grid
 // does not fetch every image at once. It fills its container at poster
@@ -1589,7 +1589,7 @@ func squarePoster(url, title, artKey string) templ.Component {
 }
 
 // itemCrumbs is an item's trail: Library, its tab, itself.
-func itemCrumbs(li projection.LibraryItem) []Crumb {
+func itemCrumbs(li cards.LibraryItem) []Crumb {
 	return []Crumb{
 		{Label: "Library", Href: "/library"},
 		{Label: tabLabel(li.Tab), Href: "/library/" + string(li.Tab)},
@@ -1599,7 +1599,7 @@ func itemCrumbs(li projection.LibraryItem) []Crumb {
 
 // childCrumbs is the trail of a page under an item -- a season, the
 // albums, the books -- with the item linked and the page last.
-func childCrumbs(li projection.LibraryItem, label string) []Crumb {
+func childCrumbs(li cards.LibraryItem, label string) []Crumb {
 	return []Crumb{
 		{Label: "Library", Href: "/library"},
 		{Label: tabLabel(li.Tab), Href: "/library/" + string(li.Tab)},
@@ -1649,7 +1649,7 @@ type LibraryToolbar struct {
 // page as a prominent circle. It renders outside the SSE-swapped rows: the view only changes
 // when the reader chooses, and every menu link swaps the whole page as the
 // sidebar's tab entries do so the stream reconnects with the new view.
-func libraryToolbar(tab projection.Tab, tb LibraryToolbar, rootFolders []*pb.RootFolder) templ.Component {
+func libraryToolbar(tab cards.Tab, tb LibraryToolbar, rootFolders []*pb.RootFolder) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1740,7 +1740,7 @@ func libraryToolbar(tab projection.Tab, tb LibraryToolbar, rootFolders []*pb.Roo
 
 // addNewButton is the toolbar's "Add New" (2026-09-29): a link to the
 // tab's search-and-add page, Radarr's Movies > Add New.
-func addNewButton(tab projection.Tab) templ.Component {
+func addNewButton(tab cards.Tab) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1795,20 +1795,20 @@ func addNewButton(tab projection.Tab) templ.Component {
 
 // addLabel is what the tab's Add New adds (2026-11-10 design D1: each tab
 // adds its own kind).
-func addLabel(tab projection.Tab) string {
+func addLabel(tab cards.Tab) string {
 	switch tab {
-	case projection.TabTV:
+	case cards.TabTV:
 		return "series"
-	case projection.TabAnime:
+	case cards.TabAnime:
 		// Not "series": the Add New menu lists TV's beside it.
 		return "anime"
-	case projection.TabMusic:
+	case cards.TabMusic:
 		return "artist"
-	case projection.TabBooks:
+	case cards.TabBooks:
 		return "author"
-	case projection.TabComics:
+	case cards.TabComics:
 		return "comic"
-	case projection.TabAudiobooks:
+	case cards.TabAudiobooks:
 		return "audiobook"
 	}
 	return "movie"
@@ -1819,7 +1819,7 @@ func addLabel(tab projection.Tab) string {
 // RootFolder of the tab's kinds; the return field brings the reader back to
 // this tab. With no RootFolder of those kinds the button is disabled and
 // its title says so, rather than posting a request that can only fail.
-func rescanForm(tab projection.Tab, enabled bool) templ.Component {
+func rescanForm(tab cards.Tab, enabled bool) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1908,7 +1908,7 @@ func rescanForm(tab projection.Tab, enabled bool) templ.Component {
 
 // rescanTitle is the Rescan button's tooltip: what it scans, or why it
 // cannot.
-func rescanTitle(tab projection.Tab, enabled bool) string {
+func rescanTitle(tab cards.Tab, enabled bool) string {
 	if !enabled {
 		return "No root folder holds " + tabLabel(tab) + " yet; add one under Settings"
 	}
@@ -2544,7 +2544,7 @@ func optionsMenu(rescan bool) templ.Component {
 // the other library (moves; the first is the default), in a dialog of its
 // own form as Delete's is: the root folder decides the library, and the
 // files follow one at a time (anime library design, 2026-11-25, §5).
-func bulkBar(tab projection.Tab, moves []AddOption) templ.Component {
+func bulkBar(tab cards.Tab, moves []AddOption) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -3294,18 +3294,18 @@ func bulkMoveButton() templ.Component {
 
 // nounTitle is what a tab's items are called, one or several: "Movie",
 // "Movies", "Series".
-func nounTitle(tab projection.Tab, n int) string {
+func nounTitle(tab cards.Tab, n int) string {
 	one, many := "Movie", "Movies"
 	switch tab {
-	case projection.TabTV, projection.TabAnime:
+	case cards.TabTV, cards.TabAnime:
 		one, many = "Series", "Series"
-	case projection.TabMusic:
+	case cards.TabMusic:
 		one, many = "Artist", "Artists"
-	case projection.TabBooks:
+	case cards.TabBooks:
 		one, many = "Author", "Authors"
-	case projection.TabComics:
+	case cards.TabComics:
 		one, many = "Comic", "Comics"
-	case projection.TabAudiobooks:
+	case cards.TabAudiobooks:
 		one, many = "Audiobook", "Audiobooks"
 	}
 	if n == 1 {
@@ -3324,10 +3324,10 @@ func bulkMoveTrigger(ctx context.Context) templ.Attributes {
 }
 
 // TabLabel is the tab's name as the page shows it.
-func TabLabel(tab projection.Tab) string { return tabLabel(tab) }
+func TabLabel(tab cards.Tab) string { return tabLabel(tab) }
 
 // bulkPath is the tab's bulk action route.
-func bulkPath(tab projection.Tab) string { return "/library/" + string(tab) + "/bulk" }
+func bulkPath(tab cards.Tab) string { return "/library/" + string(tab) + "/bulk" }
 
 // choiceAttributes are a menu entry's attributes: its key under attr, the
 // htmx swap of #library-page the tabs use (so the URL follows and the
@@ -3447,21 +3447,21 @@ func ActionError(code, message string) templ.Component {
 
 // tabLabel and tabClass render the tab strip: the label a person reads, and
 // the current tab underlined.
-func tabLabel(tab projection.Tab) string {
+func tabLabel(tab cards.Tab) string {
 	switch tab {
-	case projection.TabMovies:
+	case cards.TabMovies:
 		return "Movies"
-	case projection.TabTV:
+	case cards.TabTV:
 		return "TV"
-	case projection.TabAnime:
+	case cards.TabAnime:
 		return "Anime"
-	case projection.TabMusic:
+	case cards.TabMusic:
 		return "Music"
-	case projection.TabBooks:
+	case cards.TabBooks:
 		return "Books"
-	case projection.TabComics:
+	case cards.TabComics:
 		return "Comics"
-	case projection.TabAudiobooks:
+	case cards.TabAudiobooks:
 		return "Audiobooks"
 	default:
 		return string(tab)
@@ -3469,7 +3469,7 @@ func tabLabel(tab projection.Tab) string {
 }
 
 // posterState is the card's data-poster value: "art" when the card has one
-// to show (its [projection.ArtURL], same-origin -- ADR-0011), "none" when
+// to show (its cards.ArtPath, same-origin -- ADR-0011), "none" when
 // it shows the placeholder.
 func posterState(url string) string {
 	if url != "" {
@@ -3514,13 +3514,13 @@ func phaseTone(phase string) string {
 // /library/<namespace>/<kind>/<name>, matching ui/routes.go's
 // "GET /library/{namespace}/{kind}/{name}" pattern -- as a plain string, for
 // a hidden form field's value as much as an href.
-func libraryDetailPath(item projection.LibraryItem) string {
+func libraryDetailPath(item cards.LibraryItem) string {
 	return fmt.Sprintf("/library/%s/%s/%s", item.Ref.Namespace, item.Kind, item.Ref.Name)
 }
 
 // libraryActionURL builds the POST target for one of a LibraryItem's own
 // actions ("monitor" or "search"), appended to its detail path.
-func libraryActionURL(item projection.LibraryItem, action string) string {
+func libraryActionURL(item cards.LibraryItem, action string) string {
 	return fmt.Sprintf("%s/%s", libraryDetailPath(item), action)
 }
 
@@ -3602,7 +3602,7 @@ func cardStatus(li Card) templ.Component {
 }
 
 // availMark is the mark's bar and glyph, words its tooltip.
-func availMark(a projection.Avail, words string) templ.Component {
+func availMark(a cards.Avail, words string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -3707,7 +3707,7 @@ func tileWords(hasFile, monitored bool) string {
 }
 
 // tileStatus is an album's or a book's tile mark, as a poster's.
-func tileStatus(a projection.Avail, words string) templ.Component {
+func tileStatus(a cards.Avail, words string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -3752,7 +3752,7 @@ func tileStatus(a projection.Avail, words string) templ.Component {
 
 // rowAvailBar is a list row's mark (a season's): the bar alone, 64 wide,
 // a trailing accessory; the row's count says it in words.
-func rowAvailBar(a projection.Avail) templ.Component {
+func rowAvailBar(a cards.Avail) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -3790,7 +3790,7 @@ func rowAvailBar(a projection.Avail) templ.Component {
 // designer, 2026-11-28: the bare black track drew nothing on dark or
 // black-and-white art, and grey is the unmonitored bar the owner
 // remembers).
-func availSegs(a projection.Avail) templ.Component {
+func availSegs(a cards.Avail) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -3900,7 +3900,7 @@ func availSegs(a projection.Avail) templ.Component {
 	})
 }
 
-func haveSeg(a projection.Avail) string {
+func haveSeg(a cards.Avail) string {
 	if a.Cutoff {
 		return "cutoff"
 	}
@@ -3912,7 +3912,7 @@ func grow(n int32) templ.SafeCSS {
 	return templ.SafeCSS(fmt.Sprintf("flex-grow:%d", n))
 }
 
-// statusTone is what a projection.LibraryStatus means (the theme's status
+// statusTone is what a cards.LibraryStatus means (the theme's status
 // semantics): ok on disk, warn below the cutoff, busy in flight, missing,
 // idle unmonitored.
 func statusTone(status string) string {
@@ -3932,7 +3932,7 @@ func statusTone(status string) string {
 // availWords is a card's state in words: the glyph's tooltip and part of
 // the card's accessible name ("41 of 62 episodes, 2 downloading, missing
 // 19", "Complete", "Below cutoff", "Unmonitored").
-func availWords(kind mediakind.Kind, a projection.Avail) string {
+func availWords(kind mediakind.Kind, a cards.Avail) string {
 	var parts []string
 	if a.Deleting {
 		return "Deleting"
@@ -3960,7 +3960,7 @@ func availWords(kind mediakind.Kind, a projection.Avail) string {
 // availCount is the mark's count in words, "41 of 44 episodes": what is
 // on disk of what is tracked (monitored releases, and what is here); ""
 // for a one-unit kind, or with nothing tracked.
-func availCount(kind mediakind.Kind, a projection.Avail) string {
+func availCount(kind mediakind.Kind, a cards.Avail) string {
 	n := unitNoun(kind, a.Total)
 	if n == "" || a.Total == 0 {
 		return ""
@@ -4001,20 +4001,20 @@ func unitNoun(kind mediakind.Kind, n int32) string {
 }
 
 // countNoun is the tab's noun for a count of n.
-func countNoun(tab projection.Tab, n int) string {
+func countNoun(tab cards.Tab, n int) string {
 	one, many := "item", "items"
 	switch tab {
-	case projection.TabMovies:
+	case cards.TabMovies:
 		one, many = "movie", "movies"
-	case projection.TabTV, projection.TabAnime:
+	case cards.TabTV, cards.TabAnime:
 		one, many = "series", "series"
-	case projection.TabMusic:
+	case cards.TabMusic:
 		one, many = "artist", "artists"
-	case projection.TabBooks:
+	case cards.TabBooks:
 		one, many = "title", "titles"
-	case projection.TabComics:
+	case cards.TabComics:
 		one, many = "comic", "comics"
-	case projection.TabAudiobooks:
+	case cards.TabAudiobooks:
 		one, many = "audiobook", "audiobooks"
 	}
 	if n == 1 {
@@ -4035,7 +4035,7 @@ func thousands(n int) string {
 	return s
 }
 
-// stripeColour is the background colour a projection.LibraryStatus takes in
+// stripeColour is the background colour a cards.LibraryStatus takes in
 // an item page's status fact: green on disk, amber on disk below the
 // cutoff, blue in flight, red monitored and missing, gray unmonitored.
 func stripeColour(status string) string {

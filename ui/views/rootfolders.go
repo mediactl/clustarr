@@ -15,11 +15,12 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package projection
+package views
 
 import (
 	"slices"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
@@ -30,19 +31,19 @@ import (
 
 // RootKindsOf lists the root folder kinds whose folders hold a tab's
 // items; series folders TV and Anime divide ([OnTab]).
-func RootKindsOf(tab Tab) []pb.RootFolderKind {
+func RootKindsOf(tab cards.Tab) []pb.RootFolderKind {
 	switch tab {
-	case TabMovies:
+	case cards.TabMovies:
 		return []pb.RootFolderKind{pb.RootFolderKind_ROOT_FOLDER_KIND_MOVIE}
-	case TabTV, TabAnime:
+	case cards.TabTV, cards.TabAnime:
 		return []pb.RootFolderKind{pb.RootFolderKind_ROOT_FOLDER_KIND_SERIES}
-	case TabMusic:
+	case cards.TabMusic:
 		return []pb.RootFolderKind{pb.RootFolderKind_ROOT_FOLDER_KIND_MUSIC}
-	case TabBooks:
+	case cards.TabBooks:
 		return []pb.RootFolderKind{pb.RootFolderKind_ROOT_FOLDER_KIND_BOOK}
-	case TabComics:
+	case cards.TabComics:
 		return []pb.RootFolderKind{pb.RootFolderKind_ROOT_FOLDER_KIND_COMIC}
-	case TabAudiobooks:
+	case cards.TabAudiobooks:
 		return []pb.RootFolderKind{pb.RootFolderKind_ROOT_FOLDER_KIND_AUDIOBOOK}
 	}
 	return nil
@@ -51,15 +52,15 @@ func RootKindsOf(tab Tab) []pb.RootFolderKind {
 // OnTab reports whether rf's items are carded on tab: a folder of one of
 // the tab's kinds, and for a series folder the anime roots on Anime and
 // every other on TV.
-func OnTab(rf *pb.RootFolder, tab Tab) bool {
+func OnTab(rf *pb.RootFolder, tab cards.Tab) bool {
 	if !slices.Contains(RootKindsOf(tab), rf.GetKind()) {
 		return false
 	}
 	switch tab {
-	case TabAnime:
-		return AnimeRootOf(rf)
-	case TabTV:
-		return !AnimeRootOf(rf)
+	case cards.TabAnime:
+		return cards.AnimeRootOf(rf)
+	case cards.TabTV:
+		return !cards.AnimeRootOf(rf)
 	}
 	return true
 }

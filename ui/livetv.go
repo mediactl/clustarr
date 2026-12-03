@@ -31,7 +31,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/ui/views"
 )
 
 // The Live TV section's shared reads (the direct-tuners and ui design
@@ -97,16 +97,16 @@ func (s *Server) getIPTVChannel(ctx context.Context, name string) (*pb.IptvChann
 
 // liveTVKey is a provider of the namespace this ui serves, as the Live TV
 // store keys its objects.
-func (s *Server) liveTVKey(provider string) projection.ProviderKey {
-	return projection.ProviderKey{Namespace: s.opts.Namespace, Name: provider}
+func (s *Server) liveTVKey(provider string) views.ProviderKey {
+	return views.ProviderKey{Namespace: s.opts.Namespace, Name: provider}
 }
 
 // liveTVInputs is the rows' inputs: every provider and channel, and the
 // store's playlists and guide indexes as lookups.
-func (s *Server) liveTVInputs(ctx context.Context) projection.LiveTVInputs {
-	in := projection.LiveTVInputs{Namespace: s.opts.Namespace, Providers: s.listIPTVProviders(ctx), Channels: s.listIPTVChannels(ctx)}
-	playlists := map[projection.ProviderKey]*playlistView{}
-	guides := map[projection.ProviderKey]*guideView{}
+func (s *Server) liveTVInputs(ctx context.Context) views.LiveTVInputs {
+	in := views.LiveTVInputs{Namespace: s.opts.Namespace, Providers: s.listIPTVProviders(ctx), Channels: s.listIPTVChannels(ctx)}
+	playlists := map[views.ProviderKey]*playlistView{}
+	guides := map[views.ProviderKey]*guideView{}
 	for _, p := range in.Providers {
 		key := s.liveTVKey(p.GetId())
 		if v, ok := s.liveTV.Playlist(ctx, key); ok {
@@ -116,7 +116,7 @@ func (s *Server) liveTVInputs(ctx context.Context) projection.LiveTVInputs {
 			guides[key] = v
 		}
 	}
-	in.Playlist = func(provider projection.ProviderKey, key string) (livetvstore.PlaylistEntry, bool) {
+	in.Playlist = func(provider views.ProviderKey, key string) (livetvstore.PlaylistEntry, bool) {
 		v := playlists[provider]
 		if v == nil {
 			return livetvstore.PlaylistEntry{}, false
@@ -127,7 +127,7 @@ func (s *Server) liveTVInputs(ctx context.Context) projection.LiveTVInputs {
 		}
 		return v.Entries[i], true
 	}
-	in.GuideLogo = func(provider projection.ProviderKey, number string) string {
+	in.GuideLogo = func(provider views.ProviderKey, number string) string {
 		if g := guides[provider]; g != nil {
 			return g.Logos[number]
 		}

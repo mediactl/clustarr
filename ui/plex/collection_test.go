@@ -33,7 +33,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/ui/plex"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 const (
@@ -78,7 +77,7 @@ func collectionHandler(t *testing.T, plexGUIDs bool, objs ...client.Object) http
 		PlexGUIDs:   plexGUIDs,
 		Extended:    collectionDoc,
 		PhotoURL:    func(src string) string { return "https://clustarr.example/art/search?u=" + src },
-		Index:       indexOver(t, c, projection.IndexOptions{}),
+		Index:       indexOver(t, c, indexOptions{}),
 	})
 }
 

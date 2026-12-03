@@ -18,8 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui
 
 import (
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -49,7 +49,7 @@ func jumps(ns string, got []*pb.LibraryJump, kept int) []views.Jump {
 		j := views.Jump{Letter: letter}
 		if first, ok := at[letter]; ok {
 			j.Enabled, j.Index = true, int(first.GetIndex())
-			j.Href = "#" + views.CardID(projection.KindOf(first.GetKind()), ns, first.GetName())
+			j.Href = "#" + views.CardID(cards.KindOf(first.GetKind()), ns, first.GetName())
 		}
 		out = append(out, j)
 	}

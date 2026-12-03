@@ -57,7 +57,7 @@ import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
 import (
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 )
 
 // MovieSearchModal is Radarr's InteractiveSearchModal, opened from the
@@ -65,7 +65,7 @@ import (
 // the results panel an episode's or a season's interactive search shows.
 // It is swapped into the page's #movie-modal and opens as it lands; the
 // next one swapped in retires it.
-func MovieSearchModal(movie projection.LibraryItem, p SearchPanel) templ.Component {
+func MovieSearchModal(movie cards.LibraryItem, p SearchPanel) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {

@@ -24,7 +24,6 @@ import (
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // plexScheme is the scheme of Plex's own GUIDs, and the externalIDs key
@@ -117,7 +116,7 @@ func episodePlexID(e *pb.Episode) string { return e.GetPlexId() }
 // --plex-guids off too, so items PMS already holds that way keep
 // refreshing. A Plex id names a movie, show, season or episode only: the
 // music roots publish no plex:// GUIDs (design §7.2, Q5).
-func resolveKey(idx *projection.Index, key string) (Key, bool) {
+func resolveKey(idx Index, key string) (Key, bool) {
 	if k, ok := ParseKey(key); ok {
 		return k, true
 	}
@@ -133,7 +132,7 @@ func resolveKey(idx *projection.Index, key string) (Key, bool) {
 
 // byPlexGUID resolves a plex://<metadataType>/<id> match hint's id part
 // ("movie/<id>", as splitGuid leaves it) to a UID, false for another type.
-func byPlexGUID(idx *projection.Index, metadataType, rest string) (string, bool) {
+func byPlexGUID(idx Index, metadataType, rest string) (string, bool) {
 	id, ok := strings.CutPrefix(rest, metadataType+"/")
 	if !ok || !plexIDPattern.MatchString(id) {
 		return "", false

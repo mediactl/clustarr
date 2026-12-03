@@ -23,7 +23,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -35,7 +34,7 @@ func (s *Server) handleLiveTVIndex(w http.ResponseWriter, r *http.Request) {
 // handleLiveTVSources renders the M3U/EPG Manager (the direct-tuners and ui
 // design §5.5).
 func (s *Server) handleLiveTVSources(w http.ResponseWriter, r *http.Request) {
-	rows := projection.LiveTVSources(s.opts.Namespace, s.listIPTVProviders(r.Context()), s.now())
+	rows := views.SourceRows(s.opts.Namespace, s.listIPTVProviders(r.Context()), s.now())
 	preloadable(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.LiveTVSources(rows).Render(r.Context(), w); err != nil {
@@ -46,7 +45,7 @@ func (s *Server) handleLiveTVSources(w http.ResponseWriter, r *http.Request) {
 // handleLiveTVSourcesTables renders the Manager's tables alone, which
 // fetch themselves again every views.SourcesRefresh.
 func (s *Server) handleLiveTVSourcesTables(w http.ResponseWriter, r *http.Request) {
-	rows := projection.LiveTVSources(s.opts.Namespace, s.listIPTVProviders(r.Context()), s.now())
+	rows := views.SourceRows(s.opts.Namespace, s.listIPTVProviders(r.Context()), s.now())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.LiveTVSourcesTables(rows).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render the M3U/EPG Manager's tables", "err", err)

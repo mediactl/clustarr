@@ -25,11 +25,11 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/quality/catalogue"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -92,21 +92,21 @@ func art(kind mediakind.Kind, uid string, artwork []*pb.Artwork, imageType strin
 	if i < 0 || uid == "" {
 		return "", ""
 	}
-	return projection.ArtPath(string(kind), uid, imageType, artwork[i].GetDigest()), projection.ArtKeyOf(string(kind), uid, imageType)
+	return cards.ArtPath(string(kind), uid, imageType, artwork[i].GetDigest()), cards.ArtKeyOf(string(kind), uid, imageType)
 }
 
 // artAt is [art] at width: the image's stored rendition in the object
 // store when the message names one (ADR-0029 as amended 2026-12-02: the
 // narrowest at least that wide, the stored image itself at
-// projection.ArtWidthFull), else its /art URL.
+// cards.ArtWidthFull), else its /art URL.
 func artAt(kind mediakind.Kind, uid string, artwork []*pb.Artwork, imageType string, width int) (url, key string) {
 	i := slices.IndexFunc(artwork, func(a *pb.Artwork) bool { return a.GetType() == imageType })
 	if i < 0 || uid == "" {
 		return "", ""
 	}
 	a := artwork[i]
-	return projection.ArtSrc(string(kind), uid, imageType, a.GetDigest(), a.GetRenditions(), events.ArtworkVariantOriginal, width),
-		projection.ArtKeyOf(string(kind), uid, imageType)
+	return cards.ArtSrc(string(kind), uid, imageType, a.GetDigest(), a.GetRenditions(), events.ArtworkVariantOriginal, width),
+		cards.ArtKeyOf(string(kind), uid, imageType)
 }
 
 // fileRowOf is a file as the Files table draws it, its path relative to

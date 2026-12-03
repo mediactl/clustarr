@@ -34,7 +34,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/item"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/table"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // SourcesRefresh is how often the M3U/EPG Manager's tables fetch
@@ -49,7 +48,7 @@ const sourcesReturnPath = "/livetv/sources"
 // §5.5): each provider's playlist, its guides and, behind a disclosure, its
 // blocks (2026-11-28, the Liquid Glass redesign: grouped lists of rows, the
 // blocks and categories an expert's tables).
-templ LiveTVSources(rows []projection.SourceRow) {
+templ LiveTVSources(rows []SourceRow) {
 	@liveTVPage("Sources", "/livetv/sources", sourcesActions()) {
 		@LiveTVSourcesTables(rows)
 		if len(rows) > 0 {
@@ -66,7 +65,7 @@ templ sourcesActions() {
 
 // LiveTVSourcesTables is the page's live part, which replaces itself every
 // SourcesRefresh (GET /livetv/sources/tables): the playlists and the guides.
-templ LiveTVSourcesTables(rows []projection.SourceRow) {
+templ LiveTVSourcesTables(rows []SourceRow) {
 	<div id="livetv-sources" hx-get="/livetv/sources/tables" hx-trigger={ pollTrigger(SourcesRefresh) } hx-swap="morph:outerHTML" class="space-y-7">
 		if len(rows) == 0 {
 			@settingsEmpty("No IPTV providers configured.")
@@ -99,7 +98,7 @@ templ LiveTVSourcesTables(rows []projection.SourceRow) {
 
 // sourcesBlocks are the providers' blocks and lineup categories, closed
 // until asked for, outside the live part so a refresh never closes them.
-templ sourcesBlocks(rows []projection.SourceRow) {
+templ sourcesBlocks(rows []SourceRow) {
 	<section class="mt-7">
 		@collapsible.Collapsible(collapsible.Props{Attributes: templ.Attributes{"data-sources-blocks": true}}) {
 			<button type="button" data-disclosure class="flex items-center gap-1 text-subheadline font-medium text-tint" { collapsible.Trigger(ctx)... }>
@@ -121,7 +120,7 @@ templ sourcesBlocks(rows []projection.SourceRow) {
 
 // sourceTitle is a guide row's title: its kind, and its provider's name
 // when the page lists several.
-func sourceTitle(kind string, r projection.SourceRow, many bool) string {
+func sourceTitle(kind string, r SourceRow, many bool) string {
 	if many {
 		return kind + " · " + r.Name
 	}
@@ -147,7 +146,7 @@ templ sourceState(tone, word string) {
 // playlistRow is a provider's playlist: three lines at most (the designer's
 // round 5), the normal state unsaid -- a Ready provider's message and an
 // account's "Active" are left out.
-templ playlistRow(r projection.SourceRow) {
+templ playlistRow(r SourceRow) {
 	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-provider": r.Namespace + "/" + r.Name}}) {
 		// The row opens the playlist's sheet; its switch and refresh stay
 		// above the link.
@@ -228,7 +227,7 @@ templ playlistRow(r projection.SourceRow) {
 }
 
 // refreshButton is a provider's "Refresh now": every source fetched again.
-templ refreshButton(r projection.SourceRow) {
+templ refreshButton(r SourceRow) {
 	@button.Button(button.Props{
 		Variant: button.VariantGhost, Size: button.SizeIconSm,
 		Attributes: templ.Attributes{
@@ -244,7 +243,7 @@ templ refreshButton(r projection.SourceRow) {
 
 // plexGuideRow is a provider's Plex lineup: the guide Plex shows for its
 // paired channels (the Plex native guide design §5.7).
-templ plexGuideRow(r projection.SourceRow, many bool) {
+templ plexGuideRow(r SourceRow, many bool) {
 	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-plex-guide": r.Namespace + "/" + r.Name}}) {
 		@item.Media() {
 			<span data-icon-tile="orange">
@@ -303,7 +302,7 @@ func plexGuideCounts(g *pb.PlexGuideState) string {
 // the custom-guides design §5.7): the lineups its stations pair over, the
 // stations paired, the grids fetched, the last fetch, a rate limit's hold
 // and the last error.
-templ guideSourcesRow(r projection.SourceRow, many bool) {
+templ guideSourcesRow(r SourceRow, many bool) {
 	{{ g := r.GuideSources }}
 	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-guide-sources": r.Namespace + "/" + r.Name}}) {
 		@item.Media() {
@@ -346,11 +345,11 @@ templ guideSourcesRow(r projection.SourceRow, many bool) {
 }
 
 // metaTime is a state's time as liveTVTime shows it, nil when unset.
-func metaTime(t *timestamppb.Timestamp) *time.Time { return projection.TimeOf(t) }
+func metaTime(t *timestamppb.Timestamp) *time.Time { return TimeOf(t) }
 
-func plexFetched(g *pb.PlexGuideState) *time.Time { return projection.TimeOf(g.GetFetchedAt()) }
+func plexFetched(g *pb.PlexGuideState) *time.Time { return TimeOf(g.GetFetchedAt()) }
 
-templ guideRow(r projection.SourceRow, many bool) {
+templ guideRow(r SourceRow, many bool) {
 	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-guide": r.Namespace + "/" + r.Name}}) {
 		@item.Media() {
 			<span data-icon-tile="green">
@@ -394,7 +393,7 @@ templ guideRow(r projection.SourceRow, many bool) {
 	}
 }
 
-templ blocksCard(r projection.SourceRow) {
+templ blocksCard(r SourceRow) {
 	@card.Card(card.Props{Class: "gap-0 py-0", Attributes: templ.Attributes{"data-blocks": r.Namespace + "/" + r.Name}}) {
 		@card.Header(card.HeaderProps{Class: "px-4 py-2"}) {
 			@card.Title() {
@@ -480,7 +479,7 @@ templ blocksCard(r projection.SourceRow) {
 // categoriesCard is a provider's lineup categories (status.categories, the
 // custom-guides design §5.1): each one's first number, active channels and
 // HDHomeRun device, and a category over a DVR's limit.
-templ categoriesCard(r projection.SourceRow) {
+templ categoriesCard(r SourceRow) {
 	@card.Card(card.Props{Class: "gap-0 py-0", Attributes: templ.Attributes{"data-categories": r.Namespace + "/" + r.Name}}) {
 		@card.Header(card.HeaderProps{Class: "px-4 py-2"}) {
 			@card.Title() {
@@ -524,7 +523,7 @@ templ categoriesCard(r projection.SourceRow) {
 								{ c.DeviceId }
 							}
 							@table.Cell() {
-								if c.Reason == projection.ReasonTooMany {
+								if c.Reason == ReasonTooMany {
 									@badge.Badge(badge.Props{Variant: badge.VariantDestructive, Attributes: templ.Attributes{"title": "Over a DVR's limit: refused, its channels left as they were and its published block kept"}}) {
 										Too many 
 									}

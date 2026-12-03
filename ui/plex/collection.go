@@ -27,8 +27,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/pkg/release"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/plex/titles"
 )
 
 // Collections are the movie provider's collection feature (Plex's provider
@@ -107,7 +106,7 @@ func withCollectionDoc(u urls, ref *CollectionRef, doc *extended.Collection) {
 // resolveCollection resolves a collection key -- its Plex id or
 // tmdb-collection-<id> -- to the library's movies in it, oldest first;
 // false for a collection no movie belongs to.
-func resolveCollection(idx *projection.Index, key string) ([]*pb.Movie, bool) {
+func resolveCollection(idx Index, key string) ([]*pb.Movie, bool) {
 	var tmdbID int64
 	switch {
 	case plexIDPattern.MatchString(key):
@@ -228,7 +227,7 @@ func (h *handler) handleCollectionChildren(root rootDef) http.HandlerFunc {
 // matchCollections answers a type 18 match: the collection a plex://
 // collection GUID or one of this provider's collection GUIDs names, else
 // the collections whose name is the request's title.
-func (h *handler) matchCollections(ctx context.Context, root rootDef, u urls, idx *projection.Index, req matchRequest) []Metadata {
+func (h *handler) matchCollections(ctx context.Context, root rootDef, u urls, idx Index, req matchRequest) []Metadata {
 	var keys []string
 	switch {
 	case strings.HasPrefix(req.Guid, plexScheme+"://"+metadataTypeCollection+"/"):
@@ -236,15 +235,8 @@ func (h *handler) matchCollections(ctx context.Context, root rootDef, u urls, id
 	case strings.HasPrefix(req.Guid, root.identifier+"://"+metadataTypeCollection+"/"):
 		keys = []string{strings.TrimPrefix(req.Guid, root.identifier+"://"+metadataTypeCollection+"/")}
 	case req.Title != "":
-		want := release.TitleNorm(req.Title)
-		seen := map[int64]bool{}
-		for _, m := range idx.Movies() {
-			md := m.GetMetadata()
-			if md == nil || md.Collection == nil || seen[md.Collection.TmdbId] || release.TitleNorm(md.Collection.Name) != want {
-				continue
-			}
-			seen[md.Collection.TmdbId] = true
-			keys = append(keys, collectionKeyPrefix+strconv.FormatInt(md.Collection.TmdbId, 10))
+		for _, c := range idx.CollectionsNamed(titles.VideoNorm(req.Title)) {
+			keys = append(keys, collectionKeyPrefix+strconv.FormatInt(c.GetTmdbId(), 10))
 		}
 	}
 	var out []Metadata

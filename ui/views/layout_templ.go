@@ -67,6 +67,7 @@ import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
 import (
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui/components"
 	"github.com/mediactl/clustarr/ui/components/alertdialog"
 	"github.com/mediactl/clustarr/ui/components/button"
@@ -76,7 +77,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/sidebar"
 	"github.com/mediactl/clustarr/ui/components/toast"
 	"github.com/mediactl/clustarr/ui/components/utils"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // Chrome is what a page tells the Shell: its title, its trail (whose
@@ -91,7 +91,7 @@ type Chrome struct {
 	// Title is no entry's label; "none" lights nothing.
 	Nav    string
 	Crumbs []Crumb
-	Tab    projection.Tab
+	Tab    cards.Tab
 	// LiveTV is the current Live TV page's path, which the sidebar's Live
 	// TV sub-menu marks; "" off the Live TV section.
 	LiveTV string
@@ -179,8 +179,8 @@ const sidebarID = "app-sidebar"
 // collections and hubs, Live TV, Activity and the library's health, with
 // Settings pinned to the panel's foot (settingsEntry).
 func navSections() []navSection {
-	library := make([]navEntry, 0, len(projection.Tabs()))
-	for _, tab := range projection.Tabs() {
+	library := make([]navEntry, 0, len(cards.Tabs()))
+	for _, tab := range cards.Tabs() {
 		library = append(library, navEntry{Label: tabLabel(tab), Href: "/library/" + string(tab), Icon: tabIcon(tab), Swap: true})
 	}
 	return []navSection{
@@ -220,21 +220,21 @@ func activityEntries() []navEntry {
 var settingsEntry = navEntry{Label: "Settings", Href: "/settings", Icon: "settings"}
 
 // tabIcon is a library's glyph in the sidebar.
-func tabIcon(tab projection.Tab) string {
+func tabIcon(tab cards.Tab) string {
 	switch tab {
-	case projection.TabMovies:
+	case cards.TabMovies:
 		return "film"
-	case projection.TabTV:
+	case cards.TabTV:
 		return "tv"
-	case projection.TabAnime:
+	case cards.TabAnime:
 		return "sparkles"
-	case projection.TabMusic:
+	case cards.TabMusic:
 		return "music"
-	case projection.TabBooks:
+	case cards.TabBooks:
 		return "book"
-	case projection.TabComics:
+	case cards.TabComics:
 		return "book-image"
-	case projection.TabAudiobooks:
+	case cards.TabAudiobooks:
 		return "headphones"
 	}
 	return "library"
@@ -1982,7 +1982,7 @@ func addNewMenu() templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				for _, tab := range projection.Tabs() {
+				for _, tab := range cards.Tabs() {
 					for i, t := range addTargets(tab, "") {
 						templ_7745c5c3_Var63 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 							templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -2031,7 +2031,7 @@ func addNewMenu() templ.Component {
 
 // addNewAttrs mark a tab's own Add New entry (its first target) for the
 // tests and scripts that name it.
-func addNewAttrs(tab projection.Tab, i int) templ.Attributes {
+func addNewAttrs(tab cards.Tab, i int) templ.Attributes {
 	if i > 0 {
 		return nil
 	}

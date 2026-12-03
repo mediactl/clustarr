@@ -21,6 +21,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -80,4 +81,55 @@ func TestTheUIMovesOffKubernetes(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.Greater(t, files, 100, "the walk found the ui's files")
+}
+
+// TestTheUIHoldsNoCopyOfTheLibrary holds the stateless ui's last step (the
+// stateless ui design, 2026-12-03, phase 4): the ui keeps no copy of the
+// library -- no mirror of the data service's messages, no projection
+// computed over them -- so no package under ui/ named mirror or projection
+// exists to be imported, by a file of the ui or by anything cmd/ui links.
+// The Plex provider asks the service's LookupService a request at a time.
+func TestTheUIHoldsNoCopyOfTheLibrary(t *testing.T) {
+	banned := func(p string) bool {
+		rest, ok := strings.CutPrefix(p, mod+"ui/")
+		if !ok {
+			return false
+		}
+		return slices.ContainsFunc(strings.Split(rest, "/"), func(seg string) bool { return seg == "mirror" || seg == "projection" })
+	}
+	root, err := filepath.Abs("../..")
+	require.NoError(t, err)
+	files := 0
+	for _, dir := range []string{"ui", "internal/cli/ui", "cmd/ui"} {
+		err = filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+				return err
+			}
+			f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+			if err != nil {
+				return err
+			}
+			files++
+			rel, _ := filepath.Rel(root, path)
+			for _, imp := range f.Imports {
+				if p, _ := strconv.Unquote(imp.Path.Value); banned(p) {
+					assert.Fail(t, "the ui holds a copy of the library", "%s imports %s: the ui holds nothing of the library "+
+						"and computes nothing over it; it asks the data service (pkg/data/dataclient)", filepath.ToSlash(rel), p)
+				}
+			}
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	require.Greater(t, files, 100, "the walk found the ui's files")
+	for _, banned := range []string{"mirror", "projection"} {
+		_, err := os.Stat(filepath.Join(root, "ui", banned))
+		require.True(t, os.IsNotExist(err), "ui/%s exists again: the ui holds no copy of the library", banned)
+	}
+
+	g := depsGraph(t, mod+"cmd/ui", linuxStatic...)
+	for _, p := range g.Packages() {
+		assert.False(t, banned(p), "cmd/ui links %s: %v", p, g.Chain(p))
+	}
+	g.Require(t, mod+"ui/plex", "anchor: the provider reads the lookup service")
 }

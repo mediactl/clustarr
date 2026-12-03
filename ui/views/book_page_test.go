@@ -22,8 +22,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The book page's Status fact says a file's state in the movie page's
@@ -53,7 +53,7 @@ func TestBookXStatusLabel(t *testing.T) {
 // between them for a standalone book; the title carries the author and the
 // subtitle.
 func TestBookXCrumbsAndTitle(t *testing.T) {
-	item := projection.LibraryItem{Ref: projection.Ref{Namespace: "default", Name: "dispossessed"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "The Dispossessed"}
+	item := cards.LibraryItem{Ref: cards.Ref{Namespace: "default", Name: "dispossessed"}, Kind: mediakind.Book, Tab: cards.TabBooks, Title: "The Dispossessed"}
 	v := BookXView{
 		Detail: Detail{Item: item}, Row: BookRow{Name: "dispossessed", Title: "The Dispossessed", Subtitle: "An Ambiguous Utopia"},
 		AuthorTitle: "Ursula K. Le Guin", AuthorURL: "/library/default/author/le-guin",

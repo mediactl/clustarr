@@ -27,7 +27,6 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui/plex"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 const (
@@ -63,7 +62,7 @@ func plexGUIDHandler(t *testing.T, on bool, objs ...client.Object) http.Handler 
 	return plex.Handler(plex.Options{
 		ExternalURL: "https://clustarr.example",
 		PlexGUIDs:   on,
-		Index:       indexOver(t, c, projection.IndexOptions{}),
+		Index:       indexOver(t, c, indexOptions{}),
 	})
 }
 

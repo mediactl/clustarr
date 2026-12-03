@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 )
 
 // The Music pages (2026-11-10 design §9.2; plan W4b.1): an artist's page
@@ -186,7 +186,7 @@ func AlbumGroups(rows []AlbumRow) []AlbumGroup {
 func (g AlbumGroup) Count() string {
 	var have, tracked int32
 	for _, r := range g.Rows {
-		a := projection.LeafAvail(r.HasFile, r.Monitored, r.Phase)
+		a := cards.LeafAvail(r.HasFile, r.Monitored, r.Phase)
 		have, tracked = have+a.Have, tracked+a.Total
 	}
 	if tracked == 0 {
@@ -264,7 +264,7 @@ type AlbumView struct {
 	// the album has no cover), art key, title, tab and page -- for the
 	// artist link, the crumbs and the rename pair, which is the artist's
 	// folder's.
-	Artist projection.LibraryItem
+	Artist cards.LibraryItem
 	Row    AlbumRow
 	// Cover is the album's own cover through /art, "" when none has been
 	// fetched (the hero then shows the artist's poster); CoverKey is its

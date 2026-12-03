@@ -24,7 +24,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -50,7 +49,7 @@ func refOf(kind, name string) (*pb.LibraryItemRef, bool) {
 // one the library does not hold, or of a namespace other than this
 // process's, is left out. With no service the library is empty. An error is
 // logged and answers nothing, as an empty library does.
-func (s *Server) libraryItems(ctx context.Context, ns string, neighbours bool, refs ...*pb.LibraryItemRef) ([]projection.LibraryItem, around) {
+func (s *Server) libraryItems(ctx context.Context, ns string, neighbours bool, refs ...*pb.LibraryItemRef) ([]cards.LibraryItem, around) {
 	if s.opts.Data == nil || s.opts.Data.Library == nil || len(refs) == 0 {
 		return nil, around{}
 	}
@@ -62,44 +61,44 @@ func (s *Server) libraryItems(ctx context.Context, ns string, neighbours bool, r
 		logging.FromContext(ctx).Error("get library items", "err", err)
 		return nil, around{}
 	}
-	items := make([]projection.LibraryItem, 0, len(resp.GetItems()))
+	items := make([]cards.LibraryItem, 0, len(resp.GetItems()))
 	for _, m := range resp.GetItems() {
 		items = append(items, cards.ItemOf(ns, m))
 	}
 	var nb around
 	if p := resp.GetPrevious(); p != nil {
-		nb.prev = views.DetailPath(projection.LibraryItem{Ref: projection.Ref{Namespace: ns, Name: p.GetName()}, Kind: cards.KindOf(p.GetKind())})
+		nb.prev = views.DetailPath(cards.LibraryItem{Ref: cards.Ref{Namespace: ns, Name: p.GetName()}, Kind: cards.KindOf(p.GetKind())})
 	}
 	if n := resp.GetNext(); n != nil {
-		nb.next = views.DetailPath(projection.LibraryItem{Ref: projection.Ref{Namespace: ns, Name: n.GetName()}, Kind: cards.KindOf(n.GetKind())})
+		nb.next = views.DetailPath(cards.LibraryItem{Ref: cards.Ref{Namespace: ns, Name: n.GetName()}, Kind: cards.KindOf(n.GetKind())})
 	}
 	return items, nb
 }
 
 // libraryItem is the item of namespace, kind and name: its card, as the
 // data service gives it.
-func (s *Server) libraryItem(ctx context.Context, ns, kind, name string) (projection.LibraryItem, bool) {
+func (s *Server) libraryItem(ctx context.Context, ns, kind, name string) (cards.LibraryItem, bool) {
 	item, _, ok := s.libraryItemAround(ctx, ns, kind, name)
 	return item, ok
 }
 
 // libraryItemAround is libraryItem and the items either side of it on its
 // tab, in one ask.
-func (s *Server) libraryItemAround(ctx context.Context, ns, kind, name string) (projection.LibraryItem, around, bool) {
+func (s *Server) libraryItemAround(ctx context.Context, ns, kind, name string) (cards.LibraryItem, around, bool) {
 	ref, ok := refOf(kind, name)
 	if !ok {
-		return projection.LibraryItem{}, around{}, false
+		return cards.LibraryItem{}, around{}, false
 	}
 	items, nb := s.libraryItems(ctx, ns, true, ref)
 	if len(items) != 1 {
-		return projection.LibraryItem{}, around{}, false
+		return cards.LibraryItem{}, around{}, false
 	}
 	return items[0], nb, true
 }
 
 // libraryCounts is how many items each tab holds.
-func (s *Server) libraryCounts(ctx context.Context) map[projection.Tab]int {
-	counts := map[projection.Tab]int{}
+func (s *Server) libraryCounts(ctx context.Context) map[cards.Tab]int {
+	counts := map[cards.Tab]int{}
 	if s.opts.Data == nil || s.opts.Data.Library == nil {
 		return counts
 	}
@@ -109,19 +108,19 @@ func (s *Server) libraryCounts(ctx context.Context) map[projection.Tab]int {
 		return counts
 	}
 	for tab, n := range resp.GetTabs() {
-		counts[projection.Tab(tab)] = int(n)
+		counts[cards.Tab(tab)] = int(n)
 	}
 	return counts
 }
 
 // findLibrary is the find box's: the monitored items of tab ("" for every
 // tab) matching q, the best first, as the data service ranks them.
-func (s *Server) findLibrary(ctx context.Context, tab, q string) []projection.LibraryItem {
+func (s *Server) findLibrary(ctx context.Context, tab, q string) []cards.LibraryItem {
 	return s.findIn(ctx, &pb.FindLibraryRequest{Tab: tab, Query: q, Limit: findLimit})
 }
 
 // findIn asks the data service's find box with req.
-func (s *Server) findIn(ctx context.Context, req *pb.FindLibraryRequest) []projection.LibraryItem {
+func (s *Server) findIn(ctx context.Context, req *pb.FindLibraryRequest) []cards.LibraryItem {
 	if s.opts.Data == nil || s.opts.Data.Library == nil {
 		return nil
 	}
@@ -130,7 +129,7 @@ func (s *Server) findIn(ctx context.Context, req *pb.FindLibraryRequest) []proje
 		logging.FromContext(ctx).Error("find in the library", "err", err)
 		return nil
 	}
-	items := make([]projection.LibraryItem, 0, len(resp.GetItems()))
+	items := make([]cards.LibraryItem, 0, len(resp.GetItems()))
 	for _, m := range resp.GetItems() {
 		items = append(items, cards.ItemOf(s.opts.Namespace, m))
 	}

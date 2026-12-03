@@ -28,10 +28,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -118,7 +118,7 @@ func (s *Server) audiobookView(ctx context.Context, ns, name string) (views.Audi
 			v.Profiles = append(v.Profiles, views.AddOption{Value: qp.GetId(), Label: qp.GetId()})
 		}
 	}
-	v.Backdrop, _ = artAt(mediakind.Audiobook, a.GetUid(), st.GetArtwork(), artFanart, projection.ArtWidthFull)
+	v.Backdrop, _ = artAt(mediakind.Audiobook, a.GetUid(), st.GetArtwork(), artFanart, cards.ArtWidthFull)
 	if ref := a.GetAuthor(); ref != "" {
 		v.AuthorHref = "/library/" + ns + "/author/" + url.PathEscape(ref)
 	}

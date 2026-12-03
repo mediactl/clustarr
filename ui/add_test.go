@@ -37,6 +37,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/mediakind"
@@ -44,7 +45,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/metadata/clients/extid"
 	"github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // addServer is a ui over a fake cluster whose library already holds Heat
@@ -514,7 +514,7 @@ func TestAddBooksOffersAnAuthorOrAStandaloneBook(t *testing.T) {
 // so a tab with nothing added yet still offers its Add New.
 func TestEveryTabHasAnAddPage(t *testing.T) {
 	srv, _ := addServerWith(t, nil, nil, comicsRoot, cbzProfile, audiobooksRoot, m4bProfile, booksRoot, ebookProfile)
-	for _, tab := range projection.Tabs() {
+	for _, tab := range cards.Tabs() {
 		rec := get(t, srv, "/library/"+string(tab)+"/add")
 		require.Equal(t, http.StatusOK, rec.Code, tab)
 		require.Contains(t, rec.Body.String(), "Metadata search is not available", tab)

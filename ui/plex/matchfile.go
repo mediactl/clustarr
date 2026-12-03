@@ -21,9 +21,9 @@ import (
 	"path"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // Rule 0 of docs/superpowers/specs/2026-09-30-plex-provider-filename-match-design.md:
@@ -47,14 +47,14 @@ func cleanRelative(filename string) (string, bool) {
 }
 
 // filesFor returns the MediaFiles of kind whose path ends with filename.
-func filesFor(idx *projection.Index, filename string, kind mediakind.Kind) []*pb.MediaFile {
+func filesFor(idx Index, filename string, kind mediakind.Kind) []*pb.MediaFile {
 	rel, ok := cleanRelative(filename)
 	if !ok {
 		return nil
 	}
 	var out []*pb.MediaFile
 	for _, f := range idx.FilesEndingWith(rel) {
-		if projection.KindOf(f.GetMedia().GetKind()) == kind {
+		if cards.KindOf(f.GetMedia().GetKind()) == kind {
 			out = append(out, f)
 		}
 	}
@@ -62,7 +62,7 @@ func filesFor(idx *projection.Index, filename string, kind mediakind.Kind) []*pb
 }
 
 // movieByFile is rule 0 for type 1.
-func movieByFile(idx *projection.Index, filename string) (*pb.Movie, bool) {
+func movieByFile(idx Index, filename string) (*pb.Movie, bool) {
 	var found *pb.Movie
 	for _, f := range filesFor(idx, filename, mediakind.Movie) {
 		m, ok := idx.MovieByName(idx.Namespace(), f.GetMedia().Name)
@@ -79,7 +79,7 @@ func movieByFile(idx *projection.Index, filename string) (*pb.Movie, bool) {
 
 // episodesByFile returns every distinct Episode the file backs: the one
 // spec.mediaRef names and, for a multi-episode file, those its keys name.
-func episodesByFile(idx *projection.Index, filename string) []*pb.Episode {
+func episodesByFile(idx Index, filename string) []*pb.Episode {
 	seen := map[string]bool{}
 	var out []*pb.Episode
 	for _, f := range filesFor(idx, filename, mediakind.Episode) {
@@ -98,7 +98,7 @@ func episodesByFile(idx *projection.Index, filename string) []*pb.Episode {
 
 // showByFile is rule 0 for types 2 and 3: the one Series every Episode of
 // the file belongs to.
-func showByFile(idx *projection.Index, filename string) (*pb.Series, bool) {
+func showByFile(idx Index, filename string) (*pb.Series, bool) {
 	var found *pb.Series
 	for _, e := range episodesByFile(idx, filename) {
 		s, ok := idx.SeriesOfEpisode(e.GetUid())
@@ -115,7 +115,7 @@ func showByFile(idx *projection.Index, filename string) (*pb.Series, bool) {
 
 // episodeByFile is rule 0 for type 4: the file's Episode numbered as the
 // request asks, else the file's only Episode.
-func episodeByFile(idx *projection.Index, req matchRequest) (*pb.Series, *pb.Episode, bool) {
+func episodeByFile(idx Index, req matchRequest) (*pb.Series, *pb.Episode, bool) {
 	s, ok := showByFile(idx, req.Filename)
 	if !ok {
 		return nil, nil, false

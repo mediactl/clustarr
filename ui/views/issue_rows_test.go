@@ -22,8 +22,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The comic hero's labels: the run's years as Mylar prints them, the kind
@@ -70,8 +70,8 @@ func TestIssueRowRoutesAndLabels(t *testing.T) {
 	assert.Equal(t, "/library/default/issue/saga-012.1-hu-abc/search/interactive", r.InteractiveSearchURL())
 	assert.Equal(t, "/library/default/issue/saga-012.1-hu-abc/details", r.DetailsURL())
 	assert.Equal(t, "/library/default/comic/saga", r.ReturnURL())
-	assert.Equal(t, "/library/default/comic/saga/volume/search", ComicView{Detail: Detail{Item: projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "saga"}, Kind: mediakind.Comic,
+	assert.Equal(t, "/library/default/comic/saga/volume/search", ComicView{Detail: Detail{Item: cards.LibraryItem{
+		Ref: cards.Ref{Namespace: "default", Name: "saga"}, Kind: mediakind.Comic,
 	}}}.VolumeSearchURL())
 
 	assert.Equal(t, "Brian K. Vaughan (writer)", IssueCredit{Name: "Brian K. Vaughan", Role: "writer"}.String())

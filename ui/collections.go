@@ -34,7 +34,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/plexfilter"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -179,7 +178,7 @@ func (s *Server) editorModel(ctx context.Context, namespace, name string, genera
 			}
 		}
 		held, _ := s.libraryItems(ctx, namespace, false, refs...)
-		byRef := make(map[string]projection.LibraryItem, len(held))
+		byRef := make(map[string]cards.LibraryItem, len(held))
 		for _, it := range held {
 			byRef[memberKind(it.Kind)+"/"+it.Ref.Name] = it
 		}

@@ -22,10 +22,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // Image is one Image[] entry, on a Metadata object or the /images container
@@ -41,7 +41,7 @@ type Image struct {
 
 // Plex image types this provider ever populates (research §7's five values;
 // backgroundSquare is recommended too, but nothing in the catalog's own
-// ArtworkEntry types distinguishes a square crop from [projection.ImageFanart],
+// ArtworkEntry types distinguishes a square crop from [cards.ImageFanart],
 // so it is left out rather than duplicating background under a second name).
 const (
 	plexImageBackground  = "background"
@@ -51,10 +51,10 @@ const (
 )
 
 // artworkFor is what [buildImages] and thumb/art both read from: the
-// catalog kind, its own UID (for [projection.ArtURL]) and its ArtworkEntry
+// catalog kind, its own UID (for [cards.ArtURL]) and its ArtworkEntry
 // list, plus the poster overlay when the kind has one (Movie and Series
 // only, spec §B.3) -- the same three inputs
-// ui/projection/library.go's posterArt already reads, generalised to every
+// pkg/data/cards's posterArt already reads, generalised to every
 // image type this route needs, not only the poster. sourced is a match
 // result's ([urls.sourced]).
 type artworkFor struct {
@@ -67,7 +67,7 @@ type artworkFor struct {
 	contentType func(kind mediakind.Kind, uid string, t string) string
 	// thumbAsPoster serves the thumb artwork as the poster when no poster
 	// was fetched: an artist's (design §7.4), since fanart.tv's artistthumb
-	// is stored as [projection.ImageThumb] and nothing fetches an artist
+	// is stored as [cards.ImageThumb] and nothing fetches an artist
 	// a poster of its own.
 	thumbAsPoster bool
 }
@@ -83,9 +83,9 @@ func (af artworkFor) entry(t string) (*pb.Artwork, bool) {
 }
 
 // url returns the URL PMS is given for image type t, false when nothing has
-// been fetched for t yet. It is the [projection.ArtURL], preferring the
+// been fetched for t yet. It is the [cards.ArtURL], preferring the
 // rating-badge overlay for a poster (the same precedence
-// ui/projection/library.go's posterArt already applies to the Library page's
+// pkg/data/cards's posterArt already applies to the Library page's
 // own poster): PMS downloads a refreshed item's images through its agent,
 // which reaches the ui's cluster address.
 //
@@ -99,14 +99,14 @@ func (af artworkFor) entry(t string) (*pb.Artwork, bool) {
 // source keeps its /art URL.
 //
 // An /art URL whose object is a WebP asks for it as JPEG or PNG
-// ([projection.ArtNoWebP]), which also makes it a new URL, so PMS downloads
+// ([cards.ArtNoWebP]), which also makes it a new URL, so PMS downloads
 // it as a new file at the item's next refresh rather than keep the WebP it
 // holds.
 func (af artworkFor) url(externalURL string, t string) (string, bool) {
 	a, ok := af.entry(t)
-	if !ok && t == projection.ImagePoster && af.thumbAsPoster {
-		if a, ok = af.entry(projection.ImageThumb); ok {
-			t = projection.ImageThumb
+	if !ok && t == cards.ImagePoster && af.thumbAsPoster {
+		if a, ok = af.entry(cards.ImageThumb); ok {
+			t = cards.ImageThumb
 		}
 	}
 	if af.sourced && ok && publicURL(a.SourceUrl) {
@@ -116,27 +116,27 @@ func (af artworkFor) url(externalURL string, t string) (string, bool) {
 	// names its URL (ADR-0029 as amended 2026-12-02); else /art. A stored
 	// image is never a WebP, so it needs no ArtNoWebP.
 	switch {
-	case t == projection.ImagePoster && af.overlay != nil && !af.sourced:
-		if u := projection.Rendition(af.overlay.GetRenditions(), events.ArtworkVariantOverlay, projection.ArtWidthFull); u != "" {
+	case t == cards.ImagePoster && af.overlay != nil && !af.sourced:
+		if u := cards.Rendition(af.overlay.GetRenditions(), events.ArtworkVariantOverlay, cards.ArtWidthFull); u != "" {
 			return u, true
 		}
 	case ok:
-		if u := projection.Rendition(a.GetRenditions(), events.ArtworkVariantOriginal, projection.ArtWidthFull); u != "" {
+		if u := cards.Rendition(a.GetRenditions(), events.ArtworkVariantOriginal, cards.ArtWidthFull); u != "" {
 			return u, true
 		}
 	}
 	base := trimBase(externalURL)
 	var u string
 	switch {
-	case t == projection.ImagePoster && af.overlay != nil && !af.sourced:
-		u = base + projection.ArtPath(string(af.kind), af.uid, t, af.overlay.GetDigest())
+	case t == cards.ImagePoster && af.overlay != nil && !af.sourced:
+		u = base + cards.ArtPath(string(af.kind), af.uid, t, af.overlay.GetDigest())
 	case ok:
-		u = base + projection.ArtPath(string(af.kind), af.uid, t, a.GetDigest())
+		u = base + cards.ArtPath(string(af.kind), af.uid, t, a.GetDigest())
 	default:
 		return "", false
 	}
 	if af.contentType != nil && af.contentType(af.kind, af.uid, t) == "image/webp" {
-		u += "&" + projection.ArtNoWebP + "=1"
+		u += "&" + cards.ArtNoWebP + "=1"
 	}
 	return u, true
 }
@@ -153,13 +153,13 @@ func publicURL(s string) bool {
 // entirely (spec §D.5: "omitted, never blanked").
 func buildImages(externalURL string, af artworkFor) []Image {
 	var out []Image
-	if u, ok := af.url(externalURL, projection.ImagePoster); ok {
+	if u, ok := af.url(externalURL, cards.ImagePoster); ok {
 		out = append(out, Image{Type: plexImageCoverPoster, URL: u})
 	}
-	if u, ok := af.url(externalURL, projection.ImageFanart); ok {
+	if u, ok := af.url(externalURL, cards.ImageFanart); ok {
 		out = append(out, Image{Type: plexImageBackground, URL: u})
 	}
-	if u, ok := af.url(externalURL, projection.ImageLogo); ok {
+	if u, ok := af.url(externalURL, cards.ImageLogo); ok {
 		out = append(out, Image{Type: plexImageClearLogo, URL: u})
 	}
 	return out
@@ -171,7 +171,7 @@ func buildImages(externalURL string, af artworkFor) []Image {
 // 2026-09-30 §5.1).
 func buildEpisodeImages(u urls, e *pb.Episode) []Image {
 	for _, img := range e.GetImages() {
-		if img.Type != projection.ImageScreenshot {
+		if img.Type != cards.ImageScreenshot {
 			continue
 		}
 		if url := u.proxied(img.Url); url != "" {
@@ -187,8 +187,8 @@ func buildEpisodeImages(u urls, e *pb.Episode) []Image {
 // the wire (research §7's open question: which one PMS actually downloads is
 // unverified, so this provider populates both).
 func thumbAndArt(externalURL string, af artworkFor) (thumb, art string) {
-	thumb, _ = af.url(externalURL, projection.ImagePoster)
-	art, _ = af.url(externalURL, projection.ImageFanart)
+	thumb, _ = af.url(externalURL, cards.ImagePoster)
+	art, _ = af.url(externalURL, cards.ImageFanart)
 	return thumb, art
 }
 
@@ -230,7 +230,7 @@ func (h *handler) handleImages(root rootDef) http.HandlerFunc {
 // comment); on a music root a track's is its album's and a part's its
 // audiobook's (design §7.4). false means ratingKey names nothing this index
 // knows, or something root does not serve ([rootDef.serves]).
-func resolveArtwork(root rootDef, idx *projection.Index, ratingKey string) (artworkFor, bool) {
+func resolveArtwork(root rootDef, idx Index, ratingKey string) (artworkFor, bool) {
 	k, ok := resolveKey(idx, ratingKey)
 	if !ok {
 		return artworkFor{}, false

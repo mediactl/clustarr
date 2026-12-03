@@ -22,15 +22,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/pkg/release"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/plex/titles"
 )
 
 // matchRequest is a match POST's body (research §4). Every field research
@@ -103,7 +101,7 @@ func (h *handler) handleMatch(root rootDef) http.HandlerFunc {
 // "results are full Metadata objects"). Every type asks rule 0, the file
 // (matchfile.go), before its guid and title rules. A music root's types
 // (8, 9, 10) go to match_music.go.
-func (h *handler) match(ctx context.Context, root rootDef, u urls, idx *projection.Index, req matchRequest) []Metadata {
+func (h *handler) match(ctx context.Context, root rootDef, u urls, idx Index, req matchRequest) []Metadata {
 	if req.Type == typeCollection {
 		if !root.collections {
 			return nil
@@ -191,7 +189,7 @@ func (h *handler) match(ctx context.Context, root rootDef, u urls, idx *projecti
 // rule 3: "resolve their show by 1 or 2"): by guid first, else by title and
 // year, best match only (a season or episode match never returns more than
 // one show's worth of results).
-func resolveShow(idx *projection.Index, title string, year int32, guid string) *pb.Series {
+func resolveShow(idx Index, title string, year int32, guid string) *pb.Series {
 	if guid != "" {
 		if s, ok := showByGuid(idx, guid); ok {
 			return s
@@ -228,7 +226,7 @@ func resolveEpisode(episodes []*pb.Episode, req matchRequest) *pb.Episode {
 
 // showByGuid resolves a "tmdb://", "tvdb://", "imdb://" or "plex://show/"
 // guid against a Series (D.4 rule 1).
-func showByGuid(idx *projection.Index, guid string) (*pb.Series, bool) {
+func showByGuid(idx Index, guid string) (*pb.Series, bool) {
 	scheme, id, ok := splitGuid(guid)
 	if !ok {
 		return nil, false
@@ -273,7 +271,7 @@ func showByGuid(idx *projection.Index, guid string) (*pb.Series, bool) {
 // guid against a Movie (D.4 rule 1). tvdb never matches a movie -- kept for symmetry with
 // showByGuid and because an unmatched scheme cleanly falls through to
 // title matching rather than erroring.
-func movieByGuid(idx *projection.Index, guid string) (*pb.Movie, bool) {
+func movieByGuid(idx Index, guid string) (*pb.Movie, bool) {
 	scheme, id, ok := splitGuid(guid)
 	if !ok {
 		return nil, false
@@ -319,7 +317,7 @@ func splitGuid(guid string) (scheme, id string, ok bool) {
 
 // matchMovies is the movie half of D.4: guid first (rule 1), else a
 // title/alternate-title scan ordered exact-year first (rule 2).
-func matchMovies(idx *projection.Index, req matchRequest, manual bool) []*pb.Movie {
+func matchMovies(idx Index, req matchRequest, manual bool) []*pb.Movie {
 	if req.Guid != "" {
 		if m, ok := movieByGuid(idx, req.Guid); ok {
 			return []*pb.Movie{m}
@@ -335,11 +333,10 @@ func matchMovies(idx *projection.Index, req matchRequest, manual bool) []*pb.Mov
 // without asking. The any-year tier stays for a request with no year, which
 // cannot be ranked by one, and for manual=1, where Plex shows the user a
 // ranked list to choose from.
-func matchMoviesByTitle(idx *projection.Index, title string, year int32, manual bool) []*pb.Movie {
+func matchMoviesByTitle(idx Index, title string, year int32, manual bool) []*pb.Movie {
 	if title == "" {
 		return nil
 	}
-	norm := release.TitleNorm(title)
 	strict := !manual
 
 	type candidate struct {
@@ -347,12 +344,11 @@ func matchMoviesByTitle(idx *projection.Index, title string, year int32, manual 
 		tier  int
 	}
 	var candidates []candidate
-	for _, m := range idx.Movies() {
+	// The service answers the movies whose title or alternate title has the
+	// request's key, each also read without a trailing year.
+	for _, m := range idx.MatchMovies(titles.VideoNorm(title)) {
 		meta := m.GetMetadata()
 		if meta == nil {
-			continue
-		}
-		if !titleMatches(norm, meta.Title, meta.AlternateTitles) {
 			continue
 		}
 		tier := yearTier(meta.Year, year)
@@ -398,7 +394,7 @@ func movieTitle(m *pb.Movie) string {
 // year is the season's or episode's own release year (research §4: "release
 // year"), not the show's -- season 5 of a 2015 show arrives with 2020. It
 // may order candidates but must never exclude the show.
-func matchShows(idx *projection.Index, title string, year int32, guid string, manual, strictYear bool) []*pb.Series {
+func matchShows(idx Index, title string, year int32, guid string, manual, strictYear bool) []*pb.Series {
 	if guid != "" {
 		if s, ok := showByGuid(idx, guid); ok {
 			return []*pb.Series{s}
@@ -407,23 +403,15 @@ func matchShows(idx *projection.Index, title string, year int32, guid string, ma
 	if title == "" {
 		return nil
 	}
-	norm := release.TitleNorm(title)
 
 	type candidate struct {
 		series *pb.Series
 		tier   int
 	}
 	var candidates []candidate
-	for _, s := range idx.AllSeries() {
+	for _, s := range idx.MatchSeries(titles.VideoNorm(title)) {
 		meta := s.GetMetadata()
 		if meta == nil {
-			continue
-		}
-		alts := make([]string, len(meta.AlternateTitles))
-		for i, a := range meta.AlternateTitles {
-			alts[i] = a.Title
-		}
-		if !titleMatches(norm, meta.Title, alts) {
 			continue
 		}
 		tier := yearTier(meta.Year, year)
@@ -459,27 +447,6 @@ func seriesTitle(s *pb.Series) string {
 	}
 	return s.GetMetadata().Title
 }
-
-// titleMatches reports whether norm (already release.TitleNorm-ed) equals
-// the normalised title or any normalised alternate title (D.4 rule 2),
-// each also read without a trailing year ([yearSuffix]).
-func titleMatches(norm, title string, alternates []string) bool {
-	for _, t := range append([]string{title}, alternates...) {
-		if release.TitleNorm(t) == norm {
-			return true
-		}
-		if bare := yearSuffix.ReplaceAllString(t, ""); bare != t && release.TitleNorm(bare) == norm {
-			return true
-		}
-	}
-	return false
-}
-
-// yearSuffix is the " (2013)" TVDB appends to a series name it has to tell
-// apart from another ("The Americans (2013)"). Plex's scanner never sends
-// it: it reads a folder's "(2013)" into the request's year, leaving the
-// title bare, so a catalogue title is compared both with and without it.
-var yearSuffix = regexp.MustCompile(`\s*\(\d{4}\)\s*$`)
 
 // admitsTier reports whether a candidate in tier may be returned at all:
 // always, unless strict and the request named a year, when only the exact

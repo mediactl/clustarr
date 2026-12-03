@@ -139,7 +139,7 @@ func fixtureMovieRemake() *catalogv1.Movie {
 // controller reference (mirroring
 // app/catalog/controller/series/reconciler.go's
 // k8s.SetControllerReference(s, &ep, r.Scheme), which
-// [projection.BuildIndex]'s Episodes/SeriesOfEpisode lookups read).
+// the index's Episodes/SeriesOfEpisode lookups read).
 func fixtureSeriesAndEpisodes() (*catalogv1.Series, []*catalogv1.Episode) {
 	series := &catalogv1.Series{
 		ObjectMeta: metav1.ObjectMeta{Name: "harborview", Namespace: "default", UID: seriesUID},

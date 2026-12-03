@@ -40,7 +40,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // libraryTestScheme registers the one API group ui.FixtureScheme would
@@ -423,7 +422,7 @@ func TestLibraryRedirectsToTheMoviesTabAndRefusesOtherTabs(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
 	body = body[strings.Index(body, `data-shell-page`):]
-	for _, tab := range projection.Tabs() {
+	for _, tab := range cards.Tabs() {
 		requireTag(t, body, `href="/library/`+string(tab)+`"`, `data-root-row=`)
 	}
 	movies := body[strings.Index(body, `data-root-row="Movies"`):]
@@ -452,7 +451,7 @@ func tabFixtures() (movie *catalogv1.Movie, series *catalogv1.Series, poster str
 }
 
 // A tab renders only its own kind's cards, each with the poster at its
-// [projection.ArtURL] (this ui's own /art route, same-origin, lazily,
+// cards.ArtPath (this ui's own /art route, same-origin, lazily,
 // ADR-0011), the year, the monitored badge and the quality profile; a card
 // with no poster yet renders a placeholder, never a broken image. The tab
 // strip links every tab and marks the current one.
@@ -475,7 +474,7 @@ func TestLibraryTabRendersItsOwnCardsWithArtYearAndProfile(t *testing.T) {
 	require.Greater(t, inset, 0)
 	require.NotContains(t, body[inset:], `<img`, "no poster means no image tag in the page body (the sidebar's brand mark is outside it)")
 	require.Contains(t, body, `sse-connect="/events/library/tv"`, "the stream carries the page's view, here the default")
-	for _, tab := range projection.Tabs() {
+	for _, tab := range cards.Tabs() {
 		require.Contains(t, body, fmt.Sprintf(`hx-get="/library/%s"`, tab), "every tab is reachable from the strip")
 	}
 
