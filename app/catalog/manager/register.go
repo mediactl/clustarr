@@ -282,6 +282,7 @@ func registerControllers(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	// candidate inbox tells it how an owner settled one.
 	sr := searchctl.NewReconciler(c, bus, mgr.GetEventRecorder("search"))
 	sr.Inbox = o.Inbox
+	sr.Library = o.Library
 	if err := sr.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("catalog: search: %w", err)
 	}
@@ -289,7 +290,7 @@ func registerControllers(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	// Spec §C.4: which items each OverlayProfile badges, and the render
 	// tasks a selection change calls for. The renderer they reach is the
 	// catalog agent domain's (app/catalog/agent/catalog).
-	if err := (&overlayprofile.Reconciler{Client: c, Bus: bus}).SetupWithManager(mgr); err != nil {
+	if err := (&overlayprofile.Reconciler{Client: c, Bus: bus, Library: o.Library}).SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("catalog: overlayprofile: %w", err)
 	}
 

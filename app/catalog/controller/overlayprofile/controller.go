@@ -32,14 +32,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
-	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/controller/watch"
 	"github.com/mediactl/clustarr/app/catalog/overlayplan"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
@@ -72,6 +74,10 @@ func Hash(spec catalogv1alpha1.OverlayProfileSpec) string { return overlayplan.P
 type Reconciler struct {
 	Client client.Client
 	Bus    events.Publisher
+	// Library, when set, is the library store: Movie and Series are followed
+	// through their change feed once they are library kinds (ADR-0030), and
+	// through the cache's informers while they are custom resources.
+	Library *library.Store
 }
 
 // Reconcile resolves which Movies and Series in req's namespace the profile
@@ -263,14 +269,24 @@ func (r *Reconciler) mapNamespaceProfiles(ctx context.Context, o client.Object) 
 // (spec §B.4), and the renderer's own status.overlay writes must not wake
 // every profile.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
-	items := builder.WithPredicates(predicate.LabelChangedPredicate{})
+	items := func(obj client.Object) (source.TypedSource[reconcile.Request], error) {
+		return watch.Kind(mgr, r.Library, obj, "overlayprofile", r.mapNamespaceProfiles, k8s.LabelsChanged())
+	}
+	movies, err := items(&catalogv1alpha1.Movie{})
+	if err != nil {
+		return err
+	}
+	series, err := items(&catalogv1alpha1.Series{})
+	if err != nil {
+		return err
+	}
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("overlayprofile").
 		For(&catalogv1alpha1.OverlayProfile{}, builder.WithPredicates(k8s.GenerationChanged())).
 		Watches(&catalogv1alpha1.OverlayProfile{}, handler.EnqueueRequestsFromMapFunc(r.mapNamespaceProfiles),
 			builder.WithPredicates(k8s.GenerationChanged())).
-		Watches(&catalogv1alpha1.Movie{}, handler.EnqueueRequestsFromMapFunc(r.mapNamespaceProfiles), items).
-		Watches(&catalogv1alpha1.Series{}, handler.EnqueueRequestsFromMapFunc(r.mapNamespaceProfiles), items).
+		WatchesRawSource(movies).
+		WatchesRawSource(series).
 		WithOptions(controller.Options{
 			RecoverPanic:          new(true),
 			ReconciliationTimeout: 5 * time.Minute,

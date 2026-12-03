@@ -44,16 +44,17 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
-	"sigs.k8s.io/controller-runtime/pkg/handler"
 
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/controller/watch"
 	"github.com/mediactl/clustarr/app/catalog/searchoutcome"
 	"github.com/mediactl/clustarr/app/intake"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/records"
@@ -137,6 +138,11 @@ type Reconciler struct {
 	Searches   *records.Reader[*schema.SearchRecord]
 	RecordsBus recordsource.Bus
 	Inbox      *intake.Inbox
+
+	// Library, when set, is the library store: Series and Comic are followed
+	// through their change feed once they are library kinds (ADR-0030), and
+	// through the cache's informers while they are custom resources.
+	Library *library.Store
 }
 
 // apiReader is APIReader, else Client.
@@ -194,6 +200,14 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.APIReader == nil {
 		r.APIReader = mgr.GetAPIReader()
 	}
+	series, err := watch.Kind(mgr, r.Library, &catalogv1alpha1.Series{}, "search", r.searchesOfContainer)
+	if err != nil {
+		return err
+	}
+	comics, err := watch.Kind(mgr, r.Library, &catalogv1alpha1.Comic{}, "search", r.searchesOfContainer)
+	if err != nil {
+		return err
+	}
 	b := ctrl.NewControllerManagedBy(mgr).
 		Named("search").
 		For(&catalogv1alpha1.Search{}).
@@ -204,8 +218,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// (series.go): a Series' change reconciles its Searches, and since
 		// 2026-11-10 (design D10) a Comic's its planned volume Searches,
 		// which mirror status.volumeSearch the same way.
-		Watches(&catalogv1alpha1.Series{}, handler.EnqueueRequestsFromMapFunc(r.searchesOfContainer)).
-		Watches(&catalogv1alpha1.Comic{}, handler.EnqueueRequestsFromMapFunc(r.searchesOfContainer)).
+		WatchesRawSource(series).
+		WatchesRawSource(comics).
 		WithOptions(controller.Options{RecoverPanic: new(true), ReconciliationTimeout: 5 * time.Minute})
 	if r.RecordsBus != nil {
 		// The search agent's answers (ADR-0019 §7.4).
