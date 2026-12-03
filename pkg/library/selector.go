@@ -20,7 +20,6 @@ package library
 import (
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"regexp"
 	"slices"
 	"sort"
@@ -131,17 +130,28 @@ func (s *Schema) selectableIndexes() []selectableIndex {
 	sort.Strings(paths)
 	out := make([]selectableIndex, 0, len(paths))
 	for _, path := range paths {
-		name := s.Table + "_sel_" + strings.ToLower(strings.ReplaceAll(path, ".", "_"))
-		// Postgres cuts an identifier at 63 bytes; two long paths must not
-		// meet in one name.
-		if len(name) > 63 {
-			h := fnv.New32a()
-			_, _ = h.Write([]byte(path))
-			name = name[:54] + "_" + strconv.FormatUint(uint64(h.Sum32()), 16)
+		if s.typedFor(path) != nil {
+			continue // the typed column's index serves it (typed.go)
 		}
-		out = append(out, selectableIndex{name: name, expr: s.fieldSQL[path]})
+		out = append(out, selectableIndex{name: selectableIndexName(s.Table, path), expr: s.fieldSQL[path]})
 	}
 	return out
+}
+
+// selectableIndexName names a selectable field's expression index. Postgres
+// cuts an identifier at 63 bytes; two long paths must not meet in one name.
+func selectableIndexName(table, path string) string {
+	return indexName(table+"_sel_"+strings.ToLower(strings.ReplaceAll(path, ".", "_")), path)
+}
+
+// typedFor is the typed column a selector on path reads, nil when none does.
+func (s *Schema) typedFor(path string) *typedColumn {
+	for i := range s.typed {
+		if s.typed[i].selector && s.typed[i].Path == path {
+			return &s.typed[i]
+		}
+	}
+	return nil
 }
 
 // OwnersExpr is the owners an object names, as the owners index holds them:

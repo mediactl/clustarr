@@ -367,6 +367,10 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(kindDDL, sch.Table, sch.GVK.Kind)); err != nil {
 			return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
 		}
+		// Its typed columns, in one ALTER when they changed (typed.go).
+		if err := s.migrateTyped(ctx, tx, sch); err != nil {
+			return fmt.Errorf("library: migrate %s: %w", sch.GVK.Kind, err)
+		}
 		// Its index table (the ADR-0025 batch, B2), which the leader's
 		// indexer fills from the feed.
 		for _, stmt := range sch.ixDDL() {
