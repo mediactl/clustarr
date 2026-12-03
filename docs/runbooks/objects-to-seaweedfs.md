@@ -150,3 +150,10 @@ above predate. What differed:
   290 records (artwork 49029: each width is its own), the library's posters are served from S3.
   The `OBJ_*`/`OBJMETA_*` streams are kept (step 6 waits on the owner's word); no public
   artwork host yet, so pages and Plex read `/art`.
+- **Step 6, on the owner's word, about 07:30Z.** Before it: no consumer on any of the eight
+  streams, each last written before the roll, and each store's newest record found in its new
+  index. Fingerprints deleted in NATS after `T0` are still in the new index, because the copy
+  carries no delete; the index's 90-day TTL removes them. All eight `OBJ_*`/`OBJMETA_*` streams
+  were removed through nats-box, and nothing logged an error after. The account's storage fell
+  to 1.6 GiB across three replicas. The 12 GiB it still shows reserved is the remaining streams'
+  `max_bytes`, so `nats.config.jetstream.fileStore` can come down only with them.
