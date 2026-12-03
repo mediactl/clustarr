@@ -48,6 +48,10 @@ func TestAPredicatesProjectionsAgreeWithIt(t *testing.T) {
 		"deadLettered": DeadLetteredAnnotationChanged(),
 		"or":           Or(GenerationChanged(), tier, DeadLetteredAnnotationChanged()),
 		"and":          And(GenerationChanged(), tier),
+		"annotations":  AnnotationsChanged(AnnotationDeadLettered, "other"),
+		"labels":       LabelsChanged(),
+		"updateOf":     UpdateOf(func(o client.Object) string { return o.GetLabels()["tier"] }),
+		"orUpdateOf":   Or(UpdateOf(func(o client.Object) string { return o.GetLabels()["tier"] }), UpdateOf(func(o client.Object) int64 { return o.GetGeneration() })),
 	}
 	states := []client.Object{obj(1, "a", ""), obj(2, "a", ""), obj(1, "b", ""), obj(2, "b", "x"), obj(1, "a", "x")}
 	for name, p := range preds {
@@ -66,6 +70,19 @@ func TestAPredicatesProjectionsAgreeWithIt(t *testing.T) {
 			}
 		}
 	}
+	for _, old := range states {
+		for _, nw := range states {
+			ev := event.UpdateEvent{ObjectOld: old, ObjectNew: nw}
+			assert.Equal(t, predicate.LabelChangedPredicate{}.Update(ev), LabelsChanged().Update(ev), "LabelsChanged is LabelChangedPredicate")
+		}
+	}
+	// A create and a delete pass for every Projector but an UpdatesOnly one.
+	for name, want := range map[string]bool{"updateOf": true, "orUpdateOf": true, "or": false, "annotations": false} {
+		assert.Equal(t, want, IsUpdatesOnly(preds[name].(Projector)), name)
+		assert.Equal(t, !want, preds[name].Create(event.CreateEvent{Object: states[0]}), name+" create")
+	}
+	assert.False(t, IsUpdatesOnly(Or(UpdateOf(func(o client.Object) string { return "" }), tier).(Projector)), "an Or passes a create when one member does")
+	assert.True(t, IsUpdatesOnly(And(UpdateOf(func(o client.Object) string { return "" }), tier).(Projector)), "an And passes none when one member passes none")
 	all, ok := ProjectorOf([]predicate.Predicate{GenerationChanged(), tier})
 	require.True(t, ok)
 	assert.True(t, all.PassesChanged(map[string]bool{all.Projections()[0].Name: true, all.Projections()[1].Name: true}))

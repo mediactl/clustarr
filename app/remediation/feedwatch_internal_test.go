@@ -195,3 +195,35 @@ func TestAFeedWakesWhatTheWatchDid(t *testing.T) {
 	})
 	_ = fmt.Sprint
 }
+
+// TestAnUpdatesOnlyWatchWakesNothingForACreateOrADelete: a watch whose
+// predicate passes no create and no delete (k8s.UpdateOf; the Episode's watch
+// on its Series, ADR-0030) answers its feed as the informer did: only an
+// update that moved the value wakes the map's keys.
+func TestAnUpdatesOnlyWatchWakesNothingForACreateOrADelete(t *testing.T) {
+	series := func(profile string, labels map[string]string) client.Object {
+		return &catalogv1alpha1.Series{ObjectMeta: metav1.ObjectMeta{Namespace: "tv", Name: "show", Labels: labels},
+			Spec: catalogv1alpha1.SeriesSpec{QualityProfileRef: profile}}
+	}
+	mapper := newMapHandler(func(_ context.Context, o client.Object) []Key {
+		return []Key{{Kind: KindEpisode, Namespace: o.GetNamespace(), Name: o.GetName() + "-s01e01"}}
+	})
+	preds := []predicate.Predicate{k8s.UpdateOf(func(o client.Object) string {
+		return o.(*catalogv1alpha1.Series).Spec.QualityProfileRef
+	})}
+	projs, feed, err := feedOf("test", mapper, preds, nil, nil)
+	assert.NoError(t, err)
+	for _, tc := range []transition{
+		{"created", watch.Added, nil, series("hd", nil)},
+		{"deleted", watch.Deleted, series("hd", nil), nil},
+		{"profile changed", watch.Modified, series("hd", nil), series("uhd", nil)},
+		{"another field", watch.Modified, series("hd", nil), series("hd", map[string]string{"a": "b"})},
+	} {
+		iq, fq := &syncQueue{}, &syncQueue{}
+		if tc.typ == watch.Modified && preds[0].Update(event.UpdateEvent{ObjectOld: tc.old, ObjectNew: tc.nw}) {
+			mapper.Update(context.Background(), event.TypedUpdateEvent[client.Object]{ObjectOld: tc.old, ObjectNew: tc.nw}, iq)
+		}
+		feed(context.Background(), feedEventOf(projs, tc.typ, tc.old, tc.nw), fq)
+		assert.ElementsMatch(t, iq.added(), fq.added(), tc.name)
+	}
+}

@@ -55,8 +55,11 @@ var projectionSeq atomic.Uint64
 // fieldProjection is a predicate comparing one value of an object.
 type fieldProjection struct {
 	predicate.Predicate
-	p FeedProjection
+	p           FeedProjection
+	updatesOnly bool
 }
+
+func (f fieldProjection) UpdatesOnly() bool { return f.updatesOnly }
 
 func (f fieldProjection) Projections() []FeedProjection              { return []FeedProjection{f.p} }
 func (f fieldProjection) PassesChanged(changed map[string]bool) bool { return changed[f.p.Name] }
@@ -64,6 +67,20 @@ func (f fieldProjection) PassesChanged(changed map[string]bool) bool { return ch
 // projected is p, which compares of's value of an object, as a Projector.
 func projected(p predicate.Predicate, name string, of func(client.Object) string) Projector {
 	return fieldProjection{Predicate: p, p: FeedProjection{Name: name + "#" + strconv.FormatUint(projectionSeq.Add(1), 10), Of: of}}
+}
+
+// UpdatesOnly is implemented by a Projector that passes no create, delete or
+// generic event, only an update that moved a value: the feed answers a
+// created or deleted object with nothing for it, as the informer's predicate
+// did, though a plain Projector's creates and deletes always pass.
+type UpdatesOnly interface {
+	UpdatesOnly() bool
+}
+
+// IsUpdatesOnly is whether pr passes no create or delete.
+func IsUpdatesOnly(pr Projector) bool {
+	u, ok := pr.(UpdatesOnly)
+	return ok && u.UpdatesOnly()
 }
 
 // combined is And or Or over Projectors.
@@ -79,6 +96,20 @@ func (c combined) Projections() []FeedProjection {
 		out = append(out, p.Projections()...)
 	}
 	return out
+}
+
+// UpdatesOnly implements UpdatesOnly: an And passes no create when one member
+// passes none; an Or passes none when every member passes none.
+func (c combined) UpdatesOnly() bool {
+	if len(c.ps) == 0 {
+		return false
+	}
+	for _, p := range c.ps {
+		if IsUpdatesOnly(p) == c.all {
+			return c.all
+		}
+	}
+	return !c.all
 }
 
 func (c combined) PassesChanged(changed map[string]bool) bool {
