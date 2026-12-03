@@ -40,7 +40,7 @@ type compactPair struct {
 	// as handed: Plex names the poster it stores by this URL's SHA-1, which
 	// is all a row of Plex's keeps of it.
 	URL string `json:"url"`
-	// Compact is the twin's path under the ui's own address, its digest in
+	// Compact is the twin's path under the ui's own address, its stored name in
 	// ?v so the answer may be kept for good.
 	Compact string `json:"compact"`
 }
@@ -68,11 +68,11 @@ func (h *handler) handleCompactPosters(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		first := true
-		add := func(af artworkFor) {
+		add := func(p *pb.ItemPoster, af artworkFor) {
 			// Like with like: the overlay Plex holds pairs with the
 			// compact overlay alone. Its compact poster would show a
 			// small poster without the rating badge the large one has.
-			digest, ok := h.opts.Compact(af.kind, af.uid, af.overlay != nil)
+			digest, ok := h.opts.Compact(p)
 			if !ok {
 				return
 			}
@@ -96,9 +96,9 @@ func (h *handler) handleCompactPosters(w http.ResponseWriter, r *http.Request) {
 		idx.EachPoster(func(p *pb.ItemPoster) {
 			switch p.GetKind() {
 			case pb.MediaKind_MEDIA_KIND_MOVIE:
-				add(artworkFor{kind: mediakind.Movie, uid: p.GetUid(), artwork: p.GetArtwork(), overlay: p.GetOverlay(), contentType: h.opts.ArtContentType})
+				add(p, artworkFor{kind: mediakind.Movie, uid: p.GetUid(), artwork: p.GetArtwork(), overlay: p.GetOverlay(), contentType: h.opts.ArtContentType})
 			case pb.MediaKind_MEDIA_KIND_SERIES:
-				add(artworkFor{kind: mediakind.Series, uid: p.GetUid(), artwork: p.GetArtwork(), overlay: p.GetOverlay(), contentType: h.opts.ArtContentType})
+				add(p, artworkFor{kind: mediakind.Series, uid: p.GetUid(), artwork: p.GetArtwork(), overlay: p.GetOverlay(), contentType: h.opts.ArtContentType})
 			}
 		})
 	}

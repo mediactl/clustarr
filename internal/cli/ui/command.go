@@ -29,6 +29,7 @@ import (
 
 	"github.com/mediactl/clustarr/internal/cli"
 	"github.com/mediactl/clustarr/pkg/busconn"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui"
@@ -106,7 +107,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	var plexFormerLibraries []string
 	var externalURL string
 	var pipelineHistory int
-	var artCacheBytes int64
+	var artworkPublicURL string
 	var serviceWorker bool
 	var metricsURL string
 	var metricsBindAddress string
@@ -168,9 +169,10 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.BoolVar(&serviceWorker, "service-worker", true,
 		"Serve the web app's service worker at /sw.js and register it from every page: static files and artwork from its cache, "+
 			"and a page's last copy when the ui cannot be reached. false serves a worker that unregisters itself and deletes its caches.")
-	fs.Int64Var(&artCacheBytes, "art-cache-bytes", ui.DefaultArtCacheBytes,
-		"Bytes of artwork the ui keeps in memory, by digest, to serve GET /art without a NATS read; "+
-			"0 disables the cache (artwork design §B.8 as amended 2026-10-07).")
+	fs.StringVar(&artworkPublicURL, "artwork-public-url", cli.EnvOr(s3blobs.EnvPublicURL, ""),
+		"The public host of the artwork bucket (objectStorage.publicURL, as the manager is given it): "+
+			"GET /art then answers a redirect to the stored image there instead of reading and sending it, "+
+			"and the Plex pairing list has its renditions to pair. Defaults to $"+s3blobs.EnvPublicURL+".")
 	fs.StringVar(&metricsURL, "metrics-url", cli.EnvOr(cli.EnvMetricsURL, ""),
 		"Prometheus-compatible API the dashboard charts clustarr's and Plex's metrics from, without "+
 			"/api/v1, e.g. Mimir's http://mimir.observability.svc:8080/prometheus. Defaults to $"+cli.EnvMetricsURL+
@@ -220,7 +222,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			Namespace:          namespace,
 			Artwork:            b.artwork,
 			LiveTV:             b.liveTV,
-			ArtCacheBytes:      artCacheBytes,
+			ArtworkPublicURL:   artworkPublicURL,
 			ServiceWorker:      serviceWorker,
 			MetadataSearch:     b.search,
 			MetadataLookup:     b.lookup,

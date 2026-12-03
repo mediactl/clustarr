@@ -24,6 +24,7 @@ import (
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/cards"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 )
@@ -65,4 +66,35 @@ func TestArtVariantsBySize(t *testing.T) {
 	assert.False(t, s.isOverlay(mediakind.Movie, "u", poster, artSizeCompact, key(events.ArtworkVariantCompact)))
 	assert.False(t, s.isOverlay(mediakind.Movie, "u", poster, artSizeCompact, key(events.ArtworkVariantOverlay)), "never across sizes")
 	assert.False(t, s.isOverlay(mediakind.Movie, "u", poster, "large", key(events.ArtworkVariantOverlay)))
+}
+
+// The compact twin of a poster is read from the poster's own renditions, one
+// message at a time: the compact overlay of an overlaid poster, the compact
+// poster of one without, never the other, named by the stored image its URL
+// ends in; no rendition (no public URL) pairs nothing.
+func TestCompactArtReadsTheRenditionsOfOnePoster(t *testing.T) {
+	r := func(variant, name string) *pb.ArtworkRendition {
+		return &pb.ArtworkRendition{Variant: variant, Url: "https://s3.example/clustarr-artwork/movie/u/poster/" + variant + "/" + name}
+	}
+	poster := func(overlay *pb.OverlayEntry, rs ...*pb.ArtworkRendition) *pb.ItemPoster {
+		return &pb.ItemPoster{Uid: "u", Artwork: []*pb.Artwork{
+			{Type: cards.ImageFanart, Renditions: []*pb.ArtworkRendition{r(events.ArtworkVariantCompact, "fanart.jpg")}},
+			{Type: cards.ImagePoster, Renditions: rs},
+		}, Overlay: overlay}
+	}
+	s := &Server{}
+
+	v, ok := s.compactArt(poster(nil, r(events.ArtworkVariantOriginal, "1x1-o.jpg"), r(events.ArtworkVariantCompact, "300x450-c.jpg")))
+	assert.True(t, ok)
+	assert.Equal(t, "300x450-c.jpg", v)
+
+	overlay := &pb.OverlayEntry{Renditions: []*pb.ArtworkRendition{r(events.ArtworkVariantOverlay, "1x1-ov.jpg"), r(events.ArtworkVariantOverlayCompact, "300x450-oc.jpg")}}
+	v, ok = s.compactArt(poster(overlay, r(events.ArtworkVariantCompact, "300x450-c.jpg")))
+	assert.True(t, ok)
+	assert.Equal(t, "300x450-oc.jpg", v, "an overlaid poster pairs with the compact overlay")
+
+	_, ok = s.compactArt(poster(&pb.OverlayEntry{Renditions: overlay.Renditions[:1]}, r(events.ArtworkVariantCompact, "300x450-c.jpg")))
+	assert.False(t, ok, "never a badged poster with a badgeless twin")
+	_, ok = s.compactArt(poster(nil))
+	assert.False(t, ok, "no public URL, no renditions, no pair")
 }

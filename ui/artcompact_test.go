@@ -63,57 +63,47 @@ func TestArtServesTheCompactRendition(t *testing.T) {
 	put(events.ArtworkKey(commonv1.MediaKindMovie, "both", "fanart", events.ArtworkVariantOriginal), "fanart")
 	put(events.ArtworkKey(commonv1.MediaKindMovie, "both", "fanart", events.ArtworkVariantCompact), "stray")
 
-	for _, synced := range []bool{true, false} {
-		name := "from the index"
-		s := newSyncedArtServer(t, ui.Options{Artwork: store, ArtCacheBytes: 1 << 20})
-		if !synced {
-			name = "asking the store"
-			s = ui.NewServer(t.Context(), ui.Options{Artwork: unsyncedStore{&countingStore{ObjectStore: store}}})
-			require.False(t, ui.ArtIndexSyncedForTest(s))
-		}
-		t.Run(name, func(t *testing.T) {
-			rec := getArt(s, "/art/movie/both/poster?size=compact")
-			require.Equal(t, http.StatusOK, rec.Code)
-			assert.Equal(t, "compact overlay", rec.Body.String())
-			assert.Equal(t, "image/jpeg", rec.Header().Get("Content-Type"))
-			assert.Equal(t, `"`+bothCompact.Digest+`"`, rec.Header().Get("ETag"))
-			assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+	s := newArtServer(t, ui.Options{Artwork: store})
+	rec := getArt(s, "/art/movie/both/poster?size=compact")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "compact overlay", rec.Body.String())
+	assert.Equal(t, "image/jpeg", rec.Header().Get("Content-Type"))
+	assert.Equal(t, `"`+bothCompact.Digest+`"`, rec.Header().Get("ETag"))
+	assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
 
-			rec = getArt(s, "/art/movie/both/poster?size=compact&v="+bothCompact.Digest)
-			require.Equal(t, http.StatusOK, rec.Code)
-			assert.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"), "?v names the compact digest")
+	rec = getArt(s, "/art/movie/both/poster?size=compact&v="+bothCompact.Digest)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"), "?v names the compact digest")
 
-			req := httptest.NewRequest(http.MethodGet, "/art/movie/both/poster?size=compact", nil)
-			req.Header.Set("If-None-Match", `"`+bothCompact.Digest+`"`)
-			cond := httptest.NewRecorder()
-			s.Handler().ServeHTTP(cond, req)
-			assert.Equal(t, http.StatusNotModified, cond.Code)
-			assert.Empty(t, cond.Body.String())
+	req := httptest.NewRequest(http.MethodGet, "/art/movie/both/poster?size=compact", nil)
+	req.Header.Set("If-None-Match", `"`+bothCompact.Digest+`"`)
+	cond := httptest.NewRecorder()
+	s.Handler().ServeHTTP(cond, req)
+	assert.Equal(t, http.StatusNotModified, cond.Code)
+	assert.Empty(t, cond.Body.String())
 
-			rec = getArt(s, "/art/series/titled/poster?size=compact")
-			require.Equal(t, http.StatusOK, rec.Code)
-			assert.Equal(t, "compact poster only", rec.Body.String())
-			assert.Equal(t, `"`+titledCompact.Digest+`"`, rec.Header().Get("ETag"))
+	rec = getArt(s, "/art/series/titled/poster?size=compact")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "compact poster only", rec.Body.String())
+	assert.Equal(t, `"`+titledCompact.Digest+`"`, rec.Header().Get("ETag"))
 
-			for _, path := range []string{
-				"/art/movie/plain/poster?size=compact", // no compact rendition: never the regular one
-				"/art/movie/none/poster?size=compact",  // no such item
-				"/art/movie/both/poster?size=large",    // a size /art does not know
-				"/art/movie/both/poster?size=Compact",  // exactly "compact"
-				"/art/movie/both/fanart?size=compact",  // only a poster has one
-				"/art/episode/ep/poster?size=compact",  // only a movie's and a series'
-			} {
-				assert.Equal(t, http.StatusNotFound, getArt(s, path).Code, path)
-			}
-
-			// No size is the regular choice, as before.
-			rec = getArt(s, "/art/movie/both/poster")
-			require.Equal(t, http.StatusOK, rec.Code)
-			assert.Equal(t, "regular overlay", rec.Body.String())
-			rec = getArt(s, "/art/movie/plain/poster?size=")
-			require.Equal(t, http.StatusOK, rec.Code)
-			assert.Equal(t, "regular overlay", rec.Body.String())
-			assert.Equal(t, `"`+plainOverlay.Digest+`"`, rec.Header().Get("ETag"))
-		})
+	for _, path := range []string{
+		"/art/movie/plain/poster?size=compact", // no compact rendition: never the regular one
+		"/art/movie/none/poster?size=compact",  // no such item
+		"/art/movie/both/poster?size=large",    // a size /art does not know
+		"/art/movie/both/poster?size=Compact",  // exactly "compact"
+		"/art/movie/both/fanart?size=compact",  // only a poster has one
+		"/art/episode/ep/poster?size=compact",  // only a movie's and a series'
+	} {
+		assert.Equal(t, http.StatusNotFound, getArt(s, path).Code, path)
 	}
+
+	// No size is the regular choice, as before.
+	rec = getArt(s, "/art/movie/both/poster")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "regular overlay", rec.Body.String())
+	rec = getArt(s, "/art/movie/plain/poster?size=")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "regular overlay", rec.Body.String())
+	assert.Equal(t, `"`+plainOverlay.Digest+`"`, rec.Header().Get("ETag"))
 }

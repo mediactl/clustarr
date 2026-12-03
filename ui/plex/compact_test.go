@@ -30,39 +30,58 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/plex"
 )
+
+const webpUID = "66666666-6666-6666-6666-666666666666"
 
 type compactPair struct {
 	URL     string `json:"url"`
 	Compact string `json:"compact"`
 }
 
-// compactHandler is a provider over objs whose compact renditions are
-// compact (by "<kind>/<uid>") and whose stored posters are of the content
-// types webp names.
-func compactHandler(t *testing.T, compact map[string]string, webp map[string]bool, objs ...client.Object) http.Handler {
+// compactHandler is a provider over objs whose compact twins are read, as
+// the ui reads them, from the posters' own renditions.
+func compactHandler(t *testing.T, objs ...client.Object) http.Handler {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
 	return plex.Handler(plex.Options{
 		ExternalURL: "https://plex.example:443",
 		Index:       indexOver(t, c, indexOptions{}),
-		Compact: func(kind mediakind.Kind, uid string, overlaid bool) (string, bool) {
-			key := string(kind) + "/" + uid
-			if !overlaid {
-				key += "/plain"
-			}
-			d, ok := compact[key]
-			return d, ok
-		},
+		Compact:     compactOfRenditions,
 		ArtContentType: func(_ mediakind.Kind, uid string, _ string) string {
-			if webp[uid] {
+			if uid == webpUID {
 				return "image/webp"
 			}
 			return "image/jpeg"
 		},
 	})
+}
+
+// compactOfRenditions is ui.Server.compactArt's rule: the compact overlay of
+// an overlaid poster, else the compact poster, named by the stored image the
+// rendition's URL ends in.
+func compactOfRenditions(p *pb.ItemPoster) (string, bool) {
+	var rs []*pb.ArtworkRendition
+	variant := "compact"
+	if p.GetOverlay() != nil {
+		rs, variant = p.GetOverlay().GetRenditions(), "overlay-compact"
+	} else {
+		for _, a := range p.GetArtwork() {
+			if a.GetType() == "poster" {
+				rs = a.GetRenditions()
+			}
+		}
+	}
+	for _, r := range rs {
+		if r.GetVariant() == variant {
+			return r.GetUrl()[strings.LastIndex(r.GetUrl(), "/")+1:], true
+		}
+	}
+	return "", false
 }
 
 func compactPosters(t *testing.T, h http.Handler, header ...string) (*httptest.ResponseRecorder, []compactPair) {
@@ -101,26 +120,30 @@ func coverPoster(t *testing.T, h http.Handler, path string) string {
 // poster by that URL's SHA-1), and the path of the twin under /art. It
 // names no title and nothing but a movie or a series.
 func TestCompactPostersPairsThePosterPlexWasHandedWithItsTwin(t *testing.T) {
+	const s3 = "https://s3.example/clustarr-artwork/"
+	rendition := func(variant, name string) catalogv1.ArtworkRendition {
+		return catalogv1.ArtworkRendition{Variant: variant, Width: 300, Height: 450, URL: s3 + "x/" + variant + "/" + name}
+	}
 	movie := fixtureMovie() // has status.overlay
+	movie.Status.Overlay.Renditions = []catalogv1.ArtworkRendition{rendition("overlay-compact", "300x450-cmpmovie.jpg")}
 	series, episodes := fixtureSeriesAndEpisodes()
 	series.Status.Overlay = nil
+	for i := range series.Status.Artwork {
+		if series.Status.Artwork[i].Type == catalogv1.ImageTypePoster {
+			series.Status.Artwork[i].Renditions = []catalogv1.ArtworkRendition{rendition("compact", "300x450-cmpseries.jpg")}
+		}
+	}
 	webp := fixtureMovie()
-	webp.Name, webp.UID = "stored-as-webp", "66666666-6666-6666-6666-666666666666"
+	webp.Name, webp.UID = "stored-as-webp", webpUID
+	webp.Status.Overlay.Renditions = []catalogv1.ArtworkRendition{rendition("overlay-compact", "300x450-cmpwebp.jpg")}
 	bare := fixtureMovie()
 	bare.Name, bare.UID = "no-twin", "55555555-5555-5555-5555-555555555555"
+	bare.Status.Overlay.Renditions = nil
 	objs := []client.Object{movie, series, webp, bare}
 	for _, e := range episodes {
 		objs = append(objs, e)
 	}
-	compact := map[string]string{
-		"movie/" + string(movie.UID):              "cmp-movie",
-		"series/" + string(series.UID) + "/plain": "cmp-series",
-		"movie/" + string(webp.UID):               "cmp-webp",
-	}
-	if len(episodes) > 0 {
-		compact["episode/"+string(episodes[0].UID)] = "stray"
-	}
-	h := compactHandler(t, compact, map[string]bool{string(webp.UID): true}, objs...)
+	h := compactHandler(t, objs...)
 
 	rec, pairs := compactPosters(t, h)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -136,16 +159,16 @@ func TestCompactPostersPairsThePosterPlexWasHandedWithItsTwin(t *testing.T) {
 	assert.IsIncreasing(t, uids, "in the data service's order, by uid: written as read, never sorted by url")
 
 	movieURL := coverPoster(t, h, "/plex/movies/library/metadata/"+string(movie.UID))
-	assert.Equal(t, movieURL, byCompact["/art/movie/"+string(movie.UID)+"/poster?size=compact&v=cmp-movie"],
+	assert.Equal(t, movieURL, byCompact["/art/movie/"+string(movie.UID)+"/poster?size=compact&v=300x450-cmpmovie.jpg"],
 		"the URL is the one the metadata response carries")
 	assert.Contains(t, movieURL, "v=overlaydigest1", "an overlaid poster is named by its overlay")
 
 	seriesURL := coverPoster(t, h, "/plex/tv/library/metadata/"+string(series.UID))
-	assert.Equal(t, seriesURL, byCompact["/art/series/"+string(series.UID)+"/poster?size=compact&v=cmp-series"])
+	assert.Equal(t, seriesURL, byCompact["/art/series/"+string(series.UID)+"/poster?size=compact&v=300x450-cmpseries.jpg"])
 	assert.NotContains(t, seriesURL, "overlaydigest", "a titled poster no profile selects is named by its original")
 
-	webpURL := coverPoster(t, h, "/plex/movies/library/metadata/"+string(webp.UID))
-	assert.Equal(t, webpURL, byCompact["/art/movie/"+string(webp.UID)+"/poster?size=compact&v=cmp-webp"])
+	webpURL := coverPoster(t, h, "/plex/movies/library/metadata/"+webpUID)
+	assert.Equal(t, webpURL, byCompact["/art/movie/"+webpUID+"/poster?size=compact&v=300x450-cmpwebp.jpg"])
 	assert.Regexp(t, `&nowebp=1$`, webpURL, "a WebP poster's URL asks for it converted, and the list carries that URL")
 
 	assert.NotContains(t, rec.Body.String(), "Skyfall", "no title")
@@ -170,11 +193,26 @@ func TestCompactPostersPairsThePosterPlexWasHandedWithItsTwin(t *testing.T) {
 // or a base that cannot be drawn on) is not listed, since its compact
 // poster alone would show a phone the poster without its rating badge.
 func TestCompactPostersNeverPairsABadgedPosterWithABadgelessTwin(t *testing.T) {
-	movie := fixtureMovie() // has status.overlay
-	h := compactHandler(t, map[string]string{"movie/" + string(movie.UID) + "/plain": "titled-only"}, nil, movie)
+	movie := fixtureMovie() // has status.overlay, which has no compact rendition
+	for i := range movie.Status.Artwork {
+		if movie.Status.Artwork[i].Type == catalogv1.ImageTypePoster {
+			movie.Status.Artwork[i].Renditions = []catalogv1.ArtworkRendition{
+				{Variant: "compact", Width: 300, Height: 450, URL: "https://s3.example/clustarr-artwork/x/compact/300x450-titled.jpg"},
+			}
+		}
+	}
+	h := compactHandler(t, movie)
 	rec, pairs := compactPosters(t, h)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Empty(t, pairs, "%s", rec.Body.String())
+}
+
+// With no public URL the manager puts no renditions in status, so the list
+// pairs nothing: not an error.
+func TestCompactPostersPairsNothingWithoutRenditions(t *testing.T) {
+	rec, pairs := compactPosters(t, compactHandler(t, fixtureMovie()))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Empty(t, pairs)
 }
 
 // With no compact lookup (a ui with no artwork store) or no external URL
@@ -182,7 +220,7 @@ func TestCompactPostersNeverPairsABadgedPosterWithABadgelessTwin(t *testing.T) {
 func TestCompactPostersIsEmptyWithoutALookupOrAnExternalURL(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(fixtureMovie()).Build()
 	index := indexOver(t, c, indexOptions{})
-	always := func(mediakind.Kind, string, bool) (string, bool) { return "d", true }
+	always := func(*pb.ItemPoster) (string, bool) { return "d", true }
 	for name, opts := range map[string]plex.Options{
 		"no lookup":       {ExternalURL: "https://plex.example", Index: index},
 		"no external URL": {Index: index, Compact: always},

@@ -15,12 +15,12 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package ui
+package ui_test
 
 import (
+	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -28,118 +28,79 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
+	"github.com/mediactl/clustarr/ui"
 )
+
+// artEventsFixture is a stream of GET /events/art for movie/u1/poster over a
+// store holding that poster's original and overlay, with put and key helpers.
+type artEventsFixture struct {
+	store events.ObjectStore
+	put   func(name, contentType, body string) events.ObjectInfo
+	key   func(variant string) string
+}
+
+func newArtEventsFixture(t *testing.T) (artEventsFixture, func() (string, string)) {
+	t.Helper()
+	bus := membus.New(nil)
+	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
+	f := artEventsFixture{store: bus.ObjectStore(events.BucketArtwork)}
+	f.key = func(variant string) string {
+		return events.ArtworkKey(commonv1.MediaKindMovie, "u1", string(catalogv1.ImageTypePoster), variant)
+	}
+	f.put = func(variant, contentType, body string) events.ObjectInfo {
+		t.Helper()
+		info, err := f.store.Put(t.Context(), f.key(variant), strings.NewReader(body),
+			events.ObjectMeta{Headers: map[string]string{events.HeaderContentType: contentType}})
+		require.NoError(t, err)
+		return info
+	}
+	f.put(events.ArtworkVariantOriginal, "image/png", "original-1")
+	f.put(events.ArtworkVariantOverlay, "image/png", "overlay-1")
+
+	srv := httptest.NewServer(ui.NewServer(t.Context(), ui.Options{Artwork: f.store}).Handler())
+	t.Cleanup(srv.Close)
+	r := openStream(t, srv, "/events/art?key=movie/u1/poster")
+	return f, func() (string, string) { return readArtEvent(t, r) }
+}
 
 // TestArtEventOnlyForServedDigestChanges: the SSE art event follows the
 // digest /art serves -- the overlay if present, else the original (artwork
-// design §B.8 as amended 2026-10-07, step 4). An original re-Put under an
-// existing overlay serves nothing new and emits nothing; the renderer's
-// overlay Put then emits once; deleting the overlay emits the original's
-// digest, which /art falls back to.
+// design §B.8 as amended 2026-10-07, step 4), read with Info per change. An
+// original re-Put under an existing overlay serves nothing new and emits
+// nothing; the renderer's overlay Put then emits once; deleting the overlay
+// emits the original's digest, which /art falls back to. Each silent change
+// is followed by one that speaks, and the first event read must be that one.
 func TestArtEventOnlyForServedDigestChanges(t *testing.T) {
-	bus := membus.New(nil)
-	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
-	store := bus.ObjectStore(events.BucketArtwork)
-	original := events.ArtworkKey(commonv1.MediaKindMovie, "u1", string(catalogv1.ImageTypePoster), events.ArtworkVariantOriginal)
-	overlay := events.ArtworkKey(commonv1.MediaKindMovie, "u1", string(catalogv1.ImageTypePoster), events.ArtworkVariantOverlay)
-	put := func(name, body string) events.ObjectInfo {
-		t.Helper()
-		info, err := store.Put(t.Context(), name, strings.NewReader(body),
-			events.ObjectMeta{Headers: map[string]string{events.HeaderContentType: "image/png"}})
-		require.NoError(t, err)
-		return info
-	}
-	put(original, "original-1")
-	put(overlay, "overlay-1")
+	f, next := newArtEventsFixture(t)
 
-	s := NewServer(t.Context(), Options{Artwork: store})
-	require.Eventually(t, s.artIndex.Synced, 10*time.Second, 10*time.Millisecond, "the artwork index never synced")
-	ch, cancel := s.artEvents.subscribe()
-	defer cancel()
+	newOriginal := f.put(events.ArtworkVariantOriginal, "image/png", "original-2")
+	newOverlay := f.put(events.ArtworkVariantOverlay, "image/png", "overlay-2")
+	key, v := next()
+	require.Equal(t, "movie/u1/poster", key)
+	require.Equal(t, newOverlay.Digest, v, "the original under an overlay said nothing; the overlay's Put did")
 
-	none := func(why string) {
-		t.Helper()
-		select {
-		case e := <-ch:
-			t.Fatalf("%s, but got %+v", why, e)
-		case <-time.After(500 * time.Millisecond):
-		}
-	}
-	one := func(why string) artEvent {
-		t.Helper()
-		select {
-		case e := <-ch:
-			return e
-		case <-time.After(5 * time.Second):
-			t.Fatalf("no art event: %s", why)
-			return artEvent{}
-		}
-	}
-
-	newOriginal := put(original, "original-2")
-	none("an original re-Put under an overlay changes nothing /art serves")
-
-	newOverlay := put(overlay, "overlay-2")
-	require.Equal(t, artEvent{Key: "movie/u1/poster", V: newOverlay.Digest}, one("the overlay /art serves changed"))
-	none("one change, one event")
-
-	require.NoError(t, store.Delete(t.Context(), overlay))
-	require.Equal(t, artEvent{Key: "movie/u1/poster", V: newOriginal.Digest}, one("the overlay went: /art serves the original"),
-		"the event names the original's digest")
-	none("one change, one event")
+	require.NoError(t, f.store.Delete(t.Context(), f.key(events.ArtworkVariantOverlay)))
+	key, v = next()
+	require.Equal(t, "movie/u1/poster", key)
+	require.Equal(t, newOriginal.Digest, v, "the overlay went: /art serves the original, and the event names its digest")
 }
 
-// A compact twin (the compact-posters design, 2026-11-27) is not what a
-// page of the ui shows: its being stored, redrawn or deleted raises no art
-// event and leaves what the page was last told alone, so the next change of
-// the regular poster is still reported once.
+// A compact twin (the compact-posters design, 2026-11-27) is not what a page
+// of the ui shows: its being stored, redrawn or deleted raises no art event
+// and leaves what the page was last told alone, so the next change of the
+// regular poster is the first event, and reported once.
 func TestACompactObjectRaisesNoArtEvent(t *testing.T) {
-	bus := membus.New(nil)
-	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
-	store := bus.ObjectStore(events.BucketArtwork)
-	key := func(variant string) string {
-		return events.ArtworkKey(commonv1.MediaKindMovie, "u1", string(catalogv1.ImageTypePoster), variant)
-	}
-	put := func(name, body string) events.ObjectInfo {
-		t.Helper()
-		info, err := store.Put(t.Context(), name, strings.NewReader(body),
-			events.ObjectMeta{Headers: map[string]string{events.HeaderContentType: "image/jpeg"}})
-		require.NoError(t, err)
-		return info
-	}
-	put(key(events.ArtworkVariantOriginal), "original-1")
-	put(key(events.ArtworkVariantOverlay), "overlay-1")
-	put(key(events.ArtworkVariantCompact), "compact-1")
+	f, next := newArtEventsFixture(t)
 
-	s := NewServer(t.Context(), Options{Artwork: store})
-	require.Eventually(t, s.artIndex.Synced, 10*time.Second, 10*time.Millisecond, "the artwork index never synced")
-	ch, cancel := s.artEvents.subscribe()
-	defer cancel()
-	none := func(why string) {
-		t.Helper()
-		select {
-		case e := <-ch:
-			t.Fatalf("%s, but got %+v", why, e)
-		case <-time.After(500 * time.Millisecond):
-		}
-	}
+	f.put(events.ArtworkVariantCompact, "image/jpeg", "compact-1")
+	f.put(events.ArtworkVariantCompact, "image/jpeg", "compact-2")
+	f.put(events.ArtworkVariantOverlayCompact, "image/jpeg", "overlay-compact-1")
+	f.put(events.ArtworkVariantOverlayCompact, "image/jpeg", "overlay-compact-2")
+	require.NoError(t, f.store.Delete(t.Context(), f.key(events.ArtworkVariantOverlayCompact)))
+	require.NoError(t, f.store.Delete(t.Context(), f.key(events.ArtworkVariantCompact)))
 
-	put(key(events.ArtworkVariantCompact), "compact-2")
-	none("a compact original redrawn")
-	put(key(events.ArtworkVariantOverlayCompact), "overlay-compact-1")
-	none("a compact overlay stored")
-	put(key(events.ArtworkVariantOverlayCompact), "overlay-compact-2")
-	none("a compact overlay redrawn")
-	require.NoError(t, store.Delete(t.Context(), key(events.ArtworkVariantOverlayCompact)))
-	require.NoError(t, store.Delete(t.Context(), key(events.ArtworkVariantCompact)))
-	none("the compact twins deleted")
-
-	newOverlay := put(key(events.ArtworkVariantOverlay), "overlay-2")
-	select {
-	case e := <-ch:
-		require.Equal(t, artEvent{Key: "movie/u1/poster", V: newOverlay.Digest}, e)
-	case <-time.After(5 * time.Second):
-		t.Fatal("no art event for the regular overlay")
-	}
-	none("one change, one event")
+	newOverlay := f.put(events.ArtworkVariantOverlay, "image/png", "overlay-2")
+	key, v := next()
+	require.Equal(t, "movie/u1/poster", key)
+	require.Equal(t, newOverlay.Digest, v, "the first event is the regular overlay's")
 }

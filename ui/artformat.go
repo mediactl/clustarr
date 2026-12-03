@@ -28,8 +28,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/events"
-	"github.com/mediactl/clustarr/pkg/events/objindex"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
 // webPContentType is what the artwork store records for a WebP object.
@@ -41,13 +39,13 @@ const artJPEGQuality = 92
 
 // convertsWebP reports whether r asks for object e in a format other than
 // the one it is stored in ([cards.ArtNoWebP] on a WebP).
-func convertsWebP(r *http.Request, e objindex.Entry) bool {
-	return e.ContentType == webPContentType && r.URL.Query().Get(cards.ArtNoWebP) != ""
+func convertsWebP(r *http.Request, e events.ObjectInfo) bool {
+	return artContentTypeOf(e) == webPContentType && r.URL.Query().Get(cards.ArtNoWebP) != ""
 }
 
 // artETag is the ETag of the bytes /art answers r with for e: the digest, or
 // for a converted WebP the digest marked, since those bytes are not e's.
-func artETag(r *http.Request, e objindex.Entry) string {
+func artETag(r *http.Request, e events.ObjectInfo) string {
 	if convertsWebP(r, e) {
 		return `"` + e.Digest + `-` + cards.ArtNoWebP + `"`
 	}
@@ -55,13 +53,8 @@ func artETag(r *http.Request, e objindex.Entry) string {
 }
 
 // decodableArt is the WebP b, whose digest is digest, as JPEG, or PNG when
-// it has transparency (a logo), from the cache when converted before. A
-// conversion is cached under its own key, never the object's digest.
-func (s *Server) decodableArt(digest string, b []byte) ([]byte, string, error) {
-	key := cards.ArtNoWebP + "/" + digest
-	if out, ok := s.artCache.get(key); ok {
-		return out, http.DetectContentType(out), nil
-	}
+// it has transparency (a logo). Converted per request and kept nowhere.
+func decodableArt(digest string, b []byte) ([]byte, string, error) {
 	img, err := webp.Decode(bytes.NewReader(b))
 	if err != nil {
 		return nil, "", fmt.Errorf("ui: decode the WebP %s: %w", digest, err)
@@ -77,26 +70,5 @@ func (s *Server) decodableArt(digest string, b []byte) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("ui: encode the WebP %s as %s: %w", digest, contentType, err)
 	}
-	s.artCache.add(key, out.Bytes())
 	return out.Bytes(), contentType, nil
-}
-
-// artContentType is the content type of the object /art serves for (kind,
-// uid, t) as the index holds it, the overlay first as [Server.chooseArt]
-// takes it, "" while the index has not synced or holds neither. The Plex
-// provider reads it to ask /art for a WebP in a format PMS decodes
-// (plex.Options.ArtContentType).
-func (s *Server) artContentType(kind mediakind.Kind, uid string, t string) string {
-	if s.artIndex == nil || !s.artIndex.Synced() {
-		return ""
-	}
-	if overlaid(kind, t) {
-		if e, ok := s.artIndex.Lookup(events.ArtworkKeyOf(string(kind), uid, t, events.ArtworkVariantOverlay)); ok {
-			return e.ContentType
-		}
-	}
-	if e, ok := s.artIndex.Lookup(events.ArtworkKeyOf(string(kind), uid, t, events.ArtworkVariantOriginal)); ok {
-		return e.ContentType
-	}
-	return ""
 }

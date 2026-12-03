@@ -86,12 +86,12 @@ type Options struct {
 	// Nil asks for none.
 	ArtContentType func(kind mediakind.Kind, uid string, t string) string
 
-	// Compact is the digest of the compact twin of a movie's or a series'
-	// poster, false when it has none: the compact overlay when overlaid
-	// (the poster Plex holds is the overlay), else the compact poster. It
-	// is what the pairing list (CompactPostersPath) is built from. Nil
-	// lists nothing.
-	Compact func(kind mediakind.Kind, uid string, overlaid bool) (digest string, ok bool)
+	// Compact is the version of the compact twin of a movie's or a series'
+	// poster, read from the poster's own renditions, false when it has
+	// none: the compact overlay when the poster Plex holds is the overlay,
+	// else the compact poster. It is what the pairing list
+	// (CompactPostersPath) is built from. Nil lists nothing.
+	Compact func(p *pb.ItemPoster) (version string, ok bool)
 
 	// MusicProvider also serves the music and audiobook roots, /plex/music
 	// and /plex/audiobooks (`--plex-music-provider`; 2026-11-10 design

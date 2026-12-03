@@ -297,8 +297,8 @@ func (s *Server) handleLibraryEvents(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	// The SSE art event (artwork design §B.8 as amended 2026-10-07): a
 	// changed cover of an item on the page.
-	art, unsubscribeArt := s.artEvents.subscribe()
-	defer unsubscribeArt()
+	// The stream's own watch of the artwork store, for the tab's kinds.
+	art := s.watchArt(ctx, func(key string) bool { return artOnTab(key, tab) })
 	changed := s.libraryWatch(ctx, tab)
 	recheck := s.opts.LibraryRecheck
 	if recheck <= 0 {
@@ -342,11 +342,6 @@ func (s *Server) handleLibraryEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case e := <-art:
-			// Of the tab's kinds: a cover no card on the page carries swaps
-			// nothing.
-			if !artOnTab(e.Key, tab) {
-				continue
-			}
 			if !writeArtEvent(w, e) {
 				return
 			}

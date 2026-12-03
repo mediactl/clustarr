@@ -162,6 +162,7 @@ var tickers = map[string]periodic{
 	"pkg/records/recordsource/recordsource.go:(*Source).run":                      {Class: classInProcess, Why: "Every recreateCheck reads the records bucket's status to see if it was recreated while the watch is open; bus-connection upkeep."},
 	"ui/library_page.go:(*Server).handleLibraryEvents":                            {Class: classInProcess, Why: "A library tab's open stream asks the data service for its manifest every libraryRecheck (30 s) though no change was seen: a date condition moves with the clock, and a change a broken watch missed is caught up. Changes themselves arrive by Watch."},
 	"ui/lists_page.go:(*Server).streamFragment":                                   {Class: classInProcess, Why: "The Unmatched and Import Lists streams ask the data service for their page again every libraryRecheck (30 s) though no change was seen, and send only what changed: a root folder's or an item's change that moves a folder's hold is caught up. Changes themselves arrive by Watch."},
+	"ui/artevents.go:(*Server).watchArt":                                          {Class: classInProcess, Why: "Opens an SSE stream's own watch of the artwork store again after artWatchRetry (2 s) when the watch ended; art events resume, none are replayed."},
 	"ui/library_page.go:followLibrary":                                            {Class: classInProcess, Why: "Lets a burst of a tab's Watch events settle (librarySettle, 500 ms) before the stream asks for one manifest; a debounce, the changes arrive as events."},
 }
 
