@@ -38,6 +38,8 @@ import (
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	uicli "github.com/mediactl/clustarr/internal/cli/ui"
+	"github.com/mediactl/clustarr/pkg/data/dataserver"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/pkg/events/s3blobs/s3test"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/test/librarytest"
@@ -63,13 +65,21 @@ func TestUIStartsAndServes(t *testing.T) {
 	s3test.Setenv(t) // the object stores' bytes (ADR-0029)
 	t.Setenv("KUBECONFIG", starttest.IdentityKubeconfigs(t, env, []string{"ui"})["ui"])
 	addr := starttest.FreeAddress(t)
+	// The ui reads and writes through the manager's data service alone
+	// (ADR-0028): serve the real one over the envtest's apiserver and its
+	// library store, as the manager does.
+	dc, err := librarytest.NewClient(env.Config, client.Options{Scheme: k8s.MustNewScheme()})
+	if err != nil {
+		t.Fatalf("build the data service's client: %v", err)
+	}
+	dataAddress := datatest.Listen(t, dc, datatest.Options{Namespace: "default"})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	// A verify that fails calls t.Fatalf before the cancel below, which
 	// would leave the ui running and envtest's apiserver unable to stop.
 	t.Cleanup(cancel)
 	root := uicli.NewCommand()
-	root.SetArgs([]string{"--bind-address", addr, "--auth-mode", "anonymous", "--nats-url", natsURL})
+	root.SetArgs([]string{"--bind-address", addr, "--auth-mode", "anonymous", "--nats-url", natsURL, "--data-address", dataAddress, "--namespace", "default"})
 	done := make(chan error, 1)
 	go func() { done <- root.ExecuteContext(ctx) }()
 
@@ -119,8 +129,8 @@ func TestUIStartsAndServes(t *testing.T) {
 //     cannot pass;
 //   - POSTs "unmonitor" and "search now" exactly as the Library page's own
 //     forms do, and asserts the apiserver saw them: spec.monitored flipped
-//     with clustarr-ui owning f:spec.f:monitored and nothing on status (ruling
-//     R2) while catalog still owns the status it wrote, and a Search
+//     with the data service's writer owning f:spec.f:monitored and nothing on
+//     status (ruling R2) while catalog still owns the status it wrote, and a Search
 //     labelled clustarr.io/origin=ui for the Movie.
 //
 // suffix keeps the two ui cases' objects apart.
@@ -269,12 +279,12 @@ func verifyUI(t *testing.T, cfg *rest.Config, addr, suffix string) {
 		}
 		var byUI bool
 		for _, e := range s.ManagedFields {
-			if e.Manager == string(k8s.ManagerUI) {
+			if e.Manager == uiWriter {
 				byUI = true
 			}
 		}
 		if !byUI {
-			t.Errorf("Search %s was not created as %s: managedFields %v", s.Name, k8s.ManagerUI, s.ManagedFields)
+			t.Errorf("Search %s was not created as %s: managedFields %v", s.Name, uiWriter, s.ManagedFields)
 		}
 	}
 	if !found {
@@ -298,30 +308,34 @@ func seedUnmatched(t *testing.T, c client.Client, name, ns string, paths ...stri
 	}
 }
 
+// uiWriter is the field manager a ui action's write arrives as: the ui asks
+// the manager's data service, which writes (ADR-0028).
+const uiWriter = dataserver.FieldManager
+
 // requireUIOwnsOnlySpecLeaf asserts ruling R2 on metadata.managedFields --
 // the one place an over-claim is visible, since pkg/k8s forces ownership and
-// every value assertion keeps passing through one: clustarr-ui has an entry,
-// that entry owns spec.<leaf>, and no clustarr-ui entry is on the status
+// every value assertion keeps passing through one: uiWriter has an entry,
+// that entry owns spec.<leaf>, and no uiWriter entry is on the status
 // subresource or names any status field.
 func requireUIOwnsOnlySpecLeaf(t *testing.T, obj metav1.Object, leaf string) {
 	t.Helper()
 	var ownsLeaf bool
 	for _, e := range obj.GetManagedFields() {
-		if e.Manager != string(k8s.ManagerUI) {
+		if e.Manager != uiWriter {
 			continue
 		}
 		if e.Subresource == "status" {
 			t.Errorf("%s has a managedFields entry on the status subresource; the UI never writes status",
-				k8s.ManagerUI)
+				uiWriter)
 		}
 		var fields map[string]any
 		if e.FieldsV1 != nil {
 			if err := json.Unmarshal(e.FieldsV1.GetRawBytes(), &fields); err != nil {
-				t.Fatalf("decode %s's managedFields: %v", k8s.ManagerUI, err)
+				t.Fatalf("decode %s's managedFields: %v", uiWriter, err)
 			}
 		}
 		if _, ok := fields["f:status"]; ok {
-			t.Errorf("%s owns status fields %v; the UI never writes status", k8s.ManagerUI, fields["f:status"])
+			t.Errorf("%s owns status fields %v; the UI never writes status", uiWriter, fields["f:status"])
 		}
 		if spec, ok := fields["f:spec"].(map[string]any); ok {
 			if _, ok := spec[leaf]; ok {
@@ -331,7 +345,7 @@ func requireUIOwnsOnlySpecLeaf(t *testing.T, obj metav1.Object, leaf string) {
 	}
 	if !ownsLeaf {
 		t.Errorf("no %s managedFields entry owns f:spec.%s: managedFields %v",
-			k8s.ManagerUI, leaf, obj.GetManagedFields())
+			uiWriter, leaf, obj.GetManagedFields())
 	}
 }
 

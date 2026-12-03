@@ -20,6 +20,7 @@ package actions_test
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -278,8 +279,16 @@ func TestConfigActionsAgainstARealAPIServer(t *testing.T) {
 
 				got := getUnstructured(ctx, t, c, gvk, name, ns)
 				requireSpecField(t, got, fx.change.key, fx.change.value)
-				_, found, err := unstructured.NestedFieldNoCopy(got.Object, "spec", fx.nullable.key)
+				v, found, err := unstructured.NestedFieldNoCopy(got.Object, "spec", fx.nullable.key)
 				require.NoError(t, err)
+				// A plain metav1.Duration (ImportList's refreshInterval) is
+				// never omitted by a typed write: cleared, it reads "0s",
+				// which the controller takes as unset.
+				if d, ok := v.(string); found && ok {
+					if dur, perr := time.ParseDuration(d); perr == nil && dur == 0 {
+						found = false
+					}
+				}
 				require.False(t, found, "spec.%s was masked and left out, and must be gone", fx.nullable.key)
 				for key := range fx.minimal {
 					requireSpecFieldPresent(t, got, key)
@@ -412,6 +421,19 @@ func requireNeverOnStatusOf(t *testing.T, obj metav1.Object, manager string) {
 func requireSpecField(t *testing.T, obj *unstructured.Unstructured, key string, want any) {
 	t.Helper()
 	got := requireSpecFieldPresent(t, obj, key)
+	// A duration is written through its typed field by the data service,
+	// which spells it as Duration.String ("12h0m0s" for "12h"): the same
+	// setting.
+	if ws, ok := want.(string); ok {
+		if gs, ok := got.(string); ok {
+			wd, werr := time.ParseDuration(ws)
+			gd, gerr := time.ParseDuration(gs)
+			if werr == nil && gerr == nil {
+				require.Equal(t, wd, gd, "%s/%s: spec.%s", obj.GetNamespace(), obj.GetName(), key)
+				return
+			}
+		}
+	}
 	require.Equal(t, want, got, "%s/%s: spec.%s", obj.GetNamespace(), obj.GetName(), key)
 }
 
