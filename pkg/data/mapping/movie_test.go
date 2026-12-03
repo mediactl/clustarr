@@ -232,3 +232,22 @@ func TestARequestIsTheAnnotationItsControllerReads(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"metadata":{"annotations":{"clustarr.io/refresh-metadata":"1796200000"}}}`, string(patch))
 }
+
+// An item carries its generation and each condition the generation it
+// reports on, so a reader can tell a current condition from one left over
+// from an earlier generation.
+func TestAnItemCarriesItsGenerationAndWhatItsConditionsReportOn(t *testing.T) {
+	m := &catalogv1.Movie{
+		ObjectMeta: metav1.ObjectMeta{Name: "heat", Generation: 3},
+		Status: catalogv1.MovieStatus{Conditions: []metav1.Condition{
+			{Type: catalogv1.MovieConditionMetadataReady, Status: metav1.ConditionTrue, ObservedGeneration: 2},
+		}},
+	}
+	msg := Movies.Message(m)
+	assert.EqualValues(t, 3, msg.GetGeneration())
+	require.Len(t, msg.GetState().GetConditions(), 1)
+	assert.EqualValues(t, 2, msg.GetState().GetConditions()[0].GetObservedGeneration())
+
+	al := &catalogv1.Album{ObjectMeta: metav1.ObjectMeta{Name: "ok-computer", Generation: 5}}
+	assert.EqualValues(t, 5, Albums.Message(al).GetGeneration())
+}

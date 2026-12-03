@@ -2332,6 +2332,9 @@ type Condition struct {
 	Reason             string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 	Message            string                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
 	LastTransitionTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_transition_time,json=lastTransitionTime,proto3" json:"last_transition_time,omitempty"`
+	// observed_generation is the object's generation the condition reports
+	// on: current while it is the object's own.
+	ObservedGeneration int64 `protobuf:"varint,6,opt,name=observed_generation,json=observedGeneration,proto3" json:"observed_generation,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -2399,6 +2402,13 @@ func (x *Condition) GetLastTransitionTime() *timestamppb.Timestamp {
 		return x.LastTransitionTime
 	}
 	return nil
+}
+
+func (x *Condition) GetObservedGeneration() int64 {
+	if x != nil {
+		return x.ObservedGeneration
+	}
+	return 0
 }
 
 // LabelSelector picks objects by their labels: every label of match_labels
@@ -3898,13 +3908,14 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"started_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12=\n" +
 	"\fcompleted_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\x12\x1f\n" +
 	"\voutput_path\x18\x12 \x01(\tR\n" +
-	"outputPath\"\xd5\x01\n" +
+	"outputPath\"\x86\x02\n" +
 	"\tCondition\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x124\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x1c.clustarr.v1.ConditionStatusR\x06status\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x18\n" +
 	"\amessage\x18\x04 \x01(\tR\amessage\x12L\n" +
-	"\x14last_transition_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x12lastTransitionTime\"\xf3\x01\n" +
+	"\x14last_transition_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x12lastTransitionTime\x12/\n" +
+	"\x13observed_generation\x18\x06 \x01(\x03R\x12observedGeneration\"\xf3\x01\n" +
 	"\rLabelSelector\x12N\n" +
 	"\fmatch_labels\x18\x01 \x03(\v2+.clustarr.v1.LabelSelector.MatchLabelsEntryR\vmatchLabels\x12R\n" +
 	"\x11match_expressions\x18\x02 \x03(\v2%.clustarr.v1.LabelSelectorRequirementR\x10matchExpressions\x1a>\n" +

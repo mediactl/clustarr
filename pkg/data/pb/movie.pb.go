@@ -406,7 +406,10 @@ type Movie struct {
 	Version string `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
 	// uid is the Movie's lasting id: what its artwork is kept under. Output
 	// only.
-	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	Uid string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	// generation counts the changes of its settings: a condition that
+	// reports on this generation (its observed_generation) is current.
+	Generation    int64 `protobuf:"varint,53,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -614,6 +617,13 @@ func (x *Movie) GetUid() string {
 		return x.Uid
 	}
 	return ""
+}
+
+func (x *Movie) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 // CollectionRef names the collection a film belongs to.
@@ -1859,7 +1869,7 @@ const file_clustarr_v1_movie_proto_rawDesc = "" +
 	"\vroot_folder\x18\x03 \x01(\tR\n" +
 	"rootFolder\x12S\n" +
 	"\x14minimum_availability\x18\x04 \x01(\x0e2 .clustarr.v1.MinimumAvailabilityR\x13minimumAvailability\x12\"\n" +
-	"\rsearch_on_add\x18\x05 \x01(\bR\vsearchOnAdd\"\xf4\b\n" +
+	"\rsearch_on_add\x18\x05 \x01(\bR\vsearchOnAdd\"\x94\t\n" +
 	"\x05Movie\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\atmdb_id\x18\x02 \x01(\x03R\x06tmdbId\x12!\n" +
@@ -1892,7 +1902,10 @@ const file_clustarr_v1_movie_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
-	"\x03uid\x184 \x01(\tR\x03uidB\f\n" +
+	"\x03uid\x184 \x01(\tR\x03uid\x12\x1e\n" +
+	"\n" +
+	"generation\x185 \x01(\x03R\n" +
+	"generationB\f\n" +
 	"\n" +
 	"_monitoredB\x10\n" +
 	"\x0e_delay_profileB\x14\n" +

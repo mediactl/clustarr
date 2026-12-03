@@ -67,8 +67,10 @@ var (
 	localRefType = reflect.TypeFor[corev1.LocalObjectReference]()
 )
 
-// neverExposed are the JSON names no message carries, wherever they stand:
-// a controller's bookkeeping.
+// neverExposed are the JSON names of a controller's bookkeeping, which a
+// message carries only where it has the field: a status's
+// observedGeneration is none of a page's, a condition's is (the
+// generation it reports on).
 var neverExposed = map[string]bool{"observedGeneration": true}
 
 // enumNames is one registered enum: the numbers of a Go string type's
@@ -566,10 +568,10 @@ func (c *checker) check(t reflect.Type, md protoreflect.MessageDescriptor, path,
 	claimed := map[protoreflect.Name]bool{}
 	for _, f := range goFields(t) {
 		at := path + f.json
-		if neverExposed[f.json] || c.skip[at] {
+		fd := find(fields, f.json, reserved)
+		if (neverExposed[f.json] && fd == nil) || c.skip[at] {
 			continue
 		}
-		fd := find(fields, f.json, reserved)
 		if fd == nil {
 			c.unexposed = append(c.unexposed, at)
 			continue

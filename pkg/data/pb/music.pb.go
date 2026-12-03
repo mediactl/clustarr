@@ -441,7 +441,10 @@ type Artist struct {
 	Version string `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
 	// uid is the item's lasting id: what its artwork is kept under. Output
 	// only.
-	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	Uid string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	// generation counts the changes of its settings: a condition that
+	// reports on this generation (its observed_generation) is current.
+	Generation    int64 `protobuf:"varint,53,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -600,6 +603,13 @@ func (x *Artist) GetUid() string {
 		return x.Uid
 	}
 	return ""
+}
+
+func (x *Artist) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 type ArtistMetadata struct {
@@ -1248,7 +1258,10 @@ type Album struct {
 	Version   string                 `protobuf:"bytes,51,opt,name=version,proto3" json:"version,omitempty"`
 	// uid is the item's lasting id: what its artwork is kept under. Output
 	// only.
-	Uid           string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	Uid string `protobuf:"bytes,52,opt,name=uid,proto3" json:"uid,omitempty"`
+	// generation counts the changes of its settings: a condition that
+	// reports on this generation (its observed_generation) is current.
+	Generation    int64 `protobuf:"varint,53,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1379,6 +1392,13 @@ func (x *Album) GetUid() string {
 		return x.Uid
 	}
 	return ""
+}
+
+func (x *Album) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 type AlbumMetadata struct {
@@ -2827,7 +2847,7 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\x10ArtistAddOptions\x124\n" +
 	"\amonitor\x18\x01 \x01(\x0e2\x1a.clustarr.v1.ArtistMonitorR\amonitor\x121\n" +
 	"\x12search_for_missing\x18\x02 \x01(\bH\x00R\x10searchForMissing\x88\x01\x01B\x15\n" +
-	"\x13_search_for_missing\"\xc3\x06\n" +
+	"\x13_search_for_missing\"\xe3\x06\n" +
 	"\x06Artist\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
 	"\x0fmusic_brainz_id\x18\x02 \x01(\tR\rmusicBrainzId\x12!\n" +
@@ -2850,7 +2870,10 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
-	"\x03uid\x184 \x01(\tR\x03uidB\f\n" +
+	"\x03uid\x184 \x01(\tR\x03uid\x12\x1e\n" +
+	"\n" +
+	"generation\x185 \x01(\x03R\n" +
+	"generationB\f\n" +
 	"\n" +
 	"_monitoredB\x10\n" +
 	"\x0e_delay_profileB\t\n" +
@@ -2925,7 +2948,7 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"durationMs\x12\x1a\n" +
 	"\bexplicit\x18\a \x01(\bR\bexplicit\x125\n" +
 	"\n" +
-	"media_file\x18\x14 \x01(\v2\x16.clustarr.v1.MediaFileR\tmediaFile\"\xef\x04\n" +
+	"media_file\x18\x14 \x01(\v2\x16.clustarr.v1.MediaFileR\tmediaFile\"\x8f\x05\n" +
 	"\x05Album\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06artist\x18\x02 \x01(\tR\x06artist\x12(\n" +
@@ -2942,7 +2965,10 @@ const file_clustarr_v1_music_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aversion\x183 \x01(\tR\aversion\x12\x10\n" +
-	"\x03uid\x184 \x01(\tR\x03uidB\f\n" +
+	"\x03uid\x184 \x01(\tR\x03uid\x12\x1e\n" +
+	"\n" +
+	"generation\x185 \x01(\x03R\n" +
+	"generationB\f\n" +
 	"\n" +
 	"_monitoredB\x11\n" +
 	"\x0f_any_release_okB\r\n" +

@@ -342,6 +342,9 @@ message Condition {
   string reason = 3;
   string message = 4;
   google.protobuf.Timestamp last_transition_time = 5;
+  // observed_generation is the object's generation the condition reports
+  // on: current while it is the object's own.
+  int64 observed_generation = 6;
 }
 
 // MediaKind is a kind of item of the library.
