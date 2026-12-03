@@ -168,7 +168,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"the owed keys, the floors' replay and the dues) and passes every key only when its reckoning falls back "+
 			"(the chart's manager.remediation.start; $CLUSTARR_REMEDIATION_START).")
 	fs.Int64Var(&d.LibraryCacheBytes, "library-cache-bytes", d.LibraryCacheBytes,
-		"Bytes of library objects (their stored JSON) the manager keeps to answer a Get without a read of the "+
+		"Bytes of library objects (their stored JSON, compressed) the manager keeps to answer a Get without a read of the "+
 			"library store, least recently read first out; each kind's change feed keeps it current. 0 keeps none.")
 	fs.DurationVar(&d.AuditPeriod, "audit-period", d.AuditPeriod,
 		"How often the remediation pacer audits every key (at least an hour): the audit-age line is 1.5 periods. "+

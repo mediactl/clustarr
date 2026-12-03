@@ -19,6 +19,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // stored JSON (the ADR-0025 batch, E4): a least-recently-used cache bounded
 // by bytes, in place of informers holding every object decoded. A read
 // decodes what it gets into the caller's object, so no two reads share one.
+// It keeps each body as a zstd frame compressed with its kind's dictionary
+// (codec.go), about a fifth of the stored JSON, and inflates it for each
+// read.
 //
 // It is kept by each kind's change feed: an entry is invalidated when its
 // object is written, and a kind's entries are taken only while its feed is
@@ -36,18 +39,22 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 )
 
-// entryOverhead is what an entry costs beside its body and key: the list
-// element, the map slot and the entry's fields, about.
-const entryOverhead = 96
+// entryOverhead is what an entry costs beside its frames and its key's
+// strings: the entry, its list element and its map slot, measured
+// (TestTheLimitCountsWhatAnEntryCosts: about 320 bytes at 20,000 entries,
+// the map slot the most variable part). It was 96 until 2026-12-02, which
+// counted under a third of what an entry cost.
+const entryOverhead = 352
 
 type key struct{ kind, namespace, name string }
 
 type entry struct {
 	key     key
-	body    []byte
-	managed []byte // the object's ownership records, when the reader keeps them
+	body    []byte // a frame (codec.go)
+	managed []byte // the object's ownership records, when the reader keeps them: a frame too
 	version int64
-	size    int64
+	size    int64 // what the entry counts against the limit
+	raw     int64 // the body's and the ownership records' length inflated
 }
 
 // Ticket is a fill's leave to put what it read: valid while no
@@ -70,8 +77,11 @@ type fill struct {
 type Cache struct {
 	limit int64
 
+	codecs *codecs
+
 	mu    sync.Mutex
 	bytes int64
+	raw   int64
 	ll    *list.List
 	items map[key]*list.Element
 	fills map[key]*fill
@@ -86,10 +96,14 @@ type Cache struct {
 // nothing.
 func New(limit int64) *Cache {
 	metrics.LibraryCacheLimitBytes.WithLabelValues().Set(float64(max(limit, 0)))
-	return &Cache{
+	c := &Cache{
 		limit: limit, ll: list.New(), items: map[key]*list.Element{}, fills: map[key]*fill{},
 		epochs: map[string]uint64{}, armed: map[string]bool{},
 	}
+	if limit > 0 {
+		c.codecs = newCodecs()
+	}
+	return c
 }
 
 // Limit is the cache's bound in bytes.
@@ -143,7 +157,7 @@ func (c *Cache) purgeLocked(kind string) {
 }
 
 // Get is the body and version the cache holds of an object. The body is
-// the cache's own: a reader decodes it and never changes it.
+// inflated for this read: the caller's own.
 func (c *Cache) Get(kind, namespace, name string) (body []byte, version int64, ok bool) {
 	body, _, version, ok = c.GetWith(kind, namespace, name)
 	return body, version, ok
@@ -152,14 +166,32 @@ func (c *Cache) Get(kind, namespace, name string) (body []byte, version int64, o
 // GetWith is Get with the object's ownership records, when its fill kept
 // them (EndWith).
 func (c *Cache) GetWith(kind, namespace, name string) (body, managed []byte, version int64, ok bool) {
+	k := key{kind, namespace, name}
 	c.mu.Lock()
-	e, found := c.items[key{kind, namespace, name}]
+	e, found := c.items[k]
+	var en *entry
 	if found {
 		c.ll.MoveToFront(e)
-		en := e.Value.(*entry)
-		body, managed, version = en.body, en.managed, en.version
+		en = e.Value.(*entry)
 	}
 	c.mu.Unlock()
+	if found {
+		var err error
+		cd := c.codecs.forRead(kind)
+		if body, err = cd.decompress(en.body); err == nil {
+			managed, err = cd.decompress(en.managed)
+		}
+		if err != nil { // never written by this process's codec: drop it, read the store
+			c.mu.Lock()
+			if cur, ok := c.items[k]; ok && cur.Value.(*entry) == en {
+				c.removeLocked(cur)
+				c.gauge()
+			}
+			c.mu.Unlock()
+			body, managed, found = nil, nil, false
+		}
+		version = en.version
+	}
 	if found {
 		metrics.LibraryCacheHits.WithLabelValues(kind).Inc()
 	} else {
@@ -197,6 +229,11 @@ func (c *Cache) EndWith(t Ticket, body, managed []byte, version int64) {
 	if !t.ok {
 		return
 	}
+	raw := int64(len(body) + len(managed))
+	if body != nil { // compressed before the lock: a fill takes tens of microseconds here
+		cd := c.codecs.forFill(t.key.kind, body)
+		body, managed = cd.compress(body), cd.compress(managed)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	f := c.fills[t.key]
@@ -220,8 +257,9 @@ func (c *Cache) EndWith(t Ticket, body, managed []byte, version int64) {
 		}
 		c.removeLocked(e)
 	}
-	c.items[t.key] = c.ll.PushFront(&entry{key: t.key, body: body, managed: managed, version: version, size: size})
+	c.items[t.key] = c.ll.PushFront(&entry{key: t.key, body: body, managed: managed, version: version, size: size, raw: raw})
 	c.bytes += size
+	c.raw += raw
 	for c.bytes > c.limit {
 		c.removeLocked(c.ll.Back())
 	}
@@ -252,6 +290,11 @@ func (c *Cache) removeLocked(e *list.Element) {
 	c.ll.Remove(e)
 	delete(c.items, en.key)
 	c.bytes -= en.size
+	c.raw -= en.raw
 }
 
-func (c *Cache) gauge() { metrics.LibraryCacheBytes.WithLabelValues().Set(float64(c.bytes)) }
+func (c *Cache) gauge() {
+	metrics.LibraryCacheBytes.WithLabelValues().Set(float64(c.bytes))
+	metrics.LibraryCacheRawBytes.WithLabelValues().Set(float64(c.raw))
+	metrics.LibraryCacheEntries.WithLabelValues().Set(float64(len(c.items)))
+}
