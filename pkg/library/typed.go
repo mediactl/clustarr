@@ -148,6 +148,34 @@ var typedColumns = map[string][]TypedColumn{
 	},
 }
 
+// TypedIndex is a composite btree over typed columns, for a page the data
+// service reads in order (a parent's rows, or the whole kind, by a sort
+// column with namespace and name breaking ties, as RowQuery orders). Every
+// column ascends, NULLS LAST, as the query's ORDER BY does; a descending
+// page is not served by it (RowQuery's tie-breakers stay ascending).
+type TypedIndex struct {
+	// Name completes the index's name: <table>_t_<Name>. It must differ from
+	// every column's name.
+	Name    string
+	Columns []string
+}
+
+// typedIndexes are the kinds' composite indexes, beside the single-column
+// ones the columns' Index asks for.
+var typedIndexes = map[string][]TypedIndex{
+	"Album":     {{"artist_release", []string{"artist_ref", "release_date", "namespace", "name"}}},
+	"Book":      {{"title_page", []string{"title", "namespace", "name"}}},
+	"Audiobook": {{"title_page", []string{"title", "namespace", "name"}}},
+	"Issue":     {{"comic_number", []string{"comic_ref", "calculated_number_centis", "namespace", "name"}}},
+	"Episode":   {{"series_order", []string{"series_ref", "season_number", "episode_number", "namespace", "name"}}},
+}
+
+// wantedIndex is an index the registry asks for: its name, the definition
+// whose hash is its comment, and the statement that makes it.
+type wantedIndex struct {
+	name, def, create string
+}
+
 // typedColumn is a registry entry resolved against the kind: the expression
 // the database computes it by and its fingerprint.
 type typedColumn struct {
@@ -177,7 +205,7 @@ var reservedColumns = []string{"namespace", "name", "version", "body", "status",
 // setTyped resolves cols against the kind's structural schema, refusing a
 // column whose path the CRD lacks or whose type does not fit, and points the
 // selectable fields they cover at them (fieldSQL).
-func (s *Schema) setTyped(cols []TypedColumn) error {
+func (s *Schema) setTyped(cols []TypedColumn, indexes []TypedIndex) error {
 	seen := map[string]bool{}
 	typed := make([]typedColumn, 0, len(cols))
 	for _, c := range cols {
@@ -223,7 +251,33 @@ func (s *Schema) setTyped(cols []TypedColumn) error {
 		sum := sha256.Sum256([]byte(string(c.Type) + "|" + expr))
 		typed = append(typed, typedColumn{TypedColumn: c, expr: expr, fingerprint: hex.EncodeToString(sum[:]), selector: selectable})
 	}
+	names := map[string]bool{"namespace": true, "name": true}
+	for _, c := range typed {
+		names[c.Name] = true
+	}
+	taken := map[string]bool{}
+	for _, c := range typed {
+		taken[c.Name] = true
+	}
+	for _, ix := range indexes {
+		fail := func(format string, a ...any) error {
+			return fmt.Errorf("%s: typed index %q: %s", s.GVK.Kind, ix.Name, fmt.Sprintf(format, a...))
+		}
+		if !plainSegment.MatchString(ix.Name) || taken[ix.Name] {
+			return fail("not a usable name, or a column's")
+		}
+		taken[ix.Name] = true
+		if len(ix.Columns) < 2 {
+			return fail("a composite index names two columns or more")
+		}
+		for _, c := range ix.Columns {
+			if !names[c] {
+				return fail("column %q is not a typed column of the kind", c)
+			}
+		}
+	}
 	s.typed = typed
+	s.indexes = indexes
 	for _, c := range typed {
 		if c.selector {
 			s.fieldSQL[c.Path] = c.Name
@@ -378,19 +432,8 @@ func (s *Store) migrateTyped(ctx context.Context, tx *sql.Tx, sch *Schema) error
 		logging.FromContext(ctx).Info("the typed columns of a library table are altered", "table", sch.Table,
 			"dropped", len(clauses)-len(comments), "added", len(comments), "seconds", time.Since(start).Seconds())
 	}
-	for _, c := range sch.typed {
-		var stmt string
-		switch c.Index {
-		case IndexBtree:
-			stmt = `CREATE INDEX IF NOT EXISTS ` + pgx.Identifier{sch.typedIndexName(c.Name)}.Sanitize() + ` ON library.` + sch.Table + ` (` + pgx.Identifier{c.Name}.Sanitize() + `)`
-		case IndexPartial:
-			stmt = `CREATE INDEX IF NOT EXISTS ` + pgx.Identifier{sch.typedIndexName(c.Name)}.Sanitize() + ` ON library.` + sch.Table + ` (` + pgx.Identifier{c.Name}.Sanitize() + `) WHERE ` + pgx.Identifier{c.Name}.Sanitize() + ` IS NOT NULL`
-		default:
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("index %s: %w", sch.typedIndexName(c.Name), err)
-		}
+	if err := s.migrateTypedIndexes(ctx, tx, sch); err != nil {
+		return err
 	}
 	// A selectable field a typed column covers has the column's index now;
 	// its expression index is a second copy to keep up on every write.
@@ -411,4 +454,135 @@ func sortedKeys(m map[string]string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// ledBy is the name of the composite index whose first column is column
+// (when the column's own btree would be a prefix of it, and so is not made),
+// or "".
+func (s *Schema) ledBy(column string) string {
+	c := s.typedByName(column)
+	if c == nil || c.Index != IndexBtree {
+		return ""
+	}
+	for _, ix := range s.indexes {
+		if ix.Columns[0] == column {
+			return s.typedIndexName(ix.Name)
+		}
+	}
+	return ""
+}
+
+func (s *Schema) typedByName(name string) *typedColumn {
+	for i := range s.typed {
+		if s.typed[i].Name == name {
+			return &s.typed[i]
+		}
+	}
+	return nil
+}
+
+// ColumnIndexName is the index that serves an equality on a typed column:
+// the column's own, or the composite index it leads.
+func (s *Schema) ColumnIndexName(column string) string {
+	if led := s.ledBy(column); led != "" {
+		return led
+	}
+	return s.typedIndexName(column)
+}
+
+// wantedIndexes are the indexes the registry asks for: each column's own,
+// then the composite ones.
+func (s *Schema) wantedIndexes() []wantedIndex {
+	on := `library.` + s.Table
+	var out []wantedIndex
+	add := func(name, def, create string) {
+		out = append(out, wantedIndex{name: name, def: def, create: create})
+	}
+	for _, c := range s.typed {
+		if s.ledBy(c.Name) != "" {
+			continue // a composite index led by the column serves what its own would
+		}
+		name := pgIdent(s.typedIndexName(c.Name))
+		switch c.Index {
+		case IndexBtree:
+			add(s.typedIndexName(c.Name), "btree("+c.Name+")",
+				`CREATE INDEX `+name+` ON `+on+` (`+pgIdent(c.Name)+`)`)
+		case IndexPartial:
+			add(s.typedIndexName(c.Name), "btree("+c.Name+") where not null",
+				`CREATE INDEX `+name+` ON `+on+` (`+pgIdent(c.Name)+`) WHERE `+pgIdent(c.Name)+` IS NOT NULL`)
+		}
+	}
+	for _, ix := range s.indexes {
+		cols := make([]string, len(ix.Columns))
+		for i, c := range ix.Columns {
+			cols[i] = pgIdent(c)
+		}
+		name := s.typedIndexName(ix.Name)
+		add(name, "btree("+strings.Join(ix.Columns, ",")+")",
+			`CREATE INDEX `+pgIdent(name)+` ON `+on+` (`+strings.Join(cols, `, `)+`)`)
+	}
+	return out
+}
+
+// migrateTypedIndexes brings the table's typed indexes (every index named
+// <table>_t_*) to the registry's: one the registry no longer names is
+// dropped, one whose definition changed is dropped and made again, a missing
+// one is made. An index's comment holds the hash of its definition, as a
+// column's holds its expression's; an index without one (made before the
+// comment) is made again once.
+func (s *Store) migrateTypedIndexes(ctx context.Context, tx *sql.Tx, sch *Schema) error {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT c.relname, COALESCE(d.description, '')
+		FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+		LEFT JOIN pg_description d ON d.objoid = c.oid AND d.objsubid = 0
+		WHERE i.indrelid = $1::regclass AND c.relname LIKE $2`, "library."+sch.Table, sch.Table+`\_t\_%`)
+	if err != nil {
+		return fmt.Errorf("read the typed indexes: %w", err)
+	}
+	have := map[string]string{}
+	for rows.Next() {
+		var name, comment string
+		if err := rows.Scan(&name, &comment); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		have[name] = comment
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+
+	want := sch.wantedIndexes()
+	wanted := map[string]bool{}
+	for _, w := range want {
+		wanted[w.name] = true
+	}
+	for _, name := range sortedKeys(have) {
+		if !wanted[name] {
+			if _, err := tx.ExecContext(ctx, `DROP INDEX library.`+pgIdent(name)); err != nil {
+				return fmt.Errorf("drop the index %s: %w", name, err)
+			}
+		}
+	}
+	for _, w := range want {
+		sum := sha256.Sum256([]byte(w.def))
+		stamp := typedPrefix + hex.EncodeToString(sum[:])
+		if comment, ok := have[w.name]; ok {
+			if comment == stamp {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DROP INDEX library.`+pgIdent(w.name)); err != nil {
+				return fmt.Errorf("drop the index %s: %w", w.name, err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, w.create); err != nil {
+			return fmt.Errorf("index %s: %w", w.name, err)
+		}
+		if _, err := tx.ExecContext(ctx, `COMMENT ON INDEX library.`+pgIdent(w.name)+` IS '`+stamp+`'`); err != nil {
+			return fmt.Errorf("comment the index %s: %w", w.name, err)
+		}
+	}
+	return nil
 }
