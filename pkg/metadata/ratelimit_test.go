@@ -55,7 +55,7 @@ func TestWaitMarksTheLimitersRefusal(t *testing.T) {
 	lim := rate.NewLimiter(rate.Every(time.Hour), 1)
 	require.NoError(t, metadata.Wait(context.Background(), lim), "the burst admits the first call")
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err := metadata.Wait(ctx, lim)
 	require.ErrorIs(t, err, metadata.ErrLimiterRefused, "the next token is an hour away, past the deadline")
@@ -68,4 +68,41 @@ func TestWaitMarksTheLimitersRefusal(t *testing.T) {
 	err = metadata.Wait(gone, spent)
 	require.ErrorIs(t, err, metadata.ErrLimiterRefused)
 	require.True(t, errors.Is(err, context.Canceled), "the context's own error is kept")
+}
+
+// A call is never admitted to wait into the last MinCallTime of its
+// deadline: a token it would get there buys a request that cannot finish
+// (talos, 2026-12-03, where MusicBrainz's queue admitted album lookups with
+// tenths of a second left and nearly every one timed out). It is refused at
+// once and takes no token, so the next call that can use the token gets it.
+func TestWaitAdmitsNoCallIntoItsLastMinCallTime(t *testing.T) {
+	const every = 300 * time.Millisecond
+	lim := rate.NewLimiter(rate.Every(every), 1)
+	require.True(t, lim.Allow(), "spend the burst: the next token is 300 ms away")
+
+	ctx, cancel := context.WithTimeout(context.Background(), metadata.MinCallTime+every/3)
+	defer cancel()
+	start := time.Now()
+	err := metadata.Wait(ctx, lim)
+	require.ErrorIs(t, err, metadata.ErrLimiterRefused, "admitted, it would start with less than MinCallTime left")
+	require.Less(t, time.Since(start), every/2, "refused at once, not after waiting")
+
+	roomy, cancel2 := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel2()
+	start = time.Now()
+	require.NoError(t, metadata.Wait(roomy, lim))
+	require.Less(t, time.Since(start), every+every/2, "the refused call reserved nothing: this one waits one interval, not two")
+}
+
+// A call with less than MinCallTime left waits for no token, but takes one
+// that is free at once: nothing is queued ahead of it to lose a turn to.
+func TestWaitLetsAShortCallTakeAFreeToken(t *testing.T) {
+	lim := rate.NewLimiter(rate.Every(time.Hour), 1)
+	ctx, cancel := context.WithTimeout(context.Background(), metadata.MinCallTime/2)
+	defer cancel()
+	require.NoError(t, metadata.Wait(ctx, lim), "the burst's token is free")
+
+	err := metadata.Wait(ctx, lim)
+	require.ErrorIs(t, err, metadata.ErrLimiterRefused, "none is free, and there is no time to wait for one")
+	require.Contains(t, err.Error(), "less than")
 }

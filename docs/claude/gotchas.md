@@ -555,6 +555,24 @@ recorded here.
     `tmdb.mapMovie`). Cure (1997) has a US festival premiere and 21 dated
     releases elsewhere: it read `tba`, never available, and was never
     searched, with fourteen more monitored films on talos.
+- **A provider's limiter admitted calls with no time left to make them,
+  and the lookup holds forgot what they were holding.** On 2026-12-03,
+  after the ADR-0029 roll, talos's 6,897 Albums each asked for their
+  release group again: the manager's ReleaseCache lives in memory, and the
+  album lookup only reads the gateway's L2 cache, which the worker's
+  refreshes fill. About 5 lookups a second met MusicBrainz's 1. The
+  limiter (`rate.Limiter.Wait`) admits any call whose turn comes before its
+  deadline, so with the queue always full each admitted call started with
+  tenths of a second left. It timed out on its first attempt, and 10 of
+  some 27,000 album lookups in 80 minutes were answered
+  (`clustarr_metadata_lookups_total`: 23,337 unanswered, 1,796 failed).
+  Each failure re-asked 15-30 s later: `lookuphold` kept 4,096 holds, so
+  the holds of 6,897 failing Albums were evicted before their waits could
+  grow. Two fixes: `metadata.Wait` waits for a token only until
+  `MinCallTime` (2 s) before the deadline (a call with less left takes only
+  a free token), and `lookuphold` keeps 16,384 holds. The same wait,
+  unbounded, is in the subtitle providers, `cardigann`, `plexgrid` and the
+  indexer fetch; torznab paces its own (`WaitTurn`, above).
 - **A failed grab's retry is the whole pipeline again -- a search, a pick,
   a download, an import and the file's work -- and two things had ended it
   with approved releases left** (owner, 2026-11-17: "Shouldn't we exhaust
