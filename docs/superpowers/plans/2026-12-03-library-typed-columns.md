@@ -187,7 +187,7 @@ was approved by the owner (2026-12-03, "Approve all phases").
 | Phase | State | Commits | Notes |
 |---|---|---|---|
 | 0 measure | done | c588619b..88019d3f | design + results |
-| 1 registry + migration | started | | |
+| 1 registry + migration | done, except an idle-machine repeat of the MediaFile write measure | 0a0159c9, and the measurement commit | design "Phase 1, as measured"; MediaFile +140 µs/write on a loaded machine (bar 100) |
 | 3 queries | | | |
 | 2 events | | | |
 | 4 declared kinds | | | |
