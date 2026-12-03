@@ -162,6 +162,10 @@ const (
 	// is markers-worker's.
 	ConsumerCatalogSegmentsPlan = "catalog-segments-plan"
 	ConsumerMarkersAnalyze      = "markers-analyze"
+	// ConsumerNotifyLibrary is the manager's leader-only notifier: the
+	// library events (FilterLibraryEvents) that match a configured rule,
+	// posted to a webhook (app/notify).
+	ConsumerNotifyLibrary = "notify-library"
 )
 
 // Key/value bucket names. NATS bucket names may not contain dots.

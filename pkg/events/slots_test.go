@@ -46,6 +46,7 @@ func TestDefaultConsumersCarryTheirSlots(t *testing.T) {
 		events.ConsumerCatalogSegmentsPlan:  8,
 		events.ConsumerMarkersAnalyze:       1,
 		events.ConsumerCatalogHistory:       512,
+		events.ConsumerNotifyLibrary:        4,
 		events.ConsumerImportScan:           4,
 		events.ConsumerImportList:           2,
 		events.ConsumerImportFile:           4,

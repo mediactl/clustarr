@@ -180,8 +180,9 @@ func TestManagerLinksNoAgentCode(t *testing.T) {
 		regexp.MustCompile(`^app/[a-z]+/status$`),
 		// The control plane's own trees (ADR-0016, ADR-0018, ADR-0019,
 		// ADR-0020), and the data service it serves its data layer on
-		// (ADR-0028).
-		regexp.MustCompile(`^app/(autoscale|remediation|dispatch|intake|maintenance|dataservice)(/.+)?$`),
+		// (ADR-0028), and the notifier, which posts library events to a webhook
+		// from the leader (typed-columns phase 2).
+		regexp.MustCompile(`^app/(autoscale|remediation|dispatch|intake|maintenance|dataservice|notify)(/.+)?$`),
 		// segmentplan, not segmenting (deleted with the fold); grabplan and
 		// searchplan are the item stages' planners, itemread their cache
 		// reads, metadatainputs and metadataset the metadata stage's ask and

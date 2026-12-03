@@ -165,7 +165,7 @@ func TestTaskEventSubjectsListOnlyDispatchedConsumersAndNeverGt(t *testing.T) {
 	}
 	assert.Positive(t, dispatched)
 	for _, name := range []string{
-		events.ConsumerCatalogRSSMatcher, events.ConsumerCatalogHistory, events.ConsumerDLQProjector,
+		events.ConsumerCatalogRSSMatcher, events.ConsumerCatalogHistory, events.ConsumerNotifyLibrary, events.ConsumerDLQProjector,
 		events.ConsumerIntakeCandidate, events.ConsumerIntakeScan, events.ConsumerTaskEvents,
 	} {
 		c, ok := top.Consumer(name)

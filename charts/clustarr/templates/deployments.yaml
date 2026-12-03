@@ -75,6 +75,16 @@ creates those at runtime, owned by the object that asked for them.
 {{- $managerArgs = append $managerArgs (printf "--plex-api-url=%s" (default (printf "http://%s-workers.%s.svc:8080" $plexName .Release.Namespace) $plexUsers.url)) }}
 {{- $managerArgs = append $managerArgs (printf "--plex-server-url=%s" (default (printf "http://%s.%s.svc:32400" $plexName .Release.Namespace) $plexUsers.serverURL)) }}
 {{- end }}
+{{- /* Notifications (the typed-columns design, phase 2): off unless enabled
+       with a Secret named. */}}
+{{- $notify := .Values.manager.notifications }}
+{{- if and $notify.enabled $notify.secretName }}
+{{- $managerArgs = append $managerArgs (printf "--notify-secret=%s" $notify.secretName) }}
+{{- $managerArgs = append $managerArgs (printf "--notify-secret-key=%s" (default "url" $notify.secretKey)) }}
+{{- range $notify.rules }}
+{{- $managerArgs = append $managerArgs (printf "--notify-rule=%s/%s%s" (required "manager.notifications.rules[].kind is required" .kind) (required "manager.notifications.rules[].event is required" .event) (ternary (printf "=%s" (default "" .new)) "" (ne (default "" .new) ""))) }}
+{{- end }}
+{{- end }}
 {{- if or $postsLibrary $reconcilesUsers }}
 {{- $managerArgs = append $managerArgs (printf "--plex-token-secret=%s" (default (dig "plex" "clustarr" "tokenSecret" "plex-token" $plex) $plexLibrary.tokenSecret)) }}
 {{- end }}

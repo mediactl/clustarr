@@ -105,6 +105,7 @@ var Subsystems = []string{
 	"maintenance.objectstores",
 	"manager",
 	"markers",
+	"notify",
 	"onnx",
 	"remediation",
 	"remediation.adopt",

@@ -269,6 +269,9 @@ func Run(ctx context.Context, o Options) error {
 			return fmt.Errorf("manager: add the library relay: %w", err)
 		}
 	}
+	if err := addNotifier(mgr, bus, o); err != nil {
+		return err
+	}
 	if err := mgr.Add(k8s.LeaderOnly(func(ctx context.Context) error {
 		return readwrite.SampleNotifyQueue(ctx, store)
 	})); err != nil {

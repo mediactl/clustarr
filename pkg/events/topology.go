@@ -1145,6 +1145,19 @@ func defaultConsumers() []ConsumerSpec {
 			MaxAckPending: 512 * AutoscaleReplicaCeiling,
 			Slots:         512,
 		},
+		// The manager's notifier (app/notify): library events that match a
+		// rule, one webhook POST each. The backoff is how long a webhook may
+		// stay away before a notice is dead-lettered: 30s, 1m, 5m, 15m and
+		// 1h across six deliveries is about 80 minutes. A POST's own timeout
+		// (10 s) is inside the first deadline.
+		{
+			Name: ConsumerNotifyLibrary, Stream: StreamLibrary,
+			Description: "Library events matching a notification rule, posted to a webhook (leader-only, the manager).",
+			Filters:     []string{FilterLibraryEvents},
+			AckWait:     30 * s, MaxDeliver: 6,
+			BackOff:       []time.Duration{30 * s, 1 * m, 5 * m, 15 * m, 60 * m},
+			MaxAckPending: 64, Slots: 4,
+		},
 		// import (amendment §A1.6). AckWait is 60s on all three, which is
 		// the floor set by terminationGracePeriodSeconds: 60 in
 		// config/manager/import-worker.yaml, and the manifest and this

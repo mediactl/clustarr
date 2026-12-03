@@ -1012,6 +1012,27 @@ manager:
     enabled: true
     url: ""
     serverURL: ""
+  # Notifications (the typed-columns design 2026-12-03, phase 2): the manager's
+  # leader posts the library events that match a rule -- a typed column of a
+  # library object that moved, relayed on clustarr.library.<kind>.<event> --
+  # as a JSON body {kind, namespace, name, event, old, new, version, at} to
+  # the webhook address in the Secret's key (--notify-secret,
+  # --notify-secret-key, --notify-rule). Off unless enabled and a Secret is
+  # named, in this release's namespace; the chart does not create it. A rule
+  # names a kind, an event (pkg/library/typed.go: transcode-phase,
+  # subtitles-phase, download-phase, has-file) and, optionally, the value the
+  # column moved to (empty is any move). A webhook that is away is retried
+  # for about 80 minutes, then the notice is dead-lettered.
+  notifications:
+    enabled: false
+    secretName: ""
+    secretKey: url
+    rules:
+      - {kind: MediaFile, event: transcode-phase, new: Failed}
+      - {kind: Episode, event: download-phase, new: Failed}
+      - {kind: Album, event: download-phase, new: Failed}
+      - {kind: Book, event: download-phase, new: Failed}
+      - {kind: Audiobook, event: download-phase, new: Failed}
   # The memory limit a download engine pod gets when its DownloadClient's
   # spec.resources sets none (--engine-memory-limit-torrent/-usenet); the
   # engine's Go memory limit is 90% of it, and it requests 512Mi (or the limit,

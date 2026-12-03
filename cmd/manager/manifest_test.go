@@ -20,6 +20,7 @@ package main
 import (
 	"context"
 	"io"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -165,4 +166,60 @@ func TestManagerCarriesTheFoldFlags(t *testing.T) {
 			assert.False(t, strings.HasPrefix(a, "--legacy-fold"), "%s's manager passes %s: the cold-turkey revision dropped it", name, a)
 		}
 	}
+}
+
+// TestNotificationsAreOffUntilASecretIsNamed (typed-columns phase 2): the
+// chart renders no --notify-* flag by default, nor when enabled with no
+// Secret; with one it renders the Secret, its key and each rule, and the
+// manager's own command parses them into the notifier's options. A rule with
+// no new value is any move of the column. Falsify by rendering the flags
+// whenever enabled.
+func TestNotificationsAreOffUntilASecretIsNamed(t *testing.T) {
+	parse := func(t *testing.T, args ...string) (manager.Options, []string) {
+		t.Helper()
+		c := renderedContainer(t, installtest.DecodeRendered(t, installtest.RenderChart(t, args...)), "manager")
+		setEnvFrom(t, c, "manager-0")
+		var got manager.Options
+		cmd := manager.NewCommandWith(func(_ context.Context, o manager.Options) error { got = o; return nil })
+		cmd.SetArgs(c.Args)
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		require.NoError(t, cmd.Execute(), "manager %v", c.Args)
+		require.NoError(t, got.Validate())
+		return got, c.Args
+	}
+	for name, args := range map[string][]string{
+		"default":             nil,
+		"enabled, no secret":  {"--set", "manager.notifications.enabled=true"},
+		"secret, not enabled": {"--set", "manager.notifications.secretName=hook"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, rendered := parse(t, args...)
+			for _, a := range rendered {
+				assert.NotContains(t, a, "--notify", "no notification flag")
+			}
+			assert.Empty(t, got.NotifySecret)
+			assert.Empty(t, got.NotifyRules)
+		})
+	}
+	got, _ := parse(t, "--set", "manager.notifications.enabled=true", "--set", "manager.notifications.secretName=hook")
+	assert.Equal(t, "hook", got.NotifySecret)
+	assert.Equal(t, "url", got.NotifySecretKey)
+	assert.Equal(t, []string{
+		"MediaFile/transcode-phase=Failed", "Episode/download-phase=Failed", "Album/download-phase=Failed",
+		"Book/download-phase=Failed", "Audiobook/download-phase=Failed",
+	}, got.NotifyRules)
+
+	got, _ = parse(t, "--set", "manager.notifications.enabled=true", "--set", "manager.notifications.secretName=hook",
+		"--set", "manager.notifications.secretKey=address",
+		"--set-json", `manager.notifications.rules=[{"kind":"Episode","event":"has-file"},{"kind":"MediaFile","event":"subtitles-phase","new":"Satisfied"}]`)
+	assert.Equal(t, "address", got.NotifySecretKey)
+	assert.Equal(t, []string{"Episode/has-file", "MediaFile/subtitles-phase=Satisfied"}, got.NotifyRules)
+
+	// A rule the schema refuses fails the render.
+	cmd := exec.Command(installtest.FindTool(t, "helm"), "template", "clustarr", "charts/clustarr",
+		"--set", "manager.notifications.enabled=true", "--set", "manager.notifications.secretName=hook",
+		"--set-json", `manager.notifications.rules=[{"kind":"Episode","event":"Has File"}]`)
+	cmd.Dir = installtest.RepoRoot(t)
+	require.Error(t, cmd.Run(), "an event name that is not kebab-case must fail the render")
 }
