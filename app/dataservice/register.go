@@ -31,6 +31,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data"
@@ -80,6 +81,18 @@ type Options struct {
 	Namespace string
 }
 
+// RegisterIndexes registers the indexes the Plex provider's lookups read
+// by (pkg/data/lookup) with fi, the manager's: a custom resource's on its
+// cache, a library kind's in the store's index tables (libindex).
+func RegisterIndexes(ctx context.Context, fi client.FieldIndexer) error {
+	for _, i := range lookup.Indexes() {
+		if err := fi.IndexField(ctx, i.Object, i.Name, i.Extract); err != nil {
+			return fmt.Errorf("data service: the lookup index %s of %s: %w", i.Name, i.Kind(), err)
+		}
+	}
+	return nil
+}
+
 // Register adds the data layer and its gRPC service to mgr, over mgr's own
 // client and cache and the library store.
 func Register(mgr ctrl.Manager, store *library.Store, o Options) error {
@@ -94,13 +107,8 @@ func Register(mgr ctrl.Manager, store *library.Store, o Options) error {
 			groups = append(groups, gvk.Group)
 		}
 	}
-	// The Plex provider's lookups read by these (pkg/data/lookup): a
-	// custom resource's on the manager's cache, a library kind's in the
-	// store's index tables (libindex).
-	for _, i := range lookup.Indexes() {
-		if err := mgr.GetFieldIndexer().IndexField(context.Background(), i.Object, i.Name, i.Extract); err != nil {
-			return fmt.Errorf("data service: the lookup index %s of %s: %w", i.Name, i.Kind(), err)
-		}
+	if err := RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
+		return err
 	}
 	layer, err := data.New(data.Options{
 		Client: mgr.GetClient(), Store: store, Informers: mgr.GetCache(), Groups: groups,
