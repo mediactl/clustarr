@@ -1462,9 +1462,13 @@ type FileMarkers struct {
 	// analysis_result is what the file's own analysis came to.
 	AnalysisResult string `protobuf:"bytes,3,opt,name=analysis_result,json=analysisResult,proto3" json:"analysis_result,omitempty"`
 	// message says why the markers could not be asked for.
-	Message       string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Message    string                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	FetchedAt  *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=fetched_at,json=fetchedAt,proto3" json:"fetched_at,omitempty"`
+	AnalyzedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=analyzed_at,json=analyzedAt,proto3" json:"analyzed_at,omitempty"`
+	// analysis_message says why the analysis failed.
+	AnalysisMessage string `protobuf:"bytes,7,opt,name=analysis_message,json=analysisMessage,proto3" json:"analysis_message,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *FileMarkers) Reset() {
@@ -1525,6 +1529,27 @@ func (x *FileMarkers) GetMessage() string {
 	return ""
 }
 
+func (x *FileMarkers) GetFetchedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FetchedAt
+	}
+	return nil
+}
+
+func (x *FileMarkers) GetAnalyzedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AnalyzedAt
+	}
+	return nil
+}
+
+func (x *FileMarkers) GetAnalysisMessage() string {
+	if x != nil {
+		return x.AnalysisMessage
+	}
+	return ""
+}
+
 // Transcode is where a file's transcode stands.
 type Transcode struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
@@ -1554,7 +1579,13 @@ type Transcode struct {
 	// profile_tag is the profile and its hash a swapped-in result was made
 	// by; a block from before phases were written with one reads as
 	// SUCCEEDED.
-	ProfileTag    string `protobuf:"bytes,16,opt,name=profile_tag,json=profileTag,proto3" json:"profile_tag,omitempty"`
+	ProfileTag string `protobuf:"bytes,16,opt,name=profile_tag,json=profileTag,proto3" json:"profile_tag,omitempty"`
+	// planned_at is when the file's transcode was first planned: the order
+	// admission takes waiting files in.
+	PlannedAt *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=planned_at,json=plannedAt,proto3" json:"planned_at,omitempty"`
+	// class is the class of encoder the transcode was sent to ("cpu",
+	// "nvenc", ...).
+	Class         string `protobuf:"bytes,18,opt,name=class,proto3" json:"class,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1701,6 +1732,20 @@ func (x *Transcode) GetProfileTag() string {
 	return ""
 }
 
+func (x *Transcode) GetPlannedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PlannedAt
+	}
+	return nil
+}
+
+func (x *Transcode) GetClass() string {
+	if x != nil {
+		return x.Class
+	}
+	return ""
+}
+
 // MediaFile is one file on the media volume. It is read only: a file
 // comes to be by an import and changes by a transcode.
 type MediaFile struct {
@@ -1745,8 +1790,15 @@ type MediaFile struct {
 	UndecodableVideo string `protobuf:"bytes,24,opt,name=undecodable_video,json=undecodableVideo,proto3" json:"undecodable_video,omitempty"`
 	Transcoded       bool   `protobuf:"varint,25,opt,name=transcoded,proto3" json:"transcoded,omitempty"`
 	Upgradeable      bool   `protobuf:"varint,26,opt,name=upgradeable,proto3" json:"upgradeable,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// uid is the file's lasting id: what its transcode's progress is kept
+	// under.
+	Uid       string                 `protobuf:"bytes,27,opt,name=uid,proto3" json:"uid,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,28,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// probe_hash names the probe the file was last read by; empty until it
+	// is probed.
+	ProbeHash     string `protobuf:"bytes,29,opt,name=probe_hash,json=probeHash,proto3" json:"probe_hash,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MediaFile) Reset() {
@@ -1954,6 +2006,27 @@ func (x *MediaFile) GetUpgradeable() bool {
 	return false
 }
 
+func (x *MediaFile) GetUid() string {
+	if x != nil {
+		return x.Uid
+	}
+	return ""
+}
+
+func (x *MediaFile) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *MediaFile) GetProbeHash() string {
+	if x != nil {
+		return x.ProbeHash
+	}
+	return ""
+}
+
 // Sidecar is one subtitle file beside a media file.
 type Sidecar struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2121,15 +2194,19 @@ func (x *FileSubtitles) GetItems() []*SubtitleItem {
 // SubtitleItem is one language a file wants a subtitle in, and where its
 // search stands.
 type SubtitleItem struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	LangKey       string                 `protobuf:"bytes,1,opt,name=lang_key,json=langKey,proto3" json:"lang_key,omitempty"`
-	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
-	Provider      string                 `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
-	Score         int32                  `protobuf:"varint,4,opt,name=score,proto3" json:"score,omitempty"`
-	ScoreOutOf    int32                  `protobuf:"varint,5,opt,name=score_out_of,json=scoreOutOf,proto3" json:"score_out_of,omitempty"`
-	LastError     string                 `protobuf:"bytes,6,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
-	NextSearchAt  *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=next_search_at,json=nextSearchAt,proto3" json:"next_search_at,omitempty"`
-	DownloadedAt  *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=downloaded_at,json=downloadedAt,proto3" json:"downloaded_at,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	LangKey      string                 `protobuf:"bytes,1,opt,name=lang_key,json=langKey,proto3" json:"lang_key,omitempty"`
+	State        string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	Provider     string                 `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
+	Score        int32                  `protobuf:"varint,4,opt,name=score,proto3" json:"score,omitempty"`
+	ScoreOutOf   int32                  `protobuf:"varint,5,opt,name=score_out_of,json=scoreOutOf,proto3" json:"score_out_of,omitempty"`
+	LastError    string                 `protobuf:"bytes,6,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	NextSearchAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=next_search_at,json=nextSearchAt,proto3" json:"next_search_at,omitempty"`
+	DownloadedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=downloaded_at,json=downloadedAt,proto3" json:"downloaded_at,omitempty"`
+	// dispatched_at is when the language's running fetch was asked;
+	// last_attempt_at when a fetch of it was last tried.
+	DispatchedAt  *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=dispatched_at,json=dispatchedAt,proto3" json:"dispatched_at,omitempty"`
+	LastAttemptAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=last_attempt_at,json=lastAttemptAt,proto3" json:"last_attempt_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2216,6 +2293,20 @@ func (x *SubtitleItem) GetNextSearchAt() *timestamppb.Timestamp {
 func (x *SubtitleItem) GetDownloadedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.DownloadedAt
+	}
+	return nil
+}
+
+func (x *SubtitleItem) GetDispatchedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DispatchedAt
+	}
+	return nil
+}
+
+func (x *SubtitleItem) GetLastAttemptAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastAttemptAt
 	}
 	return nil
 }
@@ -4099,12 +4190,17 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x19\n" +
 	"\bstart_ms\x18\x02 \x01(\x03R\astartMs\x12\x15\n" +
 	"\x06end_ms\x18\x03 \x01(\x03R\x05endMs\x12\x16\n" +
-	"\x06source\x18\x04 \x01(\tR\x06source\"\xa0\x01\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\"\xc3\x02\n" +
 	"\vFileMarkers\x12\x16\n" +
 	"\x06result\x18\x01 \x01(\tR\x06result\x126\n" +
 	"\bsegments\x18\x02 \x03(\v2\x1a.clustarr.v1.MarkerSegmentR\bsegments\x12'\n" +
 	"\x0fanalysis_result\x18\x03 \x01(\tR\x0eanalysisResult\x12\x18\n" +
-	"\amessage\x18\x04 \x01(\tR\amessage\"\xb9\x04\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\x129\n" +
+	"\n" +
+	"fetched_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tfetchedAt\x12;\n" +
+	"\vanalyzed_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"analyzedAt\x12)\n" +
+	"\x10analysis_message\x18\a \x01(\tR\x0fanalysisMessage\"\x8a\x05\n" +
 	"\tTranscode\x121\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x1b.clustarr.v1.TranscodePhaseR\x05phase\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x18\n" +
@@ -4125,7 +4221,10 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x04plan\x18\x0e \x01(\tR\x04plan\x12\x12\n" +
 	"\x04pool\x18\x0f \x01(\tR\x04pool\x12\x1f\n" +
 	"\vprofile_tag\x18\x10 \x01(\tR\n" +
-	"profileTag\"\xe0\a\n" +
+	"profileTag\x129\n" +
+	"\n" +
+	"planned_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\tplannedAt\x12\x14\n" +
+	"\x05class\x18\x12 \x01(\tR\x05class\"\xcc\b\n" +
 	"\tMediaFile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1d\n" +
@@ -4158,7 +4257,12 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\n" +
 	"transcoded\x18\x19 \x01(\bR\n" +
 	"transcoded\x12 \n" +
-	"\vupgradeable\x18\x1a \x01(\bR\vupgradeable\"a\n" +
+	"\vupgradeable\x18\x1a \x01(\bR\vupgradeable\x12\x10\n" +
+	"\x03uid\x18\x1b \x01(\tR\x03uid\x129\n" +
+	"\n" +
+	"created_at\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x1d\n" +
+	"\n" +
+	"probe_hash\x18\x1d \x01(\tR\tprobeHash\"a\n" +
 	"\aSidecar\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x16\n" +
@@ -4172,7 +4276,7 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x06wanted\x18\x05 \x03(\tR\x06wanted\x12\x1d\n" +
 	"\n" +
 	"cutoff_met\x18\x06 \x01(\bR\tcutoffMet\x12/\n" +
-	"\x05items\x18\a \x03(\v2\x19.clustarr.v1.SubtitleItemR\x05items\"\xb5\x02\n" +
+	"\x05items\x18\a \x03(\v2\x19.clustarr.v1.SubtitleItemR\x05items\"\xba\x03\n" +
 	"\fSubtitleItem\x12\x19\n" +
 	"\blang_key\x18\x01 \x01(\tR\alangKey\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +
@@ -4183,7 +4287,10 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\n" +
 	"last_error\x18\x06 \x01(\tR\tlastError\x12@\n" +
 	"\x0enext_search_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\fnextSearchAt\x12?\n" +
-	"\rdownloaded_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\fdownloadedAt\"\x9f\x06\n" +
+	"\rdownloaded_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\fdownloadedAt\x12?\n" +
+	"\rdispatched_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\fdispatchedAt\x12B\n" +
+	"\x0flast_attempt_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\rlastAttemptAt\"\x9f\x06\n" +
 	"\bDownload\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
@@ -4494,57 +4601,63 @@ var file_clustarr_v1_common_proto_depIdxs = []int32{
 	50, // 6: clustarr.v1.SeasonSearchState.finished_at:type_name -> google.protobuf.Timestamp
 	15, // 7: clustarr.v1.SeasonSearchState.seasons:type_name -> clustarr.v1.SeasonSearchProgress
 	17, // 8: clustarr.v1.FileMarkers.segments:type_name -> clustarr.v1.MarkerSegment
-	0,  // 9: clustarr.v1.Transcode.phase:type_name -> clustarr.v1.TranscodePhase
-	50, // 10: clustarr.v1.Transcode.started_at:type_name -> google.protobuf.Timestamp
-	50, // 11: clustarr.v1.Transcode.finished_at:type_name -> google.protobuf.Timestamp
-	50, // 12: clustarr.v1.Transcode.next_attempt_at:type_name -> google.protobuf.Timestamp
-	50, // 13: clustarr.v1.MediaFile.modified_at:type_name -> google.protobuf.Timestamp
-	8,  // 14: clustarr.v1.MediaFile.quality:type_name -> clustarr.v1.Quality
-	12, // 15: clustarr.v1.MediaFile.media_info:type_name -> clustarr.v1.MediaInfo
-	50, // 16: clustarr.v1.MediaFile.probed_at:type_name -> google.protobuf.Timestamp
-	19, // 17: clustarr.v1.MediaFile.transcode:type_name -> clustarr.v1.Transcode
-	32, // 18: clustarr.v1.MediaFile.media:type_name -> clustarr.v1.MediaRef
-	22, // 19: clustarr.v1.MediaFile.subtitles:type_name -> clustarr.v1.FileSubtitles
-	21, // 20: clustarr.v1.MediaFile.sidecars:type_name -> clustarr.v1.Sidecar
-	18, // 21: clustarr.v1.MediaFile.markers:type_name -> clustarr.v1.FileMarkers
-	23, // 22: clustarr.v1.FileSubtitles.items:type_name -> clustarr.v1.SubtitleItem
-	50, // 23: clustarr.v1.SubtitleItem.next_search_at:type_name -> google.protobuf.Timestamp
-	50, // 24: clustarr.v1.SubtitleItem.downloaded_at:type_name -> google.protobuf.Timestamp
-	8,  // 25: clustarr.v1.Download.quality:type_name -> clustarr.v1.Quality
-	1,  // 26: clustarr.v1.Download.phase:type_name -> clustarr.v1.DownloadPhase
-	50, // 27: clustarr.v1.Download.grabbed_at:type_name -> google.protobuf.Timestamp
-	50, // 28: clustarr.v1.Download.started_at:type_name -> google.protobuf.Timestamp
-	50, // 29: clustarr.v1.Download.completed_at:type_name -> google.protobuf.Timestamp
-	45, // 30: clustarr.v1.Download.episodes:type_name -> clustarr.v1.EpisodeNumber
-	46, // 31: clustarr.v1.Download.import:type_name -> clustarr.v1.DownloadImport
-	2,  // 32: clustarr.v1.Condition.status:type_name -> clustarr.v1.ConditionStatus
-	50, // 33: clustarr.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
-	47, // 34: clustarr.v1.LabelSelector.match_labels:type_name -> clustarr.v1.LabelSelector.MatchLabelsEntry
-	27, // 35: clustarr.v1.LabelSelector.match_expressions:type_name -> clustarr.v1.LabelSelectorRequirement
-	48, // 36: clustarr.v1.Resources.limits:type_name -> clustarr.v1.Resources.LimitsEntry
-	49, // 37: clustarr.v1.Resources.requests:type_name -> clustarr.v1.Resources.RequestsEntry
-	51, // 38: clustarr.v1.SeedCriteria.seed_time:type_name -> google.protobuf.Duration
-	51, // 39: clustarr.v1.SeedCriteria.pack_seed_time:type_name -> google.protobuf.Duration
-	51, // 40: clustarr.v1.SeedCriteria.inactive_time:type_name -> google.protobuf.Duration
-	3,  // 41: clustarr.v1.MediaRef.kind:type_name -> clustarr.v1.MediaKind
-	50, // 42: clustarr.v1.ReleaseDate.date:type_name -> google.protobuf.Timestamp
-	50, // 43: clustarr.v1.OverlayEntry.updated_at:type_name -> google.protobuf.Timestamp
-	50, // 44: clustarr.v1.ImageSetStatus.updated_at:type_name -> google.protobuf.Timestamp
-	50, // 45: clustarr.v1.ImageSetStatus.checked_at:type_name -> google.protobuf.Timestamp
-	35, // 46: clustarr.v1.ImageSetStatus.artwork:type_name -> clustarr.v1.ArtworkOverride
-	40, // 47: clustarr.v1.ImageSetStatus.season_artwork:type_name -> clustarr.v1.SeasonArtworkOverride
-	41, // 48: clustarr.v1.ImageSetStatus.sets:type_name -> clustarr.v1.ImageSetSource
-	50, // 49: clustarr.v1.AudioDonor.imported_at:type_name -> google.protobuf.Timestamp
-	43, // 50: clustarr.v1.AudioState.donor:type_name -> clustarr.v1.AudioDonor
-	7,  // 51: clustarr.v1.DownloadImport.phase:type_name -> clustarr.v1.ImportPhase
-	50, // 52: clustarr.v1.DownloadImport.next_attempt_at:type_name -> google.protobuf.Timestamp
-	50, // 53: clustarr.v1.DownloadImport.held_since:type_name -> google.protobuf.Timestamp
-	50, // 54: clustarr.v1.DownloadImport.imported_at:type_name -> google.protobuf.Timestamp
-	55, // [55:55] is the sub-list for method output_type
-	55, // [55:55] is the sub-list for method input_type
-	55, // [55:55] is the sub-list for extension type_name
-	55, // [55:55] is the sub-list for extension extendee
-	0,  // [0:55] is the sub-list for field type_name
+	50, // 9: clustarr.v1.FileMarkers.fetched_at:type_name -> google.protobuf.Timestamp
+	50, // 10: clustarr.v1.FileMarkers.analyzed_at:type_name -> google.protobuf.Timestamp
+	0,  // 11: clustarr.v1.Transcode.phase:type_name -> clustarr.v1.TranscodePhase
+	50, // 12: clustarr.v1.Transcode.started_at:type_name -> google.protobuf.Timestamp
+	50, // 13: clustarr.v1.Transcode.finished_at:type_name -> google.protobuf.Timestamp
+	50, // 14: clustarr.v1.Transcode.next_attempt_at:type_name -> google.protobuf.Timestamp
+	50, // 15: clustarr.v1.Transcode.planned_at:type_name -> google.protobuf.Timestamp
+	50, // 16: clustarr.v1.MediaFile.modified_at:type_name -> google.protobuf.Timestamp
+	8,  // 17: clustarr.v1.MediaFile.quality:type_name -> clustarr.v1.Quality
+	12, // 18: clustarr.v1.MediaFile.media_info:type_name -> clustarr.v1.MediaInfo
+	50, // 19: clustarr.v1.MediaFile.probed_at:type_name -> google.protobuf.Timestamp
+	19, // 20: clustarr.v1.MediaFile.transcode:type_name -> clustarr.v1.Transcode
+	32, // 21: clustarr.v1.MediaFile.media:type_name -> clustarr.v1.MediaRef
+	22, // 22: clustarr.v1.MediaFile.subtitles:type_name -> clustarr.v1.FileSubtitles
+	21, // 23: clustarr.v1.MediaFile.sidecars:type_name -> clustarr.v1.Sidecar
+	18, // 24: clustarr.v1.MediaFile.markers:type_name -> clustarr.v1.FileMarkers
+	50, // 25: clustarr.v1.MediaFile.created_at:type_name -> google.protobuf.Timestamp
+	23, // 26: clustarr.v1.FileSubtitles.items:type_name -> clustarr.v1.SubtitleItem
+	50, // 27: clustarr.v1.SubtitleItem.next_search_at:type_name -> google.protobuf.Timestamp
+	50, // 28: clustarr.v1.SubtitleItem.downloaded_at:type_name -> google.protobuf.Timestamp
+	50, // 29: clustarr.v1.SubtitleItem.dispatched_at:type_name -> google.protobuf.Timestamp
+	50, // 30: clustarr.v1.SubtitleItem.last_attempt_at:type_name -> google.protobuf.Timestamp
+	8,  // 31: clustarr.v1.Download.quality:type_name -> clustarr.v1.Quality
+	1,  // 32: clustarr.v1.Download.phase:type_name -> clustarr.v1.DownloadPhase
+	50, // 33: clustarr.v1.Download.grabbed_at:type_name -> google.protobuf.Timestamp
+	50, // 34: clustarr.v1.Download.started_at:type_name -> google.protobuf.Timestamp
+	50, // 35: clustarr.v1.Download.completed_at:type_name -> google.protobuf.Timestamp
+	45, // 36: clustarr.v1.Download.episodes:type_name -> clustarr.v1.EpisodeNumber
+	46, // 37: clustarr.v1.Download.import:type_name -> clustarr.v1.DownloadImport
+	2,  // 38: clustarr.v1.Condition.status:type_name -> clustarr.v1.ConditionStatus
+	50, // 39: clustarr.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
+	47, // 40: clustarr.v1.LabelSelector.match_labels:type_name -> clustarr.v1.LabelSelector.MatchLabelsEntry
+	27, // 41: clustarr.v1.LabelSelector.match_expressions:type_name -> clustarr.v1.LabelSelectorRequirement
+	48, // 42: clustarr.v1.Resources.limits:type_name -> clustarr.v1.Resources.LimitsEntry
+	49, // 43: clustarr.v1.Resources.requests:type_name -> clustarr.v1.Resources.RequestsEntry
+	51, // 44: clustarr.v1.SeedCriteria.seed_time:type_name -> google.protobuf.Duration
+	51, // 45: clustarr.v1.SeedCriteria.pack_seed_time:type_name -> google.protobuf.Duration
+	51, // 46: clustarr.v1.SeedCriteria.inactive_time:type_name -> google.protobuf.Duration
+	3,  // 47: clustarr.v1.MediaRef.kind:type_name -> clustarr.v1.MediaKind
+	50, // 48: clustarr.v1.ReleaseDate.date:type_name -> google.protobuf.Timestamp
+	50, // 49: clustarr.v1.OverlayEntry.updated_at:type_name -> google.protobuf.Timestamp
+	50, // 50: clustarr.v1.ImageSetStatus.updated_at:type_name -> google.protobuf.Timestamp
+	50, // 51: clustarr.v1.ImageSetStatus.checked_at:type_name -> google.protobuf.Timestamp
+	35, // 52: clustarr.v1.ImageSetStatus.artwork:type_name -> clustarr.v1.ArtworkOverride
+	40, // 53: clustarr.v1.ImageSetStatus.season_artwork:type_name -> clustarr.v1.SeasonArtworkOverride
+	41, // 54: clustarr.v1.ImageSetStatus.sets:type_name -> clustarr.v1.ImageSetSource
+	50, // 55: clustarr.v1.AudioDonor.imported_at:type_name -> google.protobuf.Timestamp
+	43, // 56: clustarr.v1.AudioState.donor:type_name -> clustarr.v1.AudioDonor
+	7,  // 57: clustarr.v1.DownloadImport.phase:type_name -> clustarr.v1.ImportPhase
+	50, // 58: clustarr.v1.DownloadImport.next_attempt_at:type_name -> google.protobuf.Timestamp
+	50, // 59: clustarr.v1.DownloadImport.held_since:type_name -> google.protobuf.Timestamp
+	50, // 60: clustarr.v1.DownloadImport.imported_at:type_name -> google.protobuf.Timestamp
+	61, // [61:61] is the sub-list for method output_type
+	61, // [61:61] is the sub-list for method input_type
+	61, // [61:61] is the sub-list for extension type_name
+	61, // [61:61] is the sub-list for extension extendee
+	0,  // [0:61] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_common_proto_init() }
