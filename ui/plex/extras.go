@@ -25,7 +25,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/trailers"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // PMS asks a custom provider for an item's extras on every refresh --
@@ -175,7 +174,7 @@ func extraIdentity(e Extra) string {
 // empty list (§7.4: "/extras answers an empty list for every music key").
 // own names the movie or the show itself, whose own trailer the list may
 // end with; it is empty for a season, an episode and a music key.
-func extrasPlexIDs(root rootDef, idx *projection.Index, ratingKey string) (ids []string, own trailerOwner, ok bool) {
+func extrasPlexIDs(root rootDef, idx Index, ratingKey string) (ids []string, own trailerOwner, ok bool) {
 	one := func(id string) []string {
 		if id == "" {
 			return nil

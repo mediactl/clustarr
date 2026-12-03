@@ -61,12 +61,12 @@ import (
 	"net/url"
 	"slices"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/inputgroup"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/kbd"
 	"github.com/mediactl/clustarr/ui/components/scrollarea"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // headerFind is the top bar's search (2026-10-01 as the library tab's
@@ -80,7 +80,7 @@ import (
 // the highlight with the arrow keys, opens it with Enter and closes the
 // dropdown with Escape or a click elsewhere; the dropdown is position:
 // fixed, placed under the group by find.js.
-func headerFind(tab projection.Tab) templ.Component {
+func headerFind(tab cards.Tab) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -231,8 +231,8 @@ func headerFind(tab projection.Tab) templ.Component {
 // one of the six media tabs, else the whole library. Collections and Hubs
 // carry a Chrome.Tab of their own for the sidebar, and their "tab" has no
 // find route: the search was dead there (a 404) until 2026-11-17.
-func findTab(tab projection.Tab) projection.Tab {
-	if slices.Contains(projection.Tabs(), tab) {
+func findTab(tab cards.Tab) cards.Tab {
+	if slices.Contains(cards.Tabs(), tab) {
 		return tab
 	}
 	return ""
@@ -251,7 +251,7 @@ type addTarget struct {
 // already typed carried along when there is any. The one list for the top
 // bar's Add New menu and the header search's empty state, so both say the
 // same phrase.
-func addTargets(tab projection.Tab, q string) []addTarget {
+func addTargets(tab cards.Tab, q string) []addTarget {
 	base := "/library/" + string(tab) + "/add"
 	query := ""
 	if q != "" {
@@ -269,14 +269,14 @@ func addTargets(tab projection.Tab, q string) []addTarget {
 		return base
 	}
 	out := []addTarget{{Label: "Add " + addLabel(tab), Href: with("")}}
-	if tab == projection.TabBooks {
+	if tab == cards.TabBooks {
 		out = append(out, addTarget{Label: "Add book", Href: with("kind=book"), Kind: "book"})
 	}
 	return out
 }
 
 // findPath is where headerFind asks: the tab's find, or the library's.
-func findPath(tab projection.Tab) string {
+func findPath(tab cards.Tab) string {
 	if tab == "" {
 		return "/library/find"
 	}
@@ -284,7 +284,7 @@ func findPath(tab projection.Tab) string {
 }
 
 // findScope is what headerFind searches, for its placeholder.
-func findScope(tab projection.Tab) string {
+func findScope(tab cards.Tab) string {
 	if tab == "" {
 		return "Library"
 	}
@@ -293,7 +293,7 @@ func findScope(tab projection.Tab) string {
 
 // findAddPath is the Add page the search's "Add New" scope goes to: the
 // tab's own, or movies' where the page is not a library kind.
-func findAddPath(tab projection.Tab) string {
+func findAddPath(tab cards.Tab) string {
 	if tab == "" {
 		return "/library/movies/add"
 	}
@@ -351,7 +351,7 @@ func findCount(n int) templ.Component {
 // with its poster, title and year -- or, when nothing matches, a line
 // saying so and a link to Add New with the text already typed (one per
 // tab when the whole library was searched) -- plus the count, out of band.
-func LibraryFindResults(tab projection.Tab, q string, items []projection.LibraryItem) templ.Component {
+func LibraryFindResults(tab cards.Tab, q string, items []cards.LibraryItem) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -404,7 +404,7 @@ func LibraryFindResults(tab projection.Tab, q string, items []projection.Library
 				return templ_7745c5c3_Err
 			}
 			if tab == "" {
-				for _, t := range projection.Tabs() {
+				for _, t := range cards.Tabs() {
 					templ_7745c5c3_Err = findAddLinks(t, q).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
@@ -625,7 +625,7 @@ func LibraryFindResults(tab projection.Tab, q string, items []projection.Library
 // text already typed carried along. Rows like the results', but no
 // data-find-ref: the arrow keys move through matches only, Tab reaches
 // these.
-func findAddLinks(tab projection.Tab, q string) templ.Component {
+func findAddLinks(tab cards.Tab, q string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -749,17 +749,17 @@ func findAddAttrs(t addTarget) templ.Attributes {
 
 // findNoun is what the tab's items are called in the dropdown's empty
 // state: "No monitored series match …".
-func findNoun(tab projection.Tab) string {
+func findNoun(tab cards.Tab) string {
 	switch tab {
-	case projection.TabTV, projection.TabAnime:
+	case cards.TabTV, cards.TabAnime:
 		return "series"
-	case projection.TabMusic:
+	case cards.TabMusic:
 		return "artists"
-	case projection.TabBooks:
+	case cards.TabBooks:
 		return "authors"
-	case projection.TabComics:
+	case cards.TabComics:
 		return "comics"
-	case projection.TabAudiobooks:
+	case cards.TabAudiobooks:
 		return "audiobooks"
 	case "":
 		return "titles"

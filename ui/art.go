@@ -30,11 +30,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // validArtKinds is every mediakind.Kind [handleArt] accepts in its
@@ -60,15 +60,15 @@ var validArtKinds = map[mediakind.Kind]bool{
 // {type} path segment -- the CRD's declared ImageType enum
 // (api/catalog/v1alpha1/shared_types.go).
 var validArtTypes = map[string]bool{
-	projection.ImagePoster:     true,
-	projection.ImageFanart:     true,
-	projection.ImageBanner:     true,
-	projection.ImageLogo:       true,
-	projection.ImageClearart:   true,
-	projection.ImageThumb:      true,
-	projection.ImageScreenshot: true,
-	projection.ImageDisc:       true,
-	projection.ImageHeadshot:   true,
+	cards.ImagePoster:     true,
+	cards.ImageFanart:     true,
+	cards.ImageBanner:     true,
+	cards.ImageLogo:       true,
+	cards.ImageClearart:   true,
+	cards.ImageThumb:      true,
+	cards.ImageScreenshot: true,
+	cards.ImageDisc:       true,
+	cards.ImageHeadshot:   true,
 }
 
 // handleArt serves one artwork object from Options.Artwork:
@@ -76,7 +76,7 @@ var validArtTypes = map[string]bool{
 // has written one, falling back to the metadata gateway's original
 // otherwise, both missing answering 404 rather than a broken image
 // (ADR-0011, spec §B.8-§B.9). This is the only route that ever reads the
-// object store: [projection.ArtURL] and ui/detail.go's imageOf build every
+// object store: cards.ArtPath and ui/detail.go's imageOf build every
 // link to here instead of a provider's own URL, so the browser's request
 // always lands on this ui and a metadata provider never sees a Clustarr
 // user's address.

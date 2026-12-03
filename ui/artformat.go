@@ -26,10 +26,10 @@ import (
 
 	"golang.org/x/image/webp"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // webPContentType is what the artwork store records for a WebP object.
@@ -40,16 +40,16 @@ const webPContentType = "image/webp"
 const artJPEGQuality = 92
 
 // convertsWebP reports whether r asks for object e in a format other than
-// the one it is stored in ([projection.ArtNoWebP] on a WebP).
+// the one it is stored in ([cards.ArtNoWebP] on a WebP).
 func convertsWebP(r *http.Request, e objindex.Entry) bool {
-	return e.ContentType == webPContentType && r.URL.Query().Get(projection.ArtNoWebP) != ""
+	return e.ContentType == webPContentType && r.URL.Query().Get(cards.ArtNoWebP) != ""
 }
 
 // artETag is the ETag of the bytes /art answers r with for e: the digest, or
 // for a converted WebP the digest marked, since those bytes are not e's.
 func artETag(r *http.Request, e objindex.Entry) string {
 	if convertsWebP(r, e) {
-		return `"` + e.Digest + `-` + projection.ArtNoWebP + `"`
+		return `"` + e.Digest + `-` + cards.ArtNoWebP + `"`
 	}
 	return `"` + e.Digest + `"`
 }
@@ -58,7 +58,7 @@ func artETag(r *http.Request, e objindex.Entry) string {
 // it has transparency (a logo), from the cache when converted before. A
 // conversion is cached under its own key, never the object's digest.
 func (s *Server) decodableArt(digest string, b []byte) ([]byte, string, error) {
-	key := projection.ArtNoWebP + "/" + digest
+	key := cards.ArtNoWebP + "/" + digest
 	if out, ok := s.artCache.get(key); ok {
 		return out, http.DetectContentType(out), nil
 	}

@@ -26,8 +26,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The page chrome follows Radarr's (design 2026-09-24): a sidebar with
@@ -55,7 +55,7 @@ func TestLayoutHasASidebarAndTheComponentScripts(t *testing.T) {
 		"/dashboard", "/library/collections", "/library/hubs", "/plex/users", "/livetv/channels", "/livetv/guide", "/livetv/sources",
 		"/activity/downloads", "/activity/transcodes", "/activity/subtitles", "/activity/markers", "/unmatched", "/import-lists", "/settings",
 	}
-	for _, tab := range projection.Tabs() {
+	for _, tab := range cards.Tabs() {
 		rows = append(rows, "/library/"+string(tab))
 	}
 	for _, href := range rows {
@@ -74,7 +74,7 @@ func TestLayoutHasASidebarAndTheComponentScripts(t *testing.T) {
 	require.Regexp(t, activeAttr, tagWith(t, sidebarHTML, `href="/unmatched"`), "the current page's row is active")
 	require.NotRegexp(t, activeAttr, tagWith(t, sidebarHTML, `href="/activity/downloads"`))
 	require.NotContains(t, body, `href="/pipeline"`, "the pipeline page is gone (owner, 2026-11-10)")
-	for _, tab := range projection.Tabs() {
+	for _, tab := range cards.Tabs() {
 		// A section page's row swaps the page body and carries the shell's
 		// live parts out of band, so the lit row follows the swap.
 		entry := requireTag(t, sidebarHTML, `href="/library/`+string(tab)+`"`, `data-slot="sidebar-menu-button"`,
@@ -130,7 +130,7 @@ func TestLayoutHasASidebarAndTheComponentScripts(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	dash := rec.Body.String()
 	requireTag(t, dash, `data-nav="add-new"`, `group/button`)
-	for _, tab := range projection.Tabs() {
+	for _, tab := range cards.Tabs() {
 		requireTag(t, dash, `data-nav-add="`+string(tab)+`"`, `href="/library/`+string(tab)+`/add"`, `data-slot="dropdown-menu-item"`)
 	}
 }
@@ -157,7 +157,7 @@ func TestLibraryPageHasSidebarRowsASectionStripAndAJumpBar(t *testing.T) {
 	// under the toolbar; the TV segment is lit.
 	strip := body[strings.Index(body, `data-section-strip`):]
 	strip = strip[:strings.Index(strip, "</nav>")]
-	for _, tab := range projection.Tabs() {
+	for _, tab := range cards.Tabs() {
 		requireTag(t, strip, `href="/library/`+string(tab)+`"`, `data-slot="tabs-trigger"`, `hx-get="/library/`+string(tab)+`"`,
 			`hx-select-oob="#app-nav,#app-tabbar,#header-find"`, `hx-target="#page-body"`)
 	}

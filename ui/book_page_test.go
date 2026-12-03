@@ -28,13 +28,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // bookXCardRef is a library card's reference.
-func bookXCardRef(ns, name string) projection.Ref {
-	return projection.Ref{Namespace: ns, Name: name}
+func bookXCardRef(ns, name string) cards.Ref {
+	return cards.Ref{Namespace: ns, Name: name}
 }
 
 // A book's page (2026-11-10 design §9.3) is the movie page for one book:

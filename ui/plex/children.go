@@ -22,7 +22,6 @@ import (
 	"sort"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // handleChildren answers GET {metadata key}/{ratingKey}/children (spec
@@ -102,7 +101,7 @@ func (h *handler) handleGrandchildren(root rootDef) http.HandlerFunc {
 // the paged listing; a season's own Children block
 // ([buildSeasonChildren]/[buildEpisodeChildren]) is for the unpaged,
 // includeChildren=1 case on GET .../{ratingKey} instead.
-func (h *handler) childrenOf(root rootDef, u urls, idx *projection.Index, ratingKey string) ([]Metadata, bool) {
+func (h *handler) childrenOf(root rootDef, u urls, idx Index, ratingKey string) ([]Metadata, bool) {
 	k, ok := resolveKey(idx, ratingKey)
 	if !ok {
 		return nil, false
@@ -171,7 +170,7 @@ func sortEpisodes(episodes []*pb.Episode) {
 // writePage windows items to p and writes the MediaContainer response,
 // setting the paging response headers alongside the body's own
 // offset/totalSize (spec §D.2).
-func (h *handler) writePage(w http.ResponseWriter, r *http.Request, root rootDef, u urls, idx *projection.Index, items []Metadata, p pageRequest) {
+func (h *handler) writePage(w http.ResponseWriter, r *http.Request, root rootDef, u urls, idx Index, items []Metadata, p pageRequest) {
 	window, total := windowMetadata(items, p)
 	h.writeWindow(w, r, root, u, idx, window, total, p)
 }
@@ -179,7 +178,7 @@ func (h *handler) writePage(w http.ResponseWriter, r *http.Request, root rootDef
 // writeWindow writes one page already windowed to p -- window's items,
 // out of total -- for a listing built lazily per page
 // ([handler.musicGrandchildren]) as for one [writePage] windowed whole.
-func (h *handler) writeWindow(w http.ResponseWriter, r *http.Request, root rootDef, u urls, idx *projection.Index, window []Metadata, total int, p pageRequest) {
+func (h *handler) writeWindow(w http.ResponseWriter, r *http.Request, root rootDef, u urls, idx Index, window []Metadata, total int, p pageRequest) {
 	window = nonNilMetadata(window)
 	// Only the page answered reads its episodes' documents.
 	h.enrichEpisodes(r.Context(), u, window, idx)

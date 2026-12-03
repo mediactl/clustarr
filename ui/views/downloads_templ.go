@@ -63,13 +63,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/card"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/table"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // DownloadView is one Downloads-page row: a grab entry as the projection
@@ -1029,7 +1029,7 @@ func downloadClientCard(c *pb.DownloadClient) templ.Component {
 			Class:   "flex-nowrap items-start",
 			Attributes: templ.Attributes{
 				"data-client":   c.GetId(),
-				"data-protocol": strings.ToLower(projection.Word(c.GetProtocol())),
+				"data-protocol": strings.ToLower(cards.Word(c.GetProtocol())),
 			},
 		}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var41), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
@@ -1145,7 +1145,7 @@ func downloadActionAttrs(r DownloadRow, action, label, vals string) templ.Attrib
 
 // downloadPhaseLabel renders the entry's phase, "unset" for a fresh entry.
 func downloadPhaseLabel(phase pb.DownloadPhase) string {
-	if w := projection.Word(phase); w != "" {
+	if w := cards.Word(phase); w != "" {
 		return w
 	}
 	return "unset"
@@ -1153,7 +1153,7 @@ func downloadPhaseLabel(phase pb.DownloadPhase) string {
 
 // downloadPhaseWord is the entry's phase as the manager writes it, ""
 // for a fresh entry: what a row's data-phase carries.
-func downloadPhaseWord(phase pb.DownloadPhase) string { return projection.Word(phase) }
+func downloadPhaseWord(phase pb.DownloadPhase) string { return cards.Word(phase) }
 
 // failed reports a phase whose row shows its failure.
 func failed(phase pb.DownloadPhase) bool {
@@ -1195,7 +1195,7 @@ func downloadPercent(d DownloadView) int32 {
 
 // downloadImportDetail renders an entry's import summary.
 func downloadImportDetail(imp *pb.DownloadImport) string {
-	state := strings.ToLower(projection.Word(imp.GetPhase()))
+	state := strings.ToLower(cards.Word(imp.GetPhase()))
 	if state == "" {
 		state = "unset"
 	}

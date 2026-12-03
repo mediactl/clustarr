@@ -32,7 +32,6 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui/plex"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // testScheme registers every kind the fixture builders in fixtures_test.go
@@ -45,15 +44,15 @@ func testScheme(t *testing.T) *runtime.Scheme {
 }
 
 // newTestHandler builds a plex.Handler over a fake client seeded with objs,
-// wired to externalURL. h.opts.Index -> projection.BuildIndex over the fake
-// client is the build ui/routes.go memoises (projection.IndexMemo), so a
-// test here exercises the same lookups production does, rebuilt per request.
+// wired to externalURL. Its index is plex.LookupIndex over the data service
+// served over the fake client, so a test here exercises the same lookups
+// production does, one request at a time.
 func newTestHandler(t *testing.T, externalURL string, objs ...client.Object) http.Handler {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
 	return plex.Handler(plex.Options{
 		ExternalURL: externalURL,
-		Index:       indexOver(t, c, projection.IndexOptions{}),
+		Index:       indexOver(t, c, indexOptions{}),
 	})
 }
 

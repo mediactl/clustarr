@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,7 +32,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/plex"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 type compactPair struct {
@@ -47,7 +47,7 @@ func compactHandler(t *testing.T, compact map[string]string, webp map[string]boo
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
 	return plex.Handler(plex.Options{
 		ExternalURL: "https://plex.example:443",
-		Index:       indexOver(t, c, projection.IndexOptions{}),
+		Index:       indexOver(t, c, indexOptions{}),
 		Compact: func(kind mediakind.Kind, uid string, overlaid bool) (string, bool) {
 			key := string(kind) + "/" + uid
 			if !overlaid {
@@ -128,12 +128,12 @@ func TestCompactPostersPairsThePosterPlexWasHandedWithItsTwin(t *testing.T) {
 	assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
 	require.Len(t, pairs, 3, "%s", rec.Body.String())
 	byCompact := map[string]string{}
+	uids := make([]string, len(pairs))
 	for i, p := range pairs {
 		byCompact[p.Compact] = p.URL
-		if i > 0 {
-			assert.Less(t, pairs[i-1].URL, p.URL, "sorted by url")
-		}
+		uids[i] = strings.Split(p.Compact, "/")[3]
 	}
+	assert.IsIncreasing(t, uids, "in the data service's order, by uid: written as read, never sorted by url")
 
 	movieURL := coverPoster(t, h, "/plex/movies/library/metadata/"+string(movie.UID))
 	assert.Equal(t, movieURL, byCompact["/art/movie/"+string(movie.UID)+"/poster?size=compact&v=cmp-movie"],
@@ -181,7 +181,7 @@ func TestCompactPostersNeverPairsABadgedPosterWithABadgelessTwin(t *testing.T) {
 // the list is empty, not an error: the proxy then pairs nothing.
 func TestCompactPostersIsEmptyWithoutALookupOrAnExternalURL(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(fixtureMovie()).Build()
-	index := indexOver(t, c, projection.IndexOptions{})
+	index := indexOver(t, c, indexOptions{})
 	always := func(mediakind.Kind, string, bool) (string, bool) { return "d", true }
 	for name, opts := range map[string]plex.Options{
 		"no lookup":       {ExternalURL: "https://plex.example", Index: index},

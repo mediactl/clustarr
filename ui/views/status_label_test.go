@@ -22,8 +22,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // TestStatusLabelReadsAnUnmonitoredContainerAsUnmonitored: the Status fact
@@ -33,15 +33,15 @@ import (
 // §9.1); a container with missing children reads Missing.
 func TestStatusLabelReadsAnUnmonitoredContainerAsUnmonitored(t *testing.T) {
 	for _, kind := range []mediakind.Kind{mediakind.Artist, mediakind.Author, mediakind.Comic, mediakind.Series} {
-		require.Equal(t, "Unmonitored", statusLabel(projection.LibraryItem{Kind: kind, Monitored: false, Phase: "Unmonitored"}), kind)
-		require.Equal(t, "Unmonitored", statusLabel(projection.LibraryItem{Kind: kind, Monitored: true, Phase: "Ready"}), "%s with nothing wanted", kind)
+		require.Equal(t, "Unmonitored", statusLabel(cards.LibraryItem{Kind: kind, Monitored: false, Phase: "Unmonitored"}), kind)
+		require.Equal(t, "Unmonitored", statusLabel(cards.LibraryItem{Kind: kind, Monitored: true, Phase: "Ready"}), "%s with nothing wanted", kind)
 	}
 	for _, kind := range []mediakind.Kind{mediakind.Artist, mediakind.Author, mediakind.Comic} {
-		require.Equal(t, "Missing", statusLabel(projection.LibraryItem{Kind: kind, Monitored: true, MissingChildren: 2}), kind)
-		require.Equal(t, "Downloaded", statusLabel(projection.LibraryItem{Kind: kind, Monitored: true, HasFile: true}), kind)
+		require.Equal(t, "Missing", statusLabel(cards.LibraryItem{Kind: kind, Monitored: true, MissingChildren: 2}), kind)
+		require.Equal(t, "Downloaded", statusLabel(cards.LibraryItem{Kind: kind, Monitored: true, HasFile: true}), kind)
 	}
 	for _, kind := range []mediakind.Kind{mediakind.Movie, mediakind.Book, mediakind.Audiobook} {
-		require.Equal(t, "Missing", statusLabel(projection.LibraryItem{Kind: kind, Monitored: false, Phase: "Unmonitored"}), kind)
+		require.Equal(t, "Missing", statusLabel(cards.LibraryItem{Kind: kind, Monitored: false, Phase: "Unmonitored"}), kind)
 	}
 }
 
@@ -51,13 +51,13 @@ func TestStatusLabelReadsAnUnmonitoredContainerAsUnmonitored(t *testing.T) {
 func TestCardLabelAndTabWordsForTheSixTabs(t *testing.T) {
 	require.Equal(t, "Björk", cardLabel(Card{Title: "Björk", Kind: mediakind.Artist}))
 	require.Equal(t, "Saga (2012)", cardLabel(Card{Title: "Saga", Year: 2012, Kind: mediakind.Comic}))
-	for tab, want := range map[projection.Tab][3]string{
-		projection.TabMovies:     {"Movies", "movie", "movies"},
-		projection.TabTV:         {"TV", "series", "series"},
-		projection.TabMusic:      {"Music", "artist", "artists"},
-		projection.TabBooks:      {"Books", "author", "authors"},
-		projection.TabComics:     {"Comics", "comic", "comics"},
-		projection.TabAudiobooks: {"Audiobooks", "audiobook", "audiobooks"},
+	for tab, want := range map[cards.Tab][3]string{
+		cards.TabMovies:     {"Movies", "movie", "movies"},
+		cards.TabTV:         {"TV", "series", "series"},
+		cards.TabMusic:      {"Music", "artist", "artists"},
+		cards.TabBooks:      {"Books", "author", "authors"},
+		cards.TabComics:     {"Comics", "comic", "comics"},
+		cards.TabAudiobooks: {"Audiobooks", "audiobook", "audiobooks"},
 	} {
 		require.Equal(t, want[0], tabLabel(tab), tab)
 		require.Equal(t, want[1], addLabel(tab), tab)

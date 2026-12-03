@@ -35,8 +35,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -162,7 +162,7 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 	require.Regexp(t, regexp.MustCompile(`data-filter-count[^>]*title="120 titles"[^>]*>120<`), bar)
 	require.NotContains(t, bar, `data-filter-actions`)
 
-	for _, s := range projection.LibrarySorts(projection.TabMovies) {
+	for _, s := range cards.LibrarySorts(cards.TabMovies) {
 		requireTag(t, bar, `data-sort="`+string(s)+`"`, `data-slot="menubar-item"`, `hx-get="`,
 			`hx-target="#library-page"`, `hx-select="#library-page"`, `hx-swap="outerHTML"`, `hx-push-url="true"`)
 		require.Contains(t, bar, ">"+s.Label()+"<", "the menu prints the sort's label")
@@ -175,7 +175,7 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 	require.Contains(t, year, `href="/library/movies?sort=year"`)
 	require.Contains(t, year, `hx-get="/library/movies?sort=year"`)
 
-	for _, f := range projection.LibraryFilters(projection.TabMovies) {
+	for _, f := range cards.LibraryFilters(cards.TabMovies) {
 		requireTag(t, bar, `data-filter="`+string(f)+`"`, `data-slot="menubar-item"`, `hx-get="`,
 			`hx-target="#library-page"`, `hx-select="#library-page"`, `hx-swap="outerHTML"`, `hx-push-url="true"`)
 		require.Contains(t, bar, ">"+f.Label()+"<", "the menu prints the filter's label")

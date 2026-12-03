@@ -43,7 +43,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/release"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -74,9 +73,9 @@ var monitorNewAllOrNone = []views.AddOption{{Value: "all", Label: "All"}, {Value
 // 2026-09-29-add-new-design.md; the Comics and Audiobooks tabs since the
 // 2026-11-10 design §9.1): the kind it adds, the provider id key its hits
 // carry, the profile media kind, and the kind's own monitor choices.
-var addKinds = map[projection.Tab]views.AddKind{
-	projection.TabMovies: {
-		Tab: projection.TabMovies, Kind: mediakind.Movie, Label: "Movie", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_MOVIE, IDKey: metadata.KeyTMDB,
+var addKinds = map[cards.Tab]views.AddKind{
+	cards.TabMovies: {
+		Tab: cards.TabMovies, Kind: mediakind.Movie, Label: "Movie", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_MOVIE, IDKey: metadata.KeyTMDB,
 		ProfileKind: pb.ProfileMediaKind_PROFILE_MEDIA_KIND_VIDEO,
 		Monitor: []views.AddOption{
 			{Value: "movieOnly", Label: "Movie only"},
@@ -90,11 +89,11 @@ var addKinds = map[projection.Tab]views.AddKind{
 	// Anime offers none, a series under an anime root being anime (anime
 	// library design, 2026-11-25, §5). An anime added on TV is created
 	// standard and moved to the anime root by its classification.
-	projection.TabTV: seriesAddKind(projection.TabTV, "Series",
+	cards.TabTV: seriesAddKind(cards.TabTV, "Series",
 		views.AddOption{Value: "standard", Label: "Standard"}, views.AddOption{Value: "daily", Label: "Daily"}),
-	projection.TabAnime: seriesAddKind(projection.TabAnime, "Anime"),
-	projection.TabMusic: {
-		Tab: projection.TabMusic, Kind: mediakind.Artist, Label: "Artist", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_MUSIC, IDKey: metadata.KeyMBArtist,
+	cards.TabAnime: seriesAddKind(cards.TabAnime, "Anime"),
+	cards.TabMusic: {
+		Tab: cards.TabMusic, Kind: mediakind.Artist, Label: "Artist", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_MUSIC, IDKey: metadata.KeyMBArtist,
 		ProfileKind: pb.ProfileMediaKind_PROFILE_MEDIA_KIND_MUSIC,
 		Monitor: []views.AddOption{
 			{Value: "all", Label: "All albums"},
@@ -108,8 +107,8 @@ var addKinds = map[projection.Tab]views.AddKind{
 		MonitorNew:  []views.AddOption{{Value: "all", Label: "All"}, {Value: "none", Label: "None"}, {Value: "new", Label: "New"}},
 		SearchOnAdd: "Start search for missing",
 	},
-	projection.TabBooks: {
-		Tab: projection.TabBooks, Kind: mediakind.Author, Label: "Author", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_BOOK, IDKey: metadata.KeyOpenLibraryAuthor,
+	cards.TabBooks: {
+		Tab: cards.TabBooks, Kind: mediakind.Author, Label: "Author", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_BOOK, IDKey: metadata.KeyOpenLibraryAuthor,
 		ProfileKind: pb.ProfileMediaKind_PROFILE_MEDIA_KIND_BOOK,
 		Monitor: []views.AddOption{
 			{Value: "all", Label: "All books"},
@@ -129,8 +128,8 @@ var addKinds = map[projection.Tab]views.AddKind{
 	// (metadata.KeyComicVine; extid.KeyMangaDex, which the ui binary never
 	// links -- TestMangaDexHitsAreKeyedAsTheClientKeysThem holds the
 	// spelling).
-	projection.TabComics: {
-		Tab: projection.TabComics, Kind: mediakind.Comic, Label: "Comic", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_COMIC,
+	cards.TabComics: {
+		Tab: cards.TabComics, Kind: mediakind.Comic, Label: "Comic", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_COMIC,
 		IDKey: metadata.KeyComicVine,
 		IDKeys: []views.AddIDKey{
 			{Key: metadata.KeyComicVine, Source: comicSourceComicVine, Label: "ComicVine"},
@@ -147,8 +146,8 @@ var addKinds = map[projection.Tab]views.AddKind{
 		MonitorNew:  monitorNewAllOrNone,
 		SearchOnAdd: "Start search for missing issues",
 	},
-	projection.TabAudiobooks: {
-		Tab: projection.TabAudiobooks, Kind: mediakind.Audiobook, Label: "Audiobook", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_AUDIOBOOK,
+	cards.TabAudiobooks: {
+		Tab: cards.TabAudiobooks, Kind: mediakind.Audiobook, Label: "Audiobook", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_AUDIOBOOK,
 		IDKey: metadata.KeyASIN, ProfileKind: pb.ProfileMediaKind_PROFILE_MEDIA_KIND_AUDIOBOOK,
 		SearchOnAdd: "Start search",
 	},
@@ -159,9 +158,9 @@ var addKinds = map[projection.Tab]views.AddKind{
 // Book -- an Open Library work with no author, its own profile and root
 // folder (2026-11-10 design §9.1, §9.3). A Book has no add options, so
 // its form offers the root, the profile and monitored alone.
-var altAddKinds = map[projection.Tab][]views.AddKind{
-	projection.TabBooks: {{
-		Tab: projection.TabBooks, Kind: mediakind.Book, Label: "Book", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_BOOK, IDKey: metadata.KeyOpenLibraryWork,
+var altAddKinds = map[cards.Tab][]views.AddKind{
+	cards.TabBooks: {{
+		Tab: cards.TabBooks, Kind: mediakind.Book, Label: "Book", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_BOOK, IDKey: metadata.KeyOpenLibraryWork,
 		ProfileKind: pb.ProfileMediaKind_PROFILE_MEDIA_KIND_BOOK, Alternate: true,
 	}},
 }
@@ -200,7 +199,7 @@ type hitPerson struct {
 // alternate its "kind" (a query on a GET, a hidden field on the POST)
 // names.
 func (s *Server) addKind(r *http.Request) (views.AddKind, bool) {
-	tab := projection.Tab(r.PathValue("tab"))
+	tab := cards.Tab(r.PathValue("tab"))
 	k, ok := addKinds[tab]
 	if !ok {
 		return views.AddKind{}, false
@@ -218,7 +217,7 @@ func (s *Server) addKind(r *http.Request) (views.AddKind, bool) {
 
 // tabKinds is every kind a tab's Add New adds, its own first: the page's
 // kind switch when there are two.
-func tabKinds(tab projection.Tab) []views.AddKind {
+func tabKinds(tab cards.Tab) []views.AddKind {
 	k, ok := addKinds[tab]
 	if !ok {
 		return nil
@@ -227,7 +226,7 @@ func tabKinds(tab projection.Tab) []views.AddKind {
 }
 
 // seriesAddKind is Add New for a Series on tab, offering types.
-func seriesAddKind(tab projection.Tab, label string, types ...views.AddOption) views.AddKind {
+func seriesAddKind(tab cards.Tab, label string, types ...views.AddOption) views.AddKind {
 	return views.AddKind{
 		Tab: tab, Kind: mediakind.Series, Label: label, RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_SERIES, IDKey: metadata.KeyTVDB,
 		ProfileKind: pb.ProfileMediaKind_PROFILE_MEDIA_KIND_VIDEO,
@@ -260,7 +259,7 @@ func (s *Server) addChoices(ctx context.Context, k views.AddKind) (roots, profil
 	rootDefs = map[string]views.AddFormDefaults{}
 	for _, rf := range s.rootFoldersOf(ctx, k.RootKind) {
 		// On its tab: a series folder is TV's or Anime's.
-		if projection.OnTab(rf, k.Tab) {
+		if views.OnTab(rf, k.Tab) {
 			v := s.opts.Namespace + "/" + rf.GetId()
 			roots = append(roots, views.AddOption{Value: v, Label: rf.GetId() + " (" + rf.GetPath() + ")"})
 			rootDefs[v] = formDefaults(k, rf.GetDefaults())
@@ -323,9 +322,9 @@ func providerKey(k views.AddKind, source, id string) string {
 	case mediakind.Comic:
 		return source + ":" + id
 	case mediakind.Audiobook:
-		return projection.ProviderIDASIN + ":" + id
+		return cards.ProviderIDASIN + ":" + id
 	case mediakind.Book:
-		return projection.ProviderIDOpenLibrary + ":" + id
+		return cards.ProviderIDOpenLibrary + ":" + id
 	}
 	return id
 }
@@ -563,7 +562,7 @@ func clampMessage(s string) string {
 
 func (s *Server) handleAddCreate(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		if k, ok := addKinds[projection.Tab(r.PathValue("tab"))]; ok {
+		if k, ok := addKinds[cards.Tab(r.PathValue("tab"))]; ok {
 			s.renderAddPage(w, r, k, http.StatusBadRequest, views.AddPageData{ErrorCode: "invalid", Error: "The form could not be read."})
 			return
 		}
@@ -613,7 +612,7 @@ func (s *Server) handleAddCreate(w http.ResponseWriter, r *http.Request) {
 		// and under any other it is one of the types the page offers.
 		// A hand-made POST cannot say otherwise.
 		switch {
-		case rf != nil && projection.AnimeRootOf(rf):
+		case rf != nil && cards.AnimeRootOf(rf):
 			req.SeriesType = seriesTypeAnime
 		case !slices.ContainsFunc(k.SeriesTypes, func(o views.AddOption) bool { return o.Value == req.SeriesType }):
 			s.rejectAdd(w, r, k, fmt.Errorf("%w: a series under %s is %s; an anime is added on the Anime tab, or here as a standard series, which its metadata then moves",
@@ -684,7 +683,7 @@ func (s *Server) checkFolderFree(ctx context.Context, k views.AddKind, req actio
 	if err != nil {
 		return fmt.Errorf("add new: the folder %q could not be checked for an item already in it: %w", folder, err)
 	}
-	holder, ok := projection.FolderHolderOf(others, req.RootFolderRef, rf.GetPath(), folder)
+	holder, ok := cards.FolderHolderOf(others, req.RootFolderRef, rf.GetPath(), folder)
 	if !ok {
 		return nil
 	}
@@ -696,11 +695,11 @@ func (s *Server) checkFolderFree(ctx context.Context, k views.AddKind, req actio
 // folderItems are the items of kind -- an Artist, an Author or an
 // Audiobook -- as folders hold them, but the one of the provider id
 // providerID, which an add of it is.
-func (s *Server) folderItems(ctx context.Context, kind mediakind.Kind, providerID string) ([]projection.FolderItem, error) {
-	var out []projection.FolderItem
+func (s *Server) folderItems(ctx context.Context, kind mediakind.Kind, providerID string) ([]cards.FolderItem, error) {
+	var out []cards.FolderItem
 	add := func(id, provider, root, pin, at string) {
 		if provider != providerID {
-			out = append(out, projection.FolderItem{Name: id, Root: root, Pin: pin, Path: at})
+			out = append(out, cards.FolderItem{Name: id, Root: root, Pin: pin, Path: at})
 		}
 	}
 	switch kind {
@@ -815,7 +814,7 @@ func rootDefaults(req *actions.AddRequest, k views.AddKind, form url.Values, d *
 }
 
 // foldersAddedAs reports whether kind is one a root scan creates from its
-// folder -- an Artist, an Author or an Audiobook (projection.FolderKind) --
+// folder -- an Artist, an Author or an Audiobook (views.FolderKind) --
 // which takes the root's tags when added.
 func foldersAddedAs(kind mediakind.Kind) bool {
 	switch kind {

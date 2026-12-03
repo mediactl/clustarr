@@ -15,7 +15,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package projection
+package views
 
 import (
 	"net/url"
@@ -177,8 +177,8 @@ func (r ChannelRow) OnPlex() bool {
 	return r.Plex != nil && (m == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_MANUAL || m == pb.ChannelPlexMatch_CHANNEL_PLEX_MATCH_AUTOMATIC)
 }
 
-// LiveTVChannels is every channel's row, by number, then provider.
-func LiveTVChannels(in LiveTVInputs) []ChannelRow {
+// ChannelRows is every channel's row, by number, then provider.
+func ChannelRows(in LiveTVInputs) []ChannelRow {
 	providers := map[string]*pb.IptvProvider{}
 	for _, p := range in.Providers {
 		providers[p.GetId()] = p
@@ -362,8 +362,8 @@ type BlockRow struct {
 // expiresSoonWithin is how close an account's expiry is shown in bold.
 const expiresSoonWithin = 7 * 24 * time.Hour
 
-// LiveTVSources is every provider of namespace's row, by name.
-func LiveTVSources(namespace string, providers []*pb.IptvProvider, now time.Time) []SourceRow {
+// SourceRows is every provider of namespace's row, by name.
+func SourceRows(namespace string, providers []*pb.IptvProvider, now time.Time) []SourceRow {
 	rows := make([]SourceRow, 0, len(providers))
 	for _, p := range providers {
 		st := p.GetState()

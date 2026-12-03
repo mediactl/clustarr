@@ -23,10 +23,10 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The dashboard's and the Activity pages' rows (the stateless ui design,
@@ -61,7 +61,7 @@ type TranscodeList struct {
 
 // TranscodeRow is one MediaFile's transcode.
 type TranscodeRow struct {
-	File    projection.Ref
+	File    cards.Ref
 	FileUID string // for the progress read
 	Name    string // the file's base name
 	ItemURL string // the library page of the item it backs
@@ -125,7 +125,7 @@ type ActivityFileList struct {
 
 // ActivityFileRow is one MediaFile's subtitles or markers.
 type ActivityFileRow struct {
-	File    projection.Ref
+	File    cards.Ref
 	Name    string // the file's base name
 	ItemURL string // the library page of the item it backs
 	// State is the row's badge: the subtitles' phase, or the markers'
@@ -142,7 +142,7 @@ type ActivityFileRow struct {
 
 // activityItemURL is the library page of the item a file backs.
 func activityItemURL(ns string, kind pb.MediaKind, name string) string {
-	return "/library/" + ns + "/" + string(projection.KindOf(kind)) + "/" + name
+	return "/library/" + ns + "/" + string(cards.KindOf(kind)) + "/" + name
 }
 
 func momentOf(t *timestamppb.Timestamp) time.Time {
@@ -156,7 +156,7 @@ func momentOf(t *timestamppb.Timestamp) time.Time {
 // (-1) until the page reads it.
 func TranscodeRowOf(ns string, m *pb.TranscodeActivity) TranscodeRow {
 	return TranscodeRow{
-		File:    projection.Ref{Namespace: ns, Name: m.GetFile()},
+		File:    cards.Ref{Namespace: ns, Name: m.GetFile()},
 		FileUID: m.GetFileUid(),
 		Name:    m.GetName(),
 		ItemURL: activityItemURL(ns, m.GetItemKind(), m.GetItem()),
@@ -174,7 +174,7 @@ func TranscodeRowOf(ns string, m *pb.TranscodeActivity) TranscodeRow {
 // ActivityFileRowOf is a file message as a row.
 func ActivityFileRowOf(ns string, m *pb.FileActivity) ActivityFileRow {
 	return ActivityFileRow{
-		File:    projection.Ref{Namespace: ns, Name: m.GetFile()},
+		File:    cards.Ref{Namespace: ns, Name: m.GetFile()},
 		Name:    m.GetName(),
 		ItemURL: activityItemURL(ns, m.GetItemKind(), m.GetItem()),
 		State:   m.GetState(),
@@ -186,7 +186,7 @@ func ActivityFileRowOf(ns string, m *pb.FileActivity) ActivityFileRow {
 
 // DownloadRowOf is a download message as a row.
 func DownloadRowOf(ns string, m *pb.DownloadActivity) DownloadRow {
-	kind := projection.KindOf(m.GetOwnerKind())
+	kind := cards.KindOf(m.GetOwnerKind())
 	return DownloadRow{
 		Owner:     schema.ItemRef{Kind: objectKind(kind), Ref: schema.Ref{Namespace: ns, Name: m.GetOwner(), UID: m.GetOwnerUid()}},
 		OwnerKind: kind,

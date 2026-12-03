@@ -42,7 +42,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/iptv/lineup"
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/ui/views"
 )
 
 var tvKey = types.NamespacedName{Namespace: "media", Name: "acme-tv"}
@@ -152,7 +152,7 @@ func TestChannelsPageListsChannelsByNumberWithTheirResolvedFields(t *testing.T) 
 	assert.Equal(t, []string{"acme-tv-espn", "acme-tv-cnn", "acme-tv-gone", "acme-tv-hbo"}, channelRowIDs(body))
 	assert.Contains(t, body, "ESPN HD")
 	assert.Contains(t, body, "USA: SPORTS")
-	requireTag(t, body, `src="`+projection.LogoPath(projection.ProviderKey(tvKey), "https://epg.example/espn.png")+`"`, "data-logo")
+	requireTag(t, body, `src="`+views.LogoPath(views.ProviderKey(tvKey), "https://epg.example/espn.png")+`"`, "data-logo")
 	espn := body[strings.Index(body, `id="channel-acme-tv-espn"`):strings.Index(body, `id="channel-acme-tv-cnn"`)]
 	assert.Contains(t, espn, "US-ESPN")
 	assert.Contains(t, espn, "1001+")

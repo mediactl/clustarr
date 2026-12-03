@@ -33,7 +33,7 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/ui/views"
 )
 
 // guideFrom is the guide index's first day; tvNow (19:10) puts now - 30
@@ -131,7 +131,7 @@ func TestGuidePageDrawsTheTilesAroundNow(t *testing.T) {
 	rows := regexp.MustCompile(`data-guide-channel="([0-9.]+)"`).FindAllStringSubmatch(body, -1)
 	require.Len(t, rows, 2)
 	assert.Equal(t, []string{"1001", "1002"}, []string{rows[0][1], rows[1][1]})
-	requireTag(t, body, `src="`+projection.LogoPath(projection.ProviderKey(tvKey), "https://epg.example/espn.png")+`"`)
+	requireTag(t, body, `src="`+views.LogoPath(views.ProviderKey(tvKey), "https://epg.example/espn.png")+`"`)
 	requireTag(t, body, `id="guide-now"`)
 
 	// The filter redraws the guide alone, never its own form (2026-11-17):

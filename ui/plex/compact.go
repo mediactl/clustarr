@@ -22,11 +22,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"sort"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // CompactPostersPath is the pairing list's path under the ui: outside /art,
@@ -48,21 +47,27 @@ type compactPair struct {
 
 // handleCompactPosters answers the pairing list: for every movie and series
 // that has a compact rendition (Options.Compact), the regular poster's URL
-// and the twin's path. The proxy in the Plex pod reads it about once a
+// and the twin's path, in the data service's order (by uid). The proxy in the Plex pod reads it about once a
 // minute to answer a small poster request with the twin; it sends the ETag
 // back, and an unchanged list is a 304.
 //
 // The URL is built by the code that builds an item's coverPoster
 // (artworkFor.url), so the two cannot drift: a poster whose URL is not what
 // Plex was handed would simply never pair. The list carries no title and
-// no name, and is sorted, so the same library is the same bytes.
+// no name, and the service's order is fixed, so the same library is the
+// same bytes.
 func (h *handler) handleCompactPosters(w http.ResponseWriter, r *http.Request) {
-	pairs := []compactPair{}
+	// The body is written as the posters are read, a page at a time, in the
+	// service's order (by uid): the list is the response, never a
+	// collection held to be sorted. The proxy that reads it keeps a map by
+	// URL, so no order is part of what it is told.
+	body := []byte(`{"posters":[`)
 	if h.opts.Compact != nil && h.opts.ExternalURL != "" {
 		idx, ok := h.index(w, r)
 		if !ok {
 			return
 		}
+		first := true
 		add := func(af artworkFor) {
 			// Like with like: the overlay Plex holds pairs with the
 			// compact overlay alone. Its compact poster would show a
@@ -71,31 +76,33 @@ func (h *handler) handleCompactPosters(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			u, ok := af.url(h.opts.ExternalURL, projection.ImagePoster)
+			u, ok := af.url(h.opts.ExternalURL, cards.ImagePoster)
 			if !ok {
 				return
 			}
-			pairs = append(pairs, compactPair{
+			pair, err := json.Marshal(compactPair{
 				URL:     u,
-				Compact: "/art/" + string(af.kind) + "/" + af.uid + "/" + projection.ImagePoster + "?size=compact&v=" + digest,
+				Compact: "/art/" + string(af.kind) + "/" + af.uid + "/" + cards.ImagePoster + "?size=compact&v=" + digest,
 			})
+			if err != nil {
+				fail(err)
+			}
+			if !first {
+				body = append(body, ',')
+			}
+			first = false
+			body = append(body, pair...)
 		}
-		for _, m := range idx.Movies() {
-			add(artworkFor{kind: mediakind.Movie, uid: m.GetUid(), artwork: m.GetState().GetArtwork(), overlay: m.GetState().GetOverlay(), contentType: h.opts.ArtContentType})
-		}
-		for _, s := range idx.AllSeries() {
-			add(artworkFor{kind: mediakind.Series, uid: s.GetUid(), artwork: s.GetState().GetArtwork(), overlay: s.GetState().GetOverlay(), contentType: h.opts.ArtContentType})
-		}
-		sort.Slice(pairs, func(i, j int) bool { return pairs[i].URL < pairs[j].URL })
+		idx.EachPoster(func(p *pb.ItemPoster) {
+			switch p.GetKind() {
+			case pb.MediaKind_MEDIA_KIND_MOVIE:
+				add(artworkFor{kind: mediakind.Movie, uid: p.GetUid(), artwork: p.GetArtwork(), overlay: p.GetOverlay(), contentType: h.opts.ArtContentType})
+			case pb.MediaKind_MEDIA_KIND_SERIES:
+				add(artworkFor{kind: mediakind.Series, uid: p.GetUid(), artwork: p.GetArtwork(), overlay: p.GetOverlay(), contentType: h.opts.ArtContentType})
+			}
+		})
 	}
-	body, err := json.Marshal(struct {
-		Posters []compactPair `json:"posters"`
-	}{pairs})
-	if err != nil {
-		logging.FromContext(r.Context()).Error("plex: encode the compact posters list", "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to encode the list")
-		return
-	}
+	body = append(body, "]}"...)
 	sum := sha256.Sum256(body)
 	etag := `"` + hex.EncodeToString(sum[:]) + `"`
 	w.Header().Set("ETag", etag)

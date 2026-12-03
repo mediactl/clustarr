@@ -24,9 +24,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // What a page reads of the manager's data service (ADR-0028,
@@ -34,11 +34,11 @@ import (
 // resource from a cache of the cluster. The pages move here one at a time.
 
 // enum is a value of one of the service's enums.
-type enum = projection.Enum
+type enum = cards.Enum
 
 // word is an enum's value as the pages and the library's objects name it
-// (projection.Word).
-func word(e enum) string { return projection.Word(e) }
+// (cards.Word).
+func word(e enum) string { return cards.Word(e) }
 
 // camel is an enum's value as a setting written in lower camel case names
 // it ("yesAndRightToLeft").

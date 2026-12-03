@@ -26,10 +26,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -63,7 +63,7 @@ func (s *Server) handleAuthorXPage(w http.ResponseWriter, r *http.Request) {
 // authorXPage builds the author's page: the item page's details (the
 // photo, path, overview, genres, neighbours and the Edit dialog's profiles,
 // itemDetail's), the Author's own dates, links and counts, and its books.
-func (s *Server) authorXPage(ctx context.Context, item projection.LibraryItem, nb around) views.AuthorXView {
+func (s *Server) authorXPage(ctx context.Context, item cards.LibraryItem, nb around) views.AuthorXView {
 	v := views.AuthorXView{Detail: s.itemDetail(ctx, item, nb)}
 	if a, ok := s.getAuthor(ctx, item.Ref.Name); ok {
 		st := a.GetState()

@@ -29,7 +29,6 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/ui/plex"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The music fixtures (design §7): a fictional artist with two albums, one
@@ -285,7 +284,7 @@ func newMusicHandler(t *testing.T, externalURL string, objs ...client.Object) ht
 	return plex.Handler(plex.Options{
 		ExternalURL:   externalURL,
 		MusicProvider: true,
-		Index:         indexOver(t, c, projection.IndexOptions{Music: true}),
+		Index:         indexOver(t, c, indexOptions{Music: true}),
 	})
 }
 

@@ -233,3 +233,38 @@ match by name, audiobooks with no author). The work:
 - **The ui**: `ui/plex` reads an `Index` interface of the same methods, implemented
   per request over the service; `ui/mirror` and `ui/projection` are deleted, their last
   aliases replaced by `pkg/data/cards` at their call sites.
+
+### Phase 4, as built (2026-12-03)
+
+- **The service** (`LookupService`, `pkg/data/lookup`, pushed first): every read by an
+  index registered at the manager's start; the title keys are `pkg/plex/titles`.
+- **The provider**: `ui/plex` reads an `Index` interface (`ui/plex/index.go`) built per
+  request over `LookupService` (`LookupIndex`); nothing is kept between requests. It has
+  no whole-library method: title matches ask `MatchTitle` and rank the candidates by
+  year as before; collections `ListCollection`; synthetic authors
+  `ListUnlinkedAudiobooks`; the compact posters `ListPosters`, written as read, in the
+  service's uid order (cluster-plex keys them by URL, so the order is no contract). A
+  lookup the service could not answer is a 500, never a "not found" Plex would take for
+  a deletion (`recoverLookups`; a failure on an enrichment goroutine is carried back to
+  the request's).
+- **Deleted**: `ui/mirror`, `ui/projection`, `Options.Mirror`, the Plex index memo.
+  Readiness is the data service's connection (`Options.DataReady`). The projection's
+  per-message helpers live in `ui/views`; its engine in `pkg/data/cards`.
+- **Guard**: `test/guards`' `TestTheUIHoldsNoCopyOfTheLibrary` (cmd/ui's graph links no
+  mirror or projection, and neither package exists).
+
+### Phase 5: the owner's rulings (2026-12-03)
+
+- **The public artwork host is `s3.appkins.io`** (`objectStorage.publicURL`): pages
+  and Plex link a stored image's rendition there; `/art` stays only as a redirect to
+  it (and, where an image has no rendition yet, a read of the blob per request, kept
+  nowhere).
+- **Live TV playlists and guides are batched into native PostgreSQL by the Live TV
+  executor** (owner: "batch it and possibly store it in native postgresql. This would
+  allow us to have greater flexibility and not need to pull every entry every time.
+  This would be done in the live tv executor, but we could add an rpc service to get
+  paged views of the live tv guide over grpc client afterwards"). The executor already
+  parses them; it writes them as rows when a source's digest moves, and a gRPC service
+  answers paged views (a playlist's page, the guide's window of channels and hours).
+  The ui then reads pages, and `liveTVStore` (which decoded the 16 MB playlist in the
+  ui) is deleted. The manager does no parsing (its rule: no heavy work in the manager).

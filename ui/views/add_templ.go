@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/components/alert"
@@ -30,7 +31,6 @@ import (
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/togglegroup"
 	"github.com/mediactl/clustarr/ui/components/utils"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // AddOption is one choice of an Add New select.
@@ -45,7 +45,7 @@ type AddIDKey struct {
 
 // AddKind is Add New for one library tab (ui/add.go's addKinds).
 type AddKind struct {
-	Tab         projection.Tab
+	Tab         cards.Tab
 	Kind        mediakind.Kind
 	Label       string
 	IDKey       string

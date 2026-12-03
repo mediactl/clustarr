@@ -25,10 +25,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -94,7 +94,7 @@ func (s *Server) bookXPage(ctx context.Context, ns, name string) (views.BookXVie
 	st, md := b.GetState(), b.GetMetadata()
 	row := bookRow(ns, b, time.Now())
 	v := views.BookXView{Row: row, Standalone: row.Author == "", CutoffReason: st.GetCutoffReason()}
-	var parent projection.LibraryItem
+	var parent cards.LibraryItem
 	var nb around // a standalone book's neighbours on its tab
 	if v.Standalone {
 		parent, nb, ok = s.libraryItemAround(ctx, ns, string(mediakind.Book), b.GetId())
@@ -155,16 +155,16 @@ func (s *Server) bookXPage(ctx context.Context, ns, name string) (views.BookXVie
 // the book names its own -- with the book's cover from status.artwork
 // (through /art, ADR-0011), its first publication year, its monitoring,
 // phase and file.
-func bookXItem(ns string, b *pb.Book, row views.BookRow, parent projection.LibraryItem, standalone bool) projection.LibraryItem {
+func bookXItem(ns string, b *pb.Book, row views.BookRow, parent cards.LibraryItem, standalone bool) cards.LibraryItem {
 	item := parent
 	if !standalone {
-		item = projection.LibraryItem{
-			Ref: projection.Ref{Namespace: ns, Name: b.GetId()}, Kind: mediakind.Book,
+		item = cards.LibraryItem{
+			Ref: cards.Ref{Namespace: ns, Name: b.GetId()}, Kind: mediakind.Book,
 			Title: row.DisplayTitle(), Tab: parent.Tab, RootFolder: parent.RootFolder,
 			QualityProfileRef: parent.QualityProfileRef,
 		}
-		item.Poster, _ = artAt(mediakind.Book, b.GetUid(), b.GetState().GetArtwork(), artPoster, projection.ArtWidthCard)
-		item.ArtKey = projection.ArtKeyOf(string(mediakind.Book), b.GetUid(), artPoster)
+		item.Poster, _ = artAt(mediakind.Book, b.GetUid(), b.GetState().GetArtwork(), artPoster, cards.ArtWidthCard)
+		item.ArtKey = cards.ArtKeyOf(string(mediakind.Book), b.GetUid(), artPoster)
 		if released, ok := at(b.GetMetadata().GetReleaseDate()); ok {
 			item.Year = int32(released.Year()) //nolint:gosec // a year
 		}

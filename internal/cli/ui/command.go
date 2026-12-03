@@ -23,19 +23,16 @@ package uicli
 import (
 	"context"
 	"fmt"
-	"runtime/debug"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/mediactl/clustarr/internal/cli"
 	"github.com/mediactl/clustarr/pkg/busconn"
-	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/trailers"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/prom"
 )
 
@@ -207,11 +204,6 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		acts := actions.New(actions.DataOf(data)).WithFormerLibraries(formerLibraries)
 		b := buildBus(ctx, natsURL)
 		defer b.close()
-		// The start lists and decodes the whole library: once the first
-		// round has it, what the decoding left behind goes back to the OS
-		// rather than wait for the scavenger (2026-12-03: 381 MiB of the
-		// ui's heap sat idle after the start, 142 MiB of it released).
-		proj := buildProjection(ctx, data, namespace, projection.WithFirstRound(debug.FreeOSMemory))
 		tracing := *to
 		tracing.ServiceName = "ui"
 		// Every cluster-derived field; cmd/ui's wiring test executes the
@@ -222,7 +214,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			MetricsBindAddress: metricsBindAddress,
 			PprofBindAddress:   pprofBindAddress,
 			AuthMode:           ui.AuthMode(authMode),
-			Projected:          proj.Projected,
+			DataReady:          func() bool { return data == nil || data.Ready() },
 			Actions:            acts,
 			Data:               data,
 			Namespace:          namespace,
@@ -237,7 +229,6 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			PlexTrailer:        b.trailer,
 			ArtSigningKey:      signingKey,
 			Plex:               buildPlexOptions(plexProvider, externalURL, plexGUIDs, plexMusicProvider, pathMappings),
-			Mirror:             proj.Mirror(),
 			Metrics:            prom.New(metricsURL),
 			TransferProgress:   b.progress,
 			TranscodeProgress:  b.transcode,
@@ -247,21 +238,4 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		})
 	}
 	return root
-}
-
-// buildProjection builds and starts the ui's projection loop
-// (ui/projection.Projection) over the data service, its rounds computed
-// from a mirror of the service's messages, and returns it so the caller
-// can wire every page's accessor and every stream's Subscribe* in
-// ui.Options to the same instance -- one round feeding the initial render
-// of each page and every open SSE connection (design plan ruling R4). A
-// nil data service projects nothing.
-func buildProjection(ctx context.Context, data *dataclient.Client, namespace string, opts ...projection.Option) *projection.Projection {
-	proj := projection.New(data, namespace, projection.DefaultInterval, opts...)
-	go func() {
-		if err := proj.Run(ctx); err != nil && ctx.Err() == nil {
-			logging.FromContext(ctx).Error("the projection loop stopped", "err", err)
-		}
-	}()
-	return proj
 }

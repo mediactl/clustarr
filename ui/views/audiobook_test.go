@@ -22,7 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/mediactl/clustarr/ui/projection"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 )
 
 // The audiobook page's Status fact says a file's state in the movie page's
@@ -64,7 +64,7 @@ func TestAudiobookLabels(t *testing.T) {
 	assert.Equal(t, "2 of 3", audiobookPartsLabel(2, 3))
 	assert.Equal(t, "3 of 3", audiobookPartsLabel(3, 2), "a status naming fewer files than parts")
 
-	v := AudiobookView{Detail: Detail{Item: projection.LibraryItem{Ref: projection.Ref{Namespace: "default", Name: "ab"}, Title: "Dune"}}}
+	v := AudiobookView{Detail: Detail{Item: cards.LibraryItem{Ref: cards.Ref{Namespace: "default", Name: "ab"}, Title: "Dune"}}}
 	assert.Equal(t, "Dune", audiobookHeading(v))
 	v.Subtitle = "Book One"
 	assert.Equal(t, "Dune: Book One", audiobookHeading(v))

@@ -22,17 +22,17 @@ import (
 	"errors"
 	"maps"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/objindex"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // overlaid reports whether kind/t can have an overlay: movie and series
 // posters only (artwork design §B.3). Every other image goes straight to its
 // original, with no overlay probe.
 func overlaid(kind mediakind.Kind, t string) bool {
-	return t == projection.ImagePoster && (kind == mediakind.Movie || kind == mediakind.Series)
+	return t == cards.ImagePoster && (kind == mediakind.Movie || kind == mediakind.Series)
 }
 
 // artSizeCompact is /art's one size: the compact rendition of a movie's or
@@ -121,7 +121,7 @@ func (s *Server) compactArt(kind mediakind.Kind, uid string, overlaid bool) (dig
 	if s.artIndex == nil || !s.artIndex.Synced() {
 		return "", false
 	}
-	rendered, plain, ok := artVariants(kind, projection.ImagePoster, artSizeCompact)
+	rendered, plain, ok := artVariants(kind, cards.ImagePoster, artSizeCompact)
 	if !ok {
 		return "", false
 	}
@@ -129,7 +129,7 @@ func (s *Server) compactArt(kind mediakind.Kind, uid string, overlaid bool) (dig
 	if overlaid {
 		variant = rendered
 	}
-	e, ok := s.artIndex.Lookup(events.ArtworkKeyOf(string(kind), uid, string(projection.ImagePoster), variant))
+	e, ok := s.artIndex.Lookup(events.ArtworkKeyOf(string(kind), uid, string(cards.ImagePoster), variant))
 	if !ok || s.artUnreadable.has(e.Digest, s.now()) {
 		return "", false
 	}

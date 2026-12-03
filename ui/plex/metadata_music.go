@@ -23,7 +23,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The music Metadata shapes (design §7.4) are inferred: Plex publishes no
@@ -85,7 +84,7 @@ func syntheticLevelOf(s syntheticAuthor) artistLevel {
 }
 
 // children is the level's albums or audiobooks as a Children block.
-func (lvl artistLevel) children(root rootDef, u urls, idx *projection.Index) []Metadata {
+func (lvl artistLevel) children(root rootDef, u urls, idx Index) []Metadata {
 	switch {
 	case lvl.artist != nil:
 		return albumChildren(root, u, idx, idx.AlbumsOf(lvl.artist.GetUid()))
@@ -106,7 +105,7 @@ func (lvl artistLevel) children(root rootDef, u urls, idx *projection.Index) []M
 // Children of albums when includeChildren. Role[] is not emitted (Plex
 // shapes an artist's members as Similar); Similar[] rides the extended
 // document ([handler.enrichExtended]).
-func buildArtistLevel(root rootDef, u urls, idx *projection.Index, lvl artistLevel, includeChildren bool) Metadata {
+func buildArtistLevel(root rootDef, u urls, idx Index, lvl artistLevel, includeChildren bool) Metadata {
 	md := Metadata{
 		RatingKey: lvl.key,
 		Key:       metadataKey(lvl.key, true),
@@ -153,7 +152,7 @@ func setGrandparent(md *Metadata, root rootDef, u urls, lvl artistLevel) {
 
 // albumArtistLevel is an Album's artist level, false for an Album whose
 // spec.artistRef names no indexed Artist.
-func albumArtistLevel(idx *projection.Index, al *pb.Album) (artistLevel, bool) {
+func albumArtistLevel(idx Index, al *pb.Album) (artistLevel, bool) {
 	a, ok := idx.ArtistOfAlbum(al.GetUid())
 	if !ok {
 		return artistLevel{}, false
@@ -164,7 +163,7 @@ func albumArtistLevel(idx *projection.Index, al *pb.Album) (artistLevel, bool) {
 // audiobookArtistLevel is an Audiobook's artist level: its Author through
 // spec.authorRef, else the synthetic artist of its first credited author
 // (design §7.2). Every Audiobook has one.
-func audiobookArtistLevel(idx *projection.Index, ab *pb.Audiobook) artistLevel {
+func audiobookArtistLevel(idx Index, ab *pb.Audiobook) artistLevel {
 	if a, ok := idx.AuthorOfAudiobook(ab.GetUid()); ok {
 		return authorLevelOf(a)
 	}
@@ -195,7 +194,7 @@ func yearOf(t *timestamppb.Timestamp) int32 {
 // parent*, Rating[] from the MusicBrainz score (badge-less), and Children
 // of tracks when includeChildren. It carries no index: Plex numbers no
 // album.
-func buildAlbumMetadata(root rootDef, u urls, idx *projection.Index, al *pb.Album, includeChildren bool) Metadata {
+func buildAlbumMetadata(root rootDef, u urls, idx Index, al *pb.Album, includeChildren bool) Metadata {
 	key := RatingKey(al.GetUid())
 	md := Metadata{
 		RatingKey: key,
@@ -236,7 +235,7 @@ func buildAlbumMetadata(root rootDef, u urls, idx *projection.Index, al *pb.Albu
 // from the album artist -- waits on a credit per track, which
 // Album.status.tracks does not record, so none is emitted. A track without
 // a file is built like any other (Q4).
-func buildTrackMetadata(root rootDef, u urls, idx *projection.Index, al *pb.Album, tr *pb.Track) Metadata {
+func buildTrackMetadata(root rootDef, u urls, idx Index, al *pb.Album, tr *pb.Track) Metadata {
 	albumKey := RatingKey(al.GetUid())
 	key := TrackKey(al.GetUid(), tr.RecordingId)
 	af := withURLs(albumArtwork(al), u)
@@ -290,7 +289,7 @@ func buildTrackMetadata(root rootDef, u urls, idx *projection.Index, al *pb.Albu
 // and isbn:// when known, Rating[] from the Audnexus score, the author (or
 // synthetic artist) as parent*, and Children of parts when
 // includeChildren.
-func buildAudiobookMetadata(root rootDef, u urls, idx *projection.Index, ab *pb.Audiobook, includeChildren bool) Metadata {
+func buildAudiobookMetadata(root rootDef, u urls, idx Index, ab *pb.Audiobook, includeChildren bool) Metadata {
 	key := RatingKey(ab.GetUid())
 	md := Metadata{
 		RatingKey: key,
@@ -352,7 +351,7 @@ func partTitle(ab *pb.Audiobook, part int32) string {
 
 // partDuration is a part's duration in milliseconds from its file's probe,
 // 0 when the file is unknown or unprobed.
-func partDuration(idx *projection.Index, ab *pb.Audiobook, part int32) int64 {
+func partDuration(idx Index, ab *pb.Audiobook, part int32) int64 {
 	if part < 1 || int(part) > partCount(ab) {
 		return 0
 	}
@@ -367,7 +366,7 @@ func partDuration(idx *projection.Index, ab *pb.Audiobook, part int32) int64 {
 // ([partTitle]), index (the part number), duration from the part's probe,
 // the audiobook as parent*, the author as grandparent*, and the
 // audiobook's cover as its thumb.
-func buildPartMetadata(root rootDef, u urls, idx *projection.Index, ab *pb.Audiobook, part int32) Metadata {
+func buildPartMetadata(root rootDef, u urls, idx Index, ab *pb.Audiobook, part int32) Metadata {
 	bookKey := RatingKey(ab.GetUid())
 	key := PartKey(ab.GetUid(), part)
 	af := withURLs(audiobookArtwork(ab), u)

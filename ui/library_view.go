@@ -23,32 +23,32 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
 // libraryView is the library toolbar's state (design 2026-09-24, after
 // Radarr's): ?sort with ?dir, the ?filter preset and, since 2026-11-10, the
-// custom filter's conditions, a repeated ?f (projection.Condition). The
+// custom filter's conditions, a repeated ?f (cards.Condition). The
 // page and its SSE stream parse it the same way and ask the data service
 // for it (request), so a frame never shows rows the page would not.
 type libraryView struct {
-	Tab        projection.Tab
-	Sort       projection.LibrarySort
+	Tab        cards.Tab
+	Sort       cards.LibrarySort
 	Desc       bool
-	Filter     projection.LibraryFilter
-	Conditions []projection.Condition
+	Filter     cards.LibraryFilter
+	Conditions []cards.Condition
 }
 
 // parseLibraryView reads tab's view off a query; anything unknown is the
 // default (title ascending, everything).
-func parseLibraryView(tab projection.Tab, q url.Values) libraryView {
+func parseLibraryView(tab cards.Tab, q url.Values) libraryView {
 	v := libraryView{Tab: tab}
-	v.Sort, _ = projection.ParseLibrarySort(tab, q.Get("sort"))
+	v.Sort, _ = cards.ParseLibrarySort(tab, q.Get("sort"))
 	v.Desc = q.Get("dir") == "desc"
-	v.Filter, _ = projection.ParseLibraryFilter(tab, q.Get("filter"))
-	v.Conditions = projection.ParseConditions(tab, q["f"])
+	v.Filter, _ = cards.ParseLibraryFilter(tab, q.Get("filter"))
+	v.Conditions = cards.ParseConditions(tab, q["f"])
 	return v
 }
 
@@ -57,13 +57,13 @@ func parseLibraryView(tab projection.Tab, q url.Values) libraryView {
 // the same string.
 func (v libraryView) values() url.Values {
 	out := url.Values{}
-	if v.Sort != projection.SortTitle {
+	if v.Sort != cards.SortTitle {
 		out.Set("sort", string(v.Sort))
 	}
 	if v.Desc {
 		out.Set("dir", "desc")
 	}
-	if v.Filter != projection.FilterAll {
+	if v.Filter != cards.FilterAll {
 		out.Set("filter", string(v.Filter))
 	}
 	for _, c := range v.Conditions {
@@ -101,7 +101,7 @@ func (v libraryView) request() *pb.QueryLibraryRequest {
 func (v libraryView) facets() []string {
 	var out []string
 	for _, c := range v.Conditions {
-		if f, ok := projection.LookupField(v.Tab, c.Field); ok && hasChoices(f) && !slices.Contains(out, f.Key) {
+		if f, ok := cards.LookupField(v.Tab, c.Field); ok && hasChoices(f) && !slices.Contains(out, f.Key) {
 			out = append(out, f.Key)
 		}
 	}
@@ -110,22 +110,22 @@ func (v libraryView) facets() []string {
 
 // hasChoices reports whether a builder row of f lists values to choose
 // from: an enum's or a list's.
-func hasChoices(f projection.Field) bool {
-	return f.Type == projection.FieldEnum || f.Type == projection.FieldList
+func hasChoices(f cards.Field) bool {
+	return f.Type == cards.FieldEnum || f.Type == cards.FieldList
 }
 
 // rowField is the field a builder row of key tests: the tab's first when
 // key is none of its fields.
-func rowField(tab projection.Tab, key string) projection.Field {
-	if f, ok := projection.LookupField(tab, key); ok {
+func rowField(tab cards.Tab, key string) cards.Field {
+	if f, ok := cards.LookupField(tab, key); ok {
 		return f
 	}
-	return projection.LibraryFields(tab)[0]
+	return cards.LibraryFields(tab)[0]
 }
 
 // filtered reports whether the view keeps less than the whole tab.
 func (v libraryView) filtered() bool {
-	return v.Filter != projection.FilterAll || len(v.Conditions) > 0
+	return v.Filter != cards.FilterAll || len(v.Conditions) > 0
 }
 
 // toolbar builds the Sort and Filter menus, the active filter's chips and
@@ -139,7 +139,7 @@ func (v libraryView) toolbar(base string, facets map[string][]string, total, sho
 		Tab: string(v.Tab), Sort: string(v.Sort), Dir: v.dir(), Filter: string(v.Filter),
 		Query: v.values().Encode(), Shown: shown, Total: total, Filtered: v.filtered(),
 	}
-	for _, s := range projection.LibrarySorts(v.Tab) {
+	for _, s := range cards.LibrarySorts(v.Tab) {
 		w := v
 		w.Sort, w.Desc = s, false
 		c := views.Choice{Key: string(s), Label: s.Label(), Active: s == v.Sort}
@@ -150,14 +150,14 @@ func (v libraryView) toolbar(base string, facets map[string][]string, total, sho
 		c.Href = w.href(base)
 		tb.Sorts = append(tb.Sorts, c)
 	}
-	for _, f := range projection.LibraryFilters(v.Tab) {
+	for _, f := range cards.LibraryFilters(v.Tab) {
 		w := v
 		w.Filter = f
 		tb.Filters = append(tb.Filters, views.Choice{Key: string(f), Label: f.Label(), Href: w.href(base), Active: f == v.Filter && len(v.Conditions) == 0})
 	}
-	if v.Filter != projection.FilterAll {
+	if v.Filter != cards.FilterAll {
 		w := v
-		w.Filter = projection.FilterAll
+		w.Filter = cards.FilterAll
 		tb.Chips = append(tb.Chips, views.FilterChip{Label: v.Filter.Label(), Href: w.href(base)})
 	}
 	for i, c := range v.Conditions {
@@ -168,7 +168,7 @@ func (v libraryView) toolbar(base string, facets map[string][]string, total, sho
 	}
 	if v.filtered() {
 		w := v
-		w.Filter, w.Conditions = projection.FilterAll, nil
+		w.Filter, w.Conditions = cards.FilterAll, nil
 		tb.ClearHref = w.href(base)
 	}
 	tb.Builder = v.builder(facets)
@@ -191,8 +191,8 @@ func (v libraryView) builder(facets map[string][]string) views.FilterBuilder {
 }
 
 // filterFields are the builder's field choices for tab.
-func filterFields(tab projection.Tab) []views.Choice {
-	fields := projection.LibraryFields(tab)
+func filterFields(tab cards.Tab) []views.Choice {
+	fields := cards.LibraryFields(tab)
 	out := make([]views.Choice, 0, len(fields))
 	for _, f := range fields {
 		out = append(out, views.Choice{Key: f.Key, Label: f.Label})
@@ -204,9 +204,9 @@ func filterFields(tab projection.Tab) []views.Choice {
 // unknown) with op (the field's first when it does not take op) and the
 // values chosen; choices are an enum's or a list's values the tab's items
 // carry, as the service answers them.
-func filterRow(tab projection.Tab, choices []string, index, key string, op projection.Op, values []string) views.FilterRow {
+func filterRow(tab cards.Tab, choices []string, index, key string, op cards.Op, values []string) views.FilterRow {
 	f := rowField(tab, key)
-	ops := projection.Ops(f.Type)
+	ops := cards.Ops(f.Type)
 	if !slices.Contains(ops, op) {
 		op = ops[0]
 	}
@@ -214,19 +214,19 @@ func filterRow(tab projection.Tab, choices []string, index, key string, op proje
 		Index: index, Field: f.Key, Fields: filterFields(tab), Type: string(f.Type), Op: string(op), Unit: f.Unit,
 	}
 	for _, o := range ops {
-		row.Ops = append(row.Ops, views.Choice{Key: string(o), Label: projection.OpLabel(f.Type, o), Active: o == op})
+		row.Ops = append(row.Ops, views.Choice{Key: string(o), Label: cards.OpLabel(f.Type, o), Active: o == op})
 	}
 	if len(values) > 0 {
 		row.Value = values[0]
 	}
 	switch f.Type {
-	case projection.FieldBool:
+	case cards.FieldBool:
 		if row.Value == "" {
 			row.Value = "true"
 		}
-	case projection.FieldDate:
+	case cards.FieldDate:
 		row.Unit = ""
-	case projection.FieldEnum, projection.FieldList:
+	case cards.FieldEnum, cards.FieldList:
 		for _, val := range choices {
 			row.Options = append(row.Options, views.FilterOption{
 				Value: val, Label: fieldValueLabel(f, val), Checked: slices.Contains(values, val),
@@ -245,7 +245,7 @@ func filterRow(tab projection.Tab, choices []string, index, key string, op proje
 
 // fieldValueLabel shows one of a field's values: a language by name, a
 // fixed value by its label.
-func fieldValueLabel(f projection.Field, value string) string {
+func fieldValueLabel(f cards.Field, value string) string {
 	if f.Language {
 		return languageName(value)
 	}
@@ -253,15 +253,15 @@ func fieldValueLabel(f projection.Field, value string) string {
 }
 
 // conditionLabel is a condition's chip: "Genres has any of Anime, Drama".
-func conditionLabel(tab projection.Tab, c projection.Condition) string {
-	f, ok := projection.LookupField(tab, c.Field)
+func conditionLabel(tab cards.Tab, c cards.Condition) string {
+	f, ok := cards.LookupField(tab, c.Field)
 	if !ok {
 		return c.String()
 	}
 	vals := make([]string, 0, len(c.Values))
 	for _, v := range c.Values {
 		switch f.Type {
-		case projection.FieldBool:
+		case cards.FieldBool:
 			if v == "true" {
 				v = "yes"
 			} else {
@@ -272,9 +272,9 @@ func conditionLabel(tab projection.Tab, c projection.Condition) string {
 		}
 		vals = append(vals, v)
 	}
-	label := f.Label + " " + projection.OpLabel(f.Type, c.Op) + " " + strings.Join(vals, ", ")
+	label := f.Label + " " + cards.OpLabel(f.Type, c.Op) + " " + strings.Join(vals, ", ")
 	switch {
-	case f.Type == projection.FieldDate && c.Op != projection.OpBefore && c.Op != projection.OpAfter:
+	case f.Type == cards.FieldDate && c.Op != cards.OpBefore && c.Op != cards.OpAfter:
 		label += " days"
 	case f.Unit != "":
 		label += " " + f.Unit
@@ -286,11 +286,11 @@ func conditionLabel(tab projection.Tab, c projection.Condition) string {
 // direction and preset (the dialog's hidden fields) and a condition per
 // row that says something, rows named by the repeated "row" field and
 // read from field.<row>, op.<row> and value.<row> (repeated for a list).
-func viewFromBuilder(tab projection.Tab, form url.Values) libraryView {
+func viewFromBuilder(tab cards.Tab, form url.Values) libraryView {
 	v := parseLibraryView(tab, form)
 	v.Conditions = nil
 	for _, row := range form["row"] {
-		c, ok := projection.NewCondition(tab, form.Get("field."+row), projection.Op(form.Get("op."+row)), form["value."+row])
+		c, ok := cards.NewCondition(tab, form.Get("field."+row), cards.Op(form.Get("op."+row)), form["value."+row])
 		if ok {
 			v.Conditions = append(v.Conditions, c)
 		}

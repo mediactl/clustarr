@@ -30,7 +30,6 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/plex"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // TestImagesMovie is GET .../{ratingKey}/images: the artwork gallery
@@ -67,7 +66,7 @@ func TestAWebPImageIsOfferedAsJPEG(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(fixtureMovie()).Build()
 	h := plex.Handler(plex.Options{
 		ExternalURL: externalURLFixture,
-		Index:       indexOver(t, c, projection.IndexOptions{}),
+		Index:       indexOver(t, c, indexOptions{}),
 		ArtContentType: func(_ mediakind.Kind, _ string, it string) string {
 			if it == string(catalogv1.ImageTypeFanart) {
 				return "image/webp"
@@ -121,7 +120,7 @@ func TestAnImageWithAStoredURLIsHandedAsIt(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(m).Build()
 	h := plex.Handler(plex.Options{
 		ExternalURL: externalURLFixture,
-		Index:       indexOver(t, c, projection.IndexOptions{}),
+		Index:       indexOver(t, c, indexOptions{}),
 	})
 	var md struct {
 		MediaContainer struct {

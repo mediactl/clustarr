@@ -28,10 +28,10 @@ import (
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -62,7 +62,7 @@ func (s *Server) handleArtistPage(w http.ResponseWriter, r *http.Request) {
 // biography, genres, fanart, neighbours, the Edit dialog's profiles), the
 // artist's own facts and links, and its albums grouped by type. With no
 // reader the card alone.
-func (s *Server) artistPage(ctx context.Context, item projection.LibraryItem, nb around) views.ArtistView {
+func (s *Server) artistPage(ctx context.Context, item cards.LibraryItem, nb around) views.ArtistView {
 	v := views.ArtistView{Detail: s.itemDetail(ctx, item, nb)}
 	a, ok := s.getArtist(ctx, item.Ref.Name)
 	if !ok {

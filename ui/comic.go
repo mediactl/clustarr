@@ -27,11 +27,11 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -78,7 +78,7 @@ func (s *Server) handleComicPage(w http.ResponseWriter, r *http.Request) {
 // metadata and rollup, its issues in number order and its volume search's
 // badge. With no reader (no cluster) it renders the projection's item
 // alone.
-func (s *Server) comicPage(ctx context.Context, item projection.LibraryItem, nb around) (views.ComicView, error) {
+func (s *Server) comicPage(ctx context.Context, item cards.LibraryItem, nb around) (views.ComicView, error) {
 	v := views.ComicView{Detail: s.itemDetail(ctx, item, nb)}
 	co, ok := s.getComic(ctx, item.Ref.Name)
 	if !ok {
@@ -105,7 +105,7 @@ func fillComic(v *views.ComicView, co *pb.Comic) {
 	if pull, ok := at(st.GetNextPullDate()); ok {
 		v.NextPull = pull.Format(time.DateOnly)
 	}
-	v.Backdrop, _ = artAt(mediakind.Comic, co.GetUid(), st.GetArtwork(), artFanart, projection.ArtWidthFull)
+	v.Backdrop, _ = artAt(mediakind.Comic, co.GetUid(), st.GetArtwork(), artFanart, cards.ArtWidthFull)
 	v.Links = comicLinks(co)
 	md := co.GetMetadata()
 	if md == nil {

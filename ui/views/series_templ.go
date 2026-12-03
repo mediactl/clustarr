@@ -60,6 +60,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
@@ -69,7 +70,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/skeleton"
 	"github.com/mediactl/clustarr/ui/components/table"
 	"github.com/mediactl/clustarr/ui/components/utils"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // SeriesDetail is a series' page (spec 2026-09-23-library-page-design):
@@ -722,7 +722,7 @@ func SeasonHeader(season SeasonRow) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = rowAvailBar(projection.Avail{Have: season.Files, Flight: season.Downloading, Missing: season.Missing, Total: season.Tracked()}).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = rowAvailBar(cards.Avail{Have: season.Files, Flight: season.Downloading, Missing: season.Missing, Total: season.Tracked()}).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -801,7 +801,7 @@ func SeasonHeader(season SeasonRow) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = rowAvailBar(projection.Avail{Have: season.Files, Flight: season.Downloading, Missing: season.Missing, Total: season.Tracked()}).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = rowAvailBar(cards.Avail{Have: season.Files, Flight: season.Downloading, Missing: season.Missing, Total: season.Tracked()}).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}

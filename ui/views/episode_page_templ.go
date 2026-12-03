@@ -1180,7 +1180,7 @@ func airedLabel(ep EpisodeRow) string {
 	return "Aired " + ep.AirDateLabel
 }
 
-// episodeStripe is the status cell's case as a projection.LibraryStatus,
+// episodeStripe is the status cell's case as a cards.LibraryStatus,
 // for the Status fact's stripe: a file below the cutoff is cutoff-unmet,
 // one at it downloaded, a pending grab downloading.
 func episodeStripe(s RowStatus) string {

@@ -60,6 +60,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
@@ -71,7 +72,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/input"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/utils"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // settingsReturnPath is every Settings-page form's "return" field: back to
@@ -839,8 +839,8 @@ func objectNames[T interface{ GetId() string }](items []T) []string {
 
 // settingWord is an enumerated setting as its form says it ("video",
 // "torrent").
-func settingWord(e projection.Enum) string {
-	return strings.ToLower(projection.Word(e))
+func settingWord(e cards.Enum) string {
+	return strings.ToLower(cards.Word(e))
 }
 
 // enabledOrDefault is an optional enabled setting: on when unset, as its

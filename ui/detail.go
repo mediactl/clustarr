@@ -27,12 +27,12 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -44,7 +44,7 @@ import (
 
 // itemDetail builds views.Detail for item. With no data service (no
 // cluster) the page shows the projection's item alone.
-func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem, nb around) views.Detail {
+func (s *Server) itemDetail(ctx context.Context, item cards.LibraryItem, nb around) views.Detail {
 	d := views.Detail{Item: item, CanScan: hasFolder(item.Kind), HasFolder: hasFolder(item.Kind), ShowFiles: item.Kind == mediakind.Movie}
 	d.Prev, d.Next = nb.prev, nb.next
 	if s.opts.Data == nil {
@@ -87,14 +87,14 @@ func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem, nb
 			d.Path = a.GetState().GetPath()
 			known = a.GetState().GetAlbumFileCount() // albums with a file: a floor on the track files
 			d.Overview, d.Genres = a.GetMetadata().GetOverview(), a.GetMetadata().GetGenres()
-			d.Backdrop, _ = artAt(mediakind.Artist, a.GetUid(), a.GetState().GetArtwork(), artFanart, projection.ArtWidthFull)
+			d.Backdrop, _ = artAt(mediakind.Artist, a.GetUid(), a.GetState().GetArtwork(), artFanart, cards.ArtWidthFull)
 		}
 	case mediakind.Author:
 		if a, ok := s.getAuthor(ctx, name); ok {
 			d.Path = a.GetState().GetPath()
 			known = a.GetState().GetBookFileCount()
 			d.Overview, d.Genres = a.GetMetadata().GetOverview(), a.GetMetadata().GetGenres()
-			d.Backdrop, _ = artAt(mediakind.Author, a.GetUid(), a.GetState().GetArtwork(), artFanart, projection.ArtWidthFull)
+			d.Backdrop, _ = artAt(mediakind.Author, a.GetUid(), a.GetState().GetArtwork(), artFanart, cards.ArtWidthFull)
 		}
 	case mediakind.Comic:
 		if c, ok := s.getComic(ctx, name); ok {
@@ -105,7 +105,7 @@ func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem, nb
 	// A container's files, for its Delete dialog and its Size fact (the
 	// comic page fills the rest of its Detail itself), bounded by
 	// maxContainerFiles.
-	if projection.IsContainer(item.Kind) || item.Kind == mediakind.Series {
+	if cards.IsContainer(item.Kind) || item.Kind == mediakind.Series {
 		d.Files = s.containerFiles(ctx, item, d.Path, known)
 	}
 	return d
@@ -165,8 +165,8 @@ func fillMovie(d *views.Detail, m *pb.Movie) {
 	}
 	d.Certification, d.Runtime, d.Overview, d.Genres = md.GetCertification(), runtimeLabel(md.GetRuntimeMinutes()), md.GetOverview(), md.GetGenres()
 	d.Language = languageName(md.GetOriginalLanguage())
-	d.Backdrop, _ = artAt(mediakind.Movie, m.GetUid(), m.GetState().GetArtwork(), artFanart, projection.ArtWidthFull)
-	d.Logo, _ = artAt(mediakind.Movie, m.GetUid(), m.GetState().GetArtwork(), artLogo, projection.ArtWidthFull)
+	d.Backdrop, _ = artAt(mediakind.Movie, m.GetUid(), m.GetState().GetArtwork(), artFanart, cards.ArtWidthFull)
+	d.Logo, _ = artAt(mediakind.Movie, m.GetUid(), m.GetState().GetArtwork(), artLogo, cards.ArtWidthFull)
 	d.AltTitles = md.GetAlternateTitles()
 	if id := md.GetExternalIds()[idIMDb]; id != "" {
 		d.Links = append(d.Links, views.Link{Label: "IMDb", Href: "https://www.imdb.com/title/" + id + "/", Provider: views.ProviderIMDb})
@@ -184,8 +184,8 @@ func fillSeries(d *views.Detail, sr *pb.Series) {
 	}
 	d.Certification, d.Runtime, d.Overview, d.Genres = md.GetCertification(), runtimeLabel(md.GetRuntimeMinutes()), md.GetOverview(), md.GetGenres()
 	d.Language, d.Network = languageName(md.GetOriginalLanguage()), md.GetNetwork()
-	d.Backdrop, _ = artAt(mediakind.Series, sr.GetUid(), sr.GetState().GetArtwork(), artFanart, projection.ArtWidthFull)
-	d.Logo, _ = artAt(mediakind.Series, sr.GetUid(), sr.GetState().GetArtwork(), artLogo, projection.ArtWidthFull)
+	d.Backdrop, _ = artAt(mediakind.Series, sr.GetUid(), sr.GetState().GetArtwork(), artFanart, cards.ArtWidthFull)
+	d.Logo, _ = artAt(mediakind.Series, sr.GetUid(), sr.GetState().GetArtwork(), artLogo, cards.ArtWidthFull)
 	for _, t := range md.GetAlternateTitles() {
 		d.AltTitles = append(d.AltTitles, t.GetTitle())
 	}
@@ -368,7 +368,7 @@ const maxContainerFiles = 500
 // container's rollup counts (an artist's a floor, its albums with a file),
 // which skips the call outright when it is over maxContainerFiles. A kind
 // that is no container, or no service, has none.
-func (s *Server) containerFiles(ctx context.Context, item projection.LibraryItem, folder string, known int32) []views.FileRow {
+func (s *Server) containerFiles(ctx context.Context, item cards.LibraryItem, folder string, known int32) []views.FileRow {
 	if s.opts.Data == nil || known > maxContainerFiles {
 		return nil
 	}

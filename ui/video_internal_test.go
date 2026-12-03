@@ -31,9 +31,9 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -48,12 +48,12 @@ func videoServer(t *testing.T, objs []client.Object) *Server {
 	})
 }
 
-func card(kind mediakind.Kind, name string) projection.LibraryItem {
-	tab := projection.TabMovies
+func card(kind mediakind.Kind, name string) cards.LibraryItem {
+	tab := cards.TabMovies
 	if kind == mediakind.Series {
-		tab = projection.TabTV
+		tab = cards.TabTV
 	}
-	return projection.LibraryItem{Ref: projection.Ref{Namespace: "default", Name: name}, Kind: kind, Tab: tab, Title: name, Monitored: true}
+	return cards.LibraryItem{Ref: cards.Ref{Namespace: "default", Name: name}, Kind: kind, Tab: tab, Title: name, Monitored: true}
 }
 
 // An item's page reads the settings its Edit dialog shows in the words

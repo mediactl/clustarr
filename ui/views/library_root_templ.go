@@ -57,9 +57,9 @@ import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
 import (
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/item"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // RootRow is one row of the Library root: a page, its glyph on a coloured
@@ -86,13 +86,13 @@ type LibraryRootView struct {
 
 // LibraryRootRows builds the root's groups from the item counts per tab
 // and the unmatched files' count.
-func LibraryRootRows(counts map[projection.Tab]int, unmatched int) LibraryRootView {
-	tiles := map[projection.Tab]string{
-		projection.TabMovies: "blue", projection.TabTV: "indigo", projection.TabAnime: "pink", projection.TabMusic: "red",
-		projection.TabBooks: "orange", projection.TabComics: "purple", projection.TabAudiobooks: "teal",
+func LibraryRootRows(counts map[cards.Tab]int, unmatched int) LibraryRootView {
+	tiles := map[cards.Tab]string{
+		cards.TabMovies: "blue", cards.TabTV: "indigo", cards.TabAnime: "pink", cards.TabMusic: "red",
+		cards.TabBooks: "orange", cards.TabComics: "purple", cards.TabAudiobooks: "teal",
 	}
 	var v LibraryRootView
-	for _, tab := range projection.Tabs() {
+	for _, tab := range cards.Tabs() {
 		v.Libraries = append(v.Libraries, RootRow{Label: tabLabel(tab), Href: "/library/" + string(tab), Icon: tabIcon(tab), Tile: tiles[tab], Count: counts[tab]})
 	}
 	v.Plex = []RootRow{

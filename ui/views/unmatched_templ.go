@@ -62,6 +62,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/actions"
@@ -75,7 +76,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/item"
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	"github.com/mediactl/clustarr/ui/paging"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // Unmatched renders the Unmatched page (amendment §A3.4, Task G3-3):
@@ -802,13 +802,13 @@ func folderActions(e UnmatchedEntry) templ.Component {
 }
 
 // folderCandidates are a folder entry's candidates that name a provider
-// hit ("Name (disambiguation) [id]", projection.ParseFolderCandidate), in
+// hit ("Name (disambiguation) [id]", ParseFolderCandidate), in
 // the scan's order; any other string is shown among the candidates but
 // offers no button.
-func folderCandidates(e UnmatchedEntry) []projection.FolderCandidate {
-	out := make([]projection.FolderCandidate, 0, len(e.Candidates))
+func folderCandidates(e UnmatchedEntry) []FolderCandidate {
+	out := make([]FolderCandidate, 0, len(e.Candidates))
 	for _, raw := range e.Candidates {
-		if c, ok := projection.ParseFolderCandidate(raw); ok {
+		if c, ok := ParseFolderCandidate(raw); ok {
 			out = append(out, c)
 		}
 	}
@@ -1709,7 +1709,7 @@ func LibraryScanDetail(ns string, scan *pb.LibraryScan) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = card.Card(card.Props{Class: "mt-4", Attributes: templ.Attributes{"data-scan": ns + "/" + scan.GetId(), "data-phase": projection.Word(st.GetPhase())}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var58), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = card.Card(card.Props{Class: "mt-4", Attributes: templ.Attributes{"data-scan": ns + "/" + scan.GetId(), "data-phase": cards.Word(st.GetPhase())}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var58), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1727,7 +1727,7 @@ func LibraryScanDetail(ns string, scan *pb.LibraryScan) templ.Component {
 // phase, mirroring library.templ's phaseTone for the same
 // unset-phase-still-renders-sensibly reasoning.
 func scanPhaseLabel(phase pb.ScanPhase) string {
-	if w := projection.Word(phase); w != "" {
+	if w := cards.Word(phase); w != "" {
 		return w
 	}
 	return "unset"

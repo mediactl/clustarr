@@ -15,16 +15,14 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package projection
+package views
 
 import (
-	"sort"
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/mirror"
 )
 
 // FolderKind is the kind a folder directly under a RootFolder of kind rk
@@ -34,14 +32,14 @@ import (
 // tab -- the three containers a root scan creates from their folders (the
 // 2026-11-10 non-video libraries design's D16). Any other kind is "", "":
 // a movie's and a series' folders are identified by their files' ids.
-func FolderKind(rk pb.RootFolderKind) (mediakind.Kind, Tab) {
+func FolderKind(rk pb.RootFolderKind) (mediakind.Kind, cards.Tab) {
 	switch rk {
 	case pb.RootFolderKind_ROOT_FOLDER_KIND_MUSIC:
-		return mediakind.Artist, TabMusic
+		return mediakind.Artist, cards.TabMusic
 	case pb.RootFolderKind_ROOT_FOLDER_KIND_BOOK:
-		return mediakind.Author, TabBooks
+		return mediakind.Author, cards.TabBooks
 	case pb.RootFolderKind_ROOT_FOLDER_KIND_AUDIOBOOK:
-		return mediakind.Audiobook, TabAudiobooks
+		return mediakind.Audiobook, cards.TabAudiobooks
 	}
 	return "", ""
 }
@@ -111,44 +109,4 @@ func ParseFolderCandidate(s string) (FolderCandidate, bool) {
 		return FolderCandidate{}, false
 	}
 	return c, true
-}
-
-func kindOf(k pb.MediaKind) mediakind.Kind { return KindOf(k) }
-
-// libraryOf derives one [LibraryItem] per parent item the mirror holds
-// (pkg/data/cards' builders), sorted by title, then name. Episodes, albums,
-// issues and an author's books are children and have no card of their own.
-// A Series stored under one of animeRoots ([AnimeRootOf]) is carded on Anime.
-func libraryOf(m *mirror.Mirror, ns string, animeRoots map[string]bool) []LibraryItem {
-	var out []LibraryItem
-	for _, v := range mirror.All[*pb.Movie](m, mirror.Movies) {
-		out = append(out, cards.Movie(ns, v))
-	}
-	for _, v := range mirror.All[*pb.Series](m, mirror.Series) {
-		out = append(out, cards.Series(ns, v, animeRoots))
-	}
-	for _, v := range mirror.All[*pb.Artist](m, mirror.Artists) {
-		out = append(out, cards.Artist(ns, v))
-	}
-	for _, v := range mirror.All[*pb.Author](m, mirror.Authors) {
-		out = append(out, cards.Author(ns, v))
-	}
-	for _, v := range mirror.All[*pb.Book](m, mirror.Books) {
-		if li, ok := cards.Book(ns, v); ok {
-			out = append(out, li)
-		}
-	}
-	for _, v := range mirror.All[*pb.Audiobook](m, mirror.Audiobooks) {
-		out = append(out, cards.Audiobook(ns, v))
-	}
-	for _, v := range mirror.All[*pb.Comic](m, mirror.Comics) {
-		out = append(out, cards.Comic(ns, v))
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Title != out[j].Title {
-			return out[i].Title < out[j].Title
-		}
-		return out[i].Ref.Name < out[j].Ref.Name
-	})
-	return out
 }

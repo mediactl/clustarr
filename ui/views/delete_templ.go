@@ -152,7 +152,7 @@ func excludable(d Detail) bool {
 // through ui.containerFiles), else, for a series whose files were not read
 // -- more than the page reads for one render (ui.maxContainerFiles) -- its
 // rollup's count (status.episodeFileCount) and the size its seasons sum to,
-// which the series' card already carries (projection.LibraryItem); "" when
+// which the series' card already carries (cards.LibraryItem); "" when
 // the page knows neither.
 func deleteFilesLine(d Detail) string {
 	switch {

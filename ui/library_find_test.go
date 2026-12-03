@@ -29,8 +29,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The library typeahead (2026-10-01, after Sonarr's and Radarr's header
@@ -115,7 +115,7 @@ func TestFindSearchesTheWholeLibraryOffATab(t *testing.T) {
 
 	_, body = findGet(t, findServer(t), "/library/find?q=zardoz")
 	require.Contains(t, body, "No monitored titles match")
-	for _, tab := range projection.Tabs() {
+	for _, tab := range cards.Tabs() {
 		require.Regexp(t, regexp.MustCompile(`<a[^>]*href="/library/`+string(tab)+`/add\?q=zardoz"[^>]*data-action="find-add-new"`), body, tab)
 	}
 	_, body = findGet(t, findServer(t), "/library/find?q=")
@@ -138,7 +138,7 @@ func TestLibraryFindRefusesAnUnknownTab(t *testing.T) {
 
 func TestEveryLibraryTabHasTheFindBox(t *testing.T) {
 	h := findServer(t)
-	for _, tab := range projection.Tabs() {
+	for _, tab := range cards.Tabs() {
 		code, body := findGet(t, h, "/library/"+string(tab))
 		require.Equal(t, http.StatusOK, code, tab)
 		box := requireTag(t, body, `data-find-input`)
@@ -182,5 +182,5 @@ func TestLibraryFindOffersAStandaloneBookOnTheBooksTab(t *testing.T) {
 	require.Equal(t, 1, strings.Count(body, `data-action="find-add-new"`), "a comic is the Comics tab's one kind")
 
 	_, body = findGet(t, findServer(t), "/library/find?q=zardoz")
-	require.Equal(t, len(projection.Tabs())+1, strings.Count(body, `data-action="find-add-new"`), "every tab's kind, and the standalone book")
+	require.Equal(t, len(cards.Tabs())+1, strings.Count(body, `data-action="find-add-new"`), "every tab's kind, and the standalone book")
 }

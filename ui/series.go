@@ -27,10 +27,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -48,7 +48,7 @@ func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" 
 // renderSeriesPage renders a Series' page for handleLibraryItem: the
 // library card's header and one season component per season. With no
 // reader (no cluster) it renders the header alone.
-func (s *Server) renderSeriesPage(w http.ResponseWriter, r *http.Request, item projection.LibraryItem, nb around) {
+func (s *Server) renderSeriesPage(w http.ResponseWriter, r *http.Request, item cards.LibraryItem, nb around) {
 	var seasons []views.SeasonRow
 	if series, ok := s.getSeries(r.Context(), item.Ref.Name); ok {
 		seasons = seasonRows(item.Ref.Namespace, series)

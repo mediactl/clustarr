@@ -37,7 +37,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/ui/plex"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // photoURL stands in for the ui's signed /art/search proxy.
@@ -52,7 +51,7 @@ func newFullHandler(t *testing.T, ext func(context.Context, mediakind.Kind, stri
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
 	return plex.Handler(plex.Options{
 		ExternalURL: externalURLFixture,
-		Index:       indexOver(t, c, projection.IndexOptions{}),
+		Index:       indexOver(t, c, indexOptions{}),
 		Extended:    ext,
 		PhotoURL:    photoURL,
 	})

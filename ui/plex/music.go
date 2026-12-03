@@ -23,7 +23,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The music and audiobook roots (docs/superpowers/specs/
@@ -54,11 +53,11 @@ func (s syntheticAuthor) title() string {
 }
 
 // syntheticAuthorsOf lists the synthetic artists idx holds, by key.
-func syntheticAuthorsOf(idx *projection.Index) map[string]syntheticAuthor {
+func syntheticAuthorsOf(idx Index) map[string]syntheticAuthor {
 	out := map[string]syntheticAuthor{}
-	for name, abs := range idx.UnlinkedAudiobooks() {
-		key := SyntheticArtistKey(name)
-		out[key] = syntheticAuthor{key: key, name: name, audiobooks: abs}
+	for _, ua := range idx.UnlinkedAuthors() {
+		key := SyntheticArtistKey(ua.GetName())
+		out[key] = syntheticAuthor{key: key, name: ua.GetName(), audiobooks: ua.GetAudiobooks()}
 	}
 	return out
 }
@@ -66,9 +65,9 @@ func syntheticAuthorsOf(idx *projection.Index) map[string]syntheticAuthor {
 // syntheticAuthorOf is the synthetic artist an authorless Audiobook sits
 // under: its first credited author's name, and every unlinked Audiobook of
 // that name.
-func syntheticAuthorOf(idx *projection.Index, ab *pb.Audiobook) syntheticAuthor {
-	name := projection.FirstAuthorName(ab)
-	return syntheticAuthor{key: SyntheticArtistKey(name), name: name, audiobooks: idx.UnlinkedAudiobooks()[name]}
+func syntheticAuthorOf(idx Index, ab *pb.Audiobook) syntheticAuthor {
+	name := FirstAuthorName(ab)
+	return syntheticAuthor{key: SyntheticArtistKey(name), name: name, audiobooks: idx.UnlinkedAudiobooks(name)}
 }
 
 // musicItem is what a music ratingKey resolves to on a music root
@@ -91,7 +90,7 @@ type musicItem struct {
 // artists, Audiobooks and parts, and neither a season or a Plex id's
 // item. A track key whose recording the Album does not list, or a part
 // past the Audiobook's files, is not found either.
-func resolveMusicItem(root rootDef, idx *projection.Index, k Key) (musicItem, bool) {
+func resolveMusicItem(root rootDef, idx Index, k Key) (musicItem, bool) {
 	if !root.music || k.IsSeason {
 		return musicItem{}, false
 	}
@@ -163,7 +162,7 @@ func (it musicItem) artwork() artworkFor {
 }
 
 // metadata builds the item's Metadata object (metadata_music.go).
-func (it musicItem) metadata(root rootDef, u urls, idx *projection.Index, includeChildren bool) Metadata {
+func (it musicItem) metadata(root rootDef, u urls, idx Index, includeChildren bool) Metadata {
 	switch {
 	case it.artist != nil:
 		return buildArtistLevel(root, u, idx, artistLevelOf(it.artist), includeChildren)
@@ -250,7 +249,7 @@ func partCount(ab *pb.Audiobook) int {
 // musicChildrenOf is [handler.childrenOf] on a music root: an artist's
 // albums, an album's tracks, an author's or synthetic artist's audiobooks,
 // an audiobook's parts. A track or a part has no children.
-func (h *handler) musicChildrenOf(root rootDef, u urls, idx *projection.Index, k Key) ([]Metadata, bool) {
+func (h *handler) musicChildrenOf(root rootDef, u urls, idx Index, k Key) ([]Metadata, bool) {
 	item, ok := resolveMusicItem(root, idx, k)
 	if !ok {
 		return nil, false
@@ -273,7 +272,7 @@ func (h *handler) musicChildrenOf(root rootDef, u urls, idx *projection.Index, k
 
 // albumChildren builds one Metadata per album, in the index's order
 // (release date, then title), with no nested Children of its own.
-func albumChildren(root rootDef, u urls, idx *projection.Index, albums []*pb.Album) []Metadata {
+func albumChildren(root rootDef, u urls, idx Index, albums []*pb.Album) []Metadata {
 	out := make([]Metadata, len(albums))
 	for i, al := range albums {
 		out[i] = buildAlbumMetadata(root, u, idx, al, false)
@@ -283,7 +282,7 @@ func albumChildren(root rootDef, u urls, idx *projection.Index, albums []*pb.Alb
 
 // trackChildren builds one Metadata per track of the album, every track,
 // a file or not ([sortedTracks]).
-func trackChildren(root rootDef, u urls, idx *projection.Index, al *pb.Album) []Metadata {
+func trackChildren(root rootDef, u urls, idx Index, al *pb.Album) []Metadata {
 	tracks := sortedTracks(al)
 	out := make([]Metadata, len(tracks))
 	for i := range tracks {
@@ -293,7 +292,7 @@ func trackChildren(root rootDef, u urls, idx *projection.Index, al *pb.Album) []
 }
 
 // audiobookChildren is [albumChildren] for an author's audiobooks.
-func audiobookChildren(root rootDef, u urls, idx *projection.Index, abs []*pb.Audiobook) []Metadata {
+func audiobookChildren(root rootDef, u urls, idx Index, abs []*pb.Audiobook) []Metadata {
 	out := make([]Metadata, len(abs))
 	for i, ab := range abs {
 		out[i] = buildAudiobookMetadata(root, u, idx, ab, false)
@@ -303,7 +302,7 @@ func audiobookChildren(root rootDef, u urls, idx *projection.Index, abs []*pb.Au
 
 // partChildren is [trackChildren] for an audiobook's parts, 1 to
 // [partCount].
-func partChildren(root rootDef, u urls, idx *projection.Index, ab *pb.Audiobook) []Metadata {
+func partChildren(root rootDef, u urls, idx Index, ab *pb.Audiobook) []Metadata {
 	n := partCount(ab)
 	out := make([]Metadata, n)
 	for i := range n {
@@ -325,7 +324,7 @@ func childrenContainer(items []Metadata) *ChildrenContainer {
 // tracks become Metadata, never every track at once -- an artist's run to
 // thousands. An album's or audiobook's key answers false (404), as a
 // season's does; its own /children already serves the equivalent request.
-func (h *handler) musicGrandchildren(root rootDef, u urls, idx *projection.Index, k Key, p pageRequest) (window []Metadata, total int, ok bool) {
+func (h *handler) musicGrandchildren(root rootDef, u urls, idx Index, k Key, p pageRequest) (window []Metadata, total int, ok bool) {
 	item, found := resolveMusicItem(root, idx, k)
 	if !found {
 		return nil, 0, false
@@ -359,7 +358,7 @@ func (h *handler) musicGrandchildren(root rootDef, u urls, idx *projection.Index
 
 // booksOr is the synthetic artist's audiobooks, or the Author's when the
 // item is an Author (s nil).
-func (s *syntheticAuthor) booksOr(idx *projection.Index, author *pb.Author) []*pb.Audiobook {
+func (s *syntheticAuthor) booksOr(idx Index, author *pb.Author) []*pb.Audiobook {
 	if s != nil {
 		return s.audiobooks
 	}

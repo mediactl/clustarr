@@ -28,15 +28,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/trailers"
-	"github.com/mediactl/clustarr/ui/projection"
 )
-
-// IndexFunc returns the current [projection.Index] this package's routes
-// look up Movie, Series and Episode objects through. ui/routes.go wires it
-// to a projection.IndexMemo over Options.Reader, so every request inside
-// projection.IndexTTL shares one build (the Index is read-only); a test
-// wires it to projection.BuildIndex over a fake client.
-type IndexFunc func(context.Context) (*projection.Index, error)
 
 // Options configures [Handler].
 type Options struct {
@@ -47,8 +39,8 @@ type Options struct {
 	// never fetch (ruling: spec §D.1, "the roots return 503").
 	ExternalURL string
 
-	// Index returns the current catalog lookup every non-root route reads
-	// through.
+	// Index returns the catalogue lookup one request reads through
+	// ([LookupIndex] over the data service); nil answers nothing.
 	Index IndexFunc
 
 	// Extended reads an item's people and similar titles from the
@@ -89,7 +81,7 @@ type Options struct {
 
 	// ArtContentType is the content type of the artwork object /art serves
 	// for an item's image of type t, "" when unknown. The URL of a WebP asks
-	// /art for it in a format PMS decodes ([projection.ArtNoWebP]): PMS keeps
+	// /art for it in a format PMS decodes ([cards.ArtNoWebP]): PMS keeps
 	// the bytes it downloads, and its UltraBlur processor decodes no WebP.
 	// Nil asks for none.
 	ArtContentType func(kind mediakind.Kind, uid string, t string) string
@@ -107,8 +99,8 @@ type Options struct {
 	// provider declaring types 8, 9 or 10 ("The provider supports
 	// unsupported metadata types", §7.6's as-run note), so the roots are
 	// built to the inferred shapes and stay off until a build accepts
-	// them. Index must then be built with projection.IndexOptions.Music,
-	// else every music route answers "not found".
+	// them. Index must then be built with music, else every music route
+	// answers "not found".
 	MusicProvider bool
 }
 
@@ -131,7 +123,26 @@ func Handler(opts Options) http.Handler {
 		h.register(mux, audiobooksRoot)
 	}
 	mux.HandleFunc("GET "+CompactPostersPath, h.handleCompactPosters)
-	return mux
+	return recoverLookups(mux)
+}
+
+// recoverLookups answers 500 for a request whose lookup the data service
+// could not answer ([lookupFailure]): the provider never answers "not
+// found" for a read that failed, which Plex would take as the item gone.
+func recoverLookups(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				err, ok := failureOf(rec)
+				if !ok {
+					panic(rec)
+				}
+				logging.FromContext(r.Context()).Error("plex: read the catalog", "err", err)
+				writeError(w, http.StatusInternalServerError, "failed to read the catalog")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
 }
 
 // handler closes every route over the [Options] it was built with.
@@ -251,13 +262,13 @@ func (h *handler) register(mux *http.ServeMux, root rootDef) {
 // same "a read seam failed, tell the caller" shape every route in this
 // package shares, since a Plex-facing 500 is exactly return-code table's own
 // "internal error" (research §3).
-func (h *handler) index(w http.ResponseWriter, r *http.Request) (*projection.Index, bool) {
+func (h *handler) index(w http.ResponseWriter, r *http.Request) (Index, bool) {
 	if h.opts.Index == nil {
-		return &projection.Index{}, true
+		return &lookupIndex{ctx: r.Context(), c: noLookup{}}, true
 	}
 	idx, err := h.opts.Index(r.Context())
 	if err != nil {
-		logging.FromContext(r.Context()).Error("plex: build catalog index", "err", err)
+		logging.FromContext(r.Context()).Error("plex: open the catalog index", "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to read the catalog")
 		return nil, false
 	}

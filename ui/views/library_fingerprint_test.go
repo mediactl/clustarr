@@ -29,7 +29,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/mediakind"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // The library stream's manifest sends each card's fingerprint, and the
@@ -39,14 +38,14 @@ import (
 // a field added later is covered without anyone listing it -- and wherever
 // the card's markup changes, the fingerprint must too.
 func TestCardFingerprintMovesWithEveryRenderedField(t *testing.T) {
-	base := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "dune"}, Kind: mediakind.Movie,
-		Tab: projection.TabMovies, Title: "Dune", Year: 2021, Monitored: true, Phase: "Imported", HasFile: true,
+	base := cards.LibraryItem{
+		Ref: cards.Ref{Namespace: "default", Name: "dune"}, Kind: mediakind.Movie,
+		Tab: cards.TabMovies, Title: "Dune", Year: 2021, Monitored: true, Phase: "Imported", HasFile: true,
 		QualityProfileRef: "hevc", Poster: "/art/movie/u/poster?v=1", ArtKey: "movie/u/poster",
 	}
 	// The card as the page renders it: the data service's message of the
 	// item (cards.Message), mapped to the view's card.
-	render := func(li projection.LibraryItem) string {
+	render := func(li cards.LibraryItem) string {
 		var b bytes.Buffer
 		require.NoError(t, libraryCard(CardOf(li.Ref.Namespace, cards.Message(li))).Render(context.Background(), &b))
 		// The tooltip's ids are random per render; they are no change.
@@ -93,8 +92,8 @@ func mutate(t *testing.T, field reflect.Value, name string) {
 		switch field.Type() {
 		case reflect.TypeFor[time.Time]():
 			field.Set(reflect.ValueOf(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
-		case reflect.TypeFor[projection.Ref]():
-			field.Set(reflect.ValueOf(projection.Ref{Namespace: "other", Name: "other"}))
+		case reflect.TypeFor[cards.Ref]():
+			field.Set(reflect.ValueOf(cards.Ref{Namespace: "other", Name: "other"}))
 		default:
 			t.Fatalf("mutate: LibraryItem.%s is a %s; teach mutate to change it", name, field.Type())
 		}
