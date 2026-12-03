@@ -21,6 +21,7 @@ package episode
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -28,9 +29,11 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	seriesctl "github.com/mediactl/clustarr/app/catalog/controller/series"
@@ -125,4 +128,73 @@ func TestSeriesMonitoredChangedPredicate(t *testing.T) {
 	unset := testSeries("show", true)
 	unset.Spec.Monitored = nil
 	assert.False(t, p.Update(event.UpdateEvent{ObjectOld: unset, ObjectNew: testSeries("show", true)}), "unset is the default, true")
+}
+
+// oldSeriesMonitoredChanged is the hand-written predicate.Funcs the
+// projection replaced (ADR-0030), kept as the oracle.
+func oldSeriesMonitoredChanged() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return false },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			o, n := e.ObjectOld.(*catalogv1alpha1.Series), e.ObjectNew.(*catalogv1alpha1.Series)
+			origOld, origNew := "", ""
+			if o.Status.Metadata != nil {
+				origOld = o.Status.Metadata.OriginalLanguage
+			}
+			if n.Status.Metadata != nil {
+				origNew = n.Status.Metadata.OriginalLanguage
+			}
+			return ptr.Deref(o.Spec.Monitored, true) != ptr.Deref(n.Spec.Monitored, true) ||
+				o.Spec.QualityProfileRef != n.Spec.QualityProfileRef || origOld != origNew ||
+				o.Spec.AspectRatio != n.Spec.AspectRatio || !slices.Equal(o.Spec.SeasonAspectRatios, n.Spec.SeasonAspectRatios) ||
+				o.Spec.AspectRatioFix != n.Spec.AspectRatioFix
+		},
+	}
+}
+
+// The projector form answers every transition as the old predicate did, and
+// its projections are what a change feed compares.
+func TestSeriesMonitoredChangedAsAProjectorAgreesWithTheHandPredicate(t *testing.T) {
+	mut := map[string]func(*catalogv1alpha1.Series){
+		"nothing":       func(*catalogv1alpha1.Series) {},
+		"unmonitored":   func(s *catalogv1alpha1.Series) { s.Spec.Monitored = new(false) },
+		"monitor unset": func(s *catalogv1alpha1.Series) { s.Spec.Monitored = nil },
+		"profile":       func(s *catalogv1alpha1.Series) { s.Spec.QualityProfileRef = "uhd" },
+		"language": func(s *catalogv1alpha1.Series) {
+			s.Status.Metadata = &catalogv1alpha1.SeriesMetadata{OriginalLanguage: "ja"}
+		},
+		"aspect":     func(s *catalogv1alpha1.Series) { s.Spec.AspectRatio = catalogv1alpha1.AspectRatioFullscreen },
+		"aspect fix": func(s *catalogv1alpha1.Series) { s.Spec.AspectRatioFix = "Crop" },
+		"season": func(s *catalogv1alpha1.Series) {
+			s.Spec.SeasonAspectRatios = []catalogv1alpha1.SeasonAspectRatio{{Number: 1}}
+		},
+		"title only": func(s *catalogv1alpha1.Series) { s.Annotations = map[string]string{"x": "y"} },
+		"generation": func(s *catalogv1alpha1.Series) { s.Generation = 9 },
+	}
+	newP, oldP := seriesMonitoredChanged(), oldSeriesMonitoredChanged()
+	pr, ok := k8s.ProjectorOf([]predicate.Predicate{newP})
+	require.True(t, ok, "the predicate is a projector")
+	assert.True(t, k8s.IsUpdatesOnly(pr), "and passes no create or delete")
+	for name, m := range mut {
+		for from, f := range mut {
+			a, b := testSeries("show", true), testSeries("show", true)
+			f(a)
+			m(b)
+			ev := event.UpdateEvent{ObjectOld: a, ObjectNew: b}
+			assert.Equal(t, oldP.Update(ev), newP.Update(ev), "%s -> %s", from, name)
+			changed := map[string]bool{}
+			for _, p := range pr.Projections() {
+				if p.Of(a) != p.Of(b) {
+					changed[p.Name] = true
+				}
+			}
+			assert.Equal(t, oldP.Update(ev), pr.PassesChanged(changed), "feed: %s -> %s", from, name)
+		}
+		c := event.CreateEvent{Object: testSeries("show", true)}
+		d := event.DeleteEvent{Object: testSeries("show", true)}
+		assert.False(t, newP.Create(c))
+		assert.False(t, newP.Delete(d))
+	}
 }

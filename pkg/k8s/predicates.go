@@ -19,7 +19,9 @@ package k8s
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -80,6 +82,27 @@ func statusFieldChanged[T comparable](extract func(client.Object) T) predicate.P
 			return extract(e.ObjectOld) != extract(e.ObjectNew)
 		},
 	}
+}
+
+// UpdateOf passes an update only when extract returns a different value for
+// the old and the new object, and passes no create, delete or generic event:
+// for a watch whose source already enqueues every object once, so a create
+// would only enqueue it again. It is a [Projector] that is [UpdatesOnly].
+func UpdateOf[T comparable](extract func(client.Object) T) predicate.Predicate {
+	p := projected(predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return false },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			if e.ObjectOld == nil || e.ObjectNew == nil {
+				return false
+			}
+			return extract(e.ObjectOld) != extract(e.ObjectNew)
+		},
+	}, "update", func(o client.Object) string { return valueOf(extract(o)) })
+	f := p.(fieldProjection)
+	f.updatesOnly = true
+	return f
 }
 
 // StatusFieldIn passes an object whose extracted status field is one of want.
@@ -153,25 +176,36 @@ func Deleting() predicate.Predicate {
 // item on a person's download intent (ADR-0019 §6.10), which bumps neither
 // generation nor status.
 func AnnotationsChanged(keys ...string) predicate.Predicate {
-	return predicate.Funcs{
-		CreateFunc:  func(event.CreateEvent) bool { return true },
-		DeleteFunc:  func(event.DeleteEvent) bool { return true },
-		GenericFunc: func(event.GenericEvent) bool { return true },
-		UpdateFunc: func(e event.UpdateEvent) bool {
-			if e.ObjectOld == nil || e.ObjectNew == nil {
-				return false
-			}
-			oa, na := e.ObjectOld.GetAnnotations(), e.ObjectNew.GetAnnotations()
-			for _, k := range keys {
-				ov, ook := oa[k]
-				nv, nok := na[k]
-				if ov != nv || ook != nok {
-					return true
-				}
-			}
-			return false
-		},
+	of := func(o client.Object) string {
+		a := o.GetAnnotations()
+		var b strings.Builder
+		for _, k := range keys {
+			v, ok := a[k]
+			fmt.Fprintf(&b, "%q:%t:%q;", k, ok, v)
+		}
+		return b.String()
 	}
+	return projected(statusFieldChanged(of), "annotations", of)
+}
+
+// LabelsChanged passes creates, deletes and generic events and an update
+// that changed the object's labels, as controller-runtime's
+// LabelChangedPredicate does; it is a [Projector], which that is not.
+func LabelsChanged() predicate.Predicate {
+	of := func(o client.Object) string {
+		l := o.GetLabels()
+		keys := make([]string, 0, len(l))
+		for k := range l {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		var b strings.Builder
+		for _, k := range keys {
+			fmt.Fprintf(&b, "%q=%q;", k, l[k])
+		}
+		return b.String()
+	}
+	return projected(statusFieldChanged(of), "labels", of)
 }
 
 // And passes when every p passes.

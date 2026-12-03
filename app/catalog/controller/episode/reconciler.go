@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -32,7 +33,6 @@ import (
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -289,33 +289,33 @@ func (r *Reconciler) mapSeries(ctx context.Context, o client.Object) []reconcile
 // source enqueues every Episode already), and no other edit, which changes
 // no Episode's phase.
 func seriesMonitoredChanged() predicate.Predicate {
-	return predicate.Funcs{
-		CreateFunc:  func(event.CreateEvent) bool { return false },
-		DeleteFunc:  func(event.DeleteEvent) bool { return false },
-		GenericFunc: func(event.GenericEvent) bool { return false },
-		UpdateFunc: func(e event.UpdateEvent) bool {
-			o, okOld := e.ObjectOld.(*catalogv1alpha1.Series)
-			n, okNew := e.ObjectNew.(*catalogv1alpha1.Series)
-			if !okOld || !okNew {
-				return false
+	of := func(f func(*catalogv1alpha1.Series) string) func(client.Object) string {
+		return func(o client.Object) string {
+			if s, ok := o.(*catalogv1alpha1.Series); ok {
+				return f(s)
 			}
-			// Monitoring, the profile (anime classification patches it) and
-			// the original language (the metadata gateway fills it later)
-			// all decide an episode's cutoff, WrongLanguage and audio state.
-			origOld, origNew := "", ""
-			if o.Status.Metadata != nil {
-				origOld = o.Status.Metadata.OriginalLanguage
-			}
-			if n.Status.Metadata != nil {
-				origNew = n.Status.Metadata.OriginalLanguage
-			}
-			// So does the shape the series, or a season of it, is kept in.
-			return ptr.Deref(o.Spec.Monitored, true) != ptr.Deref(n.Spec.Monitored, true) ||
-				o.Spec.QualityProfileRef != n.Spec.QualityProfileRef || origOld != origNew ||
-				o.Spec.AspectRatio != n.Spec.AspectRatio || !slices.Equal(o.Spec.SeasonAspectRatios, n.Spec.SeasonAspectRatios) ||
-				o.Spec.AspectRatioFix != n.Spec.AspectRatioFix
-		},
+			return ""
+		}
 	}
+	// Monitoring, the profile (anime classification patches it) and the
+	// original language (the metadata gateway fills it later) all decide an
+	// episode's cutoff, WrongLanguage and audio state; so does the shape the
+	// series, or a season of it, is kept in. Each is a projection of its own
+	// (a create passes none: k8s.UpdateOf), so the change feed answers as the
+	// informer did.
+	return k8s.Or(
+		k8s.UpdateOf(of(func(s *catalogv1alpha1.Series) string { return strconv.FormatBool(ptr.Deref(s.Spec.Monitored, true)) })),
+		k8s.UpdateOf(of(func(s *catalogv1alpha1.Series) string { return s.Spec.QualityProfileRef })),
+		k8s.UpdateOf(of(func(s *catalogv1alpha1.Series) string {
+			if s.Status.Metadata == nil {
+				return ""
+			}
+			return s.Status.Metadata.OriginalLanguage
+		})),
+		k8s.UpdateOf(of(func(s *catalogv1alpha1.Series) string { return fmt.Sprint(s.Spec.AspectRatio) })),
+		k8s.UpdateOf(of(func(s *catalogv1alpha1.Series) string { return fmt.Sprintf("%q", s.Spec.SeasonAspectRatios) })),
+		k8s.UpdateOf(of(func(s *catalogv1alpha1.Series) string { return fmt.Sprint(s.Spec.AspectRatioFix) })),
+	)
 }
 
 // ReconcileItem is the Episode's item path on the remediation loop (loop

@@ -86,6 +86,19 @@ func mappedProjection(source string) string { return "mapped/" + source }
 func mapFeed(source string, m keyMapper, pr k8s.Projector) ([]libfeed.Projection, FeedFunc) {
 	mapped := mappedProjection(source)
 	projs := projectionsOf(pr)
+	if k8s.IsUpdatesOnly(pr) {
+		// The informer's predicate passed no create and no delete: only an
+		// update that moved a value it compares wakes the map's keys, and a
+		// change of the keys alone wakes nothing (the map is not kept).
+		return projs, func(ctx context.Context, e libfeed.Event, q workqueue.TypedRateLimitingInterface[Key]) {
+			if e.Type != watch.Modified || e.Object == nil || !pr.PassesChanged(e.Changed) {
+				return
+			}
+			for _, k := range m.MapKeys(ctx, e.Object) {
+				q.Add(k)
+			}
+		}
+	}
 	projs = append(projs, libfeed.Projection{Name: mapped, Keep: true, Of: func(o client.Object) string {
 		return keysString(m.MapKeys(context.Background(), o))
 	}})
