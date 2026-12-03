@@ -10,12 +10,86 @@ run:
 linters:
   default: standard
   enable:
+    # Project rules
     - forbidigo
+    # Correctness and error handling
     - errorlint
+    - errname
+    - nilerr
+    - bodyclose
+    - noctx
+    - durationcheck
+    - fatcontext
+    - makezero
+    - reassign
+    - sqlclosecheck
+    - spancheck
+    - asasalint
+    - gocheckcompilerdirectives
+    - wastedassign
+    - recvcheck
+    # Modernisation (Go 1.22+ idioms; most are auto-fixable)
+    - modernize
+    - copyloopvar
+    - intrange
+    - exptostd
+    - usestdlibvars
+    - canonicalheader
+    - mirror
+    - perfsprint
+    # Style and hygiene
     - gocritic
+    - revive
     - misspell
     - unconvert
+    - dupword
+    - predeclared
+    - nolintlint
+    - sloglint
+    # Tests
+    - testifylint
+    - usetesting
+    - thelper
+    - tparallel
   settings:
+    nolintlint:
+      # A //nolint must name its linter and say why.
+      require-explanation: true
+      require-specific: true
+    sloglint:
+      # Keys are plain pairs, never a mix of pairs and slog.Attr.
+      no-mixed-args: true
+      context: scope
+    perfsprint:
+      # errors.New over fmt.Errorf without verbs; leave the rest to taste.
+      errorf: true
+      sprintf1: false
+      strconcat: false
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: increment-decrement
+        - name: var-declaration
+        - name: package-comments
+          disabled: true
+        - name: range
+        - name: receiver-naming
+        - name: time-naming
+        - name: unexported-return
+        - name: indent-error-flow
+        - name: errorf
+        - name: empty-block
+        - name: superfluous-else
+        - name: unused-parameter
+          disabled: true
+        - name: unreachable-code
+        - name: redefines-builtin-id
     forbidigo:
       # With analyze-types the text forbidigo matches is the RESOLVED name of
       # the method -- `client.SubResourceWriter.Update` -- not the source
@@ -34,6 +108,12 @@ linters:
           msg: "status writes must go through pkg/k8s.PatchStatus (server-side apply)"
       analyze-types: true
   exclusions:
+    # Tests may be looser about errors and allocation.
+    rules:
+      - path: _test\.go
+        linters:
+          - perfsprint
+          - noctx
     paths:
       - pkg/k8s
       - zz_generated
