@@ -651,6 +651,7 @@
           }
         },
         "automemlimit": {"type": "string", "pattern": "^(0\\.[0-9]+|1(\\.0+)?)$", "description": "AUTOMEMLIMIT: the share of resources.limits.memory the ui takes as its Go memory limit, in place of 0.9."},
+        "goGC": {"type": "string", "pattern": "^([1-9][0-9]*|off)$", "description": "GOGC for the ui's collector: a percentage, or off."},
         "serviceWorker": {"type": "boolean", "description": "The web app's service worker (--service-worker). false serves a worker that unregisters itself and deletes its caches."},
         "pipelineHistory": {"type": "integer", "minimum": 0, "description": "Deprecated and ignored: the pipeline page is gone. Kept so a values file that sets it still validates."},
         "metrics": {

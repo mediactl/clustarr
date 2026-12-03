@@ -28,6 +28,7 @@ package projection
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -58,6 +59,9 @@ type Projection struct {
 	// progress reads a running transcode's percent; WithTranscodeProgress
 	// sets it, and nil renders none.
 	progress TranscodeProgressFunc
+	// firstRound runs once, after the first round completes
+	// (WithFirstRound); nil runs nothing.
+	firstRound func()
 
 	// projected is set once the first round has completed; see Projected.
 	projected atomic.Bool
@@ -128,6 +132,18 @@ func WithTranscodeProgress(f TranscodeProgressFunc) Option {
 	return func(p *Projection) { p.progress = f }
 }
 
+// WithFirstRound runs f once, after the first round completes: the moment
+// the start's listing of the whole library has been decoded and projected
+// (cmd/ui returns what it freed to the OS there).
+func WithFirstRound(f func()) Option {
+	return func(p *Projection) { p.firstRound = f }
+}
+
+// errListing says the mirror is kept by its watch and not watched yet
+// (being set up, listing under it, or opened again): the round waits for
+// it rather than list the library a second time.
+var errListing = errors.New("projection: the mirror's watch is not in place yet")
+
 // Run computes the projection immediately and then, every interval, again
 // when something changed and a stream is open (see tick), broadcasting each
 // result to every current subscriber, until ctx is cancelled. It returns ctx.Err() once that happens. A List failure against
@@ -136,18 +152,30 @@ func WithTranscodeProgress(f TranscodeProgressFunc) Option {
 // page on one transient cluster hiccup; Run itself only stops via ctx.
 func (p *Projection) Run(ctx context.Context) error {
 	if p.mirror != nil {
-		go func() { _ = p.mirror.Run(ctx) }()
+		p.mirror.Start(ctx)
 	}
 	p.tick(ctx)
 
 	ticker := time.NewTicker(p.interval)
 	defer ticker.Stop()
+	// Until the first round is done -- it waits for the mirror's listing,
+	// or for a service that is not up yet -- the round is tried again soon,
+	// whatever the interval.
+	starting := time.NewTicker(min(p.interval, 250*time.Millisecond))
+	defer starting.Stop()
+	startingC := starting.C
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
 			p.tick(ctx)
+		case <-startingC:
+			p.tick(ctx)
+			if p.Projected() {
+				starting.Stop()
+				startingC = nil
+			}
 		}
 	}
 }
@@ -216,12 +244,17 @@ func (p *Projection) runRound(ctx context.Context, due func() bool) {
 	downloads, library, unmatched, importLists, dashboard, err := p.project(ctx)
 	if err != nil {
 		p.dirty.Store(true)
-		logging.FromContext(ctx).Error("compute the projection", "err", err)
+		if !errors.Is(err, errListing) {
+			logging.FromContext(ctx).Error("compute the projection", "err", err)
+		}
 		return
 	}
 	p.lastRound.Store(started.UnixNano())
 	p.rounds.Add(1)
 
+	if !p.projected.Load() && p.firstRound != nil {
+		defer p.firstRound()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	defer p.projected.Store(true)
@@ -413,6 +446,12 @@ func (p *Projection) project(ctx context.Context) ([]DownloadRow, []LibraryItem,
 		return nil, nil, nil, nil, Dashboard{}, nil
 	}
 	if !m.Watched() {
+		// The mirror's own loop lists under its watch: one listing at a
+		// time (two would hold two decoded copies of the library and ask
+		// the manager for both). With no watch to be had, the round lists.
+		if m.Following() {
+			return nil, nil, nil, nil, Dashboard{}, errListing
+		}
 		if err := m.Refresh(ctx); err != nil {
 			return nil, nil, nil, nil, Dashboard{}, err
 		}

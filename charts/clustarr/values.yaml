@@ -1272,6 +1272,10 @@ ui:
   # ui rests at whatever the share allows; a lower share trades some
   # collector CPU for a smaller resting size.
   # automemlimit: "0.6"
+  # goGC is the collector's GOGC (default 100): the ui's live set is its
+  # mirror of the library, and at 100 the heap grows to twice it between
+  # collections; 50 holds it to one and a half at some collector CPU.
+  # goGC: "50"
   # The dashboard's charts (the ui's home page, 2026-10-22) read clustarr's
   # and cluster-plex's metrics from a Prometheus-compatible API: url is its
   # root without /api/v1, e.g. Mimir's
