@@ -1,6 +1,7 @@
 # Cutover: the SeaweedFS filers' metadata store from three leveldb2 to one Postgres
 
-**Status:** written 2026-12-03, not yet run on talos; rehearsed with docker (below). Every step
+**Status:** RUN on talos 2026-12-03, 14:40-15:06Z (see "As run on talos" at the end; it differs
+from steps 1 and 2.3 below); rehearsed with docker (below). Every step
 that writes to a cluster needs the owner's explicit OK, given for this cutover. The apply is the
 deploy owner's: nothing here is automated, and nothing here is run with `helm` by hand.
 
@@ -209,3 +210,35 @@ filers with S3, and a `weed mount -filer=a:8888,b:8888,c:8888`.
   database the role owns; the role needs nothing else (no `CREATEDB`, no other schema).
 - **A database that is not `LC_COLLATE C`** makes a filer log `postgres: filemeta.name collation
   "en_US.utf8" is not byte-ordered` and fall back to a slower sort: create it with `lc_collate 'C'`.
+
+## As run on talos (2026-12-03, owner: "Commit and cutover")
+
+No chart bump: chart 0.6.29 (live) already takes `seaweedfs.filer.*EnvironmentVars` and
+`seaweedfs.volume.dataDirs` as values, and a version bump restarts every pod (the manager, Plex).
+Steps 1 and 2.3 were done differently:
+
+- **Step 1 by kubectl, no restart (14:3xZ):** Secret `clustarr-seaweedfs-filer-store` and
+  Database `clustarr-seaweedfs`, both with Helm adoption metadata (`app.kubernetes.io/managed-by:
+  Helm`, `meta.helm.sh/release-name: clustarr`, `meta.helm.sh/release-namespace: clustarr-system`), so
+  a chart from this commit on adopts them; the role by a merge patch of the Cluster's
+  `spec.managed.roles`, which 0.6.29's manifest does not name, so Helm leaves it alone. Checked: role
+  reconciled, database applied, a TLS login as `seaweedfs` through `-rw` reads collation `C`.
+- **Step 2.3 by kubectl, not the proxy:** a Helm run inside the window would have scaled the
+  Deployments whose replicas the chart names (manager, livetv, the metadata, index and trailers
+  agents) back up while the filers were half switched. The filer StatefulSet's env was replaced with
+  the env `helm template` renders for the new values (`kubectl patch --type=json`), so the proxy
+  patch after the window found the filers already as rendered and did not restart them.
+- **Numbers:** quiesced 14:40:05Z; `fs.meta.save` 46 s, 77,510 directories and 87,408 files
+  (20.6 MB gzip), `/buckets` 87,450 blocks, 5,528,273,807 bytes; filers rolled 14:41-14:45Z;
+  `fs.meta.load` 12 min 16 s (about 220 entries a second; the window's long pole), the same counts;
+  `fs.du /buckets` identical through filer-1 and filer-2; 35 objects across the four buckets
+  byte-identical through two filers (curl's `--aws-sigv4` needs `@` and `=` percent-encoded, or it
+  reads SignatureDoesNotMatch); anonymous artwork GET 200, fingerprints 403; unquiesced 15:01:51Z;
+  no object errors in the manager, livetv, metadata or ui logs.
+- **After:** proxy `valuesTemplate` patched at 15:04Z (rev 363: the filer env and `maxVolumes: 200`),
+  which restarted only the volume servers; 600 volume slots, 492 free; the filers hold about 12
+  connections. A filer starting on the new store while its peers were still on leveldb began an
+  "initial metadata sync" from them, cut short by the roll: the load that follows overwrites
+  whatever it copied.
+- The leveldb directories (`/data/filerldb2`) are still on the filers' claims: the way back stands
+  until they are deleted. The save is in the session scratchpad, not durable.
