@@ -204,7 +204,15 @@ func copyStore(ctx context.Context, o options, js jetstream.JetStream, bus *nats
 		go func() {
 			defer wg.Done()
 			for info := range work {
-				n, did, err := copyObject(ctx, o, src, index, blobs, spec, info)
+				// A record whose chunks are gone stalls a Get until its
+				// context ends: each object has two minutes, and one that
+				// takes them is a failure, not a frozen worker.
+				octx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+				n, did, err := copyObject(octx, o, src, index, blobs, spec, info)
+				if err != nil && errors.Is(octx.Err(), context.DeadlineExceeded) {
+					err = fmt.Errorf("hollow or stalled: %w", err)
+				}
+				cancel()
 				switch {
 				case err != nil:
 					failed.Add(1)
@@ -371,47 +379,102 @@ func headers(h nats.Header) map[string]string {
 // each with its message's time for a ModTime.
 func records(ctx context.Context, js jetstream.JetStream, bucket string) ([]jetstream.ObjectInfo, error) {
 	stream := "OBJMETA_" + bucket
-	if _, err := js.Stream(ctx, stream); err != nil {
+	want := uint64(0)
+	if st, err := js.Stream(ctx, stream); err != nil {
 		if !errors.Is(err, jetstream.ErrStreamNotFound) {
 			return nil, fmt.Errorf("look up %s: %w", stream, err)
 		}
 		fmt.Fprintf(os.Stderr, "%s: no metadata index; reading the bucket's own stream\n", bucket)
 		stream = "OBJ_" + bucket
+	} else {
+		info := st.CachedInfo()
+		// The index is sourced from the bucket's stream: one that lags
+		// would leave out the newest records, silently.
+		for _, src := range info.Sources {
+			if src != nil && src.Lag > 0 {
+				return nil, fmt.Errorf("%s: its source %s lags by %d messages; wait for it to catch up", stream, src.Name, src.Lag)
+			}
+		}
+		// Every subject is one object's last record, a deleted one's
+		// included (MaxMsgsPerSubject 1): a read that ends with fewer
+		// messages is a read cut short, never the store's end.
+		want = info.State.NumSubjects
 	}
-	cons, err := js.OrderedConsumer(ctx, stream, jetstream.OrderedConsumerConfig{
-		FilterSubjects: []string{"$O." + bucket + ".M.>"},
-		DeliverPolicy:  jetstream.DeliverLastPerSubjectPolicy,
+	// A plain pull consumer: an ordered one resets after a stall and starts
+	// again by sequence, which brings older records of a name back, and it
+	// asks to be made by a subject that ends in the filter's wildcard.
+	cons, err := js.CreateConsumer(ctx, stream, jetstream.ConsumerConfig{
+		FilterSubjects:    []string{"$O." + bucket + ".M.>"},
+		DeliverPolicy:     jetstream.DeliverLastPerSubjectPolicy,
+		AckPolicy:         jetstream.AckNonePolicy,
+		MemoryStorage:     true,
+		Replicas:          1,
+		InactiveThreshold: 5 * time.Minute,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", stream, err)
 	}
-	var out []jetstream.ObjectInfo
+	defer func() { _ = js.DeleteConsumer(context.WithoutCancel(ctx), stream, cons.CachedInfo().Name) }()
+	latest := map[string]jetstream.ObjectInfo{}
+	seqOf := map[string]uint64{}
+	seen, idle := uint64(0), 0
 	for {
-		msg, err := cons.Next(jetstream.FetchMaxWait(5 * time.Second))
+		batch, err := cons.Fetch(500, jetstream.FetchMaxWait(5*time.Second))
 		if err != nil {
-			if errors.Is(err, nats.ErrTimeout) || errors.Is(err, jetstream.ErrNoMessages) {
-				return out, nil // an empty bucket
-			}
 			return nil, fmt.Errorf("read %s: %w", stream, err)
 		}
-		var info jetstream.ObjectInfo
-		if err := json.Unmarshal(msg.Data(), &info); err != nil {
-			return nil, fmt.Errorf("decode a record of %s: %w", stream, err)
+		got, done := 0, false
+		for msg := range batch.Messages() {
+			got++
+			var info jetstream.ObjectInfo
+			if err := json.Unmarshal(msg.Data(), &info); err != nil {
+				return nil, fmt.Errorf("decode a record of %s: %w", stream, err)
+			}
+			md, err := msg.Metadata()
+			if err != nil {
+				return nil, fmt.Errorf("a record's metadata: %w", err)
+			}
+			seen++
+			// A record carries no ModTime of its own: it is its message's
+			// time. The index's copy is stamped when the index took it, at
+			// or after the bucket's, which is what --since needs; copyObject
+			// reads the bucket's own.
+			info.ModTime = md.Timestamp
+			if md.Sequence.Stream > seqOf[info.Name] {
+				seqOf[info.Name] = md.Sequence.Stream
+				latest[info.Name] = info
+			}
+			if md.NumPending == 0 {
+				done = true
+			}
 		}
-		md, err := msg.Metadata()
-		if err != nil {
-			return nil, fmt.Errorf("a record's metadata: %w", err)
+		if err := batch.Error(); err != nil && !errors.Is(err, nats.ErrTimeout) && !errors.Is(err, jetstream.ErrNoMessages) {
+			return nil, fmt.Errorf("read %s: %w", stream, err)
 		}
-		// A record carries no ModTime of its own: it is its message's
-		// time. The index's copy is stamped when the index took it, at
-		// or after the bucket's, which is what --since needs; copyObject
-		// reads the bucket's own.
-		info.ModTime = md.Timestamp
-		if !info.Deleted {
-			out = append(out, info)
+		switch {
+		case done:
+		case got > 0:
+			idle = 0
+			continue
+		case seen == 0 && want == 0:
+			return nil, nil // an empty bucket
+		default:
+			// A stall is waited out; a minute of nothing is an error, not
+			// the end.
+			if idle++; idle < 12 {
+				continue
+			}
+			return nil, fmt.Errorf("read %s: %d of %d records, then nothing for a minute", stream, seen, want)
 		}
-		if md.NumPending == 0 {
-			return out, nil
+		if seen < want {
+			return nil, fmt.Errorf("read %s: %d of %d records", stream, seen, want)
 		}
+		out := make([]jetstream.ObjectInfo, 0, len(latest))
+		for _, info := range latest {
+			if !info.Deleted {
+				out = append(out, info)
+			}
+		}
+		return out, nil
 	}
 }
