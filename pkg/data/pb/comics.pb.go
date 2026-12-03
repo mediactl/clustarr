@@ -1203,7 +1203,10 @@ type IssueState struct {
 	// active_download is the id of the download in hand for the issue.
 	ActiveDownload *string `protobuf:"bytes,12,opt,name=active_download,json=activeDownload,proto3,oneof" json:"active_download,omitempty"`
 	// grab_pending says a release is chosen and waits out its delay.
-	GrabPending   bool `protobuf:"varint,13,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
+	GrabPending bool `protobuf:"varint,13,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
+	// file is the file the item names as its own; others may name it while
+	// an upgrade replaces it.
+	File          *string `protobuf:"bytes,14,opt,name=file,proto3,oneof" json:"file,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1327,6 +1330,13 @@ func (x *IssueState) GetGrabPending() bool {
 		return x.GrabPending
 	}
 	return false
+}
+
+func (x *IssueState) GetFile() string {
+	if x != nil && x.File != nil {
+		return *x.File
+	}
+	return ""
 }
 
 type GetComicRequest struct {
@@ -2350,7 +2360,7 @@ const file_clustarr_v1_comics_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\f\n" +
 	"\n" +
-	"_monitored\"\x90\x05\n" +
+	"_monitored\"\xb2\x05\n" +
 	"\n" +
 	"IssueState\x126\n" +
 	"\n" +
@@ -2370,8 +2380,10 @@ const file_clustarr_v1_comics_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\x0elastSearchedAt\x12I\n" +
 	"\x13last_live_search_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x10lastLiveSearchAt\x12,\n" +
 	"\x0factive_download\x18\f \x01(\tH\x00R\x0eactiveDownload\x88\x01\x01\x12!\n" +
-	"\fgrab_pending\x18\r \x01(\bR\vgrabPendingB\x12\n" +
-	"\x10_active_download\"!\n" +
+	"\fgrab_pending\x18\r \x01(\bR\vgrabPending\x12\x17\n" +
+	"\x04file\x18\x0e \x01(\tH\x01R\x04file\x88\x01\x01B\x12\n" +
+	"\x10_active_downloadB\a\n" +
+	"\x05_file\"!\n" +
 	"\x0fGetComicRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\xdb\x01\n" +
 	"\x11ListComicsRequest\x12\x1b\n" +

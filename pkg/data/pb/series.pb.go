@@ -2208,7 +2208,10 @@ type EpisodeState struct {
 	LastLiveSearchAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_live_search_at,json=lastLiveSearchAt,proto3" json:"last_live_search_at,omitempty"`
 	Audio            *AudioState            `protobuf:"bytes,13,opt,name=audio,proto3" json:"audio,omitempty"`
 	// grab_pending says a release is chosen and waits out its delay.
-	GrabPending   bool `protobuf:"varint,20,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
+	GrabPending bool `protobuf:"varint,20,opt,name=grab_pending,json=grabPending,proto3" json:"grab_pending,omitempty"`
+	// file is the file the item names as its own; others may name it while
+	// an upgrade replaces it.
+	File          *string `protobuf:"bytes,21,opt,name=file,proto3,oneof" json:"file,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2339,6 +2342,13 @@ func (x *EpisodeState) GetGrabPending() bool {
 		return x.GrabPending
 	}
 	return false
+}
+
+func (x *EpisodeState) GetFile() string {
+	if x != nil && x.File != nil {
+		return *x.File
+	}
+	return ""
 }
 
 type GetSeriesRequest struct {
@@ -3700,7 +3710,7 @@ const file_clustarr_v1_series_proto_rawDesc = "" +
 	"generationB\f\n" +
 	"\n" +
 	"_monitoredB\x12\n" +
-	"\x10_absolute_number\"\xca\x05\n" +
+	"\x10_absolute_number\"\xec\x05\n" +
 	"\fEpisodeState\x126\n" +
 	"\n" +
 	"conditions\x18\x01 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
@@ -3719,8 +3729,10 @@ const file_clustarr_v1_series_proto_rawDesc = "" +
 	"\x10last_searched_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x0elastSearchedAt\x12I\n" +
 	"\x13last_live_search_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x10lastLiveSearchAt\x12-\n" +
 	"\x05audio\x18\r \x01(\v2\x17.clustarr.v1.AudioStateR\x05audio\x12!\n" +
-	"\fgrab_pending\x18\x14 \x01(\bR\vgrabPendingB\x12\n" +
-	"\x10_active_download\"\"\n" +
+	"\fgrab_pending\x18\x14 \x01(\bR\vgrabPending\x12\x17\n" +
+	"\x04file\x18\x15 \x01(\tH\x01R\x04file\x88\x01\x01B\x12\n" +
+	"\x10_active_downloadB\a\n" +
+	"\x05_file\"\"\n" +
 	"\x10GetSeriesRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x96\x03\n" +
 	"\x11ListSeriesRequest\x12\x1b\n" +

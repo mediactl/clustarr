@@ -272,6 +272,9 @@ message BookState {
   optional string active_download = 26;
   // grab_pending says a release is chosen and waits out its delay.
   bool grab_pending = 27;
+  // file is the file the item names as its own; others may name it while
+  // an upgrade replaces it.
+  optional string file = 28;
 }
 
 message AudiobookAddOptions {

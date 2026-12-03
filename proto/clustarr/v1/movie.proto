@@ -223,6 +223,9 @@ message MovieState {
   string delete_error = 33;
   bool delete_files = 34;
   bool delete_add_exclusion = 35;
+  // file is the file the item names as its own; others may name it while
+  // an upgrade replaces it.
+  optional string file = 36;
 }
 
 message GetMovieRequest {

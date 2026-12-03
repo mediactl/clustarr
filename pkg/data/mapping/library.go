@@ -127,7 +127,7 @@ var (
 		GVK: catalogv1.GroupVersion.WithKind("Book"), Lifted: []string{"metadata"},
 		Computed: append([]string{"files", "state.downloads", "state.grab_pending"}, removal...),
 		Unexposed: []string{
-			"status.downloadNonces", "status.downloads", "status.fileRef",
+			"status.downloadNonces", "status.downloads",
 			"status.metadata.schemaVersion", "status.metadataDispatch", "status.pendingGrab", "status.searchAttempts",
 			"status.searchDispatch",
 		},
@@ -175,7 +175,7 @@ var (
 		Lifted:   []string{"sourceID", "title", "date", "storeDate", "overview", "coverURL", "credits", "sourceIDs", "volume"},
 		Computed: []string{"files", "state.grab_pending"},
 		Unexposed: []string{
-			"status.fileRef", "status.pendingGrab", "status.searchAttempts", "status.searchDispatch",
+			"status.pendingGrab", "status.searchAttempts", "status.searchDispatch",
 		},
 		Read: func(i *catalogv1.Issue, p *pb.Issue) { p.State.GrabPending = i.Status.PendingGrab != nil },
 	}
