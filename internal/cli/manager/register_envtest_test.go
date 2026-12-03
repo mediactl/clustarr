@@ -123,11 +123,15 @@ func TestManagerFieldIndexes(t *testing.T) {
 			".spec.qualityProfileRef", "mediafile.clustarr.io/movie-rootfolder", "remediation.item.download",
 			"remediation.item.searchInFlight", "remediation.item.anime", "remediation.item.mal",
 			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked",
+			// The declared kinds are rows (ADR-0030): the agents' lookups are
+			// the manager's to keep.
+			"rssmatcher.clustarr.io/movie-tmdbid", "rssmatcher.clustarr.io/movie-title-year", "rssmatcher.clustarr.io/movie-title",
 		},
 		"Series": {
 			".spec.qualityProfileRef", "mediafile.clustarr.io/series-rootfolder", "remediation.item.download",
 			"remediation.series.seasonSearchInFlight", "remediation.item.anime", "remediation.item.mal",
 			"remediation.item.metadataAsked",
+			"rssmatcher.clustarr.io/series-tvdbid", "rssmatcher.clustarr.io/series-title-year",
 		},
 		"Episode": {".spec.seriesRef", "librarydelete.parent", "remediation.item.searchInFlight",
 			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.episode.replaceable", "history.replay.requested",
@@ -141,11 +145,12 @@ func TestManagerFieldIndexes(t *testing.T) {
 		"Audiobook": {".spec.qualityProfileRef", ".spec.bookRef", "librarydelete.requested", "remediation.item.download", "remediation.item.searchInFlight",
 			"remediation.item.backlog", "remediation.item.backlogOldest", "remediation.item.metadataAsked",
 			"history.replay.requested", "metadata.refresh.requested", "rssmatcher.clustarr.io/audiobook-author-title"},
-		"Comic": {"remediation.item.download", "remediation.series.seasonSearchInFlight", "remediation.item.metadataAsked"},
+		"Comic": {"remediation.item.download", "remediation.series.seasonSearchInFlight", "remediation.item.metadataAsked",
+			"rssmatcher.clustarr.io/comic-title"},
 		"Issue": {".spec.comicRef", "librarydelete.parent", "remediation.item.searchInFlight",
 			"remediation.item.backlog", "remediation.item.backlogOldest", "history.replay.requested", "rssmatcher.clustarr.io/issue-comic-number"},
-		"Artist":      {"remediation.item.metadataAsked"},
-		"Author":      {"remediation.item.metadataAsked"},
+		"Artist":      {"remediation.item.metadataAsked", "rssmatcher.clustarr.io/artist-name"},
+		"Author":      {"remediation.item.metadataAsked", "rssmatcher.clustarr.io/author-name"},
 		"Search":      {"remediation.search.series"},
 		"IPTVChannel": {"livetv.spec.providerRef"},
 	}
