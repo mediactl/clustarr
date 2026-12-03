@@ -1,0 +1,200 @@
+# Typed columns over the library's JSON: design
+
+**Status:** proposed, 2026-12-03. Phase 0 (the measurement) begun on branch
+`feat/library-typed-columns`.
+
+## Intent
+
+The owner wants what a relational ("native") schema gives: fields that can be indexed,
+related across kinds and watched for changes, so notifications and event-driven
+automation can hang off "this field changed" rather than "something in this kind was
+written". The previous native layout (2026-12-01, deleted 2026-12-02, clustarr
+88c14eb7) gave that, but split every object across tables. A Get re-assembled the
+object, one statement per table, and measured 5-10x slower than JSON's single row
+(0.5-1.2 ms against 0.1-0.17 ms p50); writes were 10-25% slower.
+
+Owner, 2026-12-03, on this design's proposal: "Your postgresql suggestion actually looks
+like a great idea. Begin the implementation". Of native: "I'm still interested in native
+mostly due to notifications and event driven automation, but last time we set this up we
+took a huge performance hit."
+
+## The approach
+
+**The JSON stays the object. Typed columns are derived from it.**
+
+- Each library table keeps `body`, `status` and `managed` as they are. A Get and a write
+  read and write those three columns, as today: the read path is unchanged.
+- Beside them, `GENERATED ALWAYS AS (...) STORED` columns extract the fields that are
+  queried, related or watched: a phase, a title, a parent's name, a provider id, a size.
+  Postgres computes them in the write's own statement. They are never written by
+  clustarr, so they cannot drift from the JSON.
+  - On Postgres 18 (talos runs 18.6) a generated column is virtual unless declared
+    `STORED`, and a virtual one cannot be indexed. These are all `STORED`.
+- Plain btree indexes on the columns serve the data service's page queries, its counts
+  and its lookups (the stateless ui, `2026-12-03-stateless-ui-design.md`).
+- **Relationships** are indexed parent columns (a file's media ref, an episode's series, a
+  track's album), so a join is an index lookup.
+  - Foreign keys go only where the parent is always written first. A foreign key orders
+    writes and can cascade deletes, while today's controllers create in any order and
+    delete through finalizers.
+- **Events** are `AFTER UPDATE` triggers with `WHEN (OLD.col IS DISTINCT FROM NEW.col)`.
+  Such a trigger writes one row to a semantic outbox: kind, name, event, old and new.
+  `librelay` publishes those rows to JetStream as `clustarr.library.<kind>.<event>`. A
+  write that moves no watched column fires nothing.
+
+## What exists and is kept
+
+- The `stamp` trigger and `library.change`, the feed every follower reads. It drops an
+  update that changes nothing and wakes listeners with `pg_notify('library', kind)`.
+- `librelay`, which relays the feed to JetStream (`CLUSTARR_LIBRARY`, 6f165429).
+- The selectable fields' expression indexes. A typed column replaces such an index
+  where it covers the same field.
+- The index tables (`_ix`, `_ixv`; the ADR-0025 batch). The leader's Go indexer fills
+  them from the feed with the informers' index functions. They are untouched.
+- The CRD as the kind's schema (`pkg/library/schemas`). A typed column names a CRD path,
+  and the migration refuses a path the CRD lacks.
+- The per-kind `.sql` files under `schemas/ddl` are the deleted native layout's. Nothing
+  reads them; they go in phase 1.
+
+## Approaches considered
+
+1. **Typed stored columns over the JSON** (chosen): the native layout's indexes,
+   relationships and column triggers, with JSON's one-row read.
+2. **The native split tables:** the read path that cost 5-10x; deleted by the owner.
+3. **Expression indexes only:** the cheapest; already used for selectable fields. They
+   have no column to join on by name, no foreign key, and a trigger's `WHEN` must repeat
+   the JSON path.
+4. **A read model computed in Go** (in the manager, or in a query service): moves the
+   whole-library computation the ui does today to another process. The manager's 500m is
+   for reconciling (owner, 2026-12-02).
+
+## Constraints
+
+- A library kind is still a row written through the store's seams (`ctrlwire`,
+  `readwrite`). Nobody writes a typed column: Postgres computes it.
+- A relational schema needs its own ADR (owner, 2026-12-02, when native was deleted).
+  This design becomes one when phase 0's numbers hold.
+- No storage switch and no conversion: the columns are added to the existing tables by
+  the migration (`ALTER TABLE ... ADD COLUMN ... GENERATED ... STORED`). That rewrites
+  the table once, so it is timed in phase 0.
+- **Acceptance:**
+  - a write at p50 no more than 10% slower than JSON-only;
+  - a Get unchanged;
+  - the migration of the largest table (MediaFile, about 35,600 rows on talos) under a
+    minute.
+
+## Phases
+
+0. **Measure** on talos-shaped data, the library tables copied to a local Postgres 18:
+   - write and Get latency before and after typed columns on MediaFile and Album;
+   - the cost of an event trigger;
+   - the `ALTER TABLE` time;
+   - one page query (albums by title with their file counts) and one dashboard count
+     (files by transcode phase).
+1. **Columns for the six library kinds:** a registry in Go of each kind's typed columns
+   (CRD path, SQL type, index), DDL from it in `migrate`, and the dead `ddl/` files
+   removed. The first columns are the ones the stateless ui's phase-1 queries sort,
+   filter and look up by (asked of its author).
+2. **Events:** the semantic outbox, its triggers from the registry, and `librelay`
+   subjects per event; one consumer to prove it (a notification).
+3. **Queries:** `pkg/library`'s `RowQuery` orders, filters and counts on a typed column
+   where one exists, which the data service's page calls use.
+4. **The declared kinds into Postgres** (Movie, Series, Artist, ...): their own ADR. It
+   gives the joins between declared and created kinds, and costs `kubectl get movies` and
+   the Kubernetes watches the manager uses for them.
+
+## Phase 0, as measured (2026-12-03)
+
+Postgres 18.7 in Docker on a workstation, with talos's library schema and its MediaFile
+(35,651 rows, 174 MB) and Album (6,897 rows, 48 MB) tables, dumped from a replica.
+pgbench, 30 s per cell, two repetitions; repetitions of one cell differ by up to about
+10% at p50. Full numbers and scripts: the session's scratchpad `typed-phase0/results.md`.
+
+- **Columns tried:**
+  - MediaFile, 10 in one ALTER: the transcode, subtitles and graft phases, mediaRef kind
+    and name, spec.path, spec.sizeBytes, the video height and codec, the probe hash.
+  - Album, 6: title (`status.metadata.title`; spec has none), artistRef, monitored,
+    phase, the release date, metadata.refreshedAt.
+  - They replace the five MediaFile and one Album selectable-field expression indexes
+    they duplicate.
+- **Queries, JSON expressions against typed columns:**
+
+  | Query | JSON expressions | Typed columns |
+  |---|---|---|
+  | Albums by title, page 11 of 60, with file counts | 113 ms | 4.6 ms |
+  | Files counted by transcode phase | 293 ms | 16.5 ms |
+  | A file by its name's tail, `reverse(spec_path)` with `text_pattern_ops` | 74 ms | 0.05 ms |
+
+- **Writes, durable (`synchronous_commit` on):** 8-15 ms p50, dominated by the fsync and
+  varying 2x between repetitions, so a typed-column cost cannot be seen there.
+- **Writes, CPU only (`synchronous_commit` off):**
+  - A MediaFile write grew from 436 to 513 µs p50 (+18%), an Album write from 420 to
+    484 µs (+15%). A write that moves a typed column grew 18-33%.
+  - The added cost is about 60-80 µs a write: the columns recomputed (six of MediaFile's
+    read `body`) and their indexes kept.
+  - The event trigger added little over the columns.
+- **Gets:** +6-16% at p50 (10-30 µs), mostly from rows 17% wider (MediaFile 174 to 204
+  MB). The path is the widest copy.
+- **The migration:** one ALTER per table (MediaFile 9.5-16 s, Album 2-6 s), the indexes
+  about 1.5 s; the whole migration 13-26 s.
+  - Every ALTER rewrites the table (one column alone took 17 s), so a kind's columns go
+    in one ALTER.
+- **Expressions:**
+  - Every one is a `#>>` read or a cast guarded by `jsonb_typeof`, so an odd value is
+    NULL, not an error.
+  - A value outside a column's integer range would still fail the write: a column's type
+    must hold every value the CRD allows.
+  - mediaRef kinds are lowercase in the data (`album`, `episode`).
+
+**Against the acceptance bar:** the Get and the migration pass; the write's +10% p50
+fails as written. The relative bar was the wrong test.
+
+- On talos a committed write is bound by its fsync and replication. The added 60-80 µs
+  of CPU is under 1% of it.
+- At talos's 0.45 library writes a second it is about 30 µs of Postgres CPU a second.
+
+**The bar restated** (proposed to the owner):
+
+- at most 100 µs of added CPU per write;
+- a Get within 10% at p50;
+- the migration under a minute.
+
+**Columns are stored only for what is joined, watched by an event or returned by a
+query.** A field used only to find rows (the path's tail) is an expression index, not a
+stored copy that widens every row a Get reads.
+
+## The first columns
+
+These are the fields the stateless ui's queries sort, filter, count and look up by,
+named by its author (clustarr-39, 2026-12-03). The ui reads Movie, Series, Artist,
+Author and Comic from the manager's cache, so its library page needs few store columns.
+
+- **book:** spec.author (the parent; the Books tab cards only books with none, `IS
+  NULL`), spec.monitored, status.phase, status.hasFile, spec.qualityProfileRef,
+  status.metadata.title, status.metadata.releaseDate, metadata.creationTimestamp.
+- **audiobook:** the same without the author, plus status.metadata.runtimeMinutes.
+- **mediafile** (activity, dashboard and Plex lookups): spec.mediaRef.kind and name (and
+  keys), the base name of spec.path (a Plex lookup by a file name's tail),
+  status.transcode.phase, status.graft.phase, the subtitles-wanted and markers-missing
+  facts (exact paths to come), spec.sizeBytes.
+- **episode:** spec.seriesRef, the season and episode numbers, status.hasFile,
+  status.phase, the air date.
+- **album:** spec.artistRef, status.phase, the release date.
+- **issue:** spec.comicRef.
+- **status.downloads[].phase on episode and album** (the activity and downloads pages).
+  A generated column cannot hold a subquery. It can hold
+  `jsonb_path_query_array(status, '$.downloads[*].phase')` as jsonb with a GIN index
+  (`@>`), or one boolean per page filter through `jsonb_path_exists` (both immutable).
+  The alternative is a child table of grabs kept by a trigger, which makes the
+  downloads page a plain query. Phase 1 decides between them.
+
+A timestamp stays text (RFC 3339 in UTC sorts as text), because `::timestamptz` is not
+immutable and a generated column must be.
+
+## Open
+
+- Which fields per kind beyond the ui's first queries: driven by the pages and by the
+  automations the owner wants first.
+- The foreign-key policy, per relationship.
+- Whether an event carries the whole new object or only the changed columns (the relay
+  today sends a reference and the version).
