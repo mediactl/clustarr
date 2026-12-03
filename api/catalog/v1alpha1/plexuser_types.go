@@ -22,25 +22,23 @@ import (
 )
 
 // Plex users, shares and invites
-// (docs/superpowers/specs/2026-12-02-plex-users-design.md): a PlexUser is
-// one person's share of the Plex server, a PlexInvite a link that makes
-// PlexUsers, a PlexSharing the server's library catalog. cluster-plex
-// reconciles PlexUser and PlexSharing into plex.tv and is the only writer
-// of their status and of PlexUser's finalizer, as it is of PlexCollection's;
-// their spec is the UI's, kubectl's or Terraform's.
+// (docs/superpowers/specs/2026-12-02-plex-users-design.md, as amended
+// 2026-12-03): a PlexUser is one person's share of the Plex server, a
+// PlexInvite a link that makes PlexUsers, a PlexSharing the server's library
+// catalog. The manager reconciles PlexUser and PlexSharing into plex.tv
+// (app/catalog/controller/plex/users), through cluster-plex's API, and is
+// the only writer of their status and of PlexUser's finalizer; their spec
+// is the UI's, kubectl's or Terraform's.
 
 const (
 	// PlexUserConditionSynced is True once plex.tv holds the share the
 	// spec states, or holds none for an expired user.
 	PlexUserConditionSynced = "Synced"
 
-	// PlexUserFinalizer is cluster-plex's: it removes the share, or
-	// cancels the pending invite, before the resource goes.
-	PlexUserFinalizer = "clusterplex.io/plex-user"
-
-	// PlexUserStatusManager is the field manager cluster-plex writes
-	// PlexUser and PlexSharing status, and the finalizer, under.
-	PlexUserStatusManager = "cluster-plex"
+	// PlexUserFinalizer is the manager's: it removes the share, or cancels
+	// the pending invite, before the resource goes (k8s.FinalizerName of
+	// the kind).
+	PlexUserFinalizer = "catalog.clustarr.io/plexuser"
 )
 
 // PlexUserState is where a PlexUser's share stands on plex.tv.
@@ -178,7 +176,7 @@ type PlexUserSpec struct {
 	// +optional
 	Share PlexShare `json:"share,omitempty"`
 
-	// Expires ends the share: past it cluster-plex removes it and the user
+	// Expires ends the share: past it the manager removes it and the user
 	// reads Expired. Absent: no end.
 	// +optional
 	Expires *metav1.Time `json:"expires,omitempty"`
@@ -205,7 +203,7 @@ type PlexUserLibrary struct {
 	Ratings []string `json:"ratings,omitempty"`
 }
 
-// PlexUserStatus is cluster-plex's, alone.
+// PlexUserStatus is the manager's, alone.
 type PlexUserStatus struct {
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
@@ -232,7 +230,7 @@ type PlexUserStatus struct {
 	Home bool `json:"home,omitempty"`
 
 	// InvitedAt and InvitedGeneration are when, and for which generation,
-	// cluster-plex last sent an invite: at most one per generation.
+	// the manager last sent an invite: at most one per generation.
 	// +optional
 	InvitedAt *metav1.Time `json:"invitedAt,omitempty"`
 	// +optional
@@ -274,7 +272,7 @@ type PlexUserStatus struct {
 
 // PlexUser is one person's share of the Plex server -- its libraries,
 // features and content restrictions -- declared as a resource;
-// cluster-plex reconciles it into plex.tv.
+// the manager reconciles it into plex.tv, through cluster-plex.
 type PlexUser struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

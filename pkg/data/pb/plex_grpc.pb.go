@@ -615,7 +615,7 @@ const (
 //
 // PlexUserService is the people the Plex server is shared with
 // (docs/superpowers/specs/2026-12-02-plex-users-design.md): a user's
-// account and share are its settings; cluster-plex writes its state.
+// account and share are its settings; the manager writes its state.
 type PlexUserServiceClient interface {
 	GetPlexUser(ctx context.Context, in *GetPlexUserRequest, opts ...grpc.CallOption) (*PlexUser, error)
 	ListPlexUsers(ctx context.Context, in *ListPlexUsersRequest, opts ...grpc.CallOption) (*ListPlexUsersResponse, error)
@@ -623,7 +623,7 @@ type PlexUserServiceClient interface {
 	// UpdatePlexUser replaces the settings the mask names, held to the
 	// generation the message carries.
 	UpdatePlexUser(ctx context.Context, in *UpdatePlexUserRequest, opts ...grpc.CallOption) (*PlexUser, error)
-	// DeletePlexUser removes the user; cluster-plex's finalizer takes the
+	// DeletePlexUser removes the user; the manager's finalizer takes the
 	// share away first.
 	DeletePlexUser(ctx context.Context, in *DeletePlexUserRequest, opts ...grpc.CallOption) (*DeletePlexUserResponse, error)
 }
@@ -692,7 +692,7 @@ func (c *plexUserServiceClient) DeletePlexUser(ctx context.Context, in *DeletePl
 //
 // PlexUserService is the people the Plex server is shared with
 // (docs/superpowers/specs/2026-12-02-plex-users-design.md): a user's
-// account and share are its settings; cluster-plex writes its state.
+// account and share are its settings; the manager writes its state.
 type PlexUserServiceServer interface {
 	GetPlexUser(context.Context, *GetPlexUserRequest) (*PlexUser, error)
 	ListPlexUsers(context.Context, *ListPlexUsersRequest) (*ListPlexUsersResponse, error)
@@ -700,7 +700,7 @@ type PlexUserServiceServer interface {
 	// UpdatePlexUser replaces the settings the mask names, held to the
 	// generation the message carries.
 	UpdatePlexUser(context.Context, *UpdatePlexUserRequest) (*PlexUser, error)
-	// DeletePlexUser removes the user; cluster-plex's finalizer takes the
+	// DeletePlexUser removes the user; the manager's finalizer takes the
 	// share away first.
 	DeletePlexUser(context.Context, *DeletePlexUserRequest) (*DeletePlexUserResponse, error)
 	mustEmbedUnimplementedPlexUserServiceServer()
@@ -1144,7 +1144,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // PlexSharingService is the server's sharing: the defaults a new user is
-// offered, and what cluster-plex read of the server's libraries and of the
+// offered, and what the manager read of the server's libraries and of the
 // shares clustarr does not manage.
 type PlexSharingServiceClient interface {
 	GetPlexSharing(ctx context.Context, in *GetPlexSharingRequest, opts ...grpc.CallOption) (*PlexSharing, error)
@@ -1217,7 +1217,7 @@ func (c *plexSharingServiceClient) DeletePlexSharing(ctx context.Context, in *De
 // for forward compatibility.
 //
 // PlexSharingService is the server's sharing: the defaults a new user is
-// offered, and what cluster-plex read of the server's libraries and of the
+// offered, and what the manager read of the server's libraries and of the
 // shares clustarr does not manage.
 type PlexSharingServiceServer interface {
 	GetPlexSharing(context.Context, *GetPlexSharingRequest) (*PlexSharing, error)

@@ -84,7 +84,7 @@ var (
 	}
 	// The Plex users, invites and sharing (the 2026-12-02 plex users
 	// design): every field by name. A PlexUser's and a PlexSharing's status
-	// is cluster-plex's; a PlexInvite has none.
+	// is the manager's; a PlexInvite has none.
 	PlexUsers = Kind[catalogv1.PlexUser, *catalogv1.PlexUser, *pb.PlexUser]{
 		GVK: catalogv1.GroupVersion.WithKind("PlexUser"),
 	}

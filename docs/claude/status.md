@@ -912,6 +912,20 @@ store's port-forward restarts, and the CRD gate counts the tree. **Next:** the
 cut-over on the owner's word (its public host first: runbook, before the
 day, step 4).
 
+**The Plex users' reconciler is the manager's (2026-12-03, owner: "Only
+clustarr should manage CRDs", and "1": plex.tv through cluster-plex).** The
+kinds, the data service's services and the Users page went live on talos in
+rev 352 with nothing writing their status, cluster-plex's half (d28bf78)
+reverted. Now `app/catalog/controller/plex/users` runs one pass per namespace
+against Plex's own API and cluster-plex's `/api/v1/plextv` relay
+(cluster-plex 6664b5b, pushed), both on the server's token; chart
+`manager.plexUsers`, flags `--plex-api-url` and `--plex-server-url`. Proven by
+unit tests over a fake cluster-plex (`pkg/plex/sharing/sharingtest`), an
+envtest of the pass and the relay's tests; **not yet** on kind or against
+plex.tv. **Next:** a cluster-plex image with the relay and a clustarr image
+with the reconciler, rolled together; the first pass only reads unless a
+PlexUser exists (design, "Reconciling (the manager)").
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

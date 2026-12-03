@@ -10,12 +10,40 @@ for user for library."
 Cluster Plex should attempt to look/appear faithful to a plex server." The
 "Reconciling (cluster-plex)" section below no longer holds: cluster-plex gets
 no controller, finalizer or status write for these kinds (its half, d28bf78,
-was reverted in 24857e1). clustarr's manager is to reconcile PlexUser and
-PlexSharing itself and reach Plex and plex.tv through cluster-plex's API, a
-design still owed. The kinds, the data service's three services and the
-Users page are live on talos since 2026-12-03 (rev 352); until the
-reconciler exists, every user reads Pending and the sharing reports no
-libraries.
+was reverted in 24857e1). "Reconciling (the manager), as built 2026-12-03"
+replaces it. The kinds, the data service's three services and the Users page
+are live on talos since 2026-12-03 (rev 352).
+
+## Reconciling (the manager), as built 2026-12-03
+
+Of the two ways to reach plex.tv the owner chose "1": through cluster-plex,
+with the token it holds, rather than from the manager directly.
+
+- **cluster-plex** (6664b5b, `cmd/manager/plextv.go`) relays ten of plex.tv's
+  own sharing paths under `/api/v1/plextv` on its API port, answered as
+  plex.tv answers them: the friends, the pending invites and their cancel, the
+  server's sections, a share's invite, sections and removal, a friend's
+  features and filters, the owner's account. It takes a caller whose
+  `X-Plex-Token` is the server's `PlexOnlineToken`, on every hop; `{machine}`
+  must be the server's. Its plex.tv lease holder asks plex.tv; another pod
+  forwards; `block-plex-tv` refuses. It reconciles nothing.
+- **The manager** (`app/catalog/controller/plex/users`, the Plex half in
+  `pkg/plex/sharing`) runs one pass per namespace -- on a PlexUser's or
+  PlexSharing's create, spec change or deletion, and every 5 minutes (1 after
+  Plex did not answer) -- with the steps of "Reconciling (cluster-plex)"
+  below unchanged: one read of Plex (`/`, `/library/sections` and each
+  section's `/contentRating` and `/label`, on the Plex Service) and of
+  plex.tv (through the relay), then each PlexUser judged against it, then
+  each PlexSharing's status. Status under the `catalog` field manager through
+  `pkg/k8s.PatchStatus`; the finalizer is `catalog.clustarr.io/plexuser`.
+- **Wiring:** `--plex-api-url` (cluster-plex's API), `--plex-server-url` (the
+  Plex Service) and `--plex-token-secret`, the Secret the library push reads
+  too; chart `manager.plexUsers` (on wherever the subchart runs).
+- **Tests:** the state machine against a fake cluster-plex
+  (`pkg/plex/sharing/sharingtest`; one invite per generation and the
+  unmanaged list falsified), an envtest of the pass's finalizer, status
+  applies and held delete, and cluster-plex's relay tests. Not yet run against
+  plex.tv itself.
 
 ## What wizarr does (read 2026-12-02, commit 87ca94a, MIT)
 

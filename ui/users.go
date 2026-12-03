@@ -47,11 +47,11 @@ import (
 // the list, the user, invite and defaults editors (pages, saved by a form
 // post), the share section's redraw, and the public join page. Reads and
 // writes are the data service's (ui/actions for the writes); a user's and
-// the sharing's state are cluster-plex's.
+// the sharing's state are the manager's.
 
 const dateLayout = "2006-01-02"
 
-// The conditions cluster-plex reports a user's and the sharing's sync by.
+// The conditions the manager reports a user's and the sharing's sync by.
 const (
 	plexUserSynced    = "Synced"
 	plexSharingSynced = "Synced"
@@ -243,7 +243,7 @@ func (s *Server) clock() time.Time {
 }
 
 // userRow is a PlexUser's row: the account as plex.tv knows it once
-// cluster-plex has read it, the state, and the libraries with the ratings
+// the manager has read it, the state, and the libraries with the ratings
 // the user sees in each.
 func userRow(namespace string, u *pb.PlexUser) views.UserRow {
 	st := u.GetState()

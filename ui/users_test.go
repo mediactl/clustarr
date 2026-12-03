@@ -49,7 +49,7 @@ func usersServer(t *testing.T, objs ...client.Object) (*ui.Server, client.Client
 	return srv, c
 }
 
-// sharing is a PlexSharing cluster-plex has reported a catalog into: a
+// sharing is a PlexSharing the manager has reported a catalog into: a
 // movie library rated G to R, a show library rated TV-G to TV-MA, and a
 // music library.
 func sharing() *catalogv1.PlexSharing {

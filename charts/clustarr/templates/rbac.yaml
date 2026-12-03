@@ -168,6 +168,7 @@ rules:
   - comics/finalizers
   - importexclusions/finalizers
   - movies/finalizers
+  - plexusers/finalizers
   - series/finalizers
   verbs:
   - update
@@ -185,6 +186,8 @@ rules:
   - metadataproviders/status
   - movies/status
   - overlayprofiles/status
+  - plexsharings/status
+  - plexusers/status
   - qualityprofiles/status
   - rootfolders/status
   - searches/status

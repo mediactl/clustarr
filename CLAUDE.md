@@ -126,8 +126,11 @@ Full text and guard tests: `docs/claude/invariants.md`.
 - **The manager couples through Kubernetes watches; agents through NATS only.**
   Only the manager ensures the NATS topology (and the object stores' S3
   buckets); subscriptions bind, never create.
-  One exception: the manager posts the library to cluster-plex (ADR-0027,
-  `app/catalog/controller/plexlibrary`); Plex's data is posted, never read by it.
+  Exceptions, both through cluster-plex: the manager posts the library to it
+  (ADR-0027, `app/catalog/controller/plexlibrary`), and reconciles PlexUsers
+  and PlexSharings through its plex.tv relay and the server's own API
+  (`app/catalog/controller/plex/users`, ADR-0027's 2026-12-03 amendment).
+  The library's data is posted, never read back.
 - **One domain per agent process**; every container names its binary; no image
   ships `ffmpeg`, `ffprobe` or `par2`; no production code starts a process
   (except the usenet engine's `par2` until par2go lands; the trailers agent

@@ -1,0 +1,350 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package users
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/plex/sharing"
+	"github.com/mediactl/clustarr/pkg/plex/sharing/sharingtest"
+)
+
+var testNow = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+
+const (
+	invitePath = "/api/servers/" + sharingtest.Machine + "/shared_servers"
+	sharePath  = invitePath + "/77"
+)
+
+type rig struct {
+	f *sharingtest.Fake
+	r *Reconciler
+}
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	f := sharingtest.New(t)
+	return &rig{f: f, r: &Reconciler{Server: f.Server(), TV: f.TV(), Now: func() time.Time { return testNow }}}
+}
+
+// pass judges u as one reconcile does -- against a fresh read of the fake
+// -- and keeps its status, as the apply would.
+func (g *rig) pass(t *testing.T, u *catalogv1alpha1.PlexUser) metav1.Condition {
+	t.Helper()
+	w, err := sharing.Load(t.Context(), g.r.Server, g.r.TV)
+	st, _ := g.r.judgeUser(t.Context(), w, err, u)
+	u.Status = st
+	c := syncedOf(st.Conditions)
+	require.NotNil(t, c)
+	return *c
+}
+
+func plexUser(account string, share catalogv1alpha1.PlexShare) *catalogv1alpha1.PlexUser {
+	return &catalogv1alpha1.PlexUser{
+		ObjectMeta: metav1.ObjectMeta{Name: "u", Namespace: "ns", Generation: 1},
+		Spec:       catalogv1alpha1.PlexUserSpec{Account: account, Share: share},
+	}
+}
+
+// alice is a friend of the owner's with share 77 of this server holding
+// Movies.
+func alice(f *sharingtest.Fake, pending bool) {
+	f.Users = []sharingtest.User{{ID: 5, Username: "alice", Email: "alice@example.com", Title: "Alice",
+		Shares: []sharingtest.Share{{ID: 77, Machine: sharingtest.Machine, Pending: pending, LastSeen: 1764600000}}}}
+	f.Held[77] = []int{10}
+}
+
+func TestAnInviteIsSentOncePerGeneration(t *testing.T) {
+	g := newRig(t)
+	u := plexUser("bob@example.com", catalogv1alpha1.PlexShare{})
+
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonInvited, c.Reason)
+	assert.Equal(t, metav1.ConditionTrue, c.Status)
+	assert.Equal(t, catalogv1alpha1.PlexUserInvited, u.Status.State)
+	assert.EqualValues(t, 1, u.Status.InvitedGeneration)
+	require.Equal(t, 1, g.f.Count(http.MethodPost, invitePath))
+	var sent struct {
+		Server string `json:"server_id"`
+		Shared struct {
+			Email string  `json:"invited_email"`
+			IDs   []int64 `json:"library_section_ids"`
+		} `json:"shared_server"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(g.f.Writes()[0].Body), &sent))
+	assert.Equal(t, sharingtest.Machine, sent.Server)
+	assert.Equal(t, "bob@example.com", sent.Shared.Email)
+	assert.Equal(t, []int64{10, 11, 12}, sent.Shared.IDs, "no libraries named shares them all")
+
+	// plex.tv shows no invite now (it was declined): none is sent again.
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonDeclined, c.Reason)
+	assert.Equal(t, 1, g.f.Count(http.MethodPost, invitePath))
+
+	// A spec change is a new generation, which may be invited again.
+	u.Generation = 2
+	g.pass(t, u)
+	assert.Equal(t, 2, g.f.Count(http.MethodPost, invitePath))
+}
+
+func TestAPendingInviteIsInvitedAndNotEdited(t *testing.T) {
+	g := newRig(t)
+	g.f.PostAddsInvite = true
+	u := plexUser("bob@example.com", catalogv1alpha1.PlexShare{})
+	g.pass(t, u)
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonInvited, c.Reason)
+	assert.Equal(t, catalogv1alpha1.PlexUserInvited, u.Status.State)
+	assert.Len(t, g.f.Writes(), 1, "the pending invite is neither sent again nor edited")
+}
+
+func TestAFriendWithoutThisServersShareIsInvitedByID(t *testing.T) {
+	g := newRig(t)
+	g.f.Users = []sharingtest.User{{ID: 5, Username: "alice", Email: "alice@example.com",
+		Shares: []sharingtest.Share{{ID: 90, Machine: "another-server"}}}}
+	u := plexUser("alice", catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}})
+	g.pass(t, u)
+	require.Len(t, g.f.Writes(), 1)
+	var sent struct {
+		Shared map[string]any `json:"shared_server"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(g.f.Writes()[0].Body), &sent))
+	assert.EqualValues(t, 5, sent.Shared["invited_id"])
+	assert.NotContains(t, sent.Shared, "invited_email")
+	assert.EqualValues(t, 5, u.Status.ID)
+}
+
+func TestAnActiveShareIsBroughtToTheSpec(t *testing.T) {
+	g := newRig(t)
+	alice(g.f, false)
+	u := plexUser("Alice@Example.com", catalogv1alpha1.PlexShare{
+		Libraries: []string{"Movies", "tv"}, AllowDownloads: true,
+		Restrictions: &catalogv1alpha1.PlexRestrictions{Movies: &catalogv1alpha1.PlexContentFilter{AllowRatings: []string{"G", "PG"}}},
+	})
+
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason)
+	assert.Equal(t, "brought plex.tv's libraries and features and restrictions to the spec", c.Message)
+	assert.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
+	assert.Equal(t, 1, g.f.Count(http.MethodPut, sharePath))
+	settings := g.f.Writes()[1]
+	assert.Equal(t, "/api/v2/sharings/5", settings.Path)
+	assert.Equal(t, "1", settings.Query.Get("allowSync"))
+	assert.Equal(t, "0", settings.Query.Get("allowChannels"))
+	assert.Equal(t, "contentRating=G%2CPG", settings.Query.Get("filterMovies"))
+	assert.Equal(t, []catalogv1alpha1.PlexUserLibrary{
+		{Title: "Movies", Type: "movie", Ratings: []string{"G", "PG"}},
+		{Title: "TV", Type: "show", Ratings: []string{"TV-14", "TV-MA", "TV-Y"}},
+	}, u.Status.Libraries, "each library with the ratings the user's filter leaves")
+	require.NotNil(t, u.Status.Observed)
+	assert.Equal(t, []string{"Movies", "TV"}, u.Status.Observed.Libraries)
+	assert.True(t, u.Status.Observed.AllowDownloads)
+	assert.Equal(t, "alice@example.com", u.Status.Email)
+	assert.Equal(t, time.Unix(1764600000, 0).UTC(), u.Status.LastSeenAt.Time)
+
+	// plex.tv now holds it: nothing is written.
+	g.f.Held[77] = []int{10, 11}
+	g.f.Users[0].Sync, g.f.Users[0].Movies = true, "contentRating=G%2CPG"
+	g.f.Reset()
+	c = g.pass(t, u)
+	assert.Equal(t, "plex.tv holds the share the spec states", c.Message)
+	assert.Empty(t, g.f.Writes())
+}
+
+func TestAnExpiredUserLosesTheShareOrTheInvite(t *testing.T) {
+	past := metav1.NewTime(testNow.Add(-time.Hour))
+	for name, tc := range map[string]struct {
+		set  func(f *sharingtest.Fake)
+		want string
+	}{
+		"a share": {func(f *sharingtest.Fake) { alice(f, false) }, http.MethodDelete + " " + sharePath},
+		"an invite": {func(f *sharingtest.Fake) {
+			f.Invites = []sharingtest.Invite{{ID: 31, Email: "alice@example.com", Server: sharingtest.ServerName, Friend: true, OfSrvr: true}}
+		}, http.MethodDelete + " /api/invites/requested/31"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRig(t)
+			tc.set(g.f)
+			u := plexUser("alice@example.com", catalogv1alpha1.PlexShare{})
+			u.Spec.Expires = &past
+			c := g.pass(t, u)
+			assert.Equal(t, catalogv1alpha1.PlexUserReasonExpired, c.Reason)
+			assert.Equal(t, catalogv1alpha1.PlexUserExpired, u.Status.State)
+			w := g.f.Writes()
+			require.Len(t, w, 1)
+			assert.Equal(t, tc.want, w[0].Method+" "+w[0].Path)
+		})
+	}
+}
+
+func TestAFutureExpiryChangesNothing(t *testing.T) {
+	g := newRig(t)
+	alice(g.f, false)
+	g.f.Held[77] = []int{10, 11, 12}
+	future := metav1.NewTime(testNow.Add(time.Hour))
+	u := plexUser("alice", catalogv1alpha1.PlexShare{})
+	u.Spec.Expires = &future
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason)
+	assert.Empty(t, g.f.Writes())
+}
+
+func TestAnUnknownLibrarySendsNothing(t *testing.T) {
+	g := newRig(t)
+	u := plexUser("bob@example.com", catalogv1alpha1.PlexShare{Libraries: []string{"Movies", "Anime"}})
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonLibraryNotFound, c.Reason)
+	assert.Equal(t, metav1.ConditionFalse, c.Status)
+	assert.Contains(t, c.Message, `"Anime"`)
+	assert.Contains(t, c.Message, `"Movies", "TV", "Music"`)
+	assert.Empty(t, g.f.Writes())
+}
+
+func TestAHomeUserIsRefusedAndNeverTouched(t *testing.T) {
+	g := newRig(t)
+	alice(g.f, false)
+	g.f.Users[0].Home = true
+	u := plexUser("alice", catalogv1alpha1.PlexShare{Libraries: []string{"TV"}})
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonRefused, c.Reason)
+	assert.Equal(t, catalogv1alpha1.PlexUserFailed, u.Status.State)
+	assert.Empty(t, g.f.Writes())
+	require.NoError(t, g.r.removeUser(t.Context(), mustLoad(t, g), u))
+	assert.Empty(t, g.f.Writes(), "a deleted Home user's share is not removed either")
+}
+
+func TestARefusedInviteIsNotAskedAgainUntilTheSpecChanges(t *testing.T) {
+	g := newRig(t)
+	g.f.Fail[http.MethodPost+" "+invitePath] = http.StatusBadRequest
+	u := plexUser("nobody", catalogv1alpha1.PlexShare{})
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonRefused, c.Reason)
+	assert.Equal(t, catalogv1alpha1.PlexUserFailed, u.Status.State)
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonRefused, c.Reason)
+	assert.Contains(t, c.Message, "plex.tv refused the invite")
+	assert.Equal(t, 1, g.f.Count(http.MethodPost, invitePath))
+}
+
+func TestARateLimitedInviteIsAskedAgain(t *testing.T) {
+	g := newRig(t)
+	g.f.Fail[http.MethodPost+" "+invitePath] = http.StatusTooManyRequests
+	u := plexUser("bob@example.com", catalogv1alpha1.PlexShare{})
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonPlexUnavailable, c.Reason)
+	assert.Zero(t, u.Status.InvitedGeneration)
+	delete(g.f.Fail, http.MethodPost+" "+invitePath)
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonInvited, c.Reason)
+	assert.Equal(t, 2, g.f.Count(http.MethodPost, invitePath))
+}
+
+func TestPlexTVBeingDownKeepsWhatTheLastSyncRecorded(t *testing.T) {
+	g := newRig(t)
+	alice(g.f, false)
+	g.f.Held[77] = []int{10, 11, 12}
+	u := plexUser("alice", catalogv1alpha1.PlexShare{})
+	g.pass(t, u)
+	require.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
+	was := u.Status.DeepCopy()
+
+	g.f.Fail[http.MethodGet+" /api/users"] = http.StatusServiceUnavailable
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonPlexUnavailable, c.Reason)
+	assert.Equal(t, metav1.ConditionFalse, c.Status)
+	assert.Equal(t, was.State, u.Status.State)
+	assert.Equal(t, was.Libraries, u.Status.Libraries)
+	assert.Equal(t, was.LastSyncedAt, u.Status.LastSyncedAt, "an unanswered sync is not a sync")
+}
+
+func TestPlexBeingDownIsPlexUnavailableToo(t *testing.T) {
+	g := newRig(t)
+	g.f.PlexDown = true
+	c := g.pass(t, plexUser("bob@example.com", catalogv1alpha1.PlexShare{}))
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonPlexUnavailable, c.Reason)
+	assert.Empty(t, g.f.Writes())
+}
+
+func TestDeletionRemovesTheShareOrCancelsTheInvite(t *testing.T) {
+	g := newRig(t)
+	alice(g.f, false)
+	g.f.Invites = []sharingtest.Invite{{ID: 31, Email: "bob@example.com", Server: sharingtest.ServerName, Friend: true, OfSrvr: true}}
+	w := mustLoad(t, g)
+	require.NoError(t, g.r.removeUser(t.Context(), w, plexUser("alice", catalogv1alpha1.PlexShare{})))
+	require.NoError(t, g.r.removeUser(t.Context(), w, plexUser("bob@example.com", catalogv1alpha1.PlexShare{})))
+	assert.Equal(t, 1, g.f.Count(http.MethodDelete, sharePath))
+	assert.Equal(t, 1, g.f.Count(http.MethodDelete, "/api/invites/requested/31"))
+
+	g.f.Fail[http.MethodDelete+" "+sharePath] = http.StatusNotFound
+	require.NoError(t, g.r.removeUser(t.Context(), w, plexUser("alice", catalogv1alpha1.PlexShare{})), "a share already gone is done")
+	g.f.Fail[http.MethodDelete+" "+sharePath] = http.StatusBadGateway
+	require.Error(t, g.r.removeUser(t.Context(), w, plexUser("alice", catalogv1alpha1.PlexShare{})), "the finalizer stays")
+}
+
+func TestSharingListsTheCatalogAndWhatNoPlexUserDeclares(t *testing.T) {
+	g := newRig(t)
+	alice(g.f, false)
+	g.f.Users = append(g.f.Users,
+		sharingtest.User{ID: 6, Username: "carol", Email: "carol@example.com", Channels: true, Television: "contentRating!=TV-MA",
+			Shares: []sharingtest.Share{{ID: 78, Machine: sharingtest.Machine}}},
+		sharingtest.User{ID: 7, Username: "zed", Shares: []sharingtest.Share{{ID: 79, Machine: "another-server"}}},
+	)
+	g.f.Held[78] = []int{11}
+	g.f.Invites = []sharingtest.Invite{
+		{ID: 40, Email: "dave@example.com", Server: sharingtest.ServerName, Friend: true, OfSrvr: true},
+		{ID: 41, Email: "erin@example.com", Server: "another-server", Friend: true, OfSrvr: true},
+	}
+	w := mustLoad(t, g)
+	ps := &catalogv1alpha1.PlexSharing{ObjectMeta: metav1.ObjectMeta{Name: "plex", Namespace: "ns", Generation: 3}}
+	st, v := g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, []catalogv1alpha1.PlexUser{*plexUser("alice", catalogv1alpha1.PlexShare{})}))
+
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, v.Reason)
+	assert.EqualValues(t, 3, st.ObservedGeneration)
+	assert.Equal(t, &catalogv1alpha1.PlexServerIdentity{Name: sharingtest.ServerName, MachineIdentifier: sharingtest.Machine}, st.Server)
+	assert.Equal(t, "owner", st.Owner)
+	assert.Equal(t, []catalogv1alpha1.PlexLibrary{
+		{Key: "1", ID: 10, Title: "Movies", Type: "movie", Ratings: []string{"G", "PG", "PG-13", "R"}, Labels: []string{"kids"}},
+		{Key: "2", ID: 11, Title: "TV", Type: "show", Ratings: []string{"TV-14", "TV-MA", "TV-Y"}, Labels: []string{}},
+		{Key: "3", ID: 12, Title: "Music", Type: "artist", Labels: []string{"live"}},
+	}, st.Libraries)
+	require.Len(t, st.Unmanaged, 2, "alice is a PlexUser's, zed shares another server, erin's invite is to another server")
+	assert.Equal(t, "carol", st.Unmanaged[0].Username)
+	assert.Equal(t, catalogv1alpha1.PlexUserActive, st.Unmanaged[0].State)
+	assert.Equal(t, catalogv1alpha1.PlexShare{
+		Libraries: []string{"TV"}, AllowLiveTV: true,
+		Restrictions: &catalogv1alpha1.PlexRestrictions{Television: &catalogv1alpha1.PlexContentFilter{ExcludeRatings: []string{"TV-MA"}}},
+	}, st.Unmanaged[0].Share)
+	assert.Equal(t, "dave@example.com", st.Unmanaged[1].Email)
+	assert.Equal(t, catalogv1alpha1.PlexUserInvited, st.Unmanaged[1].State)
+	assert.Empty(t, g.f.Writes(), "reading the sharing changes nothing on plex.tv")
+}
+
+func mustLoad(t *testing.T, g *rig) *sharing.World {
+	t.Helper()
+	w, err := sharing.Load(t.Context(), g.r.Server, g.r.TV)
+	require.NoError(t, err)
+	return w
+}

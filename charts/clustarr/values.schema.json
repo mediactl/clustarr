@@ -452,6 +452,16 @@
             "tokenSecret": { "type": "string", "description": "Secret in the release's namespace whose token key the receiver checks. Empty is cluster-plex.plex.clustarr.tokenSecret." }
           }
         },
+        "plexUsers": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The manager reconciles PlexUsers and PlexSharings through cluster-plex: plex.tv by its /api/v1/plextv relay, the libraries from Plex (--plex-api-url, --plex-server-url, with plexLibrary's token Secret).",
+          "properties": {
+            "enabled": { "type": "boolean", "description": "Reconcile PlexUsers and PlexSharings wherever the cluster-plex subchart runs or url is set." },
+            "url": { "type": "string", "pattern": "^$|^https?://", "description": "cluster-plex's API. Empty is the subchart's workers Service on 8080." },
+            "serverURL": { "type": "string", "pattern": "^$|^https?://", "description": "The Plex server. Empty is the subchart's Plex Service on 32400." }
+          }
+        },
         "intelWorkLease": {
           "type": "string",
           "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",

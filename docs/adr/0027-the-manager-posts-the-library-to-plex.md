@@ -136,3 +136,16 @@ in front of it.
 
 - A second Plex deployment: one URL is one receiver.
 - The sync's cost at a library several times talos's (19,000 files).
+
+## Amendment, 2026-12-03: the Plex users are reconciled through cluster-plex
+
+The owner ruled that only clustarr manages CRDs, and that cluster-plex "should
+attempt to look/appear faithful to a plex server, but enhances all of Plex's API
+endpoints"; of two ways to reach plex.tv for the PlexUsers, the owner chose the
+one through cluster-plex. So a second exception joins the library post: the
+manager's PlexUser reconciler (`app/catalog/controller/plex/users`) reads the
+server's identity and libraries from Plex's own API on the Plex Service, and
+reads and writes plex.tv's sharing through cluster-plex's `/api/v1/plextv`
+relay, which signs each call with the server's token. The library's data is
+still posted and never read back; what is read is Plex's sharing, which no
+clustarr object holds. Design: `docs/superpowers/specs/2026-12-02-plex-users-design.md`.
