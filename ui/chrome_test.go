@@ -73,8 +73,10 @@ func TestLayoutHasASidebarAndTheComponentScripts(t *testing.T) {
 	require.Contains(t, body, `data-slot="sidebar-inset"`, "the page renders inside the sidebar's inset")
 	inset := strings.Index(body, `data-slot="sidebar-inset"`)
 	sidebarHTML := body[strings.Index(body, `data-slot="sidebar-wrapper"`):inset]
-	rows := []string{"/dashboard", "/library/collections", "/library/hubs", "/livetv/channels", "/livetv/guide", "/livetv/sources",
-		"/activity/downloads", "/activity/transcodes", "/activity/subtitles", "/activity/markers", "/unmatched", "/import-lists", "/settings"}
+	rows := []string{
+		"/dashboard", "/library/collections", "/library/hubs", "/livetv/channels", "/livetv/guide", "/livetv/sources",
+		"/activity/downloads", "/activity/transcodes", "/activity/subtitles", "/activity/markers", "/unmatched", "/import-lists", "/settings",
+	}
 	for _, tab := range projection.Tabs() {
 		rows = append(rows, "/library/"+string(tab))
 	}

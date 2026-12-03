@@ -22,60 +22,61 @@ import (
 	"strconv"
 	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
 // Describe is the Collections page's one-line reading of a collection: its
 // filter in Plex Web's words ("Genre is Anime and Audio Language is en"),
 // groups in parentheses and strings quoted, a normal collection's size, or
 // the TMDB collection it follows.
-func Describe(spec catalogv1.PlexCollectionSpec) string {
-	if t := spec.TMDBCollection; t != nil {
-		return fmt.Sprintf("TMDB collection %d: the library's movies in it", t.ID)
+func Describe(c *pb.PlexCollection) string {
+	if t := c.GetTmdbCollection(); t != nil {
+		return fmt.Sprintf("TMDB collection %d: the library's movies in it", t.GetId())
 	}
-	if spec.Members != nil {
-		if n := len(spec.Members.Items); n != 1 {
+	if c.GetMembers() != nil {
+		if n := len(c.GetMembers().GetItems()); n != 1 {
 			return fmt.Sprintf("%d items", n)
 		}
 		return "1 item"
 	}
-	if spec.Filter == nil {
+	f := c.GetFilter()
+	if f == nil {
 		return ""
 	}
-	parts := make([]string, 0, len(spec.Filter.Rules))
-	for _, r := range spec.Filter.Rules {
-		if r.Field == "" && (r.Match != "" || len(r.Rules) > 0) {
-			inner := make([]string, 0, len(r.Rules))
-			for _, c := range r.Rules {
-				inner = append(inner, describeCondition(spec.ItemType, c))
+	parts := make([]string, 0, len(f.GetRules()))
+	for _, r := range f.GetRules() {
+		if r.GetField() == "" && (r.GetMatch() != pb.PlexMatch_PLEX_MATCH_UNSPECIFIED || len(r.GetRules()) > 0) {
+			inner := make([]string, 0, len(r.GetRules()))
+			for _, cond := range r.GetRules() {
+				inner = append(inner, describeCondition(c.GetItemType(), cond.GetField(), cond.GetOperator(), cond.GetValue()))
 			}
-			parts = append(parts, "("+strings.Join(inner, joiner(r.Match))+")")
+			parts = append(parts, "("+strings.Join(inner, joiner(r.GetMatch()))+")")
 			continue
 		}
-		parts = append(parts, describeCondition(spec.ItemType, catalogv1.PlexCondition{Field: r.Field, Operator: r.Operator, Value: r.Value}))
+		parts = append(parts, describeCondition(c.GetItemType(), r.GetField(), r.GetOperator(), r.GetValue()))
 	}
-	return strings.Join(parts, joiner(spec.Filter.Match))
+	return strings.Join(parts, joiner(f.GetMatch()))
 }
 
-func joiner(m catalogv1.PlexMatch) string {
-	if m == catalogv1.PlexMatchAny {
+func joiner(m pb.PlexMatch) string {
+	if m == pb.PlexMatch_PLEX_MATCH_ANY {
 		return " or "
 	}
 	return " and "
 }
 
-func describeCondition(t catalogv1.PlexItemType, c catalogv1.PlexCondition) string {
-	title, ft := c.Field, FieldType("")
-	if f, ok := Lookup(t, c.Field); ok {
+func describeCondition(t pb.PlexItemType, field string, op pb.PlexOperator, value string) string {
+	title, ft := field, FieldType("")
+	if f, ok := Lookup(t, field); ok {
 		title, ft = f.Title, f.Type
 	}
-	s := title + " " + OperatorLabel(c.Operator)
+	s := title + " " + OperatorLabel(op)
 	switch {
-	case c.Operator == catalogv1.PlexOpIsTrue || c.Operator == catalogv1.PlexOpIsFalse:
+	case op == pb.PlexOperator_PLEX_OPERATOR_IS_TRUE || op == pb.PlexOperator_PLEX_OPERATOR_IS_FALSE:
 		return s
 	case ft == TypeString:
-		return s + " " + strconv.Quote(c.Value)
+		return s + " " + strconv.Quote(value)
 	default:
-		return s + " " + c.Value
+		return s + " " + value
 	}
 }

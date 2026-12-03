@@ -117,7 +117,8 @@ func TestEverySettingsServiceAnswersThroughTheStore(t *testing.T) {
 				_, err := r.c.RootFolders.CreateRootFolder(t.Context(), &pb.CreateRootFolderRequest{RootFolder: &pb.RootFolder{Id: "root"}})
 				require.NoError(t, err)
 				scanned, err := r.c.RootFolders.ScanRootFolder(t.Context(), &pb.ScanRootFolderRequest{
-					Id: "root", Rename: pb.ScanRename_SCAN_RENAME_DRY_RUN, Mode: pb.ScanMode_SCAN_MODE_INCREMENTAL})
+					Id: "root", Rename: pb.ScanRename_SCAN_RENAME_DRY_RUN, Mode: pb.ScanMode_SCAN_MODE_INCREMENTAL,
+				})
 				require.NoError(t, err)
 				scan, err := r.c.LibraryScans.GetLibraryScan(t.Context(), &pb.GetLibraryScanRequest{Id: scanned.GetScan()})
 				require.NoError(t, err)

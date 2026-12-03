@@ -25,9 +25,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
-var (
-	searches = settingsOf(mapping.Searches)
-)
+var searches = settingsOf(mapping.Searches)
 
 // searchService is clustarr.v1.SearchService.
 type searchService struct {

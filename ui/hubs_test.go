@@ -73,7 +73,7 @@ func getHubLayout(t *testing.T, c client.Client, name string) catalogv1.PlexHubL
 func hubKeys(hubs []catalogv1.PlexHubEntry) []string {
 	out := make([]string, 0, len(hubs))
 	for _, h := range hubs {
-		out = append(out, actions.HubRefOf(h).Key())
+		out = append(out, actions.HubRef{Identifier: h.Identifier, Collection: h.Collection, CollectionTitle: h.CollectionTitle}.Key())
 	}
 	return out
 }
@@ -242,13 +242,22 @@ func TestAddingACollectionHubAndManagingALibraryAreFormPosts(t *testing.T) {
 
 func TestHubResetSetsTheAnnotationAndClearsTheHubs(t *testing.T) {
 	srv, c := hubsServer(t, moviesLayout([]catalogv1.PlexHubEntry{{Identifier: "movie.genre"}}))
-	at := time.Date(2026, 11, 16, 21, 0, 0, 0, time.UTC)
-	ui.SetNowForTest(srv, func() time.Time { return at })
+	asked := time.Now().UTC().Truncate(time.Second)
 	rec := post(t, srv, "/library/hubs/clustarr-system/clustarr-movies/reset", url.Values{"library": {"Clustarr Movies"}, "return": {"/library/hubs"}})
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	got := getHubLayout(t, c, "clustarr-movies")
-	assert.Equal(t, "2026-11-16T21:00:00Z", got.Annotations[catalogv1.AnnotationPlexHubsReset])
+	// The request is stamped by the manager, when it was asked.
+	at, err := time.Parse(time.RFC3339, got.Annotations[catalogv1.AnnotationPlexHubsReset])
+	require.NoError(t, err)
+	assert.WithinDuration(t, asked, at, time.Minute)
 	assert.Empty(t, got.Spec.Hubs)
+
+	// The page says the reset waits on cluster-plex until it is handled.
+	body := get(t, srv, "/library/hubs").Body.String()
+	assert.Contains(t, body, `data-hub-reset="pending"`)
+	got.Status.ResetHandled = got.Annotations[catalogv1.AnnotationPlexHubsReset]
+	require.NoError(t, c.Status().Update(t.Context(), &got))
+	assert.NotContains(t, get(t, srv, "/library/hubs").Body.String(), `data-hub-reset="pending"`)
 }
 
 func TestCollectionsListCarriesEachCollectionsHubSwitches(t *testing.T) {
@@ -338,4 +347,44 @@ func TestCollectionsEditsItsSelectedRowsTogether(t *testing.T) {
 	for _, pc := range left.Items {
 		assert.NotNil(t, pc.DeletionTimestamp, "%s is being deleted", pc.Name)
 	}
+}
+
+// A library's section asks for itself again until cluster-plex reports
+// it: a layout with no state polls; one cluster-plex has written -- a
+// section key, a hub or a condition -- does not. A collection of another
+// library is never offered as one of this library's hubs, and one out of
+// step says why on the Collections page.
+func TestAHubSectionPollsUntilReportedAndOffersItsOwnLibrarysCollections(t *testing.T) {
+	quiet := moviesLayout(nil)
+	quiet.Status = catalogv1.PlexHubLayoutStatus{}
+	other := plexCollection("netflix", refNetflix())
+	ghibli := plexCollection("ghibli", refGhibli())
+	srv, c := hubsServer(t, quiet, other, ghibli)
+	section := func() string {
+		return get(t, srv, "/library/hubs/clustarr-system/clustarr-movies/section").Body.String()
+	}
+	body := section()
+	assert.Contains(t, body, `hx-get="/library/hubs/clustarr-system/clustarr-movies/section"`, "nothing reported yet")
+	assert.Contains(t, body, `"ghibli"`, "the library's own collection is offered")
+	assert.NotContains(t, body, `"netflix"`, "another library's is not")
+
+	l := getHubLayout(t, c, "clustarr-movies")
+	l.Status.SectionKey = "1"
+	require.NoError(t, c.Status().Update(t.Context(), &l))
+	assert.NotContains(t, section(), `hx-get="/library/hubs/clustarr-system/clustarr-movies/section"`, "reported")
+
+	other.Status.Conditions = []metav1.Condition{{Type: "Synced", Status: metav1.ConditionFalse, Reason: "LibraryMissing", Message: "no such library", LastTransitionTime: metav1.Now()}}
+	require.NoError(t, c.Status().Update(t.Context(), other))
+	list := get(t, srv, "/library/collections").Body.String()
+	assert.Contains(t, list, `data-synced="LibraryMissing" title="LibraryMissing: no such library"`)
+}
+
+// The collections and layouts are the namespace's this ui serves: one of
+// the same name in another is not found.
+func TestAnotherNamespacesCollectionOrLayoutIsNotFound(t *testing.T) {
+	srv, _ := hubsServer(t, moviesLayout(nil), plexCollection("up", refUP()))
+	assert.Equal(t, http.StatusOK, get(t, srv, "/library/collections/clustarr-system/up/edit").Code)
+	assert.Equal(t, http.StatusNotFound, get(t, srv, "/library/collections/other/up/edit").Code)
+	assert.Equal(t, http.StatusOK, get(t, srv, "/library/hubs/clustarr-system/clustarr-movies/section").Code)
+	assert.Equal(t, http.StatusNotFound, get(t, srv, "/library/hubs/other/clustarr-movies/section").Code)
 }

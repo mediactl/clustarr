@@ -55,9 +55,11 @@ func TestAnItemIsAskedByItsKindAndItsID(t *testing.T) {
 	// A Movie and a Series are custom resources; an Episode is a row.
 	r.add(library[0])
 	before := r.stored("heat").Spec
-	r.addShow(show{name: "the-wire", title: "The Wire", year: 2002, tvdb: 79126, monitored: false,
+	r.addShow(show{
+		name: "the-wire", title: "The Wire", year: 2002, tvdb: 79126, monitored: false,
 		seasons: []catalogv1.SeasonSpec{{Number: 0, Monitored: ptr.To(false)}, {Number: 1, Monitored: ptr.To(false)}},
-		counted: []catalogv1.SeasonStatus{{Number: 0}, {Number: 1}, {Number: 2}}})
+		counted: []catalogv1.SeasonStatus{{Number: 0}, {Number: 1}, {Number: 2}},
+	})
 	ep := r.addEpisode("the-wire", 1, 1, true, catalogv1.EpisodePhaseWanted, "")
 	monitored := func(seasons []catalogv1.SeasonSpec) map[int32]bool {
 		out := map[int32]bool{}
@@ -190,7 +192,8 @@ func TestAScanAssignsFilesToTheItemAPersonNames(t *testing.T) {
 	}
 
 	scan, err := assigned(&pb.ScanRootFolderRequest{Subpath: "The Wire/extras", Assign: &pb.MediaRef{
-		Kind: pb.MediaKind_MEDIA_KIND_SERIES, Name: "the-wire", Keys: []string{"the-wire-s01e01"}}})
+		Kind: pb.MediaKind_MEDIA_KIND_SERIES, Name: "the-wire", Keys: []string{"the-wire-s01e01"},
+	}})
 	require.NoError(t, err)
 	assert.Equal(t, catalogv1.LibraryScanSpec{RootFolderRef: "tv", Subpath: "The Wire/extras", Mode: catalogv1.ScanModeFull}, scan.Spec)
 	assert.Contains(t, scan.Name, "assign-")

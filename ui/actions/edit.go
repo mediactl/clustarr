@@ -481,6 +481,9 @@ func setField(m protoreflect.Message, fd protoreflect.FieldDescriptor, value any
 	case int32:
 		m.Set(fd, protoreflect.ValueOfInt32(v))
 		return nil
+	case int64:
+		m.Set(fd, protoreflect.ValueOfInt64(v))
+		return nil
 	case string:
 		if fd.Kind() != protoreflect.EnumKind {
 			m.Set(fd, protoreflect.ValueOfString(v))

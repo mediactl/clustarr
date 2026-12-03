@@ -19,6 +19,7 @@ package views
 
 import (
 	"fmt"
+
 	"github.com/mediactl/clustarr/ui/mediakind"
 )
 

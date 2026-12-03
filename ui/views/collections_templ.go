@@ -62,7 +62,7 @@ import (
 	"slices"
 	"strconv"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/plexfilter"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/badge"
@@ -122,7 +122,7 @@ type CollectionEditor struct {
 	// Generation is the spec's generation the editor read, which a save
 	// must still find.
 	Generation int64
-	Spec       catalogv1.PlexCollectionSpec
+	Spec       *pb.PlexCollection
 	// Libraries are the library titles the existing collections name.
 	Libraries []string
 	// Suggestions are values for a field's value box, by field key.
@@ -177,11 +177,11 @@ func SuggestionListID(field string) string {
 	return string(out)
 }
 
-func fieldChoices(t catalogv1.PlexItemType) []Choice {
+func fieldChoices(t pb.PlexItemType) []Choice {
 	var out []Choice
 	for _, f := range plexfilter.Fields(t) {
 		label := f.Title
-		if t != catalogv1.PlexItemMovie && len(f.Key) > 8 && f.Key[:8] == "episode." {
+		if t != pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE && len(f.Key) > 8 && f.Key[:8] == "episode." {
 			label = "Episode " + f.Title
 		}
 		out = append(out, Choice{Key: f.Key, Label: label})
@@ -189,20 +189,20 @@ func fieldChoices(t catalogv1.PlexItemType) []Choice {
 	return out
 }
 
-func operatorChoices(t catalogv1.PlexItemType, field string) []Choice {
+func operatorChoices(t pb.PlexItemType, field string) []Choice {
 	f, ok := plexfilter.Lookup(t, field)
 	if !ok {
 		return nil
 	}
 	var out []Choice
 	for _, op := range plexfilter.Operators(f.Type) {
-		out = append(out, Choice{Key: string(op), Label: plexfilter.OperatorLabel(op)})
+		out = append(out, Choice{Key: plexfilter.Word(op), Label: plexfilter.OperatorLabel(op)})
 	}
 	return out
 }
 
-func takesValue(op catalogv1.PlexOperator) bool {
-	return op != catalogv1.PlexOpIsTrue && op != catalogv1.PlexOpIsFalse
+func takesValue(op pb.PlexOperator) bool {
+	return op != pb.PlexOperator_PLEX_OPERATOR_IS_TRUE && op != pb.PlexOperator_PLEX_OPERATOR_IS_FALSE
 }
 
 func valueAttrs(e CollectionEditor, field string) templ.Attributes {
@@ -223,10 +223,10 @@ func sortedSuggestionKeys(m map[string][]string) []string {
 }
 
 var itemTypeChoices = []Choice{
-	{Key: string(catalogv1.PlexItemMovie), Label: "Movies"},
-	{Key: string(catalogv1.PlexItemShow), Label: "Shows"},
-	{Key: string(catalogv1.PlexItemSeason), Label: "Seasons"},
-	{Key: string(catalogv1.PlexItemEpisode), Label: "Episodes"},
+	{Key: plexfilter.Word(pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE), Label: "Movies"},
+	{Key: plexfilter.Word(pb.PlexItemType_PLEX_ITEM_TYPE_SHOW), Label: "Shows"},
+	{Key: plexfilter.Word(pb.PlexItemType_PLEX_ITEM_TYPE_SEASON), Label: "Seasons"},
+	{Key: plexfilter.Word(pb.PlexItemType_PLEX_ITEM_TYPE_EPISODE), Label: "Episodes"},
 }
 
 var kindChoices = []Choice{
@@ -236,15 +236,15 @@ var kindChoices = []Choice{
 }
 
 var matchChoices = []Choice{
-	{Key: string(catalogv1.PlexMatchAll), Label: "Match all of the following"},
-	{Key: string(catalogv1.PlexMatchAny), Label: "Match any of the following"},
+	{Key: plexfilter.Word(pb.PlexMatch_PLEX_MATCH_ALL), Label: "Match all of the following"},
+	{Key: plexfilter.Word(pb.PlexMatch_PLEX_MATCH_ANY), Label: "Match any of the following"},
 }
 
 func editorKind(e CollectionEditor) string {
 	switch {
-	case e.Spec.TMDBCollection != nil:
+	case e.Spec.GetTmdbCollection() != nil:
 		return "tmdb"
-	case e.Spec.Members != nil:
+	case e.Spec.GetMembers() != nil:
 		return "normal"
 	}
 	return "smart"
@@ -253,21 +253,21 @@ func editorKind(e CollectionEditor) string {
 // tmdbCollectionID is the editor's value for a TMDB collection's id: empty
 // before one is typed.
 func tmdbCollectionID(e CollectionEditor) string {
-	if e.Spec.TMDBCollection == nil || e.Spec.TMDBCollection.ID == 0 {
+	if e.Spec.GetTmdbCollection().GetId() == 0 {
 		return ""
 	}
-	return strconv.FormatInt(e.Spec.TMDBCollection.ID, 10)
+	return strconv.FormatInt(e.Spec.GetTmdbCollection().GetId(), 10)
 }
 
 func filterMatch(e CollectionEditor) string {
-	if e.Spec.Filter == nil || e.Spec.Filter.Match == "" {
-		return string(catalogv1.PlexMatchAll)
+	if e.Spec.GetFilter().GetMatch() == pb.PlexMatch_PLEX_MATCH_UNSPECIFIED {
+		return plexfilter.Word(pb.PlexMatch_PLEX_MATCH_ALL)
 	}
-	return string(e.Spec.Filter.Match)
+	return plexfilter.Word(e.Spec.GetFilter().GetMatch())
 }
 
 func sortField(e CollectionEditor) string {
-	if e.Spec.Sort == nil {
+	if e.Spec.GetSort() == nil {
 		return keepPlex
 	}
 	return e.Spec.Sort.Field
@@ -279,7 +279,7 @@ func sortField(e CollectionEditor) string {
 func sortChoices(e CollectionEditor) []Choice {
 	out := []Choice{{Key: keepPlex, Label: "Plex's own"}}
 	listed := false
-	for _, s := range plexfilter.Sorts(e.Spec.ItemType) {
+	for _, s := range plexfilter.Sorts(e.Spec.GetItemType()) {
 		out = append(out, Choice{Key: s.Key, Label: s.Title})
 		listed = listed || e.Spec.Sort != nil && s.Key == e.Spec.Sort.Field
 	}
@@ -290,10 +290,10 @@ func sortChoices(e CollectionEditor) []Choice {
 }
 
 func limitValue(e CollectionEditor) string {
-	if e.Spec.Limit == nil {
+	if e.Spec.GetLimit() == 0 {
 		return ""
 	}
-	return strconv.Itoa(int(*e.Spec.Limit))
+	return strconv.Itoa(int(e.Spec.GetLimit()))
 }
 
 func strValue(p *string) string {
@@ -332,38 +332,33 @@ const keepPlex = "keep"
 
 var modeChoices = []Choice{
 	{Key: keepPlex, Label: "Keep Plex's"},
-	{Key: string(catalogv1.PlexModeDefault), Label: "Library default"},
-	{Key: string(catalogv1.PlexModeHideCollection), Label: "Hide collection"},
-	{Key: string(catalogv1.PlexModeHideItems), Label: "Hide items in this collection"},
-	{Key: string(catalogv1.PlexModeShowCollectionAndItems), Label: "Show collection and items"},
+	{Key: plexfilter.Word(pb.PlexCollectionMode_PLEX_COLLECTION_MODE_DEFAULT), Label: "Library default"},
+	{Key: plexfilter.Word(pb.PlexCollectionMode_PLEX_COLLECTION_MODE_HIDE_COLLECTION), Label: "Hide collection"},
+	{Key: plexfilter.Word(pb.PlexCollectionMode_PLEX_COLLECTION_MODE_HIDE_ITEMS), Label: "Hide items in this collection"},
+	{Key: plexfilter.Word(pb.PlexCollectionMode_PLEX_COLLECTION_MODE_SHOW_COLLECTION_AND_ITEMS), Label: "Show collection and items"},
 }
 
 var orderChoices = []Choice{
 	{Key: keepPlex, Label: "Keep Plex's"},
-	{Key: string(catalogv1.PlexOrderReleaseDate), Label: "Release date"},
-	{Key: string(catalogv1.PlexOrderAlphabetical), Label: "Alphabetical"},
+	{Key: plexfilter.Word(pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_RELEASE_DATE), Label: "Release date"},
+	{Key: plexfilter.Word(pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_ALPHABETICAL), Label: "Alphabetical"},
 }
 
 func settingsMode(e CollectionEditor) string {
-	if e.Spec.Settings == nil || e.Spec.Settings.Mode == "" {
+	if e.Spec.GetSettings().GetMode() == pb.PlexCollectionMode_PLEX_COLLECTION_MODE_UNSPECIFIED {
 		return keepPlex
 	}
-	return string(e.Spec.Settings.Mode)
+	return plexfilter.Word(e.Spec.GetSettings().GetMode())
 }
 
 func settingsOrder(e CollectionEditor) string {
-	if e.Spec.Settings == nil || e.Spec.Settings.Order == "" {
+	if e.Spec.GetSettings().GetOrder() == pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_UNSPECIFIED {
 		return keepPlex
 	}
-	return string(e.Spec.Settings.Order)
+	return plexfilter.Word(e.Spec.GetSettings().GetOrder())
 }
 
-func imageURL(img *catalogv1.PlexImage) string {
-	if img == nil {
-		return ""
-	}
-	return img.URL
-}
+func imageURL(img *pb.PlexImage) string { return img.GetUrl() }
 
 func memberLabel(m CollectionMember) string {
 	if m.Year > 0 {
@@ -372,12 +367,12 @@ func memberLabel(m CollectionMember) string {
 	return m.Title
 }
 
-func memberSearchPath(t catalogv1.PlexItemType) string {
-	return "/library/collections/members?itemType=" + url.QueryEscape(string(t))
+func memberSearchPath(t pb.PlexItemType) string {
+	return "/library/collections/members?itemType=" + url.QueryEscape(plexfilter.Word(t))
 }
 
 func visibilityOn(e CollectionEditor, which string) bool {
-	v := e.Spec.Visibility
+	v := e.Spec.GetVisibility()
 	if v == nil {
 		return false
 	}
@@ -577,7 +572,7 @@ func CollectionsList(p CollectionsPage) templ.Component {
 			var templ_7745c5c3_Var6 string
 			templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression(lib.Title).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 390, Col: 47}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 385, Col: 47}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 			if templ_7745c5c3_Err != nil {
@@ -590,7 +585,7 @@ func CollectionsList(p CollectionsPage) templ.Component {
 			var templ_7745c5c3_Var7 string
 			templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(lib.Title)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 392, Col: 38}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 387, Col: 38}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 			if templ_7745c5c3_Err != nil {
@@ -694,7 +689,7 @@ func collectionRow(r CollectionRow) templ.Component {
 					var templ_7745c5c3_Var12 string
 					templ_7745c5c3_Var12, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(r.Poster)).ResolveURL(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 424, Col: 34}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 419, Col: 34}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var12)
 					if templ_7745c5c3_Err != nil {
@@ -777,7 +772,7 @@ func collectionRow(r CollectionRow) templ.Component {
 					var templ_7745c5c3_Var16 string
 					templ_7745c5c3_Var16, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(collectionEditPath(r.Namespace, r.Name))).ResolveURL(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 435, Col: 64}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 430, Col: 64}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var16)
 					if templ_7745c5c3_Err != nil {
@@ -790,7 +785,7 @@ func collectionRow(r CollectionRow) templ.Component {
 					var templ_7745c5c3_Var17 string
 					templ_7745c5c3_Var17, templ_7745c5c3_Err = templ.JoinStringErrs(r.Title)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 435, Col: 113}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 430, Col: 113}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var17))
 					if templ_7745c5c3_Err != nil {
@@ -830,7 +825,7 @@ func collectionRow(r CollectionRow) templ.Component {
 						var templ_7745c5c3_Var19 string
 						templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%d items · ", r.Items))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 440, Col: 67}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 435, Col: 67}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var19))
 						if templ_7745c5c3_Err != nil {
@@ -848,7 +843,7 @@ func collectionRow(r CollectionRow) templ.Component {
 					var templ_7745c5c3_Var20 string
 					templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(r.Reading)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 442, Col: 15}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 437, Col: 15}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
 					if templ_7745c5c3_Err != nil {
@@ -894,7 +889,7 @@ func collectionRow(r CollectionRow) templ.Component {
 					var templ_7745c5c3_Var22 string
 					templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%d items", r.Items))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 451, Col: 39}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 446, Col: 39}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
 					if templ_7745c5c3_Err != nil {
@@ -917,7 +912,7 @@ func collectionRow(r CollectionRow) templ.Component {
 						var templ_7745c5c3_Var23 string
 						templ_7745c5c3_Var23, templ_7745c5c3_Err = templruntime.NewAttributeExpression(r.Reason).Resolve(ctx)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 458, Col: 33}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 453, Col: 33}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var23)
 						if templ_7745c5c3_Err != nil {
@@ -930,7 +925,7 @@ func collectionRow(r CollectionRow) templ.Component {
 						var templ_7745c5c3_Var24 string
 						templ_7745c5c3_Var24, templ_7745c5c3_Err = templruntime.NewAttributeExpression(syncTitle(r)).Resolve(ctx)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 458, Col: 56}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 453, Col: 56}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var24)
 						if templ_7745c5c3_Err != nil {
@@ -983,7 +978,7 @@ func collectionRow(r CollectionRow) templ.Component {
 					var templ_7745c5c3_Var27 string
 					templ_7745c5c3_Var27, templ_7745c5c3_Err = templ.JoinStringErrs(r.Reason)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 460, Col: 38}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 455, Col: 38}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var27))
 					if templ_7745c5c3_Err != nil {
@@ -1001,7 +996,7 @@ func collectionRow(r CollectionRow) templ.Component {
 					var templ_7745c5c3_Var28 string
 					templ_7745c5c3_Var28, templ_7745c5c3_Err = templruntime.NewAttributeExpression(r.Reason).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 463, Col: 33}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 458, Col: 33}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var28)
 					if templ_7745c5c3_Err != nil {
@@ -1014,7 +1009,7 @@ func collectionRow(r CollectionRow) templ.Component {
 					var templ_7745c5c3_Var29 string
 					templ_7745c5c3_Var29, templ_7745c5c3_Err = templ.JoinStringErrs(r.Reason)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 463, Col: 62}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 458, Col: 62}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var29))
 					if templ_7745c5c3_Err != nil {
@@ -1116,7 +1111,7 @@ func CollectionEditorPage(e CollectionEditor) templ.Component {
 			var templ_7745c5c3_Var32 string
 			templ_7745c5c3_Var32, templ_7745c5c3_Err = templ.JoinStringErrs(editorTitle(e))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 504, Col: 35}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 499, Col: 35}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var32))
 			if templ_7745c5c3_Err != nil {
@@ -1167,7 +1162,7 @@ func CollectionEditorForm(e CollectionEditor) templ.Component {
 		var templ_7745c5c3_Var34 string
 		templ_7745c5c3_Var34, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(editorAction(e))).ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 516, Col: 37}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 511, Col: 37}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var34)
 		if templ_7745c5c3_Err != nil {
@@ -1180,7 +1175,7 @@ func CollectionEditorForm(e CollectionEditor) templ.Component {
 		var templ_7745c5c3_Var35 string
 		templ_7745c5c3_Var35, templ_7745c5c3_Err = templruntime.NewAttributeExpression(e.Namespace).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 531, Col: 60}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 526, Col: 60}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var35)
 		if templ_7745c5c3_Err != nil {
@@ -1193,7 +1188,7 @@ func CollectionEditorForm(e CollectionEditor) templ.Component {
 		var templ_7745c5c3_Var36 string
 		templ_7745c5c3_Var36, templ_7745c5c3_Err = templruntime.NewAttributeExpression(e.Name).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 532, Col: 50}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 527, Col: 50}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var36)
 		if templ_7745c5c3_Err != nil {
@@ -1206,7 +1201,7 @@ func CollectionEditorForm(e CollectionEditor) templ.Component {
 		var templ_7745c5c3_Var37 string
 		templ_7745c5c3_Var37, templ_7745c5c3_Err = templruntime.NewAttributeExpression(strconv.FormatInt(e.Generation, 10)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 533, Col: 85}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 528, Col: 85}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var37)
 		if templ_7745c5c3_Err != nil {
@@ -1274,7 +1269,7 @@ func CollectionEditorForm(e CollectionEditor) templ.Component {
 					var templ_7745c5c3_Var41 string
 					templ_7745c5c3_Var41, templ_7745c5c3_Err = templ.JoinStringErrs(e.Error)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 541, Col: 46}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 536, Col: 46}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var41))
 					if templ_7745c5c3_Err != nil {
@@ -1338,7 +1333,7 @@ func CollectionEditorForm(e CollectionEditor) templ.Component {
 			var templ_7745c5c3_Var42 string
 			templ_7745c5c3_Var42, templ_7745c5c3_Err = templruntime.NewAttributeExpression(l).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 558, Col: 22}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 553, Col: 22}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var42)
 			if templ_7745c5c3_Err != nil {
@@ -1361,7 +1356,7 @@ func CollectionEditorForm(e CollectionEditor) templ.Component {
 			var templ_7745c5c3_Var43 string
 			templ_7745c5c3_Var43, templ_7745c5c3_Err = templruntime.NewAttributeExpression(SuggestionListID(k)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 562, Col: 38}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 557, Col: 38}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var43)
 			if templ_7745c5c3_Err != nil {
@@ -1379,7 +1374,7 @@ func CollectionEditorForm(e CollectionEditor) templ.Component {
 				var templ_7745c5c3_Var44 string
 				templ_7745c5c3_Var44, templ_7745c5c3_Err = templruntime.NewAttributeExpression(v).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 564, Col: 23}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 559, Col: 23}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var44)
 				if templ_7745c5c3_Err != nil {
@@ -1667,7 +1662,7 @@ func editorGeneral(e CollectionEditor) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = editorSelect("collection-itemType", "itemType", "Holds", itemTypeChoices, string(e.Spec.ItemType), e.Name != "").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = editorSelect("collection-itemType", "itemType", "Holds", itemTypeChoices, plexfilter.Word(e.Spec.GetItemType()), e.Name != "").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -1949,7 +1944,7 @@ func editorSelect(id, name, label string, choices []Choice, value string, readOn
 							var templ_7745c5c3_Var70 string
 							templ_7745c5c3_Var70, templ_7745c5c3_Err = templ.JoinStringErrs(c.Label)
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 664, Col: 15}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 659, Col: 15}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var70))
 							if templ_7745c5c3_Err != nil {
@@ -2069,14 +2064,14 @@ func editorFilter(e CollectionEditor) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		for i, r := range e.Spec.Filter.Rules {
-			if r.Match != "" {
+		for i, r := range e.Spec.GetFilter().GetRules() {
+			if r.GetMatch() != pb.PlexMatch_PLEX_MATCH_UNSPECIFIED {
 				templ_7745c5c3_Err = editorGroup(e, i, r).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = editorCondition(e, fmt.Sprintf("rule.%d.", i), catalogv1.PlexCondition{Field: r.Field, Operator: r.Operator, Value: r.Value}, strconv.Itoa(i)).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = editorCondition(e, fmt.Sprintf("rule.%d.", i), &pb.PlexCondition{Field: r.GetField(), Operator: r.GetOperator(), Value: r.GetValue()}, strconv.Itoa(i)).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -2142,7 +2137,7 @@ func editorFilter(e CollectionEditor) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = checkbox.Checkbox(checkbox.Props{ID: "collection-sort-desc", Name: "sort.descending", Value: "1", DefaultChecked: e.Spec.Sort != nil && e.Spec.Sort.Descending}).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = checkbox.Checkbox(checkbox.Props{ID: "collection-sort-desc", Name: "sort.descending", Value: "1", DefaultChecked: e.Spec.GetSort().GetDescending()}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -2226,7 +2221,7 @@ func editorFilter(e CollectionEditor) templ.Component {
 	})
 }
 
-func editorGroup(e CollectionEditor, i int, r catalogv1.PlexFilterRule) templ.Component {
+func editorGroup(e CollectionEditor, i int, r *pb.PlexFilterRule) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2250,7 +2245,7 @@ func editorGroup(e CollectionEditor, i int, r catalogv1.PlexFilterRule) templ.Co
 		var templ_7745c5c3_Var81 string
 		templ_7745c5c3_Var81, templ_7745c5c3_Err = templruntime.NewAttributeExpression(strconv.Itoa(i)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 720, Col: 95}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 715, Col: 95}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var81)
 		if templ_7745c5c3_Err != nil {
@@ -2260,7 +2255,7 @@ func editorGroup(e CollectionEditor, i int, r catalogv1.PlexFilterRule) templ.Co
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = editorSelect(fmt.Sprintf("collection-rule-%d-match", i), fmt.Sprintf("rule.%d.match", i), "Group match", matchChoices, string(r.Match), false).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = editorSelect(fmt.Sprintf("collection-rule-%d-match", i), fmt.Sprintf("rule.%d.match", i), "Group match", matchChoices, plexfilter.Word(r.GetMatch()), false).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2334,7 +2329,7 @@ func editorGroup(e CollectionEditor, i int, r catalogv1.PlexFilterRule) templ.Co
 	})
 }
 
-func editorCondition(e CollectionEditor, prefix string, c catalogv1.PlexCondition, at string) templ.Component {
+func editorCondition(e CollectionEditor, prefix string, c *pb.PlexCondition, at string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2358,7 +2353,7 @@ func editorCondition(e CollectionEditor, prefix string, c catalogv1.PlexConditio
 		var templ_7745c5c3_Var85 string
 		templ_7745c5c3_Var85, templ_7745c5c3_Err = templruntime.NewAttributeExpression(at).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 743, Col: 125}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 738, Col: 125}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var85)
 		if templ_7745c5c3_Err != nil {
@@ -2368,11 +2363,11 @@ func editorCondition(e CollectionEditor, prefix string, c catalogv1.PlexConditio
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = conditionSelect(prefix+"field", "Field", fieldChoices(e.Spec.ItemType), c.Field).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = conditionSelect(prefix+"field", "Field", fieldChoices(e.Spec.GetItemType()), c.GetField()).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = conditionSelect(prefix+"operator", "Operator", operatorChoices(e.Spec.ItemType, c.Field), string(c.Operator)).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = conditionSelect(prefix+"operator", "Operator", operatorChoices(e.Spec.GetItemType(), c.GetField()), plexfilter.Word(c.GetOperator())).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2380,8 +2375,8 @@ func editorCondition(e CollectionEditor, prefix string, c catalogv1.PlexConditio
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if takesValue(c.Operator) {
-			templ_7745c5c3_Err = input.Input(input.Props{Name: prefix + "value", Value: c.Value, Class: "min-w-0 flex-1", Attributes: valueAttrs(e, c.Field)}).Render(ctx, templ_7745c5c3_Buffer)
+		if takesValue(c.GetOperator()) {
+			templ_7745c5c3_Err = input.Input(input.Props{Name: prefix + "value", Value: c.GetValue(), Class: "min-w-0 flex-1", Attributes: valueAttrs(e, c.GetField())}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -2591,7 +2586,7 @@ func editorMembers(e CollectionEditor) templ.Component {
 				Attributes: templ.Attributes{
 					"form":         "collection-member-search-none",
 					"autocomplete": "off",
-					"hx-get":       memberSearchPath(e.Spec.ItemType),
+					"hx-get":       memberSearchPath(e.Spec.GetItemType()),
 					"hx-trigger":   "input changed delay:300ms, search",
 					"hx-target":    "#collection-member-hits",
 					// Its own swap: inherited from the editor it would be the
@@ -2632,7 +2627,7 @@ func editorMembers(e CollectionEditor) templ.Component {
 			var templ_7745c5c3_Var94 string
 			templ_7745c5c3_Var94, templ_7745c5c3_Err = templruntime.NewAttributeExpression(m.Kind + "/" + m.Name).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 816, Col: 82}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 811, Col: 82}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var94)
 			if templ_7745c5c3_Err != nil {
@@ -2645,7 +2640,7 @@ func editorMembers(e CollectionEditor) templ.Component {
 			var templ_7745c5c3_Var95 string
 			templ_7745c5c3_Var95, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("member.%d.kind", i)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 817, Col: 65}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 812, Col: 65}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var95)
 			if templ_7745c5c3_Err != nil {
@@ -2658,7 +2653,7 @@ func editorMembers(e CollectionEditor) templ.Component {
 			var templ_7745c5c3_Var96 string
 			templ_7745c5c3_Var96, templ_7745c5c3_Err = templruntime.NewAttributeExpression(m.Kind).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 817, Col: 82}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 812, Col: 82}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var96)
 			if templ_7745c5c3_Err != nil {
@@ -2671,7 +2666,7 @@ func editorMembers(e CollectionEditor) templ.Component {
 			var templ_7745c5c3_Var97 string
 			templ_7745c5c3_Var97, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("member.%d.name", i)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 818, Col: 65}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 813, Col: 65}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var97)
 			if templ_7745c5c3_Err != nil {
@@ -2684,7 +2679,7 @@ func editorMembers(e CollectionEditor) templ.Component {
 			var templ_7745c5c3_Var98 string
 			templ_7745c5c3_Var98, templ_7745c5c3_Err = templruntime.NewAttributeExpression(m.Name).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 818, Col: 82}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 813, Col: 82}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var98)
 			if templ_7745c5c3_Err != nil {
@@ -2705,7 +2700,7 @@ func editorMembers(e CollectionEditor) templ.Component {
 			var templ_7745c5c3_Var99 string
 			templ_7745c5c3_Var99, templ_7745c5c3_Err = templ.JoinStringErrs(memberLabel(m))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 820, Col: 59}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 815, Col: 59}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var99))
 			if templ_7745c5c3_Err != nil {
@@ -2775,7 +2770,7 @@ func memberPoster(m CollectionMember) templ.Component {
 			var templ_7745c5c3_Var102 string
 			templ_7745c5c3_Var102, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(m.Poster)).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 832, Col: 32}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 827, Col: 32}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var102)
 			if templ_7745c5c3_Err != nil {
@@ -2835,7 +2830,7 @@ func CollectionMemberHits(hits []CollectionMember) templ.Component {
 				var templ_7745c5c3_Var104 string
 				templ_7745c5c3_Var104, templ_7745c5c3_Err = templ.JoinStringErrs(memberLabel(h))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 846, Col: 59}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 841, Col: 59}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var104))
 				if templ_7745c5c3_Err != nil {
@@ -2966,7 +2961,7 @@ func editorImage(name, label, value, preview, size string) templ.Component {
 				var templ_7745c5c3_Var110 string
 				templ_7745c5c3_Var110, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 867, Col: 10}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 862, Col: 10}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var110))
 				if templ_7745c5c3_Err != nil {
@@ -3052,7 +3047,7 @@ func editorImage(name, label, value, preview, size string) templ.Component {
 					var templ_7745c5c3_Var113 string
 					templ_7745c5c3_Var113, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(preview)).ResolveURL(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 883, Col: 33}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 878, Col: 33}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var113)
 					if templ_7745c5c3_Err != nil {
@@ -3083,7 +3078,7 @@ func editorImage(name, label, value, preview, size string) templ.Component {
 					var templ_7745c5c3_Var116 string
 					templ_7745c5c3_Var116, templ_7745c5c3_Err = templruntime.NewAttributeExpression(name).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 883, Col: 136}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 878, Col: 136}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var116)
 					if templ_7745c5c3_Err != nil {
@@ -3245,7 +3240,7 @@ func editorSettings(e CollectionEditor) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = switchcomp.Switch(switchcomp.Props{ID: "collection-visibility-managed", Name: "visibility.managed", Value: "1", DefaultChecked: e.Spec.Visibility != nil}).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = switchcomp.Switch(switchcomp.Props{ID: "collection-visibility-managed", Name: "visibility.managed", Value: "1", DefaultChecked: e.Spec.GetVisibility() != nil}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -3277,7 +3272,7 @@ func editorSettings(e CollectionEditor) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if e.Spec.Visibility != nil {
+		if e.Spec.GetVisibility() != nil {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 142, "<div class=\"grid gap-3 sm:grid-cols-3\" data-editor-visibility>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -3360,7 +3355,7 @@ func visibilitySwitch(name, label string, on bool) templ.Component {
 				var templ_7745c5c3_Var127 string
 				templ_7745c5c3_Var127, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 932, Col: 10}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/collections.templ`, Line: 927, Col: 10}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var127))
 				if templ_7745c5c3_Err != nil {

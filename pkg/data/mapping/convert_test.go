@@ -251,8 +251,10 @@ func TestAKindIsMappedToItsMessageByName(t *testing.T) {
 		Permissions: &pb.Permissions{Group: ptr.To(int64(0))},
 		State: &pb.RootFolderState{
 			Accessible: true, FreeBytes: 1 << 40, ItemCount: 509, LastScannedAt: timestamppb.New(scanned.Time),
-			Conditions: []*pb.Condition{{Type: "Ready", Status: pb.ConditionStatus_CONDITION_STATUS_FALSE, Reason: "Unreachable",
-				Message: "the mount is gone", LastTransitionTime: timestamppb.New(scanned.Time)}},
+			Conditions: []*pb.Condition{{
+				Type: "Ready", Status: pb.ConditionStatus_CONDITION_STATUS_FALSE, Reason: "Unreachable",
+				Message: "the mount is gone", LastTransitionTime: timestamppb.New(scanned.Time),
+			}},
 		},
 		CreatedAt: timestamppb.New(scanned.Time), Version: "12",
 	}

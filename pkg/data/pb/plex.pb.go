@@ -1918,11 +1918,14 @@ type PlexHubLayoutState struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	SectionKey string                 `protobuf:"bytes,1,opt,name=section_key,json=sectionKey,proto3" json:"section_key,omitempty"`
 	// reset_handled is the reset request last carried out.
-	ResetHandled  string          `protobuf:"bytes,2,opt,name=reset_handled,json=resetHandled,proto3" json:"reset_handled,omitempty"`
-	Hubs          []*PlexHubState `protobuf:"bytes,3,rep,name=hubs,proto3" json:"hubs,omitempty"`
-	Conditions    []*Condition    `protobuf:"bytes,4,rep,name=conditions,proto3" json:"conditions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ResetHandled string          `protobuf:"bytes,2,opt,name=reset_handled,json=resetHandled,proto3" json:"reset_handled,omitempty"`
+	Hubs         []*PlexHubState `protobuf:"bytes,3,rep,name=hubs,proto3" json:"hubs,omitempty"`
+	Conditions   []*Condition    `protobuf:"bytes,4,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	// reset_requested is when a reset of the library's customization was
+	// last asked for; reset_handled equal to it is that reset done.
+	ResetRequested string `protobuf:"bytes,5,opt,name=reset_requested,json=resetRequested,proto3" json:"reset_requested,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PlexHubLayoutState) Reset() {
@@ -1981,6 +1984,13 @@ func (x *PlexHubLayoutState) GetConditions() []*Condition {
 		return x.Conditions
 	}
 	return nil
+}
+
+func (x *PlexHubLayoutState) GetResetRequested() string {
+	if x != nil {
+		return x.ResetRequested
+	}
+	return ""
 }
 
 type GetPlexHubLayoutRequest struct {
@@ -2520,7 +2530,7 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"rating_key\x18\x05 \x01(\tR\tratingKey\x12/\n" +
 	"\x13library_recommended\x18\x06 \x01(\bR\x12libraryRecommended\x12\x12\n" +
 	"\x04home\x18\a \x01(\bR\x04home\x12!\n" +
-	"\ffriends_home\x18\b \x01(\bR\vfriendsHome\"\xc1\x01\n" +
+	"\ffriends_home\x18\b \x01(\bR\vfriendsHome\"\xea\x01\n" +
 	"\x12PlexHubLayoutState\x12\x1f\n" +
 	"\vsection_key\x18\x01 \x01(\tR\n" +
 	"sectionKey\x12#\n" +
@@ -2528,7 +2538,8 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\x04hubs\x18\x03 \x03(\v2\x19.clustarr.v1.PlexHubStateR\x04hubs\x126\n" +
 	"\n" +
 	"conditions\x18\x04 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
-	"conditions\")\n" +
+	"conditions\x12'\n" +
+	"\x0freset_requested\x18\x05 \x01(\tR\x0eresetRequested\")\n" +
 	"\x17GetPlexHubLayoutRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"q\n" +
 	"\x19ListPlexHubLayoutsRequest\x12\x1b\n" +

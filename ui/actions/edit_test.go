@@ -47,20 +47,29 @@ func shelf(t *testing.T) (*actions.Actions, client.Client) {
 		&catalogv1alpha1.Movie{ObjectMeta: at("nerve"), Spec: catalogv1alpha1.MovieSpec{
 			TmdbID: 328387, QualityProfileRef: "hd", RootFolderRef: "movies", Monitored: new(true), ImageSetID: "41471",
 		}},
-		&catalogv1alpha1.Series{ObjectMeta: at("monster"),
-			Spec: catalogv1alpha1.SeriesSpec{TvdbID: 1, QualityProfileRef: "hd", RootFolderRef: "tv", Monitored: new(false),
-				Seasons: []catalogv1alpha1.SeasonSpec{{Number: 0, Monitored: new(false)}, {Number: 1, Monitored: new(false)}}},
+		&catalogv1alpha1.Series{
+			ObjectMeta: at("monster"),
+			Spec: catalogv1alpha1.SeriesSpec{
+				TvdbID: 1, QualityProfileRef: "hd", RootFolderRef: "tv", Monitored: new(false),
+				Seasons: []catalogv1alpha1.SeasonSpec{{Number: 0, Monitored: new(false)}, {Number: 1, Monitored: new(false)}},
+			},
 			Status: catalogv1alpha1.SeriesStatus{Seasons: []catalogv1alpha1.SeasonStatus{{Number: 0}, {Number: 1}, {Number: 2}}},
 		},
 		&catalogv1alpha1.Artist{ObjectMeta: at("x"), Spec: catalogv1alpha1.ArtistSpec{MusicBrainzID: "mb", QualityProfileRef: "flac", RootFolderRef: "music"}},
-		&catalogv1alpha1.Author{ObjectMeta: at("x"), Spec: catalogv1alpha1.AuthorSpec{OpenLibraryID: "OL1A", QualityProfileRef: "epub", RootFolderRef: "books",
-			MetadataProfile: catalogv1alpha1.BookMetadataProfile{MinPopularity: &floor, AllowedLanguages: []string{"de"}, SkipMissingISBN: true}}},
+		&catalogv1alpha1.Author{ObjectMeta: at("x"), Spec: catalogv1alpha1.AuthorSpec{
+			OpenLibraryID: "OL1A", QualityProfileRef: "epub", RootFolderRef: "books",
+			MetadataProfile: catalogv1alpha1.BookMetadataProfile{MinPopularity: &floor, AllowedLanguages: []string{"de"}, SkipMissingISBN: true},
+		}},
 		&catalogv1alpha1.Comic{ObjectMeta: at("x"), Spec: catalogv1alpha1.ComicSpec{QualityProfileRef: "cbz", RootFolderRef: "comics"}},
-		&catalogv1alpha1.Audiobook{ObjectMeta: at("x"), Spec: catalogv1alpha1.AudiobookSpec{ASIN: "B0", QualityProfileRef: "m4b", RootFolderRef: "audio",
-			AuthorRef: new("le-guin")}},
+		&catalogv1alpha1.Audiobook{ObjectMeta: at("x"), Spec: catalogv1alpha1.AudiobookSpec{
+			ASIN: "B0", QualityProfileRef: "m4b", RootFolderRef: "audio",
+			AuthorRef: new("le-guin"),
+		}},
 		&catalogv1alpha1.Book{ObjectMeta: at("x"), Spec: catalogv1alpha1.BookSpec{WorkID: "OL1W", QualityProfileRef: new("epub"), RootFolderRef: new("old")}},
-		&catalogv1alpha1.Album{ObjectMeta: at("x"), Spec: catalogv1alpha1.AlbumSpec{ArtistRef: "x", ReleaseGroupID: "rg", QualityProfileRef: new("mp3"),
-			ReleaseID: new("r1")}},
+		&catalogv1alpha1.Album{ObjectMeta: at("x"), Spec: catalogv1alpha1.AlbumSpec{
+			ArtistRef: "x", ReleaseGroupID: "rg", QualityProfileRef: new("mp3"),
+			ReleaseID: new("r1"),
+		}},
 	).Build()
 	data := datatest.Serve(t, c, datatest.Options{Namespace: "media", Origin: actions.OriginUI})
 	return (*actions.Actions)(nil).WithData(actions.DataOf(data)), c
@@ -125,8 +134,10 @@ func TestEditItemUpdatesEachKindsOwnSettings(t *testing.T) {
 	ar := get[catalogv1alpha1.Artist](t, c, "x")
 	assert.Equal(t, "lossless", ar.Spec.QualityProfileRef)
 	assert.Equal(t, catalogv1alpha1.MonitorNewItemsMode("new"), ar.Spec.MonitorNewItems)
-	assert.Equal(t, catalogv1alpha1.MusicMetadataProfile{PrimaryTypes: []string{"album", "ep"}, SecondaryTypes: []string{"studio", "djMix"},
-		ReleaseStatuses: []string{"pseudoRelease"}}, ar.Spec.MetadataProfile)
+	assert.Equal(t, catalogv1alpha1.MusicMetadataProfile{
+		PrimaryTypes: []string{"album", "ep"}, SecondaryTypes: []string{"studio", "djMix"},
+		ReleaseStatuses: []string{"pseudoRelease"},
+	}, ar.Spec.MetadataProfile)
 
 	require.NoError(t, a.EditItem(ctx, mediakind.Author, "x", actions.EditRequest{
 		QualityProfileRef: "ebook", MonitorNewItems: "none",

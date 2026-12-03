@@ -21,134 +21,92 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 
 	"golang.org/x/text/runes"
 	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/validation"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/protobuf/proto"
 
-	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
 
 // The Collections page's writes
-// (docs/superpowers/specs/2026-11-10-plex-collections-design.md): a
-// PlexCollection's spec is created, replaced whole and deleted here, never
-// its status, which cluster-plex alone writes. PlexCollection is no
-// Settings kind: its filter nests, which the Settings page's schema forms
-// do not draw, so it has these typed writes rather than CreateConfig's.
+// (docs/superpowers/specs/2026-11-10-plex-collections-design.md), asked of
+// the data service (ADR-0028): a PlexCollection's settings are created,
+// replaced whole and deleted, never its state, which cluster-plex alone
+// writes. The page checks the settings first (pkg/plexfilter.Validate);
+// the CRD's CEL rules check them again.
 
-// plexCollectionGrants are the role grants these writes need.
-func plexCollectionGrants() []Grant {
-	group := catalogv1alpha1.GroupVersion.Group
-	return []Grant{
-		{Group: group, Resource: "plexcollections", Verb: "create"},
-		{Group: group, Resource: "plexcollections", Verb: "patch"},
-		{Group: group, Resource: "plexcollections", Verb: "delete"},
-	}
-}
+// resourceName is a name an object of the cluster takes: a DNS-1123
+// subdomain.
+var resourceName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
 
-func validPlexCollectionTarget(namespace, name string) error {
-	switch {
-	case len(validation.IsDNS1123Label(namespace)) > 0:
-		return fmt.Errorf("%w: namespace %q", ErrInvalid, namespace)
-	case len(validation.IsDNS1123Subdomain(name)) > 0:
+func validName(name string) error {
+	if len(name) > 253 || !resourceName.MatchString(name) {
 		return fmt.Errorf("%w: name %q", ErrInvalid, name)
 	}
 	return nil
 }
 
-// CreatePlexCollection creates a PlexCollection with its spec alone. The
-// Collections page checks the spec first (pkg/plexfilter.Validate, in ui/,
-// since ui/actions imports nothing of the module's but api/, pkg/obs/ and
-// pkg/names -- TestUINeverWrites); the CRD's CEL rules check it again.
-func CreatePlexCollection(
-	ctx context.Context, c Creator, namespace, name string, spec catalogv1alpha1.PlexCollectionSpec,
-) (*catalogv1alpha1.PlexCollection, error) {
-	ctx, span := tracing.Start(ctx, "ui.actions.CreatePlexCollection")
-	defer span.End()
-	if err := validPlexCollectionTarget(namespace, name); err != nil {
-		tracing.RecordError(span, err)
+func plexCollectionService(d Data) pb.PlexCollectionServiceClient { return d.PlexCollections }
+
+// CreatePlexCollection creates a PlexCollection named name with the
+// settings c carries; one of the name is [ErrConflict].
+func (a *Actions) CreatePlexCollection(ctx context.Context, name string, c *pb.PlexCollection) (*pb.PlexCollection, error) {
+	if err := validName(name); err != nil {
 		return nil, err
 	}
-	pc := &catalogv1alpha1.PlexCollection{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
-		Spec:       spec,
+	msg := proto.Clone(c).(*pb.PlexCollection)
+	msg.Id = name
+	got, err := ask(ctx, a, "CreatePlexCollection", plexCollectionService, func(ctx context.Context, s pb.PlexCollectionServiceClient) (*pb.PlexCollection, error) {
+		return s.CreatePlexCollection(ctx, &pb.CreatePlexCollectionRequest{PlexCollection: msg})
+	})
+	if err == nil {
+		logging.FromContext(ctx).Info("ui action: collection created", "name", name)
 	}
-	if err := c.Create(ctx, pc, client.FieldOwner(FieldManager)); err != nil {
-		err = fmt.Errorf("actions: create collection %s/%s: %w", namespace, name, err)
-		tracing.RecordError(span, err)
-		return nil, err
-	}
-	logging.FromContext(ctx).Info("ui action: collection created", "namespace", namespace, "name", name)
-	return pc, nil
+	return got, err
 }
 
-// UpdatePlexCollection replaces a PlexCollection's whole spec, as long as
-// the resource's spec is still at generation, the one the editor read: a
-// JSON patch testing it, then replacing /spec. A merge patch of the spec
-// would leave a field the editor cleared (a poster, the summary) standing,
-// and a spec edited since the read fails the test instead of being
-// overwritten.
-func UpdatePlexCollection(
-	ctx context.Context, p Patcher, namespace, name string, generation int64, spec catalogv1alpha1.PlexCollectionSpec,
-) error {
-	ctx, span := tracing.Start(ctx, "ui.actions.UpdatePlexCollection")
-	defer span.End()
-	if err := validPlexCollectionTarget(namespace, name); err != nil {
-		tracing.RecordError(span, err)
+// UpdatePlexCollection replaces a PlexCollection's settings whole -- a
+// poster or a summary the editor cleared is cleared -- as long as they are
+// still at generation, the one the editor read: one edited since is
+// [ErrConflict], never overwritten.
+func (a *Actions) UpdatePlexCollection(ctx context.Context, name string, generation int64, c *pb.PlexCollection) error {
+	if err := validName(name); err != nil {
 		return err
 	}
 	if generation < 1 {
-		err := fmt.Errorf("%w: no generation read", ErrInvalid)
-		tracing.RecordError(span, err)
-		return err
+		return fmt.Errorf("%w: no generation read", ErrInvalid)
 	}
-	// The generation, not the resourceVersion: cluster-plex writes the
-	// status within seconds of every save and every 10 minutes, which
-	// moves the resourceVersion alone (as actions.EditChannels found).
-	raw, err := json.Marshal([]map[string]any{
-		{"op": "test", "path": "/metadata/generation", "value": generation},
-		{"op": "replace", "path": "/spec", "value": spec},
+	msg := proto.Clone(c).(*pb.PlexCollection)
+	msg.Id, msg.Generation = name, generation
+	_, err := ask(ctx, a, "UpdatePlexCollection", plexCollectionService, func(ctx context.Context, s pb.PlexCollectionServiceClient) (*pb.PlexCollection, error) {
+		return s.UpdatePlexCollection(ctx, &pb.UpdatePlexCollectionRequest{PlexCollection: msg})
 	})
-	if err != nil {
-		return fmt.Errorf("actions: encode collection patch: %w", err)
+	if err == nil {
+		logging.FromContext(ctx).Info("ui action: collection updated", "name", name)
 	}
-	obj := &catalogv1alpha1.PlexCollection{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
-	if err := p.Patch(ctx, obj, client.RawPatch(types.JSONPatchType, raw), client.FieldOwner(FieldManager)); err != nil {
-		err = fmt.Errorf("actions: update collection %s/%s: %w", namespace, name, err)
-		tracing.RecordError(span, err)
-		return err
-	}
-	logging.FromContext(ctx).Info("ui action: collection updated", "namespace", namespace, "name", name)
-	return nil
+	return err
 }
 
 // DeletePlexCollection deletes a PlexCollection; cluster-plex's finalizer
 // deletes the Plex collection first.
-func DeletePlexCollection(ctx context.Context, d Deleter, namespace, name string) error {
-	ctx, span := tracing.Start(ctx, "ui.actions.DeletePlexCollection")
-	defer span.End()
-	if err := validPlexCollectionTarget(namespace, name); err != nil {
-		tracing.RecordError(span, err)
+func (a *Actions) DeletePlexCollection(ctx context.Context, name string) error {
+	if err := validName(name); err != nil {
 		return err
 	}
-	obj := &catalogv1alpha1.PlexCollection{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
-	if err := d.Delete(ctx, obj); err != nil {
-		err = fmt.Errorf("actions: delete collection %s/%s: %w", namespace, name, err)
-		tracing.RecordError(span, err)
-		return err
+	_, err := ask(ctx, a, "DeletePlexCollection", plexCollectionService, func(ctx context.Context, s pb.PlexCollectionServiceClient) (*pb.DeletePlexCollectionResponse, error) {
+		return s.DeletePlexCollection(ctx, &pb.DeletePlexCollectionRequest{Id: name})
+	})
+	if err == nil {
+		logging.FromContext(ctx).Info("ui action: collection deleted", "name", name)
 	}
-	logging.FromContext(ctx).Info("ui action: collection deleted", "namespace", namespace, "name", name)
-	return nil
+	return err
 }
 
 // PlexCollectionName is a new collection's resource name from its title:
@@ -191,32 +149,4 @@ func titleName(title, prefix string) string {
 		name = strings.TrimRight(name[:63], "-")
 	}
 	return name
-}
-
-// CreatePlexCollection is [CreatePlexCollection] over the Actions' writer.
-func (a *Actions) CreatePlexCollection(
-	ctx context.Context, namespace, name string, spec catalogv1alpha1.PlexCollectionSpec,
-) (*catalogv1alpha1.PlexCollection, error) {
-	if a == nil || a.w == nil {
-		return nil, ErrNoWriter
-	}
-	return CreatePlexCollection(ctx, a.w, namespace, name, spec)
-}
-
-// UpdatePlexCollection is [UpdatePlexCollection] over the Actions' writer.
-func (a *Actions) UpdatePlexCollection(
-	ctx context.Context, namespace, name string, generation int64, spec catalogv1alpha1.PlexCollectionSpec,
-) error {
-	if a == nil || a.w == nil {
-		return ErrNoWriter
-	}
-	return UpdatePlexCollection(ctx, a.w, namespace, name, generation, spec)
-}
-
-// DeletePlexCollection is [DeletePlexCollection] over the Actions' writer.
-func (a *Actions) DeletePlexCollection(ctx context.Context, namespace, name string) error {
-	if a == nil || a.w == nil {
-		return ErrNoWriter
-	}
-	return DeletePlexCollection(ctx, a.w, namespace, name)
 }

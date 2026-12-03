@@ -50,16 +50,24 @@ func library(t *testing.T, now time.Time) (*actions.Actions, client.Client) {
 	require.NoError(t, catalogv1alpha1.AddToScheme(scheme))
 	at := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "media"} }
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-		&catalogv1alpha1.Movie{ObjectMeta: at("heat"),
-			Spec: catalogv1alpha1.MovieSpec{TmdbID: 949, QualityProfileRef: "hd", RootFolderRef: "movies", Monitored: new(true)}},
-		&catalogv1alpha1.Series{ObjectMeta: at("andor"),
-			Spec:   catalogv1alpha1.SeriesSpec{TvdbID: 393189, QualityProfileRef: "hd", RootFolderRef: "tv", Monitored: new(false)},
-			Status: catalogv1alpha1.SeriesStatus{Seasons: []catalogv1alpha1.SeasonStatus{{Number: 1, Monitored: true}, {Number: 2, Monitored: true}}}},
-		&catalogv1alpha1.Episode{ObjectMeta: at("andor-s01e01"),
-			Spec: catalogv1alpha1.EpisodeSpec{SeriesRef: "andor", SeasonNumber: 1, EpisodeNumber: 1, Monitored: new(true)}},
+		&catalogv1alpha1.Movie{
+			ObjectMeta: at("heat"),
+			Spec:       catalogv1alpha1.MovieSpec{TmdbID: 949, QualityProfileRef: "hd", RootFolderRef: "movies", Monitored: new(true)},
+		},
+		&catalogv1alpha1.Series{
+			ObjectMeta: at("andor"),
+			Spec:       catalogv1alpha1.SeriesSpec{TvdbID: 393189, QualityProfileRef: "hd", RootFolderRef: "tv", Monitored: new(false)},
+			Status:     catalogv1alpha1.SeriesStatus{Seasons: []catalogv1alpha1.SeasonStatus{{Number: 1, Monitored: true}, {Number: 2, Monitored: true}}},
+		},
+		&catalogv1alpha1.Episode{
+			ObjectMeta: at("andor-s01e01"),
+			Spec:       catalogv1alpha1.EpisodeSpec{SeriesRef: "andor", SeasonNumber: 1, EpisodeNumber: 1, Monitored: new(true)},
+		},
 		&catalogv1alpha1.Comic{ObjectMeta: at("saga")},
-		&catalogv1alpha1.RootFolder{ObjectMeta: at("movies"),
-			Spec: catalogv1alpha1.RootFolderSpec{Path: "/data/movies", Kind: catalogv1alpha1.RootFolderKindMovie}},
+		&catalogv1alpha1.RootFolder{
+			ObjectMeta: at("movies"),
+			Spec:       catalogv1alpha1.RootFolderSpec{Path: "/data/movies", Kind: catalogv1alpha1.RootFolderKindMovie},
+		},
 	).Build()
 	data := datatest.Serve(t, c, datatest.Options{Namespace: "media", Origin: actions.OriginUI, Now: func() time.Time { return now }})
 	return (*actions.Actions)(nil).WithData(actions.DataOf(data)), c

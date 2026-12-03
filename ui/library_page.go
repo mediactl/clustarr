@@ -65,7 +65,7 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	out, done := compressed(w, r)
 	defer done()
 	base := "/library/" + string(tab)
-	if err := views.Library(tab, items, view.toolbar(base, all, len(items)), rootFolders, bar, moveTargets(every, tab)).Render(r.Context(), out); err != nil {
+	if err := views.Library(tab, items, view.toolbar(base, all, len(items)), rootFolders, bar, moveTargets(s.opts.Namespace, s.allRootFolders(r.Context()), tab)).Render(r.Context(), out); err != nil {
 		logging.FromContext(r.Context()).Error("render library page", "err", err)
 	}
 }

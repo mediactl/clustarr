@@ -106,7 +106,7 @@ func deletable(d Detail) bool {
 
 // excludable is whether the dialog offers "Add import list exclusion".
 func excludable(d Detail) bool {
-	_, ok := catalogv1.ExclusionKindFor(d.Item.Kind)
+	ok := mediakind.Excludable(d.Item.Kind)
 	return ok
 }
 

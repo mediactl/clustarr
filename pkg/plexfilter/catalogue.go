@@ -25,7 +25,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package plexfilter
 
 import (
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
 // FieldType is a filter field's type in Plex's Meta, which decides the
@@ -151,11 +151,11 @@ var episodeFields = []Field{
 // movie library's for movies, a TV library's show and episode fields for
 // shows, seasons and episodes (Anime Dubbed, a show collection, filters on
 // episode.audioLanguage), in Meta's order.
-func Fields(t catalogv1.PlexItemType) []Field {
+func Fields(t pb.PlexItemType) []Field {
 	switch t {
-	case catalogv1.PlexItemMovie:
+	case pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE:
 		return append([]Field(nil), movieFields...)
-	case catalogv1.PlexItemShow, catalogv1.PlexItemSeason, catalogv1.PlexItemEpisode:
+	case pb.PlexItemType_PLEX_ITEM_TYPE_SHOW, pb.PlexItemType_PLEX_ITEM_TYPE_SEASON, pb.PlexItemType_PLEX_ITEM_TYPE_EPISODE:
 		out := append([]Field(nil), showFields...)
 		return append(out, episodeFields...)
 	}
@@ -169,8 +169,8 @@ type Sort struct {
 
 // The sort keys of each item type, in Meta's order (talos's PMS 1.43.5,
 // 2026-11-10, test/data/plexfilter).
-var sortsByType = map[catalogv1.PlexItemType][]Sort{
-	catalogv1.PlexItemMovie: {
+var sortsByType = map[pb.PlexItemType][]Sort{
+	pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE: {
 		{"titleSort", "Title"},
 		{"originallyAvailableAt", "Release Date"},
 		{"rating", "Critic Rating"},
@@ -181,7 +181,7 @@ var sortsByType = map[catalogv1.PlexItemType][]Sort{
 		{"mediaHeight", "Resolution"},
 		{"random", "Randomly"},
 	},
-	catalogv1.PlexItemShow: {
+	pb.PlexItemType_PLEX_ITEM_TYPE_SHOW: {
 		{"titleSort", "Title"},
 		{"originallyAvailableAt", "Release Date"},
 		{"rating", "Critic Rating"},
@@ -191,8 +191,8 @@ var sortsByType = map[catalogv1.PlexItemType][]Sort{
 		{"lastViewedAt", "Date Viewed"},
 		{"random", "Randomly"},
 	},
-	catalogv1.PlexItemSeason: {{"show.titleSort,index", "Show"}, {"random", "Randomly"}},
-	catalogv1.PlexItemEpisode: {
+	pb.PlexItemType_PLEX_ITEM_TYPE_SEASON: {{"show.titleSort,index", "Show"}, {"random", "Randomly"}},
+	pb.PlexItemType_PLEX_ITEM_TYPE_EPISODE: {
 		{"show.titleSort,season.index:nullsLast,episode.index:nullsLast,episode.originallyAvailableAt:nullsLast,episode.titleSort,episode.id", "Show"},
 		{"originallyAvailableAt", "Release Date"},
 		{"rating", "Critic Rating"},
@@ -204,12 +204,12 @@ var sortsByType = map[catalogv1.PlexItemType][]Sort{
 }
 
 // Sorts are the keys a smart collection of the item type may sort by.
-func Sorts(t catalogv1.PlexItemType) []Sort {
+func Sorts(t pb.PlexItemType) []Sort {
 	return append([]Sort(nil), sortsByType[t]...)
 }
 
 // Lookup finds a field a collection of the item type may filter on.
-func Lookup(t catalogv1.PlexItemType, key string) (Field, bool) {
+func Lookup(t pb.PlexItemType, key string) (Field, bool) {
 	for _, f := range Fields(t) {
 		if f.Key == key {
 			return f, true
@@ -219,28 +219,28 @@ func Lookup(t catalogv1.PlexItemType, key string) (Field, bool) {
 }
 
 // operatorOrder is the design's operator table, row by row.
-var operatorOrder = []catalogv1.PlexOperator{
-	catalogv1.PlexOpIs, catalogv1.PlexOpIsNot, catalogv1.PlexOpContains, catalogv1.PlexOpDoesNotContain,
-	catalogv1.PlexOpBeginsWith, catalogv1.PlexOpEndsWith, catalogv1.PlexOpGreaterThan, catalogv1.PlexOpLessThan,
-	catalogv1.PlexOpBefore, catalogv1.PlexOpAfter, catalogv1.PlexOpIsTrue, catalogv1.PlexOpIsFalse,
+var operatorOrder = []pb.PlexOperator{
+	pb.PlexOperator_PLEX_OPERATOR_IS, pb.PlexOperator_PLEX_OPERATOR_IS_NOT, pb.PlexOperator_PLEX_OPERATOR_CONTAINS, pb.PlexOperator_PLEX_OPERATOR_DOES_NOT_CONTAIN,
+	pb.PlexOperator_PLEX_OPERATOR_BEGINS_WITH, pb.PlexOperator_PLEX_OPERATOR_ENDS_WITH, pb.PlexOperator_PLEX_OPERATOR_GREATER_THAN, pb.PlexOperator_PLEX_OPERATOR_LESS_THAN,
+	pb.PlexOperator_PLEX_OPERATOR_BEFORE, pb.PlexOperator_PLEX_OPERATOR_AFTER, pb.PlexOperator_PLEX_OPERATOR_IS_TRUE, pb.PlexOperator_PLEX_OPERATOR_IS_FALSE,
 }
 
 // operatorsByType is the design's operator table, column by column: which
 // operators Plex's Meta gives each field type.
-var operatorsByType = map[FieldType]map[catalogv1.PlexOperator]bool{
-	TypeTag:              {catalogv1.PlexOpIs: true, catalogv1.PlexOpIsNot: true},
-	TypeString:           {catalogv1.PlexOpIs: true, catalogv1.PlexOpIsNot: true, catalogv1.PlexOpContains: true, catalogv1.PlexOpDoesNotContain: true, catalogv1.PlexOpBeginsWith: true, catalogv1.PlexOpEndsWith: true},
-	TypeInteger:          {catalogv1.PlexOpIs: true, catalogv1.PlexOpIsNot: true, catalogv1.PlexOpGreaterThan: true, catalogv1.PlexOpLessThan: true},
-	TypeDate:             {catalogv1.PlexOpBefore: true, catalogv1.PlexOpAfter: true},
-	TypeBoolean:          {catalogv1.PlexOpIsTrue: true, catalogv1.PlexOpIsFalse: true},
-	TypeAudioLanguage:    {catalogv1.PlexOpIs: true, catalogv1.PlexOpIsNot: true},
-	TypeSubtitleLanguage: {catalogv1.PlexOpIs: true, catalogv1.PlexOpIsNot: true},
-	TypeResolution:       {catalogv1.PlexOpIs: true},
+var operatorsByType = map[FieldType]map[pb.PlexOperator]bool{
+	TypeTag:              {pb.PlexOperator_PLEX_OPERATOR_IS: true, pb.PlexOperator_PLEX_OPERATOR_IS_NOT: true},
+	TypeString:           {pb.PlexOperator_PLEX_OPERATOR_IS: true, pb.PlexOperator_PLEX_OPERATOR_IS_NOT: true, pb.PlexOperator_PLEX_OPERATOR_CONTAINS: true, pb.PlexOperator_PLEX_OPERATOR_DOES_NOT_CONTAIN: true, pb.PlexOperator_PLEX_OPERATOR_BEGINS_WITH: true, pb.PlexOperator_PLEX_OPERATOR_ENDS_WITH: true},
+	TypeInteger:          {pb.PlexOperator_PLEX_OPERATOR_IS: true, pb.PlexOperator_PLEX_OPERATOR_IS_NOT: true, pb.PlexOperator_PLEX_OPERATOR_GREATER_THAN: true, pb.PlexOperator_PLEX_OPERATOR_LESS_THAN: true},
+	TypeDate:             {pb.PlexOperator_PLEX_OPERATOR_BEFORE: true, pb.PlexOperator_PLEX_OPERATOR_AFTER: true},
+	TypeBoolean:          {pb.PlexOperator_PLEX_OPERATOR_IS_TRUE: true, pb.PlexOperator_PLEX_OPERATOR_IS_FALSE: true},
+	TypeAudioLanguage:    {pb.PlexOperator_PLEX_OPERATOR_IS: true, pb.PlexOperator_PLEX_OPERATOR_IS_NOT: true},
+	TypeSubtitleLanguage: {pb.PlexOperator_PLEX_OPERATOR_IS: true, pb.PlexOperator_PLEX_OPERATOR_IS_NOT: true},
+	TypeResolution:       {pb.PlexOperator_PLEX_OPERATOR_IS: true},
 }
 
 // Operators are the operators a field type takes, in the table's order.
-func Operators(ft FieldType) []catalogv1.PlexOperator {
-	var out []catalogv1.PlexOperator
+func Operators(ft FieldType) []pb.PlexOperator {
+	var out []pb.PlexOperator
 	for _, op := range operatorOrder {
 		if operatorsByType[ft][op] {
 			out = append(out, op)
@@ -250,19 +250,19 @@ func Operators(ft FieldType) []catalogv1.PlexOperator {
 }
 
 // takes says whether a field type takes the operator.
-func takes(ft FieldType, op catalogv1.PlexOperator) bool { return operatorsByType[ft][op] }
+func takes(ft FieldType, op pb.PlexOperator) bool { return operatorsByType[ft][op] }
 
-var operatorLabels = map[catalogv1.PlexOperator]string{
-	catalogv1.PlexOpIs: "is", catalogv1.PlexOpIsNot: "is not",
-	catalogv1.PlexOpContains: "contains", catalogv1.PlexOpDoesNotContain: "does not contain",
-	catalogv1.PlexOpBeginsWith: "begins with", catalogv1.PlexOpEndsWith: "ends with",
-	catalogv1.PlexOpGreaterThan: "is greater than", catalogv1.PlexOpLessThan: "is less than",
-	catalogv1.PlexOpBefore: "is before", catalogv1.PlexOpAfter: "is after",
-	catalogv1.PlexOpIsTrue: "is true", catalogv1.PlexOpIsFalse: "is false",
+var operatorLabels = map[pb.PlexOperator]string{
+	pb.PlexOperator_PLEX_OPERATOR_IS: "is", pb.PlexOperator_PLEX_OPERATOR_IS_NOT: "is not",
+	pb.PlexOperator_PLEX_OPERATOR_CONTAINS: "contains", pb.PlexOperator_PLEX_OPERATOR_DOES_NOT_CONTAIN: "does not contain",
+	pb.PlexOperator_PLEX_OPERATOR_BEGINS_WITH: "begins with", pb.PlexOperator_PLEX_OPERATOR_ENDS_WITH: "ends with",
+	pb.PlexOperator_PLEX_OPERATOR_GREATER_THAN: "is greater than", pb.PlexOperator_PLEX_OPERATOR_LESS_THAN: "is less than",
+	pb.PlexOperator_PLEX_OPERATOR_BEFORE: "is before", pb.PlexOperator_PLEX_OPERATOR_AFTER: "is after",
+	pb.PlexOperator_PLEX_OPERATOR_IS_TRUE: "is true", pb.PlexOperator_PLEX_OPERATOR_IS_FALSE: "is false",
 }
 
 // OperatorLabel is the operator as Plex Web words it.
-func OperatorLabel(op catalogv1.PlexOperator) string {
+func OperatorLabel(op pb.PlexOperator) string {
 	if l, ok := operatorLabels[op]; ok {
 		return l
 	}

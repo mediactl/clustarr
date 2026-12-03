@@ -27,8 +27,21 @@ import (
 	"k8s.io/utils/ptr"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/mapping"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/plexfilter"
 )
+
+// msg is a collection's spec as the data service answers it: what the ui
+// holds and checks.
+func msg(spec catalogv1.PlexCollectionSpec) *pb.PlexCollection {
+	return mapping.PlexCollections.Message(&catalogv1.PlexCollection{Spec: spec})
+}
+
+// itemType is an item type as the data service names it.
+func itemType(t catalogv1.PlexItemType) pb.PlexItemType {
+	return msg(catalogv1.PlexCollectionSpec{ItemType: t}).GetItemType()
+}
 
 // recordedFields reads a fixture's Meta -- talos's PMS 1.43.5, 2026-11-10
 // -- into fields by Plex type ("movie", "show", "episode").
@@ -67,10 +80,10 @@ func TestCatalogueMatchesRecordedMeta(t *testing.T) {
 	require.Len(t, tv["show"], 20)
 	require.Len(t, tv["episode"], 26)
 
-	assert.Equal(t, movie["movie"], plexfilter.Fields(catalogv1.PlexItemMovie))
+	assert.Equal(t, movie["movie"], plexfilter.Fields(itemType(catalogv1.PlexItemMovie)))
 	tvFields := append(append([]plexfilter.Field{}, tv["show"]...), tv["episode"]...)
 	for _, it := range []catalogv1.PlexItemType{catalogv1.PlexItemShow, catalogv1.PlexItemSeason, catalogv1.PlexItemEpisode} {
-		assert.Equal(t, tvFields, plexfilter.Fields(it), "item type %s", it)
+		assert.Equal(t, tvFields, plexfilter.Fields(itemType(it)), "item type %s", it)
 	}
 }
 
@@ -102,10 +115,10 @@ func TestSortsMatchRecordedMeta(t *testing.T) {
 	}
 	movie := read("../../test/data/plexfilter/meta-movie.json")
 	tv := read("../../test/data/plexfilter/meta-tv.json")
-	assert.Equal(t, movie["movie"], plexfilter.Sorts(catalogv1.PlexItemMovie))
-	assert.Equal(t, tv["show"], plexfilter.Sorts(catalogv1.PlexItemShow))
-	assert.Equal(t, tv["season"], plexfilter.Sorts(catalogv1.PlexItemSeason))
-	assert.Equal(t, tv["episode"], plexfilter.Sorts(catalogv1.PlexItemEpisode))
+	assert.Equal(t, movie["movie"], plexfilter.Sorts(itemType(catalogv1.PlexItemMovie)))
+	assert.Equal(t, tv["show"], plexfilter.Sorts(itemType(catalogv1.PlexItemShow)))
+	assert.Equal(t, tv["season"], plexfilter.Sorts(itemType(catalogv1.PlexItemSeason)))
+	assert.Equal(t, tv["episode"], plexfilter.Sorts(itemType(catalogv1.PlexItemEpisode)))
 }
 
 func animeDubbed() catalogv1.PlexCollectionSpec {
@@ -166,7 +179,7 @@ func TestValidateAcceptsTheReferenceCollections(t *testing.T) {
 	for name, spec := range map[string]catalogv1.PlexCollectionSpec{
 		"Anime Dubbed": animeDubbed(), "Netflix": netflix(), "UP": up(), "Ghibli": ghibli(), "The Up Collection": upCollection(),
 	} {
-		assert.NoError(t, plexfilter.Validate(spec), name)
+		assert.NoError(t, plexfilter.Validate(msg(spec)), name)
 	}
 }
 
@@ -238,7 +251,7 @@ func TestValidateRejects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := tc.base()
 			tc.mutate(&spec)
-			err := plexfilter.Validate(spec)
+			err := plexfilter.Validate(msg(spec))
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.path)
 		})
@@ -246,11 +259,11 @@ func TestValidateRejects(t *testing.T) {
 }
 
 func TestDescribe(t *testing.T) {
-	assert.Equal(t, `Audio Language is en and Genre is Anime`, plexfilter.Describe(animeDubbed()))
-	assert.Equal(t, `Network is Netflix`, plexfilter.Describe(netflix()))
-	assert.Equal(t, `Title is "Seven Up!" or (Genre is Documentary and Title contains "Up")`, plexfilter.Describe(up()))
-	assert.Equal(t, `2 items`, plexfilter.Describe(ghibli()))
-	assert.Equal(t, `TMDB collection 95051: the library's movies in it`, plexfilter.Describe(upCollection()))
+	assert.Equal(t, `Audio Language is en and Genre is Anime`, plexfilter.Describe(msg(animeDubbed())))
+	assert.Equal(t, `Network is Netflix`, plexfilter.Describe(msg(netflix())))
+	assert.Equal(t, `Title is "Seven Up!" or (Genre is Documentary and Title contains "Up")`, plexfilter.Describe(msg(up())))
+	assert.Equal(t, `2 items`, plexfilter.Describe(msg(ghibli())))
+	assert.Equal(t, `TMDB collection 95051: the library's movies in it`, plexfilter.Describe(msg(upCollection())))
 }
 
 func TestImageURLAllowed(t *testing.T) {
@@ -282,4 +295,30 @@ func TestImageURLAllowed(t *testing.T) {
 	} {
 		assert.Error(t, plexfilter.ImageURLAllowed(bad, base), bad)
 	}
+}
+
+// A collection enum's word is the custom resource's, and parses back.
+func TestAnEnumsWordIsTheCustomResources(t *testing.T) {
+	for _, op := range []catalogv1.PlexOperator{
+		catalogv1.PlexOpIs, catalogv1.PlexOpIsNot, catalogv1.PlexOpContains, catalogv1.PlexOpDoesNotContain,
+		catalogv1.PlexOpBeginsWith, catalogv1.PlexOpEndsWith, catalogv1.PlexOpGreaterThan, catalogv1.PlexOpLessThan,
+		catalogv1.PlexOpBefore, catalogv1.PlexOpAfter, catalogv1.PlexOpIsTrue, catalogv1.PlexOpIsFalse,
+	} {
+		got := msg(catalogv1.PlexCollectionSpec{Filter: &catalogv1.PlexFilter{Rules: []catalogv1.PlexFilterRule{{Operator: op}}}}).GetFilter().GetRules()[0].GetOperator()
+		assert.Equal(t, string(op), plexfilter.Word(got))
+		back, ok := plexfilter.Parse[pb.PlexOperator](got.Descriptor(), string(op))
+		assert.True(t, ok, op)
+		assert.Equal(t, got, back)
+	}
+	for _, mode := range []catalogv1.PlexCollectionMode{catalogv1.PlexModeDefault, catalogv1.PlexModeHideCollection, catalogv1.PlexModeHideItems, catalogv1.PlexModeShowCollectionAndItems} {
+		got := msg(catalogv1.PlexCollectionSpec{Settings: &catalogv1.PlexCollectionSettings{Mode: mode}}).GetSettings().GetMode()
+		assert.Equal(t, string(mode), plexfilter.Word(got))
+	}
+	assert.Equal(t, "movie", plexfilter.Word(itemType(catalogv1.PlexItemMovie)))
+	assert.Empty(t, plexfilter.Word(pb.PlexOperator_PLEX_OPERATOR_UNSPECIFIED))
+	_, ok := plexfilter.Parse[pb.PlexOperator](pb.PlexOperator(0).Descriptor(), "nearly")
+	assert.False(t, ok)
+	unset, ok := plexfilter.Parse[pb.PlexOperator](pb.PlexOperator(0).Descriptor(), "")
+	assert.True(t, ok)
+	assert.Equal(t, pb.PlexOperator_PLEX_OPERATOR_UNSPECIFIED, unset)
 }

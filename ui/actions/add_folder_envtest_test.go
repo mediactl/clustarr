@@ -37,8 +37,8 @@ import (
 // confirmation of a folder (the 2026-11-10 non-video libraries design's
 // D20) creates an Artist, an Author and an Audiobook whose spec.folder the
 // CRDs keep as written -- a name the sanitizer would rewrite, an
-// audiobook's "<author>/<title>" -- with no status written, every write a
-// grant actions.Grants() declares.
+// audiobook's "<author>/<title>" -- with no status written, asked of the
+// data service (ADR-0028).
 func TestAddItemPinsTheFolderAgainstARealAPIServer(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("KUBEBUILDER_ASSETS is unset; run via `make test`")
@@ -53,13 +53,8 @@ func TestAddItemPinsTheFolderAgainstARealAPIServer(t *testing.T) {
 	c, err := librarytest.NewClient(cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 	ctx := t.Context()
-	rec := &recordingWriter{c: c}
 	const ns = "default"
 
-	grants := map[actions.Grant]bool{}
-	for _, g := range actions.Grants() {
-		grants[g] = true
-	}
 	for _, tc := range []struct {
 		req      actions.AddRequest
 		resource string
@@ -72,7 +67,7 @@ func TestAddItemPinsTheFolderAgainstARealAPIServer(t *testing.T) {
 		t.Run(string(tc.req.Kind), func(t *testing.T) {
 			req := tc.req
 			req.Namespace, req.RootFolderRef, req.QualityProfileRef, req.Monitored = ns, "root", "profile", true
-			name, existed, err := actions.AddItem(ctx, rec, req)
+			name, existed, err := addActions(t, c, ns).AddItem(ctx, req)
 			require.NoError(t, err)
 			require.False(t, existed)
 
@@ -83,12 +78,6 @@ func TestAddItemPinsTheFolderAgainstARealAPIServer(t *testing.T) {
 			require.True(t, found, "spec.folder is set")
 			require.Equal(t, tc.want, folder, "the folder as written")
 			require.Nil(t, got.Object["status"], "nothing but spec was written")
-			for _, call := range rec.calls() {
-				if mustGVK(t, call.obj, scheme).Kind == gvk.Kind {
-					require.True(t, grants[actions.Grant{Group: gvk.Group, Resource: tc.resource, Verb: call.verb}],
-						"%s %s is not in actions.Grants()", call.verb, gvk.Kind)
-				}
-			}
 		})
 	}
 }

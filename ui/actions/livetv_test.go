@@ -63,7 +63,8 @@ func TestTheLiveTVPagesWritesAreAskedOfTheDataService(t *testing.T) {
 		channel("espn", "7"), channel("cnn", "9"), channel("bbc", "11"),
 	).Build()
 	a := (*actions.Actions)(nil).WithData(actions.DataOf(datatest.Serve(t, c, datatest.Options{
-		Namespace: "media", Origin: actions.OriginUI, Now: func() time.Time { return now }})))
+		Namespace: "media", Origin: actions.OriginUI, Now: func() time.Time { return now },
+	})))
 	stored := func(name string) *clustarrv1alpha1.IPTVChannel {
 		t.Helper()
 		var ch clustarrv1alpha1.IPTVChannel
@@ -76,8 +77,10 @@ func TestTheLiveTVPagesWritesAreAskedOfTheDataService(t *testing.T) {
 	// Two channels in one edit; each field is the setting it names.
 	station := "0123456789abcdef01234567"
 	edited, err := a.EditChannels(ctx, []actions.ChannelEdit{
-		{Name: "espn", Generation: 2, Active: new(false), Number: new("1001"), DisplayName: new("ESPN"), Group: new("Sports"),
-			Logo: new("https://logos/espn.png"), EPG: new("espn.us"), Plex: new(station), Category: new("Sports")},
+		{
+			Name: "espn", Generation: 2, Active: new(false), Number: new("1001"), DisplayName: new("ESPN"), Group: new("Sports"),
+			Logo: new("https://logos/espn.png"), EPG: new("espn.us"), Plex: new(station), Category: new("Sports"),
+		},
 		{Name: "cnn", Generation: 2, DisplayName: new(""), EPG: new("dummy"), Plex: new("off"), Category: new(actions.CategoryOff)},
 	})
 	require.NoError(t, err)
@@ -105,7 +108,8 @@ func TestTheLiveTVPagesWritesAreAskedOfTheDataService(t *testing.T) {
 	moved.Spec.Group = "News"
 	require.NoError(t, c.Update(ctx, moved))
 	_, err = a.EditChannels(ctx, []actions.ChannelEdit{
-		{Name: "cnn", Generation: stored("cnn").Generation, Number: new("10")}, {Name: "bbc", Generation: 2, Number: new("12")}})
+		{Name: "cnn", Generation: stored("cnn").Generation, Number: new("10")}, {Name: "bbc", Generation: 2, Number: new("12")},
+	})
 	require.ErrorIs(t, err, actions.ErrConflict)
 	assert.Equal(t, "9", stored("cnn").Spec.Number)
 	_, err = a.DeleteChannels(ctx, []actions.ChannelRef{{Name: "bbc", Generation: 2}})

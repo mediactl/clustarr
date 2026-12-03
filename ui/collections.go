@@ -25,12 +25,10 @@ import (
 	"slices"
 	"strings"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/plexfilter"
 	"github.com/mediactl/clustarr/ui/actions"
@@ -50,15 +48,36 @@ const collectionsPath = "/library/collections"
 // languageSuggestions are ISO 639-1 codes a language field offers.
 var languageSuggestions = []string{"ar", "de", "en", "es", "fr", "hi", "it", "ja", "ko", "nl", "pl", "pt", "ru", "sv", "zh"}
 
-func (s *Server) plexCollections(ctx context.Context) ([]catalogv1.PlexCollection, error) {
-	if s.opts.Reader == nil {
+// conditionSynced is a collection's condition that cluster-plex has it in
+// Plex as its settings say.
+const conditionSynced = "Synced"
+
+func (s *Server) plexCollections(ctx context.Context) ([]*pb.PlexCollection, error) {
+	if s.opts.Data == nil {
 		return nil, nil
 	}
-	var list catalogv1.PlexCollectionList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		return nil, fmt.Errorf("list collections: %w", err)
+	var out []*pb.PlexCollection
+	req := &pb.ListPlexCollectionsRequest{PageSize: listPage}
+	for {
+		page, err := s.opts.Data.PlexCollections.ListPlexCollections(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("list collections: %w", err)
+		}
+		out = append(out, page.GetPlexCollections()...)
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			return out, nil
+		}
 	}
-	return list.Items, nil
+}
+
+// conditionOf is the condition of conds of a type; nil for none.
+func conditionOf(conds []*pb.Condition, kind string) *pb.Condition {
+	for _, c := range conds {
+		if c.GetType() == kind {
+			return c
+		}
+	}
+	return nil
 }
 
 func (s *Server) collectionsPage(ctx context.Context) views.CollectionsPage {
@@ -74,17 +93,17 @@ func (s *Server) collectionsPage(ctx context.Context) views.CollectionsPage {
 	byLibrary := map[string][]views.CollectionRow{}
 	for _, pc := range items {
 		row := views.CollectionRow{
-			Namespace: pc.Namespace, Name: pc.Name, Title: collectionTitle(pc.Spec),
-			Reading: plexfilter.Describe(pc.Spec), Items: pc.Status.ItemCount,
-			Hub: collectionHubFlags(pc, hubs[libraryKey{pc.Namespace, pc.Spec.Library}]),
+			Namespace: s.opts.Namespace, Name: pc.GetId(), Title: collectionTitle(pc),
+			Reading: plexfilter.Describe(pc), Items: pc.GetState().GetItemCount(),
+			Hub: collectionHubFlags(s.opts.Namespace, pc, hubs[pc.GetLibrary()]),
 		}
-		if pc.Spec.Poster != nil {
-			row.Poster = s.searchArt.URL(pc.Spec.Poster.URL)
+		if u := pc.GetPoster().GetUrl(); u != "" {
+			row.Poster = s.searchArt.URL(u)
 		}
-		if c := meta.FindStatusCondition(pc.Status.Conditions, catalogv1.PlexCollectionConditionSynced); c != nil {
-			row.Reason, row.Message, row.Synced = c.Reason, c.Message, c.Status == metav1.ConditionTrue
+		if c := conditionOf(pc.GetState().GetConditions(), conditionSynced); c != nil {
+			row.Reason, row.Message, row.Synced = c.GetReason(), c.GetMessage(), c.GetStatus() == pb.ConditionStatus_CONDITION_STATUS_TRUE
 		}
-		byLibrary[pc.Spec.Library] = append(byLibrary[pc.Spec.Library], row)
+		byLibrary[pc.GetLibrary()] = append(byLibrary[pc.GetLibrary()], row)
 	}
 	var p views.CollectionsPage
 	for lib, rows := range byLibrary {
@@ -99,20 +118,20 @@ func (s *Server) collectionsPage(ctx context.Context) views.CollectionsPage {
 
 // collectionTitle is the title the page lists a collection under: its
 // own, or for a TMDB collection that takes TMDB's, the collection's id.
-func collectionTitle(spec catalogv1.PlexCollectionSpec) string {
-	if spec.Title == "" && spec.TMDBCollection != nil {
-		return fmt.Sprintf("TMDB collection %d", spec.TMDBCollection.ID)
+func collectionTitle(c *pb.PlexCollection) string {
+	if c.GetTitle() == "" && c.GetTmdbCollection() != nil {
+		return fmt.Sprintf("TMDB collection %d", c.GetTmdbCollection().GetId())
 	}
-	return spec.Title
+	return c.GetTitle()
 }
 
 // newCollectionName is a new collection's resource name: from its title,
 // or for a TMDB collection without one, from the collection's id.
-func newCollectionName(spec catalogv1.PlexCollectionSpec) string {
-	if spec.Title == "" && spec.TMDBCollection != nil {
-		return fmt.Sprintf("tmdb-collection-%d", spec.TMDBCollection.ID)
+func newCollectionName(c *pb.PlexCollection) string {
+	if c.GetTitle() == "" && c.GetTmdbCollection() != nil {
+		return fmt.Sprintf("tmdb-collection-%d", c.GetTmdbCollection().GetId())
 	}
-	return actions.PlexCollectionName(spec.Title)
+	return actions.PlexCollectionName(c.GetTitle())
 }
 
 func (s *Server) handleCollections(w http.ResponseWriter, r *http.Request) {
@@ -131,41 +150,41 @@ func (s *Server) handleCollectionsList(w http.ResponseWriter, r *http.Request) {
 
 // editorModel is the editor for spec: the libraries the existing
 // collections name and the value suggestions for its item type.
-func (s *Server) editorModel(ctx context.Context, namespace, name string, generation int64, spec catalogv1.PlexCollectionSpec, why string) views.CollectionEditor {
+func (s *Server) editorModel(ctx context.Context, namespace, name string, generation int64, spec *pb.PlexCollection, why string) views.CollectionEditor {
 	e := views.CollectionEditor{Namespace: namespace, Name: name, Generation: generation, Spec: spec, Error: why}
 	libs := map[string]bool{}
-	if spec.Library != "" {
-		libs[spec.Library] = true
+	if spec.GetLibrary() != "" {
+		libs[spec.GetLibrary()] = true
 	}
 	items, _ := s.plexCollections(ctx)
 	for _, pc := range items {
-		libs[pc.Spec.Library] = true
+		libs[pc.GetLibrary()] = true
 	}
 	for l := range libs {
 		e.Libraries = append(e.Libraries, l)
 	}
 	slices.Sort(e.Libraries)
-	e.Suggestions = s.valueSuggestions(ctx, spec.ItemType)
-	if spec.Members != nil {
+	e.Suggestions = s.valueSuggestions(ctx, spec.GetItemType())
+	if spec.GetMembers() != nil {
 		byRef := map[string]projection.LibraryItem{}
 		if s.opts.Library != nil {
 			for _, it := range s.opts.Library(ctx) {
 				byRef[it.Ref.Name] = it
 			}
 		}
-		for _, m := range spec.Members.Items {
-			c := views.CollectionMember{Kind: m.Kind, Name: m.Name, Title: m.Name}
-			if it, ok := byRef[m.Name]; ok && memberKind(it.Kind) == m.Kind {
+		for _, m := range spec.GetMembers().GetItems() {
+			c := views.CollectionMember{Kind: m.GetKind(), Name: m.GetName(), Title: m.GetName()}
+			if it, ok := byRef[m.GetName()]; ok && memberKind(it.Kind) == m.GetKind() {
 				c.Title, c.Year, c.Poster = it.Title, it.Year, it.Poster
 			}
 			e.Members = append(e.Members, c)
 		}
 	}
-	if spec.Poster != nil {
-		e.PosterPreview = s.searchArt.URL(spec.Poster.URL)
+	if u := spec.GetPoster().GetUrl(); u != "" {
+		e.PosterPreview = s.searchArt.URL(u)
 	}
-	if spec.Background != nil {
-		e.BackgroundPreview = s.searchArt.URL(spec.Background.URL)
+	if u := spec.GetBackground().GetUrl(); u != "" {
+		e.BackgroundPreview = s.searchArt.URL(u)
 	}
 	return e
 }
@@ -187,7 +206,7 @@ func memberKind(k mediakind.Kind) string {
 // collection) or series (a show collection) whose title matches q.
 func (s *Server) handleCollectionMembers(w http.ResponseWriter, r *http.Request) {
 	want := "Movie"
-	if catalogv1.PlexItemType(r.URL.Query().Get("itemType")) == catalogv1.PlexItemShow {
+	if enumOf[pb.PlexItemType](r.URL.Query().Get("itemType")) == pb.PlexItemType_PLEX_ITEM_TYPE_SHOW {
 		want = "Series"
 	}
 	var pool []projection.LibraryItem
@@ -216,7 +235,7 @@ func (s *Server) handleCollectionMembers(w http.ResponseWriter, r *http.Request)
 // cluster-plex writing a TMDB keyword as a Plex label -- read from the
 // library projection, which already holds each item's genres, keywords,
 // studios and networks.
-func (s *Server) valueSuggestions(ctx context.Context, t catalogv1.PlexItemType) map[string][]string {
+func (s *Server) valueSuggestions(ctx context.Context, t pb.PlexItemType) map[string][]string {
 	sets := map[string]map[string]bool{}
 	add := func(field string, vals ...string) {
 		for _, v := range vals {
@@ -232,11 +251,11 @@ func (s *Server) valueSuggestions(ctx context.Context, t catalogv1.PlexItemType)
 	if s.opts.Library != nil {
 		for _, it := range s.opts.Library(ctx) {
 			switch {
-			case t == catalogv1.PlexItemMovie && it.Kind == mediakind.Movie:
+			case t == pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE && it.Kind == mediakind.Movie:
 				add("genre", it.Genres...)
 				add("studio", it.Studios...)
 				add("label", it.Keywords...)
-			case t != catalogv1.PlexItemMovie && it.Kind == mediakind.Series:
+			case t != pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE && it.Kind == mediakind.Series:
 				// Plex lists a series' sub-genres as further genres.
 				add("show.genre", it.Genres...)
 				add("show.genre", it.SubGenres...)
@@ -272,33 +291,32 @@ func (s *Server) renderEditorPage(w http.ResponseWriter, r *http.Request, status
 }
 
 func (s *Server) handleCollectionNew(w http.ResponseWriter, r *http.Request) {
-	t := catalogv1.PlexItemType(r.URL.Query().Get("itemType"))
-	if _, ok := map[catalogv1.PlexItemType]bool{catalogv1.PlexItemMovie: true, catalogv1.PlexItemShow: true, catalogv1.PlexItemSeason: true, catalogv1.PlexItemEpisode: true}[t]; !ok {
-		t = catalogv1.PlexItemMovie
+	t := enumOf[pb.PlexItemType](r.URL.Query().Get("itemType"))
+	if t == pb.PlexItemType_PLEX_ITEM_TYPE_UNSPECIFIED {
+		t = pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE
 	}
 	c := blankCondition(t)
-	spec := catalogv1.PlexCollectionSpec{ItemType: t, Filter: &catalogv1.PlexFilter{
-		Match: catalogv1.PlexMatchAll, Rules: []catalogv1.PlexFilterRule{{Field: c.Field, Operator: c.Operator}},
+	spec := &pb.PlexCollection{ItemType: t, Filter: &pb.PlexFilter{
+		Match: pb.PlexMatch_PLEX_MATCH_ALL, Rules: []*pb.PlexFilterRule{{Field: c.GetField(), Operator: c.GetOperator()}},
 	}}
 	s.renderEditorPage(w, r, http.StatusOK, s.editorModel(r.Context(), s.opts.Namespace, "", 0, spec, ""))
 }
 
 func (s *Server) handleCollectionEdit(w http.ResponseWriter, r *http.Request) {
-	if s.opts.Reader == nil {
+	if s.opts.Data == nil || r.PathValue("namespace") != s.opts.Namespace {
 		notFound(w, r)
 		return
 	}
-	var pc catalogv1.PlexCollection
-	key := client.ObjectKey{Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}
-	if err := s.opts.Reader.Get(r.Context(), key, &pc); err != nil {
-		if apierrors.IsNotFound(err) {
+	pc, err := s.opts.Data.PlexCollections.GetPlexCollection(r.Context(), &pb.GetPlexCollectionRequest{Id: r.PathValue("name")})
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
 			notFound(w, r)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderEditorPage(w, r, http.StatusOK, s.editorModel(r.Context(), pc.Namespace, pc.Name, pc.Generation, pc.Spec, ""))
+	s.renderEditorPage(w, r, http.StatusOK, s.editorModel(r.Context(), s.opts.Namespace, pc.GetId(), pc.GetGeneration(), pc, ""))
 }
 
 // handleCollectionEditor answers an editor button: the form as posted,
@@ -310,13 +328,13 @@ func (s *Server) handleCollectionEditor(w http.ResponseWriter, r *http.Request) 
 	}
 	spec, perr := parseCollectionForm(r.PostForm)
 	op := r.URL.Query().Get("op")
-	if err := editorOp(&spec, op, r.URL.Query().Get("at")); err != nil {
+	if err := editorOp(spec, op, r.URL.Query().Get("at")); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if op == "refresh" && spec.Filter != nil && len(spec.Filter.Rules) == 0 {
-		c := blankCondition(spec.ItemType)
-		spec.Filter.Rules = []catalogv1.PlexFilterRule{{Field: c.Field, Operator: c.Operator}}
+	if op == "refresh" && spec.GetFilter() != nil && len(spec.Filter.Rules) == 0 {
+		c := blankCondition(spec.GetItemType())
+		spec.Filter.Rules = []*pb.PlexFilterRule{{Field: c.GetField(), Operator: c.GetOperator()}}
 	}
 	why := ""
 	if perr != nil {
@@ -332,9 +350,9 @@ func (s *Server) handleCollectionEditor(w http.ResponseWriter, r *http.Request) 
 // savedSpec parses and checks the posted spec; the error is what the
 // editor shows. An image must be one PMS will fetch: https on a public
 // host, or under the ui's own /art/ when the ui knows its external URL.
-func (s *Server) savedSpec(r *http.Request) (catalogv1.PlexCollectionSpec, error) {
+func (s *Server) savedSpec(r *http.Request) (*pb.PlexCollection, error) {
 	if err := r.ParseForm(); err != nil {
-		return catalogv1.PlexCollectionSpec{}, err
+		return &pb.PlexCollection{}, err
 	}
 	spec, err := parseCollectionForm(r.PostForm)
 	if err != nil {
@@ -346,12 +364,12 @@ func (s *Server) savedSpec(r *http.Request) (catalogv1.PlexCollectionSpec, error
 	}
 	for _, img := range []struct {
 		name string
-		v    *catalogv1.PlexImage
-	}{{"poster", spec.Poster}, {"background", spec.Background}} {
+		v    *pb.PlexImage
+	}{{"poster", spec.GetPoster()}, {"background", spec.GetBackground()}} {
 		if img.v == nil {
 			continue
 		}
-		if err := plexfilter.ImageURLAllowed(img.v.URL, artBase); err != nil {
+		if err := plexfilter.ImageURLAllowed(img.v.GetUrl(), artBase); err != nil {
 			return spec, fmt.Errorf("%s: %w", img.name, err)
 		}
 	}
@@ -363,10 +381,10 @@ func (s *Server) handleCollectionCreate(w http.ResponseWriter, r *http.Request) 
 	ns := s.opts.Namespace
 	name := newCollectionName(spec)
 	if err == nil {
-		_, err = s.opts.Actions.CreatePlexCollection(r.Context(), ns, name, spec)
+		_, err = s.opts.Actions.CreatePlexCollection(r.Context(), name, spec)
 	}
 	if err != nil {
-		if apierrors.IsAlreadyExists(err) {
+		if errors.Is(err, actions.ErrConflict) {
 			err = fmt.Errorf("a collection named %q exists already: choose another title", name)
 		}
 		s.renderEditorPage(w, r, http.StatusBadRequest, s.editorModel(r.Context(), ns, "", 0, spec, err.Error()))
@@ -380,8 +398,8 @@ func (s *Server) handleCollectionUpdate(w http.ResponseWriter, r *http.Request) 
 	spec, err := s.savedSpec(r)
 	gen := formGeneration(r.PostForm)
 	if err == nil {
-		err = s.opts.Actions.UpdatePlexCollection(r.Context(), ns, name, gen, spec)
-		if apierrors.IsConflict(err) || err != nil && strings.Contains(err.Error(), "/metadata/generation") {
+		err = s.opts.Actions.UpdatePlexCollection(r.Context(), name, gen, spec)
+		if errors.Is(err, actions.ErrConflict) {
 			err = errors.New("the collection was edited since this editor opened it: reload it and edit again")
 		}
 	}
@@ -393,7 +411,7 @@ func (s *Server) handleCollectionUpdate(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleCollectionDelete(w http.ResponseWriter, r *http.Request) {
-	err := s.opts.Actions.DeletePlexCollection(r.Context(), r.PathValue("namespace"), r.PathValue("name"))
+	err := s.opts.Actions.DeletePlexCollection(r.Context(), r.PathValue("name"))
 	if err == nil {
 		w.Header().Set("HX-Trigger", "collections-changed")
 	}

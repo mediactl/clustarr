@@ -69,7 +69,8 @@ func TestDownloadsAreListedAndAskedOfTheItemsThatOwnThem(t *testing.T) {
 	s := r.show("the-wire")
 	s.Status.DownloadPhase = commonv1.DownloadPhaseQueued
 	s.Status.Downloads = []catalogv1.DownloadEntry{
-		grab("s1", "The.Wire.S01", commonv1.DownloadPhaseImported), grab("s2", "The.Wire.S02", commonv1.DownloadPhaseQueued)}
+		grab("s1", "The.Wire.S01", commonv1.DownloadPhaseImported), grab("s2", "The.Wire.S02", commonv1.DownloadPhaseQueued),
+	}
 	require.NoError(t, r.api.Status().Update(ctx, s))
 	album := &catalogv1.Album{
 		ObjectMeta: metav1.ObjectMeta{Name: "kind-of-blue", Namespace: ns},
@@ -101,7 +102,8 @@ func TestDownloadsAreListedAndAskedOfTheItemsThatOwnThem(t *testing.T) {
 	assert.Equal(t, pb.MediaKind_MEDIA_KIND_ALBUM, queue.GetDownloads()[3].GetOwnerKind())
 
 	moving, err := dl.ListDownloads(ctx, &pb.ListDownloadsRequest{
-		Phases: []pb.DownloadPhase{pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED}})
+		Phases: []pb.DownloadPhase{pb.DownloadPhase_DOWNLOAD_PHASE_DOWNLOADING, pb.DownloadPhase_DOWNLOAD_PHASE_QUEUED},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"heat/d1", "the-wire/s2"}, rows(moving.GetDownloads()))
 	music, err := dl.ListDownloads(ctx, &pb.ListDownloadsRequest{OwnerKinds: []pb.MediaKind{pb.MediaKind_MEDIA_KIND_ALBUM}})
@@ -218,10 +220,12 @@ func TestASearchIsMadeForAnItemAndItsResultsGrabbed(t *testing.T) {
 	// The search controller writes what was found; the indexer's links
 	// stay behind.
 	search.Status = catalogv1.SearchStatus{Phase: catalogv1.SearchPhaseCompleted, Results: []commonv1.ReleaseDecision{
-		{ReleaseInfo: commonv1.ReleaseInfo{GUID: "g-1", Title: "Heat.1995.1080p.BluRay", IndexerRef: "geek", Protocol: commonv1.ProtocolUsenet,
+		{ReleaseInfo: commonv1.ReleaseInfo{
+			GUID: "g-1", Title: "Heat.1995.1080p.BluRay", IndexerRef: "geek", Protocol: commonv1.ProtocolUsenet,
 			DownloadURL: "https://indexer/get?apikey=SECRET", MagnetURL: "magnet:?xt=urn:btih:abc&tr=https://tracker/SECRET/announce",
 			InfoURL: "https://indexer/details/g-1",
-			Quality: commonv1.Quality{Name: "Bluray-1080p", Resolution: 1080}}, Approved: true, Rank: 1},
+			Quality: commonv1.Quality{Name: "Bluray-1080p", Resolution: 1080},
+		}, Approved: true, Rank: 1},
 		{ReleaseInfo: commonv1.ReleaseInfo{GUID: "g-2", Title: "Heat.1995.CAM"}, Rejections: []commonv1.Rejection{{Reason: "quality not wanted", Type: commonv1.RejectionPermanent}}},
 	}}
 	require.NoError(t, r.api.Status().Update(ctx, &search))

@@ -60,7 +60,8 @@ func TestAnImageSetIsTheItemsEntryMergedIntoWhatItKeeps(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(2), got.GetImages())
 	assert.Equal(t, []catalogv1.ArtworkOverride{
-		{Type: catalogv1.ImageTypePoster, URL: "https://new/p"}, {Type: catalogv1.ImageTypeFanart, URL: "https://new/b"},
+		{Type: catalogv1.ImageTypePoster, URL: "https://new/p"},
+		{Type: catalogv1.ImageTypeFanart, URL: "https://new/b"},
 		{Type: catalogv1.ImageTypeLogo, URL: "https://old/logo"},
 	}, r.stored("heat").Spec.Artwork, "the item's own entry, its logo kept")
 

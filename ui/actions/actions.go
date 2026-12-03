@@ -192,3 +192,25 @@ type Actions struct {
 func New(w Writer) *Actions {
 	return &Actions{w: w}
 }
+
+// plexCollectionGrants are the writes the Collections page held on the
+// cluster before it asked the data service (ADR-0028); the ui's role keeps
+// them until it holds no write at all.
+func plexCollectionGrants() []Grant {
+	group := catalogv1alpha1.GroupVersion.Group
+	return []Grant{
+		{Group: group, Resource: "plexcollections", Verb: "create"},
+		{Group: group, Resource: "plexcollections", Verb: "patch"},
+		{Group: group, Resource: "plexcollections", Verb: "delete"},
+	}
+}
+
+// plexHubLayoutGrants are the Hubs page's, likewise.
+func plexHubLayoutGrants() []Grant {
+	group := catalogv1alpha1.GroupVersion.Group
+	return []Grant{
+		{Group: group, Resource: "plexhublayouts", Verb: "create"},
+		{Group: group, Resource: "plexhublayouts", Verb: "patch"},
+		{Group: group, Resource: "plexhublayouts", Verb: "delete"},
+	}
+}

@@ -82,8 +82,10 @@ func TestASettingsObjectIsMadeReadReplacedAndRemoved(t *testing.T) {
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "no such kind: %v", err)
 
 	// The controller says what it found; a read answers both.
-	stored.Status = catalogv1.RootFolderStatus{Accessible: true, FreeBytes: 1 << 40, ItemCount: 509,
-		Conditions: []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Scanned"}}}
+	stored.Status = catalogv1.RootFolderStatus{
+		Accessible: true, FreeBytes: 1 << 40, ItemCount: 509,
+		Conditions: []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Scanned"}},
+	}
 	require.NoError(t, r.api.Status().Update(ctx, &stored))
 	got, err := rf.GetRootFolder(ctx, &pb.GetRootFolderRequest{Id: "tv"})
 	require.NoError(t, err)
@@ -142,7 +144,8 @@ func TestASettingsObjectIsMadeReadReplacedAndRemoved(t *testing.T) {
 	assert.Equal(t, catalogv1.NamingSpec{WriteNFO: ptr.To(true), Dialect: catalogv1.NamingDialectPlex}, stored.Spec.Naming)
 	for _, bad := range []string{"state", "id", "version", "naming.nothing", "min_free_bytes.x", "nothing"} {
 		_, err = rf.UpdateRootFolder(ctx, &pb.UpdateRootFolderRequest{
-			RootFolder: &pb.RootFolder{Id: "tv"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{bad}}})
+			RootFolder: &pb.RootFolder{Id: "tv"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{bad}},
+		})
 		assert.Equal(t, codes.InvalidArgument, status.Code(err), "%s: %v", bad, err)
 	}
 	_, err = rf.UpdateRootFolder(ctx, &pb.UpdateRootFolderRequest{RootFolder: &pb.RootFolder{Id: "nothing", Path: "/x"}})
@@ -175,7 +178,8 @@ func TestASettingsObjectIsMadeReadReplacedAndRemoved(t *testing.T) {
 	assert.Empty(t, rest.GetNextPageToken())
 	assert.Equal(t, int32(509), rest.GetRootFolders()[0].GetState().GetItemCount())
 	video, err := rf.ListRootFolders(ctx, &pb.ListRootFoldersRequest{
-		Kinds: []pb.RootFolderKind{pb.RootFolderKind_ROOT_FOLDER_KIND_SERIES, pb.RootFolderKind_ROOT_FOLDER_KIND_MOVIE}})
+		Kinds: []pb.RootFolderKind{pb.RootFolderKind_ROOT_FOLDER_KIND_SERIES, pb.RootFolderKind_ROOT_FOLDER_KIND_MOVIE},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"anime", "movies", "tv"}, named(video.GetRootFolders()))
 	_, err = rf.ListRootFolders(ctx, &pb.ListRootFoldersRequest{Kinds: []pb.RootFolderKind{77}})

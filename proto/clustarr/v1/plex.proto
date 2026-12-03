@@ -291,6 +291,9 @@ message PlexHubLayoutState {
   string reset_handled = 2;
   repeated PlexHubState hubs = 3;
   repeated Condition conditions = 4;
+  // reset_requested is when a reset of the library's customization was
+  // last asked for; reset_handled equal to it is that reset done.
+  string reset_requested = 5;
 }
 
 message GetPlexHubLayoutRequest {

@@ -57,9 +57,10 @@ func TestNonVideoPagesWaitForAnItemAddNewJustCreated(t *testing.T) {
 		},
 	).Build()
 	srv := ui.NewServer(t.Context(), ui.Options{
-		Reader:  c,
-		Data:    dataOf(t, c, "default"),
-		Library: func(context.Context) []projection.LibraryItem { return nil },
+		Reader:    c,
+		Data:      dataOf(t, c, "default"),
+		Namespace: "default",
+		Library:   func(context.Context) []projection.LibraryItem { return nil },
 	})
 	for _, path := range []string{"/library/default/comic/new-comic", "/library/default/audiobook/new-ab", "/library/default/book/new-book"} {
 		rec := getPath(t, srv, path, false)
@@ -67,7 +68,10 @@ func TestNonVideoPagesWaitForAnItemAddNewJustCreated(t *testing.T) {
 		require.Contains(t, rec.Body.String(), "is being added", path)
 		require.Contains(t, rec.Body.String(), `http-equiv="refresh"`, "%s reloads", path)
 	}
-	for _, path := range []string{"/library/default/book/orphan", "/library/default/comic/nope", "/library/default/audiobook/nope", "/library/default/book/nope"} {
+	for _, path := range []string{
+		"/library/default/book/orphan", "/library/default/comic/nope", "/library/default/audiobook/nope", "/library/default/book/nope",
+		"/library/other/comic/new-comic", // another namespace's is none of this ui's
+	} {
 		require.Equal(t, http.StatusNotFound, getPath(t, srv, path, false).Code, path)
 	}
 }

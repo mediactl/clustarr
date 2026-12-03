@@ -71,9 +71,17 @@ var (
 	_ = enum[catalogv1.PlexHubKind, pb.PlexHubKind](catalogv1.PlexHubBuiltin, catalogv1.PlexHubCollection)
 
 	PlexCollections = Kind[catalogv1.PlexCollection, *catalogv1.PlexCollection, *pb.PlexCollection]{
-		GVK: catalogv1.GroupVersion.WithKind("PlexCollection")}
+		GVK: catalogv1.GroupVersion.WithKind("PlexCollection"),
+	}
 	PlexHubLayouts = Kind[catalogv1.PlexHubLayout, *catalogv1.PlexHubLayout, *pb.PlexHubLayout]{
-		GVK: catalogv1.GroupVersion.WithKind("PlexHubLayout")}
+		GVK: catalogv1.GroupVersion.WithKind("PlexHubLayout"), Computed: []string{"state.reset_requested"},
+		Read: func(l *catalogv1.PlexHubLayout, p *pb.PlexHubLayout) {
+			if p.State == nil {
+				p.State = &pb.PlexHubLayoutState{}
+			}
+			p.State.ResetRequested = l.Annotations[catalogv1.AnnotationPlexHubsReset]
+		},
+	}
 )
 
 // HubsResetAt is a reset's request as its annotation carries it: when it

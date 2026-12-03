@@ -249,8 +249,10 @@ func TestAnAlbumsFilesAreListedOnce(t *testing.T) {
 	file := func(name string) *catalogv1.MediaFile {
 		return &catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
-			Spec: catalogv1.MediaFileSpec{Path: "/data/music/Pink Floyd/Meddle/" + name + ".flac",
-				MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAlbum, Name: "meddle"}},
+			Spec: catalogv1.MediaFileSpec{
+				Path:     "/data/music/Pink Floyd/Meddle/" + name + ".flac",
+				MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAlbum, Name: "meddle"},
+			},
 		}
 	}
 	album := &catalogv1.Album{

@@ -199,8 +199,10 @@ func TestAMovieIsOneMessageWithItsFile(t *testing.T) {
 	}))
 	var mf catalogv1.MediaFile
 	require.NoError(t, r.api.Get(ctx, types.NamespacedName{Namespace: ns, Name: "heat-file"}, &mf))
-	mf.Status.MediaInfo = &commonv1.MediaInfo{Container: "mp4", VideoCodec: "hevc", Width: 1920, Height: 800,
-		Audio: []commonv1.AudioStream{{Codec: "eac3", Language: "en", Channels: 6}}}
+	mf.Status.MediaInfo = &commonv1.MediaInfo{
+		Container: "mp4", VideoCodec: "hevc", Width: 1920, Height: 800,
+		Audio: []commonv1.AudioStream{{Codec: "eac3", Language: "en", Channels: 6}},
+	}
 	require.NoError(t, r.api.Status().Update(ctx, &mf))
 
 	got, err := r.c.Movies.GetMovie(ctx, &pb.GetMovieRequest{Id: "heat"})
@@ -396,7 +398,8 @@ func TestACallWithoutTheTokenIsRefused(t *testing.T) {
 			watchCtx, stop := context.WithTimeout(t.Context(), 5*time.Second)
 			defer stop()
 			stream, err := r.c.Events.Watch(watchCtx, &pb.WatchRequest{
-				Selectors: []*pb.WatchSelector{{Kind: pb.ResourceKind_RESOURCE_KIND_MOVIE}}})
+				Selectors: []*pb.WatchSelector{{Kind: pb.ResourceKind_RESOURCE_KIND_MOVIE}},
+			})
 			require.NoError(t, err)
 			if tc.code == codes.OK {
 				_, err = stream.Header()

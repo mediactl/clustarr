@@ -44,3 +44,15 @@ const (
 	Comic     Kind = "comic"
 	Issue     Kind = "issue"
 )
+
+// Excludable reports whether a kind has an import exclusion: a removal of
+// one of it may keep import lists from adding it again. Every child kind
+// has none, and neither has an album, whose artist's fan-out reads no
+// exclusion (the manager's ExclusionKindFor, which a test holds this to).
+func Excludable(k Kind) bool {
+	switch k {
+	case Movie, Series, Artist, Author, Book, Audiobook, Comic:
+		return true
+	}
+	return false
+}

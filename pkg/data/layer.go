@@ -285,8 +285,10 @@ func (l *Layer) Kinds() []KindInfo {
 	var out []KindInfo
 	if l.o.Store != nil {
 		for _, sch := range l.o.Store.Schemas().Sorted() {
-			out = append(out, KindInfo{GVK: sch.GVK, Resource: sch.Resource, Backend: BackendStore,
-				SelectableFields: slices.Clone(sch.SelectableFields), Indexes: l.indexes(sch.GVK)})
+			out = append(out, KindInfo{
+				GVK: sch.GVK, Resource: sch.Resource, Backend: BackendStore,
+				SelectableFields: slices.Clone(sch.SelectableFields), Indexes: l.indexes(sch.GVK),
+			})
 		}
 	}
 	for gvk := range l.kube {

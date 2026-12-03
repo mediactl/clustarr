@@ -46,9 +46,11 @@ var (
 	// A quality profile's seed hash is the seeder's own mark of what it
 	// last wrote.
 	QualityProfiles = Kind[catalogv1.QualityProfile, *catalogv1.QualityProfile, *pb.QualityProfile]{
-		GVK: catalogv1.GroupVersion.WithKind("QualityProfile"), Unexposed: []string{"spec.seedHash"}}
+		GVK: catalogv1.GroupVersion.WithKind("QualityProfile"), Unexposed: []string{"spec.seedHash"},
+	}
 	DelayProfiles = Kind[catalogv1.DelayProfile, *catalogv1.DelayProfile, *pb.DelayProfile]{
-		GVK: catalogv1.GroupVersion.WithKind("DelayProfile")}
+		GVK: catalogv1.GroupVersion.WithKind("DelayProfile"),
+	}
 )
 
 // TranscodeProfile.
@@ -59,7 +61,8 @@ var (
 
 	// A pod's resource claims are no setting of a transcode.
 	TranscodeProfiles = Kind[transcodev1.TranscodeProfile, *transcodev1.TranscodeProfile, *pb.TranscodeProfile]{
-		GVK: transcodev1.GroupVersion.WithKind("TranscodeProfile"), Unexposed: []string{"spec.resources.claims"}}
+		GVK: transcodev1.GroupVersion.WithKind("TranscodeProfile"), Unexposed: []string{"spec.resources.claims"},
+	}
 )
 
 // SubtitleProfile.
@@ -73,7 +76,8 @@ var (
 	_ = enum[subtitlev1.SyncTool, pb.SubtitleSyncTool](subtitlev1.SyncToolFFSubsync, subtitlev1.SyncToolAlass)
 
 	SubtitleProfiles = Kind[subtitlev1.SubtitleProfile, *subtitlev1.SubtitleProfile, *pb.SubtitleProfile]{
-		GVK: subtitlev1.GroupVersion.WithKind("SubtitleProfile")}
+		GVK: subtitlev1.GroupVersion.WithKind("SubtitleProfile"),
+	}
 )
 
 // OverlayProfile.
@@ -83,5 +87,6 @@ var (
 	_ = enum[catalogv1.OverlayAnime, pb.OverlayAnime](catalogv1.OverlayAnimeOnly, catalogv1.OverlayAnimeExclude)
 
 	OverlayProfiles = Kind[catalogv1.OverlayProfile, *catalogv1.OverlayProfile, *pb.OverlayProfile]{
-		GVK: catalogv1.GroupVersion.WithKind("OverlayProfile")}
+		GVK: catalogv1.GroupVersion.WithKind("OverlayProfile"),
+	}
 )

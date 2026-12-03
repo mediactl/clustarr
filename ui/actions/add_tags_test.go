@@ -39,7 +39,7 @@ func TestAddItemSetsTheTagsOfTheFolderKinds(t *testing.T) {
 
 	artist := base
 	artist.Kind, artist.Title, artist.ProviderID = mediakind.Artist, "Nirvana", "5b11f4ce-a62d-471e-81fc-a69a8278c7da"
-	name, _, err := actions.AddItem(ctx, c, artist)
+	name, _, err := addActions(t, c, "media").AddItem(ctx, artist)
 	require.NoError(t, err)
 	var ar catalogv1.Artist
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "media", Name: name}, &ar))
@@ -47,7 +47,7 @@ func TestAddItemSetsTheTagsOfTheFolderKinds(t *testing.T) {
 
 	author := base
 	author.Kind, author.Title, author.ProviderID = mediakind.Author, "Frank Herbert", "OL79034A"
-	name, _, err = actions.AddItem(ctx, c, author)
+	name, _, err = addActions(t, c, "media").AddItem(ctx, author)
 	require.NoError(t, err)
 	var au catalogv1.Author
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "media", Name: name}, &au))
@@ -55,7 +55,7 @@ func TestAddItemSetsTheTagsOfTheFolderKinds(t *testing.T) {
 
 	book := base
 	book.Kind, book.Title, book.ProviderID = mediakind.Audiobook, "Dune", "B002V1OF70"
-	name, _, err = actions.AddItem(ctx, c, book)
+	name, _, err = addActions(t, c, "media").AddItem(ctx, book)
 	require.NoError(t, err)
 	var ab catalogv1.Audiobook
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "media", Name: name}, &ab))
@@ -63,7 +63,7 @@ func TestAddItemSetsTheTagsOfTheFolderKinds(t *testing.T) {
 
 	movie := base
 	movie.Kind, movie.Title, movie.ProviderID = mediakind.Movie, "Heat", "949"
-	name, _, err = actions.AddItem(ctx, c, movie)
+	name, _, err = addActions(t, c, "media").AddItem(ctx, movie)
 	require.NoError(t, err)
 	var m catalogv1.Movie
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "media", Name: name}, &m))

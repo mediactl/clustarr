@@ -29,9 +29,11 @@ var (
 	_ = enum[catalogv1.ImageQuality, pb.ImageQuality](catalogv1.ImageQualityOptimized, catalogv1.ImageQualityOriginal)
 
 	MetadataProviders = Kind[catalogv1.MetadataProvider, *catalogv1.MetadataProvider, *pb.MetadataProvider]{
-		GVK: catalogv1.GroupVersion.WithKind("MetadataProvider")}
+		GVK: catalogv1.GroupVersion.WithKind("MetadataProvider"),
+	}
 	SubtitleProviders = Kind[subtitlev1.SubtitleProvider, *subtitlev1.SubtitleProvider, *pb.SubtitleProvider]{
-		GVK: subtitlev1.GroupVersion.WithKind("SubtitleProvider")}
+		GVK: subtitlev1.GroupVersion.WithKind("SubtitleProvider"),
+	}
 )
 
 // ImportList, ImportExclusion, BacklogSearch and LibraryScan.
@@ -54,11 +56,15 @@ var (
 	_ = enum[catalogv1.ScanRename, pb.ScanRename](catalogv1.ScanRenameOff, catalogv1.ScanRenameDryRun, catalogv1.ScanRenameApply)
 
 	ImportLists = Kind[catalogv1.ImportList, *catalogv1.ImportList, *pb.ImportList]{
-		GVK: catalogv1.GroupVersion.WithKind("ImportList")}
+		GVK: catalogv1.GroupVersion.WithKind("ImportList"),
+	}
 	ImportExclusions = Kind[catalogv1.ImportExclusion, *catalogv1.ImportExclusion, *pb.ImportExclusion]{
-		GVK: catalogv1.GroupVersion.WithKind("ImportExclusion")}
+		GVK: catalogv1.GroupVersion.WithKind("ImportExclusion"),
+	}
 	BacklogSearches = Kind[catalogv1.BacklogSearch, *catalogv1.BacklogSearch, *pb.BacklogSearch]{
-		GVK: catalogv1.GroupVersion.WithKind("BacklogSearch")}
+		GVK: catalogv1.GroupVersion.WithKind("BacklogSearch"),
+	}
 	LibraryScans = Kind[catalogv1.LibraryScan, *catalogv1.LibraryScan, *pb.LibraryScan]{
-		GVK: catalogv1.GroupVersion.WithKind("LibraryScan")}
+		GVK: catalogv1.GroupVersion.WithKind("LibraryScan"),
+	}
 )

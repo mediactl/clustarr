@@ -51,8 +51,10 @@ var viewRules = []styleRule{
 	{id: "V5", what: "Tailwind size step for content type (use a named text style)", re: regexp.MustCompile(`\btext-(?:lg|xl|2xl|3xl|4xl|5xl|6xl)\b`)},
 	{id: "V6", what: "raw palette colour (use a role)", re: regexp.MustCompile(`\b(?:bg|text|border|ring|fill|stroke|outline|from|to|via|divide|decoration|shadow)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d{2,3}`)},
 	{id: "V7", what: "white or black alpha (use a role)", re: regexp.MustCompile(`\b(?:bg|text|border|ring|outline)-(?:white|black)(?:/\d+)?\b`)},
-	{id: "V8", what: "arbitrary dimension (use a token)", re: regexp.MustCompile(`\b(?:h|w|size|min-h|min-w|max-h|max-w)-\[[^\]]+\]`),
-		skip: func(m string) bool { return strings.Contains(m, "[var(--") || strings.Contains(m, "[calc(var(--") }},
+	{
+		id: "V8", what: "arbitrary dimension (use a token)", re: regexp.MustCompile(`\b(?:h|w|size|min-h|min-w|max-h|max-w)-\[[^\]]+\]`),
+		skip: func(m string) bool { return strings.Contains(m, "[var(--") || strings.Contains(m, "[calc(var(--") },
+	},
 	{id: "V11", what: "radius outside the scale", re: regexp.MustCompile(`\brounded-\[[^\]]+\]|(?:^|[\s"` + "`" + `])rounded(?:[\s"` + "`" + `])`)},
 	{id: "V15", what: "glyph size outside the set", re: regexp.MustCompile(`\bsize-\[[^\]]+\]`)},
 	{id: "V16", what: "ad-hoc shadow or blur (use elevation and materials)", re: regexp.MustCompile(`\bshadow-(?:sm|md|lg|xl|2xl|inner|black(?:/\d+)?)\b|\bbackdrop-(?:blur|saturate|brightness)`)},

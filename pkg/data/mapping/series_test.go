@@ -40,8 +40,10 @@ import (
 func TestASeriesMapsToItsMessageWithItsSeasons(t *testing.T) {
 	next := metav1.NewTime(time.Date(2026, 12, 6, 2, 0, 0, 0, time.UTC))
 	m := &catalogv1.Series{
-		ObjectMeta: metav1.ObjectMeta{Name: "the-wire-79126", Namespace: "media", ResourceVersion: "9",
-			Annotations: map[string]string{catalogv1.AnnotationDelete: catalogv1.DeleteRecords}},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "the-wire-79126", Namespace: "media", ResourceVersion: "9",
+			Annotations: map[string]string{catalogv1.AnnotationDelete: catalogv1.DeleteRecords},
+		},
 		Spec: catalogv1.SeriesSpec{
 			TvdbID: 79126, SeriesType: catalogv1.SeriesTypeAnime, Monitored: ptr.To(true), SeasonFolder: ptr.To(true),
 			EpisodeOrder: catalogv1.EpisodeOrderDVD, QualityProfileRef: "hd", RootFolderRef: "tv", SubtitleProfileRef: ptr.To("english"),

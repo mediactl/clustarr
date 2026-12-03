@@ -26,7 +26,7 @@ import (
 	"strconv"
 	"strings"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/plexfilter"
 )
 
@@ -68,16 +68,29 @@ func parseTMDBCollectionID(raw string) (int64, error) {
 	return id, nil
 }
 
-// parseCollectionForm reads the editor's form into a spec. An empty
-// summary or sort title leaves the field out (Plex keeps its own).
-func parseCollectionForm(v url.Values) (catalogv1.PlexCollectionSpec, error) {
-	spec := catalogv1.PlexCollectionSpec{
+// enumOf is the value of E a form posts as its word, the unset value for
+// a word that names none (which the check before a write refuses where a
+// value is needed).
+func enumOf[E interface {
+	~int32
+	plexfilter.Enum
+}](word string) E {
+	var zero E
+	v, _ := plexfilter.Parse[E](zero.Descriptor(), word)
+	return v
+}
+
+// parseCollectionForm reads the editor's form into a collection's
+// settings. An empty summary or sort title leaves the field out (Plex
+// keeps its own).
+func parseCollectionForm(v url.Values) (*pb.PlexCollection, error) {
+	spec := &pb.PlexCollection{
 		Library:  strings.TrimSpace(v.Get("library")),
 		Title:    strings.TrimSpace(v.Get("title")),
-		ItemType: catalogv1.PlexItemType(v.Get("itemType")),
+		ItemType: enumOf[pb.PlexItemType](v.Get("itemType")),
 	}
-	if spec.ItemType == "" {
-		spec.ItemType = catalogv1.PlexItemMovie
+	if v.Get("itemType") == "" {
+		spec.ItemType = pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE
 	}
 	if s := strings.TrimSpace(v.Get("summary")); s != "" {
 		spec.Summary = &s
@@ -86,25 +99,23 @@ func parseCollectionForm(v url.Values) (catalogv1.PlexCollectionSpec, error) {
 		spec.SortTitle = &s
 	}
 	if u := strings.TrimSpace(v.Get("poster.url")); u != "" {
-		spec.Poster = &catalogv1.PlexImage{URL: u}
+		spec.Poster = &pb.PlexImage{Url: u}
 	}
 	if u := strings.TrimSpace(v.Get("background.url")); u != "" {
-		spec.Background = &catalogv1.PlexImage{URL: u}
+		spec.Background = &pb.PlexImage{Url: u}
 	}
-	mode, order := catalogv1.PlexCollectionMode(v.Get("settings.mode")), catalogv1.PlexCollectionOrder(v.Get("settings.order"))
-	// "keep" is the selects' "Keep Plex's".
-	if mode == "keep" {
-		mode = ""
-	}
+	// The selects' "Keep Plex's" posts "keep", which names no mode and no
+	// order: neither is sent.
+	mode, order := enumOf[pb.PlexCollectionMode](v.Get("settings.mode")), pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_UNSPECIFIED
 	kind := v.Get("kind")
-	if order == "keep" || (kind != "normal" && kind != "tmdb") {
-		order = ""
+	if kind == "normal" || kind == "tmdb" {
+		order = enumOf[pb.PlexCollectionOrder](v.Get("settings.order"))
 	}
-	if mode != "" || order != "" {
-		spec.Settings = &catalogv1.PlexCollectionSettings{Mode: mode, Order: order}
+	if mode != pb.PlexCollectionMode_PLEX_COLLECTION_MODE_UNSPECIFIED || order != pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_UNSPECIFIED {
+		spec.Settings = &pb.PlexCollectionSettings{Mode: mode, Order: order}
 	}
 	if formBool(v.Get("visibility.managed")) {
-		spec.Visibility = &catalogv1.PlexVisibility{
+		spec.Visibility = &pb.PlexVisibility{
 			LibraryRecommended: formBool(v.Get("visibility.libraryRecommended")),
 			Home:               formBool(v.Get("visibility.home")),
 			FriendsHome:        formBool(v.Get("visibility.friendsHome")),
@@ -112,45 +123,45 @@ func parseCollectionForm(v url.Values) (catalogv1.PlexCollectionSpec, error) {
 	}
 	if kind == "tmdb" {
 		id, err := parseTMDBCollectionID(v.Get("tmdb.id"))
-		spec.TMDBCollection = &catalogv1.PlexTMDBCollection{ID: id}
+		spec.TmdbCollection = &pb.PlexTmdbCollection{Id: id}
 		return spec, err
 	}
 	if kind == "normal" {
-		spec.Members = &catalogv1.PlexMembers{}
+		spec.Members = &pb.PlexMembers{}
 		for _, i := range formIndexes(v, "member.") {
 			p := fmt.Sprintf("member.%d.", i)
 			if name := strings.TrimSpace(v.Get(p + "name")); name != "" {
-				spec.Members.Items = append(spec.Members.Items, catalogv1.PlexMember{Kind: v.Get(p + "kind"), Name: name})
+				spec.Members.Items = append(spec.Members.Items, &pb.PlexMember{Kind: v.Get(p + "kind"), Name: name})
 			}
 		}
 		return spec, nil
 	}
 
-	f := &catalogv1.PlexFilter{Match: catalogv1.PlexMatch(v.Get("match"))}
-	if f.Match == "" {
-		f.Match = catalogv1.PlexMatchAll
+	f := &pb.PlexFilter{Match: enumOf[pb.PlexMatch](v.Get("match"))}
+	if f.Match == pb.PlexMatch_PLEX_MATCH_UNSPECIFIED {
+		f.Match = pb.PlexMatch_PLEX_MATCH_ALL
 	}
 	for _, i := range formIndexes(v, "rule.") {
 		p := fmt.Sprintf("rule.%d.", i)
 		if m := v.Get(p + "match"); m != "" {
-			g := catalogv1.PlexFilterRule{Match: catalogv1.PlexMatch(m)}
+			g := &pb.PlexFilterRule{Match: enumOf[pb.PlexMatch](m)}
 			for _, j := range formIndexes(v, p) {
 				q := fmt.Sprintf("%s%d.", p, j)
-				g.Rules = append(g.Rules, catalogv1.PlexCondition{
-					Field: v.Get(q + "field"), Operator: catalogv1.PlexOperator(v.Get(q + "operator")), Value: strings.TrimSpace(v.Get(q + "value")),
+				g.Rules = append(g.Rules, &pb.PlexCondition{
+					Field: v.Get(q + "field"), Operator: enumOf[pb.PlexOperator](v.Get(q + "operator")), Value: strings.TrimSpace(v.Get(q + "value")),
 				})
 			}
 			f.Rules = append(f.Rules, g)
 			continue
 		}
-		f.Rules = append(f.Rules, catalogv1.PlexFilterRule{
-			Field: v.Get(p + "field"), Operator: catalogv1.PlexOperator(v.Get(p + "operator")), Value: strings.TrimSpace(v.Get(p + "value")),
+		f.Rules = append(f.Rules, &pb.PlexFilterRule{
+			Field: v.Get(p + "field"), Operator: enumOf[pb.PlexOperator](v.Get(p + "operator")), Value: strings.TrimSpace(v.Get(p + "value")),
 		})
 	}
 	spec.Filter = f
 	switch field := strings.TrimSpace(v.Get("sort.field")); {
 	case field != "" && field != "keep":
-		spec.Sort = &catalogv1.PlexSort{Field: field, Descending: formBool(v.Get("sort.descending"))}
+		spec.Sort = &pb.PlexSort{Field: field, Descending: formBool(v.Get("sort.descending"))}
 	case formBool(v.Get("sort.descending")):
 		// Plex's own sort is left alone, direction included.
 		return spec, errors.New("sort.descending: choose a sort to sort descending, or leave the sort to Plex")
@@ -194,21 +205,21 @@ func formBool(s string) bool { return s == "on" || s == "true" || s == "1" }
 
 // blankCondition is a new row: the item type's first field and the first
 // operator its type takes.
-func blankCondition(t catalogv1.PlexItemType) catalogv1.PlexCondition {
+func blankCondition(t pb.PlexItemType) *pb.PlexCondition {
 	fields := plexfilter.Fields(t)
 	if len(fields) == 0 {
-		return catalogv1.PlexCondition{}
+		return &pb.PlexCondition{}
 	}
-	return catalogv1.PlexCondition{Field: fields[0].Key, Operator: plexfilter.Operators(fields[0].Type)[0]}
+	return &pb.PlexCondition{Field: fields[0].Key, Operator: plexfilter.Operators(fields[0].Type)[0]}
 }
 
-// editorOp changes the spec as one of the editor's buttons asks: add-rule
-// (at "" for the top level, "<i>" for group i), add-group, remove (at "<i>"
-// or "<i>.<j>"), add-member (at "<Kind>/<name>", once), remove-member (at
-// "<i>"), clear-image (at poster or background), or refresh, which only
-// settles each condition's operator on one its field takes after a field
-// changed.
-func editorOp(spec *catalogv1.PlexCollectionSpec, op, at string) error {
+// editorOp changes the collection as one of the editor's buttons asks:
+// add-rule (at "" for the top level, "<i>" for group i), add-group, remove
+// (at "<i>" or "<i>.<j>"), add-member (at "<Kind>/<name>", once),
+// remove-member (at "<i>"), clear-image (at poster or background), or
+// refresh, which only settles each condition's operator on one its field
+// takes after a field changed.
+func editorOp(spec *pb.PlexCollection, op, at string) error {
 	switch op {
 	case "add-member", "remove-member":
 		return memberOp(spec, op, at)
@@ -223,27 +234,27 @@ func editorOp(spec *catalogv1.PlexCollectionSpec, op, at string) error {
 		}
 		return nil
 	}
-	if spec.Filter == nil && op != "refresh" {
+	if spec.GetFilter() == nil && op != "refresh" {
 		return fmt.Errorf("%w: a normal collection has no filter", errEditorOp)
 	}
 	switch op {
 	case "add-rule":
-		c := blankCondition(spec.ItemType)
+		c := blankCondition(spec.GetItemType())
 		if at == "" {
-			spec.Filter.Rules = append(spec.Filter.Rules, catalogv1.PlexFilterRule{Field: c.Field, Operator: c.Operator})
+			spec.Filter.Rules = append(spec.Filter.Rules, &pb.PlexFilterRule{Field: c.GetField(), Operator: c.GetOperator()})
 			return nil
 		}
 		i, err := ruleIndex(spec, at)
 		if err != nil {
 			return err
 		}
-		if spec.Filter.Rules[i].Match == "" {
+		if spec.Filter.Rules[i].GetMatch() == pb.PlexMatch_PLEX_MATCH_UNSPECIFIED {
 			return fmt.Errorf("%w: rule %d is no group", errEditorOp, i)
 		}
 		spec.Filter.Rules[i].Rules = append(spec.Filter.Rules[i].Rules, c)
 	case "add-group":
-		spec.Filter.Rules = append(spec.Filter.Rules, catalogv1.PlexFilterRule{
-			Match: catalogv1.PlexMatchAll, Rules: []catalogv1.PlexCondition{blankCondition(spec.ItemType)},
+		spec.Filter.Rules = append(spec.Filter.Rules, &pb.PlexFilterRule{
+			Match: pb.PlexMatch_PLEX_MATCH_ALL, Rules: []*pb.PlexCondition{blankCondition(spec.GetItemType())},
 		})
 	case "remove":
 		outer, inner, nested := strings.Cut(at, ".")
@@ -259,7 +270,7 @@ func editorOp(spec *catalogv1.PlexCollectionSpec, op, at string) error {
 		if err != nil || j < 0 || j >= len(spec.Filter.Rules[i].Rules) {
 			return fmt.Errorf("%w: %q", errEditorOp, at)
 		}
-		g := &spec.Filter.Rules[i]
+		g := spec.Filter.Rules[i]
 		g.Rules = removeAt(g.Rules, j)
 		if len(g.Rules) == 0 {
 			spec.Filter.Rules = removeAt(spec.Filter.Rules, i)
@@ -278,9 +289,9 @@ func removeAt[T any](s []T, i int) []T {
 	return append(s[:i:i], s[i+1:]...)
 }
 
-func ruleIndex(spec *catalogv1.PlexCollectionSpec, at string) (int, error) {
+func ruleIndex(spec *pb.PlexCollection, at string) (int, error) {
 	i, err := strconv.Atoi(at)
-	if err != nil || i < 0 || i >= len(spec.Filter.Rules) {
+	if err != nil || i < 0 || i >= len(spec.GetFilter().GetRules()) {
 		return 0, fmt.Errorf("%w: %q", errEditorOp, at)
 	}
 	return i, nil
@@ -289,26 +300,26 @@ func ruleIndex(spec *catalogv1.PlexCollectionSpec, at string) (int, error) {
 // settleOperators gives every condition whose field is unknown to the item
 // type the type's first field, and every operator its field's type does
 // not take the type's first.
-func settleOperators(spec *catalogv1.PlexCollectionSpec) {
-	if spec.Filter == nil {
+func settleOperators(spec *pb.PlexCollection) {
+	if spec.GetFilter() == nil {
 		return
 	}
-	fix := func(field *string, op *catalogv1.PlexOperator) {
-		f, ok := plexfilter.Lookup(spec.ItemType, *field)
+	t := spec.GetItemType()
+	fix := func(field *string, op *pb.PlexOperator) {
+		f, ok := plexfilter.Lookup(t, *field)
 		if !ok {
-			b := blankCondition(spec.ItemType)
-			*field, *op = b.Field, b.Operator
+			b := blankCondition(t)
+			*field, *op = b.GetField(), b.GetOperator()
 			return
 		}
 		if !slices.Contains(plexfilter.Operators(f.Type), *op) {
 			*op = plexfilter.Operators(f.Type)[0]
 		}
 	}
-	for i := range spec.Filter.Rules {
-		r := &spec.Filter.Rules[i]
-		if r.Match != "" {
-			for j := range r.Rules {
-				fix(&r.Rules[j].Field, &r.Rules[j].Operator)
+	for _, r := range spec.Filter.Rules {
+		if r.GetMatch() != pb.PlexMatch_PLEX_MATCH_UNSPECIFIED {
+			for _, c := range r.Rules {
+				fix(&c.Field, &c.Operator)
 			}
 			continue
 		}
@@ -316,8 +327,8 @@ func settleOperators(spec *catalogv1.PlexCollectionSpec) {
 	}
 }
 
-func memberOp(spec *catalogv1.PlexCollectionSpec, op, at string) error {
-	if spec.Members == nil {
+func memberOp(spec *pb.PlexCollection, op, at string) error {
+	if spec.GetMembers() == nil {
 		return fmt.Errorf("%w: a smart collection has no members", errEditorOp)
 	}
 	if op == "remove-member" {
@@ -332,9 +343,8 @@ func memberOp(spec *catalogv1.PlexCollectionSpec, op, at string) error {
 	if !ok || name == "" || (kind != "Movie" && kind != "Series") {
 		return fmt.Errorf("%w: member %q", errEditorOp, at)
 	}
-	m := catalogv1.PlexMember{Kind: kind, Name: name}
-	if !slices.Contains(spec.Members.Items, m) {
-		spec.Members.Items = append(spec.Members.Items, m)
+	if !slices.ContainsFunc(spec.Members.Items, func(m *pb.PlexMember) bool { return m.GetKind() == kind && m.GetName() == name }) {
+		spec.Members.Items = append(spec.Members.Items, &pb.PlexMember{Kind: kind, Name: name})
 	}
 	return nil
 }

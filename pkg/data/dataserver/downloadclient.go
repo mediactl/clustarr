@@ -24,9 +24,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
-var (
-	downloadClients = settingsOf(mapping.DownloadClients)
-)
+var downloadClients = settingsOf(mapping.DownloadClients)
 
 // downloadClientService is clustarr.v1.DownloadClientService.
 type downloadClientService struct {

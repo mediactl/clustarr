@@ -167,12 +167,16 @@ func TestARowRedrawnAfterItsToggleShowsWhatWasAsked(t *testing.T) {
 	scheme, err := NewReaderScheme()
 	require.NoError(t, err)
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-		&catalogv1.Book{ObjectMeta: metav1.ObjectMeta{Name: "dune", Namespace: "default"},
-			Spec:   catalogv1.BookSpec{WorkID: "OL1W", AuthorRef: new("frank-herbert"), Monitored: new(true)},
-			Status: catalogv1.BookStatus{Metadata: &catalogv1.BookMetadata{Title: "Dune"}}},
-		&catalogv1.Issue{ObjectMeta: metav1.ObjectMeta{Name: "saga-1", Namespace: "default"},
-			Spec:   catalogv1.IssueSpec{ComicRef: "saga", Number: "1", CalculatedNumberCentis: 100, Monitored: new(true)},
-			Status: catalogv1.IssueStatus{Title: "Chapter One"}},
+		&catalogv1.Book{
+			ObjectMeta: metav1.ObjectMeta{Name: "dune", Namespace: "default"},
+			Spec:       catalogv1.BookSpec{WorkID: "OL1W", AuthorRef: new("frank-herbert"), Monitored: new(true)},
+			Status:     catalogv1.BookStatus{Metadata: &catalogv1.BookMetadata{Title: "Dune"}},
+		},
+		&catalogv1.Issue{
+			ObjectMeta: metav1.ObjectMeta{Name: "saga-1", Namespace: "default"},
+			Spec:       catalogv1.IssueSpec{ComicRef: "saga", Number: "1", CalculatedNumberCentis: 100, Monitored: new(true)},
+			Status:     catalogv1.IssueStatus{Title: "Chapter One"},
+		},
 	).Build()
 	srv := NewServer(t.Context(), Options{Data: datatest.Serve(t, c, datatest.Options{Namespace: "default"})})
 	post := func() *http.Request { return httptest.NewRequest(http.MethodPost, "/", nil) }
