@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -66,8 +67,15 @@ func TestTheLookupIndexesAnswerInTheManager(t *testing.T) {
 	}
 	require.NoError(t, c.Create(ctx, ep))
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(ep), ep))
-	ep.Status.PlexID = "5d776825880197001ec96700"
-	require.NoError(t, c.Status().Update(ctx, ep))
+	// The Plex id is the Series' fan-out's to write (ownership table), so the
+	// fixture plants it as that writer.
+	_, err = k8s.PatchStatusUnstructured(ctx, c, k8s.ManagerCatalogSeries, &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": catalogv1.GroupVersion.String(),
+		"kind":       "Episode",
+		"metadata":   map[string]any{"name": ep.Name, "namespace": ep.Namespace},
+		"status":     map[string]any{"plexID": "5d776825880197001ec96700"},
+	}})
+	require.NoError(t, err)
 
 	read := mgr.GetClient()
 	require.Eventually(t, func() bool {
