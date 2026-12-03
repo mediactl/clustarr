@@ -201,16 +201,12 @@ func requireEveryUIOptionWired(t *testing.T, command string, o ui.Options) {
 	}
 
 	if o.Actions != nil {
-		err := o.Actions.WriteSecret(context.Background(), "", "", nil)
-		require.ErrorIs(t, err, actions.ErrInvalid,
-			"%s hands runUI an *actions.Actions with no writer behind it: every action still made of the "+
-				"cluster would return ErrNoWriter. Build it with actions.New over a client.Client.", command)
 		// An action asked of the data service (ADR-0028) gets as far as the
 		// call: under a context already ended it fails as a call does, where
 		// with no service wired it is refused before one is made.
 		ended, cancel := context.WithCancel(context.Background())
 		cancel()
-		err = o.Actions.SetMonitored(ended, "movie", "x", true)
+		err := o.Actions.SetMonitored(ended, "movie", "x", true)
 		require.Error(t, err)
 		require.NotErrorIs(t, err, actions.ErrNoWriter,
 			"%s hands runUI an *actions.Actions with no data service behind it: every action asked of it "+

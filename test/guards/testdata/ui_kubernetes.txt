@@ -2,7 +2,6 @@ internal/cli/ui/bus.go
 internal/cli/ui/cluster.go
 internal/cli/ui/command.go
 ui/actions/actions.go
-ui/actions/config.go
 ui/art.go
 ui/artevents.go
 ui/artformat.go
@@ -35,10 +34,7 @@ ui/projection/library_view.go
 ui/projection/projection.go
 ui/reader.go
 ui/routes.go
-ui/schema/schema.go
 ui/server.go
-ui/settings.go
-ui/settings_forms.go
 ui/sse.go
 ui/views/activity_templ.go
 ui/views/artshape.go
@@ -47,5 +43,4 @@ ui/views/delete_templ.go
 ui/views/downloads_templ.go
 ui/views/importlists_templ.go
 ui/views/library_templ.go
-ui/views/settings_templ.go
 ui/views/unmatched_templ.go

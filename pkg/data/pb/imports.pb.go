@@ -2643,7 +2643,10 @@ func (x *ListImportListsResponse) GetNextPageToken() string {
 type CreateImportListRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// import_list carries its id and its settings; its state is ignored.
-	ImportList    *ImportList `protobuf:"bytes,1,opt,name=import_list,json=importList,proto3" json:"import_list,omitempty"`
+	ImportList *ImportList `protobuf:"bytes,1,opt,name=import_list,json=importList,proto3" json:"import_list,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2685,6 +2688,13 @@ func (x *CreateImportListRequest) GetImportList() *ImportList {
 	return nil
 }
 
+func (x *CreateImportListRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
+}
+
 type UpdateImportListRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// import_list names it by its id and carries its settings: a setting left out
@@ -2694,7 +2704,10 @@ type UpdateImportListRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2741,6 +2754,13 @@ func (x *UpdateImportListRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateImportListRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteImportListRequest struct {
@@ -3963,15 +3983,17 @@ const file_clustarr_v1_imports_proto_rawDesc = "" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\"}\n" +
 	"\x17ListImportListsResponse\x12:\n" +
 	"\fimport_lists\x18\x01 \x03(\v2\x17.clustarr.v1.ImportListR\vimportLists\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"S\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"x\n" +
 	"\x17CreateImportListRequest\x128\n" +
 	"\vimport_list\x18\x01 \x01(\v2\x17.clustarr.v1.ImportListR\n" +
-	"importList\"\x90\x01\n" +
+	"importList\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"\xb5\x01\n" +
 	"\x17UpdateImportListRequest\x128\n" +
 	"\vimport_list\x18\x01 \x01(\v2\x17.clustarr.v1.ImportListR\n" +
 	"importList\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\")\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\")\n" +
 	"\x17DeleteImportListRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1a\n" +
 	"\x18DeleteImportListResponse\"+\n" +

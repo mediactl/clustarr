@@ -51,11 +51,11 @@ func (s qualityProfileService) ListQualityProfiles(ctx context.Context, req *pb.
 }
 
 func (s qualityProfileService) CreateQualityProfile(ctx context.Context, req *pb.CreateQualityProfileRequest) (*pb.QualityProfile, error) {
-	return qualityProfiles.create(ctx, s.Server, req.GetQualityProfile())
+	return qualityProfiles.createChecked(ctx, s.Server, req.GetQualityProfile(), req.GetValidateOnly())
 }
 
 func (s qualityProfileService) UpdateQualityProfile(ctx context.Context, req *pb.UpdateQualityProfileRequest) (*pb.QualityProfile, error) {
-	return qualityProfiles.update(ctx, s.Server, req.GetQualityProfile(), req.GetUpdateMask().GetPaths())
+	return qualityProfiles.updateChecked(ctx, s.Server, req.GetQualityProfile(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s qualityProfileService) DeleteQualityProfile(ctx context.Context, req *pb.DeleteQualityProfileRequest) (*pb.DeleteQualityProfileResponse, error) {
@@ -111,11 +111,11 @@ func (s transcodeProfileService) ListTranscodeProfiles(ctx context.Context, req 
 }
 
 func (s transcodeProfileService) CreateTranscodeProfile(ctx context.Context, req *pb.CreateTranscodeProfileRequest) (*pb.TranscodeProfile, error) {
-	return transcodeProfiles.create(ctx, s.Server, req.GetTranscodeProfile())
+	return transcodeProfiles.createChecked(ctx, s.Server, req.GetTranscodeProfile(), req.GetValidateOnly())
 }
 
 func (s transcodeProfileService) UpdateTranscodeProfile(ctx context.Context, req *pb.UpdateTranscodeProfileRequest) (*pb.TranscodeProfile, error) {
-	return transcodeProfiles.update(ctx, s.Server, req.GetTranscodeProfile(), req.GetUpdateMask().GetPaths())
+	return transcodeProfiles.updateChecked(ctx, s.Server, req.GetTranscodeProfile(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s transcodeProfileService) DeleteTranscodeProfile(ctx context.Context, req *pb.DeleteTranscodeProfileRequest) (*pb.DeleteTranscodeProfileResponse, error) {
@@ -141,11 +141,11 @@ func (s subtitleProfileService) ListSubtitleProfiles(ctx context.Context, req *p
 }
 
 func (s subtitleProfileService) CreateSubtitleProfile(ctx context.Context, req *pb.CreateSubtitleProfileRequest) (*pb.SubtitleProfile, error) {
-	return subtitleProfiles.create(ctx, s.Server, req.GetSubtitleProfile())
+	return subtitleProfiles.createChecked(ctx, s.Server, req.GetSubtitleProfile(), req.GetValidateOnly())
 }
 
 func (s subtitleProfileService) UpdateSubtitleProfile(ctx context.Context, req *pb.UpdateSubtitleProfileRequest) (*pb.SubtitleProfile, error) {
-	return subtitleProfiles.update(ctx, s.Server, req.GetSubtitleProfile(), req.GetUpdateMask().GetPaths())
+	return subtitleProfiles.updateChecked(ctx, s.Server, req.GetSubtitleProfile(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s subtitleProfileService) DeleteSubtitleProfile(ctx context.Context, req *pb.DeleteSubtitleProfileRequest) (*pb.DeleteSubtitleProfileResponse, error) {

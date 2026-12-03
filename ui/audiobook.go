@@ -113,8 +113,8 @@ func (s *Server) audiobookView(ctx context.Context, ns, name string) (views.Audi
 		v.Quality = st.GetFileQuality().GetName()
 	}
 	if views.Editable(v.Detail) {
-		for _, qp := range s.listQualityProfiles(ctx) {
-			v.Profiles = append(v.Profiles, views.AddOption{Value: qp.Name, Label: qp.Name})
+		for _, qp := range s.qualityProfiles(ctx) {
+			v.Profiles = append(v.Profiles, views.AddOption{Value: qp.GetId(), Label: qp.GetId()})
 		}
 	}
 	v.Backdrop, _ = art(mediakind.Audiobook, a.GetUid(), st.GetArtwork(), artFanart)

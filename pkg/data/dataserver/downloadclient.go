@@ -45,11 +45,11 @@ func (s downloadClientService) ListDownloadClients(ctx context.Context, req *pb.
 }
 
 func (s downloadClientService) CreateDownloadClient(ctx context.Context, req *pb.CreateDownloadClientRequest) (*pb.DownloadClient, error) {
-	return downloadClients.create(ctx, s.Server, req.GetDownloadClient())
+	return downloadClients.createChecked(ctx, s.Server, req.GetDownloadClient(), req.GetValidateOnly())
 }
 
 func (s downloadClientService) UpdateDownloadClient(ctx context.Context, req *pb.UpdateDownloadClientRequest) (*pb.DownloadClient, error) {
-	return downloadClients.update(ctx, s.Server, req.GetDownloadClient(), req.GetUpdateMask().GetPaths())
+	return downloadClients.updateChecked(ctx, s.Server, req.GetDownloadClient(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s downloadClientService) DeleteDownloadClient(ctx context.Context, req *pb.DeleteDownloadClientRequest) (*pb.DeleteDownloadClientResponse, error) {

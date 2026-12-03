@@ -42,6 +42,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -97,6 +98,9 @@ type Options struct {
 	Namespace string
 	// Now is the clock a request's time is read from; time.Now when nil.
 	Now func() time.Time
+	// Secrets writes the Secrets the settings forms fill; with none the
+	// secret service refuses every write.
+	Secrets SecretWriter
 }
 
 // Server is the typed services over a Layer.
@@ -104,6 +108,7 @@ type Server struct {
 	layer     *data.Layer
 	namespace string
 	now       func() time.Time
+	secrets   SecretWriter
 }
 
 // New is the services over layer.
@@ -112,7 +117,7 @@ func New(layer *data.Layer, o Options) *Server {
 	if now == nil {
 		now = time.Now
 	}
-	return &Server{layer: layer, namespace: o.Namespace, now: now}
+	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets}
 }
 
 // NewGRPC is a gRPC server holding the typed services and the standard
@@ -166,6 +171,8 @@ func NewGRPC(layer *data.Layer, o Options) *grpc.Server {
 	pb.RegisterIptvChannelServiceServer(g, iptvChannelService{Server: s})
 	pb.RegisterFileServiceServer(g, fileService{Server: s})
 	pb.RegisterEventServiceServer(g, eventService{Server: s})
+	pb.RegisterSettingsFormServiceServer(g, settingsFormService{Server: s})
+	pb.RegisterSecretServiceServer(g, secretService{Server: s})
 	// Every service is one layer's: they serve together or not at all.
 	h := health.NewServer()
 	for name := range g.GetServiceInfo() {
@@ -358,11 +365,31 @@ func (s *Server) patch(ctx context.Context, gvk schema.GroupVersionKind, id stri
 
 // create stores obj, a new object of gvk, and decodes it into obj as stored.
 func (s *Server) create(ctx context.Context, gvk schema.GroupVersionKind, obj client.Object) error {
+	return s.createChecked(ctx, gvk, obj, false)
+}
+
+// createChecked is create, or with dryRun the apiserver's check of it,
+// storing nothing; obj is then what the create would have stored. Every
+// object the service makes is labelled with whom it was made for (origin),
+// unless it says so itself.
+func (s *Server) createChecked(ctx context.Context, gvk schema.GroupVersionKind, obj client.Object, dryRun bool) error {
+	if name := obj.GetName(); name != "" {
+		if errs := validation.IsDNS1123Subdomain(name); len(errs) > 0 {
+			return status.Errorf(codes.InvalidArgument, "the name %q: %s", name, strings.Join(errs, "; "))
+		}
+	}
+	if labels := obj.GetLabels(); labels[clustarrv1.LabelOrigin] == "" {
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		labels[clustarrv1.LabelOrigin] = origin(ctx)
+		obj.SetLabels(labels)
+	}
 	doc, err := json.Marshal(obj)
 	if err != nil {
 		return status.Errorf(codes.Internal, "encode the %s: %v", gvk.Kind, err)
 	}
-	made, err := s.layer.Create(ctx, gvk, doc, data.WriteOptions{FieldManager: FieldManager})
+	made, err := s.layer.Create(ctx, gvk, doc, data.WriteOptions{FieldManager: FieldManager, DryRun: dryRun})
 	if err != nil {
 		return err
 	}

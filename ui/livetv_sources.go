@@ -59,8 +59,8 @@ func (s *Server) handleRefreshLiveTV(w http.ResponseWriter, r *http.Request) {
 	s.finishActionWith(w, r, err, "Refresh requested")
 }
 
-// handleSetProviderEnabled is a provider's enabled switch: a merge patch of
-// spec.enabled, through the settings kind's write.
+// handleSetProviderEnabled is a provider's enabled switch: its enabled
+// setting alone, through the settings kind's write.
 func (s *Server) handleSetProviderEnabled(w http.ResponseWriter, r *http.Request) {
 	var enabled bool
 	switch v := r.FormValue("enabled"); v {
@@ -71,7 +71,7 @@ func (s *Server) handleSetProviderEnabled(w http.ResponseWriter, r *http.Request
 		return
 	}
 	k, _ := actions.ConfigKindBySlug("iptvproviders")
-	_, err := s.opts.Actions.UpdateConfig(r.Context(), k, r.PathValue("namespace"), r.PathValue("name"), map[string]any{"enabled": enabled})
+	err := s.setConfigEnabled(r.Context(), k, r.PathValue("namespace"), r.PathValue("name"), enabled)
 	done := "Disabled"
 	if enabled {
 		done = "Enabled"

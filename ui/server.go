@@ -30,6 +30,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/types"
@@ -456,6 +457,10 @@ type Server struct {
 	// artEvents turns artIndex's changes into SSE art events; nil without
 	// Artwork.
 	artEvents *artEvents
+
+	// settingsForms are the settings kinds' forms as the data service
+	// served them, by slug (servedForm).
+	settingsForms sync.Map
 
 	// liveTV reads Options.LiveTV's objects for the Live TV pages.
 	liveTV *liveTVStore

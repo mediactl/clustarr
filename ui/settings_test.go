@@ -119,7 +119,7 @@ func TestSettingsPageRendersEachKindWithDataAttributes(t *testing.T) {
 		rootFolder, qualityProfile, indexer, indexerProxy, downloadClient, metadataProvider, subtitleProvider, subtitleProfile, transcodeProfile,
 	).Build()
 
-	srv := ui.NewServer(t.Context(), ui.Options{Reader: reader})
+	srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "default"}, reader, "default"))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/settings", nil))
 	require.Equal(t, http.StatusOK, rec.Code)

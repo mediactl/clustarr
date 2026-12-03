@@ -63,12 +63,8 @@ var statusWriteSelectors = map[string]bool{
 // action is allowed to make. config/rbac/ui_role.yaml grants no update and
 // no deletecollection, so an Update or DeleteAllOf could only ever fail in
 // a real cluster -- and pass every envtest, which does not enforce RBAC.
-// (Delete moved to actionWriteSelectors with the settings CRUD design,
-// 2026-09-24: the Settings page deletes the kinds it configures.)
 // Apply is the sixth client.Writer method, which D3-4's guard also did not
-// list; ui/actions' package doc says why the UI's spec edits are merge
-// patches rather than applies (an apply releases whatever the same manager
-// set before and omits now, and applies to a missing object create it).
+// list.
 //
 // Put, PutBytes, UpdateMeta, Seal, AddLink and Purge are the object-store
 // side of the same rule (Task B3): Options.Artwork is an events.ObjectStore,
@@ -85,7 +81,14 @@ var statusWriteSelectors = map[string]bool{
 // events.ObjectStoreAdmin's PurgeOrphanChunks. The ui now holds a watch on
 // the artwork bucket (the /art index), and no installer configures NATS
 // authorization, so this guard is what keeps that connection read-only.
+//
+// Create, Patch and Delete joined them with the settings forms (ADR-0028,
+// phase 3): ui/actions asks the data service for every write, so no file
+// under ui/ calls a client's writes at all.
 var neverWriteSelectors = map[string]bool{
+	"Create":                    true,
+	"Patch":                     true,
+	"Delete":                    true,
 	"Update":                    true,
 	"DeleteAllOf":               true,
 	"Apply":                     true,
@@ -106,21 +109,10 @@ var neverWriteSelectors = map[string]bool{
 	"DeleteObjectStore":         true,
 }
 
-// actionWriteSelectors are the three writes ui/actions exists to make --
-// actions.Writer's three methods, and the three write verbs ui_role.yaml
-// grants (create on searches, libraryscans and the settings kinds, patch
-// on the catalog and settings kinds, delete on the settings kinds) -- and
-// are banned in every other file under ui/.
 // busSelectors are the bus calls ui/ must never make: the metadata search
 // and lookup reach it as functions (Options.MetadataSearch,
 // Options.MetadataLookup), never as a requester.
 var busSelectors = map[string]bool{"Request": true, "Publish": true, "Serve": true}
-
-var actionWriteSelectors = map[string]bool{
-	"Create": true,
-	"Patch":  true,
-	"Delete": true,
-}
 
 const modulePrefix = "github.com/mediactl/clustarr/"
 
@@ -250,22 +242,6 @@ func TestUINeverWrites(t *testing.T) {
 		}
 	})
 
-	t.Run("create and patch only from ui/actions", func(t *testing.T) {
-		for _, f := range files {
-			if f.inActions {
-				continue
-			}
-			for _, c := range selectorCalls(f) {
-				if actionWriteSelectors[c.name] {
-					t.Errorf("%s:%d: calls .%s(...) outside ui/actions. Every write the UI makes lives in "+
-						"ui/actions (ruling R2); the rest of ui/ reads through Options.Reader, a "+
-						"client.Reader, and writes only by calling an *actions.Actions method",
-						f.path, c.line, c.name)
-				}
-			}
-		}
-	})
-
 	t.Run("no pkg/k8s import, ui/actions included", func(t *testing.T) {
 		for _, f := range files {
 			for _, imp := range f.imports() {
@@ -303,32 +279,6 @@ func TestUINeverWrites(t *testing.T) {
 						f.path, imp.line, imp.path, actionsModuleImports)
 				}
 			}
-		}
-	})
-
-	t.Run("the ui/actions carve-out is real", func(t *testing.T) {
-		seen := map[string]bool{}
-		actionFiles := 0
-		for _, f := range files {
-			if !f.inActions {
-				continue
-			}
-			actionFiles++
-			for _, c := range selectorCalls(f) {
-				if actionWriteSelectors[c.name] {
-					seen[c.name] = true
-				}
-			}
-		}
-		require.Positive(t, actionFiles,
-			"no non-test .go file found in ui/%s; the write carve-out above exempts a directory that "+
-				"does not exist, so either ui/actions moved (move actionsDir with it) or the walk is broken",
-			actionsDir)
-		for name := range actionWriteSelectors {
-			require.True(t, seen[name],
-				"ui/%s makes no .%s(...) call; the carve-out exempts it from a ban it no longer needs "+
-					"exempting from -- narrow actionWriteSelectors rather than keep an unused allowance",
-				actionsDir, name)
 		}
 	})
 }
@@ -386,10 +336,8 @@ func (f goFile) imports() []goImport {
 // runs over every real file under ui/: a synthetic file that calls
 // store.Put -- the write half of events.ObjectStore, which ui/art.go's
 // handleArt must never reach, only Get -- is flagged exactly as
-// store.Update or store.Delete already are. Falsifying this the way
-// TestUINeverWrites' own "carve-out is real" subtest falsifies its allow
-// list: an unrecognised name here would make the guard above silently pass
-// a file that writes artwork.
+// store.Update or store.Delete already are: an unrecognised name here
+// would make the guard above silently pass a file that writes artwork.
 func TestNeverWriteSelectorsCatchObjectStoreWrites(t *testing.T) {
 	const src = `package ui
 

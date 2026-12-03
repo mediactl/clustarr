@@ -76,7 +76,7 @@ func Serve(t testing.TB, c client.Client, o Options) *dataclient.Client {
 	lis := bufconn.Listen(1 << 20)
 	served := make(chan error, 1)
 	go func() {
-		served <- dataserver.Serve(ctx, lis, layer, dataserver.Options{Namespace: o.Namespace, Now: o.Now})
+		served <- dataserver.Serve(ctx, lis, layer, dataserver.Options{Namespace: o.Namespace, Now: o.Now, Secrets: c})
 	}()
 	dc, err := dataclient.Dial("passthrough:///data", dataclient.Options{
 		Origin:      o.Origin,
@@ -89,7 +89,7 @@ func Serve(t testing.TB, c client.Client, o Options) *dataclient.Client {
 	t.Cleanup(func() {
 		_ = dc.Close()
 		cancel()
-		<-served
+		_ = <-served
 	})
 	return dc
 }

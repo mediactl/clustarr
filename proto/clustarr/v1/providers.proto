@@ -172,6 +172,9 @@ message ListMetadataProvidersResponse {
 message CreateMetadataProviderRequest {
   // metadata_provider carries its id and its settings; its state is ignored.
   MetadataProvider metadata_provider = 1;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 2;
 }
 
 message UpdateMetadataProviderRequest {
@@ -183,6 +186,9 @@ message UpdateMetadataProviderRequest {
   // ("naming.dialect"), the rest of it kept; empty replaces every
   // setting.
   google.protobuf.FieldMask update_mask = 2;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 3;
 }
 
 message DeleteMetadataProviderRequest {
@@ -208,6 +214,9 @@ message ListSubtitleProvidersResponse {
 message CreateSubtitleProviderRequest {
   // subtitle_provider carries its id and its settings; its state is ignored.
   SubtitleProvider subtitle_provider = 1;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 2;
 }
 
 message UpdateSubtitleProviderRequest {
@@ -219,6 +228,9 @@ message UpdateSubtitleProviderRequest {
   // ("naming.dialect"), the rest of it kept; empty replaces every
   // setting.
   google.protobuf.FieldMask update_mask = 2;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 3;
 }
 
 message DeleteSubtitleProviderRequest {

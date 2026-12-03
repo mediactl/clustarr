@@ -253,6 +253,9 @@ message ListIndexersResponse {
 message CreateIndexerRequest {
   // indexer carries its id and its settings; its state is ignored.
   Indexer indexer = 1;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 2;
 }
 
 message UpdateIndexerRequest {
@@ -264,6 +267,9 @@ message UpdateIndexerRequest {
   // ("naming.dialect"), the rest of it kept; empty replaces every
   // setting.
   google.protobuf.FieldMask update_mask = 2;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 3;
 }
 
 message DeleteIndexerRequest {
@@ -325,6 +331,9 @@ message ListIndexerProxiesResponse {
 message CreateIndexerProxyRequest {
   // indexer_proxy carries its id and its settings; its state is ignored.
   IndexerProxy indexer_proxy = 1;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 2;
 }
 
 message UpdateIndexerProxyRequest {
@@ -336,6 +345,9 @@ message UpdateIndexerProxyRequest {
   // ("naming.dialect"), the rest of it kept; empty replaces every
   // setting.
   google.protobuf.FieldMask update_mask = 2;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 3;
 }
 
 message DeleteIndexerProxyRequest {

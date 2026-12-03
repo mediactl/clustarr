@@ -531,6 +531,9 @@ message ListQualityProfilesResponse {
 message CreateQualityProfileRequest {
   // quality_profile carries its id and its settings; its state is ignored.
   QualityProfile quality_profile = 1;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 2;
 }
 
 message UpdateQualityProfileRequest {
@@ -542,6 +545,9 @@ message UpdateQualityProfileRequest {
   // ("naming.dialect"), the rest of it kept; empty replaces every
   // setting.
   google.protobuf.FieldMask update_mask = 2;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 3;
 }
 
 message DeleteQualityProfileRequest {
@@ -603,6 +609,9 @@ message ListTranscodeProfilesResponse {
 message CreateTranscodeProfileRequest {
   // transcode_profile carries its id and its settings; its state is ignored.
   TranscodeProfile transcode_profile = 1;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 2;
 }
 
 message UpdateTranscodeProfileRequest {
@@ -614,6 +623,9 @@ message UpdateTranscodeProfileRequest {
   // ("naming.dialect"), the rest of it kept; empty replaces every
   // setting.
   google.protobuf.FieldMask update_mask = 2;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 3;
 }
 
 message DeleteTranscodeProfileRequest {
@@ -639,6 +651,9 @@ message ListSubtitleProfilesResponse {
 message CreateSubtitleProfileRequest {
   // subtitle_profile carries its id and its settings; its state is ignored.
   SubtitleProfile subtitle_profile = 1;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 2;
 }
 
 message UpdateSubtitleProfileRequest {
@@ -650,6 +665,9 @@ message UpdateSubtitleProfileRequest {
   // ("naming.dialect"), the rest of it kept; empty replaces every
   // setting.
   google.protobuf.FieldMask update_mask = 2;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 3;
 }
 
 message DeleteSubtitleProfileRequest {

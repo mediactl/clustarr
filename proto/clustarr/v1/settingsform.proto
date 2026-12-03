@@ -1,0 +1,76 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// SettingsFormService describes the settings of each settings kind as a
+// form draws them (the settings CRUD design, 2026-09-24): every setting
+// the kind's message carries, with the name the form gives it, the field
+// of the message it is, its type, its description, its enumerations and
+// its bounds -- what the apiserver checks of it, from the kind's schema.
+// A client fills the form from the kind's message and builds the message
+// from the form by it, and asks the kind's own Create and Update.
+service SettingsFormService {
+  rpc GetSettingsForm(GetSettingsFormRequest) returns (SettingField);
+}
+
+message GetSettingsFormRequest {
+  // kind is the settings kind, by its message's name: "RootFolder",
+  // "IptvProvider".
+  string kind = 1;
+}
+
+// EnumWord is one value of an enumerated setting: the word a form shows
+// and posts, and the enum value of the message it is.
+message EnumWord {
+  string word = 1;
+  string value = 2;
+}
+
+// SettingField is one setting, or the settings themselves at the root: a
+// scalar, an object of fields, an array of items or a map of values.
+message SettingField {
+  // name is the name the form gives the setting; field the message
+  // field it is, by its name in the proto (empty at the root, and for an
+  // array's item or a map's value).
+  string name = 1;
+  string field = 2;
+  // type is string, integer, number, boolean, object, array, map, or
+  // quantity (an integer or a string such as "10Gi").
+  string type = 3;
+  string description = 4;
+  bool required = 5;
+  // enum is an enumerated setting's values. value is the message enum's
+  // value name, or the word itself for a setting the message holds as a
+  // string.
+  repeated EnumWord enum = 6;
+  // default_json is the default the apiserver gives the setting, as JSON;
+  // empty for none.
+  string default_json = 7;
+  optional double minimum = 8;
+  optional double maximum = 9;
+  string pattern = 10;
+  string format = 11;
+  repeated SettingField fields = 12;
+  SettingField items = 13;
+  SettingField values = 14;
+  // reference marks an object that names another by its name alone
+  // ({"name": ...}): its one field is name, and the message field holds
+  // that name as a string.
+  bool reference = 15;
+}

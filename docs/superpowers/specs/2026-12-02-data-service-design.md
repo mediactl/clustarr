@@ -465,10 +465,26 @@ manager, and the layout's message says when one was asked (`state.reset_requeste
 Add New creates through the typed `Create<Kind>` calls (the item named as import names
 it, an existing one answered as existing), reads its root folders and profiles of the
 service, and checks a pinned folder against the items of the service; the ui is one
-namespace's, the data service's, so a root folder of another is none of its. 51 files
-are left on the ratchet. Left, in the order they depend on each other:
+namespace's, the data service's, so a root folder of another is none of its. The
+settings forms (2026-12-02, §6 item 2 decided: the schema is served) draw each kind
+from `SettingsFormService.GetSettingsForm`: the kind's settings by their CRD names,
+types, enums (each word paired with the message's value), bounds and defaults, each
+paired with the message field that carries it (`pkg/data/mapping.SettingsForms`, built
+from the CRD schema, the Go spec type and the message descriptor together; a setting no
+message field carries is left out, and an object reference the message holds as its
+name is marked `reference`). The ui keeps its form engine and overlay (`ui/forms`, paths
+by CRD name) and converts a spec to the message and back by that tree (`ui/schema`
+`ToSpec`, `FromSpec`, and `Mask`, which turns an edit's diff into a field mask); every
+write is the kind's typed `Create`/`Update`/`Delete`, sent through one helper over the
+kinds' uniform requests (`ui/actions/config.go`), with `validate_only` -- the check
+before any Secret is written -- on each create and update request. Secrets are
+`SecretService.WriteSecret`: made labelled with the caller's origin, written into by a
+JSON patch that tests that label first, never read; the manager is now the only writer
+of a Secret. Every object the service creates carries the caller's origin label and is
+refused a name the apiserver would refuse. No file under `ui/` calls a client's
+`Create`, `Patch` or `Delete` any more (`TestUINeverWrites` bans them everywhere). 46
+files are left on the ratchet. Left, in the order they depend on each other:
 
-- the settings forms (the generic config kinds, validate-only, write-only secrets);
 - the projection (library, activity, dashboard): it is built from lists of custom
   resources on a loop, and needs list-and-watch over the service or aggregate calls
   the service does not have (§6 item 4);
@@ -494,10 +510,9 @@ seen the write. Each goes when its page reads the service.
   `pkg/plexfilter` under them) build a custom resource's spec from the form: they are
   rewritten over `pb.PlexCollection` and `pb.PlexHubLayout`, about 2,100 lines with the
   two action files, read through the service at the same time.
-- *the generic settings forms* (`config.go`: create, update, delete, the dry-run checks
-  and the write-only Secret): the forms are drawn from a kind's OpenAPI schema and post
-  a spec as a map. Needs a validate-only call and a write-only secret call, and the
-  decision of §6 item 2.
+- *the generic settings forms*: moved (above). `ui/actions/actions.go` still holds the
+  unused cluster writer, its grants and the RBAC role's write verbs, which go together
+  when the role shrinks.
 
 **Owed with them:** an envtest of the data service's writes on a real apiserver (the
 ui's own, `TestUIManagerNeverOwnsStatus` and the settings one, went with the actions they

@@ -995,8 +995,11 @@ type CreateMetadataProviderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// metadata_provider carries its id and its settings; its state is ignored.
 	MetadataProvider *MetadataProvider `protobuf:"bytes,1,opt,name=metadata_provider,json=metadataProvider,proto3" json:"metadata_provider,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateMetadataProviderRequest) Reset() {
@@ -1036,6 +1039,13 @@ func (x *CreateMetadataProviderRequest) GetMetadataProvider() *MetadataProvider 
 	return nil
 }
 
+func (x *CreateMetadataProviderRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
+}
+
 type UpdateMetadataProviderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// metadata_provider names it by its id and carries its settings: a setting left out
@@ -1045,7 +1055,10 @@ type UpdateMetadataProviderRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1092,6 +1105,13 @@ func (x *UpdateMetadataProviderRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateMetadataProviderRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteMetadataProviderRequest struct {
@@ -1326,8 +1346,11 @@ type CreateSubtitleProviderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// subtitle_provider carries its id and its settings; its state is ignored.
 	SubtitleProvider *SubtitleProvider `protobuf:"bytes,1,opt,name=subtitle_provider,json=subtitleProvider,proto3" json:"subtitle_provider,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateSubtitleProviderRequest) Reset() {
@@ -1367,6 +1390,13 @@ func (x *CreateSubtitleProviderRequest) GetSubtitleProvider() *SubtitleProvider 
 	return nil
 }
 
+func (x *CreateSubtitleProviderRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
+}
+
 type UpdateSubtitleProviderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// subtitle_provider names it by its id and carries its settings: a setting left out
@@ -1376,7 +1406,10 @@ type UpdateSubtitleProviderRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1423,6 +1456,13 @@ func (x *UpdateSubtitleProviderRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateSubtitleProviderRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteSubtitleProviderRequest struct {
@@ -1604,13 +1644,15 @@ const file_clustarr_v1_providers_proto_rawDesc = "" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\"\x95\x01\n" +
 	"\x1dListMetadataProvidersResponse\x12L\n" +
 	"\x12metadata_providers\x18\x01 \x03(\v2\x1d.clustarr.v1.MetadataProviderR\x11metadataProviders\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"k\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x90\x01\n" +
 	"\x1dCreateMetadataProviderRequest\x12J\n" +
-	"\x11metadata_provider\x18\x01 \x01(\v2\x1d.clustarr.v1.MetadataProviderR\x10metadataProvider\"\xa8\x01\n" +
+	"\x11metadata_provider\x18\x01 \x01(\v2\x1d.clustarr.v1.MetadataProviderR\x10metadataProvider\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"\xcd\x01\n" +
 	"\x1dUpdateMetadataProviderRequest\x12J\n" +
 	"\x11metadata_provider\x18\x01 \x01(\v2\x1d.clustarr.v1.MetadataProviderR\x10metadataProvider\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"/\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\"/\n" +
 	"\x1dDeleteMetadataProviderRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\" \n" +
 	"\x1eDeleteMetadataProviderResponse\",\n" +
@@ -1622,13 +1664,15 @@ const file_clustarr_v1_providers_proto_rawDesc = "" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\"\x95\x01\n" +
 	"\x1dListSubtitleProvidersResponse\x12L\n" +
 	"\x12subtitle_providers\x18\x01 \x03(\v2\x1d.clustarr.v1.SubtitleProviderR\x11subtitleProviders\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"k\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x90\x01\n" +
 	"\x1dCreateSubtitleProviderRequest\x12J\n" +
-	"\x11subtitle_provider\x18\x01 \x01(\v2\x1d.clustarr.v1.SubtitleProviderR\x10subtitleProvider\"\xa8\x01\n" +
+	"\x11subtitle_provider\x18\x01 \x01(\v2\x1d.clustarr.v1.SubtitleProviderR\x10subtitleProvider\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"\xcd\x01\n" +
 	"\x1dUpdateSubtitleProviderRequest\x12J\n" +
 	"\x11subtitle_provider\x18\x01 \x01(\v2\x1d.clustarr.v1.SubtitleProviderR\x10subtitleProvider\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"/\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\"/\n" +
 	"\x1dDeleteSubtitleProviderRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\" \n" +
 	"\x1eDeleteSubtitleProviderResponse*f\n" +

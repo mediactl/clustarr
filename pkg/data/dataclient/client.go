@@ -81,9 +81,13 @@ type Client struct {
 
 	// Getting them: the searches of the indexers, the downloads in hand,
 	// and the indexers and download clients themselves.
-	Searches           pb.SearchServiceClient
-	Downloads          pb.DownloadServiceClient
-	Items              pb.ItemServiceClient
+	Searches  pb.SearchServiceClient
+	Downloads pb.DownloadServiceClient
+	Items     pb.ItemServiceClient
+	// The settings forms: each settings kind's form, and the credentials
+	// a form collects, written and never read.
+	SettingsForms      pb.SettingsFormServiceClient
+	Secrets            pb.SecretServiceClient
 	Indexers           pb.IndexerServiceClient
 	IndexerDefinitions pb.IndexerDefinitionServiceClient
 	IndexerProxies     pb.IndexerProxyServiceClient
@@ -166,6 +170,8 @@ func Dial(target string, o Options) (*Client, error) {
 		Searches:           pb.NewSearchServiceClient(conn),
 		Downloads:          pb.NewDownloadServiceClient(conn),
 		Items:              pb.NewItemServiceClient(conn),
+		SettingsForms:      pb.NewSettingsFormServiceClient(conn),
+		Secrets:            pb.NewSecretServiceClient(conn),
 		Indexers:           pb.NewIndexerServiceClient(conn),
 		IndexerDefinitions: pb.NewIndexerDefinitionServiceClient(conn),
 		IndexerProxies:     pb.NewIndexerProxyServiceClient(conn),

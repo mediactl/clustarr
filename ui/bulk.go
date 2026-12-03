@@ -128,7 +128,11 @@ func (s *Server) handleSettingsBulk(w http.ResponseWriter, r *http.Request) {
 	case op == "delete":
 		for _, it := range items {
 			ns, name := splitRef(it)
-			if err = s.opts.Actions.DeleteConfig(r.Context(), k.ConfigKind, ns, name); err != nil {
+			var id string
+			if id, err = s.configName(k.ConfigKind, ns, name); err == nil {
+				err = s.opts.Actions.DeleteConfig(r.Context(), k.ConfigKind, id)
+			}
+			if err != nil {
 				err = fmt.Errorf("%s: %w", name, err)
 				break
 			}
@@ -144,7 +148,7 @@ func (s *Server) handleSettingsBulk(w http.ResponseWriter, r *http.Request) {
 		default:
 			for _, it := range items {
 				ns, name := splitRef(it)
-				if _, err = s.opts.Actions.UpdateConfig(r.Context(), k.ConfigKind, ns, name, map[string]any{"enabled": v == "true"}); err != nil {
+				if err = s.setConfigEnabled(r.Context(), k.ConfigKind, ns, name, v == "true"); err != nil {
 					err = fmt.Errorf("%s: %w", name, err)
 					break
 				}

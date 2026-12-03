@@ -233,6 +233,9 @@ message ListDownloadClientsResponse {
 message CreateDownloadClientRequest {
   // download_client carries its id and its settings; its state is ignored.
   DownloadClient download_client = 1;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 2;
 }
 
 message UpdateDownloadClientRequest {
@@ -244,6 +247,9 @@ message UpdateDownloadClientRequest {
   // ("naming.dialect"), the rest of it kept; empty replaces every
   // setting.
   google.protobuf.FieldMask update_mask = 2;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 3;
 }
 
 message DeleteDownloadClientRequest {

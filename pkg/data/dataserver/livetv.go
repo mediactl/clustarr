@@ -49,11 +49,11 @@ func (s iptvProviderService) ListIptvProviders(ctx context.Context, req *pb.List
 }
 
 func (s iptvProviderService) CreateIptvProvider(ctx context.Context, req *pb.CreateIptvProviderRequest) (*pb.IptvProvider, error) {
-	return iptvProviders.create(ctx, s.Server, req.GetIptvProvider())
+	return iptvProviders.createChecked(ctx, s.Server, req.GetIptvProvider(), req.GetValidateOnly())
 }
 
 func (s iptvProviderService) UpdateIptvProvider(ctx context.Context, req *pb.UpdateIptvProviderRequest) (*pb.IptvProvider, error) {
-	return iptvProviders.update(ctx, s.Server, req.GetIptvProvider(), req.GetUpdateMask().GetPaths())
+	return iptvProviders.updateChecked(ctx, s.Server, req.GetIptvProvider(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s iptvProviderService) DeleteIptvProvider(ctx context.Context, req *pb.DeleteIptvProviderRequest) (*pb.DeleteIptvProviderResponse, error) {
@@ -86,7 +86,7 @@ func (s iptvChannelService) ListIptvChannels(ctx context.Context, req *pb.ListIp
 }
 
 func (s iptvChannelService) UpdateIptvChannel(ctx context.Context, req *pb.UpdateIptvChannelRequest) (*pb.IptvChannel, error) {
-	return iptvChannels.update(ctx, s.Server, req.GetIptvChannel(), req.GetUpdateMask().GetPaths())
+	return iptvChannels.updateChecked(ctx, s.Server, req.GetIptvChannel(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s iptvChannelService) DeleteIptvChannel(ctx context.Context, req *pb.DeleteIptvChannelRequest) (*pb.DeleteIptvChannelResponse, error) {

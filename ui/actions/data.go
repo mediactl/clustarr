@@ -58,6 +58,10 @@ type Data struct {
 	IptvProviders pb.IptvProviderServiceClient
 	IptvChannels  pb.IptvChannelServiceClient
 
+	ImportLists    pb.ImportListServiceClient
+	IndexerProxies pb.IndexerProxyServiceClient
+	Secrets        pb.SecretServiceClient
+
 	QualityProfiles   pb.QualityProfileServiceClient
 	Indexers          pb.IndexerServiceClient
 	DownloadClients   pb.DownloadClientServiceClient
@@ -82,6 +86,7 @@ func DataOf(c *dataclient.Client) Data {
 		QualityProfiles: c.QualityProfiles, Indexers: c.Indexers, DownloadClients: c.DownloadClients,
 		MetadataProviders: c.MetadataProviders, SubtitleProviders: c.SubtitleProviders,
 		SubtitleProfiles: c.SubtitleProfiles, TranscodeProfiles: c.TranscodeProfiles,
+		ImportLists: c.ImportLists, IndexerProxies: c.IndexerProxies, Secrets: c.Secrets,
 	}
 }
 

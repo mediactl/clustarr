@@ -23,24 +23,28 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	crdbases "github.com/mediactl/clustarr/config/crd/bases"
+	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/ui/schema"
 )
 
-func root(t *testing.T, group, kind string) *schema.Field {
+// root is the kind's tree as the data service serves its form (the kind
+// named as its message is).
+func root(t *testing.T, kind string) *schema.Field {
 	t.Helper()
-	crd, err := crdbases.Load(group, kind)
+	form, ok := mapping.SettingsForms[kind]
+	require.True(t, ok, "no form of %s", kind)
+	f, err := form()
 	require.NoError(t, err)
-	spec := crdbases.SpecSchema(crd, "v1alpha1")
-	require.NotNil(t, spec)
-	return schema.Walk(spec)
+	return schema.FromForm(f)
 }
 
-// Walk turns a CRD's spec schema into the field tree the settings forms
-// render from: every scalar with its type, enum, bounds and default, every
-// object with its children, arrays with their item, string maps as maps.
-func TestWalkReadsTheDownloadClientSchema(t *testing.T) {
-	r := root(t, "download.clustarr.io", "DownloadClient")
+// FromForm turns the form the data service serves into the field tree the
+// settings forms render from: every scalar with its type, enum, bounds and
+// default, every object with its children, arrays with their item, string
+// maps as maps, each named as the settings are and paired with the field
+// of the kind's message that carries it.
+func TestFromFormReadsTheDownloadClientForm(t *testing.T) {
+	r := root(t, "DownloadClient")
 	require.Equal(t, schema.TypeObject, r.Type)
 	require.Empty(t, r.Path, "the root is spec itself")
 
@@ -103,7 +107,7 @@ func TestWalkReadsTheDownloadClientSchema(t *testing.T) {
 // empty input omitted, an enum held to the schema, a map from paired
 // key/value inputs, an unknown name ignored.
 func TestDecodeTypesEveryInputFromTheSchema(t *testing.T) {
-	r := root(t, "download.clustarr.io", "DownloadClient")
+	r := root(t, "DownloadClient")
 	v := url.Values{
 		"protocol":           {"torrent"},
 		"enabled":            {"false", "true"},
@@ -148,7 +152,7 @@ func TestDecodeTypesEveryInputFromTheSchema(t *testing.T) {
 // row dropped), scalars from repeated inputs or one input with a line per
 // value, integers parsed per element.
 func TestDecodeArraysOfObjectsAndScalars(t *testing.T) {
-	r := root(t, "download.clustarr.io", "DownloadClient")
+	r := root(t, "DownloadClient")
 	got, err := schema.Decode(r, url.Values{
 		"protocol":                           {"usenet"},
 		"usenet.providers.0.name":            {"eweka"},
@@ -175,7 +179,7 @@ func TestDecodeArraysOfObjectsAndScalars(t *testing.T) {
 		},
 	}, got)
 
-	idx := root(t, "index.clustarr.io", "Indexer")
+	idx := root(t, "Indexer")
 	got, err = schema.Decode(idx, url.Values{
 		"baseURL":    {"https://example.org"},
 		"categories": {"2000", "5000"},
@@ -223,7 +227,7 @@ func TestDiffClearsDroppedFieldsAndLeavesUnchangedOnesOut(t *testing.T) {
 // definition settings post from 1000. Read by position, every row past the
 // first gap was dropped on save (2026-11-16).
 func TestDecodeReadsAMapsRowsByIndex(t *testing.T) {
-	r := root(t, "download.clustarr.io", "DownloadClient")
+	r := root(t, "DownloadClient")
 	got, err := schema.Decode(r, url.Values{
 		"protocol":            {"usenet"},
 		"categories.__k.0":    {"movie"},

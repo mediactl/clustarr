@@ -18,7 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -26,21 +28,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
+	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"google.golang.org/protobuf/proto"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
-	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
-	indexv1 "github.com/mediactl/clustarr/api/index/v1alpha1"
-	subtitlev1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
-	transcodev1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
-	crdbases "github.com/mediactl/clustarr/config/crd/bases"
 	"github.com/mediactl/clustarr/pkg/cardigann"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/forms"
@@ -49,71 +42,89 @@ import (
 )
 
 // This file is the Settings page's add, edit and delete (settings CRUD
-// design, docs/superpowers/specs/2026-09-24-settings-crud-design.md). A
-// form is derived from the kind's CRD (ui/schema over the embedded
-// config/crd/bases) and arranged by its overlay (ui/forms); a submission is
-// decoded by the same schema, completed by the overlay, its credentials
-// written to Secrets, and sent as a create or a merge patch of spec
-// (ui/actions). The apiserver validates; a rejection re-renders the form
+// design, docs/superpowers/specs/2026-09-24-settings-crud-design.md), over
+// the data service (ADR-0028). A form is the kind's form as the service
+// serves it (ui/schema over GetSettingsForm: the kind's settings, each
+// paired with its message's field) arranged by its overlay (ui/forms); a
+// submission is decoded by the same tree, completed by the overlay, its
+// credentials written to Secrets, and sent as the kind's message -- the
+// whole of it to create, the settings it changed by an update mask to
+// edit (ui/actions). The service validates; a refusal re-renders the form
 // with what was typed and the message.
 //
 // Routes use a verb-first shape (/settings/new/{kind},
 // /settings/edit/{kind}/{namespace}/{name}, /settings/delete/...), with
 // "-" for a cluster-scoped kind's namespace, so they never collide with
-// the cards' quick forms at /settings/{kind}/{namespace}/{name}.
+// the cards' quick forms at /settings/{kind}/{namespace}/{name}. A
+// namespaced kind's namespace is the data service's: any other names
+// nothing the ui can reach.
 
 // clusterScopedNamespace is the namespace segment of a cluster-scoped kind.
 const clusterScopedNamespace = "-"
 
-var configConstructors = map[string]func() client.Object{
-	"rootfolders":       func() client.Object { return &catalogv1.RootFolder{} },
-	"qualityprofiles":   func() client.Object { return &catalogv1.QualityProfile{} },
-	"metadataproviders": func() client.Object { return &catalogv1.MetadataProvider{} },
-	"importlists":       func() client.Object { return &catalogv1.ImportList{} },
-	"indexers":          func() client.Object { return &indexv1.Indexer{} },
-	"indexerproxies":    func() client.Object { return &indexv1.IndexerProxy{} },
-	"downloadclients":   func() client.Object { return &downloadv1.DownloadClient{} },
-	"subtitleproviders": func() client.Object { return &subtitlev1.SubtitleProvider{} },
-	"subtitleprofiles":  func() client.Object { return &subtitlev1.SubtitleProfile{} },
-	"transcodeprofiles": func() client.Object { return &transcodev1.TranscodeProfile{} },
-	"iptvproviders":     func() client.Object { return &clustarrv1.IPTVProvider{} },
-	"iptvchannels":      func() client.Object { return &clustarrv1.IPTVChannel{} },
+// formTTL is how long a served form is kept before it is asked for again,
+// so a manager that changes a kind's settings is followed within it.
+const formTTL = 5 * time.Minute
+
+// servedForm is a kind's form as the service served it, and when.
+type servedForm struct {
+	root *schema.Field
+	at   time.Time
 }
 
-// specSchemas caches each kind's spec field tree; the embedded CRDs never
-// change while the process runs.
-var specSchemas sync.Map
+// errNoSettingsKind is a route naming no settings kind.
+var errNoSettingsKind = errors.New("no such settings kind")
 
-// formKind resolves a route's kind slug to its form definition and schema.
-func formKind(slug string) (forms.Kind, *schema.Field, error) {
+// formKind resolves a route's kind slug to its form definition and the
+// tree of its served form.
+func (s *Server) formKind(ctx context.Context, slug string) (forms.Kind, *schema.Field, error) {
 	k, ok := forms.Lookup(slug)
 	if !ok {
-		return forms.Kind{}, nil, fmt.Errorf("no settings kind %q", slug)
+		return forms.Kind{}, nil, fmt.Errorf("%w: %q", errNoSettingsKind, slug)
 	}
-	if root, ok := specSchemas.Load(slug); ok {
-		return k, root.(*schema.Field), nil
+	if v, ok := s.settingsForms.Load(slug); ok {
+		if f, _ := v.(servedForm); time.Since(f.at) < formTTL {
+			return k, f.root, nil
+		}
 	}
-	crd, err := crdbases.Load(k.Group, k.Kind)
+	if s.opts.Data == nil {
+		return k, nil, fmt.Errorf("the %s form: %w", k.Singular, actions.ErrNoWriter)
+	}
+	form, err := s.opts.Data.SettingsForms.GetSettingsForm(ctx, &pb.GetSettingsFormRequest{Kind: k.Message})
 	if err != nil {
-		return k, nil, err
+		return k, nil, fmt.Errorf("the %s form: %w", k.Singular, err)
 	}
-	spec := crdbases.SpecSchema(crd, k.Version)
-	if spec == nil {
-		return k, nil, fmt.Errorf("%s has no %s spec schema", k.Kind, k.Version)
-	}
-	root := schema.Walk(spec)
-	specSchemas.Store(slug, root)
+	root := schema.FromForm(form)
+	s.settingsForms.Store(slug, servedForm{root: root, at: time.Now()})
 	return k, root, nil
 }
 
-// pathNamespace reads a route's namespace segment: "" for the
-// cluster-scoped placeholder.
-func pathNamespace(r *http.Request) string {
-	ns := r.PathValue("namespace")
-	if ns == clusterScopedNamespace {
-		return ""
+// routeForm is formKind for a handler: false, and the answer written --
+// not found for no kind, the action error for no data service, the
+// failure for a form not served -- when there is none.
+func (s *Server) routeForm(w http.ResponseWriter, r *http.Request, slug string) (forms.Kind, *schema.Field, bool) {
+	k, root, err := s.formKind(r.Context(), slug)
+	switch {
+	case errors.Is(err, errNoSettingsKind):
+		notFound(w, r)
+		return k, nil, false
+	case errors.Is(err, actions.ErrNoWriter):
+		s.finishActionWith(w, r, err, "")
+		return k, nil, false
+	case err != nil:
+		serverError(w, r, "read the "+k.Singular+" form", err)
+		return k, nil, false
 	}
-	return ns
+	return k, root, true
+}
+
+// formNamespace is the namespace a form of k shows: the data service's
+// for a namespaced kind.
+func (s *Server) formNamespace(k forms.Kind) string {
+	if k.Namespaced {
+		return s.opts.Namespace
+	}
+	return ""
 }
 
 func formAction(k forms.Kind, namespace, name string) (action, deleteAction string) {
@@ -124,30 +135,31 @@ func formAction(k forms.Kind, namespace, name string) (action, deleteAction stri
 	return fmt.Sprintf("/settings/edit/%s/%s/%s", k.Slug, ns, name), fmt.Sprintf("/settings/delete/%s/%s/%s", k.Slug, ns, name)
 }
 
-// getConfigSpec reads one object through Options.Reader as the spec map
-// the form and the merge patch work on.
-func (s *Server) getConfigSpec(ctx context.Context, k forms.Kind, namespace, name string) (map[string]any, error) {
-	if s.opts.Reader == nil {
-		return nil, apierrors.NewNotFound(k.GroupVersionKind().GroupVersion().WithResource(k.Resource).GroupResource(), name)
-	}
-	obj := configConstructors[k.Slug]()
-	if err := s.opts.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, obj); err != nil {
-		return nil, err
-	}
-	u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+// getConfigSpec reads the kind's one named name as the spec the form and
+// its diff work on: its message, by the form's tree.
+func (s *Server) getConfigSpec(ctx context.Context, k forms.Kind, root *schema.Field, name string) (map[string]any, error) {
+	m, err := s.opts.Actions.GetConfig(ctx, k.ConfigKind, name)
 	if err != nil {
 		return nil, err
 	}
-	spec, _ := u["spec"].(map[string]any)
-	if spec == nil {
-		spec = map[string]any{}
-	}
-	return spec, nil
+	return schema.ToSpec(root, m.ProtoReflect()), nil
 }
 
-// choices lists the live objects the kind's reference fields choose from.
+// configMessage is spec as the kind's message, by the form's tree.
+func (s *Server) configMessage(k forms.Kind, root *schema.Field, spec map[string]any) (proto.Message, error) {
+	m := s.opts.Actions.NewConfig(k.ConfigKind)
+	if m == nil {
+		return nil, actions.ErrNoWriter
+	}
+	if err := schema.FromSpec(root, spec, m.ProtoReflect()); err != nil {
+		return nil, fmt.Errorf("%w: %w", actions.ErrInvalid, err)
+	}
+	return m, nil
+}
+
+// choices lists the objects the kind's reference fields choose from.
 func (s *Server) choices(ctx context.Context, k forms.Kind) forms.Choices {
-	if s.opts.Reader == nil || len(k.Refs) == 0 {
+	if s.opts.Data == nil || len(k.Refs) == 0 {
 		return nil
 	}
 	out := forms.Choices{}
@@ -162,69 +174,49 @@ func (s *Server) choices(ctx context.Context, k forms.Kind) forms.Choices {
 
 func (s *Server) listChoices(ctx context.Context, ref forms.Ref) []forms.Option {
 	var opts []forms.Option
-	names := func(items []string) {
-		for _, n := range items {
-			opts = append(opts, forms.Option{Value: n, Label: n})
-		}
-	}
-	// An option's Class is what a kind's RefOptions rule offers it by: a
-	// profile's media kind, a client's protocol, a root folder's kind.
+	name := func(id string) { opts = append(opts, forms.Option{Value: id, Label: id}) }
+	// An option's Class is what a kind's RefOptions rule offers it by, in
+	// the settings' own words: a profile's media kind, a client's protocol,
+	// a root folder's kind.
 	switch ref {
 	case forms.RefQualityProfiles:
-		for _, qp := range s.listQualityProfiles(ctx) {
-			opts = append(opts, forms.Option{Value: qp.Name, Label: qp.Name, Class: string(qp.Spec.MediaKind)})
+		for _, qp := range s.qualityProfiles(ctx) {
+			opts = append(opts, forms.Option{Value: qp.GetId(), Label: qp.GetId(), Class: camel(qp.GetMediaKind())})
 		}
 	case forms.RefTranscodeProfiles:
 		for _, tp := range s.listTranscodeProfiles(ctx) {
-			names([]string{tp.Name})
+			name(tp.GetId())
 		}
 	case forms.RefSubtitleProfiles:
 		for _, sp := range s.listSubtitleProfiles(ctx) {
-			names([]string{sp.Name})
+			name(sp.GetId())
 		}
 	case forms.RefDownloadClients:
-		clients := s.downloadClients(ctx)
-		for _, dc := range clients {
-			opts = append(opts, forms.Option{Value: dc.Name, Label: dc.Name + " (" + string(dc.Spec.Protocol) + ")", Class: string(dc.Spec.Protocol)})
+		for _, dc := range s.listDownloadClients(ctx) {
+			protocol := camel(dc.GetProtocol())
+			opts = append(opts, forms.Option{Value: dc.GetId(), Label: dc.GetId() + " (" + protocol + ")", Class: protocol})
 		}
 	case forms.RefRootFolders:
-		var list catalogv1.RootFolderList
-		if err := s.opts.Reader.List(ctx, &list); err == nil {
-			for _, rf := range list.Items {
-				opts = append(opts, forms.Option{Value: rf.Name, Label: rf.Name + " (" + rf.Spec.Path + ")", Class: string(rf.Spec.Kind)})
-			}
+		for _, rf := range s.rootFoldersOf(ctx, pb.RootFolderKind_ROOT_FOLDER_KIND_UNSPECIFIED) {
+			opts = append(opts, forms.Option{Value: rf.GetId(), Label: rf.GetId() + " (" + rf.GetPath() + ")", Class: camel(rf.GetKind())})
 		}
 	case forms.RefDelayProfiles:
-		var list catalogv1.DelayProfileList
-		if err := s.opts.Reader.List(ctx, &list); err == nil {
-			for _, dp := range list.Items {
-				names([]string{dp.Name})
-			}
+		for _, dp := range s.listDelayProfiles(ctx) {
+			name(dp.GetId())
 		}
 	case forms.RefIndexerProxies:
-		var list indexv1.IndexerProxyList
-		if err := s.opts.Reader.List(ctx, &list); err == nil {
-			for _, p := range list.Items {
-				names([]string{p.Name})
-			}
+		for _, p := range s.listIndexerProxies(ctx) {
+			name(p.GetId())
 		}
 	case forms.RefIndexerDefinitions:
-		var list indexv1.IndexerDefinitionList
-		if err := s.opts.Reader.List(ctx, &list); err == nil {
-			for _, d := range list.Items {
-				id := d.Status.ID
-				if id == "" {
-					id = d.Name
-				}
-				label := d.Status.Name
-				if label == "" {
-					label = d.Name
-				}
-				if d.Status.Type != "" {
-					label += " (" + string(d.Status.Type) + ")"
-				}
-				opts = append(opts, forms.Option{Value: id, Label: label})
+		for _, d := range s.listIndexerDefinitions(ctx) {
+			st := d.GetState()
+			id := cmp.Or(st.GetId(), d.GetId())
+			label := cmp.Or(st.GetName(), d.GetId())
+			if t := camel(st.GetType()); t != "" {
+				label += " (" + t + ")"
 			}
+			opts = append(opts, forms.Option{Value: id, Label: label})
 		}
 	}
 	sort.Slice(opts, func(i, j int) bool { return strings.ToLower(opts[i].Label) < strings.ToLower(opts[j].Label) })
@@ -301,49 +293,60 @@ func (s *Server) renderForm(w http.ResponseWriter, r *http.Request, k forms.Kind
 
 // handleSettingsNew renders an empty form for the kind.
 func (s *Server) handleSettingsNew(w http.ResponseWriter, r *http.Request) {
-	k, root, err := formKind(r.PathValue("kind"))
-	if err != nil {
-		notFound(w, r)
+	k, root, ok := s.routeForm(w, r, r.PathValue("kind"))
+	if !ok {
 		return
 	}
-	ns := ""
-	if k.Namespaced {
-		ns = s.opts.Namespace
-	}
-	s.renderForm(w, r, k, root, forms.ModeNew, formSubmission{namespace: ns}, nil)
+	s.renderForm(w, r, k, root, forms.ModeNew, formSubmission{namespace: s.formNamespace(k)}, nil)
 }
 
-// handleSettingsEdit renders the form filled from the object.
-func (s *Server) handleSettingsEdit(w http.ResponseWriter, r *http.Request) {
-	k, root, err := formKind(r.PathValue("kind"))
+// editTarget is the name of the kind's one an edit, a definition or a
+// delete route names, and false -- the answer written -- for one the ui
+// cannot reach.
+func (s *Server) editTarget(w http.ResponseWriter, r *http.Request, k forms.Kind, namespace string) (string, bool) {
+	name, err := s.configName(k.ConfigKind, namespace, r.PathValue("name"))
 	if err != nil {
 		notFound(w, r)
+		return "", false
+	}
+	return name, true
+}
+
+// handleSettingsEdit renders the form filled from the kind's one.
+func (s *Server) handleSettingsEdit(w http.ResponseWriter, r *http.Request) {
+	k, root, ok := s.routeForm(w, r, r.PathValue("kind"))
+	if !ok {
 		return
 	}
-	ns, name := pathNamespace(r), r.PathValue("name")
-	spec, err := s.getConfigSpec(r.Context(), k, ns, name)
+	name, ok := s.editTarget(w, r, k, r.PathValue("namespace"))
+	if !ok {
+		return
+	}
+	spec, err := s.getConfigSpec(r.Context(), k, root, name)
 	if err != nil {
-		if apierrors.IsNotFound(err) {
+		if errors.Is(err, actions.ErrNotFound) {
 			notFound(w, r)
 			return
 		}
 		serverError(w, r, "read the "+k.Singular, err)
 		return
 	}
-	s.renderForm(w, r, k, root, forms.ModeEdit, formSubmission{namespace: ns, name: name, spec: spec}, nil)
+	s.renderForm(w, r, k, root, forms.ModeEdit, formSubmission{namespace: s.formNamespace(k), name: name, spec: spec}, nil)
 }
 
-// decodeSubmission turns the posted form into the object's coordinates
-// and spec: the schema types it, the overlay completes it.
-func decodeSubmission(r *http.Request, k forms.Kind, root *schema.Field, mode forms.Mode, pathNS, pathName string) (formSubmission, error) {
+// decodeSubmission turns the posted form into the object's name and spec:
+// the tree types it, the overlay completes it. A new one is the data
+// service's namespace's; a form that names another is refused.
+func (s *Server) decodeSubmission(r *http.Request, k forms.Kind, root *schema.Field, mode forms.Mode, name string) (formSubmission, error) {
 	if err := r.ParseForm(); err != nil {
 		return formSubmission{}, fmt.Errorf("%w: %w", actions.ErrInvalid, err)
 	}
-	sub := formSubmission{namespace: pathNS, name: pathName}
+	sub := formSubmission{namespace: s.formNamespace(k), name: name}
 	if mode == forms.ModeNew {
 		sub.name = strings.TrimSpace(r.PostForm.Get("__name"))
-		if k.Namespaced {
-			sub.namespace = strings.TrimSpace(r.PostForm.Get("__namespace"))
+		if ns := strings.TrimSpace(r.PostForm.Get("__namespace")); k.Namespaced && ns != "" && ns != sub.namespace {
+			sub.spec = map[string]any{}
+			return sub, fmt.Errorf("%w: settings are kept in namespace %s, not %s", actions.ErrInvalid, sub.namespace, ns)
 		}
 	}
 	spec, err := schema.Decode(root, r.PostForm)
@@ -367,34 +370,30 @@ const indexersSlug = "indexers"
 
 // definitionOf finds the Cardigann definition an Indexer spec names -- by
 // spec.definition (a definition's id, or an id it replaces) or by
-// spec.definitionRef (an IndexerDefinition's object name) -- and parses its
-// YAML. nil when none is named, none is found or the YAML does not load: the
-// form then draws the settings as a free table.
+// spec.definitionRef (an IndexerDefinition's name) -- and parses its
+// document, read whole from the data service. nil when none is named, none
+// is found or the document does not load: the form then draws the settings
+// as a free table.
 func (s *Server) definitionOf(ctx context.Context, id, ref string) (*cardigann.Definition, forms.DefinitionInfo) {
-	if s.opts.Reader == nil || (id == "" && ref == "") {
-		return nil, forms.DefinitionInfo{}
-	}
-	var list indexv1.IndexerDefinitionList
-	if err := s.opts.Reader.List(ctx, &list); err != nil {
-		logging.FromContext(ctx).Error("list indexer definitions", "err", err)
+	if s.opts.Data == nil || (id == "" && ref == "") {
 		return nil, forms.DefinitionInfo{}
 	}
 	// A definition's own id wins over an id another one replaces.
-	var found, replaced *indexv1.IndexerDefinition
-	for i := range list.Items {
-		d := &list.Items[i]
+	var found, replaced *pb.IndexerDefinition
+	for _, d := range s.listIndexerDefinitions(ctx) {
+		st := d.GetState()
 		if id == "" {
-			if d.Name == ref {
+			if d.GetId() == ref {
 				found = d
 				break
 			}
 			continue
 		}
-		if d.Status.ID == id || (d.Status.ID == "" && d.Name == id) {
+		if st.GetId() == id || (st.GetId() == "" && d.GetId() == id) {
 			found = d
 			break
 		}
-		if replaced == nil && slices.Contains(d.Status.Replaces, id) {
+		if replaced == nil && slices.Contains(st.GetReplaces(), id) {
 			replaced = d
 		}
 	}
@@ -404,12 +403,19 @@ func (s *Server) definitionOf(ctx context.Context, id, ref string) (*cardigann.D
 	if found == nil {
 		return nil, forms.DefinitionInfo{}
 	}
-	def, err := cardigann.Load([]byte(found.Spec.YAML))
+	// A list may carry definitions without their documents; one is read
+	// whole.
+	whole, err := s.opts.Data.IndexerDefinitions.GetIndexerDefinition(ctx, &pb.GetIndexerDefinitionRequest{Id: found.GetId()})
 	if err != nil {
-		logging.FromContext(ctx).Warn("indexer definition does not load", "definition", found.Name, "err", err)
+		logging.FromContext(ctx).Error("read indexer definition", "definition", found.GetId(), "err", err)
 		return nil, forms.DefinitionInfo{}
 	}
-	info := forms.DefinitionInfo{Protocol: string(found.Status.Protocol), Privacy: string(found.Status.Type)}
+	def, err := cardigann.Load([]byte(whole.GetYaml()))
+	if err != nil {
+		logging.FromContext(ctx).Warn("indexer definition does not load", "definition", found.GetId(), "err", err)
+		return nil, forms.DefinitionInfo{}
+	}
+	info := forms.DefinitionInfo{Protocol: camel(found.GetState().GetProtocol()), Privacy: camel(found.GetState().GetType())}
 	if info.Protocol == "" {
 		info.Protocol = "torrent" // every Cardigann definition is a torrent site's
 	}
@@ -463,15 +469,14 @@ func withMissingNote(controls []forms.Control, id string, def *cardigann.Definit
 // which the page swaps in (forms.Dynamic). An existing indexer's stored
 // settings fill the fields the new definition also declares.
 func (s *Server) handleSettingsDefinition(w http.ResponseWriter, r *http.Request) {
-	k, _, err := formKind(indexersSlug)
-	if err != nil {
-		notFound(w, r)
+	k, root, ok := s.routeForm(w, r, indexersSlug)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
 	settings := map[string]string{}
-	if name := strings.TrimSpace(q.Get("__name")); name != "" {
-		if spec, err := s.getConfigSpec(r.Context(), k, strings.TrimSpace(q.Get("__namespace")), name); err == nil {
+	if name, err := s.configName(k.ConfigKind, strings.TrimSpace(q.Get("__namespace")), strings.TrimSpace(q.Get("__name"))); err == nil {
+		if spec, err := s.getConfigSpec(r.Context(), k, root, name); err == nil {
 			settings = specSettings(spec)
 		}
 	}
@@ -557,12 +562,12 @@ func planSecrets(k forms.Kind, values url.Values, spec map[string]any, name stri
 	return out
 }
 
-// writeSecrets stores each planned Secret in namespace. Nothing is read
-// back, and a Secret the UI did not create is refused
+// writeSecrets stores each planned Secret, beside the settings. Nothing is
+// read back, and a Secret the ui did not create is refused
 // (actions.ErrSecretNotFromUI).
-func (s *Server) writeSecrets(ctx context.Context, namespace string, writes []secretWrite) error {
+func (s *Server) writeSecrets(ctx context.Context, writes []secretWrite) error {
 	for _, sw := range writes {
-		if err := s.opts.Actions.WriteSecret(ctx, namespace, sw.name, sw.data); err != nil {
+		if err := s.opts.Actions.WriteSecret(ctx, sw.name, sw.data); err != nil {
 			return err
 		}
 	}
@@ -730,64 +735,67 @@ func returnPath(r *http.Request) string {
 	return v
 }
 
-// handleSettingsCreate creates the object from the form.
+// handleSettingsCreate creates the kind's one from the form.
 func (s *Server) handleSettingsCreate(w http.ResponseWriter, r *http.Request) {
-	k, root, err := formKind(r.PathValue("kind"))
-	if err != nil {
-		notFound(w, r)
+	k, root, ok := s.routeForm(w, r, r.PathValue("kind"))
+	if !ok {
 		return
 	}
-	sub, err := decodeSubmission(r, k, root, forms.ModeNew, "", "")
+	ctx := r.Context()
+	sub, err := s.decodeSubmission(r, k, root, forms.ModeNew, "")
 	if err != nil {
 		s.renderForm(w, r, k, root, forms.ModeNew, sub, err)
 		return
 	}
-	s.pruneDefaults(r.Context(), k, sub.spec)
+	s.pruneDefaults(ctx, k, sub.spec)
 	// Secrets are written before the object, so its controller's first
 	// reconcile finds them (they read a Secret by name, with no watch), but
-	// only once a dry run of the create has passed: a create the apiserver
-	// refuses -- above all a name already taken -- must not first rewrite
-	// the credentials the existing object uses. Only a create that loses a
-	// race after its dry run can leave Secrets written, and only Secrets
-	// the UI made.
+	// only once the service has checked the create: a create it refuses --
+	// above all a name already taken -- must not first rewrite the
+	// credentials the existing one uses. Only a create that loses a race
+	// after its check can leave Secrets written, and only Secrets the ui
+	// made.
 	writes := planSecrets(k, r.PostForm, sub.spec, sub.name)
-	if len(writes) > 0 {
-		if err := s.opts.Actions.CheckCreateConfig(r.Context(), k.ConfigKind, sub.namespace, sub.name, sub.spec); err != nil {
-			s.renderForm(w, r, k, root, forms.ModeNew, sub, err)
-			return
-		}
+	m, err := s.configMessage(k, root, sub.spec)
+	if err == nil && len(writes) > 0 {
+		err = s.opts.Actions.CreateConfig(ctx, k.ConfigKind, sub.name, m, true)
 	}
-	if err := s.writeSecrets(r.Context(), sub.namespace, writes); err != nil {
-		s.renderForm(w, r, k, root, forms.ModeNew, sub, err)
-		return
+	if err == nil {
+		err = s.writeSecrets(ctx, writes)
 	}
-	if _, err := s.opts.Actions.CreateConfig(r.Context(), k.ConfigKind, sub.namespace, sub.name, sub.spec); err != nil {
+	if err == nil {
+		err = s.opts.Actions.CreateConfig(ctx, k.ConfigKind, sub.name, m, false)
+	}
+	if err != nil {
 		s.renderForm(w, r, k, root, forms.ModeNew, sub, err)
 		return
 	}
 	s.finishSettings(w, r, nil, savedTitle(k, sub.name, "created"))
 }
 
-// handleSettingsUpdate patches the object with what the form changed: the
-// merge patch of the stored spec to the decoded one, hidden subtrees kept
-// as they were.
+// handleSettingsUpdate sends what the form changed: the stored settings
+// to the decoded ones, hidden subtrees kept as they were, as the kind's
+// message and the mask of the settings that differ.
 func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
-	k, root, err := formKind(r.PathValue("kind"))
-	if err != nil {
-		notFound(w, r)
+	k, root, ok := s.routeForm(w, r, r.PathValue("kind"))
+	if !ok {
 		return
 	}
-	ns, name := pathNamespace(r), r.PathValue("name")
-	old, err := s.getConfigSpec(r.Context(), k, ns, name)
+	name, ok := s.editTarget(w, r, k, r.PathValue("namespace"))
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	old, err := s.getConfigSpec(ctx, k, root, name)
 	if err != nil {
-		if apierrors.IsNotFound(err) {
+		if errors.Is(err, actions.ErrNotFound) {
 			notFound(w, r)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, r, "read the "+k.Singular, err)
 		return
 	}
-	sub, err := decodeSubmission(r, k, root, forms.ModeEdit, ns, name)
+	sub, err := s.decodeSubmission(r, k, root, forms.ModeEdit, name)
 	if err != nil {
 		s.renderForm(w, r, k, root, forms.ModeEdit, sub, err)
 		return
@@ -797,32 +805,32 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 			setPath(sub.spec, h, v)
 		}
 	}
-	s.pruneDefaults(r.Context(), k, sub.spec)
-	// As for a create: the update's dry run passes before any Secret is
-	// written, so an edit the apiserver refuses changes no credential.
+	s.pruneDefaults(ctx, k, sub.spec)
+	// As for a create: the service checks the update before any Secret is
+	// written, so an edit it refuses changes no credential.
 	writes := planSecrets(k, r.PostForm, sub.spec, name)
-	patch := schema.Diff(old, sub.spec)
-	if len(writes) > 0 {
-		if err := s.opts.Actions.CheckUpdateConfig(r.Context(), k.ConfigKind, ns, name, patch); err != nil {
-			s.renderForm(w, r, k, root, forms.ModeEdit, sub, err)
-			return
-		}
+	mask := schema.Mask(root, schema.Diff(old, sub.spec))
+	m, err := s.configMessage(k, root, sub.spec)
+	if err == nil && len(writes) > 0 {
+		err = s.opts.Actions.UpdateConfig(ctx, k.ConfigKind, name, m, mask, true)
 	}
-	if err := s.writeSecrets(r.Context(), ns, writes); err != nil {
-		s.renderForm(w, r, k, root, forms.ModeEdit, sub, err)
-		return
+	if err == nil {
+		err = s.writeSecrets(ctx, writes)
 	}
-	if _, err := s.opts.Actions.UpdateConfig(r.Context(), k.ConfigKind, ns, name, patch); err != nil {
+	if err == nil {
+		err = s.opts.Actions.UpdateConfig(ctx, k.ConfigKind, name, m, mask, false)
+	}
+	if err != nil {
 		s.renderForm(w, r, k, root, forms.ModeEdit, sub, err)
 		return
 	}
 	s.finishSettings(w, r, nil, savedTitle(k, name, "saved"))
 }
 
-// handleSettingsDelete deletes the object.
+// handleSettingsDelete deletes the kind's one.
 func (s *Server) handleSettingsDelete(w http.ResponseWriter, r *http.Request) {
-	k, _, err := formKind(r.PathValue("kind"))
-	if err != nil {
+	k, ok := forms.Lookup(r.PathValue("kind"))
+	if !ok {
 		notFound(w, r)
 		return
 	}
@@ -830,6 +838,9 @@ func (s *Server) handleSettingsDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	err = s.opts.Actions.DeleteConfig(r.Context(), k.ConfigKind, pathNamespace(r), r.PathValue("name"))
+	name, err := s.configName(k.ConfigKind, r.PathValue("namespace"), r.PathValue("name"))
+	if err == nil {
+		err = s.opts.Actions.DeleteConfig(r.Context(), k.ConfigKind, name)
+	}
 	s.finishSettings(w, r, err, savedTitle(k, r.PathValue("name"), "deleted"))
 }

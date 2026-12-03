@@ -68,11 +68,11 @@ func (s rootFolderService) ListRootFolders(ctx context.Context, req *pb.ListRoot
 }
 
 func (s rootFolderService) CreateRootFolder(ctx context.Context, req *pb.CreateRootFolderRequest) (*pb.RootFolder, error) {
-	return rootFolders.create(ctx, s.Server, req.GetRootFolder())
+	return rootFolders.createChecked(ctx, s.Server, req.GetRootFolder(), req.GetValidateOnly())
 }
 
 func (s rootFolderService) UpdateRootFolder(ctx context.Context, req *pb.UpdateRootFolderRequest) (*pb.RootFolder, error) {
-	return rootFolders.update(ctx, s.Server, req.GetRootFolder(), req.GetUpdateMask().GetPaths())
+	return rootFolders.updateChecked(ctx, s.Server, req.GetRootFolder(), req.GetUpdateMask().GetPaths(), req.GetValidateOnly())
 }
 
 func (s rootFolderService) DeleteRootFolder(ctx context.Context, req *pb.DeleteRootFolderRequest) (*pb.DeleteRootFolderResponse, error) {

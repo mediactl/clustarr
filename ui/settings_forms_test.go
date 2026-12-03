@@ -38,6 +38,7 @@ import (
 	commonv1alpha1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	downloadv1 "github.com/mediactl/clustarr/api/download/v1alpha1"
 	indexv1 "github.com/mediactl/clustarr/api/index/v1alpha1"
+	transcodev1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
 )
@@ -436,4 +437,93 @@ func TestSettingsFormIsADialog(t *testing.T) {
 	require.Equal(t, "#action-status", rec.Header().Get("HX-Retarget"))
 	require.JSONEq(t, `{"modal-close":true,"page-changed":true,"config-saved":true}`, rec.Header().Get("HX-Trigger"))
 	require.Contains(t, rec.Body.String(), "Download client qbit created")
+}
+
+// The data service keeps the settings of one namespace: a route naming
+// another reaches nothing -- an edit, a save and a delete are not found,
+// and the object there is untouched -- a new one is refused one in another,
+// and a cluster-scoped kind is named under none.
+func TestSettingsFormsReachOnlyTheDataServicesNamespace(t *testing.T) {
+	elsewhere := usenetClient()
+	elsewhere.Namespace = "other"
+	hd := &catalogv1.QualityProfile{ObjectMeta: metav1.ObjectMeta{Name: "hd"}, Spec: catalogv1.QualityProfileSpec{
+		MediaKind: catalogv1.ProfileMediaKindVideo, Tiers: []catalogv1.Tier{{Name: "hd", Qualities: []string{"WEBDL-1080p"}}}, Cutoff: "hd",
+	}}
+	srv, c := settingsServer(t, usenetClient(), elsewhere, hd)
+
+	require.Equal(t, http.StatusOK, get(t, srv, "/settings/edit/downloadclients/media/eweka").Code)
+	require.Equal(t, http.StatusNotFound, get(t, srv, "/settings/edit/downloadclients/other/eweka").Code)
+	require.Equal(t, http.StatusNotFound, post(t, srv, "/settings/edit/downloadclients/other/eweka", url.Values{"protocol": {"usenet"}, "priority": {"9"}}).Code)
+	require.Equal(t, http.StatusNotFound, post(t, srv, "/settings/delete/downloadclients/other/eweka", nil).Code)
+	var dc downloadv1.DownloadClient
+	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: "other", Name: "eweka"}, &dc))
+	require.Equal(t, elsewhere.Spec, dc.Spec, "the other namespace's client is untouched")
+
+	rec := post(t, srv, "/settings/new/downloadclients", url.Values{"__name": {"qbit"}, "__namespace": {"other"}, "protocol": {"torrent"}})
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Contains(t, rec.Body.String(), "namespace media")
+	for _, ns := range []string{"media", "other"} {
+		require.Error(t, c.Get(t.Context(), types.NamespacedName{Namespace: ns, Name: "qbit"}, &dc), "nothing is made in %s", ns)
+	}
+
+	require.Equal(t, http.StatusOK, get(t, srv, "/settings/edit/qualityprofiles/-/hd").Code)
+	require.Equal(t, http.StatusNotFound, get(t, srv, "/settings/edit/qualityprofiles/media/hd").Code, "a cluster-scoped kind is in no namespace")
+}
+
+// A reference's choices carry what the kind's rules offer them by, in the
+// settings' own words: an import list offers a video profile to the movie
+// and series kinds and a music root folder to albums.
+func TestReferenceChoicesCarryTheirClassesInTheSettingsWords(t *testing.T) {
+	hd := &catalogv1.QualityProfile{ObjectMeta: metav1.ObjectMeta{Name: "hd"}, Spec: catalogv1.QualityProfileSpec{
+		MediaKind: catalogv1.ProfileMediaKindVideo, Tiers: []catalogv1.Tier{{Name: "hd", Qualities: []string{"WEBDL-1080p"}}}, Cutoff: "hd",
+	}}
+	music := &catalogv1.RootFolder{ObjectMeta: metav1.ObjectMeta{Name: "music", Namespace: "media"}, Spec: catalogv1.RootFolderSpec{
+		Path: "/data/media/music", Kind: catalogv1.RootFolderKindMusic,
+	}}
+	srv, _ := settingsServer(t, hd, music)
+	rec := get(t, srv, "/settings/new/importlists")
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	requireTag(t, body, `data-slot="select-item" data-templ-value="hd"`, `data-option-when="kinds=movie|series"`)
+	requireTag(t, body, `data-slot="select-item" data-templ-value="music"`, `data-option-when="kinds=album"`)
+}
+
+// A definition is offered by its own id and name, not its object's, and
+// found by an id it replaces; its class is said as the settings say it.
+func TestADefinitionIsFoundByItsIdsAndSaidByItsName(t *testing.T) {
+	obj, def := bundled1337x(t)
+	obj.Name = "mirror-object"
+	obj.Status.Name = "1337x Mirror"
+	obj.Status.Type = indexv1.DefinitionTypeSemiPrivate
+	obj.Status.Replaces = []string{"leetx"}
+	srv, _ := settingsServer(t, obj)
+
+	body := get(t, srv, "/settings/new/indexers").Body.String()
+	requireTag(t, body, `data-slot="select-item" data-templ-value="1337x"`, `role="option"`)
+	require.NotContains(t, body, `data-templ-value="mirror-object"`, "offered by its id, not its object's name")
+	require.Contains(t, body, "1337x Mirror (semiPrivate)")
+
+	rec := get(t, srv, "/settings/indexer-definition?definition=leetx")
+	require.Equal(t, http.StatusOK, rec.Code)
+	section := rec.Body.String()
+	require.NotContains(t, section, "No definition leetx", "an id the definition replaces finds it")
+	require.Contains(t, section, def.Name)
+	require.Contains(t, section, "Semi-private torrent indexer")
+}
+
+// An edit keeps the settings its form does not draw: a hidden one is sent
+// as it was stored, never cleared for being absent from the form.
+func TestAnEditKeepsTheSettingsItsFormHides(t *testing.T) {
+	tp := &transcodev1.TranscodeProfile{ObjectMeta: metav1.ObjectMeta{Name: "hevc"}, Spec: transcodev1.TranscodeProfileSpec{
+		Priority: 50, TTLSecondsAfterFinished: 600,
+		GPU: &transcodev1.GPUSpec{Count: 1, NodeSelector: map[string]string{"gpu": "intel"}},
+	}}
+	srv, c := settingsServer(t, tp)
+	rec := post(t, srv, "/settings/edit/transcodeprofiles/-/hevc", url.Values{"priority": {"10"}, "gpu.count": {"1"}})
+	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+	var got transcodev1.TranscodeProfile
+	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Name: "hevc"}, &got))
+	require.EqualValues(t, 10, got.Spec.Priority)
+	require.EqualValues(t, 600, got.Spec.TTLSecondsAfterFinished, "a hidden setting is kept")
+	require.Equal(t, map[string]string{"gpu": "intel"}, got.Spec.GPU.NodeSelector, "a hidden part of an object is kept")
 }

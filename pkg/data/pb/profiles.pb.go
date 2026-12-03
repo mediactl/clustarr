@@ -3460,8 +3460,11 @@ type CreateQualityProfileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// quality_profile carries its id and its settings; its state is ignored.
 	QualityProfile *QualityProfile `protobuf:"bytes,1,opt,name=quality_profile,json=qualityProfile,proto3" json:"quality_profile,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateQualityProfileRequest) Reset() {
@@ -3501,6 +3504,13 @@ func (x *CreateQualityProfileRequest) GetQualityProfile() *QualityProfile {
 	return nil
 }
 
+func (x *CreateQualityProfileRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
+}
+
 type UpdateQualityProfileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// quality_profile names it by its id and carries its settings: a setting left out
@@ -3510,7 +3520,10 @@ type UpdateQualityProfileRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3557,6 +3570,13 @@ func (x *UpdateQualityProfileRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateQualityProfileRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteQualityProfileRequest struct {
@@ -4122,8 +4142,11 @@ type CreateTranscodeProfileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// transcode_profile carries its id and its settings; its state is ignored.
 	TranscodeProfile *TranscodeProfile `protobuf:"bytes,1,opt,name=transcode_profile,json=transcodeProfile,proto3" json:"transcode_profile,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateTranscodeProfileRequest) Reset() {
@@ -4163,6 +4186,13 @@ func (x *CreateTranscodeProfileRequest) GetTranscodeProfile() *TranscodeProfile 
 	return nil
 }
 
+func (x *CreateTranscodeProfileRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
+}
+
 type UpdateTranscodeProfileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// transcode_profile names it by its id and carries its settings: a setting left out
@@ -4172,7 +4202,10 @@ type UpdateTranscodeProfileRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4219,6 +4252,13 @@ func (x *UpdateTranscodeProfileRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateTranscodeProfileRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteTranscodeProfileRequest struct {
@@ -4453,8 +4493,11 @@ type CreateSubtitleProfileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// subtitle_profile carries its id and its settings; its state is ignored.
 	SubtitleProfile *SubtitleProfile `protobuf:"bytes,1,opt,name=subtitle_profile,json=subtitleProfile,proto3" json:"subtitle_profile,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,2,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateSubtitleProfileRequest) Reset() {
@@ -4494,6 +4537,13 @@ func (x *CreateSubtitleProfileRequest) GetSubtitleProfile() *SubtitleProfile {
 	return nil
 }
 
+func (x *CreateSubtitleProfileRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
+}
+
 type UpdateSubtitleProfileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// subtitle_profile names it by its id and carries its settings: a setting left out
@@ -4503,7 +4553,10 @@ type UpdateSubtitleProfileRequest struct {
 	// fields, a part of one that is a message by a dotted path
 	// ("naming.dialect"), the rest of it kept; empty replaces every
 	// setting.
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// validate_only checks the write as the apiserver would make it and
+	// stores nothing.
+	ValidateOnly  bool `protobuf:"varint,3,opt,name=validate_only,json=validateOnly,proto3" json:"validate_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4550,6 +4603,13 @@ func (x *UpdateSubtitleProfileRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 		return x.UpdateMask
 	}
 	return nil
+}
+
+func (x *UpdateSubtitleProfileRequest) GetValidateOnly() bool {
+	if x != nil {
+		return x.ValidateOnly
+	}
+	return false
 }
 
 type DeleteSubtitleProfileRequest struct {
@@ -5250,13 +5310,15 @@ const file_clustarr_v1_profiles_proto_rawDesc = "" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\"\x8d\x01\n" +
 	"\x1bListQualityProfilesResponse\x12F\n" +
 	"\x10quality_profiles\x18\x01 \x03(\v2\x1b.clustarr.v1.QualityProfileR\x0fqualityProfiles\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"c\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x88\x01\n" +
 	"\x1bCreateQualityProfileRequest\x12D\n" +
-	"\x0fquality_profile\x18\x01 \x01(\v2\x1b.clustarr.v1.QualityProfileR\x0equalityProfile\"\xa0\x01\n" +
+	"\x0fquality_profile\x18\x01 \x01(\v2\x1b.clustarr.v1.QualityProfileR\x0equalityProfile\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"\xc5\x01\n" +
 	"\x1bUpdateQualityProfileRequest\x12D\n" +
 	"\x0fquality_profile\x18\x01 \x01(\v2\x1b.clustarr.v1.QualityProfileR\x0equalityProfile\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"-\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\"-\n" +
 	"\x1bDeleteQualityProfileRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1e\n" +
 	"\x1cDeleteQualityProfileResponse\"(\n" +
@@ -5286,13 +5348,15 @@ const file_clustarr_v1_profiles_proto_rawDesc = "" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\"\x95\x01\n" +
 	"\x1dListTranscodeProfilesResponse\x12L\n" +
 	"\x12transcode_profiles\x18\x01 \x03(\v2\x1d.clustarr.v1.TranscodeProfileR\x11transcodeProfiles\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"k\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x90\x01\n" +
 	"\x1dCreateTranscodeProfileRequest\x12J\n" +
-	"\x11transcode_profile\x18\x01 \x01(\v2\x1d.clustarr.v1.TranscodeProfileR\x10transcodeProfile\"\xa8\x01\n" +
+	"\x11transcode_profile\x18\x01 \x01(\v2\x1d.clustarr.v1.TranscodeProfileR\x10transcodeProfile\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"\xcd\x01\n" +
 	"\x1dUpdateTranscodeProfileRequest\x12J\n" +
 	"\x11transcode_profile\x18\x01 \x01(\v2\x1d.clustarr.v1.TranscodeProfileR\x10transcodeProfile\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"/\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\"/\n" +
 	"\x1dDeleteTranscodeProfileRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\" \n" +
 	"\x1eDeleteTranscodeProfileResponse\"+\n" +
@@ -5304,13 +5368,15 @@ const file_clustarr_v1_profiles_proto_rawDesc = "" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\"\x91\x01\n" +
 	"\x1cListSubtitleProfilesResponse\x12I\n" +
 	"\x11subtitle_profiles\x18\x01 \x03(\v2\x1c.clustarr.v1.SubtitleProfileR\x10subtitleProfiles\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"g\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x8c\x01\n" +
 	"\x1cCreateSubtitleProfileRequest\x12G\n" +
-	"\x10subtitle_profile\x18\x01 \x01(\v2\x1c.clustarr.v1.SubtitleProfileR\x0fsubtitleProfile\"\xa4\x01\n" +
+	"\x10subtitle_profile\x18\x01 \x01(\v2\x1c.clustarr.v1.SubtitleProfileR\x0fsubtitleProfile\x12#\n" +
+	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"\xc9\x01\n" +
 	"\x1cUpdateSubtitleProfileRequest\x12G\n" +
 	"\x10subtitle_profile\x18\x01 \x01(\v2\x1c.clustarr.v1.SubtitleProfileR\x0fsubtitleProfile\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\".\n" +
+	"updateMask\x12#\n" +
+	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\".\n" +
 	"\x1cDeleteSubtitleProfileRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1f\n" +
 	"\x1dDeleteSubtitleProfileResponse\"*\n" +
