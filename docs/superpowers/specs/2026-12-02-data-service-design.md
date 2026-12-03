@@ -485,9 +485,22 @@ refused a name the apiserver would refuse. No file under `ui/` calls a client's
 `Create`, `Patch` or `Delete` any more (`TestUINeverWrites` bans them everywhere). 46
 files are left on the ratchet. Left, in the order they depend on each other:
 
-- the projection (library, activity, dashboard): it is built from lists of custom
-  resources on a loop, and needs list-and-watch over the service or aggregate calls
-  the service does not have (§6 item 4);
+- the projection (library, activity, dashboard). **Decided 2026-12-02: list-and-watch
+  in the ui**, not aggregate calls in the manager: the owner's ruling of that day keeps
+  the manager's CPU for reconciling (500m stands, heavy work moves out), and the
+  projection is a whole-catalogue computation every few seconds. `ui/mirror` (built,
+  48635c17) holds the service's messages of the kinds the pages read -- listed once
+  after the watch is in place, then followed by `EventService.Watch`, re-listed where
+  no watch can be had -- and the projection computes from it. The manager lists once
+  per ui start and streams the changes. The order: the stage logic (`pkg/pipeline`,
+  which only the ui uses) ported into `ui/projection` over messages, with what it needs
+  added to them (a condition's observed generation and an item's generation, for
+  "metadata synced"); the library cards (`describeLibraryItem`) over each kind's
+  message, `LibraryItem.Ref` a plain namespace and name, `Ratings` the messages'; the
+  related index, the download rows (`DownloadRow.Entry` the message's entry), activity,
+  the dashboard, the import lists and the unmatched files over the mirror; the round
+  driven by the mirror's changes; then the views and handlers, and `pkg/pipeline`
+  deleted;
 - the Plex provider (`ui/plex`), `ui/views`' remaining types, `ui/actions`' last
   families, and the wiring.
 
