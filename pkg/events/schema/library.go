@@ -57,3 +57,32 @@ type LibraryChange struct {
 
 // Schema returns the Clustarr-Schema header value.
 func (LibraryChange) Schema() string { return "library.Change.v1" }
+
+// LibraryEvent is a typed column of a library object that moved, relayed by
+// the manager's leader from the library store's event outbox (library.event,
+// pkg/library/typed_events.go) to events.StreamLibrary on
+// events.LibraryEventSubject(Kind, Event). Where a LibraryChange says an
+// object changed, an event says which watched field moved and from what to
+// what, so a consumer that acts on one transition (a notification, an
+// automation) does not read every change to find it. Like a change it is a
+// signal about one write: it carries the two values of the column, never the
+// object.
+type LibraryEvent struct {
+	// Kind is the library kind.
+	Kind string `json:"kind"`
+	// Ref is the object.
+	Ref Ref `json:"ref"`
+	// Event is the registry's name for the column, lowercase kebab-case
+	// ("transcode-phase", "has-file").
+	Event string `json:"event"`
+	// Old and New are the column's value before and after the write as text
+	// ("Failed", "true"); empty when it had none (or has none now).
+	Old string `json:"old,omitempty"`
+	New string `json:"new,omitempty"`
+	// Version is the kind's feed sequence of the write: the object's
+	// resourceVersion after it.
+	Version int64 `json:"version"`
+}
+
+// Schema returns the Clustarr-Schema header value.
+func (LibraryEvent) Schema() string { return "library.Event.v1" }

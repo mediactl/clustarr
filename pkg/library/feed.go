@@ -181,6 +181,12 @@ WITH gone AS (
 UPDATE library.head h SET floor = top.seq FROM top WHERE h.kind = top.kind AND h.floor < top.seq`, keep.Seconds()); err != nil {
 		return fmt.Errorf("library: trim the feed: %w", err)
 	}
+	// The event outbox goes by the same rule. It has no floor: an event
+	// is a notice, not state, and a relay away longer than the retention
+	// has missed the notices of that time (librelay says so).
+	if _, err := tx.ExecContext(ctx, `DELETE FROM library.event WHERE at < now() - make_interval(secs => $1)`, keep.Seconds()); err != nil {
+		return fmt.Errorf("library: trim the event outbox: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("library: trim the feed: %w", err)
 	}
@@ -280,6 +286,9 @@ func (s *Store) listenOnce(ctx context.Context, connected func()) error {
 	if _, err := conn.Exec(ctx, `LISTEN library`); err != nil {
 		return err
 	}
+	if _, err := conn.Exec(ctx, `LISTEN library_event`); err != nil {
+		return err
+	}
 	connected()
 	// A write may have committed between the last connection and this one.
 	s.notify.wake("")
@@ -287,6 +296,10 @@ func (s *Store) listenOnce(ctx context.Context, connected func()) error {
 		n, err := conn.WaitForNotification(ctx)
 		if err != nil {
 			return err
+		}
+		if n.Channel == "library_event" {
+			s.notify.wake(eventWakeKey(n.Payload))
+			continue
 		}
 		s.notify.wake(n.Payload)
 	}

@@ -33,6 +33,7 @@ func Payloads() []schema.Payload {
 	return []schema.Payload{
 		schema.ItemEvent{},
 		schema.LibraryChange{},
+		schema.LibraryEvent{},
 		schema.ReleaseEvent{},
 		schema.MediaFileEvent{},
 		schema.ImportListSynced{},

@@ -49,6 +49,26 @@ func LibrarySubject(kind string) string {
 	return "clustarr.library." + tok(strings.ToLower(kind))
 }
 
+// FilterLibraryEvents is every kind's event subjects,
+// clustarr.library.<kind>.<event>: four tokens, which a kind's change
+// subject (three) never matches.
+const FilterLibraryEvents = "clustarr.library.*.*"
+
+// LibraryEventSubject is the subject of one watched column of a kind
+// (events are named in the library registry, pkg/library/typed.go):
+// clustarr.library.<kind>.<event>, both lowercased tokens.
+func LibraryEventSubject(kind, event string) string {
+	return LibrarySubject(kind) + "." + tok(strings.ToLower(event))
+}
+
+// MsgIDForLibraryEvent is a relayed event's Msg-Id,
+// "library/<kind>/event/<seq>": the outbox's sequence is unique, and within
+// a kind it is commit order, so a republish after a restart is absorbed in
+// the duplicate window.
+func MsgIDForLibraryEvent(kind string, seq int64) string {
+	return "library/" + kind + "/event/" + strconv.FormatInt(seq, 10)
+}
+
 // MsgIDForLibraryChange is a relayed change's Msg-Id,
 // "library/<kind>/<seq>": a kind's sequence numbers are its feed's, unique,
 // so a relay that publishes a change again (a restart from its last
