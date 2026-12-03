@@ -101,9 +101,14 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   Terraform's, and clustarr's manager never writes it.
   A `PlexHubLayout`'s status is cluster-plex's the same way (2026-11-16,
   the hub layouts design); it has no finalizer.
-  A `PlexUser`'s status and finalizer (`clusterplex.io/plex-user`) and a
-  `PlexSharing`'s status are cluster-plex's the same way (2026-12-02, the
-  plex users design); a `PlexInvite` has no status and no controller.
+  These two are legacy, and no kind joins them (owner, 2026-12-03: "Only
+  clustarr should manage CRDs. Cluster Plex should attempt to look/appear
+  faithful to a plex server"): cluster-plex holds no reconciler, informer,
+  finalizer or status write for a `catalog.clustarr.io` resource, and
+  clustarr's manager owns each end to end, reaching Plex through cluster-plex's
+  API. `PlexUser`, `PlexInvite` and `PlexSharing` (the 2026-12-02 plex users
+  design) were to be cluster-plex's; that half was not shipped, so for now
+  nothing writes their status: their reconciler is owed in clustarr's manager.
 - **One controller-writer per resource.** The sole exception is `MediaFile`, and
   the split is **spec versus status**, not status versus status, with both
   writers in the manager: `import-worker` creates the resource and owns

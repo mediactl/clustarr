@@ -6,6 +6,17 @@ managing plex users in clustarr. The user management area should include
 invites, statuses, libraries & features enabled for user, ratings available
 for user for library."
 
+**Superseded in part (owner, 2026-12-03).** "Only clustarr should manage CRDs.
+Cluster Plex should attempt to look/appear faithful to a plex server." The
+"Reconciling (cluster-plex)" section below no longer holds: cluster-plex gets
+no controller, finalizer or status write for these kinds (its half, d28bf78,
+was reverted in 24857e1). clustarr's manager is to reconcile PlexUser and
+PlexSharing itself and reach Plex and plex.tv through cluster-plex's API, a
+design still owed. The kinds, the data service's three services and the
+Users page are live on talos since 2026-12-03 (rev 352); until the
+reconciler exists, every user reads Pending and the sharing reports no
+libraries.
+
 ## What wizarr does (read 2026-12-02, commit 87ca94a, MIT)
 
 Wizarr is a Flask app over plexapi 4.18.3 plus a few raw plex.tv v2 calls
