@@ -109,7 +109,15 @@ spec:
     {{- with .Values.postgres.cluster.storage.storageClass }}
     storageClass: {{ . }}
     {{- end }}
-  {{- with .Values.postgres.cluster.managedRoles }}
+  {{- /* The roles the operator names, and the SeaweedFS filers' own
+         (templates/seaweedfs-filer-store.yaml): a Cluster that already
+         exists never runs bootstrap.initdb again, so the role and its
+         database are declared, not bootstrapped. */}}
+  {{- $roles := .Values.postgres.cluster.managedRoles | default list }}
+  {{- if .Values.seaweedfs.enabled }}
+  {{- $roles = append $roles (include "clustarr.seaweedfsFilerRole" . | fromYaml) }}
+  {{- end }}
+  {{- with $roles }}
   managed:
     roles:
       {{- toYaml . | nindent 6 }}
