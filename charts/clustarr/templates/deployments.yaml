@@ -382,6 +382,15 @@ spec:
         {{- range .Values.ui.plex.pathMappings }}
         {{- $uiArgs = append $uiArgs (printf "--plex-path-map=%s=%s" .clustarr .plex) }}
         {{- end }}
+        {{- /* The libraries' former titles, from the list cluster-plex reads:
+             the ui files a collection still naming one under the library it
+             became and makes no hub layout for it. */}}
+        {{- range (dig "plex" "libraries" list $plex) }}
+        {{- $title := .name }}
+        {{- range (default list .formerNames) }}
+        {{- $uiArgs = append $uiArgs (printf "--plex-former-library=%s=%s" . $title) }}
+        {{- end }}
+        {{- end }}
         {{- with .Values.ui.metrics.url }}
         {{- $uiArgs = append $uiArgs (printf "--metrics-url=%s" .) }}
         {{- end }}

@@ -1894,6 +1894,36 @@ The chart's Plex libraries are `Movies` and `TV Shows` since then, with
 cluster-plex chart that reads the key. Built 2026-11-16, not deployed, not
 seen in a browser, and not yet run against cluster-plex's half.
 
+**A stale layout can be deleted, and none is made under a former title**
+(owner, 2026-12-03: "Why does it keep coming back?", then "I want it").
+PlexHubLayout `clustarr-movies` (library "Clustarr Movies") was made by a
+switch on 2026-11-17 07:44Z, when Plex briefly held a library under its old
+title (rev 259); cluster-plex resolves the old title to Movies through
+`formerNames`, so it sat in Conflict with `movies` and showed as a section
+"Plex does not hold this layout yet". The page offered no delete (edit and
+reset only; a reset even makes a missing layout), so the clean-ups from the
+page (11-27: a remove, two switches) only edited it; it was deleted with
+kubectl on 2026-12-03. Now: (1) a layout whose Ready reason is `Conflict`
+or `LibraryNotFound` -- it changes nothing in Plex, `actions.LayoutInert`
+-- carries a Delete Layout button in its alert, through the layout's
+confirm (`POST /library/hubs/{ns}/{name}/delete`, redrawn with
+`page-changed`); `actions.DeletePlexHubLayout` refuses any other layout and
+logs "ui action: hub layout deleted". (2) The ui knows the former titles:
+the chart renders `cluster-plex.plex.libraries[].formerNames`, the list
+cluster-plex reads, as `--plex-former-library=<former>=<title>`
+(`actions.WithFormerLibraries`, `LibraryTitle`, matched without case). A
+collection naming a former title is grouped, offered and switched under the
+library it became (`Server.libraryTitle`), so the Hubs page shows no
+section for the old title, and `EditPlexHubLayout`/`ResetPlexHubLayout`
+refuse a former title before any layout is made. Tests:
+TestOnlyALayoutThatChangesNothingInPlexIsDeleted,
+TestAFormerLibraryTitleIsNeverLaidOut, TestAnInertLayoutOffersItsDelete,
+TestACollectionUnderAFormerTitleIsItsLibrarys, TestPlexFormerLibrariesParse,
+TestTheFormerLibraryTitlesReachTheUI (each falsified). Checked in headless
+Chromium over fixtures: the button on the conflicting section only, the
+confirm, the section gone after it, the collection's switch posting
+`movies`, 400 px with no overflow, no script errors.
+
 
 **The 2026-11-17 polish** (owner: "polish Clustarr's UI as much as possible
 ... a fully polished, production ready, UI design system"; fifteen review

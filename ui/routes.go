@@ -85,6 +85,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /library/hubs/{namespace}/{name}/hub", s.handleHubSheet)
 	mux.HandleFunc("POST /library/hubs/{namespace}/{name}/edit", s.handleHubEdit)
 	mux.HandleFunc("POST /library/hubs/{namespace}/{name}/reset", s.handleHubReset)
+	mux.HandleFunc("POST /library/hubs/{namespace}/{name}/delete", s.handleHubDelete)
 	// Plex users, shares and invites (docs/superpowers/specs/2026-12-02-plex-users-design.md).
 	mux.HandleFunc("GET /plex/users", s.handleUsers)
 	mux.HandleFunc("POST /plex/users/setup", s.handleSharingSetup)

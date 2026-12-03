@@ -27,6 +27,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -387,4 +388,73 @@ func TestAnotherNamespacesCollectionOrLayoutIsNotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, get(t, srv, "/library/collections/other/up/edit").Code)
 	assert.Equal(t, http.StatusOK, get(t, srv, "/library/hubs/clustarr-system/clustarr-movies/section").Code)
 	assert.Equal(t, http.StatusNotFound, get(t, srv, "/library/hubs/other/clustarr-movies/section").Code)
+}
+
+// TestAnInertLayoutOffersItsDelete: a layout cluster-plex says changes
+// nothing in Plex -- here in conflict with an older layout of its library
+// -- carries a Delete button in its alert, through the layout's confirm;
+// a layout Plex holds carries none and its delete is refused; the delete
+// takes the section off the page. Falsify by offering the button whatever
+// the reason.
+func TestAnInertLayoutOffersItsDelete(t *testing.T) {
+	live := moviesLayout(nil)
+	live.Name, live.Spec.Library = "movies", "Movies"
+	stale := moviesLayout(nil)
+	stale.Status.Conditions[0].Status = metav1.ConditionFalse
+	stale.Status.Conditions[0].Reason = actions.HubLayoutConflict
+	stale.Status.Conditions[0].Message = `the older PlexHubLayout "movies" lays out the library "Clustarr Movies"; this one changes nothing in Plex`
+	// Not ready too, but for an entry an edit mends: its alert offers no
+	// Delete.
+	mendable := moviesLayout(nil)
+	mendable.Name, mendable.Spec.Library = "tv-shows", "TV Shows"
+	mendable.Status.Conditions[0].Status = metav1.ConditionFalse
+	mendable.Status.Conditions[0].Reason = "CollectionNotReady"
+	mendable.Status.Conditions[0].Message = `the PlexCollection "netflix" holds no Plex collection yet`
+	srv, c := hubsServer(t, live, stale, mendable)
+
+	body := get(t, srv, "/library/hubs").Body.String()
+	assert.Equal(t, 2, strings.Count(body, "data-hub-not-ready"), "two alerts")
+	assert.Equal(t, 1, strings.Count(body, "data-hub-delete"), "one Delete, the inert layout's")
+	assert.Contains(t, body, `hx-post="/library/hubs/clustarr-system/clustarr-movies/delete"`)
+	assert.Contains(t, body, `data-confirm-title="Delete the layout for Clustarr Movies?"`)
+
+	rec := postHTMX(t, srv, "/library/hubs/clustarr-system/movies/delete", url.Values{})
+	assert.Contains(t, rec.Body.String(), "only a layout that changes nothing there is deleted")
+	getHubLayout(t, c, "movies")
+
+	rec = postHTMX(t, srv, "/library/hubs/clustarr-system/clustarr-movies/delete", url.Values{})
+	require.Contains(t, rec.Body.String(), `data-action-status="ok"`)
+	err := c.Get(t.Context(), client.ObjectKey{Namespace: pcolNS, Name: "clustarr-movies"}, &catalogv1.PlexHubLayout{})
+	assert.True(t, apierrors.IsNotFound(err), "%v", err)
+	assert.NotContains(t, get(t, srv, "/library/hubs").Body.String(), `data-hub-library="Clustarr Movies"`)
+}
+
+// TestACollectionUnderAFormerTitleIsItsLibrarys: with the chart's former
+// titles, a collection still naming "Clustarr Movies" is Movies': the Hubs
+// page shows no section for the old title to make a layout from, and the
+// collection's switches on the Collections page write Movies' layout.
+// Falsify by keying collections by the title they name.
+func TestACollectionUnderAFormerTitleIsItsLibrarys(t *testing.T) {
+	live := moviesLayout(nil)
+	live.Name, live.Spec.Library = "movies", "Movies"
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(live, plexCollection("up", refUP())).
+		WithStatusSubresource(&catalogv1.PlexCollection{}, &catalogv1.PlexHubLayout{}).Build()
+	srv := ui.NewServer(t.Context(), ui.Options{
+		Actions: acts(t, c, pcolNS).WithFormerLibraries(map[string]string{"Clustarr Movies": "Movies"}),
+		Data:    dataOf(t, c, pcolNS), Namespace: pcolNS,
+	})
+	require.Equal(t, "Clustarr Movies", refUP().Library, "the collection names the former title")
+
+	body := get(t, srv, "/library/hubs").Body.String()
+	assert.NotContains(t, body, `data-hub-library="Clustarr Movies"`)
+	assert.Contains(t, body, `data-hub-library="Movies"`)
+
+	coll := get(t, srv, "/library/collections").Body.String()
+	at := strings.Index(coll, `id="collection-hub-clustarr-system-up"`)
+	require.GreaterOrEqual(t, at, 0, "the collection's switches are on the page")
+	up, _, _ := strings.Cut(coll[at:], `</div>`)
+	assert.Contains(t, up, `hx-post="/library/hubs/clustarr-system/movies/edit"`)
+	assert.Contains(t, up, `&#34;library&#34;:&#34;Movies&#34;`, "the switch posts the library's title now")
+	assert.NotContains(t, up, "Clustarr Movies")
+	assert.NotContains(t, coll, "clustarr-movies")
 }

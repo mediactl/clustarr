@@ -694,6 +694,9 @@ cluster-plex:
     # 2026-11-16: formerNames has cluster-plex rename the section it made
     # under the old title instead of making a second one, and lets a
     # PlexCollection or PlexHubLayout still naming the old title find it.
+    # The ui reads the same list (--plex-former-library): a collection
+    # naming an old title is shown under the library it became, and no hub
+    # layout is made for an old title.
     # formerNames needs a cluster-plex chart that reads it: one older than
     # that (the 0.4.1 Chart.yaml pinned on 2026-11-16) ignores the key and
     # would make two new, empty sections beside the old ones. Raise the

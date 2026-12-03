@@ -98,13 +98,14 @@ func hubLayouts(layouts []*pb.PlexHubLayout) map[string]*pb.PlexHubLayout {
 
 // hubLibrary is a library's section in namespace: l is its layout, or nil
 // for a library none holds yet, which name and title then describe.
-func hubLibrary(namespace string, l *pb.PlexHubLayout, name, title string, collections []*pb.PlexCollection) views.HubLibrary {
-	v := views.HubLibrary{Namespace: namespace, Name: name, Title: title}
+func (s *Server) hubLibrary(l *pb.PlexHubLayout, name, title string, collections []*pb.PlexCollection) views.HubLibrary {
+	v := views.HubLibrary{Namespace: s.opts.Namespace, Name: name, Title: title}
 	if l == nil {
 		return v
 	}
 	st := l.GetState()
 	v.Name, v.Title, v.Exists = l.GetId(), l.GetLibrary(), true
+	v.Deletable = actions.LayoutInert(l) != ""
 	ready := conditionOf(st.GetConditions(), conditionReady)
 	v.Reported = ready != nil || len(st.GetHubs()) > 0 || st.GetSectionKey() != "" || st.GetResetHandled() != ""
 	if ready != nil && ready.GetStatus() != pb.ConditionStatus_CONDITION_STATUS_TRUE {
@@ -138,7 +139,7 @@ func hubLibrary(namespace string, l *pb.PlexHubLayout, name, title string, colle
 		v.Rows = append(v.Rows, row)
 	}
 	for _, pc := range collections {
-		if pc.GetLibrary() == l.GetLibrary() && !shown[pc.GetId()] {
+		if s.libraryTitle(pc.GetLibrary()) == l.GetLibrary() && !shown[pc.GetId()] {
 			v.Addable = append(v.Addable, views.Choice{Key: pc.GetId(), Label: collectionTitle(pc)})
 		}
 	}
@@ -160,17 +161,19 @@ func (s *Server) hubsPage(ctx context.Context) views.HubsPage {
 	byLibrary := hubLayouts(layouts)
 	var p views.HubsPage
 	for _, l := range byLibrary {
-		p.Libraries = append(p.Libraries, hubLibrary(s.opts.Namespace, l, "", "", collections))
+		p.Libraries = append(p.Libraries, s.hubLibrary(l, "", "", collections))
 	}
-	// The libraries the Collections page knows, which no layout holds yet.
+	// The libraries the Collections page knows, which no layout holds yet,
+	// each by its title in Plex now: a collection naming a former title is
+	// of the library it became, and never offers a section of its own.
 	seen := map[string]bool{}
 	for _, pc := range collections {
-		lib := pc.GetLibrary()
+		lib := s.libraryTitle(pc.GetLibrary())
 		if byLibrary[lib] != nil || seen[lib] {
 			continue
 		}
 		seen[lib] = true
-		p.Libraries = append(p.Libraries, hubLibrary(s.opts.Namespace, nil, actions.PlexHubLayoutName(lib), lib, nil))
+		p.Libraries = append(p.Libraries, s.hubLibrary(nil, actions.PlexHubLayoutName(lib), lib, nil))
 	}
 	slices.SortFunc(p.Libraries, func(a, b views.HubLibrary) int {
 		if c := strings.Compare(a.Title, b.Title); c != 0 {
@@ -185,10 +188,14 @@ func (s *Server) hubsPage(ctx context.Context) views.HubsPage {
 // page: its entry's in the library's layout when one lists it, else what
 // Plex reports for its hub, else its own spec.visibility, which holds
 // until a layout lists it.
-func collectionHubFlags(namespace string, pc *pb.PlexCollection, l *pb.PlexHubLayout) views.HubFlags {
+// The library is the collection's by its title in Plex now, so a
+// collection naming a former title writes the layout of the library it
+// became.
+func (s *Server) collectionHubFlags(pc *pb.PlexCollection, l *pb.PlexHubLayout) views.HubFlags {
+	lib := s.libraryTitle(pc.GetLibrary())
 	f := views.HubFlags{
-		Namespace: namespace, Layout: actions.PlexHubLayoutName(pc.GetLibrary()),
-		Library: pc.GetLibrary(), Collection: pc.GetId(),
+		Namespace: s.opts.Namespace, Layout: actions.PlexHubLayoutName(lib),
+		Library: lib, Collection: pc.GetId(),
 	}
 	if v := pc.GetVisibility(); v != nil {
 		f.LibraryRecommended, f.Home, f.FriendsHome = v.GetLibraryRecommended(), v.GetHome(), v.GetFriendsHome()
@@ -222,7 +229,7 @@ func (s *Server) handleHubSection(w http.ResponseWriter, r *http.Request) {
 	}
 	collections, _ := s.plexCollections(r.Context())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.HubLibrarySection(hubLibrary(s.opts.Namespace, l, "", "", collections)).Render(r.Context(), w); err != nil {
+	if err := views.HubLibrarySection(s.hubLibrary(l, "", "", collections)).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render a hub library", "err", err)
 	}
 }
@@ -306,7 +313,7 @@ func (s *Server) handleHubEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	collections, _ := s.plexCollections(r.Context())
-	lib := hubLibrary(s.opts.Namespace, l, "", "", collections)
+	lib := s.hubLibrary(l, "", "", collections)
 	// A switch in a hub's sheet is answered with the sheet's switches too.
 	var sheet *views.HubRow
 	if r.PostForm.Get("sheet") == "1" {
@@ -315,7 +322,7 @@ func (s *Server) handleHubEdit(w http.ResponseWriter, r *http.Request) {
 	view := views.HubEditAnswer(done, lib, sheet)
 	if r.PostForm.Get("view") == "collection" && e.Ref.Collection != "" {
 		pc := &pb.PlexCollection{Id: e.Ref.Collection, Library: l.GetLibrary()}
-		view = views.CollectionFlagsAnswer(done, collectionHubFlags(s.opts.Namespace, pc, l))
+		view = views.CollectionFlagsAnswer(done, s.collectionHubFlags(pc, l))
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := view.Render(r.Context(), w); err != nil {
@@ -346,7 +353,7 @@ func (s *Server) handleHubSheet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	collections, _ := s.plexCollections(r.Context())
-	lib := hubLibrary(s.opts.Namespace, l, "", "", collections)
+	lib := s.hubLibrary(l, "", "", collections)
 	row := hubRowByKey(lib, r.URL.Query().Get("hub"))
 	if row == nil {
 		notFound(w, r)
@@ -363,4 +370,31 @@ func (s *Server) handleHubReset(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.opts.Actions.ResetPlexHubLayout(r.Context(), r.PathValue("name"), r.PostForm.Get("library"))
 	s.finishActionWith(w, r, err, "Reset requested")
+}
+
+// handleHubDelete deletes a layout that changes nothing in Plex (the
+// action refuses any other): the Delete button of a section in conflict
+// with an older layout of its library, or naming a title Plex does not
+// hold. It is redrawn away with the page.
+func (s *Server) handleHubDelete(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if r.PathValue("namespace") != s.opts.Namespace {
+		notFound(w, r)
+		return
+	}
+	err := s.opts.Actions.DeletePlexHubLayout(r.Context(), r.PathValue("name"))
+	// Redrawn: the section has nothing left to poll for, so the page
+	// (page-changed) takes it away.
+	s.finish(w, r, err, "Layout deleted", true)
+}
+
+// libraryTitle is a library's title as Plex has it now: a former title
+// (the chart's formerNames, [actions.Actions.LibraryTitle]) is the title
+// it became.
+func (s *Server) libraryTitle(title string) string {
+	now, _ := s.opts.Actions.LibraryTitle(title)
+	return now
 }

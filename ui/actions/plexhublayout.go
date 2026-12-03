@@ -47,6 +47,70 @@ func PlexHubLayoutName(library string) string {
 	return titleName(library, "hubs-")
 }
 
+// WithFormerLibraries has the actions know the Plex libraries' former
+// titles, each to the title it became ("Clustarr Movies" to "Movies"): the
+// chart's cluster-plex.plex.libraries[].formerNames, which cluster-plex
+// reads too, so a resource still naming an old title finds the library.
+// Titles are matched without case, as cluster-plex matches them. It returns
+// a, or a new Actions when a is nil.
+func (a *Actions) WithFormerLibraries(former map[string]string) *Actions {
+	if a == nil {
+		a = &Actions{}
+	}
+	a.formerLibraries = make(map[string]string, len(former))
+	for old, now := range former {
+		a.formerLibraries[strings.ToLower(strings.TrimSpace(old))] = strings.TrimSpace(now)
+	}
+	return a
+}
+
+// LibraryTitle is the library's title as Plex has it now: the title a
+// former one became, with former true, else title itself.
+func (a *Actions) LibraryTitle(title string) (current string, former bool) {
+	if a != nil {
+		if now, ok := a.formerLibraries[strings.ToLower(strings.TrimSpace(title))]; ok && now != "" {
+			return now, true
+		}
+	}
+	return title, false
+}
+
+// notFormerLibrary refuses a library's former title for a layout's write:
+// cluster-plex finds the library by it, so a layout under it is a second
+// layout of a library one already lays out (2026-12-03: one made by a
+// switch on 2026-11-17, when Plex briefly held a library under its old
+// title, outlived it as a section the page could not remove).
+func (a *Actions) notFormerLibrary(library string) error {
+	if now, former := a.LibraryTitle(library); former {
+		return fmt.Errorf("%w: %q is the former title of the Plex library %q; lay out the hubs of %q", ErrInvalid, library, now, now)
+	}
+	return nil
+}
+
+// The Ready reasons cluster-plex gives a layout that changes nothing in
+// Plex (cluster-plex pkg/plex/collections): another, older layout lays out
+// the same library, or Plex has no library, or more than one, by its title.
+// Every other reason is an entry an edit can mend.
+const (
+	HubLayoutConflict        = "Conflict"
+	HubLayoutLibraryNotFound = "LibraryNotFound"
+)
+
+// LayoutInert is the Ready condition's reason when l changes nothing in
+// Plex -- [HubLayoutConflict] or [HubLayoutLibraryNotFound] -- and so may
+// be deleted from the Hubs page; "" for a layout that does or may.
+func LayoutInert(l *pb.PlexHubLayout) string {
+	for _, c := range l.GetState().GetConditions() {
+		if c.GetType() != "Ready" || c.GetStatus() == pb.ConditionStatus_CONDITION_STATUS_TRUE {
+			continue
+		}
+		if r := c.GetReason(); r == HubLayoutConflict || r == HubLayoutLibraryNotFound {
+			return r
+		}
+	}
+	return ""
+}
+
 // HubRef names one hub of a layout, as a spec entry does: exactly one of
 // its fields is set.
 type HubRef struct {
@@ -326,6 +390,9 @@ func (a *Actions) EditPlexHubLayout(ctx context.Context, name, library string, e
 	if err := validName(name); err != nil {
 		return nil, err
 	}
+	if err := a.notFormerLibrary(library); err != nil {
+		return nil, err
+	}
 	l, err := ask(ctx, a, "EditPlexHubLayout", plexHubLayoutService, func(ctx context.Context, s pb.PlexHubLayoutServiceClient) (*pb.PlexHubLayout, error) {
 		return s.GetPlexHubLayout(ctx, &pb.GetPlexHubLayoutRequest{Id: name})
 	})
@@ -368,6 +435,9 @@ func (a *Actions) ResetPlexHubLayout(ctx context.Context, name, library string) 
 	if err := validName(name); err != nil {
 		return err
 	}
+	if err := a.notFormerLibrary(library); err != nil {
+		return err
+	}
 	_, err := ask(ctx, a, "ResetPlexHubLayout", plexHubLayoutService, func(ctx context.Context, s pb.PlexHubLayoutServiceClient) (*pb.PlexHubLayout, error) {
 		return s.ResetPlexHubLayout(ctx, &pb.ResetPlexHubLayoutRequest{Id: name, Library: library})
 	})
@@ -377,14 +447,32 @@ func (a *Actions) ResetPlexHubLayout(ctx context.Context, name, library string) 
 	return err
 }
 
-// DeletePlexHubLayout deletes a layout. It has no finalizer: Plex keeps
-// the hubs as they are, and cluster-plex stops managing them.
+// DeletePlexHubLayout deletes a layout that changes nothing in Plex
+// ([LayoutInert]: in conflict with an older layout of its library, or for
+// a library Plex does not hold by its title); any other is refused, since
+// deleting it would leave its library's hubs unmanaged. It has no
+// finalizer: Plex keeps the hubs as they are. The read and the delete are
+// two calls (the service's delete takes no precondition): an inert layout
+// turns live between them only if the older one is deleted meanwhile.
 func (a *Actions) DeletePlexHubLayout(ctx context.Context, name string) error {
 	if err := validName(name); err != nil {
 		return err
 	}
-	_, err := ask(ctx, a, "DeletePlexHubLayout", plexHubLayoutService, func(ctx context.Context, s pb.PlexHubLayoutServiceClient) (*pb.DeletePlexHubLayoutResponse, error) {
-		return s.DeletePlexHubLayout(ctx, &pb.DeletePlexHubLayoutRequest{Id: name})
+	l, err := ask(ctx, a, "DeletePlexHubLayout", plexHubLayoutService, func(ctx context.Context, s pb.PlexHubLayoutServiceClient) (*pb.PlexHubLayout, error) {
+		return s.GetPlexHubLayout(ctx, &pb.GetPlexHubLayoutRequest{Id: name})
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	reason := LayoutInert(l)
+	if reason == "" {
+		return fmt.Errorf("%w: the hub layout %q lays out %q in Plex; only a layout that changes nothing there is deleted", ErrInvalid, name, l.GetLibrary())
+	}
+	if _, err = ask(ctx, a, "DeletePlexHubLayout", plexHubLayoutService, func(ctx context.Context, s pb.PlexHubLayoutServiceClient) (*pb.DeletePlexHubLayoutResponse, error) {
+		return s.DeletePlexHubLayout(ctx, &pb.DeletePlexHubLayoutRequest{Id: name})
+	}); err != nil {
+		return err
+	}
+	logging.FromContext(ctx).InfoContext(ctx, "ui action: hub layout deleted", "name", name, "library", l.GetLibrary(), "reason", reason)
+	return nil
 }

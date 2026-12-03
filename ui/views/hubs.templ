@@ -60,6 +60,10 @@ type HubLibrary struct {
 	Exists, Reported bool
 	// NotReady is the Ready condition's message while it is not True.
 	NotReady string
+	// Deletable is true when the layout changes nothing in Plex
+	// (actions.LayoutInert: another layout holds its library, or Plex holds
+	// no library by its title): its alert offers to delete it.
+	Deletable bool
 	// ResetPending is true while a reset asked for is not yet honoured.
 	ResetPending bool
 	Rows         []HubRow
@@ -288,6 +292,14 @@ templ HubLibrarySection(l HubLibrary) {
 				}
 				@alert.Description() {
 					{ l.NotReady }
+					if l.Deletable {
+						<div class="mt-2">
+							@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantDestructive, Size: button.SizeSm, Attributes: hubDeleteAttrs(l)}) {
+								@icon.Icon("trash-2")()
+								Delete Layout
+							}
+						</div>
+					}
 				}
 			}
 		}
@@ -333,6 +345,17 @@ func hubResetAttrs(l HubLibrary) templ.Attributes {
 	a["hx-target"] = "#action-status"
 	a["hx-swap"] = "innerHTML"
 	a["data-hub-reset-form"] = true
+	return a
+}
+
+// hubDeleteAttrs post a layout's delete through the layout's one confirm.
+func hubDeleteAttrs(l HubLibrary) templ.Attributes {
+	a := confirmAttrs("Delete the layout for "+l.Title+"?", "It changes nothing in Plex, and Plex's hubs stay as they are. The section leaves this page.", "Delete")
+	a["hx-post"] = "/library/hubs/" + l.Namespace + "/" + l.Name + "/delete"
+	a["hx-vals"] = hxVals("return", "/library/hubs")
+	a["hx-target"] = "#action-status"
+	a["hx-swap"] = "innerHTML"
+	a["data-hub-delete"] = true
 	return a
 }
 

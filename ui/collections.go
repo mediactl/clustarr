@@ -95,7 +95,7 @@ func (s *Server) collectionsPage(ctx context.Context) views.CollectionsPage {
 		row := views.CollectionRow{
 			Namespace: s.opts.Namespace, Name: pc.GetId(), Title: collectionTitle(pc),
 			Reading: plexfilter.Describe(pc), Items: pc.GetState().GetItemCount(),
-			Hub: collectionHubFlags(s.opts.Namespace, pc, hubs[pc.GetLibrary()]),
+			Hub: s.collectionHubFlags(pc, hubs[s.libraryTitle(pc.GetLibrary())]),
 		}
 		if u := pc.GetPoster().GetUrl(); u != "" {
 			row.Poster = s.searchArt.URL(u)
@@ -103,7 +103,8 @@ func (s *Server) collectionsPage(ctx context.Context) views.CollectionsPage {
 		if c := conditionOf(pc.GetState().GetConditions(), conditionSynced); c != nil {
 			row.Reason, row.Message, row.Synced = c.GetReason(), c.GetMessage(), c.GetStatus() == pb.ConditionStatus_CONDITION_STATUS_TRUE
 		}
-		byLibrary[pc.GetLibrary()] = append(byLibrary[pc.GetLibrary()], row)
+		lib := s.libraryTitle(pc.GetLibrary())
+		byLibrary[lib] = append(byLibrary[lib], row)
 	}
 	var p views.CollectionsPage
 	for lib, rows := range byLibrary {
@@ -158,7 +159,9 @@ func (s *Server) editorModel(ctx context.Context, namespace, name string, genera
 	}
 	items, _ := s.plexCollections(ctx)
 	for _, pc := range items {
-		libs[pc.GetLibrary()] = true
+		// Another collection's library by its title in Plex now; this one's
+		// own stays as it is named, since a collection's library is fixed.
+		libs[s.libraryTitle(pc.GetLibrary())] = true
 	}
 	for l := range libs {
 		e.Libraries = append(e.Libraries, l)
