@@ -199,3 +199,37 @@ know, `clustarr.v1.LibraryItem`, and one item's neighbours on its tab),
 across them; unmonitored items when asked), `CountLibrary` (each tab's count) and
 `InLibrary` (which provider ids an item of a kind holds). `cards.ItemMessage` and
 `cards.ItemOf` carry an item field for field (`TestAnItemSurvivesItsMessage`).
+
+### Phase 3, the ui's half (2026-12-03)
+
+Every read of `Options.Library` asks the service (`ui/library_item.go`): an item's page
+`GetLibraryItems` for its one item, with its neighbours where the page shows them; a
+child's page its parent; a bulk edit its selection in one call; Add New `InLibrary` for
+the ids of its page's hits; the Library root `CountLibrary`; the find boxes
+`FindLibrary`; collections `GetLibraryItems` (members), `FindLibrary` (the picker) and
+`QueryLibrary` facets (the suggestions). `Options.Library`, `SubscribeLibrary` and the
+ui's polling of the projection are deleted; the projection's library is computed for
+nothing in the ui any more but the Plex index (phase 4).
+
+### Phase 4: the plan as it stands (2026-12-03)
+
+The Plex provider reads `projection.Index` (about 30 lookups: by uid, TMDB, TVDB, IMDb,
+MusicBrainz, ASIN, Plex id, name; a series' episodes, an artist's albums, an author's
+audiobooks and their parents; files by a path's tail; a TMDB collection's movies) and
+iterates the whole library in six places (compact posters, a movie's, a series', an
+artist's, an album's, an author's and an audiobook's match by title, a collection's
+match by name, audiobooks with no author). The work:
+
+- **Indexes, not scans**: field indexes registered at the manager's start
+  (`IndexField`, which a library kind's `libindex` serves from its index table): the
+  uid of every kind, a movie's TMDB/IMDb ids and TMDB collection, a series' TVDB/TMDB/
+  IMDb ids, an artist's and an album's MusicBrainz ids, an audiobook's ASIN and first
+  author, a file's base name, the Plex ids items carry. Each lookup is a `Fields`
+  selector on one of them.
+- **A lookup service** (`LookupService` in `clustarr.v1`): one call per `Index` method,
+  and the title matches (`ui/plex`'s match rules moved to `pkg/plex/match`, run where
+  the items are), the collections by name, the compact posters (paged, streamed by the
+  ui as it reads) and the unlinked audiobooks.
+- **The ui**: `ui/plex` reads an `Index` interface of the same methods, implemented
+  per request over the service; `ui/mirror` and `ui/projection` are deleted, their last
+  aliases replaced by `pkg/data/cards` at their call sites.

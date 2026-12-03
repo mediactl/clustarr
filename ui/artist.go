@@ -46,14 +46,14 @@ import (
 // it, when the page says so and reloads.
 func (s *Server) handleArtistPage(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Artist), name)
+	item, nb, ok := s.libraryItemAround(r.Context(), ns, string(mediakind.Artist), name)
 	if !ok {
 		s.notFoundUnlessJustAdded(w, r, ns, string(mediakind.Artist), name)
 		return
 	}
 	preloadable(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.ArtistPage(s.artistPage(r.Context(), item)).Render(r.Context(), w); err != nil {
+	if err := views.ArtistPage(s.artistPage(r.Context(), item, nb)).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render artist page", "err", err)
 	}
 }
@@ -62,8 +62,8 @@ func (s *Server) handleArtistPage(w http.ResponseWriter, r *http.Request) {
 // biography, genres, fanart, neighbours, the Edit dialog's profiles), the
 // artist's own facts and links, and its albums grouped by type. With no
 // reader the card alone.
-func (s *Server) artistPage(ctx context.Context, item projection.LibraryItem) views.ArtistView {
-	v := views.ArtistView{Detail: s.itemDetail(ctx, item)}
+func (s *Server) artistPage(ctx context.Context, item projection.LibraryItem, nb around) views.ArtistView {
+	v := views.ArtistView{Detail: s.itemDetail(ctx, item, nb)}
 	a, ok := s.getArtist(ctx, item.Ref.Name)
 	if !ok {
 		return v

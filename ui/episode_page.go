@@ -70,7 +70,7 @@ func (s *Server) episodePage(ctx context.Context, ns, name string) (views.Episod
 	if !ok {
 		return views.EpisodeView{}, false
 	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Series), ep.GetSeries())
+	item, ok := s.libraryItem(ctx, ns, string(mediakind.Series), ep.GetSeries())
 	if !ok {
 		return views.EpisodeView{}, false
 	}

@@ -242,8 +242,6 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			TransferProgress:   b.progress,
 			TranscodeProgress:  b.transcode,
 			ImportDetail:       b.imports,
-			Library:            proj.Library,
-			SubscribeLibrary:   proj.SubscribeLibrary,
 			Logging:            *lo,
 			Tracing:            tracing,
 		})

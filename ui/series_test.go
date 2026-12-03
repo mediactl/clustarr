@@ -34,16 +34,14 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // seriesFixture is one series with two seasons on the cluster -- season 2
 // unmonitored by a spec override the status rollup has not caught up with
 // -- plus season 1's two episodes and one of season 2's, and the library
 // card the projection would build for it.
-func seriesFixture(t *testing.T) (*ui.Server, projection.LibraryItem) {
+func seriesFixture(t *testing.T) *ui.Server {
 	t.Helper()
 	return seriesFixtureOver(t, func(r client.Reader) client.Reader { return r })
 }
@@ -53,19 +51,19 @@ func seriesFixture(t *testing.T) (*ui.Server, projection.LibraryItem) {
 func seriesFixtureWithActions(t *testing.T) (*ui.Server, client.Client) {
 	t.Helper()
 	var c client.Client
-	srv, _ := seriesFixtureBuild(t, func(r client.Reader) client.Reader { return r }, func(cl client.Client) { c = cl })
+	srv := seriesFixtureBuild(t, func(r client.Reader) client.Reader { return r }, func(cl client.Client) { c = cl })
 	return srv, c
 }
 
 // seriesFixtureOver is seriesFixture with the server's reader wrapped.
-func seriesFixtureOver(t *testing.T, wrap func(client.Reader) client.Reader) (*ui.Server, projection.LibraryItem) {
+func seriesFixtureOver(t *testing.T, wrap func(client.Reader) client.Reader) *ui.Server {
 	t.Helper()
 	return seriesFixtureBuild(t, wrap, nil)
 }
 
 // seriesFixtureBuild builds the series fixture; withActions, when set, is
 // given the client and the server gets actions over it.
-func seriesFixtureBuild(t *testing.T, wrap func(client.Reader) client.Reader, withActions func(client.Client)) (*ui.Server, projection.LibraryItem) {
+func seriesFixtureBuild(t *testing.T, wrap func(client.Reader) client.Reader, withActions func(client.Client)) *ui.Server {
 	t.Helper()
 	aired := metav1.NewTime(time.Date(2022, time.September, 21, 0, 0, 0, 0, time.UTC))
 	series := &catalogv1.Series{
@@ -148,13 +146,7 @@ func seriesFixtureBuild(t *testing.T, wrap func(client.Reader) client.Reader, wi
 		episode("andor-s02e01", 2, 1, "One Year Later", false),
 		other,
 	).WithIndex(&catalogv1.Episode{}, ui.EpisodeSeriesRefField, ui.IndexEpisodeBySeriesRef).Build()
-	item := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
-		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: true,
-	}
-	opts := ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
-	}
+	opts := ui.Options{}
 	// The pages read the manager's data service, served here over the same
 	// objects, its reads through wrap.
 	opts = withData(t, opts, readsThrough{Client: reader, reads: wrap(reader)}, "default")
@@ -163,8 +155,7 @@ func seriesFixtureBuild(t *testing.T, wrap func(client.Reader) client.Reader, wi
 	} else {
 		opts.Actions = nil
 	}
-	srv := ui.NewServer(t.Context(), opts)
-	return srv, item
+	return ui.NewServer(t.Context(), opts)
 }
 
 // readsThrough is a client whose reads go through another reader.
@@ -205,7 +196,7 @@ func (r *episodeSelectors) List(ctx context.Context, list client.ObjectList, opt
 // library, deep-copied per expand.
 func TestSeasonRouteSelectsTheSeriesEpisodes(t *testing.T) {
 	rec := &episodeSelectors{}
-	srv, _ := seriesFixtureOver(t, func(r client.Reader) client.Reader { rec.Reader = r; return rec })
+	srv := seriesFixtureOver(t, func(r client.Reader) client.Reader { rec.Reader = r; return rec })
 	req := httptest.NewRequest(http.MethodGet, "/library/default/series/andor/seasons/1", nil)
 	req.Header.Set("HX-Request", "true")
 	w := httptest.NewRecorder()
@@ -221,7 +212,7 @@ func TestSeasonRouteSelectsTheSeriesEpisodes(t *testing.T) {
 // on first expand and linking to its own page for a browser without
 // JavaScript.
 func TestSeriesPageListsSeasonsThatLoadTheirEpisodesLazily(t *testing.T) {
-	srv, _ := seriesFixture(t)
+	srv := seriesFixture(t)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/default/series/andor", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -250,7 +241,7 @@ func TestSeriesPageListsSeasonsThatLoadTheirEpisodesLazily(t *testing.T) {
 // by number, each with its title, air date, monitored flag, file and
 // quality.
 func TestSeasonRouteServesAPartialToHTMXAndAPageOtherwise(t *testing.T) {
-	srv, _ := seriesFixture(t)
+	srv := seriesFixture(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/library/default/series/andor/seasons/1", nil)
 	req.Header.Set("HX-Request", "true")
@@ -307,7 +298,7 @@ func seriesActionFixture(t *testing.T, withActions bool) (*ui.Server, client.Cli
 			TvdbID: 393189, QualityProfileRef: "web-1080p", RootFolderRef: "tv",
 			Seasons: []catalogv1.SeasonSpec{{Number: 2, Monitored: new(false)}},
 		},
-		Status: catalogv1.SeriesStatus{Seasons: []catalogv1.SeasonStatus{
+		Status: catalogv1.SeriesStatus{Metadata: &catalogv1.SeriesMetadata{Title: "Andor"}, Seasons: []catalogv1.SeasonStatus{
 			{Number: 1, Monitored: true, EpisodeCount: 12, EpisodeFileCount: 8},
 			{Number: 2, Monitored: true, EpisodeCount: 12, NextAiring: &aired},
 		}},
@@ -318,15 +309,9 @@ func seriesActionFixture(t *testing.T, withActions bool) (*ui.Server, client.Cli
 		Status:     catalogv1.EpisodeStatus{Title: "Kassa", HasFile: true, FileQuality: &commonv1.Quality{Name: "WEBDL-1080p"}},
 	}
 	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(series, episode).Build()
-	item := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
-		Tab: projection.TabTV, Title: "Andor", QualityProfileRef: "web-1080p", Monitored: true,
-	}
-	opts := ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
-	}
-	if withActions {
-		opts = withData(t, opts, c, "default")
+	opts := withData(t, ui.Options{}, c, "default")
+	if !withActions {
+		opts.Actions = nil
 	}
 	return ui.NewServer(t.Context(), opts), c
 }
@@ -430,13 +415,9 @@ func TestRefreshMetadataButtonPostsTheAnnotationAndRedirects(t *testing.T) {
 	require.NotEmpty(t, got.Annotations[catalogv1.AnnotationRefreshMetadata])
 
 	// The generic detail page (a movie) carries the button too.
-	movie := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie,
-		Tab: projection.TabMovies, Title: "Heat", Monitored: true,
-	}
-	plain := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{movie} },
-	})
+	plain := ui.NewServer(t.Context(), libraryOpts(t, "default", libMovie("default", "heat", "Heat", 0, func(m *catalogv1.Movie) {
+		m.Spec.Monitored = new(true)
+	})))
 	rec = httptest.NewRecorder()
 	plain.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/default/movie/heat", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -446,7 +427,7 @@ func TestRefreshMetadataButtonPostsTheAnnotationAndRedirects(t *testing.T) {
 // An episode row shows the dub its file lacks and what the graft is doing,
 // a failure's reason as the tooltip (anime dual-audio spec §9).
 func TestAnEpisodeRowShowsItsAudio(t *testing.T) {
-	srv, _ := seriesFixture(t)
+	srv := seriesFixture(t)
 	req := httptest.NewRequest(http.MethodGet, "/library/default/series/andor/seasons/1", nil)
 	req.Header.Set("HX-Request", "true")
 	w := httptest.NewRecorder()
@@ -465,7 +446,7 @@ func TestAnEpisodeRowShowsItsAudio(t *testing.T) {
 // MediaFile has them; the toggle's reply keeps them, so a swapped row
 // loses nothing.
 func TestAnEpisodeRowShowsItsFile(t *testing.T) {
-	srv, _ := seriesFixture(t)
+	srv := seriesFixture(t)
 	req := httptest.NewRequest(http.MethodGet, "/library/default/series/andor/seasons/1", nil)
 	req.Header.Set("HX-Request", "true")
 	w := httptest.NewRecorder()
@@ -512,7 +493,7 @@ func TestAnEpisodeRowShowsItsFile(t *testing.T) {
 // A season the provider names shows that name beside its label, as the
 // Plex provider titles it; one it does not shows the label alone.
 func TestSeasonHeaderShowsTheSeasonsOwnName(t *testing.T) {
-	srv, _ := seriesFixture(t)
+	srv := seriesFixture(t)
 	body := detailPage(t, srv, "/library/default/series/andor")
 	one := section(t, body, `id="season-1"`)
 	require.Contains(t, one, "Season 1")

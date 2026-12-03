@@ -17,7 +17,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -31,9 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // A library card's hover actions (2026-10-06, after Sonarr's poster
@@ -139,7 +136,7 @@ func TestACardActionIsAnsweredIntoTheStatusRegion(t *testing.T) {
 	requireTag(t, rec.Body.String(), `data-action-error="not-found"`)
 
 	// Without a writer the card says so too.
-	noWriter := ui.NewServer(t.Context(), ui.Options{Library: func(context.Context) []projection.LibraryItem { return bulkLibrary() }}).Handler()
+	noWriter := ui.NewServer(t.Context(), ui.Options{}).Handler()
 	rec = cardPost(t, noWriter, "/library/media/movie/arrival/refresh", url.Values{"scan": {"true"}})
 	require.Equal(t, http.StatusOK, rec.Code)
 	requireTag(t, rec.Body.String(), `data-action-error="no-writer"`)
@@ -162,9 +159,6 @@ func TestACardsMonitorToggleNeverAnswersWithARow(t *testing.T) {
 	writer := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(book).Build()
 	h := ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, writer, "media"), Data: dataOf(t, writer, "media"),
-		Library: func(context.Context) []projection.LibraryItem {
-			return []projection.LibraryItem{{Ref: projection.Ref{Namespace: "media", Name: "dune"}, Kind: mediakind.Book, Tab: projection.TabBooks, Title: "Dune"}}
-		},
 	}).Handler()
 	rec := cardPost(t, h, "/library/media/book/dune/monitor", url.Values{"monitored": {"true"}})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())

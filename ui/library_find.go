@@ -31,8 +31,7 @@ const findLimit = 10
 
 // handleLibraryFind answers the tab's typeahead (2026-10-01, after
 // Sonarr's and Radarr's header search): the dropdown of the tab's
-// monitored items matching ?q, from the library projection the page
-// already reads -- no apiserver or bus request. A blank query answers
+// monitored items matching ?q, asked of the data service. A blank query answers
 // nothing, which empties and so hides the dropdown.
 func (s *Server) handleLibraryFind(w http.ResponseWriter, r *http.Request) {
 	tab, ok := projection.ParseTab(r.PathValue("tab"))
@@ -45,7 +44,7 @@ func (s *Server) handleLibraryFind(w http.ResponseWriter, r *http.Request) {
 	if q == "" {
 		return
 	}
-	items := projection.Find(projection.ForTab(s.opts.Library(r.Context()), tab), q, findLimit)
+	items := s.findLibrary(r.Context(), string(tab), q)
 	if err := views.LibraryFindResults(tab, q, items).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render library find", "err", err)
 	}
@@ -59,7 +58,7 @@ func (s *Server) handleFind(w http.ResponseWriter, r *http.Request) {
 	if q == "" {
 		return
 	}
-	items := projection.Find(s.opts.Library(r.Context()), q, findLimit)
+	items := s.findLibrary(r.Context(), "", q)
 	if err := views.LibraryFindResults("", q, items).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render library find", "err", err)
 	}

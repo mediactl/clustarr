@@ -301,25 +301,10 @@ type Options struct {
 	// no record.
 	ImportDetail func(ctx context.Context, entryUID, phase string) (schema.ImportRecord, bool, error)
 
-	// Library returns the current library projection for the Library page
-	// (Task G3-3) and its SSE stream: production wiring backs this with the
-	// shared ui/projection.Projection (ruling R4 -- one list round, no
-	// separate cluster read of its own), tests inject a fixture directly. A
-	// nil Library behaves as if it always returned no rows.
 	// LibraryRecheck is how often a library tab's stream asks for its
 	// manifest, and the Unmatched and Import Lists streams for their
 	// rows, though no change was seen; libraryRecheck when zero.
 	LibraryRecheck time.Duration
-
-	Library func(context.Context) []projection.LibraryItem
-
-	// SubscribeLibrary is a channel that receives the current library
-	// projection immediately upon subscribing, and again whenever it
-	// changes, plus a func that unsubscribes. A nil SubscribeLibrary --
-	// every test in this package that sets only Library, and any `clustarr
-	// ui` process too short-lived to have wired one -- defaults in
-	// [NewServer] to a per-connection poll of Library.
-	SubscribeLibrary func() (<-chan []projection.LibraryItem, func())
 
 	// Projected reports whether the shared projection has completed its
 	// first round -- projection.Projection.Projected; a round lists the data
@@ -445,13 +430,6 @@ const DefaultArtCacheBytes = 64 << 20
 // ends ([Run] cancels it on shutdown).
 func NewServer(ctx context.Context, opts Options) *Server {
 	ctx = logging.Subsystem(ctx, "ui")
-	if opts.Library == nil {
-		opts.Library = func(context.Context) []projection.LibraryItem { return nil }
-	}
-	if opts.SubscribeLibrary == nil {
-		// Defaulted from the already-defaulted Library above.
-		opts.SubscribeLibrary = defaultSubscribeLibrary(opts.Library)
-	}
 	if opts.Projected == nil {
 		opts.Projected = func() bool { return true }
 	}

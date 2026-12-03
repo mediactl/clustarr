@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -33,9 +32,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // audiobookFixture is an audiobook on disk below the cutoff in three
@@ -118,20 +115,8 @@ func audiobookFixture(t *testing.T) (*ui.Server, client.Client) {
 		earthsea, leftHand, search,
 		part(1, 60, 128), part(2, 125, 128), part(3, 30, 96),
 	).Build()
-	items := []projection.LibraryItem{
-		{
-			Ref: projection.Ref{Namespace: "default", Name: "earthsea-ab"}, Kind: mediakind.Audiobook,
-			Tab: projection.TabAudiobooks, Title: "A Wizard of Earthsea", Year: 2010, QualityProfileRef: "audiobook",
-			Monitored: true, Phase: "CutoffUnmet", HasFile: true,
-		},
-		{
-			Ref: projection.Ref{Namespace: "default", Name: "left-hand-ab"}, Kind: mediakind.Audiobook,
-			Tab: projection.TabAudiobooks, Title: "The Left Hand of Darkness", QualityProfileRef: "audiobook", Monitored: true, Phase: "Wanted",
-		},
-	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
-		Library: func(context.Context) []projection.LibraryItem { return items },
 	})
 	return srv, c
 }

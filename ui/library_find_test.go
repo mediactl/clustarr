@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -26,8 +25,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/mediactl/clustarr/pkg/mediakind"
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -36,28 +37,21 @@ import (
 // search): a box on every tab whose dropdown lists the tab's monitored
 // items matching what was typed, each a link to the item's page.
 
-func findLibrary() []projection.LibraryItem {
-	mk := func(name, title string, kind mediakind.Kind, tab projection.Tab, monitored bool, year int32) projection.LibraryItem {
-		return projection.LibraryItem{
-			Ref: projection.Ref{Namespace: "media", Name: name}, Kind: kind, Tab: tab,
-			Title: title, Monitored: monitored, Year: year, Poster: "/art/media/" + name + "/poster",
-		}
+func findLibrary() []client.Object {
+	movie := func(name, title string, monitored bool, year int32) client.Object {
+		return libMovie("media", name, title, year, func(m *catalogv1.Movie) { m.Spec.Monitored = ptr.To(monitored); withPoster(m, name+"-poster") })
 	}
-	return []projection.LibraryItem{
-		mk("blade-runner", "Blade Runner", mediakind.Movie, projection.TabMovies, true, 1982),
-		mk("blade", "Blade", mediakind.Movie, projection.TabMovies, true, 1998),
-		mk("blade-ii", "Blade II", mediakind.Movie, projection.TabMovies, false, 2002),
-		mk("blade-of-the-immortal", "Blade of the Immortal", mediakind.Series, projection.TabTV, true, 2019),
+	return []client.Object{
+		movie("blade-runner", "Blade Runner", true, 1982),
+		movie("blade", "Blade", true, 1998),
+		movie("blade-ii", "Blade II", false, 2002),
+		libSeries("media", "blade-of-the-immortal", "Blade of the Immortal", 2019, nil),
 	}
 }
 
 func findServer(t *testing.T) http.Handler {
 	t.Helper()
-	// The find box's items are Options.Library's; the tabs the box sits on
-	// are pages of the data service, which holds nothing here.
-	opts := libraryOpts(t, "media")
-	opts.Library = func(context.Context) []projection.LibraryItem { return findLibrary() }
-	return ui.NewServer(t.Context(), opts).Handler()
+	return ui.NewServer(t.Context(), libraryOpts(t, "media", findLibrary()...)).Handler()
 }
 
 func findGet(t *testing.T, h http.Handler, path string) (int, string) {
@@ -80,7 +74,7 @@ func TestLibraryFindListsTheTabsMonitoredMatchesBestFirst(t *testing.T) {
 
 	first := requireTag(t, body, `data-find-ref="media/blade"`)
 	require.Contains(t, first, `href="/library/media/movie/blade"`, "a result links to the item's page")
-	require.Contains(t, body, `src="/art/media/blade/poster"`, "a result shows the poster")
+	require.Contains(t, body, `src="/art/movie/blade-uid/poster?v=blade-poster"`, "a result shows the poster")
 	require.Contains(t, body, "1998", "a result shows the year")
 }
 

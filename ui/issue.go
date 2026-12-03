@@ -99,7 +99,7 @@ func (s *Server) issueDetail(ctx context.Context, ns, name string) (views.IssueD
 	if !ok {
 		return views.IssueDetail{}, false
 	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Comic), iss.GetComic())
+	item, ok := s.libraryItem(ctx, ns, string(mediakind.Comic), iss.GetComic())
 	if !ok {
 		return views.IssueDetail{}, false
 	}

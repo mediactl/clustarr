@@ -213,7 +213,7 @@ func (s *Server) episodeDetail(ctx context.Context, ns, name string) (views.Epis
 	if !ok {
 		return views.EpisodeDetail{}, false
 	}
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Series), ep.GetSeries())
+	item, ok := s.libraryItem(ctx, ns, string(mediakind.Series), ep.GetSeries())
 	if !ok {
 		return views.EpisodeDetail{}, false
 	}

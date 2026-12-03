@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -38,16 +37,14 @@ import (
 	"github.com/mediactl/clustarr/ui/views"
 )
 
-// videoServer is a server reading objs through the data service, with the
-// library cards given.
-func videoServer(t *testing.T, objs []client.Object, cards ...projection.LibraryItem) *Server {
+// videoServer is a server reading objs through the data service.
+func videoServer(t *testing.T, objs []client.Object) *Server {
 	t.Helper()
 	scheme := FixtureScheme()
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).
 		WithIndex(&catalogv1.Episode{}, EpisodeSeriesRefField, IndexEpisodeBySeriesRef).Build()
 	return NewServer(t.Context(), Options{
-		Data:    datatest.Serve(t, c, datatest.Options{Namespace: "default"}),
-		Library: func(context.Context) []projection.LibraryItem { return cards },
+		Data: datatest.Serve(t, c, datatest.Options{Namespace: "default"}),
 	})
 }
 
@@ -79,13 +76,13 @@ func TestAnItemsPageReadsItsSettingsInTheDialogsWords(t *testing.T) {
 			SeasonArtwork: []catalogv1.SeasonArtworkOverride{{Season: 1, Type: catalogv1.ImageTypePoster, URL: "https://x/s1.jpg"}},
 		},
 	}
-	srv := videoServer(t, []client.Object{movie, series}, card(mediakind.Movie, "heat"), card(mediakind.Series, "frieren"))
+	srv := videoServer(t, []client.Object{movie, series})
 
-	d := srv.itemDetail(t.Context(), card(mediakind.Movie, "heat"))
+	d := srv.itemDetail(t.Context(), card(mediakind.Movie, "heat"), around{})
 	assert.Equal(t, string(catalogv1.MinimumAvailabilityInCinemas), d.MinimumAvailability)
 	assert.False(t, d.ImageSetAuto, "the image set is off for it")
 
-	d = srv.itemDetail(t.Context(), card(mediakind.Series, "frieren"))
+	d = srv.itemDetail(t.Context(), card(mediakind.Series, "frieren"), around{})
 	assert.Equal(t, string(catalogv1.SeriesTypeAnime), d.SeriesType)
 	assert.True(t, d.ImageSetAuto, "unset is chosen")
 	require.NotNil(t, d.ImageSet)
@@ -160,7 +157,7 @@ func TestAnEpisodesPageAndRow(t *testing.T) {
 			Path:     "/data/tv/Andor/Season 01/Andor - S01E02.mkv",
 		},
 	})
-	srv := videoServer(t, objs, card(mediakind.Series, "andor"))
+	srv := videoServer(t, objs)
 
 	v, ok := srv.episodePage(t.Context(), "default", "andor-s01e02")
 	require.True(t, ok)

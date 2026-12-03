@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -35,9 +34,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 	"github.com/mediactl/clustarr/ui/views"
 )
 
@@ -151,21 +148,8 @@ func musicFixture(t *testing.T) (*ui.Server, client.Client) {
 		album("undated", "pink-floyd", "Undated Sessions", "Album", nil, catalogv1.AlbumStatus{Phase: catalogv1.AlbumPhaseWanted}),
 		album("kid-a", "radiohead", "Kid A", "Album", date(2000, time.October, 2), catalogv1.AlbumStatus{Phase: catalogv1.AlbumPhaseWanted}),
 	).WithIndex(&catalogv1.Album{}, ui.AlbumArtistRefField, ui.IndexAlbumByArtistRef).Build()
-	items := []projection.LibraryItem{
-		{
-			Ref: projection.Ref{Namespace: "default", Name: "led-zeppelin"}, Kind: mediakind.Artist,
-			Tab: projection.TabMusic, Title: "Led Zeppelin", QualityProfileRef: "music-lossless", Monitored: true,
-		},
-		{
-			Ref: projection.Ref{Namespace: "default", Name: "pink-floyd"}, Kind: mediakind.Artist,
-			Tab: projection.TabMusic, Title: "Pink Floyd", QualityProfileRef: "music-lossless", Monitored: true, HasFile: true,
-			Poster: projection.ArtPath(string(mediakind.Artist), "pf-uid", projection.ImagePoster, "pf-poster"),
-			ArtKey: projection.ArtKeyOf(string(mediakind.Artist), "pf-uid", projection.ImagePoster),
-		},
-	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
-		Library: func(context.Context) []projection.LibraryItem { return items },
 	})
 	return srv, c
 }
@@ -220,8 +204,11 @@ func TestArtistPageGroupsAlbumsByTypeWithStatusCellsAndSearches(t *testing.T) {
 	}
 	require.Contains(t, bar, `data-edit-dialog="pink-floyd"`)
 	require.NotContains(t, bar, `interactive-search`, "an artist's interactive searches are its albums'")
-	// The "…" menu's rows read the whole action and submit its form.
-	require.Regexp(t, `data-action="search-now"[^>]*data-submit-form="search-pink-floyd"[^>]*>(?s:.*?)Search Monitored Albums</div>`, bar)
+	// The artist has a missing and a cutoff-unmet album (its rollup), so
+	// Search is the bar's face and names the whole action; Refresh is the
+	// "…" menu's row, which reads the whole action and submits its form.
+	require.Regexp(t, `data-action="search-now"[^>]*title="Search Monitored Albums"`, bar)
+	require.Regexp(t, `data-action="refresh-metadata"[^>]*data-submit-form="refresh-pink-floyd"[^>]*>(?s:.*?)Refresh &amp; Scan</div>`, bar)
 
 	albums := section(t, body, `data-section="albums"`)
 	require.Contains(t, albums, `data-albums="7"`)

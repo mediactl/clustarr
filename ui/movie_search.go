@@ -35,7 +35,7 @@ import (
 // it.
 func (s *Server) handleMovieInteractiveSearch(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	movie, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Movie), name)
+	movie, ok := s.libraryItem(r.Context(), ns, string(mediakind.Movie), name)
 	if !ok {
 		notFound(w, r)
 		return

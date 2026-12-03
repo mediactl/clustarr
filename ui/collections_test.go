@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"html"
 	"net/http"
 	"net/url"
@@ -36,10 +35,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 const pcolNS = "clustarr-system"
@@ -344,26 +341,17 @@ func TestTheEditorDeletesAndGoesBackToTheList(t *testing.T) {
 }
 
 func TestValueSuggestions(t *testing.T) {
-	// From the library projection: the editor never lists Movies, Series
-	// or Episodes itself.
-	funcs := &interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-		switch list.(type) {
-		case *catalogv1.EpisodeList, *catalogv1.MovieList, *catalogv1.SeriesList:
-			t.Errorf("the editor listed %T", list)
-		}
-		return c.List(ctx, list, opts...)
-	}}
-	srv, _ := collectionsServerWith(t, funcs, libraryWith(
-		projection.LibraryItem{
-			Ref: projection.Ref{Namespace: pcolNS, Name: "a"}, Kind: mediakind.Series,
-			Genres: []string{"Drama", "Anime"}, SubGenres: []string{"Dark Comedy"}, Networks: []string{"Netflix", "HBO"}, Keywords: []string{"time travel"},
-		},
-		projection.LibraryItem{Ref: projection.Ref{Namespace: pcolNS, Name: "b"}, Kind: mediakind.Series, Genres: []string{"Anime"}},
-		projection.LibraryItem{
-			Ref: projection.Ref{Namespace: pcolNS, Name: "m"}, Kind: mediakind.Movie,
-			Genres: []string{"Documentary"}, Studios: []string{"Pixar", "A24"}, Keywords: []string{"heist"},
-		},
-	))
+	// Asked of the data service: the values the library's tabs carry.
+	srv, _ := collectionsServerWith(t, nil, withArtBase,
+		libSeries(pcolNS, "a", "A", 0, func(s *catalogv1.Series) {
+			s.Status.Metadata.Genres, s.Status.Metadata.SubGenres = []string{"Drama", "Anime"}, []string{"Dark Comedy"}
+			s.Status.Metadata.Networks, s.Status.Metadata.Keywords = []string{"Netflix", "HBO"}, []string{"time travel"}
+		}),
+		libSeries(pcolNS, "b", "B", 0, func(s *catalogv1.Series) { s.Status.Metadata.Genres = []string{"Anime"} }),
+		libMovie(pcolNS, "m", "M", 0, func(m *catalogv1.Movie) {
+			m.Status.Metadata.Genres, m.Status.Metadata.Studios, m.Status.Metadata.Keywords = []string{"Documentary"}, []string{"Pixar", "A24"}, []string{"heist"}
+		}),
+	)
 
 	show := get(t, srv, "/library/collections/new?itemType=show").Body.String()
 	assertOptions(t, show, "suggest-show-genre", "Anime", "Dark Comedy", "Drama")
@@ -446,18 +434,11 @@ func TestParseCollectionFormNormalAndPresentation(t *testing.T) {
 	assert.Equal(t, &catalogv1.PlexVisibility{Home: true}, current().Visibility)
 }
 
-func libraryWith(items ...projection.LibraryItem) func(*ui.Options) {
-	return func(o *ui.Options) {
-		withArtBase(o)
-		o.Library = func(context.Context) []projection.LibraryItem { return items }
-	}
-}
-
 func TestMemberSearchListsOnlyTheCollectionsType(t *testing.T) {
-	srv, _ := collectionsServerWith(t, nil, libraryWith(
-		projection.LibraryItem{Ref: projection.Ref{Namespace: pcolNS, Name: "my-neighbor-totoro-1988"}, Kind: mediakind.Movie, Title: "My Neighbor Totoro", Year: 1988},
-		projection.LibraryItem{Ref: projection.Ref{Namespace: pcolNS, Name: "totoro-tales"}, Kind: mediakind.Series, Title: "Totoro Tales"},
-	))
+	srv, _ := collectionsServerWith(t, nil, withArtBase,
+		libMovie(pcolNS, "my-neighbor-totoro-1988", "My Neighbor Totoro", 1988, nil),
+		libSeries(pcolNS, "totoro-tales", "Totoro Tales", 0, nil),
+	)
 	body := get(t, srv, "/library/collections/members?itemType=movie&q=tot").Body.String()
 	assert.Contains(t, body, "My Neighbor Totoro")
 	assert.Contains(t, body, "op=add-member&amp;at=Movie%2Fmy-neighbor-totoro-1988")

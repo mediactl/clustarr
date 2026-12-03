@@ -70,13 +70,33 @@ func (s *Server) handleLibraryBulk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	library := projection.ForTab(s.opts.Library(r.Context()), tab)
+	// One ask for every selected item; each must be on the tab, so the form
+	// can only reach what the page showed.
+	notOnTab := func(ref string) error {
+		return fmt.Errorf("%w: %q is not on the %s tab", actions.ErrInvalid, ref, tab)
+	}
+	asked := make([]*pb.LibraryItemRef, 0, len(refs))
+	var ns string
+	for _, ref := range refs {
+		n, kind, name, ok := splitItemRef(ref)
+		pbRef, known := refOf(kind, name)
+		if !ok || !known || (ns != "" && n != ns) {
+			s.finishAction(w, r, notOnTab(ref))
+			return
+		}
+		ns = n
+		asked = append(asked, pbRef)
+	}
+	held, _ := s.libraryItems(r.Context(), ns, false, asked...)
+	byRef := make(map[string]projection.LibraryItem, len(held))
+	for _, it := range held {
+		byRef[it.Ref.Namespace+"/"+string(it.Kind)+"/"+it.Ref.Name] = it
+	}
 	items := make([]projection.LibraryItem, 0, len(refs))
 	for _, ref := range refs {
-		ns, kind, name, ok := splitItemRef(ref)
-		item, found := findLibraryItem(library, ns, kind, name)
-		if !ok || !found {
-			s.finishAction(w, r, fmt.Errorf("%w: %q is not on the %s tab", actions.ErrInvalid, ref, tab))
+		item, found := byRef[ref]
+		if !found || item.Tab != tab {
+			s.finishAction(w, r, notOnTab(ref))
 			return
 		}
 		items = append(items, item)

@@ -48,7 +48,7 @@ func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" 
 // renderSeriesPage renders a Series' page for handleLibraryItem: the
 // library card's header and one season component per season. With no
 // reader (no cluster) it renders the header alone.
-func (s *Server) renderSeriesPage(w http.ResponseWriter, r *http.Request, item projection.LibraryItem) {
+func (s *Server) renderSeriesPage(w http.ResponseWriter, r *http.Request, item projection.LibraryItem, nb around) {
 	var seasons []views.SeasonRow
 	if series, ok := s.getSeries(r.Context(), item.Ref.Name); ok {
 		seasons = seasonRows(item.Ref.Namespace, series)
@@ -63,7 +63,7 @@ func (s *Server) renderSeriesPage(w http.ResponseWriter, r *http.Request, item p
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.SeriesDetail(s.itemDetail(r.Context(), item), seasons).Render(r.Context(), w); err != nil {
+	if err := views.SeriesDetail(s.itemDetail(r.Context(), item, nb), seasons).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render series page", "err", err)
 	}
 }
@@ -79,7 +79,7 @@ func (s *Server) handleSeason(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
-	item, ok := findLibraryItem(s.opts.Library(r.Context()), ns, string(mediakind.Series), name)
+	item, nb, ok := s.libraryItemAround(r.Context(), ns, string(mediakind.Series), name)
 	if !ok {
 		notFound(w, r)
 		return
@@ -107,7 +107,7 @@ func (s *Server) handleSeason(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if err := views.SeasonPage(s.itemDetail(r.Context(), item), seasonRow(ns, series, season), rows).Render(r.Context(), w); err != nil {
+	if err := views.SeasonPage(s.itemDetail(r.Context(), item, nb), seasonRow(ns, series, season), rows).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render season page", "err", err)
 	}
 }

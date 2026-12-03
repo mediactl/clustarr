@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -34,9 +33,7 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // requireTag finds the one element carrying anchor and asserts every other
@@ -72,14 +69,10 @@ func requireTag(t *testing.T, body, anchor string, attrs ...string) string {
 // row's monitor toggle swaps the item it sits in.
 
 func TestDetailHeaderIsRadarrsHeroWithTheActionsInTheToolbar(t *testing.T) {
-	arrival := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
-		Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
-		QualityProfileRef: "hd-bluray-web",
-	}
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{arrival} },
-	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", libMovie("default", "arrival", "Arrival", 2016, func(m *catalogv1.Movie) {
+		m.Spec.Monitored, m.Spec.QualityProfileRef = ptr.To(true), "hd-bluray-web"
+		m.Status.Phase, m.Status.HasFile = catalogv1.MoviePhaseImported, true
+	})))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/default/movie/arrival", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -108,7 +101,7 @@ func TestDetailHeaderIsRadarrsHeroWithTheActionsInTheToolbar(t *testing.T) {
 // (2026-10-07): one row per episode, keyed by the same data attributes,
 // whose monitor bookmark swaps the row it sits in.
 func TestSeasonHeadersAreItemsAndEpisodesASonarrTable(t *testing.T) {
-	srv, _ := seriesFixture(t)
+	srv := seriesFixture(t)
 
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/default/series/andor", nil))
@@ -183,19 +176,8 @@ func TestArtistAndAuthorPagesListTheirChildrenInlineAndToggleARow(t *testing.T) 
 			album("debut", "bjork", "Debut", 1993, 0),
 			album("ok-computer", "radiohead", "OK Computer", 1997, 12),
 		).Build()
-	items := []projection.LibraryItem{
-		{
-			Ref: projection.Ref{Namespace: "default", Name: "bjork"}, Kind: mediakind.Artist,
-			Tab: projection.TabMusic, Title: "Björk", QualityProfileRef: "music-lossless", Monitored: true,
-		},
-		{
-			Ref: projection.Ref{Namespace: "default", Name: "le-guin"}, Kind: mediakind.Author,
-			Tab: projection.TabBooks, Title: "Ursula K. Le Guin", QualityProfileRef: "ebook", Monitored: true,
-		},
-	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
-		Library: func(context.Context) []projection.LibraryItem { return items },
 	})
 
 	rec := httptest.NewRecorder()

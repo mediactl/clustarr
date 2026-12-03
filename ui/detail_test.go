@@ -127,19 +127,17 @@ func movieFixture(t *testing.T, withActions bool) (*ui.Server, client.Client) {
 		ObjectMeta: metav1.ObjectMeta{Name: "movies", Namespace: "default"},
 		Spec:       catalogv1.RootFolderSpec{Path: "/data/media/movies", Kind: catalogv1.RootFolderKindMovie},
 	}
-	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(movie, file, rf).Build()
-	mk := func(name, title string) projection.LibraryItem {
-		return projection.LibraryItem{
-			Ref: projection.Ref{Namespace: "default", Name: name}, Kind: mediakind.Movie, Tab: projection.TabMovies,
-			Title: title, Year: 2016, Monitored: true, Phase: "Imported", HasFile: true, QualityProfileRef: "hd-bluray-web",
-			Poster: projection.ArtPath(string(mediakind.Movie), name+"-uid", projection.ImagePoster, name+"-poster-digest"),
-		}
+	// The neighbours on the Movies tab, in title order: Alien before Nerve,
+	// Zulu after.
+	mk := func(name, title string) client.Object {
+		return libMovie("default", name, title, 2016, func(m *catalogv1.Movie) {
+			m.Spec.Monitored, m.Spec.QualityProfileRef = new(true), "hd-bluray-web"
+			m.Status.Phase, m.Status.HasFile = catalogv1.MoviePhaseImported, true
+			withPoster(m, name+"-poster-digest")
+		})
 	}
-	opts := ui.Options{
-		Library: func(context.Context) []projection.LibraryItem {
-			return []projection.LibraryItem{mk("alien", "Alien"), mk("nerve", "Nerve"), mk("zulu", "Zulu")}
-		},
-	}
+	c := fake.NewClientBuilder().WithScheme(libraryTestScheme(t)).WithObjects(movie, file, rf, mk("alien", "Alien"), mk("zulu", "Zulu")).Build()
+	opts := ui.Options{}
 	// The manager's data service, served here over the same objects, which
 	// the pages read; and, when asked, the actions as cmd/ui builds them.
 	opts = withData(t, opts, c, "default")
@@ -355,13 +353,10 @@ func subtitleRow(t *testing.T, sub, lang string) string {
 }
 
 func TestMoviePageWithoutAReaderStillRendersTheHero(t *testing.T) {
-	item := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "heat"}, Kind: mediakind.Movie, Tab: projection.TabMovies,
-		Title: "Heat", Year: 1995, Monitored: false, Phase: "Wanted",
-	}
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
-	})
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", libMovie("default", "heat", "Heat", 1995, func(m *catalogv1.Movie) {
+		m.Spec.Monitored = new(false)
+		m.Status.Phase = catalogv1.MoviePhaseWanted
+	})))
 	body := detailPage(t, srv, "/library/default/movie/heat")
 	requireTag(t, body, `data-hero`, `data-ref="default/heat"`, `data-poster="none"`)
 	requireTag(t, body, `data-action="set-monitored"`, `aria-label="Monitor"`)
@@ -477,7 +472,7 @@ func TestRenameActionRefusesAnUnknownMode(t *testing.T) {
 // TestSeriesPageHeroReadsTheSeriesMetadata: the series page shares the
 // hero, filled from the Series' own metadata.
 func TestSeriesPageHeroReadsTheSeriesMetadata(t *testing.T) {
-	srv, _ := seriesFixture(t)
+	srv := seriesFixture(t)
 	body := detailPage(t, srv, "/library/default/series/andor")
 	requireTag(t, body, `data-hero`, `data-ref="default/andor"`, `data-kind="series"`)
 	requireAction(t, section(t, body, `data-toolbar`), "search-now", "Search")
@@ -502,13 +497,13 @@ func TestSeriesPageStatusReadsItsEpisodes(t *testing.T) {
 		{"complete", true, 0, "Downloaded"},
 		{"gaps", true, 2, "Missing"},
 	} {
-		item := projection.LibraryItem{
-			Ref: projection.Ref{Namespace: "default", Name: tc.name}, Kind: mediakind.Series, Tab: projection.TabTV,
-			Title: tc.name, Monitored: true, Phase: "Ready", HasFile: tc.hasFile, MissingEpisodes: tc.missing,
-		}
-		srv := ui.NewServer(t.Context(), ui.Options{
-			Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
-		})
+		srv := ui.NewServer(t.Context(), libraryOpts(t, "default", libSeries("default", tc.name, tc.name, 0, func(s *catalogv1.Series) {
+			s.Spec.Monitored = new(true)
+			s.Status.Phase, s.Status.MissingEpisodeCount = catalogv1.SeriesPhaseReady, tc.missing
+			if tc.hasFile {
+				s.Status.EpisodeFileCount = 1
+			}
+		})))
 		body := detailPage(t, srv, "/library/default/series/"+tc.name)
 		require.Contains(t, section(t, body, `data-fact="status"`), tc.want, tc.name)
 	}
@@ -572,7 +567,7 @@ func bigSeries(name string, n int, files int32) []client.Object {
 
 // containerServer is a server over objs through a counting reader, with
 // the series and artist cards the pages are reached from.
-func containerServer(t testing.TB, objs []client.Object, items ...projection.LibraryItem) (*ui.Server, *countingReader) {
+func containerServer(t testing.TB, objs []client.Object) (*ui.Server, *countingReader) {
 	t.Helper()
 	scheme := ui.FixtureScheme() // libraryTestScheme, for a benchmark too
 	c := fake.NewClientBuilder().WithScheme(scheme).
@@ -583,16 +578,8 @@ func containerServer(t testing.TB, objs []client.Object, items ...projection.Lib
 	return ui.NewServer(t.Context(), ui.Options{
 		// The pages read the data service, whose own reads are the ones
 		// counted.
-		Data:    datatest.Serve(t, readsThrough{Client: c, reads: reader}, datatest.Options{Namespace: "default", Origin: "ui"}),
-		Library: func(context.Context) []projection.LibraryItem { return items },
+		Data: datatest.Serve(t, readsThrough{Client: c, reads: reader}, datatest.Options{Namespace: "default", Origin: "ui"}),
 	}), reader
-}
-
-func seriesCard(name string, files int32, size int64) projection.LibraryItem {
-	return projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: name}, Kind: mediakind.Series, Tab: projection.TabTV,
-		Title: name, Monitored: true, QualityProfileRef: "hd", EpisodeFileCount: files, SizeBytes: size,
-	}
 }
 
 // A container's page reads its children's files for its Size fact and its
@@ -611,7 +598,8 @@ func TestContainerFilesAreBoundedByTheRollup(t *testing.T) {
 	// Over the bound: the rollup says 501 files, and the cluster holds the
 	// three the fake would otherwise read.
 	objs := bigSeries("big", 3, 501)
-	srv, reader := containerServer(t, objs, seriesCard("big", 501, 5<<30))
+	objs[0].(*catalogv1.Series).Status.Seasons[0].SizeBytes = 5 << 30 // what the rollup says, not what the three files add up to
+	srv, reader := containerServer(t, objs)
 	page := detailPage(t, srv, "/library/default/series/big")
 	require.Contains(t, section(t, page, `data-fact="size"`), "5.00 GiB", "the Size fact is the card's when the files were not read")
 	require.Regexp(t, `data-delete-files>[^<]*501 file\(s\), 5\.00 GiB<`, page, "the Delete dialog counts from the rollup")
@@ -620,7 +608,7 @@ func TestContainerFilesAreBoundedByTheRollup(t *testing.T) {
 	require.Zero(t, reader.lists, "nor are its children listed when the rollup already says so")
 
 	// Under the bound: every file is read, once.
-	srv, reader = containerServer(t, bigSeries("small", 3, 3), seriesCard("small", 3, 3<<30))
+	srv, reader = containerServer(t, bigSeries("small", 3, 3))
 	page = detailPage(t, srv, "/library/default/series/small")
 	require.Contains(t, section(t, page, `data-fact="size"`), "3.00 GiB")
 	require.Regexp(t, `data-delete-files>[^<]*3 file\(s\), 3\.00 GiB<`, page)
@@ -631,8 +619,8 @@ func TestContainerFilesAreBoundedByTheRollup(t *testing.T) {
 	// not made.
 	artist := &catalogv1.Artist{
 		ObjectMeta: metav1.ObjectMeta{Name: "prolific", Namespace: "default"},
-		Spec:       catalogv1.ArtistSpec{MusicBrainzID: "mb-p", QualityProfileRef: "lossless", RootFolderRef: "music"},
-		Status:     catalogv1.ArtistStatus{Path: "/data/music/Prolific", AlbumFileCount: 3},
+		Spec:       catalogv1.ArtistSpec{MusicBrainzID: "mb-p", QualityProfileRef: "lossless", RootFolderRef: "music", Monitored: new(true)},
+		Status:     catalogv1.ArtistStatus{Path: "/data/music/Prolific", AlbumFileCount: 3, Metadata: &catalogv1.ArtistMetadata{Name: "Prolific"}},
 	}
 	albums := []client.Object{artist}
 	for a := 1; a <= 3; a++ {
@@ -646,10 +634,7 @@ func TestContainerFilesAreBoundedByTheRollup(t *testing.T) {
 		}
 		albums = append(albums, album)
 	}
-	srv, reader = containerServer(t, albums, projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "prolific"}, Kind: mediakind.Artist, Tab: projection.TabMusic,
-		Title: "Prolific", Monitored: true, QualityProfileRef: "lossless",
-	})
+	srv, reader = containerServer(t, albums)
 	page = detailPage(t, srv, "/library/default/artist/prolific")
 	require.NotContains(t, page, `data-fact="size"`)
 	require.NotContains(t, page, `data-delete-files`, "an artist's rollup counts albums, not files, so the dialog names the folder alone")
@@ -666,7 +651,7 @@ func TestContainerFilesAreBoundedByTheRollup(t *testing.T) {
 func BenchmarkContainerFiles(b *testing.B) {
 	for _, n := range []int{50, 500, 1100} {
 		b.Run(fmt.Sprintf("files=%d", n), func(b *testing.B) {
-			srv, reader := containerServer(b, bigSeries("bench", n, int32(n)), seriesCard("bench", int32(n), int64(n)<<30)) //nolint:gosec // a benchmark's count
+			srv, reader := containerServer(b, bigSeries("bench", n, int32(n))) //nolint:gosec // a benchmark's count
 			req := httptest.NewRequest(http.MethodGet, "/library/default/series/bench", nil)
 			b.ResetTimer()
 			for b.Loop() {

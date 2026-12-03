@@ -44,9 +44,9 @@ import (
 
 // itemDetail builds views.Detail for item. With no data service (no
 // cluster) the page shows the projection's item alone.
-func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem) views.Detail {
+func (s *Server) itemDetail(ctx context.Context, item projection.LibraryItem, nb around) views.Detail {
 	d := views.Detail{Item: item, CanScan: hasFolder(item.Kind), HasFolder: hasFolder(item.Kind), ShowFiles: item.Kind == mediakind.Movie}
-	d.Prev, d.Next = neighbours(s.opts.Library(ctx), item)
+	d.Prev, d.Next = nb.prev, nb.next
 	if s.opts.Data == nil {
 		return d
 	}
@@ -265,25 +265,6 @@ func languageName(code string) string {
 		return name
 	}
 	return code
-}
-
-// neighbours are the items either side of item on its tab, in the tab's
-// order, as page paths; "" at either end.
-func neighbours(all []projection.LibraryItem, item projection.LibraryItem) (prev, next string) {
-	tab := projection.ForTab(all, item.Tab)
-	for i, it := range tab {
-		if it.Ref != item.Ref || it.Kind != item.Kind {
-			continue
-		}
-		if i > 0 {
-			prev = views.DetailPath(tab[i-1])
-		}
-		if i+1 < len(tab) {
-			next = views.DetailPath(tab[i+1])
-		}
-		return prev, next
-	}
-	return "", ""
 }
 
 // subtitleRows is the file's subtitles: their phase, and one row per

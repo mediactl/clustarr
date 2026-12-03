@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,9 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // arrival is the one movie these tests' library holds, on disk.
@@ -100,15 +97,7 @@ func TestLiveStreamsMorphTheirRows(t *testing.T) {
 // serve the click from that fetch -- without a Cache-Control the preload is
 // a wasted request. A page that is not preloaded stays uncacheable.
 func TestLibraryLinksPreload(t *testing.T) {
-	// The tab is the data service's; the item page still finds its item in
-	// Options.Library.
 	opts := libraryOpts(t, "default", arrival(t))
-	opts.Library = func(context.Context) []projection.LibraryItem {
-		return []projection.LibraryItem{{
-			Ref: projection.Ref{Namespace: "default", Name: "arrival"}, Kind: mediakind.Movie,
-			Tab: projection.TabMovies, Title: "Arrival", Year: 2016, Monitored: true, Phase: "Imported", HasFile: true,
-		}}
-	}
 	srv := ui.NewServer(t.Context(), opts)
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()

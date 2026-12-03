@@ -18,18 +18,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
-	"sort"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/projection"
 )
@@ -38,23 +34,6 @@ import (
 // every page, breadcrumbs above the content, the library's tabs as a tabs
 // component, an A-Z jump bar as a vertical button group, and the component
 // scripts loaded once from the embedded bundle.
-
-// letteredLibrary is n movies whose titles start with A, B, ... Z in turn,
-// sorted by title as the projection sorts its output, so they fall into
-// letter groups of four or five.
-func letteredLibrary(n int) []projection.LibraryItem {
-	out := make([]projection.LibraryItem, n)
-	for i := range out {
-		out[i] = projection.LibraryItem{
-			Ref:   projection.Ref{Namespace: "default", Name: fmt.Sprintf("m-%03d", i)},
-			Kind:  mediakind.Movie,
-			Tab:   projection.TabMovies,
-			Title: fmt.Sprintf("%c%03d", 'A'+i%26, i),
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Title < out[j].Title })
-	return out
-}
 
 // TestLayoutHasASidebarAndTheComponentScripts: the Liquid Glass shell
 // (2026-11-28, after the Music and TV apps): a full-height floating glass
@@ -261,13 +240,11 @@ func TestLibraryPageHasSidebarRowsASectionStripAndAJumpBar(t *testing.T) {
 // TestTheItemsTabIsActiveOnItsPage: the top bar marks the tab an item's
 // page belongs to.
 func TestTheItemsTabIsActiveOnItsPage(t *testing.T) {
-	items := letteredLibrary(3)
-	items[1].Kind, items[1].Tab = mediakind.Series, projection.TabTV
-	srv := ui.NewServer(t.Context(), ui.Options{
-		Library: func(context.Context) []projection.LibraryItem { return items },
-	})
+	items := letteredMovies("default", 3)
+	items[1] = libSeries("default", "m-001", "B001", 0, nil)
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default", items...))
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/default/series/"+items[1].Ref.Name, nil))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/default/series/"+items[1].GetName(), nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
 	require.Regexp(t, regexp.MustCompile(`\sdata-active(\s|>)`), tagWith(t, body, `hx-get="/library/tv"`))

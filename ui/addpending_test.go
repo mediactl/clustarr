@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"testing"
 
@@ -28,7 +27,6 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // Add New redirects to the item's page the moment it creates the object,
@@ -57,9 +55,8 @@ func TestNonVideoPagesWaitForAnItemAddNewJustCreated(t *testing.T) {
 		},
 	).Build()
 	srv := ui.NewServer(t.Context(), ui.Options{
-		Data:      dataOf(t, c, "default"),
+		Data:      laggingData(dataOf(t, c, "default")), // the service has not listed them yet
 		Namespace: "default",
-		Library:   func(context.Context) []projection.LibraryItem { return nil },
 	})
 	for _, path := range []string{"/library/default/comic/new-comic", "/library/default/audiobook/new-ab", "/library/default/book/new-book"} {
 		rec := getPath(t, srv, path, false)

@@ -95,7 +95,7 @@ func (s *Server) audiobookView(ctx context.Context, ns, name string) (views.Audi
 		return views.AudiobookView{}, false
 	}
 	st := a.GetState()
-	item, ok := findLibraryItem(s.opts.Library(ctx), ns, string(mediakind.Audiobook), name)
+	item, nb, ok := s.libraryItemAround(ctx, ns, string(mediakind.Audiobook), name)
 	if !ok {
 		return views.AudiobookView{}, false
 	}
@@ -108,7 +108,7 @@ func (s *Server) audiobookView(ctx context.Context, ns, name string) (views.Audi
 		PartRefs:     int(st.GetFileCount()),
 		Tab:          "details",
 	}
-	v.Prev, v.Next = neighbours(s.opts.Library(ctx), item)
+	v.Prev, v.Next = nb.prev, nb.next
 	v.Status = audiobookStatus(a, item.Monitored, now)
 	if st.GetHasFile() {
 		v.Quality = st.GetFileQuality().GetName()

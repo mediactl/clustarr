@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -34,10 +33,8 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // comicFixture is a comic with issues in every state the status cell
@@ -141,14 +138,8 @@ func comicFixture(t *testing.T) (*ui.Server, client.Client) {
 		issue("saga-012.1-hu-0123456789", "saga", "12.HU", 1210, "Chapter Twelve, Hastings variant", catalogv1.IssueStatus{Date: date(2013, time.May, 1), Phase: catalogv1.IssuePhaseWanted}),
 		issue("paper-girls-001.0", "paper-girls", "1", 100, "Paper Girls #1", catalogv1.IssueStatus{Phase: catalogv1.IssuePhaseWanted}),
 	).WithIndex(&catalogv1.Issue{}, ui.IssueComicRefField, ui.IndexIssueByComicRef).Build()
-	item := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "saga"}, Kind: mediakind.Comic,
-		Tab: projection.TabComics, Title: "Saga", Year: 2012, QualityProfileRef: "comic", Monitored: true, HasFile: true,
-		Poster: "/art/comic/uid-saga/poster?v=p0st3r", ArtKey: "comic/uid-saga/poster",
-	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
 	})
 	return srv, c
 }

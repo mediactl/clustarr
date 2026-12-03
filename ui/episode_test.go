@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -40,7 +39,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
-	"github.com/mediactl/clustarr/ui/projection"
 )
 
 // episodeFixture is a series with season 1's episodes in every state the
@@ -60,7 +58,7 @@ func episodeFixture(t *testing.T) (*ui.Server, client.Client) {
 			Path:    "/data/tv/Andor (2022)",
 			Seasons: []catalogv1.SeasonStatus{{Number: 1, Monitored: true, EpisodeCount: 6, EpisodeFileCount: 1, SizeBytes: 3 << 30}},
 			Metadata: &catalogv1.SeriesMetadata{
-				Network: "Disney+", Certification: "TV-14", OriginalLanguage: "en", Genres: []string{"Drama", "Science Fiction"},
+				Title: "Andor", Year: 2022, Network: "Disney+", Certification: "TV-14", OriginalLanguage: "en", Genres: []string{"Drama", "Science Fiction"},
 				Overview: "The series' overview.", RuntimeMinutes: 45,
 			},
 		},
@@ -122,13 +120,8 @@ func episodeFixture(t *testing.T) (*ui.Server, client.Client) {
 		episode(5, "The Axe Forgets", catalogv1.EpisodeStatus{AirDate: &future, Phase: catalogv1.EpisodePhaseUnaired}),
 		episode(6, "", catalogv1.EpisodeStatus{}),
 	).WithIndex(&catalogv1.Episode{}, ui.EpisodeSeriesRefField, ui.IndexEpisodeBySeriesRef).Build()
-	item := projection.LibraryItem{
-		Ref: projection.Ref{Namespace: "default", Name: "andor"}, Kind: mediakind.Series,
-		Tab: projection.TabTV, Title: "Andor", Year: 2022, QualityProfileRef: "web-1080p", Monitored: true,
-	}
 	srv := ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, c, "default"), Data: dataOf(t, c, "default"),
-		Library: func(context.Context) []projection.LibraryItem { return []projection.LibraryItem{item} },
 	})
 	return srv, c
 }

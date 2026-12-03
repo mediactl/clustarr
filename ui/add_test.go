@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -50,15 +51,10 @@ import (
 // (TMDB 949) as media/heat-x.
 func addServer(t *testing.T, search ui.MetadataSearch, objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
-	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
+	heat := libMovie(addNS, "heat-x", "Heat", 0, func(m *catalogv1.Movie) { m.Spec.TmdbID = 949 })
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(append([]client.Object{heat}, objs...)...).Build()
 	return ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, c, addNS), Data: dataOf(t, c, addNS), Namespace: addNS, MetadataSearch: search,
-		Library: func(context.Context) []projection.LibraryItem {
-			return []projection.LibraryItem{{
-				Ref: projection.Ref{Namespace: "media", Name: "heat-x"}, Kind: mediakind.Movie,
-				Tab: projection.TabMovies, Title: "Heat", ProviderID: "949",
-			}}
-		},
 	}), c
 }
 
@@ -187,7 +183,8 @@ func TestAddOfAnItemAlreadyInTheLibraryGoesToIt(t *testing.T) {
 	require.Equal(t, "/library/media/movie/heat-x", rec.Header().Get("Location"))
 	var list catalogv1.MovieList
 	require.NoError(t, c.List(t.Context(), &list))
-	require.Empty(t, list.Items)
+	require.Len(t, list.Items, 1, "nothing is created: Heat is the library's own")
+	require.Equal(t, "heat-x", list.Items[0].Name)
 }
 
 // TestAddRejectionRerendersTheForm: a rejected add shows the error with the
@@ -237,7 +234,11 @@ func TestAFreshlyAddedItemDoesNotLandOnA404(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "fight-club-x", Namespace: "media"},
 		Spec:       catalogv1.MovieSpec{TmdbID: 550, RootFolderRef: "movies", QualityProfileRef: "hd"},
 	}
-	srv, _ := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile, fresh)
+	// The service has not listed it yet: its library answers none.
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(moviesRoot, hdProfile, fresh).Build()
+	srv := ui.NewServer(t.Context(), ui.Options{
+		Actions: acts(t, c, addNS), Data: laggingData(dataOf(t, c, addNS)), Namespace: addNS, MetadataSearch: hits(mediakind.Movie),
+	})
 	rec := get(t, srv, "/library/media/movie/fight-club-x")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), "being added")
@@ -273,7 +274,8 @@ func TestAddRefusesARootFolderThePageDidNotOffer(t *testing.T) {
 	}
 	var list catalogv1.MovieList
 	require.NoError(t, c.List(t.Context(), &list))
-	require.Empty(t, list.Items)
+	require.Len(t, list.Items, 1, "nothing is created: Heat is the library's own")
+	require.Equal(t, "heat-x", list.Items[0].Name)
 }
 
 // The non-video tabs' Add New (2026-11-10 design §9.1): a comic root, an
@@ -319,7 +321,7 @@ var (
 )
 
 // addServerWith is addServer over the given library.
-func addServerWith(t *testing.T, search ui.MetadataSearch, library []projection.LibraryItem, objs ...client.Object) (*ui.Server, client.Client) {
+func addServerWith(t *testing.T, search ui.MetadataSearch, library []client.Object, objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
 	return addServerOpts(t, search, nil, library, objs...)
 }
@@ -331,9 +333,10 @@ func addServerWith(t *testing.T, search ui.MetadataSearch, library []projection.
 // monitor modes, the kind (comic or manga), new issues and the search; a
 // comic the library holds is found under its "<source>:<id>" ProviderID.
 func TestAddComicsReadsEachHitsSourceAndCreatesTheComic(t *testing.T) {
-	inLibrary := []projection.LibraryItem{{
-		Ref: projection.Ref{Namespace: "media", Name: "berserk-x"}, Kind: mediakind.Comic,
-		Tab: projection.TabComics, Title: "Berserk", ProviderID: "mangadex:801513ba",
+	inLibrary := []client.Object{&catalogv1.Comic{
+		ObjectMeta: metav1.ObjectMeta{Name: "berserk-x", Namespace: addNS, UID: "berserk-x-uid"},
+		Spec:       catalogv1.ComicSpec{Source: "mangadex", SourceID: "801513ba"},
+		Status:     catalogv1.ComicStatus{Metadata: &catalogv1.ComicMetadata{Title: "Berserk"}},
 	}}
 	srv, c := addServerWith(t, hits(mediakind.Comic,
 		`{"IDs":{"comicvine":"56907"},"Title":"Saga","Year":2012,"Poster":"https://comicvine.gamespot.com/a/saga.jpg"}`,
@@ -396,9 +399,10 @@ func TestAddAudiobooksSearchesInTheRootsRegion(t *testing.T) {
 			[]byte(`{"IDs":{"asin":"B0INLIB"},"Title":"In the library"}`),
 		}}, nil
 	}
-	inLibrary := []projection.LibraryItem{{
-		Ref: projection.Ref{Namespace: "media", Name: "in-library-x"}, Kind: mediakind.Audiobook,
-		Tab: projection.TabAudiobooks, Title: "In the library", ProviderID: "asin:B0INLIB",
+	inLibrary := []client.Object{&catalogv1.Audiobook{
+		ObjectMeta: metav1.ObjectMeta{Name: "in-library-x", Namespace: addNS, UID: "in-library-x-uid"},
+		Spec:       catalogv1.AudiobookSpec{ASIN: "B0INLIB"},
+		Status:     catalogv1.AudiobookStatus{Metadata: &catalogv1.AudiobookMetadata{Title: "In the library"}},
 	}}
 	srv, c := addServerWith(t, search, inLibrary, audiobooksRoot, m4bProfile, booksRoot, ebookProfile)
 	body := get(t, srv, "/library/audiobooks/add/search?q=dune").Body.String()
@@ -558,12 +562,11 @@ func TestAHitsFieldsRoundTripFromTheGatewaysSearchHit(t *testing.T) {
 
 // addServerOpts is addServerWith with the lookup an audiobook's add asks
 // for its author (ui.Options.MetadataLookup).
-func addServerOpts(t *testing.T, search ui.MetadataSearch, lookup ui.MetadataLookup, library []projection.LibraryItem, objs ...client.Object) (*ui.Server, client.Client) {
+func addServerOpts(t *testing.T, search ui.MetadataSearch, lookup ui.MetadataLookup, library []client.Object, objs ...client.Object) (*ui.Server, client.Client) {
 	t.Helper()
-	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(append(slices.Clone(library), objs...)...).Build()
 	return ui.NewServer(t.Context(), ui.Options{
 		Actions: acts(t, c, addNS), Data: dataOf(t, c, addNS), Namespace: addNS, MetadataSearch: search, MetadataLookup: lookup,
-		Library: func(context.Context) []projection.LibraryItem { return library },
 	}), c
 }
 
