@@ -457,9 +457,12 @@ each provider's playlist, guide and blocks, refreshing every 10 s, with
 settings forms of both kinds (`iptvproviders`, `iptvchannels`, which the
 Settings page does not list). The **TV Guide** (`/livetv/guide`) draws the
 guide index in six-hour windows at 7.5 px a minute, loaded as they scroll
-into view, times in the browser's zone (`ui/static/guide.js`). The ui reads
-the `clustarr-livetv` store through `Info` and `Get`, decoding an object
-again only when its digest moves (`ui/livetvstore.go`), and serves logos
+into view, times in the browser's zone (`ui/static/guide.js`). Since 2026-12-03 (the
+stateless ui design, phase 5) the playlist, the guide's channels and the
+guide index are rows the executor writes (`pkg/iptv/tables`) and the pages
+read a page of through `LiveTVGuideService`; the lineup plan and the Plex
+lineup are read from the `clustarr-livetv` store per request, kept nowhere
+(`ui/livetvstore.go` is deleted). The ui serves logos
 at `/livetv/logo/...` from the tuner's stored copies. There is no playback
 in the browser and no DVR page (design §5.8, §5.9).
 
