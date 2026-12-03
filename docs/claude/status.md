@@ -960,6 +960,7 @@ artwork from `s3.appkins.io` (`/art` a redirect or a per-request read), Live TV 
 rows the executor writes (`pkg/iptv/tables`, `LiveTVGuideService`). `ui/mirror`,
 `ui/projection`, the artwork index and cache and `liveTVStore` are deleted; guards in
 `test/guards/ui_data_test.go` and `ui_stateless_test.go`; an e2e memory budget (100
-MiB) written, not yet run on kind. Not deployed: the Movie CRD by hand, one manager
-start with `CLUSTARR_REMEDIATION_START=full`, `objectStorage.publicURL` and its route
-for s3.appkins.io, optionally `library.livetv.role`.
+MiB) written, not yet run on kind. Deployed on talos: revs 359-362 (chart 0.6.29),
+the dashboard's SQL activity lists at rev 364 (chart 0.6.30), and artwork from
+s3.appkins.io at revs 365-366, after the owner deleted the host's Cloudflare R2
+mapping (the stateless ui design, phase 5's rulings).
