@@ -753,6 +753,25 @@ names it grants when it migrates.
 {{- with ($lib.readOnly | default dict).role -}}
 {{- $env = append $env (dict "name" "CLUSTARR_LIBRARY_READ_ROLE" "value" .) -}}
 {{- end -}}
+{{- with ($lib.livetv | default dict).role -}}
+{{- $env = append $env (dict "name" "CLUSTARR_LIVETV_DB_ROLE" "value" .) -}}
+{{- end -}}
 {{- end -}}
 {{- toYaml $env -}}
+{{- end -}}
+
+{{/*
+clustarr.livetvDBEnv is the Live TV executor's database address (the Live
+TV rows design, 2026-12-03): CLUSTARR_LIVETV_DSN from library.livetv's
+Secret, falling back to the manager's, which falls back to the rendered
+Cluster's app Secret; optional, so an install with no database runs the
+executor without rows.
+*/}}
+{{- define "clustarr.livetvDBEnv" -}}
+{{- $lib := .root.Values.library -}}
+{{- $own := $lib.livetv | default dict -}}
+{{- $name := default (default (printf "%s-postgres-app" (include "clustarr.fullname" .root)) $lib.existingSecret) $own.existingSecret -}}
+{{- $key := default (default "uri" $lib.secretKey) $own.secretKey -}}
+{{- /* optional: an install with no database starts the executor, which then writes no rows */ -}}
+{{- toYaml (list (dict "name" "CLUSTARR_LIVETV_DSN" "valueFrom" (dict "secretKeyRef" (dict "name" $name "key" $key "optional" true)))) -}}
 {{- end -}}

@@ -118,6 +118,7 @@ spec:
         - name: NATS_URL
           value: {{ include "clustarr.natsUrl" . | quote }}
         {{- include "clustarr.s3Env" (dict "root" .) | nindent 8 }}
+        {{- include "clustarr.livetvDBEnv" (dict "root" .) | nindent 8 }}
         - name: POD_NAME
           valueFrom:
             fieldRef:
