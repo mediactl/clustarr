@@ -386,6 +386,23 @@ var (
 	// dictionaries reach.
 	LibraryCacheRawBytes = newGaugeVec("clustarr_library_cache_raw_bytes",
 		"Bytes of stored JSON the manager's library byte cache holds, counted before compression.")
+	// LibraryRelayed counts the library changes the manager's leader
+	// relayed from the store's feed to the bus (events.StreamLibrary), by
+	// kind and outcome: published, or duplicate (the stream already held
+	// the Msg-Id: a republish after a restart or a handover).
+	LibraryRelayed = newCounterVec("clustarr_library_relayed_total",
+		"Library changes relayed from the store's feed to the bus, by kind and outcome (published, duplicate).", "kind", "outcome")
+	// LibraryRelayRelists counts the relist markers the relay published: a
+	// kind whose feed was trimmed past the relay's position, so consumers
+	// list it again.
+	LibraryRelayRelists = newCounterVec("clustarr_library_relay_relists_total",
+		"Relist markers the library relay published: a kind's feed trimmed past its position, by kind.", "kind")
+	// LibraryNotifyQueueUsage is the share of Postgres's LISTEN/NOTIFY queue
+	// in use (pg_notification_queue_usage()): above zero only while a
+	// listening session lags, and a full queue fails every notifying
+	// commit, which is every library write.
+	LibraryNotifyQueueUsage = newGaugeVec("clustarr_library_notify_queue_usage_ratio",
+		"Share of the library database's LISTEN/NOTIFY queue in use (pg_notification_queue_usage()).")
 	// LibraryCacheEntries is how many objects the byte cache holds.
 	LibraryCacheEntries = newGaugeVec("clustarr_library_cache_entries",
 		"Objects the manager's library byte cache holds.")

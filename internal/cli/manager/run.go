@@ -72,6 +72,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
+	"github.com/mediactl/clustarr/pkg/library/librelay"
 	"github.com/mediactl/clustarr/pkg/library/queried"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/obs"
@@ -241,6 +242,21 @@ func Run(ctx context.Context, o Options) error {
 		})); err != nil {
 			return fmt.Errorf("manager: add the NATS leader balancer: %w", err)
 		}
+	}
+	// The library's change feed, relayed to the bus for what runs outside
+	// the manager (the data service design's §5, phase 5); and the
+	// database's notification queue, whose backlog behind a stalled
+	// listener slows and then fails every library write.
+	if o.LibraryRelay {
+		relay := &librelay.Relay{Store: store, Positions: o.progress, Bus: bus, Source: "manager@" + version.String()}
+		if err := mgr.Add(k8s.LeaderOnly(relay.Start)); err != nil {
+			return fmt.Errorf("manager: add the library relay: %w", err)
+		}
+	}
+	if err := mgr.Add(k8s.LeaderOnly(func(ctx context.Context) error {
+		return readwrite.SampleNotifyQueue(ctx, store)
+	})); err != nil {
+		return fmt.Errorf("manager: add the notification queue's sampler: %w", err)
 	}
 	if err := mgr.Add(k8s.EveryReplica(func(ctx context.Context) error {
 		return groups.Run(ctx, bus.KV(events.BucketReleaseGroups))

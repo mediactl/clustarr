@@ -34,6 +34,11 @@ creates those at runtime, owned by the object that asked for them.
 {{- $managerArgs = append $managerArgs (printf "--remediation-start=%s" .) }}
 {{- end }}
 {{- end }}
+{{- /* The library relay: rendered only when off, the manager's default
+       being on. */}}
+{{- if eq (toString .Values.manager.libraryRelay) "false" }}
+{{- $managerArgs = append $managerArgs "--library-relay=false" }}
+{{- end }}
 {{- /* Transcode admission yields intel to cluster-plex's video conversions. */}}
 {{- with .Values.manager.videoTranscodeLease }}
 {{- $managerArgs = append $managerArgs (printf "--video-transcode-lease=%s" .) }}

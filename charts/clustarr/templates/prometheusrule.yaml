@@ -48,6 +48,34 @@ spec:
           The kind fails closed: past 30 s every Get of it reads the store,
           so the manager is correct but slower. The manager's log names the
           failing read (libfeed, consumer bytecache).
+    - alert: ClustarrLibraryRelayBehind
+      expr: max by (namespace, kind) (clustarr_library_feed_lag_seconds{consumer="relay"}) > 300
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: The library relay has not published a library kind's changes to its head.
+        description: >-
+          The manager's relay of {{ "{{ $labels.kind }}" }} has gone more than five minutes
+          without a read that reached the feed's head, so its changes are not
+          reaching the CLUSTARR_LIBRARY stream and consumers outside the
+          manager are behind. The manager's log (subsystem library.relay)
+          names the failing publish or read. A relay away longer than the
+          feed's retention publishes a relist marker when it is back.
+    - alert: ClustarrLibraryNotifyQueueBacklog
+      expr: max by (namespace) (clustarr_library_notify_queue_usage_ratio) > 0.01
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: The library database's notification queue is backing up.
+        description: >-
+          {{ "{{ $value | humanizePercentage }}" }} of Postgres's LISTEN/NOTIFY queue is
+          held by a listening session that is not reading. Every library
+          write notifies, so each commit slows while it lasts (6-10 times,
+          measured 2026-12-03) and every library write fails once the queue
+          is full. Find the session with pg_stat_activity (state idle, a
+          LISTEN as its last query, on the library database) and end it.
   - name: clustarr-metadata
     rules:
     - alert: ClustarrMetadataLookupsUnanswered
