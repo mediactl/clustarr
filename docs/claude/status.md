@@ -630,8 +630,24 @@ at 31 of 41 scenarios on the owner's word (13 passed; commit b7625e55 lists
 the failures and which of them were read); no scenario has run since with
 the fixes, so the suite is still owed.
 
-**The usenet engine fleet (2026-11-28), built, not deployed, not proven on
-kind.** Design and as-built record:
+**On talos as one engine since 2026-12-03 20:19Z (owner: "Move talos now, one
+engine"; the kind proof is still owed).** Talos's usenet engine was the
+pre-fleet Deployment on sha-06e0792, stranded because charts 0.6.24-0.6.30
+kept a manager role without `delete` on Deployments. A pod of that image
+waits for the NATS object stores ADR-0029 removed, so when clustarr-18's
+filer-store window scaled it 1->0->1 (14:40-15:02Z) it crash-looped, and usenet
+grabs were down 15:02-19:48Z. Stopgap at 19:48Z: the Deployment's image set
+to native sha-16c607a by hand (the binary still takes its arguments). Then a
+one-time `delete` on Deployments added to ClusterRole clustarr-manager by
+kubectl, and the Deployment nudged by an annotation: the controller retired
+it (foreground) and applied the StatefulSet `usenet-engine` of one
+(`usenet-engine-0`, identity usenet-0, claim usenet-scratch, talos-88) in
+about 10 s, which re-attached its transfers. The hand grant goes at the next
+Helm run, which is harmless now. **The next chart cut ships main's own
+deployments rule**; 0.6.24's rule is no longer needed.
+
+**The usenet engine fleet (2026-11-28), built, deployed on talos as one engine
+(above), not proven on kind.** Design and as-built record:
 `docs/superpowers/specs/2026-11-27-usenet-engine-fleet-design.md` (§13 is what
 was built and what was not). Connection pools across an account's hosts with
 quotas counted in the ledger, the usenet engine as a StatefulSet, per-node
